@@ -23,14 +23,14 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 	cancel() // The durable intent exists, but transport has not been entered.
 	interrupted := errors.New("settlement interrupted")
 	settlements := 0
-	e := newTestCodexExecutor(s, fixtureDispatchPort{
-		Validate: func(context.Context, ReservationResult) error {
+	e := newTestCodexExecutor(s, fixtureCallObserver{
+		Validate: func(context.Context, CallOperation) error {
 			t.Fatal("authorization reached after cancellation")
 			return nil
 		},
-		Settle: func(ctx context.Context, r ReservationResult, out DispatchEvidence) error {
+		Settle: func(ctx context.Context, r CallOperation, out DispatchEvidence) error {
 			settlements++
-			if ctx.Err() != nil || !out.OAuth.NoDispatch || r != intent.Reservation {
+			if ctx.Err() != nil || !out.OAuth.NoDispatch || r != intent.Operation {
 				t.Error("invalid detached no-dispatch settlement")
 			}
 			return interrupted
@@ -52,7 +52,7 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 		t.Fatalf("durable no-dispatch missing: %v", err)
 	}
 	assertOAuthBudgetReceipt(t, s, c, false, true)
-	setTestSettlement(e, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+	setTestSettlement(e, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
 	if err = e.SettleDispatch(ctx, c.Lane, c.Run, intent.Dispatch); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 func TestOAuthCancellationDuringTransportKeepsUnknownEffect(t *testing.T) {
 	_, s, c := oauthDispatchFixture(t)
 	entered := make(chan struct{})
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
 		if out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect != "" {
 			t.Error("transport cancellation fabricated terminal evidence")
 		}

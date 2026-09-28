@@ -69,7 +69,7 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 				return err
 			}
 		}
-		if err := settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
+		if err := settleProjections(ctx, tx, q); err != nil {
 			return err
 		}
 		out = IntegrationReentryReceipt{Reservation: c.Reservation, Revision: lineageTask(next, q.Task).Graph.Revision, Prepare: p.AddNodes[0].ID}
@@ -94,7 +94,7 @@ func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrat
 	if err != nil {
 		return q, GoalBundle{}, ExecutionGraph{}, DevelopmentExpansionSnapshot{}, err
 	}
-	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
+	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return q, b, g, s, err
 	}
@@ -246,7 +246,7 @@ func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q Execut
 		return err
 	}
 	q.Task = task
-	_, g, _, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
+	_, g, _, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return err
 	}

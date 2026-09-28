@@ -113,7 +113,7 @@ func acceptPrerequisiteInvestigationWith(t *testing.T, r Root, c SettleCommand, 
 func reopenPrerequisite(t *testing.T, r Root) Root {
 	t.Helper()
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	return r

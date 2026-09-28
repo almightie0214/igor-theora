@@ -26,6 +26,9 @@ func TestDevelopmentSettlementProcessCrash(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			r, c := developmentSettlementFixture(t)
 			a := developmentApplication(t, r, c)
+			if _, err := r.ObserveExecution(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
 			before := developmentCounts(t, r)
 			var sequence int
 			var name, path string
@@ -54,7 +57,7 @@ func TestDevelopmentSettlementProcessCrash(t *testing.T) {
 					t.Fatalf("crash partial write: %v -> %v", before, counts)
 				}
 				var state string
-				if err := reopened.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "running" {
+				if err := reopened.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
 					t.Fatalf("crash source: %s %v", state, err)
 				}
 			} else {
@@ -85,7 +88,6 @@ func developmentCrashChild(t *testing.T, path string) {
 	// Restore only the persisted owner's fencing values in this fault-injection
 	// process. No new epoch/recovery is started while simulating the original write.
 	r.store.runtime.epoch = input.Result.Epoch
-	r.store.runtime.policy.Capacity = 1
 	r.store.runtime.policy.Now = time.Now
 	r.store.runtime.deadlines = map[string]time.Time{input.Result.RunID: time.Now().Add(time.Minute)}
 	conn, err := r.store.connection(ctx)

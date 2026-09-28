@@ -47,16 +47,10 @@ func TestLocalAPIPublishScopeAndPolicyReceipts(t *testing.T) {
 	if w := localRequest(t, api, token, "/api/execution/control/start", stale); w.Code != 409 {
 		t.Fatalf("stale scope: %d", w.Code)
 	}
-	policy := flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "operator budget"}
+	policy := flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{}, Reason: "operator budget"}
 	receipt := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", policy)
 	if receipt.Principal != "operator" || receipt.Revision != 1 {
 		t.Fatal(receipt)
-	}
-	policy.CommandID = "over-ceiling"
-	policy.ExpectedRevision = 1
-	policy.Limits.Concurrency = 3
-	if w := localRequest(t, api, token, "/api/flow/policy", policy); w.Code != 409 {
-		t.Fatalf("authority ceiling: %d", w.Code)
 	}
 	current := localResult[flow.RuntimeQuery](t, api, token, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"})
 	for _, node := range current.Nodes {
@@ -78,7 +72,7 @@ func TestLocalAPIPauseResumeAndReopen(t *testing.T) {
 		t.Fatalf("resume without approvals: %d", w.Code)
 	}
 	harnessPublish(t, rt.root.flow)
-	localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "bounded-policy", ExpectedRevision: 1, Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "within session ceiling"})
+	localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "bounded-policy", ExpectedRevision: 1, Limits: flow.ExecutionLimits{}, Reason: "within session ceiling"})
 	resume.ExpectedScopeRevision = 1
 	resumed := localResult[flow.ExecutionControlReceipt](t, api, token, "/api/flow/control", resume)
 	if resumed.Paused || resumed.PolicyRevision == 0 {

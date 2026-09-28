@@ -23,7 +23,7 @@ Project / 업무 탐색
 │  └─ Task 실행과 선택 Task 개요/진척
 ├─ 실행 기록
 └─ 설정
-   ├─ Project: 역할별 모델, 동시성·예산·실행 정책
+   ├─ Project: 역할별 모델, 예산·실행 정책
    ├─ 전역: Provider 계정, quota group, rotation
    └─ 표시: 테마
 ```
@@ -32,7 +32,7 @@ Project / 업무 탐색
 
 목록과 Graph는 같은 Goal disclosure, 선택 Task와 owner projection을 사용한다. 보기 전환·검색·Task 열기·Goal 접기는 read-only이며 실행 preview나 승인을 요청하지 않는다. Task별 상세 탭과 로그 읽기 상태는 재진입할 때 복구한다. 좁은 viewport에서는 상세를 닫을 수 있는 반응형 영역으로 바꾸고 Goal·Task 탐색을 계속 제공한다.
 
-초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록 snapshot의 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수를 각각 표시한다. 진행 중 Task 수는 현재 provider 호출 수나 예약 수가 아니다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. 카드·상세의 현재 lifecycle도 같은 목록 snapshot을 사용하고 execution projection의 중단·복구 근거는 현재 lifecycle과 분리한다.
+초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록 snapshot의 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수를 각각 표시한다. 진행 중 Task 수는 현재 Studio operation 수가 아니다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. 카드·상세의 현재 lifecycle도 같은 목록 snapshot을 사용하고 execution projection의 중단·복구 근거는 현재 lifecycle과 분리한다.
 
 프로젝트 연결과 새 Goal 입력은 상단 버튼에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
 
@@ -112,7 +112,7 @@ Studio는 기존 DB에도 독립 Lane 메시지 table과 trigger를 기동 trans
 mutation 허용·command 없음·admission 면책 문구는 표시하지 않는다.
 읽기 전용, 갱신 실패, 저장 충돌과 미확정 결과는 원인과 다음 행동을 본문에 유지한다.
 
-실행·예산에는 동시 작업 수와 저장 상태만 표시한다. 기술 진단과 개발 세션 영역, 과거 설정·승인 기록 조회 폼은 두지 않는다. 별도 진단 화면도 제공하지 않는다.
+실행·예산에는 예산 정책과 저장 상태만 표시한다. 기술 진단과 개발 세션 영역, 과거 설정·승인 기록 조회 폼은 두지 않는다. 별도 진단 화면도 제공하지 않는다.
 새 목표 등록은 제목·설명·작업 내용·선행 작업 폼과 게시 전 구성 확인을 제공한다. A/B/C → D를 체크박스로 구성하고 서버 오류를 해당 입력에 표시한다. 등록과 실행 승인은 분리한다. 취소는 초안을 보관하고, 응답 미확정 시 같은 등록으로 결과를 확인하며 성공 전까지 다른 등록을 만들지 않는다. 서버 template과 authoring 명령의 계약은 [Goal 작성](bridge-and-goal-authoring.md#기존-task-직접-입력)을 따른다. JSON 가져오기는 프로젝트 연결의 개발 도구에만 남긴다.
 
 개발 세션과 실행 권한의 backend 계약은 유지하며 다음 권한 컴포넌트는 현재 운영 설정 화면에 연결하지 않는다. 독립 browser fixture에서 검증한다.
@@ -124,11 +124,11 @@ binding을 발급하며 브라우저는 해시·revision·승인 시각을 만�
 실행 승인은 해당 Run과 동일한 권한의 continuation에서 명령마다 다시 요구하지 않는다.
 새 Run·경로 또는 검증 후보의 변경은 새로운 확인 대상이다.
 
-초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
+초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·취소와 토큰 예산, Studio의 operation evidence, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
 ### 실행·예산
 
-작업 단계의 시간 제한 입력은 제공하지 않는다. 동시 작업 설정과 저장 충돌·미확정 결과를 처리하며, 기존 자원 소비와 checkpoint를 초기화하지 않는다. 시간 예산은 UI·설정·실행 계약에 없다. 연결 timeout·30초 연속 무응답 감시·사용자 취소·lease·승인 만료는 유지한다. 토큰 기반 점검·추가 배분·복구는 [토큰 감독 계약](agent-run-budget.md#13-토큰-기반-진행-점검과-자동-예산-배분)을 따른다.
+작업 단계의 시간 제한이나 동시 작업 수 입력·숫자형 작업 상한 projection은 제공하지 않는다. Budget 저장 충돌·미확정 결과를 처리하며 기존 자원 소비와 checkpoint를 초기화하지 않는다. 연결 timeout·30초 연속 무응답 감시·사용자 취소·lease·승인 만료는 유지한다. 토큰 기반 점검·추가 배분·복구는 [토큰 감독 계약](agent-run-budget.md#13-토큰-기반-진행-점검과-자동-예산-배분)을 따른다.
 
 ### 설정 → 역할별 모델 — Project 에이전트 설정
 
@@ -138,22 +138,22 @@ Studio의 전역 로그인 계정 projection에서 프로바이더별 모델 표
 
 역할별 미저장 초안과 저장 결과는 메뉴 이동과 동일 프로젝트 인증 갱신과 새로고침에도 프로젝트별 sessionStorage에서 복구한다. 다른 프로젝트 연결은 초안을 보관한 뒤 새 문서에서 재인증하여 기존 초안/미확인 command를 섞지 않는다. 각 카드에서 해당 역할만 저장하며 추가 capability와 다른 역할의 설정은 유지한다. 미지원 조합·검증 실패는 초안을 유지하고, 응답 유실은 동일 command로 결과를 다시 확인한다. Revision 충돌은 최신 값과 내 변경을 함께 표시하고, 명시적으로 다시 적용한 뒤 별도로 저장한다. 계정 연결 해제·관측 만료·권한 오류를 표시하며 기존 Run binding은 변경하지 않는다.
 
-작업 동시성·예산·실행 권한 프로필은 별도 설정이다. 역할에 모델을 배정했다고 Tool 권한이 늘어나거나 provider 호출 자원이 예약되지는 않는다.
+예산·실행 권한 프로필은 별도 설정이다. 역할에 모델을 배정했다고 Tool 권한이 늘어나거나 provider 호출권이 생기지는 않는다.
 
 ### 전역 — Provider 계정
 
-Provider별 account 등록·수정·사용 중지, safe display name, priority, 운영 호출 상한, 공유 quota group과 credential reference를 제공한다. 다른 Project가 같은 계정을 사용해도 같은 예약 사실을 표시한다.
+현재 제품은 OpenAI 로그인·다시 로그인·연결 해제, safe display name, priority와 provider가 보고한 quota/reset 관측을 제공한다. 숫자형 운영 호출 상한이나 Project별 계정 연결은 제공하지 않는다.
 
-Enabled/인증 필요/cooldown과 Flow의 사용 중 reservation/unknown effect를 구분한다. Provider가 보고하지 않은 quota는 `미보고`로 표시한다. 비밀은 write-only로 입력하고 조회·browser storage·일반 log에 남기지 않는다. 계정 disable과 진행 중 호출 cancel은 별도 동작이다.
+Enabled/인증 필요/cooldown과 Studio의 진행 중 operation/unknown effect를 구분한다. Provider가 보고하지 않은 quota는 `미보고`로 표시한다. 비밀은 write-only로 입력하고 조회·browser storage·일반 log에 남기지 않는다. 계정 disable과 진행 중 호출 cancel은 별도 동작이다.
 
 ### 전역 — Rotation 정책
 
 저장한 전역 정책은 역할을 다시 저장하지 않아도 다음 새 Run에 적용한다.
 진행 중인 Run과 그 재전송은 admission에 확정한 정책과 출처를 유지한다.
 
-Provider별 연속성 우선, 순차 분산, 여유 우선을 설정한다. 연속성 우선이 초기 기본이며 모든 역할에 전역 계정 선택 정책을 적용한다. 최근 선택 이유, 전환 이유, cooldown 범위와 대기 원인을 보여준다. 다른 provider/model fallback과 계정 rotation을 구분한다.
+Provider별 연속성 우선과 순차 분산을 설정한다. 연속성 우선이 초기 기본이며 모든 역할에 전역 계정 선택 정책을 적용한다. 최근 선택 이유, 전환 이유, cooldown 범위와 대기 원인을 보여준다. 다른 provider/model fallback과 계정 rotation을 구분한다.
 
-목업의 정상 종료/429/인증 실패/응답 유실 버튼은 simulator다. 실제 운영 UI는 원격 실행이 끝났다는 evidence 없이 예약을 해제하거나 성공을 만들어내지 않는다.
+목업의 정상 종료/429/인증 실패/응답 유실 버튼은 simulator다. 실제 운영 UI는 원격 실행이 끝났다는 evidence 없이 Studio operation을 정산하거나 성공을 만들어내지 않는다.
 
 ### 테마
 

@@ -20,8 +20,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-const localCapacity = 3
-
 type setupOptions struct {
 	TheoraRoot, ProjectRoot, Project string
 }
@@ -141,7 +139,7 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	limits := flow.ExecutionLimits{Concurrency: localCapacity}
+	limits := flow.ExecutionLimits{}
 	config := bridge.LocalAPIConfig{
 		Project: flow.ProjectKey(in.Project), Principal: "local-operator", AuthorityRevision: "fresh-clone-bootstrap",
 		Mutations: true, Administrator: true, CrewCeiling: limits, ProjectCeiling: limits,

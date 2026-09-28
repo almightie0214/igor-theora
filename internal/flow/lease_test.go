@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestCapacityReceiptsAndLease(t *testing.T) {
+func TestClaimReceiptsAndLease(t *testing.T) {
 	ctx := context.Background()
 	path := storePath(t)
 	db := fileDatabase(t, path)
@@ -25,14 +25,14 @@ func TestCapacityReceiptsAndLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: 30 * time.Second, Now: func() time.Time { return now }}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: 30 * time.Second, Now: func() time.Time { return now }}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: 30 * time.Second}); !errors.Is(err, ErrRuntimeUnavailable) {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: 30 * time.Second}); !errors.Is(err, ErrRuntimeUnavailable) {
 		t.Fatalf("double init %v", err)
 	}
-	req := assertCapacityReceipts(t, r, b)
+	req := assertClaimReceipts(t, r, b)
 	assertLeaseLiveness(t, r, req, &now)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestCapacityReceiptsAndLease(t *testing.T) {
 	assertEpochReopen(t, path, req, now)
 }
 
-func assertCapacityReceipts(t *testing.T, r Root, b GoalBundle) *ExecutionRequest {
+func assertClaimReceipts(t *testing.T, r Root, b GoalBundle) *ExecutionRequest {
 	t.Helper()
 	ctx := context.Background()
 	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", ReplayClass: ReplaySideEffectFree}
@@ -59,7 +59,7 @@ func assertCapacityReceipts(t *testing.T, r Root, b GoalBundle) *ExecutionReques
 	c.CommandID = "second"
 	second, err := r.Claim(ctx, c)
 	if err != nil || second.Request == nil || second.Request.Node == first.Request.Node {
-		t.Fatalf("capacity two: %+v %v", second, err)
+		t.Fatalf("second independent claim: %+v %v", second, err)
 	}
 	assertNoReadyReceipt(t, r, c)
 	return first.Request
@@ -70,7 +70,7 @@ func assertNoReadyReceipt(t *testing.T, r Root, c ClaimCommand) {
 	ctx := context.Background()
 	c.CommandID = "full"
 	full, err := r.Claim(ctx, c)
-	if err != nil || full.Request != nil || full.Reason != "capacity_wait" {
+	if err != nil || full.Request != nil || full.Reason != "waiting_dependency" {
 		t.Fatalf("full: %+v %v", full, err)
 	}
 	replay, err := r.Claim(ctx, c)
@@ -119,7 +119,7 @@ func assertEpochReopen(t *testing.T, path string, req *ExecutionRequest, now tim
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: 30 * time.Second, Now: func() time.Time { return now.Add(-24 * time.Hour) }}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: 30 * time.Second, Now: func() time.Time { return now.Add(-24 * time.Hour) }}); err != nil {
 		t.Fatal(err)
 	}
 	if r.store.runtime.epoch <= req.Epoch {
@@ -144,7 +144,7 @@ func TestClaimRollbackAndPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertInvalidRuntimePolicies(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Second}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Second}); err != nil {
 		t.Fatal(err)
 	}
 	b := validBundle()
@@ -158,7 +158,7 @@ func TestClaimRollbackAndPolicy(t *testing.T) {
 	if _, err = r.Claim(ctx, c); err == nil {
 		t.Fatal("injected failure accepted")
 	}
-	for _, table := range []string{"flow_runs", "flow_slots"} {
+	for _, table := range []string{"flow_runs", "flow_claims"} {
 		var count int
 		if err = db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s %d %v", table, count, err)

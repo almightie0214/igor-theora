@@ -19,7 +19,6 @@ import (
 
 func TestSupervisedAPIListenerFailureStopsRuntime(t *testing.T) {
 	config := resolvedTestConfig(t, t.TempDir())
-	config.ExecutionCapacity = 1
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true}
 	input, control := io.Pipe()
 	defer control.Close()
@@ -69,7 +68,6 @@ func TestSupervisedAPIPreReadyFailureReleasesRuntime(t *testing.T) {
 	for _, mode := range []string{"port_in_use", "private_delivery"} {
 		t.Run(mode, func(t *testing.T) {
 			config := resolvedTestConfig(t, t.TempDir())
-			config.ExecutionCapacity = 1
 			api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy"}
 			var private io.Writer = failingSessionWriter{}
 			if mode == "port_in_use" {
@@ -94,7 +92,6 @@ func TestSupervisedAPIPreReadyFailureReleasesRuntime(t *testing.T) {
 
 func TestSupervisedAPIClassifiesTrustedAPIIdentityFailure(t *testing.T) {
 	config := resolvedTestConfig(t, t.TempDir())
-	config.ExecutionCapacity = 1
 	api := LocalAPIConfig{
 		Project: "project", AuthorityRevision: "policy", LocalAuthBypass: true,
 	}
@@ -118,7 +115,6 @@ func TestSupervisedAPIInitializesFreshCrewFromSeparateRoleRepository(t *testing.
 		t.Fatal(err)
 	}
 	config := resolvedTestConfig(t, t.TempDir())
-	config.ExecutionCapacity = 1
 	api := LocalAPIConfig{
 		Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true,
 		Development: &ProjectDevelopmentConfig{
@@ -162,7 +158,6 @@ func TestSupervisedAPIRejectsInvalidFreshRoleContractRepository(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			config := resolvedTestConfig(t, t.TempDir())
-			config.ExecutionCapacity = 1
 			api := LocalAPIConfig{
 				Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true,
 				Development: &ProjectDevelopmentConfig{

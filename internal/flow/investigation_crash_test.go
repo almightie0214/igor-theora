@@ -67,7 +67,7 @@ func assertInvestigationReopenReplay(t *testing.T, r Root, c InvestigationComman
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	replayed, err := r.ApplyInvestigation(t.Context(), c)

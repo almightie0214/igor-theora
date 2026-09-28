@@ -15,16 +15,16 @@ import (
 	"time"
 )
 
-func productionRouteFixture(t *testing.T, history ...string) (*Store, CodexDispatchCommand, ReservationPort) {
+func productionRouteFixture(t *testing.T, history ...string) (*Store, CodexDispatchCommand, ExecutionAuthority) {
 	t.Helper()
 	return productionRouteSetup(t, true, history...)
 }
 
-func productionRouteSetup(t *testing.T, compose bool, history ...string) (*Store, CodexDispatchCommand, ReservationPort) {
+func productionRouteSetup(t *testing.T, compose bool, history ...string) (*Store, CodexDispatchCommand, ExecutionAuthority) {
 	return configuredProductionRoute(t, compose, func(*AdmissionCommand, *admittedRoute) {}, history...)
 }
 
-func configuredProductionRoute(t *testing.T, compose bool, configure func(*AdmissionCommand, *admittedRoute), history ...string) (*Store, CodexDispatchCommand, ReservationPort) {
+func configuredProductionRoute(t *testing.T, compose bool, configure func(*AdmissionCommand, *admittedRoute), history ...string) (*Store, CodexDispatchCommand, ExecutionAuthority) {
 	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "production.sqlite"))
 	ctx := context.Background()
@@ -60,16 +60,12 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 		t.Fatal(err)
 	}
 
-	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: true, Capacity: 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
-	}}
+	port := ExecutionAuthority{}
 	if !compose {
 		return s, CodexDispatchCommand{Lane: c.Lane, Run: m.ID, Prepared: a}, port
 	}
 	firstID := fmt.Sprintf("%s-inv-1", m.ID)
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: firstID, Dispatch: firstID + "-http"}, port)
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: firstID, Dispatch: firstID + "-http"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +101,7 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 		w.Write([]byte(nativeFinalStream()))
 	}))
 	defer server.Close()
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(ctx, c)
 	if err != nil || out.Context.Policy != "codex-serialized-system-reserve" || out.Context.EstimatedInputTokens == out.Context.EnvelopeBytes {
@@ -126,7 +122,7 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 }
 
 func TestCodexStaleCatalogCanDispatchWithCurrentAuthority(t *testing.T) {
-	s, c, port := productionRouteSetup(t, false)
+	s, c, _ := productionRouteSetup(t, false)
 	ctx := context.Background()
 	choice, err := s.RoleAccounts(ctx)
 	if err != nil || len(choice.Accounts) != 1 || choice.Accounts[0].CatalogRevision == "" {
@@ -146,7 +142,7 @@ func TestCodexStaleCatalogCanDispatchWithCurrentAuthority(t *testing.T) {
 	if err != nil || len(choices.Accounts) != 1 || !choices.Accounts[0].CatalogStale {
 		t.Fatal("stale catalog age was hidden", choices, err)
 	}
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "stale-inv", Dispatch: "stale-inv-http"}, port)
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "stale-inv", Dispatch: "stale-inv-http"})
 	if err != nil {
 		t.Fatal("stale observation blocked current authority", err)
 	}
@@ -165,7 +161,7 @@ func TestCodexStaleCatalogCanDispatchWithCurrentAuthority(t *testing.T) {
 		_, _ = w.Write([]byte(nativeFinalStream()))
 	}))
 	defer server.Close()
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	if _, err := e.Dispatch(ctx, c); err != nil || calls != 1 {
 		t.Fatal("stale metadata prevented a proven dispatch", calls, err)
@@ -186,7 +182,7 @@ func TestCodexRefreshRevokesOldModelBeforeDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { calls++; return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	if _, err := e.Dispatch(ctx, c); err == nil || calls != 0 {
 		t.Fatal("retired model reached dispatch", calls, err)
 	}
@@ -207,7 +203,7 @@ func TestCodexRefreshShrinksContextBeforeDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { calls++; return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	if _, err := e.Dispatch(ctx, c); !errors.Is(err, ErrContextCapacity) || calls != 0 {
 		t.Fatal("old context window admitted oversized wire", calls, err)
 	}
@@ -242,7 +238,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 				_, _ = s.prepareGrant(ctx, c.Prepared, func(context.Context, []byte) (verifiedGrant, error) { return fixtureGrant("one"), nil })
 				c.Prepared, _ = s.Account(ctx, c.Prepared.ID)
 			case "configure":
-				_, _ = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "config-race", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision}, 1, c.Prepared.Spec.Priority)
+				_, _ = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "config-race", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision}, c.Prepared.Spec.Priority)
 				c.Prepared, _ = s.Account(ctx, c.Prepared.ID)
 			case "disable":
 				_, _ = s.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "disable", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision, Action: "disable"})
@@ -261,7 +257,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 				c.ContextView = ""
 			}
 			calls := 0
-			e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+			e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { calls++; return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 			e.transport.client = &http.Client{Transport: codexKeysRoundTrip(func(*http.Request) (*http.Response, error) { return nil, errors.New("fixture forbids network") })}
 			if _, err := e.Dispatch(ctx, c); err == nil || calls != 0 {
 				t.Fatal("unadmitted request reached dispatch", err)
@@ -272,7 +268,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 
 func TestCodexRejectsRetiredContractsBeforeAnyTransport(t *testing.T) {
 	_, s, c := oauthDispatchFixture(t)
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("retired contract dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { t.Fatal("retired contract dispatched"); return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error {
 		t.Fatal("retired contract settled")
 		return nil
 	}})

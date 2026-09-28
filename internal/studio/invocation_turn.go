@@ -83,7 +83,7 @@ func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run Ag
 	if err = json.Unmarshal(budgetRaw, &budget); err != nil {
 		return InvocationContextBinding{}, nil, InvocationResult{}, err
 	}
-	if slices.Contains(budget.SettlementUnsettled, dispatch) || slices.Contains(budget.UnsettledEffects, dispatch) {
+	if slices.Contains(budget.UnsettledEffects, dispatch) {
 		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
 	_, digest, err := CanonicalInvocationEvidence(common.Request, common.Events)

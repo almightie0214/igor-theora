@@ -13,7 +13,6 @@ type RotationMode string
 const (
 	RotationContinuity RotationMode = "continuity"
 	RotationSequential RotationMode = "sequential"
-	RotationHeadroom   RotationMode = "headroom"
 )
 
 var ErrPolicyAuthority = errors.New("rotation policy authority required")
@@ -63,7 +62,7 @@ func (s *Store) PublishRotation(ctx context.Context, caller PolicyCaller, c Rota
 	if !validKey(c.Command) || c.Provider != "openai" {
 		return out, ErrConflict
 	}
-	if c.Mode != RotationContinuity && c.Mode != RotationSequential && c.Mode != RotationHeadroom {
+	if c.Mode != RotationContinuity && c.Mode != RotationSequential {
 		return out, ErrConflict
 	}
 	request, _ := json.Marshal(c)

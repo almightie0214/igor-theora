@@ -14,7 +14,7 @@ export async function testRecoveryBrowser(evaluate, command, scratch) {
     recoveryShell.navigate('settings'); recoveryShell.settings('execution');
     window.recoveryPolicy = ${JSON.stringify(policy)}; window.recoveryCalls = [];
     window.recoveryAPI = async (route,body) => {
-      if (route === '/api/settings/query') return {Project:'recovery',Principal:'operator',AuthorityRevision:'a',Mutations:true,Defaults:{Concurrency:1,Budget:{}},CrewCeiling:{Concurrency:4,Budget:{}},ProjectCeiling:{Concurrency:4,Budget:{}}};
+      if (route === '/api/settings/query') return {Project:'recovery',Principal:'operator',AuthorityRevision:'a',Mutations:true,Defaults:{Budget:{}},CrewCeiling:{Budget:{}},ProjectCeiling:{Budget:{}}};
       if (route === '/api/flow/policy/query') return structuredClone(recoveryPolicy);
       if (route === '/api/studio/profiles/query') return [];
       recoveryCalls.push(structuredClone(body));
@@ -34,14 +34,14 @@ export async function testRecoveryBrowser(evaluate, command, scratch) {
     assert.equal(await evaluate('Object.entries(sessionStorage).filter(([k])=>k.includes("navigation")).map(([,v])=>JSON.parse(v))[0].detailOpen'),true,'consecutive reload retains detail visibility');
   }
   await setup({Project:'recovery',Revision:0});
-  await evaluate(`document.querySelector('#policy-concurrency').value='3';document.querySelector('#policy-concurrency').dispatchEvent(new Event('input',{bubbles:true}));`);
+  await evaluate(`document.querySelector('[data-policy-default]').click()`);
   await command('Page.reload');
   await wait('!!document.querySelector("[data-page]") && !window.recoveryView');
   assert.equal(await evaluate('document.querySelector(".app-shell").dataset.pageCurrent'),'settings');
-  await setup({Project:'recovery',Revision:1,CommandID:'someone-else',Limits:{Concurrency:2,Budget:{}},Reason:'elsewhere',Digest:Array(32).fill(1)},true);
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'),'3');
+  await setup({Project:'recovery',Revision:1,CommandID:'someone-else',Limits:{Budget:{}},Reason:'elsewhere',Digest:Array(32).fill(1)},true);
+  assert.match(await evaluate('document.querySelector("[data-policy-draft-status]").textContent'),/충돌/);
   assert.equal(await evaluate('document.querySelector("[data-policy-save]").disabled'),true);
-  assert.match(await evaluate('document.querySelector("[data-policy-compare]").textContent'),/최신:.*2.*내 변경:.*3/);
+  assert.match(await evaluate('document.querySelector("[data-policy-compare]").textContent'),/최신:.*다시 적용/);
   assert.equal(await evaluate('recoveryCalls.length'),0,'refresh never auto-saves a conflict');
   await evaluate('document.querySelector("[data-policy-reapply]").click()');
   assert.equal(await evaluate('recoveryCalls.length'),0,'reapply prepares a draft; save is separate');
@@ -63,6 +63,6 @@ export async function testRecoveryBrowser(evaluate, command, scratch) {
   await writeFile(path.join(scratch,'recovery-320.png'),Buffer.from(shot.data,'base64'));
   // Another project gets a distinct blank draft while the prior draft remains.
   await evaluate(`(async()=>{ const {mountProjectSettings}=await import('/project-settings.js'); window.otherView=mountProjectSettings(recoveryShell); otherView.connect('other',recoveryAPI); })()`);
-  assert.notEqual(await evaluate('document.querySelector("#policy-concurrency").value'),'3');
+  assert.equal(await evaluate('document.querySelector("#policy-concurrency")'),null);
   console.log('PASS: actual page reload, draft/position restore, latest-vs-mine conflict, explicit reapply, exact result recovery and 320px');
 }

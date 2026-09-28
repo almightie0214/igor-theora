@@ -108,7 +108,7 @@ func TestInterruptedProcessRetainsPhysicalReceiptAndStableTokenEvidence(t *testi
 	if err := s.db.QueryRow(`SELECT receipt FROM studio_tool_consumptions WHERE run_id=? AND call_id=?`, call.Run, call.ID).Scan(&saved); err != nil || string(saved) != string(physical) {
 		t.Fatal("physical process receipt replaced", err)
 	}
-	dispatch := DispatchEvidence{Reservation: ReservationResult{Binding: CallBinding{AgentRun: string(call.Run)}}, OAuth: &OAuthDispatchEvidence{Result: InvocationResult{Content: []InvocationContent{{Call: &InvocationToolCall{ID: call.ID, Invocation: call.Invocation, Name: call.Tool}}}}}}
+	dispatch := DispatchEvidence{Operation: CallOperation{Binding: CallBinding{AgentRun: string(call.Run)}}, OAuth: &OAuthDispatchEvidence{Result: InvocationResult{Content: []InvocationContent{{Call: &InvocationToolCall{ID: call.ID, Invocation: call.Invocation, Name: call.Tool}}}}}}
 	read := func() tokenWorkEvidence {
 		var work tokenWorkEvidence
 		err := s.transaction(t.Context(), func(tx *sql.Tx) error { return appendTokenToolEvidence(t.Context(), tx, dispatch, &work) })

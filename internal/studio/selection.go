@@ -11,9 +11,8 @@ import (
 	"strconv"
 )
 
-// CallBinding is an opaque Flow reservation request, translated by Bridge.
-// Selection identity is the Flow command identity, so crash recovery replays
-// exactly one reservation rather than minting another dispatch.
+// CallBinding is Studio's immutable operation identity. Flow claim fields bind
+// the operation to its admitted NodeRun without making Flow the call owner.
 type CallBinding struct {
 	Project, CommandID, RunID, ClaimToken string
 	Epoch                                 int64
@@ -21,16 +20,16 @@ type CallBinding struct {
 	Route                                 SelectionRoute
 }
 type SelectionRoute struct{ Provider, Group, Account, Model string }
-type ReservationResult struct {
-	ReservationID, Reason string
-	Binding               CallBinding
+type CallOperation struct {
+	OperationID string
+	Binding     CallBinding
 }
 type SelectionCommand struct {
 	Claim                *CallExecutionClaim `json:"-"`
 	Lane                 LaneRef
 	Run                  AgentRunID
 	Invocation, Dispatch string
-	// Attempt advances only after a durable capacity_wait (never an unknown effect).
+	// Attempt advances only after durable Studio no-send evidence.
 	Attempt uint32
 }
 type SelectionReceipt struct {
@@ -43,20 +42,6 @@ type SelectionReceipt struct {
 	Reason             string
 	Binding            CallBinding
 	Catalog            *CatalogRoute `json:",omitempty"`
-}
-
-// Reservation callbacks are installed by trusted Bridge composition, not callers.
-// Availability must query Flow's current holds/capacity; it is advisory until Reserve.
-type SelectionCapacity struct {
-	Available                   bool
-	Used, Capacity, Quarantined uint64
-}
-type ReservationPort struct {
-	Guard            func(context.Context, CallExecutionClaim, func() error) error
-	CurrentOrigin    func(context.Context, NodeRunRequest) (CallBinding, error)
-	AuthorizeFailure func(context.Context, FailureAdmission) error
-	Availability     func(context.Context, SelectionRoute) (SelectionCapacity, error)
-	Reserve          func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error)
 }
 
 func selectionReplay(ctx context.Context, tx *sql.Tx, c SelectionCommand, request []byte) (out SelectionReceipt, found bool, err error) {
@@ -76,11 +61,11 @@ func selectionReplay(ctx context.Context, tx *sql.Tx, c SelectionCommand, reques
 }
 
 // SelectCall preserves the admitted Crew route and reads current global policy.
-// It records intent before calling Flow and is safe to retry across either commit.
+// It records the operation atomically and is safe to retry after a crash.
 // A returned receipt is not dispatch permission: current credentials and durable
 // dispatch intent remain the HTTP executor's responsibility.
-func (s *Store) SelectCall(ctx context.Context, c SelectionCommand, port ReservationPort) (out SelectionReceipt, result ReservationResult, err error) {
-	if !validKey(c.Invocation) || !validKey(c.Dispatch) || port.Availability == nil || port.Reserve == nil {
+func (s *Store) SelectCall(ctx context.Context, c SelectionCommand) (out SelectionReceipt, result CallOperation, err error) {
+	if !validKey(c.Invocation) || !validKey(c.Dispatch) {
 		return out, result, ErrConflict
 	}
 	request, _ := json.Marshal(c)
@@ -97,61 +82,32 @@ func (s *Store) SelectCall(ctx context.Context, c SelectionCommand, port Reserva
 		return
 	}
 	if !found {
-		out, err = s.prepareSelection(ctx, c, request, port)
+		out, err = s.prepareSelection(ctx, c, request)
 		if err != nil {
 			return
 		}
 	}
-	if err = s.checkFailureAdmission(ctx, c, out.Binding.Route, out.CredentialRevision, port.AuthorizeFailure); err != nil {
+	if err = s.checkFailureAdmission(ctx, c, out.Binding.Route, out.CredentialRevision); err != nil {
 		return
 	}
-	result, err = port.Reserve(ctx, out.Binding, selectedExecutionClaim(out.Binding, c.Claim))
-	if err != nil {
-		return
-	}
-	if result.Binding != out.Binding || result.ReservationID == "" && !selectionRetryReason(result.Reason) {
-		return out, ReservationResult{}, ErrConflict
-	}
-	err = s.recordReservation(ctx, out.ID, result)
+	result, err = s.selectionOperation(ctx, out.ID)
 	return
 }
 
-func (s *Store) selectAvailableCall(ctx context.Context, c SelectionCommand, port ReservationPort) (SelectionReceipt, ReservationResult, error) {
-	for {
-		if err := s.nextSelectionAttempt(ctx, &c); err != nil {
-			return SelectionReceipt{}, ReservationResult{}, err
-		}
-		selected, reserved, err := s.SelectCall(ctx, c, port)
-		if err != nil || reserved.ReservationID != "" {
-			return selected, reserved, err
-		}
-		if !selectionRetryReason(reserved.Reason) {
-			return selected, ReservationResult{}, ErrConflict
-		}
+func (s *Store) selectAvailableCall(ctx context.Context, c SelectionCommand) (SelectionReceipt, CallOperation, error) {
+	if err := s.nextSelectionAttempt(ctx, &c); err != nil {
+		return SelectionReceipt{}, CallOperation{}, err
 	}
+	return s.SelectCall(ctx, c)
 }
 
-func selectionRetryReason(reason string) bool {
-	return reason == "capacity_wait" || reason == "settlement_confirmation_required"
-}
-
-func (s *Store) recordReservation(ctx context.Context, id string, result ReservationResult) error {
-	raw, _ := json.Marshal(result)
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		var old []byte
-		e := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selection_reservations WHERE selection=?`, id).Scan(&old)
-		if e == nil {
-			if !bytes.Equal(old, raw) {
-				return ErrConflict
-			}
-			return nil
-		}
-		if !errors.Is(e, sql.ErrNoRows) {
-			return e
-		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_selection_reservations VALUES(?,?)`, id, raw)
-		return e
-	})
+func (s *Store) selectionOperation(ctx context.Context, id string) (out CallOperation, err error) {
+	var raw []byte
+	err = s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_call_operations WHERE selection=?`, id).Scan(&raw)
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	return
 }
 
 type admittedRoute struct {
@@ -199,7 +155,7 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 	return m, route, revision, err
 }
 
-func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, request []byte, port ReservationPort) (out SelectionReceipt, err error) {
+func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, request []byte) (out SelectionReceipt, err error) {
 	manifest, route, revision, err := s.selectionMaterial(ctx, c)
 	if err != nil {
 		return out, err
@@ -213,16 +169,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		return out, ErrConflict
 	}
 	originBinding := CallBinding{Project: expected.Project, RunID: expected.RunID, Epoch: expected.Epoch, ClaimToken: expected.ClaimToken}
-	if port.CurrentOrigin != nil {
-		current, e := port.CurrentOrigin(ctx, *origin)
-		if e != nil {
-			return out, e
-		}
-		if bindingExecutionClaim(current) != expected {
-			return out, ErrConflict
-		}
-	}
-	candidates, err := s.selectionCandidates(ctx, c, route, port)
+	candidates, err := s.selectionCandidates(ctx, c, route)
 	if err != nil {
 		if errors.Is(err, ErrAccountUnavailable) {
 			return out, &codexSelectionRefusal{command: c, cause: err}
@@ -275,7 +222,11 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		}
 		out.Catalog = chosen.catalog
 		raw, _ := json.Marshal(out)
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_selections VALUES(?,?,?,?,?,?,?,?,?,?)`, id, c.Run, c.Invocation, c.Dispatch, policy.Provider, revision, out.Cursor, request, raw, c.Attempt)
+		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_selections VALUES(?,?,?,?,?,?,?,?,?,?)`, id, c.Run, c.Invocation, c.Dispatch, policy.Provider, revision, out.Cursor, request, raw, c.Attempt); e != nil {
+			return e
+		}
+		operation, _ := json.Marshal(CallOperation{OperationID: id, Binding: binding})
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_call_operations VALUES(?,?)`, id, operation)
 		return e
 	})
 	return

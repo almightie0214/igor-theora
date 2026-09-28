@@ -49,7 +49,7 @@ func TestLoopReopensAfterDurableRoleSubmissionRejection(t *testing.T) {
 	calls := 0
 	server := submissionRejectionServer(t, unknownMember, &calls)
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	assertSubmissionRejectionCrash(t, s, c, port, http, &calls)
 	resumeSubmissionRejection(t, s, &c, current, port, http, &calls, unknownMember)
@@ -68,7 +68,7 @@ func submissionRejectionServer(t *testing.T, unknownMember string, calls *int) *
 	}))
 }
 
-func assertSubmissionRejectionCrash(t *testing.T, s *Store, c LoopCommand, port ReservationPort, http *CodexExecutor, calls *int) {
+func assertSubmissionRejectionCrash(t *testing.T, s *Store, c LoopCommand, port ExecutionAuthority, http *CodexExecutor, calls *int) {
 	t.Helper()
 	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_submission_progress BEFORE INSERT ON studio_progress BEGIN SELECT RAISE(ABORT,'crash after submission rejection'); END`); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func assertSubmissionRejectionCrash(t *testing.T, s *Store, c LoopCommand, port 
 	}
 }
 
-func resumeSubmissionRejection(t *testing.T, s *Store, c *LoopCommand, current *CallExecutionClaim, port ReservationPort, http *CodexExecutor, calls *int, unknownMember string) {
+func resumeSubmissionRejection(t *testing.T, s *Store, c *LoopCommand, current *CallExecutionClaim, port ExecutionAuthority, http *CodexExecutor, calls *int, unknownMember string) {
 	t.Helper()
 	nextRecoveryClaim(c, current)
 	reopened, err := OpenStore(t.Context(), s.db)
@@ -137,7 +137,7 @@ func TestLoopWaitsOnSubmissionProcessingPersistFailure(t *testing.T) {
 		fmt.Fprint(w, roleFinalStream(`{"contract":"findings_and_verdict","summary":"reviewed","verdict":"pass","findings":[],"extra":true}`))
 	}))
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http)
 	if !errors.Is(err, ErrRunWaiting) || calls != 1 || len(result.WaitReasons) != 1 || result.WaitReasons[0] != SubmissionCodeProcessingUncommitted {
@@ -165,7 +165,7 @@ func TestLoopCorrectsMalformedRoleJSON(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
@@ -203,7 +203,7 @@ func TestRoleSubmissionCorrectionPreservesPriorToolAndUsage(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http)
 	if err != nil || result.Outcome != "completed" || calls != 3 || len(result.Calls) != 1 || result.Budget.Steps != 3 || len(result.Budget.InvocationMeters) != 3 {
@@ -215,11 +215,6 @@ func TestStaleExecutorCannotRecordSubmissionRejection(t *testing.T) {
 	s, c, port := automaticRuntime(t)
 	current := recoveryClaimFixture(t, s, &c, &port)
 	var mu sync.Mutex
-	port.CurrentOrigin = func(context.Context, NodeRunRequest) (CallBinding, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return CallBinding{Project: current.Project, RunID: current.RunID, Epoch: current.Epoch, ClaimToken: current.ClaimToken}, nil
-	}
 	port.Guard = func(_ context.Context, claim CallExecutionClaim, apply func() error) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -236,7 +231,7 @@ func TestStaleExecutorCannotRecordSubmissionRejection(t *testing.T) {
 		fmt.Fprint(w, roleFinalStream(`{"contract":"findings_and_verdict","summary":"reviewed","verdict":"pass","findings":[],"extra":true}`))
 	}))
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	if _, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http); err == nil {
 		t.Fatal("stale executor continued")
@@ -269,7 +264,7 @@ func TestLoopCorrectsWrongRoleFieldType(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http)
 	if err != nil || result.Outcome != "completed" || calls != 2 {

@@ -81,7 +81,7 @@ func TestIntegrationReadinessReplayReopenAndCandidateSeal(t *testing.T) {
 	if _, err := r.SettleDevelopment(ctx, changed, a); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatal("replay changed candidate", err)
 	}
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "publish-claim"})

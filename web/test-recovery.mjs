@@ -23,7 +23,7 @@ const api = async (route, body) => {
   throw Error(route);
 };
 const original = new SettingsController('p',api,()=>{});
-await original.submit('/api/flow/policy', { Project:'p', CommandID:'original', ExpectedRevision:0, Limits:{Concurrency:2}, Reason:'user choice' });
+await original.submit('/api/flow/policy', { Project:'p', CommandID:'original', ExpectedRevision:0, Limits:{Budget:{}}, Reason:'user choice' });
 assert.equal(writes,1);
 authenticated = false;
 let restored = new SettingsController('p',api,()=>{});

@@ -36,9 +36,9 @@ Auto Relay가 Igor Theora를 구현
 1. 기존 UI 설정 근거와 정상 owner receipt로 역할별 모델·provider 계정/rotation을 확인한다.
 2. 독립 샘플 A/B/C와 후속 D/E를 정상 Flow publish command로 등록한다.
 3. 전체 Project/선택 Goal/Task까지 중 실행 범위를 preview하고 승인한다.
-4. Flow가 capacity와 resource 조건을 확인해 복수 Implement NodeRun을 동시에 claim한다.
-5. Crew가 각 Run의 Implementer Agent와 권한을 resolve한다.
-6. Studio가 실제 계정 자원을 예약하고 직접 model을 호출해 Task별 worktree를 병렬 수정한다.
+4. Flow가 dependency와 exact resource/effect 조건을 확인해 복수 Implement NodeRun을 claim한다.
+5. Flow가 current Crew 명부에서 각 Run의 Implementer Agent를 선택·배정한다.
+6. Studio가 실제 계정·권한·budget을 확인하고 직접 model을 호출해 Task별 worktree를 병렬 수정한다.
 7. 먼저 준비된 Task부터 최신 integration head와 3-way candidate를 만든다.
 8. 그 exact candidate의 structural gate와 독립 Review를 수행한다.
 9. finding은 Fix 뒤 재준비·재검토하고, conflict는 Maestro 복구 경로로 해결한다.
@@ -90,7 +90,7 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 | B3 | Crew 설정 revision snapshot 제공. 실제 route/usage를 실행 전 mutable snapshot에 섞지 않음. | [Run Manifest](agents-and-runtime.md#run-manifest) |
 | B4 | Tool 필터와 process 권한 격리 구분. 지원 platform별 실행 프로필·강제 범위·잔여 위험·우회 검증을 명시. | [실행 권한 경계](agents-and-runtime.md#실행-권한-경계) |
 | B4 | Durable dispatch intent, 실행 중복 방지, descendant 정리, effect reconciliation와 자원 해제. DB claim을 external exactly-once로 간주하지 않음. | [M3 B3/B4 handoff](design/M3-B2-FLOW-GRAPH-KERNEL.md#14-b3b4-handoff) |
-| B4 | 실제 route/resource key의 atomic reserve/dispatch/settle. 전역 multi-account, quota identity와 provider별 rotation. | [호출 자원 계약](graph-execution.md#호출-route와-자원-예약), [계정과 rotation](provider-accounts-and-rotation.md) |
+| B4 | 실제 route/account 선택과 Studio operation intent/response/usage. 전역 multi-account, quota identity와 provider별 rotation. | [Studio 호출 경계](graph-execution.md#studio-호출-route와-operation-evidence), [계정과 rotation](provider-accounts-and-rotation.md) |
 | B4 | Context admission, 큰 payload의 원본 reference 보존, 안전한 resume 또는 명시적 park. 전체 Paging·hybrid search는 제외. | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B4 → C3 | 하나의 Studio Agent loop. B4는 NodeRun 출처부터 구현하되 Room 요청을 배제하는 identity 계약은 만들지 않음. C3에서 Room dispatch/publish 연결. | [실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
 | B5 | 실제 병렬 Task claim/dispatch, 별도 worktree와 resource/budget 경계, sibling failure 격리. | [Task 병렬성](graph-execution.md#task-graph-병렬성) |

@@ -295,7 +295,7 @@ func flowInterruption(stage, cause string, retryAfter time.Duration) ExecutionIn
 	switch cause {
 	case "waiting_dependency":
 		v.Title, v.Detail, v.NextAction, v.Wake, v.InvestigationRequired = "선행 작업 대기", "선행 작업의 accepted result가 필요합니다.", "wait_for_dependency", ExecutionWake{Kind: "input_changed", Condition: "required input is accepted", Automatic: true}, false
-	case "capacity_wait", "resource_wait", "integration_wait":
+	case "resource_wait", "integration_wait":
 		v.Title, v.Detail, v.NextAction, v.Wake, v.InvestigationRequired = "자원 대기", "Flow가 현재 충돌 또는 실행 용량 해제를 기다립니다.", "reevaluate_current_resources", ExecutionWake{Kind: "resource_changed", Condition: "capacity or protected resource changes", Automatic: true}, false
 	case "retry_wait":
 		v.Title, v.Detail, v.NextAction, v.Wake, v.InvestigationRequired = "재시도 대기", "Flow가 보존된 retry eligibility를 재평가합니다.", "reevaluate_retry_eligibility", ExecutionWake{Kind: "scheduled_retry", Condition: "retry eligibility becomes current", Automatic: true, RetryAfter: retryAfter}, false

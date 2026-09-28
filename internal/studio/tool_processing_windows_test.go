@@ -74,7 +74,7 @@ func dispatchPreparedStream(t *testing.T, s *Store, c CodexDispatchCommand, stre
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, stream) }))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	if _, _, err := s.beginLoop(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}); err != nil {
 		t.Fatal(err)
@@ -240,7 +240,7 @@ func TestLoopCrashAfterRejectedToolStillCorrects(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_rejected BEFORE INSERT ON studio_progress BEGIN SELECT RAISE(ABORT,'crash after rejected tool'); END`); err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestLoopIntentPersistFailureWaitsForRetry(t *testing.T) {
 		fmt.Fprint(w, nativeCallStream("workspace_read", "c1", `{"path":"x"}`))
 	}))
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	http.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, http)
 	if !errors.Is(err, ErrRunWaiting) || calls != 1 || len(result.WaitReasons) == 0 || result.WaitReasons[0] != string(ToolCodeProcessingUncommitted) {
@@ -314,7 +314,7 @@ func TestLoopCorrectsInvalidToolArguments(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
@@ -454,11 +454,11 @@ func bindRevocablePatchGrant(t *testing.T, s *Store, loop LoopCommand, live func
 	}
 }
 
-func composeNativeRequest(t *testing.T, s *Store, loop LoopCommand, port ReservationPort) CodexDispatchCommand {
+func composeNativeRequest(t *testing.T, s *Store, loop LoopCommand, port ExecutionAuthority) CodexDispatchCommand {
 	t.Helper()
 	ctx := context.Background()
 	firstID := fmt.Sprintf("%s-inv-1", loop.Run)
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: loop.Lane, Run: loop.Run, Invocation: firstID, Dispatch: firstID + "-http"}, port)
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: loop.Lane, Run: loop.Run, Invocation: firstID, Dispatch: firstID + "-http"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +547,7 @@ func TestInvocationTurnRejectBatchIsAtomic(t *testing.T) {
 	}
 }
 
-func nativeToolsRuntime(t *testing.T, tools []string) (*Store, LoopCommand, ReservationPort) {
+func nativeToolsRuntime(t *testing.T, tools []string) (*Store, LoopCommand, ExecutionAuthority) {
 	t.Helper()
 	s, c, port := automaticRuntime(t)
 	m, err := s.Manifest(context.Background(), c.Lane, c.Run)
@@ -573,7 +573,7 @@ func nativeToolsRuntime(t *testing.T, tools []string) (*Store, LoopCommand, Rese
 	return s, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: c.Progress}, port
 }
 
-func executeCodexCorrection(t *testing.T, s *Store, c LoopCommand, port ReservationPort, firstStream, want string) {
+func executeCodexCorrection(t *testing.T, s *Store, c LoopCommand, port ExecutionAuthority, firstStream, want string) {
 	t.Helper()
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -595,7 +595,7 @@ func executeCodexCorrection(t *testing.T, s *Store, c LoopCommand, port Reservat
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
@@ -637,7 +637,7 @@ func TestCapabilityWaitDoesNotRecordMalformedBinding(t *testing.T) {
 		fmt.Fprint(w, nativeCallStream("process_run", "c1", `{"executable":"go","args":["version"]}`))
 	}))
 	t.Cleanup(server.Close)
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	http.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, http)
 	if !errors.Is(err, ErrRunWaiting) || calls != 1 || len(result.Dispatches) != 1 {

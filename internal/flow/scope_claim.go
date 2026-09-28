@@ -21,9 +21,6 @@ func scopeClaimAdmission(ctx context.Context, tx *sql.Tx, project ProjectKey) (E
 
 func scopeClaimCandidates(scope ExecutionScopeReceipt, goal GoalID, ready []NodeDecision, o DecisionObservation) ([]NodeDecision, string) {
 	if len(ready) == 0 {
-		if o.ActiveSlots >= o.Capacity {
-			return nil, "capacity_wait"
-		}
 		return nil, "waiting_dependency"
 	}
 	members := make(map[ScopeTaskRef]bool, len(scope.Members))

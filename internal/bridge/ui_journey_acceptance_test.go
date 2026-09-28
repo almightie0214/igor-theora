@@ -17,7 +17,7 @@ func TestUIJourneyAcceptance(t *testing.T) {
 	ctx := context.Background()
 	config := resolvedTestConfig(t, t.TempDir())
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "journey", Mutations: true, Administrator: true,
-		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2}}
+		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
 	s, token, err := StartLocalAPI(ctx, config, cfg)
 	if err != nil {
 		t.Fatal(err)

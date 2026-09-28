@@ -94,7 +94,7 @@ func (r Root) tokenAllocationClaim(ctx context.Context, tx *sql.Tx, q ExecutionR
 	if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 		return err
 	}
-	return r.store.validateCallOrigin(ctx, tx, ReserveCallCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken})
+	return r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken})
 }
 
 func loadTokenAllocation(ctx context.Context, tx *sql.Tx, project ProjectKey, account string, policy budgetplan.Policy) (out budgetplan.Allocation, err error) {

@@ -108,7 +108,7 @@ func TestRecoveringComposerAddsCurrentBriefingOnce(t *testing.T) {
 	}
 	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: manifest.ID, Evidence: json.RawMessage(`{"Revision":"current"}`)}
 	raw, _ := json.Marshal(envelope)
-	composer := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: raw}}
+	composer := codexCallComposer{agent: NewAgentExecutor(s, ExecutionAuthority{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: raw}}
 	request := contextInvocationFixture(t, s, selection, "resume")
 	request.ID = "next"
 	added, err := composer.applyCurrentBriefing(t.Context(), &request)
@@ -127,7 +127,7 @@ func assertRefreshedBriefingAfterRecovery(t *testing.T, s *Store, selection Sele
 	newEnvelope := envelope
 	newEnvelope.Evidence = json.RawMessage(`{"Revision":"newer"}`)
 	newRaw, _ := json.Marshal(newEnvelope)
-	reopened := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
+	reopened := codexCallComposer{agent: NewAgentExecutor(s, ExecutionAuthority{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
 	next := contextInvocationFixture(t, s, selection, "resume")
 	next.ID = "next"
 	head := ContextView{Invocation: &InvocationRequest{Content: append([]InvocationContent(nil), content...)}}
@@ -138,7 +138,7 @@ func assertRefreshedBriefingAfterRecovery(t *testing.T, s *Store, selection Sele
 	if added, err := reopened.applyCurrentBriefing(t.Context(), &next); err != nil || !added || !invocationContains(next.Content, `"Revision":"newer"`) || invocationContains(next.Content, `"Revision":"current"`) || countContentID(next.Content, OwnerBriefingContentID) != 1 {
 		t.Fatal("refreshed briefing did not reach first new invocation", added, err)
 	}
-	cleared := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run}}
+	cleared := codexCallComposer{agent: NewAgentExecutor(s, ExecutionAuthority{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run}}
 	if changed, err := cleared.applyCurrentBriefing(t.Context(), &next); err != nil || !changed || countContentID(next.Content, OwnerBriefingContentID) != 0 {
 		t.Fatal("missing current briefing retained stale dynamic evidence", changed, err)
 	}
@@ -159,7 +159,7 @@ func TestRecoveringComposerReusesInitialPreparedBriefing(t *testing.T) {
 	initial := contextInvocationFixture(t, s, selection, "resume")
 	initial.ID = "initial"
 	initial.Content = append(initial.Content, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: "user", Text: string(raw)})
-	composer := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
+	composer := codexCallComposer{agent: NewAgentExecutor(s, ExecutionAuthority{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
 	rebuilt := contextInvocationFixture(t, s, selection, "resume")
 	rebuilt.ID = "initial"
 	restored, err := composer.restorePreparedInvocation(t.Context(), &rebuilt, ContextView{Invocation: &initial})

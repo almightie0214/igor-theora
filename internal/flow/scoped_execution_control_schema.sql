@@ -19,11 +19,11 @@ CREATE TABLE IF NOT EXISTS flow_execution_stopped_dispatches (
  epoch INTEGER NOT NULL CHECK(epoch>0),
  claim_token TEXT NOT NULL CHECK(length(claim_token)>0),
  PRIMARY KEY(project,run_id,epoch,claim_token),
- FOREIGN KEY(project,run_id) REFERENCES flow_slots(project,run_id) ON DELETE CASCADE
+ FOREIGN KEY(project,run_id) REFERENCES flow_claims(project,run_id) ON DELETE CASCADE
 );
 
 CREATE TRIGGER IF NOT EXISTS flow_stopped_dispatch_slot_update
-AFTER UPDATE OF epoch,claim_token,state ON flow_slots
+AFTER UPDATE OF epoch,claim_token,state ON flow_claims
 WHEN OLD.state='active' AND (NEW.state!='active' OR OLD.epoch!=NEW.epoch OR OLD.claim_token!=NEW.claim_token)
 BEGIN
  DELETE FROM flow_execution_stopped_dispatches

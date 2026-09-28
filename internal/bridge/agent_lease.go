@@ -5,58 +5,21 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
-// claimSettlement serializes only this claim's final settlement and renewal.
-// Mark completion under the same lock as Flow.Settle: a queued renewal then
-// observes completion instead of interpreting the released claim as lost authority.
-// Failed settlements do not close renewal; genuine renewal errors remain visible.
-type claimSettlement struct {
-	mu        sync.Mutex
-	completed bool
-}
-
-func (s *claimSettlement) settle(ctx context.Context, root flow.Root, command flow.SettleCommand) (flow.SettleReceipt, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	receipt, err := root.Settle(ctx, command)
-	if err == nil {
-		s.completed = true
-	}
-	return receipt, err
-}
-
-func (s *claimSettlement) cancelTask(ctx context.Context, root flow.Root, command flow.SettleCommand) (flow.SettleReceipt, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	receipt, _, err := root.SettleTaskCancellation(ctx, command, "account unavailable")
-	if err == nil {
-		s.completed = true
-	}
-	return receipt, err
-}
-
-// Keep the claim alive independently of caller cancellation: cancellation stops
-// execution, but durable effect/result settlement still needs the original fence.
-// The renewal worker is always joined before the Run leaves runtime ownership.
-func withAgentClaimLease(ctx context.Context, q flow.ExecutionRequest, interval time.Duration, renew func(context.Context, flow.RenewLeaseCommand) (flow.LeaseReceipt, error), work func(context.Context, *claimSettlement) (flow.SettleReceipt, error)) (flow.SettleReceipt, error) {
+// Keep the claim alive while Studio owns execution. Flow consumes the returned
+// terminal command after this adapter exits; no Bridge callback settles the Run.
+func withAgentClaimLease(ctx context.Context, q flow.ExecutionRequest, interval time.Duration, renew func(context.Context, flow.RenewLeaseCommand) (flow.LeaseReceipt, error), work func(context.Context) (flow.SettleCommand, error)) (flow.SettleCommand, error) {
 	execution, cancelExecution := context.WithCancel(ctx)
 	defer cancelExecution()
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stop()
-	settlement := &claimSettlement{}
 	sequence := uint64(0)
 	leaseOwner := rand.Text()
 	refresh := func() error {
-		settlement.mu.Lock()
-		defer settlement.mu.Unlock()
-		if settlement.completed {
-			return nil
-		}
 		sequence++
 		call, cancel := context.WithTimeout(lifetime, interval)
 		defer cancel()
@@ -65,8 +28,8 @@ func withAgentClaimLease(ctx context.Context, q flow.ExecutionRequest, interval 
 	}
 	if err := refresh(); err != nil {
 		cancelExecution()
-		receipt, workErr := work(execution, settlement)
-		return receipt, errors.Join(workErr, err)
+		command, workErr := work(execution)
+		return command, errors.Join(workErr, err)
 	}
 	finished := make(chan error, 1)
 	go func() {
@@ -90,8 +53,8 @@ func withAgentClaimLease(ctx context.Context, q flow.ExecutionRequest, interval 
 			}
 		}
 	}()
-	receipt, err := work(execution, settlement)
+	command, err := work(execution)
 	stop()
 	renewalErr := <-finished
-	return receipt, errors.Join(err, renewalErr)
+	return command, errors.Join(err, renewalErr)
 }

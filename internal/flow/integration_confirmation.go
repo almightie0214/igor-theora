@@ -70,7 +70,7 @@ func (r Root) ConfirmIntegration(ctx context.Context, c ConfirmIntegrationComman
 			if err = completeConfirmedConflictSources(ctx, tx, q); err != nil {
 				return err
 			}
-			if err = settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
+			if err = settleProjections(ctx, tx, q); err != nil {
 				return err
 			}
 		}
@@ -126,7 +126,7 @@ func loadIntegrationConfirmation(ctx context.Context, tx *sql.Tx, intent string,
 
 func confirmationProjection(ctx context.Context, tx *sql.Tx, i IntegrationIntent) (ExecutionRequest, error) {
 	q := i.Request
-	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
+	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return q, err
 	}

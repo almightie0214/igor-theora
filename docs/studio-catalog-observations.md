@@ -19,7 +19,7 @@ Studio가 소유하는 OAuth 관측 저장 및 route admission 경계다. [설�
 
 운영 account 화면의 **모델 카탈로그 / 사용량 다시 조회**는 관리자 mutation 권한으로 `POST /api/studio/accounts/observe`를 호출한다. 같은 exclusive runtime의 `Studio.ObserveCodex`가 현재 grant/account configuration에 묶인 새 관측을 기록한다. Account 운영 한도 변경 뒤에는 이 조회의 새 catalog revision으로 역할 route를 다시 검증한다. 자동 재조회·model 호출·capacity 변경·hold 해제는 하지 않는다. UI는 조회 시각과 revision, 모델 옵션, 사용량 snapshot만 표시하고 secret/내부 binding을 보관하지 않는다. 이후 계정 변경·관측 만료와 실제 admission의 유효성은 owner가 다시 검증한다.
 
-`/backend-api/wham/usage`의 snake_case primary/secondary window에서 percent, duration, reset을 독립 보존한다. 미보고는 unknown이며 reset 경과도 자동 replenishment가 아니다. Source·scope mismatch는 거부한다. Quota projection에는 concurrency available/used/capacity를 넣지 않는다. Flow의 `ReservationPort.Availability`는 advisory이고 `Reserve`만 atomic capacity를 집행한다. 관측 저장/조회는 Flow hold를 변경하거나 해제할 callback이 없다.
+`/backend-api/wham/usage`의 snake_case primary/secondary window에서 percent, duration, reset을 독립 보존한다. 미보고는 unknown이며 reset 경과도 자동 replenishment가 아니다. Source·scope mismatch는 거부한다. Quota projection에는 concurrency available/used/capacity를 넣지 않는다. 관측 저장/조회는 Studio의 immutable call intent/response를 변경하거나 미정산 effect를 해제하지 않는다.
 
 Verified grant activation은 provider/issuer/workspace의 canonical hash를 quota group으로 사용한다. Local account 이름이나 subject 차이로 같은 workspace capacity를 곱하지 않는다. 같은 principal 중복 등록 금지는 기존대로 유지한다. 기존 history의 group은 재작성하지 않으며 새 activation snapshot만 canonical group을 가진다. Provider의 실제 quota scope 보장은 여전히 unknown이므로 이 그룹은 보수적인 로컬 공유 제한이다.
 
@@ -33,7 +33,7 @@ Verified grant activation은 provider/issuer/workspace의 canonical hash를 quot
 
 실제 선택은 Studio가 해당 계정의 현재 grant/configuration에 묶어 저장한 마지막 인증 관측을 사용할 수 있다. RoleAccounts는 전역 로그인 계정의 Provider/Protocol, 모델 표시 이름/effort/tier metadata와 `CatalogStale`을 projection으로 반환하며 private principal/credential은 반환하지 않는다. 연결 해제 계정은 `account_access_denied`로 표시한다. 관측 시각만 오래된 경우 모델 목록을 숨기지 않고 새 관측을 권고한다. UI는 name이 Fast인 관측 tier의 정확한 ID를 선택하고 Crew route → 새 Run binding → codec의 `service_tier`에 그대로 전달한다. 표준은 기존 profile대로 tier 생략이다. 전송 직전 현재 grant와 최신 인증 관측의 모델·옵션·context window를 다시 확인하며 미지원 조합은 거부한다. 기존 Run의 selection 원본은 소급 변경하지 않는다.
 
-선택 이후 최신 catalog가 모델·옵션을 철회한 비전송 거절은 원 context와 reservation을 봉인해 사유를 보존한다. 최신 관측에서 지원이 다시 확인되거나 Crew Role이 지원되는 모델을 선택하면 정식 Task 실행 요청으로 새 Run을 열 수 있다. 같은 지원 불가 관측의 요청은 거절한다. Role 경로만 바뀐 경우 기존 Agent·Role 계약·Tool 권한을 유지하는 Crew 자료만 새 Run에 사용하며, 원 workspace와 누적 budget은 그대로 승계한다.
+선택 이후 최신 catalog가 모델·옵션을 철회한 비전송 거절은 원 context와 Studio operation을 봉인해 사유를 보존한다. 최신 관측에서 지원이 다시 확인되거나 Crew Role이 지원되는 모델을 선택하면 정식 Task 실행 요청으로 새 Run을 열 수 있다. 같은 지원 불가 관측의 요청은 거절한다. Role 경로만 바뀐 경우 기존 Agent·Role 계약·Tool 권한을 유지하는 Crew 자료만 새 Run에 사용하며, 원 workspace와 누적 budget은 그대로 승계한다.
 
 `TestRoleFastProjectionBindingAndWire`와 `TestCodexProductionExactWireAndReopen`은 관측 metadata, 역할 검증, immutable Run 조립과 실제 encoded/HTTP tier를 합성 fixture로 검증한다. Browser acceptance는 역할 복사 대상별 검증, 지원되지 않는 effort/Fast 보존, 권한·프로젝트 분리와 정확한 command 재전송을 검사한다.
 

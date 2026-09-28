@@ -111,7 +111,7 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 		if dispatch.OAuth == nil {
 			return nil, ErrConflict
 		}
-		retried, err := checkpointRetryRecord(ctx, tx, AgentRunID(dispatch.Reservation.Binding.AgentRun), dispatch.Dispatch)
+		retried, err := checkpointRetryRecord(ctx, tx, AgentRunID(dispatch.Operation.Binding.AgentRun), dispatch.Dispatch)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +131,7 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 		if item.Call == nil || item.Call.Name == "context.update" {
 			continue
 		}
-		run := AgentRunID(dispatch.Reservation.Binding.AgentRun)
+		run := AgentRunID(dispatch.Operation.Binding.AgentRun)
 		consumed, err := toolConsumptionTx(ctx, tx, run, item.Call.Invocation, item.Call.ID)
 		result := consumed.Original
 		var consumption *InvocationContent

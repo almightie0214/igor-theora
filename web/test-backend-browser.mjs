@@ -51,7 +51,7 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
       return { policy: await policy() };
     }
     await wait('!document.querySelector("[data-policy-fields]").disabled');
-    assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '1');
+    assert.equal(await evaluate('document.querySelector("#policy-concurrency")'), null);
     await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
     await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
     const receipt = await policy();
@@ -70,11 +70,11 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
     await click('[data-page=settings]'); await click('[data-settings-tab=execution]'); await click('[data-settings-refresh]');
     await wait('!document.querySelector("[data-policy-fields]").disabled');
-    await evaluate(`document.querySelector('#policy-concurrency').value = '2'; document.querySelector('#policy-concurrency').dispatchEvent(new Event('input')); document.querySelector('[data-policy-form]').requestSubmit()`);
+    await evaluate(`document.querySelector('[data-policy-form]').requestSubmit()`);
     await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
     const receipt = await evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); return createAPI(${JSON.stringify(input.token)})('/api/flow/policy/query', {Project:'project'}); })()`);
     assert.equal(receipt.Revision, 1);
-    assert.equal(receipt.Limits.Concurrency, 2);
+    assert.equal('Concurrency' in receipt.Limits, false);
     const {Project, CommandID, Limits, Reason} = receipt;
     const policy = {payload: {Project, CommandID, ExpectedRevision: 0, Limits, Reason}, receipt};
     await captureOwner('/api/execution/control/start');

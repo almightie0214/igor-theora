@@ -8,8 +8,8 @@ import (
 	"unicode/utf8"
 )
 
-// PreviewExecutionScope reads all admitted current Goals, Run/effect evidence and
-// shared capacity in one transaction. It never invokes Claim, reserves resources,
+// PreviewExecutionScope reads all admitted current Goals and Run/effect evidence
+// in one transaction. It never invokes Claim or reserves resources,
 // refreshes an integration queue or persists a receipt. The result grants no
 // execution authority. Scope revision and membership come from durable approval
 // in the same transaction; revision zero denotes no approved scope.
@@ -79,7 +79,7 @@ func normalizePreviewResources(in map[GoalID]map[NodeID]ExecutionResources) (map
 }
 
 func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKey, selection ExecutionScopeSelection, rt *runtimeState) (scopePreviewSnapshot, error) {
-	s := scopePreviewSnapshot{Observation: DecisionObservation{Capacity: rt.policy.Capacity}}
+	s := scopePreviewSnapshot{}
 	active, err := loadExecutionScope(ctx, tx, project)
 	if err != nil {
 		return s, err
@@ -88,7 +88,7 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 	if selection.Mode == "" {
 		selection = scopeSelectionForMembers(s.Members)
 	}
-	s.Policy, s.ProjectAvailable, err = loadExecutionPolicyAvailability(ctx, tx, project)
+	s.Policy, err = loadExecutionPolicy(ctx, tx, project, 0)
 	if err != nil {
 		return s, err
 	}
@@ -112,7 +112,7 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 		}
 		goal := graph.Goal
 		var q RuntimeQuery
-		q.Snapshot, q.Observation, err = loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal}, rt.policy.Capacity)
+		q.Snapshot, q.Observation, err = loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal})
 		if err != nil {
 			return s, err
 		}
@@ -122,14 +122,6 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 		clock.observeRetries(&q.Snapshot)
 		q.RetryAfter = clock.nextRetryDelay(q.Snapshot)
 		s.Goals = append(s.Goals, q)
-	}
-	s.Observation.ActiveSlots, err = activeExecutionSlots(ctx, tx, "", "", 0)
-	if err != nil {
-		return s, err
-	}
-	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM flow_slots WHERE state='quarantined'").Scan(&s.Observation.QuarantinedSlots)
-	if err != nil {
-		return s, err
 	}
 	if err = validateObservation(s.Observation); err != nil {
 		return s, err
@@ -203,7 +195,7 @@ func loadScopeExistingRuns(ctx context.Context, tx *sql.Tx, project ProjectKey) 
 	// effects even when they no longer appear in a current Node projection.
 	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.graph_id,r.graph_revision,g.content_digest,r.node_id,r.id,r.state,COALESCE(s.state,'')
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id
+ LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND (r.state='running' OR s.state IN ('active','quarantined'))
  ORDER BY g.goal_id,g.task_id,r.node_id,r.id`, project)
 	if err != nil {

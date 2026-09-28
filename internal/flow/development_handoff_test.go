@@ -16,14 +16,14 @@ func TestDevelopmentSubmissionHandsWorkspaceToExactFinalizer(t *testing.T) {
 		t.Fatal(receipt, err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_development_handoffs WHERE project=? AND source_run=?`, source.Project, source.RunID), 1, "durable handoff missing")
-	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_slots WHERE project=? AND run_id=?`, source.Project, source.RunID), 0, "source slot was not replaced atomically")
+	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?`, source.Project, source.RunID), 0, "source slot was not replaced atomically")
 	other := results[1]
 	other.Class, other.Outcome, other.Outputs, other.BudgetEvidence = "budget_exhausted", "", nil, "spent"
 	if _, err = r.Settle(ctx, other); err != nil {
 		t.Fatal(err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	wrong := map[NodeID]ExecutionResources{NodeID(DevelopmentFinalize): {WritePaths: []string{t.TempDir()}}}

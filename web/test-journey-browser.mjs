@@ -12,7 +12,7 @@ export async function testJourneyBrowser({ evaluate, wait, command }) {
   };
   await click('[data-page=settings]'); await click('[data-settings-tab=execution]');
   await wait('!document.querySelector("[data-policy-fields]").disabled');
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '1');
+  assert.equal(await evaluate('document.querySelector("#policy-concurrency")'), null);
   await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
   await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
   await shot('defaults');

@@ -58,7 +58,7 @@ func resourceRuntime(t *testing.T) (Root, GoalBundle) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 3, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -95,7 +95,7 @@ func TestResourceSettlementAndReopen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 3, LeaseDuration: time.Minute}); err != nil {
+			if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
 			assertResourceReplay(t, reopened, c, first)
@@ -191,7 +191,6 @@ func TestQuarantinedResourcesDoNotConsumeExecutionCapacity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			r, b := resourceRuntime(t)
-			r.store.runtime.policy.Capacity = 1
 			a, other := t.TempDir(), t.TempDir()
 			c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[NodeID]ExecutionResources{
 				"n-a": {WritePaths: []string{a}},
@@ -240,7 +239,6 @@ func staleEpochOperationFixture(t *testing.T) (Root, ClaimCommand, ClaimReceipt)
 	t.Helper()
 	ctx := context.Background()
 	r, b := resourceRuntime(t)
-	r.store.runtime.policy.Capacity = 1
 	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[NodeID]ExecutionResources{
 		"n-a": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-a"}},
 		"n-b": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-b"}},
@@ -256,7 +254,7 @@ func staleEpochOperationFixture(t *testing.T) (Root, ClaimCommand, ClaimReceipt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	return reopened, c, first
@@ -285,7 +283,7 @@ func TestResourceClaimRollback(t *testing.T) {
 	if _, err := r.Claim(ctx, c); err == nil {
 		t.Fatal("expected rollback")
 	}
-	for _, table := range []string{"flow_runs", "flow_slots", "flow_execution_resources"} {
+	for _, table := range []string{"flow_runs", "flow_claims", "flow_execution_resources"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s %d %v", table, count, err)

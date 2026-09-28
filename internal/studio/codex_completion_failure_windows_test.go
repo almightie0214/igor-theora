@@ -19,7 +19,7 @@ func TestCodexTerminalPersistenceFailureRemainsInterrupted(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, nativeFinalStream()) }))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	r, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
@@ -34,7 +34,7 @@ func TestCodexPreparationPersistenceFailureRemainsInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	agent := NewAgentExecutor(s, port)
 	r, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
 	if err == nil || r.Outcome != "waiting" || r.Output != nil {
@@ -66,7 +66,7 @@ func assertPreparationCompletesAfterFault(t *testing.T, s *Store, c LoopCommand,
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := NewAgentExecutor(reopened, ReservationPort{})
+	agent := NewAgentExecutor(reopened, ExecutionAuthority{})
 	r, err := agent.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 	if err != nil || r.Outcome != outcome {
 		t.Fatalf("checkpoint-only recovery failed: outcome=%s err=%v", r.Outcome, err)

@@ -62,7 +62,7 @@ func TestProjectSameRepositoryParallelWorktrees(t *testing.T) {
 		{Title: "B", Content: "write another independent source record"},
 	}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "parallel-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "two independent Tasks"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "parallel-policy", Limits: flow.ExecutionLimits{}, Reason: "two independent Tasks"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "parallel-scope"))
 	var sessions []string
 	for len(sessions) < 2 {

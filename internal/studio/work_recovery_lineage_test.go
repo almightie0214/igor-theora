@@ -34,7 +34,7 @@ func TestWorkRecoveryMissingIntermediateKeepsOrphanFence(t *testing.T) {
 	b := recoveryBinding(*old.Admission.Origin.NodeRun)
 	b.Sources = append(b.Sources, WorkRecoverySource{Node: "middle", Runs: []string{"middle-run"}}, WorkRecoverySource{Node: "last", Runs: []string{"last-run"}})
 	b.SourceNode, b.SourceRun = "last", "last-run"
-	orphan, _ := json.Marshal(DispatchEvidence{Reservation: ReservationResult{Binding: CallBinding{Project: b.Project, RunID: "middle-run", AgentRun: "orphan"}}})
+	orphan, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: b.Project, RunID: "middle-run", AgentRun: "orphan"}}})
 	if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('orphan','orphan','orphan',?)`, orphan); err != nil {
 		t.Fatal(err)
 	}

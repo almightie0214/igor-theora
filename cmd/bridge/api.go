@@ -12,7 +12,7 @@ import (
 
 type supervisedAPIOptions struct {
 	path           string
-	capacity, port int
+	port           int
 	bypass         bool
 	maestroChannel uint64
 }
@@ -20,7 +20,6 @@ type supervisedAPIOptions struct {
 func bindSupervisedAPIOptions(flags *flag.FlagSet) *supervisedAPIOptions {
 	o := &supervisedAPIOptions{}
 	flags.StringVar(&o.path, "api-config", "", "trusted supervised project API configuration")
-	flags.IntVar(&o.capacity, "capacity", 0, "Flow NodeRun capacity")
 	flags.IntVar(&o.port, "port", 0, "IPv4 loopback API port")
 	flags.BoolVar(&o.bypass, "local-no-auth", false, "explicit loopback-only authentication bypass")
 	flags.Uint64Var(&o.maestroChannel, "maestro-channel", 0, "inherited private Maestro peer session pipe")
@@ -28,18 +27,17 @@ func bindSupervisedAPIOptions(flags *flag.FlagSet) *supervisedAPIOptions {
 }
 
 func (o *supervisedAPIOptions) requested() bool {
-	return o.path != "" || o.capacity != 0 || o.port != 0 || o.bypass || o.maestroChannel != 0
+	return o.path != "" || o.port != 0 || o.bypass || o.maestroChannel != 0
 }
 
 func runSupervisedAPI(ctx context.Context, config bridge.Config, options *supervisedAPIOptions, handle uint64, logger *slog.Logger, input io.ReadCloser, output io.Writer) error {
-	if options.path == "" || options.capacity < 1 || options.bypass == (handle != 0) {
-		return fmt.Errorf("%w: supervised API requires config, capacity and either private pipe or local-no-auth", bridge.ErrInvalidConfiguration)
+	if options.path == "" || options.bypass == (handle != 0) {
+		return fmt.Errorf("%w: supervised API requires config and either private pipe or local-no-auth", bridge.ErrInvalidConfiguration)
 	}
 	api, err := bridge.ReadLocalAPIConfig(options.path)
 	if err != nil {
 		return fmt.Errorf("%w: %v", bridge.ErrInvalidConfiguration, err)
 	}
-	config.ExecutionCapacity = options.capacity
 	api.LocalAuthBypass, api.ListenPort = options.bypass, options.port
 	if options.maestroChannel != 0 {
 		if options.maestroChannel == handle {

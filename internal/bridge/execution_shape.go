@@ -19,7 +19,6 @@ func (h *LocalAPI) addExecutionShapes(ctx context.Context, rt *bridgeRuntime, ou
 	if err != nil {
 		return err
 	}
-	maestro := rt.agents.queryMaestro(ctx, out.Project, [32]byte{})
 	for i := range out.Targets {
 		control := &out.Targets[i]
 		if control.Target.Kind != flow.TargetTask {
@@ -29,7 +28,7 @@ func (h *LocalAPI) addExecutionShapes(ctx context.Context, rt *bridgeRuntime, ou
 		shape := taskExecutionShape(*control, states[ref], snapshot)
 		for _, path := range paths {
 			if path.Path.Ref == ref {
-				applyCompletionShape(&shape, path, maestro)
+				applyCompletionShape(&shape, path)
 			}
 		}
 		control.Shape = &shape
@@ -58,7 +57,7 @@ func taskExecutionShape(control ExecutionTargetControl, state flow.TaskState, sn
 	return shape
 }
 
-func applyCompletionShape(shape *TaskExecutionShape, path flow.TaskCompletionObservation, maestro ProjectionPart[[]MaestroObservation]) {
+func applyCompletionShape(shape *TaskExecutionShape, path flow.TaskCompletionObservation) {
 	if !shape.Selected || shape.Reason != "scheduler_admission" {
 		return
 	}
@@ -66,15 +65,6 @@ func applyCompletionShape(shape *TaskExecutionShape, path flow.TaskCompletionObs
 	if path.Kind != flow.CompletionRecovery {
 		return
 	}
-	shape.Owner, shape.DetailsStatus = "maestro", maestro.Status
+	shape.Owner, shape.DetailsStatus = "flow", "ok"
 	shape.WakeCondition = "completion recovery owner evidence changes"
-	if maestro.Status != "ok" || maestro.Stale || maestro.Data == nil {
-		return
-	}
-	for _, observation := range *maestro.Data {
-		if observation.Kind == "task_completion" && observation.Identity == path.Path.Reference && observation.Goal == path.Path.Ref.Goal && observation.Task == path.Path.Ref.Task && (observation.State == "waiting" || observation.State == "completion_recovery") {
-			shape.Owner, shape.Reason = boundedText(observation.NextOwner, 200), boundedText(observation.DecisionReason, 400)
-			shape.WakeCondition = boundedText(observation.WakeCondition, 400)
-		}
-	}
 }

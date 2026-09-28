@@ -46,7 +46,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	repo, _, target := developmentRepository(t)
 	f.target = target
 	f.bundle = sessionBundle()
-	f.session = DevelopmentSessionConfig{Capacity: 2, API: LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "session", Mutations: true, Administrator: true, CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2}}}
+	f.session = DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "session", Mutations: true, Administrator: true, CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}}
 	goPath, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func (f *sessionFixture) start(t *testing.T) {
 		return
 	}
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "session-publish", Bundle: f.bundle}, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "session-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "local fixture"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "session-policy", Limits: flow.ExecutionLimits{}, Reason: "local fixture"}, nil)
 	command := sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "session-scope")
 	startSessionExecution(t, f.server, command)
 }

@@ -5,9 +5,9 @@ import (
 	"database/sql"
 )
 
-func activatePrerequisiteNodes(ctx context.Context, tx *sql.Tx, source PrerequisiteSource, applied PrerequisiteReceipt, capacity int) error {
+func activatePrerequisiteNodes(ctx context.Context, tx *sql.Tx, source PrerequisiteSource, applied PrerequisiteReceipt) error {
 	q := ExecutionRequest{Project: source.Project, Goal: source.Goal, Task: source.Task, Node: source.Node, RunID: source.Run}
-	_, g, _, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	_, g, _, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return err
 	}
@@ -25,5 +25,5 @@ func activatePrerequisiteNodes(ctx context.Context, tx *sql.Tx, source Prerequis
 		}
 	}
 	q.ExecutionGraph = g.Revision
-	return settleProjections(ctx, tx, q, capacity)
+	return settleProjections(ctx, tx, q)
 }

@@ -29,14 +29,14 @@ func originalPendingHandoff(t *testing.T, handoff bool) (*Store, CodexDispatchCo
 		t.Fatal(err)
 	}
 	confirmation := CallConfirmation{Lane: c.Lane, Run: c.Run, Dispatch: original.Dispatch, RecordID: "termination-before-original", RequestDigest: original.RequestDigest, Source: "provider_receipt", EvidenceReference: "verified-termination", ReceiptDigest: sha256.Sum256([]byte("verified termination")), ObservedAt: time.Now(), Effect: "ended"}
-	if err := newTestCodexExecutor(s, fixtureDispatchPort{}).ConfirmCall(ctx, confirmation); err != nil {
+	if err := newTestCodexExecutor(s, fixtureCallObserver{}).ConfirmCall(ctx, confirmation); err != nil {
 		t.Fatal(err)
 	}
 	terminal := LoopResult{Run: c.Run, Outcome: string(ContextCapacityExceeded)}
 	if err := s.invocationExecutionReady(ctx, command); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewAgentExecutor(s, ReservationPort{}).finishAgentLoop(ctx, command, &terminal); err != nil {
+	if err := NewAgentExecutor(s, ExecutionAuthority{}).finishAgentLoop(ctx, command, &terminal); err != nil {
 		t.Fatal(err)
 	}
 	if !handoff {

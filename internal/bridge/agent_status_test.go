@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"crypto/sha256"
 	"errors"
 	"strings"
 	"testing"
@@ -98,5 +99,13 @@ func TestRepeatedFailureInvestigationPreservesConcreteCause(t *testing.T) {
 	c, err = normalizeAgentResult(q, m, r, AgentBinding{}, nil)
 	if err != nil || c.Class != "effect_unknown" || c.EffectState != "unknown" || c.RemainingWork != r.Progress.Report {
 		t.Fatal("investigation cause lost behind effect fence", c, err)
+	}
+}
+
+func TestAgentCallObservationsPreserveStudioIdentity(t *testing.T) {
+	digest := sha256.Sum256([]byte("operation"))
+	got := agentCallObservations([]studio.CallOperationEvidence{{AgentRun: "run", Invocation: "inv", Dispatch: "dispatch", Account: "account", Route: studio.SelectionRoute{Provider: "provider", Group: "group", Account: "account", Model: "model"}, Purpose: studio.CallPurposeTokenSupervision, Outcome: "effect_unknown", Reference: "studio/intent", Digest: digest}})
+	if len(got) != 1 || got[0].AgentRun != "run" || got[0].Purpose != studio.CallPurposeTokenSupervision || got[0].State != "effect_unknown" || got[0].EvidenceDigest != digest {
+		t.Fatal(got)
 	}
 }

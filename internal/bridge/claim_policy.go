@@ -16,7 +16,7 @@ func validClaimAdmission(q flow.ExecutionRequest) bool {
 func claimBudget(policy flow.ExecutionPolicyReceipt, budget studio.BudgetSnapshot) studio.BudgetSnapshot {
 	// Accounting provenance identifies the ceiling authority, not a policy edit.
 	// Exact policy revision, digest and operator attribution live in NodeRun's
-	// immutable ExecutionPolicy evidence. Concurrency-only edits must not require
+	// immutable ExecutionPolicy evidence. Non-budget edits must not require
 	// a new BudgetReference to continue spending the same cumulative allowance.
 	source := fmt.Sprintf("flow-budget:%s", policy.Project)
 	capLimit := func(limit *studio.BudgetLimit, ceiling *uint64) *studio.BudgetLimit {

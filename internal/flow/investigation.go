@@ -31,7 +31,7 @@ func persistConflictInvestigationSource(ctx context.Context, tx *sql.Tx, q Execu
 	if conflict == nil {
 		return nil
 	}
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return err
 	}
@@ -100,7 +100,7 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if c.Stop == nil && c.Class != "effect_unknown" && c.Reason != "executor_preflight_failed" && !RuntimeInvestigationReason(c.Reason) {
 		return nil
 	}
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return err
 	}

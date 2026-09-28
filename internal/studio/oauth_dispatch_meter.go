@@ -8,14 +8,10 @@ import (
 	"slices"
 )
 
-func (e *CodexExecutor) settle(ctx context.Context, out DispatchEvidence) error {
-	return e.drainSettlement(ctx, AgentRunID(out.Reservation.Binding.AgentRun), out.Dispatch)
-}
-
 // Canonical response and its common meter commit atomically. A missing response
 // remains an unknown intent and can never authorize replacement HTTP.
 func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, record, reference string) error {
-	run := AgentRunID(out.Reservation.Binding.AgentRun)
+	run := AgentRunID(out.Operation.Binding.AgentRun)
 	head, summary, err := loadCallBudget(ctx, tx, run)
 	if err != nil {
 		return err
@@ -61,5 +57,5 @@ func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, recor
 	if err != nil {
 		return err
 	}
-	return recordDispatchProjection(ctx, tx, out.Reservation.Binding, "usage", EvidenceUsage, raw)
+	return recordDispatchProjection(ctx, tx, out.Operation.Binding, "usage", EvidenceUsage, raw)
 }

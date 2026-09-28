@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS flow_execution_resources (
  project TEXT NOT NULL, run_id TEXT NOT NULL, resources BLOB NOT NULL,
  PRIMARY KEY(project,run_id),
- FOREIGN KEY(project,run_id) REFERENCES flow_slots(project,run_id) ON DELETE CASCADE
+ FOREIGN KEY(project,run_id) REFERENCES flow_claims(project,run_id) ON DELETE CASCADE
 );
 
 -- An operation holds a shared effect only around actual execution. History and
@@ -65,7 +65,7 @@ CREATE TRIGGER IF NOT EXISTS flow_execution_operation_update_hold
  BEGIN SELECT RAISE(ABORT,'execution operation resource protected'); END;
 DROP TRIGGER IF EXISTS flow_execution_operation_slot_fence;
 CREATE TRIGGER flow_execution_operation_slot_fence
- BEFORE DELETE ON flow_slots WHEN EXISTS (
+ BEFORE DELETE ON flow_claims WHEN EXISTS (
  SELECT 1 FROM flow_execution_operations o WHERE o.project=OLD.project
  AND o.run_id=OLD.run_id AND o.state!='settled'
  AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released

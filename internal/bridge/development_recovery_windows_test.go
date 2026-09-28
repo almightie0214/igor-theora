@@ -111,7 +111,7 @@ func TestDevelopmentLostPublishResponseReconcilesAfterReopen(t *testing.T) {
 	defer reopened.Close()
 	// Ordinary dispatch confirms publication before asking Flow for more work.
 	// This completed Goal has no next claim, so ErrConflict is expected.
-	_, err = reopened.agents.DispatchNext(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "publication-after-reopen"}, b)
+	_, err = reopened.agents.dispatchNextFixture(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "publication-after-reopen"}, b)
 	if !errors.Is(err, studio.ErrConflict) {
 		t.Fatal("ordinary dispatch failed before publication reconciliation", err)
 	}

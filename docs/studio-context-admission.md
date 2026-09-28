@@ -48,13 +48,13 @@ high-water still exceeded, hard-admission failure or an identical no-progress
 attempt parks without a send or generation increment.
 
 Initial, follow-up, restart/resume and new-invocation sends use this same path.
-After a settled no-send refusal a fresh selection gets a fresh Flow reservation
+After a settled no-send refusal a fresh selection gets a fresh Studio operation identity
 identity while the logical invocation evidence remains linked. An already
 committed dispatch replays the exact stored request without recomposition. Response
 consumption and final submission sealing reject a stale accepted-state revision,
 Paging generation or Context head; the received bytes remain evidence and no Tool
 effect is replayed. Unknown effects remain parked and retain their source/receipt
-identities. Context decisions do not release Flow holds or change lifecycle owners.
+identities. Context decisions do not release Flow resource/effect fences or change lifecycle owners.
 Step-zero preparation retains its inherited work checkpoint.
 
 Every new first or follow-up Model Invocation may add a Studio-owned retrieval

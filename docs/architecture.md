@@ -54,6 +54,8 @@ Goal / Task Graph
 Execution Graph
 Node / Edge / NodeRun
 Ready Frontier
+Agent Selection / Assignment
+Execution Progression / Acceptance
 Retry / Resume
 Resource scheduling
 Artifact progression
@@ -71,7 +73,7 @@ Flow 안에서 workflow 정의·해석은 업무 의미와 변경안을, kernel�
 
 ### Crew
 
-Crew는 직원과 역량의 owner다.
+Crew는 직원과 역량 명부의 owner다.
 
 ```text
 Agent
@@ -81,7 +83,7 @@ Skill
 Tool Authority
 ```
 
-Crew는 실제 provider/model/account를 선택하거나 Model Invocation을 실행하지 않는다. Role이 필요한 model capability·출력 계약·동일 Skill을 소유하고 Agent가 자신의 Tool 정책을 가진다. 실제 route는 Studio가 resolve한다.
+Crew는 실제 provider/model/account를 선택하거나 업무별 Agent를 배정하거나 Model Invocation을 실행하지 않는다. Role이 필요한 model capability·출력 계약·동일 Skill을 소유하고 Agent가 자신의 Tool 정책을 가진다. Flow는 현재 명부 snapshot에서 Agent를 선택하고, 실제 route는 Studio가 resolve한다.
 
 ### Studio
 
@@ -123,19 +125,19 @@ Bridge
 Flow
 → ready Node 계산
 → Role과 input Artifact를 가진 execution request 생성
-
-Crew
-→ Role에 맞는 Agent, Role Contract, Skill과 Tool Authority resolve
+→ Crew 명부 snapshot에서 적격 Agent 선택
+→ 선택과 claim을 같은 transaction에서 재검증·기록
 
 Studio
-→ Room 또는 Agent Lane 선택
+→ Flow가 배정한 exact Agent의 Room 또는 Agent Lane 선택
 → context와 effective Tool set 조립
 → provider/model 직접 호출
 → Tool/workspace 실행
-→ structured result, Artifact와 receipt 반환
+→ 원 실행 결과와 operation evidence 반환
 
 Flow
-→ NodeRun 결과 기록
+→ NodeRun 종료 관측 기록
+→ 업무 결과·Artifact를 별도로 검증하고 수락
 → outcome Edge 활성화
 → 독립 Task의 worktree별 병렬 실행과 통합 순서 선택
 → 최신 head와 candidate 준비 / structural gate / review / fix 진행
@@ -145,7 +147,7 @@ Flow
 
 Crew와 Studio는 Node의 성공, 실패 또는 다음 경로를 결정하지 않는다. Studio가 반환한 실행 결과를 Flow가 현재 Node policy와 Graph 상태에 따라 해석한다.
 
-B5/B6부터 병렬 구현과 3-way 통합을 제공한다. Flow는 실행 capacity·resource lease와 target ref별 통합 예약을 소유한다. Studio는 Task별 workspace와 model/Tool 실행을 분리하고 후보 준비와 게시를 수행한다. 최종 review/gate는 게시할 exact candidate에 묶이며 head가 바뀌면 새 후보를 준비·검토한다.
+B5/B6부터 병렬 구현과 3-way 통합을 제공한다. Flow는 dependency·중복 Run·mutable resource lease와 target ref별 통합 예약을 소유하며 전체 작업 수를 제한하지 않는다. Studio는 Task별 workspace와 model/Tool 실행을 분리하고 후보 준비와 게시를 수행한다. 최종 review/gate는 게시할 exact candidate에 묶이며 head가 바뀌면 새 후보를 준비·검토한다.
 
 ## 예외 실행 경로
 
@@ -218,8 +220,8 @@ lifecycle, 저장소, provider 실행이나 권한 발급이 없다. Bridge는 p
 초기에는 in-process interface를 사용한다.
 
 ```text
-Flow → Crew      Agent resolve
-Flow → Studio    Agent execution / resume / cancel
+Crew → Flow      current profile registry snapshot
+Flow → Studio    exact Agent execution / resume / cancel
 Studio → Flow    read-only Graph context / typed domain command
 Bridge → owners  query / command
 Maestro → Bridge process control

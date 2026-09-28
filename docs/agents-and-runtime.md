@@ -389,11 +389,17 @@ Provider-specific failure는 stable outcome class로 normalize해 Flow에 반환
 
 ### 실제 route와 호출 admission
 
-B4부터 Studio는 매 Model Invocation의 실제 route를 resolve한 뒤 해당 provider/account의 opaque resource key로 Flow의 호출 예약을 확보한다. HTTP dispatch 직전에 origin/Run·invocation identity·resource key·epoch/token binding을 확인하며, 예약이 없거나 실제 route와 다르면 요청을 보내지 않는다. Initial route 선택, failover, resume와 account/model 변경 모두 같은 경계를 따른다.
+Studio는 매 Model Invocation의 실제 route를 resolve하고 새 외부 효과 직전에 origin/Run·invocation
+identity·현재 권한·budget·account/provider 상태를 검사한다. 호출 intent, response, usage와
+`not_dispatched`/terminal/`effect_unknown` 분류는 Studio의 같은 operation journal에 기록하며 Flow 호출
+예약을 왕복하거나 다른 owner에 같은 lifecycle을 복제하지 않는다. Initial route 선택, failover, resume와
+account/model 변경도 같은 경계를 따른다.
 
-계정 A의 자리가 없으면 현재 후보의 다른 계정을 새 reservation으로 즉시 검사한다. 후보를 모두 소진하면 해당 Task를 취소하며 account/capacity 변화만으로 자동 재개하지 않는다. 기존 계정 예약을 새 계정 호출에 재사용하지 않는다. 현재 허용된 model-only 소비 포기와 원격 종료 확인의 구분은 [공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)를 따른다. 로컬 점유 반환을 원격 종료·usage 확정으로 취급하지 않으며 실제 unknown Tool/process/Git 효과를 blind replay하지 않는다. 새 호출은 항상 명시적 Task 재개 뒤 현재 admission과 새 예약이 필요하다. Remote 호출이 종료된 뒤 로컬 Tool 실행을 기다리는 동안에는 provider 호출 slot을 유지하지 않는다. NodeRun execution slot과 workspace 자원은 별도 정산한다.
-
-예약·해제·중복 dispatch·unknown-effect quarantine의 정본과 B4/B5 fixture는 [호출 route와 자원 예약](graph-execution.md#호출-route와-자원-예약)을 따른다. Studio가 별도 authoritative capacity counter나 숨은 retry scheduler를 만들지 않는다. Route 권한·예산 검증과 capacity 검증은 모두 필요하다.
+후보 계정을 실제 provider 관측으로 사용할 수 없으면 Studio가 허용된 다음 후보를 검사한다. 후보를 모두
+소진한 정산 결과와 사용자 취소는 명시적 Task 재개 전까지 유지한다. 로컬 처리 종료를 원격 종료·usage
+확정으로 취급하지 않으며 unknown Tool/process/Git 효과를 blind replay하지 않는다. 실제 provider quota·
+rate limit은 해당 호출의 관측 근거이지 Project 전체 작업 수 제한이나 account slot이 아니다. 자세한 재개
+경계는 [공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)를 따른다.
 
 ## Collaboration protocol
 
@@ -457,7 +463,7 @@ tree, 구조 gate와 독립 verdict를 대신하지 않는다.
 
 B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 candidate를 검토한다. Input에는 Task 명세, implementation provenance, fixed target head 대비 candidate diff, exact tree와 그 structural report를 포함한다. Conflict resolver의 private Lane과 Maestro의 repair 승인도 review pass를 대신하지 않는다. Candidate/head가 바뀌면 Flow가 새 preparation과 review binding을 요청한다.
 
-병렬 Task마다 별도 implementation workspace와 실행 lineage를 유지한다. Flow가 선택한 하나의 integration candidate에 대해 Prepare/Gate/Review/Publish를 진행하는 동안 다른 Task의 model/Tool 실행은 설정된 capacity 안에서 계속할 수 있다.
+병렬 Task마다 별도 implementation workspace와 실행 lineage를 유지한다. Flow가 선택한 하나의 integration candidate에 대해 Prepare/Gate/Review/Publish를 진행하는 동안 다른 Task의 model/Tool 실행은 dependency·workspace·target ref·미정산 효과가 충돌하지 않으면 계속할 수 있다.
 
 ## Fix 경로
 
@@ -529,7 +535,7 @@ Progress Lease와 checkpoint references
 usage와 cache lineage
 ```
 
-허용된 route 변경이나 Skill의 지연 로드는 admission snapshot을 rewrite하지 않는다. Route 변경 기록은 새 계정의 호출 예약을 대신하지 않으며 위 호출 admission을 다시 거친다. 권한·예산을 늘리는 변경은 별도의 승인 evidence와 새 admission 경계를 요구하며 과거 실행에 소급하지 않는다.
+허용된 route 변경이나 Skill의 지연 로드는 admission snapshot을 rewrite하지 않는다. Route 변경 기록은 새 계정의 호출권을 만들지 않으며 위 Studio 호출 admission을 다시 거친다. 권한·예산을 늘리는 변경은 별도의 승인 evidence와 새 admission 경계를 요구하며 과거 실행에 소급하지 않는다.
 
 ### Terminal summary
 

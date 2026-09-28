@@ -39,8 +39,8 @@ func (p *codexCallComposer) replayRequest(ctx context.Context, input *Invocation
 	return out, true, nil
 }
 
-// Response and usage commit together; resume only drains the original pending
-// Flow settlement receipts. Unknown effects remain in the authoritative meter.
+// Response and usage commit together. Resume consumes Studio's stored evidence;
+// unknown effects remain in the authoritative meter and are never resent.
 func (e *AgentExecutor) settleWaitingResponses(ctx context.Context, c LoopCommand, http *CodexExecutor) error {
 	var raw []byte
 	if err := e.store.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, c.Run).Scan(&raw); err != nil {
@@ -52,11 +52,6 @@ func (e *AgentExecutor) settleWaitingResponses(ctx context.Context, c LoopComman
 	}
 	if err := http.retryCheckpointModelCalls(ctx, c.Lane, c.Run); err != nil {
 		return modelRetryRecoveryError(err)
-	}
-	for _, id := range b.SettlementUnsettled {
-		if err := http.drainSettlement(ctx, c.Run, id); err != nil {
-			return err
-		}
 	}
 	return nil
 }

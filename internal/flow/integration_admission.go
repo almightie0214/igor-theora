@@ -14,7 +14,7 @@ func (s *store) validateIntegrationAdmission(ctx context.Context, tx *sql.Tx, c 
 	if err := s.authenticateIntegrationClaim(ctx, tx, q); err != nil {
 		return err
 	}
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, s.runtime.policy.Capacity)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return err
 	}

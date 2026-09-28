@@ -50,7 +50,7 @@ func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(out, replay) {
 		t.Fatal(replay, err)
 	}
-	if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	assertConflictReentryTopology(t, r, out.Prepare, analysis, 1)

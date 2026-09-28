@@ -27,7 +27,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
         if (window.pendingRuntime) return new Promise(resolve => pendingRuntime.push(resolve));
         if (runtimeFails) throw new Error('offline');
         return { ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle },
-          Frontier: { Nodes: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'capacity_wait' }] } } }, Nodes: {} }) };
+          Frontier: { Nodes: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'resource_wait' }] } } }, Nodes: {} }) };
       }
       return { ok: true, json: async () => structuredClone({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'succeeded', b: 'pending', c: 'running', d: 'pending' } }] }) };
     };

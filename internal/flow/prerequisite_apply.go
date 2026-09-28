@@ -5,10 +5,10 @@ import (
 	"database/sql"
 )
 
-func applyPrerequisiteGraph(ctx context.Context, tx *sql.Tx, identity string, design PrerequisiteDesign, item PrerequisiteQuery, capacity int) (out PrerequisiteReceipt, err error) {
+func applyPrerequisiteGraph(ctx context.Context, tx *sql.Tx, identity string, design PrerequisiteDesign, item PrerequisiteQuery) (out PrerequisiteReceipt, err error) {
 	n := item.Source
 	q := ExecutionRequest{Project: n.Project, Goal: n.Goal, Task: n.Task, Node: n.Node, RunID: n.Run}
-	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return out, err
 	}
@@ -32,7 +32,7 @@ func applyPrerequisiteGraph(ctx context.Context, tx *sql.Tx, identity string, de
 	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
 		return out, err
 	}
-	if err = settleProjections(ctx, tx, q, capacity); err != nil {
+	if err = settleProjections(ctx, tx, q); err != nil {
 		return out, err
 	}
 	return PrerequisiteReceipt{Source: n.Run, Node: plan.AddNodes[0].ID, Revision: lineageTask(next, n.Task).Graph.Revision}, nil

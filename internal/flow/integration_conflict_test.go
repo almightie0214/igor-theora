@@ -205,7 +205,7 @@ func assertConflictPark(t *testing.T, r Root, c SettleCommand, unknown bool) {
 		t.Fatal(queue, err)
 	}
 	var slots int
-	if err = r.store.db.QueryRow("SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'", c.RunID).Scan(&slots); err != nil {
+	if err = r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'", c.RunID).Scan(&slots); err != nil {
 		t.Fatal(err)
 	}
 	if unknown && slots != 1 || !unknown && slots != 0 {

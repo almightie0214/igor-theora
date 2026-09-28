@@ -14,9 +14,6 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-//go:embed call_schema.sql
-var callSchemaSQL string
-
 //go:embed execution_resource_schema.sql
 var executionResourceSchemaSQL string
 
@@ -37,7 +34,8 @@ var scopedExecutionControlSchemaSQL string
 
 var errInvalidSchema = errors.New("invalid Flow storage schema")
 
-var currentSchema = schemacheck.New(schemaSQL + callSchemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema + knowledgeSchema)
+var currentSchemaWithoutWorkAgents = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + prerequisiteSchema + investigationSchema + knowledgeSchema)
+var currentSchema = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema + knowledgeSchema)
 
 // store borrows Bridge's DB; it never closes it. All Flow access checks out a
 // configured connection, including reads. Configuring db.Exec once is unsafe:
@@ -48,7 +46,7 @@ type store struct {
 	admission sync.Mutex
 	stopMu    sync.Mutex
 	stopID    uint64
-	stopEvent func(ExecutionStopEvent)
+	stopEvent map[uint64]func(ExecutionStopEvent)
 	runtime   runtimeState
 	closed    bool // guarded by writer; shutdown rejects even receipt replays
 }
@@ -60,9 +58,6 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 	s := &store{db: db}
 	if err := s.write(ctx, func(tx *sql.Tx) error {
 		if err := initializeSchema(ctx, tx); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(callSchemaSQL); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(executionResourceSchemaSQL); err != nil {

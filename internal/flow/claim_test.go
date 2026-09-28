@@ -19,7 +19,7 @@ func TestAtomicClaim(t *testing.T) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: 30 * time.Second}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: 30 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -48,7 +48,7 @@ func TestAtomicClaim(t *testing.T) {
 	if winners != 1 {
 		t.Fatalf("winners=%d", winners)
 	}
-	for _, table := range []string{"flow_runs", "flow_slots"} {
+	for _, table := range []string{"flow_runs", "flow_claims"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("%s=%d: %v", table, count, err)

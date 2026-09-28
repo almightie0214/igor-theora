@@ -123,7 +123,7 @@ func TestScopeClaimFrozenNewGoalAndRevisionReplacement(t *testing.T) {
 	}
 	settleScopeTask(t, r, *next.Request)
 	r = reopenScopeStore(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	if got := scopeClaim(t, r, b, "after-reopen"); got.Request != nil || got.Reason != "execution_scope_excluded" {

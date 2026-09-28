@@ -32,7 +32,7 @@ func readGateRecoverySource(ctx context.Context, tx *sql.Tx, project ProjectKey,
 	if err != nil {
 		return out, err
 	}
-	_, g, s, err := loadDevelopmentSnapshot(ctx, tx, out.Request, 1)
+	_, g, s, err := loadDevelopmentSnapshot(ctx, tx, out.Request)
 	if err != nil {
 		return out, err
 	}

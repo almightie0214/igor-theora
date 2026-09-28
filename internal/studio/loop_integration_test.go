@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func loopFixture(t *testing.T) (*Store, LoopCommand, ReservationPort) {
+func loopFixture(t *testing.T) (*Store, LoopCommand, ExecutionAuthority) {
 	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "loop.sqlite"))
 	c, port := selectionFixture(t, s, true)
@@ -34,10 +34,6 @@ func loopFixture(t *testing.T) (*Store, LoopCommand, ReservationPort) {
 	admitted, err := s.Admit(context.Background(), AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
 	if err != nil {
 		t.Fatal(err)
-	}
-	// Stateless fixture port is safe for parallel Run reservations.
-	port.Reserve = func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-		return ReservationResult{ReservationID: "reservation-" + b.CommandID, Binding: b}, nil
 	}
 	return s, LoopCommand{Lane: c.Lane, Run: admitted.ID, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 4}}, port
 }

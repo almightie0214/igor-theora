@@ -125,7 +125,7 @@ func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
 	if s.Limits.InputTokens != nil || s.Limits.OutputTokens != nil || s.Limits.ReasoningTokens != nil {
 		return "token_limit"
 	}
-	if len(s.Unsettled) != 0 || len(s.UnsettledEffects) != 0 || len(s.SettlementUnsettled) != 0 {
+	if len(s.Unsettled) != 0 || len(s.UnsettledEffects) != 0 {
 		return "usage_unsettled"
 	}
 	return ""

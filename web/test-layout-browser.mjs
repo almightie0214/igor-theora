@@ -46,8 +46,8 @@ export async function testLayoutBrowser(evaluate, command, scratch, origin, hasR
     assert.equal(await evaluate('document.querySelector("[data-settings-panel]:not([hidden])").dataset.settingsPanel'), section);
     await shot('rebuilt-settings-' + section);
   }
-  await evaluate(`document.querySelector('[data-settings-tab=execution]').click(); document.querySelector('#policy-concurrency').value='2'; document.querySelector('[data-settings-tab=roles]').click(); document.querySelector('[data-settings-tab=execution]').click()`);
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '2');
+  await evaluate(`document.querySelector('[data-settings-tab=execution]').click(); document.querySelector('[data-policy-default]').click(); document.querySelector('[data-settings-tab=roles]').click(); document.querySelector('[data-settings-tab=execution]').click()`);
+  assert.match(await evaluate('document.querySelector("[data-policy-draft-status]").textContent'), /수정 중/);
   await evaluate('document.querySelector("[data-page=work]").click()');
   await shot('rebuilt-workspace-empty-1920');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });

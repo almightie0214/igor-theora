@@ -2,10 +2,11 @@ package flow
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
-func TestScopeClaimProjectCapacityCountsOtherGoals(t *testing.T) {
+func TestScopeClaimProjectAdmitsIndependentGoals(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
 	other := otherScopeGoal().Bundle
@@ -13,27 +14,17 @@ func TestScopeClaimProjectCapacityCountsOtherGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
-	limits := ExecutionLimits{Concurrency: 1}
-	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "crew", CrewCeiling: limits, ProjectCeiling: limits}
-	if _, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "one", ExpectedRevision: 1, Limits: limits, Reason: "shared limit"}); err != nil {
-		t.Fatal(err)
-	}
 	first := scopeClaim(t, r, b, "first")
 	if first.Request == nil {
 		t.Fatal(first)
 	}
-	blocked := scopeClaim(t, r, other, "blocked")
-	if blocked.Request != nil || blocked.Reason != "capacity_wait" {
-		t.Fatal(blocked)
+	second := scopeClaim(t, r, other, "second")
+	if second.Request == nil || second.Request.RunID == first.Request.RunID {
+		t.Fatal(second)
 	}
-	settleScopeTask(t, r, *first.Request)
-	replay := scopeClaim(t, r, other, "blocked")
-	if !replay.Replayed || replay.Request != nil || replay.Reason != blocked.Reason {
+	replay := scopeClaim(t, r, other, "second")
+	if !replay.Replayed || !reflect.DeepEqual(replay.Request, second.Request) {
 		t.Fatal(replay)
-	}
-	next := scopeClaim(t, r, other, "new-command")
-	if next.Request == nil || next.Request.ExecutionPolicy.Revision != 2 {
-		t.Fatal(next)
 	}
 }
 

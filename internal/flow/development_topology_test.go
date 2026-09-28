@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"reflect"
 	"testing"
 )
 
@@ -128,9 +127,7 @@ func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
 			if !errors.Is(err, ErrDevelopmentExpansion) {
 				t.Errorf("unsafe replacement accepted: %v", err)
 			}
-			if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
-				t.Errorf("partial acceptance: %v -> %v", before, after)
-			}
+			assertDevelopmentObservationDelta(t, r, assignment, before)
 			for id, want := range states {
 				var state string
 				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=?", id, triage.Expansion.NextRevision).Scan(&state); err != nil || state != want {

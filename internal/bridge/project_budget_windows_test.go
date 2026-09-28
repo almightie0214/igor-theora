@@ -146,7 +146,7 @@ func registerBudgetTask(t *testing.T, f *sessionFixture) flow.GoalBundle {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("bd", 32), Title: "Supervised ordinary Task", Template: "development", Tasks: []GoalDraftTask{{Title: "Implement", Content: "Write one source record and verify it."}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "budget-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "execute the configured project"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "budget-policy", Limits: flow.ExecutionLimits{}, Reason: "execute the configured project"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "budget-scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)

@@ -13,7 +13,7 @@ func TestOAuthOperationsRequiresVerifiedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "ops", ID: a.ID, ExpectedRevision: a.Revision}, 2, 10); err == nil {
+	if _, err = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "ops", ID: a.ID, ExpectedRevision: a.Revision}, 10); err == nil {
 		t.Fatal("unverified target configured")
 	}
 }

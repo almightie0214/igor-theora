@@ -21,12 +21,10 @@ func TestScopePreviewSharedCapacityAndResources(t *testing.T) {
 	if err != nil || len(p.ClaimCandidates) != 2 || len(p.Parallel) == 0 {
 		t.Fatal(p, err)
 	}
-	r.store.runtime.policy.Capacity = 1
 	limited, err := r.PreviewExecutionScope(ctx, request)
 	if err != nil || len(limited.ClaimCandidates) != 1 || limited.CandidateDigest != p.CandidateDigest {
 		t.Fatal(limited, err)
 	}
-	r.store.runtime.policy.Capacity = 2
 	request.Resources = map[GoalID]map[NodeID]ExecutionResources{
 		b.ID:     {"a": {EffectKeys: []string{"shared-ref"}}},
 		other.ID: {"other-node": {EffectKeys: []string{"shared-ref"}}},
@@ -61,7 +59,7 @@ func TestScopePreviewOutsideUnknownEffectAndNoReservation(t *testing.T) {
 		t.Fatal(claim, err)
 	}
 	// Model the persisted quarantine evidence without changing current membership.
-	if _, err = r.store.db.Exec("UPDATE flow_slots SET state='quarantined' WHERE run_id=?", claim.Request.RunID); err != nil {
+	if _, err = r.store.db.Exec("UPDATE flow_claims SET state='quarantined' WHERE run_id=?", claim.Request.RunID); err != nil {
 		t.Fatal(err)
 	}
 	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d"), Resources: map[GoalID]map[NodeID]ExecutionResources{b.ID: {"a": {EffectKeys: []string{"shared"}}}}}
@@ -147,7 +145,7 @@ func TestScopePreviewSnapshotSurvivesConcurrentPublish(t *testing.T) {
 func TestScopePreviewDigestSemanticFencesAndCanonicalSelection(t *testing.T) {
 	s := scopeFixture()
 	q := RuntimeQuery{Snapshot: s, Nodes: map[NodeID]NodeRuntimeEvidence{}}
-	snapshot := scopePreviewSnapshot{Goals: []RuntimeQuery{q}, Observation: DecisionObservation{Capacity: 2}}
+	snapshot := scopePreviewSnapshot{Goals: []RuntimeQuery{q}, Observation: DecisionObservation{}}
 	request := ScopePreviewRequest{Project: s.Bundle.Project, Selection: scopeUntil(s, "d", "e")}
 	base, err := buildScopePreview(request, snapshot)
 	if err != nil {

@@ -26,7 +26,7 @@ func TestRotationPolicyRevision(t *testing.T) {
 	}
 	c.Command = "update"
 	c.ExpectedRevision = 1
-	c.Mode = RotationHeadroom
+	c.Mode = RotationContinuity
 	if _, err = s.PublishRotation(ctx, admin, c); err != nil {
 		t.Fatal(err)
 	}

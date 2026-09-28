@@ -15,7 +15,7 @@ func indexScopeSnapshots(project ProjectKey, snapshots []DecisionSnapshot) (map[
 		}
 		// Reuse current-projection validation and template completion semantics.
 		// The artificial observation does not escape as readiness or authority.
-		d, err := DecideFrontier(project, s.Bundle.ID, s, DecisionObservation{Capacity: 1})
+		d, err := DecideFrontier(project, s.Bundle.ID, s, DecisionObservation{})
 		if err != nil {
 			return nil, nil, err
 		}

@@ -81,7 +81,7 @@ func integrationRoot(t *testing.T) Root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	return r

@@ -9,12 +9,12 @@ import (
 	"time"
 )
 
-func TestCallWaitRestartAtProjectCapacity(t *testing.T) {
+func TestCallWaitRestartTransfersExactClaim(t *testing.T) {
 	for _, projectClaim := range []bool{false, true} {
 		t.Run(map[bool]string{false: "goal", true: "project"}[projectClaim], func(t *testing.T) {
 			ctx := context.Background()
 			r, original, db, runtime := callWaitFixture(t)
-			limits := ExecutionLimits{Concurrency: 1}
+			limits := ExecutionLimits{}
 			caller := ExecutionPolicyCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "limit", CrewCeiling: limits, ProjectCeiling: limits}
 			if _, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: original.Project, CommandID: "limit-to-occupancy", ExpectedRevision: 1, Limits: limits, Reason: "one existing slot"}); err != nil {
 				t.Fatal(err)
@@ -41,12 +41,12 @@ func TestCallWaitRestartAtProjectCapacity(t *testing.T) {
 			if _, err := reopened.ReadClaimMaterial(ctx, original); !errors.Is(err, ErrStaleRun) {
 				t.Fatal("old writer admitted", err)
 			}
-			next, err := claim("fresh-at-capacity")
-			if err != nil || next.Request != nil || next.Reason != "capacity_wait" {
-				t.Fatal("capacity fence for fresh claims lost", next, err)
+			next, err := claim("fresh-after-transfer")
+			if err != nil || next.Request != nil || next.Reason != "waiting_dependency" {
+				t.Fatal("duplicate NodeRun admitted", next, err)
 			}
 			var runs, slots int
-			if err := db.QueryRow(`SELECT (SELECT count(*) FROM flow_runs), (SELECT count(*) FROM flow_slots)`).Scan(&runs, &slots); err != nil || runs != 1 || slots != 1 {
+			if err := db.QueryRow(`SELECT (SELECT count(*) FROM flow_runs), (SELECT count(*) FROM flow_claims)`).Scan(&runs, &slots); err != nil || runs != 1 || slots != 1 {
 				t.Fatal("transfer added a Run or slot", runs, slots, err)
 			}
 		})
@@ -133,12 +133,12 @@ func TestPreparedClaimRejectsOwnerThatExpiresAfterPreparation(t *testing.T) {
 	}
 }
 
-func TestCallWaitFullCapacityHonorsStopConditions(t *testing.T) {
+func TestCallWaitTransferHonorsStopConditions(t *testing.T) {
 	for _, name := range []string{"goal-paused", "project-paused", "goal-zero-budget", "project-zero-budget"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			r, original, db, runtime := callWaitFixture(t)
-			limits := ExecutionLimits{Concurrency: 1}
+			limits := ExecutionLimits{}
 			paused := name == "goal-paused" || name == "project-paused"
 			if !paused {
 				limits.Budget.InputTokens = policyValue(0)
@@ -184,7 +184,7 @@ func callWaitFixture(t *testing.T) (Root, ExecutionRequest, *sql.DB, RuntimePoli
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}
+	policy := RuntimePolicy{LeaseDuration: time.Minute}
 	if err := r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}

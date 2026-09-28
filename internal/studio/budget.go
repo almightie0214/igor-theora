@@ -13,7 +13,6 @@ type BudgetSummary struct {
 	InvocationSettlements []InvocationMeterReceipt `json:",omitempty"`
 	InvocationMeters      []InvocationMeterReceipt `json:",omitempty"`
 	ModelRetryCharges     []modelRetryCharge       `json:",omitempty"`
-	SettlementUnsettled   []string
 	CheckpointRun         AgentRunID
 	StartedAt             time.Time
 	CostNanoUSD           uint64

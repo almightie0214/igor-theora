@@ -25,7 +25,7 @@ func (p privateDelivery) Write(b []byte) (int, error) {
 func TestLocalUISessionAndShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	config := bridge.Config{DataDir: t.TempDir(), SpawnID: strings.Repeat("a", 32), ExecutionCapacity: 3}
+	config := bridge.Config{DataDir: t.TempDir(), SpawnID: strings.Repeat("a", 32)}
 	api := bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "local", Mutations: true, Administrator: true}
 	var output bytes.Buffer
 	channel := make(privateDelivery, 1)
@@ -75,6 +75,13 @@ func TestLocalUISessionAndShutdown(t *testing.T) {
 	server.Close()
 }
 
+func TestRunRejectsRemovedCapacityFlag(t *testing.T) {
+	err := run([]string{"--capacity", "1"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -capacity") {
+		t.Fatalf("removed capacity flag was not rejected: %v", err)
+	}
+}
+
 func TestPrivatePipeRejectsStandardStreamsAndFiles(t *testing.T) {
 	for _, handle := range []uint64{0, uint64(os.Stdin.Fd()), uint64(os.Stdout.Fd()), uint64(os.Stderr.Fd())} {
 		if _, err := privatePipe(handle); err == nil {
@@ -92,7 +99,13 @@ func TestPrivatePipeRejectsStandardStreamsAndFiles(t *testing.T) {
 }
 
 func TestAPIConfigRejectsUnknownAndTrailingData(t *testing.T) {
-	for _, content := range []string{`{"Bearer":"forbidden"}`, `{"Project":"p"}{}`, strings.Repeat(" ", 65537)} {
+	for _, content := range []string{
+		`{"Bearer":"forbidden"}`,
+		`{"Project":"p","ExecutionCapacity":1}`,
+		`{"Project":"p","CrewCeiling":{"Concurrency":1}}`,
+		`{"Project":"p"}{}`,
+		strings.Repeat(" ", 65537),
+	} {
 		path := filepath.Join(t.TempDir(), "api.json")
 		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 			t.Fatal(err)

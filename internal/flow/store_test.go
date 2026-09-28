@@ -123,6 +123,20 @@ func TestStorePhysicalSchemaAndRollback(t *testing.T) {
 
 }
 
+func TestStoreHasNoExternalCallLifecycleTables(t *testing.T) {
+	db := fileDatabase(t, storePath(t))
+	if _, err := newStore(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name LIKE 'flow_call_%'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("Flow still owns %d external-call lifecycle tables", count)
+	}
+}
+
 func TestStoreConnectionConstraints(t *testing.T) {
 	ctx := context.Background()
 	db := fileDatabase(t, storePath(t))

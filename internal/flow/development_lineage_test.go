@@ -191,7 +191,6 @@ func TestDevelopmentExpansionAcceptsOtherTaskInFlight(t *testing.T) {
 	other.Graph.CompletionNodes = []NodeID{"other-node"}
 	b.Tasks = append(b.Tasks, other)
 	r, result := startDevelopmentSettlement(t, b)
-	r.store.runtime.policy.Capacity = 2
 	ctx := context.Background()
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "other-claim"})
 	if err != nil || claim.Request == nil || claim.Request.Task != other.ID {
@@ -217,14 +216,14 @@ func TestDevelopmentSiblingRecoveryUsesCurrentProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := reopenDevelopmentDatabase(t, r)
-	if err := reopened.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err := reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	var state, slot string
 	if err := reopened.store.db.QueryRow("SELECT state FROM flow_nodes WHERE graph_revision=2 AND id=?", NodeID("sibling-"+string(DevelopmentImplement))).Scan(&state); err != nil || state != "running" {
 		t.Fatalf("projection %s %v", state, err)
 	}
-	if err := reopened.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", results[1].RunID).Scan(&slot); err != nil || slot != "active" {
+	if err := reopened.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", results[1].RunID).Scan(&slot); err != nil || slot != "active" {
 		t.Fatalf("effect fence %s %v", slot, err)
 	}
 	if _, err := reopened.SettleDevelopment(ctx, results[1], DevelopmentExpansionApplication{}); !errors.Is(err, ErrStaleRun) {

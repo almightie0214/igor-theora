@@ -63,8 +63,8 @@ func assertToolWriterRelease(t *testing.T, rt *bridgeRuntime, run flow.Execution
 	if err != nil || source.Operation.State != "unknown" {
 		t.Fatal("cleanup falsified effect settlement", source.Operation, err)
 	}
-	delay, err := (&developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: run.Project}}}).recoveryRetryAfter(t.Context(), 0)
-	if err != nil || delay <= 0 {
-		t.Fatal("pending unknown lost reobservation", delay, err)
+	pendingOperations, err := rt.root.flow.PendingExecutionOperations(t.Context(), run.Project)
+	if err != nil || len(pendingOperations) == 0 {
+		t.Fatal("pending unknown lost reobservation", pendingOperations, err)
 	}
 }

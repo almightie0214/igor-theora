@@ -56,7 +56,7 @@ func TestInvestigationDoesNotReleaseUnknownSourceEffect(t *testing.T) {
 		t.Fatal(claim, err)
 	}
 	var held int
-	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'`, c.RunID).Scan(&held); err != nil || held != 1 {
+	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'`, c.RunID).Scan(&held); err != nil || held != 1 {
 		t.Fatal("source effect hold released", held, err)
 	}
 	if _, err = r.ResumeParked(t.Context(), ResumeParkedCommand{Project: c.Project, CommandID: "unsafe-resume", ExpectedRun: c.RunID}); err == nil {

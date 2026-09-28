@@ -17,7 +17,7 @@ func settledConfirmationFixture(t *testing.T) (*Store, CodexDispatchCommand, Dis
 	_, s, c := oauthDispatchFixture(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, nativeFinalStream()) }))
 	t.Cleanup(server.Close)
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(context.Background(), c)
 	if err != nil {
@@ -81,7 +81,7 @@ func TestConfirmationFollowsBudgetHeadHandoff(t *testing.T) {
 		t.Fatal(fresh, err)
 	}
 	confirmation := optionalUsageConfirmation(c, out)
-	e := newTestCodexExecutor(s, fixtureDispatchPort{})
+	e := newTestCodexExecutor(s, fixtureCallObserver{})
 	if err := e.ConfirmCall(ctx, confirmation); err != nil {
 		t.Fatal(err)
 	}

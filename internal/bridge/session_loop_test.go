@@ -9,7 +9,7 @@ import (
 
 func TestSessionErrorClearsOnlyAfterSameNodeResult(t *testing.T) {
 	s := &developmentSession{}
-	failed := sessionResult{Request: flow.ExecutionRequest{Node: "failed-node", RunID: "failed-run"}, Result: flow.DispatchResult{Err: errors.New("failed result")}}
+	failed := sessionResult{Request: flow.ExecutionRequest{Node: "failed-node", RunID: "failed-run"}, Err: errors.New("failed result")}
 	s.record("result", &failed, nil, 1)
 	sibling := sessionResult{Request: flow.ExecutionRequest{Node: "sibling", RunID: "sibling-run"}}
 	s.record("result", &sibling, nil, 1)

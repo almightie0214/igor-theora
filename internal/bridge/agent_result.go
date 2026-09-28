@@ -6,18 +6,30 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func agentResultCommand(q flow.ExecutionRequest) flow.SettleCommand {
-	return flow.SettleCommand{Project: q.Project, CommandID: "agent-settle-" + q.RunID, ResultID: "agent-result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ReplayClass: q.ReplayClass}
+func agentResultCommand(q flow.ExecutionRequest, manifests ...studio.RunManifest) flow.SettleCommand {
+	c := flow.SettleCommand{Project: q.Project, CommandID: "agent-settle-" + q.RunID, ResultID: "agent-result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ReplayClass: q.ReplayClass}
+	if len(manifests) == 0 {
+		return c
+	}
+	m := manifests[0]
+	var material crew.SnapshotMaterial
+	if json.Unmarshal(m.Admission.Crew, &material) != nil || material.Agent.ID == "" || material.ConfigRevision == 0 || material.ConfigDigest == (crew.Digest{}) {
+		return c
+	}
+	c.AgentRun, c.AssignedAgent = string(m.ID), string(material.Agent.ID)
+	c.ManifestDigest, c.CrewRevision, c.CrewDigest = m.Digest, material.ConfigRevision, [32]byte(material.ConfigDigest)
+	return c
 }
 
 // Missing accounting/settlement evidence is unknown, not a successful empty Run.
 // Only the immutable Flow claim supplies the epoch/token and replay classification.
 func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studio.LoopResult, b AgentBinding, executeErr error) (flow.SettleCommand, error) {
-	c := agentResultCommand(q)
+	c := agentResultCommand(q, m)
 	if r.Run != m.ID || r.ManifestDigest != m.Digest {
 		return c, studio.ErrConflict
 	}
@@ -58,6 +70,18 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 	return c, nil
 }
 
+func agentCallObservations(operations []studio.CallOperationEvidence) []flow.ExecutionCallObservation {
+	out := make([]flow.ExecutionCallObservation, 0, len(operations))
+	for _, operation := range operations {
+		out = append(out, flow.ExecutionCallObservation{
+			AgentRun: string(operation.AgentRun), Invocation: operation.Invocation, Dispatch: operation.Dispatch,
+			Provider: operation.Route.Provider, Group: operation.Route.Group, Account: string(operation.Account), Model: operation.Route.Model,
+			Purpose: operation.Purpose, State: operation.Outcome, Reference: operation.Reference, EvidenceDigest: operation.Digest,
+		})
+	}
+	return out
+}
+
 func normalizeAccountUnavailable(c *flow.SettleCommand, r studio.LoopResult) {
 	if r.Outcome != "account_unavailable" {
 		return
@@ -69,7 +93,7 @@ func normalizeAccountUnavailable(c *flow.SettleCommand, r studio.LoopResult) {
 }
 
 func unsettledAgentResult(r studio.LoopResult) bool {
-	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.SettlementUnsettled) > 0 || len(r.Budget.CostUnsettled) > 0 || len(r.Budget.ReasoningUnsettled) > 0 {
+	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.CostUnsettled) > 0 || len(r.Budget.ReasoningUnsettled) > 0 {
 		return true
 	}
 	return false

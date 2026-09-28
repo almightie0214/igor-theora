@@ -13,7 +13,7 @@ import (
 // run at the continuation boundary.
 func investigationObservation(ctx context.Context, tx *sql.Tx, n InvestigationSource) ([32]byte, bool, error) {
 	var zero [32]byte
-	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: n.Project, Goal: n.Goal}, 1)
+	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: n.Project, Goal: n.Goal})
 	if err != nil {
 		return zero, false, err
 	}
@@ -88,7 +88,7 @@ type InvestigationWait struct {
 // Exhaustion limits new diagnostic work, not the original completion intent.
 // Count the same current graph Nodes as registerInvestigation; do not refill it.
 func investigationAnalysisLimitReached(ctx context.Context, tx *sql.Tx, source InvestigationSource) (bool, error) {
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: source.Project, Goal: source.Goal}, 1)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: source.Project, Goal: source.Goal})
 	if err != nil {
 		return false, err
 	}

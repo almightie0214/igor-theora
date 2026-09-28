@@ -74,10 +74,10 @@ Git ref lock을 준수하는 외부 writer를 대상으로 한다. 임의의 raw
 Trusted composition은 `bridge.IntegrationConfirmationCommand(commandID, intent, evidence)`로 Studio의 `ref_confirmed / confirmed`만 정규화한 뒤 `flow.Root.ConfirmIntegration`에 전달한다. `update_acknowledged`, unknown, 다른 origin/target/H/M/tree 또는 exact M이 아닌 observation은 거부한다. 이 경계는 model Tool이나 외부 API가 아니다.
 
 - Flow는 durable intent의 원래 Run/epoch/token, reservation, reviewed candidate binding을 대조한다. Admission 당시 Prepare/Gate/Review 검증을 거친 intent가 필수이며 H=M인 no-op도 예외가 없다. Generic `Settle`/`SettleDevelopment`의 `ref_confirmed` 주장은 확인 정산을 대신하지 않는다.
-- `flow_integration_settlements`의 intent별 단일 `ref_confirmed` receipt, publication Artifact, 현재 completion leaf, dependent ready projection/event와 target 예약 해제를 한 transaction에 반영한다. 실제 후속 실행은 기존 `Claim`의 capacity/resource/command receipt 경계를 통과한다.
+- `flow_integration_settlements`의 intent별 단일 `ref_confirmed` receipt, publication Artifact, 현재 completion leaf, dependent ready projection/event와 target 예약 해제를 한 transaction에 반영한다. 실제 후속 실행은 기존 `Claim`의 dependency/resource/command receipt 경계를 통과한다.
 - 같은 command 또는 다른 command ID의 동일 confirmation은 원래 receipt를 반환한다. Commit 응답 유실 뒤 재전송해도 publication Artifact·completion·next Run을 복제하지 않는다. 기존 `head_changed` 정산은 confirmation으로 교체하지 않는다. 신규 초기화는 현재 `internal/flow/integration_schema.sql`만 사용하며 구형 schema 자동 변환은 제공하지 않는다. 기존 자료나 미정산 effect를 삭제·초기화하지 않는다.
 - Restart 뒤 원래 Run이 `interrupted`/parked여도 terminal result를 고치지 않고 별도 effect acceptance로 현재 leaf를 정산한다. 살아 있는 원래 Run은 `interrupted`로 revoke한다. 새 Run이 생겼거나 lineage/완료 leaf/예약이 바뀌었다면 이전 confirmation을 붙이지 않고 실패 폐쇄한다. 이미 `failed`/`skipped`인 leaf도 거부하여 전파된 dependent skip을 부분 성공으로 덮어쓰지 않는다. Query의 intent state는 `ref_confirmed`가 된다.
-- Ref 확인은 private workspace cleanup이나 provider 종료의 증거가 아니다. 관련 resource/call hold는 보존하고 Run revoke와 같은 transaction에서 outstanding call 상태도 `quarantined`로 전환한다. 이후 call hold 해제는 `ReconcileCall`의 trusted evidence가 필요하며 target-only Git executor slot만 해제한다. Studio crash fence도 자동 제거하지 않는다.
+- Ref 확인은 private workspace cleanup이나 provider 종료의 증거가 아니다. 관련 resource와 Studio operation evidence는 보존하고 Run revoke와 같은 transaction에서 미정산 호출도 `quarantined`로 남긴다. 이후 호출 정산은 원 Studio operation의 trusted evidence가 필요하며 target-only Git reservation만 해제한다. Studio crash fence도 자동 제거하지 않는다.
 
 Bridge 개발 dispatcher는 위 원자 Review 정산과 pinned target 설정·실제 executor dispatch를 연결한다. `TestIntegrationAcceptanceReviewedTreeAfterLostResult`도 Review 결과와 readiness를 함께 정산하며 테스트 SQL로 leaf를 열지 않는다. Maestro의 개발 세션 기동 연결은 별도의 제품 entry point 경계다.
 

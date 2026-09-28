@@ -22,6 +22,34 @@ type guidanceWire struct {
 	}
 }
 
+func (w guidanceWire) guidanceAfterLastTool(text string) bool {
+	toolResult, guidance := -1, -1
+	for i, item := range w.Input {
+		if item.Type == "function_call_output" {
+			toolResult = i
+		}
+		if item.Type == "message" && item.Role == "user" && len(item.Content) == 1 && item.Content[0].Type == "input_text" && item.Content[0].Text == text {
+			guidance = i
+		}
+	}
+	return guidance > toolResult
+}
+
+func (w guidanceWire) progressAfterLastTool() bool {
+	lastToolResult := -1
+	for i, item := range w.Input {
+		if item.Type == "function_call_output" {
+			lastToolResult = i
+		}
+	}
+	for _, item := range w.Input[lastToolResult+1:] {
+		if item.Type == "message" && len(item.Content) == 1 && strings.HasPrefix(item.Content[0].Text, "Progress ") {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCodexProgressGuidanceReachesWireAndRecovers(t *testing.T) {
 	s, c, reserve := productionRouteSetup(t, false)
 	ctx := context.Background()
@@ -50,7 +78,7 @@ func TestCodexProgressGuidanceReachesWireAndRecovers(t *testing.T) {
 		fmt.Fprint(w, codecStream())
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "wire-guidance", WindowSteps: 2}}
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, command, httpExecutor)
@@ -83,7 +111,7 @@ func assertDurableProgressGuidance(t *testing.T, s *Store, c LoopCommand, reques
 	if err != nil || recovered.Action != "renew" || recovered.NoProgressWindows != 0 || recovered.Guidance != "" {
 		t.Fatalf("recovered=%+v err=%v", recovered, err)
 	}
-	if last := requests[10].Input; last[len(last)-1].Type != "function_call_output" {
+	if requests[10].progressAfterLastTool() {
 		t.Fatal("guidance repeated after observed progress")
 	}
 }
@@ -93,10 +121,7 @@ func assertGuidanceWire(t *testing.T, wire guidanceWire, guidance string) {
 	if len(wire.Input) < 2 {
 		t.Fatal("missing Tool result and guidance")
 	}
-	last := wire.Input[len(wire.Input)-1]
-	if last.Type != "message" || last.Role != "user" || len(last.Content) != 1 ||
-		last.Content[0].Type != "input_text" || last.Content[0].Text != guidance ||
-		wire.Input[len(wire.Input)-2].Type != "function_call_output" {
+	if !wire.guidanceAfterLastTool(guidance) {
 		t.Fatalf("guidance was not delivered after the Tool result: %+v", wire.Input)
 	}
 	if !strings.Contains(guidance, "choose a different source, test, or hypothesis") ||
@@ -117,7 +142,7 @@ func TestAgentProgressGuidancePreservesStopControls(t *testing.T) {
 				fmt.Fprint(w, codecStream())
 			}))
 			defer server.Close()
-			dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+			dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
 			controlled := func(ctx context.Context, request InvocationRequest) (string, error) {
 				id, err := dispatch(ctx, request)
 				if stop == "cancel" && count == 10 {
@@ -126,7 +151,7 @@ func TestAgentProgressGuidancePreservesStopControls(t *testing.T) {
 				return id, err
 			}
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "guidance-controls", WindowSteps: 2}}
-			result, err := NewAgentExecutor(s, ReservationPort{}).ExecutePreparedRun(ctx, command, c.Request, controlled)
+			result, err := NewAgentExecutor(s, ExecutionAuthority{}).ExecutePreparedRun(ctx, command, c.Request, controlled)
 			if count != 10 {
 				t.Fatalf("stopped at %d instead of explicit control: %v", count, err)
 			}

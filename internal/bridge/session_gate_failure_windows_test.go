@@ -36,7 +36,7 @@ func TestSessionGateViolationParksWithRealEvidence(t *testing.T) {
 
 func assertGateViolationParked(t *testing.T, f *sessionFixture, state flow.RuntimeQuery, gate sessionGate) {
 	t.Helper()
-	if state.Observation.ActiveSlots != 0 || state.Observation.QuarantinedSlots != 0 || state.Snapshot.Nodes["A-review"].HasHistory || state.Snapshot.Nodes["A-publish_integration"].HasHistory {
+	if state.Snapshot.Nodes["A-review"].HasHistory || state.Snapshot.Nodes["A-publish_integration"].HasHistory {
 		t.Fatal("Gate policy failure orphaned claim or admitted successors")
 	}
 	var detail flow.RunDetail
@@ -59,7 +59,7 @@ func reopenGateViolation(t *testing.T, f *sessionFixture) {
 	}
 	f.reopen(t)
 	after, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", "goal")
-	if err != nil || after.Observation.QuarantinedSlots != 0 || after.Nodes["A-structural_gate"].RunState != "suspended" {
+	if err != nil || after.Nodes["A-structural_gate"].RunState != "suspended" {
 		t.Fatal("reopen changed drained policy failure", err)
 	}
 	t.Log("real fresh checker hard violation retained exact Gate report; parked/settled; no Review/Publish or orphan/quarantine before/after reopen")

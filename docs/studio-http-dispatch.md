@@ -7,10 +7,7 @@ wire 계약은 [provider protocol](studio-provider-protocol.md)이다.
 ## 저장과 실행
 
 `DispatchCommand`는 Lane/Run, 저장된 selection ID, `ChatInput`을 받는다.
-`NewHTTPExecutor`의 `DispatchPort`는 trusted Bridge composition 전용이다.
-`Validate`는 현재 Flow reservation의 전체 binding과 epoch/token을 검사해야 하고,
-`Settle`은 reservation identity에 대한 idempotent Flow command를 실행해야 한다.
-Callback 미설정은 실패 폐쇄한다. Studio는 Flow DB나 capacity counter를 쓰지 않는다.
+HTTP executor는 Studio의 immutable selection/operation binding과 현재 NodeRun claim guard를 검사한다. intent, response, usage와 effect classification은 Studio에 저장하며 Bridge settlement callback이나 Flow call table을 사용하지 않는다.
 
 `studio_http_intents`는 reservation binding과 정확한 envelope의 SHA-256을 먼저
 append한다. 같은 dispatch/selection은 재실행하지 않는다. 이후 현재 account revision,
@@ -27,7 +24,7 @@ text, terminal outcome, usage, HTTP status를 보존한다. Secret과 raw error 
 정상 remote 종료를 증명한 `completed`, `output_limit`, `refused`만 정산 요청을 만든다.
 이는 Agent Run의 성공 판정이 아니다. Truncation, malformed JSON, timeout, redirect,
 HTTP error는 hold를 유지한다. Intent만 남은 restart도 unknown이며 blind replay하지 않는다.
-`SettleDispatch`는 저장된 terminal evidence로 정산만 재시도한다.
+`SettleDispatch`는 저장된 terminal evidence를 검증할 뿐 HTTP나 다른 owner의 정산 writer를 실행하지 않는다.
 
 ## 검증과 소비 경계
 

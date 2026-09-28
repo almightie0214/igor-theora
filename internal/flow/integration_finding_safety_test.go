@@ -78,7 +78,7 @@ func TestIntegrationFindingUnknownSourceKeepsReservation(t *testing.T) {
 		t.Fatal(queue, err)
 	}
 	var count int
-	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'", result.RunID).Scan(&count); err != nil || count != 1 {
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'", result.RunID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("unknown source resource lost", count, err)
 	}
 }

@@ -17,15 +17,8 @@ import (
 // apply only to matching Flow development contracts, including owner-created
 // rounds. Unconfigured Nodes fail closed; HTTP/model input cannot add bindings.
 type DevelopmentSessionConfig struct {
-	API        LocalAPIConfig
-	Capacity   int
-	Tasks      []DevelopmentTaskConfig
-	CallRoutes []SessionCallRoute
-}
-
-type SessionCallRoute struct {
-	Route  flow.CallRoute
-	Limits flow.CallLimits
+	API   LocalAPIConfig
+	Tasks []DevelopmentTaskConfig
 }
 
 type DevelopmentTaskConfig struct {
@@ -63,8 +56,8 @@ func readSessionConfig(path string) (DevelopmentSessionConfig, error) {
 }
 
 func validateSessionConfig(c DevelopmentSessionConfig) error {
-	if c.Capacity < 1 || !localOwnerIdentity(string(c.API.Project)) {
-		return errors.New("explicit positive capacity and Project required")
+	if !localOwnerIdentity(string(c.API.Project)) {
+		return errors.New("explicit Project required")
 	}
 	if c.API.Development != nil {
 		if len(c.Tasks) != 0 {

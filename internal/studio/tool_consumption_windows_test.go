@@ -95,7 +95,7 @@ func interruptedWireFixture(t *testing.T, s *Store, c LoopCommand) (*CodexExecut
 		}
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, d DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(_ context.Context, _ CallOperation, d DispatchEvidence) error {
 		if wire.calls != 1 {
 			return nil
 		}

@@ -127,7 +127,7 @@ func initializeDeveloperLoop(t *testing.T, s *Store) flow.Root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(context.Background(), flow.RuntimePolicy{Capacity: 2, LeaseDuration: 5 * time.Minute}); err != nil {
+	if err = r.Initialize(context.Background(), flow.RuntimePolicy{LeaseDuration: 5 * time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	return r

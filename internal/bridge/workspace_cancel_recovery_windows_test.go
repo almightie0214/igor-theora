@@ -25,13 +25,13 @@ import (
 )
 
 // Only the provider wire and the existing BindProcess callback are controlled.
-// DispatchNext creates the actual claim, workspace operation, allocation and
+// dispatchNextFixture creates the actual claim, workspace operation, allocation and
 // canceled result. No success, receipt, result or recovery row is seeded.
 func TestWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	f := newWorkspaceCancelFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	first, err := f.rt.agents.DispatchNext(ctx, f.claim("cancel-after-workspace"), f.processBinding(t, cancel))
+	first, err := f.rt.agents.dispatchNextFixture(ctx, f.claim("cancel-after-workspace"), f.processBinding(t, cancel))
 	if !errors.Is(err, context.Canceled) || first.RunID == "" || len(f.claims) != 1 {
 		t.Fatalf("real pre-model cancellation not reached: receipt=%+v bound=%d err=%v", first, len(f.claims), err)
 	}
@@ -60,7 +60,7 @@ func TestWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	if len(start.Sources) != 1 || start.Sources[0].Run != first.RunID || start.Sources[0].ResultDigest != original.ResultDigest {
 		t.Fatal("explicit Task start did not bind the actual canceled result", start)
 	}
-	completed, err := f.rt.agents.DispatchNext(t.Context(), f.claim("explicit-resume-dispatch"), f.processBinding(t, nil))
+	completed, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim("explicit-resume-dispatch"), f.processBinding(t, nil))
 	if err != nil {
 		t.Fatal("ordinary explicit resume failed", err)
 	}
@@ -112,7 +112,7 @@ func newWorkspaceCancelFixture(t *testing.T) *workspaceCancelFixture {
 		t.Fatal(err)
 	}
 	approveFlowFixture(t, rt.root.flow, bundle.Project)
-	limits := flow.ExecutionLimits{Concurrency: 1024}
+	limits := flow.ExecutionLimits{}
 	c := DevelopmentTaskConfig{Goal: bundle.ID, Task: bundle.Tasks[0].ID, InputNode: "input", Specification: "retain the original allocation and write after-resume.txt", GoExecutable: goExecutable,
 		Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}
 	f.session = &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project, Principal: "fixture", AuthorityRevision: "fixture", Mutations: true, CrewCeiling: limits, ProjectCeiling: limits}, Tasks: []DevelopmentTaskConfig{c}}}
@@ -123,9 +123,14 @@ func newWorkspaceCancelFixture(t *testing.T) *workspaceCancelFixture {
 	if q.Node != c.InputNode {
 		t.Fatal("unexpected intake claim", q.Node)
 	}
-	if _, err := withAgentClaimLease(t.Context(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-		return f.session.executeSessionInput(ctx, q, c, settlement)
-	}); err != nil {
+	command, err := f.session.executeSessionInput(t.Context(), q, c)
+	if err == nil {
+		_, err = rt.root.flow.ObserveExecution(t.Context(), command)
+	}
+	if err == nil {
+		_, err = rt.root.flow.AcceptExecution(t.Context(), command)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -233,7 +238,7 @@ func (f *workspaceCancelFixture) pause(t *testing.T, paused bool, id string) {
 func (f *workspaceCancelFixture) plainWake(t *testing.T, id string, original flow.ExecutionOperationSource, files map[string][32]byte) {
 	t.Helper()
 	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", localQuery{Project: "project"})
-	receipt, err := f.rt.agents.DispatchNext(t.Context(), f.claim(id), f.processBinding(t, nil))
+	receipt, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim(id), f.processBinding(t, nil))
 	if !errors.Is(err, studio.ErrConflict) || receipt.RunID != "" {
 		t.Errorf("%s admitted canceled work: receipt=%+v err=%v", id, receipt, err)
 	}

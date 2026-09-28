@@ -1,9 +1,9 @@
 # Current account and credential authority
 
-Studio owns global account metadata, protected credentials, verified principals
-and authentication generations. Crew stores explicit account/catalog references;
-Flow owns provider/group/account/model capacity holds. Metadata and configured
-model names do not grant provider entitlement or execution permission.
+Studio owns global account metadata, protected credentials, verified principals,
+authentication generations and provider-call operation evidence. Crew stores
+explicit account/catalog preferences. Metadata and configured model names do not
+grant provider entitlement or execution permission.
 
 The current execution path requires OAuth acquisition, a current protected grant,
 an authenticated catalog, immutable Crew route, system context headroom and positive wall
@@ -26,8 +26,8 @@ Studio verifies the current physical schema against its owner-declared DDL witho
 
 Grants can become ready only through verified provider evidence.
 Metadata publication cannot authenticate, revive revoked credentials or substitute
-another principal. Capacity zero disables new admission. A shared provider quota
-group is one Flow resource across all its aliases.
+another principal. Disable excludes an account from new selection. A provider-reported
+shared quota group is one Studio observation scope across all its aliases.
 
 Windows stores DPAPI ciphertext under the owning OS identity. Plaintext inputs
 are consumed and cleared; logs, manifests, Tool environments and public queries
@@ -123,7 +123,7 @@ independently verified provider receipt containing confirmed termination and
 measured input/output usage may enter `CodexExecutor.ReconcileQuota`. This trusted
 server boundary is not exposed as a model Tool or a client-supplied Local API
 command. It records a separate immutable settlement, preserves the original unknown
-meter, and projects the resolved usage without resetting limits. Bridge invokes
-Flow's `ReconcileCall` on the original reservation; an unconfirmed Flow reply keeps
-Studio's pending-settlement fence. No HTTP status, quota reset, or diagnostic kind
+meter, and projects the resolved usage without resetting limits. Studio settles the
+original operation identity and Flow re-observes that exact evidence; an unconfirmed
+Flow observation keeps Studio's pending-settlement fence. No HTTP status, quota reset, or diagnostic kind
 can manufacture this receipt. Without that proof, the same Run continues waiting.

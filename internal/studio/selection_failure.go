@@ -69,7 +69,7 @@ func unavailableAccount(a AccountSnapshot) error {
 	if a.Spec.Auth != AuthReady || a.CredentialRevision == "" || a.PrincipalRef == "" {
 		reasons = append(reasons, "account_authentication_required")
 	}
-	if !a.Spec.Active || a.Spec.Concurrency == 0 || len(reasons) == 0 {
+	if !a.Spec.Active || len(reasons) == 0 {
 		reasons = append(reasons, "account_configuration_required")
 	}
 	return accountSelectionError(a, selectionFailure(ErrAccountUnavailable, reasons...))

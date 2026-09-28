@@ -6,9 +6,10 @@
 추가 검증하고, #352는 기존 prerequisite 연속성을 보존해 workflow 지휘만 전환한다. 이 연결 문서의
 추가는 해당 후속 구현이나 검증 완료를 의미하지 않는다.
 
-Flow.AssignWorkAgent는 active claim을 인증하고 Graph/Node별 Agent·Role을 한 번 기록한다.
-기존 업무에는 Crew의 새 선택 결과를 덮어쓰지 않는다. 반환한 Agent는 Crew에서 다시
-resolve하며 Reviewer/구현자의 동일 Task 중복 배정은 거부한다.
+Flow는 `PlanProjectWorkAgents`에서 current Crew revision·digest와 적격 프로필을 읽고,
+결정론적 기본값 또는 적격 집합 안의 advisory 결과로 Agent를 선택한다. `ClaimProjectWork`는
+같은 work/Crew snapshot을 재검증해 선택과 claim을 원자적으로 기록한다. 기존 배정과 원 작성자
+연속성은 다시 선택하지 않으며 Reviewer/구현자의 동일 Task identity 재사용은 거부한다.
 
 Flow가 발급한 `FreshRecovery`는 원본부터 현재 source까지의 Node·Run 목록과 복구 결정을 묶는다.
 목록은 평평한 `Sources`이며 중간 fresh 실행이 manifest 이전에 실패해도 원 account와 그
@@ -32,14 +33,15 @@ preclaim Request에는 RunID·epoch·token이 없다. observation은 scope/contr
 Node 상태·retry eligibility를 고정하며 fingerprint는 관측 자료의 digest다.
 `ProjectClaimCommand.ExpectedWork`로 제출한 준비 근거가 Graph·입력·배정·continuation·
 scope·policy 변경으로 달라지면 `ErrWorkRequirementStale`로 재준비하고 새 command ID를
-사용한다. exact command receipt replay는 이 재검사보다 먼저 처리한다. 자원 점유와
-capacity는 업무 fingerprint에서 제외하며 기존 `resource_wait`·`capacity_wait`를 유지한다.
+사용한다. exact command receipt replay는 이 재검사보다 먼저 처리한다. 자원 점유는 업무
+fingerprint와 별도이며 dependency·중복 Run·mutable workspace/ref·미정산 효과 같은 exact blocker만
+`resource_wait`로 남긴다. 숫자형 작업 수와 `capacity_wait`는 admission 조건이 아니다.
 
-신규 admission은 current Crew revision+digest를 한 번 고정한다. Flow 배정이 있으면
-그 직원을 먼저 exact resolve하고, 없으면 Flow가 요구한 Role의 직원을 Crew가 선택한다.
-claim 뒤 `AssignWorkAgent` 반환 identity도 같은 revision에서 대조한다. stage→Role/output
-요구는 Flow, Role/Tool ceiling과 직원 선택은 Crew.WorkRequest, 실제 native schema와
-process capability 교집합은 Studio.WorkToolNames가 소유한다. Bridge에 Tool whitelist를
+신규 admission은 current Crew revision+digest를 한 번 고정한다. Flow는 기존 배정·원 작성자·
+Role/output·Reviewer 독립성과 Crew 프로필을 대조해 직원을 선택하고 claim과 함께 기록한다.
+Studio는 그 exact identity와 같은 revision의 Role/Tool ceiling을 admission에서 다시 검증한다.
+stage→Role/output 요구와 직원 선택·배정은 Flow, Role/Tool ceiling과 프로필 명부는 Crew,
+실제 native schema와 process capability 교집합은 Studio.WorkToolNames가 소유한다. Bridge에 Tool whitelist를
 두지 않는다. 봉인된 conflict/prerequisite 분석은 입력 evidence만 소비하므로 Studio가
 filesystem/process Tool을 노출하지 않는다. Project stage 구성은 직원 선택을 미리 실행하지 않으며 Input/Prepare/Publish는
 모델 직원이 필요 없다. Gate는 모델 admission 없이 실제 실행 시 process principal과
@@ -70,8 +72,9 @@ Studio.PlanScratch는 root/identity에서 정확한 경로를 계획하고 Alloc
 생성하지 않는다. Studio.PlanTaskPaths는 동일 host roots 아래 Project/Goal/Task별 독립
 컨테이너를 계획한다. Flow가 예약한 뒤 AllocateTaskPaths가 생성하고 실제 Git worktree는
 그 아래 Run별 receipt로 관리한다. 기존 파일·불완전 할당은 삭제하거나 자동 보정하지 않는다.
-공유 Git/process 효과는 별도 Flow operation 예약으로 실행 구간을 보호하며, 모델 실행
-동안에는 형제 Task의 컨테이너나 repository 전체를 점유하지 않는다.
+공유 Git target과 mutable workspace는 Flow의 exact resource 예약으로 실행 구간을 보호하고,
+process/Tool/Git 효과의 intent·결과·unknown 증거는 Studio가 원 operation identity로 보존한다.
+모델 실행 동안에는 형제 Task의 컨테이너나 repository 전체를 점유하지 않는다.
 
 일반 리뷰 지적 수정은 원 작성자의 Crew·Lane·workspace·누적 budget을 유지한다.
 Common conflict Investigation의 Fix action은 deterministic triage producer가 만든 봉인된 `fix_assignment`로

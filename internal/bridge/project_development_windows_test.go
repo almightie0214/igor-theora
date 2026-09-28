@@ -31,7 +31,6 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	t.Helper()
 	rt, _ := developmentRuntimeWithReview(t, nil, process)
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
-	config.ExecutionCapacity = 2
 	repo, _, target := developmentRepository(t)
 	roleRepository, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -42,7 +41,7 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 		t.Fatal(err)
 	}
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
-		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
+		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &ProjectDevelopmentConfig{GitRepository: repo, RoleContractRepository: roleRepository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
 	for _, set := range configure {
 		set(&api)
@@ -91,7 +90,7 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 	} else {
 		draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ac", 32), Title: "Product pipeline", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write a unique source record"}}}
 		f.api(t, "/api/authoring/publish", draft, nil)
-		f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "defaults", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "product default"}, nil)
+		f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "defaults", Limits: flow.ExecutionLimits{}, Reason: "product default"}, nil)
 		startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "scope"))
 	}
 	var list flow.TaskListProjection
@@ -106,6 +105,16 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 	waitProductCompletion(t, f, bundle)
 }
 
+func TestFlowRunnerDevelopmentJourneyHasNoBridgeSettlementCallback(t *testing.T) {
+	f := productPipelineFixture(t)
+	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("bf", 32), Title: "Flow runner journey", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write and publish one source record"}}}
+	f.api(t, "/api/authoring/publish", draft, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "flow-runner-journey"))
+	var list flow.TaskListProjection
+	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
+	waitProductCompletion(t, f, list.Goals[0].Bundle)
+}
+
 func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
 	_, _, target := developmentRepository(t)
 	repository, err := filepath.Abs(filepath.Join("..", ".."))
@@ -118,9 +127,8 @@ func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
 	}
 	data := t.TempDir()
 	config := resolvedTestConfig(t, data)
-	config.ExecutionCapacity = 1
 	api := LocalAPIConfig{Project: "fresh-project", Principal: "operator", AuthorityRevision: "fresh", Mutations: true, Administrator: true,
-		CrewCeiling: flow.ExecutionLimits{Concurrency: 1}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 1},
+		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &ProjectDevelopmentConfig{GitRepository: repository, RoleContractRepository: repository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
 	server, _, err := StartLocalAPI(t.Context(), config, api)
 	if err != nil {
@@ -162,7 +170,7 @@ func TestProjectDevelopmentRejectsChangedTargetAndConflictingBindings(t *testing
 		t.Fatal("replacement target was silently re-pinned")
 	}
 	p.IntegrationGitTarget = target
-	c := DevelopmentSessionConfig{Capacity: 1, API: LocalAPIConfig{Project: "project", Development: &p}, Tasks: []DevelopmentTaskConfig{{Goal: "g", Task: "t"}}}
+	c := DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Development: &p}, Tasks: []DevelopmentTaskConfig{{Goal: "g", Task: "t"}}}
 	if err := validateSessionConfig(c); err == nil {
 		t.Fatal("two authoritative binding sources accepted")
 	}

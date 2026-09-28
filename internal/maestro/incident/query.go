@@ -32,14 +32,7 @@ func (s *ConflictIncidents) QueryProject(ctx context.Context, project flow.Proje
 	s.writer.Lock()
 	defer s.writer.Unlock()
 	out, err := s.queryInvestigationObservations(ctx, project)
-	if err != nil {
-		return nil, err
-	}
-	completion, err := s.queryTaskCompletionObservations(ctx, project)
-	if err != nil {
-		return nil, err
-	}
-	return append(out, completion...), nil
+	return out, err
 }
 
 func (s *ConflictIncidents) queryInvestigationObservations(ctx context.Context, project flow.ProjectKey) ([]Observation, error) {

@@ -108,7 +108,7 @@ func integrationSettlementSource(ctx context.Context, tx *sql.Tx, c SettleIntegr
 	}
 	e.Project = c.Project
 	q.Goal, q.Task = e.Goal, e.Task
-	_, g, s, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
+	_, g, s, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return e, q, g, err
 	}
@@ -136,8 +136,7 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	// An active descendant must stop first; a terminal unknown keeps its exact leases.
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.state,r.result,r.result_digest,x.resources,
  (r.state='interrupted' AND r.replay_class=? AND x.run_id IS NULL
- AND NOT EXISTS(SELECT 1 FROM flow_slots s WHERE s.project=r.project AND s.run_id=r.id)
- AND NOT EXISTS(SELECT 1 FROM flow_call_reservations c JOIN flow_call_holds h ON h.reservation_id=c.id WHERE c.project=r.project AND c.run_id=r.id))
+ AND NOT EXISTS(SELECT 1 FROM flow_claims s WHERE s.project=r.project AND s.run_id=r.id))
  FROM flow_runs r LEFT JOIN flow_execution_resources x ON x.project=r.project AND x.run_id=r.id
  WHERE r.project=? AND r.graph_id=? ORDER BY r.id`, ReplaySideEffectFree, e.Project, g.Revision.ID)
 	if err != nil {

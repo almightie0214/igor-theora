@@ -24,7 +24,7 @@ export async function testAccountSettingsBrowser(evaluate, command) {
       }
       if (route.endsWith('/login/begin')) return { ID: 'attempt-private-id', URL: 'https://auth.openai.com/oauth/authorize?state=one-time-handoff' };
       if (route.endsWith('/login/status')) {
-        if (loginState === 'activated' && !accountRows.length) accountRows = [{ ID: 'account-private-id', Name: 'person@example.test', Revision: 1, Active: true, Auth: 'ready', Concurrency: 1, Workspace: 'principal-private', CredentialRevision: 'credential-private' }];
+        if (loginState === 'activated' && !accountRows.length) accountRows = [{ ID: 'account-private-id', Name: 'person@example.test', Revision: 1, Active: true, Auth: 'ready', Workspace: 'principal-private', CredentialRevision: 'credential-private' }];
         return { ID: 'attempt-private-id', State: loginState, Account: loginState === 'activated' ? 'account-private-id' : undefined };
       }
       if (route.endsWith('/login/cancel')) { loginState = 'cancelled'; return { ID: 'attempt-private-id', State: 'cancelled' }; }
@@ -48,6 +48,7 @@ export async function testAccountSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-account-windows]").textContent.includes("100%")'), false);
   assert.equal(await evaluate('["account-private-id", "attempt-private-id", "principal-private", "credential-private", "catalog-secret-id", "one-time-handoff"].some(value => document.body.textContent.includes(value))'), false);
   assert.equal(await evaluate('document.querySelector("[data-account-create]") !== null'), false);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=accounts]").textContent'), /capacity|concurrency|동시 작업|호출 한도/i);
   assert.equal(await evaluate('accountCalls.some(([route]) => route.endsWith("/connect") || route.endsWith("/connections"))'), false);
   const shot = await command('Page.captureScreenshot', { format: 'png' });
   await writeFile(path.join(process.env.TASK_TMP, 'account-login.png'), Buffer.from(shot.data, 'base64'));

@@ -97,7 +97,7 @@ func deleteOperationSlotProbe(t *testing.T, r Root, q ExecutionRequest) error {
 	t.Helper()
 	rollback := errors.New("rollback slot probe")
 	err := r.store.write(t.Context(), func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(context.Background(), `DELETE FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID); err != nil {
+		if _, err := tx.ExecContext(context.Background(), `DELETE FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID); err != nil {
 			return err
 		}
 		return rollback

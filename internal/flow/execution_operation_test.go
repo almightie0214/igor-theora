@@ -136,7 +136,7 @@ func TestExecutionOperationUnknownSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 3, LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "sibling-after-restart"

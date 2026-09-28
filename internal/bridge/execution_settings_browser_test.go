@@ -14,7 +14,7 @@ func TestUIExecutionDefaultsAcceptance(t *testing.T) {
 		t.Skip("opt-in native browser acceptance")
 	}
 	config := resolvedTestConfig(t, t.TempDir())
-	limits := flow.ExecutionLimits{Concurrency: 2}
+	limits := flow.ExecutionLimits{}
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test", Mutations: true, CrewCeiling: limits, ProjectCeiling: limits}
 	s, token, err := StartLocalAPI(context.Background(), config, cfg)
 	if err != nil {
@@ -23,7 +23,7 @@ func TestUIExecutionDefaultsAcceptance(t *testing.T) {
 	records := acceptanceBrowser(t, s, token, map[string]any{"phase": "execution-defaults"})
 	api, bearer := acceptanceAPI(t, s)
 	saved := assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, bearer, "/api/flow/policy", records["policy"])
-	if saved.Limits.Concurrency != 1 {
+	if saved.Revision != 1 {
 		t.Fatal("browser defaults differ from owner policy", saved)
 	}
 	api.Close()

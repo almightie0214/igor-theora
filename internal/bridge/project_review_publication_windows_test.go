@@ -16,7 +16,7 @@ func registerReviewPublicationTask(t *testing.T, f *sessionFixture) flow.GoalBun
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ad", 32), Title: "Review publication recovery", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write a unique source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "defaults", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "product default"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "defaults", Limits: flow.ExecutionLimits{}, Reason: "product default"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)

@@ -34,8 +34,8 @@ func ReadLocalAPIConfig(path string) (LocalAPIConfig, error) {
 // health protocol. The private writer delivers a new bearer for each generation.
 // It is never the lifecycle output or a log. Explicit loopback bypass needs none.
 func RunWithAPI(ctx context.Context, config Config, api LocalAPIConfig, logger *slog.Logger, input io.ReadCloser, output, private io.Writer) error {
-	if config.ExecutionCapacity < 1 || (!api.LocalAuthBypass && private == nil) {
-		return errors.New("API requires explicit capacity and private session delivery or local bypass")
+	if !api.LocalAuthBypass && private == nil {
+		return errors.New("API requires private session delivery or local bypass")
 	}
 	open := func(ctx context.Context, c Config) (*bridgeRuntime, error) {
 		return openAPIRuntime(ctx, c, api, logger, private)
@@ -49,7 +49,7 @@ func openAPIRuntime(ctx context.Context, config Config, api LocalAPIConfig, logg
 	}
 	var development *DevelopmentSessionConfig
 	if api.Development != nil {
-		development = &DevelopmentSessionConfig{API: api, Capacity: config.ExecutionCapacity}
+		development = &DevelopmentSessionConfig{API: api}
 		if err := validateSessionConfig(*development); err != nil {
 			return nil, invalidConfiguration(err)
 		}

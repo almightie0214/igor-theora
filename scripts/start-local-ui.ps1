@@ -3,7 +3,6 @@ param(
     [Parameter(Mandatory)][string]$Binary,
     [Parameter(Mandatory)][string]$DataDirectory,
     [Parameter(Mandatory)][string]$APIConfig,
-    [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$Capacity,
     [Parameter(Mandatory)][string]$StateFile
 )
 $ErrorActionPreference = 'Stop'
@@ -33,7 +32,7 @@ try {
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($argument in @('--data-dir', $DataDirectory, '--api-config', $APIConfig, '--capacity', "$Capacity",
+    foreach ($argument in @('--data-dir', $DataDirectory, '--api-config', $APIConfig,
         '--session-channel', $sessionPipe.GetClientHandleAsString(), '--shutdown-channel', $lifetimePipe.GetClientHandleAsString())) {
         $start.ArgumentList.Add($argument)
     }

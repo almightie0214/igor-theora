@@ -106,7 +106,7 @@ func TestIntegrationConfirmationPreservesPrivateQuarantine(t *testing.T) {
 	}
 	assertConfirmationState(t, r, c)
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_slots WHERE project=? AND run_id=?", c.Project, c.Evidence.RunID).Scan(&state); err != nil || state != "quarantined" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE project=? AND run_id=?", c.Project, c.Evidence.RunID).Scan(&state); err != nil || state != "quarantined" {
 		t.Fatal(state, err)
 	}
 }

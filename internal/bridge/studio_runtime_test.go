@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"testing"
 	"time"
 
-	"errors"
 	"github.com/almightie0214/igor-theora/internal/crew"
-	"testing"
-
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -25,7 +24,7 @@ func TestStudioRuntimeStopsAdmission(t *testing.T) {
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, err = rt.agents.DispatchNext(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "after-stop"}, AgentBinding{})
+	_, _, err = rt.agents.begin(context.Background())
 	if !errors.Is(err, studio.ErrUnavailable) {
 		t.Fatalf("admission after stop: %v", err)
 	}
@@ -51,9 +50,7 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Admission.Origin.NodeRun.ExecutorKey != q.ExecutorKey || m.Admission.Origin.NodeRun.ClaimToken != q.ClaimToken {
-		t.Fatal("request changed")
-	}
+	assertAgentAdmissionIdentity(t, m, q, revision)
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: &studio.LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "artifact:exact"}, Budget: &studio.BudgetSummary{}}
 	raw, _ := json.Marshal(r.Output)
 	r.OutputDigest = sha256.Sum256(raw)
@@ -63,9 +60,7 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	}
 	stale := command
 	stale.ClaimToken = "wrong"
-	if _, err := rt.root.flow.Settle(ctx, stale); !errors.Is(err, flow.ErrStaleRun) {
-		t.Fatalf("stale token: %v", err)
-	}
+	assertStaleSettlement(t, ctx, rt.root.flow, stale, "stale token")
 	receipt, err := rt.root.flow.Settle(ctx, command)
 	if err != nil || receipt.Artifacts["out"].ProducerRun != q.RunID {
 		t.Fatalf("artifact: %+v %v", receipt, err)
@@ -80,8 +75,27 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt.root.flow.Settle(ctx, late); !errors.Is(err, flow.ErrStaleRun) {
-		t.Fatalf("late epoch: %v", err)
+	assertStaleSettlement(t, ctx, rt.root.flow, late, "late epoch")
+}
+
+func assertAgentAdmissionIdentity(t *testing.T, m studio.RunManifest, q flow.ExecutionRequest, revision crew.ConfigRevision) {
+	t.Helper()
+	if m.Admission.Origin.NodeRun.ExecutorKey != q.ExecutorKey || m.Admission.Origin.NodeRun.ClaimToken != q.ClaimToken {
+		t.Fatal("request changed")
+	}
+	var material crew.SnapshotMaterial
+	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
+		t.Fatal(err)
+	}
+	if material.Agent.ID == "" || material.ConfigRevision != revision.Revision || material.ConfigDigest != revision.Digest {
+		t.Fatal("Studio identity missing from admission", material)
+	}
+}
+
+func assertStaleSettlement(t *testing.T, ctx context.Context, root flow.Root, command flow.SettleCommand, label string) {
+	t.Helper()
+	if _, err := root.Settle(ctx, command); !errors.Is(err, flow.ErrStaleRun) {
+		t.Fatalf("%s: %v", label, err)
 	}
 }
 
@@ -149,6 +163,7 @@ func TestAgentStopDrainsBeforeStoreShutdown(t *testing.T) {
 func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
 	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", Epoch: 7, ClaimToken: "token", ReplayClass: flow.ReplayUnknown}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	m.Admission.Crew, _ = json.Marshal(crew.SnapshotMaterial{ConfigRevision: 7, ConfigDigest: crew.Digest{1}, Agent: crew.Agent{ID: "agent"}})
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: &studio.LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "artifact:source"}, Budget: &studio.BudgetSummary{Unsettled: []string{"dispatch"}}}
 	c, err := normalizeAgentResult(q, m, r, AgentBinding{}, nil)
 	if err != nil {
@@ -157,7 +172,7 @@ func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
 	if c.Class != "effect_unknown" || c.EffectState != "unknown" || len(c.Outputs) != 0 {
 		t.Fatalf("unknown promoted: %+v", c)
 	}
-	if c.Epoch != q.Epoch || c.ClaimToken != q.ClaimToken || c.RunID != q.RunID {
+	if c.Epoch != q.Epoch || c.ClaimToken != q.ClaimToken || c.RunID != q.RunID || c.AgentRun != string(m.ID) || c.ManifestDigest != m.Digest {
 		t.Fatal("lost claim fence")
 	}
 	r.ManifestDigest = [32]byte{2}

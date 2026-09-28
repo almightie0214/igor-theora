@@ -29,8 +29,8 @@ func (e *CodexExecutor) ConfirmCall(ctx context.Context, c CallConfirmation) err
 	if err := e.store.recordCallConfirmation(ctx, c); err != nil {
 		return err
 	}
-	defer e.store.signalAvailability()
-	return e.drainSettlement(ctx, c.Run, c.Dispatch)
+	e.store.signalAvailability()
+	return nil
 }
 
 func (s *Store) recordCallConfirmation(ctx context.Context, c CallConfirmation) error {
@@ -45,7 +45,7 @@ func (s *Store) recordCallConfirmation(ctx context.Context, c CallConfirmation) 
 	if err != nil {
 		return err
 	}
-	prepared, err := prepareRunLogUpdate(c.Run, c.Dispatch, publicRunLogUpdate("record/"+c.Dispatch+"/"+c.RecordID, target.Reservation.Binding.Invocation, "record", c.Dispatch+"/"+c.RecordID, "call_confirmation", "", c.Effect))
+	prepared, err := prepareRunLogUpdate(c.Run, c.Dispatch, publicRunLogUpdate("record/"+c.Dispatch+"/"+c.RecordID, target.Operation.Binding.Invocation, "record", c.Dispatch+"/"+c.RecordID, "call_confirmation", "", c.Effect))
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (s *Store) recordCallConfirmation(ctx context.Context, c CallConfirmation) 
 		if err != nil {
 			return err
 		}
-		_, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Run: c.Run, Command: "call-confirmation/" + c.Dispatch + "/" + c.RecordID, Kind: "call_confirmation", Invocation: out.Reservation.Binding.Invocation, Reference: "studio-response:" + c.Dispatch + "/" + c.RecordID, Digest: sha256.Sum256(raw)})
+		_, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Run: c.Run, Command: "call-confirmation/" + c.Dispatch + "/" + c.RecordID, Kind: "call_confirmation", Invocation: out.Operation.Binding.Invocation, Reference: "studio-response:" + c.Dispatch + "/" + c.RecordID, Digest: sha256.Sum256(raw)})
 		if err != nil {
 			return err
 		}
@@ -137,7 +137,7 @@ func mergeConfirmedEffect(b *BudgetSummary, out DispatchEvidence, c CallConfirma
 	}
 	previous := responseOutcome(out)
 	for _, a := range b.SettlementActions {
-		if a.Reservation.ReservationID == out.Reservation.ReservationID {
+		if a.Operation.OperationID == out.Operation.OperationID {
 			previous = a.Outcome
 		}
 	}

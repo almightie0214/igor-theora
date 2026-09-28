@@ -22,7 +22,7 @@ func TestLoopCrashAfterToolReceiptNeedsNoWaitRegistration(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
 	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_checkpoint BEFORE INSERT ON studio_progress BEGIN SELECT RAISE(ABORT,'crash after tool result'); END`); err != nil {
 		t.Fatal(err)

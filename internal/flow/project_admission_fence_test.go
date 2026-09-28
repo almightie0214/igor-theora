@@ -20,7 +20,7 @@ func TestProjectAdmissionApprovalPauseAndPolicyFences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limits := ExecutionLimits{Concurrency: 1}
+	limits := ExecutionLimits{}
 	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "authority", CrewCeiling: limits, ProjectCeiling: limits}
 	if _, err = r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: b.Project, CommandID: "pause", ExpectedScopeRevision: scope.Revision, Paused: true, Reason: "pause"}); err != nil {
 		t.Fatal(err)
@@ -30,15 +30,15 @@ func TestProjectAdmissionApprovalPauseAndPolicyFences(t *testing.T) {
 	if err != nil || result.Reason != "execution_paused" || result.Request != nil {
 		t.Fatal(result, err)
 	}
-	if _, err = r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: b.Project, CommandID: "resume", ExpectedRevision: 1, ExpectedScopeRevision: scope.Revision, Reason: "resume"}); err == nil {
-		t.Fatal("resume exceeded new authority ceiling")
+	if _, err = r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: b.Project, CommandID: "resume", ExpectedRevision: 1, ExpectedScopeRevision: scope.Revision, Reason: "resume"}); err != nil {
+		t.Fatal("resume rejected", err)
 	}
 }
 
-func TestProjectAdmissionSharedPolicyAndReplayReopen(t *testing.T) {
+func TestProjectAdmissionIndependentRunsAndReplayReopen(t *testing.T) {
 	r, b, _ := projectTwoGoals(t)
 	ctx := context.Background()
-	limits := ExecutionLimits{Concurrency: 1}
+	limits := ExecutionLimits{}
 	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "authority", CrewCeiling: limits, ProjectCeiling: limits}
 	if _, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "limit", ExpectedRevision: 1, Limits: limits, Reason: "shared limit"}); err != nil {
 		t.Fatal(err)
@@ -50,11 +50,11 @@ func TestProjectAdmissionSharedPolicyAndReplayReopen(t *testing.T) {
 	}
 	c.CommandID = "two"
 	next, err := r.ClaimProject(ctx, c)
-	if err != nil || next.Request != nil || next.Reason != "capacity_wait" {
+	if err != nil || next.Request == nil || next.Request.RunID == first.Request.RunID {
 		t.Fatal(next, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "one"

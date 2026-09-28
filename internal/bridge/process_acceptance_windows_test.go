@@ -194,7 +194,7 @@ func startProductProcessSupervisor(t *testing.T, dataDir, apiPath, fixtureURL st
 	}
 	host := &productProcessSupervisor{log: log, result: make(chan error, 1)}
 	host.command = exec.Command(maestro, "--bridge-bin", bridge, "--data-dir", dataDir,
-		"--api-config", apiPath, "--capacity", "2", "--port", "0", "--local-no-auth")
+		"--api-config", apiPath, "--port", "0", "--local-no-auth")
 	host.command.Env = append(os.Environ(), "THEORA_CODEX_FIXTURE_URL="+fixtureURL, "HTTPS_PROXY=http://127.0.0.1:1")
 	host.command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	host.command.Stderr = log

@@ -1,5 +1,5 @@
 import { recoverCommand } from './recovery-store.js';
-export const rotationModes = { continuity: '연속성 우선', sequential: '순차 분산', headroom: '여유 우선' };
+export const rotationModes = { continuity: '연속성 우선', sequential: '순차 분산' };
 const revision = n => Number.isSafeInteger(n) && n >= 0;
 const validPolicy = p => p?.Provider === 'openai' && revision(p.Revision) && Object.hasOwn(rotationModes, p.Mode);
 
@@ -7,7 +7,7 @@ const validPolicy = p => p?.Provider === 'openai' && revision(p.Revision) && Obj
 // A current snapshot alone cannot prove that our command was the writer.
 export class RotationSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { project, api, changed, commandID, policy: null, context: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, resources: null, resourceError: '', resourceBusy: false, error: '' });
+    Object.assign(this, { project, api, changed, commandID, policy: null, context: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, history: null, historyError: '', historyBusy: false, error: '' });
     recoverCommand(this, 'rotation');
   }
   get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && this.command.state !== 'pending'; }
@@ -23,7 +23,7 @@ export class RotationSettingsController {
       Object.assign(this, { context, policy, freshness: 'current' });
     } catch { this.freshness = 'stale'; this.error = '정책 조회 실패 · 관리자 권한/연결을 확인하고 새로고침하세요.'; }
     finally { this.busy = false; this.changed(); }
-    await this.loadResources();
+    await this.loadHistory();
   }
   async save(mode, expected) {
     if (!this.canMutate) return;
@@ -48,17 +48,17 @@ export class RotationSettingsController {
     } finally { this.busy = false; this.changed(); }
     if (accepted) await this.refresh();
   }
-  async loadResources(more = false) {
-    if (this.resourceBusy || (more && !this.resources?.Studio?.Data?.More)) return;
-    this.resourceBusy = true; this.resourceError = ''; this.changed();
-    const after = more ? this.resources.Studio.Data.Next : 0;
+  async loadHistory(more = false) {
+    if (this.historyBusy || (more && !this.history?.More)) return;
+    this.historyBusy = true; this.historyError = ''; this.changed();
+    const after = more ? this.history.Next : 0;
     try {
       const value = await this.api('/api/resources/query', { Project: this.project, After: after, Limit: 50 });
       const data = value?.Studio?.Data;
-      if (value?.Project !== this.project || value.Flow?.Status !== 'ok' || value.Studio?.Status !== 'ok' || !Array.isArray(value.Flow.Data) || !Array.isArray(data?.Entries) || !revision(data.Next) || data.Next < after || typeof data.More !== 'boolean' || (data.More && data.Next === after)) throw new Error('resource 조회 불완전');
-      if (more) data.Entries = [...this.resources.Studio.Data.Entries, ...data.Entries];
-      this.resources = value;
-    } catch { this.resourceError = 'Resource 조회 실패 · 아래 기록은 이전 snapshot일 수 있습니다. 새로고침으로 다시 조회하세요.'; }
-    finally { this.resourceBusy = false; this.changed(); }
+      if (value?.Project !== this.project || value.Studio?.Status !== 'ok' || !Array.isArray(data?.Entries) || !revision(data.Next) || data.Next < after || typeof data.More !== 'boolean' || (data.More && data.Next === after)) throw new Error('selection history incomplete');
+      if (more) data.Entries = [...this.history.Entries, ...data.Entries];
+      this.history = data;
+    } catch { this.historyError = '선택 이력 조회 실패 · 아래 기록은 이전 snapshot일 수 있습니다. 새로고침으로 다시 조회하세요.'; }
+    finally { this.historyBusy = false; this.changed(); }
   }
 }

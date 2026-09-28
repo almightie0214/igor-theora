@@ -57,7 +57,7 @@ func reopenOperationRuntime(t *testing.T, r Root) Root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(context.Background(), RuntimePolicy{Capacity: 3, LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	return reopened
@@ -66,7 +66,7 @@ func reopenOperationRuntime(t *testing.T, r Root) Root {
 func confirmPausedProcessOperation(t *testing.T, r Root, original ExecutionRequest, operation ExecutionOperation) (ExecutionPolicyCaller, ExecutionControlReceipt) {
 	t.Helper()
 	ctx := context.Background()
-	limits := ExecutionLimits{Concurrency: 1024}
+	limits := ExecutionLimits{}
 	caller := ExecutionPolicyCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "settlement", CrewCeiling: limits, ProjectCeiling: limits}
 	pause, err := r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: original.Project, CommandID: "pause", ExpectedScopeRevision: original.ScopeRevision, Paused: true, Reason: "verify settlement-only confirmation"})
 	if err != nil {
@@ -121,13 +121,12 @@ func TestExecutionOperationGateConfirmationRetainsOtherEffect(t *testing.T) {
 	}
 }
 
-func TestStaleTakeoverReacquiresProjectCapacity(t *testing.T) {
+func TestStaleOperationBlocksOnlyItsExactResource(t *testing.T) {
 	ctx := context.Background()
 	r, _, c := operationFixture(t)
 	c.Resources["n-a"] = ExecutionResources{WritePaths: c.Resources["n-a"].WritePaths, OperationKeys: []string{"repo-a"}}
 	c.Resources["n-b"] = ExecutionResources{WritePaths: c.Resources["n-b"].WritePaths, OperationKeys: []string{"repo-b"}}
 	a := claimOperation(t, r, c)
-	limitProjectConcurrency(t, r, a.Project, 1)
 	if ok, err := r.ReserveExecutionOperation(ctx, a, "process-a", "repo-a"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
@@ -135,21 +134,13 @@ func TestStaleTakeoverReacquiresProjectCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
-		t.Fatal(err)
-	}
-	c.CommandID = "current-a"
-	current := claimOperation(t, reopened, c)
-	assertTransferredClaim(t, a, current)
-	operation := ExecutionOperation{ID: "process-a", Key: "repo-a", State: "active"}
-	command := ConfirmExecutionOperationCommand{Project: a.Project, CommandID: "settle-a", RunID: a.RunID, Operation: operation, Receipt: sha256.Sum256([]byte("completed process a"))}
-	if _, err = reopened.ConfirmExecutionOperation(ctx, command); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "fresh-b"
-	blocked, err := reopened.Claim(ctx, c)
-	if err != nil || blocked.Request != nil || blocked.Reason != "capacity_wait" {
-		t.Fatal("stale takeover exceeded Project capacity", blocked, err)
+	independent, err := reopened.Claim(ctx, c)
+	if err != nil || independent.Request == nil || independent.Request.Node != "n-b" {
+		t.Fatal("unrelated resource remained blocked", independent, err)
 	}
 }
 
@@ -198,19 +189,5 @@ func TestExecutionOperationNoIntentRequiresStaleEpoch(t *testing.T) {
 	var state string
 	if err := reopened.store.db.QueryRow(`SELECT state FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id='file-agent-call'`, q.Project, q.RunID).Scan(&state); err != nil || state != "settled" {
 		t.Fatal(state, err)
-	}
-}
-
-func limitProjectConcurrency(t *testing.T, r Root, project ProjectKey, concurrency int) {
-	t.Helper()
-	limits := ExecutionLimits{Concurrency: 1024}
-	caller := ExecutionPolicyCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "takeover-limit", CrewCeiling: limits, ProjectCeiling: limits}
-	current, err := r.QueryExecutionPolicy(context.Background(), caller, project, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = r.UpdateExecutionPolicy(context.Background(), caller, UpdateExecutionPolicyCommand{Project: project, CommandID: "limit-project", ExpectedRevision: current.Revision, Limits: ExecutionLimits{Concurrency: concurrency}, Reason: "test stale takeover capacity"})
-	if err != nil {
-		t.Fatal(err)
 	}
 }

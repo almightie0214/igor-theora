@@ -57,7 +57,7 @@ func testTokenElapsedTelemetry(t *testing.T, phase string) {
 		}
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
 	if phase != "fresh" {

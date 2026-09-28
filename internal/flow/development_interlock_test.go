@@ -30,7 +30,7 @@ func TestDevelopmentSiblingUnknownEffectSurvivesExpansionAndReopen(t *testing.T)
 		t.Fatal(err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	before := developmentCounts(t, r)
@@ -101,7 +101,7 @@ func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
 func assertDevelopmentRunSlot(t *testing.T, r Root, run, want string) {
 	t.Helper()
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", run).Scan(&state); err != nil || state != want {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", run).Scan(&state); err != nil || state != want {
 		t.Fatalf("Run slot: %s, want %s: %v", state, want, err)
 	}
 }

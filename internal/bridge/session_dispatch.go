@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -25,7 +24,6 @@ func StartDevelopmentSession(ctx context.Context, config Config, c DevelopmentSe
 	if err := validateSessionConfig(c); err != nil {
 		return nil, "", err
 	}
-	config.ExecutionCapacity = c.Capacity
 	return startLocalAPI(ctx, config, c.API, &c)
 }
 
@@ -40,119 +38,32 @@ func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c Devel
 			return err
 		}
 	}
-	for _, route := range c.CallRoutes {
-		if err := rt.root.flow.ConfigureCallRoute(ctx, route.Route, route.Limits); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
-type sessionNodeKey struct {
-	goal flow.GoalID
-	node flow.NodeID
-}
-
-type sessionMaterial struct {
-	resources  map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources
-	bindings   map[sessionNodeKey]sessionNode
-	expected   map[flow.GoalID]map[flow.NodeID][32]byte
-	retryAfter time.Duration
-}
-
-func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.DispatchBatch, time.Duration, error) {
-	if err := s.rt.agents.reconcileExecutionOperations(ctx, s.config.API.Project, s.operationBinding); err != nil {
-		return nil, 0, err
-	}
-	if err := s.rt.agents.reconcilePublications(ctx, s.config.API.Project, s.integrationTarget); err != nil {
-		return nil, 0, err
-	}
-	if capacity <= 0 {
-		return nil, time.Second, nil
-	}
-	material, err := s.material(ctx)
-	if err != nil {
-		return nil, 0, err
-	}
-	material.retryAfter, err = s.recoveryRetryAfter(ctx, material.retryAfter)
-	if err != nil {
-		return nil, 0, err
-	}
-	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: material.resources, ExpectedWork: material.expected}
-	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, capacity, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
-		return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-			node, ok := material.bindings[sessionNodeKey{q.Goal, q.Node}]
-			if !ok {
-				return s.rt.agents.settleAdmissionFailure(ctx, q, errors.New("unconfigured executor"), settlement)
-			}
-			if q.Node == node.task.InputNode {
-				return s.executeSessionInput(ctx, q, node.task, settlement)
-			}
-			if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
-				return s.executeSessionTriage(ctx, q, node.task, settlement)
-			}
-			binding, err := s.bindClaim(ctx, q, node)
-			if err != nil {
-				if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
-					return s.parkSessionInput(ctx, q, settlement, "gate_approval")
-				}
-				if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
-					return s.rt.agents.settleCrewConfigurationFailure(ctx, q, node.binding, err, settlement)
-				}
-				return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
-			}
-			return s.rt.agents.executeClaim(ctx, q, binding, settlement)
-		})
-	})
-	return batch, material.retryAfter, err
-}
-
-func (s *developmentSession) recoveryRetryAfter(ctx context.Context, delay time.Duration) (time.Duration, error) {
-	operations, err := s.rt.root.flow.PendingExecutionOperations(ctx, s.config.API.Project)
-	if err != nil {
-		return delay, err
-	}
-	publications, err := s.rt.root.flow.PendingIntegrationIntents(ctx, s.config.API.Project)
-	if err != nil {
-		return delay, err
-	}
-	if len(operations)+len(publications) != 0 && (delay == 0 || delay > time.Second) {
-		return time.Second, nil
-	}
-	return delay, nil
-}
-
-// Prepare only Flow's dependency-ready candidates. The digest is checked in the
-// claim transaction; occupied resources remain an ordinary Flow wait.
-func (s *developmentSession) material(ctx context.Context) (sessionMaterial, error) {
-	out := sessionMaterial{resources: map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources{}, bindings: map[sessionNodeKey]sessionNode{}, expected: map[flow.GoalID]map[flow.NodeID][32]byte{}}
-	work, err := s.rt.root.flow.QueryAdmissionWork(ctx, s.config.API.Project)
-	if err != nil {
-		return out, err
-	}
-	if len(work) > 0 {
-		if err := s.ensureProjectCallRoutes(ctx); err != nil {
-			return out, err
+func (s *developmentSession) executeCommand(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (flow.SettleCommand, error) {
+	return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context) (flow.SettleCommand, error) {
+		if node.binding.ExecutorKey == "" && q.Node != node.task.InputNode {
+			return s.rt.agents.admissionFailureCommand(q, errors.New("unconfigured executor"))
 		}
-	}
-	for _, candidate := range work {
-		node, resources, err := s.prepareSessionCandidate(ctx, candidate)
+		if q.Node == node.task.InputNode {
+			return s.executeSessionInput(ctx, q, node.task)
+		}
+		if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
+			return s.executeSessionTriage(ctx, q, node.task)
+		}
+		binding, err := s.bindClaim(ctx, q, node)
 		if err != nil {
-			return out, err
+			if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
+				return s.parkSessionInput(q, "gate_approval")
+			}
+			if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
+				return s.rt.agents.crewConfigurationFailureCommand(ctx, q, node.binding, err)
+			}
+			return s.rt.agents.admissionFailureCommand(q, err)
 		}
-		goal, id := candidate.Request.Goal, candidate.Request.Node
-		if out.resources[goal] == nil {
-			out.resources[goal] = map[flow.NodeID]flow.ExecutionResources{}
-			out.expected[goal] = map[flow.NodeID][32]byte{}
-		}
-		out.resources[goal][id] = resources
-		out.bindings[sessionNodeKey{goal, id}] = node
-		out.expected[goal][id] = candidate.Digest
-		if delay := candidate.Observation.RetryAfter; delay > 0 && (out.retryAfter == 0 || delay < out.retryAfter) {
-			out.retryAfter = delay
-		}
-	}
-	return out, nil
+		return s.rt.agents.executeCommand(ctx, q, binding)
+	})
 }
 
 // Reconciliation retains the configured target even when the Task no longer

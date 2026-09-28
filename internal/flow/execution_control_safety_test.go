@@ -147,7 +147,7 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	before := policyOwnedRows(t, r)
 	reopened := reopenScopeStore(t, r)
 	assertControlReopenReceipt(t, reopened, caller, c, pause, claim.Request.RunID)
-	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(before, policyOwnedRows(t, reopened)) {

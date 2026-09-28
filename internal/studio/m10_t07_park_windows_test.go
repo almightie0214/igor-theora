@@ -22,12 +22,12 @@ func TestM10T07ContextParkBudgetRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			setM10ParkBudget(t, s, c.Run, reason)
-			if _, err = NewAgentExecutor(s, ReservationPort{}).CompleteContextPark(ctx, c.Lane, c.Run, v.ID); err == nil {
+			if _, err = NewAgentExecutor(s, ExecutionAuthority{}).CompleteContextPark(ctx, c.Lane, c.Run, v.ID); err == nil {
 				t.Fatal("unsettled reservation cleared")
 			}
 			s = reopenM10ParkStore(t, s)
 			executor.store = s
-			setTestSettlement(executor, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+			setTestSettlement(executor, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
 			if err = executor.SettleContextPark(ctx, c.Lane, c.Run, v.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +61,7 @@ func assertM10ActivePark(t *testing.T, s *Store, c CodexDispatchCommand, v Conte
 	t.Helper()
 	ctx := context.Background()
 
-	a := NewAgentExecutor(s, ReservationPort{})
+	a := NewAgentExecutor(s, ExecutionAuthority{})
 	command, active, terminal, err := s.parkedInvocationRunState(ctx, c.Lane, c.Run)
 	if err != nil || terminal {
 		t.Fatalf("active state: %v", err)
@@ -78,7 +78,7 @@ func assertM10ActivePark(t *testing.T, s *Store, c CodexDispatchCommand, v Conte
 	}
 	// Simulate a crash between durable progress and terminal persistence.
 	s = reopenM10ParkStore(t, s)
-	a = NewAgentExecutor(s, ReservationPort{})
+	a = NewAgentExecutor(s, ExecutionAuthority{})
 	completed, err := a.CompleteContextPark(ctx, c.Lane, c.Run, v.ID)
 	if err != nil {
 		t.Fatal(err)

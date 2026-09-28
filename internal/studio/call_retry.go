@@ -133,11 +133,11 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 	if err != nil {
 		return false, err
 	}
-	waiting, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/recovery/waiting", current.Reservation.Binding.Invocation, "record", dispatch+"/recovery", "recovery_decision", "", "waiting"))
+	waiting, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/recovery/waiting", current.Operation.Binding.Invocation, "record", dispatch+"/recovery", "recovery_decision", "", "waiting"))
 	if err != nil {
 		return false, err
 	}
-	abandoned, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/recovery/abandoned", current.Reservation.Binding.Invocation, "record", dispatch+"/recovery", "recovery_decision", "", "abandoned"))
+	abandoned, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/recovery/abandoned", current.Operation.Binding.Invocation, "record", dispatch+"/recovery", "recovery_decision", "", "abandoned"))
 	if err != nil {
 		return false, err
 	}
@@ -158,7 +158,7 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
 		}
-		if out.Dispatch != dispatch || out.Reservation.Binding.AgentRun != string(run) || out.OAuth == nil || out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect == "ended" {
+		if out.Dispatch != dispatch || out.Operation.Binding.AgentRun != string(run) || out.OAuth == nil || out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect == "ended" {
 			return nil
 		}
 		completed, err := checkpointAttemptComplete(ctx, tx, run, out)
@@ -181,9 +181,6 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 	err = modelRetryPersistenceBoundary(err)
 	if err != nil || !retry {
 		return retry, err
-	}
-	if err := e.drainSettlement(ctx, run, dispatch); err != nil {
-		return false, err
 	}
 	e.store.signalAvailability()
 	return true, nil

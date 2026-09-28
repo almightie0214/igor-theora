@@ -57,7 +57,7 @@ func assertOrdinaryConflictSettlement(t *testing.T, r Root, q ExecutionRequest, 
 		t.Fatal(node, run)
 	}
 	var slots int
-	if err = r.store.db.QueryRow("SELECT count(*) FROM flow_slots WHERE project=? AND run_id=? AND state='quarantined'", q.Project, q.RunID).Scan(&slots); err != nil {
+	if err = r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined'", q.Project, q.RunID).Scan(&slots); err != nil {
 		t.Fatal(err)
 	}
 	wantSlots := 0

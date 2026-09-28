@@ -18,14 +18,13 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 일반 운영 UI의 프로젝트 실행은 `API.Development`에 source/root/target pin/toolchain을 한 번 설정한다. `theora-ui`와 `StartLocalAPI`가 이 설정을 기존 개발 세션에 연결하며, 이후 일반 등록된 Task의 입력과 stage binding을 현재 Crew Agent/Role에서 구성한다. 이 모드는 `Tasks`의 개별 binding과 함께 사용할 수 없다. 개별 executor를 명시적으로 구성하는 아래 `Tasks` 모드는 별도 host composition 용도이며, 두 binding 소스를 섞지 않는다.
 
-세션의 admission loop는 Flow `QueryAdmissionWork`가 반환한 dependency-ready 항목만 후보별로 준비한다. 각 후보의 graph/input/assignment/continuation/scope/policy digest와 물리 resource 계획을 `ProjectClaimCommand.ExpectedWork`와 함께 제출하며, claim에서 달라졌으면 새 command identity로 다시 준비한다. 자원 점유와 retry deadline은 digest 변경이 아니라 `resource_wait`와 wake-up 시각으로 남는다. Retained Studio session을 먼저 조회하고, 없는 모델 업무만 준비 당시의 exact Crew revision과 직원 선택을 고정한다. Input/Prepare/Publish는 모델 직원을 선택하지 않고 Gate는 별도의 process principal만 고정·사용 시점에 재검사한다. 따라서 아직 ready가 아닌 Review/Fix 설정 오류가 현재 Implement 후보를 막지 않는다.
+세션의 admission loop는 Flow `QueryAdmissionWork`가 반환한 dependency-ready 항목만 후보별로 준비한다. 각 후보의 graph/input/assignment/continuation/scope/policy digest와 물리 resource 계획을 `ProjectClaimCommand.ExpectedWork`와 함께 제출하며, claim에서 달라졌으면 새 command identity로 다시 준비한다. 자원 점유와 retry deadline은 digest 변경이 아니라 `resource_wait`와 wake-up 시각으로 남는다. Flow는 current Crew revision에서 Agent를 선택하고 claim과 함께 고정하며 retained Studio session이 있으면 그 exact 배정과 manifest를 먼저 복원한다. Input/Prepare/Publish는 모델 직원을 선택하지 않고 Gate는 별도의 process principal만 고정·사용 시점에 재검사한다. 따라서 아직 ready가 아닌 Review/Fix 설정 오류가 현재 Implement 후보를 막지 않는다.
 
-프로젝트 실행은 현재 사용 가능한 계정과 저장된 역할 모델의 호출 경로를 Flow의 `EnsureCallRoute`로 신규 초기화한다. 누락된 provider/group/model 자원의 기본 capacity는 host NodeRun capacity, account 자원은 Studio가 보유한 concurrency를 사용한다. 기존에 등록된 전역 capacity와 미정산 예약은 변경하지 않는다. 계정이나 모델을 선택하는 권한과 실제 호출 예약은 기존 owner에서 다시 검사한다.
+프로젝트 실행의 모델 호출은 Studio가 현재 계정·catalog·quota·credential과 NodeRun claim을 검사하고, 선택·intent·response·usage·effect evidence를 한 operation identity로 저장한다. Flow에는 호출 route나 hold를 초기화하지 않는다.
 
 - `API`: Project, principal, authority revision, mutation/admin 권한, Crew/Project 실행 상한과 허용된 계정 목록. UI는 이 권한을 바꿀 수 없다.
-- `Capacity`: 명시적인 Flow NodeRun 동시성. 모델 계정의 실제 call capacity와 별개다. `CallRoutes`는 운영자가 승인한 provider/group/account/model별 `flow.CallRoute` 및 `CallLimits`를 Flow 정상 설정 command로 적용한다. 비어 있으면 기존 owner 설정을 재사용하며 숨은 provider capacity를 만들지 않는다.
 - `Tasks`: 정확한 Goal/Task마다 stage별 `AgentBinding`, 절대 physical source `GitRepository`, Studio allocation root, 별도 scratch root, pinned `IntegrationGitTarget`, Go executable을 고정한다. Target pin은 `studio.PinIntegrationGitTarget`의 결과를 사용하며 시작할 때 현재 directory identity와 다시 대조한다. 대상 repository를 자동 생성하거나 교체된 pin을 자동 수선하지 않는다.
-- `Stages`: Implement/Prepare/Gate/Review/Fix/Publish를 해당 Flow stage와 executor key에 명시적으로 연결한다. 한 Task의 stages는 같은 source/root/scratch/target을 사용한다. Crew는 새 admission마다 현재 revision/digest를 고정한다. 동일 업무의 continuation/retry는 Flow 배정과 Studio WorkSession에서 이전 manifest의 정확한 Crew·workspace·Lane 및 누적 budget을 유지한다.
+- `Stages`: Implement/Prepare/Gate/Review/Fix/Publish를 해당 Flow stage와 executor key에 명시적으로 연결한다. 한 Task의 stages는 같은 source/root/scratch/target을 사용한다. Flow는 새 모델 업무의 선택에 사용한 Crew revision/digest를 배정과 함께 고정한다. 동일 업무의 continuation/retry는 Flow 배정과 Studio WorkSession에서 이전 manifest의 정확한 Crew·workspace·Lane 및 누적 budget을 유지한다.
 - `InputNode`, `InputExecutor`, `Specification`: 운영자가 제공한 개발 입력 producer다. 정확한 specification/workspace/target output 계약만 지원한다. 구현·검토·Gate·게시 evidence를 입력 설정으로 공급할 수 없다.
 - `TriageExecutor`: Flow graph의 `Development.ReviewTriage`에 고정한 운영자 executor와 일치한다. Flow는 Review 실패마다 새 ordinary triage Node를 생성한다. Flow가 해당 round의 exact Review provenance와 입력을 인증하고 원 구현자에게 지적 검증·수정을 자동 배정한다. 지적별 처리 근거는 다음 독립 Reviewer에게 전달한다. Lineage·implementation digest·round는 owner 자료로 구성한다. 모델 Reviewer가 자신의 write 권한을 승인하지 않는다.
 
@@ -40,7 +39,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 예산 안의 repair만 자동 판단·전달한다. nil Repair는 생략하며 기존 repair 없는 Task의 scope digest를
 바꾸지 않는다. 정책 추가·변경은 새 명시 위임을 요구하고 기존 Graph를 자동으로 rewrite하지 않는다.
 
-등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
+등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Owner 변경 또는 개별 실행 결과는 Flow runner를 깨워 현재 ready 후보를 다시 계산한다. 느린 형제 Run의 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
 
 초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
@@ -52,7 +51,7 @@ Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다
 
 Crew Role 경로가 빠져 fresh claim의 Studio admission 전에 거절되면 Flow는 원 Run을 `crew_configuration_required`/`parked`로 보존하고 workspace operation이나 모델 호출을 만들지 않는다. 현재 Crew revision이 실제로 바뀐 뒤 정식 Task 실행 요청을 받으면 Flow가 원 결과와 scope/control을 확인하고 새 Run을 연다. 원 Run에 Studio admission이 없으므로 이를 모델 continuation으로 가장하지 않는다. 같은 Crew revision의 반복 요청은 재실행하지 않으며 새 Run의 결과가 확인되면 session의 이전 오류 표시는 지운다.
 
-모델 전송 직전 최신 catalog에서 모델·옵션이 철회되면 Studio는 원 reservation의 비전송 거절과 사유를 보존한다. 마지막 catalog나 현재 Crew Role 경로가 다시 지원을 증명한 뒤 정식 Task 실행 요청이 새 Run을 연다. 원 비전송 Run의 workspace·완료 Tool·누적 사용량은 보존하며, Role 경로를 바꿀 때는 같은 Agent·Role·Tool 권한·계약에서 모델 경로만 새로 선택한다. 같은 지원 불가 관측의 Task 실행 요청은 거절한다.
+모델 전송 직전 최신 catalog에서 모델·옵션이 철회되면 Studio는 원 operation의 비전송 거절과 사유를 보존한다. 마지막 catalog나 현재 Crew Role 경로가 다시 지원을 증명한 뒤 정식 Task 실행 요청이 새 Run을 연다. 원 비전송 Run의 workspace·완료 Tool·누적 사용량은 보존하며, Role 경로를 바꿀 때는 같은 Agent·Role·Tool 권한·계약에서 모델 경로만 새로 선택한다. 같은 지원 불가 관측의 Task 실행 요청은 거절한다.
 
 Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admission을 fence하고 실행 취소·HTTP 요청·효과 정산을 join한 뒤 stores와 lease를 닫는다. 실제 미정산 호출/효과와 quarantine은 재시작 뒤에도 보존된다.
 
@@ -60,13 +59,13 @@ Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admissi
 
 workspace 할당 뒤 최초 모델 admission 전에 취소된 Implement/Fix와 deterministic Finalize·Prepare도 같은 규칙을 따른다. 원 파일·index·allocation receipt와 unknown 중단 결과를 유지하고, 명시적 현재 Task 실행 요청 전에는 남은 Git 효과나 다음 업무를 허용하지 않는다. 완료 receipt의 물리 효과 확인은 자동으로 기록할 수 있지만 후속 업무의 실행권은 아니다. 일시정지 뒤 unpause는 이전 요청을 다시 유효하게 만들지 않는다.
 
-작업 상세의 **시작/재개**는 `/api/execution/control/preview`에서 current target inventory·hold generation·scope/Graph digest를 받고 같은 근거를 `/api/execution/control/start`에 제출한다. Flow는 현재 중단 source와 result digest를 start receipt에 함께 고정하고 Bridge는 current Crew/provider 준비 근거만 보탠다. Run/reservation ID, Gate 증명이나 `BudgetReference`를 브라우저가 조합하지 않는다. receipt는 실행 성공이나 미정산 해제 증명이 아니며 blocker disposition을 함께 반환한다. 응답 유실은 exact command/payload만 재전송한다.
+작업 상세의 **시작/재개**는 `/api/execution/control/preview`에서 current target inventory·hold generation·scope/Graph digest를 받고 같은 근거를 `/api/execution/control/start`에 제출한다. Flow는 현재 중단 source와 result digest를 start receipt에 함께 고정하고 Bridge는 current Crew/provider 준비 근거만 보탠다. Run/operation ID, Gate 증명이나 `BudgetReference`를 브라우저가 조합하지 않는다. receipt는 실행 성공이나 미정산 해제 증명이 아니며 blocker disposition을 함께 반환한다. 응답 유실은 exact command/payload만 재전송한다.
 
 **중지**는 `/api/execution/control/stop`을 사용한다. Flow hold commit이 cancellation delivery보다 먼저이며, Project admission pause와 별도 조작이다. local 종료 확인과 과거 effect/usage certainty는 `/api/execution/control/query`에서 독립 상태로 관측한다.
 
 게시 intent의 확인도 정식 wake/실행 경로가 원 intent와 configured target을 사용한다. Mutation capability를 재발급하지 않는다. 정상 Git executor의 종료·acknowledgement·exact ref 근거에 따라 정산하며, 재시작의 ref observation만으로 private workspace/unknown effect를 해제하지 않는다. 단계별 workspace/Gate 복구·integration 정산·재진입·checkpoint resume 공개 mutation endpoint는 제공하지 않는다.
 
-Gate의 operational failure는 검사 실패와 effect 불확실성을 구분한다. Studio가 아직 실행에 진입하지 않았거나 실제 process 종료·후손 정리를 확인한 실패는 원 receipt와 이유를 보존한 `parked/settled`다. 취소·출력 불완전·checker 실패 자체는 `effect_unknown`의 근거가 아니다. 기존 slot이나 receipt 저장 실패, 실제 종료·정리 미확인은 계속 unknown이다. Model loop가 이미 정산한 실패·예산 중단 결과도 adapter 오류만으로 unknown으로 덮지 않는다.
+Gate의 operational failure는 검사 실패와 effect 불확실성을 구분한다. Studio가 아직 실행에 진입하지 않았거나 실제 process 종료·후손 정리를 확인한 실패는 원 receipt와 이유를 보존한 `parked/settled`다. 취소·출력 불완전·checker 실패 자체는 `effect_unknown`의 근거가 아니다. Claim/receipt 저장 실패, 실제 종료·정리 미확인은 계속 unknown이다. Model loop가 이미 정산한 실패·예산 중단 결과도 adapter 오류만으로 unknown으로 덮지 않는다.
 
 완료된 Gate receipt의 회수와 같은 Run의 결과 수락 재전송은 자동으로 진행한다. 실패한 검사를 새로 실행하는 경우에는 위 Task 실행 요청이 필요하다. 동일 설정의 결정적 실패를 wake마다 반복하지 않는다. Studio의 원 scratch intent/receipt·candidate·process/descendant 종료를 확인하고 Flow의 `ContinueOwnerGate`가 현재 source/result·Graph·scope/control·미정산 effect를 재검사한다. 원 구현을 입력으로 새 Prepare/Gate/독립 Review/Publish를 정상 scheduler에 등록하되 **semantic round와 repair budget을 증가시키지 않는다**. 새 Prepare가 현재 target head를 다시 관측하므로 이전 candidate/Gate/verdict를 새 성공으로 재사용하지 않는다. 취소된 원 Run과 result는 그대로 보존하고 새 논리적 시도만 생성한다. 미착수 승인 중단에는 실제 operation/receipt를 만들어내지 않는다.
 
@@ -74,4 +73,4 @@ Gate의 operational failure는 검사 실패와 effect 불확실성을 구분한
 
 `TestSessionProductionRefill`은 production `StartDevelopmentSession` entry point, 정상 Flow/Crew/Studio API, local HTTP model fixture와 임시 Git을 사용한다. `THEORA_SESSION_BROWSER=1`, `BROWSER_PATH`, `TASK_TMP`를 지정하면 같은 흐름의 등록·scope·Gate 승인을 native browser의 독립 컴포넌트 fixture로 수행한다. 개발 세션 fixture는 운영 설정 화면에 포함하지 않는다. Bearer는 browser driver stdin pipe로 전달하고 screenshot/evidence에는 기록하지 않는다. `TestDevelopmentSessionPrivateChannel`은 CLI adapter의 실제 pipe 전달, 중복 runtime 거부와 drain을 검사한다.
 
-이는 local source/연결부 acceptance다. 실제 provider 계정의 live 실행 또는 self-hosting 성공을 뜻하지 않는다. M9 실사용의 계정·capacity·source/target·비용 및 권한 승인은 별도로 구체화한다.
+이는 local source/연결부 acceptance다. 실제 provider 계정의 live 실행 또는 self-hosting 성공을 뜻하지 않는다. M9 실사용의 계정·quota·source/target·비용 및 권한 승인은 별도로 구체화한다.

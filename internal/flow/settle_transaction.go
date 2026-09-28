@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"fmt"
 )
 
 // Fresh acceptance is separate from sealed-result replay, but all writes use the
@@ -13,25 +14,22 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	var decision failureDecision
 	q, n, err := s.settlementRun(ctx, tx, c)
 	if err != nil {
-		return receipt, decision, err
-	}
-	if err = settleRunCalls(ctx, tx, c); err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("load settlement run: %w", err)
 	}
 	if err = validateSettlement(c, n); err != nil {
 		return receipt, decision, err
 	}
-	conflict, err := prepareIntegrationConflict(ctx, tx, q, c, s.runtime.policy.Capacity)
+	conflict, err := prepareIntegrationConflict(ctx, tx, q, c)
 	if err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("prepare integration conflict: %w", err)
 	}
-	next, err := prepareDevelopmentSettlement(ctx, tx, q, c, expansion, s.runtime.policy.Capacity)
+	next, err := prepareDevelopmentSettlement(ctx, tx, q, c, expansion)
 	if err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("prepare development settlement: %w", err)
 	}
 	receipt = SettleReceipt{RunID: c.RunID, ResultID: c.ResultID, Artifacts: make(map[string]ArtifactBinding)}
 	if err = persistSettlementArtifacts(ctx, tx, q, c, &receipt); err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("persist settlement artifacts: %w", err)
 	}
 	projection := c
 	if conflict != nil && c.Class == "success" {
@@ -41,22 +39,22 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 		projection.Reason = "integration_conflict"
 	}
 	if decision, err = persistResult(ctx, tx, projection, q, n, digest, canonicalResult(c)); err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("persist result: %w", err)
 	}
 	if err = persistKnowledgeReconcilePending(ctx, tx, q, c); err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("persist knowledge reconcile: %w", err)
 	}
-	if err = persistSettlementExpansion(ctx, tx, q, c, next, expansion, &receipt, s.runtime.policy.Capacity); err != nil {
-		return receipt, decision, err
+	if err = persistSettlementExpansion(ctx, tx, q, c, next, expansion, &receipt); err != nil {
+		return receipt, decision, fmt.Errorf("persist settlement expansion: %w", err)
 	}
 	if err = persistIntegrationConflict(ctx, tx, conflict, next); err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("persist integration conflict: %w", err)
 	}
 	if err = persistConflictInvestigationSource(ctx, tx, q, c, digest, conflict); err != nil {
-		return receipt, decision, err
+		return receipt, decision, fmt.Errorf("persist conflict investigation: %w", err)
 	}
-	if err = settleProjections(ctx, tx, q, s.runtime.policy.Capacity); err != nil {
-		return receipt, decision, err
+	if err = settleProjections(ctx, tx, q); err != nil {
+		return receipt, decision, fmt.Errorf("settle projections: %w", err)
 	}
 	err = persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
 	return receipt, decision, err
@@ -65,13 +63,16 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 func persistSettlementArtifacts(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, receipt *SettleReceipt) error {
 	if c.Class == "success" && c.EffectState == "settled" {
 		if err := persistArtifacts(ctx, tx, c, receipt); err != nil {
-			return err
+			return fmt.Errorf("artifacts: %w", err)
 		}
 	}
-	return persistDevelopmentHandoff(ctx, tx, q, c)
+	if err := persistDevelopmentHandoff(ctx, tx, q, c); err != nil {
+		return fmt.Errorf("development handoff: %w", err)
+	}
+	return nil
 }
 
-func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt, capacity int) error {
+func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt) error {
 	if next == nil {
 		if c.ReviewIntegration != nil {
 			return ErrInvalidResult
@@ -92,6 +93,6 @@ func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return nil
 	}
 	var err error
-	receipt.Readiness, err = settleReviewReadiness(ctx, tx, q, c, *next, capacity)
+	receipt.Readiness, err = settleReviewReadiness(ctx, tx, q, c, *next)
 	return err
 }

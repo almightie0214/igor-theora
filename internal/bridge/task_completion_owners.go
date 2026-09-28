@@ -102,8 +102,8 @@ func (s *developmentSession) completionFreshAuthority(ctx context.Context, c flo
 	if !validation.Valid {
 		return errRepairCrewUnavailable
 	}
-	// The ordinary claim acquires its Task delegation through Maestro before
-	// Studio can admit process effects; no prior workspace grant is required.
+	// The ordinary Flow claim is the only execution authority; no prior
+	// workspace grant is required before Studio admission.
 	return nil
 }
 

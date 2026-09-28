@@ -5,7 +5,7 @@ import "testing"
 func TestFrontierLinear(t *testing.T) {
 	b := validBundle()
 	s := DecisionSnapshot{Bundle: b, Nodes: map[NodeID]NodeSnapshot{"n-a": {State: NodePending}, "n-b": {State: NodePending}}}
-	d, err := DecideFrontier(b.Project, b.ID, s, DecisionObservation{Capacity: 1})
+	d, err := DecideFrontier(b.Project, b.ID, s, DecisionObservation{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -13,7 +13,7 @@ func TestFrontierLinear(t *testing.T) {
 		t.Fatalf("frontier: %+v", d)
 	}
 	s.Nodes["n-a"] = NodeSnapshot{State: NodeSucceeded, AcceptedRun: "run", Outcome: "left", Outputs: map[string]ArtifactBinding{"out": {ID: "artifact", Project: b.Project, ProducerRun: "run", Type: "text"}}}
-	d, err = DecideFrontier(b.Project, b.ID, s, DecisionObservation{Capacity: 1})
+	d, err = DecideFrontier(b.Project, b.ID, s, DecisionObservation{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,12 +29,12 @@ func TestFrontierLinear(t *testing.T) {
 		{ID: "artifact", Project: b.Project, ProducerRun: "run", Type: "wrong"},
 	} {
 		s.Nodes["n-a"].Outputs["out"] = bad
-		if _, err = DecideFrontier(b.Project, b.ID, s, DecisionObservation{Capacity: 1}); err == nil {
+		if _, err = DecideFrontier(b.Project, b.ID, s, DecisionObservation{}); err == nil {
 			t.Fatal("invalid accepted Artifact must fail closed")
 		}
 	}
 	delete(s.Nodes["n-a"].Outputs, "out")
-	if _, err = DecideFrontier(b.Project, b.ID, s, DecisionObservation{Capacity: 1}); err == nil {
+	if _, err = DecideFrontier(b.Project, b.ID, s, DecisionObservation{}); err == nil {
 		t.Fatal("missing accepted output must be integrity error")
 	}
 }

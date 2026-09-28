@@ -35,7 +35,7 @@ func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResul
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	result, err := agent.ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "private-probe", WindowSteps: 10}}, executor)
@@ -46,13 +46,13 @@ func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResul
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Request, c.Selection = second.OAuth.Request, second.Reservation.Binding.CommandID
+	c.Request, c.Selection = second.OAuth.Request, second.Operation.Binding.CommandID
 	first, err := s.DispatchEvidence(ctx, c.Lane, c.Run, result.Dispatches[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Mappings = first.OAuth.Mappings
-	c.Prepared, err = s.Account(ctx, AccountID(second.Reservation.Binding.Route.Account))
+	c.Prepared, err = s.Account(ctx, AccountID(second.Operation.Binding.Route.Account))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestCodexPrivatePolicyActorToolToFinal(t *testing.T) {
 	if second.Context.PrivateContext != "unknown" || second.Context.EstimateScope != "encoded_envelope_only" {
 		t.Fatal("private context contribution invented")
 	}
-	if len(result.Budget.SettlementUnsettled) != 0 || len(result.Budget.UnsettledEffects) != 0 {
+	if len(result.Budget.UnsettledEffects) != 0 {
 		t.Fatal("settlement incomplete")
 	}
 	resolved, err := s.resolvePrivateReplay(context.Background(), c)
@@ -136,7 +136,7 @@ func TestCodexPrivateReplayAfterContextUpdate(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "context-update-private-replay", WindowSteps: 10}}
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
@@ -265,7 +265,7 @@ func TestCodexPrivateResolutionRejectsForeignProvenance(t *testing.T) {
 func TestCodexPrivatePolicyPreservesUnknownAndExplicitBudget(t *testing.T) {
 	r, _, _ := exactPrivateFixture()
 	limit := &BudgetLimit{Value: 1000000}
-	for _, b := range []BudgetSummary{{Unsettled: []string{"unknown"}}, {UnsettledEffects: []string{"unknown"}}, {SettlementUnsettled: []string{"unknown"}}, {Limits: BudgetSnapshot{InputTokens: limit}}, {Limits: BudgetSnapshot{OutputTokens: limit}}, {Limits: BudgetSnapshot{ReasoningTokens: limit}}, {Limits: BudgetSnapshot{CostMicros: limit}}} {
+	for _, b := range []BudgetSummary{{Unsettled: []string{"unknown"}}, {UnsettledEffects: []string{"unknown"}}, {UnsettledEffects: []string{"unknown"}}, {Limits: BudgetSnapshot{InputTokens: limit}}, {Limits: BudgetSnapshot{OutputTokens: limit}}, {Limits: BudgetSnapshot{ReasoningTokens: limit}}, {Limits: BudgetSnapshot{CostMicros: limit}}} {
 		if b.InvocationBudgetStop(r) == "" {
 			t.Fatal("private policy erased unknown/hard cap")
 		}
@@ -288,7 +288,7 @@ func TestCodexPrivateResolverPreservesUnknownBudgetFence(t *testing.T) {
 		case "effect":
 			budget.UnsettledEffects = []string{"unknown"}
 		case "settlement":
-			budget.SettlementUnsettled = []string{"unknown"}
+			budget.UnsettledEffects = []string{"unknown"}
 		case "usage":
 			budget.Unsettled = []string{"unknown"}
 		}

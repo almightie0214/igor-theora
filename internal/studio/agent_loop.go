@@ -214,7 +214,7 @@ func (e *AgentExecutor) finishAgentLoop(ctx context.Context, c LoopCommand, r *L
 	case "interrupted", "cancelled":
 		return nil
 	}
-	if len(budget.Unsettled) != 0 || len(budget.SettlementUnsettled) != 0 || len(budget.UnsettledEffects) != 0 {
+	if len(budget.Unsettled) != 0 || len(budget.UnsettledEffects) != 0 {
 		r.Output = nil
 		r.Outcome = "interrupted"
 		return ErrConflict

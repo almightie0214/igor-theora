@@ -12,10 +12,10 @@ CREATE TABLE IF NOT EXISTS studio_selections (
  attempt INTEGER NOT NULL,
  UNIQUE(invocation,attempt), UNIQUE(dispatch,attempt), UNIQUE(provider,policy_revision,cursor)
 );
-CREATE TABLE IF NOT EXISTS studio_selection_reservations (
+CREATE TABLE IF NOT EXISTS studio_call_operations (
  selection TEXT PRIMARY KEY REFERENCES studio_selections(id), receipt BLOB NOT NULL
 );
 CREATE TRIGGER IF NOT EXISTS studio_selections_no_update BEFORE UPDATE ON studio_selections BEGIN SELECT RAISE(ABORT,'immutable selection'); END;
 CREATE TRIGGER IF NOT EXISTS studio_selections_no_delete BEFORE DELETE ON studio_selections BEGIN SELECT RAISE(ABORT,'immutable selection'); END;
-CREATE TRIGGER IF NOT EXISTS studio_selection_reservations_no_update BEFORE UPDATE ON studio_selection_reservations BEGIN SELECT RAISE(ABORT,'immutable reservation binding'); END;
-CREATE TRIGGER IF NOT EXISTS studio_selection_reservations_no_delete BEFORE DELETE ON studio_selection_reservations BEGIN SELECT RAISE(ABORT,'immutable reservation binding'); END;
+CREATE TRIGGER IF NOT EXISTS studio_call_operations_no_update BEFORE UPDATE ON studio_call_operations BEGIN SELECT RAISE(ABORT,'immutable call operation'); END;
+CREATE TRIGGER IF NOT EXISTS studio_call_operations_no_delete BEFORE DELETE ON studio_call_operations BEGIN SELECT RAISE(ABORT,'immutable call operation'); END;

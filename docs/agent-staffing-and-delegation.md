@@ -43,7 +43,7 @@ Agent가 증원 요청
 → Crew/Studio의 역할 가용성·비용·실행 자원 견적
 → Bridge가 승인 / 범위 조정 / 거절 / 사용자 판단 선택
 → Flow가 승인 조건·budget·Graph를 검증하고 같은 transaction으로 반영
-→ Crew resolve → Flow claim → Studio 실행
+→ Flow가 Crew 명부에서 배정·claim → Studio 실행
 ```
 
 요청에는 최소한 다음을 포함한다.
@@ -132,7 +132,7 @@ L1 + J1 + J2
 
 필요한 입력에는 명시적 AND/Artifact dependency를 사용한다. 위 그림은 source/checkpoint/approval에 맞춰 생성하는 업무 예시이며 모든 요청에 빈 L1이나 불필요한 Node를 강제하지 않는다. 회사의 승인 검토에 실제 Agent 업무가 필요할 때에는 별도의 Decision Node로 실행할 수 있다.
 
-보고를 위해 실행 중인 선임과 후임 사이에 양방향 dependency나 Graph cycle을 만들지 않는다. 진행 보고와 메시지는 Studio journal/projection으로 전달한다. 선임이 승인 판단이나 결과를 기다릴 때에는 필요하면 안전한 checkpoint로 suspend하고 effect 정산 뒤 execution/provider slot을 반환한다. 모든 slot을 대기 중인 선임이 차지하여 Coordinator나 후임이 시작하지 못하는 deadlock을 만들지 않는다. Flow의 업무 claim과 Studio의 실제 호출 capacity를 구분한다. 실제 호출 route의 예약·failover·해제는 기존 [호출 자원 계약](graph-execution.md#호출-route와-자원-예약)을 그대로 따른다.
+보고를 위해 실행 중인 선임과 후임 사이에 양방향 dependency나 Graph cycle을 만들지 않는다. 진행 보고와 메시지는 Studio journal/projection으로 전달한다. 선임이 승인 판단이나 결과를 기다릴 때에는 필요하면 안전한 checkpoint로 suspend하고 effect를 정산한다. 대기 중인 선임은 Coordinator나 후임의 독립 claim을 막지 않는다. Flow의 업무 claim과 Studio의 실제 호출 operation을 구분하며 호출 route·failover·정산은 [Studio 호출 경계](graph-execution.md#studio-호출-route와-operation-evidence)를 따른다.
 
 재위임은 같은 원칙으로 해당 work의 continuation과 결과 수락 경로를 확장한다. 다른 sibling의 유효한 실행 revision·결과는 보존한다. 필수 output, 실패 시 허용할 대안과 최종 completion leaf를 승인/expansion에 명시하며, 필요하지 않게 된 업무의 생략·취소도 Flow의 명시적인 command와 effect 정산을 따른다.
 
@@ -192,12 +192,12 @@ B7은 실제 병렬 Task, 독립 Review/Fix, 개별 통합과 다음 자기 Task
 
 1. 최초 선임 depth 1, 여러 depth 2 후임과 depth 3 재위임을 승인·실행하고 depth 4를 부수효과 없이 거부한다.
 2. 보고 대상 변경·선임 교체·retry/resume·회사 직접 보고로 depth가 낮아지지 않는다.
-3. Depth별 고정 인원 제한 없이 견적·승인 예산으로 배정하고, 실제 capacity가 부족하면 대기한다.
+3. Depth별 고정 인원 제한 없이 견적·승인 예산으로 배정하고, exact dependency/resource/effect가 충돌하면 해당 업무만 대기한다.
 4. 승인 전 spawn 거부, 같은 요청/승인 재전송의 idempotency, stale scope/revision 및 위조 provenance 거부를 확인한다.
 5. 단독 예산에서 증원 예산으로 증액하되 기사용·미정산 비용을 유지하고 동시 승인으로 배분을 초과하지 않는다.
 6. 선임·후임·재위임 실행의 문맥/workspace를 분리하고 source packet·Tool authority를 검증한다.
 7. 정상 보고와 회사 직접 보고가 같은 원본을 참조하며 선임 중단 뒤에도 유효한 후임이 진행하고 결과가 보존된다.
-8. 재위임 expansion과 sibling result, budget 변경 checkpoint, 필수 결과 대기와 provider slot deadlock 방지를 확인한다.
+8. 재위임 expansion과 sibling result, budget 변경 checkpoint, 필수 결과 대기와 독립 업무 진행을 확인한다.
 9. 결과 조합, 최종 독립 리뷰와 publish admission을 검증하며 미완료 위임 또는 미정산 publish에 늦은 승인을 끼워 넣지 못한다.
 10. Grant/Graph commit 전후 crash, 미확인 effect, 중복 result와 Task/Goal revoke를 검증한다.
 

@@ -14,7 +14,7 @@ type ContextRejection struct {
 	Preparation bool `json:",omitempty"`
 	Selection   bool `json:",omitempty"`
 	Dispatch    string
-	Reservation ReservationResult
+	Operation   CallOperation
 	Grant       GrantBinding
 }
 
@@ -52,7 +52,7 @@ func saveCodexContextPark(ctx context.Context, tx *sql.Tx, v *ContextView, c Cod
 	v.Invocation = &c.Request
 	v.CommonDigest, v.EnvelopeDigest = &wire.CommonDigest, wire.WireDigest
 	v.Observation = out.Context
-	v.Rejected = &ContextRejection{Dispatch: out.Reservation.Binding.Dispatch, Reservation: out.Reservation, Grant: binding}
+	v.Rejected = &ContextRejection{Dispatch: out.Operation.Binding.Dispatch, Operation: out.Operation, Grant: binding}
 	parkContext(v, string(ContextCapacityExceeded), "reduce retireable history relative to this rejected view; preserve protected authority and receipts")
 	if err := saveContextView(ctx, tx, v); err != nil {
 		return "", err
@@ -77,24 +77,22 @@ func contextRejectionEvidence(v ContextView) DispatchEvidence {
 	if v.CommonDigest != nil {
 		digest = *v.CommonDigest
 	}
-	return DispatchEvidence{Dispatch: r.Dispatch, Reservation: r.Reservation, RequestDigest: v.EnvelopeDigest, Context: v.Observation, Binding: contextBinding(v),
+	return DispatchEvidence{Dispatch: r.Dispatch, Operation: r.Operation, RequestDigest: v.EnvelopeDigest, Context: v.Observation, Binding: contextBinding(v),
 		OAuth: &OAuthDispatchEvidence{Grant: r.Grant, CommonDigest: digest, WireDigest: v.EnvelopeDigest, Request: request, NoDispatch: true}}
 }
 
 // SettleContextPark replays only the immutable local no-send receipt, including
 // after a crash. It never dispatches, changes context, or erases prior unknowns.
 func (e *CodexExecutor) SettleContextPark(ctx context.Context, lane LaneRef, run AgentRunID, view string) error {
-	if e.port.ApplyAction == nil {
-		return ErrUnavailable
-	}
 	v, err := e.store.ContextView(ctx, lane, run, view)
 	if err != nil {
 		return err
 	}
-	if v.Rejected == nil || v.Rejected.Reservation.ReservationID == "" {
+	if v.Rejected == nil || v.Rejected.Operation.OperationID == "" {
 		return ErrConflict
 	}
-	return e.settle(ctx, contextRejectionEvidence(v))
+	_, err = e.store.CallOperationEvidence(ctx, lane, run, v.Rejected.Dispatch)
+	return err
 }
 
 func (e *CodexExecutor) settleContextParkError(ctx context.Context, c CodexDispatchCommand, err error) error {

@@ -7,13 +7,13 @@ import (
 )
 
 // SelectionObservation excludes claim tokens, credentials, private input and
-// continuation. Reservation association is not proof of current Flow holds.
+// continuation. Operation evidence is not dispatch authority.
 type SelectionObservation struct {
 	Sequence                                        int64
 	ID, Project, Run, NodeRun, Invocation, Dispatch string
 	Policy                                          RotationSnapshot
 	Route                                           SelectionRoute
-	Reason, ReservationID, ReservationReason        string
+	Reason, OperationID                             string
 	Effect                                          string
 	Usage                                           *InvocationUsage
 }
@@ -25,7 +25,7 @@ type RotationObservations struct {
 }
 
 // QueryRotationObservations pages global selection history for trusted admins.
-// It reads existing owner evidence only; no selection, reservation or HTTP work.
+// It reads existing owner evidence only; no selection or HTTP work.
 func (s *Store) QueryRotationObservations(ctx context.Context, caller PolicyCaller, after int64, limit int) (out RotationObservations, err error) {
 	if err = caller.validate(); err != nil {
 		return
@@ -37,7 +37,7 @@ func (s *Store) QueryRotationObservations(ctx context.Context, caller PolicyCall
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		rows, e := tx.QueryContext(ctx, `SELECT s.rowid,s.receipt,r.admission,b.receipt,COALESCE(h.evidence,i.evidence)
  FROM studio_selections s JOIN studio_runs r ON r.run_id=s.run_id
- LEFT JOIN studio_selection_reservations b ON b.selection=s.id
+ LEFT JOIN studio_call_operations b ON b.selection=s.id
  LEFT JOIN studio_http_intents i ON i.selection=s.id
  LEFT JOIN studio_http_responses h ON h.dispatch=i.dispatch AND h.kind='response'
  WHERE s.rowid>? ORDER BY s.rowid LIMIT ?`, after, limit+1)
@@ -83,11 +83,11 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 	b := s.Binding
 	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, Effect: "no_dispatch_evidence"}
 	if len(reservation) > 0 {
-		var r ReservationResult
+		var r CallOperation
 		if err = json.Unmarshal(reservation, &r); err != nil {
 			return
 		}
-		out.ReservationID, out.ReservationReason = r.ReservationID, r.Reason
+		out.OperationID = r.OperationID
 	}
 	if len(dispatch) > 0 {
 		var d DispatchEvidence

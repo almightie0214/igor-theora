@@ -27,7 +27,7 @@ func TestElapsedTimeNeverSealsInterruptedRun(t *testing.T) {
 			case "effect":
 				b.UnsettledEffects = []string{"unknown"}
 			case "settlement":
-				b.SettlementUnsettled = []string{"unknown"}
+				b.UnsettledEffects = []string{"unknown"}
 			}
 			raw, err := json.Marshal(b)
 			if err != nil {
@@ -44,7 +44,7 @@ func TestElapsedTimeNeverSealsInterruptedRun(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
-			err = NewAgentExecutor(s, ReservationPort{}).finishAgentLoop(ctx, command, &r)
+			err = NewAgentExecutor(s, ExecutionAuthority{}).finishAgentLoop(ctx, command, &r)
 			var terminal []byte
 			if scanErr := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&terminal); scanErr != nil {
 				t.Fatal(scanErr)

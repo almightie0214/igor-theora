@@ -60,7 +60,7 @@ func prepareExcessFlowOwnership(t *testing.T, config Config) {
 		t.Fatal(err)
 	}
 	defer r.Shutdown()
-	if err := r.Initialize(ctx, flow.RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, flow.RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	b := harnessBundle()

@@ -22,11 +22,11 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			setM10ParkBudget(t, s, c.Run, signal)
-			setTestSettlement(executor, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+			setTestSettlement(executor, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
 			if err = executor.SettleContextPark(ctx, c.Lane, c.Run, view.ID); err != nil {
 				t.Fatal(err)
 			}
-			a := NewAgentExecutor(s, ReservationPort{})
+			a := NewAgentExecutor(s, ExecutionAuthority{})
 			command, active, terminal, err := s.parkedInvocationRunState(ctx, c.Lane, c.Run)
 			if err != nil || terminal {
 				t.Fatal("expected active park", err)
@@ -36,7 +36,7 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 			}
 			original := active.Progress
 			s = finishM10T13ParkAfterWall(t, s, command, &active, failTerminal)
-			replay, err := NewAgentExecutor(s, ReservationPort{}).CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
+			replay, err := NewAgentExecutor(s, ExecutionAuthority{}).CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 			if err != nil || !reflect.DeepEqual(active, replay) {
 				t.Fatalf("wall reaccounting broke park replay: outcome=%s budget=%s signal=%s err=%v", active.Outcome, active.Budget.Reason, active.Progress.Signal, err)
 			}
@@ -61,7 +61,7 @@ func finishM10T13ParkAfterWall(t *testing.T, s *Store, command LoopCommand, acti
 			t.Fatal(err)
 		}
 	}
-	err := NewAgentExecutor(s, ReservationPort{}).finishAgentLoop(ctx, command, active)
+	err := NewAgentExecutor(s, ExecutionAuthority{}).finishAgentLoop(ctx, command, active)
 	if (err != nil) != failTerminal {
 		t.Fatal("unexpected terminal persistence result", err)
 	}

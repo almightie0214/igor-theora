@@ -126,7 +126,7 @@ func TestContextTrailRebuildsForFollowUp(t *testing.T) {
 	}
 	input := cloneInvocationRequest(command.Request)
 	stripContextTrail(&input)
-	composer := codexCallComposer{agent: NewAgentExecutor(store, ReservationPort{}), command: LoopCommand{Lane: command.Lane, Run: command.Run}}
+	composer := codexCallComposer{agent: NewAgentExecutor(store, ExecutionAuthority{}), command: LoopCommand{Lane: command.Lane, Run: command.Run}}
 	if err := composer.applyActiveWork(t.Context(), &input); err != nil {
 		t.Fatal(err)
 	}

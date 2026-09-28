@@ -75,7 +75,7 @@ func TestContextPagingInvocationRejectsStaleResponseBeforeConsumption(t *testing
 		_, _ = fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(store, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(store, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	out, err := executor.Dispatch(t.Context(), command)
 	if err != nil {
@@ -97,7 +97,7 @@ func TestContextPagingInvocationRejectsStaleToolBeforeConsumption(t *testing.T) 
 		_, _ = fmt.Fprint(w, nativeCallStream("workspace_read", "stale-call", `{"path":"x"}`))
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(store, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(store, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	out, err := executor.Dispatch(t.Context(), command)
 	if err != nil {
@@ -126,7 +126,7 @@ func TestContextPagingInvocationReplaysResponseAfterContextUpdate(t *testing.T) 
 		_, _ = fmt.Fprint(w, nativeCallStream("context_update", "state-update", string(raw)))
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(store, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(store, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	out, err := executor.Dispatch(t.Context(), command)
 	if err != nil {
@@ -170,7 +170,7 @@ func TestContextPagingInvocationPagesFollowUpAndReselects(t *testing.T) {
 		t.Fatal("begin loop", fresh, err)
 	}
 	first := fmt.Sprintf("%s-inv-1", command.Run)
-	selected, _, err := store.SelectCall(t.Context(), SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: first, Dispatch: first + "-http"}, port)
+	selected, _, err := store.SelectCall(t.Context(), SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: first, Dispatch: first + "-http"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestContextPagingInvocationPagesFollowUpAndReselects(t *testing.T) {
 	window := int64(11200)
 	recordPagingTestCatalog(t, store, request.RouteRevision, "follow-up-paging-catalog", high, window)
 	settled := 0
-	httpExecutor := newTestCodexExecutor(store, fixtureDispatchPort{Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	httpExecutor := newTestCodexExecutor(store, fixtureCallObserver{Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
 		if out.OAuth.NoDispatch {
 			settled++
 		}
@@ -240,7 +240,7 @@ func TestContextPagingInvocationPagesInitialPreparation(t *testing.T) {
 		t.Fatal("oversized initial view did not park", view.State, view.Reason, err)
 	}
 	settled := 0
-	httpExecutor := newTestCodexExecutor(store, fixtureDispatchPort{Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	httpExecutor := newTestCodexExecutor(store, fixtureCallObserver{Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
 		if out.OAuth.NoDispatch {
 			settled++
 		}
@@ -270,14 +270,14 @@ func TestContextPagingInvocationNonReadyPreparationReturnsWait(t *testing.T) {
 	}
 }
 
-func initialPagingTestRequest(t *testing.T, store *Store, command CodexDispatchCommand, port ReservationPort) (LoopCommand, InvocationRequest, CodexEncodedInvocation) {
+func initialPagingTestRequest(t *testing.T, store *Store, command CodexDispatchCommand, port ExecutionAuthority) (LoopCommand, InvocationRequest, CodexEncodedInvocation) {
 	t.Helper()
 	loop := LoopCommand{Lane: command.Lane, Run: command.Run, Progress: ProgressPolicy{Revision: "paging-initial", WindowSteps: 10}, CodexComposition: true}
 	if _, fresh, err := store.beginLoop(t.Context(), loop); err != nil || !fresh {
 		t.Fatal("begin loop", fresh, err)
 	}
 	invocation := fmt.Sprintf("%s-inv-1", command.Run)
-	selected, _, err := store.SelectCall(t.Context(), SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: invocation, Dispatch: invocation + "-http"}, port)
+	selected, _, err := store.SelectCall(t.Context(), SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: invocation, Dispatch: invocation + "-http"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ func legacyPublicGroups(evidence DispatchEvidence, response bool) [][]RunLogPubl
 		key := observation.Target + "\x00" + observation.TargetID
 		groups[key] = append(groups[key], observation)
 	}
-	add(publicRunLogUpdate("snapshot/dispatch/"+evidence.Dispatch, evidence.Reservation.Binding.Invocation, "dispatch", evidence.Dispatch, "dispatch_update", "", dispatchStatus))
+	add(publicRunLogUpdate("snapshot/dispatch/"+evidence.Dispatch, evidence.Operation.Binding.Invocation, "dispatch", evidence.Dispatch, "dispatch_update", "", dispatchStatus))
 	if evidence.OAuth.Request.OutputContract != "token_assessment" {
 		legacyCanonicalEvents(evidence.OAuth.Request, evidence.OAuth.Events, add)
 	}

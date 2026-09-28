@@ -42,7 +42,7 @@ func TestCodexEstimatedContextProtectedResume(t *testing.T) {
 }
 
 func TestCodexAgentLoopUsesExactProtectedRequest(t *testing.T) {
-	s, c, reserve := productionRouteFixture(t)
+	s, c, _ := productionRouteFixture(t)
 	ctx := context.Background()
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,11 +54,11 @@ func TestCodexAgentLoopUsesExactProtectedRequest(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	var mappings []NativeCallMapping
 	dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {
-		selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}, reserve)
+		selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"})
 		if err != nil {
 			return "", err
 		}
@@ -72,7 +72,7 @@ func TestCodexAgentLoopUsesExactProtectedRequest(t *testing.T) {
 		}
 		return out.Dispatch, err
 	}
-	a := NewAgentExecutor(s, ReservationPort{})
+	a := NewAgentExecutor(s, ExecutionAuthority{})
 	result, err := a.ExecutePreparedRun(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "production-test", WindowSteps: 2}}, c.Request, dispatch)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
 		t.Fatalf("exact protected native loop: %s calls=%d err=%v", result.Outcome, calls, err)

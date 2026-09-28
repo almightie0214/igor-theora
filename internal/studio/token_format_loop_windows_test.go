@@ -41,7 +41,7 @@ func TestTokenFormatCorrectionResumesSameAgentLoop(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	if _, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, command, httpExecutor); !errors.Is(err, ErrRunWaiting) || supervisors != 1 || workers != 0 {
 		t.Fatal("original invalid response did not remain waiting", supervisors, workers, err)

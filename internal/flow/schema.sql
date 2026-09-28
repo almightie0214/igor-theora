@@ -60,12 +60,19 @@ CREATE TABLE flow_runs (
  FOREIGN KEY(project,task_graph_id,task_graph_revision) REFERENCES flow_graphs(project,id,revision)
 );
 CREATE UNIQUE INDEX flow_one_active_run ON flow_runs(project,graph_id,graph_revision,node_id) WHERE state='running';
-CREATE TABLE flow_slots (
- slot INTEGER PRIMARY KEY CHECK(slot>0), project TEXT NOT NULL, run_id TEXT NOT NULL,
+CREATE TABLE flow_execution_observations (
+ project TEXT NOT NULL, run_id TEXT NOT NULL, result_id TEXT NOT NULL,
+ result_digest BLOB NOT NULL CHECK(length(result_digest)=32),
+ result BLOB NOT NULL, receipt BLOB NOT NULL,
+ PRIMARY KEY(project,run_id), UNIQUE(project,result_id),
+ FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
+);
+CREATE TABLE flow_claims (
+ project TEXT NOT NULL, run_id TEXT NOT NULL,
  epoch INTEGER NOT NULL, claim_token TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('active','quarantined')),
  lease_duration_ns INTEGER NOT NULL CHECK(lease_duration_ns>0), lease_observed_utc TEXT NOT NULL,
- UNIQUE(project,run_id),
+ PRIMARY KEY(project,run_id),
  FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id),
  FOREIGN KEY(epoch) REFERENCES flow_epochs(epoch)
 );
@@ -101,3 +108,5 @@ CREATE TRIGGER flow_events_no_update BEFORE UPDATE ON flow_events BEGIN SELECT R
 CREATE TRIGGER flow_events_no_delete BEFORE DELETE ON flow_events BEGIN SELECT RAISE(ABORT,'append-only event'); END;
 CREATE TRIGGER flow_receipts_no_update BEFORE UPDATE ON flow_receipts BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
 CREATE TRIGGER flow_receipts_no_delete BEFORE DELETE ON flow_receipts BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
+CREATE TRIGGER flow_execution_observations_no_update BEFORE UPDATE ON flow_execution_observations BEGIN SELECT RAISE(ABORT,'immutable execution observation'); END;
+CREATE TRIGGER flow_execution_observations_no_delete BEFORE DELETE ON flow_execution_observations BEGIN SELECT RAISE(ABORT,'immutable execution observation'); END;

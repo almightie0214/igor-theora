@@ -253,7 +253,7 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 			return err
 		}
 		out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Added: preview.Added, StoppedRuns: hold.Runs, Disposition: preview.Disposition, Blockers: preview.Blockers, Principal: caller.Principal, Reason: command.Reason}
-		if err = attachExecutionStartRecovery(ctx, tx, command, preview.Members, r.store.runtime.policy.Capacity, &out); err != nil {
+		if err = attachExecutionStartRecovery(ctx, tx, command, preview.Members, &out); err != nil {
 			return err
 		}
 		if err = attachTaskCompletionPaths(ctx, tx, command, preview.Members, &r.store.runtime, &out); err != nil {

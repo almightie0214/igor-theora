@@ -11,7 +11,7 @@ import (
 
 // RuntimeQuery is an owned observation, not admission authority. Frontier contains
 // derived decisions; Goal and Tasks are the persisted lifecycle projections.
-// Capacity counts cover the shared runtime, not just the requested project.
+// QueryRuntime reads one Goal and the exact ownership/effect evidence around it.
 type RuntimeQuery struct {
 	// RetryAfter is the earliest pending owner's monotonic retry deadline.
 	// NodeSnapshot.RetryNotBefore is a readiness sentinel, not a sleep duration.
@@ -72,7 +72,7 @@ func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID,
 			err = errors.Join(err, e)
 		}
 	}()
-	out.Snapshot, out.Observation, err = loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal}, s.runtime.policy.Capacity)
+	out.Snapshot, out.Observation, err = loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal})
 	if err != nil {
 		return RuntimeQuery{}, err
 	}
@@ -118,7 +118,7 @@ func loadRuntimeEvidence(ctx context.Context, tx *sql.Tx, out *RuntimeQuery) err
 			}
 			e.LatestRun = out.Snapshot.Nodes[node.ID].retryRun
 			if e.LatestRun != "" {
-				if err := tx.QueryRowContext(ctx, `SELECT r.state,COALESCE(s.state,'') FROM flow_runs r LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, b.Project, e.LatestRun).Scan(&e.RunState, &e.SlotState); err != nil {
+				if err := tx.QueryRowContext(ctx, `SELECT r.state,COALESCE(s.state,'') FROM flow_runs r LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, b.Project, e.LatestRun).Scan(&e.RunState, &e.SlotState); err != nil {
 					return err
 				}
 			}

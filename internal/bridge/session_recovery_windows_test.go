@@ -20,7 +20,7 @@ func (f *sessionFixture) startOnly(t *testing.T) {
 	f.bundle.Tasks = f.bundle.Tasks[:1]
 	f.bundle.Edges = nil
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "one-publish", Bundle: f.bundle}, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "one-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "fixture"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "one-policy", Limits: flow.ExecutionLimits{}, Reason: "fixture"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "one-scope"))
 }
 
@@ -113,7 +113,7 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 	f.reopen(t)
 	var state flow.RuntimeQuery
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-	if state.Nodes["B-implement"].LatestRun != run || state.Nodes["B-implement"].RunState == "succeeded" || state.Observation.ActiveSlots != 0 {
+	if state.Nodes["B-implement"].LatestRun != run || state.Nodes["B-implement"].RunState == "succeeded" {
 		t.Fatal("old Run or its execution fence changed on reopen", state.Nodes["B-implement"], state.Observation)
 	}
 	var control flow.ExecutionControlQuery

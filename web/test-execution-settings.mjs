@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import { policyDraft, defaultLimits, unsupportedLimits, unsupportedSources, limitsSummary } from './execution-settings.js';
-const defaults = { Concurrency: 1, Budget: { InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null } };
-const context = { Defaults: defaults, CrewCeiling: { Concurrency: 4, Budget: {} }, ProjectCeiling: { Concurrency: 2, Budget: {} } };
-const values = { Concurrency: '1' };
-assert.deepEqual(policyDraft(values, context), defaults);
-assert.throws(() => policyDraft({ ...values, Concurrency: '' }, context));
-assert.throws(() => policyDraft({ ...values, Concurrency: '3' }, context));
-assert.equal(limitsSummary(defaults), '동시 작업 1개 · 토큰 감독 및 자동 배분');
+const defaults = { Budget: { InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null } };
+const context = { Defaults: defaults, CrewCeiling: { Budget: {} }, ProjectCeiling: { Budget: {} } };
+assert.deepEqual(policyDraft(context), defaults);
+assert.equal(limitsSummary(defaults), '토큰 감독 및 자동 배분');
 const current = structuredClone(defaults); current.Budget.InputTokens = 0;
 assert.deepEqual(unsupportedLimits(current), ['InputTokens']);
-assert.equal(policyDraft(values, context, current).Budget.InputTokens, 0, 'ordinary edit cannot silently discard another explicit limit');
+assert.equal(policyDraft(context, current).Budget.InputTokens, 0, 'ordinary edit cannot silently discard another explicit limit');
 assert.deepEqual(current.Budget, { ...defaults.Budget, InputTokens: 0 });
 console.log('PASS: unlimited product time, both ceilings and other resource limit preservation');
 
@@ -18,7 +15,7 @@ for (const key of ['InputTokens', 'OutputTokens', 'ReasoningTokens', 'CostMicros
     const existing = structuredClone(defaults); existing.Budget[key] = value;
     const reset = defaultLimits(context, existing);
     assert.equal(reset.Budget[key], value);
-    assert.equal(policyDraft(values, context, reset).Budget[key], value);
+    assert.equal(policyDraft(context, reset).Budget[key], value);
   }
 }
 for (const key of ['InputTokens', 'OutputTokens', 'ReasoningTokens', 'CostMicros']) {

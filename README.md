@@ -24,8 +24,8 @@ OS service manager
 | --- | --- |
 | **Maestro** | Bridge process 기동·감시·재시작, stuck/exhausted incident 대응, 예외적인 Graph 재설계 |
 | **Bridge** | Chat, Room, brainstorming, grilling, Goal·Task draft, 사용자 승인, UI/API |
-| **Flow** | Goal·Task Graph, 실행 Graph, Node·Edge·NodeRun, scheduling, retry/resume, integration과 merge 정책 |
-| **Crew** | Agent, Role, 역할별 `agent.md`, Skill, Agent별 Tool authority |
+| **Flow** | Goal·Task Graph, 실행 Graph, Node·Edge·NodeRun, Agent 선택·배정, 실행 진행, retry/resume, integration과 merge 정책 |
+| **Crew** | Agent, Role, 역할별 `agent.md`, Skill, Agent별 Tool authority의 등록·조회 |
 | **Studio** | Room과 Agent Lane, context 구성, provider/model/account, 직접 HTTP model invocation, Tool·workspace·Git 실행 |
 | **Plugin Manager** | marketplace·store·외부 Git repository에서 설치되는 외부 Plugin의 설치·권한·실행 관리 |
 
@@ -38,8 +38,9 @@ Bridge Design Room
 → Brainstorm / Grill / Synthesize
 → Goal + Task Graph publish
 → Flow가 ready Node 선택
-→ Crew가 Role에 맞는 Agent resolve
-→ Studio가 Room context, Skill, Tool, model을 조립해 실행
+→ Flow가 Crew 명부에서 Agent를 선택하고 claim과 함께 배정
+→ Studio가 exact 배정의 context, Skill, Tool, model을 조립해 실행
+→ Flow가 실행 종료를 관측한 뒤 업무 결과를 별도로 수락
 → Task별 worktree에서 병렬 구현하고 immutable 결과 생성
 → 준비된 Task부터 최신 integration head와 3-way candidate 준비
 → candidate의 structural gate와 독립 Review
@@ -68,7 +69,7 @@ A → B 진행 중 누락된 선행 작업 발견
 1. **Graph가 실행의 정본이다.** 어디까지 진행했고 어디서 실패했는지는 Node, Edge와 NodeRun으로 확인한다.
 2. **실패는 가장 작은 경계에 귀속한다.** Model 호출 실패는 먼저 NodeRun 실패이며, Goal이나 Task 전체를 즉시 폐기하지 않는다.
 3. **원본과 기본 모델 문맥을 분리한다.** Room 대화, 실행 event와 Artifact provenance는 append-only 방향으로 보존하되, 매 Model Invocation에는 현재 작업에 필요한 source-linked projection만 넣는다. 이 상시 선별은 high-water에서 기존 활성 이력을 줄이는 compaction과 다르다.
-4. **Agent는 직원이다.** Role은 직무 계약과 동일 Skill을 소유하고 Agent는 지속적인 정체성과 Tool authority를 가진다. 현재 업무의 임시 Tool 권한은 최초 사용자/host 위임 안에서 Crew가 판단·회수하고 Studio가 새 Tool admission과 실제 사용 경계에서 검증한다. Session이나 Node가 권한을 새로 만들지 않는다.
+4. **Agent는 직원이다.** Role은 직무 계약과 동일 Skill을 소유하고 Agent는 지속적인 정체성과 Tool authority를 가진다. Crew는 이 프로필을 등록·조회하고 Flow가 업무에 맞는 Agent를 배정한다. Studio는 최초 사용자/host 위임과 프로필 제한을 새 Tool admission과 실제 사용 경계에서 검증하며, 배정이나 프로필이 새 권한을 만들지는 않는다.
 5. **Room은 provider-native session이 아니다.** 한 Room에 사용자와 복수 Agent가 참여하며, 각 Agent는 독립된 Lane을 가진다.
 6. **Studio는 provider native harness를 사용하지 않는다.** 필요한 provider/model은 직접 HTTP adapter와 capability catalog로 지원한다.
 7. **컴팩션은 기계적 Context Paging이다.** high-water에서 오래된 완결 segment를 page-out하고, 원본 위치와 provenance를 남긴다. 기본 문맥 선별이나 retrieval을 compaction으로 취급하지 않는다.

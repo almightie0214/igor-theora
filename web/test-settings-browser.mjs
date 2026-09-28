@@ -21,9 +21,9 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
     const shell = mountShell(document.querySelector('#app'));
     shell.navigate('settings'); shell.settings('execution');
     window.settingsCalls = []; window.settingsFailure = ''; window.settingsMutable = true;
-    window.settingsDefaults = { Concurrency: 1, Budget: {  InputTokens:null, OutputTokens:null, ReasoningTokens:null, CostMicros:null } };
+    window.settingsDefaults = { Budget: { InputTokens:null, OutputTokens:null, ReasoningTokens:null, CostMicros:null } };
     window.settingsPolicy = { Project:'project', Revision:0 };
-    window.settingsCrew = {Concurrency:3,Budget:{}}; window.settingsProject = {Concurrency:2,Budget:{}};
+    window.settingsCrew = {Budget:{}}; window.settingsProject = {Budget:{}};
     const api = async (route, body) => {
       settingsCalls.push([route, structuredClone(body)]);
       if (route === '/api/settings/query') {
@@ -43,7 +43,8 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
   await wait('!document.querySelector("[data-policy-fields]").disabled');
   assert.equal(await evaluate('document.querySelector("[data-policy-query], [data-approval-query], [data-policy-evidence]")'), null);
   assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=execution]").textContent'), /기술 진단|개발 세션/);
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '1');
+  assert.equal(await evaluate('document.querySelector("#policy-concurrency")'), null);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=execution]").textContent'), /capacity|concurrency|동시 작업/i);
   assert.equal(await evaluate('document.querySelector("[data-policy-time], #policy-time-mode")'), null);
   const normal = await evaluate('document.querySelector("[data-view=settings]").innerText');
   assert.doesNotMatch(normal, /작업 단계별 누적 시간|시간 상한/);
@@ -51,12 +52,10 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
   await shot('normal');
   await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
   await wait('settingsPolicy.Revision === 1 && !document.querySelector("[data-policy-fields]").disabled');
-  await evaluate(`document.querySelector('#policy-concurrency').value='2'; document.querySelector('#policy-concurrency').dispatchEvent(new Event('input',{bubbles:true})); settingsPolicy={...settingsPolicy,Revision:3}; settingsView.refresh()`);
+  await evaluate(`settingsPolicy={...settingsPolicy,Revision:3}; document.querySelector('[data-policy-form]').dispatchEvent(new Event('input',{bubbles:true})); settingsView.refresh()`);
   await wait('document.querySelector("[data-policy-draft-status]").textContent.includes("충돌")');
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '2');
   assert.equal(await evaluate('document.querySelector("[data-policy-save]").disabled'), true);
   await evaluate('document.querySelector("[data-policy-reset]").click()');
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '1');
   await evaluate(`settingsFailure='lost'; document.querySelector('[data-policy-form]').requestSubmit()`);
   await wait('!document.querySelector("[data-settings-retry]").hidden');
   await shot('uncertain');
@@ -86,13 +85,13 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
     assert.doesNotMatch(defaultMessage, /횟수|스텝/);
     assert.match(defaultMessage, /기존 토큰·비용 제한은 유지됩니다/);
     if (value === 7) {
-      await evaluate('document.querySelector("#policy-concurrency").value="2"; document.querySelector("#policy-concurrency").dispatchEvent(new Event("input", {bubbles:true}))');
+      await evaluate('document.querySelector("[data-policy-form]").dispatchEvent(new Event("input", {bubbles:true}))');
       assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), true, 'manual edits must not retain a stale proposed-default summary');
     }
     const revision = await evaluate('settingsPolicy.Revision');
     await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
     await wait(`settingsPolicy.Revision === ${revision + 1} && !document.querySelector("[data-policy-fields]").disabled`);
-    assert.equal(await evaluate('settingsPolicy.Limits.Concurrency'), value === 7 ? 2 : 1);
+    assert.equal(await evaluate('"Concurrency" in settingsPolicy.Limits'), false);
     for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) assert.equal(await evaluate(`settingsPolicy.Limits.Budget.${key}`), value);
   }
   for (const source of ['settingsCrew', 'settingsProject']) for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) for (const value of [0,7]) {

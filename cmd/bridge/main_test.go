@@ -75,7 +75,7 @@ func TestRunClassifiesTrustedAPIConfigurationFailure(t *testing.T) {
 	var stderr bytes.Buffer
 	exit := run([]string{
 		"--data-dir", t.TempDir(), "--spawn-id", commandTestSpawnID,
-		"--api-config", apiPath, "--capacity", "1", "--local-no-auth",
+		"--api-config", apiPath, "--local-no-auth",
 	}, input, io.Discard, &stderr)
 	if exit != 2 {
 		t.Fatalf("run() exit = %d, want permanent configuration exit 2; stderr = %s", exit, stderr.String())
@@ -91,8 +91,16 @@ func TestRunClassifiesTrustedAPIConfigurationFailure(t *testing.T) {
 	}
 }
 
+func TestRunRejectsRemovedCapacityFlag(t *testing.T) {
+	var stderr bytes.Buffer
+	exit := run([]string{"--capacity", "1"}, emptyInput(), io.Discard, &stderr)
+	if exit != 2 || !strings.Contains(stderr.String(), "flag provided but not defined: -capacity") {
+		t.Fatalf("removed capacity flag was not rejected: exit=%d stderr=%s", exit, stderr.String())
+	}
+}
+
 func TestRunAcceptsRequiredArguments(t *testing.T) {
-	command := `{"v":1,"type":"shutdown","spawn_id":"` + commandTestSpawnID + `","reason":"maestro_stop"}` + "\n"
+	command := `{"type":"shutdown","spawn_id":"` + commandTestSpawnID + `","reason":"maestro_stop"}` + "\n"
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	exit := run(

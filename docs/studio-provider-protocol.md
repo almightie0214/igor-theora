@@ -8,4 +8,4 @@ have been removed. Historical implementation details are available in Git at
 
 Configured model names or credential metadata do not grant execution authority.
 The current path requires an authenticated Codex catalog, immutable Crew route,
-protected context, native Tool authority, cumulative budget and Flow reservation.
+protected context, native Tool authority, cumulative budget and Studio operation evidence.

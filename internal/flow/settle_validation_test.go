@@ -34,7 +34,11 @@ func TestSettlementRejectsWithoutMutation(t *testing.T) {
 			if _, err := r.Settle(context.Background(), c); !errors.Is(err, tt.want) {
 				t.Fatalf("got %v want %v", err, tt.want)
 			}
-			assertUnsettled(t, r, q)
+			if tt.name == "epoch" || tt.name == "token" || tt.name == "project" {
+				assertUnsettled(t, r, q)
+			} else {
+				assertObserved(t, r, q)
+			}
 		})
 	}
 }
@@ -44,7 +48,20 @@ func assertUnsettled(t *testing.T, r Root, q ExecutionRequest) {
 	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
 		t.Fatalf("%s %v", state, err)
 	}
-	for table, want := range map[string]int{"flow_artifacts": 0, "flow_slots": 1, "flow_receipts": 4, "flow_events": 4} {
+	for table, want := range map[string]int{"flow_artifacts": 0, "flow_claims": 1, "flow_receipts": 4, "flow_events": 4} {
+		var count int
+		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != want {
+			t.Fatalf("%s %d %v", table, count, err)
+		}
+	}
+}
+func assertObserved(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	var state string
+	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "observed" {
+		t.Fatalf("%s %v", state, err)
+	}
+	for table, want := range map[string]int{"flow_artifacts": 0, "flow_claims": 0, "flow_receipts": 4, "flow_events": 4, "flow_execution_observations": 1} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != want {
 			t.Fatalf("%s %d %v", table, count, err)
@@ -61,7 +78,7 @@ func TestSettlementRollbackAndReplay(t *testing.T) {
 	if _, err := r.Settle(ctx, c); err == nil {
 		t.Fatal("injected failure accepted")
 	}
-	assertUnsettled(t, r, q)
+	assertObserved(t, r, q)
 	if _, err := r.store.db.Exec("DROP TRIGGER reject_settlement"); err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ type CodexObservations struct {
 
 // ObserveCodex prepares the grant, reads two fixed resources, and atomically
 // records their actual credential/configuration binding. It never changes
-// account readiness or settles Flow capacity. Call before Flow reservation.
+// account readiness or grants dispatch authority. Call before selection.
 func (s *Store) ObserveCodex(ctx context.Context, id AccountID) (CodexObservations, error) {
 	a, err := s.Account(ctx, id)
 	if err != nil {

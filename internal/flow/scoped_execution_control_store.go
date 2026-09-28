@@ -207,7 +207,7 @@ func loadExecutionTargetRuns(ctx context.Context, tx *sql.Tx, target ExecutionTa
 func loadExecutionTargetDispatches(ctx context.Context, tx *sql.Tx, target ExecutionTarget) ([]ExecutionDispatch, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.id,r.epoch,r.claim_token
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
+ JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
  WHERE r.project=? AND r.state='running' ORDER BY g.goal_id,g.task_id,r.id`, target.Project)
 	if err != nil {
 		return nil, err

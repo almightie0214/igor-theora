@@ -72,7 +72,7 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 		fmt.Fprint(w, stream)
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
 	if strings.HasSuffix(tc.name, "reopen") {
@@ -234,7 +234,7 @@ func TestTokenGrantRejectsChangedWorkDuringAssessment(t *testing.T) {
 		r.Progress = ProgressCheckpoint{Step: 1, Report: "new evidence while assessment was running"}
 		return checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1), nil
 	}
-	_, err = NewAgentExecutor(s, ReservationPort{}).superviseTokens(context.Background(), c, &InvocationRequest{}, &r)
+	_, err = NewAgentExecutor(s, ExecutionAuthority{}).superviseTokens(context.Background(), c, &InvocationRequest{}, &r)
 	if !errors.Is(err, budgetplan.ErrStale) || grants != 0 {
 		t.Fatal(grants, err)
 	}

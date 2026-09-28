@@ -35,7 +35,7 @@ func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool
 	// No owner receipt or successful lifecycle row is seeded or removed.
 	developmentGit(t, repository, "config", "commit.cleanup", "theora-r1-invalid")
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "commit-mismatch-policy",
-		Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "commit mismatch regression"}, nil)
+		Limits: flow.ExecutionLimits{}, Reason: "commit mismatch regression"}, nil)
 	approveOwnerPermissionTasks(t, f, false)
 	source, w, submission := waitProjectCommitMismatchFault(t, f)
 	if developmentGit(t, w.Path, "rev-parse", "HEAD") != submission.SourceHead {
@@ -208,7 +208,7 @@ func snapshotProjectCommitMismatch(t *testing.T, f *sessionFixture, run string) 
 		Refs:  developmentGit(t, w.GitRepository, "for-each-ref", "--format=%(refname) %(objectname)")}
 	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.run_id,s.epoch,s.claim_token,s.state)
 FROM flow_execution_operations o JOIN flow_execution_resources r USING(project,run_id)
-JOIN flow_slots s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
+JOIN flow_claims s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
 	if err != nil {
 		t.Fatal("original finalizer lost its protected resources", err)
 	}

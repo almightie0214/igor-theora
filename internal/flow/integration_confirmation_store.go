@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 )
 
 func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i IntegrationIntent, q ExecutionRequest, e IntegrationConfirmationEvidence) (IntegrationConfirmationReceipt, error) {
@@ -39,11 +40,8 @@ func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i Integrati
 
 func settleConfirmationResources(ctx context.Context, tx *sql.Tx, i IntegrationIntent) error {
 	q := i.Request
-	unknown, err := unresolvedCalls(ctx, tx, q.Project, q.RunID)
+	unknown, err := unresolvedObservedCalls(ctx, tx, q.Project, q.RunID)
 	if err != nil {
-		return err
-	}
-	if err = quarantineRunCalls(ctx, tx, q.Project, q.RunID); err != nil {
 		return err
 	}
 	var raw []byte
@@ -65,12 +63,33 @@ func settleConfirmationResources(ctx context.Context, tx *sql.Tx, i IntegrationI
 			unknown = true
 		}
 	}
-	query := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+	query := "DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	if unknown {
-		query = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+		query = "UPDATE flow_claims SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	}
 	_, err = tx.ExecContext(ctx, query, q.Project, q.RunID, q.Epoch, q.ClaimToken)
 	return err
+}
+
+func unresolvedObservedCalls(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT receipt FROM flow_execution_observations WHERE project=? AND run_id=?`, project, run).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var receipt ExecutionObservationReceipt
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		return false, err
+	}
+	for _, call := range receipt.Calls {
+		if call.State == "effect_unknown" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // A confirmed leaf reads effect acceptance independently of terminal Run history.

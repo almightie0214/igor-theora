@@ -18,7 +18,6 @@ type OperatorAccount struct {
 	QuotaGroup         string `json:",omitempty"`
 	Active             bool
 	Priority           int
-	Concurrency        uint32
 	CredentialRevision string
 }
 
@@ -30,7 +29,7 @@ type OperatorAccountCommand struct {
 }
 
 func operatorAccount(a AccountSnapshot) OperatorAccount {
-	return OperatorAccount{ID: a.ID, Revision: a.Revision, Name: a.Spec.Name, Provider: a.Spec.Provider, Auth: a.Spec.Auth, Workspace: a.PrincipalRef, QuotaGroup: a.Spec.QuotaGroup, Active: a.Spec.Active, Priority: a.Spec.Priority, Concurrency: a.Spec.Concurrency, CredentialRevision: a.CredentialRevision}
+	return OperatorAccount{ID: a.ID, Revision: a.Revision, Name: a.Spec.Name, Provider: a.Spec.Provider, Auth: a.Spec.Auth, Workspace: a.PrincipalRef, QuotaGroup: a.Spec.QuotaGroup, Active: a.Spec.Active, Priority: a.Spec.Priority, CredentialRevision: a.CredentialRevision}
 }
 
 // CreateOAuthAccount creates only an inactive, unconfigured login target. No

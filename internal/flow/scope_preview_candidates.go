@@ -56,7 +56,7 @@ func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePrevie
 // Policy and pause reasons supplement dependency/resource evidence, even when
 // those independent fences already kept a Node out of the candidate list.
 func observeScopePolicyWaits(s scopePreviewSnapshot, p *ExecutionScopePreview) {
-	reason := executionPolicyWait(s.Policy, s.ProjectAvailable)
+	reason := executionPolicyWait(s.Policy)
 	for i := range p.Nodes {
 		n := &p.Nodes[i]
 		if reason != "" && !slices.Contains(n.Reasons, DecisionReason{Code: reason}) {
@@ -69,7 +69,7 @@ func observeScopePolicyWaits(s scopePreviewSnapshot, p *ExecutionScopePreview) {
 	}
 }
 
-// Selection consumes a local hypothetical capacity/resource set, never leases.
+// Selection consumes a local hypothetical resource set, never leases.
 func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResources, s scopePreviewSnapshot, p *ExecutionScopePreview) {
 	sort.Slice(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
@@ -88,10 +88,9 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 		// Match DecideFrontier's within-Task ordering consumed by Claim.
 		return a.NodeKey < b.NodeKey
 	})
-	if p.Control.Paused || executionPolicyWait(s.Policy, s.ProjectAvailable) != "" {
+	if p.Control.Paused || executionPolicyWait(s.Policy) != "" {
 		return
 	}
-	available := min(s.ProjectAvailable, s.Observation.Capacity-s.Observation.ActiveSlots)
 	for _, c := range candidates {
 		code := ""
 		candidateHeld := held
@@ -100,8 +99,6 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 		}
 		if previewResourceConflict(c.Resources, candidateHeld) {
 			code = "resource_wait"
-		} else if available <= 0 {
-			code = "capacity_wait"
 		}
 		if code != "" {
 			addScopeCandidateWait(p, c.Preview, code)
@@ -109,14 +106,13 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 		}
 		p.ClaimCandidates = append(p.ClaimCandidates, c.Preview)
 		held = append(candidateHeld, c.Resources)
-		available--
 	}
 }
 
 func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, q RuntimeQuery, members map[ScopeTaskRef]bool, held []ExecutionResources, executionHolds map[ExecutionTarget]ExecutionStopReceipt, p *ExecutionScopePreview) ([]scopeCandidate, error) {
 	b := q.Snapshot.Bundle
 	// Parallel dependency readiness is separate from current physical availability.
-	parallel, err := DecideFrontier(request.Project, b.ID, scopeDependencySnapshot(q.Snapshot), DecisionObservation{Capacity: 1})
+	parallel, err := DecideFrontier(request.Project, b.ID, scopeDependencySnapshot(q.Snapshot), DecisionObservation{})
 	if err != nil {
 		return nil, err
 	}

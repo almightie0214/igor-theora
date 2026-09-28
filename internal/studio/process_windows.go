@@ -153,7 +153,7 @@ func createProcessChild(ctx context.Context, c processRequest, r *processReceipt
 	if err = ctx.Err(); err != nil {
 		return pi, err
 	}
-	// Detach from console hosting; stdio still comes from the explicit handle list.
-	err = windows.CreateProcess(exe, line, nil, nil, true, windows.CREATE_SUSPENDED|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT|windows.DETACHED_PROCESS, &env[0], dir, &si.StartupInfo, &pi)
+	// One hidden console is inherited by descendants; stdio still uses the explicit handles.
+	err = windows.CreateProcess(exe, line, nil, nil, true, windows.CREATE_SUSPENDED|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_NEW_CONSOLE, &env[0], dir, &si.StartupInfo, &pi)
 	return pi, err
 }

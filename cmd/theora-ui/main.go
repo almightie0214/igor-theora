@@ -28,7 +28,6 @@ func run(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("theora-ui", flag.ContinueOnError)
 	data := flags.String("data-dir", "", "exclusive Bridge data directory")
 	config := flags.String("api-config", "", "trusted LocalAPIConfig JSON")
-	capacity := flags.Int("capacity", 0, "existing Flow runtime NodeRun capacity")
 	bypass := flags.Bool("local-no-auth", false, "temporary loopback-only authentication bypass")
 	port := flags.Int("port", 0, "IPv4 loopback port; zero chooses a free port")
 	session := flags.Uint64("session-channel", 0, "inherited private output pipe")
@@ -37,21 +36,21 @@ func run(args []string, output io.Writer) error {
 		return err
 	}
 	if *bypass {
-		if flags.NArg() != 0 || *session != 0 || *shutdown != 0 || *capacity < 1 {
-			return errors.New("local-no-auth requires capacity and no private channels")
+		if flags.NArg() != 0 || *session != 0 || *shutdown != 0 {
+			return errors.New("local-no-auth requires no private channels")
 		}
-		return runLocalBypass(*data, *config, *capacity, *port, output)
+		return runLocalBypass(*data, *config, *port, output)
 	}
 	if *port != 0 {
 		return errors.New("fixed port requires explicit local-no-auth mode")
 	}
-	if flags.NArg() != 0 || *session == *shutdown || *capacity < 1 {
+	if flags.NArg() != 0 || *session == *shutdown {
 		return errors.New("distinct private session and lifetime channels required")
 	}
-	return runPrivateUI(*data, *config, *capacity, *session, *shutdown, output)
+	return runPrivateUI(*data, *config, *session, *shutdown, output)
 }
 
-func runPrivateUI(data, path string, capacity int, session, shutdown uint64, output io.Writer) error {
+func runPrivateUI(data, path string, session, shutdown uint64, output io.Writer) error {
 	channel, err := privatePipe(session)
 	if err != nil {
 		return err
@@ -74,14 +73,13 @@ func runPrivateUI(data, path string, capacity int, session, shutdown uint64, out
 	if err != nil {
 		return err
 	}
-	runtime.ExecutionCapacity = capacity
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	go func() { _, _ = io.Copy(io.Discard, lifetime); cancel() }()
 	return serve(ctx, runtime, api, channel, output)
 }
 
-func runLocalBypass(data, path string, capacity, port int, output io.Writer) error {
+func runLocalBypass(data, path string, port int, output io.Writer) error {
 	api, err := readAPIConfig(path)
 	if err != nil {
 		return err
@@ -95,7 +93,6 @@ func runLocalBypass(data, path string, capacity, port int, output io.Writer) err
 	if err != nil {
 		return err
 	}
-	runtime.ExecutionCapacity = capacity
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	fmt.Fprintln(output, "Temporary local authentication bypass enabled (loopback only).")

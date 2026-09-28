@@ -16,7 +16,7 @@ func validateReviewIntegrationResult(c SettleCommand, g ExecutionGraph, binding 
 // Flow alone chooses the successor in the current source branch/round. External
 // candidate/gate/implementation reads have already finished in trusted composition;
 // the transaction revalidates their binding against accepted producer evidence.
-func settleReviewReadiness(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next GoalBundle, capacity int) (*IntegrationReadinessReceipt, error) {
+func settleReviewReadiness(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next GoalBundle) (*IntegrationReadinessReceipt, error) {
 	task := lineageTask(next, q.Task)
 	binding, _ := developmentBinding(task.Graph, q.Node)
 	if err := validateReviewIntegrationResult(c, task.Graph, binding); err != nil {
@@ -37,7 +37,7 @@ func settleReviewReadiness(ctx context.Context, tx *sql.Tx, q ExecutionRequest, 
 		return nil, ErrInvalidResult
 	}
 	command := ReadyIntegrationCommand{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: node, CommandID: "development-ready-" + q.RunID, ExpectedRevision: task.Graph.Revision, Reservation: entry.Identity, Candidate: *c.ReviewIntegration}
-	receipt, err := persistReviewReadiness(ctx, tx, command, q.RunID, capacity)
+	receipt, err := persistReviewReadiness(ctx, tx, command, q.RunID)
 	return &receipt, err
 }
 

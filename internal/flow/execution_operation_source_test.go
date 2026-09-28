@@ -241,17 +241,14 @@ func TestExecutionOperationRecoveryRacesOrdinaryClaim(t *testing.T) {
 	})
 	wg.Go(func() { claim, claimErr = r.Claim(context.Background(), c) })
 	wg.Wait()
-	if claimErr != nil || claim.Request == nil {
-		t.Fatal("observation takeover denied", claim, claimErr)
+	if claimErr != nil || claim.Request != nil || claim.Reason != "resource_wait" {
+		t.Fatal("operation resource conflict lost", claim, claimErr)
 	}
-	if validation != nil && !errors.Is(validation, ErrStaleRun) {
+	if validation != nil {
 		t.Fatal("unexpected recovery race failure", validation)
 	}
-	if err := r.ValidateExecutionOperationAvailable(t.Context(), *claim.Request, "repo"); !errors.Is(err, ErrOperationProtected) {
-		t.Fatal("takeover bypassed retained operation during recovery", err)
-	}
-	if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); !errors.Is(err, ErrStaleRun) {
-		t.Fatal("old recovery snapshot survived takeover", err)
+	if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
+		t.Fatal("resource wait invalidated exact recovery", err)
 	}
 }
 

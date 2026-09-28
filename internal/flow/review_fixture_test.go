@@ -58,7 +58,7 @@ func bindPassingReviewFixture(t *testing.T, r Root, c *SettleCommand) {
 		if err != nil {
 			return err
 		}
-		snapshot, _, err := loadClaimSnapshot(context.Background(), tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, r.store.runtime.policy.Capacity)
+		snapshot, _, err := loadClaimSnapshot(context.Background(), tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 		if err != nil {
 			return err
 		}

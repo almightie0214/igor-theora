@@ -2,11 +2,7 @@ package bridge
 
 import (
 	"context"
-	"crypto/rand"
-	"errors"
-	"fmt"
 	"sync"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
@@ -37,7 +33,7 @@ func (s *sessionSignal) wake() {
 
 type sessionResult struct {
 	Request flow.ExecutionRequest
-	Result  flow.DispatchResult
+	Err     error
 }
 type sessionObservation struct {
 	Active         int
@@ -77,8 +73,8 @@ func (s *developmentSession) record(reason string, result *sessionResult, err er
 	}
 	if result != nil {
 		s.observation.LastRun = result.Request.RunID
-		if result.Result.Err != nil {
-			s.observation.LastError = result.Result.Err.Error()
+		if result.Err != nil {
+			s.observation.LastError = result.Err.Error()
 			s.observation.lastErrorNode = result.Request.Node
 		} else if result.Request.Node == s.observation.lastErrorNode {
 			s.observation.LastError, s.observation.lastErrorNode = "", ""
@@ -91,58 +87,23 @@ func (s *developmentSession) record(reason string, result *sessionResult, err er
 // Flow's next retry deadline. Cancellation fences new claims and joins results.
 func (s *developmentSession) run(ctx context.Context) {
 	defer close(s.done)
-	results := make(chan sessionResult, s.config.Capacity)
-	active := 0
-	for ctx.Err() == nil {
+	runner, err := flow.StartExecutionRunner(ctx, s.rt.root.flow, s.config.API.Project, s.executionRunnerPorts())
+	if err != nil {
+		s.record("runner_failed", nil, err, 0)
+		return
+	}
+	defer runner.Close()
+	s.record("waiting", nil, nil, 0)
+	for {
 		changed := s.signal.observe()
-		batch, delay, err := s.dispatch(ctx, s.config.Capacity-active)
-		stale := errors.Is(err, flow.ErrWorkRequirementStale)
-		if batch != nil {
-			active += len(batch.Runs)
-			for _, run := range batch.Runs {
-				go func() { results <- sessionResult{run.Request, <-run.Done} }()
-			}
-			if stale {
-				batch.Reason, err = "preparation_stale", nil
-			}
-			s.record(batch.Reason, nil, err, active)
-		} else {
-			s.record("waiting", nil, err, active)
-		}
-		if stale {
-			continue
-		}
-		var retry <-chan time.Time
-		var timer *time.Timer
-		if err != nil {
-			delay = time.Second
-		}
-		if delay > 0 {
-			timer = time.NewTimer(delay)
-			retry = timer.C
-		}
 		select {
 		case <-ctx.Done():
+			s.record("stopped", nil, nil, 0)
+			return
+		case err = <-runner.Errors():
+			s.record("runner_error", nil, err, 0)
 		case <-changed:
-		case <-retry:
-		case result := <-results:
-			active--
-			s.record("result", &result, nil, active)
-		}
-		if timer != nil {
-			timer.Stop()
+			runner.Wake()
 		}
 	}
-	for active > 0 {
-		result := <-results
-		active--
-		s.record("draining", &result, nil, active)
-	}
-	s.record("stopped", nil, nil, 0)
-}
-
-func sessionCommand() string {
-	var id [16]byte
-	_, _ = rand.Read(id[:])
-	return fmt.Sprintf("session-%x", id)
 }

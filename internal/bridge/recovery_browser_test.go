@@ -17,7 +17,7 @@ func TestUIRecoveryAcceptance(t *testing.T) {
 	if os.Getenv("THEORA_UI_ACCEPTANCE") != "1" {
 		t.Skip("opt-in native browser acceptance")
 	}
-	limits := flow.ExecutionLimits{Concurrency: 2}
+	limits := flow.ExecutionLimits{}
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test", Mutations: true, CrewCeiling: limits, ProjectCeiling: limits}
 	server, token, err := StartLocalAPI(context.Background(), resolvedTestConfig(t, t.TempDir()), cfg)
 	if err != nil {
@@ -36,7 +36,7 @@ func TestUIRecoveryAcceptance(t *testing.T) {
 	api, bearer := acceptanceAPI(t, server)
 	defer api.Close()
 	saved := assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, bearer, "/api/flow/policy", out)
-	if saved.Revision != 1 || saved.Limits.Concurrency != 1 {
+	if saved.Revision != 1 {
 		t.Fatal("recovery created a duplicate policy", saved)
 	}
 }

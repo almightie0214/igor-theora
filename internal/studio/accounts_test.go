@@ -13,7 +13,7 @@ func TestAccountsReopenAndImmutableQuota(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "registry.sqlite")
 	db, s := openJournal(t, path)
-	spec := AccountSpec{Provider: "openai", Name: "primary", QuotaGroup: "organization-1", Active: true, Auth: AuthRequired, Models: []string{"gpt-4.1-2025-04-14"}, Concurrency: 2}
+	spec := AccountSpec{Provider: "openai", Name: "primary", QuotaGroup: "organization-1", Active: true, Auth: AuthRequired, Models: []string{"gpt-4.1-2025-04-14"}}
 	a, err := s.PublishAccount(ctx, AccountCommand{Command: "create", Spec: spec})
 	if err != nil {
 		t.Fatal(err)

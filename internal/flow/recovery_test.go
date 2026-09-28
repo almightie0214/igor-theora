@@ -24,7 +24,7 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 					t.Fatal(err)
 				}
 				now := time.Now()
-				policy := RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute, Now: func() time.Time { return now }}
+				policy := RuntimePolicy{LeaseDuration: time.Minute, Now: func() time.Time { return now }}
 				if err = r.Initialize(ctx, policy); err != nil {
 					t.Fatal(err)
 				}

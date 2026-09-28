@@ -53,7 +53,7 @@ func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOper
 			return err
 		}
 		if found {
-			return acceptPreviouslyConfirmedWorkspace(ctx, tx, source, receipt, r.store.runtime.policy.Capacity)
+			return acceptPreviouslyConfirmedWorkspace(ctx, tx, source, receipt)
 		}
 		current, err := readExecutionOperationSource(ctx, tx, q.Project, q.RunID, "workspace")
 		if err != nil {
@@ -65,14 +65,14 @@ func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOper
 		if err := validateResourceCoverage(q.Resources, wanted); err != nil {
 			return err
 		}
-		if err := acceptWorkspaceOperation(ctx, tx, source, receipt, wanted, r.store.runtime.policy.Capacity); err != nil {
+		if err := acceptWorkspaceOperation(ctx, tx, source, receipt, wanted); err != nil {
 			return err
 		}
 		return persistCommand(ctx, tx, q.Project, id, string(q.Node), q.RunID, digest, receipt)
 	})
 }
 
-func acceptPreviouslyConfirmedWorkspace(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt WorkspaceOperationReceipt, capacity int) error {
+func acceptPreviouslyConfirmedWorkspace(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt WorkspaceOperationReceipt) error {
 	q := source.Request
 	accepted, err := readWorkspaceRecovery(ctx, tx, q.Project, q.RunID)
 	if err == nil {
@@ -92,10 +92,10 @@ func acceptPreviouslyConfirmedWorkspace(ctx context.Context, tx *sql.Tx, source 
 	if err != nil {
 		return err
 	}
-	return confirmWorkspaceRecovery(ctx, tx, WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}, q.Resources, capacity)
+	return confirmWorkspaceRecovery(ctx, tx, WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}, q.Resources)
 }
 
-func acceptWorkspaceOperation(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt WorkspaceOperationReceipt, wanted ExecutionResources, capacity int) error {
+func acceptWorkspaceOperation(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt WorkspaceOperationReceipt, wanted ExecutionResources) error {
 	q := source.Request
 	if source.RunState != "suspended" {
 		return confirmExecutionOperation(ctx, tx, ConfirmExecutionOperationCommand{Project: q.Project, RunID: q.RunID, CommandID: "workspace-operation-" + q.RunID, Operation: source.Operation, Receipt: receipt.Digest, Source: &source})
@@ -104,5 +104,5 @@ func acceptWorkspaceOperation(ctx context.Context, tx *sql.Tx, source ExecutionO
 	if err != nil {
 		return err
 	}
-	return confirmWorkspaceRecovery(ctx, tx, WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}, wanted, capacity)
+	return confirmWorkspaceRecovery(ctx, tx, WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}, wanted)
 }

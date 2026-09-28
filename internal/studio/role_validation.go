@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-// RoleRouteCheck is a read-only configuration check, not admission or capacity
+// RoleRouteCheck is a read-only configuration check, not admission or dispatch
 // evidence. Bridge supplies model preferences and Crew requirements.
 type RoleRouteCheck struct {
 	Provider, Model, Protocol, Effort, Tier string
@@ -30,7 +30,7 @@ type RoleRouteValidation struct {
 }
 
 // ValidateRoleRoute reads stored observations only. It never refreshes credentials,
-// observes the network, reserves capacity, or changes existing Run material.
+// observes the network, starts an operation, or changes existing Run material.
 func (s *Store) ValidateRoleRoute(ctx context.Context, c RoleRouteCheck) (out RoleRouteValidation, err error) {
 	out.Issues = []RoleRouteIssue{}
 	out.Catalogs = []RoleCatalogEvidence{}

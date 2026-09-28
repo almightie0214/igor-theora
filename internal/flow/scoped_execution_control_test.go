@@ -251,9 +251,6 @@ func mustStopExecution(t *testing.T, r Root, caller ExecutionPolicyCaller, comma
 
 func requireExecutionHeld(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
-	if _, err := r.CurrentCallOrigin(t.Context(), q.Project, q.RunID); !errors.Is(err, ErrExecutionHeld) {
-		t.Fatal(err)
-	}
 	if _, err := r.ReadClaimMaterial(t.Context(), q); !errors.Is(err, ErrExecutionHeld) {
 		t.Fatal(err)
 	}
@@ -292,7 +289,8 @@ func TestScopedExecutionStopClaimRace(t *testing.T) {
 		}
 		claim := <-claims
 		if claim.Request != nil {
-			if _, err := r.CurrentCallOrigin(t.Context(), claim.Request.Project, claim.Request.RunID); !errors.Is(err, ErrExecutionHeld) {
+			authority := ExecutionClaim{Project: claim.Request.Project, RunID: claim.Request.RunID, Epoch: claim.Request.Epoch, ClaimToken: claim.Request.ClaimToken}
+			if err := r.WithExecutionClaim(t.Context(), authority, func() error { return nil }); !errors.Is(err, ErrExecutionHeld) {
 				t.Fatal(err)
 			}
 		}
@@ -338,7 +336,7 @@ func TestScopedExecutionEmptyAndCompletedIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	caller, policy := policyFixture()

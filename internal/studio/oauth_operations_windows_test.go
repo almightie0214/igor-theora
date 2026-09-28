@@ -16,22 +16,19 @@ func TestOAuthOperationsReplayPreservesBindingAndHistory(t *testing.T) {
 	db, s := openJournal(t, path)
 	before, _ := observedAccount(t, s, "operations")
 	c := OperatorAccountCommand{Command: "operations", ID: before.ID, ExpectedRevision: before.Revision}
-	receipt, err := s.ConfigureOAuthOperations(ctx, c, 1, 42)
-	if err != nil || receipt.Concurrency != 1 || receipt.Priority != 42 {
+	receipt, err := s.ConfigureOAuthOperations(ctx, c, 42)
+	if err != nil || receipt.Priority != 42 {
 		t.Fatal(receipt, err)
 	}
 	assertOperationsBindingHistory(t, db, s, before)
 	db.Close()
 	_, s = openJournal(t, path)
-	again, err := s.ConfigureOAuthOperations(ctx, c, 1, 42)
+	again, err := s.ConfigureOAuthOperations(ctx, c, 42)
 	if err != nil || again != receipt {
 		t.Fatal("reopen replay", err)
 	}
-	if _, err = s.ConfigureOAuthOperations(ctx, c, 2, 42); !errors.Is(err, ErrConflict) {
-		t.Fatal("changed replay", err)
-	}
 	c.Command = "stale"
-	if _, err = s.ConfigureOAuthOperations(ctx, c, 1, 42); !errors.Is(err, ErrConflict) {
+	if _, err = s.ConfigureOAuthOperations(ctx, c, 42); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale mutation", err)
 	}
 	assertOperationsDisableSafety(t, s, receipt)
@@ -48,7 +45,7 @@ func assertOperationsBindingHistory(t *testing.T, db *sql.DB, s *Store, before A
 		t.Fatal(err)
 	}
 	var prior AccountSnapshot
-	if err = json.Unmarshal(history, &prior); err != nil || prior.Spec.Concurrency != 2 {
+	if err = json.Unmarshal(history, &prior); err != nil || prior.Spec.Priority != before.Spec.Priority {
 		t.Fatal("history changed", err)
 	}
 }

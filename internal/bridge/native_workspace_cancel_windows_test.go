@@ -33,7 +33,7 @@ func TestNativeWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 		})
 		return fmt.Errorf("native Git BindProcess fault: %w", nativeErr)
 	})
-	first, err := f.rt.agents.DispatchNext(t.Context(), f.claim("native-cancel-after-workspace"), binding)
+	first, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim("native-cancel-after-workspace"), binding)
 	if !errors.Is(err, nativeErr) || first.RunID == "" || len(f.claims) != 1 {
 		t.Fatalf("native pre-model failure did not settle: receipt=%+v claims=%d err=%v", first, len(f.claims), err)
 	}
@@ -58,7 +58,7 @@ func TestNativeWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	if len(start.Sources) != 1 || start.Sources[0].Run != first.RunID || start.Sources[0].ResultDigest != original.ResultDigest {
 		t.Fatal("explicit Task start lost its actual native cancellation source", start)
 	}
-	completed, err := f.rt.agents.DispatchNext(t.Context(), f.claim("explicit-native-resume-dispatch"), f.processBinding(t, nil))
+	completed, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim("explicit-native-resume-dispatch"), f.processBinding(t, nil))
 	if err != nil {
 		t.Fatal("ordinary explicit resume failed", err)
 	}
@@ -159,7 +159,7 @@ func TestNativeWorkspaceCancellationReasonRejectsOtherFailures(t *testing.T) {
 					return errors.New("git failed: context canceled")
 				}
 			})
-			result, err := f.rt.agents.DispatchNext(ctx, f.claim("noncancelled-"+name), binding)
+			result, err := f.rt.agents.dispatchNextFixture(ctx, f.claim("noncancelled-"+name), binding)
 			if err == nil || result.RunID == "" || len(f.claims) != 1 {
 				t.Fatalf("did not reach approved pre-model failure: %+v claims=%d err=%v", result, len(f.claims), err)
 			}

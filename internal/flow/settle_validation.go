@@ -14,7 +14,7 @@ import (
 // malformed UTF-8 rather than reporting it as invalid executor evidence.
 func validateResultUTF8(c SettleCommand) error {
 	texts := []string{string(c.Project), c.CommandID, c.RunID, c.ClaimToken,
-		c.ResultID, c.Class, c.Reason, c.Outcome, c.EffectState, string(c.ReplayClass),
+		c.ResultID, c.AgentRun, c.AssignedAgent, c.Class, c.Reason, c.Outcome, c.EffectState, string(c.ReplayClass),
 		c.RemainingWork, c.BudgetEvidence, c.TokenAssessment}
 	if v := c.ReviewIntegration; v != nil {
 		texts = append(texts, v.IntegrationGitTargetKey, v.IntegrationBranchRef, v.ImplementationCommit, v.PrepareRun, v.Binding.Candidate.Object, v.Binding.Gate.Path, v.Binding.Head, v.Binding.Commit, v.Binding.Tree)
@@ -22,6 +22,9 @@ func validateResultUTF8(c SettleCommand) error {
 	for _, a := range c.Outputs {
 		texts = append(texts, a.Port, a.Type)
 		texts = append(texts, a.Sources...)
+	}
+	for _, call := range c.Calls {
+		texts = append(texts, call.AgentRun, call.Invocation, call.Dispatch, call.Provider, call.Group, call.Account, call.Model, call.Purpose, call.State, call.Reference)
 	}
 	for _, text := range texts {
 		if !utf8.ValidString(text) {
@@ -45,7 +48,39 @@ func validateResultIdentity(c SettleCommand) error {
 	if c.Epoch <= 0 {
 		return ErrInvalidResult
 	}
+	studioIdentity := c.AgentRun != "" || c.AssignedAgent != "" || c.CrewRevision != 0 || c.CrewDigest != [32]byte{} || c.ManifestDigest != [32]byte{}
+	if studioIdentity && (blank(c.AgentRun) || blank(c.AssignedAgent) || c.CrewRevision == 0 || c.CrewDigest == [32]byte{} || c.ManifestDigest == [32]byte{}) {
+		return ErrInvalidResult
+	}
+	return validateCallObservations(c.AgentRun, c.Calls)
+}
+
+func validateCallObservations(agentRun string, calls []ExecutionCallObservation) error {
+	seen := make(map[string]bool, len(calls))
+	for _, call := range calls {
+		id := callObservationIdentity(call)
+		if invalidCallObservation(agentRun, call, seen[id]) {
+			return ErrInvalidResult
+		}
+		if call.State != "not_dispatched" && call.State != "terminated" && call.State != "effect_unknown" {
+			return ErrInvalidResult
+		}
+		seen[id] = true
+	}
 	return nil
+}
+
+func invalidCallObservation(agentRun string, call ExecutionCallObservation, duplicate bool) bool {
+	for _, invalid := range []bool{
+		blank(call.AgentRun), call.AgentRun != agentRun, blank(call.Invocation), blank(call.Dispatch),
+		blank(call.Provider), blank(call.Account), blank(call.Model), blank(call.Purpose),
+		blank(call.Reference), call.EvidenceDigest == [32]byte{}, duplicate,
+	} {
+		if invalid {
+			return true
+		}
+	}
+	return false
 }
 func validateSettlement(c SettleCommand, n Node) error {
 	if err := validatePrerequisiteResult(c); err != nil {
@@ -167,7 +202,7 @@ func validateArtifact(a ArtifactOutput, p Port) error {
 func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionRequest, Node, error) {
 	var q ExecutionRequest
 	var n Node
-	if s.runtime.epoch == 0 || c.Epoch != s.runtime.epoch {
+	if s.runtime.epoch == 0 {
 		return q, n, ErrStaleRun
 	}
 	var state, token string
@@ -185,14 +220,14 @@ func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) 
 	if resultID.Valid {
 		return q, n, ErrIdempotencyConflict
 	}
-	if state != "running" || epoch != c.Epoch || token != c.ClaimToken {
+	if state != "running" && state != "observed" || epoch != c.Epoch || token != c.ClaimToken {
 		return q, n, ErrStaleRun
 	}
-	if s.runtime.policy.Now == nil || !s.runtime.policy.Now().Before(s.runtime.deadlines[c.RunID]) {
+	if state == "running" && (c.Epoch != s.runtime.epoch || s.runtime.policy.Now == nil || !s.runtime.policy.Now().Before(s.runtime.deadlines[c.RunID])) {
 		return q, n, ErrStaleRun
 	}
 	q.Project, q.RunID = c.Project, c.RunID
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: q.Goal}, s.runtime.policy.Capacity)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: q.Goal})
 	if err != nil {
 		return q, n, err
 	}

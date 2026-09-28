@@ -10,9 +10,9 @@ import (
 func policyValue(v uint64) *uint64 { return &v }
 
 func policyFixture() (ExecutionPolicyCaller, UpdateExecutionPolicyCommand) {
-	limits := ExecutionLimits{Concurrency: 2, Budget: ExecutionBudget{InputTokens: policyValue(100)}}
+	limits := ExecutionLimits{Budget: ExecutionBudget{InputTokens: policyValue(100)}}
 	caller := ExecutionPolicyCaller{Project: "project", Principal: "operator", Operator: true, AuthorityRevision: "crew/project/1", CrewCeiling: limits, ProjectCeiling: limits}
-	command := UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: ExecutionLimits{Concurrency: 2, Budget: ExecutionBudget{InputTokens: policyValue(50)}}, Reason: "approved execution allowance"}
+	command := UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: ExecutionLimits{Budget: ExecutionBudget{InputTokens: policyValue(50)}}, Reason: "approved execution allowance"}
 	return caller, command
 }
 
@@ -29,7 +29,7 @@ func TestExecutionPolicyReplayAndCAS(t *testing.T) {
 		t.Fatal(again, err)
 	}
 	changed := c
-	changed.Limits.Concurrency = 1
+	changed.Limits.Budget.InputTokens = policyValue(51)
 	if _, err = r.UpdateExecutionPolicy(ctx, caller, changed); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestExecutionPolicyReplayAndCAS(t *testing.T) {
 
 func TestExecutionPolicyBudgetDimensions(t *testing.T) {
 	for dimension := range 4 {
-		ceiling := ExecutionLimits{Concurrency: 1}
+		ceiling := ExecutionLimits{}
 		limits := ceiling
 		fields := []**uint64{&ceiling.Budget.InputTokens, &ceiling.Budget.OutputTokens, &ceiling.Budget.ReasoningTokens, &ceiling.Budget.CostMicros}
 		requested := []**uint64{&limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros}
@@ -129,7 +129,7 @@ func assertPolicyReceiptPointersIndependent(t *testing.T, receipt ExecutionPolic
 }
 
 func TestExecutionPolicyAuthorityAndLimits(t *testing.T) {
-	for _, kind := range []string{"operator", "project", "principal", "authority", "crew", "project ceiling", "unset exceeds", "budget", "concurrency", "reason", "utf8"} {
+	for _, kind := range []string{"operator", "project", "principal", "authority", "project ceiling", "unset exceeds", "budget", "reason", "utf8"} {
 		t.Run(kind, func(t *testing.T) {
 			r, _ := previewFixture(t)
 			caller, c := policyFixture()
@@ -142,16 +142,12 @@ func TestExecutionPolicyAuthorityAndLimits(t *testing.T) {
 				caller.Principal = ""
 			case "authority":
 				caller.AuthorityRevision = ""
-			case "crew":
-				caller.CrewCeiling.Concurrency = 1
 			case "project ceiling":
 				caller.ProjectCeiling.Budget.InputTokens = policyValue(10)
 			case "unset exceeds":
 				c.Limits.Budget.InputTokens = nil
 			case "budget":
 				c.Limits.Budget.InputTokens = policyValue(101)
-			case "concurrency":
-				c.Limits.Concurrency = 0
 			case "reason":
 				c.Reason = ""
 			case "utf8":

@@ -70,7 +70,7 @@ func repairResponseEffect(raw, digest []byte, m RunManifest, id string) (string,
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return "", err
 	}
-	if out.Dispatch != id || out.Reservation.Binding.Project != m.Admission.Lane.Room.Project || out.Reservation.Binding.AgentRun != string(m.ID) {
+	if out.Dispatch != id || out.Operation.Binding.Project != m.Admission.Lane.Room.Project || out.Operation.Binding.AgentRun != string(m.ID) {
 		return "", ErrConflict
 	}
 	if out.OAuth == nil {

@@ -20,7 +20,7 @@ func TestDiagnosticKindCannotSettleQuotaFailure(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"code":"insufficient_quota"}}`)
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	result, err := agent.ExecuteCodex(context.Background(), c, executor)

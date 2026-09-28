@@ -17,12 +17,12 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 			t.Fatal(err)
 		}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(codecStream())) }))
-		e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error {
+		e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error {
 			if abort {
 				return ErrConflict
 			}
 			return nil
-		}, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+		}, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 		e.transport.endpoint = server.URL
 		out, err := e.Dispatch(context.Background(), c)
 		defer server.Close()
@@ -42,16 +42,11 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 			c.Mappings = out.OAuth.Mappings
 		}
 		next := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "next", Dispatch: "next"}
-		selected, _, err := s.SelectCall(context.Background(), next, ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-			return SelectionCapacity{Available: true, Capacity: 2}, nil
-		}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-			return ReservationResult{ReservationID: "next-reservation", Binding: b}, nil
-		}})
+		selected, _, err := s.SelectCall(context.Background(), next)
 		if err != nil {
 			t.Fatal("next selection blocked", err)
 		}
 		c.Selection, c.Request.ID = selected.ID, next.Invocation
-		e.port.Validate = func(context.Context, ReservationResult, CallExecutionClaim) error { return nil }
 		if _, err = e.Dispatch(context.Background(), c); err != nil {
 			t.Fatal("next dispatch blocked", err)
 		}
@@ -77,7 +72,7 @@ func TestOAuthElapsedTelemetryAndReopen(t *testing.T) {
 		_, _ = w.Write([]byte(codecStream()))
 	}))
 	defer server.Close()
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(ctx, c)
 	if err != nil || out.OAuth.Result.Terminal.Effect != "ended" {

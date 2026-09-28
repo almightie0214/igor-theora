@@ -91,7 +91,7 @@ func TestOAuthBudgetPreservesHoldsAndHardCaps(t *testing.T) {
 		{"step count is telemetry", BudgetSummary{Steps: 1000000}, ""},
 		{"dispatch", BudgetSummary{Unsettled: []string{"dispatch"}}, "usage_unsettled"},
 		{"effect", BudgetSummary{UnsettledEffects: []string{"effect"}}, "usage_unsettled"},
-		{"settlement", BudgetSummary{SettlementUnsettled: []string{"settlement"}}, "usage_unsettled"},
+		{"settlement", BudgetSummary{UnsettledEffects: []string{"settlement"}}, "usage_unsettled"},
 		{"cost", BudgetSummary{Limits: BudgetSnapshot{CostMicros: cap}}, "cost_limit"},
 		{"input", BudgetSummary{Limits: BudgetSnapshot{InputTokens: cap}}, "token_limit"},
 		{"output", BudgetSummary{Limits: BudgetSnapshot{OutputTokens: cap}}, "token_limit"},

@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity int) (DecisionSnapshot, DecisionObservation, error) {
+func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand) (DecisionSnapshot, DecisionObservation, error) {
 	s := DecisionSnapshot{Nodes: make(map[NodeID]NodeSnapshot)}
-	o := DecisionObservation{Capacity: capacity}
+	var o DecisionObservation
 	var data []byte
 	err := tx.QueryRowContext(ctx, `SELECT g.definition FROM flow_goals o JOIN flow_graphs g ON g.project=o.project AND g.id=o.graph_id AND g.revision=o.graph_revision WHERE o.project=? AND o.id=?`, c.Project, c.Goal).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -23,7 +23,7 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 		return s, o, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT n.id,n.state,COALESCE(n.accepted_run_id,''),n.retry_delay_ns,
- COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id AND r.state='running'),''),
+ COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id AND r.state IN ('running','observed')),''),
  EXISTS(SELECT 1 FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id),
  COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id ORDER BY graph_revision DESC,ordinal DESC LIMIT 1),'')
  FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE t.project=? AND t.goal_id=?`, c.Project, c.Goal)
@@ -48,12 +48,7 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 	if err := loadAcceptedOutputs(ctx, tx, &s); err != nil {
 		return s, o, err
 	}
-	o.ActiveSlots, err = activeExecutionSlots(ctx, tx, "", "", 0)
-	if err != nil {
-		return s, o, err
-	}
-	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots WHERE state='quarantined'`).Scan(&o.QuarantinedSlots)
-	return s, o, err
+	return s, o, nil
 }
 
 // prepareClaim selects a deterministic non-conflicting candidate from the same
@@ -70,12 +65,12 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 	if reason, err := executionPauseAdmission(ctx, tx, c.Project); err != nil || reason != "" {
 		return request, reason, err
 	}
-	s, o, err := loadClaimSnapshot(ctx, tx, c, rt.policy.Capacity)
+	s, o, err := loadClaimSnapshot(ctx, tx, c)
 	if err != nil {
 		return request, "", err
 	}
 	scope, policy, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
-	if err != nil || reason != "" && reason != "capacity_wait" {
+	if err != nil || reason != "" {
 		return request, reason, err
 	}
 	// Transferring an expired owner reuses its existing slot and policy.
@@ -164,11 +159,7 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	if count != 1 {
 		return ErrStaleRun
 	}
-	slot, err := availableSlot(ctx, tx)
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_slots VALUES(?,?,?, ?,?,'active',?,?)`, slot, r.Project, r.RunID, r.Epoch, r.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano))
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_claims VALUES(?,?,?,?,'active',?,?)`, r.Project, r.RunID, r.Epoch, r.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
 	}
@@ -183,9 +174,4 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE flow_goals SET state='active' WHERE project=? AND id=?", r.Project, r.Goal)
 	return err
-}
-func availableSlot(ctx context.Context, tx *sql.Tx) (int, error) {
-	var slot int
-	err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(slot),0)+1 FROM flow_slots").Scan(&slot)
-	return slot, err
 }

@@ -34,9 +34,7 @@ func testRecoveredAdmissionRetry(t *testing.T, failure string) {
 	} else {
 		b.AdmissionError = errors.New("injected admission configuration failure")
 	}
-	_, err := withAgentClaimLease(ctx, next, flowClaimLeaseDuration/3, s.rt.root.flow.RenewLease, func(ctx context.Context, c *claimSettlement) (flow.SettleReceipt, error) {
-		return s.rt.agents.executeClaim(ctx, next, b, c)
-	})
+	_, err := executeDevelopmentResult(ctx, s.rt, next, b)
 	if err == nil {
 		t.Fatal("admission failure not reached")
 	}

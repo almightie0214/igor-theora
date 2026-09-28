@@ -48,7 +48,7 @@ Bridge가 죽었으면 기존 Watchdog가 정확한 process identity로 process�
 process 재기동은 의미적 해결이나 Tool 종료의 증명이 아니다.
 
 복구 source와 실행의 **원인 연결**은 source Task의 성공 dependency가 아니다. 막힌 업무가
-성공해야 조사할 수 있는 순환을 만들지 않는다. 조사도 같은 capacity·권한·예산을 사용한다.
+성공해야 조사할 수 있는 순환을 만들지 않는다. 조사도 같은 권한·예산과 exact resource/effect fence를 사용한다.
 실제 unknown 자원을 우회하지 않되 무관한 읽기·조사·정산·독립 작업까지 전역 차단하지 않는다.
 
 ## 3. 공통 의미 계약
@@ -176,7 +176,7 @@ cancel 전달, local process/descendant 종료, recovery readiness와 과거 eff
 요청하고, 현재 claim 인증·CAS·실제 효과 직전 검사를 다시 거친다. DB 멱등성은 외부 exactly-once가 아니다.
 
 중단에는 reason, 실제 실패 단계, 정제된 원 오류와 원본 reference, 미완료 업무, 효과/자원 범위,
-다음 owner·가능한 action 및 재평가 trigger를 남긴다. trigger는 새 receipt/확인, resource/capacity 변화,
+다음 owner·가능한 action 및 재평가 trigger를 남긴다. trigger는 새 receipt/확인, resource/provider 상태 변화,
 입력/Graph/권한/budget 변경, retry eligibility 또는 명시적 사용자 행동 등 관측 가능한 조건이다.
 현재 연결된 action이 없으면 그 한계와 필요한 판단을 표시한다. heartbeat만 보내는 무기한 대기를
 “곧 진행”으로 표시하지 않는다. 동일 응답의 재소비는 새 시도가 아니며 이미 거절한 처리를 반복하지 않는다.
@@ -227,7 +227,7 @@ Managed lock 정산도 기존 owner action이다. exact operation/lock 소유·p
 | Paging candidate/head/state stale | Studio의 expected state revision, Context head, generation, history/pending/effect cutoff와 loop fence | stale candidate/response는 evidence로 보존하고 폐기. 현재 기준으로 필요한 새 send만 재구성하며 committed dispatch나 완료 Tool을 재실행하지 않음 |
 | high-water에서 안전한 page-out 없음 | Studio의 comparable policy, final-envelope estimate, protected group과 stable no-progress identity | `context_capacity_exceeded` park와 필요한 변경 기록. 같은 oversized request/generation 반복, pin·미결 상태 삭제 또는 임의 route 확대 금지 |
 | Crew Role 경로 누락 | Crew의 실패한 revision·digest, Flow의 원 Run과 미착수 checkpoint | Role 설정을 저장한 뒤 정식 Task 실행 요청. Flow가 새 revision과 현재 scope/control을 확인해 새 Run을 열고 원 미실행 결과를 보존; 같은 설정의 반복 요청은 거절 |
-| 계정 auth·catalog·quota·capacity로 현재 계정을 확보하지 못함 | Studio의 계정별 blocker와 durable 비전송 거절, Flow의 `cancelled` 결과·Task hold, 현재 Crew/Studio 관측 | 현재 후보의 즉시 대체 예약만 시도한 뒤 Task를 취소한다. 계정 관측·정산·restart는 자동 재개 권한이 아니며 정식 Task 실행 요청이 현재 조건을 다시 검사한다. 원 workspace·완료 Tool·budget·effect는 유지하고 동일 Agent·계약·권한에서 Route만 바뀐 Crew 자료만 좁게 허용한다 |
+| 계정 auth·catalog·quota로 현재 계정을 확보하지 못함 | Studio의 계정별 blocker와 durable 비전송 거절, Flow의 `cancelled` 결과·Task hold, 현재 Crew/Studio 관측 | 현재 허용 후보만 검사한 뒤 Task를 취소한다. 계정 관측·정산·restart는 자동 재개 권한이 아니며 정식 Task 실행 요청이 현재 조건을 다시 검사한다. 원 workspace·완료 Tool·budget·effect는 유지하고 동일 Agent·계약·권한에서 Route만 바뀐 Crew 자료만 좁게 허용한다 |
 | 결정적 단계의 미착수 오류 | Bridge가 확인한 원 operation 부재와 Flow의 settled 결과 | Gate는 기존 owner no-start continuation으로 새 Prepare/Gate를 요청한다. 다른 단계의 원인·입력 결함은 공통 Investigation에 연결하며 효과 성공이나 임의 재실행을 만들지 않는다 |
 | Studio의 미분류 실행 오류 | Studio의 실패 단계, 안전한 오류 범주, 원 Loop·budget·effect 원본 | 동일 관측을 무한 availability wait로 되풀이하지 않고 terminal 조사 결과를 Flow의 공통 Investigation에 연결한다. 미정산 usage/Tool 효과가 있으면 해당 보호를 유지한다 |
 | commit/capture/Flow 수락 유실 | Studio 제출·workspace·Git intent/receipt, Flow acceptance receipt | 원 제출에서 비모델 확정만 재개; 실제 commit/ref/내용 대조 후 정산, unknown이면 보호·조사. 모델 작업을 반복하지 않음 |

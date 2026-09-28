@@ -38,10 +38,10 @@ assert.deepEqual(taskStatus(goal, 't', projection([interruption('account_authent
 const accountStopped = projection([interruption('account_unavailable', '계정 사용 불가로 작업 취소', '보존된 작업이 있습니다.', 'accounts')]);
 accountStopped.Briefings[0].AccountDetails = 'ok';
 accountStopped.Briefings[0].AccountBlockers = [
-  {Name:'공용',Reference:'account-a',Reason:'capacity_wait',NextAction:'review_account_capacity'},
+  {Name:'공용',Reference:'account-a',Reason:'rate_limited',NextAction:'review_account_quota'},
   {Name:'공용',Reference:'account-b',Reason:'settlement_confirmation_required',NextAction:'confirm_account_settlement'},
 ];
-assert.match(taskStatus(goal, 't', accountStopped).text, /공용 \(account-a\).*capacity 점유.*공용 \(account-b\).*정산 확인 필요/);
+assert.match(taskStatus(goal, 't', accountStopped).text, /공용 \(account-a\).*일시 제한 확인 필요.*공용 \(account-b\).*정산 확인 필요/);
 accountStopped.Briefings[0].AccountBlockers = [{Name:'계정',Reference:'account-c',Reason:'quota_observation_required',NextAction:'refresh_account_quota'}];
 assert.match(taskStatus(goal, 't', accountStopped).text, /quota 조회 필요/);
 assert.doesNotMatch(taskStatus(goal, 't', accountStopped).text, /quota 소진/);

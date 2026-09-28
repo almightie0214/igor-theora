@@ -28,9 +28,9 @@ type IntegrationReadinessReceipt struct {
 
 // persistReviewReadiness uses the result owner's transaction: there is no
 // separately callable transition after Review acceptance.
-func persistReviewReadiness(ctx context.Context, tx *sql.Tx, c ReadyIntegrationCommand, reviewRun string, capacity int) (IntegrationReadinessReceipt, error) {
+func persistReviewReadiness(ctx context.Context, tx *sql.Tx, c ReadyIntegrationCommand, reviewRun string) (IntegrationReadinessReceipt, error) {
 	var out IntegrationReadinessReceipt
-	q, task, err := integrationReadinessRequest(ctx, tx, c, capacity)
+	q, task, err := integrationReadinessRequest(ctx, tx, c)
 	if err != nil {
 		return out, err
 	}
@@ -62,9 +62,9 @@ func integrationReadyReason() []byte {
 	return canonicalJSON([]DecisionReason{{Code: "integration_ready"}})
 }
 
-func integrationReadinessRequest(ctx context.Context, tx *sql.Tx, c ReadyIntegrationCommand, capacity int) (ExecutionRequest, Task, error) {
+func integrationReadinessRequest(ctx context.Context, tx *sql.Tx, c ReadyIntegrationCommand) (ExecutionRequest, Task, error) {
 	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, Node: c.Node}
-	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: c.Goal}, capacity)
+	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: c.Goal})
 	if err != nil {
 		return q, Task{}, err
 	}

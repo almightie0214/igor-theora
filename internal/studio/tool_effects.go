@@ -105,7 +105,7 @@ type ToolQuarantine struct {
 	Class, EffectState, ReplayClass                 string
 }
 
-// ReconcileToolEffects reports uncertainty to Flow; it never releases capacity,
+// ReconcileToolEffects reports uncertainty to Flow; it never releases resources,
 // rewrites a receipt, infers success from a file/PID, or reexecutes an effect.
 // The callback must be an idempotent Flow command installed by trusted composition.
 // Call after executor admission has stopped/drained (including after restart).

@@ -32,7 +32,7 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 		t.Fatal(first, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Recover(ctx); err != nil {
@@ -85,7 +85,7 @@ func TestIntegrationReleaseRetainsInterruptedUnknown(t *testing.T) {
 				reserveUnresolvedIntegrationCall(t, r, q)
 			}
 			r = reopenDevelopmentDatabase(t, r)
-			if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+			if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
 			if err := r.Recover(ctx); err != nil {
@@ -101,14 +101,10 @@ func TestIntegrationReleaseRetainsInterruptedUnknown(t *testing.T) {
 
 func reserveUnresolvedIntegrationCall(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
-	ctx := context.Background()
-	route := CallRoute{Provider: "provider", Group: "quota", Account: "account", Model: "model"}
-	if err := r.ConfigureCallRoute(ctx, route, CallLimits{Provider: 4, Group: 4, Account: 4, Model: 4}); err != nil {
+	c := SettleCommand{Project: q.Project, CommandID: "unknown-call", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "unknown-call", Class: "effect_unknown", EffectState: "unknown", ReplayClass: q.ReplayClass, AgentRun: "agent-run", AssignedAgent: "agent", CrewRevision: 1, CrewDigest: sha256.Sum256([]byte("crew")), ManifestDigest: sha256.Sum256([]byte("manifest"))}
+	c.Calls = []ExecutionCallObservation{{AgentRun: c.AgentRun, Invocation: "invocation", Dispatch: "dispatch", Provider: "provider", Account: "account", Model: "model", Purpose: "worker", State: "effect_unknown", Reference: "studio/intent", EvidenceDigest: sha256.Sum256([]byte("intent"))}}
+	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
 		t.Fatal(err)
-	}
-	out, err := r.ReserveCall(ctx, ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}, (ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}).ExecutionClaim())
-	if err != nil || out.ReservationID == "" {
-		t.Fatal(out, err)
 	}
 }
 

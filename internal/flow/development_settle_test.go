@@ -124,7 +124,7 @@ func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome strin
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -166,7 +166,7 @@ func developmentApplication(t *testing.T, r Root, c SettleCommand) DevelopmentEx
 			if err != nil {
 				return err
 			}
-			application, err = planCorrectionAssignmentExpansion(t.Context(), tx, q, c, r.store.runtime.policy.Capacity)
+			application, err = planCorrectionAssignmentExpansion(t.Context(), tx, q, c)
 			return err
 		}); err != nil {
 			t.Fatal(err)

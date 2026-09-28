@@ -23,7 +23,7 @@ func (r Root) PlanWorkSession(ctx context.Context, project ProjectKey, goal Goal
 		if r.store.runtime.epoch == 0 {
 			return ErrRuntimeUnavailable
 		}
-		s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal}, r.store.runtime.policy.Capacity)
+		s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal})
 		if err != nil {
 			return err
 		}

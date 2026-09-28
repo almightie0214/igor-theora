@@ -49,7 +49,7 @@ loop fence CAS 뒤 한 transaction에서 publish한다. ordinary state/trail/ret
 generation을 상속한다.
 
 최초, follow-up, restart/resume와 새 invocation은 같은 compose/measure/Paging 경로를 사용한다.
-Paging을 위한 no-send reservation은 정산하고 fresh selection/Flow reservation identity로 다시
+Paging을 위한 no-send operation은 Studio evidence로 확정하고 fresh selection/operation identity로 다시
 준비한다. 이미 committed dispatch는 stored exact request만 replay하고 현재 state·retrieval로
 재구성하지 않는다. accepted-state revision, Paging generation 또는 head와 다른 late response는
 원 evidence로 보존하지만 Tool/final consumption과 submission sealing에서 거부한다. private

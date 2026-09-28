@@ -90,12 +90,11 @@ func TestFixSettlementActivatesPrepare(t *testing.T) {
 	c.Outcome = "submitted"
 	raw := []byte("sealed submission")
 	c.Outputs = []flow.ArtifactOutput{{Port: "submission", Type: "flow.development.implementation_submission", Payload: raw, Digest: sha256.Sum256(raw)}}
-	settlement := &claimSettlement{}
-	receipt, err := settlement.settleFix(ctx, r, c)
+	receipt, err := r.SettleDevelopmentResult(ctx, c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !settlement.completed || receipt.Artifacts["submission"].ProducerRun != q.RunID {
+	if receipt.Artifacts["submission"].ProducerRun != q.RunID {
 		t.Fatal("Fix result not accepted")
 	}
 	finalize := harnessClaim(t, r, "finalize")

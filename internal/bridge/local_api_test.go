@@ -13,20 +13,19 @@ import (
 
 func localAPIFixture(t *testing.T, mutate bool) (*LocalAPI, string, *bridgeRuntime) {
 	t.Helper()
-	return localAPICapacityFixture(t, mutate, 1)
+	return localAPIProjectFixture(t, mutate)
 }
 
-func localAPICapacityFixture(t *testing.T, mutate bool, capacity int, development ...*ProjectDevelopmentConfig) (*LocalAPI, string, *bridgeRuntime) {
+func localAPIProjectFixture(t *testing.T, mutate bool, development ...*ProjectDevelopmentConfig) (*LocalAPI, string, *bridgeRuntime) {
 	t.Helper()
 	config := resolvedTestConfig(t, t.TempDir())
-	config.ExecutionCapacity = capacity
 	rt, err := openRuntime(context.Background(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Close() })
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1", Mutations: mutate, Administrator: true,
-		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2}}
+		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
 	if len(development) > 0 {
 		cfg.Development = development[0]
 	}

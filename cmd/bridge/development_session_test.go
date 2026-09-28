@@ -14,7 +14,7 @@ import (
 )
 
 func TestDevelopmentSessionPrivateChannel(t *testing.T) {
-	c := bridge.DevelopmentSessionConfig{Capacity: 1, API: bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "session"}}
+	c := bridge.DevelopmentSessionConfig{API: bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "session"}}
 	raw, _ := json.Marshal(c)
 	path := filepath.Join(t.TempDir(), "session.json")
 	if err := os.WriteFile(path, raw, 0600); err != nil {

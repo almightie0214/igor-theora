@@ -45,7 +45,7 @@ func fixWorkspaceRecoveryFixture(t *testing.T) (*developmentSession, AgentBindin
 		}
 		task.Stages[stage] = next
 	}
-	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project}, Capacity: 1, Tasks: []DevelopmentTaskConfig{task}}, done: make(chan struct{}), gates: map[string]*sessionGate{}, processes: map[string]*sessionProcess{}}
+	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project}, Tasks: []DevelopmentTaskConfig{task}}, done: make(chan struct{}), gates: map[string]*sessionGate{}, processes: map[string]*sessionProcess{}}
 	planned, err := planSessionTask(bundle.Project, task)
 	if err != nil {
 		t.Fatal(err)
@@ -126,9 +126,7 @@ func assertFixWorkspaceAdmissionBlocked(t *testing.T, s *developmentSession, b A
 	if err := s.rt.database.QueryRow("SELECT COUNT(*) FROM studio_http_intents").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	_, err := withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, s.rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-		return s.rt.agents.executeClaim(ctx, q, b, settlement)
-	})
+	_, err := executeDevelopmentResult(ctx, s.rt, q, b)
 	if err == nil {
 		t.Fatal("invalid Fix registration reached model work")
 	}

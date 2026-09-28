@@ -16,7 +16,7 @@ const (
 )
 
 // TaskCompletionPath is an immutable Start decision, not claim authority. A
-// recovery path is a durable obligation for Maestro, even without a source Run.
+// recovery path is a durable Flow obligation, even without a source Run.
 type TaskCompletionPath struct {
 	Ref            ScopeTaskRef
 	Graph          GraphRevision
@@ -87,7 +87,7 @@ func attachTaskCompletionPaths(ctx context.Context, tx *sql.Tx, command StartExe
 			return err
 		}
 		if path.Kind == CompletionRecovery {
-			path.Owner = "maestro"
+			path.Owner = "flow"
 		}
 		for _, run := range lineage.Runs {
 			path.Sources = append(path.Sources, ExecutionStartSource{Run: run.Run, ResultDigest: run.ResultDigest})

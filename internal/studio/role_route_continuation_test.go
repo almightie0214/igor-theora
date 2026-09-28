@@ -128,7 +128,7 @@ func parkRoleRouteFixture(t *testing.T, s *Store, m RunManifest, scenario string
 		if scenario == "unknown-effect" {
 			r.Budget.UnsettledEffects = []string{"pending-process"}
 		} else {
-			r.Budget.SettlementUnsettled = []string{"pending-model"}
+			r.Budget.UnsettledEffects = []string{"pending-model"}
 		}
 		raw, _ := json.Marshal(r)
 		if _, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, m.ID); err != nil {

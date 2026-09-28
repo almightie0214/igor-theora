@@ -60,7 +60,7 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, 
 		v.Mappings = slices.Clone(c.Mappings)
 		v.Invocation, v.CommonDigest, v.EnvelopeDigest = &c.Request, &digest, [32]byte{}
 		v.Observation = ContextObservation{} // no validated wire measurement
-		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation}
+		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Operation: reservation}
 		if accountUnavailable {
 			v.PreparationReasons = []string{reason}
 			parkContext(&v, "account_unavailable", "repair account state, then explicitly request Task execution")
@@ -79,7 +79,7 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, 
 	return
 }
 
-func codexRefusalAuthority(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) (r ReservationResult, err error) {
+func codexRefusalAuthority(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) (r CallOperation, err error) {
 	var raw []byte
 	if err = checkRun(ctx, tx, c.Lane, c.Run); err != nil {
 		return
@@ -93,10 +93,10 @@ func codexRefusalAuthority(ctx context.Context, tx *sql.Tx, c CodexDispatchComma
 	}
 	var selected SelectionReceipt
 	var reserved []byte
-	if err = tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_selection_reservations r ON r.selection=s.id WHERE s.id=? AND s.run_id=?`, c.Selection, c.Run).Scan(&raw, &reserved); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.id=? AND s.run_id=?`, c.Selection, c.Run).Scan(&raw, &reserved); err != nil {
 		return
 	}
-	if json.Unmarshal(raw, &selected) != nil || json.Unmarshal(reserved, &r) != nil || r.ReservationID == "" || r.Binding != selected.Binding || selected.Binding.Invocation != c.Request.ID {
+	if json.Unmarshal(raw, &selected) != nil || json.Unmarshal(reserved, &r) != nil || r.OperationID == "" || r.Binding != selected.Binding || selected.Binding.Invocation != c.Request.ID {
 		return r, ErrConflict
 	}
 	if err = validateSelectedCodexRequest(selected, c.Request); err != nil {

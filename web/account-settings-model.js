@@ -5,7 +5,7 @@ const actions = ['create', 'rename', 'configure', 'disable', 'disconnect'];
 // Never retain arbitrary response fields or provider diagnostics in UI state.
 function account(value) {
   if (!value || !value.ID || !revision(value.Revision) || typeof value.Active !== 'boolean') throw new Error('account evidence');
-  return Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority', 'Concurrency'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
+  return Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
 }
 export function loginDestination(value) {
   const url = new URL(value);
@@ -54,7 +54,7 @@ export class AccountSettingsController {
     if (!this.canMutate) return;
     if (!actions.includes(action)) throw new Error('지원하지 않는 account command');
     if (action !== 'create') this.checkRevision(draft.Account, draft.Revision);
-    const fields = action === 'create' ? ['Name'] : action === 'rename' ? ['Account', 'Revision', 'Name'] : action === 'configure' ? ['Account', 'Revision', 'Concurrency', 'Priority'] : ['Account', 'Revision'];
+    const fields = action === 'create' ? ['Name'] : action === 'rename' ? ['Account', 'Revision', 'Name'] : action === 'configure' ? ['Account', 'Revision', 'Priority'] : ['Account', 'Revision'];
     const payload = { Project: this.project, Command: this.commandID(), Action: action, ...Object.fromEntries(fields.map(k => [k, draft[k]])) };
     this.command = { state: 'pending', payload, retryable: false };
     await this.send();
@@ -69,7 +69,7 @@ export class AccountSettingsController {
       const a = account(result.Account);
       if (result.Project !== p.Project || result.Command !== p.Command || result.Action !== p.Action || a.Revision !== (p.Revision ?? 0) + 1 || (p.Account && a.ID !== p.Account)) throw new Error('receipt');
       if ((p.Action === 'create' || p.Action === 'rename') && a.Name !== p.Name) throw new Error('name');
-      if (p.Action === 'configure' && (a.Concurrency !== p.Concurrency || a.Priority !== p.Priority)) throw new Error('limits');
+      if (p.Action === 'configure' && a.Priority !== p.Priority) throw new Error('priority');
       if (['disable', 'disconnect'].includes(p.Action) && a.Active) throw new Error('active');
       if (p.Action === 'disconnect' && a.Auth !== 'revoked') throw new Error('auth');
       this.command = { ...this.command, state: 'accepted', receipt: { Project: result.Project, Command: result.Command, Action: result.Action, Account: a } }; accepted = true;

@@ -8,7 +8,7 @@ API-key HTTP executor have been removed.
 ## Execution and failure ownership
 
 Studio acquires the existing durable loop and cumulative budget fence **before**
-grant preparation, selection or Flow reservation. The `CodexComposition` phase flag distinguishes automatic preparation from the
+grant preparation, selection or Studio operation creation. The `CodexComposition` phase flag distinguishes automatic preparation from the
 current native port with an already prepared context. A pending loop cannot rerun effects. Only a durable account/quota wait boundary
 can resume the same Run, after checking canonical effects, meters and Flow claim authority. Pre-existing selections, context or HTTP
 intents without a loop row also prevent new composition; absence of that row
@@ -72,11 +72,11 @@ recovery reuses only identical stored step-zero bytes. Different checkpoint
 contents remain a conflict; the original row is never overwritten or deleted.
 
 `CodexExecutor.SettleDispatch` replays old durable responses under their original
-Lane/Run/selection identity and never resends HTTP. Flow's `ReconcileCall` remains
-the authority for call reservation disposition. A model attempt that did not
+Lane/Run/selection identity and never resends HTTP. Studio's original operation
+identity remains authoritative for response and usage disposition. A model attempt that did not
 advance the durable progress checkpoint can be abandoned through the separate
 retry disposition in [execution resume](execution-resume.md);
-this releases local capacity without claiming remote termination or known usage. Bridge Stop first fences admission,
+this abandons only the allowed local model attempt without claiming remote termination or known usage. Bridge Stop first fences admission,
 cancels active work and joins settlement before shutting down Store/Flow/DB.
 
 ## Foreground command and T39 procedure
@@ -90,29 +90,21 @@ expose raw workspace identity, tokens or credentials.
 2. Use `create` and `begin` for each account. The **human** opens each one-time URL
    and completes provider login/consent. Keep the console alive for its callback.
    Never log those URLs, read native auth, or seed ready state in the DB.
-3. Set each account's concurrency with `configure` **before** `observe`. For the
-   example below use concurrency 1. Collect account IDs, `QuotaGroup` from `list`,
+3. Set each account's priority with `configure` **before** `observe`. Collect account IDs,
+   `QuotaGroup` from `list`,
    catalog revisions, a model available to both accounts and an explicitly
-   supported effort. Close the operator console before the NodeRun command.
-4. Copy [the exact configuration example](examples/codex-noderun.json) to a private
-   local file. Replace every uppercase placeholder using those observations,
-   and replace `C:\TheoraProbe` with an authorized workspace containing file `x`.
-   Use the same group string for accounts sharing the verified workspace. Catalogs
-   expire after fifteen minutes; repeat observation and publish a **new** Crew
-   command/revision if they expired or account configuration/credentials changed.
-5. Run the normal production binary (without the fixture build tag):
+   supported effort. Catalogs expire after fifteen minutes; repeat observation and
+   publish a **new** Crew command/revision if they expired or account configuration/credentials changed.
+4. Start the normal local UI/development runtime and submit the work through the
+   official Flow execution control path:
 
 ```powershell
-go build -o .\bridge.exe ./cmd/bridge
-.\bridge.exe --data-dir C:\TheoraData --spawn-id 0123456789abcdef0123456789abcdef --node-run-config C:\TheoraProbe\noderun.json
+powershell.exe -NoProfile -File .\scripts\start-theora.ps1
 ```
 
-`RunNodeRun` / `RunNodeRunFile` are the corresponding in-process Bridge APIs.
-The optional `Rotation`, `CallRoutes`, `Crew`, and `Graph` fields invoke their
-owners' normal commands. A supplied Crew publish result fills the binding's
-exact project/revision/digest; `Agent` and requested Tools remain explicit.
-The command consumes one fresh Flow claim and drains before returning. It is a
-foreground bootstrap entry point, not a scheduler, account UI or model Tool.
+Bridge commits Start intent and wakes the Flow runner. Flow selects and records the
+Agent from the current Crew registry, and Studio executes the exact assignment. There
+is no foreground per-NodeRun Bridge command or JSON compatibility executor.
 
 Canonical Crew roles require `text`/`tool_call` (the tool-free budget conductor requires
 `text`). Role.Output is a strict application JSON submission contract; it does not
@@ -133,7 +125,7 @@ to bypass its lifetime budget/holds.
 
 An exit code of zero means a Flow receipt was returned, not necessarily success.
 T39 must inspect its result Artifact and Studio's durable common/wire digests,
-native terminal, Tool receipt, known/unknown meters and Flow call settlement.
+native terminal, Tool receipt, known/unknown meters and Studio call evidence.
 Private output or unavailable live context/model metadata may produce a truthful
 park. Record that incompatibility rather than reporting live PASS.
 
@@ -150,7 +142,7 @@ the operating record of unsettled external calls.
 The Bridge fixtures run with `go test -tags theora_fixture ./internal/bridge`.
 The fixture-only HTTP seam still runs normal account, Crew, Studio, Tool, Flow,
 Artifact and settlement owners. Current tests cover compact private terminals,
-two-turn read/final submission, shared capacity, grant refresh, cancellation,
+two-turn read/final submission, shared quota observation, grant refresh, cancellation,
 unknown holds, preparation/restart and exact no-send recovery. Fixtures do not
 establish a live provider result.
 

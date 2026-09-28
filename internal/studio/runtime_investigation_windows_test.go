@@ -15,9 +15,9 @@ func TestCodexUnclassifiedDispatchErrorNeedsInvestigation(t *testing.T) {
 	calls, settled := 0, 0
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
 	defer server.Close()
-	http := newTestCodexExecutor(s, fixtureDispatchPort{
-		Validate: func(context.Context, ReservationResult) error { return ErrConflict },
-		Settle: func(_ context.Context, _ ReservationResult, evidence DispatchEvidence) error {
+	http := newTestCodexExecutor(s, fixtureCallObserver{
+		Validate: func(context.Context, CallOperation) error { return ErrConflict },
+		Settle: func(_ context.Context, _ CallOperation, evidence DispatchEvidence) error {
 			if evidence.OAuth == nil || !evidence.OAuth.NoDispatch {
 				t.Error("failed local validation was sent")
 			}
@@ -48,7 +48,7 @@ func TestDispatchEvidencePersistenceFailureKeepsUnknownFence(t *testing.T) {
 			if _, err := s.db.Exec(`CREATE TRIGGER fail_dispatch_response BEFORE INSERT ON studio_http_responses WHEN NEW.kind='response' BEGIN SELECT RAISE(FAIL,'fixture response persistence failure'); END`); err != nil {
 				t.Fatal(err)
 			}
-			http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error {
+			http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error {
 				if noSend {
 					return ErrConflict
 				}

@@ -103,7 +103,7 @@ func TestExecutionOperationGateProofDoesNotOverrideOtherUnknownEffects(t *testin
 				if err != nil || confirmed == other {
 					t.Fatalf("owner effect proof: confirmed=%v, other=%v, error=%v", confirmed, other, err)
 				}
-				_, _, snapshot, err := loadDevelopmentSnapshot(t.Context(), tx, q, 1)
+				_, _, snapshot, err := loadDevelopmentSnapshot(t.Context(), tx, q)
 				if err != nil {
 					return err
 				}

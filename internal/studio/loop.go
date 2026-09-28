@@ -25,10 +25,18 @@ type LoopCommand struct {
 }
 
 type AgentExecutor struct {
-	store        *Store
-	reservations ReservationPort
+	store *Store
+	guard func(context.Context, CallExecutionClaim, func() error) error
 }
 
-func NewAgentExecutor(s *Store, reservations ReservationPort) *AgentExecutor {
-	return &AgentExecutor{s, reservations}
+type ExecutionAuthority struct {
+	Guard func(context.Context, CallExecutionClaim, func() error) error
+}
+
+func NewAgentExecutor(s *Store, authority ...ExecutionAuthority) *AgentExecutor {
+	e := &AgentExecutor{store: s}
+	if len(authority) == 1 {
+		e.guard = authority[0].Guard
+	}
+	return e
 }

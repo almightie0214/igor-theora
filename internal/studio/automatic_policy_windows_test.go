@@ -9,7 +9,7 @@ import (
 )
 
 func TestAutomaticPoliciesAcrossHealthyCalls(t *testing.T) {
-	for _, mode := range []RotationMode{RotationContinuity, RotationSequential, RotationHeadroom} {
+	for _, mode := range []RotationMode{RotationContinuity, RotationSequential} {
 		t.Run(string(mode), func(t *testing.T) { verifyAutomaticPolicyCalls(t, mode) })
 	}
 }
@@ -17,13 +17,6 @@ func verifyAutomaticPolicyCalls(t *testing.T, mode RotationMode) {
 	t.Helper()
 	s, c, port := automaticRuntime(t, mode)
 	var accounts []string
-	port.Availability = func(_ context.Context, r SelectionRoute) (SelectionCapacity, error) {
-		used := uint64(0)
-		if mode == RotationHeadroom && len(accounts) > 0 && r.Account == accounts[0] {
-			used = 1
-		}
-		return SelectionCapacity{Available: true, Used: used, Capacity: 2}, nil
-	}
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -34,7 +27,7 @@ func verifyAutomaticPolicyCalls(t *testing.T, mode RotationMode) {
 		}
 	}))
 	defer server.Close()
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, r ReservationResult, _ DispatchEvidence) error {
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(_ context.Context, r CallOperation, _ DispatchEvidence) error {
 		accounts = append(accounts, r.Binding.Route.Account)
 		return nil
 	}})

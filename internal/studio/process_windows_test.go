@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -46,11 +47,20 @@ func TestProcessJobBreakawayDenied(t *testing.T) {
 	}
 }
 
-func TestProcessRunsWithoutConsole(t *testing.T) {
-	if len(os.Args) > 1 && os.Args[len(os.Args)-1] == "no-console-child" {
-		if console, err := os.Open("CONIN$"); err == nil {
-			console.Close()
+func TestProcessAndDescendantsShareHiddenConsole(t *testing.T) {
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[len(os.Args)-1], "hidden-console-") {
+		console, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleWindow").Call()
+		visible, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("IsWindowVisible").Call(console)
+		if console == 0 || visible != 0 {
 			os.Exit(9)
+		}
+		if os.Args[len(os.Args)-1] == "hidden-console-parent" {
+			exe, _ := os.Executable()
+			cmd := exec.Command(exe, "-test.run=^TestProcessAndDescendantsShareHiddenConsole$", "--", "hidden-console-child")
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			if err := cmd.Run(); err != nil {
+				os.Exit(8)
+			}
 		}
 		os.Stdout.WriteString("stdout captured")
 		os.Stderr.WriteString("stderr captured")
@@ -61,9 +71,9 @@ func TestProcessRunsWithoutConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := processReceipt{Workspace: t.TempDir(), Status: ToolEffectUnknown}
-	executeProcess(t.Context(), processRequest{Executable: exe, Args: []string{"-test.run=^TestProcessRunsWithoutConsole$", "--", "no-console-child"}}, &r)
-	if !r.Exited || r.ExitCode != 0 || string(r.Stdout) != "stdout captured" || string(r.Stderr) != "stderr captured" || !r.DescendantsCleared {
-		t.Fatalf("child must have no console while preserving stdio and containment: %+v", r)
+	executeProcess(t.Context(), processRequest{Executable: exe, Args: []string{"-test.run=^TestProcessAndDescendantsShareHiddenConsole$", "--", "hidden-console-parent"}}, &r)
+	if !r.Exited || r.ExitCode != 0 || string(r.Stdout) != "stdout capturedstdout captured" || string(r.Stderr) != "stderr capturedstderr captured" || !r.DescendantsCleared {
+		t.Fatalf("parent and descendant must share a hidden console while preserving stdio and containment: %+v", r)
 	}
 }
 

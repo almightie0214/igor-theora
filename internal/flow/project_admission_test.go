@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -20,63 +21,58 @@ func projectTwoGoals(t *testing.T) (Root, GoalBundle, GoalBundle) {
 	return r, b, other
 }
 
-func TestProjectAdmissionStableOrderResourcesAndDispatch(t *testing.T) {
-	r, b, other := projectTwoGoals(t)
-	ctx := context.Background()
-	c := ProjectClaimCommand{Project: b.Project, CommandID: "wave", Resources: map[GoalID]map[NodeID]ExecutionResources{
-		b.ID: {"a": {EffectKeys: []string{"shared"}}}, other.ID: {"other-node": {EffectKeys: []string{"shared"}}},
-	}}
-	preview, err := r.PreviewExecutionScope(ctx, ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}, Resources: c.Resources})
-	if err != nil {
-		t.Fatal(err)
-	}
-	batch, err := r.DispatchProjectReady(ctx, c, 4, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) { return SettleReceipt{}, nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	batch.Wait()
-	for _, run := range batch.Runs {
-		<-run.Done
-	}
-	if len(batch.Runs) != 1 || batch.Reason != "resource_wait" || batch.Runs[0].Request.Goal != preview.ClaimCandidates[0].Ref.Goal {
-		t.Fatalf("batch: %+v", batch)
-	}
-	replay, err := r.DispatchProjectReady(ctx, c, 4, func(context.Context, ExecutionRequest) (SettleReceipt, error) {
-		t.Error("replayed dispatch")
-		return SettleReceipt{}, nil
-	})
-	replay.Wait()
-	if err != nil || len(replay.Runs) != 0 || replay.Reason != "replayed" {
-		t.Fatal(replay, err)
-	}
-}
-
-func TestPreparedProjectDispatchConsumesEachCandidateOnce(t *testing.T) {
-	r, project, _ := projectTwoGoals(t)
-	ctx := context.Background()
-	work, err := r.QueryAdmissionWork(ctx, project.Project)
-	if err != nil || len(work) < 2 {
-		t.Fatal("expected parallel prepared candidates", len(work), err)
-	}
-	command := ProjectClaimCommand{Project: project.Project, CommandID: "prepared-wave", ExpectedWork: expectedAdmissionWork(work)}
-	batch, err := r.DispatchProjectReady(ctx, command, 2, func(context.Context, ExecutionRequest) (SettleReceipt, error) {
-		return SettleReceipt{}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	batch.Wait()
-	for _, run := range batch.Runs {
-		<-run.Done
-	}
-	if len(batch.Runs) != 2 || batch.Runs[0].Request.Node == batch.Runs[1].Request.Node && batch.Runs[0].Request.Goal == batch.Runs[1].Request.Goal {
-		t.Fatal("prepared wave did not advance candidate evidence", batch.Runs)
+func TestPreparedProjectClaimAuthenticatesAndSkipsExcludedWork(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mutate func(map[GoalID]map[NodeID][32]byte)
+		want   error
+	}{
+		{name: "exact exclusion"},
+		{name: "stale exclusion", mutate: func(excluded map[GoalID]map[NodeID][32]byte) {
+			for _, nodes := range excluded {
+				for node := range nodes {
+					nodes[node] = [32]byte{1}
+					return
+				}
+			}
+		}, want: ErrWorkRequirementStale},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, project, _ := projectTwoGoals(t)
+			work, err := r.QueryAdmissionWork(t.Context(), project.Project)
+			if err != nil || len(work) != 2 {
+				t.Fatal(work, err)
+			}
+			excluded := expectedAdmissionWork(work[:1])
+			if test.mutate != nil {
+				test.mutate(excluded)
+			}
+			resources := make(map[GoalID]map[NodeID]ExecutionResources)
+			for _, item := range work {
+				if resources[item.Request.Goal] == nil {
+					resources[item.Request.Goal] = make(map[NodeID]ExecutionResources)
+				}
+				resources[item.Request.Goal][item.Request.Node] = ExecutionResources{}
+			}
+			receipt, claimErr := r.ClaimProject(t.Context(), ProjectClaimCommand{
+				Project:      project.Project,
+				CommandID:    "prepared-exclusion",
+				ExpectedWork: expectedAdmissionWork(work[1:]),
+				ExcludedWork: excluded,
+				Resources:    resources,
+			})
+			if !errors.Is(claimErr, test.want) {
+				t.Fatal(receipt, claimErr)
+			}
+			if test.want == nil && (receipt.Request == nil || receipt.Request.Goal != work[1].Request.Goal || receipt.Request.Node != work[1].Request.Node) {
+				t.Fatal("excluded candidate was claimed or sibling was skipped", receipt)
+			}
+		})
 	}
 }
 
-func TestProjectAdmissionAtomicSharedCapacity(t *testing.T) {
+func TestProjectAdmissionAtomicDistinctRuns(t *testing.T) {
 	r, b, _ := projectTwoGoals(t)
-	r.store.runtime.policy.Capacity = 1
 	var wg sync.WaitGroup
 	results := make(chan ClaimReceipt, 8)
 	for i := range 8 {
@@ -98,8 +94,8 @@ func TestProjectAdmissionAtomicSharedCapacity(t *testing.T) {
 			winners++
 		}
 	}
-	if winners != 1 {
-		t.Fatal("overallocated capacity", winners)
+	if winners != 2 {
+		t.Fatal("independent ready work not admitted exactly once", winners)
 	}
 }
 
@@ -156,7 +152,7 @@ func TestProjectAdmissionScopeCompletionPreservesExcluded(t *testing.T) {
 		t.Fatal(state, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 4, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := r.QueryExecutionScopeProgress(ctx, c.Project)
@@ -195,7 +191,7 @@ func TestProjectAdmissionExactIntegrationAdvancesWithoutSiblingBarrier(t *testin
 	}
 }
 
-func TestProjectAdmissionPriorityAndSharedCapacity(t *testing.T) {
+func TestProjectAdmissionPriorityAndReadyDrain(t *testing.T) {
 	r, b := previewFixture(t)
 	other := otherScopeGoal().Bundle
 	other.Tasks[0].Priority = 10
@@ -216,8 +212,8 @@ func TestProjectAdmissionPriorityAndSharedCapacity(t *testing.T) {
 	}
 	c.CommandID = "full"
 	full, err := r.ClaimProject(ctx, c)
-	if err != nil || full.Request != nil || full.Reason != "capacity_wait" {
-		t.Fatalf("shared capacity: %+v %v", full, err)
+	if err != nil || full.Request != nil || full.Reason != "waiting_dependency" {
+		t.Fatalf("drained frontier: %+v %v", full, err)
 	}
 	c.CommandID = "first"
 	replay, err := r.ClaimProject(ctx, c)

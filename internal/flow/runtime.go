@@ -13,7 +13,6 @@ var ErrRuntimeUnavailable = errors.New("runtime_unavailable")
 // RuntimePolicy is explicit; Now must retain monotonic observations within this
 // process (time.Now does). A test clock must not move its elapsed time backwards.
 type RuntimePolicy struct {
-	Capacity      int
 	LeaseDuration time.Duration
 	Now           func() time.Time
 }
@@ -33,8 +32,8 @@ func (r Root) Initialize(ctx context.Context, p RuntimePolicy) error {
 	}
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
-	if p.Capacity <= 0 || p.LeaseDuration <= 0 {
-		return invalid(InvalidPolicy, "runtime", "positive capacity and lease required")
+	if p.LeaseDuration <= 0 {
+		return invalid(InvalidPolicy, "runtime", "positive lease required")
 	}
 	if p.Now == nil {
 		p.Now = time.Now
@@ -107,7 +106,7 @@ func (r Root) RenewLease(ctx context.Context, c RenewLeaseCommand) (LeaseReceipt
 		if old, ok := rt.deadlines[c.RunID]; !ok || !now.Before(old) {
 			return ErrStaleRun
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE flow_slots SET lease_observed_utc=? WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active' AND EXISTS(SELECT 1 FROM flow_runs WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?)`, now.UTC().Format(time.RFC3339Nano), c.Project, c.RunID, c.Epoch, c.ClaimToken, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+		result, err := tx.ExecContext(ctx, `UPDATE flow_claims SET lease_observed_utc=? WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active' AND EXISTS(SELECT 1 FROM flow_runs WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?)`, now.UTC().Format(time.RFC3339Nano), c.Project, c.RunID, c.Epoch, c.ClaimToken, c.Project, c.RunID, c.Epoch, c.ClaimToken)
 		if err != nil {
 			return err
 		}

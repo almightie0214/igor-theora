@@ -34,7 +34,7 @@ func TestRoleAccountChoicesNonAdmin(t *testing.T) {
 	}
 	assertNonAdminRolePublish(t, api, token, rt, a, observed)
 	assertGlobalAccountCommandsDenied(t, api, token, a.ID)
-	if _, err := rt.agents.store.ConfigureOAuthOperations(ctx, studio.OperatorAccountCommand{Command: "invalidate", ID: a.ID, ExpectedRevision: a.Revision}, 2, 0); err != nil {
+	if _, err := rt.agents.store.ConfigureOAuthOperations(ctx, studio.OperatorAccountCommand{Command: "invalidate", ID: a.ID, ExpectedRevision: a.Revision}, 0); err != nil {
 		t.Fatal(err)
 	}
 	stale := localResult[studio.RoleAccountChoices](t, api, token, "/api/studio/role/accounts", localQuery{Project: "project"})

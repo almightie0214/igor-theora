@@ -17,7 +17,7 @@ func TestQueryRuntimeReadyAndActive(t *testing.T) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -33,7 +33,7 @@ func TestQueryRuntimeReadyAndActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, err = r.QueryRuntime(ctx, b.Project, b.ID)
-	if err != nil || len(q.Frontier.Ready) != 0 || q.Observation.ActiveSlots != 1 || q.Snapshot.Nodes[claim.Request.Node].ActiveRun != claim.Request.RunID {
+	if err != nil || len(q.Frontier.Ready) != 0 || q.Snapshot.Nodes[claim.Request.Node].ActiveRun != claim.Request.RunID {
 		t.Fatalf("active: %+v %v", q, err)
 	}
 	before := queryCounts(t, r)
@@ -50,7 +50,7 @@ func TestQueryRuntimeReadyAndActive(t *testing.T) {
 func queryCounts(t *testing.T, r Root) [5]int {
 	t.Helper()
 	var counts [5]int
-	for i, table := range []string{"flow_events", "flow_receipts", "flow_runs", "flow_slots", "flow_epochs"} {
+	for i, table := range []string{"flow_events", "flow_receipts", "flow_runs", "flow_claims", "flow_epochs"} {
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&counts[i]); err != nil {
 			t.Fatal(err)
 		}

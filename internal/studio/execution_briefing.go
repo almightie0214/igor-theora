@@ -143,7 +143,7 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 	digest := sha256.Sum256([]byte(strings.Join(reasons, "\x00")))
 	w.Evidence = []ExecutionEvidenceReference{{Owner: "studio", Kind: "runtime_wait", Reference: "studio-run:" + string(run) + "/wait/" + strconv.FormatInt(cursor, 10), Digest: digest, Available: true}}
 	switch cause {
-	case "quota_unavailable", "quota_observation_required", "quota_reset_required", "rate_limited", "capacity_wait", "settlement_confirmation_required":
+	case "quota_unavailable", "quota_observation_required", "quota_reset_required", "rate_limited", "settlement_confirmation_required":
 		w.Title, w.Detail, w.Owner, w.NextAction, w.Surface = "계정 확인 필요", "현재 계정 상태를 확인한 뒤 Task 실행을 명시적으로 요청해야 합니다.", "operator", "review_account_state_then_request_task_execution", "accounts"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "operator_action", Condition: "review account state, then request this stopped Task"}, false
 	case "tool_processing_uncommitted", "submission_processing_uncommitted", "execution_persistence_uncommitted":
@@ -181,7 +181,7 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 }
 
 func publicExecutionBudget(b BudgetSummary) *ExecutionBudgetObservation {
-	unknown := len(b.Unsettled) + len(b.CostUnsettled) + len(b.ReasoningUnsettled) + len(b.SettlementUnsettled)
+	unknown := len(b.Unsettled) + len(b.CostUnsettled) + len(b.ReasoningUnsettled)
 	out := &ExecutionBudgetObservation{
 		Identity: b.Identity, ApprovalReference: b.ApprovalReference, MeterStatus: b.MeterStatus,
 		InputTokens: b.InputTokens, OutputTokens: b.OutputTokens, ReasoningTokens: b.ReasoningTokens, CostMicros: b.CostMicros,

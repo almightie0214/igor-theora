@@ -162,11 +162,7 @@ func TestConfirmedCommonConflictSourceKeepsParkedSourceWithPendingEffects(t *tes
 	if err := r.store.db.QueryRow(`SELECT epoch,claim_token FROM flow_runs WHERE project=? AND id=?`, source.Project, source.Run).Scan(&epoch, &token); err != nil {
 		t.Fatal(err)
 	}
-	var slot int
-	if err := r.store.db.QueryRow(`SELECT COALESCE(max(slot),0)+1 FROM flow_slots`).Scan(&slot); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.store.db.Exec(`INSERT INTO flow_slots(slot,project,run_id,epoch,claim_token,state,lease_duration_ns,lease_observed_utc) VALUES(?,?,?,?,?,'quarantined',1,'2026-09-18T00:00:00Z')`, slot, source.Project, source.Run, epoch, token); err != nil {
+	if _, err := r.store.db.Exec(`INSERT INTO flow_claims(project,run_id,epoch,claim_token,state,lease_duration_ns,lease_observed_utc) VALUES(?,?,?,?,'quarantined',1,'2026-09-18T00:00:00Z')`, source.Project, source.Run, epoch, token); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.ConfirmIntegration(ctx, confirmation); err != nil {

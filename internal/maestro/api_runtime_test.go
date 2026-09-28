@@ -47,7 +47,7 @@ func TestRealBridgeAPIRegistrationSurvivesCrash(t *testing.T) {
 		}
 		return child, err
 	}
-	c := Config{BridgeBin: binary, DataDir: t.TempDir(), API: &APIConfig{Path: path, Capacity: 2, Session: writer}}
+	c := Config{BridgeBin: binary, DataDir: t.TempDir(), API: &APIConfig{Path: path, Session: writer}}
 	go func() {
 		result <- runSupervisor(ctx, c, testLogger(output), NewStderrSink(output), defaultSupervisorSettings(), dependencies)
 	}()
@@ -103,7 +103,6 @@ func TestRealBridgeAPIRegistrationSurvivesCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.ExecutionCapacity = 2
 	reopened, _, err := bridge.StartLocalAPI(context.Background(), config, bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "probe"})
 	if err != nil {
 		t.Fatal("runtime lease retained", err)
@@ -170,7 +169,7 @@ func registerSupervisedTask(t *testing.T, session apiSession) {
 	t.Helper()
 	draft := bridge.GoalDraft{Project: "project", RegistrationKey: strings.Repeat("a1", 32), Title: "Supervised registration", Template: "development", Tasks: []bridge.GoalDraftTask{{Title: "Minimal task", Content: "No live account is configured; preserve this registration across restart."}}}
 	postAPI(t, session, "/api/authoring/publish", draft, nil, 200)
-	postAPI(t, session, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "isolated formal entry validation"}, nil, 200)
+	postAPI(t, session, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{}, Reason: "isolated formal entry validation"}, nil, 200)
 	var preview flow.ExecutionStartPreview
 	postAPI(t, session, "/api/execution/control/preview", map[string]any{"Project": "project", "Kind": flow.TargetProject, "Mode": flow.StartExact}, &preview, 200)
 	postAPI(t, session, "/api/execution/control/start", map[string]any{"Project": "project", "Kind": flow.TargetProject, "CommandID": "approval", "Mode": preview.Mode, "ExpectedHoldGeneration": preview.HoldGeneration, "ExpectedScopeRevision": preview.ScopeRevision, "ExpectedGraphs": preview.Graphs, "PreviewDigest": preview.Digest, "Reason": "formal supervised start"}, nil, 200)
@@ -236,6 +235,6 @@ func supervisedProjectFixture(t *testing.T) bridge.LocalAPIConfig {
 		t.Fatal(err)
 	}
 	return bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "probe", Mutations: true, Administrator: true,
-		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
+		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &bridge.ProjectDevelopmentConfig{GitRepository: repo, RoleContractRepository: roleRepository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: pin, GoExecutable: goPath}}
 }

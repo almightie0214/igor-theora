@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -64,41 +63,27 @@ func (a *agentRuntime) developmentLease(q flow.ExecutionRequest, origin studio.W
 	}}
 }
 
-func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, settlement *claimSettlement) (flow.SettleReceipt, error) {
+func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (flow.SettleCommand, error) {
 	material, err := a.developmentMaterial(ctx, q, b)
 	if err != nil {
-		return a.settleAdmissionFailure(ctx, q, err, settlement)
+		return a.admissionFailureCommand(q, err)
 	}
 	if b.Development.Stage == flow.DevelopmentPublish {
-		return a.publishDevelopment(ctx, q, b, material, settlement)
+		return a.publishDevelopment(ctx, q, b, material)
 	}
 	c, err := a.developmentResult(ctx, q, b, material)
 	if errors.Is(err, studio.ErrRunWaiting) && c.RunID == "" {
-		return flow.SettleReceipt{}, err
+		return flow.SettleCommand{}, err
 	}
-	accountUnavailable := err == nil && c.Reason == "cancelled"
 	c = a.developmentFailureCommand(ctx, q, b.Development.Stage, c, err)
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if accountUnavailable {
-		return settlement.cancelTask(persist, a.root.flow, c)
-	}
-	if c.Class != "success" {
-		r, settleErr := settlement.settle(persist, a.root.flow, c)
-		return r, errors.Join(err, settleErr)
-	}
 	if b.Development.Stage == flow.DevelopmentReview && c.Outcome == string(flow.DevelopmentReviewPassed) {
-		candidate, err := developmentCandidate(persist, b.Development, material)
+		candidate, err := developmentCandidate(context.WithoutCancel(ctx), b.Development, material)
 		if err != nil {
-			return flow.SettleReceipt{}, err
+			return flow.SettleCommand{}, err
 		}
 		c.ReviewIntegration = &candidate
 	}
-	receipt, settleErr := settlement.settleDevelopment(persist, a.root.flow, q, c, b.Development.Assignment)
-	if settleErr == nil {
-		_ = a.reconcileKnowledge(persist, q.Project)
-	}
-	return receipt, settleErr
+	return c, err
 }
 
 func (a *agentRuntime) developmentFailureCommand(ctx context.Context, q flow.ExecutionRequest, stage flow.DevelopmentStage, c flow.SettleCommand, err error) flow.SettleCommand {

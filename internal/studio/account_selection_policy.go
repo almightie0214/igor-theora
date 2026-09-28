@@ -22,7 +22,7 @@ func validResolvedPolicy(p RotationSnapshot, provider string) bool {
 	if p.Provider != provider {
 		return false
 	}
-	if p.Mode != RotationContinuity && p.Mode != RotationSequential && p.Mode != RotationHeadroom {
+	if p.Mode != RotationContinuity && p.Mode != RotationSequential {
 		return false
 	}
 	return p.Source == "system_default" && p.Revision == 0 && p.Mode == RotationContinuity || p.Source == "user" && p.Revision > 0

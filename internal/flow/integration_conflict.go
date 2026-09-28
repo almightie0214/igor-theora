@@ -41,11 +41,11 @@ type IntegrationConflictNotification struct {
 
 // Decode before any write, including the unknown-effect path where ordinary
 // success Artifact validation is intentionally not used.
-func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, capacity int) (*IntegrationConflictNotification, error) {
+func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand) (*IntegrationConflictNotification, error) {
 	if c.Outcome != string(DevelopmentConflict) {
 		return nil, nil
 	}
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, capacity)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return nil, err
 	}

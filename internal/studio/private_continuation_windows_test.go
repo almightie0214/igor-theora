@@ -16,7 +16,7 @@ func TestPrivateContinuationScopeAndReopen(t *testing.T) {
 		`data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[{"id":"p","type":"reasoning","encrypted_content":"opaque","summary":[]}]}}` + "\n\n"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(stream)) }))
 	defer server.Close()
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(ctx, c)
 	if err != nil {
