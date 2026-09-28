@@ -56,9 +56,7 @@ func TestDevelopmentSubmissionSettlementReplayDoesNotRepeatModel(t *testing.T) {
 	if _, err := rt.database.Exec(`CREATE TRIGGER fail_submission_handoff BEFORE INSERT ON flow_development_handoffs BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	_, err := withAgentClaimLease(context.Background(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, s *claimSettlement) (flow.SettleReceipt, error) {
-		return rt.agents.executeClaim(ctx, q, b, s)
-	})
+	_, err := executeDevelopmentResult(context.Background(), rt, q, b)
 	if err == nil {
 		t.Fatal("lost Flow settlement was reported successful")
 	}
@@ -181,9 +179,7 @@ func TestDevelopmentFinalizerProtectsChangedWorkspaceAndResumesOriginalInput(t *
 
 func assertChangedFinalizerProtected(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) []byte {
 	t.Helper()
-	_, err := withAgentClaimLease(t.Context(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, s *claimSettlement) (flow.SettleReceipt, error) {
-		return rt.agents.executeClaim(ctx, q, b, s)
-	})
+	_, err := executeDevelopmentResult(t.Context(), rt, q, b)
 	if !errors.Is(err, studio.ErrConflict) {
 		t.Fatal("changed input was not rejected by its owner", err)
 	}
@@ -342,13 +338,25 @@ func fixtureDevelopmentStage(graph flow.ExecutionGraph, node flow.NodeID) flow.D
 }
 func executeDevelopmentFixture(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) flow.SettleReceipt {
 	t.Helper()
-	receipt, err := withAgentClaimLease(context.Background(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, s *claimSettlement) (flow.SettleReceipt, error) {
-		return rt.agents.executeClaim(ctx, q, b, s)
-	})
+	receipt, err := executeDevelopmentResult(context.Background(), rt, q, b)
 	if err != nil {
 		t.Fatal(q.Node, err)
 	}
 	return receipt
+}
+
+func executeDevelopmentResult(ctx context.Context, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) (flow.SettleReceipt, error) {
+	command, executeErr := withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context) (flow.SettleCommand, error) {
+		return rt.agents.executeCommand(ctx, q, b)
+	})
+	if command.RunID == "" {
+		return flow.SettleReceipt{}, executeErr
+	}
+	if _, err := rt.root.flow.ObserveExecution(context.WithoutCancel(ctx), command); err != nil {
+		return flow.SettleReceipt{}, errors.Join(executeErr, err)
+	}
+	receipt, err := rt.root.flow.AcceptExecution(context.WithoutCancel(ctx), command)
+	return receipt, errors.Join(executeErr, err)
 }
 func developmentGateApproval(t *testing.T, rt *bridgeRuntime, candidate studio.CandidateReference, workspace studio.WorktreeReceipt, scratch string) studio.StructuralGateCommand {
 	t.Helper()

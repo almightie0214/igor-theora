@@ -32,12 +32,12 @@ func TestDevelopmentWorkspaceRecoveryAllowsIntegrationReentry(t *testing.T) {
 	if _, err := s.rt.root.flow.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}
-	release := flow.SettleIntegrationReservationCommand{Project: gate.Project, CommandID: "release-after-recovery", Operation: gate.Integration.Identity, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph}
+	release := flow.SettleIntegrationReservationCommand{Project: gate.Project, CommandID: "release-after-recovery", Reservation: gate.Integration.Identity, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph}
 	settled, err := s.rt.root.flow.SettleIntegrationReservation(ctx, release)
 	if err != nil || !settled.Released || len(settled.Quarantined) != 0 {
 		t.Fatal("confirmed workspace resurrected as unknown", settled, err)
 	}
-	_, err = s.rt.root.flow.ReenterIntegration(ctx, flow.ReenterIntegrationCommand{Project: gate.Project, CommandID: "reenter-after-recovery", Operation: release.Operation, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph, BudgetReference: "fixture-fresh-round"})
+	_, err = s.rt.root.flow.ReenterIntegration(ctx, flow.ReenterIntegrationCommand{Project: gate.Project, CommandID: "reenter-after-recovery", Reservation: release.Reservation, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph, BudgetReference: "fixture-fresh-round"})
 	if err != nil {
 		t.Fatal("confirmed workspace blocked fresh round", err)
 	}

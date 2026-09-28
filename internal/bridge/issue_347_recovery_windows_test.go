@@ -31,9 +31,7 @@ func testProductionProcessReceiptReconciliation(t *testing.T, full bool) {
 	}
 	execution, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	_, runErr := withAgentClaimLease(execution, q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-		return rt.agents.executeClaim(ctx, q, binding, settlement)
-	})
+	_, runErr := executeDevelopmentResult(execution, rt, q, binding)
 	if runErr == nil {
 		t.Fatal("injected process settlement loss was not observed")
 	}
@@ -50,7 +48,7 @@ func testProductionProcessReceiptReconciliation(t *testing.T, full bool) {
 	}
 	if full {
 		session := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: q.Project}}}
-		if _, _, err := session.dispatch(ctx, 0); err != nil {
+		if err := session.executionRunnerPorts().Reconcile(ctx, q.Project); err != nil {
 			t.Fatal("full session reconciliation", err)
 		}
 	} else {

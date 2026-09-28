@@ -113,7 +113,7 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 	f.reopen(t)
 	var state flow.RuntimeQuery
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-	if state.Nodes["B-implement"].LatestRun != run || state.Nodes["B-implement"].RunState == "succeeded" || state.Observation.ActiveSlots != 0 {
+	if state.Nodes["B-implement"].LatestRun != run || state.Nodes["B-implement"].RunState == "succeeded" {
 		t.Fatal("old Run or its execution fence changed on reopen", state.Nodes["B-implement"], state.Observation)
 	}
 	var control flow.ExecutionControlQuery

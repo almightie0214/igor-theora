@@ -123,9 +123,14 @@ func newWorkspaceCancelFixture(t *testing.T) *workspaceCancelFixture {
 	if q.Node != c.InputNode {
 		t.Fatal("unexpected intake claim", q.Node)
 	}
-	if _, err := withAgentClaimLease(t.Context(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-		return f.session.executeSessionInput(ctx, q, c, settlement)
-	}); err != nil {
+	command, err := f.session.executeSessionInput(t.Context(), q, c)
+	if err == nil {
+		_, err = rt.root.flow.ObserveExecution(t.Context(), command)
+	}
+	if err == nil {
+		_, err = rt.root.flow.AcceptExecution(t.Context(), command)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return f

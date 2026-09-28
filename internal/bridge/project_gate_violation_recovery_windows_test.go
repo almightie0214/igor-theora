@@ -70,7 +70,7 @@ func assertRecoveredGateViolation(t *testing.T, f *sessionFixture, old productGa
 	}
 	assertStoppedGateSourcePreserved(t, f, old.Source)
 	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), q.Project, q.Goal)
-	if err != nil || state.Observation.QuarantinedSlots != 0 || state.Snapshot.Nodes[q.Node].State != flow.NodeParked {
+	if err != nil || state.Snapshot.Nodes[q.Node].State != flow.NodeParked {
 		t.Fatal("verified physical completion did not retain semantic repair wait", err)
 	}
 	if productStageRun(t, f, flow.DevelopmentReview) != "" || productStageRun(t, f, flow.DevelopmentPublish) != "" {

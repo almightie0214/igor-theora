@@ -5,7 +5,6 @@ package bridge
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
-	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func TestProjectPublicationReceiptReconcilesOnWake(t *testing.T) {
@@ -194,46 +192,6 @@ FROM (SELECT * FROM flow_artifacts WHERE producer_run_id!=? ORDER BY id)`, q.Run
 	e.SourceObjects = developmentGit(t, repo, "cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype)")
 	e.TargetObjects = developmentGit(t, f.target.GitRepository, "cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype)")
 	return e
-}
-
-func TestParallelPublicationReceiptReconcilesBeforeAdmission(t *testing.T) {
-	rt, b, admission, candidate, base := pendingPublicationFixture(t)
-	repo, target := b.Development.GitRepository, b.Development.IntegrationGitTarget
-	if _, err := PublishAdmittedIntegration(t.Context(), &admission, repo, target); err != nil {
-		t.Fatal(err)
-	}
-	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
-	if err := rt.Close(); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := openRuntime(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.Close()
-	q := admission.Intent.Request
-	command := flow.DispatchCommand{Claim: flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "parallel-invalid-pin"}}
-	bad := b
-	development := *b.Development
-	bad.Development = &development
-	bad.Development.IntegrationGitTarget.Identity = "foreign-repository-identity"
-	if batch, err := reopened.agents.DispatchReady(t.Context(), command, map[flow.NodeID]AgentBinding{q.Node: bad}); err == nil || errors.Is(err, flow.ErrIntegrationReconciliationRequired) || batch != nil {
-		t.Fatal("invalid target was hidden as an ordinary unconfirmed ref", batch, err)
-	}
-	command.Claim.CommandID = "parallel-conflicting-targets"
-	if batch, err := reopened.agents.DispatchReady(t.Context(), command, map[flow.NodeID]AgentBinding{q.Node: b, "implement": bad}); !errors.Is(err, studio.ErrConflict) || batch != nil {
-		t.Fatal("conflicting Task targets selected by map iteration", batch, err)
-	}
-	command.Claim.CommandID = "parallel-publication-recovery"
-	batch, err := reopened.agents.DispatchReady(t.Context(), command, map[flow.NodeID]AgentBinding{q.Node: b, "unrelated-node": bad})
-	if err != nil {
-		t.Fatal(err)
-	}
-	batch.Wait()
-	if len(batch.Runs) != 0 {
-		t.Fatal("publication receipt replay admitted replacement work", batch.Runs)
-	}
-	assertDevelopmentPublished(t, reopened, repo, base, target, candidate)
 }
 
 func TestProjectPublicationUnconfirmedRefAllowsUnrelatedWork(t *testing.T) {

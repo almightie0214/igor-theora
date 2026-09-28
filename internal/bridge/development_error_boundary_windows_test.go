@@ -18,9 +18,7 @@ func TestDevelopmentAdmissionFailureAfterSettledWorkspaceKeepsRecovery(t *testin
 	binding.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	binding.AdmissionError = errors.New("approved route missing")
 	q := developmentClaim(t, rt, "admission-failure", developmentResources(bundle, binding.Development.WorktreeRoot, repo, target.RepositoryRefKey))
-	_, err := withAgentClaimLease(context.Background(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, s *claimSettlement) (flow.SettleReceipt, error) {
-		return rt.agents.executeClaim(ctx, q, binding, s)
-	})
+	_, err := executeDevelopmentResult(context.Background(), rt, q, binding)
 	if err == nil {
 		t.Fatal("configuration error was lost")
 	}
