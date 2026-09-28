@@ -21,3 +21,11 @@ func TestFailedInvestigationExposesExactOutcomeForCompletionRecovery(t *testing.
 		t.Fatal("recovery rewrote failed result", detail, err)
 	}
 }
+
+func TestCompletionRunnerWaitsForMaestroInvestigationDecision(t *testing.T) {
+	r, c, _ := taskCompletionRestartFixture(t)
+	waiting, err := r.taskCompletionAwaitsInvestigation(t.Context(), c)
+	if err != nil || !waiting {
+		t.Fatal("completion recovery bypassed pending Maestro decision", waiting, err)
+	}
+}

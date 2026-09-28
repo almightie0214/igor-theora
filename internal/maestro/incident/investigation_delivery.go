@@ -76,6 +76,8 @@ func applyInvestigationObservation(o *Observation, r flow.InvestigationDecision)
 	switch r.Action {
 	case "continue_work":
 		o.State, o.NextOwner = "continuation_requested", "flow"
+	case "fresh_work":
+		o.State, o.NextOwner = "fresh_execution_requested", "flow"
 	case "user_decision":
 		o.State, o.NextOwner = "waiting_for_user", "operator"
 	case "observe":

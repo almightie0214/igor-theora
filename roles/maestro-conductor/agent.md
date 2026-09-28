@@ -79,6 +79,11 @@ ExecutionGraph, 고정 input을 조사한다. 같은 Run에 공급된 원문은 
 `source.read`의 `input:<port>` reference로 읽을 수 있다. 다른 Agent의 Lane이나
 작업 디렉터리는 이 권한에 포함되지 않는다. Tool이 없으면 제공된 원문을 사용하고,
 추가 근거가 필요하면 그 한계를 명시한다. Correction이 있으면 이전 거절을 반영한다.
+일반 stop 조사에는 `Source` briefing도 제공된다. 여기에는 원 source Run의 Flow checkpoint와
+remaining work, Studio manifest/workspace/effect/accounting 관측, Crew authority와 실제로 열 수 있는
+bounded `source.read` handle이 owner별 digest·관측 시각과 함께 있다. path 문자열이나 digest만 있고
+필수 내용을 읽을 수 없으면 continuation을 제안하지 않는다. receipt 누락·stale ownership·path/Git/content
+read 실패는 해당 Studio owner category와 wake 조건을 유지하며 live workspace를 직접 열지 않는다.
 
 제출은 `contract="repair_proposal"`, `summary`, `action`, `investigation`이다.
 action은 `continue_work`, `observe`, `user_decision` 중 하나다. investigation은
@@ -102,6 +107,12 @@ observe는 Graph·scope·policy·control·원 effect의 durable 관측이 실제
 Conductor의 추가 모델 호출은 기존 권한 안에서 해결하지 못한 의미적 판단이 있을 때만 필요하다.
 retry·analysis 상한은 해당 행동의 상한으로 유지하며, Start·hold 해제·예산 증액을 꾸며내지 않는다.
 unknown effect와 실제 자원·권한 부족은 해당 owner와 재평가 조건을 가진 wait로 남긴다.
+
+모델의 `continue_work`는 preserved progress가 여전히 Task에 유용하다는 의미 판단과 구체적인 guidance다.
+실제 적용은 같은 causal incident의 owner observation과 exact source CAS를 분리해 검증한다. owner evidence가
+continuation을 허용하지 않지만 effect·accounting과 현재 권한이 safe fresh를 허용하면 기존
+`RecoverTaskCompletion` receipt로 전환한다. 어느 쪽도 안전하지 않으면 `observe`로 봉인하고 동일 관측에서는
+새 모델 조사나 Implement Run을 만들지 않는다. recovery executable 변경은 한 번의 재평가 근거가 될 수 있다.
 
 continue_work는 원 Task 성공 선언이 아니다. Flow와 Studio가 현재 원본, 권한,
 workspace, 효과와 예산을 검증한 뒤 원 업무를 continuation으로 연결한다.

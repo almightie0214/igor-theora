@@ -30,6 +30,7 @@ type ExecutionRun struct {
 	SelectionFailures  []RunSelectionObservation
 	Loop               *ExecutionLoopObservation   `json:",omitempty"`
 	Budget             *ExecutionBudgetObservation `json:",omitempty"`
+	Source             *ExecutionEvidenceReference `json:",omitempty"`
 	Workspace          ExecutionWorkspaceObservation
 	workspace          string
 	scopeDigest        [32]byte
@@ -63,6 +64,46 @@ func (s *Store) QueryExecutionRuns(ctx context.Context, project string, nodeRuns
 		wanted[run] = true
 	}
 	return s.queryExecution(ctx, project, wanted, after, limit)
+}
+
+// QueryExecutionRunOwners reads only the manifest, loop and cumulative budget
+// facts needed by recovery polling. It omits the Project event page.
+func (s *Store) QueryExecutionRunOwners(ctx context.Context, project string, nodeRuns []string) (out []ExecutionRun, err error) {
+	if !validKey(project) || len(nodeRuns) == 0 {
+		return nil, errors.New("invalid execution run scope")
+	}
+	wanted := make(map[string]bool, len(nodeRuns))
+	for _, run := range nodeRuns {
+		if !validKey(run) {
+			return nil, errors.New("invalid execution run scope")
+		}
+		wanted[run] = true
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var queryErr error
+		out, queryErr = executionHistory(ctx, tx, project, wanted)
+		if queryErr != nil {
+			return queryErr
+		}
+		for i := range out {
+			if out[i].Loop, queryErr = executionLoopObservation(ctx, tx, out[i].ID); queryErr != nil {
+				return queryErr
+			}
+			if out[i].Loop != nil {
+				budget, budgetErr := executionRunBudget(ctx, tx, out[i].ID)
+				if budgetErr != nil {
+					return budgetErr
+				}
+				out[i].Budget = publicExecutionBudget(budget)
+			}
+		}
+		return nil
+	})
+	observed := time.Now().UTC()
+	for i := range out {
+		out[i].Workspace = executionWorkspaceIdentity(out[i], observed)
+	}
+	return out, err
 }
 
 func (s *Store) queryExecution(ctx context.Context, project string, wanted map[string]bool, after int64, limit int) (out ExecutionQuery, err error) {

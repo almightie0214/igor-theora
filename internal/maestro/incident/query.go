@@ -23,6 +23,8 @@ type Observation struct {
 	DecisionAction         flow.ConflictRepairAction `json:",omitempty"`
 	DecisionState          string                    `json:",omitempty"`
 	DecisionReason         string                    `json:",omitempty"`
+	Evidence               [32]byte                  `json:",omitzero"`
+	Current                bool                      `json:",omitempty"`
 }
 
 func (s *ConflictIncidents) QueryProject(ctx context.Context, project flow.ProjectKey) ([]Observation, error) {

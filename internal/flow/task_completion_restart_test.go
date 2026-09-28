@@ -85,6 +85,42 @@ func TestTaskCompletionRestartRetiresFailedInvestigationAndClaimsFresh(t *testin
 	assertFreshRestartProvenance(t, r, c, out, *claim.Request)
 }
 
+func TestPlanTaskCompletionRecoveryReturnsCurrentFlowCommand(t *testing.T) {
+	r, want, _ := taskCompletionRestartFixture(t)
+	got, err := r.PlanTaskCompletionRecovery(t.Context(), want.Project, want.Goal, want.Task)
+	if err != nil || got.Project != want.Project || got.Goal != want.Goal || got.Task != want.Task || got.SourceNode != want.SourceNode || got.SourceRun != want.SourceRun || got.ResultDigest != want.ResultDigest || got.PathReference != want.PathReference {
+		t.Fatal(got, err)
+	}
+	if got.OwnerEvidence != nil {
+		t.Fatal("planning minted owner evidence", got.OwnerEvidence)
+	}
+}
+
+func TestPlanInvestigationRecoveryReopensFreshLostResponse(t *testing.T) {
+	r, fixture, _ := taskCompletionRestartFixture(t)
+	command, err := r.PlanTaskCompletionRecovery(t.Context(), fixture.Project, fixture.Goal, fixture.Task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command.OwnerEvidence = fixture.OwnerEvidence
+	items, err := r.QueryInvestigations(t.Context(), command.Project)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	want, err := r.RecoverTaskCompletion(t.Context(), command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := r.PlanInvestigationTaskCompletionRecovery(t.Context(), items[0].Source)
+	if err != nil || rebuilt.CommandID != command.CommandID {
+		t.Fatal(rebuilt, command, err)
+	}
+	got, found, err := r.LookupTaskCompletionRecovery(t.Context(), rebuilt)
+	if err != nil || !found || !reflect.DeepEqual(got, want) {
+		t.Fatal(got, found, err)
+	}
+}
+
 func assertOriginalRestartProjection(t *testing.T, r Root, c TaskCompletionRecoveryCommand, analysis NodeID) {
 	t.Helper()
 	for node, want := range map[NodeID]NodeState{c.SourceNode: NodeParked, analysis: NodeFailed} {

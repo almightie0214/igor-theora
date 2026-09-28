@@ -5,6 +5,22 @@ import (
 	"time"
 )
 
+func TestInvestigationOwnerObservationSeparatesIncidentFromApplySource(t *testing.T) {
+	first := InvestigationSource{Incident: "incident", Run: "run-one", Reason: "runtime_source_missing", RemainingWork: "continue", EffectState: "settled", ResultDigest: [32]byte{1}, CheckpointDigest: [32]byte{2}}
+	second := first
+	second.Run, second.ResultDigest = "run-two", [32]byte{9}
+	firstOwner := investigationOwnerObservation([]InvestigationOwnerEvidence{investigationFlowOwnerEvidence(first)})
+	secondOwner := investigationOwnerObservation([]InvestigationOwnerEvidence{investigationFlowOwnerEvidence(second)})
+	if firstOwner != secondOwner {
+		t.Fatal("replacement Run changed semantic owner observation")
+	}
+	firstApply := commandDigest("apply-owner", []any{first.Run, first.ResultDigest, firstOwner})
+	secondApply := commandDigest("apply-owner", []any{second.Run, second.ResultDigest, secondOwner})
+	if firstApply == secondApply {
+		t.Fatal("exact apply source was not fenced")
+	}
+}
+
 func TestInvestigationNonResumingActionsAndObservationWake(t *testing.T) {
 	for _, action := range []string{"observe", "user_decision"} {
 		t.Run(action, func(t *testing.T) {

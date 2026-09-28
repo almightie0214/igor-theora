@@ -10,10 +10,10 @@ import (
 )
 
 type InvestigationCommand struct {
-	Project                                  ProjectKey
-	CommandID, Source, AnalysisRun, Artifact string
-	Digest                                   [32]byte
-	Conflict                                 *InvestigationConflictOwnerProof `json:"-"`
+	Project                                               ProjectKey
+	CommandID, Source, AnalysisRun, Artifact, Disposition string
+	Digest, OwnerObservation, ApplyObservation            [32]byte
+	Conflict                                              *InvestigationConflictOwnerProof `json:"-"`
 }
 
 // InvestigationConflictOwnerProof contains observations that Flow cannot derive
@@ -86,7 +86,7 @@ func (r Root) ApplyInvestigation(ctx context.Context, c InvestigationCommand) (o
 }
 
 func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan) (InvestigationDecision, error) {
-	out := InvestigationDecision{Action: action, Reason: p.Guidance, Artifact: c.Artifact, Observation: item.Observation}
+	out := InvestigationDecision{Action: action, Reason: p.Guidance, Artifact: c.Artifact, Observation: item.Observation, OwnerObservation: c.OwnerObservation}
 	if !supportedInvestigationAction(action) {
 		return out, ErrInvestigation
 	}
@@ -104,6 +104,50 @@ func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationComm
 	if err == nil && action == "continue_work" {
 		out.Resumed = true
 	}
+	return out, err
+}
+
+// RecordInvestigationRecovery seals an owner-validated fresh recovery or wait
+// against the same analysis command. It does not create work itself.
+func (r Root) RecordInvestigationRecovery(ctx context.Context, c InvestigationCommand, action, reason string, recovery TaskCompletionRecoveryReceipt) (out InvestigationDecision, err error) {
+	if r.store == nil {
+		return out, ErrRuntimeUnavailable
+	}
+	if err = validateCommandIdentity(c.Project, c.CommandID); err != nil || c.OwnerObservation == ([32]byte{}) || blank(reason) {
+		return out, ErrInvestigation
+	}
+	if action != "fresh_work" && action != "continue_work" && action != "observe" && action != "user_decision" {
+		return out, ErrInvestigation
+	}
+	if (action == "fresh_work" || action == "continue_work") && (recovery.SourceRun != c.Source || recovery.Reference == "") {
+		return out, ErrInvestigation
+	}
+	digest := commandDigest("investigation_apply", c)
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		found, e := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &out)
+		if e != nil || found {
+			return e
+		}
+		item, e := readInvestigation(ctx, tx, c.Project, c.Source)
+		if e != nil {
+			return e
+		}
+		if c.Artifact == "" {
+			if item.Analysis != nil {
+				return ErrInvestigation
+			}
+			if item.Decision != nil && (item.Decision.Action != "observe" || item.Decision.OwnerObservation != c.OwnerObservation || action == "observe") {
+				return ErrInvestigation
+			}
+		} else if !investigationCommandMatches(item, c) {
+			return ErrInvestigation
+		}
+		out = InvestigationDecision{Action: action, Reason: reason, Artifact: c.Artifact, Observation: item.Observation, OwnerObservation: c.OwnerObservation, Recovery: recovery.Reference, Resumed: action == "continue_work"}
+		if _, e = tx.ExecContext(ctx, `UPDATE flow_investigations SET decision=? WHERE project=? AND source=?`, canonicalJSON(out), c.Project, c.Source); e != nil {
+			return e
+		}
+		return persistCommand(ctx, tx, c.Project, c.CommandID, c.Source, c.Source, digest, out)
+	})
 	return out, err
 }
 
