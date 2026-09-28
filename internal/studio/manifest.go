@@ -70,8 +70,9 @@ type ExecutionScope struct {
 	ApprovalID  string
 }
 type AdmissionCommand struct {
-	fix         *FixAdmission   // Only AdmitFix may bind cross-Node accounting.
-	review      *ReviewerPacket // Only AdmitReviewer may construct this binding.
+	recovery    *WorkRecoveryAdmission // Only Studio seals recovery accounting.
+	fix         *FixAdmission          // Only AdmitFix seals assignment lineage.
+	review      *ReviewerPacket        // Only AdmitReviewer may construct this binding.
 	Lane        LaneRef
 	Origin      ExecutionOrigin
 	Crew        CrewMaterial
@@ -81,8 +82,9 @@ type AdmissionCommand struct {
 	current     func(context.Context, *sql.Tx) error
 }
 type AdmissionSnapshot struct {
-	Fix         *FixAdmission   `json:",omitempty"`
-	Review      *ReviewerPacket `json:",omitempty"`
+	Recovery    *WorkRecoveryAdmission `json:",omitempty"`
+	Fix         *FixAdmission          `json:",omitempty"`
+	Review      *ReviewerPacket        `json:",omitempty"`
 	Lane        LaneRef
 	Origin      ExecutionOrigin
 	Crew        json.RawMessage
@@ -99,7 +101,7 @@ type RunManifest struct {
 }
 
 func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
-	a := AdmissionSnapshot{Fix: c.fix, Review: c.review, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
+	a := AdmissionSnapshot{Recovery: c.recovery, Fix: c.fix, Review: c.review, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
 	if a.Origin.Kind != OriginNodeRun || a.Origin.NodeRun == nil || a.Origin.Room != nil {
 		return a, errors.New("unsupported execution origin")
 	}
@@ -145,6 +147,9 @@ func validateBudget(b BudgetSnapshot) error {
 // Claim takeover preserves admission and resolves its unique NodeRun identity.
 // No Flow store is read or written.
 func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest, err error) {
+	if err := requireRecoveryAdmission(c); err != nil {
+		return out, err
+	}
 	if err := requireFixAdmission(c); err != nil {
 		return out, err
 	}

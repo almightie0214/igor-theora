@@ -85,6 +85,26 @@ type InvestigationWait struct {
 	ResumeSupported                             bool
 }
 
+// Exhaustion limits new diagnostic work, not the original completion intent.
+// Count the same current graph Nodes as registerInvestigation; do not refill it.
+func investigationAnalysisLimitReached(ctx context.Context, tx *sql.Tx, source InvestigationSource) (bool, error) {
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: source.Project, Goal: source.Goal}, 1)
+	if err != nil {
+		return false, err
+	}
+	graph := lineageTask(snapshot.Bundle, source.Task).Graph
+	if graph.Development == nil || graph.Development.ConflictAnalysis == nil {
+		return false, nil
+	}
+	var count uint32
+	for _, node := range graph.Nodes {
+		if node.Investigation != nil {
+			count++
+		}
+	}
+	return count >= graph.Development.ConflictAnalysis.MaxAnalyses, nil
+}
+
 func refreshInvestigationObservation(ctx context.Context, tx *sql.Tx, out *InvestigationQuery) error {
 	current, allowed, err := investigationObservation(ctx, tx, out.Source)
 	if err != nil {
@@ -111,6 +131,7 @@ func readInvestigationWait(ctx context.Context, tx *sql.Tx, out *InvestigationQu
 	if err = json.Unmarshal(raw, &c); err != nil {
 		return err
 	}
+	out.Run = run
 	if c.Reason == "invalid_investigation_proposal" && resumable(c, "") {
 		out.RedesignRun = run
 		return nil

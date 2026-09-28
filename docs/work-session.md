@@ -10,6 +10,14 @@ Flow.AssignWorkAgent는 active claim을 인증하고 Graph/Node별 Agent·Role�
 기존 업무에는 Crew의 새 선택 결과를 덮어쓰지 않는다. 반환한 Agent는 Crew에서 다시
 resolve하며 Reviewer/구현자의 동일 Task 중복 배정은 거부한다.
 
+Flow가 발급한 `FreshRecovery`는 원본부터 현재 source까지의 Node·Run 목록과 복구 결정을 묶는다.
+목록은 평평한 `Sources`이며 중간 fresh 실행이 manifest 이전에 실패해도 원 account와 그
+중간 호출 근거를 잃지 않는다. Flow가 각 Node의 실제 Run 집합을 다시 대조한다.
+Studio `AdmitFreshWork`는 새 workspace를 사용하면서 원 누적 account를 비공개 admission
+seal로 승계한다. 일반 `Admit`은 봉인 없는 recovery를 거절한다. 후속 continuation도 같은
+account를 유지한다. 원 workspace·Lane·checkpoint를 재사용하는 `WorkSession`과 이
+accounting 승계는 별개이며, 상세 선택 규칙은 [완료 의도 계약](execution-recovery-contract.md#task-완료-의도와-단일-start)을 따른다.
+
 Flow.WorkRequirement는 업무 identity, Task/Execution Graph identity·revision·digest,
 executor와 stage/Role/output 요구, 원 입력 binding·payload·digest·sources, 기존 배정과
 source Run, continuation/replaced Run 순서·checkpoint·remaining work·budget reference를

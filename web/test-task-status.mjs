@@ -1,5 +1,20 @@
 import assert from 'node:assert/strict';
-import { taskStatus, runStatus, taskProgress } from './task-graph-model.js';
+import { taskStatus, runStatus, taskProgress, taskExecutionShape } from './task-graph-model.js';
+
+const shapeOwner = { Shape: { Selected: true, Active: false, Completed: false, Reason: 'completion_source_required', Owner: 'maestro' } };
+assert.deepEqual(taskExecutionShape(shapeOwner, 'current').state, 'pending');
+assert.equal(taskExecutionShape(shapeOwner, 'current').selected, true);
+assert.doesNotMatch(taskExecutionShape(shapeOwner, 'current').summary, /실패|중단|재시도|조사/);
+assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Active: true } }, 'current').state, 'active');
+assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Completed: true } }, 'current').state, 'succeeded');
+assert.equal(taskExecutionShape(shapeOwner, 'stale').selected, false);
+assert.equal(taskExecutionShape(shapeOwner, 'stale').state, 'unknown');
+assert.match(taskExecutionShape(shapeOwner, 'stale').summary, /stale/);
+assert.match(taskExecutionShape(undefined, 'error').summary, /확인 불가/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, DetailsStatus: 'unavailable' } }, 'current').summary, /상세 미확인/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'execution_held' } }, 'current').summary, /정지/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'execution_paused' } }, 'current').summary, /일시정지/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'authority_required', WakeCondition: 'approved authority changes' } }, 'current').text, /authority_required.*approved authority changes/);
 
 const goal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 } }, Tasks: { t: 'parked' } };
 const projection = (interruptions = [], state = 'parked') => ({
@@ -27,6 +42,9 @@ accountStopped.Briefings[0].AccountBlockers = [
   {Name:'공용',Reference:'account-b',Reason:'settlement_confirmation_required',NextAction:'confirm_account_settlement'},
 ];
 assert.match(taskStatus(goal, 't', accountStopped).text, /공용 \(account-a\).*capacity 점유.*공용 \(account-b\).*정산 확인 필요/);
+accountStopped.Briefings[0].AccountBlockers = [{Name:'계정',Reference:'account-c',Reason:'quota_observation_required',NextAction:'refresh_account_quota'}];
+assert.match(taskStatus(goal, 't', accountStopped).text, /quota 조회 필요/);
+assert.doesNotMatch(taskStatus(goal, 't', accountStopped).text, /quota 소진/);
 const accountDetailsUnavailable = projection([interruption('cancelled', '중단한 작업', '보존된 작업이 있습니다.', 'accounts')]);
 accountDetailsUnavailable.Briefings[0].AccountDetails = 'query_failed';
 assert.match(taskStatus(goal, 't', accountDetailsUnavailable).text, /보존된 작업.*계정 차단 상세 query_failed/);

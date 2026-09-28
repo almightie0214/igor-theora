@@ -169,7 +169,7 @@ export function mountShell(root) {
       ])
         root.querySelector(selector).textContent = project || "미지정";
     },
-    setOverview(snapshot) { renderOverview(root, snapshot); },
+    setOverview(snapshot, states) { renderOverview(root, snapshot, states); },
     setFreshness(state, reason = "") {
       const labels = {
         disconnected: "데이터 미연결",
@@ -187,16 +187,15 @@ export function mountShell(root) {
   };
 }
 
-function renderOverview(root, snapshot) {
+function renderOverview(root, snapshot, states = []) {
   const goals = snapshot?.Goals || [];
-  const states = goals.flatMap((goal) =>
-    goal.Bundle.Tasks.map((task) => goal.Tasks[task.ID]),
-  );
-  const completed = states.filter((state) => state === "succeeded").length;
-  const running = states.filter((state) => state === "active").length;
+  const total = goals.reduce((count, goal) => count + goal.Bundle.Tasks.length, 0);
+  const current = states.length === total && !states.includes('unknown');
+  const completed = current ? states.filter((state) => state === "succeeded").length : '—';
+  const running = current ? states.filter((state) => state === "active").length : '—';
   for (const [key, count] of [
     ["goal", goals.length],
-    ["task", states.length],
+    ["task", total],
     ["running", running],
     ["completed", completed],
   ])
@@ -204,14 +203,15 @@ function renderOverview(root, snapshot) {
       ? String(count)
       : "—";
   root.querySelector('[data-nav-count="work"]').textContent = snapshot
-    ? String(states.length)
+    ? String(total)
     : "";
   root.querySelector("[data-progress-label]").textContent = snapshot
-    ? `전체 ${states.length}개 · 진행 중 ${running}개 · 완료 ${completed}개`
+    ? `전체 ${total}개 · 실행 중 ${running}개 · 완료 ${completed}개`
     : "작업 조회 전";
   root.querySelector(".head-metrics").setAttribute("aria-label", snapshot
-    ? `프로젝트 작업 요약 · 전체 ${states.length}개 · 진행 중 ${running}개 · 완료 ${completed}개`
+    ? `프로젝트 작업 요약 · 전체 ${total}개 · 실행 중 ${running}개 · 완료 ${completed}개`
     : "프로젝트 작업 요약");
-  root.querySelector("[data-progress]").max = Math.max(1, states.length);
-  root.querySelector("[data-progress]").value = completed;
+  root.querySelector("[data-progress]").max = Math.max(1, total);
+  if (current) root.querySelector("[data-progress]").value = completed;
+  else root.querySelector("[data-progress]").removeAttribute('value');
 }

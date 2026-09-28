@@ -145,6 +145,12 @@ Goal failure
 
 작은 provider 장애가 상위 lifecycle 전체를 즉시 terminalize하지 않는다.
 
+선택한 미완료 Task의 실행 의도는 개별 Run·investigation 실패 뒤에도 유지된다.
+Flow는 [Task 완료 의도](execution-recovery-contract.md#task-완료-의도와-단일-start)에 따라
+검증된 continuation 또는 같은 Task의 fresh 개발 경로를 설치한다. 이전 Graph의 실패가
+새 projection에서 정확히 대체된 작업의 완료를 막지는 않지만, 무관한 실패 선행 조건을
+무시하지 않는다. 현재 Graph의 내부 실패 상태와 Task 완료 의도의 포기를 구분한다.
+
 ## Artifact
 
 NodeRun output은 mutable workspace의 “현재 상태”가 아니라 immutable Artifact로 고정한다.

@@ -88,14 +88,17 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 			return err
 		}
 	}
-	if len(requests) == 0 {
-		return nil
-	}
 	a, err := s.Account(ctx, AccountID(candidate.Account))
-	if err != nil || s.quotaAvailable(ctx, a, time.Now()) != nil {
-		return selectionFailure(ErrAccountUnavailable, "quota_unavailable")
+	if err != nil {
+		return err
 	}
-	return nil
+	// Keep the authorization-to-send boundary free of remote observation I/O.
+	// Only an actual failed call in this run can require a quota check.
+	reason, err := s.quotaStatus(ctx, c.Run, a.Spec.QuotaGroup, time.Now())
+	if err != nil || reason == "" {
+		return err
+	}
+	return selectionFailure(ErrAccountUnavailable, reason)
 }
 
 func failureAdmissions(rows *sql.Rows, c SelectionCommand, candidate SelectionRoute, credential, project, run string) ([]FailureAdmission, error) {

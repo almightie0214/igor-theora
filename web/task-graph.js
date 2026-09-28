@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { taskIdentity, graphLayout, predecessorTasks, taskStatus, lifecycleLabel, taskProgress } from './task-graph-model.js';
+import { taskIdentity, graphLayout, predecessorTasks, taskStatus, taskExecutionShape, taskProgress } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
 import { icon } from './lucide.js';
@@ -20,7 +20,7 @@ let canvasIdentity = 0;
 
 // Shares Task identities between list and Graph. Navigation reads owner state;
 // opening a Task never publishes, previews or approves execution.
-export function taskGraphView(shell, root, queryEvidence, mountScope = () => {}) {
+export function taskGraphView(shell, root, queryEvidence, mountScope = () => {}, queryControl = () => ({})) {
   let disposeDetail = () => {};
   let detailIdentity;
   let expandedGoal;
@@ -40,6 +40,10 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
 		return taskStatus(goal, task, observation);
   };
   const requests = new Map();
+  const executionShape = (goal, task) => {
+    const { owner, freshness } = queryControl({ kind: 'task', goal: goal.Bundle.ID, task });
+    return taskExecutionShape(owner, freshness);
+  };
   async function observe(route, body) {
     if (route !== '/api/execution/query') return queryEvidence(route, body);
     const request = (requests.get(body.Goal) || 0) + 1;
@@ -64,21 +68,31 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
     for (const label of [...viewNodes('[data-task-status]'), ...shell.slot('detail').querySelectorAll('[data-task-status]')]) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === label.dataset.goal);
       if (goal) {
+        const node = label.closest('[data-task]');
+        if (node) { paintTask(node, goal, label.dataset.taskStatus); continue; }
         const value = status(goal, label.dataset.taskStatus);
-        label.textContent = label.closest('.task-row') ? lifecycleLabel(value.state) : label.dataset.compactStatus !== undefined ? value.summary : value.text;
+        label.textContent = label.dataset.compactStatus !== undefined ? value.summary : value.text;
         label.title = value.text;
         label.setAttribute('aria-label', value.text);
-        const node = label.closest('[data-task]');
-        if (node) {
-          node.dataset.state = value.state || 'unknown';
-          node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
-          if (node.classList.contains('task-row')) node.querySelector('.task-row-state').title = value.text;
-        }
       }
     }
     for (const row of viewNodes('.task-row')) paintProgress(row);
     paintEdges();
     if (active) paintRecovery();
+  }
+  function paintTask(node, goal, task) {
+    const value = executionShape(goal, task);
+    node.dataset.state = value.state;
+    node.dataset.executionSelected = String(value.selected);
+    node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
+    const label = node.querySelector('[data-task-status]');
+    label.textContent = value.summary;
+    label.title = value.text;
+    label.setAttribute('aria-label', value.text);
+    const selected = node.querySelector('[data-execution-range]');
+    selected.hidden = !value.selected;
+    selected.title = value.text;
+    if (node.classList.contains('task-row')) node.querySelector('.task-row-state').title = value.text;
   }
   function paintProgress(row) {
     const goal = snapshot?.Goals.find(g => g.Bundle.ID === row.dataset.goal);
@@ -148,10 +162,9 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
     for (const canvas of viewNodes('[data-task-canvas]')) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === canvas.dataset.goal);
       if (!goal) continue;
-      const predecessors = goal.Bundle.ID === active?.goal ? predecessorTasks(goal.Bundle, active?.task) : new Set();
       for (const line of canvas.querySelectorAll('.task-edge')) {
-        line.dataset.completed = String(status(goal, line.dataset.from).state === 'succeeded' && status(goal, line.dataset.to).state === 'succeeded');
-        line.dataset.selectedPath = String(predecessors.has(line.dataset.from) && (predecessors.has(line.dataset.to) || line.dataset.to === active?.task));
+        line.dataset.completed = String(executionShape(goal, line.dataset.from).state === 'succeeded' && executionShape(goal, line.dataset.to).state === 'succeeded');
+        line.dataset.selectedPath = String(executionShape(goal, line.dataset.from).selected && executionShape(goal, line.dataset.to).selected);
       }
     }
   }
@@ -196,17 +209,16 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
     (row || node).addEventListener('click', event => {
       if (!event.target.closest('button, a, input, select, textarea')) node.querySelector('[data-task-detail]').click();
     });
-    const value = status(goal, task.ID);
-    node.dataset.state = value.state || 'unknown';
-    node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
-    if (node.classList.contains('task-row')) node.querySelector('.task-row-state').title = value.text;
+    const range = element('span', undefined, 'task-execution-range');
+    range.dataset.executionRange = '';
+    range.innerHTML = icon('target');
+    range.append(document.createTextNode('실행 범위'));
+    (node.querySelector('.task-row-hint') || node.querySelector('.task-body')).append(range);
     const stateText = node.querySelector('[data-task-status]');
     stateText.dataset.taskStatus = task.ID;
     stateText.dataset.goal = goal.Bundle.ID;
     stateText.dataset.compactStatus = '';
-    stateText.textContent = node.classList.contains('task-row') ? lifecycleLabel(value.state) : value.summary;
-    stateText.title = value.text;
-    stateText.setAttribute('aria-label', value.text);
+    paintTask(node, goal, task.ID);
     paintProgress(node);
     for (const body of node.querySelectorAll('[data-task-detail]')) {
       body.addEventListener('keydown', event => {
@@ -288,7 +300,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
   }
 
   return {
-    button, graph, bindTask, updateSelection, status,
+    button, graph, bindTask, updateSelection, status, paintStatuses,
     refresh() { return refreshStatuses(snapshot); },
     restore(project) {
       recovery = recoveryStore('graph-selection',project);

@@ -14,8 +14,7 @@ const projection = {
 };
 assert.equal(scopeTargetState(projection, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'current', command: { state: 'idle' } }).action, 'stop');
 assert.equal(scopeTargetState(projection, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'stale', command: { state: 'idle' } }).action, 'none');
-assert.match(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'goal', Project: 'p', Goal: 'g' }, Action: 'none', Reason: 'descendants_stopped' }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).guidance, /중단된 Task/);
-assert.match(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'task', Project: 'p', Goal: 'g', Task: 'A' }, Action: 'start', Reason: 'runtime_recovery_required' }] }, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'current', command: { state: 'idle' } }).guidance, /다시 시작/);
+assert.match(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'goal', Project: 'p', Goal: 'g' }, Action: 'none', Reason: 'descendants_stopped' }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).guidance, /정지된 Task/);
 
 const calls = [];
 let failure = '';

@@ -53,6 +53,39 @@ process 재기동은 의미적 해결이나 Tool 종료의 증명이 아니다.
 
 ## 3. 공통 의미 계약
 
+### Task 완료 의도와 단일 Start
+
+Project·Goal·Task의 Start는 선택한 미완료 membership의 완료 의도를 저장한다.
+Flow는 scope·hold·Task intent·Graph와 source 결과에 연결한 Task별 active/wait/recovery
+경로를 같은 command receipt에 보존한다. receipt 재전송은 원 판정을 반환하며, 이후의
+현재 관측은 원 receipt와 구분한다. source가 없다는 이유로 accepted 경로를 비워 두지 않는다.
+
+Maestro는 보존된 완료 의도에 대해 owner 근거를 조합한 명령을 봉인·전달한다. Flow의
+`RecoverTaskCompletion`이 검증된 continuation을 우선 선택한다. 재사용할 수 없고 source의
+effect·accounting이 안전하면 같은 Task에 fresh 개발 실행을 설치한다. 새 Implement와
+Finalize/Prepare/Gate/Review/Publish는 원 Task 입력과 현재 승인 권한을 사용한다. semantic
+Review/Fix round와 이미 사용한 retry allowance는 유지한다. 안전하게 대체할 수 없는 stage,
+이미 수락된 산출물이나 publication은 해당 owner의 기존 복구·정산 경로에 남긴다.
+
+교체는 새 Graph revision에서 exact source·미사용 descendants·그 source를 막는 실패한
+조사만 retire한다. continuation은 원 source Node를 유지하며 정산된 조사의 success 의존성을
+terminal 의존성으로 바꾼다. 실제 선행 조건, active sibling과 accepted consumer는 보호한다.
+과거 Graph·Run·result·receipt를 성공 처리하거나 덮어쓰지 않는다.
+이전 재개로 source가 이미 pending이어도 최신 suspended Run과 정확히 일치하는 재개 receipt가
+있으면 같은 복구 판정을 적용하며, 이어 실행은 그 receipt의 기존 budget reference를 유지한다.
+
+Studio의 `FreshRecovery`는 workspace 승계와 별개인 누적 accounting 근거다. 원 Node의
+전체 Run과 fresh 실행의 중간 source를 평평한 목록으로 확인한다. 이전 admission, account
+head와 미정산 호출을 대조하며 caller의 임의 account ID를
+받지 않는다. manifest 부재나 owner 조회 실패를 사용량 0으로 해석하지 않는다. Start와 새
+Node identity는 예산 승인·충전이 아니다. unknown effect는 충돌하는 새 효과만 막는다.
+
+일반 retry·investigation 소진은 완료 의도를 없애지 않는다. Maestro는 같은 명령의 응답
+유실을 복구하고 owner 관측 변화에 따라 재평가한다. polling이나 복구가 만든 revision만으로
+새 시도를 반복하지 않는다. explicit stop·pause·cancellation·supersede는 계속 적용하며,
+새 권한·credential·destructive action·되돌릴 수 없는 제품 결정만 사용자 판단으로 남긴다.
+실제 질문·답변 surface는 별도 범위다.
+
 ### 3.1 원본, checkpoint와 briefing
 
 Flow의 목표·완료 조건·exact input·accepted Artifact·claim/Graph/remaining work, Crew의

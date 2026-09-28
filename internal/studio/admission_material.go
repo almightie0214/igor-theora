@@ -13,8 +13,9 @@ import (
 // fields explicitly and preserves fixed graph/input/policy JSON bytes without
 // either lifecycle owner importing the other.
 type NodeRunRequest struct {
-	Material        *TaskMaterial   `json:",omitempty"`
-	InputProjection json.RawMessage `json:",omitempty"`
+	FreshRecovery   *WorkRecoveryBinding `json:",omitempty"`
+	Material        *TaskMaterial        `json:",omitempty"`
+	InputProjection json.RawMessage      `json:",omitempty"`
 	Project         string
 	Goal            string
 	Task            string
@@ -53,11 +54,22 @@ func CaptureNodeRunRequest(request NodeRunRequest) (NodeRunRequest, error) {
 	request.ExecutionPolicy = bytes.Clone(request.ExecutionPolicy)
 	request.ReplacedRuns = slices.Clone(request.ReplacedRuns)
 	request.Checkpoint = bytes.Clone(request.Checkpoint)
+	if request.FreshRecovery != nil {
+		binding := *request.FreshRecovery
+		binding.Sources = slices.Clone(binding.Sources)
+		for i := range binding.Sources {
+			binding.Sources[i].Runs = slices.Clone(binding.Sources[i].Runs)
+		}
+		request.FreshRecovery = &binding
+	}
 	request.Material = cloneTaskMaterial(request.Material)
 	return request, nil
 }
 
 func validateCapturedNodeRunRequest(request *NodeRunRequest) error {
+	if request.FreshRecovery != nil && validateFreshRecoveryRequest(request) != nil {
+		return ErrConflict
+	}
 	if !validCapturedNodeRunIdentities(request) {
 		return ErrConflict
 	}

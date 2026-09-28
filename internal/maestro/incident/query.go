@@ -11,6 +11,8 @@ import (
 // Observation is presentation evidence, not supervisor health or repair authority.
 // Commands/claim tokens remain in the private durable incident record.
 type Observation struct {
+	Kind                   string `json:",omitempty"`
+	WakeCondition          string `json:",omitempty"`
 	AnalysisRun, NextOwner string
 	Identity               string
 	Source                 string
@@ -29,7 +31,15 @@ func (s *ConflictIncidents) QueryProject(ctx context.Context, project flow.Proje
 	}
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	return s.queryInvestigationObservations(ctx, project)
+	out, err := s.queryInvestigationObservations(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	completion, err := s.queryTaskCompletionObservations(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, completion...), nil
 }
 
 func (s *ConflictIncidents) queryInvestigationObservations(ctx context.Context, project flow.ProjectKey) ([]Observation, error) {

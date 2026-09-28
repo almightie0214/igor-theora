@@ -194,6 +194,13 @@ Node를 park
 
 종료된 NodeRun 기록은 다시 running으로 바꾸지 않는다. 후속 NodeRun과 Agent Run의 identity 및 이전 checkpoint 연결은 Flow/Studio 계약을 따른다. Room 요청 출처의 budget exhaustion은 Studio가 요청 상태와 checkpoint로 보존한다. 어느 출처든 소진된 budget은 새 승인 없이 자동 충전하지 않는다.
 
+Task 완료를 위한 fresh 실행도 이 원칙을 따른다. Studio는 Flow가 봉인한 원 Node의 전체
+Run lineage에서 cumulative account를 확인하며 workspace가 바뀌어도 사용량·승인·미정산
+meter를 유지한다. Start, 새 Node 또는 다른 budget reference만으로 한도를 높이지 않는다.
+원 실행에 account나 미계량 호출이 없음을 owner가 확인한 경우에만 빈 account를 만든다.
+조회 불가·손상·소진은 [owner 대기](execution-recovery-contract.md#task-완료-의도와-단일-start)이며
+새 실행을 허용하기 위해 정산 상태를 보정하지 않는다.
+
 예산 소진 시 Tool을 강제로 제거하고 미완성 상태에서 best-effort final answer만 작성하게 하는 것을 기본 동작으로 사용하지 않는다.
 
 ## 9. Role과 실행 정책
@@ -307,6 +314,10 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 누락된 계량 차원이나 checkpoint 출처를 구형 자료에서 추정하여
 복원하지 않는다. 현재 형식에 맞지 않는 lineage는 변환 없이 거부한다. Admission replay는
 원본 bytes와 정확히 일치해야 하며 누락 필드를 보정하는 호환 경로가 없다.
+
+실행 이력 조회는 현재 account head의 실시간 누적 예산과 과거 Run의 종료 시점 예산을 구분한다.
+후속 Run으로 head가 이동하면 과거 Run은 봉인된 `LoopResult.Budget`을 표시한다.
+계정이나 종료 예산 근거가 없거나 identity가 다르면 조회 오류로 남기며 사용량을 0으로 채우거나 이력을 다시 쓰지 않는다.
 
 현재 Codex 실행은 common invocation의 실제 usage만 기록한다. 누락 차원, private context,
 비용과 미정산 효과의 불확실성을 로컬 estimate로 채우지 않는다. 입력 여유분은 Studio가 관측 창에서 계산하는 시스템 정책이며 checkpoint 크기나 원격 출력 상한이 아니다. Strict token/cost

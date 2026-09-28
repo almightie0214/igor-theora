@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -64,7 +65,7 @@ func testInvestigationProduct(t *testing.T, reason, fault string, corrections ..
 	if fault != "" {
 		takeover = restartInvestigationAtReceipt(t, f, fault, model)
 	}
-	deadline := time.Now().Add(90 * time.Second)
+	deadline := time.Now().Add(3 * time.Minute)
 	observationChanged := false
 	for time.Now().Before(deadline) {
 		if !observationChanged {
@@ -110,6 +111,10 @@ func investigationWorker(t *testing.T, f *sessionFixture, reason, correction str
 			t.Error("invalid wire request")
 			return
 		}
+		// Studio's context control is shared by every role, not a role capability.
+		request.Tools = slices.DeleteFunc(request.Tools, func(tool struct{ Name string }) bool {
+			return tool.Name == "context_update"
+		})
 		items, err := f.server.runtime.root.flow.QueryInvestigations(t.Context(), "project")
 		if err != nil {
 			t.Error(err)

@@ -163,10 +163,6 @@ func (s *Store) admitCatalog(ctx context.Context, r CatalogRequest, now time.Tim
 	return CatalogRoute{}, ErrUnavailable
 }
 
-func freshObservation(observed, now time.Time) bool {
-	return !observed.IsZero() && !now.Before(observed) && now.Sub(observed) <= 15*time.Minute
-}
-
 func freshCatalogObservation(observed, now time.Time) bool {
 	return !observed.IsZero() && !now.Before(observed) && now.Sub(observed) <= catalogMaxAge
 }

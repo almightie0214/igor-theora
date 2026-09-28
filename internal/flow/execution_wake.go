@@ -196,7 +196,8 @@ func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKe
  JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id AND n.state='parked'
  WHERE e.project=? AND json_extract(e.evidence,'$.Kind')='execution_start'
  AND r.id=(SELECT x.id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.node_id=r.node_id ORDER BY x.graph_revision DESC,x.ordinal DESC LIMIT 1)
- AND EXISTS(SELECT 1 FROM json_each(e.evidence,'$.Sources') s WHERE json_extract(s.value,'$.Run')=r.id)
+ AND (EXISTS(SELECT 1 FROM json_each(e.evidence,'$.Sources') s WHERE json_extract(s.value,'$.Run')=r.id)
+ OR EXISTS(SELECT 1 FROM json_each(e.evidence,'$.Paths') p,json_each(p.value,'$.Sources') s WHERE json_extract(s.value,'$.Run')=r.id))
  ORDER BY e.sequence DESC LIMIT 1`, run, project).Scan(&raw, &digest)
 	if err != nil {
 		return ExecutionStartReceipt{}, err
@@ -240,11 +241,20 @@ func decodeExecutionStartSource(raw, digest []byte, project ProjectKey, run stri
 	if json.Unmarshal(raw, &out) != nil || out.Kind != "execution_start" || out.Target.Project != project {
 		return ExecutionStartReceipt{}, ErrInvalidResult
 	}
-	index := slices.IndexFunc(out.Sources, func(source ExecutionStartSource) bool { return source.Run == run })
-	if index < 0 || !equalDigest(digest, out.Sources[index].ResultDigest) {
+	if !executionStartBindsSource(out, run, digest) {
 		return ExecutionStartReceipt{}, sql.ErrNoRows
 	}
 	return out, nil
+}
+
+func executionStartBindsSource(start ExecutionStartReceipt, run string, digest []byte) bool {
+	sources := slices.Clone(start.Sources)
+	for _, path := range start.Paths {
+		sources = append(sources, path.Sources...)
+	}
+	return slices.ContainsFunc(sources, func(source ExecutionStartSource) bool {
+		return source.Run == run && equalDigest(digest, source.ResultDigest)
+	})
 }
 
 // This is a current workflow-change guard, not a claim or resource release.

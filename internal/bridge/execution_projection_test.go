@@ -350,10 +350,12 @@ func TestAccountSelectionBlockersKeepEachAccountAndAction(t *testing.T) {
 		{AccountName: "shared", AccountRef: "account-a", Reason: "capacity_wait"},
 		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
 		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
+		{AccountName: "observed", AccountRef: "account-c", Reason: "quota_observation_required"},
 	})
 	want := []BriefingAccountBlocker{
 		{Name: "shared", Reference: "account-a", Reason: "capacity_wait", NextAction: "review_account_capacity"},
 		{Name: "shared", Reference: "account-b", Reason: "settlement_confirmation_required", NextAction: "confirm_account_settlement"},
+		{Name: "observed", Reference: "account-c", Reason: "quota_observation_required", NextAction: "refresh_account_quota"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal(got)

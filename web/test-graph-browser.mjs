@@ -15,6 +15,9 @@ export async function testGraphBrowser(evaluate, command, scratch) {
     window.savedFetch = fetch;
     window.fetch = async (route, options) => {
       graphCalls.push(route);
+      if (route === '/api/execution/control/query') return {ok:true,json:async()=>({Project:'p',Pause:{Project:'p'},Targets:['a','b','c','d'].map(Task=>({
+        Target:{Kind:'task',Project:'p',Goal:'g',Task},Action:'stop',Intent:{State:'started'},Shape:{Selected:Task!=='c',Active:Task==='c',Completed:Task==='a',Owner:'flow',Reason:'scheduler_admission',DetailsStatus:'ok'}
+      }))})};
       if (route === '/api/execution/query') return { ok: true, json: async () => ({ Flow: { Status: 'ok', Data: {
         Runtime: { Snapshot: { Bundle: graphBundle }, Tasks: { a: 'succeeded', b: 'parked', c: 'active', d: 'pending' },
           Frontier: { Nodes: { 'b-implement': { Task: 'b', Reasons: [{ Code: 'budget_exhausted' }] } } }, Nodes: {} },
@@ -45,7 +48,8 @@ export async function testGraphBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelectorAll("foreignObject [data-task]").length'), 4, 'internal Nodes are not Task graph nodes');
   assert.equal(await evaluate('document.querySelectorAll("[data-endpoint-check], [data-endpoints], [data-relation]").length'), 0, 'navigation has no endpoint draft controls or relations');
   assert.equal(await evaluate('document.querySelector(".scope-bar")'), null, 'large scope panel is absent');
-  await wait('document.querySelector("[data-task=b]").textContent.includes("예산 소진")');
+  await wait('document.querySelector("[data-task=b]").textContent.includes("대기")');
+  assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.executionSelected'), 'true');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").textContent'), /parked|실패/);
   await evaluate('document.querySelector("[data-zoom-fit]").click()');
   const paddingHit = await evaluate(`(() => {const card=document.querySelector('[data-task=d]'),r=card.getBoundingClientRect(),points=[[r.right-5,r.bottom-5],[r.left+5,r.bottom-5],[r.right-5,r.top+5]];for(const [x,y] of points){const target=document.elementFromPoint(x,y);if(target?.closest('[data-task=d]')===card&&!target.closest('button, a, input, select, textarea'))return {x,y};}return null;})()`);
@@ -58,7 +62,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.selectedTask'), 'true');
   assert.equal(await evaluate('document.querySelector("[data-task=a]").dataset.taskPredecessor'), 'true');
   assert.equal(await evaluate('document.querySelector("[data-task=c]").dataset.taskPredecessor'), 'false');
-  assert.equal(await evaluate('document.querySelectorAll(".task-edge[data-selected-path=true]").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll(".task-edge[data-selected-path=true]").length'), 2, 'detail click preserves accepted execution range');
   await wait('document.querySelector("[data-specification]") !== null');
   assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
   assert.equal(await evaluate('document.querySelector(".graph-legend")'), null);

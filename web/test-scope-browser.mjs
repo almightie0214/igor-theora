@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
-export async function testScopeBrowser(evaluate, command) {
+export async function testScopeBrowser(evaluate, command, scratch) {
   const waitFor = async expression => {
     for (let i = 0; i < 100; i++) {
       if (await evaluate(expression)) return;
@@ -15,13 +17,19 @@ export async function testScopeBrowser(evaluate, command) {
     mountTasks(mountShell(document.querySelector('#app')));
     window.scopeCalls = []; window.scopeFailure = ''; window.scopeTaskFailure = false; window.scopeQueryGate = null;
     window.pauseRevision = 0; window.paused = false; window.generations = { project: 0, goal: 0, task: 0 };
-    window.actions = { project: 'start', goal: 'start', A: 'start', B: 'start' };
+    window.actions = { project: 'start', goal: 'start', A: 'stop', B: 'stop', C: 'none' };
+    window.scopeShapes = {
+      A: {Selected:true,Active:true,Completed:false,Owner:'flow',Reason:'execution_active',DetailsStatus:'ok'},
+      B: {Selected:true,Active:false,Completed:false,Owner:'flow',Reason:'waiting_dependency',DetailsStatus:'ok'},
+      C: {Selected:false,Active:false,Completed:true,Owner:'flow',Reason:'completed',DetailsStatus:'ok'},
+    };
+    window.scopeObservationFailure = false;
     const graph = { ID: 'graph', Revision: 1 };
     const bundle = { Project: 'project', ID: 'goal', Key: 'goal', Objective: 'Goal', Graph: graph, Edges: [{ From: 'A', To: 'B', Kind: 'dependency' }],
-      Tasks: ['A', 'B'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
+      Tasks: ['A', 'B', 'C'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
     const target = (Kind, Goal='', Task='') => ({ Kind, Project:'project', Goal, Task });
     const item = (Target, Action) => ({ Target, Action, Through:Target.Kind === 'task', Reason: Action === 'start' ? 'scope_required' : 'execution_enabled', Disposition:'accepted', Blockers:[],
-      Intent:{ State:Action === 'start' ? 'not_started' : 'started', Generation:generations[Target.Kind] || 0 }, Local:{State:Action === 'stop' ? 'running' : 'idle'}, Recovery:{State:'ready'}, Effects:{State:'unconfirmed'}, Usage:{State:'unconfirmed'} });
+      Shape:scopeShapes[Target.Task],Intent:{ State:Action === 'start' ? generations[Target.Kind] ? 'stopped' : 'not_started' : 'started', Generation:generations[Target.Kind] || 0 }, Local:{State:Action === 'stop' ? 'running' : 'idle'}, Recovery:{State:'ready'}, Effects:{State:'unconfirmed'}, Usage:{State:'unconfirmed'} });
     window.fetch = async (route, options) => {
       const body = JSON.parse(options.body); scopeCalls.push([route, structuredClone(body)]);
       let value;
@@ -29,8 +37,8 @@ export async function testScopeBrowser(evaluate, command) {
       else if (route.endsWith('/tasks/query')) { if (scopeTaskFailure) throw Error('task query unavailable'); value = { Project:'project', Goals:[{Bundle:bundle,State:'active',Tasks:{A:'pending',B:'pending'}}] }; }
       else if (route.endsWith('/runtime/query')) value = { Snapshot:{Bundle:bundle}, Nodes:{} };
       else if (route === '/api/execution/query') value = { Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:bundle},Nodes:{}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}} };
-      else if (route === '/api/execution/control/query') { if (scopeQueryGate) await scopeQueryGate; value = { Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:pauseRevision,Paused:paused},Targets:[
-        item(target('project'),actions.project),item(target('goal','goal'),actions.goal),item(target('task','goal','A'),actions.A),item(target('task','goal','B'),actions.B)] }; }
+      else if (route === '/api/execution/control/query') { if(scopeObservationFailure) throw Error('owner unavailable'); if (scopeQueryGate) await scopeQueryGate; value = { Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:pauseRevision,Paused:paused},Targets:[
+        item(target('project'),actions.project),item(target('goal','goal'),actions.goal),item(target('task','goal','A'),actions.A),item(target('task','goal','B'),actions.B),item(target('task','goal','C'),actions.C)] }; }
       else if (route === '/api/execution/control/preview') value = { Target:target(body.Kind,body.Goal||'',body.Task||''),Mode:body.Mode||'exact',HoldGeneration:generations[body.Kind]||0,ScopeRevision:0,Graphs:[{Goal:'goal',Graph:graph}],Members:[],Added:[],Disposition:'accepted',Blockers:[],Digest:Array(32).fill(5) };
       else {
         if (scopeFailure === 'lost') throw Error('response lost');
@@ -45,9 +53,27 @@ export async function testScopeBrowser(evaluate, command) {
     };
     document.querySelector('#task-project').value='project';document.querySelector('#task-bearer').value='memory-only';document.querySelector('[data-connect]').requestSubmit();
   })()`);
-  await waitFor('document.querySelectorAll("[data-task]").length === 2');
+  await waitFor('document.querySelectorAll("[data-task]").length === 3');
   await waitFor('!!document.querySelector("[data-scope-start]") && !!document.querySelector("[data-scope-pause]")');
   assert.equal(await evaluate('scopeCalls.some(([route])=>route.includes("/start")||route.includes("/stop"))'), false, 'navigation and initial queries never mutate');
+  assert.equal(await evaluate('document.querySelector("[data-task=A]").dataset.state'), 'active');
+  assert.equal(await evaluate('document.querySelector("[data-task=B]").dataset.state'), 'pending');
+  assert.equal(await evaluate('document.querySelector("[data-task=C]").dataset.state'), 'succeeded');
+  assert.equal(await evaluate('document.querySelector("[data-running-count]").textContent'), '1');
+  assert.equal(await evaluate('document.querySelector("[data-completed-count]").textContent'), '1');
+  await evaluate('document.querySelector("[data-mode=graph]").click()');
+  await evaluate('document.querySelector("[data-task=C] [data-task-detail]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-task=C]").dataset.executionSelected'), 'false', 'detail selection never extends execution range');
+  await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-mode=list]").click()');
+  assert.match(await evaluate('document.querySelector("[data-task=A]").innerText'), /실행 중.*실행 범위|실행 범위.*실행 중/s);
+  assert.match(await evaluate('document.querySelector("[data-task=B]").innerText'), /대기/);
+  assert.match(await evaluate('document.querySelector("[data-task=C]").innerText'), /완료/);
+  await evaluate('scopeObservationFailure=true;dispatchEvent(new Event("theora-owner-change"))');
+  await waitFor('document.querySelector("[data-task=A]").dataset.state === "unknown"');
+  assert.match(await evaluate('document.querySelector("[data-task=A]").innerText'), /stale/);
+  assert.equal(await evaluate('document.querySelector("[data-running-count]").textContent'), '—');
+  await evaluate('scopeObservationFailure=false;dispatchEvent(new Event("theora-owner-change"))');
+  await waitFor('document.querySelector("[data-task=A]").dataset.state === "active"');
 
   const controlQueries = await evaluate('scopeCalls.filter(([route])=>route==="/api/execution/control/query").length');
   await evaluate('scopeQueryGate=new Promise(resolve=>scopeQueryRelease=resolve);dispatchEvent(new Event("theora-owner-change"))');
@@ -58,8 +84,7 @@ export async function testScopeBrowser(evaluate, command) {
   await evaluate('actions.project="stop"');
   await new Promise(resolve => setTimeout(resolve, 3200));
   await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-stop]")');
-  await evaluate('actions.project="start"');
-  await new Promise(resolve => setTimeout(resolve, 3200));
+  await evaluate('actions.project="start";dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-start]")');
 
   await evaluate('document.querySelector("[data-scope-control=goal] [data-scope-start]").click()');
@@ -87,6 +112,7 @@ export async function testScopeBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-scope-pause]").click()');
   await waitFor('scopeCalls.some(([route])=>route==="/api/flow/control")');
   assert.equal(await evaluate('scopeCalls.find(([route])=>route==="/api/flow/control")[1].Paused'), true);
+  await waitFor('document.querySelector("[data-scope-pause]").textContent === "새 실행 허용"');
 
   await evaluate('scopeFailure="forbidden";actions.project="start";window.dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-start]")');
@@ -98,5 +124,17 @@ export async function testScopeBrowser(evaluate, command) {
   await waitFor('!!document.querySelector("[data-task=B] button")');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.equal(await evaluate(`(() => { const button=document.querySelector('[data-task=B] [data-scope-start]'); button?.focus(); return button ? document.activeElement===button : true; })()`), true, 'keyboard focus remains available at 320px');
+  assert.equal(await evaluate('document.querySelector("[data-task=B] [data-scope-start]").textContent'), '시작', 'stopped Task uses the same Start verb');
+  // Capture one coherent current snapshot, separately from stop/pause exercises.
+  await evaluate('actions={project:"stop",goal:"stop",A:"stop",B:"stop",C:"none"}; paused=false; generations={project:0,goal:0,task:0}; dispatchEvent(new Event("theora-owner-change"))');
+  await waitFor('!!document.querySelector("[data-task=B] [data-scope-stop]") && document.querySelector("[data-scope-pause]").textContent.includes("일시정지")');
+  for (const width of [1440, 320]) {
+    await command('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+    for (const mode of ['list', 'graph']) {
+      await evaluate(`document.querySelector('[data-mode=${mode}]').click()`);
+      if (mode === 'graph') await evaluate('document.querySelector("[data-zoom-fit]").click()');
+      if (scratch) await writeFile(path.join(scratch, `completion-${mode}-${width}.png`), Buffer.from((await command('Page.captureScreenshot')).data, 'base64'));
+    }
+  }
   console.log('PASS: scoped Goal/Task controls, exact replay, pause separation, one stop, keyboard and 320px');
 }

@@ -834,6 +834,10 @@ main {
   font-size: 9px;
 }
 .task-row-hint span:empty { display: none; }
+.task-execution-range { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; font-size: 10px; }
+.task-execution-range[hidden] { display: none; }
+.task-execution-range .icon { width: 12px; height: 12px; }
+.task-body .task-execution-range { margin-top: 6px; }
 .task-row-state {
   display: inline-flex;
   justify-self: start;
@@ -895,7 +899,9 @@ main {
   .task-row-name { font-size: 10.5px; }
   .task-row-deps { display: none; }
   .task-row-state { grid-column: 1; grid-row: 2; }
-  .task-start-control { grid-column: 2; grid-row: 1; }
+  .task-start-control { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+  .task-start-control .target-actions { flex-wrap: wrap; }
+  .task-start-control button { white-space: nowrap; }
   .task-row-toggle { grid-column: 3; grid-row: 1; width: 27px; }
   .task-row-expansion { padding: 12px 14px; flex-wrap: wrap; gap: 10px; }
 }
@@ -1264,6 +1270,7 @@ main {
   }
   .topbar {
     height: auto;
+    flex: 0 0 auto;
     min-height: 54px;
     padding: 10px 14px;
     flex-wrap: wrap;
@@ -1271,6 +1278,7 @@ main {
   .topbar-actions {
     gap: 5px;
   }
+  .topbar-actions .connection-button { white-space: nowrap; }
   .topbar-actions button {
     font-size: 10px;
     padding: 5px 8px;

@@ -31,6 +31,7 @@ window.fetch = async (route, options) => {
   if (route === '/api/execution/control/query') {
     const target = (Kind, Goal = '', Task = '') => ({ Kind, Project: fixture.Project, Goal, Task });
     const item = Target => ({ Target, Action: 'start', Through: Target.Kind === 'task', Reason: 'scope_required', Disposition: 'accepted', Blockers: [],
+      Shape: { Selected: ['B', 'D'].includes(Target.Task), Active: Target.Task === 'B', Completed: ['A', 'H'].includes(Target.Task), Owner: 'flow', Reason: Target.Task === 'B' ? 'execution_active' : 'scheduler_admission', DetailsStatus: 'ok' },
       Intent: { State: 'not_started', Generation: 0 }, Local: { State: 'idle' }, Recovery: { State: 'ready' }, Effects: { State: 'none' }, Usage: { State: 'none' } });
     return { ok: true, json: async () => ({ Project: fixture.Project, ScopeRevision: 1, Pause: { Project: fixture.Project, Revision: 0, Paused: false },
       Targets: [item(target('project')), ...fixture.Goals.flatMap(g => [item(target('goal', g.Bundle.ID)), ...g.Bundle.Tasks.map(t => item(target('task', g.Bundle.ID, t.ID)))])] }) };

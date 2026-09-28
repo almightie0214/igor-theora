@@ -37,6 +37,11 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 	if result.Run == "" {
 		c.Budget.PreviousRun = previous.Admission.Budget.PreviousRun
 	}
+	if previous.Admission.Recovery != nil {
+		seal := *previous.Admission.Recovery
+		seal.PreviousRun = c.Budget.PreviousRun
+		c.recovery = &seal
+	}
 	if err := s.recoverWorkLane(ctx, &c, previous); err != nil {
 		return RunManifest{}, err
 	}

@@ -129,6 +129,7 @@ type ExecutionStartReceipt struct {
 	StoppedRuns    []string
 	Sources        []ExecutionStartSource
 	SourceBlockers []ExecutionStartSourceBlocker
+	Paths          []TaskCompletionPath
 	Disposition    string
 	Blockers       []string
 	Principal      string
@@ -244,41 +245,49 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 		if err != nil {
 			return err
 		}
-		members := make(map[ScopeTaskRef]bool, len(scope.Members)+len(preview.Members))
-		for _, ref := range scope.Members {
-			members[ref] = true
-		}
-		for _, ref := range preview.Members {
-			members[ref] = true
-		}
-		all := sortedScopeRefs(members)
-		revision := scope.Revision
-		if len(preview.Added) != 0 {
-			if revision >= math.MaxInt64 {
-				return ErrExecutionStartStale
-			}
-			revision++
-		}
-		out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: revision, Graphs: preview.Graphs, Members: all, Added: preview.Added, StoppedRuns: hold.Runs, Disposition: preview.Disposition, Blockers: preview.Blockers, Principal: caller.Principal, Reason: command.Reason}
 		if err = clearExecutionHold(ctx, tx, command.Target, command.ExpectedHoldGeneration); err != nil {
 			return err
 		}
+		scope, err = installExecutionStartScope(ctx, tx, command.CommandID, preview, scope)
+		if err != nil {
+			return err
+		}
+		out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Added: preview.Added, StoppedRuns: hold.Runs, Disposition: preview.Disposition, Blockers: preview.Blockers, Principal: caller.Principal, Reason: command.Reason}
 		if err = attachExecutionStartRecovery(ctx, tx, command, preview.Members, r.store.runtime.policy.Capacity, &out); err != nil {
 			return err
 		}
-		if err = persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out); err != nil {
+		if err = attachTaskCompletionPaths(ctx, tx, command, preview.Members, &r.store.runtime, &out); err != nil {
 			return err
 		}
-		if len(preview.Added) == 0 {
-			return nil
-		}
-		next := ExecutionScopeReceipt{Project: command.Target.Project, CommandID: command.CommandID, Revision: revision, Selection: scope.Selection, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: all, Change: ScopeChange{Kind: "add", Added: preview.Added, Retained: scope.Members}}
-		return persistExecutionScope(ctx, tx, next)
+		return persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out)
 	})
 	if err != nil {
 		return ExecutionStartReceipt{}, err
 	}
 	return out, nil
+}
+
+func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID string, preview ExecutionStartPreview, scope ExecutionScopeReceipt) (ExecutionScopeReceipt, error) {
+	if len(preview.Added) == 0 {
+		return scope, nil
+	}
+	if scope.Revision >= math.MaxInt64 {
+		return scope, ErrExecutionStartStale
+	}
+	members := make(map[ScopeTaskRef]bool, len(scope.Members)+len(preview.Members))
+	for _, ref := range scope.Members {
+		members[ref] = true
+	}
+	for _, ref := range preview.Members {
+		members[ref] = true
+	}
+	// Admission must see the new membership before the final receipt exists.
+	// SQLite still verifies its receipt foreign key at transaction commit.
+	if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys=ON"); err != nil {
+		return scope, err
+	}
+	next := ExecutionScopeReceipt{Project: preview.Target.Project, CommandID: commandID, Revision: scope.Revision + 1, Selection: scope.Selection, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: sortedScopeRefs(members), Change: ScopeChange{Kind: "add", Added: preview.Added, Retained: scope.Members}}
+	return next, persistExecutionScope(ctx, tx, next)
 }
 
 func prepareStartExecutionCommand(caller ExecutionPolicyCaller, command StartExecutionCommand) (ExecutionStartPreviewRequest, StartExecutionCommand, [32]byte, error) {

@@ -95,9 +95,26 @@ export function taskProgress(goal, task, runtime) {
 
 const terminalTasks = ['succeeded', 'failed', 'skipped'];
 
+// Primary Task presentation uses current execution-owner facts, not Run history.
+export function taskExecutionShape(owner, freshness) {
+  const shape = owner?.Shape;
+  if (freshness !== 'current' || !shape) {
+    const summary = freshness === 'stale' ? '상태 미확인 · stale' : '상태 확인 불가';
+    return { state: 'unknown', selected: false, summary, text: `${summary} · 실행 owner를 새로 조회하세요.` };
+  }
+  const state = shape.Completed ? 'succeeded' : shape.Active ? 'active' : 'pending';
+  let summary = shape.Completed ? '완료' : shape.Active ? '실행 중' : ({
+    execution_held: '정지됨', execution_paused: '일시정지', not_selected: '시작 전',
+  }[shape.Reason] || '대기');
+  const evidence = [shape.Reason, shape.Owner && `담당: ${shape.Owner}`, shape.WakeCondition && `재평가: ${shape.WakeCondition}`].filter(Boolean).join(' · ');
+  const unavailable = shape.DetailsStatus && shape.DetailsStatus !== 'ok' ? ` · 상세 ${shape.DetailsStatus}` : '';
+  if (unavailable) summary += ' · 상세 미확인';
+  return { state, selected: shape.Selected, summary, text: `${summary}${shape.Selected ? ' · 실행 범위' : ''} · ${evidence}${unavailable}` };
+}
+
 const accountReasonLabels = {
   account_authentication_required: '인증 확인 필요', account_credentials_unavailable: 'credential 확인 필요', credential_refresh_unknown: 'credential 갱신 확인 필요',
-  catalog_refresh_required: 'catalog 새로고침 필요', model_capability_options_unavailable: '모델 지원 확인 필요', quota_unavailable: 'quota 확인 필요',
+  catalog_refresh_required: 'catalog 새로고침 필요', model_capability_options_unavailable: '모델 지원 확인 필요', quota_unavailable: 'quota 소진', quota_observation_required: 'quota 조회 필요', quota_reset_required: 'quota reset 확인 필요',
   rate_limited: '일시 제한 확인 필요', capacity_wait: 'capacity 점유', settlement_confirmation_required: '정산 확인 필요',
 };
 

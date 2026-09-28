@@ -49,6 +49,9 @@ func (s *ConflictIncidents) reconcileInvestigation(ctx context.Context, peer Inv
 	}); err != nil {
 		return err
 	}
+	if item.AnalysisLimitReached {
+		return nil // Completion recovery owns the next safe path; no new analysis allowance.
+	}
 	if item.Decision != nil && item.Analysis == nil {
 		return nil
 	}
