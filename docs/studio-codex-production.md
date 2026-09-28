@@ -160,7 +160,7 @@ cancellation, or remote termination-check operation. Studio therefore does not
 poll an unsupported API or infer remote exactly-once behavior. It supports
 append-only late original responses, trusted late provider usage receipts, and
 local abandonment of an unfinished model-only attempt. Local abandonment releases
-only the local Flow call hold; it does not prove remote termination, no dispatch,
+only Studio's local operation intent; it does not prove remote termination, no dispatch,
 or zero usage.
 
 Worker retries require the original invocation to lack both an `ended` result and
@@ -236,7 +236,7 @@ Flow group capacity remains the final selection gate.
 
 ## T38 consumption and remaining human evidence
 
-Prepare candidate grants before `SelectCall`/Flow reservation. Configure capacity
+Prepare candidate grants before `SelectCall`. Configure capacity
 before observing; configure the same group capacity in Flow via its own commands.
 Publish the explicit Crew route with the collected account catalogs. Then use
 `SelectCall` → `ComposeCodexRequest` → `ComposeInvocationContext` (require ready)

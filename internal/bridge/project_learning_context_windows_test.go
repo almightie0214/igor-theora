@@ -262,7 +262,7 @@ func installLearningWire(t *testing.T, rt *bridgeRuntime) *learningWireCapture {
 	t.Cleanup(server.Close)
 	bootstrap := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{bootstrap, server.Client(), server.URL}})
-	rt.agents.codex = studio.NewCodexExecutor(rt.agents.store, agentDispatchPort(rt.root.flow))
+	rt.agents.codex = studio.NewCodexExecutor(rt.agents.store)
 	return capture
 }
 

@@ -43,29 +43,32 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	if err != nil {
 		return d, err
 	}
-	sqlText := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
-	if d.Quarantine {
-		sqlText = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
-	} else if err := restoreDevelopmentHandoff(ctx, tx, q); err != nil {
-		return d, err
-	}
-	result, err := tx.ExecContext(ctx, sqlText, c.Project, c.RunID, c.Epoch, c.ClaimToken)
-	if err != nil {
-		return d, err
-	}
-	count, err := result.RowsAffected()
-	if err == nil && count != 1 {
-		observed, observationErr := executionObserved(ctx, tx, c.Project, c.RunID)
-		if observationErr != nil {
-			err = observationErr
-		} else if !observed {
-			err = ErrStaleRun
-		}
-	}
-	if err != nil {
+	if err := persistFailureOccupancy(ctx, tx, c, q, d.Quarantine); err != nil {
 		return d, err
 	}
 	return d, persistWorkInterruption(ctx, tx, q, payload, digest)
+}
+
+func persistFailureOccupancy(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, quarantine bool) error {
+	sqlText := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+	if quarantine {
+		sqlText = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+	} else if err := restoreDevelopmentHandoff(ctx, tx, q); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, sqlText, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count == 1 {
+		return err
+	}
+	observed, err := executionObserved(ctx, tx, c.Project, c.RunID)
+	if err == nil && !observed {
+		return ErrStaleRun
+	}
+	return err
 }
 
 func persistWorkInterruption(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, digest [32]byte) error {

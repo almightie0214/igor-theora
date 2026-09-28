@@ -19,7 +19,7 @@ Studio가 소유하는 OAuth 관측 저장 및 route admission 경계다. [설�
 
 운영 account 화면의 **모델 카탈로그 / 사용량 다시 조회**는 관리자 mutation 권한으로 `POST /api/studio/accounts/observe`를 호출한다. 같은 exclusive runtime의 `Studio.ObserveCodex`가 현재 grant/account configuration에 묶인 새 관측을 기록한다. Account 운영 한도 변경 뒤에는 이 조회의 새 catalog revision으로 역할 route를 다시 검증한다. 자동 재조회·model 호출·capacity 변경·hold 해제는 하지 않는다. UI는 조회 시각과 revision, 모델 옵션, 사용량 snapshot만 표시하고 secret/내부 binding을 보관하지 않는다. 이후 계정 변경·관측 만료와 실제 admission의 유효성은 owner가 다시 검증한다.
 
-`/backend-api/wham/usage`의 snake_case primary/secondary window에서 percent, duration, reset을 독립 보존한다. 미보고는 unknown이며 reset 경과도 자동 replenishment가 아니다. Source·scope mismatch는 거부한다. Quota projection에는 concurrency available/used/capacity를 넣지 않는다. Flow의 `ReservationPort.Availability`는 advisory이고 `Reserve`만 atomic capacity를 집행한다. 관측 저장/조회는 Flow hold를 변경하거나 해제할 callback이 없다.
+`/backend-api/wham/usage`의 snake_case primary/secondary window에서 percent, duration, reset을 독립 보존한다. 미보고는 unknown이며 reset 경과도 자동 replenishment가 아니다. Source·scope mismatch는 거부한다. Quota projection에는 concurrency available/used/capacity를 넣지 않는다. 관측 저장/조회는 Studio의 immutable call intent/response를 변경하거나 미정산 effect를 해제하지 않는다.
 
 Verified grant activation은 provider/issuer/workspace의 canonical hash를 quota group으로 사용한다. Local account 이름이나 subject 차이로 같은 workspace capacity를 곱하지 않는다. 같은 principal 중복 등록 금지는 기존대로 유지한다. 기존 history의 group은 재작성하지 않으며 새 activation snapshot만 canonical group을 가진다. Provider의 실제 quota scope 보장은 여전히 unknown이므로 이 그룹은 보수적인 로컬 공유 제한이다.
 

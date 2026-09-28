@@ -186,7 +186,7 @@ func workspaceRecoveryResultMatches(c SettleCommand, q ExecutionRequest, project
 }
 
 func validateWorkspaceRecoveryEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	unknown, err := unresolvedCalls(ctx, tx, q.Project, q.RunID)
+	unknown, err := unresolvedObservedCalls(ctx, tx, q.Project, q.RunID)
 	if err != nil {
 		return err
 	}

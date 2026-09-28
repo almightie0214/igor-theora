@@ -56,6 +56,48 @@ func (s *Store) CallOperationEvidence(ctx context.Context, lane LaneRef, run Age
 	return out, nil
 }
 
+// CallOperationEvidenceForRun returns every classified worker, retry,
+// correction, and supervisor operation in immutable selection order.
+func (s *Store) CallOperationEvidenceForRun(ctx context.Context, lane LaneRef, run AgentRunID) (out []CallOperationEvidence, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkRun(ctx, tx, lane, run); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT dispatch FROM studio_selections WHERE run_id=? ORDER BY rowid`, run)
+		if err != nil {
+			return err
+		}
+		var dispatches []string
+		for rows.Next() {
+			var dispatch string
+			if err := rows.Scan(&dispatch); err != nil {
+				rows.Close()
+				return err
+			}
+			dispatches = append(dispatches, dispatch)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, dispatch := range dispatches {
+			operation, err := callIntentOperationEvidence(ctx, tx, run, dispatch)
+			if errors.Is(err, sql.ErrNoRows) {
+				operation, err = callRejectedOperationEvidence(ctx, tx, run, dispatch)
+			}
+			if err != nil {
+				return err
+			}
+			operation.Digest = callOperationDigest(operation)
+			out = append(out, operation)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func callIntentOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch string) (CallOperationEvidence, error) {
 	var selectedRaw, intentRaw, responseRaw, responseDigestRaw []byte
 	err := tx.QueryRowContext(ctx, `SELECT s.receipt,i.evidence,COALESCE(r.evidence,X''),COALESCE(r.digest,X'')
@@ -150,27 +192,24 @@ func callRejectedOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRun
 	if err != nil {
 		return CallOperationEvidence{}, err
 	}
-	reservation := action.Reservation
+	reservation := action.Operation
 	var selectedRaw []byte
 	err = tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, reservation.Binding.CommandID, run).Scan(&selectedRaw)
 	if err != nil {
 		return CallOperationEvidence{}, err
 	}
 	var selected SelectionReceipt
-	if json.Unmarshal(selectedRaw, &selected) != nil || reservation.ReservationID == "" || reservation.Binding != selected.Binding {
+	if json.Unmarshal(selectedRaw, &selected) != nil || invalidRejectedOperation(reservation, selected, run, dispatch) {
 		return CallOperationEvidence{}, ErrConflict
 	}
 	binding := selected.Binding
-	if binding.AgentRun != string(run) || binding.Dispatch != dispatch {
-		return CallOperationEvidence{}, ErrConflict
-	}
 	reference := action.EvidenceRef
 	id, found := strings.CutPrefix(reference, "studio-context:")
 	if !found || !validKey(id) {
 		return CallOperationEvidence{}, ErrConflict
 	}
 	view, err := loadContextView(ctx, tx, run, id)
-	if err != nil || view.Rejected == nil || view.Rejected.Dispatch != dispatch || view.Rejected.Reservation != reservation {
+	if err != nil || invalidRejectedView(view, reservation, dispatch) {
 		return CallOperationEvidence{}, ErrConflict
 	}
 	out := CallOperationEvidence{AgentRun: run, Invocation: binding.Invocation, Dispatch: dispatch, Account: AccountID(binding.Route.Account), Route: binding.Route, Outcome: "not_dispatched", Reference: reference, Purpose: CallPurposeWorker}
@@ -185,16 +224,29 @@ func callRejectedOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRun
 	return out, nil
 }
 
+func invalidRejectedOperation(operation CallOperation, selected SelectionReceipt, run AgentRunID, dispatch string) bool {
+	for _, invalid := range []bool{operation.OperationID == "", operation.Binding != selected.Binding, selected.Binding.AgentRun != string(run), selected.Binding.Dispatch != dispatch} {
+		if invalid {
+			return true
+		}
+	}
+	return false
+}
+
+func invalidRejectedView(view ContextView, operation CallOperation, dispatch string) bool {
+	return view.Rejected == nil || view.Rejected.Dispatch != dispatch || view.Rejected.Operation != operation
+}
+
 func callOperationIdentity(run AgentRunID, dispatch string, selected SelectionReceipt, intent DispatchEvidence) (CallOperationEvidence, error) {
 	binding := selected.Binding
-	if binding.AgentRun != string(run) || binding.Dispatch != dispatch || binding.Invocation == "" || intent.Dispatch != dispatch || intent.Reservation.Binding != binding || intent.OAuth == nil || intent.OAuth.Request.ID != binding.Invocation || string(intent.OAuth.Grant.Account) != binding.Route.Account {
+	if binding.AgentRun != string(run) || binding.Dispatch != dispatch || binding.Invocation == "" || intent.Dispatch != dispatch || intent.Operation.Binding != binding || intent.OAuth == nil || intent.OAuth.Request.ID != binding.Invocation || string(intent.OAuth.Grant.Account) != binding.Route.Account {
 		return CallOperationEvidence{}, ErrConflict
 	}
 	return CallOperationEvidence{AgentRun: run, Invocation: binding.Invocation, Dispatch: dispatch, Account: AccountID(binding.Route.Account), Route: binding.Route, Purpose: callRequestPurpose(intent.OAuth.Request)}, nil
 }
 
 func sameCallOperation(intent, response DispatchEvidence) bool {
-	return response.Dispatch == intent.Dispatch && response.Reservation == intent.Reservation && response.RequestDigest == intent.RequestDigest && response.Binding == intent.Binding && response.OAuth != nil && intent.OAuth != nil && response.OAuth.Request.ID == intent.OAuth.Request.ID && response.OAuth.Grant == intent.OAuth.Grant && response.OAuth.CommonDigest == intent.OAuth.CommonDigest && response.OAuth.WireDigest == intent.OAuth.WireDigest
+	return response.Dispatch == intent.Dispatch && response.Operation == intent.Operation && response.RequestDigest == intent.RequestDigest && response.Binding == intent.Binding && response.OAuth != nil && intent.OAuth != nil && response.OAuth.Request.ID == intent.OAuth.Request.ID && response.OAuth.Grant == intent.OAuth.Grant && response.OAuth.CommonDigest == intent.OAuth.CommonDigest && response.OAuth.WireDigest == intent.OAuth.WireDigest
 }
 
 func callOperationMeter(ctx context.Context, tx *sql.Tx, run AgentRunID, invocation string) (InvocationMeterReceipt, bool, error) {
@@ -225,7 +277,7 @@ func callNoDispatchAction(ctx context.Context, tx *sql.Tx, run AgentRunID, dispa
 	}
 	var found *SettlementAction
 	for _, action := range budget.SettlementActions {
-		if action.Reservation.Binding.Dispatch != dispatch || action.Outcome != "not_dispatched" {
+		if action.Operation.Binding.Dispatch != dispatch || action.Outcome != "not_dispatched" {
 			continue
 		}
 		if found != nil || action.Digest != action.payloadDigest() {

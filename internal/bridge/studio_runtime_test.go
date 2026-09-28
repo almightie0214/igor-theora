@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"testing"
 	"time"
 
-	"errors"
 	"github.com/almightie0214/igor-theora/internal/crew"
-	"testing"
-
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -51,9 +50,7 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Admission.Origin.NodeRun.ExecutorKey != q.ExecutorKey || m.Admission.Origin.NodeRun.ClaimToken != q.ClaimToken {
-		t.Fatal("request changed")
-	}
+	assertAgentAdmissionIdentity(t, m, q, revision)
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: &studio.LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "artifact:exact"}, Budget: &studio.BudgetSummary{}}
 	raw, _ := json.Marshal(r.Output)
 	r.OutputDigest = sha256.Sum256(raw)
@@ -61,14 +58,9 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if command.AgentRun != string(m.ID) || command.ManifestDigest != m.Digest || command.AssignedAgent == "" || command.CrewRevision != revision.Revision || command.CrewDigest != [32]byte(revision.Digest) {
-		t.Fatal("Studio identity missing from Flow observation", command)
-	}
 	stale := command
 	stale.ClaimToken = "wrong"
-	if _, err := rt.root.flow.Settle(ctx, stale); !errors.Is(err, flow.ErrStaleRun) {
-		t.Fatalf("stale token: %v", err)
-	}
+	assertStaleSettlement(t, ctx, rt.root.flow, stale, "stale token")
 	receipt, err := rt.root.flow.Settle(ctx, command)
 	if err != nil || receipt.Artifacts["out"].ProducerRun != q.RunID {
 		t.Fatalf("artifact: %+v %v", receipt, err)
@@ -83,8 +75,27 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt.root.flow.Settle(ctx, late); !errors.Is(err, flow.ErrStaleRun) {
-		t.Fatalf("late epoch: %v", err)
+	assertStaleSettlement(t, ctx, rt.root.flow, late, "late epoch")
+}
+
+func assertAgentAdmissionIdentity(t *testing.T, m studio.RunManifest, q flow.ExecutionRequest, revision crew.ConfigRevision) {
+	t.Helper()
+	if m.Admission.Origin.NodeRun.ExecutorKey != q.ExecutorKey || m.Admission.Origin.NodeRun.ClaimToken != q.ClaimToken {
+		t.Fatal("request changed")
+	}
+	var material crew.SnapshotMaterial
+	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
+		t.Fatal(err)
+	}
+	if material.Agent.ID == "" || material.ConfigRevision != revision.Revision || material.ConfigDigest != revision.Digest {
+		t.Fatal("Studio identity missing from admission", material)
+	}
+}
+
+func assertStaleSettlement(t *testing.T, ctx context.Context, root flow.Root, command flow.SettleCommand, label string) {
+	t.Helper()
+	if _, err := root.Settle(ctx, command); !errors.Is(err, flow.ErrStaleRun) {
+		t.Fatalf("%s: %v", label, err)
 	}
 }
 

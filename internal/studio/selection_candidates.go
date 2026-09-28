@@ -18,7 +18,7 @@ type selectionCandidate struct {
 	catalog  *CatalogRoute
 }
 
-func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, route admittedRoute, port ReservationPort) ([]selectionCandidate, error) {
+func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, route admittedRoute) ([]selectionCandidate, error) {
 	excluded, unavailable, blockers, err := s.failedSelectionAccounts(ctx, c)
 	if err != nil {
 		return nil, err
@@ -43,7 +43,7 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 		if excluded[id] {
 			continue
 		}
-		candidate, err := s.selectionCandidate(ctx, c, id, route, port)
+		candidate, err := s.selectionCandidate(ctx, c, id, route)
 		if err != nil {
 			if errors.Is(err, ErrAccountUnavailable) {
 				unavailable = append(unavailable, selectionFailureReasons(err)...)
@@ -65,7 +65,7 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 
 // Candidate acquisition/preparation is separate from pool enumeration and the
 // pure rotation decision. Grant refresh precedes catalog checks and Flow reserve.
-func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id AccountID, route admittedRoute, port ReservationPort) (out selectionCandidate, err error) {
+func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id AccountID, route admittedRoute) (out selectionCandidate, err error) {
 	a, err := s.Account(ctx, id)
 	if err != nil {
 		return out, err
@@ -93,24 +93,10 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 		return out, accountSelectionError(a, codexCandidateError(err))
 	}
 	r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
-	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {
+	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision); err != nil {
 		return out, err
 	}
-	capacity, err := port.Availability(ctx, r)
-	if err != nil {
-		return out, err
-	}
-	if capacity.Capacity > uint64(^uint32(0)) || capacity.Used > uint64(^uint32(0)) {
-		return out, ErrConflict
-	}
-	// Flow owns atomic capacity; mismatched registry metadata excludes a member.
-	if !candidateCapacityAvailable(a, capacity) {
-		reasons := []string{"capacity_wait"}
-		if capacity.Quarantined > 0 {
-			reasons = append(reasons, "settlement_confirmation_required")
-		}
-		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, reasons...))
-	}
+	capacity := SelectionCapacity{Available: true, Capacity: uint64(a.Spec.Concurrency)}
 	return selectionCandidate{a, r, capacity, catalog}, nil
 }
 

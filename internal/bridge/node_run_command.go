@@ -16,16 +16,12 @@ import (
 // NodeRunCommand is trusted local operator configuration, never a model Tool.
 // Optional setup uses each owner's ordinary commands. It contains no credentials.
 type NodeRunCommand struct {
-	Graph      *flow.PublishCommand
-	Crew       *crew.PublishCommand
-	Rotation   *studio.RotationCommand
-	CallRoutes []struct {
-		Route  flow.CallRoute
-		Limits flow.CallLimits
-	}
-	Claim   flow.ClaimCommand
-	Resume  *flow.ResumeParkedCommand
-	Binding AgentBinding
+	Graph    *flow.PublishCommand
+	Crew     *crew.PublishCommand
+	Rotation *studio.RotationCommand
+	Claim    flow.ClaimCommand
+	Resume   *flow.ResumeParkedCommand
+	Binding  AgentBinding
 }
 
 // RunNodeRun opens one exclusive foreground Bridge session, consumes one fresh
@@ -42,11 +38,6 @@ func RunNodeRun(ctx context.Context, config Config, command NodeRunCommand) (flo
 func (runtime *bridgeRuntime) runNodeRun(ctx context.Context, c NodeRunCommand) (flow.SettleReceipt, error) {
 	if c.Rotation != nil {
 		if _, err := runtime.agents.store.PublishRotation(ctx, studio.PolicyCaller{Principal: "local-operator", Administrator: true}, *c.Rotation); err != nil {
-			return flow.SettleReceipt{}, err
-		}
-	}
-	for _, route := range c.CallRoutes {
-		if err := runtime.root.flow.ConfigureCallRoute(ctx, route.Route, route.Limits); err != nil {
 			return flow.SettleReceipt{}, err
 		}
 	}

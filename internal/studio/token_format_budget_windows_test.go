@@ -48,7 +48,7 @@ func TestTokenFormatCorrectionContinuesAfterElapsedTelemetry(t *testing.T) {
 		fmt.Fprint(w, stream)
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	if _, err := NewAgentExecutor(s, reserve).executeTokenConductor(ctx, c, httpExecutor, request); err != nil || calls != 2 {
 		t.Fatal("elapsed telemetry stopped format correction", calls, err)

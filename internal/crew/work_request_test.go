@@ -3,7 +3,6 @@ package crew
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"testing"
 )
 
@@ -24,16 +23,7 @@ func TestQueryCurrentWorkRegistryProjectsEligibleProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Project != c.Project || got.Revision != first.Revision || got.Digest != first.Digest {
-		t.Fatal("current identity changed", got)
-	}
-	if ids := []AgentID{got.Candidates[0].Agent, got.Candidates[1].Agent}; !reflect.DeepEqual(ids, []AgentID{"a", "b"}) {
-		t.Fatal("eligible candidates not stable", ids)
-	}
-	if len(got.Candidates) != 2 || got.Candidates[0].Role != RoleReviewer || got.Candidates[0].Output != OutputReview ||
-		got.Candidates[0].Skills == "" || got.Candidates[0].Tools == "" {
-		t.Fatal("incomplete work projection", got.Candidates)
-	}
+	assertWorkRegistryProjection(t, got, c.Project, first)
 
 	c.Command, c.ExpectedRevision = "two", first.Revision
 	c.Registry.Agents = c.Registry.Agents[1:]
@@ -44,5 +34,22 @@ func TestQueryCurrentWorkRegistryProjectsEligibleProfiles(t *testing.T) {
 	got, err = store.QueryCurrentWorkRegistry(ctx, c.Project)
 	if err != nil || got.Revision != second.Revision || len(got.Candidates) != 1 || got.Candidates[0].Agent != "b" {
 		t.Fatal("projection did not follow current revision", got, err)
+	}
+}
+
+func assertWorkRegistryProjection(t *testing.T, got WorkRegistry, project ProjectKey, revision ConfigRevision) {
+	t.Helper()
+	if got.Project != project || got.Revision != revision.Revision || got.Digest != revision.Digest {
+		t.Fatal("current identity changed", got)
+	}
+	if len(got.Candidates) != 2 {
+		t.Fatal("eligible candidate count", got.Candidates)
+	}
+	if got.Candidates[0].Agent != "a" || got.Candidates[1].Agent != "b" {
+		t.Fatal("eligible candidates not stable", got.Candidates)
+	}
+	first := got.Candidates[0]
+	if first.Role != RoleReviewer || first.Output != OutputReview || first.Skills == "" || first.Tools == "" {
+		t.Fatal("incomplete work projection", got.Candidates)
 	}
 }

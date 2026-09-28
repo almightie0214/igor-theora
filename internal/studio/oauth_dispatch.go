@@ -37,22 +37,18 @@ type OAuthDispatchEvidence struct {
 
 type CodexExecutor struct {
 	store     *Store
-	port      DispatchPort
 	transport *codexHTTPTransport
 	recovery  InvocationRecoveryCapabilities
 }
 
-func NewCodexExecutor(s *Store, port DispatchPort) *CodexExecutor {
+func NewCodexExecutor(s *Store) *CodexExecutor {
 	transport := newCodexHTTPTransport()
 	transport.client = s.codexClient(transport.client)
-	return &CodexExecutor{store: s, port: port, transport: transport, recovery: CodexRecoveryCapabilities()}
+	return &CodexExecutor{store: s, transport: transport, recovery: CodexRecoveryCapabilities()}
 }
 
 func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (out DispatchEvidence, err error) {
 	started := time.Now()
-	if e.port.Validate == nil || e.port.ApplyAction == nil {
-		return out, ErrUnavailable
-	}
 	if c.Request.Scope.Protocol != CodexProtocol {
 		return out, ErrUnavailable
 	}
@@ -96,9 +92,6 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 		if saveErr := e.store.saveDispatch(persist, out); saveErr != nil {
 			return out, &unsettledDispatchError{cause: saveErr}
 		}
-		if settleErr := e.settle(persist, out); settleErr != nil {
-			return out, &unsettledDispatchError{cause: errors.Join(err, settleErr)}
-		}
 		return out, err
 	}
 	decoded, status, receiveErr := e.transport.execute(ctx, c.Request, wire.Body, string(access), workspace, e.store.runLogPublicSink(ctx, c.Lane, c.Run, out.Dispatch))
@@ -118,10 +111,6 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	out.OAuth.StreamFailure = decoded.StreamFailure
 	out.OAuth.WallMilliseconds = oauthElapsedMilliseconds(started)
 	if err = e.store.saveDispatch(persist, out); err != nil {
-		return out, &unsettledDispatchError{cause: err}
-	}
-	// Unknown effects also use normalized settlement; Flow retains their hold.
-	if err = e.settle(persist, out); err != nil {
 		return out, &unsettledDispatchError{cause: err}
 	}
 	if receiveErr != nil {
@@ -165,17 +154,14 @@ func captureOAuthResponse(out *OAuthDispatchEvidence, decoded CodexDecodedInvoca
 }
 
 func (e *CodexExecutor) authorize(ctx context.Context, c CodexDispatchCommand, selection SelectionReceipt, out DispatchEvidence) ([]byte, string, error) {
-	if err := e.port.Validate(ctx, out.Reservation, selectedExecutionClaim(out.Reservation.Binding, c.Claim)); err != nil {
-		return nil, "", err
-	}
 	command := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: selection.Binding.Invocation, Dispatch: selection.Binding.Dispatch, Claim: c.Claim}
-	if err := e.store.checkFailureAdmission(ctx, command, selection.Binding.Route, out.OAuth.Grant.CredentialRevision, e.port.AuthorizeFailure); err != nil {
+	if err := e.store.checkFailureAdmission(ctx, command, selection.Binding.Route, out.OAuth.Grant.CredentialRevision); err != nil {
 		return nil, "", err
 	}
 	return e.store.oauthDispatchCredential(ctx, selection, out.OAuth.Grant)
 }
 
-// SettleDispatch replays only a durable response, never an intent or HTTP call.
+// SettleDispatch verifies only durable Studio evidence; it never replays HTTP.
 func (e *CodexExecutor) SettleDispatch(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) error {
 	out, response, err := e.store.dispatchEvidence(ctx, lane, run, dispatch)
 	if err != nil {
@@ -186,8 +172,9 @@ func (e *CodexExecutor) SettleDispatch(ctx context.Context, lane LaneRef, run Ag
 			return ErrConflict
 		}
 	}
-	if out.OAuth == nil || e.port.ApplyAction == nil {
+	if out.OAuth == nil {
 		return ErrConflict
 	}
-	return e.drainSettlement(ctx, run, dispatch)
+	_, err = e.store.CallOperationEvidence(ctx, lane, run, dispatch)
+	return err
 }

@@ -40,13 +40,9 @@ type FailureAdmission struct {
 	Disposition        FailureDisposition
 }
 
-// checkFailureAdmission runs again before Reserve and before HTTP send. The
-// callback must validate current Flow retry/resume authority, epoch/token,
-// reconciliation and cumulative budget (including unknown usage). Studio checks
-// candidate quota only after that authority succeeds, so quota cannot mask an
-// unsettled effect or stale owner. Nil fails closed.
-// Flow owns expiry and retry counts; Studio deliberately has no retry scheduler.
-func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, candidate SelectionRoute, credential string, authorize func(context.Context, FailureAdmission) error) error {
+// checkFailureAdmission rejects replacement while Studio still lacks terminal
+// evidence or settled usage for an earlier operation in the same scope.
+func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, candidate SelectionRoute, credential string) error {
 	manifest, err := s.Manifest(ctx, c.Lane, c.Run)
 	if err != nil {
 		return err
@@ -81,11 +77,8 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 	for _, request := range requests {
 		request.Current = CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: current.ClaimToken, Epoch: current.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
 		request.UsageSettled = usageSettled
-		if authorize == nil {
+		if request.Disposition.ReconciliationRequired || !request.UsageSettled {
 			return ErrConflict
-		}
-		if err := authorize(ctx, request); err != nil {
-			return err
 		}
 	}
 	a, err := s.Account(ctx, AccountID(candidate.Account))
@@ -124,7 +117,7 @@ func failureAdmissions(rows *sql.Rows, c SelectionCommand, candidate SelectionRo
 		if d.Class == "" {
 			continue
 		}
-		previous := e.Reservation.Binding
+		previous := e.Operation.Binding
 		sameScope := failureScopeMatches(d.Scope, selection, candidate, credential)
 		if previous.AgentRun == string(c.Run) || (previous.Project == project && previous.RunID == run) || sameScope {
 			requests = append(requests, FailureAdmission{Command: c, Candidate: candidate, CredentialRevision: credential, Previous: e, Disposition: d})

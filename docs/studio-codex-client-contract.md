@@ -63,5 +63,5 @@ quietly acquire a new credential binding.
 
 Successful explicit login/reconnect enables the account, but its concurrency
 starts at zero and no model entitlement is synthesized. Configuration, observed
-catalog, Crew route, Flow reservation, context and actual credential admission
+catalog, Crew route, Studio operation, context and actual credential admission
 remain separate. See [production subset and operator commands](studio-codex-production.md).

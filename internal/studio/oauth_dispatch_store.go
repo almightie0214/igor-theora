@@ -40,17 +40,17 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 			return e
 		}
 		var raw, reserved []byte
-		if e := tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_selection_reservations r ON r.selection=s.id WHERE s.id=? AND s.run_id=?`, c.Selection, c.Run).Scan(&raw, &reserved); e != nil {
+		if e := tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.id=? AND s.run_id=?`, c.Selection, c.Run).Scan(&raw, &reserved); e != nil {
 			return e
 		}
 		if e := json.Unmarshal(raw, &selection); e != nil {
 			return e
 		}
-		if e := json.Unmarshal(reserved, &out.Reservation); e != nil {
+		if e := json.Unmarshal(reserved, &out.Operation); e != nil {
 			return e
 		}
 		b, r := selection.Binding, c.Request
-		if e := oauthRequestBinding(c, out.Reservation, b, binding); e != nil {
+		if e := oauthRequestBinding(c, out.Operation, b, binding); e != nil {
 			return e
 		}
 		if e := oauthSelectionAuthority(ctx, tx, selection, binding); e != nil {
@@ -222,9 +222,9 @@ func (s *Store) oauthDispatchCredential(ctx context.Context, selection Selection
 	return []byte(payload.Access), workspace, nil
 }
 
-func oauthRequestBinding(c CodexDispatchCommand, reservation ReservationResult, b CallBinding, binding GrantBinding) error {
+func oauthRequestBinding(c CodexDispatchCommand, reservation CallOperation, b CallBinding, binding GrantBinding) error {
 	r := c.Request
-	if reservation.ReservationID == "" || reservation.Binding != b || b.AgentRun != string(c.Run) || b.Invocation != r.ID || b.Route.Provider != r.Scope.Provider || b.Route.Model != r.Scope.Model || b.Route.Account != string(binding.Account) || r.Scope.Principal != binding.PrincipalRef || r.CapabilityRevision != r.Scope.Protocol {
+	if reservation.OperationID == "" || reservation.Binding != b || b.AgentRun != string(c.Run) || b.Invocation != r.ID || b.Route.Provider != r.Scope.Provider || b.Route.Model != r.Scope.Model || b.Route.Account != string(binding.Account) || r.Scope.Principal != binding.PrincipalRef || r.CapabilityRevision != r.Scope.Protocol {
 		return ErrConflict
 	}
 	return nil

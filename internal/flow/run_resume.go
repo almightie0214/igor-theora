@@ -110,21 +110,3 @@ func persistResumedClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest, p 
 	}
 	return nil
 }
-
-// CurrentCallOrigin is a trusted composition query. Only current Flow authority
-// supplies epoch/token for a new invocation; an old dispatch retains its binding.
-func (r Root) CurrentCallOrigin(ctx context.Context, project ProjectKey, run string) (out ReserveCallCommand, err error) {
-	if r.store == nil {
-		return out, ErrRuntimeUnavailable
-	}
-	out.Project, out.RunID = project, run
-	r.store.admission.Lock()
-	defer r.store.admission.Unlock()
-	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT epoch,claim_token FROM flow_runs WHERE project=? AND id=? AND state='running'`, project, run).Scan(&out.Epoch, &out.ClaimToken); err != nil {
-			return err
-		}
-		return r.store.validateCallOrigin(ctx, tx, out)
-	})
-	return
-}

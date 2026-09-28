@@ -205,8 +205,8 @@ func rejectRecoveryOrphans(ctx context.Context, tx *sql.Tx, b WorkRecoveryBindin
 	runs, _ := json.Marshal(recoverySourceRuns(b))
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (
-	 SELECT i.run_id,json_extract(i.evidence,'$.Reservation.Binding.RunID') AS node_run FROM studio_http_intents i WHERE json_extract(i.evidence,'$.Reservation.Binding.Project')=?
- AND json_extract(i.evidence,'$.Reservation.Binding.RunID') IN (SELECT value FROM json_each(?))
+	 SELECT i.run_id,json_extract(i.evidence,'$.Operation.Binding.RunID') AS node_run FROM studio_http_intents i WHERE json_extract(i.evidence,'$.Operation.Binding.Project')=?
+ AND json_extract(i.evidence,'$.Operation.Binding.RunID') IN (SELECT value FROM json_each(?))
 	 UNION ALL SELECT s.run_id,json_extract(s.receipt,'$.Binding.RunID') FROM studio_selections s WHERE json_extract(s.receipt,'$.Binding.Project')=?
  AND json_extract(s.receipt,'$.Binding.RunID') IN (SELECT value FROM json_each(?))
 	 UNION ALL SELECT l.run_id,json_extract(l.request,'$.Claim.RunID') FROM studio_loops l WHERE json_extract(l.request,'$.Claim.Project')=?

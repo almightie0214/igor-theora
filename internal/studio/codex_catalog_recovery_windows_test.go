@@ -22,7 +22,7 @@ func TestCodexCatalogRefreshPreservesNoSendCause(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	http.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
@@ -45,7 +45,7 @@ func TestCodexCatalogRefreshPreservesNoSendCause(t *testing.T) {
 	}
 }
 
-func withdrawCatalogAfterSelection(t *testing.T, s *Store, port *ReservationPort) CatalogObservation {
+func withdrawCatalogAfterSelection(t *testing.T, s *Store, port *ExecutionAuthority) CatalogObservation {
 	t.Helper()
 	ctx := t.Context()
 	choice, err := s.RoleAccounts(ctx)
@@ -102,7 +102,7 @@ func TestCodexUnsupportedSelectionLeavesAvailabilityWait(t *testing.T) {
 				fmt.Fprint(w, codecStream())
 			}))
 			defer server.Close()
-			executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+			executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error {
 				if afterTool {
 					withdraw()
 				}
@@ -132,27 +132,6 @@ func TestCodexUnsupportedSelectionLeavesAvailabilityWait(t *testing.T) {
 	}
 }
 
-func TestCodexReservedCapacityWaitStopsWithoutAvailabilityWait(t *testing.T) {
-	s, c, port := productionRouteSetup(t, false)
-	port.Reserve = func(_ context.Context, binding CallBinding, _ CallExecutionClaim) (ReservationResult, error) {
-		return ReservationResult{Binding: binding, Reason: "capacity_wait"}, nil
-	}
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{})
-	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
-	first, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
-	if err != nil || first.Outcome != "account_unavailable" {
-		t.Fatal("capacity exhaustion did not become a terminal account refusal", first.Outcome, err)
-	}
-	r, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
-	if err != nil || r.Outcome != "account_unavailable" {
-		t.Fatal("terminal account refusal did not replay", r.Outcome, err)
-	}
-	var selections, sends int
-	if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM studio_selections WHERE run_id=?),(SELECT count(*) FROM studio_http_intents WHERE run_id=?)`, c.Run, c.Run).Scan(&selections, &sends); err != nil || selections != 1 || sends != 0 {
-		t.Fatal("capacity receipt was lost or model sent", selections, sends, err)
-	}
-}
-
 func withdrawSelectionModel(t *testing.T, s *Store) {
 	t.Helper()
 	accounts, err := s.RoleAccounts(t.Context())
@@ -176,7 +155,7 @@ func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
 	if _, err := s.db.Exec(`CREATE TRIGGER refuse_terminal BEFORE UPDATE OF result ON studio_loops WHEN NEW.result IS NOT NULL BEGIN SELECT RAISE(ABORT,'fixture terminal persistence failed'); END`); err != nil {
 		t.Fatal(err)
 	}
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{})
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
 	current := recoveryClaimFixture(t, s, &command, &port)
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
@@ -208,7 +187,7 @@ func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
 	}
 }
 
-func assertSelectionRefusalProtection(t *testing.T, s *Store, command LoopCommand, port ReservationPort, executor *CodexExecutor) {
+func assertSelectionRefusalProtection(t *testing.T, s *Store, command LoopCommand, port ExecutionAuthority, executor *CodexExecutor) {
 	t.Helper()
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()

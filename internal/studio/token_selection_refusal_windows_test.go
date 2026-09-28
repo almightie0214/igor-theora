@@ -28,7 +28,7 @@ func TestSupervisorSelectionRefusalPreservesAllCompletedToolMappings(t *testing.
 		fmt.Fprint(w, codecStream())
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error {
 		if workers == 2 {
 			withdrawSelectionModel(t, s)
 		}

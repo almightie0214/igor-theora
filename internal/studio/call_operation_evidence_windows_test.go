@@ -12,14 +12,12 @@ import (
 func TestCallOperationEvidenceClassifiesPreIntentAndIntentOnly(t *testing.T) {
 	ctx := context.Background()
 	noSend := terminalPreparationRecoveryFixture(t)
-	view, err := noSend.store.recoverTerminalCodexPreparation(ctx, noSend.command, noSend.reserve)
+	view, err := noSend.store.recoverTerminalCodexPreparation(ctx, noSend.command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	operation, err := noSend.store.CallOperationEvidence(ctx, noSend.command.Lane, noSend.command.Run, noSend.reservation.Binding.Dispatch)
-	if err != nil || operation.Outcome != "not_dispatched" || operation.Intent || operation.Route != noSend.reservation.Binding.Route || operation.Digest == ([32]byte{}) || operation.Reference != "studio-context:"+view.ID {
-		t.Fatalf("pre-intent evidence: %+v %v", operation, err)
-	}
+	operation := requireCallOperationEvidence(t, noSend.store, noSend.command.Lane, noSend.command.Run, noSend.reservation.Binding.Dispatch)
+	assertPreIntentEvidence(t, operation, noSend.reservation.Binding.Route, "studio-context:"+view.ID)
 
 	s, command, _ := productionRouteFixture(t)
 	wire, err := EncodeCodexInvocation(command.Request, command.Mappings, command.Private)
@@ -30,18 +28,14 @@ func TestCallOperationEvidenceClassifiesPreIntentAndIntentOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	operation, err = s.CallOperationEvidence(ctx, command.Lane, command.Run, intent.Dispatch)
-	if err != nil || operation.Outcome != "effect_unknown" || !operation.Intent || operation.Response || operation.Invocation != command.Request.ID || operation.Account != command.Prepared.ID || operation.Digest == ([32]byte{}) {
-		t.Fatalf("intent-only evidence: %+v %v", operation, err)
-	}
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	operation = requireCallOperationEvidence(t, s, command.Lane, command.Run, intent.Dispatch)
+	assertIntentOnlyEvidence(t, operation, command)
+	executor := newTestCodexExecutor(s, fixtureCallObserver{})
 	if retried, err := executor.retryCheckpointModelCall(ctx, command.Lane, command.Run, intent.Dispatch); err != nil || !retried {
 		t.Fatal("retry disposition", retried, err)
 	}
-	operation, err = s.CallOperationEvidence(ctx, command.Lane, command.Run, intent.Dispatch)
-	if err != nil || operation.Outcome != "effect_unknown" || len(operation.Records) != 1 || operation.Records[0].Kind != "retry_disposition" || operation.Records[0].Recovery == nil {
-		t.Fatalf("retry evidence: %+v %v", operation, err)
-	}
+	operation = requireCallOperationEvidence(t, s, command.Lane, command.Run, intent.Dispatch)
+	assertRetryEvidence(t, operation)
 }
 
 func TestCallOperationEvidenceReplaysResponseWithoutWrites(t *testing.T) {
@@ -53,37 +47,22 @@ func TestCallOperationEvidenceReplaysResponseWithoutWrites(t *testing.T) {
 		_, _ = w.Write([]byte(nativeFinalStream()))
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{})
 	executor.transport.endpoint = server.URL
 	dispatched, err := executor.Dispatch(ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var beforeMeters, beforeEvidence int
-	if err = s.db.QueryRow(`SELECT json_array_length(json_extract(summary,'$.InvocationMeters')) FROM studio_budget_accounts WHERE head=?`, command.Run).Scan(&beforeMeters); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.db.QueryRow(`SELECT count(*) FROM studio_run_evidence WHERE run_id=?`, command.Run).Scan(&beforeEvidence); err != nil {
-		t.Fatal(err)
-	}
-	first, err := s.CallOperationEvidence(ctx, command.Lane, command.Run, dispatched.Dispatch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := s.CallOperationEvidence(ctx, command.Lane, command.Run, dispatched.Dispatch)
-	if err != nil || !reflect.DeepEqual(first, second) || first.Outcome != "terminated" || !first.Response || first.Usage == nil || first.Digest == ([32]byte{}) {
-		t.Fatalf("response evidence: first=%+v second=%+v err=%v", first, second, err)
+	beforeMeters, beforeEvidence := callEvidenceCounts(t, s, command.Run)
+	first := requireCallOperationEvidence(t, s, command.Lane, command.Run, dispatched.Dispatch)
+	second := requireCallOperationEvidence(t, s, command.Lane, command.Run, dispatched.Dispatch)
+	if !reflect.DeepEqual(first, second) || first.Outcome != "terminated" || !first.Response || first.Usage == nil || first.Digest == ([32]byte{}) {
+		t.Fatalf("response evidence: first=%+v second=%+v", first, second)
 	}
 	if _, replayErr := executor.Dispatch(ctx, command); replayErr == nil {
 		t.Fatal("stored response authorized duplicate transport")
 	}
-	var afterMeters, afterEvidence int
-	if err = s.db.QueryRow(`SELECT json_array_length(json_extract(summary,'$.InvocationMeters')) FROM studio_budget_accounts WHERE head=?`, command.Run).Scan(&afterMeters); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.db.QueryRow(`SELECT count(*) FROM studio_run_evidence WHERE run_id=?`, command.Run).Scan(&afterEvidence); err != nil {
-		t.Fatal(err)
-	}
+	afterMeters, afterEvidence := callEvidenceCounts(t, s, command.Run)
 	if calls != 1 || beforeMeters != afterMeters || beforeEvidence != afterEvidence {
 		t.Fatal("evidence replay caused side effects", calls, beforeMeters, afterMeters, beforeEvidence, afterEvidence)
 	}
@@ -98,23 +77,23 @@ func TestCallOperationEvidenceIsolatesSupervisorUsage(t *testing.T) {
 		fmt.Fprint(w, tokenAssessmentStream(checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1)))
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{})
 	httpExecutor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, reserve)
 	if _, err := agent.executeTokenConductor(ctx, command, httpExecutor, request); err != nil {
 		t.Fatal(err)
 	}
 	id := "supervisor-" + request.ID + "-http"
-	operation, err := s.CallOperationEvidence(ctx, command.Lane, command.Run, id)
-	if err != nil || operation.Purpose != CallPurposeTokenSupervision || operation.Outcome != "terminated" || operation.Usage == nil || operation.Digest == ([32]byte{}) {
-		t.Fatalf("supervisor evidence: %+v %v", operation, err)
+	operation := requireCallOperationEvidence(t, s, command.Lane, command.Run, id)
+	if operation.Purpose != CallPurposeTokenSupervision || operation.Outcome != "terminated" || operation.Usage == nil || operation.Digest == ([32]byte{}) {
+		t.Fatalf("supervisor evidence: %+v", operation)
 	}
 	var raw []byte
-	if err = s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, command.Run).Scan(&raw); err != nil {
+	if err := s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, command.Run).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var budget BudgetSummary
-	if err = strictNativeJSON(raw, &budget); err != nil {
+	if err := strictNativeJSON(raw, &budget); err != nil {
 		t.Fatal(err)
 	}
 	used, samples, err := tokenUsage(budget)
@@ -122,7 +101,48 @@ func TestCallOperationEvidenceIsolatesSupervisorUsage(t *testing.T) {
 		t.Fatal("supervisor entered worker usage", used, samples, calls, err)
 	}
 	var tools int
-	if err = s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, command.Run).Scan(&tools); err != nil || tools != 0 {
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, command.Run).Scan(&tools); err != nil || tools != 0 {
 		t.Fatal("supervisor gained tool evidence", tools, err)
 	}
+}
+
+func requireCallOperationEvidence(t *testing.T, s *Store, lane LaneRef, run AgentRunID, dispatch string) CallOperationEvidence {
+	t.Helper()
+	operation, err := s.CallOperationEvidence(context.Background(), lane, run, dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return operation
+}
+
+func assertPreIntentEvidence(t *testing.T, operation CallOperationEvidence, route SelectionRoute, reference string) {
+	t.Helper()
+	if operation.Outcome != "not_dispatched" || operation.Intent || operation.Route != route || operation.Digest == ([32]byte{}) || operation.Reference != reference {
+		t.Fatal("pre-intent evidence", operation)
+	}
+}
+
+func assertIntentOnlyEvidence(t *testing.T, operation CallOperationEvidence, command CodexDispatchCommand) {
+	t.Helper()
+	if operation.Outcome != "effect_unknown" || !operation.Intent || operation.Response || operation.Invocation != command.Request.ID || operation.Account != command.Prepared.ID || operation.Digest == ([32]byte{}) {
+		t.Fatal("intent-only evidence", operation)
+	}
+}
+
+func assertRetryEvidence(t *testing.T, operation CallOperationEvidence) {
+	t.Helper()
+	if operation.Outcome != "effect_unknown" || len(operation.Records) != 1 || operation.Records[0].Kind != "retry_disposition" || operation.Records[0].Recovery == nil {
+		t.Fatal("retry evidence", operation)
+	}
+}
+
+func callEvidenceCounts(t *testing.T, s *Store, run AgentRunID) (meters, evidence int) {
+	t.Helper()
+	err := s.db.QueryRow(`SELECT
+(SELECT json_array_length(json_extract(summary,'$.InvocationMeters')) FROM studio_budget_accounts WHERE head=?),
+(SELECT count(*) FROM studio_run_evidence WHERE run_id=?)`, run, run).Scan(&meters, &evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return meters, evidence
 }

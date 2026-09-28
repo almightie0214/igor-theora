@@ -31,7 +31,7 @@ func assertOAuthBudgetReceipt(t *testing.T, s *Store, c CodexDispatchCommand, me
 	if err := json.Unmarshal(raw, &b); err != nil {
 		t.Fatal(err)
 	}
-	if (len(b.InvocationMeters) == 1) != meter || (len(b.SettlementUnsettled) == 1) != pending {
+	if (len(b.InvocationMeters) == 1) != meter || (len(b.UnsettledEffects) == 1) != pending {
 		t.Fatalf("meter/settlement persistence: %+v", b)
 	}
 }
@@ -61,12 +61,12 @@ func TestOAuthDispatchDurability(t *testing.T) {
 			}))
 			defer server.Close()
 			crash := errors.New("settlement interrupted")
-			port := fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error {
+			port := fixtureCallObserver{Validate: func(context.Context, CallOperation) error {
 				if tc.noDispatch {
 					return ErrConflict
 				}
 				return nil
-			}, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { settlements++; return crash }}
+			}, Settle: func(context.Context, CallOperation, DispatchEvidence) error { settlements++; return crash }}
 			e := newTestCodexExecutor(s, port)
 			e.transport.endpoint = server.URL
 			out, err := e.Dispatch(ctx, c)
@@ -92,7 +92,7 @@ func TestOAuthDispatchDurability(t *testing.T) {
 			if _, err = e.Dispatch(ctx, c); err == nil || calls != before {
 				t.Fatal("duplicate HTTP", err)
 			}
-			setTestSettlement(e, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+			setTestSettlement(e, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
 			if err = e.SettleDispatch(ctx, c.Lane, c.Run, out.Dispatch); err != nil || calls != before {
 				t.Fatal("settlement replay", err)
 			}

@@ -80,7 +80,7 @@ func settleProviderQuotaFixture(t *testing.T, rt *bridgeRuntime) []byte {
 	if err := json.Unmarshal(raw, &e); err != nil {
 		t.Fatal(err)
 	}
-	m, err := rt.agents.store.RunManifest(context.Background(), "project", studio.AgentRunID(e.Reservation.Binding.AgentRun))
+	m, err := rt.agents.store.RunManifest(context.Background(), "project", studio.AgentRunID(e.Operation.Binding.AgentRun))
 	if err != nil {
 		t.Fatal(err)
 	}

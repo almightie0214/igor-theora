@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func automaticRuntime(t *testing.T, modes ...RotationMode) (*Store, LoopCommand, ReservationPort) {
+func automaticRuntime(t *testing.T, modes ...RotationMode) (*Store, LoopCommand, ExecutionAuthority) {
 	t.Helper()
 	s, c, port := productionRouteSetup(t, false)
 	observedAccount(t, s, "two")
@@ -53,7 +53,7 @@ func TestGlobalRuntimeRotatesWithCanonicalTools(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
 	if err != nil || result.Outcome != "completed" || calls != 2 || len(result.Calls) != 1 {
@@ -77,21 +77,16 @@ func TestGlobalRuntimeRotatesWithCanonicalTools(t *testing.T) {
 func TestSameRunWaitReopenPreservesToolsAndBudget(t *testing.T) {
 	s, c, port := automaticRuntime(t)
 	calls := 0
-	available := true
-	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: available, Capacity: 2}, nil
-	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if calls == 1 {
-			available = false
 			fmt.Fprint(w, codecStream())
 			return
 		}
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	dispatch := fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }}
+	dispatch := fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }}
 	executor := newTestCodexExecutor(s, dispatch)
 	executor.transport.endpoint = server.URL
 	first, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
@@ -102,7 +97,6 @@ func TestSameRunWaitReopenPreservesToolsAndBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	available = true
 	executor = newTestCodexExecutor(reopened, dispatch)
 	executor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, executor)

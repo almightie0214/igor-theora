@@ -23,6 +23,9 @@ func validateResultUTF8(c SettleCommand) error {
 		texts = append(texts, a.Port, a.Type)
 		texts = append(texts, a.Sources...)
 	}
+	for _, call := range c.Calls {
+		texts = append(texts, call.AgentRun, call.Invocation, call.Dispatch, call.Provider, call.Group, call.Account, call.Model, call.Purpose, call.State, call.Reference)
+	}
 	for _, text := range texts {
 		if !utf8.ValidString(text) {
 			return ErrInvalidResult
@@ -49,7 +52,35 @@ func validateResultIdentity(c SettleCommand) error {
 	if studioIdentity && (blank(c.AgentRun) || blank(c.AssignedAgent) || c.CrewRevision == 0 || c.CrewDigest == [32]byte{} || c.ManifestDigest == [32]byte{}) {
 		return ErrInvalidResult
 	}
+	return validateCallObservations(c.AgentRun, c.Calls)
+}
+
+func validateCallObservations(agentRun string, calls []ExecutionCallObservation) error {
+	seen := make(map[string]bool, len(calls))
+	for _, call := range calls {
+		id := callObservationIdentity(call)
+		if invalidCallObservation(agentRun, call, seen[id]) {
+			return ErrInvalidResult
+		}
+		if call.State != "not_dispatched" && call.State != "terminated" && call.State != "effect_unknown" {
+			return ErrInvalidResult
+		}
+		seen[id] = true
+	}
 	return nil
+}
+
+func invalidCallObservation(agentRun string, call ExecutionCallObservation, duplicate bool) bool {
+	for _, invalid := range []bool{
+		blank(call.AgentRun), call.AgentRun != agentRun, blank(call.Invocation), blank(call.Dispatch),
+		blank(call.Provider), blank(call.Account), blank(call.Model), blank(call.Purpose),
+		blank(call.Reference), call.EvidenceDigest == [32]byte{}, duplicate,
+	} {
+		if invalid {
+			return true
+		}
+	}
+	return false
 }
 func validateSettlement(c SettleCommand, n Node) error {
 	if err := validatePrerequisiteResult(c); err != nil {

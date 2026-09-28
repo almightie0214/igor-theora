@@ -16,10 +16,10 @@ func TestCallHistoryDoesNotConsumeRoleConfiguration(t *testing.T) {
 	admission, _ := json.Marshal(AdmissionSnapshot{Crew: crew})
 	before := bytes.Clone(admission)
 	selected, _ := json.Marshal(SelectionReceipt{ID: "selection", Binding: CallBinding{Route: SelectionRoute{Account: "actual-account"}}})
-	reserved, _ := json.Marshal(ReservationResult{ReservationID: "reservation"})
+	reserved, _ := json.Marshal(CallOperation{OperationID: "reservation"})
 	dispatch, _ := json.Marshal(DispatchEvidence{OAuth: &OAuthDispatchEvidence{NoDispatch: true}})
 	got, err := selectionObservation(selected, admission, reserved, dispatch)
-	if err != nil || got.Route.Account != "actual-account" || got.ReservationID != "reservation" || got.Effect != "not_dispatched" {
+	if err != nil || got.Route.Account != "actual-account" || got.OperationID != "reservation" || got.Effect != "not_dispatched" {
 		t.Fatalf("call provenance depends on obsolete role fields: %+v %v", got, err)
 	}
 	if !bytes.Equal(before, admission) {
@@ -35,8 +35,8 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "observations.sqlite")
 	db, s := openJournal(t, path)
-	c, port := selectionFixture(t, s, true)
-	selected, reserved, err := s.SelectCall(ctx, c, port)
+	c, _ := selectionFixture(t, s, true)
+	selected, reserved, err := s.SelectCall(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Invocation, c.Dispatch = "second", "second"
-	if _, _, err = s.SelectCall(ctx, c, port); err != nil {
+	if _, _, err = s.SelectCall(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.QueryRotationObservations(ctx, admin, 0, 1)
@@ -71,9 +71,9 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 	}
 }
 
-func assertRotationObservationBinding(t *testing.T, item SelectionObservation, selected SelectionReceipt, reserved ReservationResult) {
+func assertRotationObservationBinding(t *testing.T, item SelectionObservation, selected SelectionReceipt, reserved CallOperation) {
 	t.Helper()
-	if item.ID != selected.ID || item.ReservationID != reserved.ReservationID || item.Route.Account != "account-a" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
+	if item.ID != selected.ID || item.OperationID != reserved.OperationID || item.Route.Account != "account-a" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
 		t.Fatalf("lost binding: %+v", item)
 	}
 }

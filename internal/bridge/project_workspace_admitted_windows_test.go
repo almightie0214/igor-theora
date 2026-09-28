@@ -177,14 +177,13 @@ func snapshotAdmittedWorkspace(t *testing.T, f *sessionFixture, original flow.Ex
 	}
 	e := admittedWorkspaceEvidence{Source: source, Files: productGitOwnerFiles(t, filepath.Dir(w.Path), filepath.Join(w.GitDir, "index"), filepath.Join(w.GitDir, "HEAD")), Refs: developmentGit(t, w.GitRepository, "for-each-ref", "--format=%(refname) %(objectname)")}
 	e.Rows = admittedWorkspaceRows(t, f, source.Request.RunID)
-	var calls, loops, artifacts, continuations int
+	var loops, artifacts, continuations int
 	err = f.server.runtime.database.QueryRow(`SELECT
-(SELECT count(*) FROM flow_call_reservations WHERE run_id=?),
 (SELECT count(*) FROM studio_loops WHERE run_id=?),
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
-(SELECT count(*) FROM flow_receipts WHERE command_id=?)`, source.Request.RunID, m.ID, source.Request.RunID, "workspace-recovered-"+source.Request.RunID).Scan(&calls, &loops, &artifacts, &continuations)
-	if err != nil || calls+loops+artifacts+continuations != 0 {
-		t.Fatal("admitted source executed or gained a workspace-only continuation", calls, loops, artifacts, continuations, err)
+(SELECT count(*) FROM flow_receipts WHERE command_id=?)`, m.ID, source.Request.RunID, "workspace-recovered-"+source.Request.RunID).Scan(&loops, &artifacts, &continuations)
+	if err != nil || loops+artifacts+continuations != 0 {
+		t.Fatal("admitted source executed or gained a workspace-only continuation", loops, artifacts, continuations, err)
 	}
 	return e
 }

@@ -20,7 +20,7 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 func (p *codexCallComposer) prepareSelectedCall(ctx context.Context, input *InvocationRequest, contentChanged bool) (bool, error) {
 	c := p.command
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
-	selected, _, err := p.agent.store.selectAvailableCall(ctx, selection, p.agent.reservations)
+	selected, _, err := p.agent.store.selectAvailableCall(ctx, selection)
 	if err != nil {
 		var refusal *codexSelectionRefusal
 		if errors.As(err, &refusal) {

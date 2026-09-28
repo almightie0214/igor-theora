@@ -24,7 +24,7 @@ func (r Root) ValidateExecutionProcessAvailable(ctx context.Context, q Execution
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	return r.store.write(ctx, func(tx *sql.Tx) error {
-		if err := r.store.validateCallOrigin(ctx, tx, ReserveCallCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
+		if err := r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
 			return err
 		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {

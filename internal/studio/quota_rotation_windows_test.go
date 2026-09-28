@@ -57,7 +57,7 @@ func TestFixedQuotaWaitDoesNotExpandGlobalCandidates(t *testing.T) {
 }
 func quotaRotationExecutor(t *testing.T, s *Store, url string, accounts *[]AccountID) *CodexExecutor {
 	t.Helper()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(ctx context.Context, _ ReservationResult, e DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(ctx context.Context, _ CallOperation, e DispatchEvidence) error {
 		*accounts = append(*accounts, e.OAuth.Grant.Account)
 		if len(*accounts) != 1 {
 			return nil

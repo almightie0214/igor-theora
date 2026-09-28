@@ -191,24 +191,32 @@ func recordWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, regist
 	if err := validateWorkAgent(ctx, tx, q, selection.WorkAgent); err != nil {
 		return err
 	}
+	if err := recordNodeWorkAgent(ctx, tx, q, selection.WorkAgent); err != nil {
+		return err
+	}
+	return recordRunWorkAgent(ctx, tx, q, registry, selection)
+}
+
+func recordNodeWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, selected WorkAgent) error {
 	var goal GoalID
 	var task TaskID
 	var assigned WorkAgent
 	err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &assigned.Agent, &assigned.Role)
 	if errors.Is(err, sql.ErrNoRows) {
-		if err := independentWorkAgent(ctx, tx, q, selection.WorkAgent); err != nil {
+		if err := independentWorkAgent(ctx, tx, q, selected); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_agents VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, selection.Agent, selection.Role, q.RunID)
-	} else if err == nil && (goal != q.Goal || task != q.Task || assigned != selection.WorkAgent) {
+		_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_agents VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, selected.Agent, selected.Role, q.RunID)
+	} else if err == nil && (goal != q.Goal || task != q.Task || assigned != selected) {
 		return ErrInvalidResult
 	}
-	if err != nil {
-		return err
-	}
+	return err
+}
+
+func recordRunWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, registry WorkAgentRegistry, selection WorkAgentSelection) error {
 	var revision uint64
 	var crewDigest, profileDigest []byte
-	err = tx.QueryRowContext(ctx, `SELECT crew_revision,crew_digest,profile_digest FROM flow_run_agents WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&revision, &crewDigest, &profileDigest)
+	err := tx.QueryRowContext(ctx, `SELECT crew_revision,crew_digest,profile_digest FROM flow_run_agents WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&revision, &crewDigest, &profileDigest)
 	if err == nil {
 		if revision != registry.Revision || !equalDigest(crewDigest, registry.Digest) || !equalDigest(profileDigest, selection.ProfileDigest) {
 			return ErrInvalidResult

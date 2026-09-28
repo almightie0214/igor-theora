@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func selectionFixture(t *testing.T, s *Store, singleAccount bool) (SelectionCommand, ReservationPort) {
+func selectionFixture(t *testing.T, s *Store, singleAccount bool) (SelectionCommand, ExecutionAuthority) {
 	t.Helper()
 	ctx := context.Background()
 	c := manifestFixture(t, s)
@@ -45,46 +45,23 @@ func selectionFixture(t *testing.T, s *Store, singleAccount bool) (SelectionComm
 		t.Fatal(err)
 	}
 
-	receipts := map[string]ReservationResult{}
-	port := ReservationPort{
-		Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-			return SelectionCapacity{Available: true, Capacity: 2}, nil
-		},
-		Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-			if old, ok := receipts[b.CommandID]; ok {
-				return old, nil
-			}
-			result := ReservationResult{ReservationID: "reservation-" + b.CommandID, Binding: b}
-			receipts[b.CommandID] = result
-			return result, nil
-		},
-	}
-	return SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: "invocation-1", Dispatch: "dispatch-1"}, port
+	return SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: "invocation-1", Dispatch: "dispatch-1"}, ExecutionAuthority{}
 }
 
-func TestSelectionCrashReplayAndCurrentPolicy(t *testing.T) {
+func TestSelectionReplayAndCurrentPolicy(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "selection.sqlite")
 	db, s := openJournal(t, path)
-	c, port := selectionFixture(t, s, false)
-	reserve := port.Reserve
-	crash := errors.New("crash after Flow commit")
-	port.Reserve = func(ctx context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-		_, err := reserve(ctx, b, claim)
-		if err != nil {
-			return ReservationResult{}, err
-		}
-		return ReservationResult{}, crash
-	}
-	first, _, err := s.SelectCall(ctx, c, port)
-	if !errors.Is(err, crash) || first.Cursor != 1 {
+	c, _ := selectionFixture(t, s, false)
+	first, operation, err := s.SelectCall(ctx, c)
+	if err != nil || first.Cursor != 1 || operation.OperationID != first.ID {
 		t.Fatalf("crash: %+v %v", first, err)
 	}
+	assertSelectionOperationStorage(t, s, first.ID)
 	db.Close()
 	_, s = openJournal(t, path)
-	port.Reserve = reserve
-	replay, result, err := s.SelectCall(ctx, c, port)
-	if err != nil || !reflect.DeepEqual(first, replay) || result.ReservationID == "" {
+	replay, result, err := s.SelectCall(ctx, c)
+	if err != nil || !reflect.DeepEqual(first, replay) || result.OperationID == "" {
 		t.Fatalf("recovery: %+v %v", replay, err)
 	}
 	if _, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "update", Provider: "openai", ExpectedRevision: 1, Mode: RotationHeadroom}); err != nil {
@@ -92,43 +69,24 @@ func TestSelectionCrashReplayAndCurrentPolicy(t *testing.T) {
 	}
 	c.Invocation = "invocation-2"
 	c.Dispatch = "dispatch-2"
-	next, _, err := s.SelectCall(ctx, c, port)
+	next, _, err := s.SelectCall(ctx, c)
 	if err != nil || next.Cursor != 1 || next.Policy.Revision != 2 || next.Policy.Mode != RotationHeadroom {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	c.Dispatch = "changed"
-	if _, _, err = s.SelectCall(ctx, c, port); !errors.Is(err, ErrConflict) {
+	if _, _, err = s.SelectCall(ctx, c); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed dispatch: %v", err)
 	}
 }
 
-func TestSelectionBeforeReserveCrashAndSingleAccountUnavailable(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "selection.sqlite")
-	db, s := openJournal(t, path)
-	c, port := selectionFixture(t, s, true)
-	reserve := port.Reserve
-	port.Reserve = func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error) {
-		return ReservationResult{}, errors.New("before reserve")
-	}
-	first, _, err := s.SelectCall(ctx, c, port)
-	if err == nil {
-		t.Fatal("expected crash")
-	}
-	db.Close()
-	_, s = openJournal(t, path)
-	port.Reserve = reserve
-	replay, _, err := s.SelectCall(ctx, c, port)
-	if err != nil || replay.ID != first.ID {
-		t.Fatalf("replay: %v", err)
-	}
-	port.Availability = func(_ context.Context, r SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: r.Account != "account-a", Capacity: 2}, nil
-	}
-	c.Invocation = "next"
-	c.Dispatch = "next"
-	if _, _, err = s.SelectCall(ctx, c, port); !errors.Is(err, ErrAccountUnavailable) {
-		t.Fatalf("single-account capacity bypass: %v", err)
+func assertSelectionOperationStorage(t *testing.T, s *Store, selection string) {
+	t.Helper()
+	var current, legacy int
+	err := s.db.QueryRow(`SELECT
+(SELECT count(*) FROM studio_call_operations WHERE selection=?),
+(SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='studio_selection_reservations')`, selection).Scan(&current, &legacy)
+	if err != nil || current != 1 || legacy != 0 {
+		t.Fatal("call operation was not stored atomically", current, legacy, err)
 	}
 }
 

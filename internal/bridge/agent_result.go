@@ -70,6 +70,18 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 	return c, nil
 }
 
+func agentCallObservations(operations []studio.CallOperationEvidence) []flow.ExecutionCallObservation {
+	out := make([]flow.ExecutionCallObservation, 0, len(operations))
+	for _, operation := range operations {
+		out = append(out, flow.ExecutionCallObservation{
+			AgentRun: string(operation.AgentRun), Invocation: operation.Invocation, Dispatch: operation.Dispatch,
+			Provider: operation.Route.Provider, Group: operation.Route.Group, Account: string(operation.Account), Model: operation.Route.Model,
+			Purpose: operation.Purpose, State: operation.Outcome, Reference: operation.Reference, EvidenceDigest: operation.Digest,
+		})
+	}
+	return out
+}
+
 func normalizeAccountUnavailable(c *flow.SettleCommand, r studio.LoopResult) {
 	if r.Outcome != "account_unavailable" {
 		return
@@ -81,7 +93,7 @@ func normalizeAccountUnavailable(c *flow.SettleCommand, r studio.LoopResult) {
 }
 
 func unsettledAgentResult(r studio.LoopResult) bool {
-	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.SettlementUnsettled) > 0 || len(r.Budget.CostUnsettled) > 0 || len(r.Budget.ReasoningUnsettled) > 0 {
+	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.CostUnsettled) > 0 || len(r.Budget.ReasoningUnsettled) > 0 {
 		return true
 	}
 	return false

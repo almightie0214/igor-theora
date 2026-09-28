@@ -20,10 +20,10 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 세션의 admission loop는 Flow `QueryAdmissionWork`가 반환한 dependency-ready 항목만 후보별로 준비한다. 각 후보의 graph/input/assignment/continuation/scope/policy digest와 물리 resource 계획을 `ProjectClaimCommand.ExpectedWork`와 함께 제출하며, claim에서 달라졌으면 새 command identity로 다시 준비한다. 자원 점유와 retry deadline은 digest 변경이 아니라 `resource_wait`와 wake-up 시각으로 남는다. Retained Studio session을 먼저 조회하고, 없는 모델 업무만 준비 당시의 exact Crew revision과 직원 선택을 고정한다. Input/Prepare/Publish는 모델 직원을 선택하지 않고 Gate는 별도의 process principal만 고정·사용 시점에 재검사한다. 따라서 아직 ready가 아닌 Review/Fix 설정 오류가 현재 Implement 후보를 막지 않는다.
 
-프로젝트 실행은 현재 사용 가능한 계정과 저장된 역할 모델의 호출 경로를 Flow의 `EnsureCallRoute`로 신규 초기화한다. 누락된 provider/group/model 자원의 기본 capacity는 host NodeRun capacity, account 자원은 Studio가 보유한 concurrency를 사용한다. 기존에 등록된 전역 capacity와 미정산 예약은 변경하지 않는다. 계정이나 모델을 선택하는 권한과 실제 호출 예약은 기존 owner에서 다시 검사한다.
+프로젝트 실행의 모델 호출은 Studio가 현재 계정·catalog·quota·credential과 NodeRun claim을 검사하고, 선택·intent·response·usage·effect evidence를 한 operation identity로 저장한다. Flow에는 호출 route나 hold를 초기화하지 않는다.
 
 - `API`: Project, principal, authority revision, mutation/admin 권한, Crew/Project 실행 상한과 허용된 계정 목록. UI는 이 권한을 바꿀 수 없다.
-- `Capacity`: 명시적인 Flow NodeRun 동시성. 모델 계정의 실제 call capacity와 별개다. `CallRoutes`는 운영자가 승인한 provider/group/account/model별 `flow.CallRoute` 및 `CallLimits`를 Flow 정상 설정 command로 적용한다. 비어 있으면 기존 owner 설정을 재사용하며 숨은 provider capacity를 만들지 않는다.
+- `Capacity`: 명시적인 Flow NodeRun 동시성이다. 모델 계정의 quota·catalog·credential 상태와 Studio operation evidence와는 별개다.
 - `Tasks`: 정확한 Goal/Task마다 stage별 `AgentBinding`, 절대 physical source `GitRepository`, Studio allocation root, 별도 scratch root, pinned `IntegrationGitTarget`, Go executable을 고정한다. Target pin은 `studio.PinIntegrationGitTarget`의 결과를 사용하며 시작할 때 현재 directory identity와 다시 대조한다. 대상 repository를 자동 생성하거나 교체된 pin을 자동 수선하지 않는다.
 - `Stages`: Implement/Prepare/Gate/Review/Fix/Publish를 해당 Flow stage와 executor key에 명시적으로 연결한다. 한 Task의 stages는 같은 source/root/scratch/target을 사용한다. Crew는 새 admission마다 현재 revision/digest를 고정한다. 동일 업무의 continuation/retry는 Flow 배정과 Studio WorkSession에서 이전 manifest의 정확한 Crew·workspace·Lane 및 누적 budget을 유지한다.
 - `InputNode`, `InputExecutor`, `Specification`: 운영자가 제공한 개발 입력 producer다. 정확한 specification/workspace/target output 계약만 지원한다. 구현·검토·Gate·게시 evidence를 입력 설정으로 공급할 수 없다.

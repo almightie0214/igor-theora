@@ -67,7 +67,7 @@ func (s *Store) sharedQuotaStatus(ctx context.Context, group string, now time.Ti
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT o.evidence FROM studio_observations o
  JOIN studio_http_responses r ON r.dispatch=o.revision AND r.kind='response'
- WHERE o.kind='quota_check' AND json_extract(CAST(r.evidence AS TEXT),'$.Reservation.Binding.Route.Group')=?
+ WHERE o.kind='quota_check' AND json_extract(CAST(r.evidence AS TEXT),'$.Operation.Binding.Route.Group')=?
  UNION ALL SELECT o.evidence FROM studio_observations o WHERE o.kind='quota'
  AND json_extract(CAST(o.evidence AS TEXT),'$.Binding.Grant.Account') IN
  (SELECT DISTINCT id FROM studio_accounts WHERE json_extract(CAST(snapshot AS TEXT),'$.Spec.QuotaGroup')=?)`, group, group)
@@ -152,7 +152,7 @@ func (s *Store) quotaFailure(ctx context.Context, run AgentRunID, group string) 
 		var raw []byte
 		err := tx.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_intents i
  JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response'
- WHERE i.run_id=? AND json_extract(CAST(r.evidence AS TEXT),'$.Reservation.Binding.Route.Group')=?
+ WHERE i.run_id=? AND json_extract(CAST(r.evidence AS TEXT),'$.Operation.Binding.Route.Group')=?
  AND COALESCE(json_extract(CAST(r.evidence AS TEXT),'$.OAuth.NoDispatch'),0)=0
  AND json_extract(CAST(r.evidence AS TEXT),'$.Status')>0 ORDER BY i.rowid DESC LIMIT 1`, run, group).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {

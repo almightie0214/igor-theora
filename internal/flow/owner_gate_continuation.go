@@ -236,7 +236,7 @@ func ownerGateNotStarted(source OwnerGateSource, c ContinueOwnerGateCommand) boo
 }
 
 func ownerGateEffectsSettled(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	unknown, err := unresolvedCalls(ctx, tx, q.Project, q.RunID)
+	unknown, err := unresolvedObservedCalls(ctx, tx, q.Project, q.RunID)
 	if err != nil {
 		return err
 	}

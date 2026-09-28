@@ -28,7 +28,7 @@ func TestAuxiliaryBriefingFailureStillStartsModel(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	executor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, executor)
 	if err != nil || result.Outcome != "completed" || calls != 1 {

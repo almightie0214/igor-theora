@@ -28,7 +28,7 @@ func (r Root) ReserveExecutionOperation(ctx context.Context, q ExecutionRequest,
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		if err := r.store.validateCallOrigin(ctx, tx, ReserveCallCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
+		if err := r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
 			return err
 		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
@@ -65,7 +65,7 @@ func (r Root) ValidateExecutionOperation(ctx context.Context, q ExecutionRequest
 		return ErrRuntimeUnavailable
 	}
 	return r.store.write(ctx, func(tx *sql.Tx) error {
-		if err := r.store.validateCallOrigin(ctx, tx, ReserveCallCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
+		if err := r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
 			return err
 		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
@@ -109,7 +109,7 @@ func (r Root) ValidateExecutionOperationAvailable(ctx context.Context, q Executi
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	return r.store.write(ctx, func(tx *sql.Tx) error {
-		if err := r.store.validateCallOrigin(ctx, tx, ReserveCallCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
+		if err := r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
 			return err
 		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {

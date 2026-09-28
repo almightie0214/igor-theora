@@ -22,7 +22,7 @@ type retrievalContextFixture struct {
 	store   *Store
 	command CodexDispatchCommand
 	receipt ProjectSourceReceipt
-	port    ReservationPort
+	port    ExecutionAuthority
 	request InvocationRequest
 	view    ContextView
 }
@@ -196,10 +196,10 @@ func TestRetrievalOverlapDedupKeepsDisjointRanges(t *testing.T) {
 	}
 }
 
-func composeRetrievalFixture(t *testing.T, s *Store, command CodexDispatchCommand, port ReservationPort, text string) (InvocationRequest, SelectionReceipt) {
+func composeRetrievalFixture(t *testing.T, s *Store, command CodexDispatchCommand, port ExecutionAuthority, text string) (InvocationRequest, SelectionReceipt) {
 	t.Helper()
 	invocation := string(command.Run) + "-retrieval"
-	selected, _, err := s.SelectCall(t.Context(), SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: invocation, Dispatch: invocation + "-http"}, port)
+	selected, _, err := s.SelectCall(t.Context(), SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: invocation, Dispatch: invocation + "-http"})
 	if err != nil {
 		t.Fatal(err)
 	}

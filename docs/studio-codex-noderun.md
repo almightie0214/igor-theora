@@ -8,7 +8,7 @@ API-key HTTP executor have been removed.
 ## Execution and failure ownership
 
 Studio acquires the existing durable loop and cumulative budget fence **before**
-grant preparation, selection or Flow reservation. The `CodexComposition` phase flag distinguishes automatic preparation from the
+grant preparation, selection or Studio operation creation. The `CodexComposition` phase flag distinguishes automatic preparation from the
 current native port with an already prepared context. A pending loop cannot rerun effects. Only a durable account/quota wait boundary
 can resume the same Run, after checking canonical effects, meters and Flow claim authority. Pre-existing selections, context or HTTP
 intents without a loop row also prevent new composition; absence of that row
@@ -108,7 +108,7 @@ go build -o .\bridge.exe ./cmd/bridge
 ```
 
 `RunNodeRun` / `RunNodeRunFile` are the corresponding in-process Bridge APIs.
-The optional `Rotation`, `CallRoutes`, `Crew`, and `Graph` fields invoke their
+The optional `Rotation`, `Crew`, and `Graph` fields invoke their
 owners' normal commands. A supplied Crew publish result fills the binding's
 exact project/revision/digest; `Agent` and requested Tools remain explicit.
 The command consumes one fresh Flow claim and drains before returning. It is a
@@ -133,7 +133,7 @@ to bypass its lifetime budget/holds.
 
 An exit code of zero means a Flow receipt was returned, not necessarily success.
 T39 must inspect its result Artifact and Studio's durable common/wire digests,
-native terminal, Tool receipt, known/unknown meters and Flow call settlement.
+native terminal, Tool receipt, known/unknown meters and Studio call evidence.
 Private output or unavailable live context/model metadata may produce a truthful
 park. Record that incompatibility rather than reporting live PASS.
 

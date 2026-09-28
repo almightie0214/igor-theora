@@ -94,7 +94,7 @@ func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.Integrati
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			if entry.Identity == source.Reservation && !entry.Reserved {
+			if entry.Identity == source.Operation && !entry.Reserved {
 				return
 			}
 		}

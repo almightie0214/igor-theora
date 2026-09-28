@@ -15,7 +15,7 @@ func TestOAuthDispatchPersistsPublicPrefixBeforeCanonicalResponse(t *testing.T) 
 		fmt.Fprint(w, "data: {")
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(store, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(store, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	out, err := executor.Dispatch(t.Context(), command)
 	if err == nil || out.Dispatch == "" {

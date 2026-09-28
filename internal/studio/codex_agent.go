@@ -49,11 +49,11 @@ func (e *AgentExecutor) resumeOrBeginCodexLoop(ctx context.Context, c LoopComman
 	r, fresh, err := e.store.beginLoop(ctx, c)
 	if err != nil || !fresh {
 		if err == nil && !fresh && runtimeInvestigationOutcome(r.Outcome) {
-			view, recoverErr := e.store.recoverTerminalCodexPreparation(ctx, c, e.reservations)
+			view, recoverErr := e.store.recoverTerminalCodexPreparation(ctx, c)
 			if recoverErr != nil {
 				return r, recoverErr
 			}
-			if view.Rejected != nil && view.Rejected.Reservation.ReservationID != "" {
+			if view.Rejected != nil && view.Rejected.Operation.OperationID != "" {
 				if recoverErr = http.SettleContextPark(ctx, c.Lane, c.Run, view.ID); recoverErr != nil {
 					return r, recoverErr
 				}
@@ -144,11 +144,11 @@ func (e *AgentExecutor) prepareCodexExecution(ctx context.Context, c LoopCommand
 }
 
 func (e *AgentExecutor) pageCodexPreparation(ctx context.Context, c LoopCommand, http *CodexExecutor) (ContextView, error) {
-	view, err := e.store.refuseCodexPreparation(ctx, c, e.reservations, []string{string(ContextCapacityExceeded)})
+	view, err := e.store.refuseCodexPreparation(ctx, c, []string{string(ContextCapacityExceeded)})
 	if err != nil {
 		return view, err
 	}
-	if view.Rejected == nil || view.Rejected.Reservation.ReservationID == "" {
+	if view.Rejected == nil || view.Rejected.Operation.OperationID == "" {
 		return view, nil
 	}
 	if err = http.SettleContextPark(ctx, c.Lane, c.Run, view.ID); err != nil {
@@ -180,7 +180,7 @@ func validAgentProgress(p ProgressPolicy) bool {
 func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, m RunManifest, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, error) {
 	first := fmt.Sprintf("%s-inv-%d", c.Run, ordinal)
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http", Claim: c.Claim}
-	selected, _, err := e.store.selectAvailableCall(ctx, selection, e.reservations)
+	selected, _, err := e.store.selectAvailableCall(ctx, selection)
 	if err != nil {
 		return ContextView{}, selected, e.store.recordSelectionFailure(ctx, selection, err)
 	}
@@ -223,11 +223,11 @@ func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand
 	if len(reasons) == 0 {
 		reasons = []string{runtimeInvestigationCode(cause)}
 	}
-	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations, reasons)
+	view, err := e.store.refuseCodexPreparation(persist, c, reasons)
 	if err != nil {
 		return r, err
 	}
-	if view.Rejected.Reservation.ReservationID != "" {
+	if view.Rejected.Operation.OperationID != "" {
 		if err = http.SettleContextPark(persist, c.Lane, c.Run, view.ID); err != nil {
 			return r, err
 		}

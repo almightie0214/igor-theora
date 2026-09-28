@@ -25,7 +25,7 @@ func requireToolInvestigation(t *testing.T, err error) {
 	}
 }
 
-func temporaryQueryInvestigationFixture(t *testing.T) (*Store, LoopCommand, ReservationPort, *CodexExecutor, *int) {
+func temporaryQueryInvestigationFixture(t *testing.T) (*Store, LoopCommand, ExecutionAuthority, *CodexExecutor, *int) {
 	t.Helper()
 	s, c, port := nativeToolsRuntime(t, []string{"workspace.read", "workspace.write", "tool.request"})
 	failQuery := false
@@ -53,9 +53,9 @@ func temporaryQueryInvestigationFixture(t *testing.T) (*Store, LoopCommand, Rese
 		))
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{
-		Validate: func(context.Context, ReservationResult) error { return nil },
-		Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureCallObserver{
+		Validate: func(context.Context, CallOperation) error { return nil },
+		Settle: func(context.Context, CallOperation, DispatchEvidence) error {
 			failQuery = true
 			return nil
 		},

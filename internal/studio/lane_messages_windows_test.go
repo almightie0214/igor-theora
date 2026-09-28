@@ -42,7 +42,7 @@ func TestLaneMessagesReachNextInvocationOnly(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "message-boundary", WindowSteps: 8}}
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, command, executor)
@@ -53,7 +53,7 @@ func TestLaneMessagesReachNextInvocationOnly(t *testing.T) {
 	if during.State != "waiting" || late.State != "waiting" {
 		t.Fatal(during, late)
 	}
-	assertMessageLoopReopen(t, s, command, result, reserve, executor.port)
+	assertMessageLoopReopen(t, s, command, result, reserve)
 	if len(wires) != 2 {
 		t.Fatal("loop replay dispatched again")
 	}
@@ -71,7 +71,7 @@ func assertMessageWires(t *testing.T, wires []guidanceWire) {
 	}
 }
 
-func assertMessageLoopReopen(t *testing.T, s *Store, command LoopCommand, result LoopResult, reserve ReservationPort, port DispatchPort) {
+func assertMessageLoopReopen(t *testing.T, s *Store, command LoopCommand, result LoopResult, reserve ExecutionAuthority) {
 	t.Helper()
 	ctx := context.Background()
 	reopened, err := OpenStore(ctx, s.db)
@@ -82,7 +82,7 @@ func assertMessageLoopReopen(t *testing.T, s *Store, command LoopCommand, result
 	if err != nil || len(receipts) != 2 || receipts[0].State != "invocation_received" || receipts[0].Invocation != string(command.Run)+"-inv-2" || receipts[1].State != "rejected" {
 		t.Fatal(receipts, err)
 	}
-	replay, err := NewAgentExecutor(reopened, reserve).ExecuteCodex(ctx, command, NewCodexExecutor(reopened, port))
+	replay, err := NewAgentExecutor(reopened, reserve).ExecuteCodex(ctx, command, NewCodexExecutor(reopened))
 	if (err != nil && !errors.Is(err, ErrConflict)) || (err == nil && !reflect.DeepEqual(result, replay)) {
 		t.Fatal("loop replay dispatched again", err)
 	}

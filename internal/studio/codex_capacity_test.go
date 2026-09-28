@@ -112,7 +112,7 @@ func TestCodexHardBudgetsAndUnknownRemainEnforced(t *testing.T) {
 	limit := &BudgetLimit{Value: 1000000}
 	for _, summary := range []BudgetSummary{
 		{Limits: BudgetSnapshot{InputTokens: limit}}, {Limits: BudgetSnapshot{OutputTokens: limit}}, {Limits: BudgetSnapshot{ReasoningTokens: limit}}, {Limits: BudgetSnapshot{CostMicros: limit}},
-		{Unsettled: []string{"remote"}}, {UnsettledEffects: []string{"tool"}}, {SettlementUnsettled: []string{"flow"}},
+		{Unsettled: []string{"remote"}}, {UnsettledEffects: []string{"tool"}}, {UnsettledEffects: []string{"flow"}},
 	} {
 		if summary.InvocationBudgetStop(r) == "" {
 			t.Fatal("strict budget/unknown weakened")

@@ -81,7 +81,7 @@ func (e *AgentExecutor) tokenAssessmentAttempt(ctx context.Context, c LoopComman
 		return out, err
 	}
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http", Claim: c.Claim}
-	selected, _, err := e.store.selectAvailableCall(ctx, selection, e.reservations)
+	selected, _, err := e.store.selectAvailableCall(ctx, selection)
 	if err != nil {
 		return out, e.store.recordSelectionFailure(ctx, selection, err)
 	}

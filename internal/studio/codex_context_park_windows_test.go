@@ -38,7 +38,7 @@ func TestCodexLaterTurnCapacityParksBeforeSecondHTTPIntent(t *testing.T) {
 type laterTurnCapacityFixture struct {
 	store                    *Store
 	command                  CodexDispatchCommand
-	port                     ReservationPort
+	port                     ExecutionAuthority
 	http                     *CodexExecutor
 	result                   LoopResult
 	calls, noSendSettlements *int
@@ -67,9 +67,9 @@ func runLaterTurnCapacityFixture(t *testing.T) laterTurnCapacityFixture {
 		fmt.Fprint(w, codecStream())
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{
-		Validate: func(context.Context, ReservationResult) error { return nil },
-		Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{
+		Validate: func(context.Context, CallOperation) error { return nil },
+		Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
 			if out.OAuth.NoDispatch {
 				noSendSettlements++
 			}
@@ -141,7 +141,7 @@ func assertLaterTurnCapacityReplay(t *testing.T, f laterTurnCapacityFixture) {
 
 func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) (*Store, CodexDispatchCommand, *CodexExecutor, LoopResult, int, error) {
 	t.Helper()
-	s, c, reserve := productionRouteFixture(t)
+	s, c, _ := productionRouteFixture(t)
 	ctx := context.Background()
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
 	if err != nil {
@@ -165,7 +165,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 		w.Write([]byte(body))
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
 		if out.OAuth.NoDispatch {
 			return settlementError
 		}
@@ -174,7 +174,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 	executor.transport.endpoint = server.URL
 	var mappings []NativeCallMapping
 	dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {
-		selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}, reserve)
+		selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"})
 		if err != nil {
 			return "", err
 		}
@@ -188,7 +188,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 		}
 		return out.Dispatch, err
 	}
-	a := NewAgentExecutor(s, ReservationPort{})
+	a := NewAgentExecutor(s, ExecutionAuthority{})
 	result, err := a.ExecutePreparedRun(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "growth", WindowSteps: 2}}, c.Request, dispatch)
 	return s, c, executor, result, calls, err
 }
@@ -245,7 +245,7 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 	if err != nil || v.Rejected == nil {
 		t.Fatal("missing no-send receipt", err)
 	}
-	a := NewAgentExecutor(s, ReservationPort{})
+	a := NewAgentExecutor(s, ExecutionAuthority{})
 	if _, err = a.CompleteContextPark(ctx, c.Lane, c.Run, v.ID); err == nil {
 		t.Fatal("unsettled reservation cleared")
 	}
@@ -256,11 +256,11 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 	s.db.Close()
 	_, s = openJournal(t, path)
 	executor.store = s
-	setTestSettlement(executor, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+	setTestSettlement(executor, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
 	if err = executor.SettleContextPark(ctx, c.Lane, c.Run, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	a = NewAgentExecutor(s, ReservationPort{})
+	a = NewAgentExecutor(s, ExecutionAuthority{})
 	completed, err := a.CompleteContextPark(ctx, c.Lane, c.Run, v.ID)
 	if err != nil || !completed.Budget.Resumable || completed.Budget.Steps != 1 {
 		t.Fatal("no-send reconciliation failed", err)
@@ -275,7 +275,7 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 func TestInvocationContextParkRequiresDurableProof(t *testing.T) {
 	s, c, _ := productionRouteFixture(t)
 	r := LoopResult{Outcome: "interrupted"}
-	err := NewAgentExecutor(s, ReservationPort{}).parkInvocationContext(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run}, c.Request, ErrContextCapacity, &r)
+	err := NewAgentExecutor(s, ExecutionAuthority{}).parkInvocationContext(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run}, c.Request, ErrContextCapacity, &r)
 	if !errors.Is(err, ErrContextCapacity) || r.Outcome != "interrupted" {
 		t.Fatal("untrusted error treated as no-send proof")
 	}
@@ -363,13 +363,8 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: true, Capacity: 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-		return ReservationResult{ReservationID: "res-" + b.Dispatch, Binding: b}, nil
-	}}
 	firstID := fmt.Sprintf("%s-inv-1", next.ID)
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: next.ID, Invocation: firstID, Dispatch: firstID + "-http"}, port)
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: next.ID, Invocation: firstID, Dispatch: firstID + "-http"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +378,7 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(nativeFinalStream())) }))
 	defer server.Close()
-	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {
 		command := c
@@ -394,7 +389,7 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 		out, err := e.Dispatch(ctx, command)
 		return out.Dispatch, err
 	}
-	result, err := NewAgentExecutor(s, ReservationPort{}).ExecutePreparedRun(ctx, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: ProgressPolicy{Revision: "resumed", WindowSteps: 2}}, *v.Invocation, dispatch)
+	result, err := NewAgentExecutor(s, ExecutionAuthority{}).ExecutePreparedRun(ctx, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: ProgressPolicy{Revision: "resumed", WindowSteps: 2}}, *v.Invocation, dispatch)
 	if err != nil || result.Outcome != "completed" || result.Budget.Identity != parked.Budget.Identity || result.Budget.Steps != 2 || len(result.Budget.InvocationMeters) != 2 {
 		t.Fatalf("cumulative authorized successor: %s %v", result.Outcome, err)
 	}

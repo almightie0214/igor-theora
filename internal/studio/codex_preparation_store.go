@@ -56,31 +56,28 @@ func (s *Store) bindCodexLoop(ctx context.Context, c LoopCommand, v ContextView)
 
 // Resolve only the original selection's Flow command. A crash on either side of
 // Reserve is reconciled idempotently; a missing reply remains fenced.
-func (s *Store) preparationReservation(ctx context.Context, c LoopCommand, port ReservationPort) (ReservationResult, error) {
-	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, c.Run).Scan(&raw)
+func (s *Store) preparationReservation(ctx context.Context, c LoopCommand) (CallOperation, error) {
+	var raw, operation []byte
+	err := s.db.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.run_id=? ORDER BY s.rowid DESC LIMIT 1`, c.Run).Scan(&raw, &operation)
 	if err == sql.ErrNoRows {
-		return ReservationResult{}, nil
+		return CallOperation{}, nil
 	}
 	if err != nil {
-		return ReservationResult{}, err
+		return CallOperation{}, err
 	}
 	var selected SelectionReceipt
 	if err = json.Unmarshal(raw, &selected); err != nil {
-		return ReservationResult{}, err
+		return CallOperation{}, err
 	}
-	r, err := port.Reserve(ctx, selected.Binding, selectedExecutionClaim(selected.Binding, c.Claim))
-	if err != nil {
-		return r, err
+	var r CallOperation
+	if err = json.Unmarshal(operation, &r); err != nil || r.Binding != selected.Binding || r.OperationID == "" {
+		return CallOperation{}, ErrConflict
 	}
-	if r.Binding != selected.Binding || (r.ReservationID == "" && r.Reason != "capacity_wait") {
-		return ReservationResult{}, ErrConflict
-	}
-	return r, s.recordReservation(ctx, selected.ID, r)
+	return r, nil
 }
 
-func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port ReservationPort, reasons []string) (v ContextView, err error) {
-	reservation, err := s.preparationReservation(ctx, c, port)
+func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, reasons []string) (v ContextView, err error) {
+	reservation, err := s.preparationReservation(ctx, c)
 	if err != nil {
 		return v, fmt.Errorf("recover terminal reservation: %w", err)
 	}
@@ -111,14 +108,14 @@ func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port 
 			parkContext(&v, "preparation_unavailable", "repair configuration or capacity and admit a new Run")
 		}
 		v.PreparationReasons = append([]string(nil), reasons...)
-		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation, Preparation: true}
+		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Operation: reservation, Preparation: true}
 		if err = saveContextView(ctx, tx, &v); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_context_heads VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, c.Run, v.ID); err != nil {
 			return err
 		}
-		if reservation.ReservationID != "" {
+		if reservation.OperationID != "" {
 			return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID)
 		}
 		return nil
@@ -130,15 +127,15 @@ func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port 
 // reserved the call but before Studio admitted an HTTP intent. The immutable
 // selection plus absence of an intent is exact no-send evidence; recover only
 // that narrow state and leave every dispatched or nonterminal attempt fenced.
-func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopCommand, port ReservationPort) (v ContextView, err error) {
+func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopCommand) (v ContextView, err error) {
 	persist, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	ctx = persist
-	reservation, err := s.preparationReservation(ctx, c, port)
+	reservation, err := s.preparationReservation(ctx, c)
 	if err != nil {
 		return v, err
 	}
-	if reservation.ReservationID == "" {
+	if reservation.OperationID == "" {
 		return v, ErrConflict
 	}
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
@@ -165,7 +162,7 @@ func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopComma
 			return ErrConflict
 		}
 		v.PreparationReasons = []string{saved.Outcome}
-		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation, Preparation: true}
+		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Operation: reservation, Preparation: true}
 		parkContext(&v, "preparation_unavailable", "resume from the preserved work checkpoint after no-send settlement")
 		if err := saveContextView(ctx, tx, &v); err != nil {
 			return fmt.Errorf("recover terminal context: %w", err)

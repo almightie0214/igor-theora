@@ -89,47 +89,49 @@ func TestSettlementObservationPrecedesBusinessAcceptance(t *testing.T) {
 
 func TestSettlementObservationWaitsForExactCallEvidence(t *testing.T) {
 	r, q := settlementFixture(t)
-	reservation := reserveSettlementCall(t, r, q)
 	c := successResult(q)
+	c.AgentRun, c.AssignedAgent, c.CrewRevision = "agent-run", "agent", 1
+	c.ManifestDigest, c.CrewDigest = sha256.Sum256([]byte("manifest")), sha256.Sum256([]byte("crew"))
+	call := ExecutionCallObservation{AgentRun: c.AgentRun, Invocation: "invocation", Dispatch: "dispatch", Provider: "provider", Group: "group", Account: "account", Model: "model", Purpose: "worker", State: "effect_unknown", Reference: "studio/intent", EvidenceDigest: sha256.Sum256([]byte("unknown"))}
+	c.Calls = []ExecutionCallObservation{call}
 	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AcceptExecution(t.Context(), c); !errors.Is(err, ErrCallSettlement) {
+	withoutEvidence := c
+	withoutEvidence.Calls = nil
+	if _, err := r.AcceptExecution(t.Context(), withoutEvidence); !errors.Is(err, ErrInvalidResult) {
 		t.Fatal("acceptance ignored unresolved call", err)
 	}
 	var nodeState string
 	if err := r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND id=?`, q.Project, q.Node).Scan(&nodeState); err != nil || nodeState != string(NodeRunning) {
 		t.Fatal("failed acceptance advanced node", nodeState, err)
 	}
-	_, err := r.SettleCall(t.Context(), SettleCallCommand{CommandID: "call-not-sent", Reservation: reservation, Outcome: CallNotDispatched, EvidenceRef: "studio/call/not-sent"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = r.AcceptExecution(t.Context(), c); err != nil {
+	c.Calls[0].State = "not_dispatched"
+	c.Calls[0].Reference = "studio/call/not-sent"
+	c.Calls[0].EvidenceDigest = sha256.Sum256([]byte("not-sent"))
+	if _, err := r.AcceptExecution(t.Context(), c); err != nil {
 		t.Fatal("exact no-send evidence did not unblock acceptance", err)
 	}
 }
 
 func TestSettlementUnknownObservationKeepsExactCallQuarantined(t *testing.T) {
 	r, q := settlementFixture(t)
-	reservation := reserveSettlementCall(t, r, q)
 	c := successResult(q)
+	c.AgentRun, c.AssignedAgent, c.CrewRevision = "agent-run", "agent", 1
+	c.ManifestDigest, c.CrewDigest = sha256.Sum256([]byte("manifest")), sha256.Sum256([]byte("crew"))
+	c.Calls = []ExecutionCallObservation{{AgentRun: c.AgentRun, Invocation: "invocation", Dispatch: "dispatch", Provider: "provider", Account: "account", Model: "model", Purpose: "worker", State: "effect_unknown", Reference: "studio/intent", EvidenceDigest: sha256.Sum256([]byte("unknown"))}}
 	c.Class, c.Outcome, c.EffectState, c.Outputs = "effect_unknown", "", "unknown", nil
 	c.RemainingWork = "reconcile exact Studio operation"
 	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	var slot, call CallState
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&slot); err != nil || slot != CallState(CallQuarantined) {
+	var slot string
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&slot); err != nil || slot != "quarantined" {
 		t.Fatal("unknown execution was not quarantined", slot, err)
-	}
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_call_states WHERE reservation_id=?`, reservation.ReservationID).Scan(&call); err != nil || call != CallQuarantined {
-		t.Fatal("exact call obligation was not quarantined", call, err)
 	}
 	if _, err := r.AcceptExecution(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	assertCallHolds(t, r, 4)
 }
 
 func TestSettlementObservationAndAcceptanceFaultsRemainRetryable(t *testing.T) {
@@ -229,20 +231,6 @@ func TestSettlementObservationRejectsChangedStudioIdentity(t *testing.T) {
 			}
 		})
 	}
-}
-
-func reserveSettlementCall(t *testing.T, r Root, q ExecutionRequest) CallReservationReceipt {
-	t.Helper()
-	route := CallRoute{"provider", "group", "account", "model"}
-	if err := r.ConfigureCallRoute(t.Context(), route, CallLimits{1, 1, 1, 1}); err != nil {
-		t.Fatal(err)
-	}
-	c := ReserveCallCommand{Project: q.Project, CommandID: "reserve-observed", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}
-	receipt, err := r.ReserveCall(t.Context(), c, c.ExecutionClaim())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return receipt
 }
 
 func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {

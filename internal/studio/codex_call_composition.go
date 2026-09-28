@@ -329,7 +329,7 @@ func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, o
 			}
 			observation = mergeProjectionObservation(observation, projection)
 			*next = old
-			parked, authorityErr = saveCodexContextPark(ctx, tx, next, command, wire, DispatchEvidence{Reservation: reservation, Context: observation}, binding)
+			parked, authorityErr = saveCodexContextPark(ctx, tx, next, command, wire, DispatchEvidence{Operation: reservation, Context: observation}, binding)
 			return authorityErr
 		}
 		next.Observation = mergeProjectionObservation(observation, projection)

@@ -28,7 +28,7 @@ func TestFixReplacementRejectsUnsafeAccountingPredecessors(t *testing.T) {
 					r.Budget.UnsettledEffects = []string{"unknown"}
 				}
 				if mutation == "unsettled-usage" {
-					r.Budget.SettlementUnsettled = []string{"unsettled"}
+					r.Budget.UnsettledEffects = []string{"unsettled"}
 				}
 				raw, _ = json.Marshal(r)
 				if mutation == "nonterminal" {

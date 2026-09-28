@@ -43,17 +43,12 @@ func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt u
 	return c
 }
 
-func invocationBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, settle func(context.Context, ReservationResult, DispatchEvidence) error) InvocationDispatch {
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: settle})
+func invocationBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, settle func(context.Context, CallOperation, DispatchEvidence) error) InvocationDispatch {
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: settle})
 	executor.transport.endpoint = endpoint
-	reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: true, Capacity: 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
-	}}
 	var mappings []NativeCallMapping
 	return func(ctx context.Context, input InvocationRequest) (string, error) {
-		selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}, reserve)
+		selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"})
 		if err != nil {
 			return "", err
 		}
@@ -76,9 +71,9 @@ func TestAgentLoopBudgetSettlementFailureKeepsFence(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { count++; fmt.Fprint(w, codecStream()) }))
 	defer server.Close()
 	ctx := context.Background()
-	dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return ErrConflict })
+	dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, CallOperation, DispatchEvidence) error { return ErrConflict })
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-budget", WindowSteps: 2}}
-	agent := NewAgentExecutor(s, ReservationPort{})
+	agent := NewAgentExecutor(s, ExecutionAuthority{})
 	result, err := agent.ExecutePreparedRun(ctx, command, c.Request, dispatch)
 	if err == nil || result.Outcome != "interrupted" || result.Budget.Resumable {
 		t.Fatalf("%+v %v", result, err)

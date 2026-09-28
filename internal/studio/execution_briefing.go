@@ -181,7 +181,7 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 }
 
 func publicExecutionBudget(b BudgetSummary) *ExecutionBudgetObservation {
-	unknown := len(b.Unsettled) + len(b.CostUnsettled) + len(b.ReasoningUnsettled) + len(b.SettlementUnsettled)
+	unknown := len(b.Unsettled) + len(b.CostUnsettled) + len(b.ReasoningUnsettled)
 	out := &ExecutionBudgetObservation{
 		Identity: b.Identity, ApprovalReference: b.ApprovalReference, MeterStatus: b.MeterStatus,
 		InputTokens: b.InputTokens, OutputTokens: b.OutputTokens, ReasoningTokens: b.ReasoningTokens, CostMicros: b.CostMicros,

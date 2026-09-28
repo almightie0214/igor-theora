@@ -34,7 +34,7 @@ func TestWorkRecoveryMissingManifestRequiresOwnerAbsence(t *testing.T) {
 	if err != nil || !evidence.FreshEligible || evidence.Continuation != nil || evidence.AccountingObserved {
 		t.Fatal("verified absence did not allow fresh admission", evidence, err)
 	}
-	orphan, _ := json.Marshal(DispatchEvidence{Reservation: ReservationResult{Binding: CallBinding{Project: b.Project, RunID: b.SourceRun, AgentRun: "orphan"}}})
+	orphan, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: b.Project, RunID: b.SourceRun, AgentRun: "orphan"}}})
 	if _, err = s.db.Exec(`INSERT INTO studio_http_intents VALUES('orphan','orphan','orphan',?)`, orphan); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, termina
 		_, err := s.db.Exec(`INSERT INTO studio_process_calls VALUES(?,'call',?)`, old.ID, raw)
 		return err
 	case "pending-dispatch":
-		raw, _ := json.Marshal(DispatchEvidence{Reservation: ReservationResult{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.NodeRun.RunID, AgentRun: string(old.ID)}}})
+		raw, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.NodeRun.RunID, AgentRun: string(old.ID)}}})
 		_, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',?,'pending',?)`, old.ID, raw)
 		return err
 	case "orphan-account":

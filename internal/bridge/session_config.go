@@ -17,15 +17,9 @@ import (
 // apply only to matching Flow development contracts, including owner-created
 // rounds. Unconfigured Nodes fail closed; HTTP/model input cannot add bindings.
 type DevelopmentSessionConfig struct {
-	API        LocalAPIConfig
-	Capacity   int
-	Tasks      []DevelopmentTaskConfig
-	CallRoutes []SessionCallRoute
-}
-
-type SessionCallRoute struct {
-	Route  flow.CallRoute
-	Limits flow.CallLimits
+	API      LocalAPIConfig
+	Capacity int
+	Tasks    []DevelopmentTaskConfig
 }
 
 type DevelopmentTaskConfig struct {

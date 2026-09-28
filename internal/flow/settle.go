@@ -61,6 +61,7 @@ type SettleCommand struct {
 	Checkpoint        []byte
 	RemainingWork     string
 	BudgetEvidence    string
+	Calls             []ExecutionCallObservation `json:",omitempty"`
 }
 type SettleReceipt struct {
 	Readiness *IntegrationReadinessReceipt `json:",omitempty"`
@@ -80,12 +81,15 @@ type ExecutionObservationReceipt struct {
 }
 
 type ExecutionCallObservation struct {
-	ReservationID string
-	State         string
+	AgentRun, Invocation, Dispatch  string
+	Provider, Group, Account, Model string
+	Purpose, State, Reference       string
+	EvidenceDigest                  [32]byte
 }
 
 func canonicalResult(c SettleCommand) SettleCommand {
 	c.CommandID = ""
+	c.Calls = nil // Studio evidence advances independently of the immutable business result.
 	if c.Stop != nil {
 		stop := *c.Stop
 		stop.Completed = slices.Clone(stop.Completed)
@@ -152,9 +156,10 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 			return err
 		}
 		receipt = ExecutionObservationReceipt{Project: c.Project, RunID: c.RunID, ResultID: c.ResultID, ResultDigest: digest}
-		if receipt.Operations, receipt.Calls, err = executionObservationEvidence(ctx, tx, c.Project, c.RunID); err != nil {
+		if receipt.Operations, err = executionOperationEvidence(ctx, tx, c.Project, c.RunID); err != nil {
 			return err
 		}
+		receipt.Calls = append([]ExecutionCallObservation(nil), c.Calls...)
 		_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
 		return err
 	})
@@ -194,11 +199,6 @@ func observeExecutionOccupancy(ctx context.Context, tx *sql.Tx, c SettleCommand)
 		return err
 	}
 	if c.EffectState == "unknown" || unresolved != 0 {
-		if c.EffectState == "unknown" {
-			if err := quarantineRunCalls(ctx, tx, c.Project, c.RunID); err != nil {
-				return err
-			}
-		}
 		_, err := tx.ExecContext(ctx, `UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
 		return err
 	}
@@ -206,42 +206,29 @@ func observeExecutionOccupancy(ctx context.Context, tx *sql.Tx, c SettleCommand)
 	return err
 }
 
-func executionObservationEvidence(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) ([]ExecutionOperation, []ExecutionCallObservation, error) {
+func executionOperationEvidence(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) ([]ExecutionOperation, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT operation_id,effect_key,state FROM flow_execution_operations WHERE project=? AND run_id=? ORDER BY operation_id`, project, run)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var operations []ExecutionOperation
 	for rows.Next() {
 		var operation ExecutionOperation
 		if err = rows.Scan(&operation.ID, &operation.Key, &operation.State); err != nil {
 			rows.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		operations = append(operations, operation)
 	}
 	if err = rows.Close(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT r.id,COALESCE(s.state,'active') FROM flow_call_reservations r LEFT JOIN flow_call_states s ON s.reservation_id=r.id WHERE r.project=? AND r.run_id=? ORDER BY r.id`, project, run)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	var calls []ExecutionCallObservation
-	for rows.Next() {
-		var call ExecutionCallObservation
-		if err = rows.Scan(&call.ReservationID, &call.State); err != nil {
-			return nil, nil, err
-		}
-		calls = append(calls, call)
-	}
-	return operations, calls, rows.Err()
+	return operations, nil
 }
 
-func validateExecutionObservationEvidence(ctx context.Context, tx *sql.Tx, receipt ExecutionObservationReceipt) error {
-	operations, calls, err := executionObservationEvidence(ctx, tx, receipt.Project, receipt.RunID)
-	if err != nil || len(operations) != len(receipt.Operations) || len(calls) != len(receipt.Calls) {
+func validateExecutionObservationEvidence(ctx context.Context, tx *sql.Tx, receipt ExecutionObservationReceipt, current []ExecutionCallObservation) error {
+	operations, err := executionOperationEvidence(ctx, tx, receipt.Project, receipt.RunID)
+	if err != nil || len(operations) != len(receipt.Operations) || len(current) != len(receipt.Calls) {
 		if err != nil {
 			return err
 		}
@@ -254,12 +241,20 @@ func validateExecutionObservationEvidence(ctx context.Context, tx *sql.Tx, recei
 		}
 	}
 	for i, observed := range receipt.Calls {
-		current := calls[i]
-		if current.ReservationID != observed.ReservationID || !monotoneEvidenceState(observed.State, current.State) {
+		now := current[i]
+		if callObservationIdentity(observed) != callObservationIdentity(now) || !monotoneCallState(observed.State, now.State) || now.EvidenceDigest == [32]byte{} {
 			return ErrInvalidResult
 		}
 	}
 	return nil
+}
+
+func callObservationIdentity(c ExecutionCallObservation) string {
+	return c.AgentRun + "\x00" + c.Invocation + "\x00" + c.Dispatch + "\x00" + c.Provider + "\x00" + c.Group + "\x00" + c.Account + "\x00" + c.Model + "\x00" + c.Purpose
+}
+
+func monotoneCallState(before, after string) bool {
+	return before == after || before == "effect_unknown" && (after == "terminated" || after == "not_dispatched")
 }
 
 func monotoneEvidenceState(before, after string) bool {
@@ -304,7 +299,7 @@ func (r Root) acceptExecution(ctx context.Context, c SettleCommand, expansion *D
 		if !found {
 			return ErrStaleRun
 		}
-		if err = validateExecutionObservationEvidence(ctx, tx, observation); err != nil {
+		if err = validateExecutionObservationEvidence(ctx, tx, observation, c.Calls); err != nil {
 			return err
 		}
 		planned := expansion

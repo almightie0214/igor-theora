@@ -38,16 +38,11 @@ func TestAgentLoopProgressAndRestart(t *testing.T) {
 				fmt.Fprint(w, codecStream())
 			}))
 			defer server.Close()
-			executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+			executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 			executor.transport.endpoint = server.URL
 			var mappings []NativeCallMapping
-			reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-				return SelectionCapacity{Available: true, Capacity: 2}, nil
-			}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-				return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
-			}}
 			dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {
-				selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}, reserve)
+				selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"})
 				if err != nil {
 					return "", err
 				}
@@ -65,7 +60,7 @@ func TestAgentLoopProgressAndRestart(t *testing.T) {
 				return out.Dispatch, err
 			}
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-progress", WindowSteps: 2}}
-			agent := NewAgentExecutor(s, ReservationPort{})
+			agent := NewAgentExecutor(s, ExecutionAuthority{})
 			result, err := agent.ExecutePreparedRun(ctx, command, c.Request, dispatch)
 			if err != nil {
 				t.Fatalf("responses=%d dispatches=%d tools=%d outcome=%s: %v", count, len(result.Dispatches), len(result.Calls), result.Outcome, err)

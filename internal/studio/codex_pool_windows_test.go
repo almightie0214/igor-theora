@@ -11,7 +11,7 @@ import (
 func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		t.Run(map[bool]string{false: "A-first", true: "A-last"}[reverse], func(t *testing.T) {
-			s, c, reserve := productionRouteFixture(t)
+			s, c, _ := productionRouteFixture(t)
 			ctx := context.Background()
 			b, _ := observedAccount(t, s, "two")
 			m, err := s.Manifest(ctx, c.Lane, c.Run)
@@ -38,7 +38,7 @@ func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 			if _, err = s.claimRefresh(ctx, c.Prepared); err != nil {
 				t.Fatal(err)
 			}
-			selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: next.ID, Invocation: "pool-inv", Dispatch: "pool-dispatch"}, reserve)
+			selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: next.ID, Invocation: "pool-inv", Dispatch: "pool-dispatch"})
 			if err != nil || selected.Binding.Route.Account != string(b.ID) {
 				t.Fatal("healthy B blocked", err)
 			}
@@ -56,14 +56,8 @@ func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 			if _, err = s.BindPreparedGrant(ctx, c.Prepared); !errors.Is(err, ErrRefreshUnknown) {
 				t.Fatal("reopen cleared unknown", err)
 			}
-			if selected, _, err = s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "after-unknown", Dispatch: "after-unknown-dispatch"}, reserve); err != nil || selected.Binding.Route.Account != string(b.ID) {
+			if selected, _, err = s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "after-unknown", Dispatch: "after-unknown-dispatch"}); err != nil || selected.Binding.Route.Account != string(b.ID) {
 				t.Fatal("healthy global account not selected", err)
-			}
-			reserve.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-				return SelectionCapacity{Used: 2, Capacity: 2}, nil
-			}
-			if _, _, err = s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: next.ID, Invocation: "pool-full", Dispatch: "pool-full-dispatch"}, reserve); !errors.Is(err, ErrAccountUnavailable) {
-				t.Fatal("shared full group bypassed", err)
 			}
 		})
 	}

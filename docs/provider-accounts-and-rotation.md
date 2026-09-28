@@ -51,9 +51,9 @@ Account ID, credential ID와 quota identity는 서로 다르다. 여러 키·ali
 
 ### 순차 분산
 
-새 Model Invocation마다 가용 후보를 순차 선택한다. 진행 중인 호출의 계정은 바꾸지 않는다. Studio가 versioned selection receipt/cursor를 보존하고 Flow reservation과 연결한다. 중복 요청으로 cursor를 여러 번 전진시키지 않으며 예약 경쟁에서 진 경우 현재 가용성을 다시 조회한다. 원격 호출을 해야만 다음 후보를 찾는 retry loop를 만들지 않는다.
+새 Model Invocation마다 가용 후보를 순차 선택한다. 진행 중인 호출의 계정은 바꾸지 않는다. Studio가 versioned selection receipt/cursor와 operation identity를 함께 보존한다. 중복 요청으로 cursor를 여러 번 전진시키지 않는다.
 
-계정 선택 state와 capacity 정본은 다르다. 두 owner의 기록이 crash로 갈리면 reservation/selection identity로 재대조하며 같은 예약을 두 dispatch에 사용하지 않는다. 상세 B4 fixture에서 reserve 전후 crash를 검증한다.
+선택과 호출 evidence는 Studio의 같은 operation identity로 연결되며 같은 identity를 두 dispatch에 사용하지 않는다.
 
 ### 여유 우선
 

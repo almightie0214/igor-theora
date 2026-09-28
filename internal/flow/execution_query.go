@@ -56,7 +56,6 @@ type RunResultObservation struct {
 // Revision is content identity, not a clock or admission authority.
 type ExecutionQuery struct {
 	ObservedAt time.Time
-	Resources  []CallResourceObservation
 	Runtime    RuntimeQuery
 	Runs       []RunHistory
 	Tasks      map[TaskID]TaskExecutionBriefing
@@ -78,9 +77,6 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 	}
 	out.Runtime, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
 		var e error
-		if out.Resources, e = executionCallResources(ctx, tx, project); e != nil {
-			return e
-		}
 		if out.Runs, e = executionRuns(ctx, tx, project, goal, runtime); e != nil {
 			return e
 		}

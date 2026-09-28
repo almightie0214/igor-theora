@@ -40,11 +40,6 @@ func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c Devel
 			return err
 		}
 	}
-	for _, route := range c.CallRoutes {
-		if err := rt.root.flow.ConfigureCallRoute(ctx, route.Route, route.Limits); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -129,11 +124,6 @@ func (s *developmentSession) material(ctx context.Context) (sessionMaterial, err
 	work, err := s.rt.root.flow.QueryAdmissionWork(ctx, s.config.API.Project)
 	if err != nil {
 		return out, err
-	}
-	if len(work) > 0 {
-		if err := s.ensureProjectCallRoutes(ctx); err != nil {
-			return out, err
-		}
 	}
 	for _, candidate := range work {
 		node, resources, err := s.prepareSessionCandidate(ctx, candidate)

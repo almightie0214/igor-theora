@@ -15,7 +15,7 @@ import (
 // after restart is unknown, never permission to replay. Body bytes are not journaled.
 type DispatchEvidence struct {
 	Dispatch      string
-	Reservation   ReservationResult
+	Operation     CallOperation
 	RequestDigest [32]byte
 	Status        int
 	Context       ContextObservation
@@ -70,7 +70,7 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 	if err != nil {
 		return err
 	}
-	prepared, err := prepareRunLogUpdate(AgentRunID(out.Reservation.Binding.AgentRun), out.Dispatch, publicRunLogUpdate("dispatch/"+out.Dispatch+"/response", out.Reservation.Binding.Invocation, "dispatch", out.Dispatch, "dispatch_update", "", publicDispatchStatus(out)))
+	prepared, err := prepareRunLogUpdate(AgentRunID(out.Operation.Binding.AgentRun), out.Dispatch, publicRunLogUpdate("dispatch/"+out.Dispatch+"/response", out.Operation.Binding.Invocation, "dispatch", out.Dispatch, "dispatch_update", "", publicDispatchStatus(out)))
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 		if e != nil {
 			return e
 		}
-		if e = recordDispatchProjection(ctx, tx, out.Reservation.Binding, "response", EvidenceInvocation, raw); e != nil {
+		if e = recordDispatchProjection(ctx, tx, out.Operation.Binding, "response", EvidenceInvocation, raw); e != nil {
 			return e
 		}
 		if out.OAuth != nil {

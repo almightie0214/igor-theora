@@ -50,7 +50,7 @@ func TestCodexProgressGuidanceReachesWireAndRecovers(t *testing.T) {
 		fmt.Fprint(w, codecStream())
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "wire-guidance", WindowSteps: 2}}
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, command, httpExecutor)
@@ -117,7 +117,7 @@ func TestAgentProgressGuidancePreservesStopControls(t *testing.T) {
 				fmt.Fprint(w, codecStream())
 			}))
 			defer server.Close()
-			dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+			dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
 			controlled := func(ctx context.Context, request InvocationRequest) (string, error) {
 				id, err := dispatch(ctx, request)
 				if stop == "cancel" && count == 10 {
@@ -126,7 +126,7 @@ func TestAgentProgressGuidancePreservesStopControls(t *testing.T) {
 				return id, err
 			}
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "guidance-controls", WindowSteps: 2}}
-			result, err := NewAgentExecutor(s, ReservationPort{}).ExecutePreparedRun(ctx, command, c.Request, controlled)
+			result, err := NewAgentExecutor(s, ExecutionAuthority{}).ExecutePreparedRun(ctx, command, c.Request, controlled)
 			if count != 10 {
 				t.Fatalf("stopped at %d instead of explicit control: %v", count, err)
 			}

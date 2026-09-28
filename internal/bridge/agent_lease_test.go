@@ -52,15 +52,8 @@ func TestAgentClaimLeaseRenewsBeyondOriginalDeadline(t *testing.T) {
 			if elapsed := time.Since(claimedAt); elapsed <= flowClaimLeaseDuration {
 				t.Fatalf("dispatch must cross original lease deadline: elapsed %v", elapsed)
 			}
-			route := flow.CallRoute{Provider: "provider", Group: "group", Account: "account", Model: "model"}
-			if err := root.ConfigureCallRoute(ctx, route, flow.CallLimits{Provider: 1, Group: 1, Account: 1, Model: 1}); err != nil {
-				return flow.SettleReceipt{}, err
-			}
-			reservation, err := root.ReserveCall(ctx, flow.ReserveCallCommand{Project: q.Project, CommandID: "later-call", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}, (flow.ReserveCallCommand{Project: q.Project, CommandID: "later-call", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}).ExecutionClaim())
-			if err != nil {
-				return flow.SettleReceipt{}, err
-			}
-			return flow.SettleReceipt{}, root.ValidateCallDispatch(ctx, reservation, (reservation).Binding.ExecutionClaim())
+			authority := flow.ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+			return flow.SettleReceipt{}, root.WithExecutionClaim(ctx, authority, func() error { return nil })
 		})
 		if err != nil {
 			t.Fatal(err)

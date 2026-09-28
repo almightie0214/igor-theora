@@ -65,7 +65,7 @@ func TestTokenObservationSkipsContextUpdateReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	dispatch := DispatchEvidence{
-		Reservation: ReservationResult{Binding: CallBinding{AgentRun: string(c.Run)}},
+		Operation: CallOperation{Binding: CallBinding{AgentRun: string(c.Run)}},
 		OAuth: &OAuthDispatchEvidence{Result: InvocationResult{Content: []InvocationContent{
 			{Call: &InvocationToolCall{ID: "context-update", Invocation: "context-invocation", Name: "context.update"}},
 			{Call: &tool},

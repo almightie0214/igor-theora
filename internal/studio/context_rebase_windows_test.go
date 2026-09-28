@@ -14,7 +14,7 @@ import (
 type contextRebaseFixture struct {
 	s         *Store
 	c         LoopCommand
-	port      ReservationPort
+	port      ExecutionAuthority
 	current   *CallExecutionClaim
 	executor  *CodexExecutor
 	available bool
@@ -27,9 +27,6 @@ func pausedContextRebase(t *testing.T) *contextRebaseFixture {
 	f := &contextRebaseFixture{available: true}
 	f.s, f.c, f.port = automaticRuntime(t, RotationSequential)
 	f.current = recoveryClaimFixture(t, f.s, &f.c, &f.port)
-	f.port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: f.available, Capacity: 2}, nil
-	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls++
 		if f.calls == 2 {
@@ -42,7 +39,7 @@ func pausedContextRebase(t *testing.T) *contextRebaseFixture {
 		}
 	}))
 	t.Cleanup(server.Close)
-	f.executor = newTestCodexExecutor(f.s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	f.executor = newTestCodexExecutor(f.s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	f.executor.transport.endpoint = server.URL
 	r, err := NewAgentExecutor(f.s, f.port).ExecuteCodex(context.Background(), f.c, f.executor)
 	if !errors.Is(err, ErrRunWaiting) || len(r.Calls) != 2 {
@@ -138,7 +135,7 @@ func testContextRebaseRace(t *testing.T, lose bool) {
 	p, selected := acquiredRebaseComposer(t, f)
 	guardCalls := 0
 	var winner ContextView
-	p.agent.reservations.Guard = func(_ context.Context, claim CallExecutionClaim, apply func() error) error {
+	p.agent.guard = func(_ context.Context, claim CallExecutionClaim, apply func() error) error {
 		guardCalls++
 		if guardCalls == 2 {
 			winner = replaceRebaseHead(t, f)

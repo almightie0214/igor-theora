@@ -53,7 +53,7 @@ func TestInvocationTurnConsumesNativeToolResult(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	if _, _, err := s.beginLoop(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}); err != nil {
 		t.Fatal(err)
@@ -70,12 +70,7 @@ func TestInvocationTurnConsumesNativeToolResult(t *testing.T) {
 	c.Request.ID = "native-second"
 	c.Request.Content = append(c.Request.Content, replay.Content...)
 	c.Mappings = first.OAuth.Mappings
-	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: true, Capacity: 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
-		return ReservationResult{ReservationID: "native-second-reservation", Binding: b}, nil
-	}}
-	selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: c.Request.ID, Dispatch: "native-second-dispatch"}, port)
+	selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: c.Request.ID, Dispatch: "native-second-dispatch"})
 	if err != nil {
 		t.Fatal(err)
 	}

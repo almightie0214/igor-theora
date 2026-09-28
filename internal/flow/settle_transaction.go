@@ -15,9 +15,6 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	if err != nil {
 		return receipt, decision, err
 	}
-	if err = settleRunCalls(ctx, tx, c); err != nil {
-		return receipt, decision, err
-	}
 	if err = validateSettlement(c, n); err != nil {
 		return receipt, decision, err
 	}

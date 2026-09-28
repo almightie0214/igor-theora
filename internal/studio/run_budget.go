@@ -8,7 +8,7 @@ import (
 // A terminal local stop permits budget handoff only when no earlier effect or
 // required meter/settlement remains unresolved. It never edits uncertainty lists.
 func runBudgetSettled(b BudgetSummary) bool {
-	return len(b.Unsettled) == 0 && len(b.UnsettledEffects) == 0 && len(b.SettlementUnsettled) == 0 && !b.cappedMeterUnknown()
+	return len(b.Unsettled) == 0 && len(b.UnsettledEffects) == 0 && !b.cappedMeterUnknown()
 }
 
 // Admission and context recovery require all earlier effects and meters to be

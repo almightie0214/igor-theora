@@ -52,7 +52,7 @@ func TestTokenRequestIdentityCorrection(t *testing.T) {
 		fmt.Fprint(w, tokenAssessmentStream(assessment))
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	assessment, err := NewAgentExecutor(s, reserve).executeTokenConductor(t.Context(), c, httpExecutor, request)
 	if err != nil || calls != 2 || assessment.Request != request.ID {
@@ -65,7 +65,7 @@ func TestTokenAuthenticationFailureWaitsForCredentialRepair(t *testing.T) {
 	ctx := t.Context()
 	observedAccount(t, s, "alternate")
 	id, selected, account, evidence := tokenAuthenticationFailureFixture(t, s, c, reserve, request)
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{})
 	var err error
 	if retried, err := httpExecutor.retryCheckpointModelCall(ctx, c.Lane, c.Run, evidence.Dispatch); err != nil || !retried {
 		t.Fatal("missing durable retry disposition", retried, err)
@@ -81,8 +81,7 @@ func TestTokenAuthenticationFailureWaitsForCredentialRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserve.AuthorizeFailure = func(context.Context, FailureAdmission) error { return nil }
-	next, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: correction, Dispatch: correction + "-http"}, reserve)
+	next, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: correction, Dispatch: correction + "-http"})
 	if err != nil || next.Binding.Route.Account == selected.Binding.Route.Account {
 		t.Fatal("repaired route did not select the alternate account", next.Binding.Route.Account, err)
 	}
@@ -92,7 +91,7 @@ func TestTokenAuthenticationFailureResumesAfterCredentialRepair(t *testing.T) {
 	s, c, reserve, request := tokenConductorFixture(t)
 	ctx := t.Context()
 	id, _, account, evidence := tokenAuthenticationFailureFixture(t, s, c, reserve, request)
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{})
 	if retried, err := httpExecutor.retryCheckpointModelCall(ctx, c.Lane, c.Run, evidence.Dispatch); err != nil || !retried {
 		t.Fatal("missing durable retry disposition", retried, err)
 	}
@@ -110,18 +109,17 @@ func TestTokenAuthenticationFailureResumesAfterCredentialRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserve.AuthorizeFailure = func(context.Context, FailureAdmission) error { return nil }
-	next, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: correction, Dispatch: correction + "-http"}, reserve)
+	next, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: correction, Dispatch: correction + "-http"})
 	if err != nil || next.Binding.Route.Account != string(account.ID) || next.CredentialRevision != repaired.CredentialRevision {
 		t.Fatal("repaired credential was not selected", next.Binding.Route.Account, next.CredentialRevision, err)
 	}
 }
 
-func tokenAuthenticationFailureFixture(t *testing.T, s *Store, c LoopCommand, reserve ReservationPort, request budgetplan.Request) (string, SelectionReceipt, AccountSnapshot, DispatchEvidence) {
+func tokenAuthenticationFailureFixture(t *testing.T, s *Store, c LoopCommand, reserve ExecutionAuthority, request budgetplan.Request) (string, SelectionReceipt, AccountSnapshot, DispatchEvidence) {
 	t.Helper()
 	ctx := t.Context()
 	id := "supervisor-" + request.ID
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http"}, reserve)
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +170,7 @@ func testTokenFormatCorrection(t *testing.T, fault string) {
 		fmt.Fprint(w, tokenAssessmentStream(checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1)))
 	}))
 	defer server.Close()
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	_, err := NewAgentExecutor(s, reserve).executeTokenConductor(ctx, c, httpExecutor, request)
 	if err == nil {
@@ -211,7 +209,7 @@ func assertUnknownTokenCorrection(t *testing.T, s *Store, calls int, cause error
 	}
 }
 
-func assertTokenCorrectionDurability(t *testing.T, s *Store, c LoopCommand, reserve ReservationPort, httpExecutor *CodexExecutor, request budgetplan.Request, a budgetplan.Assessment, calls *int) {
+func assertTokenCorrectionDurability(t *testing.T, s *Store, c LoopCommand, reserve ExecutionAuthority, httpExecutor *CodexExecutor, request budgetplan.Request, a budgetplan.Assessment, calls *int) {
 	t.Helper()
 	ctx := context.Background()
 	var corrections, results int
