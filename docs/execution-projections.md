@@ -47,16 +47,21 @@ Studio snapshot/replay/stream 계약을 사용한다.
 
 `POST /api/run/logs/query`는 `{Project, Goal, Task}`로 fresh snapshot을 시작한다.
 Studio는 한 read cut에서 Project evidence high-water `S`, Task candidate keyset과 target
-내용을 고정한다. Bridge는 Flow의 `TaskLineageReceipt`로 Project/Goal/Task/current Graph
-ID와 revision을 대조하고, 그 Graph의 모든 허용 NodeRun에 연결된 round/retry AgentRun만
-선택한다. Flow fact를 Studio journal에 복사하지 않는다. Snapshot page는 같은 `S`와
+내용을 고정한다. Bridge는 Flow의 `TaskLineageReceipt`로 Project/Goal/Task와 current
+execution Graph ID에 속한 전체 immutable revision의 허용 NodeRun을 대조하고, 각 Run의
+원 Graph revision·Node identity에 연결된 AgentRun만 선택한다. Current Graph revision은
+현재 stage 표시이지 로그 접근 경계가 아니다. Flow fact를 Studio journal에 복사하지 않는다. Snapshot page는 같은 `S`와
 opaque paging position을 유지하며 current-state `QueryRunLog`를 다시 호출하지 않는다.
 
 Snapshot paging이 끝나면 Bridge는 Project 구독을 등록하면서 high-water `H`를 원자적으로
 잡고 lineage를 다시 검증한다. Studio durable replay로 `(S,H]`를 읽은 뒤
 `ReadyThrough=H`를 반환한다. Snapshot 도중 새 Run, delta 또는 final response가 생겨도 이
 순서로 누락 없이 합성된다. 재접속 query는 `{Project, Goal, Task, Scope, After}`로 마지막
-완전 적용 위치 뒤를 replay하며, scope fingerprint가 달라지면 fresh snapshot이 필요하다.
+완전 적용 위치 뒤를 replay하며, 허용 NodeRun lineage fingerprint가 달라지면 fresh snapshot이 필요하다.
+Stage revision만 증가하고 lineage가 그대로면 scope는 유지된다. Studio candidate의 Graph
+metadata가 비어 있어도 exact Flow NodeRun·Node binding으로 검증하며 wildcard로 취급하지
+않는다. Metadata가 불일치한 candidate만 격리하고 `Owner=studio`와 안전한 cause를 반환해
+다른 검증된 로그를 숨기지 않는다.
 
 `POST /api/run/logs/stream`은 같은 bearer, exact Origin/Host와 Project fence 아래의
 `application/json` 요청이다. 요청은 최초 `After` 또는 서버가 발급한 `Cursor` 중 하나만
@@ -77,8 +82,8 @@ decimal sequence를 검증한 뒤에만 cursor와 target을 갱신하고, target
 item completion 때 한 번 Markdown으로 확정한다. Browser는 exact `Manifest.Lane.Agent`와 target의
 first sequence로 Task-wide activity timeline을 만들며 같은 worker의 연속 조사를 stable bundle로
 묶는다. 완료 Task의 같은 model/DOM은 유지되며 late Tool receipt·usage·recovery는 해당 target과
-future grouping fence만 갱신한다. Execution metadata polling은
-scope fingerprint 변경만 fresh log snapshot으로 연결하며 로그 본문 polling은 없다.
+future grouping fence만 갱신한다. Execution metadata polling은 current stage/revision 표시를
+갱신하되 lineage scope 변경만 fresh log snapshot으로 연결하며 로그 본문 polling은 없다.
 
 공개 journal과 전송에는 raw provider frame, credential, request/history instruction,
 private continuation, reasoning, token-assessment body, raw Tool arguments/output/error,

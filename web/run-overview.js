@@ -3,6 +3,11 @@ import { validateRunLogBatch, validPublicText, validRunLogPosition } from './run
 const targetKey = batch => JSON.stringify([batch.Run, batch.Dispatch, batch.Target, batch.TargetID]);
 const dispatchKey = batch => JSON.stringify([batch.Run, batch.Dispatch]);
 const identityError = () => Object.assign(Error('작업 로그 identity 불일치'), { code: 'run_log_identity_invalid' });
+const issueMessages = new Map([
+  ['execution_graph_missing', 'Studio 실행 Graph metadata 누락 · Flow NodeRun identity로 검증했습니다.'],
+  ['execution_graph_mismatch', 'Studio 실행 Graph metadata 불일치 · 검증할 수 없는 로그 후보를 격리했습니다.'],
+  ['manifest_identity_mismatch', 'Studio Run identity 불일치 · 검증할 수 없는 로그 후보를 격리했습니다.'],
+]);
 
 export class RunOverview {
   constructor(owner) {
@@ -17,6 +22,8 @@ export class RunOverview {
     this.notice = '';
     this.announcement = 0;
     this.announced = new Set();
+    this.issues = new Map();
+    this.warning = '';
     this.order = 0;
     this.targetOrder = 0;
   }
@@ -34,11 +41,12 @@ export class RunOverview {
   }
   reset() {
     this.targets.clear(); this.byDispatch.clear(); this.runs.clear();
-    this.cursor = ''; this.scope = ''; this.order = 0; this.targetOrder = 0; this.verifiedEmpty = false;
+    this.cursor = ''; this.scope = ''; this.order = 0; this.targetOrder = 0; this.verifiedEmpty = false; this.issues.clear(); this.warning = '';
   }
   adopt(snapshot) {
     this.targets = snapshot.targets; this.byDispatch = snapshot.byDispatch; this.runs = snapshot.runs;
     this.cursor = snapshot.cursor; this.scope = snapshot.scope; this.order = snapshot.order; this.targetOrder = snapshot.targetOrder; this.verifiedEmpty = snapshot.verifiedEmpty;
+    this.issues = snapshot.issues; this.warning = snapshot.warning;
   }
   async load(fingerprint, replace = false, retryScope = true) {
     const generation = ++this.generation;
@@ -52,6 +60,7 @@ export class RunOverview {
         const result = await this.owner.api('/api/run/logs/query', query);
         if (generation !== this.generation) return;
         if (typeof result.Scope !== 'string' || !result.Scope || !validRunLogPosition(result.CoveredThrough) || !Array.isArray(result.Pages) || !Array.isArray(result.Replay?.Batches) || (snapshot.scope && result.Scope !== snapshot.scope)) throw Error('로그 snapshot scope 불일치');
+        snapshot.applyIssues(result.Issues);
         snapshot.scope = result.Scope;
         for (const page of result.Pages || []) snapshot.applyPage(page, false);
         for (const batch of result.Replay?.Batches || []) snapshot.applyBatch(batch, false);
@@ -75,6 +84,15 @@ export class RunOverview {
       this.loading = false; this.retryable = true; this.error = error.code === 'run_log_identity_invalid' ? '작업 로그 identity 불일치' : error.message; this.connection = 'error';
       this.announce('작업 로그를 불러오지 못했습니다. 다시 시도하세요.'); this.changed();
     }
+  }
+  applyIssues(issues) {
+    if (issues === undefined) return;
+    if (!Array.isArray(issues)) throw identityError();
+    for (const issue of issues) {
+      if (!issue || Object.keys(issue).sort().join(',') !== 'Cause,Owner' || issue.Owner !== 'studio' || !issueMessages.has(issue.Cause)) throw identityError();
+      this.issues.set(JSON.stringify([issue.Owner, issue.Cause]), issue);
+    }
+    this.warning = [...new Set([...this.issues.values()].map(issue => issueMessages.get(issue.Cause)))].join('\n');
   }
   applyPage(page, notify = true) {
     const manifest = page?.Manifest;

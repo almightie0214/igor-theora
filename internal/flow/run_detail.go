@@ -47,20 +47,26 @@ type RunArtifactDetail struct {
 	Evidence any
 }
 
-// TaskLineageReceipt is the Flow-owned current Graph scope. Bridge may use it
-// to reconcile Studio-owned AgentRuns without copying these facts into Studio.
+type TaskLineageNodeRun struct {
+	Run   string
+	Node  NodeID
+	Graph GraphRevision
+}
+
+// TaskLineageReceipt is the Flow-owned Task execution lineage. Graph reports
+// current stage state; AllowedNodeRuns keeps each immutable Run binding.
 type TaskLineageReceipt struct {
 	Project         ProjectKey
 	Goal            GoalID
 	Task            TaskID
 	Graph           GraphRevision
-	AllowedNodeRuns []string
+	AllowedNodeRuns []TaskLineageNodeRun
 	HighWater       int64
 	Revision        [32]byte
 }
 
 func (r Root) QueryTaskLineage(ctx context.Context, project ProjectKey, goal GoalID, task TaskID) (out TaskLineageReceipt, err error) {
-	out.Project, out.Goal, out.Task, out.AllowedNodeRuns = project, goal, task, []string{}
+	out.Project, out.Goal, out.Task, out.AllowedNodeRuns = project, goal, task, []TaskLineageNodeRun{}
 	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
 		for _, current := range runtime.Snapshot.Bundle.Tasks {
 			if current.ID == task {
@@ -71,17 +77,17 @@ func (r Root) QueryTaskLineage(ctx context.Context, project ProjectKey, goal Goa
 		if out.Graph.ID == "" {
 			return ErrNotFound
 		}
-		rows, e := tx.QueryContext(ctx, `SELECT r.id FROM flow_runs r
+		rows, e := tx.QueryContext(ctx, `SELECT r.id,r.node_id,r.graph_id,r.graph_revision FROM flow_runs r
  JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- WHERE r.project=? AND g.goal_id=? AND g.task_id=? AND g.kind='execution' AND r.graph_id=? AND r.graph_revision=?
- ORDER BY r.node_id,r.ordinal,r.id`, project, goal, task, out.Graph.ID, out.Graph.Revision)
+ WHERE r.project=? AND g.goal_id=? AND g.task_id=? AND g.kind='execution' AND r.graph_id=?
+ ORDER BY r.graph_revision,r.node_id,r.ordinal,r.id`, project, goal, task, out.Graph.ID)
 		if e != nil {
 			return e
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var run string
-			if e = rows.Scan(&run); e != nil {
+			var run TaskLineageNodeRun
+			if e = rows.Scan(&run.Run, &run.Node, &run.Graph.ID, &run.Graph.Revision); e != nil {
 				return e
 			}
 			out.AllowedNodeRuns = append(out.AllowedNodeRuns, run)
@@ -98,9 +104,8 @@ func (r Root) QueryTaskLineage(ctx context.Context, project ProjectKey, goal Goa
 		Project         ProjectKey
 		Goal            GoalID
 		Task            TaskID
-		Graph           GraphRevision
-		AllowedNodeRuns []string
-	}{out.Project, out.Goal, out.Task, out.Graph, out.AllowedNodeRuns}))
+		AllowedNodeRuns []TaskLineageNodeRun
+	}{out.Project, out.Goal, out.Task, out.AllowedNodeRuns}))
 	return out, nil
 }
 

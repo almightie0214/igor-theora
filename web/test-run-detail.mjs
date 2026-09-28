@@ -11,7 +11,7 @@ const graph = revision => ({ Revision: { ID: 'task-graph', Revision: revision },
 const bundle = revision => ({ Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: graph(revision) }] });
 const run = revision => ({ Run: `node-${revision}`, Task: 't', Node: 'impl', Graph: 'task-graph', Revision: revision, Round: 1, Stage: 'implement' });
 const projection = revision => ({
-  Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle(revision) }, Frontier: { Nodes: { impl: { Task: 't', State: 'running' } } } }, Runs: [run(revision)] } },
+  Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle(revision) }, Frontier: { Nodes: { impl: { Task: 't', State: 'running' } } } }, Runs: Array.from({ length: revision }, (_, index) => run(index + 1)) } },
   Studio: { Status: 'ok', Data: { Runs: [] } },
 });
 const observation = (constituent, kind, text = '', status = '') => ({
@@ -34,12 +34,12 @@ const api = async (route, query) => {
   if (heldSnapshot) return heldSnapshot;
   if (!query.Snapshot) return {
     Scope: `scope-${revision}`, CoveredThrough: '2', Snapshot: { Through: '2', CandidateThrough: '1', Phase: 'journal', Candidate: '0', Dispatch: '0', Target: '0', Sequence: '1' },
-    Pages: [page([batch(1, [observation('fragment-1', 'text_append', 'hello ')])])], Replay: { Batches: [], Through: '0', More: false },
+    Pages: [page([batch(1, [observation('fragment-1', 'text_append', 'hello ')])])], Replay: { Batches: [], Through: '0', More: false }, Issues: [{ Owner: 'studio', Cause: 'execution_graph_missing' }],
   };
   return {
     Scope: `scope-${revision}`, CoveredThrough: '2', ReadyThrough: '2',
     Pages: [page([batch(2, [observation('fragment-1', 'text_append', 'MUTATED'), observation('fragment-2', 'text_append', 'world')])])],
-    Replay: { Batches: [], Through: '2', More: false },
+    Replay: { Batches: [], Through: '2', More: false }, Issues: [{ Owner: 'studio', Cause: 'execution_graph_missing' }],
   };
 };
 api.openRunLogStream = async (payload, options) => {
@@ -61,6 +61,7 @@ await new Promise(resolve => setTimeout(resolve, 0));
 assert.equal(snapshotCalls, 2, 'one resumable snapshot is paged to ready');
 assert.equal(streamCalls, 1, 'one authenticated stream follows the snapshot');
 assert.equal(model.overview.dispatches.length, 1);
+assert.match(model.overview.warning, /Studio.*metadata 누락.*Flow NodeRun/);
 const item = model.overview.dispatches[0].items[0];
 assert.equal(item.text, 'hello world!', 'duplicate fragment identity is idempotent even when mutated');
 assert.equal(item.complete, true);
@@ -96,7 +97,8 @@ heldProjection = null;
 revision = 2;
 await model.refresh(true);
 await new Promise(resolve => setTimeout(resolve, 0));
-assert.equal(snapshotCalls, sameBodyReads + 2, 'one Graph fingerprint change starts one fresh snapshot');
+assert.equal(snapshotCalls, sameBodyReads, 'a current Graph revision change does not replace the Task lineage reader');
+assert.deepEqual(model.runs.map(value => value.Run), ['node-1', 'node-2'], 'execution metadata keeps earlier Task lineage Runs');
 
 const beforeDispose = model.overview.dispatches.length;
 let releaseSnapshot;
@@ -107,9 +109,10 @@ assert.equal(model.overview.dispatches.length, beforeDispose, 'scope replacement
 releaseSnapshot({ Scope: 'scope-replaced', CoveredThrough: '6', ReadyThrough: '6', Pages: [page([batch(6, [observation('replacement', 'text_append', 'replacement')])])], Replay: { Batches: [], Through: '6', More: false } });
 await replacing; heldSnapshot = null;
 assert.equal(model.overview.scope, 'scope-replaced'); assert.equal(model.overview.dispatches.length, 1);
+const afterReplacement = model.overview.dispatches.length;
 model.dispose();
 lateEvent({ type: 'batch', data: { Cursor: `5.${'a'.repeat(43)}`, Batch: batch(5, [observation('late-task-a', 'text_append', 'wrong task')]) } });
-assert.equal(model.overview.dispatches.length, beforeDispose, 'deselected Task generation ignores late stream data');
+assert.equal(model.overview.dispatches.length, afterReplacement, 'deselected Task generation ignores late stream data');
 
 let quietBodyRequests = 0, quietBodyBytes = 0;
 const quietResult = { Scope: 'quiet-scope', CoveredThrough: '1', ReadyThrough: '1', Pages: [page([batch(1, [observation('quiet', 'item_complete')])])], Replay: { Batches: [], Through: '1', More: false } };
