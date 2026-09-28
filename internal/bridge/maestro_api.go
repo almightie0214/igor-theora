@@ -22,7 +22,7 @@ func (s *LocalAPIServer) connectMaestro(c LocalAPIConfig) error {
 	if err != nil {
 		return err
 	}
-	peer := &LocalAPI{session: session, config: LocalAPIConfig{Project: c.Project, Mutations: true}, routes: map[string]localRoute{}}
+	peer := &LocalAPI{session: session, config: LocalAPIConfig{Project: c.Project}, routes: map[string]localRoute{}}
 	s.maestro = peer
 	projection := &maestroProjection{project: c.Project}
 	s.handler.config.MaestroQuery = projection.query

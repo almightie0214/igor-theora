@@ -8,7 +8,7 @@ Bridge의 정식 Agent 실행은 같은 bounded Run briefing을 `owner_evidence_
 
 ## Public boundary
 
-- `POST /api/execution/query`: `ExecutionProjectionRequest{Project, Goal, Limit, Cursor}`. 기존 `LocalAPI`의 session/Origin/Project 검사를 그대로 통과해야 한다. Mutation 권한 없이 조회 가능하다.
+- `POST /api/execution/query`: `ExecutionProjectionRequest{Project, Goal, Limit, Cursor}`. 기존 `LocalAPI`의 session/Origin/Project 검사를 그대로 통과해야 한다. 이 경로는 owner state를 변경하지 않는 projection이다.
 - `Limit`은 1–100이며 **event page** 크기다. Graph/Run의 제품 상한이 아니다.
 - `flow.Root.QueryExecution`: 선택 Goal의 runtime/과거 Run, Project scope/policy/control, 공유 call resource 보유량과 Project event를 같은 read transaction에서 읽는다. `Runtime.Frontier`는 관측일 뿐 admission 허가가 아니다.
 - `crew.Root.QueryCurrent`: 최신 설정 revision을 동일 owner transaction에서 조회한다. 기존 `Query`는 계속 exact revision을 요구한다.
@@ -106,7 +106,7 @@ Intent만 있으면 response 미확정이며 성공이 아니다. `NoDispatch`�
 
 ## 검증 경계
 
-- Bridge: `TestExecutionProjectionReconnect`, `TestExecutionProjectionPaginationAndReadOnlyFence`, `TestExecutionProjectionPartialFailureAndMaestro`.
+- Bridge: `TestExecutionProjectionReconnect`, `TestExecutionProjectionPaginationAndProjectFence`, `TestExecutionProjectionPartialFailureAndMaestro`.
 - Flow: `TestExecutionQuerySnapshotHistoryAndCursor`와 기존 `QueryRuntime` lifecycle/보존 회귀.
 - Studio: `TestExecutionQueryHistoryEvidenceReopen` — 실제 store reopen, 중복 evidence, Project 분리, 비밀 비노출. Windows native `TestExecutionProjectionActualDispatch`와 `TestExecutionProjectionResponseAtomicity`는 실제 local HTTP dispatch, 재접속 revision/cursor, response·meter rollback을 검증한다. `TestOAuthDispatchDurability`는 unknown/unauthorized/NoDispatch의 projection phase를 함께 검증한다.
 - Task 로그: Studio의 named `TestRunLogSnapshot*`, `TestRunLogReplay*`,

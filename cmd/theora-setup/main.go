@@ -142,7 +142,7 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 	limits := flow.ExecutionLimits{}
 	config := bridge.LocalAPIConfig{
 		Project: flow.ProjectKey(in.Project), Principal: "local-operator", AuthorityRevision: "fresh-clone-bootstrap",
-		Mutations: true, Administrator: true, CrewCeiling: limits, ProjectCeiling: limits,
+		CrewCeiling: limits, ProjectCeiling: limits,
 		Development: &bridge.ProjectDevelopmentConfig{
 			GitRepository: in.ProjectRoot, RoleContractRepository: in.TheoraRoot,
 			WorktreeRoot: filepath.Join(state, "worktrees"), ScratchRoot: filepath.Join(state, "scratch"),

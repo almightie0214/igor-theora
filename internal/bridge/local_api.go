@@ -37,16 +37,14 @@ type LocalAPIConfig struct {
 	Project           flow.ProjectKey
 	Principal         string
 	AuthorityRevision string
-	Mutations         bool
-	Administrator     bool
 
 	CrewCeiling    flow.ExecutionLimits
 	ProjectCeiling flow.ExecutionLimits
 }
 
 type localRoute struct {
+	// mutation classifies post-command wake and error mapping; it is not authority.
 	mutation bool
-	admin    bool
 	execute  func(context.Context, []byte) (any, error)
 }
 
@@ -167,10 +165,6 @@ func (h *LocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "POST required", 405)
-		return
-	}
-	if route.mutation && !h.config.Mutations || route.admin && !h.config.Administrator {
-		http.Error(w, "authority denied", 403)
 		return
 	}
 	h.serveCommand(w, r, route)

@@ -1,9 +1,7 @@
 package bridge
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -64,7 +62,7 @@ func TestLocalAPIListenerCancellationAndReopen(t *testing.T) {
 }
 
 func TestLocalAPIRejectsMalformedAndUnsafeRoutes(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 	tests := []struct {
 		name, method, route, media, raw string
 		status                          int
@@ -98,41 +96,11 @@ func TestLocalAPIRejectsMalformedAndUnsafeRoutes(t *testing.T) {
 	}
 }
 
-func TestLocalAPIAllMutationRoutesRequireAuthority(t *testing.T) {
-	api, token, _ := localAPIFixture(t, false)
-	for route, entry := range api.routes {
-		if !entry.mutation {
-			continue
-		}
-		w := localRequest(t, api, token, route, localQuery{Project: "project"})
-		if w.Code != 403 {
-			t.Fatalf("%s allowed mutation: %d", route, w.Code)
-		}
-	}
-}
-
-func TestLocalAPISettingsRequireAdministrator(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
-	c := api.config
-	c.Administrator = false
-	h, token, err := rt.newLocalAPI(c, "http://127.0.0.1:1456")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	w := localRequest(t, h, token, "/api/studio/rotation", localRotationCommand{Project: "project"})
-	if w.Code != 403 {
-		t.Fatal("Project operator mutated global rotation")
-	}
+func TestLocalAPIRejectsClientAuthorityFields(t *testing.T) {
+	api, token, _ := localAPIFixture(t)
 	// The unknown authority field is not silently treated as trusted configuration.
-	raw, _ := json.Marshal(map[string]any{"Project": "project", "Administrator": true})
-	r, _ := http.NewRequest("POST", "http://127.0.0.1:1456/api/studio/rotation", bytes.NewReader(raw))
-	r.Header.Set("Authorization", "Bearer "+token)
-	r.Header.Set("Origin", "http://127.0.0.1:1456")
-	r.Header.Set("Content-Type", "application/json")
-	response := &operatorConsoleResponse{header: make(http.Header), status: 200}
-	h.ServeHTTP(response, r)
-	if response.status != 403 {
+	response := localRequest(t, api, token, "/api/studio/rotation", map[string]any{"Project": "project", "Administrator": true})
+	if response.Code != 400 {
 		t.Fatal("payload elevated global authority")
 	}
 }

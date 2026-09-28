@@ -9,7 +9,7 @@ import (
 )
 
 func TestLocalAPITaskListPublishReplay(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	query := map[string]string{"Project": "project"}
 	empty := localResult[flow.TaskListProjection](t, api, token, "/api/flow/tasks/query", query)
 	if len(empty.Goals) != 0 {
@@ -51,7 +51,7 @@ func TestLocalAPITaskListPublishReplay(t *testing.T) {
 }
 
 func TestLocalAPITaskListProjectFence(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "list-input", Bundle: harnessBundle()})
 	other, err := rt.root.flow.QueryTaskList(context.Background(), "other-project")
 	if err != nil || len(other.Goals) != 0 {

@@ -13,13 +13,12 @@ import (
 	"testing"
 )
 
-func TestRoleAccountChoicesNonAdmin(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+func TestRoleAccountChoices(t *testing.T) {
+	api, token, rt := localAPIFixture(t)
 	ctx := context.Background()
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
 	a, observed := fixtureOperatorAccount(t, rt, "allowed", 1)
 	_, _ = fixtureOperatorAccount(t, rt, "outside", 1)
-	api.config.Administrator = false
 	choices := localResult[studio.RoleAccountChoices](t, api, token, "/api/studio/role/accounts", localQuery{Project: "project"})
 	if len(choices.Accounts) != 2 || !slices.ContainsFunc(choices.Accounts, func(c studio.RoleAccountChoice) bool {
 		return c.ID == a.ID && c.CatalogRevision == observed.Catalog.Revision
@@ -32,8 +31,7 @@ func TestRoleAccountChoicesNonAdmin(t *testing.T) {
 			t.Fatal("private account evidence disclosed")
 		}
 	}
-	assertNonAdminRolePublish(t, api, token, rt, a, observed)
-	assertGlobalAccountCommandsDenied(t, api, token, a.ID)
+	assertRolePublish(t, api, token, rt, a, observed)
 	if _, err := rt.agents.store.ConfigureOAuthOperations(ctx, studio.OperatorAccountCommand{Command: "invalidate", ID: a.ID, ExpectedRevision: a.Revision}, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +43,7 @@ func TestRoleAccountChoicesNonAdmin(t *testing.T) {
 	}
 }
 
-func assertNonAdminRolePublish(t *testing.T, api *LocalAPI, token string, rt *bridgeRuntime, a studio.AccountSnapshot, observed studio.CodexObservations) {
+func assertRolePublish(t *testing.T, api *LocalAPI, token string, rt *bridgeRuntime, a studio.AccountSnapshot, observed studio.CodexObservations) {
 	t.Helper()
 	c := crewRuntimeFixture(t)
 	for i := range c.Registry.Roles {
@@ -63,16 +61,6 @@ func assertNonAdminRolePublish(t *testing.T, api *LocalAPI, token string, rt *br
 	}
 	c.Command, c.ExpectedRevision, c.Routes = "editor-route", first.Revision, []crew.RoleRoutePreference{route}
 	localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", c)
-}
-
-func assertGlobalAccountCommandsDenied(t *testing.T, api *LocalAPI, token string, id studio.AccountID) {
-	t.Helper()
-	for _, path := range []string{"query", "observe", "login/begin", "command"} {
-		w := localRequest(t, api, token, "/api/studio/accounts/"+path, map[string]any{"Project": "project", "Account": id})
-		if w.Code != 403 {
-			t.Fatal("global account authority widened", path, w.Code)
-		}
-	}
 	if w := localRequest(t, api, token, "/api/studio/role/accounts", localQuery{Project: "foreign"}); w.Code != 403 {
 		t.Fatal("foreign project admitted")
 	}

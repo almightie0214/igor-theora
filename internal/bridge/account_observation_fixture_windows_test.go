@@ -16,7 +16,7 @@ import (
 )
 
 func TestAccountObservationRefreshAfterConfiguration(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
 	account, old := fixtureOperatorAccount(t, rt, "observation-refresh", 1)
 	updated, err := rt.agents.store.ConfigureOAuthOperations(context.Background(), studio.OperatorAccountCommand{Command: "new-priority", ID: account.ID, ExpectedRevision: account.Revision}, account.Spec.Priority+1)
@@ -32,15 +32,6 @@ func TestAccountObservationRefreshAfterConfiguration(t *testing.T) {
 	}
 	query := localAccountObservationRequest{Project: "project", Account: account.ID}
 	route := "/api/studio/accounts/observe"
-	api.config.Administrator = false
-	if w := localRequest(t, api, token, route, query); w.Code != 403 {
-		t.Fatal("nonadmin observation", w.Code)
-	}
-	api.config.Administrator, api.config.Mutations = true, false
-	if w := localRequest(t, api, token, route, query); w.Code != 403 {
-		t.Fatal("read-only observation", w.Code)
-	}
-	api.config.Mutations = true
 	got := localResult[struct {
 		Project string
 		Account studio.AccountID
@@ -64,7 +55,7 @@ func TestAccountObservationNativeBrowser(t *testing.T) {
 	if os.Getenv("BROWSER_PATH") == "" {
 		t.Skip("native browser not configured")
 	}
-	_, _, rt := localAPIFixture(t, true)
+	_, _, rt := localAPIFixture(t)
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: wire})
 	account, previous := fixtureOperatorAccount(t, rt, "native-observation", 1)
@@ -72,7 +63,7 @@ func TestAccountObservationNativeBrowser(t *testing.T) {
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	server, token, err := StartLocalAPI(context.Background(), config, LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test", Mutations: true, Administrator: true})
+	server, token, err := StartLocalAPI(context.Background(), config, LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

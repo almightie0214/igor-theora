@@ -44,7 +44,7 @@ export function mountRotationSettings(shell) {
     find('[data-rotation-reapply]').disabled = !model.canMutate;
     try { recovery?.write({ dirty, base, mode:find('#rotation-mode').value }); } catch { model.recoveryError = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
     find('[data-rotation-reset]').disabled = !model.canMutate;
-    find('[data-rotation-freshness]').textContent = model.error || (model.freshness !== 'current' ? '설정을 불러오지 못했습니다. 새로고침하세요.' : !model.context?.Mutations ? '읽기 전용 · 편집 권한이 필요합니다.' : '');
+    find('[data-rotation-freshness]').textContent = model.error || (model.freshness !== 'current' ? '설정을 불러오지 못했습니다. 새로고침하세요.' : '');
     find('[data-rotation-draft]').textContent = conflict ? `충돌 · 최신: ${rotationModes[model.policy?.Mode] || '조회 필요'} / 내 변경: ${rotationModes[find('#rotation-mode').value]}` : dirty ? '수정 중 · 저장하지 않은 변경이 있습니다.' : rotationModes[model.policy?.Mode] || '';
     find('[data-rotation-command]').textContent = commandStatus(model);
     find('[data-rotation-retry]').hidden = !cmd.retryable;

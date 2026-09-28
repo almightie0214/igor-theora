@@ -16,12 +16,12 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
     const { mountTasks } = await import('/tasks.js');
     const { roles } = await import('/role-settings-model.js');
     mountTasks(mountShell(document.querySelector('#app')));
-    window.roleCalls = []; window.roleInvalid = ''; window.roleLost = false; window.roleReadonly = false; window.roleAccountIssue = ''; window.roleCatalogStale = false; window.roleReceipts = {};
+    window.roleCalls = []; window.roleInvalid = ''; window.roleLost = false; window.roleAccountIssue = ''; window.roleCatalogStale = false; window.roleReceipts = {};
     window.roleConfig = { Project: 'project', Revision: 1, Digest: Array(32).fill(1), Registry: { Roles: roles.map(([ID]) => ({ ID })), Agents: [] }, Contracts: [], Routes: [{ Role: 'reviewer', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority', RequiredCapabilities: ['text'] }, { Role: 'maestro-conductor', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority' }] };
     window.fetch = async (route, options) => {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
-      else if (route === '/api/settings/query') value = { Project: 'project', Mutations: !roleReadonly };
+      else if (route === '/api/settings/query') value = { Project: 'project' };
       else if (route.startsWith('/api/studio/accounts/')) return { ok: false, status: 403, json: async () => ({ Error: 'authority_denied' }) };
       else if (route === '/api/studio/role/accounts') value = { Project: 'project', Accounts: [{ ID: 'account-a', Name: 'person@example.test', Provider: 'openai', Protocol: 'codex-oauth', Issue: roleAccountIssue, CatalogStale: roleCatalogStale, CatalogRevision: 'catalog-refreshed', Models: [{ ID: 'observed-model', DisplayName: 'Observed Model', Efforts: ['medium', 'high'], Tiers: ['', 'priority'], TierOptions: [{ ID: 'priority', Name: 'Fast' }] }, { ID: 'other', DisplayName: '<img src=x>', Efforts: ['low'], Tiers: [''] }] }] };
       else if (route === '/api/crew/current') value = roleConfig;
@@ -120,10 +120,7 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   await evaluate('roleAccountIssue="catalog_refresh_required"; document.querySelector("[data-role-refresh]").click()');
   await waitFor(`${card('implementer')}.querySelector('[data-role-options]').textContent.includes('지원')`);
   assert.equal(await evaluate(`${field('implementer', 'Model')}.selectedOptions[0].disabled`), true);
-  await evaluate('roleAccountIssue=""; roleReadonly=true; document.querySelector("[data-role-refresh]").click()');
-  await waitFor('document.querySelector("[data-role-current]").textContent.includes("읽기 전용")');
-  assert.equal(await evaluate(`${field('implementer', 'Provider')}.disabled`), true);
-  await evaluate('roleReadonly=false; roleConfig.Registry.Roles=roleConfig.Registry.Roles.filter(r=>r.ID!=="fixer"); document.querySelector("[data-role-refresh]").click()');
+  await evaluate('roleAccountIssue=""; roleConfig.Registry.Roles=roleConfig.Registry.Roles.filter(r=>r.ID!=="fixer"); document.querySelector("[data-role-refresh]").click()');
   await ready();
   assert.equal(await evaluate(`${field('fixer', 'Provider')}.disabled`), true);
   assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="reviewer").RequiredCapabilities'), ['text']);
@@ -154,5 +151,5 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector(".primarynav [aria-current=page]").dataset.page'), 'settings');
   assert.equal(await evaluate('document.querySelector("[data-settings-panel]:not([hidden])").dataset.settingsPanel'), 'roles', 'remount restores the nested settings location');
   await evaluate('window.fetch = originalFetch');
-  console.log('PASS: inline dropdown auto-save, global accounts, provider filtering, rejection/replay, stale drafts, readonly and desktop/mobile layout');
+  console.log('PASS: inline dropdown auto-save, global accounts, provider filtering, rejection/replay, stale drafts and desktop/mobile layout');
 }

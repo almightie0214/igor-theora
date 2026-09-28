@@ -21,12 +21,12 @@ type localResourceProjection struct {
 }
 
 func (h *LocalAPI) resourceRoutes(rt *bridgeRuntime) {
-	h.routes["/api/resources/query"] = localRoute{admin: true, execute: localCommand(func(ctx context.Context, q localResourceQuery) (any, error) {
+	h.routes["/api/resources/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localResourceQuery) (any, error) {
 		if q.After < 0 || q.Limit < 1 || q.Limit > studio.MaxQueryEntries {
 			return nil, errLocalJSON
 		}
 		out := localResourceProjection{Project: q.Project, ObservedAt: time.Now().UTC()}
-		s, err := rt.agents.store.QueryRotationObservations(ctx, studio.PolicyCaller{Principal: h.config.Principal, Administrator: h.config.Administrator}, q.After, q.Limit)
+		s, err := rt.agents.store.QueryRotationObservations(ctx, studio.PolicyCaller{Principal: h.config.Principal, Administrator: true}, q.After, q.Limit)
 		out.Studio = projectionPart(s, err, projectionDigest(s), [32]byte{})
 		return out, nil
 	})}

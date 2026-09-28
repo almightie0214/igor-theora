@@ -12,7 +12,7 @@ export class SettingsController {
     Object.assign(this, { project, api, changed, commandID, context: null, policy: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false });
     recoverCommand(this, 'policy');
   }
-  get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && !this.refreshing && this.command.state !== 'pending'; }
+  get canMutate() { return this.freshness === 'current' && !this.busy && !this.refreshing && this.command.state !== 'pending'; }
   async refresh() {
     if (this.refreshing || this.busy) return;
     this.refreshing = true;
@@ -23,7 +23,7 @@ export class SettingsController {
       const [context, policy] = await Promise.all([
         this.api('/api/settings/query', body), this.api('/api/flow/policy/query', body),
       ]);
-      if (context?.Project !== this.project || !text(context.Principal) || !text(context.AuthorityRevision) || typeof context.Mutations !== 'boolean' || !context.CrewCeiling || !context.ProjectCeiling || policy?.Project !== this.project || !revision(policy.Revision) || (policy.Revision > 0 && (!text(policy.CommandID) || !digest(policy.Digest)))) throw new Error('설정 owner evidence 불일치');
+      if (context?.Project !== this.project || !text(context.Principal) || !text(context.AuthorityRevision) || !context.CrewCeiling || !context.ProjectCeiling || policy?.Project !== this.project || !revision(policy.Revision) || (policy.Revision > 0 && (!text(policy.CommandID) || !digest(policy.Digest)))) throw new Error('설정 owner evidence 불일치');
       Object.assign(this, { context, policy, freshness: 'current' });
     } catch { this.freshness = 'stale'; }
     finally { this.refreshing = false; this.changed(); }

@@ -18,7 +18,7 @@ import (
 )
 
 func TestLocalAPIRunLogStreamAdmissionFences(t *testing.T) {
-	api, token, _ := localAPIFixture(t, false)
+	api, token, _ := localAPIFixture(t)
 	valid := localRunLogStreamQuery{Project: "project", Goal: "goal", Task: "task", Scope: strings.Repeat("a", 64), After: "0"}
 	for _, test := range []struct {
 		name, method, route, media, bearer, origin, host string
@@ -77,7 +77,7 @@ func TestLocalAPIRunLogStreamAdmissionFences(t *testing.T) {
 }
 
 func TestLocalAPIRunLogStreamEmitsSealedJSONAndCancelsOnlySubscription(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "stream-claim")
 	manifest := admitDetailFixture(t, rt, run)
@@ -112,7 +112,7 @@ func TestLocalAPIRunLogStreamEmitsSealedJSONAndCancelsOnlySubscription(t *testin
 }
 
 func TestLocalAPIRunLogLoopbackReplayLatency(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "stream-latency")
 	manifest := admitDetailFixture(t, rt, run)
@@ -263,7 +263,7 @@ func streamEventCursor(t *testing.T, wire, event string) string {
 }
 
 func TestLocalAPIBeginCloseJoinsStreamsBeforeSessionClose(t *testing.T) {
-	api, _, _ := localAPIFixture(t, false)
+	api, _, _ := localAPIFixture(t)
 	stream := testRunLogStream()
 	api.mu.Lock()
 	api.streams[stream] = struct{}{}
@@ -325,7 +325,7 @@ func TestLocalAPIRunLogStreamClearsEveryWriteDeadline(t *testing.T) {
 }
 
 func TestLocalAPIRunLogCursorSealsSessionAndScope(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	other, _, err := rt.newLocalAPI(api.config, "http://127.0.0.1:1457")
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +365,7 @@ func TestLocalAPIRunLogCursorSealsSessionAndScope(t *testing.T) {
 func TestLocalAPIRunLogStreamPreservesSequenceAboveJSSafeInteger(t *testing.T) {
 	const sequence = int64(1<<53 + 1)
 	const decimal = "9007199254740993"
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "stream-decimal-sequence")
 	manifest := admitDetailFixture(t, rt, run)

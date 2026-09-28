@@ -9,7 +9,7 @@ import (
 )
 
 func TestLocalAPIAccountsOwnerAndSafety(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 	route := "/api/studio/accounts/command"
 	create := map[string]any{"Project": "project", "Command": "account-create", "Action": "create", "Name": "primary"}
 	first := localRequest(t, api, token, route, create)
@@ -40,7 +40,6 @@ func TestLocalAPIAccountsOwnerAndSafety(t *testing.T) {
 	}
 	assertAccountInputSafety(t, api, token, route)
 	assertAccountDisable(t, api, token, route, receipt.Account.ID)
-	assertAccountAuthority(t, api, token, route, create)
 }
 
 func assertAccountInputSafety(t *testing.T, api *LocalAPI, token, route string) {
@@ -66,23 +65,7 @@ func assertAccountDisable(t *testing.T, api *LocalAPI, token, route string, id s
 		t.Fatal(w.Code)
 	}
 	query := localRequest(t, api, token, "/api/studio/accounts/query", map[string]string{"Project": "project"})
-	if query.Code != 200 || !strings.Contains(query.Body.String(), "renamed") || !strings.Contains(query.Body.String(), `"Active":false`) {
+	if query.Code != 200 || !strings.Contains(query.Body.String(), "renamed") || !strings.Contains(query.Body.String(), `"Active":false`) || strings.Contains(query.Body.String(), "Mutations") || strings.Contains(query.Body.String(), "Administrator") {
 		t.Fatal(query.Code, query.Body.String())
-	}
-}
-
-func assertAccountAuthority(t *testing.T, api *LocalAPI, token, route string, create any) {
-	t.Helper()
-	api.config.Administrator = false
-	if w := localRequest(t, api, token, route, create); w.Code != 403 {
-		t.Fatal("nonadmin mutation", w.Code)
-	}
-	if w := localRequest(t, api, token, "/api/studio/accounts/query", map[string]string{"Project": "project"}); w.Code != 403 {
-		t.Fatal("nonadmin query", w.Code)
-	}
-	api.config.Administrator = true
-	api.config.Mutations = false
-	if w := localRequest(t, api, token, route, create); w.Code != 403 {
-		t.Fatal("read-only mutation", w.Code)
 	}
 }

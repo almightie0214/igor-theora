@@ -9,7 +9,7 @@ import (
 )
 
 func TestLocalAPIScopeProgressRetainsGoalLifecycleOnReconnect(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	ctx := context.Background()
 	b := harnessBundle()
 	// Keep one Node per Task so the failure exercises only scope exclusion.

@@ -10,7 +10,7 @@ import (
 )
 
 func TestLocalAPIAllEmbeddedBrowserModulesAreServed(t *testing.T) {
-	api, _, _ := localAPIFixture(t, false)
+	api, _, _ := localAPIFixture(t)
 	entries, err := web.Assets.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestLocalAPIAllEmbeddedBrowserModulesAreServed(t *testing.T) {
 }
 
 func TestLocalAPIUIShell(t *testing.T) {
-	api, _, _ := localAPIFixture(t, false)
+	api, _, _ := localAPIFixture(t)
 	for _, path := range []string{"/display-preferences.js", "/panel-resize.js", "/panels.css", "/", "/shell.js", "/main.js", "/shell.css", "/themes.css", "/tasks.js", "/task-list.js", "/tasks-model.js", "/task-graph.js", "/task-graph-model.js", "/projection-status.js", "/graph-viewport.js", "/graph-fullscreen.js", "/scope.js", "/scope-model.js", "/rotation-settings.js", "/rotation-settings-model.js"} {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:1456"+path, nil)
 		w := httptest.NewRecorder()
@@ -47,7 +47,7 @@ func TestLocalAPIUIShell(t *testing.T) {
 }
 
 func TestLocalAPIUIShellHeadAndRevocation(t *testing.T) {
-	api, token, _ := localAPIFixture(t, false)
+	api, token, _ := localAPIFixture(t)
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, httptest.NewRequest(http.MethodHead, "http://127.0.0.1:1456/", nil))
 	if w.Code != http.StatusOK || w.Body.Len() != 0 {
@@ -67,7 +67,7 @@ func TestLocalAPIUIShellHeadAndRevocation(t *testing.T) {
 }
 
 func TestLocalAPIUIShellDoesNotBypassAuthority(t *testing.T) {
-	api, _, _ := localAPIFixture(t, false)
+	api, _, _ := localAPIFixture(t)
 	for _, tc := range []struct{ path, host, site, method string }{
 		{"/api/execution/query", "127.0.0.1:1456", "", "POST"},
 		{"/shell.js?token=secret", "127.0.0.1:1456", "", "GET"},

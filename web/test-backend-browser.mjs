@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { preparePolicyFixture, pauseAdmissionFixture } from './backend-policy-fixture.mjs';
+import { preparePolicyFixture, queryPolicyFixture, pauseAdmissionFixture } from './backend-policy-fixture.mjs';
 import { withBackendBrowser } from './backend-browser-driver.mjs';
 import { testJourneyBrowser } from './test-journey-browser.mjs';
 import { testProductPipelineBrowser } from './test-product-pipeline-browser.mjs';
@@ -47,6 +47,7 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     assert.equal(await evaluate('document.querySelector("[data-settings-tab=execution], [data-policy-form]")'), null);
     return { policy: await preparePolicyFixture(evaluate, input) };
   }
+  if (input.phase === 'execution-defaults-reconnect') return { policy: await queryPolicyFixture(evaluate, input) };
   if (input.phase === 'configure') {
     await evaluate(`document.querySelector('.task-intake').open = true; document.querySelector('#task-draft').value = ${JSON.stringify(JSON.stringify(input.publish))}; document.querySelector('[data-publish]').requestSubmit(); document.querySelector('[data-publish]').requestSubmit()`);
     await wait('document.querySelector("[data-command]").textContent.includes("저장됨") && document.querySelectorAll("[data-task]").length === 2');

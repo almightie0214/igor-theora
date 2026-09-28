@@ -19,7 +19,7 @@ import (
 )
 
 func TestExecutionProjectionReconnect(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "publish", Bundle: harnessBundle()})
 	seed := crewRuntimeFixture(t)
 	seed.Routes = nil
@@ -51,7 +51,7 @@ func TestExecutionProjectionReconnect(t *testing.T) {
 }
 
 func TestExecutionProjectionPartialFailureAndMaestro(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "publish", Bundle: harnessBundle()})
 	available := true
 	cfg := api.config
@@ -107,7 +107,7 @@ func assertMaestroBriefingSource(t *testing.T, projection ExecutionProjection, s
 }
 
 func TestExecutionProjectionComposesBoundedOwnerBriefing(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "briefing-claim")
 	manifest := admitDetailFixture(t, rt, run)
@@ -235,7 +235,7 @@ func assertBriefingReopen(t *testing.T, api *LocalAPI, rt *bridgeRuntime, before
 }
 
 func TestExecutionBriefingRevisionsChangeWithoutGrantingAuthority(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	bundle := harnessBundle()
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "publish-one", Bundle: bundle})
 	config := crewRuntimeFixture(t)
@@ -373,7 +373,7 @@ func assertBoundedBriefingEvidence(t *testing.T, brief ExecutionBriefing) {
 }
 
 func TestAgentBriefingUsesConnectedMaestroPeer(t *testing.T) {
-	api, _, rt := localAPIFixture(t, false)
+	api, _, rt := localAPIFixture(t)
 	query := func(context.Context, flow.ProjectKey) ([]MaestroObservation, error) {
 		return []MaestroObservation{{Identity: "incident"}}, nil
 	}

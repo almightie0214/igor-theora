@@ -9,7 +9,7 @@ import (
 )
 
 func TestLocalBypassStillFencesRequests(t *testing.T) {
-	base, _, rt := localAPIFixture(t, false)
+	base, _, rt := localAPIFixture(t)
 	config := base.config
 	config.LocalAuthBypass = true
 	api, token, err := rt.newLocalAPI(config, "http://127.0.0.1:1456")
@@ -30,7 +30,7 @@ func TestLocalBypassStillFencesRequests(t *testing.T) {
 		{"cross-site", "/api/local-session", "http://127.0.0.1:1456", "127.0.0.1:1456", "127.0.0.1:5000", "cross-site", "POST", `{}`, 403},
 		{"get", "/api/local-session", "http://127.0.0.1:1456", "127.0.0.1:1456", "127.0.0.1:5000", "", "GET", ``, 405},
 		{"project", "/api/flow/tasks/query", "http://127.0.0.1:1456", "127.0.0.1:1456", "127.0.0.1:5000", "", "POST", `{"Project":"other"}`, 403},
-		{"authority", "/api/flow/control", "http://127.0.0.1:1456", "127.0.0.1:1456", "127.0.0.1:5000", "", "POST", `{"Project":"project"}`, 403},
+		{"operator", "/api/flow/control", "http://127.0.0.1:1456", "127.0.0.1:1456", "127.0.0.1:5000", "", "POST", `{"Project":"project","CommandID":"bypass-pause","Paused":true,"Reason":"trusted local operator"}`, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(tc.method, "http://127.0.0.1:1456"+tc.path, strings.NewReader(tc.body))
@@ -48,7 +48,7 @@ func TestLocalBypassStillFencesRequests(t *testing.T) {
 }
 
 func TestLocalBypassRequiresHostOptIn(t *testing.T) {
-	api, _, _ := localAPIFixture(t, false)
+	api, _, _ := localAPIFixture(t)
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1456/api/local-session", strings.NewReader(`{}`))
 	r.RemoteAddr = "127.0.0.1:5000"
 	r.Header.Set("Origin", "http://127.0.0.1:1456")

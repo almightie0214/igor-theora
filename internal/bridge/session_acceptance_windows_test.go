@@ -46,7 +46,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	repo, _, target := developmentRepository(t)
 	f.target = target
 	f.bundle = sessionBundle()
-	f.session = DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "session", Mutations: true, Administrator: true, CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}}
+	f.session = DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "session", CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}}
 	goPath, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)

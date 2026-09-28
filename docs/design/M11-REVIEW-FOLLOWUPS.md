@@ -93,7 +93,7 @@ M8-T23에서 아래 두 finding을 source와 owner command 재현으로 확인�
   1. 최초 403/확정 4xx 응답에서 pending이 아니고 안전한 오류·수정 가능한 입력이 표시되는 최소 model/browser 테스트를 먼저 red로 실행한 뒤 green으로 만든다. 자동 재전송/새 command 발급은 하지 않는다.
   2. 최초 timeout/네트워크/5xx/receipt mismatch 뒤 재시도의 401/403/409는 계속 미확정이다. 동일 Project/Goal/NodeRun/AgentRun/Command/Kind/Body를 보존하고 입력 잠금을 유지한다. 같은 Project 인증 갱신 후 exact receipt로만 해결한다.
   3. accepted 중복 클릭, 진행 중 중복 제출, Task/Run/탭 전환과 목록 새로고침의 pending 보존을 유지한다. 저장된 `waiting`/`invocation_received`/`rejected` receipt와 HTTP 거부 상태를 별도로 검증한다.
-  4. `Mutations: false`인 실제 LocalAPI와 올바른 bearer/Project/Run에서 403 및 journal 불변을 확인하고 이 응답을 browser transport 분류와 대조한다. Read-only authority를 UI 편집 가능 여부로 승격하지 않는다.
+  4. 실제 LocalAPI에서 잘못된 bearer·Origin·Project의 401/403과 journal 불변을 확인하고 이 응답을 browser transport 분류와 대조한다. Query projection의 read-only 의미를 UI session 권한으로 승격하지 않는다.
 - Focused 검증: `web`에서 `npm run check`, `npm run build`, `npm test`와 새 model/browser 회귀; `go test ./internal/bridge -run "TestLocalAPI" -count=1`. Browser scratch·fresh 구조 gate는 공통 경계를 따른다.
 
 ### M11-T04

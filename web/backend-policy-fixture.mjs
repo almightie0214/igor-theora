@@ -1,12 +1,18 @@
 // Test-only setup for existing backend acceptance journeys. The product no
 // longer presents a policy editor or a separate admission-pause button.
 // These helpers call the real owner API; they never intercept its transport.
+export async function queryPolicyFixture(evaluate, input) {
+  return evaluate(`(async()=>{
+    const {createAPI}=await import('/tasks-model.js');
+    const api=createAPI(${JSON.stringify(input.token)}), Project=${JSON.stringify(input.project || 'project')};
+    return api('/api/flow/policy/query',{Project});
+  })()`);
+}
 export async function preparePolicyFixture(evaluate, input) {
   return evaluate(`(async()=>{
     const {createAPI}=await import('/tasks-model.js');
     const api=createAPI(${JSON.stringify(input.token)}), Project=${JSON.stringify(input.project || 'project')};
     const current=await api('/api/flow/policy/query',{Project});
-    if(${input.readOnly === true}) return current;
     const context=await api('/api/settings/query',{Project});
     const payload={Project,CommandID:crypto.randomUUID(),ExpectedRevision:current.Revision,Limits:current.Revision?current.Limits:context.Defaults,Reason:'explicit backend acceptance fixture policy'};
     const receipt=await api('/api/flow/policy',payload);

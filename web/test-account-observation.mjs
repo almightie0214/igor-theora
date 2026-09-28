@@ -11,7 +11,7 @@ const observation = {
 const controller = new AccountSettingsController('project', async (route, body) => {
   requests.push({ route, body });
   if (route.endsWith('/connections')) return [];
-  if (route.endsWith('/query')) return { Project: 'project', Mutations: true, Accounts: [account] };
+  if (route.endsWith('/query')) return { Project: 'project', Accounts: [account] };
   return new Promise(resolve => { release = () => resolve(observation); });
 }, () => {});
 await controller.refresh();
@@ -37,7 +37,4 @@ assert.ok(!controller.error.includes('private-provider-error'));
 controller.api = async () => ({ ...observation, Account: 'foreign' });
 await controller.observe('one');
 assert.equal(controller.observation, null, 'foreign account evidence rejected');
-controller.mutations = false;
-controller.api = async () => { assert.fail('read-only view must not request a new owner observation'); };
-await controller.observe('one');
 console.log('PASS: account observation refresh, request fencing, identity and sanitized evidence');

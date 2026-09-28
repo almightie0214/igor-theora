@@ -13,7 +13,7 @@ import (
 )
 
 func TestRoleSaveRevalidatesAndReplaysAcceptedCommand(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
 	a, observed := fixtureOperatorAccount(t, rt, "save", 1)
 

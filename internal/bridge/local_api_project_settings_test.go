@@ -14,7 +14,7 @@ import (
 )
 
 func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
-	api, token, rt := localAPIProjectFixture(t, true)
+	api, token, rt := localAPIProjectFixture(t)
 	c := localResult[localSettingsContext](t, api, token, "/api/settings/query", localQuery{Project: "project"})
 	policy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: c.Project, CommandID: "settings", Limits: flow.ExecutionLimits{}, Reason: "new admissions"})
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: c.Project})
@@ -39,7 +39,7 @@ func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
 }
 
 func TestLocalAPIProjectSettingsContext(t *testing.T) {
-	api, token, _ := localAPIProjectFixture(t, true)
+	api, token, _ := localAPIProjectFixture(t)
 	response := localRequest(t, api, token, "/api/settings/query", localQuery{Project: "project"})
 	if response.Code != http.StatusOK {
 		t.Fatalf("settings context: %d %s", response.Code, response.Body)
@@ -48,10 +48,10 @@ func TestLocalAPIProjectSettingsContext(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Project != api.config.Project || got.Principal != api.config.Principal || got.AuthorityRevision != api.config.AuthorityRevision || got.Mutations != api.config.Mutations {
+	if got.Project != api.config.Project || got.Principal != api.config.Principal || got.AuthorityRevision != api.config.AuthorityRevision {
 		t.Fatal("context must reflect trusted session authority", got)
 	}
-	if strings.Contains(response.Body.String(), token) || strings.Contains(response.Body.String(), "MaestroQuery") {
+	if strings.Contains(response.Body.String(), token) || strings.Contains(response.Body.String(), "MaestroQuery") || strings.Contains(response.Body.String(), "Mutations") || strings.Contains(response.Body.String(), "Administrator") {
 		t.Fatal("context leaked private session material")
 	}
 	for _, project := range []string{"other", ""} {

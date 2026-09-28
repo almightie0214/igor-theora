@@ -9,7 +9,7 @@ import (
 )
 
 func TestLocalAPIAccountLoginNewSession(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	account, err := rt.agents.store.CreateOAuthAccount(context.Background(), studio.OperatorAccountCommand{Command: "new-session-account", Name: "account"})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func assertUntrackedLogin(t *testing.T, api *LocalAPI, token, route string, quer
 }
 
 func TestLocalAPIAccountLoginOneShotAndStatusIsolation(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	a, err := rt.agents.store.CreateOAuthAccount(context.Background(), studio.OperatorAccountCommand{Command: "login-target", Name: "target"})
 	if err != nil {
 		t.Fatal(err)
@@ -82,13 +82,5 @@ func TestLocalAPIAccountLoginOneShotAndStatusIsolation(t *testing.T) {
 	query := localRequest(t, api, token, "/api/studio/accounts/query", map[string]string{"Project": "project"})
 	if strings.Contains(query.Body.String(), "private") {
 		t.Fatal("account query login material")
-	}
-	api.config.Mutations = false
-	c["RequestID"] = "read-only"
-	if w := localRequest(t, api, token, route+"begin", c); w.Code != 403 {
-		t.Fatal("read-only begin", w.Code)
-	}
-	if fixture.begins != 1 {
-		t.Fatal("read-only acquisition")
 	}
 }

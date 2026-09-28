@@ -234,7 +234,7 @@ func supervisedProjectFixture(t *testing.T) bridge.LocalAPIConfig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "probe", Mutations: true, Administrator: true,
+	return bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "probe",
 		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &bridge.ProjectDevelopmentConfig{GitRepository: repo, RoleContractRepository: roleRepository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: pin, GoExecutable: goPath}}
 }

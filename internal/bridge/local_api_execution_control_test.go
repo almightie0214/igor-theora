@@ -10,7 +10,7 @@ import (
 )
 
 func TestLocalAPIExecutionControlRoutes(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	bundle := harnessBundle()
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: bundle.Project, CommandID: "publish-control", Bundle: bundle})
 
@@ -96,7 +96,7 @@ func TestRuntimeRecoveryControlPreservesSelectedIntent(t *testing.T) {
 	}
 }
 func TestLocalAPIExecutionControlRejectsStaleAndForgedTargets(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 	bundle := harnessBundle()
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: bundle.Project, CommandID: "publish-control-safety", Bundle: bundle})
 	preview := localResult[flow.ExecutionStartPreview](t, api, token, "/api/execution/control/preview", localExecutionStartPreview{Project: bundle.Project, Kind: flow.TargetProject})

@@ -15,7 +15,7 @@ export async function testAccountSettingsBrowser(evaluate, command) {
     window.open = () => ({ closed: false, opener: window, location: { replace: url => { accountPopupURL = url; } }, close() {} });
     const api = async (route, b) => {
       accountCalls.push([route, structuredClone(b)]);
-      if (route.endsWith('/query')) return { Project: 'project', Mutations: true, Accounts: structuredClone(accountRows) };
+      if (route.endsWith('/query')) return { Project: 'project', Accounts: structuredClone(accountRows) };
       if (route.endsWith('/observe')) return { Project: b.Project, Account: b.Account, Catalog: { Revision: 'catalog-secret-id', Models: [{ ID: 'supported-model' }] }, Quota: { Revision: 'quota-id', ObservedAt: '2026-09-11T00:00:00Z', Windows: [{ Duration: 18000000000000, UsedPercent: null }] } };
       if (route.endsWith('/command')) {
         accountRows[0] = { ...accountRows[0], Revision: 2, Active: false, Auth: 'revoked' };

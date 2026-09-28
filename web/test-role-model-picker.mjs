@@ -24,7 +24,7 @@ const calls = [];
 const controller = new RoleSettingsController('p', async (path, body) => {
   calls.push([path, body]);
   if (path === '/api/crew/current') return config;
-  if (path === '/api/settings/query') return { Project: 'p', Mutations: true };
+  if (path === '/api/settings/query') return { Project: 'p' };
   if (path === '/api/studio/role/validate') return { ...body, Valid: body.Route.Role !== 'reviewer', Issues: body.Route.Role === 'reviewer' ? [{ Code: 'unsupported_capability' }] : [] };
   throw new Error('publish must not occur');
 }, () => {});
