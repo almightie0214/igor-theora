@@ -50,7 +50,8 @@ type BriefingInterruption struct {
 }
 
 type BriefingAccountBlocker struct {
-	Name, Reference, Reason, NextAction string
+	Name, Reference, Reason, NextAction, Stage string
+	Wake                                       flow.ExecutionWake
 }
 
 type BriefingRecovery struct {
@@ -239,7 +240,11 @@ func accountSelectionBlockers(observations []studio.RunSelectionObservation) []B
 			continue
 		}
 		seen[key] = true
-		out = append(out, BriefingAccountBlocker{Name: observation.AccountName, Reference: observation.AccountRef, Reason: observation.Reason, NextAction: accountBlockerAction(observation.Reason)})
+		out = append(out, BriefingAccountBlocker{
+			Name: observation.AccountName, Reference: observation.AccountRef, Reason: observation.Reason,
+			NextAction: accountBlockerAction(observation.Reason), Stage: "account_selection",
+			Wake: flow.ExecutionWake{Kind: "operator_action", Condition: "account state is reviewed"},
+		})
 	}
 	return out
 }

@@ -353,9 +353,9 @@ func TestAccountSelectionBlockersKeepEachAccountAndAction(t *testing.T) {
 		{AccountName: "observed", AccountRef: "account-c", Reason: "quota_observation_required"},
 	})
 	want := []BriefingAccountBlocker{
-		{Name: "shared", Reference: "account-a", Reason: "rate_limited", NextAction: "review_account_quota"},
-		{Name: "shared", Reference: "account-b", Reason: "settlement_confirmation_required", NextAction: "confirm_account_settlement"},
-		{Name: "observed", Reference: "account-c", Reason: "quota_observation_required", NextAction: "refresh_account_quota"},
+		{Name: "shared", Reference: "account-a", Reason: "rate_limited", NextAction: "review_account_quota", Stage: "account_selection", Wake: flow.ExecutionWake{Kind: "operator_action", Condition: "account state is reviewed"}},
+		{Name: "shared", Reference: "account-b", Reason: "settlement_confirmation_required", NextAction: "confirm_account_settlement", Stage: "account_selection", Wake: flow.ExecutionWake{Kind: "operator_action", Condition: "account state is reviewed"}},
+		{Name: "observed", Reference: "account-c", Reason: "quota_observation_required", NextAction: "refresh_account_quota", Stage: "account_selection", Wake: flow.ExecutionWake{Kind: "operator_action", Condition: "account state is reviewed"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal(got)

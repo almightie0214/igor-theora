@@ -53,7 +53,7 @@ async function setupCleanupFixture() {
       const goal = uiGoals.find(g => g.Bundle.ID === q.Goal);
       const issue = { Task: 'b', Run: run.Run, Stage: 'implement', AttemptState: 'current', Interruptions: [
         { Cause: 'waiting_dependency', Title: '선행 작업 대기', Owner: 'flow', NextAction: 'wait_for_dependency' },
-        ...(uiProblem ? [{ Cause: 'runtime_source_missing', Title: '원본 출력 확인 필요', Detail: '실패한 명령의 원본 출력이 필요합니다. 진척 탭에서 해당 명령의 상세 근거를 확인하세요.', Owner: 'maestro-conductor', NextAction: 'investigate_runtime_cause', Evidence: [{ Kind: 'run', ID: run.Run }] }] : []),
+        ...(uiProblem ? [{ Stage: 'implement', Cause: 'runtime_source_missing', Title: '원본 출력 확인 필요', Detail: '작업공간 원본 근거가 없습니다.', Owner: 'maestro-conductor', NextAction: 'investigate_runtime_cause', Wake: { Automatic: false, Condition: 'owner가 원본 근거를 복구합니다.' }, Evidence: [{ Kind: 'run', ID: run.Run }] }] : []),
       ] };
       return reply({ Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle }, Frontier: { Nodes: { 'b-implement': { Task: 'b', State: uiRunning ? 'running' : 'parked' } } } }, Runs: goal.Bundle.ID === 'goal-a' ? [run] : [] } }, Crew: { Status: 'ok', Data: {} }, Studio: { Status: 'ok', Data: { Runs: [manifest] } }, Briefings: goal.Bundle.ID === 'goal-a' ? [issue] : [] });
     }
@@ -121,6 +121,7 @@ export async function testUICleanupBrowser(evaluate, command, scratch) {
   assert.match(await evaluate('document.querySelector(".progress-section").textContent'), /crew\/implementer/);
   await evaluate('document.querySelector("#run-tab-2").click()');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-problems]").innerText'), /선행 작업 대기/);
+  assert.match(await evaluate('document.querySelector("[data-problems]").innerText'), /단계.*모델 구현.*원인.*작업공간 원본 근거가 없습니다.*재시도.*자동 재시도 없음.*재개 조건.*owner가 원본 근거를 복구합니다.*다음 조치.*Maestro가 누락된 source와 workspace owner 근거를 확인/s);
   await shot('ui-cleanup-problems');
   await evaluate('uiProblem=false;window.dispatchEvent(new Event("theora-owner-change"))');
   await wait('document.querySelector("#run-tab-2").hidden');

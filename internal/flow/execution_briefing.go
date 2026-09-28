@@ -93,7 +93,7 @@ func executionTaskBriefings(runtime RuntimeQuery, runs []RunHistory, admission m
 
 func taskExecutionBriefing(runtime RuntimeQuery, task Task, runs []RunHistory, admission []DecisionReason, scope ExecutionScopeReceipt, control ExecutionControlReceipt) TaskExecutionBriefing {
 	brief := TaskExecutionBriefing{Task: task.ID, State: runtime.Tasks[task.ID], RunInterruptions: make(map[string][]ExecutionInterruption)}
-	brief.CurrentRun, brief.CurrentRuns = currentTaskRuns(runtime, task)
+	brief.CurrentRun, brief.CurrentRuns = currentTaskRuns(runtime, task, runs)
 	projectNodeInterruptions(&brief, runtime, task)
 	projectRunInterruptions(&brief, task.ID, runs)
 	for _, reason := range admission {
@@ -103,7 +103,7 @@ func taskExecutionBriefing(runtime RuntimeQuery, task Task, runs []RunHistory, a
 	return brief
 }
 
-func currentTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
+func currentTaskRuns(runtime RuntimeQuery, task Task, runs []RunHistory) (string, []string) {
 	switch runtime.Tasks[task.ID] {
 	case TaskSucceeded:
 		return completionTaskRuns(runtime, task)
@@ -130,13 +130,30 @@ func currentTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
 	if len(current) != 0 {
 		return primary, current
 	}
-	for _, node := range task.Graph.Nodes {
-		evidence := runtime.Nodes[node.ID]
-		if evidence.LatestRun != "" && runtime.Snapshot.Nodes[node.ID].State == NodePending && len(currentExecutionReasons(runtime, node.ID)) > 0 {
-			return evidence.LatestRun, []string{evidence.LatestRun}
-		}
+	if pending := pendingTaskRuns(runtime, task, runs); len(pending) != 0 {
+		return pending[len(pending)-1], pending
 	}
 	return "", nil
+}
+
+func pendingTaskRuns(runtime RuntimeQuery, task Task, runs []RunHistory) []string {
+	suspended := make(map[string]bool)
+	for _, run := range runs {
+		if run.State == "suspended" && run.Result != nil {
+			suspended[run.Run] = true
+		}
+	}
+	var current []string
+	for _, node := range task.Graph.Nodes {
+		evidence := runtime.Nodes[node.ID]
+		if evidence.LatestRun == "" || runtime.Snapshot.Nodes[node.ID].State != NodePending {
+			continue
+		}
+		if len(currentExecutionReasons(runtime, node.ID)) > 0 || suspended[evidence.LatestRun] {
+			current = append(current, evidence.LatestRun)
+		}
+	}
+	return current
 }
 
 func failedTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
@@ -232,11 +249,11 @@ func removeInterruption(values []ExecutionInterruption, cause string) []Executio
 }
 
 func currentExecutionReasons(runtime RuntimeQuery, node NodeID) []string {
-	transition := map[string]bool{"claimed": true, "result_accepted": true, "resumed": true, "ref_confirmed": true, "integration_ready": true, "development_expansion": true, "operator_review_triage": true, "template_replaced": true, "conflict_repaired": true, "integration_reentry": true}
+	transition := map[string]bool{"claimed": true, "result_accepted": true, "resumed": true, "parked": true, "ref_confirmed": true, "integration_ready": true, "development_expansion": true, "operator_review_triage": true, "template_replaced": true, "conflict_repaired": true, "integration_reentry": true}
 	var out []string
 	for _, source := range [][]DecisionReason{runtime.Frontier.Nodes[node].Reasons, runtime.Nodes[node].Reasons} {
 		for _, reason := range source {
-			if !transition[reason.Code] {
+			if reason.Code != "" && !transition[reason.Code] {
 				out = append(out, reason.Code)
 			}
 		}
@@ -318,7 +335,13 @@ func flowInterruption(stage, cause string, retryAfter time.Duration) ExecutionIn
 func executionOwnerStop(stage, cause string) (ExecutionInterruption, bool) {
 	v := ExecutionInterruption{Stage: stage, Cause: cause, Impact: "task_progress", Owner: "operator", Surface: "run"}
 	switch cause {
-	case "execution_investigation_required", "runtime_state_conflict", "runtime_capability_unavailable", "runtime_source_missing":
+	case "runtime_source_missing":
+		v.Title = "실행 준비 근거 누락"
+		v.Detail = "Studio가 현재 Run을 재개하는 데 필요한 source 또는 workspace owner 근거를 찾지 못했습니다. 모델 호출은 시작되지 않았습니다."
+		v.Owner = "maestro-conductor"
+		v.NextAction = "investigate_runtime_cause"
+		v.Wake = ExecutionWake{Kind: "investigation_decision", Condition: "the owner restores the missing source or records a validated replacement"}
+	case "execution_investigation_required", "runtime_state_conflict", "runtime_capability_unavailable":
 		v.Title = "실행 원인 조사 필요"
 		v.Detail = "Studio가 원 단계와 오류 범주를 보존했습니다. 미정산 효과가 있으면 원 receipt를 확인하고, 없으면 현재 설정과 입력을 조사해야 합니다."
 		v.Owner = "maestro-conductor"

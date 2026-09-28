@@ -72,7 +72,7 @@ Task 상세는 `개요`와 `진척`을 기본으로 제공하고 현재 미해�
 
 ## 5. Owner 상태와 일반 작업 공간 경계
 
-Flow만 Goal·Task·Graph와 실행 범위 lifecycle을 변경하고 Studio만 Agent Run·공개 log를 기록한다. UI는 owner projection을 조합해 표시할 뿐 새 lifecycle, scheduler, log parser나 speaker-prefix schema를 소유하지 않는다. revision/identity가 어긋나거나 owner 일부가 실패하면 정상 빈 상태나 성공으로 해석하지 않는다.
+Flow만 Goal·Task·Graph와 실행 범위 lifecycle을 변경하고 Studio만 Agent Run·공개 log를 기록한다. UI는 owner projection을 조합해 표시할 뿐 새 lifecycle, scheduler, log parser나 speaker-prefix schema를 소유하지 않는다. revision/identity가 어긋나거나 owner 일부가 실패하면 정상 빈 상태나 성공으로 해석하지 않는다. 문제 카드는 owner가 제공한 현재 상태, 단계, 실제 원인, 자동 재시도 여부, 재개 조건과 다음 행동을 표시하며, 실행과 typed 원인 없는 구조적 parked leaf를 현재 문제로 승격하지 않는다.
 
 일반 Task reader는 protected resource, manifest/checkpoint/artifact binding/receipt 원문, attempt/history filter, wake/resume toolbar와 임의 raw JSON을 표시하지 않는다. 펼친 Tool의 허용 상세 근거와 현재 `문제` 탭의 명시적 근거 위치는 예외다. 사용자 행동이 필요한 중단은 문제 탭에 현재 owner, 원인과 다음 행동을 모아 표시한다. 해당 backend query와 보존 자료는 삭제하지 않으며 기존 권한·정산·복구 계약도 바꾸지 않는다.
 

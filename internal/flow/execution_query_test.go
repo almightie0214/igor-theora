@@ -3,6 +3,7 @@ package flow
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -160,6 +161,45 @@ func TestExecutionBriefingKeepsCausalFailedAndRunlessEvidence(t *testing.T) {
 	waiting := taskExecutionBriefing(runtime, task, nil, nil, ExecutionScopeReceipt{}, ExecutionControlReceipt{})
 	if len(waiting.Interruptions) == 0 || waiting.Interruptions[0].Cause != "waiting_dependency" {
 		t.Fatal("runless wait lost", waiting)
+	}
+}
+
+func TestExecutionBriefingPrefersLatestSuspendedRunOverStructuralPark(t *testing.T) {
+	task := Task{ID: "task", Graph: ExecutionGraph{Nodes: []Node{
+		{ID: "implement", Key: "implement"},
+		{ID: "fix", Key: "fix"},
+		{ID: "publish", Key: "publish_integration"},
+	}}}
+	runtime := RuntimeQuery{
+		Snapshot: DecisionSnapshot{Bundle: GoalBundle{Tasks: []Task{task}}, Nodes: map[NodeID]NodeSnapshot{
+			"implement": {State: NodePending}, "fix": {State: NodePending}, "publish": {State: NodeParked},
+		}},
+		Tasks: map[TaskID]TaskState{task.ID: TaskActive},
+		Nodes: map[NodeID]NodeRuntimeEvidence{
+			"implement": {LatestRun: "source-a", Reasons: []DecisionReason{{Code: "resumed"}}},
+			"fix":       {LatestRun: "source-b", Reasons: []DecisionReason{{Code: "resumed"}}},
+			"publish":   {Reasons: []DecisionReason{{Code: ""}}},
+		},
+		Frontier: FrontierDecision{Nodes: map[NodeID]NodeDecision{
+			"implement": {State: NodePending},
+			"fix":       {State: NodePending},
+			"publish":   {State: NodeParked, Reasons: []DecisionReason{{Code: "parked"}}},
+		}},
+	}
+	runs := []RunHistory{
+		{Task: task.ID, Run: "source-a", Stage: "implement", State: "suspended", Result: &RunResultObservation{Class: "parked", EffectState: "settled", Reason: "runtime_source_missing"}},
+		{Task: task.ID, Run: "source-b", Stage: "fix", State: "suspended", Result: &RunResultObservation{Class: "parked", EffectState: "settled", Reason: "runtime_state_conflict"}},
+	}
+	brief := taskExecutionBriefing(runtime, task, runs, nil, ExecutionScopeReceipt{Revision: 1, Members: []ScopeTaskRef{{Task: task.ID}}}, ExecutionControlReceipt{})
+	if brief.CurrentRun != "source-b" || !slices.Equal(brief.CurrentRuns, []string{"source-a", "source-b"}) {
+		t.Fatal("latest suspended Run was not selected", brief)
+	}
+	if len(brief.Interruptions) != 0 {
+		t.Fatal("structural parked leaf became a Task problem", brief.Interruptions)
+	}
+	values := brief.RunInterruptions["source-a"]
+	if len(values) != 1 || values[0].Cause != "runtime_source_missing" || values[0].Title != "실행 준비 근거 누락" || values[0].Wake.Automatic {
+		t.Fatal("runtime source failure was not explained", values)
 	}
 }
 
