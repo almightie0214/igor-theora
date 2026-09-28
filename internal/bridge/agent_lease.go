@@ -23,7 +23,10 @@ type claimSettlement struct {
 func (s *claimSettlement) settle(ctx context.Context, root flow.Root, command flow.SettleCommand) (flow.SettleReceipt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	receipt, err := root.Settle(ctx, command)
+	if _, err := root.ObserveExecution(ctx, command); err != nil {
+		return flow.SettleReceipt{}, err
+	}
+	receipt, err := root.AcceptExecution(ctx, command)
 	if err == nil {
 		s.completed = true
 	}

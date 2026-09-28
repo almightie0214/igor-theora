@@ -45,7 +45,7 @@ type store struct {
 	admission sync.Mutex
 	stopMu    sync.Mutex
 	stopID    uint64
-	stopEvent func(ExecutionStopEvent)
+	stopEvent map[uint64]func(ExecutionStopEvent)
 	runtime   runtimeState
 	closed    bool // guarded by writer; shutdown rejects even receipt replays
 }

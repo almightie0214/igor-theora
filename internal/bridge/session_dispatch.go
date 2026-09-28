@@ -72,31 +72,34 @@ func (s *developmentSession) dispatch(ctx context.Context, _ int) (*flow.Dispatc
 	}
 	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: material.resources, ExpectedWork: material.expected}
 	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
-		return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-			node, ok := material.bindings[sessionNodeKey{q.Goal, q.Node}]
-			if !ok {
-				return s.rt.agents.settleAdmissionFailure(ctx, q, errors.New("unconfigured executor"), settlement)
-			}
-			if q.Node == node.task.InputNode {
-				return s.executeSessionInput(ctx, q, node.task, settlement)
-			}
-			if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
-				return s.executeSessionTriage(ctx, q, node.task, settlement)
-			}
-			binding, err := s.bindClaim(ctx, q, node)
-			if err != nil {
-				if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
-					return s.parkSessionInput(ctx, q, settlement, "gate_approval")
-				}
-				if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
-					return s.rt.agents.settleCrewConfigurationFailure(ctx, q, node.binding, err, settlement)
-				}
-				return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
-			}
-			return s.rt.agents.executeClaim(ctx, q, binding, settlement)
-		})
+		return s.executeClaim(ctx, q, material.bindings[sessionNodeKey{q.Goal, q.Node}])
 	})
 	return batch, material.retryAfter, err
+}
+
+func (s *developmentSession) executeClaim(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (flow.SettleReceipt, error) {
+	return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
+		if node.binding.ExecutorKey == "" && q.Node != node.task.InputNode {
+			return s.rt.agents.settleAdmissionFailure(ctx, q, errors.New("unconfigured executor"), settlement)
+		}
+		if q.Node == node.task.InputNode {
+			return s.executeSessionInput(ctx, q, node.task, settlement)
+		}
+		if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
+			return s.executeSessionTriage(ctx, q, node.task, settlement)
+		}
+		binding, err := s.bindClaim(ctx, q, node)
+		if err != nil {
+			if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
+				return s.parkSessionInput(ctx, q, settlement, "gate_approval")
+			}
+			if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
+				return s.rt.agents.settleCrewConfigurationFailure(ctx, q, node.binding, err, settlement)
+			}
+			return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
+		}
+		return s.rt.agents.executeClaim(ctx, q, binding, settlement)
+	})
 }
 
 func (s *developmentSession) recoveryRetryAfter(ctx context.Context, delay time.Duration) (time.Duration, error) {

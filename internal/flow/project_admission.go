@@ -80,7 +80,25 @@ func (r Root) ClaimProjectWork(ctx context.Context, c ProjectClaimCommand, plan 
 			return q, reason, err
 		}
 		selection, found := projectWorkAgentSelection(plan, q)
-		if !found || c.ExpectedWork == nil || c.ExpectedWork[q.Goal][q.Node] != selection.WorkDigest {
+		if c.ExpectedWork == nil || c.ExpectedWork[q.Goal][q.Node] == ([32]byte{}) {
+			return ExecutionRequest{}, "", ErrWorkRequirementStale
+		}
+		if !found {
+			material, err := readClaimDefinition(ctx, tx, q)
+			if err != nil {
+				return ExecutionRequest{}, "", err
+			}
+			material, err = readClaimInputs(ctx, tx, q, material)
+			if err != nil {
+				return ExecutionRequest{}, "", err
+			}
+			work, err := resolveWorkContract(ctx, tx, q, material)
+			if err != nil || work.Role != "" {
+				return ExecutionRequest{}, "", ErrWorkRequirementStale
+			}
+			return q, "", nil
+		}
+		if c.ExpectedWork[q.Goal][q.Node] != selection.WorkDigest {
 			return ExecutionRequest{}, "", ErrWorkRequirementStale
 		}
 		if err := validateCrewWorkRegistry(ctx, tx, plan.Registry); err != nil {

@@ -70,6 +70,9 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	if err != nil {
 		return nil, err
 	}
+	if err = prepareOwnerStorage(ctx, runtime.database); err != nil {
+		return nil, err
+	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -91,6 +94,42 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	}
 	runtime.agents = newAgentRuntime(runtime.root)
 	return runtime, nil
+}
+
+// prepareOwnerStorage runs under the data-directory lease and before either
+// owner opens. The one transaction prevents a half-initialized current pair.
+func prepareOwnerStorage(ctx context.Context, db *sql.DB) (err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+	flowState, err := flow.InspectStorage(ctx, tx)
+	if err != nil {
+		return err
+	}
+	studioState, err := studio.InspectStorage(ctx, tx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case flowState == flow.StorageEmpty && studioState == studio.StorageEmpty:
+		if err = flow.InitializeStorage(ctx, tx); err == nil {
+			err = studio.InitializeStorage(ctx, tx)
+		}
+		if err != nil {
+			return err
+		}
+		return tx.Commit()
+	case flowState == flow.StorageCurrent && studioState == studio.StorageCurrent:
+		return nil
+	default:
+		return fmt.Errorf("Flow/Studio storage contract mismatch: flow=%d studio=%d", flowState, studioState)
+	}
 }
 
 func sqliteDSN(databasePath string) string {
