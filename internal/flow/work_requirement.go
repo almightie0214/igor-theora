@@ -12,12 +12,13 @@ import (
 // its RunID/ordinal but never receives a new token here. Material preserves the
 // original inputs and sealed Review/Fix/conflict/prerequisite evidence.
 type WorkRequirement struct {
-	Request     ExecutionRequest
-	Material    ClaimMaterial
-	Work        WorkContract
-	Assignment  *WorkAssignment
-	Observation WorkObservation
-	Digest      [32]byte
+	Request        ExecutionRequest
+	Material       ClaimMaterial
+	Work           WorkContract
+	Assignment     *WorkAssignment
+	ExcludedAgents []string
+	Observation    WorkObservation
+	Digest         [32]byte
 }
 
 type WorkContract struct {
@@ -33,7 +34,10 @@ type WorkContract struct {
 
 type WorkAssignment struct {
 	WorkAgent
-	SourceRun string
+	SourceRun     string
+	CrewRevision  uint64
+	CrewDigest    [32]byte
+	ProfileDigest [32]byte
 }
 
 // Occupied resources and capacity are deliberately absent from the fingerprint.
@@ -67,6 +71,10 @@ func buildWorkRequirement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, o
 	}
 	out.Material.Work = out.Work
 	out.Assignment, err = readWorkAssignment(ctx, tx, q)
+	if err != nil {
+		return out, err
+	}
+	out.ExcludedAgents, err = excludedWorkAgents(ctx, tx, q, out.Work.Role)
 	if err != nil {
 		return out, err
 	}
@@ -125,7 +133,40 @@ func readWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (*W
 	if goal != q.Goal || task != q.Task || a.Agent == "" || a.Role == "" || a.SourceRun == "" {
 		return nil, ErrStaleRun
 	}
+	if q.RunID != "" {
+		var crewDigest, profileDigest []byte
+		err = tx.QueryRowContext(ctx, `SELECT crew_revision,crew_digest,profile_digest FROM flow_run_agents WHERE project=? AND run_id=? AND agent=? AND role=?`, q.Project, q.RunID, a.Agent, a.Role).Scan(&a.CrewRevision, &crewDigest, &profileDigest)
+		if err == nil {
+			if len(crewDigest) != 32 || len(profileDigest) != 32 {
+				return nil, ErrStaleRun
+			}
+			copy(a.CrewDigest[:], crewDigest)
+			copy(a.ProfileDigest[:], profileDigest)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
 	return &a, nil
+}
+
+func excludedWorkAgents(ctx context.Context, tx *sql.Tx, q ExecutionRequest, role string) ([]string, error) {
+	if role == "" {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT agent FROM flow_work_agents WHERE project=? AND goal=? AND task=? AND (role='reviewer') != (?='reviewer') ORDER BY agent`, q.Project, q.Goal, q.Task, role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var agent string
+		if err := rows.Scan(&agent); err != nil {
+			return nil, err
+		}
+		out = append(out, agent)
+	}
+	return out, rows.Err()
 }
 
 func readWorkObservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (out WorkObservation, err error) {

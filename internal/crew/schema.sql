@@ -13,3 +13,27 @@ CREATE TABLE crew_receipts (
  PRIMARY KEY(project,command),
  FOREIGN KEY(project,revision) REFERENCES crew_revisions(project,revision)
 );
+CREATE VIEW crew_current_work_agents AS
+WITH current AS (
+ SELECT revisions.project,revisions.revision,revisions.digest,revisions.content
+ FROM crew_revisions AS revisions
+ WHERE revisions.revision=(SELECT max(latest.revision) FROM crew_revisions AS latest WHERE latest.project=revisions.project)
+)
+SELECT current.project,current.revision,current.digest,
+ json_extract(agent.value,'$.ID') AS agent,
+ json_extract(agent.value,'$.Role') AS role,
+ json_extract(role.value,'$.Output') AS output,
+ json_extract(role.value,'$.Skills') AS skills,
+ json_extract(agent.value,'$.Tools') AS tools
+FROM current
+JOIN json_each(current.content,'$.Registry.Agents') AS agent
+JOIN json_each(current.content,'$.Registry.Roles') AS role
+ ON json_extract(role.value,'$.ID')=json_extract(agent.value,'$.Role')
+WHERE EXISTS (
+ SELECT 1 FROM json_each(current.content,'$.Contracts') AS contract
+ WHERE json_extract(contract.value,'$.Role')=json_extract(agent.value,'$.Role')
+)
+AND EXISTS (
+ SELECT 1 FROM json_each(current.content,'$.Routes') AS route
+ WHERE json_extract(route.value,'$.Role')=json_extract(agent.value,'$.Role')
+);

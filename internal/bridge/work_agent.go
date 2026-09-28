@@ -111,3 +111,16 @@ func prepareWorkCrewRevision(current crew.ConfigRevision, work flow.WorkRequirem
 	}
 	return b, nil
 }
+
+// flowWorkAgentRegistry is the narrow Crew-to-Flow read adapter. Selection stays
+// in Flow; Bridge only converts detached owner facts without adding authority.
+func flowWorkAgentRegistry(current crew.WorkRegistry) flow.WorkAgentRegistry {
+	out := flow.WorkAgentRegistry{Project: flow.ProjectKey(current.Project), Revision: current.Revision, Digest: current.Digest}
+	for _, candidate := range current.Candidates {
+		out.Candidates = append(out.Candidates, flow.WorkAgentCandidate{
+			WorkAgent: flow.WorkAgent{Agent: string(candidate.Agent), Role: string(candidate.Role)},
+			Output:    string(candidate.Output), Skills: candidate.Skills, Tools: candidate.Tools,
+		})
+	}
+	return out
+}

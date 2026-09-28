@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 )
 
@@ -47,6 +48,57 @@ func (r Root) ClaimProject(ctx context.Context, c ProjectClaimCommand) (ClaimRec
 		}
 		return q, reason, err
 	})
+}
+
+// ClaimProjectWork atomically pins Flow's prepared Agent selection with the
+// NodeRun claim after checking Crew's owner-defined current projection.
+func (r Root) ClaimProjectWork(ctx context.Context, c ProjectClaimCommand, plan WorkAgentPlan) (ClaimReceipt, error) {
+	if r.store == nil {
+		return ClaimReceipt{}, ErrRuntimeUnavailable
+	}
+	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
+		return ClaimReceipt{}, err
+	}
+	if c.ReplayClass == "" {
+		c.ReplayClass = ReplayUnknown
+	}
+	if c.ReplayClass != ReplayUnknown && c.ReplayClass != ReplaySideEffectFree || plan.Registry.Project != c.Project {
+		return ClaimReceipt{}, ErrInvalidResult
+	}
+	digest := commandDigest("project_work_claim", struct {
+		Command ProjectClaimCommand
+		Plan    WorkAgentPlan
+	}{c, plan})
+	resources, resourceErr := normalizePreviewResources(c.Resources)
+	command := ClaimCommand{Project: c.Project, CommandID: c.CommandID, ReplayClass: c.ReplayClass}
+	return r.claimPrepared(ctx, command, digest, resourceErr, func(tx *sql.Tx, rt *runtimeState) (ExecutionRequest, string, error) {
+		if err := validatePreparedWork(ctx, tx, c.Project, c.ExpectedWork, rt); err != nil {
+			return ExecutionRequest{}, "", err
+		}
+		q, reason, err := prepareProjectClaim(ctx, tx, command, resources, rt)
+		if err != nil || reason != "" {
+			return q, reason, err
+		}
+		selection, found := projectWorkAgentSelection(plan, q)
+		if !found || c.ExpectedWork == nil || c.ExpectedWork[q.Goal][q.Node] != selection.WorkDigest {
+			return ExecutionRequest{}, "", ErrWorkRequirementStale
+		}
+		if err := validateCrewWorkRegistry(ctx, tx, plan.Registry); err != nil {
+			return ExecutionRequest{}, "", err
+		}
+		if err := recordWorkAgent(ctx, tx, q, plan.Registry, selection); err != nil {
+			return ExecutionRequest{}, "", err
+		}
+		return q, "", nil
+	})
+}
+
+func projectWorkAgentSelection(plan WorkAgentPlan, q ExecutionRequest) (WorkAgentSelection, bool) {
+	i := slices.IndexFunc(plan.Selections, func(selection WorkAgentSelection) bool { return selection.Goal == q.Goal && selection.Node == q.Node })
+	if i >= 0 {
+		return plan.Selections[i], true
+	}
+	return WorkAgentSelection{}, false
 }
 
 func prepareProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resources map[GoalID]map[NodeID]ExecutionResources, rt *runtimeState) (ExecutionRequest, string, error) {

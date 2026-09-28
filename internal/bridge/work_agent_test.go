@@ -331,3 +331,12 @@ func TestRestoredAuthorRequiresCurrentAuthorityForNewRepair(t *testing.T) {
 		t.Fatal("snapshot restore granted new repair authority", actions, err)
 	}
 }
+
+func TestFlowWorkAgentRegistryAdapterPreservesOwnerFacts(t *testing.T) {
+	want := crew.WorkRegistry{Project: "project", Revision: 3, Digest: crew.Digest{1}, Candidates: []crew.WorkCandidate{{Agent: "agent", Role: crew.RoleReviewer, Output: crew.OutputReview, Skills: "skills", Tools: "tools"}}}
+	got := flowWorkAgentRegistry(want)
+	if got.Project != "project" || got.Revision != 3 || got.Digest != [32]byte{1} || len(got.Candidates) != 1 ||
+		got.Candidates[0] != (flow.WorkAgentCandidate{WorkAgent: flow.WorkAgent{Agent: "agent", Role: "reviewer"}, Output: "findings_and_verdict", Skills: "skills", Tools: "tools"}) {
+		t.Fatal(got)
+	}
+}
