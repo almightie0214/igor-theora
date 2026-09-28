@@ -16,9 +16,10 @@ type TaskListProjection struct {
 }
 
 type GoalTaskProjection struct {
-	Bundle GoalBundle
-	State  GoalState
-	Tasks  map[TaskID]TaskState
+	DisplayKey string `json:",omitempty"`
+	Bundle     GoalBundle
+	State      GoalState
+	Tasks      map[TaskID]TaskState
 }
 
 func (r Root) QueryTaskList(ctx context.Context, project ProjectKey) (out TaskListProjection, err error) {
@@ -47,8 +48,13 @@ func (r Root) QueryTaskList(ctx context.Context, project ProjectKey) (out TaskLi
 	if err != nil {
 		return TaskListProjection{}, err
 	}
+	keys, err := goalDisplayKeys(ctx, tx, project)
+	if err != nil {
+		return TaskListProjection{}, err
+	}
 	for i := range out.Goals {
 		goal := &out.Goals[i]
+		goal.DisplayKey = keys[goal.Bundle.ID]
 		goal.Tasks = make(map[TaskID]TaskState)
 		for _, task := range goal.Bundle.Tasks {
 			var state TaskState

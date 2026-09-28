@@ -2,19 +2,54 @@
 
 이 디렉터리는 [운영 UI 화면 계약](../docs/ui-design.md#2-화면-구조)의 presentation owner다. 작업 데이터, command receipt, credential, scheduler를 소유하지 않는다. 이전 화면 틀과 CSS를 교체하고 [목업 reference](../docs/mockups/README.md)의 레이아웃·밀도·탐색 구조에 기존 owner API를 연결한다.
 
-화면은 고정 sidebar, topbar, 페이지별 content scroll과 footer로 구성한다. WORKSPACE 메뉴는 작업 공간·실행 기록·설정으로 구성한다. 에이전트 설정은 설정 → 역할별 모델 안에서 제공하며 별도 페이지로 이동하지 않는다. 설정은 `settings-view.js`의 일반·역할별 모델·실행/예산·Provider 계정·Rotation·테마 중 하나만 표시한다. 역할 카드는 `settings-summaries.js`의 프로바이더·모델·추론·속도 드롭다운에서 바로 편집하며 지원되는 조합은 기존 controller와 exact command 경계로 자동 저장한다. 계정은 전역 로그인 계정과 로테이션 정책을 사용한다. `role-settings`, `rotation-settings` slot은 `project-settings`, `global-settings`와 분리해 계속 mount하며 메뉴 이동으로 draft·receipt·pending 원본을 제거하지 않는다.
+화면은 고정 sidebar, topbar, 페이지별 content scroll로 구성한다. 워크스페이스 하위 메뉴는 작업·실행 기록·설정으로 구성한다. 에이전트 설정은 설정 → 역할별 모델 안에서 제공하며 별도 페이지로 이동하지 않는다. 설정은 `settings-view.js`의 일반·역할별 모델·AI 계정·계정 자동 선택·테마 중 하나만 표시한다. 역할 카드는 `settings-summaries.js`의 프로바이더·모델·추론·속도 드롭다운에서 바로 편집하며 지원되는 조합은 기존 controller와 exact command 경계로 자동 저장한다. 계정은 전역 로그인 계정과 로테이션 정책을 사용한다. `role-settings`, `rotation-settings`, `global-settings` slot은 분리해 계속 mount하며 메뉴 이동으로 draft·receipt·pending 원본을 제거하지 않는다.
 
 `activity-view.js`는 기존 실행 기록의 read-only 페이지다. 사용자가 조회하면 선택 Goal의 Flow Run history를 표시한다. 이는 #379 Task reader에 과거 Task run·Graph revision·retry history 탐색을 추가하는 것이 아니다. 역할 편집은 `tasks.js`가 설정 내 `role-settings` slot에 연결한 단일 Crew 설정 controller가 담당한다. Project/Goal identity와 늦은 응답을 검사하며 조회 실패 시 이전 데이터임을 명시한다. 이 페이지는 역할·Agent를 만들거나 Run을 실행하지 않는다.
 
 아이콘은 직접 제작하지 않고 Lucide의 무료 SVG를 `lucide.js`에 원형 그대로 bundle했다. 고정 upstream revision과 출처는 해당 파일 상단, ISC/MIT 고지는 `LUCIDE-LICENSE.txt`에 보존한다. 런타임에 CDN·외부 폰트·아이콘 서버 요청은 없다.
 
-기본 보기는 한 full-width table의 Goal rows와 선택 Goal 하나의 Task Graph다. `Goal N / Tasks N` table header는 자동 갱신한 마지막 Flow 목록 snapshot에서 계산하고 스크롤 중 고정하며, List는 현재 보이는 Task의 Goal row를 그 아래에 고정한다. 검색, Goal disclosure, 보기 전환과 Task 열기는 read-only다. 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수, 카드·상세 lifecycle도 같은 snapshot에서 파생하며 execution projection은 중단·복구 근거만 보강한다. active는 provider 호출 중이라는 뜻이 아니다. 조회 전에는 수치를 `—`, 갱신 실패 시에는 기존 snapshot과 freshness 경고를 표시한다.
+기본 보기는 한 full-width table의 Goal rows와 선택 Goal 하나의 Task Graph다. `Goal N / Tasks N` table header는 자동 갱신한 마지막 Flow 목록 snapshot에서 계산하고 스크롤 중 고정하며, List는 현재 보이는 Task의 Goal row를 그 아래에 고정한다. 검색, Goal disclosure, 보기 전환과 Task 열기는 read-only다. 현재 Project Goal·전체 Task 수는 Flow 목록에서, 실행 중·완료 수와 카드의 실행 표시는 현재 execution owner shape에서 파생한다. 과거 Run이나 latched TaskActive만으로 실행 중을 추측하지 않는다. 상세 execution projection은 중단·복구 근거를 제공한다. 조회 전에는 수치를 `—`, 갱신 실패 시에는 기존 snapshot과 freshness 경고를 표시한다.
 
-프로젝트 연결은 topbar, 새 목표 등록·작업 검색·목록/Graph 전환은 workspace toolbar 한 row에 둔다. 새 목표 등록은 PublishCommand draft 영역을 펼치고 입력으로 focus를 이동한다. 연결 성공 시 연결 양식을 접으며 draft나 pending 원본은 화면 이동으로 제거하지 않는다. Project control은 topbar에, Goal·Task compact 실행 control은 각 workspace 행에 둔다. 큰 scope bar, endpoint checkbox/draft, 승인 evidence/resource panel, 수동 새로고침과 pause/drain control은 일반 작업 공간에 mount하지 않는다.
+프로젝트 연결은 sidebar의 워크스페이스 카드 아래, 새 목표 등록·작업 검색·목록/Graph 전환은 workspace toolbar 한 row에 둔다. 새 목표 등록은 PublishCommand draft 영역을 펼치고 입력으로 focus를 이동한다. 연결 성공 시 연결 양식을 접으며 draft나 pending 원본은 화면 이동으로 제거하지 않는다. Project control은 topbar에, Goal·Task compact 실행 control은 각 workspace 행에 둔다. 큰 scope bar, endpoint checkbox/draft, 승인 evidence/resource panel, 수동 새로고침과 pause/drain control은 일반 작업 공간에 mount하지 않는다.
 
 `shell.setOverview(snapshot)`은 Project/Goal/Task 수치만 표시한다. Shell은 Goal 목록, Task 선택이나 실행 command를 생성하지 않는다. `test-workspace-browser.mjs`가 full-width table, sticky count/Goal header, 단일 Graph accordion, Graph/list와 Task 복구, endpoint-free DOM, read-only navigation, stale/focus와 320px 접근을 검증한다.
 
 `test-layout-browser.mjs`는 설정 메뉴의 단일 패널 표시·draft 보존·모바일 레이아웃을 검사하고 각 화면 PNG를 남긴다. 선택적으로 `THEORA_UI_REFERENCE`에 사용자 HTML의 절대 경로를 주면 테스트 서버에서만 reference를 열어 동일한 1920×946 viewport의 일반 설정 카드 위치·크기를 비교한다. Reference HTML은 제품 자산으로 embed하지 않는다. `test-activity-browser.mjs`는 새 읽기 화면의 owner identity·안전한 문자열·늦은 Goal 응답 거부와 mutation 부재를 확인한다.
+
+## 첫 화면의 정보와 로그 상세
+
+상단 경로는 `워크스페이스 이름 > 작업`이다. 테마 버튼은 로고 옆의 native popover에서
+현재 페이지를 떠나지 않고 선택한다. 하단 가로 footer와 실행·예산 설정 UI는 제공하지
+않지만 내부 실행 예산·감독·계정 권한은 변경하지 않는다.
+
+Goal의 `DisplayKey`는 Flow가 최초 publish 순서에서 읽기 전용으로 파생한다. 동일 Flow
+저장소 안에서 workspace마다 충돌하지 않는 알파벳 3글자와 등록 순번을 사용한다.
+검색·Goal revision·새 Goal 추가는 기존 별칭을 바꾸지 않으며 canonical ID/Key를 대체하지
+않는다. Goal에는 검색 결과 수가 아닌 `전체 N / 완료 M`과 현재 실행 중 표시를 둔다.
+실행 범위는 배경과 좌측 선으로, 상세에 열린 Task는 별도 선택 테두리로 구분한다.
+실행 제어는 현재 owner action과 실제 running NodeRun을 사용하며, 이미 승인되어
+대기·복구 중인 범위를 작업이 없다는 이유로 미시작 처리하지 않는다.
+
+Task 상세의 `문제` 탭에는 현재 미해결 owner 근거만 모은다. 정상 선행 대기와 과거
+시도의 오류는 문제 수에 포함하지 않는다. 조회 실패 때는 마지막 확인 문제를 갱신 필요로
+표시하고 identity가 무효화되면 숨긴다. 해결 시 탭이 사라져도 진척 로그의 열린 내용과
+읽는 위치를 유지한다.
+
+`run-progress.js`의 읽는 구간 제목은 Crew Agent를 표시한다. 공개 SSE는 작은 요약을
+유지하고, Tool을 펼칠 때만 기존 인증된 `/api/run/log/query`로 exact Run/Dispatch/Call의
+기록된 명령·검색·수정 요청과 결과·종료 코드·오류를 읽는다. 요청한 변경과 적용 결과는
+구분하며, 원래 호출이 현재 로그에 있으면 `source.read`에서 그 위치로 이동할 수 있다.
+상세가 기록되지 않았으면 명시하고 성공/실패 문장을 상세 대신 반복하지 않는다.
+본문은 HTML로 해석하지 않고 필드별 크기를 제한하며 알려진 credential 형태를 가린다.
+이 상세는 operator용 기존 읽기 API이고 모델의 기본 문맥이나 Tool 권한을 확대하지 않는다.
+
+좌측 하단 계정 요약은 저장된 최신 사용량 중 현재 account grant와 연결된 관측만 읽는다.
+Provider·ID·기간별 사용률·초기화 예정 시각·마지막 확인 시각을 구분하며, 미보고 값은
+0%로 만들지 않는다. 초기화 시점이 지난 값은 이전 기록이다. 페이지 방문이나 계정 요약
+새로고침은 provider observe, 로그인, 계정 선택·실행을 발생시키지 않는다.
+
+`UI_CLEANUP_ONLY=1`로 실행하는 기존 browser runner는 이 동선과 lazy 상세 조회,
+문제 해결, 계정 요약, 테마, 320px 레이아웃을 검사하고 밝은/어두운 화면 PNG를 남긴다.
 
 ## 제공과 소비
 
@@ -26,7 +61,7 @@
 
 `main.js`의 `mountShell(root)` 반환값을 소비해 owner view를 연결한다.
 
-- `slot(name)`: `scope-project`, `tasks`, `detail`, `history`, `role-settings`, `project-settings`, `global-settings`, `rotation-settings` 등의 stable DOM container. Goal과 Task control은 Task view가 각 행에 mount한다. 화면 이동은 container를 재생성하지 않는다.
+- `slot(name)`: `scope-project`, `tasks`, `detail`, `history`, `role-settings`, `account-summary`, `global-settings`, `rotation-settings` 등의 stable DOM container. Goal과 Task control은 Task view가 각 행에 mount한다. 화면 이동은 container를 재생성하지 않는다.
 - `setProject(identity)`: 현재 Project 표시만 변경한다. HTML로 해석하지 않는다.
 - `navigate('work' | 'history' | 'settings')`: 해당 영역을 보이고 제목으로 focus를 이동한다. scope/selection/Run을 변경하지 않는다.
 - `openDetail(trigger)` / `closeDetail()`: 상세 표시와 focus 복귀만 소유한다. 실제 선택은 Task view가 소유한다. 좁은 화면은 작업 영역 위의 비모달 상세로 전환한다. 닫기 버튼과 상세 내부 Escape를 제공하고 owner dialog/popover의 Escape는 가로채지 않는다.
@@ -65,7 +100,7 @@
 
 Graph/list의 선택은 상세와 dependency 강조만 갱신한다. 각 Goal·Task compact control은 [`scope.js`](scope.js)의 같은 controller에 target을 직접 mount하며 선택 자체는 API를 호출하지 않는다. Task 진척은 아래의 현재 Graph/revision reader가 소유한다.
 
-## 대상별 실행 시작과 정지 placeholder
+## 대상별 실행 시작과 정지
 
 `mountScope(shell)`은 Project와 모든 Goal·Task control에 하나의 `ScopeController`를 공유한다. owner projection의 action에 따라 `시작` 또는 `중지`를 표시한다. 선택 범위·실제 실행·완료 표시는 서로 독립이며 색과 아이콘·텍스트를 함께 사용한다. 상세 Task 클릭은 실행 범위를 바꾸지 않는다. Goal·Task control은 hover/focus에서 드러나며 stale/unknown/unauthorized/pending 상태에서는 mutation control을 표시하지 않는다.
 
@@ -113,15 +148,23 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 현재 schema의 신규 초기화에 inbox table을 포함하고 reopen은 현재 계약만 검증한다. Schema 불일치는 자동 migration·초기화·삭제 없이 거부하며 기존 journal·manifest·미정산 effect는 변경하지 않는다. `TestLaneMessageSchemaMismatchDoesNotMigrate`, `TestLaneMessageBoundaryReplay`, `TestLaneMessagesReachNextInvocationOnly`, `TestLocalAPILaneMessages`가 불일치 거부, 빈 경계 replay, 실제 HTTP의 다음 invocation 전달/종료 거부와 API authority를 검증한다. `test-lane-messages.mjs`와 `test-run-browser.mjs`는 미확정 retry, accepted 중복 클릭, 재접속 조회, 목록 새로고침·Task 전환 후 동일 command 재확인, 탭 전환·HTML escape·320px 표시를 검증한다.
 
-## Project 실행 설정
+## 내부 실행 정책과 제거된 설정 화면
 
-[project-settings.js](project-settings.js)는 설정 → 실행·예산에서 budget 감독 상태와 저장 상태를 표시한다. 숫자형 동시 작업 제한, 기술 진단과 개발 세션 영역은 표시하지 않는다. 별도 진단 화면도 제공하지 않는다.
+설정의 실행·예산 메뉴와 페이지는 제거했다. `project-settings.js` 및
+`execution-settings.js`는 운영 shell에 mount하거나 배포 asset으로 제공하지 않는다.
+화면 탐색은 예산 정책을 조회하거나 저장하지 않는다. 내부 Flow 정책, 토큰 감독과
+기존 자원 소비·checkpoint·CAS 명령은 그대로 유지한다.
 
-[SettingsController](project-settings-model.js)는 현재 설정과 권한 상한을 `/api/settings/query`, `/api/flow/policy/query`로 조회하고 기존 Flow CAS command로 저장한다. 편집 중인 초안의 revision 충돌을 표시하며, 응답 유실 시 원본 command를 보존하고 같은 payload로 결과를 다시 확인한다. 시간 예산 필드는 UI와 설정 계약에 없으며 저장 payload에도 포함하지 않는다. 기존 Run의 예산 소비·미정산 상태는 바꾸지 않는다. 과거 설정·승인 진단 조회와 실행 권한 프로필 조회는 이 화면에서 요청하지 않는다.
+`test-project-settings.mjs`는 기존 정책 controller의 budget 보존·충돌·동일 재시도
+계약을 검증한다. `test-settings-browser.mjs`와 `test-layout-browser.mjs`는 남은 다섯
+설정 패널, 화면 이동 시 입력 보존, 테마 팝업과 320px 배치를 확인한다.
+`test-recovery-browser.mjs`는 실제 페이지 새로고침 뒤 실행 제어의 미확정 command를
+같은 identity로 명시적으로 재확인하는 경로를 검증한다. 화면을 열거나 연결만 해서는
+이전 명령을 자동 재전송하지 않는다.
 
-개발 세션·실행 권한의 backend와 승인·회수 계약은 유지한다. `development-session.js`와 `permissions.js` 컴포넌트는 운영 shell에 mount하지 않으며, backend browser acceptance의 독립 fixture에서만 연결한다. 진단 영역 제거를 실행 허가나 기존 상태 정산으로 해석하지 않는다.
-
-`test-project-settings.mjs`와 `test-settings-browser.mjs`는 budget 보존, 충돌·유실 응답·동일 retry·인증 갱신과 320px 설정 화면을 검증한다. `test-layout-browser.mjs`는 실제 shell에서 제거한 영역이 다시 mount되지 않는지 확인한다. 실제 owner 경계는 `go test ./internal/bridge -run TestLocalAPIProjectSettings -count=1`로, 실행 권한은 `test-permissions.mjs`와 `TestUIPermissionAcceptance`의 독립 fixture로 검증한다.
+개발 세션·실행 권한의 backend와 승인·회수 계약은 유지한다. 제거된 화면을 실행
+허가나 기존 상태 정산으로 해석하지 않는다. 실제 owner 경계는
+`TestLocalAPIProjectSettings`와 별도의 실행 권한 테스트가 담당한다.
 
 ## 전역 account와 write-only credential
 

@@ -19,7 +19,7 @@ export function predecessorTasks(bundle, task) {
 
 const lifecycleLabels = { pending: '대기', active: '진행 중', running: '실행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
 export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확인';
-export const stageLabel = value => ({ implement: '모델 구현', finalize_implementation: '산출물 확정', review: '독립 검토', fix: '모델 수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정' })[String(value || '').toLowerCase().replace(/^development\./, '')] || '작업 단계';
+export const stageLabel = value => ({ implement: '모델 구현', finalize_implementation: '구현 결과 저장', review: '독립 검토', fix: '모델 수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정', 'budget-conductor': '예산 확인', 'token-assessment': '예산 확인', token_assessment: '예산 확인', triage: '검토 결과 분류', conflict_analysis: '충돌 원인 조사', 'conflict-analysis': '충돌 원인 조사', conflict_repair: '충돌 수정', 'conflict-repair': '충돌 수정', investigation: '원인 조사', prerequisite: '선행 작업 복구' })[String(value || '').toLowerCase().replace(/^development[./]/, '')] || `기타 · ${value || '단계 미확인'}`;
 export const nodeStage = (graph, node) => graph?.Development?.Nodes?.find(binding => binding.ID === node?.ID)?.Stage || node?.Key;
 
 export const userStages = [
@@ -71,12 +71,12 @@ export function taskProgress(goal, task, runtime) {
   const bundle = runtime?.Snapshot?.Bundle;
   const matching = bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
   const graph = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Graph;
-  const order = ['작업 준비', '모델 구현', '모델 수정', '산출물 확정', '통합 준비', '구조 검사', '독립 검토', '통합 게시', '게시'];
+  const order = ['작업 준비', '모델 구현', '모델 수정', '구현 결과 저장', '통합 준비', '구조 검사', '독립 검토', '통합 게시', '게시'];
   const stages = new Map();
   for (const node of graph?.Nodes || []) {
     const binding = graph.Development?.Nodes?.find(item => item.ID === node.ID);
     if (binding?.Retired) continue;
-    const key = String(binding?.Stage || node.Key || '').split('/').at(-1);
+    const key = String(binding?.Stage || node.ExecutorKey || node.Key || '').replace(/^development[./]/, '').split('/').at(-1);
     const stage = key === 'triage' ? '독립 검토' : stageLabel(key);
     const live = matching ? runtime.Frontier?.Nodes?.[node.ID] : undefined;
     const state = live?.Task === task ? live.State || 'unknown' : 'unknown';
@@ -89,7 +89,8 @@ export function taskProgress(goal, task, runtime) {
   return [...stages].sort(([a], [b]) => (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b))).map(([stage, branches]) => {
     const states = [...branches.values()].flatMap(branch => branch.states);
     const state = ['running', 'parked', 'failed', 'pending', 'unknown', 'succeeded', 'skipped'].find(value => states.includes(value)) || 'unknown';
-    return { stage, state, text: `${stage} · ${lifecycleLabel(state)}` };
+    const help = { '구현 결과 저장': '검토 전 구현 커밋을 저장합니다. 최종 통합 완료가 아닙니다.', '통합 준비': '최신 통합 브랜치에 적용할 후보를 준비합니다.', '통합 게시': '구조 검사와 독립 검토를 통과한 커밋을 게시합니다.' }[stage];
+    return { stage, state, text: `${stage} · ${lifecycleLabel(state)}${help ? ` · ${help}` : ''}` };
   });
 }
 

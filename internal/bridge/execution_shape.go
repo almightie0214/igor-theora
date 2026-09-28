@@ -68,3 +68,20 @@ func applyCompletionShape(shape *TaskExecutionShape, path flow.TaskCompletionObs
 	shape.Owner, shape.DetailsStatus = "flow", "ok"
 	shape.WakeCondition = "completion recovery owner evidence changes"
 }
+
+// TaskActive records lifecycle progress, not a currently executing process. Do
+// not offer Stop solely because an old Task lifecycle stayed active after exit.
+func executionControlTaskStates(refs []flow.ScopeTaskRef, states map[flow.ScopeTaskRef]flow.TaskState, running map[flow.ScopeTaskRef]bool) []flow.TaskState {
+	out := make([]flow.TaskState, 0, len(refs))
+	for _, ref := range refs {
+		state := states[ref]
+		if state == flow.TaskActive && !running[ref] {
+			state = flow.TaskPending
+		}
+		if state != flow.TaskSucceeded && running[ref] {
+			state = flow.TaskActive
+		}
+		out = append(out, state)
+	}
+	return out
+}

@@ -31,7 +31,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
     api.openRunLogStream=async(payload,options)=>{readerCalls.push(['/api/run/logs/stream',payload]);readerStreamOptions=options;options.onEvent({type:'ready',data:{Cursor:'842.'+'a'.repeat(43),Through:'842'}});return new Promise(resolve=>readerStreamResolve=resolve);};
     window.readerBatch=(position,dispatch,target,targetID,observations)=>({Sequence:String(position),RecordedAt:'2026-09-27T08:05:52Z',Run:bindings[0].ID,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
     window.readerObservation=(constituent,item,kind,text='',status='')=>({constituent,invocation:'live-invocation',sequence:1,target:'item',target_id:item,kind,...(text?{text}:{}),...(status?{status}:{})});
-    window.readerCall=(id,constituent,kind,status='')=>({constituent,invocation:'live-invocation',sequence:1,target:'call',target_id:id,kind,name:'workspace.read',...(kind==='call'?{category:'investigation',action:'read',subject:id==='tool-call-2'?'web/run-progress.js':'web/log-presentation.js',summary:'파일 읽기'}:{}),...(status?{status}:{})});
+    window.readerCall=(id,constituent,kind,status='')=>({constituent,invocation:id==='tool-call'?'tool-invocation':'live-invocation',sequence:1,target:'call',target_id:id,kind,name:id==='tool-call'?'process.run':'workspace.read',...(kind==='call'?{category:'investigation',action:'read',subject:id==='tool-call-2'?'web/run-progress.js':'web/log-presentation.js',summary:'파일 읽기'}:{}),...(status?{status}:{})});
     window.readerDispose=mountRunDetail(document.querySelector('#app'),goal,task,api);
   })()`);
   await evaluate('document.querySelector("#run-tab-1").click()');
@@ -135,7 +135,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await wait('document.querySelector(".progress-log")?.getAttribute("aria-busy")==="true"');
   assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), true, 'loading is not verified empty');
   await evaluate('emptyRelease({Scope:"empty-scope",CoveredThrough:"0",ReadyThrough:"0",Pages:[],Replay:{Batches:[],Through:"0",More:false}})');
-  await wait('document.querySelector("[data-run-status]").textContent.includes("아직 실행 기록")');
+  await wait('document.querySelector(".progress-log > p").hidden === false && document.querySelector(".progress-log").getAttribute("aria-busy") === "false"');
   assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), false, 'ready empty is visible');
   await evaluate('emptyDispose()');
   console.log(`PASS: 840 records, stable DOM, stream finalize, auth stop, anchor, Tool focus and 320px; reducer_to_DOM_p50=${domLatency.p50.toFixed(3)}ms p95=${domLatency.p95.toFixed(3)}ms samples=${domLatency.count}`);

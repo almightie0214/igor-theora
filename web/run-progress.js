@@ -1,6 +1,7 @@
+import { createToolDetailLoader } from './log-details.js';
 import { recoveryStore } from './recovery-store.js';
 import { text } from './run-evidence.js';
-import { createPublicItem, createPublicRecord, createPublicTool, roleLabel, updatePublicItem, updatePublicRecord, updatePublicTool } from './log-presentation.js';
+import { createPublicItem, createPublicRecord, createPublicTool, updatePublicItem, updatePublicRecord, updatePublicTool } from './log-presentation.js';
 
 export function createProgressView(model, identity) {
   const store = recoveryStore('run-reader', identity);
@@ -14,6 +15,18 @@ export function createProgressView(model, identity) {
   viewport.tabIndex = 0; viewport.setAttribute('role', 'log'); viewport.setAttribute('aria-label', '작업 로그');
   viewport.setAttribute('aria-busy', 'false'); viewport.append(empty); root.append(section, status, newer, viewport);
   const rows = new Map(), rails = new Map();
+  const loadToolDetails = model.owner && model.runs ? createToolDetailLoader(model) : undefined;
+  function findToolSource(source) {
+    const target = [...(model.targets?.values() || [])].find(item => item.type === 'call' && item.id === source.id && item.Run === source.run);
+    if (!target) return null;
+    return { label: `${target.summary || target.name} · ${target.subject || target.id}`, open() {
+      const detail = [...viewport.querySelectorAll('[data-call-key]')].find(node => node.dataset.callKey === target.key);
+      const entry = detail?.closest('details.log-entry');
+      if (!entry) return;
+      follow = false; entry.open = true; entry.querySelector('summary').focus({ preventScroll: true });
+      detail.scrollIntoView({ block: 'center' });
+    } };
+  }
   let follow = saved.follow !== false, top = Number(saved.top) || 0, unread = Number(saved.unread) || 0;
   let disposed = false, restoring = true, frame = 0, sectionFrame = 0, writtenTop = 0, announced = -1;
   let visibleRecords = [], hasHistory = false;
@@ -59,7 +72,7 @@ export function createProgressView(model, identity) {
   function showSection() {
     const edge = viewport.getBoundingClientRect().top + 1;
     const current = visibleRecords.find(record => record.getBoundingClientRect().bottom > edge) || visibleRecords.at(-1);
-    section.textContent = current ? `${roleLabel(current.dataset.role)} · ${current.querySelector('.log-preview')?.textContent || '진행 기록'}` : '작업 로그';
+    section.textContent = current ? `${current.dataset.worker || '담당 에이전트 미확인'} · ${current.querySelector('.log-source')?.textContent || '진행 기록'}` : '작업 로그';
   }
   function scheduleSection() {
     if (!sectionFrame) sectionFrame = requestAnimationFrame(() => { sectionFrame = 0; showSection(); });
@@ -78,7 +91,7 @@ export function createProgressView(model, identity) {
     top = writtenTop = viewport.scrollTop; showSection(); persist(); return true;
   }
   function syncRow(activity) {
-    const member = activity.members[0], context = { speaker: activity.worker, time: activity.time, record: 'activity' };
+    const member = activity.members[0], context = { speaker: activity.worker, time: activity.time, record: 'activity', loadToolDetails, findToolSource };
     let row = rows.get(activity.id), changed = false;
     if (!row) {
       row = activity.kind === 'message' ? createPublicItem(member, context)

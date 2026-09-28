@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { preparePolicyFixture, pauseAdmissionFixture } from './backend-policy-fixture.mjs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { withBackendBrowser, mountDevelopmentFixture } from './backend-browser-driver.mjs';
@@ -10,11 +11,8 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   if (input.phase === 'configure') {
     await evaluate(`document.querySelector('.task-intake').open = true; document.querySelector('#task-draft').value = ${JSON.stringify(JSON.stringify(input.publish))}; document.querySelector('[data-publish]').requestSubmit()`);
-    await wait('document.querySelector("[data-command]").textContent.includes("accepted") && document.querySelectorAll("[data-task]").length === 5');
-    await click('[data-page=settings]'); await click('[data-settings-refresh]');
-    await wait('!document.querySelector("[data-policy-fields]").disabled');
-    await evaluate(`document.querySelector('[data-policy-form]').requestSubmit()`);
-    await wait('document.querySelector("[data-policy-current]").textContent.includes("현재 설정")');
+    await wait('document.querySelector("[data-command]").textContent.includes("저장됨") && document.querySelectorAll("[data-task]").length === 5');
+    await preparePolicyFixture(evaluate, input);
     await click('[data-page=work]');
     await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
     await click('[data-scope-control=project] [data-scope-start]');
@@ -38,13 +36,12 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await writeFile(path.join(process.env.TASK_TMP, 'session-gate.png'), Buffer.from(screenshot.data,'base64'));
     return { approved: true };
   }
-  await wait('!!document.querySelector("[data-scope-control=project] [data-scope-pause]")');
   if (input.phase === 'pause') {
-    await click('[data-scope-control=project] [data-scope-pause]');
-    await wait('document.querySelector("[data-scope-control=project] [data-scope-pause]").textContent.includes("재개")');
+    await pauseAdmissionFixture(evaluate, input);
+    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-resume]")');
     return { paused:true };
   }
-  assert.match(await evaluate('document.querySelector("[data-scope-control=project] [data-scope-pause]").textContent'), /재개/);
+  await wait('!!document.querySelector("[data-scope-control=project] [data-scope-resume]")');
   await mountDevelopmentFixture(evaluate, input);
   await wait('!document.querySelector("[data-session-status]").textContent.includes("연결 전")');
   return { reconnected:true };

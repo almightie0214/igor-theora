@@ -74,7 +74,7 @@ const progressRuntime = { Snapshot: { Bundle: progressGoal.Bundle }, Tasks: { t:
   impl: { Task: 't', State: 'succeeded' }, finalize: { Task: 't', State: 'pending' }, old: { Task: 't', State: 'succeeded' }, current: { Task: 't', State: 'running' }, future: { Task: 't', State: 'pending' },
 } } };
 assert.deepEqual(taskProgress(progressGoal, 't', progressRuntime).map(({ stage, state }) => [stage, state]), [
-  ['모델 구현', 'succeeded'], ['산출물 확정', 'pending'], ['독립 검토', 'running'], ['통합 게시', 'pending'],
+  ['모델 구현', 'succeeded'], ['구현 결과 저장', 'pending'], ['독립 검토', 'running'], ['통합 게시', 'pending'],
 ]);
 progressRuntime.Frontier.Nodes.current.State = 'pending';
 assert.equal(taskProgress(progressGoal, 't', progressRuntime)[2].state, 'pending');

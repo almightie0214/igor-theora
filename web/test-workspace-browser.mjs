@@ -24,6 +24,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
       workspaceCalls.push(route);
       if (workspaceOffline) throw new Error('offline');
       const payload = JSON.parse(options.body);
+      if (route === '/api/execution/control/query') return { ok: true, json: async () => ({Project:'igor-theora', ScopeRevision:1, Pause:{Project:'igor-theora',Revision:0,Paused:false}, Targets: workspaceGoals.flatMap(goal => goal.Bundle.Tasks.map(task => ({Target:{Kind:'task',Project:'igor-theora',Goal:goal.Bundle.ID,Task:task.ID},Action:goal.Tasks[task.ID]==='active'?'stop':'start',Shape:{Selected:goal.Tasks[task.ID]==='active',Active:goal.Tasks[task.ID]==='active',Completed:goal.Tasks[task.ID]==='succeeded',Owner:'flow',Reason:'fixture',DetailsStatus:'ok'}})))}) };
       if (route === '/api/flow/tasks/query') return { ok: true, json: async () => structuredClone({ Project: 'igor-theora', Goals: workspaceGoals }) };
       if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: workspaceGoals.find(g => g.Bundle.ID === payload.Goal).Bundle }, Frontier: { Nodes: {} }, Nodes: {} }) };
       return { ok: false, status: 404, json: async () => ({ Error: 'fixture_no_evidence' }) };
@@ -41,7 +42,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   };
   await wait('document.querySelectorAll(".goal-table-group").length === 2 && document.querySelectorAll("[data-task]").length === 4 && !document.querySelector(".connection-panel").open');
   assert.deepEqual(await evaluate('["goal", "task", "running", "completed"].map(k => document.querySelector("[data-" + k + "-count]").textContent)'), ['2', '7', '2', '3']);
-  assert.equal(await evaluate('document.querySelector(".head-metrics").getAttribute("aria-label")'), '프로젝트 작업 요약 · 전체 7개 · 진행 중 2개 · 완료 3개');
+  assert.equal(await evaluate('document.querySelector(".head-metrics").getAttribute("aria-label")'), '프로젝트 작업 요약 · 전체 7개 · 실행 중 2개 · 완료 3개');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-progress-label]").textContent'), /7\s*\/\s*7/);
   assert.equal(await evaluate('document.querySelector("[data-progress]").value'), 3);
   assert.equal(await evaluate('document.querySelector("[data-description]").textContent'), '');
@@ -90,7 +91,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await evaluate('workspaceGoals[0].Tasks.b="succeeded"');
   await wait('document.querySelector("[data-completed-count]").textContent === "4" && document.querySelector("[data-running-count]").textContent === "1"');
   assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.state'), 'succeeded');
-  assert.match(await evaluate('document.querySelector("[data-slot=detail] [data-task-status]").textContent'), /완료/);
+  assert.match(await evaluate('document.querySelector("[data-task=b] [data-task-status]").textContent'), /완료/);
   await wait('document.querySelector("[data-specification]") !== null');
   await evaluate('document.querySelectorAll("[role=tab]")[1].click()');
   await evaluate('document.querySelectorAll(".goal-table-row")[1].click()');

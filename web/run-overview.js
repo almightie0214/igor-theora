@@ -93,7 +93,7 @@ export class RunOverview {
     if (target && sequence < target.latestSequence) return false;
     const dispatch = this.dispatch(batch);
     if (!target) {
-      target = { key, type: batch.Target, id: batch.TargetID, worker: dispatch.worker, time: batch.RecordedAt, firstSequence: sequence, latestSequence: -1n, order: ++this.targetOrder, constituents: new Set() };
+      target = { key, Run: batch.Run, Dispatch: batch.Dispatch, type: batch.Target, id: batch.TargetID, worker: dispatch.worker, time: batch.RecordedAt, firstSequence: sequence, latestSequence: -1n, order: ++this.targetOrder, constituents: new Set() };
       this.targets.set(key, target);
       if (batch.Target === 'dispatch') dispatch.target = target;
       else dispatch[`${batch.Target}s`].push(target);
@@ -135,6 +135,8 @@ export class RunOverview {
       }
       target.kind = observation.kind; target.status = observation.status || target.status; return true;
     case 'call':
+      if (target.invocation && target.invocation !== observation.invocation) throw identityError();
+      target.invocation = observation.invocation;
       target.name = observation.name || target.name || 'tool';
       if (observation.kind === 'call') {
         target.category = observation.category || target.category || 'other'; target.action = observation.action || target.action || 'run';

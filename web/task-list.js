@@ -1,4 +1,4 @@
-import { lifecycleLabel, sortTasks, taskIdentity } from './task-graph-model.js';
+import { sortTasks, taskIdentity } from './task-graph-model.js';
 import { icon } from './lucide.js';
 
 const element = (tag, text, className) => {
@@ -66,11 +66,16 @@ export function taskListView(graph, mountScope = () => {}) {
     section.open = graphMode ? state.graphGoal === goal.Bundle.ID : !state.collapsed.has(goal.Bundle.ID);
     const heading = element('summary', undefined, 'goal-table-row');
     const glyph = element('span', undefined, 'goal-row-glyph'); glyph.innerHTML = icon('chevron-right');
+    const key = element('span', goal.DisplayKey || goal.Bundle.Key, 'goal-key');
+    key.title = `Goal · ${goal.Bundle.ID}`;
     const title = element('strong', goal.Bundle.Objective, 'goal-title');
-    const meta = element('span', `${graphMode ? `${lifecycleLabel(goal.State)} · ` : ''}Task ${tasks.length}/${goal.Bundle.Tasks.length}`, 'goal-meta');
+    const complete = goal.Bundle.Tasks.filter(task => goal.Tasks?.[task.ID] === 'succeeded').length;
+    const meta = element('span', `전체 ${goal.Bundle.Tasks.length} / 완료 ${complete}`, 'goal-meta');
+    meta.dataset.goalSummary = goal.Bundle.ID;
+    const running = element('span', '실행 중', 'goal-running'); running.dataset.goalRunning = ''; running.hidden = true;
     const actions = element('span', undefined, 'goal-start-control');
     if (goal.Bundle.Tasks.length) mountScope(actions, { kind: 'goal', goal: goal.Bundle.ID });
-    heading.append(glyph, title, meta, actions);
+    heading.append(glyph, key, title, meta, running, actions);
     section.append(heading);
     if (graphMode) {
       heading.addEventListener('click', event => {

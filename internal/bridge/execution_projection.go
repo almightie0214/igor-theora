@@ -130,10 +130,10 @@ type ExecutionControlProjection struct {
 }
 
 type executionControlIndexes struct {
-	scope, taskStopped map[flow.ScopeTaskRef]bool
-	existing           map[string]bool
-	runs               map[flow.ScopeTaskRef][]flow.ExecutionTargetRun
-	runIDs             []string
+	scope, taskStopped, running map[flow.ScopeTaskRef]bool
+	existing                    map[string]bool
+	runs                        map[flow.ScopeTaskRef][]flow.ExecutionTargetRun
+	runIDs                      []string
 }
 
 func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime, project flow.ProjectKey) (ExecutionControlProjection, error) {
@@ -143,7 +143,6 @@ func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime
 		return ExecutionControlProjection{}, err
 	}
 	targets := []flow.ExecutionTarget{{Kind: flow.TargetProject, Project: project}}
-	states := make(map[flow.ExecutionTarget][]flow.TaskState)
 	refs := make(map[flow.ExecutionTarget][]flow.ScopeTaskRef)
 	taskStates := make(map[flow.ScopeTaskRef]flow.TaskState)
 	for _, goal := range list.Goals {
@@ -155,9 +154,6 @@ func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime
 			targets = append(targets, target)
 			state := goal.Tasks[task.ID]
 			taskStates[ref] = state
-			states[target] = []flow.TaskState{state}
-			states[goalTarget] = append(states[goalTarget], state)
-			states[targets[0]] = append(states[targets[0]], state)
 			refs[target] = []flow.ScopeTaskRef{ref}
 			refs[goalTarget] = append(refs[goalTarget], ref)
 			refs[targets[0]] = append(refs[targets[0]], ref)
@@ -181,7 +177,7 @@ func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime
 		query := snapshot.Targets[i]
 		enabled, descendantsStopped := executionTargetAvailability(refs[target], taskStates, indexes.scope, indexes.taskStopped)
 		effects, usage := executionTargetCertainty(refs[target], indexes.runs, budgets)
-		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, enabled, descendantsStopped, hasExistingExecution(query.Hold.Runs, indexes.existing), effects, usage))
+		out.Targets = append(out.Targets, projectExecutionTargetControl(target, executionControlTaskStates(refs[target], taskStates, indexes.running), query, enabled, descendantsStopped, hasExistingExecution(query.Hold.Runs, indexes.existing), effects, usage))
 	}
 	err = h.addExecutionShapes(ctx, rt, &out, snapshot, taskStates)
 	return out, err
@@ -191,6 +187,7 @@ func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionContro
 	out := executionControlIndexes{
 		scope:       make(map[flow.ScopeTaskRef]bool, len(snapshot.Scope.Members)),
 		taskStopped: make(map[flow.ScopeTaskRef]bool),
+		running:     make(map[flow.ScopeTaskRef]bool),
 		existing:    make(map[string]bool, len(snapshot.ExistingRuns)),
 		runs:        make(map[flow.ScopeTaskRef][]flow.ExecutionTargetRun),
 	}
@@ -199,6 +196,9 @@ func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionContro
 	}
 	for _, run := range snapshot.ExistingRuns {
 		out.existing[run.Run] = true
+		if run.State == "running" {
+			out.running[run.Ref] = true
+		}
 	}
 	for _, query := range snapshot.Targets {
 		if query.Target.Kind == flow.TargetTask {

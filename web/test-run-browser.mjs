@@ -22,6 +22,7 @@ export async function testRunBrowser(evaluate, command) {
     bundle.Tasks[0].Description = '설계 목적: 실행 이력과 검토 결과를 확인합니다.\\n입력: <script>설계 원문</script>\\n완료 조건: 현재 실행과 과거 실행의 로그를 구별합니다.';
     const api = async (route,q) => {
       detailCalls.push([route,q]);
+      if (route === '/api/execution/control/query') return {Project:'p', ScopeRevision:1, Pause:{Project:'p',Revision:0,Paused:false}, Targets:bundle.Tasks.map(task=>({Target:{Kind:'task',Project:'p',Goal:'g',Task:task.ID},Action:'none',Shape:{Active:task.ID==='t'&&detailTaskState==='active',Completed:task.ID==='t'&&detailTaskState==='succeeded',Selected:task.ID==='t',Owner:'flow',DetailsStatus:'ok'}}))};
       if (route === '/api/flow/tasks/query') return { Project: 'p', Goals: [{ Bundle: bundle, State: 'active', Tasks: { t: detailTaskState } }] };
       if (route === '/api/flow/runtime/query') return { Snapshot: { Bundle: bundle }, Frontier: { Nodes: {} }, Nodes: {} };
 	  if (route === '/api/execution/query') { if (detailExecutionFails) throw Error('offline fixture'); const executionBundle=structuredClone(bundle);executionBundle.Tasks[0].Graph.Revision.Revision=detailExecutionRevision; return { Cursor: { Project: 'p', Goal: 'g' }, Flow: { Status: 'ok', Data: { Runs: runs.map(r => ({...r,Operations:window.detailOperations === false ? [] : [operation(r.Run)]})), Runtime: { Snapshot: { Bundle: executionBundle }, Nodes: { review: { LatestRun: 'new' } } } } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-'+r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review', Lane: { ID: 'lane-'+r.Run } })) } }, Briefings: [{Task:'t',Round:3,AttemptReference:'',AttemptState:'',NodeRetry:0,State:'parked',Interruptions:[{Cause:'input_required',Title:'입력 확인 필요',Owner:'flow_owner',NextAction:'confirm_input'}]},{Task:'t',Run:'new',AgentRun:'agent-new',Round:3,AttemptReference:'workflow-attempt:b2b2',AttemptState:'current',NodeRetry:1,State:'parked',Work:{Goal:'Run history fixture',Task:'Review task',Stage:'review',Completion:['reviewed'],Inputs:[]},Progress:{ModelClaims:['review finished'],Verified:[],Remaining:['confirm evidence']},Workspace:{State:'observed_non_atomic',Allocation:'allocation:abc',BaseCommit:'a'.repeat(40),HeadCommit:'b'.repeat(40),Dirty:true},Budget:{InputTokens:10,OutputTokens:2,ReasoningTokens:null,CostMicros:null,UnknownUsage:1,Input:{Unknown:true},Output:{Unknown:false}},Interruptions:[{Cause:'effect_unknown',Title:'실행 효과 확인 필요',Detail:'정확한 receipt를 확인하세요.',Impact:'repository',Owner:'studio_effect_owner',NextAction:'confirm_exact_effect_receipt',Wake:{Condition:'exact receipt arrives'},Reported:{Reason:'worker report',NextAction:'inspect'}}],Recovery:{Status:'ok',Linked:true,Total:1,Runs:[{Identity:'investigation/original',Source:'original',AnalysisNode:'analysis-node',State:'investigating',DecisionState:'applied',DecisionAction:'user_decision',DecisionReason:'승인된 근거가 부족합니다.'}]},Sources:[{Owner:'flow',Status:'ok',ObservedAt:'2026-09-16T00:00:00Z',Revision:[1,2,3]},{Owner:'crew',Status:'query_failed',ObservedAt:'2026-09-16T00:00:01Z',Revision:[4,5,6],Stale:true,Retryable:true}],Revalidation:{ExecutionAuthority:false}}] }; }
@@ -58,7 +59,7 @@ export async function testRunBrowser(evaluate, command) {
   await wait('!!document.querySelector("[data-task=t]")');
   await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
 	await wait('detailCalls.some(([route]) => route === "/api/execution/query")');
-	assert.match(await evaluate('document.querySelector("[data-current-briefing]").textContent'), /입력 확인 필요.*flow_owner.*confirm_input.*실행 효과 확인 필요.*studio_effect_owner.*confirm_exact_effect_receipt/s);
+	assert.match(await evaluate('document.querySelector("[data-problems]").textContent'), /입력 확인 필요.*flow_owner.*confirm_input.*실행 효과 확인 필요.*studio_effect_owner.*실제 실행 결과/s);
 	assert.equal(await evaluate('document.querySelector("[data-briefing-details], [data-operation-details], [data-briefing], [data-operations]")'), null, 'technical evidence panels stay out of the work log');
 	assert.equal(await evaluate('document.querySelector("[data-run], [data-execution-wake], [data-execution-resume], [data-execution-wake-retry]")'), null, 'attempt and wake controls stay out of the Task reader');
 	assert.equal(await evaluate('document.querySelector(".task-detail-title").contains(document.querySelector("[data-panel]"))'), false, 'task objective stays outside the scrolling log');
@@ -66,7 +67,7 @@ export async function testRunBrowser(evaluate, command) {
 	const investigationDesktop = await command('Page.captureScreenshot', { captureBeyondViewport: true });
 	await writeFile(path.join(process.env.TASK_TMP, 'investigation-desktop.png'), Buffer.from(investigationDesktop.data, 'base64'));
 	await evaluate('document.querySelector("#run-tab-0").click()');
-  assert.deepEqual(await evaluate('[...document.querySelectorAll(".run-detail [role=tab]")].map(e => e.textContent)'), ['개요', '진척']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".run-detail [role=tab]")].map(e => e.textContent)'), ['개요', '진척', '문제 2']);
   assert.equal(await evaluate('document.querySelector("[data-work-log]").hidden'), true);
   assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /설계 목적:.*실행 이력/s);
   assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
@@ -94,7 +95,7 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('detailCalls.filter(([route])=>route==="/api/run/logs/query").length'),quietBodyReads,'completed Task does not poll log bodies');
   await evaluate('document.querySelector("#run-tab-1").focus()');
   await command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
-  assert.equal(await evaluate('document.activeElement.id'), 'run-tab-0');
+  assert.equal(await evaluate('document.activeElement.id'), 'run-tab-2');
   await command('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
 	await evaluate('document.querySelector("#run-tab-1").click(); document.querySelector(".detail-area").scrollIntoView({block:"start"})');
@@ -110,8 +111,8 @@ export async function testRunBrowser(evaluate, command) {
   await writeFile(path.join(process.env.TASK_TMP, 'task-detail-design.png'), Buffer.from(shot.data, 'base64'));
   const staleReads = await evaluate('detailCalls.filter(([route])=>route==="/api/flow/tasks/query").length');
   await evaluate('detailExecutionFails=true; detailTaskState="active"; window.dispatchEvent(new Event("theora-owner-change"))');
-  await wait(`detailCalls.filter(([route])=>route==="/api/flow/tasks/query").length > ${staleReads} && document.querySelector("[data-task=t]").dataset.state === "active" && !document.querySelector("[data-current-briefing]").textContent`);
-  assert.match(await evaluate('document.querySelector("[data-slot=detail] [data-task-status]").textContent'), /진행 중/);
+  await wait(`detailCalls.filter(([route])=>route==="/api/flow/tasks/query").length > ${staleReads} && document.querySelector("[data-task=t]").dataset.state === "active" && document.querySelector("#run-tab-2").textContent.includes("갱신 필요")`);
+  assert.match(await evaluate('document.querySelector("[data-run-status]").textContent'), /조회 실패/);
   assert.match(await evaluate('document.querySelector("[data-panel]").textContent'), /public (old|new) output/);
   await evaluate('detailExecutionFails=false');
   await evaluate('document.querySelector("[data-task=other] [data-task-detail]").click()');

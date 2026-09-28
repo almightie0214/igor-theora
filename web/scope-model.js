@@ -96,6 +96,16 @@ export class ScopeController {
     });
   }
 
+  async resumeProject() {
+    if (this.locked || this.freshness !== 'current' || !this.projection?.Pause?.Paused) return;
+    const owner = this.owner({ kind: 'project' });
+    if (owner?.Action === 'start') {
+      await this.start({ kind: 'project' });
+      if (this.command.state !== 'accepted' || this.freshness !== 'current') return;
+    } else if (owner?.Action !== 'stop') return;
+    if (this.projection?.Pause?.Paused) await this.togglePause();
+  }
+
   async togglePause() {
     const pause = this.projection?.Pause;
     if (this.locked || this.freshness !== 'current' || !pause) return;

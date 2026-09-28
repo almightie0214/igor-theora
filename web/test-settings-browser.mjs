@@ -2,108 +2,40 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+// Execution policy remains an owner API; it is no longer a user settings page.
+// Receipt/CAS recovery is covered by the owner controller and Scope browser tests.
 export async function testSettingsBrowser(evaluate, command, scratch = process.env.TASK_TMP) {
-  const wait = async expression => {
-    for (let i = 0; i < 100; i++) {
-      if (await evaluate(expression)) return;
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    assert.fail(`Timed out: ${expression}`);
-  };
-  const shot = async name => {
-    const image = await command('Page.captureScreenshot', { captureBeyondViewport: true });
-    await writeFile(path.join(scratch, `execution-${name}.png`), Buffer.from(image.data, 'base64'));
-  };
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(async () => {
     const { mountShell } = await import('/shell.js');
-    const { mountProjectSettings } = await import('/project-settings.js');
-    const shell = mountShell(document.querySelector('#app'));
-    shell.navigate('settings'); shell.settings('execution');
-    window.settingsCalls = []; window.settingsFailure = ''; window.settingsMutable = true;
-    window.settingsDefaults = { Budget: { InputTokens:null, OutputTokens:null, ReasoningTokens:null, CostMicros:null } };
-    window.settingsPolicy = { Project:'project', Revision:0 };
-    window.settingsCrew = {Budget:{}}; window.settingsProject = {Budget:{}};
-    const api = async (route, body) => {
-      settingsCalls.push([route, structuredClone(body)]);
-      if (route === '/api/settings/query') {
-        if (settingsFailure === 'query') throw Error('offline');
-        return { Project:'project', Principal:'private-operator', AuthorityRevision:'authority-secret-id', Mutations:settingsMutable, Defaults:structuredClone(settingsDefaults), CrewCeiling:structuredClone(settingsCrew), ProjectCeiling:structuredClone(settingsProject) };
-      }
-      if (route === '/api/flow/policy/query') return structuredClone(settingsPolicy);
-      if (route !== '/api/flow/policy') throw Error('unexpected route');
-      if (settingsFailure === 'denied') throw Object.assign(Error('authority_denied'), {definitive:true});
-      const receipt = { ...structuredClone(body), Revision:body.ExpectedRevision+1, Digest:Array(32).fill(7) };
-      settingsPolicy = receipt;
-      if (settingsFailure === 'lost') throw Error('reply lost');
-      return structuredClone(receipt);
-    };
-    window.settingsView = mountProjectSettings(shell); settingsView.connect('project', api); await settingsView.refresh();
+    window.settingsShell = mountShell(document.querySelector('#app'));
+    settingsShell.setProject('settings-fixture'); settingsShell.navigate('settings');
+    const input = document.createElement('input'); input.id = 'settings-draft-fixture'; input.value = 'unsaved role selection';
+    settingsShell.slot('role-settings').append(input);
   })()`);
-  await wait('!document.querySelector("[data-policy-fields]").disabled');
-  assert.equal(await evaluate('document.querySelector("[data-policy-query], [data-approval-query], [data-policy-evidence]")'), null);
-  assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=execution]").textContent'), /기술 진단|개발 세션/);
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency")'), null);
-  assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=execution]").textContent'), /capacity|concurrency|동시 작업/i);
-  assert.equal(await evaluate('document.querySelector("[data-policy-time], #policy-time-mode")'), null);
-  const normal = await evaluate('document.querySelector("[data-view=settings]").innerText');
-  assert.doesNotMatch(normal, /작업 단계별 누적 시간|시간 상한/);
-  assert.doesNotMatch(normal, /private-operator|authority-secret-id|micros|milliseconds|revision|command|JSON/);
-  await shot('normal');
-  await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
-  await wait('settingsPolicy.Revision === 1 && !document.querySelector("[data-policy-fields]").disabled');
-  await evaluate(`settingsPolicy={...settingsPolicy,Revision:3}; document.querySelector('[data-policy-form]').dispatchEvent(new Event('input',{bubbles:true})); settingsView.refresh()`);
-  await wait('document.querySelector("[data-policy-draft-status]").textContent.includes("충돌")');
-  assert.equal(await evaluate('document.querySelector("[data-policy-save]").disabled'), true);
-  await evaluate('document.querySelector("[data-policy-reset]").click()');
-  await evaluate(`settingsFailure='lost'; document.querySelector('[data-policy-form]').requestSubmit()`);
-  await wait('!document.querySelector("[data-settings-retry]").hidden');
-  await shot('uncertain');
-  const original = await evaluate('settingsCalls.filter(([r])=>r==="/api/flow/policy").at(-1)[1]');
-  await evaluate(`settingsFailure=''; document.querySelector('[data-settings-retry]').click()`);
-  await wait('document.querySelector("[data-settings-retry]").hidden');
-  assert.deepEqual(await evaluate('settingsCalls.filter(([r])=>r==="/api/flow/policy").at(-1)[1]'), original);
-  await evaluate(`settingsFailure='denied'; document.querySelector('[data-policy-form]').requestSubmit()`);
-  await wait('document.querySelector("[data-settings-command]").textContent.includes("저장하지 못")');
-  await shot('rejected');
-  await evaluate(`settingsFailure=''; settingsMutable=false; settingsView.refresh()`);
-  await wait('document.querySelector("[data-settings-authority]").textContent.includes("읽기 전용")');
-  assert.equal(await evaluate('document.querySelector("[data-policy-fields]").disabled'), true);
-  await shot('readonly');
-  await evaluate(`settingsFailure='query'; settingsView.refresh()`);
-  await wait('document.querySelector("[data-settings-freshness]").textContent.includes("불러오지 못")');
-  await shot('error');
-  await evaluate(`settingsFailure=''; settingsMutable=true; settingsPolicy.Limits.Budget.InputTokens=0; settingsView.refresh()`);
-  await wait('document.querySelector("[data-policy-support]").textContent.includes("차단")');
-  await shot('unsupported');
-  for (const value of [0, 7]) {
-    await evaluate(`settingsPolicy.Limits.Budget = {...settingsDefaults.Budget, InputTokens:${value}, OutputTokens:${value}, ReasoningTokens:${value}, CostMicros:${value}}; settingsView.refresh()`);
-    await wait('!document.querySelector("[data-policy-fields]").disabled');
-    await evaluate('document.querySelector("[data-policy-default]").click()');
-    assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), false);
-    const defaultMessage = await evaluate('document.querySelector("[data-policy-defaults]").textContent');
-    assert.doesNotMatch(defaultMessage, /횟수|스텝/);
-    assert.match(defaultMessage, /기존 토큰·비용 제한은 유지됩니다/);
-    if (value === 7) {
-      await evaluate('document.querySelector("[data-policy-form]").dispatchEvent(new Event("input", {bubbles:true}))');
-      assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), true, 'manual edits must not retain a stale proposed-default summary');
-    }
-    const revision = await evaluate('settingsPolicy.Revision');
-    await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
-    await wait(`settingsPolicy.Revision === ${revision + 1} && !document.querySelector("[data-policy-fields]").disabled`);
-    assert.equal(await evaluate('"Concurrency" in settingsPolicy.Limits'), false);
-    for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) assert.equal(await evaluate(`settingsPolicy.Limits.Budget.${key}`), value);
+  assert.equal(await evaluate('document.querySelector("[data-settings-tab=execution], [data-settings-panel=execution], [data-policy-form], [data-slot=project-settings]")'), null);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-settings-tab]")].map(e=>e.dataset.settingsTab)'), ['general','roles','accounts','rotation','theme']);
+  for (const section of ['general','roles','accounts','rotation','theme']) {
+    await evaluate(`settingsShell.settings('${section}')`);
+    assert.equal(await evaluate('document.querySelectorAll("[data-settings-panel]:not([hidden])").length'), 1);
+    assert.equal(await evaluate('document.querySelector("[data-settings-panel]:not([hidden])").dataset.settingsPanel'), section);
   }
-  for (const source of ['settingsCrew', 'settingsProject']) for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) for (const value of [0,7]) {
-    await evaluate(`settingsPolicy.Limits.Budget = structuredClone(settingsDefaults.Budget); settingsCrew.Budget={}; settingsProject.Budget={}; ${source}.Budget.${key}=${value}; settingsView.refresh()`);
-    await wait('!document.querySelector("[data-policy-fields]").disabled');
-    const warning = await evaluate('document.querySelector("[data-policy-support]").innerText');
-    assert.match(warning, /차단/); assert.match(warning, source === 'settingsCrew' ? /에이전트 권한 상한/ : /프로젝트 권한 상한/);
+  await evaluate('settingsShell.settings("roles")');
+  assert.equal(await evaluate('document.querySelector("#settings-draft-fixture").value'), 'unsaved role selection', 'navigation never recreates owner forms');
+  await evaluate('settingsShell.settings("execution")');
+  assert.equal(await evaluate('document.querySelector("[data-settings-panel]:not([hidden])").dataset.settingsPanel'), 'general', 'removed saved route resolves to an existing panel');
+  await evaluate('document.querySelector("[data-open-theme]").click(); document.querySelector("#theme-popover [data-theme-choice=slate]").click()');
+  assert.equal(await evaluate('document.querySelector(".app-shell").dataset.pageCurrent'), 'settings');
+  assert.equal(await evaluate('document.documentElement.dataset.theme'), 'slate');
+  assert.equal(await evaluate('document.querySelector("#theme-choice").value'), 'slate');
+  assert.equal(await evaluate('document.activeElement.hasAttribute("data-open-theme")'), true);
+  const shot = await command('Page.captureScreenshot', { captureBeyondViewport: false });
+  await writeFile(path.join(scratch, 'settings-cleanup.png'), Buffer.from(shot.data, 'base64'));
+  await command('Emulation.setDeviceMetricsOverride', { width:320, height:800, deviceScaleFactor:1, mobile:false });
+  for (const section of ['general','roles','accounts','rotation','theme']) {
+    await evaluate(`settingsShell.settings('${section}')`);
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, '320px ' + section);
   }
-  await shot('authority-cap');
-  await command('Emulation.setDeviceMetricsOverride', { width:320,height:900,deviceScaleFactor:1,mobile:false });
-  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  await shot('narrow');
-  assert.equal(await evaluate('settingsCalls.some(([r])=>/claim|dispatch|settle|cancel/.test(r))'), false);
-  console.log('PASS: browser default save, units, conflicts, exact uncertain retry, errors, readonly, unsupported limits and screenshots');
+  await evaluate('settingsShell.slot("role-settings").replaceChildren()');
+  console.log('PASS: five settings panels, removed budget page, preserved owner DOM, inline theme/focus and 320px');
 }

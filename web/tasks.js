@@ -6,9 +6,9 @@ import { TaskController, createAPI, parseDraft } from './tasks-model.js';
 import { taskGraphView } from './task-graph.js';
 import { taskListView } from './task-list.js';
 import { taskExecutionShape } from './task-graph-model.js';
-import { mountProjectSettings } from './project-settings.js';
 import { mountRoleSettings } from './role-settings.js';
 import { mountAccountSettings } from './account-settings.js';
+import { mountAccountSummary } from './account-summary.js';
 import { mountRotationSettings } from './rotation-settings.js';
 import { mountGoalAuthoring } from './goal-authoring.js';
 import { mountDevelopmentSession } from './development-session.js';
@@ -58,8 +58,8 @@ export function mountTasks(shell) {
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
   const scope = mountScope(shell, () => { graph.paintStatuses(); renderOverview(); });
   const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
-  const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
+  const accountSummary = mountAccountSummary(shell);
   const accounts = mountAccountSettings(shell);
   const rotation = mountRotationSettings(shell);
   const activity = mountActivity(shell, refreshWorkspace);
@@ -71,8 +71,9 @@ export function mountTasks(shell) {
   shell.onViewChange((page, section) => {
     currentPage = page;
     if (!model) return;
-    const queries = { roles: roles.refresh, execution: settings.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
+    const queries = { roles: roles.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
     if (page === 'settings') void queries[section]?.();
+    if (page === 'work') void accountSummary.refresh();
     if (page === 'history') void refreshWorkspace();
   });
   // Page-session state survives graph.replace() and detail remounts. The API
@@ -131,11 +132,11 @@ export function mountTasks(shell) {
     container.replaceChildren();
     if (!model?.snapshot) return;
     const query = find('#task-search').value.trim().toLocaleLowerCase();
-    const matches = item => [item.ID, item.Key, item.Objective].some(value => value.toLocaleLowerCase().includes(query));
+    const matches = item => [item.ID, item.Key, item.Objective, item.DisplayKey || ''].some(value => value.toLocaleLowerCase().includes(query));
     const groups = [];
     for (const goal of model.snapshot.Goals) {
       const b = goal.Bundle;
-      const tasks = matches(b) ? b.Tasks : b.Tasks.filter(matches);
+      const tasks = (matches(b) || matches({ ...b, DisplayKey: goal.DisplayKey })) ? b.Tasks : b.Tasks.filter(matches);
       if (!matches(b) && !tasks.length) continue;
       groups.push({ goal, tasks });
     }
@@ -203,7 +204,7 @@ export function mountTasks(shell) {
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
     scope.connect(project, (route, body) => api(route, body));
     authoring.connect(project, (route, body) => api(route, body));
-    settings.connect(project, (route, body) => api(route, body));
+    accountSummary.connect(project, (route, body) => api(route, body));
     roles.connect(project, (route, body) => api(route, body));
     accounts.connect(project, (route, body) => api(route, body));
     rotation.connect(project, (route, body) => api(route, body));

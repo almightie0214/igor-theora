@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { preparePolicyFixture, pauseAdmissionFixture } from './backend-policy-fixture.mjs';
 import { withBackendBrowser } from './backend-browser-driver.mjs';
 import { testJourneyBrowser } from './test-journey-browser.mjs';
 import { testProductPipelineBrowser } from './test-product-pipeline-browser.mjs';
@@ -42,21 +43,9 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     return {};
   }
   if (input.phase === 'execution-defaults') {
-    const policy = () => evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); return createAPI(${JSON.stringify(input.token)})('/api/flow/policy/query', {Project:'project'}); })()`);
-    await click('[data-page=settings]'); await click('[data-settings-tab=execution]');
-    await wait('!document.querySelector("[data-settings-refresh]").disabled');
-    if (input.readOnly) {
-      await wait('document.querySelector("[data-settings-authority]").textContent.includes("읽기 전용")');
-      assert.equal(await evaluate('document.querySelector("[data-policy-fields]").disabled'), true);
-      return { policy: await policy() };
-    }
-    await wait('!document.querySelector("[data-policy-fields]").disabled');
-    assert.equal(await evaluate('document.querySelector("#policy-concurrency")'), null);
-    await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
-    await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
-    const receipt = await policy();
-    const {Project, CommandID, Limits, Reason} = receipt;
-    return { policy: {payload:{Project, CommandID, ExpectedRevision:receipt.Revision-1, Limits, Reason}, receipt} };
+    await click('[data-page=settings]');
+    assert.equal(await evaluate('document.querySelector("[data-settings-tab=execution], [data-policy-form]")'), null);
+    return { policy: await preparePolicyFixture(evaluate, input) };
   }
   if (input.phase === 'configure') {
     await evaluate(`document.querySelector('.task-intake').open = true; document.querySelector('#task-draft').value = ${JSON.stringify(JSON.stringify(input.publish))}; document.querySelector('[data-publish]').requestSubmit(); document.querySelector('[data-publish]').requestSubmit()`);
@@ -68,15 +57,9 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
     await click('[data-mode=list]');
     assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
-    await click('[data-page=settings]'); await click('[data-settings-tab=execution]'); await click('[data-settings-refresh]');
-    await wait('!document.querySelector("[data-policy-fields]").disabled');
-    await evaluate(`document.querySelector('[data-policy-form]').requestSubmit()`);
-    await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
-    const receipt = await evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); return createAPI(${JSON.stringify(input.token)})('/api/flow/policy/query', {Project:'project'}); })()`);
-    assert.equal(receipt.Revision, 1);
-    assert.equal('Concurrency' in receipt.Limits, false);
-    const {Project, CommandID, Limits, Reason} = receipt;
-    const policy = {payload: {Project, CommandID, ExpectedRevision: 0, Limits, Reason}, receipt};
+    const policy = await preparePolicyFixture(evaluate, input);
+    assert.equal(policy.receipt.Revision, 1);
+    assert.equal('Concurrency' in policy.receipt.Limits, false);
     await captureOwner('/api/execution/control/start');
     await click('[data-page=work]');
     await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
@@ -85,17 +68,10 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     const scope = await ownerRecord();
     return { policy, scope };
   }
-  if (input.phase === 'message') {
-    await captureOwner('/api/flow/control');
-    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-pause]") && !document.querySelector("[data-scope-control=project] [data-scope-pause]").disabled');
-    await click('[data-scope-control=project] [data-scope-pause]');
-    await wait('window.ownerRecords.length === 1');
-    return { pause: await ownerRecord() };
-  }
-  await wait('document.querySelector("[data-scope-control=project] [data-scope-pause]")?.textContent.includes("재개")');
-  assert.match(await text('[data-scope-control=project]'), /이전 효과\/usage 미확정/);
-  await click('[data-page=settings]'); await click('[data-settings-tab=execution]'); await click('[data-settings-refresh]');
-  await wait('document.querySelector("[data-policy-current]").textContent.includes("현재 설정") && !document.querySelector("[data-policy-fields]").disabled');
+  if (input.phase === 'message') return { pause: await pauseAdmissionFixture(evaluate, input) };
+  await wait('!!document.querySelector("[data-scope-control=project] [data-scope-resume]")');
+  assert.equal(await evaluate('document.querySelector("[data-scope-pause], [data-policy-form]")'), null);
+  await click('[data-page=settings]');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   return { reconnected: true };

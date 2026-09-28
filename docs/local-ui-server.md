@@ -77,7 +77,7 @@ Launcher가 종료되면 lifetime pipe의 EOF로 서버가 HTTP 요청과 owner 
 
 ## 화면 연결
 
-연결 후 에이전트 화면 또는 실행/예산·Provider 계정·Rotation 메뉴를 열면 해당 owner 설정을 조회한다. 저장 버튼은 인증뿐 아니라 조회 성공, revision 일치와 현재 mutation 권한을 충족해야 활성화된다. Draft와 pending 원본은 메뉴 이동·동일 Project 인증 갱신으로 삭제하지 않는다.
+연결 후 역할별 모델·AI 계정·계정 자동 선택 메뉴를 열면 해당 owner 설정을 조회한다. 저장 버튼은 인증뿐 아니라 조회 성공, revision 일치와 현재 mutation 권한을 충족해야 활성화된다. Draft와 pending 원본은 메뉴 이동·동일 Project 인증 갱신으로 삭제하지 않는다.
 
 에이전트 화면은 `/api/studio/role/accounts`로 프로젝트 허용 계정의 저장된 최신 catalog를 읽는다. 원격 observation을 직접 갱신하지 않으며, 만료·연결 해제 시 설정 → AI 계정의 로그인/모델·사용량 새로고침을 안내한다. 목록의 모델·effort·Fast를 선택하면 시스템이 exact catalog/protocol/policy를 연결하고 저장 시 owner가 다시 검증한다. Rotation 카드 선택은 정책 초안만 바꾸고 `정책 저장`이 기존 CAS command를 제출한다.
 

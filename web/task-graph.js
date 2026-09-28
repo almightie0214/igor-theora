@@ -77,8 +77,20 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
       }
     }
     for (const row of viewNodes('.task-row')) paintProgress(row);
+    paintGoalSummaries();
     paintEdges();
     if (active) paintRecovery();
+  }
+  function paintGoalSummaries() {
+    for (const meta of viewNodes('[data-goal-summary]')) {
+      const goal = snapshot?.Goals.find(item => item.Bundle.ID === meta.dataset.goalSummary);
+      if (!goal) continue;
+      const values = goal.Bundle.Tasks.map(task => executionShape(goal, task.ID));
+      const complete = goal.Bundle.Tasks.filter(task => goal.Tasks?.[task.ID] === 'succeeded').length;
+      meta.textContent = `전체 ${values.length} / 완료 ${complete}`;
+      const running = meta.parentElement.querySelector('[data-goal-running]');
+      running.hidden = !values.some(value => value.state === 'active');
+    }
   }
   function paintTask(node, goal, task) {
     const value = executionShape(goal, task);
@@ -91,7 +103,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     label.setAttribute('aria-label', value.text);
     const selected = node.querySelector('[data-execution-range]');
     selected.hidden = !value.selected;
-    selected.title = value.text;
+    selected.textContent = value.selected ? '실행 대상으로 선택됨' : '';
     if (node.classList.contains('task-row')) node.querySelector('.task-row-state').title = value.text;
   }
   function paintProgress(row) {
@@ -131,7 +143,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     if (!container || !goal) return;
     container.replaceChildren();
     const value = status(goal, active.task);
-		const labels = { accounts: '계정 인증·사용량 확인', roles: '모델·컨텍스트 설정 확인', execution: '실행·예산 설정 확인', run: '실행 상세에서 복구 확인' };
+		const labels = { accounts: '계정 인증·사용량 확인', roles: '모델·컨텍스트 설정 확인', run: '실행 상세에서 복구 확인' };
 		const destinations = new Map(value.surfaces.filter(section => labels[section]).map(section => [section, labels[section]]));
     for (const [section, label] of destinations) {
       const button = element('button', label); button.type = 'button';
@@ -178,7 +190,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     heading.id = 'selected-task-heading'; heading.tabIndex = -1;
     heading.append(element('span', task.Key, 'task-detail-key'), element('span', task.Objective));
     container.replaceChildren(heading);
-    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe);
+    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, section => { shell.navigate('settings'); shell.settings(section); });
     else container.append(element('p', task.Description || '등록된 설계서가 없습니다.'));
     paintRecovery();
   }
@@ -209,10 +221,9 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     (row || node).addEventListener('click', event => {
       if (!event.target.closest('button, a, input, select, textarea')) node.querySelector('[data-task-detail]').click();
     });
-    const range = element('span', undefined, 'task-execution-range');
+    const range = element('span', undefined, 'sr-only');
     range.dataset.executionRange = '';
-    range.innerHTML = icon('target');
-    range.append(document.createTextNode('실행 범위'));
+    range.textContent = '실행 대상으로 선택됨';
     (node.querySelector('.task-row-hint') || node.querySelector('.task-body')).append(range);
     const stateText = node.querySelector('[data-task-status]');
     stateText.dataset.taskStatus = task.ID;
