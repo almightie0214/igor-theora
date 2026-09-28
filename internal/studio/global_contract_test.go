@@ -79,26 +79,24 @@ func TestEvidenceKindExtensionDoesNotChangeDDL(t *testing.T) {
 		}
 	}
 }
-func TestQuotaWindowRecoveryRequiresEvidence(t *testing.T) {
+func TestQuotaCheckDoesNotExpireByAge(t *testing.T) {
 	now := time.Now()
-	full, spare := 100.0, 12.0
-	exhausted := QuotaObservation{ObservedAt: now.Add(-time.Minute), Windows: []QuotaWindow{{Name: "primary", UsedPercent: &full}}}
-	if quotaWindowsAvailable([]QuotaObservation{exhausted}, now) {
-		t.Fatal("unknown reset became available")
-	}
-	unknown := QuotaObservation{ObservedAt: now, Windows: []QuotaWindow{{Name: "primary"}}}
-	if quotaWindowsAvailable([]QuotaObservation{exhausted, unknown}, now) {
-		t.Fatal("unknown cleared limit")
-	}
-	exhausted.Windows[0].ResetAt = now.Add(time.Minute)
-	if quotaWindowsAvailable([]QuotaObservation{exhausted}, now) {
-		t.Fatal("early reset")
-	}
-	if !quotaWindowsAvailable([]QuotaObservation{exhausted}, now.Add(2*time.Minute)) {
-		t.Fatal("verified reset ignored")
-	}
-	recovered := QuotaObservation{ObservedAt: now, Windows: []QuotaWindow{{Name: "primary", UsedPercent: &spare}}}
-	if !quotaWindowsAvailable([]QuotaObservation{recovered, exhausted}, now) {
-		t.Fatal("older observation replaced recovery")
+	for _, tc := range []struct {
+		name string
+		q    QuotaObservation
+		want string
+	}{
+		{"unknown", QuotaObservation{ObservedAt: now}, "quota_observation_required"},
+		{"remaining-after-a-day", QuotaObservation{ObservedAt: now.Add(-24 * time.Hour), Windows: []QuotaWindow{{Name: "primary", UsedPercent: new(16.0)}}}, ""},
+		{"reset-missing", QuotaObservation{ObservedAt: now, Windows: []QuotaWindow{{Name: "primary", UsedPercent: new(100.0)}}}, "quota_reset_required"},
+		{"mixed-resets", QuotaObservation{ObservedAt: now, Windows: []QuotaWindow{{Name: "primary", UsedPercent: new(100.0)}, {Name: "secondary", UsedPercent: new(100.0), ResetAt: now.Add(time.Hour)}}}, "quota_unavailable"},
+		{"mixed-resets-reversed", QuotaObservation{ObservedAt: now, Windows: []QuotaWindow{{Name: "secondary", UsedPercent: new(100.0), ResetAt: now.Add(time.Hour)}, {Name: "primary", UsedPercent: new(100.0)}}}, "quota_unavailable"},
+		{"future", QuotaObservation{ObservedAt: now.Add(time.Minute), Windows: []QuotaWindow{{Name: "primary", UsedPercent: new(16.0)}}}, "quota_observation_required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := checkedQuotaStatus(tc.q, now); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
 	}
 }

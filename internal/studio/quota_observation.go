@@ -73,7 +73,7 @@ func (s *Store) quotaProjection(ctx context.Context, revision string, scope Obse
 	if q.Scope != scope {
 		return QuotaProjection{}, ErrUnavailable
 	}
-	known := freshObservation(q.ObservedAt, now) && len(q.Windows) > 0
+	known := !q.ObservedAt.IsZero() && !q.ObservedAt.After(now) && len(q.Windows) > 0
 	for _, w := range q.Windows {
 		if w.UsedPercent == nil || w.Duration == 0 || w.ResetAt.IsZero() || !now.Before(w.ResetAt) {
 			known = false

@@ -1,47 +1,64 @@
 package studio
 
 import (
-	"context"
-	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
-func TestQuotaErrorRecoveryRetainsLongVerifiedReset(t *testing.T) {
-	_, s := openJournal(t, filepath.Join(t.TempDir(), "reset.sqlite"))
-	ctx := context.Background()
-	seedSelectionAccount(t, s, "account")
-	a, err := s.Account(ctx, "account")
+func quotaFailedCallFixture(t *testing.T) (*Store, CodexDispatchCommand, DispatchEvidence) {
+	t.Helper()
+	s, c, _ := productionRouteFixture(t)
+	wire, err := EncodeCodexInvocation(c.Request, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant, err := s.BindPreparedGrant(ctx, a)
+	_, out, err := s.beginOAuthDispatch(t.Context(), c, wire)
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline := time.Now().Add(-2 * time.Hour)
-	if err := s.recordObservation(ctx, "quota_limit", "failure", quotaLimitObservation{Group: a.Spec.QuotaGroup, Dispatch: "failed-http", ObservedAt: baseline}); err != nil {
+	out.Status = 429
+	out.OAuth.HTTPError = &CodexHTTPError{Code: "rate_limit_exceeded"}
+	if err := s.saveDispatch(t.Context(), out); err != nil {
 		t.Fatal(err)
 	}
-	full := 100.0
-	q := QuotaObservation{Revision: "long-reset", Scope: ObservationScope{"openai", "oauth", CodexProfile().Endpoint, a.PrincipalRef}, Source: codexQuotaSource, ObservedAt: baseline.Add(time.Minute), Binding: &ObservationBinding{grant, a.ConfigurationRevision}, Windows: []QuotaWindow{{Name: "primary", Duration: time.Hour, UsedPercent: &full, ResetAt: baseline.Add(61 * time.Minute)}}}
-	if err := s.recordQuota(ctx, q); err != nil {
+	return s, c, out
+}
+
+func TestQuotaExclusionEndsAtLastExhaustedWindowReset(t *testing.T) {
+	s, c, out := quotaFailedCallFixture(t)
+	now := time.Now()
+	q := QuotaObservation{ObservedAt: now, Windows: []QuotaWindow{
+		{Name: "primary", UsedPercent: new(100.0), ResetAt: now.Add(time.Hour)},
+		{Name: "secondary", UsedPercent: new(100.0), ResetAt: now.Add(2 * time.Hour)},
+	}}
+	if err := s.recordObservation(t.Context(), "quota_check", out.Dispatch, q); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.quotaAvailable(ctx, a, baseline.Add(time.Hour)); !errors.Is(err, ErrAccountUnavailable) {
-		t.Fatal("reset applied early", err)
+	for _, tc := range []struct {
+		after time.Duration
+		want  string
+	}{
+		{0, "quota_unavailable"}, {time.Hour, "quota_unavailable"}, {2 * time.Hour, ""},
+	} {
+		got, err := s.quotaStatus(t.Context(), c.Run, c.Prepared.Spec.QuotaGroup, now.Add(tc.after))
+		if err != nil || got != tc.want {
+			t.Fatalf("after=%s status=%q err=%v", tc.after, got, err)
+		}
 	}
-	if err := s.quotaAvailable(ctx, a, baseline.Add(62*time.Minute)); err != nil {
-		t.Fatal("aged verified reset discarded", err)
+	// Other runs share confirmed exhaustion until reset, never an unbounded error.
+	if got, err := s.quotaStatus(t.Context(), "new-run", c.Prepared.Spec.QuotaGroup, now); err != nil || got != "quota_unavailable" {
+		t.Fatal("confirmed shared quota bypassed", got, err)
 	}
-	q.Revision = "unknown-reset"
-	q.ObservedAt = baseline.Add(63 * time.Minute)
-	q.Windows[0].ResetAt = time.Time{}
-	if err := s.recordQuota(ctx, q); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.quotaAvailable(ctx, a, baseline.Add(64*time.Minute)); !errors.Is(err, ErrAccountUnavailable) {
-		t.Fatal("missing reset cleared limit", err)
+	// After reset, neither another run nor an independent group inherits a breaker.
+	for _, tc := range []struct {
+		run   AgentRunID
+		group string
+	}{
+		{"new-run", c.Prepared.Spec.QuotaGroup}, {c.Run, "independent-group"},
+	} {
+		got, err := s.quotaStatus(t.Context(), tc.run, tc.group, now.Add(2*time.Hour))
+		if err != nil || got != "" {
+			t.Fatal("old failure crossed its scope", got, err)
+		}
 	}
 }

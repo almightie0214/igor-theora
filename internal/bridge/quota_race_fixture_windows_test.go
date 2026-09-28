@@ -19,17 +19,23 @@ import (
 )
 
 type quotaRaceTransport struct {
-	base    http.RoundTripper
-	calls   atomic.Int32
-	account string
+	base           http.RoundTripper
+	calls          atomic.Int32
+	account        string
+	quotaWorkspace atomic.Pointer[string]
 }
 
 func (t *quotaRaceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if workspace := t.quotaWorkspace.Load(); workspace != nil && strings.HasSuffix(r.URL.Path, "/wham/usage") && r.Header.Get("ChatGPT-Account-ID") == *workspace {
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"rate_limit":{"primary_window":{"used_percent":100,"limit_window_seconds":18000,"reset_at":2000000000}}}`)), Request: r}, nil
+	}
 	if r.URL.String() != studio.CodexProfile().Endpoint {
 		return t.base.RoundTrip(r)
 	}
 	if t.calls.Add(1) == 1 {
 		t.account = r.Header.Get("Authorization")
+		workspace := r.Header.Get("ChatGPT-Account-ID")
+		t.quotaWorkspace.Store(&workspace)
 		return &http.Response{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"code":"insufficient_quota"}}`)), Request: r}, nil
 	}
 	return t.base.RoundTrip(r)
@@ -118,7 +124,7 @@ func (f *quotaRaceFixture) installBarrier() {
 func awaitQuotaRaceFailure(ctx context.Context, rt *bridgeRuntime) error {
 	for {
 		var recorded, quarantined int
-		if err := rt.database.QueryRowContext(ctx, `SELECT count(*) FROM studio_observations WHERE kind='quota_limit'`).Scan(&recorded); err != nil {
+		if err := rt.database.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses WHERE kind='response' AND json_extract(evidence,'$.Status')=429`).Scan(&recorded); err != nil {
 			return err
 		}
 		if err := rt.database.QueryRowContext(ctx, `SELECT count(*) FROM flow_call_states WHERE state='quarantined'`).Scan(&quarantined); err != nil {
@@ -209,7 +215,9 @@ func (f *quotaRaceFixture) assert(t *testing.T, outcomes map[string]flow.Dispatc
 
 func (f *quotaRaceFixture) validCallCount(calls int32) bool {
 	if f.independent {
-		return calls == 3 || calls == 5
+		// One 429 plus two target calls; the sibling can finish zero, one, or
+		// two calls on the independent account before batch cancellation.
+		return calls >= 3 && calls <= 5
 	}
 	return calls == 1
 }
@@ -229,5 +237,10 @@ func settleQuotaRace(ctx context.Context, rt *bridgeRuntime) error {
 	}
 	zero := uint64(0)
 	measure := studio.InvocationMeasure{Value: &zero, Unit: "tokens", Inclusion: "total", Source: "provider-receipt"}
-	return rt.agents.codex.ConfirmCall(ctx, studio.CallConfirmation{RecordID: "quota-race-settled", Lane: manifest.Admission.Lane, Run: manifest.ID, Dispatch: evidence.Dispatch, RequestDigest: evidence.RequestDigest, EvidenceReference: "quota-race-provider-receipt", Source: "provider_receipt", ObservedAt: time.Now().UTC(), ReceiptDigest: sha256.Sum256([]byte("quota race settled")), Effect: "ended", Usage: studio.InvocationUsage{Input: measure, Output: measure}})
+	if err := rt.agents.codex.ConfirmCall(ctx, studio.CallConfirmation{RecordID: "quota-race-settled", Lane: manifest.Admission.Lane, Run: manifest.ID, Dispatch: evidence.Dispatch, RequestDigest: evidence.RequestDigest, EvidenceReference: "quota-race-provider-receipt", Source: "provider_receipt", ObservedAt: time.Now().UTC(), ReceiptDigest: sha256.Sum256([]byte("quota race settled")), Effect: "ended", Usage: studio.InvocationUsage{Input: measure, Output: measure}}); err != nil {
+		return err
+	}
+	// The other run observes confirmed exhaustion, not merely an earlier 429.
+	_, err = rt.agents.store.ObserveCodex(ctx, studio.AccountID(evidence.Reservation.Binding.Route.Account))
+	return err
 }

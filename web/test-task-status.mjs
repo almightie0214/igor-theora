@@ -42,6 +42,9 @@ accountStopped.Briefings[0].AccountBlockers = [
   {Name:'공용',Reference:'account-b',Reason:'settlement_confirmation_required',NextAction:'confirm_account_settlement'},
 ];
 assert.match(taskStatus(goal, 't', accountStopped).text, /공용 \(account-a\).*capacity 점유.*공용 \(account-b\).*정산 확인 필요/);
+accountStopped.Briefings[0].AccountBlockers = [{Name:'계정',Reference:'account-c',Reason:'quota_observation_required',NextAction:'refresh_account_quota'}];
+assert.match(taskStatus(goal, 't', accountStopped).text, /quota 조회 필요/);
+assert.doesNotMatch(taskStatus(goal, 't', accountStopped).text, /quota 소진/);
 const accountDetailsUnavailable = projection([interruption('cancelled', '중단한 작업', '보존된 작업이 있습니다.', 'accounts')]);
 accountDetailsUnavailable.Briefings[0].AccountDetails = 'query_failed';
 assert.match(taskStatus(goal, 't', accountDetailsUnavailable).text, /보존된 작업.*계정 차단 상세 query_failed/);

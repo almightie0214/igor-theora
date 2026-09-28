@@ -16,10 +16,10 @@ func catalogFixture() (CatalogObservation, CatalogRequest, time.Time) {
 	return observation, request, now
 }
 
-func TestCatalogLifetimeDoesNotExtendQuota(t *testing.T) {
+func TestCatalogLifetime(t *testing.T) {
 	now := time.Now()
-	if !freshCatalogObservation(now, now.Add(24*time.Hour)) || freshObservation(now, now.Add(16*time.Minute)) {
-		t.Fatal("catalog lifetime and quota freshness were coupled")
+	if !freshCatalogObservation(now, now.Add(24*time.Hour)) {
+		t.Fatal("catalog expired early")
 	}
 	if !freshCatalogObservation(now, now.Add(1500*time.Minute)) || freshCatalogObservation(now, now.Add(1500*time.Minute+time.Second)) {
 		t.Fatal("catalog lifetime must be 1500 minutes")

@@ -246,7 +246,8 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 }
 
 func quotaReselectionRequired(out DispatchEvidence, err error) bool {
-	return out.OAuth != nil && out.OAuth.NoDispatch && slices.Contains(selectionFailureReasons(err), "quota_unavailable")
+	reasons := selectionFailureReasons(err)
+	return out.OAuth != nil && out.OAuth.NoDispatch && (slices.Contains(reasons, "quota_unavailable") || slices.Contains(reasons, "quota_observation_required") || slices.Contains(reasons, "quota_reset_required"))
 }
 
 // This internal runtime boundary rebinds only an already protected transcript.

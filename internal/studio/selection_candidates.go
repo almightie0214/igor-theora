@@ -28,6 +28,11 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 	if err != nil {
 		return nil, err
 	}
+	// Refresh before filtering any account: an exhaustion event can make an
+	// earlier account eligible again, even ahead of its scheduled reset.
+	if err := s.prepareCandidateQuotas(ctx, c, route, ids); err != nil {
+		return nil, err
+	}
 	out := make([]selectionCandidate, 0, len(ids))
 	seen := map[AccountID]bool{}
 	for _, id := range ids {
@@ -68,14 +73,18 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	if !accountEligible(a, route) {
 		return out, unavailableAccount(a)
 	}
-	if err := s.quotaAvailable(ctx, a, time.Now()); err != nil {
-		return out, accountSelectionError(a, err)
-	}
 	prepared, err := s.PrepareCodexGrant(ctx, a, false)
 	if err != nil {
 		return out, accountSelectionError(a, codexCandidateError(err))
 	}
 	a = prepared
+	reason, err := s.quotaStatus(ctx, c.Run, a.Spec.QuotaGroup, time.Now())
+	if err != nil {
+		return out, err
+	}
+	if reason != "" {
+		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, reason))
+	}
 	catalog, err := s.selectCodexCatalog(ctx, a, route)
 	if errors.Is(err, ErrUnavailable) {
 		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, "model_capability_options_unavailable"))
@@ -103,6 +112,22 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, reasons...))
 	}
 	return selectionCandidate{a, r, capacity, catalog}, nil
+}
+
+func (s *Store) prepareCandidateQuotas(ctx context.Context, c SelectionCommand, route admittedRoute, ids []AccountID) error {
+	for _, id := range ids {
+		a, err := s.Account(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !accountEligible(a, route) {
+			continue
+		}
+		if err := s.quotaAvailable(ctx, c, a, time.Now()); err != nil && !errors.Is(err, ErrAccountUnavailable) {
+			return err
+		}
+	}
+	return nil
 }
 
 func codexCandidateError(err error) error {

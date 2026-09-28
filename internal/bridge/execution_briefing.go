@@ -252,6 +252,8 @@ func accountBlockerAction(reason string) string {
 		return "refresh_account_catalog"
 	case "quota_unavailable", "rate_limited":
 		return "review_account_quota"
+	case "quota_observation_required", "quota_reset_required":
+		return "refresh_account_quota"
 	case "settlement_confirmation_required":
 		return "confirm_account_settlement"
 	case "capacity_wait":
