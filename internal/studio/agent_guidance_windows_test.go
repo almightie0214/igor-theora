@@ -22,6 +22,34 @@ type guidanceWire struct {
 	}
 }
 
+func (w guidanceWire) guidanceAfterLastTool(text string) bool {
+	toolResult, guidance := -1, -1
+	for i, item := range w.Input {
+		if item.Type == "function_call_output" {
+			toolResult = i
+		}
+		if item.Type == "message" && item.Role == "user" && len(item.Content) == 1 && item.Content[0].Type == "input_text" && item.Content[0].Text == text {
+			guidance = i
+		}
+	}
+	return guidance > toolResult
+}
+
+func (w guidanceWire) progressAfterLastTool() bool {
+	lastToolResult := -1
+	for i, item := range w.Input {
+		if item.Type == "function_call_output" {
+			lastToolResult = i
+		}
+	}
+	for _, item := range w.Input[lastToolResult+1:] {
+		if item.Type == "message" && len(item.Content) == 1 && strings.HasPrefix(item.Content[0].Text, "Progress ") {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCodexProgressGuidanceReachesWireAndRecovers(t *testing.T) {
 	s, c, reserve := productionRouteSetup(t, false)
 	ctx := context.Background()
@@ -83,16 +111,8 @@ func assertDurableProgressGuidance(t *testing.T, s *Store, c LoopCommand, reques
 	if err != nil || recovered.Action != "renew" || recovered.NoProgressWindows != 0 || recovered.Guidance != "" {
 		t.Fatalf("recovered=%+v err=%v", recovered, err)
 	}
-	lastToolResult := -1
-	for i, item := range requests[10].Input {
-		if item.Type == "function_call_output" {
-			lastToolResult = i
-		}
-	}
-	for _, item := range requests[10].Input[lastToolResult+1:] {
-		if item.Type == "message" && len(item.Content) == 1 && strings.HasPrefix(item.Content[0].Text, "Progress ") {
-			t.Fatal("guidance repeated after observed progress")
-		}
+	if requests[10].progressAfterLastTool() {
+		t.Fatal("guidance repeated after observed progress")
 	}
 }
 
@@ -101,16 +121,7 @@ func assertGuidanceWire(t *testing.T, wire guidanceWire, guidance string) {
 	if len(wire.Input) < 2 {
 		t.Fatal("missing Tool result and guidance")
 	}
-	toolResult, guidanceMessage := -1, -1
-	for i, item := range wire.Input {
-		if item.Type == "function_call_output" {
-			toolResult = i
-		}
-		if item.Type == "message" && item.Role == "user" && len(item.Content) == 1 && item.Content[0].Type == "input_text" && item.Content[0].Text == guidance {
-			guidanceMessage = i
-		}
-	}
-	if guidanceMessage <= toolResult {
+	if !wire.guidanceAfterLastTool(guidance) {
 		t.Fatalf("guidance was not delivered after the Tool result: %+v", wire.Input)
 	}
 	if !strings.Contains(guidance, "choose a different source, test, or hypothesis") ||

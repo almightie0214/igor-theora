@@ -125,14 +125,15 @@ func selectWorkAgent(ctx context.Context, work WorkRequirement, candidates []Wor
 	if len(eligible) == 1 || judge == nil || indistinguishableWorkAgents(eligible) {
 		return eligible[0], nil
 	}
+	return selectAdvisedWorkAgent(ctx, work, eligible, judge)
+}
+
+func selectAdvisedWorkAgent(ctx context.Context, work WorkRequirement, eligible []WorkAgentCandidate, judge WorkAgentJudge) (WorkAgentCandidate, error) {
 	selected, err := judge(ctx, work, slices.Clone(eligible))
-	if ctx.Err() != nil {
-		return WorkAgentCandidate{}, ctx.Err()
+	if contextErr := ctx.Err(); contextErr != nil {
+		return WorkAgentCandidate{}, contextErr
 	}
-	if err != nil {
-		return eligible[0], nil
-	}
-	if i := slices.IndexFunc(eligible, func(candidate WorkAgentCandidate) bool { return candidate.Agent == selected }); i >= 0 {
+	if i := slices.IndexFunc(eligible, func(candidate WorkAgentCandidate) bool { return candidate.Agent == selected }); err == nil && i >= 0 {
 		return eligible[i], nil
 	}
 	return eligible[0], nil
