@@ -1,3 +1,4 @@
+import { attachCallEvidence } from './log-call-details.js';
 import { logText } from './log-text.js';
 
 const node = (tag, value, className) => { const el = document.createElement(tag); if (value !== undefined) el.textContent = value; if (className) el.className = className; return el; };
@@ -154,6 +155,8 @@ export function createPublicTool(call, context = {}) {
   row.append(header(context, '', '', '실행 중'));
   row.append(node('div', undefined, 'log-tool-output'));
   row.publicCallRows = new Map();
+  row.loadToolDetails = context.loadToolDetails; row.findToolSource = context.findToolSource;
+  row.addEventListener('toggle', () => { if (row.open) for (const parts of row.publicCallRows.values()) void parts.loadEvidence(parts.member); });
   publicContext(row, context, 'tool', call.id); updatePublicTool(row, call); return row;
 }
 
@@ -175,11 +178,14 @@ export function updatePublicTool(row, call) {
     if (!parts) {
       const detail = node('div', undefined, 'log-call-detail'); detail.dataset.callId = member.id;
       parts = { detail, summary: node('span', undefined, 'log-call-summary'), subject: node('span', undefined, 'log-call-subject'), status: node('span', undefined, 'log-call-status') };
-      detail.append(parts.summary, parts.subject, parts.status); row.publicCallRows.set(memberKey, parts); body.append(detail);
+      detail.append(parts.summary, parts.subject, parts.status); attachCallEvidence(parts, row); row.publicCallRows.set(memberKey, parts); body.append(detail);
     }
+    parts.member = member;
+    parts.detail.dataset.callKey = member.key || member.id;
+    void parts.loadEvidence(member);
     parts.summary.textContent = member.summary || toolSummary(member);
-    parts.subject.textContent = member.subject || '';
-    parts.subject.hidden = !member.subject;
+    parts.subject.textContent = parts.enrichedSubject || member.subject || '';
+    parts.subject.hidden = !parts.subject.textContent;
     parts.status.textContent = statuses[member.status || 'pending'] || '상태 확인 필요';
   }
   for (const [id, parts] of row.publicCallRows) if (!active.has(id)) { parts.detail.remove(); row.publicCallRows.delete(id); }

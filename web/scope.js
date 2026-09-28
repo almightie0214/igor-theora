@@ -35,19 +35,20 @@ export function mountScope(shell, changed = () => {}) {
     if (!model || !target) return;
     const state = scopeTargetState(model.projection, target, model);
     const controls = element(compact ? 'span' : 'div', undefined, 'target-actions');
-    if (state.action === 'start') {
+    if (target.kind === 'project' && state.action !== 'none' && model.projection?.Pause?.Paused) {
+      controls.append(button('시작', () => model.resumeProject(), 'scopeResume', true));
+      if (state.action === 'stop') controls.append(button(state.Local?.State === 'running' ? '긴급정지' : '정지', () => model.stop(target), 'scopeStop'));
+    } else if (state.action === 'start') {
       controls.append(button('시작', () => model.start(target), 'scopeStart', true));
     } else if (state.action === 'stop') {
       controls.append(button('정지', () => model.stop(target), 'scopeStop'));
     }
     if (state.Through) controls.append(button('여기까지 실행', () => model.start(target, 'through_task'), 'scopeThrough'));
-    if (target.kind === 'project' && model.freshness === 'current') {
-      controls.append(button(model.projection?.Pause?.Paused ? '새 실행 허용' : '새 실행 일시정지', () => model.togglePause(), 'scopePause'));
-    }
+    for (const stop of controls.querySelectorAll('[data-scope-stop]')) stop.title = '진행 중인 작업을 중단하고 보존합니다. 다시 시작하려면 시작을 누르세요.';
     root.append(controls);
-    if (!compact && state.guidance) root.append(element('p', state.guidance, 'scope-guidance'));
+    if (!compact && state.action === 'none' && state.guidance) root.append(element('p', state.guidance, 'scope-guidance'));
     const ownsCommand = sameTarget(model.initiator, target) || (!model.initiator && target.kind === 'project' && model.command.state === 'pending');
-    if (ownsCommand && model.command.state !== 'idle') root.append(element(compact ? 'span' : 'p', commandStatus(model, '실행 제어를 저장했습니다.'), 'scope-command'));
+    if (ownsCommand && !['idle', 'accepted'].includes(model.command.state)) root.append(element(compact ? 'span' : 'p', commandStatus(model, '실행 제어를 저장했습니다.'), 'scope-command'));
     if (ownsCommand && model.command.retryable) {
       const retry = button('저장 결과 다시 확인', () => model.retry(), 'scopeRetry');
       retry.disabled = model.busy;

@@ -37,7 +37,7 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
   await evaluate('document.querySelector(".progress-log").scrollTop=500');await frame();
   const pinned=await evaluate(`(() => {const v=document.querySelector('.progress-log').getBoundingClientRect(),h=document.querySelector('.log-tool summary').getBoundingClientRect();return Math.abs(h.top-v.top-1);})()`);
   assert.ok(pinned<=1,`header must touch the inside of the top border: ${pinned}`);
-  assert.match(await evaluate('document.querySelector(".progress-section").textContent'),/Tool.*long\/path\//);
+  assert.match(await evaluate('document.querySelector(".progress-section").textContent'),/worker\/haru.*코드 조사/);
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".log-tool").open'),false);
   assert.equal(await evaluate('JSON.parse(sessionStorage.getItem([...Object.keys(sessionStorage)].find(k=>k.includes("sticky-test")))).follow'),true,'closing at bottom restores follow');

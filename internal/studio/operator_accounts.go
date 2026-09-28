@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 )
 
-// OperatorAccount omits grant, usage and raw provider identity. Workspace is an
+// OperatorAccount omits grant and raw provider identity; Usage is a cached, redacted view. Workspace is an
 // opaque verified principal/workspace binding, not a provider display name.
 type OperatorAccount struct {
+	Usage              *OperatorAccountUsage `json:",omitempty"`
 	ID                 AccountID
 	Revision           uint64
 	Name               string
@@ -98,6 +99,7 @@ func (s *Store) OperatorAccounts(ctx context.Context) (out []OperatorAccount, er
 			return e
 		}
 		defer rows.Close()
+		var snapshots []AccountSnapshot
 		for rows.Next() {
 			var raw []byte
 			var a AccountSnapshot
@@ -107,9 +109,23 @@ func (s *Store) OperatorAccounts(ctx context.Context) (out []OperatorAccount, er
 			if e = json.Unmarshal(raw, &a); e != nil {
 				return e
 			}
-			out = append(out, operatorAccount(a))
+			snapshots = append(snapshots, a)
 		}
-		return rows.Err()
+		if e = rows.Err(); e != nil {
+			return e
+		}
+		if e = rows.Close(); e != nil {
+			return e
+		}
+		for _, a := range snapshots {
+			item := operatorAccount(a)
+			item.Usage, e = storedOperatorUsage(ctx, tx, a)
+			if e != nil {
+				return e
+			}
+			out = append(out, item)
+		}
+		return nil
 	})
 	return
 }

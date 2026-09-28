@@ -1,3 +1,4 @@
+import { testUICleanupBrowser } from './test-ui-cleanup-browser.mjs';
 import { testMarkdownBrowser } from './test-markdown-browser.mjs';
 import { testLogLayoutBrowser } from './test-log-layout-browser.mjs';
 import { testLogPresentationBrowser } from './test-log-presentation-browser.mjs';
@@ -30,13 +31,13 @@ import { testPanelsBrowser } from './test-panels-browser.mjs';
 // go to the caller's task scratch directory, never into the source tree.
 assert.ok(process.env.BROWSER_PATH, 'Set BROWSER_PATH to Chromium/Edge');
 assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
-const sliceFlags = ['SHELL_BOOTSTRAP_ONLY','LOG_PRESENTATION_ONLY','LOG_LAYOUT_ONLY','TASK_LIST_ONLY','GRAPH_ONLY','WORKSPACE_ONLY','GOAL_AUTHORING_ONLY','SCOPE_UX_ONLY','RUN_READER_ONLY','RUN_DETAIL_ONLY','RUN_UI_ONLY','EXECUTION_UX_ONLY','ROLE_SETTINGS_ONLY','ACCOUNT_LOGIN_ONLY','ROTATION_SETTINGS_ONLY','GRAPH_VISUAL_ONLY'].filter(name => process.env[name]);
+const sliceFlags = ['RECOVERY_ONLY','UI_CLEANUP_ONLY','SHELL_BOOTSTRAP_ONLY','LOG_PRESENTATION_ONLY','LOG_LAYOUT_ONLY','TASK_LIST_ONLY','GRAPH_ONLY','WORKSPACE_ONLY','GOAL_AUTHORING_ONLY','SCOPE_UX_ONLY','RUN_READER_ONLY','RUN_DETAIL_ONLY','RUN_UI_ONLY','EXECUTION_UX_ONLY','ROLE_SETTINGS_ONLY','ACCOUNT_LOGIN_ONLY','ROTATION_SETTINGS_ONLY','GRAPH_VISUAL_ONLY'].filter(name => process.env[name]);
 assert.ok(sliceFlags.length <= 1, `Set only one focused browser selector: ${sliceFlags.join(', ')}`);
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
 const allowed = new Set(['recovery-store.js', 'display-preferences.js', 'panel-resize.js', 'panels.css', 'index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'task-list.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'projection-status.js', 'run-evidence.js', 'run-progress.js', 'run-overview.js', 'run-log-stream.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
-for (const asset of ['marked.js', 'MARKED-LICENSE.txt', 'log-text.js', 'log-presentation.js', 'goal-authoring.js', 'goal-authoring-model.js', 'goal-authoring.css', 'execution-settings.js', 'role-model-picker.js', 'development-session.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
+for (const asset of ['account-summary.js', 'task-problems.js', 'log-details.js', 'log-call-details.js', 'ui-controls.css', 'marked.js', 'MARKED-LICENSE.txt', 'log-text.js', 'log-presentation.js', 'goal-authoring.js', 'goal-authoring-model.js', 'goal-authoring.css', 'execution-settings.js', 'role-model-picker.js', 'development-session.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);
@@ -75,7 +76,7 @@ async function evaluate(expression) {
 }
 try {
   let port;
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     try { port = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; break; }
     catch { await new Promise(resolve => setTimeout(resolve, 100)); }
   }
@@ -95,7 +96,17 @@ try {
   });
   await command('Runtime.enable');
   await command('Page.enable');
-  if (process.env.SHELL_BOOTSTRAP_ONLY) {
+  if (process.env.RECOVERY_ONLY) {
+    await command('Page.navigate', {url:origin});
+    for(let i=0;i<100;i++){if(await evaluate('!!document.querySelector("[data-page]")'))break;await new Promise(r=>setTimeout(r,50));}
+    await testRecoveryBrowser(evaluate,command,scratch);
+    assert.deepEqual(errors,[]);
+  } else if (process.env.UI_CLEANUP_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testUICleanupBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors, []);
+  } else if (process.env.SHELL_BOOTSTRAP_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     assert.equal(await evaluate('document.querySelector("[aria-current=page]").dataset.page'), 'work');
@@ -312,6 +323,16 @@ try {
   }
   console.log('PASS: shell navigation, keyboard focus, detail retention, 320px layout, 10 theme contrasts, freshness, no dispatch/storage; 4 screenshots');
   }
+} catch (error) {
+  if (ws?.readyState === WebSocket.OPEN) {
+    try {
+      const image = await command('Page.captureScreenshot', { captureBeyondViewport: false });
+      await writeFile(path.join(scratch, 'failure.png'), Buffer.from(image.data, 'base64'));
+      await writeFile(path.join(scratch, 'failure.txt'), await evaluate('document.body.innerText'));
+      await writeFile(path.join(scratch, 'browser-errors.json'), JSON.stringify(errors, null, 2));
+    } catch { /* Preserve the original assertion when the browser is unavailable. */ }
+  }
+  throw error;
 } finally {
   if (ws?.readyState === WebSocket.OPEN) {
     await command('Browser.close').catch(() => {});

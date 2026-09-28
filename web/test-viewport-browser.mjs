@@ -169,7 +169,7 @@ export async function testViewportBrowser(evaluate, command, scratch) {
   await click('[data-graph-expand]');
   await click('[data-graph-close]');
   assert.equal(await evaluate('fullscreenRequests'), 0, 'native fullscreen is never requested');
-  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/execution/control/query", "/api/development/query"].includes(r))'), true);
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/execution/control/query", "/api/development/query", "/api/studio/accounts/query"].includes(r))'), true);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await testDetailVisibility(evaluate, command, wait);

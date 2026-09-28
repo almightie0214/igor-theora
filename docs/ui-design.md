@@ -32,11 +32,11 @@ Project / 업무 탐색
 
 목록과 Graph는 같은 Goal disclosure, 선택 Task와 owner projection을 사용한다. 보기 전환·검색·Task 열기·Goal 접기는 read-only이며 실행 preview나 승인을 요청하지 않는다. Task별 상세 탭과 로그 읽기 상태는 재진입할 때 복구한다. 좁은 viewport에서는 상세를 닫을 수 있는 반응형 영역으로 바꾸고 Goal·Task 탐색을 계속 제공한다.
 
-초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록 snapshot의 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수를 각각 표시한다. 진행 중 Task 수는 현재 Studio operation 수가 아니다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. 카드·상세의 현재 lifecycle도 같은 목록 snapshot을 사용하고 execution projection의 중단·복구 근거는 현재 lifecycle과 분리한다.
+초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록의 현재 Project Goal·전체 Task 수와 execution owner에서 확인한 실행 중·완료 Task 수를 표시한다. 실행 중/완료 표시는 현재 execution owner의 `Shape.Active`/`Shape.Completed`를 사용하며 Studio operation 개수나 과거 Run만으로 실행 중을 추측하지 않는다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. Task 행·카드의 실행 상태도 같은 execution owner shape를 사용하고, 상세 중단·복구 근거는 별도 execution projection에서 읽는다.
 
-프로젝트 연결과 새 Goal 입력은 상단 버튼에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
+프로젝트 연결은 sidebar 워크스페이스 카드 아래 버튼에서, 새 Goal 입력은 작업 toolbar에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
 
-화면 틀은 목업처럼 sidebar·topbar·content·footer로 분리하고 전체 문서 대신 content가 스크롤한다. 설정은 왼쪽 세부 메뉴와 한 개 content 열을 사용한다. 일반, 실행·예산, Provider 계정, Rotation 정책, 테마 중 선택한 패널만 표시하며 각 패널의 입력·pending 상태는 mount된 view가 유지한다. 일반 화면에 모든 편집 폼을 펼치거나 Project/전역 설정을 두 열로 나란히 배치하지 않는다. 역할 요약은 카드, 전역 계정은 표, Rotation 선택은 세 정책 카드로 표시한다.
+화면은 sidebar·topbar·content로 분리하고 하단 가로 footer를 두지 않는다. 프로젝트 연결은 sidebar의 워크스페이스 카드 아래에 둔다. 전체 문서 대신 각 content 영역이 스크롤한다. 설정은 왼쪽 세부 메뉴와 한 개 content 열을 사용한다. 일반, 역할별 모델, AI 계정, 계정 자동 선택, 테마 중 선택한 패널만 표시하며 각 패널의 입력·pending 상태는 mount된 view가 유지한다. 일반 화면에 모든 편집 폼을 펼치거나 Project/전역 설정을 두 열로 나란히 배치하지 않는다. 역할 요약은 카드, 전역 계정은 표, Rotation 선택은 세 정책 카드로 표시한다.
 
 아이콘은 직접 그리지 않고 무료 라이선스 asset을 사용한다. 현재 bundle은 Lucide이며 고정 source revision과 ISC/MIT 고지를 보존한다. 설정의 역할별 모델은 Crew의 등록 정보, 실행 기록 페이지는 선택 Goal의 Flow Run history를 명시적으로 조회한다. 표시용 예시 Agent나 실행 기록은 production에 삽입하지 않는다.
 
@@ -58,15 +58,15 @@ Goal 시작은 마지막 Task를 추정하지 않는다. Task `시작/재개`는
 
 `시작/재개`와 `여기까지 실행`은 `/api/execution/control/preview`의 target inventory, hold generation, scope/Graph revision과 digest를 `/api/execution/control/start`에 그대로 제출한다. 시작은 기존 membership을 제거하지 않는다. 요청 중에는 initiating target과 mode를 고정하고 compact mutation control을 잠근다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
 
-owner projection이 `stop`을 허용한 대상은 하나의 `중지`를 표시한다. self hold가 있으면 `시작/재개`, 상위 hold·stale·unknown·unauthorized·command pending이면 mutation을 숨기고 이유를 표시한다. Project admission pause는 별도 control이며 stop으로 재사용하지 않는다. `중지됨 · 이전 효과/usage 미확정`과 local 종료 확인 필요를 동시에 표시할 수 있다.
+owner projection이 `stop`을 허용한 대상은 `정지`를, 시작 가능한 대상은 `시작`을 표시한다. 상위 hold·stale·unknown·unauthorized·command pending에서는 기존 owner 허용 동작을 따른다. 일반 UI에는 별도의 admission pause 버튼을 두지 않는다. 기존 host pause가 남아 있으면 `시작`으로 현재 승인을 검증한 뒤 admission을 재개하며 실제 작업이 남은 동안의 정지는 유지한다. 응답 미확정과 확인이 필요한 오류는 숨기지 않는다.
 
 ## 4. Task 진행과 전체 작업 로그
 
-Task 상세는 `개요`와 `진척` 두 탭만 제공한다. `개요`는 Flow가 저장한 `Task.Description`을 안전한 GFM reader로 표시하고 실행 조회 실패와 독립적으로 읽을 수 있다. `진척`은 선택 Task의 현재 execution Graph ID와 revision에 맞는 Run만 모으되 그 Graph의 모든 round와 Node retry를 한 chronology에 유지한다. 선택 시 Task/current-Graph snapshot을 한 번 읽은 뒤 durable replay와 live stream을 같은 model에 적용한다. Execution metadata refresh는 scope fingerprint 변경만 새 snapshot으로 연결하며 로그 본문을 주기적으로 query하지 않는다.
+Task 상세는 `개요`와 `진척`을 기본으로 제공하고 현재 미해결 근거가 있을 때만 `문제 N` 탭을 추가한다. 정상적인 선행 대기와 과거 실패는 문제 수에 포함하지 않는다. 문제 해결로 탭이 사라져도 진척 DOM과 열린 출력·읽기 위치를 유지한다. `개요`는 Flow가 저장한 `Task.Description`을 안전한 GFM reader로 표시하고 실행 조회 실패와 독립적으로 읽을 수 있다. `진척`은 선택 Task의 현재 execution Graph ID와 revision에 맞는 Run만 모으되 그 Graph의 모든 round와 Node retry를 한 chronology에 유지한다. 선택 시 Task/current-Graph snapshot을 한 번 읽은 뒤 durable replay와 live stream을 같은 model에 적용한다. Execution metadata refresh는 scope fingerprint 변경만 새 snapshot으로 연결하며 로그 본문을 주기적으로 query하지 않는다.
 
 진척 로그에는 고정된 `구현`, `검증`, `검토`, `수정`, `통합` 단계와 round navigation을 두지 않는다. Current Graph의 모든 round와 retry는 exact Agent ID로 이름 붙인 접근 가능한 worker rail 안에서 Task 전체 chronology로 읽는다. Publisher는 rail header에 한 번만 표시하며 activity row마다 반복하지 않는다.
 
-로그는 owner의 실제 기록 시각과 global evidence sequence 순서를 보존한다. 같은 worker의 연속 읽기·검색은 첫 call부터 한 stable investigation bundle로 증분하고, worker 변경·메시지·수정·검사·다른 행동은 열린 bundle을 닫는다. 늦은 receipt는 원래 row의 상태만 갱신하며 failure/effect unknown 뒤 도착한 조사부터 새 bundle을 시작한다. Provider의 완전 검증 frame에서 Studio가 공개 action·bounded subject·summary를 만든 뒤 commit된 관찰만 EOF 전 표시한다. Browser는 raw arguments/output/error, 검색어, 명령 인자와 private JSON을 해석하지 않는다. Pending은 중립으로, failed·partial failure·effect unknown은 문구와 아이콘을 포함한 비색상 단서로 구별한다.
+로그는 owner의 실제 기록 시각과 global evidence sequence 순서를 보존한다. 같은 worker의 연속 읽기·검색은 첫 call부터 한 stable investigation bundle로 증분하고, worker 변경·메시지·수정·검사·다른 행동은 열린 bundle을 닫는다. 늦은 receipt는 원래 row의 상태만 갱신하며 failure/effect unknown 뒤 도착한 조사부터 새 bundle을 시작한다. Provider의 완전 검증 frame에서 Studio가 공개 action·bounded subject·summary를 만든 뒤 commit된 관찰만 EOF 전 표시한다. 공개 stream에서는 raw arguments/output/error나 private JSON을 추측하지 않는다. 사용자가 Tool 행을 펼친 때에만 기존 인증된 `/api/run/log/query`로 exact Run/Dispatch/Call 근거를 읽는다. 기록된 명령·검색어·수정 요청·종료 코드·출력·오류의 허용 필드만 안전한 text로 표시하고 일반적인 credential은 마스킹한다. 임의 private JSON fallback은 없으며 상세 기록이 없으면 그 사실을 명시한다. `source.read`는 현재 읽기 범위의 원본 호출과 연결한다. Pending은 중립으로, failed·partial failure·effect unknown은 문구와 아이콘을 포함한 비색상 단서로 구별한다.
 
 처음 열거나 사용자가 하단에 있을 때만 새 기록을 따라간다. 과거를 읽는 중에는 첫 visible record identity와 offset, 펼친 bundle, focused summary와 수동 scroll을 유지하고 unread action을 표시한다. 늦은 receipt와 activity가 rail 경계를 바꾸어도 같은 anchor를 복원한다. 완료 Task 재진입과 reconnect도 같은 model/DOM, expansion/focus와 1px reading anchor를 재사용한다. Task 전환은 이전 generation과 stream을 폐기해 늦은 event가 새 Task에 적용되지 않게 한다. 좁은 viewport에서는 시간/source 보조 열과 indentation을 줄이되 메시지 내용과 worker identity를 유지한다.
 
@@ -74,7 +74,7 @@ Task 상세는 `개요`와 `진척` 두 탭만 제공한다. `개요`는 Flow가
 
 Flow만 Goal·Task·Graph와 실행 범위 lifecycle을 변경하고 Studio만 Agent Run·공개 log를 기록한다. UI는 owner projection을 조합해 표시할 뿐 새 lifecycle, scheduler, log parser나 speaker-prefix schema를 소유하지 않는다. revision/identity가 어긋나거나 owner 일부가 실패하면 정상 빈 상태나 성공으로 해석하지 않는다.
 
-일반 Task reader는 실행 evidence 상세, protected resource, manifest/checkpoint/artifact binding/receipt 원문, NodeRun identifier, attempt/history filter, wake/resume toolbar와 raw JSON을 표시하지 않는다. 사용자 행동이 필요한 중단은 현재 owner, 원인과 다음 행동만 짧게 표시한다. 해당 backend query와 보존 자료는 삭제하지 않으며 기존 권한·정산·복구 계약도 바꾸지 않는다.
+일반 Task reader는 protected resource, manifest/checkpoint/artifact binding/receipt 원문, attempt/history filter, wake/resume toolbar와 임의 raw JSON을 표시하지 않는다. 펼친 Tool의 허용 상세 근거와 현재 `문제` 탭의 명시적 근거 위치는 예외다. 사용자 행동이 필요한 중단은 문제 탭에 현재 owner, 원인과 다음 행동을 모아 표시한다. 해당 backend query와 보존 자료는 삭제하지 않으며 기존 권한·정산·복구 계약도 바꾸지 않는다.
 
 #394는 Task Run과 내부 실행 모델의 변경 여부를 맡는다. 이 화면은 과거 Task run·Graph revision·semantic lineage·임의 retry history 탐색을 새로 제공하지 않는다.
 
@@ -92,7 +92,7 @@ Graph control은 선택한 Goal의 Graph row 상단에 축소, 확대, 100%, 전
 
 ## 7. Task 상세와 로그
 
-우측 상세 패널 상단에는 선택한 Task의 코드와 제목을 닫기 버튼과 함께 표시한다. Task 실행 control은 목록 행과 Graph 카드에 둔다. 그 아래 탭은 `개요`와 `진척` 두 개다. 패널 바깥 스크롤 없이 본문 또는 로그 viewport가 남은 높이 안에서 스크롤한다. 상태·선행·후속·내부 단계 설명을 탭 위에 반복하거나 실행 관리 panel을 다시 만들지 않는다.
+우측 상세 패널 상단에는 선택한 Task의 코드와 제목을 닫기 버튼과 함께 표시한다. Task 실행 control은 목록 행과 Graph 카드에 둔다. 그 아래 기본 탭은 `개요`와 `진척`이며, 현재 미해결 owner 근거가 있을 때만 `문제 N`을 추가한다. 패널 바깥 스크롤 없이 본문 또는 로그 viewport가 남은 높이 안에서 스크롤한다. 상태·선행·후속·내부 단계 설명을 탭 위에 반복하거나 실행 관리 panel을 다시 만들지 않는다.
 
 `개요`는 Flow가 저장한 해당 Task의 `Description` 원문과 줄바꿈을 보존해 읽기용으로 표시한다. 본문이 없으면 `등록된 설계서가 없습니다`로 표시하며 제목이나 실행 상태를 설계서로 대신하지 않는다. 실행 조회 실패가 개요 표시를 막지 않는다.
 
@@ -112,7 +112,7 @@ Studio는 기존 DB에도 독립 Lane 메시지 table과 trigger를 기동 trans
 mutation 허용·command 없음·admission 면책 문구는 표시하지 않는다.
 읽기 전용, 갱신 실패, 저장 충돌과 미확정 결과는 원인과 다음 행동을 본문에 유지한다.
 
-실행·예산에는 예산 정책과 저장 상태만 표시한다. 기술 진단과 개발 세션 영역, 과거 설정·승인 기록 조회 폼은 두지 않는다. 별도 진단 화면도 제공하지 않는다.
+실행·예산 설정 메뉴와 페이지는 제공하지 않는다. 내부 실행 예산·감독 정책은 그대로 유지하며 화면 조회나 연결이 정책을 새로 저장하지 않는다.
 새 목표 등록은 제목·설명·작업 내용·선행 작업 폼과 게시 전 구성 확인을 제공한다. A/B/C → D를 체크박스로 구성하고 서버 오류를 해당 입력에 표시한다. 등록과 실행 승인은 분리한다. 취소는 초안을 보관하고, 응답 미확정 시 같은 등록으로 결과를 확인하며 성공 전까지 다른 등록을 만들지 않는다. 서버 template과 authoring 명령의 계약은 [Goal 작성](bridge-and-goal-authoring.md#기존-task-직접-입력)을 따른다. JSON 가져오기는 프로젝트 연결의 개발 도구에만 남긴다.
 
 개발 세션과 실행 권한의 backend 계약은 유지하며 다음 권한 컴포넌트는 현재 운영 설정 화면에 연결하지 않는다. 독립 browser fixture에서 검증한다.
@@ -126,9 +126,9 @@ binding을 발급하며 브라우저는 해시·revision·승인 시각을 만�
 
 초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·취소와 토큰 예산, Studio의 operation evidence, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
-### 실행·예산
+### 화면에서 분리한 내부 실행 정책
 
-작업 단계의 시간 제한이나 동시 작업 수 입력·숫자형 작업 상한 projection은 제공하지 않는다. Budget 저장 충돌·미확정 결과를 처리하며 기존 자원 소비와 checkpoint를 초기화하지 않는다. 연결 timeout·30초 연속 무응답 감시·사용자 취소·lease·승인 만료는 유지한다. 토큰 기반 점검·추가 배분·복구는 [토큰 감독 계약](agent-run-budget.md#13-토큰-기반-진행-점검과-자동-예산-배분)을 따른다.
+실행·예산 설정 UI는 없으며 기존 자원 소비와 checkpoint를 초기화하지 않는다. 작업 단계의 시간 제한이나 동시 작업 수 입력·숫자형 작업 상한 projection도 제공하지 않는다. 연결 timeout·30초 연속 무응답 감시·사용자 취소·lease·승인 만료는 유지한다. 토큰 기반 점검·추가 배분·복구는 [토큰 감독 계약](agent-run-budget.md#13-토큰-기반-진행-점검과-자동-예산-배분)을 따른다.
 
 ### 설정 → 역할별 모델 — Project 에이전트 설정
 
