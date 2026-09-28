@@ -250,12 +250,8 @@ func runnerPlanContains(plan WorkAgentPlan, item WorkRequirement) bool {
 	if item.Work.Role == "" {
 		return true
 	}
-	for _, selection := range plan.Selections {
-		if selection.Goal == item.Request.Goal && selection.Node == item.Request.Node && selection.WorkDigest == item.Digest {
-			return true
-		}
-	}
-	return false
+	selection, ok := projectWorkAgentSelection(plan, item.Request)
+	return ok && selection.WorkDigest == item.Digest
 }
 
 func (r *ExecutionRunner) execute(q ExecutionRequest) {
