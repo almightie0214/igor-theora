@@ -4,6 +4,7 @@ type: refactor
 date: 2026-09-28
 deepened: 2026-09-28
 artifact_contract: ce-unified-plan/v1
+artifact_readiness: implementation-ready
 product_contract_source: github-issue
 execution: code
 ---
