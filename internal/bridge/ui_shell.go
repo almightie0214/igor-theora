@@ -10,6 +10,11 @@ import (
 // an operator session; API requests still pass the existing bearer/origin fence.
 func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 	assets := map[string]string{
+		"/account-summary.js":    "text/javascript; charset=utf-8",
+		"/task-problems.js":      "text/javascript; charset=utf-8",
+		"/log-details.js":        "text/javascript; charset=utf-8",
+		"/log-call-details.js":   "text/javascript; charset=utf-8",
+		"/ui-controls.css":       "text/css; charset=utf-8",
 		"/execution-settings.js": "text/javascript; charset=utf-8",
 		"/role-model-picker.js":  "text/javascript; charset=utf-8",
 		"/settings-summaries.js": "text/javascript; charset=utf-8",

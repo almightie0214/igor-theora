@@ -21,8 +21,12 @@ func TestLocalAPIAllEmbeddedBrowserModulesAreServed(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:1456/"+entry.Name(), nil))
-		if w.Code != http.StatusOK || w.Body.Len() == 0 {
-			t.Errorf("browser dependency %s: status %d", entry.Name(), w.Code)
+		media := "text/javascript"
+		if strings.HasSuffix(entry.Name(), ".css") {
+			media = "text/css"
+		}
+		if w.Code != http.StatusOK || w.Body.Len() == 0 || !strings.HasPrefix(w.Header().Get("Content-Type"), media) {
+			t.Errorf("browser dependency %s: status %d content-type %q", entry.Name(), w.Code, w.Header().Get("Content-Type"))
 		}
 	}
 }
