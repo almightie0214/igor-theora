@@ -108,8 +108,8 @@ Clean integration과 단순 head 전진은 Flow의 정상 경로다. Integration
 
 Flow는 공통 stop의 원 Run·result digest·Task intent를 보존하고 Maestro에 조회한다.
 승인된 Conductor 실행 정책의 `InvestigateStops`가 있을 때 일반 조사 Node를 같은 Task에
-등록한다. 원 업무의 성공은 조사의 prerequisite가 아니다. 조사도 일반 capacity와 같은
-상위 실행 budget을 사용하며, `source.read`는 Crew가 허용한 경우에만 조사 Run에 공급된
+등록한다. 원 업무의 성공은 조사의 prerequisite가 아니다. 조사도 일반 작업과 같은
+상위 실행 budget과 exact resource/effect fence를 사용하며, `source.read`는 Crew가 허용한 경우에만 조사 Run에 공급된
 고정 입력·Tool 원문을 읽는다. 다른 Agent의 private Lane과 원 workspace 쓰기는 제공하지 않는다.
 
 계획은 accepted repair_proposal Artifact로 보존한다. Maestro는 원 source·분석 Run에

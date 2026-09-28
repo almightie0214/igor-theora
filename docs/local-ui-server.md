@@ -9,7 +9,7 @@ Maestro가 실제 개발 세션을 감시하는 정식 기동은
 사용자 요청으로 로컬 개발에서는 다음 명시적 실행 모드를 제공한다.
 
 ```powershell
-theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.json> --capacity 3 --port 4173 --local-no-auth
+theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.json> --port 4173 --local-no-auth
 ```
 
 이 모드는 bearer, 비공개 pipe, 브라우저별 로그인 없이 동작한다. `POST /api/local-session`이 비밀 없이 Project와 `local-bypass` 상태만 반환하고 UI가 자동으로 프로젝트를 조회하므로 새 브라우저·새 탭·새로고침에서도 다시 인증할 필요가 없다. 연결 버튼은 프로젝트 일반 설정으로 이동한다. 별도 cookie/localStorage/sessionStorage는 사용하지 않는다.
@@ -41,7 +41,7 @@ launcher는 설정이 없을 때만 setup을 호출한다. setup은 direct born 
 
 일반 프로젝트 실행을 fresh data directory에서 처음 열어 현재 Project의 Crew revision이 없으면 Crew owner가 target `GitRepository`가 아닌 별도의 `RoleContractRepository`에서 production Role 계약을 읽고, 현재 기본 Agent/Tool authority와 함께 revision 1로 멱등 초기화한다. tracked launcher가 생성한 설정에서 이 repository는 Theora checkout이다. provider·account·model·effort·tier나 Role route는 만들지 않으며 사용자가 인증된 catalog에서 역할별로 선택한다. 기존 Crew revision·route·receipt가 있으면 계약 파일을 다시 읽거나 초기화하지 않고 그대로 보존한다.
 
-일반 등록된 Task의 구현·수정·리뷰에는 [토큰 감독과 자동 배분](agent-run-budget.md)이 연결된다. 새 업무는 Crew에 등록한 `budget-conductor`의 계약과 역할 모델 설정이 필요하다. 감독은 최초 필요량과 배정 초과 뒤 잔여량을 평가하고 Flow가 배정 원장을 기록한다. 실행 범위 승인 아래 정상 평가·교정마다 추가 승인을 요청하지 않으며, 별도로 설정한 자원 상한과 계정 quota는 계속 적용한다.
+일반 등록된 Task의 구현·수정·리뷰에는 [토큰 감독과 자동 배분](agent-run-budget.md)이 연결된다. 새 업무는 Crew에 등록한 `budget-conductor`의 계약과 역할 모델 설정이 필요하고 Flow가 해당 프로필을 배정한다. 감독은 최초 필요량과 배정 초과 뒤 잔여량을 평가하고 Flow가 배정 원장을 기록한다. 실행 범위 승인 아래 정상 평가·교정마다 추가 승인을 요청하지 않으며, 명시적 예산과 실제 계정 quota는 계속 적용한다.
 
 - `GitRepository`: physical source checkout. 연결된 Git worktree가 아닌 원본 checkout을 사용한다.
 - `RoleContractRepository`: fresh Crew에 사용할 Theora production Role 계약의 절대 경로. target repository와 분리하며 target에 `roles/`가 없어도 된다.
@@ -52,7 +52,7 @@ launcher는 설정이 없을 때만 setup을 호출한다. setup은 direct born 
 
 일반 target은 `roles/` 없이도 bootstrap과 Crew 설정까지 진행할 수 있다. 다만 현재 개발 실행의 mandatory structural gate는 target checkout의 `cmd/structurecheck`를 build하므로, 이 명령이 없는 target은 구현·수정·리뷰 파이프라인을 완료할 수 없다.
 
-Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 설정에 반복 작성하지 않는다. 새 Task의 설명은 일반 입력 폼에서 받고, 역할의 Agent와 현재 모델은 Crew에서 읽는다. 같은 Role의 여러 Agent가 있으면 신규 배정은 Crew의 identity 정렬 순서로 선택하며 기존 업무의 배정은 유지한다. 같은 source/root의 독립 Task는 Studio가 계획하고 Flow가 예약한 별도 Task 영역에서 병렬 구현한다. 실제 Git/process 공유 효과는 각 실행 구간에만 예약하고 target 후보 검사·독립 리뷰·통합은 순차 진행한다. 세부 수명과 미정산 경계는 [운영 개발 세션](development-session.md)을 따른다.
+Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 설정에 반복 작성하지 않는다. 새 Task의 설명은 일반 입력 폼에서 받고, Flow는 Crew 명부의 Role·output·Skill·Tool facts에서 Agent를 선택하며 현재 모델 경로는 Studio가 resolve한다. 같은 Role의 여러 Agent가 의미상 구별되지 않으면 stable identity 순서를 쓰고 기존 업무의 배정은 유지한다. 같은 source/root의 독립 Task는 Studio가 계획하고 Flow가 예약한 별도 Task 영역에서 병렬 구현한다. 실제 Git/process 공유 효과는 각 실행 구간에만 보호하고 target 후보 검사·독립 리뷰·통합은 순차 진행한다. 세부 수명과 미정산 경계는 [운영 개발 세션](development-session.md)을 따른다.
 
 작업 공간 → 실행 관리에서 실행 상태와 실제 후보의 경로·허용 동작을 확인하고 필요한 권한을 승인한다. 설정 화면에 개발용 JSON 편집기를 다시 추가하지 않는다. 새 Goal의 통합 대상은 host의 pin에서 지정되며 Task 내용이나 HTTP 요청의 경로를 신뢰하지 않는다. 기존 미지정 Graph나 이전 실행의 설정을 자동 보정하지 않는다.
 
@@ -62,10 +62,10 @@ Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 
 go build -o <private-runtime>/theora-ui.exe ./cmd/theora-ui
 ./scripts/start-local-ui.ps1 -Binary <private-runtime>/theora-ui.exe `
   -DataDirectory <existing-data-directory> -APIConfig <trusted-api-config.json> `
-  -Capacity <existing-runtime-capacity> -StateFile <host-state.json>
+  -StateFile <host-state.json>
 ```
 
-PowerShell 7/Windows용 launcher다. `APIConfig`는 `bridge.LocalAPIConfig` JSON이며 Project, Principal, AuthorityRevision, Mutations, Administrator, CrewCeiling과 ProjectCeiling을 host가 고정한다. 비밀은 포함하지 않는다. 새 세션의 설정은 기존 실행 승인이나 계정 권한을 자동 확대하지 않으며 현재 운영자가 승인한 설정을 사용한다. Capacity는 기존 Flow runtime과 일치하는 명시적 값이어야 한다. 같은 data directory를 다른 Bridge/UI/개발 process에서 동시에 열 수 없으며 기존 lease가 있으면 시작을 거부한다.
+PowerShell 7/Windows용 launcher다. `APIConfig`는 `bridge.LocalAPIConfig` JSON이며 Project, Principal, AuthorityRevision, Mutations, Administrator, CrewCeiling과 ProjectCeiling을 host가 고정한다. 비밀은 포함하지 않는다. 새 세션의 설정은 기존 실행 승인이나 계정 권한을 자동 확대하지 않으며 현재 운영자가 승인한 설정을 사용한다. 숫자형 작업 수 설정은 받지 않는다. 같은 data directory를 다른 Bridge/UI/개발 process에서 동시에 열 수 없으며 기존 lease가 있으면 시작을 거부한다.
 
 ## 비공개 인증 전달
 

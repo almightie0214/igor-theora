@@ -331,7 +331,7 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 
 일반 프로젝트 실행(`LocalAPIConfig.Development`)은 구현·수정·독립 리뷰의 admission에 `AgentBinding.Budget.Allocation`과 `BudgetConductor`를 연결한다. 신뢰된 프로젝트 실행 설정과 Flow 실행 범위 승인 아래 최초 추산·배정 초과 평가·잔여량 자동 배분을 수행하며, 정책 reference는 `project-execution:<project>`로 고정한다. 배정 계정은 Studio가 인증된 업무 출처에서 정하므로 서로 다른 Task/단계의 소비를 합치지 않는다. Prepare·Gate·Publish의 기계적 실행에는 감독 모델을 호출하지 않는다.
 
-새 업무 admission에서만 고정된 Crew 설정의 `budget-conductor` Agent·Role·명시적 route를 resolve하고 Tool 없는 snapshot을 봉인한다. 감독 설정이 없으면 워커를 호출하지 않으며, 감독 없이 조용히 실행하지 않는다. 기존 업무의 재개·수정·복구는 이전 admission의 감독 snapshot과 배정 정책을 보존한다. 현재 감독 Agent가 제거되거나 변경돼도 frontier 구성에서 기존 업무를 차단하지 않으며, 새로운 Reviewer 업무에는 새 감독 설정이 필요하다. 정책·감독 snapshot은 immutable admission에, 실제 배정은 Flow의 append-only 원장에 남는다. 별도 host의 개별 binding은 명시적 감독 설정을 사용한다. 소프트 배정량은 현행 strict token/cost admission 제한을 해제하거나 Codex의 원격 상한으로 전송하지 않는다.
+새 업무 admission에서만 Flow가 고정된 Crew 명부의 `budget-conductor` Agent·Role을 선택하고 Studio가 그 프로필의 명시적 route와 Tool 없는 snapshot을 봉인한다. 감독 설정이 없으면 워커를 호출하지 않으며, 감독 없이 조용히 실행하지 않는다. 기존 업무의 재개·수정·복구는 이전 admission의 감독 snapshot과 배정 정책을 보존한다. 현재 감독 Agent가 제거되거나 변경돼도 frontier 구성에서 기존 업무를 차단하지 않으며, 새로운 Reviewer 업무에는 새 감독 설정이 필요하다. 정책·감독 snapshot은 immutable admission에, 실제 배정은 Flow의 append-only 원장에 남는다. 별도 host의 개별 binding은 명시적 감독 설정을 사용한다. 소프트 배정량은 현행 strict token/cost admission 제한을 해제하거나 Codex의 원격 상한으로 전송하지 않는다.
 
 ### 예산과 점검 단위
 

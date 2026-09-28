@@ -64,7 +64,7 @@ joins all attempts before shutting down Store/DB.
 {"RequestID":"login-1","Action":"begin","Account":"ACCOUNT_ID","Revision":1}
 {"RequestID":"status-1","Action":"status","Attempt":"ATTEMPT_ID"}
 {"RequestID":"list-1","Action":"list"}
-{"RequestID":"capacity-1","Action":"configure","Account":"ACCOUNT_ID","Revision":2,"Concurrency":2,"Priority":0}
+{"RequestID":"priority-1","Action":"configure","Account":"ACCOUNT_ID","Revision":2,"Priority":0}
 {"RequestID":"observe-1","Action":"observe","Account":"ACCOUNT_ID"}
 ```
 
@@ -92,7 +92,7 @@ returned by account listing. Observation outputs include safe opaque binding IDs
 the pair is bounded in time and stored atomically. Source, time, profile, provider,
 auth, endpoint, principal, account, generation, credential and configuration
 revision are retained. A rotation/configuration/disable race rejects the entire
-pair. Quota is an observation only: it cannot release Flow holds or mint capacity.
+pair. Quota is an observation only: it cannot settle an operation or mint execution authority.
 
 Model aliases have empty Snapshot. Explicit context window, max window, effective
 input percentage, auto-compaction threshold, default effort/tier, tool mode and
@@ -193,12 +193,12 @@ If appended, settled Tool history exceeds either the model estimate or the 4 MiB
 encoded-wire bound, Studio atomically stores a new parked ContextView containing the exact attempted common request, encoded
 digest/measurement, previous view and a ContextRejection no-send receipt. It does
 not create another HTTP intent or increment invocation consumption. The pending
-Flow settlement is recorded in the lifetime budget before releasing the Store
-transaction. CodexExecutor then settles only that recorded reservation.
+Studio operation is recorded in the lifetime budget before releasing the Store
+transaction. CodexExecutor then settles only that recorded no-send evidence.
 
 On encoder-size rejection the pure encoder returns the computed body and digests
 alongside its capacity error for rejection evidence only. The executor never sends
-those oversized bytes: it still performs Store route/grant/reservation/context
+those oversized bytes: it still performs Store route/grant/operation/context
 checks and records the no-send receipt. The 4 MiB wire bound remains unchanged.
 A bare capacity error without this actual encoding result is not sufficient.
 
@@ -232,12 +232,12 @@ An account-local refresh_unknown during initial approved-pool enumeration now
 excludes that member while retaining its durable claim. Other healthy approved
 members may be selected in either pool order. A fixed unavailable account remains
 unavailable; storage and genuine route/authority errors are not swallowed. Shared
-Flow group capacity remains the final selection gate.
+Current Studio auth/catalog/quota evidence and the Flow claim guard remain the final selection gates.
 
 ## T38 consumption and remaining human evidence
 
-Prepare candidate grants before `SelectCall`. Configure capacity
-before observing; configure the same group capacity in Flow via its own commands.
+Prepare candidate grants before `SelectCall`. Observe current provider quota and
+catalog before selection; do not create a matching Flow call-capacity command.
 Publish the explicit Crew route with the collected account catalogs. Then use
 `SelectCall` → `ComposeCodexRequest` → `ComposeInvocationContext` (require ready)
 before `ExecutePreparedRun`. The bootstrap selection must use the loop's deterministic
@@ -270,5 +270,5 @@ credential persistence operation. These two touched functions exceed the soft
 budget. No new production exception is requested.
 
 The added pool regression (66 logical lines; nested scenario 62) keeps one
-continuous two-order selection/reopen/fixed-account/shared-capacity scenario.
+continuous two-order selection/reopen/fixed-account/shared-quota scenario.
 It crosses only the test soft target; the hard function budgets remain satisfied.

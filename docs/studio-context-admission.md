@@ -54,7 +54,7 @@ committed dispatch replays the exact stored request without recomposition. Respo
 consumption and final submission sealing reject a stale accepted-state revision,
 Paging generation or Context head; the received bytes remain evidence and no Tool
 effect is replayed. Unknown effects remain parked and retain their source/receipt
-identities. Context decisions do not release Flow holds or change lifecycle owners.
+identities. Context decisions do not release Flow resource/effect fences or change lifecycle owners.
 Step-zero preparation retains its inherited work checkpoint.
 
 Every new first or follow-up Model Invocation may add a Studio-owned retrieval

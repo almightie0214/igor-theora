@@ -10,7 +10,7 @@
 
 Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, browser storage, 일반 설정 파일에 넣지 않는다. 브라우저 연결은 bearer를 메모리에만 보유해야 한다. UI shell과 그 전달 경로는 후속 composition에서 연결하며, 현재 CLI에 bearer를 stdout으로 출력하는 모드는 추가하지 않았다.
 
-`Close()` 또는 context cancellation은 listener를 닫고 in-flight request를 join한 뒤 owner store와 data lease를 닫는다. 재시작마다 새 bearer가 필요하다. 서버 종료는 기존 Run의 success/cancel/예약 회수 evidence가 아니다.
+`Close()` 또는 context cancellation은 listener를 닫고 in-flight request를 join한 뒤 owner store와 data lease를 닫는다. 재시작마다 새 bearer가 필요하다. 서버 종료는 기존 Run의 success/cancel이나 effect 정산 evidence가 아니다.
 
 ## HTTP 계약
 
@@ -64,8 +64,9 @@ Studio approval의 `Approver`와 `PolicyRevision`은 서버 발급 preview의 ex
 ## 보존 경계와 검증
 
 - Flow가 Graph/lifecycle, scope/policy/pause/scoped hold와 claim fence를 소유한다. API에는 Node/Run/PID control, claim, settle, 강제 success, unknown effect 해제나 Git 명령이 없다.
+- Start는 실행 의도를 commit하고 Flow runner를 깨운다. HTTP 응답 종료나 Bridge session 수명은 이미 시작한 작업의 취소 조건이 아니다.
 - Scope HTTP payload에 `Resources`를 받지 않는다. Preview/approval은 resource-free owner boundary를 사용한다. Production executor resource binding/dispatch를 이 API가 제공한다고 해석하지 않는다.
 - Profile 승인은 exact owner receipt이며 기존 Run manifest를 rewrite하지 않는다. Pause/resume도 owner 승인·budget·park·effect gate를 우회하지 않는다.
 - Credential/account 운영 transport는 기존 `OperatorCommands`와 후속 account UI 작업의 경계이며 이 route 표에 노출하지 않는다.
 
-Focused regression: `go test ./internal/bridge -run TestLocalAPI -count=1`. 실제 loopback HTTP, session 종료/재시작, 권한 거부, publish 중복, scope stale, ceiling, pause/resume/reopen, Crew receipt, profile 승인/회수, rotation CAS를 확인한다. UI/browser acceptance와 event cursor는 후속 작업이다.
+Focused regression: `go test ./internal/bridge -run TestLocalAPI -count=1`. 실제 loopback HTTP, session 종료/재시작, 권한 거부, publish 중복, scope stale, budget ceiling, pause/resume/reopen, Crew receipt, profile 승인/회수, rotation CAS를 확인한다. UI/browser acceptance와 event cursor는 후속 작업이다.

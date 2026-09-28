@@ -4,7 +4,7 @@ Studio의 `AgentExecutor.ExecuteCodex`는 admitted NodeRun을 기존 HTTP·nativ
 
 ## Public boundary
 
-- `NewAgentExecutor(store, reservationPort)`와 `ExecuteCodex(ctx, LoopCommand, httpExecutor)`에 trusted composition이 Flow 예약·현재 claim·Tool 권한을 제공한다.
+- `NewAgentExecutor(store, ExecutionAuthority)`와 `ExecuteCodex(ctx, LoopCommand, httpExecutor)`에 trusted composition이 Flow의 exact 배정·현재 claim guard와 Tool 권한을 제공한다. Provider 호출 lifecycle은 Studio operation journal이 소유한다.
 - 원 manifest·Crew·workspace와 context를 복원하고, 새 invocation은 현재 선택·예산·encoded context admission을 거친다. 과거 완료 결과를 읽는 것은 새 Tool 실행권 발급과 다르다.
 - native Tool call의 원 invocation/call identity를 보존한다. 새 효과 직전에 현재 권한과 해당 resource를 검사하며, `resource_protected` 거절은 충돌 없는 Tool을 선택하도록 다음 context에 전달한다.
 - `LoopOutput`은 고정 Role 계약을 따른다. implementation/revised artifact의 모델 제출 뒤 실제 reference는 비모델 finalization owner가 발급한다. 모델 제출이 Flow Artifact 수락을 대신하지 않는다.
@@ -27,6 +27,10 @@ Unknown HTTP/Tool effect는 성공으로 바꾸지 않는다. 미완결 model-on
 성공한 workspace Tool의 새로운 whitespace-normalized material을 보수적으로 진전으로 인정한다. 이름/receipt identity 변화, 같은 결과, 실패, whitespace-only 변경 및 `source.read`로 기존 원본을 잘라 읽는 행동만으로는 갱신하지 않는다. `Truncated` 결과는 전체 material의 정규화된 새로움을 증명할 수 없어 갱신 근거에서 제외한다. 특히 leading whitespace가 byte prefix의 절단 위치를 바꾸어도 진전으로 세지 않는다. 이는 의미적 작업 완료 증명이 아니며 동일 내용의 새 파일이나 출력 한도를 넘는 유효 변경도 진전으로 인정하지 않을 수 있다. Artifact/review finding 등 아직 연결되지 않은 신호는 추측하지 않는다.
 
 진전 구간은 generation을 자동 증가시킨다. 진전이 감지되지 않은 구간은 `correct` action과 자연어 `Guidance`를 checkpoint에 저장한다. Agent loop는 최신 Tool 결과 뒤에 같은 문구를 user-role 메시지로 추가해 다음 모델 요청에 전달한다. 문구는 관찰의 한계를 밝히고, 최신 결과와 남은 작업을 검토해 불필요한 반복이면 다른 source·검증·가설을 시도하되 유효한 작업은 계속하도록 안내한다. instructions나 Tool 권한은 변경하지 않는다.
+
+방향 정보는 sparse advisory다. 초기 접근에는 run-fenced `OwnerBriefingEnvelope`를 한 번 구성하고,
+진행 중에는 위 material correction 경계에서만 다음 invocation에 `Guidance`를 붙인다. 매 ToolCall마다
+판단기를 호출하지 않으며 briefing/guidance는 Agent·Tool·권한·업무 결과를 선택하거나 정산할 수 없다.
 
 실패한 Tool 결과도 최초 signature는 새 근거로 기록한다. 완전한 결과의 Tool 대상과 정규화한 실패 내용을 고정 크기 digest로 비교하고, 최근 16개 signature와 bounded 표시만 checkpoint에 보존한다. Truncated 결과는 같은 실패라고 단정하지 않는다. 같은 signature가 다시 나오면 중간 patch나 step 증가는 그 실패의 해소 근거가 아니며 `failure_correction` event를 공개 로그에 남긴다. 그 교정 뒤에도 같은 signature가 반복되면 횟수 기반 terminal로 끝내지 않고 즉시 `execution_investigation_required`로 기존 Flow Investigation·Maestro Conductor 경로에 연결한다. 원 Run의 checkpoint·누적 budget·effect는 기존 owner 정본에 남는다.
 

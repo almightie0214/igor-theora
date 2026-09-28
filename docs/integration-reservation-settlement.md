@@ -19,7 +19,7 @@ Flow는 호출자가 주장한 safety boolean 대신 같은 transaction 안에�
 Active Run은 먼저 stop/settle해야 한다. 미정산 intent, target effect key 또는 scope 없는 unknown은
 `TargetQuarantined=true`, `Released=false`를 반환해 기존 target 예약을 보존한다.
 Scope가 확인되는 다른 resource의 unknown은 exact Run/resource를 `Quarantined`에 기록하고
-그 lease와 provider slot을 삭제하지 않는다. Target scheduling 예약만 해제하여 독립 Task가
+그 lease와 Studio operation evidence를 삭제하지 않는다. Target scheduling 예약만 해제하여 독립 Task가
 동일 target에서 전진할 수 있다. Resource alias와 모든 write의 선언은 기존
 `ExecutionResources`의 trusted adapter 계약을 따른다.
 

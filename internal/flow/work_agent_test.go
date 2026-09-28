@@ -61,14 +61,37 @@ func TestProjectWorkAgentDeterministicSelectionAndAdviceValidation(t *testing.T)
 			t.Fatal(plan, err)
 		}
 	})
-	t.Run("unknown-advice", func(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		judge WorkAgentJudge
+	}{
+		{"unknown-advice", func(context.Context, WorkRequirement, []WorkAgentCandidate) (string, error) { return "missing", nil }},
+		{"unavailable-advice", func(context.Context, WorkRequirement, []WorkAgentCandidate) (string, error) {
+			return "", errors.New("judge unavailable")
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, owner, command, _ := workAgentReviewFixture(t)
+			project := ProjectKey(command.Project)
+			registry := flowWorkRegistryFixture(t, owner, command.Project)
+			plan, err := r.PlanProjectWorkAgents(t.Context(), project, registry, test.judge)
+			if err != nil || len(plan.Selections) != 1 || plan.Selections[0].Agent != "distinct" {
+				t.Fatal("advice changed deterministic selection", plan, err)
+			}
+			assertNoWorkAgentClaim(t, r, project)
+		})
+	}
+	t.Run("cancelled-advice", func(t *testing.T) {
 		r, owner, command, _ := workAgentReviewFixture(t)
-		project := ProjectKey(command.Project)
-		registry := flowWorkRegistryFixture(t, owner, command.Project)
-		if _, err := r.PlanProjectWorkAgents(t.Context(), project, registry, func(context.Context, WorkRequirement, []WorkAgentCandidate) (string, error) { return "missing", nil }); !errors.Is(err, ErrInvalidResult) {
-			t.Fatal(err)
+		ctx, cancel := context.WithCancel(t.Context())
+		_, err := r.PlanProjectWorkAgents(ctx, ProjectKey(command.Project), flowWorkRegistryFixture(t, owner, command.Project), func(context.Context, WorkRequirement, []WorkAgentCandidate) (string, error) {
+			cancel()
+			return "", context.Canceled
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal("cancellation fell back to a new assignment", err)
 		}
-		assertNoWorkAgentClaim(t, r, project)
+		assertNoWorkAgentClaim(t, r, ProjectKey(command.Project))
 	})
 }
 

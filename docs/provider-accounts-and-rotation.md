@@ -8,34 +8,32 @@
 
 하나의 provider에 여러 승인된 계정을 등록하고 실제 모델·capability에 접근 가능한 계정을 선택한다. 정상 호출 사이의 부하 분산과 실패한 요청의 안전한 재시도는 다른 결정이다. Multi-account는 sub-agent 증원이 아니며 B7 이후로 미루지 않는다.
 
-이 문서는 [Agent와 Studio Runtime](agents-and-runtime.md)의 route/manifest와 [Flow 호출 자원 계약](graph-execution.md#호출-route와-자원-예약)을 구체화한다. 화면은 [UI 설계](ui-design.md), 승인된 시각·동작 기준은 [v2 목업](mockups/README.md)을 따른다.
+이 문서는 [Agent와 Studio Runtime](agents-and-runtime.md)의 route/manifest와 [Studio 호출 경계](graph-execution.md#studio-호출-route와-operation-evidence)를 구체화한다. 화면은 [UI 설계](ui-design.md), 승인된 시각·동작 기준은 [v2 목업](mockups/README.md)을 따른다.
 
 ## 1. 소유권과 설정 범위
 
 | 정본 | Owner |
 | --- | --- |
 | Agent/Role의 capability·권한·Profile과 Project별 역할 모델 선호의 revision | Crew |
-| Provider/model catalog, 전역 account registry, credential reference, rotation policy와 route resolution·상태 evidence | Studio |
-| Execution budget, retry/replay 결정, 공유 capacity/resource lease와 예약·해제 receipt | Flow |
+| Provider/model catalog, 전역 account registry, credential reference, rotation policy와 route resolution·호출 evidence | Studio |
+| Execution budget, retry/replay 결정, NodeRun claim과 mutable workspace/ref resource lease | Flow |
 | 설정 편집·검증 요청·승인 전달과 read projection | Bridge |
 
-역할별 provider/model은 실제 route의 선호·제약이다. Crew가 provider HTTP를 실행하거나 실제 account의 가용성을 authoritative하게 저장하지 않는다. Studio는 Crew의 설정과 Project policy, model 접근 권한, data-transfer policy와 예산 안에서 resolve한다. Flow는 opaque resource identity로 자원을 예약하며 credential이나 provider wire를 알 필요가 없다.
+역할별 provider/model은 실제 route의 선호·제약이다. Crew가 provider HTTP를 실행하거나 실제 account의 가용성을 authoritative하게 저장하지 않는다. Studio는 Crew의 설정과 Project policy, model 접근 권한, data-transfer policy와 예산 안에서 resolve하고 호출 intent·response·usage를 보존한다. Flow는 provider wire나 credential을 다루지 않는다.
 
-새 execution manager, 계정별 Task scheduler 또는 UI 전용 capacity counter를 만들지 않는다. Project가 달라도 같은 account/quota identity는 Flow의 하나의 전역 capacity 정본을 공유한다.
+새 execution manager, 계정별 Task scheduler 또는 UI 전용 capacity counter를 만들지 않는다. 실제 provider quota/rate limit은 Studio의 계정 관측이며 내부 작업 수 상한으로 변환하지 않는다.
 
 ## 2. Account와 quota identity
 
-Account는 stable opaque ID, provider, 표시 이름, 활성 여부, 인증 상태, model/capability 접근 범위, priority, credential reference/revision을 가진다. 계정별 운영 동시성 상한과 공유 quota group을 명시한다.
+Account는 stable opaque ID, provider, 표시 이름, 활성 여부, 인증 상태, model/capability 접근 범위, priority, credential reference/revision과 provider가 보고한 quota identity를 가진다.
 
 Account ID, credential ID와 quota identity는 서로 다르다. 여러 키·alias가 같은 조직/workspace/model 등의 제한을 공유하는 경우 동일한 canonical resource key에 연결한다. Project 이름이나 API key 개수가 늘었다고 독립 quota가 생긴 것으로 해석하지 않는다. 실제 제한 단위는 adapter의 검증된 설정과 provider evidence로 식별한다.
 
-필요한 provider/group/account/model capacity 차원은 Flow가 함께 검사·예약한다. 일부만 획득한 채 나머지를 기다리지 않는다. 실제 원격 제한을 확인할 수 없으면 UI에 `미보고`와 이유를 표시한다. 0, 무제한 또는 추정 잔여량으로 표시하지 않는다.
-
-운영 동시성 상한, RPM/TPM, 원격 지출 한도와 사용자/NodeRun 예산을 구분한다. 관측한 remote quota에는 source, 관측 시각, 제한 scope와 reset/Retry-After를 남긴다. 오래된 관측을 최신 capacity 증명으로 사용하지 않는다.
+Studio는 실제 provider/group/account/model 관측을 호출 직전에 검사한다. 실제 원격 제한을 확인할 수 없으면 UI에 `미보고`와 이유를 표시하고 로컬 숫자로 추정하지 않는다. RPM/TPM, 원격 지출 한도와 사용자/NodeRun 예산을 구분하며 관측한 remote quota에는 source, 관측 시각, 제한 scope와 reset/Retry-After를 남긴다.
 
 ## 3. 역할별 모델 배정
 
-설정 → 역할별 모델에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model, 추론 수준과 속도를 직접 변경한다. 지원되는 조합은 검증 후 저장한다. 역할의 저장 계약에는 고정 계정·허용 계정 목록·계정별 catalog reference가 없다. 매 호출마다 전역 로그인 계정 중 모델·추론·속도·capability와 현재 인증·quota·용량 조건을 만족하는 후보를 Studio가 선택하고 전역 로테이션 정책을 적용한다. 프로젝트별 계정 연결도 없다.
+설정 → 역할별 모델에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model, 추론 수준과 속도를 직접 변경한다. 지원되는 조합은 검증 후 저장한다. 역할의 저장 계약에는 고정 계정·허용 계정 목록·계정별 catalog reference가 없다. 매 호출마다 전역 로그인 계정 중 모델·추론·속도·capability와 현재 인증·quota 조건을 만족하는 후보를 Studio가 선택하고 전역 로테이션 정책을 적용한다. 프로젝트별 계정 연결도 없다.
 
 잘못된 model ID, capability 불충족, 접근 권한 없음과 비활성 계정을 검증 가능한 오류로 표시한다. 확인되지 않은 모델을 지원한다고 표시하지 않는다. Mock의 모델 이름은 예시이며 runtime catalog를 대신하지 않는다.
 
@@ -47,17 +45,13 @@ Account ID, credential ID와 quota identity는 서로 다르다. 여러 키·ali
 
 ### 연속성 우선
 
-초기 기본 정책이다. 같은 Agent Run/Lane의 직전 계정이 여전히 허용되고 가용하면 유지한다. 불가하면 전역 적격 계정의 다른 후보를 선택한다. 계정 선호는 예약 보장이 아니며 매 호출마다 capacity를 확보한다.
+초기 기본 정책이다. 같은 Agent Run/Lane의 직전 계정이 여전히 허용되고 가용하면 유지한다. 불가하면 전역 적격 계정의 다른 후보를 선택한다. 계정 선호는 호출권이 아니며 매 호출 직전에 현재 조건을 다시 검사한다.
 
 ### 순차 분산
 
 새 Model Invocation마다 가용 후보를 순차 선택한다. 진행 중인 호출의 계정은 바꾸지 않는다. Studio가 versioned selection receipt/cursor와 operation identity를 함께 보존한다. 중복 요청으로 cursor를 여러 번 전진시키지 않는다.
 
 선택과 호출 evidence는 Studio의 같은 operation identity로 연결되며 같은 identity를 두 dispatch에 사용하지 않는다.
-
-### 여유 우선
-
-Flow의 신뢰 가능한 현재 예약/용량에서 점유율이 낮은 계정을 우선한다. 동률은 priority와 stable identity로 결정한다. 미보고 provider quota를 알고 있는 것처럼 점수화하지 않는다. Snapshot 이후 경쟁으로 자리가 사라지면 새 예약 없이 호출하지 않는다.
 
 계정 rotation은 역할 모델·추론·속도·권한을 바꾸지 않는다. 적격 전역 계정이 없으면 계정별 이유를 보존하고 해당 Task를 취소한다. 다른 provider/model로의 fallback은 별도의 명시적 정책 없이는 수행하지 않는다.
 
@@ -66,17 +60,16 @@ Flow의 신뢰 가능한 현재 예약/용량에서 점유율이 낮은 계정�
 ```text
 Crew/Project/NodeRun policy와 model capability 검증
 → Studio가 provider/model/account 후보 resolve
-→ Flow가 실제 resource key의 capacity를 atomic reserve
-→ origin/Run/invocation/dispatch/route/epoch/token binding 확인
-→ Studio가 durable dispatch intent 기록 후 HTTP 전송
+→ Studio가 origin/Run/invocation/dispatch/route와 현재 권한·budget·credential 검증
+→ Studio가 durable operation intent 기록 후 HTTP 전송
 → Studio가 응답·종료·usage/effect evidence 기록
-→ Flow가 해당 예약과 결과를 정산
+→ Flow가 exact 종료를 관측하고 업무 결과를 별도로 수락
 → 허용된 다음 호출에서 계정 선택
 ```
 
-동일 command 재전송은 같은 receipt를 반환한다. 같은 reservation으로 두 번째 dispatch를 시작하지 않는다. Flow의 NodeRun execution slot과 개별 원격 호출 slot, workspace/effect lease는 서로 다른 수명을 가진다.
+동일 operation 재전송은 같은 receipt를 반환하며 두 번째 dispatch를 시작하지 않는다. Flow의 NodeRun claim과 workspace/ref lease, Studio의 원격 호출/effect evidence는 서로 다른 수명을 가진다.
 
-원격 호출이 종료되고 로컬 Tool 실행을 기다리는 동안 provider slot은 반환한다. Timeout, stream 단절, lease 만료, NodeRun suspend만으로 원격 종료를 추정하지 않는다. 미확인 호출의 예약은 quarantine하고 trusted effect reconciliation 전에는 같은 작업의 replacement를 보내지 않는다.
+Timeout, stream 단절, lease 만료, NodeRun suspend만으로 원격 종료를 추정하지 않는다. 미확인 호출은 Studio operation identity로 quarantine하고 trusted effect reconciliation 전에는 같은 작업의 replacement를 보내지 않는다.
 
 다른 account/principal로 전환할 때 그 principal에 종속된 native continuation/cache lineage를 재사용하지 않는다. Room/Lane 원본과 fixed input에서 portable context를 구성하고 새 context admission을 거친다. 미정산 ToolCall과 effect identity를 보존하며 계정 교체나 context 재구성을 이유로 이미 수행한 Tool을 다시 실행하지 않는다.
 
@@ -85,14 +78,14 @@ Crew/Project/NodeRun policy와 model capability 검증
 | 관측된 사실 | 처리 |
 | --- | --- |
 | 정상 호출 종료와 다음 요청 | 선택 policy로 다음 호출 계정 결정 |
-| 429와 실행되지 않았다는 trusted evidence | 확인된 제한 scope에 cooldown 적용. 공유 group 전체를 재검사하고 허용된 독립 자원만 새 예약 |
+| 429와 실행되지 않았다는 trusted evidence | 확인된 제한 scope에 cooldown 적용. 공유 group 전체를 재검사하고 허용된 다른 후보만 선택 |
 | 원격 quota/지출 한도 소진 | 해당 제한 scope를 제외. 다른 계정도 동일 사용자/Project/NodeRun 총예산 안에서만 사용 |
 | 사용자/Project/NodeRun 예산 소진 | 계정 교체로 우회하지 않음. 새 승인 또는 park |
 | 인증 실패 | 해당 account/credential을 인증 필요로 표시. 잘못된 키를 무한 순환하지 않음 |
 | 잘못된 요청·미지원 model/capability | 계정 교체로 해결할 문제로 분류하지 않음. 입력·route 교정 또는 park |
 | Provider 전체 장애 | 개별 계정 장애와 구분. 같은 provider의 모든 키를 반복 호출하지 않음 |
-| Timeout·stream 단절·응답 유실 | 원격 종료를 추정하지 않음. 예약 보존/quarantine과 reconciliation 우선 |
-| 가용 account/resource 없음 | 현재 후보의 즉시 대체 예약만 시도한 뒤 Task 취소. 계정별 원인과 보존 범위를 표시하고 명시적 Task 실행 요청만 재개 |
+| Timeout·stream 단절·응답 유실 | 원격 종료를 추정하지 않음. 원 operation 보존/quarantine과 reconciliation 우선 |
+| 가용 account/resource 없음 | 현재 허용 후보만 검사한 뒤 Task 취소. 계정별 원인과 보존 범위를 표시하고 명시적 Task 실행 요청만 재개 |
 
 HTTP status 하나로 replay safety를 증명하지 않는다. Dispatch 상태, normalized error와 trusted adapter evidence를 함께 사용한다. 원격 거절 범위가 불확실하면 같은 group의 다른 키를 독립 자원이라고 낙관하지 않는다.
 
@@ -104,29 +97,29 @@ Rotation은 승인된 자원의 선택이지 provider 이용 조건, 계정 정�
 
 실제품 credential은 서버 측 보안 저장소 또는 OS credential facility에 보관한다. 비밀 입력은 write-only로 교체하고 조회 응답·prompt·Skill·Room Journal·일반 log·browser storage에는 노출하지 않는다. 설정과 manifest에는 opaque reference/revision만 남긴다.
 
-Admission snapshot에는 role의 모델·추론·속도·capability 요구를 기록한다. Invocation evidence에는 실제 account/model/resource key, reservation ID, 선택·전환 이유, error class, cooldown 관측과 continuation 처리 결과를 append한다. 이미 진행 중인 호출의 binding을 설정 화면에서 교체하지 않는다.
+Admission snapshot에는 role의 모델·추론·속도·capability 요구를 기록한다. Invocation evidence에는 실제 account/model, operation ID, 선택·전환 이유, error class, cooldown 관측과 continuation 처리 결과를 append한다. 이미 진행 중인 호출의 binding을 설정 화면에서 교체하지 않는다.
 
-미정산 호출이 있는 계정을 hard delete하거나 quota group을 즉시 옮기지 않는다. 먼저 새 호출 후보에서 제외하고 필요한 history/effect evidence를 보존한다. 현재 예약 이하로 capacity를 낮춰도 기존 호출이 사라졌다고 간주하지 않으며 추가 admission만 제한한다.
+미정산 호출이 있는 계정을 hard delete하거나 quota group을 즉시 옮기지 않는다. 먼저 새 호출 후보에서 제외하고 필요한 history/effect evidence를 보존한다. Priority 변경이나 disable이 기존 호출을 정산하거나 지우지는 않는다.
 
 UI의 `계정 사용 중지`와 이미 진행 중 호출의 `취소`를 분리한다. Mock의 상태 초기화·응답 유실 해소 버튼은 실제 원격 종료 증거가 아니며 운영 제품의 관리자 성공 처리 기능으로 포팅하지 않는다.
 
 ## 8. 적용 시점과 acceptance
 
-B3는 Crew의 역할·capability·설정 snapshot을 제공한다. B4는 전역 계정 registry, credential 참조, 선택 policy와 최초 HTTP 호출부터의 reserve/dispatch/settle을 구현한다. B5는 복수 Run과 공유 자원의 실제 경쟁·failover를 검증한다. B6-UI가 역할별 모델, 전역 계정과 provider별 rotation 설정을 노출한다. C3의 Room Request도 같은 자원 pool을 사용한다.
+B3는 Crew의 역할·capability·설정 snapshot을 제공한다. B4는 전역 계정 registry, credential 참조, 선택 policy와 최초 HTTP 호출부터의 Studio operation evidence를 구현한다. B5는 복수 Run의 실제 provider 오류·failover와 identity 격리를 검증한다. B6-UI가 역할별 모델, 전역 계정과 provider별 rotation 설정을 노출한다. C3의 Room Request도 같은 호출 경계를 사용한다.
 
 최소 acceptance:
 
-1. 마지막 account/group slot의 동시 경쟁에서 하나만 예약하고 alias/다른 Project가 한도를 우회하지 않는다.
-2. 사용 중인 A로 failover하려는 Run은 새 예약 없이 호출하지 않으며 A의 정산 뒤에만 진행한다.
-3. 동일 reserve/release/selection receipt, stale token과 route mismatch가 추가 dispatch나 잘못된 해제를 만들지 않는다.
+1. 같은 invocation/dispatch identity의 동시 선택과 replay가 하나의 Studio operation만 만들고 HTTP를 중복 전송하지 않는다.
+2. Committed intent 또는 미확인 응답이 있으면 다른 계정으로 blind failover하지 않는다.
+3. 동일 selection/operation receipt, stale token과 route mismatch가 추가 dispatch나 다른 operation 정산을 만들지 않는다.
 4. 429 cooldown이 관측된 scope에 적용되고 동일 group의 다른 키가 가용한 것으로 잘못 분류되지 않는다.
-5. 응답 유실은 다른 계정에서 blind replay되지 않고 restart 뒤에도 미정산 예약이 보존된다.
-6. 원격 종료 후 로컬 Tool 실행 중에는 provider slot이 반환된다.
+5. 응답 유실은 다른 계정에서 blind replay되지 않고 restart 뒤에도 미정산 operation이 보존된다.
+6. Provider 호출 종료와 이후 로컬 Tool 실행의 effect identity가 섞이지 않는다.
 7. 계정 전환 때 다른 principal의 continuation을 재사용하지 않고 Tool effect를 중복 실행하지 않는다.
 8. Role/model 변경과 disable/credential revision 변경의 기존 Run·새 dispatch 적용 경계를 검증한다.
 9. 적격 전역 계정이 없으면 Task를 취소하고 provider/model을 암묵적으로 변경하거나 계정 변화만으로 자동 재개하지 않는다.
 10. 모든 계정 unavailable, 인증 실패, provider-wide failure, budget exhaustion을 각각의 이유로 표시한다.
-11. 전역 registry/Flow lease/Studio selection을 reopen하고 dispatch 전후 crash를 identity 기반으로 정산한다.
+11. 전역 registry와 Studio selection/operation journal을 reopen하고 dispatch 전후 crash를 identity 기반으로 정산한다.
 12. UI에서 secret이 read-back되거나 local storage/log에 남지 않으며 mock 예시와 운영 evidence를 구분한다.
 
 ## 9. 목업과 실제 구현의 경계
@@ -158,7 +151,7 @@ reset 시각이 없으면 임의 주기를 만들지 않고 `quota_reset_require
 한 계정의 조회 실패는 계정별 진단에 남기고 다른 계정의 갱신은 계속한다.
 과거 오류 자체는 영구 breaker가 아니며 미실행·사용량 0·Task 재개 권한도 만들지 않는다.
 현재 계정을 확보하지 못하면 Flow는 기존 `cancelled` 결과와 Task hold를
-원자적으로 기록한다. catalog·인증·quota·capacity·정산 변화는 hold를 풀지 않으며 사용자의
+원자적으로 기록한다. catalog·인증·quota·정산 변화는 hold를 풀지 않으며 사용자의
 명시적 Task 실행 요청이 현재 claim·Crew·budget·계정 조건을 다시 검사한다.
 
 ### 체크포인트 이후 모델 시도의 재개

@@ -63,7 +63,7 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 }
 
 // Candidate acquisition/preparation is separate from pool enumeration and the
-// pure rotation decision. Grant refresh precedes catalog checks and Flow reserve.
+// pure rotation decision. Grant refresh precedes catalog and dispatch checks.
 func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id AccountID, route admittedRoute) (out selectionCandidate, err error) {
 	a, err := s.Account(ctx, id)
 	if err != nil {

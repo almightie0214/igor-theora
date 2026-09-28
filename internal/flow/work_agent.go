@@ -126,13 +126,16 @@ func selectWorkAgent(ctx context.Context, work WorkRequirement, candidates []Wor
 		return eligible[0], nil
 	}
 	selected, err := judge(ctx, work, slices.Clone(eligible))
+	if ctx.Err() != nil {
+		return WorkAgentCandidate{}, ctx.Err()
+	}
 	if err != nil {
-		return WorkAgentCandidate{}, err
+		return eligible[0], nil
 	}
 	if i := slices.IndexFunc(eligible, func(candidate WorkAgentCandidate) bool { return candidate.Agent == selected }); i >= 0 {
 		return eligible[i], nil
 	}
-	return WorkAgentCandidate{}, ErrInvalidResult
+	return eligible[0], nil
 }
 
 func indistinguishableWorkAgents(candidates []WorkAgentCandidate) bool {

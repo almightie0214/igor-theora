@@ -1,12 +1,12 @@
 # Bridge 개발 stage 실행
 
-Bridge의 개발 executor composition과 정상 owner API 연결을 설명한다. Flow가 Graph·claim·reservation·완료를, Crew가 역할·Tool 권한을, Studio가 model·Git 실행과 immutable evidence를 소유한다. 계속 실행되는 운영 UI/session loop와 자동 triage는 이 경계의 책임이 아니다.
+Bridge의 개발 executor composition과 정상 owner API 연결을 설명한다. Flow가 Graph·Agent 배정·claim·진행·수락을, Crew가 역할·Tool 권한 명부를, Studio가 model·Tool·Git 실행과 immutable evidence를 소유한다. Bridge는 이 owner port를 조립하며 per-Run workflow를 소유하지 않는다.
 
 ## 입력과 실행
 
 [`AgentBinding.Development`](../internal/bridge/development_dispatch.go)의 `DevelopmentBinding`은 trusted executor 설정이다. `Stage`는 현재 claim의 immutable development node binding과 같아야 한다. 일반 model output의 outcome 문자열을 개발 성공으로 바꾸지 않는다. `DispatchNext`와 `DispatchReady`는 기존 claim lease renewal 및 runtime stop/drain을 공유한다.
 
-운영 세션은 전체 GoalBundle의 모든 stage binding을 미리 조립하지 않는다. Flow의 공통 `WorkRequirement` 후보 하나에서 현재 Node/stage, 원 payload, 배정·continuation과 target key를 읽어 해당 executor 하나의 host 설정·Studio resource 계획을 만든다. 새 모델 업무와 Gate principal에만 고정 Crew revision을 붙이고 claim은 같은 `WorkRequirement` digest를 재검증한다. 기존 Studio admission이 있으면 최신 Crew 선택보다 원 snapshot 복원을 우선한다.
+운영 세션은 전체 GoalBundle의 모든 stage binding을 미리 조립하지 않는다. Flow의 공통 `WorkRequirement` 후보 하나에서 현재 Node/stage, 원 payload, 배정·continuation과 target key를 읽어 해당 executor 하나의 host 설정·Studio resource 계획을 만든다. Flow가 새 모델 업무의 current Crew revision과 Agent 선택을 claim에 붙이고 같은 `WorkRequirement` digest를 재검증한다. 기존 Studio admission이 있으면 새 선택보다 원 snapshot 복원을 우선한다.
 
 - `GitRepository`는 승인된 physical source checkout, `IntegrationGitTarget`은 `PinIntegrationGitTarget`으로 고정한 별도 local bare target이다. Bridge는 이 둘과 pin identity를 먼저 검증한 뒤 없는 `WorktreeRoot`·`ScratchRoot`만 멱등 생성하고 physical path를 재검증한다. `WorktreeRoot`는 Studio 전용 할당 공간이다. Flow resource claim은 해당 write path와 source object-store effect key인 `GitRepository`를 포함한다. Publish는 추가로 `IntegrationGitTarget.RepositoryRefKey` effect key를 요구한다.
 - Implement는 `PrepareImplementationHead`로 실제 target head와 필요한 objects를 관측·import하고 독립 worktree를 할당한다. Source ref는 이동하지 않는다. 따라서 연속 Task의 base가 오래된 source main으로 돌아가지 않는다.
@@ -25,7 +25,7 @@ Review/Gate finding과 conflict Fix action의 source settlement는 Flow가 deter
 
 Fix admission은 기존 `ReadFixAssignment`와 `AdmitFix`를 사용한다. `FixPreviousLane`은 trusted predecessor fence다. Local finding은 기존 Crew/Lane/workspace를 유지하고 `Workspace` ownership receipt를 현재 lease로 검증한다. Structural/context/repeated finding은 Fixer 역할과 새 독립 worktree/Lane을 사용한다. `CaptureFixImplementation`은 ownership receipt를 바꾸지 않고 새 Artifact의 provenance만 현재 admitted Fix Run에 묶는다. Budget account·unknown effect·private continuation 규칙은 기존 Fix owner가 유지한다. Isolated Fix의 재개·대체 시도는 Flow가 인증한 `ContinuationRun`/`ReplacedRuns` manifest와 supplied `Workspace` receipt로 이전 checkout을 선택하며 새 checkout을 할당하지 않는다. Studio는 모델 호출 전에 allocation receipt와 실제 Git registration을 다시 검증한다. Capture는 fixed implementation Artifact의 predecessor provenance/owner 및 commit ancestry를 확인하므로 최초 allocation Base로 되돌린 checkout을 새 Fix로 수락하지 않는다.
 
-계정 선택·예약에서 현재 계정을 확보하지 못하면 Studio는 `account_unavailable` 비전송 진단과 계정별 blocker를 보존하고 Bridge는 Flow의 기존 `cancelled` 결과와 Task hold를 한 transaction으로 연결한다. 후속 Task 실행 요청은 현재 Crew·권한·budget·workspace·effect fence를 확인한 뒤 기존 workspace와 완료 Tool 근거를 보존한 새 Run을 만든다. account auth·catalog·quota·capacity는 새 Run의 Studio selection에서 다시 검사한다. 동일 Agent·Role 계약·Tool 권한에서 Route만 바뀐 Crew 자료만 허용하며 원 모델 호출은 재전송하지 않는다.
+계정 선택에서 현재 계정을 확보하지 못하면 Studio는 `account_unavailable` 비전송 진단과 계정별 blocker를 보존하고 Flow는 기존 `cancelled` 결과와 Task hold를 한 transaction으로 기록한다. 후속 Task 실행 요청은 현재 Crew·권한·budget·workspace·effect fence를 확인한 뒤 기존 workspace와 완료 Tool 근거를 보존한 새 Run을 만든다. account auth·catalog·quota는 새 Run의 Studio selection에서 다시 검사한다. 동일 Agent·Role 계약·Tool 권한에서 Route만 바뀐 Crew 자료만 허용하며 원 모델 호출은 재전송하지 않는다.
 
 일반 admission, session 계획과 Fix workspace 재사용은 모두 Bridge의 단일 Flow→Studio 변환과 Studio `CaptureNodeRunRequest` 검증을 통과한다. Identity와 graph/input/policy JSON, 원 input payload·digest·source 및 continuation 자료를 보존하며 payload/checkpoint를 표시용 문자열로 재인코딩하지 않는다. Studio DTO가 소비하지 않는 Flow resource·integration 권한은 변환하지 않는다. 잘못된 Node/binding/payload 자료는 workspace 선택 전 `ErrConflict`로 거부한다.
 

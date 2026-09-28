@@ -72,11 +72,11 @@ recovery reuses only identical stored step-zero bytes. Different checkpoint
 contents remain a conflict; the original row is never overwritten or deleted.
 
 `CodexExecutor.SettleDispatch` replays old durable responses under their original
-Lane/Run/selection identity and never resends HTTP. Flow's `ReconcileCall` remains
-the authority for call reservation disposition. A model attempt that did not
+Lane/Run/selection identity and never resends HTTP. Studio's original operation
+identity remains authoritative for response and usage disposition. A model attempt that did not
 advance the durable progress checkpoint can be abandoned through the separate
 retry disposition in [execution resume](execution-resume.md);
-this releases local capacity without claiming remote termination or known usage. Bridge Stop first fences admission,
+this abandons only the allowed local model attempt without claiming remote termination or known usage. Bridge Stop first fences admission,
 cancels active work and joins settlement before shutting down Store/Flow/DB.
 
 ## Foreground command and T39 procedure
@@ -90,8 +90,8 @@ expose raw workspace identity, tokens or credentials.
 2. Use `create` and `begin` for each account. The **human** opens each one-time URL
    and completes provider login/consent. Keep the console alive for its callback.
    Never log those URLs, read native auth, or seed ready state in the DB.
-3. Set each account's concurrency with `configure` **before** `observe`. For the
-   example below use concurrency 1. Collect account IDs, `QuotaGroup` from `list`,
+3. Set each account's priority with `configure` **before** `observe`. Collect account IDs,
+   `QuotaGroup` from `list`,
    catalog revisions, a model available to both accounts and an explicitly
    supported effort. Close the operator console before the NodeRun command.
 4. Copy [the exact configuration example](examples/codex-noderun.json) to a private
@@ -150,7 +150,7 @@ the operating record of unsettled external calls.
 The Bridge fixtures run with `go test -tags theora_fixture ./internal/bridge`.
 The fixture-only HTTP seam still runs normal account, Crew, Studio, Tool, Flow,
 Artifact and settlement owners. Current tests cover compact private terminals,
-two-turn read/final submission, shared capacity, grant refresh, cancellation,
+two-turn read/final submission, shared quota observation, grant refresh, cancellation,
 unknown holds, preparation/restart and exact no-send recovery. Fixtures do not
 establish a live provider result.
 

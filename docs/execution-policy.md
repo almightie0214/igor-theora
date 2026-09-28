@@ -9,14 +9,14 @@
 - `flow.Root.UpdateExecutionPolicy(ctx, caller, command)`는 `ExpectedRevision` CAS로
   `ExecutionPolicyReceipt`를 저장한다. 최초 revision은 1이다.
 - `ExecutionPolicyCaller`는 인증된 server composition이 공급한다. Project·operator·principal과
-  Crew/Project 상한의 authority revision을 검증한다. client payload에서 caller를 decode하지 않는다.
+  Crew/Project budget 상한의 authority revision을 검증한다. client payload에서 caller를 decode하지 않는다.
 - 같은 Project/command ID/principal/payload 재전송은 과거 receipt를 반환한다. 변경된 payload나
   principal은 `ErrIdempotencyConflict`, 새 command의 stale revision은 `ErrExecutionPolicyStale`다.
-  권한 회수는 replay 전에도 검사한다. 과거 receipt 반환은 현재 상한에 대한 새 승인이 아니다.
+  권한 회수는 replay 전에도 검사한다. 과거 receipt 반환은 현재 budget 상한에 대한 새 승인이 아니다.
 - `QueryExecutionPolicy(ctx, caller, project, revision)`은 승인 receipt를 읽는다. 0은 최신 조회이고
   반환 revision 0은 미승인이다. 특정 revision은 immutable history를 반환하며 없는 revision은
-  `ErrNotFound`다. Query는 event·예약을 쓰지 않는다.
-- Receipt에는 principal, reason, authority revision, 두 상한, 승인 limits와 content digest가 남는다.
+  `ErrNotFound`다. Query는 event·실행 상태를 쓰지 않는다.
+- Receipt에는 principal, reason, authority revision, 두 budget 상한, 승인 limits와 content digest가 남는다.
   `flow_execution_policies`와 기존 `flow_receipts`/`flow_events`가 같은 transaction에서 commit된다.
 
 예: 현재 receipt의 revision을 `UpdateExecutionPolicyCommand.ExpectedRevision`으로 보내고,

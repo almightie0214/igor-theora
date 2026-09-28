@@ -33,7 +33,7 @@ M5 리뷰 보완의 범위는 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원
 | --- | --- |
 | 용어, writer, Room draft와 Flow Artifact의 구분 | [용어와 소유권](glossary-and-ownership.md) |
 | Tool 권한과 실제 process 실행 프로필 | [실행 권한 경계](agents-and-runtime.md#실행-권한-경계) |
-| 실제 provider/account route와 호출 자원 예약, failover와 해제 | [호출 자원 계약](graph-execution.md#호출-route와-자원-예약), [Studio 호출 경계](agents-and-runtime.md#실제-route와-호출-admission) |
+| 실제 provider/account route, 호출 원본·usage·failover와 정산 | [Studio 호출 경계](agents-and-runtime.md#실제-route와-호출-admission), [Provider 계정 설계](provider-accounts-and-rotation.md) |
 | 역할별 model, 전역 multi-account/quota group과 provider별 rotation | [Provider 계정 설계](provider-accounts-and-rotation.md) |
 | Admission snapshot, 실행 evidence와 terminal summary | [Run Manifest](agents-and-runtime.md#run-manifest) |
 | NodeRun/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
@@ -51,7 +51,7 @@ M5 리뷰 보완의 범위는 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원
 
 M2/B1·M3/B2의 현재 Task 경계는 유지한다. B4의 최소 context 안전 경계를 C1/C2 전체 구현과 혼동하지 않으며, B5의 동적 expansion이나 C3의 Room request dispatch를 M3에 앞당기지 않는다. 설계에 계약이 추가됐다는 사실은 그 기능의 구현 완료를 뜻하지 않는다.
 
-Bootstrap은 B4/B5의 전역 multi-account·rotation·호출 예약, B5/B6의 실제 병렬 구현·개별 3-way 통합과 최소 Maestro conflict 복구를 포함한다. B6 뒤 B6-UI에서 최소 운영 UI·Flow 실행 범위를 연결하고 B7은 이를 사용한 self-hosting으로 확인한다. Full Design Room은 C3, 고급 화면 확장은 C8이며 UI 전체를 self-hosting 이후로 미루지 않는다.
+Bootstrap은 B4/B5의 전역 multi-account·rotation·Studio 호출 원본, B5/B6의 실제 병렬 구현·개별 3-way 통합과 최소 Maestro conflict 복구를 포함한다. B6 뒤 B6-UI에서 최소 운영 UI·Flow 실행 범위를 연결하고 B7은 이를 사용한 self-hosting으로 확인한다. Full Design Room은 C3, 고급 화면 확장은 C8이며 UI 전체를 self-hosting 이후로 미루지 않는다.
 
 독립 Reviewer는 정식 Review Node로 유지하며 sub-agent 증원에 의존하지 않는다. 증원·재위임·추가 예산 배분·보고선과 위임 결과 조합은 B7 이후 별도 확장으로 편성한다. 해당 후속 설계를 이유로 B3–B7에 staffing 전용 schema, placeholder API나 acceptance를 추가하지 않는다.
 

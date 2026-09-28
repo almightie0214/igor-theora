@@ -83,8 +83,16 @@ func assertDurableProgressGuidance(t *testing.T, s *Store, c LoopCommand, reques
 	if err != nil || recovered.Action != "renew" || recovered.NoProgressWindows != 0 || recovered.Guidance != "" {
 		t.Fatalf("recovered=%+v err=%v", recovered, err)
 	}
-	if last := requests[10].Input; last[len(last)-1].Type != "function_call_output" {
-		t.Fatal("guidance repeated after observed progress")
+	lastToolResult := -1
+	for i, item := range requests[10].Input {
+		if item.Type == "function_call_output" {
+			lastToolResult = i
+		}
+	}
+	for _, item := range requests[10].Input[lastToolResult+1:] {
+		if item.Type == "message" && len(item.Content) == 1 && strings.HasPrefix(item.Content[0].Text, "Progress ") {
+			t.Fatal("guidance repeated after observed progress")
+		}
 	}
 }
 
@@ -93,10 +101,16 @@ func assertGuidanceWire(t *testing.T, wire guidanceWire, guidance string) {
 	if len(wire.Input) < 2 {
 		t.Fatal("missing Tool result and guidance")
 	}
-	last := wire.Input[len(wire.Input)-1]
-	if last.Type != "message" || last.Role != "user" || len(last.Content) != 1 ||
-		last.Content[0].Type != "input_text" || last.Content[0].Text != guidance ||
-		wire.Input[len(wire.Input)-2].Type != "function_call_output" {
+	toolResult, guidanceMessage := -1, -1
+	for i, item := range wire.Input {
+		if item.Type == "function_call_output" {
+			toolResult = i
+		}
+		if item.Type == "message" && item.Role == "user" && len(item.Content) == 1 && item.Content[0].Type == "input_text" && item.Content[0].Text == guidance {
+			guidanceMessage = i
+		}
+	}
+	if guidanceMessage <= toolResult {
 		t.Fatalf("guidance was not delivered after the Tool result: %+v", wire.Input)
 	}
 	if !strings.Contains(guidance, "choose a different source, test, or hypothesis") ||
