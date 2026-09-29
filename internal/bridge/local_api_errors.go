@@ -34,8 +34,6 @@ func localErrorCode(err error) (int, string) {
 		return 409, "run_log_scope_changed"
 	case errors.Is(err, flow.ErrScopePreviewStale):
 		return 409, "scope_preview_stale"
-	case errors.Is(err, flow.ErrExecutionPolicyStale):
-		return 409, "execution_policy_stale"
 	case errors.Is(err, flow.ErrExecutionControlStale):
 		return 409, "execution_control_stale"
 	case errors.Is(err, flow.ErrExecutionStartStale):

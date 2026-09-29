@@ -23,7 +23,6 @@ import (
 func TestProjectUnknownProcessAllowsIndependentWork(t *testing.T) {
 	f, independent := ownerPermissionFixture(t)
 	installBlockingProcessModel(t, f)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "process-unknown-policy", Limits: flow.ExecutionLimits{}, Reason: "one process effect at a time"}, nil)
 	approveOwnerPermissionTasks(t, f, false)
 	manifest := waitBlockingProcessStart(t, f)
 	operation := activeProcessOperation(t, f, manifest)

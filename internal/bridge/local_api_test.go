@@ -24,8 +24,7 @@ func localAPIProjectFixture(t *testing.T, development ...*ProjectDevelopmentConf
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Close() })
-	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1",
-		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
+	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1"}
 	if len(development) > 0 {
 		cfg.Development = development[0]
 	}

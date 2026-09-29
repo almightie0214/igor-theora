@@ -112,7 +112,6 @@ func newWorkspaceCancelFixture(t *testing.T) *workspaceCancelFixture {
 		t.Fatal(err)
 	}
 	approveFlowFixture(t, rt.root.flow, bundle.Project)
-	limits := flow.ExecutionLimits{}
 	c := DevelopmentTaskConfig{Goal: bundle.ID, Task: bundle.Tasks[0].ID, InputNode: "input", Specification: "retain the original allocation and write after-resume.txt", GoExecutable: goExecutable,
 		Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}
 	f.session = &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project, Principal: "fixture", AuthorityRevision: "fixture"}, Tasks: []DevelopmentTaskConfig{c}}}

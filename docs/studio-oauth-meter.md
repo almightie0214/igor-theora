@@ -11,7 +11,7 @@ Studio accounting은 `InvocationMeterReceipt`를 `BudgetSummary.InvocationMeters
 
 ## Persistence와 현재 호출자 계약
 
-Reducer는 I/O를 하지 않는다. 호출자는 canonical terminal evidence를 검증한 뒤 reducer를 적용하고 기존 `recordBudget`/`saveLoop` transaction으로 저장한다. 기존 `claimBudget`은 동일 실행 scope의 summary 전체를 후속 Run에 전달하므로 account/route 변경은 충전이 아니다. Checkpoint 및 원 receipt 정산 authority는 유지한다. 제거된 Chat meter나 API tariff는 현재 OAuth accounting의 fallback이 아니며 과거 bytes를 새 format으로 자동 변환하지 않는다.
+Reducer는 I/O를 하지 않는다. 호출자는 canonical terminal evidence를 검증한 뒤 reducer를 적용하고 기존 `recordBudget`/`saveLoop` transaction으로 저장한다. 동일 workflow Run의 budget summary와 allocation position은 후속 Session에 이어지므로 account/route 변경은 충전이 아니다. Checkpoint 및 원 receipt 정산 authority는 유지한다. 제거된 Chat meter나 API tariff는 현재 OAuth accounting의 fallback이 아니며 과거 bytes를 새 format으로 자동 변환하지 않는다.
 
 이 reducer 자체가 HTTP 실행이나 route activation을 수행하지는 않는다. `InvocationMeterReceipt` 자체는 remote terminal/Flow settlement의 증명이 아니므로 receipt 저장만으로 미정산 effect hold를 해제해서는 안 된다.
 

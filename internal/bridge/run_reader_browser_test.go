@@ -4,15 +4,12 @@ import (
 	"context"
 	"os"
 	"testing"
-
-	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
 func TestUIRunReaderAcceptance(t *testing.T) {
 	if os.Getenv("THEORA_UI_ACCEPTANCE") != "1" {
 		t.Skip("opt-in native browser acceptance")
 	}
-	limits := flow.ExecutionLimits{}
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test"}
 	s, token, err := StartLocalAPI(context.Background(), resolvedTestConfig(t, t.TempDir()), cfg)
 	if err != nil {

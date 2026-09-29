@@ -10,16 +10,11 @@ import (
 func approveFlowFixture(t testing.TB, r flow.Root, project flow.ProjectKey) {
 	t.Helper()
 	ctx := context.Background()
-	limits := flow.ExecutionLimits{}
-	caller := flow.ExecutionControlCaller{Project: project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}
-	if _, err := r.UpdateExecutionPolicy(ctx, caller, flow.UpdateExecutionPolicyCommand{Project: project, CommandID: "fixture-policy", Limits: limits, Reason: "explicit fixture approval"}); err != nil {
-		t.Fatal(err)
-	}
 	current, err := r.QueryExecutionScope(ctx, project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.Revision != 0 {
+	if current.Active {
 		return
 	}
 	startFlowFixture(t, r, project, "fixture-scope")

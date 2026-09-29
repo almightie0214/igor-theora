@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { preparePolicyFixture, queryPolicyFixture, pauseAdmissionFixture } from './backend-policy-fixture.mjs';
+import { pauseAdmissionFixture } from './backend-control-fixture.mjs';
 import { withBackendBrowser } from './backend-browser-driver.mjs';
 import { testJourneyBrowser } from './test-journey-browser.mjs';
 import { testProductPipelineBrowser } from './test-product-pipeline-browser.mjs';
@@ -42,12 +42,6 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await wait('!document.querySelector("[data-run-status]").textContent.includes("불러오는 중")');
     return {};
   }
-  if (input.phase === 'execution-defaults') {
-    await click('[data-page=settings]');
-    assert.equal(await evaluate('document.querySelector("[data-settings-tab=execution], [data-policy-form]")'), null);
-    return { policy: await preparePolicyFixture(evaluate, input) };
-  }
-  if (input.phase === 'execution-defaults-reconnect') return { policy: await queryPolicyFixture(evaluate, input) };
   if (input.phase === 'configure') {
     await evaluate(`document.querySelector('.task-intake').open = true; document.querySelector('#task-draft').value = ${JSON.stringify(JSON.stringify(input.publish))}; document.querySelector('[data-publish]').requestSubmit(); document.querySelector('[data-publish]').requestSubmit()`);
     await wait('document.querySelector("[data-command]").textContent.includes("저장됨") && document.querySelectorAll("[data-task]").length === 2');
@@ -58,16 +52,13 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
     await click('[data-mode=list]');
     assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
-    const policy = await preparePolicyFixture(evaluate, input);
-    assert.equal(policy.receipt.Revision, 1);
-    assert.equal('Concurrency' in policy.receipt.Limits, false);
     await captureOwner('/api/execution/control/start');
     await click('[data-page=work]');
     await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
     await click('[data-scope-control=project] [data-scope-start]');
     await wait('window.ownerRecords.length === 1');
     const scope = await ownerRecord();
-    return { policy, scope };
+    return { scope };
   }
   if (input.phase === 'message') return { pause: await pauseAdmissionFixture(evaluate, input) };
   await wait('!!document.querySelector("[data-scope-control=project] [data-scope-resume]")');

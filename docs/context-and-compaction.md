@@ -524,7 +524,7 @@ Semantic summary는 선택적 index enrichment일 뿐 Model Invocation admission
 `Window`를 사용하고, 그것이 없으면 관측된 `MaxWindow`를 사용한다. 둘 다 없으면 창을
 추정하지 않는다. 둘 다 있을 때 Window가 MaxWindow보다 크면 판정 불가다.
 
-현재 실행 정책은 `reserve = min(ceil(window / 8), 16000)`이다. 1/8은 입력 추정의
+현재 context reserve 계산은 `reserve = min(ceil(window / 8), 16000)`이다. 1/8은 입력 추정의
 불확실성과 다음 응답에 공간을 남기기 위한 로컬 정책 선택이며 provider의 보장이 아니다.
 작은 모델에서는 비례해서 줄여 고정 16000 때문에 실행이 막히는 것을 피한다. 128000
 이상 창에서는 기존 운영 여유분인 16000을 유지한다. 예를 들어 4096 창은 512를 남긴다.

@@ -148,21 +148,19 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 현재 schema의 신규 초기화에 inbox table을 포함하고 reopen은 현재 계약만 검증한다. Schema 불일치는 자동 migration·초기화·삭제 없이 거부하며 기존 journal·manifest·미정산 effect는 변경하지 않는다. `TestLaneMessageSchemaMismatchDoesNotMigrate`, `TestLaneMessageBoundaryReplay`, `TestLaneMessagesReachNextInvocationOnly`, `TestLocalAPILaneMessages`가 불일치 거부, 빈 경계 replay, 실제 HTTP의 다음 invocation 전달/종료 거부와 API authority를 검증한다. `test-lane-messages.mjs`와 `test-run-browser.mjs`는 미확정 retry, accepted 중복 클릭, 재접속 조회, 목록 새로고침·Task 전환 후 동일 command 재확인, 탭 전환·HTML escape·320px 표시를 검증한다.
 
-## 내부 실행 정책과 제거된 설정 화면
+## 실행 설정 화면 제거
 
-설정의 실행·예산 메뉴와 페이지는 제거했다. `project-settings.js` 및
-`execution-settings.js`는 운영 shell에 mount하거나 배포 asset으로 제공하지 않는다.
-화면 탐색은 예산 정책을 조회하거나 저장하지 않는다. 내부 Flow 정책, 토큰 감독과
-기존 자원 소비·checkpoint·CAS 명령은 그대로 유지한다.
+별도의 실행·예산 저장 메뉴와 controller는 제공하지 않는다. 사용자는 작업 화면에서
+현재 범위를 선택해 Start/Stop하고, Studio는 실제 사용량과 account 상태를 표시한다.
+화면 탐색이나 연결은 실행 권한을 만들거나 이전 명령을 자동 재전송하지 않는다.
 
-`test-project-settings.mjs`는 기존 정책 controller의 budget 보존·충돌·동일 재시도
-계약을 검증한다. `test-settings-browser.mjs`와 `test-layout-browser.mjs`는 남은 다섯
+`test-settings-browser.mjs`와 `test-layout-browser.mjs`는 남은 다섯
 설정 패널, 화면 이동 시 입력 보존, 테마 팝업과 320px 배치를 확인한다.
 `test-recovery-browser.mjs`는 실제 페이지 새로고침 뒤 실행 제어의 미확정 command를
 같은 identity로 명시적으로 재확인하는 경로를 검증한다. 화면을 열거나 연결만 해서는
 이전 명령을 자동 재전송하지 않는다.
 
-개발 세션·실행 권한의 backend와 승인·회수 계약은 유지한다. 제거된 화면을 실행
+개발 세션·실행 권한의 backend와 승인·회수 계약은 유지한다. 화면 제거를 실행
 허가나 기존 상태 정산으로 해석하지 않는다. 실제 owner 경계는
 `TestLocalAPIProjectSettings`와 별도의 실행 권한 테스트가 담당한다.
 

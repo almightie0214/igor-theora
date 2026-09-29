@@ -23,7 +23,7 @@ Project / 업무 탐색
 │  └─ Task 실행과 선택 Task 개요/진척
 ├─ 실행 기록
 └─ 설정
-   ├─ Project: 역할별 모델, 예산·실행 정책
+   ├─ Project: 역할별 모델
    ├─ 전역: Provider 계정, quota group, rotation
    └─ 표시: 테마
 ```
@@ -127,7 +127,7 @@ binding을 발급하며 브라우저는 해시·revision·승인 시각을 만�
 
 초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·취소와 토큰 예산, Studio의 operation evidence, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
-### 화면에서 분리한 내부 실행 정책
+### 자동 token 감독과 실행 제어
 
 실행·예산 설정 UI는 없으며 기존 자원 소비와 checkpoint를 초기화하지 않는다. 작업 단계의 시간 제한이나 동시 작업 수 입력·숫자형 작업 상한 projection도 제공하지 않는다. 연결 timeout·30초 연속 무응답 감시·사용자 취소·lease·승인 만료는 유지한다. 토큰 기반 점검·추가 배분·복구는 [토큰 감독 계약](agent-run-budget.md#13-토큰-기반-진행-점검과-자동-예산-배분)을 따른다.
 

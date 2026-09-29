@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
-
-	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
 func TestProjectDevelopmentStartsWithMissingRoots(t *testing.T) {
@@ -26,7 +24,6 @@ func TestProjectDevelopmentStartsWithMissingRoots(t *testing.T) {
 	runtimeConfig := resolvedTestConfig(t, data)
 	api := LocalAPIConfig{
 		Project: "fresh-root-project", Principal: "operator", AuthorityRevision: "fresh-roots",
-		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &ProjectDevelopmentConfig{GitRepository: repository, RoleContractRepository: repository, WorktreeRoot: worktrees, ScratchRoot: scratch, IntegrationGitTarget: candidate.IntegrationGitTarget, GoExecutable: goPath},
 	}
 	for attempt := 0; attempt < 2; attempt++ {

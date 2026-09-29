@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { preparePolicyFixture, pauseAdmissionFixture } from './backend-policy-fixture.mjs';
+import { pauseAdmissionFixture } from './backend-control-fixture.mjs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { withBackendBrowser, mountDevelopmentFixture } from './backend-browser-driver.mjs';
@@ -12,7 +12,6 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   if (input.phase === 'configure') {
     await evaluate(`document.querySelector('.task-intake').open = true; document.querySelector('#task-draft').value = ${JSON.stringify(JSON.stringify(input.publish))}; document.querySelector('[data-publish]').requestSubmit()`);
     await wait('document.querySelector("[data-command]").textContent.includes("저장됨") && document.querySelectorAll("[data-task]").length === 5');
-    await preparePolicyFixture(evaluate, input);
     await click('[data-page=work]');
     await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
     await click('[data-scope-control=project] [data-scope-start]');

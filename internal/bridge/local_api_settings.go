@@ -23,21 +23,18 @@ type localRevocationCommand struct {
 	ApprovalCommand string
 }
 
-// localSettingsContext exposes only the trusted session identity and ceilings
-// needed to compose explicit approvals. It grants no client-configured authority.
+// localSettingsContext exposes only the trusted session identity needed to
+// compose explicit process approvals. It grants no client-configured authority.
 type localSettingsContext struct {
 	Project           flow.ProjectKey
 	Principal         string
 	AuthorityRevision string
-	CrewCeiling       flow.ExecutionLimits
-	ProjectCeiling    flow.ExecutionLimits
-	Defaults          flow.ExecutionLimits
 }
 
 func (h *LocalAPI) studioRoutes(owner *studio.Store) {
 	h.routes["/api/settings/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
 		c := h.config
-		return localSettingsContext{c.Project, c.Principal, c.AuthorityRevision, c.CrewCeiling, c.ProjectCeiling, executionDefaults(c.CrewCeiling, c.ProjectCeiling)}, nil
+		return localSettingsContext{c.Project, c.Principal, c.AuthorityRevision}, nil
 	})}
 	caller := studio.ProcessCaller{Project: string(h.config.Project), Principal: h.config.Principal, PolicyRevision: h.config.AuthorityRevision, Operator: true}
 	policy := studio.PolicyCaller{Principal: h.config.Principal, Administrator: true}

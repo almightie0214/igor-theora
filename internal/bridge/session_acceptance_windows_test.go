@@ -245,7 +245,6 @@ func (f *sessionFixture) start(t *testing.T) {
 		return
 	}
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "session-publish", Bundle: f.bundle}, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "session-policy", Limits: flow.ExecutionLimits{}, Reason: "local fixture"}, nil)
 	command := sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "session-scope")
 	startSessionExecution(t, f.server, command)
 }

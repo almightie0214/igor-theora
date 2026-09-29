@@ -199,7 +199,7 @@ func assertProjectTokenSessions(t *testing.T, f *sessionFixture, bundle flow.Goa
 		t.Fatal("session/independent review boundary", len(authors), len(reviewers))
 	}
 	if want == 2 {
-		assertProjectRecovery(t, authors, seen)
+		assertProjectRecovery(t, f, authors, seen)
 		for _, m := range authors {
 			if string(m.ID) == seen[2].Observation.Run && projectRunBudget(t, f, m).TokenAssessment != "" {
 				t.Fatal("new Run inherited its predecessor's terminal assessment")
@@ -244,10 +244,19 @@ func projectTokenManifests(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 	return
 }
 
-func assertProjectRecovery(t *testing.T, authors []studio.RunManifest, seen []budgetplan.Request) {
+func assertProjectRecovery(t *testing.T, f *sessionFixture, authors []studio.RunManifest, seen []budgetplan.Request) {
 	t.Helper()
-	if authors[0].Admission.Lane == authors[1].Admission.Lane || authors[0].Admission.Execution != authors[1].Admission.Execution || authors[0].Admission.CrewDigest != authors[1].Admission.CrewDigest {
-		t.Fatal("recovery lost identity/worktree or failed to rebuild damaged context")
+	first, err := f.server.runtime.agents.store.WorkSessionWorkspace(t.Context(), authors[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.server.runtime.agents.store.WorkSessionWorkspace(t.Context(), authors[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstRun, secondRun := authors[0].Admission.Origin.NodeRun, authors[1].Admission.Origin.NodeRun
+	if authors[0].Admission.Lane == authors[1].Admission.Lane || authors[0].Admission.Session != authors[1].Admission.Session || firstRun.WorkflowRun != secondRun.WorkflowRun || first.Path != second.Path || first.GitRepository != second.GitRepository {
+		t.Fatal("recovery lost workflow Session or workspace")
 	}
 	if seen[2].Observation.Account != seen[0].Observation.Account || *seen[2].Observation.Used < *seen[1].Observation.Used || len(seen[2].History) != 2 {
 		t.Fatal("recovery lost cumulative usage or failure/correction history")

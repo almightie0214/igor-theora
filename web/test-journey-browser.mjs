@@ -10,12 +10,6 @@ export async function testJourneyBrowser({ evaluate, wait, command }) {
     const result = await command('Page.captureScreenshot', { captureBeyondViewport: false });
     await writeFile(path.join(process.env.TASK_TMP, `journey-${name}.png`), Buffer.from(result.data, 'base64'));
   };
-  await click('[data-page=settings]'); await click('[data-settings-tab=execution]');
-  await wait('!document.querySelector("[data-policy-fields]").disabled');
-  assert.equal(await evaluate('document.querySelector("#policy-concurrency")'), null);
-  await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
-  await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
-  await shot('defaults');
   await click('[data-page=work]');
   await wait('document.querySelectorAll("[data-task]").length === 4');
   await click('[data-mode=list]');

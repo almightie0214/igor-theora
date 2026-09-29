@@ -11,8 +11,7 @@
 - 검토 head 및 worker 시작 revision: `3b7664ee03cdc1259210794b1cccf038678fffa5`, tree `2d55a78ba9f9fe72e97c4c3cddf08866db3575b8`.
 - 실제 구간: T08 → T09 → T10 → T11 → T12 → T13 → T14. `git log`와 구간 diff 경로를 확인했고 시작 worktree는 clean이었다.
 - 검토 경로: `web`의 shell/intake/Graph/viewport/scope/Run/Lane view와 model·browser test, `internal/bridge`의 local API·Task/Run/message routes·execution projection, `internal/flow`의 Task list·Run detail, `internal/studio`의 Run detail·Lane inbox·loop/dispatch 저장 및 관련 focused test.
-- 대조 정본: [UI 설계](../ui-design.md), [v2 reference 경계](../mockups/README.md), [T23 검토](execution-control-bridge-review.md), [실행 projection](../execution-projections.md), [현재 UI/API public 경계](../../web/README.md). v2 HTML 본문이 저장소에 없으므로 pixel-identical 판정을 하지 않는다.
-- 기존 M11-T01/T02는 Flow preview policy와 Goal lifecycle finding이다. 현재 `loadScopePreviewSnapshot`은 Project policy/availability를 읽고 `scopeProgress`는 owner Goal 상태를 소비한다. 해당 focused 회귀를 재실행했다. 아래 UI message finding은 기존 두 Task와 중복되지 않는다. 기존 ID·상태·통합 결과는 변경하지 않았다.
+- 대조 정본: [UI 설계](../ui-design.md), [v2 reference 경계](../mockups/README.md), [실행 projection](../execution-projections.md), [현재 UI/API public 경계](../../web/README.md). v2 HTML 본문이 저장소에 없으므로 pixel-identical 판정을 하지 않는다.
 - 원격 PR review 댓글·이전 gate 로그는 조회하지 않았다. 이번에 source의 기존 fixture를 재사용해 fresh 검증했다. 이 문서-only delta의 최종 commit/tree 및 target-ref는 relay가 기록한다. 위 tree는 **제품 검토 대상**이지 이 문서의 통합 identity가 아니다.
 
 ## 경계별 대조
@@ -75,4 +74,4 @@ Browser는 transport fixture를 사용하고 owner integration은 Go HTTP/실제
 - 이 문서와 T23 원 리뷰를 M8-T24 PR/Issue에서 연결한다. 원 PR/Issue 번호가 이 attempt에 제공되지 않아 외부 조회·게시를 수행하지 않았다. 게시·큐 편성·진행/완료 상태는 coordinator/AR 소유다.
 - M11-T03/T04 Issue에서 해당 F01/F02와 exact base/head/tree·재현·수용 조건을 역참조하고 수정 PR을 연결한다. 번호 미게시를 완료로 간주하지 않는다.
 - 수정 delta와 영향 경계의 별도 독립 재검토, focused 회귀, fresh 구조 gate, reviewed tree 일치, non-force 통합·target-ref 확인 이후에만 T21을 재개한다. 이번 리뷰 Task 자체를 미완료로 묶어 M11 실행을 차단하는 순환 의존성을 만들지 않는다.
-- T18/최종 독립 마감에는 기존 T23/M11-T01/T02 근거와 이번 F01/F02 수정 evidence를 함께 제공한다. 새 설정 화면이나 Room request/mid-turn steering 구현을 이번 후속 명세에 섞지 않는다.
+- T18/최종 독립 마감에는 기존 T23/M11-T02 근거와 이번 F01/F02 수정 evidence를 함께 제공한다. 새 설정 화면이나 Room request/mid-turn steering 구현을 이번 후속 명세에 섞지 않는다.

@@ -106,7 +106,6 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
 
 - `scope_preview_query.go`는 admission→writer 순서로 잠근 뒤 단일 read transaction에서 모든
   current Goal의 Graph·Node/accepted Artifact, Run/claim/resource와 recovery 이유를 읽는다.
-  `Policy`는 같은 transaction의 current Project execution policy receipt이며 revision 0은 미승인이다.
   서로 다른 `QueryRuntime` 호출을 합치지 않으며 retry clock도 한 번만 관측한다.
 - `Decision`은 순수 closure 결과다. `Selection`은 중복 제거된 선택, `Graphs`는 Project의
   current Goal별 Task Graph revision/digest다. 각 Task의 execution Graph는 `Decision`에 있다.
@@ -116,10 +115,8 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
 - `Parallel`은 Task dependency상 병렬 관계이며 실행권이 아니다. `DependencyReady`와
   `ClaimCandidates`는 다르다. 후자는 integration/conflict admission과 physical resource 충돌을
   검사하고 priority·stable identity 순으로 현재 가능한 후보를 계산한다. 한 후보의 충돌은 뒤의
-  독립 후보를 막지 않는다. 실제 admission과 같은 policy 판정으로 미승인은
-  `execution_policy_required`, budget 차원의 명시적 zero는 `execution_budget_exhausted`를 표시한다.
-  Policy·pause 이유는 dependency/resource 이유를 덮어쓰지 않는다. Scope가 미승인이어도 draft closure는
-  계산하며 scope 선택·승인이 budget/pause를 해제하지 않는다.
+  독립 후보를 막지 않는다. Pause 이유는 dependency/resource 이유를 덮어쓰지 않는다.
+  Scope가 없어도 draft closure는 계산하며 scope 선택·승인이 pause를 해제하지 않는다.
   같은 Task의 Node는 `DecideFrontier`/`Claim`과 동일하게 `Node.Key` 순으로 선택한다.
   provider/account 가용성은 확정하지 않으며 production scheduler나 claim을 호출하지 않는다.
 - `Resources`는 Claim과 같은 trusted adapter 자료를 Goal/Node별로 받는다. nil은 resource-free
@@ -128,12 +125,9 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
 - `CandidateDigest`는 `Domain: "scope-preview"`로 해시 용도를 구분하는 SHA-256이다.
   정규화된 선택·Graph 정의·scope
   revision/change·durable Node recovery/완료 evidence·Run identity·resource 선언을 고정한다.
-  policy 승인 유무와 승인 budget limits도 의미 변경으로 고정한다. Policy receipt attribution,
-  resource lease 점유와 retry 시간 경과는 제외한다. 따라서 budget 변경은 새 preview를 요구한다. 이는 scope 승인의
-  의미 확인이며 budget refill이나 기존 Run policy/usage 변경이 아니다. 과거 승인 command replay는
+  resource lease 점유와 retry 시간 경과는 제외한다. 과거 승인 command replay는
   계속 원래 receipt를 반환한다. 단순 가용성 변화는 대기 이유/후보만 갱신하며 Project inventory
-  전체를 보수적으로 fence한다. Policy 의미와 가용성의 경계는
-  [Scope preview policy digest ADR](decisions/scope-preview-policy-digest.md)을 따른다.
+  전체를 보수적으로 fence한다. Availability만 바뀌면 digest는 유지된다.
 - `ScopeRevision`과 기존 membership은 **같은 transaction의 durable active scope record**에서
   읽는다. 미승인 Project만 revision 0과 `Change.Kind: "add"`이며 이후는 `replace`다.
   `scopeChange`가 Added/Removed/Retained를 계산한다. 이 query 자체는 승인 receipt가 아니며
@@ -201,30 +195,24 @@ write transaction을 통과한다. 신규 Run 생성은 `persistClaim` 한 곳�
 
 - `executionPauseAdmission` → current Graph/Node snapshot → `scopeClaimAdmission` →
   `DecideFrontier` → `scopeClaimCandidates` → integration/physical resource 예약 순이다.
-  미승인은 `execution_scope_required`/`execution_policy_required`, ready 후보가 모두 범위 밖이면
+  미승인은 `execution_scope_required`, ready 후보가 모두 범위 밖이면
   `execution_scope_excluded` receipt를 반환하고 Run/claim/Node 상태를 쓰지 않는다.
 - `scope_claim.go`는 승인한 `Members`의 `(Goal, Task)`만 사용한다. Selection을 재계산하지 않으며,
   새 Goal/Task를 자동 포함하지 않는다. Task 내부 repair expansion의 Graph revision 증가는
   membership을 무효화하지 않는다. Dependency와 exact integration evidence 검증은 유지한다.
-- `ExecutionRequest.ScopeRevision`과 `ExecutionRequest.ExecutionPolicy`는 claim transaction에서
-  읽은 승인 evidence다. Shared command receipt/event에 원자적으로 고정하고 `ReadClaimMaterial`은
-  이 필드까지 exact request로 인증한다. 교체 후 재전송은 이전 receipt이며 새 실행권이 아니다.
-- `executionPolicyAdmission`은 current budget approval을 검사하고 명시적 zero budget을
-  `execution_budget_exhausted`로 반환한다. Physical resource와 unsettled effect fence는 별도로 유지하며
-  정책 변경이 기존 Run·usage·effect evidence를 제거하지 않는다.
-- Bridge `claimBudget`은 인증된 claim 정책을 일반/Fix/ConflictFix의 Studio budget 상한에 적용한다.
-  더 엄격한 adapter 상한·pricing·PreviousRun은 보존한다. Studio origin에도 scope revision과 policy
-  bytes를 고정한다. 정책 변경만으로 `BudgetReference`를 만들거나 누적 usage를 충전하지 않으며,
-  기존 Studio predecessor/unknown-effect/budget-reference 검증을 계속 거친다.
-  Flow가 적용한 limit의 accounting provenance는 Project의 Flow budget authority로 안정화한다.
-  전체 policy revision/digest·operator attribution은 origin evidence에 두며 실제 limit 변경은 계속 exact 비교 대상이다.
+- `ExecutionRequest.ScopeRevision`은 claim transaction에서 읽은 실행 범위 evidence다. Shared command
+  receipt/event에 원자적으로 고정하고 `ReadClaimMaterial`은 exact request로 인증한다. 교체 후 재전송은
+  이전 receipt이며 새 실행권이 아니다.
+- Bridge는 existing `BudgetSnapshot.Allocation`, supervisor와 predecessor head를 Studio에 전달한다.
+  Flow만 workflow Run별 allocation receipt를 append하며 Studio는 누적 usage, provider/account 상태와
+  unsettled effect를 계속 검사한다. Scope 선택이나 Session/NodeRun 교체는 이를 초기화하지 않는다.
 - Scope 교체와 pause는 기존 claim의 settle/drain을 막거나 취소하지 않는다. 승인 없는 기존 DB도
   신규 claim에는 실패 폐쇄하며 자동 migration 승인을 만들지 않는다.
 
-Focused 검증: `go test ./internal/flow -run "TestScopeClaim|TestExecutionControl|TestExecutionPolicy" -count=1`
-및 `go test ./internal/bridge -run "TestClaimPolicy|TestFlowOwnedCrashMatrix" -count=1`.
+Focused 검증: `go test ./internal/flow -run "TestScopeClaim|TestExecutionControl|TestTokenAllocation" -count=1`
+및 `go test ./internal/bridge -run "TestBudgetConductor|TestFlowOwnedCrashMatrix" -count=1`.
 Exact Publish Integration confirmation과 다음 claim의 경합, 종료점 후속 차단, 신규 업무 제외,
-정상 Fix expansion, scope 교체/reopen/replay, 정책 snapshot·zero budget·Studio 상한을 검증한다.
+정상 Fix expansion, scope 교체/reopen/replay와 workflow Run별 누적 token 감독을 검증한다.
 복수 Goal 후보는 아래 §7의 Project admission도 같은 transaction fence로 선택한다.
 
 ## 6. 완료와 중단
@@ -237,8 +225,8 @@ Task 완료는 코드 작성 종료가 아니라 해당 template의 completion�
 
 ### Flow durable pause/resume command와 drain query
 
-`Root.SetExecutionPaused(ctx, ExecutionPolicyCaller, SetExecutionPausedCommand)`는 Project의
-새 admission을 제어한다. Caller는 실행 설정과 같은 trusted operator composition 자료이며
+`Root.SetExecutionPaused(ctx, ExecutionControlCaller, SetExecutionPausedCommand)`는 Project의
+새 admission을 제어한다. Caller는 trusted operator composition 자료이며
 agent payload에서 생성하지 않는다. `Paused: true`는 pause, `false`는 resume다.
 
 ```go
@@ -257,10 +245,9 @@ receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedComm
   command 재전송은 과거 receipt를 반환하며 다른 payload/principal은 `ErrIdempotencyConflict`다.
 - Pause revision은 scope revision과 독립이다. `ExpectedScopeRevision`은 조작 대상의 CAS fence이며
   scope 교체가 pause를 해제하지 않는다. Stale pause/scope revision은 `ErrExecutionControlStale`다.
-  최초 record가 없는 Project는 revision 0이며, 이 기본값은 scope/실행 정책 승인 자체가 아니다.
-- Resume는 current scope·execution policy 승인과 현재 Crew/Project 권한 상한·명시적 zero budget을
-  검사한다. 승인 부족/zero budget은 `ErrExecutionResumeBlocked`다. Receipt의 `ScopeRevision`과
-  `PolicyRevision`은 이 검사 evidence다. Resume는 실행권·budget 충전·Node별 park 해제·effect
+  최초 record가 없는 Project는 revision 0이며, 이 기본값은 scope 승인 자체가 아니다.
+- Resume는 current scope를 검사한다. Scope가 없으면 `ErrExecutionResumeBlocked`다. Receipt의
+  `ScopeRevision`은 이 검사 evidence다. Resume는 실행권·budget 충전·Node별 park 해제·effect
   정산이 아니다. 개별 Node의 dependency/park/retry와 physical resource는 다음 claim에서,
   누적 usage와 invocation effect는 기존 호출 budget owner에서 계속 검사한다.
 - 모든 production Run 생성은 `Root.Claim`의 `prepareClaim`에서 `executionPauseAdmission`을
@@ -269,8 +256,8 @@ receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedComm
   Claim receipt replay는 기존 실행 evidence만 반환한다. Pause 때 거부된 claim은 resume 뒤에도 같은
   receipt를 반환하므로 새 admission 시도에는 새 command identity를 쓴다.
 - 재시작 뒤 만료된 owner를 같은 Run으로 이어받는 claim은 원 Run identity를 재검증하므로
-  새 Run을 만들지 않는다. pause·현재 scope membership·정책 승인·명시적 zero budget 검사는
-  유지한다. 원 Run의 policy·resource·사용량과 미정산 effect는 변경하지 않는다.
+  새 Run을 만들지 않는다. pause와 현재 scope membership 검사는 유지한다. 원 Run의
+  resource·사용량과 미정산 effect는 변경하지 않는다.
   Dispatch의 lease 갱신 command identity도 새 owner마다 분리한다. 같은 Run ID를 이어받아도
   이전 epoch/token의 갱신 receipt와 충돌하거나 과거 receipt를 새 갱신으로 재사용하지 않는다.
 - `QueryExecutionControl`은 Initialize 전에도 pause receipt, 현재 scope revision과 Project의 모든
