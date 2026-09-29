@@ -2,15 +2,27 @@ package flow
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"testing"
 )
 
-// Legacy lifecycle fixtures explicitly approve their published inventory before
-// starting execution. Scope/policy tests instead submit their own exact commands.
+// Lifecycle fixtures explicitly start their published inventory before claim.
 func approveClaimFixture(t *testing.T, r Root, project ProjectKey) {
 	t.Helper()
-	approvePolicyFixture(t, r, project)
+	current, err := r.QueryExecutionScope(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Active {
+		request := ScopePreviewRequest{Project: project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
+		receipt, err := r.ApproveExecutionScope(context.Background(), scopeApprovalDraft(t, r, request, "fixture-replace-"+strconv.FormatUint(current.Revision, 10)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		activateScopeFixture(t, r, receipt)
+		return
+	}
 	caller := claimFixtureCaller(project)
 	preview, err := r.PreviewExecutionStart(context.Background(), caller, ExecutionStartPreviewRequest{Target: ExecutionTarget{Kind: TargetProject, Project: project}})
 	if err != nil {
@@ -22,22 +34,16 @@ func approveClaimFixture(t *testing.T, r Root, project ProjectKey) {
 	}
 }
 
-func claimFixtureCaller(project ProjectKey) ExecutionPolicyCaller {
-	limits := ExecutionLimits{}
-	return ExecutionPolicyCaller{Project: project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture", CrewCeiling: limits, ProjectCeiling: limits}
+func activateScopeFixture(t *testing.T, r Root, receipt ExecutionScopeReceipt) ExecutionScopeReceipt {
+	t.Helper()
+	receipt.Epoch = r.store.runtime.epoch
+	receipt.Active = true
+	if err := r.store.write(context.Background(), func(tx *sql.Tx) error { return persistExecutionScope(context.Background(), tx, receipt) }); err != nil {
+		t.Fatal(err)
+	}
+	return receipt
 }
 
-func approvePolicyFixture(t *testing.T, r Root, project ProjectKey) {
-	t.Helper()
-	caller := claimFixtureCaller(project)
-	current, err := r.QueryExecutionPolicy(context.Background(), caller, project, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if current.Revision != 0 {
-		return
-	}
-	if _, err = r.UpdateExecutionPolicy(context.Background(), caller, UpdateExecutionPolicyCommand{Project: project, CommandID: "fixture-policy", Limits: caller.CrewCeiling, Reason: "explicit fixture approval"}); err != nil {
-		t.Fatal(err)
-	}
+func claimFixtureCaller(project ProjectKey) ExecutionControlCaller {
+	return ExecutionControlCaller{Project: project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}
 }

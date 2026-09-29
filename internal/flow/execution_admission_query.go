@@ -10,10 +10,6 @@ import (
 func executionAdmission(ctx context.Context, tx *sql.Tx, runtime RuntimeQuery) (map[TaskID][]DecisionReason, error) {
 	snapshot, frontier := runtime.Snapshot, runtime.Frontier
 	project := snapshot.Bundle.Project
-	policy, err := loadExecutionPolicy(ctx, tx, project, 0)
-	if err != nil {
-		return nil, err
-	}
 	out := make(map[TaskID][]DecisionReason)
 	for _, task := range snapshot.Bundle.Tasks {
 		var reasons []DecisionReason
@@ -21,9 +17,6 @@ func executionAdmission(ctx context.Context, tx *sql.Tx, runtime RuntimeQuery) (
 			state := snapshot.Nodes[node.ID].State
 			if nodeTerminal(state) || state == NodeRunning {
 				continue
-			}
-			if code := executionPolicyWait(policy); code != "" {
-				reasons = append(reasons, DecisionReason{Code: code, SourceNode: node.ID})
 			}
 			if !frontier.Nodes[node.ID].Ready {
 				continue

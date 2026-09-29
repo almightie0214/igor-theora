@@ -18,7 +18,7 @@ func TestUIRecoveryAcceptance(t *testing.T) {
 		t.Skip("opt-in native browser acceptance")
 	}
 	limits := flow.ExecutionLimits{}
-	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test", CrewCeiling: limits, ProjectCeiling: limits}
+	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test"}
 	server, token, err := StartLocalAPI(context.Background(), resolvedTestConfig(t, t.TempDir()), cfg)
 	if err != nil {
 		t.Fatal(err)

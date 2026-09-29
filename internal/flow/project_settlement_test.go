@@ -44,7 +44,7 @@ func TestProjectAdmissionExcludedFailureKeepsGoalNonterminal(t *testing.T) {
 func assertExcludedFailureProgress(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
 	ctx := context.Background()
-	counts, rows := queryCounts(t, r), policyOwnedRows(t, r)
+	counts, rows := queryCounts(t, r), executionOwnedRows(t, r)
 	runtime, err := r.QueryRuntime(ctx, q.Project, q.Goal)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func assertExcludedFailureProgress(t *testing.T, r Root, q ExecutionRequest) {
 		t.Fatal(err)
 	}
 	assertExcludedFailureQueries(t, q, runtime, execution, progress)
-	if counts != queryCounts(t, r) || !reflect.DeepEqual(rows, policyOwnedRows(t, r)) {
+	if counts != queryCounts(t, r) || !reflect.DeepEqual(rows, executionOwnedRows(t, r)) {
 		t.Fatal("queries changed durable rows")
 	}
 	assertExcludedTasksPending(t, r, q.Project, []string{"b"})

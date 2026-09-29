@@ -49,7 +49,7 @@ type ExecutionControlQuery struct {
 
 // QueryExecutionControl is read-only and available before Initialize on reopen.
 // Receipt and drain evidence are observed together, not assembled across queries.
-func (r Root) QueryExecutionControl(ctx context.Context, caller ExecutionPolicyCaller, project ProjectKey) (out ExecutionControlQuery, err error) {
+func (r Root) QueryExecutionControl(ctx context.Context, caller ExecutionControlCaller, project ProjectKey) (out ExecutionControlQuery, err error) {
 	if err = caller.validate(project); err != nil {
 		return out, err
 	}

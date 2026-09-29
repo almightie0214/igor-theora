@@ -70,7 +70,7 @@ func prepareSessionRetry(t *testing.T, f *sessionFixture) flow.GoalBundle {
 	if _, err = rt.root.flow.Settle(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	caller := flow.ExecutionPolicyCaller{Project: b.Project, Principal: "operator", AuthorityRevision: "session", Operator: true, CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
+	caller := flow.ExecutionControlCaller{Project: b.Project, Principal: "operator", AuthorityRevision: "session", Operator: true}
 	if _, err = rt.root.flow.UpdateExecutionPolicy(context.Background(), caller, flow.UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "session-policy", ExpectedRevision: 1, Limits: flow.ExecutionLimits{}, Reason: "session ceiling"}); err != nil {
 		t.Fatal(err)
 	}

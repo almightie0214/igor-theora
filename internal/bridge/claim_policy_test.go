@@ -53,7 +53,7 @@ func TestClaimPolicyCapsStudioBudget(t *testing.T) {
 	ceiling := limits
 	tokens := uint64(7)
 	limits.Budget.InputTokens = &tokens
-	caller := flow.ExecutionPolicyCaller{Project: "project", Principal: "operator", Operator: true, AuthorityRevision: "crew-1", CrewCeiling: ceiling, ProjectCeiling: ceiling}
+	caller := flow.ExecutionControlCaller{Project: "project", Principal: "operator", Operator: true, AuthorityRevision: "crew-1", CrewCeiling: ceiling, ProjectCeiling: ceiling}
 	_, err = rt.root.flow.UpdateExecutionPolicy(ctx, caller, flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "bounded", ExpectedRevision: 1, Limits: limits, Reason: "bounded execution"})
 	if err != nil {
 		t.Fatal(err)

@@ -23,9 +23,6 @@ var integrationSchemaSQL string
 //go:embed execution_scope_schema.sql
 var executionScopeSchemaSQL string
 
-//go:embed execution_policy_schema.sql
-var executionPolicySchemaSQL string
-
 //go:embed execution_control_schema.sql
 var executionControlSchemaSQL string
 
@@ -34,8 +31,8 @@ var scopedExecutionControlSchemaSQL string
 
 var errInvalidSchema = errors.New("invalid Flow storage schema")
 
-var currentSchemaWithoutWorkAgents = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + prerequisiteSchema + investigationSchema + knowledgeSchema + currentExecutionSchema + workflowSchema)
-var currentSchema = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema + knowledgeSchema + currentExecutionSchema + workflowSchema)
+var currentSchemaWithoutWorkAgents = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + prerequisiteSchema + investigationSchema + knowledgeSchema + currentExecutionSchema + workflowSchema)
+var currentSchema = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema + knowledgeSchema + currentExecutionSchema + workflowSchema)
 
 // store borrows Bridge's DB; it never closes it. All Flow access checks out a
 // configured connection, including reads. Configuring db.Exec once is unsafe:
@@ -67,9 +64,6 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 			return err
 		}
 		if _, err := tx.Exec(executionScopeSchemaSQL); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(executionPolicySchemaSQL); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema + knowledgeSchema + currentExecutionSchema + workflowSchema); err != nil {

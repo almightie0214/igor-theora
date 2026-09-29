@@ -154,7 +154,7 @@ func prepareProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resour
 	if reason, err := executionPauseAdmission(ctx, tx, c.Project); err != nil || reason != "" {
 		return empty, reason, err
 	}
-	scope, _, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
+	scope, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
 	if err != nil || reason != "" {
 		return empty, reason, err
 	}

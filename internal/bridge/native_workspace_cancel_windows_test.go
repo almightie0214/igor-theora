@@ -26,7 +26,7 @@ func TestNativeWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	binding := nativeWorkspaceFailureBinding(t, f, func(ctx context.Context, path string) error {
 		nativeErr = nativeWorkspaceCancelGit(t, ctx, path, func() {
 			q := f.claims[0]
-			caller := flow.ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "fixture"}
+			caller := flow.ExecutionControlCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "fixture"}
 			if _, err := f.rt.root.flow.StopExecution(t.Context(), caller, flow.StopExecutionCommand{Target: flow.ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, CommandID: "stop-native-workspace", Reason: "fixture scoped stop"}); err != nil {
 				t.Fatal(err)
 			}

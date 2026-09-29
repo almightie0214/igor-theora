@@ -229,7 +229,7 @@ func publishDevelopmentBundleFixture(t *testing.T, rt *bridgeRuntime, target stu
 		t.Fatal(err)
 	}
 	approveFlowFixture(t, rt.root.flow, bundle.Project)
-	startDevelopmentTask(t, &developmentSession{rt: rt}, flow.ExecutionPolicyCaller{Project: bundle.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}, flow.ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID}, "start-development-fixture")
+	startDevelopmentTask(t, &developmentSession{rt: rt}, flow.ExecutionControlCaller{Project: bundle.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}, flow.ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID}, "start-development-fixture")
 	q := developmentClaim(t, rt, "input", nil)
 	c := fakeResult(q)
 	for _, p := range bundle.Tasks[0].Graph.Nodes[0].Outputs {

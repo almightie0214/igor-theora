@@ -53,7 +53,6 @@ type ExecutionScopePreview struct {
 	Graphs          []ScopeGraphRevision
 	ScopeRevision   uint64
 	Control         ExecutionControlReceipt
-	Policy          ExecutionPolicyReceipt
 	CandidateDigest [32]byte
 	Change          ScopeChange
 	ExistingRuns    []ScopeExistingRun
@@ -71,7 +70,6 @@ type scopePreviewSnapshot struct {
 	Observation DecisionObservation
 	Revision    uint64
 	Control     ExecutionControlReceipt
-	Policy      ExecutionPolicyReceipt
 	Members     []ScopeTaskRef
 	Runs        []ScopeExistingRun
 }
@@ -85,7 +83,7 @@ func buildScopePreview(request ScopePreviewRequest, s scopePreviewSnapshot) (Exe
 	if err != nil {
 		return ExecutionScopePreview{}, err
 	}
-	p := ExecutionScopePreview{Decision: d, Selection: canonicalScopeSelection(request.Selection), ScopeRevision: s.Revision, Control: s.Control, Policy: s.Policy, Observation: s.Observation}
+	p := ExecutionScopePreview{Decision: d, Selection: canonicalScopeSelection(request.Selection), ScopeRevision: s.Revision, Control: s.Control, Observation: s.Observation}
 	members := make(map[ScopeTaskRef]bool)
 	for _, task := range d.Required {
 		members[task.Ref] = true
@@ -201,17 +199,15 @@ func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resourc
 		runs[i].SlotState = ""
 	}
 	return sha256.Sum256(canonicalJSON(struct {
-		Domain         string
-		Project        ProjectKey
-		Selection      ExecutionScopeSelection
-		Revision       uint64
-		Control        ExecutionControlReceipt
-		Change         ScopeChange
-		Goals          []semanticGoal
-		Graphs         []ScopeGraphRevision
-		Runs           []ScopeExistingRun
-		Resources      map[GoalID]map[NodeID]ExecutionResources
-		PolicyApproved bool
-		Budget         ExecutionBudget
-	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(s.Graphs), sortValues(runs), resources, s.Policy.Revision != 0, s.Policy.Limits.Budget}))
+		Domain    string
+		Project   ProjectKey
+		Selection ExecutionScopeSelection
+		Revision  uint64
+		Control   ExecutionControlReceipt
+		Change    ScopeChange
+		Goals     []semanticGoal
+		Graphs    []ScopeGraphRevision
+		Runs      []ScopeExistingRun
+		Resources map[GoalID]map[NodeID]ExecutionResources
+	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(s.Graphs), sortValues(runs), resources}))
 }

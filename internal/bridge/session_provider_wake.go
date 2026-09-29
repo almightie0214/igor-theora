@@ -15,14 +15,14 @@ import (
 
 // startExecution is the one Bridge preparation path for scoped start. Flow owns
 // source binding and resumption; Bridge supplies only current Crew/provider facts.
-func (s *developmentSession) startExecution(ctx context.Context, caller flow.ExecutionPolicyCaller, command flow.StartExecutionCommand) (flow.ExecutionStartReceipt, error) {
+func (s *developmentSession) startExecution(ctx context.Context, caller flow.ExecutionControlCaller, command flow.StartExecutionCommand) (flow.ExecutionStartReceipt, error) {
 	lock := &s.rt.executionStartLocks[sha256.Sum256([]byte(string(command.Target.Project) + "\x00" + command.CommandID))[0]%byte(len(s.rt.executionStartLocks))]
 	lock.Lock()
 	defer lock.Unlock()
 	return s.startExecutionLocked(ctx, caller, command)
 }
 
-func (s *developmentSession) startExecutionLocked(ctx context.Context, caller flow.ExecutionPolicyCaller, command flow.StartExecutionCommand) (flow.ExecutionStartReceipt, error) {
+func (s *developmentSession) startExecutionLocked(ctx context.Context, caller flow.ExecutionControlCaller, command flow.StartExecutionCommand) (flow.ExecutionStartReceipt, error) {
 	if receipt, found, err := s.replayExecutionStart(ctx, caller, command); err != nil || found {
 		return receipt, err
 	}
@@ -48,7 +48,7 @@ func (s *developmentSession) startExecutionLocked(ctx context.Context, caller fl
 	return receipt, err
 }
 
-func (s *developmentSession) replayExecutionStart(ctx context.Context, caller flow.ExecutionPolicyCaller, command flow.StartExecutionCommand) (receipt flow.ExecutionStartReceipt, found bool, err error) {
+func (s *developmentSession) replayExecutionStart(ctx context.Context, caller flow.ExecutionControlCaller, command flow.StartExecutionCommand) (receipt flow.ExecutionStartReceipt, found bool, err error) {
 	receipt, found, err = s.rt.root.flow.LookupExecutionStart(ctx, caller, command)
 	if err != nil || !found {
 		return receipt, found, err
@@ -104,7 +104,7 @@ func (s *developmentSession) recoverExplicitStart(ctx context.Context, receipt f
 
 // Start observes only Flow's current attempt and its directly linked portable
 // Session. History and transcript size do not expand the candidate set.
-func (s *developmentSession) startSessionRecovery(ctx context.Context, caller flow.ExecutionPolicyCaller, command flow.StartExecutionCommand) (map[string]flow.SessionRecoveryEvidence, error) {
+func (s *developmentSession) startSessionRecovery(ctx context.Context, caller flow.ExecutionControlCaller, command flow.StartExecutionCommand) (map[string]flow.SessionRecoveryEvidence, error) {
 	current, err := s.rt.root.flow.QueryExecutionTargets(ctx, caller, command.Target.Project, nil)
 	if err != nil {
 		return nil, err

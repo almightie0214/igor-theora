@@ -88,10 +88,6 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 	if selection.Mode == "" {
 		selection = scopeSelectionForMembers(s.Members)
 	}
-	s.Policy, err = loadExecutionPolicy(ctx, tx, project, 0)
-	if err != nil {
-		return s, err
-	}
 	s.Control, err = loadExecutionControl(ctx, tx, project)
 	if err != nil {
 		return s, err

@@ -39,7 +39,7 @@ func TestInvestigationApplyStorageFailureAndReopenReplay(t *testing.T) {
 
 func TestInvestigationPauseDoesNotGrantContinuation(t *testing.T) {
 	r, c, source := acceptedInvestigationFixture(t, nil)
-	caller := ExecutionPolicyCaller{Project: c.Project, Principal: "operator", Operator: true, AuthorityRevision: "current"}
+	caller := ExecutionControlCaller{Project: c.Project, Principal: "operator", Operator: true, AuthorityRevision: "current"}
 	control, err := r.QueryExecutionControl(t.Context(), caller, c.Project)
 	if err != nil {
 		t.Fatal(err)

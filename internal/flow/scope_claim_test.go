@@ -15,12 +15,9 @@ func TestScopeClaimRequiresApproval(t *testing.T) {
 	if counts := queryCounts(t, r); counts[2] != 0 || counts[3] != 0 {
 		t.Fatal("unapproved claim created Run/slot", counts)
 	}
-	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
-	if _, err = r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "approve")); err != nil {
-		t.Fatal(err)
-	}
-	claim, err = r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "no-policy"})
-	if err != nil || claim.Request != nil || claim.Reason != "execution_policy_required" {
+	approveClaimFixture(t, r, b.Project)
+	claim, err = r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "without-policy"})
+	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
 }

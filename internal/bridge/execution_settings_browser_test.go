@@ -15,7 +15,7 @@ func TestUIExecutionDefaultsAcceptance(t *testing.T) {
 	}
 	config := resolvedTestConfig(t, t.TempDir())
 	limits := flow.ExecutionLimits{}
-	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test", CrewCeiling: limits, ProjectCeiling: limits}
+	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test"}
 	s, token, err := StartLocalAPI(context.Background(), config, cfg)
 	if err != nil {
 		t.Fatal(err)

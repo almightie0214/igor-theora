@@ -61,6 +61,7 @@ func assertInvestigationObserveWake(t *testing.T, r Root, c InvestigationCommand
 		t.Fatal("unchanged observation retried")
 	}
 	r = reopenInvestigationObservation(t, r, c, items[0].Observation)
+	approveClaimFixture(t, r, c.Project)
 	changeInvestigationObservation(t, r, c.Project)
 	items, err := r.QueryInvestigationNotifications(t.Context(), c.Project)
 	if err != nil || len(items) != 1 || !items[0].WakeReady {
@@ -78,12 +79,7 @@ func assertInvestigationObserveWake(t *testing.T, r Root, c InvestigationCommand
 
 func changeInvestigationObservation(t *testing.T, r Root, project ProjectKey) {
 	t.Helper()
-	caller := ExecutionPolicyCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "current", CrewCeiling: ExecutionLimits{}, ProjectCeiling: ExecutionLimits{}}
-	policy, err := r.QueryExecutionPolicy(t.Context(), caller, project, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caller.CrewCeiling, caller.ProjectCeiling = policy.Limits, policy.Limits
+	caller := ExecutionControlCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "current"}
 	q, err := r.QueryExecutionControl(t.Context(), caller, project)
 	if err != nil {
 		t.Fatal(err)

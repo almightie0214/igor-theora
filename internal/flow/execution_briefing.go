@@ -320,8 +320,6 @@ func flowInterruption(stage, cause string, retryAfter time.Duration) ExecutionIn
 		v.Title, v.Detail, v.Owner, v.NextAction, v.Surface, v.Wake, v.InvestigationRequired = "실행 범위 승인 필요", "현재 Graph 범위가 새 실행을 허용하지 않습니다.", "operator", "review_execution_scope", "scope", ExecutionWake{Kind: "scope_changed", Condition: "current scope is approved"}, false
 	case "execution_paused":
 		v.Title, v.Detail, v.Owner, v.NextAction, v.Surface, v.Wake, v.InvestigationRequired = "사용자 일시정지", "새 실행 admission이 일시정지되었습니다.", "operator", "review_execution_control", "scope", ExecutionWake{Kind: "control_changed", Condition: "execution control is resumed"}, false
-	case "execution_policy_required", "execution_budget_exhausted":
-		v.Title, v.Detail, v.Owner, v.NextAction, v.Surface, v.Wake, v.InvestigationRequired = "실행 정책 확인 필요", "현재 실행 정책 또는 예산이 새 admission을 허용하지 않습니다.", "operator", "review_execution_policy", "execution", ExecutionWake{Kind: "policy_changed", Condition: "current policy or approved reserve changes"}, false
 	case "effect_unknown", "slot_quarantined", "replay_unsafe":
 		v.Title, v.Detail, v.Owner, v.NextAction, v.Wake = "실행 효과 확인 필요", "미확정 효과와 충돌하는 새 동작만 보호됩니다.", "studio_effect_owner", "confirm_exact_effect_receipt", ExecutionWake{Kind: "receipt_changed", Condition: "exact effect receipt or owner confirmation arrives"}
 	default:

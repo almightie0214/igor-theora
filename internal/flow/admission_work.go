@@ -80,7 +80,7 @@ func planWorkRequirement(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, no
 	if err != nil {
 		return WorkRequirement{}, err
 	}
-	q.ScopeRevision, q.ExecutionPolicy = observation.Scope.Revision, observation.Policy
+	q.ScopeRevision = observation.Scope.Revision
 	if err = loadContinuation(ctx, tx, &q); err != nil {
 		return WorkRequirement{}, err
 	}

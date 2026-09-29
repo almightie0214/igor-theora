@@ -189,7 +189,7 @@ func normalizeStartRequest(request ExecutionStartPreviewRequest) (ExecutionStart
 
 // PreviewExecutionStart freezes current membership and Graph identity without
 // mutating scope or hold state. It grants no claim authority.
-func (r Root) PreviewExecutionStart(ctx context.Context, caller ExecutionPolicyCaller, request ExecutionStartPreviewRequest) (out ExecutionStartPreview, err error) {
+func (r Root) PreviewExecutionStart(ctx context.Context, caller ExecutionControlCaller, request ExecutionStartPreviewRequest) (out ExecutionStartPreview, err error) {
 	request, err = normalizeStartRequest(request)
 	if err != nil {
 		return out, err
@@ -225,7 +225,7 @@ func (r Root) PreviewExecutionStart(ctx context.Context, caller ExecutionPolicyC
 	return buildExecutionStartPreview(ctx, tx, request, &s.runtime)
 }
 
-func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, command StartExecutionCommand) (out ExecutionStartReceipt, err error) {
+func (r Root) StartExecution(ctx context.Context, caller ExecutionControlCaller, command StartExecutionCommand) (out ExecutionStartReceipt, err error) {
 	request, command, digest, err := prepareStartExecutionCommand(caller, command)
 	if err != nil {
 		return out, err
@@ -297,7 +297,7 @@ func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID strin
 	return next, persistExecutionScope(ctx, tx, next)
 }
 
-func prepareStartExecutionCommand(caller ExecutionPolicyCaller, command StartExecutionCommand) (ExecutionStartPreviewRequest, StartExecutionCommand, [32]byte, error) {
+func prepareStartExecutionCommand(caller ExecutionControlCaller, command StartExecutionCommand) (ExecutionStartPreviewRequest, StartExecutionCommand, [32]byte, error) {
 	request, err := normalizeStartRequest(ExecutionStartPreviewRequest{Target: command.Target, Mode: command.Mode})
 	if err != nil {
 		return request, command, [32]byte{}, err
@@ -327,7 +327,7 @@ func executionStartPreviewMatches(preview ExecutionStartPreview, command StartEx
 		preview.Digest == command.PreviewDigest
 }
 
-func (r Root) QueryExecutionTarget(ctx context.Context, caller ExecutionPolicyCaller, target ExecutionTarget) (out ExecutionTargetQuery, err error) {
+func (r Root) QueryExecutionTarget(ctx context.Context, caller ExecutionControlCaller, target ExecutionTarget) (out ExecutionTargetQuery, err error) {
 	target, err = target.canonical()
 	if err != nil {
 		return out, err

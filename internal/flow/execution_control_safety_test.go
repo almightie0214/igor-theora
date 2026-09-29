@@ -66,11 +66,11 @@ func TestExecutionControlDrainAndParkAreSeparate(t *testing.T) {
 			if err != nil || claim.Request == nil {
 				t.Fatal(claim, err)
 			}
-			before := policyOwnedRows(t, r)
+			before := executionOwnedRows(t, r)
 			if _, err = r.SetExecutionPaused(ctx, caller, c); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(before, policyOwnedRows(t, r)) {
+			if !reflect.DeepEqual(before, executionOwnedRows(t, r)) {
 				t.Fatal("pause changed Run or reservation")
 			}
 			result := successResult(*claim.Request)
@@ -80,11 +80,11 @@ func TestExecutionControlDrainAndParkAreSeparate(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.CommandID, c.ExpectedRevision, c.Paused = "resume", 1, false
-			before = policyOwnedRows(t, r)
+			before = executionOwnedRows(t, r)
 			if _, err = r.SetExecutionPaused(ctx, caller, c); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(before, policyOwnedRows(t, r)) {
+			if !reflect.DeepEqual(before, executionOwnedRows(t, r)) {
 				t.Fatal("resume changed Run or reservation")
 			}
 			assertControlSettlement(t, r, *claim.Request, class)
@@ -144,13 +144,13 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	if _, err = r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "shrink")); err != nil {
 		t.Fatal(err)
 	}
-	before := policyOwnedRows(t, r)
+	before := executionOwnedRows(t, r)
 	reopened := reopenScopeStore(t, r)
 	assertControlReopenReceipt(t, reopened, caller, c, pause, claim.Request.RunID)
 	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(before, policyOwnedRows(t, reopened)) {
+	if !reflect.DeepEqual(before, executionOwnedRows(t, reopened)) {
 		t.Fatal("reopen rewrote quarantine")
 	}
 	blocked, err := reopened.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "blocked"})
@@ -164,7 +164,7 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertScopeUnknownEffect(t, reopened, request, claim.Request.RunID)
-	if !reflect.DeepEqual(before, policyOwnedRows(t, reopened)) {
+	if !reflect.DeepEqual(before, executionOwnedRows(t, reopened)) {
 		t.Fatal("resume rewrote quarantine")
 	}
 }
@@ -172,8 +172,7 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 func TestExecutionControlProjectIsolation(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
-	caller, _ := policyFixture()
-	caller.Project = "another-project"
+	caller := ExecutionControlCaller{Project: "another-project", Principal: "operator", Operator: true, AuthorityRevision: "control-test"}
 	pause := SetExecutionPausedCommand{Project: caller.Project, CommandID: "pause", Paused: true, Reason: "pause before approval"}
 	if _, err := r.SetExecutionPaused(ctx, caller, pause); err != nil {
 		t.Fatal(err)
@@ -189,7 +188,36 @@ func TestExecutionControlProjectIsolation(t *testing.T) {
 	}
 }
 
-func assertControlReopenReceipt(t *testing.T, reopened Root, caller ExecutionPolicyCaller, c SetExecutionPausedCommand, pause ExecutionControlReceipt, runID string) {
+func executionOwnedRows(t *testing.T, r Root) map[string][]string {
+	t.Helper()
+	out := make(map[string][]string)
+	for _, query := range []string{
+		`SELECT json_array(project,id,state,hex(fixed_inputs),hex(fixed_policy)) FROM flow_runs ORDER BY project,id`,
+		`SELECT json_array(project,run_id,state) FROM flow_claims ORDER BY project,run_id`,
+		`SELECT hex(result_identity) FROM flow_receipts WHERE command_id IN ('claim-a','claim-b') ORDER BY command_id`,
+	} {
+		rows, err := r.store.db.Query(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var value string
+			if err = rows.Scan(&value); err != nil {
+				t.Fatal(err)
+			}
+			out[query] = append(out[query], value)
+		}
+		if err = rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err = rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+func assertControlReopenReceipt(t *testing.T, reopened Root, caller ExecutionControlCaller, c SetExecutionPausedCommand, pause ExecutionControlReceipt, runID string) {
 	t.Helper()
 	ctx := context.Background()
 	q, err := reopened.QueryExecutionControl(ctx, caller, c.Project)

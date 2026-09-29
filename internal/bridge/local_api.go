@@ -268,7 +268,7 @@ type localQuery struct {
 	Provider string
 }
 
-func (h *LocalAPI) flowCaller() flow.ExecutionPolicyCaller {
+func (h *LocalAPI) flowCaller() flow.ExecutionControlCaller {
 	c := h.config
-	return flow.ExecutionPolicyCaller{Project: c.Project, Principal: c.Principal, Operator: true, AuthorityRevision: c.AuthorityRevision, CrewCeiling: c.CrewCeiling, ProjectCeiling: c.ProjectCeiling}
+	return flow.ExecutionControlCaller{Project: c.Project, Principal: c.Principal, Operator: true, AuthorityRevision: c.AuthorityRevision, CrewCeiling: c.CrewCeiling, ProjectCeiling: c.ProjectCeiling}
 }
