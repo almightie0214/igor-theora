@@ -13,11 +13,11 @@ type RunDetail struct {
 	TemporaryTools []TemporaryToolAdmission
 	Manifest       ExecutionRun
 	Executor       string
-	Ordinal        int64
-	Review         *RunReviewDetail
-	Events         []ExecutionEvidence
-	Next           int64
-	More           bool
+
+	Review *RunReviewDetail
+	Events []ExecutionEvidence
+	Next   int64
+	More   bool
 }
 
 type RunReviewDetail struct {
@@ -42,16 +42,16 @@ func (s *Store) QueryRunDetail(ctx context.Context, lane LaneRef, run AgentRunID
 		return out, err
 	}
 	a := m.Admission
-	n := a.Origin.NodeRun
+	n := a.Origin.WorkExecution
 	if n == nil {
 		return out, ErrConflict
 	}
-	out.Manifest = ExecutionRun{ID: run, NodeRun: n.RunID, Goal: n.Goal, Task: n.Task, Node: n.Node, Lane: lane, ManifestDigest: m.Digest, CrewDigest: a.CrewDigest, Profile: a.Execution.Profile, ApprovalID: a.Execution.ApprovalID}
+	out.Manifest = ExecutionRun{ID: run, Execution: n.RunID, Goal: n.Goal, Task: n.Task, WorkUnit: n.WorkUnit, Lane: lane, ManifestDigest: m.Digest, CrewDigest: a.CrewDigest, Profile: a.Execution.Profile, ApprovalID: a.Execution.ApprovalID}
 	out.TemporaryTools, err = s.TemporaryToolAdmissions(ctx, m)
 	if err != nil {
 		return RunDetail{}, err
 	}
-	out.Executor, out.Ordinal = n.ExecutorKey, n.Ordinal
+	out.Executor = n.ExecutorKey
 	if a.Review != nil {
 		p := a.Review
 		out.Review = &RunReviewDetail{p.Implementation.Commit, p.Head, p.Commit, p.Tree, p.Candidate, p.Gate.Digest, RunGateReport{p.Report.Outcome, p.Report.PolicyDigest, p.Report.SoftWarnings, string(p.Report.Stdout), string(p.Report.Stderr), p.Report.ExitCode}}

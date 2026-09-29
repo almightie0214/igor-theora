@@ -41,7 +41,7 @@ type SessionHead struct {
 }
 
 func prepareAdmissionSession(ctx context.Context, tx *sql.Tx, admission *AdmissionSnapshot) error {
-	q := admission.Origin.NodeRun
+	q := admission.Origin.WorkExecution
 	if saved, err := replacementManifest(ctx, tx, q.Project, q.RunID); err == nil {
 		admission.Session, admission.SessionSource = saved.Admission.Session, saved.Admission.SessionSource
 		admission.SessionRecoveryReason = saved.Admission.SessionRecoveryReason
@@ -50,7 +50,7 @@ func prepareAdmissionSession(ctx context.Context, tx *sql.Tx, admission *Admissi
 		return err
 	}
 	var err error
-	admission.Session, err = admitSession(ctx, tx, *admission.Origin.NodeRun)
+	admission.Session, err = admitSession(ctx, tx, *admission.Origin.WorkExecution)
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func prepareAdmissionSession(ctx context.Context, tx *sql.Tx, admission *Admissi
 	return err
 }
 
-func admitSession(ctx context.Context, tx *sql.Tx, request NodeRunRequest) (string, error) {
+func admitSession(ctx context.Context, tx *sql.Tx, request WorkExecutionRequest) (string, error) {
 	if !validKey(request.WorkflowRun) || !validKey(request.SessionPurpose) {
 		return "", ErrConflict
 	}

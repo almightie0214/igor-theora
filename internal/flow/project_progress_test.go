@@ -59,11 +59,11 @@ func assertExcludedTasksPending(t *testing.T, r Root, project ProjectKey, ids []
 }
 
 func TestProjectAdmissionNoReadyIsNotCompletion(t *testing.T) {
-	for _, state := range []NodeState{NodeParked, NodeFailed} {
+	for _, state := range []WorkState{WorkParked, WorkFailed} {
 		t.Run(string(state), func(t *testing.T) {
 			r, b := previewFixture(t)
 			approveClaimFixture(t, r, b.Project)
-			if _, err := r.store.db.Exec("UPDATE flow_nodes SET state=? WHERE id='a'", state); err != nil {
+			if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state=? WHERE id='a'", state); err != nil {
 				t.Fatal(err)
 			}
 			receipt, err := r.ClaimProject(context.Background(), ProjectClaimCommand{Project: b.Project, CommandID: "wait"})

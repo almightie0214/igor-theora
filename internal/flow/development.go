@@ -153,7 +153,7 @@ func DecideDevelopmentResult(stage DevelopmentStage, result SettleCommand) (Deve
 	if err != nil {
 		return DevelopmentDecision{}, err
 	}
-	n := Node{Outputs: d.Contract.Outputs}
+	n := WorkUnit{Outputs: d.Contract.Outputs}
 	for _, outcome := range d.Contract.Outcomes {
 		n.Outcomes = append(n.Outcomes, string(outcome))
 	}

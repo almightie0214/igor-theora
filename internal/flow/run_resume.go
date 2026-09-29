@@ -11,7 +11,7 @@ import (
 )
 
 // Transfer only an expired owner at the existing Project claim boundary. Original
-// policy, inputs, Node identity, resources and budget provenance remain intact.
+// policy, inputs, WorkUnit identity, resources and budget provenance remain intact.
 func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) (ExecutionRequest, bool, error) {
 	return prepareEligibleResumedClaim(ctx, tx, c, scope, rt, func(ExecutionRequest) bool { return true })
 }
@@ -41,7 +41,7 @@ func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope Exec
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id
+	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_execution_records r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id
  WHERE r.project=? AND r.state='running'
 	AND NOT EXISTS(SELECT 1 FROM flow_execution_operations operation WHERE operation.project=r.project AND operation.run_id=r.id AND operation.state!='settled')
  AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id
@@ -85,17 +85,14 @@ func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope Exec
 	return out, rows.Err()
 }
 func persistResumedClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest, p RuntimePolicy, now time.Time) error {
-	result, err := tx.ExecContext(ctx, `UPDATE flow_runs SET epoch=?,claim_token=? WHERE project=? AND id=? AND state='running' `, q.Epoch, q.ClaimToken, q.Project, q.RunID)
-	if err != nil {
+	var running bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_records r JOIN flow_work_progress p ON p.project=r.project AND p.current_execution=r.id WHERE r.project=? AND r.id=? AND r.state='running')`, q.Project, q.RunID).Scan(&running); err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
+	if !running {
 		return ErrStaleRun
 	}
+	var err error
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_claims SET epoch=?,claim_token=?,lease_duration_ns=?,lease_observed_utc=? WHERE project=? AND run_id=? AND state='active'`, q.Epoch, q.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano), q.Project, q.RunID); err != nil {
 		return err
 	}

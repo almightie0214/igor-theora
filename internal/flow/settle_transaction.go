@@ -92,7 +92,7 @@ func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return err
 	}
 	receipt.Expansion = &expansion.Plan
-	if triageMaterial(lineageTask(*next, q.Task).Graph, q.Node) != nil {
+	if triageMaterial(lineageTask(*next, q.Task).Workflow, q.WorkUnit) != nil {
 		return nil
 	}
 	var err error

@@ -97,8 +97,8 @@ func installProductSubmissionFault(t *testing.T, f *sessionFixture, abortResult 
 WHEN OLD.operation_id='seal-submission' AND NEW.state='settled'
 BEGIN SELECT RAISE(ABORT,'submission takeover fault after actual owner seal'); END`}
 	if abortResult {
-		faults = append(faults, `CREATE TRIGGER submission_result_fault BEFORE UPDATE OF result ON flow_runs
-WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.operation_id='seal-submission' AND o.state!='settled')
+		faults = append(faults, `CREATE TRIGGER submission_result_fault BEFORE INSERT ON flow_work_results
+WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.operation_id='seal-submission' AND o.state!='settled')
 BEGIN SELECT RAISE(ABORT,'submission takeover fault before Flow result'); END`)
 	}
 	for _, fault := range faults {
@@ -162,7 +162,7 @@ func snapshotProductSubmissionCrash(t *testing.T, f *sessionFixture, run string)
 	var artifacts, finalizations int
 	if err := f.server.runtime.database.QueryRow(`SELECT
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
-(SELECT count(*) FROM studio_implementation_finalizations WHERE source_node_run=?)`, run, run).Scan(&artifacts, &finalizations); err != nil || artifacts != 0 || finalizations != 0 {
+(SELECT count(*) FROM studio_implementation_finalizations WHERE source_work_execution=?)`, run, run).Scan(&artifacts, &finalizations); err != nil || artifacts != 0 || finalizations != 0 {
 		t.Fatal("submission crash already crossed Flow acceptance or finalization", artifacts, finalizations, err)
 	}
 	t.Logf("actual sealed submission retained: run=%s epoch=%d state=%s model_intents=%d tools=%d receipt=%x", run, source.Request.Epoch, source.RunState, out.Evidence.Models, out.Evidence.Tools, out.Evidence.Digest)
@@ -178,11 +178,11 @@ func readProductSubmissionEvidence(t *testing.T, f *sessionFixture, run string) 
 	if err != nil || !found {
 		t.Fatal("original sealed submission result is missing", found, err)
 	}
-	out.Manifest, err = f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", run)
+	out.Manifest, err = f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`, run).Scan(&out.Receipt); err != nil || sha256.Sum256(out.Receipt) != out.Digest {
+	if err := f.server.runtime.database.QueryRow(`SELECT receipt FROM studio_implementation_submissions WHERE source_work_execution=?`, run).Scan(&out.Receipt); err != nil || sha256.Sum256(out.Receipt) != out.Digest {
 		t.Fatal("owner reader did not return the original receipt digest", err)
 	}
 	if err := f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, out.Manifest.ID).Scan(&out.LoopResult); err != nil {
@@ -202,7 +202,7 @@ func readProductSubmissionEvidence(t *testing.T, f *sessionFixture, run string) 
 (SELECT count(*) FROM studio_http_intents WHERE run_id=?),
 (SELECT count(*) FROM studio_tool_calls WHERE run_id=?),
 (SELECT count(*) FROM studio_process_calls WHERE run_id=?),
-(SELECT count(*) FROM studio_implementation_submissions WHERE source_node_run=?)`, out.Manifest.ID, out.Manifest.ID, out.Manifest.ID, run).Scan(&out.Models, &out.Tools, &out.Processes, &out.Seals); err != nil {
+(SELECT count(*) FROM studio_implementation_submissions WHERE source_work_execution=?)`, out.Manifest.ID, out.Manifest.ID, out.Manifest.ID, run).Scan(&out.Models, &out.Tools, &out.Processes, &out.Seals); err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -213,7 +213,7 @@ func reopenProductSubmission(t *testing.T, f *sessionFixture, before productSubm
 	// Block only new Run insertion while inspecting the recovered source and its
 	// protected handoff. Same-Run takeover updates its existing row. A real
 	// finalizer later changes the index, so inspect it before releasing this fault.
-	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER submission_downstream_fault BEFORE INSERT ON flow_runs
+	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER submission_downstream_fault BEFORE INSERT ON flow_executions
 BEGIN SELECT RAISE(ABORT,'submission takeover fault holding downstream admission'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -338,8 +338,8 @@ func assertProductSubmissionEvidence(t *testing.T, f *sessionFixture, before pro
 	}
 	var runs, artifacts int
 	if err := f.server.runtime.database.QueryRow(`SELECT
-(SELECT count(*) FROM flow_runs WHERE project=? AND node_id=?),
-(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?)`, q.Project, q.Node, q.RunID).Scan(&runs, &artifacts); err != nil || runs != 1 || artifacts != 1 {
+(SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),
+(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?)`, q.Project, q.WorkUnit, q.RunID).Scan(&runs, &artifacts); err != nil || runs != 1 || artifacts != 1 {
 		t.Fatal("submission recovery created a new model Run or duplicate Artifact", runs, artifacts, err)
 	}
 	if productStageRun(t, f, flow.DevelopmentImplement) != q.RunID {
@@ -365,7 +365,7 @@ func assertProductSubmissionStoppedOrigin(t *testing.T, f *sessionFixture, befor
 	var state, token string
 	var epoch int64
 	var result, digest []byte
-	if err := f.server.runtime.database.QueryRow(`SELECT state,epoch,claim_token,result,result_digest FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token, &result, &digest); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT state,epoch,claim_token,result,result_digest FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token, &result, &digest); err != nil {
 		t.Fatal(err)
 	}
 	if state != "suspended" || epoch != q.Epoch || token != q.ClaimToken {
@@ -466,7 +466,7 @@ func assertProductSubmissionFinalization(t *testing.T, f *sessionFixture, before
 		t.Fatal("finalizer did not consume the original protected submission handoff", source, err)
 	}
 	var finalizations int
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE source_node_run=? AND state='completed'`, before.Source.Request.RunID).Scan(&finalizations); err != nil || finalizations != 1 {
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE source_work_execution=? AND state='completed'`, before.Source.Request.RunID).Scan(&finalizations); err != nil || finalizations != 1 {
 		t.Fatal("original submission finalized more than once or failed to finalize", finalizations, err)
 	}
 	if parent := developmentGit(t, workspace.Receipt.Path, "rev-parse", "HEAD^"); parent != before.Evidence.Submission.SourceHead {
@@ -480,7 +480,7 @@ func assertProductSubmissionFinalization(t *testing.T, f *sessionFixture, before
 		t.Fatal(err)
 	}
 	var receipt studio.ImplementationFinalizationReceipt
-	if json.Unmarshal(raw, &receipt) != nil || receipt.SourceNodeRun != before.Source.Request.RunID || receipt.SourceAgentRun != before.Evidence.Manifest.ID || receipt.FinalizationRun != finalizer {
+	if json.Unmarshal(raw, &receipt) != nil || receipt.SourceExecution != before.Source.Request.RunID || receipt.SourceAgentRun != before.Evidence.Manifest.ID || receipt.FinalizationRun != finalizer {
 		t.Fatal("finalization receipt lost its original submission identity")
 	}
 	return receipt

@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"reflect"
 	"testing"
 	"time"
 )
@@ -28,9 +27,7 @@ func TestIntegrationReadinessReceiptFailureRollsBackReview(t *testing.T) {
 				t.Fatal("receipt fault ignored")
 			}
 			assertReviewReadinessUnsettled(t, r, c)
-			if !reflect.DeepEqual(before, developmentCounts(t, r)) {
-				t.Fatal("partial transaction writes")
-			}
+			assertDevelopmentObservationDelta(t, r, c, before)
 			if _, err := r.store.db.Exec("DROP TRIGGER readiness_fail"); err != nil {
 				t.Fatal(err)
 			}
@@ -76,7 +73,7 @@ func TestIntegrationReadinessDoesNotBypassPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim, err = r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "resumed-publish"})
-	if err != nil || claim.Request == nil || claim.Request.Node != receipt.Readiness.Command.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != receipt.Readiness.Command.WorkUnit {
 		t.Fatal(claim, err)
 	}
 }
@@ -92,6 +89,7 @@ func settleReadinessReprepareRound(t *testing.T, r Root, binding ReviewBinding) 
 		q := *claim.Request
 		outcomes := []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
 		result := developmentStageResult(q, stage, outcomes[i], "round2-result-"+string(stage))
+		result.Completion = &CompletionEvidence{Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{binding.Candidate.Object}}
 		switch stage {
 		case DevelopmentPrepare:
 			setRoundPayload(t, &result, struct{ Candidate ReviewCandidateReference }{binding.Candidate})
@@ -128,18 +126,18 @@ func TestIntegrationReadinessReprepareRoundRequiresFreshEvidence(t *testing.T) {
 	fresh := c.ReviewIntegration
 	old := intent.Candidate
 	c.ReviewIntegration = &old
-	if _, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c)); err == nil {
-		t.Fatal("previous round candidate accepted")
-	}
+	assertUnobservedReviewCandidateRejected(t, r, c)
+
 	c.ReviewIntegration = fresh
 	receipt, err := r.SettleDevelopment(ctx, c, a)
-	if err != nil || receipt.Readiness == nil || receipt.Readiness.Command.Node != plan.AddNodes[3].ID {
+	if err != nil || receipt.Readiness == nil || receipt.Readiness.Command.WorkUnit != plan.AddUnits[3].ID {
 		t.Fatal(receipt, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
 	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, c.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "round2-publish"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
@@ -147,5 +145,19 @@ func TestIntegrationReadinessReprepareRoundRequiresFreshEvidence(t *testing.T) {
 	admission, err := r.AdmitIntegration(ctx, AdmitIntegrationCommand{CommandID: "round2-intent", Request: *claim.Request, Candidate: *fresh})
 	if err != nil || !admission.MutationAllowed {
 		t.Fatal(admission, err)
+	}
+}
+
+func assertUnobservedReviewCandidateRejected(t *testing.T, r Root, c SettleCommand) {
+	t.Helper()
+	q := readReviewClaimForFixture(t, r, c)
+	material, err := r.ReadClaimMaterial(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := material.Inputs
+	inputs["review"] = ClaimArtifact{Payload: c.Outputs[0].Payload}
+	if err = validateIntegrationEvidence(*c.ReviewIntegration, *q.Integration, inputs); err == nil {
+		t.Fatal("previous round candidate accepted")
 	}
 }

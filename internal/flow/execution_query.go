@@ -23,10 +23,8 @@ type RunHistory struct {
 	Stage            string
 	Run              string
 	Task             TaskID
-	Node             NodeID
-	Graph            GraphID
-	Revision         uint64
-	Ordinal          int
+	WorkUnit         WorkID
+	WorkflowRun      string
 	Round            uint32
 	AttemptReference string
 	AttemptState     string
@@ -113,10 +111,10 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 }
 
 func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, runtime RuntimeQuery) ([]RunHistory, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),r.result,r.checkpoint,g.definition,r.fixed_inputs
- FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.work_unit,r.workflow_id,r.state,COALESCE(s.state,''),r.result,r.checkpoint,g.specification,r.fixed_inputs
+ FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
  LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
- WHERE r.project=? AND g.goal_id=? ORDER BY r.graph_id,r.graph_revision,r.node_id,r.ordinal`, project, goal)
+ WHERE r.project=? AND g.goal_id=? ORDER BY r.workflow_id,r.work_unit,execution_sequence`, project, goal)
 	if err != nil {
 		return nil, err
 	}
@@ -124,10 +122,10 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 	for rows.Next() {
 		var item RunHistory
 		var raw, checkpoint, definition []byte
-		if err := rows.Scan(&item.Run, &item.Task, &item.Node, &item.Graph, &item.Revision, &item.Ordinal, &item.State, &item.SlotState, &raw, &checkpoint, &definition, &item.fixedInputs); err != nil {
+		if err := rows.Scan(&item.Run, &item.Task, &item.WorkUnit, &item.WorkflowRun, &item.State, &item.SlotState, &raw, &checkpoint, &definition, &item.fixedInputs); err != nil {
 			return nil, err
 		}
-		if item.Stage, err = historyStage(definition, item.Node); err != nil {
+		if item.Stage, err = historyStage(definition, item.WorkUnit); err != nil {
 			return nil, err
 		}
 		if len(raw) > 0 {
@@ -186,7 +184,7 @@ func projectWorkflowAttempts(ctx context.Context, tx *sql.Tx, project ProjectKey
 func workflowAttemptReservations(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) (map[string]workflowAttemptReservation, map[TaskID]bool, error) {
 	reservations := make(map[string]workflowAttemptReservation)
 	active := make(map[TaskID]bool)
-	rows, err := tx.QueryContext(ctx, `SELECT identity,task_id,graph_id,prepare_node,reserved FROM flow_integration_queue WHERE project=? AND goal_id=?`, project, goal)
+	rows, err := tx.QueryContext(ctx, `SELECT identity,task_id,workflow_id,prepare_work,reserved FROM flow_integration_queue WHERE project=? AND goal_id=?`, project, goal)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -194,7 +192,7 @@ func workflowAttemptReservations(ctx context.Context, tx *sql.Tx, project Projec
 		var identity string
 		var task TaskID
 		var graph GraphID
-		var prepare NodeID
+		var prepare WorkID
 		var reserved bool
 		if err := rows.Scan(&identity, &task, &graph, &prepare, &reserved); err != nil {
 			rows.Close()
@@ -214,37 +212,37 @@ func workflowAttemptReservations(ctx context.Context, tx *sql.Tx, project Projec
 }
 
 func projectRunWorkflowAttempts(project ProjectKey, runtime RuntimeQuery, runs []RunHistory, reservations map[string]workflowAttemptReservation, active map[TaskID]bool) error {
-	graphs := make(map[TaskID]ExecutionGraph, len(runtime.Snapshot.Bundle.Tasks))
-	incoming := make(map[TaskID]map[NodeID][]NodeID, len(runtime.Snapshot.Bundle.Tasks))
-	retired := make(map[TaskID]map[NodeID]bool, len(runtime.Snapshot.Bundle.Tasks))
-	prepares := make(map[TaskID]map[NodeID]DevelopmentNodeBinding, len(runtime.Snapshot.Bundle.Tasks))
+	graphs := make(map[TaskID]WorkflowSpecification, len(runtime.Snapshot.Bundle.Tasks))
+	incoming := make(map[TaskID]map[WorkID][]WorkID, len(runtime.Snapshot.Bundle.Tasks))
+	retired := make(map[TaskID]map[WorkID]bool, len(runtime.Snapshot.Bundle.Tasks))
+	prepares := make(map[TaskID]map[WorkID]DevelopmentWorkBinding, len(runtime.Snapshot.Bundle.Tasks))
 	for _, task := range runtime.Snapshot.Bundle.Tasks {
-		graph, history := executionAttemptGraph(task.Graph)
+		graph, history := executionAttemptGraph(task.Workflow)
 		graphs[task.ID], incoming[task.ID], retired[task.ID] = graph, integrationIncoming(graph), history
-		prepares[task.ID] = make(map[NodeID]DevelopmentNodeBinding)
+		prepares[task.ID] = make(map[WorkID]DevelopmentWorkBinding)
 	}
 	for i := range runs {
 		graph, ok := graphs[runs[i].Task]
 		if !ok {
 			continue
 		}
-		binding, ok := developmentBinding(graph, runs[i].Node)
+		binding, ok := developmentBinding(graph, runs[i].WorkUnit)
 		if !ok {
 			continue
 		}
 		runs[i].Round = binding.Round
 		if integrationStage(binding.Stage) {
-			prepare, cached := prepares[runs[i].Task][runs[i].Node]
+			prepare, cached := prepares[runs[i].Task][runs[i].WorkUnit]
 			if !cached {
 				prepare, ok = integrationAttemptPrepare(graph, incoming[runs[i].Task], binding)
 				if ok {
 					prepare.Retired = retired[runs[i].Task][prepare.ID]
-					prepares[runs[i].Task][runs[i].Node] = prepare
+					prepares[runs[i].Task][runs[i].WorkUnit] = prepare
 				}
 			}
 			if prepare.ID != "" {
-				reservation := reservations[string(runs[i].Task)+"\x00"+string(graph.Revision.ID)+"\x00"+string(prepare.ID)]
-				digest := commandDigest("public_workflow_attempt", []string{string(project), string(runs[i].Task), string(graph.Revision.ID), string(prepare.ID), reservation.identity})
+				reservation := reservations[string(runs[i].Task)+"\x00"+string(graph.WorkflowRun)+"\x00"+string(prepare.ID)]
+				digest := commandDigest("public_workflow_attempt", []string{string(project), string(runs[i].Task), string(graph.WorkflowRun), string(prepare.ID), reservation.identity})
 				runs[i].AttemptReference = fmt.Sprintf("workflow-attempt:%x", digest[:12])
 				runs[i].AttemptState = "historical"
 				if !prepare.Retired && (reservation.reserved || !active[runs[i].Task]) {
@@ -259,22 +257,22 @@ func projectRunWorkflowAttempts(project ProjectKey, runtime RuntimeQuery, runs [
 
 func projectOperationAttempts(operations []OperationProtection, run RunHistory) {
 	for i := range operations {
-		operations[i].Run, operations[i].Round, operations[i].Ordinal = run.Run, run.Round, run.Ordinal
+		operations[i].Run, operations[i].Round = run.Run, run.Round
 		operations[i].AttemptReference, operations[i].AttemptState = run.AttemptReference, run.AttemptState
 	}
 }
 
-func executionAttemptGraph(graph ExecutionGraph) (ExecutionGraph, map[NodeID]bool) {
-	history := make(map[NodeID]bool)
+func executionAttemptGraph(graph WorkflowSpecification) (WorkflowSpecification, map[WorkID]bool) {
+	history := make(map[WorkID]bool)
 	if graph.Development == nil {
 		return graph, history
 	}
 	copyGraph := graph
 	development := *graph.Development
-	development.Nodes = append([]DevelopmentNodeBinding(nil), graph.Development.Nodes...)
-	for i := range development.Nodes {
-		history[development.Nodes[i].ID] = development.Nodes[i].Retired
-		development.Nodes[i].Retired = false
+	development.Units = append([]DevelopmentWorkBinding(nil), graph.Development.Units...)
+	for i := range development.Units {
+		history[development.Units[i].ID] = development.Units[i].Retired
+		development.Units[i].Retired = false
 	}
 	copyGraph.Development = &development
 	return copyGraph, history
@@ -307,15 +305,15 @@ func hydrateExecutionRunBriefings(ctx context.Context, tx *sql.Tx, project Proje
 	return nil
 }
 
-func historyStage(raw []byte, id NodeID) (string, error) {
-	var graph ExecutionGraph
+func historyStage(raw []byte, id WorkID) (string, error) {
+	var graph WorkflowSpecification
 	if err := json.Unmarshal(raw, &graph); err != nil {
 		return "", err
 	}
 	if binding, ok := developmentBinding(graph, id); ok {
 		return string(binding.Stage), nil
 	}
-	for _, node := range graph.Nodes {
+	for _, node := range graph.Units {
 		if node.ID == id {
 			return string(node.Key), nil
 		}

@@ -55,7 +55,7 @@ func TestScopeClaimFiltersBeforeResourceValidation(t *testing.T) {
 	approved := approveUntil(t, r, b, "task-b-only", "task-b")
 	// The excluded higher-priority task has no resource declaration. It must not
 	// block the included candidate or acquire its slot/resources.
-	claim, err := r.Claim(context.Background(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "filtered", Resources: map[NodeID]ExecutionResources{"n-b": {}}})
+	claim, err := r.Claim(context.Background(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "filtered", Resources: map[WorkID]ExecutionResources{"n-b": {}}})
 	if err != nil || claim.Request == nil || claim.Request.Task != "task-b" || claim.Request.ScopeRevision != approved.Revision {
 		t.Fatal(claim, err)
 	}

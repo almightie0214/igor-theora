@@ -13,7 +13,7 @@ func conflictFixture(t *testing.T, unknown bool) (Root, SettleCommand) {
 	t.Helper()
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo:refs/heads/main", 0)
-	b.Tasks[0].Graph.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "conflict-investigation", MaxAnalyses: 3, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
+	b.Tasks[0].Workflow.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "conflict-investigation", MaxAnalyses: 3, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
 	integrationReadyBundle(t, r, b)
 	claim, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "prepare"})
 	if err != nil || claim.Request == nil {
@@ -46,15 +46,15 @@ func TestConflictInvestigationUsesCommonAnalysis(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: items[0].Source.Goal, CommandID: "claim-conflict-investigation"})
-	if err != nil || claim.Request == nil || claim.Request.Node != receipt.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != receipt.WorkUnit {
 		t.Fatal(claim, err)
 	}
 	material, err := r.ReadClaimMaterial(t.Context(), *claim.Request)
-	if err != nil || material.Node.Investigation == nil || material.Node.Investigation.Source.Conflict == nil {
+	if err != nil || material.WorkUnit.Investigation == nil || material.WorkUnit.Investigation.Source.Conflict == nil {
 		t.Fatal("dedicated conflict analysis escaped common workflow", material, err)
 	}
-	if material.Node.Investigation.Source.Conflict.Identity != items[0].Source.Conflict.Identity {
-		t.Fatal("conflict evidence changed", material.Node.Investigation.Source.Conflict)
+	if material.WorkUnit.Investigation.Source.Conflict.Identity != items[0].Source.Conflict.Identity {
+		t.Fatal("conflict evidence changed", material.WorkUnit.Investigation.Source.Conflict)
 	}
 }
 
@@ -96,11 +96,11 @@ func TestConflictInvestigationParkReleasesSettledReservationWithoutSuccessor(t *
 	source := items[0].Source
 	before := applyParkConflictPlan(t, r, c, source)
 	after, err := r.QueryBundle(t.Context(), c.Project, source.Goal, 0)
-	if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
-		t.Fatal("non-resuming conflict plan created a successor graph", before.Tasks[0].Graph.Revision, after.Tasks[0].Graph.Revision, err)
+	if err != nil || !sameWorkflowSpecification(after.Tasks[0].Workflow, before.Tasks[0].Workflow) {
+		t.Fatal("non-resuming conflict plan created a successor graph", before.Tasks[0].Workflow.WorkflowRun, after.Tasks[0].Workflow.WorkflowRun, err)
 	}
 	state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
-	if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked || state.Tasks[source.Task] == TaskSucceeded {
+	if err != nil || state.Snapshot.Units[source.WorkUnit].State != WorkParked || state.Tasks[source.Task] == TaskSucceeded {
 		t.Fatal("parked conflict source was completed", state, err)
 	}
 	queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
@@ -116,10 +116,10 @@ func applyParkConflictPlan(t *testing.T, r Root, c SettleCommand, source Investi
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: source.Goal, CommandID: "park-analysis-claim"})
-	if err != nil || claim.Request == nil || claim.Request.Node != analysis.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != analysis.WorkUnit {
 		t.Fatal(claim, err)
 	}
-	plan := InvestigationPlan{Source: source.Run, ResultDigest: source.ResultDigest, ExpectedRevision: analysis.Revision, Guidance: "operator decision required"}
+	plan := InvestigationPlan{Source: source.Run, ResultDigest: source.ResultDigest, ExpectedWorkflowRun: analysis.WorkflowRun, Guidance: "operator decision required"}
 	payload, _ := json.Marshal(struct {
 		Action        string
 		Investigation InvestigationPlan
@@ -151,7 +151,7 @@ func assertCommonConflictSource(t *testing.T, unknown bool) {
 	receipt := settleConflict(t, r, c)
 	source := requireCommonConflictSource(t, r, c)
 	n := *source.Conflict
-	if n.RunID != c.RunID || n.Evidence.Head != strings.Repeat("a", 40) || n.Revision.Revision == 0 || n.IntegrationGitTargetKey != "repo:refs/heads/main" {
+	if n.RunID != c.RunID || n.Evidence.Head != strings.Repeat("a", 40) || n.WorkflowRun == "" || n.IntegrationGitTargetKey != "repo:refs/heads/main" {
 		t.Fatal(n)
 	}
 	assertPreservedConflictEvidence(t, r, n)
@@ -196,7 +196,7 @@ func assertPreservedConflictEvidence(t *testing.T, r Root, n IntegrationConflict
 func assertConflictPark(t *testing.T, r Root, c SettleCommand, unknown bool) {
 	t.Helper()
 	var node, task, run string
-	err := r.store.db.QueryRow(`SELECT n.state,t.state,r.state FROM flow_tasks t JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision JOIN flow_runs r ON r.project=n.project AND r.node_id=n.id WHERE r.id=?`, c.RunID).Scan(&node, &task, &run)
+	err := r.store.db.QueryRow(`SELECT n.state,t.state,r.state FROM flow_tasks t JOIN flow_work_progress n ON n.project=t.project AND n.workflow_id=t.workflow_id JOIN flow_execution_records r ON r.project=n.project AND r.work_unit=n.id WHERE r.id=?`, c.RunID).Scan(&node, &task, &run)
 	if err != nil || node != "parked" || task != "parked" || run == "succeeded" {
 		t.Fatal(node, task, run, err)
 	}

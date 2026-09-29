@@ -36,24 +36,24 @@ type ScopeEndpointDecision struct {
 }
 
 type ScopeRunEvidence struct {
-	Node NodeID
-	Run  string
+	WorkUnit WorkID
+	Run      string
 }
 
 type ScopeRequiredTask struct {
-	Ref        ScopeTaskRef
-	Graph      GraphRevision
-	State      TaskState
-	Automatic  bool
-	ActiveRuns []ScopeRunEvidence
+	Ref         ScopeTaskRef
+	WorkflowRun string
+	State       TaskState
+	Automatic   bool
+	ActiveRuns  []ScopeRunEvidence
 }
 
-// ScopeCompletion retains all successful Node receipts and their accepted outputs,
-// not just a historical Task state or one arbitrarily chosen completion Node.
+// ScopeCompletion retains all successful WorkUnit receipts and their accepted outputs,
+// not just a historical Task state or one arbitrarily chosen completion WorkUnit.
 type ScopeCompletion struct {
-	Ref   ScopeTaskRef
-	Graph GraphRevision
-	Nodes map[NodeID]NodeSnapshot
+	Ref         ScopeTaskRef
+	WorkflowRun string
+	Units       map[WorkID]WorkSnapshot
 }
 
 type ExecutionScopeDecision struct {
@@ -67,7 +67,7 @@ type ExecutionScopeDecision struct {
 type scopeTask struct {
 	ref     ScopeTaskRef
 	task    Task
-	nodes   map[NodeID]NodeSnapshot
+	nodes   map[WorkID]WorkSnapshot
 	state   TaskState
 	parents []ScopeTaskRef
 }
@@ -100,7 +100,7 @@ func DecideExecutionScope(project ProjectKey, snapshots []DecisionSnapshot, sele
 			continue
 		}
 		out.Required = append(out.Required, ScopeRequiredTask{
-			Ref: ref, Graph: t.task.Graph.Revision, State: t.state,
+			Ref: ref, WorkflowRun: t.task.Workflow.WorkflowRun, State: t.state,
 			Automatic: !selected[ref], ActiveRuns: scopeActiveRuns(t),
 		})
 	}
@@ -141,20 +141,20 @@ func scopeEndpointMode(ref ScopeTaskRef, index map[ScopeTaskRef]scopeTask) Scope
 
 func scopeActiveRuns(t scopeTask) []ScopeRunEvidence {
 	var runs []ScopeRunEvidence
-	for _, node := range t.task.Graph.Nodes {
+	for _, node := range t.task.Workflow.Units {
 		if run := t.nodes[node.ID].ActiveRun; run != "" {
-			runs = append(runs, ScopeRunEvidence{Node: node.ID, Run: run})
+			runs = append(runs, ScopeRunEvidence{WorkUnit: node.ID, Run: run})
 		}
 	}
-	sort.Slice(runs, func(i, j int) bool { return runs[i].Node < runs[j].Node })
+	sort.Slice(runs, func(i, j int) bool { return runs[i].WorkUnit < runs[j].WorkUnit })
 	return runs
 }
 
 func scopeCompletion(t scopeTask) ScopeCompletion {
-	out := ScopeCompletion{Ref: t.ref, Graph: t.task.Graph.Revision, Nodes: make(map[NodeID]NodeSnapshot)}
-	for _, node := range t.task.Graph.Nodes {
+	out := ScopeCompletion{Ref: t.ref, WorkflowRun: t.task.Workflow.WorkflowRun, Units: make(map[WorkID]WorkSnapshot)}
+	for _, node := range t.task.Workflow.Units {
 		n := t.nodes[node.ID]
-		if n.State != NodeSucceeded {
+		if n.State != WorkSucceeded {
 			continue
 		}
 		outputs := make(map[string]ArtifactBinding, len(n.Outputs))
@@ -162,7 +162,7 @@ func scopeCompletion(t scopeTask) ScopeCompletion {
 			outputs[key] = value
 		}
 		n.Outputs = outputs
-		out.Nodes[node.ID] = n
+		out.Units[node.ID] = n
 	}
 	return out
 }

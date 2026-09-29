@@ -13,7 +13,7 @@ func (s *developmentSession) bindFix(ctx context.Context, q flow.ExecutionReques
 	if err != nil {
 		return b, err
 	}
-	source, err := s.rt.agents.store.NodeRunManifest(ctx, string(q.Project), assignment.Lineage.PreviousNodeRun)
+	source, err := s.rt.agents.store.WorkExecutionManifest(ctx, string(q.Project), assignment.Lineage.PreviousExecution)
 	if err != nil {
 		return b, err
 	}

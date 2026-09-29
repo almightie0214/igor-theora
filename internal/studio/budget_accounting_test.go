@@ -19,8 +19,8 @@ func budgetSuccessor(t *testing.T, s *Store, c LoopCommand, name, approval strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Origin.NodeRun.RunID = name
-	a.Origin.NodeRun.BudgetReference = approval
+	a.Origin.WorkExecution.RunID = name
+	a.Origin.WorkExecution.BudgetReference = approval
 	m, err = s.Admit(context.Background(), AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: b})
 	if err != nil {
 		t.Fatal(err)

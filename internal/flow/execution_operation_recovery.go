@@ -66,11 +66,11 @@ func (r Root) PendingExecutionOperations(ctx context.Context, project ProjectKey
 // Keep only its current parked owner visible until the existing owner-result or
 // workspace receipt is consumed; completed historical operations stay hidden.
 const pendingExecutionOperationsQuery = `SELECT o.run_id,o.operation_id,o.effect_key,o.state
- FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
+ FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
  WHERE o.project=? AND (o.operation_id LIKE 'process-%' OR o.operation_id LIKE 'file-%' OR o.operation_id LIKE 'snapshot-%' OR o.operation_id IN ('workspace','prepare','gate','seal-submission','finalize','handoff-snapshot'))
  AND (o.state!='settled' OR (r.state='suspended'
- AND EXISTS(SELECT 1 FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision
- WHERE n.project=r.project AND n.graph_id=r.graph_id AND n.id=r.node_id AND n.state='parked')
+ AND EXISTS(SELECT 1 FROM flow_work_records n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.workflow_id=n.workflow_id
+ WHERE n.project=r.project AND n.workflow_id=r.workflow_id AND n.id=r.work_unit AND n.state='parked')
  AND EXISTS(SELECT 1 FROM flow_claims s WHERE s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='quarantined')
  AND ((o.operation_id='workspace'
  AND NOT EXISTS(SELECT 1 FROM flow_execution_operations x WHERE x.project=o.project AND x.run_id=o.run_id AND x.operation_id!='workspace')

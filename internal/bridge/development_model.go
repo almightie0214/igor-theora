@@ -259,7 +259,7 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err = validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review); err != nil {
 		return m, fmt.Errorf("validate reviewer packet: %w", err)
 	}
-	return m, nil
+	return m, a.bindAdmittedWorkContext(ctx, q, m)
 }
 
 func (a *agentRuntime) developmentReviewerCrew(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.CrewMaterial, error) {

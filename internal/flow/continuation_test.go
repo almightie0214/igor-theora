@@ -28,7 +28,7 @@ func testReplacementContinuation(t *testing.T, path, safety string) {
 	if safety == "exhausted" {
 		maxRetries = 0
 	}
-	b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: maxRetries, OnExhausted: ExhaustedPark}
+	b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: maxRetries, OnExhausted: ExhaustedPark}
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second
 		t.Fatal(err)
 	}
 	var used int
-	if err = r.store.db.QueryRow("SELECT retry_count FROM flow_nodes WHERE id=?", second.Request.Node).Scan(&used); err != nil {
+	if err = r.store.db.QueryRow("SELECT retry_count FROM flow_work_progress WHERE id=?", second.Request.WorkUnit).Scan(&used); err != nil {
 		t.Fatal(err)
 	}
 	if path != "retryable" {
@@ -103,7 +103,7 @@ func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second
 		}
 		return
 	}
-	if third.Request == nil || third.Request.Ordinal != 3 || third.Request.ClaimToken == second.Request.ClaimToken || used != 1 {
+	if third.Request == nil || third.Request.RunID == second.Request.RunID || third.Request.ClaimToken == second.Request.ClaimToken || used != 1 {
 		t.Fatal(third, used)
 	}
 	if !reflect.DeepEqual(third.Request.ReplacedRuns, []string{second.Request.RunID}) || third.Request.ContinuationRun != second.Request.ContinuationRun {
@@ -171,6 +171,9 @@ func replaceContinuationRun(t *testing.T, r Root, dbPath string, policy RuntimeP
 	if err = r.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if path == "reopen" {
+		approveClaimFixture(t, r, claim.Project)
+	}
 	return r
 }
 
@@ -206,7 +209,7 @@ func assertContinuationBinding(t *testing.T, q ExecutionRequest, checkpoint, rem
 func continuationHistory(t *testing.T, r Root) string {
 	t.Helper()
 	var history string
-	err := r.store.db.QueryRow(`SELECT json_object('runs',(SELECT json_group_array(json_object('id',id,'result',hex(result),'checkpoint',hex(checkpoint))) FROM flow_runs),'events',(SELECT json_group_array(hex(evidence)) FROM flow_events),'receipts',(SELECT json_group_array(hex(result_identity)) FROM flow_receipts),'retries',(SELECT sum(retry_count) FROM flow_nodes))`).Scan(&history)
+	err := r.store.db.QueryRow(`SELECT json_object('runs',(SELECT json_group_array(json_object('id',id,'result',hex(result),'checkpoint',hex(checkpoint))) FROM flow_execution_records),'events',(SELECT json_group_array(hex(evidence)) FROM flow_events),'receipts',(SELECT json_group_array(hex(result_identity)) FROM flow_receipts),'retries',(SELECT sum(retry_count) FROM flow_work_progress))`).Scan(&history)
 	if err != nil {
 		t.Fatal(err)
 	}

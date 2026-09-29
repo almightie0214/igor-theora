@@ -12,25 +12,25 @@ import (
 )
 
 type ImplementationSubmission struct {
-	Project, Goal, Task, Node, NodeRun string
-	Epoch                              int64
-	AgentRun                           AgentRunID
-	ManifestDigest, SubmissionDigest   [32]byte
-	Contract, Summary, WorkKind        string
-	WorkspaceOwner                     string
-	WorkspaceNode, WorkspaceNodeRun    string
-	WorkspaceEpoch                     int64
-	SourceHead, ProspectiveTree        string
-	LearningCandidates                 [MaxLearningCandidates]LearningCandidateBinding   `json:",omitzero"`
-	LearningCandidateCount             uint8                                             `json:",omitzero"`
-	LearningUses                       [MaxLearningUseRefs]LearningUseBinding            `json:",omitzero"`
-	LearningUseCount                   uint8                                             `json:",omitzero"`
-	LearningDiagnostics                [MaxLearningDiagnostics]LearningSidecarDiagnostic `json:",omitzero"`
-	LearningDiagnosticCount            uint8                                             `json:",omitzero"`
-	Handoff                            HandoffBinding
-	HandoffDiagnostics                 [MaxHandoffDiagnostics]HandoffDiagnostic `json:",omitzero"`
-	HandoffDiagnosticCount             uint8                                    `json:",omitzero"`
-	Generation                         [32]byte
+	Project, Goal, Task, WorkUnit, WorkExecution string
+	Epoch                                        int64
+	AgentRun                                     AgentRunID
+	ManifestDigest, SubmissionDigest             [32]byte
+	Contract, Summary, WorkKind                  string
+	WorkspaceOwner                               string
+	WorkspaceWorkUnit, WorkspaceExecution        string
+	WorkspaceEpoch                               int64
+	SourceHead, ProspectiveTree                  string
+	LearningCandidates                           [MaxLearningCandidates]LearningCandidateBinding   `json:",omitzero"`
+	LearningCandidateCount                       uint8                                             `json:",omitzero"`
+	LearningUses                                 [MaxLearningUseRefs]LearningUseBinding            `json:",omitzero"`
+	LearningUseCount                             uint8                                             `json:",omitzero"`
+	LearningDiagnostics                          [MaxLearningDiagnostics]LearningSidecarDiagnostic `json:",omitzero"`
+	LearningDiagnosticCount                      uint8                                             `json:",omitzero"`
+	Handoff                                      HandoffBinding
+	HandoffDiagnostics                           [MaxHandoffDiagnostics]HandoffDiagnostic `json:",omitzero"`
+	HandoffDiagnosticCount                       uint8                                    `json:",omitzero"`
+	Generation                                   [32]byte
 }
 
 // SealImplementationSubmission binds the durable terminal Role submission to
@@ -47,9 +47,9 @@ func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest,
 		return out, err
 	}
 	out = ImplementationSubmission{
-		Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, NodeRun: q.RunID, Epoch: q.Epoch,
+		Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, WorkExecution: q.RunID, Epoch: q.Epoch,
 		AgentRun: m.ID, ManifestDigest: m.Digest, SubmissionDigest: terminal.OutputDigest,
-		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceNode: w.Origin.Node, WorkspaceNodeRun: w.Origin.RunID, WorkspaceEpoch: w.Origin.Epoch, SourceHead: head, ProspectiveTree: tree,
+		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceWorkUnit: w.Origin.WorkUnit, WorkspaceExecution: w.Origin.RunID, WorkspaceEpoch: w.Origin.Epoch, SourceHead: head, ProspectiveTree: tree,
 	}
 	candidates, uses, diagnostics, err := s.sealLearningSidecars(ctx, m, terminal)
 	if err != nil {
@@ -99,13 +99,13 @@ func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifes
 // ReadImplementationSubmissionResult returns the original sealed result and its
 // receipt digest. It validates the original manifest and durable terminal result,
 // without reading a mutable checkout or preparing another prospective index.
-func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, nodeRun string) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
-	return s.readImplementationSubmissionResult(ctx, nodeRun, false)
+func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, execution string) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
+	return s.readImplementationSubmissionResult(ctx, execution, false)
 }
 
 func (s *Store) readImplementationSubmissionResult(ctx context.Context, value string, byAgent bool) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
 	var raw []byte
-	query := `SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`
+	query := `SELECT receipt FROM studio_implementation_submissions WHERE source_work_execution=?`
 	if byAgent {
 		query = `SELECT receipt FROM studio_implementation_submissions WHERE source_agent_run=?`
 	}
@@ -122,11 +122,11 @@ func (s *Store) readImplementationSubmissionResult(ctx context.Context, value st
 	if json.Unmarshal(raw, &submission) != nil {
 		return ImplementationSubmission{}, result, digest, false, ErrConflict
 	}
-	wrongSource := !byAgent && submission.NodeRun != value || byAgent && string(submission.AgentRun) != value
+	wrongSource := !byAgent && submission.WorkExecution != value || byAgent && string(submission.AgentRun) != value
 	if wrongSource {
 		return ImplementationSubmission{}, result, digest, false, ErrConflict
 	}
-	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
+	m, err := s.WorkExecutionManifest(ctx, submission.Project, submission.WorkExecution)
 	if err != nil {
 		return ImplementationSubmission{}, result, digest, false, err
 	}
@@ -150,12 +150,12 @@ func (s *Store) validateImplementationSubmissionReceipt(ctx context.Context, m R
 	return result, nil
 }
 
-func (s *Store) validateImplementationSubmissionSource(ctx context.Context, m RunManifest, w WorktreeReceipt, result LoopResult, workKind string, lease WorktreeLeasePort) (*NodeRunRequest, LoopResult, error) {
-	q := m.Admission.Origin.NodeRun
+func (s *Store) validateImplementationSubmissionSource(ctx context.Context, m RunManifest, w WorktreeReceipt, result LoopResult, workKind string, lease WorktreeLeasePort) (*WorkExecutionRequest, LoopResult, error) {
+	q := m.Admission.Origin.WorkExecution
 	if !validSubmissionRequest(q, result, workKind, lease) {
 		return nil, LoopResult{}, ErrConflict
 	}
-	stored, err := s.NodeRunManifest(ctx, q.Project, q.RunID)
+	stored, err := s.WorkExecutionManifest(ctx, q.Project, q.RunID)
 	if err != nil || !validSubmissionManifest(stored, m, result) {
 		return nil, LoopResult{}, ErrConflict
 	}
@@ -186,7 +186,7 @@ func (s *Store) validateImplementationSubmissionSource(ctx context.Context, m Ru
 	return q, terminal, nil
 }
 
-func validSubmissionRequest(q *NodeRunRequest, result LoopResult, workKind string, lease WorktreeLeasePort) bool {
+func validSubmissionRequest(q *WorkExecutionRequest, result LoopResult, workKind string, lease WorktreeLeasePort) bool {
 	return q != nil && result.Output != nil && result.Output.Stop == nil && (workKind == "implement" || workKind == "fix") && lease.Validate != nil
 }
 
@@ -202,7 +202,7 @@ func validImplementationContract(output *LoopOutput) bool {
 	return output != nil && (output.Contract == "implementation_result" || output.Contract == "revised_artifact") && output.Reference == ""
 }
 
-func validSubmissionWorkspace(m RunManifest, w WorktreeReceipt, q *NodeRunRequest) bool {
+func validSubmissionWorkspace(m RunManifest, w WorktreeReceipt, q *WorkExecutionRequest) bool {
 	return m.Admission.Execution.Workspace == w.Path && w.Origin.Project == q.Project && w.Origin.Goal == q.Goal && w.Origin.Task == q.Task && w.Owner != ""
 }
 
@@ -231,7 +231,7 @@ func (s *Store) persistImplementationSubmission(ctx context.Context, lane LaneRe
 		if err = persistLearningReceiptsTx(ctx, tx, submission, candidates, uses); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO studio_implementation_submissions VALUES(?,?,?,?,?)`, submission.AgentRun, submission.NodeRun, submission.ManifestDigest[:], submission.SubmissionDigest[:], raw)
+		_, err = tx.ExecContext(ctx, `INSERT INTO studio_implementation_submissions VALUES(?,?,?,?,?)`, submission.AgentRun, submission.WorkExecution, submission.ManifestDigest[:], submission.SubmissionDigest[:], raw)
 		return err
 	})
 	return submission, err
@@ -243,7 +243,7 @@ func (s *Store) OpenImplementationSubmission(ctx context.Context, submission Imp
 	if err := s.validateOpenImplementationSubmission(ctx, submission, lease); err != nil {
 		return RunManifest{}, WorktreeReceipt{}, err
 	}
-	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
+	m, err := s.WorkExecutionManifest(ctx, submission.Project, submission.WorkExecution)
 	if err != nil || !implementationSubmissionManifestMatches(m, submission) {
 		return RunManifest{}, WorktreeReceipt{}, ErrConflict
 	}
@@ -292,8 +292,8 @@ func validImplementationSubmissionGeneration(submission ImplementationSubmission
 }
 
 func implementationSubmissionManifestMatches(m RunManifest, submission ImplementationSubmission) bool {
-	q := m.Admission.Origin.NodeRun
-	return m.ID == submission.AgentRun && m.Digest == submission.ManifestDigest && q != nil && q.Project == submission.Project && q.Goal == submission.Goal && q.Task == submission.Task && q.Node == submission.Node && q.RunID == submission.NodeRun && q.Epoch == submission.Epoch
+	q := m.Admission.Origin.WorkExecution
+	return m.ID == submission.AgentRun && m.Digest == submission.ManifestDigest && q != nil && q.Project == submission.Project && q.Goal == submission.Goal && q.Task == submission.Task && q.WorkUnit == submission.WorkUnit && q.RunID == submission.WorkExecution && q.Epoch == submission.Epoch
 }
 
 func implementationSubmissionTerminalMatches(result LoopResult, submission ImplementationSubmission) bool {
@@ -301,7 +301,7 @@ func implementationSubmissionTerminalMatches(result LoopResult, submission Imple
 }
 
 func implementationSubmissionWorkspaceMatches(w WorktreeReceipt, submission ImplementationSubmission) bool {
-	return w.Owner == submission.WorkspaceOwner && w.Origin.Node == submission.WorkspaceNode && w.Origin.RunID == submission.WorkspaceNodeRun && w.Origin.Epoch == submission.WorkspaceEpoch
+	return w.Owner == submission.WorkspaceOwner && w.Origin.WorkUnit == submission.WorkspaceWorkUnit && w.Origin.RunID == submission.WorkspaceExecution && w.Origin.Epoch == submission.WorkspaceEpoch
 }
 
 func (s *Store) validateSubmissionEffects(ctx context.Context, m RunManifest) error {

@@ -30,7 +30,7 @@ func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 				t.Fatal(err)
 			}
 			origin := m.Admission.Origin
-			origin.NodeRun.RunID += "-pool"
+			origin.WorkExecution.RunID += "-pool"
 			next, err := s.Admit(ctx, AdmissionCommand{Lane: c.Lane, Origin: origin, Crew: captured, Execution: m.Admission.Execution, ContextView: "pool-view", Budget: m.Admission.Budget})
 			if err != nil {
 				t.Fatal(err)

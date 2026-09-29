@@ -127,9 +127,9 @@ func (s *Store) ReconcileToolEffects(ctx context.Context, lane LaneRef, run Agen
 			if effect.Status != ToolEffectUnknown {
 				continue
 			}
-			origin := m.Admission.Origin.NodeRun
+			origin := m.Admission.Origin.WorkExecution
 			if origin == nil {
-				return errors.New("NodeRun origin required")
+				return errors.New("WorkExecution origin required")
 			}
 			id := fmt.Sprintf("tool-unknown-%x", sha256.Sum256([]byte(run)))
 			return quarantine(ctx, ToolQuarantine{Project: string(origin.Project), CommandID: id, ResultID: id, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: run, Class: "effect_unknown", EffectState: "unknown", ReplayClass: "unknown"})

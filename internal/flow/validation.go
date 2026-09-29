@@ -49,13 +49,13 @@ func ValidateBundle(project ProjectKey, b GoalBundle) error {
 	tasks := make(map[TaskID]bool)
 	keys := make(map[TaskKey]bool)
 	graphs := map[GraphID]bool{b.Graph.ID: true}
-	nodes := make(map[NodeID]bool)
+	nodes := make(map[WorkID]bool)
 	for i, t := range b.Tasks {
 		path := fmt.Sprintf("tasks[%d]", i)
 		if err := validateTaskIdentity(t, path, tasks, keys, graphs); err != nil {
 			return err
 		}
-		if err := validateExecution(t.Graph, path+".graph", nodes); err != nil {
+		if err := validateExecution(t.Workflow, path+".graph", nodes); err != nil {
 			return err
 		}
 	}
@@ -73,19 +73,15 @@ func validateTaskIdentity(t Task, path string, ids map[TaskID]bool, keys map[Tas
 	if blank(t.ID) || blank(t.Key) || blank(t.Objective) {
 		return invalid(InvalidDefinition, path, "task identity, key and objective required")
 	}
-	if ids[t.ID] || keys[t.Key] || graphs[t.Graph.Revision.ID] {
-		return invalid(DuplicateDefinition, path, "duplicate task identity/key or graph identity")
-	}
-	if err := validateRevision(t.Graph.Revision, path+".revision"); err != nil {
-		return err
+	if ids[t.ID] || keys[t.Key] {
+		return invalid(DuplicateDefinition, path, "duplicate task identity/key")
 	}
 	ids[t.ID] = true
 	keys[t.Key] = true
-	graphs[t.Graph.Revision.ID] = true
 	return nil
 }
 
-func validateNode(n Node, path string) error {
+func validateNode(n WorkUnit, path string) error {
 	if blank(n.ID) || blank(n.Key) || blank(n.ExecutorKey) {
 		return invalid(InvalidDefinition, path, "node identity, key and executor required")
 	}

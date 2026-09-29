@@ -36,7 +36,6 @@ type OperationProtection struct {
 	ID, Kind, State, Resource, Evidence, OwnerState, RequiredConfirmation string
 	Run, AttemptReference, AttemptState                                   string
 	Round                                                                 uint32
-	Ordinal                                                               int
 	AllowedActions                                                        []string
 }
 
@@ -47,50 +46,50 @@ type RunArtifactDetail struct {
 	Evidence any
 }
 
-type TaskLineageNodeRun struct {
-	Run   string
-	Node  NodeID
-	Graph GraphRevision
+type TaskLineageExecution struct {
+	Run         string
+	WorkUnit    WorkID
+	WorkflowRun string
 }
 
 // TaskLineageReceipt is the Flow-owned Task execution lineage. Graph reports
-// current stage state; AllowedNodeRuns keeps each immutable Run binding.
+// current stage state; AllowedExecutions keeps each immutable Run binding.
 type TaskLineageReceipt struct {
-	Project         ProjectKey
-	Goal            GoalID
-	Task            TaskID
-	Graph           GraphRevision
-	AllowedNodeRuns []TaskLineageNodeRun
-	HighWater       int64
-	Revision        [32]byte
+	Project           ProjectKey
+	Goal              GoalID
+	Task              TaskID
+	WorkflowRun       string
+	AllowedExecutions []TaskLineageExecution
+	HighWater         int64
+	Revision          [32]byte
 }
 
 func (r Root) QueryTaskLineage(ctx context.Context, project ProjectKey, goal GoalID, task TaskID) (out TaskLineageReceipt, err error) {
-	out.Project, out.Goal, out.Task, out.AllowedNodeRuns = project, goal, task, []TaskLineageNodeRun{}
+	out.Project, out.Goal, out.Task, out.AllowedExecutions = project, goal, task, []TaskLineageExecution{}
 	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
 		for _, current := range runtime.Snapshot.Bundle.Tasks {
 			if current.ID == task {
-				out.Graph = current.Graph.Revision
+				out.WorkflowRun = current.Workflow.WorkflowRun
 				break
 			}
 		}
-		if out.Graph.ID == "" {
+		if out.WorkflowRun == "" {
 			return ErrNotFound
 		}
-		rows, e := tx.QueryContext(ctx, `SELECT r.id,r.node_id,r.graph_id,r.graph_revision FROM flow_runs r
- JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- WHERE r.project=? AND g.goal_id=? AND g.task_id=? AND g.kind='execution' AND r.graph_id=?
- ORDER BY r.graph_revision,r.node_id,r.ordinal,r.id`, project, goal, task, out.Graph.ID)
+		rows, e := tx.QueryContext(ctx, `SELECT r.id,r.work_unit,r.workflow_id FROM flow_execution_records r
+ JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
+ WHERE r.project=? AND g.goal_id=? AND g.task_id=? AND r.workflow_id=?
+ ORDER BY r.work_unit,execution_sequence,r.id`, project, goal, task, out.WorkflowRun)
 		if e != nil {
 			return e
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var run TaskLineageNodeRun
-			if e = rows.Scan(&run.Run, &run.Node, &run.Graph.ID, &run.Graph.Revision); e != nil {
+			var run TaskLineageExecution
+			if e = rows.Scan(&run.Run, &run.WorkUnit, &run.WorkflowRun); e != nil {
 				return e
 			}
-			out.AllowedNodeRuns = append(out.AllowedNodeRuns, run)
+			out.AllowedExecutions = append(out.AllowedExecutions, run)
 		}
 		if e = rows.Err(); e != nil {
 			return e
@@ -101,11 +100,11 @@ func (r Root) QueryTaskLineage(ctx context.Context, project ProjectKey, goal Goa
 		return TaskLineageReceipt{}, err
 	}
 	out.Revision = sha256.Sum256(canonicalJSON(struct {
-		Project         ProjectKey
-		Goal            GoalID
-		Task            TaskID
-		AllowedNodeRuns []TaskLineageNodeRun
-	}{out.Project, out.Goal, out.Task, out.AllowedNodeRuns}))
+		Project           ProjectKey
+		Goal              GoalID
+		Task              TaskID
+		AllowedExecutions []TaskLineageExecution
+	}{out.Project, out.Goal, out.Task, out.AllowedExecutions}))
 	return out, nil
 }
 
@@ -113,24 +112,24 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 	out.Project, out.Goal = project, goal
 	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
 		var definition, result []byte
-		err := tx.QueryRowContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),g.definition,r.result
- FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+		err := tx.QueryRowContext(ctx, `SELECT r.id,g.task_id,r.work_unit,r.workflow_id,r.state,COALESCE(s.state,''),g.specification,r.result
+ FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
  LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
- WHERE r.project=? AND g.goal_id=? AND r.id=?`, project, goal, run).Scan(&out.Run.Run, &out.Run.Task, &out.Run.Node, &out.Run.Graph, &out.Run.Revision, &out.Run.Ordinal, &out.Run.State, &out.Run.SlotState, &definition, &result)
+ WHERE r.project=? AND g.goal_id=? AND r.id=?`, project, goal, run).Scan(&out.Run.Run, &out.Run.Task, &out.Run.WorkUnit, &out.Run.WorkflowRun, &out.Run.State, &out.Run.SlotState, &definition, &result)
 		if err != nil {
 			return err
 		}
-		var graph ExecutionGraph
+		var graph WorkflowSpecification
 		if err = json.Unmarshal(definition, &graph); err != nil {
 			return err
 		}
-		for _, node := range graph.Nodes {
-			if node.ID == out.Run.Node {
+		for _, node := range graph.Units {
+			if node.ID == out.Run.WorkUnit {
 				out.Executor = node.ExecutorKey
 				out.Run.Stage = string(node.Key)
 			}
 		}
-		if binding, ok := developmentBinding(graph, out.Run.Node); ok {
+		if binding, ok := developmentBinding(graph, out.Run.WorkUnit); ok {
 			out.Stage, out.Round = binding.Stage, binding.Round
 			out.Run.Stage = string(binding.Stage)
 		}
@@ -175,7 +174,7 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 func queryOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) ([]OperationProtection, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT o.run_id,o.operation_id,o.effect_key,o.state,
 	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
- FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
+ FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
  LEFT JOIN flow_claims s ON s.project=o.project AND s.run_id=o.run_id
  WHERE o.project=? AND o.run_id=? AND o.state!='settled' ORDER BY o.operation_id`, project, run)
 	if err != nil {
@@ -188,8 +187,8 @@ func queryOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectK
 func queryGoalOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) (map[string][]OperationProtection, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT o.run_id,o.operation_id,o.effect_key,o.state,
 	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
- FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
- JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+ FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
+ JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
  LEFT JOIN flow_claims s ON s.project=o.project AND s.run_id=o.run_id
  WHERE o.project=? AND g.goal_id=? AND o.state!='settled' ORDER BY o.run_id,o.operation_id`, project, goal)
 	if err != nil {

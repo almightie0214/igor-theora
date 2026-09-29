@@ -24,7 +24,7 @@ func TestScopePreviewSharedCapacityAndResources(t *testing.T) {
 	if err != nil || len(limited.ClaimCandidates) != 2 || limited.CandidateDigest != p.CandidateDigest {
 		t.Fatal(limited, err)
 	}
-	request.Resources = map[GoalID]map[NodeID]ExecutionResources{
+	request.Resources = map[GoalID]map[WorkID]ExecutionResources{
 		b.ID:     {"a": {EffectKeys: []string{"shared-ref"}}},
 		other.ID: {"other-node": {EffectKeys: []string{"shared-ref"}}},
 	}
@@ -33,7 +33,7 @@ func TestScopePreviewSharedCapacityAndResources(t *testing.T) {
 		t.Fatal(conflict, err)
 	}
 	found := false
-	for _, node := range conflict.Nodes {
+	for _, node := range conflict.Units {
 		found = found || hasReason(node.Reasons, "resource_wait")
 	}
 	if !found {
@@ -53,7 +53,7 @@ func TestScopePreviewOutsideUnknownEffectAndNoReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: other.ID, CommandID: "outside", Resources: map[NodeID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: other.ID, CommandID: "outside", Resources: map[WorkID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
@@ -61,14 +61,14 @@ func TestScopePreviewOutsideUnknownEffectAndNoReservation(t *testing.T) {
 	if _, err = r.store.db.Exec("UPDATE flow_claims SET state='quarantined' WHERE run_id=?", claim.Request.RunID); err != nil {
 		t.Fatal(err)
 	}
-	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d"), Resources: map[GoalID]map[NodeID]ExecutionResources{b.ID: {"a": {EffectKeys: []string{"shared"}}}}}
+	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d"), Resources: map[GoalID]map[WorkID]ExecutionResources{b.ID: {"a": {EffectKeys: []string{"shared"}}}}}
 	before := queryCounts(t, r)
 	p, err := r.PreviewExecutionScope(ctx, request)
 	if err != nil || len(p.ExistingRuns) != 1 || p.ExistingRuns[0].Included || p.ExistingRuns[0].SlotState != "quarantined" || len(p.ClaimCandidates) != 0 {
 		t.Fatal(p, err)
 	}
-	if !hasReason(p.Nodes[0].Reasons, "resource_wait") {
-		t.Fatal(p.Nodes)
+	if !hasReason(p.Units[0].Reasons, "resource_wait") {
+		t.Fatal(p.Units)
 	}
 	if after := queryCounts(t, r); after != before {
 		t.Fatal(before, after)
@@ -89,7 +89,7 @@ func TestScopePreviewTargetIgnoresUnrelatedBrokenProjection(t *testing.T) {
 	if _, err := r.ApproveExecutionScope(context.Background(), scopeApprovalDraft(t, r, request, "selected-scope")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.store.db.Exec("DELETE FROM flow_nodes WHERE project=? AND task_id=?", b.Project, other.Tasks[0].ID); err != nil {
+	if _, err := r.store.db.Exec("DELETE FROM flow_work_progress WHERE project=? AND workflow_id IN (SELECT workflow_id FROM flow_tasks WHERE id=?)", b.Project, other.Tasks[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	p, err := r.PreviewExecutionScope(context.Background(), request)
@@ -142,7 +142,7 @@ func TestScopePreviewSnapshotSurvivesConcurrentPublish(t *testing.T) {
 
 func TestScopePreviewDigestSemanticFencesAndCanonicalSelection(t *testing.T) {
 	s := scopeFixture()
-	q := RuntimeQuery{Snapshot: s, Nodes: map[NodeID]NodeRuntimeEvidence{}}
+	q := RuntimeQuery{Snapshot: s, Units: map[WorkID]WorkRuntimeEvidence{}}
 	snapshot := scopePreviewSnapshot{Goals: []RuntimeQuery{q}, Observation: DecisionObservation{}}
 	request := ScopePreviewRequest{Project: s.Bundle.Project, Selection: scopeUntil(s, "d", "e")}
 	base, err := buildScopePreview(request, snapshot)
@@ -163,14 +163,14 @@ func TestScopePreviewDigestSemanticFencesAndCanonicalSelection(t *testing.T) {
 			s.Revision = 1
 			s.Members = []ScopeTaskRef{{Goal: q.Snapshot.Bundle.ID, Task: "g"}}
 		}},
-		{"completion", func(s *scopePreviewSnapshot) { s.Goals[0].Snapshot.Nodes["a"] = succeeded() }},
-		{"failed", func(s *scopePreviewSnapshot) { s.Goals[0].Snapshot.Nodes["a"] = NodeSnapshot{State: NodeFailed} }},
+		{"completion", func(s *scopePreviewSnapshot) { s.Goals[0].Snapshot.Units["a"] = succeeded() }},
+		{"failed", func(s *scopePreviewSnapshot) { s.Goals[0].Snapshot.Units["a"] = WorkSnapshot{State: WorkFailed} }},
 		{"park_reason", func(s *scopePreviewSnapshot) {
-			s.Goals[0].Nodes["a"] = NodeRuntimeEvidence{Reasons: []DecisionReason{{Code: "unknown_effect"}}}
+			s.Goals[0].Units["a"] = WorkRuntimeEvidence{Reasons: []DecisionReason{{Code: "unknown_effect"}}}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			next := scopePreviewSnapshot{Goals: []RuntimeQuery{{Snapshot: scopeFixture(), Nodes: map[NodeID]NodeRuntimeEvidence{}}}, Observation: snapshot.Observation}
+			next := scopePreviewSnapshot{Goals: []RuntimeQuery{{Snapshot: scopeFixture(), Units: map[WorkID]WorkRuntimeEvidence{}}}, Observation: snapshot.Observation}
 			tc.change(&next)
 			p, err := buildScopePreview(request, next)
 			if err != nil || p.CandidateDigest == base.CandidateDigest {
@@ -188,12 +188,12 @@ func TestScopePreviewRetryElapsedDoesNotChangeDigest(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	r.store.runtime.policy.Now = func() time.Time { return now }
-	if _, err := r.store.db.Exec("UPDATE flow_nodes SET retry_delay_ns=? WHERE project=? AND id='a'", int64(time.Minute), b.Project); err != nil {
+	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET retry_delay_ns=? WHERE project=? AND id='a'", int64(time.Minute), b.Project); err != nil {
 		t.Fatal(err)
 	}
 	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")}
 	waiting, err := r.PreviewExecutionScope(ctx, request)
-	if err != nil || len(waiting.ClaimCandidates) != 0 || !hasReason(waiting.Nodes[0].Reasons, "retry_wait") {
+	if err != nil || len(waiting.ClaimCandidates) != 0 || !hasReason(waiting.Units[0].Reasons, "retry_wait") {
 		t.Fatal(waiting, err)
 	}
 	now = now.Add(2 * time.Minute)

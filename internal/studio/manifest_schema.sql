@@ -1,10 +1,10 @@
 CREATE TABLE studio_runs (
  run_id TEXT PRIMARY KEY,
  project TEXT NOT NULL,
- node_run TEXT NOT NULL,
+ work_execution TEXT NOT NULL,
  lane TEXT NOT NULL REFERENCES studio_lanes(id),
  admission BLOB NOT NULL,
- UNIQUE(project,node_run)
+ UNIQUE(project,work_execution)
 );
 CREATE TABLE studio_run_evidence (
  sequence INTEGER PRIMARY KEY AUTOINCREMENT,

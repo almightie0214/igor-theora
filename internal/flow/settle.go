@@ -157,9 +157,6 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 		if err = tx.QueryRowContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&resources); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE flow_runs SET state='observed' WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?`, c.Project, c.RunID, c.Epoch, c.ClaimToken); err != nil {
-			return err
-		}
 		if err = observeExecutionOccupancy(ctx, tx, c); err != nil {
 			return err
 		}
@@ -171,7 +168,7 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 			return err
 		}
 		receipt.Calls = append([]ExecutionCallObservation(nil), c.Calls...)
-		_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
+		_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, c.Epoch, c.ClaimToken, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
 		return err
 	})
 	if err != nil {
@@ -373,23 +370,18 @@ func replaySettlement(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [
 
 func acceptedResult(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, out *SettleReceipt) (bool, error) {
 	var stored, data []byte
-	var run string
-	err := tx.QueryRowContext(ctx, "SELECT id,result_digest,result FROM flow_runs WHERE project=? AND result_id=?", c.Project, c.ResultID).Scan(&run, &stored, &data)
+	var command string
+	err := tx.QueryRowContext(ctx, `SELECT observation_digest,command_id FROM flow_work_results WHERE project=? AND execution_id=?`, c.Project, c.RunID).Scan(&stored, &command)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if run != c.RunID || !equalDigest(stored, digest) {
+	if !equalDigest(stored, digest) {
 		return false, ErrIdempotencyConflict
 	}
-	// The original command receipt is durable even after another runtime starts.
-	var original SettleCommand
-	if err = json.Unmarshal(data, &original); err != nil {
-		return false, err
-	}
-	err = tx.QueryRowContext(ctx, "SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND command_id=?", c.Project, c.RunID, original.CommandID).Scan(&data)
+	err = tx.QueryRowContext(ctx, `SELECT result_identity FROM flow_receipts WHERE project=? AND command_id=?`, c.Project, command).Scan(&data)
 	if err != nil {
 		return false, err
 	}

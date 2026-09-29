@@ -39,9 +39,9 @@ func TestRealMaestroProcessRestartPreservesPendingWork(t *testing.T) {
 	initial := first.session(t)
 	registerSupervisedTask(t, initial)
 	before := querySupervisedTasks(t, initial)
+	awaitProcessAdmissionFailure(t, initial)
 	var approved flow.ExecutionScopeReceipt
 	postAPI(t, initial, "/api/flow/scope/query", map[string]any{"Project": "project"}, &approved, 200)
-	awaitProcessAdmissionFailure(t, initial)
 	beforeRuntime := querySupervisedRuntime(t, initial, before.Goals[0].Bundle.ID)
 	first.killAndWait(t)
 
@@ -66,11 +66,11 @@ func TestRealMaestroProcessRestartPreservesPendingWork(t *testing.T) {
 	}
 	var scope flow.ExecutionScopeReceipt
 	postAPI(t, current, "/api/flow/scope/query", map[string]any{"Project": "project"}, &scope, 200)
-	if scope.Revision != approved.Revision || scope.Revision != 1 {
+	if !reflect.DeepEqual(scope, approved) || scope.Revision == 0 {
 		t.Fatal("original execution approval changed", approved, scope)
 	}
 	afterRuntime := querySupervisedRuntime(t, current, after.Goals[0].Bundle.ID)
-	if !reflect.DeepEqual(beforeRuntime.Nodes, afterRuntime.Nodes) ||
+	if !reflect.DeepEqual(beforeRuntime.Units, afterRuntime.Units) ||
 		!reflect.DeepEqual(beforeRuntime.Tasks, afterRuntime.Tasks) {
 		t.Fatal("preserved Run evidence changed across configuration correction", beforeRuntime, afterRuntime)
 	}
@@ -105,20 +105,6 @@ func querySupervisedRuntime(t *testing.T, session apiSession, goal flow.GoalID) 
 	var runtime flow.RuntimeQuery
 	postAPI(t, session, "/api/flow/runtime/query", map[string]any{"Project": "project", "Goal": goal}, &runtime, 200)
 	return runtime
-}
-
-func awaitProcessAdmissionFailure(t *testing.T, session apiSession) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		var observation struct{ AdmissionError, LastError string }
-		postAPI(t, session, "/api/development/query", map[string]any{"Project": "project"}, &observation, 200)
-		if observation.AdmissionError != "" || observation.LastError != "" {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("fixture did not reach the model admission boundary")
 }
 
 type processMaestroFixture struct {

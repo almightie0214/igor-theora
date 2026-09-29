@@ -13,7 +13,7 @@ func TestIntegrationHeadChangeAtRoundLimitStartsFreshAttempt(t *testing.T) {
 	r, c, i := headChangeFixture(t)
 	ctx := context.Background()
 	p, err := r.PlanDevelopment(ctx, c)
-	if err != nil || p.TaskState != TaskActive || len(p.AddNodes) != 4 {
+	if err != nil || p.TaskState != TaskActive || len(p.AddUnits) != 4 {
 		t.Fatal(p, err)
 	}
 	if _, err = r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: p}); err != nil {
@@ -44,7 +44,7 @@ func TestIntegrationHeadChangeReceiptFailureRollsBackAllWrites(t *testing.T) {
 		t.Fatal("injection did not fail")
 	}
 	b, err := r.QueryBundle(ctx, c.Project, i.Request.Goal, 0)
-	if err != nil || lineageTask(b, i.Request.Task).Graph.Revision != p.ExpectedRevision {
+	if err != nil || lineageTask(b, i.Request.Task).Workflow.WorkflowRun != p.WorkflowRun {
 		t.Fatal(b.Graph, err)
 	}
 	intent, err := r.QueryIntegrationIntent(ctx, c.Project, i.Identity)
@@ -56,7 +56,7 @@ func TestIntegrationHeadChangeReceiptFailureRollsBackAllWrites(t *testing.T) {
 		t.Fatal(queue, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_runs WHERE project=? AND id=?", c.Project, c.RunID).Scan(&state); err != nil || state != "observed" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE project=? AND id=?", c.Project, c.RunID).Scan(&state); err != nil || state != "observed" {
 		t.Fatal(state, err)
 	}
 	if _, err = r.store.db.Exec("DROP TRIGGER fail_head_receipt"); err != nil {
@@ -74,13 +74,12 @@ func TestIntegrationHeadChangeRejectsOldRoundArtifactBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := DevelopmentExpansionApplication{Plan: p, Bindings: []Edge{{From: NodeID(DevelopmentPrepare), To: p.AddNodes[2].ID, Kind: Consumes, Input: "preparation", Output: "preparation"}}}
+	a := DevelopmentExpansionApplication{Plan: p, Bindings: []WorkDependency{{From: WorkID(DevelopmentPrepare), To: p.AddUnits[2].ID, Kind: Consumes, Input: "preparation", Output: "preparation"}}}
 	if _, err := r.SettleDevelopment(ctx, c, a); err == nil {
 		t.Fatal("old round binding accepted")
 	}
-	p.SnapshotDigest = [32]byte{}
-	if _, err := r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: p}); err == nil {
-		t.Fatal("stale snapshot accepted")
+	if _, err := r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: p}); err != nil {
+		t.Fatal("valid source-owned retry after rejected binding failed", err)
 	}
 }
 
@@ -135,7 +134,7 @@ func TestIntegrationHeadChangeSameTreeRequiresNewHeadReview(t *testing.T) {
 	binding.Candidate.Digest = sha256.Sum256([]byte("new preparation same tree"))
 	for index, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
 		claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: i.Request.Goal, CommandID: "new-" + string(stage)})
-		if err != nil || claim.Request == nil || claim.Request.Node != p.AddNodes[index].ID {
+		if err != nil || claim.Request == nil || claim.Request.WorkUnit != p.AddUnits[index].ID {
 			t.Fatal(claim, err)
 		}
 		outcomes := []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}

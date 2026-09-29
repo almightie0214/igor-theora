@@ -22,7 +22,7 @@ func TestPublishRejectsInvalidUTF8(t *testing.T) {
 	// Walk every populated string, including named ID/key/enum types and policy.
 	c := PublishCommand{Project: "project", CommandID: "same", Bundle: validBundle()}
 	rejectEachString(t, root, reflect.ValueOf(&c).Elem(), &c)
-	for _, table := range []string{"flow_goals", "flow_tasks", "flow_graphs", "flow_nodes", "flow_events", "flow_receipts"} {
+	for _, table := range []string{"flow_goals", "flow_tasks", "flow_graphs", "flow_work_progress", "flow_events", "flow_receipts"} {
 		var count int
 		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s: %d %v", table, count, err)

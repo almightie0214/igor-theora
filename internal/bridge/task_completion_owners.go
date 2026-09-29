@@ -56,7 +56,7 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 }
 
 func (s *developmentSession) completionContinuationReady(ctx context.Context, current crew.ConfigRevision, previous studio.RunManifest) (bool, error) {
-	origin := previous.Admission.Origin.NodeRun
+	origin := previous.Admission.Origin.WorkExecution
 	if origin == nil || origin.Project != string(current.Project) {
 		return false, nil
 	}

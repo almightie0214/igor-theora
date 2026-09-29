@@ -100,7 +100,7 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 	}
 	var original flow.RuntimeQuery
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &original)
-	run := original.Nodes["B-implement"].LatestRun
+	run := original.Units["B-implement"].LatestRun
 	if run == "" {
 		t.Fatal("blocked model has no original Run")
 	}
@@ -112,8 +112,8 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 	f.reopen(t)
 	var state flow.RuntimeQuery
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-	if state.Nodes["B-implement"].LatestRun != run || state.Nodes["B-implement"].RunState == "succeeded" {
-		t.Fatal("old Run or its execution fence changed on reopen", state.Nodes["B-implement"], state.Observation)
+	if state.Units["B-implement"].LatestRun != run || state.Units["B-implement"].RunState == "succeeded" {
+		t.Fatal("old Run or its execution fence changed on reopen", state.Units["B-implement"], state.Observation)
 	}
 	var control flow.ExecutionControlQuery
 	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &control)
@@ -125,7 +125,7 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 		t.Fatal("unknown automatically resumed")
 	}
 	assertPausedSessionWake(t, f)
-	if state.Snapshot.Nodes["E-input"].HasHistory {
+	if state.Snapshot.Units["E-input"].HasHistory {
 		t.Fatal("excluded E started")
 	}
 	t.Log("reopen kept the original Run, unknown usage and local retry evidence; paused wake made no new request")
@@ -133,7 +133,7 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 
 func assertShutdownModelEvidence(t *testing.T, f *sessionFixture, run string) {
 	t.Helper()
-	manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", run)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", run)
 	if err != nil {
 		t.Fatal(err)
 	}

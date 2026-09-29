@@ -77,13 +77,13 @@ func authorGoal(c GoalDraft, target, authority string) (flow.PublishCommand, []A
 		Graph: flow.GraphRevision{ID: flow.GraphID(prefix + "-tasks"), Revision: 1}}
 	for i, task := range c.Tasks {
 		id := fmt.Sprintf("%s-task-%d", prefix, i+1)
-		b.Tasks = append(b.Tasks, flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(fmt.Sprintf("T%d", i+1)), Objective: task.Title, Description: task.Content, Graph: authoringDevelopmentGraph(id, target)})
+		b.Tasks = append(b.Tasks, flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(fmt.Sprintf("T%d", i+1)), Objective: task.Title, Description: task.Content, Workflow: authoringDevelopmentWorkflow(id, target)})
 		for _, previous := range task.Predecessors {
 			b.Edges = append(b.Edges, flow.TaskEdge{From: flow.TaskID(fmt.Sprintf("%s-task-%d", prefix, previous+1)), To: flow.TaskID(id), Kind: flow.RequiresSuccess})
 		}
 	}
 	for i := range b.Tasks {
-		b.Tasks[i].Graph.Development.ConflictRepair = authorRepairPolicy(b, b.Tasks[i], authority)
+		b.Tasks[i].Workflow.Development.ConflictRepair = authorRepairPolicy(b, b.Tasks[i], authority)
 	}
 	if err := flow.ValidateBundle(c.Project, b); err != nil {
 		return flow.PublishCommand{}, []AuthoringFieldError{{"Tasks", "작업 구성을 확인할 수 없습니다. 선행 작업을 다시 확인하세요."}}

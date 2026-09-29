@@ -10,7 +10,7 @@ import (
 func TestRepairSourceUsesCurrentUsageAndEffectFence(t *testing.T) {
 	s, _, m, _ := fixFixture(t, "original_implementer_resume")
 	ctx := context.Background()
-	q := m.Admission.Origin.NodeRun
+	q := m.Admission.Origin.WorkExecution
 	available, err := s.InspectRepairSource(ctx, q.Project, q.RunID, BudgetSnapshot{InputTokens: &BudgetLimit{Value: 124}})
 	if err != nil || !available.EffectsSettled || !available.BudgetAvailable || available.Budget.InputTokens != 123 {
 		t.Fatal("missing current usage", available, err)

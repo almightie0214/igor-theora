@@ -30,9 +30,9 @@ func submissionResultSourceWithOutput(t *testing.T, prepare func(*Store, RunMani
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "submission.sqlite"))
 	c := manifestFixture(t, s)
 	c.Crew = fixTestCrew(t, c.Crew, "implementer")
-	q := c.Origin.NodeRun
+	q := c.Origin.WorkExecution
 	wc, lease := worktreeFixture(t)
-	wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 	w, err := AllocateWorktree(t.Context(), wc, lease)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestImplementationSubmissionResultReadsSealedOwnerWithoutWorkspace(t *testi
 	}
 	receiptBefore, resultBefore := snapshotSubmissionResult(t, s, submission)
 	for range 2 {
-		got, result, digest, found, err := s.ReadImplementationSubmissionResult(t.Context(), submission.NodeRun)
+		got, result, digest, found, err := s.ReadImplementationSubmissionResult(t.Context(), submission.WorkExecution)
 		if err != nil || !found || got != submission || digest != sha256.Sum256(receiptBefore) || !reflect.DeepEqual(result, terminal) {
 			t.Fatal("sealed result required a current checkout or changed its owner", got, result, found, err)
 		}
@@ -80,7 +80,7 @@ func TestImplementationSubmissionResultReadsSealedOwnerWithoutWorkspace(t *testi
 
 func snapshotSubmissionResult(t *testing.T, s *Store, submission ImplementationSubmission) (receipt, result []byte) {
 	t.Helper()
-	if err := s.db.QueryRow(`SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`, submission.NodeRun).Scan(&receipt); err != nil {
+	if err := s.db.QueryRow(`SELECT receipt FROM studio_implementation_submissions WHERE source_work_execution=?`, submission.WorkExecution).Scan(&receipt); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, submission.AgentRun).Scan(&result); err != nil {
@@ -98,7 +98,7 @@ func TestImplementationSubmissionResultRejectsCorruptBinding(t *testing.T) {
 			case "generation":
 				changed.Generation[0] ^= 1
 			case "source":
-				changed.NodeRun = "another-run"
+				changed.WorkExecution = "another-run"
 			case "manifest":
 				changed.ManifestDigest[0] ^= 1
 			case "terminal":
@@ -113,10 +113,10 @@ func TestImplementationSubmissionResultRejectsCorruptBinding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.db.Exec(`UPDATE studio_implementation_submissions SET receipt=? WHERE source_node_run=?`, raw, submission.NodeRun); err != nil {
+			if _, err = s.db.Exec(`UPDATE studio_implementation_submissions SET receipt=? WHERE source_work_execution=?`, raw, submission.WorkExecution); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, _, found, err := s.ReadImplementationSubmissionResult(t.Context(), submission.NodeRun); found || !errors.Is(err, ErrConflict) {
+			if _, _, _, found, err := s.ReadImplementationSubmissionResult(t.Context(), submission.WorkExecution); found || !errors.Is(err, ErrConflict) {
 				t.Fatal("corrupt sealed owner binding accepted", kind, found, err)
 			}
 		})

@@ -20,7 +20,7 @@ type ExecutionTargetRun struct {
 	LastCompletedWork string `json:",omitempty"`
 	Diagnostic        string `json:",omitempty"`
 	State             string
-	Node              NodeID
+	WorkUnit          WorkID
 	Ref               ScopeTaskRef
 	Run               string
 	Class             string

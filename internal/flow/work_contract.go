@@ -2,7 +2,7 @@ package flow
 
 // Stage requirements are Flow's graph contract. Crew resolves the employee and
 // Role/Tool ceiling; Studio determines the implemented broker schema.
-func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
+func graphWorkContract(g WorkflowSpecification, n WorkUnit) WorkContract {
 	w := WorkContract{}
 	if g.Development != nil {
 		w.IntegrationGitTargetKey = g.Development.IntegrationGitTargetKey
@@ -19,7 +19,7 @@ func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
 		return w
 	}
 	if g.Development != nil {
-		for _, stage := range g.Development.Nodes {
+		for _, stage := range g.Development.Units {
 			if stage.ID == n.ID {
 				stageWork := developmentWorkContract(stage.Stage)
 				stageWork.IntegrationGitTargetKey = w.IntegrationGitTargetKey
@@ -50,7 +50,7 @@ func materialWorkContract(m ClaimMaterial) (WorkContract, error) {
 			return w, err
 		}
 		if a.Mode == OriginalImplementerResume {
-			w.Role, w.Output, w.RoleSourceRun = "", "", a.Lineage.PreviousNodeRun
+			w.Role, w.Output, w.RoleSourceRun = "", "", a.Lineage.PreviousExecution
 		}
 	}
 	return w, nil

@@ -13,7 +13,7 @@ const (
 
 // ConflictFixAssignment reuses the existing Run/Lane selection and implementation
 // lineage contracts without fabricating an accepted ReviewVerdict. SourceRun is
-// the accepted Conductor NodeRun here. Flow must bind the previous producer to the
+// the accepted Conductor execution here. Flow must bind the previous producer to the
 // conflicted implementation; Studio still validates exact Crew, checkpoint,
 // workspace, authority and cumulative usage at admission.
 type ConflictFixAssignment struct {
@@ -30,7 +30,7 @@ type ConflictRepairCommand struct {
 	Goal                                                                 GoalID
 	Task                                                                 TaskID
 	CommandID, Incident, Notification                                    string
-	SourceRevision, ExpectedRevision                                     GraphRevision
+	SourceWorkflowRun, ExpectedWorkflowRun                               string
 	Target, ExpectedHead                                                 string
 	AnalysisRun, ProposalArtifact                                        string
 	ProposalDigest                                                       [32]byte

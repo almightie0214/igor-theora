@@ -8,7 +8,7 @@ import (
 // The fixed Flow inputs, not reviewer assertions or mutable external files, are
 // authority for acceptance. This runs before any success/expansion is persisted.
 func validateDevelopmentReview(ctx context.Context, tx *sql.Tx, b GoalBundle, q ExecutionRequest, c SettleCommand) error {
-	binding, _ := developmentBinding(lineageTask(b, q.Task).Graph, q.Node)
+	binding, _ := developmentBinding(lineageTask(b, q.Task).Workflow, q.WorkUnit)
 	if binding.Stage != DevelopmentReview {
 		return nil
 	}

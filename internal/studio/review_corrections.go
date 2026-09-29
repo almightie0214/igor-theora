@@ -56,7 +56,7 @@ func (s *Store) validateCorrectionSubmission(ctx context.Context, lane LaneRef, 
 		}
 		return nil
 	}
-	q := *m.Admission.Origin.NodeRun
+	q := *m.Admission.Origin.WorkExecution
 	a, err := fixAssignment(q)
 	if err != nil {
 		return err

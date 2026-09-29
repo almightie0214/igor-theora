@@ -15,7 +15,7 @@ func workspaceImplementFixture(t *testing.T) (Root, ExecutionRequest) {
 	b := prerequisiteBundle()
 	r := integrationRoot(t)
 	integrationReadyBundle(t, r, b)
-	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "workspace-implement", Resources: map[NodeID]ExecutionResources{
+	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "workspace-implement", Resources: map[WorkID]ExecutionResources{
 		"B": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"workspace-repository"}},
 	}}
 	return r, claimOperation(t, r, c)
@@ -26,8 +26,8 @@ func workspaceFixFixture(t *testing.T) (Root, ExecutionRequest) {
 	b := developmentSettlementBundle()
 	r, source := startDevelopmentSettlement(t, b)
 	accepted := settleCorrectionAssignment(t, r, source)
-	resources := make(map[NodeID]ExecutionResources)
-	for _, node := range accepted.Expansion.AddNodes {
+	resources := make(map[WorkID]ExecutionResources)
+	for _, node := range accepted.Expansion.AddUnits {
 		if node.Stage == DevelopmentFix {
 			resources[node.ID] = ExecutionResources{WritePaths: []string{t.TempDir()}, OperationKeys: []string{"workspace-repository"}}
 		}
@@ -67,7 +67,7 @@ func TestWorkspaceOperationOwnerSelectsStoppedImplementAndFixRecovery(t *testing
 			if err != nil || workspace.Stage != stage {
 				t.Fatal(workspace, err)
 			}
-			if stage == DevelopmentFix && (workspace.Assignment == nil || workspace.Assignment.Lineage.PreviousNodeRun == q.RunID || workspace.Assignment.Lineage.PreviousRun != "studio-implementer") {
+			if stage == DevelopmentFix && (workspace.Assignment == nil || workspace.Assignment.Lineage.PreviousExecution == q.RunID || workspace.Assignment.Lineage.PreviousRun != "studio-implementer") {
 				t.Fatal("Fix did not authenticate distinct predecessor ownership", workspace)
 			}
 			admitted := receipt
@@ -93,8 +93,8 @@ func assertRecoveredWorkspaceNextRun(t *testing.T, r Root, source ExecutionOpera
 	if after.RunState != "suspended" || !bytes.Equal(after.Result, source.Result) || !reflect.DeepEqual(after.Request, q) {
 		t.Fatal("workspace recovery rewrote the original result or claim", after)
 	}
-	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "workspace-next-claim", Resources: map[NodeID]ExecutionResources{q.Node: q.Resources}})
-	if current.RunID == q.RunID || current.Node != q.Node || current.ResumeExisting {
+	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "workspace-next-claim", Resources: map[WorkID]ExecutionResources{q.WorkUnit: q.Resources}})
+	if current.RunID == q.RunID || current.WorkUnit != q.WorkUnit || current.ResumeExisting {
 		t.Fatal("stopped workspace did not create a fresh same-node Run", current)
 	}
 	inherited, err := r.RecoveredWorkspace(t.Context(), current)
@@ -141,6 +141,7 @@ func TestWorkspaceOperationCrashAcceptancePreservesSameRunTakeover(t *testing.T)
 		t.Fatal(ok, err)
 	}
 	r = reopenOperationRuntime(t, r)
+	approveClaimFixture(t, r, q.Project)
 	source := readOperationSource(t, r, q, "workspace")
 	receipt := WorkspaceOperationReceipt{Path: filepath.Join(q.Resources.WritePaths[0], "source"), Digest: sha256.Sum256([]byte("allocation before crash")), NoModelAdmission: true}
 	if err := r.AcceptWorkspaceOperation(t.Context(), source, receipt); err != nil {
@@ -150,7 +151,7 @@ func TestWorkspaceOperationCrashAcceptancePreservesSameRunTakeover(t *testing.T)
 	if after.RunState != "running" || len(after.Result) != 0 || after.ResultDigest != [32]byte{} {
 		t.Fatal("active crash was turned into a stopped result", after)
 	}
-	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "takeover-workspace", Resources: map[NodeID]ExecutionResources{q.Node: q.Resources}})
+	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "takeover-workspace", Resources: map[WorkID]ExecutionResources{q.WorkUnit: q.Resources}})
 	if current.RunID != q.RunID || !current.ResumeExisting || current.ClaimToken == q.ClaimToken || current.Epoch == q.Epoch {
 		t.Fatal("workspace crash skipped ordinary same-Run takeover", current)
 	}
@@ -174,8 +175,8 @@ func TestWorkspaceOperationSettledBeforeAdmissionFailureRemainsPending(t *testin
 	if err != nil || len(pending) != 0 {
 		t.Fatal("accepted workspace still pending", pending, err)
 	}
-	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "retry-admission", Resources: map[NodeID]ExecutionResources{q.Node: q.Resources}})
-	if current.RunID == q.RunID || current.Node != q.Node {
+	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "retry-admission", Resources: map[WorkID]ExecutionResources{q.WorkUnit: q.Resources}})
+	if current.RunID == q.RunID || current.WorkUnit != q.WorkUnit {
 		t.Fatal("admission retry did not get fresh Run", current)
 	}
 }

@@ -46,9 +46,9 @@ func TestProjectReviewReadinessAtomic(t *testing.T) {
 	}
 	var state flow.RuntimeQuery
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
-	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {
+	for _, node := range bundle.Tasks[0].Workflow.Development.Units {
 		if node.Stage == flow.DevelopmentReview || node.Stage == flow.DevelopmentPublish {
-			t.Logf("after injected failure %s: %+v", node.Stage, state.Nodes[node.ID])
+			t.Logf("after injected failure %s: %+v", node.Stage, state.Units[node.ID])
 		}
 	}
 	if _, err := f.server.runtime.database.Exec("DROP TRIGGER readiness_fail"); err != nil {
@@ -61,9 +61,9 @@ func TestProjectReviewReadinessAtomic(t *testing.T) {
 	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	time.Sleep(200 * time.Millisecond)
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
-	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {
-		if node.Stage == flow.DevelopmentReview && state.Nodes[node.ID].RunState == "succeeded" {
-			t.Fatalf("Review remained accepted after readiness rollback and reopen: %+v", state.Nodes)
+	for _, node := range bundle.Tasks[0].Workflow.Development.Units {
+		if node.Stage == flow.DevelopmentReview && state.Units[node.ID].RunState == "succeeded" {
+			t.Fatalf("Review remained accepted after readiness rollback and reopen: %+v", state.Units)
 		}
 	}
 }
@@ -78,8 +78,8 @@ func TestProjectReviewPublicationAfterReopen(t *testing.T) {
 	})
 	bundle := registerReviewPublicationTask(t, f)
 	f.bundle = bundle
-	var reviewNode flow.NodeID
-	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {
+	var reviewNode flow.WorkID
+	for _, node := range bundle.Tasks[0].Workflow.Development.Units {
 		if node.Stage == flow.DevelopmentReview {
 			reviewNode = node.ID
 		}
@@ -90,7 +90,7 @@ func TestProjectReviewPublicationAfterReopen(t *testing.T) {
 		t.Fatal("accepted Review lacks its actual Gate receipt", gate)
 	}
 	var raw []byte
-	if err := f.server.runtime.database.QueryRow("SELECT result FROM flow_runs WHERE id=?", state.Nodes[reviewNode].LatestRun).Scan(&raw); err != nil {
+	if err := f.server.runtime.database.QueryRow("SELECT result FROM flow_execution_records WHERE id=?", state.Units[reviewNode].LatestRun).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var settled flow.SettleCommand
@@ -114,16 +114,16 @@ func TestProjectReviewPublicationAfterReopen(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("accepted Review did not continue automatically to confirmed publication", state.Nodes)
+	t.Fatal("accepted Review did not continue automatically to confirmed publication", state.Units)
 }
 
-func waitProductReview(t *testing.T, f *sessionFixture, goal flow.GoalID, review flow.NodeID) flow.RuntimeQuery {
+func waitProductReview(t *testing.T, f *sessionFixture, goal flow.GoalID, review flow.WorkID) flow.RuntimeQuery {
 	t.Helper()
 	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		var state flow.RuntimeQuery
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: goal}, &state)
-		if state.Nodes[review].RunState == "succeeded" {
+		if state.Units[review].RunState == "succeeded" {
 			return state
 		}
 		var observation sessionObservation
@@ -137,10 +137,10 @@ func waitProductReview(t *testing.T, f *sessionFixture, goal flow.GoalID, review
 	return flow.RuntimeQuery{}
 }
 
-func assertReopenedReviewPublication(t *testing.T, f *sessionFixture, review flow.NodeID, settled flow.SettleCommand, gate productGateRun) {
+func assertReopenedReviewPublication(t *testing.T, f *sessionFixture, review flow.WorkID, settled flow.SettleCommand, gate productGateRun) {
 	t.Helper()
 	var count int
-	if err := f.server.runtime.database.QueryRow("SELECT count(*) FROM flow_runs WHERE node_id=?", review).Scan(&count); err != nil || count != 1 {
+	if err := f.server.runtime.database.QueryRow("SELECT count(*) FROM flow_execution_records WHERE work_unit=?", review).Scan(&count); err != nil || count != 1 {
 		t.Fatal("Review was re-executed", count, err)
 	}
 	c := settled.ReviewIntegration

@@ -15,16 +15,16 @@ import (
 	"time"
 )
 
-func selectResourceReady(ready []NodeDecision, scopes map[NodeID]ExecutionResources, held []ExecutionResources) (NodeDecision, bool, error) {
+func selectResourceReady(ready []WorkDecision, scopes map[WorkID]ExecutionResources, held []ExecutionResources) (WorkDecision, bool, error) {
 	for _, node := range ready {
-		if _, ok := scopes[node.Node]; scopes != nil && !ok {
-			return NodeDecision{}, false, invalid(InvalidScope, "resources", "missing ready Node scope")
+		if _, ok := scopes[node.WorkUnit]; scopes != nil && !ok {
+			return WorkDecision{}, false, invalid(InvalidScope, "resources", "missing ready WorkUnit scope")
 		}
 	}
 	for _, node := range ready {
 		available := true
 		for _, scope := range held {
-			if resourceScopesConflict(scopes[node.Node], scope) {
+			if resourceScopesConflict(scopes[node.WorkUnit], scope) {
 				available = false
 				break
 			}
@@ -33,7 +33,7 @@ func selectResourceReady(ready []NodeDecision, scopes map[NodeID]ExecutionResour
 			return node, true, nil
 		}
 	}
-	return NodeDecision{}, false, nil
+	return WorkDecision{}, false, nil
 }
 
 func resourceRuntime(t *testing.T) (Root, GoalBundle) {
@@ -44,16 +44,16 @@ func resourceRuntime(t *testing.T) (Root, GoalBundle) {
 		t.Fatal(err)
 	}
 	b := validBundle()
-	g := &b.Tasks[0].Graph
-	g.Edges = nil
-	g.Nodes[1].Inputs = nil
-	g.CompletionNodes = []NodeID{"n-a"}
+	g := &b.Tasks[0].Workflow
+	g.Requirements = nil
+	g.Units[1].Inputs = nil
+	g.Required = []WorkID{"n-a"}
 	second := b.Tasks[0]
 	second.ID, second.Key = "task-b", "z"
-	second.Graph.Revision.ID = "exec-b"
-	second.Graph.Nodes = append([]Node(nil), g.Nodes[1])
-	second.Graph.CompletionNodes = []NodeID{"n-b"}
-	g.Nodes = g.Nodes[:1]
+	second.Workflow.WorkflowRun = "exec-b"
+	second.Workflow.Units = append([]WorkUnit(nil), g.Units[1])
+	second.Workflow.Required = []WorkID{"n-b"}
+	g.Units = g.Units[:1]
 	b.Tasks = append(b.Tasks, second)
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func resourceRuntime(t *testing.T) (Root, GoalBundle) {
 
 func sharedResourceCommand(b GoalBundle, id string) ClaimCommand {
 	scope := ExecutionResources{EffectKeys: []string{"database:shared", "ref:repository:refs/heads/main"}}
-	return ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: id, Resources: map[NodeID]ExecutionResources{"n-a": scope, "n-b": scope}}
+	return ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: id, Resources: map[WorkID]ExecutionResources{"n-a": scope, "n-b": scope}}
 }
 
 func TestResourceSettlementAndReopen(t *testing.T) {
@@ -98,6 +98,7 @@ func TestResourceSettlementAndReopen(t *testing.T) {
 			if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
+			approveClaimFixture(t, reopened, b.Project)
 			assertResourceReplay(t, reopened, c, first)
 			assertNoResourceEdges(t, reopened)
 			c.CommandID = "next"
@@ -132,7 +133,7 @@ func assertNoResourceEdges(t *testing.T, r Root) {
 	if err := json.Unmarshal(definition, &stored); err != nil {
 		t.Fatal(err)
 	}
-	if len(stored.Edges) != 0 || len(stored.Tasks[0].Graph.Edges) != 0 {
+	if len(stored.Edges) != 0 || len(stored.Tasks[0].Workflow.Requirements) != 0 {
 		t.Fatal("resource wait persisted dependency")
 	}
 }
@@ -192,7 +193,7 @@ func TestQuarantinedResourcesDoNotConsumeExecutionCapacity(t *testing.T) {
 			ctx := context.Background()
 			r, b := resourceRuntime(t)
 			a, other := t.TempDir(), t.TempDir()
-			c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[NodeID]ExecutionResources{
+			c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[WorkID]ExecutionResources{
 				"n-a": {WritePaths: []string{a}},
 				"n-b": {WritePaths: []string{tc.secondPath(a, other)}},
 			}}
@@ -226,7 +227,7 @@ func TestStaleEpochOperationKeepsResourcesWithoutCapacity(t *testing.T) {
 	assertRetainedOperationProjection(t, reopened, *first.Request)
 	c.CommandID = "second"
 	second, err := reopened.Claim(ctx, c)
-	if err != nil || second.Request == nil || second.Request.RunID == first.Request.RunID || second.Request.Node != "n-b" {
+	if err != nil || second.Request == nil || second.Request.RunID == first.Request.RunID || second.Request.WorkUnit != "n-b" {
 		t.Fatal("stale executor consumed capacity or operation lost scope", second, err)
 	}
 	var state string
@@ -239,7 +240,7 @@ func staleEpochOperationFixture(t *testing.T) (Root, ClaimCommand, ClaimReceipt)
 	t.Helper()
 	ctx := context.Background()
 	r, b := resourceRuntime(t)
-	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[NodeID]ExecutionResources{
+	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[WorkID]ExecutionResources{
 		"n-a": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-a"}},
 		"n-b": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-b"}},
 	}}
@@ -283,7 +284,7 @@ func TestResourceClaimRollback(t *testing.T) {
 	if _, err := r.Claim(ctx, c); err == nil {
 		t.Fatal("expected rollback")
 	}
-	for _, table := range []string{"flow_runs", "flow_claims", "flow_execution_resources"} {
+	for _, table := range []string{"flow_executions", "flow_claims", "flow_execution_resources"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s %d %v", table, count, err)
@@ -340,13 +341,13 @@ func TestExplicitEmptyResourceMapCannotReplayUnscopedClaim(t *testing.T) {
 	if err != nil || first.Request == nil {
 		t.Fatalf("claim %+v %v", first, err)
 	}
-	c.Resources = map[NodeID]ExecutionResources{}
+	c.Resources = map[WorkID]ExecutionResources{}
 	if _, err = r.Claim(context.Background(), c); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("empty map changed command contract: %v", err)
 	}
 	c.CommandID = "explicit-empty"
 	if _, err = r.Claim(context.Background(), c); err == nil {
-		t.Fatal("empty explicit map admitted ready Node")
+		t.Fatal("empty explicit map admitted ready WorkUnit")
 	}
 }
 
@@ -378,11 +379,11 @@ func TestResourceWaitReceiptAndIndependentCandidate(t *testing.T) {
 }
 
 func TestResourceSelectionSkipsBlockedCandidate(t *testing.T) {
-	ready := []NodeDecision{{Node: "a"}, {Node: "b"}}
+	ready := []WorkDecision{{WorkUnit: "a"}, {WorkUnit: "b"}}
 	shared := ExecutionResources{EffectKeys: []string{"db"}}
-	scopes := map[NodeID]ExecutionResources{"a": shared, "b": {EffectKeys: []string{"independent"}}}
+	scopes := map[WorkID]ExecutionResources{"a": shared, "b": {EffectKeys: []string{"independent"}}}
 	next, ok, err := selectResourceReady(ready, scopes, []ExecutionResources{shared})
-	if err != nil || !ok || next.Node != "b" {
+	if err != nil || !ok || next.WorkUnit != "b" {
 		t.Fatalf("head-of-line block %+v %v %v", next, ok, err)
 	}
 	delete(scopes, "b")
@@ -432,7 +433,7 @@ func TestExecutionResourceClaims(t *testing.T) {
 			if shared {
 				other = filepath.Join(root, "a")
 			}
-			scopes := map[NodeID]ExecutionResources{"n-a": a, "n-b": {WritePaths: []string{other}}}
+			scopes := map[WorkID]ExecutionResources{"n-a": a, "n-b": {WritePaths: []string{other}}}
 			c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "a", Resources: scopes}
 			first, err := r.Claim(context.Background(), c)
 			if err != nil || first.Request == nil {

@@ -13,12 +13,12 @@ func executionAdmission(ctx context.Context, tx *sql.Tx, runtime RuntimeQuery) (
 	out := make(map[TaskID][]DecisionReason)
 	for _, task := range snapshot.Bundle.Tasks {
 		var reasons []DecisionReason
-		for _, node := range task.Graph.Nodes {
-			state := snapshot.Nodes[node.ID].State
-			if nodeTerminal(state) || state == NodeRunning {
+		for _, node := range task.Workflow.Units {
+			state := snapshot.Units[node.ID].State
+			if nodeTerminal(state) || state == WorkRunning {
 				continue
 			}
-			if !frontier.Nodes[node.ID].Ready {
+			if !frontier.Units[node.ID].Ready {
 				continue
 			}
 			_, allowed, err := integrationClaimEntry(ctx, tx, task, project, node.ID)
@@ -26,7 +26,7 @@ func executionAdmission(ctx context.Context, tx *sql.Tx, runtime RuntimeQuery) (
 				return nil, err
 			}
 			if !allowed {
-				reasons = append(reasons, DecisionReason{Code: "integration_wait", SourceNode: node.ID})
+				reasons = append(reasons, DecisionReason{Code: "integration_wait", SourceWork: node.ID})
 			}
 		}
 		out[task.ID] = reasons

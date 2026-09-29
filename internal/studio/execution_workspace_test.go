@@ -94,28 +94,28 @@ func assertChangedExecutionSource(t *testing.T, fixture executionSourceFixture, 
 }
 
 type executionSourceFixture struct {
-	store              *Store
-	manifest           RunManifest
-	worktree           WorktreeReceipt
-	run                ExecutionRun
-	project, nodeRunID string
+	store                *Store
+	manifest             RunManifest
+	worktree             WorktreeReceipt
+	run                  ExecutionRun
+	project, executionID string
 }
 
 func newExecutionSourceFixture(t *testing.T) executionSourceFixture {
 	t.Helper()
 	s, manifest, worktree, _ := workspaceSessionFixture(t)
-	request := manifest.Admission.Origin.NodeRun
+	request := manifest.Admission.Origin.WorkExecution
 	page, err := s.QueryExecutionRuns(t.Context(), request.Project, []string{request.RunID}, 0, MaxQueryEntries)
 	if err != nil || len(page.Runs) != 1 {
 		t.Fatal(page, err)
 	}
-	return executionSourceFixture{store: s, manifest: manifest, worktree: worktree, run: page.Runs[0], project: request.Project, nodeRunID: request.RunID}
+	return executionSourceFixture{store: s, manifest: manifest, worktree: worktree, run: page.Runs[0], project: request.Project, executionID: request.RunID}
 }
 
 func assertExecutionSourceProjection(t *testing.T, fixture executionSourceFixture, source ExecutionEvidenceReference) {
 	t.Helper()
 	read, err := fixture.store.readProjectSource(t.Context(), fixture.project, source.Reference, 0, source.Size)
-	if err != nil || !strings.Contains(read.Content, `"NodeRun":"`+fixture.nodeRunID+`"`) || !strings.Contains(read.Content, `"Workspace"`) || !strings.Contains(read.Content, `"CheckpointState":"context_head_missing"`) {
+	if err != nil || !strings.Contains(read.Content, `"WorkExecution":"`+fixture.executionID+`"`) || !strings.Contains(read.Content, `"Workspace"`) || !strings.Contains(read.Content, `"CheckpointState":"context_head_missing"`) {
 		t.Fatal(read, err)
 	}
 	if strings.Contains(read.Content, fixture.manifest.Admission.Execution.Workspace) || strings.Contains(read.Content, string(fixture.manifest.Admission.Lane.ID)) {
@@ -133,7 +133,7 @@ func TestExecutionSourceIncludesCheckpointAndRemainingWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := manifest.Admission.Origin.NodeRun
+	origin := manifest.Admission.Origin.WorkExecution
 	page, err := s.QueryExecutionRuns(t.Context(), origin.Project, []string{origin.RunID}, 0, MaxQueryEntries)
 	if err != nil || len(page.Runs) != 1 {
 		t.Fatal(page, err)
@@ -188,7 +188,7 @@ func TestExecutionWorkspaceObservationReportsBoundedUntrackedContent(t *testing.
 			t.Fatal(err)
 		}
 	}
-	origin := manifest.Admission.Origin.NodeRun
+	origin := manifest.Admission.Origin.WorkExecution
 	page, err := s.QueryExecutionRuns(t.Context(), origin.Project, []string{origin.RunID}, 0, MaxQueryEntries)
 	if err != nil || len(page.Runs) != 1 {
 		t.Fatal(page, err)

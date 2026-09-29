@@ -11,7 +11,7 @@ func recoveryClaimFixture(t *testing.T, s *Store, c *LoopCommand, authority *Exe
 	if err != nil {
 		t.Fatal(err)
 	}
-	current := originExecutionClaim(m.Admission.Origin.NodeRun)
+	current := originExecutionClaim(m.Admission.Origin.WorkExecution)
 	c.Claim = &current
 	authority.Guard = func(_ context.Context, claim CallExecutionClaim, apply func() error) error {
 		if claim != current {

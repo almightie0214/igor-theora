@@ -31,10 +31,10 @@ func TestDevelopmentReviewerReceivesExactSemanticHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewRun := state.Nodes[flow.NodeID(flow.DevelopmentReview)].LatestRun
+	reviewRun := state.Units[flow.WorkID(flow.DevelopmentReview)].LatestRun
 	reviewer := developmentManifest(t, rt, reviewRun)
 	assertDevelopmentReviewerIsolation(t, rt, reviewer)
-	assertDevelopmentHandoffReads(t, rt, implementer.ID, reviewer.ID, state.Nodes[flow.NodeID(flow.DevelopmentFinalize)].LatestRun, reviewSource)
+	assertDevelopmentHandoffReads(t, rt, implementer.ID, reviewer.ID, state.Units[flow.WorkID(flow.DevelopmentFinalize)].LatestRun, reviewSource)
 	handoff := assertDevelopmentReviewerHandoff(t, reviewer, candidate)
 	baseline, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "source written"})
 	producer, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "source written", Claims: []studio.HandoffClaim{{Claim: "the requested source record was written", EvidenceRefs: []string{}}}, Unverified: []string{"live provider behavior"}})

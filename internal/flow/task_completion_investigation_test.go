@@ -9,7 +9,7 @@ func TestFailedInvestigationExposesExactOutcomeForCompletionRecovery(t *testing.
 		t.Fatal(items, err)
 	}
 	item := items[0]
-	if item.State != NodeFailed || item.Run == "" || item.Wait == nil || item.Wait.Run != item.Run || item.Wait.EffectState != "settled" || item.Wait.ResumeSupported {
+	if item.State != WorkFailed || item.Run == "" || item.Wait == nil || item.Wait.Run != item.Run || item.Wait.EffectState != "settled" || item.Wait.ResumeSupported {
 		t.Fatal("failed analysis outcome hidden", item)
 	}
 	before := item.Run

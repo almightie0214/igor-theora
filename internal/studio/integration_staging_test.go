@@ -57,14 +57,14 @@ func prepareAndPublishSecondCandidate(t *testing.T, c CandidateCommand, port Wor
 	ctx := context.Background()
 	// A second independent implementation still starts from the stale source H0.
 	origin := c.Workspace.Origin
-	origin.Node, origin.RunID = "implement", "second-implementation"
+	origin.WorkUnit, origin.RunID = "implement", "second-implementation"
 	w, err := AllocateWorktree(ctx, WorktreeCommand{GitRepository: c.Workspace.GitRepository, Root: candidateTempDir(t), BaseCommit: h0, Origin: origin}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
 	candidateWrite(t, w.Path, "second.txt", "second task\n")
 	candidateCommit(t, w.Path)
-	c.Implementation, err = CaptureImplementation(ctx, ImplementationCommand{Worktree: w, Commit: strings.TrimSpace(worktreeGit(t, w.Path, "rev-parse", "HEAD")), SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
+	c.Implementation, err = CaptureImplementation(ctx, ImplementationCommand{Worktree: w, Commit: strings.TrimSpace(worktreeGit(t, w.Path, "rev-parse", "HEAD")), SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func publishStagedCandidate(t *testing.T, c CandidateCommand, ref CandidateRefer
 		t.Fatal(err)
 	}
 	origin := c.Workspace.Origin
-	origin.RunID, origin.Node = "publish-"+origin.RunID, "publish"
+	origin.RunID, origin.WorkUnit = "publish-"+origin.RunID, "publish"
 	publish := PublishIntegrationCommand{SourceGitRepository: c.Workspace.GitRepository, IntegrationGitTarget: c.IntegrationGitTarget, Admission: PublishIntegrationAdmission{MutationAllowed: true, Intent: origin.RunID, Reservation: "reservation", Origin: origin, IntegrationGitTargetKey: c.IntegrationGitTarget.RepositoryRefKey, Candidate: ref, Head: a.Head, Commit: a.Commit, Tree: a.Tree, ImplementationCommit: implementation.Commit, PrepareRun: a.Preparation.RunID}}
 	if _, err = PublishIntegration(ctx, publish); err != nil {
 		t.Fatal(err)

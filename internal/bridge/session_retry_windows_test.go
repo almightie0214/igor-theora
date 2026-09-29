@@ -38,8 +38,8 @@ func TestSessionRetryDeadlineSleepsAndRefills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Nodes["A-input"].RetryCount != 1 || state.Nodes["A-input"].RunState != "succeeded" {
-		t.Fatal(state.Nodes)
+	if state.Units["A-input"].RetryCount != 1 || state.Units["A-input"].RunState != "succeeded" {
+		t.Fatal(state.Units)
 	}
 	t.Log("Flow retry deadline woke a sleeping session and admitted the new ready input once")
 }
@@ -56,7 +56,7 @@ func prepareSessionRetry(t *testing.T, f *sessionFixture) flow.GoalBundle {
 	b := f.bundle
 	b.Tasks = b.Tasks[:1]
 	b.Edges = nil
-	b.Tasks[0].Graph.Nodes[0].Policy = &flow.RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: 2 * time.Second, OnExhausted: flow.ExhaustedPark}
+	b.Tasks[0].Workflow.Units[0].Policy = &flow.RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: 2 * time.Second, OnExhausted: flow.ExhaustedPark}
 	if _, err = rt.root.flow.Publish(context.Background(), flow.PublishCommand{Project: b.Project, CommandID: "retry-publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}

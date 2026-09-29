@@ -254,7 +254,7 @@ func assertProjectRecovery(t *testing.T, f *sessionFixture, authors []studio.Run
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstRun, secondRun := authors[0].Admission.Origin.NodeRun, authors[1].Admission.Origin.NodeRun
+	firstRun, secondRun := authors[0].Admission.Origin.WorkExecution, authors[1].Admission.Origin.WorkExecution
 	if authors[0].Admission.Lane == authors[1].Admission.Lane || authors[0].Admission.Session != authors[1].Admission.Session || firstRun.WorkflowRun != secondRun.WorkflowRun || first.Path != second.Path || first.GitRepository != second.GitRepository {
 		t.Fatal("recovery lost workflow Session or workspace")
 	}

@@ -23,7 +23,7 @@ func TestPublishReceiptAndHistory(t *testing.T) {
 	}
 	// Collection order and caller-supplied digests are not semantic content.
 	command.Bundle = validBundle()
-	nodes := command.Bundle.Tasks[0].Graph.Nodes
+	nodes := command.Bundle.Tasks[0].Workflow.Units
 	nodes[0], nodes[1] = nodes[1], nodes[0]
 	command.Bundle.Graph.ContentDigest[0] = 99
 	again, err := root.Publish(ctx, command)
@@ -39,7 +39,7 @@ func TestPublishReceiptAndHistory(t *testing.T) {
 		t.Fatalf("invalid conflicting replay: %v", err)
 	}
 	b.Graph.Revision = 2
-	b.Tasks[0].Graph.Revision.Revision = 2
+	b.Tasks[0].Workflow.WorkflowRun = "exec-replacement"
 	b.Objective = "replacement"
 	replacement := PublishCommand{Project: b.Project, CommandID: "replace", ExpectedCurrentRevision: 1, Bundle: b}
 	if _, err := root.Publish(ctx, replacement); err != nil {
@@ -71,7 +71,7 @@ func assertPublishedHistory(t *testing.T, root Root, first PublishReceipt) {
 	if err != nil || current.Objective != "replacement" {
 		t.Fatalf("current: %+v %v", current, err)
 	}
-	old.Tasks[0].Graph.Nodes[0].Key = "mutated"
+	old.Tasks[0].Workflow.Units[0].Key = "mutated"
 	reread, err := root.QueryBundle(ctx, b.Project, b.ID, 1)
 	if err != nil || reflect.DeepEqual(old, reread) {
 		t.Fatal("query aliases persisted content", err)
@@ -100,7 +100,7 @@ func TestPublishAtomicFailure(t *testing.T) {
 	if _, err := root.Publish(ctx, c); err == nil {
 		t.Fatal("injected failure accepted")
 	}
-	for _, table := range []string{"flow_goals", "flow_tasks", "flow_graphs", "flow_nodes", "flow_events", "flow_receipts"} {
+	for _, table := range []string{"flow_goals", "flow_tasks", "flow_graphs", "flow_work_progress", "flow_events", "flow_receipts"} {
 		var count int
 		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s: %d %v", table, count, err)

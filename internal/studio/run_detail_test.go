@@ -14,14 +14,14 @@ func TestRunDetailPrivateBoundary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "detail.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	c.Origin.NodeRun.ClaimToken = "private-claim-authority"
+	c.Origin.WorkExecution.ClaimToken = "private-claim-authority"
 	c.ContextView = "private-context"
 	m, err := s.Admit(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.QueryRunDetail(ctx, c.Lane, m.ID, 0, 10)
-	if err != nil || got.Manifest.ManifestDigest != m.Digest || got.Manifest.NodeRun != c.Origin.NodeRun.RunID {
+	if err != nil || got.Manifest.ManifestDigest != m.Digest || got.Manifest.Execution != c.Origin.WorkExecution.RunID {
 		t.Fatal(got, err)
 	}
 	raw, _ := json.Marshal(got)

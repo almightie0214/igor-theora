@@ -38,7 +38,7 @@ func TestAutomaticAdmissionCapturesDefaultBeforeAccounts(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, replay) {
 		t.Fatal("re-resolved admission", err)
 	}
-	c.Origin.NodeRun.RunID += "-new"
+	c.Origin.WorkExecution.RunID += "-new"
 	_, err = s.Admit(context.Background(), c)
 	if err != nil {
 		t.Fatal("new policy not captured", err)

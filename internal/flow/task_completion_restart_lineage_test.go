@@ -10,15 +10,15 @@ import (
 
 func TestTaskCompletionRestartRetryKeepsFreshAccountingProvenance(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t, func(b *GoalBundle) {
-		g := &b.Tasks[0].Graph
+		g := &b.Tasks[0].Workflow
 		for i := range g.Development.Executors {
 			if g.Development.Executors[i].Stage == DevelopmentImplement {
 				g.Development.Executors[i].Policy.MaxRetries = 1
 			}
 		}
-		for i := range g.Nodes {
-			if g.Nodes[i].ID == "B" {
-				g.Nodes[i].Policy.MaxRetries = 1
+		for i := range g.Units {
+			if g.Units[i].ID == "B" {
+				g.Units[i].Policy.MaxRetries = 1
 			}
 		}
 	})
@@ -52,12 +52,12 @@ func TestTaskCompletionRestartRetryKeepsFreshAccountingProvenance(t *testing.T) 
 
 func TestTaskCompletionRestartPreservesGenuinePrerequisite(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t, func(b *GoalBundle) {
-		g := &b.Tasks[0].Graph
-		g.Nodes = append(g.Nodes, Node{ID: "prerequisite", Key: "zz-prerequisite", ExecutorKey: "opaque", Policy: &RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}, Outcomes: []string{"ok"}})
-		g.Edges = append(g.Edges, Edge{From: "prerequisite", To: NodeID(DevelopmentGate), Kind: RequiresSuccess})
+		g := &b.Tasks[0].Workflow
+		g.Units = append(g.Units, WorkUnit{ID: "prerequisite", Key: "zz-prerequisite", ExecutorKey: "opaque", Policy: &RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}, Outcomes: []string{"ok"}})
+		g.Requirements = append(g.Requirements, WorkDependency{From: "prerequisite", To: WorkID(DevelopmentGate), Kind: RequiresSuccess})
 	})
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "real-prerequisite"})
-	if err != nil || claim.Request == nil || claim.Request.Node != "prerequisite" {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != "prerequisite" {
 		t.Fatal(claim, err)
 	}
 	fail := successResult(*claim.Request)
@@ -71,7 +71,7 @@ func TestTaskCompletionRestartPreservesGenuinePrerequisite(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := mustQueryBundle(t, r, c.Project, c.Goal)
-	if !slices.Contains(lineageTask(b, c.Task).Graph.Edges, Edge{From: "prerequisite", To: out.Node, Kind: RequiresSuccess}) {
+	if !slices.Contains(lineageTask(b, c.Task).Workflow.Requirements, WorkDependency{From: "prerequisite", To: out.WorkUnit, Kind: RequiresSuccess}) {
 		t.Fatal("real prerequisite disappeared")
 	}
 	next, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "must-not-bypass-prerequisite"})
@@ -82,20 +82,27 @@ func TestTaskCompletionRestartPreservesGenuinePrerequisite(t *testing.T) {
 
 func TestTaskCompletionRestartKeepsIndependentActiveSibling(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t, func(b *GoalBundle) {
-		b.Tasks[0].Graph.Nodes = append(b.Tasks[0].Graph.Nodes, Node{ID: "sibling", Key: "zz-sibling", ExecutorKey: "opaque", Policy: &RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}, Outcomes: []string{"ok"}})
-		b.Tasks[0].Graph.Edges = append(b.Tasks[0].Graph.Edges, Edge{From: "sibling", To: NodeID(DevelopmentGate), Kind: RequiresSuccess})
+		b.Tasks[0].Workflow.Units = append(b.Tasks[0].Workflow.Units, WorkUnit{ID: "sibling", Key: "zz-sibling", ExecutorKey: "opaque", Policy: &RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}, Outcomes: []string{"ok"}})
+		b.Tasks[0].Workflow.Requirements = append(b.Tasks[0].Workflow.Requirements, WorkDependency{From: "sibling", To: WorkID(DevelopmentGate), Kind: RequiresSuccess})
 	})
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "active-sibling"})
-	if err != nil || claim.Request == nil || claim.Request.Node != "sibling" {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != "sibling" {
 		t.Fatal(claim, err)
 	}
 	out, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var state NodeState
-	if err = r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id='sibling'`, c.Project, out.Revision.ID, out.Revision.Revision).Scan(&state); err != nil || state != NodeRunning {
+	if out.WorkflowRun != claim.Request.WorkflowRun || out.WorkUnit == c.SourceWork {
+		t.Fatal("recovery changed retained sibling workflow or reused source identity", out)
+	}
+	var state WorkState
+	if err = r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id='sibling'`, c.Project, claim.Request.WorkflowRun).Scan(&state); err != nil || state != WorkRunning {
 		t.Fatal("independent sibling changed", state, err)
+	}
+	unit, err := r.RegisterWorkUnit(t.Context(), RegisterWorkUnitCommand{Project: c.Project, CommandID: "retained-sibling-progress", RunID: claim.Request.RunID, Epoch: claim.Request.Epoch, ClaimToken: claim.Request.ClaimToken, Unit: WorkUnit{ID: "sibling/progress", WorkflowRun: claim.Request.WorkflowRun, Parent: claim.Request.WorkUnit, Meaning: "retained sibling progress"}})
+	if err != nil || unit.Parent != claim.Request.WorkUnit {
+		t.Fatal("retained sibling lost exact work authority", unit, err)
 	}
 	result := successResult(*claim.Request)
 	result.CommandID, result.ResultID = "sibling-completed", "sibling-completed"
@@ -152,7 +159,7 @@ func ownerVerifiedNoSendCompletionFixture(t *testing.T) (Root, TaskCompletionRec
 	var raw []byte
 	var epoch int64
 	var claim, runState string
-	if err := r.store.db.QueryRow(`SELECT result,epoch,claim_token,state FROM flow_runs WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&raw, &epoch, &claim, &runState); err != nil {
+	if err := r.store.db.QueryRow(`SELECT result,epoch,claim_token,state FROM flow_execution_records WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&raw, &epoch, &claim, &runState); err != nil {
 		t.Fatal(err)
 	}
 	var original SettleCommand
@@ -164,7 +171,8 @@ func ownerVerifiedNoSendCompletionFixture(t *testing.T) (Root, TaskCompletionRec
 		t.Fatal("invalid no-send fixture", runState, original.RunID, c.SourceRun)
 	}
 	raw, _ = json.Marshal(original)
-	if _, err := r.store.db.Exec(`UPDATE flow_runs SET result=? WHERE project=? AND id=?`, raw, c.Project, c.SourceRun); err != nil {
+	allowNativeObservationCorruption(t, r)
+	if _, err := r.store.db.Exec(`UPDATE flow_execution_observations SET result=? WHERE project=? AND run_id=?`, raw, c.Project, c.SourceRun); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.store.db.Exec(`INSERT INTO flow_claims VALUES(?,?,?,?,'quarantined',1,'2026-01-01T00:00:00Z')`, c.Project, c.SourceRun, epoch, claim); err != nil {
@@ -192,7 +200,7 @@ func assertOwnerVerifiedNoSendRecovery(t *testing.T, r Root, c TaskCompletionRec
 (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?),
 (SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?),
 (SELECT count(*) FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Kind')='task_completion_no_send')
-FROM flow_runs WHERE project=? AND id=?`, c.Project, c.SourceRun, c.Project, c.SourceRun, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&raw, &claims, &resources, &settlements); err != nil || json.Unmarshal(raw, &result) != nil {
+FROM flow_execution_records WHERE project=? AND id=?`, c.Project, c.SourceRun, c.Project, c.SourceRun, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&raw, &claims, &resources, &settlements); err != nil || json.Unmarshal(raw, &result) != nil {
 		t.Fatal(err)
 	}
 	if result.Class != "effect_unknown" || result.EffectState != "unknown" || claims != 0 || resources != 0 || settlements != 1 || out.SourceRun != c.SourceRun {

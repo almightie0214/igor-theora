@@ -10,12 +10,12 @@ const (
 )
 
 type FixLineage struct {
-	Project, Goal, Task  string
-	SourceRun            string
-	PreviousRun          string // Studio implementation/Fix Run, never the Reviewer Run.
-	PreviousNodeRun      string // Source model NodeRun that authored the implementation.
-	FinalizationNodeRun  string // Flow producer of the accepted implementation Artifact.
-	ImplementationDigest [32]byte
+	Project, Goal, Task   string
+	SourceRun             string
+	PreviousRun           string // Studio implementation/Fix Run, never the Reviewer Run.
+	PreviousExecution     string // Source model execution that authored the implementation.
+	FinalizationExecution string // Flow producer of the accepted implementation Artifact.
+	ImplementationDigest  [32]byte
 }
 
 // FixAssignmentConflict identifies the common Investigation that authorized a
@@ -85,12 +85,12 @@ func NewConflictFixAssignment(source FixAssignmentConflict, lineage FixLineage, 
 }
 
 func validFixLineage(l FixLineage) bool {
-	for _, id := range []string{l.Project, l.Goal, l.Task, l.SourceRun, l.PreviousRun, l.PreviousNodeRun, l.FinalizationNodeRun} {
+	for _, id := range []string{l.Project, l.Goal, l.Task, l.SourceRun, l.PreviousRun, l.PreviousExecution, l.FinalizationExecution} {
 		if blank(id) {
 			return false
 		}
 	}
-	return l.SourceRun != l.PreviousNodeRun && l.SourceRun != l.PreviousRun && l.ImplementationDigest != [32]byte{}
+	return l.SourceRun != l.PreviousExecution && l.SourceRun != l.PreviousRun && l.ImplementationDigest != [32]byte{}
 }
 
 // DecodeFixAssignment verifies stored payloads using the same strict JSON rules

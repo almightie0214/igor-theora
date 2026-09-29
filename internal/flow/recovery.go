@@ -21,7 +21,7 @@ func (r Root) Recover(ctx context.Context) error {
 
 func validateRecoverableRuns(ctx context.Context, tx *sql.Tx) error {
 	var invalid int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_runs r WHERE r.state='running' AND (
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_records r WHERE r.state='running' AND (
  NOT EXISTS(SELECT 1 FROM flow_claims s WHERE s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active') OR
  NOT EXISTS(SELECT 1 FROM flow_events e WHERE e.project=r.project AND e.run_id=r.id AND json_extract(e.evidence,'$.Request.RunID')=r.id))`).Scan(&invalid)
 	if err != nil {

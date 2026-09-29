@@ -29,7 +29,7 @@ type WorkAgentRegistry struct {
 
 type WorkAgentSelection struct {
 	Goal       GoalID
-	Node       NodeID
+	WorkUnit   WorkID
 	WorkDigest [32]byte
 	WorkAgent
 	ProfileDigest [32]byte
@@ -45,8 +45,8 @@ type WorkAgentJudge func(context.Context, WorkRequirement, []WorkAgentCandidate)
 const workAgentSchema = `
 CREATE TABLE IF NOT EXISTS flow_work_agents (
  project TEXT NOT NULL, goal TEXT NOT NULL, task TEXT NOT NULL,
- graph_id TEXT NOT NULL, node_id TEXT NOT NULL, agent TEXT NOT NULL, role TEXT NOT NULL,
- source_run TEXT NOT NULL, PRIMARY KEY(project,graph_id,node_id)
+ graph_id TEXT NOT NULL, work_unit TEXT NOT NULL, agent TEXT NOT NULL, role TEXT NOT NULL,
+ source_run TEXT NOT NULL, PRIMARY KEY(project,graph_id,work_unit)
 );
 CREATE TRIGGER IF NOT EXISTS flow_work_agents_no_update BEFORE UPDATE ON flow_work_agents
 BEGIN SELECT RAISE(ABORT,'immutable work Agent'); END;
@@ -54,7 +54,7 @@ CREATE TRIGGER IF NOT EXISTS flow_work_agents_no_delete BEFORE DELETE ON flow_wo
 BEGIN SELECT RAISE(ABORT,'immutable work Agent'); END;
 CREATE TABLE IF NOT EXISTS flow_run_agents (
  project TEXT NOT NULL, run_id TEXT NOT NULL, goal TEXT NOT NULL, task TEXT NOT NULL,
- graph_id TEXT NOT NULL, node_id TEXT NOT NULL, agent TEXT NOT NULL, role TEXT NOT NULL,
+ graph_id TEXT NOT NULL, work_unit TEXT NOT NULL, agent TEXT NOT NULL, role TEXT NOT NULL,
  crew_revision INTEGER NOT NULL CHECK(crew_revision>0),
  crew_digest BLOB NOT NULL CHECK(length(crew_digest)=32),
  profile_digest BLOB NOT NULL CHECK(length(profile_digest)=32),
@@ -99,7 +99,7 @@ func (r Root) planProjectWorkAgents(ctx context.Context, project ProjectKey, reg
 			}
 			return WorkAgentPlan{}, err
 		}
-		plan.Selections = append(plan.Selections, WorkAgentSelection{Goal: item.Request.Goal, Node: item.Request.Node, WorkDigest: item.Digest, WorkAgent: candidate.WorkAgent, ProfileDigest: workAgentProfileDigest(candidate)})
+		plan.Selections = append(plan.Selections, WorkAgentSelection{Goal: item.Request.Goal, WorkUnit: item.Request.WorkUnit, WorkDigest: item.Digest, WorkAgent: candidate.WorkAgent, ProfileDigest: workAgentProfileDigest(candidate)})
 	}
 	return plan, nil
 }
@@ -225,12 +225,12 @@ func recordNodeWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, se
 	var goal GoalID
 	var task TaskID
 	var assigned WorkAgent
-	err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &assigned.Agent, &assigned.Role)
+	err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND work_unit=?`, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&goal, &task, &assigned.Agent, &assigned.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := independentWorkAgent(ctx, tx, q, selected); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_agents VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, selected.Agent, selected.Role, q.RunID)
+		_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_agents VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.Goal, q.Task, q.WorkflowRun, q.WorkUnit, selected.Agent, selected.Role, q.RunID)
 	} else if err == nil && (goal != q.Goal || task != q.Task || assigned.Role != selected.Role) {
 		return ErrInvalidResult
 	}
@@ -253,7 +253,7 @@ func recordRunWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, reg
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_run_agents VALUES(?,?,?,?,?,?,?,?,?,?,?)`, q.Project, q.RunID, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, selection.Agent, selection.Role, registry.Revision, registry.Digest[:], selection.ProfileDigest[:])
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_run_agents VALUES(?,?,?,?,?,?,?,?,?,?,?)`, q.Project, q.RunID, q.Goal, q.Task, q.WorkflowRun, q.WorkUnit, selection.Agent, selection.Role, registry.Revision, registry.Digest[:], selection.ProfileDigest[:])
 	return err
 }
 
@@ -296,7 +296,7 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		}
 		var goal GoalID
 		var task TaskID
-		err = tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &out.Agent, &out.Role)
+		err = tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND work_unit=?`, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&goal, &task, &out.Agent, &out.Role)
 		if err == nil {
 			if goal != q.Goal || task != q.Task || out.Role != proposed.Role {
 				return ErrInvalidResult
@@ -309,7 +309,7 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		if err := independentWorkAgent(ctx, tx, q, proposed); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_agents VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, proposed.Agent, proposed.Role, q.RunID)
+		_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_agents VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.Goal, q.Task, q.WorkflowRun, q.WorkUnit, proposed.Agent, proposed.Role, q.RunID)
 		out = proposed
 		return err
 	})

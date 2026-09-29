@@ -30,7 +30,7 @@ func saveInvocationSelectionTx(ctx context.Context, tx *sql.Tx, c SelectionComma
 		return err
 	}
 	b := selected.Binding
-	claim := originExecutionClaim(admission.Origin.NodeRun)
+	claim := originExecutionClaim(admission.Origin.WorkExecution)
 	if c.Claim != nil {
 		claim = *c.Claim
 	}

@@ -17,7 +17,7 @@ func conflictReleaseCommand(t *testing.T, r Root) SettleIntegrationReservationCo
 		t.Fatal(ns, err)
 	}
 	n := ns[0]
-	return SettleIntegrationReservationCommand{Project: n.Project, CommandID: "release", Reservation: n.Reservation, ExpectedRevision: n.Revision, SourceRun: n.RunID}
+	return SettleIntegrationReservationCommand{Project: n.Project, CommandID: "release", Reservation: n.Reservation, ExpectedWorkflowRun: n.WorkflowRun, SourceRun: n.RunID}
 }
 
 func TestIntegrationReleaseUnknownScopeAndRollback(t *testing.T) {
@@ -50,11 +50,11 @@ func TestIntegrationReleaseUnknownScopeAndRollback(t *testing.T) {
 				t.Fatal(count, err)
 			}
 			integrationReady(t, r, "sibling", "repo:refs/heads/main", 0)
-			next, err := r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "sibling", Resources: map[NodeID]ExecutionResources{NodeID(DevelopmentPrepare): {EffectKeys: []string{"private-checkout"}}}})
+			next, err := r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "sibling", Resources: map[WorkID]ExecutionResources{WorkID(DevelopmentPrepare): {EffectKeys: []string{"private-checkout"}}}})
 			if err != nil || next.Request != nil {
 				t.Fatal("unknown resource reused", next, err)
 			}
-			next, err = r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "independent", Resources: map[NodeID]ExecutionResources{NodeID(DevelopmentPrepare): {EffectKeys: []string{"independent"}}}})
+			next, err = r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "independent", Resources: map[WorkID]ExecutionResources{WorkID(DevelopmentPrepare): {EffectKeys: []string{"independent"}}}})
 			if err != nil || (next.Request != nil) != want {
 				t.Fatal(next, err)
 			}
@@ -137,7 +137,7 @@ func TestConflictWaitAllowsSameTargetSiblingPrepareAndReview(t *testing.T) {
 		t.Fatal("conflicted task was completed by sibling progress", parked, err)
 	}
 	publish, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling-publish"})
-	if err != nil || publish.Request == nil || publish.Request.Node != NodeID(DevelopmentPublish) || publish.Request.Integration == nil || !publish.Request.Integration.Reserved {
+	if err != nil || publish.Request == nil || publish.Request.WorkUnit != WorkID(DevelopmentPublish) || publish.Request.Integration == nil || !publish.Request.Integration.Reserved {
 		t.Fatal("sibling publication was not serialized by the target reservation", publish, err)
 	}
 }
@@ -145,7 +145,7 @@ func TestConflictWaitAllowsSameTargetSiblingPrepareAndReview(t *testing.T) {
 func settleConflictWaitSiblingStage(t *testing.T, ctx context.Context, r Root, b GoalBundle, binding ReviewBinding, stage DevelopmentStage, outcome DevelopmentOutcome, prepareRun string) string {
 	t.Helper()
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling-" + string(stage)})
-	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(stage) {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(stage) {
 		t.Fatalf("sibling %s: %+v %v", stage, claim, err)
 	}
 	result := developmentStageResult(*claim.Request, stage, outcome, "sibling-result-"+string(stage))
@@ -172,7 +172,7 @@ func populateConflictWaitSiblingEvidence(result *SettleCommand, request Executio
 		result.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
 		result.ReviewIntegration = &IntegrationCandidateEvidence{
 			Binding:                 binding,
-			IntegrationGitTargetKey: b.Tasks[0].Graph.Development.IntegrationGitTargetKey,
+			IntegrationGitTargetKey: b.Tasks[0].Workflow.Development.IntegrationGitTargetKey,
 			IntegrationBranchRef:    "refs/heads/main",
 			ImplementationCommit:    strings.Repeat("d", 40),
 			PrepareRun:              prepareRun,

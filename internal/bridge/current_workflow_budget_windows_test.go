@@ -23,7 +23,7 @@ func assertCurrentWorkflowBudgetAfterPublication(t *testing.T, rt *bridgeRuntime
 	target := flow.ExecutionTarget{Kind: flow.TargetTask, Project: publication.Project, Goal: publication.Goal, Task: publication.Task}
 	item := findExecutionControlTarget(t, projection, target)
 	var admissions int
-	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_runs WHERE project=? AND node_run=?`, publication.Project, item.Current.Run).Scan(&admissions); err != nil || admissions != 0 {
+	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_runs WHERE project=? AND work_execution=?`, publication.Project, item.Current.Run).Scan(&admissions); err != nil || admissions != 0 {
 		t.Fatal("current stage should be deterministic publication, without a Studio admission", admissions, err)
 	}
 	if item.Shape.Lifecycle != flow.TaskCompleted || item.Budget == nil || item.Usage.State != "confirmed" || item.BudgetReference == "" {
@@ -49,8 +49,11 @@ func assertWorkflowBudgetDetail(t *testing.T, api *LocalAPI, token string, proje
 
 func assertCurrentBudgetHistoryIndependent(t *testing.T, rt *bridgeRuntime, api *LocalAPI, token string, projection ExecutionControlProjection) {
 	t.Helper()
+	if _, err := rt.database.Exec(`DROP TRIGGER flow_execution_observations_no_update`); err != nil {
+		t.Fatal(err)
+	}
 	large := strings.Repeat("not-json", 128*1024)
-	for _, query := range []string{`UPDATE flow_runs SET result=?`, `UPDATE studio_loops SET result=?`, `UPDATE studio_budget_accounts SET summary=?`} {
+	for _, query := range []string{`UPDATE flow_execution_observations SET result=?`, `UPDATE studio_loops SET result=?`, `UPDATE studio_budget_accounts SET summary=?`} {
 		if _, err := rt.database.Exec(query, large); err != nil {
 			t.Fatal(err)
 		}

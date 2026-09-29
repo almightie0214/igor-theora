@@ -216,7 +216,7 @@ func admitSourceTools(t *testing.T, s *Store, project string, tools []string) Ru
 			t.Fatal(err)
 		}
 		c.Lane = lane
-		c.Origin.NodeRun.Project = project
+		c.Origin.WorkExecution.Project = project
 	}
 	var material map[string]any
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {

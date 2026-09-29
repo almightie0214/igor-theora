@@ -23,7 +23,7 @@ func TestIsolatedFixContextDoesNotExposePredecessorBudgetCheckpoint(t *testing.T
 		t.Fatal("accounting evidence mutated")
 	}
 	a, err := fixAssignment(c.Request)
-	if err != nil || a.Conflict == nil || len(a.Review) != 0 || m.Admission.Review != nil || m.Admission.Lane == old.Admission.Lane || len(m.Admission.Origin.NodeRun.Checkpoint) != 0 {
+	if err != nil || a.Conflict == nil || len(a.Review) != 0 || m.Admission.Review != nil || m.Admission.Lane == old.Admission.Lane || len(m.Admission.Origin.WorkExecution.Checkpoint) != 0 {
 		t.Fatal("isolated conflict Fix exposed predecessor Review/Lane/context", a, m.Admission, err)
 	}
 }

@@ -72,7 +72,7 @@ func assertExcludedFailureQueries(t *testing.T, q ExecutionRequest, runtime Runt
 		t.Fatalf("Goal lifecycle: runtime=%s execution=%s progress=%+v", runtime.Goal, execution.Runtime.Goal, progress.Goals)
 	}
 	for _, observed := range []RuntimeQuery{runtime, execution.Runtime} {
-		if observed.Tasks["b"] != TaskPending || observed.Snapshot.Nodes["b"].State != NodePending {
+		if observed.Tasks["b"] != TaskPending || observed.Snapshot.Units["b"].State != WorkPending {
 			t.Fatal("query changed excluded lifecycle")
 		}
 	}
@@ -87,19 +87,19 @@ func assertExcludedFailureQueries(t *testing.T, q ExecutionRequest, runtime Runt
 func assertExcludedFailureAggregate(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
 	var task TaskState
-	var node NodeState
+	var node WorkState
 	var goal GoalState
 	if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE project=? AND id=?", q.Project, q.Task).Scan(&task); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE project=? AND id='b'", q.Project).Scan(&node); err != nil {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE project=? AND id='b'", q.Project).Scan(&node); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.store.db.QueryRow("SELECT state FROM flow_goals WHERE project=? AND id=?", q.Project, q.Goal).Scan(&goal); err != nil {
 		t.Fatal(err)
 	}
-	if task != TaskFailed || node != NodePending || goal != GoalParked {
-		t.Fatalf("Task=%s excluded Node=%s Goal=%s", task, node, goal)
+	if task != TaskFailed || node != WorkPending || goal != GoalParked {
+		t.Fatalf("Task=%s excluded WorkUnit=%s Goal=%s", task, node, goal)
 	}
 	var raw []byte
 	if err := r.store.db.QueryRow("SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND run_id=? AND command_id IS NULL", q.Project, q.Goal, q.RunID).Scan(&raw); err != nil {

@@ -261,26 +261,20 @@ func candidateIDs(candidates []studio.RunLogCandidate) map[studio.AgentRunID]boo
 }
 
 func reconcileRunLogCandidates(receipt flow.TaskLineageReceipt, candidates []studio.RunLogCandidate) ([]studio.RunLogCandidate, []localRunLogIssue) {
-	allowed := make(map[string]flow.TaskLineageNodeRun, len(receipt.AllowedNodeRuns))
-	for _, run := range receipt.AllowedNodeRuns {
+	allowed := make(map[string]flow.TaskLineageExecution, len(receipt.AllowedExecutions))
+	for _, run := range receipt.AllowedExecutions {
 		allowed[run.Run] = run
 	}
 	out := make([]studio.RunLogCandidate, 0, len(candidates))
 	issues := []localRunLogIssue{}
 	for _, candidate := range candidates {
 		manifest := candidate.Manifest
-		run, ok := allowed[manifest.NodeRun]
+		run, ok := allowed[manifest.Execution]
 		if !ok {
 			continue
 		}
-		if manifest.Lane.Room.Project != string(receipt.Project) || manifest.Goal != string(receipt.Goal) || manifest.Task != string(receipt.Task) || manifest.Node != string(run.Node) {
+		if manifest.Lane.Room.Project != string(receipt.Project) || manifest.Goal != string(receipt.Goal) || manifest.Task != string(receipt.Task) || manifest.WorkUnit != string(run.WorkUnit) || candidate.WorkflowRun != run.WorkflowRun {
 			issues = appendRunLogIssues(issues, localRunLogIssue{"studio", "manifest_identity_mismatch", manifest.ID})
-			continue
-		}
-		if candidate.GraphID == "" && candidate.GraphRevision == 0 {
-			issues = appendRunLogIssues(issues, localRunLogIssue{"studio", "execution_graph_missing", manifest.ID})
-		} else if candidate.GraphID != string(run.Graph.ID) || candidate.GraphRevision != run.Graph.Revision {
-			issues = appendRunLogIssues(issues, localRunLogIssue{"studio", "execution_graph_mismatch", manifest.ID})
 			continue
 		}
 		out = append(out, candidate)

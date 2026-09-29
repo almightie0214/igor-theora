@@ -9,8 +9,8 @@ import (
 
 // A retry of the same review retains only that reviewer's session. An exact
 // candidate/packet change requires new review work and never imports this Lane.
-func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c AdmissionCommand) (RunManifest, error) {
-	if request.SessionSourceRun == "" {
+func (s *Store) continueReviewer(ctx context.Context, request WorkExecutionRequest, c AdmissionCommand) (RunManifest, error) {
+	if request.ContextSourceRun == "" {
 		return s.Admit(ctx, c)
 	}
 	previous, err := s.WorkSession(ctx, request)
@@ -38,12 +38,7 @@ func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c 
 	if result.Run == "" {
 		c.Budget.PreviousRun = previous.Admission.Budget.PreviousRun
 	}
-	q := c.Origin.NodeRun
-	q.ContinuationRun, q.ReplacedRuns = request.ContinuationRun, request.ReplacedRuns
-	q.Checkpoint, _ = json.Marshal(result.Progress)
-	if result.Budget != nil {
-		q.RemainingWork = result.Budget.RemainingWork
-	}
+
 	if err = s.recoverWorkLane(ctx, &c, previous); err != nil {
 		return RunManifest{}, err
 	}
@@ -52,7 +47,7 @@ func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c 
 
 func (s *Store) reviewerWorkLane(ctx context.Context, c ReviewerCommand) (LaneRef, error) {
 	q := c.Request
-	if q.SessionSourceRun != "" {
+	if q.ContextSourceRun != "" {
 		return LaneRef{}, nil
 	}
 	key := sha256.Sum256([]byte(q.Project + "\x00" + q.RunID))

@@ -188,7 +188,7 @@ func TestProjectWorkAgentCrewPublishRaceIsAtomic(t *testing.T) {
 	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_run_agents WHERE project=?`, command.Project).Scan(&assignments); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_runs WHERE project=? AND node_id=?`, command.Project, work.Request.Node).Scan(&runs); err != nil {
+	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?`, command.Project, work.Request.WorkUnit).Scan(&runs); err != nil {
 		t.Fatal(err)
 	}
 	if claimErr == nil {
@@ -280,7 +280,7 @@ func startDevelopmentReviewWork(t *testing.T) (Root, WorkRequirement) {
 	}
 	result := successResult(*seed.Request)
 	result.Outputs = nil
-	for _, port := range b.Tasks[0].Graph.Nodes[0].Outputs {
+	for _, port := range b.Tasks[0].Workflow.Units[0].Outputs {
 		payload := reviewFixturePayload(port.Name)
 		if port.Name == "gate" {
 			payload = reviewFixtureGatePayload("pass")

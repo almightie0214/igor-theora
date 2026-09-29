@@ -10,7 +10,7 @@ import (
 // ReadFixAssignment authenticates the active Fix claim and its sealed assignment
 // against its exact source, branch round and implementation input. Review-backed
 // and common-Investigation-backed assignments share this boundary; neither may be
-// synthesized from Node metadata at Studio/Bridge admission time.
+// synthesized from WorkUnit metadata at Studio/Bridge admission time.
 func (r Root) ReadFixAssignment(ctx context.Context, q ExecutionRequest) (FixAssignment, error) {
 	material, err := r.ReadClaimMaterial(ctx, q)
 	if err != nil {
@@ -20,7 +20,7 @@ func (r Root) ReadFixAssignment(ctx context.Context, q ExecutionRequest) (FixAss
 	if err != nil {
 		return a, err
 	}
-	if a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.FinalizationNodeRun != material.Inputs["implementation"].Binding.ProducerRun || a.Lineage.ImplementationDigest != material.Inputs["implementation"].Digest {
+	if a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.FinalizationExecution != material.Inputs["implementation"].Binding.ProducerRun || a.Lineage.ImplementationDigest != material.Inputs["implementation"].Digest {
 		return FixAssignment{}, ErrInvalidResult
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error { return authenticateFixAssignment(ctx, tx, q, material, a) })
@@ -38,7 +38,7 @@ func authenticateFixAssignment(ctx context.Context, tx *sql.Tx, q ExecutionReque
 	if err != nil {
 		return err
 	}
-	binding, ok := developmentBinding(g, q.Node)
+	binding, ok := developmentBinding(g, q.WorkUnit)
 	if !ok || binding.Stage != DevelopmentFix || binding.Round != a.Round {
 		return ErrInvalidResult
 	}
@@ -48,25 +48,17 @@ func authenticateFixAssignment(ctx context.Context, tx *sql.Tx, q ExecutionReque
 	return authenticateReviewOrGateFix(ctx, tx, q, g, binding, material, a)
 }
 
-func readFixGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (ExecutionGraph, error) {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT definition FROM flow_graphs WHERE project=? AND id=? AND revision=? AND task_id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Task).Scan(&raw); err != nil {
-		return ExecutionGraph{}, err
-	}
-	var g ExecutionGraph
-	if json.Unmarshal(raw, &g) != nil {
-		return ExecutionGraph{}, ErrInvalidResult
-	}
-	return g, nil
+func readFixGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (WorkflowSpecification, error) {
+	return readWorkflowSpecification(ctx, tx, q.Project, q.WorkflowRun)
 }
 
-func authenticateReviewOrGateFix(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, binding DevelopmentNodeBinding, material ClaimMaterial, a FixAssignment) error {
+func authenticateReviewOrGateFix(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, binding DevelopmentWorkBinding, material ClaimMaterial, a FixAssignment) error {
 	if a.Review == nil && a.Gate == nil {
 		return ErrInvalidResult
 	}
-	var source NodeID
+	var source WorkID
 	var raw, inputs []byte
-	if err := tx.QueryRowContext(ctx, `SELECT node_id,result,fixed_inputs FROM flow_runs WHERE project=? AND id=? AND graph_id=? AND state='succeeded'`, q.Project, a.Lineage.SourceRun, q.ExecutionGraph.ID).Scan(&source, &raw, &inputs); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT work_unit,result,fixed_inputs FROM flow_execution_records WHERE project=? AND id=? AND workflow_id=? AND state='succeeded'`, q.Project, a.Lineage.SourceRun, q.WorkflowRun).Scan(&source, &raw, &inputs); err != nil {
 		return err
 	}
 	prior, ok := developmentBinding(g, source)
@@ -84,7 +76,7 @@ func authenticateReviewOrGateFix(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	return matchFixSource(raw, inputs, implementation, *a.Review)
 }
 
-func authenticateConflictFixSource(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, binding DevelopmentNodeBinding, material ClaimMaterial, a FixAssignment) error {
+func authenticateConflictFixSource(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, binding DevelopmentWorkBinding, material ClaimMaterial, a FixAssignment) error {
 	source := a.Conflict
 	if source == nil || a.Review != nil || a.Gate != nil {
 		return ErrInvalidResult
@@ -108,10 +100,10 @@ func authenticateConflictFixSource(ctx context.Context, tx *sql.Tx, q ExecutionR
 	return authenticateConflictInvestigationDecision(ctx, tx, q, g, triage.Conflict.Analysis, source)
 }
 
-func conflictFixProducerInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, run string) (NodeID, map[string]ArtifactBinding, error) {
-	var producer NodeID
+func conflictFixProducerInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, run string) (WorkID, map[string]ArtifactBinding, error) {
+	var producer WorkID
 	var fixedRaw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT node_id,fixed_inputs FROM flow_runs WHERE project=? AND id=? AND graph_id=? AND state='succeeded'`, q.Project, run, q.ExecutionGraph.ID).Scan(&producer, &fixedRaw); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT work_unit,fixed_inputs FROM flow_execution_records WHERE project=? AND id=? AND workflow_id=? AND state='succeeded'`, q.Project, run, q.WorkflowRun).Scan(&producer, &fixedRaw); err != nil {
 		return "", nil, err
 	}
 	var fixed map[string]ArtifactBinding
@@ -121,13 +113,13 @@ func conflictFixProducerInputs(ctx context.Context, tx *sql.Tx, q ExecutionReque
 	return producer, fixed, nil
 }
 
-func authenticateConflictFixProducer(ctx context.Context, tx *sql.Tx, q ExecutionRequest, producer NodeID, run string) error {
-	var state NodeState
+func authenticateConflictFixProducer(ctx context.Context, tx *sql.Tx, q ExecutionRequest, producer WorkID, run string) error {
+	var state WorkState
 	var accepted string
-	if err := tx.QueryRowContext(ctx, `SELECT state,COALESCE(accepted_run_id,'') FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, producer).Scan(&state, &accepted); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT state,COALESCE(accepted_run_id,'') FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, q.Project, q.WorkflowRun, producer).Scan(&state, &accepted); err != nil {
 		return err
 	}
-	if state != NodeSucceeded || accepted != run {
+	if state != WorkSucceeded || accepted != run {
 		return ErrInvalidResult
 	}
 	return nil
@@ -145,13 +137,13 @@ func authenticateConflictFixInputs(ctx context.Context, tx *sql.Tx, project Proj
 	if err != nil || proposal.Digest != source.ProposalDigest {
 		return ErrInvalidResult
 	}
-	if implementation.Binding.ProducerRun != a.Lineage.FinalizationNodeRun || implementation.Digest != a.Lineage.ImplementationDigest {
+	if implementation.Binding.ProducerRun != a.Lineage.FinalizationExecution || implementation.Digest != a.Lineage.ImplementationDigest {
 		return ErrInvalidResult
 	}
 	return nil
 }
 
-func authenticateConflictInvestigationDecision(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, analysis NodeID, source *FixAssignmentConflict) error {
+func authenticateConflictInvestigationDecision(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, analysis WorkID, source *FixAssignmentConflict) error {
 	definition := conflictInvestigationMaterial(g, analysis)
 	if definition == nil || definition.Source.Conflict == nil || definition.Source.Run != source.Source || definition.Source.Incident != source.Incident || definition.Source.Conflict.Identity != source.Notification {
 		return ErrInvalidResult
@@ -170,22 +162,22 @@ func authenticateConflictInvestigationDecision(ctx context.Context, tx *sql.Tx, 
 	return authenticateStoredConflict(ctx, tx, q.Project, source.Notification, evidence)
 }
 
-func conflictInvestigationMaterial(g ExecutionGraph, analysis NodeID) *InvestigationMaterial {
-	for i := range g.Nodes {
-		if g.Nodes[i].ID == analysis {
-			return g.Nodes[i].Investigation
+func conflictInvestigationMaterial(g WorkflowSpecification, analysis WorkID) *InvestigationMaterial {
+	for i := range g.Units {
+		if g.Units[i].ID == analysis {
+			return g.Units[i].Investigation
 		}
 	}
 	return nil
 }
 
-func authenticatedConflictAnalysisRun(ctx context.Context, tx *sql.Tx, q ExecutionRequest, analysis NodeID, expected string) (string, error) {
-	var state NodeState
+func authenticatedConflictAnalysisRun(ctx context.Context, tx *sql.Tx, q ExecutionRequest, analysis WorkID, expected string) (string, error) {
+	var state WorkState
 	var accepted string
-	if err := tx.QueryRowContext(ctx, `SELECT state,COALESCE(accepted_run_id,'') FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, analysis).Scan(&state, &accepted); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT state,COALESCE(accepted_run_id,'') FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, q.Project, q.WorkflowRun, analysis).Scan(&state, &accepted); err != nil {
 		return "", err
 	}
-	if state != NodeSucceeded || accepted != expected {
+	if state != WorkSucceeded || accepted != expected {
 		return "", ErrInvalidResult
 	}
 	return accepted, nil

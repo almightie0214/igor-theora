@@ -2,9 +2,9 @@ package flow
 
 import "fmt"
 
-func validateExecutionEdges(edges []Edge, nodes map[NodeID]Node, path string) error {
-	seen := make(map[Edge]bool)
-	outcomes := make(map[[2]NodeID]string)
+func validateExecutionEdges(edges []WorkDependency, nodes map[WorkID]WorkUnit, path string) error {
+	seen := make(map[WorkDependency]bool)
+	outcomes := make(map[[2]WorkID]string)
 	for i, e := range edges {
 		p := fmt.Sprintf("%s[%d]", path, i)
 		source, ok := nodes[e.From]
@@ -26,7 +26,7 @@ func validateExecutionEdges(edges []Edge, nodes map[NodeID]Node, path string) er
 			return err
 		}
 		if e.Kind == OnOutcome {
-			pair := [2]NodeID{e.From, e.To}
+			pair := [2]WorkID{e.From, e.To}
 			if previous, ok := outcomes[pair]; ok && previous != e.Outcome {
 				return invalid(InvalidOutcome, p, "contradictory AND outcomes")
 			}
@@ -36,7 +36,7 @@ func validateExecutionEdges(edges []Edge, nodes map[NodeID]Node, path string) er
 	return nil
 }
 
-func validateEdgeContract(e Edge, source, target Node, path string) error {
+func validateEdgeContract(e WorkDependency, source, target WorkUnit, path string) error {
 	switch e.Kind {
 	case RequiresSuccess, RequiresTerminal, OrdersAfter:
 		if e.Outcome != "" || e.Input != "" || e.Output != "" {
@@ -60,7 +60,7 @@ func validateEdgeContract(e Edge, source, target Node, path string) error {
 	return nil
 }
 
-func declaresOutcome(n Node, label string) bool {
+func declaresOutcome(n WorkUnit, label string) bool {
 	for _, outcome := range n.Outcomes {
 		if outcome == label {
 			return true
@@ -78,7 +78,7 @@ func portNamed(ports []Port, name string) (Port, bool) {
 	return Port{}, false
 }
 
-func validatePortBinding(e Edge, source, target Node, path string) error {
+func validatePortBinding(e WorkDependency, source, target WorkUnit, path string) error {
 	output, ok := portNamed(source.Outputs, e.Output)
 	if !ok {
 		return invalid(InvalidPort, path, "unknown source output")
@@ -93,18 +93,18 @@ func validatePortBinding(e Edge, source, target Node, path string) error {
 	return nil
 }
 
-func validateBindings(g ExecutionGraph, path string) error {
+func validateBindings(g WorkflowSpecification, path string) error {
 	type binding struct {
-		node NodeID
+		node WorkID
 		port string
 	}
 	counts := make(map[binding]int)
-	for _, e := range g.Edges {
+	for _, e := range g.Requirements {
 		if e.Kind == Consumes {
 			counts[binding{e.To, e.Input}]++
 		}
 	}
-	for _, n := range g.Nodes {
+	for _, n := range g.Units {
 		for _, p := range n.Inputs {
 			if counts[binding{n.ID, p.Name}] != 1 {
 				return invalid(InvalidPort, path, "each input needs exactly one producer binding")

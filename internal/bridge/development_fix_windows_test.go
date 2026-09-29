@@ -93,7 +93,7 @@ func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior
 	implementation := material.Inputs["implementation"].Binding
 	// The operator-confirmed producer supplies classification; the Reviewer does
 	// not grant its own write authority or fabricate assignment lineage.
-	assignment, err := flow.NewFixAssignment(verdict, flow.FixLineage{Project: "project", Goal: "goal", Task: "task", SourceRun: material.Inputs["review"].Binding.ProducerRun, PreviousRun: string(prior.ID), PreviousNodeRun: prior.Admission.Origin.NodeRun.RunID, FinalizationNodeRun: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
+	assignment, err := flow.NewFixAssignment(verdict, flow.FixLineage{Project: "project", Goal: "goal", Task: "task", SourceRun: material.Inputs["review"].Binding.ProducerRun, PreviousRun: string(prior.ID), PreviousExecution: prior.Admission.Origin.WorkExecution.RunID, FinalizationExecution: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,14 +108,14 @@ func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior
 }
 
 func addDevelopmentTriage(b *flow.GoalBundle) {
-	g := &b.Tasks[0].Graph
-	g.Nodes = append(g.Nodes, flow.Node{ID: "triage", Key: "triage", ExecutorKey: "operator-triage", Policy: g.Nodes[0].Policy, Outcomes: []string{"done"}, Inputs: []flow.Port{{Name: "review", Type: "flow.development.review_result"}, {Name: "implementation", Type: "flow.development.implementation"}}, Outputs: []flow.Port{{Name: "assignment", Type: "flow.development.fix_assignment"}, {Name: "gate", Type: "flow.development.gate_report"}}})
-	for i := range g.Edges {
-		if g.Edges[i].To == flow.NodeID(flow.DevelopmentPublish) && g.Edges[i].Input == "gate" {
-			g.Edges[i].From = "triage"
+	g := &b.Tasks[0].Workflow
+	g.Units = append(g.Units, flow.WorkUnit{ID: "triage", Key: "triage", ExecutorKey: "operator-triage", Policy: g.Units[0].Policy, Outcomes: []string{"done"}, Inputs: []flow.Port{{Name: "review", Type: "flow.development.review_result"}, {Name: "implementation", Type: "flow.development.implementation"}}, Outputs: []flow.Port{{Name: "assignment", Type: "flow.development.fix_assignment"}, {Name: "gate", Type: "flow.development.gate_report"}}})
+	for i := range g.Requirements {
+		if g.Requirements[i].To == flow.WorkID(flow.DevelopmentPublish) && g.Requirements[i].Input == "gate" {
+			g.Requirements[i].From = "triage"
 		}
 	}
-	g.Edges = append(g.Edges, flow.Edge{From: flow.NodeID(flow.DevelopmentReview), To: "triage", Kind: flow.Consumes, Input: "review", Output: "review"}, flow.Edge{From: flow.NodeID(flow.DevelopmentFinalize), To: "triage", Kind: flow.Consumes, Input: "implementation", Output: "implementation"})
+	g.Requirements = append(g.Requirements, flow.WorkDependency{From: flow.WorkID(flow.DevelopmentReview), To: "triage", Kind: flow.Consumes, Input: "review", Output: "review"}, flow.WorkDependency{From: flow.WorkID(flow.DevelopmentFinalize), To: "triage", Kind: flow.Consumes, Input: "implementation", Output: "implementation"})
 }
 
 func developmentManifest(t *testing.T, rt *bridgeRuntime, nodeRun string) studio.RunManifest {
@@ -123,7 +123,7 @@ func developmentManifest(t *testing.T, rt *bridgeRuntime, nodeRun string) studio
 	// Read-only diagnostic lookup; production admission owns every row written.
 	var id studio.AgentRunID
 	var raw []byte
-	if err := rt.database.QueryRow("SELECT run_id,admission FROM studio_runs WHERE node_run=?", nodeRun).Scan(&id, &raw); err != nil {
+	if err := rt.database.QueryRow("SELECT run_id,admission FROM studio_runs WHERE work_execution=?", nodeRun).Scan(&id, &raw); err != nil {
 		t.Fatal(err)
 	}
 	var admission studio.AdmissionSnapshot
@@ -137,7 +137,7 @@ func developmentManifest(t *testing.T, rt *bridgeRuntime, nodeRun string) studio
 	return manifest
 }
 
-func claimDevelopmentFix(t *testing.T, rt *bridgeRuntime, kind string, resources map[flow.NodeID]flow.ExecutionResources, b AgentBinding) (flow.ExecutionRequest, AgentBinding) {
+func claimDevelopmentFix(t *testing.T, rt *bridgeRuntime, kind string, resources map[flow.WorkID]flow.ExecutionResources, b AgentBinding) (flow.ExecutionRequest, AgentBinding) {
 	t.Helper()
 	q := developmentClaim(t, rt, "fix", resources)
 	return q, b

@@ -11,18 +11,18 @@ import (
 )
 
 // WorkRecoveryBinding is projected only from Flow's authenticated recovery
-// decision. Sources is flat accounting ancestry, oldest Node first, including
+// decision. Sources is flat accounting ancestry, oldest WorkUnit first, including
 // attempts without a Studio manifest. It never carries an account identity.
 type WorkRecoveryBinding struct {
-	Project, Goal, Task   string
-	SourceNode, SourceRun string
-	DecisionID            string
-	Sources               []WorkRecoverySource
+	Project, Goal, Task       string
+	SourceWorkUnit, SourceRun string
+	DecisionID                string
+	Sources                   []WorkRecoverySource
 }
 
 type WorkRecoverySource struct {
-	Node string
-	Runs []string
+	WorkUnit string
+	Runs     []string
 }
 
 type WorkRecoveryEvidence struct {
@@ -44,22 +44,22 @@ type WorkRecoveryAdmission struct {
 var errRecoveryBudgetExhausted = errors.New("Studio recovery budget exhausted")
 
 func validateWorkRecoveryBinding(b WorkRecoveryBinding) error {
-	for _, value := range []string{b.Project, b.Goal, b.Task, b.SourceNode, b.SourceRun} {
+	for _, value := range []string{b.Project, b.Goal, b.Task, b.SourceWorkUnit, b.SourceRun} {
 		if !validKey(value) {
 			return ErrConflict
 		}
 	}
-	if len(b.Sources) == 0 || b.Sources[len(b.Sources)-1].Node != b.SourceNode {
+	if len(b.Sources) == 0 || b.Sources[len(b.Sources)-1].WorkUnit != b.SourceWorkUnit {
 		return ErrConflict
 	}
 	seen := map[string]bool{}
 	for _, source := range b.Sources {
-		if seen[source.Node] || !validKey(source.Node) || !validRecoveryRuns(source.Runs) {
+		if seen[source.WorkUnit] || !validKey(source.WorkUnit) || !validRecoveryRuns(source.Runs) {
 			return ErrConflict
 		}
-		seen[source.Node] = true
+		seen[source.WorkUnit] = true
 	}
-	if !recoverySourceContains(b, b.SourceNode, b.SourceRun) {
+	if !recoverySourceContains(b, b.SourceWorkUnit, b.SourceRun) {
 		return ErrConflict
 	}
 	return nil
@@ -78,7 +78,9 @@ func validRecoveryRuns(runs []string) bool {
 }
 
 func recoverySourceContains(b WorkRecoveryBinding, node, run string) bool {
-	return slices.ContainsFunc(b.Sources, func(source WorkRecoverySource) bool { return source.Node == node && slices.Contains(source.Runs, run) })
+	return slices.ContainsFunc(b.Sources, func(source WorkRecoverySource) bool {
+		return source.WorkUnit == node && slices.Contains(source.Runs, run)
+	})
 }
 
 func recoverySourceRuns(b WorkRecoveryBinding) []string {
@@ -94,7 +96,7 @@ func recoveryBindingDigest(b WorkRecoveryBinding) [32]byte {
 	return sha256.Sum256(raw)
 }
 
-func validateFreshRecoveryRequest(q *NodeRunRequest) error {
+func validateFreshRecoveryRequest(q *WorkExecutionRequest) error {
 	if q == nil || q.FreshRecovery == nil {
 		return ErrConflict
 	}
@@ -102,7 +104,7 @@ func validateFreshRecoveryRequest(q *NodeRunRequest) error {
 	if validateWorkRecoveryBinding(b) != nil || !validKey(b.DecisionID) {
 		return ErrConflict
 	}
-	if b.Project != q.Project || b.Goal != q.Goal || b.Task != q.Task || b.SourceNode == q.Node || slices.Contains(recoverySourceRuns(b), q.RunID) {
+	if b.Project != q.Project || b.Goal != q.Goal || b.Task != q.Task || b.SourceWorkUnit == q.WorkUnit || slices.Contains(recoverySourceRuns(b), q.RunID) {
 		return ErrConflict
 	}
 	return nil
@@ -132,7 +134,7 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 		return out, err
 	}
 	out.FreshEligible = true
-	m, err := s.NodeRunManifest(ctx, b.Project, b.SourceRun)
+	m, err := s.WorkExecutionManifest(ctx, b.Project, b.SourceRun)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
@@ -166,15 +168,15 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 // cumulative account. Replay uses its original seal even after dispatch moved
 // the account head; a new admission rechecks evidence within Admit's transaction.
 func (s *Store) AdmitFreshWork(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
-	if err := validateFreshRecoveryRequest(c.Origin.NodeRun); err != nil {
+	if err := validateFreshRecoveryRequest(c.Origin.WorkExecution); err != nil {
 		return RunManifest{}, err
 	}
-	q := c.Origin.NodeRun
+	q := c.Origin.WorkExecution
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || len(q.Checkpoint) != 0 {
 		return RunManifest{}, ErrConflict
 	}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		q := c.Origin.NodeRun
+		q := c.Origin.WorkExecution
 		old, err := replacementManifest(ctx, tx, q.Project, q.RunID)
 		if err == nil {
 			c.recovery = old.Admission.Recovery
@@ -201,7 +203,7 @@ func (s *Store) AdmitFreshWork(ctx context.Context, c AdmissionCommand) (RunMani
 		return RunManifest{}, err
 	}
 	c.current = func(ctx context.Context, tx *sql.Tx) error {
-		seal, limits, err := readWorkRecoveryAccount(ctx, tx, *c.Origin.NodeRun.FreshRecovery)
+		seal, limits, err := readWorkRecoveryAccount(ctx, tx, *c.Origin.WorkExecution.FreshRecovery)
 		if err != nil {
 			return err
 		}
@@ -214,7 +216,7 @@ func (s *Store) AdmitFreshWork(ctx context.Context, c AdmissionCommand) (RunMani
 }
 
 func requireRecoveryAdmission(c AdmissionCommand) error {
-	q := c.Origin.NodeRun
+	q := c.Origin.WorkExecution
 	if q == nil || q.FreshRecovery == nil {
 		return nil
 	}

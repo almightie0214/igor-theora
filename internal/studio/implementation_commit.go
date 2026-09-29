@@ -37,7 +37,7 @@ func CommitImplementation(ctx context.Context, r WorktreeReceipt, submission Imp
 }
 
 func prepareImplementationCommit(ctx context.Context, r WorktreeReceipt, submission ImplementationSubmission, lease WorktreeLeasePort) (string, error) {
-	if lease.Validate == nil || !validKey(submission.NodeRun) || submission.WorkspaceOwner != r.Owner || submission.SourceHead == "" || submission.ProspectiveTree == "" {
+	if lease.Validate == nil || !validKey(submission.WorkExecution) || submission.WorkspaceOwner != r.Owner || submission.SourceHead == "" || submission.ProspectiveTree == "" {
 		return "", ErrConflict
 	}
 	if err := lease.Validate(ctx, r.Origin, r.Path); err != nil {
@@ -120,7 +120,7 @@ type implementationCommitIntent struct {
 }
 
 func implementationCommitSlot(r WorktreeReceipt, submission ImplementationSubmission) string {
-	return filepath.Join(filepath.Dir(r.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.NodeRun))))
+	return filepath.Join(filepath.Dir(r.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.WorkExecution))))
 }
 
 func readImplementationCommitReceipt(ctx context.Context, r WorktreeReceipt, submission ImplementationSubmission, slot string) (string, bool, error) {

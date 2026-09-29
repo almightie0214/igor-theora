@@ -58,7 +58,7 @@ func TestIntegrationFindingRepairReleasesAndRequeues(t *testing.T) {
 			}
 			parkAndReleasePrepare(t, r, *sibling.Request, "sibling-park")
 			next, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "fresh-prepare"})
-			if err != nil || next.Request == nil || next.Request.Node != first.Expansion.AddNodes[2].ID || next.Request.Integration.Round != 2 {
+			if err != nil || next.Request == nil || next.Request.WorkUnit != first.Expansion.AddUnits[2].ID || next.Request.Integration.Round != 2 {
 				t.Fatalf("repaired Prepare cannot acquire fresh reservation: %+v %v", next, err)
 			}
 		})
@@ -68,7 +68,7 @@ func TestIntegrationFindingRepairReleasesAndRequeues(t *testing.T) {
 func finishFindingFix(t *testing.T, r Root, p DevelopmentExpansionPlan) {
 	t.Helper()
 	claim, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "fix"})
-	if err != nil || claim.Request == nil || claim.Request.Node != p.AddNodes[0].ID {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != p.AddUnits[0].ID {
 		t.Fatal(claim, err)
 	}
 	result := developmentStageResult(*claim.Request, DevelopmentFix, DevelopmentSubmitted, "fixed")
@@ -76,7 +76,7 @@ func finishFindingFix(t *testing.T, r Root, p DevelopmentExpansionPlan) {
 		t.Fatal(err)
 	}
 	finalizer, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "finalize-fix"})
-	if err != nil || finalizer.Request == nil || finalizer.Request.Node != p.AddNodes[1].ID {
+	if err != nil || finalizer.Request == nil || finalizer.Request.WorkUnit != p.AddUnits[1].ID {
 		t.Fatal(finalizer, err)
 	}
 	finalized := developmentStageResult(*finalizer.Request, DevelopmentFinalize, DevelopmentFinalized, "finalized")
@@ -97,10 +97,10 @@ func parkAndReleasePrepare(t *testing.T, r Root, q ExecutionRequest, id string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	revision := lineageTask(b, q.Task).Graph.Revision
-	out, err := r.SettleIntegrationReservation(context.Background(), SettleIntegrationReservationCommand{Project: q.Project, CommandID: id + "-release", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: revision})
+	revision := lineageTask(b, q.Task).Workflow.WorkflowRun
+	out, err := r.SettleIntegrationReservation(context.Background(), SettleIntegrationReservationCommand{Project: q.Project, CommandID: id + "-release", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedWorkflowRun: revision})
 	if err != nil || !out.Released {
 		t.Fatal(out, err)
 	}
-	return ReenterIntegrationCommand{Project: q.Project, CommandID: id + "-reenter", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: revision, BudgetReference: "approved-more"}
+	return ReenterIntegrationCommand{Project: q.Project, CommandID: id + "-reenter", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedWorkflowRun: revision, BudgetReference: "approved-more"}
 }

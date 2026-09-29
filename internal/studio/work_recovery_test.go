@@ -10,26 +10,26 @@ import (
 	"testing"
 )
 
-func recoveryBinding(q NodeRunRequest) WorkRecoveryBinding {
-	return WorkRecoveryBinding{Project: q.Project, Goal: q.Goal, Task: q.Task, SourceNode: q.Node, SourceRun: q.RunID, Sources: []WorkRecoverySource{{Node: q.Node, Runs: []string{q.RunID}}}, DecisionID: "recovery-decision"}
+func recoveryBinding(q WorkExecutionRequest) WorkRecoveryBinding {
+	return WorkRecoveryBinding{Project: q.Project, Goal: q.Goal, Task: q.Task, SourceWorkUnit: q.WorkUnit, SourceRun: q.RunID, Sources: []WorkRecoverySource{{WorkUnit: q.WorkUnit, Runs: []string{q.RunID}}}, DecisionID: "recovery-decision"}
 }
 
 func recoveryCommand(t *testing.T, old RunManifest, crew CrewMaterial) AdmissionCommand {
 	t.Helper()
-	q := *old.Admission.Origin.NodeRun
+	q := *old.Admission.Origin.WorkExecution
 	binding := recoveryBinding(q)
-	q.Node, q.RunID = "fresh-implementation", "fresh-run"
+	q.WorkUnit, q.RunID = "fresh-implementation", "fresh-run"
 	q.Checkpoint, q.ReplacedRuns, q.ContinuationRun = nil, nil, ""
 	q.FreshRecovery = &binding
 	q.Material = cloneTaskMaterial(q.Material)
-	q.Material.Node = json.RawMessage(`{"ID":"fresh-implementation"}`)
-	return AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: crew, Execution: ExecutionScope{Workspace: "fresh-workspace", ScopeDigest: [32]byte{1}}, ContextView: "fresh-context", Budget: old.Admission.Budget}
+	q.Material.WorkUnit = json.RawMessage(`{"ID":"fresh-implementation"}`)
+	return AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &q}, Crew: crew, Execution: ExecutionScope{Workspace: "fresh-workspace", ScopeDigest: [32]byte{1}}, ContextView: "fresh-context", Budget: old.Admission.Budget}
 }
 
 func TestWorkRecoveryMissingManifestRequiresOwnerAbsence(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "recovery.sqlite"))
 	c := manifestFixture(t, s)
-	b := recoveryBinding(*c.Origin.NodeRun)
+	b := recoveryBinding(*c.Origin.WorkExecution)
 	evidence, err := s.QueryWorkRecovery(t.Context(), b)
 	if err != nil || !evidence.FreshEligible || evidence.Continuation != nil || evidence.AccountingObserved {
 		t.Fatal("verified absence did not allow fresh admission", evidence, err)
@@ -42,7 +42,7 @@ func TestWorkRecoveryMissingManifestRequiresOwnerAbsence(t *testing.T) {
 	if err != nil || evidence.FreshEligible || evidence.Blocker == "" {
 		t.Fatal("orphan invocation became zero usage", evidence, err)
 	}
-	b.SourceNode, b.SourceRun, b.Sources = "unrelated", "unrelated-run", []WorkRecoverySource{{Node: "unrelated", Runs: []string{"unrelated-run"}}}
+	b.SourceWorkUnit, b.SourceRun, b.Sources = "unrelated", "unrelated-run", []WorkRecoverySource{{WorkUnit: "unrelated", Runs: []string{"unrelated-run"}}}
 	if other, err := s.QueryWorkRecovery(t.Context(), b); err != nil || !other.FreshEligible {
 		t.Fatal("orphan blocked unrelated work", other, err)
 	}
@@ -57,14 +57,14 @@ func TestWorkRecoveryFreshAccountCannotResetOrRaiseLimits(t *testing.T) {
 	for _, reference := range []string{"", "new-reference"} {
 		changed := c
 		changed.Budget.OutputTokens = &BudgetLimit{Value: 1000, Source: "policy", Principal: "operator", Reason: "increase"}
-		request := *c.Origin.NodeRun
+		request := *c.Origin.WorkExecution
 		request.BudgetReference = reference
-		changed.Origin.NodeRun = &request
+		changed.Origin.WorkExecution = &request
 		if _, err := s.AdmitFreshWork(t.Context(), changed); !errors.Is(err, ErrConflict) {
 			t.Fatal("fresh recovery raised cumulative limits", reference, err)
 		}
 	}
-	c.Origin.NodeRun.BudgetReference = "new-reference"
+	c.Origin.WorkExecution.BudgetReference = "new-reference"
 	next, err := s.AdmitFreshWork(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestWorkRecoveryFreshAccountCannotResetOrRaiseLimits(t *testing.T) {
 	if err != nil || !fresh || result.Budget.Identity != terminal.Budget.Identity || result.Budget.InputTokens != 123 || result.Budget.ApprovalReference != terminal.Budget.ApprovalReference {
 		t.Fatal("fresh workspace lost cumulative accounting", result, err)
 	}
-	if next.Admission.Execution.Workspace == old.Admission.Execution.Workspace || next.Admission.Origin.NodeRun.ContinuationRun != "" {
+	if next.Admission.Execution.Workspace == old.Admission.Execution.Workspace || next.Admission.Origin.WorkExecution.ContinuationRun != "" {
 		t.Fatal("fresh workspace carried continuation")
 	}
 	replayed, err := s.AdmitFreshWork(t.Context(), c)
@@ -85,9 +85,9 @@ func TestWorkRecoveryFreshAccountCannotResetOrRaiseLimits(t *testing.T) {
 func TestWorkRecoveryEarlierAdmissionSurvivesMissingLatestManifest(t *testing.T) {
 	s, fix, old, terminal := fixFixture(t, "original_implementer_resume")
 	c := recoveryCommand(t, old, fix.Crew)
-	b := c.Origin.NodeRun.FreshRecovery
+	b := c.Origin.WorkExecution.FreshRecovery
 	b.SourceRun = "latest-never-admitted"
-	b.Sources[0].Runs = []string{b.SourceRun, old.Admission.Origin.NodeRun.RunID}
+	b.Sources[0].Runs = []string{b.SourceRun, old.Admission.Origin.WorkExecution.RunID}
 	slices.Sort(b.Sources[0].Runs)
 	evidence, err := s.QueryWorkRecovery(t.Context(), *b)
 	if err != nil || !evidence.FreshEligible || !evidence.AccountingObserved || evidence.Continuation != nil {
@@ -121,10 +121,10 @@ func TestWorkRecoveryRejectsUnsafeAccountingAndForgedLineage(t *testing.T) {
 func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, terminal LoopResult, damage string) error {
 	switch damage {
 	case "cross-task":
-		c.Origin.NodeRun.FreshRecovery.Task = "other-task"
+		c.Origin.WorkExecution.FreshRecovery.Task = "other-task"
 		return nil
 	case "omitted-run":
-		b := c.Origin.NodeRun.FreshRecovery
+		b := c.Origin.WorkExecution.FreshRecovery
 		b.SourceRun, b.Sources[0].Runs = "missing", []string{"missing"}
 		return nil
 	case "live":
@@ -140,7 +140,7 @@ func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, termina
 		_, err := s.db.Exec(`INSERT INTO studio_process_calls VALUES(?,'call',?)`, old.ID, raw)
 		return err
 	case "pending-dispatch":
-		raw, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.NodeRun.RunID, AgentRun: string(old.ID)}}})
+		raw, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.WorkExecution.RunID, AgentRun: string(old.ID)}}})
 		_, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',?,'pending',?)`, old.ID, raw)
 		return err
 	case "orphan-account":
@@ -165,9 +165,9 @@ func TestWorkRecoveryFreshAdmissionAndConcurrentHeadClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := *c.Origin.NodeRun
+	q := *c.Origin.WorkExecution
 	q.RunID = "concurrent-fresh-run"
-	c.Origin.NodeRun = &q
+	c.Origin.WorkExecution = &q
 	second, err := s.AdmitFreshWork(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -208,14 +208,15 @@ func TestWorkRecoveryContinuationPreservesSealedAccount(t *testing.T) {
 	if err = s.saveLoop(t.Context(), &result); err != nil {
 		t.Fatal(err)
 	}
-	q := *c.Origin.NodeRun
+	q := *c.Origin.WorkExecution
 	q.RunID, q.ContinuationRun = "continued-fresh", q.RunID
-	q.SessionSourceRun = q.ContinuationRun
-	q.TaskGraph, q.ExecutionGraph = json.RawMessage(`{}`), json.RawMessage(`{}`)
-	if _, err := CaptureNodeRunRequest(q); err != nil {
+	q.ContextSourceRun = q.ContinuationRun
+	q.WorkspaceSourceRun, q.AccountingSourceRun = q.ContextSourceRun, q.ContextSourceRun
+	q.TaskGraph = json.RawMessage(`{}`)
+	if _, err := CaptureWorkExecutionRequest(q); err != nil {
 		t.Fatal("continuation lost carried recovery provenance", err)
 	}
-	c.Origin.NodeRun = &q
+	c.Origin.WorkExecution = &q
 	if _, err := s.AdmitFreshWork(t.Context(), c); !errors.Is(err, ErrConflict) {
 		t.Fatal("fresh admission accepted workspace continuation", err)
 	}
@@ -240,12 +241,12 @@ func TestWorkRecoveryValidWorkspacePrefersContinuation(t *testing.T) {
 	if err = s.saveLoop(t.Context(), &result); err != nil {
 		t.Fatal(err)
 	}
-	evidence, err := s.QueryWorkRecovery(t.Context(), recoveryBinding(*old.Admission.Origin.NodeRun))
+	evidence, err := s.QueryWorkRecovery(t.Context(), recoveryBinding(*old.Admission.Origin.WorkExecution))
 	if err != nil || !evidence.FreshEligible || evidence.Continuation == nil || evidence.Continuation.ID != old.ID {
 		t.Fatal("valid retained workspace was not exposed", evidence, err)
 	}
 	s.Shutdown()
-	if _, err := s.QueryWorkRecovery(t.Context(), recoveryBinding(*old.Admission.Origin.NodeRun)); !errors.Is(err, ErrUnavailable) {
+	if _, err := s.QueryWorkRecovery(t.Context(), recoveryBinding(*old.Admission.Origin.WorkExecution)); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("unavailable owner became fresh eligibility", err)
 	}
 }
@@ -265,8 +266,8 @@ func TestWorkRecoveryRetainsFixAccountAndBudgetWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := recoveryCommand(t, old, fix.Crew)
-	c.Origin.NodeRun.Material.Inputs = map[string]InputMaterial{}
-	c.Origin.NodeRun.Inputs = json.RawMessage(`{}`)
+	c.Origin.WorkExecution.Material.Inputs = map[string]InputMaterial{}
+	c.Origin.WorkExecution.Inputs = json.RawMessage(`{}`)
 	next, err := s.AdmitFreshWork(t.Context(), c)
 	if err != nil || budgetIdentity(next.Admission) != original.Budget.Identity {
 		t.Fatal("Fix source lost inherited account", next, err)
@@ -275,7 +276,7 @@ func TestWorkRecoveryRetainsFixAccountAndBudgetWait(t *testing.T) {
 	if err = s.recordBudget(t.Context(), old.ID, *result.Budget); err != nil {
 		t.Fatal(err)
 	}
-	evidence, err := s.QueryWorkRecovery(t.Context(), *c.Origin.NodeRun.FreshRecovery)
+	evidence, err := s.QueryWorkRecovery(t.Context(), *c.Origin.WorkExecution.FreshRecovery)
 	if err != nil || evidence.FreshEligible || evidence.Blocker != "studio_budget_exhausted" {
 		t.Fatal("exhausted allowance was replenished", evidence, err)
 	}

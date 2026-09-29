@@ -322,9 +322,9 @@ func TestCodexPrivateResolverRejectsAnotherAccountAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := manifest.Admission.Origin
-	node := *origin.NodeRun
+	node := *origin.WorkExecution
 	node.RunID = "other-real-node-run"
-	origin.NodeRun = &node
+	origin.WorkExecution = &node
 	run, err := s.Admit(ctx, AdmissionCommand{Lane: c.Lane, Origin: origin, Crew: crew, Execution: manifest.Admission.Execution, ContextView: manifest.Admission.ContextView, Budget: manifest.Admission.Budget})
 	if err != nil {
 		t.Fatal(err)

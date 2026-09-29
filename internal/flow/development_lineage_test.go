@@ -31,8 +31,8 @@ func TestDevelopmentSiblingConcurrentExpansion(t *testing.T) {
 			t.Fatal("source identity changed")
 		}
 	}
-	if receipts[0].Expansion.NextRevision+receipts[1].Expansion.NextRevision != 5 {
-		t.Fatal("not serialized into distinct revisions")
+	if receipts[0].Expansion.WorkflowRun != apps[0].Plan.WorkflowRun || receipts[1].Expansion.WorkflowRun != apps[1].Plan.WorkflowRun || receipts[0].Expansion.Identity == receipts[1].Expansion.Identity {
+		t.Fatal("source-owned work identity changed")
 	}
 }
 
@@ -44,15 +44,13 @@ func TestDevelopmentSiblingRebaseRollbackAndReopenReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := developmentCounts(t, r)
-	if _, err := r.store.db.Exec("CREATE TRIGGER fail_sibling BEFORE INSERT ON flow_graphs WHEN NEW.revision=3 BEGIN SELECT RAISE(ABORT,'before rebased commit'); END"); err != nil {
+	if _, err := r.store.db.Exec("CREATE TRIGGER fail_sibling BEFORE INSERT ON flow_receipts WHEN NEW.command_id='result-sibling-implement' BEGIN SELECT RAISE(ABORT,'before sibling acceptance'); END"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.SettleDevelopment(ctx, results[1], a); err == nil {
 		t.Fatal("missing rollback")
 	}
-	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
-		t.Fatal("partial rebased settlement")
-	}
+	assertDevelopmentObservationDelta(t, r, results[1], before)
 	if _, err := r.store.db.Exec("DROP TRIGGER fail_sibling"); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +66,7 @@ func TestDevelopmentSiblingRebaseRollbackAndReopenReplay(t *testing.T) {
 }
 
 func TestDevelopmentSiblingBindingChangesRejectWithoutSettlement(t *testing.T) {
-	for _, kind := range []string{"executor", "policy", "input edge", "fixed input", "fixed policy", "retired", "intermediate authority"} {
+	for _, kind := range []string{"executor", "policy", "input edge", "fixed input", "fixed policy", "retired"} {
 		t.Run(kind, func(t *testing.T) {
 			r, results := siblingDevelopmentFixture(t)
 			ctx := context.Background()
@@ -81,7 +79,10 @@ func TestDevelopmentSiblingBindingChangesRejectWithoutSettlement(t *testing.T) {
 				if kind == "fixed policy" {
 					column = "fixed_policy"
 				}
-				if _, err := r.store.db.Exec("UPDATE flow_runs SET "+column+"='{}' WHERE id=?", results[1].RunID); err != nil {
+				if _, err := r.store.db.Exec("DROP TRIGGER flow_executions_no_update"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.store.db.Exec("UPDATE flow_executions SET "+column+"='{}' WHERE id=?", results[1].RunID); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -90,12 +91,8 @@ func TestDevelopmentSiblingBindingChangesRejectWithoutSettlement(t *testing.T) {
 					t.Fatal(err)
 				}
 				mutateSiblingBinding(&b, kind)
-				installLineageTestRevision(t, r, &b)
-				if kind == "intermediate authority" {
-					// Restore the latest binding but leave the changed intermediate revision.
-					mutateSiblingBinding(&b, "restore executor")
-					installLineageTestRevision(t, r, &b)
-				}
+				corruptRegisteredSiblingFixture(t, r, &b)
+
 			}
 			before := developmentCounts(t, r)
 			if _, err := r.SettleDevelopment(ctx, results[1], a); !errors.Is(err, ErrStaleRun) {
@@ -108,48 +105,89 @@ func TestDevelopmentSiblingBindingChangesRejectWithoutSettlement(t *testing.T) {
 	}
 }
 
-// Install a hostile immutable revision directly: public Publish remains locked.
-func installLineageTestRevision(t *testing.T, r Root, b *GoalBundle) {
+// Bypass the immutable registration fence solely to verify corruption rejection.
+func corruptRegisteredSiblingFixture(t *testing.T, r Root, b *GoalBundle) {
 	t.Helper()
-	previous := b.Graph.Revision
-	b.Graph.Revision++
-	*b = canonicalBundle(*b)
-	if _, err := r.store.db.Exec("INSERT INTO flow_graphs SELECT project,id,?,kind,goal_id,task_id,?,? FROM flow_graphs WHERE kind='task' AND revision=?", b.Graph.Revision, b.Graph.ContentDigest[:], canonicalJSON(*b), previous); err != nil {
+	g := b.Tasks[0].Workflow
+	id := WorkID("sibling-" + string(DevelopmentImplement))
+	if _, err := r.store.db.Exec("DROP TRIGGER flow_work_units_no_update"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.store.db.Exec("UPDATE flow_goals SET graph_revision=?", b.Graph.Revision); err != nil {
-		t.Fatal(err)
+	for _, u := range g.Units {
+		if u.ID != id {
+			continue
+		}
+		var requirements []WorkDependency
+		for _, d := range g.Requirements {
+			if d.To == id {
+				requirements = append(requirements, d)
+			}
+		}
+		result, err := r.store.db.Exec("UPDATE flow_work_units SET definition=?,requirements=? WHERE project=? AND workflow_id=? AND id=?", canonicalJSON(u), canonicalJSON(requirements), b.Project, g.WorkflowRun, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count, err := result.RowsAffected(); err != nil || count != 1 {
+			t.Fatal("corruption fixture did not target the registered source", count, err)
+		}
+	}
+	for _, binding := range g.Development.Units {
+		if binding.ID == id && binding.Retired {
+			if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='skipped' WHERE project=? AND workflow_id=? AND id=?", b.Project, g.WorkflowRun, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestDevelopmentSiblingRegisteredAuthorityIsImmutable(t *testing.T) {
+	r, results := siblingDevelopmentFixture(t)
+	before := developmentCounts(t, r)
+	for _, statement := range []string{
+		"UPDATE flow_work_units SET definition='{}'",
+		"UPDATE flow_work_units SET requirements='[]'",
+		"DELETE FROM flow_work_units",
+	} {
+		if _, err := r.store.db.Exec(statement); err == nil {
+			t.Fatal("registered authority was mutable", statement)
+		}
+	}
+	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
+		t.Fatal("rejected authority mutation changed persistence")
+	}
+	for _, result := range results {
+		if _, err := r.SettleDevelopment(t.Context(), result, developmentApplication(t, r, result)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
 func mutateSiblingBinding(b *GoalBundle, kind string) {
-	g := &b.Tasks[0].Graph
-	id := NodeID("sibling-" + string(DevelopmentImplement))
-	for i := range g.Nodes {
-		if g.Nodes[i].ID != id {
+	g := &b.Tasks[0].Workflow
+	id := WorkID("sibling-" + string(DevelopmentImplement))
+	for i := range g.Units {
+		if g.Units[i].ID != id {
 			continue
 		}
 		switch kind {
-		case "executor", "intermediate authority":
-			g.Nodes[i].ExecutorKey = "unauthorized"
-		case "restore executor":
-			g.Nodes[i].ExecutorKey = "opaque"
+		case "executor":
+			g.Units[i].ExecutorKey = "unauthorized"
 		case "policy":
-			g.Nodes[i].Policy.Revision++
+			g.Units[i].Policy.Revision++
 		}
 	}
 	if kind == "input edge" {
-		for i := range g.Edges {
-			if g.Edges[i].To == id {
-				g.Edges[i].Output = "different"
+		for i := range g.Requirements {
+			if g.Requirements[i].To == id {
+				g.Requirements[i].Output = "different"
 				break
 			}
 		}
 	}
 	if kind == "retired" {
-		for i := range g.Development.Nodes {
-			if g.Development.Nodes[i].ID == id {
-				g.Development.Nodes[i].Retired = true
+		for i := range g.Development.Units {
+			if g.Development.Units[i].ID == id {
+				g.Development.Units[i].Retired = true
 			}
 		}
 	}
@@ -176,7 +214,7 @@ func TestDevelopmentSiblingResumeKeepsContinuation(t *testing.T) {
 		t.Fatalf("resume: %+v %v", claim, err)
 	}
 	assertContinuationBinding(t, *claim.Request, "checkpoint", "remaining", "new-budget")
-	if claim.Request.ExecutionGraph.Revision != 2 || claim.Request.RunID == parked.RunID {
+	if claim.Request.WorkflowRun == "" || claim.Request.RunID == parked.RunID {
 		t.Fatal("terminal Run reopened")
 	}
 }
@@ -184,11 +222,11 @@ func TestDevelopmentSiblingResumeKeepsContinuation(t *testing.T) {
 func TestDevelopmentExpansionAcceptsOtherTaskInFlight(t *testing.T) {
 	b := developmentSettlementBundle()
 	other := validBundle().Tasks[0]
-	other.ID, other.Key, other.Graph.Revision.ID = "other-task", "z-other", "other-graph"
-	other.Graph.Nodes = other.Graph.Nodes[:1]
-	other.Graph.Nodes[0].ID, other.Graph.Nodes[0].Key = "other-node", "other-node"
-	other.Graph.Edges = nil
-	other.Graph.CompletionNodes = []NodeID{"other-node"}
+	other.ID, other.Key, other.Workflow.WorkflowRun = "other-task", "z-other", "other-graph"
+	other.Workflow.Units = other.Workflow.Units[:1]
+	other.Workflow.Units[0].ID, other.Workflow.Units[0].Key = "other-node", "other-node"
+	other.Workflow.Requirements = nil
+	other.Workflow.Required = []WorkID{"other-node"}
 	b.Tasks = append(b.Tasks, other)
 	r, result := startDevelopmentSettlement(t, b)
 	ctx := context.Background()
@@ -220,7 +258,7 @@ func TestDevelopmentSiblingRecoveryUsesCurrentProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state, slot string
-	if err := reopened.store.db.QueryRow("SELECT state FROM flow_nodes WHERE graph_revision=2 AND id=?", NodeID("sibling-"+string(DevelopmentImplement))).Scan(&state); err != nil || state != "running" {
+	if err := reopened.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE id=?", WorkID("sibling-"+string(DevelopmentImplement))).Scan(&state); err != nil || state != "running" {
 		t.Fatalf("projection %s %v", state, err)
 	}
 	if err := reopened.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", results[1].RunID).Scan(&slot); err != nil || slot != "active" {

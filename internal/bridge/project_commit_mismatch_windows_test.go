@@ -68,7 +68,7 @@ func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool
 		}
 		observed, err := f.server.runtime.agents.store.ObserveImplementationRecovery(t.Context(), studio.ImplementationRecoveryCommand{
 			Worktree: w, Submission: submission, Finalization: studio.ImplementationFinalization{
-				Node: string(source.Request.Node), RunID: source.Request.RunID, Epoch: source.Request.Epoch}})
+				WorkUnit: string(source.Request.WorkUnit), RunID: source.Request.RunID, Epoch: source.Request.Epoch}})
 		if observed.EffectsSettled || !errors.Is(err, want) {
 			t.Fatal("persistent physical mismatch must remain an operation-local wait", observed, err)
 		}
@@ -139,7 +139,7 @@ func projectCommitMismatchWorkspace(t *testing.T, f *sessionFixture, source flow
 	if err := developmentInput(source.Material, "submission", &submission); err != nil {
 		t.Fatal(err)
 	}
-	evidence := readProductSubmissionEvidence(t, f, submission.NodeRun)
+	evidence := readProductSubmissionEvidence(t, f, submission.WorkExecution)
 	if evidence.Submission != submission || evidence.Models < 2 || evidence.Tools != 1 || evidence.Seals != 1 || evidence.Result.Budget == nil {
 		t.Fatal("fixture lacks its actual model, Tool, sealed submission and retained budget")
 	}
@@ -152,7 +152,7 @@ func projectCommitMismatchWorkspace(t *testing.T, f *sessionFixture, source flow
 
 func assertProjectCommitIntentWithoutReceipt(t *testing.T, w studio.WorktreeReceipt, submission studio.ImplementationSubmission) {
 	t.Helper()
-	slot := filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.NodeRun))))
+	slot := filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.WorkExecution))))
 	raw, err := os.ReadFile(filepath.Join(slot, "intent.json"))
 	if err != nil {
 		t.Fatal("missing actual Git owner intent", err)
@@ -201,7 +201,7 @@ func snapshotProjectCommitMismatch(t *testing.T, f *sessionFixture, run string) 
 	source.RuntimeEpoch = 0
 	w, submission := projectCommitMismatchWorkspace(t, f, source)
 	assertProjectCommitIntentWithoutReceipt(t, w, submission)
-	e := projectCommitMismatchEvidence{Source: source, Submission: readProductSubmissionEvidence(t, f, submission.NodeRun),
+	e := projectCommitMismatchEvidence{Source: source, Submission: readProductSubmissionEvidence(t, f, submission.WorkExecution),
 		Files: productGitOwnerFiles(t, filepath.Dir(w.Path), filepath.Join(w.GitDir, "index"), filepath.Join(w.GitDir, "HEAD")),
 		Refs:  developmentGit(t, w.GitRepository, "for-each-ref", "--format=%(refname) %(objectname)")}
 	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.run_id,s.epoch,s.claim_token,s.state)
@@ -215,7 +215,7 @@ JOIN flow_claims s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='fi
 	err = f.server.runtime.database.QueryRow(`SELECT
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
 (SELECT count(*) FROM flow_execution_operation_confirmations WHERE run_id=? AND operation_id='finalize'),
-(SELECT count(*) FROM flow_runs WHERE project=? AND node_id=?)`, run, run, source.Request.Project, source.Request.Node).Scan(&artifacts, &confirmations, &runs)
+(SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?)`, run, run, source.Request.Project, source.Request.WorkUnit).Scan(&artifacts, &confirmations, &runs)
 	if err != nil || artifacts != 0 || confirmations != 0 || runs != 1 {
 		t.Fatal("unknown commit produced an Artifact, confirmation or replacement Run", artifacts, confirmations, runs, err)
 	}

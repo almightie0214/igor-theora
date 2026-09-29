@@ -33,7 +33,7 @@ func TestSessionHeadChangeDynamicBinding(t *testing.T) {
 			if g.Head != head || g.ScopeDigest == first.ScopeDigest {
 				t.Fatal("stale dynamic candidate", g)
 			}
-			t.Log("head_changed generated fresh Prepare/Gate Node binding and read actual target H; old source ref not reused")
+			t.Log("head_changed generated fresh Prepare/Gate WorkUnit binding and read actual target H; old source ref not reused")
 			return
 		}
 		var observation sessionObservation

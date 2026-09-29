@@ -34,7 +34,7 @@ func TestSessionPrepareRestoresExactThenAppendsNewInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loop.Briefing, _ = json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: command.Run, Evidence: json.RawMessage(`{"requirement":"JSON"}`)})
+	loop.Briefing, _ = json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Execution: manifest.Admission.Origin.WorkExecution.RunID, AgentRun: command.Run, Evidence: json.RawMessage(`{"requirement":"JSON"}`)})
 	composer := codexCallComposer{agent: NewAgentExecutor(store, port), command: loop, view: view, recovering: true}
 	restored := cloneInvocationRequest(*view.Invocation)
 	restored.Content[0].Text = "must not replace prepared input"

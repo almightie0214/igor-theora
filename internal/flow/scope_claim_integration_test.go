@@ -49,7 +49,7 @@ func TestScopeClaimRepairExpansionRetainsApproval(t *testing.T) {
 	if err != nil || claim.Request == nil || claim.Request.ScopeRevision != before.Revision {
 		t.Fatal(claim, err)
 	}
-	if claim.Request.ExecutionGraph.Revision <= 1 {
+	if claim.Request.WorkUnit == WorkID(DevelopmentFix) {
 		t.Fatal("repair revision not advanced", claim)
 	}
 	after, err := r.QueryExecutionScope(ctx, c.Project)

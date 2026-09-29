@@ -20,7 +20,7 @@ func TestFixClaimAuthenticatesAcceptedReviewAndNewRound(t *testing.T) {
 	ctx := context.Background()
 	triage, assignment := prepareCorrectionAssignment(t, r, c)
 	accepted, err := r.SettleDevelopmentResult(ctx, assignment, triage.Expansion.Triage)
-	if err != nil || accepted.Expansion == nil || len(accepted.Expansion.AddNodes) == 0 || accepted.Expansion.AddNodes[0].Round != 2 {
+	if err != nil || accepted.Expansion == nil || len(accepted.Expansion.AddUnits) == 0 || accepted.Expansion.AddUnits[0].Round != 2 {
 		t.Fatal("accepted triage assignment did not install the new round", accepted, err)
 	}
 	fix, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "fix-claim"})
@@ -37,7 +37,11 @@ func TestFixClaimAuthenticatesAcceptedReviewAndNewRound(t *testing.T) {
 func assertFixSourceFence(t *testing.T, r Root, c SettleCommand, q ExecutionRequest) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := r.store.db.Exec(`UPDATE flow_runs SET fixed_inputs='{}' WHERE project=? AND id=?`, c.Project, c.RunID); err != nil {
+	// Deliberately bypass the immutable writer fence to inject corrupt stored authority.
+	if _, err := r.store.db.Exec(`DROP TRIGGER flow_executions_no_update`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.db.Exec(`UPDATE flow_executions SET fixed_inputs='{}' WHERE project=? AND id=?`, c.Project, c.RunID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.ReadFixAssignment(ctx, q); err == nil {

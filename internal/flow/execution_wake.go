@@ -21,7 +21,7 @@ type CrewConfigurationStop struct {
 func requireExecutionStartIntent(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
 	var state string
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT state,result FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &raw); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT state,result FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &raw); err != nil {
 		return err
 	}
 	if state != "suspended" {
@@ -163,11 +163,10 @@ func executionStartSources(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 	for _, member := range members {
 		selected[member] = true
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,r.id,r.result_digest,c.summary,a.workflow_id FROM flow_current_execution c
+	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,r.id,r.result_digest,c.summary,r.workflow_id FROM flow_current_execution c
 	 JOIN flow_tasks t ON t.project=c.project AND t.id=c.task_id
-	 JOIN flow_runs r ON r.project=c.project AND r.id=c.run_id
-	 JOIN flow_workflow_attempts a ON a.project=r.project AND a.attempt_id=r.id
-	 JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id
+	 JOIN flow_execution_records r ON r.project=c.project AND r.id=c.run_id
+	 JOIN flow_work_records n ON n.project=t.project AND n.workflow_id=t.workflow_id  AND n.id=r.work_unit
 	 WHERE r.project=? AND n.state='parked' AND r.state='suspended'
 	 ORDER BY r.id`, project)
 	if err != nil {
@@ -196,11 +195,11 @@ func executionStartSources(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (ExecutionStartReceipt, error) {
 	var raw, digest []byte
 	err := tx.QueryRowContext(ctx, `SELECT e.evidence,r.result_digest FROM flow_events e
- JOIN flow_runs r ON r.project=e.project AND r.id=? AND r.state='suspended'
- JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
- JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id AND n.state='parked'
+ JOIN flow_execution_records r ON r.project=e.project AND r.id=? AND r.state='suspended'
+ JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id
+ JOIN flow_work_records n ON n.project=t.project AND n.workflow_id=t.workflow_id  AND n.id=r.work_unit AND n.state='parked'
  WHERE e.project=? AND json_extract(e.evidence,'$.Kind')='execution_start'
- AND r.id=(SELECT x.id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.node_id=r.node_id ORDER BY x.graph_revision DESC,x.ordinal DESC LIMIT 1)
+ AND r.id=(SELECT x.id FROM flow_execution_records x WHERE x.project=r.project AND x.workflow_id=r.workflow_id AND x.work_unit=r.work_unit ORDER BY execution_sequence DESC LIMIT 1)
  AND (EXISTS(SELECT 1 FROM json_each(e.evidence,'$.Sources') s WHERE json_extract(s.value,'$.Run')=r.id)
  OR EXISTS(SELECT 1 FROM json_each(e.evidence,'$.Paths') p,json_each(p.value,'$.Sources') s WHERE json_extract(s.value,'$.Run')=r.id))
  ORDER BY e.sequence DESC LIMIT 1`, run, project).Scan(&raw, &digest)
@@ -217,7 +216,7 @@ func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKe
 	}
 	var goal GoalID
 	var task TaskID
-	if err = tx.QueryRowContext(ctx, `SELECT t.goal_id,t.id FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT t.goal_id,t.id FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task); err != nil {
 		return out, err
 	}
 	ref := ScopeTaskRef{Goal: goal, Task: task}

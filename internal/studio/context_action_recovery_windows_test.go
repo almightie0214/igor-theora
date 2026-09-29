@@ -9,7 +9,7 @@ import (
 
 func TestCommonResumeNoSendContext(t *testing.T) {
 	s, c, port := configuredProductionRoute(t, false, func(a *AdmissionCommand, _ *admittedRoute) {
-		a.Origin.NodeRun.Material.TaskObjective = strings.Repeat("large protected objective ", 12000)
+		a.Origin.WorkExecution.Material.TaskObjective = strings.Repeat("large protected objective ", 12000)
 	})
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "no-send-recovery", WindowSteps: 10}}
 	e := newTestCodexExecutor(s, fixtureCallObserver{Settle: func(context.Context, CallOperation, DispatchEvidence) error {

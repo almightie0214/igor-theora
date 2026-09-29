@@ -33,18 +33,18 @@ func TestDevelopmentSettlementConcurrentReplayAndClaim(t *testing.T) {
 	if !reflect.DeepEqual(receipts[0], receipts[1]) {
 		t.Fatal("replay differs")
 	}
-	if claim.Request != nil && claim.Request.Node != a.Plan.AddNodes[0].ID {
+	if claim.Request != nil && claim.Request.WorkUnit != a.Plan.AddUnits[0].ID {
 		t.Fatalf("partial frontier: %+v", claim)
 	}
-	var revisions, events int
-	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_graphs WHERE id='exec-graph'").Scan(&revisions); err != nil {
+	var registrations, events int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_work_units WHERE workflow_id=? AND id=?", a.Plan.WorkflowRun, a.Plan.AddUnits[0].ID).Scan(&registrations); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_events WHERE entity_id=?", a.Plan.Identity).Scan(&events); err != nil {
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_events WHERE command_id=?", c.CommandID).Scan(&events); err != nil {
 		t.Fatal(err)
 	}
-	if uint64(revisions) != a.Plan.NextRevision || events != 1 {
-		t.Fatalf("duplicate expansion: %d/%d", revisions, events)
+	if registrations != 1 || events != 1 {
+		t.Fatalf("duplicate expansion: %d/%d", registrations, events)
 	}
 }
 
@@ -53,20 +53,20 @@ func TestDevelopmentSettlementUnsafeReplacementRollback(t *testing.T) {
 	a := developmentApplication(t, r, c)
 	// Simulate a changed replacement observation after planning. State fencing is
 	// checked inside the same transaction, even though the definition is unchanged.
-	if _, err := r.store.db.Exec("UPDATE flow_nodes SET state='running' WHERE id=?", DevelopmentPublish); err != nil {
+	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='running' WHERE id=?", DevelopmentPublish); err != nil {
 		t.Fatal(err)
 	}
 	before := developmentCounts(t, r)
-	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrRevisionConflict) {
+	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrDevelopmentExpansion) {
 		t.Fatalf("stale observation: %v", err)
 	}
 	assertDevelopmentObservationDelta(t, r, c, before)
 }
 
 func TestDevelopmentReplacementChecksArtifactConsumers(t *testing.T) {
-	g := developmentSettlementBundle().Tasks[0].Graph
-	p := DevelopmentExpansionPlan{Source: NodeID(DevelopmentReview), ReplaceNodes: []NodeID{NodeID(DevelopmentPublish)}}
-	g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentPublish), To: "external-consumer", Kind: Consumes, Output: "publication", Input: "publication"})
+	g := developmentSettlementBundle().Tasks[0].Workflow
+	p := DevelopmentExpansionPlan{Source: WorkID(DevelopmentReview), ReplaceUnits: []WorkID{WorkID(DevelopmentPublish)}}
+	g.Requirements = append(g.Requirements, WorkDependency{From: WorkID(DevelopmentPublish), To: "external-consumer", Kind: Consumes, Output: "publication", Input: "publication"})
 	if err := validateDevelopmentReplacementBindings(g, p); !errors.Is(err, ErrDevelopmentExpansion) {
 		t.Fatalf("retired producer escaped closure: %v", err)
 	}
@@ -98,8 +98,8 @@ func TestDevelopmentGraphCanonicalOwnershipAndStaticLock(t *testing.T) {
 	b := developmentSettlementBundle()
 	canonical := canonicalBundle(b)
 	digest := canonical.Graph.ContentDigest
-	b.Tasks[0].Graph.Development.Nodes[0].BranchID = "changed"
-	b.Tasks[0].Graph.Development.Executors[0].ExecutorKey = "changed"
+	b.Tasks[0].Workflow.Development.Units[0].BranchID = "changed"
+	b.Tasks[0].Workflow.Development.Executors[0].ExecutorKey = "changed"
 	if canonicalBundle(canonical).Graph.ContentDigest != digest {
 		t.Fatal("borrowed template mutated")
 	}
@@ -124,7 +124,7 @@ func TestDevelopmentGraphCanonicalOwnershipAndStaticLock(t *testing.T) {
 	}
 	expected := current.Graph.Revision
 	current.Graph.Revision++
-	current.Tasks[0].Graph.Revision.Revision++
+	current.Tasks[0].Workflow.WorkflowRun += "-replacement"
 	if _, err := r.Publish(context.Background(), PublishCommand{Project: canonical.Project, CommandID: "static-replace", ExpectedCurrentRevision: expected, Bundle: current}); !errors.Is(err, ErrRevisionLocked) {
 		t.Fatalf("static replacement unlocked: %v", err)
 	}

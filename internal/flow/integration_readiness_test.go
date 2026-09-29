@@ -37,8 +37,13 @@ func TestIntegrationReadinessRejectsUnboundEvidence(t *testing.T) {
 func assertReviewReadinessUnsettled(t *testing.T, r Root, c SettleCommand) {
 	t.Helper()
 	s, err := r.QueryRuntime(context.Background(), c.Project, "goal-id")
-	if err != nil || s.Nodes[NodeID(DevelopmentReview)].RunState != "running" || s.Snapshot.Nodes[NodeID(DevelopmentPublish)].State != NodeParked || s.Tasks["downstream"] != TaskPending {
+	if err != nil || s.Units[WorkID(DevelopmentReview)].RunState != "observed" || s.Snapshot.Units[WorkID(DevelopmentReview)].State != WorkRunning || s.Snapshot.Units[WorkID(DevelopmentPublish)].State != WorkParked || s.Tasks["downstream"] != TaskPending {
 		t.Fatal(s, err)
+	}
+	digest := commandDigest("result", canonicalResult(c))
+	var observations int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_execution_observations WHERE project=? AND run_id=? AND result_digest=?", c.Project, c.RunID, digest[:]).Scan(&observations); err != nil || observations != 1 {
+		t.Fatal("candidate observation missing or changed", observations, err)
 	}
 	var count int
 	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_receipts WHERE command_id=?", "development-ready-"+c.RunID).Scan(&count); err != nil || count != 0 {
@@ -84,8 +89,9 @@ func TestIntegrationReadinessReplayReopenAndCandidateSeal(t *testing.T) {
 	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, c.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "publish-claim"})
-	if err != nil || claim.Request == nil || claim.Request.Node != first.Readiness.Command.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != first.Readiness.Command.WorkUnit {
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request

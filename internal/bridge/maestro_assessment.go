@@ -47,20 +47,20 @@ func readRepairImplementation(ctx context.Context, f flow.ConflictRepairFacts, m
 }
 
 func repairImplementationMatches(f flow.ConflictRepairFacts, m studio.RunManifest, w studio.WorktreeReceipt, a studio.ImplementationArtifact) bool {
-	q := m.Admission.Origin.NodeRun
+	q := m.Admission.Origin.WorkExecution
 	if q == nil {
 		return false
 	}
 	p := a.Provenance
-	actual := [6]string{p.Project, p.Goal, p.Task, p.Node, p.RunID, p.WorktreeOwner}
-	want := [6]string{string(f.Source.Project), string(f.Source.Goal), string(f.Source.Task), q.Node, q.RunID, w.Owner}
+	actual := [6]string{p.Project, p.Goal, p.Task, p.WorkUnit, p.RunID, p.WorktreeOwner}
+	want := [6]string{string(f.Source.Project), string(f.Source.Goal), string(f.Source.Task), q.WorkUnit, q.RunID, w.Owner}
 	return actual == want && p.SourceAgentRun == m.ID && p.FinalizationRunID == f.Implementation.Binding.ProducerRun && a.Commit == f.Source.Evidence.ImplementationCommit
 }
 
 func repairPreparationMatches(f flow.ConflictRepairFacts, c studio.CandidateCommand, ref studio.ImplementationReference) bool {
 	o := c.Workspace.Origin
-	actual := [5]string{o.Project, o.Goal, o.Task, o.Node, o.RunID}
-	want := [5]string{string(f.Source.Project), string(f.Source.Goal), string(f.Source.Task), string(f.Source.Node), f.Source.RunID}
+	actual := [5]string{o.Project, o.Goal, o.Task, o.WorkUnit, o.RunID}
+	want := [5]string{string(f.Source.Project), string(f.Source.Goal), string(f.Source.Task), string(f.Source.WorkUnit), f.Source.RunID}
 	return actual == want && c.Implementation == ref && c.Workspace.BaseCommit == f.Source.Evidence.Head && c.IntegrationBranchRef == f.Source.Evidence.IntegrationBranchRef && c.IntegrationGitTarget.RepositoryRefKey == f.Source.IntegrationGitTargetKey
 }
 

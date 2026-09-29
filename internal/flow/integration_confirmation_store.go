@@ -32,10 +32,7 @@ func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i Integrati
 	}
 	// Reconciliation is separate from a Run's immutable terminal result. A live
 	// owner is revoked, not granted a synthetic executor success after its lease.
-	if _, err := tx.ExecContext(ctx, "UPDATE flow_runs SET state='interrupted' WHERE project=? AND id=? AND state='running'", q.Project, q.RunID); err != nil {
-		return out, err
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", q.RunID, canonicalJSON([]DecisionReason{{Code: "ref_confirmed"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE flow_work_progress SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND workflow_id=?  AND id=?", q.RunID, canonicalJSON([]DecisionReason{{Code: "ref_confirmed"}}), q.Project, q.WorkflowRun, q.WorkUnit); err != nil {
 		return out, err
 	}
 	if err := settleConfirmationResources(ctx, tx, i); err != nil {
@@ -103,7 +100,7 @@ func unresolvedObservedCalls(ctx context.Context, tx *sql.Tx, project ProjectKey
 }
 
 // A confirmed leaf reads effect acceptance independently of terminal Run history.
-func loadConfirmedOutputs(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, n *NodeSnapshot) (bool, error) {
+func loadConfirmedOutputs(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, n *WorkSnapshot) (bool, error) {
 	ownerConfirmed, err := loadOperationConfirmedOutputs(ctx, tx, project, run, n)
 	if err != nil || ownerConfirmed {
 		return ownerConfirmed, err

@@ -11,7 +11,7 @@ func TestDevelopmentSettlementContinuesBeyondFifteenCorrections(t *testing.T) {
 	b := developmentSettlementBundle()
 	downstream := validBundle().Tasks[0]
 	downstream.ID, downstream.Key = "downstream", "downstream"
-	downstream.Graph.Revision.ID = "downstream-graph"
+	downstream.Workflow.WorkflowRun = "downstream-graph"
 	b.Tasks = append(b.Tasks, downstream)
 	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	r, c := startDevelopmentSettlement(t, b)
@@ -24,7 +24,7 @@ func TestDevelopmentSettlementContinuesBeyondFifteenCorrections(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := false
-	for _, binding := range lineageTask(current, "task-id").Graph.Development.Nodes {
+	for _, binding := range lineageTask(current, "task-id").Workflow.Development.Units {
 		found = found || binding.Round == 17
 	}
 	if !found {
@@ -42,7 +42,7 @@ func TestDevelopmentSettlementContinuesBeyondFifteenCorrections(t *testing.T) {
 func runDevelopmentCorrection(t *testing.T, r Root, source SettleCommand, goal GoalID, correction int) SettleCommand {
 	t.Helper()
 	receipt := settleCorrectionAssignment(t, r, source)
-	if receipt.Expansion.AddNodes[0].Round != uint32(correction+1) {
+	if receipt.Expansion.AddUnits[0].Round != uint32(correction+1) {
 		t.Fatalf("correction %d round: %+v", correction, receipt.Expansion)
 	}
 	stages := []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview}
@@ -50,7 +50,7 @@ func runDevelopmentCorrection(t *testing.T, r Root, source SettleCommand, goal G
 	for i, stage := range stages {
 		id := fmt.Sprintf("correction-%d-%s", correction, stage)
 		claim, err := r.Claim(t.Context(), ClaimCommand{Project: source.Project, Goal: goal, CommandID: id + "-claim"})
-		if err != nil || claim.Request == nil || claim.Request.Node != receipt.Expansion.AddNodes[i].ID {
+		if err != nil || claim.Request == nil || claim.Request.WorkUnit != receipt.Expansion.AddUnits[i].ID {
 			t.Fatalf("%s claim: %+v %v", id, claim, err)
 		}
 		source = developmentStageResult(*claim.Request, stage, outcomes[i], id+"-result")

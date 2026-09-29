@@ -34,7 +34,7 @@ func (a *agentRuntime) reconcileExecutionOperations(ctx context.Context, project
 			}
 			continue
 		}
-		m, err := a.store.NodeRunManifest(ctx, string(project), source.RunID)
+		m, err := a.store.WorkExecutionManifest(ctx, string(project), source.RunID)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

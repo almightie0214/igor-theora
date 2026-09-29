@@ -51,7 +51,7 @@ func fixWorkspaceRecoveryFixture(t *testing.T) (*developmentSession, AgentBindin
 		t.Fatal(err)
 	}
 	b = planned.Stages[flow.DevelopmentImplement]
-	q := developmentClaim(t, rt, "workspace-fix-implement", map[flow.NodeID]flow.ExecutionResources{"implement": sessionResources(b)})
+	q := developmentClaim(t, rt, "workspace-fix-implement", map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(b)})
 	if err = s.allocateTaskPaths(context.Background(), q, b); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func assertFixWorkspaceAdmissionBlocked(t *testing.T, s *developmentSession, b A
 	if err == nil {
 		t.Fatal("invalid Fix registration reached model work")
 	}
-	if _, err = s.rt.agents.store.NodeRunManifest(ctx, string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err = s.rt.agents.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("failed Fix acquired model admission", err)
 	}
 	if err = s.rt.database.QueryRow("SELECT COUNT(*) FROM studio_http_intents").Scan(&after); err != nil || after != before {
@@ -152,7 +152,7 @@ func waitRecoveredFixRun(t *testing.T, s *developmentSession, q flow.ExecutionRe
 		if err != nil {
 			t.Fatal(err)
 		}
-		node := runtime.Nodes[q.Node]
+		node := runtime.Units[q.WorkUnit]
 		if node.LatestRun != q.RunID && node.RunState == "succeeded" {
 			return node.LatestRun
 		}

@@ -25,39 +25,39 @@ type ClaimCommand struct {
 	Goal        GoalID
 	CommandID   string
 	ReplayClass ReplayClass
-	// Resources is resolved by trusted composition before claim, keyed by Node.
-	Resources map[NodeID]ExecutionResources `json:",omitzero"`
+	// Resources is resolved by trusted composition before claim, keyed by WorkUnit.
+	Resources map[WorkID]ExecutionResources `json:",omitzero"`
 }
 type ExecutionRequest struct {
-	WorkflowRun      string
-	WorkUnit         string
-	SessionPurpose   string
-	SessionSourceRun string
-	ResumeExisting   bool `json:",omitempty"`
-	Project          ProjectKey
-	Goal             GoalID
-	Task             TaskID
-	Node             NodeID
-	RunID            string
-	Ordinal          int64
-	Epoch            int64
-	ClaimToken       string
-	TaskGraph        GraphRevision
-	ExecutionGraph   GraphRevision
-	ExecutorKey      string
-	Inputs           map[string]ArtifactBinding
-	Policy           RetryPolicy
-	ScopeRevision    uint64 // Admission evidence fixed in the durable receipt, not reloaded on replay.
-	ReplayClass      ReplayClass
-	ReplacedRuns     []string             `json:",omitempty"` // Authenticated retry chain since the last park, oldest first.
-	ContinuationRun  string               `json:",omitempty"` // Authenticated parked Run, distinct from Artifact lineage.
-	FreshRecovery    *WorkRecoveryBinding `json:",omitempty"` // Flow-issued fresh work/accounting lineage.
-	Checkpoint       []byte
-	RemainingWork    string
-	BudgetReference  string
-	Resources        ExecutionResources `json:",omitempty"`
-	Integration      *IntegrationEntry  `json:",omitempty"`
-	Handoff          *ExecutionHandoff  `json:",omitempty"`
+	WorkflowRun         string
+	SessionPurpose      string
+	ContextSourceRun    string
+	WorkspaceSourceRun  string
+	AccountingSourceRun string
+	ContextKey          string
+	ResumeExisting      bool `json:",omitempty"`
+	Project             ProjectKey
+	Goal                GoalID
+	Task                TaskID
+	WorkUnit            WorkID
+	RunID               string
+	Epoch               int64
+	ClaimToken          string
+	TaskGraph           GraphRevision
+	ExecutorKey         string
+	Inputs              map[string]ArtifactBinding
+	Policy              RetryPolicy
+	ScopeRevision       uint64 // Admission evidence fixed in the durable receipt, not reloaded on replay.
+	ReplayClass         ReplayClass
+	ReplacedRuns        []string             `json:",omitempty"` // Authenticated retry chain since the last park, oldest first.
+	ContinuationRun     string               `json:",omitempty"` // Authenticated parked Run, distinct from Artifact lineage.
+	FreshRecovery       *WorkRecoveryBinding `json:",omitempty"` // Flow-issued fresh work/accounting lineage.
+	Checkpoint          []byte
+	RemainingWork       string
+	BudgetReference     string
+	Resources           ExecutionResources `json:",omitempty"`
+	Integration         *IntegrationEntry  `json:",omitempty"`
+	Handoff             *ExecutionHandoff  `json:",omitempty"`
 }
 
 // ExecutionHandoff is Flow-owned admission evidence for the one deterministic
@@ -196,7 +196,7 @@ func persistCommand(ctx context.Context, tx *sql.Tx, p ProjectKey, id, entity, r
 	_, err := tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", p, id, digest[:], data)
 	return err
 }
-func newExecutionRequest(b GoalBundle, d NodeDecision, epoch int64, replay ReplayClass) (ExecutionRequest, error) {
+func newExecutionRequest(b GoalBundle, d WorkDecision, epoch int64, replay ReplayClass) (ExecutionRequest, error) {
 	var entropy [32]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return ExecutionRequest{}, err
@@ -205,11 +205,11 @@ func newExecutionRequest(b GoalBundle, d NodeDecision, epoch int64, replay Repla
 		if t.ID != d.Task {
 			continue
 		}
-		for _, n := range t.Graph.Nodes {
-			if n.ID == d.Node {
-				return ExecutionRequest{Project: b.Project, Goal: b.ID, Task: t.ID, Node: n.ID, RunID: hex.EncodeToString(entropy[:16]), ClaimToken: hex.EncodeToString(entropy[16:]), Epoch: epoch, TaskGraph: b.Graph, ExecutionGraph: t.Graph.Revision, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy, ReplayClass: replay}, nil
+		for _, n := range t.Workflow.Units {
+			if n.ID == d.WorkUnit {
+				return ExecutionRequest{Project: b.Project, Goal: b.ID, Task: t.ID, WorkUnit: n.ID, RunID: hex.EncodeToString(entropy[:16]), ClaimToken: hex.EncodeToString(entropy[16:]), Epoch: epoch, TaskGraph: b.Graph, WorkflowRun: t.Workflow.WorkflowRun, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy, ReplayClass: replay}, nil
 			}
 		}
 	}
-	return ExecutionRequest{}, &IntegrityError{d.Node, "ready definition missing"}
+	return ExecutionRequest{}, &IntegrityError{d.WorkUnit, "ready definition missing"}
 }

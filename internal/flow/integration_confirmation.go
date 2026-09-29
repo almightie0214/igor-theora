@@ -149,17 +149,17 @@ func confirmationProjection(ctx context.Context, tx *sql.Tx, i IntegrationIntent
 	if err = validateIntegrationReservation(ctx, tx, q, task); err != nil {
 		return q, err
 	}
-	n := s.Nodes[q.Node]
+	n := s.Units[q.WorkUnit]
 	// Terminal failure may already have skipped dependents. This boundary cannot
 	// undo that propagation; preserve it rather than commit partial success.
-	if n.State == NodeFailed || n.State == NodeSkipped {
+	if n.State == WorkFailed || n.State == WorkSkipped {
 		return q, ErrStaleRun
 	}
 	// Even a terminal newer attempt is a different owner. Do not attach an old
 	// success to its current leaf; retain the unknown intent for operator recovery.
-	if n.retryRun != q.RunID || n.AcceptedRun != "" || !slices.Contains(task.Graph.CompletionNodes, q.Node) {
+	if n.retryRun != q.RunID || n.AcceptedRun != "" || !slices.Contains(task.Workflow.Required, q.WorkUnit) {
 		return q, ErrStaleRun
 	}
-	q, _, err = settlementLineage(ctx, tx, q, s)
+	q, _, err = authenticatedWorkLineage(ctx, tx, q, s)
 	return q, err
 }

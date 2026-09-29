@@ -29,7 +29,7 @@ func workspaceRecoveryFixture(t *testing.T, before ...func(*bridgeRuntime, flow.
 		t.Fatal(err)
 	}
 	b = planned.Stages[flow.DevelopmentImplement]
-	resources := map[flow.NodeID]flow.ExecutionResources{"implement": sessionResources(b)}
+	resources := map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(b)}
 	q := developmentClaim(t, rt, "incomplete-workspace", resources)
 	for _, setup := range before {
 		setup(rt, q)
@@ -126,14 +126,14 @@ func assertRecoveredWorkspaceFile(t *testing.T, path string) {
 
 func assertRecoveredImplementation(t *testing.T, s *developmentSession, b AgentBinding, q flow.ExecutionRequest, intent studio.WorktreeReceipt) {
 	t.Helper()
-	next := developmentClaim(t, s.rt, "recovered-implement", map[flow.NodeID]flow.ExecutionResources{"implement": sessionResources(b)})
+	next := developmentClaim(t, s.rt, "recovered-implement", map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(b)})
 	if next.Task != q.Task || next.RunID == q.RunID || len(next.ReplacedRuns) != 1 || next.ReplacedRuns[0] != q.RunID {
 		t.Fatal(next)
 	}
 	if result := executeDevelopmentFixture(t, s.rt, next, b); len(result.Artifacts) != 1 {
 		t.Fatal(result)
 	}
-	manifest, err := s.rt.agents.store.NodeRunManifest(context.Background(), string(q.Project), next.RunID)
+	manifest, err := s.rt.agents.store.WorkExecutionManifest(context.Background(), string(q.Project), next.RunID)
 	if err != nil || manifest.Admission.Execution.Workspace != intent.Path {
 		t.Fatal("workspace changed", manifest, err)
 	}

@@ -70,14 +70,14 @@ func assertRecoveredGateViolation(t *testing.T, f *sessionFixture, old productGa
 	}
 	assertStoppedGateSourcePreserved(t, f, old.Source)
 	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), q.Project, q.Goal)
-	if err != nil || state.Snapshot.Nodes[q.Node].State != flow.NodeParked {
+	if err != nil || state.Snapshot.Units[q.WorkUnit].State != flow.WorkParked {
 		t.Fatal("verified physical completion did not retain semantic repair wait", err)
 	}
 	if productStageRun(t, f, flow.DevelopmentReview) != "" || productStageRun(t, f, flow.DevelopmentPublish) != "" {
 		t.Fatal("failed Gate admitted Review or Publish")
 	}
 	var runs, artifacts, acceptances int
-	err = f.server.runtime.database.QueryRow(`SELECT (SELECT count(*) FROM flow_runs WHERE project=? AND node_id=?),(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.Project, q.Node, q.RunID, q.Project, "operation-result-"+q.RunID).Scan(&runs, &artifacts, &acceptances)
+	err = f.server.runtime.database.QueryRow(`SELECT (SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.Project, q.WorkUnit, q.RunID, q.Project, "operation-result-"+q.RunID).Scan(&runs, &artifacts, &acceptances)
 	if err != nil || runs != 1 || artifacts != 0 || acceptances != 1 {
 		t.Fatal("duplicate Gate or fabricated passing artifact", runs, artifacts, acceptances, err)
 	}

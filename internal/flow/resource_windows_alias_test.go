@@ -41,7 +41,7 @@ func TestResourceWindowsAliasAdmissionAndAuthority(t *testing.T) {
 	root := t.TempDir()
 	canonical := filepath.Join(root, "shared", "file")
 	alias := filepath.Join(root, "shared.", "file")
-	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "canonical", Resources: map[NodeID]ExecutionResources{
+	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "canonical", Resources: map[WorkID]ExecutionResources{
 		"n-a": {WritePaths: []string{canonical}}, "n-b": {WritePaths: []string{canonical}},
 	}}
 	first, err := r.Claim(ctx, c)
@@ -54,7 +54,7 @@ func TestResourceWindowsAliasAdmissionAndAuthority(t *testing.T) {
 		t.Fatalf("ambiguous sibling admission accepted: %+v", receipt)
 	}
 	var count int
-	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_runs").Scan(&count); err != nil || count != 1 {
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_execution_records").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("alias admission changed held runs: %d %v", count, err)
 	}
 	c.CommandID = "parent"

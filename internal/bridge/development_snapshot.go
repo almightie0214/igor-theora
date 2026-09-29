@@ -93,7 +93,7 @@ func (a *agentRuntime) reconcileStoppedSnapshot(ctx context.Context, project flo
 		return err
 	}
 	q := permit.Command.Request
-	m, err := a.store.NodeRunManifest(ctx, string(project), q.RunID)
+	m, err := a.store.WorkExecutionManifest(ctx, string(project), q.RunID)
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func (a *agentRuntime) reconcileStoppedSnapshot(ctx context.Context, project flo
 
 func (a *agentRuntime) reconcileHandoffSnapshot(ctx context.Context, source flow.ExecutionOperationSource) error {
 	q := source.Request
-	m, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
 	if err != nil {
 		return err
 	}

@@ -19,18 +19,18 @@ func validateMissingPrerequisite(report *MissingPrerequisiteReport) error {
 
 // The trusted Flow claim carries the precise extra input binding. Preserve all
 // original inputs; no model output or arbitrary changed input permits resume.
-func prerequisiteSessionInputs(q NodeRunRequest, previous NodeRunRequest) bool {
+func prerequisiteSessionInputs(q WorkExecutionRequest, previous WorkExecutionRequest) bool {
 	if q.Material == nil {
 		return false
 	}
 	var node struct {
-		PrerequisiteContinuation *struct{ SourceRun, Command, Node, Input string }
+		PrerequisiteContinuation *struct{ SourceRun, Command, WorkUnit, Input string }
 	}
-	if json.Unmarshal(q.Material.Node, &node) != nil || node.PrerequisiteContinuation == nil {
+	if json.Unmarshal(q.Material.WorkUnit, &node) != nil || node.PrerequisiteContinuation == nil {
 		return false
 	}
 	p := node.PrerequisiteContinuation
-	if p.SourceRun != previous.RunID || q.ContinuationRun != p.SourceRun || p.Command == "" || p.Node == "" || p.Input != "prerequisite" {
+	if p.SourceRun != previous.RunID || q.ContinuationRun != p.SourceRun || p.Command == "" || p.WorkUnit == "" || p.Input != "prerequisite" {
 		return false
 	}
 	return prerequisiteInputAddition(q.Inputs, previous.Inputs, p.Input)

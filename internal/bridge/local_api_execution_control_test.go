@@ -85,7 +85,7 @@ func TestLocalAPIExecutionControlRejectsStaleAndForgedTargets(t *testing.T) {
 		t.Fatalf("unsafe stale error mapping: %d %s", w.Code, w.Body.String())
 	}
 
-	for _, field := range []string{"Node", "Run", "PID"} {
+	for _, field := range []string{"WorkUnit", "Run", "PID"} {
 		w = localRequest(t, api, token, "/api/execution/control/stop", map[string]any{
 			"Project": bundle.Project, "Kind": "task", "Goal": bundle.ID, "Task": bundle.Tasks[0].ID,
 			"CommandID": "forged-" + field, "Reason": "forged target", field: "forged",

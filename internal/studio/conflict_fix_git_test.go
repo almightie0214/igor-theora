@@ -25,9 +25,9 @@ func conflictGitAdmission(t *testing.T, mode string, implementation Implementati
 	admission.Crew = fixTestCrew(t, admission.Crew, "implementer")
 	w := implementation.Worktree
 	admission.Execution.Workspace = w.Path
-	q := admission.Origin.NodeRun
-	q.Task, q.Node, q.RunID = w.Origin.Task, w.Origin.Node, w.Origin.RunID
-	q.Material.Node, _ = json.Marshal(map[string]string{"ID": q.Node})
+	q := admission.Origin.WorkExecution
+	q.Task, q.WorkUnit, q.RunID = w.Origin.Task, w.Origin.WorkUnit, w.Origin.RunID
+	q.Material.WorkUnit, _ = json.Marshal(map[string]string{"ID": q.WorkUnit})
 	old, err := s.Admit(ctx, admission)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func conflictGitAdmission(t *testing.T, mode string, implementation Implementati
 		admission.Crew = fixTestCrew(t, admission.Crew, "fixer")
 	}
 	next := *q
-	next.Node, next.RunID = "fix", "fix-run"
+	next.WorkUnit, next.RunID = "fix", "fix-run"
 	implementation.SourceAgentRun = old.ID
 	implementationRef, err := CaptureImplementation(ctx, implementation, WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }})
 	if err != nil {
@@ -60,14 +60,14 @@ func conflictGitAdmission(t *testing.T, mode string, implementation Implementati
 	next.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "resolve conflict", Inputs: map[string]InputMaterial{}}
 	assignment := FixAssignmentMaterial{Mode: mode, Round: 2, Conflict: &FixAssignmentConflictSource{Source: "prepare-run", Incident: "incident", Notification: "notification", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: sha256.Sum256(proposal)}}
 	assignment.Lineage.Project, assignment.Lineage.Goal, assignment.Lineage.Task = next.Project, next.Goal, next.Task
-	assignment.Lineage.SourceRun, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun = "analysis", string(old.ID), q.RunID
-	assignment.Lineage.FinalizationNodeRun, assignment.Lineage.ImplementationDigest = q.RunID, sha256.Sum256(raw)
+	assignment.Lineage.SourceRun, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousExecution = "analysis", string(old.ID), q.RunID
+	assignment.Lineage.FinalizationExecution, assignment.Lineage.ImplementationDigest = q.RunID, sha256.Sum256(raw)
 	assignmentRaw, _ := json.Marshal(assignment)
 	for name, payload := range map[string][]byte{"implementation": raw, "assignment": assignmentRaw} {
 		next.Material.Inputs[name] = InputMaterial{Binding: json.RawMessage(`{}`), Payload: payload, Digest: sha256.Sum256(payload)}
 	}
 	next.Inputs = json.RawMessage(`{"implementation":{},"assignment":{}}`)
-	next.Material.Node, _ = json.Marshal(map[string]any{"ID": next.Node})
+	next.Material.WorkUnit, _ = json.Marshal(map[string]any{"ID": next.WorkUnit})
 	return s, conflictGitFixture{Fix: FixCommand{Request: next, Crew: admission.Crew, Budget: admission.Budget, Execution: admission.Execution, PreviousLane: old.Admission.Lane}}, old, terminal
 }
 
@@ -90,7 +90,7 @@ func testConflictResolution(t *testing.T, mode string) {
 	c.Workspace, c.Lease = implementation.Worktree, port
 	if mode == "isolated_fixer" {
 		q := c.Fix.Request
-		origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+		origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 		c.Workspace, err = AllocateWorktree(ctx, WorktreeCommand{Origin: origin, GitRepository: candidate.Workspace.GitRepository, Root: candidateTempDir(t), BaseCommit: implementation.Commit}, port)
 		if err != nil {
 			t.Fatal(err)
@@ -125,7 +125,7 @@ func admitConflictFix(t *testing.T, s *Store, c conflictGitFixture) RunManifest 
 func assertConflictFixIsolation(t *testing.T, m, old RunManifest, c conflictGitFixture, mode string) {
 	t.Helper()
 	same := m.Admission.Lane == old.Admission.Lane
-	if m.ID == old.ID || m.Admission.Fix == nil || m.Admission.Fix.Mode != mode || same != (mode == "original_implementer_resume") || (len(m.Admission.Origin.NodeRun.Checkpoint) > 0) != same {
+	if m.ID == old.ID || m.Admission.Fix == nil || m.Admission.Fix.Mode != mode || same != (mode == "original_implementer_resume") || (len(m.Admission.Origin.WorkExecution.Checkpoint) > 0) != same {
 		t.Fatal("generic Fix Run/Lane isolation")
 	}
 	if m.Admission.Execution.Workspace != c.Workspace.Path || (m.Admission.Execution.Workspace == old.Admission.Execution.Workspace) != same {
@@ -183,7 +183,7 @@ func resolveConflictCheckout(t *testing.T, s *Store, c conflictGitFixture, resol
 	candidateWrite(t, c.Workspace.Path, "source.txt", "implementation plus target conflict resolved\n")
 	candidateCommit(t, c.Workspace.Path)
 	commit := strings.TrimSpace(worktreeGit(t, c.Workspace.Path, "rev-parse", "HEAD"))
-	command := ImplementationCommand{Worktree: c.Workspace, Commit: commit, SourceAgentRun: resolver.ID, Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-fix-run", Epoch: c.Fix.Request.Epoch}}
+	command := ImplementationCommand{Worktree: c.Workspace, Commit: commit, SourceAgentRun: resolver.ID, Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-fix-run", Epoch: c.Fix.Request.Epoch}}
 	badWorkspace := c.Workspace
 	badWorkspace.Owner = "forged"
 	if _, err := s.CaptureFixImplementation(ctx, resolver, badWorkspace, command, c.Lease); err == nil {
@@ -194,7 +194,7 @@ func resolveConflictCheckout(t *testing.T, s *Store, c conflictGitFixture, resol
 		t.Fatal(err)
 	}
 	captured, err := ReadImplementation(ctx, c.Workspace.GitRepository, fixed)
-	if err != nil || captured.Provenance.RunID != c.Fix.Request.RunID || captured.Provenance.Node != c.Fix.Request.Node || captured.Provenance.SourceAgentRun != resolver.ID || captured.Provenance.FinalizationRunID != command.Finalization.RunID || captured.Provenance.WorktreeOwner != c.Workspace.Owner || captured.Commit == oldCommit || captured.Corrections != nil {
+	if err != nil || captured.Provenance.RunID != c.Fix.Request.RunID || captured.Provenance.WorkUnit != c.Fix.Request.WorkUnit || captured.Provenance.SourceAgentRun != resolver.ID || captured.Provenance.FinalizationRunID != command.Finalization.RunID || captured.Provenance.WorktreeOwner != c.Workspace.Owner || captured.Commit == oldCommit || captured.Corrections != nil {
 		t.Fatal("stale implementation lineage", err)
 	}
 	return fixed

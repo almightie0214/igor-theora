@@ -13,22 +13,22 @@ func (r Root) QueryTaskCompletionWork(ctx context.Context, c TaskCompletionRecov
 		return out, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, Node: c.SourceNode, RunID: c.SourceRun}
+		q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkUnit: c.SourceWork, RunID: c.SourceRun}
 		b, g, _, err := loadTaskRecoverySnapshot(ctx, tx, q)
 		if err != nil {
 			return err
 		}
-		if g.Revision != c.ExpectedRevision {
+		if g.WorkflowRun != c.ExpectedWorkflowRun {
 			return ErrRevisionConflict
 		}
-		q.TaskGraph, q.ExecutionGraph = b.Graph, g.Revision
-		for _, node := range g.Nodes {
-			if node.ID == q.Node {
+		q.TaskGraph, q.WorkflowRun = b.Graph, g.WorkflowRun
+		for _, node := range g.Units {
+			if node.ID == q.WorkUnit {
 				q.ExecutorKey = node.ExecutorKey
 			}
 		}
 		var raw []byte
-		if err = tx.QueryRowContext(ctx, `SELECT fixed_inputs FROM flow_runs WHERE project=? AND id=? AND node_id=?`, c.Project, c.SourceRun, c.SourceNode).Scan(&raw); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT fixed_inputs FROM flow_execution_records WHERE project=? AND id=? AND work_unit=?`, c.Project, c.SourceRun, c.SourceWork).Scan(&raw); err != nil {
 			return err
 		}
 		if err = json.Unmarshal(raw, &q.Inputs); err != nil {

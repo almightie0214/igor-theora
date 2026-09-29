@@ -27,16 +27,16 @@ func TestDevelopmentSubmissionHandsWorkspaceToExactFinalizer(t *testing.T) {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, source.Project)
-	wrong := map[NodeID]ExecutionResources{NodeID(DevelopmentFinalize): {WritePaths: []string{t.TempDir()}}}
-	preview, err := r.PreviewExecutionScope(ctx, ScopePreviewRequest{Project: source.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}, Resources: map[GoalID]map[NodeID]ExecutionResources{"goal-id": wrong}})
-	if err != nil || len(preview.ClaimCandidates) != 1 || preview.ClaimCandidates[0].Node != NodeID(DevelopmentFinalize) {
+	wrong := map[WorkID]ExecutionResources{WorkID(DevelopmentFinalize): {WritePaths: []string{t.TempDir()}}}
+	preview, err := r.PreviewExecutionScope(ctx, ScopePreviewRequest{Project: source.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}, Resources: map[GoalID]map[WorkID]ExecutionResources{"goal-id": wrong}})
+	if err != nil || len(preview.ClaimCandidates) != 1 || preview.ClaimCandidates[0].WorkUnit != WorkID(DevelopmentFinalize) {
 		t.Fatal("preview did not transfer the protected handoff", preview.ClaimCandidates, err)
 	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: source.Project, Goal: "goal-id", CommandID: "exact-finalizer", Resources: wrong})
-	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentFinalize) || claim.Request.Handoff == nil || claim.Request.Handoff.SourceRun != source.RunID {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(DevelopmentFinalize) || claim.Request.Handoff == nil || claim.Request.Handoff.SourceRun != source.RunID {
 		t.Fatal("exact finalizer did not consume handoff", claim, err)
 	}
-	if !reflect.DeepEqual(claim.Request.Resources, claim.Request.Handoff.Resources) || reflect.DeepEqual(claim.Request.Resources, wrong[NodeID(DevelopmentFinalize)]) {
+	if !reflect.DeepEqual(claim.Request.Resources, claim.Request.Handoff.Resources) || reflect.DeepEqual(claim.Request.Resources, wrong[WorkID(DevelopmentFinalize)]) {
 		t.Fatal("configured scope replaced protected handoff", claim.Request.Resources)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_development_handoffs WHERE project=? AND source_run=? AND claimed_run=?`, source.Project, source.RunID, claim.Request.RunID), 1, "claimed handoff lost finalizer binding")

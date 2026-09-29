@@ -13,7 +13,7 @@ M5 리뷰 보완의 범위는 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원
 1. [용어와 소유권](glossary-and-ownership.md)
 2. [전체 아키텍처](architecture.md)
 3. [Code structure and complexity policy](code-structure-policy.md)
-4. [Graph 실행 모델](graph-execution.md)과 [실행 범위](execution-scopes.md)
+4. [Task Graph와 WorkflowRun 실행 모델](graph-execution.md)과 [실행 범위](execution-scopes.md)
 5. [Agent와 Studio Runtime](agents-and-runtime.md)
 6. [Provider 계정·역할별 모델·rotation](provider-accounts-and-rotation.md)
 7. [Agent Run 진행과 예산](agent-run-budget.md)
@@ -36,12 +36,16 @@ M5 리뷰 보완의 범위는 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원
 | 실제 provider/account route, 호출 원본·usage·failover와 정산 | [Studio 호출 경계](agents-and-runtime.md#실제-route와-호출-admission), [Provider 계정 설계](provider-accounts-and-rotation.md) |
 | 역할별 model, 전역 multi-account/quota group과 provider별 rotation | [Provider 계정 설계](provider-accounts-and-rotation.md) |
 | Admission snapshot, 실행 evidence와 terminal summary | [Run Manifest](agents-and-runtime.md#run-manifest) |
-| NodeRun/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
+| WorkExecution/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
+| 등록 업무·고정 실행 origin·현재 claim·required AND와 exact 후보 완료 | [WorkflowRun 실행 모델](graph-execution.md) |
+| 문맥별 Session 선택 CAS·원 workspace/context/accounting 참조 | [업무 배정과 Session](work-session.md) |
+| 원 native receipt·late settlement·Stop·현재 저장 활성화와 보존 source 연결 | [단일 실행·복구 계약](execution-recovery-contract.md) |
+| 직접 WorkExecution의 native provider composition | [Studio WorkExecution](studio-codex-noderun.md) |
 | B7 이후 회사 증원 승인, 선임 포함 depth 3·예산에 따른 폭, 보고선과 독립 업무 | [Agent 증원과 업무 위임 — 후속 확장](agent-staffing-and-delegation.md) |
 | B7 이후 C3-Gate: Goal 자체의 방향성·복잡도·계약 검토와 보완·완료 판정 | [Goal Completion Gate — 후속 계획](goal-completion-gate.md) |
 | Count-unbounded, Progress Lease와 명시적 예산 | [Agent Run 예산](agent-run-budget.md) |
-| B4의 context admission·원본 열람·resume/park | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
-| B5 결과·round expansion·완료 판정의 atomicity | [Graph expansion](graph-execution.md#b5-expansion과-완료-판정) |
+| 현재 context admission·원본 열람·resume/park | [Context 계약](context-and-compaction.md#현재-context-admission과-resume) |
+| 결과·source-linked 후속 업무·required 완료 판정의 원자성 | [업무 결과와 후속 등록](graph-execution.md#b5-expansion과-완료-판정) |
 | B5/B6 병렬 Task, 3-way 후보·최종 리뷰·non-force 게시 | [Integration](graph-execution.md#integration), [Task 병렬성](graph-execution.md#task-graph-병렬성) |
 | Integration conflict의 common Investigation 복구와 검토된 해결 후보 게시 | [Maestro conflict 복구](maestro.md#integration-conflict-복구) |
 | 전체/Goal/Task까지 범위, 선행 완료 때만 Task만, 병렬 admission fence | [Flow 실행 범위](execution-scopes.md) |
@@ -53,7 +57,7 @@ M2/B1·M3/B2의 현재 Task 경계는 유지한다. B4의 최소 context 안전 
 
 Bootstrap은 B4/B5의 전역 multi-account·rotation·Studio 호출 원본, B5/B6의 실제 병렬 구현·개별 3-way 통합과 최소 Maestro conflict 복구를 포함한다. B6 뒤 B6-UI에서 최소 운영 UI·Flow 실행 범위를 연결하고 B7은 이를 사용한 self-hosting으로 확인한다. Full Design Room은 C3, 고급 화면 확장은 C8이며 UI 전체를 self-hosting 이후로 미루지 않는다.
 
-독립 Reviewer는 정식 Review Node로 유지하며 sub-agent 증원에 의존하지 않는다. 증원·재위임·추가 예산 배분·보고선과 위임 결과 조합은 B7 이후 별도 확장으로 편성한다. 해당 후속 설계를 이유로 B3–B7에 staffing 전용 schema, placeholder API나 acceptance를 추가하지 않는다.
+독립 Reviewer는 정식 Review 업무로 유지하며 sub-agent 증원에 의존하지 않는다. 증원·재위임·추가 예산 배분·보고선과 위임 결과 조합은 B7 이후 별도 확장으로 편성한다. 해당 후속 설계를 이유로 B3–B7에 staffing 전용 schema, placeholder API나 acceptance를 추가하지 않는다.
 
 Goal Completion Gate는 B7 이후 C3 다음의 C3-Gate에서 추가한다. Goal 사이의 별도 승인이 아니라 Goal 자체의 완료 조건을 확장하며, 현재 B2/B7 완료 규칙과 기존 Goal 이력은 변경하지 않는다. 새 template 적용·독립 검토·승인된 보완과 UI 구분은 [후속 계획](goal-completion-gate.md)을 따른다.
 
@@ -117,7 +121,7 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - 동일한 lifecycle을 여러 subsystem이 동시에 소유하지 않는다.
 - source 구조는 [`code-structure-policy.md`](code-structure-policy.md)의 파일·함수·복잡도 budget과 owner 규칙을 bootstrap부터 따른다.
 - managed Agent Run에는 스텝 상한이 없다. 스텝 수는 계량과 진행 관찰에만 사용한다.
-- legacy 이름인 Auto Relay, AR, Igor-sir, Igor-Thrago, ActorSession과 Attempt는 역사적 비교나 migration 설명에서만 사용한다.
+- 대체된 Auto Relay, AR, Igor-sir, Igor-Thrago, ActorSession, Attempt와 Task 내부 Node/NodeRun/ExecutionGraph는 명시적 역사 provenance에서만 사용한다. 현재 실행 fallback이나 자동 migration 설명으로 사용하지 않는다.
 - 내부 source는 Plugin이라고 부르지 않는다. Plugin은 외부에서 설치되는 확장만 의미한다.
 - 계약 변경은 용어 정의, owner 문서와 로드맵의 관련 참조를 같은 변경에서 맞춘다.
 - 이슈 요약만으로 정본의 안전 경계를 약화하지 않는다.
@@ -126,4 +130,4 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 
 ## 현재 상태
 
-현재 문서는 초기 architecture baseline이다. 아직 schema, package와 interface의 exact code shape를 고정하지 않는다. 첫 구현은 문서의 owner와 visible behavior를 보존하고 구조 gate를 통과하면서 가장 작은 self-hosting loop부터 만든다.
+현재 설계는 Task Graph를 유지하고 기존 WorkflowRun·직접 등록 업무·accepted 결과를 진행 정본으로 사용한다. 문서의 현재 계약은 실행 성공이나 rollout evidence가 아니다. 검증·review·integration 근거와 실제 개발 상태는 연결된 Issue·PR에서 확인한다.

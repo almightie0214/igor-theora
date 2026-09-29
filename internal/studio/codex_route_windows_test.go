@@ -31,7 +31,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	a, _ := observedAccount(t, s, "one")
 	c := manifestFixture(t, s)
 	if !compose && len(history) > 0 {
-		c.Origin.NodeRun.Material.TaskObjective = history[0]
+		c.Origin.WorkExecution.Material.TaskObjective = history[0]
 	}
 	c.Execution.Workspace = t.TempDir()
 	if err := os.WriteFile(filepath.Join(c.Execution.Workspace, "x"), []byte("production read fixture"), 0600); err != nil {

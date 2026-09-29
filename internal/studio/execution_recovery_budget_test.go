@@ -24,7 +24,7 @@ func TestExecutionRecoveryBudgetHistory(t *testing.T) {
 	if err := s.recordBudget(t.Context(), fresh.ID, *current.Budget); err != nil {
 		t.Fatal(err)
 	}
-	query, err := s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.NodeRun.RunID, fresh.Admission.Origin.NodeRun.RunID}, 0, 100)
+	query, err := s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.WorkExecution.RunID, fresh.Admission.Origin.WorkExecution.RunID}, 0, 100)
 	if err != nil || len(query.Runs) != 2 {
 		t.Fatal("historical source aborted recovery projection", query, err)
 	}
@@ -57,7 +57,7 @@ func TestExecutionRecoveryBudgetOmitsWaitingPredecessor(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE studio_loops SET result=NULL,state='waiting',reason='["execution_investigation_required"]' WHERE run_id=?`, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	query, err := s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.NodeRun.RunID, fresh.Admission.Origin.NodeRun.RunID}, 0, 100)
+	query, err := s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.WorkExecution.RunID, fresh.Admission.Origin.WorkExecution.RunID}, 0, 100)
 	if err != nil || len(query.Runs) != 2 {
 		t.Fatal("waiting predecessor hid execution status", query, err)
 	}
@@ -78,9 +78,9 @@ func TestExecutionRecoveryBudgetRejectsBrokenSuccessorHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := *command.Origin.NodeRun
+	request := *command.Origin.WorkExecution
 	request.RunID = "unstarted-recovery"
-	command.Origin.NodeRun = &request
+	command.Origin.WorkExecution = &request
 	unstarted, err := s.AdmitFreshWork(t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
@@ -94,13 +94,13 @@ func TestExecutionRecoveryBudgetRejectsBrokenSuccessorHead(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE studio_budget_accounts SET head=? WHERE identity=?`, unstarted.ID, terminal.Budget.Identity); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.NodeRun.RunID}, 0, 100); err == nil {
+	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.WorkExecution.RunID}, 0, 100); err == nil {
 		t.Fatal("unstarted recovery head hid missing accounting claim")
 	}
 	if _, err = s.db.Exec(`UPDATE studio_budget_accounts SET head='missing-successor' WHERE identity=?`, terminal.Budget.Identity); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.NodeRun.RunID}, 0, 100); err == nil {
+	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.WorkExecution.RunID}, 0, 100); err == nil {
 		t.Fatal("broken recovery head hid missing accounting lineage")
 	}
 	if _, err = s.db.Exec(`UPDATE studio_budget_accounts SET head=? WHERE identity=?`, fresh.ID, terminal.Budget.Identity); err != nil {
@@ -112,7 +112,7 @@ func TestExecutionRecoveryBudgetRejectsBrokenSuccessorHead(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE studio_runs SET admission='{}' WHERE run_id=?`, fresh.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.NodeRun.RunID}, 0, 100); err == nil {
+	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.WorkExecution.RunID}, 0, 100); err == nil {
 		t.Fatal("corrupt recovery admission hid broken accounting lineage")
 	}
 	corrupt := fresh.Admission
@@ -123,7 +123,7 @@ func TestExecutionRecoveryBudgetRejectsBrokenSuccessorHead(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE studio_runs SET admission=? WHERE run_id=?`, raw, fresh.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.NodeRun.RunID}, 0, 100); err == nil {
+	if _, err = s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.WorkExecution.RunID}, 0, 100); err == nil {
 		t.Fatal("corrupt recovery seal hid broken accounting lineage")
 	}
 }
@@ -135,7 +135,7 @@ func assertMissingHistoricalBudgetRejected(t *testing.T, s *Store, old RunManife
 	if _, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.NodeRun.RunID}, 0, 100); err == nil {
+	if _, err := s.QueryExecutionRuns(t.Context(), "p", []string{old.Admission.Origin.WorkExecution.RunID}, 0, 100); err == nil {
 		t.Fatal("missing historical budget became zero usage")
 	}
 }

@@ -22,19 +22,19 @@ const (
 // scope, budget and effect settlement before deciding or admitting any repair.
 // References are opaque; Crew neither imports Flow types nor reads its store.
 type RepairProposal struct {
-	Investigation      *InvestigationProposal `json:"investigation,omitempty"`
-	Contract           OutputContract         `json:"contract"`
-	Summary            string                 `json:"summary"`
-	SourceNotification string                 `json:"source_notification"`
-	ExpectedRevision   uint64                 `json:"expected_revision"`
-	Target             string                 `json:"target"`
-	Head               string                 `json:"head"`
-	Implementation     string                 `json:"implementation"`
-	MergeBases         []string               `json:"merge_bases"`
-	EvidenceReference  string                 `json:"evidence_reference"`
-	EffectState        string                 `json:"effect_state"`
-	Action             RepairAction           `json:"action"`
-	Rationale          string                 `json:"rationale"`
+	Investigation       *InvestigationProposal `json:"investigation,omitempty"`
+	Contract            OutputContract         `json:"contract"`
+	Summary             string                 `json:"summary"`
+	SourceNotification  string                 `json:"source_notification"`
+	ExpectedWorkflowRun string                 `json:"expected_workflow_run"`
+	Target              string                 `json:"target"`
+	Head                string                 `json:"head"`
+	Implementation      string                 `json:"implementation"`
+	MergeBases          []string               `json:"merge_bases"`
+	EvidenceReference   string                 `json:"evidence_reference"`
+	EffectState         string                 `json:"effect_state"`
+	Action              RepairAction           `json:"action"`
+	Rationale           string                 `json:"rationale"`
 }
 
 // ValidateRepairProposal does not grant authority, accept an Artifact or certify
@@ -43,8 +43,8 @@ func ValidateRepairProposal(p RepairProposal) error {
 	if p.Investigation != nil {
 		return validateInvestigationProposal(p)
 	}
-	if p.Contract != OutputRepairProposal || p.ExpectedRevision == 0 {
-		return fmt.Errorf("repair proposal requires contract and source revision")
+	if p.Contract != OutputRepairProposal {
+		return fmt.Errorf("repair proposal requires contract")
 	}
 	switch p.Action {
 	case RepairReprepare, RepairOriginalImplementer, RepairIsolatedFixer, RepairPark, RepairUserDecision:
@@ -53,6 +53,7 @@ func ValidateRepairProposal(p RepairProposal) error {
 	}
 	for _, field := range []struct{ name, value string }{
 		{"summary", p.Summary}, {"source notification", p.SourceNotification},
+		{"workflow", p.ExpectedWorkflowRun},
 		{"target", p.Target}, {"head", p.Head}, {"implementation", p.Implementation},
 		{"evidence reference", p.EvidenceReference}, {"effect state", p.EffectState},
 		{"rationale", p.Rationale},

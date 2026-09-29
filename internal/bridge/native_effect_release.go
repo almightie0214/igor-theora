@@ -24,7 +24,7 @@ func (a *agentRuntime) withNativeToolEffect(ctx context.Context, q flow.Executio
 	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	m, readErr := a.store.NodeRunManifest(persist, string(q.Project), q.RunID)
+	m, readErr := a.store.WorkExecutionManifest(persist, string(q.Project), q.RunID)
 	if readErr != nil {
 		return errors.Join(err, readErr)
 	}

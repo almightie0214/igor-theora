@@ -30,9 +30,9 @@ type executionRunnerResult struct {
 
 type executionRunnerPage struct {
 	plan      WorkAgentPlan
-	resources map[GoalID]map[NodeID]ExecutionResources
-	expected  map[GoalID]map[NodeID][32]byte
-	excluded  map[GoalID]map[NodeID][32]byte
+	resources map[GoalID]map[WorkID]ExecutionResources
+	expected  map[GoalID]map[WorkID][32]byte
+	excluded  map[GoalID]map[WorkID][32]byte
 	delay     time.Duration
 }
 
@@ -145,7 +145,7 @@ func (r Root) pendingExecutionAcceptances(ctx context.Context, project ProjectKe
 		return nil, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT o.result,o.receipt FROM flow_execution_observations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id WHERE o.project=? AND r.state='observed' ORDER BY r.ordinal,r.id`, project)
+		rows, err := tx.QueryContext(ctx, `SELECT o.result,o.receipt FROM flow_execution_observations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id WHERE o.project=? AND r.state='observed' ORDER BY execution_sequence,r.id`, project)
 		if err != nil {
 			return err
 		}
@@ -185,7 +185,7 @@ func (r *ExecutionRunner) dispatchPage() (time.Duration, bool, error) {
 }
 
 func (r *ExecutionRunner) preparePage() (executionRunnerPage, error) {
-	page := executionRunnerPage{resources: make(map[GoalID]map[NodeID]ExecutionResources), expected: make(map[GoalID]map[NodeID][32]byte), excluded: make(map[GoalID]map[NodeID][32]byte)}
+	page := executionRunnerPage{resources: make(map[GoalID]map[WorkID]ExecutionResources), expected: make(map[GoalID]map[WorkID][32]byte), excluded: make(map[GoalID]map[WorkID][32]byte)}
 	work, err := r.root.QueryAdmissionWork(r.ctx, r.project)
 	if err != nil {
 		return page, err
@@ -202,9 +202,9 @@ func (r *ExecutionRunner) preparePage() (executionRunnerPage, error) {
 		return page, err
 	}
 	exclude := func(item WorkRequirement) {
-		goal, node := item.Request.Goal, item.Request.Node
+		goal, node := item.Request.Goal, item.Request.WorkUnit
 		if page.excluded[goal] == nil {
-			page.excluded[goal] = make(map[NodeID][32]byte)
+			page.excluded[goal] = make(map[WorkID][32]byte)
 		}
 		page.resources[goal][node] = ExecutionResources{}
 		page.excluded[goal][node] = item.Digest
@@ -215,7 +215,7 @@ func (r *ExecutionRunner) preparePage() (executionRunnerPage, error) {
 			page.delay = item.Observation.RetryAfter
 		}
 		if page.resources[item.Request.Goal] == nil {
-			page.resources[item.Request.Goal] = make(map[NodeID]ExecutionResources)
+			page.resources[item.Request.Goal] = make(map[WorkID]ExecutionResources)
 		}
 		if !runnerPlanContains(page.plan, item) {
 			exclude(item)
@@ -228,10 +228,10 @@ func (r *ExecutionRunner) preparePage() (executionRunnerPage, error) {
 			continue
 		}
 		if page.expected[item.Request.Goal] == nil {
-			page.expected[item.Request.Goal] = make(map[NodeID][32]byte)
+			page.expected[item.Request.Goal] = make(map[WorkID][32]byte)
 		}
-		page.resources[item.Request.Goal][item.Request.Node] = prepared
-		page.expected[item.Request.Goal][item.Request.Node] = item.Digest
+		page.resources[item.Request.Goal][item.Request.WorkUnit] = prepared
+		page.expected[item.Request.Goal][item.Request.WorkUnit] = item.Digest
 	}
 	return page, errors.Join(failures...)
 }
@@ -249,8 +249,8 @@ func (r *ExecutionRunner) claimPage(page executionRunnerPage) (time.Duration, bo
 		if receipt.Request == nil {
 			return page.delay, false, nil
 		}
-		delete(page.expected[receipt.Request.Goal], receipt.Request.Node)
-		delete(page.resources[receipt.Request.Goal], receipt.Request.Node)
+		delete(page.expected[receipt.Request.Goal], receipt.Request.WorkUnit)
+		delete(page.resources[receipt.Request.Goal], receipt.Request.WorkUnit)
 		if len(page.expected[receipt.Request.Goal]) == 0 {
 			delete(page.expected, receipt.Request.Goal)
 		}

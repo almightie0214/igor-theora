@@ -18,7 +18,7 @@ func allocationFixture(t *testing.T) (Root, ExecutionRequest) {
 		t.Fatal(err)
 	}
 	b := validBundle()
-	b.Tasks[0].Graph.Nodes[0].Policy.MaxRetries = 1
+	b.Tasks[0].Workflow.Units[0].Policy.MaxRetries = 1
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ func TestSessionGateViolationParksWithRealEvidence(t *testing.T) {
 	for time.Now().Before(deadline) {
 		var state flow.RuntimeQuery
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-		if state.Nodes["A-structural_gate"].RunState == "suspended" {
+		if state.Units["A-structural_gate"].RunState == "suspended" {
 			assertGateViolationParked(t, f, state, gate)
 			return
 		}
@@ -36,7 +36,7 @@ func TestSessionGateViolationParksWithRealEvidence(t *testing.T) {
 
 func assertGateViolationParked(t *testing.T, f *sessionFixture, state flow.RuntimeQuery, gate sessionGate) {
 	t.Helper()
-	if state.Snapshot.Nodes["A-review"].HasHistory || state.Snapshot.Nodes["A-publish_integration"].HasHistory {
+	if state.Snapshot.Units["A-review"].HasHistory || state.Snapshot.Units["A-publish_integration"].HasHistory {
 		t.Fatal("Gate policy failure orphaned claim or admitted successors")
 	}
 	var detail flow.RunDetail
@@ -59,7 +59,7 @@ func reopenGateViolation(t *testing.T, f *sessionFixture) {
 	}
 	f.reopen(t)
 	after, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", "goal")
-	if err != nil || after.Nodes["A-structural_gate"].RunState != "suspended" {
+	if err != nil || after.Units["A-structural_gate"].RunState != "suspended" {
 		t.Fatal("reopen changed drained policy failure", err)
 	}
 	t.Log("real fresh checker hard violation retained exact Gate report; parked/settled; no Review/Publish or orphan/quarantine before/after reopen")

@@ -19,13 +19,13 @@ type RepairSourceObservation struct {
 // InspectRepairSource reads the current accounting head and actual effect
 // records. A completed historic manifest alone is not evidence that its work is
 // quiescent or that a successor still has an available cumulative allowance.
-func (s *Store) InspectRepairSource(ctx context.Context, project, nodeRun string, ceiling BudgetSnapshot) (out RepairSourceObservation, err error) {
-	out.Manifest, err = s.NodeRunManifest(ctx, project, nodeRun)
+func (s *Store) InspectRepairSource(ctx context.Context, project, execution string, ceiling BudgetSnapshot) (out RepairSourceObservation, err error) {
+	out.Manifest, err = s.WorkExecutionManifest(ctx, project, execution)
 	if err != nil {
 		return out, err
 	}
 	m := out.Manifest
-	if m.Admission.Origin.NodeRun == nil || m.Admission.Review != nil {
+	if m.Admission.Origin.WorkExecution == nil || m.Admission.Review != nil {
 		return out, ErrConflict
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {

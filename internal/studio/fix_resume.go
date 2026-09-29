@@ -13,7 +13,7 @@ func (s *Store) resumeFix(ctx context.Context, c FixCommand, a FixAssignmentMate
 	var result LoopResult
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, c.Request.Project, c.Request.ContinuationRun).Scan(&prior.ID, &raw); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND work_execution=?`, c.Request.Project, c.Request.ContinuationRun).Scan(&prior.ID, &raw); err != nil {
 			return err
 		}
 		if err := decodeManifest(prior.ID, raw, &prior); err != nil {
@@ -43,10 +43,10 @@ func (s *Store) resumeFix(ctx context.Context, c FixCommand, a FixAssignmentMate
 	// A zero-step park can report the account's older private checkpoint. Keep
 	// only context already admitted to this Lane, not the accounting projection.
 	if result.Progress.Step == 0 && result.Budget.CheckpointRun != prior.ID {
-		c.Request.Checkpoint = prior.Admission.Origin.NodeRun.Checkpoint
+		c.Request.Checkpoint = prior.Admission.Origin.WorkExecution.Checkpoint
 	}
 	c.Budget.PreviousRun = prior.ID
-	next := AdmissionCommand{fix: &evidence, Lane: prior.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &c.Request}, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, ContextView: prior.Admission.ContextView}
+	next := AdmissionCommand{fix: &evidence, Lane: prior.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &c.Request}, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, ContextView: prior.Admission.ContextView}
 	if err := s.recoverWorkLane(ctx, &next, prior); err != nil {
 		return RunManifest{}, err
 	}
@@ -54,8 +54,8 @@ func (s *Store) resumeFix(ctx context.Context, c FixCommand, a FixAssignmentMate
 }
 
 func validateFixResume(c FixCommand, implementation, prior RunManifest) error {
-	p, q := prior.Admission.Origin.NodeRun, c.Request
-	if p == nil || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node || p.RunID == q.RunID {
+	p, q := prior.Admission.Origin.WorkExecution, c.Request
+	if p == nil || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.WorkUnit != q.WorkUnit || p.RunID == q.RunID {
 		return ErrConflict
 	}
 	f := prior.Admission.Fix

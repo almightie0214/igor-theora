@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRequest, binding AgentBinding, request studio.NodeRunRequest) (studio.RunManifest, bool, error) {
+func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRequest, binding AgentBinding, request studio.WorkExecutionRequest) (studio.RunManifest, bool, error) {
 	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return studio.RunManifest{}, false, nil
 	}
@@ -42,6 +42,6 @@ func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRe
 	if err != nil {
 		return studio.RunManifest{}, true, err
 	}
-	m, err := a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: prior.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: prior.Execution, ContextView: prior.ContextView, Budget: prior.Budget})
+	m, err := a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: prior.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginWorkExecution, WorkExecution: &request}, Crew: captured, Execution: prior.Execution, ContextView: prior.ContextView, Budget: prior.Budget})
 	return m, true, err
 }

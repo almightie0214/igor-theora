@@ -38,7 +38,7 @@ func assertConflictIndependentReview(t *testing.T, s *Store, c conflictGitFixtur
 		t.Fatal("repair gate failed", err, report.Error)
 	}
 	q := c.Fix.Request
-	q.Node, q.RunID = "review", "review-run"
+	q.WorkUnit, q.RunID = "review", "review-run"
 	q.Checkpoint = []byte("resolver-private-checkpoint")
 	reviewer, err := s.AdmitReviewer(ctx, ReviewerCommand{Request: q, Crew: fixTestCrew(t, c.Fix.Crew, "reviewer"), Budget: BudgetSnapshot{Source: "review-policy"}, Repository: w.GitRepository, Candidate: ref, Gate: gate, Specification: "resolve integration conflict", Acceptance: "preserve target and implementation", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)})
 	if err != nil {

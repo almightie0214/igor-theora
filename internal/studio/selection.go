@@ -12,7 +12,7 @@ import (
 )
 
 // CallBinding is Studio's immutable operation identity. Flow claim fields bind
-// the operation to its admitted NodeRun without making Flow the call owner.
+// the operation to its admitted WorkExecution without making Flow the call owner.
 type CallBinding struct {
 	Project, CommandID, RunID, ClaimToken string
 	Epoch                                 int64
@@ -165,7 +165,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 	if err != nil {
 		return out, err
 	}
-	origin := manifest.Admission.Origin.NodeRun
+	origin := manifest.Admission.Origin.WorkExecution
 	expected := originExecutionClaim(origin)
 	if c.Claim != nil {
 		expected = *c.Claim

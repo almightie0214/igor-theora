@@ -21,7 +21,7 @@ func TestCommitImplementationCreatesExactArtifactAndFencesReplay(t *testing.T) {
 	candidateWrite(t, repo, "base.txt", "base\n")
 	candidateCommit(t, repo)
 	base := strings.TrimSpace(worktreeGit(t, repo, "rev-parse", "HEAD"))
-	origin := WorktreeOrigin{Project: "p", Goal: "g", Task: "t", Node: "implement", RunID: "run", Epoch: 1, ClaimToken: "token"}
+	origin := WorktreeOrigin{Project: "p", Goal: "g", Task: "t", WorkUnit: "implement", RunID: "run", Epoch: 1, ClaimToken: "token"}
 	lease := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
 	w, err := AllocateWorktree(context.Background(), WorktreeCommand{Origin: origin, GitRepository: repo, Root: candidateTempDir(t), BaseCommit: base}, lease)
 	if err != nil {
@@ -34,7 +34,7 @@ func TestCommitImplementationCreatesExactArtifactAndFencesReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	submission := ImplementationSubmission{NodeRun: "run", WorkspaceOwner: w.Owner, SourceHead: head, ProspectiveTree: tree}
+	submission := ImplementationSubmission{WorkExecution: "run", WorkspaceOwner: w.Owner, SourceHead: head, ProspectiveTree: tree}
 	checkoutOnly := WorktreeLeasePort{Validate: func(_ context.Context, _ WorktreeOrigin, path string) error {
 		if path != w.Path {
 			return ErrConflict
@@ -53,7 +53,7 @@ func TestCommitImplementationCreatesExactArtifactAndFencesReplay(t *testing.T) {
 		t.Fatal(commit, err)
 	}
 	assertCommitReceiptRecovery(t, w, submission, lease, commit)
-	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}
+	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}}
 	if _, err = CaptureImplementation(context.Background(), command, lease); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestCommitImplementationRejectsChangedSealedContent(t *testing.T) {
 	candidateWrite(t, repo, "source.txt", "base\n")
 	candidateCommit(t, repo)
 	base := strings.TrimSpace(worktreeGit(t, repo, "rev-parse", "HEAD"))
-	origin := WorktreeOrigin{Project: "p", Goal: "g", Task: "t", Node: "implement", RunID: "run", Epoch: 1, ClaimToken: "token"}
+	origin := WorktreeOrigin{Project: "p", Goal: "g", Task: "t", WorkUnit: "implement", RunID: "run", Epoch: 1, ClaimToken: "token"}
 	lease := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
 	w, err := AllocateWorktree(context.Background(), WorktreeCommand{Origin: origin, GitRepository: repo, Root: candidateTempDir(t), BaseCommit: base}, lease)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestCommitImplementationRejectsChangedSealedContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	submission := ImplementationSubmission{NodeRun: "run", WorkspaceOwner: w.Owner, SourceHead: head, ProspectiveTree: tree}
+	submission := ImplementationSubmission{WorkExecution: "run", WorkspaceOwner: w.Owner, SourceHead: head, ProspectiveTree: tree}
 	if err = os.WriteFile(filepath.Join(w.Path, "source.txt"), []byte("foreign\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

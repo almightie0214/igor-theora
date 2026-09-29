@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS flow_knowledge_reconcile_pending(
  review_result_digest BLOB NOT NULL CHECK(length(review_result_digest)=32),
  state TEXT NOT NULL CHECK(state IN ('pending','reconciled')),
  PRIMARY KEY(project,identity),
- FOREIGN KEY(project,review_run) REFERENCES flow_runs(project,id));
+ FOREIGN KEY(project,review_run) REFERENCES flow_executions(project,id));
 CREATE TABLE IF NOT EXISTS flow_project_knowledge(
  project TEXT NOT NULL,
  candidate_id TEXT NOT NULL,

@@ -58,8 +58,8 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	if err != nil {
 		return
 	}
-	if a.Origin.NodeRun != nil && a.Budget.Allocation != nil {
-		out.Account, out.Used, err = workflowTokenUsage(ctx, tx, a.Origin.NodeRun.Project, a.Origin.NodeRun.WorkflowRun)
+	if a.Origin.WorkExecution != nil && a.Budget.Allocation != nil {
+		out.Account, out.Used, err = workflowTokenUsage(ctx, tx, a.Origin.WorkExecution.Project, a.Origin.WorkExecution.WorkflowRun)
 		if err != nil {
 			return
 		}
@@ -92,7 +92,11 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 // Assemble readable detailed evidence only for an assessment. Counters and the
 // immutable admission digest remain the cheap grant-time observation boundary.
 func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samples []budgetplan.Sample, work *tokenWorkEvidence) (json.RawMessage, error) {
-	work.Task = tokenTaskContext(a.Origin.NodeRun.Material)
+	material := a.Origin.WorkExecution.Material
+	if a.Review != nil {
+		material = reviewerWorkExecutionRequest(*a.Origin.WorkExecution, a.Review.Specification).Material
+	}
+	work.Task = tokenTaskContext(material)
 	work.Fix = a.Fix
 	if work.Task == nil {
 		return nil, ErrConflict

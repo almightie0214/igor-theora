@@ -49,7 +49,7 @@ func loadAdmissionWork(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *
 	}
 	for _, request := range resumable {
 		current := observation
-		current.State, current.RetryEligible = NodeRunning, true
+		current.State, current.RetryEligible = WorkRunning, true
 		work, err := buildWorkRequirement(ctx, tx, request, current)
 		if err != nil {
 			return nil, err
@@ -60,12 +60,12 @@ func loadAdmissionWork(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *
 	for _, goal := range snapshot.Goals {
 		goals[goal.Snapshot.Bundle.ID] = goal
 	}
-	for _, node := range p.Nodes {
+	for _, node := range p.Units {
 		if !node.DependencyReady {
 			continue
 		}
 		goal := goals[node.Ref.Goal]
-		work, err := planWorkRequirement(ctx, tx, goal.Snapshot, node.Node, observation)
+		work, err := planWorkRequirement(ctx, tx, goal.Snapshot, node.WorkUnit, observation)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +75,7 @@ func loadAdmissionWork(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *
 	return out, nil
 }
 
-func planWorkRequirement(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, node NodeID, observation WorkObservation) (WorkRequirement, error) {
+func planWorkRequirement(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, node WorkID, observation WorkObservation) (WorkRequirement, error) {
 	q, err := planWorkRequest(s, node)
 	if err != nil {
 		return WorkRequirement{}, err
@@ -87,14 +87,14 @@ func planWorkRequirement(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, no
 	if err = planWorkflowSession(ctx, tx, &q); err != nil {
 		return WorkRequirement{}, err
 	}
-	observation.State = s.Nodes[node].State
-	observation.RetryEligible = s.Nodes[node].RetryNotBefore == 0
+	observation.State = s.Units[node].State
+	observation.RetryEligible = s.Units[node].RetryNotBefore == 0
 	return buildWorkRequirement(ctx, tx, q, observation)
 }
 
 // ExpectedWork is optional preparation evidence, not a second authoritative
 // store. Exact command replay precedes this check in claimPrepared.
-func validatePreparedWork(ctx context.Context, tx *sql.Tx, project ProjectKey, expected map[GoalID]map[NodeID][32]byte, rt *runtimeState) error {
+func validatePreparedWork(ctx context.Context, tx *sql.Tx, project ProjectKey, expected map[GoalID]map[WorkID][32]byte, rt *runtimeState) error {
 	if expected == nil {
 		return nil
 	}
@@ -102,13 +102,13 @@ func validatePreparedWork(ctx context.Context, tx *sql.Tx, project ProjectKey, e
 	if err != nil {
 		return err
 	}
-	current := make(map[GoalID]map[NodeID][32]byte)
+	current := make(map[GoalID]map[WorkID][32]byte)
 	for _, w := range work {
 		if current[w.Request.Goal] == nil {
-			current[w.Request.Goal] = make(map[NodeID][32]byte)
+			current[w.Request.Goal] = make(map[WorkID][32]byte)
 		}
-		current[w.Request.Goal][w.Request.Node] = w.Digest
-		if w.Observation.State == NodePending && w.Observation.RetryEligible && expected[w.Request.Goal][w.Request.Node] == ([32]byte{}) {
+		current[w.Request.Goal][w.Request.WorkUnit] = w.Digest
+		if w.Observation.State == WorkPending && w.Observation.RetryEligible && expected[w.Request.Goal][w.Request.WorkUnit] == ([32]byte{}) {
 			return ErrWorkRequirementStale
 		}
 	}

@@ -15,15 +15,15 @@ func TestTaskCompletionPrefersVerifiedContinuationAfterFailedAnalysis(t *testing
 		t.Fatal(err)
 	}
 	out, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil || !out.Continued || out.Node != c.SourceNode {
+	if err != nil || !out.Continued || out.WorkUnit != c.SourceWork {
 		t.Fatal("verified work was replaced by fresh work", out, err)
 	}
 	after, err := r.QueryTaskCompletionLineage(t.Context(), c.Project, c.Goal, c.Task)
 	if err != nil || !reflect.DeepEqual(before.Runs, after.Runs) {
 		t.Fatal("original outcomes changed", after, err)
 	}
-	var state NodeState
-	if err = r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, out.Revision.ID, out.Revision.Revision, analysis).Scan(&state); err != nil || state != NodeSkipped {
+	var state WorkState
+	if err = r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, c.Project, out.WorkflowRun, analysis).Scan(&state); err != nil || state != WorkSkipped {
 		t.Fatal(state, err)
 	}
 	assertTaskCompletionContinuationClaim(t, r, c)
@@ -47,7 +47,7 @@ func TestTaskCompletionStartSourceBindingRequiresExactResult(t *testing.T) {
 func assertTaskCompletionContinuationClaim(t *testing.T, r Root, c TaskCompletionRecoveryCommand) {
 	t.Helper()
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "continue-original"})
-	if err != nil || claim.Request == nil || claim.Request.Node != c.SourceNode || claim.Request.ContinuationRun != c.SourceRun || claim.Request.FreshRecovery != nil {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != c.SourceWork || claim.Request.ContinuationRun != c.SourceRun || claim.Request.FreshRecovery != nil {
 		t.Fatal("continuation lineage lost", claim, err)
 	}
 }

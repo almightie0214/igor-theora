@@ -35,7 +35,7 @@ func TestExecutionOperationGateResultPreservesOriginalResultAndRollsBack(t *test
 		t.Fatal(err)
 	}
 	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, evidence.Binding.Gate.Digest, failed, "")
-	if err != nil || accepted.Expansion == nil || accepted.Expansion.Triage == "" || len(accepted.Expansion.AddNodes) != 0 {
+	if err != nil || accepted.Expansion == nil || accepted.Expansion.Triage == "" || len(accepted.Expansion.AddUnits) != 0 {
 		t.Fatal("failed Gate did not install a fresh triage", accepted, err)
 	}
 	if after := readOperationSource(t, r, q, "gate"); !sameAcceptedGateSource(after, source) {
@@ -47,16 +47,16 @@ func TestExecutionOperationGateResultPreservesOriginalResultAndRollsBack(t *test
 func assertAcceptedGateTriage(t *testing.T, r Root, q ExecutionRequest, accepted SettleReceipt) {
 	t.Helper()
 	bundle := mustQueryBundle(t, r, q.Project, q.Goal)
-	graph := lineageTask(bundle, q.Task).Graph
+	graph := lineageTask(bundle, q.Task).Workflow
 	if _, managed := developmentBinding(graph, accepted.Expansion.Triage); managed {
 		t.Fatal("triage became a development stage binding")
 	}
 	triage := triageMaterial(graph, accepted.Expansion.Triage)
-	if triage == nil || triage.Gate != q.Node {
+	if triage == nil || triage.Gate != q.WorkUnit {
 		t.Fatal("fresh triage is not bound to the accepted Gate", triage)
 	}
 	var state string
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, graph.Revision.ID, graph.Revision.Revision, accepted.Expansion.Triage).Scan(&state); err != nil || state != "pending" {
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, q.Project, graph.WorkflowRun, accepted.Expansion.Triage).Scan(&state); err != nil || state != "pending" {
 		t.Fatal("fresh Gate triage is not pending", state, err)
 	}
 }

@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { stageLabel, nodeStage } from './task-graph-model.js';
+import { stageLabel, workStage } from './task-graph-model.js';
 import { taskStatus, runStatus } from './task-graph-model.js';
 import { icon } from "./lucide.js";
 import { ownerProjectionStatus } from './projection-status.js';
@@ -14,9 +14,9 @@ const text = (tag, value, className = "") => {
 
 function runLabel(run, projection) {
   const task = projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.Tasks?.find(task => task.ID === run.Task);
-  const node = task?.Graph?.Nodes?.find(node => node.ID === run.Node);
+  const unit = task?.Workflow?.Units?.find(unit => unit.ID === run.WorkUnit);
 	const briefing = projection?.Briefings?.find(item => item.Task === run.Task && item.Run === run.Run);
-	return `${workflowAttemptLabel(run)} · ${stageLabel(run.Stage || nodeStage(task?.Graph, node))} · 노드 재시도 ${run.Ordinal} · ${runStatus(run, briefing?.Interruptions)}`;
+	return `${workflowAttemptLabel(run)} · ${stageLabel(run.Stage || workStage(task?.Workflow, unit))} · 업무 ${run.WorkUnit || '미확인'} · ${runStatus(run, briefing?.Interruptions)}`;
 }
 
 // Execution history is a read-only projection.
@@ -69,11 +69,11 @@ export function mountActivity(shell, prepare = async () => 'current') {
       const currentGoal = lifecycleFreshness === 'current' ? taskSnapshot?.Goals?.find(item => item.Bundle.ID === goal) : undefined;
       for (const run of projection.Flow.Data.Runs) {
         const task = projection.Flow.Data.Runtime?.Snapshot?.Bundle?.Tasks?.find(t => t.ID === run.Task);
-        const stage = task?.Graph?.Nodes?.find(n => n.ID === run.Node);
+        const unit = task?.Workflow?.Units?.find(unit => unit.ID === run.WorkUnit);
         const row = document.createElement("tr");
         row.append(
           text("td", task?.Objective || '작업 이름 확인 불가'),
-          text('td', stageLabel(nodeStage(task?.Graph, stage))),
+          text('td', stageLabel(run.Stage || workStage(task?.Workflow, unit))),
 			text("td", currentGoal ? taskStatus(currentGoal, run.Task, projection).text : '현재 작업 상태 미확인'),
 			text("td", runStatus(run, projection.Briefings?.find(item => item.Task === run.Task && item.Run === run.Run)?.Interruptions)),
           text("td", `${runLabel(run, projection)} · 시작 시각 미보고`),

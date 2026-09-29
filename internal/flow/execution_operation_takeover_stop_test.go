@@ -35,7 +35,7 @@ func TestExecutionOperationOwnerResultAfterTakeoverStop(t *testing.T) {
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined'`, origin.Project, origin.RunID), 0, "stopped takeover kept stale quarantine")
 	next := claimOperation(t, r, ClaimCommand{Project: origin.Project, Goal: origin.Goal, CommandID: "gate-after-second-interruption"})
-	if next.Node != NodeID(DevelopmentGate) || next.Inputs["preparation"].ProducerRun != origin.RunID {
+	if next.WorkUnit != WorkID(DevelopmentGate) || next.Inputs["preparation"].ProducerRun != origin.RunID {
 		t.Fatal("normal downstream did not consume original owner result", next)
 	}
 }
@@ -58,7 +58,8 @@ func takeoverRecordedOperation(t *testing.T, r Root, origin ExecutionRequest) (R
 	if err := reopened.Initialize(t.Context(), r.store.runtime.policy); err != nil {
 		t.Fatal(err)
 	}
-	current := claimOperation(t, reopened, ClaimCommand{Project: origin.Project, Goal: origin.Goal, CommandID: "recorded-owner-takeover", Resources: map[NodeID]ExecutionResources{origin.Node: origin.Resources}})
+	approveClaimFixture(t, reopened, origin.Project)
+	current := claimOperation(t, reopened, ClaimCommand{Project: origin.Project, Goal: origin.Goal, CommandID: "recorded-owner-takeover", Resources: map[WorkID]ExecutionResources{origin.WorkUnit: origin.Resources}})
 	if !current.ResumeExisting || current.RunID != origin.RunID || current.Epoch <= origin.Epoch || current.ClaimToken == origin.ClaimToken {
 		t.Fatal("ordinary claim did not transfer the original Run", current)
 	}

@@ -117,12 +117,12 @@ func currentTaskRuns(runtime RuntimeQuery, task Task, runs []RunHistory) (string
 	}
 	var primary string
 	var current []string
-	for _, node := range task.Graph.Nodes {
-		evidence, state := runtime.Nodes[node.ID], runtime.Snapshot.Nodes[node.ID].State
+	for _, node := range task.Workflow.Units {
+		evidence, state := runtime.Units[node.ID], runtime.Snapshot.Units[node.ID].State
 		if evidence.LatestRun == "" {
 			continue
 		}
-		if state == NodeRunning || state == NodeParked || state == NodeFailed {
+		if state == WorkRunning || state == WorkParked || state == WorkFailed {
 			primary = evidence.LatestRun
 			current = append(current, evidence.LatestRun)
 		}
@@ -144,9 +144,9 @@ func pendingTaskRuns(runtime RuntimeQuery, task Task, runs []RunHistory) []strin
 		}
 	}
 	var current []string
-	for _, node := range task.Graph.Nodes {
-		evidence := runtime.Nodes[node.ID]
-		if evidence.LatestRun == "" || runtime.Snapshot.Nodes[node.ID].State != NodePending {
+	for _, node := range task.Workflow.Units {
+		evidence := runtime.Units[node.ID]
+		if evidence.LatestRun == "" || runtime.Snapshot.Units[node.ID].State != WorkPending {
 			continue
 		}
 		if len(currentExecutionReasons(runtime, node.ID)) > 0 || suspended[evidence.LatestRun] {
@@ -158,9 +158,9 @@ func pendingTaskRuns(runtime RuntimeQuery, task Task, runs []RunHistory) []strin
 
 func failedTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
 	var runs []string
-	for _, node := range task.Graph.Nodes {
-		if runtime.Snapshot.Nodes[node.ID].State == NodeFailed && runtime.Nodes[node.ID].LatestRun != "" {
-			runs = append(runs, runtime.Nodes[node.ID].LatestRun)
+	for _, node := range task.Workflow.Units {
+		if runtime.Snapshot.Units[node.ID].State == WorkFailed && runtime.Units[node.ID].LatestRun != "" {
+			runs = append(runs, runtime.Units[node.ID].LatestRun)
 		}
 	}
 	if len(runs) == 0 {
@@ -171,8 +171,8 @@ func failedTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
 
 func completionTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
 	var runs []string
-	for _, id := range task.Graph.CompletionNodes {
-		if run := runtime.Nodes[id].LatestRun; run != "" {
+	for _, id := range task.Workflow.Required {
+		if run := runtime.Units[id].LatestRun; run != "" {
 			runs = append(runs, run)
 		}
 	}
@@ -183,12 +183,12 @@ func completionTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
 }
 
 func projectNodeInterruptions(brief *TaskExecutionBriefing, runtime RuntimeQuery, task Task) {
-	for _, node := range task.Graph.Nodes {
-		run := runtime.Nodes[node.ID].LatestRun
+	for _, node := range task.Workflow.Units {
+		run := runtime.Units[node.ID].LatestRun
 		reasons := currentExecutionReasons(runtime, node.ID)
 		if run == "" && len(brief.CurrentRuns) == 0 {
 			for _, reason := range reasons {
-				brief.Interruptions = appendInterruption(brief.Interruptions, flowInterruption(string(node.Key), reason, runtime.Nodes[node.ID].RetryAfter))
+				brief.Interruptions = appendInterruption(brief.Interruptions, flowInterruption(string(node.Key), reason, runtime.Units[node.ID].RetryAfter))
 			}
 			continue
 		}
@@ -196,7 +196,7 @@ func projectNodeInterruptions(brief *TaskExecutionBriefing, runtime RuntimeQuery
 			continue
 		}
 		for _, reason := range reasons {
-			brief.RunInterruptions[run] = appendInterruption(brief.RunInterruptions[run], flowInterruption(string(node.Key), reason, runtime.Nodes[node.ID].RetryAfter))
+			brief.RunInterruptions[run] = appendInterruption(brief.RunInterruptions[run], flowInterruption(string(node.Key), reason, runtime.Units[node.ID].RetryAfter))
 		}
 	}
 }
@@ -248,10 +248,10 @@ func removeInterruption(values []ExecutionInterruption, cause string) []Executio
 	return out
 }
 
-func currentExecutionReasons(runtime RuntimeQuery, node NodeID) []string {
+func currentExecutionReasons(runtime RuntimeQuery, node WorkID) []string {
 	transition := map[string]bool{"claimed": true, "result_accepted": true, "resumed": true, "parked": true, "ref_confirmed": true, "integration_ready": true, "development_expansion": true, "operator_review_triage": true, "template_replaced": true, "conflict_repaired": true, "integration_reentry": true}
 	var out []string
-	for _, source := range [][]DecisionReason{runtime.Frontier.Nodes[node].Reasons, runtime.Nodes[node].Reasons} {
+	for _, source := range [][]DecisionReason{runtime.Frontier.Units[node].Reasons, runtime.Units[node].Reasons} {
 		for _, reason := range source {
 			if reason.Code != "" && !transition[reason.Code] {
 				out = append(out, reason.Code)

@@ -99,7 +99,7 @@ func waitProjectNativeCommitBeforeCapture(t *testing.T, f *sessionFixture) (flow
 		t.Fatal("no actual finalizer operation")
 	}
 	w, submission := projectCommitMismatchWorkspace(t, f, source)
-	slot := filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.NodeRun))))
+	slot := filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.WorkExecution))))
 	receipt := filepath.Join(slot, "git-implementation-commit-receipt.json")
 	for time.Now().Before(deadline) {
 		if _, err := os.Lstat(receipt); err == nil {

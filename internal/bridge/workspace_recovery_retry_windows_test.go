@@ -25,7 +25,7 @@ func testRecoveredAdmissionRetry(t *testing.T, failure string) {
 	if err := s.rt.agents.reconcileExecutionOperations(ctx, original.Project, s.operationBinding); err != nil {
 		t.Fatal(err)
 	}
-	next := developmentClaim(t, s.rt, "retry-before-admission", map[flow.NodeID]flow.ExecutionResources{"implement": sessionResources(b)})
+	next := developmentClaim(t, s.rt, "retry-before-admission", map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(b)})
 	receiptPath := filepath.Join(filepath.Dir(intent.Path), "receipt.json")
 	if failure == "receipt-read" {
 		if err := os.Rename(receiptPath, receiptPath+".retained"); err != nil {
@@ -52,11 +52,11 @@ func testRecoveredAdmissionRetry(t *testing.T, failure string) {
 		t.Fatal("second pre-admission failure stranded original workspace", err)
 	}
 	b.AdmissionError = nil
-	last := developmentClaim(t, s.rt, "retry-after-recovery", map[flow.NodeID]flow.ExecutionResources{"implement": sessionResources(b)})
+	last := developmentClaim(t, s.rt, "retry-after-recovery", map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(b)})
 	if result := executeDevelopmentFixture(t, s.rt, last, b); len(result.Artifacts) != 1 {
 		t.Fatal(result)
 	}
-	m, err := s.rt.agents.store.NodeRunManifest(ctx, string(last.Project), last.RunID)
+	m, err := s.rt.agents.store.WorkExecutionManifest(ctx, string(last.Project), last.RunID)
 	if err != nil || m.Admission.Execution.Workspace != intent.Path {
 		t.Fatal("original workspace not reused", err)
 	}
@@ -68,7 +68,7 @@ func assertUnadmittedWorkspaceState(t *testing.T, s *developmentSession, q flow.
 	if err != nil || source.RunState != "suspended" || source.Operation.State != wanted {
 		t.Fatal("original workspace effect state", source, err)
 	}
-	if _, err = s.rt.agents.store.NodeRunManifest(t.Context(), string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err = s.rt.agents.store.WorkExecutionManifest(t.Context(), string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("failed pre-admission Run acquired a model", err)
 	}
 }

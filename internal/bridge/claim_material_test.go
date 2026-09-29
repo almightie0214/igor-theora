@@ -44,7 +44,7 @@ func TestClaimObjectiveContextCanary(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertClaimScope(t, rt, q)
-	if m.Admission.Origin.NodeRun.Material.GoalObjective != bundle.Objective {
+	if m.Admission.Origin.WorkExecution.Material.GoalObjective != bundle.Objective {
 		t.Fatal("claim objective lost")
 	}
 

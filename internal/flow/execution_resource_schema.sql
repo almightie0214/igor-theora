@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS flow_execution_operations (
  effect_key TEXT NOT NULL, claim BLOB NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('active','settled','unknown')),
  PRIMARY KEY(project,run_id,operation_id),
- FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
+ FOREIGN KEY(project,run_id) REFERENCES flow_executions(project,id)
 );
 -- Cleanup is immutable original-owner evidence, separate from effect settlement.
 CREATE TABLE IF NOT EXISTS flow_execution_operation_releases (
@@ -78,15 +78,15 @@ CREATE TRIGGER flow_execution_operation_slot_fence
 -- its ordinary slot-scoped resources, so no writer-admission gap exists.
 CREATE TABLE IF NOT EXISTS flow_development_handoffs (
  project TEXT NOT NULL, source_run TEXT NOT NULL, task_id TEXT NOT NULL,
- graph_id TEXT NOT NULL, graph_revision INTEGER NOT NULL, destination_node TEXT NOT NULL,
+ workflow_id TEXT NOT NULL, destination_work TEXT NOT NULL,
  submission_digest BLOB NOT NULL CHECK(length(submission_digest)=32), resources BLOB NOT NULL,
  claimed_run TEXT,
  PRIMARY KEY(project,source_run),
- UNIQUE(project,task_id,destination_node),
- FOREIGN KEY(project,source_run) REFERENCES flow_runs(project,id),
- FOREIGN KEY(project,claimed_run) REFERENCES flow_runs(project,id),
- FOREIGN KEY(project,graph_id,graph_revision,destination_node)
- REFERENCES flow_nodes(project,graph_id,graph_revision,id)
+ UNIQUE(project,task_id,destination_work),
+ FOREIGN KEY(project,source_run) REFERENCES flow_executions(project,id),
+ FOREIGN KEY(project,claimed_run) REFERENCES flow_executions(project,id),
+ FOREIGN KEY(project,workflow_id,destination_work)
+ REFERENCES flow_work_units(project,workflow_id,id)
 );
 
 CREATE TABLE IF NOT EXISTS flow_execution_operation_confirmations (

@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-// The source Node may have admitted older Runs even when SourceRun has no
+// The source WorkUnit may have admitted older Runs even when SourceRun has no
 // manifest. Reopen all its admissions before deciding whether an account exists.
 func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding) (seal WorkRecoveryAdmission, limits *BudgetSnapshot, err error) {
 	seal.BindingDigest = recoveryBindingDigest(b)
@@ -15,7 +15,7 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 	if err != nil {
 		return seal, nil, err
 	}
-	seal.BudgetIdentity = recoveryNodeBudgetIdentity(b, b.Sources[0].Node)
+	seal.BudgetIdentity = recoveryWorkBudgetIdentity(b, b.Sources[0].WorkUnit)
 	if len(manifests) != 0 {
 		seal.BudgetIdentity = budgetIdentity(manifests[0].Admission)
 		limits = &manifests[0].Admission.Budget
@@ -50,13 +50,13 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 	return seal, limits, err
 }
 
-func recoveryNodeBudgetIdentity(b WorkRecoveryBinding, node string) string {
-	return budgetIdentity(AdmissionSnapshot{Origin: ExecutionOrigin{NodeRun: &NodeRunRequest{Project: b.Project, Goal: b.Goal, Task: b.Task, Node: node}}})
+func recoveryWorkBudgetIdentity(b WorkRecoveryBinding, node string) string {
+	return budgetIdentity(AdmissionSnapshot{Origin: ExecutionOrigin{WorkExecution: &WorkExecutionRequest{Project: b.Project, Goal: b.Goal, Task: b.Task, WorkUnit: node}}})
 }
 
 func rejectSplitRecoveryAccounts(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, identity string) error {
 	for _, source := range b.Sources {
-		id := recoveryNodeBudgetIdentity(b, source.Node)
+		id := recoveryWorkBudgetIdentity(b, source.WorkUnit)
 		if id == identity {
 			continue
 		}
@@ -104,13 +104,13 @@ func recoverySourceManifests(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 	runs, _ := json.Marshal(recoverySourceRuns(b))
 	nodes := make([]string, 0, len(b.Sources))
 	for _, source := range b.Sources {
-		nodes = append(nodes, source.Node)
+		nodes = append(nodes, source.WorkUnit)
 	}
 	nodeJSON, _ := json.Marshal(nodes)
 	rows, err := tx.QueryContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND (
- node_run IN (SELECT value FROM json_each(?)) OR (
- json_extract(admission,'$.Origin.NodeRun.Goal')=? AND json_extract(admission,'$.Origin.NodeRun.Task')=?
- AND json_extract(admission,'$.Origin.NodeRun.Node') IN (SELECT value FROM json_each(?)))) ORDER BY node_run`, b.Project, string(runs), b.Goal, b.Task, string(nodeJSON))
+ work_execution IN (SELECT value FROM json_each(?)) OR (
+ json_extract(admission,'$.Origin.WorkExecution.Goal')=? AND json_extract(admission,'$.Origin.WorkExecution.Task')=?
+ AND json_extract(admission,'$.Origin.WorkExecution.WorkUnit') IN (SELECT value FROM json_each(?)))) ORDER BY work_execution`, b.Project, string(runs), b.Goal, b.Task, string(nodeJSON))
 	if err != nil {
 		return nil, err
 	}
@@ -126,8 +126,8 @@ func recoverySourceManifests(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 		if err := decodeManifest(id, raw, &m); err != nil {
 			return nil, err
 		}
-		q := m.Admission.Origin.NodeRun
-		if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.Node, q.RunID) {
+		q := m.Admission.Origin.WorkExecution
+		if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.WorkUnit, q.RunID) {
 			return nil, ErrConflict
 		}
 		out = append(out, m)
@@ -144,8 +144,8 @@ func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecovery
 	if err := decodeManifest(seal.PreviousRun, raw, &m); err != nil {
 		return err
 	}
-	q := m.Admission.Origin.NodeRun
-	if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.Node, q.RunID) || budgetIdentity(m.Admission) != seal.BudgetIdentity {
+	q := m.Admission.Origin.WorkExecution
+	if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.WorkUnit, q.RunID) || budgetIdentity(m.Admission) != seal.BudgetIdentity {
 		return ErrConflict
 	}
 	return validateRecoverySourceEffects(ctx, tx, m, true)
@@ -269,13 +269,13 @@ func rejectRecoveryOrphans(ctx context.Context, tx *sql.Tx, b WorkRecoveryBindin
 	runs, _ := json.Marshal(recoverySourceRuns(b))
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (
-	 SELECT i.run_id,json_extract(i.evidence,'$.Operation.Binding.RunID') AS node_run FROM studio_http_intents i WHERE json_extract(i.evidence,'$.Operation.Binding.Project')=?
+	 SELECT i.run_id,json_extract(i.evidence,'$.Operation.Binding.RunID') AS work_execution FROM studio_http_intents i WHERE json_extract(i.evidence,'$.Operation.Binding.Project')=?
  AND json_extract(i.evidence,'$.Operation.Binding.RunID') IN (SELECT value FROM json_each(?))
 	 UNION ALL SELECT s.run_id,json_extract(s.receipt,'$.Binding.RunID') FROM studio_selections s WHERE json_extract(s.receipt,'$.Binding.Project')=?
  AND json_extract(s.receipt,'$.Binding.RunID') IN (SELECT value FROM json_each(?))
 	 UNION ALL SELECT l.run_id,json_extract(l.request,'$.Claim.RunID') FROM studio_loops l WHERE json_extract(l.request,'$.Claim.Project')=?
  AND json_extract(l.request,'$.Claim.RunID') IN (SELECT value FROM json_each(?))
-	 ) activity WHERE NOT EXISTS (SELECT 1 FROM studio_runs m WHERE m.run_id=activity.run_id AND m.project=? AND m.node_run=activity.node_run)`, b.Project, string(runs), b.Project, string(runs), b.Project, string(runs), b.Project).Scan(&count)
+	 ) activity WHERE NOT EXISTS (SELECT 1 FROM studio_runs m WHERE m.run_id=activity.run_id AND m.project=? AND m.work_execution=activity.work_execution)`, b.Project, string(runs), b.Project, string(runs), b.Project, string(runs), b.Project).Scan(&count)
 	if err == nil && count != 0 {
 		return ErrConflict
 	}

@@ -97,7 +97,7 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 		t.Fatal("ordinary registration did not create one Task")
 	}
 	bundle := list.Goals[0].Bundle
-	if bundle.Tasks[0].Graph.Development.IntegrationGitTargetKey != f.server.handler.config.Development.IntegrationGitTarget.RepositoryRefKey {
+	if bundle.Tasks[0].Workflow.Development.IntegrationGitTargetKey != f.server.handler.config.Development.IntegrationGitTarget.RepositoryRefKey {
 		t.Fatal("authored Graph did not bind the trusted integration target")
 	}
 	waitProductCompletion(t, f, bundle)
@@ -205,8 +205,8 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
 		progress, err := json.Marshal(struct {
 			Tasks map[flow.TaskID]flow.TaskState
-			Nodes map[flow.NodeID]flow.NodeRuntimeEvidence
-		}{state.Tasks, state.Nodes})
+			Units map[flow.WorkID]flow.WorkRuntimeEvidence
+		}{state.Tasks, state.Units})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,18 +237,25 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 	t.Fatal("product pipeline did not finish")
 }
 
-// These are bounded reads of owner evidence. Diagnostics do not settle calls,
-// change the wait deadline or treat model activity as workflow completion.
+// Failure diagnostics read owner evidence and retry the existing publication
+// confirmation boundary. They never grant dispatch authority or change the
+// wait deadline, and model activity is not workflow completion.
 func logProductCompletionDiagnostics(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	intents, pendingErr := f.server.runtime.root.flow.PendingIntegrationIntents(ctx, "project")
+	t.Logf("product pending publication: count=%d error=%v", len(intents), pendingErr)
+	for _, intent := range intents {
+		_, confirmErr := f.server.runtime.agents.confirmDevelopment(ctx, intent, f.server.handler.config.Development.IntegrationGitTarget)
+		t.Logf("product publication confirmation: execution=%s intent=%s error=%v", intent.Request.RunID, intent.Identity, confirmErr)
+	}
 	t.Logf("product session: %+v", f.server.development.observe())
 	state, err := f.server.runtime.root.flow.QueryRuntime(ctx, bundle.Project, bundle.ID)
 	if err != nil {
 		t.Logf("product Flow diagnostics: %v", err)
 	} else {
-		t.Logf("product Flow: goal=%s tasks=%+v nodes=%+v frontier=%+v", state.Goal, state.Tasks, state.Nodes, state.Frontier)
+		t.Logf("product Flow: goal=%s tasks=%+v nodes=%+v frontier=%+v", state.Goal, state.Tasks, state.Units, state.Frontier)
 	}
 	history, err := f.server.runtime.agents.store.QueryExecution(ctx, string(bundle.Project), 0, 10)
 	if err != nil {
@@ -259,7 +266,7 @@ func logProductCompletionDiagnostics(t *testing.T, f *sessionFixture, bundle flo
 		if run.Goal != string(bundle.ID) {
 			continue
 		}
-		t.Logf("product Studio: node=%s node_run=%s agent_run=%s loop=%+v budget=%+v dispatch_errors=%+v", run.Node, run.NodeRun, run.ID, run.Loop, run.Budget, run.Diagnostics)
+		t.Logf("product Studio: node=%s node_run=%s agent_run=%s loop=%+v budget=%+v dispatch_errors=%+v", run.WorkUnit, run.Execution, run.ID, run.Loop, run.Budget, run.Diagnostics)
 		var calls, tools, processes, rejected int
 		var step uint64
 		err := f.server.runtime.database.QueryRowContext(ctx, `SELECT
@@ -285,26 +292,26 @@ func logProductCompletionDiagnostics(t *testing.T, f *sessionFixture, bundle flo
 
 func assertProductNodeState(t *testing.T, f *sessionFixture, state flow.RuntimeQuery) {
 	t.Helper()
-	retired := map[flow.NodeID]bool{}
+	retired := map[flow.WorkID]bool{}
 	for _, task := range state.Snapshot.Bundle.Tasks {
-		if task.Graph.Development != nil {
-			for _, binding := range task.Graph.Development.Nodes {
+		if task.Workflow.Development != nil {
+			for _, binding := range task.Workflow.Development.Units {
 				retired[binding.ID] = binding.Retired
 			}
 		}
 	}
-	for node, runtime := range state.Nodes {
+	for node, runtime := range state.Units {
 		// Owner continuation preserves stopped history. Only the current path
 		// can block completion; recovery tests separately verify old receipts.
 		if retired[node] {
 			continue
 		}
-		nodeState := state.Snapshot.Nodes[node].State
-		if nodeState != flow.NodeFailed && (nodeState != flow.NodeParked || runtime.RunState != "suspended") {
+		nodeState := state.Snapshot.Units[node].State
+		if nodeState != flow.WorkFailed && (nodeState != flow.WorkParked || runtime.RunState != "suspended") {
 			continue
 		}
 		var raw []byte
-		if err := f.server.runtime.database.QueryRow(`SELECT result FROM flow_runs WHERE id=?`, runtime.LatestRun).Scan(&raw); err != nil {
+		if err := f.server.runtime.database.QueryRow(`SELECT result FROM flow_execution_records WHERE id=?`, runtime.LatestRun).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
 		var result flow.SettleCommand

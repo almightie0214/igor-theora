@@ -19,20 +19,15 @@ func TestDevelopmentSiblingUnknownEffectSurvivesExpansionAndReopen(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.SettleDevelopment(ctx, results[0], app); !errors.Is(err, ErrRevisionConflict) {
-		t.Fatalf("changed effect observation accepted: %v", err)
-	}
-	fresh := developmentApplication(t, r, results[0])
-	if fresh.Plan.Identity != app.Plan.Identity {
-		t.Fatal("observation-only replan changed expansion identity")
-	}
-	if _, err := r.SettleDevelopment(ctx, results[0], fresh); err != nil {
-		t.Fatal(err)
+	accepted, err := r.SettleDevelopment(ctx, results[0], app)
+	if err != nil || accepted.Expansion == nil || accepted.Expansion.Identity != app.Plan.Identity {
+		t.Fatal("unrelated unknown effect changed source-owned expansion", accepted, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
 	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, unknown.Project)
 	before := developmentCounts(t, r)
 	replay, err := r.Settle(ctx, unknown)
 	if err != nil || !reflect.DeepEqual(sealed, replay) {
@@ -49,7 +44,7 @@ func TestDevelopmentSiblingUnknownEffectSurvivesExpansionAndReopen(t *testing.T)
 	if err != nil || claim.Request == nil {
 		t.Fatalf("independent branch blocked: %+v %v", claim, err)
 	}
-	if claim.Request.Node != NodeID(DevelopmentFinalize) {
+	if claim.Request.WorkUnit != WorkID(DevelopmentFinalize) {
 		t.Fatalf("unknown branch replayed: %+v", claim.Request)
 	}
 }
@@ -93,7 +88,7 @@ func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: current.Project, Goal: "goal-id", CommandID: "after-review"})
-	if err != nil || next.Request == nil || (next.Request.Node != NodeID(DevelopmentFinalize) && next.Request.Node != NodeID("sibling-"+string(DevelopmentFinalize))) {
+	if err != nil || next.Request == nil || (next.Request.WorkUnit != WorkID(DevelopmentFinalize) && next.Request.WorkUnit != WorkID("sibling-"+string(DevelopmentFinalize))) {
 		t.Fatalf("expected finalization before Prepare: %+v %v", next, err)
 	}
 }

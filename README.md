@@ -24,7 +24,7 @@ OS service manager
 | --- | --- |
 | **Maestro** | Bridge process 기동·감시·재시작, stuck/exhausted incident 대응, 예외적인 Graph 재설계 |
 | **Bridge** | Chat, Room, brainstorming, grilling, Goal·Task draft, 사용자 승인, UI/API |
-| **Flow** | Goal·Task Graph, 실행 Graph, Node·Edge·NodeRun, Agent 선택·배정, 실행 진행, retry/resume, integration과 merge 정책 |
+| **Flow** | Goal·Task Graph·WorkflowRun, 등록 업무·결과 조건·현재 claim, Agent 선택·배정, retry/resume, integration과 merge 정책 |
 | **Crew** | Agent, Role, 역할별 `agent.md`, Skill, Agent별 Tool authority의 등록·조회 |
 | **Studio** | Room과 Agent Lane, context 구성, provider/model/account, 직접 HTTP model invocation, Tool·workspace·Git 실행 |
 | **Plugin Manager** | marketplace·store·외부 Git repository에서 설치되는 외부 Plugin의 설치·권한·실행 관리 |
@@ -33,16 +33,18 @@ OS service manager
 
 ## 핵심 흐름
 
-Task의 한 번의 전체 수행을 workflow Run으로 묶는다. Flow의 내부 작업은 실행 전에 등록하며,
-완료 checkpoint는 같은 Run에 남는다. Studio Session은 대화의 정본으로서 구현·수정에서
-이어지고 독립 리뷰마다 분리된다. NodeRun은 각 내부 작업의 claim·실행 시도 근거다.
-상세 계약은 [업무 배정과 Session](docs/work-session.md)을 따른다.
+Task의 한 번의 전체 수행은 기존 WorkflowRun이다. Flow는 수행 전에 등록한 WorkUnit과
+exact accepted 결과로 선후 관계·분기·병렬 합류·완료를 판단한다. Task 내부 Node/ExecutionGraph
+진행 계층은 없다. Studio Session은 이어갈 문맥의 identity이며 같은 Run·purpose에 여러 문맥을
+보존한다. 일반 fix와 같은 후보의 중단 review는 선택된 Session을 이어간다. 새 관점은 코드·
+완료 근거·누적 회계를 보존하고 원 대화 자동 복사 없이 문맥별 CAS로 선택한다.
+상세 계약은 [WorkflowRun 실행 모델](docs/graph-execution.md)과 [업무 배정과 Session](docs/work-session.md)을 따른다.
 
 ```text
 Bridge Design Room
 → Brainstorm / Grill / Synthesize
 → Goal + Task Graph publish
-→ Flow가 ready Node 선택
+→ Flow가 ready 업무 선택
 → Flow가 Crew 명부에서 Agent를 선택하고 claim과 함께 배정
 → Studio가 exact 배정의 context, Skill, Tool, model을 조립해 실행
 → Flow가 실행 종료를 관측한 뒤 업무 결과를 별도로 수락
@@ -51,7 +53,7 @@ Bridge Design Room
 → candidate의 structural gate와 독립 Review
 → 필요하면 Fix 또는 Maestro conflict 복구 뒤 재준비·재검토
 → Flow가 검증된 exact commit을 non-force로 게시
-→ target ref 확인 후 다음 ready Node 자동 시작
+→ target ref 확인 후 다음 ready 업무 자동 시작
 ```
 
 정상 retry 범위를 소진하거나 Graph 자체가 잘못된 경우에는 Maestro가 incident를 연다. 기계적인 merge로 해결되지 않은 conflict도 Maestro가 복구를 지휘하며, 해결 후보는 독립 review와 structural gate를 거쳐 Flow가 통합한다.
@@ -61,18 +63,18 @@ A 반복 실패
 → A를 A′로 supersede
 
 A → B 진행 중 누락된 선행 작업 발견
-→ A → C → B인 새 Graph revision 적용
+→ source-linked C와 C 결과를 소비하는 B 후속 업무 등록
 ```
 
 진행 중인 B는 먼저 작업과 효과를 정산해 명시적으로 차단한다. Maestro Conductor의 완료
-설계를 Flow가 원자적으로 적용하고 차단을 해제하면 C가 먼저 실행된다. B는 C의 결과를 받아
-기존 Agent·Lane·workspace·checkpoint·누적 사용량을 이어간다. 각 owner의 완료 기록은
+설계를 Flow가 원자적으로 적용하고 차단을 해제하면 C가 먼저 실행된다. B의 후속 업무는 원 결과·고정 입력을 보존하고 C의 결과를 추가 입력으로 받아
+선택된 Session·workspace·checkpoint·누적 사용량을 이어간다. 각 owner의 완료 기록은
 명시적 재실행의 continuation 판정과 effect-free 정산 근거다. 서버 재기동은 새 실행을 자동으로 시작하지 않는다. [제한된 선행 업무 복구](docs/flow-prerequisite-recovery.md)를 따른다.
 
 ## 설계 원칙
 
-1. **Graph가 실행의 정본이다.** 어디까지 진행했고 어디서 실패했는지는 Node, Edge와 NodeRun으로 확인한다.
-2. **실패는 가장 작은 경계에 귀속한다.** Model 호출 실패는 먼저 NodeRun 실패이며, Goal이나 Task 전체를 즉시 폐기하지 않는다.
+1. **Flow가 진행 정본을 소유한다.** Task 간 관계는 Task Graph, Task 수행은 WorkflowRun·등록 업무·accepted 결과로 확인한다. 원 실행 관측과 현재 업무 수락을 구분한다.
+2. **실패는 가장 작은 경계에 귀속한다.** Model 호출 장애는 먼저 해당 실행의 관측이며, Goal이나 Task 전체를 즉시 폐기하지 않는다.
 3. **원본과 기본 모델 문맥을 분리한다.** Room 대화, 실행 event와 Artifact provenance는 append-only 방향으로 보존하되, 매 Model Invocation에는 현재 작업에 필요한 source-linked projection만 넣는다. 이 상시 선별은 high-water에서 기존 활성 이력을 줄이는 compaction과 다르다.
 4. **Agent는 직원이다.** Role은 직무 계약과 동일 Skill을 소유하고 Agent는 지속적인 정체성과 Tool authority를 가진다. Crew는 이 프로필을 등록·조회하고 Flow가 업무에 맞는 Agent를 배정한다. Studio는 최초 사용자/host 위임과 프로필 제한을 새 Tool admission과 실제 사용 경계에서 검증하며, 배정이나 프로필이 새 권한을 만들지는 않는다.
 5. **Room은 provider-native session이 아니다.** 한 Room에 사용자와 복수 Agent가 참여하며, 각 Agent는 독립된 Lane을 가진다.
@@ -97,11 +99,11 @@ Implement
 └─ conflict → Maestro 복구 → Prepare / Gate / Review(next round)
 ```
 
-Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요구하지 않는다. 다만 저장소 구조 정책은 첫 source부터 적용한다. 독립 Reviewer의 pass, structural complexity gate, reviewed tree identity, non-force integration과 remote confirmation을 통과하면 자동 merge하고 다음 Task를 시작한다. Validation이 필요해지면 나중에 Graph Node로 추가하며 Flow kernel에 하드코딩하지 않는다.
+Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요구하지 않는다. 다만 저장소 구조 정책은 첫 source부터 적용한다. 독립 Reviewer의 pass, structural complexity gate, reviewed tree identity, non-force integration과 remote confirmation을 통과하면 자동 merge하고 다음 Task를 시작한다. Validation이 필요하면 typed 업무와 required 결과 조건으로 등록하며 별도 실행 계층을 만들지 않는다.
 
-B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. B6는 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 다른 Task의 구현 완료를 일괄 기다리지 않으며, conflict 복구 중에도 effect가 정산된 자원은 해제해 독립 작업을 진행한다. 상세 계약은 [Graph integration](docs/graph-execution.md#integration)과 [Maestro conflict 복구](docs/maestro.md#bootstrap-integration-conflict-복구)를 따른다.
+B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. B6는 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 다른 Task의 구현 완료를 일괄 기다리지 않으며, conflict 복구 중에도 effect가 정산된 자원은 해제해 독립 작업을 진행한다. 상세 계약은 [Workflow integration](docs/graph-execution.md#integration)과 [Maestro conflict 복구](docs/maestro.md#integration-conflict-복구)를 따른다.
 
-독립 Reviewer는 bootstrap의 정식 Review Node로 실행하며 Implementer의 sub-agent가 아니다. Agent가 실행 중 증원·재위임을 요청하고 회사가 예산을 다시 배분하는 기능은 **B7 이후 확장**으로 분리한다. 최초 선임 포함 depth 3, 승인 예산에 따른 인원과 직접 보고 등의 설계는 [Agent 증원과 업무 위임](docs/agent-staffing-and-delegation.md)에 보존하되 첫 self-hosting 완료 조건에는 포함하지 않는다.
+독립 Reviewer는 bootstrap의 정식 Review 업무로 실행하며 Implementer의 sub-agent가 아니다. Agent가 실행 중 증원·재위임을 요청하고 회사가 예산을 다시 배분하는 기능은 **B7 이후 확장**으로 분리한다. 최초 선임 포함 depth 3, 승인 예산에 따른 인원과 직접 보고 등의 설계는 [Agent 증원과 업무 위임](docs/agent-staffing-and-delegation.md)에 보존하되 첫 self-hosting 완료 조건에는 포함하지 않는다.
 
 관리형 Implementer, Reviewer와 Fixer는 스텝 수로 실행을 제한하지 않는다. 행동 횟수는 telemetry로만 기록하고, 진전하는 작업은 durable checkpoint와 Progress Lease 자동 갱신으로 이어간다. 토큰 예산 초과는 감독 평가·교정·재배정으로 처리하며, 명시적인 자원 소진은 의미적 실패와 구분해 resumable evidence로 남긴다.
 

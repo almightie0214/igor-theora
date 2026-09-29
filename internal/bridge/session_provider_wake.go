@@ -134,7 +134,7 @@ func startIncludesCurrent(target flow.ExecutionTarget, run flow.ExecutionTargetR
 
 func (s *developmentSession) currentSessionRecovery(ctx context.Context, project flow.ProjectKey, run flow.ExecutionTargetRun) (flow.SessionRecoveryEvidence, bool, error) {
 	var out flow.SessionRecoveryEvidence
-	previous, err := s.rt.agents.store.NodeRunManifest(ctx, string(project), run.Run)
+	previous, err := s.rt.agents.store.WorkExecutionManifest(ctx, string(project), run.Run)
 	if err != nil || previous.Admission.Session == "" {
 		return out, false, nil
 	}
@@ -173,7 +173,7 @@ func (s *developmentSession) currentSessionRecovery(ctx context.Context, project
 // head is absent. Only the subsequent authorized admission may rebuild it.
 func (s *developmentSession) workSessionRecoveryIdentity(ctx context.Context, previous studio.RunManifest) (flow.SessionRecoveryEvidence, error) {
 	var out flow.SessionRecoveryEvidence
-	q := previous.Admission.Origin.NodeRun
+	q := previous.Admission.Origin.WorkExecution
 	if q == nil || previous.Admission.Session == "" {
 		return out, nil
 	}

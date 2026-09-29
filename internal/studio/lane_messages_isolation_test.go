@@ -43,7 +43,7 @@ func TestLaneMessageSeparateRunInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Origin.NodeRun.RunID = "retry-run"
+	a.Origin.WorkExecution.RunID = "retry-run"
 	second, err := s.Admit(ctx, a)
 	if err != nil {
 		t.Fatal(err)

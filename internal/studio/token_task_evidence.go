@@ -6,7 +6,7 @@ import "encoding/json"
 // binding, digest and source references retained for attribution.
 type tokenTaskEvidence struct {
 	GoalObjective, TaskObjective string
-	Node                         json.RawMessage
+	WorkUnit                     json.RawMessage
 	Inputs                       map[string]tokenInputEvidence
 }
 
@@ -21,7 +21,7 @@ func tokenTaskContext(task *TaskMaterial) *tokenTaskEvidence {
 	if task == nil {
 		return nil
 	}
-	out := &tokenTaskEvidence{GoalObjective: task.GoalObjective, TaskObjective: task.TaskObjective, Node: task.Node, Inputs: make(map[string]tokenInputEvidence)}
+	out := &tokenTaskEvidence{GoalObjective: task.GoalObjective, TaskObjective: task.TaskObjective, WorkUnit: task.WorkUnit, Inputs: make(map[string]tokenInputEvidence)}
 	for name, input := range task.Inputs {
 		out.Inputs[name] = tokenInputEvidence{Binding: input.Binding, Digest: input.Digest, Payload: string(input.Payload), Sources: input.Sources}
 	}

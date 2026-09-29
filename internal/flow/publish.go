@@ -116,6 +116,15 @@ func (r Root) QueryBundle(ctx context.Context, project ProjectKey, goal GoalID, 
 	if r.store == nil {
 		return b, errors.New("Flow persistence not initialized")
 	}
+	if revision == 0 {
+		var out GoalBundle
+		err := r.store.write(ctx, func(tx *sql.Tx) error {
+			s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal})
+			out = s.Bundle
+			return err
+		})
+		return out, err
+	}
 	conn, err := r.store.connection(ctx)
 	if err != nil {
 		return b, err

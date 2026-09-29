@@ -22,7 +22,7 @@ export function mountRunDetail(container, goal, task, api, openSettings) {
   let tab = 0, problems = [], problemSignature = '', progressView;
   const recovery = recoveryStore('run-tab', JSON.stringify([goal.Bundle.Project, goal.Bundle.ID, task.ID]));
   try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab === 2 ? 1 : saved.tab; } catch {}
-  const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render, task.Graph);
+  const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render, task.Workflow);
   find('[data-run-retry]').addEventListener('click', () => model.error ? model.refresh() : model.overview.load(model.scopeFingerprint, true));
   const tabButtons = tabs.map((name, index) => {
     const button = el('button', name); button.type = 'button'; button.setAttribute('role', 'tab');

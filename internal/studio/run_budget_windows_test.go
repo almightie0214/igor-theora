@@ -18,9 +18,9 @@ func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt u
 		t.Fatal(err)
 	}
 	a := m.Admission
-	a.Origin.NodeRun.RunID = fmt.Sprintf("budget-run-%d", attempt)
-	a.Origin.NodeRun.BudgetReference = fmt.Sprintf("approval-%d", attempt)
-	a.Origin.NodeRun.RemainingWork = "finish native review"
+	a.Origin.WorkExecution.RunID = fmt.Sprintf("budget-run-%d", attempt)
+	a.Origin.WorkExecution.BudgetReference = fmt.Sprintf("approval-%d", attempt)
+	a.Origin.WorkExecution.RemainingWork = "finish native review"
 	a.Budget.PreviousRun = previous
 	crew, err := CaptureCrewMaterial(a.Crew, sha256.Sum256(a.Crew))
 	if err != nil {

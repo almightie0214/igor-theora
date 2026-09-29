@@ -13,7 +13,7 @@ import (
 // this read transaction and all Flow fences are checked again on application.
 type ConflictRepairFacts struct {
 	Source                           IntegrationConflictNotification
-	Revision                         GraphRevision
+	WorkflowRun                      string
 	Policy                           *ConflictRepairPolicy
 	Scope                            ExecutionScopeReceipt
 	Implementation                   ClaimArtifact
@@ -63,7 +63,7 @@ func loadConflictRepairFacts(ctx context.Context, tx *sql.Tx, project ProjectKey
 	if err != nil {
 		return out, err
 	}
-	out.Revision, out.Policy = graph.Revision, graph.Development.ConflictRepair
+	out.WorkflowRun, out.Policy = graph.WorkflowRun, graph.Development.ConflictRepair
 	out.IntentDigest = TaskIntentDigest(bundle, lineageTask(bundle, n.Task))
 	out.SourceIntentDigest, err = repairSourceIntent(ctx, tx, n)
 	if err != nil {
@@ -92,7 +92,7 @@ func loadConflictRepairFacts(ctx context.Context, tx *sql.Tx, project ProjectKey
 
 func repairSourceIntent(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification) ([32]byte, error) {
 	var raw, digest []byte
-	err := tx.QueryRowContext(ctx, `SELECT g.definition,g.content_digest FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.task_graph_id AND g.revision=r.task_graph_revision WHERE r.project=? AND r.id=? AND r.node_id=?`, n.Project, n.RunID, n.Node).Scan(&raw, &digest)
+	err := tx.QueryRowContext(ctx, `SELECT g.definition,g.content_digest FROM flow_execution_records r JOIN flow_graphs g ON g.project=r.project AND g.id=r.task_graph_id AND g.revision=r.task_graph_revision WHERE r.project=? AND r.id=? AND r.work_unit=?`, n.Project, n.RunID, n.WorkUnit).Scan(&raw, &digest)
 	if err != nil {
 		return [32]byte{}, err
 	}
@@ -120,7 +120,7 @@ func loadRepairScope(ctx context.Context, tx *sql.Tx, out *ConflictRepairFacts) 
 	return nil
 }
 
-func repairEffectsCurrent(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification, graph ExecutionGraph, snapshot DevelopmentExpansionSnapshot) (bool, error) {
+func repairEffectsCurrent(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification, graph WorkflowSpecification, snapshot DevelopmentExpansionSnapshot) (bool, error) {
 	if n.EffectState != "settled" {
 		return false, nil
 	}

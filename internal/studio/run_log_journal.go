@@ -333,11 +333,11 @@ func (s *Store) ReplayRunLog(ctx context.Context, lane LaneRef, run AgentRunID, 
 		return nil, ErrConflict
 	}
 	manifest, err := s.Manifest(ctx, lane, run)
-	if err != nil || manifest.Admission.Origin.NodeRun == nil {
+	if err != nil || manifest.Admission.Origin.WorkExecution == nil {
 		return nil, errors.Join(ErrConflict, err)
 	}
-	origin := manifest.Admission.Origin.NodeRun
-	candidate := RunLogCandidate{Manifest: ExecutionRun{ID: run, NodeRun: origin.RunID, Goal: origin.Goal, Task: origin.Task, Node: origin.Node, Lane: lane}, Executor: origin.ExecutorKey}
+	origin := manifest.Admission.Origin.WorkExecution
+	candidate := RunLogCandidate{Manifest: ExecutionRun{ID: run, Execution: origin.RunID, Goal: origin.Goal, Task: origin.Task, WorkUnit: origin.WorkUnit, Lane: lane}, Executor: origin.ExecutorKey}
 	page, err := s.ReplayRunLogs(ctx, []RunLogReplaySource{{Candidate: candidate, After: after}}, through, budget)
 	return page.Batches, err
 }

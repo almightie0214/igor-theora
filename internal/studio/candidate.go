@@ -183,7 +183,7 @@ func validateCandidateReplay(a CandidateArtifact, c CandidateCommand, r Worktree
 
 func candidateProvenance(r WorktreeReceipt) ImplementationProvenance {
 	o := r.Origin
-	return ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner}
+	return ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, WorkUnit: o.WorkUnit, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner}
 }
 
 func writeCandidateRecord(path string, value any) error {

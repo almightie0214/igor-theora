@@ -6,19 +6,19 @@ import (
 	"fmt"
 )
 
-// NodeRunManifest resolves the unique existing admission before attempting any
+// WorkExecutionManifest resolves the unique existing admission before attempting any
 // new admission. No rows means that the first admission never committed.
-func (s *Store) NodeRunManifest(ctx context.Context, project, nodeRun string) (out RunManifest, err error) {
+func (s *Store) WorkExecutionManifest(ctx context.Context, project, execution string) (out RunManifest, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var raw []byte
 		var id AgentRunID
-		if err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, project, nodeRun).Scan(&id, &raw); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND work_execution=?`, project, execution).Scan(&id, &raw); err != nil {
 			return err
 		}
 		if err := decodeManifest(id, raw, &out); err != nil {
 			return fmt.Errorf("%w: retained manifest: %v", ErrConflict, err)
 		}
-		if err := validateRetainedNodeRun(ctx, tx, out, project, nodeRun); err != nil {
+		if err := validateRetainedWorkExecution(ctx, tx, out, project, execution); err != nil {
 			return fmt.Errorf("%w: retained manifest: %v", ErrConflict, err)
 		}
 		return nil
@@ -26,12 +26,12 @@ func (s *Store) NodeRunManifest(ctx context.Context, project, nodeRun string) (o
 	return
 }
 
-func validateRetainedNodeRun(ctx context.Context, tx *sql.Tx, m RunManifest, project, nodeRun string) error {
+func validateRetainedWorkExecution(ctx context.Context, tx *sql.Tx, m RunManifest, project, execution string) error {
 	a := m.Admission
-	if a.Origin.Kind != OriginNodeRun || a.Origin.NodeRun == nil || a.Origin.Room != nil {
+	if a.Origin.Kind != OriginWorkExecution || a.Origin.WorkExecution == nil || a.Origin.Room != nil {
 		return ErrConflict
 	}
-	if a.Origin.NodeRun.Project != project || a.Origin.NodeRun.RunID != nodeRun || a.Lane.Room.Project != project {
+	if a.Origin.WorkExecution.Project != project || a.Origin.WorkExecution.RunID != execution || a.Lane.Room.Project != project {
 		return ErrConflict
 	}
 	crew, err := CaptureCrewMaterial(a.Crew, a.CrewDigest)

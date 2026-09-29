@@ -14,12 +14,12 @@ func (a *agentRuntime) resumedRunManifest(ctx context.Context, q flow.ExecutionR
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	m, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
 	if err != nil {
 		return m, err
 	}
-	n := m.Admission.Origin.NodeRun
-	if n == nil || n.RunID != q.RunID || n.Project != string(q.Project) || n.Node != string(q.Node) || n.Task != string(q.Task) || n.Goal != string(q.Goal) || n.ExecutorKey != q.ExecutorKey {
+	n := m.Admission.Origin.WorkExecution
+	if n == nil || n.RunID != q.RunID || n.Project != string(q.Project) || n.WorkUnit != string(q.WorkUnit) || n.Task != string(q.Task) || n.Goal != string(q.Goal) || n.ExecutorKey != q.ExecutorKey {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
 	if err = validateRetainedClaim(ctx, q, material, m); err != nil {
@@ -51,7 +51,7 @@ func validateRetainedClaim(ctx context.Context, q flow.ExecutionRequest, materia
 	if err != nil {
 		return err
 	}
-	prior := m.Admission.Origin.NodeRun
+	prior := m.Admission.Origin.WorkExecution
 	expected.Epoch, expected.ClaimToken = prior.Epoch, prior.ClaimToken
 	if m.Admission.Fix != nil {
 		// Studio seals the source checkpoint and correction instructions at Fix

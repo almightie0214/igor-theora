@@ -26,8 +26,8 @@ func TestProjectGateProductionReceiptTakeover(t *testing.T) {
 		`CREATE TRIGGER gate_receipt_fault BEFORE UPDATE OF state ON flow_execution_operations
 WHEN OLD.operation_id='gate' AND NEW.state='settled'
 BEGIN SELECT RAISE(ABORT,'crash after Gate owner receipt'); END`,
-		`CREATE TRIGGER gate_result_fault BEFORE UPDATE OF result ON flow_runs
-WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.operation_id='gate' AND o.state!='settled')
+		`CREATE TRIGGER gate_result_fault BEFORE INSERT ON flow_work_results
+WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.operation_id='gate' AND o.state!='settled')
 BEGIN SELECT RAISE(ABORT,'crash before Gate Flow result'); END`,
 	} {
 		if _, err := f.server.runtime.database.Exec(fault); err != nil {
@@ -153,9 +153,9 @@ func productStageRun(t *testing.T, f *sessionFixture, stage flow.DevelopmentStag
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, binding := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
+	for _, binding := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
 		if binding.Stage == stage && !binding.Retired {
-			return state.Nodes[binding.ID].LatestRun
+			return state.Units[binding.ID].LatestRun
 		}
 	}
 	t.Fatalf("current %s stage is missing", stage)
@@ -195,14 +195,14 @@ func observeProductGatePrerequisites(t *testing.T, f *sessionFixture, last *stri
 		t.Fatal(err)
 	}
 	progress := map[flow.DevelopmentStage]string{}
-	var stopped flow.NodeID
-	for _, binding := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
+	var stopped flow.WorkID
+	for _, binding := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
 		if binding.Retired || (binding.Stage != flow.DevelopmentImplement && binding.Stage != flow.DevelopmentFinalize && binding.Stage != flow.DevelopmentPrepare) {
 			continue
 		}
-		node, evidence := state.Snapshot.Nodes[binding.ID], state.Nodes[binding.ID]
+		node, evidence := state.Snapshot.Units[binding.ID], state.Units[binding.ID]
 		progress[binding.Stage] = fmt.Sprintf("%s run=%s state=%s", node.State, evidence.LatestRun, evidence.RunState)
-		if node.State == flow.NodeFailed || node.State == flow.NodeParked && evidence.RunState == "suspended" {
+		if node.State == flow.WorkFailed || node.State == flow.WorkParked && evidence.RunState == "suspended" {
 			stopped = binding.ID
 		}
 	}
@@ -213,7 +213,7 @@ func observeProductGatePrerequisites(t *testing.T, f *sessionFixture, last *stri
 	}
 	if stopped != "" && f.server.development.observe().Active == 0 {
 		logProductCompletionDiagnostics(t, f, f.bundle)
-		t.Fatalf("Gate prerequisite %s stopped and drained: %+v", stopped, state.Nodes[stopped])
+		t.Fatalf("Gate prerequisite %s stopped and drained: %+v", stopped, state.Units[stopped])
 	}
 }
 

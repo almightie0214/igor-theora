@@ -33,7 +33,7 @@ func TestProjectStartCompletesInterruptedWorkspaceRestore(t *testing.T) {
 		}
 		return a
 	})
-	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER pause_successor BEFORE INSERT ON flow_runs WHEN NEW.ordinal>1 BEGIN SELECT RAISE(ABORT,'hold successor for explicit recovery'); END`); err != nil {
+	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER pause_successor BEFORE INSERT ON flow_executions WHEN EXISTS(SELECT 1 FROM flow_executions prior WHERE prior.project=NEW.project AND prior.workflow_id=NEW.workflow_id AND prior.work_unit=NEW.work_unit) BEGIN SELECT RAISE(ABORT,'hold successor for explicit recovery'); END`); err != nil {
 		t.Fatal(err)
 	}
 	bundle := registerBudgetTask(t, f)
@@ -73,7 +73,7 @@ func assertWorkspaceRestoreCompletion(t *testing.T, f *sessionFixture, bundle fl
 		t.Fatal("missing resumed attempt", len(authors))
 	}
 	for _, next := range authors {
-		if next.Admission.Session != first.Admission.Session || next.Admission.Origin.NodeRun.WorkflowRun != first.Admission.Origin.NodeRun.WorkflowRun || next.Admission.Execution.Workspace != w.Path {
+		if next.Admission.Session != first.Admission.Session || next.Admission.Origin.WorkExecution.WorkflowRun != first.Admission.Origin.WorkExecution.WorkflowRun || next.Admission.Execution.Workspace != w.Path {
 			t.Fatal("restore replaced workflow, Session or workspace", next.Admission)
 		}
 	}
@@ -85,7 +85,7 @@ func assertWorkspaceRestoreCompletion(t *testing.T, f *sessionFixture, bundle fl
 		t.Fatal("restoration changed preserved checkpoint", replay, p, err)
 	}
 	var completions int
-	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE source_attempt=?`, first.Admission.Origin.NodeRun.RunID).Scan(&completions); err != nil || completions != 0 {
+	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE source_attempt=?`, first.Admission.Origin.WorkExecution.RunID).Scan(&completions); err != nil || completions != 0 {
 		t.Fatal("restore fabricated source completion", completions, err)
 	}
 }
@@ -110,7 +110,7 @@ func preserveRestoreFixtureSource(t *testing.T, f *sessionFixture) {
 		t.Error(err)
 		return
 	}
-	source, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", m.Admission.Origin.NodeRun.RunID, "workspace")
+	source, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", m.Admission.Origin.WorkExecution.RunID, "workspace")
 	if err != nil {
 		t.Error(err)
 		return

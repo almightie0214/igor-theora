@@ -64,9 +64,9 @@ func TestTaskCompletionStartJournalFailureRollsBackScope(t *testing.T) {
 	}
 }
 
-func TestTaskCompletionLineageKeepsEarlierGraphResults(t *testing.T) {
+func TestTaskCompletionLineageKeepsEarlierWorkflowResults(t *testing.T) {
 	b := prerequisiteBundle()
-	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
 	r, stop := prerequisiteBlockedBundle(t, b)
 	stop.Prerequisite, stop.Stop.MissingPrerequisite = nil, nil
 	stop.Reason = "work_blocked"
@@ -81,8 +81,8 @@ func TestTaskCompletionLineageKeepsEarlierGraphResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, err := r.QueryTaskCompletionLineage(t.Context(), b.Project, b.ID, b.Tasks[0].ID)
-	if err != nil || after.Graph == before.Graph || after.IntentDigest != before.IntentDigest || !reflect.DeepEqual(after.Runs, before.Runs) {
-		t.Fatal("prior graph result disappeared or changed", before, after, err)
+	if err != nil || after.WorkflowRun != before.WorkflowRun || after.IntentDigest != before.IntentDigest || !reflect.DeepEqual(after.Runs, before.Runs) {
+		t.Fatal("prior workflow result disappeared or changed", before, after, err)
 	}
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "completion-analysis"})
 	if err != nil || claim.Request == nil {
@@ -97,8 +97,27 @@ func TestTaskCompletionLineageKeepsEarlierGraphResults(t *testing.T) {
 	caller := ownerWakeCaller(*claim.Request)
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, StartExact)
 	receipt := startFromPreview(t, r, caller, preview, "completion-after-investigation")
-	if len(receipt.Paths) != 1 || receipt.Paths[0].Kind != CompletionRecovery || len(receipt.Paths[0].Sources) != len(before.Runs)+1 {
-		t.Fatal("exhausted investigation lost original source or recovery", receipt)
+	assertRecoveryObligationSource(t, receipt, stop.RunID)
+	assertRetainedTaskCompletionHistory(t, r, b, len(before.Runs)+1)
+
+}
+
+func assertRecoveryObligationSource(t *testing.T, receipt ExecutionStartReceipt, source string) {
+	t.Helper()
+	if len(receipt.Paths) != 1 {
+		t.Fatal("selected Task lost its completion obligation", receipt)
+	}
+	path := receipt.Paths[0]
+	if path.Kind != CompletionRecovery || len(path.Sources) != 1 || path.Sources[0].Run != source {
+		t.Fatal("exhausted investigation lost original source or recovery", path)
+	}
+}
+
+func assertRetainedTaskCompletionHistory(t *testing.T, r Root, b GoalBundle, expected int) {
+	t.Helper()
+	retained, err := r.QueryTaskCompletionLineage(t.Context(), b.Project, b.ID, b.Tasks[0].ID)
+	if err != nil || len(retained.Runs) != expected {
+		t.Fatal("full immutable execution/analysis lineage was dropped", retained, err)
 	}
 }
 
@@ -117,10 +136,16 @@ func TestTaskCompletionRecoverySurvivesRestart(t *testing.T) {
 	}
 	for range 2 {
 		paths, err := reopened.QueryTaskCompletionPaths(t.Context(), b.Project)
-		if err != nil || len(paths) != 1 || paths[0].Kind != CompletionRecovery || !reflect.DeepEqual(paths[0].Path, receipt.Paths[0]) {
+		if err != nil || len(paths) != 1 || paths[0].Kind != CompletionWait || paths[0].Reason != "execution_scope_required" || !reflect.DeepEqual(paths[0].Path, receipt.Paths[0]) {
 			t.Fatal("restart lost or duplicated obligation", paths, err)
 		}
 	}
+	approveClaimFixture(t, reopened, b.Project)
+	paths, err := reopened.QueryTaskCompletionPaths(t.Context(), b.Project)
+	if err != nil || len(paths) != 1 || paths[0].Kind != CompletionRecovery || len(paths[0].Path.Sources) != 1 || paths[0].Path.Sources[0].Run != q.RunID {
+		t.Fatal("explicit Start lost the retained recovery source", paths, err)
+	}
+
 }
 
 func TestTaskCompletionActiveObservationChangesWithoutChangingReceipt(t *testing.T) {

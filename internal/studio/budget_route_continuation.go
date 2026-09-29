@@ -38,12 +38,12 @@ func (s *Store) ValidateWorkContinuationBudget(ctx context.Context, project stri
 }
 
 func supervisorRouteContinuation(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, prior BudgetSnapshot) bool {
-	if a.Origin.NodeRun.ContinuationRun == "" || a.Budget.PreviousRun == "" || !sameBudgetExceptSupervisorRoute(prior, a.Budget) {
+	if a.Origin.WorkExecution.ContinuationRun == "" || a.Budget.PreviousRun == "" || !sameBudgetExceptSupervisorRoute(prior, a.Budget) {
 		return false
 	}
 	var node string
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT s.node_run,l.result FROM studio_runs s JOIN studio_loops l USING(run_id) WHERE s.project=? AND s.run_id=?`, a.Origin.NodeRun.Project, a.Budget.PreviousRun).Scan(&node, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT s.work_execution,l.result FROM studio_runs s JOIN studio_loops l USING(run_id) WHERE s.project=? AND s.run_id=?`, a.Origin.WorkExecution.Project, a.Budget.PreviousRun).Scan(&node, &raw)
 	var result LoopResult
-	return err == nil && node == a.Origin.NodeRun.ContinuationRun && json.Unmarshal(raw, &result) == nil && result.Outcome == "account_unavailable"
+	return err == nil && node == a.Origin.WorkExecution.ContinuationRun && json.Unmarshal(raw, &result) == nil && result.Outcome == "account_unavailable"
 }

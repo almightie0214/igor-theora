@@ -54,8 +54,8 @@ type finalizationRetryFixture struct {
 func prepareFinalizationRetry(t *testing.T) finalizationRetryFixture {
 	t.Helper()
 	s, _, source, _ := fixFixture(t, "original_implementer_resume")
-	submission := ImplementationSubmission{AgentRun: source.ID, NodeRun: source.Admission.Origin.NodeRun.RunID}
-	finalization := ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 2}
+	submission := ImplementationSubmission{AgentRun: source.ID, WorkExecution: source.Admission.Origin.WorkExecution.RunID}
+	finalization := ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 2}
 	first, err := s.BeginImplementationFinalization(context.Background(), submission, finalization)
 	if err != nil || first.Attempt != 1 {
 		t.Fatal(first, err)

@@ -17,7 +17,7 @@ func TestRetryDelayAndExhaustion(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := validBundle()
-			b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: time.Second, OnExhausted: action}
+			b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: time.Second, OnExhausted: action}
 			if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "p", Bundle: b}); err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +56,7 @@ func TestRetryDelayAndExhaustion(t *testing.T) {
 						t.Fatal("receipt changed")
 					}
 					q = claim("c2").Request
-					if q == nil || q.Ordinal != 2 {
+					if q == nil || q.RunID == c.RunID {
 						t.Fatal(q)
 					}
 				}
@@ -72,7 +72,7 @@ func assertExhaustion(t *testing.T, r Root, q ExecutionRequest, action Exhaustio
 	var err error
 	var state string
 	var used int
-	if err = r.store.db.QueryRow("SELECT state,retry_count FROM flow_nodes WHERE id=?", q.Node).Scan(&state, &used); err != nil {
+	if err = r.store.db.QueryRow("SELECT state,retry_count FROM flow_work_progress WHERE id=?", q.WorkUnit).Scan(&state, &used); err != nil {
 		t.Fatal(err)
 	}
 	want := "parked"
@@ -138,11 +138,11 @@ func assertContinuation(t *testing.T, r Root, q ExecutionRequest, resume ResumeP
 		t.Fatal(replay, err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "next"})
-	if err != nil || next.Request == nil || next.Request.Ordinal != 2 {
+	if err != nil || next.Request == nil || next.Request.RunID == q.RunID {
 		t.Fatal(next, err)
 	}
 	var checkpoint []byte
-	if err = r.store.db.QueryRow("SELECT checkpoint FROM flow_runs WHERE id=?", q.RunID).Scan(&checkpoint); err != nil || string(checkpoint) != "checkpoint" {
+	if err = r.store.db.QueryRow("SELECT checkpoint FROM flow_execution_records WHERE id=?", q.RunID).Scan(&checkpoint); err != nil || string(checkpoint) != "checkpoint" {
 		t.Fatal(string(checkpoint), err)
 	}
 	if string(next.Request.Checkpoint) != "checkpoint" || next.Request.RemainingWork != "remaining" || next.Request.BudgetReference != resume.BudgetReference {

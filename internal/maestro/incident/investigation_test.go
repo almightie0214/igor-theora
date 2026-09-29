@@ -120,7 +120,7 @@ func TestInvestigationReplacementWaitsForInFlightLeaderThenReusesDecision(t *tes
 	}
 	defer store.Close()
 	evidence := [32]byte{6}
-	analysis := flow.InvestigationReceipt{Node: "analysis", Generation: 1}
+	analysis := flow.InvestigationReceipt{WorkUnit: "analysis", Generation: 1}
 	peer := &investigationPeer{preserveCurrent: true, items: []flow.InvestigationQuery{
 		{Current: false, Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "prior", Incident: "incident"}, OwnerObservation: evidence, Analysis: &analysis},
 		{Current: true, Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "current", Incident: "incident"}, OwnerObservation: evidence, ApplyObservation: [32]byte{7}},
@@ -159,7 +159,7 @@ func TestInvestigationNonCurrentRejectedPlanDoesNotReplan(t *testing.T) {
 	defer store.Close()
 	peer := &investigationPeer{applyAction: "revise_plan", preserveCurrent: true, item: flow.InvestigationQuery{
 		Current: false, Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "old", Incident: "incident"},
-		Analysis: &flow.InvestigationReceipt{Node: "analysis"}, Run: "analysis-run",
+		Analysis: &flow.InvestigationReceipt{WorkUnit: "analysis"}, Run: "analysis-run",
 		Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "plan"}, Digest: sha256.Sum256([]byte("plan"))},
 	}}
 	if err = store.Incidents.ReconcileInvestigations(t.Context(), peer, "p"); err != nil || peer.deliveries != 1 {
@@ -171,7 +171,7 @@ func (p *investigationPeer) RequestInvestigation(_ context.Context, c flow.Inves
 	if p.requestError {
 		return flow.InvestigationReceipt{}, errors.New("request lost before Flow receipt")
 	}
-	receipt := flow.InvestigationReceipt{Source: c.Source, Node: "new-analysis"}
+	receipt := flow.InvestigationReceipt{Source: c.Source, WorkUnit: "new-analysis"}
 	if p.item.Source.Run == c.Source {
 		p.item.Analysis = &receipt
 	}
@@ -189,7 +189,7 @@ func TestInvestigationTerminalHistoryDoesNotRewrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	peer := &investigationPeer{item: flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "terminal", Incident: "terminal"}, Analysis: &flow.InvestigationReceipt{Node: "analysis"}, Run: "analysis-run", Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "plan"}, Digest: sha256.Sum256([]byte("plan"))}}}
+	peer := &investigationPeer{item: flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "terminal", Incident: "terminal"}, Analysis: &flow.InvestigationReceipt{WorkUnit: "analysis"}, Run: "analysis-run", Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "plan"}, Digest: sha256.Sum256([]byte("plan"))}}}
 	if err = store.Incidents.ReconcileInvestigations(t.Context(), peer, "p"); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestInvestigationWaitProjectsExistingOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	peer := &investigationPeer{item: flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "source", Incident: "source"}, Analysis: &flow.InvestigationReceipt{Node: "analysis"}, Wait: &flow.InvestigationWait{Run: "analysis-run", Reason: "unsettled read receipt", Owner: "studio_effect_owner", NextAction: "confirm_exact_effect_receipt", EffectState: "unknown"}}}
+	peer := &investigationPeer{item: flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "source", Incident: "source"}, Analysis: &flow.InvestigationReceipt{WorkUnit: "analysis"}, Wait: &flow.InvestigationWait{Run: "analysis-run", Reason: "unsettled read receipt", Owner: "studio_effect_owner", NextAction: "confirm_exact_effect_receipt", EffectState: "unknown"}}}
 	if err = store.Incidents.ReconcileInvestigations(t.Context(), peer, "p"); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestInvestigationSealedCommandReopenLostResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := &investigationPeer{lose: true, item: flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "source"}, Analysis: &flow.InvestigationReceipt{Node: "analysis"}, Run: "analysis-run", Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "plan"}, Digest: sha256.Sum256([]byte("plan"))}}}
+	peer := &investigationPeer{lose: true, item: flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "source"}, Analysis: &flow.InvestigationReceipt{WorkUnit: "analysis"}, Run: "analysis-run", Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "plan"}, Digest: sha256.Sum256([]byte("plan"))}}}
 	if err = store.Incidents.ReconcileInvestigations(t.Context(), peer, "p"); err == nil {
 		t.Fatal("lost response hidden")
 	}

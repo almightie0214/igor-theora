@@ -155,7 +155,7 @@ func investigationObservation(item flow.InvestigationQuery) Observation {
 	n := item.Source
 	o := Observation{Identity: "investigation/" + n.Incident, Source: n.Run, Goal: n.Goal, Task: n.Task, State: IncidentOpen, NextOwner: "maestro-conductor", AnalysisRun: item.Run, Evidence: item.OwnerObservation, Current: item.Current}
 	if item.Analysis != nil {
-		o.AnalysisNode, o.State = item.Analysis.Node, IncidentInvestigating
+		o.AnalysisNode, o.State = item.Analysis.WorkUnit, IncidentInvestigating
 	}
 	if item.Decision != nil {
 		applyInvestigationObservation(&o, *item.Decision)

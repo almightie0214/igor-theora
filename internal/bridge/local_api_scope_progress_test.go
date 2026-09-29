@@ -12,10 +12,10 @@ func TestLocalAPIScopeProgressRetainsGoalLifecycleOnReconnect(t *testing.T) {
 	api, token, rt := localAPIFixture(t)
 	ctx := context.Background()
 	b := harnessBundle()
-	// Keep one Node per Task so the failure exercises only scope exclusion.
-	b.Tasks[0].Graph.Nodes = b.Tasks[0].Graph.Nodes[:1]
-	b.Tasks[0].Graph.Edges = nil
-	b.Tasks[0].Graph.CompletionNodes = []flow.NodeID{"produce"}
+	// Keep one WorkUnit per Task so the failure exercises only scope exclusion.
+	b.Tasks[0].Workflow.Units = b.Tasks[0].Workflow.Units[:1]
+	b.Tasks[0].Workflow.Requirements = nil
+	b.Tasks[0].Workflow.Required = []flow.WorkID{"produce"}
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b})
 	localStartTarget(t, api, token, flow.ExecutionTarget{Kind: flow.TargetTask, Project: b.Project, Goal: b.ID, Task: "A"}, "only-a", flow.StartExact)
 	claim, err := rt.root.flow.ClaimProject(ctx, flow.ProjectClaimCommand{Project: b.Project, CommandID: "claim-a"})
@@ -61,8 +61,8 @@ func assertLocalScopeProgressLifecycle(t *testing.T, api *LocalAPI, token string
 		t.Fatalf("Goal lifecycle: runtime=%s execution=%s progress=%+v", runtime.Goal, execution.Flow.Data.Runtime.Goal, progress.Goals)
 	}
 	for _, observed := range []flow.RuntimeQuery{runtime, execution.Flow.Data.Runtime} {
-		if observed.Tasks["B"] != flow.TaskPending || observed.Snapshot.Nodes["finish"].State != flow.NodePending {
-			t.Fatal("excluded Task/Node lifecycle changed")
+		if observed.Tasks["B"] != flow.TaskPending || observed.Snapshot.Units["finish"].State != flow.WorkPending {
+			t.Fatal("excluded Task/WorkUnit lifecycle changed")
 		}
 	}
 	if progress.Complete || !reflect.DeepEqual(progress.Remaining, []flow.ScopeTaskRef{{Goal: request.Goal, Task: "A"}}) {

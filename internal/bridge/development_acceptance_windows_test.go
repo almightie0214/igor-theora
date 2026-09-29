@@ -28,7 +28,7 @@ func TestDevelopmentFullTask(t *testing.T) {
 	q := developmentClaim(t, rt, "implement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	if receipt := executeDevelopmentFixture(t, rt, q, b); len(receipt.Artifacts) != 1 {
 		var outcome string
-		queryErr := rt.database.QueryRow(`SELECT json_object('class',json_extract(result,'$.Class'),'reason',json_extract(result,'$.Reason'),'outcome',json_extract(result,'$.Outcome')) FROM flow_runs WHERE id=?`, q.RunID).Scan(&outcome)
+		queryErr := rt.database.QueryRow(`SELECT json_object('class',json_extract(result,'$.Class'),'reason',json_extract(result,'$.Reason'),'outcome',json_extract(result,'$.Outcome')) FROM flow_execution_records WHERE id=?`, q.RunID).Scan(&outcome)
 		t.Fatal(receipt, outcome, queryErr)
 	}
 	candidate := reviewDevelopmentFixture(t, rt, b, "first")
@@ -89,7 +89,7 @@ func TestDevelopmentSubmissionSettlementReplayDoesNotRepeatModel(t *testing.T) {
 	if err = rt.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&after); err != nil || after != intents {
 		t.Fatal("model invocation repeated", intents, after, err)
 	}
-	if err = rt.database.QueryRow(`SELECT count(*) FROM flow_development_handoffs`).Scan(&handoffs); err != nil || handoffs != 1 || state.Snapshot.Nodes[q.Node].Outputs["submission"].ProducerRun != q.RunID {
+	if err = rt.database.QueryRow(`SELECT count(*) FROM flow_development_handoffs`).Scan(&handoffs); err != nil || handoffs != 1 || state.Snapshot.Units[q.WorkUnit].Outputs["submission"].ProducerRun != q.RunID {
 		t.Fatal("submission replay did not converge", handoffs, err)
 	}
 	assertDevelopmentPreservedCompletion(t, rt, q, workspace)
@@ -232,7 +232,7 @@ func publishDevelopmentBundleFixture(t *testing.T, rt *bridgeRuntime, target stu
 	startDevelopmentTask(t, &developmentSession{rt: rt}, flow.ExecutionControlCaller{Project: bundle.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}, flow.ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID}, "start-development-fixture")
 	q := developmentClaim(t, rt, "input", nil)
 	c := fakeResult(q)
-	for _, p := range bundle.Tasks[0].Graph.Nodes[0].Outputs {
+	for _, p := range bundle.Tasks[0].Workflow.Units[0].Outputs {
 		value := p.Name
 		if p.Name == "target" {
 			value = target.RepositoryRefKey
@@ -309,7 +309,7 @@ func assertDevelopmentPublished(t *testing.T, rt *bridgeRuntime, repo, base stri
 	t.Logf("C/H/M lineage H=%s M=%s tree=%s prepare=%s", candidate.Head, candidate.Commit, candidate.Tree, candidate.Preparation.RunID)
 }
 
-func developmentClaim(t *testing.T, rt *bridgeRuntime, id string, resources map[flow.NodeID]flow.ExecutionResources) flow.ExecutionRequest {
+func developmentClaim(t *testing.T, rt *bridgeRuntime, id string, resources map[flow.WorkID]flow.ExecutionResources) flow.ExecutionRequest {
 	t.Helper()
 	receipt, err := rt.root.flow.Claim(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-" + id, Resources: resources, ReplayClass: flow.ReplayUnknown})
 	if err != nil || receipt.Request == nil {
@@ -317,12 +317,12 @@ func developmentClaim(t *testing.T, rt *bridgeRuntime, id string, resources map[
 	}
 	return *receipt.Request
 }
-func developmentResources(bundle flow.GoalBundle, root, repo, target string) map[flow.NodeID]flow.ExecutionResources {
-	resources := map[flow.NodeID]flow.ExecutionResources{}
+func developmentResources(bundle flow.GoalBundle, root, repo, target string) map[flow.WorkID]flow.ExecutionResources {
+	resources := map[flow.WorkID]flow.ExecutionResources{}
 	for _, task := range bundle.Tasks {
-		for _, node := range task.Graph.Nodes {
+		for _, node := range task.Workflow.Units {
 			scope := flow.ExecutionResources{WritePaths: []string{root}, OperationKeys: []string{repo}}
-			if fixtureDevelopmentStage(task.Graph, node.ID) == flow.DevelopmentPublish {
+			if fixtureDevelopmentStage(task.Workflow, node.ID) == flow.DevelopmentPublish {
 				scope.EffectKeys = []string{target}
 			}
 			resources[node.ID] = scope
@@ -331,9 +331,9 @@ func developmentResources(bundle flow.GoalBundle, root, repo, target string) map
 	return resources
 }
 
-func fixtureDevelopmentStage(graph flow.ExecutionGraph, node flow.NodeID) flow.DevelopmentStage {
+func fixtureDevelopmentStage(graph flow.WorkflowSpecification, node flow.WorkID) flow.DevelopmentStage {
 	if graph.Development != nil {
-		for _, binding := range graph.Development.Nodes {
+		for _, binding := range graph.Development.Units {
 			if binding.ID == node {
 				return binding.Stage
 			}
@@ -345,7 +345,7 @@ func executeDevelopmentFixture(t *testing.T, rt *bridgeRuntime, q flow.Execution
 	t.Helper()
 	receipt, err := executeDevelopmentResult(context.Background(), rt, q, b)
 	if err != nil {
-		t.Fatal(q.Node, err)
+		t.Fatal(q.WorkUnit, err)
 	}
 	return receipt
 }

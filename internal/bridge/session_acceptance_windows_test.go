@@ -55,7 +55,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 		source := filepath.Join(t.TempDir(), "source")
 		developmentGit(t, repo, "clone", "--no-local", repo, source)
 		root, scratch := t.TempDir(), t.TempDir()
-		c := DevelopmentTaskConfig{Goal: f.bundle.ID, Task: task.ID, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: goPath, InputNode: flow.NodeID(string(task.ID) + "-input"), InputExecutor: "input", Specification: "write a unique source record for " + string(task.ID), TriageExecutor: "operator-triage"}
+		c := DevelopmentTaskConfig{Goal: f.bundle.ID, Task: task.ID, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: goPath, InputNode: flow.WorkID(string(task.ID) + "-input"), InputExecutor: "input", Specification: "write a unique source record for " + string(task.ID), TriageExecutor: "operator-triage"}
 		for _, stage := range []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish, flow.DevelopmentFix} {
 			next := b
 			next.Execution.Scratch = scratch
@@ -92,20 +92,19 @@ func sessionBundle() flow.GoalBundle {
 	for _, id := range []string{"A", "B", "C", "D", "E"} {
 		task := developmentBundle().Tasks[0]
 		task.ID, task.Key, task.Objective = flow.TaskID(id), flow.TaskKey(id), "TASK_"+id+" write a unique source record"
-		task.Graph.Revision.ID = flow.GraphID("graph-" + id)
-		task.Graph.Development.ReviewTriage = &flow.DevelopmentTriagePolicy{ExecutorKey: "operator-triage", Policy: *task.Graph.Nodes[0].Policy}
-		for i := range task.Graph.Nodes {
-			task.Graph.Nodes[i].ID = flow.NodeID(id + "-" + string(task.Graph.Nodes[i].ID))
-			task.Graph.Nodes[i].Key = flow.NodeKey(id + "-" + string(task.Graph.Nodes[i].Key))
+		task.Workflow.Development.ReviewTriage = &flow.DevelopmentTriagePolicy{ExecutorKey: "operator-triage", Policy: *task.Workflow.Units[0].Policy}
+		for i := range task.Workflow.Units {
+			task.Workflow.Units[i].ID = flow.WorkID(id + "-" + string(task.Workflow.Units[i].ID))
+			task.Workflow.Units[i].Key = flow.WorkKey(id + "-" + string(task.Workflow.Units[i].Key))
 		}
-		for i := range task.Graph.Edges {
-			task.Graph.Edges[i].From = flow.NodeID(id + "-" + string(task.Graph.Edges[i].From))
-			task.Graph.Edges[i].To = flow.NodeID(id + "-" + string(task.Graph.Edges[i].To))
+		for i := range task.Workflow.Requirements {
+			task.Workflow.Requirements[i].From = flow.WorkID(id + "-" + string(task.Workflow.Requirements[i].From))
+			task.Workflow.Requirements[i].To = flow.WorkID(id + "-" + string(task.Workflow.Requirements[i].To))
 		}
-		for i := range task.Graph.Development.Nodes {
-			task.Graph.Development.Nodes[i].ID = flow.NodeID(id + "-" + string(task.Graph.Development.Nodes[i].ID))
+		for i := range task.Workflow.Development.Units {
+			task.Workflow.Development.Units[i].ID = flow.WorkID(id + "-" + string(task.Workflow.Development.Units[i].ID))
 		}
-		task.Graph.CompletionNodes = []flow.NodeID{flow.NodeID(id + "-" + string(flow.DevelopmentPublish))}
+		task.Workflow.Required = []flow.WorkID{flow.WorkID(id + "-" + string(flow.DevelopmentPublish))}
 		b.Tasks = append(b.Tasks, task)
 	}
 	b.Edges = []flow.TaskEdge{{From: "A", To: "D", Kind: flow.RequiresSuccess}}
@@ -279,7 +278,7 @@ func TestSessionProductionRefill(t *testing.T) {
 			f.once.Do(func() { close(f.release) })
 		}
 		if state.Tasks["D"] == flow.TaskSucceeded && state.Tasks["B"] == flow.TaskSucceeded && state.Tasks["C"] == flow.TaskSucceeded {
-			if !early || state.Snapshot.Nodes["E-input"].HasHistory {
+			if !early || state.Snapshot.Units["E-input"].HasHistory {
 				t.Fatal("scope/refill violation")
 			}
 			t.Logf("A integrated before blocked B; D automatic; E unstarted; gates=%d", len(approved))
@@ -289,9 +288,9 @@ func TestSessionProductionRefill(t *testing.T) {
 		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
 		trace, _ := json.Marshal(struct {
 			Tasks   map[flow.TaskID]flow.TaskState
-			Nodes   map[flow.NodeID]flow.NodeRuntimeEvidence
+			Units   map[flow.WorkID]flow.WorkRuntimeEvidence
 			Session sessionObservation
-		}{state.Tasks, state.Nodes, observation})
+		}{state.Tasks, state.Units, observation})
 		if string(trace) != last {
 			t.Log(string(trace))
 			last = string(trace)

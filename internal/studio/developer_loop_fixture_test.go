@@ -21,8 +21,8 @@ func seedDeveloperLoop(t *testing.T, r flow.Root, head string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := developerLoopResult(t, q, "done", m.Node.Outputs[0], "specification")
-		for _, p := range m.Node.Outputs[1:] {
+		c := developerLoopResult(t, q, "done", m.WorkUnit.Outputs[0], "specification")
+		for _, p := range m.WorkUnit.Outputs[1:] {
 			value := p.Name
 			if p.Name == "target" {
 				value = head
@@ -44,10 +44,10 @@ func parallelDeveloperImplementations(t *testing.T, r flow.Root, repo, base stri
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	roots, resources := map[flow.TaskID]string{}, map[flow.NodeID]flow.ExecutionResources{}
+	roots, resources := map[flow.TaskID]string{}, map[flow.WorkID]flow.ExecutionResources{}
 	for _, id := range []flow.TaskID{"A", "B"} {
 		roots[id] = candidateTempDir(t)
-		resources[flow.NodeID(string(id)+"-implement")] = flow.ExecutionResources{WritePaths: []string{roots[id]}}
+		resources[flow.WorkID(string(id)+"-implement")] = flow.ExecutionResources{WritePaths: []string{roots[id]}}
 	}
 	requests := make([]flow.ExecutionRequest, 0, len(roots))
 	for _, id := range []flow.TaskID{"A", "B"} {
@@ -126,27 +126,27 @@ func settleDeveloperFinalization(t *testing.T, r flow.Root, source flow.Executio
 	if err != nil {
 		t.Fatal(err)
 	}
-	var finalNode flow.NodeID
-	resources := map[flow.NodeID]flow.ExecutionResources{}
+	var finalNode flow.WorkID
+	resources := map[flow.WorkID]flow.ExecutionResources{}
 	bundle, err := r.QueryBundle(t.Context(), source.Project, source.Goal, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, task := range bundle.Tasks {
-		for _, node := range task.Graph.Nodes {
+		for _, node := range task.Workflow.Units {
 			resources[node.ID] = source.Resources
 		}
 	}
 	for _, item := range work {
 		if item.Work.Stage == flow.DevelopmentFinalize && item.Request.Task == source.Task {
-			finalNode = item.Request.Node
+			finalNode = item.Request.WorkUnit
 		}
 	}
 	if finalNode == "" {
 		t.Fatal("finalizer not dependency-ready")
 	}
 	claim, err := r.Claim(context.Background(), flow.ClaimCommand{Project: source.Project, Goal: source.Goal, CommandID: "finalize-" + source.RunID, ReplayClass: flow.ReplaySideEffectFree, Resources: resources})
-	if err != nil || claim.Request == nil || claim.Request.Node != finalNode {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != finalNode {
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
@@ -156,7 +156,7 @@ func settleDeveloperFinalization(t *testing.T, r flow.Root, source flow.Executio
 		}
 		return r.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}})
 	}}
-	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: AgentRunID("agent-" + source.RunID), Finalization: ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}}
+	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: AgentRunID("agent-" + source.RunID), Finalization: ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}}
 	ref, err := CaptureImplementation(context.Background(), command, lease)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func settleDeveloperFinalization(t *testing.T, r flow.Root, source flow.Executio
 }
 
 func developerOrigin(q flow.ExecutionRequest) WorktreeOrigin {
-	return WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	return WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 }
 
 func developerLease(r flow.Root, q flow.ExecutionRequest) WorktreeLeasePort {

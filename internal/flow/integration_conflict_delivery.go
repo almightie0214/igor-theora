@@ -8,11 +8,11 @@ import (
 )
 
 // Receipt confirms durable consumer acceptance only. The incident is an opaque
-// Maestro-owned identity; it grants no NodeRun, effect, or repair authority.
+// Maestro-owned identity; it grants no execution, effect, or repair authority.
 type IntegrationConflictReceipt struct {
-	Identity string
-	Revision GraphRevision
-	Incident string
+	Identity    string
+	WorkflowRun string
+	Incident    string
 }
 
 // QueryIntegrationConflicts is a durable, project-scoped outbox query ordered by

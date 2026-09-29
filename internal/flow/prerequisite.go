@@ -24,37 +24,37 @@ type MissingPrerequisite struct {
 // effects. The original immutable claim, workspace and accounting stay owned by
 // their existing lifecycle owners.
 type PrerequisiteSource struct {
-	Project    ProjectKey
-	Goal       GoalID
-	Task       TaskID
-	Node       NodeID
-	After      NodeID
-	Run        string
-	Revision   GraphRevision
-	Intent     [32]byte
-	Report     MissingPrerequisite
-	Checkpoint []byte
+	Project     ProjectKey
+	Goal        GoalID
+	Task        TaskID
+	WorkUnit    WorkID
+	After       WorkID
+	Run         string
+	WorkflowRun string
+	Intent      [32]byte
+	Report      MissingPrerequisite
+	Checkpoint  []byte
 }
 
 // PrerequisiteDesign is one missing implementation job within the delegated
 // Task. Ports name existing contracts; this is not a general graph language.
 type PrerequisiteDesign struct {
-	Source           string
-	ExpectedRevision GraphRevision
-	After            NodeID
-	Before           NodeID
-	Reason           string
-	Work             string
-	Result           string
-	Role             string
-	Input            string
-	Output           string
+	Source              string
+	ExpectedWorkflowRun string
+	After               WorkID
+	Before              WorkID
+	Reason              string
+	Work                string
+	Result              string
+	Role                string
+	Input               string
+	Output              string
 }
 
 type PrerequisiteReceipt struct {
-	Source   string
-	Node     NodeID
-	Revision GraphRevision
+	Source      string
+	WorkUnit    WorkID
+	WorkflowRun string
 }
 
 type PrerequisiteQuery struct {
@@ -65,7 +65,7 @@ type PrerequisiteQuery struct {
 type PrerequisiteContinuation struct {
 	SourceRun string
 	Command   string
-	Node      NodeID
+	WorkUnit  WorkID
 	Input     string
 }
 
@@ -85,26 +85,26 @@ func persistPrerequisiteBlock(ctx context.Context, tx *sql.Tx, q ExecutionReques
 	if err != nil {
 		return err
 	}
-	binding, ok := developmentBinding(g, q.Node)
+	binding, ok := developmentBinding(g, q.WorkUnit)
 	if !ok || binding.Stage != DevelopmentImplement || binding.Retired {
 		return ErrPrerequisite
 	}
 	if err = prerequisiteSourceEffects(ctx, tx, q, g, s); err != nil {
 		return err
 	}
-	after, err := prerequisitePredecessor(g, q.Node)
+	after, err := prerequisitePredecessor(g, q.WorkUnit)
 	if err != nil {
 		return err
 	}
-	source := PrerequisiteSource{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, After: after, Run: q.RunID, Revision: g.Revision, Intent: TaskIntentDigest(b, lineageTask(b, q.Task)), Report: *c.Prerequisite, Checkpoint: c.Checkpoint}
+	source := PrerequisiteSource{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, After: after, Run: q.RunID, WorkflowRun: g.WorkflowRun, Intent: TaskIntentDigest(b, lineageTask(b, q.Task)), Report: *c.Prerequisite, Checkpoint: c.Checkpoint}
 	_, err = tx.ExecContext(ctx, `INSERT INTO flow_prerequisites(project,source,evidence) VALUES(?,?,?)`, q.Project, q.RunID, canonicalJSON(source))
 	return err
 }
 
-// The worker knows its fixed Artifact/producer Run, not the owner graph's Node
+// The worker knows its fixed Artifact/producer Run, not the owner graph's WorkUnit
 // topology. Resolve A from Flow's canonical single-bound specification input.
-func prerequisitePredecessor(g ExecutionGraph, node NodeID) (NodeID, error) {
-	for _, edge := range g.Edges {
+func prerequisitePredecessor(g WorkflowSpecification, node WorkID) (WorkID, error) {
+	for _, edge := range g.Requirements {
 		if edge.To == node && edge.Kind == Consumes && edge.Input == "specification" {
 			return edge.From, nil
 		}
@@ -112,7 +112,7 @@ func prerequisitePredecessor(g ExecutionGraph, node NodeID) (NodeID, error) {
 	return "", ErrPrerequisite
 }
 
-func prerequisitePolicy(ctx context.Context, tx *sql.Tx, b GoalBundle, g ExecutionGraph, q ExecutionRequest) error {
+func prerequisitePolicy(ctx context.Context, tx *sql.Tx, b GoalBundle, g WorkflowSpecification, q ExecutionRequest) error {
 	if g.Development == nil || g.Development.ConflictRepair == nil || !g.Development.ConflictRepair.PrerequisiteRecovery || g.Development.ConflictAnalysis == nil {
 		return ErrPrerequisite
 	}
@@ -166,13 +166,13 @@ func (r Root) QueryPrerequisites(ctx context.Context, project ProjectKey) (out [
 	return
 }
 
-func prerequisiteSourceEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, s DevelopmentExpansionSnapshot) error {
+func prerequisiteSourceEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, s DevelopmentExpansionSnapshot) error {
 	found := false
-	for _, n := range s.Nodes {
-		if n.ID != q.Node {
+	for _, n := range s.Units {
+		if n.ID != q.WorkUnit {
 			continue
 		}
-		found = n.RunID == q.RunID && n.State == NodeParked && n.EffectState == "settled"
+		found = n.RunID == q.RunID && n.State == WorkParked && n.EffectState == "settled"
 	}
 	if !found {
 		return ErrPrerequisite
@@ -206,13 +206,13 @@ func validatePrerequisiteResult(c SettleCommand) error {
 
 // Only the changed dependency closure is fenced. Independent branches retain
 // their execution and reservations; no Run/result is rewritten for quiescence.
-func prerequisiteDescendantEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) error {
-	seen := map[NodeID]bool{q.Node: true}
-	pending := []NodeID{q.Node}
+func prerequisiteDescendantEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification) error {
+	seen := map[WorkID]bool{q.WorkUnit: true}
+	pending := []WorkID{q.WorkUnit}
 	for len(pending) > 0 {
 		id := pending[0]
 		pending = pending[1:]
-		for _, e := range g.Edges {
+		for _, e := range g.Requirements {
 			if e.From == id && !seen[e.To] {
 				seen[e.To] = true
 				pending = append(pending, e.To)
@@ -220,18 +220,18 @@ func prerequisiteDescendantEffects(ctx context.Context, tx *sql.Tx, q ExecutionR
 		}
 	}
 	for id := range seen {
-		if id == q.Node {
+		if id == q.WorkUnit {
 			continue
 		}
-		var state NodeState
-		if err := tx.QueryRowContext(ctx, `SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, g.Revision.ID, g.Revision.Revision, id).Scan(&state); err != nil {
+		var state WorkState
+		if err := tx.QueryRowContext(ctx, `SELECT state FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, q.Project, g.WorkflowRun, id).Scan(&state); err != nil {
 			return err
 		}
-		if state != NodePending && state != NodeParked {
+		if state != WorkPending && state != WorkParked {
 			return ErrPrerequisite
 		}
 		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_runs r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.graph_id=? AND r.node_id=?`, q.Project, g.Revision.ID, id).Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_records r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.workflow_id=? AND r.work_unit=?`, q.Project, g.WorkflowRun, id).Scan(&count); err != nil {
 			return err
 		}
 		if count != 0 {

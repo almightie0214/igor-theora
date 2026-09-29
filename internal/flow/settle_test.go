@@ -48,7 +48,7 @@ func TestSettlementAdvancesInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.Request == nil || next.Request.Node != "n-b" || next.Request.Inputs["in"].ProducerRun != q.RunID {
+	if next.Request == nil || next.Request.WorkUnit != "n-b" || next.Request.Inputs["in"].ProducerRun != q.RunID {
 		t.Fatal(next)
 	}
 }
@@ -66,13 +66,13 @@ func TestSettlementObservationPrecedesBusinessAcceptance(t *testing.T) {
 		t.Fatal("invalid business output was accepted", err)
 	}
 	var runState, dependentState string
-	if err = r.store.db.QueryRow(`SELECT state FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&runState); err != nil {
+	if err = r.store.db.QueryRow(`SELECT state FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&runState); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND id='n-b'`, q.Project).Scan(&dependentState); err != nil {
+	if err = r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND id='n-b'`, q.Project).Scan(&dependentState); err != nil {
 		t.Fatal(err)
 	}
-	if runState != "observed" || dependentState != string(NodePending) {
+	if runState != "observed" || dependentState != string(WorkPending) {
 		t.Fatal("observation advanced business state", runState, dependentState)
 	}
 
@@ -103,7 +103,7 @@ func TestSettlementObservationWaitsForExactCallEvidence(t *testing.T) {
 		t.Fatal("acceptance ignored unresolved call", err)
 	}
 	var nodeState string
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND id=?`, q.Project, q.Node).Scan(&nodeState); err != nil || nodeState != string(NodeRunning) {
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND id=?`, q.Project, q.WorkUnit).Scan(&nodeState); err != nil || nodeState != string(WorkRunning) {
 		t.Fatal("failed acceptance advanced node", nodeState, err)
 	}
 	c.Calls[0].State = "not_dispatched"
@@ -144,7 +144,7 @@ func TestSettlementObservationAndAcceptanceFaultsRemainRetryable(t *testing.T) {
 		t.Fatal("observation fault succeeded")
 	}
 	var runState, slotState string
-	if err := r.store.db.QueryRow(`SELECT r.state,s.state FROM flow_runs r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&runState, &slotState); err != nil || runState != "running" || slotState != "active" {
+	if err := r.store.db.QueryRow(`SELECT r.state,s.state FROM flow_execution_records r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&runState, &slotState); err != nil || runState != "running" || slotState != "active" {
 		t.Fatal("failed observation changed occupancy", runState, slotState, err)
 	}
 	if _, err := r.store.db.Exec(`DROP TRIGGER fail_observation`); err != nil {
@@ -160,7 +160,7 @@ func TestSettlementObservationAndAcceptanceFaultsRemainRetryable(t *testing.T) {
 		t.Fatal("acceptance fault succeeded")
 	}
 	var artifacts int
-	if err := r.store.db.QueryRow(`SELECT state,(SELECT count(*) FROM flow_artifacts WHERE project=? AND producer_run_id=?) FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID, q.Project, q.RunID).Scan(&runState, &artifacts); err != nil || runState != "observed" || artifacts != 0 {
+	if err := r.store.db.QueryRow(`SELECT state,(SELECT count(*) FROM flow_artifacts WHERE project=? AND producer_run_id=?) FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID, q.Project, q.RunID).Scan(&runState, &artifacts); err != nil || runState != "observed" || artifacts != 0 {
 		t.Fatal("failed acceptance changed business state", runState, artifacts, err)
 	}
 	if _, err := r.store.db.Exec(`DROP TRIGGER fail_acceptance`); err != nil {
@@ -333,7 +333,7 @@ func TestTaskCancellationFailureRollsBackResultAndHold(t *testing.T) {
 		t.Fatal("failed cancellation left a hold", query, err)
 	}
 	var result []byte
-	if err = r.store.db.QueryRow(`SELECT result FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&result); err != nil || len(result) != 0 {
+	if err = r.store.db.QueryRow(`SELECT result FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&result); err != nil || len(result) != 0 {
 		t.Fatal("failed cancellation settled the run", err)
 	}
 }

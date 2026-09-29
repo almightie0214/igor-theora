@@ -10,14 +10,16 @@ import (
 // settlement commands. Graph validation remains the command owner's concern.
 const recordFixture = `
 INSERT INTO flow_goals VALUES('p','g','goal','objective','active','tg',1);
-INSERT INTO flow_tasks VALUES('p','t','g','task','objective',0,'active','eg',1);
+INSERT INTO flow_tasks VALUES('p','t','g','task','objective',0,'active','eg');
 INSERT INTO flow_graphs VALUES('p','tg',1,'task','g',NULL,zeroblob(32),x'01');
-INSERT INTO flow_graphs VALUES('p','eg',1,'execution','g','t',zeroblob(32),x'02');
-INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state,reason) VALUES('p','eg',1,'n','node','t','running',x'01');
+INSERT INTO flow_workflows VALUES('p','eg','g','t','','','initial',x'01');
+INSERT INTO flow_current_workflows VALUES('p','t','eg');
+INSERT INTO flow_work_units VALUES('p','eg','n','','meaning','implementation','{"ID":"n","Key":"node"}',x'01');
+INSERT INTO flow_work_progress(project,workflow_id,id,state,reason) VALUES('p','eg','n','running',x'01');
 INSERT INTO flow_epochs(epoch,started_utc) VALUES(1,'2026-01-01T00:00:00Z');
-INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class)
- VALUES('p','r','eg',1,'n','tg',1,1,1,'token','running',x'01',x'02','side_effect_free');
+INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin) VALUES('p','r','eg','n','tg',1,1,'token',x'01',x'02','side_effect_free',x'01');
 INSERT INTO flow_claims VALUES('p','r',1,'token','active',30000000000,'2026-01-01T00:00:00Z');
+UPDATE flow_work_progress SET current_execution='r' WHERE project='p' AND workflow_id='eg' AND id='n';
 INSERT INTO flow_artifacts VALUES('p','a','text',zeroblob(32),x'0102','r','out');
 INSERT INTO flow_events(project,entity_id,command_id,run_id,evidence) VALUES('p','n','c','r',x'01');
 INSERT INTO flow_receipts VALUES('p','c',zeroblob(32),x'01');
@@ -47,7 +49,7 @@ func TestStoreRecordsSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	for _, table := range []string{"flow_goals", "flow_tasks", "flow_nodes", "flow_runs", "flow_epochs", "flow_claims", "flow_artifacts", "flow_events", "flow_receipts"} {
+	for _, table := range []string{"flow_goals", "flow_tasks", "flow_work_units", "flow_work_progress", "flow_executions", "flow_epochs", "flow_claims", "flow_artifacts", "flow_events", "flow_receipts"} {
 		var count int
 		if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("%s: %d %v", table, count, err)
@@ -66,9 +68,13 @@ func TestStoreRecordsSurviveReopen(t *testing.T) {
 		"DELETE FROM flow_events",
 		"UPDATE flow_receipts SET result_identity=x'03'",
 		"DELETE FROM flow_receipts",
-		"INSERT INTO flow_artifacts VALUES('p','big','text',1,zeroblob(32),zeroblob(1048577),'r','big')",
+		"INSERT INTO flow_artifacts VALUES('p','big','text',zeroblob(32),zeroblob(1048577),'r','big')",
 		"INSERT INTO flow_artifact_sources VALUES('other','a','a')",
-		"INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class) VALUES('p','r2','eg',1,'n','tg',1,2,1,'token2','running',x'01',x'02','side_effect_free')",
+		"INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin) VALUES('p','r2','foreign','n','tg',1,1,'token2',x'01',x'02','side_effect_free',x'01')",
+		"UPDATE flow_executions SET fixed_policy=x'03'",
+		"DELETE FROM flow_executions",
+		"UPDATE flow_work_units SET definition=x'03'",
+		"DELETE FROM flow_work_units",
 	} {
 		if _, err := conn.ExecContext(ctx, statement); err == nil {
 			t.Fatalf("constraint accepted: %s", statement)
@@ -113,5 +119,13 @@ func TestStoreCommitFailureRollsBack(t *testing.T) {
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM flow_goals").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("commit rollback: %d %v", count, err)
+	}
+}
+
+// Fault injection only: normal writers cannot alter the accepted native evidence.
+func allowNativeObservationCorruption(t *testing.T, r Root) {
+	t.Helper()
+	if _, err := r.store.db.Exec("DROP TRIGGER IF EXISTS flow_execution_observations_no_update"); err != nil {
+		t.Fatal(err)
 	}
 }

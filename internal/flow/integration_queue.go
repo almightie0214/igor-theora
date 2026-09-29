@@ -17,8 +17,8 @@ type IntegrationEntry struct {
 	Project                 ProjectKey
 	Goal                    GoalID
 	Task                    TaskID
-	Graph                   GraphID
-	Prepare                 NodeID
+	WorkflowRun             string
+	Prepare                 WorkID
 	BranchID                string
 	Round                   uint32
 	Priority                int
@@ -44,7 +44,7 @@ func (r Root) QueryIntegrationQueue(ctx context.Context, integrationGitTargetKey
 		return nil, err
 	}
 	defer conn.Close()
-	rows, err := conn.QueryContext(ctx, `SELECT identity,integration_git_target_key,project,goal_id,task_id,graph_id,prepare_node,branch_id,round,priority,ready_sequence,reserved FROM flow_integration_queue WHERE integration_git_target_key=? ORDER BY priority DESC,ready_sequence,identity`, integrationGitTargetKey)
+	rows, err := conn.QueryContext(ctx, `SELECT identity,integration_git_target_key,project,goal_id,task_id,workflow_id,prepare_work,branch_id,round,priority,ready_sequence,reserved FROM flow_integration_queue WHERE integration_git_target_key=? ORDER BY priority DESC,ready_sequence,identity`, integrationGitTargetKey)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (r Root) QueryIntegrationQueue(ctx context.Context, integrationGitTargetKey
 	var entries []IntegrationEntry
 	for rows.Next() {
 		var e IntegrationEntry
-		if err := rows.Scan(&e.Identity, &e.IntegrationGitTargetKey, &e.Project, &e.Goal, &e.Task, &e.Graph, &e.Prepare, &e.BranchID, &e.Round, &e.Priority, &e.ReadySequence, &e.Reserved); err != nil {
+		if err := rows.Scan(&e.Identity, &e.IntegrationGitTargetKey, &e.Project, &e.Goal, &e.Task, &e.WorkflowRun, &e.Prepare, &e.BranchID, &e.Round, &e.Priority, &e.ReadySequence, &e.Reserved); err != nil {
 			return nil, err
 		}
 		entries = append(entries, e)
@@ -73,7 +73,7 @@ func persistIntegrationReady(ctx context.Context, tx *sql.Tx, s DecisionSnapshot
 	}
 	for _, ready := range d.Ready {
 		t := lineageTask(s.Bundle, ready.Task)
-		binding, ok := developmentBinding(t.Graph, ready.Node)
+		binding, ok := developmentBinding(t.Workflow, ready.WorkUnit)
 		if !ok || binding.Stage != DevelopmentPrepare {
 			continue
 		}
@@ -86,16 +86,16 @@ func persistIntegrationReady(ctx context.Context, tx *sql.Tx, s DecisionSnapshot
 
 func hasIntegrationGitTargetKey(b GoalBundle) bool {
 	for _, t := range b.Tasks {
-		if t.Graph.Development != nil {
+		if t.Workflow.Development != nil {
 			return true
 		}
 	}
 	return false
 }
 
-func insertIntegrationReady(ctx context.Context, tx *sql.Tx, b GoalBundle, t Task, n DevelopmentNodeBinding) error {
-	digest := commandDigest("integration_queue", []string{string(b.Project), string(t.Graph.Revision.ID), string(n.ID)})
-	e := IntegrationEntry{Identity: hex.EncodeToString(digest[:]), IntegrationGitTargetKey: t.Graph.Development.IntegrationGitTargetKey, Project: b.Project, Goal: b.ID, Task: t.ID, Graph: t.Graph.Revision.ID, Prepare: n.ID, BranchID: n.BranchID, Round: n.Round, Priority: t.Priority}
+func insertIntegrationReady(ctx context.Context, tx *sql.Tx, b GoalBundle, t Task, n DevelopmentWorkBinding) error {
+	digest := commandDigest("integration_queue", []string{string(b.Project), string(t.Workflow.WorkflowRun), string(n.ID)})
+	e := IntegrationEntry{Identity: hex.EncodeToString(digest[:]), IntegrationGitTargetKey: t.Workflow.Development.IntegrationGitTargetKey, Project: b.Project, Goal: b.ID, Task: t.ID, WorkflowRun: t.Workflow.WorkflowRun, Prepare: n.ID, BranchID: n.BranchID, Round: n.Round, Priority: t.Priority}
 	var exists bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM flow_integration_queue WHERE identity=?)", e.Identity).Scan(&exists); err != nil {
 		return err
@@ -111,6 +111,6 @@ func insertIntegrationReady(ctx context.Context, tx *sql.Tx, b GoalBundle, t Tas
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_integration_queue(identity,integration_git_target_key,project,goal_id,task_id,graph_id,prepare_node,branch_id,round,priority,ready_sequence) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, e.Identity, e.IntegrationGitTargetKey, e.Project, e.Goal, e.Task, e.Graph, e.Prepare, e.BranchID, e.Round, e.Priority, sequence)
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_integration_queue(identity,integration_git_target_key,project,goal_id,task_id,workflow_id,prepare_work,branch_id,round,priority,ready_sequence) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, e.Identity, e.IntegrationGitTargetKey, e.Project, e.Goal, e.Task, e.WorkflowRun, e.Prepare, e.BranchID, e.Round, e.Priority, sequence)
 	return err
 }

@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -51,12 +53,25 @@ func TestCurrentExecutionIgnoresHistoryPayloadAndMissingProjection(t *testing.T)
 func seedLargeCurrentExecutionHistory(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
 	large := strings.Repeat("not-json", 128*1024)
-	if _, err := r.store.db.Exec(`UPDATE flow_runs SET result=?,checkpoint=? WHERE project=? AND id=?`, large, large, q.Project, q.RunID); err != nil {
+	allowNativeObservationCorruption(t, r)
+	if _, err := r.store.db.Exec(`UPDATE flow_execution_observations SET result=? WHERE project=? AND run_id=?`, large, q.Project, q.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+		return persistExecutionCheckpoint(t.Context(), tx, q.Project, q.RunID, []byte(large))
+	}); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 40 {
-		_, err := r.store.db.Exec(`INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class,result)
- SELECT project,?,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,?,epoch,?,'interrupted',fixed_inputs,fixed_policy,replay_class,? FROM flow_runs WHERE project=? AND id=?`, fmt.Sprintf("history-%d", i), i+2, fmt.Sprintf("history-token-%d", i), large, q.Project, q.RunID)
+		id := fmt.Sprintf("history-%d", i)
+		_, err := r.store.db.Exec(`INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin)
+ SELECT project,?,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,?,fixed_inputs,fixed_policy,replay_class,origin FROM flow_executions WHERE project=? AND id=?`, id, fmt.Sprintf("history-token-%d", i), q.Project, q.RunID)
+		if err == nil {
+			_, err = r.store.db.Exec(`INSERT INTO flow_execution_observations(project,run_id,result_id,epoch,claim_token,result_digest,result,receipt) SELECT project,id,?,epoch,claim_token,?,?,'{}' FROM flow_executions WHERE project=? AND id=?`, id+"-result", sha256Digest(large), large, q.Project, id)
+		}
+		if err == nil {
+			_, err = r.store.db.Exec(`INSERT INTO flow_work_results VALUES(?,?,?,'retry_wait',?)`, q.Project, id, sha256Digest(large), id+"-fixture-acceptance")
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,4 +135,9 @@ func assertCurrentExecutionPlan(t *testing.T, r Root, project ProjectKey) {
 	if !strings.Contains(strings.Join(plan, "\n"), "SEARCH r USING INDEX") {
 		t.Fatal("Run lookup must use exact identity index", plan)
 	}
+}
+
+func sha256Digest(text string) []byte {
+	digest := sha256.Sum256([]byte(text))
+	return digest[:]
 }

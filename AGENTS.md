@@ -43,7 +43,7 @@
 
 다음은 현재 배치다. 책임 재배치도 공통 판단 원칙에 따른 설계 대상이며, 정식 변경에서는 새 owner와 호출·정산 경로를 함께 반영하고 이전 writer를 제거한다. 기존 이름·배치와의 차이 자체를 위반으로 보지 않되, 책임 공백·중복 writer나 다른 owner의 정본을 몰래 쓰는 우회는 허용하지 않는다.
 
-- Flow만 Goal·Task·Graph·Node·Edge·NodeRun lifecycle을 변경한다.
+- Flow만 Goal·Task·Task Graph·WorkflowRun·등록 업무의 진행과 결과 수락을 변경한다. 실행 origin은 불변으로 보존하고 현재 claim·의존 조건·필수 결과를 직접 관리한다.
 - Crew만 Agent·Role Contract·Skill·Tool Authority 정본을 변경한다.
 - Studio만 Room·Agent Lane·Context View·Model Invocation 실행 정본을 변경한다.
 - Maestro만 Bridge process lifecycle과 exceptional incident orchestration을 지휘한다.

@@ -11,7 +11,7 @@ import (
 func developmentCounts(t *testing.T, r Root) []int {
 	t.Helper()
 	var counts []int
-	for _, table := range []string{"flow_graphs", "flow_nodes", "flow_artifacts", "flow_events", "flow_receipts", "flow_claims"} {
+	for _, table := range []string{"flow_work_units", "flow_work_progress", "flow_artifacts", "flow_events", "flow_receipts", "flow_claims"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatal(err)
@@ -29,8 +29,13 @@ func assertDevelopmentObservationDelta(t *testing.T, r Root, c SettleCommand, be
 		t.Fatalf("business state changed beyond observation: %v -> %v, want %v", before, after, want)
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
 		t.Fatalf("source observation: %s %v", state, err)
+	}
+	var observations int
+	digest := commandDigest("result", canonicalResult(c))
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_execution_observations WHERE project=? AND run_id=? AND result_digest=?", c.Project, c.RunID, digest[:]).Scan(&observations); err != nil || observations != 1 {
+		t.Fatal("native result observation was not retained exactly once", observations, err)
 	}
 	var artifacts int
 	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?", c.RunID).Scan(&artifacts); err != nil || artifacts != 0 {
@@ -39,7 +44,7 @@ func assertDevelopmentObservationDelta(t *testing.T, r Root, c SettleCommand, be
 }
 
 func TestDevelopmentSettlementRollback(t *testing.T) {
-	for _, phase := range []string{"plan", "binding", "artifact", "revision", "projection", "receipt"} {
+	for _, phase := range []string{"plan", "binding", "artifact", "registration", "projection", "receipt"} {
 		t.Run(phase, func(t *testing.T) {
 			r, c := developmentSettlementFixture(t)
 			ctx := context.Background()
@@ -47,7 +52,7 @@ func TestDevelopmentSettlementRollback(t *testing.T) {
 			before := developmentCounts(t, r)
 			switch phase {
 			case "plan":
-				a.Plan.CompletionNodes = []NodeID{a.Plan.Source}
+				a.Plan.Required = []WorkID{a.Plan.Source}
 			case "binding":
 				a.Bindings = a.Bindings[1:]
 			case "artifact":
@@ -55,9 +60,9 @@ func TestDevelopmentSettlementRollback(t *testing.T) {
 				a = developmentApplication(t, r, c)
 			default:
 				statements := map[string]string{
-					"revision":   fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_graphs WHEN NEW.revision=%d BEGIN SELECT RAISE(ABORT,'crash before revision'); END", a.Plan.NextRevision),
-					"projection": fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE UPDATE ON flow_tasks WHEN NEW.graph_revision=%d BEGIN SELECT RAISE(ABORT,'crash before projection'); END", a.Plan.NextRevision),
-					"receipt":    fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_receipts WHEN NEW.command_id='%s' BEGIN SELECT RAISE(ABORT,'crash before commit'); END", c.CommandID),
+					"registration": "CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_work_units BEGIN SELECT RAISE(ABORT,'crash before work registration'); END",
+					"projection":   "CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_work_progress BEGIN SELECT RAISE(ABORT,'crash before progress'); END",
+					"receipt":      fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_receipts WHEN NEW.command_id='%s' BEGIN SELECT RAISE(ABORT,'crash before commit'); END", c.CommandID),
 				}
 				if _, err := r.store.db.Exec(statements[phase]); err != nil {
 					t.Fatal(err)
@@ -135,9 +140,9 @@ func TestDevelopmentSettlementRequiresAtomicBoundary(t *testing.T) {
 	}
 	assertDevelopmentObservationDelta(t, r, c, before)
 	a := developmentApplication(t, r, c)
-	a.Plan.SnapshotDigest[0] ^= 1
-	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrRevisionConflict) {
-		t.Fatalf("stale snapshot: %v", err)
+	a.Plan.WorkflowRun += "/foreign"
+	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrStaleRun) {
+		t.Fatalf("foreign workflow authority: %v", err)
 	}
 }
 
@@ -158,12 +163,12 @@ func TestDevelopmentSettlementDoesNotCompleteBeforePublication(t *testing.T) {
 				t.Fatalf("task: %s %v", state, err)
 			}
 			historical, err := r.QueryBundle(ctx, c.Project, "goal-id", 1)
-			if err != nil || len(historical.Tasks[0].Graph.Nodes) != len(developmentSettlementBundle().Tasks[0].Graph.Nodes) {
+			if err != nil || len(historical.Tasks[0].Workflow.Units) != len(developmentSettlementBundle().Tasks[0].Workflow.Units) {
 				t.Fatalf("history: %+v %v", historical, err)
 			}
 			if outcome == "pass" {
 				claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "publish-attempt"})
-				if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentPublish) || claim.Request.Integration == nil {
+				if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(DevelopmentPublish) || claim.Request.Integration == nil {
 					t.Fatalf("publish: %+v %s %v", claim, state, err)
 				}
 			}

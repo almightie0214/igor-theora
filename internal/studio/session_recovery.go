@@ -16,23 +16,23 @@ func rebuiltSessionContext(admission AdmissionSnapshot) *sessionRecoveryContext 
 	if admission.SessionRecoveryReason == "" || admission.SessionSource != nil {
 		return nil
 	}
-	q := admission.Origin.NodeRun
-	return &sessionRecoveryContext{Reason: admission.SessionRecoveryReason, Workflow: q.WorkflowRun, SourceRun: q.SessionSourceRun, Checkpoint: q.Checkpoint}
+	q := admission.Origin.WorkExecution
+	return &sessionRecoveryContext{Reason: admission.SessionRecoveryReason, Workflow: q.WorkflowRun, SourceRun: q.ContextSourceRun, Checkpoint: q.Checkpoint}
 }
 
 // Recovery happens only during an admitted continuation, never while opening a
 // store or reading status. Flow's direct source keeps workspace, checkpoint and
 // accounting lineage even when the conversation head has been lost.
 func recoverAdmissionSession(ctx context.Context, tx *sql.Tx, admission *AdmissionSnapshot) error {
-	q := admission.Origin.NodeRun
-	if q.SessionSourceRun == "" {
+	q := admission.Origin.WorkExecution
+	if q.ContextSourceRun == "" {
 		return nil
 	}
-	previous, err := replacementManifest(ctx, tx, q.Project, q.SessionSourceRun)
+	previous, err := replacementManifest(ctx, tx, q.Project, q.ContextSourceRun)
 	if err != nil {
 		return err
 	}
-	p := previous.Admission.Origin.NodeRun
+	p := previous.Admission.Origin.WorkExecution
 	if p == nil || p.WorkflowRun != q.WorkflowRun || p.SessionPurpose != q.SessionPurpose || p.Goal != q.Goal || p.Task != q.Task {
 		return ErrConflict
 	}

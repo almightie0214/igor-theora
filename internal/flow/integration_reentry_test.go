@@ -26,23 +26,23 @@ func TestIntegrationBudgetReentryStartsFreshPreparation(t *testing.T) {
 		t.Fatal(replay, err)
 	}
 	next, err := r.Claim(context.Background(), ClaimCommand{Project: c.Project, Goal: first.Request.Goal, CommandID: "fresh"})
-	if err != nil || next.Request == nil || next.Request.Node != resumed.Prepare || next.Request.Integration.Round != 1 || next.Request.BudgetReference != c.BudgetReference {
+	if err != nil || next.Request == nil || next.Request.WorkUnit != resumed.Prepare || next.Request.Integration.Round != 1 || next.Request.BudgetReference != c.BudgetReference {
 		t.Fatal(next, err)
 	}
 	assertReentryReviewLineage(t, r, c, resumed.Prepare)
 	assertIntegrationReentryBindings(t, r, *first.Request)
 }
 
-func assertReentryReviewLineage(t *testing.T, r Root, c ReenterIntegrationCommand, prepare NodeID) {
+func assertReentryReviewLineage(t *testing.T, r Root, c ReenterIntegrationCommand, prepare WorkID) {
 	t.Helper()
 	b := mustQueryBundle(t, r, c.Project, "goal-id")
-	review, ok := integrationAttemptStage(lineageTask(b, "task-id").Graph, prepare, DevelopmentReview)
+	review, ok := integrationAttemptStage(lineageTask(b, "task-id").Workflow, prepare, DevelopmentReview)
 	if !ok {
 		t.Fatal("reentry Review missing")
 	}
 	var q ExecutionRequest
 	err := r.store.write(t.Context(), func(tx *sql.Tx) error {
-		q = ExecutionRequest{Project: c.Project, Node: review.ID}
+		q = ExecutionRequest{Project: c.Project, WorkUnit: review.ID}
 		return loadIntegrationReentryLineage(t.Context(), tx, &q)
 	})
 	if err != nil || q.ContinuationRun != c.SourceRun || q.BudgetReference != c.BudgetReference {
@@ -56,8 +56,8 @@ func assertIntegrationReentryBindings(t *testing.T, r Root, source ExecutionRequ
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := lineageTask(b, source.Task).Graph
-	for _, edge := range g.Edges {
+	g := lineageTask(b, source.Task).Workflow
+	for _, edge := range g.Requirements {
 		binding, ok := developmentBinding(g, edge.To)
 		if !ok || binding.Round != 1 || edge.Kind != Consumes {
 			continue
@@ -70,7 +70,7 @@ func assertIntegrationReentryBindings(t *testing.T, r Root, source ExecutionRequ
 		}
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE project=? AND id=?", source.Project, source.RunID).Scan(&state); err != nil || state != "suspended" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE project=? AND id=?", source.Project, source.RunID).Scan(&state); err != nil || state != "suspended" {
 		t.Fatal(state, err)
 	}
 }

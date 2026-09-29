@@ -29,7 +29,7 @@ func assertSupervisorBudgetContinuation(t *testing.T, mode string) {
 	}
 	budget.Supervisor, _ = json.Marshal(supervisor)
 	budget.PreviousRun = before.ID
-	q := *before.Admission.Origin.NodeRun
+	q := *before.Admission.Origin.WorkExecution
 	q.ContinuationRun, q.RunID = q.RunID, "budget-route-successor"
 	if mode == "wrong-source" {
 		q.ContinuationRun = "unrelated-run"
@@ -39,7 +39,7 @@ func assertSupervisorBudgetContinuation(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	a := before.Admission
-	next, err := s.Admit(t.Context(), AdmissionCommand{Lane: a.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: budget})
+	next, err := s.Admit(t.Context(), AdmissionCommand{Lane: a.Lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &q}, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: budget})
 	var continued LoopResult
 	if err == nil {
 		command.Run = next.ID

@@ -13,7 +13,7 @@ RecoveryManager, runner, scheduler, checkpoint store, 범용 DSL 또는 내부 �
 | 계약 | 정본과 이 문서의 경계 |
 | --- | --- |
 | process 배치와 상위 subsystem 책임 | [architecture](architecture.md). Flow/Crew/Studio는 Bridge process 안, Maestro는 밖이라는 배치를 유지한다. |
-| kernel의 Graph/claim/수락, integration 안전 | [graph-execution](graph-execution.md). 이 문서 §2–3은 workflow와 kernel의 책임을 정한다. Graph history revision/CAS를 내부 V1/V2 실행 계약으로 해석하지 않는다. |
+| kernel의 WorkflowRun/claim/수락, integration 안전 | [graph-execution](graph-execution.md). 이 문서 §2–3은 workflow와 kernel의 책임을 정한다. Task Graph revision·진행 CAS는 내부 계약 버전이 아니다. |
 | Crew 권한, Studio 실행, Reviewer 격리 | [agents-and-runtime](agents-and-runtime.md). 권한 원본과 실제 capability, admission과 실행 evidence의 구분을 유지한다. |
 | 기존 same-Run 재개·호출 확인·late settlement | [execution-resume](execution-resume.md). 이 문서의 효과 분리·중단 계약은 그 기존 owner 경로를 확장하며 새 replay engine을 만들지 않는다. |
 | 배정·WorkRequirement·WorkSession·workspace 승계 | [work-session](work-session.md). briefing은 이 원본·projection을 연결하며 복제하지 않는다. |
@@ -29,17 +29,17 @@ prerequisite는 아래 단일 계약을 사용한다. domain 문서는 공통 �
 
 | 경계 | 유일한 책임 | 하지 않는 일 |
 | --- | --- | --- |
-| Flow kernel | Goal/Task/Graph/NodeRun lifecycle, claim/epoch, scheduler, 자원 예약, 현재 입력·권한·revision 검증, 결과 수락, 검증된 Graph mutation과 command receipt | provider wire 해석, model/Tool/Git 실행, workflow별 단계 이름으로 다음 업무 결정 |
-| Flow 안의 workflow 정의·해석 | 업무 단계·입출력·완료 조건·outcome 의미와 다음 Graph 변경안을 한 번 계산 | 별도 writer/store/scheduler, Bridge나 Maestro에 단계 해석 재위임 |
+| Flow kernel | Goal/Task/Task Graph/WorkflowRun, 직접 등록 업무·required 결과, 불변 실행 origin과 current claim/epoch, 자원 예약, 고정 입력·권한 검증, 결과 수락과 command receipt | provider wire 해석, model/Tool/Git 실행, workflow별 단계 이름으로 다음 업무 결정 |
+| Flow 안의 workflow 정의·해석 | 업무 종류·입출력·결과 조건·outcome을 해석하고 source-linked 후속 업무와 required 조건을 한 번 계산 | 별도 writer/store/scheduler, Bridge나 Maestro에 단계 해석 재위임 |
 | Crew | Agent/Role/Skill/Tool 권한 및 형식 계약, 현재 허용 상한과 grant/deny | model 주장이나 Maestro 요청을 새 권한으로 승인, Flow lifecycle 쓰기 |
-| Studio | 단일 model/Tool loop, 응답 처리·context/checkpoint, workspace/process/Git 효과·usage 원본과 provenance | Task 성공·다음 Graph 경로 수락, provider 종료·usage를 추측해 확정 |
+| Studio | 단일 model/Tool loop, 응답 처리·context/checkpoint, workspace/process/Git 효과·usage 원본과 provenance | Task 성공·후속 업무 수락, provider 종료·usage를 추측해 확정 |
 | Maestro | 별도 process의 Watchdog, 정상 진행 불가의 의미적 조사·복구 방향과 정책 내 명령 | 정상 매 Run 승인, 직접 model/Tool 실행, Flow SQL 쓰기, Reviewer pass 발급 |
 | Bridge/UI | 인증·transport·composition·owner 결과 투영 | 업무 단계 진행, 효과 정산 성공 추정, 독자적 실행 적격성·재개 허가 |
 
 정상 실행은 `Flow 업무/claim → Crew 권한 → Studio 실행/근거 → workflow 해석 → Flow 수락`이다.
-workflow는 순수한 변경안을 만들고 kernel은 현재 source/result/revision·고정 input·scope·권한·budget·
-resource를 검증한다. accepted result, Graph 확장, completion projection, event와 receipt는 기존
-Flow transaction으로 원자적으로 수락한다. model/Tool/Git 효과는 그 transaction 밖에서 수행한다.
+workflow는 순수한 등록 계획을 만들고 kernel은 exact source/result·고정 input·현재 진행 CAS·scope·권한·budget·
+resource를 검증한다. accepted result, 후속 업무·required 조건, checkpoint·Run/Task projection, event와 receipt는
+같은 Flow transaction으로 원자적으로 수락한다. model/Tool/Git 효과는 그 transaction 밖에서 수행한다.
 
 정상 교정·retry로 진행할 수 없으면 owner 근거를 보존해 Maestro에 전달한다. Conductor도 Crew의
 역할로 같은 Flow scheduler와 Studio loop를 사용한다. 복구 결과는 원 작업과 현재 조건에 대조해
@@ -55,17 +55,27 @@ process 재기동은 의미적 해결이나 Tool 종료의 증명이 아니다.
 
 ### Task current lifecycle과 명시적 Start
 
-Task의 current lifecycle은 `registered`, `running`, `completed`다. 내부 Graph·NodeRun 상태와 실행 종료 원인은 이력과 dependency 판단에 남지만 current lifecycle을 늘리지 않는다. `running`은 current execution authority 아래 actual active Run이 있을 때만 성립한다. 오류, Stop, process 종료와 server 종료 뒤 미완료 Task는 `registered`다.
+Task의 current lifecycle은 `registered`, `running`, `completed`다. 원 execution 관측·업무 결과와 실행 종료 원인은 이력과 dependency 판단에 남지만 current lifecycle을 늘리지 않는다. `running`은 current execution authority 아래 actual active Run이 있을 때만 성립한다. 오류, Stop, process 종료와 server 종료 뒤 미완료 Task는 `registered`다.
 
 Project·Goal·Task Start는 현재 command의 immutable target, Graph range와 membership을 한 번 승인한다. Project에는 current execution을 하나만 두며 새 command는 이전 current membership을 합치지 않고 교체한다. 같은 command replay는 원 receipt를 반환한다. 현재 실행 안에서는 dependency-ready Task를 진행할 수 있지만 execution 종료나 새 process epoch 뒤에는 scope history가 claim authority가 아니다.
 
-사용자가 다시 Start할 때 Flow의 current workflow/다음 work unit과 직접 연결된 Studio Session을 확인한다. Session/workspace를 이어갈 수 있으면 같은 workflow를 유지한다. provider 연결만 없는 경우 portable Session을 그대로 사용한다. Session head만 없고 보존 업무 공간이 유효하면 workflow·코드·누적 회계·완료 checkpoint를 유지한다. 새 admission에서 정확한 선행 시도의 불변 ledger 위치로 head를 복구하며, ledger도 없으면 현재 Task와 원 source/checkpoint·보존 코드로 문맥을 재구성하고 그 사유를 admission과 모델 입력에 기록한다. 조회나 기동은 이 복구를 수행하지 않는다. 복원 자료가 없으면 사유와 이전 완료 checkpoint 참조를 남기고 필요한 fresh 업무를 설치하며, 과거 Run·result·usage·effect는 history로 보존한다. 미정산 효과는 해당 자원 경계에서 처리한다. `FreshEligible` 같은 관측 boolean을 실행권으로 사용하지 않는다.
+사용자가 다시 Start할 때 Flow의 current WorkflowRun·미완료 업무와 ContextKey별 exact Session
+선택을 확인한다. 같은 Session/workspace를 이어갈 수 있으면 WorkflowRun을 유지한다. Provider
+연결만 없으면 portable Session을 그대로 사용한다. Head만 없고 보존 workspace가 유효하면
+Run·코드·누적 회계·완료 checkpoint를 유지한다. 새 admission에서 exact 선행 실행의 불변 ledger
+위치로 head를 복원하고, ledger도 없으면 현재 목표·source/checkpoint·보존 코드로 문맥을 구성해
+사유를 admission과 모델 입력에 남긴다. 조회나 기동은 복구/admission을 수행하지 않는다.
+
+고정 입력·후보가 바뀌거나 재사용할 진행 자료가 없으면 Flow가 원 결과에 연결한 후속 업무를
+등록하고 제외한 source·사유·이어받은 코드/checkpoint를 남긴다. 원 실행·결과·usage·effect를
+초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
+`FreshEligible` 관측 boolean이나 준비 receipt 자체는 실행권이 아니다. 미정산 효과는 해당 자원에서 보호한다.
 
 Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.
 
 ### 3.1 원본, checkpoint와 briefing
 
-Flow의 목표·완료 조건·exact input·accepted Artifact·claim/Graph/remaining work, Crew의
+Flow의 목표·완료 조건·exact input·accepted Artifact·claim/WorkflowRun/remaining work, Crew의
 Agent/Role/권한 snapshot, Studio의 context·cursor·응답/Tool receipt·workspace·계량과 Maestro의
 incident/command를 각 owner에 한 번 보존한다. model이 주장한 완료와 owner가 검증한 완료를 분리한다.
 
@@ -163,7 +173,7 @@ cancel 전달, local process/descendant 종료, recovery readiness와 과거 eff
 
 중단에는 reason, 실제 실패 단계, 정제된 원 오류와 원본 reference, 미완료 업무, 효과/자원 범위,
 다음 owner·가능한 action 및 재평가 trigger를 남긴다. trigger는 새 receipt/확인, resource/provider 상태 변화,
-입력/Graph/권한/budget 변경, retry eligibility 또는 명시적 사용자 행동 등 관측 가능한 조건이다.
+입력/업무 조건/권한/budget 변경, retry eligibility 또는 명시적 사용자 행동 등 관측 가능한 조건이다.
 현재 연결된 action이 없으면 그 한계와 필요한 판단을 표시한다. heartbeat만 보내는 무기한 대기를
 “곧 진행”으로 표시하지 않는다. 동일 응답의 재소비는 새 시도가 아니며 이미 거절한 처리를 반복하지 않는다.
 
@@ -177,7 +187,7 @@ Review/Fix round를 증가시키지 않지만 실제 추가 모델·프로세스
 현재 경로는 `모델 작업 제출 → finalize_implementation 비모델 산출물 확정 → Flow 수락 → Prepare/Gate/독립 Review/Publish`다.
 
 finalization은 같은 workflow의 비모델 업무다. 모델의 원 Run/응답/제출 digest와 별도 finalizer
-Node/operation 및 receipt를 연결한다. 구현 reference를 모델에게 미리 요구하는 순환을 제거한다.
+업무/operation 및 receipt를 연결한다. 구현 reference를 모델에게 미리 요구하는 순환을 제거한다.
 모델 작업이 이미 끝났으면 commit/capture 재시도만으로 모델을 다시 호출하거나 workspace를 재생성하지 않는다.
 Flow 수락이 유실됐으면 원 확정 receipt를 회수하며 새 commit을 만들지 않는다.
 
@@ -217,7 +227,7 @@ Managed lock 정산도 기존 owner action이다. exact operation/lock 소유·p
 | 결정적 단계의 미착수 오류 | Bridge가 확인한 원 operation 부재와 Flow의 settled 결과 | Gate는 기존 owner no-start continuation으로 새 Prepare/Gate를 요청한다. 다른 단계의 원인·입력 결함은 공통 Investigation에 연결하며 효과 성공이나 임의 재실행을 만들지 않는다 |
 | Studio의 미분류 실행 오류 | Studio의 실패 단계, 안전한 오류 범주, 원 Loop·budget·effect 원본 | 동일 관측을 무한 availability wait로 되풀이하지 않고 terminal 조사 결과를 Flow의 공통 Investigation에 연결한다. 미정산 usage/Tool 효과가 있으면 해당 보호를 유지한다 |
 | commit/capture/Flow 수락 유실 | Studio 제출·workspace·Git intent/receipt, Flow acceptance receipt | 원 제출에서 비모델 확정만 재개; 실제 commit/ref/내용 대조 후 정산, unknown이면 보호·조사. 모델 작업을 반복하지 않음 |
-| 진행 중 missing prerequisite | Flow source intent/고정 input·accepted C, Studio B의 일부 작업/정산, Maestro 방향 | 공통 workflow가 같은 Task 안의 C Node와 dependency를 검증·적용; C 수락이 B의 추가 입력을 충족하면 B 계속. stale/위임 밖이면 새 판단 |
+| 진행 중 missing prerequisite | Flow source intent/고정 input·accepted C, Studio B의 일부 작업/정산, Maestro 방향 | 공통 workflow가 같은 Task 안의 C 업무와 source-linked B 후속 업무·조건을 검증·등록; C 수락 뒤 보존한 B 작업을 계속. stale/위임 밖이면 새 판단 |
 | integration conflict·head 변화 | Studio conflict/ancestry/candidate, Flow source/revision·수락, Maestro 방향 | 공통 분석/수정/확정/새 Prepare·Gate·독립 Review; 게시 직전 head 재검증, unknown publish는 먼저 정산 |
 | 복구 실행 자체의 crash/중단 | 각 owner의 원 incident-command/Run/checkpoint/effect·budget; 별도 recovery lifecycle 사본 없음 | Watchdog process 복원 후 같은 scheduler 재개/조사. 원 업무 성공에 조사 실행을 종속시키지 않음; 중복 command로 두 복구를 만들지 않음 |
 
@@ -232,18 +242,42 @@ binary/tree·config·권한·provider profile과 필요한 원본을 검증 근�
 
 | 원본 | 보존과 현재 owner 투영 |
 | --- | --- |
-| Flow Goal/Task/Graph/NodeRun, 고정 input/Artifact, command/accepted result/claim/예약 | ID·원 revision·bytes/digest·lineage를 유지. 새 current claim/Graph revision/continuation은 기존 owner command로 append하고 과거 수락·원 입력을 rewrite하지 않음 |
+| Flow Goal/Task/Task Graph/WorkflowRun/WorkUnit/execution, 고정 input/Artifact, command/accepted result/claim/예약 | ID·원 revision·bytes/digest·lineage를 유지. 새 current claim/후속 업무/continuation은 기존 owner command로 append하고 과거 수락·원 입력을 rewrite하지 않음 |
 | Studio manifest/Crew snapshot, Lane/journal/context/progress/loop | 원 Agent/Role/권한·cursor 근거와 content refs 보존. same-Run은 원 manifest 복원; 새 continuation도 같은 WorkSession 경로로 원 업무를 연결 |
 | HTTP intent/response/confirmation, Tool/process/Git intent/receipt | 원 dispatch/call/operation/reservation identity와 bytes/digest 보존. 누락≠미실행, 확인은 append-only. 새 실행의 cursor/권한과 늦은 정산을 분리 |
 | workspace allocation·실제 내용·Git object/ref | 원 allocation/base/등록·tracked/untracked/dirty 내용과 보호 범위 보존. path만 같다고 채택하지 않음. 이미 만들어진 commit/candidate object도 GC 뒤 참조 가능해야 함 |
 | usage·retry charge·누적 budget, 미정산 효과 | 원 source budget과 현재 누적 계정 연결 유지. unknown을 0 또는 settled로 바꾸지 않음. local slot 해제와 effect 보호를 분리 |
 | Maestro source/분석/봉인 command/incident와 Flow 적용 receipt | 원 source와 accepted proposal/적용 identity 보존. 현재 workflow continuation이 이를 명시 참조; 오래된 단계 runner를 선택해 다시 실행하지 않음 |
 
-원본을 current owner가 이미 제공하는 reader로 읽고, 현재 명령으로 **새 continuation/projection을 원본에
-연결**하는 것은 과거 row 변환이 아니다. 내부 V1/V2 판별, legacy parser/runner fallback, migration,
-dual read/write, 자동 row 보정, 실행 이력 초기화는 추가하지 않는다. 새 저장이 필요하면 같은 현재 계약의
-owner가 독립 feature 자료를 멱등 초기화할 수 있지만 기존 bytes나 확정되지 않은 효과를 고치지 않는다.
-이 방식으로 표현할 수 없는 저장 변경은 먼저 설계·보존 검증을 다시 맞춘다.
+### 현재 저장 활성화와 원 source 연결
+
+변경된 구조의 구형 DB를 current active store로 그대로 열지 않는다. 현재 schema의 저장소를 별도로
+초기화하고 명시적으로 선택한다. CREATE TABLE IF NOT EXISTS만으로 구형 Session purpose UNIQUE나
+내부 Node FK를 제거했다고 간주하지 않는다. 원 DB·native manifest·raw source bytes·digest·path
+identity는 보존하며 자동 ALTER·row 변환·복사·삭제·보정·실행 이력 초기화를 하지 않는다.
+현재 schema의 기존 DB에는 독립 신규 table/index/trigger를 해당 owner가 멱등 초기화할 수 있다.
+
+원 lifecycle row를 새 admission/parser로 읽어 실행하지 않는다. Source owner가 원 위치·IDs·
+bytes/digests·native reservation·writer/descendant 종료·최신 workspace/index·held resource와
+account별 known/unknown contribution을 확인해 봉인한다. 현재 Flow는 exact 충돌 자원 보호를,
+Studio는 같은 원 accounting source 연결을 설치한다. 같은 source identity와 command payload replay는
+기존 receipt를 반환하고 다른 payload는 거부한다. 부분 연결은 admission 완료가 아니다.
+
+원 writer 종료·필수 원문·자원 보호·회계 연결을 증명하지 못하면 해당 충돌 자원의 새 효과를
+보류하고 한계·다음 owner/action을 표시한다. 무관한 sibling에는 전역 barrier를 만들지 않는다.
+신규 table이 비어 있는 사실 자체는 startup 거부나 원 effect 소멸 근거가 아니다. 기존 DB·
+native receipt를 원 위치에서 관측·정산하는 reader는 활성 구형 scheduler나 parser fallback이 아니다.
+
+연결 가능한 같은 WorkflowRun·업무·Session은 current owner command가 인증한다. 연결할 수
+없는 진행은 원 source와 사유를 남기고 명시적 Start의 fresh 경로로 이어받은 코드/checkpoint·
+누적 회계·effect 보호를 연결한다. Storage 선택·봉인·조회·Session 준비는 Start/admission을 대신하지 않는다.
+Late confirmation·usage는 원 operation/account contribution/hold만 정산한다. 현재 Session 선택·
+head·prepared 요청은 바꾸지 않으며 unknown을 0이나 settled로 보정하지 않는다.
+
+기존 의무의 exact 원 효과가 완료됐으면 현재 source·후보·결과 조건을 인증한 Flow reconciliation으로
+accept-only 완료를 수락할 수 있다. Stop을 해제하거나 외부 효과를 다시 dispatch하지 않는다.
+교체된 미수락 제출은 원 evidence로 보존하고 현재 업무 사용에는 별도 현재 owner 수락을 요구한다.
+동일 accepted identity/digest replay는 원 receipt를 반환하며 새 checkpoint·Artifact·차감을 만들지 않는다.
 
 ### 5.2 지원 실행 종류와 관측 가능한 통과 조건
 
@@ -255,9 +289,9 @@ owner가 독립 feature 자료를 멱등 초기화할 수 있지만 기존 bytes
 | B3: worker 미완결 model attempt 및 별도 supervisor assessment, 늦은 usage 확인 | 각각 자기 checkpoint에서 허용된 재개/명시 중단. 새 invocation만 새 예약; 원 unknown usage·누적 charge 유지, late 확인으로 이중 차감/후속 cursor 변경 없음 |
 | B4: 모델 제출 완료, commit/capture 미착수·intent만·commit 후 receipt 전·capture 후 Flow 수락 전 | 원 제출에서 확정만 이어감. 원 model dispatch count 불변; 기존 commit/capture 회수 또는 unknown 보호·조사, Flow 수락 중복 없음 |
 | B5: Tool/process/Git/descendant 미정산, 독립 Task도 존재 | 동일 자원은 보호하면서 비충돌 작업/허용 조사 진행. owner 확인 뒤 정산·재평가; lease 만료·cancel만으로 effect 해제 없음 |
-| B6: B 차단/분석 중/accepted 설계 봉인/Graph 적용 후 응답 유실/C 수행/B 재개 | accepted C/적용 receipt 중복 없음. 원 B 일부 작업·input·Agent/Role/Lane/workspace/budget 유지, C input만 추가해 남은 B 수행 |
+| B6: B 차단/분석 중/accepted 설계 봉인/업무 등록 후 응답 유실/C 수행/B 재개 | accepted C/적용 receipt 중복 없음. 원 B 일부 작업·input·Agent/Role/Lane/workspace/budget 유지, C input만 추가해 남은 B 수행 |
 | B7: conflict 분석/수정/검토 후보/target head 변화/게시 intent 뒤 불명확 | source/ancestry/후보/Review/Gate binding 보존; 새 head 재검증, unknown 게시 정산, non-force exact ref 뒤만 완료. 무관 Task 진행 |
-| B8: 일반 조사·복구 Node가 다시 중단되거나 Bridge와 함께 종료 | 같은 incident/command lineage의 기존 scheduler 실행으로 재개/재조사, 원 업무 성공 대기 cycle과 중복 recovery 없음, 원 예산 승계 |
+| B8: 일반 조사·복구 업무가 다시 중단되거나 Bridge와 함께 종료 | 같은 incident/command lineage의 기존 scheduler 실행으로 재개/재조사, 원 업무 성공 대기 cycle과 중복 recovery 없음, 원 예산 승계 |
 
 각 행의 여러 중단 위치를 따로 시험한다. “보존 파일이 있다”, “오류 없이 열렸다” 또는 “영원히 parked”만으로
 통과하지 않는다. 지원 baseline은 **남은 작업 재개 또는 근거 있는 조사·보호·구체적 다음 행동**으로

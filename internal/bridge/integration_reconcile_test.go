@@ -9,7 +9,7 @@ import (
 )
 
 func TestReconcileIntentPreservesOriginalRunWithoutAdmission(t *testing.T) {
-	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", Node: "publish", RunID: "old-run", Epoch: 1, ClaimToken: "old-token", Integration: &flow.IntegrationEntry{Identity: "reservation", IntegrationGitTargetKey: "remote-key", Reserved: true}}
+	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", WorkUnit: "publish", RunID: "old-run", Epoch: 1, ClaimToken: "old-token", Integration: &flow.IntegrationEntry{Identity: "reservation", IntegrationGitTargetKey: "remote-key", Reserved: true}}
 	i := flow.IntegrationIntent{Identity: "intent", Reservation: "reservation", State: "unknown", Request: q, Candidate: flow.IntegrationCandidateEvidence{IntegrationGitTargetKey: "remote-key", IntegrationBranchRef: "refs/heads/main"}}
 	target := studio.IntegrationGitTarget{RepositoryRefKey: "remote-key", Kind: "remote", BranchRef: "refs/heads/main"}
 	out, err := ReconcileIntegrationIntent(context.Background(), i, target)

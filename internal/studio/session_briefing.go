@@ -22,17 +22,17 @@ func (s *Store) SessionWorkBriefing(ctx context.Context, manifest RunManifest) (
 	if err != nil || len(evidence) == 0 {
 		return nil, err
 	}
-	origin := manifest.Admission.Origin.NodeRun
-	return json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: origin.RunID, AgentRun: manifest.ID, Evidence: evidence})
+	origin := manifest.Admission.Origin.WorkExecution
+	return json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Execution: origin.RunID, AgentRun: manifest.ID, Evidence: evidence})
 }
 
 func sessionWorkDelta(before, after AdmissionSnapshot) (json.RawMessage, error) {
-	old := before.Origin.NodeRun.Material
+	old := before.Origin.WorkExecution.Material
 	current, err := protectedTaskAdmission(after)
 	if err != nil || old == nil {
 		return nil, ErrConflict
 	}
-	next := current.Origin.NodeRun.Material
+	next := current.Origin.WorkExecution.Material
 	delta := make(map[string]any)
 	if old.GoalObjective != next.GoalObjective {
 		delta["goal"] = next.GoalObjective
@@ -40,14 +40,14 @@ func sessionWorkDelta(before, after AdmissionSnapshot) (json.RawMessage, error) 
 	if old.TaskObjective != next.TaskObjective {
 		delta["task"] = next.TaskObjective
 	}
-	if !bytes.Equal(old.Node, next.Node) {
-		delta["work"] = next.Node
+	if !bytes.Equal(old.WorkUnit, next.WorkUnit) {
+		delta["work"] = next.WorkUnit
 	}
 	var projected map[string]json.RawMessage
-	if err = json.Unmarshal(current.Origin.NodeRun.InputProjection, &projected); err != nil {
+	if err = json.Unmarshal(current.Origin.WorkExecution.InputProjection, &projected); err != nil {
 		return nil, err
 	}
-	inputs, removed := sessionInputDelta(old.Inputs, after.Origin.NodeRun.Material.Inputs, projected)
+	inputs, removed := sessionInputDelta(old.Inputs, after.Origin.WorkExecution.Material.Inputs, projected)
 	if len(inputs) != 0 {
 		delta["inputs"] = inputs
 	}

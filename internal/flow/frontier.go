@@ -5,7 +5,7 @@ import "sort"
 // DecideFrontier returns proposed projections, not execution authority. Claim must
 // re-evaluate against its own transaction snapshot. No input maps are mutated.
 func DecideFrontier(project ProjectKey, goal GoalID, s DecisionSnapshot, o DecisionObservation) (FrontierDecision, error) {
-	d := FrontierDecision{Nodes: make(map[NodeID]NodeDecision), Tasks: make(map[TaskID]TaskState)}
+	d := FrontierDecision{Units: make(map[WorkID]WorkDecision), Tasks: make(map[TaskID]TaskState)}
 	if goal != s.Bundle.ID {
 		return d, invalid(InvalidScope, "goal", "goal mismatch")
 	}
@@ -24,14 +24,14 @@ func DecideFrontier(project ProjectKey, goal GoalID, s DecisionSnapshot, o Decis
 		if err := decideTaskNodes(t, reasons, nodes, o, project, &d); err != nil {
 			return FrontierDecision{}, err
 		}
-		d.Tasks[t.ID] = completeTask(t, reasons, nodes, d.Nodes)
+		d.Tasks[t.ID] = completeTask(t, reasons, nodes, d.Units)
 	}
 	d.Goal = completeGoal(d.Tasks)
 	for _, t := range sortedReadyTasks(s.Bundle.Tasks) {
-		ns := append([]Node(nil), t.Graph.Nodes...)
+		ns := append([]WorkUnit(nil), t.Workflow.Units...)
 		sort.Slice(ns, func(i, j int) bool { return ns[i].Key < ns[j].Key })
 		for _, n := range ns {
-			if v := d.Nodes[n.ID]; v.Ready {
+			if v := d.Units[n.ID]; v.Ready {
 				d.Ready = append(d.Ready, v)
 			}
 		}
@@ -44,11 +44,11 @@ func validateObservation(o DecisionObservation) error {
 	}
 	return nil
 }
-func copyNodeSnapshot(s DecisionSnapshot) (map[NodeID]NodeSnapshot, error) {
-	nodes := make(map[NodeID]NodeSnapshot)
+func copyNodeSnapshot(s DecisionSnapshot) (map[WorkID]WorkSnapshot, error) {
+	nodes := make(map[WorkID]WorkSnapshot)
 	for _, t := range s.Bundle.Tasks {
-		for _, n := range t.Graph.Nodes {
-			v, ok := s.Nodes[n.ID]
+		for _, n := range t.Workflow.Units {
+			v, ok := s.Units[n.ID]
 			if !ok {
 				return nil, &IntegrityError{n.ID, "missing current projection"}
 			}
@@ -63,21 +63,21 @@ func copyNodeSnapshot(s DecisionSnapshot) (map[NodeID]NodeSnapshot, error) {
 			nodes[n.ID] = v
 		}
 	}
-	if len(nodes) != len(s.Nodes) {
+	if len(nodes) != len(s.Units) {
 		return nil, &IntegrityError{Detail: "noncurrent projection in snapshot"}
 	}
 	return nodes, nil
 }
-func validateNodeSnapshot(n Node, v NodeSnapshot) error {
+func validateNodeSnapshot(n WorkUnit, v WorkSnapshot) error {
 	switch v.State {
-	case NodePending, NodeRunning, NodeParked, NodeSucceeded, NodeFailed, NodeSkipped:
+	case WorkPending, WorkRunning, WorkParked, WorkSucceeded, WorkFailed, WorkSkipped:
 	default:
-		return &IntegrityError{n.ID, "unknown Node state"}
+		return &IntegrityError{n.ID, "unknown WorkUnit state"}
 	}
 	if v.RetryNotBefore < 0 {
 		return &IntegrityError{n.ID, "negative retry deadline"}
 	}
-	if v.State == NodeSucceeded {
+	if v.State == WorkSucceeded {
 		for _, outcome := range n.Outcomes {
 			if outcome == v.Outcome && v.AcceptedRun != "" {
 				return validateAcceptedOutputs(n, v)
@@ -87,7 +87,7 @@ func validateNodeSnapshot(n Node, v NodeSnapshot) error {
 	}
 	return nil
 }
-func validateAcceptedOutputs(n Node, v NodeSnapshot) error {
+func validateAcceptedOutputs(n WorkUnit, v WorkSnapshot) error {
 	if len(v.Outputs) != len(n.Outputs) {
 		return &IntegrityError{n.ID, "accepted output count mismatch"}
 	}
@@ -103,35 +103,42 @@ func validateAcceptedOutputs(n Node, v NodeSnapshot) error {
 	return nil
 }
 
-func decideTaskNodes(t Task, deps []DecisionReason, s map[NodeID]NodeSnapshot, o DecisionObservation, p ProjectKey, d *FrontierDecision) error {
+func decideTaskNodes(t Task, deps []DecisionReason, s map[WorkID]WorkSnapshot, o DecisionObservation, p ProjectKey, d *FrontierDecision) error {
 	skip := dependencyFailed(deps) && !taskStarted(t, s)
-	for _, n := range orderedNodes(t.Graph) {
-		v := NodeDecision{Task: t.ID, Node: n.ID, State: s[n.ID].State}
-		if skip && v.State == NodePending {
-			v.State = NodeSkipped
+	for _, n := range orderedNodes(t.Workflow) {
+		v := WorkDecision{Task: t.ID, WorkUnit: n.ID, State: s[n.ID].State, ExclusionSource: s[n.ID].ExclusionSource}
+		if skip && v.State == WorkPending {
+			v.State = WorkSkipped
 			v.Reasons = append([]DecisionReason(nil), deps...)
-		} else if v.State == NodePending {
+		} else if v.State == WorkPending {
 			var err error
-			v, err = incomingDecision(t.Graph, n, s, p)
+			v, err = incomingDecision(t.Workflow, n, s, p)
 			if err != nil {
 				return err
 			}
 			v.Task = t.ID
-			if v.State == NodePending {
+			if v.State == WorkPending {
 				admitNode(&v, s[n.ID], deps, o)
 			}
-		} else if v.State == NodeParked {
+		} else if v.State == WorkParked {
 			v.Reasons = []DecisionReason{{Code: "parked"}}
 		}
-		d.Nodes[n.ID] = v
+		if v.State == WorkSkipped && v.ExclusionSource == "" {
+			v.ExclusionSource = conditionalWorkExclusion(t.Workflow, n.ID, s, v.Reasons)
+		}
+		d.Units[n.ID] = v
 		next := s[n.ID]
 		next.State = v.State
+		next.ExclusionSource = v.ExclusionSource
 		s[n.ID] = next
 	}
 	return nil
 }
-func admitNode(d *NodeDecision, n NodeSnapshot, deps []DecisionReason, o DecisionObservation) {
+func admitNode(d *WorkDecision, n WorkSnapshot, deps []DecisionReason, o DecisionObservation) {
 	d.Reasons = append(d.Reasons, deps...)
+	if n.HoldReason != "" {
+		d.Reasons = append(d.Reasons, DecisionReason{Code: n.HoldReason})
+	}
 	if n.ActiveRun != "" {
 		d.Reasons = append(d.Reasons, DecisionReason{Code: "active_run"})
 	}

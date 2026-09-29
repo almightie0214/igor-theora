@@ -50,7 +50,7 @@ func TestProjectTemporaryToolPipeline(t *testing.T) {
 	if slices.Contains(material.Tools, crew.ToolID("workspace.patch")) {
 		t.Fatal("patch was already granted")
 	}
-	d := localToolDelegation{Project: "project", Run: m.Admission.Origin.NodeRun.RunID, Command: "task-patch", Tool: "workspace.patch", Reason: "allow patch inside this assigned work only", ExpiresAt: time.Now().Add(time.Hour)}
+	d := localToolDelegation{Project: "project", Run: m.Admission.Origin.WorkExecution.RunID, Command: "task-patch", Tool: "workspace.patch", Reason: "allow patch inside this assigned work only", ExpiresAt: time.Now().Add(time.Hour)}
 	var delegated crew.TemporaryResult
 	f.api(t, "/api/crew/tools/delegate", d, &delegated)
 	releaseOnce.Do(func() { close(release) })

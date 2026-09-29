@@ -60,8 +60,8 @@ func resumeProductGateTask(t *testing.T, f *sessionFixture, old productGateRun, 
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: f.bundle.ID}, &state)
-		for _, binding := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
-			if binding.ID == old.Source.Request.Node && binding.Retired {
+		for _, binding := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
+			if binding.ID == old.Source.Request.WorkUnit && binding.Retired {
 				return
 			}
 		}
@@ -159,17 +159,17 @@ func assertProductGateRetryPolicy(t *testing.T, f *sessionFixture, old, next pro
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph := state.Snapshot.Bundle.Tasks[0].Graph
-	var prior, current flow.DevelopmentNodeBinding
-	for _, node := range graph.Development.Nodes {
-		if node.ID == old.Source.Request.Node {
+	graph := state.Snapshot.Bundle.Tasks[0].Workflow
+	var prior, current flow.DevelopmentWorkBinding
+	for _, node := range graph.Development.Units {
+		if node.ID == old.Source.Request.WorkUnit {
 			prior = node
 		}
-		if node.ID == next.Source.Request.Node {
+		if node.ID == next.Source.Request.WorkUnit {
 			current = node
 		}
 	}
-	if !prior.Retired || current.Retired || prior.Round == 0 || current.Round != prior.Round || current.BranchID != prior.BranchID || !reflect.DeepEqual(graph.Development.Executors, f.bundle.Tasks[0].Graph.Development.Executors) || !reflect.DeepEqual(next.Source.Material.Node.Policy, old.Source.Material.Node.Policy) {
+	if !prior.Retired || current.Retired || prior.Round == 0 || current.Round != prior.Round || current.BranchID != prior.BranchID || !reflect.DeepEqual(graph.Development.Executors, f.bundle.Tasks[0].Workflow.Development.Executors) || !reflect.DeepEqual(next.Source.Material.WorkUnit.Policy, old.Source.Material.WorkUnit.Policy) {
 		t.Fatal("owner retry changed semantic round or policy", prior, current, graph.Development.Executors)
 	}
 }

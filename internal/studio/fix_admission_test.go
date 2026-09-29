@@ -58,15 +58,16 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 	}
 	implementation := []byte("implementation")
 	v := flow.ReviewVerdict{Verdict: flow.DevelopmentChangesRequested, Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference{Object: "candidate", Digest: [32]byte{1}}, Gate: flow.ReviewGateReference{Path: "gate", Digest: [32]byte{2}}, Head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Tree: "cccccccccccccccccccccccccccccccccccccccc"}, Findings: []flow.ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix"}}}
-	a, err := flow.NewFixAssignment(v, flow.FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "review", PreviousRun: string(old.ID), PreviousNodeRun: old.Admission.Origin.NodeRun.RunID, FinalizationNodeRun: "finalization-run", ImplementationDigest: sha256.Sum256(implementation)}, 2)
+	a, err := flow.NewFixAssignment(v, flow.FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "review", PreviousRun: string(old.ID), PreviousExecution: old.Admission.Origin.WorkExecution.RunID, FinalizationExecution: "finalization-run", ImplementationDigest: sha256.Sum256(implementation)}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(a)
-	q := *c.Origin.NodeRun
-	q.Node, q.RunID = "fix", "fix-run"
-	q.SessionSourceRun = old.Admission.Origin.NodeRun.RunID
-	q.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "task", Node: json.RawMessage(`{"ID":"fix"}`), Inputs: map[string]InputMaterial{}}
+	q := *c.Origin.WorkExecution
+	q.WorkUnit, q.RunID = "fix", "fix-run"
+	q.ContextSourceRun = old.Admission.Origin.WorkExecution.RunID
+	q.WorkspaceSourceRun, q.AccountingSourceRun = q.ContextSourceRun, q.ContextSourceRun
+	q.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "task", WorkUnit: json.RawMessage(`{"ID":"fix"}`), Inputs: map[string]InputMaterial{}}
 	bindings := map[string]json.RawMessage{}
 	for name, payload := range map[string][]byte{"assignment": raw, "implementation": implementation} {
 		bindings[name] = json.RawMessage(`{}`)
@@ -108,7 +109,7 @@ func TestFixAdmissionRoutesAndCumulativeBudget(t *testing.T) {
 			if same != (mode == "original_implementer_resume") {
 				t.Fatal("lane routing")
 			}
-			if (len(m.Admission.Origin.NodeRun.Checkpoint) > 0) != same {
+			if (len(m.Admission.Origin.WorkExecution.Checkpoint) > 0) != same {
 				t.Fatal("private checkpoint isolation")
 			}
 			again, err := s.AdmitFix(ctx, c)

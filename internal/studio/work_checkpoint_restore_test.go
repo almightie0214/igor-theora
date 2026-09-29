@@ -148,7 +148,7 @@ func interruptedWorkflowRestore(t *testing.T, phase string) (WorktreeReceipt, Wo
 
 func restoreSourceManifest(w WorktreeReceipt) RunManifest {
 	return RunManifest{Admission: AdmissionSnapshot{
-		Origin:    ExecutionOrigin{NodeRun: &NodeRunRequest{RunID: "unit-one", WorkflowRun: "workflow"}},
+		Origin:    ExecutionOrigin{WorkExecution: &WorkExecutionRequest{RunID: "unit-one", WorkflowRun: "workflow"}},
 		Execution: ExecutionScope{Workspace: w.Path},
 	}}
 }

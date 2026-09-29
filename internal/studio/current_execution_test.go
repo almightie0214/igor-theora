@@ -24,7 +24,7 @@ func TestCurrentExecutionReadsBoundedBudgetWithoutHistory(t *testing.T) {
 	if err = s.recordBudget(t.Context(), m.ID, *loop.Budget); err != nil {
 		t.Fatal(err)
 	}
-	wanted := []string{c.Origin.NodeRun.RunID}
+	wanted := []string{c.Origin.WorkExecution.RunID}
 	before, err := s.QueryCurrentExecutionRuns(t.Context(), "p", wanted)
 	if err != nil || len(before) != 1 || before[0].Budget.InputTokens != 123 || before[0].Budget.UnknownUsage != 1 {
 		t.Fatal(before, err)
@@ -66,7 +66,7 @@ func seedLargeCurrentStudioHistory(t *testing.T, s *Store, m RunManifest) {
 		}
 	}
 	for i := range 40 {
-		if _, err := s.db.Exec(`INSERT INTO studio_runs(run_id,project,node_run,lane,admission) VALUES(?,'p',?,?,?)`, fmt.Sprintf("historical-%d", i), fmt.Sprintf("old-node-%d", i), m.Admission.Lane.ID, large); err != nil {
+		if _, err := s.db.Exec(`INSERT INTO studio_runs(run_id,project,work_execution,lane,admission) VALUES(?,'p',?,?,?)`, fmt.Sprintf("historical-%d", i), fmt.Sprintf("old-node-%d", i), m.Admission.Lane.ID, large); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +79,7 @@ func TestCurrentExecutionBatchPreservesOrderAndMissingIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command.Origin.NodeRun.RunID = "second-attempt"
+	command.Origin.WorkExecution.RunID = "second-attempt"
 	second, err := store.Admit(t.Context(), command)
 	if err != nil {
 		t.Fatal(err)

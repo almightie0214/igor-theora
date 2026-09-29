@@ -46,7 +46,7 @@ func (s *developmentSession) plannedSessionResources(ctx context.Context, work f
 	return scope, p.Session != nil, nil
 }
 
-func workWorkspaceCommand(q studio.NodeRunRequest, b AgentBinding) studio.WorkWorkspaceCommand {
+func workWorkspaceCommand(q studio.WorkExecutionRequest, b AgentBinding) studio.WorkWorkspaceCommand {
 	c := studio.WorkWorkspaceCommand{Request: q, Execution: b.Execution}
 	if b.Development != nil {
 		c.GitRepository, c.WorktreeRoot = b.Development.GitRepository, b.Development.WorktreeRoot

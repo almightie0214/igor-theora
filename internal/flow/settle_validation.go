@@ -92,7 +92,7 @@ func invalidCallObservation(agentRun string, call ExecutionCallObservation, dupl
 	}
 	return false
 }
-func validateSettlement(c SettleCommand, n Node) error {
+func validateSettlement(c SettleCommand, n WorkUnit) error {
 	if err := validatePrerequisiteResult(c); err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func validateWorkStopContent(remainingWork string, stop *WorkStop) error {
 	return nil
 }
 
-func validateSuccess(c SettleCommand, n Node) error {
+func validateSuccess(c SettleCommand, n WorkUnit) error {
 	if c.Class != "success" || c.EffectState != "settled" {
 		return ErrUnsupportedResult
 	}
@@ -209,18 +209,18 @@ func validateArtifact(a ArtifactOutput, p Port) error {
 	}
 	return nil
 }
-func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionRequest, Node, error) {
+func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionRequest, WorkUnit, error) {
 	var q ExecutionRequest
-	var n Node
+	var n WorkUnit
 	if s.runtime.epoch == 0 {
 		return q, n, ErrStaleRun
 	}
 	var state, token string
 	var epoch int64
 	var resultID sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token,r.result_id,r.graph_id,r.graph_revision,r.node_id,r.task_graph_id,r.task_graph_revision,t.goal_id,t.id
- FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
- WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token, &resultID, &q.ExecutionGraph.ID, &q.ExecutionGraph.Revision, &q.Node, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task)
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token,r.result_id,r.workflow_id,r.work_unit,r.task_graph_id,r.task_graph_revision,t.goal_id,t.id
+ FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id
+ WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token, &resultID, &q.WorkflowRun, &q.WorkUnit, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task)
 	if errors.Is(err, sql.ErrNoRows) {
 		return q, n, ErrStaleRun
 	}
@@ -244,22 +244,22 @@ func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) 
 	return settlementLineage(ctx, tx, q, snapshot)
 }
 
-func settlementDefinition(b GoalBundle, q ExecutionRequest) (Node, error) {
+func settlementDefinition(b GoalBundle, q ExecutionRequest) (WorkUnit, error) {
 	if b.Graph.ID != q.TaskGraph.ID || b.Graph.Revision != q.TaskGraph.Revision {
-		return Node{}, ErrStaleRun
+		return WorkUnit{}, ErrStaleRun
 	}
 	for _, t := range b.Tasks {
 		if t.ID != q.Task {
 			continue
 		}
-		if t.Graph.Revision.ID != q.ExecutionGraph.ID || t.Graph.Revision.Revision != q.ExecutionGraph.Revision {
-			return Node{}, ErrStaleRun
+		if t.Workflow.WorkflowRun != q.WorkflowRun {
+			return WorkUnit{}, ErrStaleRun
 		}
-		for _, node := range t.Graph.Nodes {
-			if node.ID == q.Node {
+		for _, node := range t.Workflow.Units {
+			if node.ID == q.WorkUnit {
 				return node, nil
 			}
 		}
 	}
-	return Node{}, ErrStaleRun
+	return WorkUnit{}, ErrStaleRun
 }

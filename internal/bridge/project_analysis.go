@@ -14,30 +14,30 @@ import (
 // Conductor. It receives the immutable claim evidence and no filesystem/process
 // Tools; absence of needed source detail must remain a limitation in its advice.
 func projectAnalysisBindings(projectKey crew.ProjectKey, p *ProjectDevelopmentConfig, task flow.Task, out DevelopmentTaskConfig) (DevelopmentTaskConfig, error) {
-	for _, node := range task.Graph.Nodes {
-		material, project, goal, sourceTask, budget := analysisBindingMaterial(node, task.Graph)
+	for _, node := range task.Workflow.Units {
+		material, project, goal, sourceTask, budget := analysisBindingMaterial(node, task.Workflow)
 		if material == nil {
 			continue
 		}
-		policy := task.Graph.Development.ConflictAnalysis
+		policy := task.Workflow.Development.ConflictAnalysis
 		if policy == nil || node.ExecutorKey != policy.ExecutorKey || project != flow.ProjectKey(projectKey) || sourceTask != task.ID || goal != out.Goal || budget != policy.BudgetReference {
 			return out, flow.ErrConflictAnalysis
 		}
 
-		if out.Nodes == nil {
-			out.Nodes = map[flow.NodeID]AgentBinding{}
+		if out.Units == nil {
+			out.Units = map[flow.WorkID]AgentBinding{}
 		}
 		binding, err := newProjectAnalysisBinding(projectKey, p, out.Goal, task.ID, node, material, budget)
 		if err != nil {
 			return out, err
 		}
-		out.Nodes[node.ID] = binding
+		out.Units[node.ID] = binding
 	}
 	return out, nil
 }
 
 func projectAnalysisCandidate(projectKey crew.ProjectKey, p *ProjectDevelopmentConfig, work flow.WorkRequirement) (AgentBinding, error) {
-	node := work.Material.Node
+	node := work.Material.WorkUnit
 	if node.Investigation == nil {
 		return AgentBinding{}, flow.ErrConflictAnalysis
 	}
@@ -50,7 +50,7 @@ func projectAnalysisCandidate(projectKey crew.ProjectKey, p *ProjectDevelopmentC
 	return newProjectAnalysisBinding(projectKey, p, goal, task, node, material, work.Work.BudgetReference)
 }
 
-func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopmentConfig, goal flow.GoalID, task flow.TaskID, node flow.Node, material any, budget string) (AgentBinding, error) {
+func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopmentConfig, goal flow.GoalID, task flow.TaskID, node flow.WorkUnit, material any, budget string) (AgentBinding, error) {
 	paths, err := studio.PlanTaskPaths(p.WorktreeRoot, p.ScratchRoot, string(projectKey), string(goal), string(task))
 	if err != nil {
 		return AgentBinding{}, err
@@ -67,7 +67,7 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 		Project   crew.ProjectKey
 		Goal      flow.GoalID
 		Task      flow.TaskID
-		Node      flow.NodeID
+		WorkUnit      flow.WorkID
 		Material  any
 		Execution studio.ExecutionScope
 	}{projectKey, goal, task, node.ID, material, execution})
@@ -86,7 +86,7 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 		Output:          flow.Port{Name: "repair_proposal", Type: "repair_proposal"}, Outcome: "analyzed"}, nil
 }
 
-func analysisBindingMaterial(node flow.Node, g flow.ExecutionGraph) (any, flow.ProjectKey, flow.GoalID, flow.TaskID, string) {
+func analysisBindingMaterial(node flow.WorkUnit, g flow.WorkflowSpecification) (any, flow.ProjectKey, flow.GoalID, flow.TaskID, string) {
 	if m := node.Investigation; m != nil && g.Development != nil && g.Development.ConflictAnalysis != nil {
 		return m, m.Source.Project, m.Source.Goal, m.Source.Task, g.Development.ConflictAnalysis.BudgetReference
 	}

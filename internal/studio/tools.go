@@ -249,7 +249,7 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 		return nil, permissionDeniedError(errors.New("Reviewer historical source required"))
 	}
 	if strings.HasPrefix(c.Source, "input:") {
-		material := m.Admission.Origin.NodeRun.Material
+		material := m.Admission.Origin.WorkExecution.Material
 		if material == nil {
 			return nil, ErrConflict
 		}

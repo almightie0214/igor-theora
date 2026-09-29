@@ -41,7 +41,7 @@ func readExecutionOperationSource(ctx context.Context, tx *sql.Tx, project Proje
 	var claim, digest []byte
 	out.Operation.ID = id
 	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,o.state,r.state,r.result,r.result_digest,r.epoch,r.claim_token,(SELECT max(epoch) FROM flow_epochs)
- FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
+ FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
  WHERE o.project=? AND o.run_id=? AND o.operation_id=?`, project, run, id).Scan(&claim, &out.Operation.Key, &out.Operation.State, &out.RunState, &out.Result, &digest, &out.CurrentEpoch, &out.CurrentClaimToken, &out.RuntimeEpoch)
 	if err != nil {
 		return out, err
@@ -192,20 +192,20 @@ func validateOperationRecoveryNode(ctx context.Context, tx *sql.Tx, q ExecutionR
 		return err
 	}
 	for _, task := range snapshot.Bundle.Tasks {
-		if task.ID != q.Task || task.Graph.Revision != q.ExecutionGraph {
+		if task.ID != q.Task || task.Workflow.WorkflowRun != q.WorkflowRun {
 			continue
 		}
-		state := snapshot.Nodes[q.Node]
-		if state.State != NodeRunning && state.State != NodeParked {
+		state := snapshot.Units[q.WorkUnit]
+		if state.State != WorkRunning && state.State != WorkParked {
 			return ErrResumeDenied
 		}
-		if state.State == NodeRunning && state.ActiveRun != q.RunID {
+		if state.State == WorkRunning && state.ActiveRun != q.RunID {
 			return ErrStaleRun
 		}
-		if state.State == NodeParked && state.retryRun != q.RunID {
+		if state.State == WorkParked && state.retryRun != q.RunID {
 			return ErrStaleRun
 		}
-		if binding, ok := developmentBinding(task.Graph, q.Node); ok && binding.Retired {
+		if binding, ok := developmentBinding(task.Workflow, q.WorkUnit); ok && binding.Retired {
 			return ErrResumeDenied
 		}
 		return nil

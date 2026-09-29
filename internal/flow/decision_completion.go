@@ -23,26 +23,26 @@ func dependencyFailed(reasons []DecisionReason) bool {
 	}
 	return false
 }
-func taskStarted(t Task, nodes map[NodeID]NodeSnapshot) bool {
-	for _, n := range t.Graph.Nodes {
+func taskStarted(t Task, nodes map[WorkID]WorkSnapshot) bool {
+	for _, n := range t.Workflow.Units {
 		v := nodes[n.ID]
 		if v.HasHistory || v.ActiveRun != "" || v.AcceptedRun != "" {
 			return true
 		}
-		if v.State != NodePending && v.State != NodeSkipped {
+		if v.State != WorkPending && v.State != WorkSkipped {
 			return true
 		}
 	}
 	return false
 }
-func completeTask(t Task, deps []DecisionReason, nodes map[NodeID]NodeSnapshot, decisions map[NodeID]NodeDecision) TaskState {
+func completeTask(t Task, deps []DecisionReason, nodes map[WorkID]WorkSnapshot, decisions map[WorkID]WorkDecision) TaskState {
 	if dependencyFailed(deps) && !taskStarted(t, nodes) {
 		return TaskSkipped
 	}
 	terminal, failed := true, false
-	for _, n := range t.Graph.Nodes {
+	for _, n := range t.Workflow.Units {
 		terminal = terminal && nodeTerminal(nodes[n.ID].State)
-		failed = failed || nodes[n.ID].State == NodeFailed
+		failed = failed || nodes[n.ID].State == WorkFailed
 	}
 	if terminal {
 		if !failed && completionSucceeded(t, nodes) {
@@ -53,34 +53,40 @@ func completeTask(t Task, deps []DecisionReason, nodes map[NodeID]NodeSnapshot, 
 	if len(deps) > 0 && !taskStarted(t, nodes) {
 		return TaskPending
 	}
-	for _, n := range t.Graph.Nodes {
+	for _, n := range t.Workflow.Units {
 		if nodeCanProgress(n.ID, nodes, decisions) {
 			return TaskActive
 		}
 	}
 	return TaskParked
 }
-func completionSucceeded(t Task, nodes map[NodeID]NodeSnapshot) bool {
-	for _, id := range t.Graph.CompletionNodes {
-		if nodes[id].State == NodeSucceeded {
-			return true
+func completionSucceeded(t Task, units map[WorkID]WorkSnapshot) bool {
+	selected := 0
+	for _, id := range t.Workflow.Required {
+		u := units[id]
+		if u.ExclusionSource != "" {
+			continue
+		}
+		selected++
+		if u.State != WorkSucceeded || u.AcceptedRun == "" {
+			return false
 		}
 	}
-	return false
+	return selected > 0
 }
-func nodeCanProgress(id NodeID, nodes map[NodeID]NodeSnapshot, decisions map[NodeID]NodeDecision) bool {
+func nodeCanProgress(id WorkID, nodes map[WorkID]WorkSnapshot, decisions map[WorkID]WorkDecision) bool {
 	n := nodes[id]
-	if n.State == NodeRunning {
+	if n.State == WorkRunning {
 		return true
 	}
-	if n.State != NodePending {
+	if n.State != WorkPending {
 		return false
 	}
 	// A retry/capacity wait is finite only when the underlying dependencies
 	// can run. Parked dependencies are not made active by an unrelated timer.
 	for _, r := range decisions[id].Reasons {
 		switch r.Code {
-		case "waiting_dependency", "dependency_failed":
+		case "waiting_dependency", "dependency_failed", "investigation_recovery_required":
 			return false
 		}
 	}

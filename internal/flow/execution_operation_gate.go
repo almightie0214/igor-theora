@@ -67,13 +67,13 @@ func validateRecoveredGateRepair(source ExecutionOperationSource, receipt [32]by
 	if report == nil || report.Binding.Gate.Digest != receipt || result.Reason != "gate_repair_required" || result.RemainingWork != GateRepairRequired || result.Outcome != "" {
 		return ErrInvalidResult
 	}
-	return validateSettlement(result, source.Material.Node)
+	return validateSettlement(result, source.Material.WorkUnit)
 }
 
 // Recovered business evidence follows the same correction planner as a normally
 // delivered Gate result. Only the planner's source observation is projected as
 // running; the stopped Run and its original result remain immutable.
-func planRecoveredGateViolation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand, assignment NodeID) (*GoalBundle, *DevelopmentExpansionApplication, error) {
+func planRecoveredGateViolation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand, assignment WorkID) (*GoalBundle, *DevelopmentExpansionApplication, error) {
 	if result.Outcome != string(DevelopmentGateViolation) {
 		return nil, nil, nil
 	}
@@ -81,19 +81,19 @@ func planRecoveredGateViolation(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if err != nil {
 		return nil, nil, err
 	}
-	for i := range snapshot.Nodes {
-		if snapshot.Nodes[i].ID == q.Node {
-			snapshot.Nodes[i].State = NodeRunning
+	for i := range snapshot.Units {
+		if snapshot.Units[i].ID == q.WorkUnit {
+			snapshot.Units[i].State = WorkRunning
 		}
 	}
-	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: result})
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Workflow: snapshot, Source: q.WorkUnit, Result: result})
 	if err != nil {
 		return nil, nil, fmt.Errorf("plan recovered Gate correction: %w", err)
 	}
 	if err := validateDevelopmentReplacementBindings(graph, plan); err != nil {
 		return nil, nil, err
 	}
-	application, err := DevelopmentWorkflowApplication(graph, q.Node, plan, assignment)
+	application, err := DevelopmentWorkflowApplication(graph, q.WorkUnit, plan, assignment)
 	if err != nil {
 		return nil, nil, fmt.Errorf("bind recovered Gate correction: %w", err)
 	}

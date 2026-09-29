@@ -20,14 +20,15 @@ func TestProcessContinuationRequiresFreshExactApproval(t *testing.T) {
 	if err = s.saveLoop(ctx, &result); err != nil {
 		t.Fatal(err)
 	}
-	q := *old.Admission.Origin.NodeRun
+	q := *old.Admission.Origin.WorkExecution
 	q.RunID, q.ContinuationRun = "continued-process", q.RunID
-	q.SessionSourceRun = q.ContinuationRun
+	q.ContextSourceRun = q.ContinuationRun
+	q.WorkspaceSourceRun, q.AccountingSourceRun = q.ContextSourceRun, q.ContextSourceRun
 	material, err := CaptureCrewMaterial(old.Admission.Crew, old.Admission.CrewDigest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: material, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
+	c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &q}, Crew: material, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
 	c.Execution.ScopeDigest = [32]byte{9}
 	if _, err = s.AdmitWorkContinuation(ctx, c); err == nil {
 		t.Fatal("changed scope reused old approval")

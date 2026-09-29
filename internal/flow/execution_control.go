@@ -12,7 +12,7 @@ var ErrExecutionControlStale = errors.New("execution_control_stale: query curren
 var ErrExecutionResumeBlocked = errors.New("execution_resume_blocked: current scope required")
 
 // SetExecutionPausedCommand controls new Project admission, not Run cancellation
-// or Node recovery. Scope revision is a CAS fence, not a separate pause lifetime:
+// or WorkUnit recovery. Scope revision is a CAS fence, not a separate pause lifetime:
 // replacing a scope never implicitly resumes the Project.
 type SetExecutionPausedCommand struct {
 	Project               ProjectKey

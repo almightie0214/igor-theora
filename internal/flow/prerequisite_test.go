@@ -11,29 +11,29 @@ import (
 
 func prerequisiteBundle() GoalBundle {
 	b := integrationBundle("p", "target", 0)
-	g := &b.Tasks[0].Graph
-	g.Nodes[0].Outputs = append(g.Nodes[0].Outputs, developmentPort("workspace", "workspace_receipt"))
-	p := *g.Nodes[0].Policy
+	g := &b.Tasks[0].Workflow
+	g.Units[0].Outputs = append(g.Units[0].Outputs, developmentPort("workspace", "workspace_receipt"))
+	p := *g.Units[0].Policy
 	g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: DevelopmentImplement, ExecutorKey: "implementer", Policy: p})
 	g.Development.ConflictAnalysis = &ConflictAnalysisPolicy{ExecutorKey: "conductor", BudgetReference: "analysis", MaxAnalyses: 3, Retry: p}
 	g.Development.ConflictRepair = &ConflictRepairPolicy{PrerequisiteRecovery: true, PolicyReference: "policy", ScopeReference: fmtIntent(b, b.Tasks[0].ID), AuthorityReference: "authority", BudgetReference: "budget", Allowed: []ConflictRepairAction{ConflictOriginalImplementer}}
-	n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "B", Stage: DevelopmentImplement})
-	finalizer := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "B-finalize", Stage: DevelopmentFinalize})
-	g.Nodes = append(g.Nodes, n, finalizer)
-	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: "B", Stage: DevelopmentImplement, Round: 1, BranchID: "main"})
-	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: "B-finalize", Stage: DevelopmentFinalize, Round: 1, BranchID: "main"})
-	for i := range g.Edges {
-		if g.Edges[i].Output == "implementation" {
-			g.Edges[i].From = "B-finalize"
+	n := developmentNodeFor(*g, DevelopmentExpansionWork{ID: "B", Stage: DevelopmentImplement})
+	finalizer := developmentNodeFor(*g, DevelopmentExpansionWork{ID: "B-finalize", Stage: DevelopmentFinalize})
+	g.Units = append(g.Units, n, finalizer)
+	g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: "B", Stage: DevelopmentImplement, Round: 1, BranchID: "main"})
+	g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: "B-finalize", Stage: DevelopmentFinalize, Round: 1, BranchID: "main"})
+	for i := range g.Requirements {
+		if g.Requirements[i].Output == "implementation" {
+			g.Requirements[i].From = "B-finalize"
 		}
 	}
 	for _, port := range n.Inputs {
-		g.Edges = append(g.Edges, Edge{From: "seed", To: "B", Kind: Consumes, Input: port.Name, Output: port.Name})
+		g.Requirements = append(g.Requirements, WorkDependency{From: "seed", To: "B", Kind: Consumes, Input: port.Name, Output: port.Name})
 	}
-	g.Edges = append(g.Edges,
-		Edge{From: "B", To: "B-finalize", Kind: Consumes, Input: "submission", Output: "submission"},
-		Edge{From: "B", To: "B-finalize", Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
-		Edge{From: "B-finalize", To: NodeID(DevelopmentPrepare), Kind: RequiresSuccess},
+	g.Requirements = append(g.Requirements,
+		WorkDependency{From: "B", To: "B-finalize", Kind: Consumes, Input: "submission", Output: "submission"},
+		WorkDependency{From: "B", To: "B-finalize", Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		WorkDependency{From: "B-finalize", To: WorkID(DevelopmentPrepare), Kind: RequiresSuccess},
 	)
 	return b
 }
@@ -49,7 +49,7 @@ func prerequisiteBlockedBundle(t *testing.T, b GoalBundle) (Root, SettleCommand)
 	r := integrationRoot(t)
 	integrationReadyBundle(t, r, b)
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "B"})
-	if err != nil || q.Request == nil || q.Request.Node != "B" {
+	if err != nil || q.Request == nil || q.Request.WorkUnit != "B" {
 		t.Fatal(q, err)
 	}
 	c := successResult(*q.Request)
@@ -84,14 +84,14 @@ func acceptPrerequisiteInvestigationWith(t *testing.T, r Root, c SettleCommand, 
 	}
 	b := prerequisiteBundle()
 	q, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "analysis-claim"})
-	if err != nil || q.Request == nil || q.Request.Node != a.Node {
+	if err != nil || q.Request == nil || q.Request.WorkUnit != a.WorkUnit {
 		t.Fatal(q, err)
 	}
 	material, err := r.ReadClaimMaterial(ctx, *q.Request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := InvestigationPlan{Source: c.RunID, ResultDigest: items[0].Source.ResultDigest, ExpectedRevision: a.Revision, Guidance: "insert the missing prerequisite in the same task", ResumeCondition: InvestigationResumeCondition{Input: "specification", Digest: material.Inputs["specification"].Digest}, Evidence: []string{q.Request.Inputs["specification"].ID}, Prerequisite: &InvestigationPrerequisite{Reason: "same work", Work: "calculate", Result: "value", Role: "implementer", Input: "specification", Output: "implementation"}}
+	plan := InvestigationPlan{Source: c.RunID, ResultDigest: items[0].Source.ResultDigest, ExpectedWorkflowRun: a.WorkflowRun, Guidance: "insert the missing prerequisite in the same task", ResumeCondition: InvestigationResumeCondition{Input: "specification", Digest: material.Inputs["specification"].Digest}, Evidence: []string{q.Request.Inputs["specification"].ID}, Prerequisite: &InvestigationPrerequisite{Reason: "same work", Work: "calculate", Result: "value", Role: "implementer", Input: "specification", Output: "implementation"}}
 	if change != nil {
 		change(&plan)
 	}
@@ -131,8 +131,10 @@ func TestPrerequisiteCheckpointsAndReplay(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, again) {
 		t.Fatal("block replay", again, err)
 	}
+	approveClaimFixture(t, r, blocked.Project)
 	command := acceptPrerequisiteInvestigation(t, r, blocked)
 	r = reopenPrerequisite(t, r)
+	approveClaimFixture(t, r, blocked.Project)
 	decision, err := r.ApplyInvestigation(ctx, command)
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +152,7 @@ func TestPrerequisiteCheckpointsAndReplay(t *testing.T) {
 	if err != nil || replay != decision {
 		t.Fatal("apply replay", replay, err)
 	}
+	approveClaimFixture(t, r, blocked.Project)
 	assertPrerequisiteContinuation(t, r, blocked, applied)
 }
 
@@ -168,8 +171,12 @@ func assertPrerequisiteContinuation(t *testing.T, r Root, blocked SettleCommand,
 	b := prerequisiteBundle()
 	finalizerRun := settlePrerequisiteWork(t, r, b, blocked, applied)
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "B-resume"})
-	if err != nil || q.Request == nil || q.Request.Node != "B" {
+	if err != nil || q.Request == nil || q.Request.WorkUnit == "B" {
 		t.Fatal(q, err)
+	}
+	material, err := r.ReadClaimMaterial(ctx, *q.Request)
+	if err != nil || material.WorkUnit.SourceWork != "B" {
+		t.Fatal("prerequisite receiver lost retained source work", material.WorkUnit, err)
 	}
 	if q.Request.ContinuationRun != blocked.RunID || string(q.Request.Checkpoint) != string(blocked.Checkpoint) || q.Request.Inputs["prerequisite"].ProducerRun != finalizerRun {
 		t.Fatal("continuation lineage or C result lost", q)
@@ -181,15 +188,10 @@ func settlePrerequisiteWork(t *testing.T, r Root, b GoalBundle, blocked SettleCo
 	t.Helper()
 	ctx := context.Background()
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "C"})
-	if err != nil || q.Request == nil || q.Request.Node != applied.Node {
+	if err != nil || q.Request == nil || q.Request.WorkUnit != applied.WorkUnit {
 		t.Fatal("C must run first", q, err)
 	}
-	c := successResult(*q.Request)
-	c.CommandID, c.ResultID = "C-result", "C-result"
-	c.Outcome = string(DevelopmentSubmitted)
-	raw := []byte(`{"Submission":"sealed"}`)
-	p := developmentPort("submission", "implementation_submission")
-	c.Outputs = []ArtifactOutput{{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c := developmentStageResult(*q.Request, DevelopmentImplement, DevelopmentSubmitted, "C-result")
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -198,12 +200,10 @@ func settlePrerequisiteWork(t *testing.T, r Root, b GoalBundle, blocked SettleCo
 		t.Fatal(err)
 	}
 	finalizer, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "C-finalize"})
-	if err != nil || finalizer.Request == nil || finalizer.Request.Node != NodeID(blocked.RunID+"/prerequisite-finalize") {
+	if err != nil || finalizer.Request == nil || finalizer.Request.WorkUnit != WorkID(blocked.RunID+"/prerequisite-finalize") {
 		t.Fatal("C finalizer must run", finalizer, err)
 	}
 	finalized := developmentStageResult(*finalizer.Request, DevelopmentFinalize, DevelopmentFinalized, "C-finalized")
-	raw = []byte(`{"Implementation":{"Object":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Digest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"Result":"calculated value","SubmissionDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}`)
-	finalized.Outputs[0].Payload, finalized.Outputs[0].Digest = raw, sha256.Sum256(raw)
 	if _, err = r.SettleDevelopmentResult(ctx, finalized, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func settlePrerequisiteWork(t *testing.T, r Root, b GoalBundle, blocked SettleCo
 func assertPrerequisiteOriginalResult(t *testing.T, r Root, blocked SettleCommand) {
 	t.Helper()
 	var original []byte
-	if err := r.store.db.QueryRow(`SELECT result FROM flow_runs WHERE project=? AND id=?`, blocked.Project, blocked.RunID).Scan(&original); err != nil {
+	if err := r.store.db.QueryRow(`SELECT result FROM flow_execution_records WHERE project=? AND id=?`, blocked.Project, blocked.RunID).Scan(&original); err != nil {
 		t.Fatal(err)
 	}
 	var old SettleCommand
@@ -229,7 +229,7 @@ func TestPrerequisiteAcceptedRevisionRemainsAdmissionAfterGraphAdvance(t *testin
 		t.Fatal(err)
 	}
 	items, err := r.QueryPrerequisites(context.Background(), c.Project)
-	if err != nil || len(items) != 1 || items[0].Applied == nil || items[0].Applied.Revision.Revision == 0 {
+	if err != nil || len(items) != 1 || items[0].Applied == nil || items[0].Applied.WorkflowRun == "" {
 		t.Fatal(items, err)
 	}
 }

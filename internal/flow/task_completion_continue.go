@@ -9,10 +9,10 @@ import (
 )
 
 // A verified continuation retires only obsolete investigation control. The
-// source Node, accepted inputs, semantic round and workspace lineage stay intact.
-func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, resume ResumeReceipt) (TaskCompletionRecoveryReceipt, error) {
+// source WorkUnit, accepted inputs, semantic round and workspace lineage stay intact.
+func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, resume ResumeReceipt) (TaskCompletionRecoveryReceipt, error) {
 	var out TaskCompletionRecoveryReceipt
-	if err := validateRestartNode(ctx, tx, q, g, q.Node, false); err != nil {
+	if err := validateRestartNode(ctx, tx, q, g, q.WorkUnit, false); err != nil {
 		return out, err
 	}
 	next, plan, err := taskCompletionContinuationGraph(ctx, tx, q, b, g, c.CommandID)
@@ -24,19 +24,19 @@ func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRec
 	}
 	recorded := c
 	recorded.OwnerEvidence = nil
-	out = TaskCompletionRecoveryReceipt{Command: recorded, Kind: "task_completion_continue", Reference: c.PathReference, Continued: true, SourceRun: c.SourceRun, Revision: lineageTask(next, c.Task).Graph.Revision, Node: c.SourceNode, Stage: c.Stage}
+	out = TaskCompletionRecoveryReceipt{Command: recorded, Kind: "task_completion_continue", Reference: c.PathReference, Continued: true, SourceRun: c.SourceRun, WorkflowRun: lineageTask(next, c.Task).Workflow.WorkflowRun, WorkUnit: c.SourceWork, Stage: c.Stage}
 	// loadContinuation consumes this owner-issued resume without rewriting the
 	// original result or inventing a checkpoint or budget approval.
-	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, c.SourceNode, c.SourceRun, canonicalJSON(resume)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, c.SourceWork, c.SourceRun, canonicalJSON(resume)); err != nil {
 		return out, err
 	}
-	q.ExecutionGraph = out.Revision
+	q.WorkflowRun = out.WorkflowRun
 	return out, resumeProjection(ctx, tx, q)
 }
 
 // A pending source is eligible only when its exact owner-issued resume is still
 // blocked by an exhausted investigation. Ordinary pending work is not recovery.
-func taskCompletionPendingResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) (ResumeReceipt, error) {
+func taskCompletionPendingResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification) (ResumeReceipt, error) {
 	resume, err := taskCompletionPendingResumeReceipt(ctx, tx, q)
 	if err != nil {
 		return resume, err
@@ -45,10 +45,8 @@ func taskCompletionPendingResume(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	if err != nil {
 		return resume, err
 	}
-	for _, edge := range g.Edges {
-		if edge.To == q.Node && edge.Kind == RequiresSuccess && slices.Contains(retired, edge.From) {
-			return resume, nil
-		}
+	if len(retired) != 0 {
+		return resume, nil
 	}
 	return resume, ErrResumeDenied
 }
@@ -57,18 +55,18 @@ func taskCompletionPendingResumeReceipt(ctx context.Context, tx *sql.Tx, q Execu
 	var resume ResumeReceipt
 	var raw []byte
 	var current, runState string
-	var state NodeState
-	err := tx.QueryRowContext(ctx, `SELECT r.id,r.state,r.result,n.state FROM flow_nodes n
- JOIN flow_runs r ON r.project=n.project AND r.graph_id=n.graph_id AND r.node_id=n.id
- WHERE n.project=? AND n.graph_id=? AND n.graph_revision=? AND n.id=?
- ORDER BY r.graph_revision DESC,r.ordinal DESC LIMIT 1`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&current, &runState, &raw, &state)
+	var state WorkState
+	err := tx.QueryRowContext(ctx, `SELECT r.id,r.state,r.result,n.state FROM flow_work_records n
+ JOIN flow_execution_records r ON r.project=n.project AND r.id=n.current_execution
+ WHERE n.project=? AND n.workflow_id=? AND n.id=?
+ AND NOT EXISTS(SELECT 1 FROM flow_claims c WHERE c.project=r.project AND c.run_id=r.id)`, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&current, &runState, &raw, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return resume, ErrResumeDenied
 	}
 	if err != nil {
 		return resume, err
 	}
-	if state != NodePending || runState != "suspended" || current != q.RunID {
+	if state != WorkPending || runState != "suspended" || current != q.RunID {
 		return resume, ErrResumeDenied
 	}
 	var result SettleCommand
@@ -91,8 +89,8 @@ func taskCompletionPendingResumeReceipt(ctx context.Context, tx *sql.Tx, q Execu
 	return resume, nil
 }
 
-func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g ExecutionGraph, identity string) (GoalBundle, DevelopmentExpansionPlan, error) {
-	p := DevelopmentExpansionPlan{Identity: identity, Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, TaskState: TaskActive, ReplaceReason: "task_completion_continue", CompletionNodes: g.CompletionNodes}
+func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, identity string) (GoalBundle, DevelopmentExpansionPlan, error) {
+	p := DevelopmentExpansionPlan{Identity: identity, Source: q.WorkUnit, WorkflowRun: g.WorkflowRun, TaskState: TaskActive, ReplaceReason: "task_completion_continue", Required: g.Required}
 	retired, err := taskCompletionRetiredInvestigations(ctx, tx, q, g)
 	if err != nil {
 		return b, p, err
@@ -102,9 +100,9 @@ func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q Executio
 			return b, p, err
 		}
 	}
-	p.ReplaceNodes = retired
-	for _, edge := range g.Edges {
-		if slices.Contains(p.ReplaceNodes, edge.From) && (edge.To != q.Node || edge.Kind != RequiresSuccess) {
+	p.ReplaceUnits = retired
+	for _, edge := range g.Requirements {
+		if slices.Contains(p.ReplaceUnits, edge.From) && (edge.To != q.WorkUnit || edge.Kind != RequiresSuccess) {
 			return b, p, ErrDevelopmentExpansion
 		}
 	}
@@ -118,9 +116,9 @@ func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q Executio
 		}
 		// Preserve causality without requiring a fabricated analysis success.
 		// These exact owner-verified analyses are skipped in this projection.
-		for j := range next.Tasks[i].Graph.Edges {
-			edge := &next.Tasks[i].Graph.Edges[j]
-			if slices.Contains(p.ReplaceNodes, edge.From) {
+		for j := range next.Tasks[i].Workflow.Requirements {
+			edge := &next.Tasks[i].Workflow.Requirements[j]
+			if slices.Contains(p.ReplaceUnits, edge.From) {
 				edge.Kind = RequiresTerminal
 			}
 		}

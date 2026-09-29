@@ -15,7 +15,7 @@ var ErrIntegrationSettlement = errors.New("integration_reservation_settlement_re
 type SettleIntegrationReservationCommand struct {
 	Project                           ProjectKey
 	CommandID, Reservation, SourceRun string
-	ExpectedRevision                  GraphRevision
+	ExpectedWorkflowRun               string
 }
 
 type IntegrationReservationReceipt struct {
@@ -83,7 +83,7 @@ func persistIntegrationReservationSettlement(ctx context.Context, tx *sql.Tx, pr
 }
 
 func settleConflictReservation(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification) (IntegrationReservationReceipt, error) {
-	c := SettleIntegrationReservationCommand{Project: n.Project, Reservation: n.Reservation, SourceRun: n.RunID, ExpectedRevision: n.Revision}
+	c := SettleIntegrationReservationCommand{Project: n.Project, Reservation: n.Reservation, SourceRun: n.RunID, ExpectedWorkflowRun: n.WorkflowRun}
 	e, q, g, err := integrationSettlementSource(ctx, tx, c)
 	if err != nil {
 		return IntegrationReservationReceipt{}, err
@@ -98,11 +98,11 @@ func settleConflictReservation(ctx context.Context, tx *sql.Tx, n IntegrationCon
 	return out, nil
 }
 
-func integrationSettlementSource(ctx context.Context, tx *sql.Tx, c SettleIntegrationReservationCommand) (IntegrationEntry, ExecutionRequest, ExecutionGraph, error) {
+func integrationSettlementSource(ctx context.Context, tx *sql.Tx, c SettleIntegrationReservationCommand) (IntegrationEntry, ExecutionRequest, WorkflowSpecification, error) {
 	var e IntegrationEntry
 	q := ExecutionRequest{Project: c.Project, RunID: c.SourceRun}
-	var g ExecutionGraph
-	err := tx.QueryRowContext(ctx, `SELECT identity,integration_git_target_key,goal_id,task_id,graph_id,prepare_node,branch_id,round,reserved FROM flow_integration_queue WHERE identity=? AND project=?`, c.Reservation, c.Project).Scan(&e.Identity, &e.IntegrationGitTargetKey, &e.Goal, &e.Task, &e.Graph, &e.Prepare, &e.BranchID, &e.Round, &e.Reserved)
+	var g WorkflowSpecification
+	err := tx.QueryRowContext(ctx, `SELECT identity,integration_git_target_key,goal_id,task_id,workflow_id,prepare_work,branch_id,round,reserved FROM flow_integration_queue WHERE identity=? AND project=?`, c.Reservation, c.Project).Scan(&e.Identity, &e.IntegrationGitTargetKey, &e.Goal, &e.Task, &e.WorkflowRun, &e.Prepare, &e.BranchID, &e.Round, &e.Reserved)
 	if err != nil {
 		return e, q, g, err
 	}
@@ -112,19 +112,19 @@ func integrationSettlementSource(ctx context.Context, tx *sql.Tx, c SettleIntegr
 	if err != nil {
 		return e, q, g, err
 	}
-	if !e.Reserved || g.Revision != c.ExpectedRevision {
+	if !e.Reserved || g.WorkflowRun != c.ExpectedWorkflowRun {
 		return e, q, g, ErrIntegrationSettlement
 	}
-	for _, n := range s.Nodes {
-		if integrationStage(n.Stage) && n.RunID == c.SourceRun && n.BranchID == e.BranchID && n.Round == e.Round && n.State == NodeParked {
-			q.Node, q.ExecutionGraph = n.ID, g.Revision
+	for _, n := range s.Units {
+		if integrationStage(n.Stage) && n.RunID == c.SourceRun && n.BranchID == e.BranchID && n.Round == e.Round && n.State == WorkParked {
+			q.WorkUnit, q.WorkflowRun = n.ID, g.WorkflowRun
 			return e, q, g, nil
 		}
 	}
 	return e, q, g, ErrIntegrationSettlement
 }
 
-func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e IntegrationEntry, g ExecutionGraph) (IntegrationReservationReceipt, error) {
+func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e IntegrationEntry, g WorkflowSpecification) (IntegrationReservationReceipt, error) {
 	out := IntegrationReservationReceipt{Reservation: e.Identity, Released: true}
 	var unknownIntent bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_integration_intents i LEFT JOIN flow_integration_settlements s ON s.intent=i.identity WHERE i.reservation=? AND s.intent IS NULL)`, e.Identity).Scan(&unknownIntent)
@@ -132,13 +132,13 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 		return out, err
 	}
 	out.TargetQuarantined = unknownIntent
-	// Include all history and ordinary descendants, not just managed template Nodes.
+	// Include all history and ordinary descendants, not just managed template Units.
 	// An active descendant must stop first; a terminal unknown keeps its exact leases.
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.state,r.result,r.result_digest,x.resources,
  (r.state='interrupted' AND r.replay_class=? AND x.run_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM flow_claims s WHERE s.project=r.project AND s.run_id=r.id))
- FROM flow_runs r LEFT JOIN flow_execution_resources x ON x.project=r.project AND x.run_id=r.id
- WHERE r.project=? AND r.graph_id=? ORDER BY r.id`, ReplaySideEffectFree, e.Project, g.Revision.ID)
+ FROM flow_execution_records r LEFT JOIN flow_execution_resources x ON x.project=r.project AND x.run_id=r.id
+ WHERE r.project=? AND r.workflow_id=? ORDER BY r.id`, ReplaySideEffectFree, e.Project, g.WorkflowRun)
 	if err != nil {
 		return out, err
 	}

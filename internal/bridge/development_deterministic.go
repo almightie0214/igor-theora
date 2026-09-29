@@ -56,10 +56,10 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 	if err := developmentInput(material, "submission", &submission); err != nil {
 		return flow.SettleCommand{}, err
 	}
-	if q.Handoff == nil || q.Handoff.SourceRun != submission.NodeRun || q.Handoff.SubmissionDigest != material.Inputs["submission"].Digest {
+	if q.Handoff == nil || q.Handoff.SourceRun != submission.WorkExecution || q.Handoff.SubmissionDigest != material.Inputs["submission"].Digest {
 		return flow.SettleCommand{}, studio.ErrConflict
 	}
-	finalization := studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}
 	receipt, found, err := a.store.ReplayImplementationFinalization(ctx, submission, finalization)
 	if err != nil {
 		return flow.SettleCommand{}, err
@@ -110,7 +110,7 @@ func completeDevelopmentFinalizationResult(ctx context.Context, repository strin
 		Result:           submission.Summary,
 		SubmissionDigest: submission.SubmissionDigest,
 	}
-	return flow.CompleteDevelopmentFinalizationResult(base, q, material.Node, evidence)
+	return flow.CompleteDevelopmentFinalizationResult(base, q, material.WorkUnit, evidence)
 }
 
 func completeDevelopmentPreparationResult(ctx context.Context, repository string, q flow.ExecutionRequest, evidence flow.DevelopmentPrepareEvidence) (flow.SettleCommand, error) {
@@ -131,7 +131,7 @@ func (a *agentRuntime) captureFinalizedImplementation(ctx context.Context, submi
 		return studio.ImplementationReference{}, fmt.Errorf("commit sealed submission: %w", err)
 	}
 	command := studio.ImplementationCommand{Worktree: workspace, Commit: commit, SourceAgentRun: manifest.ID, Finalization: finalization}
-	source := manifest.Admission.Origin.NodeRun
+	source := manifest.Admission.Origin.WorkExecution
 	if source == nil {
 		return studio.ImplementationReference{}, studio.ErrConflict
 	}

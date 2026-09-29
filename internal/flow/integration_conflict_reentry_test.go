@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func conflictReentryFixture(t *testing.T) (Root, ReenterIntegrationCommand, NodeID) {
+func conflictReentryFixture(t *testing.T) (Root, ReenterIntegrationCommand, WorkID) {
 	t.Helper()
 	r, command, source, _ := acceptedCommonConflictInvestigation(t, ConflictReprepare, []ConflictRepairAction{ConflictReprepare})
 	if decision, err := r.ApplyInvestigation(context.Background(), command); err != nil || !decision.Resumed {
@@ -23,11 +23,11 @@ func conflictReentryFixture(t *testing.T) (Root, ReenterIntegrationCommand, Node
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	binding, _ := developmentBinding(lineageTask(mustQueryBundle(t, r, command.Project, source.Goal), source.Task).Graph, claim.Request.Node)
+	binding, _ := developmentBinding(lineageTask(mustQueryBundle(t, r, command.Project, source.Goal), source.Task).Workflow, claim.Request.WorkUnit)
 	if binding.Stage != DevelopmentPrepare || binding.Round != 1 {
 		t.Fatal(binding)
 	}
-	return r, parkAndReleasePrepare(t, r, *claim.Request, "prepare-budget"), items[0].Analysis.Node
+	return r, parkAndReleasePrepare(t, r, *claim.Request, "prepare-budget"), items[0].Analysis.WorkUnit
 }
 
 func mustQueryBundle(t *testing.T, r Root, project ProjectKey, goal GoalID) GoalBundle {
@@ -55,7 +55,7 @@ func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {
 	}
 	assertConflictReentryTopology(t, r, out.Prepare, analysis, 1)
 	claim, err := r.Claim(context.Background(), ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "reentry-prepare"})
-	if err != nil || claim.Request == nil || claim.Request.Node != out.Prepare || claim.Request.Integration.Round != 1 {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != out.Prepare || claim.Request.Integration.Round != 1 {
 		t.Fatal(claim, err)
 	}
 	// The prerequisite must survive more than one approved budget reentry.
@@ -68,13 +68,13 @@ func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {
 }
 
 func TestConflictRepairBindingsIgnoreSameRoundSiblingReview(t *testing.T) {
-	g := integrationBundle("p", "repo/main", 0).Tasks[0].Graph
+	g := integrationBundle("p", "repo/main", 0).Tasks[0].Workflow
 	appendSameRoundIntegrationAttempt(&g, "stale", 1)
 	nodes, edges, err := developmentOperationalAttempt("fresh", 1, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bindings, err := developmentAttemptBindings(g, DevelopmentExpansionPlan{AddNodes: nodes, AddEdges: edges}, NodeID(DevelopmentPrepare))
+	bindings, err := developmentAttemptBindings(g, DevelopmentExpansionPlan{AddUnits: nodes, AddEdges: edges}, WorkID(DevelopmentPrepare))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestConflictRepairBindingsIgnoreSameRoundSiblingReview(t *testing.T) {
 	}
 }
 
-func finishConflictReentryReview(t *testing.T, r Root, reentry IntegrationReentryReceipt, analysis NodeID) {
+func finishConflictReentryReview(t *testing.T, r Root, reentry IntegrationReentryReceipt, analysis WorkID) {
 	t.Helper()
 	binding := reviewFixtureBinding()
 	binding.Candidate = ReviewCandidateReference{Object: "fresh-candidate", Digest: sha256.Sum256([]byte("fresh-candidate"))}
@@ -112,20 +112,20 @@ func finishConflictReentryReview(t *testing.T, r Root, reentry IntegrationReentr
 	assertConflictReentryTopology(t, r, reentry.Prepare, analysis, 1)
 }
 
-func assertConflictReentryTopology(t *testing.T, r Root, prepare, analysis NodeID, round uint32) {
+func assertConflictReentryTopology(t *testing.T, r Root, prepare, analysis WorkID, round uint32) {
 	t.Helper()
 	b, err := r.QueryBundle(context.Background(), "p", "goal-id", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var preserved bool
-	for _, edge := range b.Tasks[0].Graph.Edges {
+	for _, edge := range b.Tasks[0].Workflow.Requirements {
 		if edge.From == analysis && edge.To == prepare && edge.Kind == RequiresSuccess {
 			preserved = true
 		}
 		if edge.Input == "review" && edge.Kind == Consumes {
-			to, _ := developmentBinding(b.Tasks[0].Graph, edge.To)
-			from, _ := developmentBinding(b.Tasks[0].Graph, edge.From)
+			to, _ := developmentBinding(b.Tasks[0].Workflow, edge.To)
+			from, _ := developmentBinding(b.Tasks[0].Workflow, edge.From)
 			if to.Round == round && from.Round != round {
 				t.Fatal("stale review publication binding", edge)
 			}

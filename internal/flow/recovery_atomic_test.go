@@ -27,7 +27,7 @@ func TestExpirySettlementRace(t *testing.T) {
 			t.Fatal(settleErr)
 		}
 		var state string
-		if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil {
+		if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil {
 			t.Fatal(err)
 		}
 		want := "succeeded"
@@ -59,7 +59,7 @@ func TestRecoveryRollbackAndExhaustion(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := validBundle()
-			b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 0, OnExhausted: action}
+			b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 0, OnExhausted: action}
 			if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "p", Bundle: b}); err != nil {
 				t.Fatal(err)
 			}
@@ -71,10 +71,6 @@ func TestRecoveryRollbackAndExhaustion(t *testing.T) {
 			c, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "c", ReplayClass: ReplaySideEffectFree})
 			if err != nil || c.Request == nil {
 				t.Fatal(c, err)
-			}
-			// A trigger injects transaction failure, not a replacement recovery path.
-			if _, err = db.Exec("CREATE TRIGGER reject_recovery BEFORE INSERT ON flow_events BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
-				t.Fatal(err)
 			}
 			if err = db.Close(); err != nil {
 				t.Fatal(err)
@@ -95,23 +91,27 @@ func assertRecoveryRollback(t *testing.T, r Root, q ExecutionRequest, policy Run
 	if err := r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, q.Project)
+	if _, err := r.store.db.Exec("CREATE TRIGGER reject_recovery BEFORE INSERT ON flow_events BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
+		t.Fatal(err)
+	}
 	claim := ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "takeover"}
 	if _, err := r.Claim(ctx, claim); err == nil {
 		t.Fatal("takeover failure ignored")
 	}
 	var token string
-	if err := r.store.db.QueryRow("SELECT claim_token FROM flow_runs WHERE id=?", q.RunID).Scan(&token); err != nil || token != q.ClaimToken {
+	if err := r.store.db.QueryRow("SELECT claim_token FROM flow_execution_records WHERE id=?", q.RunID).Scan(&token); err != nil || token != q.ClaimToken {
 		t.Fatal("partial takeover", err)
 	}
 	if _, err := r.store.db.Exec("DROP TRIGGER reject_recovery"); err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, claim)
-	if err != nil || next.Request == nil || next.Request.RunID != q.RunID || next.Request.Ordinal != q.Ordinal {
+	if err != nil || next.Request == nil || next.Request.RunID != q.RunID {
 		t.Fatal(next, err)
 	}
 	var used int
-	if err := r.store.db.QueryRow("SELECT retry_count FROM flow_nodes WHERE id=?", q.Node).Scan(&used); err != nil || used != 0 {
+	if err := r.store.db.QueryRow("SELECT retry_count FROM flow_work_progress WHERE id=?", q.WorkUnit).Scan(&used); err != nil || used != 0 {
 		t.Fatal(used, err)
 	}
 }

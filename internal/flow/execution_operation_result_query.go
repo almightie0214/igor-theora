@@ -36,7 +36,7 @@ func readExecutionOperationResult(ctx context.Context, tx *sql.Tx, project Proje
 	return out, err
 }
 
-func loadOperationConfirmedOutputs(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, node *NodeSnapshot) (bool, error) {
+func loadOperationConfirmedOutputs(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, node *WorkSnapshot) (bool, error) {
 	receipt, err := readExecutionOperationResult(ctx, tx, project, run)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -63,7 +63,7 @@ func operationResultEffectsConfirmed(ctx context.Context, tx *sql.Tx, project Pr
 	return equalDigest(digest, receipt.Source.ResultDigest), nil
 }
 
-// Producer validation still authenticates the current accepted Node, graph,
+// Producer validation still authenticates the current accepted WorkUnit, graph,
 // round and exact fixed inputs. This supplies its independently accepted result
 // without treating the original stopped Run as an executor success.
 func operationProducerResult(ctx context.Context, tx *sql.Tx, project ProjectKey, run, state string, raw []byte) ([]byte, bool, error) {

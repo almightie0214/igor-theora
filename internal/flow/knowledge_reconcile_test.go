@@ -123,8 +123,8 @@ func TestKnowledgeProjectionFailureDoesNotRollBackReviewSettlement(t *testing.T)
 		t.Fatal("projection failure hidden")
 	}
 	bundle, err := r.QueryBundle(t.Context(), c.Project, "goal-id", 0)
-	if err != nil || bundle.Tasks[0].Graph.Revision.Revision != settled.Expansion.NextRevision {
-		t.Fatalf("projection failure changed settled task: %+v %v", bundle.Tasks[0].Graph.Revision, err)
+	if err != nil || bundle.Tasks[0].Workflow.WorkflowRun != settled.Expansion.WorkflowRun {
+		t.Fatalf("projection failure changed settled task: %+v %v", bundle.Tasks[0].Workflow.WorkflowRun, err)
 	}
 	pending, err = r.PendingKnowledgeReconciliations(t.Context(), c.Project)
 	if err != nil || len(pending) != 1 {

@@ -80,7 +80,7 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 
 func assertAgentAdmissionIdentity(t *testing.T, m studio.RunManifest, q flow.ExecutionRequest, revision crew.ConfigRevision) {
 	t.Helper()
-	if m.Admission.Origin.NodeRun.ExecutorKey != q.ExecutorKey || m.Admission.Origin.NodeRun.ClaimToken != q.ClaimToken {
+	if m.Admission.Origin.WorkExecution.ExecutorKey != q.ExecutorKey || m.Admission.Origin.WorkExecution.ClaimToken != q.ClaimToken {
 		t.Fatal("request changed")
 	}
 	var material crew.SnapshotMaterial

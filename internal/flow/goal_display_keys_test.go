@@ -30,12 +30,12 @@ func TestGoalDisplayKeysSurviveRevisionsAndNewGoals(t *testing.T) {
 	second.Key = "second"
 	second.Graph.ID = "second-graph"
 	second.Tasks[0].ID = "second-task"
-	second.Tasks[0].Graph.Revision.ID = "second-execution"
+	second.Tasks[0].Workflow.WorkflowRun = "second-execution"
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "second", Bundle: second}); err != nil {
 		t.Fatal(err)
 	}
 	b.Graph.Revision = 2
-	b.Tasks[0].Graph.Revision.Revision = 2
+	b.Tasks[0].Workflow.WorkflowRun = "exec-replacement"
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "revision", ExpectedCurrentRevision: 1, Bundle: b}); err != nil {
 		t.Fatal(err)
 	}

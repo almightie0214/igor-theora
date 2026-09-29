@@ -327,9 +327,9 @@ func TestContextPagingInvocationRejectsFinalizationAfterHeadChange(t *testing.T)
 	_, store := openJournal(t, filepath.Join(t.TempDir(), "submission-fence.sqlite"))
 	admission := manifestFixture(t, store)
 	admission.Crew = fixTestCrew(t, admission.Crew, "implementer")
-	request := admission.Origin.NodeRun
+	request := admission.Origin.WorkExecution
 	worktreeCommand, lease := worktreeFixture(t)
-	worktreeCommand.Origin = WorktreeOrigin{Project: request.Project, Goal: request.Goal, Task: request.Task, Node: request.Node, RunID: request.RunID, Epoch: request.Epoch, ClaimToken: request.ClaimToken}
+	worktreeCommand.Origin = WorktreeOrigin{Project: request.Project, Goal: request.Goal, Task: request.Task, WorkUnit: request.WorkUnit, RunID: request.RunID, Epoch: request.Epoch, ClaimToken: request.ClaimToken}
 	worktree, err := AllocateWorktree(t.Context(), worktreeCommand, lease)
 	if err != nil {
 		t.Fatal(err)

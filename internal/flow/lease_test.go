@@ -17,10 +17,10 @@ func TestClaimReceiptsAndLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := validBundle()
-	g := &b.Tasks[0].Graph
-	g.Edges = nil
-	g.Nodes[1].Inputs = nil
-	g.CompletionNodes = []NodeID{"n-a", "n-b"}
+	g := &b.Tasks[0].Workflow
+	g.Requirements = nil
+	g.Units[1].Inputs = nil
+	g.Required = []WorkID{"n-a", "n-b"}
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func assertClaimReceipts(t *testing.T, r Root, b GoalBundle) *ExecutionRequest {
 	}
 	c.CommandID = "second"
 	second, err := r.Claim(ctx, c)
-	if err != nil || second.Request == nil || second.Request.Node == first.Request.Node {
+	if err != nil || second.Request == nil || second.Request.WorkUnit == first.Request.WorkUnit {
 		t.Fatalf("second independent claim: %+v %v", second, err)
 	}
 	assertNoReadyReceipt(t, r, c)
@@ -158,14 +158,14 @@ func TestClaimRollbackAndPolicy(t *testing.T) {
 	if _, err = r.Claim(ctx, c); err == nil {
 		t.Fatal("injected failure accepted")
 	}
-	for _, table := range []string{"flow_runs", "flow_claims"} {
+	for _, table := range []string{"flow_executions", "flow_claims"} {
 		var count int
 		if err = db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s %d %v", table, count, err)
 		}
 	}
 	var state string
-	if err = db.QueryRow("SELECT state FROM flow_nodes WHERE id='n-a'").Scan(&state); err != nil || state != "pending" {
+	if err = db.QueryRow("SELECT state FROM flow_work_progress WHERE id='n-a'").Scan(&state); err != nil || state != "pending" {
 		t.Fatalf("partial projection %s %v", state, err)
 	}
 	if len(r.store.runtime.deadlines) != 0 {

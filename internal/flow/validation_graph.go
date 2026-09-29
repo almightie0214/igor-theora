@@ -2,13 +2,13 @@ package flow
 
 import "fmt"
 
-func validateExecution(g ExecutionGraph, path string, globalIDs map[NodeID]bool) error {
-	if len(g.Nodes) == 0 {
+func validateExecution(g WorkflowSpecification, path string, globalIDs map[WorkID]bool) error {
+	if len(g.Units) == 0 {
 		return invalid(InvalidDefinition, path, "nodes required")
 	}
-	nodes := make(map[NodeID]Node)
-	keys := make(map[NodeKey]bool)
-	for i, n := range g.Nodes {
+	nodes := make(map[WorkID]WorkUnit)
+	keys := make(map[WorkKey]bool)
+	for i, n := range g.Units {
 		p := fmt.Sprintf("%s.nodes[%d]", path, i)
 		if globalIDs[n.ID] || keys[n.Key] {
 			return invalid(DuplicateDefinition, p, "duplicate node identity or key")
@@ -20,11 +20,11 @@ func validateExecution(g ExecutionGraph, path string, globalIDs map[NodeID]bool)
 		keys[n.Key] = true
 		nodes[n.ID] = n
 	}
-	if err := validateExecutionEdges(g.Edges, nodes, path+".edges"); err != nil {
+	if err := validateExecutionEdges(g.Requirements, nodes, path+".edges"); err != nil {
 		return err
 	}
-	arcs := make(map[NodeID][]NodeID)
-	for _, e := range g.Edges {
+	arcs := make(map[WorkID][]WorkID)
+	for _, e := range g.Requirements {
 		arcs[e.From] = append(arcs[e.From], e.To)
 	}
 	if hasCycle(arcs) {
@@ -94,12 +94,12 @@ func hasCycle[ID comparable](arcs map[ID][]ID) bool {
 	return visited != len(degree)
 }
 
-func validateCompletion(g ExecutionGraph, arcs map[NodeID][]NodeID, nodes map[NodeID]Node, path string) error {
-	if len(g.CompletionNodes) == 0 {
+func validateCompletion(g WorkflowSpecification, arcs map[WorkID][]WorkID, nodes map[WorkID]WorkUnit, path string) error {
+	if len(g.Required) == 0 {
 		return invalid(InvalidCompletion, path, "completion nodes required")
 	}
-	seen := make(map[NodeID]bool)
-	for _, id := range g.CompletionNodes {
+	seen := make(map[WorkID]bool)
+	for _, id := range g.Required {
 		if _, ok := nodes[id]; !ok {
 			return invalid(InvalidCompletion, path, "unknown completion node")
 		}
@@ -108,13 +108,6 @@ func validateCompletion(g ExecutionGraph, arcs map[NodeID][]NodeID, nodes map[No
 		}
 		seen[id] = true
 	}
-	for _, n := range g.Nodes {
-		if len(arcs[n.ID]) == 0 && !seen[n.ID] {
-			if binding, ok := developmentBinding(g, n.ID); ok && binding.Retired {
-				continue
-			}
-			return invalid(InvalidCompletion, path, "every leaf must be a completion node")
-		}
-	}
+
 	return nil
 }

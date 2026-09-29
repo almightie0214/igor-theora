@@ -43,7 +43,7 @@ func testProductionProcessReceiptReconciliation(t *testing.T, full bool) {
 		diagnosticGeneralRun(t, rt, q.RunID)
 	}
 	var runsBefore, processesBefore int
-	if err := rt.database.QueryRow(`SELECT (SELECT count(*) FROM flow_runs),(SELECT count(*) FROM studio_process_calls)`).Scan(&runsBefore, &processesBefore); err != nil {
+	if err := rt.database.QueryRow(`SELECT (SELECT count(*) FROM flow_execution_records),(SELECT count(*) FROM studio_process_calls)`).Scan(&runsBefore, &processesBefore); err != nil {
 		t.Fatal(err)
 	}
 	if full {
@@ -58,7 +58,7 @@ func testProductionProcessReceiptReconciliation(t *testing.T, full bool) {
 		t.Fatal("pre-admission reconciliation did not settle exact receipt", state, err)
 	}
 	var runsAfter, processesAfter int
-	if err := rt.database.QueryRow(`SELECT (SELECT count(*) FROM flow_runs),(SELECT count(*) FROM studio_process_calls)`).Scan(&runsAfter, &processesAfter); err != nil || runsAfter != runsBefore || processesAfter != processesBefore {
+	if err := rt.database.QueryRow(`SELECT (SELECT count(*) FROM flow_execution_records),(SELECT count(*) FROM studio_process_calls)`).Scan(&runsAfter, &processesAfter); err != nil || runsAfter != runsBefore || processesAfter != processesBefore {
 		t.Fatal("settlement-only reconciliation created execution", runsBefore, runsAfter, processesBefore, processesAfter, err)
 	}
 }

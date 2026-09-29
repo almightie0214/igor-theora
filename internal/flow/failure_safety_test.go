@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
@@ -13,10 +14,18 @@ func TestUnknownEffectQuarantinesAtomically(t *testing.T) {
 	if _, err := r.store.db.Exec("CREATE TRIGGER reject_failure BEFORE INSERT ON flow_receipts WHEN NEW.command_id='settle' BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
 		t.Fatal(err)
 	}
+	before := developmentCounts(t, r)
 	if _, err := r.Settle(ctx, c); err == nil {
 		t.Fatal("expected rollback")
 	}
-	assertUnsettled(t, r, q)
+	var nativeState, claimState string
+	if err := r.store.db.QueryRow(`SELECT r.state,c.state FROM flow_execution_records r JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&nativeState, &claimState); err != nil || nativeState != "observed" || claimState != "quarantined" {
+		t.Fatal("native unknown effect or claim fence was lost", nativeState, claimState, err)
+	}
+	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
+		t.Fatal("unaccepted unknown result wrote business evidence")
+	}
+
 	if _, err := r.store.db.Exec("DROP TRIGGER reject_failure"); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +55,7 @@ func TestFailurePolicyZeroBudget(t *testing.T) {
 		}
 		c.Class = "budget_exhausted"
 		d, err = decideFailure(c, p, 0)
-		if err != nil || d.Node != NodeParked || d.Run != "suspended" || d.RetryCount != 0 {
+		if err != nil || d.WorkUnit != WorkParked || d.Run != "suspended" || d.RetryCount != 0 {
 			t.Fatal(d, err)
 		}
 	}

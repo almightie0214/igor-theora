@@ -41,7 +41,7 @@ type sessionObservation struct {
 	LastError      string
 	LastRun        string
 	AdmissionError string
-	lastErrorNode  flow.NodeID
+	lastErrorNode  flow.WorkID
 }
 type developmentSession struct {
 	rt          *bridgeRuntime
@@ -75,8 +75,8 @@ func (s *developmentSession) record(reason string, result *sessionResult, err er
 		s.observation.LastRun = result.Request.RunID
 		if result.Err != nil {
 			s.observation.LastError = result.Err.Error()
-			s.observation.lastErrorNode = result.Request.Node
-		} else if result.Request.Node == s.observation.lastErrorNode {
+			s.observation.lastErrorNode = result.Request.WorkUnit
+		} else if result.Request.WorkUnit == s.observation.lastErrorNode {
 			s.observation.LastError, s.observation.lastErrorNode = "", ""
 		}
 	}

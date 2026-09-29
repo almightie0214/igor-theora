@@ -13,7 +13,7 @@ type WorkSessionPlan struct {
 	Material ClaimMaterial
 }
 
-func (r Root) PlanWorkSession(ctx context.Context, project ProjectKey, goal GoalID, node NodeID) (out WorkSessionPlan, err error) {
+func (r Root) PlanWorkSession(ctx context.Context, project ProjectKey, goal GoalID, node WorkID) (out WorkSessionPlan, err error) {
 	if r.store == nil {
 		return out, ErrRuntimeUnavailable
 	}
@@ -39,23 +39,23 @@ func (r Root) PlanWorkSession(ctx context.Context, project ProjectKey, goal Goal
 	return out, err
 }
 
-func planWorkRequest(s DecisionSnapshot, node NodeID) (ExecutionRequest, error) {
-	if s.Nodes[node].State != NodePending {
+func planWorkRequest(s DecisionSnapshot, node WorkID) (ExecutionRequest, error) {
+	if s.Units[node].State != WorkPending {
 		return ExecutionRequest{}, sql.ErrNoRows
 	}
 	for _, task := range s.Bundle.Tasks {
-		for _, n := range task.Graph.Nodes {
+		for _, n := range task.Workflow.Units {
 			if n.ID != node {
 				continue
 			}
-			d, err := incomingDecision(task.Graph, n, s.Nodes, s.Bundle.Project)
+			d, err := incomingDecision(task.Workflow, n, s.Units, s.Bundle.Project)
 			if err != nil {
 				return ExecutionRequest{}, err
 			}
 			if len(d.Reasons) != 0 || len(d.Inputs) != len(n.Inputs) {
 				return ExecutionRequest{}, sql.ErrNoRows
 			}
-			return ExecutionRequest{Project: s.Bundle.Project, Goal: s.Bundle.ID, Task: task.ID, Node: node, TaskGraph: s.Bundle.Graph, ExecutionGraph: task.Graph.Revision, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy}, nil
+			return ExecutionRequest{Project: s.Bundle.Project, Goal: s.Bundle.ID, Task: task.ID, WorkUnit: node, TaskGraph: s.Bundle.Graph, WorkflowRun: task.Workflow.WorkflowRun, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy}, nil
 		}
 	}
 	return ExecutionRequest{}, ErrNotFound

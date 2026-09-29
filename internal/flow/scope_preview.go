@@ -7,11 +7,11 @@ import (
 
 // ScopePreviewRequest is a draft, not a command or admission token. Resources
 // follow Claim's trusted-adapter contract; nil means a resource-free executor.
-// An explicit map must cover every included dependency-ready Node's Goal/Node.
+// An explicit map must cover every included dependency-ready WorkUnit's Goal/WorkUnit.
 type ScopePreviewRequest struct {
 	Project   ProjectKey
 	Selection ExecutionScopeSelection
-	Resources map[GoalID]map[NodeID]ExecutionResources
+	Resources map[GoalID]map[WorkID]ExecutionResources
 }
 
 type ScopeGraphRevision struct {
@@ -28,21 +28,21 @@ type ScopeChange struct {
 
 type ScopePreviewNode struct {
 	Ref             ScopeTaskRef
-	Node            NodeID
-	State           NodeState
+	WorkUnit        WorkID
+	State           WorkState
 	Reasons         []DecisionReason
-	Evidence        NodeRuntimeEvidence
+	Evidence        WorkRuntimeEvidence
 	DependencyReady bool
 }
 
 type ScopeExistingRun struct {
-	Ref       ScopeTaskRef
-	Graph     GraphRevision
-	Node      NodeID
-	Run       string
-	State     string
-	SlotState string
-	Included  bool
+	Ref         ScopeTaskRef
+	WorkflowRun string
+	WorkUnit    WorkID
+	Run         string
+	State       string
+	SlotState   string
+	Included    bool
 }
 
 type ScopeParallelPair struct{ Left, Right ScopeTaskRef }
@@ -56,7 +56,7 @@ type ExecutionScopePreview struct {
 	CandidateDigest [32]byte
 	Change          ScopeChange
 	ExistingRuns    []ScopeExistingRun
-	Nodes           []ScopePreviewNode
+	Units           []ScopePreviewNode
 	Parallel        []ScopeParallelPair
 	ClaimCandidates []ScopePreviewNode
 	Observation     DecisionObservation
@@ -168,10 +168,10 @@ func scopeParallelPairs(members map[ScopeTaskRef]bool, index map[ScopeTaskRef]sc
 // Definitions, durable recovery evidence, accepted inputs and Run identities remain
 // semantic fences. JSON string-key maps have
 // deterministic encoding; all set-like slices are canonicalized before hashing.
-func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resources map[GoalID]map[NodeID]ExecutionResources) [32]byte {
+func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resources map[GoalID]map[WorkID]ExecutionResources) [32]byte {
 	type semanticNode struct {
-		Node       NodeID
-		Snapshot   NodeSnapshot
+		WorkUnit   WorkID
+		Snapshot   WorkSnapshot
 		Reasons    []DecisionReason
 		RetryCount int
 		RetryDelay int64
@@ -180,17 +180,17 @@ func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resourc
 	}
 	type semanticGoal struct {
 		Bundle GoalBundle
-		Nodes  []semanticNode
+		Units  []semanticNode
 	}
 	var goals []semanticGoal
 	for _, g := range s.Goals {
 		goal := semanticGoal{Bundle: canonicalBundle(g.Snapshot.Bundle)}
-		for id, n := range g.Snapshot.Nodes {
+		for id, n := range g.Snapshot.Units {
 			n.RetryNotBefore = 0
-			e := g.Nodes[id]
-			goal.Nodes = append(goal.Nodes, semanticNode{id, n, sortValues(e.Reasons), e.RetryCount, int64(e.RetryDelay), e.LatestRun, e.RunState})
+			e := g.Units[id]
+			goal.Units = append(goal.Units, semanticNode{id, n, sortValues(e.Reasons), e.RetryCount, int64(e.RetryDelay), e.LatestRun, e.RunState})
 		}
-		sort.Slice(goal.Nodes, func(i, j int) bool { return goal.Nodes[i].Node < goal.Nodes[j].Node })
+		sort.Slice(goal.Units, func(i, j int) bool { return goal.Units[i].WorkUnit < goal.Units[j].WorkUnit })
 		goals = append(goals, goal)
 	}
 	sort.Slice(goals, func(i, j int) bool { return goals[i].Bundle.ID < goals[j].Bundle.ID })
@@ -208,6 +208,6 @@ func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resourc
 		Goals     []semanticGoal
 		Graphs    []ScopeGraphRevision
 		Runs      []ScopeExistingRun
-		Resources map[GoalID]map[NodeID]ExecutionResources
+		Resources map[GoalID]map[WorkID]ExecutionResources
 	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(s.Graphs), sortValues(runs), resources}))
 }

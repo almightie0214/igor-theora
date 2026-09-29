@@ -44,7 +44,7 @@ func TestProjectFinalizationProductionReceiptTakeover(t *testing.T) {
 	allocation := filepath.Dir(command.Worktree.Path)
 	paths := []string{
 		filepath.Join(allocation, "receipt.json"),
-		filepath.Join(allocation, fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(command.Submission.NodeRun)))),
+		filepath.Join(allocation, fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(command.Submission.WorkExecution)))),
 		filepath.Join(allocation, fmt.Sprintf("implementation-capture-%x", sha256.Sum256([]byte(source.Request.RunID)))),
 	}
 	files := productGitOwnerFiles(t, paths...)
@@ -191,10 +191,10 @@ func assertProductStoppedGitAccounting(t *testing.T, f *sessionFixture, q flow.E
 	var runs, artifacts, newClaims, acceptances int
 	err := f.server.runtime.database.QueryRow(`SELECT
 (SELECT claim FROM flow_execution_operations WHERE run_id=? AND operation_id='finalize'),
-(SELECT count(*) FROM flow_runs WHERE project=? AND node_id=?),
+(SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
 (SELECT count(*) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')>?),
-(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.Node, q.RunID, q.RunID, q.Epoch, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
+(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.WorkUnit, q.RunID, q.RunID, q.Epoch, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
 	if err != nil || !bytes.Equal(claim, originalClaim) || runs != 1 || artifacts != 1 || newClaims != 0 || acceptances != 1 || productStageRun(t, f, flow.DevelopmentFinalize) != q.RunID {
 		t.Fatal("stopped owner result replayed finalization, replaced its producer or duplicated acceptance", runs, artifacts, newClaims, acceptances, err)
 	}
@@ -233,8 +233,8 @@ func installProductGitTakeoverFault(t *testing.T, f *sessionFixture, operation s
 		fmt.Sprintf(`CREATE TRIGGER git_takeover_settlement_fault BEFORE UPDATE OF state ON flow_execution_operations
 WHEN OLD.operation_id='%s' AND NEW.state='settled'
 BEGIN SELECT RAISE(ABORT,'git takeover fault after owner receipt'); END`, operation),
-		fmt.Sprintf(`CREATE TRIGGER git_takeover_result_fault BEFORE UPDATE OF result ON flow_runs
-WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.operation_id='%s' AND o.state!='settled')
+		fmt.Sprintf(`CREATE TRIGGER git_takeover_result_fault BEFORE INSERT ON flow_work_results
+WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.operation_id='%s' AND o.state!='settled')
 BEGIN SELECT RAISE(ABORT,'git takeover fault before Flow result'); END`, operation),
 	} {
 		if _, err := f.server.runtime.database.Exec(fault); err != nil {
@@ -310,8 +310,8 @@ func productGitTakeoverProgress(t *testing.T, f *sessionFixture, previous string
 	}
 	progress, err := json.Marshal(struct {
 		Tasks map[flow.TaskID]flow.TaskState
-		Nodes map[flow.NodeID]flow.NodeRuntimeEvidence
-	}{state.Tasks, state.Nodes})
+		Units map[flow.WorkID]flow.WorkRuntimeEvidence
+	}{state.Tasks, state.Units})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func productFinalizationRecoveryReceipt(t *testing.T, f *sessionFixture, source 
 	if err := developmentInput(source.Material, "submission", &submission); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), submission.Project, submission.NodeRun)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), submission.Project, submission.WorkExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func productFinalizationRecoveryReceipt(t *testing.T, f *sessionFixture, source 
 		t.Fatal(err)
 	}
 	q := source.Request
-	command := studio.ImplementationRecoveryCommand{Worktree: workspace, Submission: submission, Finalization: studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}}
+	command := studio.ImplementationRecoveryCommand{Worktree: workspace, Submission: submission, Finalization: studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}}
 	observed, err := f.server.runtime.agents.store.ObserveImplementationRecovery(t.Context(), command)
 	if err != nil || !observed.EffectsSettled || observed.Finalization == nil {
 		t.Fatal("original implementation owner receipt is not complete", observed, err)
@@ -447,8 +447,8 @@ func assertProductGitTakeover(t *testing.T, f *sessionFixture, source flow.Execu
 	receiptEvent, claimEvent := assertProductGitClaimOrder(t, f, q.RunID, after.CurrentEpoch)
 	var runs, artifacts int
 	err = f.server.runtime.database.QueryRow(`SELECT
-(SELECT count(*) FROM flow_runs WHERE project=? AND node_id=?),
-(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?)`, q.Project, q.Node, q.RunID).Scan(&runs, &artifacts)
+(SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),
+(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?)`, q.Project, q.WorkUnit, q.RunID).Scan(&runs, &artifacts)
 	if err != nil || runs != 1 || artifacts != 1 {
 		t.Fatal("Git takeover duplicated a Run or accepted Artifact", runs, artifacts, err)
 	}

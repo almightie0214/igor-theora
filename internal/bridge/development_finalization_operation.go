@@ -10,7 +10,7 @@ import (
 )
 
 func (a *agentRuntime) finalizationWorkspace(ctx context.Context, submission studio.ImplementationSubmission, repository string) (studio.WorktreeReceipt, error) {
-	m, err := a.store.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
+	m, err := a.store.WorkExecutionManifest(ctx, submission.Project, submission.WorkExecution)
 	if err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
@@ -21,7 +21,7 @@ func (a *agentRuntime) finalizationWorkspace(ctx context.Context, submission stu
 	if err != nil {
 		return w, err
 	}
-	if w.GitRepository != repository || w.Owner != submission.WorkspaceOwner || w.Origin.Node != submission.WorkspaceNode || w.Origin.RunID != submission.WorkspaceNodeRun || w.Origin.Epoch != submission.WorkspaceEpoch {
+	if w.GitRepository != repository || w.Owner != submission.WorkspaceOwner || w.Origin.WorkUnit != submission.WorkspaceWorkUnit || w.Origin.RunID != submission.WorkspaceExecution || w.Origin.Epoch != submission.WorkspaceEpoch {
 		return studio.WorktreeReceipt{}, studio.ErrConflict
 	}
 	return w, nil
@@ -33,14 +33,14 @@ func (a *agentRuntime) reconcileFinalizationOperation(ctx context.Context, sourc
 	if err := developmentInput(source.Material, "submission", &submission); err != nil {
 		return err
 	}
-	if q.Handoff == nil || q.Handoff.SourceRun != submission.NodeRun || q.Handoff.SubmissionDigest != source.Material.Inputs["submission"].Digest {
+	if q.Handoff == nil || q.Handoff.SourceRun != submission.WorkExecution || q.Handoff.SubmissionDigest != source.Material.Inputs["submission"].Digest {
 		return studio.ErrConflict
 	}
 	w, err := a.finalizationWorkspace(ctx, submission, source.Operation.Key)
 	if err != nil {
 		return err
 	}
-	c := studio.ImplementationRecoveryCommand{Worktree: w, Submission: submission, Finalization: studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}}
+	c := studio.ImplementationRecoveryCommand{Worktree: w, Submission: submission, Finalization: studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}}
 	observed, err := a.store.ObserveImplementationRecovery(ctx, c)
 	if err != nil {
 		return err
@@ -63,7 +63,7 @@ func (a *agentRuntime) acceptFinalizationReceipt(ctx context.Context, source flo
 	if err := developmentInput(source.Material, "submission", &submission); err != nil {
 		return err
 	}
-	finalization := studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}
 	receipt, found, err := a.store.ReplayImplementationFinalization(ctx, submission, finalization)
 	if err != nil || !found {
 		return errors.Join(studio.ErrConflict, err)

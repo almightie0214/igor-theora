@@ -18,14 +18,27 @@ func TestExecutionOperationUnknownTakeoverKeepsMutationFence(t *testing.T) {
 				}
 			}
 			r = reopenOperationRuntime(t, r)
+			approveClaimFixture(t, r, q.Project)
 			c.CommandID = "observe-unknown"
-			current := claimOperation(t, r, c)
-			assertTransferredClaim(t, q, current)
-			if _, err := r.ReadClaimMaterial(t.Context(), current); err != nil {
-				t.Fatal("observation denied", err)
+			blocked, err := r.Claim(t.Context(), c)
+			if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
+				t.Fatal("unknown native owner was redispatched", blocked, err)
 			}
-			if err := r.ValidateExecutionOperationAvailable(t.Context(), current, "repo"); !errors.Is(err, ErrOperationProtected) {
-				t.Fatal("live or unconfirmed writer lost fence", err)
+			source := readOperationSource(t, r, q, "process-original")
+			if source.Request.RunID != q.RunID || source.Request.ClaimToken != q.ClaimToken || source.Operation.State != state {
+				t.Fatal("original native owner or uncertainty was rewritten", source)
+			}
+			if err = r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
+				t.Fatal("original owner reconciliation was blocked", err)
+			}
+			independent := c
+			independent.CommandID = "independent-native-sibling"
+			resource := independent.Resources["n-b"]
+			resource.OperationKeys = []string{"independent-repository"}
+			independent.Resources["n-b"] = resource
+			other, err := r.Claim(t.Context(), independent)
+			if err != nil || other.Request == nil || other.Request.WorkUnit != "n-b" {
+				t.Fatal("exact native fence blocked independent sibling", other, err)
 			}
 		})
 	}
@@ -43,6 +56,7 @@ func TestExecutionOperationLocalReleaseRetainsRemoteFence(t *testing.T) {
 	q := claimOperation(t, r, c)
 	reserveOperation(t, r, q, "process-original", "repo")
 	r = reopenOperationRuntime(t, r)
+	approveClaimFixture(t, r, q.Project)
 	c.CommandID = "observe-cleanup"
 	current := claimOperation(t, r, c)
 	command := releaseOperationCommand(q, "process-original", "repo")

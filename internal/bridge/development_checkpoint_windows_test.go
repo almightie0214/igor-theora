@@ -49,10 +49,10 @@ func assertDevelopmentPreservedCompletion(t *testing.T, rt *bridgeRuntime, q flo
 	if err = json.Unmarshal(raw, &checkpoint); err != nil {
 		t.Fatal(err)
 	}
-	if checkpoint.Commit != preserved.Commit || checkpoint.Tree != preserved.Tree || checkpoint.Session == "" || checkpoint.LedgerRevision <= 0 || checkpoint.SourceAttempt != q.RunID {
+	if checkpoint.Commit != preserved.Commit || checkpoint.Tree != preserved.Tree || checkpoint.Session == "" || checkpoint.LedgerRevision <= 0 || checkpoint.SourceExecution != q.RunID {
 		t.Fatal("completion detached from immutable preservation/session", checkpoint, preserved)
 	}
-	m, err := rt.agents.store.NodeRunManifest(t.Context(), string(q.Project), q.RunID)
+	m, err := rt.agents.store.WorkExecutionManifest(t.Context(), string(q.Project), q.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}

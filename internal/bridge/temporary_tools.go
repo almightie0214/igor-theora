@@ -29,7 +29,7 @@ type localToolRequest struct {
 
 func (h *LocalAPI) temporaryToolRoutes(rt *bridgeRuntime) {
 	h.routes["/api/crew/tools/delegate"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localToolDelegation) (any, error) {
-		m, err := rt.agents.store.NodeRunManifest(ctx, string(c.Project), c.Run)
+		m, err := rt.agents.store.WorkExecutionManifest(ctx, string(c.Project), c.Run)
 		if err != nil {
 			return nil, err
 		}
@@ -41,7 +41,7 @@ func (h *LocalAPI) temporaryToolRoutes(rt *bridgeRuntime) {
 		return rt.root.crew.DelegateTool(ctx, caller, crew.DelegateToolCommand{Command: c.Command, Binding: b, Tool: c.Tool, Reason: c.Reason, ExpiresAt: c.ExpiresAt}, func(ctx context.Context) error { return temporaryWorkCurrent(ctx, rt.root, m) })
 	})}
 	h.routes["/api/crew/tools/request"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localToolRequest) (any, error) {
-		m, err := rt.agents.store.NodeRunManifest(ctx, string(c.Project), c.Run)
+		m, err := rt.agents.store.WorkExecutionManifest(ctx, string(c.Project), c.Run)
 		if err != nil {
 			return nil, err
 		}
@@ -52,7 +52,7 @@ func (h *LocalAPI) temporaryToolRoutes(rt *bridgeRuntime) {
 	})}
 	h.routes["/api/crew/tools/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return rt.root.crew.QueryTemporaryTools(ctx, crew.ProjectKey(c.Project), func(ctx context.Context, b crew.TemporaryBinding) error {
-			m, err := rt.agents.store.NodeRunManifest(ctx, string(b.Project), b.AgentRun)
+			m, err := rt.agents.store.WorkExecutionManifest(ctx, string(b.Project), b.AgentRun)
 			if err != nil {
 				return err
 			}
@@ -68,7 +68,7 @@ func bindTemporaryToolPort(rt *bridgeRuntime, config LocalAPIConfig) {
 	ceiling := slices.Clone(config.TemporaryTools)
 	rt.agents.store.BindTemporaryTools(studio.TemporaryToolPort{
 		Request: func(ctx context.Context, m studio.RunManifest, id, tool, reason, impact string) (studio.TemporaryToolDecision, error) {
-			if m.Admission.Origin.NodeRun == nil || m.Admission.Origin.NodeRun.Project != string(config.Project) {
+			if m.Admission.Origin.WorkExecution == nil || m.Admission.Origin.WorkExecution.Project != string(config.Project) {
 				return studio.TemporaryToolDecision{}, crew.ErrTemporaryDenied
 			}
 			return requestTemporaryTool(ctx, rt.root, m, id, tool, reason, impact, ceiling)
@@ -110,7 +110,7 @@ func requestTemporaryTool(ctx context.Context, root Root, m studio.RunManifest, 
 }
 
 func temporaryToolBinding(ctx context.Context, root Root, m studio.RunManifest) (out crew.TemporaryBinding, err error) {
-	q := m.Admission.Origin.NodeRun
+	q := m.Admission.Origin.WorkExecution
 	if q == nil || q.Material == nil {
 		return out, studio.ErrConflict
 	}
@@ -124,11 +124,11 @@ func temporaryToolBinding(ctx context.Context, root Root, m studio.RunManifest) 
 	// Full manifest identity includes paths, immutable task material, exact Role,
 	// Lane, scope approval and work assignment. Run is deliberately narrower than
 	// Task: a new Run requires a new explicit delegation, never inherited grants.
-	return crew.TemporaryBinding{Project: material.Project, Goal: q.Goal, Task: q.Task, Work: q.Node, AgentRun: q.RunID, Agent: material.Agent.ID, Role: material.Role.ID, ConfigRevision: material.ConfigRevision, ConfigDigest: material.ConfigDigest, ScopeDigest: crew.Digest(m.Digest), GoalObjective: q.Material.GoalObjective, TaskObjective: q.Material.TaskObjective}, nil
+	return crew.TemporaryBinding{Project: material.Project, Goal: q.Goal, Task: q.Task, Work: q.WorkUnit, AgentRun: q.RunID, Agent: material.Agent.ID, Role: material.Role.ID, ConfigRevision: material.ConfigRevision, ConfigDigest: material.ConfigDigest, ScopeDigest: crew.Digest(m.Digest), GoalObjective: q.Material.GoalObjective, TaskObjective: q.Material.TaskObjective}, nil
 }
 
 func temporaryWorkCurrent(ctx context.Context, root Root, m studio.RunManifest) error {
-	n := m.Admission.Origin.NodeRun
+	n := m.Admission.Origin.WorkExecution
 	if n == nil {
 		return studio.ErrConflict
 	}
@@ -136,7 +136,7 @@ func temporaryWorkCurrent(ctx context.Context, root Root, m studio.RunManifest) 
 	if err != nil {
 		return err
 	}
-	e, ok := r.Nodes[flow.NodeID(n.Node)]
+	e, ok := r.Units[flow.WorkID(n.WorkUnit)]
 	if !ok || e.LatestRun != n.RunID || (e.RunState != "running" && e.RunState != "waiting") {
 		return crew.ErrTemporaryWorkEnded
 	}

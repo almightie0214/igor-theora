@@ -22,7 +22,7 @@ type DevelopmentBinding struct {
 	Gate                 studio.StructuralGateCommand
 	GateCurrent          func(context.Context, studio.ProcessApproval) error `json:"-"`
 	SourcePaths          []string
-	Assignment           flow.NodeID
+	Assignment           flow.WorkID
 }
 
 func (a *agentRuntime) developmentMaterial(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (flow.ClaimMaterial, error) {
@@ -33,25 +33,14 @@ func (a *agentRuntime) developmentMaterial(ctx context.Context, q flow.Execution
 	if b.Development == nil || b.ExecutorKey != q.ExecutorKey {
 		return m, studio.ErrConflict
 	}
-	bundle, err := a.root.flow.QueryBundle(ctx, q.Project, q.Goal, q.TaskGraph.Revision)
-	if err != nil {
-		return m, err
+	if m.WorkUnit.ID != q.WorkUnit || m.Work.Stage != b.Development.Stage {
+		return m, flow.ErrDevelopmentContract
 	}
-	for _, task := range bundle.Tasks {
-		if task.ID != q.Task || task.Graph.Development == nil {
-			continue
-		}
-		for _, node := range task.Graph.Development.Nodes {
-			if node.ID == q.Node && !node.Retired && node.Stage == b.Development.Stage {
-				return m, nil
-			}
-		}
-	}
-	return m, flow.ErrDevelopmentContract
+	return m, nil
 }
 
 func developmentOrigin(q flow.ExecutionRequest) studio.WorktreeOrigin {
-	return studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	return studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 }
 
 func (a *agentRuntime) developmentLease(q flow.ExecutionRequest, origin studio.WorktreeOrigin) studio.WorktreeLeasePort {
@@ -138,7 +127,7 @@ func (a *agentRuntime) provenDevelopmentPreflightFailure(ctx context.Context, q 
 	if stage == flow.DevelopmentPrepare || stage == flow.DevelopmentFinalize || stage == flow.DevelopmentGate {
 		return true
 	}
-	_, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
+	_, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
 	return errors.Is(err, sql.ErrNoRows)
 }
 

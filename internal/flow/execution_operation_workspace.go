@@ -68,7 +68,7 @@ func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOper
 		if err := acceptWorkspaceOperation(ctx, tx, source, receipt, wanted); err != nil {
 			return err
 		}
-		return persistCommand(ctx, tx, q.Project, id, string(q.Node), q.RunID, digest, receipt)
+		return persistCommand(ctx, tx, q.Project, id, string(q.WorkUnit), q.RunID, digest, receipt)
 	})
 }
 

@@ -212,7 +212,15 @@ func (a *agentRuntime) executeCommand(ctx context.Context, q flow.ExecutionReque
 	return command, executeErr
 }
 
-func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, error) {
+func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (manifest studio.RunManifest, err error) {
+	defer func() {
+		if err == nil {
+			err = a.bindAdmittedWorkContext(ctx, q, manifest)
+			if err != nil {
+				manifest = studio.RunManifest{}
+			}
+		}
+	}()
 	claimMaterial, err := a.root.flow.ReadClaimMaterial(ctx, q)
 	if err != nil {
 		return studio.RunManifest{}, err
@@ -241,7 +249,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 
 // A resumed work session is authenticated above from retained owner evidence.
 // Fresh admission instead requires the current binding, budget and Crew snapshot.
-func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest) (studio.RunManifest, error) {
+func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.WorkExecutionRequest) (studio.RunManifest, error) {
 	if b.ExecutorKey != q.ExecutorKey || b.Crew.Project != crew.ProjectKey(q.Project) {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
@@ -272,12 +280,12 @@ func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, 
 	return a.admitOrigin(ctx, q, b, request, captured, material)
 }
 
-func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest, captured studio.CrewMaterial, material crew.SnapshotMaterial) (studio.RunManifest, error) {
+func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.WorkExecutionRequest, captured studio.CrewMaterial, material crew.SnapshotMaterial) (studio.RunManifest, error) {
 	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return a.admitFix(ctx, q, b, request, captured)
 	}
 	if binding := b.ImplementationPrevious; binding != nil {
-		return a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: binding.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: binding.Admission.ContextView, Budget: b.Budget})
+		return a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: binding.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginWorkExecution, WorkExecution: &request}, Crew: captured, Execution: b.Execution, ContextView: binding.Admission.ContextView, Budget: b.Budget})
 	}
 	room, err := a.store.CreateRoom(ctx, string(q.Project), "flow-room-"+string(q.Goal))
 	if err != nil {
@@ -287,7 +295,7 @@ func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest,
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	command := studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: b.ContextView, Budget: b.Budget}
+	command := studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginWorkExecution, WorkExecution: &request}, Crew: captured, Execution: b.Execution, ContextView: b.ContextView, Budget: b.Budget}
 	if request.FreshRecovery != nil {
 		return a.store.AdmitFreshWork(ctx, command)
 	}

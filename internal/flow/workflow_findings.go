@@ -43,7 +43,7 @@ func registerWorkflowFindings(ctx context.Context, tx *sql.Tx, q ExecutionReques
 	if err != nil {
 		return err
 	}
-	binding, _ := developmentBinding(g, q.Node)
+	binding, _ := developmentBinding(g, q.WorkUnit)
 	if binding.Stage != DevelopmentFix {
 		return nil
 	}
@@ -51,7 +51,8 @@ func registerWorkflowFindings(ctx context.Context, tx *sql.Tx, q ExecutionReques
 	if err != nil || assignment == nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_units VALUES(?,?,?,?,?,?,?) ON CONFLICT(project,workflow_id,id) DO NOTHING`, q.Project, q.WorkflowRun, "findings:"+q.WorkUnit, q.WorkUnit, q.Node, "findings resolved", q.SessionPurpose)
+	u := WorkUnit{ID: WorkID("findings:" + string(q.WorkUnit)), WorkflowRun: q.WorkflowRun, Parent: q.WorkUnit, Meaning: "findings resolved", SessionPurpose: q.SessionPurpose, ContextKey: q.ContextKey}
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_units VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project,workflow_id,id) DO NOTHING`, q.Project, q.WorkflowRun, u.ID, u.Parent, u.Meaning, u.SessionPurpose, canonicalJSON(u), []byte("[]"))
 	return err
 }
 

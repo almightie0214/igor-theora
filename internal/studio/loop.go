@@ -6,7 +6,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
-// LoopCommand is trusted NodeRun composition input. Context is rebuilt from the
+// LoopCommand is trusted WorkExecution composition input. Context is rebuilt from the
 // immutable manifest; callers cannot replace Role authority or provider routes.
 type LoopCommand struct {
 	AllocationPort      *TokenAllocationPort `json:"-"`

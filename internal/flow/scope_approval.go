@@ -18,7 +18,7 @@ type ApproveExecutionScopeCommand struct {
 	Project               ProjectKey
 	CommandID             string
 	Selection             ExecutionScopeSelection
-	Resources             map[GoalID]map[NodeID]ExecutionResources
+	Resources             map[GoalID]map[WorkID]ExecutionResources
 	ExpectedScopeRevision uint64
 	ExpectedGraphs        []ScopeGraphRevision
 	PreviewDigest         [32]byte
@@ -48,7 +48,7 @@ func (r Root) ApproveExecutionScope(ctx context.Context, c ApproveExecutionScope
 
 // The resource resolver is explicit so replay tests can detect any filesystem
 // access without relying on platform-specific unavailable share timeouts.
-func (r Root) approveExecutionScope(ctx context.Context, c ApproveExecutionScopeCommand, normalize func(map[GoalID]map[NodeID]ExecutionResources) (map[GoalID]map[NodeID]ExecutionResources, error)) (ExecutionScopeReceipt, error) {
+func (r Root) approveExecutionScope(ctx context.Context, c ApproveExecutionScopeCommand, normalize func(map[GoalID]map[WorkID]ExecutionResources) (map[GoalID]map[WorkID]ExecutionResources, error)) (ExecutionScopeReceipt, error) {
 	var out ExecutionScopeReceipt
 	if err := validateScopeApprovalEncoding(c); err != nil {
 		return out, err
@@ -116,7 +116,7 @@ func validateScopeApprovalEncoding(c ApproveExecutionScopeCommand) error {
 		for node, resource := range nodes {
 			value := struct {
 				Goal     GoalID
-				Node     NodeID
+				WorkUnit WorkID
 				Resource ExecutionResources
 			}{goal, node, resource}
 			if err := validateUTF8Value(reflect.ValueOf(value), "scope.resources"); err != nil {

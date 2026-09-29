@@ -119,8 +119,8 @@ func newWorkspaceCancelFixture(t *testing.T) *workspaceCancelFixture {
 	t.Cleanup(func() { f.api.Close(); _ = f.rt.Close() })
 	// Execute the real intake producer, rather than inventing accepted inputs.
 	q := developmentClaim(t, rt, "workspace-cancel-intake", nil)
-	if q.Node != c.InputNode {
-		t.Fatal("unexpected intake claim", q.Node)
+	if q.WorkUnit != c.InputNode {
+		t.Fatal("unexpected intake claim", q.WorkUnit)
 	}
 	command, err := f.session.executeSessionInput(t.Context(), q, c)
 	if err == nil {
@@ -172,7 +172,7 @@ func (f *workspaceCancelFixture) reopen(t *testing.T) {
 
 func (f *workspaceCancelFixture) claim(id string) flow.ClaimCommand {
 	return flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: id, ReplayClass: flow.ReplayUnknown,
-		Resources: map[flow.NodeID]flow.ExecutionResources{"implement": sessionResources(f.binding)}}
+		Resources: map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(f.binding)}}
 }
 
 func (f *workspaceCancelFixture) processBinding(t *testing.T, cancel context.CancelFunc) AgentBinding {
@@ -183,7 +183,7 @@ func (f *workspaceCancelFixture) processBinding(t *testing.T, cancel context.Can
 		if err != nil {
 			return scope, nil, err
 		}
-		source := f.source(t, state.Nodes["implement"].LatestRun)
+		source := f.source(t, state.Units["implement"].LatestRun)
 		if source.RunState != "running" || source.Operation.State != "settled" {
 			t.Fatal("callback did not follow actual completed workspace operation", source.RunState, source.Operation)
 		}
@@ -191,7 +191,7 @@ func (f *workspaceCancelFixture) processBinding(t *testing.T, cancel context.Can
 		if err != nil || actual != w {
 			t.Fatal("callback preceded actual workspace receipt", err)
 		}
-		if _, err = f.rt.agents.store.NodeRunManifest(ctx, "project", source.Request.RunID); !errors.Is(err, sql.ErrNoRows) {
+		if _, err = f.rt.agents.store.WorkExecutionManifest(ctx, "project", source.Request.RunID); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatal("model admitted before cancellation seam", err)
 		}
 		// Use unchanged production process delegation, current Crew and Flow scope
@@ -251,7 +251,7 @@ func (f *workspaceCancelFixture) assertOriginal(t *testing.T, original flow.Exec
 		!reflect.DeepEqual(after.Request, original.Request) || !reflect.DeepEqual(after.Result, original.Result) || after.ResultDigest != original.ResultDigest {
 		t.Fatal("recovery rewrote the original canceled Run/result/claim")
 	}
-	if _, err := f.rt.agents.store.NodeRunManifest(t.Context(), "project", original.Request.RunID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := f.rt.agents.store.WorkExecutionManifest(t.Context(), "project", original.Request.RunID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("canceled Run acquired a model admission", err)
 	}
 }
@@ -260,8 +260,8 @@ func (f *workspaceCancelFixture) assertStopped(t *testing.T, original flow.Execu
 	t.Helper()
 	f.assertOriginal(t, original)
 	state, err := f.rt.root.flow.QueryRuntime(t.Context(), "project", "goal")
-	if err != nil || state.Snapshot.Nodes["implement"].State != flow.NodeParked || state.Nodes["implement"].LatestRun != original.Request.RunID || state.Nodes["implement"].SlotState != "quarantined" {
-		t.Fatalf("canceled Node lost its parked protection: %+v err=%v", state.Nodes["implement"], err)
+	if err != nil || state.Snapshot.Units["implement"].State != flow.WorkParked || state.Units["implement"].LatestRun != original.Request.RunID || state.Units["implement"].SlotState != "quarantined" {
+		t.Fatalf("canceled WorkUnit lost its parked protection: %+v err=%v", state.Units["implement"], err)
 	}
 	var starts int
 	if err := f.rt.database.QueryRow(`SELECT count(*) FROM flow_events WHERE project='project' AND json_extract(evidence,'$.Kind')='execution_start' AND EXISTS(SELECT 1 FROM json_each(evidence,'$.Sources') source WHERE json_extract(source.value,'$.Run')=?)`, original.Request.RunID).Scan(&starts); err != nil || starts != 0 {
@@ -275,7 +275,7 @@ func (f *workspaceCancelFixture) assertStopped(t *testing.T, original flow.Execu
 		t.Fatal("plain wake/reopen changed original files, index, HEAD, intent or receipt")
 	}
 	var runs, artifacts, resources int
-	err = f.rt.database.QueryRow(`SELECT (SELECT count(*) FROM flow_runs WHERE node_id='implement'),
+	err = f.rt.database.QueryRow(`SELECT (SELECT count(*) FROM flow_execution_records WHERE work_unit='implement'),
 		(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
 		(SELECT count(*) FROM flow_execution_resources WHERE run_id=?)`, original.Request.RunID, original.Request.RunID).Scan(&runs, &artifacts, &resources)
 	if err != nil || runs != 1 || artifacts != 0 || resources != 1 {
@@ -287,7 +287,7 @@ func (f *workspaceCancelFixture) assertResumed(t *testing.T, original flow.Execu
 	t.Helper()
 	f.assertOriginal(t, original)
 	f.assertResumeLineage(t, original, workspace, result)
-	m, err := f.rt.agents.store.NodeRunManifest(t.Context(), "project", result.RunID)
+	m, err := f.rt.agents.store.WorkExecutionManifest(t.Context(), "project", result.RunID)
 	if err != nil || m.Admission.Execution.Workspace != workspace.Path || m.Admission.Execution.ApprovalID != f.approvals[1] {
 		t.Fatal("resumed model did not use authenticated original workspace", err)
 	}
@@ -305,7 +305,7 @@ func (f *workspaceCancelFixture) assertResumed(t *testing.T, original flow.Execu
 		t.Fatal("resumed submission changed pre-existing files/index/allocation evidence")
 	}
 	submission, _, _, found, err := f.rt.agents.store.ReadImplementationSubmissionResult(t.Context(), result.RunID)
-	if err != nil || !found || submission.AgentRun != m.ID || submission.WorkspaceNodeRun != workspace.Origin.RunID || submission.WorkspaceOwner != workspace.Owner {
+	if err != nil || !found || submission.AgentRun != m.ID || submission.WorkspaceExecution != workspace.Origin.RunID || submission.WorkspaceOwner != workspace.Owner {
 		t.Fatal("owner submission lost original allocation lineage", err)
 	}
 }

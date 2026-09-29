@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -15,7 +16,7 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 	b := developmentSettlementBundle()
 	downstream := validBundle().Tasks[0]
 	downstream.ID, downstream.Key = "downstream", "downstream"
-	downstream.Graph.Revision.ID = "downstream-graph"
+	downstream.Workflow.WorkflowRun = "downstream-graph"
 	b.Tasks = append(b.Tasks, downstream)
 	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	r, previous := startDevelopmentSettlement(t, b)
@@ -30,6 +31,7 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fresh-review"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
@@ -39,13 +41,22 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 		t.Fatal("Review did not consume repaired implementation")
 	}
 	c := developmentStageResult(q, DevelopmentReview, DevelopmentReviewPassed, "fresh-verdict")
-	// This is a schema-valid pass for the previous round, not malformed JSON.
-	assertReviewRejected(t, r, c)
+	// Check immutable fixed inputs before recording this execution's actual native result.
+	if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+		snapshot, _, err := loadClaimSnapshot(t.Context(), tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
+		if err != nil {
+			return err
+		}
+		return validateDevelopmentReview(t.Context(), tx, snapshot.Bundle, q, c)
+	}); err == nil {
+		t.Fatal("previous round verdict accepted")
+	}
 	var verdict ReviewVerdict
 	if err := json.Unmarshal(c.Outputs[0].Payload, &verdict); err != nil {
 		t.Fatal(err)
 	}
 	verdict.Binding = binding
+	c.Completion = &CompletionEvidence{Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{binding.Candidate.Object}}
 	setRoundPayload(t, &c, verdict)
 	bindPassingReviewFixture(t, r, &c)
 	app := developmentApplication(t, r, c)
@@ -74,6 +85,10 @@ func settleFreshReviewInputs(t *testing.T, r Root, b GoalBundle, binding ReviewB
 		q := *claim.Request
 		outcomes := []DevelopmentOutcome{DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed}
 		c := developmentStageResult(q, stage, outcomes[i], "result-"+string(stage))
+		c.Completion = &CompletionEvidence{Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{binding.Candidate.Object}}
+		if stage == DevelopmentFix {
+			bindWorkflowFixEvidence(t, r, q, &c)
+		}
 		switch stage {
 		case DevelopmentFinalize:
 			c.Outputs[0].Payload = []byte("repaired implementation")
@@ -118,6 +133,7 @@ func assertReviewedPublishIsReady(t *testing.T, r Root, b GoalBundle) {
 	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	next, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fresh-publish"})
 	if err != nil || next.Request == nil || next.Request.Integration == nil {
 		t.Fatal("review did not open reserved Publish", next, err)

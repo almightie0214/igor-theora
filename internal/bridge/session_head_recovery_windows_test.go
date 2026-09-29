@@ -30,7 +30,7 @@ func testProjectSessionRecovery(t *testing.T, lostLedger bool) {
 	}
 	before := projectRunBudget(t, f, first)
 	var checkpoints int
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE workflow_id=?`, first.Admission.Origin.NodeRun.WorkflowRun).Scan(&checkpoints); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE workflow_id=?`, first.Admission.Origin.WorkExecution.WorkflowRun).Scan(&checkpoints); err != nil {
 		t.Fatal(err)
 	}
 	removeSessionHistoryForRecovery(t, f, first, lostLedger)
@@ -61,7 +61,7 @@ func stoppedSessionRecoveryFixture(t *testing.T) (*sessionFixture, flow.GoalBund
 		}
 		return a
 	})
-	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER pause_successor BEFORE INSERT ON flow_runs WHEN NEW.ordinal>1 BEGIN SELECT RAISE(ABORT,'hold successor for explicit recovery'); END`); err != nil {
+	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER pause_successor BEFORE INSERT ON flow_executions WHEN EXISTS(SELECT 1 FROM flow_executions prior WHERE prior.project=NEW.project AND prior.workflow_id=NEW.workflow_id AND prior.work_unit=NEW.work_unit) BEGIN SELECT RAISE(ABORT,'hold successor for explicit recovery'); END`); err != nil {
 		t.Fatal(err)
 	}
 	bundle := registerBudgetTask(t, f)
@@ -85,7 +85,7 @@ func removeSessionHistoryForRecovery(t *testing.T, f *sessionFixture, first stud
 			t.Fatal(err)
 		}
 	}
-	q := first.Admission.Origin.NodeRun
+	q := first.Admission.Origin.WorkExecution
 	if _, ready, err := f.server.development.currentSessionRecovery(t.Context(), "project", flow.ExecutionTargetRun{Run: q.RunID, WorkflowRun: q.WorkflowRun}); err != nil || !ready {
 		t.Fatal("missing head discarded retained work", ready, err)
 	}
@@ -100,7 +100,7 @@ func removeSessionHistoryForRecovery(t *testing.T, f *sessionFixture, first stud
 
 func assertRecoveredSessionLineage(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, first studio.RunManifest, lostLedger bool) studio.RunManifest {
 	t.Helper()
-	q := first.Admission.Origin.NodeRun
+	q := first.Admission.Origin.WorkExecution
 	authors, _ := projectTokenManifests(t, f, bundle)
 	if len(authors) != 2 {
 		t.Fatal("missing resumed attempt", len(authors))
@@ -109,7 +109,7 @@ func assertRecoveredSessionLineage(t *testing.T, f *sessionFixture, bundle flow.
 	if next.ID == first.ID {
 		next = authors[1]
 	}
-	if next.Admission.Session != first.Admission.Session || next.Admission.Origin.NodeRun.WorkflowRun != q.WorkflowRun || next.Admission.Execution.Workspace != first.Admission.Execution.Workspace || next.Admission.Budget.PreviousRun != first.ID {
+	if next.Admission.Session != first.Admission.Session || next.Admission.Origin.WorkExecution.WorkflowRun != q.WorkflowRun || next.Admission.Execution.Workspace != first.Admission.Execution.Workspace || next.Admission.Budget.PreviousRun != first.ID {
 		t.Fatal("Session-only recovery changed work lineage", next.Admission)
 	}
 	wantReason := "session_head_restored_from_source_ledger"
@@ -139,7 +139,7 @@ func assertRebuiltSessionWire(t *testing.T, f *sessionFixture, next studio.RunMa
 
 func assertRecoveredSessionWork(t *testing.T, f *sessionFixture, first, next studio.RunManifest, marker string, before studio.BudgetSummary, checkpoints int) {
 	t.Helper()
-	q := first.Admission.Origin.NodeRun
+	q := first.Admission.Origin.WorkExecution
 	if raw, err := os.ReadFile(marker); err != nil || string(raw) != "retained code, not a fresh checkout\n" {
 		t.Fatal("preserved code lost", err)
 	}
@@ -165,7 +165,7 @@ func waitSessionRecoverySource(t *testing.T, f *sessionFixture, bundle flow.Goal
 				t.Fatal(err)
 			}
 			var settled int
-			if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_runs WHERE id=? AND state IN ('failed','suspended')`, m.Admission.Origin.NodeRun.RunID).Scan(&settled); err != nil {
+			if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE id=? AND state IN ('failed','suspended')`, m.Admission.Origin.WorkExecution.RunID).Scan(&settled); err != nil {
 				t.Fatal(err)
 			}
 			if terminal == 1 && settled == 1 {

@@ -41,11 +41,11 @@ func reviewerFixtureSource(t *testing.T, source string) (*Store, ReviewerCommand
 	if _, err = s.Append(context.Background(), AppendCommand{Lane: admission.Lane, Command: "shared", Visibility: Shared, Body: "self-report"}); err != nil {
 		t.Fatal(err)
 	}
-	admission.Origin.NodeRun.Task = gate.Workspace.Origin.Task
-	admission.Origin.NodeRun.Checkpoint = []byte("resolver-private")
-	admission.Origin.NodeRun.Material.TaskObjective = "implementer-rationale"
-	admission.Origin.NodeRun.Material.Node = json.RawMessage(`{"ID":"n","private":"implementer-private"}`)
-	return s, ReviewerCommand{Request: *admission.Origin.NodeRun, Crew: admission.Crew, Budget: admission.Budget,
+	admission.Origin.WorkExecution.Task = gate.Workspace.Origin.Task
+	admission.Origin.WorkExecution.Checkpoint = []byte("resolver-private")
+	admission.Origin.WorkExecution.Material.TaskObjective = "implementer-rationale"
+	admission.Origin.WorkExecution.Material.WorkUnit = json.RawMessage(`{"ID":"n","private":"implementer-private"}`)
+	return s, ReviewerCommand{Request: *admission.Origin.WorkExecution, Crew: admission.Crew, Budget: admission.Budget,
 		Repository: gate.Workspace.GitRepository, Candidate: gate.Candidate, Gate: ref,
 		Specification: "review task", Acceptance: "preserve source", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)}
 }
@@ -58,6 +58,11 @@ func TestReviewerPacketIsolationAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertReviewerPacket(t, c, m.Admission.Review)
+	frozen, _ := json.Marshal(m.Admission.Origin.WorkExecution)
+	requested, _ := json.Marshal(c.Request)
+	if string(frozen) != string(requested) {
+		t.Fatal("review projection changed frozen owner evidence")
+	}
 	oldRoom, _ := s.CreateRoom(ctx, "p", "room")
 	if m.Admission.Lane.Room == oldRoom {
 		t.Fatal("review reused implementer Room")

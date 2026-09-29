@@ -59,7 +59,7 @@ func assertFinalizationMetadataResult(t *testing.T, f finalizationMetadataFixtur
 	if err != nil || source.Operation.State != "settled" || source.Operation.Key != f.workspace.GitRepository || !reflect.DeepEqual(source.Request, f.request) {
 		t.Fatal("actual finalizer did not retain its exact operation claim", source, err)
 	}
-	finalization := studio.ImplementationFinalization{Node: string(f.request.Node), RunID: f.request.RunID, Epoch: f.request.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(f.request.WorkUnit), RunID: f.request.RunID, Epoch: f.request.Epoch}
 	receipt, found, err := f.rt.agents.store.ReplayImplementationFinalization(ctx, f.submission, finalization)
 	if err != nil || !found {
 		t.Fatal("actual finalizer receipt missing", found, err)
@@ -74,7 +74,7 @@ func assertFinalizationMetadataCapture(t *testing.T, f finalizationMetadataFixtu
 	if err != nil || !commit.EffectsSettled || commit.Commit == "" || commit.Commit == f.submission.SourceHead {
 		t.Fatal("actual finalizer did not complete its native commit", commit, err)
 	}
-	finalization := studio.ImplementationFinalization{Node: string(f.request.Node), RunID: f.request.RunID, Epoch: f.request.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(f.request.WorkUnit), RunID: f.request.RunID, Epoch: f.request.Epoch}
 	capture := studio.ImplementationCommand{Worktree: f.workspace, Commit: commit.Commit, SourceAgentRun: f.submission.AgentRun, Finalization: finalization}
 	observed, err := studio.ObserveImplementationCapture(ctx, capture)
 	if err != nil || !observed.EffectsSettled || observed.Reference != ref {

@@ -56,7 +56,7 @@ func CompleteDevelopmentSubmissionResult(base SettleCommand, q ExecutionRequest,
 	return completeDevelopmentResult(base, q, stage, DevelopmentSubmitted, value)
 }
 
-func CompleteDevelopmentFinalizationResult(base SettleCommand, q ExecutionRequest, node Node, evidence DevelopmentFinalizationEvidence) (SettleCommand, error) {
+func CompleteDevelopmentFinalizationResult(base SettleCommand, q ExecutionRequest, node WorkUnit, evidence DevelopmentFinalizationEvidence) (SettleCommand, error) {
 	if blank(evidence.Implementation.Object) || evidence.Implementation.Digest == [32]byte{} {
 		return base, ErrInvalidResult
 	}
@@ -210,19 +210,19 @@ func completeDevelopmentResult(base SettleCommand, q ExecutionRequest, stage Dev
 
 // DevelopmentWorkflowApplication binds a pure workflow plan to the current
 // graph's immutable Artifact producers. It performs no lifecycle write.
-func DevelopmentWorkflowApplication(g ExecutionGraph, source NodeID, plan DevelopmentExpansionPlan, assignment NodeID) (DevelopmentExpansionApplication, error) {
+func DevelopmentWorkflowApplication(g WorkflowSpecification, source WorkID, plan DevelopmentExpansionPlan, assignment WorkID) (DevelopmentExpansionApplication, error) {
 	application := DevelopmentExpansionApplication{Plan: plan}
 	if source != plan.Source {
 		return application, ErrDevelopmentExpansion
 	}
-	producers := map[string]NodeID{"assignment": assignment}
+	producers := map[string]WorkID{"assignment": assignment}
 	if plan.Triage != "" {
 		producers["assignment"] = plan.Triage
 	}
 	for _, name := range []string{"specification", "target", "implementation"} {
-		producers[name] = developmentArtifactProducer(g, source, name, map[NodeID]bool{})
+		producers[name] = developmentArtifactProducer(g, source, name, map[WorkID]bool{})
 	}
-	for _, node := range plan.AddNodes {
+	for _, node := range plan.AddUnits {
 		contract, err := DevelopmentContract(node.Stage)
 		if err != nil {
 			return application, err
@@ -232,7 +232,7 @@ func DevelopmentWorkflowApplication(g ExecutionGraph, source NodeID, plan Develo
 			if from == "" {
 				return application, ErrDevelopmentExpansion
 			}
-			application.Bindings = append(application.Bindings, Edge{From: from, To: node.ID, Kind: Consumes, Input: input.Name, Output: input.Name})
+			application.Bindings = append(application.Bindings, WorkDependency{From: from, To: node.ID, Kind: Consumes, Input: input.Name, Output: input.Name})
 		}
 		for _, output := range contract.Outputs {
 			producers[output.Name] = node.ID
@@ -241,17 +241,17 @@ func DevelopmentWorkflowApplication(g ExecutionGraph, source NodeID, plan Develo
 	return application, nil
 }
 
-func developmentArtifactProducer(g ExecutionGraph, node NodeID, input string, seen map[NodeID]bool) NodeID {
+func developmentArtifactProducer(g WorkflowSpecification, node WorkID, input string, seen map[WorkID]bool) WorkID {
 	if seen[node] {
 		return ""
 	}
 	seen[node] = true
-	for _, edge := range g.Edges {
+	for _, edge := range g.Requirements {
 		if edge.To == node && edge.Kind == Consumes && edge.Input == input {
 			return edge.From
 		}
 	}
-	for _, edge := range g.Edges {
+	for _, edge := range g.Requirements {
 		if edge.To == node && edge.Kind == Consumes {
 			if producer := developmentArtifactProducer(g, edge.From, input, seen); producer != "" {
 				return producer

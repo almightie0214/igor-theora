@@ -11,7 +11,7 @@ import (
 func operationFixture(t *testing.T) (Root, GoalBundle, ClaimCommand) {
 	t.Helper()
 	r, b := resourceRuntime(t)
-	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "operation-a", Resources: map[NodeID]ExecutionResources{
+	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "operation-a", Resources: map[WorkID]ExecutionResources{
 		"n-a": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo"}},
 		"n-b": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo"}},
 	}}

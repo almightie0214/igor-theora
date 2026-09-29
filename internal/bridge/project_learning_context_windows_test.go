@@ -119,23 +119,22 @@ func learningTask(t *testing.T, base flow.Task, id flow.TaskID, objective string
 		t.Fatal(err)
 	}
 	task.ID, task.Key, task.Objective = id, flow.TaskKey(id), objective
-	task.Graph.Revision.ID = flow.GraphID(id + "-graph")
-	nodes := make(map[flow.NodeID]flow.NodeID, len(task.Graph.Nodes))
-	for i := range task.Graph.Nodes {
-		old := task.Graph.Nodes[i].ID
-		nodes[old] = flow.NodeID(string(id) + "-" + string(old))
-		task.Graph.Nodes[i].ID = nodes[old]
-		task.Graph.Nodes[i].Key = flow.NodeKey(string(id) + "-" + string(task.Graph.Nodes[i].Key))
+	nodes := make(map[flow.WorkID]flow.WorkID, len(task.Workflow.Units))
+	for i := range task.Workflow.Units {
+		old := task.Workflow.Units[i].ID
+		nodes[old] = flow.WorkID(string(id) + "-" + string(old))
+		task.Workflow.Units[i].ID = nodes[old]
+		task.Workflow.Units[i].Key = flow.WorkKey(string(id) + "-" + string(task.Workflow.Units[i].Key))
 	}
-	for i := range task.Graph.Edges {
-		task.Graph.Edges[i].From = nodes[task.Graph.Edges[i].From]
-		task.Graph.Edges[i].To = nodes[task.Graph.Edges[i].To]
+	for i := range task.Workflow.Requirements {
+		task.Workflow.Requirements[i].From = nodes[task.Workflow.Requirements[i].From]
+		task.Workflow.Requirements[i].To = nodes[task.Workflow.Requirements[i].To]
 	}
-	for i := range task.Graph.CompletionNodes {
-		task.Graph.CompletionNodes[i] = nodes[task.Graph.CompletionNodes[i]]
+	for i := range task.Workflow.Required {
+		task.Workflow.Required[i] = nodes[task.Workflow.Required[i]]
 	}
-	for i := range task.Graph.Development.Nodes {
-		task.Graph.Development.Nodes[i].ID = nodes[task.Graph.Development.Nodes[i].ID]
+	for i := range task.Workflow.Development.Units {
+		task.Workflow.Development.Units[i].ID = nodes[task.Workflow.Development.Units[i].ID]
 	}
 	return task
 }
@@ -158,8 +157,8 @@ func runLearningImplement(t *testing.T, rt *bridgeRuntime, binding AgentBinding,
 	binding.Crew.Agent, binding.Crew.Tools = crew.AgentID(crew.RoleImplementer), []crew.ToolID{"workspace.read", "workspace.write"}
 	binding.Development = &DevelopmentBinding{GitRepository: repository, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	request := developmentClaim(t, rt, command, developmentResources(currentDevelopmentBundle(t, rt), binding.Development.WorktreeRoot, repository, target.RepositoryRefKey))
-	if request.Task != task || fixtureDevelopmentStage(currentDevelopmentBundle(t, rt).Tasks[taskIndex(currentDevelopmentBundle(t, rt), task)].Graph, request.Node) != flow.DevelopmentImplement {
-		t.Fatalf("implement selected %s/%s, want %s/%s", request.Task, request.Node, task, flow.DevelopmentImplement)
+	if request.Task != task || fixtureDevelopmentStage(currentDevelopmentBundle(t, rt).Tasks[taskIndex(currentDevelopmentBundle(t, rt), task)].Workflow, request.WorkUnit) != flow.DevelopmentImplement {
+		t.Fatalf("implement selected %s/%s, want %s/%s", request.Task, request.WorkUnit, task, flow.DevelopmentImplement)
 	}
 	executeDevelopmentFixture(t, rt, request, binding)
 	return binding
@@ -170,11 +169,11 @@ func settleLearningInput(t *testing.T, rt *bridgeRuntime, target studio.Integrat
 	bundle := currentDevelopmentBundle(t, rt)
 	request := developmentClaim(t, rt, command, developmentResources(bundle, t.TempDir(), target.GitRepository, target.RepositoryRefKey))
 	if request.Task != task || request.ExecutorKey != "input" {
-		t.Fatalf("input selected %s/%s, want %s/input", request.Task, request.Node, task)
+		t.Fatalf("input selected %s/%s, want %s/input", request.Task, request.WorkUnit, task)
 	}
 	result := fakeResult(request)
-	var input flow.Node
-	for _, node := range bundle.Tasks[taskIndex(bundle, task)].Graph.Nodes {
+	var input flow.WorkUnit
+	for _, node := range bundle.Tasks[taskIndex(bundle, task)].Workflow.Units {
 		if node.ExecutorKey == "input" {
 			input = node
 			break
@@ -189,7 +188,7 @@ func settleLearningInput(t *testing.T, rt *bridgeRuntime, target studio.Integrat
 		result.Outputs = append(result.Outputs, flow.ArtifactOutput{Port: port.Name, Type: port.Type, Payload: raw, Digest: sha256.Sum256(raw)})
 	}
 	if _, err := rt.root.flow.Settle(t.Context(), result); err != nil {
-		t.Fatalf("settle learning input %s/%s: %v outputs=%+v", request.Task, request.Node, err, result.Outputs)
+		t.Fatalf("settle learning input %s/%s: %v outputs=%+v", request.Task, request.WorkUnit, err, result.Outputs)
 	}
 }
 

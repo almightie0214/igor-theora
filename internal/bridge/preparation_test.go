@@ -48,20 +48,20 @@ func preparationFixture(t *testing.T) (flow.ExecutionRequest, studio.CandidateCo
 	}
 	git(repo, "init", "-q")
 	base := commit(repo, "base")
-	origin := studio.WorktreeOrigin{Project: "p", Goal: "g", Task: "t", Node: "implement", RunID: "implement-run", Epoch: 1, ClaimToken: "token"}
+	origin := studio.WorktreeOrigin{Project: "p", Goal: "g", Task: "t", WorkUnit: "implement", RunID: "implement-run", Epoch: 1, ClaimToken: "token"}
 	port := studio.WorktreeLeasePort{Validate: func(context.Context, studio.WorktreeOrigin, string) error { return nil }}
 	r, err := studio.AllocateWorktree(context.Background(), studio.WorktreeCommand{Origin: origin, GitRepository: repo, Root: shortDir(), BaseCommit: base}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := commit(r.Path, "implementation")
-	ref, err := studio.CaptureImplementation(context.Background(), studio.ImplementationCommand{Worktree: r, Commit: c, SourceAgentRun: "agent-run", Finalization: studio.ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
+	ref, err := studio.CaptureImplementation(context.Background(), studio.ImplementationCommand{Worktree: r, Commit: c, SourceAgentRun: "agent-run", Finalization: studio.ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := commit(repo, "target")
-	origin.Node, origin.RunID = "prepare", "prepare-run"
-	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", Node: "prepare", RunID: "prepare-run", Epoch: 1, ClaimToken: "token", Inputs: map[string]flow.ArtifactBinding{"implementation": {ID: "source-C", Project: "p"}, "target": {ID: "source-H", Project: "p"}}}
+	origin.WorkUnit, origin.RunID = "prepare", "prepare-run"
+	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", WorkUnit: "prepare", RunID: "prepare-run", Epoch: 1, ClaimToken: "token", Inputs: map[string]flow.ArtifactBinding{"implementation": {ID: "source-C", Project: "p"}, "target": {ID: "source-H", Project: "p"}}}
 	targetRepo := shortDir()
 	git(targetRepo, "clone", "--bare", "--no-hardlinks", repo, ".")
 	target, err := studio.PinIntegrationGitTarget(context.Background(), "local-target", targetRepo, git(repo, "symbolic-ref", "HEAD"))

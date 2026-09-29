@@ -189,7 +189,7 @@ func contextTrailEvidenceFixture(name string, start, end int) HandoffEvidenceBin
 
 func contextTrailHandoffFixture(included, omitted HandoffEvidenceBinding) *ReviewerHandoff {
 	handoff := ReviewerHandoff{
-		SourceAgentRun: "source-run", SourceNodeRun: "source-node", SubmissionDigest: sha256.Sum256([]byte("submission")),
+		SourceAgentRun: "source-run", SourceExecution: "source-node", SubmissionDigest: sha256.Sum256([]byte("submission")),
 		Candidate: "candidate", Head: "head", Commit: "commit", Tree: "tree", Summary: "bounded summary",
 		Claims:     []ReviewerHandoffClaim{{Claim: "focused check passed", Evidence: []HandoffEvidenceBinding{included}}},
 		Unverified: []string{"live behavior"}, SourceProjectionDigest: sha256.Sum256([]byte("source-projection")),

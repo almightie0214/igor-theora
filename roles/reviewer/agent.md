@@ -36,7 +36,7 @@ Work Trail은 bounded non-authoritative projection이며 같은 제출의 claim�
 함께 유지한다. exact candidate는 `workspace.read`, Project-readable evidence는 공통 `source.read`로
 독립적으로 읽고 claim 밖도 검토한다. Studio가 high-water/low-water Paging, generation, CAS와
 no-progress를 집행한다. Reviewer는 context를 줄이려고 근거·미결 질문을 삭제하거나 committed
-dispatch를 재구성하지 않는다. live Room dispatch는 #10/C3이며 현재 NodeRun fixture를 live 증거로
+dispatch를 재구성하지 않는다. live Room dispatch는 #10/C3이며 현재 업무 execution fixture를 live 증거로
 표시하지 않는다.
 
 ## 판단과 근거

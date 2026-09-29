@@ -17,16 +17,19 @@ CREATE TABLE IF NOT EXISTS studio_budget_approvals(project TEXT NOT NULL, refere
 
 // Scope is derived from the authenticated immutable Flow origin, never from
 // the optional PreviousRun hint, Lane, account, attempt or executor identity.
-// A Fix or fresh recovery inherits the validated predecessor account across Nodes.
+// A Fix or fresh recovery inherits the validated predecessor account across work units.
 func budgetIdentity(a AdmissionSnapshot) string {
+	if a.Accounting != nil {
+		return a.Accounting.BudgetIdentity
+	}
 	if a.Recovery != nil {
 		return a.Recovery.BudgetIdentity
 	}
 	if a.Fix != nil {
 		return a.Fix.BudgetIdentity
 	}
-	r := a.Origin.NodeRun
-	raw, _ := json.Marshal([]string{r.Project, r.Goal, r.Task, r.Node})
+	r := a.Origin.WorkExecution
+	raw, _ := json.Marshal([]string{r.Project, r.Goal, r.Task, r.WorkUnit})
 	return fmt.Sprintf("budget-%x", sha256.Sum256(raw))
 }
 
@@ -50,7 +53,7 @@ func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSum
 	id := budgetIdentity(a)
 	var head AgentRunID
 	err := tx.QueryRowContext(ctx, `SELECT head,summary FROM studio_budget_accounts WHERE identity=?`, id).Scan(&head, &raw)
-	summary := BudgetSummary{Identity: id, Limits: a.Budget, RemainingWork: "execute admitted NodeRun"}
+	summary := BudgetSummary{Identity: id, Limits: a.Budget, RemainingWork: "execute admitted WorkExecution"}
 	if err == nil {
 		var prior BudgetSummary
 		if err = json.Unmarshal(raw, &prior); err != nil {
@@ -80,10 +83,10 @@ func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSum
 	summary.TokenAssessment = ""
 	summary.StartedAt = time.Now().UTC()
 	if summary.RemainingWork == "" {
-		summary.RemainingWork = "execute admitted NodeRun"
+		summary.RemainingWork = "execute admitted WorkExecution"
 	}
-	if a.Origin.NodeRun.RemainingWork != "" {
-		summary.RemainingWork = a.Origin.NodeRun.RemainingWork
+	if a.Origin.WorkExecution.RemainingWork != "" {
+		summary.RemainingWork = a.Origin.WorkExecution.RemainingWork
 	}
 	raw, _ = json.Marshal(summary)
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_budget_accounts VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET head=excluded.head,summary=excluded.summary`, id, run, raw)
@@ -98,7 +101,7 @@ func validatePriorBudgetHead(ctx context.Context, tx *sql.Tx, a AdmissionSnapsho
 	if terminalErr == nil {
 		return nil
 	}
-	binding := a.Origin.NodeRun.FreshRecovery
+	binding := a.Origin.WorkExecution.FreshRecovery
 	if a.Recovery == nil || binding == nil || a.Recovery.PreviousRun != head || a.Recovery.BindingDigest != recoveryBindingDigest(*binding) {
 		return terminalErr
 	}
@@ -139,7 +142,7 @@ func priorBudgetTerminal(ctx context.Context, tx *sql.Tx, head AgentRunID) error
 // Reusing a reference in another scope or with different limits is rejected.
 // Even a new approval never erases consumption or unresolved effects.
 func approveBudgetLimits(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, s *BudgetSummary, exists bool) error {
-	r := a.Origin.NodeRun
+	r := a.Origin.WorkExecution
 	limits := budgetLimits(a.Budget)
 	changed := string(limits) != string(budgetLimits(s.Limits))
 	if a.Recovery != nil {

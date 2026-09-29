@@ -9,10 +9,10 @@ import (
 
 func TestDevelopmentPublishRejectsConsumesOnlyTopology(t *testing.T) {
 	b := developmentSettlementBundle()
-	g := &b.Tasks[0].Graph
-	for i, e := range g.Edges {
-		if e.Kind == OnOutcome && e.From == NodeID(DevelopmentReview) && e.To == NodeID(DevelopmentPublish) {
-			g.Edges = append(g.Edges[:i], g.Edges[i+1:]...)
+	g := &b.Tasks[0].Workflow
+	for i, e := range g.Requirements {
+		if e.Kind == OnOutcome && e.From == WorkID(DevelopmentReview) && e.To == WorkID(DevelopmentPublish) {
+			g.Requirements = append(g.Requirements[:i], g.Requirements[i+1:]...)
 			break
 		}
 	} // Keep the Artifact binding.
@@ -37,32 +37,32 @@ func TestDevelopmentPublishRejectsConsumesOnlyTopology(t *testing.T) {
 
 func developmentIndirectBranchBundle(incoming bool) GoalBundle {
 	b := developmentSettlementBundle()
-	g := &b.Tasks[0].Graph
-	g.Nodes, g.Edges, g.Development.Nodes = g.Nodes[:1], nil, nil
-	stages := []DevelopmentExpansionNode{
-		{ID: NodeID(DevelopmentPrepare), Stage: DevelopmentPrepare, Round: 1, BranchID: "main"},
+	g := &b.Tasks[0].Workflow
+	g.Units, g.Requirements, g.Development.Units = g.Units[:1], nil, nil
+	stages := []DevelopmentExpansionWork{
+		{ID: WorkID(DevelopmentPrepare), Stage: DevelopmentPrepare, Round: 1, BranchID: "main"},
 		{ID: "prepare-b", Stage: DevelopmentPrepare, Round: 1, BranchID: "other"},
-		{ID: NodeID(DevelopmentReview), Stage: DevelopmentGate, Round: 1, BranchID: "main"},
+		{ID: WorkID(DevelopmentReview), Stage: DevelopmentGate, Round: 1, BranchID: "main"},
 		{ID: "review-a", Stage: DevelopmentReview, Round: 1, BranchID: "main"},
-		{ID: NodeID(DevelopmentPublish), Stage: DevelopmentPublish, Round: 1, BranchID: "main"},
+		{ID: WorkID(DevelopmentPublish), Stage: DevelopmentPublish, Round: 1, BranchID: "main"},
 		{ID: "gate-b", Stage: DevelopmentGate, Round: 1, BranchID: "other"},
 		{ID: "review-b", Stage: DevelopmentReview, Round: 1, BranchID: "other"},
 		{ID: "publish-b", Stage: DevelopmentPublish, Round: 1, BranchID: "other"},
 	}
 	for _, stage := range stages {
 		n := developmentNodeFor(*g, stage)
-		g.Nodes = append(g.Nodes, n)
-		g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: n.ID, Stage: stage.Stage, Round: 1, BranchID: stage.BranchID})
+		g.Units = append(g.Units, n)
+		g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: n.ID, Stage: stage.Stage, Round: 1, BranchID: stage.BranchID})
 		for _, port := range n.Inputs {
-			from := NodeID("seed")
+			from := WorkID("seed")
 			if port.Name == "preparation" {
-				from = NodeID(DevelopmentPrepare)
+				from = WorkID(DevelopmentPrepare)
 				if stage.BranchID == "other" {
 					from = "prepare-b"
 				}
 			}
 			if port.Name == "gate" {
-				from = NodeID(DevelopmentReview)
+				from = WorkID(DevelopmentReview)
 				if stage.BranchID == "other" {
 					from = "gate-b"
 				}
@@ -73,28 +73,28 @@ func developmentIndirectBranchBundle(incoming bool) GoalBundle {
 					from = "review-b"
 				}
 			}
-			g.Edges = append(g.Edges, Edge{From: from, To: n.ID, Kind: Consumes, Input: port.Name, Output: port.Name})
+			g.Requirements = append(g.Requirements, WorkDependency{From: from, To: n.ID, Kind: Consumes, Input: port.Name, Output: port.Name})
 		}
 	}
-	ordinary := g.Nodes[0]
+	ordinary := g.Units[0]
 	ordinary.ID, ordinary.Key, ordinary.Outputs = "ordinary", "ordinary", nil
-	g.Nodes = append(g.Nodes, ordinary)
-	g.Edges = append(g.Edges,
-		Edge{From: NodeID(DevelopmentPrepare), To: NodeID(DevelopmentReview), Kind: OnOutcome, Outcome: string(DevelopmentClean)},
-		Edge{From: "prepare-b", To: "gate-b", Kind: OnOutcome, Outcome: string(DevelopmentClean)},
-		Edge{From: "ordinary", To: "prepare-b", Kind: RequiresSuccess},
-		Edge{From: NodeID(DevelopmentReview), To: "review-a", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
-		Edge{From: "review-a", To: NodeID(DevelopmentPublish), Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
-		Edge{From: "gate-b", To: "review-b", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
-		Edge{From: "review-b", To: "publish-b", Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
-		Edge{From: "ordinary", To: "gate-b", Kind: RequiresSuccess},
+	g.Units = append(g.Units, ordinary)
+	g.Requirements = append(g.Requirements,
+		WorkDependency{From: WorkID(DevelopmentPrepare), To: WorkID(DevelopmentReview), Kind: OnOutcome, Outcome: string(DevelopmentClean)},
+		WorkDependency{From: "prepare-b", To: "gate-b", Kind: OnOutcome, Outcome: string(DevelopmentClean)},
+		WorkDependency{From: "ordinary", To: "prepare-b", Kind: RequiresSuccess},
+		WorkDependency{From: WorkID(DevelopmentReview), To: "review-a", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
+		WorkDependency{From: "review-a", To: WorkID(DevelopmentPublish), Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
+		WorkDependency{From: "gate-b", To: "review-b", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
+		WorkDependency{From: "review-b", To: "publish-b", Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
+		WorkDependency{From: "ordinary", To: "gate-b", Kind: RequiresSuccess},
 	)
 	if incoming {
-		g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentReview), To: "ordinary", Kind: RequiresSuccess}, Edge{From: "ordinary", To: "review-a", Kind: RequiresSuccess})
+		g.Requirements = append(g.Requirements, WorkDependency{From: WorkID(DevelopmentReview), To: "ordinary", Kind: RequiresSuccess}, WorkDependency{From: "ordinary", To: "review-a", Kind: RequiresSuccess})
 	} else {
-		g.Edges = append(g.Edges, Edge{From: "review-a", To: "ordinary", Kind: RequiresSuccess})
+		g.Requirements = append(g.Requirements, WorkDependency{From: "review-a", To: "ordinary", Kind: RequiresSuccess})
 	}
-	g.CompletionNodes = []NodeID{NodeID(DevelopmentPublish), "publish-b"}
+	g.Required = []WorkID{WorkID(DevelopmentPublish), "publish-b"}
 	return b
 }
 
@@ -114,11 +114,11 @@ func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
 			triage, assignment := prepareCorrectionAssignment(t, r, source)
 			a := developmentApplication(t, r, assignment)
 			before := developmentCounts(t, r)
-			ids := []NodeID{NodeID(DevelopmentReview), triage.Expansion.Triage, "review-a", "ordinary", "gate-b", "review-b", "publish-b"}
-			states := make(map[NodeID]string, len(ids))
+			ids := []WorkID{WorkID(DevelopmentReview), triage.Expansion.Triage, "review-a", "ordinary", "gate-b", "review-b", "publish-b"}
+			states := make(map[WorkID]string, len(ids))
 			for _, id := range ids {
 				var state string
-				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=?", id, triage.Expansion.NextRevision).Scan(&state); err != nil {
+				if err := r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE id=? AND workflow_id=?", id, triage.Expansion.WorkflowRun).Scan(&state); err != nil {
 					t.Fatal(err)
 				}
 				states[id] = state
@@ -130,7 +130,7 @@ func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
 			assertDevelopmentObservationDelta(t, r, assignment, before)
 			for id, want := range states {
 				var state string
-				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=?", id, triage.Expansion.NextRevision).Scan(&state); err != nil || state != want {
+				if err := r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE id=? AND workflow_id=?", id, triage.Expansion.WorkflowRun).Scan(&state); err != nil || state != want {
 					t.Errorf("%s: %s, want %s: %v", id, state, want, err)
 				}
 			}

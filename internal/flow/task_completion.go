@@ -19,7 +19,7 @@ const (
 // recovery path is a durable Flow obligation, even without a source Run.
 type TaskCompletionPath struct {
 	Ref            ScopeTaskRef
-	Graph          GraphRevision
+	WorkflowRun    string
 	IntentDigest   [32]byte
 	ScopeRevision  uint64
 	HoldGeneration uint64
@@ -33,16 +33,16 @@ type TaskCompletionPath struct {
 // TaskCompletionObservation separates the original journal decision from the
 // current execution shape. A prior active receipt never means active forever.
 type TaskCompletionObservation struct {
-	Path   TaskCompletionPath
-	Graph  GraphRevision
-	Kind   TaskCompletionKind
-	Reason string
+	Path        TaskCompletionPath
+	WorkflowRun string
+	Kind        TaskCompletionKind
+	Reason      string
 }
 
 type TaskCompletionRun struct {
 	Run              string
-	Node             NodeID
-	Graph            GraphRevision
+	WorkUnit         WorkID
+	WorkflowRun      string
 	State            string
 	ResultDigest     [32]byte
 	CheckpointDigest [32]byte
@@ -56,7 +56,7 @@ type TaskCompletionRun struct {
 type TaskCompletionLineage struct {
 	Project      ProjectKey
 	Ref          ScopeTaskRef
-	Graph        GraphRevision
+	WorkflowRun  string
 	IntentDigest [32]byte
 	Runs         []TaskCompletionRun
 }
@@ -82,7 +82,7 @@ func attachTaskCompletionPaths(ctx context.Context, tx *sql.Tx, command StartExe
 		if err != nil {
 			return err
 		}
-		path := TaskCompletionPath{Ref: ref, Graph: lineage.Graph, IntentDigest: lineage.IntentDigest, ScopeRevision: receipt.ScopeRevision, HoldGeneration: receipt.HoldGeneration, Owner: "flow"}
+		path := TaskCompletionPath{Ref: ref, WorkflowRun: lineage.WorkflowRun, IntentDigest: lineage.IntentDigest, ScopeRevision: receipt.ScopeRevision, HoldGeneration: receipt.HoldGeneration, Owner: "flow"}
 		path.Kind, path.Reason, err = observeTaskCompletion(ctx, tx, command.Target.Project, ref, snapshot, index)
 		if err != nil {
 			return err
@@ -168,7 +168,7 @@ func (r Root) QueryTaskCompletionPaths(ctx context.Context, project ProjectKey) 
 			if err != nil {
 				return err
 			}
-			out = append(out, TaskCompletionObservation{Path: path, Graph: task.task.Graph.Revision, Kind: kind, Reason: reason})
+			out = append(out, TaskCompletionObservation{Path: path, WorkflowRun: task.task.Workflow.WorkflowRun, Kind: kind, Reason: reason})
 		}
 		return nil
 	})

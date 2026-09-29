@@ -20,14 +20,14 @@ func (s *developmentSession) executeSessionInput(ctx context.Context, q flow.Exe
 		return s.rt.agents.admissionFailureCommand(q, err)
 	}
 	b, ok := config.Stages[flow.DevelopmentImplement]
-	if !ok || config.Specification == "" || len(m.Node.Inputs) != 0 || len(m.Node.Outputs) != 3 || len(m.Node.Outcomes) != 1 {
+	if !ok || config.Specification == "" || len(m.WorkUnit.Inputs) != 0 || len(m.WorkUnit.Outputs) != 3 || len(m.WorkUnit.Outcomes) != 1 {
 		return s.rt.agents.admissionFailureCommand(q, flow.ErrDevelopmentContract)
 	}
 	values := map[string]string{"specification": config.Specification, "workspace": b.Development.WorktreeRoot, "target": b.Development.IntegrationGitTarget.RepositoryRefKey}
 	types := map[string]string{"specification": "flow.development.task_specification", "workspace": "flow.development.workspace_receipt", "target": "flow.development.integration_target"}
 	c := agentResultCommand(q)
-	c.Class, c.EffectState, c.Outcome = "success", "settled", m.Node.Outcomes[0]
-	for _, p := range m.Node.Outputs {
+	c.Class, c.EffectState, c.Outcome = "success", "settled", m.WorkUnit.Outcomes[0]
+	for _, p := range m.WorkUnit.Outputs {
 		value, ok := values[p.Name]
 		if !ok || p.Type != types[p.Name] {
 			return s.rt.agents.admissionFailureCommand(q, flow.ErrDevelopmentContract)

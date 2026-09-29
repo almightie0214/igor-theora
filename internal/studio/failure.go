@@ -47,7 +47,7 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 	if err != nil {
 		return err
 	}
-	origin := manifest.Admission.Origin.NodeRun
+	origin := manifest.Admission.Origin.WorkExecution
 	if origin == nil {
 		return ErrConflict
 	}

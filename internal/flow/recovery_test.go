@@ -19,7 +19,7 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 					t.Fatal(err)
 				}
 				b := validBundle()
-				b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: time.Second, OnExhausted: ExhaustedPark}
+				b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: time.Second, OnExhausted: ExhaustedPark}
 				if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 					t.Fatal(err)
 				}
@@ -52,10 +52,13 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 						t.Fatal(err)
 					}
 					var state string
-					if err = r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
+					if err = r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
 						t.Fatal(state, err)
 					}
 					now = now.Add(time.Minute)
+				}
+				if restart {
+					approveClaimFixture(t, r, b.Project)
 				}
 				assertRecoveredToken(t, r, q)
 				c.CommandID = "next"
@@ -88,7 +91,7 @@ func assertRecoveredToken(t *testing.T, r Root, q ExecutionRequest) {
 		t.Fatal(events, again, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
 		t.Fatal(state, err)
 	}
 	if _, err = r.Settle(ctx, successResult(q)); !errors.Is(err, ErrStaleRun) {
@@ -101,7 +104,7 @@ func assertRecoveredToken(t *testing.T, r Root, q ExecutionRequest) {
 
 func assertRecoveryAdmission(t *testing.T, r Root, q ExecutionRequest, replay ReplayClass, next ClaimReceipt) {
 	t.Helper()
-	if next.Request == nil || next.Request.RunID != q.RunID || next.Request.Ordinal != q.Ordinal || next.Request.ClaimToken == q.ClaimToken || !next.Request.ResumeExisting {
+	if next.Request == nil || next.Request.RunID != q.RunID || next.Request.ClaimToken == q.ClaimToken || !next.Request.ResumeExisting {
 		t.Fatal("identity not preserved", next)
 	}
 	if _, err := r.ResumeParked(context.Background(), ResumeParkedCommand{Project: q.Project, CommandID: "resume", ExpectedRun: q.RunID}); !errors.Is(err, ErrResumeDenied) {

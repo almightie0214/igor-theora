@@ -11,40 +11,35 @@ import (
 
 // Translate only the fields Studio consumes. Flow-owned resource reservations
 // and integration authority intentionally remain outside this projection.
-func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (studio.NodeRunRequest, error) {
+func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (studio.WorkExecutionRequest, error) {
 	taskGraph, err := studioClaimJSON("task graph", q.TaskGraph)
 	if err != nil {
-		return studio.NodeRunRequest{}, err
-	}
-	executionGraph, err := studioClaimJSON("execution graph", q.ExecutionGraph)
-	if err != nil {
-		return studio.NodeRunRequest{}, err
+		return studio.WorkExecutionRequest{}, err
 	}
 	inputs, err := studioClaimJSON("input bindings", q.Inputs)
 	if err != nil {
-		return studio.NodeRunRequest{}, err
+		return studio.WorkExecutionRequest{}, err
 	}
 	policy, err := studioClaimJSON("retry policy", q.Policy)
 	if err != nil {
-		return studio.NodeRunRequest{}, err
+		return studio.WorkExecutionRequest{}, err
 	}
 	claimMaterial, err := studioTaskMaterial(material)
 	if err != nil {
-		return studio.NodeRunRequest{}, err
+		return studio.WorkExecutionRequest{}, err
 	}
-	request := studio.NodeRunRequest{
-		WorkflowRun: q.WorkflowRun, WorkUnit: q.WorkUnit, SessionPurpose: q.SessionPurpose, SessionSourceRun: q.SessionSourceRun,
+	request := studio.WorkExecutionRequest{
+		WorkflowRun: q.WorkflowRun, SessionPurpose: q.SessionPurpose, ContextKey: q.ContextKey,
+		ContextSourceRun: q.ContextSourceRun, WorkspaceSourceRun: q.WorkspaceSourceRun, AccountingSourceRun: q.AccountingSourceRun,
 		Material:        claimMaterial,
 		Project:         string(q.Project),
 		Goal:            string(q.Goal),
 		Task:            string(q.Task),
-		Node:            string(q.Node),
+		WorkUnit:        string(q.WorkUnit),
 		RunID:           q.RunID,
-		Ordinal:         q.Ordinal,
 		Epoch:           q.Epoch,
 		ClaimToken:      q.ClaimToken,
 		TaskGraph:       taskGraph,
-		ExecutionGraph:  executionGraph,
 		ExecutorKey:     q.ExecutorKey,
 		Inputs:          inputs,
 		Policy:          policy,
@@ -60,19 +55,19 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		binding := studioRecoveryBinding(*q.FreshRecovery)
 		request.FreshRecovery = &binding
 	}
-	return studio.CaptureNodeRunRequest(request)
+	return studio.CaptureWorkExecutionRequest(request)
 }
 
 func studioRecoveryBinding(b flow.WorkRecoveryBinding) studio.WorkRecoveryBinding {
-	out := studio.WorkRecoveryBinding{Project: b.Project, Goal: b.Goal, Task: b.Task, SourceNode: b.SourceNode, SourceRun: b.SourceRun, DecisionID: b.DecisionID}
+	out := studio.WorkRecoveryBinding{Project: b.Project, Goal: b.Goal, Task: b.Task, SourceWorkUnit: b.SourceWork, SourceRun: b.SourceRun, DecisionID: b.DecisionID}
 	for _, source := range b.Sources {
-		out.Sources = append(out.Sources, studio.WorkRecoverySource{Node: source.Node, Runs: slices.Clone(source.Runs)})
+		out.Sources = append(out.Sources, studio.WorkRecoverySource{WorkUnit: source.WorkUnit, Runs: slices.Clone(source.Runs)})
 	}
 	return out
 }
 
 func studioTaskMaterial(material flow.ClaimMaterial) (*studio.TaskMaterial, error) {
-	node, err := studioClaimJSON("node material", material.Node)
+	unit, err := studioClaimJSON("work material", material.WorkUnit)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +79,7 @@ func studioTaskMaterial(material flow.ClaimMaterial) (*studio.TaskMaterial, erro
 		}
 		inputs[port] = studio.InputMaterial{Binding: binding, Digest: input.Digest, Payload: input.Payload, Sources: input.Sources}
 	}
-	return &studio.TaskMaterial{GoalObjective: material.GoalObjective, TaskObjective: material.TaskObjective, Node: node, Inputs: inputs}, nil
+	return &studio.TaskMaterial{GoalObjective: material.GoalObjective, TaskObjective: material.TaskObjective, WorkUnit: unit, Inputs: inputs}, nil
 }
 
 func studioClaimJSON(field string, value any) (json.RawMessage, error) {

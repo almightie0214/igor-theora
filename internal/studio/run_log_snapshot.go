@@ -10,10 +10,9 @@ import (
 // RunLogCandidate is immutable Studio admission identity. Flow remains the
 // authority that decides which candidates belong to the current Task Graph.
 type RunLogCandidate struct {
-	Manifest      ExecutionRun
-	Executor      string
-	GraphID       string
-	GraphRevision uint64
+	Manifest    ExecutionRun
+	Executor    string
+	WorkflowRun string
 }
 
 type RunLogSnapshot struct {
@@ -96,7 +95,7 @@ func (s *RunLogSnapshot) SelectCandidates(candidates []RunLogCandidate) error {
 }
 
 func sameRunLogCandidate(a, b RunLogCandidate) bool {
-	return a.Manifest.ID == b.Manifest.ID && a.Manifest.NodeRun == b.Manifest.NodeRun && a.Manifest.Goal == b.Manifest.Goal && a.Manifest.Task == b.Manifest.Task && a.Manifest.Node == b.Manifest.Node && a.Manifest.Lane == b.Manifest.Lane && a.Executor == b.Executor && a.GraphID == b.GraphID && a.GraphRevision == b.GraphRevision
+	return a.Manifest.ID == b.Manifest.ID && a.Manifest.Execution == b.Manifest.Execution && a.Manifest.Goal == b.Manifest.Goal && a.Manifest.Task == b.Manifest.Task && a.Manifest.WorkUnit == b.Manifest.WorkUnit && a.Manifest.Lane == b.Manifest.Lane && a.Executor == b.Executor && a.WorkflowRun == b.WorkflowRun
 }
 
 func (s *Store) ResumeRunLogSnapshot(ctx context.Context, project, goal, task string, high, candidateHigh int64) (*RunLogSnapshot, error) {
@@ -143,22 +142,18 @@ func snapshotCandidates(ctx context.Context, tx *sql.Tx, project, goal, task str
 		if err := json.Unmarshal(raw, &admission); err != nil {
 			return nil, err
 		}
-		n := admission.Origin.NodeRun
+		n := admission.Origin.WorkExecution
 		if n == nil || n.Project != project {
 			return nil, ErrConflict
 		}
 		if n.Goal != goal || n.Task != task {
 			continue
 		}
-		var graph struct {
-			ID       string
-			Revision uint64
-		}
-		if len(n.ExecutionGraph) != 0 && json.Unmarshal(n.ExecutionGraph, &graph) != nil {
+		if !validKey(n.WorkflowRun) {
 			return nil, ErrConflict
 		}
-		manifest := ExecutionRun{ID: id, NodeRun: n.RunID, Goal: n.Goal, Task: n.Task, Node: n.Node, Lane: admission.Lane}
-		out = append(out, runLogSnapshotCandidate{RunLogCandidate: RunLogCandidate{Manifest: manifest, Executor: n.ExecutorKey, GraphID: graph.ID, GraphRevision: graph.Revision}, rowID: rowID})
+		manifest := ExecutionRun{ID: id, Execution: n.RunID, Goal: n.Goal, Task: n.Task, WorkUnit: n.WorkUnit, Lane: admission.Lane}
+		out = append(out, runLogSnapshotCandidate{RunLogCandidate: RunLogCandidate{Manifest: manifest, Executor: n.ExecutorKey, WorkflowRun: n.WorkflowRun}, rowID: rowID})
 	}
 	return out, rows.Err()
 }

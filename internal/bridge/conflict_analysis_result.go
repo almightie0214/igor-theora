@@ -12,12 +12,12 @@ import (
 // A misconfigured analysis binding must be rejected before any model or Tool
 // executes. Result validation alone would be too late to enforce the Role.
 func validateAnalysisRole(m studio.RunManifest) error {
-	r := m.Admission.Origin.NodeRun
+	r := m.Admission.Origin.WorkExecution
 	if r == nil || r.Material == nil {
 		return nil
 	}
-	var node flow.Node
-	if json.Unmarshal(r.Material.Node, &node) != nil {
+	var node flow.WorkUnit
+	if json.Unmarshal(r.Material.WorkUnit, &node) != nil {
 		return studio.ErrConflict
 	}
 	if node.Investigation == nil {
@@ -38,7 +38,7 @@ func (a *agentRuntime) captureInvestigationResult(ctx context.Context, q flow.Ex
 	if err != nil {
 		return c, err
 	}
-	if material.Node.Investigation == nil {
+	if material.WorkUnit.Investigation == nil {
 		return c, nil
 	}
 	return captureInvestigation(q, material, c)

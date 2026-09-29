@@ -21,7 +21,7 @@ func (s *Store) OpenImplementationWorkspace(ctx context.Context, c WorkWorkspace
 	}
 	if recovered != nil {
 		q, o := c.Request, recovered.Origin
-		if o.Project != q.Project || o.Goal != q.Goal || o.Task != q.Task || o.Node != q.Node || recovered.GitRepository != c.GitRepository {
+		if o.Project != q.Project || o.Goal != q.Goal || o.Task != q.Task || o.WorkUnit != q.WorkUnit || recovered.GitRepository != c.GitRepository {
 			return WorktreeReceipt{}, ErrConflict
 		}
 		p.Workspace, p.WritePaths = recovered, []string{filepath.Dir(recovered.Path)}
@@ -38,7 +38,7 @@ func (s *Store) OpenImplementationWorkspace(ctx context.Context, c WorkWorkspace
 		return WorktreeReceipt{}, err
 	}
 	q := c.Request
-	origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 	lease := WorktreeLeasePort{Validate: func(ctx context.Context, actual WorktreeOrigin, path string) error {
 		if actual != origin {
 			return ErrConflict

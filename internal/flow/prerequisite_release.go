@@ -6,13 +6,22 @@ import (
 )
 
 func activatePrerequisiteNodes(ctx context.Context, tx *sql.Tx, source PrerequisiteSource, applied PrerequisiteReceipt) error {
-	q := ExecutionRequest{Project: source.Project, Goal: source.Goal, Task: source.Task, Node: source.Node, RunID: source.Run}
+	q := ExecutionRequest{Project: source.Project, Goal: source.Goal, Task: source.Task, WorkUnit: source.WorkUnit, RunID: source.Run}
 	_, g, _, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return err
 	}
-	for _, id := range []NodeID{source.Node, applied.Node} {
-		result, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=? AND state='parked'`, canonicalJSON([]DecisionReason{{Code: "prerequisite_dependencies_restored"}}), source.Project, g.Revision.ID, g.Revision.Revision, id)
+	var successor WorkID
+	for _, u := range g.Units {
+		if u.SourceWork == source.WorkUnit && u.PrerequisiteContinuation != nil && u.PrerequisiteContinuation.WorkUnit == applied.WorkUnit {
+			successor = u.ID
+		}
+	}
+	if successor == "" {
+		return ErrPrerequisite
+	}
+	for _, id := range []WorkID{successor, applied.WorkUnit} {
+		result, err := tx.ExecContext(ctx, `UPDATE flow_work_progress SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND workflow_id=?  AND id=? AND state IN ('pending','parked')`, canonicalJSON([]DecisionReason{{Code: "prerequisite_dependencies_restored"}}), source.Project, g.WorkflowRun, id)
 		if err != nil {
 			return err
 		}
@@ -24,6 +33,6 @@ func activatePrerequisiteNodes(ctx context.Context, tx *sql.Tx, source Prerequis
 			return ErrPrerequisite
 		}
 	}
-	q.ExecutionGraph = g.Revision
+	q.WorkflowRun = g.WorkflowRun
 	return settleProjections(ctx, tx, q)
 }

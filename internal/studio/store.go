@@ -73,6 +73,9 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			return err
 		}
 		if initialized != 0 {
+			if err := validateWorkExecutionStorage(ctx, tx); err != nil {
+				return err
+			}
 			if err := validateCredentialStorage(ctx, tx); err != nil {
 				return err
 			}

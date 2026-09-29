@@ -12,37 +12,37 @@ import (
 const implementationFinalizationSchema = `
 CREATE TABLE IF NOT EXISTS studio_implementation_submissions(
  source_agent_run TEXT PRIMARY KEY REFERENCES studio_runs(run_id),
- source_node_run TEXT NOT NULL UNIQUE, manifest_digest BLOB NOT NULL,
+ source_work_execution TEXT NOT NULL UNIQUE, manifest_digest BLOB NOT NULL,
  output_digest BLOB NOT NULL, receipt BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS studio_implementation_finalizations(
  finalization_run TEXT PRIMARY KEY, source_agent_run TEXT NOT NULL REFERENCES studio_runs(run_id),
- source_node_run TEXT NOT NULL, finalization_node TEXT NOT NULL,
+ source_work_execution TEXT NOT NULL, finalization_work_unit TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('active','completed')),
  attempt INTEGER NOT NULL CHECK(attempt>0), started_utc TEXT NOT NULL, receipt BLOB);
 `
 
 type ImplementationFinalizationReceipt struct {
-	SourceAgentRun                                   AgentRunID
-	SourceNodeRun, FinalizationNode, FinalizationRun string
-	WallMilliseconds                                 uint64
-	Attempt                                          uint64
-	PriorWallUnknown                                 bool
-	Reference                                        ImplementationReference
-	Replayed                                         bool `json:",omitempty"`
+	SourceAgentRun                                         AgentRunID
+	SourceExecution, FinalizationWorkUnit, FinalizationRun string
+	WallMilliseconds                                       uint64
+	Attempt                                                uint64
+	PriorWallUnknown                                       bool
+	Reference                                              ImplementationReference
+	Replayed                                               bool `json:",omitempty"`
 }
 
 func (s *Store) ReplayImplementationFinalization(ctx context.Context, submission ImplementationSubmission, finalization ImplementationFinalization) (receipt ImplementationFinalizationReceipt, found bool, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		var source, sourceNode, node, state string
+		var source, sourceExecution, node, state string
 		var raw []byte
-		err := tx.QueryRowContext(ctx, `SELECT source_agent_run,source_node_run,finalization_node,state,receipt FROM studio_implementation_finalizations WHERE finalization_run=?`, finalization.RunID).Scan(&source, &sourceNode, &node, &state, &raw)
+		err := tx.QueryRowContext(ctx, `SELECT source_agent_run,source_work_execution,finalization_work_unit,state,receipt FROM studio_implementation_finalizations WHERE finalization_run=?`, finalization.RunID).Scan(&source, &sourceExecution, &node, &state, &raw)
 		if errors.Is(err, sql.ErrNoRows) || state == "active" {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if source != string(submission.AgentRun) || sourceNode != submission.NodeRun || node != finalization.Node || state != "completed" || json.Unmarshal(raw, &receipt) != nil {
+		if source != string(submission.AgentRun) || sourceExecution != submission.WorkExecution || node != finalization.WorkUnit || state != "completed" || json.Unmarshal(raw, &receipt) != nil {
 			return ErrConflict
 		}
 		receipt.Replayed, found = true, true
@@ -83,9 +83,9 @@ func (s *Store) BeginImplementationFinalization(ctx context.Context, submission 
 		var source, node, state string
 		var attempt uint64
 		var raw []byte
-		err := tx.QueryRowContext(ctx, `SELECT source_agent_run,finalization_node,state,attempt,receipt FROM studio_implementation_finalizations WHERE finalization_run=?`, finalization.RunID).Scan(&source, &node, &state, &attempt, &raw)
+		err := tx.QueryRowContext(ctx, `SELECT source_agent_run,finalization_work_unit,state,attempt,receipt FROM studio_implementation_finalizations WHERE finalization_run=?`, finalization.RunID).Scan(&source, &node, &state, &attempt, &raw)
 		if err == nil {
-			if source != string(submission.AgentRun) || node != finalization.Node {
+			if source != string(submission.AgentRun) || node != finalization.WorkUnit {
 				return ErrConflict
 			}
 			if state == "completed" {
@@ -103,19 +103,19 @@ func (s *Store) BeginImplementationFinalization(ctx context.Context, submission 
 			return err
 		}
 		receipt.Attempt = 1
-		_, err = tx.ExecContext(ctx, `INSERT INTO studio_implementation_finalizations VALUES(?,?,?,?, 'active',1,?,NULL)`, finalization.RunID, submission.AgentRun, submission.NodeRun, finalization.Node, time.Now().UTC().Format(time.RFC3339Nano))
+		_, err = tx.ExecContext(ctx, `INSERT INTO studio_implementation_finalizations VALUES(?,?,?,?, 'active',1,?,NULL)`, finalization.RunID, submission.AgentRun, submission.WorkExecution, finalization.WorkUnit, time.Now().UTC().Format(time.RFC3339Nano))
 		return err
 	})
 	return receipt, err
 }
 
 func (s *Store) CompleteImplementationFinalization(ctx context.Context, submission ImplementationSubmission, finalization ImplementationFinalization, wall uint64, ref ImplementationReference) (out ImplementationFinalizationReceipt, err error) {
-	out = ImplementationFinalizationReceipt{SourceAgentRun: submission.AgentRun, SourceNodeRun: submission.NodeRun, FinalizationNode: finalization.Node, FinalizationRun: finalization.RunID, WallMilliseconds: wall, Reference: ref}
+	out = ImplementationFinalizationReceipt{SourceAgentRun: submission.AgentRun, SourceExecution: submission.WorkExecution, FinalizationWorkUnit: finalization.WorkUnit, FinalizationRun: finalization.RunID, WallMilliseconds: wall, Reference: ref}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var state string
 		var attempt uint64
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT state,attempt,receipt FROM studio_implementation_finalizations WHERE finalization_run=? AND source_agent_run=? AND source_node_run=? AND finalization_node=?`, finalization.RunID, submission.AgentRun, submission.NodeRun, finalization.Node).Scan(&state, &attempt, &raw); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT state,attempt,receipt FROM studio_implementation_finalizations WHERE finalization_run=? AND source_agent_run=? AND source_work_execution=? AND finalization_work_unit=?`, finalization.RunID, submission.AgentRun, submission.WorkExecution, finalization.WorkUnit).Scan(&state, &attempt, &raw); err != nil {
 			return err
 		}
 		if state == "completed" {

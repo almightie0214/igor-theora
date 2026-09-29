@@ -24,11 +24,11 @@ func projectTwoGoals(t *testing.T) (Root, GoalBundle, GoalBundle) {
 func TestPreparedProjectClaimAuthenticatesAndSkipsExcludedWork(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		mutate func(map[GoalID]map[NodeID][32]byte)
+		mutate func(map[GoalID]map[WorkID][32]byte)
 		want   error
 	}{
 		{name: "exact exclusion"},
-		{name: "stale exclusion", mutate: func(excluded map[GoalID]map[NodeID][32]byte) {
+		{name: "stale exclusion", mutate: func(excluded map[GoalID]map[WorkID][32]byte) {
 			for _, nodes := range excluded {
 				for node := range nodes {
 					nodes[node] = [32]byte{1}
@@ -47,12 +47,12 @@ func TestPreparedProjectClaimAuthenticatesAndSkipsExcludedWork(t *testing.T) {
 			if test.mutate != nil {
 				test.mutate(excluded)
 			}
-			resources := make(map[GoalID]map[NodeID]ExecutionResources)
+			resources := make(map[GoalID]map[WorkID]ExecutionResources)
 			for _, item := range work {
 				if resources[item.Request.Goal] == nil {
-					resources[item.Request.Goal] = make(map[NodeID]ExecutionResources)
+					resources[item.Request.Goal] = make(map[WorkID]ExecutionResources)
 				}
-				resources[item.Request.Goal][item.Request.Node] = ExecutionResources{}
+				resources[item.Request.Goal][item.Request.WorkUnit] = ExecutionResources{}
 			}
 			receipt, claimErr := r.ClaimProject(t.Context(), ProjectClaimCommand{
 				Project:      project.Project,
@@ -64,7 +64,7 @@ func TestPreparedProjectClaimAuthenticatesAndSkipsExcludedWork(t *testing.T) {
 			if !errors.Is(claimErr, test.want) {
 				t.Fatal(receipt, claimErr)
 			}
-			if test.want == nil && (receipt.Request == nil || receipt.Request.Goal != work[1].Request.Goal || receipt.Request.Node != work[1].Request.Node) {
+			if test.want == nil && (receipt.Request == nil || receipt.Request.Goal != work[1].Request.Goal || receipt.Request.WorkUnit != work[1].Request.WorkUnit) {
 				t.Fatal("excluded candidate was claimed or sibling was skipped", receipt)
 			}
 		})
@@ -102,7 +102,7 @@ func TestProjectAdmissionAtomicDistinctRuns(t *testing.T) {
 func TestProjectAdmissionIncompleteResourcesFailClosed(t *testing.T) {
 	r, b, _ := projectTwoGoals(t)
 	before := queryCounts(t, r)
-	_, err := r.ClaimProject(context.Background(), ProjectClaimCommand{Project: b.Project, CommandID: "missing", Resources: map[GoalID]map[NodeID]ExecutionResources{b.ID: {"a": {}}}})
+	_, err := r.ClaimProject(context.Background(), ProjectClaimCommand{Project: b.Project, CommandID: "missing", Resources: map[GoalID]map[WorkID]ExecutionResources{b.ID: {"a": {}}}})
 	if err == nil {
 		t.Fatal("missing Goal authority accepted")
 	}

@@ -8,10 +8,10 @@ type (
 	GoalID     string
 	TaskID     string
 	GraphID    string
-	NodeID     string
+	WorkID     string
 	GoalKey    string
 	TaskKey    string
-	NodeKey    string
+	WorkKey    string
 )
 
 // GraphRevision identifies an immutable definition. ContentDigest is populated
@@ -42,25 +42,32 @@ type Task struct {
 	Key         TaskKey
 	Objective   string
 	Priority    int
-	Graph       ExecutionGraph
+	Workflow    WorkflowSpecification
 }
 
-type ExecutionGraph struct {
-	Revision        GraphRevision
-	Nodes           []Node
-	Edges           []Edge
-	CompletionNodes []NodeID
-	Development     *DevelopmentGraphTemplate `json:",omitempty"`
+type WorkflowSpecification struct {
+	WorkflowRun  string
+	Units        []WorkUnit
+	Requirements []WorkDependency
+	Required     []WorkID
+	Development  *DevelopmentWorkflowTemplate `json:",omitempty"`
 }
 
-type Node struct {
+type WorkUnit struct {
+	WorkflowRun               string
+	Parent                    WorkID
+	SourceWork                WorkID
+	Meaning                   string
+	SessionPurpose            string
+	ContextKey                string
+	Work                      WorkContract
 	InvestigationContinuation *InvestigationContinuation `json:",omitempty"`
 	Investigation             *InvestigationMaterial     `json:",omitempty"`
 	PrerequisiteWork          *PrerequisiteDesign        `json:",omitempty"`
 	PrerequisiteContinuation  *PrerequisiteContinuation  `json:",omitempty"`
 	ReviewTriage              *ReviewTriageMaterial      `json:",omitempty"`
-	ID                        NodeID
-	Key                       NodeKey
+	ID                        WorkID
+	Key                       WorkKey
 	ExecutorKey               string
 	Outcomes                  []string
 	Inputs                    []Port
@@ -83,7 +90,7 @@ const (
 	ExhaustedFail ExhaustionAction = "fail"
 )
 
-// RetryPolicy budgets retries between NodeRuns, not Agent Steps.
+// RetryPolicy budgets retries between executions, not Agent Steps.
 type RetryPolicy struct {
 	Revision    uint64
 	MaxRetries  int
@@ -102,10 +109,10 @@ const (
 )
 
 // All incoming edges are AND gates. OR joins and dynamic patches are unsupported.
-// Edge encoding belongs to the single current Graph contract.
-type Edge struct {
-	From    NodeID
-	To      NodeID
+// WorkDependency encoding belongs to the single current Graph contract.
+type WorkDependency struct {
+	From    WorkID
+	To      WorkID
 	Kind    EdgeKind
 	Outcome string
 	Output  string

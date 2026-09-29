@@ -22,15 +22,15 @@ type commonConflictAuthority struct {
 // reprepare dependency through a later budget reentry. The original accepted
 // proposal remains immutable evidence; every reentry round must retain the same
 // analysis -> Prepare prerequisite that ApplyInvestigation installed.
-func integrationReentryPrerequisites(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) ([]Edge, error) {
-	source, _ := developmentBinding(g, q.Node)
+func integrationReentryPrerequisites(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification) ([]WorkDependency, error) {
+	source, _ := developmentBinding(g, q.WorkUnit)
 	incoming := integrationIncoming(g)
 	prepare, ok := integrationAttemptPrepare(g, incoming, source)
 	if !ok {
 		return nil, ErrDevelopmentExpansion
 	}
-	var out []Edge
-	for _, edge := range g.Edges {
+	var out []WorkDependency
+	for _, edge := range g.Requirements {
 		to, managed := developmentBinding(g, edge.To)
 		if !managed || to.Retired || edge.Kind == Consumes {
 			continue
@@ -53,7 +53,7 @@ func integrationReentryPrerequisites(ctx context.Context, tx *sql.Tx, q Executio
 	return out, nil
 }
 
-func authenticateReentryAnalysis(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, edge Edge, to DevelopmentNodeBinding) error {
+func authenticateReentryAnalysis(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, edge WorkDependency, to DevelopmentWorkBinding) error {
 	authority, current, err := acceptedCommonConflictAuthority(ctx, tx, g, edge.From)
 	if err != nil {
 		return err
@@ -64,7 +64,7 @@ func authenticateReentryAnalysis(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	return validateReentryInvestigationLineage(g, authority, to)
 }
 
-func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g ExecutionGraph, analysis NodeID) (commonConflictAuthority, bool, error) {
+func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g WorkflowSpecification, analysis WorkID) (commonConflictAuthority, bool, error) {
 	var out commonConflictAuthority
 	material := conflictInvestigationMaterial(g, analysis)
 	if material == nil || material.Source.Conflict == nil {
@@ -74,9 +74,9 @@ func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g Executio
 	if err != nil {
 		return out, false, err
 	}
-	// Old corrected analysis Nodes remain immutable history. Only the receipt that
+	// Old corrected analysis Units remain immutable history. Only the receipt that
 	// is still bound to this Investigation source can authorize later lineage.
-	if item.Analysis == nil || item.Analysis.Node != analysis {
+	if item.Analysis == nil || item.Analysis.WorkUnit != analysis {
 		return out, false, nil
 	}
 	if item.Decision == nil || !item.Decision.Resumed {
@@ -97,7 +97,7 @@ func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g Executio
 }
 
 func authenticateCurrentConflictAuthority(item InvestigationQuery, material InvestigationMaterial) error {
-	if item.State != NodeSucceeded || item.Run == "" || item.Proposal == nil || item.Analysis.Generation != material.Generation || !reflect.DeepEqual(item.Source, material.Source) {
+	if item.State != WorkSucceeded || item.Run == "" || item.Proposal == nil || item.Analysis.Generation != material.Generation || !reflect.DeepEqual(item.Source, material.Source) {
 		return ErrDevelopmentExpansion
 	}
 	if item.Decision.Action != "continue_work" || item.Decision.Artifact != item.Proposal.Binding.ID || item.Proposal.Binding.ProducerRun != item.Run {
@@ -115,7 +115,7 @@ func acceptedCommonConflictPlan(item InvestigationQuery) (InvestigationPlan, Con
 		return InvestigationPlan{}, "", ErrDevelopmentExpansion
 	}
 	p := envelope.Investigation
-	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedRevision != item.Analysis.Revision || item.Decision.Reason != p.Guidance {
+	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedWorkflowRun != item.Analysis.WorkflowRun || item.Decision.Reason != p.Guidance {
 		return InvestigationPlan{}, "", ErrDevelopmentExpansion
 	}
 	action := p.Conflict.Action
@@ -125,16 +125,16 @@ func acceptedCommonConflictPlan(item InvestigationQuery) (InvestigationPlan, Con
 	return p, action, nil
 }
 
-func validateReentryInvestigationLineage(g ExecutionGraph, authority commonConflictAuthority, to DevelopmentNodeBinding) error {
+func validateReentryInvestigationLineage(g WorkflowSpecification, authority commonConflictAuthority, to DevelopmentWorkBinding) error {
 	n := authority.Source.Conflict
 	if n == nil || n.EffectState != "settled" || authority.Source.EffectState != "settled" || g.Development == nil || n.IntegrationGitTargetKey != g.Development.IntegrationGitTargetKey {
 		return ErrDevelopmentExpansion
 	}
-	original, ok := developmentBinding(g, n.Node)
+	original, ok := developmentBinding(g, n.WorkUnit)
 	if !ok || original.Stage != DevelopmentPrepare || original.ID == to.ID || original.BranchID != to.BranchID || original.Round > to.Round {
 		return ErrDevelopmentExpansion
 	}
-	if !slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: to.ID, Kind: RequiresSuccess}) {
+	if !slices.Contains(g.Requirements, WorkDependency{From: authority.Analysis.WorkUnit, To: to.ID, Kind: RequiresSuccess}) {
 		return ErrDevelopmentExpansion
 	}
 	return nil

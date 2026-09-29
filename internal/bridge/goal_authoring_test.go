@@ -66,7 +66,7 @@ func assertAuthoringBundle(t *testing.T, owner flow.Root, b flow.GoalBundle) {
 		if task.Description == "" {
 			t.Fatal("Task content lost")
 		}
-		raw, err := json.Marshal(task.Graph)
+		raw, err := json.Marshal(task.Workflow)
 		if err != nil || strings.Contains(string(raw), "MaxRounds") {
 			t.Fatalf("obsolete round ceiling in current graph: %s %v", raw, err)
 		}

@@ -33,7 +33,7 @@ func TestInvestigationNonResumingActionsAndObservationWake(t *testing.T) {
 				t.Fatal("decision replay", replay, err)
 			}
 			state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
-			if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked {
+			if err != nil || state.Snapshot.Units[source.WorkUnit].State != WorkParked {
 				t.Fatal("non-resuming plan released source", err)
 			}
 			items, err := r.QueryInvestigationNotifications(t.Context(), c.Project)

@@ -33,7 +33,7 @@ func (e *AgentExecutor) ExecutePreparedRun(ctx context.Context, c LoopCommand, i
 	if err != nil {
 		return r, err
 	}
-	if m.Admission.Origin.Kind != OriginNodeRun {
+	if m.Admission.Origin.Kind != OriginWorkExecution {
 		return r, ErrConflict
 	}
 	_, requestDigest, digestErr := CanonicalInvocationRequest(input)

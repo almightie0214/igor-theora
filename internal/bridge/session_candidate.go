@@ -49,7 +49,7 @@ func (s *developmentSession) candidateConfig(work flow.WorkRequirement) (Develop
 }
 
 func configuredCandidateConfig(config DevelopmentTaskConfig, work flow.WorkRequirement) (DevelopmentTaskConfig, AgentBinding, bool, error) {
-	node := work.Material.Node
+	node := work.Material.WorkUnit
 	if node.ID == config.InputNode && node.ExecutorKey == config.InputExecutor {
 		implement, ok := config.Stages[flow.DevelopmentImplement]
 		if !ok {
@@ -75,17 +75,17 @@ func configuredCandidateConfig(config DevelopmentTaskConfig, work flow.WorkRequi
 	if err != nil {
 		return config, AgentBinding{}, false, err
 	}
-	config.Nodes = map[flow.NodeID]AgentBinding{node.ID: binding}
+	config.Units = map[flow.WorkID]AgentBinding{node.ID: binding}
 	return config, binding, false, nil
 }
 
 // A fresh clone keeps its authored executor binding through Flow's explicit
-// recovery provenance. A new Node identity never broadens configured authority.
+// recovery provenance. A new WorkUnit identity never broadens configured authority.
 func configuredNodeBinding(config DevelopmentTaskConfig, work flow.WorkRequirement) (AgentBinding, error) {
-	node := work.Material.Node
-	binding, ok := config.Nodes[node.ID]
+	node := work.Material.WorkUnit
+	binding, ok := config.Units[node.ID]
 	if recovery := work.Request.FreshRecovery; recovery != nil && !ok && len(recovery.Sources) != 0 {
-		binding, ok = config.Nodes[flow.NodeID(recovery.Sources[0].Node)]
+		binding, ok = config.Units[flow.WorkID(recovery.Sources[0].WorkUnit)]
 	}
 	if !ok || binding.Development != nil || binding.ExecutorKey != node.ExecutorKey {
 		return AgentBinding{}, errors.New("unconfigured executor candidate")
@@ -97,11 +97,11 @@ func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (
 	p := s.config.API.Development
 	project := crew.ProjectKey(work.Request.Project)
 	config := DevelopmentTaskConfig{Goal: work.Request.Goal, Task: work.Request.Task, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: p.GoExecutable,
-		InputNode: flow.NodeID(string(work.Request.Task) + "-input"), InputExecutor: "development.input", Specification: work.Material.TaskDescription, TriageExecutor: "development.triage"}
+		InputNode: flow.WorkID(string(work.Request.Task) + "-input"), InputExecutor: "development.input", Specification: work.Material.TaskDescription, TriageExecutor: "development.triage"}
 	if work.Work.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 		return config, AgentBinding{}, false, errors.New("candidate integration target is not configured")
 	}
-	node := work.Material.Node
+	node := work.Material.WorkUnit
 	if node.ID == config.InputNode && node.ExecutorKey == config.InputExecutor {
 		config.Stages[flow.DevelopmentImplement] = projectStageBinding(project, p, flow.DevelopmentImplement)
 		planned, err := planSessionTask(work.Request.Project, config)
@@ -121,7 +121,7 @@ func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (
 	}
 	if work.Work.Kind == "analysis" || work.Work.Kind == "investigation" {
 		binding, err := projectAnalysisCandidate(project, p, work)
-		config.Nodes = map[flow.NodeID]AgentBinding{node.ID: binding}
+		config.Units = map[flow.WorkID]AgentBinding{node.ID: binding}
 		return config, binding, false, err
 	}
 	return config, AgentBinding{}, false, fmt.Errorf("unsupported Project work kind %q", work.Work.Kind)

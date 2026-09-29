@@ -14,10 +14,10 @@ import (
 // older completed tree and silently discards dirty work.
 func (s *Store) PreservedWorkSessionWorkspace(ctx context.Context, m RunManifest) (WorktreeReceipt, WorkPreservation, error) {
 	stored, err := s.Manifest(ctx, m.Admission.Lane, m.ID)
-	if err != nil || stored.Digest != m.Digest || m.Admission.Origin.NodeRun == nil {
+	if err != nil || stored.Digest != m.Digest || m.Admission.Origin.WorkExecution == nil {
 		return WorktreeReceipt{}, WorkPreservation{}, errors.Join(ErrConflict, err)
 	}
-	q := m.Admission.Origin.NodeRun
+	q := m.Admission.Origin.WorkExecution
 	w, p, err := RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, "snapshot-"+q.RunID)
 	if errors.Is(err, os.ErrNotExist) {
 		_, snapshotErr := os.Lstat(filepath.Join(workflowPreservationSlot(w, q.WorkflowRun, "snapshot-"+q.RunID), "intent.json"))
@@ -48,7 +48,7 @@ func RetainedWorkflowWorkspace(ctx context.Context, path, workflow, command stri
 // source directory but has not completed its restore. Directory existence alone
 // cannot distinguish that state from a usable checkout.
 func WorkSessionWorkspaceRestorePending(m RunManifest) (bool, error) {
-	q := m.Admission.Origin.NodeRun
+	q := m.Admission.Origin.WorkExecution
 	if q == nil {
 		return false, ErrConflict
 	}

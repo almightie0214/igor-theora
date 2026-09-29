@@ -35,7 +35,7 @@ func settleScopeTask(t *testing.T, r Root, q ExecutionRequest) {
 	}
 	result := successResult(q)
 	result.CommandID, result.ResultID = "settle-"+q.RunID, "result-"+q.RunID
-	result.Outcome = material.Node.Outcomes[0]
+	result.Outcome = material.WorkUnit.Outcomes[0]
 	result.Outputs = nil
 	if _, err = r.Settle(context.Background(), result); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestScopeClaimEndpointCompletionRace(t *testing.T) {
 		t.Fatal(after)
 	}
 	query, err := r.QueryRuntime(context.Background(), b.Project, b.ID)
-	if err != nil || query.Snapshot.Nodes["g"].State != NodePending || len(query.Frontier.Ready) != 1 {
+	if err != nil || query.Snapshot.Units["g"].State != WorkPending || len(query.Frontier.Ready) != 1 {
 		t.Fatal(query, err)
 	}
 }

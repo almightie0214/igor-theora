@@ -72,11 +72,11 @@ func TestScopePreviewClaimAndRunDigest(t *testing.T) {
 }
 
 func TestScopePreviewFailedAndParkedReasons(t *testing.T) {
-	for _, state := range []NodeState{NodeFailed, NodeParked} {
+	for _, state := range []WorkState{WorkFailed, WorkParked} {
 		t.Run(string(state), func(t *testing.T) {
 			r, b := previewFixture(t)
 			reason := canonicalJSON([]DecisionReason{{Code: "operator_recovery_required"}})
-			if _, err := r.store.db.Exec("UPDATE flow_nodes SET state=?,reason=? WHERE project=? AND id='b'", state, reason, b.Project); err != nil {
+			if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state=?,reason=? WHERE project=? AND id='b'", state, reason, b.Project); err != nil {
 				t.Fatal(err)
 			}
 			p, err := r.PreviewExecutionScope(context.Background(), ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")})
@@ -84,7 +84,7 @@ func TestScopePreviewFailedAndParkedReasons(t *testing.T) {
 				t.Fatal(err)
 			}
 			found := false
-			for _, n := range p.Nodes {
+			for _, n := range p.Units {
 				if n.Ref.Task == "b" {
 					found = n.State == state && hasReason(n.Reasons, "operator_recovery_required")
 				}
@@ -104,10 +104,10 @@ func TestScopePreviewMatchesClaimNodeKeyOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, b := previewNodeKeyFixture(t)
 			approveClaimFixture(t, r, b.Project)
-			var resources map[NodeID]ExecutionResources
+			var resources map[WorkID]ExecutionResources
 			request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
-			resources = map[NodeID]ExecutionResources{"a": {EffectKeys: []string{"shared"}}, "z": {EffectKeys: []string{"shared"}}}
-			request.Resources = map[GoalID]map[NodeID]ExecutionResources{b.ID: resources}
+			resources = map[WorkID]ExecutionResources{"a": {EffectKeys: []string{"shared"}}, "z": {EffectKeys: []string{"shared"}}}
+			request.Resources = map[GoalID]map[WorkID]ExecutionResources{b.ID: resources}
 			p, err := r.PreviewExecutionScope(context.Background(), request)
 			if err != nil {
 				t.Fatal(err)
@@ -116,14 +116,14 @@ func TestScopePreviewMatchesClaimNodeKeyOrder(t *testing.T) {
 			if err != nil || claim.Request == nil {
 				t.Fatal(claim, err)
 			}
-			if claim.Request.Node != "z" {
-				t.Fatalf("Claim did not use Node.Key: %+v", claim.Request)
+			if claim.Request.WorkUnit != "z" {
+				t.Fatalf("Claim did not use WorkUnit.Key: %+v", claim.Request)
 			}
-			if len(p.ClaimCandidates) != 1 || p.ClaimCandidates[0].Node != claim.Request.Node {
-				t.Fatalf("preview candidates %+v differ from Claim %s", p.ClaimCandidates, claim.Request.Node)
+			if len(p.ClaimCandidates) != 1 || p.ClaimCandidates[0].WorkUnit != claim.Request.WorkUnit {
+				t.Fatalf("preview candidates %+v differ from Claim %s", p.ClaimCandidates, claim.Request.WorkUnit)
 			}
-			if p.Nodes[0].Node != "a" || !hasReason(p.Nodes[0].Reasons, tc.wait) {
-				t.Fatalf("missing losing candidate wait: %+v", p.Nodes)
+			if p.Units[0].WorkUnit != "a" || !hasReason(p.Units[0].Reasons, tc.wait) {
+				t.Fatalf("missing losing candidate wait: %+v", p.Units)
 			}
 		})
 	}
@@ -139,13 +139,13 @@ func previewNodeKeyFixture(t *testing.T) (Root, GoalBundle) {
 	b := scopeFixture().Bundle
 	b.Tasks = b.Tasks[:1]
 	b.Edges = nil
-	g := &b.Tasks[0].Graph
-	first := g.Nodes[0]
+	g := &b.Tasks[0].Workflow
+	first := g.Units[0]
 	first.ID, first.Key = "a", "z"
 	second := first
 	second.ID, second.Key = "z", "a"
-	g.Nodes = []Node{first, second}
-	g.CompletionNodes = []NodeID{"a", "z"}
+	g.Units = []WorkUnit{first, second}
+	g.Required = []WorkID{"a", "z"}
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}

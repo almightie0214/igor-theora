@@ -44,7 +44,7 @@ func (s *developmentSession) operationTask(ctx context.Context, q flow.Execution
 
 func (s *developmentSession) operationTaskConfig(bundle flow.GoalBundle, task flow.Task, stage flow.DevelopmentStage) (DevelopmentTaskConfig, bool, error) {
 	if p := s.config.API.Development; p != nil {
-		if task.Graph.Development == nil || task.Graph.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
+		if task.Workflow.Development == nil || task.Workflow.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 			return DevelopmentTaskConfig{}, false, nil
 		}
 		project := crew.ProjectKey(bundle.Project)

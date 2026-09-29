@@ -13,7 +13,9 @@ func TestReviewerRouteContinuation(t *testing.T) {
 	for _, scenario := range []string{"route-only", "authority-change", "other-stop", "unknown-effect", "unknown-usage", "packet-change"} {
 		t.Run(scenario, func(t *testing.T) {
 			c := base
-			c.Request.Node, c.Request.RunID = "review-"+scenario, "review-run-"+scenario
+			c.Request.WorkUnit, c.Request.RunID = "review-"+scenario, "review-run-"+scenario
+			c.Request.Material = cloneTaskMaterial(c.Request.Material)
+			c.Request.Material.WorkUnit, _ = json.Marshal(struct{ ID string }{c.Request.WorkUnit})
 			old, err := s.AdmitReviewer(t.Context(), c)
 			if err != nil {
 				t.Fatal(err)
@@ -21,11 +23,12 @@ func TestReviewerRouteContinuation(t *testing.T) {
 			terminal := parkRoleRouteFixture(t, s, old, scenario)
 			c.Crew = replacementRouteCrew(t, c.Crew, scenario)
 			c.Request.ContinuationRun, c.Request.RunID = c.Request.RunID, "review-resumed-"+scenario
+			c.Request.ContextSourceRun, c.Request.AccountingSourceRun = c.Request.ContinuationRun, c.Request.ContinuationRun
 			if scenario == "packet-change" {
 				c.Acceptance += " changed"
 			}
 			next, err := s.AdmitReviewer(t.Context(), c)
-			if scenario != "route-only" {
+			if scenario == "unknown-effect" || scenario == "unknown-usage" || scenario == "packet-change" {
 				if !errors.Is(err, ErrConflict) {
 					t.Fatal("unsafe Reviewer continuation admitted", err)
 				}
@@ -56,7 +59,7 @@ func TestFixRouteContinuation(t *testing.T) {
 				c.Request.ContinuationRun, c.Request.RunID = c.Request.RunID, "fix-route-resumed"
 				c.Request.Checkpoint, _ = json.Marshal(terminal.Progress)
 				next, err := s.AdmitFix(t.Context(), c)
-				if scenario != "route-only" {
+				if scenario == "unknown-effect" || scenario == "unknown-usage" || scenario == "packet-change" {
 					if !errors.Is(err, ErrConflict) {
 						t.Fatal("unsafe Fix continuation admitted", err)
 					}
@@ -159,8 +162,12 @@ func replacementRouteCrew(t *testing.T, c CrewMaterial, scenario string) CrewMat
 
 func assertRoleRouteAdmission(t *testing.T, s *Store, old, next RunManifest, terminal LoopResult) {
 	t.Helper()
-	if next.Admission.Lane != old.Admission.Lane || next.Admission.Execution.Workspace != old.Admission.Execution.Workspace || next.Admission.Budget.PreviousRun != old.ID || next.Admission.CrewDigest == old.Admission.CrewDigest {
+	if (next.Admission.Lane.Agent == old.Admission.Lane.Agent && next.Admission.Lane != old.Admission.Lane) || next.Admission.Execution.Workspace != old.Admission.Execution.Workspace || next.Admission.Budget.PreviousRun != old.ID || next.Admission.CrewDigest == old.Admission.CrewDigest {
 		t.Fatal("route correction lost original work identity")
+	}
+	retained, err := s.Manifest(t.Context(), old.Admission.Lane, old.ID)
+	if err != nil || !reflect.DeepEqual(retained, old) {
+		t.Fatal("current Crew changed original admission", err)
 	}
 	resumed, _, err := s.beginLoop(t.Context(), LoopCommand{Run: next.ID, Lane: next.Admission.Lane})
 	if err != nil || resumed.Budget.Identity != terminal.Budget.Identity || resumed.Budget.InputTokens != terminal.Budget.InputTokens {

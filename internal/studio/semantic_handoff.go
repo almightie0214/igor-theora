@@ -71,18 +71,18 @@ type ReviewerHandoffClaim struct {
 // ReviewerHandoff binds the producer projection to the exact candidate being
 // reviewed. It is untrusted evidence, not a verdict or completion authority.
 type ReviewerHandoff struct {
-	SourceAgentRun, SourceNodeRun string
-	SubmissionDigest              [32]byte
-	Candidate                     string
-	Head, Commit, Tree            string
-	Summary                       string
-	Claims                        []ReviewerHandoffClaim
-	Unverified                    []string
-	OmittedSourceRanges           []HandoffEvidenceBinding `json:",omitempty"`
-	SourceProjectionDigest        [32]byte
-	DeliveredDigest               [32]byte
-	OmittedClaims                 int
-	Partial                       bool
+	SourceAgentRun, SourceExecution string
+	SubmissionDigest                [32]byte
+	Candidate                       string
+	Head, Commit, Tree              string
+	Summary                         string
+	Claims                          []ReviewerHandoffClaim
+	Unverified                      []string
+	OmittedSourceRanges             []HandoffEvidenceBinding `json:",omitempty"`
+	SourceProjectionDigest          [32]byte
+	DeliveredDigest                 [32]byte
+	OmittedClaims                   int
+	Partial                         bool
 }
 
 var handoffClaimSchema = []submissionField{
@@ -361,11 +361,11 @@ func (s *Store) reviewerHandoff(ctx context.Context, implementation Implementati
 		return nil, err
 	}
 	p := implementation.Provenance
-	if submission.AgentRun != p.SourceAgentRun || submission.Project != p.Project || submission.Goal != p.Goal || submission.Task != p.Task || submission.NodeRun != p.RunID || submission.ProspectiveTree != implementation.Tree || !validHandoffBinding(submission.Summary, submission.SubmissionDigest, submission.Handoff) {
+	if submission.AgentRun != p.SourceAgentRun || submission.Project != p.Project || submission.Goal != p.Goal || submission.Task != p.Task || submission.WorkExecution != p.RunID || submission.ProspectiveTree != implementation.Tree || !validHandoffBinding(submission.Summary, submission.SubmissionDigest, submission.Handoff) {
 		return nil, ErrConflict
 	}
 	binding := submission.Handoff
-	out := &ReviewerHandoff{SourceAgentRun: string(submission.AgentRun), SourceNodeRun: submission.NodeRun, SubmissionDigest: submission.SubmissionDigest, Candidate: reference.Object, Head: candidate.Head, Commit: candidate.Commit, Tree: candidate.Tree, Summary: submission.Summary, SourceProjectionDigest: binding.ProjectionDigest, OmittedClaims: int(binding.OmittedClaims), Partial: binding.Partial}
+	out := &ReviewerHandoff{SourceAgentRun: string(submission.AgentRun), SourceExecution: submission.WorkExecution, SubmissionDigest: submission.SubmissionDigest, Candidate: reference.Object, Head: candidate.Head, Commit: candidate.Commit, Tree: candidate.Tree, Summary: submission.Summary, SourceProjectionDigest: binding.ProjectionDigest, OmittedClaims: int(binding.OmittedClaims), Partial: binding.Partial}
 	out.Unverified = append(out.Unverified, binding.Unverified[:binding.UnverifiedCount]...)
 	for i := range int(binding.ClaimCount) {
 		claim := binding.Claims[i]

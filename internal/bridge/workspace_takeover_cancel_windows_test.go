@@ -88,8 +88,8 @@ func workspaceTakeoverLoseACK(t *testing.T, f *workspaceCancelFixture, id string
 		`CREATE TRIGGER workspace_takeover_owner_fault BEFORE UPDATE OF state ON flow_execution_operations
 WHEN OLD.operation_id='workspace' AND NEW.state='settled'
 BEGIN SELECT RAISE(ABORT,'lost workspace owner receipt settlement'); END`,
-		`CREATE TRIGGER workspace_takeover_result_fault BEFORE UPDATE OF result ON flow_runs
-WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.operation_id='workspace' AND o.state!='settled')
+		`CREATE TRIGGER workspace_takeover_result_fault BEFORE INSERT ON flow_work_results
+WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.operation_id='workspace' AND o.state!='settled')
 BEGIN SELECT RAISE(ABORT,'crash before workspace Flow result'); END`,
 	} {
 		if _, err := f.rt.database.Exec(fault); err != nil {
@@ -104,7 +104,7 @@ BEGIN SELECT RAISE(ABORT,'crash before workspace Flow result'); END`,
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := f.source(t, state.Nodes["implement"].LatestRun)
+	source := f.source(t, state.Units["implement"].LatestRun)
 	if source.RunState != "running" || len(source.Result) != 0 || source.Operation.State == "settled" || source.CurrentEpoch != source.Request.Epoch || source.CurrentClaimToken != source.Request.ClaimToken {
 		t.Fatal("fault did not retain the original running claim and unsettled workspace operation", source.RunState, source.Operation)
 	}
@@ -143,7 +143,7 @@ func workspaceTakeoverCancelBinding(t *testing.T, f *workspaceCancelFixture, com
 		if err != nil || actual != w {
 			t.Fatal("callback preceded the actual workspace receipt", err)
 		}
-		if _, err = f.rt.agents.store.NodeRunManifest(ctx, "project", q.RunID); !errors.Is(err, sql.ErrNoRows) {
+		if _, err = f.rt.agents.store.WorkExecutionManifest(ctx, "project", q.RunID); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatal("model admitted before cancellation callback", err)
 		}
 		approved, authority, err := f.session.bindProcess(ctx, q, w, scope, req)
@@ -232,7 +232,7 @@ func workspaceTakeoverPlainHold(t *testing.T, f *workspaceCancelFixture, id stri
 	}
 	f.assertOriginal(t, stopped)
 	state, err := f.rt.root.flow.QueryRuntime(t.Context(), "project", "goal")
-	if err != nil || state.Snapshot.Nodes["implement"].State != flow.NodeParked || state.Nodes["implement"].LatestRun != stopped.Request.RunID || state.Nodes["implement"].SlotState != "quarantined" {
+	if err != nil || state.Snapshot.Units["implement"].State != flow.WorkParked || state.Units["implement"].LatestRun != stopped.Request.RunID || state.Units["implement"].SlotState != "quarantined" {
 		t.Fatal("stale Task intent released the stopped Run's protection", err)
 	}
 	if workspaceCancelCounts(t, f.rt) != ([5]int{}) || f.wire.calls.Load() != 0 || len(f.claims) != 1 || !reflect.DeepEqual(workspaceCancelFiles(t, f.workspaces[0]), files) {
@@ -261,8 +261,8 @@ func workspaceTakeoverArchive(t *testing.T, f *workspaceCancelFixture, stopped f
 		{`SELECT evidence FROM flow_events WHERE project='project' AND command_id=? ORDER BY sequence LIMIT 1`, []any{stopID}},
 		{`SELECT result_identity FROM flow_receipts WHERE project='project' AND command_id=?`, []any{"workspace-operation-" + run}},
 		{`SELECT receipt_digest FROM flow_execution_operation_confirmations WHERE project='project' AND run_id=? AND operation_id='workspace'`, []any{run}},
-		{`SELECT result FROM flow_runs WHERE project='project' AND id=?`, []any{run}},
-		{`SELECT result_digest FROM flow_runs WHERE project='project' AND id=?`, []any{run}},
+		{`SELECT result FROM flow_execution_records WHERE project='project' AND id=?`, []any{run}},
+		{`SELECT result_digest FROM flow_execution_records WHERE project='project' AND id=?`, []any{run}},
 	}
 	out := make([][]byte, len(queries))
 	for i, query := range queries {

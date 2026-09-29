@@ -11,7 +11,7 @@ import (
 func replayAdmission(ctx context.Context, tx *sql.Tx, input AdmissionSnapshot, out *RunManifest) (bool, error) {
 	var id AgentRunID
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, input.Lane.Room.Project, input.Origin.NodeRun.RunID).Scan(&id, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND work_execution=?`, input.Lane.Room.Project, input.Origin.WorkExecution.RunID).Scan(&id, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

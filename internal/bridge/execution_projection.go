@@ -25,7 +25,7 @@ type MaestroObservation struct {
 	Goal                   flow.GoalID
 	Task                   flow.TaskID
 	State                  string
-	AnalysisNode           flow.NodeID
+	AnalysisNode           flow.WorkID
 	DecisionAction         string   `json:",omitempty"`
 	DecisionState          string   `json:",omitempty"`
 	DecisionReason         string   `json:",omitempty"`
@@ -318,7 +318,7 @@ func observeCurrentWorkspaces(ctx context.Context, store *studio.Store, tasks ma
 		}
 	}
 	for i := range query.Runs {
-		if current[query.Runs[i].NodeRun] {
+		if current[query.Runs[i].Execution] {
 			query.Runs[i].Workspace = store.ObserveExecutionWorkspace(ctx, query.Runs[i])
 		}
 	}

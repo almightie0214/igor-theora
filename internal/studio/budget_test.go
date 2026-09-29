@@ -17,7 +17,7 @@ func budgetRun(t *testing.T, s *Store, c LoopCommand, b BudgetSnapshot) LoopComm
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Origin.NodeRun.RunID += "-budget"
+	a.Origin.WorkExecution.RunID += "-budget"
 	m, err = s.Admit(context.Background(), AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: b})
 	if err != nil {
 		t.Fatal(err)

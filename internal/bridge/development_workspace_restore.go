@@ -10,10 +10,10 @@ import (
 )
 
 func (a *agentRuntime) restoreContinuationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) error {
-	if q.SessionSourceRun == "" {
+	if q.WorkspaceSourceRun == "" {
 		return nil
 	}
-	m, err := a.store.NodeRunManifest(ctx, string(q.Project), q.SessionSourceRun)
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.WorkspaceSourceRun)
 	if err != nil {
 		return err
 	}

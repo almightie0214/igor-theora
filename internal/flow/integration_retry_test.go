@@ -12,8 +12,8 @@ import (
 func integrationRetryFixture(t *testing.T, reserve bool) (Root, IntegrationIntent) {
 	t.Helper()
 	r, ready := integrationReadinessFixture(t, reviewFixtureBinding())
-	q := claimOperation(t, r, ClaimCommand{Project: ready.Project, Goal: ready.Goal, CommandID: "retry-publish-claim", Resources: map[NodeID]ExecutionResources{
-		ready.Node: {OperationKeys: []string{"source-repository"}, EffectKeys: []string{ready.Candidate.IntegrationGitTargetKey}},
+	q := claimOperation(t, r, ClaimCommand{Project: ready.Project, Goal: ready.Goal, CommandID: "retry-publish-claim", Resources: map[WorkID]ExecutionResources{
+		ready.WorkUnit: {OperationKeys: []string{"source-repository"}, EffectKeys: []string{ready.Candidate.IntegrationGitTargetKey}},
 	}})
 	a, err := r.AdmitIntegration(t.Context(), AdmitIntegrationCommand{Request: q, CommandID: "retry-intent", Candidate: ready.Candidate})
 	if err != nil {
@@ -62,7 +62,7 @@ func TestIntegrationRefConflictCreatesFreshCandidatePreservingResult(t *testing.
 	r, i := integrationRetryFixture(t, true)
 	q := i.Request
 	var before []byte
-	if err := r.store.db.QueryRow(`SELECT result FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&before); err != nil {
+	if err := r.store.db.QueryRow(`SELECT result FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	c := ConfirmIntegrationCommand{Project: q.Project, CommandID: "foreign-ref", Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: strings.Repeat("e", 40)}}
@@ -76,7 +76,7 @@ func TestIntegrationRefConflictCreatesFreshCandidatePreservingResult(t *testing.
 	}
 	assertHeadChangeRevision(t, r, i, *out.Expansion)
 	var after, evidence []byte
-	if err := r.store.db.QueryRow(`SELECT result FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&after); err != nil || !bytes.Equal(before, after) {
+	if err := r.store.db.QueryRow(`SELECT result FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&after); err != nil || !bytes.Equal(before, after) {
 		t.Fatal("original result changed", err)
 	}
 	if err := r.store.db.QueryRow(`SELECT evidence FROM flow_integration_settlements WHERE intent=?`, i.Identity).Scan(&evidence); err != nil {
@@ -87,7 +87,7 @@ func TestIntegrationRefConflictCreatesFreshCandidatePreservingResult(t *testing.
 		t.Fatal("observation forged original NotStarted", retained, err)
 	}
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "new-candidate"})
-	if err != nil || claim.Request == nil || claim.Request.Node != out.Expansion.AddNodes[0].ID {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != out.Expansion.AddUnits[0].ID {
 		t.Fatal("fresh preparation not admitted", claim, err)
 	}
 }

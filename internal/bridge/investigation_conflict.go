@@ -85,14 +85,14 @@ func (s *LocalAPIServer) conflictInvestigationFixLineage(ctx context.Context, it
 	if err != nil || !slices.Contains(actions, action) {
 		return nil, errors.Join(errRepairCrewUnavailable, err)
 	}
-	origin := source.Manifest.Admission.Origin.NodeRun
+	origin := source.Manifest.Admission.Origin.WorkExecution
 	if origin == nil {
 		return nil, studio.ErrConflict
 	}
 	return &flow.FixLineage{
 		Project: string(facts.Source.Project), Goal: string(facts.Source.Goal), Task: string(facts.Source.Task),
-		SourceRun: item.Run, PreviousRun: string(source.Manifest.ID), PreviousNodeRun: origin.RunID,
-		FinalizationNodeRun: facts.Implementation.Binding.ProducerRun, ImplementationDigest: facts.Implementation.Digest,
+		SourceRun: item.Run, PreviousRun: string(source.Manifest.ID), PreviousExecution: origin.RunID,
+		FinalizationExecution: facts.Implementation.Binding.ProducerRun, ImplementationDigest: facts.Implementation.Digest,
 	}, nil
 }
 

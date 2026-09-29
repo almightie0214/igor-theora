@@ -1,9 +1,24 @@
-# T38 production NodeRun composition
+# Production WorkExecution composition
 
-Bridge calls AgentExecutor.ExecuteCodex with an immutable Crew `codex-oauth`
-route and token supervision. Context headroom is computed by Studio.
-The current runtime has one native invocation path. The old text Tool loop and
-API-key HTTP executor have been removed.
+Bridge maps Flow's direct WorkflowRun/WorkUnit execution into Studio's
+`WorkExecutionRequest`. Studio records `OriginWorkExecution` and the exact native
+manifest, Crew bytes, Lane and input provenance before model effects. Current
+claim epoch/token/lease remain separate from the immutable original admission.
+A reviewer provider projection excludes private implementation context without
+rewriting that original evidence.
+
+AgentExecutor.ExecuteCodex uses the immutable Crew `codex-oauth` route and existing
+token supervision. Studio computes context headroom and runs one native invocation
+path. Deterministic work uses its original operation/receipt, with no placeholder
+Session or AgentRun. Task progress and completion belong to Flow's registered work
+and exact accepted results; there is no internal Node scheduler.
+
+Session preparation/selection follows [WorkSession](work-session.md). Preserved
+native bytes, source sealing, resource protection, accounting links and current
+storage activation follow the [recovery contract](execution-recovery-contract.md).
+Old origin bytes are never passed to the current admission parser as an execution
+fallback. This document defines the current boundary; it does not certify a
+deployment or a live provider result.
 
 ## Execution and failure ownership
 
@@ -38,8 +53,8 @@ If preparation stops after reservation, Studio verifies the exact loop phase and
 absence of HTTP intent in one transaction. It publishes a ContextRejection with
 the **original** reservation. If a context was already assembled, its protected
 request and measurements are retained; otherwise the refusal links the immutable
-manifest without inventing a wire digest or actual credential pin. A lost Flow
-reservation reply is reconciled using only its original command identity.
+manifest without inventing a wire digest or actual credential pin. Any lost owner reservation reply is reconciled using its original command identity;
+a new identity is not evidence that the old effect never started.
 
 For an active composed loop, encoding/current-grant admission can also refuse an
 unused reservation. Studio verifies the exact selection, protected request and
@@ -79,77 +94,56 @@ retry disposition in [execution resume](execution-resume.md);
 this abandons only the allowed local model attempt without claiming remote termination or known usage. Bridge Stop first fences admission,
 cancels active work and joins settlement before shutting down Store/Flow/DB.
 
-## Foreground command and T39 procedure
+## Official operator path and evidence
 
-The existing operator console handles account commands. `list` now also exposes
-the safe opaque `QuotaGroup` needed by Flow route configuration. It does not
-expose raw workspace identity, tokens or credentials.
+Use the existing operator console with the intended Windows user and private data
+directory, following [the acquisition procedure](studio-codex-production.md#operator-session-t44).
+The human completes provider login/consent. Keep the callback console alive and
+never log one-time URLs, read native credentials or seed ready state in the DB.
+Account listing exposes safe opaque QuotaGroup references rather than credentials
+or raw workspace identity. Configure account priority before observation and use
+the currently admitted Crew route/model/effort and authenticated catalog evidence.
+Changes in accounts, credentials or required capabilities need current owner
+validation; they do not rewrite the original Crew snapshot.
 
-1. Run the operator console using the intended Windows user and private data
-   directory, as described in [the acquisition procedure](studio-codex-production.md#operator-session-t44).
-2. Use `create` and `begin` for each account. The **human** opens each one-time URL
-   and completes provider login/consent. Keep the console alive for its callback.
-   Never log those URLs, read native auth, or seed ready state in the DB.
-3. Set each account's priority with `configure` **before** `observe`. Collect account IDs,
-   `QuotaGroup` from `list`,
-   catalog revisions, a model available to both accounts and an explicitly
-   supported effort. Catalogs expire after fifteen minutes; repeat observation and
-   publish a **new** Crew command/revision if they expired or account configuration/credentials changed.
-4. Start the normal local UI/development runtime and submit the work through the
-   official Flow execution control path:
+Start the ordinary local runtime and submit work through official Flow execution control:
 
 ```powershell
 powershell.exe -NoProfile -File .\scripts\start-theora.ps1
 ```
 
-Bridge commits Start intent and wakes the Flow runner. Flow selects and records the
-Agent from the current Crew registry, and Studio executes the exact assignment. There
-is no foreground per-NodeRun Bridge command or JSON compatibility executor.
+Bridge commits Start intent and wakes Flow. Flow selects registered ready work,
+records its exact Crew assignment and current claim, and Studio executes that
+assignment. Startup/query/Session preparation, account observation and late
+settlement cannot authorize new effects after Stop. A parked or unknown execution
+is not permission to invent a replacement claim to bypass original holds or usage.
 
-Canonical Crew roles require `text`/`tool_call` (the tool-free budget conductor requires
-`text`). Role.Output is a strict application JSON submission contract; it does not
-request provider-native `structured_output`. Explicit native requirements in stored
-configuration or immutable admission still fail closed and are not downgraded. The
-example's two minute wall allowance is explicit operator configuration; there is
-no step cap or token/monetary guarantee. Tool authority is only `workspace.read`.
+Canonical Crew roles require text/tool_call; the tool-free Budget Conductor requires
+text. Role.Output is an application JSON submission contract, not a request for
+provider-native structured_output. Explicit native requirements in stored
+configuration or immutable admission fail closed. Canonical dotted Tool names map
+to valid native names under [the current name contract](studio-codex-error-evidence.md).
 
-Canonical dotted Tool names always map to valid native names under the current
-contract. See [name and error evidence](studio-codex-error-evidence.md).
+A returned Flow receipt does not by itself prove success. Verification must inspect
+the accepted work result, exact Artifact/candidate binding, native terminal, durable
+common/wire digests, Tool/process/Git receipt and known/unknown usage.
+Missing provider percent stays missing. A settled no-send park can be resumed only
+through the current Flow command and renewed admission; unknown effects require
+native reconciliation first.
 
-The example publishes two independent probe tasks. After the first succeeds,
-change only `Claim.CommandID` to `probe-claim-2` and run the same configuration
-again. Setup commands replay their immutable receipts and Flow chooses the next
-fresh NodeRun. Reusing the first claim ID cannot send another request. A parked or
-unknown Run is not permission to issue a replacement claim or change identities
-to bypass its lifetime budget/holds.
+The current runtime restores exact private bytes from same-execution owner
+provenance. Previous experiments and original unsettled-call records are
+[archived T39 provenance](design/m5-t39-live-acceptance.md), not evidence for the
+current candidate. Product-path validation uses the ordinary Bridge/Flow/Crew/Studio
+pipeline and production adapter wire fixture. The fixture seam does not establish
+live model judgment or provider confirmation.
 
-An exit code of zero means a Flow receipt was returned, not necessarily success.
-T39 must inspect its result Artifact and Studio's durable common/wire digests,
-native terminal, Tool receipt, known/unknown meters and Studio call evidence.
-Private output or unavailable live context/model metadata may produce a truthful
-park. Record that incompatibility rather than reporting live PASS.
-
-The local reserve is computed by Studio from the pinned model window. Missing provider percent
-stays missing and does not select another execution policy. After a fully settled
-no-send park, the optional Resume command uses Flow.ResumeParked and a new claim
-identity; it cannot authorize replay of an unknown effect or replace reconciliation.
-
-The current runtime restores exact private bytes from same-Run owner provenance
-without a policy flag. The [current acceptance record](design/m5-t39-live-acceptance.md)
-separates current-source validation from original-source experiment archives and
-the operating record of unsettled external calls.
-
-The Bridge fixtures run with `go test -tags theora_fixture ./internal/bridge`.
-The fixture-only HTTP seam still runs normal account, Crew, Studio, Tool, Flow,
-Artifact and settlement owners. Current tests cover compact private terminals,
-two-turn read/final submission, shared quota observation, grant refresh, cancellation,
-unknown holds, preparation/restart and exact no-send recovery. Fixtures do not
-establish a live provider result.
-
-## Waiting-owner transfer and settled failure history
+## Current claim transfer and original settlement
 
 Each executor carries its own Flow claim through every new selection. A current
-owner lookup validates that fixed claim and never replaces it. Wait acquisition
+owner lookup validates that executor's claim and never silently replaces it.
+Takeover updates Flow's current claim through an authenticated owner command;
+it does not overwrite the original native admission. Wait acquisition
 records the owner with the snapshot; an executing snapshot may be recovered after
 an authenticated new runtime epoch under the host's exclusive data-directory
 lease. Committed responses are read without HTTP retransmission, existing Tool
@@ -162,3 +156,11 @@ merge only when previously unknown; conflicting known facts are rejected. Flow
 settlement uses ordered immutable actions in the existing budget projection. Each
 ack matches its exact action and cannot clear a successor. Usage-only confirmation
 creates no Flow action. See [common execution resume](execution-resume.md).
+
+Late native responses/usage settle the original operation/account contribution.
+An authentic result for the same current obligation may be accepted without
+dispatch after Flow verifies exact source/candidate/required conditions. This
+accept-only reconciliation does not lift Stop. A superseded submission remains
+original evidence until a separate current owner acceptance authorizes its use.
+Neither case may change the selected Session/head/prepared invocation or duplicate
+an accepted checkpoint, Artifact or cumulative charge.
