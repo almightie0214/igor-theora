@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+var errExecutionBudgetSuperseded = errors.New("execution budget belongs to a recovery successor")
+
 // ExecutionRun exposes immutable history identity without claim tokens, private
 // context, credentials or host filesystem paths from the admission manifest.
 type ExecutionRun struct {
@@ -91,6 +93,9 @@ func (s *Store) QueryExecutionRunOwners(ctx context.Context, project string, nod
 			}
 			if out[i].Loop != nil {
 				budget, budgetErr := executionRunBudget(ctx, tx, out[i].ID)
+				if errors.Is(budgetErr, errExecutionBudgetSuperseded) {
+					continue
+				}
 				if budgetErr != nil {
 					return budgetErr
 				}
@@ -127,7 +132,10 @@ func (s *Store) queryExecution(ctx context.Context, project string, wanted map[s
 			}
 			if out.Runs[i].Loop != nil {
 				var budget BudgetSummary
-				if budget, e = executionRunBudget(ctx, tx, out.Runs[i].ID); e != nil {
+				if budget, e = executionRunBudget(ctx, tx, out.Runs[i].ID); errors.Is(e, errExecutionBudgetSuperseded) {
+					e = nil
+					continue
+				} else if e != nil {
 					return e
 				}
 				out.Runs[i].Budget = publicExecutionBudget(budget)
@@ -157,6 +165,15 @@ func executionRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (Budget
 	}
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT result FROM studio_loops WHERE run_id=? AND state='terminal'`, run).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			superseded, recoveryErr := executionBudgetSuperseded(ctx, tx, run, head, current.Identity)
+			if recoveryErr != nil {
+				return BudgetSummary{}, recoveryErr
+			}
+			if superseded {
+				return BudgetSummary{}, errExecutionBudgetSuperseded
+			}
+		}
 		return BudgetSummary{}, err
 	}
 	var result LoopResult
@@ -167,6 +184,59 @@ func executionRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (Budget
 		return BudgetSummary{}, ErrConflict
 	}
 	return *result.Budget, nil
+}
+
+func executionBudgetSuperseded(ctx context.Context, tx *sql.Tx, run, head AgentRunID, identity string) (bool, error) {
+	var state string
+	var result []byte
+	if err := tx.QueryRowContext(ctx, `SELECT state,result FROM studio_loops WHERE run_id=?`, run).Scan(&state, &result); err != nil {
+		return false, err
+	}
+	if state != "waiting" || len(result) != 0 {
+		return false, nil
+	}
+	var project string
+	if err := tx.QueryRowContext(ctx, `SELECT project FROM studio_runs WHERE run_id=?`, run).Scan(&project); err != nil {
+		return false, err
+	}
+	// ponytail: linear ancestry walk; add a materialized ancestor index only if
+	// recovery history makes status-query latency measurable.
+	seen := make(map[AgentRunID]bool)
+	for current := head; current != ""; {
+		if current == run {
+			return true, nil
+		}
+		if seen[current] {
+			return false, ErrConflict
+		}
+		seen[current] = true
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `SELECT r.admission FROM studio_runs r JOIN studio_loops l ON l.run_id=r.run_id WHERE r.project=? AND r.run_id=?`, project, current).Scan(&raw); err != nil {
+			return false, err
+		}
+		previous, err := executionBudgetPredecessor(raw, run, identity)
+		if err != nil {
+			return false, err
+		}
+		current = previous
+	}
+	return false, nil
+}
+
+func executionBudgetPredecessor(raw []byte, target AgentRunID, identity string) (AgentRunID, error) {
+	var admission AdmissionSnapshot
+	if json.Unmarshal(raw, &admission) != nil || admission.Origin.NodeRun == nil || budgetIdentity(admission) != identity {
+		return "", ErrConflict
+	}
+	previous := admission.Budget.PreviousRun
+	if previous != target {
+		return previous, nil
+	}
+	binding, recovery := admission.Origin.NodeRun.FreshRecovery, admission.Recovery
+	if binding == nil || recovery == nil || recovery.PreviousRun != target || recovery.BindingDigest != recoveryBindingDigest(*binding) {
+		return "", ErrConflict
+	}
+	return previous, nil
 }
 
 // RefreshExecutionRevision binds the public revision to the final owner view,
