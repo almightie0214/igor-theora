@@ -25,6 +25,35 @@ type InputMaterial struct {
 	Sources []string
 }
 
+// P contains execution rules, not per-attempt identities, observations or usage.
+func protectedExecutionSettings(a AdmissionSnapshot) ([]byte, error) {
+	var crew map[string]json.RawMessage
+	if err := json.Unmarshal(a.Crew, &crew); err != nil {
+		return nil, err
+	}
+	settings := make(map[string]json.RawMessage)
+	for _, key := range []string{"Role", "Contract", "Skills", "Tools"} {
+		if value, ok := crew[key]; ok {
+			settings[key] = value
+		}
+	}
+	return json.Marshal(struct {
+		Crew                         map[string]json.RawMessage
+		Workspace, Profile, Platform string
+	}{settings, a.Execution.Workspace, a.Execution.Profile, a.Execution.Platform})
+}
+
+func protectedTaskBase(admission AdmissionSnapshot) ([]byte, error) {
+	admission, err := protectedTaskAdmission(admission)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(struct {
+		Task   *TaskMaterial
+		Inputs json.RawMessage
+	}{admission.Origin.NodeRun.Material, admission.Origin.NodeRun.InputProjection})
+}
+
 // Capacity failure cannot omit an unknown effect beyond the first query page.
 func (s *Store) materialCapacityEffects(ctx context.Context, c ContextCommand) ([]ToolEffect, error) {
 	var out []ToolEffect

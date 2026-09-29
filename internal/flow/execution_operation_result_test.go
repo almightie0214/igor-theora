@@ -13,6 +13,8 @@ import (
 func normalizedOwnerResult(t *testing.T, r Root, q ExecutionRequest, stage DevelopmentStage) SettleCommand {
 	t.Helper()
 	base := successResult(q)
+	binding := reviewFixtureBinding()
+	base.Completion = &CompletionEvidence{Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{binding.Candidate.Object}}
 	base.CommandID, base.ResultID = "receipt-"+q.RunID, "receipt-"+q.RunID
 	var result SettleCommand
 	var err error

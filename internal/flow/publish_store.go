@@ -145,6 +145,11 @@ func persistTask(ctx context.Context, tx *sql.Tx, b GoalBundle, t Task) error {
 	if err != nil {
 		return err
 	}
+	// Publication admits only unstarted Tasks. Record that known empty current
+	// state; absent records in old storage remain explicitly unavailable.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_current_execution(project,task_id,run_id,summary) VALUES(?,?,NULL,'{}') ON CONFLICT(project,task_id) DO NOTHING`, b.Project, t.ID); err != nil {
+		return err
+	}
 	if err := insertGraph(ctx, tx, b.Project, g.Revision, "execution", b.ID, t.ID, canonicalJSON(g)); err != nil {
 		return err
 	}

@@ -49,7 +49,7 @@ func repairActionAuthority(registry crew.Registry, original crew.SnapshotMateria
 		return false, nil
 	}
 	for _, agent := range registry.Agents {
-		if action == flow.ConflictOriginalImplementer && (agent.ID != original.Agent.ID || agent.Role != original.Role.ID) {
+		if agent.Role != original.Role.ID {
 			continue
 		}
 		policy := agent.Tools
@@ -57,8 +57,8 @@ func repairActionAuthority(registry crew.Registry, original crew.SnapshotMateria
 		if err != nil {
 			return false, err
 		}
-		if action == flow.ConflictOriginalImplementer {
-			return repairToolsCovered(ceiling, original.Tools), nil
+		if repairToolsCovered(ceiling, original.Tools) {
+			return true, nil
 		}
 	}
 	return false, nil

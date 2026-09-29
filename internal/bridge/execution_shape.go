@@ -31,6 +31,9 @@ func (h *LocalAPI) addExecutionShapes(_ context.Context, _ *bridgeRuntime, out *
 func taskExecutionShape(control ExecutionTargetControl, lifecycle flow.TaskLifecycle, snapshot flow.ExecutionTargetsQuery) TaskExecutionShape {
 	ref := flow.ScopeTaskRef{Goal: control.Target.Goal, Task: control.Target.Task}
 	shape := TaskExecutionShape{Selected: slices.Contains(snapshot.Scope.Members, ref), Lifecycle: lifecycle, Owner: "flow", DetailsStatus: "ok"}
+	if control.Current != nil && control.Current.Diagnostic != "" {
+		shape.DetailsStatus = control.Current.Diagnostic
+	}
 	switch {
 	case lifecycle == flow.TaskCompleted:
 		shape.Reason = "completed"

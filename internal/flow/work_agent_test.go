@@ -306,7 +306,7 @@ func assertNoWorkAgentClaim(t *testing.T, r Root, project ProjectKey) {
 	}
 }
 
-func TestWorkAgentPersistsAcrossReopenAndClaimTransfer(t *testing.T) {
+func TestWorkAgentReopenRetainsAssignmentWithoutAutomaticAdmission(t *testing.T) {
 	ctx := context.Background()
 	r, q, db, policy := callWaitFixture(t)
 	want := WorkAgent{Agent: "original", Role: "implementer"}
@@ -325,15 +325,12 @@ func TestWorkAgentPersistsAcrossReopenAndClaimTransfer(t *testing.T) {
 		t.Fatal("stale claim assigned work")
 	}
 	next, err := r.ClaimProject(ctx, ProjectClaimCommand{Project: q.Project, CommandID: "transfer"})
-	if err != nil || next.Request == nil {
-		t.Fatal(next, err)
+	if err != nil || next.Request != nil || next.Reason != "execution_scope_required" {
+		t.Fatal("restart automatically restored execution authority", next, err)
 	}
-	got, err = r.AssignWorkAgent(ctx, *next.Request, WorkAgent{Agent: "new-config-choice", Role: "implementer"})
-	if err != nil || got != want {
-		t.Fatal("employee changed", got, err)
-	}
-	if _, err = r.AssignWorkAgent(ctx, *next.Request, WorkAgent{Agent: "original", Role: "reviewer"}); err == nil {
-		t.Fatal("work Role changed")
+	var retained WorkAgent
+	if err = db.QueryRow(`SELECT agent,role FROM flow_work_agents WHERE project=? AND source_run=?`, q.Project, q.RunID).Scan(&retained.Agent, &retained.Role); err != nil || retained != want {
+		t.Fatal("restart lost immutable author attribution", retained, err)
 	}
 }
 

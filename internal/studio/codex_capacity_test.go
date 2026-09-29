@@ -1,8 +1,10 @@
 package studio
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -45,7 +47,7 @@ func TestCodexCapacityFinalEscapingSchemaAndOverflow(t *testing.T) {
 	}
 }
 
-func TestCodexCapacityStableBindingExcludesDynamicProjection(t *testing.T) {
+func TestCodexCapacityStableFieldsExcludeDynamicInput(t *testing.T) {
 	r, m := capacityFixture()
 	first, err := EncodeCodexInvocation(r, nil, nil)
 	if err != nil {
@@ -56,13 +58,12 @@ func TestCodexCapacityStableBindingExcludesDynamicProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := struct{ PrefixPresent, CachePresent, SamePrefix, SameCache, DifferentWire bool }{first.StablePrefixDigest != [32]byte{}, first.CacheBindingDigest != [32]byte{}, first.StablePrefixDigest == second.StablePrefixDigest, first.CacheBindingDigest == second.CacheBindingDigest, first.WireDigest != second.WireDigest}
-	if binding != (struct{ PrefixPresent, CachePresent, SamePrefix, SameCache, DifferentWire bool }{true, true, true, true, true}) {
-		t.Fatal("dynamic projection changed stable/cache binding")
+	stable := codexEncodedStableFields(t, first.Body)
+	if !reflect.DeepEqual(stable, codexEncodedStableFields(t, second.Body)) || bytes.Equal(first.Body, second.Body) {
+		t.Fatal("dynamic input changed stable request fields or failed to change provider body")
 	}
 	observation, err := measureCodexCapacity(r, second, m)
-	final := struct{ Prefix, Cache, Bytes, Estimated bool }{observation.StablePrefixDigest == second.StablePrefixDigest, observation.CacheBindingDigest == second.CacheBindingDigest, observation.EnvelopeBytes == len(second.Body), observation.EstimatedInputTokens != 0}
-	if err != nil || final != (struct{ Prefix, Cache, Bytes, Estimated bool }{true, true, true, true}) {
+	if err != nil || observation.EnvelopeBytes != len(second.Body) || observation.EstimatedInputTokens == 0 {
 		t.Fatal("final envelope observation incomplete", err)
 	}
 	r.Instructions = append(r.Instructions, "changed stable instruction")
@@ -70,9 +71,26 @@ func TestCodexCapacityStableBindingExcludesDynamicProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changed.StablePrefixDigest == second.StablePrefixDigest || changed.CacheBindingDigest == second.CacheBindingDigest {
-		t.Fatal("stable instruction did not change binding")
+	if bytes.Equal(codexEncodedStableFields(t, changed.Body)["instructions"], stable["instructions"]) {
+		t.Fatal("stable instruction did not change encoded request")
 	}
+}
+
+// Compare the provider's actual stable configuration, without manufacturing a
+// digest or assuming JSON object field order defines the model's input prefix.
+func codexEncodedStableFields(t *testing.T, body []byte) map[string]json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"instructions", "tools", "input"} {
+		if len(fields[name]) == 0 {
+			t.Fatalf("provider request missing %s", name)
+		}
+	}
+	delete(fields, "input")
+	return fields
 }
 
 func TestCodexCapacityRejectsUnprovenCombinations(t *testing.T) {

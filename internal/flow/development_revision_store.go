@@ -59,6 +59,9 @@ func retireDevelopmentNodes(ctx context.Context, tx *sql.Tx, project ProjectKey,
 	// Publish waits for trusted readiness. Preserve a sibling's sealed readiness;
 	// ordinary expansion cannot revoke it or reopen retired/unknown-effect leaves.
 	// A parked business outcome also parks pending nodes in its source branch.
+	if g.Development == nil {
+		return nil
+	}
 	source, _ := developmentBinding(g, p.Source)
 	for _, binding := range g.Development.Nodes {
 		if binding.Stage != DevelopmentPublish && (p.TaskState != TaskParked || binding.BranchID != source.BranchID) {

@@ -5,12 +5,22 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 )
 
 func completionLineageFromSnapshot(ctx context.Context, tx *sql.Tx, snapshot scopePreviewSnapshot, ref ScopeTaskRef) (TaskCompletionLineage, error) {
 	for _, goal := range snapshot.Goals {
 		if goal.Snapshot.Bundle.ID == ref.Goal {
-			return loadTaskCompletionLineage(ctx, tx, goal.Snapshot.Bundle, ref.Task)
+			b := goal.Snapshot.Bundle
+			task := lineageTask(b, ref.Task)
+			out := TaskCompletionLineage{Project: b.Project, Ref: ref, Graph: task.Graph.Revision, IntentDigest: TaskIntentDigest(b, task)}
+			source, err := currentCompletionSource(ctx, tx, b, ref.Task)
+			if err == nil {
+				out.Runs = []TaskCompletionRun{source}
+			} else if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrTaskCompletionStageUnsupported) && !errors.Is(err, ErrInvalidResult) {
+				return out, err
+			}
+			return out, nil
 		}
 	}
 	return TaskCompletionLineage{}, ErrNotFound

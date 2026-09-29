@@ -88,18 +88,19 @@ func assertFlowInputWire(t *testing.T, r InvocationRequest, projection, goal, ta
 	if strings.Contains(body.Instructions, "INPUT_AUTHORITY_CANARY") || strings.Contains(body.Instructions, "source-canary") {
 		t.Fatal("Flow input elevated to instructions")
 	}
-	for _, objective := range []string{goal, task} {
-		encoded, _ := json.Marshal(objective)
-		if !strings.Contains(body.Instructions, string(encoded)) {
-			t.Fatal("multiline objective changed")
-		}
-	}
 	found := false
 	for _, item := range body.Input {
 		for _, content := range item.Content {
-			if content.Text == projection {
+			var base struct {
+				Task   TaskMaterial
+				Inputs json.RawMessage
+			}
+			if json.Unmarshal([]byte(content.Text), &base) == nil && string(base.Inputs) == projection {
 				if item.Role != "user" {
 					t.Fatal("input role elevated")
+				}
+				if base.Task.GoalObjective != goal || base.Task.TaskObjective != task {
+					t.Fatal("multiline objective changed")
 				}
 				found = true
 			}

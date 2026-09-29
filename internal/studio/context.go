@@ -28,8 +28,6 @@ type ContextObservation struct {
 	ProjectedPublicItems     int
 	ProjectedPublicBytes     uint64
 	ProjectionSource         string `json:",omitempty"`
-	StablePrefixDigest       [32]byte
-	CacheBindingDigest       [32]byte
 	EnvelopeBytes            int
 	EstimatedInputTokens     int
 	ReserveTokens            int

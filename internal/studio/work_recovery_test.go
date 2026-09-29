@@ -210,6 +210,7 @@ func TestWorkRecoveryContinuationPreservesSealedAccount(t *testing.T) {
 	}
 	q := *c.Origin.NodeRun
 	q.RunID, q.ContinuationRun = "continued-fresh", q.RunID
+	q.SessionSourceRun = q.ContinuationRun
 	q.TaskGraph, q.ExecutionGraph = json.RawMessage(`{}`), json.RawMessage(`{}`)
 	if _, err := CaptureNodeRunRequest(q); err != nil {
 		t.Fatal("continuation lost carried recovery provenance", err)

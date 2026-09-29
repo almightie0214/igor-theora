@@ -5,45 +5,29 @@ package bridge
 import (
 	"context"
 	"testing"
-	"time"
-
-	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
 func TestSessionTwoFindingRounds(t *testing.T) {
-	f := newSessionFixture(t)
+	f := productPipelineFixture(t)
 	f.findings.Store(2)
-	f.bundle.Tasks = f.bundle.Tasks[:1]
-	f.bundle.Edges = nil
-	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "triage-publish", Bundle: f.bundle}, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "triage-policy", Limits: flow.ExecutionLimits{}, Reason: "fixture"}, nil)
-	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "triage-scope"))
-	deadline := time.Now().Add(5 * time.Minute)
-	for time.Now().Before(deadline) {
-		var observation sessionObservation
-		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
-		if observation.LastError != "" {
-			t.Fatal(observation)
-		}
-		state, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", "goal")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if state.Tasks["A"] == flow.TaskSucceeded {
-			var grants, exact int
-			if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_process_delegations`).Scan(&grants); err != nil || grants != 1 {
-				t.Fatal("repeated operator grant", grants, err)
-			}
-			if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_process_approvals WHERE json_extract(payload,'$.Binding.Kind')='gate'`).Scan(&exact); err != nil || exact != 3 {
-				t.Fatal("exact Gate round counts", exact, err)
-			}
-			assertAutomaticCorrectionEvidence(t, f)
-			t.Log("two automatic correction rounds with durable finding evidence and independent review")
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+	registerGateRecoveryTask(t, f)
+	waitProductCompletion(t, f, f.bundle, 3)
+	assertAutomaticCorrectionEvidence(t, f)
+	assertWorkflowSessionRounds(t, f)
+	t.Log("two automatic correction rounds with durable finding evidence and independent review")
+}
+
+func assertWorkflowSessionRounds(t *testing.T, f *sessionFixture) {
+	t.Helper()
+	var workflows, implementation, reviews, findings int
+	err := f.server.runtime.database.QueryRow(`SELECT
+ (SELECT count(*) FROM flow_workflows WHERE project='project' AND task_id=?),
+ (SELECT count(*) FROM studio_sessions WHERE project='project' AND (purpose='implementation' OR purpose LIKE 'implementation:%')),
+ (SELECT count(*) FROM studio_sessions WHERE project='project' AND purpose LIKE 'review:%'),
+ (SELECT count(*) FROM flow_completion_checkpoints c JOIN flow_work_units u ON u.project=c.project AND u.workflow_id=c.workflow_id AND u.id=c.work_unit WHERE c.project='project' AND u.meaning='findings resolved')`, f.bundle.Tasks[0].ID).Scan(&workflows, &implementation, &reviews, &findings)
+	if err != nil || workflows != 1 || implementation != 1 || reviews != 3 || findings != 2 {
+		t.Fatal("workflow/session/completion boundaries changed across corrections", workflows, implementation, reviews, findings, err)
 	}
-	t.Fatal("triage fixture timeout")
 }
 
 func assertAutomaticCorrectionEvidence(t *testing.T, f *sessionFixture) {

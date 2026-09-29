@@ -23,6 +23,9 @@ type ConfirmIntegrationCommand struct {
 	Project   ProjectKey
 	CommandID string
 	Evidence  IntegrationConfirmationEvidence
+	// PublishJoined is trusted evidence from a reaped retry executor. Ref
+	// observation alone must leave an unjoined operation protected.
+	PublishJoined bool
 }
 
 type IntegrationConfirmationReceipt struct {
@@ -63,6 +66,11 @@ func (r Root) ConfirmIntegration(ctx context.Context, c ConfirmIntegrationComman
 			if err != nil {
 				return err
 			}
+			if c.PublishJoined {
+				if err = settleJoinedPublication(ctx, tx, i); err != nil {
+					return err
+				}
+			}
 			out, err = persistIntegrationConfirmation(ctx, tx, i, q, c.Evidence)
 			if err != nil {
 				return err
@@ -83,6 +91,13 @@ func (r Root) ConfirmIntegration(ctx context.Context, c ConfirmIntegrationComman
 }
 
 func confirmationIntent(ctx context.Context, tx *sql.Tx, c ConfirmIntegrationCommand) (IntegrationIntent, error) {
+	if c.Evidence.ObservedHead != c.Evidence.Binding.Commit {
+		return IntegrationIntent{}, ErrInvalidResult
+	}
+	return integrationObservationIntent(ctx, tx, c)
+}
+
+func integrationObservationIntent(ctx context.Context, tx *sql.Tx, c ConfirmIntegrationCommand) (IntegrationIntent, error) {
 	var i IntegrationIntent
 	var raw []byte
 	err := tx.QueryRowContext(ctx, "SELECT evidence FROM flow_integration_intents WHERE project=? AND identity=?", c.Project, c.Evidence.Intent).Scan(&raw)
@@ -96,7 +111,7 @@ func confirmationIntent(ctx context.Context, tx *sql.Tx, c ConfirmIntegrationCom
 	if e.RunID != q.RunID || e.Epoch != q.Epoch || e.ClaimToken != q.ClaimToken {
 		return i, ErrStaleRun
 	}
-	if e.Reservation != i.Reservation || e.Binding != i.Candidate.Binding || e.IntegrationGitTargetKey != i.Candidate.IntegrationGitTargetKey || e.IntegrationBranchRef != i.Candidate.IntegrationBranchRef || e.ObservedHead != i.Candidate.Binding.Commit {
+	if e.Reservation != i.Reservation || e.Binding != i.Candidate.Binding || e.IntegrationGitTargetKey != i.Candidate.IntegrationGitTargetKey || e.IntegrationBranchRef != i.Candidate.IntegrationBranchRef {
 		return i, ErrInvalidResult
 	}
 	return i, nil

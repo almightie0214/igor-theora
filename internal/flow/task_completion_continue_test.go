@@ -15,7 +15,7 @@ func TestTaskCompletionPrefersVerifiedContinuationAfterFailedAnalysis(t *testing
 		t.Fatal(err)
 	}
 	out, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil || !out.Continued || out.Implement != c.SourceNode {
+	if err != nil || !out.Continued || out.Node != c.SourceNode {
 		t.Fatal("verified work was replaced by fresh work", out, err)
 	}
 	after, err := r.QueryTaskCompletionLineage(t.Context(), c.Project, c.Goal, c.Task)

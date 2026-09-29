@@ -42,6 +42,7 @@ func TestWorkWorkspaceRetainsSlotAndAdmission(t *testing.T) {
 		q := command
 		if sameRun {
 			q.Request.RunID, q.Request.ContinuationRun = old.Admission.Origin.NodeRun.RunID, ""
+			q.Request.SessionSourceRun = q.Request.ContinuationRun
 		}
 		p, err := s.PlanWorkWorkspace(ctx, q)
 		want := []string{old.Admission.Execution.Scratch, filepath.Dir(w.Path)}
@@ -130,6 +131,7 @@ func TestWorkWorkspaceRejectsUnsettledPredecessor(t *testing.T) {
 	}
 	q := *old.Admission.Origin.NodeRun
 	q.RunID, q.ContinuationRun = "continued", q.RunID
+	q.SessionSourceRun = q.ContinuationRun
 	if _, err := s.PlanWorkWorkspace(ctx, WorkWorkspaceCommand{Request: q}); err == nil {
 		t.Fatal("unsettled work could select a workspace")
 	}

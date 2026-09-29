@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, wire CodexEncodedInvocation) (selection SelectionReceipt, out DispatchEvidence, err error) {
+func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, wire EncodedInvocation) (selection SelectionReceipt, out DispatchEvidence, err error) {
 	if err = s.authorizeInvocationRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
 		return
 	}
@@ -70,19 +70,9 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		if e != nil {
 			return e
 		}
-		out.OAuth = &OAuthDispatchEvidence{Grant: binding, CommonDigest: wire.CommonDigest, WireDigest: wire.WireDigest, Request: r}
-		raw, e = json.Marshal(out)
-		if e != nil {
-			return e
-		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, b.Dispatch, c.Run, c.Selection, raw)
-		if e != nil {
-			return e
-		}
-		if e = recordIncludedRetrievalTx(ctx, tx, c.Run, c.Request); e != nil {
-			return e
-		}
-		if e = recordDispatchProjection(ctx, tx, b, "intent", EvidenceInvocation, raw); e != nil {
+		out.OAuth = &OAuthDispatchEvidence{Grant: binding, WireDigest: wire.WireDigest}
+		out.Invocation = &InvocationDispatchEvidence{CommonDigest: wire.CommonDigest, Request: r}
+		if e = saveInvocationIntentTx(ctx, tx, c.Lane, c.Run, out); e != nil {
 			return e
 		}
 		return publication.appendPreparedTx(ctx, tx, prepared)
@@ -106,7 +96,7 @@ func dispatchContextBindingTx(ctx context.Context, tx *sql.Tx, c CodexDispatchCo
 
 // Admission is checked inside the same transaction as durable intent creation.
 // Every invocation uses the same route, protected-context and capacity checks.
-func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, selected SelectionReceipt, wire CodexEncodedInvocation) (ContextObservation, error) {
+func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, selected SelectionReceipt, wire EncodedInvocation) (ContextObservation, error) {
 	o := ContextObservation{Policy: "codex-encoded-bytes-unverified", EnvelopeBytes: len(wire.Body)}
 	var pending int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, c.Run).Scan(&pending); err != nil {

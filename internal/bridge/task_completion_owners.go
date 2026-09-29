@@ -2,7 +2,7 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"errors"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
@@ -21,6 +21,22 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 	evidence, err := s.rt.agents.store.QueryWorkRecovery(ctx, binding)
 	if err != nil {
 		return out, "studio", err
+	}
+	if !evidence.FreshEligible {
+		return out, "studio", flow.ErrExecutionResumeBlocked
+	}
+	work, err := s.rt.root.flow.QueryTaskCompletionWork(ctx, c)
+	if err != nil {
+		return out, "flow", err
+	}
+	_, configured, special, err := s.candidateConfig(work)
+	if err != nil {
+		return out, "bridge", err
+	}
+	_, needsCrew := candidateCrewRole(work, configured)
+	if special || !needsCrew && work.Work.Kind != "agent" && configured.Crew.Agent == "" {
+		out.FreshEligible = true
+		return out, "flow", nil
 	}
 	current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(c.Project))
 	if err != nil {
@@ -42,53 +58,50 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 }
 
 func (s *developmentSession) completionContinuationReady(ctx context.Context, current crew.ConfigRevision, previous studio.RunManifest) (bool, error) {
-	var admitted crew.SnapshotMaterial
-	if err := json.Unmarshal(previous.Admission.Crew, &admitted); err != nil {
-		return false, err
+	if previous.Admission.Session == "" {
+		return false, nil
 	}
-	allowed, err := repairActionAuthority(current.Registry, admitted, flow.ConflictOriginalImplementer)
-	if err != nil || !allowed {
-		return false, err
-	}
-	snapshot, err := s.rt.root.crew.Resolve(ctx, crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest, Agent: admitted.Agent.ID, Tools: admitted.Tools})
-	if err != nil {
-		return false, err
-	}
-	raw, err := json.Marshal(snapshot.Material())
-	if err != nil {
-		return false, err
-	}
-	captured, err := studio.CaptureCrewMaterial(raw, snapshot.Digest())
-	if err != nil {
-		return false, err
-	}
-	err = s.rt.agents.store.ValidateWorkContinuationCrew(ctx, string(current.Project), previous.ID, captured)
-	if errors.Is(err, studio.ErrConflict) {
+	head, err := s.rt.agents.store.SessionHead(ctx, string(current.Project), previous.Admission.Session)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	_, err = s.rt.agents.continuationSupervisorBudget(ctx, previous, previous.Admission.Budget, current)
-	return err == nil, err
+	origin := previous.Admission.Origin.NodeRun
+	return origin != nil && head.Workflow == origin.WorkflowRun, nil
 }
 
 func (s *developmentSession) completionFreshAuthority(ctx context.Context, c flow.TaskCompletionRecoveryCommand, current crew.ConfigRevision) error {
-	binding, err := s.completionStageBinding(c)
+	work, err := s.rt.root.flow.QueryTaskCompletionWork(ctx, c)
 	if err != nil {
 		return err
 	}
-	request, err := crew.WorkRequest(current, crew.RoleImplementer, binding.Crew.Agent)
+	_, binding, special, err := s.candidateConfig(work)
 	if err != nil {
 		return err
 	}
-	if !binding.AutoCrew {
-		request.Tools = binding.Crew.Tools
-	} else {
-		request.Tools = implementedWorkTools(request.Tools, "agent", binding.ProcessTools)
+	role, needed := candidateCrewRole(work, binding)
+	if special || !needed && work.Work.Kind != "agent" && binding.Crew.Agent == "" {
+		return nil
+	}
+	request := binding.Crew
+	request.Project, request.Revision, request.ConfigDigest = current.Project, current.Revision, current.Digest
+	if needed {
+		request, err = crew.WorkRequest(current, role, candidateCrewAgent(work, binding))
+	}
+	if err != nil {
+		return err
+	}
+	request, err = candidateCrewTools(request, work, binding)
+	if err != nil {
+		return err
 	}
 	snapshot, err := s.rt.root.crew.Resolve(ctx, request)
 	if err != nil {
+		return err
+	}
+	if err = validateCrewWork(work, snapshot.Material()); err != nil {
 		return err
 	}
 	validation, err := s.rt.agents.store.ValidateRoleRoute(ctx, roleRouteCheck(current, snapshot.Material().Route))
@@ -101,19 +114,4 @@ func (s *developmentSession) completionFreshAuthority(ctx context.Context, c flo
 	// The ordinary Flow claim is the only execution authority; no prior
 	// workspace grant is required before Studio admission.
 	return nil
-}
-
-func (s *developmentSession) completionStageBinding(c flow.TaskCompletionRecoveryCommand) (AgentBinding, error) {
-	if s.config.API.Development != nil {
-		return projectStageBinding(crew.ProjectKey(c.Project), s.config.API.Development, flow.DevelopmentImplement), nil
-	}
-	for _, task := range s.config.Tasks {
-		if task.Goal == c.Goal && task.Task == c.Task {
-			binding, ok := task.Stages[flow.DevelopmentImplement]
-			if ok {
-				return binding, nil
-			}
-		}
-	}
-	return AgentBinding{}, flow.ErrTaskCompletionStageUnsupported
 }

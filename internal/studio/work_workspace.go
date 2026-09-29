@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 )
 
@@ -84,6 +85,9 @@ func (s *Store) PlanAdmittedWorkspace(ctx context.Context, m RunManifest, reposi
 		return p, nil
 	}
 	w, err := s.WorkSessionWorkspace(ctx, m)
+	if errors.Is(err, os.ErrNotExist) {
+		w, _, err = s.PreservedWorkSessionWorkspace(ctx, m)
+	}
 	if err != nil || w.GitRepository != repository {
 		return WorkWorkspacePlan{}, errors.Join(ErrConflict, err)
 	}

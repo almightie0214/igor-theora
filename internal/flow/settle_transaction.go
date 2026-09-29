@@ -56,6 +56,9 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	if err = settleProjections(ctx, tx, q); err != nil {
 		return receipt, decision, fmt.Errorf("settle projections: %w", err)
 	}
+	if receipt.Completion, err = loadAttemptCompletion(ctx, tx, c.Project, c.RunID); err != nil {
+		return receipt, decision, err
+	}
 	err = persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
 	return receipt, decision, err
 }

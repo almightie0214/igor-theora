@@ -108,7 +108,7 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 		if err = json.Unmarshal(evidence, &dispatch); err != nil {
 			return nil, err
 		}
-		if dispatch.OAuth == nil {
+		if dispatch.Invocation == nil {
 			return nil, ErrConflict
 		}
 		retried, err := checkpointRetryRecord(ctx, tx, AgentRunID(dispatch.Operation.Binding.AgentRun), dispatch.Dispatch)
@@ -118,7 +118,7 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 		if retried {
 			continue
 		}
-		work.Results = append(work.Results, dispatch.OAuth.Result)
+		work.Results = append(work.Results, dispatch.Invocation.Result)
 		if err = appendTokenToolEvidence(ctx, tx, dispatch, work); err != nil {
 			return nil, err
 		}
@@ -127,7 +127,7 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 }
 
 func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchEvidence, work *tokenWorkEvidence) error {
-	for _, item := range dispatch.OAuth.Result.Content {
+	for _, item := range dispatch.Invocation.Result.Content {
 		if item.Call == nil || item.Call.Name == "context.update" {
 			continue
 		}

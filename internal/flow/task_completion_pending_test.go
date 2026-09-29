@@ -51,7 +51,7 @@ func assertTaskCompletionPendingProjection(t *testing.T, r Root, c TaskCompletio
 func assertResumedTaskCompletionClaim(t *testing.T, r Root, c TaskCompletionRecoveryCommand, out TaskCompletionRecoveryReceipt, resume ResumeReceipt) {
 	t.Helper()
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "recovered-pending"})
-	if err != nil || claim.Request == nil || claim.Request.Node != out.Implement {
+	if err != nil || claim.Request == nil || claim.Request.Node != out.Node {
 		t.Fatal(claim, err)
 	}
 	if out.Continued {

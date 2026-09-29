@@ -117,8 +117,8 @@ func assertPublicationAcceptedOnce(t *testing.T, f *sessionFixture, intent flow.
 	var settlements, receipts, artifacts int
 	if err := f.server.runtime.database.QueryRow(`SELECT
 (SELECT count(*) FROM flow_integration_settlements WHERE intent=? AND outcome='ref_confirmed'),
-(SELECT count(*) FROM flow_receipts WHERE command_id=?),
-(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=? AND output_port='publication')`, intent.Identity, "development-confirm-"+intent.Identity, intent.Request.RunID).Scan(&settlements, &receipts, &artifacts); err != nil || settlements != want || receipts != want || artifacts != want {
+(SELECT count(*) FROM flow_receipts WHERE command_id IN (?,?)),
+(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=? AND output_port='publication')`, intent.Identity, "development-confirm-"+intent.Identity, "development-retry-confirm-"+intent.Identity, intent.Request.RunID).Scan(&settlements, &receipts, &artifacts); err != nil || settlements != want || receipts != want || artifacts != want {
 		t.Fatal("publication acceptance was partial, absent or duplicated", settlements, receipts, artifacts, want, err)
 	}
 	if want == 0 {
@@ -194,7 +194,7 @@ FROM (SELECT * FROM flow_artifacts WHERE producer_run_id!=? ORDER BY id)`, q.Run
 	return e
 }
 
-func TestProjectPublicationUnconfirmedRefAllowsUnrelatedWork(t *testing.T) {
+func TestProjectPublicationExpectedHeadRetryAllowsSubsequentWork(t *testing.T) {
 	f := productPipelineFixture(t)
 	const failure = "publication stopped after intent before Git"
 	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER publication_dispatch_fault
@@ -230,20 +230,15 @@ BEGIN SELECT RAISE(ABORT,'publication stopped after intent before Git'); END`); 
 		t.Fatal("independent authored Goal missing")
 	}
 	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
+	waitOriginalPublicationRecovery(t, f, intent)
 	waitUnrelatedPublicationWork(t, f, other)
-	assertPublicationAcceptedOnce(t, f, intent, 0)
-	pending, err := f.server.runtime.root.flow.PendingIntegrationIntents(t.Context(), "project")
-	if err != nil || len(pending) != 1 || !reflect.DeepEqual(pending[0], intent) {
-		t.Fatal("unknown publication intent was cleared or changed", pending, err)
-	}
+	assertPublicationAcceptedOnce(t, f, intent, 1)
 	var after []byte
 	if err := f.server.runtime.database.QueryRow(`SELECT evidence FROM flow_integration_intents WHERE identity=?`, intent.Identity).Scan(&after); err != nil || !bytes.Equal(before, after) {
 		t.Fatal("original unknown intent bytes changed", err)
 	}
-	if head := developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef); head != intent.Candidate.Binding.Head {
-		t.Fatal("unknown publication was reissued", head)
-	}
-	t.Log("ordinary wake retained the unconfirmed target and original intent while independent model/finalizer work completed")
+	developmentGit(t, f.target.GitRepository, "merge-base", "--is-ancestor", intent.Candidate.Binding.Commit, f.target.BranchRef)
+	t.Log("explicit Start reconciled original exact-H intent before subsequent model/finalizer work completed")
 }
 
 func waitUnrelatedPublicationWork(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {

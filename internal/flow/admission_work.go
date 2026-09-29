@@ -84,6 +84,9 @@ func planWorkRequirement(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, no
 	if err = loadContinuation(ctx, tx, &q); err != nil {
 		return WorkRequirement{}, err
 	}
+	if err = planWorkflowSession(ctx, tx, &q); err != nil {
+		return WorkRequirement{}, err
+	}
 	observation.State = s.Nodes[node].State
 	observation.RetryEligible = s.Nodes[node].RetryNotBefore == 0
 	return buildWorkRequirement(ctx, tx, q, observation)

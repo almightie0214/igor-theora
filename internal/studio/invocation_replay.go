@@ -21,21 +21,21 @@ func (p *codexCallComposer) replayRequest(ctx context.Context, input *Invocation
 	if err != nil {
 		return out, false, err
 	}
-	if out.OAuth == nil {
+	if out.Invocation == nil {
 		return out, false, ErrRunWaiting
 	}
 	if !response {
 		if retried, err := p.agent.store.retriedModelCall(ctx, c.Run, out.Dispatch); err != nil {
 			return out, false, err
 		} else if retried {
-			*input = out.OAuth.Request
+			*input = out.Invocation.Request
 			return out, true, nil
 		}
 		if _, err := p.agent.store.confirmedCall(ctx, c.Run, out.Dispatch); err != nil {
 			return out, false, ErrRunWaiting
 		}
 	}
-	*input = out.OAuth.Request
+	*input = out.Invocation.Request
 	return out, true, nil
 }
 

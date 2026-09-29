@@ -13,6 +13,16 @@ import (
 // Validate text before JSON encoding or receipt replay: encoding/json replaces
 // malformed UTF-8 rather than reporting it as invalid executor evidence.
 func validateResultUTF8(c SettleCommand) error {
+	if c.FindingsResolved != nil {
+		if err := validateUTF8Value(reflect.ValueOf(c.FindingsResolved), "findings_resolved"); err != nil {
+			return ErrInvalidResult
+		}
+	}
+	if c.Completion != nil {
+		if err := validateCompletionEvidence(*c.Completion); err != nil {
+			return ErrInvalidResult
+		}
+	}
 	texts := []string{string(c.Project), c.CommandID, c.RunID, c.ClaimToken,
 		c.ResultID, c.AgentRun, c.AssignedAgent, c.Class, c.Reason, c.Outcome, c.EffectState, string(c.ReplayClass),
 		c.RemainingWork, c.BudgetEvidence, c.TokenAssessment}

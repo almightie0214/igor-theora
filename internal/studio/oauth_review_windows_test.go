@@ -39,7 +39,7 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.Request.Content = append(c.Request.Content, turn.Content...)
-			c.Mappings = out.OAuth.Mappings
+			c.Mappings = out.Invocation.Mappings
 		}
 		next := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "next", Dispatch: "next"}
 		selected, _, err := s.SelectCall(context.Background(), next)
@@ -75,7 +75,7 @@ func TestOAuthElapsedTelemetryAndReopen(t *testing.T) {
 	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(ctx, c)
-	if err != nil || out.OAuth.Result.Terminal.Effect != "ended" {
+	if err != nil || out.Invocation.Result.Terminal.Effect != "ended" {
 		t.Fatal("elapsed telemetry stopped dispatch", err)
 	}
 	s.Shutdown()

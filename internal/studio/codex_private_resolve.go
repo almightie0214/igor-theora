@@ -7,10 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Only Studio resolves private inputs from prior settled responses of
-// this Run. A caller supplies ordered refs, never trusted private bodies.
+// this Session. A caller supplies ordered refs, never trusted private bodies.
 func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand) (out []CodexPrivateMaterial, err error) {
 	out, history, err := s.collectPrivateReplay(ctx, c)
 	if err != nil {
@@ -68,18 +69,11 @@ func (s *Store) collectPrivateReplay(ctx context.Context, c CodexDispatchCommand
 			out = nil
 		}
 	}()
-	if err = s.proveWorkContinuationHistory(ctx, c, &history); err != nil {
-		return out, history, err
-	}
 	privateBytes := 0
 	for _, source := range dispatches {
 		material, e := s.privateReplaySource(ctx, c, grant, source, &history)
 		if e != nil {
 			return out, history, e
-		}
-		if !source.Private {
-			clearPrivateReplay(material)
-			material = nil
 		}
 		out = append(out, material...)
 		for _, p := range material {
@@ -100,10 +94,13 @@ func clearPrivateReplay(material []CodexPrivateMaterial) {
 
 type privateSource struct {
 	Dispatch                                     string
-	Private                                      bool
+	Run                                          AgentRunID
+	Lane                                         LaneRef
 	processing, processingDigest, responseDigest []byte
 }
 
+// Resolve only invocation identities retained in the bounded input. No old Run
+// chain or full conversation scan is needed to recover compatible native data.
 func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchCommand) (out []privateSource, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, c.Lane, c.Run); err != nil {
@@ -119,52 +116,86 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 		if c.Request.OutputContract == "token_assessment" {
 			return nil
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>? AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=previous.invocation)),0),COALESCE(p.evidence,X''),COALESCE(p.digest,X''),r.digest FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection LEFT JOIN studio_http_responses p ON p.dispatch=r.dispatch AND p.kind='submission_processing' WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=s.invocation) ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
+		admission, err := sessionAdmissionTx(ctx, tx, c.Run)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
+		for _, invocation := range retainedSourceInvocations(c.Request.Content) {
 			var source privateSource
-			if err := rows.Scan(&source.Dispatch, &source.Private, &source.processing, &source.processingDigest, &source.responseDigest); err != nil {
+			var raw []byte
+			err := tx.QueryRowContext(ctx, `SELECT i.run_id,i.dispatch,COALESCE(p.evidence,X''),COALESCE(p.digest,X''),r.digest,a.admission FROM studio_selections s JOIN studio_http_intents i ON i.selection=s.id JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' JOIN studio_runs a ON a.run_id=i.run_id JOIN studio_session_attempts sa ON sa.run_id=i.run_id LEFT JOIN studio_http_responses p ON p.dispatch=r.dispatch AND p.kind='submission_processing' WHERE s.invocation=? AND s.rowid<? AND sa.session_id=? AND json_extract(r.evidence,'$.Invocation.NoDispatch')=0 AND NOT EXISTS(SELECT 1 FROM studio_token_invocations t WHERE t.invocation=s.invocation) ORDER BY s.rowid DESC LIMIT 1`, invocation, cutoff, admission.Session).Scan(&source.Run, &source.Dispatch, &source.processing, &source.processingDigest, &source.responseDigest, &raw)
+			if err != nil {
 				return err
 			}
+			var origin AdmissionSnapshot
+			if err = json.Unmarshal(raw, &origin); err != nil {
+				return err
+			}
+			if origin.Session != admission.Session || origin.Lane.Room.Project != c.Lane.Room.Project {
+				return ErrConflict
+			}
+			source.Lane = origin.Lane
 			out = append(out, source)
 		}
-		return rows.Err()
+		return nil
 	})
 	return
 }
 
+func retainedSourceInvocations(content []InvocationContent) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, item := range content {
+		source, _, native := strings.Cut(item.ID, "/item/")
+		if item.Call != nil {
+			source, native = item.Call.Invocation, true
+		}
+		if item.Result != nil {
+			source, native = item.Result.Invocation, true
+		}
+		if native && source != "" && !seen[source] {
+			seen[source] = true
+			out = append(out, source)
+		}
+	}
+	return out
+}
+
 func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand, grant GrantBinding, source privateSource, history *privateHistoryProof) ([]CodexPrivateMaterial, error) {
 	dispatch := source.Dispatch
-	if skip, err := s.confirmedNonDialogue(ctx, c, dispatch); skip || err != nil {
+	origin := c
+	origin.Run, origin.Lane = source.Run, source.Lane
+	if skip, err := s.confirmedNonDialogue(ctx, origin, dispatch); skip || err != nil {
 		return nil, err
 	}
-	_, common, result, err := s.invocationTurnEvidence(ctx, c.Lane, c.Run, dispatch)
+	_, common, result, err := s.invocationTurnEvidence(ctx, source.Lane, source.Run, dispatch)
 	if err != nil {
 		return nil, err
 	}
-	if err = s.authorizePrivateReplaySource(ctx, c.Run, source, common, result); err != nil {
+	if err = s.authorizeSessionReplaySource(ctx, c.Run, source, common, result); err != nil {
 		return nil, err
 	}
-	owned, err := s.privateReplayOwned(ctx, c.Run, dispatch, result)
+	owned, err := s.privateReplayOwned(ctx, source.Run, dispatch, result)
 	if err != nil {
 		return nil, err
 	}
 	if !privateSourceRetained(c.Request, common.Request.ID) {
 		return nil, nil
 	}
-	if err = history.requireSource(c.Request, common, owned, c.Run); err != nil {
+	if err = history.requireSource(c.Request, common, owned, source.Run); err != nil {
 		return nil, err
 	}
-	if common.Request.Scope != c.Request.Scope || common.Request.RouteRevision != c.Request.RouteRevision || common.Grant.Account != grant.Account || common.Grant.AuthGeneration != grant.AuthGeneration {
+	evidence, err := s.DispatchEvidence(ctx, source.Lane, source.Run, dispatch)
+	if err != nil {
+		return nil, err
+	}
+	if common.Request.Scope != c.Request.Scope || evidence.OAuth == nil || evidence.OAuth.Grant.Account != grant.Account || evidence.OAuth.Grant.AuthGeneration != grant.AuthGeneration {
 		return nil, nil
 	}
-	return codexContinuationMaterial(common, c.Request.Scope)
+	return codexContinuationMaterial(evidence, c.Request.Scope)
 }
 
-func (s *Store) authorizePrivateReplaySource(ctx context.Context, run AgentRunID, source privateSource, common *OAuthDispatchEvidence, result InvocationResult) error {
+func (s *Store) authorizePrivateReplaySource(ctx context.Context, run AgentRunID, source privateSource, common *InvocationDispatchEvidence, result InvocationResult) error {
 	processing, rejected, err := submissionProcessing(source)
 	if err != nil {
 		return err
@@ -270,7 +301,7 @@ func (s *Store) confirmedNonDialogue(ctx context.Context, c CodexDispatchCommand
 	if retry, err := s.retriedModelCall(ctx, c.Run, dispatch); retry || err != nil {
 		return retry, err
 	}
-	if evidence.OAuth != nil && evidence.OAuth.Result.Terminal.Effect != "ended" {
+	if evidence.OAuth != nil && evidence.Invocation.Result.Terminal.Effect != "ended" {
 		if _, err := s.confirmedCall(ctx, c.Run, dispatch); err == nil {
 			return true, nil
 		} else if !errors.Is(err, sql.ErrNoRows) {

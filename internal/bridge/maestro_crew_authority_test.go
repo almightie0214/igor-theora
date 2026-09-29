@@ -23,8 +23,13 @@ func TestRepairAuthorityUsesTheSelectedFixer(t *testing.T) {
 	original := crew.SnapshotMaterial{Agent: r.Agents[0], Role: crew.Role{ID: crew.RoleFixer}, Tools: []crew.ToolID{"workspace.read", "workspace.write"}}
 	r.Agents[0].Role = crew.RoleReviewer
 	allowed, err = repairActionAuthority(r, original, flow.ConflictOriginalImplementer)
+	if err != nil || !allowed {
+		t.Fatal("current same-role replacement could not retain the Session", err)
+	}
+	r.Agents[1].Role = crew.RoleReviewer
+	allowed, err = repairActionAuthority(r, original, flow.ConflictOriginalImplementer)
 	if err != nil || allowed {
-		t.Fatal("changed original employee Role authorized", err)
+		t.Fatal("different-role agents authorized the retained work", err)
 	}
 }
 

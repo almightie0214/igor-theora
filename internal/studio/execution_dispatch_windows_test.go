@@ -112,7 +112,7 @@ func assertDispatchProjection(t *testing.T, before, after ExecutionQuery, out Di
 		if i == 2 {
 			kind = EvidenceUsage
 		}
-		if event.Kind != kind || event.Invocation != out.OAuth.Request.ID || event.Digest == [32]byte{} {
+		if event.Kind != kind || event.Invocation != out.Invocation.Request.ID || event.Digest == [32]byte{} {
 			t.Fatal("wrong evidence", event)
 		}
 	}

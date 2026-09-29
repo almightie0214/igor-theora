@@ -112,7 +112,7 @@ func loadTaskCompletionRestartLineage(ctx context.Context, tx *sql.Tx, q *Execut
 		return err
 	}
 	b := receipt.Recovery
-	if receipt.Implement != q.Node || b.Project != string(q.Project) || b.Goal != string(q.Goal) || b.Task != string(q.Task) || b.DecisionID == "" {
+	if receipt.Node != q.Node || b.Project != string(q.Project) || b.Goal != string(q.Goal) || b.Task != string(q.Task) || b.DecisionID == "" {
 		return &IntegrityError{q.Node, "invalid fresh work lineage"}
 	}
 	q.FreshRecovery = &b

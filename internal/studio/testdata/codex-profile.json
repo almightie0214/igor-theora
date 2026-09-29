@@ -16,8 +16,7 @@
     "Accept": "text/event-stream",
     "Originator": "codex_cli_rs",
     "User-Agent": "codex_cli_rs",
-    "OpenAI-Beta": "responses=experimental",
-    "Session_ID": "<invocation-scoped opaque ID>"
+    "OpenAI-Beta": "responses=experimental"
   },
   "Features": {
     "text": "observed", "native_tools": "observed", "terminal": "observed", "usage": "observed",

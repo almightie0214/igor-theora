@@ -99,5 +99,5 @@ func persistResumedClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest, p 
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_claims SET epoch=?,claim_token=?,lease_duration_ns=?,lease_observed_utc=? WHERE project=? AND run_id=? AND state='active'`, q.Epoch, q.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano), q.Project, q.RunID); err != nil {
 		return err
 	}
-	return nil
+	return persistCurrentExecution(ctx, tx, q)
 }

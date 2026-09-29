@@ -51,7 +51,7 @@ func CodexProfile() CodexSupportProfile {
 			"ChatGPT-Account-ID": "<verified workspace>",
 			"Content-Type":       "application/json", "Accept": "text/event-stream",
 			"Originator": "codex_cli_rs", "User-Agent": "codex_cli_rs",
-			"OpenAI-Beta": "responses=experimental", "Session_ID": "<invocation-scoped opaque ID>",
+			"OpenAI-Beta": "responses=experimental",
 		},
 		Features: map[string]ProfileSupport{
 			"text": ProfileObserved, "native_tools": ProfileObserved,

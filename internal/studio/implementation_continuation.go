@@ -13,7 +13,7 @@ import (
 // effect. The budget terminal fence is checked before admission and dispatch.
 func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
 	q := c.Origin.NodeRun
-	if q == nil || (q.ContinuationRun == "" && len(q.ReplacedRuns) == 0) {
+	if q == nil || q.SessionSourceRun == "" {
 		return RunManifest{}, ErrConflict
 	}
 	if err := s.prepareWaitingWorkContinuation(ctx, c, *q); err != nil {
@@ -23,7 +23,7 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 	if err != nil {
 		return RunManifest{}, err
 	}
-	if c.Lane != previous.Admission.Lane || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
+	if c.Lane.Room.Project != previous.Admission.Lane.Room.Project || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
 		return RunManifest{}, ErrConflict
 	}
 	result, err := s.workSessionResult(ctx, previous)
@@ -56,7 +56,7 @@ func (s *Store) prepareWaitingWorkContinuation(ctx context.Context, c AdmissionC
 	if err != nil {
 		return err
 	}
-	if c.Lane != previous.Admission.Lane || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
+	if c.Lane.Room.Project != previous.Admission.Lane.Room.Project || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
 		return ErrConflict
 	}
 	return s.sealWaitingWorkContinuation(ctx, previous)
@@ -141,15 +141,14 @@ func (s *Store) validateContinuedCapture(ctx context.Context, q NodeRunRequest, 
 	return nil
 }
 
-func continuationCrewAllowed(previous RunManifest, result LoopResult, next CrewMaterial) bool {
-	if next.digest == previous.Admission.CrewDigest {
-		return true
-	}
-	prior, err := CaptureCrewMaterial(previous.Admission.Crew, previous.Admission.CrewDigest)
-	if err != nil {
+func continuationCrewAllowed(previous RunManifest, _ LoopResult, next CrewMaterial) bool {
+	// Current admission validates Crew/Role/Tool authority. Configuration changes
+	// do not destroy a portable Session or require an account failure as permission.
+	var before, after struct{ Role struct{ ID, Output string } }
+	if json.Unmarshal(previous.Admission.Crew, &before) != nil || json.Unmarshal([]byte(next.content), &after) != nil {
 		return false
 	}
-	return result.Outcome == "account_unavailable" && prior.sameAuthorityExceptRoute(next)
+	return next.project == previous.Admission.Lane.Room.Project && before.Role == after.Role
 }
 
 // ValidateWorkContinuationCrew checks the exact successor material without

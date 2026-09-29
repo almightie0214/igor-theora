@@ -39,8 +39,20 @@ func taskCompletionRestartAnalysisFixture(t *testing.T, analysisClass string, mu
 	}
 	caller := ownerWakeCaller(*claim.Request)
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, StartExact)
-	start := startFromPreview(t, r, caller, preview, "fresh-start")
-	p := start.Paths[0]
+	startFromPreview(t, r, caller, preview, "fresh-start")
+	paths, err := r.QueryTaskCompletionPaths(t.Context(), b.Project)
+	if err != nil {
+		t.Fatal(paths, err)
+	}
+	var p TaskCompletionPath
+	for _, path := range paths {
+		if path.Path.Ref.Task == b.Tasks[0].ID {
+			p = path.Path
+		}
+	}
+	if p.Reference == "" {
+		t.Fatal("missing selected Task recovery path", paths)
+	}
 	lineage, err := r.QueryTaskCompletionLineage(t.Context(), b.Project, b.ID, b.Tasks[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +91,7 @@ func TestTaskCompletionRestartRetiresFailedInvestigationAndClaimsFresh(t *testin
 	}
 	assertOriginalRestartProjection(t, r, c, analysis)
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "fresh-implement"})
-	if err != nil || claim.Request == nil || claim.Request.Node != out.Implement {
+	if err != nil || claim.Request == nil || claim.Request.Node != out.Node {
 		t.Fatal(claim, err)
 	}
 	assertFreshRestartProvenance(t, r, c, out, *claim.Request)

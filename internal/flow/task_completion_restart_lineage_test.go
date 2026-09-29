@@ -71,7 +71,7 @@ func TestTaskCompletionRestartPreservesGenuinePrerequisite(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := mustQueryBundle(t, r, c.Project, c.Goal)
-	if !slices.Contains(lineageTask(b, c.Task).Graph.Edges, Edge{From: "prerequisite", To: out.Implement, Kind: RequiresSuccess}) {
+	if !slices.Contains(lineageTask(b, c.Task).Graph.Edges, Edge{From: "prerequisite", To: out.Node, Kind: RequiresSuccess}) {
 		t.Fatal("real prerequisite disappeared")
 	}
 	next, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "must-not-bypass-prerequisite"})

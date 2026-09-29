@@ -47,7 +47,7 @@ func (a *agentRuntime) assignedCrew(ctx context.Context, q flow.ExecutionRequest
 // Compare the Crew snapshot with Flow's current assignment and source-author
 // requirements before recording an assignment or admitting a returned identity.
 func validateCrewWork(work flow.WorkRequirement, m crew.SnapshotMaterial) error {
-	if work.Work.Agent != "" && string(m.Agent.ID) != work.Work.Agent {
+	if work.Work.Agent != "" && work.Work.RoleSourceRun == "" && string(m.Agent.ID) != work.Work.Agent {
 		return fmt.Errorf("Crew identity does not match Flow original author")
 	}
 	if work.Work.Role != "" && string(m.Role.ID) != work.Work.Role {

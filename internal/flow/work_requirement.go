@@ -87,7 +87,7 @@ func resolveWorkContract(ctx context.Context, tx *sql.Tx, q ExecutionRequest, m 
 	if err != nil || w.RoleSourceRun == "" {
 		return w, err
 	}
-	source := ExecutionRequest{Project: q.Project}
+	source := ExecutionRequest{Project: q.Project, RunID: w.RoleSourceRun}
 	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,r.graph_id,r.node_id FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision WHERE r.project=? AND r.id=?`, q.Project, w.RoleSourceRun).Scan(&source.Goal, &source.Task, &source.ExecutionGraph.ID, &source.Node)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrStaleRun
@@ -120,6 +120,9 @@ func resolveWorkContract(ctx context.Context, tx *sql.Tx, q ExecutionRequest, m 
 }
 
 func readWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (*WorkAssignment, error) {
+	if assigned, err := readRunWorkAssignment(ctx, tx, q); assigned != nil || err != nil {
+		return assigned, err
+	}
 	var a WorkAssignment
 	var goal GoalID
 	var task TaskID
@@ -133,19 +136,28 @@ func readWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (*W
 	if goal != q.Goal || task != q.Task || a.Agent == "" || a.Role == "" || a.SourceRun == "" {
 		return nil, ErrStaleRun
 	}
-	if q.RunID != "" {
-		var crewDigest, profileDigest []byte
-		err = tx.QueryRowContext(ctx, `SELECT crew_revision,crew_digest,profile_digest FROM flow_run_agents WHERE project=? AND run_id=? AND agent=? AND role=?`, q.Project, q.RunID, a.Agent, a.Role).Scan(&a.CrewRevision, &crewDigest, &profileDigest)
-		if err == nil {
-			if len(crewDigest) != 32 || len(profileDigest) != 32 {
-				return nil, ErrStaleRun
-			}
-			copy(a.CrewDigest[:], crewDigest)
-			copy(a.ProfileDigest[:], profileDigest)
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
+	return &a, nil
+}
+
+func readRunWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (*WorkAssignment, error) {
+	if q.RunID == "" {
+		return nil, nil
 	}
+	var a WorkAssignment
+	var crewDigest, profileDigest []byte
+	err := tx.QueryRowContext(ctx, `SELECT agent,role,crew_revision,crew_digest,profile_digest FROM flow_run_agents WHERE project=? AND run_id=? AND goal=? AND task=? AND graph_id=? AND node_id=?`, q.Project, q.RunID, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node).Scan(&a.Agent, &a.Role, &a.CrewRevision, &crewDigest, &profileDigest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(crewDigest) != 32 || len(profileDigest) != 32 {
+		return nil, ErrStaleRun
+	}
+	a.SourceRun = q.RunID
+	copy(a.CrewDigest[:], crewDigest)
+	copy(a.ProfileDigest[:], profileDigest)
 	return &a, nil
 }
 
@@ -153,7 +165,7 @@ func excludedWorkAgents(ctx context.Context, tx *sql.Tx, q ExecutionRequest, rol
 	if role == "" {
 		return nil, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT agent FROM flow_work_agents WHERE project=? AND goal=? AND task=? AND (role='reviewer') != (?='reviewer') ORDER BY agent`, q.Project, q.Goal, q.Task, role)
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT agent FROM (SELECT project,goal,task,agent,role FROM flow_work_agents UNION SELECT project,goal,task,agent,role FROM flow_run_agents) WHERE project=? AND goal=? AND task=? AND (role='reviewer') != (?='reviewer') ORDER BY agent`, q.Project, q.Goal, q.Task, role)
 	if err != nil {
 		return nil, err
 	}

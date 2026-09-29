@@ -69,7 +69,7 @@ func TestInvocationTurnConsumesNativeToolResult(t *testing.T) {
 	replay, replayedEffects := replayTurnWithUnknownEffect(t, s, c, first.Dispatch, turn)
 	c.Request.ID = "native-second"
 	c.Request.Content = append(c.Request.Content, replay.Content...)
-	c.Mappings = first.OAuth.Mappings
+	c.Mappings = first.Invocation.Mappings
 	selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: c.Request.ID, Dispatch: "native-second-dispatch"})
 	if err != nil {
 		t.Fatal(err)

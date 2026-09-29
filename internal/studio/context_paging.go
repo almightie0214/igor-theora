@@ -71,7 +71,7 @@ type contextPagingCandidate struct {
 	archive                         *ContextArchiveManifest
 }
 
-func contextPagingPolicy(r InvocationRequest, wire CodexEncodedInvocation, model CatalogModel) (ContextPagingPolicy, error) {
+func contextPagingPolicy(r InvocationRequest, wire EncodedInvocation, model CatalogModel) (ContextPagingPolicy, error) {
 	observation, err := measureCodexCapacity(r, wire, model)
 	if err != nil && !errors.Is(err, ErrContextCapacity) {
 		return ContextPagingPolicy{}, err
@@ -153,7 +153,7 @@ func contextPagingIdentity(item InvocationContent) string {
 }
 
 func contextPagingItemProtected(item InvocationContent) bool {
-	return strings.HasPrefix(item.ID, "protected-context-") || item.ID == OwnerBriefingContentID || item.ID == contextTrailContentID || item.ID == contextArchiveContentID || item.Kind == InvocationContentRetrieval
+	return strings.HasPrefix(item.ID, "protected-context-") || item.ID == contextArchiveContentID
 }
 
 func protectedContextPagingIdentities(work *ActiveWork) map[string]bool {
@@ -275,21 +275,24 @@ func prepareContextPagingCandidate(lane LaneRef, head ContextView, policy Contex
 	return candidate, groups, nil
 }
 
-func retireContextPagingGroups(head ContextView, policy ContextPagingPolicy, retireable []contextPagingGroup) (InvocationRequest, []InvocationContent, CodexEncodedInvocation, int, error) {
+func retireContextPagingGroups(head ContextView, policy ContextPagingPolicy, retireable []contextPagingGroup) (InvocationRequest, []InvocationContent, EncodedInvocation, int, error) {
 	request := *head.Invocation
 	request.Content = slices.Clone(request.Content)
 	var retired []InvocationContent
-	var wire CodexEncodedInvocation
+	var wire EncodedInvocation
 	removed, used := 0, 0
 	for _, group := range retireable {
 		start, end := group.Start-removed, group.End-removed
 		retired = append(retired, request.Content[start:end]...)
 		request.Content = slices.Delete(request.Content, start, end)
+		request.Retrieval = slices.DeleteFunc(slices.Clone(request.Retrieval), func(binding InvocationRetrievalBinding) bool {
+			return !slices.ContainsFunc(request.Content, func(item InvocationContent) bool { return item.ID == binding.ContentID })
+		})
 		removed += group.End - group.Start
 		used++
 		encoded, err := EncodeCodexInvocation(request, retainedNativeMappings(request.Content, head.Mappings), nil)
 		if err != nil {
-			return InvocationRequest{}, nil, CodexEncodedInvocation{}, 0, err
+			return InvocationRequest{}, nil, EncodedInvocation{}, 0, err
 		}
 		wire = encoded
 		if estimateCodexInput(request, wire) <= policy.LowWater {
@@ -299,7 +302,7 @@ func retireContextPagingGroups(head ContextView, policy ContextPagingPolicy, ret
 	return request, retired, wire, used, nil
 }
 
-func completeContextPagingCandidate(candidate contextPagingCandidate, head ContextView, request InvocationRequest, retired []InvocationContent, wire CodexEncodedInvocation, groups []contextPagingGroup, used int, effects []ToolEffect) (contextPagingCandidate, error) {
+func completeContextPagingCandidate(candidate contextPagingCandidate, head ContextView, request InvocationRequest, retired []InvocationContent, wire EncodedInvocation, groups []contextPagingGroup, used int, effects []ToolEffect) (contextPagingCandidate, error) {
 	policy := candidate.policy
 	if len(retired) == 0 {
 		return noProgressPagingCandidate(candidate, head, head.EnvelopeDigest, "insufficient_shrink"), nil
@@ -314,6 +317,17 @@ func completeContextPagingCandidate(candidate contextPagingCandidate, head Conte
 		PreviousSource: head.ArchiveHead, ItemStart: first.Start, ItemEnd: last.End, Digest: archiveDigest, Bytes: len(archiveRaw), Generation: head.PagingGeneration + 1,
 	}
 	manifest.Source = contextArchiveSource(manifest)
+	if head.ActiveWork != nil {
+		base, err := activeWorkContext(head.ActiveWork)
+		if err != nil {
+			return contextPagingCandidate{}, err
+		}
+		for i := range request.Content {
+			if request.Content[i].ID == activeWorkContentID {
+				request.Content[i] = base
+			}
+		}
+	}
 	appendContextArchiveProjection(&request, manifest)
 	mappings := retainedNativeMappings(request.Content, head.Mappings)
 	wire, err = EncodeCodexInvocation(request, mappings, nil)
@@ -332,7 +346,6 @@ func completeContextPagingCandidate(candidate contextPagingCandidate, head Conte
 	next.PagingAttempt = &ContextPagingAttempt{Identity: pagingAttemptIdentity(wire.WireDigest, policy, candidate), Policy: policy.Revision, Status: "published"}
 	next.EnvelopeDigest, next.CommonDigest = wire.WireDigest, &wire.CommonDigest
 	next.Observation.EnvelopeBytes, next.Observation.EstimatedInputTokens = len(wire.Body), estimate
-	next.Observation.StablePrefixDigest, next.Observation.CacheBindingDigest = wire.StablePrefixDigest, wire.CacheBindingDigest
 	next.State, next.Reason, next.Resumable, next.RequiredChanges = "ready", "", true, nil
 	next.Rejected, next.PreparationReasons = nil, nil
 	if estimate > policy.LowWater {

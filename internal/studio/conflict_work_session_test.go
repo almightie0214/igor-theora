@@ -13,12 +13,13 @@ func TestConflictWorkSessionPlanning(t *testing.T) {
 			s, c, old := conflictFixFixture(t, mode)
 			c.Request.RunID = "" // Flow planning provides no execution capability.
 			m, err := s.WorkSession(context.Background(), c.Request)
-			if mode == "isolated_fixer" {
-				if !errors.Is(err, sql.ErrNoRows) {
-					t.Fatal("isolated repair reused private work session", m, err)
-				}
-			} else if err != nil || m.ID != old.ID {
-				t.Fatal("sealed conflict lineage did not plan retained session", m, err)
+			if err != nil || m.ID != old.ID {
+				t.Fatal("explicit Session source did not retain work across fixer identity", m, err)
+			}
+			withoutSource := c.Request
+			withoutSource.SessionSourceRun = ""
+			if _, err = s.WorkSession(t.Context(), withoutSource); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatal("artifact lineage inferred unselected conversation authority", err)
 			}
 			a, err := fixAssignment(c.Request)
 			if err != nil || a.Conflict == nil || len(a.Review) != 0 || a.Verification != "" {
@@ -41,6 +42,7 @@ func testConflictWorkSessionContinuesOwnRepair(t *testing.T, mode string) {
 	assertConflictWorkSessionIsolation(t, first, old, mode)
 	saveConflictWorkSessionProgress(t, s, first)
 	c.Request.RunID, c.Request.ContinuationRun = "next-fix", c.Request.RunID
+	c.Request.SessionSourceRun = c.Request.ContinuationRun
 	c.Request.ReplacedRuns = []string{"never-admitted"}
 	assertConflictWorkSessionSelection(t, s, c, first, old)
 	resumed := admitConflictWorkSessionFix(t, s, c)

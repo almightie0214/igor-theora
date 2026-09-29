@@ -68,7 +68,7 @@ func TestCodexAgentLoopUsesExactProtectedRequest(t *testing.T) {
 		command.Mappings = mappings
 		out, err := e.Dispatch(ctx, command)
 		if out.OAuth != nil {
-			mappings = append(mappings, out.OAuth.Mappings...)
+			mappings = append(mappings, out.Invocation.Mappings...)
 		}
 		return out.Dispatch, err
 	}

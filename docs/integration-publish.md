@@ -35,7 +35,7 @@ Remote transport, 자동 target 초기화, credential 선택은 지원하지 않
 3. `PrepareCandidate`는 source·target 분리와 H를 검증하고 workspace lease 확인 뒤 H의 complete reachable objects를 target에서 source로 가져온다. 전송 전후 H·physical identity를 대조한다. H가 source에 없어도 정상이며 source main을 움직이지 않는다. 새 Prepare checkout에서 기존 Git merge 정책으로 M을 계산하고, 완료 전에 실제 target을 재검증한다. Head 변경은 error/재준비 경로이며 같은 미완료 Run을 reset하지 않는다.
 4. `CandidateArtifact`에는 기존 C/H/M/tree/provenance와 함께 source physical identity 및 전체 target pin이 봉인된다. `StageIntegrationCandidate`는 이 Artifact와 trusted source/target 설정을 대조하고 exact M을 target으로 전송한다. 호출자는 target 예약·source lease를 보유하고 직렬화한다. 전후 direct ref가 H 그대로인지 확인하고 target의 exact commit/tree/object closure를 검증한다.
 5. 전송은 `pack-objects --stdout --revs`와 `index-pack --stdin --strict --keep` 사이의 local OS pipe만 사용한다. Remote protocol·fetch·refspec·credential 경로가 없고 어느 ref도 이동하지 않는다. Shallow/promisor/alternate object store와 object/pack directory alias를 거부한다. Fsynced kept pack은 checkout/ref 생성 전 GC에서도 객체를 보존한다. 자동 keep 삭제·GC cleanup API는 없다.
-6. 중단·부분 pack·재실행은 객체만 남길 수 있다. Staging 성공·객체 존재는 Flow success, publication, `MutationAllowed` 또는 unknown fence 해제의 근거가 아니다. Publish는 별도 fresh admission의 기존 expected-old transaction만 사용하고, 응답 유실은 read-only reconciliation으로 처리한다. Staging도 기존 unknown `worktrees` fence를 우회하지 않는다.
+6. 중단·부분 pack·재실행은 객체만 남길 수 있다. Staging 성공·객체 존재는 Flow success, publication, `MutationAllowed` 또는 unknown fence 해제의 근거가 아니다. 최초 Publish는 fresh admission을 사용한다. 응답 유실은 먼저 read-only reconciliation으로 분류하며, expected H일 때만 아래의 현재 권한 검사와 같은 intent의 expected-old transaction을 사용한다. Staging도 기존 unknown `worktrees` fence를 우회하지 않는다.
 
 이 API는 trusted local executor 경계이며 object transport 자체는 Flow admission이나 완료 판정을 수행하지 않는다. Filesystem identity와 전후 관측은 교체·변경을 검출하지만 privileged raw filesystem writer를 막는 sandbox나 외부 writer에 대한 영구 lock은 아니다. Ref publication의 최종 경합은 아래 Git CAS가 처리한다.
 
@@ -44,7 +44,7 @@ Remote transport, 자동 target 초기화, credential 선택은 지원하지 않
 1. 사전 head read는 `head_changed` 진단용이다. CAS의 근거가 아니다.
 2. `git update-ref --stdin`에 `option no-deref`, `update <ref> <M> <H>`, `prepare`를 보낸다. Git이 expected-H를 비교하고 ref lock을 획득한다.
 3. Lock을 유지한 상태에서 target이 direct ref인지 검사한다. `--no-deref`만으로는 같은 H를 가리키는 symbolic ref의 교체를 막지 못한다.
-4. Direct ref 확인 뒤 `commit`한다. 중도 오류에서는 stdin EOF로 transaction을 abort하고 자식 프로세스를 회수한다. No-op H=M도 이 경로를 생략하지 않는다.
+4. Direct ref 확인 뒤 현재 Flow operation 권한을 다시 검사하고 `commit`한다. 재시도는 원 intent와 현재 Start/scope/hold/resource 권한을 재검사한다. 중도 오류에서는 stdin EOF로 transaction을 abort하고 자식 프로세스를 회수한다. No-op H=M도 이 경로를 생략하지 않는다.
 
 Git ref lock을 준수하는 외부 writer를 대상으로 한다. 임의의 raw filesystem write를 하는 privileged host까지 격리하는 OS sandbox는 아니다. Hooks, inherited `GIT_*` repository overrides, replacement objects, lazy fetch는 기존 Studio Git runner 정책으로 차단한다. 새 merge tree는 계산하지 않는다.
 
@@ -64,10 +64,16 @@ Git ref lock을 준수하는 외부 writer를 대상으로 한다. 임의의 raw
 `Root.QueryIntegrationIntent` 또는 admission replay에서 얻은 durable intent를 `bridge.ReconcileIntegrationIntent(ctx, intent, pinnedTarget)`에 전달한다. Bridge는 원래 reservation/target/ref를 대조하고 `studio.ReconcileIntegrationCommand`의 `IntegrationRefIntent`로 정규화한다. 이 command에는 mutation flag가 없으며 새 Run identity로 대체하지 않는다. 기존 Publish 응답이나 source workspace가 없어도 복구할 수 있다.
 
 - `studio.ReconcileIntegration`은 local physical bare target에서 한 번의 ref enumeration으로 exact ref name/OID/direct-ref 상태를 관측한다. Exact M commit과 intent의 tree가 일치할 때만 `ref_confirmed / confirmed`, `RefConfirmed=true`, `ObservedHead=M`을 반환한다. No-op도 같은 검증을 거친다.
-- H가 그대로이거나 M의 descendant가 같은 tree를 갖더라도 exact M 확인은 아니다. Ref 유실, symbolic ref, 잘못된 binding, 취소, Git 오류는 `parked / unknown`과 diagnostic을 반환한다. Caller는 evidence와 error를 함께 보존하고 해당 resource를 quarantine하며 blind replay하지 않는다.
+- Exact H는 `expected_head / unknown`, H/M과 다른 commit은 같은 tree여도 `ref_conflict / unknown`이다. 이 관측은 최초 dispatch의 `not_started` 증거가 아니다. Ref 유실, symbolic ref, 잘못된 binding, 취소, Git 오류는 `parked / unknown`과 diagnostic을 반환한다. Caller는 evidence와 error를 함께 보존하고 해당 resource를 quarantine하며 blind replay하지 않는다.
 - `Kind="remote"`는 local ref로 대신 확인하지 않는다. 현재 trusted remote observation transport가 없으므로 명시적으로 `parked / unknown`을 반환한다. Remote push/read/credential 경로는 여전히 비활성이다.
 - Ref update 응답 또는 Flow result commit 전 crash에서 intent만으로 반복 관측할 수 있다. 남은 `worktrees` crash fence를 획득하거나 제거하지 않는다. 확인 evidence가 있어도 fence 정산은 별도이며 게시 안전 검증을 우회하지 않는다.
 - Evidence는 원래 intent/reservation/Publish Run/target/H/M/tree를 보존한다. 이는 관측 시점의 ref 상태이지 외부 writer를 영구 차단하는 보장이 아니다. 후속 Flow settlement가 같은 intent에 한 번만 수락하고 Task completion/next admission을 결정한다.
+
+현재 Start 안에서 `PrepareIntegrationRetry`는 원 intent·예약·Publish operation과 현재 scope/hold/retained resources를 대조한다. Intent 직후 operation 저장 전 중단도 원 claim과 자원을 확인해 같은 operation으로 복구한다. `RetryIntegration`은 H를 다시 관측하고 `ValidateIntegrationRetry`를 통과한 뒤 같은 H→M CAS만 실행한다. 검증과 commit 사이 ref 변화는 Git expected-old 검사가 막는다. 성공 응답 후에도 exact M/tree를 재확인하며, joined retry의 publish operation만 정산하고 다른 호출·효과·사용량은 보존한다.
+
+미정산 publication intent가 있으면 일반 Task fresh fallback은 원 Publish leaf와 자원을 교체하지 않는다. 결정적 Publish에 Studio Session이나 operation 기록이 없다는 사실만으로 복원 불가를 판정하지 않는다. Start는 이 source를 effect owner에게 맡기며, 현재 실행 권한을 가진 runner가 먼저 원 intent를 재관측·정산한다.
+
+Foreign ref는 Studio의 exclusive publication fence 아래 재관측해 `ReconcileIntegrationConflict`로 전달한다. Flow는 원 terminal result를 덮어쓰지 않고 conflict evidence, 새 Prepare→Gate→Review→Publish chain과 queue transfer를 한 transaction에 기록한다. 원 reviewed tree/pass는 새 candidate의 승인으로 재사용하지 않는다. 기존 crash fence는 자동 회수하지 않으며 관측 실패는 다른 Task의 독립 실행을 막는 전역 오류로 바꾸지 않는다.
 
 ## Flow의 확인 정산과 next admission
 
@@ -86,3 +92,5 @@ Bridge 개발 dispatcher는 위 원자 Review 정산과 pinned target 설정·�
 `TestCandidateUsesActualTargetAndStagesNewMerge`는 target에만 있는 외부 H, 생성 전 target에 없던 M의 staging, H0→M1→M2의 연속 게시·exact reconciliation과 source ref H0 보존을 검증한다. `TestIntegrationStaging*`, `TestIntegrationGitTargetReplacementAndSourceAlias`, `TestIntegrationTransportMissingObjectsAndPartialPack`, `TestCandidateHeadChangesAfterObservation`은 pin/binding 오류, 교체·linked alias, 취소·부분 pack·누락 객체, 외부 head 변경 및 unknown fence를 검증한다.
 
 Windows native Git fixture를 `TestPublishIntegration*`에서 실행한다. Fast-forward, 3-way exact M, no-op, stale head, validation 뒤 direct/symbolic ref 경합, prepared lock 중 writer 차단, admission/tree/provenance 오류와 commit 응답 유실을 확인한다. `TestPublishAdmission*`은 Bridge의 flag 소비와 reservation/ref binding을 검증한다. 기존 `TestIntegrationIntent*`가 Flow의 durable admission/replay 규칙을 고정한다. `TestReconcileIntegration*`은 응답/result 유실 뒤 반복 확인, no-op, crash fence 보존, 같은 tree의 다른 commit 거부와 mutation 없는 unknown 반환을 확인한다. `TestReconcileIntent*`는 durable intent의 원래 Run 보존과 잘못된 reservation/target/ref 거부를 검증한다. Flow/Bridge의 `TestIntegrationConfirmation*`은 next 조기 claim 금지, no-op의 전체 stage 검증, 동시 중복·reopen·receipt 직전 rollback, 원래 terminal result 보존, 새 Run/forged evidence 거부, private quarantine 보존, fatal failure 전파 뒤 confirmation 거부 및 outstanding call의 quarantine/reconciliation을 검증한다.
+
+#447에서 exact H를 영구 unknown으로 남기던 기대는 같은 intent의 안전한 재시도로 대체된다. 제품 회귀는 원 intent 재시도 뒤 후속 Task의 finalization과, ref 자체가 없는 경우 원 의무·무재전송·다른 Task의 current 상태 조회를 구분한다. 같은 target이 없는 새 worktree 실행까지 안전하다고 가정하지 않는다.

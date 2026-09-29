@@ -78,6 +78,9 @@ type ExecutionProjection struct {
 
 func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
 	h.runRoutes(rt)
+	h.routes["/api/run/workflow/budget/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localWorkflowBudgetQuery) (any, error) {
+		return rt.agents.store.QueryWorkflowBudgetAccounts(ctx, string(q.Project), q.Workflow, q.After, q.Limit)
+	})}
 	h.routes["/api/execution/query"] = localRoute{execute: localCommand(func(ctx context.Context, q ExecutionProjectionRequest) (any, error) {
 		return h.queryExecution(ctx, rt, q)
 	})}
@@ -109,19 +112,28 @@ type ExecutionControlObservation struct {
 	Generation uint64 `json:",omitzero"`
 }
 
+type localWorkflowBudgetQuery struct {
+	Project         flow.ProjectKey
+	Workflow, After string
+	Limit           int
+}
+
 type ExecutionTargetControl struct {
-	Shape       *TaskExecutionShape `json:",omitempty"`
-	Target      flow.ExecutionTarget
-	Action      string
-	Through     bool
-	Reason      string
-	Disposition string
-	Blockers    []string
-	Intent      ExecutionControlObservation
-	Local       ExecutionControlObservation
-	Recovery    ExecutionControlObservation
-	Effects     ExecutionControlObservation
-	Usage       ExecutionControlObservation
+	BudgetReference string                             `json:",omitempty"`
+	Current         *flow.ExecutionTargetRun           `json:",omitempty"`
+	Budget          *studio.ExecutionBudgetObservation `json:",omitempty"`
+	Shape           *TaskExecutionShape                `json:",omitempty"`
+	Target          flow.ExecutionTarget
+	Action          string
+	Through         bool
+	Reason          string
+	Disposition     string
+	Blockers        []string
+	Intent          ExecutionControlObservation
+	Local           ExecutionControlObservation
+	Recovery        ExecutionControlObservation
+	Effects         ExecutionControlObservation
+	Usage           ExecutionControlObservation
 }
 
 type ExecutionControlProjection struct {
@@ -132,49 +144,45 @@ type ExecutionControlProjection struct {
 }
 
 type executionControlIndexes struct {
-	runs   map[flow.ScopeTaskRef][]flow.ExecutionTargetRun
-	runIDs []string
+	runs      map[flow.ScopeTaskRef][]flow.ExecutionTargetRun
+	workflows []string
 }
 
 func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime, project flow.ProjectKey) (ExecutionControlProjection, error) {
 	owner := rt.root.flow
-	list, err := owner.QueryTaskList(ctx, project)
+	snapshot, err := owner.QueryExecutionTargets(ctx, h.flowCaller(), project, nil)
 	if err != nil {
 		return ExecutionControlProjection{}, err
 	}
-	targets := []flow.ExecutionTarget{{Kind: flow.TargetProject, Project: project}}
 	refs := make(map[flow.ExecutionTarget][]flow.ScopeTaskRef)
-	for _, goal := range list.Goals {
-		goalTarget := flow.ExecutionTarget{Kind: flow.TargetGoal, Project: project, Goal: goal.Bundle.ID}
-		targets = append(targets, goalTarget)
-		for _, task := range goal.Bundle.Tasks {
-			target := flow.ExecutionTarget{Kind: flow.TargetTask, Project: project, Goal: goal.Bundle.ID, Task: task.ID}
-			ref := flow.ScopeTaskRef{Goal: goal.Bundle.ID, Task: task.ID}
-			targets = append(targets, target)
-			refs[target] = []flow.ScopeTaskRef{ref}
-			refs[goalTarget] = append(refs[goalTarget], ref)
-			refs[targets[0]] = append(refs[targets[0]], ref)
+	for ref := range snapshot.Lifecycles {
+		for _, target := range []flow.ExecutionTarget{
+			{Kind: flow.TargetProject, Project: project},
+			{Kind: flow.TargetGoal, Project: project, Goal: ref.Goal},
+			{Kind: flow.TargetTask, Project: project, Goal: ref.Goal, Task: ref.Task},
+		} {
+			refs[target] = append(refs[target], ref)
 		}
-	}
-	continuations := collectContinuationReceipts(ctx, rt, list)
-	snapshot, err := owner.QueryExecutionTargetsWithContinuations(ctx, h.flowCaller(), project, targets, continuations)
-	if err != nil {
-		return ExecutionControlProjection{}, err
 	}
 	out := ExecutionControlProjection{Project: project, Pause: snapshot.Control, ScopeRevision: snapshot.Scope.Revision}
 	indexes := indexExecutionControls(snapshot)
-	studioRuns, err := rt.agents.store.QueryExecutionRuns(ctx, string(project), indexes.runIDs, 0, studio.MaxQueryEntries)
+	budgets, err := rt.agents.store.QueryWorkflowBudgets(ctx, string(project), indexes.workflows)
 	if err != nil {
 		return ExecutionControlProjection{}, err
 	}
-	budgets := make(map[string]*studio.ExecutionBudgetObservation, len(studioRuns.Runs))
-	for _, run := range studioRuns.Runs {
-		budgets[run.NodeRun] = run.Budget
-	}
-	for i, target := range targets {
-		query := snapshot.Targets[i]
+	for _, query := range snapshot.Targets {
+		target := query.Target
 		effects, usage := executionTargetCertainty(refs[target], indexes.runs, budgets)
-		out.Targets = append(out.Targets, projectExecutionTargetControl(query, effects, usage))
+		item := projectExecutionTargetControl(query, effects, usage)
+		if target.Kind == flow.TargetTask {
+			for _, run := range indexes.runs[flow.ScopeTaskRef{Goal: target.Goal, Task: target.Task}] {
+				item.Current, item.Budget = new(run), budgets[run.WorkflowRun]
+				if item.Budget != nil {
+					item.BudgetReference = "studio-workflow:" + run.WorkflowRun + "/budget"
+				}
+			}
+		}
+		out.Targets = append(out.Targets, item)
 	}
 	err = h.addExecutionShapes(ctx, rt, &out, snapshot)
 	return out, err
@@ -186,7 +194,9 @@ func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionContro
 	}
 	for _, run := range snapshot.Runs {
 		out.runs[run.Ref] = append(out.runs[run.Ref], run)
-		out.runIDs = append(out.runIDs, run.Run)
+		if run.WorkflowRun != "" {
+			out.workflows = append(out.workflows, run.WorkflowRun)
+		}
 	}
 	return out
 }

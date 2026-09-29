@@ -12,7 +12,7 @@ type privateHistoryProof struct {
 
 // A source namespace belongs to its stored output/Tool receipts. A subsequence
 // alone cannot authenticate extra caller entries claiming that source.
-func (p *privateHistoryProof) requireSource(r InvocationRequest, source *OAuthDispatchEvidence, owned []InvocationContent, run AgentRunID) error {
+func (p *privateHistoryProof) requireSource(r InvocationRequest, source *InvocationDispatchEvidence, owned []InvocationContent, run AgentRunID) error {
 	expected := map[string]InvocationContent{}
 	for _, item := range owned {
 		expected[item.ID] = item

@@ -22,10 +22,10 @@ func (a SettlementAction) payloadDigest() [32]byte {
 }
 
 func responseOutcome(out DispatchEvidence) string {
-	if out.OAuth.NoDispatch {
+	if out.Invocation.NoDispatch {
 		return "not_dispatched"
 	}
-	if out.OAuth.Result.Terminal.Effect == "ended" {
+	if out.Invocation.Result.Terminal.Effect == "ended" {
 		return "terminated"
 	}
 	return "effect_unknown"

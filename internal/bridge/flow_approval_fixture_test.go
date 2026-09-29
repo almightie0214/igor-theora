@@ -22,11 +22,18 @@ func approveFlowFixture(t testing.TB, r flow.Root, project flow.ProjectKey) {
 	if current.Revision != 0 {
 		return
 	}
-	p, err := r.PreviewExecutionScope(ctx, flow.ScopePreviewRequest{Project: project, Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}})
+	startFlowFixture(t, r, project, "fixture-scope")
+}
+
+func startFlowFixture(t testing.TB, r flow.Root, project flow.ProjectKey, command string) {
+	t.Helper()
+	ctx := context.Background()
+	caller := flow.ExecutionPolicyCaller{Project: project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}
+	p, err := r.PreviewExecutionStart(ctx, caller, flow.ExecutionStartPreviewRequest{Target: flow.ExecutionTarget{Kind: flow.TargetProject, Project: project}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.ApproveExecutionScope(ctx, flow.ApproveExecutionScopeCommand{Project: project, CommandID: "fixture-scope", Selection: p.Selection, ExpectedScopeRevision: p.ScopeRevision, ExpectedGraphs: p.Graphs, PreviewDigest: p.CandidateDigest})
+	_, err = r.StartExecution(ctx, caller, flow.StartExecutionCommand{Target: p.Target, CommandID: command, Mode: p.Mode, ExpectedHoldGeneration: p.HoldGeneration, ExpectedScopeRevision: p.ScopeRevision, ExpectedGraphs: p.Graphs, PreviewDigest: p.Digest, Reason: "explicit fixture Start"})
 	if err != nil {
 		t.Fatal(err)
 	}

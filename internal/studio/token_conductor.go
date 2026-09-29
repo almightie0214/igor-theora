@@ -93,10 +93,10 @@ func (e *AgentExecutor) tokenAssessmentAttempt(ctx context.Context, c LoopComman
 	if err != nil {
 		return out, err
 	}
-	if evidence.OAuth == nil || evidence.OAuth.NoDispatch {
+	if evidence.Invocation == nil || evidence.Invocation.NoDispatch {
 		return out, ErrRunWaiting
 	}
-	out, err = parseTokenAssessment(request.ID, evidence.OAuth.Result)
+	out, err = parseTokenAssessment(request.ID, evidence.Invocation.Result)
 	if err != nil && !errors.Is(err, ErrRunWaiting) {
 		return out, &tokenFormatError{err}
 	}

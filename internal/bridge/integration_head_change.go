@@ -5,6 +5,15 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
+// IntegrationConflictCommand preserves a reconciliation observation as conflict
+// evidence. It never rewrites that observation as original NotStarted evidence.
+func IntegrationConflictCommand(commandID string, i flow.IntegrationIntent, e studio.IntegrationPublishEvidence) (flow.ConfirmIntegrationCommand, error) {
+	if e.Outcome != "ref_conflict" || e.EffectState != "unknown" || e.RefConfirmed || e.ObservedHead == i.Candidate.Binding.Head || e.ObservedHead == i.Candidate.Binding.Commit {
+		return flow.ConfirmIntegrationCommand{}, flow.ErrIntegrationReconciliationRequired
+	}
+	return integrationObservationCommand(commandID, i, e)
+}
+
 // NormalizeIntegrationHeadChange validates and converts the original Studio
 // dispatch response. Query/reconciliation observations never establish
 // NotStarted. The caller retains errors/evidence; this does not perform Git I/O.

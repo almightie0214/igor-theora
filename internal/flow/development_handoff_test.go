@@ -26,6 +26,7 @@ func TestDevelopmentSubmissionHandsWorkspaceToExactFinalizer(t *testing.T) {
 	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, source.Project)
 	wrong := map[NodeID]ExecutionResources{NodeID(DevelopmentFinalize): {WritePaths: []string{t.TempDir()}}}
 	preview, err := r.PreviewExecutionScope(ctx, ScopePreviewRequest{Project: source.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}, Resources: map[GoalID]map[NodeID]ExecutionResources{"goal-id": wrong}})
 	if err != nil || len(preview.ClaimCandidates) != 1 || preview.ClaimCandidates[0].Node != NodeID(DevelopmentFinalize) {

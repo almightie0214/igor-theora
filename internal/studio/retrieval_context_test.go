@@ -71,8 +71,11 @@ func assertRetrievalWireBindings(t *testing.T, fixture retrievalContextFixture) 
 	withoutRetrieval := cloneInvocationRequest(*fixture.view.Invocation)
 	stripInvocationRetrieval(&withoutRetrieval)
 	baseWire, err := EncodeCodexInvocation(withoutRetrieval, nil, nil)
-	if err != nil || wire.StablePrefixDigest != baseWire.StablePrefixDigest || wire.CacheBindingDigest != baseWire.CacheBindingDigest {
-		t.Fatal("retrieval changed stable prefix or cache binding", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(codexEncodedStableFields(t, wire.Body), codexEncodedStableFields(t, baseWire.Body)) {
+		t.Fatal("retrieval changed encoded stable request fields")
 	}
 }
 
@@ -135,10 +138,10 @@ func TestCommittedRetrievalIntentReplaysExactRequestAfterRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored, _, err := s.dispatchEvidence(t.Context(), command.Lane, command.Run, intent.Dispatch)
-	if err != nil || stored.OAuth == nil || !reflect.DeepEqual(stored.OAuth.Request, command.Request) {
+	if err != nil || stored.OAuth == nil || !reflect.DeepEqual(stored.Invocation.Request, command.Request) {
 		t.Fatalf("committed retrieval request changed: %+v %v", stored.OAuth, err)
 	}
-	replayed, err := EncodeCodexInvocation(stored.OAuth.Request, nil, nil)
+	replayed, err := EncodeCodexInvocation(stored.Invocation.Request, nil, nil)
 	if err != nil || !bytes.Equal(replayed.Body, wire.Body) {
 		t.Fatal("committed provider bytes changed", err)
 	}

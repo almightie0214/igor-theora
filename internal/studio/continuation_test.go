@@ -130,17 +130,17 @@ func assertRefreshedBriefingAfterRecovery(t *testing.T, s *Store, selection Sele
 	reopened := codexCallComposer{agent: NewAgentExecutor(s, ExecutionAuthority{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
 	next := contextInvocationFixture(t, s, selection, "resume")
 	next.ID = "next"
-	head := ContextView{Invocation: &InvocationRequest{Content: append([]InvocationContent(nil), content...)}}
-	if err := reopened.restoreBoundBriefing(t.Context(), &next, head); err != nil || reopened.briefingApplied || reopened.briefingSkip != "next" || !invocationContains(next.Content, `"Revision":"current"`) || invocationContains(next.Content, `"Revision":"newer"`) {
+	head := ContextView{Invocation: &InvocationRequest{ID: "next", Content: append([]InvocationContent(nil), content...)}}
+	if _, err := reopened.restorePreparedInvocation(t.Context(), &next, head); err != nil || reopened.briefingApplied || reopened.briefingSkip != "next" || !invocationContains(next.Content, `"Revision":"current"`) || invocationContains(next.Content, `"Revision":"newer"`) {
 		t.Fatal("durable prepared briefing was not reused", err)
 	}
 	next.ID = "later"
-	if added, err := reopened.applyCurrentBriefing(t.Context(), &next); err != nil || !added || !invocationContains(next.Content, `"Revision":"newer"`) || invocationContains(next.Content, `"Revision":"current"`) || countContentID(next.Content, OwnerBriefingContentID) != 1 {
+	if added, err := reopened.applyCurrentBriefing(t.Context(), &next); err != nil || !added || !invocationContains(next.Content, `"Revision":"newer"`) || !invocationContains(next.Content, `"Revision":"current"`) || countContentID(next.Content, OwnerBriefingContentID) != 2 {
 		t.Fatal("refreshed briefing did not reach first new invocation", added, err)
 	}
 	cleared := codexCallComposer{agent: NewAgentExecutor(s, ExecutionAuthority{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run}}
-	if changed, err := cleared.applyCurrentBriefing(t.Context(), &next); err != nil || !changed || countContentID(next.Content, OwnerBriefingContentID) != 0 {
-		t.Fatal("missing current briefing retained stale dynamic evidence", changed, err)
+	if changed, err := cleared.applyCurrentBriefing(t.Context(), &next); err != nil || changed || countContentID(next.Content, OwnerBriefingContentID) != 2 {
+		t.Fatal("absence of new briefing changed history", changed, err)
 	}
 }
 
@@ -167,7 +167,7 @@ func TestRecoveringComposerReusesInitialPreparedBriefing(t *testing.T) {
 		t.Fatal("initial prepared invocation was recomposed", restored, err)
 	}
 	rebuilt.ID = "later"
-	if added, err := composer.applyCurrentBriefing(t.Context(), &rebuilt); err != nil || !added || !invocationContains(rebuilt.Content, `"Revision":"newer"`) || invocationContains(rebuilt.Content, `"Revision":"current"`) || countContentID(rebuilt.Content, OwnerBriefingContentID) != 1 {
+	if added, err := composer.applyCurrentBriefing(t.Context(), &rebuilt); err != nil || !added || !invocationContains(rebuilt.Content, `"Revision":"newer"`) || !invocationContains(rebuilt.Content, `"Revision":"current"`) || countContentID(rebuilt.Content, OwnerBriefingContentID) != 2 {
 		t.Fatal("current briefing did not follow prepared invocation", added, err)
 	}
 }
@@ -175,7 +175,7 @@ func TestRecoveringComposerReusesInitialPreparedBriefing(t *testing.T) {
 func countContentID(content []InvocationContent, id string) int {
 	count := 0
 	for _, item := range content {
-		if item.ID == id {
+		if item.ID == id || strings.HasPrefix(item.ID, id+"-") {
 			count++
 		}
 	}
@@ -197,6 +197,11 @@ func assertDynamicOwnerBriefing(t *testing.T, content []InvocationContent) {
 func contextInvocationFixture(t *testing.T, s *Store, c SelectionCommand, text string) InvocationRequest {
 	t.Helper()
 	r := codecRequest()
+	manifest, err := s.Manifest(t.Context(), c.Lane, c.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Session = manifest.Admission.Session
 	a, err := s.Account(context.Background(), "account-a")
 	if err != nil {
 		t.Fatal(err)

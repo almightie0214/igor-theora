@@ -76,7 +76,7 @@ func (s *Store) prepareTokenCorrection(ctx context.Context, c LoopCommand, event
 			return err
 		}
 		var evidence DispatchEvidence
-		if json.Unmarshal(raw, &evidence) != nil || evidence.OAuth == nil || evidence.OAuth.NoDispatch {
+		if json.Unmarshal(raw, &evidence) != nil || evidence.Invocation == nil || evidence.Invocation.NoDispatch {
 			return ErrConflict
 		}
 		feedback, err := tokenCorrectionFeedback(ctx, tx, c.Run, event, previous, evidence)
@@ -100,7 +100,7 @@ func (s *Store) prepareTokenCorrection(ctx context.Context, c LoopCommand, event
 }
 
 func tokenCorrectionFeedback(ctx context.Context, tx *sql.Tx, run AgentRunID, event, previous string, evidence DispatchEvidence) (string, error) {
-	if evidence.Dispatch != previous+"-http" || evidence.OAuth.Request.ID != previous || evidence.OAuth.Request.OutputContract != "token_assessment" {
+	if evidence.Dispatch != previous+"-http" || evidence.Invocation.Request.ID != previous || evidence.Invocation.Request.OutputContract != "token_assessment" {
 		return "", ErrConflict
 	}
 	retried, err := checkpointRetryRecord(ctx, tx, run, evidence.Dispatch)
@@ -113,7 +113,7 @@ func tokenCorrectionFeedback(ctx context.Context, tx *sql.Tx, run AgentRunID, ev
 		}
 		return "The previous attempt at " + previous + " did not yield a usable assessment. Its remote effect and usage remain recorded separately. Evaluate the same frozen input in this new attempt; do not infer a previous decision or change the request ID. " + tokenAssessmentShape, nil
 	}
-	_, invalid := parseTokenAssessment(event, evidence.OAuth.Result)
+	_, invalid := parseTokenAssessment(event, evidence.Invocation.Result)
 	if invalid == nil || errors.Is(invalid, ErrRunWaiting) {
 		return "", ErrConflict
 	}
@@ -121,7 +121,7 @@ func tokenCorrectionFeedback(ctx context.Context, tx *sql.Tx, run AgentRunID, ev
 }
 
 func requireTokenCredentialRepair(ctx context.Context, tx *sql.Tx, evidence DispatchEvidence) error {
-	if evidence.Status != http.StatusUnauthorized || evidence.OAuth == nil {
+	if evidence.Status != http.StatusUnauthorized || evidence.Invocation == nil {
 		return nil
 	}
 	grant := evidence.OAuth.Grant

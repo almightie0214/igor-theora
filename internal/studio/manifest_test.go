@@ -50,7 +50,7 @@ func manifestFixture(t testing.TB, s *Store) AdmissionCommand {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requestBytes, err := json.Marshal(flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", Node: "n", RunID: "node-run", Epoch: 1, ClaimToken: "claim", ExecutorKey: "review", Inputs: map[string]flow.ArtifactBinding{}})
+	requestBytes, err := json.Marshal(flow.ExecutionRequest{WorkflowRun: "workflow", WorkUnit: "n", SessionPurpose: "review:n", Project: "p", Goal: "g", Task: "t", Node: "n", RunID: "node-run", Epoch: 1, ClaimToken: "claim", ExecutorKey: "review", Inputs: map[string]flow.ArtifactBinding{}})
 	if err != nil {
 		t.Fatal(err)
 	}

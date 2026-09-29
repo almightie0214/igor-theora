@@ -10,22 +10,18 @@ Studio invocation owner의 현재 typed boundary 정본이다. [OAuth 설계](de
 
 `source.read`의 `origin_run`은 same-Run이면 생략할 수 있다. prior Run을 지정하면 현재 Run의 검증된 work continuation, origin/current Context View의 동일 projection binding, execution scope, Crew `source.read` authority와 Reviewer isolation이 모두 일치해야 한다. `PreviousRun` 문자열만으로 접근 권한을 만들지 않으며 unbound origin은 exact-open과 inline disclosure를 모두 거부한다.
 
-새 turn의 요청은 P/B/H/D 안정성 계층을 따른다. P는 admitted provider/principal/model/protocol,
-stable instructions, Tool schemas와 request format이고, B는 현재 Context View에 묶인
-immutable protected work context다. H는 append-only causal history라서 ordinary composition이
-기존 bytes를 rewrite, reorder 또는 retire하지 않는다. D는 invocation마다 다시 계산하고 이전
-D를 다음 요청에 누적하지 않는다. 이 조립은 Journal, Tool receipt 또는 기존 Context View를
-다시 쓰지 않는다.
+새 turn은 Session의 `P + B + append-only H`를 사용한다. P는 실제 역할·지시·Tool 설정,
+B는 활성 paging 세대의 기준 업무 문맥이다. D는 이번에 추가하는 정보이며 한 번 포함한 뒤
+같은 위치의 H에 남는다. 일반 후속·재개는 전달한 표현과 순서를 그대로 사용하며, 제거·압축과
+B 재구성은 paging에 모은다. Studio Session ID와 각 Invocation ID는 별개다.
 
 `ContextObservation`의 pre-projection item/decoded-byte, projected item/decoded-byte,
 final serialized envelope byte와 local estimated input token은 서로 다른 관측이다. before/after
-수치는 H 표현의 조립 경계이며 같은 값이나 절감률로 해석하지 않는다. `StablePrefixDigest`는
-D/H input을 제외한 encoded instructions, Tool
-schemas와 request-format fields에서 만들고, `CacheBindingDigest`는 이를 admitted
-provider/principal/model/protocol 및 route/capability revision과 결합한다. Dynamic projection은
-두 digest나 compaction generation을 바꾸지 않는다. Provider가 response usage를 반환한 경우의
-input/cache-read 값은 `OAuth.Result.Usage`에 provider source와 함께 저장하며, 반환하지 않은
-dimension은 nil(unknown)로 유지한다.
+수치는 H 표현의 조립 경계이며 같은 값이나 절감률로 해석하지 않는다. 관측용 prefix/cache
+digest는 없다. Codex adapter는 Session의 stable cache affinity를 `session-id`와
+`prompt_cache_key`로 전달한다. 원격 hit/TTL은 보장하지 않는다. Provider가 보고한 usage는
+공통 `DispatchEvidence.Invocation.Result.Usage`에 출처와 함께 저장하며, 미보고 dimension은
+nil(unknown)이다. `OAuth`에는 인증·wire·private 자료와 전송 오류처럼 adapter 고유 자료만 둔다.
 
 `context.update`는 `expected_state_revision`과 ID-keyed delta만 받는다. decision은
 add/replace/revoke, question은 add/resolve/reopen이며 observed state, target-specific
@@ -33,7 +29,9 @@ verification, unverified, remaining work, pending input, pin과 required source�
 갱신한다. omitted 항목은 유지되고 stale/malformed delta는 state와 View head를 바꾸지 않는다.
 Studio는 이 current state와 #371 sealed claim/evidence/unverified를 non-authoritative bounded
 Work Trail로 만들며, same-submission limitation과 partial/omitted 범위를 분리하지 않는다.
-Trail과 #409 retrieval은 새 invocation마다 교체하고 정확한 공개 원문은 공통 `source.read`로 연다.
+Trail과 #409 retrieval은 처음 전달한 표현·출처로 H에 남고 새 정보만 끝에 append한다.
+원래 포함 receipt는 이후 invocation에서 다시 발급하지 않는다. 전송되지 않은 준비 입력은
+새 호출을 준비할 때 첫 inclusion identity를 확정한다. 공개 원문은 공통 `source.read`로 연다.
 
 새 send의 final envelope가 비교 가능한 catalog high-water에 도달하면 Studio는 oldest completed
 dispatch-level causal prefix를 low-water 방향으로 page-out한다. low-water는 high-water 아래에

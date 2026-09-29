@@ -136,6 +136,9 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 }
 
 func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p RuntimePolicy, now time.Time) error {
+	if err := ensureWorkflowClaim(ctx, tx, r); err != nil {
+		return err
+	}
 	if r.ResumeExisting {
 		return persistResumedClaim(ctx, tx, *r, p, now)
 	}
@@ -159,6 +162,9 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	if count != 1 {
 		return ErrStaleRun
 	}
+	if err = persistWorkflowAttempt(ctx, tx, *r); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO flow_claims VALUES(?,?,?,?,'active',?,?)`, r.Project, r.RunID, r.Epoch, r.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
@@ -173,5 +179,8 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 		return err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE flow_goals SET state='active' WHERE project=? AND id=?", r.Project, r.Goal)
-	return err
+	if err != nil {
+		return err
+	}
+	return persistCurrentExecution(ctx, tx, *r)
 }

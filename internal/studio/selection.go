@@ -131,6 +131,14 @@ func (r *admittedRoute) UnmarshalJSON(data []byte) error {
 }
 
 func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunManifest, admittedRoute, uint64, error) {
+	m, route, revision, err := s.invocationRouteMaterial(ctx, c)
+	if err == nil {
+		err = validateCodexRoute(route)
+	}
+	return m, route, revision, err
+}
+
+func (s *Store) invocationRouteMaterial(ctx context.Context, c SelectionCommand) (RunManifest, admittedRoute, uint64, error) {
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
 	if err == nil && c.Invocation != "" {
 		var supervisor []byte
@@ -149,9 +157,6 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 	route := material.Route
 	route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities)
 	revision := uint64(0)
-	if err == nil {
-		err = validateCodexRoute(route)
-	}
 	return m, route, revision, err
 }
 
@@ -221,13 +226,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 			return e
 		}
 		out.Catalog = chosen.catalog
-		raw, _ := json.Marshal(out)
-		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_selections VALUES(?,?,?,?,?,?,?,?,?,?)`, id, c.Run, c.Invocation, c.Dispatch, policy.Provider, revision, out.Cursor, request, raw, c.Attempt); e != nil {
-			return e
-		}
-		operation, _ := json.Marshal(CallOperation{OperationID: id, Binding: binding})
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_call_operations VALUES(?,?)`, id, operation)
-		return e
+		return saveInvocationSelectionTx(ctx, tx, c, request, out)
 	})
 	return
 }

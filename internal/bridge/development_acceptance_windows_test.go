@@ -27,13 +27,18 @@ func TestDevelopmentFullTask(t *testing.T) {
 	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	q := developmentClaim(t, rt, "implement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	if receipt := executeDevelopmentFixture(t, rt, q, b); len(receipt.Artifacts) != 1 {
-		t.Fatal(receipt)
+		var outcome string
+		queryErr := rt.database.QueryRow(`SELECT json_object('class',json_extract(result,'$.Class'),'reason',json_extract(result,'$.Reason'),'outcome',json_extract(result,'$.Outcome')) FROM flow_runs WHERE id=?`, q.RunID).Scan(&outcome)
+		t.Fatal(receipt, outcome, queryErr)
 	}
 	candidate := reviewDevelopmentFixture(t, rt, b, "first")
 	b.Development.Stage = flow.DevelopmentPublish
 	bundle = currentDevelopmentBundle(t, rt)
 	q = developmentClaim(t, rt, "publish", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
+	if err := rt.agents.reconcilePublications(t.Context(), q.Project, func(flow.GoalID, flow.TaskID) (studio.IntegrationGitTarget, bool) { return target, true }); err != nil {
+		t.Fatal(err)
+	}
 	assertDevelopmentPublished(t, rt, repo, base, target, candidate)
 	if _, err := rt.database.Exec(`UPDATE flow_execution_operations SET state='active' WHERE operation_id='finalize'`); err != nil {
 		t.Fatal(err)
@@ -45,6 +50,7 @@ func TestDevelopmentFullTask(t *testing.T) {
 	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_execution_operations WHERE operation_id IN ('seal-submission','finalize') AND effect_key=? AND state='settled'`, repo).Scan(&settledOperations); err != nil || settledOperations != 2 {
 		t.Fatal("finalization operations were not settled", settledOperations, err)
 	}
+	assertCurrentWorkflowBudgetAfterPublication(t, rt, q)
 }
 
 func TestDevelopmentSubmissionSettlementReplayDoesNotRepeatModel(t *testing.T) {
@@ -78,17 +84,15 @@ func TestDevelopmentSubmissionSettlementReplayDoesNotRepeatModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopenDevelopmentFlow(t, rt)
-	receipt, err := rt.agents.dispatchNextFixture(t.Context(), flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "recover-sealed-submission", Resources: developmentResources(currentDevelopmentBundle(t, rt), b.Development.WorktreeRoot, repo, target.RepositoryRefKey)}, b)
-	if err != nil {
-		t.Fatal("completed seal did not reconcile and replay after takeover", err)
-	}
+	state := reconcilePreservedSubmission(t, rt, q)
 	var after int
 	if err = rt.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&after); err != nil || after != intents {
 		t.Fatal("model invocation repeated", intents, after, err)
 	}
-	if err = rt.database.QueryRow(`SELECT count(*) FROM flow_development_handoffs`).Scan(&handoffs); err != nil || handoffs != 1 || receipt.Artifacts["submission"].ProducerRun != q.RunID {
-		t.Fatal("submission replay did not converge", receipt, handoffs, err)
+	if err = rt.database.QueryRow(`SELECT count(*) FROM flow_development_handoffs`).Scan(&handoffs); err != nil || handoffs != 1 || state.Snapshot.Nodes[q.Node].Outputs["submission"].ProducerRun != q.RunID {
+		t.Fatal("submission replay did not converge", handoffs, err)
 	}
+	assertDevelopmentPreservedCompletion(t, rt, q, workspace)
 }
 
 func TestDevelopmentFinalizationReceiptReconcilesBeforeTransferredReplay(t *testing.T) {
@@ -225,6 +229,7 @@ func publishDevelopmentBundleFixture(t *testing.T, rt *bridgeRuntime, target stu
 		t.Fatal(err)
 	}
 	approveFlowFixture(t, rt.root.flow, bundle.Project)
+	startDevelopmentTask(t, &developmentSession{rt: rt}, flow.ExecutionPolicyCaller{Project: bundle.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}, flow.ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID}, "start-development-fixture")
 	q := developmentClaim(t, rt, "input", nil)
 	c := fakeResult(q)
 	for _, p := range bundle.Tasks[0].Graph.Nodes[0].Outputs {

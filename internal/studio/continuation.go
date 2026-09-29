@@ -91,24 +91,20 @@ func parkContext(v *ContextView, reason, change string) {
 }
 
 func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunManifest, v *ContextView) error {
-	// Admission holds exact Role/Tool authority, input references and budget policy.
-	admission, err := protectedTaskAdmission(m.Admission)
+	// Input provenance authenticates data, not instructions. The projection is
+	// protected from retirement but must not inherit Crew/Role authority.
+	review := m.Admission.Review
+	fixed, err := protectedExecutionSettings(m.Admission)
 	if err != nil {
 		return err
 	}
-	// Input provenance authenticates data, not instructions. The projection is
-	// protected from retirement but must not inherit Crew/Role authority.
-	inputs := admission.Origin.NodeRun.InputProjection
-	admission.Origin.NodeRun.InputProjection = nil
-	review := admission.Review
-	admission.Review = nil
-	fixed, err := json.Marshal(admission)
+	base, err := protectedTaskBase(m.Admission)
 	if err != nil {
 		return err
 	}
 	v.messages = []ContextMessage{
 		{Role: "system", Content: string(fixed)},
-		{Role: "user", Content: string(inputs)},
+		{Role: "user", Content: string(base)},
 	}
 	if review != nil {
 		raw, e := reviewerContext(review)
@@ -155,15 +151,15 @@ func saveContextView(ctx context.Context, tx *sql.Tx, v *ContextView) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_context_views(run_id,view_id,evidence) VALUES(?,?,?) ON CONFLICT(run_id,view_id) DO NOTHING`, v.Run, v.ID, raw)
-	return err
+	if err != nil {
+		return err
+	}
+	return recordSessionView(ctx, tx, *v)
 }
 
 func validateContextPagingSuccessor(ctx context.Context, tx *sql.Tx, next *ContextView) error {
 	if next.Previous == "" {
-		if next.PagingGeneration != 0 || next.ArchiveHead != "" {
-			return ErrConflict
-		}
-		return nil
+		return validateInitialSessionContext(ctx, tx, next)
 	}
 	previous, err := loadContextView(ctx, tx, next.Run, next.Previous)
 	if err != nil {

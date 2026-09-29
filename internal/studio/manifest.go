@@ -82,17 +82,19 @@ type AdmissionCommand struct {
 	current     func(context.Context, *sql.Tx) error
 }
 type AdmissionSnapshot struct {
-	Recovery    *WorkRecoveryAdmission `json:",omitempty"`
-	Fix         *FixAdmission          `json:",omitempty"`
-	Review      *ReviewerPacket        `json:",omitempty"`
-	Lane        LaneRef
-	Origin      ExecutionOrigin
-	Crew        json.RawMessage
-	CrewDigest  [32]byte
-	Execution   ExecutionScope
-	Approval    *ProcessApproval
-	ContextView string
-	Budget      BudgetSnapshot
+	Session       string
+	SessionSource *SessionHead           `json:",omitempty"`
+	Recovery      *WorkRecoveryAdmission `json:",omitempty"`
+	Fix           *FixAdmission          `json:",omitempty"`
+	Review        *ReviewerPacket        `json:",omitempty"`
+	Lane          LaneRef
+	Origin        ExecutionOrigin
+	Crew          json.RawMessage
+	CrewDigest    [32]byte
+	Execution     ExecutionScope
+	Approval      *ProcessApproval
+	ContextView   string
+	Budget        BudgetSnapshot
 }
 type RunManifest struct {
 	ID        AgentRunID
@@ -168,6 +170,9 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		if e = validateAgentDelegatedApproval(approval, a); e != nil {
 			return e
 		}
+		if e = prepareAdmissionSession(ctx, tx, &a); e != nil {
+			return e
+		}
 		replayed, e := replayAdmission(ctx, tx, a, &out)
 		if e != nil || replayed {
 			return e
@@ -192,6 +197,12 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		out.ID = AgentRunID(id)
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_runs(run_id,project,node_run,lane,admission) VALUES(?,?,?,?,?)`, out.ID, c.Lane.Room.Project, a.Origin.NodeRun.RunID, c.Lane.ID, data)
 		if e != nil {
+			return e
+		}
+		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_session_attempts VALUES(?,?)`, out.ID, a.Session); e != nil {
+			return e
+		}
+		if e = persistExecutionBinding(ctx, tx, out.ID, a, data); e != nil {
 			return e
 		}
 		return decodeManifest(out.ID, data, &out)

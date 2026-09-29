@@ -109,6 +109,12 @@ func prepareOwnerStorage(ctx context.Context, db *sql.DB) (err error) {
 			err = errors.Join(err, rollbackErr)
 		}
 	}()
+	if err = flow.InitializeFeatureStorage(ctx, tx); err != nil {
+		return err
+	}
+	if err = studio.InitializeFeatureStorage(ctx, tx); err != nil {
+		return err
+	}
 	flowState, err := flow.InspectStorage(ctx, tx)
 	if err != nil {
 		return err
@@ -127,7 +133,7 @@ func prepareOwnerStorage(ctx context.Context, db *sql.DB) (err error) {
 		}
 		return tx.Commit()
 	case flowState == flow.StorageCurrent && studioState == studio.StorageCurrent:
-		return nil
+		return tx.Commit()
 	default:
 		return fmt.Errorf("Flow/Studio storage contract mismatch: flow=%d studio=%d", flowState, studioState)
 	}

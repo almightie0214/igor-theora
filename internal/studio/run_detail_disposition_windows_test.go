@@ -20,11 +20,11 @@ func TestRunDetailResponseDisposition(t *testing.T) {
 			}
 			switch kind {
 			case "no_dispatch":
-				d.OAuth.NoDispatch = true
+				d.Invocation.NoDispatch = true
 			case "decode_failure":
 				d.OAuth.StreamFailure = &CodexStreamFailure{Phase: "frame_parse", Category: "invalid", Reason: "invalid_json"}
 			case "normal":
-				d.OAuth.Result = InvocationResult{Invocation: d.Dispatch}
+				d.Invocation.Result = InvocationResult{Invocation: d.Dispatch}
 			}
 			if kind != "pending" {
 				if err := s.saveDispatch(ctx, d); err != nil {

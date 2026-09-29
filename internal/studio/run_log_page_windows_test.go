@@ -23,8 +23,8 @@ func TestRunLogPageBundlesBodyAndRefreshesReceipts(t *testing.T) {
 		t.Fatal(first)
 	}
 	intent.OAuth.ProtectedPrivate = []byte("private-wire")
-	intent.OAuth.Request.Instructions = []string{"private-instruction"}
-	intent.OAuth.Result = InvocationResult{Invocation: intent.Dispatch, Content: []InvocationContent{{Role: "assistant", Text: strings.Repeat("public output", 1000)}}}
+	intent.Invocation.Request.Instructions = []string{"private-instruction"}
+	intent.Invocation.Result = InvocationResult{Invocation: intent.Dispatch, Content: []InvocationContent{{Role: "assistant", Text: strings.Repeat("public output", 1000)}}}
 	if err = s.saveDispatch(ctx, intent); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestRunLogSnapshotPageKeepsPreFeatureResponseAfterSCatchUpOnly(t *testing.T
 		t.Fatal(err)
 	}
 	snapshotThrough := cut.HighWater()
-	intent.OAuth.Result = InvocationResult{Invocation: intent.Dispatch, Terminal: InvocationTerminal{Reason: "completed"}}
+	intent.Invocation.Result = InvocationResult{Invocation: intent.Dispatch, Terminal: InvocationTerminal{Reason: "completed"}}
 	if err = s.saveDispatch(t.Context(), intent); err != nil {
 		t.Fatal(err)
 	}

@@ -107,7 +107,7 @@ func TestTaskCompletionAnalysisLimitPreservesAcceptedEvidence(t *testing.T) {
 				t.Fatal(items, err)
 			}
 			claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "capped-fresh-claim"})
-			if err != nil || claim.Request == nil || claim.Request.Node != out.Implement {
+			if err != nil || claim.Request == nil || claim.Request.Node != out.Node {
 				t.Fatal("accepted prerequisite not preserved", claim, err)
 			}
 		})
@@ -144,7 +144,7 @@ func TestTaskCompletionAnalysisLimitWithoutNewAnalysis(t *testing.T) {
 			t.Fatal(err)
 		}
 		next, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "no-analysis-fresh"})
-		if err != nil || next.Request == nil || next.Request.Node != out.Implement {
+		if err != nil || next.Request == nil || next.Request.Node != out.Node {
 			t.Fatal(next, err)
 		}
 		return

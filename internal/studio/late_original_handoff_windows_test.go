@@ -69,10 +69,10 @@ func TestOriginalResponseFollowsConfirmedBudgetHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := captureOAuthResponse(original.OAuth, decoded); err != nil {
+	if err := captureOAuthResponse(&original, decoded); err != nil {
 		t.Fatal(err)
 	}
-	original.Status, original.OAuth.WallMilliseconds = 200, 99
+	original.Status, original.Invocation.WallMilliseconds = 200, 99
 	if err := s.saveDispatch(ctx, original); err != nil {
 		t.Fatal("late original rejected", err)
 	}
@@ -86,7 +86,7 @@ func TestOriginalResponseFollowsConfirmedBudgetHandoff(t *testing.T) {
 		t.Fatal("late evidence changed execution authority")
 	}
 	assertOriginalHandoffAccounting(t, s, c, next, beforeWall)
-	original.OAuth.WallMilliseconds++
+	original.Invocation.WallMilliseconds++
 	if err := s.saveDispatch(ctx, original); !errors.Is(err, ErrConflict) {
 		t.Fatal("original record changed", err)
 	}
@@ -138,10 +138,10 @@ func TestOriginalResponseAfterTerminalBeforeHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := captureOAuthResponse(original.OAuth, decoded); err != nil {
+	if err := captureOAuthResponse(&original, decoded); err != nil {
 		t.Fatal(err)
 	}
-	original.Status, original.OAuth.WallMilliseconds = 200, 99
+	original.Status, original.Invocation.WallMilliseconds = 200, 99
 	if err := s.saveDispatch(ctx, original); err != nil {
 		t.Fatal(err)
 	}

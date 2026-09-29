@@ -36,7 +36,7 @@ func TestOAuthResponseStorageCrash(t *testing.T) {
 		t.Fatal("storage loss replay", err)
 	}
 	saved, err := s.DispatchEvidence(ctx, c.Lane, c.Run, out.Dispatch)
-	if err != nil || saved.OAuth.Result.Terminal.Effect != "" || saved.OAuth.NoDispatch {
+	if err != nil || saved.Invocation.Result.Terminal.Effect != "" || saved.Invocation.NoDispatch {
 		t.Fatal("lost response invented terminal", err)
 	}
 	var raw []byte

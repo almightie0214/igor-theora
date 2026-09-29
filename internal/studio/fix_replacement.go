@@ -79,7 +79,7 @@ func validateFixReplacement(c AdmissionCommand, m RunManifest) error {
 	if f == nil || f.AssignmentDigest != c.fix.AssignmentDigest || f.BudgetIdentity != c.fix.BudgetIdentity || f.Mode != c.fix.Mode {
 		return ErrConflict
 	}
-	if m.Admission.CrewDigest != c.Crew.digest || m.Admission.Execution.Workspace != c.Execution.Workspace {
+	if !continuationCrewAllowed(m, LoopResult{}, c.Crew) || m.Admission.Execution.Workspace != c.Execution.Workspace {
 		return ErrConflict
 	}
 	return nil

@@ -13,30 +13,31 @@ import (
 // fields explicitly and preserves fixed graph/input/policy JSON bytes without
 // either lifecycle owner importing the other.
 type NodeRunRequest struct {
-	FreshRecovery   *WorkRecoveryBinding `json:",omitempty"`
-	Material        *TaskMaterial        `json:",omitempty"`
-	InputProjection json.RawMessage      `json:",omitempty"`
-	Project         string
-	Goal            string
-	Task            string
-	Node            string
-	RunID           string
-	Ordinal         int64
-	Epoch           int64
-	ClaimToken      string
-	TaskGraph       json.RawMessage
-	ExecutionGraph  json.RawMessage
-	ExecutorKey     string
-	Inputs          json.RawMessage
-	Policy          json.RawMessage
-	ScopeRevision   uint64
-	ExecutionPolicy json.RawMessage
-	ReplayClass     string
-	ReplacedRuns    []string `json:",omitempty"`
-	ContinuationRun string   `json:",omitempty"`
-	Checkpoint      []byte
-	RemainingWork   string
-	BudgetReference string
+	WorkflowRun, WorkUnit, SessionPurpose, SessionSourceRun string
+	FreshRecovery                                           *WorkRecoveryBinding `json:",omitempty"`
+	Material                                                *TaskMaterial        `json:",omitempty"`
+	InputProjection                                         json.RawMessage      `json:",omitempty"`
+	Project                                                 string
+	Goal                                                    string
+	Task                                                    string
+	Node                                                    string
+	RunID                                                   string
+	Ordinal                                                 int64
+	Epoch                                                   int64
+	ClaimToken                                              string
+	TaskGraph                                               json.RawMessage
+	ExecutionGraph                                          json.RawMessage
+	ExecutorKey                                             string
+	Inputs                                                  json.RawMessage
+	Policy                                                  json.RawMessage
+	ScopeRevision                                           uint64
+	ExecutionPolicy                                         json.RawMessage
+	ReplayClass                                             string
+	ReplacedRuns                                            []string `json:",omitempty"`
+	ContinuationRun                                         string   `json:",omitempty"`
+	Checkpoint                                              []byte
+	RemainingWork                                           string
+	BudgetReference                                         string
 }
 
 // CaptureNodeRunRequest validates the Studio-owned projection at the

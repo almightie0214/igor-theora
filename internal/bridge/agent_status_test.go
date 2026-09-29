@@ -76,8 +76,8 @@ func TestNormalizedWaitingKeepsUsageAndEffectsIndependent(t *testing.T) {
 			if err != nil || c.Reason != "waiting" || c.BudgetEvidence == "" {
 				t.Fatal(c, err)
 			}
-			if tc.name == "nullable_cache_write" && !strings.Contains(c.BudgetEvidence, `"InvocationMeters"`) {
-				t.Fatal("unknown meter missing from budget evidence", c.BudgetEvidence)
+			if tc.name == "nullable_cache_write" && (strings.Contains(c.BudgetEvidence, `"InvocationMeters"`) || !strings.Contains(c.BudgetEvidence, "/budget")) {
+				t.Fatal("result duplicated meter details or lost their owner reference", c.BudgetEvidence)
 			}
 			if got := c.Class == "effect_unknown" && c.EffectState == "unknown"; got != tc.wantUnknown {
 				t.Fatalf("unknown=%t, want %t: %+v", got, tc.wantUnknown, c)

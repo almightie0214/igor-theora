@@ -74,7 +74,7 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, 
 			return err
 		}
 		view = v.ID
-		return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID)
+		return saveInvocationMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID)
 	})
 	return
 }

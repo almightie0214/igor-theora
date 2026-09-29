@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
+	"strings"
 )
 
 const (
@@ -349,10 +349,9 @@ func appendRuntimeControlResult(turn *InvocationTurn, call ToolCall, result Tool
 }
 
 func protectActiveWork(input *InvocationRequest, work *ActiveWork) error {
-	content := make([]InvocationContent, 0, len(input.Content)+1)
 	for _, item := range input.Content {
-		if item.ID != activeWorkContentID {
-			content = append(content, item)
+		if item.ID == activeWorkContentID {
+			return nil
 		}
 	}
 	if work == nil {
@@ -363,26 +362,26 @@ func protectActiveWork(input *InvocationRequest, work *ActiveWork) error {
 	if err != nil {
 		return err
 	}
-	content = append(content, item)
-	input.Content = content
+	input.Content = append(input.Content, item)
 	return nil
 }
 
-func replaceOwnerBriefing(input *InvocationRequest, message *ContextMessage) {
-	content := make([]InvocationContent, 0, len(input.Content))
-	for _, item := range input.Content {
-		if item.ID != OwnerBriefingContentID {
-			content = append(content, item)
+func appendOwnerBriefing(input *InvocationRequest, message *ContextMessage) {
+	if message == nil {
+		return
+	}
+	id := OwnerBriefingContentID
+	for i := len(input.Content) - 1; i >= 0; i-- {
+		item := input.Content[i]
+		if item.ID == OwnerBriefingContentID || strings.HasPrefix(item.ID, OwnerBriefingContentID+"-") {
+			if item.Role == message.Role && item.Text == message.Content {
+				return
+			}
+			id += "-" + input.ID
+			break
 		}
 	}
-	if message != nil {
-		at := 0
-		for at < len(content) && contextPagingItemProtected(content[at]) {
-			at++
-		}
-		content = slices.Insert(content, at, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: message.Role, Text: message.Content})
-	}
-	input.Content = content
+	input.Content = append(input.Content, InvocationContent{ID: id, Kind: "text", Role: message.Role, Text: message.Content})
 }
 
 func currentOwnerBriefing(raw json.RawMessage, manifest RunManifest) (*ContextMessage, error) {

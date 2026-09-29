@@ -184,15 +184,20 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, m R
 	if err != nil {
 		return ContextView{}, selected, e.store.recordSelectionFailure(ctx, selection, err)
 	}
-	content := []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}
 	history, mappings, err := e.store.workContinuationHistory(ctx, m)
 	if err != nil {
 		return ContextView{}, selected, err
 	}
-	if len(history) != 0 {
-		content = history
+	if len(history.Content) == 0 {
+		history.Content = []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}
 	}
-	request, err := e.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Content: content})
+	if len(c.Briefing) == 0 {
+		c.Briefing, err = e.store.SessionWorkBriefing(ctx, m)
+		if err != nil {
+			return ContextView{}, selected, err
+		}
+	}
+	request, err := e.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, history)
 	if err != nil {
 		return ContextView{}, selected, err
 	}

@@ -47,7 +47,7 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 		if err != nil {
 			return err
 		}
-		if found {
+		if found && source.RunState != "observed" {
 			advance, err := operationResultMayAdvance(ctx, tx, source)
 			if err != nil || !advance {
 				out = SettleReceipt{RunID: q.RunID, ResultID: result.ResultID, Artifacts: make(map[string]ArtifactBinding)}
@@ -69,20 +69,44 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 			return err
 		}
 		out = SettleReceipt{RunID: q.RunID, ResultID: result.ResultID, Artifacts: make(map[string]ArtifactBinding)}
+		if source.RunState == "observed" {
+			out, err = r.acceptObservedOperationResult(ctx, tx, result, assignment)
+			return err
+		}
 		advance, err := operationResultMayAdvance(ctx, tx, source)
 		if err != nil {
 			return err
 		}
 		if !advance {
-			if found {
-				return nil
-			}
 			confirmed = ExecutionOperationConfirmation{Operation: source.Operation, Receipt: receipt}
 			confirmed.Operation.State = "settled"
 			return persistCommand(ctx, tx, q.Project, "operation-effect-"+q.RunID, string(q.Node), q.RunID, digest, confirmed)
 		}
 		return acceptStoppedOperationResult(ctx, tx, source, receipt, result, assignment, digest, &out)
 	})
+	return out, err
+}
+
+// Observation committed before business acceptance is the normal immutable
+// result path, not a fabricated suspended-owner recovery result.
+func (r Root) acceptObservedOperationResult(ctx context.Context, tx *sql.Tx, result SettleCommand, assignment NodeID) (SettleReceipt, error) {
+	digest := commandDigest("result", canonicalResult(result))
+	var observed ExecutionObservationReceipt
+	found, err := loadExecutionObservation(ctx, tx, result, digest, &observed)
+	if err != nil {
+		return SettleReceipt{}, err
+	}
+	if !found {
+		return SettleReceipt{}, ErrStaleRun
+	}
+	if err = validateExecutionObservationEvidence(ctx, tx, observed, result.Calls); err != nil {
+		return SettleReceipt{}, err
+	}
+	plan, err := r.planAcceptedDevelopmentWithAssignment(ctx, tx, result, assignment)
+	if err != nil {
+		return SettleReceipt{}, err
+	}
+	out, _, err := r.store.settleFreshResult(ctx, tx, result, plan, digest)
 	return out, err
 }
 
@@ -228,6 +252,11 @@ func persistOperationResultProjection(ctx context.Context, tx *sql.Tx, q Executi
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET state=?,accepted_run_id=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=? AND state='parked'`, state, q.RunID, canonicalJSON([]DecisionReason{{Code: reason}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {
 			return err
+		}
+		if result.Class == "success" {
+			if err := persistWorkUnitCompletion(ctx, tx, result, q); err != nil {
+				return err
+			}
 		}
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, q.Epoch, q.ClaimToken)

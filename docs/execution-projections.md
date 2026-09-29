@@ -4,7 +4,16 @@ Bridge의 현재 read-only 실행 조회 계약이다. 실행 승인, lifecycle 
 
 `ExecutionProjection.Briefings`는 이 owner 조회들을 Task의 현재 NodeRun별로 연결한 bounded projection이다. Flow의 목표·현재 Graph·고정 input/Artifact·stop/effect, Crew revision, Studio의 manifest·loop/checkpoint·workspace·누적 usage와 Maestro 관측을 새 store 없이 참조한다. 병렬 sibling Run의 workspace·budget·중단은 섞지 않고 각각 source Run/AgentRun identity를 가진다. 작업자가 보고한 완료/다음 행동은 `ModelClaims`/`Reported`로 표시하고, accepted Artifact·owner interruption과 구분한다. briefing의 `Revalidation.ExecutionAuthority`는 항상 false이며 새 효과 전 현재 Graph, Crew 권한, workspace 소유권, effect와 budget admission을 다시 확인해야 한다.
 
-Bridge의 정식 Agent 실행은 같은 bounded Run briefing을 `owner_evidence_not_instructions` envelope로 Studio invocation context에 전달한다. Studio는 exact Lane/AgentRun/NodeRun을 대조하고 authority=false만 수락한다. 원 Task material과 private Tool/context 원본은 기존 protected context 경로가 한 번만 제공하며 briefing이 복제하거나 새 권한으로 해석되지 않는다.
+이 상세 UI briefing 전체를 모델 요청에 주입하지 않는다. Studio가 Session의 이전 입력과 새
+admitted 업무를 비교해 실제로 바뀐 업무·입력만 `owner_evidence_not_instructions`로 H 끝에
+추가한다. 최초 목표는 B에 한 번 제공한다. 관측 시간·내부 revision·계량 세부사항의 변화는
+그 자체로 새 모델 입력이 아니다.
+
+현재 Task 화면은 `POST /api/execution/control/query`를 사용한다. Flow의 task current pointer,
+workflow와 마지막 완료 단위, indexed active claim/미정산 operation 유무, Studio의 작은 budget
+projection만 읽는다. 과거 Run 수나 transcript 길이가 조회/역직렬화 payload를 늘리지 않는다.
+기존 DB에 새 current pointer가 없으면 `current_state_unavailable`을 반환하며 조회에서 과거
+실행을 자동 변환하거나 후보를 찾지 않는다. 상세 Run/로그는 사용자가 여는 별도 이력 경로다.
 
 ## Public boundary
 

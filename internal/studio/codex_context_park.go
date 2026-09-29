@@ -34,7 +34,7 @@ func (p *codexContextPark) Unwrap() error {
 	return ErrContextCapacity
 }
 
-func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, wire CodexEncodedInvocation, out DispatchEvidence, binding GrantBinding) (string, error) {
+func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, wire EncodedInvocation, out DispatchEvidence, binding GrantBinding) (string, error) {
 	if err := validateCodexContextRequest(ctx, tx, c); err != nil {
 		return "", err
 	}
@@ -45,7 +45,7 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 	return saveCodexContextPark(ctx, tx, &v, c, wire, out, binding)
 }
 
-func saveCodexContextPark(ctx context.Context, tx *sql.Tx, v *ContextView, c CodexDispatchCommand, wire CodexEncodedInvocation, out DispatchEvidence, binding GrantBinding) (string, error) {
+func saveCodexContextPark(ctx context.Context, tx *sql.Tx, v *ContextView, c CodexDispatchCommand, wire EncodedInvocation, out DispatchEvidence, binding GrantBinding) (string, error) {
 	previous := v.ID
 	v.Previous, v.ID = v.ID, ""
 	v.Mappings = slices.Clone(c.Mappings)
@@ -61,7 +61,7 @@ func saveCodexContextPark(ctx context.Context, tx *sql.Tx, v *ContextView, c Cod
 		return "", err
 	}
 	// Flow settlement is separate. Until it succeeds, the budget handoff is fenced.
-	if err := saveOAuthMeter(ctx, tx, contextRejectionEvidence(*v), "context/"+v.ID, "studio-context:"+v.ID); err != nil {
+	if err := saveInvocationMeter(ctx, tx, contextRejectionEvidence(*v), "context/"+v.ID, "studio-context:"+v.ID); err != nil {
 		return "", err
 	}
 	return v.ID, nil
@@ -78,7 +78,8 @@ func contextRejectionEvidence(v ContextView) DispatchEvidence {
 		digest = *v.CommonDigest
 	}
 	return DispatchEvidence{Dispatch: r.Dispatch, Operation: r.Operation, RequestDigest: v.EnvelopeDigest, Context: v.Observation, Binding: contextBinding(v),
-		OAuth: &OAuthDispatchEvidence{Grant: r.Grant, CommonDigest: digest, WireDigest: v.EnvelopeDigest, Request: request, NoDispatch: true}}
+		OAuth:      &OAuthDispatchEvidence{Grant: r.Grant, WireDigest: v.EnvelopeDigest},
+		Invocation: &InvocationDispatchEvidence{CommonDigest: digest, Request: request, NoDispatch: true}}
 }
 
 // SettleContextPark replays only the immutable local no-send receipt, including

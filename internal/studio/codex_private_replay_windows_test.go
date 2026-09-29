@@ -46,12 +46,12 @@ func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResul
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Request, c.Selection = second.OAuth.Request, second.Operation.Binding.CommandID
+	c.Request, c.Selection = second.Invocation.Request, second.Operation.Binding.CommandID
 	first, err := s.DispatchEvidence(ctx, c.Lane, c.Run, result.Dispatches[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Mappings = first.OAuth.Mappings
+	c.Mappings = first.Invocation.Mappings
 	c.Prepared, err = s.Account(ctx, AccountID(second.Operation.Binding.Route.Account))
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestCodexPrivatePolicyActorToolToFinal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original, err := codexContinuationMaterial(first.OAuth, c.Request.Scope)
+	original, err := codexContinuationMaterial(first, c.Request.Scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestCodexPrivateProjectionBinding(t *testing.T) {
 		}
 		retired := command
 		retired.Request.Content = slices.DeleteFunc(slices.Clone(command.Request.Content), func(item InvocationContent) bool {
-			return claimsPrivateSource(item, first.OAuth.Request.ID)
+			return claimsPrivateSource(item, first.Invocation.Request.ID)
 		})
 		retired.Request.Private = nil
 		retired.Mappings = nil

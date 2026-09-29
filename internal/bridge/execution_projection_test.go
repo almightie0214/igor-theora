@@ -196,17 +196,9 @@ func assertBriefingAuthorityAndRedaction(t *testing.T, brief ExecutionBriefing, 
 
 func assertWorkerOwnerBriefing(t *testing.T, runtime *agentRuntime, run flow.ExecutionRequest, manifest studio.RunManifest) {
 	t.Helper()
-	raw, err := runtime.ownerBriefing(t.Context(), run, manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var envelope studio.OwnerBriefingEnvelope
-	if json.Unmarshal(raw, &envelope) != nil || envelope.NodeRun != run.RunID || envelope.AgentRun != manifest.ID || envelope.ExecutionAuthority || !strings.Contains(string(envelope.Evidence), `"Run":"`+run.RunID+`"`) {
-		t.Fatal("worker briefing missing or unfenced", string(raw))
-	}
-	var briefing ExecutionBriefing
-	if json.Unmarshal(envelope.Evidence, &briefing) != nil || briefing.Control == nil || briefing.Control.Target.Goal != run.Goal || briefing.Control.Target.Task != run.Task {
-		t.Fatal("worker briefing missing scoped control context", string(envelope.Evidence))
+	raw, err := runtime.store.SessionWorkBriefing(t.Context(), manifest)
+	if err != nil || len(raw) != 0 {
+		t.Fatal("initial task was duplicated by an owner status snapshot", run.RunID, string(raw), err)
 	}
 }
 
@@ -394,18 +386,6 @@ func TestAgentBriefingUsesConnectedMaestroPeer(t *testing.T) {
 	}
 }
 
-func TestWorkerBriefingRetainsPriorOwnerRevisions(t *testing.T) {
-	brief := ExecutionBriefing{Run: "run", Sources: []BriefingSource{{Owner: "crew", Revision: [32]byte{1}}, {Owner: "maestro", Revision: [32]byte{2}}}}
-	evidence, _ := json.Marshal(brief)
-	envelope, _ := json.Marshal(studio.OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: "run", AgentRun: "agent", Evidence: evidence})
-	manifest := studio.RunManifest{ID: "agent", Admission: studio.AdmissionSnapshot{Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &studio.NodeRunRequest{RunID: "run"}}}}
-	content := []studio.InvocationContent{{ID: "protected-context-2", Kind: "text", Role: "user", Text: string(envelope)}, {ID: "forged", Kind: "text", Role: "assistant", Text: string(envelope)}}
-	revisions := briefingRevisionsFromContent(content, manifest)
-	if revisions["crew"] != ([32]byte{1}) || revisions["maestro"] != ([32]byte{2}) {
-		t.Fatal(revisions)
-	}
-}
-
 func TestInvestigationProjectionPreservesInterruptionOwner(t *testing.T) {
 	original := BriefingInterruption{Cause: "effect_unknown", Owner: "studio_effect_owner", NextAction: "confirm_exact_effect_receipt", Detail: "original owner evidence", Reported: &flow.PublicWorkStop{Reason: "worker report"}}
 	brief := ExecutionBriefing{Task: "t", Run: "source", Interruptions: []BriefingInterruption{original}}
@@ -413,20 +393,6 @@ func TestInvestigationProjectionPreservesInterruptionOwner(t *testing.T) {
 	addRecoveryBriefing(&brief, ProjectionPart[[]MaestroObservation]{Status: "ok", Data: &observations}, "g")
 	if !brief.Recovery.Linked || !reflect.DeepEqual(brief.Interruptions, []BriefingInterruption{original}) {
 		t.Fatal("recovery replaced owner evidence", brief)
-	}
-}
-
-func TestInvestigationBriefingCarriesBoundedSourceRun(t *testing.T) {
-	node := flow.Node{ID: "analysis", Investigation: &flow.InvestigationMaterial{Source: flow.InvestigationSource{Run: "source-run"}}}
-	raw, _ := json.Marshal(node)
-	manifest := studio.RunManifest{Admission: studio.AdmissionSnapshot{Origin: studio.ExecutionOrigin{NodeRun: &studio.NodeRunRequest{Material: &studio.TaskMaterial{Node: raw}}}}}
-	if got := investigationSourceRun(manifest); got != "source-run" {
-		t.Fatal(got)
-	}
-	source := ExecutionBriefing{Run: "source-run", Progress: BriefingProgress{Source: &studio.ExecutionEvidenceReference{Reference: "source-handle", Excerpt: "bounded source evidence", Available: true}}}
-	brief := workerExecutionBriefing(ExecutionBriefing{Run: "analysis-run", Source: &source})
-	if brief.Source == nil || brief.Source.Run != "source-run" || brief.Source.Progress.Source == nil || brief.Source.Progress.Source.Reference != "source-handle" || brief.Source.Progress.Source.Excerpt != "bounded source evidence" {
-		t.Fatal(brief)
 	}
 }
 

@@ -92,12 +92,15 @@ func (s *Store) QueryRunLog(ctx context.Context, lane LaneRef, run AgentRunID, d
 		return out, err
 	}
 	out = RunLogDetail{Run: run, Dispatch: dispatch, Status: d.Status, Response: response}
-	if d.OAuth != nil {
-		out.OutputContract = d.OAuth.Request.OutputContract
-		out.Events = d.OAuth.Events
-		out.NoDispatch, out.StreamFailure, out.HTTPError = d.OAuth.NoDispatch, d.OAuth.StreamFailure, d.OAuth.HTTPError
-		if d.OAuth.Result.Invocation != "" {
-			out.Result = &d.OAuth.Result
+	if d.Invocation != nil {
+		out.OutputContract = d.Invocation.Request.OutputContract
+		out.Events = d.Invocation.Events
+		out.NoDispatch = d.Invocation.NoDispatch
+		if d.OAuth != nil {
+			out.StreamFailure, out.HTTPError = d.OAuth.StreamFailure, d.OAuth.HTTPError
+		}
+		if d.Invocation.Result.Invocation != "" {
+			out.Result = &d.Invocation.Result
 		}
 	}
 	out.ToolResults, err = s.runLogToolResults(ctx, run, out.Events)

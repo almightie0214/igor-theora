@@ -153,7 +153,7 @@ func (s *Store) quotaFailure(ctx context.Context, run AgentRunID, group string) 
 		err := tx.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_intents i
  JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response'
  WHERE i.run_id=? AND json_extract(CAST(r.evidence AS TEXT),'$.Operation.Binding.Route.Group')=?
- AND COALESCE(json_extract(CAST(r.evidence AS TEXT),'$.OAuth.NoDispatch'),0)=0
+ AND COALESCE(json_extract(CAST(r.evidence AS TEXT),'$.Invocation.NoDispatch'),0)=0
  AND json_extract(CAST(r.evidence AS TEXT),'$.Status')>0 ORDER BY i.rowid DESC LIMIT 1`, run, group).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

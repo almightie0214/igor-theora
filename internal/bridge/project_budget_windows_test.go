@@ -259,7 +259,7 @@ func assertProjectCorrectionWire(t *testing.T, f *sessionFixture, m studio.RunMa
 	if err != nil || evidence.OAuth == nil {
 		t.Fatal("next worker dispatch is missing", err)
 	}
-	raw, _ := json.Marshal(evidence.OAuth.Request)
+	raw, _ := json.Marshal(evidence.Invocation.Request)
 	if !strings.Contains(string(raw), "Inspect the retained source") {
 		t.Fatal("supervisor correction did not reach the worker wire")
 	}

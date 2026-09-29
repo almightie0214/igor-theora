@@ -56,7 +56,7 @@ func productFixtureSubmission(t *testing.T, contract string, assignment *studio.
 		}
 		projection["assignment"] = map[string]any{"Text": string(raw), "Size": len(raw)}
 	}
-	inputs, err := json.Marshal(projection)
+	inputs, err := json.Marshal(map[string]any{"Inputs": projection})
 	if err != nil {
 		t.Fatal(err)
 	}

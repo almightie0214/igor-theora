@@ -81,7 +81,7 @@ func TestQuotaExhaustionRefreshesAllAccountsAndRejoinsEarly(t *testing.T) {
 	})})
 	_ = reopened.quotaAvailable(t.Context(), command, c.Prepared, time.Now())
 	original, err := reopened.DispatchEvidence(t.Context(), c.Lane, c.Run, out.Dispatch)
-	if err != nil || original.Status != 429 || original.OAuth.NoDispatch {
+	if err != nil || original.Status != 429 || original.Invocation.NoDispatch {
 		t.Fatal("original response changed", err)
 	}
 }

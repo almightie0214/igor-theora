@@ -23,7 +23,7 @@ Project별 current execution은 하나다. 이것은 전역 단일 active Task�
 
 검색·Goal 접기·상태 필터는 화면 표시만 바꾼다. 현재 보이는 항목을 실행 대상으로 암묵적으로 간주하지 않는다. 새 범위 승인 없이 화면 필터가 active scope를 바꾸어서는 안 된다.
 
-Project·Goal·Task의 `시작`은 위 대상을 새 immutable current membership으로 교체한다. Project·Goal inventory와 Graph digest는 start preview에 고정하며 이후 publish된 Task를 자동 승인하지 않는다. 최신 typed continuation receipt가 유효하면 `이어하기`, 없거나 stale하면 `새로 시작`이며 과거 membership을 합치지 않는다.
+Project·Goal·Task의 `시작`은 위 대상을 새 immutable current membership으로 교체한다. Project·Goal inventory와 Graph digest는 start preview에 고정하며 이후 publish된 Task를 자동 승인하지 않는다. 현재 workflow와 직접 연결된 Session/작업 보존 자료를 Start 경계에서 확인해 이어가거나 필요한 fresh 업무를 선택한다. 상태 화면의 버튼은 관측이며 실행권이나 continuation permission receipt가 아니다.
 
 Project·Goal·Task의 `정지`는 target hold generation과 현재 exact Run authority를 Flow command receipt에 먼저 기록하고 current execution 전체를 종료한다. 그 뒤 Bridge가 일치하는 Run/epoch/token context에 취소를 전달한다. stop receipt나 cancel callback만으로 local process 종료, provider 종료, effect/usage 정산 또는 업무 완료를 주장하지 않는다. 다음 Start는 이전 hold를 영속 실행 금지로 사용하지 않는다.
 

@@ -8,7 +8,7 @@ func TestFailureClassificationRequiresCurrentTerminalEvidence(t *testing.T) {
 	if d := ClassifyDispatchFailure(DispatchEvidence{Status: 200}); d.Class != EffectUnknown || !d.ReconciliationRequired {
 		t.Fatal("unproven effect promoted", d)
 	}
-	for _, e := range []DispatchEvidence{{OAuth: &OAuthDispatchEvidence{NoDispatch: true}}, {OAuth: &OAuthDispatchEvidence{Result: InvocationResult{Terminal: InvocationTerminal{Effect: "ended"}}}}} {
+	for _, e := range []DispatchEvidence{{Invocation: &InvocationDispatchEvidence{NoDispatch: true}}, {Invocation: &InvocationDispatchEvidence{Result: InvocationResult{Terminal: InvocationTerminal{Effect: "ended"}}}}} {
 		if d := ClassifyDispatchFailure(e); d != (FailureDisposition{}) {
 			t.Fatal(d)
 		}

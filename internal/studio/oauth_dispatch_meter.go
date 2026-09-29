@@ -10,7 +10,7 @@ import (
 
 // Canonical response and its common meter commit atomically. A missing response
 // remains an unknown intent and can never authorize replacement HTTP.
-func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, record, reference string) error {
+func saveInvocationMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, record, reference string) error {
 	run := AgentRunID(out.Operation.Binding.AgentRun)
 	head, summary, err := loadCallBudget(ctx, tx, run)
 	if err != nil {
@@ -23,14 +23,14 @@ func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, recor
 		return err
 	}
 	if !closed {
-		summary.WallMilliseconds = saturatedAdd(summary.WallMilliseconds, out.OAuth.WallMilliseconds)
+		summary.WallMilliseconds = saturatedAdd(summary.WallMilliseconds, out.Invocation.WallMilliseconds)
 	}
 	summary.appendSettlement(out, record, responseOutcome(out), reference, false)
 	if summary.callOutcome(out) == "not_dispatched" {
 		return saveBudget(ctx, tx, head, &summary)
 	}
-	receipt := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope, Usage: out.OAuth.Result.Usage}
-	if out.OAuth.Request.OutputContract == "token_assessment" {
+	receipt := InvocationMeterReceipt{Invocation: out.Invocation.Request.ID, Scope: out.Invocation.Request.Scope, Usage: out.Invocation.Result.Usage}
+	if out.Invocation.Request.OutputContract == "token_assessment" {
 		receipt.Purpose = "token_supervision"
 	}
 	found := slices.ContainsFunc(summary.InvocationMeters, func(m InvocationMeterReceipt) bool { return m.Invocation == receipt.Invocation })

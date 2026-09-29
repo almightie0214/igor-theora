@@ -112,11 +112,12 @@ func sessionBundle() flow.GoalBundle {
 	return b
 }
 
-func parseSessionModelRequest(raw []byte) (write, done bool, dispositions []studio.FindingDisposition) {
+func parseSessionModelRequest(raw []byte) (write, done bool, dispositions []studio.FindingDisposition, round uint32) {
 	var request struct {
 		Tools []struct{ Name string }
 		Input []struct {
 			Type    string
+			Role    string
 			Content []struct{ Text string }
 		}
 	}
@@ -127,10 +128,10 @@ func parseSessionModelRequest(raw []byte) (write, done bool, dispositions []stud
 	for _, item := range request.Input {
 		done = done || item.Type == "function_call_output"
 		for _, content := range item.Content {
-			var inputs map[string]struct{ Text string }
-			if json.Unmarshal([]byte(content.Text), &inputs) != nil {
+			if item.Role != "user" {
 				continue
 			}
+			inputs := fixtureTaskInputs(content.Text)
 			var assignment studio.FixAssignmentMaterial
 			if json.Unmarshal([]byte(inputs["assignment"].Text), &assignment) != nil || assignment.Conflict != nil {
 				continue
@@ -139,6 +140,7 @@ func parseSessionModelRequest(raw []byte) (write, done bool, dispositions []stud
 			if json.Unmarshal(assignment.Review, &review) != nil {
 				continue
 			}
+			done, round, dispositions = false, assignment.Round, nil
 			// Only a supplied Review finding set calls for dispositions. Initial
 			// implementation and conflict repair have no such source findings.
 			for _, finding := range review.Findings {
@@ -146,12 +148,31 @@ func parseSessionModelRequest(raw []byte) (write, done bool, dispositions []stud
 			}
 		}
 	}
-	return write, done, dispositions
+	return write, done, dispositions, round
+}
+
+func fixtureTaskInputs(text string) map[string]struct{ Text string } {
+	var message struct {
+		Inputs   map[string]struct{ Text string }
+		Evidence json.RawMessage
+	}
+	if json.Unmarshal([]byte(text), &message) != nil {
+		return nil
+	}
+	if len(message.Evidence) != 0 {
+		var delta struct {
+			Inputs map[string]struct{ Text string }
+		}
+		if json.Unmarshal(message.Evidence, &delta) == nil {
+			return delta.Inputs
+		}
+	}
+	return message.Inputs
 }
 
 func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
-	write, done, dispositions := parseSessionModelRequest(raw)
+	write, done, dispositions, round := parseSessionModelRequest(raw)
 	if write && !done {
 		if strings.Contains(string(raw), "TASK_B") {
 			select {
@@ -164,7 +185,11 @@ func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
 			case <-f.release:
 			}
 		}
-		path, content := r.Header.Get("Session_ID")+".txt", "implemented\n"
+		path, content := r.Header.Get("session-id")+".txt", "implemented\n"
+		if round != 0 {
+			path = fmt.Sprintf("%s-fix-%d.txt", r.Header.Get("session-id"), round)
+			content = fmt.Sprintf("verified correction round %d\n", round)
+		}
 		if f.hardViolation.Load() {
 			path = "violation.go"
 			content = "package fixture\nfunc violation(x int)int {\n" + strings.Repeat("if x>0 {x--}\n", 20) + "return x\n}\n"

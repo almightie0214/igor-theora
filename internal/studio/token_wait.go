@@ -59,7 +59,7 @@ func (s *Store) tokenUsageWaitReason(ctx context.Context, run AgentRunID) (strin
  AND NOT EXISTS(SELECT 1 FROM studio_http_responses resolved WHERE resolved.dispatch=r.dispatch
   AND (resolved.kind='retry_disposition'
    OR (resolved.kind='confirmation' AND json_extract(resolved.evidence,'$.Effect') IN ('ended','not_dispatched'))
-   OR (resolved.kind='response' AND json_extract(resolved.evidence,'$.OAuth.Result.terminal.effect')='ended')))
+   OR (resolved.kind='response' AND json_extract(resolved.evidence,'$.Invocation.Result.terminal.effect')='ended')))
  ORDER BY r.rowid DESC LIMIT 1`, run).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tokenUsageReconciliationWait, nil

@@ -105,12 +105,14 @@ func CompleteDevelopmentHeadChangeResult(base SettleCommand, q ExecutionRequest,
 	if blank(evidence.Intent) || blank(evidence.Reservation) || blank(evidence.IntegrationGitTargetKey) || !strings.HasPrefix(evidence.IntegrationBranchRef, "refs/heads/") || !reviewObjectID(evidence.ObservedHead) || evidence.ObservedHead == evidence.Binding.Head || !validReviewBinding(evidence.Binding) {
 		return base, ErrInvalidResult
 	}
+	base.Completion = &CompletionEvidence{Commit: evidence.Binding.Commit, Tree: evidence.Binding.Tree, Evidence: []string{evidence.Intent}}
 	return completeDevelopmentResult(base, q, DevelopmentPublish, DevelopmentHeadChanged, evidence)
 }
 
 // CompleteDevelopmentGateResult interprets a verified gate receipt. Operational
 // failure is not a business outcome and remains on the ordinary failure path.
 func CompleteDevelopmentGateResult(base SettleCommand, q ExecutionRequest, evidence ReviewGateEvidence) (SettleCommand, error) {
+	base.Completion = &CompletionEvidence{Commit: evidence.Binding.Commit, Tree: evidence.Binding.Tree, Evidence: []string{evidence.Binding.Gate.Path}}
 	var outcome DevelopmentOutcome
 	switch evidence.Outcome {
 	case "pass":

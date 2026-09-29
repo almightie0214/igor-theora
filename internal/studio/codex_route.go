@@ -128,12 +128,13 @@ func validateSelectedCodexRequest(selection SelectionReceipt, r InvocationReques
 type CodexRequestInput struct {
 	Instructions []string
 	Content      []InvocationContent
+	Retrieval    []InvocationRetrievalBinding
 	Required     []Capability
 	Budget       InvocationBudget
 }
 
 func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run AgentRunID, selected SelectionReceipt, materialInput CodexRequestInput) (InvocationRequest, error) {
-	input := InvocationRequest{Instructions: materialInput.Instructions, Content: materialInput.Content, Budget: materialInput.Budget}
+	input := InvocationRequest{Instructions: materialInput.Instructions, Content: materialInput.Content, Retrieval: materialInput.Retrieval, Budget: materialInput.Budget}
 	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run, Invocation: selected.Binding.Invocation})
 	if err != nil {
 		return input, err
@@ -143,6 +144,7 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	}
 	c := selected.Catalog
 	input.ID = selected.Binding.Invocation
+	input.Session = m.Admission.Session
 	input.Scope = InvocationScope{route.Provider, c.Scope.Principal, route.Model, route.Protocol}
 	input.RouteRevision, input.CapabilityRevision = c.CatalogRevision, route.Protocol
 	input.Effort, input.Tier = route.Effort, route.Tier

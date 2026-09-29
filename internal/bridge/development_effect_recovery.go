@@ -22,6 +22,12 @@ func (a *agentRuntime) reconcileExecutionOperations(ctx context.Context, project
 		return err
 	}
 	for _, source := range pending {
+		if strings.HasPrefix(source.Operation.ID, "snapshot-") {
+			if err = a.reconcileStoppedSnapshot(ctx, project, source); err != nil && !ownerOperationBlocked(err) {
+				return err
+			}
+			continue
+		}
 		if !strings.HasPrefix(source.Operation.ID, "process-") && !strings.HasPrefix(source.Operation.ID, "file-") {
 			if err = a.reconcileOwnerOperation(ctx, project, source, binding); err != nil && !ownerOperationBlocked(err) {
 				return err
@@ -63,9 +69,12 @@ func (a *agentRuntime) reconcileOwnerOperation(ctx context.Context, project flow
 	if err != nil {
 		return err
 	}
+	if source.Operation.ID == "handoff-snapshot" {
+		return a.reconcileHandoffSnapshot(ctx, source)
+	}
 	if source.Operation.ID == "seal-submission" || source.Operation.ID == "finalize" {
 		found, err := a.reconcileImplementationReceipt(ctx, source)
-		if err != nil || found {
+		if !errors.Is(err, studio.ErrGitOwnerUnknown) && (err != nil || found) {
 			return err
 		}
 	}
@@ -77,6 +86,8 @@ func (a *agentRuntime) reconcileOwnerOperation(ctx context.Context, project flow
 		return err
 	}
 	switch source.Operation.ID {
+	case "seal-submission":
+		return a.reconcileSubmissionPreservation(ctx, source, b)
 	case "workspace":
 		return a.reconcileWorkspaceOperation(ctx, source, b)
 	case "gate":

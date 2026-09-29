@@ -32,7 +32,7 @@ func TestLateResponseContradictsNoDispatch(t *testing.T) {
 	s, _, out, _ := confirmedUnsentCall(t)
 	ctx := context.Background()
 	out.Status = 200
-	out.OAuth.Result.Terminal.Effect = "ended"
+	out.Invocation.Result.Terminal.Effect = "ended"
 	if err := s.saveDispatch(ctx, out); !errors.Is(err, ErrConflict) {
 		t.Fatal("late contradictory original response accepted", err)
 	}

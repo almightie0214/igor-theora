@@ -185,10 +185,7 @@ func (a *agentRuntime) executeCommand(ctx context.Context, q flow.ExecutionReque
 	if err := validateAnalysisRole(m); err != nil {
 		return a.admissionFailureCommand(q, err)
 	}
-	loop, err := a.loopCommand(ctx, q, m, binding.MaxOutputTokens, binding.Progress, nil)
-	if err != nil {
-		return a.admissionFailureCommand(q, err)
-	}
+	loop := studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress}
 	result, executeErr := a.executeCodex(ctx, q, loop)
 	if errors.Is(executeErr, studio.ErrRunWaiting) {
 		return flow.SettleCommand{}, executeErr
@@ -234,7 +231,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 		return studio.RunManifest{}, err
 	}
 	if b.Development == nil {
-		m, handled, err := a.continueAgentWork(ctx, q, request)
+		m, handled, err := a.continueAgentWork(ctx, q, b, request)
 		if handled || err != nil {
 			return m, err
 		}

@@ -84,7 +84,7 @@ func readContextArchiveTx(ctx context.Context, tx *sql.Tx, current RunManifest, 
 	if err != nil {
 		return nil, err
 	}
-	predecessor, err := loadContextView(ctx, tx, current.ID, archive.PredecessorView)
+	predecessor, err := loadContextView(ctx, tx, archive.Run, archive.PredecessorView)
 	if err != nil || predecessor.Invocation == nil || archive.ItemEnd > len(predecessor.Invocation.Content) {
 		return nil, ErrConflict
 	}
@@ -112,8 +112,8 @@ func loadContextArchiveTx(ctx context.Context, tx *sql.Tx, current RunManifest, 
 		return ContextArchiveManifest{}, err
 	}
 	for cursor, remaining := head.ArchiveHead, head.PagingGeneration; cursor != "" && remaining > 0; remaining-- {
-		archive, err := loadContextArchiveManifestTx(ctx, tx, current.ID, cursor)
-		if err != nil || archive.Project != current.Admission.Lane.Room.Project || archive.Lane != current.Admission.Lane.ID || archive.Run != current.ID {
+		archive, err := loadSessionArchiveManifestTx(ctx, tx, current, cursor)
+		if err != nil || archive.Project != current.Admission.Lane.Room.Project {
 			return ContextArchiveManifest{}, ErrConflict
 		}
 		if archive.Source == source {
@@ -144,7 +144,11 @@ func (s *Store) authorizeContinuationProjection(ctx context.Context, current Run
 	if result.Projection == nil {
 		return ErrConflict
 	}
-	bound, err := s.authorizedContinuationToolSource(ctx, current, result.Projection.OriginRun, result.Call)
+	originHead, err := s.authorizedContinuationOrigin(ctx, current, result.Projection.OriginRun)
+	if err != nil {
+		return err
+	}
+	bound, err := s.boundContinuationProjection(ctx, current, originHead, result.Projection.OriginRun, result.Call)
 	if err != nil || !reflect.DeepEqual(*bound, result) {
 		return ErrConflict
 	}
@@ -156,7 +160,19 @@ func (s *Store) authorizedContinuationToolSource(ctx context.Context, current Ru
 	if err != nil {
 		return nil, err
 	}
-	return s.boundContinuationProjection(ctx, current, originHead, origin, call)
+	originManifest, err := s.authorizedOriginManifest(ctx, current, origin)
+	if err != nil || !sameContinuationExecution(current.Admission.Execution, originManifest.Admission.Execution) || !s.continuationSourceToolsAllowed(ctx, current, originManifest) {
+		return nil, ErrConflict
+	}
+	bound, err := s.boundContinuationProjection(ctx, current, originHead, origin, call)
+	if err != nil {
+		return nil, err
+	}
+	want := fmt.Sprintf("source.read origin_run=%s source=%s (bounded offset/limit)", origin, bound.Source)
+	if bound.Projection.Visibility != InvocationSourceExactOpen || bound.Projection.ExactOpen != want {
+		return nil, ErrConflict
+	}
+	return bound, nil
 }
 
 func (s *Store) authorizedContinuationOrigin(ctx context.Context, current RunManifest, origin AgentRunID) (ContextView, error) {
@@ -164,30 +180,27 @@ func (s *Store) authorizedContinuationOrigin(ctx context.Context, current RunMan
 		return ContextView{}, ErrConflict
 	}
 	originHead, eligible, err := s.workContinuationContext(ctx, current)
-	if err != nil || !eligible || originHead.Run != origin || originHead.Invocation == nil {
+	if err != nil || !eligible || originHead.Invocation == nil {
 		return ContextView{}, ErrConflict
 	}
-	originManifest, err := s.authorizedOriginManifest(ctx, current, origin)
+	_, err = s.authorizedOriginManifest(ctx, current, origin)
 	if err != nil {
-		return ContextView{}, ErrConflict
-	}
-	if !s.continuationSourceToolsAllowed(ctx, current, originManifest) {
 		return ContextView{}, ErrConflict
 	}
 	return originHead, nil
 }
 
 func (s *Store) authorizedOriginManifest(ctx context.Context, current RunManifest, origin AgentRunID) (RunManifest, error) {
-	originManifest, err := s.Manifest(ctx, current.Admission.Lane, origin)
-	if err != nil || originManifest.Admission.Review != nil || current.Admission.Lane != originManifest.Admission.Lane || !sameContinuationExecution(current.Admission.Execution, originManifest.Admission.Execution) {
+	originManifest, err := s.RunManifest(ctx, current.Admission.Lane.Room.Project, origin)
+	if err != nil || originManifest.Admission.Session != current.Admission.Session {
 		return RunManifest{}, ErrConflict
 	}
-	nextCrew, err := CaptureCrewMaterial(current.Admission.Crew, current.Admission.CrewDigest)
-	if err != nil {
+	if current.Admission.SessionSource == nil {
 		return RunManifest{}, ErrConflict
 	}
-	terminal, err := s.workSessionResult(ctx, originManifest)
-	if err != nil || !continuationCrewAllowed(originManifest, terminal, nextCrew) {
+	var revision int64
+	err = s.db.QueryRowContext(ctx, `SELECT MAX(revision) FROM studio_session_ledger WHERE session_id=? AND run_id=? AND revision<=?`, current.Admission.Session, origin, current.Admission.SessionSource.Revision).Scan(&revision)
+	if err != nil || revision == 0 {
 		return RunManifest{}, ErrConflict
 	}
 	return originManifest, nil
@@ -201,29 +214,31 @@ func (s *Store) continuationSourceToolsAllowed(ctx context.Context, current, ori
 
 func (s *Store) boundContinuationProjection(ctx context.Context, current RunManifest, originHead ContextView, origin AgentRunID, call string) (*InvocationToolResult, error) {
 	currentHead, err := s.ContextHead(ctx, current.Admission.Lane, current.ID)
-	if err != nil || currentHead.ManifestDigest != current.Digest || currentHead.Invocation == nil {
+	if errors.Is(err, sql.ErrNoRows) {
+		currentHead, err = s.sessionHistory(ctx, current)
+	}
+	if err != nil || currentHead.Invocation == nil {
 		return nil, ErrConflict
 	}
-	prior, err := exactOpenProjection(originHead.Invocation.Content, origin, call)
+	prior, err := retainedContinuationProjection(originHead.Invocation.Content, origin, call)
 	if err != nil {
 		return nil, err
 	}
-	bound, err := exactOpenProjection(currentHead.Invocation.Content, origin, call)
+	bound, err := retainedContinuationProjection(currentHead.Invocation.Content, origin, call)
 	if err != nil || !reflect.DeepEqual(*prior, *bound) {
 		return nil, ErrConflict
 	}
 	return bound, nil
 }
 
-func exactOpenProjection(content []InvocationContent, origin AgentRunID, call string) (*InvocationToolResult, error) {
+func retainedContinuationProjection(content []InvocationContent, origin AgentRunID, call string) (*InvocationToolResult, error) {
 	var found *InvocationToolResult
 	for i := range content {
 		result := content[i].Result
 		if result == nil || result.Call != call || result.Projection == nil || result.Projection.OriginRun != origin {
 			continue
 		}
-		want := fmt.Sprintf("source.read origin_run=%s source=%s (bounded offset/limit)", origin, result.Source)
-		if found != nil || validateInvocationToolResult(*result) != nil || result.Projection.Visibility != InvocationSourceExactOpen || result.Projection.ExactOpen != want {
+		if found != nil || validateInvocationToolResult(*result) != nil {
 			return nil, ErrConflict
 		}
 		found = result

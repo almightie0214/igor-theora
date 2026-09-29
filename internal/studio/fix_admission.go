@@ -225,13 +225,9 @@ func validateFixAuthor(c FixCommand, m RunManifest) error {
 	if c.Execution.Workspace != m.Admission.Execution.Workspace {
 		return ErrConflict
 	}
-	if c.Crew.digest == m.Admission.CrewDigest {
-		return nil
-	}
-	// The artifact author stays fixed. A resumed Fix separately proves
-	// the stopped Fix's route correction in resumeFix.
-	prior, err := CaptureCrewMaterial(m.Admission.Crew, m.Admission.CrewDigest)
-	if err != nil || c.Request.ContinuationRun == "" || !prior.sameAuthorityExceptRoute(c.Crew) {
+	// Artifact authorship remains immutable; Flow may assign another current
+	// worker to the same implementation Session under the same Role/output.
+	if !continuationCrewAllowed(m, LoopResult{}, c.Crew) {
 		return ErrConflict
 	}
 	return nil
@@ -269,7 +265,11 @@ func fixCrew(c CrewMaterial, mode string) error {
 
 func (s *Store) fixLane(ctx context.Context, c FixCommand, a FixAssignmentMaterial, m RunManifest) (LaneRef, error) {
 	if a.Mode == "original_implementer_resume" {
-		return m.Admission.Lane, nil
+		command := AdmissionCommand{Lane: m.Admission.Lane, Crew: c.Crew, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &c.Request}}
+		if err := s.recoverWorkLane(ctx, &command, m); err != nil {
+			return LaneRef{}, err
+		}
+		return command.Lane, nil
 	}
 	key := sha256.Sum256([]byte(c.Request.Project + "\x00" + c.Request.RunID))
 	room, err := s.CreateRoom(ctx, c.Request.Project, fmt.Sprintf("fix-%x", key))

@@ -30,14 +30,14 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 		},
 		Settle: func(ctx context.Context, r CallOperation, out DispatchEvidence) error {
 			settlements++
-			if ctx.Err() != nil || !out.OAuth.NoDispatch || r != intent.Operation {
+			if ctx.Err() != nil || !out.Invocation.NoDispatch || r != intent.Operation {
 				t.Error("invalid detached no-dispatch settlement")
 			}
 			return interrupted
 		},
 	})
 	out, err := e.dispatchIntent(ctx, c, wire, selection, intent, time.Now())
-	if !errors.Is(err, interrupted) || settlements != 1 || !out.OAuth.NoDispatch {
+	if !errors.Is(err, interrupted) || settlements != 1 || !out.Invocation.NoDispatch {
 		t.Fatalf("no-dispatch settlement: %v, calls=%d", err, settlements)
 	}
 	s.Shutdown()
@@ -48,7 +48,7 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 	e.store = s
 	ctx = context.Background()
 	saved, err := s.DispatchEvidence(ctx, c.Lane, c.Run, intent.Dispatch)
-	if err != nil || saved.OAuth == nil || !saved.OAuth.NoDispatch {
+	if err != nil || saved.OAuth == nil || !saved.Invocation.NoDispatch {
 		t.Fatalf("durable no-dispatch missing: %v", err)
 	}
 	assertOAuthBudgetReceipt(t, s, c, false, true)
@@ -66,7 +66,7 @@ func TestOAuthCancellationDuringTransportKeepsUnknownEffect(t *testing.T) {
 	_, s, c := oauthDispatchFixture(t)
 	entered := make(chan struct{})
 	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
-		if out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect != "" {
+		if out.Invocation.NoDispatch || out.Invocation.Result.Terminal.Effect != "" {
 			t.Error("transport cancellation fabricated terminal evidence")
 		}
 		return nil

@@ -18,7 +18,7 @@ func TestRunDetailLogBrokerResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := InvocationToolCall{ID: "read", Invocation: c.Request.ID, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"README.md"}`)}
-	d.OAuth.Events = []InvocationEvent{{Kind: "content", Content: &InvocationContent{Call: &call}}, {Kind: "content", Content: &InvocationContent{Call: &call}}}
+	d.Invocation.Events = []InvocationEvent{{Kind: "content", Content: &InvocationContent{Call: &call}}, {Kind: "content", Content: &InvocationContent{Call: &call}}}
 	if err = s.saveDispatch(ctx, d); err != nil {
 		t.Fatal(err)
 	}

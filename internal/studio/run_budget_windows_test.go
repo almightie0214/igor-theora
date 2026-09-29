@@ -58,7 +58,7 @@ func invocationBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string,
 		command.Mappings = mappings
 		out, err := executor.Dispatch(ctx, command)
 		if out.OAuth != nil {
-			mappings = append(mappings, out.OAuth.Mappings...)
+			mappings = append(mappings, out.Invocation.Mappings...)
 		}
 		return out.Dispatch, err
 	}

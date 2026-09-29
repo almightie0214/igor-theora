@@ -46,7 +46,7 @@ func legacyRunLogBatches(ctx context.Context, tx *sql.Tx, run AgentRunID, durabl
 }
 
 func legacyPublicGroups(evidence DispatchEvidence, response bool) [][]RunLogPublicObservation {
-	if evidence.OAuth == nil {
+	if evidence.Invocation == nil {
 		return nil
 	}
 	dispatchStatus := "pending"
@@ -59,8 +59,8 @@ func legacyPublicGroups(evidence DispatchEvidence, response bool) [][]RunLogPubl
 		groups[key] = append(groups[key], observation)
 	}
 	add(publicRunLogUpdate("snapshot/dispatch/"+evidence.Dispatch, evidence.Operation.Binding.Invocation, "dispatch", evidence.Dispatch, "dispatch_update", "", dispatchStatus))
-	if evidence.OAuth.Request.OutputContract != "token_assessment" {
-		legacyCanonicalEvents(evidence.OAuth.Request, evidence.OAuth.Events, add)
+	if evidence.Invocation.Request.OutputContract != "token_assessment" {
+		legacyCanonicalEvents(evidence.Invocation.Request, evidence.Invocation.Events, add)
 	}
 	keys := slices.Sorted(maps.Keys(groups))
 	out := make([][]RunLogPublicObservation, 0, len(keys))

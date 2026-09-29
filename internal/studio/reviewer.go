@@ -193,6 +193,7 @@ func reviewerCrew(c CrewMaterial) (string, []string, error) {
 
 func reviewerNodeRunRequest(r NodeRunRequest, specification string) NodeRunRequest {
 	clean := NodeRunRequest{Project: r.Project, Goal: r.Goal, Task: r.Task, Node: r.Node, RunID: r.RunID, Ordinal: r.Ordinal, Epoch: r.Epoch, ClaimToken: r.ClaimToken, ExecutorKey: r.ExecutorKey, BudgetReference: r.BudgetReference, ReplayClass: r.ReplayClass, ReplacedRuns: slices.Clone(r.ReplacedRuns), ContinuationRun: r.ContinuationRun, Inputs: json.RawMessage(`{}`)}
+	clean.WorkflowRun, clean.WorkUnit, clean.SessionPurpose, clean.SessionSourceRun = r.WorkflowRun, r.WorkUnit, r.SessionPurpose, r.SessionSourceRun
 	node, _ := json.Marshal(struct{ ID string }{r.Node})
 	clean.Material = &TaskMaterial{GoalObjective: specification, TaskObjective: specification, Node: node, Inputs: map[string]InputMaterial{}}
 	return clean

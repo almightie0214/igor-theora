@@ -23,6 +23,7 @@ func TestWorkSessionResumesEmployeeAndPreservesBudget(t *testing.T) {
 			}
 			q := *old.Admission.Origin.NodeRun
 			q.RunID, q.ContinuationRun = "continued-work", q.RunID
+			q.SessionSourceRun = q.ContinuationRun
 			q.Checkpoint, _ = json.Marshal(terminal.Progress)
 			q.RemainingWork = "preserve source and apply the correction"
 			c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: fix.Crew, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
@@ -55,6 +56,7 @@ func TestWorkSessionContinuesSettledWaitingRun(t *testing.T) {
 	}
 	q := *old.Admission.Origin.NodeRun
 	q.RunID, q.ContinuationRun = "continued-waiting-work", q.RunID
+	q.SessionSourceRun = q.ContinuationRun
 	c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: fix.Crew, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
 	if err := s.ValidateWorkContinuationCrew(t.Context(), q.Project, old.ID, fix.Crew); err != nil {
 		t.Fatal("unchanged Crew rejected waiting continuation", err)
@@ -101,6 +103,7 @@ func TestWorkSessionRejectsUnsettledWaitingRun(t *testing.T) {
 	}
 	q := *old.Admission.Origin.NodeRun
 	q.RunID, q.ContinuationRun = "unsafe-waiting-work", q.RunID
+	q.SessionSourceRun = q.ContinuationRun
 	c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: fix.Crew, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
 	if err := s.ValidateWorkContinuationCrew(t.Context(), q.Project, old.ID, fix.Crew); err == nil {
 		t.Fatal("unsettled waiting work passed continuation preflight")
@@ -122,6 +125,7 @@ func TestWorkSessionSelectsOnlySafeRecordedPredecessors(t *testing.T) {
 	q := *old.Admission.Origin.NodeRun
 	q.RunID = "retry"
 	q.ReplacedRuns = []string{old.Admission.Origin.NodeRun.RunID, "not-admitted"}
+	q.SessionSourceRun = old.Admission.Origin.NodeRun.RunID
 	m, err := s.WorkSession(context.Background(), q)
 	if err != nil || m.ID != old.ID {
 		t.Fatal(m, err)
@@ -159,6 +163,7 @@ func TestReviewerContinuationKeepsIndependentReviewSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Request.RunID, c.Request.ContinuationRun = "review-continued", c.Request.RunID
+	c.Request.SessionSourceRun = c.Request.ContinuationRun
 	c.Request.ReplacedRuns = nil
 	next, err := s.AdmitReviewer(ctx, c)
 	if err != nil {
@@ -198,6 +203,7 @@ func TestFixSupervisedRecoveryCanContinueAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Request.RunID, c.Request.ContinuationRun = "recovered-fix", c.Request.RunID
+	c.Request.SessionSourceRun = c.Request.ContinuationRun
 	recovered, err := s.AdmitFix(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -214,6 +220,7 @@ func TestFixSupervisedRecoveryCanContinueAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Request.RunID, c.Request.ContinuationRun = "continue-recovered-fix", c.Request.RunID
+	c.Request.SessionSourceRun = c.Request.ContinuationRun
 	// The assignment source remains in its original Lane; only current work moved.
 	c.PreviousLane = source.Admission.Lane
 	next, err := s.AdmitFix(ctx, c)

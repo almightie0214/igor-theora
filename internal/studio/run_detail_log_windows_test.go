@@ -23,9 +23,9 @@ func TestRunDetailLogPrivateBoundary(t *testing.T) {
 		t.Fatal(pending, err)
 	}
 	intent.OAuth.ProtectedPrivate = []byte("private-wire")
-	intent.OAuth.Request.Instructions = []string{"private-instruction"}
-	intent.OAuth.Events = []InvocationEvent{{ID: "event", Invocation: intent.Dispatch, Sequence: 1, Kind: "text", Delta: "public output"}}
-	intent.OAuth.Result = InvocationResult{Invocation: intent.Dispatch, Content: []InvocationContent{{ID: "text", Kind: "text", Role: "assistant", Text: "public output"}}}
+	intent.Invocation.Request.Instructions = []string{"private-instruction"}
+	intent.Invocation.Events = []InvocationEvent{{ID: "event", Invocation: intent.Dispatch, Sequence: 1, Kind: "text", Delta: "public output"}}
+	intent.Invocation.Result = InvocationResult{Invocation: intent.Dispatch, Content: []InvocationContent{{ID: "text", Kind: "text", Role: "assistant", Text: "public output"}}}
 	if err = s.saveDispatch(ctx, intent); err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"reflect"
@@ -41,8 +40,13 @@ func startCommand(preview ExecutionStartPreview, id string) StartExecutionComman
 	}
 }
 
-func continuationReceiptForTest(run string) ContinuationReceipt {
-	return ContinuationReceipt{Run: run, AgentRun: "agent-" + run, ManifestDigest: [32]byte{1}, Workspace: "workspace-" + run, CheckpointDigest: sha256.Sum256([]byte(`{}`))}
+func sessionRecoveryForTest(t *testing.T, r Root, run string) SessionRecoveryEvidence {
+	t.Helper()
+	var workflow string
+	if err := r.store.db.QueryRow(`SELECT workflow_id FROM flow_workflow_attempts WHERE attempt_id=?`, run).Scan(&workflow); err != nil {
+		t.Fatal(err)
+	}
+	return SessionRecoveryEvidence{WorkflowRun: workflow, Session: "session-" + run}
 }
 
 func installEndedScope(t *testing.T, r Root, request ScopePreviewRequest, id string) {
@@ -287,7 +291,7 @@ func TestScopedExecutionExactStartDoesNotResumeApprovedSibling(t *testing.T) {
 	}
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: "d"}, StartExact)
 	command := startCommand(preview, "start-only-d")
-	command.ContinuationReceipts = map[string]ContinuationReceipt{parked.RunID: continuationReceiptForTest(parked.RunID)}
+	command.SessionRecovery = map[string]SessionRecoveryEvidence{parked.RunID: sessionRecoveryForTest(t, r, parked.RunID)}
 	start, err := r.StartExecution(t.Context(), caller, command)
 	if err != nil || len(start.Sources) != 0 || len(start.SourceBlockers) != 0 {
 		t.Fatal("exact Task start resumed approved sibling", start, err)
