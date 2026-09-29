@@ -10,7 +10,6 @@ import (
 
 func TestScopePreviewSharedCapacityAndResources(t *testing.T) {
 	r, b := previewFixture(t)
-	approvePolicyFixture(t, r, b.Project)
 	ctx := context.Background()
 	other := otherScopeGoal().Bundle
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "other", Bundle: other}); err != nil {
@@ -22,7 +21,7 @@ func TestScopePreviewSharedCapacityAndResources(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	limited, err := r.PreviewExecutionScope(ctx, request)
-	if err != nil || len(limited.ClaimCandidates) != 1 || limited.CandidateDigest != p.CandidateDigest {
+	if err != nil || len(limited.ClaimCandidates) != 2 || limited.CandidateDigest != p.CandidateDigest {
 		t.Fatal(limited, err)
 	}
 	request.Resources = map[GoalID]map[NodeID]ExecutionResources{
@@ -86,7 +85,6 @@ func TestScopePreviewTargetIgnoresUnrelatedBrokenProjection(t *testing.T) {
 	if _, err := r.Publish(context.Background(), PublishCommand{Project: b.Project, CommandID: "other", Bundle: other}); err != nil {
 		t.Fatal(err)
 	}
-	approvePolicyFixture(t, r, b.Project)
 	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")}
 	if _, err := r.ApproveExecutionScope(context.Background(), scopeApprovalDraft(t, r, request, "selected-scope")); err != nil {
 		t.Fatal(err)
@@ -187,7 +185,6 @@ func TestScopePreviewDigestSemanticFencesAndCanonicalSelection(t *testing.T) {
 
 func TestScopePreviewRetryElapsedDoesNotChangeDigest(t *testing.T) {
 	r, b := previewFixture(t)
-	approvePolicyFixture(t, r, b.Project)
 	ctx := context.Background()
 	now := time.Now()
 	r.store.runtime.policy.Now = func() time.Time { return now }

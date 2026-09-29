@@ -89,7 +89,6 @@ func registerGateRecoveryTask(t *testing.T, f *sessionFixture) {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("74", 32), Title: "Gate recovery", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write a unique source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "gate-policy", Limits: flow.ExecutionLimits{}, Reason: "production Gate recovery"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "gate-scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)

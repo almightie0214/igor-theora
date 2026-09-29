@@ -29,7 +29,7 @@
 | 복수 Goal 공통 capacity | `internal/flow/project_admission_test.go`: `TestProjectAdmissionAtomicSharedCapacity`, `TestProjectAdmissionPriorityAndSharedCapacity` — 동시 claim 8개 중 capacity 1의 winner 하나, stable priority/replay |
 | 개별 조기 전진·통합 | 같은 파일의 `TestProjectAdmissionExactIntegrationAdvancesWithoutSiblingBarrier` — sibling barrier 없이 exact integration 뒤 전진 |
 | scope 축소·unknown·restart | `internal/flow/scope_approval_safety_test.go`: `TestScopeApprovalShrinkReopenPreservesUnknownEffect`; `execution_control_safety_test.go`: `TestExecutionControlReopenPreservesQuarantine` |
-| 프로필·설정·과거 Run | `TestLocalAPIProjectSettingsReceiptsAfterReconnect`, `TestLocalAPIRunDetailFence`, `TestRunDetail*`, `TestExecutionPolicy*` |
+| 프로필·설정·과거 Run | `TestLocalAPIProjectSettingsReceiptsAfterReconnect`, `TestLocalAPIRunDetailFence`, `TestRunDetail*` |
 | role/account/rotation | `TestLocalAPIRoleSettingsCurrentAndValidation`, `TestRoleRouteValidation*`, `TestLocalAPIAccount*`, `TestOAuthOperations*`, `TestRotationSettingsQueryAndCAS`, `TestResourceSettingsQueryAuthority` |
 | Lane 실제 invocation 경계 | `internal/studio/lane_messages_windows_test.go`: `TestLaneMessagesReachNextInvocationOnly`; `TestLaneMessageBoundaryReplay`; `TestLocalAPILaneMessages` |
 | cursor/부분 조회 실패 | `TestExecutionProjection*`, Bridge execution pagination 회귀 |

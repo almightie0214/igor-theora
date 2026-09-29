@@ -16,7 +16,6 @@ type ConflictRepairFacts struct {
 	Revision                         GraphRevision
 	Policy                           *ConflictRepairPolicy
 	Scope                            ExecutionScopeReceipt
-	ExecutionPolicy                  ExecutionPolicyReceipt
 	Implementation                   ClaimArtifact
 	Target                           ClaimArtifact
 	WithinScope                      bool
@@ -118,8 +117,7 @@ func loadRepairScope(ctx context.Context, tx *sql.Tx, out *ConflictRepairFacts) 
 		return err
 	}
 	out.WithinScope = slices.Contains(out.Scope.Members, ScopeTaskRef{Goal: out.Source.Goal, Task: out.Source.Task})
-	out.ExecutionPolicy, err = loadExecutionPolicy(ctx, tx, out.Source.Project, 0)
-	return err
+	return nil
 }
 
 func repairEffectsCurrent(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification, graph ExecutionGraph, snapshot DevelopmentExpansionSnapshot) (bool, error) {

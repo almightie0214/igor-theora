@@ -1,11 +1,15 @@
 package studio
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 func TestWorkflowBudgetReplacesCumulativeAccountsAcrossAttempts(t *testing.T) {
@@ -74,6 +78,7 @@ func TestWorkflowBudgetTotalsPreserveUnknownsAndIgnoreHistory(t *testing.T) {
 	if err := s.recordBudget(t.Context(), first.ID, *loop.Budget); err != nil {
 		t.Fatal(err)
 	}
+	assertWorkflowTokenUnknown(t, s, "workflow")
 	c.Origin.NodeRun.Node, c.Origin.NodeRun.RunID, c.Origin.NodeRun.SessionPurpose = "second", "second", "review:second"
 	c.Origin.NodeRun.Material.Node = json.RawMessage(`{"ID":"second"}`)
 	second, other := admitWorkflowBudgetLoop(t, s, c)
@@ -95,7 +100,50 @@ func TestWorkflowBudgetTotalsPreserveUnknownsAndIgnoreHistory(t *testing.T) {
 	if confirmed.ReasoningTokens == nil || *confirmed.ReasoningTokens != 7 || confirmed.CostMicros == nil || *confirmed.CostMicros != 13 || confirmed.UnknownUsage != 0 || confirmed.UnsettledEffects != 0 {
 		t.Fatal("confirmed usage did not replace unknown contribution", confirmed)
 	}
+	assertWorkflowTokenUsage(t, s, "workflow", 0)
 	assertWorkflowBudgetHistoryIndependent(t, s, first, confirmed)
+}
+
+func assertWorkflowTokenUnknown(t *testing.T, s *Store, workflow string) {
+	t.Helper()
+	err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+		_, _, err := workflowTokenUsage(t.Context(), tx, "p", workflow)
+		return err
+	})
+	if !errors.Is(err, budgetplan.ErrUnknown) {
+		t.Fatal("unknown workflow usage became allocatable", err)
+	}
+}
+
+func TestWorkflowTokenContributionIncludesModelRetryDebit(t *testing.T) {
+	meter := nativeProjectionMeter("worker", "")
+	budget := BudgetSummary{InvocationMeters: []InvocationMeterReceipt{meter}, ModelRetryCharges: []modelRetryCharge{{Invocation: meter.Invocation, Tokens: 25, Basis: "retry"}}}
+	used, _, err := tokenUsage(budget)
+	if err != nil || used == nil || *used != 25 {
+		t.Fatal(used, err)
+	}
+	record := workflowBudgetRecord{Budget: *publicExecutionBudget(budget), TokenUsed: used}
+	contribution := workflowBudgetContribution(record)
+	if contribution.TokenAccounts != 1 || contribution.TokenUsed != 25 {
+		t.Fatal("workflow contribution dropped model retry debit", contribution)
+	}
+}
+
+func assertWorkflowTokenUsage(t *testing.T, s *Store, workflow string, want uint64) {
+	t.Helper()
+	err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+		account, used, err := workflowTokenUsage(t.Context(), tx, "p", workflow)
+		if err != nil {
+			return err
+		}
+		if account == "" || used == nil || *used != want {
+			t.Fatalf("workflow token observation reset or changed identity: %q %v", account, used)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func assertWorkflowBudgetHistoryIndependent(t *testing.T, s *Store, first RunManifest, before *ExecutionBudgetObservation) {
@@ -113,6 +161,7 @@ func assertWorkflowBudgetHistoryIndependent(t *testing.T, s *Store, first RunMan
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("historical payload changed workflow total", before, after)
 	}
+	assertWorkflowTokenCoverageMismatch(t, s)
 	raw, err := json.Marshal(after)
 	if err != nil || len(raw) > 4096 {
 		t.Fatal("workflow response exceeds constant bound", len(raw), err)
@@ -124,7 +173,22 @@ func assertWorkflowBudgetHistoryIndependent(t *testing.T, s *Store, first RunMan
 	if err != nil || len(missing) != 0 {
 		t.Fatal("missing total reconstructed account history", missing, err)
 	}
+	err = s.transaction(t.Context(), func(tx *sql.Tx) error {
+		_, _, err := workflowTokenUsage(t.Context(), tx, "p", "workflow")
+		return err
+	})
+	if !errors.Is(err, budgetplan.ErrUnknown) {
+		t.Fatal("missing workflow total became zero usage", err)
+	}
 	assertWorkflowBudgetIndex(t, s)
+}
+
+func assertWorkflowTokenCoverageMismatch(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.db.Exec(`DELETE FROM studio_workflow_budget_accounts WHERE project='p' AND workflow='workflow' AND identity=(SELECT min(identity) FROM studio_workflow_budget_accounts WHERE project='p' AND workflow='workflow')`); err != nil {
+		t.Fatal(err)
+	}
+	assertWorkflowTokenUnknown(t, s, "workflow")
 }
 
 func assertWorkflowBudgetIndex(t *testing.T, s *Store) {

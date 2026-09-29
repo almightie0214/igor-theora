@@ -253,7 +253,7 @@ func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {
 		t.Fatal("cancelled result missing", detail, err)
 	}
 
-	caller := ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
+	caller := ExecutionControlCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
 	preview, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{Target: stopped.Target})
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +287,7 @@ func TestExplicitStartFallsBackFreshForSettledRuntimeFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			caller := ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
+			caller := ExecutionControlCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
 			preview, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{Target: ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}})
 			if err != nil {
 				t.Fatal(err)

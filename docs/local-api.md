@@ -37,8 +37,6 @@ Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, bro
 | `/api/flow/runtime/query` | `Goal` → `QueryRuntime` |
 | `/api/flow/scope/query` | `QueryExecutionScope` |
 | `/api/flow/scope/progress` | `QueryExecutionScopeProgress` |
-| `/api/flow/policy` | `flow.UpdateExecutionPolicyCommand` → `UpdateExecutionPolicy` |
-| `/api/flow/policy/query` | `Revision` → `QueryExecutionPolicy` |
 | `/api/flow/control` | `flow.SetExecutionPausedCommand` → `SetExecutionPaused` |
 | `/api/flow/control/query` | `QueryExecutionControl`, pause와 drain 상태 분리 |
 | `/api/execution/control/preview` | `Project`, target `Kind`/`Goal`/`Task`, `Mode` → frozen start preview |

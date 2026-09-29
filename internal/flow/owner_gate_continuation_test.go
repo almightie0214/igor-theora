@@ -77,9 +77,8 @@ func confirmOwnerGateFixture(t *testing.T, r Root, q ExecutionRequest, digest [3
 	}
 }
 
-func ownerWakeCaller(q ExecutionRequest) ExecutionPolicyCaller {
-	limits := ExecutionLimits{}
-	return ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "owner-wake", CrewCeiling: limits, ProjectCeiling: limits}
+func ownerWakeCaller(q ExecutionRequest) ExecutionControlCaller {
+	return ExecutionControlCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "owner-wake"}
 }
 
 func requestOwnerStart(t *testing.T, r Root, q ExecutionRequest, id string) ExecutionStartReceipt {

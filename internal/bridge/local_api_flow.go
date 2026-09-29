@@ -47,9 +47,6 @@ func (h *LocalAPI) flowRoutes(owner flow.Root) {
 	h.routes["/api/flow/publish"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.PublishCommand) (any, error) {
 		return owner.Publish(ctx, c)
 	})}
-	h.routes["/api/flow/policy"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.UpdateExecutionPolicyCommand) (any, error) {
-		return owner.UpdateExecutionPolicy(ctx, h.flowCaller(), c)
-	})}
 	h.routes["/api/flow/control"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.SetExecutionPausedCommand) (any, error) {
 		return owner.SetExecutionPaused(ctx, h.flowCaller(), c)
 	})}
@@ -71,9 +68,6 @@ func (h *LocalAPI) flowQueryRoutes(owner flow.Root) {
 	})}
 	h.routes["/api/flow/scope/progress"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.QueryExecutionScopeProgress(ctx, c.Project)
-	})}
-	h.routes["/api/flow/policy/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
-		return owner.QueryExecutionPolicy(ctx, h.flowCaller(), c.Project, c.Revision)
 	})}
 	h.routes["/api/flow/control/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.QueryExecutionControl(ctx, h.flowCaller(), c.Project)

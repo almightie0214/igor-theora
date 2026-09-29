@@ -10,7 +10,7 @@ import (
 )
 
 func (a *agentRuntime) bindContinuedTokenBudget(ctx context.Context, q flow.ExecutionRequest, b *AgentBinding, previous studio.RunManifest) error {
-	b.Budget = claimBudget(q.ExecutionPolicy, previous.Admission.Budget)
+	b.Budget = previous.Admission.Budget
 	allowed, err := a.continuationRouteChangeAllowed(ctx, q, previous)
 	if err != nil || !allowed {
 		return err

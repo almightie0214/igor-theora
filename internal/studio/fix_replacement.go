@@ -10,7 +10,7 @@ import (
 
 // The Flow-authenticated retry chain is independent of the parked checkpoint.
 // Never discover predecessors by account head: only these exact attempts may
-// advance accounting. claimBudget still fences the head atomically with dispatch.
+// advance accounting. The run budget claim still fences the head atomically.
 func (s *Store) admitFixReplacement(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
 	q := c.Origin.NodeRun
 	err := s.transaction(ctx, func(tx *sql.Tx) error {

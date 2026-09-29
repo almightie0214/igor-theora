@@ -24,8 +24,7 @@ func (s *LocalAPIServer) conflictInvestigationOwnerProof(ctx context.Context, it
 	if err = validateConflictInvestigationFacts(item, scope, action, facts); err != nil {
 		return nil, err
 	}
-	ceiling := claimBudget(facts.ExecutionPolicy, studio.BudgetSnapshot{})
-	source, ref, implementation, err := s.repairImplementationSource(ctx, facts, scope.GitRepository, ceiling)
+	source, ref, implementation, err := s.repairImplementationSource(ctx, facts, scope.GitRepository, studio.BudgetSnapshot{})
 	if err != nil {
 		return nil, err
 	}

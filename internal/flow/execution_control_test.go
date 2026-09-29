@@ -7,18 +7,11 @@ import (
 	"testing"
 )
 
-func controlFixture(t *testing.T) (Root, GoalBundle, ExecutionPolicyCaller, SetExecutionPausedCommand) {
+func controlFixture(t *testing.T) (Root, GoalBundle, ExecutionControlCaller, SetExecutionPausedCommand) {
 	t.Helper()
 	r, b := previewFixture(t)
-	ctx := context.Background()
-	caller, policy := policyFixture()
-	if _, err := r.UpdateExecutionPolicy(ctx, caller, policy); err != nil {
-		t.Fatal(err)
-	}
-	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
-	if _, err := r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "approve")); err != nil {
-		t.Fatal(err)
-	}
+	caller := ExecutionControlCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "control-test"}
+	approveClaimFixture(t, r, b.Project)
 	return r, b, caller, SetExecutionPausedCommand{Project: b.Project, CommandID: "pause", ExpectedScopeRevision: 1, Paused: true, Reason: "operator pause"}
 }
 
@@ -37,13 +30,13 @@ func TestExecutionControlPauseFencesClaim(t *testing.T) {
 	resume := c
 	resume.CommandID, resume.ExpectedRevision, resume.Paused = "resume", 1, false
 	receipt, err = r.SetExecutionPaused(ctx, caller, resume)
-	if err != nil || receipt.Paused || receipt.PolicyRevision != 1 {
+	if err != nil || receipt.Paused || receipt.ScopeRevision != 1 {
 		t.Fatal(receipt, err)
 	}
 	assertControlClaimReplays(t, r, caller, c, claimCommand)
 }
 
-func assertControlClaimReplays(t *testing.T, r Root, caller ExecutionPolicyCaller, c SetExecutionPausedCommand, claimCommand ClaimCommand) {
+func assertControlClaimReplays(t *testing.T, r Root, caller ExecutionControlCaller, c SetExecutionPausedCommand, claimCommand ClaimCommand) {
 	t.Helper()
 	ctx := context.Background()
 	replay, err := r.Claim(ctx, claimCommand)
@@ -70,10 +63,10 @@ func TestExecutionControlValidationAndRollback(t *testing.T) {
 	ctx := context.Background()
 	badCaller := caller
 	badCaller.Operator = false
-	if _, err := r.SetExecutionPaused(ctx, badCaller, c); !errors.Is(err, ErrExecutionPolicyAuthority) {
+	if _, err := r.SetExecutionPaused(ctx, badCaller, c); !errors.Is(err, ErrExecutionControlAuthority) {
 		t.Fatal(err)
 	}
-	if _, err := r.QueryExecutionControl(ctx, badCaller, c.Project); !errors.Is(err, ErrExecutionPolicyAuthority) {
+	if _, err := r.QueryExecutionControl(ctx, badCaller, c.Project); !errors.Is(err, ErrExecutionControlAuthority) {
 		t.Fatal(err)
 	}
 	for _, mutate := range []func(*SetExecutionPausedCommand){
@@ -125,42 +118,21 @@ func TestExecutionControlAtomicRollbackAndReplay(t *testing.T) {
 	}
 }
 
-func TestExecutionControlResumeRequiresCurrentApproval(t *testing.T) {
-	for _, missing := range []string{"scope", "policy", "budget", "authority"} {
-		t.Run(missing, func(t *testing.T) {
-			r, b := previewFixture(t)
-			ctx := context.Background()
-			caller, policy := policyFixture()
-			c := SetExecutionPausedCommand{Project: b.Project, CommandID: "pause", Paused: true, Reason: "pause"}
-			if _, err := r.SetExecutionPaused(ctx, caller, c); err != nil {
-				t.Fatal(err)
-			}
-			if missing != "scope" {
-				request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
-				if _, err := r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "approve")); err != nil {
-					t.Fatal(err)
-				}
-				c.ExpectedScopeRevision = 1
-			}
-			if missing != "policy" {
-				if missing == "budget" {
-					policy.Limits.Budget.InputTokens = policyValue(0)
-				}
-				if _, err := r.UpdateExecutionPolicy(ctx, caller, policy); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if missing == "authority" {
-			}
-			c.CommandID, c.ExpectedRevision, c.Paused = "resume", 1, false
-			if _, err := r.SetExecutionPaused(ctx, caller, c); err == nil {
-				t.Fatal("unsafe resume accepted")
-			}
-			q, err := r.QueryExecutionControl(ctx, caller, b.Project)
-			if err != nil || !q.Control.Paused || q.Control.Revision != 1 {
-				t.Fatal(q, err)
-			}
-		})
+func TestExecutionControlResumeRequiresCurrentScope(t *testing.T) {
+	r, b := previewFixture(t)
+	ctx := context.Background()
+	caller := ExecutionControlCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "control-test"}
+	c := SetExecutionPausedCommand{Project: b.Project, CommandID: "pause", Paused: true, Reason: "pause"}
+	if _, err := r.SetExecutionPaused(ctx, caller, c); err != nil {
+		t.Fatal(err)
+	}
+	c.CommandID, c.ExpectedRevision, c.Paused = "resume", 1, false
+	if _, err := r.SetExecutionPaused(ctx, caller, c); !errors.Is(err, ErrExecutionResumeBlocked) {
+		t.Fatal(err)
+	}
+	q, err := r.QueryExecutionControl(ctx, caller, b.Project)
+	if err != nil || !q.Control.Paused || q.Control.Revision != 1 {
+		t.Fatal(q, err)
 	}
 }
 

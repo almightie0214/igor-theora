@@ -56,7 +56,7 @@ func executionStatusFixture(t *testing.T, reason string) (Root, GoalBundle, Clai
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(before.Admission[b.Tasks[0].ID]) == 0 || before.Admission[b.Tasks[0].ID][0].Code != "execution_policy_required" {
+	if len(before.Admission[b.Tasks[0].ID]) != 0 {
 		t.Fatal(before.Admission)
 	}
 	approveClaimFixture(t, r, b.Project)

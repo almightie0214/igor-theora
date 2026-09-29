@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"slices"
 	"sort"
 )
 
@@ -38,7 +37,7 @@ func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePrevie
 		}
 		candidates = append(candidates, next...)
 	}
-	observeScopePolicyWaits(s, p)
+	observeScopeControlWaits(p)
 	selectScopeCandidates(candidates, held, s, p)
 	sort.Slice(p.Nodes, func(i, j int) bool {
 		a, b := p.Nodes[i], p.Nodes[j]
@@ -53,15 +52,11 @@ func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePrevie
 	return nil
 }
 
-// Policy and pause reasons supplement dependency/resource evidence, even when
-// those independent fences already kept a Node out of the candidate list.
-func observeScopePolicyWaits(s scopePreviewSnapshot, p *ExecutionScopePreview) {
-	reason := executionPolicyWait(s.Policy)
+// Pause reasons supplement dependency/resource evidence, even when those
+// independent fences already kept a Node out of the candidate list.
+func observeScopeControlWaits(p *ExecutionScopePreview) {
 	for i := range p.Nodes {
 		n := &p.Nodes[i]
-		if reason != "" && !slices.Contains(n.Reasons, DecisionReason{Code: reason}) {
-			n.Reasons = append(n.Reasons, DecisionReason{Code: reason})
-		}
 		if p.Control.Paused {
 			n.Reasons = append(n.Reasons, DecisionReason{Code: "execution_paused"})
 		}
@@ -88,7 +83,7 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 		// Match DecideFrontier's within-Task ordering consumed by Claim.
 		return a.NodeKey < b.NodeKey
 	})
-	if p.Control.Paused || executionPolicyWait(s.Policy) != "" {
+	if p.Control.Paused {
 		return
 	}
 	for _, c := range candidates {

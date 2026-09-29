@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestProjectAdmissionApprovalPauseAndPolicyFences(t *testing.T) {
+func TestProjectAdmissionScopeAndPauseFences(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
 	c := ProjectClaimCommand{Project: b.Project, CommandID: "unapproved"}
@@ -20,8 +20,7 @@ func TestProjectAdmissionApprovalPauseAndPolicyFences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limits := ExecutionLimits{}
-	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "authority", CrewCeiling: limits, ProjectCeiling: limits}
+	caller := ExecutionControlCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "authority"}
 	if _, err = r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: b.Project, CommandID: "pause", ExpectedScopeRevision: scope.Revision, Paused: true, Reason: "pause"}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +37,6 @@ func TestProjectAdmissionApprovalPauseAndPolicyFences(t *testing.T) {
 func TestProjectAdmissionIndependentRunsAndReplayReopen(t *testing.T) {
 	r, b, _ := projectTwoGoals(t)
 	ctx := context.Background()
-	limits := ExecutionLimits{}
-	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "authority", CrewCeiling: limits, ProjectCeiling: limits}
-	if _, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "limit", ExpectedRevision: 1, Limits: limits, Reason: "shared limit"}); err != nil {
-		t.Fatal(err)
-	}
 	c := ProjectClaimCommand{Project: b.Project, CommandID: "one"}
 	first, err := r.ClaimProject(ctx, c)
 	if err != nil || first.Request == nil {

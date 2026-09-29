@@ -58,6 +58,12 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	if err != nil {
 		return
 	}
+	if a.Origin.NodeRun != nil && a.Budget.Allocation != nil {
+		out.Account, out.Used, err = workflowTokenUsage(ctx, tx, a.Origin.NodeRun.Project, a.Origin.NodeRun.WorkflowRun)
+		if err != nil {
+			return
+		}
+	}
 	// Supervisor retries remain in the accounting journal, but do not change
 	// the worker evidence or invalidate the assessment they are trying to finish.
 	b.ModelRetryCharges = b.workerRetryCharges()

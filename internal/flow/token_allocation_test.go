@@ -87,6 +87,25 @@ func TestTokenAllocationAtomicReplayAndNextOverrun(t *testing.T) {
 	}
 }
 
+func TestTokenAllocationIsolatesWorkflowsSharingAccount(t *testing.T) {
+	root, _, _ := projectTwoGoals(t)
+	first, err := root.ClaimProject(context.Background(), ProjectClaimCommand{Project: "project", CommandID: "first-workflow"})
+	if err != nil || first.Request == nil {
+		t.Fatal(first, err)
+	}
+	second, err := root.ClaimProject(context.Background(), ProjectClaimCommand{Project: "project", CommandID: "second-workflow"})
+	if err != nil || second.Request == nil || second.Request.WorkflowRun == first.Request.WorkflowRun {
+		t.Fatal(second, err)
+	}
+	for _, request := range []ExecutionRequest{*first.Request, *second.Request} {
+		allocation, assessment := flowAllocationRequest(t, root, request, 0)
+		grant, err := root.AllocateTokens(context.Background(), request, allocation, assessment, allocationTestGuard)
+		if err != nil || grant.Allocation.Position != 1 {
+			t.Fatal(request.WorkflowRun, grant, err)
+		}
+	}
+}
+
 func TestTokenAllocationRejectsStaleAdviceAndDeadClaim(t *testing.T) {
 	root, q := allocationFixture(t)
 	r, a := flowAllocationRequest(t, root, q, 0)

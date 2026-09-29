@@ -163,7 +163,7 @@ func validateOperationRecoveryAdmission(ctx context.Context, tx *sql.Tx, q Execu
 	if reason != "" {
 		return ErrExecutionResumeBlocked
 	}
-	scope, _, reason, err := scopeClaimAdmission(ctx, tx, q.Project)
+	scope, reason, err := scopeClaimAdmission(ctx, tx, q.Project)
 	if err != nil {
 		return err
 	}

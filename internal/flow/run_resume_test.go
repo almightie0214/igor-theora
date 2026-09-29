@@ -13,12 +13,7 @@ func TestCallWaitRestartTransfersExactClaim(t *testing.T) {
 	for _, projectClaim := range []bool{false, true} {
 		t.Run(map[bool]string{false: "goal", true: "project"}[projectClaim], func(t *testing.T) {
 			ctx := context.Background()
-			r, original, db, runtime := callWaitFixture(t)
-			limits := ExecutionLimits{}
-			caller := ExecutionPolicyCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "limit", CrewCeiling: limits, ProjectCeiling: limits}
-			if _, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: original.Project, CommandID: "limit-to-occupancy", ExpectedRevision: 1, Limits: limits, Reason: "one existing slot"}); err != nil {
-				t.Fatal(err)
-			}
+			_, original, db, runtime := callWaitFixture(t)
 			reopened, err := Open(ctx, db)
 			if err != nil {
 				t.Fatal(err)
@@ -26,6 +21,7 @@ func TestCallWaitRestartTransfersExactClaim(t *testing.T) {
 			if err := reopened.Initialize(ctx, runtime); err != nil {
 				t.Fatal(err)
 			}
+			approveClaimFixture(t, reopened, original.Project)
 			claim := func(command string) (ClaimReceipt, error) {
 				if projectClaim {
 					return reopened.ClaimProject(ctx, ProjectClaimCommand{Project: original.Project, CommandID: command})
@@ -35,8 +31,8 @@ func TestCallWaitRestartTransfersExactClaim(t *testing.T) {
 			resumed, err := claim("resume-at-capacity")
 			assertResumedIdentity(t, original, resumed, err)
 			assertTransferredClaim(t, original, *resumed.Request)
-			if !reflect.DeepEqual(original.ExecutionPolicy, resumed.Request.ExecutionPolicy) || !reflect.DeepEqual(original.Resources, resumed.Request.Resources) {
-				t.Fatal("transfer replaced the original policy or resources")
+			if !reflect.DeepEqual(original.Resources, resumed.Request.Resources) {
+				t.Fatal("transfer replaced the original resources")
 			}
 			if _, err := reopened.ReadClaimMaterial(ctx, original); !errors.Is(err, ErrStaleRun) {
 				t.Fatal("old writer admitted", err)
@@ -64,6 +60,7 @@ func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
 	if err := reopened.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, reopened, q.Project)
 	next, err := reopened.ClaimProject(ctx, ProjectClaimCommand{Project: b.Project, CommandID: "resumed"})
 	if err != nil || next.Request == nil {
 		t.Fatal(next, err)
@@ -134,27 +131,14 @@ func TestPreparedClaimRejectsOwnerThatExpiresAfterPreparation(t *testing.T) {
 }
 
 func TestCallWaitTransferHonorsStopConditions(t *testing.T) {
-	for _, name := range []string{"goal-paused", "project-paused", "goal-zero-budget", "project-zero-budget"} {
+	for _, name := range []string{"goal-paused", "project-paused"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			r, original, db, runtime := callWaitFixture(t)
-			limits := ExecutionLimits{}
-			paused := name == "goal-paused" || name == "project-paused"
-			if !paused {
-				limits.Budget.InputTokens = policyValue(0)
-			}
-			caller := ExecutionPolicyCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "limit", CrewCeiling: limits, ProjectCeiling: limits}
-			_, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: original.Project, CommandID: "limit", ExpectedRevision: 1, Limits: limits, Reason: "stop condition"})
+			caller := ExecutionControlCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "limit"}
+			_, err := r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: original.Project, CommandID: "pause", ExpectedScopeRevision: original.ScopeRevision, Paused: true, Reason: "user pause"})
 			if err != nil {
 				t.Fatal(err)
-			}
-			want := "execution_budget_exhausted"
-			if paused {
-				want = "execution_paused"
-				_, err = r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: original.Project, CommandID: "pause", ExpectedScopeRevision: original.ScopeRevision, Paused: true, Reason: "user pause"})
-				if err != nil {
-					t.Fatal(err)
-				}
 			}
 			reopened, err := Open(ctx, db)
 			if err != nil {
@@ -164,12 +148,12 @@ func TestCallWaitTransferHonorsStopConditions(t *testing.T) {
 				t.Fatal(err)
 			}
 			var next ClaimReceipt
-			if name == "project-paused" || name == "project-zero-budget" {
+			if name == "project-paused" {
 				next, err = reopened.ClaimProject(ctx, ProjectClaimCommand{Project: original.Project, CommandID: "blocked-transfer"})
 			} else {
 				next, err = reopened.Claim(ctx, ClaimCommand{Project: original.Project, Goal: original.Goal, CommandID: "blocked-transfer"})
 			}
-			if err != nil || next.Request != nil || next.Reason != want {
+			if err != nil || next.Request != nil || next.Reason != "execution_paused" {
 				t.Fatal("stop condition bypassed", next, err)
 			}
 		})

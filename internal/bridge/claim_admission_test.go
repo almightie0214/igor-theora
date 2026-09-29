@@ -23,7 +23,6 @@ func TestStudioClaimRequestPreservesConsumedFlowMaterial(t *testing.T) {
 	assertClaimRawJSON(t, converted.ExecutionGraph, request.ExecutionGraph)
 	assertClaimRawJSON(t, converted.Inputs, request.Inputs)
 	assertClaimRawJSON(t, converted.Policy, request.Policy)
-	assertClaimRawJSON(t, converted.ExecutionPolicy, request.ExecutionPolicy)
 	assertClaimIdentity(t, converted, request)
 	assertClaimMaterial(t, converted, material)
 	assertDetachedClaim(t, converted, request, material)
@@ -137,7 +136,6 @@ func claimConversionFixture() (flow.ExecutionRequest, flow.ClaimMaterial) {
 		Inputs:          map[string]flow.ArtifactBinding{"source": binding},
 		Policy:          policy,
 		ScopeRevision:   8,
-		ExecutionPolicy: flow.ExecutionPolicyReceipt{Project: "project", CommandID: "policy", Revision: 9, Principal: "operator", AuthorityRevision: "authority", Reason: "approved", Digest: [32]byte{3}},
 		ReplayClass:     flow.ReplaySideEffectFree,
 		ReplacedRuns:    []string{"replaced"},
 		ContinuationRun: "continued",

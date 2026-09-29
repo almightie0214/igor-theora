@@ -9,7 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
-func startDevelopmentTask(t *testing.T, session *developmentSession, caller flow.ExecutionPolicyCaller, target flow.ExecutionTarget, id string) flow.ExecutionStartReceipt {
+func startDevelopmentTask(t *testing.T, session *developmentSession, caller flow.ExecutionControlCaller, target flow.ExecutionTarget, id string) flow.ExecutionStartReceipt {
 	t.Helper()
 	preview, err := session.rt.root.flow.PreviewExecutionStart(t.Context(), caller, flow.ExecutionStartPreviewRequest{Target: target})
 	if err != nil {

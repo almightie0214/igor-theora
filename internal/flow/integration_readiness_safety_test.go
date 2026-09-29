@@ -58,8 +58,7 @@ func TestIntegrationReadinessRequiresTrustedEvidence(t *testing.T) {
 func TestIntegrationReadinessDoesNotBypassPause(t *testing.T) {
 	r, c := integrationReviewFixture(t)
 	ctx := context.Background()
-	limits := ExecutionLimits{}
-	caller := ExecutionPolicyCaller{Project: c.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture", CrewCeiling: limits, ProjectCeiling: limits}
+	caller := ExecutionControlCaller{Project: c.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}
 	pause := SetExecutionPausedCommand{Project: c.Project, CommandID: "pause", ExpectedScopeRevision: 1, Paused: true, Reason: "operator pause"}
 	if _, err := r.SetExecutionPaused(ctx, caller, pause); err != nil {
 		t.Fatal(err)

@@ -30,7 +30,6 @@ func TestProjectProcessUsesShortSharedEffect(t *testing.T) {
 	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ef", 32), Title: "Process scope", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "implement and verify a source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "process-policy", Limits: flow.ExecutionLimits{}, Reason: "one native process"}, nil)
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "process-scope"))

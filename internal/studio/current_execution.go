@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 const currentExecutionSchema = `
@@ -27,6 +30,10 @@ func persistExecutionBinding(ctx context.Context, tx *sql.Tx, run AgentRunID, ad
 }
 
 func persistExecutionBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, summary BudgetSummary) error {
+	tokenUsed, _, tokenErr := tokenUsage(summary)
+	if tokenErr != nil && !errors.Is(tokenErr, budgetplan.ErrUnknown) {
+		return tokenErr
+	}
 	b := publicExecutionBudget(summary)
 	b.Reason = boundedStudioText(b.Reason, 400)
 	for _, limit := range []*ExecutionBudgetLimitObservation{&b.Input, &b.Output, &b.Reasoning, &b.Cost} {
@@ -42,7 +49,7 @@ func persistExecutionBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, sum
 	if err != nil {
 		return err
 	}
-	return persistWorkflowBudget(ctx, tx, run, *b)
+	return persistWorkflowBudget(ctx, tx, run, *b, tokenUsed)
 }
 
 const currentExecutionQuery = `SELECT r.run_id,r.node_run,c.binding,c.budget,

@@ -25,8 +25,7 @@ func TestUIBackendAcceptance(t *testing.T) {
 	}
 	ctx := context.Background()
 	config := resolvedTestConfig(t, t.TempDir())
-	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1",
-		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
+	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1"}
 	s, token, err := StartLocalAPI(ctx, config, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -135,11 +134,6 @@ func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]j
 	bundle, err := s.runtime.root.flow.QueryBundle(context.Background(), publish.Project, publish.Bundle.ID, 0)
 	if err != nil || len(list.Goals) != 1 || !reflect.DeepEqual(list.Goals[0].Bundle, bundle) {
 		t.Fatal("UI publish/list does not match owner bundle or duplicated Goal", err)
-	}
-	policy := assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", records["policy"])
-	currentPolicy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy/query", localQuery{Project: "project"})
-	if !reflect.DeepEqual(policy, currentPolicy) {
-		t.Fatal("current policy differs from the originally saved UI receipt")
 	}
 	scope := decodeAcceptance[struct {
 		Command localExecutionStartCommand

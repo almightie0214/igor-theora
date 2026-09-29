@@ -31,7 +31,7 @@ type ExecutionTargetRun struct {
 	ManifestDigest    [32]byte
 }
 
-func (r Root) LookupExecutionStart(ctx context.Context, caller ExecutionPolicyCaller, command StartExecutionCommand) (out ExecutionStartReceipt, found bool, err error) {
+func (r Root) LookupExecutionStart(ctx context.Context, caller ExecutionControlCaller, command StartExecutionCommand) (out ExecutionStartReceipt, found bool, err error) {
 	_, command, digest, err := prepareStartExecutionCommand(caller, command)
 	if err != nil {
 		return out, false, err
@@ -49,7 +49,7 @@ func (r Root) LookupExecutionStart(ctx context.Context, caller ExecutionPolicyCa
 
 // QueryExecutionTargets returns one Project snapshot for trusted projections.
 // It does not infer readiness or grant execution authority.
-func (r Root) QueryExecutionTargets(ctx context.Context, caller ExecutionPolicyCaller, project ProjectKey, targets []ExecutionTarget) (out ExecutionTargetsQuery, err error) {
+func (r Root) QueryExecutionTargets(ctx context.Context, caller ExecutionControlCaller, project ProjectKey, targets []ExecutionTarget) (out ExecutionTargetsQuery, err error) {
 	if err = caller.validate(project); err != nil {
 		return out, err
 	}

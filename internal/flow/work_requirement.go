@@ -45,7 +45,6 @@ type WorkAssignment struct {
 type WorkObservation struct {
 	Scope         ExecutionScopeReceipt
 	Control       ExecutionControlReceipt
-	Policy        ExecutionPolicyReceipt
 	State         NodeState
 	RetryEligible bool
 	// RetryAfter drives the caller's wake-up only. Elapsed wall observation is
@@ -190,8 +189,7 @@ func readWorkObservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (o
 	if err != nil {
 		return out, err
 	}
-	out.Policy, err = loadExecutionPolicy(ctx, tx, q.Project, 0)
-	return out, err
+	return out, nil
 }
 
 func workRequirementDigest(w WorkRequirement) [32]byte {

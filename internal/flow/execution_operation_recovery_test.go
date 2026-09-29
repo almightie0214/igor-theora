@@ -63,11 +63,10 @@ func reopenOperationRuntime(t *testing.T, r Root) Root {
 	return reopened
 }
 
-func confirmPausedProcessOperation(t *testing.T, r Root, original ExecutionRequest, operation ExecutionOperation) (ExecutionPolicyCaller, ExecutionControlReceipt) {
+func confirmPausedProcessOperation(t *testing.T, r Root, original ExecutionRequest, operation ExecutionOperation) (ExecutionControlCaller, ExecutionControlReceipt) {
 	t.Helper()
 	ctx := context.Background()
-	limits := ExecutionLimits{}
-	caller := ExecutionPolicyCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "settlement", CrewCeiling: limits, ProjectCeiling: limits}
+	caller := ExecutionControlCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "settlement"}
 	pause, err := r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: original.Project, CommandID: "pause", ExpectedScopeRevision: original.ScopeRevision, Paused: true, Reason: "verify settlement-only confirmation"})
 	if err != nil {
 		t.Fatal(err)

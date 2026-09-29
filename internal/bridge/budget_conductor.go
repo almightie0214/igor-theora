@@ -13,7 +13,7 @@ import (
 )
 
 // A continuation spends the retained account under its admitted supervisor,
-// even after current Crew configuration changes. Claim ceilings still apply.
+// even after current Crew configuration changes.
 func (a *agentRuntime) bindTokenBudget(ctx context.Context, q flow.ExecutionRequest, b *AgentBinding, request studio.NodeRunRequest) error {
 	continuing := q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || b.ImplementationPrevious != nil
 	if continuing || (b.Development != nil && b.Development.Stage == flow.DevelopmentFix) {
@@ -34,11 +34,10 @@ func (a *agentRuntime) bindTokenBudget(ctx context.Context, q flow.ExecutionRequ
 			return fmt.Errorf("%s: %w", evidence.Blocker, studio.ErrConflict)
 		}
 		if evidence.Budget != nil {
-			b.Budget = claimBudget(q.ExecutionPolicy, *evidence.Budget)
+			b.Budget = *evidence.Budget
 			return nil
 		}
 	}
-	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
 	return a.bindBudgetConductor(ctx, b)
 }
 

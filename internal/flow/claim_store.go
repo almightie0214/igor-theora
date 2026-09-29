@@ -69,7 +69,7 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 	if err != nil {
 		return request, "", err
 	}
-	scope, policy, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
+	scope, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
 	if err != nil || reason != "" {
 		return request, reason, err
 	}
@@ -80,10 +80,10 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 	if reason != "" {
 		return request, reason, nil
 	}
-	return prepareFreshClaim(ctx, tx, c, scopes, rt, s, o, scope, policy)
+	return prepareFreshClaim(ctx, tx, c, scopes, rt, s, o, scope)
 }
 
-func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[NodeID]ExecutionResources, rt *runtimeState, s DecisionSnapshot, o DecisionObservation, scope ExecutionScopeReceipt, policy ExecutionPolicyReceipt) (ExecutionRequest, string, error) {
+func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[NodeID]ExecutionResources, rt *runtimeState, s DecisionSnapshot, o DecisionObservation, scope ExecutionScopeReceipt) (ExecutionRequest, string, error) {
 	var request ExecutionRequest
 	rt.observeRetries(&s)
 	d, err := DecideFrontier(c.Project, c.Goal, s, o)
@@ -124,7 +124,6 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 		return request, "", err
 	}
 	request.ScopeRevision = scope.Revision
-	request.ExecutionPolicy = policy
 	request.Resources = scopes[next.Node]
 	if handoff != nil {
 		request.Resources = handoff.Resources

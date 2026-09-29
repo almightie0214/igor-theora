@@ -15,7 +15,7 @@ func approveUntil(t *testing.T, r Root, b GoalBundle, id string, tasks ...TaskID
 	if err != nil {
 		t.Fatal(err)
 	}
-	return receipt
+	return activateScopeFixture(t, r, receipt)
 }
 
 func scopeClaim(t *testing.T, r Root, b GoalBundle, id string) ClaimReceipt {
@@ -44,7 +44,6 @@ func settleScopeTask(t *testing.T, r Root, q ExecutionRequest) {
 
 func TestScopeClaimEndpointCompletionRace(t *testing.T) {
 	r, b := previewFixture(t)
-	approvePolicyFixture(t, r, b.Project)
 	approved := approveUntil(t, r, b, "until-f", "f")
 	var endpoint ExecutionRequest
 	for i := 0; i < 6; i++ {
@@ -126,39 +125,28 @@ func TestScopeClaimFrozenNewGoalAndRevisionReplacement(t *testing.T) {
 	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
-	if got := scopeClaim(t, r, b, "after-reopen"); got.Request != nil || got.Reason != "execution_scope_excluded" {
+	if got := scopeClaim(t, r, b, "after-reopen"); got.Request != nil || got.Reason != "execution_scope_required" {
 		t.Fatal(got)
 	}
 }
 
-func TestScopeClaimPolicySnapshotAndZeroBudget(t *testing.T) {
-	r, b, caller, _ := controlFixture(t)
+func TestScopeClaimCarriesOnlyScopeAdmission(t *testing.T) {
+	r, b, _, _ := controlFixture(t)
 	ctx := context.Background()
 	first := scopeClaim(t, r, b, "first")
-	if first.Request == nil || first.Request.ExecutionPolicy.Revision != 1 {
+	if first.Request == nil || first.Request.ScopeRevision != 1 {
 		t.Fatal(first)
-	}
-	policy := first.Request.ExecutionPolicy
-	limits := policy.Limits.detached()
-	limits.Budget.InputTokens = policyValue(0)
-	_, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "zero", ExpectedRevision: 1, Limits: limits, Reason: "stop consumption"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	blocked := scopeClaim(t, r, b, "zero-claim")
-	if blocked.Request != nil || blocked.Reason != "execution_budget_exhausted" {
-		t.Fatal(blocked)
 	}
 	replay := scopeClaim(t, r, b, "first")
 	if !reflect.DeepEqual(first.Request, replay.Request) {
-		t.Fatal("policy snapshot rewritten")
+		t.Fatal("scope admission rewritten")
 	}
-	if _, err = r.ReadClaimMaterial(ctx, *first.Request); err != nil {
+	if _, err := r.ReadClaimMaterial(ctx, *first.Request); err != nil {
 		t.Fatal(err)
 	}
 	forged := *first.Request
 	forged.ScopeRevision++
-	if _, err = r.ReadClaimMaterial(ctx, forged); err == nil {
+	if _, err := r.ReadClaimMaterial(ctx, forged); err == nil {
 		t.Fatal("forged admission authenticated")
 	}
 }

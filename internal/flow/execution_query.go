@@ -60,7 +60,6 @@ type ExecutionQuery struct {
 	Runs       []RunHistory
 	Tasks      map[TaskID]TaskExecutionBriefing
 	Scope      ExecutionScopeReceipt
-	Policy     ExecutionPolicyReceipt
 	Control    ExecutionControlReceipt
 	Admission  map[TaskID][]DecisionReason
 	Events     []ExecutionEvent
@@ -81,9 +80,6 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 			return e
 		}
 		if out.Scope, e = loadExecutionScope(ctx, tx, project); e != nil && !errors.Is(e, ErrNotFound) {
-			return e
-		}
-		if out.Policy, e = loadExecutionPolicy(ctx, tx, project, 0); e != nil && !errors.Is(e, ErrNotFound) {
 			return e
 		}
 		if out.Control, e = loadExecutionControl(ctx, tx, project); e != nil && !errors.Is(e, ErrNotFound) {

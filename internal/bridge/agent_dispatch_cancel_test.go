@@ -37,7 +37,7 @@ func TestScopedDispatchStopCancelsExactAndLateRegistration(t *testing.T) {
 	}
 	defer secondDone()
 
-	caller := flow.ExecutionPolicyCaller{Project: first.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
+	caller := flow.ExecutionControlCaller{Project: first.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
 	_, err = rt.root.flow.StopExecution(t.Context(), caller, flow.StopExecutionCommand{
 		Target:    flow.ExecutionTarget{Project: first.Project, Goal: first.Goal, Task: first.Task},
 		CommandID: "stop-a", Reason: "test exact cancellation",

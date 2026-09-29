@@ -71,13 +71,13 @@ type BriefingSource struct {
 }
 
 type BriefingRevalidation struct {
-	ExecutionAuthority                             bool
-	FlowRevision, CrewRevision, StudioRevision     [32]byte
-	OriginalCrewDigest, CurrentCrewDigest          [32]byte
-	WorkspaceDigest                                [32]byte
-	GraphRevision                                  uint64
-	ScopeRevision, PolicyRevision, ControlRevision uint64
-	Checks                                         []string
+	ExecutionAuthority                         bool
+	FlowRevision, CrewRevision, StudioRevision [32]byte
+	OriginalCrewDigest, CurrentCrewDigest      [32]byte
+	WorkspaceDigest                            [32]byte
+	GraphRevision                              uint64
+	ScopeRevision, ControlRevision             uint64
+	Checks                                     []string
 }
 
 type ExecutionBriefing struct {
@@ -150,7 +150,7 @@ func baseExecutionBriefing(projection ExecutionProjection, f *flow.ExecutionQuer
 	brief.Work.Specification = boundedText(task.Description, 1200)
 	brief.Revalidation = BriefingRevalidation{
 		FlowRevision: projection.Flow.Revision, CrewRevision: projection.Crew.Revision, StudioRevision: projection.Studio.Revision,
-		GraphRevision: f.Runtime.Snapshot.Bundle.Graph.Revision, ScopeRevision: f.Scope.Revision, PolicyRevision: f.Policy.Revision, ControlRevision: f.Control.Revision,
+		GraphRevision: f.Runtime.Snapshot.Bundle.Graph.Revision, ScopeRevision: f.Scope.Revision, ControlRevision: f.Control.Revision,
 		Checks: []string{"current_graph", "current_crew_authority", "current_workspace_ownership", "current_effect_and_budget_admission"},
 	}
 	if projection.Crew.Data != nil {

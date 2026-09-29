@@ -88,7 +88,7 @@ func TestWorkflowBudgetDoesNotConfirmIncompatibleMeters(t *testing.T) {
 	var totals workflowBudgetTotals
 	for _, meter := range []InvocationMeterReceipt{first, second} {
 		budget := publicExecutionBudget(BudgetSummary{InvocationMeters: []InvocationMeterReceipt{meter}})
-		if err := replaceWorkflowBudgetTotals(&totals, workflowBudgetTotals{}, workflowBudgetContribution(*budget)); err != nil {
+		if err := replaceWorkflowBudgetTotals(&totals, workflowBudgetTotals{}, workflowBudgetContribution(workflowBudgetRecord{Budget: *budget})); err != nil {
 			t.Fatal(err)
 		}
 	}

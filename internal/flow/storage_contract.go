@@ -57,7 +57,7 @@ func InitializeStorage(ctx context.Context, tx *sql.Tx) error {
 		}
 		return errInvalidSchema
 	}
-	if _, err = tx.ExecContext(ctx, schemaSQL+executionResourceSchemaSQL+integrationSchemaSQL+executionScopeSchemaSQL+executionPolicySchemaSQL+executionControlSchemaSQL+scopedExecutionControlSchemaSQL+tokenAllocationSchema+workAgentSchema+prerequisiteSchema+investigationSchema+knowledgeSchema+currentExecutionSchema+workflowSchema); err != nil {
+	if _, err = tx.ExecContext(ctx, schemaSQL+executionResourceSchemaSQL+integrationSchemaSQL+executionScopeSchemaSQL+executionControlSchemaSQL+scopedExecutionControlSchemaSQL+tokenAllocationSchema+workAgentSchema+prerequisiteSchema+investigationSchema+knowledgeSchema+currentExecutionSchema+workflowSchema); err != nil {
 		return err
 	}
 	return currentSchema.Verify(ctx, tx)

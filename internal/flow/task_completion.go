@@ -126,7 +126,7 @@ func observeTaskCompletion(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 			return CompletionWait, "waiting_dependency", nil
 		}
 	}
-	_, _, reason, err := scopeClaimAdmission(ctx, tx, project)
+	_, reason, err := scopeClaimAdmission(ctx, tx, project)
 	if err != nil || reason != "" {
 		return CompletionWait, reason, err
 	}

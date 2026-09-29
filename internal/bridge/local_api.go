@@ -19,8 +19,8 @@ import (
 )
 
 // LocalAPIConfig is trusted host configuration, never an HTTP command. Authority
-// ceilings and principal are fixed for the session; changing them requires a new
-// session. No bearer, credential, resource path or scheduler is client-configured.
+// principal is fixed for the session; changing it requires a new session. No
+// bearer, credential, resource path or scheduler is client-configured.
 type LocalAPIConfig struct {
 	// TemporaryTools is the host ceiling for explicit per-work user delegations.
 	// Empty denies all temporary grants; it never changes default Agent authority.
@@ -37,9 +37,6 @@ type LocalAPIConfig struct {
 	Project           flow.ProjectKey
 	Principal         string
 	AuthorityRevision string
-
-	CrewCeiling    flow.ExecutionLimits
-	ProjectCeiling flow.ExecutionLimits
 }
 
 type localRoute struct {
@@ -268,7 +265,7 @@ type localQuery struct {
 	Provider string
 }
 
-func (h *LocalAPI) flowCaller() flow.ExecutionPolicyCaller {
+func (h *LocalAPI) flowCaller() flow.ExecutionControlCaller {
 	c := h.config
-	return flow.ExecutionPolicyCaller{Project: c.Project, Principal: c.Principal, Operator: true, AuthorityRevision: c.AuthorityRevision, CrewCeiling: c.CrewCeiling, ProjectCeiling: c.ProjectCeiling}
+	return flow.ExecutionControlCaller{Project: c.Project, Principal: c.Principal, Operator: true, AuthorityRevision: c.AuthorityRevision}
 }

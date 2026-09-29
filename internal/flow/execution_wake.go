@@ -263,9 +263,9 @@ func executionStartBindsSource(start ExecutionStartReceipt, run string, digest [
 }
 
 // This is a current workflow-change guard, not a claim or resource release.
-// Scheduler capacity can wait after installation; a missing policy/budget cannot.
+// Scheduler capacity can wait after installation; missing scope cannot.
 func ownerContinuationAdmission(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, task TaskID) (ExecutionScopeReceipt, ExecutionControlReceipt, error) {
-	scope, _, reason, err := scopeClaimAdmission(ctx, tx, project)
+	scope, reason, err := scopeClaimAdmission(ctx, tx, project)
 	var control ExecutionControlReceipt
 	if err != nil {
 		return scope, control, err

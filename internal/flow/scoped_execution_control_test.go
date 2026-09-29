@@ -8,17 +8,14 @@ import (
 	"time"
 )
 
-func scopedControlFixture(t *testing.T) (Root, GoalBundle, ExecutionPolicyCaller) {
+func scopedControlFixture(t *testing.T) (Root, GoalBundle, ExecutionControlCaller) {
 	t.Helper()
 	r, b := previewFixture(t)
-	caller, policy := policyFixture()
-	if _, err := r.UpdateExecutionPolicy(t.Context(), caller, policy); err != nil {
-		t.Fatal(err)
-	}
+	caller := ExecutionControlCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "control-test"}
 	return r, b, caller
 }
 
-func startFromPreview(t *testing.T, r Root, caller ExecutionPolicyCaller, preview ExecutionStartPreview, id string) ExecutionStartReceipt {
+func startFromPreview(t *testing.T, r Root, caller ExecutionControlCaller, preview ExecutionStartPreview, id string) ExecutionStartReceipt {
 	t.Helper()
 	receipt, err := r.StartExecution(t.Context(), caller, startCommand(preview, id))
 	if err != nil {
@@ -58,7 +55,6 @@ func installEndedScope(t *testing.T, r Root, request ScopePreviewRequest, id str
 
 func TestScopeApprovalDoesNotGrantExecutionAuthority(t *testing.T) {
 	r, b := previewFixture(t)
-	approvePolicyFixture(t, r, b.Project)
 	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
 	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "approval-only")); err != nil {
 		t.Fatal(err)
@@ -334,7 +330,7 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 	}
 }
 
-func mustStopExecution(t *testing.T, r Root, caller ExecutionPolicyCaller, command StopExecutionCommand) ExecutionStopReceipt {
+func mustStopExecution(t *testing.T, r Root, caller ExecutionControlCaller, command StopExecutionCommand) ExecutionStopReceipt {
 	t.Helper()
 	receipt, err := r.StopExecution(t.Context(), caller, command)
 	if err != nil {
@@ -422,10 +418,7 @@ func TestScopedExecutionEmptyAndCompletedIntent(t *testing.T) {
 	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
-	caller, policy := policyFixture()
-	if _, err = r.UpdateExecutionPolicy(t.Context(), caller, policy); err != nil {
-		t.Fatal(err)
-	}
+	caller := ExecutionControlCaller{Project: "project", Principal: "operator", Operator: true, AuthorityRevision: "control-test"}
 	empty := mustStartPreview(t, r, caller, ExecutionTarget{Project: caller.Project}, StartExact)
 	if empty.Disposition != StartEmpty || len(empty.Members) != 0 {
 		t.Fatal(empty)
@@ -447,7 +440,7 @@ func TestScopedExecutionEmptyAndCompletedIntent(t *testing.T) {
 	}
 }
 
-func mustStartPreview(t *testing.T, r Root, caller ExecutionPolicyCaller, target ExecutionTarget, mode ExecutionStartMode) ExecutionStartPreview {
+func mustStartPreview(t *testing.T, r Root, caller ExecutionControlCaller, target ExecutionTarget, mode ExecutionStartMode) ExecutionStartPreview {
 	t.Helper()
 	preview, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{Target: target, Mode: mode})
 	if err != nil {

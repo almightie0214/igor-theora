@@ -29,7 +29,7 @@ func (a *agentRuntime) preserveStoppedDevelopment(ctx context.Context, q flow.Ex
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	targets := []flow.ExecutionTarget{{Kind: flow.TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}, {Kind: flow.TargetGoal, Project: q.Project, Goal: q.Goal}, {Kind: flow.TargetProject, Project: q.Project}}
-	observed, err := a.root.flow.QueryExecutionTargets(ctx, flow.ExecutionPolicyCaller{Project: q.Project, Principal: "studio-preservation", AuthorityRevision: "studio-preservation", Operator: true}, q.Project, targets)
+	observed, err := a.root.flow.QueryExecutionTargets(ctx, flow.ExecutionControlCaller{Project: q.Project, Principal: "studio-preservation", AuthorityRevision: "studio-preservation", Operator: true}, q.Project, targets)
 	if err != nil {
 		return err
 	}

@@ -25,7 +25,7 @@ func localResult[T any](t *testing.T, api *LocalAPI, token, route string, comman
 	return result
 }
 
-func TestLocalAPIPublishScopeAndPolicyReceipts(t *testing.T) {
+func TestLocalAPIPublishAndScopeReceipts(t *testing.T) {
 	api, token, rt := localAPIFixture(t)
 	ctx := context.Background()
 	publish := flow.PublishCommand{Project: "project", CommandID: "initial-input", Bundle: harnessBundle()}
@@ -47,11 +47,6 @@ func TestLocalAPIPublishScopeAndPolicyReceipts(t *testing.T) {
 	if w := localRequest(t, api, token, "/api/execution/control/start", stale); w.Code != 409 {
 		t.Fatalf("stale scope: %d", w.Code)
 	}
-	policy := flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{}, Reason: "operator budget"}
-	receipt := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", policy)
-	if receipt.Principal != "operator" || receipt.Revision != 1 {
-		t.Fatal(receipt)
-	}
 	current := localResult[flow.RuntimeQuery](t, api, token, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"})
 	for _, node := range current.Nodes {
 		if node.LatestRun != "" {
@@ -72,11 +67,11 @@ func TestLocalAPIPauseResumeAndReopen(t *testing.T) {
 		t.Fatalf("resume without approvals: %d", w.Code)
 	}
 	harnessPublish(t, rt.root.flow)
-	localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "bounded-policy", ExpectedRevision: 1, Limits: flow.ExecutionLimits{}, Reason: "within session ceiling"})
-	resume.ExpectedScopeRevision = 1
+	start := localStartTarget(t, api, token, flow.ExecutionTarget{Kind: flow.TargetProject, Project: "project"}, "resume-scope", flow.StartExact)
+	resume.ExpectedScopeRevision = start.ScopeRevision
 	resumed := localResult[flow.ExecutionControlReceipt](t, api, token, "/api/flow/control", resume)
-	if resumed.Paused || resumed.PolicyRevision == 0 {
-		t.Fatal("resume did not consume owner approvals")
+	if resumed.Paused || resumed.ScopeRevision != start.ScopeRevision {
+		t.Fatal("resume did not consume current scope")
 	}
 	// Reopen the same durable owners without carrying session authorization forward.
 	api.Close()

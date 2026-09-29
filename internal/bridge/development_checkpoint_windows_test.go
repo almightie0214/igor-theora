@@ -74,7 +74,7 @@ func TestDevelopmentStoppedWorkPreservesWithoutCompletion(t *testing.T) {
 	handler := developmentModelHandler(t, nil, nil, 0, new(string))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		if calls.Add(1) == 2 {
-			_, err := rt.root.flow.StopExecution(t.Context(), flow.ExecutionPolicyCaller{Project: q.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}, flow.StopExecutionCommand{Target: flow.ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, CommandID: "stop-checkpoint-fixture", Reason: "explicit Stop"})
+			_, err := rt.root.flow.StopExecution(t.Context(), flow.ExecutionControlCaller{Project: q.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}, flow.StopExecutionCommand{Target: flow.ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, CommandID: "stop-checkpoint-fixture", Reason: "explicit Stop"})
 			if err != nil {
 				t.Error(err)
 			}

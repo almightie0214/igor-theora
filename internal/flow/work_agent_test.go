@@ -140,7 +140,7 @@ func TestProjectWorkAgentStalePremisesRollback(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				caller := ExecutionPolicyCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "test", CrewCeiling: ExecutionLimits{}, ProjectCeiling: ExecutionLimits{}}
+				caller := ExecutionControlCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
 				if _, err = r.SetExecutionPaused(t.Context(), caller, SetExecutionPausedCommand{Project: project, CommandID: "pause", ExpectedScopeRevision: scope.Revision, Paused: true, Reason: "changed authority"}); err != nil {
 					t.Fatal(err)
 				}

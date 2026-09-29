@@ -26,7 +26,7 @@ import (
 
 func TestProjectTemporaryToolPipeline(t *testing.T) {
 	f := newProductPipelineFixture(t, false, nil, func(c *LocalAPIConfig) { c.TemporaryTools = []crew.ToolID{"workspace.patch"} })
-	config := setTemporaryProjectCeiling(t, f)
+	config := setTemporaryProjectTools(t, f)
 	ready, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
@@ -99,7 +99,7 @@ func assertTemporaryPipelineUsage(t *testing.T, f *sessionFixture, m studio.RunM
 	t.Logf("same Run consumption: input=%+v output=%+v, four model invocations and three Tool calls retained", input, output)
 }
 
-func setTemporaryProjectCeiling(t *testing.T, f *sessionFixture) crew.ConfigRevision {
+func setTemporaryProjectTools(t *testing.T, f *sessionFixture) crew.ConfigRevision {
 	t.Helper()
 	ctx := context.Background()
 	root := f.server.runtime.root

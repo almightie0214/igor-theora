@@ -72,7 +72,7 @@ func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource,
 	if !allowed {
 		return ErrInvestigation
 	}
-	scope, _, reason, err := scopeClaimAdmission(ctx, tx, n.Project)
+	scope, reason, err := scopeClaimAdmission(ctx, tx, n.Project)
 	if err != nil {
 		return err
 	}

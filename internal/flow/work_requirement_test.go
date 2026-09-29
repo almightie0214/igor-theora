@@ -208,7 +208,7 @@ func TestWorkRequirementClaimAuthenticationAndReplay(t *testing.T) {
 }
 
 func TestWorkRequirementStaleOwnerObservations(t *testing.T) {
-	for _, change := range []string{"scope", "control", "policy", "graph", "node-state"} {
+	for _, change := range []string{"scope", "control", "graph", "node-state"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := context.Background()
 			r, b := previewFixture(t)
@@ -233,7 +233,7 @@ func TestWorkRequirementStaleOwnerObservations(t *testing.T) {
 func changeWorkObservation(t *testing.T, r Root, b GoalBundle, change string) {
 	t.Helper()
 	ctx := context.Background()
-	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "test", CrewCeiling: ExecutionLimits{}, ProjectCeiling: ExecutionLimits{}}
+	caller := ExecutionControlCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
 	switch change {
 	case "scope":
 		approveUntil(t, r, b, "changed-scope", "a")
@@ -243,16 +243,6 @@ func changeWorkObservation(t *testing.T, r Root, b GoalBundle, change string) {
 			t.Fatal(err)
 		}
 		_, err = r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: b.Project, CommandID: "pause", ExpectedScopeRevision: scope.Revision, Paused: true, Reason: "test"})
-		if err != nil {
-			t.Fatal(err)
-		}
-	case "policy":
-		p, err := r.QueryExecutionPolicy(ctx, caller, b.Project, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		caller.CrewCeiling, caller.ProjectCeiling = p.CrewCeiling, p.ProjectCeiling
-		_, err = r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "policy-change", ExpectedRevision: p.Revision, Limits: p.Limits, Reason: "new approval"})
 		if err != nil {
 			t.Fatal(err)
 		}

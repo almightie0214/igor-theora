@@ -34,8 +34,6 @@ func localErrorCode(err error) (int, string) {
 		return 409, "run_log_scope_changed"
 	case errors.Is(err, flow.ErrScopePreviewStale):
 		return 409, "scope_preview_stale"
-	case errors.Is(err, flow.ErrExecutionPolicyStale):
-		return 409, "execution_policy_stale"
 	case errors.Is(err, flow.ErrExecutionControlStale):
 		return 409, "execution_control_stale"
 	case errors.Is(err, flow.ErrExecutionStartStale):
@@ -44,7 +42,7 @@ func localErrorCode(err error) (int, string) {
 		return 409, "execution_resume_blocked"
 	case errors.Is(err, studio.ErrProcessProfileStale):
 		return 409, "process_profile_stale"
-	case errors.Is(err, studio.ErrProcessAuthority), errors.Is(err, flow.ErrExecutionPolicyAuthority), errors.Is(err, studio.ErrPolicyAuthority):
+	case errors.Is(err, studio.ErrProcessAuthority), errors.Is(err, flow.ErrExecutionControlAuthority), errors.Is(err, studio.ErrPolicyAuthority):
 		return 403, "owner_authority_denied"
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, flow.ErrNotFound):
 		return 404, "not_found"

@@ -5,7 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 const workflowBudgetSchema = `
@@ -28,10 +29,40 @@ type workflowBudgetTotals struct {
 	Input, Output, Reasoning, Cost uint64
 	UnknownReasoning, UnknownCost  uint64
 	UnknownUsage, UnsettledEffects uint64
-	Accounts                       uint64
+	Accounts, TokenAccounts        uint64
+	TokenUsed                      uint64
 }
 
-func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budget ExecutionBudgetObservation) error {
+type workflowBudgetRecord struct {
+	Budget    ExecutionBudgetObservation
+	TokenUsed *uint64
+}
+
+func workflowTokenUsage(ctx context.Context, tx *sql.Tx, project, workflow string) (string, *uint64, error) {
+	if !validKey(project) || !validKey(workflow) {
+		return "", nil, ErrConflict
+	}
+	var raw []byte
+	var accounts uint64
+	if err := tx.QueryRowContext(ctx, `SELECT totals,(SELECT count(*) FROM studio_workflow_budget_accounts WHERE project=? AND workflow=?) FROM studio_workflow_budget_totals WHERE project=? AND workflow=?`, project, workflow, project, workflow).Scan(&raw, &accounts); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil, budgetplan.ErrUnknown
+		}
+		return "", nil, err
+	}
+	var totals workflowBudgetTotals
+	if err := json.Unmarshal(raw, &totals); err != nil {
+		return "", nil, err
+	}
+	if accounts == 0 || accounts != totals.Accounts || totals.TokenAccounts != totals.Accounts || totals.UnsettledEffects != 0 || workflowDimensionUnknown(totals.Supervisor[0]) || workflowDimensionUnknown(totals.Supervisor[1]) || totals.Supervisor[0].Known > totals.Input || totals.Supervisor[1].Known > totals.Output {
+		return "", nil, budgetplan.ErrUnknown
+	}
+	used := totals.TokenUsed
+	account := budgetplan.Digest(struct{ Project, Workflow string }{project, workflow})
+	return account, &used, nil
+}
+
+func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budget ExecutionBudgetObservation, tokenUsed *uint64) error {
 	var project, workflow string
 	err := tx.QueryRowContext(ctx, `SELECT s.project,s.workflow FROM studio_session_attempts a
  JOIN studio_sessions s ON s.id=a.session_id WHERE a.run_id=?`, run).Scan(&project, &workflow)
@@ -41,7 +72,7 @@ func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budg
 	if err != nil {
 		return err
 	}
-	var prior ExecutionBudgetObservation
+	var prior workflowBudgetRecord
 	found, err := readWorkflowBudgetJSON(ctx, tx, `SELECT budget FROM studio_workflow_budget_accounts WHERE project=? AND workflow=? AND identity=?`, &prior, project, workflow, budget.Identity)
 	if err != nil {
 		return err
@@ -52,12 +83,16 @@ func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budg
 	}
 	old := workflowBudgetTotals{}
 	if found {
+		if prior.Budget.Identity == "" {
+			return budgetplan.ErrUnknown
+		}
 		old = workflowBudgetContribution(prior)
 	}
-	if err := replaceWorkflowBudgetTotals(&totals, old, workflowBudgetContribution(budget)); err != nil {
+	next := workflowBudgetRecord{Budget: budget, TokenUsed: tokenUsed}
+	if err := replaceWorkflowBudgetTotals(&totals, old, workflowBudgetContribution(next)); err != nil {
 		return err
 	}
-	budgetRaw, err := json.Marshal(budget)
+	budgetRaw, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
@@ -86,11 +121,17 @@ func readWorkflowBudgetJSON(ctx context.Context, tx *sql.Tx, query string, out a
 	return true, json.Unmarshal(raw, out)
 }
 
-func workflowBudgetContribution(b ExecutionBudgetObservation) workflowBudgetTotals {
+func workflowBudgetContribution(record workflowBudgetRecord) workflowBudgetTotals {
+	b := record.Budget
 	out := workflowBudgetTotals{Input: b.InputTokens, Output: b.OutputTokens,
 		Worker: workflowUsageContribution(b.Worker), Supervisor: workflowUsageContribution(b.Supervisor),
 		Reasoning: b.Reasoning.Used, Cost: b.Cost.Used,
-		UnknownUsage: uint64(b.UnknownUsage), UnsettledEffects: uint64(b.UnsettledEffects), Accounts: 1}
+		UnknownUsage: uint64(b.UnknownUsage), UnsettledEffects: uint64(b.UnsettledEffects), Accounts: 1, TokenAccounts: 1}
+	if used, ok := workflowTokenContribution(b, record.TokenUsed); ok {
+		out.TokenUsed = used
+	} else {
+		out.TokenAccounts = 0
+	}
 	if b.ReasoningTokens == nil || b.Reasoning.Unknown {
 		out.UnknownReasoning = 1
 	}
@@ -98,6 +139,18 @@ func workflowBudgetContribution(b ExecutionBudgetObservation) workflowBudgetTota
 		out.UnknownCost = 1
 	}
 	return out
+}
+
+func workflowTokenContribution(b ExecutionBudgetObservation, used *uint64) (uint64, bool) {
+	if used == nil || b.Input.Unknown || b.Output.Unknown || b.UnknownUsage != 0 {
+		return 0, false
+	}
+	if b.Supervisor == nil {
+		return *used, true
+	}
+	s := b.Supervisor
+	valid := s.Input.Unknown == 0 && s.Output.Unknown == 0 && s.Input.Inclusion == "total" && s.Output.Inclusion == "total" && s.Input.Known <= b.InputTokens && s.Output.Known <= b.OutputTokens
+	return *used, valid
 }
 
 func replaceWorkflowBudgetTotals(total *workflowBudgetTotals, old, next workflowBudgetTotals) error {
@@ -109,12 +162,12 @@ func replaceWorkflowBudgetTotals(total *workflowBudgetTotals, old, next workflow
 		{&total.Reasoning, old.Reasoning, next.Reasoning}, {&total.Cost, old.Cost, next.Cost},
 		{&total.UnknownReasoning, old.UnknownReasoning, next.UnknownReasoning}, {&total.UnknownCost, old.UnknownCost, next.UnknownCost},
 		{&total.UnknownUsage, old.UnknownUsage, next.UnknownUsage}, {&total.UnsettledEffects, old.UnsettledEffects, next.UnsettledEffects},
-		{&total.Accounts, old.Accounts, next.Accounts},
+		{&total.Accounts, old.Accounts, next.Accounts}, {&total.TokenAccounts, old.TokenAccounts, next.TokenAccounts},
+		{&total.TokenUsed, old.TokenUsed, next.TokenUsed},
 	} {
-		if *value.total < value.old || math.MaxUint64-(*value.total-value.old) < value.next {
-			return ErrConflict
+		if err := replaceWorkflowCounter(value.total, value.old, value.next); err != nil {
+			return err
 		}
-		*value.total = *value.total - value.old + value.next
 	}
 	if err := replaceWorkflowUsage(&total.Worker, old.Worker, next.Worker); err != nil {
 		return err
@@ -216,9 +269,14 @@ func (s *Store) QueryWorkflowBudgetAccounts(ctx context.Context, project, workfl
 				out.More = true
 				break
 			}
-			if err := json.Unmarshal(raw, &item.Budget); err != nil {
+			var record workflowBudgetRecord
+			if err := json.Unmarshal(raw, &record); err != nil || record.Budget.Identity == "" {
+				if err == nil {
+					err = budgetplan.ErrUnknown
+				}
 				return err
 			}
+			item.Budget = record.Budget
 			out.Accounts = append(out.Accounts, item)
 			out.Next = identity
 		}

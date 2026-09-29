@@ -22,10 +22,6 @@ func investigationObservation(ctx context.Context, tx *sql.Tx, n InvestigationSo
 	if err != nil {
 		return zero, false, err
 	}
-	policy, err := loadExecutionPolicy(ctx, tx, n.Project, 0)
-	if err != nil {
-		return zero, false, err
-	}
 	control, err := loadExecutionControl(ctx, tx, n.Project)
 	if err != nil {
 		return zero, false, err
@@ -35,11 +31,11 @@ func investigationObservation(ctx context.Context, tx *sql.Tx, n InvestigationSo
 		return zero, false, err
 	}
 	facts := struct {
-		Graph                  GraphRevision
-		Scope, Policy, Control uint64
-		Source                 NodeState
-		Operations             []ExecutionOperation
-	}{g.Revision, scope.Revision, policy.Revision, control.Revision, s.Nodes[n.Node].State, operations}
+		Graph          GraphRevision
+		Scope, Control uint64
+		Source         NodeState
+		Operations     []ExecutionOperation
+	}{g.Revision, scope.Revision, control.Revision, s.Nodes[n.Node].State, operations}
 	err = investigationPolicy(ctx, tx, n, s.Bundle, g)
 	if err != nil && !errors.Is(err, ErrInvestigation) {
 		return zero, false, err
@@ -144,7 +140,7 @@ func readInvestigationWait(ctx context.Context, tx *sql.Tx, out *InvestigationQu
 		w.Owner, w.NextAction = "studio_effect_owner", "confirm_exact_effect_receipt"
 	}
 	if c.Class == "budget_exhausted" {
-		w.Owner, w.NextAction = "operator", "review_execution_policy"
+		w.Owner, w.NextAction = "studio_budget_owner", "inspect_budget_supervision"
 	}
 	err = tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.AnalysisRun')=? ORDER BY sequence DESC LIMIT 1`, out.Source.Project, run, run).Scan(&raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

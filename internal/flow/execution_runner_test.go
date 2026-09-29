@@ -46,6 +46,57 @@ func TestExecutionRunnerDoesNotRestoreRetainedRunsOnStartup(t *testing.T) {
 	}
 }
 
+func TestExecutionRunnerAdvancesDependencyAfterOneStart(t *testing.T) {
+	root, bundle := previewFixture(t)
+	approveClaimFixture(t, root, bundle.Project)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	executed := make(chan TaskID, 2)
+	runner, err := StartExecutionRunner(ctx, root, bundle.Project, ExecutionRunnerPorts{
+		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) {
+			return WorkAgentRegistry{Project: bundle.Project, Revision: 1, Digest: [32]byte{1}}, nil
+		},
+		Prepare: func(context.Context, WorkRequirement) (ExecutionResources, error) { return ExecutionResources{}, nil },
+		Execute: func(ctx context.Context, q ExecutionRequest) (SettleCommand, error) {
+			material, err := root.ReadClaimMaterial(ctx, q)
+			if err != nil {
+				return SettleCommand{}, err
+			}
+			executed <- q.Task
+			result := successResult(q)
+			result.CommandID, result.ResultID = "runner-settle-"+q.RunID, "runner-result-"+q.RunID
+			result.Outcome, result.Outputs = material.Node.Outcomes[0], nil
+			return result, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
+	select {
+	case got := <-executed:
+		if got != "a" {
+			t.Fatalf("first execution = %s, want a", got)
+		}
+	case err := <-runner.Errors():
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err(), "first task was not admitted")
+	}
+	for {
+		select {
+		case got := <-executed:
+			if got == "b" {
+				return
+			}
+		case err := <-runner.Errors():
+			t.Fatal(err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err(), "dependent task was not admitted automatically")
+		}
+	}
+}
+
 func TestExecutionRunnerOwnsSelectionObservationAcceptanceAndFairPages(t *testing.T) {
 	r, owner, command, work := workAgentReviewFixture(t)
 	project := ProjectKey(command.Project)

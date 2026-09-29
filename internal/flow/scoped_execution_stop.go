@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, command StopExecutionCommand) (out ExecutionStopReceipt, err error) {
+func (r Root) StopExecution(ctx context.Context, caller ExecutionControlCaller, command StopExecutionCommand) (out ExecutionStopReceipt, err error) {
 	command.Target, err = command.Target.canonical()
 	if err != nil {
 		return out, err
@@ -42,7 +42,7 @@ func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, c
 	return out, nil
 }
 
-func (r Root) stopExecution(ctx context.Context, tx *sql.Tx, caller ExecutionPolicyCaller, command StopExecutionCommand, digest [32]byte, out *ExecutionStopReceipt, dispatches *[]ExecutionDispatch) error {
+func (r Root) stopExecution(ctx context.Context, tx *sql.Tx, caller ExecutionControlCaller, command StopExecutionCommand, digest [32]byte, out *ExecutionStopReceipt, dispatches *[]ExecutionDispatch) error {
 	found, err := loadCommandReceipt(ctx, tx, command.Target.Project, command.CommandID, digest, out)
 	if err != nil {
 		return err
@@ -72,7 +72,7 @@ func replayExecutionStop(ctx context.Context, tx *sql.Tx, target ExecutionTarget
 	return err
 }
 
-func persistCurrentExecutionStop(ctx context.Context, tx *sql.Tx, caller ExecutionPolicyCaller, command StopExecutionCommand, digest [32]byte, scope ExecutionScopeReceipt, out *ExecutionStopReceipt, dispatches *[]ExecutionDispatch) error {
+func persistCurrentExecutionStop(ctx context.Context, tx *sql.Tx, caller ExecutionControlCaller, command StopExecutionCommand, digest [32]byte, scope ExecutionScopeReceipt, out *ExecutionStopReceipt, dispatches *[]ExecutionDispatch) error {
 	exists, err := executionTargetExists(ctx, tx, command.Target)
 	if err != nil || !exists {
 		if err == nil {

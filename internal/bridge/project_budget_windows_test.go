@@ -60,25 +60,26 @@ func TestSupportedRetainedSupervisorDoesNotRequireCurrentAgent(t *testing.T) {
 
 func testProjectTokenSupervision(t *testing.T, state string) {
 	var mu sync.Mutex
-	var requests []budgetplan.Request
+	var requests, implementation []budgetplan.Request
 	var f *sessionFixture
 	var restore func()
 	f = productPipelineFixture(t, func(r budgetplan.Request) budgetplan.Assessment {
-		if !strings.Contains(string(r.Observation.Evidence), `development.implement`) {
-			return projectAssessment(r, 1000)
-		}
 		mu.Lock()
 		defer mu.Unlock()
 		requests = append(requests, r)
+		if !strings.Contains(string(r.Observation.Evidence), `development.implement`) {
+			return projectAssessment(r, 1000)
+		}
+		implementation = append(implementation, r)
 		a := projectAssessment(r, 1000)
-		if len(requests) == 1 {
+		if len(implementation) == 1 {
 			initial := uint64(4)
 			if state == "complete" {
 				initial = 5
 			}
 			return projectAssessment(r, initial)
 		}
-		if len(requests) == 2 {
+		if len(implementation) == 2 {
 			a.State = state
 			if state == "repeated_error" || state == "recovery_required" {
 				a.Correction = "Inspect the retained source before changing the implementation approach."
@@ -91,7 +92,7 @@ func testProjectTokenSupervision(t *testing.T, state string) {
 				restore = removeProjectConductor(t, f)
 			}
 		}
-		if len(requests) == 3 && restore != nil {
+		if len(implementation) == 3 && restore != nil {
 			restore()
 		}
 		return a
@@ -99,7 +100,8 @@ func testProjectTokenSupervision(t *testing.T, state string) {
 	bundle := registerBudgetTask(t, f)
 	waitProductCompletion(t, f, bundle)
 	mu.Lock()
-	seen := append([]budgetplan.Request(nil), requests...)
+	all := append([]budgetplan.Request(nil), requests...)
+	seen := append([]budgetplan.Request(nil), implementation...)
 	mu.Unlock()
 	want := 2
 	if state == "recovery_required" {
@@ -108,7 +110,7 @@ func testProjectTokenSupervision(t *testing.T, state string) {
 	if len(seen) != want || seen[0].Allocation.Position != 0 || *seen[0].Observation.Used != 0 || *seen[1].Observation.Used <= seen[1].Allocation.Total {
 		t.Fatalf("missing initial/overrun assessments: %#v", seen)
 	}
-	assertProjectTokenLedger(t, f, seen, state)
+	assertProjectTokenLedger(t, f, all, state)
 	assertProjectTokenSessions(t, f, bundle, seen, state)
 }
 
@@ -146,7 +148,6 @@ func registerBudgetTask(t *testing.T, f *sessionFixture) flow.GoalBundle {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("bd", 32), Title: "Supervised ordinary Task", Template: "development", Tasks: []GoalDraftTask{{Title: "Implement", Content: "Write one source record and verify it."}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "budget-policy", Limits: flow.ExecutionLimits{}, Reason: "execute the configured project"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "budget-scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
@@ -177,7 +178,7 @@ func assertProjectTokenLedger(t *testing.T, f *sessionFixture, seen []budgetplan
 		if count >= len(seen) || r.ID != seen[count].ID || g.Allocation.Position != uint64(count+1) {
 			t.Fatal("duplicate/replaced assessment event", g)
 		}
-		if count == 1 && (state == "complete" || state == "recovery_required") && g.Added != 0 {
+		if g.Allocation.Decision == state && (state == "complete" || state == "recovery_required") && g.Added != 0 {
 			t.Fatal("terminal advice granted more tokens")
 		}
 		count++
@@ -198,7 +199,7 @@ func assertProjectTokenSessions(t *testing.T, f *sessionFixture, bundle flow.Goa
 		t.Fatal("session/independent review boundary", len(authors), len(reviewers))
 	}
 	if want == 2 {
-		assertProjectRecovery(t, authors, seen)
+		assertProjectRecovery(t, f, authors, seen)
 		for _, m := range authors {
 			if string(m.ID) == seen[2].Observation.Run && projectRunBudget(t, f, m).TokenAssessment != "" {
 				t.Fatal("new Run inherited its predecessor's terminal assessment")
@@ -243,10 +244,19 @@ func projectTokenManifests(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 	return
 }
 
-func assertProjectRecovery(t *testing.T, authors []studio.RunManifest, seen []budgetplan.Request) {
+func assertProjectRecovery(t *testing.T, f *sessionFixture, authors []studio.RunManifest, seen []budgetplan.Request) {
 	t.Helper()
-	if authors[0].Admission.Lane == authors[1].Admission.Lane || authors[0].Admission.Execution != authors[1].Admission.Execution || authors[0].Admission.CrewDigest != authors[1].Admission.CrewDigest {
-		t.Fatal("recovery lost identity/worktree or failed to rebuild damaged context")
+	first, err := f.server.runtime.agents.store.WorkSessionWorkspace(t.Context(), authors[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.server.runtime.agents.store.WorkSessionWorkspace(t.Context(), authors[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstRun, secondRun := authors[0].Admission.Origin.NodeRun, authors[1].Admission.Origin.NodeRun
+	if authors[0].Admission.Lane == authors[1].Admission.Lane || authors[0].Admission.Session != authors[1].Admission.Session || firstRun.WorkflowRun != secondRun.WorkflowRun || first.Path != second.Path || first.GitRepository != second.GitRepository {
+		t.Fatal("recovery lost workflow Session or workspace")
 	}
 	if seen[2].Observation.Account != seen[0].Observation.Account || *seen[2].Observation.Used < *seen[1].Observation.Used || len(seen[2].History) != 2 {
 		t.Fatal("recovery lost cumulative usage or failure/correction history")

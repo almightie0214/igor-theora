@@ -16,7 +16,6 @@ import (
 func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
 	api, token, rt := localAPIProjectFixture(t)
 	c := localResult[localSettingsContext](t, api, token, "/api/settings/query", localQuery{Project: "project"})
-	policy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: c.Project, CommandID: "settings", Limits: flow.ExecutionLimits{}, Reason: "new admissions"})
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: c.Project})
 	p := profiles[0]
 	command := studio.ApprovalCommand{Project: string(c.Project), Command: "explicit-profile", Approver: c.Principal, PolicyRevision: c.AuthorityRevision, Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().UTC().Add(-time.Second)}
@@ -30,10 +29,9 @@ func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reconnected.Close()
-	gotPolicy := localResult[flow.ExecutionPolicyReceipt](t, reconnected, renewed, "/api/flow/policy/query", localQuery{Project: c.Project, Revision: policy.Revision})
 	status := localResult[studio.ProcessApprovalStatus](t, reconnected, renewed, "/api/studio/profile/query", localQuery{Project: c.Project, Command: command.Command})
-	if !reflect.DeepEqual(policy, gotPolicy) || !reflect.DeepEqual(approval, status.Approval) || status.PolicyStale || status.ProfileStale {
-		t.Fatal("reconnect changed owner evidence", gotPolicy, status)
+	if !reflect.DeepEqual(approval, status.Approval) || status.PolicyStale || status.ProfileStale {
+		t.Fatal("reconnect changed owner evidence", status)
 	}
 
 }

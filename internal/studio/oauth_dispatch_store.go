@@ -242,7 +242,7 @@ func oauthDispatchBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, r Invo
 	} else if e != sql.ErrNoRows {
 		return e
 	} else {
-		claimed, err := claimBudget(ctx, tx, run)
+		claimed, err := claimRunBudget(ctx, tx, run)
 		if err != nil {
 			return err
 		}

@@ -32,7 +32,7 @@ export function currentTaskProblems(model) {
   }
   return [...result.values()];
 }
-const actions = { investigate_runtime_cause: 'Maestro가 누락된 source와 workspace owner 근거를 확인해 복구 또는 대체 조건을 결정합니다.', confirm_exact_effect_receipt: '해당 작업의 실제 실행 결과를 확인합니다.', request_task_execution: '문제를 해결한 뒤 작업을 다시 시작하세요.', configure_role_then_request_task_execution: '역할별 모델을 설정한 뒤 작업을 시작하세요.', review_execution_policy: '현재 실행 정책과 남은 예산을 확인하세요.', review_gate_findings: '구조 검사 결과에서 수정이 필요한 항목을 확인하세요.', inspect_owner_evidence: '담당 시스템의 상세 근거 확인', inspect_current_owner_evidence: '현재 담당 시스템의 근거 확인', review_accounts_then_request_task_execution: '계정 상태 확인 후 작업 시작', repair_configuration: '구성 확인 및 수정' };
+const actions = { investigate_runtime_cause: 'Maestro가 누락된 source와 workspace owner 근거를 확인해 복구 또는 대체 조건을 결정합니다.', confirm_exact_effect_receipt: '해당 작업의 실제 실행 결과를 확인합니다.', request_task_execution: '문제를 해결한 뒤 작업을 다시 시작하세요.', configure_role_then_request_task_execution: '역할별 모델을 설정한 뒤 작업을 시작하세요.', review_gate_findings: '구조 검사 결과에서 수정이 필요한 항목을 확인하세요.', inspect_owner_evidence: '담당 시스템의 상세 근거 확인', inspect_current_owner_evidence: '현재 담당 시스템의 근거 확인', review_accounts_then_request_task_execution: '계정 상태 확인 후 작업 시작', repair_configuration: '구성 확인 및 수정' };
 export function renderTaskProblems(root, problems, openSettings) {
   const element = (tag, text) => { const node = document.createElement(tag); if (text) node.textContent = text; return node; };
   root.replaceChildren(...problems.map(item => {
