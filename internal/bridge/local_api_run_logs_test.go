@@ -196,7 +196,7 @@ func insertLegacyLogIntents(t *testing.T, rt *bridgeRuntime, run studio.AgentRun
 	defer tx.Rollback()
 	for i := range count {
 		dispatch, invocation := fmt.Sprintf("legacy-dispatch-%d", i), fmt.Sprintf("legacy-invocation-%d", i)
-		evidence := studio.DispatchEvidence{Dispatch: dispatch, Operation: studio.CallOperation{Binding: studio.CallBinding{AgentRun: string(run), Invocation: invocation, Dispatch: dispatch}}, OAuth: &studio.OAuthDispatchEvidence{Request: studio.InvocationRequest{ID: invocation, OutputContract: "implementation_result"}}}
+		evidence := studio.DispatchEvidence{Dispatch: dispatch, Operation: studio.CallOperation{Binding: studio.CallBinding{AgentRun: string(run), Invocation: invocation, Dispatch: dispatch}}, Invocation: &studio.InvocationDispatchEvidence{Request: studio.InvocationRequest{ID: invocation, OutputContract: "implementation_result"}}}
 		raw, err := json.Marshal(evidence)
 		if err != nil {
 			t.Fatal(err)

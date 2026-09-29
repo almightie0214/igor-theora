@@ -46,6 +46,9 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	if err := persistFailureOccupancy(ctx, tx, c, q, d.Quarantine); err != nil {
 		return d, err
 	}
+	if err := persistCurrentResult(ctx, tx, c); err != nil {
+		return d, err
+	}
 	return d, persistWorkInterruption(ctx, tx, q, payload, digest)
 }
 

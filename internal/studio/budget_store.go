@@ -87,6 +87,9 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 	}
 	raw, _ = json.Marshal(summary)
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_budget_accounts VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET head=excluded.head,summary=excluded.summary`, id, run, raw)
+	if err == nil {
+		err = persistExecutionBudget(ctx, tx, run, summary)
+	}
 	return &summary, err
 }
 
@@ -184,7 +187,10 @@ func saveBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, b *BudgetSummar
 	if err == nil && n != 1 {
 		return ErrConflict
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return persistExecutionBudget(ctx, tx, run, *b)
 }
 
 func (s *Store) recordBudget(ctx context.Context, run AgentRunID, b BudgetSummary) error {
@@ -219,7 +225,7 @@ func validateBudgetLineage(b BudgetSummary) error {
 		return ErrConflict
 	}
 	for _, receipt := range b.InvocationMeters {
-		if receipt.Scope.Protocol != CodexProtocol {
+		if !validInvocationScope(receipt.Scope) {
 			return ErrConflict
 		}
 	}

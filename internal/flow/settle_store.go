@@ -64,7 +64,10 @@ func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q Executio
 	if count != 1 && !observed {
 		return ErrStaleRun
 	}
-	return nil
+	if err = persistWorkUnitCompletion(ctx, tx, c, q); err != nil {
+		return err
+	}
+	return persistCurrentResult(ctx, tx, c)
 }
 
 func executionObserved(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {

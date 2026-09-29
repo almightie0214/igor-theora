@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 const contextTrailContentID = "dynamic-context-work-trail"
@@ -39,8 +40,7 @@ func reviewerHandoffDigest(handoff ReviewerHandoff) [32]byte {
 	return sha256.Sum256(raw)
 }
 
-func replaceContextTrail(request *InvocationRequest, work *ActiveWork, handoff *ReviewerHandoff) {
-	stripContextTrail(request)
+func appendContextTrail(request *InvocationRequest, work *ActiveWork, handoff *ReviewerHandoff) {
 	trail, ok := newContextTrail(work, handoff)
 	if !ok {
 		return
@@ -51,7 +51,18 @@ func replaceContextTrail(request *InvocationRequest, work *ActiveWork, handoff *
 	if err != nil || len(raw) > MaxHandoffSidecarBytes {
 		return
 	}
-	request.Content = append(request.Content, InvocationContent{ID: contextTrailContentID, Kind: "text", Role: "user", Text: string(raw)})
+	id := contextTrailContentID
+	for i := len(request.Content) - 1; i >= 0; i-- {
+		item := request.Content[i]
+		if item.ID == contextTrailContentID || strings.HasPrefix(item.ID, contextTrailContentID+"-") {
+			if item.Text == string(raw) {
+				return
+			}
+			id += "-" + trail.StateRevision
+			break
+		}
+	}
+	request.Content = append(request.Content, InvocationContent{ID: id, Kind: "text", Role: "user", Text: string(raw)})
 }
 
 func newContextTrail(work *ActiveWork, handoff *ReviewerHandoff) (contextTrailProjection, bool) {
@@ -191,8 +202,4 @@ func contextTrailProjectionDigest(trail contextTrailProjection) [32]byte {
 	trail.ProjectionDigest = [32]byte{}
 	raw, _ := json.Marshal(trail)
 	return sha256.Sum256(raw)
-}
-
-func stripContextTrail(request *InvocationRequest) {
-	request.Content = slices.DeleteFunc(request.Content, func(item InvocationContent) bool { return item.ID == contextTrailContentID })
 }

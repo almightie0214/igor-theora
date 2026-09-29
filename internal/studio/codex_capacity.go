@@ -10,8 +10,8 @@ import (
 // count contract or remote output cap. The full-envelope estimator is applied
 // to final escaped JSON, including schemas/results, with a framing allowance.
 // Studio derives headroom from the pinned observation; provider percent stays missing.
-func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, model CatalogModel) (ContextObservation, error) {
-	o := ContextObservation{Policy: "codex-serialized-system-reserve", StablePrefixDigest: wire.StablePrefixDigest, CacheBindingDigest: wire.CacheBindingDigest, EnvelopeBytes: len(wire.Body)}
+func measureCodexCapacity(r InvocationRequest, wire EncodedInvocation, model CatalogModel) (ContextObservation, error) {
+	o := ContextObservation{Policy: "codex-serialized-system-reserve", EnvelopeBytes: len(wire.Body)}
 	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProtocol {
 		return o, ErrUnavailable
 	}
@@ -42,7 +42,7 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 	return o, nil
 }
 
-func estimateCodexInput(r InvocationRequest, wire CodexEncodedInvocation) int {
+func estimateCodexInput(r InvocationRequest, wire EncodedInvocation) int {
 	framing := 256 + 32*(len(r.Content)+len(r.Tools)+1)
 	return max((len(wire.Body)+2)/3, (utf8.RuneCount(wire.Body)+1)/2) + framing
 }
@@ -76,7 +76,7 @@ func codexUsableContext(window int64) (int64, string, error) {
 	return window - reserve, "system_window_eighth_capped_16000", nil
 }
 
-func admitCodexCapacity(ctx context.Context, tx *sql.Tx, r InvocationRequest, wire CodexEncodedInvocation) (ContextObservation, error) {
+func admitCodexCapacity(ctx context.Context, tx *sql.Tx, r InvocationRequest, wire EncodedInvocation) (ContextObservation, error) {
 	o, err := loadCodexCatalog(ctx, tx, r.RouteRevision)
 	if err != nil {
 		return ContextObservation{}, err

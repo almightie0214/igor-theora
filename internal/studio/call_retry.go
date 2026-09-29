@@ -88,16 +88,16 @@ type checkpointRecoveryDecision struct {
 
 func decideCheckpointRecovery(b BudgetSummary, out DispatchEvidence, caps InvocationRecoveryCapabilities) checkpointRecoveryDecision {
 	purpose := "worker"
-	if out.OAuth != nil && out.OAuth.Request.OutputContract == "token_assessment" {
+	if out.Invocation != nil && out.Invocation.Request.OutputContract == "token_assessment" {
 		purpose = "token_supervision"
 	}
 	d := checkpointRecoveryDecision{Purpose: purpose, Action: "wait_for_evidence", Reason: "recovery_capability_unavailable", NextAction: "configure_recovery_or_wait", Policy: b.Limits}
-	if out.OAuth == nil || out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect == "ended" {
+	if out.Invocation == nil || out.Invocation.NoDispatch || out.Invocation.Result.Terminal.Effect == "ended" {
 		d.Action, d.Reason, d.NextAction = "consume_original", "original_attempt_settled", "consume_original_result"
 		return d
 	}
 	d.Capabilities = caps
-	if !caps.supports(out.OAuth.Request.Scope) {
+	if !caps.supports(out.Invocation.Request.Scope) {
 		return d
 	}
 	if caps.ProviderManagedEffects {
@@ -158,7 +158,7 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
 		}
-		if out.Dispatch != dispatch || out.Operation.Binding.AgentRun != string(run) || out.OAuth == nil || out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect == "ended" {
+		if out.Dispatch != dispatch || out.Operation.Binding.AgentRun != string(run) || out.Invocation == nil || out.Invocation.NoDispatch || out.Invocation.Result.Terminal.Effect == "ended" {
 			return nil
 		}
 		completed, err := checkpointAttemptComplete(ctx, tx, run, out)
@@ -188,11 +188,11 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 
 func checkpointAttemptComplete(ctx context.Context, tx *sql.Tx, run AgentRunID, out DispatchEvidence) (bool, error) {
 	var completed int
-	if out.OAuth.Request.OutputContract == "token_assessment" {
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_token_results r JOIN studio_token_invocations i ON i.event=r.event WHERE i.run_id=? AND i.invocation=?)`, run, out.OAuth.Request.ID).Scan(&completed)
+	if out.Invocation.Request.OutputContract == "token_assessment" {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_token_results r JOIN studio_token_invocations i ON i.event=r.event WHERE i.run_id=? AND i.invocation=?)`, run, out.Invocation.Request.ID).Scan(&completed)
 		return completed != 0, err
 	}
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_progress WHERE run_id=? AND json_extract(checkpoint,'$.Invocation')=?)`, run, out.OAuth.Request.ID).Scan(&completed)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_progress WHERE run_id=? AND json_extract(checkpoint,'$.Invocation')=?)`, run, out.Invocation.Request.ID).Scan(&completed)
 	return completed != 0, err
 }
 
@@ -264,16 +264,16 @@ func checkpointRetryCharge(b BudgetSummary, out DispatchEvidence) (modelRetryCha
 	if b.Limits.InputTokens != nil || b.Limits.OutputTokens != nil || b.Limits.ReasoningTokens != nil || b.Limits.CostMicros != nil {
 		return modelRetryCharge{}, false
 	}
-	charge := modelRetryCharge{out.OAuth.Request.ID, uint64(max(0, out.Context.EstimatedInputTokens)) + uint64(max(0, out.Context.ReserveTokens)), "encoded_input_estimate_plus_output_reserve"}
+	charge := modelRetryCharge{out.Invocation.Request.ID, uint64(max(0, out.Context.EstimatedInputTokens)) + uint64(max(0, out.Context.ReserveTokens)), "encoded_input_estimate_plus_output_reserve"}
 	return charge, charge.Tokens != 0
 }
 
 func observeCheckpointRetry(b *BudgetSummary, out DispatchEvidence) error {
-	if slices.ContainsFunc(b.InvocationMeters, func(m InvocationMeterReceipt) bool { return m.Invocation == out.OAuth.Request.ID }) {
+	if slices.ContainsFunc(b.InvocationMeters, func(m InvocationMeterReceipt) bool { return m.Invocation == out.Invocation.Request.ID }) {
 		return nil
 	}
-	receipt := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope}
-	if out.OAuth.Request.OutputContract == "token_assessment" {
+	receipt := InvocationMeterReceipt{Invocation: out.Invocation.Request.ID, Scope: out.Invocation.Request.Scope}
+	if out.Invocation.Request.OutputContract == "token_assessment" {
 		receipt.Purpose = "token_supervision"
 	}
 	if err := b.ObserveInvocationMeter(receipt); err != nil {

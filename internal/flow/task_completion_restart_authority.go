@@ -19,11 +19,18 @@ func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskComple
 	if err := validateTaskCompletionIntent(ctx, tx, c); err != nil {
 		return out, err
 	}
-	source, ok := developmentBinding(g, c.SourceNode)
-	if !ok || source.Stage != DevelopmentImplement {
-		return out, ErrTaskCompletionStageUnsupported
+	// An intent can survive a stop before its Git operation was reserved. Studio
+	// Session/operation absence is not proof that this Publish work is lost. Keep
+	// its current leaf and resources for exact-ref owner reconciliation on Start.
+	var publicationPending bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_integration_intents i WHERE i.project=? AND i.run_id=? AND NOT EXISTS(SELECT 1 FROM flow_integration_settlements s WHERE s.intent=i.identity))`, c.Project, c.SourceRun).Scan(&publicationPending); err != nil {
+		return out, err
 	}
-	if source.Retired {
+	if publicationPending {
+		return out, ErrIntegrationReconciliationRequired
+	}
+	source, ok := developmentBinding(g, c.SourceNode)
+	if ok && source.Retired {
 		return out, ErrRevisionConflict
 	}
 	return taskCompletionRecoveryBinding(ctx, tx, c, b)
@@ -53,13 +60,10 @@ func (r Root) QueryTaskCompletionRecoveryBinding(ctx context.Context, c TaskComp
 
 func loadTaskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle) (WorkRecoveryBinding, error) {
 	var out WorkRecoveryBinding
-	lineage, err := loadTaskCompletionLineage(ctx, tx, b, c.Task)
-	if err != nil {
-		return out, err
-	}
+	graph := lineageTask(b, c.Task).Graph.Revision.ID
 	out = WorkRecoveryBinding{Project: string(c.Project), Goal: string(c.Goal), Task: string(c.Task), SourceNode: string(c.SourceNode), SourceRun: c.SourceRun, DecisionID: c.CommandID}
 	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, Node: c.SourceNode}
-	if err = loadTaskCompletionRestartLineage(ctx, tx, &q); err != nil {
+	if err := loadTaskCompletionRestartLineage(ctx, tx, &q); err != nil {
 		return out, err
 	}
 	if q.FreshRecovery != nil {
@@ -73,24 +77,25 @@ func loadTaskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCo
 			return out, ErrInvalidResult
 		}
 		seen[source.Node] = true
-		source.Runs = nil
-		for _, run := range lineage.Runs {
-			if string(run.Node) == source.Node {
-				source.Runs = append(source.Runs, run.Run)
-			}
+		var err error
+		source.Runs, err = recoverySourceRuns(ctx, tx, c.Project, graph, source.Node)
+		if err != nil {
+			return out, err
 		}
 		if len(source.Runs) == 0 {
 			return out, ErrInvalidResult
 		}
 		slices.Sort(source.Runs)
 	}
-	var latest TaskCompletionRun
-	for _, run := range lineage.Runs {
-		if run.Node == c.SourceNode {
-			latest = run
-		}
+	var latest string
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM flow_runs WHERE project=? AND graph_id=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, c.Project, graph, c.SourceNode).Scan(&latest); err != nil {
+		return out, err
 	}
-	if latest.Run != c.SourceRun || latest.ResultDigest != c.ResultDigest || c.ResultDigest == ([32]byte{}) {
+	source, err := readCompletionSource(ctx, tx, c.Project, latest, DevelopmentImplement)
+	if err != nil {
+		return out, err
+	}
+	if latest != c.SourceRun || source.ResultDigest != c.ResultDigest || c.ResultDigest == ([32]byte{}) {
 		return out, ErrStaleRun
 	}
 	return out, nil

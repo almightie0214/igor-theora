@@ -192,13 +192,7 @@ func TestContextPagingInvocationPagesFollowUpAndReselects(t *testing.T) {
 	high := int64(view.Observation.EstimatedInputTokens + 1)
 	window := int64(11200)
 	recordPagingTestCatalog(t, store, request.RouteRevision, "follow-up-paging-catalog", high, window)
-	settled := 0
-	httpExecutor := newTestCodexExecutor(store, fixtureCallObserver{Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
-		if out.OAuth.NoDispatch {
-			settled++
-		}
-		return nil
-	}})
+	httpExecutor := newTestCodexExecutor(store, fixtureCallObserver{})
 	agent := NewAgentExecutor(store, port)
 	composer := codexCallComposer{agent: agent, http: httpExecutor, command: loop, view: view, selected: selected}
 	next := cloneInvocationRequest(*view.Invocation)
@@ -208,9 +202,10 @@ func TestContextPagingInvocationPagesFollowUpAndReselects(t *testing.T) {
 	if err = composer.prepareNewCall(t.Context(), &next, true); err != nil {
 		t.Fatal("follow-up auto paging", err)
 	}
-	if composer.view.State != "ready" || composer.view.PagingGeneration != 1 || settled != 1 || !reflect.DeepEqual(next, *composer.view.Invocation) {
-		t.Fatalf("follow-up result: state=%s generation=%d settled=%d route=%s estimate=%d high=%d", composer.view.State, composer.view.PagingGeneration, settled, next.RouteRevision, composer.view.Observation.EstimatedInputTokens, high)
+	if composer.view.State != "ready" || composer.view.PagingGeneration != 1 || !reflect.DeepEqual(next, *composer.view.Invocation) {
+		t.Fatalf("follow-up result: state=%s generation=%d route=%s estimate=%d high=%d", composer.view.State, composer.view.PagingGeneration, next.RouteRevision, composer.view.Observation.EstimatedInputTokens, high)
 	}
+	assertPagingNoSendEvidence(t, store, command.Lane, command.Run, logicalInvocation+"-http")
 	assertFreshSelectionIdentity(t, logicalInvocation, next.ID)
 	var attempts int
 	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?`, command.Run, logicalInvocation).Scan(&attempts); err != nil || attempts != 2 {
@@ -239,18 +234,13 @@ func TestContextPagingInvocationPagesInitialPreparation(t *testing.T) {
 	if err != nil || view.State != "parked" || view.Reason != string(ContextCapacityExceeded) {
 		t.Fatal("oversized initial view did not park", view.State, view.Reason, err)
 	}
-	settled := 0
-	httpExecutor := newTestCodexExecutor(store, fixtureCallObserver{Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
-		if out.OAuth.NoDispatch {
-			settled++
-		}
-		return nil
-	}})
+	httpExecutor := newTestCodexExecutor(store, fixtureCallObserver{})
 	agent := NewAgentExecutor(store, port)
 	paged, err := agent.pageCodexPreparation(t.Context(), loop, httpExecutor)
-	if err != nil || paged.State != "ready" || paged.PagingGeneration != 1 || paged.Rejected != nil || settled != 1 {
-		t.Fatalf("initial auto paging: state=%s generation=%d settled=%d rejected=%v err=%v", paged.State, paged.PagingGeneration, settled, paged.Rejected != nil, err)
+	if err != nil || paged.State != "ready" || paged.PagingGeneration != 1 || paged.Rejected != nil {
+		t.Fatalf("initial auto paging: state=%s generation=%d rejected=%v err=%v", paged.State, paged.PagingGeneration, paged.Rejected != nil, err)
 	}
+	assertPagingNoSendEvidence(t, store, command.Lane, command.Run, invocation+"-http")
 	composer := codexCallComposer{agent: agent, http: httpExecutor, command: loop, view: paged}
 	next := cloneInvocationRequest(*paged.Invocation)
 	if err = composer.prepareNewCall(t.Context(), &next, true); err != nil {
@@ -262,6 +252,14 @@ func TestContextPagingInvocationPagesInitialPreparation(t *testing.T) {
 	}
 }
 
+func assertPagingNoSendEvidence(t *testing.T, store *Store, lane LaneRef, run AgentRunID, dispatch string) {
+	t.Helper()
+	evidence, err := store.CallOperationEvidence(t.Context(), lane, run, dispatch)
+	if err != nil || evidence.Outcome != "not_dispatched" || evidence.Intent || evidence.Response || evidence.Reference == "" {
+		t.Fatal("paging lost durable no-send evidence", evidence.Outcome, err)
+	}
+}
+
 func TestContextPagingInvocationNonReadyPreparationReturnsWait(t *testing.T) {
 	agent := new(AgentExecutor)
 	result, err := agent.finishCodexPreparationResult(t.Context(), LoopCommand{}, nil, LoopResult{}, ContextView{ID: "parked-view", State: "parked", Reason: string(EffectUnknown)}, true, nil, 0)
@@ -270,7 +268,7 @@ func TestContextPagingInvocationNonReadyPreparationReturnsWait(t *testing.T) {
 	}
 }
 
-func initialPagingTestRequest(t *testing.T, store *Store, command CodexDispatchCommand, port ExecutionAuthority) (LoopCommand, InvocationRequest, CodexEncodedInvocation) {
+func initialPagingTestRequest(t *testing.T, store *Store, command CodexDispatchCommand, port ExecutionAuthority) (LoopCommand, InvocationRequest, EncodedInvocation) {
 	t.Helper()
 	loop := LoopCommand{Lane: command.Lane, Run: command.Run, Progress: ProgressPolicy{Revision: "paging-initial", WindowSteps: 10}, CodexComposition: true}
 	if _, fresh, err := store.beginLoop(t.Context(), loop); err != nil || !fresh {

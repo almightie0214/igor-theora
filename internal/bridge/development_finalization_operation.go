@@ -68,7 +68,7 @@ func (a *agentRuntime) acceptFinalizationReceipt(ctx context.Context, source flo
 	if err != nil || !found {
 		return errors.Join(studio.ErrConflict, err)
 	}
-	result, err := completeDevelopmentFinalizationResult(agentResultCommand(q), q, source.Material, submission, receipt.Reference)
+	result, err := completeDevelopmentFinalizationResult(ctx, source.Operation.Key, agentResultCommand(q), q, source.Material, submission, receipt.Reference)
 	if err != nil {
 		return err
 	}

@@ -61,13 +61,15 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 		var evidence studio.IntegrationPublishEvidence
 		publishErr := a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "publish", func() (bool, error) {
 			var err error
-			evidence, err = PublishAdmittedIntegration(ctx, &admission, b.Development.GitRepository, b.Development.IntegrationGitTarget)
+			evidence, err = PublishAdmittedIntegration(ctx, &admission, b.Development.GitRepository, b.Development.IntegrationGitTarget, func(ctx context.Context) error {
+				return a.root.flow.ValidateExecutionOperation(ctx, q, "publish", b.Development.GitRepository)
+			})
 			return evidence.EffectState == "not_started" || err == nil && evidence.Outcome == "update_acknowledged", err
 		})
 		if evidence.Outcome == "head_changed" && evidence.EffectState == "not_started" {
 			return developmentHeadChangeCommand(q, admission.Intent, evidence)
 		}
-		// Even a lost/unknown update response permits only read-only reconciliation.
+		// A lost response is observed before any separately authorized CAS retry.
 		err = publishErr
 		acknowledged = publishErr == nil && evidence.Outcome == "update_acknowledged"
 	}
@@ -80,7 +82,7 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 	}
 	c.Class, c.EffectState = "effect_unknown", "unknown"
 	c.Reason = "publication_reconciliation_required"
-	c.RemainingWork = "reconcile exact publication intent without resending Git effects"
+	c.RemainingWork = "observe exact publication intent and reconcile under current authority"
 	return c, err
 }
 
@@ -95,12 +97,12 @@ func developmentHeadChangeCommand(q flow.ExecutionRequest, intent flow.Integrati
 func (a *agentRuntime) confirmDevelopment(ctx context.Context, intent flow.IntegrationIntent, target studio.IntegrationGitTarget) (flow.IntegrationConfirmationReceipt, error) {
 	evidence, err := ReconcileIntegrationIntent(ctx, intent, target)
 	if err != nil {
-		// A successfully observed different direct ref is an owner wait. Missing
-		// or invalid targets, tree evidence and persistence errors remain errors.
-		if evidence.ObservedHead != "" && evidence.ObservedHead != intent.Candidate.Binding.Commit && evidence.EffectState == "unknown" {
-			err = errors.Join(flow.ErrIntegrationReconciliationRequired, err)
-		}
-		return flow.IntegrationConfirmationReceipt{}, err
+		// An unavailable/ambiguous target protects this intent without preventing
+		// unrelated work from reaching its own effect boundary.
+		return flow.IntegrationConfirmationReceipt{}, errors.Join(flow.ErrIntegrationReconciliationRequired, err)
+	}
+	if evidence.Outcome == "expected_head" || evidence.Outcome == "ref_conflict" {
+		return a.recoverDevelopmentPublication(ctx, intent, target)
 	}
 	command, err := IntegrationConfirmationCommand("development-confirm-"+intent.Identity, intent, evidence)
 	if err != nil {

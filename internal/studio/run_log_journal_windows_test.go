@@ -27,7 +27,7 @@ func TestOAuthDispatchPersistsPublicPrefixBeforeCanonicalResponse(t *testing.T) 
 		t.Fatal("committed prefix unavailable", before, err)
 	}
 	canonical, response, err := store.dispatchEvidence(t.Context(), command.Lane, command.Run, out.Dispatch)
-	if err != nil || !response || canonical.OAuth == nil || canonical.OAuth.StreamFailure == nil || canonical.OAuth.Result.Invocation != "" {
+	if err != nil || !response || canonical.OAuth == nil || canonical.OAuth.StreamFailure == nil || canonical.Invocation.Result.Invocation != "" {
 		t.Fatal("partial prefix became canonical success", canonical, response, err)
 	}
 	store.Shutdown()

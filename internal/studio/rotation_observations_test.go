@@ -17,7 +17,7 @@ func TestCallHistoryDoesNotConsumeRoleConfiguration(t *testing.T) {
 	before := bytes.Clone(admission)
 	selected, _ := json.Marshal(SelectionReceipt{ID: "selection", Binding: CallBinding{Route: SelectionRoute{Account: "actual-account"}}})
 	reserved, _ := json.Marshal(CallOperation{OperationID: "reservation"})
-	dispatch, _ := json.Marshal(DispatchEvidence{OAuth: &OAuthDispatchEvidence{NoDispatch: true}})
+	dispatch, _ := json.Marshal(DispatchEvidence{Invocation: &InvocationDispatchEvidence{NoDispatch: true}})
 	got, err := selectionObservation(selected, admission, reserved, dispatch)
 	if err != nil || got.Route.Account != "actual-account" || got.OperationID != "reservation" || got.Effect != "not_dispatched" {
 		t.Fatalf("call provenance depends on obsolete role fields: %+v %v", got, err)
@@ -96,11 +96,11 @@ func TestRotationObservationEffectAndUsageProjection(t *testing.T) {
 	selected, _ := json.Marshal(SelectionReceipt{Binding: CallBinding{ClaimToken: "private-claim"}})
 	admission, _ := json.Marshal(AdmissionSnapshot{Crew: json.RawMessage(`{"Route":{}}`)})
 	for _, effect := range []string{"unknown", "ended", "not_dispatched"} {
-		d := DispatchEvidence{OAuth: &OAuthDispatchEvidence{}}
-		d.OAuth.NoDispatch = effect == "not_dispatched"
-		d.OAuth.Result.Invocation = "invocation"
-		d.OAuth.Result.Terminal.Effect = effect
-		d.OAuth.Result.Content = []InvocationContent{{}}
+		d := DispatchEvidence{Invocation: &InvocationDispatchEvidence{}}
+		d.Invocation.NoDispatch = effect == "not_dispatched"
+		d.Invocation.Result.Invocation = "invocation"
+		d.Invocation.Result.Terminal.Effect = effect
+		d.Invocation.Result.Content = []InvocationContent{{}}
 		raw, _ := json.Marshal(d)
 		got, err := selectionObservation(selected, admission, nil, raw)
 		if err != nil || got.Effect != effect || got.Usage == nil {

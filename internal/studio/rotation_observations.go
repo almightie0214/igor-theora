@@ -95,14 +95,14 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 			return
 		}
 		out.Effect = "unknown"
-		if d.OAuth != nil {
-			if d.OAuth.NoDispatch {
+		if d.Invocation != nil {
+			if d.Invocation.NoDispatch {
 				out.Effect = "not_dispatched"
-			} else if d.OAuth.Result.Terminal.Effect == "ended" {
+			} else if d.Invocation.Result.Terminal.Effect == "ended" {
 				out.Effect = "ended"
 			}
-			if d.OAuth.Result.Invocation != "" {
-				out.Usage = &d.OAuth.Result.Usage
+			if d.Invocation.Result.Invocation != "" {
+				out.Usage = &d.Invocation.Result.Usage
 			}
 		}
 	}

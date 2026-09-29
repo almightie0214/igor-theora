@@ -37,7 +37,7 @@ func TestProjectSameRepositoryParallelWorktrees(t *testing.T) {
 		}
 		if write && !done {
 			select {
-			case entered <- r.Header.Get("Session_ID"):
+			case entered <- r.Header.Get("session-id"):
 			case <-r.Context().Done():
 				return
 			}

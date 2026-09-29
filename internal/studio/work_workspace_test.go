@@ -30,6 +30,7 @@ func workspaceSessionFixture(t *testing.T) (*Store, RunManifest, WorktreeReceipt
 	}
 	next := *q
 	next.RunID, next.ContinuationRun, next.ClaimToken = "continued", q.RunID, "current-claim"
+	next.SessionSourceRun = q.RunID
 	next.Epoch++
 	plan := WorkWorkspaceCommand{Request: next, GitRepository: w.GitRepository, WorktreeRoot: t.TempDir(), Execution: ExecutionScope{Workspace: t.TempDir(), Scratch: t.TempDir()}}
 	return s, m, w, plan
@@ -42,6 +43,7 @@ func TestWorkWorkspaceRetainsSlotAndAdmission(t *testing.T) {
 		q := command
 		if sameRun {
 			q.Request.RunID, q.Request.ContinuationRun = old.Admission.Origin.NodeRun.RunID, ""
+			q.Request.SessionSourceRun = q.Request.ContinuationRun
 		}
 		p, err := s.PlanWorkWorkspace(ctx, q)
 		want := []string{old.Admission.Execution.Scratch, filepath.Dir(w.Path)}
@@ -102,6 +104,7 @@ func TestWorkWorkspaceMissingPredecessorAndUnadmittedReplacement(t *testing.T) {
 	s, old, _, command := workspaceSessionFixture(t)
 	ctx := context.Background()
 	command.Request.ContinuationRun = "missing"
+	command.Request.SessionSourceRun = "missing"
 	if _, err := s.PlanWorkWorkspace(ctx, command); !errors.Is(err, ErrConflict) {
 		t.Fatal("explicit missing predecessor accepted", err)
 	}
@@ -110,6 +113,7 @@ func TestWorkWorkspaceMissingPredecessorAndUnadmittedReplacement(t *testing.T) {
 		t.Fatal("replacement bypassed an explicit missing predecessor", err)
 	}
 	command.Request.ContinuationRun = ""
+	command.Request.SessionSourceRun = ""
 	command.Request.ReplacedRuns = []string{"not-admitted"}
 	p, err := s.PlanWorkWorkspace(ctx, command)
 	if err != nil || p.Session != nil || !reflect.DeepEqual(p.WritePaths, []string{command.Execution.Scratch, command.WorktreeRoot}) {
@@ -130,6 +134,7 @@ func TestWorkWorkspaceRejectsUnsettledPredecessor(t *testing.T) {
 	}
 	q := *old.Admission.Origin.NodeRun
 	q.RunID, q.ContinuationRun = "continued", q.RunID
+	q.SessionSourceRun = q.ContinuationRun
 	if _, err := s.PlanWorkWorkspace(ctx, WorkWorkspaceCommand{Request: q}); err == nil {
 		t.Fatal("unsettled work could select a workspace")
 	}

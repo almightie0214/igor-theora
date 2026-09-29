@@ -36,6 +36,8 @@ type WorkStop struct {
 // SettleCommand carries normalized trusted executor evidence. The Flow boundary
 // computes the versioned canonical digest rather than trusting caller encoding.
 type SettleCommand struct {
+	FindingsResolved  *FindingsResolution           `json:",omitempty"`
+	Completion        *CompletionEvidence           `json:",omitempty"`
 	Prerequisite      *MissingPrerequisite          `json:",omitempty"`
 	Stop              *WorkStop                     `json:",omitempty"`
 	workContinuation  bool                          // Set only by Flow after validating its supervisory ledger.
@@ -64,11 +66,12 @@ type SettleCommand struct {
 	Calls             []ExecutionCallObservation `json:",omitempty"`
 }
 type SettleReceipt struct {
-	Readiness *IntegrationReadinessReceipt `json:",omitempty"`
-	RunID     string
-	ResultID  string
-	Artifacts map[string]ArtifactBinding
-	Expansion *DevelopmentExpansionPlan `json:",omitempty"`
+	Completion *CompletionCheckpoint        `json:",omitempty"`
+	Readiness  *IntegrationReadinessReceipt `json:",omitempty"`
+	RunID      string
+	ResultID   string
+	Artifacts  map[string]ArtifactBinding
+	Expansion  *DevelopmentExpansionPlan `json:",omitempty"`
 }
 
 type ExecutionObservationReceipt struct {

@@ -22,7 +22,9 @@ func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRec
 	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
 		return out, err
 	}
-	out = TaskCompletionRecoveryReceipt{Kind: "task_completion_continue", Reference: c.PathReference, Continued: true, SourceRun: c.SourceRun, Revision: lineageTask(next, c.Task).Graph.Revision, Implement: c.SourceNode}
+	recorded := c
+	recorded.OwnerEvidence = nil
+	out = TaskCompletionRecoveryReceipt{Command: recorded, Kind: "task_completion_continue", Reference: c.PathReference, Continued: true, SourceRun: c.SourceRun, Revision: lineageTask(next, c.Task).Graph.Revision, Node: c.SourceNode, Stage: c.Stage}
 	// loadContinuation consumes this owner-issued resume without rewriting the
 	// original result or inventing a checkpoint or budget approval.
 	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, c.SourceNode, c.SourceRun, canonicalJSON(resume)); err != nil {

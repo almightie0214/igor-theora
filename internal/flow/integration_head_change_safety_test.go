@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,7 @@ func TestIntegrationHeadChangeSameTreeRequiresNewHeadReview(t *testing.T) {
 
 func setNewHeadReviewPayload(t *testing.T, r Root, c *SettleCommand, stage DevelopmentStage, binding ReviewBinding) {
 	t.Helper()
+	c.Completion = &CompletionEvidence{Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{binding.Candidate.Object}}
 	switch stage {
 	case DevelopmentPrepare:
 		c.Outputs[0].Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{binding.Candidate})
@@ -159,7 +161,17 @@ func setNewHeadReviewPayload(t *testing.T, r Root, c *SettleCommand, stage Devel
 		c.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
 	case DevelopmentReview:
 		// An old pass over the identical tree cannot satisfy the new H/receipt.
-		if _, err := r.SettleDevelopment(context.Background(), *c, developmentApplication(t, r, *c)); err == nil {
+		if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+			q, _, err := r.store.settlementRun(t.Context(), tx, *c)
+			if err != nil {
+				return err
+			}
+			snapshot, _, err := loadClaimSnapshot(t.Context(), tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
+			if err != nil {
+				return err
+			}
+			return validateDevelopmentReview(t.Context(), tx, snapshot.Bundle, q, *c)
+		}); err == nil {
 			t.Fatal("old same-tree verdict accepted")
 		}
 		var verdict ReviewVerdict

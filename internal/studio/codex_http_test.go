@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,40 @@ import (
 	"testing"
 	"time"
 )
+
+func TestCodexHTTPUsesStableSessionAffinity(t *testing.T) {
+	const session = "session-affinity"
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if r.Header.Get("session-id") != session || r.Header.Get("Session_ID") != "" || body["prompt_cache_key"] != session {
+			t.Errorf("adapter affinity: header=%q underscore=%q body=%v", r.Header.Get("session-id"), r.Header.Get("Session_ID"), body["prompt_cache_key"])
+		}
+		_, _ = w.Write([]byte(codecStream()))
+	}))
+	t.Cleanup(server.Close)
+	transport := newCodexHTTPTransport()
+	transport.endpoint = server.URL
+	t.Cleanup(transport.client.CloseIdleConnections)
+	for _, id := range []string{"first-invocation", "second-invocation"} {
+		request := codecRequest()
+		request.ID, request.Session = id, session
+		wire, err := EncodeCodexInvocation(request, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := transport.execute(t.Context(), request, wire.Body, "fixture", "workspace", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 2 {
+		t.Fatal("HTTP retry or missing invocation", calls)
+	}
+}
 
 func TestCodexHTTPBoundaries(t *testing.T) {
 	for _, tc := range []struct {

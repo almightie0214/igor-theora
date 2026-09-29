@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func oauthDispatchFixture(t *testing.T) (string, *Store, CodexDispatchCommand) {
@@ -40,17 +42,17 @@ func TestOAuthDispatchDurability(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
 		status     int
-		noDispatch bool
+		outcome    string
+		wantErr    error
 	}{
-		{"terminal", codecStream(), 200, false},
-		{"unknown", "data: [DONE]\n\n", 200, false},
-		{"unauthorized", "", 401, false},
-		{"abort", "", 200, true},
+		{"terminal", codecStream(), 200, "terminated", nil},
+		{"unknown", "data: [DONE]\n\n", 200, "effect_unknown", errRecoveredSettledFailure},
+		{"unauthorized", "", 401, "effect_unknown", errRecoveredSettledFailure},
+		{"abort", "", 200, "not_dispatched", context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path, s, c := oauthDispatchFixture(t)
-			ctx := context.Background()
-			calls, settlements := 0, 0
+			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				if r.Header.Get("Authorization") != "Bearer fixture-access" {
@@ -59,44 +61,97 @@ func TestOAuthDispatchDurability(t *testing.T) {
 				w.WriteHeader(tc.status)
 				_, _ = w.Write([]byte(tc.body))
 			}))
-			defer server.Close()
-			crash := errors.New("settlement interrupted")
-			port := fixtureCallObserver{Validate: func(context.Context, CallOperation) error {
-				if tc.noDispatch {
-					return ErrConflict
-				}
-				return nil
-			}, Settle: func(context.Context, CallOperation, DispatchEvidence) error { settlements++; return crash }}
-			e := newTestCodexExecutor(s, port)
-			e.transport.endpoint = server.URL
-			out, err := e.Dispatch(ctx, c)
-			if !errors.Is(err, crash) {
-				t.Fatalf("dispatch: %v", err)
+			t.Cleanup(server.Close)
+			executor := NewCodexExecutor(s)
+			executor.transport.endpoint = server.URL
+			noSend := tc.outcome == "not_dispatched"
+			out, err := dispatchDurabilityCase(t, executor, c, noSend)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("dispatch: got %v, want %v", err, tc.wantErr)
 			}
-			if (calls == 0) != tc.noDispatch || settlements != 1 || out.OAuth.NoDispatch != tc.noDispatch {
-				t.Fatalf("calls=%d settlements=%d", calls, settlements)
+			if (calls == 0) != noSend || out.Invocation.NoDispatch != noSend {
+				t.Fatalf("calls=%d no-dispatch=%t", calls, out.Invocation.NoDispatch)
 			}
 			s.Shutdown()
 			if err = s.db.Close(); err != nil {
 				t.Fatal(err)
 			}
-			_, s = openJournal(t, path)
-			e.store = s
-			saved, err := s.DispatchEvidence(ctx, c.Lane, c.Run, out.Dispatch)
-			if err != nil || !reflect.DeepEqual(out, saved) {
-				t.Fatalf("reopen: %v", err)
-			}
-			assertOAuthBudgetReceipt(t, s, c, !tc.noDispatch, true)
-			assertOAuthProjectionPhases(t, s, c, tc.noDispatch)
+			_, reopened := openJournal(t, path)
+			executor.store = reopened
+			assertDurableDispatch(t, reopened, c, out, tc.outcome)
 			before := calls
-			if _, err = e.Dispatch(ctx, c); err == nil || calls != before {
-				t.Fatal("duplicate HTTP", err)
+			if _, err = executor.Dispatch(t.Context(), c); err == nil || calls != before {
+				t.Fatal("stored response authorized duplicate HTTP", err)
 			}
-			setTestSettlement(e, func(context.Context, CallOperation, DispatchEvidence) error { return nil })
-			if err = e.SettleDispatch(ctx, c.Lane, c.Run, out.Dispatch); err != nil || calls != before {
-				t.Fatal("settlement replay", err)
+			assertReadOnlyDispatchSettlement(t, executor, c, out, tc.outcome)
+			if calls != before {
+				t.Fatal("settlement replay sent HTTP")
 			}
-			assertOAuthBudgetReceipt(t, s, c, !tc.noDispatch, false)
 		})
 	}
+}
+
+// Cancellation after intent creation proves no-send through the actual transport
+// owner; the test does not inject a removed cross-owner settlement callback.
+func dispatchDurabilityCase(t *testing.T, e *CodexExecutor, c CodexDispatchCommand, noSend bool) (DispatchEvidence, error) {
+	t.Helper()
+	if !noSend {
+		return e.Dispatch(t.Context(), c)
+	}
+	wire, err := EncodeCodexInvocation(c.Request, c.Mappings, c.Private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, intent, err := e.store.beginOAuthDispatch(t.Context(), c, wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	return e.dispatchIntent(cancelled, c, wire, selected, intent, time.Now())
+}
+
+func assertDurableDispatch(t *testing.T, s *Store, c CodexDispatchCommand, out DispatchEvidence, outcome string) {
+	t.Helper()
+	saved, err := s.DispatchEvidence(t.Context(), c.Lane, c.Run, out.Dispatch)
+	if err != nil || !reflect.DeepEqual(out, saved) {
+		t.Fatalf("reopened response changed: %v", err)
+	}
+	operation := requireCallOperationEvidence(t, s, c.Lane, c.Run, out.Dispatch)
+	if operation.Outcome != outcome || !operation.Intent || !operation.Response {
+		t.Fatalf("operation: %+v", operation)
+	}
+	if outcome == "effect_unknown" {
+		if len(operation.Records) != 2 || operation.Records[0].Kind != "response" || operation.Records[1].Kind != "retry_disposition" || operation.Records[1].Recovery == nil {
+			t.Fatal("response/retry evidence lost", operation.Records)
+		}
+		if operation.Usage == nil || operation.Usage.Input.Value != nil || operation.Usage.Output.Value != nil {
+			t.Fatal("unknown usage fabricated a known amount", operation.Usage)
+		}
+	}
+	noSend := outcome == "not_dispatched"
+	assertOAuthBudgetReceipt(t, s, c, !noSend, false)
+	assertOAuthProjectionPhases(t, s, c, noSend)
+}
+
+func assertReadOnlyDispatchSettlement(t *testing.T, e *CodexExecutor, c CodexDispatchCommand, out DispatchEvidence, outcome string) {
+	t.Helper()
+	// Reading/replaying a persisted response never invokes Flow or updates a meter.
+	var before []byte
+	if err := e.store.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, c.Run).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := e.SettleDispatch(t.Context(), c.Lane, c.Run, out.Dispatch); err != nil {
+			t.Fatal("settlement replay", err)
+		}
+	}
+	var after []byte
+	if err := e.store.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, c.Run).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("settlement replay changed accounting")
+	}
+	assertDurableDispatch(t, e.store, c, out, outcome)
 }

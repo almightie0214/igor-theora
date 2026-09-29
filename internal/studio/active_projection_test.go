@@ -225,7 +225,7 @@ func TestDynamicContextDoesNotAccumulate(t *testing.T) {
 	r.Scope.Provider, r.Scope.Protocol = "openai", CodexProtocol
 	r.CapabilityRevision, r.Effort = CodexProtocol, "medium"
 	stable := append([]InvocationContent(nil), r.Content...)
-	var previous CodexEncodedInvocation
+	var previous EncodedInvocation
 	for _, decision := range []string{"current-one", "current-two", "current-three"} {
 		state := emptyActiveWorkState()
 		state.Decisions = []ActiveWorkDecision{{ID: "current", Value: decision}}

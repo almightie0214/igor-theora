@@ -54,6 +54,9 @@ func runDevelopmentCorrection(t *testing.T, r Root, source SettleCommand, goal G
 			t.Fatalf("%s claim: %+v %v", id, claim, err)
 		}
 		source = developmentStageResult(*claim.Request, stage, outcomes[i], id+"-result")
+		if stage == DevelopmentFix {
+			bindWorkflowFixEvidence(t, r, *claim.Request, &source)
+		}
 		if _, err := r.SettleDevelopment(t.Context(), source, developmentApplication(t, r, source)); err != nil {
 			t.Fatalf("%s settle: %v", id, err)
 		}
@@ -63,6 +66,8 @@ func runDevelopmentCorrection(t *testing.T, r Root, source SettleCommand, goal G
 
 func developmentStageResult(q ExecutionRequest, stage DevelopmentStage, outcome DevelopmentOutcome, id string) SettleCommand {
 	c := successResult(q)
+	binding := reviewFixtureBinding()
+	c.Completion = &CompletionEvidence{Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{binding.Candidate.Object}}
 	c.CommandID, c.ResultID, c.Outcome = id, id, string(outcome)
 	contract, _ := DevelopmentContract(stage)
 	c.Outputs = nil

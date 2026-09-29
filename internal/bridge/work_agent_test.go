@@ -46,7 +46,7 @@ func TestAssignedCrewRejectsChangedEmployeeRole(t *testing.T) {
 	}
 }
 
-func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) {
+func TestGenericContinuationUsesCurrentCrewAndRetainsWorkspace(t *testing.T) {
 	tests := []struct {
 		name, reason string
 		prepare      func(*testing.T, *bridgeRuntime, studio.RunManifest)
@@ -91,6 +91,8 @@ func testGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T, 
 	result := agentResultCommand(q)
 	result.Class, result.EffectState, result.Checkpoint = "parked", "settled", []byte("checkpoint")
 	result.Reason = reason
+	result.AgentRun, result.AssignedAgent = string(old.ID), old.Admission.Lane.Agent
+	result.CrewRevision, result.CrewDigest, result.ManifestDigest = r.Revision, r.Digest, old.Digest
 	if _, err = rt.root.flow.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}
@@ -99,16 +101,12 @@ func testGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T, 
 	}
 	c.Command, c.ExpectedRevision = "new-model", r.Revision
 	c.Routes[0].Model = "new-model"
-	c.Registry.Agents = c.Registry.Agents[1:]
-	c.Registry.Agents = append(c.Registry.Agents, crew.Agent{ID: "new-choice", Role: crew.RoleImplementer})
-	b.Crew.Agent = "new-choice"
+	b.Crew.Agent = "implementer"
 	r, err = rt.root.crew.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.Crew.Revision, b.Crew.ConfigDigest = r.Revision, r.Digest
-	b.AdmissionError = errors.New("current binding unavailable; retained session remains authorized")
-	b.Crew.Project, b.ExecutorKey = "wrong-new-project", "wrong-new-executor"
 	b.Execution.Workspace, b.Execution.Scratch = t.TempDir(), t.TempDir()
 	claim.CommandID = "continued"
 	next, err := rt.root.flow.Claim(ctx, claim)
@@ -120,8 +118,13 @@ func testGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Admission.Lane != old.Admission.Lane || m.Admission.CrewDigest != old.Admission.CrewDigest || m.Admission.Execution != old.Admission.Execution {
-		t.Fatal("generic continuation replaced the original session")
+	assertGenericContinuationState(t, old, m)
+}
+
+func assertGenericContinuationState(t *testing.T, old, next studio.RunManifest) {
+	t.Helper()
+	if next.Admission.Lane.Agent != "implementer" || next.Admission.Session != old.Admission.Session || next.Admission.CrewDigest == old.Admission.CrewDigest || next.Admission.Execution != old.Admission.Execution {
+		t.Fatal("generic continuation lost current authority or retained Session")
 	}
 }
 

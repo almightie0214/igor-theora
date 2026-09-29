@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -43,10 +42,10 @@ func requireExecutionStartIntent(ctx context.Context, tx *sql.Tx, q ExecutionReq
 }
 
 type executionStartCandidate struct {
-	Ref              ScopeTaskRef
-	Source           ExecutionStartSource
-	Result           SettleCommand
-	CheckpointDigest [32]byte
+	Ref         ScopeTaskRef
+	Source      ExecutionStartSource
+	Result      SettleCommand
+	WorkflowRun string
 }
 
 // prepareExecutionStartRecovery runs inside StartExecution after membership is
@@ -95,11 +94,11 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 	result := candidate.Result
 	switch result.Reason {
 	case "cancelled":
-		receipt, accountContinuation := command.ContinuationReceipts[candidate.Source.Run]
+		receipt, accountContinuation := command.SessionRecovery[candidate.Source.Run]
 		if !accountContinuation {
 			return ErrResumeDenied
 		}
-		if !validContinuationReceipt(receipt, candidate) {
+		if !validSessionRecovery(receipt, candidate) {
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false)
@@ -109,17 +108,15 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 		if !RuntimeContinuationReason(result.Reason) {
 			return nil
 		}
-		if result.Class != "parked" || result.EffectState != "settled" || !validContinuationReceipt(command.ContinuationReceipts[candidate.Source.Run], candidate) {
+		if result.Class != "parked" || result.EffectState != "settled" || !validSessionRecovery(command.SessionRecovery[candidate.Source.Run], candidate) {
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false)
 	}
 }
 
-func validContinuationReceipt(receipt ContinuationReceipt, candidate executionStartCandidate) bool {
-	return candidate.CheckpointDigest != [32]byte{} && candidate.Result.AgentRun != "" && candidate.Result.ManifestDigest != [32]byte{} &&
-		receipt.Run == candidate.Source.Run && receipt.AgentRun == candidate.Result.AgentRun && receipt.ManifestDigest == candidate.Result.ManifestDigest &&
-		receipt.Workspace != "" && receipt.CheckpointDigest == candidate.CheckpointDigest
+func validSessionRecovery(evidence SessionRecoveryEvidence, candidate executionStartCandidate) bool {
+	return candidate.WorkflowRun != "" && evidence.WorkflowRun == candidate.WorkflowRun && validExecutionTargetID(evidence.Session)
 }
 
 func resumeStartCrewSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate) error {
@@ -166,12 +163,13 @@ func executionStartSources(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 	for _, member := range members {
 		selected[member] = true
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,r.id,r.result_digest,r.result FROM flow_runs r
- JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
- JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id
- WHERE r.project=? AND n.state='parked' AND r.state='suspended'
- AND r.id=(SELECT x.id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.node_id=r.node_id ORDER BY x.graph_revision DESC,x.ordinal DESC LIMIT 1)
- ORDER BY r.id`, project)
+	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,r.id,r.result_digest,c.summary,a.workflow_id FROM flow_current_execution c
+	 JOIN flow_tasks t ON t.project=c.project AND t.id=c.task_id
+	 JOIN flow_runs r ON r.project=c.project AND r.id=c.run_id
+	 JOIN flow_workflow_attempts a ON a.project=r.project AND a.attempt_id=r.id
+	 JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id
+	 WHERE r.project=? AND n.state='parked' AND r.state='suspended'
+	 ORDER BY r.id`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +178,7 @@ func executionStartSources(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 	for rows.Next() {
 		var candidate executionStartCandidate
 		var digest, result []byte
-		if err = rows.Scan(&candidate.Ref.Goal, &candidate.Ref.Task, &candidate.Source.Run, &digest, &result); err != nil {
+		if err = rows.Scan(&candidate.Ref.Goal, &candidate.Ref.Task, &candidate.Source.Run, &digest, &result, &candidate.WorkflowRun); err != nil {
 			return nil, err
 		}
 		if !selected[candidate.Ref] {
@@ -190,9 +188,6 @@ func executionStartSources(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 			return nil, ErrInvalidResult
 		}
 		copy(candidate.Source.ResultDigest[:], digest)
-		if len(candidate.Result.Checkpoint) != 0 {
-			candidate.CheckpointDigest = sha256.Sum256(candidate.Result.Checkpoint)
-		}
 		out = append(out, candidate)
 	}
 	return out, rows.Err()

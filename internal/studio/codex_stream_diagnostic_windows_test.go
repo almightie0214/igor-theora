@@ -20,7 +20,7 @@ func TestCodexHTTP200StreamDiagnosticSurvivesReopen(t *testing.T) {
 	e := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(context.Background(), c)
-	if err == nil || out.Status != 200 || out.OAuth.StreamFailure == nil || out.OAuth.NoDispatch {
+	if err == nil || out.Status != 200 || out.OAuth.StreamFailure == nil || out.Invocation.NoDispatch {
 		t.Fatal("200 failure not retained", err)
 	}
 	reopened, err := OpenStore(context.Background(), s.db)
@@ -31,7 +31,7 @@ func TestCodexHTTP200StreamDiagnosticSurvivesReopen(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(saved.OAuth.StreamFailure, out.OAuth.StreamFailure) {
 		t.Fatal("diagnostic lost on reopen", err)
 	}
-	if saved.OAuth.Result.Terminal.Effect != "" || len(saved.OAuth.Events) != 0 {
+	if saved.Invocation.Result.Terminal.Effect != "" || len(saved.Invocation.Events) != 0 {
 		t.Fatal("failure promoted to terminal")
 	}
 	e.store = reopened

@@ -140,7 +140,10 @@ func recordIncludedRetrievalTx(ctx context.Context, tx *sql.Tx, run AgentRunID, 
 	for _, retrieval := range request.Retrieval {
 		observation := newRetrievalObservation(run, request.ID, retrieval, retrievalIncluded)
 		if observation.Reference != retrieval.Observation {
-			return ErrConflict
+			if err := retainedRetrievalObservation(ctx, tx, run, retrieval); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := insertRetrievalObservationTx(ctx, tx, run, observation); err != nil {
 			return err

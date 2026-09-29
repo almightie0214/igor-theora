@@ -65,6 +65,7 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 	raw, _ := json.Marshal(a)
 	q := *c.Origin.NodeRun
 	q.Node, q.RunID = "fix", "fix-run"
+	q.SessionSourceRun = old.Admission.Origin.NodeRun.RunID
 	q.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "task", Node: json.RawMessage(`{"ID":"fix"}`), Inputs: map[string]InputMaterial{}}
 	bindings := map[string]json.RawMessage{}
 	for name, payload := range map[string][]byte{"assignment": raw, "implementation": implementation} {

@@ -114,16 +114,15 @@ func assertCodexCompositionEvidence(t *testing.T, s *Store, c CodexDispatchComma
 	if err := s.db.QueryRow(`SELECT source FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&original); err != nil || !bytes.Equal(original, source) {
 		t.Fatal("durable Tool source changed", err)
 	}
-	binding := struct{ Present, Prefix, Cache bool }{first.Context.StablePrefixDigest != [32]byte{}, first.Context.StablePrefixDigest == second.Context.StablePrefixDigest, first.Context.CacheBindingDigest == second.Context.CacheBindingDigest}
-	if binding != (struct{ Present, Prefix, Cache bool }{true, true, true}) {
-		t.Fatal("dynamic projection changed stable/cache binding")
+	if !reflect.DeepEqual(codexEncodedStableFields(t, bodies[0]), codexEncodedStableFields(t, bodies[1])) {
+		t.Fatal("dynamic projection changed encoded stable request fields")
 	}
-	input, inputKnown := invocationMeasureValue(second.OAuth.Result.Usage.Input)
-	cache, cacheKnown := invocationMeasureValue(second.OAuth.Result.Usage.CacheRead)
+	input, inputKnown := invocationMeasureValue(second.Invocation.Result.Usage.Input)
+	cache, cacheKnown := invocationMeasureValue(second.Invocation.Result.Usage.CacheRead)
 	usage := struct {
 		FirstUnknown, InputKnown, CacheKnown bool
 		Input, Cache                         uint64
-	}{first.OAuth.Result.Usage.CacheRead.Value == nil, inputKnown, cacheKnown, input, cache}
+	}{first.Invocation.Result.Usage.CacheRead.Value == nil, inputKnown, cacheKnown, input, cache}
 	if usage != (struct {
 		FirstUnknown, InputKnown, CacheKnown bool
 		Input, Cache                         uint64
@@ -184,7 +183,7 @@ func TestTerminalCodexPreparationRecoversNoDispatch(t *testing.T) {
 	ctx := context.Background()
 	settled := 0
 	http := newTestCodexExecutor(f.store, fixtureCallObserver{Settle: func(_ context.Context, got CallOperation, evidence DispatchEvidence) error {
-		if got != f.reservation || evidence.OAuth == nil || !evidence.OAuth.NoDispatch {
+		if got != f.reservation || evidence.OAuth == nil || !evidence.Invocation.NoDispatch {
 			t.Fatalf("invalid no-send evidence: %+v %+v", got, evidence)
 		}
 		settled++
@@ -249,7 +248,7 @@ func TestCodexPreparationCapacityNoSend(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false, strings.Repeat("large protected objective ", 12000))
 	settled := 0
 	http := newTestCodexExecutor(s, fixtureCallObserver{Settle: func(_ context.Context, _ CallOperation, e DispatchEvidence) error {
-		if !e.OAuth.NoDispatch || e.Context.EstimatedInputTokens <= e.Context.ContextTokens-e.Context.ReserveTokens {
+		if !e.Invocation.NoDispatch || e.Context.EstimatedInputTokens <= e.Context.ContextTokens-e.Context.ReserveTokens {
 			t.Error("not exact capacity refusal")
 		}
 		settled++

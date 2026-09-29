@@ -50,7 +50,7 @@ func (t *codexHTTPTransport) execute(ctx context.Context, r InvocationRequest, b
 	}
 	request.Header.Set("Authorization", "Bearer "+access)
 	request.Header.Set("ChatGPT-Account-ID", workspace)
-	request.Header.Set("Session_ID", r.ID)
+	request.Header.Set("session-id", r.Session)
 	// A non-replayable POST on a fresh connection has no net/http retry path.
 	request.GetBody = nil
 	response, err := t.client.Do(request)

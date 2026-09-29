@@ -70,7 +70,7 @@ func runLaterTurnCapacityFixture(t *testing.T) laterTurnCapacityFixture {
 	httpExecutor := newTestCodexExecutor(s, fixtureCallObserver{
 		Validate: func(context.Context, CallOperation) error { return nil },
 		Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
-			if out.OAuth.NoDispatch {
+			if out.Invocation.NoDispatch {
 				noSendSettlements++
 			}
 			return nil
@@ -166,7 +166,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 	}))
 	defer server.Close()
 	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(_ context.Context, _ CallOperation, out DispatchEvidence) error {
-		if out.OAuth.NoDispatch {
+		if out.Invocation.NoDispatch {
 			return settlementError
 		}
 		return nil
@@ -184,7 +184,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 		command.Mappings = mappings
 		out, err := executor.Dispatch(ctx, command)
 		if out.OAuth != nil {
-			mappings = append(mappings, out.OAuth.Mappings...)
+			mappings = append(mappings, out.Invocation.Mappings...)
 		}
 		return out.Dispatch, err
 	}
@@ -315,7 +315,7 @@ func assertContextParkRecovery(t *testing.T, s *Store, c CodexDispatchCommand, r
 	if err != nil {
 		t.Fatal(err)
 	}
-	resume.Mappings = first.OAuth.Mappings
+	resume.Mappings = first.Invocation.Mappings
 	assertRejectedEncoding(t, v, resume.Mappings)
 	if _, err = s.ComposeInvocationContext(ctx, resume); !errors.Is(err, ErrContextUnchanged) {
 		t.Fatal("unchanged rejected history resumed", err)

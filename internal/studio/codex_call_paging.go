@@ -29,8 +29,7 @@ func (p *codexCallComposer) prepareSelectedCall(ctx context.Context, input *Invo
 		return false, p.agent.store.recordSelectionFailure(ctx, selection, err)
 	}
 	material := cloneInvocationRequest(*input)
-	stripInvocationRetrieval(&material)
-	next, err := p.agent.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Instructions: material.Instructions, Content: material.Content, Required: material.Required, Budget: material.Budget})
+	next, err := p.agent.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Instructions: material.Instructions, Content: material.Content, Retrieval: material.Retrieval, Required: material.Required, Budget: material.Budget})
 	if err != nil {
 		return false, err
 	}

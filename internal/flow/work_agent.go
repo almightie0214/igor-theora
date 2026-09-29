@@ -9,8 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// WorkAgent is an immutable work assignment. Crew validates the Agent/Role;
-// Flow pins the selected employee across retries and configuration changes.
+// WorkAgent is immutable for an admitted attempt. New attempts may select a
+// currently eligible worker while retaining the same portable Session.
 type WorkAgent struct{ Agent, Role string }
 
 type WorkAgentCandidate struct {
@@ -105,12 +105,31 @@ func (r Root) planProjectWorkAgents(ctx context.Context, project ProjectKey, reg
 }
 
 func selectWorkAgent(ctx context.Context, work WorkRequirement, candidates []WorkAgentCandidate, judge WorkAgentJudge) (WorkAgentCandidate, error) {
+	eligible := eligibleWorkAgents(work, candidates)
+	if len(eligible) == 0 {
+		return WorkAgentCandidate{}, ErrInvalidResult
+	}
+	if work.Assignment != nil {
+		if i := slices.IndexFunc(eligible, func(candidate WorkAgentCandidate) bool { return candidate.Agent == work.Assignment.Agent }); i >= 0 {
+			return eligible[i], nil
+		}
+	}
+	if len(eligible) == 1 || judge == nil || indistinguishableWorkAgents(eligible) {
+		return eligible[0], nil
+	}
+	return selectAdvisedWorkAgent(ctx, work, eligible, judge)
+}
+
+func eligibleWorkAgents(work WorkRequirement, candidates []WorkAgentCandidate) []WorkAgentCandidate {
 	excluded := make(map[string]bool, len(work.ExcludedAgents))
 	for _, agent := range work.ExcludedAgents {
 		excluded[agent] = true
 	}
 	forced := work.Work.Agent
-	if work.Assignment != nil {
+	if work.Work.RoleSourceRun != "" {
+		forced = ""
+	}
+	if work.Assignment != nil && work.Assignment.CrewRevision != 0 {
 		forced = work.Assignment.Agent
 	}
 	eligible := make([]WorkAgentCandidate, 0, len(candidates))
@@ -119,13 +138,7 @@ func selectWorkAgent(ctx context.Context, work WorkRequirement, candidates []Wor
 			eligible = append(eligible, candidate)
 		}
 	}
-	if len(eligible) == 0 {
-		return WorkAgentCandidate{}, ErrInvalidResult
-	}
-	if len(eligible) == 1 || judge == nil || indistinguishableWorkAgents(eligible) {
-		return eligible[0], nil
-	}
-	return selectAdvisedWorkAgent(ctx, work, eligible, judge)
+	return eligible
 }
 
 func selectAdvisedWorkAgent(ctx context.Context, work WorkRequirement, eligible []WorkAgentCandidate, judge WorkAgentJudge) (WorkAgentCandidate, error) {
@@ -218,10 +231,13 @@ func recordNodeWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, se
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO flow_work_agents VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, selected.Agent, selected.Role, q.RunID)
-	} else if err == nil && (goal != q.Goal || task != q.Task || assigned != selected) {
+	} else if err == nil && (goal != q.Goal || task != q.Task || assigned.Role != selected.Role) {
 		return ErrInvalidResult
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return independentWorkAgent(ctx, tx, q, selected)
 }
 
 func recordRunWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, registry WorkAgentRegistry, selection WorkAgentSelection) error {
@@ -272,6 +288,12 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		if err := validateWorkAgent(ctx, tx, q, proposed); err != nil {
 			return err
 		}
+		if assigned, err := readRunWorkAssignment(ctx, tx, q); assigned != nil || err != nil {
+			if assigned != nil {
+				out = assigned.WorkAgent
+			}
+			return err
+		}
 		var goal GoalID
 		var task TaskID
 		err = tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &out.Agent, &out.Role)
@@ -310,7 +332,7 @@ func validateWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, prop
 	if w.Role != "" && w.Role != proposed.Role {
 		return ErrInvalidResult
 	}
-	if w.Agent != "" && w.Agent != proposed.Agent {
+	if w.Agent != "" && w.RoleSourceRun == "" && w.Agent != proposed.Agent {
 		return ErrInvalidResult
 	}
 	return nil
@@ -318,7 +340,7 @@ func validateWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, prop
 
 func independentWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, a WorkAgent) error {
 	var count int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_work_agents WHERE project=? AND goal=? AND task=? AND agent=? AND (role='reviewer') != (?='reviewer')`, q.Project, q.Goal, q.Task, a.Agent, a.Role).Scan(&count)
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT project,goal,task,agent,role FROM flow_work_agents UNION SELECT project,goal,task,agent,role FROM flow_run_agents) WHERE project=? AND goal=? AND task=? AND agent=? AND (role='reviewer') != (?='reviewer')`, q.Project, q.Goal, q.Task, a.Agent, a.Role).Scan(&count)
 	if err != nil {
 		return err
 	}

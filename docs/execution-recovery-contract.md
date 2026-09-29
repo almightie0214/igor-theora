@@ -59,7 +59,7 @@ Task의 current lifecycle은 `registered`, `running`, `completed`다. 내부 Gra
 
 Project·Goal·Task Start는 현재 command의 immutable target, Graph range와 membership을 한 번 승인한다. Project에는 current execution을 하나만 두며 새 command는 이전 current membership을 합치지 않고 교체한다. 같은 command replay는 원 receipt를 반환한다. 현재 실행 안에서는 dependency-ready Task를 진행할 수 있지만 execution 종료나 새 process epoch 뒤에는 scope history가 claim authority가 아니다.
 
-사용자가 다시 Start할 때 Flow source Run/result와 Studio AgentRun/workspace/checkpoint/operation identity를 묶은 typed continuation receipt를 검사한다. current identity가 모두 맞으면 accepted Node와 완료 operation을 재사용해 이어간다. receipt가 없거나 stale하면 current Graph에 fresh work를 설치하고 과거 Graph·Run·result·usage·effect는 history로 보존한다. `FreshEligible` 같은 boolean을 사용자 상태나 Start 허가로 사용하지 않는다.
+사용자가 다시 Start할 때 Flow의 current workflow/다음 work unit과 직접 연결된 Studio Session을 확인한다. Session/workspace를 이어갈 수 있으면 같은 workflow를 유지한다. provider 연결만 없는 경우 portable Session을 그대로 사용한다. Session head만 없고 보존 업무 공간이 유효하면 workflow·코드·누적 회계·완료 checkpoint를 유지한다. 새 admission에서 정확한 선행 시도의 불변 ledger 위치로 head를 복구하며, ledger도 없으면 현재 Task와 원 source/checkpoint·보존 코드로 문맥을 재구성하고 그 사유를 admission과 모델 입력에 기록한다. 조회나 기동은 이 복구를 수행하지 않는다. 복원 자료가 없으면 사유와 이전 완료 checkpoint 참조를 남기고 필요한 fresh 업무를 설치하며, 과거 Run·result·usage·effect는 history로 보존한다. 미정산 효과는 해당 자원 경계에서 처리한다. `FreshEligible` 같은 관측 boolean을 실행권으로 사용하지 않는다.
 
 Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.
 
@@ -151,7 +151,7 @@ restart·route 변경·new Run·recovery는 누적 소비나 미정산 효과를
 
 ### 3.4 command, 중단과 재평가
 
-Project·Goal·Task의 current execution과 중지는 Flow의 scoped execution control이 소유한다. stop은 durable hold와 현재 exact Run authority를 먼저 commit한 뒤 Bridge의 Run/epoch/token cancellation registry에 전달한다. start는 frozen preview membership으로 current scope를 교체하고 과거 hold를 새 실행 금지로 사용하지 않으며, stopped source/result와 typed continuation receipt가 일치할 때만 same-Run continuation을 연다.
+Project·Goal·Task의 current execution과 중지는 Flow의 scoped execution control이 소유한다. stop은 durable hold와 현재 exact 실행권을 먼저 commit한 뒤 Bridge의 cancellation registry에 전달한다. 종료가 확인된 writer의 dirty 보존만 좁은 snapshot 권한으로 수행하며 모델·Tool 재시작을 허가하지 않는다. Start는 frozen preview membership으로 current scope를 교체하고 workflow의 직접 Session source를 검증한다. 조회·기동·cache miss는 Start를 대신하지 않는다.
 
 cancel 전달, local process/descendant 종료, recovery readiness와 과거 effect/usage certainty는 별도 관측이다. stop receipt나 registry 부재만으로 local 종료를 확정하지 않는다. 반대로 remote effect/usage unknown만으로 확인된 local 종료를 영구 처리 중으로 표시하지 않는다. 일반 wake는 owner 재관측 신호이며 start/stop 권한을 만들거나 해제하지 않는다.
 

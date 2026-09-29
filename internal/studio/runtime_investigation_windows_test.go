@@ -18,7 +18,7 @@ func TestCodexUnclassifiedDispatchErrorNeedsInvestigation(t *testing.T) {
 	http := newTestCodexExecutor(s, fixtureCallObserver{
 		Validate: func(context.Context, CallOperation) error { return ErrConflict },
 		Settle: func(_ context.Context, _ CallOperation, evidence DispatchEvidence) error {
-			if evidence.OAuth == nil || !evidence.OAuth.NoDispatch {
+			if evidence.OAuth == nil || !evidence.Invocation.NoDispatch {
 				t.Error("failed local validation was sent")
 			}
 			settled++

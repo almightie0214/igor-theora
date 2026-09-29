@@ -219,6 +219,7 @@ func newCrossRunToolSourceFixture(t *testing.T) crossRunToolSourceFixture {
 
 	next := *command.Origin.NodeRun
 	next.RunID, next.ContinuationRun = "successor-node-run", next.RunID
+	next.SessionSourceRun = next.ContinuationRun
 	command.Origin.NodeRun = &next
 	current, err := s.AdmitWorkContinuation(t.Context(), command)
 	if err != nil {

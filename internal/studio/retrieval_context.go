@@ -52,20 +52,17 @@ func (s *Store) composeRetrievalPack(ctx context.Context, lane LaneRef, run Agen
 }
 
 func (s *Store) composeRetrievalPackObserved(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest, mappings []NativeCallMapping, private []CodexPrivateMaterial) (InvocationRequest, []RetrievalObservation, error) {
-	stripInvocationRetrieval(&request)
-	inputRaw, err := json.Marshal(request)
+	request = cloneInvocationRequest(request)
+	if err := s.prepareRetrievalHistory(ctx, run, &request); err != nil {
+		return request, nil, err
+	}
+	proofInput := cloneInvocationRequest(request)
+	stripInvocationRetrieval(&proofInput)
+	inputRaw, err := json.Marshal(proofInput)
 	if err != nil {
 		return request, nil, err
 	}
-	baseWire, err := EncodeCodexInvocation(request, mappings, private)
-	if err != nil {
-		return request, nil, nil
-	}
-	model, err := s.retrievalCatalogModel(ctx, request)
-	if err != nil {
-		return request, nil, nil
-	}
-	base, err := measureCodexCapacity(request, baseWire, model)
+	model, base, err := s.retrievalCapacity(ctx, request, mappings, private)
 	if err != nil {
 		return request, nil, nil
 	}
@@ -108,6 +105,19 @@ func (s *Store) composeRetrievalPackObserved(ctx context.Context, lane LaneRef, 
 		request = candidate
 	}
 	return request, selections, nil
+}
+
+func (s *Store) retrievalCapacity(ctx context.Context, request InvocationRequest, mappings []NativeCallMapping, private []CodexPrivateMaterial) (CatalogModel, ContextObservation, error) {
+	model, err := s.retrievalCatalogModel(ctx, request)
+	if err != nil {
+		return model, ContextObservation{}, err
+	}
+	wire, err := EncodeCodexInvocation(request, mappings, private)
+	if err != nil {
+		return model, ContextObservation{}, err
+	}
+	observation, err := measureCodexCapacity(request, wire, model)
+	return model, observation, err
 }
 
 func retrievalReachesPagingHighWater(model CatalogModel, measured ContextObservation) bool {
@@ -280,7 +290,7 @@ func validateInvocationRetrievalBinding(item InvocationContent, binding Invocati
 func reauthorizeInvocationRetrieval(ctx context.Context, tx *sql.Tx, project string, request InvocationRequest) error {
 	for _, binding := range request.Retrieval {
 		var revision, digest, projection []byte
-		err := tx.QueryRowContext(ctx, `SELECT s.revision,s.projection_digest,s.projection FROM studio_project_sources s JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage WHERE s.source_id=? AND s.project=? AND s.project_readable=1 AND h.source_id=s.source_id AND h.state='available'`, binding.Source, project).Scan(&revision, &digest, &projection)
+		err := tx.QueryRowContext(ctx, `SELECT s.revision,s.projection_digest,s.projection FROM studio_project_sources s JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage WHERE s.source_id=? AND s.project=? AND s.project_readable=1 AND h.state='available'`, binding.Source, project).Scan(&revision, &digest, &projection)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}

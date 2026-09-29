@@ -14,7 +14,6 @@ import (
 type InvocationTurn struct {
 	Content []InvocationContent
 	Output  *LoopOutput
-	Private []InvocationPrivateRef
 	Binding InvocationContextBinding
 	calls   []ToolCall
 }
@@ -35,13 +34,6 @@ func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run Age
 		return turn, err
 	}
 	turn.Binding = binding
-	private, err := codexContinuationMaterial(common, common.Request.Scope)
-	if err != nil {
-		return turn, err
-	}
-	for _, p := range private {
-		turn.Private = append(turn.Private, p.Ref)
-	}
 	if code, recorded, err := s.responseProcessingRecorded(ctx, run, dispatch); err != nil {
 		return turn, err
 	} else if recorded && code == string(ToolCodeMalformedBinding) {
@@ -61,7 +53,7 @@ func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run Age
 	return s.consumePlannedTurn(ctx, lane, run, dispatch, common.Request.ID, inspection, authority, turn)
 }
 
-func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (InvocationContextBinding, *OAuthDispatchEvidence, InvocationResult, error) {
+func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (InvocationContextBinding, *InvocationDispatchEvidence, InvocationResult, error) {
 	evidence, err := s.DispatchEvidence(ctx, lane, run, dispatch)
 	if err != nil {
 		return InvocationContextBinding{}, nil, InvocationResult{}, err
@@ -71,16 +63,16 @@ func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run Ag
 	} else if retried {
 		return InvocationContextBinding{}, nil, InvocationResult{}, errRecoveredSettledFailure
 	}
-	if evidence.OAuth == nil || evidence.OAuth.NoDispatch {
+	if evidence.Invocation == nil || evidence.Invocation.NoDispatch {
 		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
-	common := evidence.OAuth
-	var budgetRaw []byte
-	if err = s.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&budgetRaw); err != nil {
-		return InvocationContextBinding{}, nil, InvocationResult{}, err
-	}
+	common := evidence.Invocation
 	var budget BudgetSummary
-	if err = json.Unmarshal(budgetRaw, &budget); err != nil {
+	if err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var loadErr error
+		_, budget, loadErr = loadCallBudget(ctx, tx, run)
+		return loadErr
+	}); err != nil {
 		return InvocationContextBinding{}, nil, InvocationResult{}, err
 	}
 	if slices.Contains(budget.UnsettledEffects, dispatch) {
@@ -158,7 +150,7 @@ func (s *Store) consumeInvocationResponse(ctx context.Context, c LoopCommand, in
 	if err != nil {
 		return InvocationTurn{}, err
 	}
-	if evidence.OAuth == nil || !reflect.DeepEqual(evidence.OAuth.Request, input) {
+	if evidence.Invocation == nil || !reflect.DeepEqual(evidence.Invocation.Request, input) {
 		return InvocationTurn{}, ErrConflict
 	}
 	if err = s.validateInvocationResponseBinding(ctx, c.Lane, c.Run, evidence); err != nil {
@@ -171,7 +163,7 @@ func (s *Store) validateInvocationResponseBinding(ctx context.Context, lane Lane
 	if err := s.validateInvocationContextBinding(ctx, lane, run, evidence.Binding); err == nil {
 		return nil
 	}
-	if evidence.OAuth == nil {
+	if evidence.Invocation == nil {
 		return ErrConflict
 	}
 	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
@@ -186,7 +178,7 @@ func (s *Store) validateInvocationResponseBinding(ctx context.Context, lane Lane
 		if err != nil || head.Previous != evidence.Binding.View || head.PagingGeneration != evidence.Binding.PagingGeneration {
 			return ErrConflict
 		}
-		return validateResponseActiveWorkSuccessorTx(ctx, tx, run, head.ID, evidence.OAuth.Result.Content)
+		return validateResponseActiveWorkSuccessorTx(ctx, tx, run, head.ID, evidence.Invocation.Result.Content)
 	})
 }
 

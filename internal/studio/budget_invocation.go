@@ -113,7 +113,7 @@ func (s BudgetSummary) InvocationMeterTotal(dimension string) InvocationMeterTot
 // cancellation nor a local encoded-byte estimate establishes such a bound.
 // This does not activate a route or replace catalog/credential admission.
 func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
-	if r.Scope.Provider != "openai" || !codexProtocol(r.Scope.Protocol) {
+	if !validInvocationScope(r.Scope) {
 		return "usage_unsettled"
 	}
 	if r.Budget.MonetaryCap != nil || s.Limits.CostMicros != nil {

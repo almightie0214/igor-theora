@@ -28,23 +28,7 @@ type codexCallComposer struct {
 func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationRequest) error {
 	p.replay = nil
 	if p.recovering {
-		replay, found, err := p.replayRequest(ctx, input)
-		if err != nil {
-			return err
-		}
-		if found {
-			p.replay = &replay
-			return nil
-		}
-		head, err := p.agent.store.ContextHead(ctx, p.command.Lane, p.command.Run)
-		if err != nil {
-			return err
-		}
-		p.view = head
-		if _, err := p.restorePreparedInvocation(ctx, input, head); err != nil {
-			return err
-		}
-		if err := p.restoreBoundBriefing(ctx, input, head); err != nil {
+		if restored, err := p.recoverCall(ctx, input); restored || err != nil {
 			return err
 		}
 	}
@@ -69,6 +53,33 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	return p.prepareNewCall(ctx, input, briefingAdded || projectionChanged || historyChanged)
 }
 
+func (p *codexCallComposer) recoverCall(ctx context.Context, input *InvocationRequest) (bool, error) {
+	replay, found, err := p.replayRequest(ctx, input)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		p.replay = &replay
+		return true, nil
+	}
+	head, err := p.agent.store.ContextHead(ctx, p.command.Lane, p.command.Run)
+	if err != nil {
+		return false, err
+	}
+	p.view = head
+	restored, err := p.restorePreparedInvocation(ctx, input, head)
+	if err != nil || !restored {
+		p.recovering = false
+		return false, err
+	}
+	var raw []byte
+	err = p.agent.store.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? AND invocation=? ORDER BY attempt DESC LIMIT 1`, p.command.Run, input.ID).Scan(&raw)
+	if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal(raw, &p.selected)
+}
+
 func (p *codexCallComposer) applyActiveProjection(ctx context.Context, input *InvocationRequest) (bool, error) {
 	projected, observation, err := p.agent.store.projectActiveContext(ctx, p.command.Lane, p.command.Run, *input)
 	if err != nil {
@@ -81,6 +92,9 @@ func (p *codexCallComposer) applyActiveProjection(ctx context.Context, input *In
 }
 
 func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *InvocationRequest) error {
+	if len(unresolvedInvocationGroups(input.Content)) != 0 {
+		return nil
+	}
 	head, err := p.agent.store.ContextHead(ctx, p.command.Lane, p.command.Run)
 	if err != nil {
 		return err
@@ -95,7 +109,7 @@ func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *Invocati
 	if err != nil {
 		return err
 	}
-	replaceContextTrail(input, head.ActiveWork, manifestReviewerHandoff(manifest))
+	appendContextTrail(input, head.ActiveWork, manifestReviewerHandoff(manifest))
 	p.view = head
 	return nil
 }
@@ -104,24 +118,8 @@ func (p *codexCallComposer) restorePreparedInvocation(ctx context.Context, input
 	if head.Invocation == nil || head.Invocation.ID != input.ID {
 		return false, nil
 	}
-	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
-	if err != nil {
-		return false, err
-	}
-	briefing := false
-	for _, item := range head.Invocation.Content {
-		if item.Role != "user" || item.Kind != "text" || item.ID != OwnerBriefingContentID {
-			continue
-		}
-		if _, err := ownerBriefingContext(json.RawMessage(item.Text), manifest); err == nil {
-			briefing = true
-			break
-		}
-	}
 	*input = cloneInvocationRequest(*head.Invocation)
-	if briefing {
-		p.briefingSkip = input.ID
-	}
+	p.briefingSkip = input.ID
 	return true, nil
 }
 
@@ -135,38 +133,13 @@ func cloneInvocationRequest(input InvocationRequest) InvocationRequest {
 	return input
 }
 
-func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *InvocationRequest, head ContextView) error {
-	if p.briefingApplied || head.Invocation == nil {
-		return nil
-	}
-	for _, item := range head.Invocation.Content {
-		if item.ID != OwnerBriefingContentID {
-			continue
-		}
-		manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
-		if err != nil {
-			return err
-		}
-		if _, err = ownerBriefingContext(json.RawMessage(item.Text), manifest); err != nil {
-			return err
-		}
-		message := ContextMessage{Role: item.Role, Content: item.Text}
-		replaceOwnerBriefing(input, &message)
-		p.briefingSkip = input.ID
-		return nil
-	}
-	return nil
-}
-
 func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *InvocationRequest) (bool, error) {
 	if p.briefingApplied || input.ID == p.briefingSkip {
 		return false, nil
 	}
 	if len(p.command.Briefing) == 0 {
-		changed := slices.ContainsFunc(input.Content, func(item InvocationContent) bool { return item.ID == OwnerBriefingContentID })
-		replaceOwnerBriefing(input, nil)
 		p.briefingApplied = true
-		return changed, nil
+		return false, nil
 	}
 	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
 	if err != nil {
@@ -176,9 +149,13 @@ func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *Inv
 	if err != nil {
 		return false, err
 	}
-	replaceOwnerBriefing(input, &message)
+	if len(unresolvedInvocationGroups(input.Content)) != 0 {
+		return false, nil
+	}
+	before := len(input.Content)
+	appendOwnerBriefing(input, &message)
 	p.briefingApplied = true
-	return true, nil
+	return len(input.Content) != before, nil
 }
 
 var errCallContextHeadChanged = errors.New("call context head changed during preparation")
@@ -206,7 +183,7 @@ func (p *codexCallComposer) bindLatestCallContext(ctx context.Context, selected 
 func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationRequest) (string, error) {
 	if p.replay != nil {
 		out := *p.replay
-		if out.OAuth.NoDispatch {
+		if out.Invocation.NoDispatch {
 			return out.Dispatch, errRecoveredNoDispatch
 		}
 		if retry, err := p.agent.store.retriedModelCall(ctx, p.command.Run, out.Dispatch); err != nil {
@@ -214,8 +191,8 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 		} else if retry {
 			return out.Dispatch, errRecoveredSettledFailure
 		}
-		p.mappings = append(p.mappings, out.OAuth.Mappings...)
-		if out.OAuth.Result.Terminal.Effect != "ended" {
+		p.mappings = append(p.mappings, out.Invocation.Mappings...)
+		if out.Invocation.Result.Terminal.Effect != "ended" {
 			_, err := p.agent.store.confirmedCall(ctx, p.command.Run, out.Dispatch)
 			if errors.Is(err, sql.ErrNoRows) {
 				return out.Dispatch, ErrRunWaiting
@@ -234,12 +211,12 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 	}
 	out, err := p.http.Dispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Claim: c.Claim, Selection: p.selected.ID, Prepared: account, Request: input, Mappings: p.mappings, ContextView: p.view.ID})
 	if out.OAuth != nil {
-		p.mappings = append(p.mappings, out.OAuth.Mappings...)
+		p.mappings = append(p.mappings, out.Invocation.Mappings...)
 	}
 	if quotaReselectionRequired(out, err) {
 		return out.Dispatch, errRecoveredNoDispatch
 	}
-	if p.recovering && out.OAuth != nil && out.OAuth.NoDispatch && err != nil {
+	if p.recovering && out.OAuth != nil && out.Invocation.NoDispatch && err != nil {
 		return out.Dispatch, errRecoveredNoDispatch
 	}
 	return out.Dispatch, err
@@ -247,7 +224,7 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 
 func quotaReselectionRequired(out DispatchEvidence, err error) bool {
 	reasons := selectionFailureReasons(err)
-	return out.OAuth != nil && out.OAuth.NoDispatch && (slices.Contains(reasons, "quota_unavailable") || slices.Contains(reasons, "quota_observation_required") || slices.Contains(reasons, "quota_reset_required"))
+	return out.OAuth != nil && out.Invocation.NoDispatch && (slices.Contains(reasons, "quota_unavailable") || slices.Contains(reasons, "quota_observation_required") || slices.Contains(reasons, "quota_reset_required"))
 }
 
 // This internal runtime boundary rebinds only an already protected transcript.
@@ -287,7 +264,7 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 	return next, err
 }
 
-func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, projection ContextObservation, binding GrantBinding, next *ContextView) error {
+func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire EncodedInvocation, projection ContextObservation, binding GrantBinding, next *ContextView) error {
 	var parked string
 	err := s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkContextLoopFence(ctx, tx, c.Run); err != nil {

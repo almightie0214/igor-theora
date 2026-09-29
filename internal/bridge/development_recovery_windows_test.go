@@ -84,10 +84,10 @@ func TestDevelopmentLostPublishResponseReconcilesAfterReopen(t *testing.T) {
 	q := admission.Intent.Request
 	command := flow.AdmitIntegrationCommand{Request: q, CommandID: "lost-publish", Candidate: admission.Intent.Candidate}
 	var err error
-	if _, err = PublishAdmittedIntegration(ctx, &admission, repo, target); err != nil {
+	if _, err = PublishAdmittedIntegration(ctx, &admission, repo, target, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = PublishAdmittedIntegration(ctx, &admission, repo, target); err == nil {
+	if _, err = PublishAdmittedIntegration(ctx, &admission, repo, target, func(context.Context) error { return nil }); err == nil {
 		t.Fatal("blind replay")
 	}
 	replay, err := rt.root.flow.AdmitIntegration(ctx, command)

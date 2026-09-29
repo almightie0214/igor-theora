@@ -33,6 +33,11 @@ OS service manager
 
 ## 핵심 흐름
 
+Task의 한 번의 전체 수행을 workflow Run으로 묶는다. Flow의 내부 작업은 실행 전에 등록하며,
+완료 checkpoint는 같은 Run에 남는다. Studio Session은 대화의 정본으로서 구현·수정에서
+이어지고 독립 리뷰마다 분리된다. NodeRun은 각 내부 작업의 claim·실행 시도 근거다.
+상세 계약은 [업무 배정과 Session](docs/work-session.md)을 따른다.
+
 ```text
 Bridge Design Room
 → Brainstorm / Grill / Synthesize

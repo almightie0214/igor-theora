@@ -99,7 +99,7 @@ func interruptedWireFixture(t *testing.T, s *Store, c LoopCommand) (*CodexExecut
 		if wire.calls != 1 {
 			return nil
 		}
-		for _, item := range d.OAuth.Result.Content {
+		for _, item := range d.Invocation.Result.Content {
 			if item.Call == nil {
 				continue
 			}

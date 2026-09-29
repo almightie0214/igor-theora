@@ -23,7 +23,7 @@ func rejectRepeatedContext(ctx context.Context, tx *sql.Tx, run AgentRunID, dige
 		if err := json.Unmarshal(raw, &evidence); err != nil {
 			return err
 		}
-		if evidence.RequestDigest == digest && evidence.OAuth != nil && evidence.OAuth.NoDispatch && (evidence.Context.EnvelopeBytes > MaxCodexWireBytes || evidence.Context.EstimatedInputTokens > evidence.Context.ContextTokens-evidence.Context.ReserveTokens) {
+		if evidence.RequestDigest == digest && evidence.OAuth != nil && evidence.Invocation.NoDispatch && (evidence.Context.EnvelopeBytes > MaxCodexWireBytes || evidence.Context.EstimatedInputTokens > evidence.Context.ContextTokens-evidence.Context.ReserveTokens) {
 			return ErrContextCapacity
 		}
 	}

@@ -73,13 +73,13 @@ func repairResponseEffect(raw, digest []byte, m RunManifest, id string) (string,
 	if out.Dispatch != id || out.Operation.Binding.Project != m.Admission.Lane.Room.Project || out.Operation.Binding.AgentRun != string(m.ID) {
 		return "", ErrConflict
 	}
-	if out.OAuth == nil {
+	if out.Invocation == nil {
 		return "unknown", nil
 	}
-	if out.OAuth.NoDispatch {
+	if out.Invocation.NoDispatch {
 		return "not_dispatched", nil
 	}
-	if out.OAuth.Result.Terminal.Effect == "ended" {
+	if out.Invocation.Result.Terminal.Effect == "ended" {
 		return "ended", nil
 	}
 	return "unknown", nil

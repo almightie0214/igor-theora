@@ -20,10 +20,8 @@ type ReconcileIntegrationCommand struct {
 	Intent               IntegrationRefIntent
 }
 
-// ReconcileIntegration observes a pinned target without mutation or replay. A
-// non-exact/unavailable ref leaves the original effect unknown: callers must park
-// and quarantine its resource until Flow settles it. Confirmation is observation
-// evidence only, never Task completion or permission to remove a crash fence.
+// ReconcileIntegration classifies the exact pinned ref without mutation. An old
+// head or conflict is observation, never NotStarted or fresh write authority.
 func ReconcileIntegration(ctx context.Context, c ReconcileIntegrationCommand) (IntegrationPublishEvidence, error) {
 	i := c.Intent
 	out := IntegrationPublishEvidence{Intent: i.Identity, Reservation: i.Reservation, Origin: i.Origin, IntegrationGitTarget: c.IntegrationGitTarget, ExpectedHead: i.Head, Commit: i.Commit, Tree: i.Tree, Outcome: "parked", EffectState: "unknown"}
@@ -33,17 +31,21 @@ func ReconcileIntegration(ctx context.Context, c ReconcileIntegrationCommand) (I
 	}
 	head, err := observeIntegrationRef(ctx, c.IntegrationGitTarget)
 	out.ObservedHead = head
-	if err == nil && head != i.Commit {
-		err = errors.New("integration target is not exact M; prior effect remains unknown")
-	}
-	if err == nil {
+	if err == nil && head == i.Commit {
 		err = confirmIntegrationTree(ctx, c)
 	}
 	if err != nil {
 		out.Diagnostic = err.Error()
 		return out, err
 	}
-	out.Outcome, out.EffectState, out.RefConfirmed = "ref_confirmed", "confirmed", true
+	switch head {
+	case i.Commit:
+		out.Outcome, out.EffectState, out.RefConfirmed = "ref_confirmed", "confirmed", true
+	case i.Head:
+		out.Outcome = "expected_head"
+	default:
+		out.Outcome = "ref_conflict"
+	}
 	return out, nil
 }
 

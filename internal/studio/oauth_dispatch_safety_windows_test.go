@@ -69,7 +69,7 @@ func TestOAuthIntentCrashKeepsOriginalGrant(t *testing.T) {
 		t.Fatal("intent released hold")
 	}
 	saved, err := s.DispatchEvidence(ctx, c.Lane, c.Run, out.Dispatch)
-	if err != nil || saved.OAuth.NoDispatch || saved.OAuth.Result.Terminal.Effect != "" {
+	if err != nil || saved.Invocation.NoDispatch || saved.Invocation.Result.Terminal.Effect != "" {
 		t.Fatal("intent lost uncertainty", err)
 	}
 }

@@ -132,7 +132,7 @@ func TestLegacyRunLogSnapshotKeepsValidatedCallsNameOnly(t *testing.T) {
 	request := invocationFixture()
 	valid := InvocationToolCall{ID: "valid", Invocation: request.ID, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"` + secret + `"}`)}
 	invalid := InvocationToolCall{ID: "invalid", Invocation: request.ID, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x","private":"sentinel"}`)}
-	evidence := DispatchEvidence{Dispatch: "dispatch", OAuth: &OAuthDispatchEvidence{Request: request, Events: []InvocationEvent{
+	evidence := DispatchEvidence{Dispatch: "dispatch", Invocation: &InvocationDispatchEvidence{Request: request, Events: []InvocationEvent{
 		{ID: "valid-event", Invocation: request.ID, Sequence: 1, Kind: "content", Content: &InvocationContent{ID: "valid-item", Kind: "tool_call", Call: &valid}},
 		{ID: "invalid-event", Invocation: request.ID, Sequence: 2, Kind: "content", Content: &InvocationContent{ID: "invalid-item", Kind: "tool_call", Call: &invalid}},
 	}}}

@@ -67,7 +67,7 @@ func (r Root) PendingExecutionOperations(ctx context.Context, project ProjectKey
 // workspace receipt is consumed; completed historical operations stay hidden.
 const pendingExecutionOperationsQuery = `SELECT o.run_id,o.operation_id,o.effect_key,o.state
  FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
- WHERE o.project=? AND (o.operation_id LIKE 'process-%' OR o.operation_id LIKE 'file-%' OR o.operation_id IN ('workspace','prepare','gate','seal-submission','finalize'))
+ WHERE o.project=? AND (o.operation_id LIKE 'process-%' OR o.operation_id LIKE 'file-%' OR o.operation_id LIKE 'snapshot-%' OR o.operation_id IN ('workspace','prepare','gate','seal-submission','finalize','handoff-snapshot'))
  AND (o.state!='settled' OR (r.state='suspended'
  AND EXISTS(SELECT 1 FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision
  WHERE n.project=r.project AND n.graph_id=r.graph_id AND n.id=r.node_id AND n.state='parked')
@@ -128,7 +128,7 @@ func executionOperationConfirmationDigest(c ConfirmExecutionOperationCommand) [3
 }
 
 func recoverableExecutionOperationID(id string) bool {
-	return nativeExecutionOperationID(id) || id == "workspace" || id == "prepare" || id == "gate" || id == "seal-submission" || id == "finalize"
+	return nativeExecutionOperationID(id) || id == "workspace" || id == "prepare" || id == "gate" || id == "seal-submission" || id == "finalize" || id == "handoff-snapshot"
 }
 
 func nativeExecutionOperationID(id string) bool {

@@ -12,6 +12,16 @@ func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i Integrati
 	out := IntegrationConfirmationReceipt{Evidence: e, Task: q.Task}
 	payload := canonicalJSON(e)
 	c := SettleCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: i.Identity, Class: "success", Outcome: string(DevelopmentRefConfirmed), EffectState: "settled", Outputs: []ArtifactOutput{{Port: "publication", Type: "flow.development.publication_result", Payload: payload, Digest: sha256.Sum256(payload)}}}
+	c.Completion = &CompletionEvidence{Commit: i.Candidate.Binding.Commit, Tree: i.Candidate.Binding.Tree, Evidence: []string{"integration:" + i.Identity}}
+	if err := persistWorkUnitCompletion(ctx, tx, c, q); err != nil {
+		return out, err
+	}
+	// Project the separately accepted owner result without rewriting the Run's
+	// immutable terminal evidence. Outstanding operations remain independently
+	// visible to current queries and keep their original protection.
+	if err := persistCurrentResult(ctx, tx, c); err != nil {
+		return out, err
+	}
 	artifacts := SettleReceipt{Artifacts: make(map[string]ArtifactBinding)}
 	if err := persistArtifacts(ctx, tx, c, &artifacts); err != nil {
 		return out, err
@@ -98,12 +108,15 @@ func loadConfirmedOutputs(ctx context.Context, tx *sql.Tx, project ProjectKey, r
 	if err != nil || ownerConfirmed {
 		return ownerConfirmed, err
 	}
-	var confirmed bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_integration_intents i JOIN flow_integration_settlements s ON s.intent=i.identity WHERE i.project=? AND i.run_id=? AND s.outcome='ref_confirmed')`, project, run).Scan(&confirmed)
-	if err != nil || !confirmed {
+	var outcome string
+	err = tx.QueryRowContext(ctx, `SELECT s.outcome FROM flow_integration_intents i JOIN flow_integration_settlements s ON s.intent=i.identity WHERE i.project=? AND i.run_id=? AND s.outcome IN ('ref_confirmed','head_changed')`, project, run).Scan(&outcome)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
 		return false, err
 	}
-	n.Outcome = string(DevelopmentRefConfirmed)
+	n.Outcome = outcome
 	n.Outputs, err = readRunArtifacts(ctx, tx, project, run)
 	return true, err
 }

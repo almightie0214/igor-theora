@@ -42,7 +42,13 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 	c.Checkpoint = checkpoint
 	c.RemainingWork = "resume admitted work after reconciliation or correction"
 	if r.Budget != nil {
-		raw, err := json.Marshal(r.Budget)
+		raw, err := json.Marshal(struct {
+			Reference, Identity, ApprovalReference string
+			CheckpointRun                          studio.AgentRunID
+			InputTokens, OutputTokens              uint64
+			ReasoningTokens, CostMicros            *uint64
+			Unsettled                              bool
+		}{"studio-run:" + string(r.Run) + "/budget", r.Budget.Identity, r.Budget.ApprovalReference, r.Budget.CheckpointRun, r.Budget.InputTokens, r.Budget.OutputTokens, r.Budget.ReasoningTokens, r.Budget.CostMicros, unsettledAgentResult(r)})
 		if err != nil {
 			return c, err
 		}

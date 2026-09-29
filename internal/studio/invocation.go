@@ -109,6 +109,7 @@ type InvocationBudget struct {
 }
 
 type InvocationRequest struct {
+	Session            string                       `json:"session,omitempty"`
 	ID                 string                       `json:"id"`
 	Scope              InvocationScope              `json:"scope"`
 	RouteRevision      string                       `json:"route_revision"`

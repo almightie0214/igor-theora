@@ -19,9 +19,9 @@ type FailureDisposition struct {
 
 func ClassifyDispatchFailure(e DispatchEvidence) FailureDisposition {
 	if quotaDispatch(e) {
-		return FailureDisposition{Class: RateLimited, Scope: "group", Action: "wait", ReconciliationRequired: e.OAuth == nil || !e.OAuth.NoDispatch && e.OAuth.Result.Terminal.Effect != "ended"}
+		return FailureDisposition{Class: RateLimited, Scope: "group", Action: "wait", ReconciliationRequired: e.Invocation == nil || !e.Invocation.NoDispatch && e.Invocation.Result.Terminal.Effect != "ended"}
 	}
-	if e.OAuth != nil && (e.OAuth.NoDispatch || e.OAuth.Result.Terminal.Effect == "ended") {
+	if e.Invocation != nil && (e.Invocation.NoDispatch || e.Invocation.Result.Terminal.Effect == "ended") {
 		return FailureDisposition{}
 	}
 	return FailureDisposition{Class: EffectUnknown, Scope: "invocation", Action: "reconcile", ReconciliationRequired: true}

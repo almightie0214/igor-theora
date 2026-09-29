@@ -93,7 +93,7 @@ func confirmationTarget(ctx context.Context, tx *sql.Tx, c CallConfirmation) (ou
 	if err = json.Unmarshal(raw, &out); err != nil {
 		return
 	}
-	if out.OAuth == nil || out.RequestDigest != c.RequestDigest {
+	if out.Invocation == nil || out.RequestDigest != c.RequestDigest {
 		return out, ErrConflict
 	}
 	return
@@ -112,8 +112,8 @@ func projectCallConfirmation(ctx context.Context, tx *sql.Tx, c CallConfirmation
 			return err
 		}
 	} else {
-		r := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope, Usage: out.OAuth.Result.Usage}
-		if out.OAuth.Request.OutputContract == "token_assessment" {
+		r := InvocationMeterReceipt{Invocation: out.Invocation.Request.ID, Scope: out.Invocation.Request.Scope, Usage: out.Invocation.Result.Usage}
+		if out.Invocation.Request.OutputContract == "token_assessment" {
 			r.Purpose = "token_supervision"
 		}
 		found := slices.ContainsFunc(b.InvocationMeters, func(m InvocationMeterReceipt) bool { return m.Invocation == r.Invocation })
@@ -185,7 +185,7 @@ func validateCallConfirmation(c CallConfirmation) error {
 // A late transport result is another observed fact, not permission to overwrite
 // already verified no-send/termination evidence or charge a proven unsent call.
 func validateOriginalCallFacts(ctx context.Context, tx *sql.Tx, out DispatchEvidence) error {
-	if out.OAuth == nil {
+	if out.Invocation == nil {
 		return nil
 	}
 	records, err := callRecords(ctx, tx, out.Dispatch)
@@ -196,7 +196,7 @@ func validateOriginalCallFacts(ctx context.Context, tx *sql.Tx, out DispatchEvid
 	for _, record := range records {
 		switch record.Effect {
 		case "not_dispatched":
-			if err := validateUnsentUsage(out.OAuth.Result.Usage); err != nil {
+			if err := validateUnsentUsage(out.Invocation.Result.Usage); err != nil {
 				return err
 			}
 			if out.Status > 0 || original == "terminated" {

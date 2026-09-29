@@ -188,7 +188,7 @@ func assertTokenSubmissionContinuation(t *testing.T, s *Store, c CodexDispatchCo
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(evidence.OAuth.Request)
+	raw, _ := json.Marshal(evidence.Invocation.Request)
 	if !strings.Contains(string(raw), "remaining verification") {
 		t.Fatal("unfinished-work plan absent from next worker request")
 	}

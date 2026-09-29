@@ -102,18 +102,15 @@ type StartExecutionCommand struct {
 	ExpectedGraphs         []ScopeGraphRevision
 	PreviewDigest          [32]byte
 	Reason                 string
-	CurrentCrew            *CrewConfigurationStop         `json:"-"`
-	ContinuationReceipts   map[string]ContinuationReceipt `json:"-"`
+	CurrentCrew            *CrewConfigurationStop             `json:"-"`
+	SessionRecovery        map[string]SessionRecoveryEvidence `json:"-"`
 }
 
-// ContinuationReceipt binds Bridge's current Studio observation to the exact
-// Flow source Run selected by Start. It is evidence, never standing authority.
-type ContinuationReceipt struct {
-	Run              string
-	AgentRun         string
-	ManifestDigest   [32]byte
-	Workspace        string
-	CheckpointDigest [32]byte
+// SessionRecoveryEvidence is a current Studio availability observation, not a
+// second continuation identity contract or permission receipt.
+type SessionRecoveryEvidence struct {
+	WorkflowRun string
+	Session     string
 }
 
 type ExecutionStartSource struct {

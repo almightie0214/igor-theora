@@ -224,7 +224,7 @@ func installLearningWire(t *testing.T, rt *bridgeRuntime) *learningWireCapture {
 			return
 		}
 		if !done {
-			arguments, _ := json.Marshal(map[string]string{"path": "nested/parents/" + r.Header.Get("Session_ID") + ".txt", "content": "implemented\n"})
+			arguments, _ := json.Marshal(map[string]string{"path": "nested/parents/" + r.Header.Get("session-id") + ".txt", "content": "implemented\n"})
 			fmt.Fprint(w, developmentStream("", "workspace_write", string(arguments)))
 			return
 		}

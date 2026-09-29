@@ -1,6 +1,6 @@
 package flow
 
-func executionTargetAction(target ExecutionTarget, projectActive bool, members []ScopeTaskRef, lifecycles map[ScopeTaskRef]TaskLifecycle, runs []ExecutionTargetRun, continuations map[string]ContinuationReceipt) (action, reason string, through bool) {
+func executionTargetAction(target ExecutionTarget, projectActive bool, members []ScopeTaskRef, lifecycles map[ScopeTaskRef]TaskLifecycle, runs []ExecutionTargetRun) (action, reason string, through bool) {
 	refs := executionTargetRefs(target, lifecycles)
 	incomplete := incompleteExecutionRefs(refs, lifecycles)
 	if len(refs) == 0 {
@@ -19,10 +19,10 @@ func executionTargetAction(target ExecutionTarget, projectActive bool, members [
 	if projectActive {
 		return "none", "project_execution_active", false
 	}
-	attempted, resumable := executionHistory(incomplete, runs, continuations)
+	attempted, resumable := executionHistory(incomplete, runs)
 	through = target.Kind == TargetTask
 	if resumable {
-		return "continue", "continuation_ready", through
+		return "continue", "current_execution_available", through
 	}
 	if attempted {
 		return "fresh_start", "fresh_start", through
@@ -78,7 +78,7 @@ func targetHasLifecycle(refs []ScopeTaskRef, lifecycles map[ScopeTaskRef]TaskLif
 	return false
 }
 
-func executionHistory(refs []ScopeTaskRef, runs []ExecutionTargetRun, continuations map[string]ContinuationReceipt) (attempted, resumable bool) {
+func executionHistory(refs []ScopeTaskRef, runs []ExecutionTargetRun) (attempted, resumable bool) {
 	set := make(map[ScopeTaskRef]bool, len(refs))
 	for _, ref := range refs {
 		set[ref] = true
@@ -87,9 +87,8 @@ func executionHistory(refs []ScopeTaskRef, runs []ExecutionTargetRun, continuati
 		if !set[run.Ref] {
 			continue
 		}
-		attempted = true
-		candidate := executionStartCandidate{Source: ExecutionStartSource{Run: run.Run}, Result: SettleCommand{AgentRun: run.AgentRun, ManifestDigest: run.ManifestDigest}, CheckpointDigest: run.CheckpointDigest}
-		if run.EffectState == "settled" && (run.Reason == "cancelled" || RuntimeContinuationReason(run.Reason)) && validContinuationReceipt(continuations[run.Run], candidate) {
+		attempted = run.Run != "" || attempted
+		if run.Run != "" {
 			resumable = true
 		}
 	}

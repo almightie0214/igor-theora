@@ -1,15 +1,36 @@
 # 업무 배정과 Studio 세션 승계
 
+Task의 한 번의 전체 수행은 Flow workflow Run이다. 기존 execution graph의 내부 작업·
+입력·후보 검증을 재사용하며, 별도 Run 상태 기계를 복제하지 않는다. NodeRun은 작업 시도와
+claim/effect evidence이고 Session identity가 아니다. Flow가 work unit을 실행 전에 등록하고,
+수락 transaction에서 완료 checkpoint를 한 번 확정한다. 하위 단위 완료와 부모 완료,
+리뷰 수행 완료·findings 해결·review pass·Task 성공은 서로 다른 사실이다.
+
+Studio Session은 `(project, workflow Run, purpose)`에 연결한다. 구현·일반 수정은 같은
+Session, 새 후보 독립 리뷰는 새 Session이다. 같은 리뷰의 중단/재개는 기존 Session을
+이어간다. Session ledger는 기존 immutable Context View와 source attempt를 참조하며
+transcript를 별도 정본으로 복제하지 않는다. Session head/generation과 완료 checkpoint는
+서로 다른 저장 경계다. 원 checkpoint의 Session/ledger revision은 paging 후에도 유지된다.
+
+완료 시 파일 변경이 있으면 Studio가 Run private checkpoint ref에 Git 객체를 먼저 보존하고
+Flow에 commit/tree·Session/ledger 근거를 전달한다. clean 검증·리뷰는 같은 코드 commit을
+참조한다. private checkpoint는 작업 branch의 HEAD/index를 바꾸지 않으며 최종 산출물의
+commit 계보에 게시하지 않는다. 중단 중 파일 보존은 recovery snapshot이며 완료로 세지 않는다.
+
 실행·복구에서 보존할 원본과 현재 권한의 구분은 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
 아래 WorkRequirement/WorkSession은 실행 briefing이 재사용하는 현재 owner 경계이며 별도 준비·checkpoint
-정본을 만들지 않는다. 현재 `/api/execution/query`와 정식 Agent invocation context는 이 원본의 bounded reference/digest와 owner별 관측 시각만 조합하며 실행권을 발급하지 않는다. Agent 전달은 exact Lane/AgentRun/NodeRun fence와 evidence-not-instructions 분류를 요구한다. #350의 산출물 확정 인계는 원 workspace 내용·Git identity와 공백 없는 보호를
+정본을 만들지 않는다. 상세 UI의 `/api/execution/query`는 owner 관측을 조합한다. 모델은
+Session의 실제 전달 이력을 사용하며 필요한 새 업무 정보만 추가한다. 어느 projection도
+실행권을 발급하지 않는다. Agent 전달은 현재 실행 fence와 evidence-not-instructions 분류를 요구한다. #350의 산출물 확정 인계는 원 workspace 내용·Git identity와 공백 없는 보호를
 추가 검증하고, #352는 기존 prerequisite 연속성을 보존해 workflow 지휘만 전환한다. 이 연결 문서의
 추가는 해당 후속 구현이나 검증 완료를 의미하지 않는다.
 
 Flow는 `PlanProjectWorkAgents`에서 current Crew revision·digest와 적격 프로필을 읽고,
 결정론적 기본값 또는 적격 집합 안의 advisory 결과로 Agent를 선택한다. `ClaimProjectWork`는
-같은 work/Crew snapshot을 재검증해 선택과 claim을 원자적으로 기록한다. 기존 배정과 원 작성자
-연속성은 다시 선택하지 않으며 Reviewer/구현자의 동일 Task identity 재사용은 거부한다.
+같은 work/Crew snapshot을 재검증해 선택과 claim을 원자적으로 기록한다. 실행 중인 시도의
+배정은 고정한다. 새 시도에서는 기존 Agent가 적격이면 우선 사용하고, 아니면 같은 업무
+Role/output을 충족하는 현재 후보를 선택한다. 원 작성자와 실제 실행별 배정은 provenance와
+독립 리뷰 배제 근거로 보존한다.
 
 Flow가 발급한 `FreshRecovery`는 원본부터 현재 source까지의 Node·Run 목록과 복구 결정을 묶는다.
 목록은 평평한 `Sources`이며 중간 fresh 실행이 manifest 이전에 실패해도 원 account와 그
@@ -47,11 +68,11 @@ filesystem/process Tool을 노출하지 않는다. Project stage 구성은 직�
 모델 직원이 필요 없다. Gate는 모델 admission 없이 실제 실행 시 process principal과
 현재 위임·권한을 검사한다.
 
-same-Run은 현재 Flow claim 인증 뒤 Studio.NodeRunManifest와 원 Crew bytes/digest를
+같은 NodeRun 시도는 현재 Flow claim 인증 뒤 Studio.NodeRunManifest와 원 Crew bytes/digest를
 먼저 복원한다. 원 직원의 현재 삭제·Role 변경이나 잘못된 새 binding은 원 admission을
 바꾸지 않는다. 현재 claim epoch/token은 실행권이며 원 manifest·Lane·workspace·budget에
-덮어쓰지 않는다. 새 Run continuation도 Flow lineage와 Studio.WorkSession의 원 snapshot을
-우선한다. 실제 admission 부재인 `sql.ErrNoRows`만 신규 준비로 이어질 수 있으며 retained
+덮어쓰지 않는다. 새 시도는 현재 Flow 배정과 Crew 설정으로 실행하며 Flow가 연결한 portable
+Session을 유지한다. 실제 admission 부재인 `sql.ErrNoRows`만 신규 준비로 이어질 수 있으며 retained
 manifest의 decode·identity·Lane·Crew 손상은 충돌로 거절한다. Crew의 retained revision
 조회 실패도 admission 부재로 취급하지 않는다.
 
@@ -60,9 +81,9 @@ prerequisite/conflict **신규 적용**은 원 manifest/Crew로 작성자 identi
 exact command receipt replay에는 현재 직원 재선택을 요구하지 않는다. Tool 임시 grant의
 철회·만료와 process 권한은 기존 Studio/Crew 실제 사용 경계에서 계속 검사한다.
 
-Studio.WorkSession은 Flow가 제공한 원 업무·이전 Run/수정 lineage로 exact manifest와
-정산 근거를 읽는다. admission되지 않은 replacement는 건너뛰되 실행 중·unknown effect는
-건너뛰지 않는다. Studio.WorkSessionWorkspace는 이전 실제 allocation과 Git 등록을 검증한다.
+Studio.WorkSession은 Flow가 지정한 `SessionSourceRun` 하나의 manifest와 정산 근거를 읽는다.
+과거 후보 목록을 훑거나 계정 변경을 대화 손실로 간주하지 않는다. 실행 중 writer와 unknown
+effect는 해당 실행·자원 경계에서 처리한다. Studio.WorkSessionWorkspace는 실제 allocation과 Git 등록을 검증한다.
 Flow.PlanWorkSession은 claim 전에 현재 Node 입력과 승계 lineage를 읽기 projection으로
 제공한다. 이 단계의 Request에는 RunID/token이 없으며 Studio의 WorkSession과 연결해
 이전 실제 경로를 자원 예약에 포함한다. 계획은 실행권이 아니며 claim과 사용 시 다시 검증한다.
@@ -76,17 +97,19 @@ Studio.PlanScratch는 root/identity에서 정확한 경로를 계획하고 Alloc
 process/Tool/Git 효과의 intent·결과·unknown 증거는 Studio가 원 operation identity로 보존한다.
 모델 실행 동안에는 형제 Task의 컨테이너나 repository 전체를 점유하지 않는다.
 
-일반 리뷰 지적 수정은 원 작성자의 Crew·Lane·workspace·누적 budget을 유지한다.
+일반 리뷰 지적 수정은 원 구현 Session·workspace·누적 budget을 유지한다. 새 시도에서
+Agent/Role 계약이 바뀌면 현재 권한으로 새 Lane을 사용할 수 있다.
 Common conflict Investigation의 Fix action은 deterministic triage producer가 만든 봉인된 `fix_assignment`로
-같은 세션 계획 경계를 사용한다. 신규 독립 Fixer는 원 작성자의 private 세션을 선택하지 않으며, 이후
-동일 Fix 재개는 자신의 세션을 유지한다.
-같은 Review의 retry는 동일 Reviewer·exact candidate packet을 유지한다.
+같은 세션 계획 경계를 사용한다. Fixer 이름만으로 Session을 선택하지 않으며 Flow의 명시적인
+Session source와 현재 workspace/권한을 따른다. 같은 Review의 retry는 같은 리뷰 Session과
+exact candidate packet을 유지한다.
 원 작성자 수정의 Role은 `RoleSourceRun`의 Flow 배정에서 읽는다. 원 작성자가 이전
 isolated Fixer인 경우에도 그 Fixer의 Role·output 계약을 유지하며 Implementer로 바꾸지
 않는다. Flow-only source에 직원 배정이 없으면 source reference를 유지하고 Studio의
 exact 복원을 요구한다. 이 상태를 새 직원 선택의 Role로 간주하지 않는다.
-Studio 감독이 실제 문맥 복구를 요구하고 Flow가 ledger를 검증한 continuation에서만
-새 Lane을 만들며 직원·Role·Skill·코드·소비·실패/교정 근거를 유지한다.
+Studio는 현재 배정·Role/Tool 계약에 맞는 Lane을 사용하고, 대화·코드·소비·실패/교정 근거는
+원 Session/evidence 참조로 보존한다. Lane/Agent Run 교체는 논리 Session의 교체를 뜻하지
+않는다. portable Session 보존과 현재 실행권은 별도로 검사한다.
 
 검증은 WorkAgent의 reopen·claim transfer·독립 Reviewer fence, Studio WorkSession의
 동일 Lane/감독 복구 Lane·checkpoint·누적 소비·unknown effect 거부, Reviewer exact packet

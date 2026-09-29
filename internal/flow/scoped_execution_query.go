@@ -2,9 +2,7 @@ package flow
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
 )
 
@@ -17,14 +15,20 @@ type ExecutionTargetsQuery struct {
 }
 
 type ExecutionTargetRun struct {
-	Ref              ScopeTaskRef
-	Run              string
-	Class            string
-	Reason           string
-	EffectState      string
-	CheckpointDigest [32]byte
-	AgentRun         string
-	ManifestDigest   [32]byte
+	WorkflowRun       string `json:",omitempty"`
+	LastCheckpoint    string `json:",omitempty"`
+	LastCompletedWork string `json:",omitempty"`
+	Diagnostic        string `json:",omitempty"`
+	State             string
+	Node              NodeID
+	Ref               ScopeTaskRef
+	Run               string
+	Class             string
+	Reason            string
+	EffectState       string
+	CheckpointDigest  [32]byte
+	AgentRun          string
+	ManifestDigest    [32]byte
 }
 
 func (r Root) LookupExecutionStart(ctx context.Context, caller ExecutionPolicyCaller, command StartExecutionCommand) (out ExecutionStartReceipt, found bool, err error) {
@@ -46,10 +50,6 @@ func (r Root) LookupExecutionStart(ctx context.Context, caller ExecutionPolicyCa
 // QueryExecutionTargets returns one Project snapshot for trusted projections.
 // It does not infer readiness or grant execution authority.
 func (r Root) QueryExecutionTargets(ctx context.Context, caller ExecutionPolicyCaller, project ProjectKey, targets []ExecutionTarget) (out ExecutionTargetsQuery, err error) {
-	return r.QueryExecutionTargetsWithContinuations(ctx, caller, project, targets, nil)
-}
-
-func (r Root) QueryExecutionTargetsWithContinuations(ctx context.Context, caller ExecutionPolicyCaller, project ProjectKey, targets []ExecutionTarget, continuations map[string]ContinuationReceipt) (out ExecutionTargetsQuery, err error) {
 	if err = caller.validate(project); err != nil {
 		return out, err
 	}
@@ -72,10 +72,10 @@ func (r Root) QueryExecutionTargetsWithContinuations(ctx context.Context, caller
 		return out, err
 	}
 	defer tx.Rollback()
-	return readExecutionTargets(ctx, tx, project, targets, continuations)
+	return readExecutionTargets(ctx, tx, project, targets)
 }
 
-func readExecutionTargets(ctx context.Context, tx *sql.Tx, project ProjectKey, targets []ExecutionTarget, continuations map[string]ContinuationReceipt) (ExecutionTargetsQuery, error) {
+func readExecutionTargets(ctx context.Context, tx *sql.Tx, project ProjectKey, targets []ExecutionTarget) (ExecutionTargetsQuery, error) {
 	var out ExecutionTargetsQuery
 	var err error
 	out.Control, err = loadExecutionControl(ctx, tx, project)
@@ -91,17 +91,12 @@ func readExecutionTargets(ctx context.Context, tx *sql.Tx, project ProjectKey, t
 		out.Scope.Active = false
 		out.Scope.Members = nil
 	}
-	out.Runs, err = loadExecutionTargetRunsEvidence(ctx, tx, project)
+	out.Runs, out.Lifecycles, err = loadCurrentExecutions(ctx, tx, project, out.Scope)
 	if err != nil {
 		return out, err
 	}
-	goals, err := loadTaskListGoals(ctx, tx, project)
-	if err != nil {
-		return out, err
-	}
-	out.Lifecycles, err = loadTaskLifecycles(ctx, tx, project, goals)
-	if err != nil {
-		return out, err
+	if targets == nil {
+		targets = currentExecutionTargets(project, out.Runs)
 	}
 	holds, err := loadProjectExecutionHolds(ctx, tx, project)
 	if err != nil {
@@ -113,42 +108,10 @@ func readExecutionTargets(ctx context.Context, tx *sql.Tx, project ProjectKey, t
 			return ExecutionTargetsQuery{}, invalid(InvalidScope, "execution_target", "target must belong to the queried Project")
 		}
 		item := ExecutionTargetQuery{Target: target, Hold: holds[target], Blockers: effectiveExecutionHolds(target, holds), ScopeRevision: out.Scope.Revision}
-		item.Action, item.Reason, item.Through = executionTargetAction(target, out.Scope.Active, out.Scope.Members, out.Lifecycles, out.Runs, continuations)
+		item.Action, item.Reason, item.Through = executionTargetAction(target, out.Scope.Active, out.Scope.Members, out.Lifecycles, out.Runs)
 		out.Targets = append(out.Targets, item)
 	}
 	return out, nil
-}
-
-func loadExecutionTargetRunsEvidence(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]ExecutionTargetRun, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,r.id,r.result FROM flow_runs r
- JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
- WHERE r.project=? AND r.id=(SELECT latest.id FROM flow_runs latest WHERE latest.project=r.project AND latest.graph_id=r.graph_id AND latest.node_id=r.node_id ORDER BY latest.graph_revision DESC,latest.ordinal DESC LIMIT 1)
- ORDER BY t.goal_id,t.id,r.id`, project)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ExecutionTargetRun
-	for rows.Next() {
-		var item ExecutionTargetRun
-		var raw []byte
-		if err = rows.Scan(&item.Ref.Goal, &item.Ref.Task, &item.Run, &raw); err != nil {
-			return nil, err
-		}
-		if len(raw) != 0 {
-			var result SettleCommand
-			if err = json.Unmarshal(raw, &result); err != nil {
-				return nil, err
-			}
-			item.Class, item.Reason, item.EffectState = result.Class, result.Reason, result.EffectState
-			item.AgentRun, item.ManifestDigest = result.AgentRun, result.ManifestDigest
-			if len(result.Checkpoint) != 0 {
-				item.CheckpointDigest = sha256.Sum256(result.Checkpoint)
-			}
-		}
-		out = append(out, item)
-	}
-	return out, rows.Err()
 }
 
 func effectiveExecutionHolds(target ExecutionTarget, holds map[ExecutionTarget]ExecutionStopReceipt) []ExecutionTarget {

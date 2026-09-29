@@ -29,32 +29,36 @@ type ClaimCommand struct {
 	Resources map[NodeID]ExecutionResources `json:",omitzero"`
 }
 type ExecutionRequest struct {
-	ResumeExisting  bool `json:",omitempty"`
-	Project         ProjectKey
-	Goal            GoalID
-	Task            TaskID
-	Node            NodeID
-	RunID           string
-	Ordinal         int64
-	Epoch           int64
-	ClaimToken      string
-	TaskGraph       GraphRevision
-	ExecutionGraph  GraphRevision
-	ExecutorKey     string
-	Inputs          map[string]ArtifactBinding
-	Policy          RetryPolicy
-	ScopeRevision   uint64 // Admission evidence fixed in the durable receipt, not reloaded on replay.
-	ExecutionPolicy ExecutionPolicyReceipt
-	ReplayClass     ReplayClass
-	ReplacedRuns    []string             `json:",omitempty"` // Authenticated retry chain since the last park, oldest first.
-	ContinuationRun string               `json:",omitempty"` // Authenticated parked Run, distinct from Artifact lineage.
-	FreshRecovery   *WorkRecoveryBinding `json:",omitempty"` // Flow-issued fresh work/accounting lineage.
-	Checkpoint      []byte
-	RemainingWork   string
-	BudgetReference string
-	Resources       ExecutionResources `json:",omitempty"`
-	Integration     *IntegrationEntry  `json:",omitempty"`
-	Handoff         *ExecutionHandoff  `json:",omitempty"`
+	WorkflowRun      string
+	WorkUnit         string
+	SessionPurpose   string
+	SessionSourceRun string
+	ResumeExisting   bool `json:",omitempty"`
+	Project          ProjectKey
+	Goal             GoalID
+	Task             TaskID
+	Node             NodeID
+	RunID            string
+	Ordinal          int64
+	Epoch            int64
+	ClaimToken       string
+	TaskGraph        GraphRevision
+	ExecutionGraph   GraphRevision
+	ExecutorKey      string
+	Inputs           map[string]ArtifactBinding
+	Policy           RetryPolicy
+	ScopeRevision    uint64 // Admission evidence fixed in the durable receipt, not reloaded on replay.
+	ExecutionPolicy  ExecutionPolicyReceipt
+	ReplayClass      ReplayClass
+	ReplacedRuns     []string             `json:",omitempty"` // Authenticated retry chain since the last park, oldest first.
+	ContinuationRun  string               `json:",omitempty"` // Authenticated parked Run, distinct from Artifact lineage.
+	FreshRecovery    *WorkRecoveryBinding `json:",omitempty"` // Flow-issued fresh work/accounting lineage.
+	Checkpoint       []byte
+	RemainingWork    string
+	BudgetReference  string
+	Resources        ExecutionResources `json:",omitempty"`
+	Integration      *IntegrationEntry  `json:",omitempty"`
+	Handoff          *ExecutionHandoff  `json:",omitempty"`
 }
 
 // ExecutionHandoff is Flow-owned admission evidence for the one deterministic

@@ -3,27 +3,17 @@ package studio
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 )
 
 // A retry of the same review retains only that reviewer's session. An exact
 // candidate/packet change requires new review work and never imports this Lane.
 func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c AdmissionCommand) (RunManifest, error) {
-	if request.ContinuationRun == "" && len(request.ReplacedRuns) == 0 {
+	if request.SessionSourceRun == "" {
 		return s.Admit(ctx, c)
 	}
 	previous, err := s.WorkSession(ctx, request)
-	if errors.Is(err, sql.ErrNoRows) && request.ContinuationRun == "" {
-		request.ReplacedRuns = nil
-		c.Lane, err = s.reviewerWorkLane(ctx, ReviewerCommand{Request: request, Crew: c.Crew})
-		if err != nil {
-			return RunManifest{}, err
-		}
-		return s.Admit(ctx, c)
-	}
 	if err != nil {
 		return RunManifest{}, err
 	}
@@ -62,7 +52,7 @@ func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c 
 
 func (s *Store) reviewerWorkLane(ctx context.Context, c ReviewerCommand) (LaneRef, error) {
 	q := c.Request
-	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 {
+	if q.SessionSourceRun != "" {
 		return LaneRef{}, nil
 	}
 	key := sha256.Sum256([]byte(q.Project + "\x00" + q.RunID))

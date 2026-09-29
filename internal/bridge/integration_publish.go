@@ -13,7 +13,7 @@ import (
 // The target is resolved from operator-pinned Studio configuration, not Task text.
 // Result/error must be retained for reconciliation; this does not settle a Run,
 // complete a Task, release its reservation or admit dependent work.
-func PublishAdmittedIntegration(ctx context.Context, admission *flow.IntegrationAdmission, repository string, target studio.IntegrationGitTarget) (studio.IntegrationPublishEvidence, error) {
+func PublishAdmittedIntegration(ctx context.Context, admission *flow.IntegrationAdmission, repository string, target studio.IntegrationGitTarget, authority func(context.Context) error) (studio.IntegrationPublishEvidence, error) {
 	if admission == nil || !admission.MutationAllowed {
 		return studio.IntegrationPublishEvidence{}, errors.New("fresh Flow integration admission required; reconcile existing intent")
 	}
@@ -36,5 +36,8 @@ func PublishAdmittedIntegration(ctx context.Context, admission *flow.Integration
 		Head:      binding.Head, Commit: binding.Commit, Tree: binding.Tree,
 		ImplementationCommit: candidate.ImplementationCommit, PrepareRun: candidate.PrepareRun,
 	}
-	return studio.ExecuteIntegration(ctx, studio.PublishIntegrationCommand{SourceGitRepository: repository, IntegrationGitTarget: target, Admission: a})
+	if authority == nil {
+		return studio.IntegrationPublishEvidence{}, errors.New("current publication operation authority required")
+	}
+	return studio.ExecuteIntegration(ctx, studio.PublishIntegrationCommand{SourceGitRepository: repository, IntegrationGitTarget: target, Admission: a, ValidateAuthority: authority})
 }

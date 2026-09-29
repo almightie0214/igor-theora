@@ -103,7 +103,7 @@ func acquiredRebaseComposer(t *testing.T, f *contextRebaseFixture) (*codexCallCo
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &codexCallComposer{agent: NewAgentExecutor(f.s, f.port), command: f.c, mappings: first.OAuth.Mappings}
+	p := &codexCallComposer{agent: NewAgentExecutor(f.s, f.port), command: f.c, mappings: first.Invocation.Mappings}
 	return p, selected
 }
 

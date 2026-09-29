@@ -70,21 +70,19 @@ Tool 결과는 바로 다음 판단에 필요한 내용과 call/result 인과 �
 
 ### 현재 기본 활성 projection 계약
 
-현재 요청은 안정성 순서대로 P/B/H/D 영역으로 구성한다. P는 admitted
-provider/principal/model/protocol, stable instructions, Tool schemas와 request format이다.
-B는 해당 Context View에 묶인 protected work context이며 그 View 안에서 immutable이다.
-H는 append-only causal history라서 ordinary composition은 기존 bytes를 rewrite, reorder 또는
-retire하지 않는다. D는 invocation마다 다시 만드는 동적 projection이며 이전 D를 다음 요청에
-누적하지 않는다. 원본 receipt, Journal과 Artifact는 이 과정에서 복제하거나 수정하지 않는다.
+문맥은 `P + B + append-only H`로 보존한다. P는 실제 역할·지시·Tool 설정이며, B는
+활성 paging 세대의 업무 기준점이다. 일반 상태 변경은 B를 다시 쓰지 않는다. D는 이번
+호출에 처음 추가하는 정보이며, 확정된 위치에서 H에 남는다. 다음 호출과 재개는 이미
+전달한 bytes와 순서를 보존한다. 큰 Tool 결과는 첫 전달 전에 bounded 표현으로 정하고,
+원본은 exact-open 참조로 남긴다. 제거·압축·B 재구성은 명시적인 paging 전환에서 수행한다.
 
 현재 Context View와 dispatch evidence의 `ContextObservation`은 projection 전 공개
 item/decoded bytes, projection 후 공개 item/decoded bytes, 최종 serialized envelope bytes와
 로컬 input-token estimate를 별도 차원으로 보존한다. before/after 수치는 H 표현의 조립
-경계를 관측하며 byte 감소 목표가 아니다. `StablePrefixDigest`는 현재 Codex request의
-instructions, Tool schemas와 D/H input을 제외한 request-format fields에 묶이고,
-`CacheBindingDigest`는 그 digest와 admitted provider/principal/model/protocol 및
-route/capability revision에 묶인다. 동적 projection만 바뀌면 두 binding은 유지되며
-compaction generation을 만들지 않는다.
+경계를 관측하며 byte 감소 목표가 아니다. 관측용 prefix/cache digest는 계산하거나 저장하지
+않는다. 실제 cache-affinity는 Studio Session identity를 사용하며 Codex adapter가
+`session-id` 헤더와 `prompt_cache_key` 본문으로 전송한다. Invocation ID는 호출마다 다르다.
+Common/Wire digest는 저장 요청·결과의 무결성 확인에 사용한다.
 
 Provider가 보고한 input/cache usage는 dispatch response의 nullable `InvocationUsage`에만
 기록한다. 반환되지 않은 dimension은 unknown으로 남고 로컬 estimate나 zero로 채우지 않는다.
@@ -100,7 +98,8 @@ verification, unverified, remaining work, pending input, pin, required source의
 Studio는 current state와 #371의 sealed summary/claim/evidence/unverified, durable owner receipt를
 기계적으로 골라 non-authoritative bounded Work Trail을 만든다. 같은 제출의 limitation·partial·
 omitted 정보는 claim과 함께 유지하고, coverage를 의미적 증명으로 승격하지 않는다. Trail과
-#409 retrieval은 새 invocation마다 교체하며 H에 누적하지 않는다. 정확한 공개 원문과 page-out
+#409 retrieval은 처음 전달한 표현·출처와 함께 H에 남긴다. 같은 자료의 반복 자동 주입은
+기존 source/revision/range로 피하며, 새로운 근거는 이력 끝에 추가한다. 정확한 공개 원문과 page-out
 archive는 공통 `source.read`로 현재 authority와 byte range를 다시 검사해 연다.
 
 ordinary composition 자체는 Paging generation을 바꾸지 않는다. 비교 가능한 catalog
@@ -333,7 +332,7 @@ duplication penalty
 
 결과는 owner가 발행한 Project-readable projection의 source-linked original segment 또는 독립 검토를 거쳐 Flow가 발행한 lesson의 exact 본문이다. 검색 시점의 즉석 summary로 원문을 대체하지 않으며 lesson은 원 source와 counterevidence를 계속 참조한다.
 
-검색 결과는 기존 활성 문맥과 중복되지 않는 bounded range만 invocation의 untrusted retrieval 영역 D에 넣는다. 첫 호출과 새 후속 호출마다 D를 다시 선정하고 이전 D는 H/Journal에 누적하지 않는다. 최종 serialized request를 다시 측정한 뒤 selected와 actual included range를 구분해 기록한다. 검색·주입 자체는 Context View를 page-out하거나 compaction revision을 만들지 않는다. Provider-private continuation은 retrieval이 포함된 실제 request와의 binding을 별도로 검증한다.
+검색 결과는 기존 활성 문맥과 중복되지 않는 bounded range만 새 untrusted 입력으로 넣는다. 전달한 표현은 H에 남고 다음 invocation에서 재선정·교체하지 않는다. 최종 serialized request를 측정한 뒤 selected와 actual included range를 구분해 기록한다. 검색·주입 자체는 Context View를 page-out하거나 paging 세대를 만들지 않는다. Provider-private continuation은 retrieval이 포함된 실제 request와의 binding을 별도로 검증한다.
 
 자동 retrieval이 놓친 문맥을 Agent가 직접 찾을 수 있도록 공통 read Tool을 제공할 수 있다.
 

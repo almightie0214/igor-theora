@@ -16,7 +16,7 @@ func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionR
 		if err != nil {
 			return flow.SettleCommand{}, err
 		}
-		return flow.CompleteDevelopmentPrepareResult(agentResultCommand(q), q, evidence)
+		return completeDevelopmentPreparationResult(ctx, b.Development.GitRepository, q, evidence)
 	}
 	d := b.Development
 	if q.Integration == nil || !q.Integration.Reserved || q.Integration.IntegrationGitTargetKey != d.IntegrationGitTarget.RepositoryRefKey {
@@ -48,7 +48,7 @@ func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionR
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	return flow.CompleteDevelopmentPrepareResult(agentResultCommand(q), q, evidence)
+	return completeDevelopmentPreparationResult(ctx, b.Development.GitRepository, q, evidence)
 }
 
 func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (flow.SettleCommand, error) {
@@ -65,7 +65,7 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 		return flow.SettleCommand{}, err
 	}
 	if found {
-		return completeDevelopmentFinalizationResult(agentResultCommand(q), q, material, submission, receipt.Reference)
+		return completeDevelopmentFinalizationResult(ctx, b.Development.GitRepository, agentResultCommand(q), q, material, submission, receipt.Reference)
 	}
 	workspace, err := a.finalizationWorkspace(ctx, submission, b.Development.GitRepository)
 	if err != nil {
@@ -96,16 +96,33 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	return completeDevelopmentFinalizationResult(agentResultCommand(q), q, material, submission, ref)
+	return completeDevelopmentFinalizationResult(ctx, b.Development.GitRepository, agentResultCommand(q), q, material, submission, ref)
 }
 
-func completeDevelopmentFinalizationResult(base flow.SettleCommand, q flow.ExecutionRequest, material flow.ClaimMaterial, submission studio.ImplementationSubmission, ref studio.ImplementationReference) (flow.SettleCommand, error) {
+func completeDevelopmentFinalizationResult(ctx context.Context, repository string, base flow.SettleCommand, q flow.ExecutionRequest, material flow.ClaimMaterial, submission studio.ImplementationSubmission, ref studio.ImplementationReference) (flow.SettleCommand, error) {
+	implementation, err := studio.ReadImplementation(ctx, repository, ref)
+	if err != nil {
+		return base, err
+	}
+	base.Completion = &flow.CompletionEvidence{Commit: implementation.Commit, Tree: implementation.Tree, Evidence: []string{ref.Object}}
 	evidence := flow.DevelopmentFinalizationEvidence{
 		Implementation:   flow.DevelopmentImplementationReference{Object: ref.Object, Digest: ref.Digest},
 		Result:           submission.Summary,
 		SubmissionDigest: submission.SubmissionDigest,
 	}
 	return flow.CompleteDevelopmentFinalizationResult(base, q, material.Node, evidence)
+}
+
+func completeDevelopmentPreparationResult(ctx context.Context, repository string, q flow.ExecutionRequest, evidence flow.DevelopmentPrepareEvidence) (flow.SettleCommand, error) {
+	base := agentResultCommand(q)
+	if evidence.Candidate != nil {
+		candidate, err := studio.ReadCandidate(ctx, repository, studio.CandidateReference(*evidence.Candidate))
+		if err != nil {
+			return base, err
+		}
+		base.Completion = &flow.CompletionEvidence{Commit: candidate.Commit, Tree: candidate.Tree, Evidence: []string{evidence.Candidate.Object}}
+	}
+	return flow.CompleteDevelopmentPrepareResult(base, q, evidence)
 }
 
 func (a *agentRuntime) captureFinalizedImplementation(ctx context.Context, submission studio.ImplementationSubmission, finalization studio.ImplementationFinalization, manifest studio.RunManifest, workspace studio.WorktreeReceipt, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {

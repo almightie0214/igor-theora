@@ -16,15 +16,10 @@ type CodexPrivateMaterial struct {
 	OutputIndex      *uint64 `json:",omitempty"`
 	ExactBody        []byte  `json:",omitempty"`
 }
-type CodexEncodedInvocation struct {
-	Body                                   []byte
-	CommonDigest, WireDigest               [32]byte
-	StablePrefixDigest, CacheBindingDigest [32]byte
-}
 
 // EncodeCodexInvocation is pure encoding, not route or budget authorization.
-func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, private []CodexPrivateMaterial) (CodexEncodedInvocation, error) {
-	var out CodexEncodedInvocation
+func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, private []CodexPrivateMaterial) (EncodedInvocation, error) {
+	var out EncodedInvocation
 	_, digest, err := CanonicalInvocationRequest(r)
 	if err != nil {
 		return out, err
@@ -54,29 +49,18 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	fields := map[string]any{"model": r.Scope.Model, "instructions": strings.Join(r.Instructions, "\n"), "tools": tools, "stream": true, "store": false, "include": []string{"reasoning.encrypted_content"}}
 	fields["reasoning"] = map[string]string{"effort": r.Effort}
 	fields["parallel_tool_calls"] = false
+	if r.Session != "" {
+		fields["prompt_cache_key"] = r.Session
+	}
 	if r.Tier != "" {
 		fields["service_tier"] = r.Tier
-	}
-	stableRaw, err := json.Marshal(fields)
-	if err != nil {
-		return out, err
-	}
-	stable := sha256.Sum256(stableRaw)
-	_, cache, err := canonicalInvocation(struct {
-		Scope              InvocationScope
-		RouteRevision      string
-		CapabilityRevision string
-		StablePrefixDigest [32]byte
-	}{r.Scope, r.RouteRevision, r.CapabilityRevision, stable})
-	if err != nil {
-		return out, err
 	}
 	fields["input"] = input
 	body, err := marshalCodexEnvelope(fields)
 	if err != nil {
 		return out, err
 	}
-	out = CodexEncodedInvocation{Body: body, CommonDigest: digest, WireDigest: sha256.Sum256(body), StablePrefixDigest: stable, CacheBindingDigest: cache}
+	out = EncodedInvocation{Body: body, CommonDigest: digest, WireDigest: sha256.Sum256(body)}
 	if len(body) > MaxCodexWireBytes {
 		return out, ErrContextCapacity
 	}
@@ -85,7 +69,7 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 
 // Encoding rejection data is not dispatch permission. Only the actual pure
 // encoder's oversized result may proceed to Store-owned no-send admission.
-func codexEncodedSizeRejection(r InvocationRequest, wire CodexEncodedInvocation, err error) bool {
+func codexEncodedSizeRejection(r InvocationRequest, wire EncodedInvocation, err error) bool {
 	return r.Scope.Protocol == CodexProtocol && err == ErrContextCapacity && len(wire.Body) > MaxCodexWireBytes
 }
 

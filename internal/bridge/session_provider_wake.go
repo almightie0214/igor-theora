@@ -3,10 +3,9 @@ package bridge
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
+	"database/sql"
 	"errors"
-	"maps"
-	"slices"
+
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
@@ -28,14 +27,14 @@ func (s *developmentSession) startExecutionLocked(ctx context.Context, caller fl
 		return receipt, err
 	}
 	configuration, crewErr := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(command.Target.Project))
-	receipts, err := s.continuationStartReceipts(ctx, command, configuration)
+	receipts, err := s.startSessionRecovery(ctx, caller, command)
 	if err != nil {
 		return flow.ExecutionStartReceipt{}, err
 	}
 	if crewErr == nil {
 		command.CurrentCrew = &flow.CrewConfigurationStop{Revision: configuration.Revision, Digest: [32]byte(configuration.Digest)}
 	}
-	command.ContinuationReceipts = receipts
+	command.SessionRecovery = receipts
 	receipt, err := s.rt.root.flow.StartExecution(ctx, caller, command)
 	if err == nil {
 		err = s.recoverExplicitStart(ctx, receipt)
@@ -92,126 +91,98 @@ func (s *developmentSession) recoverExplicitStart(ctx context.Context, receipt f
 		}
 		command.OwnerEvidence = &owner
 		if _, err = s.rt.root.flow.RecoverTaskCompletion(ctx, command); err != nil {
+			if errors.Is(err, flow.ErrIntegrationReconciliationRequired) {
+				// Keep Start active: the execution runner reconciles the retained
+				// effect before admission. Missing Session is not fresh authority.
+				continue
+			}
 			return err
 		}
 	}
 	return nil
 }
 
-// A stopped no-send call can open a new Run only when a current approved Role
-// route is supported by Studio's latest authenticated account observation.
-func (s *developmentSession) continuationStartReceipts(ctx context.Context, command flow.StartExecutionCommand, configuration crew.ConfigRevision) (map[string]flow.ContinuationReceipt, error) {
-	stopped, err := s.continuationStartStops(ctx, command)
-	if err != nil || len(stopped) == 0 {
+// Start observes only Flow's current attempt and its directly linked portable
+// Session. History and transcript size do not expand the candidate set.
+func (s *developmentSession) startSessionRecovery(ctx context.Context, caller flow.ExecutionPolicyCaller, command flow.StartExecutionCommand) (map[string]flow.SessionRecoveryEvidence, error) {
+	current, err := s.rt.root.flow.QueryExecutionTargets(ctx, caller, command.Target.Project, nil)
+	if err != nil {
 		return nil, err
 	}
-	return s.validateContinuationReceipts(ctx, command.Target.Project, stopped, configuration)
-}
-
-func (s *developmentSession) validateContinuationReceipts(ctx context.Context, project flow.ProjectKey, stopped map[string][32]byte, configuration crew.ConfigRevision) (map[string]flow.ContinuationReceipt, error) {
-	receipts := make(map[string]flow.ContinuationReceipt, len(stopped))
-	for run, checkpoint := range stopped {
-		material, agentRun, err := s.continuationStopMaterial(ctx, project, run)
-		if err != nil {
-			// An unavailable continuation is retained as a completion recovery
-			// obligation. It must not reject Start for unrelated selected Tasks.
+	out := make(map[string]flow.SessionRecoveryEvidence)
+	for _, run := range current.Runs {
+		if !startIncludesCurrent(command.Target, run) || run.Run == "" || run.WorkflowRun == "" {
 			continue
 		}
-		request := crew.ResolveRequest{Project: configuration.Project, Revision: configuration.Revision, ConfigDigest: configuration.Digest, Agent: material.Agent.ID, Tools: material.Tools}
-		snapshot, err := s.rt.root.crew.Resolve(ctx, request)
-		if err != nil {
+		if run.Class != "parked" || run.EffectState != "settled" || run.Reason != "cancelled" && !flow.RuntimeContinuationReason(run.Reason) {
 			continue
 		}
-		raw, err := json.Marshal(snapshot.Material())
+		evidence, ready, err := s.currentSessionRecovery(ctx, command.Target.Project, run)
 		if err != nil {
 			return nil, err
 		}
-		captured, err := studio.CaptureCrewMaterial(raw, snapshot.Digest())
-		if err != nil {
-			return nil, err
+		if ready {
+			out[run.Run] = evidence
 		}
-		if err = s.rt.agents.store.ValidateWorkContinuationCrew(ctx, string(project), agentRun, captured); err != nil {
-			continue
-		}
-		previous, err := s.rt.agents.store.RunManifest(ctx, string(project), agentRun)
-		if err != nil {
-			continue
-		}
-		if _, err := s.rt.agents.continuationSupervisorBudget(ctx, previous, previous.Admission.Budget, configuration); err != nil {
-			continue
-		}
-		if checkpoint == [32]byte{} || previous.Admission.Execution.Workspace == "" {
-			continue
-		}
-		receipts[run] = flow.ContinuationReceipt{Run: run, AgentRun: string(previous.ID), ManifestDigest: previous.Digest, Workspace: previous.Admission.Execution.Workspace, CheckpointDigest: checkpoint}
 	}
-	return receipts, nil
+	return out, nil
 }
 
-func (s *developmentSession) continuationStartStops(ctx context.Context, command flow.StartExecutionCommand) (map[string][32]byte, error) {
-	cancelled, stopped := make(map[string]bool), make(map[string][32]byte)
-	for _, graph := range command.ExpectedGraphs {
-		query, err := s.rt.root.flow.QueryExecution(ctx, command.Target.Project, graph.Goal, 0, 1)
-		if err != nil {
-			return nil, err
-		}
-		for task := range query.Tasks {
-			if command.Target.Kind == flow.TargetTask && task != command.Target.Task {
-				continue
-			}
-			lineage, err := s.rt.root.flow.QueryTaskCompletionLineage(ctx, command.Target.Project, graph.Goal, task)
-			if err != nil {
-				return nil, err
-			}
-			for _, run := range lineage.Runs {
-				if run.Reason == "cancelled" {
-					cancelled[run.Run] = true
-					stopped[run.Run] = run.CheckpointDigest
-				} else if flow.RuntimeContinuationReason(run.Reason) && run.Class == "parked" && run.EffectState == "settled" {
-					stopped[run.Run] = run.CheckpointDigest
-				}
-			}
-		}
-	}
-	account, err := s.accountSelectionStops(ctx, command.Target.Project, slices.Sorted(maps.Keys(cancelled)))
-	for _, run := range account {
-		if _, ok := stopped[run]; !ok {
-			stopped[run] = [32]byte{}
-		}
-	}
-	return stopped, err
+func startIncludesCurrent(target flow.ExecutionTarget, run flow.ExecutionTargetRun) bool {
+	return (target.Goal == "" || target.Goal == run.Ref.Goal) && (target.Task == "" || target.Task == run.Ref.Task)
 }
 
-func (s *developmentSession) accountSelectionStops(ctx context.Context, project flow.ProjectKey, cancelled []string) ([]string, error) {
-	stopped := make(map[string]bool)
-	for _, run := range cancelled {
-		manifest, err := s.rt.agents.store.NodeRunManifest(ctx, string(project), run)
-		if err != nil {
-			stopped[run] = true
-			continue
-		}
-		observed, err := s.rt.agents.store.QueryExecutionRuns(ctx, string(project), []string{run}, 0, 1)
-		if err != nil {
-			stopped[run] = true
-			continue
-		}
-		for _, item := range observed.Runs {
-			if item.ID == manifest.ID && len(item.SelectionFailures) != 0 {
-				stopped[run] = true
-			}
-		}
+func (s *developmentSession) currentSessionRecovery(ctx context.Context, project flow.ProjectKey, run flow.ExecutionTargetRun) (flow.SessionRecoveryEvidence, bool, error) {
+	var out flow.SessionRecoveryEvidence
+	previous, err := s.rt.agents.store.NodeRunManifest(ctx, string(project), run.Run)
+	if err != nil || previous.Admission.Session == "" {
+		return out, false, nil
 	}
-	return slices.Sorted(maps.Keys(stopped)), nil
-}
-
-func (s *developmentSession) continuationStopMaterial(ctx context.Context, project flow.ProjectKey, run string) (crew.SnapshotMaterial, studio.AgentRunID, error) {
-	manifest, err := s.rt.agents.store.NodeRunManifest(ctx, string(project), run)
+	identity, err := s.workSessionRecoveryIdentity(ctx, previous)
 	if err != nil {
-		return crew.SnapshotMaterial{}, "", err
+		return out, false, err
 	}
-	var admitted crew.SnapshotMaterial
-	if json.Unmarshal(manifest.Admission.Crew, &admitted) != nil || admitted.Role.ID == "" {
-		return crew.SnapshotMaterial{}, "", flow.ErrResumeDenied
+	if identity.WorkflowRun != run.WorkflowRun {
+		return out, false, nil
 	}
-	return admitted, manifest.ID, nil
+	// Source recoverability concerns retained work and settled effects. Flow
+	// selects a currently available worker when it admits the next attempt.
+	captured, err := studio.CaptureCrewMaterial(previous.Admission.Crew, previous.Admission.CrewDigest)
+	if err != nil {
+		return out, false, err
+	}
+	if err = s.rt.agents.store.ValidateWorkContinuationCrew(ctx, string(project), previous.ID, captured); err != nil {
+		return out, false, nil
+	}
+	if previous.Admission.Execution.Workspace == "" {
+		return out, false, nil
+	}
+	if previous.Admission.Review == nil {
+		workspace, err := studio.ReadWorktreeReceipt(ctx, previous.Admission.Execution.Workspace)
+		if err != nil {
+			return out, false, nil
+		}
+		if _, err = s.rt.agents.store.PlanAdmittedWorkspace(ctx, previous, workspace.GitRepository); err != nil {
+			return out, false, nil
+		}
+	}
+	return identity, true, nil
+}
+
+// The immutable admission identifies retained work even if its conversation
+// head is absent. Only the subsequent authorized admission may rebuild it.
+func (s *developmentSession) workSessionRecoveryIdentity(ctx context.Context, previous studio.RunManifest) (flow.SessionRecoveryEvidence, error) {
+	var out flow.SessionRecoveryEvidence
+	q := previous.Admission.Origin.NodeRun
+	if q == nil || previous.Admission.Session == "" {
+		return out, nil
+	}
+	head, err := s.rt.agents.store.SessionHead(ctx, q.Project, previous.Admission.Session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return flow.SessionRecoveryEvidence{WorkflowRun: q.WorkflowRun, Session: previous.Admission.Session}, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	return flow.SessionRecoveryEvidence{WorkflowRun: head.Workflow, Session: head.Session}, nil
 }

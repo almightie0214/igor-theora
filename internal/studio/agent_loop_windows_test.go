@@ -55,7 +55,7 @@ func TestAgentLoopProgressAndRestart(t *testing.T) {
 					return out.Dispatch, fmt.Errorf("dispatch at response %d, context %s: %w", count, command.ContextView, err)
 				}
 				if out.OAuth != nil {
-					mappings = append(mappings, out.OAuth.Mappings...)
+					mappings = append(mappings, out.Invocation.Mappings...)
 				}
 				return out.Dispatch, err
 			}

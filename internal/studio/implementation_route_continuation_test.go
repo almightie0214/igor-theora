@@ -4,11 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"testing"
 )
 
-func TestRouteChangeContinuationRequiresNoSendAndSameAuthority(t *testing.T) {
+func TestRouteChangeContinuationPreservesSessionUnderCurrentAuthority(t *testing.T) {
 	for _, mode := range []string{"route-only", "prior-work", "tool-change"} {
 		t.Run(mode, func(t *testing.T) {
 			s, _, old, terminal := fixFixture(t, "original_implementer_resume")
@@ -35,27 +34,24 @@ func TestRouteChangeContinuationRequiresNoSendAndSameAuthority(t *testing.T) {
 			}
 			q := *old.Admission.Origin.NodeRun
 			q.RunID, q.ContinuationRun = "changed-route", q.RunID
+			q.SessionSourceRun = q.ContinuationRun
 			q.Checkpoint, _ = json.Marshal(terminal.Progress)
 			command := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: changed, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
 			next, err := s.AdmitWorkContinuation(context.Background(), command)
-			if mode == "route-only" {
-				if err != nil || next.ID == old.ID || next.Admission.CrewDigest != changed.digest || next.Admission.Budget.PreviousRun != old.ID {
-					t.Fatal("route-only replacement lost work or budget", next, err)
-				}
-			} else if !errors.Is(err, ErrConflict) {
-				t.Fatal("unproven Crew change entered continuation", mode, err)
+			if err != nil || next.ID == old.ID || next.Admission.CrewDigest != changed.digest || next.Admission.Budget.PreviousRun != old.ID || next.Admission.Session != old.Admission.Session {
+				t.Fatal("authorized configuration change lost Session or budget", next, err)
 			}
 		})
 	}
 }
 
-func TestPortableWorkHistoryRebuildsRetrievalForCurrentRun(t *testing.T) {
+func TestPortableWorkHistoryRetainsDeliveredRetrieval(t *testing.T) {
 	content := []InvocationContent{
 		{ID: "task", Kind: "text", Role: "user", Text: "continue work"},
 		{ID: "retrieval", Kind: InvocationContentRetrieval, Role: "user", Text: "stale projection"},
 	}
 	got := portableWorkHistory(content)
-	if len(got) != 1 || got[0].ID != "task" {
+	if len(got) != 2 || got[0].ID != "task" || got[1] != content[1] {
 		t.Fatal(got)
 	}
 }

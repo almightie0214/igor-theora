@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRequest, request studio.NodeRunRequest) (studio.RunManifest, bool, error) {
+func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRequest, binding AgentBinding, request studio.NodeRunRequest) (studio.RunManifest, bool, error) {
 	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return studio.RunManifest{}, false, nil
 	}
@@ -26,11 +26,11 @@ func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRe
 	if err = a.validateWorkWorkspace(ctx, q, plan); err != nil {
 		return studio.RunManifest{}, true, err
 	}
-	crewRequest, err := a.root.crew.RestoreRequest(ctx, prior.Crew, prior.CrewDigest)
+	binding, err = a.prepareWorkCrew(ctx, q, binding)
 	if err != nil {
 		return studio.RunManifest{}, true, err
 	}
-	snapshot, err := a.assignedCrew(ctx, q, crewRequest)
+	snapshot, err := a.assignedCrew(ctx, q, binding.Crew)
 	if err != nil {
 		return studio.RunManifest{}, true, err
 	}

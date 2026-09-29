@@ -83,7 +83,7 @@ func (s *Store) PlanAdmittedWorkspace(ctx context.Context, m RunManifest, reposi
 	if m.Admission.Review != nil {
 		return p, nil
 	}
-	w, err := s.WorkSessionWorkspace(ctx, m)
+	w, err := s.recoverableWorkSessionWorkspace(ctx, m)
 	if err != nil || w.GitRepository != repository {
 		return WorkWorkspacePlan{}, errors.Join(ErrConflict, err)
 	}

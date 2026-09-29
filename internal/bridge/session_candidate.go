@@ -71,12 +71,26 @@ func configuredCandidateConfig(config DevelopmentTaskConfig, work flow.WorkRequi
 		planned, err := planSessionTask(work.Request.Project, config)
 		return planned, planned.Stages[work.Work.Stage], false, err
 	}
-	binding, ok := config.Nodes[node.ID]
-	if !ok || binding.Development != nil || binding.ExecutorKey != node.ExecutorKey {
-		return config, AgentBinding{}, false, errors.New("unconfigured executor candidate")
+	binding, err := configuredNodeBinding(config, work)
+	if err != nil {
+		return config, AgentBinding{}, false, err
 	}
 	config.Nodes = map[flow.NodeID]AgentBinding{node.ID: binding}
 	return config, binding, false, nil
+}
+
+// A fresh clone keeps its authored executor binding through Flow's explicit
+// recovery provenance. A new Node identity never broadens configured authority.
+func configuredNodeBinding(config DevelopmentTaskConfig, work flow.WorkRequirement) (AgentBinding, error) {
+	node := work.Material.Node
+	binding, ok := config.Nodes[node.ID]
+	if recovery := work.Request.FreshRecovery; recovery != nil && !ok && len(recovery.Sources) != 0 {
+		binding, ok = config.Nodes[flow.NodeID(recovery.Sources[0].Node)]
+	}
+	if !ok || binding.Development != nil || binding.ExecutorKey != node.ExecutorKey {
+		return AgentBinding{}, errors.New("unconfigured executor candidate")
+	}
+	return binding, nil
 }
 
 func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (DevelopmentTaskConfig, AgentBinding, bool, error) {

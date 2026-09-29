@@ -10,6 +10,18 @@ import (
 	"encoding/json"
 )
 
+// InvocationDispatchEvidence is the provider-neutral request, event stream and
+// settlement evidence. Adapter-private transport data lives alongside it.
+type InvocationDispatchEvidence struct {
+	CommonDigest, EvidenceDigest [32]byte
+	Request                      InvocationRequest
+	Events                       []InvocationEvent
+	Result                       InvocationResult
+	Mappings                     []NativeCallMapping
+	NoDispatch                   bool
+	WallMilliseconds             uint64 `json:",omitzero"`
+}
+
 // DispatchEvidence is a canonical event stream for the complete-response adapter:
 // intent -> response (including usage), or intent -> unknown. Absence of a response
 // after restart is unknown, never permission to replay. Body bytes are not journaled.
@@ -20,7 +32,8 @@ type DispatchEvidence struct {
 	Status        int
 	Context       ContextObservation
 	Binding       InvocationContextBinding
-	OAuth         *OAuthDispatchEvidence `json:",omitempty"`
+	Invocation    *InvocationDispatchEvidence `json:"-"`
+	OAuth         *OAuthDispatchEvidence      `json:"-"`
 }
 
 type InvocationContextBinding struct {
@@ -97,8 +110,8 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 		if e = recordDispatchProjection(ctx, tx, out.Operation.Binding, "response", EvidenceInvocation, raw); e != nil {
 			return e
 		}
-		if out.OAuth != nil {
-			if e = saveOAuthMeter(ctx, tx, out, "response", "studio-response:"+out.Dispatch+"/response"); e != nil {
+		if out.Invocation != nil {
+			if e = saveInvocationMeter(ctx, tx, out, "response", "studio-response:"+out.Dispatch+"/response"); e != nil {
 				return e
 			}
 		}
@@ -107,18 +120,18 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 }
 
 func publicDispatchStatus(out DispatchEvidence) string {
-	if out.OAuth == nil {
+	if out.Invocation == nil {
 		return "recorded"
 	}
 	switch {
-	case out.OAuth.NoDispatch:
+	case out.Invocation.NoDispatch:
 		return "not_dispatched"
-	case out.OAuth.StreamFailure != nil:
+	case out.OAuth != nil && out.OAuth.StreamFailure != nil:
 		return "interrupted"
-	case out.OAuth.HTTPError != nil:
+	case out.OAuth != nil && out.OAuth.HTTPError != nil:
 		return "failed"
-	case out.OAuth.Result.Terminal.Reason != "":
-		return out.OAuth.Result.Terminal.Reason
+	case out.Invocation.Result.Terminal.Reason != "":
+		return out.Invocation.Result.Terminal.Reason
 	default:
 		return "recorded"
 	}

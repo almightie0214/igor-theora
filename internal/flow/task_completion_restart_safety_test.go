@@ -111,7 +111,7 @@ func TestTaskCompletionRestartKeepsExhaustedRetryAllowance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var used int
-	if err = r.store.db.QueryRow(`SELECT retry_count FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, out.Revision.ID, out.Revision.Revision, out.Implement).Scan(&used); err != nil || used != 2 {
+	if err = r.store.db.QueryRow(`SELECT retry_count FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, out.Revision.ID, out.Revision.Revision, out.Node).Scan(&used); err != nil || used != 2 {
 		t.Fatal("retry allowance reset", used, err)
 	}
 }

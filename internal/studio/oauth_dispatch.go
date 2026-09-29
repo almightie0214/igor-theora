@@ -22,17 +22,11 @@ type CodexDispatchCommand struct {
 }
 
 type OAuthDispatchEvidence struct {
-	StreamFailure                            *CodexStreamFailure `json:",omitempty"`
-	HTTPError                                *CodexHTTPError     `json:",omitempty"`
-	Grant                                    GrantBinding
-	CommonDigest, WireDigest, EvidenceDigest [32]byte
-	Request                                  InvocationRequest
-	Events                                   []InvocationEvent
-	Result                                   InvocationResult
-	Mappings                                 []NativeCallMapping
-	ProtectedPrivate                         []byte `json:",omitempty"`
-	NoDispatch                               bool
-	WallMilliseconds                         uint64 `json:",omitempty"`
+	StreamFailure    *CodexStreamFailure `json:",omitempty"`
+	HTTPError        *CodexHTTPError     `json:",omitempty"`
+	Grant            GrantBinding
+	WireDigest       [32]byte
+	ProtectedPrivate []byte `json:",omitempty"`
 }
 
 type CodexExecutor struct {
@@ -72,7 +66,7 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 }
 
 // dispatchIntent owns a committed intent; failures before transport can prove no dispatch.
-func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchCommand, wire CodexEncodedInvocation, selection SelectionReceipt, out DispatchEvidence, started time.Time) (DispatchEvidence, error) {
+func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchCommand, wire EncodedInvocation, selection SelectionReceipt, out DispatchEvidence, started time.Time) (DispatchEvidence, error) {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	// Only this intent owner can prove that transport was never entered.
@@ -87,8 +81,8 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	}
 	if err != nil {
 		clear(access)
-		out.OAuth.NoDispatch = true
-		out.OAuth.WallMilliseconds = oauthElapsedMilliseconds(started)
+		out.Invocation.NoDispatch = true
+		out.Invocation.WallMilliseconds = oauthElapsedMilliseconds(started)
 		if saveErr := e.store.saveDispatch(persist, out); saveErr != nil {
 			return out, &unsettledDispatchError{cause: saveErr}
 		}
@@ -102,14 +96,14 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	persist, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if receiveErr == nil {
-		receiveErr = captureOAuthResponse(out.OAuth, decoded)
+		receiveErr = captureOAuthResponse(&out, decoded)
 		if receiveErr != nil {
 			decoded.StreamFailure = codexCaptureDiagnostic(decoded, receiveErr)
 		}
 	}
 	out.OAuth.HTTPError = decoded.HTTPError
 	out.OAuth.StreamFailure = decoded.StreamFailure
-	out.OAuth.WallMilliseconds = oauthElapsedMilliseconds(started)
+	out.Invocation.WallMilliseconds = oauthElapsedMilliseconds(started)
 	if err = e.store.saveDispatch(persist, out); err != nil {
 		return out, &unsettledDispatchError{cause: err}
 	}
@@ -132,9 +126,9 @@ type unsettledDispatchError struct{ cause error }
 func (e *unsettledDispatchError) Error() string { return e.cause.Error() }
 func (e *unsettledDispatchError) Unwrap() error { return e.cause }
 
-func captureOAuthResponse(out *OAuthDispatchEvidence, decoded CodexDecodedInvocation) error {
-	_, digest, err := CanonicalInvocationEvidence(out.Request, decoded.Events)
-	if err != nil {
+func captureOAuthResponse(out *DispatchEvidence, decoded CodexDecodedInvocation) error {
+	common := *out.Invocation
+	if err := captureInvocationResponse(&common, decoded.Events, decoded.Mappings); err != nil {
 		return err
 	}
 	if len(decoded.Private) != 0 {
@@ -143,13 +137,12 @@ func captureOAuthResponse(out *OAuthDispatchEvidence, decoded CodexDecodedInvoca
 			return err
 		}
 		defer clear(raw)
-		out.ProtectedPrivate, err = protectCredential(raw)
+		out.OAuth.ProtectedPrivate, err = protectCredential(raw)
 		if err != nil {
 			return ErrUnavailable
 		}
 	}
-	out.Events, out.Result = decoded.Events, decoded.Result
-	out.Mappings, out.EvidenceDigest = decoded.Mappings, digest
+	*out.Invocation = common
 	return nil
 }
 

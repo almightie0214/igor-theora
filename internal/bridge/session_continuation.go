@@ -22,6 +22,9 @@ func (s *developmentSession) bindImplementationContinuation(ctx context.Context,
 	if err = s.rt.agents.store.PrepareWaitingWorkContinuation(ctx, request); err != nil {
 		return b, fmt.Errorf("prepare waiting work continuation: %w", err)
 	}
+	if err = s.rt.agents.restoreContinuationWorkspace(ctx, q, b); err != nil {
+		return b, err
+	}
 	p, err := s.rt.agents.store.PlanWorkWorkspace(ctx, workWorkspaceCommand(request, b))
 	if err != nil {
 		return b, err
@@ -58,18 +61,10 @@ func (s *developmentSession) bindReviewSession(ctx context.Context, q flow.Execu
 	return b, err
 }
 
-// A settled provider refusal may select the current approved route. Every
-// role's Studio admission still validates the same Agent, contract and authority.
+// A new attempt uses Flow's current assignment and Crew authority. Session
+// history and accounting are retained independently of the executing Agent.
 func (s *developmentSession) bindContinuationCrew(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, previous studio.RunManifest) (AgentBinding, error) {
-	routeChange, err := s.rt.agents.continuationRouteChangeAllowed(ctx, q, previous)
-	if err != nil {
-		return b, err
-	}
-	if routeChange {
-		b, err = s.rt.agents.prepareWorkCrew(ctx, q, b)
-	} else {
-		b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, previous.Admission.Crew, previous.Admission.CrewDigest)
-	}
+	b, err := s.rt.agents.prepareWorkCrew(ctx, q, b)
 	b.AutoCrew, b.AdmissionError, b.BudgetConductor = false, nil, nil
 	return b, err
 }

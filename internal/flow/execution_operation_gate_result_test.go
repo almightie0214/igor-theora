@@ -10,7 +10,10 @@ import (
 func TestExecutionOperationGateResultPreservesOriginalResultAndRollsBack(t *testing.T) {
 	r, q, candidate := confirmationGateFixture(t)
 	source := interruptOwnerGateResult(t, r, q)
-	evidence := ReviewGateEvidence{Binding: ReviewBinding{Candidate: candidate, Gate: ReviewGateReference{Path: "original/gate.json", Digest: sha256.Sum256([]byte("native Gate result"))}}, Outcome: "hard_violation"}
+	binding := reviewFixtureBinding()
+	binding.Candidate = candidate
+	binding.Gate = ReviewGateReference{Path: "original/gate.json", Digest: sha256.Sum256([]byte("native Gate result"))}
+	evidence := ReviewGateEvidence{Binding: binding, Outcome: "hard_violation"}
 	base := successResult(q)
 	base.CommandID, base.ResultID = "completed-owner-gate", "completed-owner-gate"
 	failed, err := CompleteDevelopmentGateResult(base, q, evidence)

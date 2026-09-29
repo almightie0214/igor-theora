@@ -14,11 +14,11 @@ func TestPublishAdmissionConsumedBeforeGitAndNeverReplayed(t *testing.T) {
 	// An unsupported transport reaches Studio but cannot execute Git. Identity is
 	// preserved on failure and the consumed response cannot grant a second attempt.
 	target := studio.IntegrationGitTarget{RepositoryRefKey: "physical-key", Kind: "remote", BranchRef: "refs/heads/main"}
-	out, err := PublishAdmittedIntegration(context.Background(), &admission, "", target)
+	out, err := PublishAdmittedIntegration(context.Background(), &admission, "", target, func(context.Context) error { return nil })
 	if err == nil || out.Intent != "intent" || out.Origin.RunID != q.RunID || out.EffectState != "not_started" || admission.MutationAllowed {
 		t.Fatalf("%+v %+v %v", admission, out, err)
 	}
-	out, err = PublishAdmittedIntegration(context.Background(), &admission, "", target)
+	out, err = PublishAdmittedIntegration(context.Background(), &admission, "", target, func(context.Context) error { return nil })
 	if err == nil || out.Intent != "" {
 		t.Fatalf("replayed admission reached executor: %+v %v", out, err)
 	}
@@ -42,7 +42,7 @@ func TestPublishAdmissionRejectsReservationMismatch(t *testing.T) {
 				entry.Reserved = false
 			}
 			a := flow.IntegrationAdmission{Intent: i, MutationAllowed: true}
-			out, err := PublishAdmittedIntegration(context.Background(), &a, "", studio.IntegrationGitTarget{RepositoryRefKey: "key", Kind: "local", BranchRef: "refs/heads/main"})
+			out, err := PublishAdmittedIntegration(context.Background(), &a, "", studio.IntegrationGitTarget{RepositoryRefKey: "key", Kind: "local", BranchRef: "refs/heads/main"}, func(context.Context) error { return nil })
 			if err != flow.ErrStaleRun || a.MutationAllowed || out.Intent != "" {
 				t.Fatalf("%+v %v", out, err)
 			}

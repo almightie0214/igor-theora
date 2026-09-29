@@ -5,23 +5,26 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
-// Only a settled supervisory recovery result can request a fresh Lane. The
-// employee, Role, workspace, checkpoint and cumulative budget remain unchanged.
+// A changed execution identity or settled supervisory recovery receives a new
+// Lane. Portable Session, workspace, checkpoint and usage remain unchanged.
 func (s *Store) recoverWorkLane(ctx context.Context, c *AdmissionCommand, previous RunManifest) error {
 	result, err := s.workSessionResult(ctx, previous)
 	if err != nil {
 		return err
 	}
-	if result.Budget == nil || result.Budget.Reason != "token_supervision_recovery_required" || result.Budget.TokenAssessment == "" {
+	changed := c.Lane.Agent != c.Crew.agent || c.Lane.RoleRevision != fmt.Sprintf("%x", c.Crew.contractDigest)
+	recovery := result.Budget != nil && result.Budget.Reason == "token_supervision_recovery_required" && result.Budget.TokenAssessment != ""
+	if !changed && !recovery {
 		return nil
 	}
 	q := c.Origin.NodeRun
-	if q == nil || q.ContinuationRun == "" {
+	if q == nil || q.SessionSourceRun == "" {
 		return ErrConflict
 	}
-	lane, err := s.CreateLane(ctx, c.Lane.Room, c.Crew.agent, c.Lane.RoleRevision, "recovered-"+q.RunID)
+	lane, err := s.CreateLane(ctx, c.Lane.Room, c.Crew.agent, fmt.Sprintf("%x", c.Crew.contractDigest), "recovered-"+q.RunID)
 	if err != nil {
 		return err
 	}

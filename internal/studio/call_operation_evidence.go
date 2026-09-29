@@ -284,14 +284,23 @@ func invalidRejectedView(view ContextView, operation CallOperation, dispatch str
 
 func callOperationIdentity(run AgentRunID, dispatch string, selected SelectionReceipt, intent DispatchEvidence) (CallOperationEvidence, error) {
 	binding := selected.Binding
-	if binding.AgentRun != string(run) || binding.Dispatch != dispatch || binding.Invocation == "" || intent.Dispatch != dispatch || intent.Operation.Binding != binding || intent.OAuth == nil || intent.OAuth.Request.ID != binding.Invocation || string(intent.OAuth.Grant.Account) != binding.Route.Account {
+	if binding.AgentRun != string(run) || binding.Dispatch != dispatch || binding.Invocation == "" || intent.Dispatch != dispatch || intent.Operation.Binding != binding || intent.Invocation == nil || intent.Invocation.Request.ID != binding.Invocation || intent.Invocation.Request.Scope.Provider != binding.Route.Provider || intent.Invocation.Request.Scope.Model != binding.Route.Model {
 		return CallOperationEvidence{}, ErrConflict
 	}
-	return CallOperationEvidence{AgentRun: run, Invocation: binding.Invocation, Dispatch: dispatch, Account: AccountID(binding.Route.Account), Route: binding.Route, Purpose: callRequestPurpose(intent.OAuth.Request)}, nil
+	if intent.OAuth != nil && string(intent.OAuth.Grant.Account) != binding.Route.Account {
+		return CallOperationEvidence{}, ErrConflict
+	}
+	return CallOperationEvidence{AgentRun: run, Invocation: binding.Invocation, Dispatch: dispatch, Account: AccountID(binding.Route.Account), Route: binding.Route, Purpose: callRequestPurpose(intent.Invocation.Request)}, nil
 }
 
 func sameCallOperation(intent, response DispatchEvidence) bool {
-	return response.Dispatch == intent.Dispatch && response.Operation == intent.Operation && response.RequestDigest == intent.RequestDigest && response.Binding == intent.Binding && response.OAuth != nil && intent.OAuth != nil && response.OAuth.Request.ID == intent.OAuth.Request.ID && response.OAuth.Grant == intent.OAuth.Grant && response.OAuth.CommonDigest == intent.OAuth.CommonDigest && response.OAuth.WireDigest == intent.OAuth.WireDigest
+	if response.Invocation == nil || intent.Invocation == nil || (response.OAuth == nil) != (intent.OAuth == nil) {
+		return false
+	}
+	if intent.OAuth != nil && (response.OAuth.Grant != intent.OAuth.Grant || response.OAuth.WireDigest != intent.OAuth.WireDigest) {
+		return false
+	}
+	return response.Dispatch == intent.Dispatch && response.Operation == intent.Operation && response.RequestDigest == intent.RequestDigest && response.Binding == intent.Binding && response.Invocation.Request.ID == intent.Invocation.Request.ID && response.Invocation.CommonDigest == intent.Invocation.CommonDigest
 }
 
 func callOperationMeter(ctx context.Context, tx *sql.Tx, run AgentRunID, invocation string) (InvocationMeterReceipt, bool, error) {

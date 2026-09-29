@@ -39,6 +39,7 @@ func reviewFixtureGatePayload(outcome string) []byte {
 
 func setReviewFixtureVerdict(c *SettleCommand) {
 	verdict := ReviewVerdict{Binding: reviewFixtureBinding(), Verdict: DevelopmentOutcome(c.Outcome), Findings: []ReviewFinding{}}
+	c.Completion = &CompletionEvidence{Commit: verdict.Binding.Commit, Tree: verdict.Binding.Tree, Evidence: []string{verdict.Binding.Candidate.Object}}
 	if c.Outcome == "changes_requested" {
 		verdict.Findings = []ReviewFinding{{ID: "finding-1", Severity: "P1", Path: "internal/flow/review.go", StartLine: 1, EndLine: 2, Summary: "Validate exact binding", Detail: "Reject another candidate before storing success"}}
 	}

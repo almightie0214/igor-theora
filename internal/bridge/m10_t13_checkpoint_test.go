@@ -27,8 +27,8 @@ func TestM10T13InheritedCheckpointReachesFlowSuccessor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var evidence studio.BudgetSummary
-	if err = json.Unmarshal([]byte(c.BudgetEvidence), &evidence); err != nil || evidence.CheckpointRun != "run-a" || evidence.Checkpoint != want {
+	var evidence struct{ Reference, CheckpointRun string }
+	if err = json.Unmarshal([]byte(c.BudgetEvidence), &evidence); err != nil || evidence.CheckpointRun != "run-a" || evidence.Reference != "studio-run:run-b/budget" {
 		t.Fatal("budget lineage lost", err)
 	}
 	if _, err = rt.root.flow.Settle(ctx, c); err != nil {
@@ -44,6 +44,7 @@ func TestM10T13InheritedCheckpointReachesFlowSuccessor(t *testing.T) {
 	if _, err = rt.root.flow.ResumeParked(ctx, flow.ResumeParkedCommand{Project: q.Project, CommandID: "checkpoint-resume", ExpectedRun: q.RunID, BudgetReference: "approved-new-budget"}); err != nil {
 		t.Fatal(err)
 	}
+	startFlowFixture(t, rt.root.flow, q.Project, "checkpoint-explicit-start")
 	next := harnessClaim(t, rt.root.flow, "checkpoint-successor")
 	var got studio.ProgressCheckpoint
 	if err = json.Unmarshal(next.Checkpoint, &got); err != nil || got != want {

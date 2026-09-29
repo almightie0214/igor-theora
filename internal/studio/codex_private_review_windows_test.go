@@ -12,10 +12,10 @@ func TestPrivateReplayRejectsInventedSourcePositions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := first.OAuth.Request.ID
+	source := first.Invocation.Request.ID
 	fake := InvocationContent{ID: source + "/item/4", Kind: "text", Role: "assistant", Text: "invented source position"}
 	for i, item := range c.Request.Content {
-		if item.ID == first.OAuth.Result.Content[0].ID {
+		if item.ID == first.Invocation.Result.Content[0].ID {
 			tail := append([]InvocationContent{fake}, c.Request.Content[i:]...)
 			c.Request.Content = append(c.Request.Content[:i:i], tail...)
 			break

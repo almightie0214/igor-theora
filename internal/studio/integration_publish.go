@@ -32,11 +32,12 @@ type PublishIntegrationCommand struct {
 	SourceGitRepository  string
 	IntegrationGitTarget IntegrationGitTarget
 	Admission            PublishIntegrationAdmission
+	ValidateAuthority    func(context.Context) error
 }
 
 // IntegrationPublishEvidence records a ref update acknowledgement or read-only
 // confirmation, not Task success. Once dispatched, failure is conservatively
-// unknown; neither this result nor reconciliation authorizes a mutation retry.
+// unknown; reconciliation needs a fresh owner authority check before a retry.
 type IntegrationPublishEvidence struct {
 	Intent, Reservation        string
 	Origin                     WorktreeOrigin

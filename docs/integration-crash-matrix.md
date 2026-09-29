@@ -83,6 +83,12 @@ Publication은 exact reviewed candidate와 expected old target head에 묶인 on
 Unknown publication은 blind push retry를 허용하지 않는다. 원 intent와 실제 ref를 먼저 관측하고, exact target
 confirmation 뒤에만 Task/completion projection을 전진시킨다.
 
+Exact M은 효과 확인, exact H는 현재 Start와 원 intent 권한 아래 expected-old CAS 재시도,
+foreign commit은 새 candidate/review chain으로 전환한다. 관측 불가·symbolic ref·남은 crash fence는
+미확정 상태와 해당 자원 보호를 유지한다. 재관측을 최초 dispatch의 `NotStarted`로 바꾸지 않는다.
+`TestProjectPublicationExpectedHeadRetriesOriginalIntentOnStart`, `TestIntegrationRefConflictCreatesFreshCandidatePreservingResult`,
+`TestRetryIntegrationRejectsAuthorityRevocationAndExpectedOldRace`가 이 경계를 검증한다.
+
 ## Owner 분리
 
 - Flow: Run/claim/epoch/Graph/result/integration reservation/confirmation과 common Investigation receipt.

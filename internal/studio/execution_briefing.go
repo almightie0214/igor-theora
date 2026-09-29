@@ -41,6 +41,7 @@ type ExecutionLoopObservation struct {
 }
 
 type ExecutionBudgetObservation struct {
+	Worker, Supervisor                       *ExecutionUsageObservation `json:",omitempty"`
 	Identity, ApprovalReference, MeterStatus string
 	InputTokens, OutputTokens                uint64
 	ReasoningTokens, CostMicros              *uint64
@@ -179,8 +180,11 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 }
 
 func publicExecutionBudget(b BudgetSummary) *ExecutionBudgetObservation {
+	chargedCost := b.CostMicros
+	worker, supervisor, b := executionMeterBudget(b)
 	unknown := len(b.Unsettled) + len(b.CostUnsettled) + len(b.ReasoningUnsettled)
 	out := &ExecutionBudgetObservation{
+		Worker: worker, Supervisor: supervisor,
 		Identity: b.Identity, ApprovalReference: b.ApprovalReference, MeterStatus: b.MeterStatus,
 		InputTokens: b.InputTokens, OutputTokens: b.OutputTokens, ReasoningTokens: b.ReasoningTokens, CostMicros: b.CostMicros,
 		UnknownUsage: unknown, UnsettledEffects: len(b.UnsettledEffects), Reason: b.Reason, Resumable: b.Resumable, RemainingWork: boundedStudioText(b.RemainingWork, 400),
@@ -194,8 +198,8 @@ func publicExecutionBudget(b BudgetSummary) *ExecutionBudgetObservation {
 	}
 	out.Reasoning = publicBudgetLimit(b.Limits.ReasoningTokens, reasoning, b.ReasoningTokens == nil || len(b.ReasoningUnsettled) > 0)
 	var cost uint64
-	if b.CostMicros != nil {
-		cost = *b.CostMicros
+	if chargedCost != nil {
+		cost = *chargedCost
 	}
 	out.Cost = publicBudgetLimit(b.Limits.CostMicros, cost, b.CostMicros == nil || len(b.CostUnsettled) > 0)
 	return out

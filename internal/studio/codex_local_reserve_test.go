@@ -123,7 +123,7 @@ func TestCodexMaximumContextRejectsOtherProviderOrProtocol(t *testing.T) {
 	for _, scope := range []InvocationScope{{Provider: "other", Protocol: CodexProtocol}, {Provider: "openai", Protocol: "other"}} {
 		r, model := capacityFixture()
 		r.Scope.Provider, r.Scope.Protocol = scope.Provider, scope.Protocol
-		if _, err := measureCodexCapacity(r, CodexEncodedInvocation{}, model); !errors.Is(err, ErrUnavailable) {
+		if _, err := measureCodexCapacity(r, EncodedInvocation{}, model); !errors.Is(err, ErrUnavailable) {
 			t.Fatal("Codex context policy applied to another provider or protocol", scope, err)
 		}
 	}

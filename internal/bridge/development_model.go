@@ -29,11 +29,8 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		}
 		processAuthority = authority
 	}
-	loop, err := a.loopCommand(ctx, q, m, b.MaxOutputTokens, b.Progress, processAuthority)
-	if err != nil {
-		return flow.SettleCommand{}, err
-	}
-	result, executeErr := a.executeCodex(ctx, q, loop)
+	loop := studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: b.MaxOutputTokens, Progress: b.Progress, ProcessAuthority: processAuthority}
+	result, executeErr := a.executeDevelopmentLoop(ctx, q, m, workspace, loop)
 	waiting, classified := a.classifyDevelopmentWait(ctx, q, m, &result, executeErr)
 	if waiting {
 		return flow.SettleCommand{}, classified
@@ -47,32 +44,28 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		return c, fmt.Errorf("development model result: %w", errors.Join(err, executeErr))
 	}
 	if c.Class != "success" {
+		if c.Stop != nil {
+			executeErr = errors.Join(executeErr, a.preserveDevelopmentHandoff(ctx, q, m, workspace))
+		}
 		return c, executeErr
 	}
 	if stage == flow.DevelopmentReview {
-		p := m.Admission.Review
-		gate := reviewerGateEvidence(p)
-		current, currentErr := a.developmentLearningCandidates(ctx, b.Development.GitRepository, material)
-		if currentErr == nil {
-			gate.LearningCandidates = flowLearningCandidates(current)
-		} else {
-			gate.LearningCandidates = nil
-		}
-		return flow.CompleteDevelopmentReviewResult(c, q, gate, flow.DevelopmentReviewSubmission{
-			Contract: result.Output.Contract, Verdict: result.Output.Verdict, Findings: result.Output.Findings, LearningDecisions: flowLearningDecisions(result.Output.LearningDecisions),
-		})
+		return a.completeDevelopmentReview(ctx, c, q, b, material, m, result)
 	}
 	lease := a.developmentLease(q, workspace.Origin)
 	var submission studio.ImplementationSubmission
 	err = a.withDevelopmentEffect(ctx, q, workspace.GitRepository, "seal-submission", func() (bool, error) {
 		var sealErr error
 		submission, sealErr = a.store.SealImplementationSubmission(ctx, m, workspace, result, string(stage), lease)
+		if sealErr == nil {
+			_, sealErr = studio.PreserveWorkflowTree(ctx, workspace, q.WorkflowRun, q.RunID, submission.SourceHead, submission.ProspectiveTree, lease)
+		}
 		return sealErr == nil, sealErr
 	})
 	if err != nil {
 		return c, fmt.Errorf("seal development submission: %w", err)
 	}
-	return completeDevelopmentSubmission(c, q, stage, submission, material)
+	return a.completePreservedSubmission(ctx, c, q, stage, submission, material, m, workspace, result)
 }
 
 func (a *agentRuntime) classifyDevelopmentWait(ctx context.Context, q flow.ExecutionRequest, manifest studio.RunManifest, result *studio.LoopResult, cause error) (bool, error) {
@@ -124,7 +117,7 @@ func (a *agentRuntime) replayOrBindDevelopmentSubmission(ctx context.Context, q 
 	if found {
 		c, err := normalizeAgentResult(q, m, result, b, nil)
 		if err == nil {
-			c, err = completeDevelopmentSubmission(c, q, b.Development.Stage, submission, material)
+			c, err = a.completePreservedSubmission(ctx, c, q, b.Development.Stage, submission, material, m, workspace, result)
 		}
 		return c, nil, true, err
 	}
@@ -319,6 +312,11 @@ func flowLearningDecisions(decisions []studio.LearningReviewDecision) []flow.Lea
 
 func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, studio.WorktreeReceipt, *studio.ToolEffectAuthority, error) {
 	stage := b.Development.Stage
+	if stage != flow.DevelopmentReview {
+		if err := a.restoreContinuationWorkspace(ctx, q, b); err != nil {
+			return studio.RunManifest{}, studio.WorktreeReceipt{}, nil, err
+		}
+	}
 	var m studio.RunManifest
 	var workspace studio.WorktreeReceipt
 	var err error

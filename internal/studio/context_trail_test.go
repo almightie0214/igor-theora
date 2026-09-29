@@ -14,10 +14,10 @@ func TestContextTrailPreservesClaimLimitationsAndSourceCut(t *testing.T) {
 	included := contextTrailEvidenceFixture("included", 0, 7)
 	omitted := contextTrailEvidenceFixture("omitted", 7, 15)
 	handoff := contextTrailHandoffFixture(included, omitted)
-	request := InvocationRequest{Content: []InvocationContent{{ID: contextTrailContentID, Kind: "text", Role: "user", Text: "stale"}}}
+	request := InvocationRequest{}
 
-	replaceContextTrail(&request, &work, handoff)
-	replaceContextTrail(&request, &work, handoff)
+	appendContextTrail(&request, &work, handoff)
+	appendContextTrail(&request, &work, handoff)
 	trail := decodedContextTrail(t, request)
 	assertContextTrailIdentity(t, request, trail, work)
 	assertContextTrailState(t, trail)
@@ -29,7 +29,7 @@ func TestContextTrailPreservesClaimLimitationsAndSourceCut(t *testing.T) {
 func assertContextTrailIdentity(t *testing.T, request InvocationRequest, trail contextTrailProjection, work ActiveWork) {
 	t.Helper()
 	if countContentID(request.Content, contextTrailContentID) != 1 {
-		t.Fatal("trail accumulated instead of replacing its D item")
+		t.Fatal("unchanged trail was appended twice")
 	}
 	if trail.StateRevision != work.Revision || trail.StateDigest != work.Digest || trail.CoveredSourceCut == ([32]byte{}) || trail.ProjectionDigest == ([32]byte{}) {
 		t.Fatalf("trail lost state/cut identity: %+v", trail)
@@ -91,7 +91,7 @@ func TestContextTrailOmitsInvalidOptionalHandoffWithoutLosingOwnerState(t *testi
 			if err := protectActiveWork(&request, &work); err != nil {
 				t.Fatal(err)
 			}
-			replaceContextTrail(&request, &work, test.handoff)
+			appendContextTrail(&request, &work, test.handoff)
 			trail := decodedContextTrail(t, request)
 			if trail.StateRevision != work.Revision || countContentID(request.Content, activeWorkContentID) != 1 || (trail.Handoff != nil) != test.want {
 				t.Fatalf("optional handoff changed required owner state: %+v", trail)
@@ -110,7 +110,7 @@ func TestContextTrailCarriesHandoffWithInitialOwnerState(t *testing.T) {
 	handoff.Partial = false
 	handoff.DeliveredDigest = reviewerHandoffDigest(*handoff)
 	request := InvocationRequest{}
-	replaceContextTrail(&request, nil, handoff)
+	appendContextTrail(&request, nil, handoff)
 	trail := decodedContextTrail(t, request)
 	if trail.StateRevision != initialActiveWorkRevision || trail.Handoff == nil || len(trail.Handoff.Claims) != 1 {
 		t.Fatal("initial owner state dropped the reviewer handoff", trail)
@@ -125,7 +125,6 @@ func TestContextTrailRebuildsForFollowUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := cloneInvocationRequest(command.Request)
-	stripContextTrail(&input)
 	composer := codexCallComposer{agent: NewAgentExecutor(store, ExecutionAuthority{}), command: LoopCommand{Lane: command.Lane, Run: command.Run}}
 	if err := composer.applyActiveWork(t.Context(), &input); err != nil {
 		t.Fatal(err)
@@ -158,15 +157,15 @@ func TestContextTrailExactSourceReopenDoesNotAccumulate(t *testing.T) {
 	handoff.DeliveredDigest = reviewerHandoffDigest(*handoff)
 	work := contextTrailWorkFixture()
 	input := InvocationRequest{Content: []InvocationContent{{ID: "ordinary", Kind: "text", Role: "user", Text: "continue"}}}
-	replaceContextTrail(&input, &work, handoff)
+	appendContextTrail(&input, &work, handoff)
 	trail := decodedContextTrail(t, input)
 	if len(trail.IncludedSourceRanges) != 1 || trail.IncludedSourceRanges[0].DeliveredDigest != read.DeliveredDigest || strings.Contains(trailItem(input).Text, read.Content) {
 		t.Fatal("trail did not preserve the exact pointer-only source binding")
 	}
 	turn := InvocationTurn{Content: []InvocationContent{{ID: "answer", Kind: "text", Role: "assistant", Text: "done"}}}
 	finished, err := new(AgentExecutor).advanceInvocationInput(t.Context(), LoopCommand{}, &input, turn, new(LoopResult))
-	if err != nil || finished || countContentID(input.Content, contextTrailContentID) != 0 {
-		t.Fatalf("trail accumulated into the next invocation: %+v %v", input.Content, err)
+	if err != nil || finished || countContentID(input.Content, contextTrailContentID) != 1 {
+		t.Fatalf("delivered trail was removed from history: %v", err)
 	}
 }
 
@@ -216,8 +215,8 @@ func decodedContextTrail(t *testing.T, request InvocationRequest) contextTrailPr
 }
 
 func trailItem(request InvocationRequest) *InvocationContent {
-	for i := range request.Content {
-		if request.Content[i].ID == contextTrailContentID {
+	for i := len(request.Content) - 1; i >= 0; i-- {
+		if request.Content[i].ID == contextTrailContentID || strings.HasPrefix(request.Content[i].ID, contextTrailContentID+"-") {
 			return &request.Content[i]
 		}
 	}

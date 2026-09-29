@@ -111,9 +111,17 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
   function paintProgress(row) {
     const goal = snapshot?.Goals.find(g => g.Bundle.ID === row.dataset.goal);
     const observation = observations.get(row.dataset.goal);
-    const runtime = observation?.Flow?.Status === 'ok' ? observation.Flow.Data?.Runtime : undefined;
+    let runtime = observation?.Flow?.Status === 'ok' ? observation.Flow.Data?.Runtime : undefined;
     const progress = row.querySelector('[data-task-progress]');
     if (!progress || !goal) return;
+    if (!runtime) {
+      const { owner, freshness } = queryControl({ kind: 'task', goal: goal.Bundle.ID, task: row.dataset.task });
+      if (freshness === 'current' && owner?.Current?.Node) {
+        runtime = { Snapshot: { Bundle: goal.Bundle }, Frontier: { Nodes: {
+          [owner.Current.Node]: { Task: row.dataset.task, State: owner.Current.State },
+        } } };
+      }
+    }
     progress.replaceChildren();
     for (const value of taskProgress(goal, row.dataset.task, runtime)) {
       const step = element('span', undefined, 'task-progress-value');
@@ -128,16 +136,12 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     }
     if (!progress.childElementCount) progress.textContent = '등록된 단계 없음';
   }
-  async function refreshStatuses(next) {
+  async function refreshStatuses() {
     ++statusGeneration;
     observations.clear();
     paintStatuses();
-    if (!queryEvidence || !next) return;
-    await Promise.all(next.Goals.map(async goal => {
-      try {
-        await observe('/api/execution/query', { Project: next.Project, Goal: goal.Bundle.ID, Limit: 100 });
-      } catch { /* Keep reason availability unknown, never imply no wait. */ }
-    }));
+    // Current controls already contain the small owner snapshot. Full execution
+    // history is loaded only when the user opens an explicit detail view.
   }
   function paintRecovery() {
     const container = shell.slot('detail').querySelector('[data-recovery]');
@@ -192,6 +196,10 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     heading.id = 'selected-task-heading'; heading.tabIndex = -1;
     heading.append(element('span', task.Key, 'task-detail-key'), element('span', task.Objective));
     container.replaceChildren(heading);
+		const { owner } = queryControl({ kind: 'task', goal: goal.Bundle.ID, task: task.ID });
+		if (owner?.Current?.LastCompletedWork) {
+			container.append(element('p', `최근 완료한 작업: ${owner.Current.LastCompletedWork}`));
+		}
     if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, section => { shell.navigate('settings'); shell.settings(section); });
     else container.append(element('p', task.Description || '등록된 설계서가 없습니다.'));
     paintRecovery();

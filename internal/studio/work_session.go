@@ -3,35 +3,26 @@ package studio
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"reflect"
 )
 
-// WorkSession selects only predecessor identities sealed in a Flow request.
-// It is also a read-only planning port: the returned execution scope lets Flow
-// reserve the actual prior workspace/scratch before a continuation is claimed.
-// Callers authenticate the Flow request; Studio validates its own lineage/effects.
+// WorkSession opens the exact source selected by Flow's compact Session pointer.
+// Missing admission is absence of work, never a reason to scan old attempts.
 func (s *Store) WorkSession(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
-	ids, assignment, err := workSessionSources(q)
-	if err != nil {
-		return RunManifest{}, err
+	if q.SessionSourceRun == "" {
+		return RunManifest{}, sql.ErrNoRows
 	}
-	if q.ContinuationRun != "" {
-		if _, err := s.readWorkSessionSource(ctx, q, q.ContinuationRun, assignment); err != nil {
-			return RunManifest{}, errors.Join(ErrConflict, err)
+	var assignment *FixAssignmentMaterial
+	if q.Material != nil {
+		if _, ok := q.Material.Inputs["assignment"]; ok {
+			value, err := fixAssignment(q)
+			if err != nil {
+				return RunManifest{}, err
+			}
+			assignment = &value
 		}
 	}
-	for i := len(ids) - 1; i >= 0; i-- {
-		m, err := s.readWorkSessionSource(ctx, q, ids[i], assignment)
-		if errors.Is(err, sql.ErrNoRows) && m.ID == "" {
-			continue
-		}
-		if err != nil {
-			return m, err
-		}
-		return m, err
-	}
-	return RunManifest{}, sql.ErrNoRows
+	return s.readWorkSessionSource(ctx, q, q.SessionSourceRun, assignment)
 }
 
 func (s *Store) readWorkSessionSource(ctx context.Context, q NodeRunRequest, run string, assignment *FixAssignmentMaterial) (RunManifest, error) {
@@ -46,35 +37,9 @@ func (s *Store) readWorkSessionSource(ctx context.Context, q NodeRunRequest, run
 	return m, err
 }
 
-func workSessionSources(q NodeRunRequest) ([]string, *FixAssignmentMaterial, error) {
-	var assignment *FixAssignmentMaterial
-	var ids []string
-	if q.Material != nil {
-		if _, ok := q.Material.Inputs["assignment"]; ok {
-			a, err := workSessionAssignment(q)
-			if err != nil {
-				return nil, nil, err
-			}
-			assignment = &a
-			if a.Mode == "original_implementer_resume" {
-				ids = append(ids, a.Lineage.PreviousNodeRun)
-			}
-		}
-	}
-	if q.ContinuationRun != "" {
-		ids = append(ids, q.ContinuationRun)
-	}
-	ids = append(ids, q.ReplacedRuns...)
-	return ids, assignment, nil
-}
-
-func workSessionAssignment(q NodeRunRequest) (FixAssignmentMaterial, error) {
-	return fixAssignment(q)
-}
-
 func validateWorkSession(q NodeRunRequest, m RunManifest, a *FixAssignmentMaterial) error {
 	p := m.Admission.Origin.NodeRun
-	if p == nil || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.RunID == q.RunID {
+	if p == nil || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.RunID == q.RunID || p.WorkflowRun != q.WorkflowRun || p.SessionPurpose != q.SessionPurpose {
 		return ErrConflict
 	}
 	if p.Node != q.Node {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -83,15 +82,12 @@ func assertUnknownIntegration(t *testing.T, out IntegrationPublishEvidence, err 
 }
 
 func TestReconcileIntegrationUnknownNeverReplays(t *testing.T) {
-	for _, kind := range []string{"not-dispatched", "same-tree-descendant", "missing", "symbolic", "remote", "cancelled", "wrong-tree", "wrong-target", "wrong-ref"} {
+	for _, kind := range []string{"missing", "symbolic", "remote", "cancelled", "wrong-tree", "wrong-target", "wrong-ref"} {
 		t.Run(kind, func(t *testing.T) {
 			c := publishFixture(t, "diverged")
 			q := reconciliationFixture(c)
 			ctx := context.Background()
 			switch kind {
-			case "same-tree-descendant":
-				next := strings.TrimSpace(worktreeGit(t, c.IntegrationGitTarget.GitRepository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit-tree", c.Admission.Tree, "-p", c.Admission.Commit, "-m", "external writer"))
-				worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", c.IntegrationGitTarget.BranchRef, next)
 			case "missing":
 				worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", "-d", c.IntegrationGitTarget.BranchRef)
 			case "symbolic":

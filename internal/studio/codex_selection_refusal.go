@@ -117,7 +117,7 @@ func (s *Store) selectionRefusalMappings(ctx context.Context, c LoopCommand, r *
 		if evidence.OAuth == nil {
 			return nil, ErrConflict
 		}
-		all = append(all, evidence.OAuth.Mappings...)
+		all = append(all, evidence.Invocation.Mappings...)
 	}
 	var mappings []NativeCallMapping
 	seen := make(map[string]NativeCallMapping)

@@ -109,7 +109,7 @@ func TestInvocationTurnRejectsSiblingsAndPreservesReceipt(t *testing.T) {
 	s, c, first := dispatchNativeStream(t, twoNativeCallStream())
 	var firstCall, secondCall string
 	var decoded ToolCall
-	for _, item := range first.OAuth.Result.Content {
+	for _, item := range first.Invocation.Result.Content {
 		if item.Call == nil {
 			continue
 		}
@@ -481,7 +481,7 @@ func assertCauseAttribution(t *testing.T, first DispatchEvidence, turn Invocatio
 	t.Helper()
 	got := processingByCall(turn)
 	var ids []string
-	for _, item := range first.OAuth.Result.Content {
+	for _, item := range first.Invocation.Result.Content {
 		if item.Call != nil {
 			ids = append(ids, item.Call.ID)
 		}
@@ -495,7 +495,7 @@ func TestInvocationTurnCompletesPartialRejectWithoutDispatch(t *testing.T) {
 	s, c, first := dispatchNativeStream(t, extraThenValidStream())
 	var causeID, siblingID string
 	var causeCall ToolCall
-	for _, item := range first.OAuth.Result.Content {
+	for _, item := range first.Invocation.Result.Content {
 		if item.Call == nil {
 			continue
 		}

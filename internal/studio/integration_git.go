@@ -107,6 +107,11 @@ func runIntegrationTransaction(ctx context.Context, c PublishIntegrationCommand,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if c.ValidateAuthority != nil {
+		if err := c.ValidateAuthority(ctx); err != nil {
+			return err
+		}
+	}
 	return integrationTransactionStep(input, output, "commit\n", "commit: ok\n")
 }
 

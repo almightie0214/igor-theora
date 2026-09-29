@@ -116,7 +116,7 @@ func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, reaso
 			return err
 		}
 		if reservation.OperationID != "" {
-			return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID)
+			return saveInvocationMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID)
 		}
 		return nil
 	})
@@ -170,7 +170,7 @@ func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopComma
 		if _, err := tx.ExecContext(ctx, `INSERT INTO studio_context_heads VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, c.Run, v.ID); err != nil {
 			return fmt.Errorf("recover terminal context head: %w", err)
 		}
-		if err := saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "terminal-preparation/"+v.ID, "studio-context:"+v.ID); err != nil {
+		if err := saveInvocationMeter(ctx, tx, contextRejectionEvidence(v), "terminal-preparation/"+v.ID, "studio-context:"+v.ID); err != nil {
 			return fmt.Errorf("recover terminal settlement: %w", err)
 		}
 		return nil

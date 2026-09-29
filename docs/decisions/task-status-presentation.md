@@ -17,7 +17,7 @@ Task의 current lifecycle은 세 값뿐이다.
 ## Action과 실행 범위
 
 - 과거 시도 없음: `시작`. Project에서는 `전체 시작`.
-- 유효한 typed continuation receipt: `이어하기`.
+- current 실행 참조가 있음: `이어하기` 표시. 실제 Session/자료 가용성과 권한은 명시적 Start에서 확인한다.
 - 과거 미완료 시도는 있지만 receipt가 없거나 stale: `새로 시작`.
 - actual active Run: `정지`.
 - accepted Start와 첫 claim 사이: lifecycle은 `registered`이고 Start·Stop을 모두 숨긴다.

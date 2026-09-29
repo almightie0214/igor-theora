@@ -158,7 +158,7 @@ func assertShutdownModelEvidence(t *testing.T, f *sessionFixture, run string) {
 	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE dispatch=? AND kind='retry_disposition'`, dispatch).Scan(&localAbandon); err != nil {
 		t.Fatal(err)
 	}
-	if evidence.OAuth == nil || evidence.OAuth.NoDispatch || evidence.OAuth.Result.Terminal.Effect == "ended" ||
+	if evidence.OAuth == nil || evidence.Invocation.NoDispatch || evidence.Invocation.Result.Terminal.Effect == "ended" ||
 		localAbandon != 1 || len(budget.ModelRetryCharges) != 1 || budget.InvocationMeterTotal("input").Value != nil {
 		t.Fatal("local model abandonment erased original dispatch or unknown usage", evidence, budget)
 	}

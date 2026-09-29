@@ -3,50 +3,9 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"encoding/hex"
+
 	"slices"
 )
-
-func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, digest [32]byte, noSend bool) (GoalBundle, DevelopmentExpansionPlan, error) {
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, SnapshotDigest: developmentSnapshotDigest(snapshot), TaskState: TaskActive, ReplaceReason: "task_completion_restart"}
-	closure, err := taskCompletionClosure(ctx, tx, q, g, noSend)
-	if err != nil {
-		return b, p, err
-	}
-	p.ReplaceNodes = closure
-	source, _ := developmentBinding(g, q.Node)
-	p.AddNodes, p.AddEdges, err = developmentAttemptNodes(p.Identity, source.Round, source.BranchID, DevelopmentImplement)
-	if err != nil {
-		return b, p, err
-	}
-	var prepare NodeID
-	for _, id := range closure {
-		if binding, ok := developmentBinding(g, id); ok && binding.Stage == DevelopmentPrepare {
-			if prepare != "" {
-				return b, p, ErrDevelopmentExpansion
-			}
-			prepare = id
-		}
-	}
-	if prepare == "" {
-		return b, p, ErrDevelopmentExpansion
-	}
-	for _, edge := range g.Edges {
-		if slices.Contains(closure, edge.To) && !slices.Contains(closure, edge.From) && edge.Kind != Consumes {
-			edge.To = p.AddNodes[0].ID
-			if !slices.Contains(p.AddEdges, edge) {
-				p.AddEdges = append(p.AddEdges, edge)
-			}
-		}
-	}
-	p.CompletionNodes = developmentCompletion(snapshot.CompletionNodes, closure, p.AddNodes[len(p.AddNodes)-1].ID)
-	bindings, err := developmentAttemptBindings(g, p, prepare)
-	if err != nil {
-		return b, p, err
-	}
-	next, err := buildDevelopmentRevision(b, g, q.Task, DevelopmentExpansionApplication{Plan: p, Bindings: bindings}, nil)
-	return next, p, err
-}
 
 // Only source-owned development descendants and exact exhausted investigations
 // may retire. Accepted consumers and active work remain protected.
@@ -95,7 +54,7 @@ func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest,
 			if binding.Retired || binding.BranchID != source.BranchID || binding.Round != source.Round {
 				return ErrDevelopmentExpansion
 			}
-		} else if !restartAnalysisNode(g, id, q.RunID) {
+		} else if g.Development != nil && !restartAnalysisNode(g, id, q.RunID) {
 			return ErrDevelopmentExpansion
 		}
 		if err := validateRestartNode(ctx, tx, q, g, id, noSend && id == q.Node); err != nil {

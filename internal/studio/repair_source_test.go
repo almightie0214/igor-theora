@@ -35,13 +35,13 @@ func TestRepairSourceUsesCurrentUsageAndEffectFence(t *testing.T) {
 
 func TestRepairResponseReadsActualNestedEffectAndIdentity(t *testing.T) {
 	m := RunManifest{ID: "run", Admission: AdmissionSnapshot{Lane: LaneRef{Room: RoomRef{Project: "p"}}}}
-	out := DispatchEvidence{Dispatch: "dispatch", Operation: CallOperation{Binding: CallBinding{Project: "p", AgentRun: "run"}}, OAuth: &OAuthDispatchEvidence{Result: InvocationResult{Terminal: InvocationTerminal{Effect: "ended"}}}}
+	out := DispatchEvidence{Dispatch: "dispatch", Operation: CallOperation{Binding: CallBinding{Project: "p", AgentRun: "run"}}, Invocation: &InvocationDispatchEvidence{Result: InvocationResult{Terminal: InvocationTerminal{Effect: "ended"}}}}
 	raw, _ := json.Marshal(out)
 	digest := sha256.Sum256(raw)
 	if effect, err := repairResponseEffect(raw, digest[:], m, "dispatch"); err != nil || effect != "ended" {
 		t.Fatal(effect, err)
 	}
-	out.OAuth.Result.Terminal.Effect = "unknown"
+	out.Invocation.Result.Terminal.Effect = "unknown"
 	raw, _ = json.Marshal(out)
 	digest = sha256.Sum256(raw)
 	if effect, err := repairResponseEffect(raw, digest[:], m, "dispatch"); err != nil || effect != "unknown" {

@@ -147,7 +147,7 @@ Goal failure
 
 선택한 미완료 Task의 실행 authority는 현재 명시적 Start가 만든 execution 동안만 유지된다.
 오류·Stop·process/server 종료로 execution이 끝나면 Task는 `registered`로 투영되고 새 claim은
-다음 Start를 기다린다. 새 Start는 [typed continuation 또는 fresh start](execution-recovery-contract.md#task-current-lifecycle과-명시적-start) 하나를 선택한다. 이전 Graph의 accepted 결과와 operation receipt는 재사용하지만 실패 history를 삭제하거나 완료로 바꾸지 않는다.
+다음 Start를 기다린다. 새 Start는 [current workflow/Session 복원 또는 fresh 업무](execution-recovery-contract.md#task-current-lifecycle과-명시적-start)를 선택한다. 이전 accepted 결과와 operation receipt는 재사용하지만 실패 history를 삭제하거나 완료로 바꾸지 않는다.
 
 ## Artifact
 

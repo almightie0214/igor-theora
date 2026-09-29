@@ -22,6 +22,7 @@ func TestProcessContinuationRequiresFreshExactApproval(t *testing.T) {
 	}
 	q := *old.Admission.Origin.NodeRun
 	q.RunID, q.ContinuationRun = "continued-process", q.RunID
+	q.SessionSourceRun = q.ContinuationRun
 	material, err := CaptureCrewMaterial(old.Admission.Crew, old.Admission.CrewDigest)
 	if err != nil {
 		t.Fatal(err)

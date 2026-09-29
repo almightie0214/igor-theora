@@ -37,6 +37,7 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		return studio.NodeRunRequest{}, err
 	}
 	request := studio.NodeRunRequest{
+		WorkflowRun: q.WorkflowRun, WorkUnit: q.WorkUnit, SessionPurpose: q.SessionPurpose, SessionSourceRun: q.SessionSourceRun,
 		Material:        claimMaterial,
 		Project:         string(q.Project),
 		Goal:            string(q.Goal),

@@ -112,7 +112,7 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved, err := reopened.DispatchEvidence(ctx, c.Lane, c.Run, out.Dispatch)
-	if err != nil || saved.OAuth.Request.Effort != "high" || saved.RequestDigest != out.RequestDigest {
+	if err != nil || saved.Invocation.Request.Effort != "high" || saved.RequestDigest != out.RequestDigest {
 		t.Fatal("readback identity", err)
 	}
 	e.store = reopened

@@ -67,10 +67,10 @@ func TestGlobalRuntimeRotatesWithCanonicalTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one.OAuth.Grant.Account == two.OAuth.Grant.Account || one.OAuth.Request.Scope.Principal == two.OAuth.Request.Scope.Principal {
+	if one.OAuth.Grant.Account == two.OAuth.Grant.Account || one.Invocation.Request.Scope.Principal == two.Invocation.Request.Scope.Principal {
 		t.Fatal("sequential policy pinned first account")
 	}
-	if two.OAuth.Request.Scope.Principal != two.OAuth.Grant.PrincipalRef {
+	if two.Invocation.Request.Scope.Principal != two.OAuth.Grant.PrincipalRef {
 		t.Fatal("wire/grant binding mismatch")
 	}
 }

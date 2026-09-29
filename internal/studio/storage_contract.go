@@ -24,10 +24,27 @@ func InspectStorage(ctx context.Context, tx *sql.Tx) (StorageState, error) {
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND lower(name)='studio_rooms'`).Scan(&anchor); err != nil {
 		return StorageInvalid, err
 	}
-	if anchor != 1 || currentSchema.Verify(ctx, tx) != nil || validateCredentialStorage(ctx, tx) != nil || validateRuntimeStorage(ctx, tx) != nil {
+	if anchor != 1 {
+		return StorageInvalid, nil
+	}
+	if currentSchema.Verify(ctx, tx) != nil || validateCredentialStorage(ctx, tx) != nil || validateRuntimeStorage(ctx, tx) != nil {
 		return StorageInvalid, nil
 	}
 	return StorageCurrent, nil
+}
+
+// InitializeFeatureStorage initializes independent current tables without
+// deriving Session state or compact summaries from historical owner records.
+func InitializeFeatureStorage(ctx context.Context, tx *sql.Tx) error {
+	var anchor int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='studio_rooms'`).Scan(&anchor); err != nil {
+		return err
+	}
+	if anchor == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, currentExecutionSchema+sessionSchema)
+	return err
 }
 
 func InitializeStorage(ctx context.Context, tx *sql.Tx) error {
@@ -38,7 +55,7 @@ func InitializeStorage(ctx context.Context, tx *sql.Tx) error {
 		}
 		return ErrConflict
 	}
-	_, err = tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL)
+	_, err = tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL+currentExecutionSchema+sessionSchema)
 	if err != nil {
 		return err
 	}
