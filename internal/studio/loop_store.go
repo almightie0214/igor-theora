@@ -62,7 +62,7 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 				return e
 			}
 		}
-		r.Budget, e = claimBudget(ctx, tx, c.Run)
+		r.Budget, e = claimRunBudget(ctx, tx, c.Run)
 		if e != nil {
 			return e
 		}

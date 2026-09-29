@@ -2,19 +2,13 @@ package bridge
 
 import (
 	"context"
+
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func (s *LocalAPIServer) validatePrerequisiteSource(ctx context.Context, n flow.PrerequisiteSource, scope studio.ProcessDelegationScope) error {
-	policy, err := s.runtime.root.flow.QueryExecutionPolicy(ctx, s.handler.flowCaller(), n.Project, 0)
-	if err != nil {
-		return err
-	}
-	if policy.AuthorityRevision != s.development.config.API.AuthorityRevision {
-		return flow.ErrPrerequisite
-	}
-	proof, err := s.runtime.agents.store.InspectRepairSource(ctx, string(n.Project), n.Run, claimBudget(policy, studio.BudgetSnapshot{}))
+	proof, err := s.runtime.agents.store.InspectRepairSource(ctx, string(n.Project), n.Run, studio.BudgetSnapshot{})
 	if err != nil {
 		return err
 	}

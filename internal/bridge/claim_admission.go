@@ -28,10 +28,6 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 	if err != nil {
 		return studio.NodeRunRequest{}, err
 	}
-	executionPolicy, err := studioClaimJSON("execution policy", q.ExecutionPolicy)
-	if err != nil {
-		return studio.NodeRunRequest{}, err
-	}
 	claimMaterial, err := studioTaskMaterial(material)
 	if err != nil {
 		return studio.NodeRunRequest{}, err
@@ -53,7 +49,6 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		Inputs:          inputs,
 		Policy:          policy,
 		ScopeRevision:   q.ScopeRevision,
-		ExecutionPolicy: executionPolicy,
 		ReplayClass:     string(q.ReplayClass),
 		ReplacedRuns:    q.ReplacedRuns,
 		ContinuationRun: q.ContinuationRun,

@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"testing"
@@ -84,6 +85,15 @@ func TestTokenAllocationAtomicReplayAndNextOverrun(t *testing.T) {
 	current, _ := flowAllocationRequest(t, root, q, 52000)
 	if current.Allocation.Position != 2 || current.Allocation.Total != 92000 {
 		t.Fatal(current)
+	}
+	if err = root.store.write(context.Background(), func(tx *sql.Tx) error {
+		other, err := loadTokenAllocation(context.Background(), tx, q.Project, "other-workflow", r.Observation.Account, r.Allocation.Policy)
+		if err == nil && other.Position != 0 {
+			t.Fatalf("allocation leaked across workflows: %+v", other)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

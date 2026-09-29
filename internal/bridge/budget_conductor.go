@@ -34,11 +34,10 @@ func (a *agentRuntime) bindTokenBudget(ctx context.Context, q flow.ExecutionRequ
 			return fmt.Errorf("%s: %w", evidence.Blocker, studio.ErrConflict)
 		}
 		if evidence.Budget != nil {
-			b.Budget = claimBudget(q.ExecutionPolicy, *evidence.Budget)
+			b.Budget = *evidence.Budget
 			return nil
 		}
 	}
-	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
 	return a.bindBudgetConductor(ctx, b)
 }
 

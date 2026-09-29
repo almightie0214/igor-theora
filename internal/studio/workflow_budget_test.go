@@ -1,11 +1,15 @@
 package studio
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 func TestWorkflowBudgetReplacesCumulativeAccountsAcrossAttempts(t *testing.T) {
@@ -95,7 +99,25 @@ func TestWorkflowBudgetTotalsPreserveUnknownsAndIgnoreHistory(t *testing.T) {
 	if confirmed.ReasoningTokens == nil || *confirmed.ReasoningTokens != 7 || confirmed.CostMicros == nil || *confirmed.CostMicros != 13 || confirmed.UnknownUsage != 0 || confirmed.UnsettledEffects != 0 {
 		t.Fatal("confirmed usage did not replace unknown contribution", confirmed)
 	}
+	assertWorkflowTokenUsage(t, s, "workflow", 21)
 	assertWorkflowBudgetHistoryIndependent(t, s, first, confirmed)
+}
+
+func assertWorkflowTokenUsage(t *testing.T, s *Store, workflow string, want uint64) {
+	t.Helper()
+	err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+		account, used, err := workflowTokenUsage(t.Context(), tx, "p", workflow)
+		if err != nil {
+			return err
+		}
+		if account == "" || used == nil || *used != want {
+			t.Fatalf("workflow token observation reset or changed identity: %q %v", account, used)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func assertWorkflowBudgetHistoryIndependent(t *testing.T, s *Store, first RunManifest, before *ExecutionBudgetObservation) {
@@ -123,6 +145,13 @@ func assertWorkflowBudgetHistoryIndependent(t *testing.T, s *Store, first RunMan
 	missing, err := s.QueryWorkflowBudgets(t.Context(), "p", []string{"workflow"})
 	if err != nil || len(missing) != 0 {
 		t.Fatal("missing total reconstructed account history", missing, err)
+	}
+	err = s.transaction(t.Context(), func(tx *sql.Tx) error {
+		_, _, err := workflowTokenUsage(t.Context(), tx, "p", "workflow")
+		return err
+	})
+	if !errors.Is(err, budgetplan.ErrUnknown) {
+		t.Fatal("missing workflow total became zero usage", err)
 	}
 	assertWorkflowBudgetIndex(t, s)
 }

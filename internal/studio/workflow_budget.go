@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 const workflowBudgetSchema = `
@@ -26,9 +28,40 @@ CREATE TABLE IF NOT EXISTS studio_workflow_budget_totals (
 type workflowBudgetTotals struct {
 	Worker, Supervisor             workflowUsageTotals
 	Input, Output, Reasoning, Cost uint64
+	WorkerInput, WorkerOutput      uint64
 	UnknownReasoning, UnknownCost  uint64
 	UnknownUsage, UnsettledEffects uint64
-	Accounts                       uint64
+	Accounts, TokenAccounts        uint64
+}
+
+func workflowTokenUsage(ctx context.Context, tx *sql.Tx, project, workflow string) (string, *uint64, error) {
+	if !validKey(project) || !validKey(workflow) {
+		return "", nil, ErrConflict
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT totals FROM studio_workflow_budget_totals WHERE project=? AND workflow=?`, project, workflow).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil, budgetplan.ErrUnknown
+		}
+		return "", nil, err
+	}
+	var totals workflowBudgetTotals
+	if err := json.Unmarshal(raw, &totals); err != nil {
+		return "", nil, err
+	}
+	var accounts uint64
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_workflow_budget_accounts WHERE project=? AND workflow=?`, project, workflow).Scan(&accounts); err != nil {
+		return "", nil, err
+	}
+	if accounts == 0 || accounts != totals.Accounts || totals.TokenAccounts != totals.Accounts || totals.UnsettledEffects != 0 {
+		return "", nil, budgetplan.ErrUnknown
+	}
+	if math.MaxUint64-totals.WorkerInput < totals.WorkerOutput {
+		return "", nil, budgetplan.ErrUnknown
+	}
+	used := totals.WorkerInput + totals.WorkerOutput
+	account := budgetplan.Digest(struct{ Project, Workflow string }{project, workflow})
+	return account, &used, nil
 }
 
 func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budget ExecutionBudgetObservation) error {
@@ -90,7 +123,19 @@ func workflowBudgetContribution(b ExecutionBudgetObservation) workflowBudgetTota
 	out := workflowBudgetTotals{Input: b.InputTokens, Output: b.OutputTokens,
 		Worker: workflowUsageContribution(b.Worker), Supervisor: workflowUsageContribution(b.Supervisor),
 		Reasoning: b.Reasoning.Used, Cost: b.Cost.Used,
-		UnknownUsage: uint64(b.UnknownUsage), UnsettledEffects: uint64(b.UnsettledEffects), Accounts: 1}
+		WorkerInput: b.InputTokens, WorkerOutput: b.OutputTokens,
+		UnknownUsage: uint64(b.UnknownUsage), UnsettledEffects: uint64(b.UnsettledEffects), Accounts: 1, TokenAccounts: 1}
+	if b.Input.Unknown || b.Output.Unknown || b.UnknownUsage != 0 {
+		out.TokenAccounts = 0
+	}
+	if b.Supervisor != nil {
+		if b.Supervisor.Input.Unknown != 0 || b.Supervisor.Output.Unknown != 0 || b.Supervisor.Input.Inclusion != "total" || b.Supervisor.Output.Inclusion != "total" || b.Supervisor.Input.Known > out.WorkerInput || b.Supervisor.Output.Known > out.WorkerOutput {
+			out.TokenAccounts = 0
+		} else {
+			out.WorkerInput -= b.Supervisor.Input.Known
+			out.WorkerOutput -= b.Supervisor.Output.Known
+		}
+	}
 	if b.ReasoningTokens == nil || b.Reasoning.Unknown {
 		out.UnknownReasoning = 1
 	}
@@ -106,10 +151,11 @@ func replaceWorkflowBudgetTotals(total *workflowBudgetTotals, old, next workflow
 		old, next uint64
 	}{
 		{&total.Input, old.Input, next.Input}, {&total.Output, old.Output, next.Output},
+		{&total.WorkerInput, old.WorkerInput, next.WorkerInput}, {&total.WorkerOutput, old.WorkerOutput, next.WorkerOutput},
 		{&total.Reasoning, old.Reasoning, next.Reasoning}, {&total.Cost, old.Cost, next.Cost},
 		{&total.UnknownReasoning, old.UnknownReasoning, next.UnknownReasoning}, {&total.UnknownCost, old.UnknownCost, next.UnknownCost},
 		{&total.UnknownUsage, old.UnknownUsage, next.UnknownUsage}, {&total.UnsettledEffects, old.UnsettledEffects, next.UnsettledEffects},
-		{&total.Accounts, old.Accounts, next.Accounts},
+		{&total.Accounts, old.Accounts, next.Accounts}, {&total.TokenAccounts, old.TokenAccounts, next.TokenAccounts},
 	} {
 		if *value.total < value.old || math.MaxUint64-(*value.total-value.old) < value.next {
 			return ErrConflict

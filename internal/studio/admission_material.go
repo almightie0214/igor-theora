@@ -31,7 +31,6 @@ type NodeRunRequest struct {
 	Inputs                                                  json.RawMessage
 	Policy                                                  json.RawMessage
 	ScopeRevision                                           uint64
-	ExecutionPolicy                                         json.RawMessage
 	ReplayClass                                             string
 	ReplacedRuns                                            []string `json:",omitempty"`
 	ContinuationRun                                         string   `json:",omitempty"`
@@ -52,7 +51,6 @@ func CaptureNodeRunRequest(request NodeRunRequest) (NodeRunRequest, error) {
 	request.ExecutionGraph = bytes.Clone(request.ExecutionGraph)
 	request.Inputs = bytes.Clone(request.Inputs)
 	request.Policy = bytes.Clone(request.Policy)
-	request.ExecutionPolicy = bytes.Clone(request.ExecutionPolicy)
 	request.ReplacedRuns = slices.Clone(request.ReplacedRuns)
 	request.Checkpoint = bytes.Clone(request.Checkpoint)
 	if request.FreshRecovery != nil {
@@ -121,7 +119,7 @@ func validCapturedNodeRunJSON(request *NodeRunRequest) bool {
 			return false
 		}
 	}
-	for _, raw := range []json.RawMessage{request.Policy, request.ExecutionPolicy} {
+	for _, raw := range []json.RawMessage{request.Policy} {
 		if len(raw) != 0 && !validJSONObject(raw) {
 			return false
 		}

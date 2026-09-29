@@ -217,7 +217,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	if !validClaimAdmission(q) {
+	if q.ScopeRevision == 0 {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
 	{

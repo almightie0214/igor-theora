@@ -57,7 +57,7 @@ func TestOAuthElapsedTelemetryAndReopen(t *testing.T) {
 	path, s, c := oauthDispatchFixture(t)
 	ctx := context.Background()
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		b, err := claimBudget(ctx, tx, c.Run)
+		b, err := claimRunBudget(ctx, tx, c.Run)
 		if err != nil {
 			return err
 		}

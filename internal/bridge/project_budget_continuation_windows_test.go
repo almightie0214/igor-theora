@@ -29,9 +29,10 @@ func TestProjectTokenReviewCorrectionPreservesAccount(t *testing.T) {
 	if len(first.InvocationMeters) == len(second.InvocationMeters) {
 		t.Fatal("correction discarded cumulative consumption")
 	}
-	var allocations int
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_token_allocations WHERE account=?`, first.Identity).Scan(&allocations); err != nil || allocations != 1 {
-		t.Fatal("correction refilled the existing allowance", allocations, err)
+	workflow := authors[0].Admission.Origin.NodeRun.WorkflowRun
+	var accounts, allocations, position int
+	if err := f.server.runtime.database.QueryRow(`SELECT count(DISTINCT account),count(*),max(position) FROM flow_token_allocations WHERE workflow=?`, workflow).Scan(&accounts, &allocations, &position); err != nil || accounts != 1 || allocations != position {
+		t.Fatal("correction reset or forked workflow allocation", accounts, allocations, position, err)
 	}
 }
 

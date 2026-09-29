@@ -36,9 +36,9 @@ func budgetLimits(b BudgetSnapshot) []byte {
 	return raw
 }
 
-// claimBudget executes inside the same transaction as the durable loop fence.
+// claimRunBudget executes inside the same transaction as the durable loop fence.
 // A missing terminal keeps the entire allowance held, including after restart.
-func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummary, error) {
+func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummary, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_runs WHERE run_id=?`, run).Scan(&raw); err != nil {
 		return nil, err
