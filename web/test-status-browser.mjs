@@ -37,7 +37,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     window.fetch = async (route,options) => {
       statusCalls.push(route);
       const q = JSON.parse(options.body);
-      if (route === '/api/flow/tasks/query') return {ok:true,json:async()=>({Project:'p',Goals:[{Bundle:statusBundle,State:'active',Tasks:{t:'active'}}]})};
+      if (route === '/api/flow/tasks/query') return {ok:true,json:async()=>({Project:'p',Goals:[{Bundle:statusBundle,State:'active',Tasks:{t:wait?'running':'registered'}}]})};
       if (statusOffline) throw Error('offline fixture');
       if (route === '/api/studio/accounts/query') return {ok:true,json:async()=>({Accounts:[]})};
       if (route === '/api/execution/query') return {ok:true,json:async()=>statusProjection()};

@@ -20,7 +20,6 @@ type ExecutionRunnerPorts struct {
 	Prepare   func(context.Context, WorkRequirement) (ExecutionResources, error)
 	Results   func(context.Context, ProjectKey) ([]SettleCommand, error)
 	Retained  func(context.Context, ProjectKey) ([]ExecutionRequest, error)
-	Recovery  func(context.Context, TaskCompletionRecoveryCommand) (TaskCompletionOwnerEvidence, error)
 	Execute   func(context.Context, ExecutionRequest) (SettleCommand, error)
 }
 
@@ -59,7 +58,6 @@ type ExecutionRunner struct {
 }
 
 const executionRunnerPageSize = 32
-const executionRunnerRetryDelay = time.Second
 
 func StartExecutionRunner(ctx context.Context, root Root, project ProjectKey, ports ExecutionRunnerPorts) (*ExecutionRunner, error) {
 	if root.store == nil || project == "" || ports.Registry == nil || ports.Prepare == nil || ports.Execute == nil {
@@ -100,35 +98,14 @@ func (r *ExecutionRunner) run() {
 		case result := <-r.results:
 			r.consume(result)
 		case <-r.wake:
-			r.stopTimer()
-			r.drainResults()
-			retryAcceptance, replayErr := r.replay()
-			r.report(replayErr)
-			if replayErr != nil {
-				r.scheduleWake(executionRunnerRetryDelay)
-				continue
-			}
-			delay, more, dispatchErr := r.dispatchPage()
-			r.report(dispatchErr)
-			if (retryAcceptance || dispatchErr != nil) && (delay == 0 || delay > executionRunnerRetryDelay) {
-				delay = executionRunnerRetryDelay
-			}
-			if more {
-				r.Wake()
-			}
-			r.scheduleWake(delay)
+			r.handleWake()
 		}
 	}
 }
 
-func (r *ExecutionRunner) replay() (bool, error) {
-	if r.ports.Reconcile != nil {
+func (r *ExecutionRunner) replay(current bool) (bool, error) {
+	if current && r.ports.Reconcile != nil {
 		if err := r.ports.Reconcile(r.ctx, r.project); err != nil {
-			return false, err
-		}
-	}
-	if r.ports.Recovery != nil {
-		if err := r.root.recoverTaskCompletions(r.ctx, r.project, r.ports.Recovery); err != nil {
 			return false, err
 		}
 	}
@@ -144,7 +121,7 @@ func (r *ExecutionRunner) replay() (bool, error) {
 			commands = append(commands, studio...)
 		}
 	}
-	if r.ports.Retained != nil {
+	if current && r.ports.Retained != nil {
 		retained, queryErr := r.ports.Retained(r.ctx, r.project)
 		if queryErr != nil {
 			return false, queryErr
@@ -197,11 +174,14 @@ func (r Root) pendingExecutionAcceptances(ctx context.Context, project ProjectKe
 
 func (r *ExecutionRunner) dispatchPage() (time.Duration, bool, error) {
 	page, prepareErr := r.preparePage()
-	if len(page.expected) == 0 {
+	if prepareErr != nil {
 		return page.delay, false, prepareErr
 	}
+	if len(page.expected) == 0 {
+		return page.delay, false, nil
+	}
 	delay, more, claimErr := r.claimPage(page)
-	return delay, more, errors.Join(prepareErr, claimErr)
+	return delay, more, claimErr
 }
 
 func (r *ExecutionRunner) preparePage() (executionRunnerPage, error) {

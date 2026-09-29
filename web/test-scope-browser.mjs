@@ -17,24 +17,24 @@ export async function testScopeBrowser(evaluate, command, scratch) {
     mountTasks(mountShell(document.querySelector('#app')));
     window.scopeCalls = []; window.scopeFailure = ''; window.scopeTaskFailure = false; window.scopeQueryGate = null;
     window.pauseRevision = 0; window.paused = false; window.generations = { project: 0, goal: 0, task: 0 };
-    window.actions = { project: 'start', goal: 'start', A: 'stop', B: 'stop', C: 'none' };
+    window.actions = { project: 'start', goal: 'start', A: 'stop', B: 'none', C: 'none' };
     window.scopeShapes = {
-      A: {Selected:true,Active:true,Completed:false,Owner:'flow',Reason:'execution_active',DetailsStatus:'ok'},
-      B: {Selected:true,Active:false,Completed:false,Owner:'flow',Reason:'waiting_dependency',DetailsStatus:'ok'},
-      C: {Selected:false,Active:false,Completed:true,Owner:'flow',Reason:'completed',DetailsStatus:'ok'},
+      A: {Selected:true,Active:true,Completed:false,Lifecycle:'running',Owner:'flow',Reason:'execution_active',DetailsStatus:'ok'},
+      B: {Selected:true,Active:false,Completed:false,Lifecycle:'registered',Owner:'flow',Reason:'execution_preparing',DetailsStatus:'ok'},
+      C: {Selected:false,Active:false,Completed:true,Lifecycle:'completed',Owner:'flow',Reason:'completed',DetailsStatus:'ok'},
     };
     window.scopeObservationFailure = false;
     const graph = { ID: 'graph', Revision: 1 };
     const bundle = { Project: 'project', ID: 'goal', Key: 'goal', Objective: 'Goal', Graph: graph, Edges: [{ From: 'A', To: 'B', Kind: 'dependency' }],
       Tasks: ['A', 'B', 'C'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
     const target = (Kind, Goal='', Task='') => ({ Kind, Project:'project', Goal, Task });
-    const item = (Target, Action) => ({ Target, Action, Through:Target.Kind === 'task', Reason: Action === 'start' ? 'scope_required' : 'execution_enabled', Disposition:'accepted', Blockers:[],
+    const item = (Target, Action) => ({ Target, Action, Through:Target.Kind === 'task' && Action !== 'stop', Reason: Action === 'start' ? 'scope_required' : Action === 'stop' ? 'running' : 'preparing', Disposition:'accepted', Blockers:[],
       Shape:scopeShapes[Target.Task],Intent:{ State:Action === 'start' ? generations[Target.Kind] ? 'stopped' : 'not_started' : 'started', Generation:generations[Target.Kind] || 0 }, Local:{State:Action === 'stop' ? 'running' : 'idle'}, Recovery:{State:'ready'}, Effects:{State:'unconfirmed'}, Usage:{State:'unconfirmed'} });
     window.fetch = async (route, options) => {
       const body = JSON.parse(options.body); scopeCalls.push([route, structuredClone(body)]);
       let value;
       if (route === '/api/development/query') value = { Project:'project' };
-      else if (route.endsWith('/tasks/query')) { if (scopeTaskFailure) throw Error('task query unavailable'); value = { Project:'project', Goals:[{Bundle:bundle,State:'active',Tasks:{A:'pending',B:'pending'}}] }; }
+      else if (route.endsWith('/tasks/query')) { if (scopeTaskFailure) throw Error('task query unavailable'); value = { Project:'project', Goals:[{Bundle:bundle,State:'active',Tasks:{A:'running',B:'registered',C:'completed'}}] }; }
       else if (route.endsWith('/runtime/query')) value = { Snapshot:{Bundle:bundle}, Nodes:{} };
       else if (route === '/api/execution/query') value = { Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:bundle},Nodes:{}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}} };
       else if (route === '/api/execution/control/query') { if(scopeObservationFailure) throw Error('owner unavailable'); if (scopeQueryGate) await scopeQueryGate; value = { Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:pauseRevision,Paused:paused},Targets:[
@@ -45,7 +45,7 @@ export async function testScopeBrowser(evaluate, command, scratch) {
         if (scopeFailure === 'forbidden') return {ok:false,status:403,json:async()=>({Error:'owner_authority_denied'})};
         if (scopeFailure === 'stale') return {ok:false,status:409,json:async()=>({Error:'execution_start_stale'})};
         if (route === '/api/execution/control/start') { const key=body.Kind==='task'?body.Task:body.Kind;actions[key]='stop'; value={Kind:'execution_start',Target:target(body.Kind,body.Goal||'',body.Task||''),CommandID:body.CommandID,Mode:body.Mode,HoldGeneration:body.ExpectedHoldGeneration,ScopeRevision:0,Disposition:'accepted',Blockers:[]}; }
-        else if (route === '/api/execution/control/stop') { const key=body.Kind==='task'?body.Task:body.Kind;actions[key]='start';generations[body.Kind]=(body.ExpectedGeneration||0)+1;value={Target:target(body.Kind,body.Goal||'',body.Task||''),CommandID:body.CommandID,Generation:generations[body.Kind],Active:true}; }
+        else if (route === '/api/execution/control/stop') { const key=body.Kind==='task'?body.Task:body.Kind;actions[key]='fresh_start';generations[body.Kind]=(body.ExpectedGeneration||0)+1;value={Target:target(body.Kind,body.Goal||'',body.Task||''),CommandID:body.CommandID,Generation:generations[body.Kind],Active:true}; }
         else if (route === '/api/flow/control') { paused=body.Paused;pauseRevision++;value={Project:'project',CommandID:body.CommandID,Revision:pauseRevision,ScopeRevision:0,Paused:paused}; }
         else value={};
       }
@@ -55,11 +55,12 @@ export async function testScopeBrowser(evaluate, command, scratch) {
   })()`);
   await waitFor('document.querySelectorAll("[data-task]").length === 3');
   await waitFor('!!document.querySelector("[data-scope-start]")');
+	assert.equal(await evaluate('document.querySelector("[data-scope-control=project] [data-scope-start]").textContent'), '전체 시작');
   assert.equal(await evaluate('document.querySelector("[data-scope-pause]")'), null);
   assert.equal(await evaluate('scopeCalls.some(([route])=>route.includes("/start")||route.includes("/stop"))'), false, 'navigation and initial queries never mutate');
-  assert.equal(await evaluate('document.querySelector("[data-task=A]").dataset.state'), 'active');
-  assert.equal(await evaluate('document.querySelector("[data-task=B]").dataset.state'), 'pending');
-  assert.equal(await evaluate('document.querySelector("[data-task=C]").dataset.state'), 'succeeded');
+  assert.equal(await evaluate('document.querySelector("[data-task=A]").dataset.state'), 'running');
+  assert.equal(await evaluate('document.querySelector("[data-task=B]").dataset.state'), 'registered');
+  assert.equal(await evaluate('document.querySelector("[data-task=C]").dataset.state'), 'completed');
   assert.equal(await evaluate('document.querySelector("[data-running-count]").textContent'), '1');
   assert.equal(await evaluate('document.querySelector("[data-completed-count]").textContent'), '1');
   await evaluate('document.querySelector("[data-mode=graph]").click()');
@@ -67,16 +68,17 @@ export async function testScopeBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector("[data-task=C]").dataset.executionSelected'), 'false', 'detail selection never extends execution range');
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-mode=list]").click()');
   assert.match(await evaluate('document.querySelector("[data-task=A]").innerText'), /실행 중/);
-  assert.doesNotMatch(await evaluate('document.querySelector("[data-task=A]").innerText'), /실행 범위/);
+  assert.match(await evaluate('document.querySelector("[data-task=A]").getAttribute("aria-label") || document.querySelector("[data-task=A]").innerText'), /현재 실행 범위|실행 중/);
   assert.equal(await evaluate('document.querySelector("[data-task=A]").dataset.executionSelected'), 'true');
-  assert.match(await evaluate('document.querySelector("[data-task=B]").innerText'), /대기/);
+	assert.equal(await evaluate('document.querySelector("[data-task=A] [data-execution-range]").textContent'), '현재 실행 범위에 포함');
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-task=B]").innerText'), /대기|실패|정지/);
   assert.match(await evaluate('document.querySelector("[data-task=C]").innerText'), /완료/);
   await evaluate('scopeObservationFailure=true;dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('document.querySelector("[data-task=A]").dataset.state === "unknown"');
   assert.match(await evaluate('document.querySelector("[data-task=A]").innerText'), /stale/);
   assert.equal(await evaluate('document.querySelector("[data-running-count]").textContent'), '—');
   await evaluate('scopeObservationFailure=false;dispatchEvent(new Event("theora-owner-change"))');
-  await waitFor('document.querySelector("[data-task=A]").dataset.state === "active"');
+  await waitFor('document.querySelector("[data-task=A]").dataset.state === "running"');
 
   const controlQueries = await evaluate('scopeCalls.filter(([route])=>route==="/api/execution/control/query").length');
   await evaluate('scopeQueryGate=new Promise(resolve=>scopeQueryRelease=resolve);dispatchEvent(new Event("theora-owner-change"))');
@@ -84,7 +86,9 @@ export async function testScopeBrowser(evaluate, command, scratch) {
   assert.match(await evaluate('document.querySelector("[data-scope-control=project]").innerText'), /시작/, 'owner-change background refresh keeps the current action visible');
   await evaluate('scopeQueryGate=null;scopeQueryRelease()');
 
-  await evaluate('actions.project="stop"');
+	await evaluate('actions.project="continue";dispatchEvent(new Event("theora-owner-change"))');
+	await waitFor('document.querySelector("[data-scope-control=project] [data-scope-start]")?.textContent === "전체 시작"');
+	await evaluate('actions.project="stop"');
   await new Promise(resolve => setTimeout(resolve, 3200));
   await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-stop]")');
   await evaluate('actions.project="start";dispatchEvent(new Event("theora-owner-change"))');
@@ -96,11 +100,13 @@ export async function testScopeBrowser(evaluate, command, scratch) {
   assert.equal(goalStart.Kind, 'goal');
   assert.equal(goalStart.Task, undefined, 'Goal start never infers the last Task');
 
-  await evaluate('document.querySelector("[data-task=A] [data-scope-through]").click()');
+  await evaluate('document.querySelector("[data-task=B] [data-scope-through]").click()');
   await waitFor('scopeCalls.filter(([route])=>route.endsWith("/start")).length === 2');
   assert.equal(await evaluate('scopeCalls.filter(([route])=>route.endsWith("/start"))[1][1].Mode'), 'through_task');
 
-  await evaluate('actions.B="stop";window.dispatchEvent(new Event("theora-owner-change"))');
+	await evaluate('actions.B="continue";window.dispatchEvent(new Event("theora-owner-change"))');
+	await waitFor('document.querySelector("[data-task=B] [data-scope-start]")?.textContent === "이어하기"');
+	await evaluate('actions.B="stop";window.dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('!!document.querySelector("[data-task=B] [data-scope-stop]")');
   assert.equal(await evaluate('document.querySelectorAll("[data-task=B] [data-scope-stop]").length'), 1, 'one stop action only');
   await evaluate('document.querySelector("[data-task=B] [data-scope-stop]").focus();window.dispatchEvent(new Event("theora-owner-change"))');
@@ -115,6 +121,7 @@ export async function testScopeBrowser(evaluate, command, scratch) {
   // A host-owned pause may still exist. The single Start action resumes it.
   await evaluate('paused=true;actions.project="stop";dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('!!document.querySelector("[data-scope-resume]")');
+	assert.equal(await evaluate('document.querySelector("[data-scope-resume]").textContent'), '전체 시작');
   const startsBeforeResume = await evaluate('scopeCalls.filter(([route])=>route.endsWith("/start")).length');
   await evaluate('document.querySelector("[data-scope-resume]").click()');
   await waitFor('scopeCalls.some(([route])=>route==="/api/flow/control") && !paused');
@@ -131,7 +138,7 @@ export async function testScopeBrowser(evaluate, command, scratch) {
   await waitFor('!!document.querySelector("[data-task=B] button")');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.equal(await evaluate(`(() => { const button=document.querySelector('[data-task=B] [data-scope-start]'); button?.focus(); return button ? document.activeElement===button : true; })()`), true, 'keyboard focus remains available at 320px');
-  assert.equal(await evaluate('document.querySelector("[data-task=B] [data-scope-start]").textContent'), '시작', 'stopped Task uses the same Start verb');
+  assert.equal(await evaluate('document.querySelector("[data-task=B] [data-scope-start]").textContent'), '새로 시작', 'stopped Task uses the fresh Start verb');
   // Capture one coherent current snapshot, separately from stop/pause exercises.
   await evaluate('actions={project:"stop",goal:"stop",A:"stop",B:"stop",C:"none"}; paused=false; generations={project:0,goal:0,task:0}; dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('!!document.querySelector("[data-task=B] [data-scope-stop]") && !!document.querySelector("[data-scope-control=project] [data-scope-stop]")');

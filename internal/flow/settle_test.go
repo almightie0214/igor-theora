@@ -259,14 +259,19 @@ func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := startCommand(preview, "explicit-account-resume")
-	start.ContinuationReadyRuns = map[string]bool{q.RunID: true}
+	start.ContinuationReceipts = map[string]ContinuationReceipt{q.RunID: continuationReceiptForTest(q.RunID)}
 	receipt, err := r.StartExecution(t.Context(), caller, start)
-	if err != nil || len(receipt.Sources) != 1 || receipt.Sources[0].Run != q.RunID {
-		t.Fatal("explicit start did not bind cancelled source", receipt, err)
+	assertFreshStartWithoutStudioIdentity(t, receipt, err)
+}
+
+func assertFreshStartWithoutStudioIdentity(t *testing.T, receipt ExecutionStartReceipt, err error) {
+	t.Helper()
+	if err != nil || len(receipt.Sources) != 0 || len(receipt.SourceBlockers) != 0 || receipt.Disposition != StartAccepted {
+		t.Fatal("source without Studio identity blocked fresh Start", receipt, err)
 	}
 }
 
-func TestExplicitStartContinuesSettledRuntimeFailure(t *testing.T) {
+func TestExplicitStartFallsBackFreshForSettledRuntimeFailure(t *testing.T) {
 	for _, reason := range []string{"runtime_source_missing", "waiting"} {
 		t.Run(reason, func(t *testing.T) {
 			r, q := settlementFixture(t)
@@ -277,6 +282,10 @@ func TestExplicitStartContinuesSettledRuntimeFailure(t *testing.T) {
 			if _, err := r.Settle(t.Context(), c); err != nil {
 				t.Fatal(err)
 			}
+			scope := mustExecutionScope(t, r, q.Project)
+			if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID); err != nil {
+				t.Fatal(err)
+			}
 
 			caller := ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
 			preview, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{Target: ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}})
@@ -284,15 +293,9 @@ func TestExplicitStartContinuesSettledRuntimeFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := startCommand(preview, "explicit-runtime-resume")
-			start.ContinuationReadyRuns = map[string]bool{q.RunID: true}
+			start.ContinuationReceipts = map[string]ContinuationReceipt{q.RunID: continuationReceiptForTest(q.RunID)}
 			receipt, err := r.StartExecution(t.Context(), caller, start)
-			if err != nil || len(receipt.Sources) != 1 || receipt.Sources[0].Run != q.RunID {
-				t.Fatal("explicit start did not bind the settled runtime failure", receipt, err)
-			}
-			next, err := r.Claim(t.Context(), ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "runtime-continuation"})
-			if err != nil || next.Request == nil || next.Request.ContinuationRun != q.RunID {
-				t.Fatal("runtime continuation was not claimable", next, err)
-			}
+			assertFreshStartWithoutStudioIdentity(t, receipt, err)
 		})
 	}
 }

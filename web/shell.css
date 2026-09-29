@@ -853,8 +853,8 @@ main {
   overflow-wrap: anywhere;
 }
 .task-row-state .icon { width: 16px; height: 16px; }
-.task-row[data-state="succeeded"] .task-row-state { color: var(--success); background: var(--success-bg); }
-.task-row[data-state="active"] .task-row-state { color: var(--accent); background: var(--selected); }
+.task-row[data-state="completed"] .task-row-state { color: var(--success); background: var(--success-bg); }
+.task-row[data-state="running"] .task-row-state { color: var(--accent); background: var(--selected); }
 .task-row-toggle {
   padding: 0;
   width: 32px;
@@ -946,14 +946,14 @@ main {
   background: var(--surface-subtle);
   color: var(--muted);
 }
-.task-node[data-state="succeeded"] {
+.task-node[data-state="completed"] {
   border-color: color-mix(in srgb, var(--success) 45%, var(--border));
 }
-.task-node[data-state="succeeded"] .node-state {
+.task-node[data-state="completed"] .node-state {
   color: var(--success);
   background: var(--success-bg);
 }
-.task-node[data-state="active"] .node-state {
+.task-node[data-state="running"] .node-state {
   color: var(--accent);
   background: var(--selected);
 }

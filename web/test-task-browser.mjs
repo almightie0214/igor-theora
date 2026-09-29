@@ -26,9 +26,9 @@ export async function testTaskBrowser(evaluate, command) {
       }; });
       if (taskQueryFails) throw new Error('offline');
       if (route === '/api/execution/control/query') return {ok:true,json:async()=>({Project:'project',Pause:{Project:'project'},Targets:['task-a','task-b'].map(Task=>({
-        Target:{Kind:'task',Project:'project',Goal:'goal',Task},Shape:{Selected:true,Active:Task==='task-b',Completed:false,Owner:'flow',Reason:'scheduler_admission',DetailsStatus:'ok'}
+        Target:{Kind:'task',Project:'project',Goal:'goal',Task},Shape:{Selected:Task==='task-b',Lifecycle:Task==='task-b'?'running':'registered',Owner:'flow',Reason:'fixture',DetailsStatus:'ok'}
       }))})};
-      return { ok: true, json: async () => ({ Project: 'project', Goals: taskPublished ? [{ Bundle: taskDraft.Bundle, State: 'active', Tasks: { 'task-a': 'pending', 'task-b': 'active' } }] : [] }) };
+      return { ok: true, json: async () => ({ Project: 'project', Goals: taskPublished ? [{ Bundle: taskDraft.Bundle, State: 'active', Tasks: { 'task-a': 'registered', 'task-b': 'running' } }] : [] }) };
     };
     document.querySelector('#task-project').value = 'project';
     document.querySelector('#task-bearer').value = 'test-memory-bearer';

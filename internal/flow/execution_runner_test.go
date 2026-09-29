@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestExecutionRunnerRestoresRetainedRunsConcurrently(t *testing.T) {
+func TestExecutionRunnerDoesNotRestoreRetainedRunsOnStartup(t *testing.T) {
 	root, err := Open(t.Context(), fileDatabase(t, storePath(t)))
 	if err != nil {
 		t.Fatal(err)
@@ -19,7 +19,7 @@ func TestExecutionRunnerRestoresRetainedRunsConcurrently(t *testing.T) {
 		t.Fatal(err)
 	}
 	retained := []ExecutionRequest{{Project: "project", RunID: "retained-a", Epoch: 1, ClaimToken: "a"}, {Project: "project", RunID: "retained-b", Epoch: 1, ClaimToken: "b"}}
-	started, release := make(chan string, len(retained)*2), make(chan struct{})
+	started := make(chan string, len(retained)*2)
 	var reads atomic.Int32
 	runner, err := StartExecutionRunner(t.Context(), root, "project", ExecutionRunnerPorts{
 		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) { return WorkAgentRegistry{}, nil },
@@ -30,12 +30,8 @@ func TestExecutionRunnerRestoresRetainedRunsConcurrently(t *testing.T) {
 			}
 			return nil, nil
 		},
-		Execute: func(ctx context.Context, q ExecutionRequest) (SettleCommand, error) {
+		Execute: func(_ context.Context, q ExecutionRequest) (SettleCommand, error) {
 			started <- q.RunID
-			select {
-			case <-release:
-			case <-ctx.Done():
-			}
 			return SettleCommand{}, nil
 		},
 	})
@@ -43,25 +39,11 @@ func TestExecutionRunnerRestoresRetainedRunsConcurrently(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runner.Close()
-	seen := map[string]bool{}
-	for range retained {
-		select {
-		case run := <-started:
-			seen[run] = true
-		case <-time.After(time.Second):
-			t.Fatal("retained Runs restored serially", seen)
-		}
-	}
-	if len(seen) != len(retained) {
-		t.Fatal("retained Runs did not start independently", seen)
-	}
-	runner.Wake()
 	select {
 	case run := <-started:
-		t.Fatal("retained Run dispatched twice", run)
-	case <-time.After(50 * time.Millisecond):
+		t.Fatal("startup restored retained Run without explicit Start", run)
+	case <-time.After(100 * time.Millisecond):
 	}
-	close(release)
 }
 
 func TestExecutionRunnerOwnsSelectionObservationAcceptanceAndFairPages(t *testing.T) {
@@ -212,61 +194,7 @@ func waitRunnerAccepted(t *testing.T, ctx context.Context, runner *ExecutionRunn
 	}
 }
 
-func TestExecutionRunnerRecoversTaskCompletionBeforeFreshAdmission(t *testing.T) {
-	r, command, _ := taskCompletionRestartFixture(t)
-	called := false
-	runner, err := StartExecutionRunner(t.Context(), r, command.Project, ExecutionRunnerPorts{
-		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) {
-			return WorkAgentRegistry{}, ErrRuntimeUnavailable
-		},
-		Prepare: func(context.Context, WorkRequirement) (ExecutionResources, error) {
-			return ExecutionResources{}, nil
-		},
-		Recovery: func(_ context.Context, got TaskCompletionRecoveryCommand) (TaskCompletionOwnerEvidence, error) {
-			called = true
-			if got.Project != command.Project || got.Goal != command.Goal || got.Task != command.Task || got.SourceRun != command.SourceRun || got.ResultDigest != command.ResultDigest {
-				t.Fatalf("runner changed completion identity: %+v", got)
-			}
-			return *command.OwnerEvidence, nil
-		},
-		Execute: func(context.Context, ExecutionRequest) (SettleCommand, error) {
-			t.Fatal("fresh execution ran before recovery assertion")
-			return SettleCommand{}, nil
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer runner.Close()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if called && runnerRecoveredReady(t, r, command) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("stored terminal completion was not recovered by Flow")
-}
-
-func runnerRecoveredReady(t *testing.T, r Root, command TaskCompletionRecoveryCommand) bool {
-	t.Helper()
-	lineage, err := r.QueryTaskCompletionLineage(t.Context(), command.Project, command.Goal, command.Task)
-	if err != nil || lineage.Graph.Revision != command.ExpectedRevision.Revision+1 {
-		return false
-	}
-	ready, err := r.QueryAdmissionWork(t.Context(), command.Project)
-	if err != nil {
-		return false
-	}
-	for _, work := range ready {
-		if work.Request.Node != command.SourceNode && work.Work.Stage == DevelopmentImplement {
-			return true
-		}
-	}
-	return false
-}
-
-func TestExecutionRunnerPrepareFailureDoesNotBlockSiblingsAcrossPages(t *testing.T) {
+func TestExecutionRunnerPreparationFailureEndsExecution(t *testing.T) {
 	r, project := executionRunnerProject(t, executionRunnerPageSize+2)
 	work, err := r.QueryAdmissionWork(t.Context(), project)
 	if err != nil || len(work) != executionRunnerPageSize+2 {
@@ -274,26 +202,19 @@ func TestExecutionRunnerPrepareFailureDoesNotBlockSiblingsAcrossPages(t *testing
 	}
 	failed := work[0]
 	registry := runnerRegistry(project)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var mu sync.Mutex
-	executed := make(map[GoalID]int)
-	var preparedAfterFailure atomic.Bool
+	executed := atomic.Int32{}
 	runner, err := StartExecutionRunner(ctx, r, project, ExecutionRunnerPorts{
 		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) { return registry, nil },
 		Prepare: func(_ context.Context, item WorkRequirement) (ExecutionResources, error) {
 			if item.Digest == failed.Digest {
 				return ExecutionResources{}, errors.New("prepare unavailable")
 			}
-			if item.Request.Goal != failed.Request.Goal {
-				preparedAfterFailure.Store(true)
-			}
 			return ExecutionResources{}, nil
 		},
 		Execute: func(_ context.Context, q ExecutionRequest) (SettleCommand, error) {
-			mu.Lock()
-			executed[q.Goal]++
-			mu.Unlock()
+			executed.Add(1)
 			return runnerParkedResult(q, "prepared-sibling-"+q.RunID), nil
 		},
 	})
@@ -301,174 +222,100 @@ func TestExecutionRunnerPrepareFailureDoesNotBlockSiblingsAcrossPages(t *testing
 		t.Fatal(err)
 	}
 	defer runner.Close()
-	waitRunnerExecutions(t, ctx, executed, &mu, executionRunnerPageSize+1)
-	mu.Lock()
-	defer mu.Unlock()
-	if !preparedAfterFailure.Load() || executed[failed.Request.Goal] != 0 || len(executed) != executionRunnerPageSize+1 {
-		t.Fatal("prepare failure blocked or executed the wrong candidate", preparedAfterFailure.Load(), executed)
+	select {
+	case err = <-runner.Errors():
+		if err == nil || err.Error() != "prepare unavailable" {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	for ctx.Err() == nil {
+		scope, queryErr := r.QueryExecutionScope(ctx, project)
+		if queryErr != nil {
+			t.Fatal(queryErr)
+		}
+		if !scope.Active {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if executed.Load() != 0 {
+		t.Fatal("preparation failure dispatched sibling work", executed.Load())
 	}
 }
 
-func TestExecutionRunnerKeepsExcludedSiblingResourcesWhileClaimingPage(t *testing.T) {
-	r, first := previewNodeKeyFixture(t)
-	other := otherScopeGoal().Bundle
-	if _, err := r.Publish(t.Context(), PublishCommand{Project: first.Project, CommandID: "runner-other", Bundle: other}); err != nil {
-		t.Fatal(err)
-	}
-	approveClaimFixture(t, r, first.Project)
-	work, err := r.QueryAdmissionWork(t.Context(), first.Project)
-	if err != nil || len(work) != 3 {
-		t.Fatal(work, err)
-	}
-	failed := WorkRequirement{}
-	for _, item := range work {
-		if item.Request.Goal == first.ID && item.Request.Node == "a" {
-			failed = item
-		}
-	}
-	if failed.Digest == ([32]byte{}) {
-		t.Fatal("missing same-Goal failure candidate")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	var mu sync.Mutex
-	executed := make(map[GoalID]int)
-	prepared := make(map[[32]byte]int)
-	runner, err := StartExecutionRunner(ctx, r, first.Project, ExecutionRunnerPorts{
-		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) {
-			return runnerRegistry(first.Project), nil
-		},
-		Prepare: func(_ context.Context, item WorkRequirement) (ExecutionResources, error) {
-			mu.Lock()
-			prepared[item.Digest]++
-			mu.Unlock()
-			if item.Digest == failed.Digest {
-				return ExecutionResources{}, errors.New("prepare unavailable")
-			}
-			return ExecutionResources{}, nil
-		},
-		Execute: func(_ context.Context, q ExecutionRequest) (SettleCommand, error) {
-			mu.Lock()
-			executed[q.Goal]++
-			mu.Unlock()
-			return runnerParkedResult(q, "same-goal-sibling-"+q.RunID), nil
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer runner.Close()
-	waitRunnerExecutions(t, ctx, executed, &mu, 2)
-	mu.Lock()
-	defer mu.Unlock()
-	for _, item := range work {
-		if item.Digest != failed.Digest && prepared[item.Digest] != 1 {
-			t.Fatal("prepared sibling was needlessly rebuilt", item.Request, prepared[item.Digest])
-		}
-	}
-}
-
-func TestExecutionRunnerAcceptanceFailureDoesNotBlockReplayAdmissionOrRetry(t *testing.T) {
-	r, project := executionRunnerProject(t, 3)
-	first := runnerClaim(t, r, project, "observed-first")
-	second := runnerClaim(t, r, project, "observed-second")
-	firstResult := runnerParkedResult(first, "acceptance-fails")
-	secondResult := runnerParkedResult(second, "acceptance-succeeds")
-	if _, err := r.ObserveExecution(t.Context(), firstResult); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.ObserveExecution(t.Context(), secondResult); err != nil {
+func TestExecutionRunnerAcceptanceFailureEndsExecution(t *testing.T) {
+	r, project := executionRunnerProject(t, 1)
+	request := runnerClaim(t, r, project, "observed")
+	result := runnerParkedResult(request, "acceptance-fails")
+	if _, err := r.ObserveExecution(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_runner_acceptance BEFORE INSERT ON flow_receipts WHEN NEW.command_id='runner-accept-acceptance-fails' BEGIN SELECT RAISE(ABORT,'acceptance fault'); END`); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	var executions atomic.Int32
-	runner, err := StartExecutionRunner(ctx, r, project, ExecutionRunnerPorts{
+	runner, err := StartExecutionRunner(t.Context(), r, project, ExecutionRunnerPorts{
 		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) { return runnerRegistry(project), nil },
 		Prepare:  func(context.Context, WorkRequirement) (ExecutionResources, error) { return ExecutionResources{}, nil },
-		Execute: func(_ context.Context, q ExecutionRequest) (SettleCommand, error) {
-			executions.Add(1)
-			return runnerParkedResult(q, "fresh-admission-"+q.RunID), nil
+		Execute: func(context.Context, ExecutionRequest) (SettleCommand, error) {
+			t.Fatal("acceptance failure dispatched new work")
+			return SettleCommand{}, nil
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer runner.Close()
-	reported := waitRunnerAcceptedDespiteErrors(t, ctx, runner, r, second)
-	for executions.Load() == 0 {
-		select {
-		case <-time.After(10 * time.Millisecond):
-		case <-ctx.Done():
-			t.Fatal(ctx.Err(), " acceptance failure blocked fresh admission")
-		}
+	select {
+	case <-runner.Errors():
+	case <-time.After(time.Second):
+		t.Fatal("acceptance failure was not reported")
 	}
-	if !reported {
-		select {
-		case <-runner.Errors():
-			reported = true
-		case <-ctx.Done():
-			t.Fatal(ctx.Err(), " acceptance failure was not reported")
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		if scope := mustExecutionScope(t, r, project); !scope.Active {
+			return
 		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	for {
-		if _, err = r.store.db.Exec(`DROP TRIGGER fail_runner_acceptance`); err == nil {
-			break
-		}
-		select {
-		case <-time.After(10 * time.Millisecond):
-		case <-ctx.Done():
-			t.Fatal(err)
-		}
-	}
-	waitRunnerAcceptedDespiteErrors(t, ctx, runner, r, first)
+	t.Fatal("acceptance failure left current execution active")
 }
 
-func TestExecutionRunnerRetriesTransientReplayPortsWithoutWake(t *testing.T) {
+func TestExecutionRunnerReplayFailureEndsExecutionWithoutRetryStorm(t *testing.T) {
 	for _, port := range []string{"reconcile", "results"} {
 		t.Run(port, func(t *testing.T) {
 			r, project := executionRunnerProject(t, 1)
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-			defer cancel()
 			var calls atomic.Int32
 			ports := ExecutionRunnerPorts{
 				Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) { return runnerRegistry(project), nil },
 				Prepare:  func(context.Context, WorkRequirement) (ExecutionResources, error) { return ExecutionResources{}, nil },
-				Execute: func(ctx context.Context, _ ExecutionRequest) (SettleCommand, error) {
-					<-ctx.Done()
-					return SettleCommand{}, ctx.Err()
+				Execute: func(context.Context, ExecutionRequest) (SettleCommand, error) {
+					t.Fatal("replay failure dispatched work")
+					return SettleCommand{}, nil
 				},
 			}
-			transient := func() error {
-				if calls.Add(1) == 1 {
-					return errors.New("transient replay failure")
-				}
-				return nil
-			}
+			failure := func() error { calls.Add(1); return errors.New("replay failure") }
 			if port == "reconcile" {
-				ports.Reconcile = func(context.Context, ProjectKey) error { return transient() }
+				ports.Reconcile = func(context.Context, ProjectKey) error { return failure() }
 			} else {
-				ports.Results = func(context.Context, ProjectKey) ([]SettleCommand, error) { return nil, transient() }
+				ports.Results = func(context.Context, ProjectKey) ([]SettleCommand, error) { return nil, failure() }
 			}
-			runner, err := StartExecutionRunner(ctx, r, project, ports)
+			runner, err := StartExecutionRunner(t.Context(), r, project, ports)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer runner.Close()
 			select {
 			case <-runner.Errors():
-			case <-ctx.Done():
-				t.Fatal(ctx.Err(), " transient error was not reported")
+			case <-time.After(time.Second):
+				t.Fatal("replay error was not reported")
 			}
-			for calls.Load() < 2 {
-				select {
-				case <-time.After(10 * time.Millisecond):
-				case <-ctx.Done():
-					t.Fatal(ctx.Err(), " replay port required an external wake")
-				}
+			time.Sleep(100 * time.Millisecond)
+			if calls.Load() != 1 {
+				t.Fatal("replay failure retried automatically", calls.Load())
+			}
+			if scope := mustExecutionScope(t, r, project); scope.Active {
+				t.Fatal("replay failure left current execution active", scope)
 			}
 		})
 	}
@@ -526,44 +373,4 @@ func runnerClaim(t *testing.T, r Root, project ProjectKey, command string) Execu
 
 func runnerParkedResult(q ExecutionRequest, result string) SettleCommand {
 	return SettleCommand{Project: q.Project, CommandID: "runner-observe-" + result, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: result, Class: "parked", Reason: "admission_failed", EffectState: "settled", ReplayClass: q.ReplayClass, RemainingWork: "runner failure fixture"}
-}
-
-func waitRunnerExecutions(t *testing.T, ctx context.Context, executed map[GoalID]int, mu *sync.Mutex, want int) {
-	t.Helper()
-	for {
-		mu.Lock()
-		got := len(executed)
-		mu.Unlock()
-		if got == want {
-			return
-		}
-		select {
-		case <-time.After(10 * time.Millisecond):
-		case <-ctx.Done():
-			t.Fatal(ctx.Err(), " runner executions", got, "want", want)
-		}
-	}
-}
-
-func waitRunnerAcceptedDespiteErrors(t *testing.T, ctx context.Context, runner *ExecutionRunner, r Root, q ExecutionRequest) bool {
-	t.Helper()
-	reported := false
-	for {
-		page, err := r.QueryExecution(ctx, q.Project, q.Goal, 0, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, run := range page.Runs {
-			if run.Run == q.RunID && run.Result != nil && run.State != "observed" && run.State != "running" {
-				return reported
-			}
-		}
-		select {
-		case <-runner.Errors():
-			reported = true
-		case <-time.After(10 * time.Millisecond):
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
 }

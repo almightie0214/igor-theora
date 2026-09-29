@@ -1,6 +1,8 @@
 package bridge
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -20,6 +22,69 @@ func startDevelopmentTask(t *testing.T, session *developmentSession, caller flow
 		t.Fatal(err)
 	}
 	return receipt
+}
+
+func TestStartRecoveryFailureReplayRequiresNewCommand(t *testing.T) {
+	api, _, rt := localAPIFixture(t)
+	bundle := harnessBundle()
+	if _, err := rt.root.flow.Publish(t.Context(), flow.PublishCommand{Project: bundle.Project, CommandID: "publish-aborted-start", Bundle: bundle}); err != nil {
+		t.Fatal(err)
+	}
+	caller := api.flowCaller()
+	preview, err := rt.root.flow.PreviewExecutionStart(t.Context(), caller, flow.ExecutionStartPreviewRequest{Target: flow.ExecutionTarget{Kind: flow.TargetProject, Project: bundle.Project}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := flow.StartExecutionCommand{Target: preview.Target, CommandID: "aborted-start", Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "fixture Start"}
+	if _, err = rt.root.flow.StartExecution(t.Context(), caller, command); err != nil {
+		t.Fatal(err)
+	}
+	if err = rt.root.flow.AbortExecutionStart(t.Context(), bundle.Project, command.CommandID); err != nil {
+		t.Fatal(err)
+	}
+	session := developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}}
+	if _, err = session.startExecution(t.Context(), caller, command); !errors.Is(err, flow.ErrExecutionStartStale) {
+		t.Fatal(err)
+	}
+	replacementPreview, err := rt.root.flow.PreviewExecutionStart(t.Context(), caller, flow.ExecutionStartPreviewRequest{Target: command.Target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := flow.StartExecutionCommand{Target: replacementPreview.Target, CommandID: "replacement-start", Mode: replacementPreview.Mode, ExpectedHoldGeneration: replacementPreview.HoldGeneration, ExpectedScopeRevision: replacementPreview.ScopeRevision, ExpectedGraphs: replacementPreview.Graphs, PreviewDigest: replacementPreview.Digest, Reason: "replacement fixture Start"}
+	if _, err = rt.root.flow.StartExecution(t.Context(), caller, replacement); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = session.startExecution(t.Context(), caller, command); !errors.Is(err, flow.ErrExecutionStartStale) {
+		t.Fatal("aborted command replay succeeded after replacement", err)
+	}
+}
+
+func TestCanceledStartCleanupEndsExactAuthority(t *testing.T) {
+	api, _, rt := localAPIFixture(t)
+	bundle := harnessBundle()
+	if _, err := rt.root.flow.Publish(t.Context(), flow.PublishCommand{Project: bundle.Project, CommandID: "publish-canceled-cleanup", Bundle: bundle}); err != nil {
+		t.Fatal(err)
+	}
+	caller := api.flowCaller()
+	preview, err := rt.root.flow.PreviewExecutionStart(t.Context(), caller, flow.ExecutionStartPreviewRequest{Target: flow.ExecutionTarget{Kind: flow.TargetProject, Project: bundle.Project}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := flow.StartExecutionCommand{Target: preview.Target, CommandID: "canceled-cleanup", Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "fixture Start"}
+	receipt, err := rt.root.flow.StartExecution(t.Context(), caller, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	session := developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}}
+	if err = session.abortFailedStart(canceled, receipt); err != nil {
+		t.Fatal(err)
+	}
+	scope, err := rt.root.flow.QueryExecutionScope(t.Context(), bundle.Project)
+	if err != nil || scope.Active || scope.EndReason != "start_recovery_failed" {
+		t.Fatal(scope, err)
+	}
 }
 
 func TestSessionWakeIsObservationOnly(t *testing.T) {

@@ -123,12 +123,12 @@ effect·budget 검증을 거쳐 원 업무에 구체적인 안내를 전달한�
 검증된 원 업무는 같은 Agent/Lane/workspace와 누적 사용량을 이어가는 continuation이며, Task 성공은
 후속 실제 실행과 기존 검토·게시 조건을 통과해야 한다.
 
-원 workspace를 이어갈 근거가 없거나 investigation이 실패·소진되어도 선택한 Task의
-완료 의도는 유지한다. Maestro는 [완료 의도 계약](execution-recovery-contract.md#task-완료-의도와-단일-start)의
-결정론적 복구 명령을 먼저 저장·전달하고 current owner evidence가 continuation/fresh/wait를 선택하게 한다.
+원 workspace를 이어갈 근거가 없거나 investigation이 실패·소진되면 미완료 Task는 `registered`다.
+Maestro의 조사 결과는 history와 다음 Start의 입력이며 새 실행 authority가 아니다. 사용자가
+[명시적으로 다시 Start](execution-recovery-contract.md#task-current-lifecycle과-명시적-start)할 때 current owner evidence가 continuation 또는 fresh를 선택한다.
 같은 명령의 미수신 응답은 재기동 뒤에도 회수한다. 재평가 가능한 owner 대기와 obsolete
 명령은 성공 receipt와 구분하며, 한 Task의 차단이 다른 Task의 복구를 막지 않는다.
-ordinary recovery를 위해 사용자에게 retry/continue 선택이나 반복 Start를 요구하지 않는다.
+server restart나 ordinary recovery poll만으로 새 실행을 만들지 않는다.
 
 동일 command의 전송 재시도는 원 receipt를 반환한다. 의미적 거절은 원 receipt에 이유를
 남기고 같은 incident의 다음 계획 generation으로 연결한다. 조사 자체의 invalid submission,

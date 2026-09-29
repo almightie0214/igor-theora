@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -22,9 +21,6 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 	evidence, err := s.rt.agents.store.QueryWorkRecovery(ctx, binding)
 	if err != nil {
 		return out, "studio", err
-	}
-	if !evidence.FreshEligible {
-		return out, "studio", fmt.Errorf("%s: %w", evidence.Blocker, flow.ErrExecutionResumeBlocked)
 	}
 	current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(c.Project))
 	if err != nil {

@@ -15,7 +15,7 @@ const svgElement = (tag, attributes) => {
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
   return node;
 };
-const stateGlyphs = { succeeded: 'circle-check', active: 'activity', running: 'activity', pending: 'clock', failed: 'info', parked: 'pause', skipped: 'circle-minus' };
+const stateGlyphs = { completed: 'circle-check', running: 'activity', succeeded: 'circle-check', active: 'activity', pending: 'clock', failed: 'info', parked: 'pause', skipped: 'circle-minus' };
 let canvasIdentity = 0;
 
 // Shares Task identities between list and Graph. Navigation reads owner state;
@@ -86,24 +86,26 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
       const goal = snapshot?.Goals.find(item => item.Bundle.ID === meta.dataset.goalSummary);
       if (!goal) continue;
       const values = goal.Bundle.Tasks.map(task => executionShape(goal, task.ID));
-      const complete = goal.Bundle.Tasks.filter(task => goal.Tasks?.[task.ID] === 'succeeded').length;
+		const complete = goal.Bundle.Tasks.filter(task => goal.Tasks?.[task.ID] === 'completed').length;
       meta.textContent = `전체 ${values.length} / 완료 ${complete}`;
       const running = meta.parentElement.querySelector('[data-goal-running]');
-      running.hidden = !values.some(value => value.state === 'active');
+		running.hidden = !values.some(value => value.state === 'running');
     }
   }
   function paintTask(node, goal, task) {
     const value = executionShape(goal, task);
     node.dataset.state = value.state;
     node.dataset.executionSelected = String(value.selected);
-    node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
-    const label = node.querySelector('[data-task-status]');
+		node.querySelector('[data-state-icon]').innerHTML = value.state === 'registered' ? '' : icon(stateGlyphs[value.state] || 'info');
+		const label = node.querySelector('[data-task-status]');
     label.textContent = value.summary;
     label.title = value.text;
-    label.setAttribute('aria-label', value.text);
+		label.setAttribute('aria-label', value.text);
+		const badge = node.querySelector('.task-row-state, .node-state');
+		if (badge) badge.hidden = value.state === 'registered';
     const selected = node.querySelector('[data-execution-range]');
     selected.hidden = !value.selected;
-    selected.textContent = value.selected ? '실행 대상으로 선택됨' : '';
+		selected.textContent = value.selected ? '현재 실행 범위에 포함' : '';
     if (node.classList.contains('task-row')) node.querySelector('.task-row-state').title = value.text;
   }
   function paintProgress(row) {
@@ -175,7 +177,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === canvas.dataset.goal);
       if (!goal) continue;
       for (const line of canvas.querySelectorAll('.task-edge')) {
-        line.dataset.completed = String(executionShape(goal, line.dataset.from).state === 'succeeded' && executionShape(goal, line.dataset.to).state === 'succeeded');
+		line.dataset.completed = String(executionShape(goal, line.dataset.from).state === 'completed' && executionShape(goal, line.dataset.to).state === 'completed');
         line.dataset.selectedPath = String(executionShape(goal, line.dataset.from).selected && executionShape(goal, line.dataset.to).selected);
       }
     }
@@ -223,7 +225,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     });
     const range = element('span', undefined, 'sr-only');
     range.dataset.executionRange = '';
-    range.textContent = '실행 대상으로 선택됨';
+		range.textContent = '현재 실행 범위에 포함';
     (node.querySelector('.task-row-hint') || node.querySelector('.task-body')).append(range);
     const stateText = node.querySelector('[data-task-status]');
     stateText.dataset.taskStatus = task.ID;

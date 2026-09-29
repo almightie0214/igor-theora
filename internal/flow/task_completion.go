@@ -40,16 +40,17 @@ type TaskCompletionObservation struct {
 }
 
 type TaskCompletionRun struct {
-	Run          string
-	Node         NodeID
-	Graph        GraphRevision
-	State        string
-	ResultDigest [32]byte
-	Class        string
-	Reason       string
-	EffectState  string
-	ExecutorKey  string
-	Stage        DevelopmentStage
+	Run              string
+	Node             NodeID
+	Graph            GraphRevision
+	State            string
+	ResultDigest     [32]byte
+	CheckpointDigest [32]byte
+	Class            string
+	Reason           string
+	EffectState      string
+	ExecutorKey      string
+	Stage            DevelopmentStage
 }
 
 type TaskCompletionLineage struct {

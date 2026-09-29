@@ -2,13 +2,13 @@
 
 > 상태: 승인된 운영 UI의 Flow 계약. B6-UI에서 구현·검증하며 M2/B1·M3/B2의 완료 조건은 바꾸지 않는다.
 
-이 문서는 사용자가 무엇을 어디까지 실행하도록 승인했는지를 정의한다. [Graph 실행 모델](graph-execution.md)의 dependency, claim, retry, integration과 effect safety를 대체하지 않고 그 위에 실행 대상 admission을 추가한다. 화면과 조작은 [UI 설계](ui-design.md)가 정본이다.
+이 문서는 사용자가 한 번의 명시적 Start로 무엇을 어디까지 실행하도록 승인했는지를 정의한다. [Graph 실행 모델](graph-execution.md)의 dependency, claim, retry, integration과 effect safety를 대체하지 않고 그 위에 current execution admission을 추가한다. 화면과 조작은 [UI 설계](ui-design.md)가 정본이다.
 
 ## 1. 소유권
 
 Flow가 실행 범위의 정본, preview 계산, 승인 receipt, scope revision과 claim 검증을 소유한다. Bridge는 선택 초안과 owner projection을 표시하고 command를 전달한다. 새로운 scheduler, GoalRun/TaskRun lifecycle 또는 UI 전용 active Task 정본을 추가하지 않는다.
 
-초기에는 Project별 활성 실행 범위를 하나의 versioned record로 표시한다. 이것은 전역 단일 active Task를 뜻하지 않는다. 그 범위 안의 여러 Goal/Task/NodeRun은 dependency와 exact resource/effect 충돌이 없으면 함께 실행한다. 범위 밖에서 이미 실행 중인 Run과 미정산 effect도 숨기지 않는다.
+Project별 current execution은 하나다. 이것은 전역 단일 active Task를 뜻하지 않는다. 그 execution 범위 안의 여러 Goal/Task/NodeRun은 dependency와 exact resource/effect 충돌이 없으면 함께 실행한다. 실행이 끝나거나 process epoch가 바뀌면 record는 history로 남지만 새 claim authority가 아니다.
 
 ## 2. 시작 대상과 두 가지 Task 의미
 
@@ -23,13 +23,13 @@ Flow가 실행 범위의 정본, preview 계산, 승인 receipt, scope revision�
 
 검색·Goal 접기·상태 필터는 화면 표시만 바꾼다. 현재 보이는 항목을 실행 대상으로 암묵적으로 간주하지 않는다. 새 범위 승인 없이 화면 필터가 active scope를 바꾸어서는 안 된다.
 
-Project·Goal·Task의 `시작/재개`는 기존 scope membership을 교체하지 않고 위 대상을 더한다. Project·Goal inventory와 Graph digest는 start preview에 고정하며 이후 publish된 Task를 자동 승인하지 않는다. 시작은 target 자신의 중지 hold만 해제하고 상위·하위의 독립 hold와 Project admission pause를 유지한다.
+Project·Goal·Task의 `시작`은 위 대상을 새 immutable current membership으로 교체한다. Project·Goal inventory와 Graph digest는 start preview에 고정하며 이후 publish된 Task를 자동 승인하지 않는다. 최신 typed continuation receipt가 유효하면 `이어하기`, 없거나 stale하면 `새로 시작`이며 과거 membership을 합치지 않는다.
 
-Project·Goal·Task의 `중지`는 target hold generation과 현재 exact Run authority를 Flow command receipt에 먼저 기록한다. 그 뒤 Bridge가 일치하는 Run/epoch/token context에 취소를 전달한다. 새 claim·takeover·모델·Tool·Git admission은 자기 또는 상위 hold를 통과할 수 없다. stop receipt나 cancel callback만으로 local process 종료, provider 종료, effect/usage 정산 또는 업무 완료를 주장하지 않는다.
+Project·Goal·Task의 `정지`는 target hold generation과 현재 exact Run authority를 Flow command receipt에 먼저 기록하고 current execution 전체를 종료한다. 그 뒤 Bridge가 일치하는 Run/epoch/token context에 취소를 전달한다. stop receipt나 cancel callback만으로 local process 종료, provider 종료, effect/usage 정산 또는 업무 완료를 주장하지 않는다. 다음 Start는 이전 hold를 영속 실행 금지로 사용하지 않는다.
 
 ## 3. Task 시작과 `여기까지 실행`
 
-일반 Task `시작/재개`는 Task 하나를 승인하고 미완료 선행을 `waiting_dependency`로 표시한다. 사용자가 `여기까지 실행`을 선택한 경우에만 Flow가 필요한 선행 closure를 preview하고 함께 승인한다. 두 조작은 payload와 화면 label을 공유하지 않는다.
+일반 Task의 `시작`·`이어하기`·`새로 시작`은 Task 하나를 target으로 삼고 미완료 선행을 `waiting_dependency`로 표시한다. 사용자가 `여기까지 실행`을 선택한 경우에만 Flow가 필요한 선행 closure를 preview하고 함께 승인한다. 두 조작은 payload와 화면 label을 공유하지 않는다.
 
 ```text
 A → B → D
@@ -91,11 +91,11 @@ Flow preview는 하나의 일관된 snapshot에서 다음을 반환한다.
 - 실제 미완료 대상, 자동 포함된 선행 Task, 재사용할 완료 evidence.
 - 이미 실행 중인 포함 대상과 범위 밖 실행, 대기/실패/park 이유.
 - dependency상 병렬 가능한 관계와 현재 exact blocker를 통과한 claim 후보.
-- target hold generation, candidate digest와 기존 membership에 더할 대상.
+- target hold generation, candidate digest와 새 current membership.
 
 Preview는 자원 예약이나 실행권이 아니다. start command는 Project-scoped command identity, preview digest와 expected hold/scope/Graph revision을 받는다. 같은 command 재전송은 같은 receipt를 반환한다. 현재 상태에서 대상이나 의미가 바뀌면 갱신된 preview를 요구한다. Resource/effect나 provider 상태 변화는 대기 이유를 갱신하고 실제 claim 또는 Studio 호출 직전에 다시 검사한다.
 
-카드 클릭과 UI의 선택은 표시 변경일 뿐이다. 사용자가 시작 버튼을 누르기 전에 Run을 만들지 않는다. 시작 버튼은 최신 target preview와 exact digest를 사용하는 additive start command를 순서대로 호출한다. 이미 승인된 Task를 제거하는 replacement 경로는 없다.
+카드 클릭과 UI의 선택은 표시 변경일 뿐이다. 사용자가 시작 버튼을 누르기 전에 Run을 만들지 않는다. 시작 버튼은 최신 target preview와 exact digest로 current execution을 교체한다. 같은 command replay는 원 receipt를 반환하고 다른 command는 existing current execution이 끝나기 전 `already_running`으로 거절한다.
 
 ### Flow preview query boundary
 

@@ -13,18 +13,18 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
     window.workspaceCalls = [];
     window.workspaceOffline = false;
     const task = (ID, Key, Objective) => ({ ID, Key, Objective, Graph: { Nodes: [{ ID: ID + '-implement', Key: 'Implement' }] } });
-    window.workspaceGoals = [{ State: 'active', Tasks: { a: 'succeeded', b: 'active', c: 'active', d: 'pending' }, Bundle: {
+    window.workspaceGoals = [{ State: 'active', Tasks: { a: 'completed', b: 'running', c: 'running', d: 'registered' }, Bundle: {
       Project: 'igor-theora', ID: 'g1', Key: 'WORKSPACE', Objective: '더 나은 작업 공간 만들기', Graph: { ID: 'graph-1', Revision: 1 },
       Tasks: [task('a', 'T10', '작업 공간 기반 정리'), task('b', 'T2', '그래프와 실행 흐름'), task('c', 'T1', '역할별 모델과 계정 설정'), task('d', 'T11', '독립 검토와 통합')],
       Edges: [{ From: 'a', To: 'b', Kind: 'requires_success' }, { From: 'a', To: 'c', Kind: 'requires_success' }, { From: 'b', To: 'd', Kind: 'requires_success' }, { From: 'c', To: 'd', Kind: 'requires_success' }]
-    } }, { State: 'pending', Tasks: { e: 'pending', f: 'succeeded', g: 'succeeded' }, Bundle: {
+    } }, { State: 'pending', Tasks: { e: 'registered', f: 'completed', g: 'completed' }, Bundle: {
       Project: 'igor-theora', ID: 'g2', Key: 'NEXT', Objective: '다음 목표 준비', Graph: { ID: 'graph-2', Revision: 1 }, Tasks: [task('e', 'T3', '다음 개선 과제 정리'), task('f', 'T1', '검증 완료'), task('g', 'T2', '정리 완료')], Edges: []
     } }];
     window.fetch = async (route, options) => {
       workspaceCalls.push(route);
       if (workspaceOffline) throw new Error('offline');
       const payload = JSON.parse(options.body);
-      if (route === '/api/execution/control/query') return { ok: true, json: async () => ({Project:'igor-theora', ScopeRevision:1, Pause:{Project:'igor-theora',Revision:0,Paused:false}, Targets: workspaceGoals.flatMap(goal => goal.Bundle.Tasks.map(task => ({Target:{Kind:'task',Project:'igor-theora',Goal:goal.Bundle.ID,Task:task.ID},Action:goal.Tasks[task.ID]==='active'?'stop':'start',Shape:{Selected:goal.Tasks[task.ID]==='active',Active:goal.Tasks[task.ID]==='active',Completed:goal.Tasks[task.ID]==='succeeded',Owner:'flow',Reason:'fixture',DetailsStatus:'ok'}})))}) };
+      if (route === '/api/execution/control/query') return { ok: true, json: async () => ({Project:'igor-theora', ScopeRevision:1, Pause:{Project:'igor-theora',Revision:0,Paused:false}, Targets: workspaceGoals.flatMap(goal => goal.Bundle.Tasks.map(task => ({Target:{Kind:'task',Project:'igor-theora',Goal:goal.Bundle.ID,Task:task.ID},Action:goal.Tasks[task.ID]==='running'?'stop':goal.Tasks[task.ID]==='completed'?'none':'start',Shape:{Selected:goal.Tasks[task.ID]==='running',Lifecycle:goal.Tasks[task.ID],Owner:'flow',Reason:'fixture',DetailsStatus:'ok'}})))}) };
       if (route === '/api/flow/tasks/query') return { ok: true, json: async () => structuredClone({ Project: 'igor-theora', Goals: workspaceGoals }) };
       if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: workspaceGoals.find(g => g.Bundle.ID === payload.Goal).Bundle }, Frontier: { Nodes: {} }, Nodes: {} }) };
       return { ok: false, status: 404, json: async () => ({ Error: 'fixture_no_evidence' }) };
@@ -88,9 +88,9 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await verifyTabletWorkspace(evaluate, command);
   await verifyGoalFocus(evaluate, command, scratch);
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
-  await evaluate('workspaceGoals[0].Tasks.b="succeeded"');
+  await evaluate('workspaceGoals[0].Tasks.b="completed"');
   await wait('document.querySelector("[data-completed-count]").textContent === "4" && document.querySelector("[data-running-count]").textContent === "1"');
-  assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.state'), 'succeeded');
+  assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.state'), 'completed');
   assert.match(await evaluate('document.querySelector("[data-task=b] [data-task-status]").textContent'), /완료/);
   await wait('document.querySelector("[data-specification]") !== null');
   await evaluate('document.querySelectorAll("[role=tab]")[1].click()');
@@ -124,7 +124,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await evaluate('document.querySelector("[data-close-detail]").click()');
   await command('Emulation.setTouchEmulationEnabled', { enabled: true });
   await evaluate('document.querySelector("[data-task=e] .task-row-main").scrollIntoView({block:"center"})');
-  const touch = await evaluate('(() => {const r=document.querySelector("[data-task=e] .task-row-state").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
+  const touch = await evaluate('(() => {const r=document.querySelector("[data-task=e] .task-row-body").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
   await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
   await command('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await wait('!document.querySelector(".detail-area").hidden');

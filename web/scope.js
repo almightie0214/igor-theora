@@ -36,10 +36,11 @@ export function mountScope(shell, changed = () => {}) {
     const state = scopeTargetState(model.projection, target, model);
     const controls = element(compact ? 'span' : 'div', undefined, 'target-actions');
     if (target.kind === 'project' && state.action !== 'none' && model.projection?.Pause?.Paused) {
-      controls.append(button('시작', () => model.resumeProject(), 'scopeResume', true));
+	  controls.append(button('전체 시작', () => model.resumeProject(), 'scopeResume', true));
       if (state.action === 'stop') controls.append(button(state.Local?.State === 'running' ? '긴급정지' : '정지', () => model.stop(target), 'scopeStop'));
-    } else if (state.action === 'start') {
-      controls.append(button('시작', () => model.start(target), 'scopeStart', true));
+	} else if (['start', 'continue', 'fresh_start'].includes(state.action)) {
+	  const label = target.kind === 'project' ? '전체 시작' : state.action === 'continue' ? '이어하기' : state.action === 'fresh_start' ? '새로 시작' : '시작';
+	  controls.append(button(label, () => model.start(target), 'scopeStart', true));
     } else if (state.action === 'stop') {
       controls.append(button('정지', () => model.stop(target), 'scopeStop'));
     }

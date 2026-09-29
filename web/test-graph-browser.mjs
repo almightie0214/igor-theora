@@ -16,7 +16,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
     window.fetch = async (route, options) => {
       graphCalls.push(route);
       if (route === '/api/execution/control/query') return {ok:true,json:async()=>({Project:'p',Pause:{Project:'p'},Targets:['a','b','c','d'].map(Task=>({
-        Target:{Kind:'task',Project:'p',Goal:'g',Task},Action:'stop',Intent:{State:'started'},Shape:{Selected:Task!=='c',Active:Task==='c',Completed:Task==='a',Owner:'flow',Reason:'scheduler_admission',DetailsStatus:'ok'}
+        Target:{Kind:'task',Project:'p',Goal:'g',Task},Action:Task==='c'?'stop':Task==='b'?'none':Task==='a'?'none':'start',Intent:{State:['a','b','c'].includes(Task)?'started':'not_started'},Shape:{Selected:['a','b','c'].includes(Task),Lifecycle:Task==='a'?'completed':Task==='c'?'running':'registered',Owner:'flow',Reason:Task==='b'?'execution_preparing':'fixture',DetailsStatus:'ok'}
       }))})};
       if (route === '/api/execution/query') return { ok: true, json: async () => ({ Flow: { Status: 'ok', Data: {
         Runtime: { Snapshot: { Bundle: graphBundle }, Tasks: { a: 'succeeded', b: 'parked', c: 'active', d: 'pending' },
@@ -29,7 +29,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
         return { ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle },
           Frontier: { Nodes: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'resource_wait' }] } } }, Nodes: {} }) };
       }
-      return { ok: true, json: async () => structuredClone({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'succeeded', b: 'pending', c: 'running', d: 'pending' } }] }) };
+      return { ok: true, json: async () => structuredClone({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'completed', b: 'registered', c: 'running', d: 'registered' } }] }) };
     };
     document.querySelector('#task-project').value = 'p';
     document.querySelector('#task-bearer').value = 'fixture';
@@ -48,7 +48,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelectorAll("foreignObject [data-task]").length'), 4, 'internal Nodes are not Task graph nodes');
   assert.equal(await evaluate('document.querySelectorAll("[data-endpoint-check], [data-endpoints], [data-relation]").length'), 0, 'navigation has no endpoint draft controls or relations');
   assert.equal(await evaluate('document.querySelector(".scope-bar")'), null, 'large scope panel is absent');
-  await wait('document.querySelector("[data-task=b]").textContent.includes("대기")');
+  await wait('document.querySelector("[data-task=b]").dataset.state === "registered"');
   assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.executionSelected'), 'true');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").textContent'), /parked|실패/);
   await evaluate('document.querySelector("[data-zoom-fit]").click()');

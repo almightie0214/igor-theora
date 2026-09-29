@@ -42,9 +42,9 @@ Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, bro
 | `/api/flow/control` | `flow.SetExecutionPausedCommand` → `SetExecutionPaused` |
 | `/api/flow/control/query` | `QueryExecutionControl`, pause와 drain 상태 분리 |
 | `/api/execution/control/preview` | `Project`, target `Kind`/`Goal`/`Task`, `Mode` → frozen start preview |
-| `/api/execution/control/start` | preview의 hold/scope/Graph/digest와 stable `CommandID` → additive start/resume receipt |
-| `/api/execution/control/stop` | target, stable `CommandID`, expected generation → durable hold와 affected Run receipt |
-| `/api/execution/control/query` | Project의 Project·Goal·Task action/reason과 intent/local/recovery/effect/usage projection |
+| `/api/execution/control/start` | preview의 hold/scope/Graph/digest와 stable `CommandID` → current execution 교체와 start/continue/fresh receipt |
+| `/api/execution/control/stop` | target, stable `CommandID`, expected generation → current execution 취소와 affected Run receipt |
+| `/api/execution/control/query` | Project의 3-state lifecycle, current range, start/continue/fresh/stop action과 detail evidence projection |
 | `/api/studio/profiles/query` | `studio.ProcessProfiles`, exact notice/digest/제약 |
 | `/api/studio/profile/query` | `Command` → `ProcessApprovalByCommand` |
 | `/api/studio/profile/revoke` | `Command`, `ApprovalID`, 원본 `ApprovalCommand` → `RevokeProcess` 후 원본 approval+revocation 조회 |
@@ -64,7 +64,7 @@ Studio approval의 `Approver`와 `PolicyRevision`은 서버 발급 preview의 ex
 ## 보존 경계와 검증
 
 - Flow가 Graph/lifecycle, scope/policy/pause/scoped hold와 claim fence를 소유한다. API에는 Node/Run/PID control, claim, settle, 강제 success, unknown effect 해제나 Git 명령이 없다.
-- Start는 실행 의도를 commit하고 Flow runner를 깨운다. HTTP 응답 종료나 Bridge session 수명은 이미 시작한 작업의 취소 조건이 아니다.
+- Start는 현재 한 execution authority를 commit하고 Flow runner를 깨운다. 그 execution 안의 dependency 진행만 자동이며 server restart와 일반 wake는 새 admission 권한이 아니다.
 - Scope HTTP payload에 `Resources`를 받지 않는다. Preview/approval은 resource-free owner boundary를 사용한다. Production executor resource binding/dispatch를 이 API가 제공한다고 해석하지 않는다.
 - Profile 승인은 exact owner receipt이며 기존 Run manifest를 rewrite하지 않는다. Pause/resume도 owner 승인·budget·park·effect gate를 우회하지 않는다.
 - Credential/account 운영 transport는 기존 `OperatorCommands`와 후속 account UI 작업의 경계이며 이 route 표에 노출하지 않는다.

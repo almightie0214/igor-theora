@@ -36,6 +36,7 @@ func TestLocalAPITaskListPublishReplay(t *testing.T) {
 	if list.Goals[0].State != flow.GoalActive || len(list.Goals[0].Tasks) != len(bundle.Tasks) {
 		t.Fatal("missing lifecycle projection")
 	}
+	assertRegisteredTaskList(t, list.Goals[0].Tasks)
 	again := localResult[flow.TaskListProjection](t, api, token, "/api/flow/tasks/query", query)
 	if !reflect.DeepEqual(list, again) {
 		t.Fatal("query mutated projection")
@@ -47,6 +48,15 @@ func TestLocalAPITaskListPublishReplay(t *testing.T) {
 	command.Bundle.Tasks[0].Objective = "changed duplicate"
 	if w := localRequest(t, api, token, "/api/flow/publish", command); w.Code != 409 {
 		t.Fatal("changed command accepted")
+	}
+}
+
+func assertRegisteredTaskList(t *testing.T, tasks map[flow.TaskID]flow.TaskLifecycle) {
+	t.Helper()
+	for _, lifecycle := range tasks {
+		if lifecycle != flow.TaskRegistered {
+			t.Fatal("new Task exposed internal lifecycle", lifecycle)
+		}
 	}
 }
 

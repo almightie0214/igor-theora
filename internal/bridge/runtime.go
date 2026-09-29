@@ -25,11 +25,12 @@ var errDataDirectoryInUse = errors.New("bridge data directory is already in use"
 
 // bridgeRuntime owns resources that live for one Bridge process invocation.
 type bridgeRuntime struct {
-	agents   *agentRuntime
-	root     Root
-	database *sql.DB
-	lease    *runtimeLease
-	api      *LocalAPIServer
+	agents              *agentRuntime
+	root                Root
+	database            *sql.DB
+	lease               *runtimeLease
+	api                 *LocalAPIServer
+	executionStartLocks [32]sync.Mutex
 
 	closeOnce sync.Once
 	closeErr  error

@@ -11,8 +11,8 @@ async function setupCleanupFixture() {
   window.uiOriginalFetch = fetch; window.uiCalls = []; window.uiRunning = false; window.uiProblem = true;
   const task = (ID, Key, Objective) => ({ ID, Key, Objective, Description: '## 목표\n실행 상태와 실제 작업 근거를 분명하게 보여줍니다.', Graph: { Revision: { ID: ID + '-graph', Revision: 1 }, Nodes: ['implement', 'finalize_implementation', 'prepare_integration', 'structural_gate', 'review', 'publish', 'conflict-analysis'].map(stage => ({ ID: ID + '-' + stage, Key: stage, ExecutorKey: 'development.' + stage })), Edges: [] } });
   window.uiGoals = [
-    { DisplayKey: 'THR1', State: 'active', Tasks: { a: 'succeeded', b: 'active' }, Bundle: { Project: 'theora-ui-review', ID: 'goal-a', Key: 'goal-a', Objective: '작업 진행과 로그를 읽기 쉽게 정리한다', Graph: { ID: 'goal-graph-a', Revision: 1 }, Tasks: [task('a', 'T1', '작업 화면의 정보 구조 정리'), task('b', 'T2', '실제 명령과 실패 근거를 보여준다')], Edges: [] } },
-    { DisplayKey: 'THR2', State: 'pending', Tasks: { c: 'pending' }, Bundle: { Project: 'theora-ui-review', ID: 'goal-b', Key: 'goal-b', Objective: '실행 제어와 계정 정보를 명확하게 표시한다', Graph: { ID: 'goal-graph-b', Revision: 1 }, Tasks: [task('c', 'T1', '준비 상태에서 시작 버튼 확인')], Edges: [] } },
+    { DisplayKey: 'THR1', State: 'active', Tasks: { a: 'completed', b: 'running' }, Bundle: { Project: 'theora-ui-review', ID: 'goal-a', Key: 'goal-a', Objective: '작업 진행과 로그를 읽기 쉽게 정리한다', Graph: { ID: 'goal-graph-a', Revision: 1 }, Tasks: [task('a', 'T1', '작업 화면의 정보 구조 정리'), task('b', 'T2', '실제 명령과 실패 근거를 보여준다')], Edges: [] } },
+    { DisplayKey: 'THR2', State: 'pending', Tasks: { c: 'registered' }, Bundle: { Project: 'theora-ui-review', ID: 'goal-b', Key: 'goal-b', Objective: '실행 제어와 계정 정보를 명확하게 표시한다', Graph: { ID: 'goal-graph-b', Revision: 1 }, Tasks: [task('c', 'T1', '준비 상태에서 시작 버튼 확인')], Edges: [] } },
   ];
   const run = { Run: 'node-run-b', Task: 'b', Node: 'b-implement', Graph: 'b-graph', Revision: 1, Round: 1, Stage: 'implement', AttemptState: 'current' };
   const manifest = { ID: 'agent-run-b', NodeRun: run.Run, Goal: 'goal-a', Task: 'b', Node: run.Node, Lane: { Agent: 'crew/implementer' } };
@@ -55,7 +55,7 @@ async function setupCleanupFixture() {
       const targets = [{ Target: { Kind: 'project' }, Action: uiRunning ? 'stop' : 'start', Reason: uiRunning ? 'execution_enabled' : 'scope_required', Intent: { State: uiRunning ? 'started' : 'not_started' }, Local: { State: uiRunning ? 'running' : 'idle' } }];
       for (const goal of uiGoals) {
         targets.push({ Target: { Kind: 'goal', Goal: goal.Bundle.ID }, Action: 'start', Intent: { State: 'not_started' } });
-        for (const task of goal.Bundle.Tasks) targets.push({ Target: { Kind: 'task', Goal: goal.Bundle.ID, Task: task.ID }, Action: goal.Tasks[task.ID] === 'succeeded' ? 'none' : 'start', Intent: { State: 'not_started' }, Shape: { Selected: task.ID === 'b', Active: uiRunning && task.ID === 'b', Completed: goal.Tasks[task.ID] === 'succeeded', Owner: 'flow', Reason: 'scheduler_admission', DetailsStatus: 'ok' } });
+        for (const task of goal.Bundle.Tasks) targets.push({ Target: { Kind: 'task', Goal: goal.Bundle.ID, Task: task.ID }, Action: goal.Tasks[task.ID] === 'completed' ? 'none' : uiRunning && task.ID === 'b' ? 'stop' : 'start', Intent: { State: 'not_started' }, Shape: { Selected: uiRunning && task.ID === 'b', Lifecycle: goal.Tasks[task.ID] === 'completed' ? 'completed' : uiRunning && task.ID === 'b' ? 'running' : 'registered', Owner: 'flow', Reason: 'fixture', DetailsStatus: 'ok' } });
       }
       return reply({ Project: q.Project, Pause: { Project: q.Project, Revision: 0, Paused: false }, ScopeRevision: 1, Targets: targets });
     }
@@ -89,7 +89,7 @@ export async function testUICleanupBrowser(evaluate, command, scratch) {
   assert.match(await evaluate('document.querySelector(".breadcrumb").textContent'), /theora-ui-review.*작업/s);
   assert.equal(await evaluate('document.querySelector(".footer, [data-footer-connect], .userrow, [data-settings-tab=execution], [data-slot=project-settings]")'), null);
   assert.equal(await evaluate('!!document.querySelector(".sidebar [data-open-connect]")'), true);
-  assert.equal(await evaluate('document.querySelector("[data-slot=scope-project] button").textContent'), '시작');
+  assert.equal(await evaluate('document.querySelector("[data-slot=scope-project] button").textContent'), '전체 시작');
   assert.equal(await evaluate('document.querySelector("[data-scope-pause]")'), null);
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".goal-key")].map(e=>e.textContent)'), ['THR1', 'THR2']);
   assert.equal(await evaluate('document.querySelector("[data-goal-summary]").textContent'), '전체 2 / 완료 1');
@@ -101,7 +101,7 @@ export async function testUICleanupBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector("[data-goal-running]").getClientRects().length > 0'), true);
   await evaluate('document.querySelector(".goal-table-group").open=true');
   assert.equal(await evaluate('document.querySelector("[data-slot=scope-project] button").textContent'), '정지');
-  assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").innerText'), /실행 범위/);
+  assert.match(await evaluate('document.querySelector("[data-task=b]").innerText'), /현재 실행 범위에 포함/);
   assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.executionSelected'), 'true');
   await evaluate('document.querySelector(".account-mini").open=true');
   assert.match(await evaluate('document.querySelector(".account-summary").innerText'), /OpenAI.*개발 계정.*사용 28%.*초기화.*account-review.*마지막 확인/s);

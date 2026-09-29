@@ -76,6 +76,10 @@ func (r Root) settleTaskCancellation(ctx context.Context, tx *sql.Tx, c SettleCo
 	if err != nil || replayed {
 		return out, err
 	}
+	scope, currentExecution, err := currentExecutionScope(ctx, tx, c.Project)
+	if err != nil {
+		return out, err
+	}
 	current, err := loadExecutionHold(ctx, tx, target)
 	if err != nil {
 		return out, err
@@ -89,6 +93,9 @@ func (r Root) settleTaskCancellation(ctx context.Context, tx *sql.Tx, c SettleCo
 		return out, err
 	}
 	out.settled, out.decision, err = r.store.settleFreshResult(ctx, tx, c, nil, resultDigest)
+	if err == nil && currentExecution && executionTargetOverlapsScope(target, scope.Members) {
+		err = deactivateExecutionScope(ctx, tx, scope, "cancelled")
+	}
 	return out, err
 }
 

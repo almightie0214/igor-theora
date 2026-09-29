@@ -19,8 +19,8 @@ export function scopeTargetState(projection, target, controller) {
   const owner = projection.Targets?.find(item => sameTarget(item.Target, executionTarget(target)));
   if (!owner) return { action: 'none', guidance: 'owner 상태를 새로 확인하세요.' };
   const labels = {
-    self_stopped: '중지됨', ancestor_stopped: '상위 대상이 중지되어 있습니다.', descendants_stopped: '정지된 Task에서 시작하세요.', scope_required: '현재 대상을 시작할 수 있습니다.',
-    execution_enabled: '실행 중이거나 실행 대기 중입니다.', completed: '모든 작업이 완료되었습니다.', empty: '등록된 작업이 없습니다.',
+    scope_required: '현재 대상을 시작할 수 있습니다.', preparing: '실행을 준비하고 있습니다.', running: '실행 중입니다.',
+    continuation_ready: '이전 실행을 이어갈 수 있습니다.', fresh_start: '새 실행을 시작할 수 있습니다.', completed: '모든 작업이 완료되었습니다.', empty: '등록된 작업이 없습니다.',
   };
   const certainty = owner.Effects?.State === 'unconfirmed' || owner.Usage?.State === 'unconfirmed' ? ' · 이전 효과/usage 미확정' : '';
   const local = owner.Local?.State === 'termination_unknown' ? ' · 로컬 종료 확인 필요' : '';
@@ -66,7 +66,7 @@ export class ScopeController {
 
   async start(target, mode = 'exact') {
     const owner = this.owner(target);
-    const allowed = mode === 'through_task' ? owner?.Through : owner?.Action === 'start';
+    const allowed = mode === 'through_task' ? owner?.Through : ['start', 'continue', 'fresh_start'].includes(owner?.Action);
     if (this.locked || this.freshness !== 'current' || !allowed) return;
     this.initiator = copy(target);
     this.busy = true;
@@ -99,7 +99,7 @@ export class ScopeController {
   async resumeProject() {
     if (this.locked || this.freshness !== 'current' || !this.projection?.Pause?.Paused) return;
     const owner = this.owner({ kind: 'project' });
-    if (owner?.Action === 'start') {
+    if (['start', 'continue', 'fresh_start'].includes(owner?.Action)) {
       await this.start({ kind: 'project' });
       if (this.command.state !== 'accepted' || this.freshness !== 'current') return;
     } else if (owner?.Action !== 'stop') return;

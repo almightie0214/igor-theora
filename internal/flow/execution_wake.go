@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -42,9 +43,10 @@ func requireExecutionStartIntent(ctx context.Context, tx *sql.Tx, q ExecutionReq
 }
 
 type executionStartCandidate struct {
-	Ref    ScopeTaskRef
-	Source ExecutionStartSource
-	Result SettleCommand
+	Ref              ScopeTaskRef
+	Source           ExecutionStartSource
+	Result           SettleCommand
+	CheckpointDigest [32]byte
 }
 
 // prepareExecutionStartRecovery runs inside StartExecution after membership is
@@ -68,7 +70,6 @@ func prepareExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command Star
 		}
 		if err = prepareExecutionStartSource(ctx, tx, command, candidate); err != nil {
 			if errors.Is(err, ErrResumeDenied) {
-				blockers = append(blockers, ExecutionStartSourceBlocker{Run: candidate.Source.Run, Reason: candidate.Result.Reason})
 				continue
 			}
 			return nil, nil, err
@@ -94,11 +95,11 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 	result := candidate.Result
 	switch result.Reason {
 	case "cancelled":
-		ready, accountContinuation := command.ContinuationReadyRuns[candidate.Source.Run]
+		receipt, accountContinuation := command.ContinuationReceipts[candidate.Source.Run]
 		if !accountContinuation {
-			return nil
+			return ErrResumeDenied
 		}
-		if !ready {
+		if !validContinuationReceipt(receipt, candidate) {
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false)
@@ -108,11 +109,17 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 		if !RuntimeContinuationReason(result.Reason) {
 			return nil
 		}
-		if result.Class != "parked" || result.EffectState != "settled" || !command.ContinuationReadyRuns[candidate.Source.Run] {
+		if result.Class != "parked" || result.EffectState != "settled" || !validContinuationReceipt(command.ContinuationReceipts[candidate.Source.Run], candidate) {
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false)
 	}
+}
+
+func validContinuationReceipt(receipt ContinuationReceipt, candidate executionStartCandidate) bool {
+	return candidate.CheckpointDigest != [32]byte{} && candidate.Result.AgentRun != "" && candidate.Result.ManifestDigest != [32]byte{} &&
+		receipt.Run == candidate.Source.Run && receipt.AgentRun == candidate.Result.AgentRun && receipt.ManifestDigest == candidate.Result.ManifestDigest &&
+		receipt.Workspace != "" && receipt.CheckpointDigest == candidate.CheckpointDigest
 }
 
 func resumeStartCrewSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate) error {
@@ -183,6 +190,9 @@ func executionStartSources(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 			return nil, ErrInvalidResult
 		}
 		copy(candidate.Source.ResultDigest[:], digest)
+		if len(candidate.Result.Checkpoint) != 0 {
+			candidate.CheckpointDigest = sha256.Sum256(candidate.Result.Checkpoint)
+		}
 		out = append(out, candidate)
 	}
 	return out, rows.Err()

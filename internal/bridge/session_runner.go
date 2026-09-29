@@ -40,10 +40,6 @@ func (s *developmentSession) executionRunnerPorts() flow.ExecutionRunnerPorts {
 			}
 			return s.executeCommand(ctx, q, node)
 		},
-		Recovery: func(ctx context.Context, command flow.TaskCompletionRecoveryCommand) (flow.TaskCompletionOwnerEvidence, error) {
-			evidence, _, err := s.taskCompletionOwnerEvidence(ctx, command)
-			return evidence, err
-		},
 	}
 }
 

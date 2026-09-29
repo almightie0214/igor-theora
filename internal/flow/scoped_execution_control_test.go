@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -39,16 +41,118 @@ func startCommand(preview ExecutionStartPreview, id string) StartExecutionComman
 	}
 }
 
-func TestScopedExecutionStartIsAdditiveAndFenced(t *testing.T) {
+func continuationReceiptForTest(run string) ContinuationReceipt {
+	return ContinuationReceipt{Run: run, AgentRun: "agent-" + run, ManifestDigest: [32]byte{1}, Workspace: "workspace-" + run, CheckpointDigest: sha256.Sum256([]byte(`{}`))}
+}
+
+func installEndedScope(t *testing.T, r Root, request ScopePreviewRequest, id string) {
+	t.Helper()
+	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, id)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScopeApprovalDoesNotGrantExecutionAuthority(t *testing.T) {
+	r, b := previewFixture(t)
+	approvePolicyFixture(t, r, b.Project)
+	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
+	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "approval-only")); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := r.ClaimProject(t.Context(), ProjectClaimCommand{Project: b.Project, CommandID: "approval-cannot-claim"})
+	if err != nil || claim.Request != nil || claim.Reason != "execution_scope_required" {
+		t.Fatal(claim, err)
+	}
+}
+
+func TestAbortExecutionStartEndsOnlyExactAuthority(t *testing.T) {
+	r, b, caller := scopedControlFixture(t)
+	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	start := startFromPreview(t, r, caller, preview, "abortable-start")
+	if err := r.AbortExecutionStart(t.Context(), b.Project, "other-start"); !errors.Is(err, ErrExecutionStartStale) {
+		t.Fatal(err)
+	}
+	if scope := mustExecutionScope(t, r, b.Project); !scope.Active {
+		t.Fatal("mismatched abort ended current execution", scope)
+	}
+	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID); err != nil {
+		t.Fatal(err)
+	}
+	if scope := mustExecutionScope(t, r, b.Project); scope.Active {
+		t.Fatal("exact abort left current execution active", scope)
+	}
+}
+
+func TestOldExecutionCannotDeactivateReplacement(t *testing.T) {
+	r, b, caller := scopedControlFixture(t)
+	firstPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	first := startFromPreview(t, r, caller, firstPreview, "first-execution")
+	oldScope := mustExecutionScope(t, r, b.Project)
+	if err := r.AbortExecutionStart(t.Context(), b.Project, first.CommandID); err != nil {
+		t.Fatal(err)
+	}
+	secondPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	startFromPreview(t, r, caller, secondPreview, "replacement-execution")
+	err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+		return deactivateExecutionScope(t.Context(), tx, oldScope, "old_runner")
+	})
+	if !errors.Is(err, ErrExecutionStartStale) {
+		t.Fatal(err)
+	}
+	if scope := mustExecutionScope(t, r, b.Project); !scope.Active || scope.CommandID != "replacement-execution" {
+		t.Fatal("old execution deactivated replacement", scope)
+	}
+}
+
+func TestAbortRecordsOutcomeAfterConcurrentCompletion(t *testing.T) {
+	r, b, caller := scopedControlFixture(t)
+	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	start := startFromPreview(t, r, caller, preview, "completed-before-abort")
+	scope := mustExecutionScope(t, r, b.Project)
+	if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+		return deactivateExecutionScope(t.Context(), tx, scope, "quiescent")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID); err != nil {
+		t.Fatal(err)
+	}
+	aborted, err := r.ExecutionStartAborted(t.Context(), b.Project, start.CommandID)
+	if err != nil || !aborted {
+		t.Fatal("concurrent completion dropped abort outcome", aborted, err)
+	}
+}
+
+func TestAbortOldStartRecordsOutcomeWithoutEndingReplacement(t *testing.T) {
+	r, b, caller := scopedControlFixture(t)
+	firstPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	first := startFromPreview(t, r, caller, firstPreview, "abort-after-replacement")
+	firstScope := mustExecutionScope(t, r, b.Project)
+	if err := r.store.write(t.Context(), func(tx *sql.Tx) error { return deactivateExecutionScope(t.Context(), tx, firstScope, "quiescent") }); err != nil {
+		t.Fatal(err)
+	}
+	secondPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	startFromPreview(t, r, caller, secondPreview, "replacement-before-abort")
+	if err := r.AbortExecutionStart(t.Context(), b.Project, first.CommandID); err != nil {
+		t.Fatal(err)
+	}
+	aborted, err := r.ExecutionStartAborted(t.Context(), b.Project, first.CommandID)
+	if err != nil || !aborted {
+		t.Fatal(aborted, err)
+	}
+	if scope := mustExecutionScope(t, r, b.Project); !scope.Active || scope.CommandID != "replacement-before-abort" {
+		t.Fatal("old abort ended replacement", scope)
+	}
+}
+
+func TestScopedExecutionStartReplacesPriorScopeAndIsFenced(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
 	other := otherScopeGoal().Bundle
 	if _, err := r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish-other", Bundle: other}); err != nil {
 		t.Fatal(err)
 	}
 	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeGoals, Goals: []GoalID{other.ID}}}
-	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "approve-other")); err != nil {
-		t.Fatal(err)
-	}
+	installEndedScope(t, r, request, "approve-other")
 	goalPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: b.ID}, StartExact)
 	projectPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
 	if len(goalPreview.Members) != len(b.Tasks) || len(projectPreview.Members) != len(b.Tasks)+len(other.Tasks) {
@@ -73,8 +177,30 @@ func TestScopedExecutionStartIsAdditiveAndFenced(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := mustExecutionScope(t, r, b.Project)
-	if !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "d"}, {Goal: other.ID, Task: other.Tasks[0].ID}}) {
+	if !scope.Active || scope.Target != exact.Target || !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "d"}}) {
 		t.Fatal(scope)
+	}
+}
+
+func TestTaskListLifecycleUsesOnlyCurrentRunAndCompletion(t *testing.T) {
+	r, b, _ := scopedControlFixture(t)
+	list, err := r.QueryTaskList(t.Context(), b.Project)
+	if err != nil || list.Goals[0].Tasks["a"] != TaskRegistered {
+		t.Fatal(list, err)
+	}
+	approveClaimFixture(t, r, b.Project)
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "lifecycle-running"})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	list, err = r.QueryTaskList(t.Context(), b.Project)
+	if err != nil || list.Goals[0].Tasks[claim.Request.Task] != TaskRunning {
+		t.Fatal(list, err)
+	}
+	settleProviderRefusal(t, r, *claim.Request)
+	list, err = r.QueryTaskList(t.Context(), b.Project)
+	if err != nil || list.Goals[0].Tasks[claim.Request.Task] != TaskRegistered {
+		t.Fatal(list, err)
 	}
 }
 
@@ -85,16 +211,14 @@ func TestScopedExecutionThroughStartAndStalePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeGoals, Goals: []GoalID{other.ID}}}
-	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "approve-other")); err != nil {
-		t.Fatal(err)
-	}
+	installEndedScope(t, r, request, "approve-other")
 	through := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "d"}, StartThroughTask)
 	if !reflect.DeepEqual(through.Members, []ScopeTaskRef{{Goal: b.ID, Task: "a"}, {Goal: b.ID, Task: "b"}, {Goal: b.ID, Task: "d"}}) {
 		t.Fatal(through)
 	}
 	startFromPreview(t, r, caller, through, "start-through-d")
 	scope := mustExecutionScope(t, r, b.Project)
-	if !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "a"}, {Goal: b.ID, Task: "b"}, {Goal: b.ID, Task: "d"}, {Goal: other.ID, Task: other.Tasks[0].ID}}) {
+	if !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "a"}, {Goal: b.ID, Task: "b"}, {Goal: b.ID, Task: "d"}}) {
 		t.Fatal(scope)
 	}
 
@@ -119,40 +243,24 @@ func mustExecutionScope(t *testing.T, r Root, project ProjectKey) ExecutionScope
 	return scope
 }
 
-func TestScopedExecutionNestedHoldsAndIndependentCandidate(t *testing.T) {
+func TestScopedExecutionStopEndsCurrentExecution(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
-	other := otherScopeGoal().Bundle
-	if _, err := r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish-other", Bundle: other}); err != nil {
-		t.Fatal(err)
-	}
 	approveClaimFixture(t, r, b.Project)
 	project := ExecutionTarget{Kind: TargetProject, Project: b.Project}
+	stop := StopExecutionCommand{Target: project, CommandID: "stop-project", Reason: "operator stop"}
+	if _, err := r.StopExecution(t.Context(), caller, stop); err != nil {
+		t.Fatal(err)
+	}
+	if scope := mustExecutionScope(t, r, b.Project); scope.Active {
+		t.Fatal("Stop left current execution active", scope)
+	}
 	goal := ExecutionTarget{Kind: TargetGoal, Project: b.Project, Goal: b.ID}
-	task := ExecutionTarget{Kind: TargetTask, Project: b.Project, Goal: b.ID, Task: "a"}
-	for i, target := range []ExecutionTarget{project, goal, task} {
-		if _, err := r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: target, CommandID: "stop-" + string(rune('0'+i)), Reason: "operator stop"}); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: goal, CommandID: "stop-ended", Reason: "operator stop"}); !errors.Is(err, ErrExecutionStartStale) {
+		t.Fatal(err)
 	}
-
-	startFromPreview(t, r, caller, mustStartPreview(t, r, caller, goal, StartExact), "start-goal")
-	query, err := r.QueryExecutionTarget(t.Context(), caller, task)
-	if err != nil || !reflect.DeepEqual(query.Blockers, []ExecutionTarget{project, task}) {
-		t.Fatal(query, err)
-	}
-	startFromPreview(t, r, caller, mustStartPreview(t, r, caller, project, StartExact), "start-project")
-	query, err = r.QueryExecutionTarget(t.Context(), caller, task)
-	if err != nil || !reflect.DeepEqual(query.Blockers, []ExecutionTarget{task}) {
-		t.Fatal(query, err)
-	}
-	claim, err := r.ClaimProject(t.Context(), ProjectClaimCommand{Project: b.Project, CommandID: "unrelated"})
-	if err != nil || claim.Request == nil || claim.Request.Task != other.Tasks[0].ID {
-		t.Fatal(claim, err)
-	}
-	startFromPreview(t, r, caller, mustStartPreview(t, r, caller, task, StartExact), "start-task")
-	query, err = r.QueryExecutionTarget(t.Context(), caller, task)
-	if err != nil || len(query.Blockers) != 0 {
-		t.Fatal(query, err)
+	started := startFromPreview(t, r, caller, mustStartPreview(t, r, caller, project, StartExact), "start-project")
+	if started.Disposition != StartAccepted || !mustExecutionScope(t, r, b.Project).Active {
+		t.Fatal(started)
 	}
 }
 
@@ -162,10 +270,7 @@ func TestScopedExecutionExactStartDoesNotResumeApprovedSibling(t *testing.T) {
 	if _, err := r.Publish(t.Context(), PublishCommand{Project: bundle.Project, CommandID: "publish-parked-sibling", Bundle: other}); err != nil {
 		t.Fatal(err)
 	}
-	request := ScopePreviewRequest{Project: bundle.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
-	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "approve-parked-sibling")); err != nil {
-		t.Fatal(err)
-	}
+	approveClaimFixture(t, r, bundle.Project)
 	var parked ExecutionRequest
 	for i := range 2 {
 		claim, err := r.ClaimProject(t.Context(), ProjectClaimCommand{Project: bundle.Project, CommandID: "sibling-claim-" + string(rune('0'+i))})
@@ -182,7 +287,7 @@ func TestScopedExecutionExactStartDoesNotResumeApprovedSibling(t *testing.T) {
 	}
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: "d"}, StartExact)
 	command := startCommand(preview, "start-only-d")
-	command.ContinuationReadyRuns = map[string]bool{parked.RunID: true}
+	command.ContinuationReceipts = map[string]ContinuationReceipt{parked.RunID: continuationReceiptForTest(parked.RunID)}
 	start, err := r.StartExecution(t.Context(), caller, command)
 	if err != nil || len(start.Sources) != 0 || len(start.SourceBlockers) != 0 {
 		t.Fatal("exact Task start resumed approved sibling", start, err)
@@ -209,9 +314,8 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 	}
 	stop.CommandID = "stop-live-again"
 	stop.ExpectedGeneration = first.Generation
-	again := mustStopExecution(t, r, caller, stop)
-	if again.Generation != first.Generation {
-		t.Fatal(again)
+	if _, err = r.StopExecution(t.Context(), caller, stop); !errors.Is(err, ErrExecutionStartStale) {
+		t.Fatal(err)
 	}
 	requireExecutionHeld(t, r, q)
 	r.store.runtime.deadlines[q.RunID] = r.store.runtime.policy.Now()
@@ -221,22 +325,8 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 	}
 
 	preview := mustStartPreview(t, r, caller, target, StartExact)
-	startFromPreview(t, r, caller, preview, "start-live")
-	startFromPreview(t, r, caller, mustStartPreview(t, r, caller, target, StartExact), "start-live-again")
-	stop.CommandID = "new-generation"
-	stop.ExpectedGeneration = first.Generation
-	second := mustStopExecution(t, r, caller, stop)
-	if second.Generation != first.Generation+1 {
-		t.Fatal(second)
-	}
-	bad := stop
-	bad.Reason = "changed payload"
-	if _, err = r.StopExecution(t.Context(), caller, bad); !errors.Is(err, ErrIdempotencyConflict) {
-		t.Fatal(err)
-	}
-	stale := StopExecutionCommand{Target: target, CommandID: "stale-generation", ExpectedGeneration: first.Generation, Reason: "stale"}
-	if _, err = r.StopExecution(t.Context(), caller, stale); !errors.Is(err, ErrExecutionStartStale) {
-		t.Fatal(err)
+	if preview.Disposition != StartAlreadyRunning {
+		t.Fatal("stopped Run remained live; Start must wait for its terminal evidence", preview)
 	}
 }
 
@@ -301,7 +391,7 @@ func TestScopedExecutionStopClaimRace(t *testing.T) {
 	}
 }
 
-func TestScopedExecutionStopReplayDoesNotCancelRestartedAuthority(t *testing.T) {
+func TestScopedExecutionStopReplayDoesNotRestoreAuthority(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
 	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim-before-stop"})
@@ -314,20 +404,9 @@ func TestScopedExecutionStopReplayDoesNotCancelRestartedAuthority(t *testing.T) 
 	defer unsubscribe()
 	command := StopExecutionCommand{Target: ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, CommandID: "stop-before-restart", Reason: "operator stop"}
 	mustStopExecution(t, r, caller, command)
-	startFromPreview(t, r, caller, mustStartPreview(t, r, caller, command.Target, StartExact), "restart-after-stop")
-	r.store.runtime.deadlines[q.RunID] = r.store.runtime.policy.Now()
-	restarted, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "restart-claim"})
-	if err != nil || restarted.Request == nil || restarted.Request.RunID != q.RunID || restarted.Request.ClaimToken == q.ClaimToken {
-		t.Fatal(restarted, err)
-	}
-	var stopped int
-	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_stopped_dispatches
- WHERE project=? AND run_id=? AND epoch=? AND claim_token=?`, q.Project, q.RunID, q.Epoch, q.ClaimToken).Scan(&stopped); err != nil || stopped != 0 {
-		t.Fatal("takeover retained obsolete dispatch fence", stopped, err)
-	}
 	mustStopExecution(t, r, caller, command)
-	if len(events) != 2 || len(events[0].Dispatches) != 1 || len(events[1].Dispatches) != 0 {
-		t.Fatal("historical stop replay targeted restarted authority", events)
+	if len(events) != 2 || len(events[0].Dispatches) != 1 || !reflect.DeepEqual(events[0].Dispatches, events[1].Dispatches) || mustExecutionScope(t, r, b.Project).Active {
+		t.Fatal("historical stop replay restored or retargeted authority", events)
 	}
 }
 

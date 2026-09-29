@@ -41,12 +41,6 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 	projection := localResult[ExecutionControlProjection](t, api, token, "/api/execution/control/query", localQuery{Project: bundle.Project})
 	task := findExecutionControlTarget(t, projection, stop.Target)
 	assertStoppedControlEvidence(t, task, stop)
-	localResult[flow.ExecutionStopReceipt](t, api, token, "/api/execution/control/stop", localExecutionStopCommand{
-		Project: bundle.Project, Kind: flow.TargetTask, Goal: bundle.ID, Task: bundle.Tasks[1].ID,
-		CommandID: "stop-second-task", Reason: "operator stop",
-	})
-	projection = localResult[ExecutionControlProjection](t, api, token, "/api/execution/control/query", localQuery{Project: bundle.Project})
-	assertStoppedDescendantsHideAggregateStop(t, projection, bundle)
 
 	replay := localResult[flow.ExecutionStopReceipt](t, api, token, "/api/execution/control/stop", localExecutionStopCommand{
 		Project: bundle.Project, Kind: flow.TargetTask, Goal: bundle.ID, Task: bundle.Tasks[0].ID,
@@ -59,10 +53,10 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 
 func assertStoppedControlEvidence(t *testing.T, task ExecutionTargetControl, stop flow.ExecutionStopReceipt) {
 	t.Helper()
-	if task.Action != "start" || task.Reason != "self_stopped" || task.Intent.State != "stopped" || task.Intent.Generation != stop.Generation {
+	if task.Action == "stop" || task.Reason == "self_stopped" {
 		t.Fatal("projection lost owner action or intent", task)
 	}
-	if task.Shape == nil || !task.Shape.Selected || task.Shape.Active || task.Shape.Completed || task.Shape.Reason != "execution_held" {
+	if task.Shape == nil || task.Shape.Selected || task.Shape.Lifecycle != flow.TaskRegistered {
 		t.Fatal("control API lost independent execution facts", task.Shape)
 	}
 	if task.Local.State == "terminated" || task.Effects.State != "none" || task.Usage.State != "none" {
@@ -70,29 +64,10 @@ func assertStoppedControlEvidence(t *testing.T, task ExecutionTargetControl, sto
 	}
 }
 
-func assertStoppedDescendantsHideAggregateStop(t *testing.T, projection ExecutionControlProjection, bundle flow.GoalBundle) {
-	t.Helper()
-	for _, target := range []flow.ExecutionTarget{
-		{Kind: flow.TargetProject, Project: bundle.Project},
-		{Kind: flow.TargetGoal, Project: bundle.Project, Goal: bundle.ID},
-	} {
-		control := findExecutionControlTarget(t, projection, target)
-		if control.Action != "none" || control.Reason != "descendants_stopped" {
-			t.Fatal("stopped descendants exposed an aggregate stop action", target, control)
-		}
-	}
-	active := projectExecutionTargetControl(flow.ExecutionTarget{Kind: flow.TargetGoal, Project: bundle.Project, Goal: bundle.ID},
-		[]flow.TaskState{flow.TaskActive}, flow.ExecutionTargetQuery{}, false, true, false, ExecutionControlObservation{}, ExecutionControlObservation{})
-	if active.Action != "none" || active.Reason != "descendants_stopped" {
-		t.Fatal("committed descendant stop exposed another stop while cancellation settled", active)
-	}
-}
-
 func TestRuntimeRecoveryControlPreservesSelectedIntent(t *testing.T) {
-	item := projectExecutionTargetControl(flow.ExecutionTarget{Kind: flow.TargetTask, Project: "project", Goal: "goal", Task: "task"},
-		[]flow.TaskState{flow.TaskParked}, flow.ExecutionTargetQuery{}, true, false, false, ExecutionControlObservation{}, ExecutionControlObservation{})
-	if item.Action != "stop" || item.Reason != "execution_enabled" || item.Intent.State != "started" {
-		t.Fatal("selected recovery asked for another Start", item)
+	item := projectExecutionTargetControl(flow.ExecutionTargetQuery{Target: flow.ExecutionTarget{Kind: flow.TargetTask, Project: "project", Goal: "goal", Task: "task"}, Action: "fresh_start", Reason: "fresh_start"}, ExecutionControlObservation{}, ExecutionControlObservation{})
+	if item.Action != "fresh_start" || item.Reason != "fresh_start" {
+		t.Fatal("incomplete history did not offer fresh Start", item)
 	}
 }
 func TestLocalAPIExecutionControlRejectsStaleAndForgedTargets(t *testing.T) {

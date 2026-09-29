@@ -12,7 +12,7 @@ const calls = [];
 let finish;
 let failQuery = false;
 let mode = 'wait';
-const projection = { Project: 'project', Goals: [{ Bundle: draft.Bundle, State: 'active', Tasks: { task: 'pending' } }] };
+const projection = { Project: 'project', Goals: [{ Bundle: draft.Bundle, State: 'active', Tasks: { task: 'registered' } }] };
 const api = async (route, body) => {
  calls.push([route, structuredClone(body)]);
  if (route.endsWith('/query')) { if (failQuery) throw new Error('offline'); return structuredClone(projection); }

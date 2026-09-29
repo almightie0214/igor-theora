@@ -19,8 +19,16 @@ type GoalTaskProjection struct {
 	DisplayKey string `json:",omitempty"`
 	Bundle     GoalBundle
 	State      GoalState
-	Tasks      map[TaskID]TaskState
+	Tasks      map[TaskID]TaskLifecycle
 }
+
+type TaskLifecycle string
+
+const (
+	TaskRegistered TaskLifecycle = "registered"
+	TaskRunning    TaskLifecycle = "running"
+	TaskCompleted  TaskLifecycle = "completed"
+)
 
 func (r Root) QueryTaskList(ctx context.Context, project ProjectKey) (out TaskListProjection, err error) {
 	if blank(project) || !utf8.ValidString(string(project)) {
@@ -52,16 +60,16 @@ func (r Root) QueryTaskList(ctx context.Context, project ProjectKey) (out TaskLi
 	if err != nil {
 		return TaskListProjection{}, err
 	}
+	lifecycles, err := loadTaskLifecycles(ctx, tx, project, out.Goals)
+	if err != nil {
+		return TaskListProjection{}, err
+	}
 	for i := range out.Goals {
 		goal := &out.Goals[i]
 		goal.DisplayKey = keys[goal.Bundle.ID]
-		goal.Tasks = make(map[TaskID]TaskState)
+		goal.Tasks = make(map[TaskID]TaskLifecycle)
 		for _, task := range goal.Bundle.Tasks {
-			var state TaskState
-			if err = tx.QueryRowContext(ctx, "SELECT state FROM flow_tasks WHERE project=? AND id=?", project, task.ID).Scan(&state); err != nil {
-				return TaskListProjection{}, err
-			}
-			goal.Tasks[task.ID] = state
+			goal.Tasks[task.ID] = lifecycles[ScopeTaskRef{Goal: goal.Bundle.ID, Task: task.ID}]
 		}
 	}
 	return out, nil

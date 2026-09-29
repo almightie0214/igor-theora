@@ -48,7 +48,8 @@ export function renderTaskProblems(root, problems, openSettings) {
     if (item.Wake) card.append(element('p', `재시도 · ${item.Wake.Automatic ? '조건 충족 시 자동 재평가' : '자동 재시도 없음'}`));
     const resume = item.Reported?.ResumeCondition || item.Wake?.Condition;
     if (resume) card.append(element('p', `재개 조건 · ${resume}`));
-    const next = item.Reported?.NextAction || actions[item.NextAction] || item.NextAction;
+		const reported = item.Reported?.NextAction;
+		const next = actions[reported] || reported || actions[item.NextAction] || item.NextAction;
     if (next) card.append(element('p', `다음 조치 · ${next}`));
     const section = { accounts: 'accounts', roles: 'roles' }[item.Surface];
     if (section && openSettings) {

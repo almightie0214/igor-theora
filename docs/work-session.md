@@ -17,7 +17,7 @@ Flow가 발급한 `FreshRecovery`는 원본부터 현재 source까지의 Node·R
 Studio `AdmitFreshWork`는 새 workspace를 사용하면서 원 누적 account를 비공개 admission
 seal로 승계한다. 일반 `Admit`은 봉인 없는 recovery를 거절한다. 후속 continuation도 같은
 account를 유지한다. 원 workspace·Lane·checkpoint를 재사용하는 `WorkSession`과 이
-accounting 승계는 별개이며, 상세 선택 규칙은 [완료 의도 계약](execution-recovery-contract.md#task-완료-의도와-단일-start)을 따른다.
+accounting 승계는 별개이며, 상세 선택 규칙은 [명시적 재실행 계약](execution-recovery-contract.md#task-current-lifecycle과-명시적-start)을 따른다.
 
 Flow.WorkRequirement는 업무 identity, Task/Execution Graph identity·revision·digest,
 executor와 stage/Role/output 요구, 원 입력 binding·payload·digest·sources, 기존 배정과

@@ -69,7 +69,7 @@ export function taskListView(graph, mountScope = () => {}) {
     const key = element('span', goal.DisplayKey || goal.Bundle.Key, 'goal-key');
     key.title = `Goal · ${goal.Bundle.ID}`;
     const title = element('strong', goal.Bundle.Objective, 'goal-title');
-    const complete = goal.Bundle.Tasks.filter(task => goal.Tasks?.[task.ID] === 'succeeded').length;
+    const complete = goal.Bundle.Tasks.filter(task => goal.Tasks?.[task.ID] === 'completed').length;
     const meta = element('span', `전체 ${goal.Bundle.Tasks.length} / 완료 ${complete}`, 'goal-meta');
     meta.dataset.goalSummary = goal.Bundle.ID;
     const running = element('span', '실행 중', 'goal-running'); running.dataset.goalRunning = ''; running.hidden = true;

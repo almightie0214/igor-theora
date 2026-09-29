@@ -85,6 +85,11 @@ func persistExecutionHold(ctx context.Context, tx *sql.Tx, receipt ExecutionStop
 	return err
 }
 
+func clearProjectExecutionHolds(ctx context.Context, tx *sql.Tx, project ProjectKey) error {
+	_, err := tx.ExecContext(ctx, "UPDATE flow_execution_holds SET active=0 WHERE project=? AND active=1", project)
+	return err
+}
+
 func clearExecutionHold(ctx context.Context, tx *sql.Tx, target ExecutionTarget, generation uint64) error {
 	result, err := tx.ExecContext(ctx, `UPDATE flow_execution_holds SET active=0
  WHERE project=? AND kind=? AND goal_id=? AND task_id=? AND generation=? AND active=1`, target.Project, target.Kind, target.Goal, target.Task, generation)

@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 )
@@ -56,6 +57,9 @@ func scanTaskCompletionRun(rows *sql.Rows) (TaskCompletionRun, error) {
 		}
 		copy(run.ResultDigest[:], digest)
 		run.Class, run.Reason, run.EffectState = result.Class, result.Reason, result.EffectState
+		if len(result.Checkpoint) != 0 {
+			run.CheckpointDigest = sha256.Sum256(result.Checkpoint)
+		}
 	}
 	var graph ExecutionGraph
 	if err := json.Unmarshal(definition, &graph); err != nil {

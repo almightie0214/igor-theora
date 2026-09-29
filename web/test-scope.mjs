@@ -9,12 +9,14 @@ const projection = {
   Project: 'p', ScopeRevision: 0, Pause: { Project: 'p', Revision: 0, Paused: false },
   Targets: [
     { Target: { Kind: 'project', Project: 'p' }, Action: 'start', Reason: 'scope_required', Intent: { State: 'not_started' }, Local: { State: 'idle' }, Recovery: { State: 'ready' }, Effects: { State: 'unconfirmed' }, Usage: { State: 'unconfirmed' } },
-    { Target: { Kind: 'task', Project: 'p', Goal: 'g', Task: 'A' }, Action: 'stop', Through: true, Reason: 'execution_enabled', Intent: { State: 'started', Generation: 0 }, Local: { State: 'running' }, Recovery: { State: 'running' }, Effects: { State: 'unconfirmed' }, Usage: { State: 'unconfirmed' } },
+    { Target: { Kind: 'task', Project: 'p', Goal: 'g', Task: 'A' }, Action: 'stop', Through: true, Reason: 'running', Intent: { State: 'started', Generation: 0 }, Local: { State: 'running' }, Recovery: { State: 'running' }, Effects: { State: 'unconfirmed' }, Usage: { State: 'unconfirmed' } },
   ],
 };
 assert.equal(scopeTargetState(projection, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'current', command: { state: 'idle' } }).action, 'stop');
 assert.equal(scopeTargetState(projection, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'stale', command: { state: 'idle' } }).action, 'none');
-assert.match(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'goal', Project: 'p', Goal: 'g' }, Action: 'none', Reason: 'descendants_stopped' }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).guidance, /정지된 Task/);
+assert.match(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'goal', Project: 'p', Goal: 'g' }, Action: 'none', Reason: 'preparing' }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).guidance, /준비/);
+assert.equal(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'goal', Project: 'p', Goal: 'g' }, Action: 'continue', Reason: 'continuation_ready' }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).action, 'continue');
+assert.equal(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'goal', Project: 'p', Goal: 'g' }, Action: 'fresh_start', Reason: 'fresh_start' }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).action, 'fresh_start');
 
 const calls = [];
 let failure = '';

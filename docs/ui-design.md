@@ -32,7 +32,7 @@ Project / 업무 탐색
 
 목록과 Graph는 같은 Goal disclosure, 선택 Task와 owner projection을 사용한다. 보기 전환·검색·Task 열기·Goal 접기는 read-only이며 실행 preview나 승인을 요청하지 않는다. Task별 상세 탭과 로그 읽기 상태는 재진입할 때 복구한다. 좁은 viewport에서는 상세를 닫을 수 있는 반응형 영역으로 바꾸고 Goal·Task 탐색을 계속 제공한다.
 
-초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록의 현재 Project Goal·전체 Task 수와 execution owner에서 확인한 실행 중·완료 Task 수를 표시한다. 실행 중/완료 표시는 현재 execution owner의 `Shape.Active`/`Shape.Completed`를 사용하며 Studio operation 개수나 과거 Run만으로 실행 중을 추측하지 않는다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. Task 행·카드의 실행 상태도 같은 execution owner shape를 사용하고, 상세 중단·복구 근거는 별도 execution projection에서 읽는다.
+초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 선택을 보존한다. 상단에는 마지막 Flow 목록의 현재 Project Goal·전체 Task 수와 execution owner에서 확인한 `running`·`completed` Task 수를 표시한다. `running`은 current execution의 actual active Run으로만 판정하며 Studio operation 개수나 과거 Run만으로 추측하지 않는다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. `registered` Task는 기본 chip을 표시하지 않고 상세 중단·복구 근거는 별도 execution history에서 읽는다.
 
 프로젝트 연결은 sidebar 워크스페이스 카드 아래 버튼에서, 새 Goal 입력은 작업 toolbar에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
 
@@ -48,17 +48,18 @@ Task 카드와 목록 행의 본문 버튼은 클릭/Enter/Space로 해당 Task 
 
 상단 toolbar는 새 목표 등록, 작업 검색, 목록/Graph 전환을 한 row에 둔다. `작업 흐름` 제목과 수동 새로고침 control은 표시하지 않고 owner polling과 owner-change event로 갱신한다. Table header, Goal row와 Task row는 서로 다른 배경과 border로 구분한다. Goal은 Task보다 큰 제목과 강한 배경의 상위 row이며, list mode는 각 Goal 아래 Task row를 들여쓴다. Task는 Key의 숫자를 자연수 순서로 정렬하고 Key·제목, 현재 상태와 직접 선행 관계를 표시한다. Goal row의 빈 영역은 disclosure를, Task row의 빈 영역은 Task 선택을 실행한다. Graph는 선택한 Goal 하나의 동일 Task identity와 dependency Edge만 table 안에 렌더링하며 node의 여백을 포함한 카드 전체가 선택 영역이다. 선택 Task는 목록/Graph에서 텍스트·테두리·`aria-current`로 구분하고, 내부 실행 단계는 compact 상태로만 보조 표시한다. 미조회 owner 상태를 완료로 추정하거나 resource 대기를 dependency Edge로 만들지 않는다.
 
-Project와 각 Goal·Task에는 그 대상을 위한 control이 있다. Goal·Task의 `실행`은 hover와 keyboard focus에서 표시한다. owner snapshot이 waiting/pending이면 다음의 기존 selection으로 `ScopeController.start()`를 호출한다.
+Project와 각 Goal·Task에는 그 대상을 위한 control이 있다. Goal·Task의 실행 action은 hover와 keyboard focus에서 표시한다. Flow owner action은 `start`, `continue`, `fresh_start`, `stop`이며 `ScopeController`는 다음 target payload를 그대로 전달한다.
 
-- Project: `{Mode: "project"}`
-- Goal: 해당 Goal의 현재 미완료 Task inventory
-- Task: `{Mode: "through_tasks", Endpoints: [{Goal, Task}]}`
+- Project: `{Kind: "project", Mode: "exact"}`
+- Goal: `{Kind: "goal", Goal, Mode: "exact"}`
+- Task: `{Kind: "task", Goal, Task, Mode: "exact"}`
+- 여기까지 실행: 같은 Task target과 `{Mode: "through_task"}`
 
-Goal 시작은 마지막 Task를 추정하지 않는다. Task `시작/재개`는 그 Task만 승인하며, 별도 `여기까지 실행`이 미완료 선행 closure를 preview한다. 완료된 Task를 다시 실행하지 않는다.
+Goal 시작은 마지막 Task를 추정하지 않는다. Task의 `시작`·`이어하기`·`새로 시작`은 그 Task만 target으로 삼으며, 별도 `여기까지 실행`이 미완료 선행 closure를 preview한다. 완료된 Task를 다시 실행하지 않는다.
 
-`시작/재개`와 `여기까지 실행`은 `/api/execution/control/preview`의 target inventory, hold generation, scope/Graph revision과 digest를 `/api/execution/control/start`에 그대로 제출한다. 시작은 기존 membership을 제거하지 않는다. 요청 중에는 initiating target과 mode를 고정하고 compact mutation control을 잠근다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
+`시작`과 `여기까지 실행`은 `/api/execution/control/preview`의 target inventory, hold generation, scope/Graph revision과 digest를 `/api/execution/control/start`에 그대로 제출한다. 새 command는 Project의 current membership을 해당 immutable target으로 교체한다. accepted Start와 첫 claim 사이에는 Start·Stop을 모두 숨기고, 이후 execution은 `시작`·`이어하기`·`새로 시작` 중 현재 owner action으로만 연다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
 
-owner projection이 `stop`을 허용한 대상은 `정지`를, 시작 가능한 대상은 `시작`을 표시한다. 상위 hold·stale·unknown·unauthorized·command pending에서는 기존 owner 허용 동작을 따른다. 일반 UI에는 별도의 admission pause 버튼을 두지 않는다. 기존 host pause가 남아 있으면 `시작`으로 현재 승인을 검증한 뒤 admission을 재개하며 실제 작업이 남은 동안의 정지는 유지한다. 응답 미확정과 확인이 필요한 오류는 숨기지 않는다.
+owner projection이 `stop`을 허용한 대상은 `정지`를 표시한다. Project의 start-capable action은 `전체 시작`, Goal·Task는 `시작`·`이어하기`·`새로 시작`을 표시한다. stale·unknown·unauthorized·command pending에서는 mutation control을 표시하지 않는다. 일반 UI에는 별도의 admission pause 버튼을 두지 않는다. 기존 host pause가 남아 있으면 `전체 시작`으로 current execution을 검증한 뒤 admission을 재개한다. 응답 미확정과 확인이 필요한 오류는 숨기지 않는다.
 
 ## 4. Task 진행과 전체 작업 로그
 
@@ -72,7 +73,7 @@ Task 상세는 `개요`와 `진척`을 기본으로 제공하고 현재 미해�
 
 ## 5. Owner 상태와 일반 작업 공간 경계
 
-Flow만 Goal·Task·Graph와 실행 범위 lifecycle을 변경하고 Studio만 Agent Run·공개 log를 기록한다. UI는 owner projection을 조합해 표시할 뿐 새 lifecycle, scheduler, log parser나 speaker-prefix schema를 소유하지 않는다. revision/identity가 어긋나거나 owner 일부가 실패하면 정상 빈 상태나 성공으로 해석하지 않는다. 문제 카드는 owner가 제공한 현재 상태, 단계, 실제 원인, 자동 재시도 여부, 재개 조건과 다음 행동을 표시하며, 실행과 typed 원인 없는 구조적 parked leaf를 현재 문제로 승격하지 않는다.
+Flow만 Goal·Task·Graph와 current execution lifecycle을 변경하고 Studio만 Agent Run·공개 log를 기록한다. UI는 같은 owner snapshot의 `registered`/`running`/`completed`, current range와 action을 표시할 뿐 새 lifecycle이나 scheduler를 소유하지 않는다. revision/identity가 어긋나거나 owner 일부가 실패하면 정상 빈 상태나 성공으로 해석하지 않는다. 문제 카드는 실행 이력의 실제 원인과 다음 행동을 표시하되 이를 primary Task lifecycle로 승격하지 않는다.
 
 일반 Task reader는 protected resource, manifest/checkpoint/artifact binding/receipt 원문, attempt/history filter, wake/resume toolbar와 임의 raw JSON을 표시하지 않는다. 펼친 Tool의 허용 상세 근거와 현재 `문제` 탭의 명시적 근거 위치는 예외다. 사용자 행동이 필요한 중단은 문제 탭에 현재 owner, 원인과 다음 행동을 모아 표시한다. 해당 backend query와 보존 자료는 삭제하지 않으며 기존 권한·정산·복구 계약도 바꾸지 않는다.
 
@@ -183,8 +184,8 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 
 1. 현재 Project의 모든 Goal이 한 full-width table에 표시되고 `Goal N / Tasks N` header와 현재 Task의 Goal row가 스크롤 중 고정된다. List mode는 여러 Goal, Graph mode는 정확히 한 Goal만 펼치며 Task 선택은 mutation 요청을 만들지 않는다.
 2. Graph는 Task dependency만 표시하며 선택 Task와 모든 선행 Task를 다른 강도로 강조한다. Endpoint draft, 내부 stage node와 resource edge를 만들지 않고 320px에서도 Goal·Task control에 접근할 수 있다.
-3. Project·Goal·Task는 owner action에 따라 `시작/재개` 또는 하나의 `중지`를 제공한다. Task의 `여기까지 실행`은 direct start와 분리한다.
-4. Start preview/receipt는 owner target/mode, hold generation, Graph/scope revision과 digest를 대조한다. 기존 membership은 유지하며 응답 유실은 동일 command만 replay한다.
+3. Project는 start-capable action을 모두 `전체 시작`으로 표시한다. Goal·Task는 owner action에 따라 `시작`, `이어하기`, `새로 시작` 또는 하나의 `정지`를 제공한다. Task의 `여기까지 실행`은 direct start와 분리한다.
+4. Start preview/receipt는 owner target/mode, hold generation, Graph/scope revision과 digest를 대조한다. 새 command는 current membership을 immutable target으로 교체하며 응답 유실은 동일 command만 replay한다.
 5. `개요`/`진척` 두 탭과 exact Agent ID worker rail을 확인한다. 고정 stage/round navigation 없이 current Graph의 모든 round/retry를 같은 전체 chronology에 유지한다.
 6. 작업 로그가 commit된 공개 prefix를 EOF 전에 표시하고 snapshot→replay→live에서 current Graph의 모든 round/retry를 중복 없이 합성한다. Stable target reducer는 Markdown을 완료 때 한 번 확정하고, 연속 조사를 stable bundle로 증분하며 raw/private fallback 없이 안전한 Tool action·subject·status를 표시한다.
 7. 로그 본문 polling 없이 늦은 event·Task/tab 재진입에서 sticky 읽기 context, visible anchor, expansion, scroll/follow/unread를 보존한다. Task 전환의 늦은 event는 거부하고 좁은 화면은 indentation과 보조 열을 먼저 줄인다.

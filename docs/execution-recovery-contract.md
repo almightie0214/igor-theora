@@ -53,38 +53,15 @@ process 재기동은 의미적 해결이나 Tool 종료의 증명이 아니다.
 
 ## 3. 공통 의미 계약
 
-### Task 완료 의도와 단일 Start
+### Task current lifecycle과 명시적 Start
 
-Project·Goal·Task의 Start는 선택한 미완료 membership의 완료 의도를 저장한다.
-Flow는 scope·hold·Task intent·Graph와 source 결과에 연결한 Task별 active/wait/recovery
-경로를 같은 command receipt에 보존한다. receipt 재전송은 원 판정을 반환하며, 이후의
-현재 관측은 원 receipt와 구분한다. source가 없다는 이유로 accepted 경로를 비워 두지 않는다.
+Task의 current lifecycle은 `registered`, `running`, `completed`다. 내부 Graph·NodeRun 상태와 실행 종료 원인은 이력과 dependency 판단에 남지만 current lifecycle을 늘리지 않는다. `running`은 current execution authority 아래 actual active Run이 있을 때만 성립한다. 오류, Stop, process 종료와 server 종료 뒤 미완료 Task는 `registered`다.
 
-Maestro는 보존된 완료 의도에 대해 owner 근거를 조합한 명령을 봉인·전달한다. Flow의
-`RecoverTaskCompletion`이 검증된 continuation을 우선 선택한다. 재사용할 수 없고 source의
-effect·accounting이 안전하면 같은 Task에 fresh 개발 실행을 설치한다. 새 Implement와
-Finalize/Prepare/Gate/Review/Publish는 원 Task 입력과 현재 승인 권한을 사용한다. semantic
-Review/Fix round와 이미 사용한 retry allowance는 유지한다. 안전하게 대체할 수 없는 stage,
-이미 수락된 산출물이나 publication은 해당 owner의 기존 복구·정산 경로에 남긴다.
+Project·Goal·Task Start는 현재 command의 immutable target, Graph range와 membership을 한 번 승인한다. Project에는 current execution을 하나만 두며 새 command는 이전 current membership을 합치지 않고 교체한다. 같은 command replay는 원 receipt를 반환한다. 현재 실행 안에서는 dependency-ready Task를 진행할 수 있지만 execution 종료나 새 process epoch 뒤에는 scope history가 claim authority가 아니다.
 
-교체는 새 Graph revision에서 exact source·미사용 descendants·그 source를 막는 실패한
-조사만 retire한다. continuation은 원 source Node를 유지하며 정산된 조사의 success 의존성을
-terminal 의존성으로 바꾼다. 실제 선행 조건, active sibling과 accepted consumer는 보호한다.
-과거 Graph·Run·result·receipt를 성공 처리하거나 덮어쓰지 않는다.
-이전 재개로 source가 이미 pending이어도 최신 suspended Run과 정확히 일치하는 재개 receipt가
-있으면 같은 복구 판정을 적용하며, 이어 실행은 그 receipt의 기존 budget reference를 유지한다.
+사용자가 다시 Start할 때 Flow source Run/result와 Studio AgentRun/workspace/checkpoint/operation identity를 묶은 typed continuation receipt를 검사한다. current identity가 모두 맞으면 accepted Node와 완료 operation을 재사용해 이어간다. receipt가 없거나 stale하면 current Graph에 fresh work를 설치하고 과거 Graph·Run·result·usage·effect는 history로 보존한다. `FreshEligible` 같은 boolean을 사용자 상태나 Start 허가로 사용하지 않는다.
 
-Studio의 `FreshRecovery`는 workspace 승계와 별개인 누적 accounting 근거다. 원 Node의
-전체 Run과 fresh 실행의 중간 source를 평평한 목록으로 확인한다. 이전 admission, account
-head와 미정산 호출을 대조하며 caller의 임의 account ID를
-받지 않는다. manifest 부재나 owner 조회 실패를 사용량 0으로 해석하지 않는다. Start와 새
-Node identity는 예산 승인·충전이 아니다. unknown effect는 충돌하는 새 효과만 막는다.
-
-일반 retry·investigation 소진은 완료 의도를 없애지 않는다. Maestro는 같은 명령의 응답
-유실을 복구하고 owner 관측 변화에 따라 재평가한다. polling이나 복구가 만든 revision만으로
-새 시도를 반복하지 않는다. explicit stop·pause·cancellation·supersede는 계속 적용하며,
-새 권한·credential·destructive action·되돌릴 수 없는 제품 결정만 사용자 판단으로 남긴다.
-실제 질문·답변 surface는 별도 범위다.
+Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.
 
 ### 3.1 원본, checkpoint와 briefing
 
@@ -174,7 +151,7 @@ restart·route 변경·new Run·recovery는 누적 소비나 미정산 효과를
 
 ### 3.4 command, 중단과 재평가
 
-Project·Goal·Task의 실행 의도와 중지는 Flow의 scoped execution control이 소유한다. stop은 durable hold와 현재 exact Run authority를 먼저 commit한 뒤 Bridge의 Run/epoch/token cancellation registry에 전달한다. start는 frozen preview membership을 더하고 자기 hold만 해제하며, stopped source/result digest를 같은 receipt에 묶어 기존 same-Run recovery를 연다.
+Project·Goal·Task의 current execution과 중지는 Flow의 scoped execution control이 소유한다. stop은 durable hold와 현재 exact Run authority를 먼저 commit한 뒤 Bridge의 Run/epoch/token cancellation registry에 전달한다. start는 frozen preview membership으로 current scope를 교체하고 과거 hold를 새 실행 금지로 사용하지 않으며, stopped source/result와 typed continuation receipt가 일치할 때만 same-Run continuation을 연다.
 
 cancel 전달, local process/descendant 종료, recovery readiness와 과거 effect/usage certainty는 별도 관측이다. stop receipt나 registry 부재만으로 local 종료를 확정하지 않는다. 반대로 remote effect/usage unknown만으로 확인된 local 종료를 영구 처리 중으로 표시하지 않는다. 일반 wake는 owner 재관측 신호이며 start/stop 권한을 만들거나 해제하지 않는다.
 

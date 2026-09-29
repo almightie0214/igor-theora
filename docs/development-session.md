@@ -59,7 +59,7 @@ Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admissi
 
 workspace 할당 뒤 최초 모델 admission 전에 취소된 Implement/Fix와 deterministic Finalize·Prepare도 같은 규칙을 따른다. 원 파일·index·allocation receipt와 unknown 중단 결과를 유지하고, 명시적 현재 Task 실행 요청 전에는 남은 Git 효과나 다음 업무를 허용하지 않는다. 완료 receipt의 물리 효과 확인은 자동으로 기록할 수 있지만 후속 업무의 실행권은 아니다. 일시정지 뒤 unpause는 이전 요청을 다시 유효하게 만들지 않는다.
 
-작업 상세의 **시작/재개**는 `/api/execution/control/preview`에서 current target inventory·hold generation·scope/Graph digest를 받고 같은 근거를 `/api/execution/control/start`에 제출한다. Flow는 현재 중단 source와 result digest를 start receipt에 함께 고정하고 Bridge는 current Crew/provider 준비 근거만 보탠다. Run/operation ID, Gate 증명이나 `BudgetReference`를 브라우저가 조합하지 않는다. receipt는 실행 성공이나 미정산 해제 증명이 아니며 blocker disposition을 함께 반환한다. 응답 유실은 exact command/payload만 재전송한다.
+작업 상세의 **시작**·**이어하기**·**새로 시작**은 `/api/execution/control/preview`에서 current target inventory·hold generation·scope/Graph digest를 받고 같은 근거를 `/api/execution/control/start`에 제출한다. Flow는 현재 중단 source와 result digest를 start receipt에 함께 고정하고 Bridge는 current Crew/provider 준비 근거만 보탠다. Run/operation ID, Gate 증명이나 `BudgetReference`를 브라우저가 조합하지 않는다. receipt는 실행 성공이나 미정산 해제 증명이 아니며 blocker disposition을 함께 반환한다. 응답 유실은 exact command/payload만 재전송한다.
 
 **중지**는 `/api/execution/control/stop`을 사용한다. Flow hold commit이 cancellation delivery보다 먼저이며, Project admission pause와 별도 조작이다. local 종료 확인과 과거 effect/usage certainty는 `/api/execution/control/query`에서 독립 상태로 관측한다.
 

@@ -129,11 +129,10 @@ receipt가 갱신돼도 과거 context가 바뀌거나 중단 안내가 누적�
 manifest/context의 손상과 실제 저장 실패는 별도로 거절한다. 기존 Bridge session은 fresh
 capacity와 독립적으로 receipt를 수집하고, 조회 오류·미완결 복구·full capacity에서는 기존
 timer로 재관측한다. idle admission 전체에 새 polling daemon을 붙이지 않는다. 재관측이나
-예산 변경은 사용자 중지를 해제하지 않는다. Project·Goal·Task의 사용자 실행 동사는 Start
-하나다. `execution_start` receipt의 source 또는 Task별 완료 경로가 exact stopped result와
-현재 target membership을 묶는다. 이 완료 의도 안에서는 Maestro가 owner 근거를 다시 확인해
-continuation 또는 fresh 실행으로 연결한다. 일반 wake, Project unpause, scope 변경과 과거
-Start replay는 새 의도나 hold 해제 권한을 만들지 않는다.
+예산 변경은 사용자 중지를 해제하지 않는다. Project·Goal·Task의 Start는 한 current execution을
+만들고 `execution_start` receipt가 exact stopped result와 immutable target membership을 묶는다.
+사용자가 다시 Start할 때만 current owner 근거로 continuation 또는 fresh 실행을 선택한다.
+일반 wake, Project unpause, scope 변경과 server restart는 새 execution authority를 만들지 않는다.
 
 계정 선택·예약에서 현재 계정을 확보하지 못한 경우도 같은 명시적 Task 재개 경계를 사용한다.
 Studio는 계정별 auth·catalog·quota·capacity·정산 확인 근거를 보존하고 availability waiter를

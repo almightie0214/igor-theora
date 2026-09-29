@@ -31,6 +31,10 @@ type ExecutionScopeReceipt struct {
 	Project       ProjectKey
 	CommandID     string
 	Revision      uint64
+	Epoch         int64
+	Active        bool
+	EndReason     string          `json:",omitempty"`
+	Target        ExecutionTarget `json:",omitzero"`
 	Selection     ExecutionScopeSelection
 	Graphs        []ScopeGraphRevision
 	PreviewDigest [32]byte

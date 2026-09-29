@@ -102,8 +102,18 @@ type StartExecutionCommand struct {
 	ExpectedGraphs         []ScopeGraphRevision
 	PreviewDigest          [32]byte
 	Reason                 string
-	CurrentCrew            *CrewConfigurationStop `json:"-"`
-	ContinuationReadyRuns  map[string]bool        `json:"-"`
+	CurrentCrew            *CrewConfigurationStop         `json:"-"`
+	ContinuationReceipts   map[string]ContinuationReceipt `json:"-"`
+}
+
+// ContinuationReceipt binds Bridge's current Studio observation to the exact
+// Flow source Run selected by Start. It is evidence, never standing authority.
+type ContinuationReceipt struct {
+	Run              string
+	AgentRun         string
+	ManifestDigest   [32]byte
+	Workspace        string
+	CheckpointDigest [32]byte
 }
 
 type ExecutionStartSource struct {
@@ -160,6 +170,9 @@ type ExecutionTargetQuery struct {
 	Hold          ExecutionStopReceipt
 	Blockers      []ExecutionTarget
 	ScopeRevision uint64
+	Action        string
+	Reason        string
+	Through       bool
 }
 
 func normalizeStartRequest(request ExecutionStartPreviewRequest) (ExecutionStartPreviewRequest, error) {
@@ -245,10 +258,17 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 		if err != nil {
 			return err
 		}
+		if preview.Disposition == StartAlreadyRunning || preview.Disposition == StartEmpty || preview.Disposition == StartCompleted {
+			out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Disposition: preview.Disposition, Principal: caller.Principal, Reason: command.Reason}
+			return persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out)
+		}
 		if err = clearExecutionHold(ctx, tx, command.Target, command.ExpectedHoldGeneration); err != nil {
 			return err
 		}
-		scope, err = installExecutionStartScope(ctx, tx, command.CommandID, preview, scope)
+		if err = clearProjectExecutionHolds(ctx, tx, command.Target.Project); err != nil {
+			return err
+		}
+		scope, err = installExecutionStartScope(ctx, tx, command.CommandID, preview, scope, r.store.runtime.epoch)
 		if err != nil {
 			return err
 		}
@@ -267,26 +287,16 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 	return out, nil
 }
 
-func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID string, preview ExecutionStartPreview, scope ExecutionScopeReceipt) (ExecutionScopeReceipt, error) {
-	if len(preview.Added) == 0 {
-		return scope, nil
-	}
+func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID string, preview ExecutionStartPreview, scope ExecutionScopeReceipt, epoch int64) (ExecutionScopeReceipt, error) {
 	if scope.Revision >= math.MaxInt64 {
 		return scope, ErrExecutionStartStale
-	}
-	members := make(map[ScopeTaskRef]bool, len(scope.Members)+len(preview.Members))
-	for _, ref := range scope.Members {
-		members[ref] = true
-	}
-	for _, ref := range preview.Members {
-		members[ref] = true
 	}
 	// Admission must see the new membership before the final receipt exists.
 	// SQLite still verifies its receipt foreign key at transaction commit.
 	if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys=ON"); err != nil {
 		return scope, err
 	}
-	next := ExecutionScopeReceipt{Project: preview.Target.Project, CommandID: commandID, Revision: scope.Revision + 1, Selection: scope.Selection, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: sortedScopeRefs(members), Change: ScopeChange{Kind: "add", Added: preview.Added, Retained: scope.Members}}
+	next := ExecutionScopeReceipt{Project: preview.Target.Project, CommandID: commandID, Revision: scope.Revision + 1, Epoch: epoch, Active: true, Target: preview.Target, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: preview.Members, Change: ScopeChange{Kind: "replace", Added: preview.Members}}
 	return next, persistExecutionScope(ctx, tx, next)
 }
 
@@ -318,84 +328,6 @@ func executionStartPreviewMatches(preview ExecutionStartPreview, command StartEx
 		preview.ScopeRevision == command.ExpectedScopeRevision &&
 		slices.Equal(preview.Graphs, command.ExpectedGraphs) &&
 		preview.Digest == command.PreviewDigest
-}
-
-func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, command StopExecutionCommand) (out ExecutionStopReceipt, err error) {
-	command.Target, err = command.Target.canonical()
-	if err != nil {
-		return out, err
-	}
-	if err = caller.validate(command.Target.Project); err != nil {
-		return out, err
-	}
-	if err = validateCommandIdentity(command.Target.Project, command.CommandID); err != nil {
-		return out, err
-	}
-	if blank(command.Reason) || !utf8.ValidString(command.Reason) {
-		return out, invalid(InvalidPolicy, "execution_stop.reason", "operator reason required")
-	}
-	if r.store == nil {
-		return out, ErrRuntimeUnavailable
-	}
-	digest := commandDigest("stop_execution", struct {
-		Principal string
-		Command   StopExecutionCommand
-	}{caller.Principal, command})
-	var dispatches []ExecutionDispatch
-	r.store.admission.Lock()
-	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		found, err := loadCommandReceipt(ctx, tx, command.Target.Project, command.CommandID, digest, &out)
-		if err != nil {
-			return err
-		}
-		if found {
-			current, loadErr := loadExecutionHold(ctx, tx, command.Target)
-			if loadErr != nil || !current.Active || current.Generation != out.Generation {
-				return loadErr
-			}
-			dispatches, err = loadExecutionTargetDispatches(ctx, tx, command.Target)
-			return err
-		}
-		exists, err := executionTargetExists(ctx, tx, command.Target)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			return ErrNotFound
-		}
-		current, err := loadExecutionHold(ctx, tx, command.Target)
-		if err != nil {
-			return err
-		}
-		if current.Generation != command.ExpectedGeneration {
-			return ErrExecutionStartStale
-		}
-		generation := current.Generation
-		runs := current.Runs
-		if !current.Active {
-			if generation >= math.MaxInt64 {
-				return ErrExecutionStartStale
-			}
-			generation++
-			runs, err = loadExecutionTargetRuns(ctx, tx, command.Target)
-			if err != nil {
-				return err
-			}
-		}
-		dispatches, err = loadExecutionTargetDispatches(ctx, tx, command.Target)
-		if err != nil {
-			return err
-		}
-		out = ExecutionStopReceipt{Target: command.Target, CommandID: command.CommandID, Generation: generation, Active: true, Runs: runs, Principal: caller.Principal, AuthorityRevision: caller.AuthorityRevision, Reason: command.Reason}
-		out.Digest = commandDigest("execution_stop_snapshot", out)
-		return persistExecutionStop(ctx, tx, command, digest, out, dispatches)
-	})
-	r.store.admission.Unlock()
-	if err != nil {
-		return ExecutionStopReceipt{}, err
-	}
-	r.notifyExecutionStop(ExecutionStopEvent{Target: out.Target, Generation: out.Generation, Dispatches: dispatches})
-	return out, nil
 }
 
 func (r Root) QueryExecutionTarget(ctx context.Context, caller ExecutionPolicyCaller, target ExecutionTarget) (out ExecutionTargetQuery, err error) {

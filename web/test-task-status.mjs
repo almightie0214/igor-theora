@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict';
 import { taskStatus, runStatus, taskProgress, taskExecutionShape } from './task-graph-model.js';
 
-const shapeOwner = { Shape: { Selected: true, Active: false, Completed: false, Reason: 'completion_source_required', Owner: 'maestro' } };
-assert.deepEqual(taskExecutionShape(shapeOwner, 'current').state, 'pending');
+const shapeOwner = { Shape: { Selected: true, Lifecycle: 'registered', Reason: 'execution_preparing', Owner: 'flow' } };
+assert.deepEqual(taskExecutionShape(shapeOwner, 'current').state, 'registered');
 assert.equal(taskExecutionShape(shapeOwner, 'current').selected, true);
+assert.equal(taskExecutionShape(shapeOwner, 'current').summary, '');
+assert.match(taskExecutionShape(shapeOwner, 'current').text, /등록됨.*현재 실행 범위에 포함/);
 assert.doesNotMatch(taskExecutionShape(shapeOwner, 'current').summary, /실패|중단|재시도|조사/);
-assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Active: true } }, 'current').state, 'active');
-assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Completed: true } }, 'current').state, 'succeeded');
+assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Lifecycle: 'running' } }, 'current').state, 'running');
+assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Lifecycle: 'completed' } }, 'current').state, 'completed');
 assert.equal(taskExecutionShape(shapeOwner, 'stale').selected, false);
 assert.equal(taskExecutionShape(shapeOwner, 'stale').state, 'unknown');
 assert.match(taskExecutionShape(shapeOwner, 'stale').summary, /stale/);
 assert.match(taskExecutionShape(undefined, 'error').summary, /확인 불가/);
 assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, DetailsStatus: 'unavailable' } }, 'current').summary, /상세 미확인/);
-assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'execution_held' } }, 'current').summary, /정지/);
-assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'execution_paused' } }, 'current').summary, /일시정지/);
 assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'authority_required', WakeCondition: 'approved authority changes' } }, 'current').text, /authority_required.*approved authority changes/);
 
-const goal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 } }, Tasks: { t: 'parked' } };
+const goal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 } }, Tasks: { t: 'registered' } };
 const projection = (interruptions = [], state = 'parked') => ({
   Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle } } } },
   Briefings: [{ Task: 't', Run: 'current', State: state, Interruptions: interruptions }],
@@ -28,10 +28,10 @@ assert.match(taskStatus(goal,'t',{Flow:{Status:'query_failed',Retryable:true,Sta
 assert.match(taskStatus(goal, 't', projection([interruption('budget_exhausted', '예산 소진', '실행 설정을 확인하세요.', 'execution')])).text, /예산 소진.*실행 설정/);
 assert.match(taskStatus(goal, 't', projection([interruption('effect_unknown', '효과 확인 필요', '확인 전 재실행하지 마세요.')])).text, /재실행하지/);
 assert.match(taskStatus(goal, 't', projection([interruption('waiting_dependency', '선행 대기', 'accepted result를 기다립니다.')])).text, /선행/);
-const activeGoal = { ...goal, Tasks: { t: 'active' } };
+const activeGoal = { ...goal, Tasks: { t: 'running' } };
 const historical = taskStatus(activeGoal, 't', projection([interruption('effect_unknown', '효과 확인 필요', '이전 실행을 확인하세요.')], 'parked'));
-assert.equal(historical.state, 'active');
-assert.match(historical.text, /^진행 중.*효과 확인 필요/);
+assert.equal(historical.state, 'running');
+assert.match(historical.text, /^실행 중.*효과 확인 필요/);
 const scheduled = interruption('retry_wait','재시도 대기','기다립니다.'); scheduled.Wake = {Condition:'retry eligibility',RetryAfter:5_000_000_000};
 assert.match(taskStatus(goal,'t',projection([scheduled])).text,/5초 후 재평가/);
 assert.deepEqual(taskStatus(goal, 't', projection([interruption('account_authentication_required', '계정 인증 필요', '로그인하세요.', 'accounts')])).surfaces, ['accounts']);

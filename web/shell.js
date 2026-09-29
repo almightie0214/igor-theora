@@ -193,8 +193,8 @@ function renderOverview(root, snapshot, states = []) {
   const goals = snapshot?.Goals || [];
   const total = goals.reduce((count, goal) => count + goal.Bundle.Tasks.length, 0);
   const current = states.length === total && !states.includes('unknown');
-  const completed = current ? states.filter((state) => state === "succeeded").length : '—';
-  const running = current ? states.filter((state) => state === "active").length : '—';
+	const completed = current ? states.filter((state) => state === "completed").length : '—';
+	const running = current ? states.filter((state) => state === "running").length : '—';
   for (const [key, count] of [
     ["goal", goals.length],
     ["task", total],

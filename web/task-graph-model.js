@@ -17,7 +17,7 @@ export function predecessorTasks(bundle, task) {
   return result;
 }
 
-const lifecycleLabels = { pending: '대기', active: '진행 중', running: '실행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
+const lifecycleLabels = { registered: '등록됨', running: '실행 중', completed: '완료', pending: '대기', active: '진행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
 export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확인';
 export const stageLabel = value => ({ implement: '모델 구현', finalize_implementation: '구현 결과 저장', review: '독립 검토', fix: '모델 수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정', 'budget-conductor': '예산 확인', 'token-assessment': '예산 확인', token_assessment: '예산 확인', triage: '검토 결과 분류', conflict_analysis: '충돌 원인 조사', 'conflict-analysis': '충돌 원인 조사', conflict_repair: '충돌 수정', 'conflict-repair': '충돌 수정', investigation: '원인 조사', prerequisite: '선행 작업 복구' })[String(value || '').toLowerCase().replace(/^development[./]/, '')] || `기타 · ${value || '단계 미확인'}`;
 export const nodeStage = (graph, node) => graph?.Development?.Nodes?.find(binding => binding.ID === node?.ID)?.Stage || node?.Key;
@@ -94,7 +94,7 @@ export function taskProgress(goal, task, runtime) {
   });
 }
 
-const terminalTasks = ['succeeded', 'failed', 'skipped'];
+const terminalTasks = ['completed'];
 
 // Primary Task presentation uses current execution-owner facts, not Run history.
 export function taskExecutionShape(owner, freshness) {
@@ -103,14 +103,13 @@ export function taskExecutionShape(owner, freshness) {
     const summary = freshness === 'stale' ? '상태 미확인 · stale' : '상태 확인 불가';
     return { state: 'unknown', selected: false, summary, text: `${summary} · 실행 owner를 새로 조회하세요.` };
   }
-  const state = shape.Completed ? 'succeeded' : shape.Active ? 'active' : 'pending';
-  let summary = shape.Completed ? '완료' : shape.Active ? '실행 중' : ({
-    execution_held: '정지됨', execution_paused: '일시정지', not_selected: '시작 전',
-  }[shape.Reason] || '대기');
-  const evidence = [shape.Reason, shape.Owner && `담당: ${shape.Owner}`, shape.WakeCondition && `재평가: ${shape.WakeCondition}`].filter(Boolean).join(' · ');
+	const state = shape.Lifecycle;
+	let summary = state === 'completed' ? '완료' : state === 'running' ? '실행 중' : '';
+	const evidence = [shape.Reason, shape.Owner && `담당: ${shape.Owner}`, shape.WakeCondition && `재평가: ${shape.WakeCondition}`].filter(Boolean).join(' · ');
   const unavailable = shape.DetailsStatus && shape.DetailsStatus !== 'ok' ? ` · 상세 ${shape.DetailsStatus}` : '';
   if (unavailable) summary += ' · 상세 미확인';
-  return { state, selected: shape.Selected, summary, text: `${summary}${shape.Selected ? ' · 실행 범위' : ''} · ${evidence}${unavailable}` };
+	const lifecycle = summary || '등록됨';
+	return { state, selected: shape.Selected, summary, text: `${lifecycle}${shape.Selected ? ' · 현재 실행 범위에 포함' : ''}${evidence ? ` · ${evidence}` : ''}${unavailable}` };
 }
 
 const accountReasonLabels = {

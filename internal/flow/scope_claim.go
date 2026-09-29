@@ -8,11 +8,11 @@ import (
 // Membership is the approved Task set, not a fresh evaluation of selection or a
 // Graph revision equality check: authorized repair rounds retain Task identity.
 func scopeClaimAdmission(ctx context.Context, tx *sql.Tx, project ProjectKey) (ExecutionScopeReceipt, ExecutionPolicyReceipt, string, error) {
-	scope, err := loadExecutionScope(ctx, tx, project)
+	scope, current, err := currentExecutionScope(ctx, tx, project)
 	if err != nil {
 		return scope, ExecutionPolicyReceipt{}, "", err
 	}
-	if scope.Revision == 0 {
+	if !current {
 		return scope, ExecutionPolicyReceipt{}, "execution_scope_required", nil
 	}
 	policy, reason, err := executionPolicyAdmission(ctx, tx, project)

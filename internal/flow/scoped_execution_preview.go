@@ -36,6 +36,11 @@ func buildExecutionStartPreview(ctx context.Context, tx *sql.Tx, request Executi
 	}
 	preview.Blockers = executionStartBlockers(len(holds) != 0, snapshot.Control.Paused, membership.waiting)
 	preview.Disposition = executionStartDisposition(request.Target, len(index), membership, preview.Blockers)
+	if _, current, err := currentExecutionScope(ctx, tx, request.Target.Project); err != nil {
+		return ExecutionStartPreview{}, err
+	} else if current && preview.Disposition != StartEmpty && preview.Disposition != StartCompleted {
+		preview.Disposition = StartAlreadyRunning
+	}
 	preview.Digest = commandDigest("execution_start_preview", preview)
 	return preview, nil
 }

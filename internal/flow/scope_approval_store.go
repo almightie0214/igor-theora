@@ -60,6 +60,120 @@ func loadExecutionScope(ctx context.Context, tx *sql.Tx, project ProjectKey) (Ex
 	return out, nil
 }
 
+func currentExecutionScope(ctx context.Context, tx *sql.Tx, project ProjectKey) (ExecutionScopeReceipt, bool, error) {
+	scope, err := loadExecutionScope(ctx, tx, project)
+	if err != nil || !scope.Active || scope.Epoch == 0 {
+		return scope, false, err
+	}
+	var epoch int64
+	if err = tx.QueryRowContext(ctx, "SELECT epoch FROM flow_epochs ORDER BY epoch DESC LIMIT 1").Scan(&epoch); err != nil {
+		return ExecutionScopeReceipt{}, false, err
+	}
+	return scope, scope.Epoch == epoch, nil
+}
+
+func deactivateExecutionScope(ctx context.Context, tx *sql.Tx, expected ExecutionScopeReceipt, reason string) error {
+	scope, current, err := currentExecutionScope(ctx, tx, expected.Project)
+	if err != nil || !current {
+		return err
+	}
+	if scope.Epoch != expected.Epoch || scope.CommandID != expected.CommandID || scope.Revision != expected.Revision {
+		return ErrExecutionStartStale
+	}
+	scope.Active = false
+	scope.EndReason = reason
+	scope.Revision++
+	return persistExecutionScope(ctx, tx, scope)
+}
+
+func (r Root) AbortExecutionStart(ctx context.Context, project ProjectKey, commandID string) error {
+	if r.store == nil {
+		return ErrRuntimeUnavailable
+	}
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	return r.store.write(ctx, func(tx *sql.Tx) error {
+		scope, err := loadExecutionScope(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		exists, err := executionStartCommandExists(ctx, tx, project, commandID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrExecutionStartStale
+		}
+		if scope.CommandID == commandID {
+			_, current, currentErr := currentExecutionScope(ctx, tx, project)
+			if currentErr != nil {
+				return currentErr
+			}
+			if current {
+				if err = deactivateExecutionScope(ctx, tx, scope, "start_recovery_failed"); err != nil {
+					return err
+				}
+			}
+		}
+		return recordExecutionStartAbort(ctx, tx, project, commandID)
+	})
+}
+
+func executionStartCommandExists(ctx context.Context, tx *sql.Tx, project ProjectKey, commandID string) (bool, error) {
+	var found bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE project=? AND json_extract(evidence,'$.Kind')='execution_start' AND json_extract(evidence,'$.CommandID')=?)`, project, commandID).Scan(&found)
+	return found, err
+}
+
+func recordExecutionStartAbort(ctx context.Context, tx *sql.Tx, project ProjectKey, commandID string) error {
+	var found bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='execution_start_aborted')`, project, commandID).Scan(&found); err != nil || found {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,evidence) VALUES(?,?,?)", project, commandID, canonicalJSON(struct {
+		Kind      string
+		CommandID string
+	}{"execution_start_aborted", commandID}))
+	return err
+}
+
+func (r Root) ExecutionStartAborted(ctx context.Context, project ProjectKey, commandID string) (out bool, err error) {
+	state, err := r.QueryExecutionStartReplayState(ctx, project, commandID)
+	return state.Aborted, err
+}
+
+type ExecutionStartReplayState struct {
+	Aborted bool
+	Scope   ExecutionScopeReceipt
+}
+
+func (r Root) QueryExecutionStartReplayState(ctx context.Context, project ProjectKey, commandID string) (out ExecutionStartReplayState, err error) {
+	if r.store == nil {
+		return out, ErrRuntimeUnavailable
+	}
+	r.store.writer.Lock()
+	defer r.store.writer.Unlock()
+	if r.store.closed {
+		return out, ErrRuntimeUnavailable
+	}
+	conn, err := r.store.connection(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	out.Scope, err = loadExecutionScope(ctx, tx, project)
+	if err != nil {
+		return out, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='execution_start_aborted')`, project, commandID).Scan(&out.Aborted)
+	return out, err
+}
+
 // QueryExecutionScope returns durable approval, not current readiness or scope
 // completion. It remains queryable before runtime recovery; preview requires it.
 func (r Root) QueryExecutionScope(ctx context.Context, project ProjectKey) (out ExecutionScopeReceipt, err error) {

@@ -62,7 +62,7 @@ A → B 진행 중 누락된 선행 작업 발견
 진행 중인 B는 먼저 작업과 효과를 정산해 명시적으로 차단한다. Maestro Conductor의 완료
 설계를 Flow가 원자적으로 적용하고 차단을 해제하면 C가 먼저 실행된다. B는 C의 결과를 받아
 기존 Agent·Lane·workspace·checkpoint·누적 사용량을 이어간다. 각 owner의 완료 기록은
-재시작 복구용이며 정상 실행은 자동 진행한다. [제한된 선행 업무 복구](docs/flow-prerequisite-recovery.md)를 따른다.
+명시적 재실행의 continuation 판정과 effect-free 정산 근거다. 서버 재기동은 새 실행을 자동으로 시작하지 않는다. [제한된 선행 업무 복구](docs/flow-prerequisite-recovery.md)를 따른다.
 
 ## 설계 원칙
 
