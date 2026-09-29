@@ -7,9 +7,9 @@ import (
 	"slices"
 )
 
-func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, digest [32]byte) (GoalBundle, DevelopmentExpansionPlan, error) {
+func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, digest [32]byte, noSend bool) (GoalBundle, DevelopmentExpansionPlan, error) {
 	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, SnapshotDigest: developmentSnapshotDigest(snapshot), TaskState: TaskActive, ReplaceReason: "task_completion_restart"}
-	closure, err := taskCompletionClosure(ctx, tx, q, g)
+	closure, err := taskCompletionClosure(ctx, tx, q, g, noSend)
 	if err != nil {
 		return b, p, err
 	}
@@ -50,7 +50,7 @@ func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 
 // Only source-owned development descendants and exact exhausted investigations
 // may retire. Accepted consumers and active work remain protected.
-func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) ([]NodeID, error) {
+func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, noSend bool) ([]NodeID, error) {
 	retired, err := taskCompletionRetiredInvestigations(ctx, tx, q, g)
 	if err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, 
 			}
 		}
 	}
-	if err := validateRestartClosure(ctx, tx, q, g, closure); err != nil {
+	if err := validateRestartClosure(ctx, tx, q, g, closure, noSend); err != nil {
 		return nil, err
 	}
 	slices.Sort(closure)
@@ -88,7 +88,7 @@ func taskCompletionRetiredInvestigations(ctx context.Context, tx *sql.Tx, q Exec
 	return retired, nil
 }
 
-func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, closure []NodeID) error {
+func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, closure []NodeID, noSend bool) error {
 	source, _ := developmentBinding(g, q.Node)
 	for _, id := range closure {
 		if binding, ok := developmentBinding(g, id); ok {
@@ -98,7 +98,7 @@ func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest,
 		} else if !restartAnalysisNode(g, id, q.RunID) {
 			return ErrDevelopmentExpansion
 		}
-		if err := validateRestartNode(ctx, tx, q, g, id); err != nil {
+		if err := validateRestartNode(ctx, tx, q, g, id, noSend && id == q.Node); err != nil {
 			return err
 		}
 	}
@@ -149,7 +149,7 @@ func restartInvestigationOutcome(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	return true, nil
 }
 
-func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, id NodeID) error {
+func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, id NodeID, noSend bool) error {
 	var state NodeState
 	var accepted sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT state,accepted_run_id FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, g.Revision.ID, g.Revision.Revision, id).Scan(&state, &accepted); err != nil {
@@ -167,16 +167,20 @@ func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g 
 	if err != nil {
 		return err
 	}
-	if observation.EffectState != "settled" {
+	if !restartEffectSettled(observation, q.RunID, noSend) {
 		return ErrIntegrationReconciliationRequired
 	}
 	if id != q.Node && observation.RunID != "" && !restartAnalysisNode(g, id, q.RunID) {
 		return ErrIntegrationReconciliationRequired
 	}
-	return validateRestartRunEffects(ctx, tx, q, g, id)
+	return validateRestartRunEffects(ctx, tx, q, g, id, noSend)
 }
 
-func validateRestartRunEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, id NodeID) error {
+func restartEffectSettled(observation DevelopmentExpansionNode, run string, noSend bool) bool {
+	return observation.EffectState == "settled" || noSend && observation.RunID == run
+}
+
+func validateRestartRunEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, id NodeID, noSend bool) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM flow_runs WHERE project=? AND graph_id=? AND node_id=?`, q.Project, g.Revision.ID, id)
 	if err != nil {
 		return err
@@ -187,7 +191,7 @@ func validateRestartRunEffects(ctx context.Context, tx *sql.Tx, q ExecutionReque
 		if err = rows.Scan(&run); err != nil {
 			return err
 		}
-		if err = ownerGateEffectsSettled(ctx, tx, ExecutionRequest{Project: q.Project, RunID: run}); err != nil {
+		if err = ownerGateEffectsSettled(ctx, tx, ExecutionRequest{Project: q.Project, RunID: run}); err != nil && !(noSend && run == q.RunID) {
 			return err
 		}
 		var retained int

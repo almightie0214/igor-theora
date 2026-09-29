@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -104,6 +105,106 @@ func TestCallOperationEvidenceIsolatesSupervisorUsage(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, command.Run).Scan(&tools); err != nil || tools != 0 {
 		t.Fatal("supervisor gained tool evidence", tools, err)
 	}
+}
+
+func TestTokenSupervisorSelectionOnlyReopensWithoutDuplicateIntent(t *testing.T) {
+	s, command, reserve, request := tokenConductorFixture(t)
+	ctx := t.Context()
+	id := "supervisor-" + request.ID
+	if _, _, err := s.SelectCall(ctx, SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: id, Dispatch: id + "-http"}); err != nil {
+		t.Fatal(err)
+	}
+	operations, err := s.CallOperationEvidenceForRun(ctx, command.Lane, command.Run)
+	if err != nil || len(operations) != 1 || operations[0].Outcome != "not_dispatched" || operations[0].Purpose != CallPurposeTokenSupervision || operations[0].Intent {
+		t.Fatal("selection-only evidence", operations, err)
+	}
+
+	reopened, err := OpenStore(ctx, s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		fmt.Fprint(w, tokenAssessmentStream(checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1)))
+	}))
+	defer server.Close()
+	httpExecutor := newTestCodexExecutor(reopened, fixtureCallObserver{})
+	httpExecutor.transport.endpoint = server.URL
+	assessment, err := NewAgentExecutor(reopened, reserve).executeTokenConductor(ctx, command, httpExecutor, request)
+	if err != nil || assessment.Request != request.ID {
+		t.Fatal(assessment.Request, err)
+	}
+	var selections, requests, intents int
+	if err := reopened.db.QueryRow(`SELECT
+(SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?),
+(SELECT count(*) FROM studio_token_requests WHERE invocation=?),
+(SELECT count(*) FROM studio_http_intents WHERE run_id=?)`, command.Run, id, id, command.Run).Scan(&selections, &requests, &intents); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || selections != 1 || requests != 1 || intents != 1 {
+		t.Fatal("selection-only recovery duplicated work", calls, selections, requests, intents)
+	}
+}
+
+func TestWorkRecoveryAllowsSelectionOnlySupervisorSuccessor(t *testing.T) {
+	s, m, budget := selectionOnlyWorkRecoveryFixture(t)
+	binding := recoveryBinding(*m.Admission.Origin.NodeRun)
+	evidence, err := s.QueryWorkRecovery(t.Context(), binding)
+	if err != nil || !evidence.FreshEligible || !evidence.AccountingObserved || evidence.Blocker != "" {
+		t.Fatal("selection-only supervisor blocked successor", evidence, err)
+	}
+	crew, err := CaptureCrewMaterial(m.Admission.Crew, m.Admission.CrewDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.AdmitFreshWork(t.Context(), recoveryCommand(t, m, crew))
+	if err != nil {
+		t.Fatal(err)
+	}
+	continued, fresh, err := s.beginLoop(t.Context(), LoopCommand{Lane: next.Admission.Lane, Run: next.ID})
+	if err != nil || !fresh || continued.Budget.Identity != budget.Identity || len(continued.Budget.InvocationMeters) != 1 || continued.Budget.InvocationMeters[0].Usage.CacheWrite.Value != nil {
+		t.Fatal("successor reset frozen accounting", continued, fresh, err)
+	}
+}
+
+func selectionOnlyWorkRecoveryFixture(t *testing.T) (*Store, RunManifest, BudgetSummary) {
+	t.Helper()
+	s, command, _, request := tokenConductorFixture(t)
+	ctx := t.Context()
+	m, err := s.Manifest(ctx, command.Lane, command.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err = s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, command.Run).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var budget BudgetSummary
+	if err = json.Unmarshal(raw, &budget); err != nil {
+		t.Fatal(err)
+	}
+	usage, err := decodeCodexUsage(json.RawMessage(`{"input_tokens":1,"output_tokens":1}`))
+	if err != nil || usage.CacheWrite.Value != nil {
+		t.Fatal("fixture must retain nullable cache_write", err)
+	}
+	scope := invocationFixture().Scope
+	scope.Protocol = CodexProtocol
+	if err = budget.ObserveInvocationMeter(InvocationMeterReceipt{Invocation: "settled-worker", Scope: scope, Usage: usage}); err != nil {
+		t.Fatal(err)
+	}
+	budget.Steps++
+	if err = s.recordBudget(ctx, command.Run, budget); err != nil {
+		t.Fatal(err)
+	}
+	id := "supervisor-" + request.ID
+	if _, _, err = s.SelectCall(ctx, SelectionCommand{Lane: command.Lane, Run: command.Run, Invocation: id, Dispatch: id + "-http"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`UPDATE studio_loops SET state='waiting',reason='["execution_investigation_required"]' WHERE run_id=?`, command.Run); err != nil {
+		t.Fatal(err)
+	}
+	return s, m, budget
 }
 
 func requireCallOperationEvidence(t *testing.T, s *Store, lane LaneRef, run AgentRunID, dispatch string) CallOperationEvidence {

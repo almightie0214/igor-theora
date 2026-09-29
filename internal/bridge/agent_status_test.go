@@ -52,12 +52,14 @@ func TestNormalizedAccountUnavailableUsesExistingCancellation(t *testing.T) {
 	}
 }
 
-func TestNormalizedWaitingUsageRequiresReconciliation(t *testing.T) {
+func TestNormalizedWaitingKeepsUsageAndEffectsIndependent(t *testing.T) {
 	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
 	known := uint64(1)
 	measure := studio.InvocationMeasure{Value: &known, Unit: "tokens", Inclusion: "total", Source: "wire"}
 	knownUsage := studio.InvocationUsage{Input: measure, Output: measure, CacheRead: measure, CacheWrite: measure, Reasoning: measure}
+	nullableCacheWrite := knownUsage
+	nullableCacheWrite.CacheWrite.Value = nil
 	for _, tc := range []struct {
 		name        string
 		budget      studio.BudgetSummary
@@ -65,7 +67,7 @@ func TestNormalizedWaitingUsageRequiresReconciliation(t *testing.T) {
 	}{
 		{name: "cost_unsettled", budget: studio.BudgetSummary{CostUnsettled: []string{"invocation"}}, wantUnknown: true},
 		{name: "reasoning_unsettled", budget: studio.BudgetSummary{ReasoningUnsettled: []string{"invocation"}}, wantUnknown: true},
-		{name: "unknown_invocation_usage", budget: studio.BudgetSummary{InvocationMeters: []studio.InvocationMeterReceipt{{Invocation: "unknown"}}}, wantUnknown: true},
+		{name: "nullable_cache_write", budget: studio.BudgetSummary{InvocationMeters: []studio.InvocationMeterReceipt{{Invocation: "settled", Usage: nullableCacheWrite}}}},
 		{name: "known_invocation_usage", budget: studio.BudgetSummary{InvocationMeters: []studio.InvocationMeterReceipt{{Invocation: "known", Usage: knownUsage}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,7 +76,7 @@ func TestNormalizedWaitingUsageRequiresReconciliation(t *testing.T) {
 			if err != nil || c.Reason != "waiting" || c.BudgetEvidence == "" {
 				t.Fatal(c, err)
 			}
-			if tc.name == "unknown_invocation_usage" && !strings.Contains(c.BudgetEvidence, `"InvocationMeters"`) {
+			if tc.name == "nullable_cache_write" && !strings.Contains(c.BudgetEvidence, `"InvocationMeters"`) {
 				t.Fatal("unknown meter missing from budget evidence", c.BudgetEvidence)
 			}
 			if got := c.Class == "effect_unknown" && c.EffectState == "unknown"; got != tc.wantUnknown {

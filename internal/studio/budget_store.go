@@ -60,7 +60,7 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 			return nil, err
 		}
 		summary = prior
-		if err = priorBudgetTerminal(ctx, tx, head); err != nil {
+		if err = validatePriorBudgetHead(ctx, tx, a, head); err != nil {
 			return nil, err
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -88,6 +88,18 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 	raw, _ = json.Marshal(summary)
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_budget_accounts VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET head=excluded.head,summary=excluded.summary`, id, run, raw)
 	return &summary, err
+}
+
+func validatePriorBudgetHead(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, head AgentRunID) error {
+	terminalErr := priorBudgetTerminal(ctx, tx, head)
+	if terminalErr == nil {
+		return nil
+	}
+	binding := a.Origin.NodeRun.FreshRecovery
+	if a.Recovery == nil || binding == nil || a.Recovery.PreviousRun != head || a.Recovery.BindingDigest != recoveryBindingDigest(*binding) {
+		return terminalErr
+	}
+	return validateRecoveryAccountHead(ctx, tx, *binding, *a.Recovery)
 }
 
 // A sealed recovery binds even an absent head. Optional predecessor hints must

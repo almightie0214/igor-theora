@@ -100,6 +100,8 @@ Tool intent 뒤 실행 전 claim이 회수되면 원래 Tool owner가 확인한 
 
 작업 또는 감독 모델 시도가 `ended` 결과와 자기 목적의 완료 근거를 만들지 못했고 현재 adapter가 model-only 로컬 포기를 지원하면 Studio는 원본 intent와, 있으면 response·실패 진단을 그대로 보존하고 `retry_disposition`을 추가한다. `abandoned`는 그 미완결 시도의 소비를 포기한다는 뜻이며 원격 종료·미실행·사용량 0의 확인이 아니다. intent만 남은 중단과 response header·stream·decode 어느 단계에서 끝난 중단도 같은 판정을 사용한다. strict token/cost cap처럼 불확실성 정책이 허용하지 않거나 recovery capability가 없으면 `recovery_decision`에 실제 이유와 다음 행동을 남기고 원 reservation·unknown meter를 유지한다.
 
+selection은 저장됐지만 HTTP intent가 없는 중단은 원격 모델 시도가 아니다. Studio는 이를 `not_dispatched` call evidence로 투영하고 token supervisor는 같은 frozen assessment와 selection에서 request 준비를 이어 간다. Flow가 원 Run을 이미 닫아 같은 loop를 재개할 수 없으면 owner recovery는 settled call·native effect와 worker token accounting을 다시 확인하고, 원 result를 수정하지 않은 채 같은 누적 account의 정식 successor만 허용한다. nullable usage dimension은 원 meter에 그대로 남지만 그 사실만으로 외부 effect를 `effect_unknown`으로 바꾸지 않는다.
+
 대기 기록은 영구 거부 캐시가 아니다. 현재 정책·adapter capability·원 evidence가 달라지면
 같은 owner가 재평가하고 그 조합의 digest로 새 결정을 추가한다. 동일 관측은 중복 기록하지
 않으며 이미 수락한 retry는 과거 결정을 회수한다. retry나 확정 종료로 해결된 대기 기록은

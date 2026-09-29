@@ -53,7 +53,7 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 		c.RemainingWork = r.Progress.Report
 	}
 	normalizeAccountUnavailable(&c, r)
-	if unsettledAgentResult(r) || slices.Contains([]string{"effect_unknown", "interrupted", "cancelled"}, r.Outcome) || r.Outcome == "waiting" && unknownAgentInvocationUsage(r) {
+	if unsettledAgentResult(r) || slices.Contains([]string{"effect_unknown", "interrupted", "cancelled"}, r.Outcome) {
 		c.Class, c.EffectState = "effect_unknown", "unknown"
 		return c, nil
 	}
@@ -95,15 +95,6 @@ func normalizeAccountUnavailable(c *flow.SettleCommand, r studio.LoopResult) {
 func unsettledAgentResult(r studio.LoopResult) bool {
 	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.CostUnsettled) > 0 || len(r.Budget.ReasoningUnsettled) > 0 {
 		return true
-	}
-	return false
-}
-
-func unknownAgentInvocationUsage(r studio.LoopResult) bool {
-	for _, dimension := range []string{"input", "output", "cache_read", "cache_write", "reasoning"} {
-		if r.Budget.InvocationMeterTotal(dimension).Value == nil {
-			return true
-		}
 	}
 	return false
 }

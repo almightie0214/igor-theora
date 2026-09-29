@@ -12,7 +12,7 @@ import (
 // source Node, accepted inputs, semantic round and workspace lineage stay intact.
 func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, resume ResumeReceipt) (TaskCompletionRecoveryReceipt, error) {
 	var out TaskCompletionRecoveryReceipt
-	if err := validateRestartNode(ctx, tx, q, g, q.Node); err != nil {
+	if err := validateRestartNode(ctx, tx, q, g, q.Node, false); err != nil {
 		return out, err
 	}
 	next, plan, err := taskCompletionContinuationGraph(ctx, tx, q, b, g, c.CommandID)
@@ -96,7 +96,7 @@ func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q Executio
 		return b, p, err
 	}
 	for _, id := range retired {
-		if err := validateRestartNode(ctx, tx, q, g, id); err != nil {
+		if err := validateRestartNode(ctx, tx, q, g, id, false); err != nil {
 			return b, p, err
 		}
 	}
