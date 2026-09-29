@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-// Execution policy remains an owner API; it is no longer a user settings page.
+// Execution control stays on the work page; settings contain no execution form.
 // Receipt/CAS recovery is covered by the owner controller and Scope browser tests.
 export async function testSettingsBrowser(evaluate, command, scratch = process.env.TASK_TMP) {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });

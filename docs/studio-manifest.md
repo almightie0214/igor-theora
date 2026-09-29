@@ -6,7 +6,7 @@ Studio는 Agent Run identity, immutable admission과 append-only execution evide
 
 `internal/studio`는 Flow/Crew package를 import하지 않는다. 인증된 composition이 Flow의 exact claim·Agent 배정과 Crew profile snapshot을 Studio-owned 계약으로 변환한다. Model argument로 이 API를 호출하거나 Project 운영자 identity를 신뢰해서는 안 된다.
 
-- `NodeRunRequest`는 Flow `ExecutionRequest` 중 Studio가 실제 소비하는 claim identity, graph revision, fixed inputs, retry/execution policy, continuation과 budget reference를 보존한다. Composition은 전체 구조체 JSON 왕복 대신 이 필드를 명시적으로 매핑하고 Graph/input/policy와 Node/input binding을 `json.RawMessage`로 한 번 인코딩한다. payload와 checkpoint는 문자열 projection으로 바꾸지 않는다. Flow가 소유하는 mutable resource와 integration authority는 이 DTO에 포함하지 않는다.
+- `NodeRunRequest`는 Flow `ExecutionRequest` 중 Studio가 실제 소비하는 claim identity, graph revision, fixed inputs, retry policy, workflow/session continuation과 budget reference를 보존한다. Composition은 전체 구조체 JSON 왕복 대신 이 필드를 명시적으로 매핑하고 Graph/input/retry policy와 Node/input binding을 `json.RawMessage`로 한 번 인코딩한다. payload와 checkpoint는 문자열 projection으로 바꾸지 않는다. Flow가 소유하는 mutable resource와 integration authority는 이 DTO에 포함하지 않는다.
 - `CaptureNodeRunRequest`는 이 Flow→Studio 경계에서 identity, JSON 자료, Node/input binding, payload digest를 검증하고 모든 raw bytes를 분리 복사한다. 잘못된 자료는 `ErrConflict`, Go JSON 인코딩 실패는 Bridge가 field 문맥을 붙인 원 오류로 반환한다. 실행 authority가 없는 `PlanWorkSession` projection도 같은 자료 검증을 통과하지만 Studio admission 권한을 만들지는 않는다.
 - `CaptureCrewMaterial(json.Marshal(snapshot.Material()), snapshot.Digest())`는 전체 Crew material의 SHA-256과 binding 필드를 확인하고 private bytes로 보존한다. 실제 호출에서는 Go의 다중 반환값을 먼저 처리한다. 이 함수는 transport 무결성을 확인할 뿐 Crew publish authority를 발급하지 않는다.
 - `ExecutionOrigin`은 `OriginNodeRun` 또는 향후 `OriginRoom`의 tagged union이다. 현재 `Admit`는 정확히 하나의 NodeRun 출처만 허용한다.

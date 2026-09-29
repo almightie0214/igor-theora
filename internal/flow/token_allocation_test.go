@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"sync"
 	"testing"
@@ -86,14 +85,24 @@ func TestTokenAllocationAtomicReplayAndNextOverrun(t *testing.T) {
 	if current.Allocation.Position != 2 || current.Allocation.Total != 92000 {
 		t.Fatal(current)
 	}
-	if err = root.store.write(context.Background(), func(tx *sql.Tx) error {
-		other, err := loadTokenAllocation(context.Background(), tx, q.Project, "other-workflow", r.Observation.Account, r.Allocation.Policy)
-		if err == nil && other.Position != 0 {
-			t.Fatalf("allocation leaked across workflows: %+v", other)
+}
+
+func TestTokenAllocationIsolatesWorkflowsSharingAccount(t *testing.T) {
+	root, _, _ := projectTwoGoals(t)
+	first, err := root.ClaimProject(context.Background(), ProjectClaimCommand{Project: "project", CommandID: "first-workflow"})
+	if err != nil || first.Request == nil {
+		t.Fatal(first, err)
+	}
+	second, err := root.ClaimProject(context.Background(), ProjectClaimCommand{Project: "project", CommandID: "second-workflow"})
+	if err != nil || second.Request == nil || second.Request.WorkflowRun == first.Request.WorkflowRun {
+		t.Fatal(second, err)
+	}
+	for _, request := range []ExecutionRequest{*first.Request, *second.Request} {
+		allocation, assessment := flowAllocationRequest(t, root, request, 0)
+		grant, err := root.AllocateTokens(context.Background(), request, allocation, assessment, allocationTestGuard)
+		if err != nil || grant.Allocation.Position != 1 {
+			t.Fatal(request.WorkflowRun, grant, err)
 		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
 	}
 }
 

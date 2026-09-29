@@ -270,7 +270,7 @@ receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedComm
 
 Focused 검증은 `go test ./internal/flow -run TestExecutionControl -count=1`이다. Claim 경합,
 replay/CAS·권한·rollback, scope 교체, drain·park·quarantine, Project 격리와 reopen을 검증한다.
-이 pause fence와 §5의 scope membership/revision·`executionPolicyAdmission`은 모든 production
+이 pause fence와 §5의 scope membership/revision 검사는 모든 production
 claim에서 함께 적용된다. Resume receipt는 개별 Node의 새 claim 검사를 대신하지 않는다.
 
 ## 7. 병렬 관계와 여러 Goal
