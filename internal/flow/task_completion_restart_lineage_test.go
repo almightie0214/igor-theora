@@ -132,6 +132,20 @@ func TestTaskCompletionRestartReleasesOwnerVerifiedNoSendOccupancy(t *testing.T)
 	assertOwnerVerifiedNoSendRecovery(t, r, c, out)
 }
 
+func TestTaskCompletionRestartRejectsIncompleteNoSendOccupancy(t *testing.T) {
+	r, c := ownerVerifiedNoSendCompletionFixture(t)
+	if _, err := r.store.db.Exec(`DELETE FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.SourceRun); err != nil {
+		t.Fatal(err)
+	}
+	before := developmentCounts(t, r)
+	if _, err := r.RecoverTaskCompletion(t.Context(), c); !errors.Is(err, ErrIntegrationReconciliationRequired) {
+		t.Fatal("incomplete occupancy accepted", err)
+	}
+	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
+		t.Fatal("rejected occupancy changed graph")
+	}
+}
+
 func ownerVerifiedNoSendCompletionFixture(t *testing.T) (Root, TaskCompletionRecoveryCommand) {
 	t.Helper()
 	r, c, _ := taskCompletionRestartFixture(t)

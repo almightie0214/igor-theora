@@ -344,6 +344,13 @@ func taskCompletionNoSendClaim(ctx context.Context, tx *sql.Tx, c TaskCompletion
 }
 
 func releaseTaskCompletionNoSendOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, epoch int64, claim string) error {
+	var heldClaims, heldResources int
+	err := tx.QueryRowContext(ctx, `SELECT
+(SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'),
+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, c.Project, c.SourceRun, epoch, claim, c.Project, c.SourceRun).Scan(&heldClaims, &heldResources)
+	if err != nil || heldClaims != 1 || heldResources != 1 {
+		return errors.Join(ErrIntegrationReconciliationRequired, err)
+	}
 	claimResult, err := tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, c.Project, c.SourceRun, epoch, claim)
 	if err != nil {
 		return err

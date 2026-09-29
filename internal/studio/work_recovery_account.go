@@ -39,6 +39,9 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 		if seal.PreviousRun == "" && string(budgetLimits(m.Admission.Budget)) != string(budgetLimits(*limits)) {
 			return seal, limits, ErrConflict
 		}
+		if m.ID == seal.PreviousRun {
+			continue
+		}
 		if err = validateRecoverySourceEffects(ctx, tx, m, seal.PreviousRun != ""); err != nil {
 			return seal, limits, err
 		}
@@ -239,31 +242,7 @@ func selectionOnlySupervisorRecovery(ctx context.Context, tx *sql.Tx, m RunManif
 }
 
 func recoveryCallOperations(ctx context.Context, tx *sql.Tx, m RunManifest) ([]CallOperationEvidence, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT json_extract(receipt,'$.Binding.Dispatch') FROM studio_selections WHERE run_id=? ORDER BY rowid`, m.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var dispatches []string
-	for rows.Next() {
-		var dispatch string
-		if err = rows.Scan(&dispatch); err != nil {
-			return nil, err
-		}
-		dispatches = append(dispatches, dispatch)
-	}
-	if err = rows.Close(); err != nil {
-		return nil, err
-	}
-	operations := make([]CallOperationEvidence, 0, len(dispatches))
-	for _, dispatch := range dispatches {
-		operation, evidenceErr := callOperationEvidence(ctx, tx, m.ID, dispatch)
-		if evidenceErr != nil {
-			return nil, evidenceErr
-		}
-		operations = append(operations, operation)
-	}
-	return operations, nil
+	return callOperationEvidenceForRunTx(ctx, tx, m.ID)
 }
 
 func validateRecoveryNativeEffects(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
