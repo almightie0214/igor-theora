@@ -103,7 +103,7 @@ func TestWorkflowRestorePreservesFilesAddedAfterInterruptedPreparation(t *testin
 		t.Fatal(err)
 	}
 	slot := filepath.Join(workflowPreservationSlot(w, "workflow", "unit-one"), "restore")
-	if err := prepareWorkflowRestore(w, slot); err != nil {
+	if err := prepareWorkflowRestore(t.Context(), w, slot, lease); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(w.Path, "source.txt")

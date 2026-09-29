@@ -8,7 +8,7 @@ import (
 )
 
 func TestWorkflowRestoreResumesInterruptedPreparation(t *testing.T) {
-	for _, phase := range []string{"intent", "directory", "git-file", "restore-work"} {
+	for _, phase := range []string{"intent", "directory", "staging-empty", "staging-partial", "staging-synced", "git-file", "restore-work"} {
 		t.Run(phase, func(t *testing.T) {
 			w, lease, preservation := interruptedWorkflowRestore(t, phase)
 			m := restoreSourceManifest(w)
@@ -43,7 +43,7 @@ func TestWorkflowRestoreResumesInterruptedPreparation(t *testing.T) {
 }
 
 func TestWorkflowRestoreInterruptedPreparationRejectsNewFiles(t *testing.T) {
-	for _, phase := range []string{"intent", "directory", "git-file", "restore-work"} {
+	for _, phase := range []string{"intent", "directory", "staging-empty", "staging-partial", "staging-synced", "git-file", "restore-work"} {
 		t.Run(phase, func(t *testing.T) {
 			w, lease, _ := interruptedWorkflowRestore(t, phase)
 			if err := os.MkdirAll(w.Path, 0700); err != nil {
@@ -131,7 +131,10 @@ func interruptedWorkflowRestore(t *testing.T, phase string) (WorktreeReceipt, Wo
 	if phase == "directory" {
 		return w, lease, p
 	}
-	if err := prepareWorkflowRestore(w, slot); err != nil {
+	if stageInterruptedRestoreGitFile(t, slot, w, phase) {
+		return w, lease, p
+	}
+	if err := prepareWorkflowRestore(t.Context(), w, slot, lease); err != nil {
 		t.Fatal(err)
 	}
 	if phase == "restore-work" {

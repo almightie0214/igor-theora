@@ -127,12 +127,21 @@ func interruptWorkspaceRestore(t *testing.T, w studio.WorktreeReceipt, p studio.
 	if err := os.RemoveAll(w.Path); err != nil {
 		t.Fatal(err)
 	}
-	interrupted := errors.New("fixture interrupts before restore-work dispatch")
+	interrupted := errors.New("fixture interrupts before registration publication")
 	lease := studio.WorktreeLeasePort{Validate: func(_ context.Context, origin studio.WorktreeOrigin, path string) error {
 		if origin != w.Origin {
 			return studio.ErrConflict
 		}
-		if _, err := os.Stat(filepath.Join(w.Path, ".git")); err == nil {
+		files, err := filepath.Glob(filepath.Join(filepath.Dir(w.Path), "work-checkpoint-*", "restore", "git-file-*"))
+		if err != nil {
+			return err
+		}
+		if len(files) > 0 {
+			// Simulate a process exit during a staging write. The active call's
+			// temporary file is cleaned on return, but an interrupted one remains.
+			if err = os.WriteFile(filepath.Join(filepath.Dir(files[0]), "git-file-interrupted-fixture"), []byte("gitdir: "), 0600); err != nil {
+				return err
+			}
 			return interrupted
 		}
 		return nil
@@ -140,9 +149,7 @@ func interruptWorkspaceRestore(t *testing.T, w studio.WorktreeReceipt, p studio.
 	if err := studio.RestoreWorkflowWorkspace(t.Context(), w, p.Workflow, p.Command, lease); !errors.Is(err, interrupted) {
 		t.Fatal("restore did not reach injected interruption", err)
 	}
-	// Simulate interruption one step earlier: the owned source directory exists,
-	// but its create-only .git preparation has not happened yet.
-	if err := os.Remove(filepath.Join(w.Path, ".git")); err != nil {
-		t.Fatal(err)
+	if _, err := os.Lstat(filepath.Join(w.Path, ".git")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("interrupted staging exposed a final registration", err)
 	}
 }

@@ -113,7 +113,7 @@ func RestoreWorkflowWorkspace(ctx context.Context, w WorktreeReceipt, workflow, 
 		return errors.Join(ErrConflict, err)
 	}
 	slot := filepath.Join(workflowPreservationSlot(w, workflow, command), "restore")
-	if err = prepareWorkflowRestore(w, slot); err != nil {
+	if err = prepareWorkflowRestore(ctx, w, slot, lease); err != nil {
 		return err
 	}
 	if err = validateOwnedWorktree(ctx, w); err != nil {
@@ -185,7 +185,7 @@ func retainedWorkspaceRegistration(w WorktreeReceipt) error {
 	return nil
 }
 
-func prepareWorkflowRestore(w WorktreeReceipt, slot string) error {
+func prepareWorkflowRestore(ctx context.Context, w WorktreeReceipt, slot string, lease WorktreeLeasePort) error {
 	if _, err := os.Lstat(slot); err == nil {
 		if err = validateWorkflowRestoreIntent(w, slot); err != nil {
 			return err
@@ -203,7 +203,7 @@ func prepareWorkflowRestore(w WorktreeReceipt, slot string) error {
 			return err
 		}
 	}
-	return prepareWorkflowRestoreDirectory(w)
+	return prepareWorkflowRestoreDirectory(ctx, w, slot, lease)
 }
 
 func validateWorkflowRestoreIntent(w WorktreeReceipt, slot string) error {
@@ -219,7 +219,7 @@ func validateWorkflowRestoreIntent(w WorktreeReceipt, slot string) error {
 	return retainedWorkspaceRegistration(w)
 }
 
-func prepareWorkflowRestoreDirectory(w WorktreeReceipt) error {
+func prepareWorkflowRestoreDirectory(ctx context.Context, w WorktreeReceipt, slot string, lease WorktreeLeasePort) error {
 	if err := os.Mkdir(w.Path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
@@ -242,10 +242,27 @@ func prepareWorkflowRestoreDirectory(w WorktreeReceipt) error {
 	if err != nil || len(entries) != 0 {
 		return errors.Join(ErrConflict, err)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	return publishWorkflowRestoreGitFile(ctx, w, slot, want, lease)
+}
+
+// Link publishes complete, synced contents without replacing an existing .git.
+// A process exit during staging leaves only an unused file in the owner's slot;
+// retries create their own staging file and never adopt or rewrite orphan bytes.
+func publishWorkflowRestoreGitFile(ctx context.Context, w WorktreeReceipt, slot, want string, lease WorktreeLeasePort) error {
+	f, err := os.CreateTemp(slot, "git-file-*")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(f.Name())
 	_, err = f.WriteString(want)
-	return errors.Join(err, f.Sync(), f.Close())
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err = lease.Validate(ctx, w.Origin, w.Path); err != nil {
+		return err
+	}
+	if err = os.Link(f.Name(), filepath.Join(w.Path, ".git")); err != nil {
+		return errors.Join(ErrConflict, err)
+	}
+	return nil
 }
