@@ -23,6 +23,10 @@ digest는 없다. Codex adapter는 Session의 stable cache affinity를 `session-
 공통 `DispatchEvidence.Invocation.Result.Usage`에 출처와 함께 저장하며, 미보고 dimension은
 nil(unknown)이다. `OAuth`에는 인증·wire·private 자료와 전송 오류처럼 adapter 고유 자료만 둔다.
 
+이 구분은 런타임 타입의 책임 분리다. 불변 dispatch JSON은 기존 `OAuth` payload key 하나를
+그대로 사용하며 저장 경계에서 공통 invocation과 선택적인 adapter 자료를 매핑한다. 상세 이력과
+원 호출 confirmation은 같은 저장 계약을 읽는다. 기존 row의 변환·재기록이나 두 형식 fallback은 없다.
+
 `context.update`는 `expected_state_revision`과 ID-keyed delta만 받는다. decision은
 add/replace/revoke, question은 add/resolve/reopen이며 observed state, target-specific
 verification, unverified, remaining work, pending input, pin과 required source를 별도 범주로

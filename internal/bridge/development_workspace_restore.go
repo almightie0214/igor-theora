@@ -18,9 +18,11 @@ func (a *agentRuntime) restoreContinuationWorkspace(ctx context.Context, q flow.
 		return err
 	}
 	if _, err = os.Lstat(m.Admission.Execution.Workspace); err == nil {
-		return nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
+		pending, err := studio.WorkSessionWorkspaceRestorePending(m)
+		if err != nil || !pending {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	w, preserved, err := a.store.PreservedWorkSessionWorkspace(ctx, m)

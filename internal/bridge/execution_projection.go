@@ -93,7 +93,11 @@ func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
 		command := flow.StartExecutionCommand{Target: localExecutionTarget(c.Project, c.Kind, c.Goal, c.Task), CommandID: c.CommandID, Mode: c.Mode,
 			ExpectedHoldGeneration: c.ExpectedHoldGeneration, ExpectedScopeRevision: c.ExpectedScopeRevision,
 			ExpectedGraphs: c.ExpectedGraphs, PreviewDigest: c.PreviewDigest, Reason: c.Reason}
-		return (&developmentSession{rt: rt}).startExecution(ctx, h.flowCaller(), command)
+		session := &developmentSession{rt: rt}
+		if rt.api != nil && rt.api.development != nil {
+			session = rt.api.development
+		}
+		return session.startExecution(ctx, h.flowCaller(), command)
 	})}
 	h.routes["/api/execution/control/stop"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localExecutionStopCommand) (any, error) {
 		return rt.root.flow.StopExecution(ctx, h.flowCaller(), flow.StopExecutionCommand{

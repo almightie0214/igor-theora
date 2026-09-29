@@ -30,6 +30,7 @@ func workspaceSessionFixture(t *testing.T) (*Store, RunManifest, WorktreeReceipt
 	}
 	next := *q
 	next.RunID, next.ContinuationRun, next.ClaimToken = "continued", q.RunID, "current-claim"
+	next.SessionSourceRun = q.RunID
 	next.Epoch++
 	plan := WorkWorkspaceCommand{Request: next, GitRepository: w.GitRepository, WorktreeRoot: t.TempDir(), Execution: ExecutionScope{Workspace: t.TempDir(), Scratch: t.TempDir()}}
 	return s, m, w, plan
@@ -103,6 +104,7 @@ func TestWorkWorkspaceMissingPredecessorAndUnadmittedReplacement(t *testing.T) {
 	s, old, _, command := workspaceSessionFixture(t)
 	ctx := context.Background()
 	command.Request.ContinuationRun = "missing"
+	command.Request.SessionSourceRun = "missing"
 	if _, err := s.PlanWorkWorkspace(ctx, command); !errors.Is(err, ErrConflict) {
 		t.Fatal("explicit missing predecessor accepted", err)
 	}
@@ -111,6 +113,7 @@ func TestWorkWorkspaceMissingPredecessorAndUnadmittedReplacement(t *testing.T) {
 		t.Fatal("replacement bypassed an explicit missing predecessor", err)
 	}
 	command.Request.ContinuationRun = ""
+	command.Request.SessionSourceRun = ""
 	command.Request.ReplacedRuns = []string{"not-admitted"}
 	p, err := s.PlanWorkWorkspace(ctx, command)
 	if err != nil || p.Session != nil || !reflect.DeepEqual(p.WritePaths, []string{command.Execution.Scratch, command.WorktreeRoot}) {

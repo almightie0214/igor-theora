@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 
 	"time"
@@ -137,8 +138,11 @@ func (s *developmentSession) currentSessionRecovery(ctx context.Context, project
 	if err != nil || previous.Admission.Session == "" {
 		return out, false, nil
 	}
-	head, err := s.rt.agents.store.SessionHead(ctx, string(project), previous.Admission.Session)
-	if err != nil || head.Workflow != run.WorkflowRun {
+	identity, err := s.workSessionRecoveryIdentity(ctx, previous)
+	if err != nil {
+		return out, false, err
+	}
+	if identity.WorkflowRun != run.WorkflowRun {
 		return out, false, nil
 	}
 	// Source recoverability concerns retained work and settled effects. Flow
@@ -153,5 +157,32 @@ func (s *developmentSession) currentSessionRecovery(ctx context.Context, project
 	if previous.Admission.Execution.Workspace == "" {
 		return out, false, nil
 	}
-	return flow.SessionRecoveryEvidence{WorkflowRun: head.Workflow, Session: head.Session}, true, nil
+	if previous.Admission.Review == nil {
+		workspace, err := studio.ReadWorktreeReceipt(ctx, previous.Admission.Execution.Workspace)
+		if err != nil {
+			return out, false, nil
+		}
+		if _, err = s.rt.agents.store.PlanAdmittedWorkspace(ctx, previous, workspace.GitRepository); err != nil {
+			return out, false, nil
+		}
+	}
+	return identity, true, nil
+}
+
+// The immutable admission identifies retained work even if its conversation
+// head is absent. Only the subsequent authorized admission may rebuild it.
+func (s *developmentSession) workSessionRecoveryIdentity(ctx context.Context, previous studio.RunManifest) (flow.SessionRecoveryEvidence, error) {
+	var out flow.SessionRecoveryEvidence
+	q := previous.Admission.Origin.NodeRun
+	if q == nil || previous.Admission.Session == "" {
+		return out, nil
+	}
+	head, err := s.rt.agents.store.SessionHead(ctx, q.Project, previous.Admission.Session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return flow.SessionRecoveryEvidence{WorkflowRun: q.WorkflowRun, Session: previous.Admission.Session}, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	return flow.SessionRecoveryEvidence{WorkflowRun: head.Workflow, Session: head.Session}, nil
 }

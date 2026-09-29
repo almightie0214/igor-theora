@@ -41,12 +41,23 @@ type SessionHead struct {
 }
 
 func prepareAdmissionSession(ctx context.Context, tx *sql.Tx, admission *AdmissionSnapshot) error {
+	q := admission.Origin.NodeRun
+	if saved, err := replacementManifest(ctx, tx, q.Project, q.RunID); err == nil {
+		admission.Session, admission.SessionSource = saved.Admission.Session, saved.Admission.SessionSource
+		admission.SessionRecoveryReason = saved.Admission.SessionRecoveryReason
+		return nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	var err error
 	admission.Session, err = admitSession(ctx, tx, *admission.Origin.NodeRun)
 	if err != nil {
 		return err
 	}
-	admission.SessionSource, err = admissionSessionSource(ctx, tx, admission.Session, admission.Lane.Room.Project, admission.Origin.NodeRun.RunID)
+	admission.SessionSource, err = admissionSessionSource(ctx, tx, admission.Session)
+	if err == nil && admission.SessionSource == nil {
+		err = recoverAdmissionSession(ctx, tx, admission)
+	}
 	return err
 }
 
@@ -120,22 +131,9 @@ func (s *Store) sessionContext(ctx context.Context, manifest RunManifest) (Conte
 	return s.ContextView(ctx, source.Admission.Lane, head.Run, head.View)
 }
 
-func admissionSessionSource(ctx context.Context, tx *sql.Tx, session, project, nodeRun string) (*SessionHead, error) {
-	// Replaying admission must retain the source chosen before its own first call.
-	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_runs WHERE project=? AND node_run=?`, project, nodeRun).Scan(&raw)
-	if err == nil {
-		var manifest RunManifest
-		if err = decodeManifest("", raw, &manifest); err != nil {
-			return nil, err
-		}
-		return manifest.Admission.SessionSource, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
+func admissionSessionSource(ctx context.Context, tx *sql.Tx, session string) (*SessionHead, error) {
 	var head SessionHead
-	err = tx.QueryRowContext(ctx, `SELECT s.id,s.workflow,s.purpose,l.revision,l.run_id,l.view_id,l.generation FROM studio_sessions s JOIN studio_session_heads h ON h.session_id=s.id JOIN studio_session_ledger l ON l.session_id=h.session_id AND l.revision=h.revision WHERE s.id=?`, session).Scan(&head.Session, &head.Workflow, &head.Purpose, &head.Revision, &head.Run, &head.View, &head.Generation)
+	err := tx.QueryRowContext(ctx, `SELECT s.id,s.workflow,s.purpose,l.revision,l.run_id,l.view_id,l.generation FROM studio_sessions s JOIN studio_session_heads h ON h.session_id=s.id JOIN studio_session_ledger l ON l.session_id=h.session_id AND l.revision=h.revision WHERE s.id=?`, session).Scan(&head.Session, &head.Workflow, &head.Purpose, &head.Revision, &head.Run, &head.View, &head.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

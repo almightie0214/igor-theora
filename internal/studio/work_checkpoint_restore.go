@@ -44,7 +44,59 @@ func RetainedWorkflowWorkspace(ctx context.Context, path, workflow, command stri
 	return w, preserved, err
 }
 
-// RestoreWorkflowWorkspace rehydrates only an absent owned source directory.
+// WorkSessionWorkspaceRestorePending also observes preparation that created the
+// source directory but has not completed its restore. Directory existence alone
+// cannot distinguish that state from a usable checkout.
+func WorkSessionWorkspaceRestorePending(m RunManifest) (bool, error) {
+	q := m.Admission.Origin.NodeRun
+	if q == nil {
+		return false, ErrConflict
+	}
+	w := WorktreeReceipt{Path: m.Admission.Execution.Workspace}
+	for _, command := range []string{"snapshot-" + q.RunID, q.RunID} {
+		slot := filepath.Join(workflowPreservationSlot(w, q.WorkflowRun, command), "restore")
+		if _, err := os.Lstat(slot); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return false, err
+		}
+		raw, err := os.ReadFile(filepath.Join(filepath.Dir(w.Path), "receipt.json"))
+		if err != nil || json.Unmarshal(raw, &w) != nil || w.Path != m.Admission.Execution.Workspace {
+			return false, errors.Join(ErrConflict, err)
+		}
+		if err = validateWorkflowRestoreIntent(w, slot); err != nil {
+			return false, err
+		}
+		step, found, err := readGitOwnerStep(slot, "restore-index")
+		if err != nil || !found {
+			return !found, err
+		}
+		_, err = gitOwnerProcessResult(step.Step, step.Process)
+		return false, err
+	}
+	return false, nil
+}
+
+// Planning can reserve the original allocation while its restore is pending;
+// actual use still requires RestoreWorkflowWorkspace and current authority.
+func (s *Store) recoverableWorkSessionWorkspace(ctx context.Context, m RunManifest) (WorktreeReceipt, error) {
+	pending, err := WorkSessionWorkspaceRestorePending(m)
+	if err != nil {
+		return WorktreeReceipt{}, err
+	}
+	if pending {
+		w, _, err := s.PreservedWorkSessionWorkspace(ctx, m)
+		return w, err
+	}
+	w, err := s.WorkSessionWorkspace(ctx, m)
+	if errors.Is(err, os.ErrNotExist) {
+		w, _, err = s.PreservedWorkSessionWorkspace(ctx, m)
+	}
+	return w, err
+}
+
+// RestoreWorkflowWorkspace rehydrates an absent owned source directory, or
+// completes preparation already bound to this allocation's restore intent.
 // The original locked Git registration and HEAD are retained. The retained
 // index restores staged versions independently from working/untracked content.
 // A live or replaced directory is never overwritten. The caller must have a
@@ -74,9 +126,30 @@ func RestoreWorkflowWorkspace(ctx context.Context, w WorktreeReceipt, workflow, 
 	if _, err = gitOwnerCommand(ctx, step, lease); err != nil {
 		return err
 	}
+	if err = validateRestoredWorkflowTree(ctx, w, preserved, slot, lease); err != nil {
+		return err
+	}
 	step.Name, step.Args = "restore-index", []string{"read-tree", preserved.IndexTree}
 	_, err = gitOwnerCommand(ctx, step, lease)
 	return err
+}
+
+func validateRestoredWorkflowTree(ctx context.Context, w WorktreeReceipt, p WorkPreservation, slot string, lease WorktreeLeasePort) error {
+	_, finished, err := readGitOwnerStep(slot, "restore-index")
+	if err != nil || finished {
+		return err
+	}
+	// A completed restore-work is replayed, never dispatched again. Before the
+	// remaining index step, reject any new files/edits instead of adopting them.
+	_, tree, err := prospectiveImplementationTree(ctx, w, lease)
+	if err != nil || tree != p.Tree {
+		return errors.Join(ErrConflict, err)
+	}
+	index, err := worktreeCommand(ctx, w.Path, "write-tree")
+	if err != nil || index != p.IndexTree {
+		return errors.Join(ErrConflict, err)
+	}
+	return nil
 }
 
 func validateUnstartedRestoreDirectory(w WorktreeReceipt, slot string) error {
@@ -114,31 +187,65 @@ func retainedWorkspaceRegistration(w WorktreeReceipt) error {
 
 func prepareWorkflowRestore(w WorktreeReceipt, slot string) error {
 	if _, err := os.Lstat(slot); err == nil {
-		var prior WorktreeReceipt
-		raw, err := os.ReadFile(filepath.Join(slot, "intent.json"))
-		if err != nil || json.Unmarshal(raw, &prior) != nil || prior != w {
+		if err = validateWorkflowRestoreIntent(w, slot); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	} else {
+		if _, err := os.Lstat(w.Path); !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(ErrConflict, err)
+		}
+		if err := os.Mkdir(slot, 0700); err != nil {
+			return err
+		}
+		if err := writeCandidateRecord(filepath.Join(slot, "intent.json"), w); err != nil {
+			return err
+		}
+	}
+	return prepareWorkflowRestoreDirectory(w)
+}
+
+func validateWorkflowRestoreIntent(w WorktreeReceipt, slot string) error {
+	actual, err := physicalDirectory(slot)
+	if err != nil || actual != slot {
+		return errors.Join(ErrConflict, err)
+	}
+	var prior WorktreeReceipt
+	raw, err := os.ReadFile(filepath.Join(slot, "intent.json"))
+	if err != nil || json.Unmarshal(raw, &prior) != nil || prior != w {
+		return errors.Join(ErrConflict, err)
+	}
+	return retainedWorkspaceRegistration(w)
+}
+
+func prepareWorkflowRestoreDirectory(w WorktreeReceipt) error {
+	if err := os.Mkdir(w.Path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	actual, err := physicalDirectory(w.Path)
+	if err != nil || actual != w.Path {
+		return errors.Join(ErrConflict, err)
+	}
+	path := filepath.Join(w.Path, ".git")
+	want := "gitdir: " + filepath.ToSlash(w.GitDir) + "\n"
+	if info, err := os.Lstat(path); err == nil {
+		raw, err := os.ReadFile(path)
+		if err != nil || !info.Mode().IsRegular() || string(raw) != want {
 			return errors.Join(ErrConflict, err)
 		}
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if _, err := os.Lstat(w.Path); !errors.Is(err, os.ErrNotExist) {
+	entries, err := os.ReadDir(w.Path)
+	if err != nil || len(entries) != 0 {
 		return errors.Join(ErrConflict, err)
 	}
-	if err := os.Mkdir(slot, 0700); err != nil {
-		return err
-	}
-	if err := writeCandidateRecord(filepath.Join(slot, "intent.json"), w); err != nil {
-		return err
-	}
-	if err := os.Mkdir(w.Path, 0700); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(w.Path, ".git"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString("gitdir: " + filepath.ToSlash(w.GitDir) + "\n")
+	_, err = f.WriteString(want)
 	return errors.Join(err, f.Sync(), f.Close())
 }

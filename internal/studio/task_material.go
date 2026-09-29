@@ -49,9 +49,10 @@ func protectedTaskBase(admission AdmissionSnapshot) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(struct {
-		Task   *TaskMaterial
-		Inputs json.RawMessage
-	}{admission.Origin.NodeRun.Material, admission.Origin.NodeRun.InputProjection})
+		Task     *TaskMaterial
+		Inputs   json.RawMessage
+		Recovery *sessionRecoveryContext `json:",omitempty"`
+	}{admission.Origin.NodeRun.Material, admission.Origin.NodeRun.InputProjection, rebuiltSessionContext(admission)})
 }
 
 // Capacity failure cannot omit an unknown effect beyond the first query page.

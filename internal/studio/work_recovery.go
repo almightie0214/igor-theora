@@ -153,10 +153,7 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 	if result.Run == "" {
 		return out, nil
 	}
-	_, err = s.WorkSessionWorkspace(ctx, m)
-	if errors.Is(err, os.ErrNotExist) {
-		_, _, err = s.PreservedWorkSessionWorkspace(ctx, m)
-	}
+	_, err = s.recoverableWorkSessionWorkspace(ctx, m)
 	if err == nil {
 		out.Continuation = &m
 	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrConflict) {

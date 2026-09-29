@@ -59,7 +59,7 @@ Task의 current lifecycle은 `registered`, `running`, `completed`다. 내부 Gra
 
 Project·Goal·Task Start는 현재 command의 immutable target, Graph range와 membership을 한 번 승인한다. Project에는 current execution을 하나만 두며 새 command는 이전 current membership을 합치지 않고 교체한다. 같은 command replay는 원 receipt를 반환한다. 현재 실행 안에서는 dependency-ready Task를 진행할 수 있지만 execution 종료나 새 process epoch 뒤에는 scope history가 claim authority가 아니다.
 
-사용자가 다시 Start할 때 Flow의 current workflow/다음 work unit과 직접 연결된 Studio Session을 확인한다. Session/workspace를 이어갈 수 있으면 같은 workflow를 유지한다. provider 연결만 없는 경우 portable Session을 그대로 사용한다. 복원 자료가 없으면 사유와 이전 완료 checkpoint 참조를 남기고 필요한 fresh 업무를 설치하며, 과거 Run·result·usage·effect는 history로 보존한다. 미정산 효과는 해당 자원 경계에서 처리한다. `FreshEligible` 같은 관측 boolean을 실행권으로 사용하지 않는다.
+사용자가 다시 Start할 때 Flow의 current workflow/다음 work unit과 직접 연결된 Studio Session을 확인한다. Session/workspace를 이어갈 수 있으면 같은 workflow를 유지한다. provider 연결만 없는 경우 portable Session을 그대로 사용한다. Session head만 없고 보존 업무 공간이 유효하면 workflow·코드·누적 회계·완료 checkpoint를 유지한다. 새 admission에서 정확한 선행 시도의 불변 ledger 위치로 head를 복구하며, ledger도 없으면 현재 Task와 원 source/checkpoint·보존 코드로 문맥을 재구성하고 그 사유를 admission과 모델 입력에 기록한다. 조회나 기동은 이 복구를 수행하지 않는다. 복원 자료가 없으면 사유와 이전 완료 checkpoint 참조를 남기고 필요한 fresh 업무를 설치하며, 과거 Run·result·usage·effect는 history로 보존한다. 미정산 효과는 해당 자원 경계에서 처리한다. `FreshEligible` 같은 관측 boolean을 실행권으로 사용하지 않는다.
 
 Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.
 

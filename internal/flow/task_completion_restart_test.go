@@ -145,6 +145,10 @@ func assertOriginalRestartProjection(t *testing.T, r Root, c TaskCompletionRecov
 
 func assertFreshRestartProvenance(t *testing.T, r Root, c TaskCompletionRecoveryCommand, out TaskCompletionRecoveryReceipt, q ExecutionRequest) {
 	t.Helper()
+	var reason string
+	if err := r.store.db.QueryRow(`SELECT reason FROM flow_workflows WHERE project=? AND id=?`, q.Project, q.WorkflowRun).Scan(&reason); err != nil || reason != "unrestorable_workflow" {
+		t.Fatal("fresh workflow omitted restoration failure reason", reason, err)
+	}
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || len(q.Checkpoint) != 0 {
 		t.Fatal("old continuation resurrected", q)
 	}

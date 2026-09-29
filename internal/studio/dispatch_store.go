@@ -32,8 +32,8 @@ type DispatchEvidence struct {
 	Status        int
 	Context       ContextObservation
 	Binding       InvocationContextBinding
-	Invocation    *InvocationDispatchEvidence `json:",omitempty"`
-	OAuth         *OAuthDispatchEvidence      `json:",omitempty"`
+	Invocation    *InvocationDispatchEvidence `json:"-"`
+	OAuth         *OAuthDispatchEvidence      `json:"-"`
 }
 
 type InvocationContextBinding struct {

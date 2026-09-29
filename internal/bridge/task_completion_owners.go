@@ -2,8 +2,6 @@ package bridge
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -58,18 +56,12 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 }
 
 func (s *developmentSession) completionContinuationReady(ctx context.Context, current crew.ConfigRevision, previous studio.RunManifest) (bool, error) {
-	if previous.Admission.Session == "" {
-		return false, nil
-	}
-	head, err := s.rt.agents.store.SessionHead(ctx, string(current.Project), previous.Admission.Session)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
 	origin := previous.Admission.Origin.NodeRun
-	return origin != nil && head.Workflow == origin.WorkflowRun, nil
+	if origin == nil || origin.Project != string(current.Project) {
+		return false, nil
+	}
+	identity, err := s.workSessionRecoveryIdentity(ctx, previous)
+	return err == nil && identity.WorkflowRun != "" && identity.WorkflowRun == origin.WorkflowRun, err
 }
 
 func (s *developmentSession) completionFreshAuthority(ctx context.Context, c flow.TaskCompletionRecoveryCommand, current crew.ConfigRevision) error {

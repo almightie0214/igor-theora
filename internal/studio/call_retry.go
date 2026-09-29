@@ -328,7 +328,7 @@ func (e *CodexExecutor) retryCheckpointModelCalls(ctx context.Context, lane Lane
  LEFT JOIN studio_http_responses retry ON retry.dispatch=i.dispatch AND retry.kind='retry_disposition'
 	WHERE i.run_id=? AND retry.dispatch IS NULL
  AND NOT EXISTS(SELECT 1 FROM studio_http_responses confirmed WHERE confirmed.dispatch=i.dispatch AND confirmed.kind='confirmation' AND json_extract(confirmed.evidence,'$.Effect') IN ('ended','not_dispatched'))
- AND (response.dispatch IS NULL OR COALESCE(json_extract(response.evidence,'$.Invocation.Result.terminal.effect'),'')<>'ended')
+ AND (response.dispatch IS NULL OR COALESCE(json_extract(response.evidence,'$.OAuth.Result.terminal.effect'),'')<>'ended')
  ORDER BY i.rowid`, run)
 	if err != nil {
 		return err

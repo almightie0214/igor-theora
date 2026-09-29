@@ -12,9 +12,9 @@ func (e *AgentExecutor) admitTokenAssessment(ctx context.Context, c LoopCommand,
  EXISTS(SELECT 1 FROM studio_token_results r WHERE r.event=a.event) OR
  EXISTS(SELECT 1 FROM studio_selections s JOIN studio_http_intents i ON i.selection=s.id
  JOIN studio_http_responses h ON h.dispatch=i.dispatch AND h.kind='response'
- WHERE s.invocation=a.invocation AND i.run_id=a.run_id AND json_extract(h.evidence,'$.Invocation.NoDispatch')=0
- AND json_extract(h.evidence,'$.Invocation.Result.terminal.effect')='ended'
- AND json_extract(h.evidence,'$.Invocation.Result.terminal.reason')='completed')))`, event, c.Run).Scan(&replay)
+ WHERE s.invocation=a.invocation AND i.run_id=a.run_id AND json_extract(h.evidence,'$.OAuth.NoDispatch')=0
+ AND json_extract(h.evidence,'$.OAuth.Result.terminal.effect')='ended'
+ AND json_extract(h.evidence,'$.OAuth.Result.terminal.reason')='completed')))`, event, c.Run).Scan(&replay)
 	if err != nil || replay {
 		return err
 	}

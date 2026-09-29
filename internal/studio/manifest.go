@@ -82,19 +82,20 @@ type AdmissionCommand struct {
 	current     func(context.Context, *sql.Tx) error
 }
 type AdmissionSnapshot struct {
-	Session       string
-	SessionSource *SessionHead           `json:",omitempty"`
-	Recovery      *WorkRecoveryAdmission `json:",omitempty"`
-	Fix           *FixAdmission          `json:",omitempty"`
-	Review        *ReviewerPacket        `json:",omitempty"`
-	Lane          LaneRef
-	Origin        ExecutionOrigin
-	Crew          json.RawMessage
-	CrewDigest    [32]byte
-	Execution     ExecutionScope
-	Approval      *ProcessApproval
-	ContextView   string
-	Budget        BudgetSnapshot
+	Session               string
+	SessionSource         *SessionHead           `json:",omitempty"`
+	SessionRecoveryReason string                 `json:",omitempty"`
+	Recovery              *WorkRecoveryAdmission `json:",omitempty"`
+	Fix                   *FixAdmission          `json:",omitempty"`
+	Review                *ReviewerPacket        `json:",omitempty"`
+	Lane                  LaneRef
+	Origin                ExecutionOrigin
+	Crew                  json.RawMessage
+	CrewDigest            [32]byte
+	Execution             ExecutionScope
+	Approval              *ProcessApproval
+	ContextView           string
+	Budget                BudgetSnapshot
 }
 type RunManifest struct {
 	ID        AgentRunID
