@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -119,5 +120,68 @@ func TestTaskCompletionRestartPreservesUnresolvedOperation(t *testing.T) {
 	var state string
 	if err := r.store.db.QueryRow(`SELECT state FROM flow_execution_operations WHERE project=? AND run_id=?`, c.Project, c.SourceRun).Scan(&state); err != nil || state != "unknown" {
 		t.Fatal("effect cleared", state, err)
+	}
+}
+
+func TestTaskCompletionRestartReleasesOwnerVerifiedNoSendOccupancy(t *testing.T) {
+	r, c := ownerVerifiedNoSendCompletionFixture(t)
+	out, err := r.RecoverTaskCompletion(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOwnerVerifiedNoSendRecovery(t, r, c, out)
+}
+
+func ownerVerifiedNoSendCompletionFixture(t *testing.T) (Root, TaskCompletionRecoveryCommand) {
+	t.Helper()
+	r, c, _ := taskCompletionRestartFixture(t)
+	var raw []byte
+	var epoch int64
+	var claim, runState string
+	if err := r.store.db.QueryRow(`SELECT result,epoch,claim_token,state FROM flow_runs WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&raw, &epoch, &claim, &runState); err != nil {
+		t.Fatal(err)
+	}
+	var original SettleCommand
+	if err := json.Unmarshal(raw, &original); err != nil {
+		t.Fatal(err)
+	}
+	original.Class, original.EffectState, original.Reason = "effect_unknown", "unknown", "waiting"
+	if runState != "suspended" || original.RunID != c.SourceRun {
+		t.Fatal("invalid no-send fixture", runState, original.RunID, c.SourceRun)
+	}
+	raw, _ = json.Marshal(original)
+	if _, err := r.store.db.Exec(`UPDATE flow_runs SET result=? WHERE project=? AND id=?`, raw, c.Project, c.SourceRun); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.db.Exec(`INSERT INTO flow_claims VALUES(?,?,?,?,'quarantined',1,'2026-01-01T00:00:00Z')`, c.Project, c.SourceRun, epoch, claim); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.db.Exec(`INSERT INTO flow_execution_resources VALUES(?,?,'{}')`, c.Project, c.SourceRun); err != nil {
+		t.Fatal(err)
+	}
+	var retained, unsettled int
+	if err := r.store.db.QueryRow(`SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined')+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&retained); err != nil || retained != 2 {
+		t.Fatal("invalid retained occupancy fixture", retained, err)
+	}
+	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled'`, c.Project, c.SourceRun).Scan(&unsettled); err != nil || unsettled != 0 {
+		t.Fatal("invalid operation fixture", unsettled, err)
+	}
+	return r, c
+}
+
+func assertOwnerVerifiedNoSendRecovery(t *testing.T, r Root, c TaskCompletionRecoveryCommand, out TaskCompletionRecoveryReceipt) {
+	t.Helper()
+	var result SettleCommand
+	var raw []byte
+	var claims, resources, settlements int
+	if err := r.store.db.QueryRow(`SELECT result,
+(SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?),
+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?),
+(SELECT count(*) FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Kind')='task_completion_no_send')
+FROM flow_runs WHERE project=? AND id=?`, c.Project, c.SourceRun, c.Project, c.SourceRun, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&raw, &claims, &resources, &settlements); err != nil || json.Unmarshal(raw, &result) != nil {
+		t.Fatal(err)
+	}
+	if result.Class != "effect_unknown" || result.EffectState != "unknown" || claims != 0 || resources != 0 || settlements != 1 || out.SourceRun != c.SourceRun {
+		t.Fatal("no-send recovery rewrote history or retained occupancy", result, claims, resources, settlements, out)
 	}
 }

@@ -42,11 +42,7 @@ func (s *Store) CallOperationEvidence(ctx context.Context, lane LaneRef, run Age
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}
-		var err error
-		out, err = callIntentOperationEvidence(ctx, tx, run, dispatch)
-		if errors.Is(err, sql.ErrNoRows) {
-			out, err = callRejectedOperationEvidence(ctx, tx, run, dispatch)
-		}
+		out, err = callOperationEvidence(ctx, tx, run, dispatch)
 		return err
 	})
 	if err != nil {
@@ -63,7 +59,7 @@ func (s *Store) CallOperationEvidenceForRun(ctx context.Context, lane LaneRef, r
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT dispatch FROM studio_selections WHERE run_id=? ORDER BY rowid`, run)
+		rows, err := tx.QueryContext(ctx, `SELECT json_extract(receipt,'$.Binding.Dispatch') FROM studio_selections WHERE run_id=? ORDER BY rowid`, run)
 		if err != nil {
 			return err
 		}
@@ -80,10 +76,7 @@ func (s *Store) CallOperationEvidenceForRun(ctx context.Context, lane LaneRef, r
 			return err
 		}
 		for _, dispatch := range dispatches {
-			operation, err := callIntentOperationEvidence(ctx, tx, run, dispatch)
-			if errors.Is(err, sql.ErrNoRows) {
-				operation, err = callRejectedOperationEvidence(ctx, tx, run, dispatch)
-			}
+			operation, err := callOperationEvidence(ctx, tx, run, dispatch)
 			if err != nil {
 				return err
 			}
@@ -96,6 +89,17 @@ func (s *Store) CallOperationEvidenceForRun(ctx context.Context, lane LaneRef, r
 		return nil, err
 	}
 	return out, nil
+}
+
+func callOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch string) (out CallOperationEvidence, err error) {
+	out, err = callIntentOperationEvidence(ctx, tx, run, dispatch)
+	if errors.Is(err, sql.ErrNoRows) {
+		out, err = callRejectedOperationEvidence(ctx, tx, run, dispatch)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		out, err = callSelectedOperationEvidence(ctx, tx, run, dispatch)
+	}
+	return out, err
 }
 
 func callIntentOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch string) (CallOperationEvidence, error) {
@@ -224,6 +228,34 @@ func callRejectedOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRun
 	return out, nil
 }
 
+func callSelectedOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch string) (CallOperationEvidence, error) {
+	var id string
+	var invocation string
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT id,invocation,receipt FROM studio_selections s WHERE run_id=? AND json_extract(receipt,'$.Binding.Dispatch')=? AND NOT EXISTS(SELECT 1 FROM studio_http_intents i WHERE i.selection=s.id)`, run, dispatch).Scan(&id, &invocation, &raw)
+	if err != nil {
+		return CallOperationEvidence{}, err
+	}
+	var selected SelectionReceipt
+	if json.Unmarshal(raw, &selected) != nil || selected.ID != id || selected.Binding.AgentRun != string(run) || selected.Binding.Dispatch != dispatch || selected.Binding.Invocation == "" {
+		return CallOperationEvidence{}, ErrConflict
+	}
+	var supervisor bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_token_invocations WHERE run_id=? AND invocation=?)`, run, invocation).Scan(&supervisor); err != nil {
+		return CallOperationEvidence{}, err
+	}
+	purpose := CallPurposeWorker
+	if supervisor {
+		purpose = CallPurposeTokenSupervision
+	}
+	return CallOperationEvidence{
+		AgentRun: run, Invocation: selected.Binding.Invocation, Dispatch: dispatch,
+		Account: AccountID(selected.Binding.Route.Account), Route: selected.Binding.Route,
+		Purpose: purpose, Outcome: "not_dispatched", Reference: "studio-selection:" + selected.ID,
+		SourceDigest: sha256.Sum256(raw),
+	}, nil
+}
+
 func invalidRejectedOperation(operation CallOperation, selected SelectionReceipt, run AgentRunID, dispatch string) bool {
 	for _, invalid := range []bool{operation.OperationID == "", operation.Binding != selected.Binding, selected.Binding.AgentRun != string(run), selected.Binding.Dispatch != dispatch} {
 		if invalid {
@@ -287,7 +319,7 @@ func callNoDispatchAction(ctx context.Context, tx *sql.Tx, run AgentRunID, dispa
 		found = &copy
 	}
 	if found == nil {
-		return SettlementAction{}, ErrConflict
+		return SettlementAction{}, sql.ErrNoRows
 	}
 	return *found, nil
 }

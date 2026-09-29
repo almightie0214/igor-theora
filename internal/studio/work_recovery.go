@@ -141,6 +141,13 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 	}
 	result, err := s.workSessionResult(ctx, m)
 	if err != nil {
+		if !errors.Is(err, ErrConflict) {
+			return WorkRecoveryEvidence{}, err
+		}
+		recoveryErr := s.transaction(ctx, func(tx *sql.Tx) error { return validateSelectionOnlyRecoveryRun(ctx, tx, m) })
+		if recoveryErr == nil {
+			return out, nil
+		}
 		return WorkRecoveryEvidence{}, err
 	}
 	if result.Run == "" {

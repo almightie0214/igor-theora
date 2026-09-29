@@ -145,12 +145,13 @@ func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecovery
 	if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.Node, q.RunID) || budgetIdentity(m.Admission) != seal.BudgetIdentity {
 		return ErrConflict
 	}
-	return priorBudgetTerminal(ctx, tx, m.ID)
+	return validateRecoverySourceEffects(ctx, tx, m, true)
 }
 
 func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m RunManifest, accounted bool) error {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&raw)
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT state,result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&state, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		var count int
 		err = tx.QueryRowContext(ctx, `SELECT
@@ -166,11 +167,15 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m RunManifes
 	if err != nil {
 		return err
 	}
-	var result LoopResult
-	if !accounted || json.Unmarshal(raw, &result) != nil || result.Run != m.ID || result.ManifestDigest != m.Digest || result.Budget == nil || result.Budget.Identity != budgetIdentity(m.Admission) {
+	if !accounted {
 		return ErrConflict
 	}
-	if err = priorBudgetTerminal(ctx, tx, m.ID); err != nil {
+	if len(raw) == 0 {
+		err = validateSelectionOnlyRecovery(ctx, tx, m, state)
+	} else {
+		err = validateTerminalRecovery(ctx, tx, m, raw)
+	}
+	if err != nil {
 		return err
 	}
 	var pending int
@@ -179,6 +184,86 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m RunManifes
 		return errors.Join(ErrConflict, err)
 	}
 	return validateRecoveryNativeEffects(ctx, tx, m.ID)
+}
+
+func validateSelectionOnlyRecovery(ctx context.Context, tx *sql.Tx, m RunManifest, state string) error {
+	if state != "waiting" {
+		return ErrConflict
+	}
+	return selectionOnlySupervisorRecovery(ctx, tx, m)
+}
+
+func validateSelectionOnlyRecoveryRun(ctx context.Context, tx *sql.Tx, m RunManifest) error {
+	var state string
+	var result []byte
+	if err := tx.QueryRowContext(ctx, `SELECT state,result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&state, &result); err != nil {
+		return err
+	}
+	if len(result) != 0 {
+		return ErrConflict
+	}
+	return validateSelectionOnlyRecovery(ctx, tx, m, state)
+}
+
+func validateTerminalRecovery(ctx context.Context, tx *sql.Tx, m RunManifest, raw []byte) error {
+	var result LoopResult
+	if json.Unmarshal(raw, &result) != nil || result.Run != m.ID || result.ManifestDigest != m.Digest || result.Budget == nil || result.Budget.Identity != budgetIdentity(m.Admission) {
+		return ErrConflict
+	}
+	return priorBudgetTerminal(ctx, tx, m.ID)
+}
+
+func selectionOnlySupervisorRecovery(ctx context.Context, tx *sql.Tx, m RunManifest) error {
+	_, budget, err := loadCallBudget(ctx, tx, m.ID)
+	if err != nil || !runBudgetSettled(budget) {
+		return errors.Join(ErrConflict, err)
+	}
+	if _, _, err = tokenUsage(budget); err != nil {
+		return errors.Join(ErrConflict, err)
+	}
+	operations, err := recoveryCallOperations(ctx, tx, m)
+	if err != nil {
+		return err
+	}
+	selectionOnly := false
+	for _, operation := range operations {
+		if operation.Outcome == "effect_unknown" {
+			return ErrConflict
+		}
+		selectionOnly = selectionOnly || operation.Purpose == CallPurposeTokenSupervision && operation.Outcome == "not_dispatched" && !operation.Intent && !operation.Response
+	}
+	if !selectionOnly {
+		return ErrConflict
+	}
+	return nil
+}
+
+func recoveryCallOperations(ctx context.Context, tx *sql.Tx, m RunManifest) ([]CallOperationEvidence, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT json_extract(receipt,'$.Binding.Dispatch') FROM studio_selections WHERE run_id=? ORDER BY rowid`, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var dispatches []string
+	for rows.Next() {
+		var dispatch string
+		if err = rows.Scan(&dispatch); err != nil {
+			return nil, err
+		}
+		dispatches = append(dispatches, dispatch)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	operations := make([]CallOperationEvidence, 0, len(dispatches))
+	for _, dispatch := range dispatches {
+		operation, evidenceErr := callOperationEvidence(ctx, tx, m.ID, dispatch)
+		if evidenceErr != nil {
+			return nil, evidenceErr
+		}
+		operations = append(operations, operation)
+	}
+	return operations, nil
 }
 
 func validateRecoveryNativeEffects(ctx context.Context, tx *sql.Tx, run AgentRunID) error {

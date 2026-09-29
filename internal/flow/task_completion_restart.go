@@ -280,7 +280,11 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 			return TaskCompletionRecoveryReceipt{}, err
 		}
 	}
-	next, plan, err := buildTaskCompletionRestart(ctx, tx, q, b, g, snapshot, digest)
+	noSend, err := reconcileTaskCompletionNoSendSource(ctx, tx, c, q)
+	if err != nil {
+		return TaskCompletionRecoveryReceipt{}, err
+	}
+	next, plan, err := buildTaskCompletionRestart(ctx, tx, q, b, g, snapshot, digest, noSend)
 	if err != nil {
 		return TaskCompletionRecoveryReceipt{}, err
 	}
@@ -292,6 +296,72 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 		return out, err
 	}
 	return out, settleProjections(ctx, tx, q)
+}
+
+// Studio's FreshEligible evidence is the trusted proof that no model, Tool,
+// process, or accounting effect remains; Flow releases only its local occupancy.
+func reconcileTaskCompletionNoSendSource(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest) (bool, error) {
+	if c.OwnerEvidence == nil || !c.OwnerEvidence.FreshEligible {
+		return false, nil
+	}
+	epoch, claim, noSend, err := taskCompletionNoSendClaim(ctx, tx, c)
+	if err != nil || !noSend {
+		return false, err
+	}
+	if err = releaseTaskCompletionNoSendOccupancy(ctx, tx, c, epoch, claim); err != nil {
+		return false, err
+	}
+	evidence := struct {
+		Kind, SourceRun string
+		Lineage         [32]byte
+	}{"task_completion_no_send", c.SourceRun, sha256.Sum256(canonicalJSON(c.OwnerEvidence.Sources))}
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, q.Node, q.RunID, canonicalJSON(evidence))
+	return err == nil, err
+}
+
+func taskCompletionNoSendClaim(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) (epoch int64, claim string, noSend bool, err error) {
+	var state string
+	var raw []byte
+	err = tx.QueryRowContext(ctx, `SELECT state,epoch,claim_token,result FROM flow_runs WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&state, &epoch, &claim, &raw)
+	if err != nil {
+		return 0, "", false, err
+	}
+	var result SettleCommand
+	if json.Unmarshal(raw, &result) != nil {
+		return 0, "", false, ErrInvalidResult
+	}
+	if result.Class != "effect_unknown" || result.EffectState != "unknown" {
+		return epoch, claim, false, nil
+	}
+	if state != "suspended" || result.RunID != c.SourceRun {
+		return 0, "", false, ErrIntegrationReconciliationRequired
+	}
+	var unsettled int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled'`, c.Project, c.SourceRun).Scan(&unsettled); err != nil || unsettled != 0 {
+		return 0, "", false, errors.Join(ErrIntegrationReconciliationRequired, err)
+	}
+	return epoch, claim, true, nil
+}
+
+func releaseTaskCompletionNoSendOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, epoch int64, claim string) error {
+	claimResult, err := tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, c.Project, c.SourceRun, epoch, claim)
+	if err != nil {
+		return err
+	}
+	resourcesResult, err := tx.ExecContext(ctx, `DELETE FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.SourceRun)
+	if err != nil {
+		return err
+	}
+	claims, claimErr := claimResult.RowsAffected()
+	resources, resourceErr := resourcesResult.RowsAffected()
+	if claimErr != nil || resourceErr != nil || claims != 1 || resources > 1 {
+		return errors.Join(ErrIntegrationReconciliationRequired, claimErr, resourceErr)
+	}
+	var retained int
+	if err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&retained); err != nil || retained != 0 {
+		return errors.Join(ErrIntegrationReconciliationRequired, err)
+	}
+	return nil
 }
 
 func persistTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, receipt TaskCompletionRecoveryReceipt) error {
