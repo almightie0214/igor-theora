@@ -22,7 +22,7 @@ func TestEmptyCeilingCompositionBindsCrewDenial(t *testing.T) {
 	if _, err = rt.agents.store.DispatchTool(ctx, call); !errors.Is(err, studio.ErrUnavailable) {
 		t.Fatal("unbound broker", err)
 	}
-	bindTemporaryToolPort(rt, LocalAPIConfig{Project: "project"})
+	bindTemporaryToolPort(rt, LocalAPIConfig{Project: "project"}, func(project string) bool { return project == "project" })
 	result, err := rt.agents.store.DispatchTool(ctx, call)
 	if err != nil || result.Status != studio.ToolSucceeded {
 		t.Fatal(result, err)

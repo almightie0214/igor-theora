@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
 const localAPIWriteTimeout = 30 * time.Second
@@ -30,6 +32,7 @@ type LocalAPIServer struct {
 	closeRuntime func() error
 	failed       chan error
 	maestro      *LocalAPI
+	connections  *projectConnections
 }
 
 // StartLocalAPI binds an OS-selected port on IPv4 loopback only. External listen
@@ -78,8 +81,10 @@ func serveLocalAPI(ctx context.Context, rt *bridgeRuntime, apiConfig LocalAPICon
 		_ = listener.Close()
 		return nil, "", err
 	}
-	bindTemporaryToolPort(rt, apiConfig)
 	s := &LocalAPIServer{Origin: origin, handler: handler, runtime: rt, served: make(chan error, 1), done: make(chan struct{}), watched: make(chan struct{}), closeRuntime: closeRuntime, failed: make(chan error, 1)}
+	bindTemporaryToolPort(rt, apiConfig, func(project string) bool {
+		return project == string(apiConfig.Project) || s.connections != nil && s.connections.handler(flow.ProjectKey(project)) != nil
+	})
 	if err := s.connectMaestro(apiConfig); err != nil {
 		listener.Close()
 		handler.Close()
@@ -91,6 +96,15 @@ func serveLocalAPI(ctx context.Context, rt *bridgeRuntime, apiConfig LocalAPICon
 		handler.changed = s.development.signal.wake
 		handler.developmentRoutes(s.development)
 		go s.development.run(execution)
+	}
+	if err := s.initializeProjectConnections(ctx, apiConfig); err != nil {
+		if s.development != nil {
+			s.development.cancel()
+			<-s.development.done
+		}
+		listener.Close()
+		handler.Close()
+		return nil, "", err
 	}
 	s.server = &http.Server{Handler: http.HandlerFunc(s.serveHTTP), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: localAPIWriteTimeout, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
@@ -122,6 +136,9 @@ func (s *LocalAPIServer) Close() error {
 
 func (s *LocalAPIServer) shutdown() {
 	s.once.Do(func() {
+		if s.connections != nil {
+			s.connections.beginClose()
+		}
 		if s.development != nil {
 			s.development.cancel()
 		}
@@ -142,6 +159,9 @@ func (s *LocalAPIServer) shutdown() {
 		}
 		if s.development != nil {
 			<-s.development.done
+		}
+		if s.connections != nil {
+			s.connections.wait()
 		}
 		var runtimeErr error
 		if s.closeRuntime != nil {

@@ -34,7 +34,7 @@ Project / 업무 탐색
 
 초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 선택을 보존한다. 상단에는 마지막 Flow 목록의 현재 Project Goal·전체 Task 수와 execution owner에서 확인한 `running`·`completed` Task 수를 표시한다. `running`은 current execution의 actual active Run으로만 판정하며 Studio operation 개수나 과거 Run만으로 추측하지 않는다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. `registered` Task는 기본 chip을 표시하지 않고 상세 중단·복구 근거는 별도 execution history에서 읽는다.
 
-프로젝트 연결은 sidebar 워크스페이스 카드 아래 버튼에서, 새 Goal 입력은 작업 toolbar에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
+프로젝트는 sidebar 워크스페이스 카드 아래 **프로젝트 열기**에서 폴더 선택 또는 최근 프로젝트 선택으로 연결한다. 단일 로컬 사용자의 프로젝트 선택 화면에는 서버 인증·고급 연결을 제공하지 않는다. 전환은 프로젝트별 입력·pending 원본을 보존하고 새 화면에서 owner 연결을 구성한다. [프로젝트 폴더 계약](project-folders.md)을 따른다. 새 Goal 입력은 작업 toolbar에서 펼친다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
 
 화면은 sidebar·topbar·content로 분리하고 하단 가로 footer를 두지 않는다. 프로젝트 연결은 sidebar의 워크스페이스 카드 아래에 둔다. 전체 문서 대신 각 content 영역이 스크롤한다. 설정은 왼쪽 세부 메뉴와 한 개 content 열을 사용한다. 일반, 역할별 모델, AI 계정, 계정 자동 선택, 테마 중 선택한 패널만 표시하며 각 패널의 입력·pending 상태는 mount된 view가 유지한다. 일반 화면에 모든 편집 폼을 펼치거나 Project/전역 설정을 두 열로 나란히 배치하지 않는다. 역할 요약은 카드, 전역 계정은 표, Rotation 선택은 세 정책 카드로 표시한다.
 
@@ -133,11 +133,11 @@ binding을 발급하며 브라우저는 해시·revision·승인 시각을 만�
 
 ### 설정 → 역할별 모델 — Project 에이전트 설정
 
-구현, 독립 검토, 수정, 예외 조정 역할 카드에서 프로바이더·모델·추론·속도(표준/Fast)를 한 줄의 드롭다운으로 직접 변경한다. 좁은 화면에서는 세로로 배치한다. 별도 편집 버튼이나 편집 폼은 없으며 지원되는 조합을 선택하면 Studio 검증과 기존 Crew CAS command로 바로 저장한다. WORKSPACE에는 별도 에이전트 메뉴를 두지 않는다. 설정 → 역할별 모델을 선택하면 설정 메뉴·제목·내용 레이아웃을 유지한 채 같은 설정 화면 안에서 역할 카드를 표시한다. 다른 설정으로 이동해도 카드의 초안과 저장 상태는 유지한다.
+구현, 독립 검토, 수정, 예외 조정, 예산 감독 역할 카드에서 통합 모델 드롭다운·추론 슬라이더·Codex 일반/빠름 토글을 한 줄로 배치한다. 좁은 화면에서는 세로로 배치한다. 모델의 관측 provider/protocol을 자동 연결하고 같은 ID의 다른 provider/protocol은 목록에서 구분한다. 별도 편집 버튼·편집 폼·다시 저장·변경 취소 버튼과 조합 지원 안내 문구는 없으며 지원되는 조합을 선택하면 Studio 검증과 기존 Crew CAS command로 바로 저장한다. WORKSPACE에는 별도 에이전트 메뉴를 두지 않는다. 설정 → 역할별 모델을 선택하면 설정 메뉴·제목·내용 레이아웃을 유지한 채 같은 설정 화면 안에서 역할 카드를 표시한다. 다른 설정으로 이동해도 카드의 초안과 저장 상태는 유지한다.
 
-Studio의 전역 로그인 계정 projection에서 프로바이더별 모델 표시 이름, 지원 effort와 관측 tier metadata를 선택한다. Protocol/catalog 관측은 시스템이 연결한다. 에이전트별 계정 선택은 제공하지 않으며 모든 역할은 전역 로그인 계정과 로테이션 정책을 사용하며 역할 저장 계약에 계정 연결 필드를 두지 않는다. 전역 정책은 새 Run admission에서 확정한다. 화면 조회만으로 기존 설정을 다시 저장하거나 실행 중 binding을 변경하지 않는다. Fast는 관측 `TierOptions`의 Fast 표시와 정확한 wire ID를 사용하며 모델·effort와 독립이다. 미지원 이전 선택은 그대로 보여주고 명시적 재선택 전 저장을 막는다. 알려지지 않은 가격·배수는 표시하지 않는다.
+Studio의 전역 로그인 계정 projection에서 사용 가능한 모델 표시 이름, 지원 effort와 관측 tier metadata를 선택한다. 에이전트별 계정 선택은 제공하지 않으며 모든 역할은 전역 로그인 계정과 로테이션 정책을 사용하며 역할 저장 계약에 계정 연결 필드를 두지 않는다. 전역 정책은 새 Run admission에서 확정한다. 화면 조회만으로 기존 설정을 다시 저장하거나 실행 중 binding을 변경하지 않는다. 빠름은 관측 `TierOptions`의 Fast 표시와 정확한 wire ID를 사용한다. 모델을 명시적으로 바꾸면 지원되는 effort·속도는 유지하고 미지원 속도는 일반으로, 미지원 effort는 관측 기본 effort(미보고면 지원 최저 effort)로 선택한다. 추론 슬라이더는 지원되는 effort를 낮은 순서부터 표시하며 드래그 중에는 값만 표시하고 놓을 때 저장한다. 키보드 변경도 저장하며 비 Codex 모델에는 속도 토글을 숨긴다. 미지원 저장값은 그대로 보여주고 재선택 전 저장을 막는다. 알려지지 않은 가격·배수는 표시하지 않는다.
 
-역할별 미저장 초안과 저장 결과는 메뉴 이동과 동일 프로젝트 인증 갱신과 새로고침에도 프로젝트별 sessionStorage에서 복구한다. 다른 프로젝트 연결은 초안을 보관한 뒤 새 문서에서 재인증하여 기존 초안/미확인 command를 섞지 않는다. 각 카드에서 해당 역할만 저장하며 추가 capability와 다른 역할의 설정은 유지한다. 미지원 조합·검증 실패는 초안을 유지하고, 응답 유실은 동일 command로 결과를 다시 확인한다. Revision 충돌은 최신 값과 내 변경을 함께 표시하고, 명시적으로 다시 적용한 뒤 별도로 저장한다. 계정 연결 해제·관측 만료·권한 오류를 표시하며 기존 Run binding은 변경하지 않는다.
+역할별 미저장 초안과 저장 결과는 메뉴 이동과 동일 프로젝트 인증 갱신과 새로고침에도 프로젝트별 sessionStorage에서 복구한다. 다른 프로젝트 연결은 초안을 보관한 뒤 새 문서에서 재인증하여 기존 초안/미확인 command를 섞지 않는다. 각 카드에서 해당 역할만 저장하며 추가 capability와 다른 역할의 설정은 유지한다. 미지원 조합·검증 실패는 초안을 유지하고, 응답 유실은 동일 command로 결과를 다시 확인한다. Revision 충돌은 최신 값과 내 변경을 함께 표시하고, 명시적으로 다시 적용하면 검증 후 자동 저장한다. 저장 실패·계정 조회 오류는 표시하며 기존 Run binding은 변경하지 않는다.
 
 예산·실행 권한 프로필은 별도 설정이다. 역할에 모델을 배정했다고 Tool 권한이 늘어나거나 provider 호출권이 생기지는 않는다.
 

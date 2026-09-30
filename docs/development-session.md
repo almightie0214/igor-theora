@@ -16,6 +16,8 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 정확한 JSON 형식은 `internal/bridge/session_config.go`의 `DevelopmentSessionConfig`다. Secret·OAuth token은 포함하지 않는다.
 
+일반 UI의 폴더 등록·최근 프로젝트·프로젝트별 실행 연결은 [프로젝트 폴더 계약](project-folders.md)을 따른다. 아래 `API.Development`는 초기 host 프로젝트의 설정이며 새 폴더 연결은 같은 owner runtime 안에서 검증된 설정과 기존 실행 경로를 연결한다.
+
 일반 운영 UI의 프로젝트 실행은 `API.Development`에 source/root/target pin/toolchain을 한 번 설정한다. `theora-ui`와 `StartLocalAPI`가 이 설정을 기존 개발 세션에 연결하며, 이후 일반 등록된 Task의 입력과 stage binding을 현재 Crew Agent/Role에서 구성한다. 이 모드는 `Tasks`의 개별 binding과 함께 사용할 수 없다. 개별 executor를 명시적으로 구성하는 아래 `Tasks` 모드는 별도 host composition 용도이며, 두 binding 소스를 섞지 않는다.
 
 세션의 admission loop는 Flow `QueryAdmissionWork`가 반환한 dependency-ready 항목만 후보별로 준비한다. 각 후보의 graph/input/assignment/continuation/scope/policy digest와 물리 resource 계획을 `ProjectClaimCommand.ExpectedWork`와 함께 제출하며, claim에서 달라졌으면 새 command identity로 다시 준비한다. 자원 점유와 retry deadline은 digest 변경이 아니라 `resource_wait`와 wake-up 시각으로 남는다. Flow는 current Crew revision에서 Agent를 선택하고 실행 시도별 claim과 함께 고정한다. 같은 시도의 준비된 호출은 exact 배정과 manifest를 복원하지만, 새 시도는 현재 가능한 Agent와 설정을 선택하면서 기존 Studio Session·업무 공간·누적 회계를 이어간다. 원 작성자 기록은 provenance와 독립 리뷰 배제에 남으며, 삭제되거나 사용할 수 없는 Agent를 새 실행의 필수 조건으로 삼지 않는다. Input/Prepare/Publish는 모델 직원을 선택하지 않고 Gate는 별도의 process principal만 고정·사용 시점에 재검사한다. 따라서 아직 ready가 아닌 Review/Fix 설정 오류가 현재 Implement 후보를 막지 않는다.

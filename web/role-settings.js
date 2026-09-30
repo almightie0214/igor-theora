@@ -1,7 +1,7 @@
 import { recoveryStore, commandStatus } from './recovery-store.js';
 import { RoleSettingsController, roles, roleDraft } from './role-settings-model.js';
 import { mountRoleCards } from './settings-summaries.js';
-import { selectedRoute, selectionIssues } from './role-model-picker.js';
+import { selectedRoute, selectionIssues, routeModels, modelKey, modelRoute } from './role-model-picker.js';
 
 export function mountRoleSettings(root) {
   root.className = 'settings-editor';
@@ -33,22 +33,23 @@ export function mountRoleSettings(root) {
   const updateCards = mountRoleCards(root, (id, key, value) => {
     if (!model.canMutate || !model.current.Registry.Roles.some(r => r.ID === id)) return;
     const draft = entry(id);
-    draft.route[key] = value; draft.dirty = true;
-    // Re-observe protocol after a provider change; unsupported choices stay
-    // visible until the user explicitly resolves the combination.
-    if (key === 'Provider') draft.route.Protocol = '';
+    if (key === 'Model') {
+      const choice = routeModels({}, model.accounts ?? []).find(m => modelKey(m) === value);
+      if (!choice) return;
+      draft.route = modelRoute(draft.route, choice, model.accounts ?? []);
+    } else draft.route[key] = value;
+    draft.dirty = true;
     model.validation = null; model.error = ''; render();
     void action(() => save(id));
   }, (id, name) => {
     if (!model.canMutate) return;
-    if (name === 'save') { void action(() => save(id)); return; }
-    if (name === 'reset') drafts.delete(id);
     if (name === 'reapply') {
       const draft = entry(id), current = roleDraft(model.current, id);
       for (const key of ['Provider', 'Model', 'Protocol', 'Effort', 'Tier']) current[key] = draft.route[key];
       draft.route = current; draft.revision = model.current.Revision; draft.dirty = true;
     }
     model.validation = null; model.error = ''; render();
+    void action(() => save(id));
   });
   function render() {
     if (!model) return;

@@ -37,6 +37,19 @@ func ValidateIntegrationSource(ctx context.Context, repository string, target In
 }
 
 func validateIntegrationSource(ctx context.Context, repository string, target IntegrationGitTarget) (string, error) {
+	identity, err := ObserveSourceRepositoryIdentity(ctx, repository)
+	if err != nil {
+		return "", err
+	}
+	if identity == target.Identity {
+		return "", errors.New("source and target must be separate physical repositories")
+	}
+	return identity, nil
+}
+
+// ObserveSourceRepositoryIdentity validates and identifies the physical checkout
+// registered by the operator, without creating a workspace or publishing refs.
+func ObserveSourceRepositoryIdentity(ctx context.Context, repository string) (string, error) {
 	path, err := physicalDirectory(repository)
 	if err != nil || path != repository {
 		return "", errors.New("pinned physical source required")
@@ -56,9 +69,6 @@ func validateIntegrationSource(ctx context.Context, repository string, target In
 	identity, err := integrationDirectoryIdentity(common)
 	if err != nil {
 		return "", err
-	}
-	if common == target.GitRepository || identity == target.Identity {
-		return "", errors.New("source and target must be separate physical repositories")
 	}
 	return identity, nil
 }

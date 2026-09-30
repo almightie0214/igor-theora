@@ -171,7 +171,18 @@ func validPeerSession(s peerSession) bool {
 }
 
 func (s *ConflictIncidents) reconcileProcessPeer(ctx context.Context, peer *processFlowPeer) error {
-	project := flow.ProjectKey(peer.session.Project)
+	var projects []flow.ProjectKey
+	if err := peer.call(ctx, "projects", struct{ Project string }{peer.session.Project}, &projects); err != nil {
+		return err
+	}
+	var result error
+	for _, project := range projects {
+		result = errors.Join(result, s.reconcilePeerProject(ctx, peer, project))
+	}
+	return result
+}
+
+func (s *ConflictIncidents) reconcilePeerProject(ctx context.Context, peer *processFlowPeer, project flow.ProjectKey) error {
 	reconcileErr := s.ReconcileInvestigations(ctx, peer, project)
 	data, err := s.QueryProject(ctx, project)
 	if err != nil {

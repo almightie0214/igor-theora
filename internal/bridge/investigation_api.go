@@ -177,7 +177,7 @@ func (s *LocalAPIServer) applyInvestigation(ctx context.Context, c flow.Investig
 	if err != nil || found {
 		return prior, err
 	}
-	if s.development == nil {
+	if s.projectDevelopment(c.Project) == nil {
 		return prior, studio.ErrUnavailable
 	}
 	items, err := owner.QueryInvestigations(ctx, c.Project)
@@ -225,7 +225,7 @@ func (s *LocalAPIServer) applyDuplicateInvestigation(ctx context.Context, c flow
 	} else if found {
 		return s.recordDuplicateRecovery(ctx, c, receipt)
 	}
-	evidence, owner, err := s.development.taskCompletionOwnerEvidence(ctx, command)
+	evidence, owner, err := s.projectDevelopment(c.Project).taskCompletionOwnerEvidence(ctx, command)
 	if err != nil {
 		return s.runtime.root.flow.RecordInvestigationRecovery(ctx, c, "observe", owner+"_owner_evidence_unavailable", flow.TaskCompletionRecoveryReceipt{})
 	}
@@ -304,7 +304,7 @@ func (s *LocalAPIServer) applyCompletionInvestigation(ctx context.Context, c flo
 	if err != nil {
 		return flow.InvestigationDecision{}, true, err
 	}
-	evidence, owner, err := s.development.taskCompletionOwnerEvidence(ctx, command)
+	evidence, owner, err := s.projectDevelopment(c.Project).taskCompletionOwnerEvidence(ctx, command)
 	if err != nil {
 		decision, recordErr := s.runtime.root.flow.RecordInvestigationRecovery(ctx, c, "observe", owner+"_owner_evidence_unavailable", flow.TaskCompletionRecoveryReceipt{})
 		return decision, true, recordErr
@@ -346,7 +346,8 @@ func decodeInvestigationApplyProposal(item flow.InvestigationQuery) (investigati
 
 func (s *LocalAPIServer) investigationContinuationScope(ctx context.Context, c flow.InvestigationCommand, item flow.InvestigationQuery) (studio.ProcessDelegationScope, flow.InvestigationDecision, bool, error) {
 	var prior flow.InvestigationDecision
-	scope, err := s.development.taskProcessScope(ctx, item.Source.Goal, item.Source.Task)
+	development := s.projectDevelopment(c.Project)
+	scope, err := development.taskProcessScope(ctx, item.Source.Goal, item.Source.Task)
 	if err != nil {
 		return scope, prior, false, err
 	}
@@ -354,7 +355,7 @@ func (s *LocalAPIServer) investigationContinuationScope(ctx context.Context, c f
 		decision, rejectErr := s.runtime.root.flow.RejectInvestigation(ctx, c, "Current Task intent no longer matches the investigation source")
 		return scope, decision, true, rejectErr
 	}
-	if _, err = s.runtime.agents.store.ValidateTaskDelegation(ctx, string(c.Project), s.development.config.API.AuthorityRevision, scope); err != nil {
+	if _, err = s.runtime.agents.store.ValidateTaskDelegation(ctx, string(c.Project), development.config.API.AuthorityRevision, scope); err != nil {
 		decision, rejectErr := s.rejectInvestigationAuthority(ctx, c, err)
 		return scope, decision, true, rejectErr
 	}

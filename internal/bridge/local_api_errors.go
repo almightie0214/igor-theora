@@ -28,6 +28,8 @@ func localAPIError(w http.ResponseWriter, err error, query bool) {
 
 func localErrorCode(err error) (int, string) {
 	switch {
+	case errors.Is(err, errProjectFolder):
+		return 409, "project_folder_unavailable"
 	case errors.Is(err, errLocalJSON):
 		return 400, "invalid_command_json"
 	case errors.Is(err, errRunLogScopeChanged):

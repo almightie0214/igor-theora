@@ -13,6 +13,7 @@ import { mountRotationSettings } from './rotation-settings.js';
 import { mountGoalAuthoring } from './goal-authoring.js';
 import { mountDevelopmentSession } from './development-session.js';
 import { mountScope } from './scope.js';
+import { mountProjectConnections } from './project-connections.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
 // collapsed Goal identities survive owner snapshot replacement and navigation.
@@ -21,7 +22,7 @@ export function mountTasks(shell) {
   root.className = 'task-browser';
   root.innerHTML = `
 
-    <details class="connection-panel"><summary>프로젝트 연결</summary><form data-connect class="task-form" aria-label="로컬 API 연결">
+    <details class="connection-panel" hidden><summary>고급 서버 연결</summary><form data-connect class="task-form" aria-label="로컬 API 연결">
       <p>로컬 서버에서 받은 프로젝트와 세션 정보를 입력하세요.</p>
       <label for="task-project">프로젝트</label><input id="task-project" required autocomplete="off">
       <label for="task-bearer">연결 인증키</label><input id="task-bearer" type="password" required autocomplete="off" spellcheck="false">
@@ -187,6 +188,7 @@ export function mountTasks(shell) {
       renderOverview(); graph.replace(snapshot); renderList();
     }
   }
+  let connectionBearer = '';
   async function connect(project, bearer) {
     if (model && model.project !== project) {
       savePosition();
@@ -196,6 +198,8 @@ export function mountTasks(shell) {
       return;
     }
     api = createAPI(bearer);
+    connectionBearer = bearer;
+    projects.setAPI(api);
     if (!model) {
       recovery = recoveryStore('workspace', project);
       try { const saved = recovery.read(); if (saved) { find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; graphGoal = saved.graphGoal || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
@@ -243,5 +247,12 @@ export function mountTasks(shell) {
     if (!root.isConnected) { clearInterval(polling); return; }
     if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void Promise.all([model.refresh(true), scope.refresh(true)]);
   }, 3000);
-  return { connectLocal: project => connect(project, '') };
+  const projects = mountProjectConnections(shell.slot('project-connections'), shell, async record => {
+    if (model && model.project !== record.Project) {
+      savePosition(); locationStore.write({project:record.Project}); location.reload(); return;
+    }
+    await connect(record.Project, connectionBearer); shell.setProject(record.Name);
+  });
+  projects.setAPI(createAPI(''));
+  return { connectLocal: project => projects.bootstrap(project, locationStore.read()?.project) };
 }
