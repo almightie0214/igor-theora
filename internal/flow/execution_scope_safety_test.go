@@ -11,17 +11,17 @@ func otherScopeGoal() DecisionSnapshot {
 	s.Bundle.ID, s.Bundle.Key, s.Bundle.Graph.ID = "other-goal", "other-goal", "other-graph"
 	s.Bundle.Tasks = s.Bundle.Tasks[:1]
 	task := &s.Bundle.Tasks[0]
-	task.ID, task.Key, task.Graph.Revision.ID = "other-task", "other-task", "other-task-graph"
-	task.Graph.Nodes[0].ID, task.Graph.Nodes[0].Key = "other-node", "other-node"
-	task.Graph.CompletionNodes = []NodeID{"other-node"}
+	task.ID, task.Key, task.Workflow.WorkflowRun = "other-task", "other-task", "other-task-graph"
+	task.Workflow.Units[0].ID, task.Workflow.Units[0].Key = "other-node", "other-node"
+	task.Workflow.Required = []WorkID{"other-node"}
 	s.Bundle.Edges = nil
-	s.Nodes = map[NodeID]NodeSnapshot{"other-node": {State: NodePending}}
+	s.Units = map[WorkID]WorkSnapshot{"other-node": {State: WorkPending}}
 	return s
 }
 
 func TestExecutionScopeProjectAndMultipleGoals(t *testing.T) {
 	s, other := scopeFixture(), otherScopeGoal()
-	s.Nodes["a"] = succeeded()
+	s.Units["a"] = succeeded()
 	project, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s, other}, ExecutionScopeSelection{Mode: ScopeProject})
 	if err != nil {
 		t.Fatal(err)
@@ -61,12 +61,12 @@ func TestExecutionScopeRejectsInvalidInventory(t *testing.T) {
 		{"unsupported_edge", func(s, o *DecisionSnapshot) { s.Bundle.Edges[0].Kind = OrdersAfter }},
 		{"duplicate_goal", func(s, o *DecisionSnapshot) { o.Bundle.ID = s.Bundle.ID }},
 		{"duplicate_task", func(s, o *DecisionSnapshot) { o.Bundle.Tasks[0].ID = "a" }},
-		{"missing_projection", func(s, o *DecisionSnapshot) { delete(s.Nodes, "a") }},
-		{"historical_projection", func(s, o *DecisionSnapshot) { s.Nodes["old-node"] = succeeded() }},
-		{"unaccepted_success", func(s, o *DecisionSnapshot) { s.Nodes["a"] = NodeSnapshot{State: NodeSucceeded, Outcome: "ok"} }},
-		{"running_without_identity", func(s, o *DecisionSnapshot) { s.Nodes["a"] = NodeSnapshot{State: NodeRunning} }},
-		{"success_with_active_run", func(s, o *DecisionSnapshot) { n := succeeded(); n.ActiveRun = "unsettled"; s.Nodes["a"] = n }},
-		{"stale_dependency", func(s, o *DecisionSnapshot) { s.Nodes["b"] = succeeded() }},
+		{"missing_projection", func(s, o *DecisionSnapshot) { delete(s.Units, "a") }},
+		{"historical_projection", func(s, o *DecisionSnapshot) { s.Units["old-node"] = succeeded() }},
+		{"unaccepted_success", func(s, o *DecisionSnapshot) { s.Units["a"] = WorkSnapshot{State: WorkSucceeded, Outcome: "ok"} }},
+		{"running_without_identity", func(s, o *DecisionSnapshot) { s.Units["a"] = WorkSnapshot{State: WorkRunning} }},
+		{"success_with_active_run", func(s, o *DecisionSnapshot) { n := succeeded(); n.ActiveRun = "unsettled"; s.Units["a"] = n }},
+		{"stale_dependency", func(s, o *DecisionSnapshot) { s.Units["b"] = succeeded() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, other := scopeFixture(), otherScopeGoal()
@@ -106,10 +106,10 @@ func TestExecutionScopeSelectionValidation(t *testing.T) {
 
 func TestExecutionScopeReusesOwnedArtifactEvidence(t *testing.T) {
 	s := scopeFixture()
-	s.Bundle.Tasks[0].Graph.Nodes[0].Outputs = []Port{{Name: "out", Type: "text"}}
+	s.Bundle.Tasks[0].Workflow.Units[0].Outputs = []Port{{Name: "out", Type: "text"}}
 	n := succeeded()
 	n.Outputs = map[string]ArtifactBinding{"out": {ID: "artifact", Project: s.Bundle.Project, ProducerRun: n.AcceptedRun, Type: "text"}}
-	s.Nodes["a"] = n
+	s.Units["a"] = n
 	before, _ := json.Marshal(s)
 	d, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, scopeUntil(s, "d"))
 	if err != nil {
@@ -119,11 +119,11 @@ func TestExecutionScopeReusesOwnedArtifactEvidence(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("snapshot mutated")
 	}
-	if d.Reused[0].Graph != s.Bundle.Tasks[0].Graph.Revision || d.Reused[0].Nodes["a"].Outputs["out"] != n.Outputs["out"] {
+	if d.Reused[0].WorkflowRun != s.Bundle.Tasks[0].Workflow.WorkflowRun || d.Reused[0].Units["a"].Outputs["out"] != n.Outputs["out"] {
 		t.Fatal(d.Reused)
 	}
-	delete(d.Reused[0].Nodes["a"].Outputs, "out")
-	if len(s.Nodes["a"].Outputs) != 1 {
+	delete(d.Reused[0].Units["a"].Outputs, "out")
+	if len(s.Units["a"].Outputs) != 1 {
 		t.Fatal("result aliases input")
 	}
 	for _, artifact := range []ArtifactBinding{
@@ -140,16 +140,16 @@ func TestExecutionScopeReusesOwnedArtifactEvidence(t *testing.T) {
 
 func TestExecutionScopeWaitsForTemplateCompletion(t *testing.T) {
 	s := decisionFixture("implement", "publish")
-	setDecisionEdges(&s, []Edge{{From: "implement", To: "publish", Kind: RequiresSuccess}}, "publish")
-	s.Nodes["implement"] = succeeded()
+	setDecisionEdges(&s, []WorkDependency{{From: "implement", To: "publish", Kind: RequiresSuccess}}, "publish")
+	s.Units["implement"] = succeeded()
 	selection := scopeUntil(s, s.Bundle.Tasks[0].ID)
 	d, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, selection)
 	if err != nil || len(d.Required) != 1 || len(d.Reused) != 0 {
 		t.Fatal(d, err)
 	}
-	s.Nodes["publish"] = succeeded()
+	s.Units["publish"] = succeeded()
 	d, err = DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, selection)
-	if err != nil || len(d.Required) != 0 || len(d.Reused) != 1 || len(d.Reused[0].Nodes) != 2 {
+	if err != nil || len(d.Required) != 0 || len(d.Reused) != 1 || len(d.Reused[0].Units) != 2 {
 		t.Fatal(d, err)
 	}
 }
@@ -158,8 +158,8 @@ func TestExecutionScopeHistoryIsNotCurrentCompletion(t *testing.T) {
 	s := scopeFixture()
 	// Current projection was reset by the owner after revision/input changed.
 	// A previous accepted Run still being in history must not complete this Task.
-	s.Nodes["a"] = NodeSnapshot{State: NodePending, HasHistory: true}
-	s.Bundle.Tasks[0].Graph.Revision.Revision++
+	s.Units["a"] = WorkSnapshot{State: WorkPending, HasHistory: true}
+	s.Bundle.Tasks[0].Workflow.WorkflowRun += "-replacement"
 	d, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, scopeUntil(s, "d"))
 	if err != nil || len(d.Reused) != 0 || len(d.Required) != 3 {
 		t.Fatal(d, err)

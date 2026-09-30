@@ -29,9 +29,7 @@ func TestIntegrationConflictRollback(t *testing.T) {
 			if _, err = r.SettleDevelopment(context.Background(), c, DevelopmentExpansionApplication{Plan: p}); err == nil {
 				t.Fatal("partial commit accepted")
 			}
-			if !reflect.DeepEqual(before, developmentCounts(t, r)) {
-				t.Fatal("partial settlement")
-			}
+			assertDevelopmentObservationDelta(t, r, c, before)
 			out, err := r.QueryIntegrationConflicts(context.Background(), "p", false)
 			if err != nil || len(out) != 0 {
 				t.Fatal(out, err)

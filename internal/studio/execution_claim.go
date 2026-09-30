@@ -14,14 +14,14 @@ type CallExecutionClaim struct {
 	ClaimToken string
 }
 
-func originExecutionClaim(n *NodeRunRequest) CallExecutionClaim {
+func originExecutionClaim(n *WorkExecutionRequest) CallExecutionClaim {
 	return CallExecutionClaim{n.Project, n.RunID, n.Epoch, n.ClaimToken}
 }
 func bindingExecutionClaim(b CallBinding) CallExecutionClaim {
 	return CallExecutionClaim{b.Project, b.RunID, b.Epoch, b.ClaimToken}
 }
 func (e *AgentExecutor) bindExecutionClaim(ctx context.Context, c *LoopCommand, m RunManifest) error {
-	original := originExecutionClaim(m.Admission.Origin.NodeRun)
+	original := originExecutionClaim(m.Admission.Origin.WorkExecution)
 	if c.Claim == nil {
 		c.Claim = &original
 	}

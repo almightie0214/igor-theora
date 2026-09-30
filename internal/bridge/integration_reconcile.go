@@ -22,7 +22,7 @@ func ReconcileIntegrationIntent(ctx context.Context, i flow.IntegrationIntent, t
 	b := candidate.Binding
 	intent := studio.IntegrationRefIntent{
 		Identity: i.Identity, Reservation: i.Reservation,
-		Origin:                  studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
+		Origin:                  studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
 		IntegrationGitTargetKey: candidate.IntegrationGitTargetKey, IntegrationBranchRef: candidate.IntegrationBranchRef, Head: b.Head, Commit: b.Commit, Tree: b.Tree,
 	}
 	return studio.ReconcileIntegration(ctx, studio.ReconcileIntegrationCommand{IntegrationGitTarget: target, Intent: intent})

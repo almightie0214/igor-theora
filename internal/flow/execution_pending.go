@@ -14,11 +14,11 @@ func (r Root) PendingExecutionRequests(ctx context.Context, project ProjectKey) 
 		return nil, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r
+		rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_execution_records r
  JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id AND c.epoch=r.epoch AND c.claim_token=r.claim_token
  JOIN flow_events e ON e.project=r.project AND e.run_id=r.id
  WHERE r.project=? AND r.state='running' AND c.state IN ('active','quarantined')
- AND json_extract(e.evidence,'$.Request.RunID')=r.id ORDER BY r.ordinal,r.id,e.sequence DESC`, project)
+ AND json_extract(e.evidence,'$.Request.RunID')=r.id ORDER BY execution_sequence,r.id,e.sequence DESC`, project)
 		if err != nil {
 			return err
 		}

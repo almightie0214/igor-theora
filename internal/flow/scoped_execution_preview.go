@@ -38,8 +38,13 @@ func buildExecutionStartPreview(ctx context.Context, tx *sql.Tx, request Executi
 	preview.Disposition = executionStartDisposition(request.Target, len(index), membership, preview.Blockers)
 	if _, current, err := currentExecutionScope(ctx, tx, request.Target.Project); err != nil {
 		return ExecutionStartPreview{}, err
-	} else if current && preview.Disposition != StartEmpty && preview.Disposition != StartCompleted {
+	} else if !current && preview.Disposition == StartAlreadyRunning {
+		preview.Disposition = StartAccepted
+	} else if current && !startHasInterruptedWork(index, membership.members) && preview.Disposition != StartEmpty && preview.Disposition != StartCompleted {
 		preview.Disposition = StartAlreadyRunning
+	}
+	if preview.Disposition == StartAlreadyRunning && startHasInterruptedWork(index, membership.members) {
+		preview.Disposition = StartAccepted
 	}
 	preview.Digest = commandDigest("execution_start_preview", preview)
 	return preview, nil
@@ -171,4 +176,19 @@ func startTaskMembership(request ExecutionStartPreviewRequest, index map[ScopeTa
 	}
 	result.members = sortedScopeRefs(set)
 	return result
+}
+
+// An active sibling does not absorb an explicit Start of stopped work in the
+// same Task. The command still revalidates all owner effects and exact sources.
+func startHasInterruptedWork(index map[ScopeTaskRef]scopeTask, members []ScopeTaskRef) bool {
+	for _, ref := range members {
+		t := index[ref]
+		for _, u := range t.task.Workflow.Units {
+			v := t.nodes[u.ID]
+			if v.HasHistory && (v.State == WorkParked || v.State == WorkFailed) {
+				return true
+			}
+		}
+	}
+	return false
 }

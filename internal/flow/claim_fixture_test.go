@@ -47,3 +47,7 @@ func activateScopeFixture(t *testing.T, r Root, receipt ExecutionScopeReceipt) E
 func claimFixtureCaller(project ProjectKey) ExecutionControlCaller {
 	return ExecutionControlCaller{Project: project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}
 }
+
+func sameWorkflowSpecification(a, b WorkflowSpecification) bool {
+	return string(canonicalJSON(a)) == string(canonicalJSON(b))
+}

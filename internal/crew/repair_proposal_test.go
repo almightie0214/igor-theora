@@ -7,7 +7,7 @@ import (
 )
 
 func repairProposalFixture() RepairProposal {
-	return RepairProposal{Contract: OutputRepairProposal, Summary: "conflict", SourceNotification: "notification-1", ExpectedRevision: 7, Target: "target-1", Head: "H", Implementation: "C", MergeBases: []string{"base"}, EvidenceReference: "conflict-object", EffectState: "ended", Action: RepairIsolatedFixer, Rationale: "local repair within scope"}
+	return RepairProposal{Contract: OutputRepairProposal, Summary: "conflict", SourceNotification: "notification-1", ExpectedWorkflowRun: "workflow", Target: "target-1", Head: "H", Implementation: "C", MergeBases: []string{"base"}, EvidenceReference: "conflict-object", EffectState: "ended", Action: RepairIsolatedFixer, Rationale: "local repair within scope"}
 }
 
 func TestRepairProposalContract(t *testing.T) {
@@ -31,7 +31,7 @@ func TestRepairProposalContract(t *testing.T) {
 func TestRepairProposalRejectsInvalidShape(t *testing.T) {
 	for name, change := range map[string]func(*RepairProposal){
 		"contract":       func(p *RepairProposal) { p.Contract = OutputReview },
-		"revision":       func(p *RepairProposal) { p.ExpectedRevision = 0 },
+		"workflow":       func(p *RepairProposal) { p.ExpectedWorkflowRun = "" },
 		"notification":   func(p *RepairProposal) { p.SourceNotification = "" },
 		"target":         func(p *RepairProposal) { p.Target = "" },
 		"head":           func(p *RepairProposal) { p.Head = "" },
@@ -65,9 +65,7 @@ func TestPrerequisiteInvestigationRequiresContinueWork(t *testing.T) {
 		Evidence:     []string{"specification"},
 		Prerequisite: &InvestigationPrerequisite{Reason: "missing", Work: "derive", Result: "value", Role: "implementer", Input: "specification", Output: "implementation"},
 	}
-	m.ExpectedRevision.ID = "graph"
-	m.ExpectedRevision.Revision = 2
-	m.ExpectedRevision.ContentDigest = [32]byte{1}
+	m.ExpectedWorkflowRun = "workflow"
 	for _, action := range []RepairAction{"observe", RepairUserDecision} {
 		p := RepairProposal{Contract: OutputRepairProposal, Summary: "insert prerequisite", Action: action, Investigation: m}
 		if err := ValidateRepairProposal(p); err == nil {

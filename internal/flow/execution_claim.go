@@ -33,7 +33,7 @@ func (s *store) validateExecutionClaim(ctx context.Context, tx *sql.Tx, c Execut
 	}
 	var state, token string
 	var epoch int64
-	err := tx.QueryRowContext(ctx, "SELECT state,epoch,claim_token FROM flow_runs WHERE project=? AND id=?", c.Project, c.RunID).Scan(&state, &epoch, &token)
+	err := tx.QueryRowContext(ctx, `SELECT r.state,c.epoch,c.claim_token FROM flow_execution_records r JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id AND c.state='active' JOIN flow_work_progress p ON p.project=r.project AND p.current_execution=r.id WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleRun
 	}
@@ -54,5 +54,5 @@ func (s *store) validateExecutionClaim(ctx context.Context, tx *sql.Tx, c Execut
 	if !ok || !s.runtime.policy.Now().Before(deadline) {
 		return ErrStaleRun
 	}
-	return nil
+	return validateSelectedWorkClaim(ctx, tx, c.Project, c.RunID)
 }

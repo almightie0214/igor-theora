@@ -52,9 +52,7 @@ func assertReviewRejected(t *testing.T, r Root, c SettleCommand) {
 	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrInvalidResult) {
 		t.Fatalf("accepted invalid review: %v", err)
 	}
-	if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
-		t.Fatalf("partial writes: %v -> %v", before, after)
-	}
+	assertDevelopmentObservationDelta(t, r, c, before)
 }
 
 func TestReviewPassCannotHideFindings(t *testing.T) {
@@ -107,21 +105,24 @@ func TestReviewUnicodeAliasCannotHideFindingsAtomically(t *testing.T) {
 	assertReviewRejected(t, r, c)
 	var state string
 	var unsealed bool
-	if err := r.store.db.QueryRow("SELECT state,result_id IS NULL FROM flow_runs WHERE id=?", c.RunID).Scan(&state, &unsealed); err != nil || state != "running" || !unsealed {
+	if err := r.store.db.QueryRow("SELECT state,result_id IS NULL FROM flow_execution_records WHERE id=?", c.RunID).Scan(&state, &unsealed); err != nil || state != "observed" || !unsealed {
 		t.Fatalf("rejected result changed Run: %s unsealed=%t %v", state, unsealed, err)
 	}
 }
 
 func TestReviewJSONRejectsAmbiguity(t *testing.T) {
-	r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
-	raw := string(c.Outputs[0].Payload)
-	for _, payload := range []string{
-		raw + `{}`, strings.Replace(raw, `"Verdict":`, `"verdict":"pass","Verdict":`, 1),
-		strings.Replace(raw, `"Verdict":`, `"Extra":1,"Verdict":`, 1),
-		strings.Replace(raw, `"Detail":`, `"Detail":"bad","Detail":`, 1),
-		"null", raw[:len(raw)-1], string([]byte{0xff}),
-	} {
-		c.Outputs[0].Payload = []byte(payload)
+	changes := []func(string) string{
+		func(raw string) string { return raw + `{}` },
+		func(raw string) string { return strings.Replace(raw, `"Verdict":`, `"verdict":"pass","Verdict":`, 1) },
+		func(raw string) string { return strings.Replace(raw, `"Verdict":`, `"Extra":1,"Verdict":`, 1) },
+		func(raw string) string { return strings.Replace(raw, `"Detail":`, `"Detail":"bad","Detail":`, 1) },
+		func(string) string { return "null" },
+		func(raw string) string { return raw[:len(raw)-1] },
+		func(string) string { return string([]byte{0xff}) },
+	}
+	for _, change := range changes {
+		r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
+		c.Outputs[0].Payload = []byte(change(string(c.Outputs[0].Payload)))
 		assertReviewRejected(t, r, c)
 	}
 }
@@ -154,7 +155,7 @@ func TestReviewSealedVerdictSurvivesReopen(t *testing.T) {
 	}
 	var stored SettleCommand
 	var data []byte
-	if err := r.store.db.QueryRow("SELECT result FROM flow_runs WHERE id=?", c.RunID).Scan(&data); err != nil {
+	if err := r.store.db.QueryRow("SELECT result FROM flow_execution_records WHERE id=?", c.RunID).Scan(&data); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(data, &stored); err != nil || stored.Outcome != "pass" {
@@ -171,10 +172,5 @@ func TestReviewRejectsMalformedVerdictAtomically(t *testing.T) {
 	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrInvalidResult) {
 		t.Fatalf("malformed verdict accepted: %v", err)
 	}
-	after := developmentCounts(t, r)
-	for table, count := range before {
-		if after[table] != count {
-			t.Fatalf("partial write to %d: %d -> %d", table, count, after[table])
-		}
-	}
+	assertDevelopmentObservationDelta(t, r, c, before)
 }

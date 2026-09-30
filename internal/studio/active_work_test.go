@@ -259,7 +259,7 @@ func TestActiveWorkProjectionValidatesAndPreservesRequiredSources(t *testing.T) 
 	crew["Tools"] = []string{"source.read"}
 	rawCrew, _ := json.Marshal(crew)
 	command.Crew, _ = CaptureCrewMaterial(rawCrew, sha256.Sum256(rawCrew))
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}

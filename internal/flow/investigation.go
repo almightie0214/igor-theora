@@ -18,7 +18,7 @@ type InvestigationSource struct {
 	Project                            ProjectKey
 	Goal                               GoalID
 	Task                               TaskID
-	Node                               NodeID
+	WorkUnit                           WorkID
 	Run                                string
 	ResultDigest                       [32]byte
 	Intent                             [32]byte
@@ -39,7 +39,7 @@ func persistConflictInvestigationSource(ctx context.Context, tx *sql.Tx, q Execu
 	task := lineageTask(snapshot.Bundle, q.Task)
 	n := InvestigationSource{
 		Incident: conflict.Identity, Project: q.Project, Goal: q.Goal, Task: q.Task,
-		Node: q.Node, Run: q.RunID, ResultDigest: digest, Intent: TaskIntentDigest(snapshot.Bundle, task),
+		WorkUnit: q.WorkUnit, Run: q.RunID, ResultDigest: digest, Intent: TaskIntentDigest(snapshot.Bundle, task),
 		Conflict: conflict, Reason: "integration_conflict", RemainingWork: c.RemainingWork,
 		EffectState: c.EffectState, CheckpointDigest: sha256.Sum256(c.Checkpoint),
 	}
@@ -49,7 +49,7 @@ func persistConflictInvestigationSource(ctx context.Context, tx *sql.Tx, q Execu
 	if _, err = settleConflictReservation(ctx, tx, *conflict); err != nil {
 		return err
 	}
-	return persistConflictReceipt(ctx, tx, IntegrationConflictReceipt{Identity: conflict.Identity, Revision: conflict.Revision, Incident: conflict.Identity})
+	return persistConflictReceipt(ctx, tx, IntegrationConflictReceipt{Identity: conflict.Identity, WorkflowRun: conflict.WorkflowRun, Incident: conflict.Identity})
 }
 
 type InvestigationMaterial struct {
@@ -64,10 +64,10 @@ type InvestigationRequest struct {
 }
 
 type InvestigationReceipt struct {
-	Source     string
-	Node       NodeID
-	Generation uint64
-	Revision   GraphRevision
+	Source      string
+	WorkUnit    WorkID
+	Generation  uint64
+	WorkflowRun string
 }
 
 type InvestigationQuery struct {
@@ -78,7 +78,7 @@ type InvestigationQuery struct {
 	Wait                 *InvestigationWait
 	Source               InvestigationSource
 	Analysis             *InvestigationReceipt
-	State                NodeState
+	State                WorkState
 	Run                  string
 	Proposal             *ClaimArtifact
 	Decision             *InvestigationDecision
@@ -118,21 +118,21 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	}
 	// Recovery's own obstruction stays attached to its existing source. The
 	// domain consumers remain the only owners of prerequisite/conflict sources.
-	node := lineageNode(lineageTask(snapshot.Bundle, q.Task).Graph, q.Node)
+	node := lineageNode(lineageTask(snapshot.Bundle, q.Task).Workflow, q.WorkUnit)
 	if c.Reason == "executor_preflight_failed" {
-		if binding, ok := developmentBinding(lineageTask(snapshot.Bundle, q.Task).Graph, q.Node); ok && binding.Stage == DevelopmentGate {
+		if binding, ok := developmentBinding(lineageTask(snapshot.Bundle, q.Task).Workflow, q.WorkUnit); ok && binding.Stage == DevelopmentGate {
 			return nil // Gate has its exact no-start continuation owner.
 		}
 	}
 	if node.Investigation != nil {
 		return persistInvestigationWait(ctx, tx, q, *node.Investigation)
 	}
-	parent, eligible := investigationSourceParent(lineageTask(snapshot.Bundle, q.Task).Graph, q.Node)
+	parent, eligible := investigationSourceParent(lineageTask(snapshot.Bundle, q.Task).Workflow, q.WorkUnit)
 	if !eligible {
 		return nil
 	}
 	b := snapshot.Bundle
-	n := InvestigationSource{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, Run: q.RunID, Intent: TaskIntentDigest(b, lineageTask(b, q.Task)), Stop: c.Stop, Reason: c.Reason, RemainingWork: c.RemainingWork, EffectState: c.EffectState, CheckpointDigest: sha256.Sum256(c.Checkpoint)}
+	n := InvestigationSource{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, Run: q.RunID, Intent: TaskIntentDigest(b, lineageTask(b, q.Task)), Stop: c.Stop, Reason: c.Reason, RemainingWork: c.RemainingWork, EffectState: c.EffectState, CheckpointDigest: sha256.Sum256(c.Checkpoint)}
 	n.Incident, n.ParentRun = q.RunID, parent
 	if parent != "" {
 		if err = inheritInvestigationIncident(ctx, tx, &n, parent); err != nil {
@@ -233,12 +233,12 @@ func investigationOwnerObservation(evidence []InvestigationOwnerEvidence) [32]by
 func readInvestigationOutcome(ctx context.Context, tx *sql.Tx, out *InvestigationQuery) error {
 	project := out.Source.Project
 	var err error
-	err = tx.QueryRowContext(ctx, `SELECT n.state,COALESCE(n.accepted_run_id,'') FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE t.project=? AND t.id=? AND n.id=?`, project, out.Source.Task, out.Analysis.Node).Scan(&out.State, &out.Run)
+	err = tx.QueryRowContext(ctx, `SELECT n.state,COALESCE(n.accepted_run_id,'') FROM flow_work_records n JOIN flow_tasks t ON t.project=n.project AND t.workflow_id=n.workflow_id  WHERE t.project=? AND t.id=? AND n.id=?`, project, out.Source.Task, out.Analysis.WorkUnit).Scan(&out.State, &out.Run)
 	if err != nil {
 		return err
 	}
-	if out.State != NodeSucceeded {
-		if out.State == NodeParked || out.State == NodeFailed {
+	if out.State != WorkSucceeded {
+		if out.State == WorkParked || out.State == WorkFailed {
 			return readInvestigationWait(ctx, tx, out)
 		}
 		return nil
@@ -269,7 +269,7 @@ func (r Root) queryInvestigations(ctx context.Context, project ProjectKey, notif
 		return nil, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		graphs := make(map[string]ExecutionGraph)
+		graphs := make(map[string]WorkflowSpecification)
 		query := `SELECT source FROM flow_investigations WHERE project=?`
 		if notifications {
 			query += ` AND (decision IS NULL OR json_extract(decision,'$.Action') IN ('observe','revise_plan'))`
@@ -304,7 +304,7 @@ func (r Root) queryInvestigations(ctx context.Context, project ProjectKey, notif
 				if loadErr != nil {
 					return loadErr
 				}
-				graph = lineageTask(snapshot.Bundle, item.Source.Task).Graph
+				graph = lineageTask(snapshot.Bundle, item.Source.Task).Workflow
 				graphs[key] = graph
 			}
 			currentErr := investigationSourceCurrent(ctx, tx, item.Source, graph)
@@ -328,8 +328,8 @@ func cloneInvestigation(m *InvestigationMaterial) *InvestigationMaterial {
 	return &out
 }
 
-func investigationSourceParent(g ExecutionGraph, id NodeID) (string, bool) {
-	for _, node := range g.Nodes {
+func investigationSourceParent(g WorkflowSpecification, id WorkID) (string, bool) {
+	for _, node := range g.Units {
 		if node.ID != id {
 			continue
 		}

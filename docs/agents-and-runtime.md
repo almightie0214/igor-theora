@@ -1,7 +1,5 @@
 # Agent와 Studio Runtime
 
-> 상태: 초기 architecture authority
-
 응답 처리·중단·효과/계량/현재 실행권의 공통 의미와 전환은
 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다. #344의 Tool 처리·정의,
 #345의 Role 제출 교정·공통 중단과 #346–347의 retry/fence는 현재 Studio/Flow 경로에 연결한다. 실행 briefing은
@@ -35,7 +33,7 @@ Crew가 소유하지 않는 것:
 Room transcript
 provider HTTP request
 model continuation
-NodeRun lifecycle
+Flow 업무 lifecycle
 Graph routing
 workspace와 Git operation
 ```
@@ -76,7 +74,7 @@ Skill Author
 현재 Conductor의 conflict·같은 Task prerequisite·일반 업무 중단 조사 계약은 [역할 원문](../roles/maestro-conductor/agent.md)을
 따른다. 일반 조사는 Flow의 현재 실행 범위와 같은 scheduler를 사용하며, 입력 원문 조회는 Crew가 허용한 `source.read`로 한정한다.
 
-독립 Reviewer는 Flow가 정식 Review Node에 배정하는 Agent이며 Implementer의 sub-agent가 아니다. 회사의 증원 승인·Coordinator 판단·재위임은 [B7 이후 위임 확장](agent-staffing-and-delegation.md)으로 분리한다. 해당 기능 없이도 bootstrap의 독립 review와 병렬 Task 실행은 제공한다.
+독립 Reviewer는 Flow가 정식 Review 업무에 배정하는 Agent이며 Implementer의 sub-agent가 아니다. 회사의 증원 승인·Coordinator 판단·재위임은 [B7 이후 위임 확장](agent-staffing-and-delegation.md)으로 분리한다. 해당 기능 없이도 bootstrap의 독립 review와 병렬 Task 실행은 제공한다.
 
 ## 역할별 `agent.md`
 
@@ -152,7 +150,7 @@ Studio admission은 exact Agent·Role·Skill·권한·모델 설정의 Crew snap
 
 ## Tool Authority
 
-Tool 권한의 정본은 Session이나 Node가 아니라 Agent다.
+Tool 권한의 정본은 Session이나 업무 단계가 아니라 Agent다.
 
 ```text
 공통 Agent 권한
@@ -173,7 +171,7 @@ Tool 권한의 정본은 Session이나 Node가 아니라 Agent다.
 = Effective Tool Set
 ```
 
-Execution origin scope는 NodeRun 실행에서는 Node execution scope, Room 요청 실행에서는 승인된 Room request scope다. Session, Room, Node와 Skill은 권한을 좁힐 수는 있지만 확대할 수 없다.
+Execution origin scope는 업무 실행에서는 Flow가 고정한 업무 scope, Room 요청에서는 승인된 request scope다. Session·Room·업무·Skill은 권한을 좁힐 수 있지만 확대하지 못한다.
 
 업무 한정 grant는 [Crew runtime의 임시 Tool 계약](crew-runtime.md#업무-한정-임시-tool)에 따른다.
 Crew가 현재 Role·명시적 deny·최초 사용자/host 상한을 검사하며 Maestro 판단을 거치지 않는다.
@@ -184,7 +182,7 @@ Studio는 추가 Tool admission을 append-only로 보존하고 다음 모델 호
 
 | Agent Role | 주요 Tool |
 | --- | --- |
-| Implementer | workspace read/write, diff, process run, node result submit |
+| Implementer | workspace read/write, diff, process run, work result submit |
 | Reviewer | workspace read/diff, `context.search`, historical `source.read`, review submit |
 | Fixer | workspace read/write, process run, revised Artifact submit |
 | Challenger | Room read, question/challenge submit |
@@ -195,7 +193,7 @@ Studio는 추가 Tool admission을 append-only로 보존하고 다음 모델 호
 현재 같은 Task prerequisite 설계도 승인된 입력의 제안이며 Graph write 권한이 아니다.
 일반 Task supersede/Graph redesign도 Agent Tool로 자가 승인하지 않는다.
 
-Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Prepare/Publish Integration Node를 결정하고 Studio의 internal Git executor를 호출한다. Maestro는 conflict 복구를 지휘하며 target ref를 직접 수정하거나 Reviewer pass를 발급하지 않는다.
+Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Prepare/Publish Integration 업무를 결정하고 Studio의 internal Git executor를 호출한다. Maestro는 conflict 복구를 지휘하며 target ref를 직접 수정하거나 Reviewer pass를 발급하지 않는다.
 
 Studio의 Git executor는 stdout만 상태·OID·경로·object payload로 해석한다. 성공한 명령의 stderr 경고도 `studio_git_diagnostic` 로그로 보존하며, 실패는 원래 exit error와 stdout/stderr 진단을 함께 반환한다. Bridge process에서는 같은 spawn identity를 가진 JSON 로그에 기록한다. 사용자 Git 설정의 경고를 숨기거나 경고를 dirty 상태로 취급하지 않는다.
 
@@ -251,7 +249,7 @@ Project Skill
 ```text
 Agent 기본 Skill
 + Role Skill
-+ Node required Skill
++ 업무 required Skill
 + 기계적 Skill routing
 = 현재 작업의 Skill 후보
 ```
@@ -285,7 +283,7 @@ Studio가 소유하지 않는 것:
 
 ```text
 Agent의 Role과 최대 Tool Authority
-Node 성공·실패와 다음 Edge
+업무 결과 수락·required 완료 조건과 다음 업무
 Goal·Task Graph
 exceptional Graph redesign authority
 ```
@@ -465,41 +463,37 @@ B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 can
 
 병렬 Task마다 별도 implementation workspace와 실행 lineage를 유지한다. Flow가 선택한 하나의 integration candidate에 대해 Prepare/Gate/Review/Publish를 진행하는 동안 다른 Task의 model/Tool 실행은 dependency·workspace·target ref·미정산 효과가 충돌하지 않으면 계속할 수 있다.
 
-## Fix 경로
+## Fix와 Session 경로
 
-리뷰 지적 검증·수정은 현재 implementation 작성자의 업무 연속이다. Flow가 검토 근거를 인증해 자동 배정하며 지적별 처리와 근거는 다음 독립 Reviewer에게 전달한다. 모든 지적 종류는
-원 작성자의 exact Agent·Role·Skill·Lane·workspace로 연결한다. Reviewer는 별도 직원의
-독립 업무이며 구현자의 private session을 넘겨받거나 직접 수정하지 않는다.
+일반 review 지적 수정은 선택된 구현 Session·workspace·누적 회계의 연속이다. Flow는 원 작성자·
+고정 입력·인증된 findings/fix_assignment를 확인해 현재 적격 Agent·Role을 배정한다. Isolated Fixer가
+원 작성자이면 그 Role/output을 유지한다. Reviewer는 같은 Task 구현 참여자와 분리되며 원 작성자의
+private Lane을 상속하거나 직접 수정하지 않는다.
 
-Studio WorkSession은 Flow가 봉인한 이전 Run·continuation/replacement 및 implementation
-lineage를 조회하고 자신의 terminal/effect 근거를 검증한다. WorkSessionWorkspace가 실제
-allocation receipt와 Git 등록을 다시 확인한다. Bridge는 이 owner 결과를 연결한다.
-일반·구현 업무의 `PlanWorkWorkspace`는 신규 경로보다 기존 admission을 먼저 선택하고
-원 ExecutionScope·Session 및 worktree receipt를 반환한다. Flow는 계획의 WritePaths를
-예약한다. 구현 재개는 새 설정의 부모 디렉터리를 함께 예약하지 않고 원 scratch와
-receipt·commit 기록을 포함한 allocator slot을 예약한다. same-Run의 현재 claim
-epoch/token은 원 admission이나 allocation origin에 덮어쓰지 않는다.
-`ValidateWorkWorkspace`는 사용 직전 저장 admission·receipt·Git 등록을 다시 열고
-현재 Flow 자원 lease를 검사한다. 새 구현 업무의 `OpenImplementationWorkspace`는
-현재 main target의 exact commit을 확인해 기존 allocator로 작업 worktree를 만들고,
-기존 업무는 원 worktree를 유지한다. 명시 predecessor의 누락·손상·미정산은
-새 workspace나 직원으로 우회하지 않는다. admission되지 않은 replacement만 건너뛴다.
-같은 검토 업무의 재시도는 같은 Reviewer Lane과 exact packet을 사용한다. 새로운 candidate나
-변경된 수용 조건에 이전 검토 문맥·pass를 재사용하지 않는다.
+Flow 선택은 WorkflowRun·purpose·ContextKey별 exact Session과 revision을 사용한다.
+`ContextSourceRun`, `WorkspaceSourceRun`, `AccountingSourceRun`은 별도 원 참조다.
+Studio는 원 manifest·ledger·allocation·Git 등록·writer/effect·누적 budget을 각각 검증한다.
+Bridge는 owner 결과를 연결하며 현재 claim을 원 admission에 덮어쓰지 않는다.
+원 admission이 확인된 뒤 Flow `BindWorkContext`가 일반 재사용을 연결하고 새 관점은 별도 선택 CAS를 사용한다.
 
-Flow AssignWorkAgent는 Graph/Node 업무의 Agent·Role과 source Run을 영속 기록한다.
-같은 업무의 재시도·재접속에서 현재 설정의 다른 Agent로 교체하지 않는다. 독립 Reviewer는
-같은 Task 구현에 참여한 Agent와 분리한다. 새 table은 기존 DB에도 멱등 생성하며 기존
-실행·미정산 자료를 변환하거나 과거 배정을 만들어 채우지 않는다.
+현재 설정의 신규 부모 경로보다 원 workspace·scratch·allocator receipt slot을 먼저 보호한다.
+사용 직전 저장 admission·receipt·Git 등록과 Flow resource lease를 다시 열며, 누락·손상·unknown을
+새 workspace나 직원으로 우회하지 않는다. 모델 writer와 비모델 finalizer 사이에는 보호 공백이 없어야 한다.
+Dirty/staged/untracked 보존은 업무 완료나 rollback 허가가 아니다.
 
-배정 초과·반복 지적만으로 새 세션을 만들지 않는다. Studio가 정산한 감독 복구 근거와
-Flow의 검증된 recovery continuation이 함께 있을 때만 새 Lane을 만들고 같은 Agent·Role·
-Skill·코드·workspace·checkpoint·누적 사용량·교정 계획을 보존한다. unknown effect는 거부한다.
-Maestro conflict에서 승인한 독립 Fixer의 별도 문맥 경계는 유지한다.
+같은 후보의 review retry는 같은 review Session과 exact packet을 유지한다. Candidate·head·
+수용 조건이 바뀌면 source-linked 후속 업무와 새 Prepare/Gate/Review가 필요하며 이전 pass를 사용하지 않는다.
+새 구현 관점은 같은 Run/purpose의 새 Session을 준비하고 선택 CAS로 적용한다. 원 코드·완료 근거·
+누적 회계·unknown effect는 유지하고 원 transcript 전체를 자동 주입하지 않는다.
+Session·Lane·AgentRun 교체는 각각 다른 사실이다.
+
+세부 배정·Session 준비/선택·crash/replay·private Git 보존 ref 조건은
+[업무 배정과 Session](work-session.md)을 따른다. 결정적 업무는 native operation으로 실행하고
+placeholder Session·AgentRun을 만들지 않는다.
 
 ## Run Manifest
 
-Run Manifest는 Studio가 기록하는 실제 Agent 실행의 evidence bundle이다. Flow는 NodeRun에 manifest reference를 연결하며 Studio의 실행 기록을 직접 수정하지 않는다. 실행 전 설정과 나중에 관찰한 사실을 하나의 mutable snapshot으로 섞지 않는다.
+Run Manifest는 Studio가 기록하는 실제 Agent 실행의 evidence bundle이다. Flow는 원 업무 execution에 manifest reference를 연결하며 Studio의 실행 기록을 직접 수정하지 않는다. 실행 전 설정과 나중에 관찰한 사실을 하나의 mutable snapshot으로 섞지 않는다.
 
 ### Admission snapshot
 
@@ -535,11 +529,11 @@ Progress Lease와 checkpoint references
 usage와 cache lineage
 ```
 
-허용된 route 변경이나 Skill의 지연 로드는 admission snapshot을 rewrite하지 않는다. Route 변경 기록은 새 계정의 호출권을 만들지 않으며 위 Studio 호출 admission을 다시 거친다. 권한·예산을 늘리는 변경은 별도의 승인 evidence와 새 admission 경계를 요구하며 과거 실행에 소급하지 않는다.
+허용된 route 변경이나 Skill의 지연 로드는 admission snapshot을 rewrite하지 않는다. Route 변경 기록은 새 계정의 호출권을 만들지 않으며 위 Studio 호출 admission을 다시 거친다. 권한 변경은 Crew의 현재 command, token allocation은 Flow의 allocation receipt를 요구한다. 제거한 실행 정책 승인·ceiling은 복원하지 않으며 새 admission 근거를 과거 실행에 소급하지 않는다.
 
 ### Terminal summary
 
-Studio가 해당 Agent 실행을 정산한 뒤 admission snapshot과 execution evidence를 참조하는 immutable summary를 만든다. Outcome, output submission digest/reference, 사용량, suspend reason과 resumability를 포함한다. 이후 Flow가 수락한 Artifact와 NodeRun outcome은 Flow의 settlement에 기록하고 manifest를 참조한다. 아직 수락되지 않은 output을 accepted Artifact로 표시하지 않는다.
+Studio가 해당 Agent 실행을 정산한 뒤 admission snapshot과 execution evidence를 참조하는 immutable summary를 만든다. Outcome, output submission digest/reference, 사용량, suspend reason과 resumability를 포함한다. 이후 Flow가 수락한 Artifact와 업무 outcome은 Flow의 settlement에 기록하고 manifest를 참조한다. 아직 수락되지 않은 output을 accepted Artifact로 표시하지 않는다.
 
 Resume가 새 Agent Run을 만들면 새 manifest에서 이전 checkpoint와 manifest를 참조한다. Run Manifest는 evidence이며 별도 lifecycle owner가 아니다. B3는 Crew 설정 snapshot을 제공하고, 실제 admission/evidence/summary 기록은 B4 Studio가 연결한다.
 
@@ -554,27 +548,35 @@ model reasoning continues
 Tool A result returns with original call identity
 ```
 
-pending Tool의 durable state, 중복 실행 방지와 result delivery는 Studio 책임이다. provider-native async는 Flow의 Node/Edge와 독립적인 내부 최적화다.
+pending Tool의 durable state, 중복 실행 방지와 result delivery는 Studio 책임이다. provider-native async는 Flow의 등록 업무·결과 조건과 독립적인 내부 최적화다.
 
 ## Agent Run과 실행 출처
 
-Agent Run은 Studio가 한 Agent에게 승인된 작업 요청을 수행시키는 전체 loop다. 여러 Model Invocation과 Agent Step을 포함하며 다음 두 실행 출처 중 정확히 하나에 연결된다.
+AgentRun은 Studio가 승인된 모델 업무를 수행하는 단일 loop다. 여러 Model Invocation·Agent Step을
+포함하고 typed `ExecutionOrigin`에 연결한다.
 
 ```text
-NodeRun 실행 요청 → Agent Run → Model Invocation / ToolCall
-Room 요청        → Agent Run → Model Invocation / ToolCall
+Flow WorkExecution 요청 → Studio AgentRun → Model Invocation / ToolCall
+승인된 Room 요청        → Studio AgentRun → Model Invocation / ToolCall
+결정적 Flow 업무        → Studio native operation / receipt
 ```
 
-- **NodeRun 출처:** Flow의 NodeRun ID/epoch/token, fixed input과 execution scope에 묶인다. Studio는 normalized evidence를 반환하며 Node lifecycle과 retry/resume 결정은 Flow가 소유한다.
-- **Room 요청 출처:** Studio가 보존한 Room request ID, trigger journal event와 승인된 request scope에 묶인다. Budget과 effect permission은 Project policy와 Crew authority 안에서 실행 전에 resolve한다. Bridge는 Studio의 Room command를 호출할 뿐 별도 Agent loop나 실행 writer를 만들지 않는다.
+현재 Flow admission은 `WorkExecutionRequest`와 `OriginWorkExecution`/
+`ExecutionOrigin.WorkExecution`을 사용한다. Project/Goal/Task/WorkflowRun/WorkUnit·원 execution·
+고정 입력·scope·Session 선택·source를 보존한다. 현재 epoch/token/lease는 Flow claim으로 인증하며
+manifest 저장이 실제 provider/Tool dispatch를 허가하지 않는다.
+Reviewer용 provider context projection은 private 구현 문맥을 제외해 별도로 구성한다.
+그 projection 때문에 원 native admission·Crew bytes·Lane·origin을 변경하지 않는다.
 
-동일 요청의 재전송으로 Agent 실행이나 Tool effect가 중복되지 않도록 origin/request identity를 durable하게 보존한다. Room 요청이라는 이유로 Tool 권한, effect reconciliation, context admission과 budget 집행을 우회하지 않는다. NodeRun 없는 실행의 결과·대기·suspend는 Studio의 Room 실행 기록으로 남고 Flow의 Task 상태를 합성하지 않는다.
+Room origin은 stable request ID·trigger journal event·승인 scope를 보존한다. 사용자-facing
+dispatch/publish 연결은 해당 Room 제품 범위에서 구현하며 별도 Tool loop나 fake Flow 업무를 만들지 않는다.
+Room 실행의 결과·park는 Studio 기록이고 Flow Task 상태를 합성하지 않는다.
 
-현재 #9 product-path evidence는 NodeRun Implementer→finalization/Prepare/Gate→Reviewer에서
-공통 Studio context engine의 반복 Paging과 exact handoff/source 읽기를 검증한다. Agent Run
-identity와 origin-neutral context primitives는 NodeRun을 유일한 가능한 출처로 고정하지 않되,
-Room request의 사용자-facing dispatch와 publish는 #10/C3에서 연결한다. Chat을 위해 placeholder
-Node를 만들거나 C3에서 별도 Tool loop를 복제하지 않는다.
+동일 요청 replay는 원 admission/receipt를 반환한다. 실제 새 효과에는 current control·claim·
+Crew 권한·resource·account/provider와 budget 검사가 필요하다. 원 receipt·usage는 native operation
+identity로 늦게 정산하며 current Session head/선택/cursor를 덮지 못한다.
+구형 원 origin bytes는 보존 source이며 current admission parser의 fallback이 아니다.
+[단일 실행·복구 계약](execution-recovery-contract.md)의 저장 활성화·봉인·보호·회계 연결을 따른다.
 
 ## Agent Run과 행동 예산
 

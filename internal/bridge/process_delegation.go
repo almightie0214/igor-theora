@@ -36,12 +36,12 @@ func (s *developmentSession) taskProcessScope(ctx context.Context, goal flow.Goa
 			kinds = append(kinds, "process")
 		}
 		d := b.Development
-		return studio.ProcessDelegationScope{Repair: delegationRepairPolicy(t.Graph), Goal: string(goal), Task: string(task), IntentDigest: intent, GitRepository: d.GitRepository, WorktreeRoot: d.WorktreeRoot, ScratchRoot: b.Execution.Scratch, GoExecutable: config.GoExecutable, IntegrationGitTarget: d.IntegrationGitTarget, Kinds: kinds}, nil
+		return studio.ProcessDelegationScope{Repair: delegationRepairPolicy(t.Workflow), Goal: string(goal), Task: string(task), IntentDigest: intent, GitRepository: d.GitRepository, WorktreeRoot: d.WorktreeRoot, ScratchRoot: b.Execution.Scratch, GoExecutable: config.GoExecutable, IntegrationGitTarget: d.IntegrationGitTarget, Kinds: kinds}, nil
 	}
 	return studio.ProcessDelegationScope{}, sql.ErrNoRows
 }
 
-func delegationRepairPolicy(g flow.ExecutionGraph) *studio.DelegatedRepairPolicy {
+func delegationRepairPolicy(g flow.WorkflowSpecification) *studio.DelegatedRepairPolicy {
 	if g.Development == nil || g.Development.ConflictRepair == nil {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (s *developmentSession) delegationTaskConfig(ctx context.Context, bundle fl
 		}
 	}
 	p := s.config.API.Development
-	if p == nil || task.Graph.Development == nil || task.Graph.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
+	if p == nil || task.Workflow.Development == nil || task.Workflow.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 		return DevelopmentTaskConfig{}, false, nil
 	}
 	project := crew.ProjectKey(bundle.Project)

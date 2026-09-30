@@ -356,10 +356,10 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 		t.Fatal(err)
 	}
 	origin := m.Admission.Origin
-	origin.NodeRun.RunID += "-resumed"
+	origin.WorkExecution.RunID += "-resumed"
 	budget := m.Admission.Budget
 	budget.PreviousRun = c.Run
-	next, err := s.Admit(ctx, AdmissionCommand{Lane: c.Lane, Origin: origin, Crew: crew, Execution: m.Admission.Execution, ContextView: smaller.ID, Budget: budget})
+	next, err := admitSessionFixture(s, ctx, AdmissionCommand{Lane: c.Lane, Origin: origin, Crew: crew, Execution: m.Admission.Execution, ContextView: smaller.ID, Budget: budget})
 	if err != nil {
 		t.Fatal(err)
 	}

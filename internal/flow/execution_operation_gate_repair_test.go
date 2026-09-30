@@ -54,7 +54,7 @@ func assertRecoveredGateRepairProjection(t *testing.T, r Root, q ExecutionReques
 		t.Fatal("missing separately accepted repair report or rewritten history", detail, err)
 	}
 	runtime, err := r.QueryRuntime(t.Context(), q.Project, q.Goal)
-	if err != nil || runtime.Snapshot.Nodes[q.Node].State != NodeParked {
+	if err != nil || runtime.Snapshot.Units[q.WorkUnit].State != WorkParked {
 		t.Fatal("repair did not remain parked with settled physical effects", runtime, err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, q.RunID), 0, "repair generated passing artifacts")
@@ -72,7 +72,7 @@ func TestRecoveredGateViolationUsesExistingCorrectionWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, evidence.Binding.Gate.Digest, result, "seed")
-	if err != nil || accepted.Expansion == nil || accepted.Expansion.Triage == "" || len(accepted.Expansion.AddNodes) != 0 || accepted.Artifacts["gate"].ProducerRun != q.RunID {
+	if err != nil || accepted.Expansion == nil || accepted.Expansion.Triage == "" || len(accepted.Expansion.AddUnits) != 0 || accepted.Artifacts["gate"].ProducerRun != q.RunID {
 		t.Fatal("missing original Gate report and correction plan", accepted, err)
 	}
 	after := readOperationSource(t, r, q, "gate")
@@ -85,7 +85,7 @@ func TestRecoveredGateViolationUsesExistingCorrectionWorkflow(t *testing.T) {
 		t.Fatal("Gate triage assignment was not accepted", correction, err)
 	}
 	fixes := 0
-	for _, node := range correction.Expansion.AddNodes {
+	for _, node := range correction.Expansion.AddUnits {
 		if node.Stage == DevelopmentFix {
 			fixes++
 		}
@@ -93,10 +93,10 @@ func TestRecoveredGateViolationUsesExistingCorrectionWorkflow(t *testing.T) {
 	if fixes != 1 {
 		t.Fatal("normal correction planner did not add one Fix", correction.Expansion)
 	}
-	assertGateCorrectionReplay(t, r, after, evidence.Binding.Gate.Digest, result, accepted, correction.Expansion.NextRevision)
+	assertGateCorrectionReplay(t, r, after, evidence.Binding.Gate.Digest, result, accepted, correction.Expansion.WorkflowRun)
 }
 
-func assertGateCorrectionReplay(t *testing.T, r Root, after ExecutionOperationSource, digest [32]byte, result SettleCommand, accepted SettleReceipt, revision uint64) {
+func assertGateCorrectionReplay(t *testing.T, r Root, after ExecutionOperationSource, digest [32]byte, result SettleCommand, accepted SettleReceipt, workflow string) {
 	t.Helper()
 	q := after.Request
 	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, digest, result, "seed"); err != nil || !reflect.DeepEqual(replay, accepted) {
@@ -106,7 +106,7 @@ func assertGateCorrectionReplay(t *testing.T, r Root, after ExecutionOperationSo
 		t.Fatal("changed assignment replay was accepted", err)
 	}
 	runtime, err := r.QueryRuntime(t.Context(), q.Project, q.Goal)
-	if err != nil || runtime.Snapshot.Bundle.Tasks[0].Graph.Revision.Revision != revision {
+	if err != nil || runtime.Snapshot.Bundle.Tasks[0].Workflow.WorkflowRun != workflow {
 		t.Fatal("correction graph revision drifted", err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, q.RunID), 1, "duplicate Gate artifact")
@@ -116,8 +116,8 @@ func recoveredCorrectionGateFixture(t *testing.T) (Root, ExecutionRequest, Revie
 	t.Helper()
 	r, q := workspaceImplementFixture(t)
 	joinInitialOwnerWorkspace(t, r, q)
-	resources := map[NodeID]ExecutionResources{"B-finalize": q.Resources, NodeID(DevelopmentPrepare): q.Resources,
-		NodeID(DevelopmentGate): {WritePaths: []string{t.TempDir()}, EffectKeys: []string{"gate-repository"}}}
+	resources := map[WorkID]ExecutionResources{"B-finalize": q.Resources, WorkID(DevelopmentPrepare): q.Resources,
+		WorkID(DevelopmentGate): {WritePaths: []string{t.TempDir()}, EffectKeys: []string{"gate-repository"}}}
 	for _, stage := range []DevelopmentStage{DevelopmentImplement, DevelopmentFinalize, DevelopmentPrepare} {
 		result := normalizedOwnerResult(t, r, q, stage)
 		if _, err := r.SettleDevelopmentResult(t.Context(), result, ""); err != nil {

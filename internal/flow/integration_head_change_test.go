@@ -61,15 +61,15 @@ func assertHeadChangeRevision(t *testing.T, r Root, i IntegrationIntent, p Devel
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := lineageTask(b, i.Request.Task).Graph
-	if len(g.CompletionNodes) != 1 || g.CompletionNodes[0] != p.AddNodes[3].ID {
-		t.Fatal(g.CompletionNodes)
+	g := lineageTask(b, i.Request.Task).Workflow
+	if len(g.Required) != 1 || g.Required[0] != p.AddUnits[3].ID {
+		t.Fatal(g.Required)
 	}
-	for _, edge := range g.Edges {
-		if edge.To == p.AddNodes[2].ID && edge.Input == "preparation" && edge.From != p.AddNodes[0].ID {
+	for _, edge := range g.Requirements {
+		if edge.To == p.AddUnits[2].ID && edge.Input == "preparation" && edge.From != p.AddUnits[0].ID {
 			t.Fatal("reused old preparation")
 		}
-		if edge.To == p.AddNodes[2].ID && edge.Input == "gate" && edge.From != p.AddNodes[1].ID {
+		if edge.To == p.AddUnits[2].ID && edge.Input == "gate" && edge.From != p.AddUnits[1].ID {
 			t.Fatal("reused old gate")
 		}
 	}
@@ -130,18 +130,18 @@ func TestIntegrationHeadChangePlansFreshReviewRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	stages := []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish}
-	if len(p.AddNodes) != len(stages) || p.TaskState != TaskActive {
+	if len(p.AddUnits) != len(stages) || p.TaskState != TaskActive {
 		t.Fatalf("head change did not create a fresh round: %+v", p)
 	}
-	for i, n := range p.AddNodes {
+	for i, n := range p.AddUnits {
 		if n.Stage != stages[i] || n.Round != 1 {
 			t.Fatalf("wrong round: %+v", n)
 		}
 	}
-	if p.AddEdges[0].From != admission.Request.Node || p.AddEdges[0].Outcome != string(DevelopmentHeadChanged) {
+	if p.AddEdges[0].From != admission.Request.WorkUnit || p.AddEdges[0].Outcome != string(DevelopmentHeadChanged) {
 		t.Fatalf("head change entry escaped its source boundary: %+v", p.AddEdges[0])
 	}
-	if len(p.CompletionNodes) != 1 || p.CompletionNodes[0] == admission.Request.Node {
+	if len(p.Required) != 1 || p.Required[0] == admission.Request.WorkUnit {
 		t.Fatal("old Publish remains a completion leaf")
 	}
 }
@@ -183,7 +183,7 @@ func TestIntegrationHeadChangeRepeatedAttemptsStayInSourceRound(t *testing.T) {
 	if err != nil || len(queue) != 3 {
 		t.Fatal(queue, err)
 	}
-	seen := make(map[NodeID]bool)
+	seen := make(map[WorkID]bool)
 	for _, entry := range queue {
 		if entry.Round != 1 || seen[entry.Prepare] {
 			t.Fatal("head change reused an attempt or consumed a semantic round", queue)

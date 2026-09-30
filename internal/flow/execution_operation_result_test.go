@@ -26,7 +26,7 @@ func normalizedOwnerResult(t *testing.T, r Root, q ExecutionRequest, stage Devel
 		if readErr != nil {
 			t.Fatal(readErr)
 		}
-		result, err = CompleteDevelopmentFinalizationResult(base, q, material.Node, DevelopmentFinalizationEvidence{Implementation: DevelopmentImplementationReference{Object: "studio-implementation", Digest: sha256.Sum256([]byte("original implementation"))}})
+		result, err = CompleteDevelopmentFinalizationResult(base, q, material.WorkUnit, DevelopmentFinalizationEvidence{Implementation: DevelopmentImplementationReference{Object: "studio-implementation", Digest: sha256.Sum256([]byte("original implementation"))}})
 	case DevelopmentPrepare:
 		result, err = CompleteDevelopmentPrepareResult(base, q, DevelopmentPrepareEvidence{Candidate: &ReviewCandidateReference{Object: "studio-candidate", Digest: sha256.Sum256([]byte("original candidate"))}})
 	default:
@@ -59,10 +59,10 @@ func ownerPrepareFixture(t *testing.T) (Root, ExecutionRequest) {
 	t.Helper()
 	r := integrationRoot(t)
 	b := integrationBundle("owner-project", "owner-target", 0)
-	b.Tasks[0].Graph.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "owner-investigation", MaxAnalyses: 3, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
+	b.Tasks[0].Workflow.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "owner-investigation", MaxAnalyses: 3, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
 	integrationReadyBundle(t, r, b)
-	return r, claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "owner-prepare", Resources: map[NodeID]ExecutionResources{
-		NodeID(DevelopmentPrepare): {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"owner-repository"}},
+	return r, claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "owner-prepare", Resources: map[WorkID]ExecutionResources{
+		WorkID(DevelopmentPrepare): {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"owner-repository"}},
 	}})
 }
 
@@ -91,7 +91,7 @@ func TestExecutionOperationResultSubmissionFinalizationAndPreparationKeepOrigina
 		if err != nil || len(pending) != 0 {
 			t.Fatal("accepted operation retained pending lifecycle work", pending, err)
 		}
-		resources := map[NodeID]ExecutionResources{"B-finalize": originalScope, NodeID(DevelopmentPrepare): originalScope, NodeID(DevelopmentGate): originalScope}
+		resources := map[WorkID]ExecutionResources{"B-finalize": originalScope, WorkID(DevelopmentPrepare): originalScope, WorkID(DevelopmentGate): originalScope}
 		current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "after-" + step.op, Resources: resources})
 		if index == 0 && (current.Handoff == nil || current.Handoff.SourceRun != q.RunID || !reflect.DeepEqual(current.Resources, originalScope)) {
 			t.Fatal("late submission did not transfer exact workspace to its finalizer", current)
@@ -99,7 +99,7 @@ func TestExecutionOperationResultSubmissionFinalizationAndPreparationKeepOrigina
 		if current.Inputs[step.port] != accepted.Artifacts[step.port] {
 			t.Fatal("successor did not consume original owner Artifact", current, accepted)
 		}
-		if index == 2 && current.Node != NodeID(DevelopmentGate) {
+		if index == 2 && current.WorkUnit != WorkID(DevelopmentGate) {
 			t.Fatal("late preparation did not advance to normal Gate", current)
 		}
 		q = current
@@ -171,15 +171,16 @@ func TestExecutionOperationResultCrashAuditPrecedesSameRunTakeover(t *testing.T)
 		t.Fatal(ok, err)
 	}
 	r = reopenOperationRuntime(t, r)
+	approveClaimFixture(t, r, q.Project)
 	source := readOperationSource(t, r, q, "prepare")
 	digest := sha256.Sum256([]byte("durable candidate before crash"))
 	if out, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, ""); err != nil || len(out.Artifacts) != 0 {
-		t.Fatal("crash receipt advanced Node before ordinary claim", out, err)
+		t.Fatal("crash receipt advanced WorkUnit before ordinary claim", out, err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?`, q.Project, "operation-result-"+q.RunID), 0, "crash invented accepted success")
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE project=? AND producer_run_id=?`, q.Project, q.RunID), 0, "crash receipt created premature Artifact")
 	assertOperationConfirmationAudit(t, r, source, digest)
-	c := ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "owner-receipt-takeover", Resources: map[NodeID]ExecutionResources{q.Node: q.Resources}}
+	c := ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "owner-receipt-takeover", Resources: map[WorkID]ExecutionResources{q.WorkUnit: q.Resources}}
 	current := claimOperation(t, r, c)
 	if current.RunID != q.RunID || current.Epoch == q.Epoch || current.ClaimToken == q.ClaimToken || !current.ResumeExisting {
 		t.Fatal(current)
@@ -218,7 +219,7 @@ func TestExecutionOperationResultRejectsStaleMaterialAndForeignInputs(t *testing
 		name   string
 		mutate func(*ExecutionOperationSource, *SettleCommand)
 	}{
-		{"missing-definition", func(s *ExecutionOperationSource, _ *SettleCommand) { s.Material.Node.Policy = nil }},
+		{"missing-definition", func(s *ExecutionOperationSource, _ *SettleCommand) { s.Material.WorkUnit.Policy = nil }},
 		{"replaced-target", func(s *ExecutionOperationSource, _ *SettleCommand) {
 			input := s.Request.Inputs["target"]
 			input.ID = "another-target"

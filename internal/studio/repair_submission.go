@@ -80,16 +80,13 @@ func validateRepairSubmission(o *LoopOutput) error {
 	if err := validateRepairEnvelope(o, values); err != nil {
 		return err
 	}
-	if err := validateRepairRevision(fields["expected_revision"]); err != nil {
-		return err
-	}
 	return validateMergeBases(fields["merge_bases"])
 }
 
 func validateRepairStrings(fields map[string]json.RawMessage) (map[string]string, error) {
 	values := make(map[string]string, 10)
 	for _, field := range repairProposalSchema {
-		if field.Name == "expected_revision" || field.Name == "merge_bases" {
+		if field.Name == "merge_bases" {
 			continue
 		}
 		var value string
@@ -117,27 +114,12 @@ func validateRepairEnvelope(o *LoopOutput, values map[string]string) error {
 	return nil
 }
 
-func validateRepairRevision(raw json.RawMessage) error {
-	var revision uint64
-	if json.Unmarshal(raw, &revision) != nil {
-		return invalidSubmission("$.expected_revision", "positive integer", "field has the wrong JSON type")
-	}
-	if revision == 0 {
-		return invalidSubmission("$.expected_revision", "positive integer", "source revision must be greater than zero")
-	}
-	return nil
-}
-
 var repairProposalSchema = []submissionField{
 	{"contract", "repair_proposal"}, {"summary", "non-empty string"}, {"source_notification", "non-empty string"},
-	{"expected_revision", "positive integer"}, {"target", "non-empty string"}, {"head", "non-empty string"},
+	{"expected_workflow_run", "non-empty string"}, {"target", "non-empty string"}, {"head", "non-empty string"},
 	{"implementation", "non-empty string"}, {"merge_bases", "non-empty array of unique non-empty strings"},
 	{"evidence_reference", "non-empty string"}, {"effect_state", "non-empty string"},
 	{"action", "supported repair action"}, {"rationale", "non-empty string"},
-}
-
-var prerequisiteRevisionSchema = []submissionField{
-	{"ID", "non-empty string"}, {"Revision", "positive integer"}, {"ContentDigest", "array of exactly 32 byte integers with at least one non-zero value"},
 }
 
 func validRepairAction(action string) bool {
@@ -170,43 +152,6 @@ func validateMergeBases(raw json.RawMessage) error {
 			return invalidSubmission("$.merge_bases", "array of unique non-empty strings", "merge base is duplicated")
 		}
 		seen[value] = true
-	}
-	return nil
-}
-
-func validateSubmissionRevision(raw json.RawMessage, path string) error {
-	var revision map[string]json.RawMessage
-	if strictNativeJSON(raw, &revision) != nil {
-		return invalidSubmission(path, "revision object", "field has the wrong JSON type or duplicate fields")
-	}
-	if err := validateSubmissionFields(revision, path, prerequisiteRevisionSchema); err != nil {
-		return err
-	}
-	var id string
-	if json.Unmarshal(revision["ID"], &id) != nil || id == "" {
-		return invalidSubmission(path+".ID", "non-empty string", "revision ID has the wrong type or is empty")
-	}
-	var number uint64
-	if json.Unmarshal(revision["Revision"], &number) != nil {
-		return invalidSubmission(path+".Revision", "positive integer", "field has the wrong JSON type")
-	}
-	if number == 0 {
-		return invalidSubmission(path+".Revision", "positive integer", "revision must be greater than zero")
-	}
-	var digest []json.RawMessage
-	if json.Unmarshal(revision["ContentDigest"], &digest) != nil || len(digest) != 32 {
-		return invalidSubmission(path+".ContentDigest", "array of exactly 32 byte integers with at least one non-zero value", "content digest has the wrong shape")
-	}
-	nonzero := false
-	for i, raw := range digest {
-		var value uint8
-		if json.Unmarshal(raw, &value) != nil {
-			return invalidSubmission(fmt.Sprintf(path+".ContentDigest[%d]", i), "integer from 0 through 255", "digest byte has the wrong JSON type or range")
-		}
-		nonzero = nonzero || value != 0
-	}
-	if !nonzero {
-		return invalidSubmission(path+".ContentDigest", "at least one non-zero byte", "content digest must not be zero")
 	}
 	return nil
 }

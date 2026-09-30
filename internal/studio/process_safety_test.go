@@ -58,7 +58,7 @@ func TestProcessDispatchFences(t *testing.T) {
 func TestProcessProfileDeny(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "profiles.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(context.Background(), c)
+	m, err := admitSessionFixture(s, context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

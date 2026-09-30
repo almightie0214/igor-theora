@@ -40,6 +40,9 @@ func TestFlowCrashHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := prepareOwnerStorage(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	r, err := flow.Open(context.Background(), db)
 	if err != nil {
 		t.Fatal(err)
@@ -177,6 +180,7 @@ func verifyCrashRecovery(t *testing.T, r flow.Root, stage string, evidence crash
 	if err := r.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
+	startFlowFixture(t, r, "project", "crash-recovery-start")
 	if stage == "decide/after" {
 		verifyInterruptedBranch(t, r, evidence)
 		return
@@ -186,12 +190,19 @@ func verifyCrashRecovery(t *testing.T, r flow.Root, stage string, evidence crash
 		return
 	}
 	q := harnessClaim(t, r, "next")
-	wantOrdinal := int64(1)
-	if stage == "claim/after" {
-		wantOrdinal = 1
-	}
-	if q.Node != "produce" || q.Ordinal != wantOrdinal {
+	if q.WorkUnit != "produce" || q.WorkflowRun == "" || q.RunID == "" {
 		t.Fatalf("unexpected recovery: %+v", q)
+	}
+	if stage == "claim/after" {
+		assertRecoveredClaimOrigin(t, r, q)
+	}
+}
+
+func assertRecoveredClaimOrigin(t *testing.T, r flow.Root, q flow.ExecutionRequest) {
+	t.Helper()
+	original, err := r.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-produce", ReplayClass: flow.ReplaySideEffectFree})
+	if err != nil || !original.Replayed || original.Request == nil || original.Request.RunID != q.RunID || original.Request.WorkflowRun != q.WorkflowRun || original.Request.WorkUnit != q.WorkUnit || !reflect.DeepEqual(original.Request.Inputs, q.Inputs) {
+		t.Fatal("takeover replaced the committed immutable execution", original, q, err)
 	}
 }
 
@@ -203,7 +214,7 @@ func verifyCrashResult(t *testing.T, r flow.Root, stage string, old flow.Executi
 			t.Fatal(err)
 		}
 		q := harnessClaim(t, r, "replacement")
-		if q.Node != old.Node || q.Ordinal != old.Ordinal || q.RunID != old.RunID {
+		if q.WorkUnit != old.WorkUnit || q.WorkflowRun != old.WorkflowRun || q.RunID != old.RunID || !reflect.DeepEqual(q.Inputs, old.Inputs) {
 			t.Fatal(q)
 		}
 		return
@@ -216,7 +227,7 @@ func verifyCrashResult(t *testing.T, r flow.Root, stage string, old flow.Executi
 		t.Fatal("result replay changed")
 	}
 	q := harnessClaim(t, r, "next")
-	if q.Node != "decide" || q.Ordinal != 1 || q.Inputs["in"].ProducerRun != old.RunID {
+	if q.WorkUnit != "decide" || q.Inputs["in"].ProducerRun != old.RunID {
 		t.Fatal(q)
 	}
 }
@@ -227,7 +238,7 @@ func verifyInterruptedBranch(t *testing.T, r flow.Root, evidence crashEvidence) 
 		t.Fatal(err)
 	}
 	q := harnessClaim(t, r, "retry-decide")
-	if q.Node != "decide" || q.Ordinal != evidence.Request.Ordinal || q.RunID != evidence.Request.RunID || !reflect.DeepEqual(q.Inputs, evidence.Request.Inputs) {
+	if q.WorkUnit != "decide" || q.WorkflowRun != evidence.Request.WorkflowRun || q.RunID != evidence.Request.RunID || !reflect.DeepEqual(q.Inputs, evidence.Request.Inputs) {
 		t.Fatal(q)
 	}
 	if q.Inputs["in"].ProducerRun != evidence.Receipt.RunID {
@@ -235,12 +246,16 @@ func verifyInterruptedBranch(t *testing.T, r flow.Root, evidence crashEvidence) 
 	}
 	harnessSettle(t, r, q)
 	q = harnessClaim(t, r, "selected-leaf")
-	if q.Node != "left" {
+	if q.WorkUnit != "left" {
 		t.Fatal(q)
 	}
 	harnessSettle(t, r, q)
+	state, err := r.QueryRuntime(t.Context(), "project", "goal")
+	if err != nil || state.Snapshot.Units["right"].State != flow.WorkSkipped || state.Units["right"].LatestRun != "" {
+		t.Fatal("unselected branch acquired execution or result", state.Units["right"], err)
+	}
 	q = harnessClaim(t, r, "dependent-task")
-	if q.Task != "B" || q.Node != "finish" {
+	if q.Task != "B" || q.WorkUnit != "finish" {
 		t.Fatal(q)
 	}
 	harnessSettle(t, r, q)

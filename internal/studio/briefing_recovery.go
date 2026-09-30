@@ -28,10 +28,10 @@ func (s *Store) refreshOwnerBriefing(ctx context.Context, c *LoopCommand, m RunM
 	if err != nil {
 		return err
 	}
-	if m.Admission.Origin.NodeRun == nil {
+	if m.Admission.Origin.WorkExecution == nil {
 		return ErrConflict
 	}
-	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Observation: "owner_observation_unavailable", NodeRun: m.Admission.Origin.NodeRun.RunID, AgentRun: m.ID, Evidence: json.RawMessage(`{"status":"unavailable"}`)}
+	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Observation: "owner_observation_unavailable", Execution: m.Admission.Origin.WorkExecution.RunID, AgentRun: m.ID, Evidence: json.RawMessage(`{"status":"unavailable"}`)}
 	if len(prior) != 0 {
 		if err := json.Unmarshal(prior, &envelope); err != nil {
 			return err

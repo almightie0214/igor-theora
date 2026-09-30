@@ -10,7 +10,7 @@ import (
 func TestFixCannotBypassAdmissionOrResetUnknownUsage(t *testing.T) {
 	s, c, old, terminal := fixFixture(t, "original_implementer_resume")
 	ctx := context.Background()
-	if _, err := s.Admit(ctx, AdmissionCommand{Lane: c.PreviousLane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &c.Request}, Crew: c.Crew, Execution: c.Execution, ContextView: "bypass", Budget: c.Budget}); err == nil {
+	if _, err := admitSessionFixture(s, ctx, AdmissionCommand{Lane: c.PreviousLane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &c.Request}, Crew: c.Crew, Execution: c.Execution, ContextView: "bypass", Budget: c.Budget}); err == nil {
 		t.Fatal("generic admission bypass")
 	}
 	terminal.Budget.ReasoningUnsettled = []string{"meter-unknown"}

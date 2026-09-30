@@ -9,14 +9,14 @@ import (
 
 // Only source-owned development descendants and exact exhausted investigations
 // may retire. Accepted consumers and active work remain protected.
-func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, noSend bool) ([]NodeID, error) {
+func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, noSend bool) ([]WorkID, error) {
 	retired, err := taskCompletionRetiredInvestigations(ctx, tx, q, g)
 	if err != nil {
 		return nil, err
 	}
-	closure := append([]NodeID{q.Node}, retired...)
+	closure := append([]WorkID{q.WorkUnit}, retired...)
 	for i := 0; i < len(closure); i++ {
-		for _, edge := range g.Edges {
+		for _, edge := range g.Requirements {
 			if edge.From == closure[i] && !slices.Contains(closure, edge.To) {
 				closure = append(closure, edge.To)
 			}
@@ -31,9 +31,9 @@ func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, 
 
 // Fresh and continuation paths share the exact same analysis retirement
 // boundary. Accepted evidence never enters either replacement list.
-func taskCompletionRetiredInvestigations(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) ([]NodeID, error) {
-	var retired []NodeID
-	for _, node := range g.Nodes {
+func taskCompletionRetiredInvestigations(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification) ([]WorkID, error) {
+	var retired []WorkID
+	for _, node := range g.Units {
 		if node.Investigation != nil && node.Investigation.Source.Run == q.RunID {
 			retire, err := restartInvestigationDisposition(ctx, tx, q, node)
 			if err != nil {
@@ -47,8 +47,8 @@ func taskCompletionRetiredInvestigations(ctx context.Context, tx *sql.Tx, q Exec
 	return retired, nil
 }
 
-func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, closure []NodeID, noSend bool) error {
-	source, _ := developmentBinding(g, q.Node)
+func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, closure []WorkID, noSend bool) error {
+	source, _ := developmentBinding(g, q.WorkUnit)
 	for _, id := range closure {
 		if binding, ok := developmentBinding(g, id); ok {
 			if binding.Retired || binding.BranchID != source.BranchID || binding.Round != source.Round {
@@ -57,15 +57,15 @@ func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest,
 		} else if g.Development != nil && !restartAnalysisNode(g, id, q.RunID) {
 			return ErrDevelopmentExpansion
 		}
-		if err := validateRestartNode(ctx, tx, q, g, id, noSend && id == q.Node); err != nil {
+		if err := validateRestartNode(ctx, tx, q, g, id, noSend && id == q.WorkUnit); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func restartAnalysisNode(g ExecutionGraph, id NodeID, run string) bool {
-	for _, node := range g.Nodes {
+func restartAnalysisNode(g WorkflowSpecification, id WorkID, run string) bool {
+	for _, node := range g.Units {
 		if node.ID == id {
 			return node.Investigation != nil && node.Investigation.Source.Run == run
 		}
@@ -73,9 +73,9 @@ func restartAnalysisNode(g ExecutionGraph, id NodeID, run string) bool {
 	return false
 }
 
-func restartInvestigationDisposition(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node Node) (bool, error) {
+func restartInvestigationDisposition(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node WorkUnit) (bool, error) {
 	source := node.Investigation.Source
-	if source.Project != q.Project || source.Goal != q.Goal || source.Task != q.Task || source.Node != q.Node {
+	if source.Project != q.Project || source.Goal != q.Goal || source.Task != q.Task || source.WorkUnit != q.WorkUnit {
 		return false, ErrDevelopmentExpansion
 	}
 	item, err := readInvestigation(ctx, tx, q.Project, q.RunID)
@@ -88,59 +88,59 @@ func restartInvestigationDisposition(ctx context.Context, tx *sql.Tx, q Executio
 	return restartInvestigationOutcome(ctx, tx, q, node, item)
 }
 
-func restartInvestigationOutcome(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node Node, item InvestigationQuery) (bool, error) {
+func restartInvestigationOutcome(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node WorkUnit, item InvestigationQuery) (bool, error) {
 	// A genuinely accepted analysis is immutable evidence. If its proposed
 	// repair was rejected and diagnostics are capped, preserve it and its
 	// satisfied control edge instead of fabricating a different result.
-	if item.AnalysisLimitReached && item.Decision != nil && item.Decision.Action == "revise_plan" && item.State == NodeSucceeded {
-		var state NodeState
+	if item.AnalysisLimitReached && item.Decision != nil && item.Decision.Action == "revise_plan" && item.State == WorkSucceeded {
+		var state WorkState
 		var accepted sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT state,accepted_run_id FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, node.ID).Scan(&state, &accepted); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT state,accepted_run_id FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, q.Project, q.WorkflowRun, node.ID).Scan(&state, &accepted); err != nil {
 			return false, err
 		}
-		if state == NodeSucceeded && accepted.String != "" {
+		if state == WorkSucceeded && accepted.String != "" {
 			return false, nil
 		}
 	}
-	if item.Analysis.Node != node.ID || item.Decision != nil || (item.State != NodeFailed && item.State != NodeParked) {
+	if item.Analysis.WorkUnit != node.ID || item.Decision != nil || (item.State != WorkFailed && item.State != WorkParked) {
 		return false, ErrDevelopmentExpansion
 	}
 	return true, nil
 }
 
-func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, id NodeID, noSend bool) error {
-	var state NodeState
+func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, id WorkID, noSend bool) error {
+	var state WorkState
 	var accepted sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT state,accepted_run_id FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, g.Revision.ID, g.Revision.Revision, id).Scan(&state, &accepted); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT state,accepted_run_id FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, q.Project, g.WorkflowRun, id).Scan(&state, &accepted); err != nil {
 		return err
 	}
-	if accepted.String != "" || state == NodeRunning || state == NodeSucceeded {
+	if accepted.String != "" || state == WorkRunning || state == WorkSucceeded {
 		return ErrIntegrationReconciliationRequired
 	}
-	if id == q.Node && state != NodeParked && state != NodeFailed {
+	if id == q.WorkUnit && state != WorkParked && state != WorkFailed {
 		if _, err := taskCompletionPendingResume(ctx, tx, q, g); err != nil {
 			return err
 		}
 	}
-	observation, err := observeDevelopmentNode(ctx, tx, q.Project, g, DevelopmentNodeBinding{ID: id}, NodeSnapshot{State: state})
+	observation, err := observeDevelopmentNode(ctx, tx, q.Project, g, DevelopmentWorkBinding{ID: id}, WorkSnapshot{State: state})
 	if err != nil {
 		return err
 	}
 	if !restartEffectSettled(observation, q.RunID, noSend) {
 		return ErrIntegrationReconciliationRequired
 	}
-	if id != q.Node && observation.RunID != "" && !restartAnalysisNode(g, id, q.RunID) {
+	if id != q.WorkUnit && observation.RunID != "" && !restartAnalysisNode(g, id, q.RunID) {
 		return ErrIntegrationReconciliationRequired
 	}
 	return validateRestartRunEffects(ctx, tx, q, g, id, noSend)
 }
 
-func restartEffectSettled(observation DevelopmentExpansionNode, run string, noSend bool) bool {
+func restartEffectSettled(observation DevelopmentExpansionWork, run string, noSend bool) bool {
 	return observation.EffectState == "settled" || noSend && observation.RunID == run
 }
 
-func validateRestartRunEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, id NodeID, noSend bool) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM flow_runs WHERE project=? AND graph_id=? AND node_id=?`, q.Project, g.Revision.ID, id)
+func validateRestartRunEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, id WorkID, noSend bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM flow_execution_records WHERE project=? AND workflow_id=? AND work_unit=?`, q.Project, g.WorkflowRun, id)
 	if err != nil {
 		return err
 	}

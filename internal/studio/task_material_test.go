@@ -24,9 +24,9 @@ func TestTaskMaterialExactOpenAndImmutableReopen(t *testing.T) {
 	c.Crew, _ = CaptureCrewMaterial(raw, sha256.Sum256(raw))
 	binding := json.RawMessage(`{"ID":"artifact","Project":"p","ProducerRun":"producer","Type":"text"}`)
 	payload := []byte(strings.Repeat("large-input-canary", 4096))
-	c.Origin.NodeRun.Inputs, _ = json.Marshal(map[string]json.RawMessage{"in": binding})
-	c.Origin.NodeRun.Material.Inputs = map[string]InputMaterial{"in": {Binding: binding, Digest: sha256.Sum256(payload), Payload: payload}}
-	m, err := s.Admit(ctx, c)
+	c.Origin.WorkExecution.Inputs, _ = json.Marshal(map[string]json.RawMessage{"in": binding})
+	c.Origin.WorkExecution.Material.Inputs = map[string]InputMaterial{"in": {Binding: binding, Digest: sha256.Sum256(payload), Payload: payload}}
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,8 @@ func TestTaskMaterialExactOpenAndImmutableReopen(t *testing.T) {
 	}
 	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "read", ID: "read", Tool: "source.read", Source: "input:in", Limit: MaxToolOutputBytes}
 	assertInputSource(t, s, call, payload)
-	c.Origin.NodeRun.Material.Inputs["in"] = InputMaterial{Binding: binding, Payload: []byte("replacement"), Digest: sha256.Sum256([]byte("replacement"))}
-	if _, err := s.Admit(ctx, c); err == nil {
+	c.Origin.WorkExecution.Material.Inputs["in"] = InputMaterial{Binding: binding, Payload: []byte("replacement"), Digest: sha256.Sum256([]byte("replacement"))}
+	if _, err := admitSessionFixture(s, ctx, c); err == nil {
 		t.Fatal("admission payload replaced")
 	}
 	db.Close()
@@ -89,30 +89,25 @@ func assertInputSource(t *testing.T, s *Store, call ToolCall, payload []byte) {
 	}
 }
 
-func TestTaskMaterialMissingLegacyAndAuthorityFailClosed(t *testing.T) {
+func TestTaskMaterialMissingAndAuthorityFailClosed(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "legacy.sqlite"))
 	c := manifestFixture(t, s)
-	c.Origin.NodeRun.Material = nil
-	m, err := s.Admit(context.Background(), c)
-	if err != nil {
-		t.Fatal(err)
+	c.Origin.WorkExecution.Material = nil
+	if _, err := admitSessionFixture(s, t.Context(), c); err == nil {
+		t.Fatal("missing current work material admitted")
 	}
-	before := m.Digest
+	m := RunManifest{Admission: AdmissionSnapshot{Crew: json.RawMessage(c.Crew.content), Origin: c.Origin}}
 	if _, err := protectedTaskAdmission(m.Admission); err != ErrContextCapacity {
-		t.Fatal("legacy metadata authorized", err)
+		t.Fatal("missing material authorized", err)
 	}
-	m, err = s.Manifest(context.Background(), c.Lane, m.ID)
-	if err != nil || m.Digest != before {
-		t.Fatal("legacy readback changed", err)
-	}
-	c.Origin.NodeRun.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "task", Node: json.RawMessage(`{"ID":"n"}`)}
-	c.Origin.NodeRun.Material.Inputs = map[string]InputMaterial{"in": {Payload: []byte("missing digest")}}
-	if _, err := s.Admit(context.Background(), c); err == nil {
+	c.Origin.WorkExecution.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "task", WorkUnit: json.RawMessage(`{"ID":"n"}`)}
+	c.Origin.WorkExecution.Material.Inputs = map[string]InputMaterial{"in": {Payload: []byte("missing digest")}}
+	if _, err := admitSessionFixture(s, context.Background(), c); err == nil {
 		t.Fatal("invalid input accepted")
 	}
 	input := InputMaterial{Payload: []byte(strings.Repeat("x", 4096))}
 	input.Digest = sha256.Sum256(input.Payload)
-	m.Admission.Origin.NodeRun.Material = &TaskMaterial{Inputs: map[string]InputMaterial{"in": input}}
+	m.Admission.Origin.WorkExecution.Material = &TaskMaterial{Inputs: map[string]InputMaterial{"in": input}}
 	if _, err := protectedTaskAdmission(m.Admission); err != ErrContextCapacity {
 		t.Fatal("large input without authority", err)
 	}

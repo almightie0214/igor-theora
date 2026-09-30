@@ -65,7 +65,7 @@ func TestExecutionRunnerAdvancesDependencyAfterOneStart(t *testing.T) {
 			executed <- q.Task
 			result := successResult(q)
 			result.CommandID, result.ResultID = "runner-settle-"+q.RunID, "runner-result-"+q.RunID
-			result.Outcome, result.Outputs = material.Node.Outcomes[0], nil
+			result.Outcome, result.Outputs = material.WorkUnit.Outcomes[0], nil
 			return result, nil
 		},
 	})
@@ -398,9 +398,9 @@ func executionRunnerProject(t *testing.T, count int) (Root, ProjectKey) {
 		suffix := fmt.Sprintf("runner-%02d", i)
 		bundle.ID, bundle.Key, bundle.Graph.ID = GoalID(suffix+"-goal"), GoalKey(suffix+"-goal"), GraphID(suffix+"-graph")
 		task := &bundle.Tasks[0]
-		task.ID, task.Key, task.Graph.Revision.ID = TaskID(suffix+"-task"), TaskKey(suffix+"-task"), GraphID(suffix+"-task-graph")
-		task.Graph.Nodes[0].ID, task.Graph.Nodes[0].Key = NodeID(suffix+"-node"), NodeKey(suffix+"-node")
-		task.Graph.CompletionNodes = []NodeID{task.Graph.Nodes[0].ID}
+		task.ID, task.Key, task.Workflow.WorkflowRun = TaskID(suffix+"-task"), TaskKey(suffix+"-task"), suffix+"-task-graph"
+		task.Workflow.Units[0].ID, task.Workflow.Units[0].Key = WorkID(suffix+"-node"), WorkKey(suffix+"-node")
+		task.Workflow.Required = []WorkID{task.Workflow.Units[0].ID}
 		if _, err := r.Publish(t.Context(), PublishCommand{Project: first.Project, CommandID: suffix, Bundle: bundle}); err != nil {
 			t.Fatal(err)
 		}

@@ -75,7 +75,7 @@ func TestExecutionControlDrainAndParkAreSeparate(t *testing.T) {
 			}
 			result := successResult(*claim.Request)
 			result.Class = class
-			result.Outputs = nil // scope fixture Nodes declare no output ports.
+			result.Outputs = nil // scope fixture Units declare no output ports.
 			if _, err = r.Settle(ctx, result); err != nil {
 				t.Fatal(err)
 			}
@@ -100,8 +100,8 @@ func assertControlSettlement(t *testing.T, r Root, request ExecutionRequest, cla
 		t.Fatal(err)
 	}
 	if class == "success" {
-		node := q.Snapshot.Nodes[request.Node]
-		if node.State != NodeSucceeded || node.AcceptedRun != request.RunID || q.Nodes[request.Node].SlotState != "" {
+		node := q.Snapshot.Units[request.WorkUnit]
+		if node.State != WorkSucceeded || node.AcceptedRun != request.RunID || q.Units[request.WorkUnit].SlotState != "" {
 			t.Fatal(q)
 		}
 	} else {
@@ -128,7 +128,7 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	}
 	approveClaimFixture(t, r, b.Project)
 	c.ExpectedScopeRevision = 2
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: "other-goal", CommandID: "claim-a", Resources: map[NodeID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: "other-goal", CommandID: "claim-a", Resources: map[WorkID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
@@ -192,7 +192,7 @@ func executionOwnedRows(t *testing.T, r Root) map[string][]string {
 	t.Helper()
 	out := make(map[string][]string)
 	for _, query := range []string{
-		`SELECT json_array(project,id,state,hex(fixed_inputs),hex(fixed_policy)) FROM flow_runs ORDER BY project,id`,
+		`SELECT json_array(project,id,state,hex(fixed_inputs),hex(fixed_policy)) FROM flow_execution_records ORDER BY project,id`,
 		`SELECT json_array(project,run_id,state) FROM flow_claims ORDER BY project,run_id`,
 		`SELECT hex(result_identity) FROM flow_receipts WHERE command_id IN ('claim-a','claim-b') ORDER BY command_id`,
 	} {

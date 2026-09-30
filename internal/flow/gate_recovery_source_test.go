@@ -27,7 +27,7 @@ func confirmationGateFixture(t *testing.T) (Root, ExecutionRequest, ReviewCandid
 	if _, err = r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: plan}); err != nil {
 		t.Fatal(err)
 	}
-	gate, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "gate", ReplayClass: ReplayUnknown, Resources: map[NodeID]ExecutionResources{NodeID(DevelopmentGate): {WritePaths: []string{t.TempDir()}, EffectKeys: []string{"gate-repository"}}}})
+	gate, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "gate", ReplayClass: ReplayUnknown, Resources: map[WorkID]ExecutionResources{WorkID(DevelopmentGate): {WritePaths: []string{t.TempDir()}, EffectKeys: []string{"gate-repository"}}}})
 	if err != nil || gate.Request == nil {
 		t.Fatal(gate, err)
 	}
@@ -50,7 +50,7 @@ func TestConfirmedGateRetainsResultAndReentersFreshPreparation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before []byte
-	if err := r.store.db.QueryRow("SELECT result FROM flow_runs WHERE project=? AND id=?", q.Project, q.RunID).Scan(&before); err != nil {
+	if err := r.store.db.QueryRow("SELECT result FROM flow_execution_records WHERE project=? AND id=?", q.Project, q.RunID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	source := readOperationSource(t, r, q, "gate")
@@ -63,7 +63,7 @@ func TestConfirmedGateRetainsResultAndReentersFreshPreparation(t *testing.T) {
 		t.Fatal("confirmation replay", receipt, err)
 	}
 	var after []byte
-	if err := r.store.db.QueryRow("SELECT result FROM flow_runs WHERE project=? AND id=?", q.Project, q.RunID).Scan(&after); err != nil || !bytes.Equal(before, after) {
+	if err := r.store.db.QueryRow("SELECT result FROM flow_execution_records WHERE project=? AND id=?", q.Project, q.RunID).Scan(&after); err != nil || !bytes.Equal(before, after) {
 		t.Fatal("original result changed", err)
 	}
 	assertConfirmedGateFreshReentry(t, r, q)
@@ -72,17 +72,17 @@ func TestConfirmedGateRetainsResultAndReentersFreshPreparation(t *testing.T) {
 func assertConfirmedGateFreshReentry(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
 	ctx := context.Background()
-	release := SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph}
+	release := SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedWorkflowRun: q.WorkflowRun}
 	out, err := r.SettleIntegrationReservation(ctx, release)
 	if err != nil || !out.Released || len(out.Quarantined) != 0 {
 		t.Fatal(out, err)
 	}
-	reentered, err := r.ReenterIntegration(ctx, ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph, BudgetReference: "authorized-recovery"})
+	reentered, err := r.ReenterIntegration(ctx, ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedWorkflowRun: q.WorkflowRun, BudgetReference: "authorized-recovery"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "fresh-prepare"})
-	if err != nil || next.Request == nil || next.Request.Node != reentered.Prepare {
+	if err != nil || next.Request == nil || next.Request.WorkUnit != reentered.Prepare {
 		t.Fatal(next, err)
 	}
 }

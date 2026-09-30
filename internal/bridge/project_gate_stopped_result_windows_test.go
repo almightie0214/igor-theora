@@ -79,10 +79,10 @@ func assertProductGateAcceptanceProducer(t *testing.T, f *sessionFixture, q flow
 	var runs, artifacts, newClaims, acceptances int
 	err := f.server.runtime.database.QueryRow(`SELECT
 (SELECT claim FROM flow_execution_operations WHERE run_id=? AND operation_id='gate'),
-(SELECT count(*) FROM flow_runs WHERE project=? AND node_id=?),
+(SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
 (SELECT count(*) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')>?),
-(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.Node, q.RunID, q.RunID, q.Epoch, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
+(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.WorkUnit, q.RunID, q.RunID, q.Epoch, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
 	if err != nil || !bytes.Equal(claim, originalClaim) || runs != 1 || artifacts != 1 || newClaims != 0 || acceptances != 1 || productStageRun(t, f, flow.DevelopmentGate) != q.RunID {
 		t.Fatal("Gate receipt replay replaced its producer or duplicated acceptance", runs, artifacts, newClaims, acceptances, err)
 	}

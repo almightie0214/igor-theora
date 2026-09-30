@@ -130,9 +130,9 @@ func admitForeignLane(t *testing.T, rt *bridgeRuntime, source studio.RunManifest
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := *source.Admission.Origin.NodeRun
+	request := *source.Admission.Origin.WorkExecution
 	request.RunID = "foreign-private-review"
-	foreign, err := rt.agents.store.Admit(t.Context(), studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: material, Execution: source.Admission.Execution, ContextView: source.Admission.ContextView, Budget: source.Admission.Budget})
+	foreign, err := rt.agents.store.Admit(t.Context(), studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginWorkExecution, WorkExecution: &request}, Crew: material, Execution: source.Admission.Execution, ContextView: source.Admission.ContextView, Budget: source.Admission.Budget})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,9 +237,6 @@ func TestExecutionBriefingRevisionsChangeWithoutGrantingAuthority(t *testing.T) 
 	first := localResult[ExecutionProjection](t, api, token, "/api/execution/query", request)
 
 	bundle.Graph.Revision++
-	for i := range bundle.Tasks {
-		bundle.Tasks[i].Graph.Revision.Revision++
-	}
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "publish-two", ExpectedCurrentRevision: 1, Bundle: bundle})
 	config.Command = "configure-two"
 	config.ExpectedRevision = firstCrew.Revision
@@ -269,7 +266,7 @@ func TestExecutionBriefingKeepsParallelRunsSeparate(t *testing.T) {
 	owner := flow.TaskExecutionBriefing{Task: task.ID, State: flow.TaskActive, CurrentRun: "r1", CurrentRuns: []string{"r1", "r2"}, RunInterruptions: map[string][]flow.ExecutionInterruption{"r1": interruptions}}
 	f := flow.ExecutionQuery{Runtime: flow.RuntimeQuery{Snapshot: flow.DecisionSnapshot{Bundle: bundle}}, Tasks: map[flow.TaskID]flow.TaskExecutionBriefing{task.ID: owner}}
 	wait := &studio.ExecutionWaitObservation{Cause: "execution_investigation_required", Title: "조사 필요", Owner: "studio", Wake: studio.ExecutionWake{Kind: "owner_evidence_changed"}}
-	s := studio.ExecutionQuery{Runs: []studio.ExecutionRun{{ID: "a1", NodeRun: "r1", Goal: string(bundle.ID), Task: string(task.ID), Loop: &studio.ExecutionLoopObservation{Wait: wait}}, {ID: "a2", NodeRun: "r2", Goal: string(bundle.ID), Task: string(task.ID)}}}
+	s := studio.ExecutionQuery{Runs: []studio.ExecutionRun{{ID: "a1", Execution: "r1", Goal: string(bundle.ID), Task: string(task.ID), Loop: &studio.ExecutionLoopObservation{Wait: wait}}, {ID: "a2", Execution: "r2", Goal: string(bundle.ID), Task: string(task.ID)}}}
 	projection := ExecutionProjection{Flow: ProjectionPart[flow.ExecutionQuery]{Status: "ok", Data: &f}, Studio: ProjectionPart[studio.ExecutionQuery]{Status: "ok", Data: &s}, Maestro: ProjectionPart[[]MaestroObservation]{Status: "unavailable"}}
 	briefings := composeExecutionBriefings(projection)
 	first, second := briefingByRun(briefings, "r1"), briefingByRun(briefings, "r2")
@@ -286,7 +283,7 @@ func TestExecutionBriefingKeepsParallelRunsSeparate(t *testing.T) {
 func TestAccountBlockersDoNotClaimUncommittedFlowCancellation(t *testing.T) {
 	brief := ExecutionBriefing{Task: "task", Run: "run"}
 	studioQuery := studio.ExecutionQuery{Runs: []studio.ExecutionRun{{
-		ID: "agent", NodeRun: "run", Goal: "goal", Task: "task",
+		ID: "agent", Execution: "run", Goal: "goal", Task: "task",
 		SelectionFailures: []studio.RunSelectionObservation{{AccountName: "account", AccountRef: "account-ref", Reason: "rate_limited"}},
 	}}}
 	part := ProjectionPart[studio.ExecutionQuery]{Status: "ok", Data: &studioQuery}
@@ -318,8 +315,8 @@ func TestBriefingRetainsStaleOwnerAndBoundsEvidence(t *testing.T) {
 	for i := range replaced {
 		replaced[i] = fmt.Sprintf("run-%04d", i)
 	}
-	history := flow.RunHistory{Run: "current", Node: "n", Inputs: refs, Artifacts: refs, Operations: operations, Lineage: flow.RunExecutionLineage{ReplacedRuns: replaced}, LineageDigest: [32]byte{4}, BriefingDigest: [32]byte{5}}
-	task := flow.Task{ID: "task", Graph: flow.ExecutionGraph{Nodes: []flow.Node{{ID: "n", Outcomes: []string{"done"}}}}}
+	history := flow.RunHistory{Run: "current", WorkUnit: "n", Inputs: refs, Artifacts: refs, Operations: operations, Lineage: flow.RunExecutionLineage{ReplacedRuns: replaced}, LineageDigest: [32]byte{4}, BriefingDigest: [32]byte{5}}
+	task := flow.Task{ID: "task", Workflow: flow.WorkflowSpecification{Units: []flow.WorkUnit{{ID: "n", Outcomes: []string{"done"}}}}}
 	brief := ExecutionBriefing{Run: history.Run}
 	addFlowRunBriefing(&brief, task, history)
 	assertBoundedBriefingEvidence(t, brief)

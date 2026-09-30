@@ -9,7 +9,7 @@ import (
 
 func TestTaskCompletionRestartRejectsStaleOrUntrustedEvidence(t *testing.T) {
 	for name, change := range map[string]func(*TaskCompletionRecoveryCommand){
-		"graph":  func(c *TaskCompletionRecoveryCommand) { c.ExpectedRevision.Revision++ },
+		"graph":  func(c *TaskCompletionRecoveryCommand) { c.ExpectedWorkflowRun += "-foreign" },
 		"intent": func(c *TaskCompletionRecoveryCommand) { c.IntentDigest[0]++ },
 		"path":   func(c *TaskCompletionRecoveryCommand) { c.PathReference += "stale" },
 		"scope":  func(c *TaskCompletionRecoveryCommand) { c.ScopeRevision++ },
@@ -17,7 +17,7 @@ func TestTaskCompletionRestartRejectsStaleOrUntrustedEvidence(t *testing.T) {
 		"source": func(c *TaskCompletionRecoveryCommand) { c.ResultDigest[0]++ },
 		"owner":  func(c *TaskCompletionRecoveryCommand) { c.OwnerEvidence = nil },
 		"runs": func(c *TaskCompletionRecoveryCommand) {
-			c.OwnerEvidence.Sources = []WorkRecoverySource{{Node: string(c.SourceNode), Runs: []string{"foreign-run"}}}
+			c.OwnerEvidence.Sources = []WorkRecoverySource{{WorkUnit: string(c.SourceWork), Runs: []string{"foreign-run"}}}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -76,17 +76,17 @@ func TestTaskCompletionRestartRejectsHeldOrUsedClosure(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				node, state := NodeID("B-finalize"), NodeRunning
+				node, state := WorkID("B-finalize"), WorkRunning
 				if name == "accepted" {
-					state = NodeSucceeded
+					state = WorkSucceeded
 				}
 				if name == "publication" {
-					node, state = NodeID(DevelopmentPublish), NodeSucceeded
+					node, state = WorkID(DevelopmentPublish), WorkSucceeded
 				}
 				if name == "analysis-active" {
 					node = analysis
 				}
-				if _, err := r.store.db.Exec(`UPDATE flow_nodes SET state=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, state, c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, node); err != nil {
+				if _, err := r.store.db.Exec(`UPDATE flow_work_progress SET state=? WHERE project=? AND workflow_id=? AND id=?`, state, c.Project, c.ExpectedWorkflowRun, node); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -103,7 +103,7 @@ func TestTaskCompletionRestartRejectsHeldOrUsedClosure(t *testing.T) {
 
 func TestTaskCompletionRestartKeepsExhaustedRetryAllowance(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t)
-	if _, err := r.store.db.Exec(`UPDATE flow_nodes SET retry_count=2 WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, c.SourceNode); err != nil {
+	if _, err := r.store.db.Exec(`UPDATE flow_work_progress SET retry_count=2 WHERE project=? AND workflow_id=? AND id=?`, c.Project, c.ExpectedWorkflowRun, c.SourceWork); err != nil {
 		t.Fatal(err)
 	}
 	out, err := r.RecoverTaskCompletion(t.Context(), c)
@@ -111,7 +111,7 @@ func TestTaskCompletionRestartKeepsExhaustedRetryAllowance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var used int
-	if err = r.store.db.QueryRow(`SELECT retry_count FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, out.Revision.ID, out.Revision.Revision, out.Node).Scan(&used); err != nil || used != 2 {
+	if err = r.store.db.QueryRow(`SELECT retry_count FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, c.Project, out.WorkflowRun, out.WorkUnit).Scan(&used); err != nil || used != 2 {
 		t.Fatal("retry allowance reset", used, err)
 	}
 }
@@ -129,7 +129,7 @@ func TestTaskCompletionRecoveryReceiptFailureRollsBackRevision(t *testing.T) {
 		t.Fatal("fresh graph escaped receipt rollback")
 	}
 	b := mustQueryBundle(t, r, c.Project, c.Goal)
-	if lineageTask(b, c.Task).Graph.Revision != c.ExpectedRevision {
+	if lineageTask(b, c.Task).Workflow.WorkflowRun != c.ExpectedWorkflowRun {
 		t.Fatal("current revision advanced on failed commit")
 	}
 }

@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"testing"
 )
@@ -31,14 +30,14 @@ func runLogSnapshotFixture(t *testing.T) (*Store, AdmissionCommand, RunManifest,
 	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "snapshot.sqlite"))
 	command := manifestFixture(t, s)
-	command.Origin.NodeRun.ExecutionGraph = json.RawMessage(`{"ID":"graph","Revision":1}`)
-	manifest, err := s.Admit(t.Context(), command)
+
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := mustAppendSnapshotBatch(t, s, command.Lane, manifest.ID, "dispatch-1", publicBatch("invocation-1", "item-1", "event-1", "before"))
 	second := mustAppendSnapshotBatch(t, s, command.Lane, manifest.ID, "dispatch-2", publicBatch("invocation-2", "item-2", "event-2", "also-before"))
-	cut, err := s.OpenRunLogSnapshot(t.Context(), command.Lane.Room.Project, command.Origin.NodeRun.Goal, command.Origin.NodeRun.Task)
+	cut, err := s.OpenRunLogSnapshot(t.Context(), command.Lane.Room.Project, command.Origin.WorkExecution.Goal, command.Origin.WorkExecution.Task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +70,8 @@ func assertSnapshotReplay(t *testing.T, replay RunLogReplayPage, third RunLogBat
 func TestRunLogSnapshotDoesNotDecodeUnrelatedTaskBodies(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "isolation.sqlite"))
 	selected := manifestFixture(t, s)
-	selected.Origin.NodeRun.ExecutionGraph = json.RawMessage(`{"ID":"graph","Revision":1}`)
-	selectedManifest, err := s.Admit(t.Context(), selected)
+
+	selectedManifest, err := admitSessionFixture(s, t.Context(), selected)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +79,9 @@ func TestRunLogSnapshotDoesNotDecodeUnrelatedTaskBodies(t *testing.T) {
 		t.Fatal(err)
 	}
 	unrelated := selected
-	unrelated.Origin.NodeRun = new(NodeRunRequest(*selected.Origin.NodeRun))
-	unrelated.Origin.NodeRun.Task, unrelated.Origin.NodeRun.RunID = "other-task", "other-node-run"
-	unrelatedManifest, err := s.Admit(t.Context(), unrelated)
+	unrelated.Origin.WorkExecution = new(WorkExecutionRequest(*selected.Origin.WorkExecution))
+	unrelated.Origin.WorkExecution.Task, unrelated.Origin.WorkExecution.RunID = "other-task", "other-node-run"
+	unrelatedManifest, err := admitSessionFixture(s, t.Context(), unrelated)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +92,7 @@ func TestRunLogSnapshotDoesNotDecodeUnrelatedTaskBodies(t *testing.T) {
 	if _, err = s.db.Exec(`DROP TRIGGER studio_run_log_observations_no_update; UPDATE studio_run_log_observations SET payload='not-json',payload_bytes=8 WHERE sequence=?`, bad.Sequence); err != nil {
 		t.Fatal(err)
 	}
-	cut, err := s.OpenRunLogSnapshot(t.Context(), selected.Lane.Room.Project, selected.Origin.NodeRun.Goal, selected.Origin.NodeRun.Task)
+	cut, err := s.OpenRunLogSnapshot(t.Context(), selected.Lane.Room.Project, selected.Origin.WorkExecution.Goal, selected.Origin.WorkExecution.Task)
 	if err != nil || len(cut.Candidates()) != 1 || cut.Candidates()[0].Manifest.ID != selectedManifest.ID {
 		t.Fatal(cut, err)
 	}
@@ -113,12 +112,12 @@ func TestRunLogSnapshotDoesNotDecodeUnrelatedTaskBodies(t *testing.T) {
 func TestRunLogReplayVerifiesEmptyThroughAndRejectsPositions(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "replay.sqlite"))
 	command := manifestFixture(t, s)
-	command.Origin.NodeRun.ExecutionGraph = json.RawMessage(`{"ID":"graph","Revision":1}`)
-	manifest, err := s.Admit(t.Context(), command)
+
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cut, err := s.OpenRunLogSnapshot(t.Context(), command.Lane.Room.Project, command.Origin.NodeRun.Goal, command.Origin.NodeRun.Task)
+	cut, err := s.OpenRunLogSnapshot(t.Context(), command.Lane.Room.Project, command.Origin.WorkExecution.Goal, command.Origin.WorkExecution.Task)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,9 +13,9 @@ import (
 // WorktreeOrigin fixes the Flow claim lineage, not a Studio scheduling decision.
 // A later Run gets a new allocation; it cannot take ownership by changing a token.
 type WorktreeOrigin struct {
-	Project, Goal, Task, Node, RunID string
-	Epoch                            int64
-	ClaimToken                       string
+	Project, Goal, Task, WorkUnit, RunID string
+	Epoch                                int64
+	ClaimToken                           string
 }
 
 type WorktreeCommand struct {
@@ -89,7 +89,7 @@ func AllocateWorktree(ctx context.Context, c WorktreeCommand, port WorktreeLease
 
 func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, string, error) {
 	r := WorktreeReceipt{Origin: c.Origin, BaseCommit: c.BaseCommit}
-	for _, value := range []string{c.Origin.Project, c.Origin.Goal, c.Origin.Task, c.Origin.Node, c.Origin.RunID, c.Origin.ClaimToken} {
+	for _, value := range []string{c.Origin.Project, c.Origin.Goal, c.Origin.Task, c.Origin.WorkUnit, c.Origin.RunID, c.Origin.ClaimToken} {
 		if !validKey(value) {
 			return r, "", errors.New("invalid worktree lineage")
 		}
@@ -130,7 +130,7 @@ func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, stri
 }
 
 func worktreeOwner(common string, o WorktreeOrigin) string {
-	identity, _ := json.Marshal([]string{common, o.Project, o.Goal, o.Task, o.Node, o.RunID})
+	identity, _ := json.Marshal([]string{common, o.Project, o.Goal, o.Task, o.WorkUnit, o.RunID})
 	return fmt.Sprintf("studio-worktree-%x", sha256.Sum256(identity))
 }
 

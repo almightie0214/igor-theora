@@ -47,7 +47,7 @@ func activeProcessOperation(t *testing.T, f *sessionFixture, manifest studio.Run
 	}
 	prefix := "process-" + string(manifest.ID) + "-"
 	for _, operation := range pending {
-		if operation.RunID == manifest.Admission.Origin.NodeRun.RunID && operation.Operation.State == "active" && strings.HasPrefix(operation.Operation.ID, prefix) {
+		if operation.RunID == manifest.Admission.Origin.WorkExecution.RunID && operation.Operation.State == "active" && strings.HasPrefix(operation.Operation.ID, prefix) {
 			return operation.Operation.ID
 		}
 	}
@@ -109,7 +109,7 @@ func unknownProcessSource(t *testing.T, f *sessionFixture, manifest studio.RunMa
 			t.Fatal(err)
 		}
 		for _, candidate := range pending {
-			if candidate.RunID == manifest.Admission.Origin.NodeRun.RunID && candidate.Operation.ID == operation {
+			if candidate.RunID == manifest.Admission.Origin.WorkExecution.RunID && candidate.Operation.ID == operation {
 				source, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", candidate.RunID, candidate.Operation.ID)
 				if err == nil && source.Operation.State == "unknown" && source.RunState == "suspended" {
 					return source
@@ -119,9 +119,9 @@ func unknownProcessSource(t *testing.T, f *sessionFixture, manifest studio.RunMa
 		time.Sleep(25 * time.Millisecond)
 	}
 	pending, _ := f.server.runtime.root.flow.PendingExecutionOperations(t.Context(), "project")
-	state, stateErr := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", flow.GoalID(manifest.Admission.Origin.NodeRun.Goal))
+	state, stateErr := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", flow.GoalID(manifest.Admission.Origin.WorkExecution.Goal))
 	effects, effectErr := f.server.runtime.agents.store.ToolEffects(t.Context(), manifest.Admission.Lane, manifest.ID, "", 100)
-	t.Logf("pending=%+v runtime=%+v runtimeErr=%v effects=%+v effectErr=%v", pending, state.Nodes[flow.NodeID(manifest.Admission.Origin.NodeRun.Node)], stateErr, effects, effectErr)
+	t.Logf("pending=%+v runtime=%+v runtimeErr=%v effects=%+v effectErr=%v", pending, state.Units[flow.WorkID(manifest.Admission.Origin.WorkExecution.WorkUnit)], stateErr, effects, effectErr)
 	t.Fatal("canceled process did not retain an unknown operation")
 	return flow.ExecutionOperationSource{}
 }

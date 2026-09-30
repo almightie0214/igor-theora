@@ -9,19 +9,19 @@ var investigationEnvelopeSchema = []submissionField{
 
 var investigationProposalSchema = []submissionField{
 	{"Source", "non-empty string"}, {"ResultDigest", "source result digest"},
-	{"ExpectedRevision", "revision object"}, {"Guidance", "non-empty string"},
+	{"ExpectedWorkflowRun", "non-empty string"}, {"Guidance", "non-empty string"},
 	{"ResumeCondition", "exact input predicate object"}, {"Evidence", "non-empty array of artifact IDs"},
 }
 
 var prerequisiteInvestigationSchema = []submissionField{
 	{"Source", "non-empty string"}, {"ResultDigest", "source result digest"},
-	{"ExpectedRevision", "revision object"}, {"Guidance", "non-empty string"},
+	{"ExpectedWorkflowRun", "non-empty string"}, {"Guidance", "non-empty string"},
 	{"Evidence", "non-empty array of artifact IDs"}, {"Prerequisite", "prerequisite plan object"},
 }
 
 var conflictInvestigationSchema = []submissionField{
 	{"Source", "non-empty string"}, {"ResultDigest", "source result digest"},
-	{"ExpectedRevision", "revision object"}, {"Guidance", "non-empty string"},
+	{"ExpectedWorkflowRun", "non-empty string"}, {"Guidance", "non-empty string"},
 	{"Evidence", "non-empty array of artifact IDs"}, {"Conflict", "conflict repair plan object"},
 }
 
@@ -48,6 +48,12 @@ func validateInvestigationSubmission(o *LoopOutput, fields map[string]json.RawMe
 	if domain != "" && action != "continue_work" {
 		return invalidSubmission("$.action", "continue_work when a domain plan is present", "domain investigation cannot use a non-continuation action")
 	}
+	if raw, ok := m["FreshPerspective"]; ok {
+		var fresh bool
+		if string(raw) == "null" || json.Unmarshal(raw, &fresh) != nil || (fresh && action != "continue_work") {
+			return invalidSubmission("$.investigation.FreshPerspective", "boolean advice on continue_work", "invalid perspective advice")
+		}
+	}
 	if err = validateInvestigationCore(m); err != nil {
 		return err
 	}
@@ -59,9 +65,6 @@ func validateInvestigationSubmission(o *LoopOutput, fields map[string]json.RawMe
 		err = validateInvestigationCondition(m["ResumeCondition"])
 	}
 	if err != nil {
-		return err
-	}
-	if err = validateSubmissionRevision(m["ExpectedRevision"], "$.investigation.ExpectedRevision"); err != nil {
 		return err
 	}
 	return validateMergeBases(m["Evidence"])
@@ -94,6 +97,9 @@ func investigationSubmissionBody(raw json.RawMessage) (map[string]json.RawMessag
 		schema = conflictInvestigationSchema
 		domain = "conflict"
 	}
+	if _, ok := m["FreshPerspective"]; ok {
+		schema = append(append([]submissionField(nil), schema...), submissionField{"FreshPerspective", "boolean"})
+	}
 	if err := validateSubmissionFields(m, "$.investigation", schema); err != nil {
 		return nil, "", err
 	}
@@ -101,7 +107,7 @@ func investigationSubmissionBody(raw json.RawMessage) (map[string]json.RawMessag
 }
 
 func validateInvestigationCore(m map[string]json.RawMessage) error {
-	for _, name := range []string{"Source", "Guidance"} {
+	for _, name := range []string{"Source", "Guidance", "ExpectedWorkflowRun"} {
 		var value string
 		if json.Unmarshal(m[name], &value) != nil || len(value) == 0 {
 			return invalidSubmission("$.investigation."+name, "non-empty string", "invalid investigation field")

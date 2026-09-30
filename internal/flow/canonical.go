@@ -33,11 +33,11 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 	b.Tasks = append([]Task{}, b.Tasks...)
 	b.Edges = sortValues(b.Edges)
 	for i := range b.Tasks {
-		g := &b.Tasks[i].Graph
+		g := &b.Tasks[i].Workflow
 		g.Development = canonicalDevelopment(g.Development)
-		g.Nodes = append([]Node{}, g.Nodes...)
-		for j := range g.Nodes {
-			n := &g.Nodes[j]
+		g.Units = append([]WorkUnit{}, g.Units...)
+		for j := range g.Units {
+			n := &g.Units[j]
 			n.Investigation = cloneInvestigation(n.Investigation)
 			if n.InvestigationContinuation != nil {
 				m := *n.InvestigationContinuation
@@ -63,11 +63,9 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 			n.Inputs = sortValues(n.Inputs)
 			n.Outputs = sortValues(n.Outputs)
 		}
-		g.Nodes = sortValues(g.Nodes)
-		g.Edges = sortValues(g.Edges)
-		g.CompletionNodes = sortValues(g.CompletionNodes)
-		g.Revision.ContentDigest = [32]byte{}
-		g.Revision.ContentDigest = sha256.Sum256(canonicalJSON(*g))
+		g.Units = sortValues(g.Units)
+		g.Requirements = sortValues(g.Requirements)
+		g.Required = sortValues(g.Required)
 	}
 	b.Tasks = sortValues(b.Tasks)
 	b.Graph.ContentDigest = [32]byte{}

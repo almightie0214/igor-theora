@@ -20,7 +20,7 @@ export function predecessorTasks(bundle, task) {
 const lifecycleLabels = { registered: '등록됨', running: '실행 중', completed: '완료', pending: '대기', active: '진행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
 export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확인';
 export const stageLabel = value => ({ implement: '모델 구현', finalize_implementation: '구현 결과 저장', review: '독립 검토', fix: '모델 수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정', 'budget-conductor': '예산 확인', 'token-assessment': '예산 확인', token_assessment: '예산 확인', triage: '검토 결과 분류', conflict_analysis: '충돌 원인 조사', 'conflict-analysis': '충돌 원인 조사', conflict_repair: '충돌 수정', 'conflict-repair': '충돌 수정', investigation: '원인 조사', prerequisite: '선행 작업 복구' })[String(value || '').toLowerCase().replace(/^development[./]/, '')] || `기타 · ${value || '단계 미확인'}`;
-export const nodeStage = (graph, node) => graph?.Development?.Nodes?.find(binding => binding.ID === node?.ID)?.Stage || node?.Key;
+export const workStage = (workflow, unit) => workflow?.Development?.Units?.find(binding => binding.ID === unit?.ID)?.Stage || unit?.Key;
 
 export const userStages = [
   { key: 'implementation', label: '구현' },
@@ -46,13 +46,13 @@ export function userStage(value) {
 export function taskStageProgress(goal, task, runtime) {
   const bundle = runtime?.Snapshot?.Bundle;
   const matching = bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
-  const graph = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Graph;
+  const workflow = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Workflow;
   const stages = new Map(userStages.map(stage => [stage.key, []]));
-  for (const node of graph?.Nodes || []) {
-    const binding = graph.Development?.Nodes?.find(item => item.ID === node.ID);
+  for (const unit of workflow?.Units || []) {
+    const binding = workflow.Development?.Units?.find(item => item.ID === unit.ID);
     if (binding?.Retired) continue;
-    const stage = userStage(binding?.Stage || node.Key);
-    const live = matching ? runtime.Frontier?.Nodes?.[node.ID] : undefined;
+    const stage = userStage(binding?.Stage || unit.Key);
+    const live = matching ? runtime.Frontier?.Units?.[unit.ID] : undefined;
     const state = stage.key === 'unknown' ? 'unknown' : live?.Task === task ? live.State || 'unknown' : 'unknown';
     if (!stages.has(stage.key)) stages.set(stage.key, []);
     stages.get(stage.key).push(state);
@@ -70,18 +70,18 @@ export function taskStageProgress(goal, task, runtime) {
 export function taskProgress(goal, task, runtime) {
   const bundle = runtime?.Snapshot?.Bundle;
   const matching = bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
-  const graph = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Graph;
+  const workflow = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Workflow;
   const order = ['작업 준비', '모델 구현', '모델 수정', '구현 결과 저장', '통합 준비', '구조 검사', '독립 검토', '통합 게시', '게시'];
   const stages = new Map();
-  for (const node of graph?.Nodes || []) {
-    const binding = graph.Development?.Nodes?.find(item => item.ID === node.ID);
+  for (const unit of workflow?.Units || []) {
+    const binding = workflow.Development?.Units?.find(item => item.ID === unit.ID);
     if (binding?.Retired) continue;
-    const key = String(binding?.Stage || node.ExecutorKey || node.Key || '').replace(/^development[./]/, '').split('/').at(-1);
+    const key = String(binding?.Stage || unit.ExecutorKey || unit.Key || '').replace(/^development[./]/, '').split('/').at(-1);
     const stage = key === 'triage' ? '독립 검토' : stageLabel(key);
-    const live = matching ? runtime.Frontier?.Nodes?.[node.ID] : undefined;
+    const live = matching ? runtime.Frontier?.Units?.[unit.ID] : undefined;
     const state = live?.Task === task ? live.State || 'unknown' : 'unknown';
     if (!stages.has(stage)) stages.set(stage, new Map());
-    const branches = stages.get(stage), branch = binding?.BranchID || node.ID;
+    const branches = stages.get(stage), branch = binding?.BranchID || unit.ID;
     const round = binding?.Round || 0, previous = branches.get(branch);
     if (!previous || round > previous.round) branches.set(branch, { round, states: [state] });
     else if (round === previous.round) previous.states.push(state);

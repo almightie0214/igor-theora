@@ -21,7 +21,7 @@ func IntegrationConfirmationCommand(commandID string, i flow.IntegrationIntent, 
 
 func integrationObservationCommand(commandID string, i flow.IntegrationIntent, e studio.IntegrationPublishEvidence) (flow.ConfirmIntegrationCommand, error) {
 	q, b := i.Request, i.Candidate.Binding
-	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 	if e.Intent != i.Identity || e.Reservation != i.Reservation || e.Origin != origin {
 		return flow.ConfirmIntegrationCommand{}, flow.ErrStaleRun
 	}

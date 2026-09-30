@@ -47,7 +47,7 @@ export async function testViewportBrowser(evaluate, command, scratch) {
   await evaluate(`(() => {
     document.querySelector('[data-close-detail]').click();
     graphBundle = { ...graphBundle,
-      Tasks: Array.from({ length: 40 }, (_, i) => ({ ID: 't' + i, Key: 't' + i, Objective: 'Task ' + i, Graph: { Nodes: [] } })),
+      Tasks: Array.from({ length: 40 }, (_, i) => ({ ID: 't' + i, Key: 't' + i, Objective: 'Task ' + i, Workflow: { WorkflowRun: 'workflow-' + i, Units: [] } })),
       Edges: Array.from({ length: 32 }, (_, i) => ({ From: 't' + i, To: 't' + (i + 8), Kind: 'requires_success' }))
     };
     window.dispatchEvent(new Event('theora-owner-change'));
@@ -169,7 +169,7 @@ export async function testViewportBrowser(evaluate, command, scratch) {
   await click('[data-graph-expand]');
   await click('[data-graph-close]');
   assert.equal(await evaluate('fullscreenRequests'), 0, 'native fullscreen is never requested');
-  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/execution/control/query", "/api/development/query", "/api/studio/accounts/query"].includes(r))'), true);
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/execution/control/query", "/api/development/query", "/api/studio/accounts/query", "/api/run/logs/query", "/api/run/logs/stream"].includes(r))'), true);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await testDetailVisibility(evaluate, command, wait);

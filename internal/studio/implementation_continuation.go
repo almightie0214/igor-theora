@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 )
 
@@ -12,16 +13,16 @@ import (
 // and cumulative budget. It does not authorize replay of a crashed or unknown
 // effect. The budget terminal fence is checked before admission and dispatch.
 func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
-	q := c.Origin.NodeRun
-	if q == nil || q.SessionSourceRun == "" {
+	q := c.Origin.WorkExecution
+	if q == nil || q.WorkspaceSourceRun == "" {
 		return RunManifest{}, ErrConflict
 	}
 	if err := s.prepareWaitingWorkContinuation(ctx, c, *q); err != nil {
-		return RunManifest{}, err
+		return RunManifest{}, fmt.Errorf("continuation waiting source: %w",err)
 	}
 	previous, err := s.implementationPredecessor(ctx, *q)
 	if err != nil {
-		return RunManifest{}, err
+		return RunManifest{}, fmt.Errorf("continuation workspace source: %w",err)
 	}
 	if c.Lane.Room.Project != previous.Admission.Lane.Room.Project || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
 		return RunManifest{}, ErrConflict
@@ -48,7 +49,7 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 	return s.Admit(ctx, c)
 }
 
-func (s *Store) prepareWaitingWorkContinuation(ctx context.Context, c AdmissionCommand, q NodeRunRequest) error {
+func (s *Store) prepareWaitingWorkContinuation(ctx context.Context, c AdmissionCommand, q WorkExecutionRequest) error {
 	if q.ContinuationRun == "" {
 		return nil
 	}
@@ -64,7 +65,7 @@ func (s *Store) prepareWaitingWorkContinuation(ctx context.Context, c AdmissionC
 
 // PrepareWaitingWorkContinuation makes an explicit Flow continuation readable
 // to workspace planning without reopening the predecessor Agent Run.
-func (s *Store) PrepareWaitingWorkContinuation(ctx context.Context, q NodeRunRequest) error {
+func (s *Store) PrepareWaitingWorkContinuation(ctx context.Context, q WorkExecutionRequest) error {
 	if q.ContinuationRun == "" {
 		return nil
 	}
@@ -75,8 +76,8 @@ func (s *Store) PrepareWaitingWorkContinuation(ctx context.Context, q NodeRunReq
 	return s.sealWaitingWorkContinuation(ctx, previous)
 }
 
-func (s *Store) waitingWorkContinuationPredecessor(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
-	previous, err := s.NodeRunManifest(ctx, q.Project, q.ContinuationRun)
+func (s *Store) waitingWorkContinuationPredecessor(ctx context.Context, q WorkExecutionRequest) (RunManifest, error) {
+	previous, err := s.WorkExecutionManifest(ctx, q.Project, q.ContinuationRun)
 	if err != nil {
 		return RunManifest{}, err
 	}
@@ -86,8 +87,8 @@ func (s *Store) waitingWorkContinuationPredecessor(ctx context.Context, q NodeRu
 	return previous, nil
 }
 
-func (s *Store) implementationPredecessor(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
-	m, err := s.WorkSession(ctx, q)
+func (s *Store) implementationPredecessor(ctx context.Context, q WorkExecutionRequest) (RunManifest, error) {
+	m, err := s.workSource(ctx, q, q.WorkspaceSourceRun, false)
 	if err == nil && (m.Admission.Fix != nil || m.Admission.Review != nil) {
 		return RunManifest{}, ErrConflict
 	}
@@ -99,10 +100,10 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	if current.Digest != m.Digest || m.Admission.Origin.NodeRun == nil {
+	if current.Digest != m.Digest || m.Admission.Origin.WorkExecution == nil {
 		return ImplementationReference{}, ErrConflict
 	}
-	q := *m.Admission.Origin.NodeRun
+	q := *m.Admission.Origin.WorkExecution
 	if err = s.validateContinuedCapture(ctx, q, m, w); err != nil {
 		return ImplementationReference{}, err
 	}
@@ -113,11 +114,11 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: w.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationNode: command.Finalization.Node, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
+	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: w.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationWorkUnit: command.Finalization.WorkUnit, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
 	return retainCapturedImplementation(ctx, command, artifact, lease)
 }
 
-func (s *Store) validateContinuedCapture(ctx context.Context, q NodeRunRequest, m RunManifest, w WorktreeReceipt) error {
+func (s *Store) validateContinuedCapture(ctx context.Context, q WorkExecutionRequest, m RunManifest, w WorktreeReceipt) error {
 	previous, err := s.implementationPredecessor(ctx, q)
 	if errors.Is(err, sql.ErrNoRows) {
 		// A recovered allocation can predate the very first Studio admission.
@@ -135,7 +136,9 @@ func (s *Store) validateContinuedCapture(ctx context.Context, q NodeRunRequest, 
 			return ErrConflict
 		}
 	}
-	if w.Origin.Project != q.Project || w.Origin.Goal != q.Goal || w.Origin.Task != q.Task || w.Origin.Node != q.Node {
+	// Workspace ownership remains the original allocation across authenticated
+	// source-linked work. The predecessor/path/Crew checks above bind this use.
+	if [3]string{w.Origin.Project,w.Origin.Goal,w.Origin.Task} != [3]string{q.Project,q.Goal,q.Task} {
 		return ErrConflict
 	}
 	return nil

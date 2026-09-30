@@ -67,7 +67,7 @@ func (a sessionFixtureAdapter) prepare(t *testing.T, m RunManifest) (ContextView
 	request.Instructions = nil
 	request.Content = append(request.Content, InvocationContent{ID: "alternate-input", Kind: "text", Role: "user", Text: "alternate provider input"})
 	command := SelectionCommand{Lane: m.Admission.Lane, Run: m.ID, Invocation: id, Dispatch: id + "-http"}
-	claim := originExecutionClaim(m.Admission.Origin.NodeRun)
+	claim := originExecutionClaim(m.Admission.Origin.WorkExecution)
 	selected := SelectionReceipt{ID: id + "-selection", Policy: RotationSnapshot{Provider: request.Scope.Provider, Mode: RotationContinuity}, Cursor: 1, Reason: "deterministic-fixture"}
 	selected.Binding = CallBinding{Project: claim.Project, CommandID: selected.ID, RunID: claim.RunID, ClaimToken: claim.ClaimToken, Epoch: claim.Epoch, AgentRun: string(m.ID), Invocation: id, Dispatch: command.Dispatch, Route: SelectionRoute{Provider: request.Scope.Provider, Group: "local", Account: "local-fixture", Model: request.Scope.Model}}
 	raw, _ := json.Marshal(command)
@@ -121,12 +121,13 @@ func sessionProviderAttempt(t *testing.T, s *Store, previous RunManifest, node s
 		t.Fatal(err)
 	}
 	origin := previous.Admission.Origin
-	request := *origin.NodeRun
+	request := *origin.WorkExecution
 	request.RunID = node
-	origin.NodeRun = &request
+	request.ContextSourceRun = previous.Admission.Origin.WorkExecution.RunID
+	origin.WorkExecution = &request
 	budget := previous.Admission.Budget
 	budget.PreviousRun = previous.ID
-	next, err := s.Admit(t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
+	next, err := admitSessionFixture(s, t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,7 @@ import "testing"
 func TestTaskCompletionRestartPublicationReleasesDependency(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t, func(b *GoalBundle) {
 		downstream := validBundle().Tasks[0]
-		downstream.ID, downstream.Key, downstream.Graph.Revision.ID = "downstream", "downstream", "downstream-graph"
+		downstream.ID, downstream.Key, downstream.Workflow.WorkflowRun = "downstream", "downstream", "downstream-graph"
 		b.Tasks = append(b.Tasks, downstream)
 		b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	})

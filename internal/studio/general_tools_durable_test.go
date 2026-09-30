@@ -22,7 +22,7 @@ func TestPatchDurableReplayConflictAndUnknown(t *testing.T) {
 	material["Tools"] = []string{"workspace.patch", "workspace.read"}
 	raw, _ := json.Marshal(material)
 	c.Crew, _ = CaptureCrewMaterial(raw, sha256.Sum256(raw))
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ func TestIntegrationConflictIgnoresOrdinaryNodeOutcome(t *testing.T) {
 			ctx := context.Background()
 			r := integrationRoot(t)
 			b := validBundle()
-			b.Tasks[0].Graph.Nodes[0].Outcomes = append(b.Tasks[0].Graph.Nodes[0].Outcomes, "conflict")
+			b.Tasks[0].Workflow.Units[0].Outcomes = append(b.Tasks[0].Workflow.Units[0].Outcomes, "conflict")
 			if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 				t.Fatal(err)
 			}
@@ -45,7 +45,7 @@ func TestIntegrationConflictIgnoresOrdinaryNodeOutcome(t *testing.T) {
 func assertOrdinaryConflictSettlement(t *testing.T, r Root, q ExecutionRequest, unknown bool) {
 	t.Helper()
 	var node, run string
-	err := r.store.db.QueryRow(`SELECT n.state,r.state FROM flow_nodes n JOIN flow_runs r ON r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision=n.graph_revision AND r.node_id=n.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&node, &run)
+	err := r.store.db.QueryRow(`SELECT n.state,r.state FROM flow_work_progress n JOIN flow_execution_records r ON r.project=n.project AND r.workflow_id=n.workflow_id AND r.work_unit=n.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&node, &run)
 	if err != nil {
 		t.Fatal(err)
 	}

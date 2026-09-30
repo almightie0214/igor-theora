@@ -26,7 +26,7 @@ func indexScopeSnapshots(project ProjectKey, snapshots []DecisionSnapshot) (map[
 			}
 			taskIDs[task.ID] = true
 			ref := ScopeTaskRef{Goal: s.Bundle.ID, Task: task.ID}
-			t := scopeTask{ref: ref, task: task, nodes: s.Nodes, state: d.Tasks[task.ID]}
+			t := scopeTask{ref: ref, task: task, nodes: s.Units, state: d.Tasks[task.ID]}
 			for _, edge := range s.Bundle.Edges {
 				if edge.To == task.ID {
 					t.parents = append(t.parents, ScopeTaskRef{Goal: s.Bundle.ID, Task: edge.From})
@@ -42,10 +42,10 @@ func indexScopeSnapshots(project ProjectKey, snapshots []DecisionSnapshot) (map[
 }
 
 func validateScopeCompletion(t scopeTask, states map[TaskID]TaskState) error {
-	for _, n := range t.task.Graph.Nodes {
+	for _, n := range t.task.Workflow.Units {
 		v := t.nodes[n.ID]
-		if v.State == NodeRunning && blank(v.ActiveRun) {
-			return &IntegrityError{Node: n.ID, Detail: "running scope Node lacks active Run"}
+		if v.State == WorkRunning && blank(v.ActiveRun) {
+			return &IntegrityError{WorkUnit: n.ID, Detail: "running scope WorkUnit lacks active Run"}
 		}
 	}
 	if t.state != TaskSucceeded {

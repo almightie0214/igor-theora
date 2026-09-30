@@ -18,7 +18,7 @@ func TestIntegrationAcceptanceReviewedTreeAfterLostResult(t *testing.T) {
 	db, s := openJournal(t, path)
 	r := initializeDeveloperLoop(t, s)
 	bundle := developerLoopBundle()
-	bundle.Tasks[1].Graph.Development.IntegrationGitTargetKey = "local-target"
+	bundle.Tasks[1].Workflow.Development.IntegrationGitTargetKey = "local-target"
 	// D depends only on B; parked A must neither block B nor satisfy D.
 	bundle.Edges = []flow.TaskEdge{{From: "B", To: "D", Kind: flow.RequiresSuccess}}
 	if _, err := r.Publish(ctx, flow.PublishCommand{Project: "p", CommandID: "publish", Bundle: bundle}); err != nil {

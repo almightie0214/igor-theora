@@ -23,7 +23,7 @@ func implementationFixture(t *testing.T) (ImplementationCommand, WorktreeLeasePo
 	worktreeGit(t, r.Path, "add", "source.txt")
 	worktreeGit(t, r.Path, "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "-c", "core.hooksPath=", "commit", "-qm", "implementation")
 	commit := strings.TrimSpace(worktreeGit(t, r.Path, "rev-parse", "HEAD"))
-	return ImplementationCommand{Worktree: r, Commit: commit, SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}, port
+	return ImplementationCommand{Worktree: r, Commit: commit, SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}}, port
 }
 
 func TestImplementationRejectsOmittedChanges(t *testing.T) {

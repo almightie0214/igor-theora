@@ -25,7 +25,7 @@ func TestLocalAPILogBatchFence(t *testing.T) {
 	assertRunLogSnapshotJSONArrays(t, batch)
 	assertMalformedRunLogSnapshotRejected(t, api, token, query, batch)
 	batch, pages := drainRunLogSnapshot(t, api, token, query, batch)
-	if len(pages) != 1 || pages[0].Manifest.ID != manifest.ID || pages[0].Manifest.NodeRun != run.RunID || batch.Scope == "" || batch.CoveredThrough == "" || batch.ReadyThrough == "" {
+	if len(pages) != 1 || pages[0].Manifest.ID != manifest.ID || pages[0].Manifest.Execution != run.RunID || batch.Scope == "" || batch.CoveredThrough == "" || batch.ReadyThrough == "" {
 		t.Fatal(batch)
 	}
 	query.Task = "foreign"
@@ -64,22 +64,22 @@ func TestPublicRunLogBatchPreservesRecordedAt(t *testing.T) {
 	}
 }
 
-func TestReconcileRunLogCandidatesKeepsEarlierRevisionAndIsolatesMismatch(t *testing.T) {
-	receipt := flow.TaskLineageReceipt{Project: "project", Goal: "goal", Task: "task", Graph: flow.GraphRevision{ID: "graph", Revision: 3}, AllowedNodeRuns: []flow.TaskLineageNodeRun{
-		{Run: "earlier", Node: "node", Graph: flow.GraphRevision{ID: "graph", Revision: 1}},
-		{Run: "current", Node: "node", Graph: flow.GraphRevision{ID: "graph", Revision: 3}},
-		{Run: "missing", Node: "node", Graph: flow.GraphRevision{ID: "graph", Revision: 2}},
-		{Run: "mismatch", Node: "node", Graph: flow.GraphRevision{ID: "graph", Revision: 2}},
+func TestReconcileRunLogCandidatesKeepsExactExecutionsAndIsolatesMismatch(t *testing.T) {
+	receipt := flow.TaskLineageReceipt{Project: "project", Goal: "goal", Task: "task", WorkflowRun: "workflow", AllowedExecutions: []flow.TaskLineageExecution{
+		{Run: "earlier", WorkUnit: "node", WorkflowRun: "workflow"},
+		{Run: "current", WorkUnit: "node", WorkflowRun: "workflow"},
+		{Run: "missing", WorkUnit: "node", WorkflowRun: "workflow"},
+		{Run: "mismatch", WorkUnit: "node", WorkflowRun: "workflow"},
 	}}
-	candidate := func(run, graph string, revision uint64) studio.RunLogCandidate {
-		return studio.RunLogCandidate{Manifest: studio.ExecutionRun{ID: studio.AgentRunID("agent-" + run), NodeRun: run, Goal: "goal", Task: "task", Node: "node", Lane: studio.LaneRef{Room: studio.RoomRef{Project: "project"}}}, GraphID: graph, GraphRevision: revision}
+	candidate := func(run, workflow string) studio.RunLogCandidate {
+		return studio.RunLogCandidate{Manifest: studio.ExecutionRun{ID: studio.AgentRunID("agent-" + run), Execution: run, Goal: "goal", Task: "task", WorkUnit: "node", Lane: studio.LaneRef{Room: studio.RoomRef{Project: "project"}}}, WorkflowRun: workflow}
 	}
-	got, issues := reconcileRunLogCandidates(receipt, []studio.RunLogCandidate{candidate("earlier", "graph", 1), candidate("current", "graph", 3), candidate("missing", "", 0), candidate("mismatch", "graph", 3)})
-	if len(got) != 3 || got[0].Manifest.NodeRun != "earlier" || got[1].Manifest.NodeRun != "current" || got[2].Manifest.NodeRun != "missing" || len(issues) != 2 || issues[0].Cause != "execution_graph_missing" || issues[1].Cause != "execution_graph_mismatch" {
+	got, issues := reconcileRunLogCandidates(receipt, []studio.RunLogCandidate{candidate("earlier", "workflow"), candidate("current", "workflow"), candidate("missing", ""), candidate("mismatch", "foreign")})
+	if len(got) != 2 || got[0].Manifest.Execution != "earlier" || got[1].Manifest.Execution != "current" || len(issues) != 2 || issues[0].Cause != "manifest_identity_mismatch" || issues[1].Cause != "manifest_identity_mismatch" {
 		t.Fatal("one stale candidate hid the verified task lineage", got, issues)
 	}
 	allowed := runLogCandidateSet(got, issues)
-	if !allowed["agent-missing"] || allowed["agent-mismatch"] {
+	if allowed["agent-missing"] || allowed["agent-mismatch"] {
 		t.Fatal("candidate diagnostics changed live authorization", allowed)
 	}
 }
@@ -285,7 +285,7 @@ func drainRunLogSnapshot(t *testing.T, api *LocalAPI, token string, query localL
 	return result, pages
 }
 
-func TestLocalAPILogSnapshotIncludesEveryCurrentGraphRetry(t *testing.T) {
+func TestLocalAPILogSnapshotIncludesEveryCurrentWorkflowRetry(t *testing.T) {
 	api, token, _, first, firstManifest, retryManifest := runLogRetryFixture(t)
 	result := localResult[localLogsResult](t, api, token, "/api/run/logs/query", localLogsQuery{Project: first.Project, Goal: first.Goal, Task: first.Task})
 	found := map[studio.AgentRunID]bool{}
@@ -299,11 +299,11 @@ func TestLocalAPILogSnapshotIncludesEveryCurrentGraphRetry(t *testing.T) {
 
 func TestLocalAPILogSnapshotIsolatesMismatchedCandidate(t *testing.T) {
 	api, token, rt, first, firstManifest, retryManifest := runLogRetryFixture(t)
-	mutateRunLogCandidateGraph(t, rt, firstManifest.ID, json.RawMessage(`{"ID":"graph-a","Revision":99}`))
+	mutateRunLogCandidateWorkflow(t, rt, firstManifest.ID, "foreign-workflow")
 	query := localLogsQuery{Project: first.Project, Goal: first.Goal, Task: first.Task}
 	result := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
 	result, pages := drainRunLogSnapshot(t, api, token, query, result)
-	if len(pages) != 1 || pages[0].Manifest.ID != retryManifest.ID || len(result.Issues) != 1 || result.Issues[0].Cause != "execution_graph_mismatch" {
+	if len(pages) != 1 || pages[0].Manifest.ID != retryManifest.ID || len(result.Issues) != 1 || result.Issues[0].Cause != "manifest_identity_mismatch" {
 		t.Fatal("mismatched candidate hid or contaminated verified logs", result, pages)
 	}
 	wire, err := json.Marshal(result)
@@ -312,23 +312,19 @@ func TestLocalAPILogSnapshotIsolatesMismatchedCandidate(t *testing.T) {
 	}
 	query.Scope, query.After = result.Scope, result.ReadyThrough
 	replay := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
-	if replay.Scope != result.Scope || len(replay.Pages) != 0 || len(replay.Issues) != 1 || replay.Issues[0].Cause != "execution_graph_mismatch" {
+	if replay.Scope != result.Scope || len(replay.Pages) != 0 || len(replay.Issues) != 1 || replay.Issues[0].Cause != "manifest_identity_mismatch" {
 		t.Fatal("reconnect lost isolated-candidate diagnosis", replay)
 	}
 }
 
-func TestLocalAPILogSnapshotBindsMissingGraphToExactNodeRun(t *testing.T) {
-	api, token, rt, first, firstManifest, retryManifest := runLogRetryFixture(t)
-	mutateRunLogCandidateGraph(t, rt, firstManifest.ID, nil)
+func TestLocalAPILogSnapshotRejectsMissingWorkflowIdentity(t *testing.T) {
+	api, token, rt, first, firstManifest, _ := runLogRetryFixture(t)
+	mutateRunLogCandidateWorkflow(t, rt, firstManifest.ID, "")
 	query := localLogsQuery{Project: first.Project, Goal: first.Goal, Task: first.Task}
-	result := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
-	result, pages := drainRunLogSnapshot(t, api, token, query, result)
-	found := map[studio.AgentRunID]bool{}
-	for _, page := range pages {
-		found[page.Manifest.ID] = true
-	}
-	if len(pages) != 2 || !found[firstManifest.ID] || !found[retryManifest.ID] || len(result.Issues) != 1 || result.Issues[0].Cause != "execution_graph_missing" {
-		t.Fatal("missing Graph metadata became a wildcard or hid an exact NodeRun", result, pages)
+	response := localRequest(t, api, token, "/api/run/logs/query", query)
+	var result struct{ Error string }
+	if response.Code != http.StatusConflict || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Error != "studio_conflict" || strings.Contains(response.Body.String(), string(firstManifest.ID)) {
+		t.Fatal("missing workflow identity exposed an unauthenticated execution", response.Code, response.Body.String())
 	}
 }
 
@@ -337,7 +333,7 @@ func TestLocalAPIRunLogStreamResetsForLateMismatchedCandidate(t *testing.T) {
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "late-mismatch")
 	manifest := admitDetailFixture(t, rt, run)
-	mutateRunLogCandidateGraph(t, rt, manifest.ID, json.RawMessage(`{"ID":"graph-a","Revision":99}`))
+	mutateRunLogCandidateWorkflow(t, rt, manifest.ID, "foreign-workflow")
 	receipt, err := rt.root.flow.QueryTaskLineage(t.Context(), run.Project, run.Goal, run.Task)
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +354,7 @@ func TestLocalAPIRunLogStreamResetsForLateMismatchedCandidate(t *testing.T) {
 	}
 }
 
-func mutateRunLogCandidateGraph(t *testing.T, rt *bridgeRuntime, run studio.AgentRunID, graph json.RawMessage) {
+func mutateRunLogCandidateWorkflow(t *testing.T, rt *bridgeRuntime, run studio.AgentRunID, workflow string) {
 	t.Helper()
 	var raw []byte
 	if err := rt.database.QueryRow(`SELECT admission FROM studio_runs WHERE run_id=?`, run).Scan(&raw); err != nil {
@@ -368,7 +364,7 @@ func mutateRunLogCandidateGraph(t *testing.T, rt *bridgeRuntime, run studio.Agen
 	if err := json.Unmarshal(raw, &admission); err != nil {
 		t.Fatal(err)
 	}
-	admission.Origin.NodeRun.ExecutionGraph = graph
+	admission.Origin.WorkExecution.WorkflowRun = workflow
 	if _, err := rt.database.Exec(`DROP TRIGGER studio_runs_no_update`); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +403,7 @@ func runLogRetryFixture(t *testing.T) (*LocalAPI, string, *bridgeRuntime, flow.E
 	if err != nil {
 		t.Fatal(err)
 	}
-	retryManifest, err := rt.agents.store.Admit(t.Context(), studio.AdmissionCommand{Lane: firstManifest.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: crewMaterial, Execution: firstManifest.Admission.Execution, ContextView: "logs-retry", Budget: firstManifest.Admission.Budget})
+	retryManifest, err := rt.agents.store.Admit(t.Context(), studio.AdmissionCommand{Lane: firstManifest.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginWorkExecution, WorkExecution: &request}, Crew: crewMaterial, Execution: firstManifest.Admission.Execution, ContextView: "logs-retry", Budget: firstManifest.Admission.Budget})
 	if err != nil {
 		t.Fatal(err)
 	}

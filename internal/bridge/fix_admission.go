@@ -9,7 +9,7 @@ import (
 
 // Assignment JSON alone cannot authorize continuation. Authenticate the accepted
 // source Review or conflict command before crossing into Studio's Lane owner.
-func (a *agentRuntime) admitFix(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest, captured studio.CrewMaterial) (studio.RunManifest, error) {
+func (a *agentRuntime) admitFix(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.WorkExecutionRequest, captured studio.CrewMaterial) (studio.RunManifest, error) {
 	if b.FixPreviousLane == nil {
 		return studio.RunManifest{}, studio.ErrConflict
 	}

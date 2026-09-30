@@ -134,6 +134,6 @@ func persistTaskCancellationStop(ctx context.Context, tx *sql.Tx, c SettleComman
 
 func cancellationTarget(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionTarget, error) {
 	target := ExecutionTarget{Kind: TargetTask, Project: c.Project}
-	err := tx.QueryRowContext(ctx, `SELECT t.goal_id,t.id FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&target.Goal, &target.Task)
+	err := tx.QueryRowContext(ctx, `SELECT t.goal_id,t.id FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&target.Goal, &target.Task)
 	return target, err
 }

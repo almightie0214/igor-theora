@@ -11,7 +11,7 @@ import (
 func messageFixture(t *testing.T) (*Store, LaneMessageCommand) {
 	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "messages.sqlite"))
-	m, err := s.Admit(context.Background(), manifestFixture(t, s))
+	m, err := admitSessionFixture(s, context.Background(), manifestFixture(t, s))
 	if err != nil {
 		t.Fatal(err)
 	}

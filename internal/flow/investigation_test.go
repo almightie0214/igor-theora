@@ -8,7 +8,7 @@ import (
 
 func TestInvestigationRegistersOrdinaryAnalysisWithoutSourceSuccess(t *testing.T) {
 	b := prerequisiteBundle()
-	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
 	r, stop := prerequisiteBlockedBundle(t, b)
 	stop.Prerequisite, stop.Stop.MissingPrerequisite = nil, nil
 	stop.Reason = "work_blocked"
@@ -29,18 +29,18 @@ func TestInvestigationRegistersOrdinaryAnalysisWithoutSourceSuccess(t *testing.T
 		t.Fatalf("request replay: %v %v", replay, err)
 	}
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: stop.Project, Goal: items[0].Source.Goal, CommandID: "claim-investigation"})
-	if err != nil || claim.Request == nil || claim.Request.Node != receipt.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != receipt.WorkUnit {
 		t.Fatalf("investigation must run while source parked: %+v %v", claim, err)
 	}
 	material, err := r.ReadClaimMaterial(t.Context(), *claim.Request)
-	if err != nil || material.Work.Role != "maestro-conductor" || material.Node.Investigation.Source.Run != stop.RunID {
+	if err != nil || material.Work.Role != "maestro-conductor" || material.WorkUnit.Investigation.Source.Run != stop.RunID {
 		t.Fatalf("ordinary Conductor material: %+v %v", material, err)
 	}
 }
 
 func TestInvestigationDoesNotReleaseUnknownSourceEffect(t *testing.T) {
 	b := prerequisiteBundle()
-	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
 	r, c := prerequisiteBlockedBundle(t, b)
 	c.Class, c.EffectState, c.Reason = "effect_unknown", "unknown", "uncertain original operation"
 	c.Stop, c.Prerequisite = nil, nil
@@ -52,7 +52,7 @@ func TestInvestigationDoesNotReleaseUnknownSourceEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "claim-independent-investigation"})
-	if err != nil || claim.Request == nil || claim.Request.Node != a.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != a.WorkUnit {
 		t.Fatal(claim, err)
 	}
 	var held int
@@ -74,11 +74,11 @@ func TestInvestigationAcceptedGuidanceResumesOriginalWork(t *testing.T) {
 		t.Fatal("replay", again, err)
 	}
 	next, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: source.Goal, CommandID: "continue"})
-	if err != nil || next.Request == nil || next.Request.Node != source.Node || next.Request.ContinuationRun != source.Run {
+	if err != nil || next.Request == nil || next.Request.WorkUnit == source.WorkUnit || next.Request.ContinuationRun != source.Run {
 		t.Fatal(next, err)
 	}
 	m, err := r.ReadClaimMaterial(t.Context(), *next.Request)
-	if err != nil || m.Node.InvestigationContinuation == nil || m.Node.InvestigationContinuation.Artifact != c.Artifact {
+	if err != nil || m.WorkUnit.SourceWork != source.WorkUnit || m.WorkUnit.InvestigationContinuation == nil || m.WorkUnit.InvestigationContinuation.Artifact != c.Artifact {
 		t.Fatal(m, err)
 	}
 }
@@ -122,7 +122,7 @@ func TestInvestigationContinuationStopRetainsIncident(t *testing.T) {
 func acceptedInvestigationFixture(t *testing.T, change func(*InvestigationPlan), actions ...string) (Root, InvestigationCommand, InvestigationSource) {
 	t.Helper()
 	b := prerequisiteBundle()
-	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
 	r, stop := prerequisiteBlockedBundle(t, b)
 	stop.Prerequisite, stop.Stop.MissingPrerequisite = nil, nil
 	stop.Reason = "work_blocked"
@@ -145,7 +145,7 @@ func acceptedInvestigationFixture(t *testing.T, change func(*InvestigationPlan),
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := InvestigationPlan{Source: stop.RunID, ResultDigest: items[0].Source.ResultDigest, ExpectedRevision: a.Revision, Guidance: "use the original specification", ResumeCondition: InvestigationResumeCondition{Input: "specification", Digest: material.Inputs["specification"].Digest}, Evidence: []string{claim.Request.Inputs["specification"].ID}}
+	p := InvestigationPlan{Source: stop.RunID, ResultDigest: items[0].Source.ResultDigest, ExpectedWorkflowRun: a.WorkflowRun, Guidance: "use the original specification", ResumeCondition: InvestigationResumeCondition{Input: "specification", Digest: material.Inputs["specification"].Digest}, Evidence: []string{claim.Request.Inputs["specification"].ID}}
 	if change != nil {
 		change(&p)
 	}
@@ -173,7 +173,7 @@ func TestInvestigationRejectsUnverifiedPlansAndReplans(t *testing.T) {
 	for name, change := range map[string]func(*InvestigationPlan){
 		"false resume predicate":       func(p *InvestigationPlan) { p.ResumeCondition.Digest[0]++ },
 		"unsupported resume predicate": func(p *InvestigationPlan) { p.ResumeCondition.Input = "external-verification" },
-		"stale revision":               func(p *InvestigationPlan) { p.ExpectedRevision.Revision++ },
+		"stale revision":               func(p *InvestigationPlan) { p.ExpectedWorkflowRun += "-foreign" },
 		"wrong source":                 func(p *InvestigationPlan) { p.Source = "foreign-run" },
 		"changed result":               func(p *InvestigationPlan) { p.ResultDigest[0]++ },
 		"foreign evidence":             func(p *InvestigationPlan) { p.Evidence = []string{"foreign-artifact"} },
@@ -189,7 +189,7 @@ func TestInvestigationRejectsUnverifiedPlansAndReplans(t *testing.T) {
 				t.Fatal("rejected replay", replay, err)
 			}
 			state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
-			if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked {
+			if err != nil || state.Snapshot.Units[source.WorkUnit].State != WorkParked {
 				t.Fatal("source escaped", err)
 			}
 			replan := ReplanInvestigationCommand{Project: c.Project, CommandID: "replan", Source: c.Source, ExpectedRun: c.AnalysisRun}
@@ -244,7 +244,7 @@ func TestInvestigationOwnerEvidenceChangeAllowsOneReplan(t *testing.T) {
 
 func TestInvestigationDuplicateWaitStartsAnalysisOnlyAfterOwnerChange(t *testing.T) {
 	b := prerequisiteBundle()
-	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
 	r, stop := prerequisiteBlockedBundle(t, b)
 	stop.Prerequisite, stop.Stop.MissingPrerequisite = nil, nil
 	stop.Reason = "work_blocked"
@@ -268,11 +268,11 @@ func TestInvestigationDuplicateWaitStartsAnalysisOnlyAfterOwnerChange(t *testing
 
 func assertInvestigationReplanClaim(t *testing.T, r Root, c InvestigationCommand, source InvestigationSource, a InvestigationReceipt, d InvestigationDecision) {
 	q, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: source.Goal, CommandID: "replan-claim"})
-	if err != nil || q.Request == nil || q.Request.Node != a.Node {
+	if err != nil || q.Request == nil || q.Request.WorkUnit != a.WorkUnit {
 		t.Fatal(q, err)
 	}
 	m, err := r.ReadClaimMaterial(t.Context(), *q.Request)
-	if err != nil || m.Node.Investigation.Correction != d.Reason {
+	if err != nil || m.WorkUnit.Investigation.Correction != d.Reason {
 		t.Fatal("rejection not delivered", m, err)
 	}
 }

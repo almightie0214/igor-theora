@@ -10,7 +10,7 @@ import (
 // WorkWorkspaceCommand contains trusted configuration and Flow's detached work
 // request. Planning grants no lease and does not create directories or Git state.
 type WorkWorkspaceCommand struct {
-	Request       NodeRunRequest
+	Request       WorkExecutionRequest
 	Execution     ExecutionScope
 	GitRepository string
 	WorktreeRoot  string
@@ -44,15 +44,15 @@ func (s *Store) PlanWorkWorkspace(ctx context.Context, c WorkWorkspaceCommand) (
 	return s.PlanAdmittedWorkspace(ctx, m, c.GitRepository)
 }
 
-func (s *Store) workspaceSession(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
+func (s *Store) workspaceSession(ctx context.Context, q WorkExecutionRequest) (RunManifest, error) {
 	if q.RunID != "" {
-		m, err := s.NodeRunManifest(ctx, q.Project, q.RunID)
+		m, err := s.WorkExecutionManifest(ctx, q.Project, q.RunID)
 		if !errors.Is(err, sql.ErrNoRows) {
 			if err != nil {
 				return RunManifest{}, err
 			}
-			p := m.Admission.Origin.NodeRun
-			if p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node || p.ExecutorKey != q.ExecutorKey {
+			p := m.Admission.Origin.WorkExecution
+			if p.Goal != q.Goal || p.Task != q.Task || p.WorkUnit != q.WorkUnit || p.ExecutorKey != q.ExecutorKey {
 				return RunManifest{}, ErrConflict
 			}
 			return m, nil
@@ -68,7 +68,7 @@ func (s *Store) workspaceSession(ctx context.Context, q NodeRunRequest) (RunMani
 		}
 		return RunManifest{}, sql.ErrNoRows
 	}
-	return s.WorkSession(ctx, q)
+	return s.workSource(ctx, q, q.WorkspaceSourceRun, false)
 }
 
 // PlanAdmittedWorkspace derives the physical reservation from an already

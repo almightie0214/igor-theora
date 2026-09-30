@@ -12,15 +12,15 @@ import (
 // Never discover predecessors by account head: only these exact attempts may
 // advance accounting. The run budget claim still fences the head atomically.
 func (s *Store) admitFixReplacement(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
-	q := c.Origin.NodeRun
+	q := c.Origin.WorkExecution
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		seen := map[string]bool{}
-		for _, nodeRun := range q.ReplacedRuns {
-			if nodeRun == q.RunID || seen[nodeRun] {
+		for _, execution := range q.ReplacedRuns {
+			if execution == q.RunID || seen[execution] {
 				return ErrConflict
 			}
-			seen[nodeRun] = true
-			prior, err := replacementManifest(ctx, tx, q.Project, nodeRun)
+			seen[execution] = true
+			prior, err := replacementManifest(ctx, tx, q.Project, execution)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			} // Crash before Studio admission.
@@ -58,9 +58,9 @@ func (s *Store) admitFixReplacement(ctx context.Context, c AdmissionCommand) (Ru
 	return s.Admit(ctx, c)
 }
 
-func replacementManifest(ctx context.Context, tx *sql.Tx, project, nodeRun string) (m RunManifest, err error) {
+func replacementManifest(ctx context.Context, tx *sql.Tx, project, execution string) (m RunManifest, err error) {
 	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, project, nodeRun).Scan(&m.ID, &raw)
+	err = tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND work_execution=?`, project, execution).Scan(&m.ID, &raw)
 	if err == nil {
 		err = decodeManifest(m.ID, raw, &m)
 	}
@@ -68,8 +68,8 @@ func replacementManifest(ctx context.Context, tx *sql.Tx, project, nodeRun strin
 }
 
 func validateFixReplacement(c AdmissionCommand, m RunManifest) error {
-	p, q := m.Admission.Origin.NodeRun, c.Origin.NodeRun
-	if p == nil || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node {
+	p, q := m.Admission.Origin.WorkExecution, c.Origin.WorkExecution
+	if p == nil || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.WorkUnit != q.WorkUnit {
 		return ErrConflict
 	}
 	if p.ContinuationRun != q.ContinuationRun || !reflect.DeepEqual(p.Inputs, q.Inputs) {

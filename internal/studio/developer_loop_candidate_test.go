@@ -80,7 +80,7 @@ func assertDeveloperConflict(t *testing.T, r flow.Root, q flow.ExecutionRequest,
 		if task.ID != q.Task {
 			continue
 		}
-		release, err := r.SettleIntegrationReservation(context.Background(), flow.SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release-" + q.RunID, Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: task.Graph.Revision})
+		release, err := r.SettleIntegrationReservation(context.Background(), flow.SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release-" + q.RunID, Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedWorkflowRun: task.Workflow.WorkflowRun})
 		if err != nil || !release.Released {
 			t.Fatal("settled conflict kept scheduling ownership", release, err)
 		}
@@ -93,9 +93,9 @@ func developerResourceClaim(t *testing.T, r flow.Root, name string, paths ...str
 	if err != nil {
 		t.Fatal(err)
 	}
-	resources := map[flow.NodeID]flow.ExecutionResources{}
+	resources := map[flow.WorkID]flow.ExecutionResources{}
 	for _, task := range b.Tasks {
-		for _, n := range task.Graph.Nodes {
+		for _, n := range task.Workflow.Units {
 			resources[n.ID] = flow.ExecutionResources{WritePaths: paths, EffectKeys: []string{"fixture-candidate-repository"}}
 		}
 	}
@@ -151,7 +151,7 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 		t.Fatal("review consumed other gate", err)
 	}
 	raw, _ := json.Marshal(q)
-	var request NodeRunRequest
+	var request WorkExecutionRequest
 	if err = json.Unmarshal(raw, &request); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 )
 
@@ -16,7 +17,7 @@ type ClaimMaterial struct {
 	GoalObjective   string
 	TaskObjective   string
 	TaskDescription string
-	Node            Node
+	WorkUnit        WorkUnit
 	Inputs          map[string]ClaimArtifact
 }
 type ClaimArtifact struct {
@@ -43,24 +44,23 @@ func readClaimDefinition(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (o
 		return out, err
 	}
 	if !equalDigest(digest, canonicalBundle(b).Graph.ContentDigest) || b.Project != q.Project || b.ID != q.Goal || b.Graph != q.TaskGraph {
-		return out, ErrStaleRun
+		return out, fmt.Errorf("task graph evidence mismatch (digest=%t, project=%t, goal=%t, binding=%t): %w", equalDigest(digest, canonicalBundle(b).Graph.ContentDigest), b.Project == q.Project, b.ID == q.Goal, b.Graph == q.TaskGraph, ErrStaleRun)
 	}
 	out.GoalObjective = objectiveMaterial(b.Objective, b.Description)
 	for _, task := range b.Tasks {
-		if task.ID != q.Task || task.Graph.Revision != q.ExecutionGraph {
+		if task.ID != q.Task {
 			continue
 		}
 		out.TaskObjective = objectiveMaterial(task.Objective, task.Description)
 		out.TaskDescription = task.Description
-		for _, node := range task.Graph.Nodes {
-			if node.ID == q.Node {
-				out.Node = node
-				out.Work = graphWorkContract(task.Graph, node)
-			}
-		}
 	}
-	if out.Node.ID != q.Node || out.Node.ExecutorKey != q.ExecutorKey || out.TaskObjective == "" {
-		return ClaimMaterial{}, ErrStaleRun
+	u, e := readWorkUnit(ctx, tx, q.Project, q.WorkflowRun, q.WorkUnit)
+	if e != nil {
+		return out, e
+	}
+	out.WorkUnit, out.Work = u, u.Work
+	if out.WorkUnit.ID != q.WorkUnit || out.WorkUnit.ExecutorKey != q.ExecutorKey || out.TaskObjective == "" {
+		return ClaimMaterial{}, fmt.Errorf("registered material mismatch (id=%t,executor=%t,task=%t): %w", out.WorkUnit.ID == q.WorkUnit, out.WorkUnit.ExecutorKey == q.ExecutorKey, out.TaskObjective != "", ErrStaleRun)
 	}
 	return out, nil
 }
@@ -82,7 +82,7 @@ func readClaimInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, out Cl
 			return ClaimMaterial{}, e
 		}
 		matched := false
-		for _, p := range out.Node.Inputs {
+		for _, p := range out.WorkUnit.Inputs {
 			if p.Name == port && p.Type == binding.Type {
 				matched = true
 			}
@@ -92,7 +92,7 @@ func readClaimInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, out Cl
 		}
 		out.Inputs[port] = a
 	}
-	if len(out.Inputs) != len(out.Node.Inputs) {
+	if len(out.Inputs) != len(out.WorkUnit.Inputs) {
 		return ClaimMaterial{}, ErrStaleRun
 	}
 	return out, nil
@@ -101,7 +101,7 @@ func readClaimInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, out Cl
 func authenticateMaterialClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
 	var state, token string
 	var epoch int64
-	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token FROM flow_runs r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active' WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token)
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token FROM flow_execution_records r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active' WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token)
 	if err != nil {
 		return errors.Join(ErrStaleRun, err)
 	}

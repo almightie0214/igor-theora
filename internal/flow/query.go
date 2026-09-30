@@ -14,17 +14,17 @@ import (
 // QueryRuntime reads one Goal and the exact ownership/effect evidence around it.
 type RuntimeQuery struct {
 	// RetryAfter is the earliest pending owner's monotonic retry deadline.
-	// NodeSnapshot.RetryNotBefore is a readiness sentinel, not a sleep duration.
+	// WorkSnapshot.RetryNotBefore is a readiness sentinel, not a sleep duration.
 	RetryAfter  time.Duration
 	Snapshot    DecisionSnapshot
 	Observation DecisionObservation
 	Frontier    FrontierDecision
 	Goal        GoalState
 	Tasks       map[TaskID]TaskState
-	Nodes       map[NodeID]NodeRuntimeEvidence
+	Units       map[WorkID]WorkRuntimeEvidence
 }
 
-type NodeRuntimeEvidence struct {
+type WorkRuntimeEvidence struct {
 	Reasons    []DecisionReason
 	RetryCount int
 	RetryDelay time.Duration
@@ -81,7 +81,7 @@ func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID,
 	}
 	s.runtime.observeRetries(&out.Snapshot)
 	out.RetryAfter = s.runtime.nextRetryDelay(out.Snapshot)
-	s.runtime.observeNodeRetryAfter(&out)
+	s.runtime.observeWorkRetryAfter(&out)
 	out.Frontier, err = DecideFrontier(project, goal, out.Snapshot, out.Observation)
 	if err != nil {
 		return RuntimeQuery{}, err
@@ -100,29 +100,29 @@ func loadRuntimeEvidence(ctx context.Context, tx *sql.Tx, out *RuntimeQuery) err
 		return err
 	}
 	out.Tasks = make(map[TaskID]TaskState)
-	out.Nodes = make(map[NodeID]NodeRuntimeEvidence)
+	out.Units = make(map[WorkID]WorkRuntimeEvidence)
 	for _, task := range b.Tasks {
 		var state TaskState
 		if err := tx.QueryRowContext(ctx, "SELECT state FROM flow_tasks WHERE project=? AND id=?", b.Project, task.ID).Scan(&state); err != nil {
 			return err
 		}
 		out.Tasks[task.ID] = state
-		for _, node := range task.Graph.Nodes {
-			var e NodeRuntimeEvidence
+		for _, node := range task.Workflow.Units {
+			var e WorkRuntimeEvidence
 			var reason []byte
-			if err := tx.QueryRowContext(ctx, `SELECT reason,retry_count,retry_delay_ns FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, b.Project, task.Graph.Revision.ID, task.Graph.Revision.Revision, node.ID).Scan(&reason, &e.RetryCount, &e.RetryDelay); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT reason,retry_count,retry_delay_ns FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, b.Project, task.Workflow.WorkflowRun, node.ID).Scan(&reason, &e.RetryCount, &e.RetryDelay); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(reason, &e.Reasons); err != nil {
 				return err
 			}
-			e.LatestRun = out.Snapshot.Nodes[node.ID].retryRun
+			e.LatestRun = out.Snapshot.Units[node.ID].retryRun
 			if e.LatestRun != "" {
-				if err := tx.QueryRowContext(ctx, `SELECT r.state,COALESCE(s.state,'') FROM flow_runs r LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, b.Project, e.LatestRun).Scan(&e.RunState, &e.SlotState); err != nil {
+				if err := tx.QueryRowContext(ctx, `SELECT r.state,COALESCE(s.state,'') FROM flow_execution_records r LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, b.Project, e.LatestRun).Scan(&e.RunState, &e.SlotState); err != nil {
 					return err
 				}
 			}
-			out.Nodes[node.ID] = e
+			out.Units[node.ID] = e
 		}
 	}
 	return nil

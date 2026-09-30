@@ -10,7 +10,7 @@ import (
 // ResolveFixWorkspace selects only Flow-authenticated continuation/replacement
 // identities. Selection is not admission: AdmitFix still validates the entire
 // checkpoint, Crew, budget and replacement chain before model execution.
-func (s *Store) ResolveFixWorkspace(ctx context.Context, q NodeRunRequest, previous LaneRef, implementation AgentRunID, supplied *WorktreeReceipt) (*WorktreeReceipt, error) {
+func (s *Store) ResolveFixWorkspace(ctx context.Context, q WorkExecutionRequest, previous LaneRef, implementation AgentRunID, supplied *WorktreeReceipt) (*WorktreeReceipt, error) {
 	var prior RunManifest
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		ids := append([]string{}, q.ReplacedRuns...)
@@ -25,8 +25,8 @@ func (s *Store) ResolveFixWorkspace(ctx context.Context, q NodeRunRequest, previ
 			if err != nil {
 				return err
 			}
-			p := m.Admission.Origin.NodeRun
-			if p == nil || p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node || m.Admission.Fix == nil {
+			p := m.Admission.Origin.WorkExecution
+			if p == nil || p.Goal != q.Goal || p.Task != q.Task || p.WorkUnit != q.WorkUnit || m.Admission.Fix == nil {
 				return ErrConflict
 			}
 			prior = m

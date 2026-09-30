@@ -34,7 +34,7 @@ func TestReviewerProviderStartRetainsReservedRound(t *testing.T) {
 				t.Fatal(queue, err)
 			}
 			if scenario == "released" {
-				_, err = r.SettleIntegrationReservation(t.Context(), SettleIntegrationReservationCommand{Project: original.Project, CommandID: "release-review", SourceRun: original.RunID, Reservation: queue[0].Identity, ExpectedRevision: original.ExecutionGraph})
+				_, err = r.SettleIntegrationReservation(t.Context(), SettleIntegrationReservationCommand{Project: original.Project, CommandID: "release-review", SourceRun: original.RunID, Reservation: queue[0].Identity, ExpectedWorkflowRun: original.WorkflowRun})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -66,7 +66,7 @@ func assertReviewerWakeClaim(t *testing.T, r Root, old ExecutionRequest, queue [
 		t.Fatal(next, err)
 	}
 	q := next.Request
-	if q.ContinuationRun != old.RunID || q.Node != old.Node || !reflect.DeepEqual(q.Inputs, old.Inputs) || q.Integration == nil || q.Integration.Identity != queue[0].Identity {
+	if q.ContinuationRun != old.RunID || q.WorkUnit != old.WorkUnit || !reflect.DeepEqual(q.Inputs, old.Inputs) || q.Integration == nil || q.Integration.Identity != queue[0].Identity {
 		t.Fatal("Review continuation changed exact inputs or reserved round", q)
 	}
 	after, err := r.QueryIntegrationQueue(t.Context(), "repo/main")

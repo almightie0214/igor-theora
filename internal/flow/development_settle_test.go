@@ -11,37 +11,37 @@ import (
 
 func developmentSettlementBundle() GoalBundle {
 	b := validBundle()
-	g := &b.Tasks[0].Graph
-	seed := g.Nodes[0]
+	g := &b.Tasks[0].Workflow
+	seed := g.Units[0]
 	seed.ID, seed.Key = "seed", "seed"
 	seed.Outputs = nil
 	for _, kind := range []string{"specification", "implementation", "preparation", "gate", "assignment", "target"} {
 		types := map[string]string{"specification": "task_specification", "implementation": "implementation", "preparation": "preparation_result", "gate": "gate_report", "assignment": "fix_assignment", "target": "integration_target"}
 		seed.Outputs = append(seed.Outputs, developmentPort(kind, types[kind]))
 	}
-	g.Nodes, g.Edges = []Node{seed}, nil
-	g.Development = &DevelopmentGraphTemplate{ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "operator-triage", Policy: *seed.Policy}}
+	g.Units, g.Requirements = []WorkUnit{seed}, nil
+	g.Development = &DevelopmentWorkflowTemplate{ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "operator-triage", Policy: *seed.Policy}}
 	for _, stage := range []DevelopmentStage{DevelopmentReview, DevelopmentPublish, DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate} {
 		g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: stage, ExecutorKey: "opaque", Policy: *seed.Policy})
 	}
 	for _, stage := range []DevelopmentStage{DevelopmentReview, DevelopmentPublish} {
 		contract, _ := DevelopmentContract(stage)
-		n := Node{ID: NodeID(stage), Key: NodeKey(stage), ExecutorKey: "opaque", Policy: seed.Policy, Inputs: contract.Inputs, Outputs: contract.Outputs}
+		n := WorkUnit{ID: WorkID(stage), Key: WorkKey(stage), ExecutorKey: "opaque", Policy: seed.Policy, Inputs: contract.Inputs, Outputs: contract.Outputs}
 		for _, outcome := range contract.Outcomes {
 			n.Outcomes = append(n.Outcomes, string(outcome))
 		}
-		g.Nodes = append(g.Nodes, n)
-		g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: n.ID, Stage: stage, Round: 1, BranchID: "main"})
+		g.Units = append(g.Units, n)
+		g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: n.ID, Stage: stage, Round: 1, BranchID: "main"})
 		for _, port := range n.Inputs {
 			from := seed.ID
 			if port.Name == "review" {
-				from = NodeID(DevelopmentReview)
+				from = WorkID(DevelopmentReview)
 			}
-			g.Edges = append(g.Edges, Edge{From: from, To: n.ID, Kind: Consumes, Output: port.Name, Input: port.Name})
+			g.Requirements = append(g.Requirements, WorkDependency{From: from, To: n.ID, Kind: Consumes, Output: port.Name, Input: port.Name})
 		}
 	}
-	g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentReview), To: NodeID(DevelopmentPublish), Kind: OnOutcome, Outcome: "pass"})
-	g.CompletionNodes = []NodeID{NodeID(DevelopmentPublish)}
+	g.Requirements = append(g.Requirements, WorkDependency{From: WorkID(DevelopmentReview), To: WorkID(DevelopmentPublish), Kind: OnOutcome, Outcome: "pass"})
+	g.Required = []WorkID{WorkID(DevelopmentPublish)}
 	addFixtureIntegrationStages(g)
 	return b
 }
@@ -70,13 +70,13 @@ func claimCorrectionAssignment(t *testing.T, r Root, project ProjectKey, claimID
 		t.Fatal("triage claim", claim, err)
 	}
 	material, err := r.ReadClaimMaterial(t.Context(), *claim.Request)
-	if err != nil || material.Node.ReviewTriage == nil {
+	if err != nil || material.WorkUnit.ReviewTriage == nil {
 		t.Fatal(err)
 	}
 	previousRun, previousNodeRun := "studio-implementer", seedProducer(t, r, project)
-	if material.Node.ReviewTriage.Conflict != nil {
-		previousRun = material.Node.ReviewTriage.Conflict.Assignment.Lineage.PreviousRun
-		previousNodeRun = material.Node.ReviewTriage.Conflict.Assignment.Lineage.PreviousNodeRun
+	if material.WorkUnit.ReviewTriage.Conflict != nil {
+		previousRun = material.WorkUnit.ReviewTriage.Conflict.Assignment.Lineage.PreviousRun
+		previousNodeRun = material.WorkUnit.ReviewTriage.Conflict.Assignment.Lineage.PreviousExecution
 	}
 	assignment, err := r.PrepareFixAssignment(t.Context(), *claim.Request, previousRun, previousNodeRun)
 	if err != nil {
@@ -115,7 +115,7 @@ func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root
 
 func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome string, learning []LearningCandidateReference) (Root, SettleCommand) {
 	t.Helper()
-	seed := b.Tasks[0].Graph.Nodes[0]
+	seed := b.Tasks[0].Workflow.Units[0]
 	ctx := context.Background()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
 	if err != nil {
@@ -146,7 +146,7 @@ func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome strin
 	}
 	settleInitialIntegrationStagesWithLearning(t, r, b, gateOutcome, learning)
 	claim, err = r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "review"})
-	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentReview) {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(DevelopmentReview) {
 		t.Fatalf("review: %+v %v", claim, err)
 	}
 	c = successResult(*claim.Request)
@@ -178,14 +178,14 @@ func developmentApplication(t *testing.T, r Root, c SettleCommand) DevelopmentEx
 		t.Fatal(err)
 	}
 	a := DevelopmentExpansionApplication{Plan: p}
-	ids := make(map[DevelopmentStage]NodeID)
-	for _, n := range p.AddNodes {
+	ids := make(map[DevelopmentStage]WorkID)
+	for _, n := range p.AddUnits {
 		ids[n.Stage] = n.ID
 	}
-	for _, n := range p.AddNodes {
+	for _, n := range p.AddUnits {
 		contract, _ := DevelopmentContract(n.Stage)
 		for _, port := range contract.Inputs {
-			from := NodeID("seed")
+			from := WorkID("seed")
 			switch port.Name {
 			case "implementation":
 				if n.Stage != DevelopmentFix {
@@ -200,7 +200,7 @@ func developmentApplication(t *testing.T, r Root, c SettleCommand) DevelopmentEx
 			case "review":
 				from = ids[DevelopmentReview]
 			}
-			a.Bindings = append(a.Bindings, Edge{From: from, To: n.ID, Kind: Consumes, Output: port.Name, Input: port.Name})
+			a.Bindings = append(a.Bindings, WorkDependency{From: from, To: n.ID, Kind: Consumes, Output: port.Name, Input: port.Name})
 		}
 	}
 	return a
@@ -218,45 +218,45 @@ func TestDevelopmentSettlementAtomicRound(t *testing.T) {
 		t.Fatalf("receipt: %+v", receipt)
 	}
 	b, err := r.QueryBundle(ctx, c.Project, "goal-id", 0)
-	if err != nil || b.Graph.Revision != a.Plan.NextRevision || b.Tasks[0].Graph.Revision.Revision != a.Plan.NextRevision {
+	if err != nil || b.Graph.Revision != 1 || b.Tasks[0].Workflow.WorkflowRun != a.Plan.WorkflowRun {
 		t.Fatalf("bundle: %+v %v", b, err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "fix"})
-	if err != nil || next.Request == nil || next.Request.Node != a.Plan.AddNodes[0].ID || len(next.Request.Inputs) != 2 {
+	if err != nil || next.Request == nil || next.Request.WorkUnit != a.Plan.AddUnits[0].ID || len(next.Request.Inputs) != 2 {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE project=? AND graph_revision=? AND id=?", c.Project, a.Plan.NextRevision, DevelopmentPublish).Scan(&state); err != nil || state != "skipped" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?", c.Project, a.Plan.WorkflowRun, DevelopmentPublish).Scan(&state); err != nil || state != "skipped" {
 		t.Fatalf("replacement: %s %v", state, err)
 	}
 }
 
 // Keep the unit fixture's Review/Publish positions stable while requiring the
 // current Prepare -> Gate -> Review reservation path through ordinary commands.
-func addFixtureIntegrationStages(g *ExecutionGraph) {
+func addFixtureIntegrationStages(g *WorkflowSpecification) {
 	g.Development.IntegrationGitTargetKey = "repo/main"
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate} {
-		id := NodeID(stage)
-		g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: id, Stage: stage, Round: 1, BranchID: "main"})
-		n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: id, Stage: stage})
-		g.Nodes = append(g.Nodes, n)
+		id := WorkID(stage)
+		g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: id, Stage: stage, Round: 1, BranchID: "main"})
+		n := developmentNodeFor(*g, DevelopmentExpansionWork{ID: id, Stage: stage})
+		g.Units = append(g.Units, n)
 		for _, port := range n.Inputs {
-			g.Edges = append(g.Edges, Edge{From: "seed", To: id, Kind: Consumes, Output: port.Name, Input: port.Name})
+			g.Requirements = append(g.Requirements, WorkDependency{From: "seed", To: id, Kind: Consumes, Output: port.Name, Input: port.Name})
 		}
 	}
-	for i := range g.Edges {
-		switch g.Edges[i].Input {
+	for i := range g.Requirements {
+		switch g.Requirements[i].Input {
 		case "preparation":
-			g.Edges[i].From = NodeID(DevelopmentPrepare)
+			g.Requirements[i].From = WorkID(DevelopmentPrepare)
 		case "gate":
-			g.Edges[i].From = NodeID(DevelopmentGate)
+			g.Requirements[i].From = WorkID(DevelopmentGate)
 		}
 	}
-	g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentPrepare), To: NodeID(DevelopmentGate), Kind: OnOutcome, Outcome: string(DevelopmentClean)}, Edge{From: NodeID(DevelopmentGate), To: NodeID(DevelopmentReview), Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)})
+	g.Requirements = append(g.Requirements, WorkDependency{From: WorkID(DevelopmentPrepare), To: WorkID(DevelopmentGate), Kind: OnOutcome, Outcome: string(DevelopmentClean)}, WorkDependency{From: WorkID(DevelopmentGate), To: WorkID(DevelopmentReview), Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)})
 }
 
-func fixtureHasNode(g ExecutionGraph, id NodeID) bool {
-	for _, n := range g.Nodes {
+func fixtureHasNode(g WorkflowSpecification, id WorkID) bool {
+	for _, n := range g.Units {
 		if n.ID == id {
 			return true
 		}
@@ -272,11 +272,11 @@ func settleInitialIntegrationStagesWithLearning(t *testing.T, r Root, b GoalBund
 	t.Helper()
 	ctx := context.Background()
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate} {
-		if !fixtureHasNode(b.Tasks[0].Graph, NodeID(stage)) {
+		if !fixtureHasNode(b.Tasks[0].Workflow, WorkID(stage)) {
 			continue
 		}
 		q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "initial-" + string(stage)})
-		if err != nil || q.Request == nil || q.Request.Node != NodeID(stage) {
+		if err != nil || q.Request == nil || q.Request.WorkUnit != WorkID(stage) {
 			t.Fatalf("%s: %+v %v", stage, q, err)
 		}
 		outcome := DevelopmentClean

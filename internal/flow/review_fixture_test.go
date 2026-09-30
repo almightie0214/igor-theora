@@ -63,7 +63,7 @@ func bindPassingReviewFixture(t *testing.T, r Root, c *SettleCommand) {
 		if err != nil {
 			return err
 		}
-		entry, allowed, err := integrationClaimEntry(context.Background(), tx, lineageTask(snapshot.Bundle, q.Task), q.Project, q.Node)
+		entry, allowed, err := integrationClaimEntry(context.Background(), tx, lineageTask(snapshot.Bundle, q.Task), q.Project, q.WorkUnit)
 		if err != nil {
 			return err
 		}
@@ -81,4 +81,17 @@ func bindPassingReviewFixture(t *testing.T, r Root, c *SettleCommand) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func readReviewClaimForFixture(t *testing.T, r Root, c SettleCommand) ExecutionRequest {
+	t.Helper()
+	var raw []byte
+	if err := r.store.db.QueryRow(`SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Request.RunID')=? ORDER BY sequence DESC LIMIT 1`, c.Project, c.RunID, c.RunID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var receipt ClaimReceipt
+	if err := json.Unmarshal(raw, &receipt); err != nil || receipt.Request == nil {
+		t.Fatal("exact review claim missing", err)
+	}
+	return *receipt.Request
 }

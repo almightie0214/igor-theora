@@ -19,7 +19,7 @@ type Observation struct {
 	Goal                   flow.GoalID
 	Task                   flow.TaskID
 	State                  IncidentState
-	AnalysisNode           flow.NodeID
+	AnalysisNode           flow.WorkID
 	DecisionAction         flow.ConflictRepairAction `json:",omitempty"`
 	DecisionState          string                    `json:",omitempty"`
 	DecisionReason         string                    `json:",omitempty"`

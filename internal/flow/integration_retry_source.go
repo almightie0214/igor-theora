@@ -53,6 +53,6 @@ func absentPublicationOperation(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	}
 	out.Request, out.Stage = q, DevelopmentPublish
 	out.Operation = ExecutionOperation{ID: "publish", Key: q.Resources.OperationKeys[0], State: "unknown"}
-	err = tx.QueryRowContext(ctx, `SELECT state,epoch,claim_token,(SELECT max(epoch) FROM flow_epochs) FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&out.RunState, &out.CurrentEpoch, &out.CurrentClaimToken, &out.RuntimeEpoch)
+	err = tx.QueryRowContext(ctx, `SELECT state,epoch,claim_token,(SELECT max(epoch) FROM flow_epochs) FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&out.RunState, &out.CurrentEpoch, &out.CurrentClaimToken, &out.RuntimeEpoch)
 	return out, err
 }

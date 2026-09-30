@@ -11,7 +11,7 @@ func TestIntegrationReleaseRejectsActiveStaleAndForgedSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := SettleIntegrationReservationCommand{Project: c.Project, CommandID: "release", SourceRun: c.RunID, Reservation: queue[0].Identity, ExpectedRevision: GraphRevision{ID: queue[0].Graph, Revision: 1}}
+	cmd := SettleIntegrationReservationCommand{Project: c.Project, CommandID: "release", SourceRun: c.RunID, Reservation: queue[0].Identity, ExpectedWorkflowRun: queue[0].WorkflowRun}
 	if _, err := r.SettleIntegrationReservation(context.Background(), cmd); err == nil {
 		t.Fatal("active source released")
 	}
@@ -19,7 +19,7 @@ func TestIntegrationReleaseRejectsActiveStaleAndForgedSource(t *testing.T) {
 	valid := conflictReleaseCommand(t, r)
 	for _, mutate := range []func(*SettleIntegrationReservationCommand){
 		func(c *SettleIntegrationReservationCommand) { c.SourceRun = "forged" },
-		func(c *SettleIntegrationReservationCommand) { c.ExpectedRevision.Revision++ },
+		func(c *SettleIntegrationReservationCommand) { c.ExpectedWorkflowRun += "-foreign" },
 		func(c *SettleIntegrationReservationCommand) { c.Project = "other" },
 	} {
 		bad := valid
@@ -42,7 +42,7 @@ func TestIntegrationUnknownIntentNeverReleases(t *testing.T) {
 	if _, err := r.Settle(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}
-	c := SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", SourceRun: q.RunID, Reservation: q.Integration.Identity, ExpectedRevision: q.ExecutionGraph}
+	c := SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", SourceRun: q.RunID, Reservation: q.Integration.Identity, ExpectedWorkflowRun: q.WorkflowRun}
 	out, err := r.SettleIntegrationReservation(context.Background(), c)
 	if err != nil || out.Released || !out.TargetQuarantined {
 		t.Fatal(out, err)
@@ -63,18 +63,18 @@ func TestIntegrationParkedGateRequiresFreshAttempt(t *testing.T) {
 	if _, err := r.ResumeParked(context.Background(), resume); err == nil {
 		t.Fatal("stale gate resumed")
 	}
-	release := SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", SourceRun: q.RunID, Reservation: q.Integration.Identity, ExpectedRevision: q.ExecutionGraph}
+	release := SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", SourceRun: q.RunID, Reservation: q.Integration.Identity, ExpectedWorkflowRun: q.WorkflowRun}
 	out, err := r.SettleIntegrationReservation(context.Background(), release)
 	if err != nil || !out.Released {
 		t.Fatal(out, err)
 	}
-	c := ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph, BudgetReference: "new-budget"}
+	c := ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedWorkflowRun: q.WorkflowRun, BudgetReference: "new-budget"}
 	receipt, err := r.ReenterIntegration(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(context.Background(), ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "fresh"})
-	if err != nil || next.Request == nil || next.Request.Node != receipt.Prepare {
+	if err != nil || next.Request == nil || next.Request.WorkUnit != receipt.Prepare {
 		t.Fatal(next, err)
 	}
 }

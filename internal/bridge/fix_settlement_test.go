@@ -12,53 +12,53 @@ func fixSettlementBundle() flow.GoalBundle {
 	b := harnessBundle()
 	b.Tasks = b.Tasks[:1]
 	b.Edges = nil
-	g := &b.Tasks[0].Graph
-	seed := g.Nodes[0]
+	g := &b.Tasks[0].Workflow
+	seed := g.Units[0]
 	seed.Outputs = []flow.Port{{Name: "implementation", Type: "flow.development.implementation"}, {Name: "assignment", Type: "flow.development.fix_assignment"}, {Name: "target", Type: "flow.development.integration_target"}}
 	seed.Outputs = append(seed.Outputs, flow.Port{Name: "specification", Type: "flow.development.task_specification"})
-	g.Nodes = []flow.Node{seed}
-	g.Edges = nil
-	g.Development = &flow.DevelopmentGraphTemplate{IntegrationGitTargetKey: "target"}
+	g.Units = []flow.WorkUnit{seed}
+	g.Requirements = nil
+	g.Development = &flow.DevelopmentWorkflowTemplate{IntegrationGitTargetKey: "target"}
 	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentFix, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish} {
 		contract, _ := flow.DevelopmentContract(stage)
-		n := flow.Node{ID: flow.NodeID(stage), Key: flow.NodeKey(stage), ExecutorKey: seed.ExecutorKey, Policy: seed.Policy, Inputs: contract.Inputs, Outputs: contract.Outputs}
+		n := flow.WorkUnit{ID: flow.WorkID(stage), Key: flow.WorkKey(stage), ExecutorKey: seed.ExecutorKey, Policy: seed.Policy, Inputs: contract.Inputs, Outputs: contract.Outputs}
 		for _, outcome := range contract.Outcomes {
 			n.Outcomes = append(n.Outcomes, string(outcome))
 		}
-		g.Nodes = append(g.Nodes, n)
-		g.Development.Nodes = append(g.Development.Nodes, flow.DevelopmentNodeBinding{ID: n.ID, Stage: stage, Round: 1, BranchID: "main"})
+		g.Units = append(g.Units, n)
+		g.Development.Units = append(g.Development.Units, flow.DevelopmentWorkBinding{ID: n.ID, Stage: stage, Round: 1, BranchID: "main"})
 		for _, port := range n.Inputs {
 			from := seed.ID
 			switch port.Name {
 			case "implementation":
 				if stage != flow.DevelopmentFix {
-					from = flow.NodeID(flow.DevelopmentFinalize)
+					from = flow.WorkID(flow.DevelopmentFinalize)
 				}
 			case "submission":
-				from = flow.NodeID(flow.DevelopmentFix)
+				from = flow.WorkID(flow.DevelopmentFix)
 			case "preparation":
-				from = flow.NodeID(flow.DevelopmentPrepare)
+				from = flow.WorkID(flow.DevelopmentPrepare)
 			case "gate":
-				from = flow.NodeID(flow.DevelopmentGate)
+				from = flow.WorkID(flow.DevelopmentGate)
 			case "review":
-				from = flow.NodeID(flow.DevelopmentReview)
+				from = flow.WorkID(flow.DevelopmentReview)
 			}
-			g.Edges = append(g.Edges, flow.Edge{From: from, To: n.ID, Kind: flow.Consumes, Input: port.Name, Output: port.Name})
+			g.Requirements = append(g.Requirements, flow.WorkDependency{From: from, To: n.ID, Kind: flow.Consumes, Input: port.Name, Output: port.Name})
 		}
 	}
 	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentFix, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish} {
 		g.Development.Executors = append(g.Development.Executors, flow.DevelopmentExecutor{Stage: stage, ExecutorKey: seed.ExecutorKey, Policy: *seed.Policy})
 	}
-	g.Edges = append(g.Edges,
-		flow.Edge{From: flow.NodeID(flow.DevelopmentFix), To: flow.NodeID(flow.DevelopmentFinalize), Kind: flow.OnOutcome, Outcome: "submitted"},
-		flow.Edge{From: flow.NodeID(flow.DevelopmentFinalize), To: flow.NodeID(flow.DevelopmentPrepare), Kind: flow.OnOutcome, Outcome: "finalized"},
+	g.Requirements = append(g.Requirements,
+		flow.WorkDependency{From: flow.WorkID(flow.DevelopmentFix), To: flow.WorkID(flow.DevelopmentFinalize), Kind: flow.OnOutcome, Outcome: "submitted"},
+		flow.WorkDependency{From: flow.WorkID(flow.DevelopmentFinalize), To: flow.WorkID(flow.DevelopmentPrepare), Kind: flow.OnOutcome, Outcome: "finalized"},
 	)
 	stages := []flow.DevelopmentStage{flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
 	outcomes := []string{"clean", "gate_passed", "pass"}
 	for i := 0; i < 3; i++ {
-		g.Edges = append(g.Edges, flow.Edge{From: flow.NodeID(stages[i]), To: flow.NodeID(stages[i+1]), Kind: flow.OnOutcome, Outcome: outcomes[i]})
+		g.Requirements = append(g.Requirements, flow.WorkDependency{From: flow.WorkID(stages[i]), To: flow.WorkID(stages[i+1]), Kind: flow.OnOutcome, Outcome: outcomes[i]})
 	}
-	g.CompletionNodes = []flow.NodeID{flow.NodeID(flow.DevelopmentPublish)}
+	g.Required = []flow.WorkID{flow.WorkID(flow.DevelopmentPublish)}
 	return b
 }
 
@@ -78,7 +78,7 @@ func TestFixSettlementActivatesPrepare(t *testing.T) {
 	seed := harnessClaim(t, r, "seed")
 	c := fakeResult(seed)
 	c.Outputs = nil
-	for _, port := range b.Tasks[0].Graph.Nodes[0].Outputs {
+	for _, port := range b.Tasks[0].Workflow.Units[0].Outputs {
 		raw := []byte(port.Name)
 		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: port.Name, Type: port.Type, Payload: raw, Digest: sha256.Sum256(raw)})
 	}
@@ -106,7 +106,7 @@ func TestFixSettlementActivatesPrepare(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := harnessClaim(t, r, "prepare")
-	if next.Node != flow.NodeID(flow.DevelopmentPrepare) || next.Inputs["implementation"].ProducerRun != finalize.RunID {
+	if next.WorkUnit != flow.WorkID(flow.DevelopmentPrepare) || next.Inputs["implementation"].ProducerRun != finalize.RunID {
 		t.Fatal("Prepare did not consume fixed artifact")
 	}
 }

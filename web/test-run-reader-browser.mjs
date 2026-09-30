@@ -7,24 +7,24 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await command('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(async () => {
     const {mountRunDetail}=await import('/run-detail.js');sessionStorage.clear();document.querySelector('#app').replaceChildren();
-    const task={ID:'t',Description:'설계서',Graph:{Revision:{ID:'task-graph',Revision:2},Nodes:[
+    const task={ID:'t',Description:'설계서',Workflow:{WorkflowRun:'reader-workflow',Units:[
       {ID:'input',Key:'input'},{ID:'impl',Key:'implement'},{ID:'review-one',Key:'review'},{ID:'review-two',Key:'review'},{ID:'fix-two',Key:'fix'},{ID:'publish',Key:'publish_integration'}
     ]}};
     const goal={Bundle:{Project:'reader',ID:'g',Graph:{ID:'graph',Revision:1},Tasks:[task]}};
-    const current=(Run,Node,Stage,Round)=>({Run,Task:'t',Node,Graph:'task-graph',Revision:2,Ordinal:1,Round,Stage});
+    const current=(Run,WorkUnit,Stage,Round)=>({Run,Task:'t',WorkUnit,WorkflowRun:'reader-workflow',Round,Stage});
     const runs=[current('input','input','input',1),current('impl','impl','implement',1),current('review-one','review-one','review',1),current('review-two','review-two','review',2),current('fix-two','fix-two','fix',2),current('publish','publish','publish_integration',2),current('extra','impl','implement',1)];
-    const bindings=runs.map(run=>({ID:'agent-'+run.Run,NodeRun:run.Run,Goal:'g',Task:'t',Node:run.Node,Lane:{Agent:'worker/'+run.Run}}));
+    const bindings=runs.map(run=>({ID:'agent-'+run.Run,Execution:run.Run,Goal:'g',Task:'t',WorkUnit:run.WorkUnit,Lane:{Agent:'worker/'+run.Run}}));
     let sequence=0;
     const observation=(constituent,item,text)=>({constituent,invocation:'invocation-'+item,sequence:1,target:'item',target_id:item,kind:'text_append',text});
     const batch=(run,dispatch,target,targetID,observations)=>({Sequence:String(++sequence),RecordedAt:'2026-09-27T08:05:52Z',Run:run,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
     const pages=bindings.map(binding=>({Manifest:binding,Executor:'development.implement',Next:'0',More:false,CoveredThrough:'842',Batches:Array.from({length:120},(_,index)=>{
-      const id=binding.ID+'-'+index;return batch(binding.ID,'dispatch-'+id,'item','item-'+id,[observation('fragment-'+id,'item-'+id,binding.NodeRun+' '+index+' **safe**')]);
+      const id=binding.ID+'-'+index;return batch(binding.ID,'dispatch-'+id,'item','item-'+id,[observation('fragment-'+id,'item-'+id,binding.Execution+' '+index+' **safe**')]);
     })}));
     pages[0].Batches.push(batch(bindings[0].ID,'tool-dispatch','call','tool-call',[{constituent:'tool-call',invocation:'tool-invocation',sequence:1,target:'call',target_id:'tool-call',kind:'call',name:'process.run',category:'investigation',action:'search',subject:'web',summary:'관련 코드 찾기'}]));
     window.readerCalls=[];window.readerStreamOptions=null;window.readerStreamResolve=null;window.readerStageState='running';
     const api=async(route,query)=>{
       readerCalls.push([route,query]);
-      if(route==='/api/execution/query')return {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Nodes:{impl:{Task:'t',State:readerStageState}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
+      if(route==='/api/execution/query')return {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Units:{impl:{Task:'t',State:readerStageState}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
       if(route==='/api/run/logs/query')return {Scope:'scope',CoveredThrough:'842',ReadyThrough:'842',Pages:pages,Replay:{Batches:[],Through:'842',More:false}};
       throw Error(route);
     };
@@ -124,10 +124,10 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await writeFile(path.join(scratch, 'run-reader-320.png'), Buffer.from(shot.data, 'base64'));
   await evaluate(`(async()=>{
     const {mountRunDetail}=await import('/run-detail.js');document.querySelector('#app').replaceChildren();
-    const task={ID:'empty',Description:'',Graph:{Revision:{ID:'empty-graph',Revision:1},Nodes:[{ID:'empty-node',Key:'implement'}]}};
+    const task={ID:'empty',Description:'',Workflow:{WorkflowRun:'empty-workflow',Units:[{ID:'empty-node',Key:'implement'}]}};
     const goal={Bundle:{Project:'reader',ID:'g',Graph:{ID:'graph',Revision:1},Tasks:[task]}};
     let release;window.emptySnapshot=new Promise(resolve=>release=resolve);window.emptyRelease=release;
-    const api=async route=>route==='/api/execution/query'?{Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Nodes:{}}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}}}:emptySnapshot;
+    const api=async route=>route==='/api/execution/query'?{Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Units:{}}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}}}:emptySnapshot;
     api.openRunLogStream=async(_payload,options)=>{options.onEvent({type:'ready',data:{Cursor:'0.'+'a'.repeat(43),Through:'0'}});return {state:'closed',cursor:'0.'+'a'.repeat(43)};};
     window.emptyDispose=mountRunDetail(document.querySelector('#app'),goal,task,api);
   })()`);

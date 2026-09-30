@@ -14,7 +14,7 @@ func TestExecutionQuerySnapshotHistoryAndCursor(t *testing.T) {
 	ctx := t.Context()
 	r, b, first := executionQueryFixture(t)
 	secretResource := `C:\private\execution\repository.git`
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", Resources: map[NodeID]ExecutionResources{"n-a": {OperationKeys: []string{secretResource}}}})
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", Resources: map[WorkID]ExecutionResources{"n-a": {OperationKeys: []string{secretResource}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,19 +145,19 @@ func TestExecutionBriefingKeepsCausalFailedAndRunlessEvidence(t *testing.T) {
 	bundle := validBundle()
 	task := bundle.Tasks[0]
 	runtime := RuntimeQuery{
-		Snapshot: DecisionSnapshot{Bundle: bundle, Nodes: map[NodeID]NodeSnapshot{"n-a": {State: NodeFailed}, "n-b": {State: NodeSkipped}}},
+		Snapshot: DecisionSnapshot{Bundle: bundle, Units: map[WorkID]WorkSnapshot{"n-a": {State: WorkFailed}, "n-b": {State: WorkSkipped}}},
 		Tasks:    map[TaskID]TaskState{task.ID: TaskFailed},
-		Nodes:    map[NodeID]NodeRuntimeEvidence{"n-a": {LatestRun: "failed-run", Reasons: []DecisionReason{{Code: "failed"}}}, "n-b": {LatestRun: "old-completion"}},
-		Frontier: FrontierDecision{Nodes: map[NodeID]NodeDecision{"n-a": {Reasons: []DecisionReason{{Code: "failed"}}}}},
+		Units:    map[WorkID]WorkRuntimeEvidence{"n-a": {LatestRun: "failed-run", Reasons: []DecisionReason{{Code: "failed"}}}, "n-b": {LatestRun: "old-completion"}},
+		Frontier: FrontierDecision{Units: map[WorkID]WorkDecision{"n-a": {Reasons: []DecisionReason{{Code: "failed"}}}}},
 	}
 	failed := taskExecutionBriefing(runtime, task, nil, nil, ExecutionScopeReceipt{}, ExecutionControlReceipt{})
 	if failed.CurrentRun != "failed-run" || len(failed.RunInterruptions["failed-run"]) == 0 {
 		t.Fatal("non-completion failure lost", failed)
 	}
 	runtime.Tasks[task.ID] = TaskPending
-	runtime.Snapshot.Nodes["n-a"] = NodeSnapshot{State: NodePending}
-	runtime.Nodes["n-a"] = NodeRuntimeEvidence{}
-	runtime.Frontier.Nodes["n-a"] = NodeDecision{Reasons: []DecisionReason{{Code: "waiting_dependency"}}}
+	runtime.Snapshot.Units["n-a"] = WorkSnapshot{State: WorkPending}
+	runtime.Units["n-a"] = WorkRuntimeEvidence{}
+	runtime.Frontier.Units["n-a"] = WorkDecision{Reasons: []DecisionReason{{Code: "waiting_dependency"}}}
 	waiting := taskExecutionBriefing(runtime, task, nil, nil, ExecutionScopeReceipt{}, ExecutionControlReceipt{})
 	if len(waiting.Interruptions) == 0 || waiting.Interruptions[0].Cause != "waiting_dependency" {
 		t.Fatal("runless wait lost", waiting)
@@ -165,25 +165,25 @@ func TestExecutionBriefingKeepsCausalFailedAndRunlessEvidence(t *testing.T) {
 }
 
 func TestExecutionBriefingPrefersLatestSuspendedRunOverStructuralPark(t *testing.T) {
-	task := Task{ID: "task", Graph: ExecutionGraph{Nodes: []Node{
+	task := Task{ID: "task", Workflow: WorkflowSpecification{Units: []WorkUnit{
 		{ID: "implement", Key: "implement"},
 		{ID: "fix", Key: "fix"},
 		{ID: "publish", Key: "publish_integration"},
 	}}}
 	runtime := RuntimeQuery{
-		Snapshot: DecisionSnapshot{Bundle: GoalBundle{Tasks: []Task{task}}, Nodes: map[NodeID]NodeSnapshot{
-			"implement": {State: NodePending}, "fix": {State: NodePending}, "publish": {State: NodeParked},
+		Snapshot: DecisionSnapshot{Bundle: GoalBundle{Tasks: []Task{task}}, Units: map[WorkID]WorkSnapshot{
+			"implement": {State: WorkPending}, "fix": {State: WorkPending}, "publish": {State: WorkParked},
 		}},
 		Tasks: map[TaskID]TaskState{task.ID: TaskActive},
-		Nodes: map[NodeID]NodeRuntimeEvidence{
+		Units: map[WorkID]WorkRuntimeEvidence{
 			"implement": {LatestRun: "source-a", Reasons: []DecisionReason{{Code: "resumed"}}},
 			"fix":       {LatestRun: "source-b", Reasons: []DecisionReason{{Code: "resumed"}}},
 			"publish":   {Reasons: []DecisionReason{{Code: ""}}},
 		},
-		Frontier: FrontierDecision{Nodes: map[NodeID]NodeDecision{
-			"implement": {State: NodePending},
-			"fix":       {State: NodePending},
-			"publish":   {State: NodeParked, Reasons: []DecisionReason{{Code: "parked"}}},
+		Frontier: FrontierDecision{Units: map[WorkID]WorkDecision{
+			"implement": {State: WorkPending},
+			"fix":       {State: WorkPending},
+			"publish":   {State: WorkParked, Reasons: []DecisionReason{{Code: "parked"}}},
 		}},
 	}
 	runs := []RunHistory{
@@ -224,11 +224,11 @@ func TestExecutionEvidenceReferenceProvidesBoundedReadableInput(t *testing.T) {
 func TestExecutionBriefingScopeAndStopBounds(t *testing.T) {
 	bundle := validBundle()
 	task := bundle.Tasks[0]
-	runtime := RuntimeQuery{Snapshot: DecisionSnapshot{Bundle: bundle, Nodes: make(map[NodeID]NodeSnapshot)}, Tasks: map[TaskID]TaskState{task.ID: TaskPending}, Nodes: make(map[NodeID]NodeRuntimeEvidence), Frontier: FrontierDecision{Nodes: make(map[NodeID]NodeDecision)}}
-	for _, node := range task.Graph.Nodes {
-		runtime.Snapshot.Nodes[node.ID] = NodeSnapshot{State: NodePending}
-		runtime.Nodes[node.ID] = NodeRuntimeEvidence{}
-		runtime.Frontier.Nodes[node.ID] = NodeDecision{Task: task.ID, Node: node.ID, State: NodePending}
+	runtime := RuntimeQuery{Snapshot: DecisionSnapshot{Bundle: bundle, Units: make(map[WorkID]WorkSnapshot)}, Tasks: map[TaskID]TaskState{task.ID: TaskPending}, Units: make(map[WorkID]WorkRuntimeEvidence), Frontier: FrontierDecision{Units: make(map[WorkID]WorkDecision)}}
+	for _, node := range task.Workflow.Units {
+		runtime.Snapshot.Units[node.ID] = WorkSnapshot{State: WorkPending}
+		runtime.Units[node.ID] = WorkRuntimeEvidence{}
+		runtime.Frontier.Units[node.ID] = WorkDecision{Task: task.ID, WorkUnit: node.ID, State: WorkPending}
 	}
 	brief := executionTaskBriefings(runtime, nil, nil, ExecutionScopeReceipt{Revision: 1}, ExecutionControlReceipt{})[task.ID]
 	if len(brief.Interruptions) != 1 || brief.Interruptions[0].Cause != "execution_scope_excluded" {
@@ -244,10 +244,10 @@ func TestExecutionBriefingScopeAndStopBounds(t *testing.T) {
 func TestNodeRetryObservationKeepsPerRunDelay(t *testing.T) {
 	now := time.Unix(100, 0)
 	rt := runtimeState{policy: RuntimePolicy{Now: func() time.Time { return now }}, retries: map[string]time.Time{"early": now.Add(time.Minute), "late": now.Add(3 * time.Minute)}}
-	query := RuntimeQuery{Snapshot: DecisionSnapshot{Nodes: map[NodeID]NodeSnapshot{"a": {State: NodePending, RetryNotBefore: time.Nanosecond, retryRun: "early"}, "b": {State: NodePending, RetryNotBefore: time.Nanosecond, retryRun: "late"}}}, Nodes: map[NodeID]NodeRuntimeEvidence{"a": {}, "b": {}}}
-	rt.observeNodeRetryAfter(&query)
-	if query.Nodes["a"].RetryAfter != time.Minute || query.Nodes["b"].RetryAfter != 3*time.Minute {
-		t.Fatal(query.Nodes)
+	query := RuntimeQuery{Snapshot: DecisionSnapshot{Units: map[WorkID]WorkSnapshot{"a": {State: WorkPending, RetryNotBefore: time.Nanosecond, retryRun: "early"}, "b": {State: WorkPending, RetryNotBefore: time.Nanosecond, retryRun: "late"}}}, Units: map[WorkID]WorkRuntimeEvidence{"a": {}, "b": {}}}
+	rt.observeWorkRetryAfter(&query)
+	if query.Units["a"].RetryAfter != time.Minute || query.Units["b"].RetryAfter != 3*time.Minute {
+		t.Fatal(query.Units)
 	}
 }
 

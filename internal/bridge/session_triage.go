@@ -29,7 +29,7 @@ func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.Ex
 	if err != nil {
 		return s.rt.agents.admissionFailureCommand(q, err)
 	}
-	previous, err := s.rt.agents.store.NodeRunManifest(ctx, string(q.Project), implementation.Provenance.RunID)
+	previous, err := s.rt.agents.store.WorkExecutionManifest(ctx, string(q.Project), implementation.Provenance.RunID)
 	if err != nil || previous.ID != implementation.Provenance.SourceAgentRun {
 		return s.rt.agents.admissionFailureCommand(q, studio.ErrConflict)
 	}

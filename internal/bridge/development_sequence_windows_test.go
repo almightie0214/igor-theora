@@ -18,7 +18,6 @@ func TestDevelopmentTwoTasksFollowTargetLineage(t *testing.T) {
 		if round > 0 {
 			bundle.Tasks[0].ID = "task-2"
 			bundle.Tasks[0].Key = "task-2"
-			bundle.Tasks[0].Graph.Revision.ID = "task-2-graph"
 		}
 		publishDevelopmentBundleFixture(t, rt, target, bundle)
 		d := &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}

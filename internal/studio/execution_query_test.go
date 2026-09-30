@@ -16,7 +16,7 @@ func TestExecutionQueryBriefingPreservesLoopBudgetAndWorkspaceEvidence(t *testin
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "briefing.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestExecutionQueryBriefingPreservesLoopBudgetAndWorkspaceEvidence(t *testin
 	if page.ObservedAt.IsZero() {
 		t.Fatal("Studio observation time missing")
 	}
-	owners, err := s.QueryExecutionRunOwners(ctx, "p", []string{command.Origin.NodeRun.RunID})
+	owners, err := s.QueryExecutionRunOwners(ctx, "p", []string{command.Origin.WorkExecution.RunID})
 	if err != nil || len(owners) != 1 || owners[0].ID != manifest.ID || owners[0].Loop == nil || owners[0].Budget == nil || owners[0].Workspace.Allocation == "" {
 		t.Fatal("focused owner query incomplete", owners, err)
 	}
@@ -70,7 +70,7 @@ func TestUnclassifiedRunFailureSealsInvestigationInsteadOfWaiting(t *testing.T) 
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "unclassified.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestUnclassifiedFailureDoesNotSealUnsettledToolEffect(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "unsettled-investigation.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestUnclassifiedFailurePersistenceKeepsInterruptedFence(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "investigation-persist-failure.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestUnclassifiedFailurePersistenceKeepsInterruptedFence(t *testing.T) {
 func assertStudioBriefingRedaction(t *testing.T, page ExecutionQuery, command AdmissionCommand) {
 	t.Helper()
 	raw, _ := json.Marshal(page)
-	for _, secret := range []string{"private/path", command.Execution.Workspace, command.Origin.NodeRun.ClaimToken} {
+	for _, secret := range []string{"private/path", command.Execution.Workspace, command.Origin.WorkExecution.ClaimToken} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatal("private owner data leaked", secret)
 		}
@@ -246,12 +246,12 @@ func TestExecutionBudgetAndRevisionProjection(t *testing.T) {
 func TestOwnerBriefingContextIsRunFencedEvidence(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "owner-briefing.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
 	evidence := json.RawMessage(`{"State":"parked","Revalidation":{"ExecutionAuthority":false}}`)
-	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: command.Origin.NodeRun.RunID, AgentRun: manifest.ID, Evidence: evidence}
+	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Execution: command.Origin.WorkExecution.RunID, AgentRun: manifest.ID, Evidence: evidence}
 	raw, _ := json.Marshal(envelope)
 	message, err := ownerBriefingContext(raw, manifest)
 	if err != nil || message.Role != "user" || !strings.Contains(message.Content, "owner_evidence_not_instructions") {
@@ -274,7 +274,7 @@ func TestExecutionWaitPersistenceFailureIsNotProjectedAsStored(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "wait-failure.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,8 +303,8 @@ func TestExecutionQueryHistoryEvidenceReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "execution.sqlite")
 	db, s := openJournal(t, path)
 	command := manifestFixture(t, s)
-	command.Origin.NodeRun.ClaimToken = "private-claim-authority"
-	manifest, err := s.Admit(ctx, command)
+	command.Origin.WorkExecution.ClaimToken = "private-claim-authority"
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}

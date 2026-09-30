@@ -37,7 +37,7 @@ func reconcilePreservedSubmission(t *testing.T, rt *bridgeRuntime, q flow.Execut
 
 func assertDevelopmentPreservedCompletion(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, workspace studio.WorktreeReceipt) {
 	t.Helper()
-	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, q.RunID)
+	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, q.ContextKey, q.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,10 +49,10 @@ func assertDevelopmentPreservedCompletion(t *testing.T, rt *bridgeRuntime, q flo
 	if err = json.Unmarshal(raw, &checkpoint); err != nil {
 		t.Fatal(err)
 	}
-	if checkpoint.Commit != preserved.Commit || checkpoint.Tree != preserved.Tree || checkpoint.Session == "" || checkpoint.LedgerRevision <= 0 || checkpoint.SourceAttempt != q.RunID {
+	if checkpoint.Commit != preserved.Commit || checkpoint.Tree != preserved.Tree || checkpoint.Session == "" || checkpoint.LedgerRevision <= 0 || checkpoint.SourceExecution != q.RunID {
 		t.Fatal("completion detached from immutable preservation/session", checkpoint, preserved)
 	}
-	m, err := rt.agents.store.NodeRunManifest(t.Context(), string(q.Project), q.RunID)
+	m, err := rt.agents.store.WorkExecutionManifest(t.Context(), string(q.Project), q.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestDevelopmentStoppedWorkPreservesWithoutCompletion(t *testing.T) {
 		t.Fatal("expected canceled execution", err)
 	}
 	workspace := readDevelopmentWorkspace(t, b.Development.WorktreeRoot)
-	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, "snapshot-"+q.RunID)
+	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID)
 	if err != nil || preserved.Commit == workspace.BaseCommit {
 		t.Fatal("dirty stop snapshot missing", preserved, err)
 	}

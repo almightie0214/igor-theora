@@ -14,10 +14,10 @@ import (
 
 // ReviewerCommand is supplied by trusted Flow/Crew composition, not a Tool.
 // Specification/acceptance and source selection come from the authenticated Task;
-// Request carries identity only. No private history or arbitrary packet is imported.
+// Request preserves frozen owner material; private history is never injected by default.
 // The caller retains the candidate and gate references through review/replay.
 type ReviewerCommand struct {
-	Request                   NodeRunRequest
+	Request                   WorkExecutionRequest
 	Crew                      CrewMaterial
 	Budget                    BudgetSnapshot
 	Repository                string
@@ -66,6 +66,11 @@ const reviewerGuarantee = "broker-read-only: exact Git object reads; no source/s
 // packet. Admit atomically seals all material and rejects changed replay bytes.
 // Provider execution, verdict acceptance and Task completion remain caller-owned.
 func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManifest, error) {
+	request, err := CaptureWorkExecutionRequest(c.Request)
+	if err != nil {
+		return RunManifest{}, err
+	}
+	c.Request = request
 	if replay, found, err := s.replayReviewer(ctx, c); err != nil || found {
 		return replay, err
 	}
@@ -81,14 +86,13 @@ func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManife
 	if err != nil {
 		return RunManifest{}, err
 	}
-	// Do not preserve graph bodies, input payloads, checkpoints or caller context.
-	clean := reviewerNodeRunRequest(r, c.Specification)
+	// Preserve original owner evidence; protectedTaskAdmission chooses the provider projection.
 	raw, _ := json.Marshal(p)
 	scope := ExecutionScope{Workspace: c.Repository, Scratch: c.Scratch, ScopeDigest: sha256.Sum256(raw)}
 	current := func(ctx context.Context, tx *sql.Tx) error {
 		return validateReviewerHandoffCurrentTx(ctx, tx, r.Project, p.Handoff)
 	}
-	return s.continueReviewer(ctx, r, AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &clean}, Crew: c.Crew, Budget: c.Budget, Execution: scope, ContextView: fmt.Sprintf("review-%x", scope.ScopeDigest), review: &p, current: current})
+	return s.continueReviewer(ctx, r, AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &r}, Crew: c.Crew, Budget: c.Budget, Execution: scope, ContextView: fmt.Sprintf("review-%x", scope.ScopeDigest), review: &p, current: current})
 }
 
 func (s *Store) prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPacket, error) {
@@ -191,11 +195,12 @@ func reviewerCrew(c CrewMaterial) (string, []string, error) {
 	return m.Contract.Content, m.Tools, nil
 }
 
-func reviewerNodeRunRequest(r NodeRunRequest, specification string) NodeRunRequest {
-	clean := NodeRunRequest{Project: r.Project, Goal: r.Goal, Task: r.Task, Node: r.Node, RunID: r.RunID, Ordinal: r.Ordinal, Epoch: r.Epoch, ClaimToken: r.ClaimToken, ExecutorKey: r.ExecutorKey, BudgetReference: r.BudgetReference, ReplayClass: r.ReplayClass, ReplacedRuns: slices.Clone(r.ReplacedRuns), ContinuationRun: r.ContinuationRun, Inputs: json.RawMessage(`{}`)}
-	clean.WorkflowRun, clean.WorkUnit, clean.SessionPurpose, clean.SessionSourceRun = r.WorkflowRun, r.WorkUnit, r.SessionPurpose, r.SessionSourceRun
-	node, _ := json.Marshal(struct{ ID string }{r.Node})
-	clean.Material = &TaskMaterial{GoalObjective: specification, TaskObjective: specification, Node: node, Inputs: map[string]InputMaterial{}}
+func reviewerWorkExecutionRequest(r WorkExecutionRequest, specification string) WorkExecutionRequest {
+	clean := WorkExecutionRequest{Project: r.Project, Goal: r.Goal, Task: r.Task, WorkUnit: r.WorkUnit, RunID: r.RunID, Epoch: r.Epoch, ClaimToken: r.ClaimToken, ExecutorKey: r.ExecutorKey, BudgetReference: r.BudgetReference, ReplayClass: r.ReplayClass, ReplacedRuns: slices.Clone(r.ReplacedRuns), ContinuationRun: r.ContinuationRun, Inputs: json.RawMessage(`{}`)}
+	clean.WorkflowRun, clean.WorkUnit, clean.SessionPurpose, clean.ContextSourceRun = r.WorkflowRun, r.WorkUnit, r.SessionPurpose, r.ContextSourceRun
+	clean.ContextKey, clean.WorkspaceSourceRun, clean.AccountingSourceRun = r.ContextKey, r.WorkspaceSourceRun, r.AccountingSourceRun
+	node, _ := json.Marshal(struct{ ID string }{r.WorkUnit})
+	clean.Material = &TaskMaterial{GoalObjective: specification, TaskObjective: specification, WorkUnit: node, Inputs: map[string]InputMaterial{}}
 	return clean
 }
 
@@ -203,7 +208,7 @@ func (s *Store) replayReviewer(ctx context.Context, c ReviewerCommand) (out RunM
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var id AgentRunID
 		var raw []byte
-		err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, c.Request.Project, c.Request.RunID).Scan(&id, &raw)
+		err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND work_execution=?`, c.Request.Project, c.Request.RunID).Scan(&id, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -237,13 +242,12 @@ func reviewerReplayMatches(c ReviewerCommand, old AdmissionSnapshot) error {
 
 func reviewerReplayPacketMatches(c ReviewerCommand, old AdmissionSnapshot) bool {
 	contract, _, err := reviewerCrew(c.Crew)
-	if err != nil || old.Review == nil || old.Origin.NodeRun == nil || old.Review.RoleContract != contract || old.Review.Candidate != c.Candidate || old.Review.Gate != c.Gate || old.Review.Specification != c.Specification || old.Review.Acceptance != c.Acceptance {
+	if err != nil || old.Review == nil || old.Origin.WorkExecution == nil || old.Review.RoleContract != contract || old.Review.Candidate != c.Candidate || old.Review.Gate != c.Gate || old.Review.Specification != c.Specification || old.Review.Acceptance != c.Acceptance {
 		return false
 	}
-	stored := *old.Origin.NodeRun
-	stored.Checkpoint, stored.RemainingWork = nil, ""
+	stored := *old.Origin.WorkExecution
 	oldRequest, _ := json.Marshal(stored)
-	newRequest, _ := json.Marshal(reviewerNodeRunRequest(c.Request, c.Specification))
+	newRequest, _ := json.Marshal(c.Request)
 	return reflect.DeepEqual(oldRequest, newRequest)
 }
 

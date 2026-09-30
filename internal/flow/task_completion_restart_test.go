@@ -5,15 +5,15 @@ import (
 	"testing"
 )
 
-func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, NodeID) {
+func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, WorkID) {
 	t.Helper()
 	return taskCompletionRestartAnalysisFixture(t, "fatal_failure", mutations...)
 }
 
-func taskCompletionRestartAnalysisFixture(t *testing.T, analysisClass string, mutations ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, NodeID) {
+func taskCompletionRestartAnalysisFixture(t *testing.T, analysisClass string, mutations ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, WorkID) {
 	t.Helper()
 	b := prerequisiteBundle()
-	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
 	for _, mutate := range mutations {
 		mutate(&b)
 	}
@@ -38,7 +38,11 @@ func taskCompletionRestartAnalysisFixture(t *testing.T, analysisClass string, mu
 		t.Fatal(err)
 	}
 	caller := ownerWakeCaller(*claim.Request)
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, StartExact)
+	target := ExecutionTarget{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}
+	if len(b.Tasks) > 1 {
+		target = ExecutionTarget{Project: b.Project}
+	}
+	preview := mustStartPreview(t, r, caller, target, StartExact)
 	startFromPreview(t, r, caller, preview, "fresh-start")
 	paths, err := r.QueryTaskCompletionPaths(t.Context(), b.Project)
 	if err != nil {
@@ -57,13 +61,13 @@ func taskCompletionRestartAnalysisFixture(t *testing.T, analysisClass string, mu
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := TaskCompletionRecoveryCommand{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID, CommandID: "fresh-recovery", PathReference: p.Reference, ExpectedRevision: lineage.Graph, IntentDigest: p.IntentDigest, ScopeRevision: p.ScopeRevision, HoldGeneration: p.HoldGeneration, SourceNode: "B", SourceRun: stop.RunID, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true, Sources: []WorkRecoverySource{{Node: "B", Runs: []string{stop.RunID}}}}}
+	c := TaskCompletionRecoveryCommand{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID, CommandID: "fresh-recovery", PathReference: p.Reference, ExpectedWorkflowRun: lineage.WorkflowRun, IntentDigest: p.IntentDigest, ScopeRevision: p.ScopeRevision, HoldGeneration: p.HoldGeneration, SourceWork: "B", SourceRun: stop.RunID, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true, Sources: []WorkRecoverySource{{WorkUnit: "B", Runs: []string{stop.RunID}}}}}
 	for _, run := range lineage.Runs {
 		if run.Run == stop.RunID {
 			c.ResultDigest = run.ResultDigest
 		}
 	}
-	return r, c, a.Node
+	return r, c, a.WorkUnit
 }
 
 func TestTaskCompletionRestartRetiresFailedInvestigationAndClaimsFresh(t *testing.T) {
@@ -76,22 +80,22 @@ func TestTaskCompletionRestartRetiresFailedInvestigationAndClaimsFresh(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Revision.Revision != c.ExpectedRevision.Revision+1 {
+	if out.WorkflowRun != c.ExpectedWorkflowRun || out.WorkflowRun == "" || out.WorkUnit == c.SourceWork {
 		t.Fatal(out)
 	}
 	after, err := r.QueryTaskCompletionLineage(t.Context(), c.Project, c.Goal, c.Task)
 	if err != nil || !reflect.DeepEqual(before.Runs, after.Runs) {
 		t.Fatal("history rewritten", after, err)
 	}
-	for _, node := range []NodeID{c.SourceNode, analysis} {
-		var state NodeState
-		if err = r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, out.Revision.ID, out.Revision.Revision, node).Scan(&state); err != nil || state != NodeSkipped {
+	for _, node := range []WorkID{c.SourceWork, analysis} {
+		var state WorkState
+		if err = r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, c.Project, out.WorkflowRun, node).Scan(&state); err != nil || state != WorkSkipped {
 			t.Fatal(node, state, err)
 		}
 	}
 	assertOriginalRestartProjection(t, r, c, analysis)
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "fresh-implement"})
-	if err != nil || claim.Request == nil || claim.Request.Node != out.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != out.WorkUnit {
 		t.Fatal(claim, err)
 	}
 	assertFreshRestartProvenance(t, r, c, out, *claim.Request)
@@ -100,7 +104,7 @@ func TestTaskCompletionRestartRetiresFailedInvestigationAndClaimsFresh(t *testin
 func TestPlanTaskCompletionRecoveryReturnsCurrentFlowCommand(t *testing.T) {
 	r, want, _ := taskCompletionRestartFixture(t)
 	got, err := r.PlanTaskCompletionRecovery(t.Context(), want.Project, want.Goal, want.Task)
-	if err != nil || got.Project != want.Project || got.Goal != want.Goal || got.Task != want.Task || got.SourceNode != want.SourceNode || got.SourceRun != want.SourceRun || got.ResultDigest != want.ResultDigest || got.PathReference != want.PathReference {
+	if err != nil || got.Project != want.Project || got.Goal != want.Goal || got.Task != want.Task || got.SourceWork != want.SourceWork || got.SourceRun != want.SourceRun || got.ResultDigest != want.ResultDigest || got.PathReference != want.PathReference {
 		t.Fatal(got, err)
 	}
 	if got.OwnerEvidence != nil {
@@ -133,21 +137,21 @@ func TestPlanInvestigationRecoveryReopensFreshLostResponse(t *testing.T) {
 	}
 }
 
-func assertOriginalRestartProjection(t *testing.T, r Root, c TaskCompletionRecoveryCommand, analysis NodeID) {
+func assertOriginalRestartProjection(t *testing.T, r Root, c TaskCompletionRecoveryCommand, analysis WorkID) {
 	t.Helper()
-	for node, want := range map[NodeID]NodeState{c.SourceNode: NodeParked, analysis: NodeFailed} {
-		var state NodeState
-		if err := r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, node).Scan(&state); err != nil || state != want {
-			t.Fatal("original projection rewritten", node, state, err)
+	for node, want := range map[WorkID]WorkState{c.SourceWork: WorkSkipped, analysis: WorkSkipped} {
+		var state WorkState
+		if err := r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, c.Project, c.ExpectedWorkflowRun, node).Scan(&state); err != nil || state != want {
+			t.Fatal("superseded work was not retired", node, state, err)
 		}
 	}
 }
 
 func assertFreshRestartProvenance(t *testing.T, r Root, c TaskCompletionRecoveryCommand, out TaskCompletionRecoveryReceipt, q ExecutionRequest) {
 	t.Helper()
-	var reason string
-	if err := r.store.db.QueryRow(`SELECT reason FROM flow_workflows WHERE project=? AND id=?`, q.Project, q.WorkflowRun).Scan(&reason); err != nil || reason != "unrestorable_workflow" {
-		t.Fatal("fresh workflow omitted restoration failure reason", reason, err)
+	material, err := r.ReadClaimMaterial(t.Context(), q)
+	if err != nil || q.WorkflowRun != c.ExpectedWorkflowRun || material.WorkUnit.SourceWork != c.SourceWork {
+		t.Fatal("recovery omitted exact source work or workflow identity", material.WorkUnit, err)
 	}
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || len(q.Checkpoint) != 0 {
 		t.Fatal("old continuation resurrected", q)
@@ -156,7 +160,7 @@ func assertFreshRestartProvenance(t *testing.T, r Root, c TaskCompletionRecovery
 		t.Fatal("fresh accounting lineage missing", q)
 	}
 	current := mustQueryBundle(t, r, c.Project, c.Goal)
-	for _, binding := range lineageTask(current, c.Task).Graph.Development.Nodes {
+	for _, binding := range lineageTask(current, c.Task).Workflow.Development.Units {
 		if binding.Round != 1 {
 			t.Fatal("operational recovery advanced semantic round", binding)
 		}

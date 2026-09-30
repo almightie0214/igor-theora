@@ -60,11 +60,11 @@ func (r Root) PreviewExecutionScope(ctx context.Context, request ScopePreviewReq
 	return out, nil
 }
 
-func normalizePreviewResources(in map[GoalID]map[NodeID]ExecutionResources) (map[GoalID]map[NodeID]ExecutionResources, error) {
+func normalizePreviewResources(in map[GoalID]map[WorkID]ExecutionResources) (map[GoalID]map[WorkID]ExecutionResources, error) {
 	if in == nil {
 		return nil, nil
 	}
-	out := make(map[GoalID]map[NodeID]ExecutionResources, len(in))
+	out := make(map[GoalID]map[WorkID]ExecutionResources, len(in))
 	for goal, nodes := range in {
 		if blank(goal) || !utf8.ValidString(string(goal)) || nodes == nil {
 			return nil, invalid(InvalidScope, "preview.resources", "explicit Goal resource map required")
@@ -188,12 +188,12 @@ func scopeSelectionForMembers(members []ScopeTaskRef) ExecutionScopeSelection {
 
 func loadScopeExistingRuns(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]ScopeExistingRun, error) {
 	// Historical graph joins preserve excluded/old-revision Runs and unknown
-	// effects even when they no longer appear in a current Node projection.
-	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.graph_id,r.graph_revision,g.content_digest,r.node_id,r.id,r.state,COALESCE(s.state,'')
- FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+	// effects even when they no longer appear in a current WorkUnit projection.
+	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.workflow_id,r.work_unit,r.id,r.state,COALESCE(s.state,'')
+ FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
  LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND (r.state='running' OR s.state IN ('active','quarantined'))
- ORDER BY g.goal_id,g.task_id,r.node_id,r.id`, project)
+ ORDER BY g.goal_id,g.task_id,r.work_unit,r.id`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -201,14 +201,9 @@ func loadScopeExistingRuns(ctx context.Context, tx *sql.Tx, project ProjectKey) 
 	var runs []ScopeExistingRun
 	for rows.Next() {
 		var run ScopeExistingRun
-		var digest []byte
-		if err := rows.Scan(&run.Ref.Goal, &run.Ref.Task, &run.Graph.ID, &run.Graph.Revision, &digest, &run.Node, &run.Run, &run.State, &run.SlotState); err != nil {
+		if err := rows.Scan(&run.Ref.Goal, &run.Ref.Task, &run.WorkflowRun, &run.WorkUnit, &run.Run, &run.State, &run.SlotState); err != nil {
 			return nil, err
 		}
-		if len(digest) != 32 {
-			return nil, &IntegrityError{Detail: "invalid existing Run Graph digest"}
-		}
-		copy(run.Graph.ContentDigest[:], digest)
 		runs = append(runs, run)
 	}
 	return runs, rows.Err()

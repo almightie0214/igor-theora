@@ -39,7 +39,7 @@ func TestShutdownDrainsTransactionAndKeepsDatabaseBorrowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
 		t.Fatal(state, err)
 	}
 }

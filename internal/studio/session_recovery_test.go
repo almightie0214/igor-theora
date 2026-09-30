@@ -21,7 +21,7 @@ func TestSessionRecoveryAdmissionReplayRetainsSourceAndReason(t *testing.T) {
 	}
 	c := sessionRecoveryAdmission(t, first)
 	for range 2 {
-		next, err := s.Admit(t.Context(), c)
+		next, err := admitSessionFixture(s, t.Context(), c)
 		if err != nil || next.Admission.SessionSource == nil || next.Admission.SessionSource.View != view.ID || next.Admission.SessionRecoveryReason != "session_head_restored_from_source_ledger" {
 			t.Fatal("recovery/replay changed source", next, err)
 		}
@@ -34,7 +34,7 @@ func TestSessionRecoveryWithoutLedgerRebuildsExplicitWorkContext(t *testing.T) {
 	c := sessionRecoveryAdmission(t, first)
 	var saved RunManifest
 	for range 2 {
-		next, err := s.Admit(t.Context(), c)
+		next, err := admitSessionFixture(s, t.Context(), c)
 		if err != nil || next.Admission.SessionSource != nil || next.Admission.SessionRecoveryReason != "session_context_unavailable_rebuilt_from_retained_work" {
 			t.Fatal("rebuild/replay lost recovery decision", next, err)
 		}
@@ -44,7 +44,7 @@ func TestSessionRecoveryWithoutLedgerRebuildsExplicitWorkContext(t *testing.T) {
 		saved = next
 	}
 	base, err := protectedTaskBase(saved.Admission)
-	if err != nil || !strings.Contains(string(base), c.Origin.NodeRun.SessionSourceRun) || !strings.Contains(string(base), saved.Admission.SessionRecoveryReason) {
+	if err != nil || !strings.Contains(string(base), c.Origin.WorkExecution.ContextSourceRun) || !strings.Contains(string(base), saved.Admission.SessionRecoveryReason) {
 		t.Fatal("rebuilt context omitted explicit retained work source", string(base), err)
 	}
 }
@@ -56,9 +56,9 @@ func sessionRecoveryAdmission(t *testing.T, first RunManifest) AdmissionCommand 
 		t.Fatal(err)
 	}
 	origin := first.Admission.Origin
-	q := *origin.NodeRun
-	q.SessionSourceRun, q.RunID = q.RunID, "recovered-attempt"
-	origin.NodeRun = &q
+	q := *origin.WorkExecution
+	q.ContextSourceRun, q.RunID = q.RunID, "recovered-attempt"
+	origin.WorkExecution = &q
 	budget := first.Admission.Budget
 	budget.PreviousRun = first.ID
 	return AdmissionCommand{Lane: first.Admission.Lane, Origin: origin, Crew: crew, Execution: first.Admission.Execution, ContextView: first.Admission.ContextView, Budget: budget}

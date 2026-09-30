@@ -11,9 +11,6 @@ func TestExecutionProjectionPaginationAndProjectFence(t *testing.T) {
 	for i, command := range []string{"first", "second", "third"} {
 		bundle := harnessBundle()
 		bundle.Graph.Revision = uint64(i + 1)
-		for j := range bundle.Tasks {
-			bundle.Tasks[j].Graph.Revision.Revision = uint64(i + 1)
-		}
 		localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: command, ExpectedCurrentRevision: uint64(i), Bundle: bundle})
 	}
 	request := ExecutionProjectionRequest{Project: "project", Goal: "goal", Limit: 1}

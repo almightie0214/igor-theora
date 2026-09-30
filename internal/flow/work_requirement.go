@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -45,7 +46,7 @@ type WorkAssignment struct {
 type WorkObservation struct {
 	Scope         ExecutionScopeReceipt
 	Control       ExecutionControlReceipt
-	State         NodeState
+	State         WorkState
 	RetryEligible bool
 	// RetryAfter drives the caller's wake-up only. Elapsed wall observation is
 	// not semantic preparation material and is excluded from Digest below.
@@ -58,7 +59,7 @@ func buildWorkRequirement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, o
 	out.Request, out.Observation = q, observation
 	out.Material, err = readClaimDefinition(ctx, tx, q)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("read work definition: %w", err)
 	}
 	out.Material, err = readClaimInputs(ctx, tx, q, out.Material)
 	if err != nil {
@@ -87,7 +88,7 @@ func resolveWorkContract(ctx context.Context, tx *sql.Tx, q ExecutionRequest, m 
 		return w, err
 	}
 	source := ExecutionRequest{Project: q.Project, RunID: w.RoleSourceRun}
-	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,r.graph_id,r.node_id FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision WHERE r.project=? AND r.id=?`, q.Project, w.RoleSourceRun).Scan(&source.Goal, &source.Task, &source.ExecutionGraph.ID, &source.Node)
+	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,r.workflow_id,r.work_unit FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id WHERE r.project=? AND r.id=?`, q.Project, w.RoleSourceRun).Scan(&source.Goal, &source.Task, &source.WorkflowRun, &source.WorkUnit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrStaleRun
 	}
@@ -125,7 +126,7 @@ func readWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (*W
 	var a WorkAssignment
 	var goal GoalID
 	var task TaskID
-	err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role,source_run FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &a.Agent, &a.Role, &a.SourceRun)
+	err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role,source_run FROM flow_work_agents WHERE project=? AND graph_id=? AND work_unit=?`, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&goal, &task, &a.Agent, &a.Role, &a.SourceRun)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -144,7 +145,7 @@ func readRunWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) 
 	}
 	var a WorkAssignment
 	var crewDigest, profileDigest []byte
-	err := tx.QueryRowContext(ctx, `SELECT agent,role,crew_revision,crew_digest,profile_digest FROM flow_run_agents WHERE project=? AND run_id=? AND goal=? AND task=? AND graph_id=? AND node_id=?`, q.Project, q.RunID, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node).Scan(&a.Agent, &a.Role, &a.CrewRevision, &crewDigest, &profileDigest)
+	err := tx.QueryRowContext(ctx, `SELECT agent,role,crew_revision,crew_digest,profile_digest FROM flow_run_agents WHERE project=? AND run_id=? AND goal=? AND task=? AND graph_id=? AND work_unit=?`, q.Project, q.RunID, q.Goal, q.Task, q.WorkflowRun, q.WorkUnit).Scan(&a.Agent, &a.Role, &a.CrewRevision, &crewDigest, &profileDigest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -198,7 +199,7 @@ func workRequirementDigest(w WorkRequirement) [32]byte {
 	q := &w.Request
 	q.ClaimToken, q.Epoch, q.ReplayClass = "", 0, ""
 	if !q.ResumeExisting {
-		q.RunID, q.Ordinal = "", 0
+		q.RunID = ""
 	}
 	q.Resources, q.Integration = ExecutionResources{}, nil
 	return commandDigest("work_requirement", w)
@@ -225,13 +226,13 @@ func (r Root) QueryWorkRequirement(ctx context.Context, q ExecutionRequest) (out
 			return ErrExecutionHeld
 		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
-			return err
+			return fmt.Errorf("authenticate material: %w", err)
 		}
 		o, err := readWorkObservation(ctx, tx, q)
 		if err != nil {
 			return err
 		}
-		o.State, o.RetryEligible = NodeRunning, true
+		o.State, o.RetryEligible = WorkRunning, true
 		out, err = buildWorkRequirement(ctx, tx, q, o)
 		return err
 	})

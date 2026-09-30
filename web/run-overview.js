@@ -4,8 +4,6 @@ const targetKey = batch => JSON.stringify([batch.Run, batch.Dispatch, batch.Targ
 const dispatchKey = batch => JSON.stringify([batch.Run, batch.Dispatch]);
 const identityError = () => Object.assign(Error('작업 로그 identity 불일치'), { code: 'run_log_identity_invalid' });
 const issueMessages = new Map([
-  ['execution_graph_missing', 'Studio 실행 Graph metadata 누락 · Flow NodeRun identity로 검증했습니다.'],
-  ['execution_graph_mismatch', 'Studio 실행 Graph metadata 불일치 · 검증할 수 없는 로그 후보를 격리했습니다.'],
   ['manifest_identity_mismatch', 'Studio Run identity 불일치 · 검증할 수 없는 로그 후보를 격리했습니다.'],
 ]);
 

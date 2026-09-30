@@ -60,11 +60,11 @@ func awaitMissingRoleRouteStop(t *testing.T, f *sessionFixture, bundle flow.Goal
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, binding := range bundle.Tasks[0].Graph.Development.Nodes {
+		for _, binding := range bundle.Tasks[0].Workflow.Development.Units {
 			if binding.Stage != flow.DevelopmentImplement {
 				continue
 			}
-			node := state.Nodes[binding.ID]
+			node := state.Units[binding.ID]
 			if node.RunState == "suspended" {
 				original = node.LatestRun
 			}
@@ -77,7 +77,7 @@ func awaitMissingRoleRouteStop(t *testing.T, f *sessionFixture, bundle flow.Goal
 	if original == "" {
 		t.Fatal("missing route did not produce a durable stopped Run")
 	}
-	if _, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", original); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", original); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("missing route started model work", err)
 	}
 	return original

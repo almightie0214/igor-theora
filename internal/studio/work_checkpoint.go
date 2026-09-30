@@ -16,58 +16,59 @@ import (
 // Flow alone turns the receipt into a completion checkpoint. Stop/handoff uses
 // the same retention operation without advancing any work unit.
 type WorkPreservation struct {
-	Workflow, Command, Commit, Tree, Reference string
-	IndexTree, IndexCommit                     string
+	Workflow, ContextKey, Command, Commit, Tree, Reference string
+	IndexTree, IndexCommit                                 string
 }
 
 type workPreservationIntent struct {
-	Workflow, Command, Head, Tree, Parent, OldRef string
-	Worktree                                      WorktreeReceipt
-	IndexTree, IndexCommit                        string
+	Workflow, ContextKey, Command, Head, Tree, Parent, OldRef string
+	Worktree                                                  WorktreeReceipt
+	IndexTree, IndexCommit                                    string
 }
 
 // PreserveWorkflowWork snapshots tracked and non-ignored untracked work using
 // the existing prospective-tree operation. The original index/HEAD are untouched.
 // The caller must hold the exclusive workspace lease after stopping its writer.
-func PreserveWorkflowWork(ctx context.Context, w WorktreeReceipt, workflow, command string, lease WorktreeLeasePort) (WorkPreservation, error) {
+func PreserveWorkflowWork(ctx context.Context, w WorktreeReceipt, workflow, contextKey, command string, lease WorktreeLeasePort) (WorkPreservation, error) {
 	head, tree, err := prospectiveImplementationTree(ctx, w, lease)
 	if err != nil {
 		return WorkPreservation{}, err
 	}
-	return PreserveWorkflowTree(ctx, w, workflow, command, head, tree, lease)
+	return PreserveWorkflowTree(ctx, w, workflow, contextKey, command, head, tree, lease)
 }
 
 // PreserveWorkflowTree retains a sealed submission tree before Flow completion.
 // All mutating Git steps use durable native process receipts, so Git success
 // followed by DB/command interruption reopens the same object and private ref.
-func PreserveWorkflowTree(ctx context.Context, w WorktreeReceipt, workflow, command, head, tree string, lease WorktreeLeasePort) (WorkPreservation, error) {
-	if !validKey(workflow) || !validKey(command) || !exactGitOID(head) || !exactGitOID(tree) || lease.Validate == nil {
+func PreserveWorkflowTree(ctx context.Context, w WorktreeReceipt, workflow, contextKey, command, head, tree string, lease WorktreeLeasePort) (WorkPreservation, error) {
+	if !validKey(workflow) || !validKey(contextKey) || !validKey(command) || !exactGitOID(head) || !exactGitOID(tree) || lease.Validate == nil {
 		return WorkPreservation{}, ErrConflict
 	}
-	slot := workflowPreservationSlot(w, workflow, command)
+	slot := workflowPreservationSlot(w, workflow, contextKey, command)
 	if err := lease.Validate(ctx, w.Origin, slot); err != nil {
 		return WorkPreservation{}, err
 	}
 	if err := os.MkdirAll(slot, 0700); err != nil {
 		return WorkPreservation{}, err
 	}
-	intent, err := prepareWorkPreservation(ctx, w, workflow, command, head, tree, slot, lease)
+	intent, err := prepareWorkPreservation(ctx, w, workflow, contextKey, command, head, tree, slot, lease)
 	if err != nil {
 		return WorkPreservation{}, err
 	}
 	return retainWorkPreservation(ctx, intent, slot, lease)
 }
 
-func workflowCheckpointRef(workflow string) string {
-	return fmt.Sprintf("refs/theora/checkpoints/%x", sha256.Sum256([]byte(workflow)))
+// WorkflowCheckpointReference is the private ref for one exact work context.
+func WorkflowCheckpointReference(workflow, contextKey string) string {
+	return fmt.Sprintf("refs/theora/checkpoints/%x", sha256.Sum256([]byte(workflow+"\x00"+contextKey)))
 }
 
-func prepareWorkPreservation(ctx context.Context, w WorktreeReceipt, workflow, command, head, tree, slot string, lease WorktreeLeasePort) (workPreservationIntent, error) {
+func prepareWorkPreservation(ctx context.Context, w WorktreeReceipt, workflow, contextKey, command, head, tree, slot string, lease WorktreeLeasePort) (workPreservationIntent, error) {
 	path := filepath.Join(slot, "intent.json")
 	var intent workPreservationIntent
 	raw, err := os.ReadFile(path)
 	if err == nil {
-		if json.Unmarshal(raw, &intent) != nil || intent.Workflow != workflow || intent.Command != command || intent.Head != head || intent.Tree != tree || intent.Worktree != w {
+		if json.Unmarshal(raw, &intent) != nil || !matchesWorkPreservation(intent, w, workflow, contextKey, command) || intent.Head != head || intent.Tree != tree {
 			return intent, ErrConflict
 		}
 		return intent, nil
@@ -75,7 +76,7 @@ func prepareWorkPreservation(ctx context.Context, w WorktreeReceipt, workflow, c
 	if !errors.Is(err, os.ErrNotExist) {
 		return intent, err
 	}
-	ref := workflowCheckpointRef(workflow)
+	ref := WorkflowCheckpointReference(workflow, contextKey)
 	old, err := worktreeCommand(ctx, w.GitRepository, "for-each-ref", "--format=%(objectname)%09%(symref)", ref)
 	if err != nil {
 		return intent, err
@@ -87,7 +88,7 @@ func prepareWorkPreservation(ctx context.Context, w WorktreeReceipt, workflow, c
 	if parent == "" {
 		parent = head
 	}
-	intent = workPreservationIntent{Workflow: workflow, Command: command, Head: head, Tree: tree, Parent: parent, OldRef: old, Worktree: w}
+	intent = workPreservationIntent{Workflow: workflow, ContextKey: contextKey, Command: command, Head: head, Tree: tree, Parent: parent, OldRef: old, Worktree: w}
 	intent.IndexTree, intent.IndexCommit, err = preserveWorkflowIndex(ctx, w, head, slot, lease)
 	if err != nil {
 		return intent, err
@@ -97,7 +98,7 @@ func prepareWorkPreservation(ctx context.Context, w WorktreeReceipt, workflow, c
 
 func retainWorkPreservation(ctx context.Context, intent workPreservationIntent, slot string, lease WorktreeLeasePort) (WorkPreservation, error) {
 	w := intent.Worktree
-	out := WorkPreservation{Workflow: intent.Workflow, Command: intent.Command, Tree: intent.Tree, Reference: workflowCheckpointRef(intent.Workflow), IndexTree: intent.IndexTree, IndexCommit: intent.IndexCommit}
+	out := WorkPreservation{Workflow: intent.Workflow, ContextKey: intent.ContextKey, Command: intent.Command, Tree: intent.Tree, Reference: WorkflowCheckpointReference(intent.Workflow, intent.ContextKey), IndexTree: intent.IndexTree, IndexCommit: intent.IndexCommit}
 	parentTree, err := worktreeCommand(ctx, w.GitRepository, "rev-parse", "--verify", intent.Parent+"^{tree}")
 	if err != nil {
 		return out, err
@@ -133,21 +134,21 @@ func retainWorkPreservation(ctx context.Context, intent workPreservationIntent, 
 	return out, writeCandidateRecord(filepath.Join(slot, "receipt.json"), out)
 }
 
-func workflowPreservationSlot(w WorktreeReceipt, workflow, command string) string {
-	return filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("work-checkpoint-%x", sha256.Sum256([]byte(workflow+"/"+command))))
+func workflowPreservationSlot(w WorktreeReceipt, workflow, contextKey, command string) string {
+	return filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("work-checkpoint-%x", sha256.Sum256([]byte(workflow+"\x00"+contextKey+"\x00"+command))))
 }
 
 // ReadWorkflowPreservation reconstructs the receipt from durable native Git
 // evidence even if the caller died after pinning the commit but before writing
 // receipt.json or settling Flow. It never starts a Git effect under an old lease.
-func ReadWorkflowPreservation(ctx context.Context, w WorktreeReceipt, workflow, command string) (WorkPreservation, error) {
-	slot := workflowPreservationSlot(w, workflow, command)
+func ReadWorkflowPreservation(ctx context.Context, w WorktreeReceipt, workflow, contextKey, command string) (WorkPreservation, error) {
+	slot := workflowPreservationSlot(w, workflow, contextKey, command)
 	raw, err := os.ReadFile(filepath.Join(slot, "intent.json"))
 	if err != nil {
 		return WorkPreservation{}, errors.Join(ErrGitOwnerUnknown, err)
 	}
 	var intent workPreservationIntent
-	if json.Unmarshal(raw, &intent) != nil || intent.Workflow != workflow || intent.Command != command || intent.Worktree != w {
+	if json.Unmarshal(raw, &intent) != nil || !matchesWorkPreservation(intent, w, workflow, contextKey, command) {
 		return WorkPreservation{}, errors.Join(ErrConflict, err)
 	}
 	pin, found, err := readGitOwnerStep(slot, "checkpoint-pin")
@@ -157,7 +158,7 @@ func ReadWorkflowPreservation(ctx context.Context, w WorktreeReceipt, workflow, 
 	if _, err = gitOwnerProcessResult(pin.Step, pin.Process); err != nil {
 		return WorkPreservation{}, err
 	}
-	if pin.Step.Worktree != w || len(pin.Step.Args) != 9 || pin.Step.Args[6] != workflowCheckpointRef(workflow) || !exactGitOID(pin.Step.Args[7]) {
+	if pin.Step.Worktree != w || len(pin.Step.Args) != 9 || pin.Step.Args[6] != WorkflowCheckpointReference(workflow, contextKey) || !exactGitOID(pin.Step.Args[7]) {
 		return WorkPreservation{}, ErrConflict
 	}
 	commit := pin.Step.Args[7]
@@ -165,7 +166,11 @@ func ReadWorkflowPreservation(ctx context.Context, w WorktreeReceipt, workflow, 
 	if err != nil || tree != intent.Tree {
 		return WorkPreservation{}, errors.Join(ErrConflict, err)
 	}
-	return WorkPreservation{Workflow: workflow, Command: command, Commit: commit, Tree: tree, Reference: workflowCheckpointRef(workflow), IndexTree: intent.IndexTree, IndexCommit: intent.IndexCommit}, nil
+	return WorkPreservation{Workflow: workflow, ContextKey: contextKey, Command: command, Commit: commit, Tree: tree, Reference: WorkflowCheckpointReference(workflow, contextKey), IndexTree: intent.IndexTree, IndexCommit: intent.IndexCommit}, nil
+}
+
+func matchesWorkPreservation(i workPreservationIntent, w WorktreeReceipt, workflow, key, command string) bool {
+	return [3]string{i.Workflow, i.ContextKey, i.Command} == [3]string{workflow, key, command} && i.Worktree == w
 }
 
 func preserveWorkflowIndex(ctx context.Context, w WorktreeReceipt, head, slot string, lease WorktreeLeasePort) (string, string, error) {

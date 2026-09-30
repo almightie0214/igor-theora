@@ -59,7 +59,7 @@ func installInvestigationFault(t *testing.T, f *sessionFixture, fault string) {
 	case "tool-receipt":
 		trigger = `CREATE TRIGGER investigation_fault BEFORE UPDATE OF state ON flow_execution_operations WHEN OLD.operation_id LIKE 'file-%' AND NEW.state='settled' BEGIN SELECT RAISE(ABORT,'lost Tool settlement'); END`
 	case "analysis-result":
-		trigger = `CREATE TRIGGER investigation_fault BEFORE UPDATE OF state ON flow_runs WHEN NEW.state='succeeded' AND OLD.node_id LIKE '%/investigation/%' BEGIN SELECT RAISE(ABORT,'lost analysis result'); END`
+		trigger = `CREATE TRIGGER investigation_fault BEFORE INSERT ON flow_work_results WHEN NEW.decision_reason='result_accepted' AND EXISTS(SELECT 1 FROM flow_executions e WHERE e.project=NEW.project AND e.id=NEW.execution_id AND e.work_unit LIKE '%/investigation/%') BEGIN SELECT RAISE(ABORT,'lost analysis result'); END`
 	case "continuation-result":
 		trigger = `CREATE TRIGGER investigation_fault BEFORE INSERT ON flow_development_handoffs BEGIN SELECT RAISE(ABORT,'lost continuation submission'); END`
 	case "finalize-receipt":
@@ -71,7 +71,7 @@ func installInvestigationFault(t *testing.T, f *sessionFixture, fault string) {
 		t.Fatal(err)
 	}
 	if fault == "tool-receipt" || fault == "finalize-receipt" {
-		if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER investigation_result_fault BEFORE UPDATE OF result ON flow_runs WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.state!='settled') BEGIN SELECT RAISE(ABORT,'crash before Flow result settlement'); END`); err != nil {
+		if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER investigation_result_fault BEFORE INSERT ON flow_work_results WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.state!='settled') BEGIN SELECT RAISE(ABORT,'crash before Flow result settlement'); END`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -113,7 +113,7 @@ func assertInvestigationTakeover(t *testing.T, f *sessionFixture, saved investig
 	t.Helper()
 	var epoch int64
 	var token, state string
-	if err := f.server.runtime.database.QueryRow(`SELECT epoch,claim_token,state FROM flow_runs WHERE id=?`, saved.Run).Scan(&epoch, &token, &state); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT epoch,claim_token,state FROM flow_execution_records WHERE id=?`, saved.Run).Scan(&epoch, &token, &state); err != nil {
 		t.Fatal(err)
 	}
 	expectedState := "succeeded"
@@ -131,7 +131,7 @@ func assertInvestigationTakeover(t *testing.T, f *sessionFixture, saved investig
 	}
 	if saved.Fault == "tool-receipt" {
 		var reason string
-		if err := f.server.runtime.database.QueryRow(`SELECT json_extract(result,'$.Reason') FROM flow_runs WHERE id=?`, saved.Run).Scan(&reason); err != nil || reason != "work_blocked" {
+		if err := f.server.runtime.database.QueryRow(`SELECT json_extract(result,'$.Reason') FROM flow_execution_records WHERE id=?`, saved.Run).Scan(&reason); err != nil || reason != "work_blocked" {
 			t.Fatal("source stop not preserved", reason, err)
 		}
 	}
@@ -161,7 +161,7 @@ func assertInvestigationProduct(t *testing.T, f *sessionFixture, calls map[strin
 		t.Fatal(items, err)
 	}
 	item := items[0]
-	before, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", item.Source.Run)
+	before, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", item.Source.Run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func assertInvestigationProduct(t *testing.T, f *sessionFixture, calls map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", state.Nodes[item.Source.Node].LatestRun)
+	after, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", state.Units[item.Source.WorkUnit].LatestRun)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,16 +190,16 @@ func awaitInvestigationReceipt(t *testing.T, f *sessionFixture, fault string) in
 		var run string
 		queries := map[string]string{
 			"tool-receipt":        `SELECT run_id FROM flow_execution_operations WHERE operation_id LIKE 'file-%' AND state!='settled' LIMIT 1`,
-			"analysis-result":     `SELECT id FROM flow_runs WHERE node_id LIKE '%/investigation/%' AND state!='succeeded' LIMIT 1`,
-			"continuation-result": `SELECT source_node_run FROM studio_implementation_submissions LIMIT 1`,
+			"analysis-result":     `SELECT id FROM flow_execution_records WHERE work_unit LIKE '%/investigation/%' AND state!='succeeded' LIMIT 1`,
+			"continuation-result": `SELECT source_work_execution FROM studio_implementation_submissions LIMIT 1`,
 			"finalize-receipt":    `SELECT o.run_id FROM flow_execution_operations o JOIN studio_implementation_finalizations f ON f.finalization_run=o.run_id AND f.state='completed' WHERE o.operation_id='finalize' AND o.state!='settled' LIMIT 1`,
 		}
 		_ = f.server.runtime.database.QueryRow(queries[fault]).Scan(&run)
 		if run != "" && f.server.development.observe().Active == 0 {
-			if err := f.server.runtime.database.QueryRow(`SELECT id,epoch,claim_token FROM flow_runs WHERE id=?`, run).Scan(&saved.Run, &saved.Epoch, &saved.Token); err != nil {
+			if err := f.server.runtime.database.QueryRow(`SELECT id,epoch,claim_token FROM flow_execution_records WHERE id=?`, run).Scan(&saved.Run, &saved.Epoch, &saved.Token); err != nil {
 				t.Fatal(err)
 			}
-			m, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", run)
+			m, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", run)
 			if err == nil {
 				saved.AgentRun = m.ID
 				_ = f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&saved.Result)
@@ -274,7 +274,7 @@ func wakeInvestigationFixture(t *testing.T, f *sessionFixture, kind string) bool
 		t.Fatal("wait woke without a changed observation")
 	}
 	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", item.Source.Goal)
-	if err != nil || state.Snapshot.Nodes[item.Source.Node].State != flow.NodeParked {
+	if err != nil || state.Snapshot.Units[item.Source.WorkUnit].State != flow.WorkParked {
 		t.Fatal("source resumed during investigation wait", err)
 	}
 	var current flow.ExecutionControlQuery

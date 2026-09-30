@@ -30,8 +30,8 @@ import { testPanelsBrowser } from './test-panels-browser.mjs';
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
 assert.ok(process.env.BROWSER_PATH, 'Set BROWSER_PATH to Chromium/Edge');
-assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
-const sliceFlags = ['RECOVERY_ONLY','UI_CLEANUP_ONLY','SHELL_BOOTSTRAP_ONLY','LOG_PRESENTATION_ONLY','LOG_LAYOUT_ONLY','TASK_LIST_ONLY','GRAPH_ONLY','WORKSPACE_ONLY','GOAL_AUTHORING_ONLY','SCOPE_UX_ONLY','RUN_READER_ONLY','RUN_DETAIL_ONLY','RUN_UI_ONLY','EXECUTION_UX_ONLY','ROLE_SETTINGS_ONLY','ACCOUNT_LOGIN_ONLY','ROTATION_SETTINGS_ONLY','GRAPH_VISUAL_ONLY'].filter(name => process.env[name]);
+assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to the task scratch directory');
+const sliceFlags = ['RECOVERY_ONLY','UI_CLEANUP_ONLY','SHELL_BOOTSTRAP_ONLY','LOG_PRESENTATION_ONLY','LOG_LAYOUT_ONLY','TASK_LIST_ONLY','GRAPH_ONLY','WORKSPACE_ONLY','GOAL_AUTHORING_ONLY','SCOPE_UX_ONLY','RUN_READER_ONLY','RUN_DETAIL_ONLY','RUN_UI_ONLY','STATUS_ONLY','ACTIVITY_ONLY','MARKDOWN_ONLY','EXECUTION_UX_ONLY','ROLE_SETTINGS_ONLY','ACCOUNT_LOGIN_ONLY','ROTATION_SETTINGS_ONLY','GRAPH_VISUAL_ONLY'].filter(name => process.env[name]);
 assert.ok(sliceFlags.length <= 1, `Set only one focused browser selector: ${sliceFlags.join(', ')}`);
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
@@ -159,6 +159,13 @@ try {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await testRunBrowser(evaluate, command);
+    assert.deepEqual(errors, []);
+  } else if (process.env.STATUS_ONLY || process.env.ACTIVITY_ONLY || process.env.MARKDOWN_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    if (process.env.STATUS_ONLY) await testStatusBrowser(evaluate, command, scratch);
+    else if (process.env.ACTIVITY_ONLY) await testActivityBrowser(evaluate);
+    else await testMarkdownBrowser(evaluate, command, scratch);
     assert.deepEqual(errors, []);
   } else if (process.env.RUN_UI_ONLY) {
     await command('Page.navigate', { url: origin });

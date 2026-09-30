@@ -26,7 +26,7 @@ export async function testScopeBrowser(evaluate, command, scratch) {
     window.scopeObservationFailure = false;
     const graph = { ID: 'graph', Revision: 1 };
     const bundle = { Project: 'project', ID: 'goal', Key: 'goal', Objective: 'Goal', Graph: graph, Edges: [{ From: 'A', To: 'B', Kind: 'dependency' }],
-      Tasks: ['A', 'B', 'C'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
+      Tasks: ['A', 'B', 'C'].map(ID => ({ ID, Key: ID, Objective: ID, Workflow: { WorkflowRun: ID + '-workflow', Units: [{ ID: ID + '-node' }], Required: [ID + '-node'] } })) };
     const target = (Kind, Goal='', Task='') => ({ Kind, Project:'project', Goal, Task });
     const item = (Target, Action) => ({ Target, Action, Through:Target.Kind === 'task' && Action !== 'stop', Reason: Action === 'start' ? 'scope_required' : Action === 'stop' ? 'running' : 'preparing', Disposition:'accepted', Blockers:[],
       Shape:scopeShapes[Target.Task],Intent:{ State:Action === 'start' ? generations[Target.Kind] ? 'stopped' : 'not_started' : 'started', Generation:generations[Target.Kind] || 0 }, Local:{State:Action === 'stop' ? 'running' : 'idle'}, Recovery:{State:'ready'}, Effects:{State:'unconfirmed'}, Usage:{State:'unconfirmed'} });
@@ -35,8 +35,8 @@ export async function testScopeBrowser(evaluate, command, scratch) {
       let value;
       if (route === '/api/development/query') value = { Project:'project' };
       else if (route.endsWith('/tasks/query')) { if (scopeTaskFailure) throw Error('task query unavailable'); value = { Project:'project', Goals:[{Bundle:bundle,State:'active',Tasks:{A:'running',B:'registered',C:'completed'}}] }; }
-      else if (route.endsWith('/runtime/query')) value = { Snapshot:{Bundle:bundle}, Nodes:{} };
-      else if (route === '/api/execution/query') value = { Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:bundle},Nodes:{}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}} };
+      else if (route.endsWith('/runtime/query')) value = { Snapshot:{Bundle:bundle}, Units:{} };
+      else if (route === '/api/execution/query') value = { Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:bundle},Units:{}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}} };
       else if (route === '/api/execution/control/query') { if(scopeObservationFailure) throw Error('owner unavailable'); if (scopeQueryGate) await scopeQueryGate; value = { Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:pauseRevision,Paused:paused},Targets:[
         item(target('project'),actions.project),item(target('goal','goal'),actions.goal),item(target('task','goal','A'),actions.A),item(target('task','goal','B'),actions.B),item(target('task','goal','C'),actions.C)] }; }
       else if (route === '/api/execution/control/preview') value = { Target:target(body.Kind,body.Goal||'',body.Task||''),Mode:body.Mode||'exact',HoldGeneration:generations[body.Kind]||0,ScopeRevision:0,Graphs:[{Goal:'goal',Graph:graph}],Members:[],Added:[],Disposition:'accepted',Blockers:[],Digest:Array(32).fill(5) };

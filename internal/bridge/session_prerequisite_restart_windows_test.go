@@ -23,11 +23,11 @@ func TestPrerequisiteProductionReceiptTakeover(t *testing.T) {
 	f := newProductPipelineFixture(t, true, nil, func(c *LocalAPIConfig) { c.MaestroSession = &peer })
 	installConflictModel(t, f, flow.ConflictOriginalImplementer)
 	bind := installPrerequisiteModel(t, f)
-	trigger := `CREATE TRIGGER investigation_fault BEFORE UPDATE OF state ON flow_execution_operations WHEN OLD.operation_id='finalize' AND NEW.state='settled' AND EXISTS(SELECT 1 FROM flow_runs r WHERE r.id=OLD.run_id AND r.node_id LIKE '%/prerequisite-finalize') BEGIN SELECT RAISE(ABORT,'lost prerequisite finalization settlement'); END`
+	trigger := `CREATE TRIGGER investigation_fault BEFORE UPDATE OF state ON flow_execution_operations WHEN OLD.operation_id='finalize' AND NEW.state='settled' AND EXISTS(SELECT 1 FROM flow_execution_records r WHERE r.id=OLD.run_id AND r.work_unit LIKE '%/prerequisite-finalize') BEGIN SELECT RAISE(ABORT,'lost prerequisite finalization settlement'); END`
 	if _, err := f.server.runtime.database.Exec(trigger); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER investigation_result_fault BEFORE UPDATE OF result ON flow_runs WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.state!='settled') BEGIN SELECT RAISE(ABORT,'crash before prerequisite Flow result settlement'); END`); err != nil {
+	if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER investigation_result_fault BEFORE INSERT ON flow_work_results WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.state!='settled') BEGIN SELECT RAISE(ABORT,'crash before prerequisite Flow result settlement'); END`); err != nil {
 		t.Fatal(err)
 	}
 	startProductMaestroPeer(t, peer.Bytes(), prerequisiteTestLog{t})
@@ -71,7 +71,7 @@ type prerequisiteTakeoverEvidence struct {
 func prerequisiteTakeoverEvidenceSnapshot(t *testing.T, f *sessionFixture, finalizer string) prerequisiteTakeoverEvidence {
 	t.Helper()
 	var e prerequisiteTakeoverEvidence
-	if err := f.server.runtime.database.QueryRow(`SELECT source_node_run,source_agent_run,receipt FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&e.SourceRun, &e.AgentRun, &e.Receipt); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT source_work_execution,source_agent_run,receipt FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&e.SourceRun, &e.AgentRun, &e.Receipt); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, e.AgentRun).Scan(&e.LoopResult); err != nil {
@@ -120,7 +120,7 @@ func testPrerequisiteOwnerRestart(t *testing.T, phase string) {
 		t.Fatal("original Studio result/effects/accounting changed on replay")
 	}
 	items, err := f.server.runtime.root.flow.QueryPrerequisites(context.Background(), "project")
-	if err != nil || len(items) != 1 || items[0].Source.Run != original.Admission.Origin.NodeRun.RunID {
+	if err != nil || len(items) != 1 || items[0].Source.Run != original.Admission.Origin.WorkExecution.RunID {
 		t.Fatal("source B replaced", items, err)
 	}
 	assertPrerequisiteDesignRetry(t, f, phase)
@@ -164,7 +164,7 @@ func assertPrerequisiteDesignRetry(t *testing.T, f *sessionFixture, phase string
 		t.Fatal(investigations, err)
 	}
 	var attempts int
-	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_runs WHERE node_id LIKE ?`, string(investigations[0].Source.Run)+"/investigation/%").Scan(&attempts); err != nil || attempts != 2 {
+	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE work_unit LIKE ?`, string(investigations[0].Source.Run)+"/investigation/%").Scan(&attempts); err != nil || attempts != 2 {
 		t.Fatal("design was not retried once", attempts, err)
 	}
 }
@@ -178,7 +178,7 @@ func waitPrerequisiteRestartBoundary(t *testing.T, f *sessionFixture, phase stri
 		if err != nil {
 			t.Fatal(err)
 		}
-		run := state.Nodes[flow.NodeID(string(f.bundle.Tasks[0].ID)+"-implement")].LatestRun
+		run := state.Units[flow.WorkID(string(f.bundle.Tasks[0].ID)+"-implement")].LatestRun
 		if run == "" {
 			time.Sleep(20 * time.Millisecond)
 			continue

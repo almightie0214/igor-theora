@@ -23,9 +23,10 @@ func TestIntegrationFindingReleaseRollsBackWithResult(t *testing.T) {
 					t.Fatal("missing rollback")
 				}
 				after, err := r.QueryIntegrationQueue(context.Background(), "repo/main")
-				if err != nil || !reflect.DeepEqual(queue, after) || !reflect.DeepEqual(before, developmentCounts(t, r)) {
+				if err != nil || !reflect.DeepEqual(queue, after) {
 					t.Fatal("partial result/graph/reservation", after, err)
 				}
+				assertDevelopmentObservationDelta(t, r, result, before)
 				var releases int
 				if err := r.store.db.QueryRow("SELECT count(*) FROM flow_integration_releases").Scan(&releases); err != nil || releases != 0 {
 					t.Fatal(releases, err)
@@ -44,15 +45,16 @@ func TestIntegrationFindingReleasePreservesUnknownIntent(t *testing.T) {
 	app := developmentApplication(t, r, result)
 	// Retained unresolved intent is deliberately a storage fixture: ordinary
 	// admission cannot publish this finding. Settlement must still fail closed.
-	findingSQL(t, r, `INSERT INTO flow_integration_intents(identity,reservation,project,run_id,state,evidence) SELECT 'retained',q.identity,q.project,r.id,'unknown','retained-evidence' FROM flow_integration_queue q JOIN flow_runs r ON r.project=q.project WHERE r.node_id='seed'`)
+	findingSQL(t, r, `INSERT INTO flow_integration_intents(identity,reservation,project,run_id,state,evidence) SELECT 'retained',q.identity,q.project,r.id,'unknown','retained-evidence' FROM flow_integration_queue q JOIN flow_execution_records r ON r.project=q.project WHERE r.work_unit='seed'`)
 	before := developmentCounts(t, r)
 	if _, err := r.SettleDevelopment(context.Background(), result, app); !errors.Is(err, ErrIntegrationReconciliationRequired) {
 		t.Fatal(err)
 	}
 	queue, err := r.QueryIntegrationQueue(context.Background(), "repo/main")
-	if err != nil || !queue[0].Reserved || !reflect.DeepEqual(before, developmentCounts(t, r)) {
+	if err != nil || !queue[0].Reserved {
 		t.Fatal(queue, err)
 	}
+	assertDevelopmentObservationDelta(t, r, result, before)
 	var evidence, state string
 	if err := r.store.db.QueryRow("SELECT evidence,state FROM flow_integration_intents WHERE identity='retained'").Scan(&evidence, &state); err != nil || evidence != "retained-evidence" || state != "unknown" {
 		t.Fatal(evidence, state, err)

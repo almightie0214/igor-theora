@@ -36,7 +36,7 @@ func TestIntegrationReservationSurvivesPrepareSettlement(t *testing.T) {
 	if err != nil || gate.Request == nil {
 		t.Fatalf("gate: %+v %v", gate, err)
 	}
-	if gate.Request.Node != NodeID(DevelopmentGate) || !reflect.DeepEqual(gate.Request.Integration, q.Integration) {
+	if gate.Request.WorkUnit != WorkID(DevelopmentGate) || !reflect.DeepEqual(gate.Request.Integration, q.Integration) {
 		t.Fatalf("round binding: %+v", gate.Request)
 	}
 }
@@ -81,7 +81,7 @@ func TestIntegrationReadinessRollback(t *testing.T) {
 	}
 	// Exercise the queue/event write inside the same rollback boundary as settlement.
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
-		n := b.Tasks[0].Graph.Development.Nodes[0]
+		n := b.Tasks[0].Workflow.Development.Units[0]
 		if err := insertIntegrationReady(ctx, tx, b, b.Tasks[0], n); err != nil {
 			return err
 		}
@@ -102,7 +102,7 @@ func TestIntegrationDependencyAndCapacityReadiness(t *testing.T) {
 	b := integrationBundle("p", "repo/main", 0)
 	prerequisite := validBundle().Tasks[0]
 	prerequisite.ID, prerequisite.Key = "prerequisite", "prerequisite"
-	prerequisite.Graph.Revision.ID = "prerequisite-graph"
+	prerequisite.Workflow.WorkflowRun = "prerequisite-graph"
 	b.Edges = []TaskEdge{{From: prerequisite.ID, To: b.Tasks[0].ID, Kind: RequiresSuccess}}
 	b.Tasks = append(b.Tasks, prerequisite)
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
@@ -125,22 +125,24 @@ func TestIntegrationDependencyAndCapacityReadiness(t *testing.T) {
 	}
 }
 
-func TestIntegrationGitTargetKeyPinnedAcrossRunLineage(t *testing.T) {
-	before := canonicalBundle(integrationBundle("p", "repo/main", 0))
-	after := canonicalBundle(before)
-	after.Tasks[0].Graph.Development.IntegrationGitTargetKey = "repo/other"
-	q := ExecutionRequest{Task: before.Tasks[0].ID, Node: NodeID(DevelopmentPrepare)}
-	if sameRunBinding(before, after, q) {
-		t.Fatal("target changed beneath active Run")
+func TestIntegrationGitTargetKeyPinnedToRegisteredWork(t *testing.T) {
+	before := registeredSpecification(canonicalBundle(integrationBundle("p", "repo/main", 0)).Tasks[0].Workflow, "workflow")
+	after := canonicalBundle(GoalBundle{Tasks: []Task{{Workflow: before}}}).Tasks[0].Workflow
+	after.Development.IntegrationGitTargetKey = "repo/other"
+	after = registeredSpecification(after, "workflow")
+	for i, unit := range before.Units {
+		if !reflect.DeepEqual(unit, after.Units[i]) || unit.Work.IntegrationGitTargetKey != "repo/main" {
+			t.Fatal("template mutation replaced immutable source target", unit, after.Units[i])
+		}
 	}
 }
 
 func TestIntegrationStageOwnershipFailsClosed(t *testing.T) {
 	b := integrationBundle("p", "repo/main", 0)
 	task := b.Tasks[0]
-	entry := IntegrationEntry{Project: "p", Task: task.ID, Graph: task.Graph.Revision.ID, BranchID: "main", Round: 1, Prepare: NodeID(DevelopmentPrepare), Reserved: true}
+	entry := IntegrationEntry{Project: "p", Task: task.ID, WorkflowRun: task.Workflow.WorkflowRun, BranchID: "main", Round: 1, Prepare: WorkID(DevelopmentPrepare), Reserved: true}
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish} {
-		n := DevelopmentNodeBinding{ID: NodeID(stage), Stage: stage, BranchID: "main", Round: 1}
+		n := DevelopmentWorkBinding{ID: WorkID(stage), Stage: stage, BranchID: "main", Round: 1}
 		if !integrationOwnsStage(entry, "p", task, n) {
 			t.Fatalf("owner rejected: %s", stage)
 		}
@@ -150,17 +152,17 @@ func TestIntegrationStageOwnershipFailsClosed(t *testing.T) {
 		}
 	}
 	entry.Reserved = false
-	if integrationOwnsStage(entry, "p", task, DevelopmentNodeBinding{Stage: DevelopmentReview, BranchID: "main", Round: 1}) {
+	if integrationOwnsStage(entry, "p", task, DevelopmentWorkBinding{Stage: DevelopmentReview, BranchID: "main", Round: 1}) {
 		t.Fatal("unreserved review accepted")
 	}
 
 	entry.Reserved = true
-	siblingPrepare := DevelopmentNodeBinding{ID: "sibling-prepare", Stage: DevelopmentPrepare, BranchID: "main", Round: 1}
-	siblingGate := DevelopmentNodeBinding{ID: "sibling-gate", Stage: DevelopmentGate, BranchID: "main", Round: 1}
-	task.Graph.Development.Nodes = append(task.Graph.Development.Nodes, siblingPrepare, siblingGate)
-	task.Graph.Edges = append(task.Graph.Edges,
-		Edge{From: siblingPrepare.ID, To: siblingGate.ID, Kind: OnOutcome, Outcome: string(DevelopmentClean)},
-		Edge{From: siblingPrepare.ID, To: siblingGate.ID, Kind: Consumes, Input: "preparation", Output: "preparation"},
+	siblingPrepare := DevelopmentWorkBinding{ID: "sibling-prepare", Stage: DevelopmentPrepare, BranchID: "main", Round: 1}
+	siblingGate := DevelopmentWorkBinding{ID: "sibling-gate", Stage: DevelopmentGate, BranchID: "main", Round: 1}
+	task.Workflow.Development.Units = append(task.Workflow.Development.Units, siblingPrepare, siblingGate)
+	task.Workflow.Requirements = append(task.Workflow.Requirements,
+		WorkDependency{From: siblingPrepare.ID, To: siblingGate.ID, Kind: OnOutcome, Outcome: string(DevelopmentClean)},
+		WorkDependency{From: siblingPrepare.ID, To: siblingGate.ID, Kind: Consumes, Input: "preparation", Output: "preparation"},
 	)
 	if integrationOwnsStage(entry, "p", task, siblingGate) {
 		t.Fatal("same-round sibling attempt accepted")

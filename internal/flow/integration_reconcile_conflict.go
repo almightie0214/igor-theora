@@ -62,7 +62,7 @@ func persistReconciledIntegrationConflict(ctx context.Context, tx *sql.Tx, i Int
 	if err := persistArtifacts(ctx, tx, c, &out); err != nil {
 		return out, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.RunID, canonicalJSON([]DecisionReason{{Code: "publication_ref_conflict"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE flow_work_progress SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND workflow_id=?  AND id=?`, q.RunID, canonicalJSON([]DecisionReason{{Code: "publication_ref_conflict"}}), q.Project, q.WorkflowRun, q.WorkUnit); err != nil {
 		return out, err
 	}
 	if err := persistDevelopmentRevision(ctx, tx, q, next, application.Plan); err != nil {
@@ -85,12 +85,12 @@ func planReconciledIntegrationConflict(ctx context.Context, tx *sql.Tx, q Execut
 	if err != nil {
 		return bundle, DevelopmentExpansionApplication{}, err
 	}
-	for index := range snapshot.Nodes {
-		if snapshot.Nodes[index].ID == q.Node {
-			snapshot.Nodes[index].State = NodeRunning
+	for index := range snapshot.Units {
+		if snapshot.Units[index].ID == q.WorkUnit {
+			snapshot.Units[index].State = WorkRunning
 		}
 	}
-	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Workflow: snapshot, Source: q.WorkUnit, Result: c})
 	a := DevelopmentExpansionApplication{Plan: plan}
 	if err == nil {
 		err = integrationReprepareBindings(ctx, tx, q, graph, &a)

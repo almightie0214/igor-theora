@@ -12,11 +12,11 @@ func releaseIntegrationFindingRound(ctx context.Context, tx *sql.Tx, q Execution
 	if c.Outcome != string(DevelopmentChangesRequested) && c.Outcome != string(DevelopmentGateViolation) {
 		return nil
 	}
-	g := lineageTask(b, q.Task).Graph
-	source, _ := developmentBinding(g, q.Node)
+	g := lineageTask(b, q.Task).Workflow
+	source, _ := developmentBinding(g, q.WorkUnit)
 	var e IntegrationEntry
 	e.Project, e.IntegrationGitTargetKey = q.Project, g.Development.IntegrationGitTargetKey
-	err := tx.QueryRowContext(ctx, `SELECT identity FROM flow_integration_queue WHERE project=? AND goal_id=? AND task_id=? AND graph_id=? AND integration_git_target_key=? AND branch_id=? AND round=? AND reserved=1`, q.Project, q.Goal, q.Task, g.Revision.ID, e.IntegrationGitTargetKey, source.BranchID, source.Round).Scan(&e.Identity)
+	err := tx.QueryRowContext(ctx, `SELECT identity FROM flow_integration_queue WHERE project=? AND goal_id=? AND task_id=? AND workflow_id=? AND integration_git_target_key=? AND branch_id=? AND round=? AND reserved=1`, q.Project, q.Goal, q.Task, g.WorkflowRun, e.IntegrationGitTargetKey, source.BranchID, source.Round).Scan(&e.Identity)
 	if err != nil {
 		return err
 	}

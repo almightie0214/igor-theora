@@ -22,18 +22,18 @@ type ImplementationCommand struct {
 }
 
 type ImplementationFinalization struct {
-	Node, RunID string
-	Epoch       int64
+	WorkUnit, RunID string
+	Epoch           int64
 }
 
 // ImplementationProvenance deliberately excludes the live claim token and private
 // Lane material. The full ownership receipt stays in Studio's allocation directory.
 type ImplementationProvenance struct {
-	Project, Goal, Task, Node, RunID, WorktreeOwner string
-	Epoch                                           int64
-	SourceAgentRun                                  AgentRunID
-	FinalizationNode, FinalizationRunID             string
-	FinalizationEpoch                               int64
+	Project, Goal, Task, WorkUnit, RunID, WorktreeOwner string
+	Epoch                                               int64
+	SourceAgentRun                                      AgentRunID
+	FinalizationWorkUnit, FinalizationRunID             string
+	FinalizationEpoch                                   int64
 }
 
 type ImplementationArtifact struct {
@@ -66,7 +66,7 @@ func CaptureImplementation(ctx context.Context, c ImplementationCommand, port Wo
 }
 
 func implementationCaptureArtifact(ctx context.Context, c ImplementationCommand, port WorktreeLeasePort) (ImplementationArtifact, error) {
-	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validKey(c.Finalization.Node) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
+	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validKey(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
 		return ImplementationArtifact{}, errors.New("exact implementation commit and Flow workspace lease required")
 	}
 	r := c.Worktree
@@ -93,7 +93,7 @@ func implementationCaptureArtifact(ctx context.Context, c ImplementationCommand,
 		return ImplementationArtifact{}, err
 	}
 	o := r.Origin
-	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.BaseCommit, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner, SourceAgentRun: c.SourceAgentRun, FinalizationNode: c.Finalization.Node, FinalizationRunID: c.Finalization.RunID, FinalizationEpoch: c.Finalization.Epoch}}
+	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.BaseCommit, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, WorkUnit: o.WorkUnit, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner, SourceAgentRun: c.SourceAgentRun, FinalizationWorkUnit: c.Finalization.WorkUnit, FinalizationRunID: c.Finalization.RunID, FinalizationEpoch: c.Finalization.Epoch}}
 	// Recheck after resolving metadata. Exclusive lease/quiescence, not polling,
 	// is the concurrency guarantee against source writers during capture.
 	if err = validateImplementationCheckout(ctx, r, c.Commit); err != nil {

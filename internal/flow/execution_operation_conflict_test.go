@@ -47,11 +47,11 @@ func TestExecutionOperationResultConflictEntersCommonInvestigationWithOriginalFa
 		t.Fatal(err)
 	}
 	claim := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "ordinary-owner-investigation"})
-	if claim.Node != receipt.Node {
+	if claim.WorkUnit != receipt.WorkUnit {
 		t.Fatal("conflict bypassed ordinary investigation claim", claim)
 	}
 	material, err := r.ReadClaimMaterial(t.Context(), claim)
-	if err != nil || material.Node.Investigation == nil || material.Node.Investigation.Source.ResultDigest != source.ResultDigest {
+	if err != nil || material.WorkUnit.Investigation == nil || material.WorkUnit.Investigation.Source.ResultDigest != source.ResultDigest {
 		t.Fatal("common investigation lost original failure digest", material, err)
 	}
 }

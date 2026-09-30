@@ -12,25 +12,25 @@ func integrationBundle(project ProjectKey, target string, priority int) GoalBund
 	b := developmentSettlementBundle()
 	b.Project = project
 	b.Tasks[0].Priority = priority
-	g := &b.Tasks[0].Graph
+	g := &b.Tasks[0].Workflow
 	g.Development.IntegrationGitTargetKey = target
-	g.Nodes, g.Edges, g.Development.Nodes = g.Nodes[:1], nil, nil
+	g.Units, g.Requirements, g.Development.Units = g.Units[:1], nil, nil
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish} {
-		binding := DevelopmentNodeBinding{ID: NodeID(stage), Stage: stage, Round: 1, BranchID: "main"}
-		g.Development.Nodes = append(g.Development.Nodes, binding)
-		n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: binding.ID, Stage: stage})
-		g.Nodes = append(g.Nodes, n)
+		binding := DevelopmentWorkBinding{ID: WorkID(stage), Stage: stage, Round: 1, BranchID: "main"}
+		g.Development.Units = append(g.Development.Units, binding)
+		n := developmentNodeFor(*g, DevelopmentExpansionWork{ID: binding.ID, Stage: stage})
+		g.Units = append(g.Units, n)
 		for _, p := range n.Inputs {
-			from := NodeID("seed")
+			from := WorkID("seed")
 			switch p.Name {
 			case "preparation":
-				from = NodeID(DevelopmentPrepare)
+				from = WorkID(DevelopmentPrepare)
 			case "gate":
-				from = NodeID(DevelopmentGate)
+				from = WorkID(DevelopmentGate)
 			case "review":
-				from = NodeID(DevelopmentReview)
+				from = WorkID(DevelopmentReview)
 			}
-			g.Edges = append(g.Edges, Edge{From: from, To: n.ID, Kind: Consumes, Output: p.Name, Input: p.Name})
+			g.Requirements = append(g.Requirements, WorkDependency{From: from, To: n.ID, Kind: Consumes, Output: p.Name, Input: p.Name})
 		}
 	}
 	for _, e := range []struct {
@@ -41,7 +41,7 @@ func integrationBundle(project ProjectKey, target string, priority int) GoalBund
 		{DevelopmentGate, DevelopmentReview, DevelopmentGatePassed},
 		{DevelopmentReview, DevelopmentPublish, DevelopmentReviewPassed},
 	} {
-		g.Edges = append(g.Edges, Edge{From: NodeID(e.from), To: NodeID(e.to), Kind: OnOutcome, Outcome: string(e.outcome)})
+		g.Requirements = append(g.Requirements, WorkDependency{From: WorkID(e.from), To: WorkID(e.to), Kind: OnOutcome, Outcome: string(e.outcome)})
 	}
 	return b
 }
@@ -60,12 +60,12 @@ func integrationReadyBundle(t *testing.T, r Root, b GoalBundle) SettleCommand {
 	}
 	approveClaimFixture(t, r, project)
 	q, err := r.Claim(ctx, ClaimCommand{Project: project, Goal: b.ID, CommandID: "seed"})
-	if err != nil || q.Request == nil || q.Request.Node != "seed" {
+	if err != nil || q.Request == nil || q.Request.WorkUnit != "seed" {
 		t.Fatalf("seed: %+v %v", q, err)
 	}
 	c := successResult(*q.Request)
 	c.Outputs = nil
-	for _, p := range b.Tasks[0].Graph.Nodes[0].Outputs {
+	for _, p := range b.Tasks[0].Workflow.Units[0].Outputs {
 		data := []byte("fixture")
 		c.Outputs = append(c.Outputs, ArtifactOutput{Port: p.Name, Type: p.Type, Payload: data, Digest: sha256.Sum256(data)})
 	}

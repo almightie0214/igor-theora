@@ -22,7 +22,7 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 	ctx := context.Background()
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo:refs/heads/main", 0)
-	b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: ExhaustedPark}
+	b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: ExhaustedPark}
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	retry, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "seed-retry", ReplayClass: ReplaySideEffectFree})
-	if err != nil || retry.Request == nil || retry.Request.Ordinal != first.Request.Ordinal {
+	if err != nil || retry.Request == nil {
 		t.Fatal(retry, err)
 	}
 	settleRecoveredSeed(t, r, b, *retry.Request)
@@ -91,7 +91,7 @@ func TestIntegrationReleaseRetainsInterruptedUnknown(t *testing.T) {
 			if err := r.Recover(ctx); err != nil {
 				t.Fatal(err)
 			}
-			out, err := r.SettleIntegrationReservation(ctx, SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph})
+			out, err := r.SettleIntegrationReservation(ctx, SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedWorkflowRun: q.WorkflowRun})
 			if err == nil || out.Released {
 				t.Fatal(out, err)
 			}
@@ -113,7 +113,7 @@ func settleRecoveredSeed(t *testing.T, r Root, b GoalBundle, q ExecutionRequest)
 	c := successResult(q)
 	c.CommandID, c.ResultID = "seed-result", "seed-result"
 	c.Outputs = nil
-	for _, port := range b.Tasks[0].Graph.Nodes[0].Outputs {
+	for _, port := range b.Tasks[0].Workflow.Units[0].Outputs {
 		data := []byte("fixture")
 		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Payload: data, Digest: sha256.Sum256(data)})
 	}

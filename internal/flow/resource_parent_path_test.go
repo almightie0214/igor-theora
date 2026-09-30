@@ -33,13 +33,13 @@ func TestResourceParentTraversalAdmissionAndAuthority(t *testing.T) {
 	// This path is unsafe even before the prospective directory is created.
 	unsafe := root + "/missing/../file"
 	safe := filepath.Join(root, "file")
-	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "unsafe", Resources: map[NodeID]ExecutionResources{
+	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "unsafe", Resources: map[WorkID]ExecutionResources{
 		"n-a": {WritePaths: []string{unsafe}}, "n-b": {WritePaths: []string{safe}},
 	}}
 	if receipt, err := r.Claim(ctx, c); err == nil {
 		t.Fatalf("ambiguous claim admitted: %+v", receipt)
 	}
-	for _, table := range []string{"flow_runs", "flow_claims", "flow_execution_resources"} {
+	for _, table := range []string{"flow_executions", "flow_claims", "flow_execution_resources"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s: %d %v", table, count, err)
@@ -99,7 +99,7 @@ func assertSymlinkParentLeaseRejected(t *testing.T, work, shared, unsafe string)
 	t.Helper()
 	ctx := context.Background()
 	r, b := resourceRuntime(t)
-	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "safe", Resources: map[NodeID]ExecutionResources{
+	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "safe", Resources: map[WorkID]ExecutionResources{
 		"n-a": {WritePaths: []string{shared}}, "n-b": {WritePaths: []string{work}},
 	}}
 	first, err := r.Claim(ctx, c)

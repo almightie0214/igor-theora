@@ -13,13 +13,13 @@ import (
 type ReenterIntegrationCommand struct {
 	Project                                            ProjectKey
 	CommandID, Reservation, SourceRun, BudgetReference string
-	ExpectedRevision                                   GraphRevision
+	ExpectedWorkflowRun                                string
 }
 
 type IntegrationReentryReceipt struct {
 	Reservation string
-	Revision    GraphRevision
-	Prepare     NodeID
+	WorkflowRun string
+	Prepare     WorkID
 }
 
 type integrationReentryLineage struct {
@@ -64,7 +64,7 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 		if err := persistDevelopmentRevision(ctx, tx, q, next, p); err != nil {
 			return err
 		}
-		for _, node := range p.AddNodes {
+		for _, node := range p.AddUnits {
 			if err := persistIntegrationReentryLineage(ctx, tx, c.Project, node.ID, c.SourceRun, c.BudgetReference); err != nil {
 				return err
 			}
@@ -72,7 +72,7 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 		if err := settleProjections(ctx, tx, q); err != nil {
 			return err
 		}
-		out = IntegrationReentryReceipt{Reservation: c.Reservation, Revision: lineageTask(next, q.Task).Graph.Revision, Prepare: p.AddNodes[0].ID}
+		out = IntegrationReentryReceipt{Reservation: c.Reservation, WorkflowRun: lineageTask(next, q.Task).Workflow.WorkflowRun, Prepare: p.AddUnits[0].ID}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, c.Reservation, c.SourceRun, digest, out)
 	})
 	if err != nil {
@@ -81,28 +81,28 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 	return out, nil
 }
 
-func persistIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, project ProjectKey, node NodeID, sourceRun, budgetReference string) error {
+func persistIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, project ProjectKey, node WorkID, sourceRun, budgetReference string) error {
 	lineage := integrationReentryLineage{Kind: "integration_reentry", SourceRun: sourceRun, BudgetReference: budgetReference}
 	_, err := tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, project, node, sourceRun, canonicalJSON(lineage))
 	return err
 }
 
-func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand) (ExecutionRequest, GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
+func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand) (ExecutionRequest, GoalBundle, WorkflowSpecification, DevelopmentExpansionSnapshot, error) {
 	q := ExecutionRequest{Project: c.Project, RunID: c.SourceRun}
 	var data, resultDigest []byte
-	err := tx.QueryRowContext(ctx, `SELECT q.goal_id,q.task_id,r.node_id,r.result,r.result_digest FROM flow_integration_queue q JOIN flow_integration_releases x ON x.reservation=q.identity JOIN flow_runs r ON r.project=q.project AND r.id=x.source_run WHERE q.identity=? AND q.project=? AND x.source_run=? AND q.reserved=0`, c.Reservation, c.Project, c.SourceRun).Scan(&q.Goal, &q.Task, &q.Node, &data, &resultDigest)
+	err := tx.QueryRowContext(ctx, `SELECT q.goal_id,q.task_id,r.work_unit,r.result,r.result_digest FROM flow_integration_queue q JOIN flow_integration_releases x ON x.reservation=q.identity JOIN flow_execution_records r ON r.project=q.project AND r.id=x.source_run WHERE q.identity=? AND q.project=? AND x.source_run=? AND q.reserved=0`, c.Reservation, c.Project, c.SourceRun).Scan(&q.Goal, &q.Task, &q.WorkUnit, &data, &resultDigest)
 	if err != nil {
-		return q, GoalBundle{}, ExecutionGraph{}, DevelopmentExpansionSnapshot{}, err
+		return q, GoalBundle{}, WorkflowSpecification{}, DevelopmentExpansionSnapshot{}, err
 	}
 	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return q, b, g, s, err
 	}
-	q.ExecutionGraph = g.Revision
+	q.WorkflowRun = g.WorkflowRun
 	if err := validateIntegrationReentryEffects(ctx, tx, c, g); err != nil {
 		return q, b, g, s, err
 	}
-	if g.Revision != c.ExpectedRevision {
+	if g.WorkflowRun != c.ExpectedWorkflowRun {
 		return q, b, g, s, ErrRevisionConflict
 	}
 	var result SettleCommand
@@ -119,7 +119,7 @@ func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrat
 	return q, b, g, s, validateIntegrationReentry(result, s, q, c)
 }
 
-func validateIntegrationReentryEffects(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand, g ExecutionGraph) error {
+func validateIntegrationReentryEffects(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand, g WorkflowSpecification) error {
 	var e IntegrationEntry
 	e.Identity, e.Project = c.Reservation, c.Project
 	if err := tx.QueryRowContext(ctx, "SELECT integration_git_target_key FROM flow_integration_queue WHERE identity=? AND project=?", c.Reservation, c.Project).Scan(&e.IntegrationGitTargetKey); err != nil {
@@ -141,25 +141,25 @@ func validateIntegrationReentry(result SettleCommand, s DevelopmentExpansionSnap
 	if !allowed || result.Outcome == string(DevelopmentConflict) || result.EffectState != "settled" || result.BudgetEvidence == c.BudgetReference {
 		return ErrResumeDenied
 	}
-	for _, n := range s.Nodes {
-		if n.State == NodeRunning || n.EffectState != "settled" {
+	for _, n := range s.Units {
+		if n.State == WorkRunning || n.EffectState != "settled" {
 			return ErrIntegrationReconciliationRequired
 		}
-		if n.ID == q.Node && (n.State != NodeParked || n.RunID != c.SourceRun) {
+		if n.ID == q.WorkUnit && (n.State != WorkParked || n.RunID != c.SourceRun) {
 			return ErrResumeDenied
 		}
 	}
 	return nil
 }
 
-func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand, digest [32]byte, prerequisites []Edge) (GoalBundle, DevelopmentExpansionPlan, error) {
-	source, _ := developmentBinding(g, q.Node)
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "integration_reentry"}
+func buildIntegrationReentry(b GoalBundle, g WorkflowSpecification, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand, digest [32]byte, prerequisites []WorkDependency) (GoalBundle, DevelopmentExpansionPlan, error) {
+	source, _ := developmentBinding(g, q.WorkUnit)
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.WorkUnit, WorkflowRun: g.WorkflowRun, TaskState: TaskActive, ReplaceReason: "integration_reentry"}
 	if source.Retired {
 		return b, p, ErrResumeDenied
 	}
 	prepare, replaced := integrationReentryAttempt(g, s, source)
-	p.ReplaceNodes = replaced
+	p.ReplaceUnits = replaced
 	if prepare == "" {
 		return b, p, ErrResumeDenied
 	}
@@ -167,13 +167,13 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 	if err != nil {
 		return b, p, err
 	}
-	p.AddNodes, p.AddEdges = nodes, edges
-	p.CompletionNodes = developmentCompletion(s.CompletionNodes, p.ReplaceNodes, p.AddNodes[len(p.AddNodes)-1].ID)
+	p.AddUnits, p.AddEdges = nodes, edges
+	p.Required = developmentCompletion(s.Required, p.ReplaceUnits, p.AddUnits[len(p.AddUnits)-1].ID)
 	if err := validateIntegrationReentryClosure(g, p, source, prerequisites); err != nil {
 		return b, p, err
 	}
 	for _, edge := range prerequisites {
-		edge.To = p.AddNodes[0].ID
+		edge.To = p.AddUnits[0].ID
 		p.AddEdges = append(p.AddEdges, edge)
 	}
 	bindings, err := developmentAttemptBindings(g, p, prepare)
@@ -186,12 +186,12 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 
 // Do not discard external control prerequisites or skip downstream consumers.
 // Accepted local stages remain history; only fresh Artifacts feed the new attempt.
-func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionPlan, source DevelopmentNodeBinding, prerequisites []Edge) error {
-	retired := make(map[NodeID]bool)
-	for _, id := range p.ReplaceNodes {
+func validateIntegrationReentryClosure(g WorkflowSpecification, p DevelopmentExpansionPlan, source DevelopmentWorkBinding, prerequisites []WorkDependency) error {
+	retired := make(map[WorkID]bool)
+	for _, id := range p.ReplaceUnits {
 		retired[id] = true
 	}
-	for _, edge := range g.Edges {
+	for _, edge := range g.Requirements {
 		if retired[edge.From] && !retired[edge.To] {
 			return ErrDevelopmentExpansion
 		}
@@ -208,14 +208,14 @@ func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionP
 	return nil
 }
 
-func integrationReentryAttempt(g ExecutionGraph, s DevelopmentExpansionSnapshot, source DevelopmentNodeBinding) (NodeID, []NodeID) {
+func integrationReentryAttempt(g WorkflowSpecification, s DevelopmentExpansionSnapshot, source DevelopmentWorkBinding) (WorkID, []WorkID) {
 	incoming := integrationIncoming(g)
 	prepare, ok := integrationAttemptPrepare(g, incoming, source)
 	if !ok {
 		return "", nil
 	}
-	var replaced []NodeID
-	for _, n := range s.Nodes {
+	var replaced []WorkID
+	for _, n := range s.Units {
 		binding, managed := developmentBinding(g, n.ID)
 		if !managed {
 			continue
@@ -224,7 +224,7 @@ func integrationReentryAttempt(g ExecutionGraph, s DevelopmentExpansionSnapshot,
 		if !found || owner.ID != prepare.ID {
 			continue
 		}
-		if n.State == NodePending || n.State == NodeParked {
+		if n.State == WorkPending || n.State == WorkParked {
 			replaced = append(replaced, n.ID)
 		}
 	}
@@ -237,12 +237,12 @@ func integrationReentryAttempt(g ExecutionGraph, s DevelopmentExpansionSnapshot,
 // operational attempt in the same semantic round.
 func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand) error {
 	var count int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_queue q WHERE q.project=? AND q.graph_id=?`, q.Project, q.ExecutionGraph.ID).Scan(&count)
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_queue q WHERE q.project=? AND q.workflow_id=?`, q.Project, q.WorkflowRun).Scan(&count)
 	if err != nil || count == 0 {
 		return err
 	}
 	var task TaskID
-	if err := tx.QueryRowContext(ctx, "SELECT task_id FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&task); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT task_id FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?", q.Project, q.WorkflowRun, q.WorkUnit).Scan(&task); err != nil {
 		return err
 	}
 	q.Task = task
@@ -250,18 +250,18 @@ func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q Execut
 	if err != nil {
 		return err
 	}
-	binding, ok := developmentBinding(g, q.Node)
+	binding, ok := developmentBinding(g, q.WorkUnit)
 	if ok && integrationStage(binding.Stage) {
 		return resumeRetainedReviewRoute(ctx, tx, q, g, binding, result)
 	}
 	return nil
 }
 
-func resumeRetainedReviewRoute(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, binding DevelopmentNodeBinding, result SettleCommand) error {
+func resumeRetainedReviewRoute(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, binding DevelopmentWorkBinding, result SettleCommand) error {
 	if binding.Stage != DevelopmentReview || binding.Retired || result.Class != "parked" || result.Reason != "cancelled" {
 		return ErrResumeDenied
 	}
-	entry, allowed, err := integrationClaimEntry(ctx, tx, Task{ID: q.Task, Graph: g}, q.Project, q.Node)
+	entry, allowed, err := integrationClaimEntry(ctx, tx, Task{ID: q.Task, Workflow: g}, q.Project, q.WorkUnit)
 	if err != nil {
 		return err
 	}

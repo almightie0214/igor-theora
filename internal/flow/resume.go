@@ -63,7 +63,7 @@ func (r Root) ResumeParked(ctx context.Context, c ResumeParkedCommand) (ResumeRe
 }
 
 func resumeProjection(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	_, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", canonicalJSON([]DecisionReason{{Code: "resumed"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node)
+	_, err := tx.ExecContext(ctx, "UPDATE flow_work_progress SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND workflow_id=?  AND id=?", canonicalJSON([]DecisionReason{{Code: "resumed"}}), q.Project, q.WorkflowRun, q.WorkUnit)
 	if err != nil {
 		return err
 	}
@@ -75,11 +75,11 @@ func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (Execu
 	var data []byte
 	var state, runState string
 	var current string
-	err := tx.QueryRowContext(ctx, `SELECT r.result,r.state,n.state,r.graph_id,t.graph_revision,r.node_id,t.goal_id,
- (SELECT id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.node_id=r.node_id ORDER BY graph_revision DESC,ordinal DESC LIMIT 1)
- FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
- JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id
- WHERE r.project=? AND r.id=?`, c.Project, c.ExpectedRun).Scan(&data, &runState, &state, &q.ExecutionGraph.ID, &q.ExecutionGraph.Revision, &q.Node, &q.Goal, &current)
+	err := tx.QueryRowContext(ctx, `SELECT r.result,r.state,n.state,r.workflow_id,r.work_unit,t.goal_id,
+ (SELECT id FROM flow_execution_records x WHERE x.project=r.project AND x.workflow_id=r.workflow_id AND x.work_unit=r.work_unit ORDER BY execution_sequence DESC LIMIT 1)
+ FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id
+ JOIN flow_work_records n ON n.project=t.project AND n.workflow_id=t.workflow_id  AND n.id=r.work_unit
+ WHERE r.project=? AND r.id=?`, c.Project, c.ExpectedRun).Scan(&data, &runState, &state, &q.WorkflowRun, &q.WorkUnit, &q.Goal, &current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return q, ErrResumeDenied
 	}

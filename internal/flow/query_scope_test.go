@@ -33,7 +33,7 @@ func TestQueryRuntimeProjectIsolationAndCompletion(t *testing.T) {
 	if err != nil || len(other.Frontier.Ready) != 1 {
 		t.Fatalf("other project: %+v %v", other, err)
 	}
-	for _, n := range other.Snapshot.Nodes {
+	for _, n := range other.Snapshot.Units {
 		if n.HasHistory || len(n.Outputs) != 0 {
 			t.Fatal("cross-project evidence", n)
 		}
@@ -79,7 +79,7 @@ func completeQueryGoal(t *testing.T, r Root, b GoalBundle) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if claim.Request.Node != q.Frontier.Ready[0].Node {
+		if claim.Request.WorkUnit != q.Frontier.Ready[0].WorkUnit {
 			t.Fatal("query and claim order differ")
 		}
 		if i == 1 {

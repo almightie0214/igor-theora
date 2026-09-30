@@ -15,7 +15,7 @@ import (
 
 // DevelopmentSessionConfig is trusted local composition. Task/stage bindings
 // apply only to matching Flow development contracts, including owner-created
-// rounds. Unconfigured Nodes fail closed; HTTP/model input cannot add bindings.
+// rounds. Unconfigured Units fail closed; HTTP/model input cannot add bindings.
 type DevelopmentSessionConfig struct {
 	API   LocalAPIConfig
 	Tasks []DevelopmentTaskConfig
@@ -25,9 +25,9 @@ type DevelopmentTaskConfig struct {
 	Goal           flow.GoalID
 	Task           flow.TaskID
 	Stages         map[flow.DevelopmentStage]AgentBinding
-	Nodes          map[flow.NodeID]AgentBinding
+	Units          map[flow.WorkID]AgentBinding
 	GoExecutable   string
-	InputNode      flow.NodeID
+	InputNode      flow.WorkID
 	InputExecutor  string
 	Specification  string
 	TriageExecutor string

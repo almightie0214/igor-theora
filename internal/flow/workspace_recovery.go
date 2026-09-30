@@ -39,7 +39,7 @@ func (r Root) ReadWorkspaceRecoverySource(ctx context.Context, project ProjectKe
 func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (out WorkspaceRecoverySource, err error) {
 	var raw, result, digest []byte
 	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,r.result,r.result_digest,r.epoch,r.claim_token FROM flow_execution_operations o
- JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
+ JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
  JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token
  WHERE o.project=? AND o.run_id=? AND o.operation_id='workspace' AND o.state IN ('unknown','settled')
  AND r.state='suspended' AND s.state='quarantined'`, project, run).Scan(&raw, &out.Repository, &result, &digest, &out.CurrentEpoch, &out.CurrentClaimToken)
@@ -85,13 +85,13 @@ func validateWorkspaceRecoveryNode(ctx context.Context, tx *sql.Tx, q ExecutionR
 	if err != nil {
 		return "", nil, err
 	}
-	binding, ok := developmentBinding(graph, q.Node)
-	if !ok || (binding.Stage != DevelopmentImplement && binding.Stage != DevelopmentFix) || binding.Retired || graph.Revision != q.ExecutionGraph {
+	binding, ok := developmentBinding(graph, q.WorkUnit)
+	if !ok || (binding.Stage != DevelopmentImplement && binding.Stage != DevelopmentFix) || binding.Retired || graph.WorkflowRun != q.WorkflowRun {
 		return "", nil, ErrResumeDenied
 	}
 	latest := false
-	for _, n := range snapshot.Nodes {
-		if n.ID == q.Node && n.RunID == run && n.State == NodeParked {
+	for _, n := range snapshot.Units {
+		if n.ID == q.WorkUnit && n.RunID == run && n.State == WorkParked {
 			latest = true
 		}
 	}
@@ -107,7 +107,7 @@ func validateWorkspaceRecoveryNode(ctx context.Context, tx *sql.Tx, q ExecutionR
 
 // Fixed Artifact inputs and their accepted Review/Investigation authenticate
 // the predecessor. Studio separately verifies the actual allocation and writer.
-func workspaceRecoveryAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, graph ExecutionGraph, binding DevelopmentNodeBinding) (*FixAssignment, error) {
+func workspaceRecoveryAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, graph WorkflowSpecification, binding DevelopmentWorkBinding) (*FixAssignment, error) {
 	m, err := readClaimDefinition(ctx, tx, q)
 	if err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func workspaceRecoveryAssignment(ctx context.Context, tx *sql.Tx, q ExecutionReq
 		return nil, err
 	}
 	implementation := m.Inputs["implementation"]
-	if a.Mode != OriginalImplementerResume || a.Round != binding.Round || a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.FinalizationNodeRun != implementation.Binding.ProducerRun || a.Lineage.ImplementationDigest != implementation.Digest {
+	if a.Mode != OriginalImplementerResume || a.Round != binding.Round || a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.FinalizationExecution != implementation.Binding.ProducerRun || a.Lineage.ImplementationDigest != implementation.Digest {
 		return nil, ErrInvalidResult
 	}
 	if a.Conflict != nil {
@@ -132,7 +132,7 @@ func workspaceRecoveryAssignment(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	if err != nil {
 		return nil, err
 	}
-	if err := validateWorkspacePredecessor(ctx, tx, q, a.Lineage.PreviousNodeRun); err != nil {
+	if err := validateWorkspacePredecessor(ctx, tx, q, a.Lineage.PreviousExecution); err != nil {
 		return nil, err
 	}
 	return &a, nil
@@ -143,7 +143,7 @@ func workspaceRecoveryAssignment(ctx context.Context, tx *sql.Tx, q ExecutionReq
 // receipt supplies that proof, and it cannot cross the assignment's Task scope.
 func validateWorkspacePredecessor(ctx context.Context, tx *sql.Tx, q ExecutionRequest, run string) error {
 	var state string
-	err := tx.QueryRowContext(ctx, `SELECT r.state FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+	err := tx.QueryRowContext(ctx, `SELECT r.state FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
  WHERE r.project=? AND r.id=? AND g.goal_id=? AND g.task_id=?`, q.Project, run, q.Goal, q.Task).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleRun
@@ -161,10 +161,10 @@ func validateWorkspacePredecessor(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	return nil
 }
 
-func authenticateWorkspaceReviewAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, graph ExecutionGraph, binding DevelopmentNodeBinding, m ClaimMaterial, a FixAssignment) error {
-	var source NodeID
+func authenticateWorkspaceReviewAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, graph WorkflowSpecification, binding DevelopmentWorkBinding, m ClaimMaterial, a FixAssignment) error {
+	var source WorkID
 	var raw, inputs []byte
-	if err := tx.QueryRowContext(ctx, `SELECT node_id,result,fixed_inputs FROM flow_runs WHERE project=? AND id=? AND graph_id=? AND state='succeeded'`, q.Project, a.Lineage.SourceRun, q.ExecutionGraph.ID).Scan(&source, &raw, &inputs); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT work_unit,result,fixed_inputs FROM flow_execution_records WHERE project=? AND id=? AND workflow_id=? AND state='succeeded'`, q.Project, a.Lineage.SourceRun, q.WorkflowRun).Scan(&source, &raw, &inputs); err != nil {
 		return err
 	}
 	prior, ok := developmentBinding(graph, source)
@@ -252,7 +252,7 @@ type WorkspaceRecoveryReceipt struct {
 
 // ConfirmWorkspaceRecovery accepts the trusted Studio ownership receipt after
 // the adapter proves no model admission exists. It records evidence in existing
-// command/operation receipts, releases only this slot and makes the same Node
+// command/operation receipts, releases only this slot and makes the same WorkUnit
 // eligible for a fresh claim. Original result, intent and Git files are retained.
 func (r Root) ConfirmWorkspaceRecovery(ctx context.Context, c WorkspaceRecoveryReceipt) error {
 	if r.store == nil {
@@ -303,10 +303,10 @@ func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecove
 	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, c.Source.CurrentEpoch, c.Source.CurrentClaimToken); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE flow_nodes SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, canonicalJSON([]DecisionReason{{Code: "workspace_recovered"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE flow_work_progress SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND workflow_id=?  AND id=?`, canonicalJSON([]DecisionReason{{Code: "workspace_recovered"}}), q.Project, q.WorkflowRun, q.WorkUnit); err != nil {
 		return err
 	}
-	if err = persistCommand(ctx, tx, q.Project, id, string(q.Node), q.RunID, digest, c); err != nil {
+	if err = persistCommand(ctx, tx, q.Project, id, string(q.WorkUnit), q.RunID, digest, c); err != nil {
 		return err
 	}
 	return settleProjections(ctx, tx, q)
@@ -356,7 +356,7 @@ func readRecoveredWorkspace(ctx context.Context, tx *sql.Tx, q ExecutionRequest)
 			return out, err
 		}
 		p := out.Source.Request
-		if p.RunID != run || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node || p.ExecutorKey != q.ExecutorKey {
+		if p.RunID != run || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.WorkUnit != q.WorkUnit || p.ExecutorKey != q.ExecutorKey {
 			return out, ErrStaleRun
 		}
 		return out, nil

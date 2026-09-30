@@ -16,10 +16,10 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	if current.Digest != m.Digest || current.Admission.Fix == nil || current.Admission.Origin.NodeRun == nil {
+	if current.Digest != m.Digest || current.Admission.Fix == nil || current.Admission.Origin.WorkExecution == nil {
 		return ImplementationReference{}, ErrConflict
 	}
-	q := *current.Admission.Origin.NodeRun
+	q := *current.Admission.Origin.WorkExecution
 	assignment, err := fixAssignment(q)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -37,7 +37,7 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: workspace.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationNode: command.Finalization.Node, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
+	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: workspace.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationWorkUnit: command.Finalization.WorkUnit, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
 	artifact.Corrections, err = s.correctionEvidence(ctx, current, assignment)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -46,7 +46,7 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 }
 
 func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManifest, w WorktreeReceipt, commit string) error {
-	q := *m.Admission.Origin.NodeRun
+	q := *m.Admission.Origin.WorkExecution
 	a, err := fixAssignment(q)
 	if err != nil {
 		return err
@@ -62,13 +62,13 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 	var prior RunManifest
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var e error
-		prior, e = replacementManifest(ctx, tx, q.Project, a.Lineage.PreviousNodeRun)
+		prior, e = replacementManifest(ctx, tx, q.Project, a.Lineage.PreviousExecution)
 		return e
 	})
 	if err != nil {
 		return err
 	}
-	priorOrigin := prior.Admission.Origin.NodeRun
+	priorOrigin := prior.Admission.Origin.WorkExecution
 	if priorOrigin == nil || !fixSourceProvenanceMatches(q, a, prior, implementation.Provenance) {
 		return ErrConflict
 	}
@@ -87,20 +87,20 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 	return err
 }
 
-func fixSourceProvenanceMatches(q NodeRunRequest, assignment FixAssignmentMaterial, prior RunManifest, provenance ImplementationProvenance) bool {
-	origin := prior.Admission.Origin.NodeRun
-	return origin != nil && string(prior.ID) == assignment.Lineage.PreviousRun && provenance.Project == q.Project && provenance.Goal == q.Goal && provenance.Task == q.Task && provenance.Node == origin.Node && provenance.RunID == assignment.Lineage.PreviousNodeRun && provenance.Epoch == origin.Epoch && provenance.WorktreeOwner != "" && provenance.SourceAgentRun == prior.ID
+func fixSourceProvenanceMatches(q WorkExecutionRequest, assignment FixAssignmentMaterial, prior RunManifest, provenance ImplementationProvenance) bool {
+	origin := prior.Admission.Origin.WorkExecution
+	return origin != nil && string(prior.ID) == assignment.Lineage.PreviousRun && provenance.Project == q.Project && provenance.Goal == q.Goal && provenance.Task == q.Task && provenance.WorkUnit == origin.WorkUnit && provenance.RunID == assignment.Lineage.PreviousExecution && provenance.Epoch == origin.Epoch && provenance.WorktreeOwner != "" && provenance.SourceAgentRun == prior.ID
 }
 
 func (s *Store) validateFixCaptureWorkspace(ctx context.Context, m RunManifest, assignment FixAssignmentMaterial, w WorktreeReceipt) error {
-	q := m.Admission.Origin.NodeRun
+	q := m.Admission.Origin.WorkExecution
 	if w.Path != m.Admission.Execution.Workspace || w.Origin.Project != q.Project || w.Origin.Goal != q.Goal || w.Origin.Task != q.Task {
 		return ErrConflict
 	}
 	if err := ValidateWorktreeReceipt(ctx, w); err != nil {
 		return err
 	}
-	expected := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	expected := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 	if assignment.Mode == "isolated_fixer" && w.Origin == expected {
 		return nil
 	}

@@ -112,7 +112,7 @@ func assertRetainedProcessGate(t *testing.T, dataDir string, old productGateRun,
 		claim, result, resultDigest []byte
 		epoch                       int64
 	}
-	err = database.QueryRow(`SELECT o.state,o.claim,r.result,r.result_digest,r.epoch,r.claim_token FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id WHERE o.project=? AND o.run_id=? AND o.operation_id='gate'`, old.Source.Request.Project, old.Source.Request.RunID).Scan(&retained.state, &retained.claim, &retained.result, &retained.resultDigest, &retained.epoch, &retained.claimToken)
+	err = database.QueryRow(`SELECT o.state,o.claim,r.result,r.result_digest,r.epoch,r.claim_token FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id WHERE o.project=? AND o.run_id=? AND o.operation_id='gate'`, old.Source.Request.Project, old.Source.Request.RunID).Scan(&retained.state, &retained.claim, &retained.result, &retained.resultDigest, &retained.epoch, &retained.claimToken)
 	var retainedRequest flow.ExecutionRequest
 	if err != nil || json.Unmarshal(retained.claim, &retainedRequest) != nil || retained.state == "settled" || len(retained.result) != 0 || len(retained.resultDigest) != 0 && !bytes.Equal(retained.resultDigest, old.Source.ResultDigest[:]) || !reflect.DeepEqual(retainedRequest, old.Source.Request) || retained.epoch != old.Source.CurrentEpoch || retained.claimToken != old.Source.CurrentClaimToken {
 		t.Fatal("process restart changed paused Gate operation or claim", retained, err)
@@ -142,7 +142,7 @@ func interruptedProductGateReceipt(t *testing.T, f *sessionFixture) (productGate
 	t.Helper()
 	for _, statement := range []string{
 		`CREATE TRIGGER gate_receipt_fault BEFORE UPDATE OF state ON flow_execution_operations WHEN OLD.operation_id='gate' AND NEW.state='settled' BEGIN SELECT RAISE(ABORT,'lost Gate owner acknowledgement'); END`,
-		`CREATE TRIGGER gate_result_fault BEFORE UPDATE OF result ON flow_runs WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.operation_id='gate' AND o.state!='settled') BEGIN SELECT RAISE(ABORT,'crash before Gate Flow result'); END`,
+		`CREATE TRIGGER gate_result_fault BEFORE INSERT ON flow_work_results WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.operation_id='gate' AND o.state!='settled') BEGIN SELECT RAISE(ABORT,'crash before Gate Flow result'); END`,
 	} {
 		if _, err := f.server.runtime.database.Exec(statement); err != nil {
 			t.Fatal(err)
@@ -294,10 +294,10 @@ func waitProductProcess(t *testing.T, handle windows.Handle) {
 func assertProcessGateRun(t *testing.T, origin string, goal flow.GoalID, run string) {
 	t.Helper()
 	state := queryProcessRuntime(t, origin, goal)
-	for _, binding := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
+	for _, binding := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
 		if binding.Stage == flow.DevelopmentGate && !binding.Retired {
-			if state.Nodes[binding.ID].LatestRun != run || state.Tasks[state.Snapshot.Bundle.Tasks[0].ID] == flow.TaskSucceeded {
-				t.Fatal("real process replaced or completed pending Gate Run", state.Nodes[binding.ID])
+			if state.Units[binding.ID].LatestRun != run || state.Tasks[state.Snapshot.Bundle.Tasks[0].ID] == flow.TaskSucceeded {
+				t.Fatal("real process replaced or completed pending Gate Run", state.Units[binding.ID])
 			}
 			return
 		}
@@ -354,17 +354,17 @@ func waitProcessProductCompletion(t *testing.T, origin string, bundle flow.GoalB
 	}
 	var session sessionObservation
 	processCommand(t, origin, "/api/development/query", localQuery{Project: "project"}, &session)
-	t.Fatalf("restarted supervised Bridge did not settle Gate, Review and publication: task=%s nodes=%+v session=%+v", last.Tasks[bundle.Tasks[0].ID], last.Nodes, session)
+	t.Fatalf("restarted supervised Bridge did not settle Gate, Review and publication: task=%s nodes=%+v session=%+v", last.Tasks[bundle.Tasks[0].ID], last.Units, session)
 }
 
 func processStageEvidence(t *testing.T, state flow.RuntimeQuery, gateRun string) map[flow.DevelopmentStage]bool {
 	t.Helper()
 	stages := map[flow.DevelopmentStage]bool{}
-	for _, binding := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
+	for _, binding := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
 		if binding.Retired {
 			continue
 		}
-		run := state.Nodes[binding.ID]
+		run := state.Units[binding.ID]
 		if binding.Stage == flow.DevelopmentGate && run.LatestRun != gateRun {
 			t.Fatal("process replaced retained Gate Run", run)
 		}

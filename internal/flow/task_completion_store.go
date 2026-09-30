@@ -13,7 +13,7 @@ func completionLineageFromSnapshot(ctx context.Context, tx *sql.Tx, snapshot sco
 		if goal.Snapshot.Bundle.ID == ref.Goal {
 			b := goal.Snapshot.Bundle
 			task := lineageTask(b, ref.Task)
-			out := TaskCompletionLineage{Project: b.Project, Ref: ref, Graph: task.Graph.Revision, IntentDigest: TaskIntentDigest(b, task)}
+			out := TaskCompletionLineage{Project: b.Project, Ref: ref, WorkflowRun: task.Workflow.WorkflowRun, IntentDigest: TaskIntentDigest(b, task)}
 			source, err := currentCompletionSource(ctx, tx, b, ref.Task)
 			if err == nil {
 				out.Runs = []TaskCompletionRun{source}
@@ -30,16 +30,16 @@ func loadTaskCompletionLineage(ctx context.Context, tx *sql.Tx, bundle GoalBundl
 	out := TaskCompletionLineage{Project: bundle.Project, Ref: ScopeTaskRef{Goal: bundle.ID, Task: task}}
 	for _, candidate := range bundle.Tasks {
 		if candidate.ID == task {
-			out.Graph, out.IntentDigest = candidate.Graph.Revision, TaskIntentDigest(bundle, candidate)
+			out.WorkflowRun, out.IntentDigest = candidate.Workflow.WorkflowRun, TaskIntentDigest(bundle, candidate)
 		}
 	}
-	if out.Graph.ID == "" {
+	if out.WorkflowRun == "" {
 		return out, ErrNotFound
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.node_id,r.graph_id,r.graph_revision,r.state,r.result_digest,r.result,g.definition
- FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- WHERE r.project=? AND g.goal_id=? AND g.task_id=? AND g.kind='execution'
- ORDER BY r.graph_revision,r.node_id,r.ordinal,r.id`, bundle.Project, bundle.ID, task)
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.work_unit,r.workflow_id,r.state,r.result_digest,r.result,g.specification
+ FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
+ WHERE r.project=? AND g.goal_id=? AND g.task_id=?
+ ORDER BY r.work_unit,execution_sequence,r.id`, bundle.Project, bundle.ID, task)
 	if err != nil {
 		return out, err
 	}
@@ -57,7 +57,7 @@ func loadTaskCompletionLineage(ctx context.Context, tx *sql.Tx, bundle GoalBundl
 func scanTaskCompletionRun(rows *sql.Rows) (TaskCompletionRun, error) {
 	var run TaskCompletionRun
 	var digest, raw, definition []byte
-	if err := rows.Scan(&run.Run, &run.Node, &run.Graph.ID, &run.Graph.Revision, &run.State, &digest, &raw, &definition); err != nil {
+	if err := rows.Scan(&run.Run, &run.WorkUnit, &run.WorkflowRun, &run.State, &digest, &raw, &definition); err != nil {
 		return run, err
 	}
 	if len(raw) != 0 {
@@ -71,16 +71,16 @@ func scanTaskCompletionRun(rows *sql.Rows) (TaskCompletionRun, error) {
 			run.CheckpointDigest = sha256.Sum256(result.Checkpoint)
 		}
 	}
-	var graph ExecutionGraph
+	var graph WorkflowSpecification
 	if err := json.Unmarshal(definition, &graph); err != nil {
 		return run, err
 	}
-	for _, node := range graph.Nodes {
-		if node.ID == run.Node {
+	for _, node := range graph.Units {
+		if node.ID == run.WorkUnit {
 			run.ExecutorKey = node.ExecutorKey
 		}
 	}
-	if binding, ok := developmentBinding(graph, run.Node); ok {
+	if binding, ok := developmentBinding(graph, run.WorkUnit); ok {
 		run.Stage = binding.Stage
 	}
 	return run, nil

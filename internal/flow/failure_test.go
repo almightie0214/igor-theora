@@ -17,10 +17,10 @@ func TestFailureSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	var run, node string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&run); err != nil {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&run); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=?", q.Node).Scan(&node); err != nil {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE id=?", q.WorkUnit).Scan(&node); err != nil {
 		t.Fatal(err)
 	}
 	if run != "suspended" || node != "parked" {

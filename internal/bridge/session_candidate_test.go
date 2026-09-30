@@ -19,7 +19,7 @@ func TestProjectCandidateConfigBuildsOnlyCurrentStage(t *testing.T) {
 			t.Fatalf("%s composed non-candidate stages: %+v %+v %v", stage, config.Stages, binding, err)
 		}
 	}
-	input := flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", Node: "task-input"}, Work: flow.WorkContract{Kind: "deterministic", IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{TaskDescription: "exact specification", Node: flow.Node{ID: "task-input", ExecutorKey: "development.input"}}}
+	input := flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", WorkUnit: "task-input"}, Work: flow.WorkContract{Kind: "deterministic", IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{TaskDescription: "exact specification", WorkUnit: flow.WorkUnit{ID: "task-input", ExecutorKey: "development.input"}}}
 	config, _, special, err := s.projectCandidateConfig(input)
 	if err != nil || !special || len(config.Stages) != 1 || config.Stages[flow.DevelopmentImplement].Development == nil || config.Specification != input.Material.TaskDescription {
 		t.Fatal("input prepared unrelated stages", config, err)
@@ -39,7 +39,7 @@ func projectStageWork(stage flow.DevelopmentStage) flow.WorkRequirement {
 	case flow.DevelopmentReview:
 		role = "reviewer"
 	}
-	return flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", Node: flow.NodeID(stage)}, Work: flow.WorkContract{Kind: kind, Stage: stage, Role: role, IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{Node: flow.Node{ID: flow.NodeID(stage), ExecutorKey: "development." + string(stage)}}}
+	return flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", WorkUnit: flow.WorkID(stage)}, Work: flow.WorkContract{Kind: kind, Stage: stage, Role: role, IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{WorkUnit: flow.WorkUnit{ID: flow.WorkID(stage), ExecutorKey: "development." + string(stage)}}}
 }
 
 type candidateCrewFixture struct {

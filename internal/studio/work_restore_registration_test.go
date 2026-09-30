@@ -31,7 +31,7 @@ func stageInterruptedRestoreGitFile(t *testing.T, slot string, w WorktreeReceipt
 
 func TestWorkflowRestoreRegistrationPublishRechecksAuthority(t *testing.T) {
 	w, lease, _ := interruptedWorkflowRestore(t, "directory")
-	slot := filepath.Join(workflowPreservationSlot(w, "workflow", "unit-one"), "restore")
+	slot := filepath.Join(workflowPreservationSlot(w, "workflow", "context", "unit-one"), "restore")
 	interrupted := errors.New("stop after sync before registration publication")
 	port := lease
 	port.Validate = func(ctx context.Context, origin WorktreeOrigin, path string) error {
@@ -44,13 +44,13 @@ func TestWorkflowRestoreRegistrationPublishRechecksAuthority(t *testing.T) {
 		}
 		return lease.Validate(ctx, origin, path)
 	}
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", port); !errors.Is(err, interrupted) {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", port); !errors.Is(err, interrupted) {
 		t.Fatal("publication ignored current authority", err)
 	}
 	if _, err := os.Lstat(filepath.Join(w.Path, ".git")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unpublished registration was visible", err)
 	}
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); err != nil {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); err != nil {
 		t.Fatal("authorized retry could not complete", err)
 	}
 }
@@ -59,7 +59,7 @@ func TestWorkflowRestoreRegistrationPublishCannotReplaceUserFile(t *testing.T) {
 	for _, data := range []string{"", "gitdir: ", "user registration\n"} {
 		t.Run(data, func(t *testing.T) {
 			w, lease, _ := interruptedWorkflowRestore(t, "directory")
-			slot := filepath.Join(workflowPreservationSlot(w, "workflow", "unit-one"), "restore")
+			slot := filepath.Join(workflowPreservationSlot(w, "workflow", "context", "unit-one"), "restore")
 			path := filepath.Join(w.Path, ".git")
 			port := lease
 			port.Validate = func(ctx context.Context, origin WorktreeOrigin, workspace string) error {
@@ -72,7 +72,7 @@ func TestWorkflowRestoreRegistrationPublishCannotReplaceUserFile(t *testing.T) {
 				}
 				return lease.Validate(ctx, origin, workspace)
 			}
-			if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", port); !errors.Is(err, ErrConflict) {
+			if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", port); !errors.Is(err, ErrConflict) {
 				t.Fatal("publication replaced user registration", err)
 			}
 			if raw, err := os.ReadFile(path); err != nil || string(raw) != data {

@@ -9,13 +9,13 @@ import (
 // SelectionObservation excludes claim tokens, credentials, private input and
 // continuation. Operation evidence is not dispatch authority.
 type SelectionObservation struct {
-	Sequence                                        int64
-	ID, Project, Run, NodeRun, Invocation, Dispatch string
-	Policy                                          RotationSnapshot
-	Route                                           SelectionRoute
-	Reason, OperationID                             string
-	Effect                                          string
-	Usage                                           *InvocationUsage
+	Sequence                                              int64
+	ID, Project, Run, WorkExecution, Invocation, Dispatch string
+	Policy                                                RotationSnapshot
+	Route                                                 SelectionRoute
+	Reason, OperationID                                   string
+	Effect                                                string
+	Usage                                                 *InvocationUsage
 }
 
 type RotationObservations struct {
@@ -81,7 +81,7 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 		return
 	}
 	b := s.Binding
-	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, Effect: "no_dispatch_evidence"}
+	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, WorkExecution: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, Effect: "no_dispatch_evidence"}
 	if len(reservation) > 0 {
 		var r CallOperation
 		if err = json.Unmarshal(reservation, &r); err != nil {

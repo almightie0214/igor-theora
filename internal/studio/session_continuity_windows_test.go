@@ -21,12 +21,18 @@ func sessionAttempt(t *testing.T, s *Store, previous RunManifest, node, purpose 
 		t.Fatal(err)
 	}
 	origin := previous.Admission.Origin
-	request := *origin.NodeRun
+	request := *origin.WorkExecution
 	request.RunID, request.SessionPurpose = node, purpose
-	origin.NodeRun = &request
+	if purpose == previous.Admission.Origin.WorkExecution.SessionPurpose {
+		request.ContextSourceRun = previous.Admission.Origin.WorkExecution.RunID
+	} else {
+		request.ContextSourceRun = ""
+		request.ContextKey = purpose
+	}
+	origin.WorkExecution = &request
 	budget := previous.Admission.Budget
 	budget.PreviousRun = previous.ID
-	next, err := s.Admit(t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
+	next, err := admitSessionFixture(s, t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +51,8 @@ func TestSessionPagingGenerationArchiveAndWriterFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := sessionAttempt(t, s, first, "next-attempt", first.Admission.Origin.NodeRun.SessionPurpose)
-	stale := sessionAttempt(t, s, first, "stale-attempt", first.Admission.Origin.NodeRun.SessionPurpose)
+	next := sessionAttempt(t, s, first, "next-attempt", first.Admission.Origin.WorkExecution.SessionPurpose)
+	stale := sessionAttempt(t, s, first, "stale-attempt", first.Admission.Origin.WorkExecution.SessionPurpose)
 	work, generation, archive, err := s.inheritedContextState(t.Context(), InvocationContextCommand{Lane: next.Admission.Lane, Run: next.ID})
 	if err != nil || generation != paged.PagingGeneration || archive != paged.ArchiveHead || !reflect.DeepEqual(work, paged.ActiveWork) {
 		t.Fatal("committed generation not inherited", err)
@@ -84,7 +90,7 @@ func TestSessionImplementationReviewFixRestoresNativeHistory(t *testing.T) {
 	if review.Admission.Session == first.Admission.Session || review.Admission.SessionSource != nil {
 		t.Fatal("independent review inherited implementation conversation")
 	}
-	next := sessionAttempt(t, s, first, "fix-attempt", first.Admission.Origin.NodeRun.SessionPurpose)
+	next := sessionAttempt(t, s, first, "fix-attempt", first.Admission.Origin.WorkExecution.SessionPurpose)
 	if next.Admission.Session != first.Admission.Session || next.Admission.SessionSource == nil {
 		t.Fatal("fix did not return to original Session")
 	}

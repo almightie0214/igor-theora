@@ -15,7 +15,7 @@ import (
 func TestWorkflowBudgetReplacesCumulativeAccountsAcrossAttempts(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "workflow-budget.sqlite"))
 	c := manifestFixture(t, s)
-	c.Origin.NodeRun.BudgetReference = "approved-allowance"
+	c.Origin.WorkExecution.BudgetReference = "approved-allowance"
 	c.Budget.InputTokens = &BudgetLimit{Value: 1000, Source: "owner", Principal: "operator", Reason: "approved"}
 	first, loop := admitWorkflowBudgetLoop(t, s, c)
 	loop.Budget.InputTokens, loop.Budget.OutputTokens = 100, 20
@@ -27,7 +27,7 @@ func TestWorkflowBudgetReplacesCumulativeAccountsAcrossAttempts(t *testing.T) {
 	if err := s.saveLoop(t.Context(), &loop); err != nil {
 		t.Fatal(err)
 	}
-	c.Origin.NodeRun.RunID = "second-attempt"
+	c.Origin.WorkExecution.RunID = "second-attempt"
 	c.Budget.PreviousRun = first.ID
 	second, next := admitWorkflowBudgetLoop(t, s, c)
 	next.Budget.InputTokens, next.Budget.OutputTokens = 150, 30
@@ -41,7 +41,7 @@ func TestWorkflowBudgetReplacesCumulativeAccountsAcrossAttempts(t *testing.T) {
 	if err := s.saveLoop(t.Context(), &next); err != nil {
 		t.Fatal(err)
 	}
-	c.Origin.NodeRun.RunID, c.Origin.NodeRun.WorkflowRun = "successor-attempt", "successor-workflow"
+	c.Origin.WorkExecution.RunID, c.Origin.WorkExecution.WorkflowRun = "successor-attempt", "successor-workflow"
 	c.Budget.PreviousRun = second.ID
 	successor, last := admitWorkflowBudgetLoop(t, s, c)
 	assertWorkflowTokens(t, s, "successor-workflow", 150, 30)
@@ -79,8 +79,8 @@ func TestWorkflowBudgetTotalsPreserveUnknownsAndIgnoreHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertWorkflowTokenUnknown(t, s, "workflow")
-	c.Origin.NodeRun.Node, c.Origin.NodeRun.RunID, c.Origin.NodeRun.SessionPurpose = "second", "second", "review:second"
-	c.Origin.NodeRun.Material.Node = json.RawMessage(`{"ID":"second"}`)
+	c.Origin.WorkExecution.WorkUnit, c.Origin.WorkExecution.RunID, c.Origin.WorkExecution.SessionPurpose = "second", "second", "review:second"
+	c.Origin.WorkExecution.Material.WorkUnit = json.RawMessage(`{"ID":"second"}`)
 	second, other := admitWorkflowBudgetLoop(t, s, c)
 	other.Budget.InputTokens, other.Budget.OutputTokens = 7, 3
 	other.Budget.ReasoningTokens, other.Budget.CostMicros = new(uint64(2)), new(uint64(4))
@@ -219,7 +219,7 @@ func assertWorkflowBudgetIndex(t *testing.T, s *Store) {
 func TestWorkflowBudgetUpdateRollsBackWithAccounting(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "workflow-atomic.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestWorkflowBudgetUpdateRollsBackWithAccounting(t *testing.T) {
 		t.Fatal("failed workflow projection did not roll back accounting write")
 	}
 	assertWorkflowTokens(t, s, "workflow", 0, 0)
-	current, err := s.QueryCurrentExecutionRuns(t.Context(), "p", []string{c.Origin.NodeRun.RunID})
+	current, err := s.QueryCurrentExecutionRuns(t.Context(), "p", []string{c.Origin.WorkExecution.RunID})
 	if err != nil || len(current) != 1 || current[0].Budget.InputTokens != 0 {
 		t.Fatal("failed aggregate left per-attempt write committed", current, err)
 	}
@@ -263,7 +263,7 @@ func assertWorkflowTokens(t *testing.T, s *Store, workflow string, input, output
 
 func admitWorkflowBudgetLoop(t *testing.T, s *Store, c AdmissionCommand) (RunManifest, LoopResult) {
 	t.Helper()
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,6 +271,6 @@ func admitWorkflowBudgetLoop(t *testing.T, s *Store, c AdmissionCommand) (RunMan
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Run, r.Outcome = m.ID, "success"
+	r.Run, r.Outcome, r.ManifestDigest = m.ID, "success", m.Digest
 	return m, r
 }

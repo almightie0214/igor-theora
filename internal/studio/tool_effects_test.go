@@ -66,7 +66,7 @@ func TestAbsentToolEffectDigestRejectsExistingIntent(t *testing.T) {
 	ctx := context.Background()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "absent-effect.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestToolEffectLostResult(t *testing.T) {
 			crew["Tools"] = []string{"workspace.write"}
 			data, _ := json.Marshal(crew)
 			c.Crew, _ = CaptureCrewMaterial(data, sha256.Sum256(data))
-			m, err := s.Admit(ctx, c)
+			m, err := admitSessionFixture(s, ctx, c)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +154,7 @@ func assertLostToolQuarantine(t *testing.T, s *Store, c AdmissionCommand, m RunM
 			t.Fatal(err)
 		}
 	}
-	if first.RunID != c.Origin.NodeRun.RunID || first.ClaimToken != c.Origin.NodeRun.ClaimToken || first.EffectState != "unknown" || first.Class != "effect_unknown" {
+	if first.RunID != c.Origin.WorkExecution.RunID || first.ClaimToken != c.Origin.WorkExecution.ClaimToken || first.EffectState != "unknown" || first.Class != "effect_unknown" {
 		t.Fatalf("binding: %+v", first)
 	}
 	foreign := c.Lane

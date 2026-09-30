@@ -48,7 +48,7 @@ func TestLocalAPIPublishAndScopeReceipts(t *testing.T) {
 		t.Fatalf("stale scope: %d", w.Code)
 	}
 	current := localResult[flow.RuntimeQuery](t, api, token, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"})
-	for _, node := range current.Nodes {
+	for _, node := range current.Units {
 		if node.LatestRun != "" {
 			t.Fatal("API scheduled a Run")
 		}

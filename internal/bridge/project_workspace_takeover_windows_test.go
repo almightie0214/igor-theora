@@ -23,8 +23,8 @@ func TestProjectWorkspaceProductionReceiptTakeover(t *testing.T) {
 		`CREATE TRIGGER workspace_owner_fault BEFORE UPDATE OF state ON flow_execution_operations
 WHEN OLD.operation_id='workspace' AND NEW.state='settled'
 BEGIN SELECT RAISE(ABORT,'lost workspace owner receipt settlement'); END`,
-		`CREATE TRIGGER workspace_result_fault BEFORE UPDATE OF result ON flow_runs
-WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.operation_id='workspace' AND o.state!='settled')
+		`CREATE TRIGGER workspace_result_fault BEFORE INSERT ON flow_work_results
+WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.operation_id='workspace' AND o.state!='settled')
 BEGIN SELECT RAISE(ABORT,'crash before workspace Flow result'); END`,
 	} {
 		if _, err := f.server.runtime.database.Exec(fault); err != nil {
@@ -123,7 +123,7 @@ func assertWorkspaceTakeoverAccounting(t *testing.T, f *sessionFixture, source f
 	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, q.RunID, source.CurrentEpoch).Scan(&claim); err != nil || confirmation >= claim {
 		t.Fatal("new claim preceded original workspace reconciliation", confirmation, claim, err)
 	}
-	manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), string(q.Project), q.RunID)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), string(q.Project), q.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}

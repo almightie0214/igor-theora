@@ -7,17 +7,19 @@ import (
 	"errors"
 )
 
-// Explicit resumed results supersede the latest claim's binding. Otherwise the
-// latest immutable claim carries the admitted continuation, without history search.
+const currentContinuationQuery = `SELECT r.id,r.result FROM flow_work_progress p JOIN flow_execution_records r ON r.project=p.project AND r.id=p.current_execution WHERE p.project=? AND p.workflow_id=? AND p.id=?`
+
+// The current progress pointer selects the immutable continuation claim; a new
+// work item without a current execution uses its registered source lineage.
 func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	if err := loadTaskCompletionRestartLineage(ctx, tx, q); err != nil {
 		return err
 	}
 	var data []byte
 	var run string
-	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision<=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&run, &data)
+	err := tx.QueryRowContext(ctx, currentContinuationQuery, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&run, &data)
 	if errors.Is(err, sql.ErrNoRows) {
-		return loadIntegrationReentryLineage(ctx, tx, q)
+		return loadRegisteredWorkContinuation(ctx, tx, q)
 	}
 	if err != nil {
 		return err
@@ -58,7 +60,7 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 
 func loadIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	var data []byte
-	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='integration_reentry' ORDER BY sequence DESC LIMIT 1`, q.Project, q.Node).Scan(&data)
+	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='integration_reentry' ORDER BY sequence DESC LIMIT 1`, q.Project, q.WorkUnit).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -70,7 +72,7 @@ func loadIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, q *Execution
 		return err
 	}
 	if lineage.Kind != "integration_reentry" || blank(lineage.SourceRun) || !validIntegrationKey(lineage.BudgetReference) {
-		return &IntegrityError{q.Node, "invalid integration reentry lineage"}
+		return &IntegrityError{q.WorkUnit, "invalid integration reentry lineage"}
 	}
 	q.ContinuationRun, q.BudgetReference = lineage.SourceRun, lineage.BudgetReference
 	return nil
@@ -100,7 +102,7 @@ func inheritClaimContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionReque
 
 func loadTaskCompletionRestartLineage(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='task_completion_restart' ORDER BY sequence DESC LIMIT 1`, q.Project, q.Node).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='task_completion_restart' ORDER BY sequence DESC LIMIT 1`, q.Project, q.WorkUnit).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -112,9 +114,51 @@ func loadTaskCompletionRestartLineage(ctx context.Context, tx *sql.Tx, q *Execut
 		return err
 	}
 	b := receipt.Recovery
-	if receipt.Node != q.Node || b.Project != string(q.Project) || b.Goal != string(q.Goal) || b.Task != string(q.Task) || b.DecisionID == "" {
-		return &IntegrityError{q.Node, "invalid fresh work lineage"}
+	if receipt.WorkUnit != q.WorkUnit || b.Project != string(q.Project) || b.Goal != string(q.Goal) || b.Task != string(q.Task) || b.DecisionID == "" {
+		return &IntegrityError{q.WorkUnit, "invalid fresh work lineage"}
 	}
 	q.FreshRecovery = &b
+	return nil
+}
+
+// Changed fixed material has new work identity, while the authorized command
+// pins the original checkpoint/accounting continuation. This is not Session
+// selection: context reuse or fresh perspective is bound independently.
+func loadRegisteredWorkContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
+	if q.FreshRecovery != nil {
+		return loadIntegrationReentryLineage(ctx, tx, q)
+	}
+	u, err := readWorkUnit(ctx, tx, q.Project, q.WorkflowRun, q.WorkUnit)
+	if err != nil {
+		return err
+	}
+	var source string
+	if u.InvestigationContinuation != nil {
+		source = u.InvestigationContinuation.SourceRun
+	}
+	if u.PrerequisiteContinuation != nil {
+		source = u.PrerequisiteContinuation.SourceRun
+	}
+	if source == "" {
+		return loadIntegrationReentryLineage(ctx, tx, q)
+	}
+	var raw, origin []byte
+	err = tx.QueryRowContext(ctx, `SELECT r.result,e.origin FROM flow_execution_records r JOIN flow_executions e ON e.project=r.project AND e.id=r.id WHERE r.project=? AND r.id=? AND r.workflow_id=?`, q.Project, source, q.WorkflowRun).Scan(&raw, &origin)
+	if err != nil {
+		return err
+	}
+	var result SettleCommand
+	var prior ExecutionRequest
+	if err = json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if err = json.Unmarshal(origin, &prior); err != nil {
+		return err
+	}
+	if prior.WorkUnit != u.SourceWork || prior.Task != q.Task {
+		return ErrStaleRun
+	}
+	q.ContinuationRun, q.Checkpoint, q.RemainingWork = source, result.Checkpoint, result.RemainingWork
+	q.BudgetReference = prior.BudgetReference
 	return nil
 }

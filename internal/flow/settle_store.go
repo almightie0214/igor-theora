@@ -36,16 +36,15 @@ func persistArtifacts(ctx context.Context, tx *sql.Tx, c SettleCommand, receipt 
 	}
 	return nil
 }
-func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, digest [32]byte, payload SettleCommand) error {
+func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, digest [32]byte) error {
 	if err := releaseDevelopmentHandoff(ctx, tx, q); err != nil {
 		return err
 	}
-	payload.CommandID = c.CommandID
-	_, err := tx.ExecContext(ctx, `UPDATE flow_runs SET state='succeeded',result_id=?,result_digest=?,result=?,checkpoint=? WHERE project=? AND id=?`, c.ResultID, digest[:], canonicalJSON(settledRunResult{payload, "result_accepted"}), c.Checkpoint, c.Project, c.RunID)
-	if err != nil {
+	if err := persistAcceptedWorkResult(ctx, tx, c, digest, "result_accepted"); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE flow_nodes SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.RunID, canonicalJSON([]DecisionReason{{Code: "result_accepted"}}), c.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node)
+	var err error
+	_, err = tx.ExecContext(ctx, `UPDATE flow_work_progress SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND workflow_id=?  AND id=?`, c.RunID, canonicalJSON([]DecisionReason{{Code: "result_accepted"}}), c.Project, q.WorkflowRun, q.WorkUnit)
 	if err != nil {
 		return err
 	}
@@ -95,7 +94,7 @@ func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest) erro
 	for _, t := range orderedTasks(s.Bundle) {
 		// Scope exclusion is not a lifecycle transition. Previously started work
 		// still drains even after approval shrinks or removes its membership.
-		if scope.Revision != 0 && !members[ScopeTaskRef{Goal: q.Goal, Task: t.ID}] && !taskStarted(t, s.Nodes) {
+		if scope.Revision != 0 && !members[ScopeTaskRef{Goal: q.Goal, Task: t.ID}] && !taskStarted(t, s.Units) {
 			// Aggregate the lifecycle actually retained, not the hypothetical
 			// dependency skip proposed for an excluded Task by DecideFrontier.
 			var retained TaskState
@@ -119,15 +118,20 @@ func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest) erro
 	return persistIntegrationReady(ctx, tx, s)
 }
 
-// persistTaskProjection applies the Node and Task portion of an admitted
+// persistTaskProjection applies the WorkUnit and Task portion of an admitted
 // settlement projection together; callers decide which Tasks retain lifecycle.
 func persistTaskProjection(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, t Task, d FrontierDecision) error {
-	for _, n := range orderedNodes(t.Graph) {
-		v := d.Nodes[n.ID]
-		if s.Nodes[n.ID].State == v.State {
+	for _, n := range orderedNodes(t.Workflow) {
+		v := d.Units[n.ID]
+		if v.ExclusionSource != "" {
+			if err := persistWorkExclusion(ctx, tx, s.Bundle.Project, t.Workflow.WorkflowRun, n.ID, v.ExclusionSource, s); err != nil {
+				return err
+			}
+		}
+		if s.Units[n.ID].State == v.State {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", v.State, canonicalJSON(v.Reasons), s.Bundle.Project, t.Graph.Revision.ID, t.Graph.Revision.Revision, n.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE flow_work_progress SET state=?,reason=? WHERE project=? AND workflow_id=?  AND id=?", v.State, canonicalJSON(v.Reasons), s.Bundle.Project, t.Workflow.WorkflowRun, n.ID); err != nil {
 			return err
 		}
 	}
@@ -136,14 +140,14 @@ func persistTaskProjection(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, 
 }
 
 func loadAcceptedOutputs(ctx context.Context, tx *sql.Tx, s *DecisionSnapshot) error {
-	ids := make([]NodeID, 0, len(s.Nodes))
-	for id := range s.Nodes {
+	ids := make([]WorkID, 0, len(s.Units))
+	for id := range s.Units {
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	for _, id := range ids {
-		n := s.Nodes[id]
-		if n.State != NodeSucceeded {
+		n := s.Units[id]
+		if n.State != WorkSucceeded {
 			continue
 		}
 		confirmed, err := loadConfirmedOutputs(ctx, tx, s.Bundle.Project, n.AcceptedRun, &n)
@@ -151,11 +155,11 @@ func loadAcceptedOutputs(ctx context.Context, tx *sql.Tx, s *DecisionSnapshot) e
 			return err
 		}
 		if confirmed {
-			s.Nodes[id] = n
+			s.Units[id] = n
 			continue
 		}
 		var data []byte
-		if err := tx.QueryRowContext(ctx, "SELECT result FROM flow_runs WHERE project=? AND id=? AND state='succeeded'", s.Bundle.Project, n.AcceptedRun).Scan(&data); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT result FROM flow_execution_records WHERE project=? AND id=? AND state='succeeded'", s.Bundle.Project, n.AcceptedRun).Scan(&data); err != nil {
 			return err
 		}
 		var result SettleCommand
@@ -168,7 +172,7 @@ func loadAcceptedOutputs(ctx context.Context, tx *sql.Tx, s *DecisionSnapshot) e
 			return err
 		}
 		n.Outputs = outputs
-		s.Nodes[id] = n
+		s.Units[id] = n
 	}
 	return nil
 }

@@ -9,17 +9,17 @@ func scopeFixture() DecisionSnapshot {
 	s := taskDecisionFixture()
 	base := s.Bundle.Tasks[0]
 	s.Bundle.Tasks = nil
-	s.Nodes = make(map[NodeID]NodeSnapshot)
+	s.Units = make(map[WorkID]WorkSnapshot)
 	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g"} {
 		task := base
 		task.ID, task.Key = TaskID(id), TaskKey(id)
-		task.Graph = ExecutionGraph{
-			Revision: GraphRevision{ID: GraphID(id), Revision: 1},
-			Nodes:    append([]Node(nil), base.Graph.Nodes...), CompletionNodes: []NodeID{NodeID(id)},
+		task.Workflow = WorkflowSpecification{
+			WorkflowRun: id,
+			Units:       append([]WorkUnit(nil), base.Workflow.Units...), Required: []WorkID{WorkID(id)},
 		}
-		task.Graph.Nodes[0].ID, task.Graph.Nodes[0].Key = NodeID(id), NodeKey(id)
+		task.Workflow.Units[0].ID, task.Workflow.Units[0].Key = WorkID(id), WorkKey(id)
 		s.Bundle.Tasks = append(s.Bundle.Tasks, task)
-		s.Nodes[NodeID(id)] = NodeSnapshot{State: NodePending}
+		s.Units[WorkID(id)] = WorkSnapshot{State: WorkPending}
 	}
 	s.Bundle.Edges = nil
 	for _, edge := range [][2]TaskID{{"a", "b"}, {"a", "c"}, {"b", "d"}, {"c", "e"}, {"d", "f"}, {"e", "f"}, {"f", "g"}} {
@@ -47,24 +47,24 @@ func requiredScopeIDs(d ExecutionScopeDecision) []TaskID {
 func TestExecutionScopeUntilCompletionAndRunning(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		done    []NodeID
+		done    []WorkID
 		running bool
 		want    []TaskID
 		mode    ScopeEndpointMode
 	}{
 		{"unfinished", nil, false, []TaskID{"a", "b", "d"}, ScopeUntil},
-		{"a_complete", []NodeID{"a"}, false, []TaskID{"b", "d"}, ScopeUntil},
-		{"b_complete", []NodeID{"a", "b"}, false, []TaskID{"d"}, ScopeOnly},
-		{"b_running", []NodeID{"a"}, true, []TaskID{"b", "d"}, ScopeUntil},
-		{"d_complete", []NodeID{"a", "b", "d"}, false, nil, ScopeAlreadyComplete},
+		{"a_complete", []WorkID{"a"}, false, []TaskID{"b", "d"}, ScopeUntil},
+		{"b_complete", []WorkID{"a", "b"}, false, []TaskID{"d"}, ScopeOnly},
+		{"b_running", []WorkID{"a"}, true, []TaskID{"b", "d"}, ScopeUntil},
+		{"d_complete", []WorkID{"a", "b", "d"}, false, nil, ScopeAlreadyComplete},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := scopeFixture()
 			for _, id := range tc.done {
-				s.Nodes[id] = succeeded()
+				s.Units[id] = succeeded()
 			}
 			if tc.running {
-				s.Nodes["b"] = NodeSnapshot{State: NodeRunning, ActiveRun: "existing-b"}
+				s.Units["b"] = WorkSnapshot{State: WorkRunning, ActiveRun: "existing-b"}
 			}
 			d, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, scopeUntil(s, "d"))
 			if err != nil {
@@ -102,9 +102,9 @@ func TestExecutionScopeSharedAncestorsAndNoSuccessors(t *testing.T) {
 }
 
 func TestExecutionScopeKeepsFailedAndParked(t *testing.T) {
-	for _, state := range []NodeState{NodeFailed, NodeParked} {
+	for _, state := range []WorkState{WorkFailed, WorkParked} {
 		s := scopeFixture()
-		s.Nodes["b"] = NodeSnapshot{State: state, HasHistory: true}
+		s.Units["b"] = WorkSnapshot{State: state, HasHistory: true}
 		d, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, scopeUntil(s, "d"))
 		if err != nil || !reflect.DeepEqual(requiredScopeIDs(d), []TaskID{"a", "b", "d"}) {
 			t.Fatal(d, err)
@@ -124,7 +124,7 @@ func TestExecutionScopeCheckboxEndpoints(t *testing.T) {
 		{From: "c", To: "d", Kind: RequiresSuccess},
 		{From: "d", To: "e", Kind: RequiresSuccess},
 	}
-	s.Nodes["b"] = NodeSnapshot{State: NodeRunning, ActiveRun: "existing-b"}
+	s.Units["b"] = WorkSnapshot{State: WorkRunning, ActiveRun: "existing-b"}
 	for _, tc := range []struct {
 		endpoints []TaskID
 		want      []TaskID

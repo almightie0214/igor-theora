@@ -18,7 +18,8 @@ func TestScopeApprovalShrinkReopenPreservesUnknownEffect(t *testing.T) {
 	if _, err := r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "all")); err != nil {
 		t.Fatal(err)
 	}
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: "other-goal", CommandID: "claim", Resources: map[NodeID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
+	approveClaimFixture(t, r, b.Project)
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: "other-goal", CommandID: "claim", Resources: map[WorkID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
@@ -103,6 +104,7 @@ func TestScopeApprovalShrinkPreservesRunningAndFrozenMembership(t *testing.T) {
 	if _, err := r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "all")); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: other.ID, CommandID: "claim"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
@@ -138,13 +140,13 @@ func TestScopeApprovalRejectsLossyEncoding(t *testing.T) {
 	for _, change := range []func(*ApproveExecutionScopeCommand){
 		func(c *ApproveExecutionScopeCommand) { c.Selection.Goals = []GoalID{GoalID(bad)} },
 		func(c *ApproveExecutionScopeCommand) {
-			c.Resources = map[GoalID]map[NodeID]ExecutionResources{GoalID(bad): {}}
+			c.Resources = map[GoalID]map[WorkID]ExecutionResources{GoalID(bad): {}}
 		},
 		func(c *ApproveExecutionScopeCommand) {
-			c.Resources = map[GoalID]map[NodeID]ExecutionResources{b.ID: {NodeID(bad): {}}}
+			c.Resources = map[GoalID]map[WorkID]ExecutionResources{b.ID: {WorkID(bad): {}}}
 		},
 		func(c *ApproveExecutionScopeCommand) {
-			c.Resources = map[GoalID]map[NodeID]ExecutionResources{b.ID: {"a": {EffectKeys: []string{bad}}}}
+			c.Resources = map[GoalID]map[WorkID]ExecutionResources{b.ID: {"a": {EffectKeys: []string{bad}}}}
 		},
 	} {
 		invalid := c

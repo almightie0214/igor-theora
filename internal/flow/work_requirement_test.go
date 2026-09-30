@@ -16,7 +16,7 @@ func TestOriginalAuthorCorrectionRetainsRecordedFixerRole(t *testing.T) {
 	if _, err := r.AssignWorkAgent(ctx, source, WorkAgent{Agent: "isolated-writer", Role: "fixer"}); err != nil {
 		t.Fatal(err)
 	}
-	a, err := NewConflictFixAssignment(FixAssignmentConflict{Source: "conflict-source", Incident: "incident", Notification: "notification", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: [32]byte{1}}, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "analysis", PreviousRun: "studio-run", PreviousNodeRun: source.RunID, FinalizationNodeRun: "finalization", ImplementationDigest: [32]byte{2}}, 2, OriginalImplementerResume)
+	a, err := NewConflictFixAssignment(FixAssignmentConflict{Source: "conflict-source", Incident: "incident", Notification: "notification", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: [32]byte{1}}, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "analysis", PreviousRun: "studio-run", PreviousExecution: source.RunID, FinalizationExecution: "finalization", ImplementationDigest: [32]byte{2}}, 2, OriginalImplementerResume)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestReviewCorrectionRetainsRecordedFixerRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := ReviewVerdict{Binding: reviewFixtureBinding(), Verdict: DevelopmentChangesRequested, Findings: []ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix bug"}}}
-	a, err := NewFixAssignment(v, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "review", PreviousRun: "studio-fixer", PreviousNodeRun: source.RunID, FinalizationNodeRun: "finalization-run", ImplementationDigest: [32]byte{1}}, 2)
+	a, err := NewFixAssignment(v, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "review", PreviousRun: "studio-fixer", PreviousExecution: source.RunID, FinalizationExecution: "finalization-run", ImplementationDigest: [32]byte{1}}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,13 +115,13 @@ func TestWorkRequirementPinsAssignmentAndContinuation(t *testing.T) {
 	}
 }
 
-func expectedAdmissionWork(work []WorkRequirement) map[GoalID]map[NodeID][32]byte {
-	out := make(map[GoalID]map[NodeID][32]byte)
+func expectedAdmissionWork(work []WorkRequirement) map[GoalID]map[WorkID][32]byte {
+	out := make(map[GoalID]map[WorkID][32]byte)
 	for _, w := range work {
 		if out[w.Request.Goal] == nil {
-			out[w.Request.Goal] = make(map[NodeID][32]byte)
+			out[w.Request.Goal] = make(map[WorkID][32]byte)
 		}
-		out[w.Request.Goal][w.Request.Node] = w.Digest
+		out[w.Request.Goal][w.Request.WorkUnit] = w.Digest
 	}
 	return out
 }
@@ -139,7 +139,7 @@ func TestWorkRequirementRequiresInitializedRuntime(t *testing.T) {
 	if _, err = r.QueryAdmissionWork(ctx, b.Project); !errors.Is(err, ErrRuntimeUnavailable) {
 		t.Fatal(err)
 	}
-	if _, err = r.PlanWorkSession(ctx, b.Project, b.ID, b.Tasks[0].Graph.Nodes[0].ID); !errors.Is(err, ErrRuntimeUnavailable) {
+	if _, err = r.PlanWorkSession(ctx, b.Project, b.ID, b.Tasks[0].Workflow.Units[0].ID); !errors.Is(err, ErrRuntimeUnavailable) {
 		t.Fatal(err)
 	}
 }
@@ -157,16 +157,16 @@ func TestWorkRequirementSharedDetachedProjection(t *testing.T) {
 	if w.Request.RunID != "" || w.Request.ClaimToken != "" || w.Request.Epoch != 0 || w.Digest == [32]byte{} {
 		t.Fatal("preclaim created execution authority", w)
 	}
-	plan, err := r.PlanWorkSession(ctx, b.Project, w.Request.Goal, w.Request.Node)
+	plan, err := r.PlanWorkSession(ctx, b.Project, w.Request.Goal, w.Request.WorkUnit)
 	if err != nil || !reflect.DeepEqual(plan.Request, w.Request) || !reflect.DeepEqual(plan.Material, w.Material) {
 		t.Fatal("planning projections disagree", err)
 	}
 	if queryCounts(t, r) != before {
 		t.Fatal("query changed owner state")
 	}
-	work[0].Material.Node.Outcomes[0] = "caller-mutation"
+	work[0].Material.WorkUnit.Outcomes[0] = "caller-mutation"
 	again, err := r.QueryAdmissionWork(ctx, b.Project)
-	if err != nil || again[0].Digest != w.Digest || again[0].Material.Node.Outcomes[0] == "caller-mutation" {
+	if err != nil || again[0].Digest != w.Digest || again[0].Material.WorkUnit.Outcomes[0] == "caller-mutation" {
 		t.Fatal("query leaked mutable storage", err)
 	}
 }
@@ -251,14 +251,14 @@ func changeWorkObservation(t *testing.T, r Root, b GoalBundle, change string) {
 		b.Graph.Revision++
 		b.Description = "changed objective"
 		for i := range b.Tasks {
-			b.Tasks[i].Graph.Revision.Revision++
+			b.Tasks[i].Workflow.WorkflowRun += "-replacement"
 		}
 		if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "graph-change", ExpectedCurrentRevision: old, Bundle: b}); err != nil {
 			t.Fatal(err)
 		}
 	case "node-state":
 		// The expected digest is itself an exact observation, not a caller grant.
-		_, err := r.store.db.ExecContext(ctx, `UPDATE flow_nodes SET state='parked' WHERE project=? AND id='a'`, b.Project)
+		_, err := r.store.db.ExecContext(ctx, `UPDATE flow_work_progress SET state='parked' WHERE project=? AND id='a'`, b.Project)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,12 +273,12 @@ func TestPreparedWorkKeepsResourceWaitSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	wanted := expectedAdmissionWork(work)
-	first, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "occupy", Resources: map[NodeID]ExecutionResources{"a": {EffectKeys: []string{"shared"}}}})
+	first, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "occupy", Resources: map[WorkID]ExecutionResources{"a": {EffectKeys: []string{"shared"}}}})
 	if err != nil || first.Request == nil {
 		t.Fatal(first, err)
 	}
 	delete(wanted, b.ID)
-	c := ProjectClaimCommand{Project: b.Project, CommandID: "wait", ExpectedWork: wanted, Resources: map[GoalID]map[NodeID]ExecutionResources{other.ID: {"other-node": {EffectKeys: []string{"shared"}}}, b.ID: {}}}
+	c := ProjectClaimCommand{Project: b.Project, CommandID: "wait", ExpectedWork: wanted, Resources: map[GoalID]map[WorkID]ExecutionResources{other.ID: {"other-node": {EffectKeys: []string{"shared"}}}, b.ID: {}}}
 	wait, err := r.ClaimProject(ctx, c)
 	if err != nil || wait.Request != nil || wait.Reason != "resource_wait" {
 		t.Fatal("resource occupancy became stale", wait, err)

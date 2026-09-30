@@ -26,7 +26,7 @@ assert.match(toolEvidence({ ...log, ToolResults: [{ Call: target.id, Status: 'su
 assert.doesNotMatch(redactLogText('Authorization: Bearer SUPER_PRIVATE\napi_key=HIDDEN\n--password SECRET sk-abcdefghijklmno123456789\nhttps://name:pass@example.com'), /SUPER_PRIVATE|HIDDEN|SECRET|abcdefghijklmno|name:pass/);
 
 let queries = 0, release;
-const overview = { generation: 1, runs: new Map([['agent-1', { manifest: { ID: 'agent-1', NodeRun: 'node-1', Goal: 'g', Task: 't' } }]]), owner: { project: 'p', goal: 'g', task: 't', api: async (route, query) => {
+const overview = { generation: 1, runs: new Map([['agent-1', { manifest: { ID: 'agent-1', Execution: 'node-1', Goal: 'g', Task: 't' } }]]), owner: { project: 'p', goal: 'g', task: 't', api: async (route, query) => {
   assert.equal(route, '/api/run/log/query'); assert.deepEqual(query, { Project: 'p', Goal: 'g', Run: 'node-1', Agent: 'agent-1', Dispatch: 'dispatch-1', After: 0, Limit: 100 }); queries++; return log;
 } } };
 const load = createToolDetailLoader(overview);

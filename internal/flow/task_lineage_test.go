@@ -26,7 +26,7 @@ func taskLineageRetryFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest) 
 		t.Fatal(err)
 	}
 	b := validBundle()
-	b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: ExhaustedPark}
+	b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: ExhaustedPark}
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func assertInitialTaskLineage(t *testing.T, r Root, b GoalBundle, first Executio
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.Project != b.Project || before.Goal != b.ID || before.Task != first.Task || before.Graph != first.ExecutionGraph {
+	if before.Project != b.Project || before.Goal != b.ID || before.Task != first.Task || before.WorkflowRun != first.WorkflowRun {
 		t.Fatal("lineage identity mismatch", before)
 	}
 	if !slices.Equal(taskLineageRunIDs(before), []string{first.RunID}) || before.HighWater == 0 || before.Revision == ([32]byte{}) {
@@ -109,7 +109,7 @@ func TestTaskLineageReceiptKeepsScopeWhenOnlyCurrentGraphChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Graph.Revision++
-	b.Tasks[0].Graph.Revision.Revision++
+	b.Tasks[0].Workflow.WorkflowRun += "-replacement"
 	b.Objective = "replacement"
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "replace", ExpectedCurrentRevision: 1, Bundle: b}); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,11 @@ func TestTaskLineageReceiptKeepsScopeWhenOnlyCurrentGraphChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Graph.ID != b.Tasks[0].Graph.Revision.ID || after.Graph.Revision != b.Tasks[0].Graph.Revision.Revision || after.Revision != before.Revision || after.HighWater <= before.HighWater || len(after.AllowedNodeRuns) != 0 {
+	workflow, err := r.QueryCurrentWorkflow(ctx, b.Project, b.Tasks[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.WorkflowRun != workflow.ID || after.WorkflowRun == before.WorkflowRun || after.Revision != before.Revision || after.HighWater <= before.HighWater || len(after.AllowedExecutions) != 0 {
 		t.Fatal("current Graph metadata changed the empty execution lineage", before, after)
 	}
 	if _, err = r.QueryTaskLineage(ctx, b.Project, b.ID, "missing"); !errors.Is(err, ErrNotFound) {
@@ -126,18 +130,18 @@ func TestTaskLineageReceiptKeepsScopeWhenOnlyCurrentGraphChanges(t *testing.T) {
 	}
 }
 
-func TestTaskLineageReceiptKeepsRunsAcrossDevelopmentRevisions(t *testing.T) {
+func TestTaskLineageReceiptKeepsRunsAcrossDevelopmentExpansion(t *testing.T) {
 	r, review := startDevelopmentSettlement(t, developmentSettlementBundle())
 	before, err := r.QueryTaskLineage(t.Context(), review.Project, "goal-id", "task-id")
-	if err != nil || len(before.AllowedNodeRuns) == 0 {
+	if err != nil || len(before.AllowedExecutions) == 0 {
 		t.Fatal("missing pre-expansion lineage", before, err)
 	}
 	if _, err = r.SettleDevelopmentResult(t.Context(), review, ""); err != nil {
 		t.Fatal(err)
 	}
 	after, err := r.QueryTaskLineage(t.Context(), review.Project, "goal-id", "task-id")
-	if err != nil || after.Graph.Revision <= before.Graph.Revision || !slices.Equal(after.AllowedNodeRuns, before.AllowedNodeRuns) || after.Revision != before.Revision {
-		t.Fatal("development revision dropped the existing execution lineage", before, after, err)
+	if err != nil || after.WorkflowRun != before.WorkflowRun || !slices.Equal(after.AllowedExecutions, before.AllowedExecutions) || after.Revision != before.Revision {
+		t.Fatal("development expansion dropped the existing execution lineage", before, after, err)
 	}
 }
 
@@ -159,7 +163,7 @@ func TestTaskLineageReceiptIncludesCommittedContinuation(t *testing.T) {
 		t.Fatal(next, err)
 	}
 	receipt, err := r.QueryTaskLineage(ctx, first.Project, first.Goal, first.Task)
-	if err != nil || receipt.Graph != first.ExecutionGraph || !slices.Equal(taskLineageRunIDs(receipt), []string{first.RunID, next.Request.RunID}) {
+	if err != nil || receipt.WorkflowRun != first.WorkflowRun || !slices.Equal(taskLineageRunIDs(receipt), []string{first.RunID, next.Request.RunID}) {
 		t.Fatal(receipt, err)
 	}
 }
@@ -178,19 +182,20 @@ func TestTaskLineageReceiptKeepsRecoveredRunIdentity(t *testing.T) {
 	if err = reopened.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, reopened, first.Project)
 	recovered, err := reopened.Claim(ctx, ClaimCommand{Project: first.Project, Goal: first.Goal, CommandID: "recovered"})
 	if err != nil || recovered.Request == nil || !recovered.Request.ResumeExisting || recovered.Request.RunID != first.RunID {
 		t.Fatal(recovered, err)
 	}
 	after, err := reopened.QueryTaskLineage(ctx, first.Project, first.Goal, first.Task)
-	if err != nil || after.Graph != before.Graph || after.Revision != before.Revision || !slices.Equal(taskLineageRunIDs(after), []string{first.RunID}) || after.HighWater <= before.HighWater {
+	if err != nil || after.WorkflowRun != before.WorkflowRun || after.Revision != before.Revision || !slices.Equal(taskLineageRunIDs(after), []string{first.RunID}) || after.HighWater <= before.HighWater {
 		t.Fatal(before, after, err)
 	}
 }
 
 func taskLineageRunIDs(receipt TaskLineageReceipt) []string {
-	out := make([]string, len(receipt.AllowedNodeRuns))
-	for i, run := range receipt.AllowedNodeRuns {
+	out := make([]string, len(receipt.AllowedExecutions))
+	for i, run := range receipt.AllowedExecutions {
 		out[i] = run.Run
 	}
 	return out

@@ -20,8 +20,8 @@ func (s *Store) recoverWorkLane(ctx context.Context, c *AdmissionCommand, previo
 	if !changed && !recovery {
 		return nil
 	}
-	q := c.Origin.NodeRun
-	if q == nil || q.SessionSourceRun == "" {
+	q := c.Origin.WorkExecution
+	if q == nil || q.ContextSourceRun == "" {
 		return ErrConflict
 	}
 	lane, err := s.CreateLane(ctx, c.Lane.Room, c.Crew.agent, fmt.Sprintf("%x", c.Crew.contractDigest), "recovered-"+q.RunID)

@@ -84,6 +84,9 @@ func (r Root) ValidateExecutionOperation(ctx context.Context, q ExecutionRequest
 }
 
 func executionOperationAvailable(ctx context.Context, tx *sql.Tx, q ExecutionRequest, key string) (bool, error) {
+	if blocked, err := preservedSourceResourceBlocked(ctx, tx, ExecutionResources{EffectKeys: []string{key}, OperationKeys: []string{key}}); err != nil || blocked {
+		return false, err
+	}
 	var count int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations o WHERE o.effect_key=? AND `+executionOperationLocalHold, key).Scan(&count); err != nil || count != 0 {
 		return false, err

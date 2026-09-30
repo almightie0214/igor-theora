@@ -7,11 +7,11 @@ import { taskStageProgress, userStage } from './task-graph-model.js';
 assert.match(ownerProjectionStatus('Studio', { Status: 'unavailable' }), /연결이 없습니다/);
 assert.deepEqual(userStage('development.triage'), { key: 'review', label: '검토' });
 
-const graph = revision => ({ Revision: { ID: 'task-graph', Revision: revision }, Nodes: [{ ID: 'impl', Key: 'implement' }] });
-const bundle = revision => ({ Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: graph(revision) }] });
-const run = revision => ({ Run: `node-${revision}`, Task: 't', Node: 'impl', Graph: 'task-graph', Revision: revision, Round: 1, Stage: 'implement' });
+const workflow = () => ({ WorkflowRun: 'task-run', Units: [{ ID: 'impl', Key: 'implement' }] });
+const bundle = () => ({ Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Workflow: workflow() }] });
+const run = revision => ({ Run: `execution-${revision}`, Task: 't', WorkUnit: 'impl', WorkflowRun: 'task-run', Round: 1, Stage: 'implement' });
 const projection = revision => ({
-  Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle(revision) }, Frontier: { Nodes: { impl: { Task: 't', State: 'running' } } } }, Runs: Array.from({ length: revision }, (_, index) => run(index + 1)) } },
+  Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle(revision) }, Frontier: { Units: { impl: { Task: 't', State: 'running' } } } }, Runs: Array.from({ length: revision }, (_, index) => run(index + 1)) } },
   Studio: { Status: 'ok', Data: { Runs: [] } },
 });
 const observation = (constituent, kind, text = '', status = '') => ({
@@ -22,7 +22,7 @@ const batch = (sequence, observations, target = 'item', targetID = 'message') =>
   Constituents: observations.map(item => item.constituent), Observations: observations.map(item => ({ ...item, target, target_id: targetID })),
 });
 const page = Batches => ({
-  Manifest: { ID: 'agent-1', NodeRun: 'node-1', Goal: 'g', Task: 't', Node: 'impl', Lane: { Agent: 'agent/haru' } }, Executor: 'development.implement', Batches,
+  Manifest: { ID: 'agent-1', Execution: 'execution-1', Goal: 'g', Task: 't', WorkUnit: 'impl', Lane: { Agent: 'agent/haru' } }, Executor: 'development.implement', Batches,
   Next: '0', More: false, CoveredThrough: '2',
 });
 
@@ -34,12 +34,12 @@ const api = async (route, query) => {
   if (heldSnapshot) return heldSnapshot;
   if (!query.Snapshot) return {
     Scope: `scope-${revision}`, CoveredThrough: '2', Snapshot: { Through: '2', CandidateThrough: '1', Phase: 'journal', Candidate: '0', Dispatch: '0', Target: '0', Sequence: '1' },
-    Pages: [page([batch(1, [observation('fragment-1', 'text_append', 'hello ')])])], Replay: { Batches: [], Through: '0', More: false }, Issues: [{ Owner: 'studio', Cause: 'execution_graph_missing' }],
+    Pages: [page([batch(1, [observation('fragment-1', 'text_append', 'hello ')])])], Replay: { Batches: [], Through: '0', More: false }, Issues: [{ Owner: 'studio', Cause: 'manifest_identity_mismatch' }],
   };
   return {
     Scope: `scope-${revision}`, CoveredThrough: '2', ReadyThrough: '2',
     Pages: [page([batch(2, [observation('fragment-1', 'text_append', 'MUTATED'), observation('fragment-2', 'text_append', 'world')])])],
-    Replay: { Batches: [], Through: '2', More: false }, Issues: [{ Owner: 'studio', Cause: 'execution_graph_missing' }],
+    Replay: { Batches: [], Through: '2', More: false }, Issues: [{ Owner: 'studio', Cause: 'manifest_identity_mismatch' }],
   };
 };
 api.openRunLogStream = async (payload, options) => {
@@ -55,13 +55,13 @@ api.openRunLogStream = async (payload, options) => {
 };
 
 let changes = 0;
-const model = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, api, () => changes++, graph(1));
+const model = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, api, () => changes++, workflow());
 await model.refresh();
 await new Promise(resolve => setTimeout(resolve, 0));
 assert.equal(snapshotCalls, 2, 'one resumable snapshot is paged to ready');
 assert.equal(streamCalls, 1, 'one authenticated stream follows the snapshot');
 assert.equal(model.overview.dispatches.length, 1);
-assert.match(model.overview.warning, /Studio.*metadata 누락.*Flow NodeRun/);
+assert.match(model.overview.warning, /Studio Run identity 불일치.*격리/);
 const item = model.overview.dispatches[0].items[0];
 assert.equal(item.text, 'hello world!', 'duplicate fragment identity is idempotent even when mutated');
 assert.equal(item.complete, true);
@@ -98,7 +98,7 @@ revision = 2;
 await model.refresh(true);
 await new Promise(resolve => setTimeout(resolve, 0));
 assert.equal(snapshotCalls, sameBodyReads, 'a current Graph revision change does not replace the Task lineage reader');
-assert.deepEqual(model.runs.map(value => value.Run), ['node-1', 'node-2'], 'execution metadata keeps earlier Task lineage Runs');
+assert.deepEqual(model.runs.map(value => value.Run), ['execution-1', 'execution-2'], 'execution metadata keeps earlier Task lineage Runs');
 
 const beforeDispose = model.overview.dispatches.length;
 let releaseSnapshot;
@@ -121,7 +121,7 @@ const quietAPI = async route => {
   assert.equal(route, '/api/run/logs/query'); quietBodyRequests++; quietBodyBytes += Buffer.byteLength(JSON.stringify(quietResult)); return quietResult;
 };
 quietAPI.openRunLogStream = async () => ({ state: 'closed', cursor: `1.${'a'.repeat(43)}` });
-const quiet = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, quietAPI, () => {}, graph(1));
+const quiet = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, quietAPI, () => {}, workflow());
 await quiet.refresh(); await new Promise(resolve => setTimeout(resolve, 0));
 for (let metadataTick = 0; metadataTick < 20; metadataTick++) await quiet.refresh(true);
 assert.equal(quietBodyRequests, 1, 'twenty metadata ticks do not repeat the body request');
@@ -130,7 +130,7 @@ quiet.dispose();
 const failed = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, async route => {
   if (route === '/api/execution/query') return projection(1);
   throw Error('snapshot unavailable');
-}, () => {}, graph(1));
+}, () => {}, workflow());
 await failed.refresh();
 assert.equal(failed.overview.loading, false);
 assert.equal(failed.overview.retryable, true, 'snapshot failure exposes one retry state');
@@ -146,7 +146,7 @@ const scopedAPI = async route => {
   return { Scope: 'scope-b', CoveredThrough: '2', ReadyThrough: '2', Pages: [], Replay: { Batches: [], Through: '2', More: false } };
 };
 scopedAPI.openRunLogStream = async () => ({ state: 'closed', cursor: '' });
-const scoped = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, scopedAPI, () => {}, graph(1));
+const scoped = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, scopedAPI, () => {}, workflow());
 await scoped.refresh();
 assert.equal(scopeCalls, 3, 'scope change retries one fresh snapshot');
 assert.equal(scoped.overview.scope, 'scope-b'); assert.equal(scoped.overview.error, '');

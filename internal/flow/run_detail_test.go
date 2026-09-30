@@ -13,7 +13,7 @@ func TestRunDetailIdentityAndReadOnly(t *testing.T) {
 	r, b, q, secretResource := runDetailFixture(t)
 	before := queryCounts(t, r)
 	detail, err := r.QueryRunDetail(ctx, b.Project, b.ID, q.RunID)
-	if err != nil || detail.Run.Run != q.RunID || detail.Run.Ordinal != 1 {
+	if err != nil || detail.Run.Run != q.RunID || detail.Run.Run == "" {
 		t.Fatal(detail, err)
 	}
 	assertRunDetailSafe(t, detail, q.ClaimToken, secretResource)
@@ -40,7 +40,7 @@ func runDetailFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest, string)
 		t.Fatal(err)
 	}
 	b := validBundle()
-	b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: ExhaustedPark}
+	b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: ExhaustedPark}
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func runDetailFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest, string)
 	}
 	approveClaimFixture(t, r, b.Project)
 	secret := `C:\private\workspace\repository.git`
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", ReplayClass: ReplaySideEffectFree, Resources: map[NodeID]ExecutionResources{"n-a": {OperationKeys: []string{secret}}}})
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", ReplayClass: ReplaySideEffectFree, Resources: map[WorkID]ExecutionResources{"n-a": {OperationKeys: []string{secret}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
@@ -80,14 +80,14 @@ func assertRunDetailRetryHistory(t *testing.T, r Root, b GoalBundle, q Execution
 		t.Fatal(next, err)
 	}
 	old, err := r.QueryRunDetail(ctx, b.Project, b.ID, q.RunID)
-	if err != nil || old.Run.Ordinal != 1 || old.Class != "retryable_failure" || len(old.Operations) != 0 {
+	if err != nil || old.Run.Run != q.RunID || old.Class != "retryable_failure" || len(old.Operations) != 0 {
 		t.Fatal(old, err)
 	}
 	if old.Run.Result.DecisionReason != "retry_wait" {
 		t.Fatal("lost historical retry decision", old.Run.Result)
 	}
 	current, err := r.QueryRunDetail(ctx, b.Project, b.ID, next.Request.RunID)
-	if err != nil || current.Run.Ordinal != 2 || current.ResultID != "" || current.Run.Run == old.Run.Run {
+	if err != nil || current.Run.Run != next.Request.RunID || current.ResultID != "" || current.Run.Run == old.Run.Run {
 		t.Fatal(current, err)
 	}
 }

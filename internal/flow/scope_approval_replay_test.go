@@ -9,7 +9,7 @@ import (
 
 func TestScopeApprovalReplaySkipsResourceResolution(t *testing.T) {
 	r, b := previewFixture(t)
-	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}, Resources: map[GoalID]map[NodeID]ExecutionResources{b.ID: {"a": {WritePaths: []string{t.TempDir()}}}}}
+	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}, Resources: map[GoalID]map[WorkID]ExecutionResources{b.ID: {"a": {WritePaths: []string{t.TempDir()}}}}}
 	c := scopeApprovalDraft(t, r, request, "approve")
 	want, err := r.ApproveExecutionScope(context.Background(), c)
 	if err != nil {
@@ -17,7 +17,7 @@ func TestScopeApprovalReplaySkipsResourceResolution(t *testing.T) {
 	}
 	r = reopenScopeStore(t, r)
 	calls := 0
-	resolver := func(map[GoalID]map[NodeID]ExecutionResources) (map[GoalID]map[NodeID]ExecutionResources, error) {
+	resolver := func(map[GoalID]map[WorkID]ExecutionResources) (map[GoalID]map[WorkID]ExecutionResources, error) {
 		calls++
 		return nil, errors.New("filesystem unavailable")
 	}
@@ -49,7 +49,7 @@ func TestScopeApprovalRechecksReceiptAfterResolution(t *testing.T) {
 	c := scopeApprovalDraft(t, r, ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}, "approve")
 	var want ExecutionScopeReceipt
 	calls := 0
-	resolver := func(map[GoalID]map[NodeID]ExecutionResources) (map[GoalID]map[NodeID]ExecutionResources, error) {
+	resolver := func(map[GoalID]map[WorkID]ExecutionResources) (map[GoalID]map[WorkID]ExecutionResources, error) {
 		calls++
 		// A competing delivery commits while this command is resolving resources.
 		// This must run outside both owner locks, and its receipt wins even when the

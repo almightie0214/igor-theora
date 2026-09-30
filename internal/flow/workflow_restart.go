@@ -4,90 +4,83 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"slices"
 )
 
-func loadTaskRecoverySnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
-	var bundle GoalBundle
-	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT g.definition FROM flow_goals o JOIN flow_graphs g ON g.project=o.project AND g.id=o.graph_id AND g.revision=o.graph_revision WHERE o.project=? AND o.id=?`, q.Project, q.Goal).Scan(&raw)
-	if err == nil {
-		err = json.Unmarshal(raw, &bundle)
-	}
-	g := lineageTask(bundle, q.Task).Graph
-	snapshot := DevelopmentExpansionSnapshot{Revision: g.Revision, CompletionNodes: g.CompletionNodes, Edges: g.Edges}
-	return bundle, g, snapshot, err
+func loadTaskRecoverySnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (GoalBundle, WorkflowSpecification, error) {
+	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
+	g := lineageTask(s.Bundle, q.Task).Workflow
+	return s.Bundle, g, err
 }
 
 // A fresh execution copies the authored unfinished closure at its current work
 // boundary. Accepted ancestors and their exact artifact inputs remain retained;
 // recovery does not invent a new workflow template or discard earlier proof.
-func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, digest [32]byte, noSend bool) (GoalBundle, DevelopmentExpansionPlan, error) {
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, SnapshotDigest: developmentSnapshotDigest(snapshot), TaskState: TaskActive, ReplaceReason: "task_completion_restart"}
+func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, digest [32]byte, noSend bool) (GoalBundle, DevelopmentExpansionPlan, error) {
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.WorkUnit, WorkflowRun: g.WorkflowRun, TaskState: TaskActive, ReplaceReason: "task_completion_restart"}
 	closure, err := taskCompletionClosure(ctx, tx, q, g, noSend)
 	if err != nil {
 		return b, p, err
 	}
-	p.ReplaceNodes = closure
-	ids := make(map[NodeID]NodeID)
+	p.ReplaceUnits = closure
+	ids := make(map[WorkID]WorkID)
 	// Put the next work first for the recovery receipt; all other identities
 	// derive deterministically from the original node, independently of order.
-	for _, id := range append([]NodeID{q.Node}, closure...) {
-		if ids[id] != "" || id != q.Node && restartAnalysisNode(g, id, q.RunID) {
+	for _, id := range append([]WorkID{q.WorkUnit}, closure...) {
+		if ids[id] != "" || id != q.WorkUnit && restartAnalysisNode(g, id, q.RunID) {
 			continue
 		}
-		ids[id] = NodeID(p.Identity + "/" + string(id))
+		ids[id] = WorkID(p.Identity + "/" + string(id))
 		binding, _ := developmentBinding(g, id)
-		state := NodePending
+		state := WorkPending
 		if binding.Stage == DevelopmentPublish {
-			state = NodeParked
+			state = WorkParked
 		}
-		p.AddNodes = append(p.AddNodes, DevelopmentExpansionNode{ID: ids[id], Stage: binding.Stage, Round: binding.Round, BranchID: binding.BranchID, State: state, EffectState: "settled"})
+		p.AddUnits = append(p.AddUnits, DevelopmentExpansionWork{ID: ids[id], Stage: binding.Stage, Round: binding.Round, BranchID: binding.BranchID, State: state, EffectState: "settled"})
 	}
 	next := canonicalBundle(b)
 	for i := range next.Tasks {
 		if next.Tasks[i].ID == q.Task {
-			graph := &next.Tasks[i].Graph
-			cloneRecoveryNodes(graph, g, ids)
-			graph.Revision.Revision++
-			graph.Edges = append(graph.Edges, recoveryCloneEdges(g, q.Node, ids, closure)...)
-			for j, id := range graph.CompletionNodes {
+			graph := &next.Tasks[i].Workflow
+			successorRecoveryWork(graph, g, ids)
+
+			graph.Requirements = append(graph.Requirements, successorRecoveryDependencies(g, q.WorkUnit, ids, closure)...)
+			for j, id := range graph.Required {
 				if ids[id] != "" {
-					graph.CompletionNodes[j] = ids[id]
+					graph.Required[j] = ids[id]
 				}
 			}
-			p.CompletionNodes = graph.CompletionNodes
+			p.Required = graph.Required
 		}
 	}
-	next.Graph.Revision++
 	next = canonicalBundle(next)
 	return next, p, ValidateBundle(next.Project, next)
 }
 
-func cloneRecoveryNodes(next *ExecutionGraph, prior ExecutionGraph, ids map[NodeID]NodeID) {
-	for _, original := range prior.Nodes {
+func successorRecoveryWork(next *WorkflowSpecification, prior WorkflowSpecification, ids map[WorkID]WorkID) {
+	for _, original := range prior.Units {
 		if id := ids[original.ID]; id != "" {
-			original.ID, original.Key = id, NodeKey(id)
-			next.Nodes = append(next.Nodes, original)
+			original.SourceWork = original.ID
+			original.ID, original.Key = id, WorkKey(id)
+			next.Units = append(next.Units, original)
 		}
 	}
 	if next.Development == nil {
 		return
 	}
-	for i, binding := range next.Development.Nodes {
+	for i, binding := range next.Development.Units {
 		if id := ids[binding.ID]; id != "" {
-			next.Development.Nodes[i].Retired = true
+			next.Development.Units[i].Retired = true
 			binding.ID = id
 			binding.Retired = false
-			next.Development.Nodes = append(next.Development.Nodes, binding)
+			next.Development.Units = append(next.Development.Units, binding)
 		}
 	}
 }
 
-func recoveryCloneEdges(g ExecutionGraph, source NodeID, ids map[NodeID]NodeID, retired []NodeID) []Edge {
-	var out []Edge
-	for _, edge := range g.Edges {
+func successorRecoveryDependencies(g WorkflowSpecification, source WorkID, ids map[WorkID]WorkID, retired []WorkID) []WorkDependency {
+	var out []WorkDependency
+	for _, edge := range g.Requirements {
 		if ids[edge.To] == "" {
 			continue
 		}
@@ -107,11 +100,39 @@ func recoveryCloneEdges(g ExecutionGraph, source NodeID, ids map[NodeID]NodeID, 
 	if g.Development == nil {
 		// The prior generic closure is retained as terminal history. Its leaves
 		// precede the replacement work without satisfying its success criterion.
-		for _, leaf := range g.CompletionNodes {
+		for _, leaf := range g.Required {
 			if ids[leaf] != "" {
-				out = append(out, Edge{From: leaf, To: ids[source], Kind: RequiresTerminal})
+				out = append(out, WorkDependency{From: leaf, To: ids[source], Kind: RequiresTerminal})
 			}
 		}
 	}
 	return out
+}
+
+// New fixed material belongs to new registered work. Replace only the source's
+// dependent closure; retained accepted ancestors and independent siblings keep
+// their original registrations and current executions.
+func registerMaterialSuccessors(g *WorkflowSpecification, source WorkID, identity string) (WorkID, []WorkID) {
+	prior := *g
+	closure := []WorkID{source}
+	for i := 0; i < len(closure); i++ {
+		for _, d := range prior.Requirements {
+			if d.From == closure[i] && !slices.Contains(closure, d.To) {
+				closure = append(closure, d.To)
+			}
+		}
+	}
+	ids := make(map[WorkID]WorkID, len(closure))
+	for _, id := range closure {
+		ids[id] = WorkID(identity + "/" + string(id))
+	}
+	g.Development = canonicalDevelopment(g.Development)
+	successorRecoveryWork(g, prior, ids)
+	g.Requirements = append(g.Requirements, successorRecoveryDependencies(prior, source, ids, closure)...)
+	for i, id := range g.Required {
+		if ids[id] != "" {
+			g.Required[i] = ids[id]
+		}
+	}
+	return ids[source], closure
 }

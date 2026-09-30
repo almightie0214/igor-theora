@@ -35,7 +35,7 @@ func TestScopeClaimApprovalCannotIncludeNewTask(t *testing.T) {
 	fresh := otherScopeGoal().Bundle.Tasks[0]
 	b.Graph.Revision++
 	for i := range b.Tasks {
-		b.Tasks[i].Graph.Revision.Revision++
+		b.Tasks[i].Workflow.WorkflowRun += "-replacement"
 	}
 	b.Tasks = append(b.Tasks, fresh)
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "new-task", ExpectedCurrentRevision: 1, Bundle: b}); err != nil {

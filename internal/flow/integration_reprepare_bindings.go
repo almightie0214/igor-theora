@@ -9,22 +9,22 @@ import (
 // Reprepare preserves the original immutable implementation and target inputs,
 // but never carries preparation/gate/verdict Artifacts into the new round.
 // Studio resolves latest H when executing the new Prepare against this target.
-func integrationReprepareBindings(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, a *DevelopmentExpansionApplication) error {
-	var prepare, review NodeID
+func integrationReprepareBindings(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, a *DevelopmentExpansionApplication) error {
+	var prepare, review WorkID
 	for _, producer := range []struct {
 		port string
-		node *NodeID
+		node *WorkID
 	}{{"preparation", &prepare}, {"review", &review}} {
-		if err := tx.QueryRowContext(ctx, "SELECT node_id FROM flow_runs WHERE project=? AND id=?", q.Project, q.Inputs[producer.port].ProducerRun).Scan(producer.node); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT work_unit FROM flow_execution_records WHERE project=? AND id=?", q.Project, q.Inputs[producer.port].ProducerRun).Scan(producer.node); err != nil {
 			return err
 		}
 	}
-	ids := make(map[DevelopmentStage]NodeID)
-	for _, n := range a.Plan.AddNodes {
+	ids := make(map[DevelopmentStage]WorkID)
+	for _, n := range a.Plan.AddUnits {
 		ids[n.Stage] = n.ID
 	}
-	var edges []Edge
-	for _, n := range a.Plan.AddNodes {
+	var edges []WorkDependency
+	for _, n := range a.Plan.AddUnits {
 		contract, _ := DevelopmentContract(n.Stage)
 		for _, port := range contract.Inputs {
 			edge, err := integrationReprepareInput(g, ids, prepare, review, port.Name)
@@ -42,23 +42,23 @@ func integrationReprepareBindings(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	return nil
 }
 
-func integrationReprepareInput(g ExecutionGraph, ids map[DevelopmentStage]NodeID, prepare, review NodeID, port string) (Edge, error) {
+func integrationReprepareInput(g WorkflowSpecification, ids map[DevelopmentStage]WorkID, prepare, review WorkID, port string) (WorkDependency, error) {
 	switch port {
 	case "preparation":
-		return Edge{From: ids[DevelopmentPrepare], Output: port}, nil
+		return WorkDependency{From: ids[DevelopmentPrepare], Output: port}, nil
 	case "gate":
-		return Edge{From: ids[DevelopmentGate], Output: port}, nil
+		return WorkDependency{From: ids[DevelopmentGate], Output: port}, nil
 	case "review":
-		return Edge{From: ids[DevelopmentReview], Output: port}, nil
+		return WorkDependency{From: ids[DevelopmentReview], Output: port}, nil
 	}
 	source := prepare
 	if port == "specification" {
 		source = review
 	}
-	for _, edge := range g.Edges {
+	for _, edge := range g.Requirements {
 		if edge.To == source && edge.Kind == Consumes && edge.Input == port {
 			return edge, nil
 		}
 	}
-	return Edge{}, ErrDevelopmentExpansion
+	return WorkDependency{}, ErrDevelopmentExpansion
 }

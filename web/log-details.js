@@ -63,18 +63,18 @@ export function createToolDetailLoader(overview) {
     if (epoch !== overview.generation) { cache.clear(); epoch = overview.generation; }
     const generation = overview.generation, manifest = overview.runs.get(target.Run)?.manifest;
     const owner = overview.owner;
-    if (!manifest?.NodeRun || manifest.ID !== target.Run || manifest.Goal !== owner.goal || manifest.Task !== owner.task || !target.Dispatch) throw Error('현재 실행에 연결된 Tool 기록을 확인할 수 없습니다.');
+    if (!manifest?.Execution || manifest.ID !== target.Run || manifest.Goal !== owner.goal || manifest.Task !== owner.task || !target.Dispatch) throw Error('현재 실행에 연결된 Tool 기록을 확인할 수 없습니다.');
     const key = JSON.stringify([target.Run, target.Dispatch]);
     // Each dispatch cache is refreshed when a later public receipt is observed.
     const calls = overview.byDispatch?.get(key)?.calls || [target];
     const version = calls.reduce((latest, call) => call.latestSequence > latest ? call.latestSequence : latest, BigInt(target.latestSequence ?? 0)), prior = cache.get(key);
     if (!prior || prior.version < version) {
-      const promise = owner.api('/api/run/log/query', { Project: owner.project, Goal: owner.goal, Run: manifest.NodeRun, Agent: target.Run, Dispatch: target.Dispatch, After: 0, Limit: 100 });
+      const promise = owner.api('/api/run/log/query', { Project: owner.project, Goal: owner.goal, Run: manifest.Execution, Agent: target.Run, Dispatch: target.Dispatch, After: 0, Limit: 100 });
       const entry = { version, promise }; cache.set(key, entry);
       promise.catch(() => { if (cache.get(key) === entry) cache.delete(key); });
     }
     const log = await cache.get(key).promise;
-    if (generation !== overview.generation || overview.runs.get(target.Run)?.manifest.NodeRun !== manifest.NodeRun) throw Error('실행 범위가 변경되었습니다. 현재 기록을 다시 여세요.');
+    if (generation !== overview.generation || overview.runs.get(target.Run)?.manifest.Execution !== manifest.Execution) throw Error('실행 범위가 변경되었습니다. 현재 기록을 다시 여세요.');
     return toolEvidence(log, target);
   };
 }

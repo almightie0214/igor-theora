@@ -58,7 +58,7 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		var sealErr error
 		submission, sealErr = a.store.SealImplementationSubmission(ctx, m, workspace, result, string(stage), lease)
 		if sealErr == nil {
-			_, sealErr = studio.PreserveWorkflowTree(ctx, workspace, q.WorkflowRun, q.RunID, submission.SourceHead, submission.ProspectiveTree, lease)
+			_, sealErr = studio.PreserveWorkflowTree(ctx, workspace, q.WorkflowRun, q.ContextKey, q.RunID, submission.SourceHead, submission.ProspectiveTree, lease)
 		}
 		return sealErr == nil, sealErr
 	})
@@ -222,11 +222,8 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	request, err := studioClaimRequest(q, material)
+	request, err := a.prepareReviewerWorkRequest(ctx, q, &b, material)
 	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	if err := a.bindTokenBudget(ctx, q, &b, request); err != nil {
 		return studio.RunManifest{}, err
 	}
 	var prepared PreparationArtifact
@@ -259,7 +256,18 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err = validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review); err != nil {
 		return m, fmt.Errorf("validate reviewer packet: %w", err)
 	}
-	return m, nil
+	return m, a.bindAdmittedWorkContext(ctx, q, m)
+}
+
+func (a *agentRuntime) prepareReviewerWorkRequest(ctx context.Context, q flow.ExecutionRequest, b *AgentBinding, material flow.ClaimMaterial) (studio.WorkExecutionRequest, error) {
+	request, err := studioClaimRequest(q, material)
+	if err != nil {
+		return request, err
+	}
+	if err = a.prepareWorkSelection(ctx, q, &request); err != nil {
+		return request, err
+	}
+	return request, a.bindTokenBudget(ctx, q, b, request)
 }
 
 func (a *agentRuntime) developmentReviewerCrew(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.CrewMaterial, error) {

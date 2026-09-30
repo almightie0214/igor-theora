@@ -42,11 +42,11 @@ func TestProcessApprovalAdmission(t *testing.T) {
 	} {
 		bad := c
 		change(&bad)
-		if _, err = s.Admit(ctx, bad); err == nil {
+		if _, err = admitSessionFixture(s, ctx, bad); err == nil {
 			t.Fatal("accepted bad approval binding")
 		}
 	}
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil || !reflect.DeepEqual(m.Admission.Approval, &receipt) {
 		t.Fatal("approval snapshot", err)
 	}
@@ -57,7 +57,7 @@ func TestProcessApprovalAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, s = openJournal(t, path)
-	if _, err = s.Admit(ctx, c); err == nil {
+	if _, err = admitSessionFixture(s, ctx, c); err == nil {
 		t.Fatal("revoked admission")
 	}
 	got, err := s.Manifest(ctx, c.Lane, m.ID)
@@ -79,12 +79,12 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 	} {
 		bad := c
 		change(&bad)
-		if _, err := s.Admit(ctx, bad); err == nil {
+		if _, err := admitSessionFixture(s, ctx, bad); err == nil {
 			t.Fatal("accepted invalid admission")
 		}
 	}
 	c.Budget.InputTokens = &BudgetLimit{Value: 0, Source: "policy", Principal: "operator", Reason: "probe"}
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

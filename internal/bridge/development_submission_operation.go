@@ -17,10 +17,10 @@ func (a *agentRuntime) acceptSubmissionReceipt(ctx context.Context, source flow.
 		}
 		return found, nil
 	}
-	if submission.Project != string(q.Project) || submission.Goal != string(q.Goal) || submission.Task != string(q.Task) || submission.Node != string(q.Node) {
+	if submission.Project != string(q.Project) || submission.Goal != string(q.Goal) || submission.Task != string(q.Task) || submission.WorkUnit != string(q.WorkUnit) {
 		return true, studio.ErrConflict
 	}
-	m, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
 	if err != nil {
 		return true, err
 	}
@@ -51,7 +51,7 @@ func (a *agentRuntime) reconcileSubmissionPreservation(ctx context.Context, sour
 	if err != nil || !found {
 		return err
 	}
-	m, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (a *agentRuntime) reconcileSubmissionPreservation(ctx context.Context, sour
 	if err != nil {
 		return err
 	}
-	if _, err = studio.PreserveWorkflowTree(ctx, w, q.WorkflowRun, q.RunID, submission.SourceHead, submission.ProspectiveTree, a.operationRecoveryLease(source, b, w.Origin)); err != nil {
+	if _, err = studio.PreserveWorkflowTree(ctx, w, q.WorkflowRun, q.ContextKey, q.RunID, submission.SourceHead, submission.ProspectiveTree, a.operationRecoveryLease(source, b, w.Origin)); err != nil {
 		return err
 	}
 	_, err = a.acceptSubmissionReceipt(ctx, source)

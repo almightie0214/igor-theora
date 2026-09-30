@@ -8,54 +8,56 @@ import (
 
 func readinessRetryBundle() GoalBundle {
 	b := integrationBundle("p", "repo/main", 0)
-	g := &b.Tasks[0].Graph
+	g := &b.Tasks[0].Workflow
+	g.Units[0].Outputs = append(g.Units[0].Outputs, developmentPort("workspace", "workspace_receipt"))
+	g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: DevelopmentImplement, ExecutorKey: "sibling-implementer", Policy: *g.Units[0].Policy})
 	for i := range g.Development.Executors {
 		if g.Development.Executors[i].Stage == DevelopmentPublish {
 			g.Development.Executors[i].Policy.MaxRetries = 1
 			g.Development.Executors[i].Policy.RetryDelay = time.Second
 		}
 	}
-	for i := range g.Nodes {
-		if g.Nodes[i].ID == NodeID(DevelopmentPublish) {
-			g.Nodes[i] = developmentNodeFor(*g, DevelopmentExpansionNode{ID: g.Nodes[i].ID, Stage: DevelopmentPublish})
+	for i := range g.Units {
+		if g.Units[i].ID == WorkID(DevelopmentPublish) {
+			g.Units[i] = developmentNodeFor(*g, DevelopmentExpansionWork{ID: g.Units[i].ID, Stage: DevelopmentPublish})
 		}
 	}
-	for _, original := range append([]DevelopmentNodeBinding{}, g.Development.Nodes...) {
-		original.ID = NodeID("z-" + string(original.ID))
+	for _, original := range append([]DevelopmentWorkBinding{}, g.Development.Units...) {
+		original.ID = WorkID("z-" + string(original.ID))
 		original.BranchID = "sibling"
-		g.Development.Nodes = append(g.Development.Nodes, original)
-		g.Nodes = append(g.Nodes, developmentNodeFor(*g, DevelopmentExpansionNode{ID: original.ID, Stage: original.Stage}))
+		g.Development.Units = append(g.Development.Units, original)
+		g.Units = append(g.Units, developmentNodeFor(*g, DevelopmentExpansionWork{ID: original.ID, Stage: original.Stage}))
 	}
-	for _, edge := range append([]Edge{}, g.Edges...) {
-		edge.To = NodeID("z-" + string(edge.To))
+	for _, edge := range append([]WorkDependency{}, g.Requirements...) {
+		edge.To = WorkID("z-" + string(edge.To))
 		if edge.From != "seed" {
-			edge.From = NodeID("z-" + string(edge.From))
+			edge.From = WorkID("z-" + string(edge.From))
 		}
-		g.Edges = append(g.Edges, edge)
+		g.Requirements = append(g.Requirements, edge)
 	}
-	fix := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "z-fix", Stage: DevelopmentFix})
-	finalizer := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "z-finalize", Stage: DevelopmentFinalize})
-	g.Nodes = append(g.Nodes, fix, finalizer)
-	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: fix.ID, Stage: DevelopmentFix, BranchID: "sibling", Round: 1})
-	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: finalizer.ID, Stage: DevelopmentFinalize, BranchID: "sibling", Round: 1})
+	fix := developmentNodeFor(*g, DevelopmentExpansionWork{ID: "z-implement", Stage: DevelopmentImplement})
+	finalizer := developmentNodeFor(*g, DevelopmentExpansionWork{ID: "z-finalize", Stage: DevelopmentFinalize})
+	g.Units = append(g.Units, fix, finalizer)
+	g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: fix.ID, Stage: DevelopmentImplement, BranchID: "sibling", Round: 1})
+	g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: finalizer.ID, Stage: DevelopmentFinalize, BranchID: "sibling", Round: 1})
 	for _, port := range fix.Inputs {
-		g.Edges = append(g.Edges, Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: port.Name, Output: port.Name})
+		g.Requirements = append(g.Requirements, WorkDependency{From: "seed", To: fix.ID, Kind: Consumes, Input: port.Name, Output: port.Name})
 	}
-	for i := range g.Edges {
-		if g.Edges[i].To == "z-prepare_integration" && g.Edges[i].Input == "implementation" {
-			g.Edges[i].From = finalizer.ID
+	for i := range g.Requirements {
+		if g.Requirements[i].To == "z-prepare_integration" && g.Requirements[i].Input == "implementation" {
+			g.Requirements[i].From = finalizer.ID
 		}
 	}
-	g.Edges = append(g.Edges,
-		Edge{From: fix.ID, To: finalizer.ID, Kind: Consumes, Input: "submission", Output: "submission"},
-		Edge{From: fix.ID, To: finalizer.ID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
-		Edge{From: finalizer.ID, To: "z-prepare_integration", Kind: OnOutcome, Outcome: string(DevelopmentFinalized)},
+	g.Requirements = append(g.Requirements,
+		WorkDependency{From: fix.ID, To: finalizer.ID, Kind: Consumes, Input: "submission", Output: "submission"},
+		WorkDependency{From: fix.ID, To: finalizer.ID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		WorkDependency{From: finalizer.ID, To: "z-prepare_integration", Kind: OnOutcome, Outcome: string(DevelopmentFinalized)},
 	)
-	g.CompletionNodes = append(g.CompletionNodes, "z-publish_integration")
+	g.Required = append(g.Required, "z-publish_integration")
 	return b
 }
 
-func TestIntegrationReadinessRetrySurvivesSiblingRevision(t *testing.T) {
+func TestIntegrationReadinessRetrySurvivesSiblingProgress(t *testing.T) {
 	for _, effect := range []string{"settled", "unknown"} {
 		t.Run(effect, func(t *testing.T) {
 			ctx := context.Background()
@@ -63,13 +65,13 @@ func TestIntegrationReadinessRetrySurvivesSiblingRevision(t *testing.T) {
 			now := time.Now()
 			r.store.runtime.policy.Now = func() time.Time { return now }
 			r, ready := integrationReadinessBundleFixture(t, r, readinessRetryBundle(), reviewFixtureBinding())
-			q := readinessRetryClaim(t, r, "publish-first", NodeID(DevelopmentPublish))
+			q := readinessRetryClaim(t, r, "publish-first", WorkID(DevelopmentPublish))
 			failed := SettleCommand{Project: q.Project, CommandID: "safe-failure", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "safe-failure", Class: "retryable_failure", EffectState: effect, ReplayClass: ReplaySideEffectFree}
 			if _, err := r.Settle(ctx, failed); err != nil {
 				t.Fatal(err)
 			}
-			sibling := readinessRetryClaim(t, r, "sibling", "z-fix")
-			result := developmentStageResult(sibling, DevelopmentFix, DevelopmentSubmitted, "sibling-result")
+			sibling := readinessRetryClaim(t, r, "sibling", "z-implement")
+			result := developmentStageResult(sibling, DevelopmentImplement, DevelopmentSubmitted, "sibling-result")
 			if _, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result)); err != nil {
 				t.Fatal(err)
 			}
@@ -87,9 +89,9 @@ func TestIntegrationReadinessRetrySurvivesSiblingRevision(t *testing.T) {
 				}
 				return
 			}
-			retry := readinessRetryClaim(t, r, "publish-retry", ready.Node)
-			if retry.RunID == q.RunID || retry.ExecutionGraph.Revision <= q.ExecutionGraph.Revision {
-				t.Fatal("retry did not cross sibling revision", retry)
+			retry := readinessRetryClaim(t, r, "publish-retry", ready.WorkUnit)
+			if retry.RunID == q.RunID || retry.WorkUnit != q.WorkUnit || retry.WorkflowRun != q.WorkflowRun {
+				t.Fatal("retry lost immutable workflow/work or reused technical execution", retry)
 			}
 			admission, err := r.AdmitIntegration(ctx, AdmitIntegrationCommand{CommandID: "retry-intent", Request: retry, Candidate: ready.Candidate})
 			if err != nil || !admission.MutationAllowed {
@@ -99,14 +101,14 @@ func TestIntegrationReadinessRetrySurvivesSiblingRevision(t *testing.T) {
 	}
 }
 
-func readinessRetryClaim(t *testing.T, r Root, id string, node NodeID) ExecutionRequest {
+func readinessRetryClaim(t *testing.T, r Root, id string, node WorkID) ExecutionRequest {
 	t.Helper()
 	claim, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: id, ReplayClass: ReplaySideEffectFree})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	if claim.Request.Node != node {
-		t.Fatal("unexpected claim", claim.Request.Node, node)
+	if claim.Request.WorkUnit != node {
+		t.Fatal("unexpected claim", claim.Request.WorkUnit, node)
 	}
 	return *claim.Request
 }
@@ -114,12 +116,12 @@ func readinessRetryClaim(t *testing.T, r Root, id string, node NodeID) Execution
 func assertReadinessRetryProjection(t *testing.T, r Root, effect string) {
 	t.Helper()
 	var state string
-	err := r.store.db.QueryRow(`SELECT n.state FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE t.project='p' AND t.id='task-id' AND n.id=?`, DevelopmentPublish).Scan(&state)
+	err := r.store.db.QueryRow(`SELECT n.state FROM flow_work_progress n JOIN flow_tasks t ON t.project=n.project AND t.workflow_id=n.workflow_id WHERE t.project='p' AND t.id='task-id' AND n.id=?`, DevelopmentPublish).Scan(&state)
 	want := "pending"
 	if effect == "unknown" {
 		want = "parked"
 	}
 	if err != nil || state != want {
-		t.Fatalf("Publish after sibling revision: state=%s want=%s err=%v", state, want, err)
+		t.Fatalf("Publish after sibling progress: state=%s want=%s err=%v", state, want, err)
 	}
 }

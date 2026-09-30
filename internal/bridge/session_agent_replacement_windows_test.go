@@ -58,7 +58,7 @@ func assertReplacementRecoverySource(t *testing.T, f *sessionFixture, authors []
 	if first.Admission.Budget.PreviousRun == authors[1].ID {
 		first = authors[1]
 	}
-	q := first.Admission.Origin.NodeRun
+	q := first.Admission.Origin.WorkExecution
 	evidence, ready, err := f.server.development.currentSessionRecovery(t.Context(), "project", flow.ExecutionTargetRun{Run: q.RunID, WorkflowRun: q.WorkflowRun})
 	if err != nil || !ready || evidence.Session != first.Admission.Session {
 		t.Fatal("removed Agent invalidated portable Start source", evidence, ready, err)
@@ -104,7 +104,7 @@ func assertReplacementSession(t *testing.T, authors []studio.RunManifest, review
 	if before.Agent.ID == after.Agent.ID || after.Agent.ID != "replacement-implementer" || after.ConfigRevision <= before.ConfigRevision {
 		t.Fatal("replacement used stale Crew", before.Agent.ID, after.Agent.ID)
 	}
-	if first.Admission.Session != next.Admission.Session || first.Admission.Origin.NodeRun.WorkflowRun != next.Admission.Origin.NodeRun.WorkflowRun || next.Admission.Budget.PreviousRun != first.ID {
+	if first.Admission.Session != next.Admission.Session || first.Admission.Origin.WorkExecution.WorkflowRun != next.Admission.Origin.WorkExecution.WorkflowRun || next.Admission.Budget.PreviousRun != first.ID {
 		t.Fatal("worker replacement abandoned Session/workflow/budget")
 	}
 	if first.Admission.Execution.Workspace != next.Admission.Execution.Workspace || first.Admission.Lane.Agent == next.Admission.Lane.Agent {

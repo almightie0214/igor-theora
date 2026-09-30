@@ -163,7 +163,7 @@ func TestDevelopmentRepairRoundFollowsWorkflowDefinition(t *testing.T) {
 func assertDevelopmentRoundFollowsDefinition(t *testing.T, source DevelopmentStage, expected DevelopmentOutcome) {
 	t.Helper()
 	entry, err := developmentOutcomeTo(source, DevelopmentFix)
-	nodes, edges, roundErr := developmentRound("repair", DevelopmentExpansionNode{ID: "source", Stage: source, Round: 1, BranchID: "branch"}, DevelopmentFix)
+	nodes, edges, roundErr := developmentRound("repair", DevelopmentExpansionWork{ID: "source", Stage: source, Round: 1, BranchID: "branch"}, DevelopmentFix)
 	if err != nil || roundErr != nil || entry != expected || len(nodes) == 0 || len(edges) != len(nodes)-1 {
 		t.Fatalf("%s entry: outcome=%s nodes=%+v edges=%+v errors=%v/%v", source, entry, nodes, edges, err, roundErr)
 	}
@@ -232,7 +232,7 @@ func TestDevelopmentWorkflowSettlementReplayDoesNotConsumeAnotherRound(t *testin
 		t.Fatalf("replay replanned workflow: %+v %v", replay, err)
 	}
 	bundle, err := r.QueryBundle(t.Context(), command.Project, "goal-id", 0)
-	if err != nil || bundle.Tasks[0].Graph.Revision.Revision != first.Expansion.NextRevision {
-		t.Fatalf("replay consumed another revision: %+v %v", bundle.Tasks[0].Graph.Revision, err)
+	if err != nil || bundle.Tasks[0].Workflow.WorkflowRun != first.Expansion.WorkflowRun {
+		t.Fatalf("replay changed workflow identity: %+v %v", bundle.Tasks[0].Workflow.WorkflowRun, err)
 	}
 }

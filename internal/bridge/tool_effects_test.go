@@ -35,7 +35,7 @@ func TestToolQuarantinePort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence := observed.Nodes[q.Node]
+	evidence := observed.Units[q.WorkUnit]
 	if evidence.RunState != "suspended" || evidence.SlotState != "quarantined" {
 		t.Fatalf("not quarantined: %+v", evidence)
 	}

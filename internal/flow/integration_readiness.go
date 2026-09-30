@@ -15,9 +15,9 @@ type ReadyIntegrationCommand struct {
 	Project                ProjectKey
 	Goal                   GoalID
 	Task                   TaskID
-	Node                   NodeID
+	WorkUnit               WorkID
 	CommandID, Reservation string
-	ExpectedRevision       GraphRevision
+	ExpectedWorkflowRun    string
 	Candidate              IntegrationCandidateEvidence
 }
 
@@ -52,7 +52,7 @@ func persistReviewReadiness(ctx context.Context, tx *sql.Tx, c ReadyIntegrationC
 		return out, err
 	}
 	out = IntegrationReadinessReceipt{Command: c, Inputs: q.Inputs}
-	if _, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state='pending',reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", integrationReadyReason(), c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, c.Node); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE flow_work_progress SET state='pending',reason=? WHERE project=? AND workflow_id=?  AND id=?", integrationReadyReason(), c.Project, c.ExpectedWorkflowRun, c.WorkUnit); err != nil {
 		return out, err
 	}
 	return out, persistCommand(ctx, tx, c.Project, c.CommandID, c.Reservation, "", commandDigest("integration_readiness", c), out)
@@ -63,49 +63,49 @@ func integrationReadyReason() []byte {
 }
 
 func integrationReadinessRequest(ctx context.Context, tx *sql.Tx, c ReadyIntegrationCommand) (ExecutionRequest, Task, error) {
-	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, Node: c.Node}
+	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkUnit: c.WorkUnit}
 	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: c.Goal})
 	if err != nil {
 		return q, Task{}, err
 	}
 	task := lineageTask(s.Bundle, c.Task)
-	if err := validateIntegrationReadinessLeaf(task.Graph, s.Nodes[c.Node], c); err != nil {
+	if err := validateIntegrationReadinessLeaf(task.Workflow, s.Units[c.WorkUnit], c); err != nil {
 		return q, task, err
 	}
-	entry, allowed, err := integrationClaimEntry(ctx, tx, task, c.Project, c.Node)
+	entry, allowed, err := integrationClaimEntry(ctx, tx, task, c.Project, c.WorkUnit)
 	if err != nil {
 		return q, task, err
 	}
 	if !allowed || entry == nil || entry.Identity != c.Reservation {
 		return q, task, ErrInvalidResult
 	}
-	var node Node
-	for _, v := range task.Graph.Nodes {
-		if v.ID == c.Node {
+	var node WorkUnit
+	for _, v := range task.Workflow.Units {
+		if v.ID == c.WorkUnit {
 			node = v
 		}
 	}
-	d, err := incomingDecision(task.Graph, node, s.Nodes, c.Project)
+	d, err := incomingDecision(task.Workflow, node, s.Units, c.Project)
 	if err != nil {
 		return q, task, err
 	}
 	if len(d.Reasons) != 0 {
 		return q, task, ErrInvalidResult
 	}
-	q.TaskGraph, q.ExecutionGraph, q.ExecutorKey = s.Bundle.Graph, task.Graph.Revision, node.ExecutorKey
+	q.TaskGraph, q.WorkflowRun, q.ExecutorKey = s.Bundle.Graph, task.Workflow.WorkflowRun, node.ExecutorKey
 	q.Inputs, q.Integration = d.Inputs, entry
 	return q, task, nil
 }
 
-func validateIntegrationReadinessLeaf(g ExecutionGraph, n NodeSnapshot, c ReadyIntegrationCommand) error {
-	binding, ok := developmentBinding(g, c.Node)
-	if !ok || binding.Retired || binding.Stage != DevelopmentPublish || !slices.Contains(g.CompletionNodes, c.Node) {
+func validateIntegrationReadinessLeaf(g WorkflowSpecification, n WorkSnapshot, c ReadyIntegrationCommand) error {
+	binding, ok := developmentBinding(g, c.WorkUnit)
+	if !ok || binding.Retired || binding.Stage != DevelopmentPublish || !slices.Contains(g.Required, c.WorkUnit) {
 		return ErrInvalidResult
 	}
-	if g.Revision != c.ExpectedRevision {
+	if g.WorkflowRun != c.ExpectedWorkflowRun {
 		return ErrRevisionConflict
 	}
-	if n.State != NodeParked || n.HasHistory {
+	if n.State != WorkParked || n.HasHistory {
 		return ErrStaleRun
 	}
 	return nil
@@ -130,7 +130,7 @@ func validateIntegrationReadiness(ctx context.Context, tx *sql.Tx, c AdmitIntegr
 			continue
 		}
 		r := receipt.Command
-		if r.Task == q.Task && r.Node == q.Node && r.Goal == q.Goal && r.Candidate == c.Candidate && reflect.DeepEqual(receipt.Inputs, q.Inputs) {
+		if r.Task == q.Task && r.WorkUnit == q.WorkUnit && r.Goal == q.Goal && r.Candidate == c.Candidate && reflect.DeepEqual(receipt.Inputs, q.Inputs) {
 			return nil
 		}
 	}

@@ -54,7 +54,7 @@ func validateIntegrationRefIntent(c ReconcileIntegrationCommand) error {
 	if i.Identity == "" || i.Reservation == "" || i.IntegrationGitTargetKey == "" || i.IntegrationGitTargetKey != c.IntegrationGitTarget.RepositoryRefKey || i.IntegrationBranchRef != c.IntegrationGitTarget.BranchRef {
 		return errors.New("durable integration intent and pinned target binding required")
 	}
-	for _, value := range []string{o.Project, o.Goal, o.Task, o.Node, o.RunID, o.ClaimToken} {
+	for _, value := range []string{o.Project, o.Goal, o.Task, o.WorkUnit, o.RunID, o.ClaimToken} {
 		if value == "" {
 			return errors.New("original Publish Run identity required")
 		}

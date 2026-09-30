@@ -8,7 +8,7 @@ import (
 )
 
 // TaskIntentDigest binds initial execution delegation to the user's work,
-// independently of routine development graph expansions and NodeRun attempts.
+// independently of routine development graph expansions and execution attempts.
 // It reads current owner content and grants no execution or process authority.
 func (r Root) TaskIntentDigest(ctx context.Context, project ProjectKey, goal GoalID, task TaskID) ([32]byte, error) {
 	b, err := r.QueryBundle(ctx, project, goal, 0)

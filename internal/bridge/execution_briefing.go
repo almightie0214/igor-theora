@@ -87,7 +87,6 @@ type ExecutionBriefing struct {
 	Round            uint32
 	AttemptReference string
 	AttemptState     string
-	NodeRetry        int
 	State            flow.TaskState
 	Work             BriefingWork
 	Progress         BriefingProgress
@@ -177,15 +176,15 @@ func briefingRunHistory(runs []flow.RunHistory, task flow.TaskID, run string) *f
 }
 
 func addFlowRunBriefing(brief *ExecutionBriefing, task flow.Task, history flow.RunHistory) {
-	brief.Round, brief.AttemptReference, brief.AttemptState, brief.NodeRetry = history.Round, history.AttemptReference, history.AttemptState, history.Ordinal
+	brief.Round, brief.AttemptReference, brief.AttemptState = history.Round, history.AttemptReference, history.AttemptState
 	brief.Work.Stage = history.Stage
-	for _, node := range task.Graph.Nodes {
-		if node.ID == history.Node {
+	for _, node := range task.Workflow.Units {
+		if node.ID == history.WorkUnit {
 			brief.Work.Completion = boundedSlice(node.Outcomes, 16)
 		}
 	}
 	if len(brief.Work.Completion) == 0 {
-		for _, id := range task.Graph.CompletionNodes[:min(len(task.Graph.CompletionNodes), 16)] {
+		for _, id := range task.Workflow.Required[:min(len(task.Workflow.Required), 16)] {
 			brief.Work.Completion = append(brief.Work.Completion, string(id))
 		}
 	}
@@ -210,7 +209,7 @@ func addStudioRunBriefing(brief *ExecutionBriefing, part ProjectionPart[studio.E
 	}
 	for i := range part.Data.Runs {
 		run := &part.Data.Runs[i]
-		if run.NodeRun != brief.Run || run.Goal != goal || run.Task != string(brief.Task) {
+		if run.Execution != brief.Run || run.Goal != goal || run.Task != string(brief.Task) {
 			continue
 		}
 		brief.AgentRun, brief.Workspace, brief.Budget = run.ID, &run.Workspace, run.Budget

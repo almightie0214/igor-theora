@@ -31,7 +31,7 @@ func PublishAdmittedIntegration(ctx context.Context, admission *flow.Integration
 	binding := candidate.Binding
 	a := studio.PublishIntegrationAdmission{
 		MutationAllowed: true, Intent: i.Identity, Reservation: i.Reservation, IntegrationGitTargetKey: candidate.IntegrationGitTargetKey,
-		Origin:    studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
+		Origin:    studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
 		Candidate: studio.CandidateReference{Object: binding.Candidate.Object, Digest: binding.Candidate.Digest},
 		Head:      binding.Head, Commit: binding.Commit, Tree: binding.Tree,
 		ImplementationCommit: candidate.ImplementationCommit, PrepareRun: candidate.PrepareRun,

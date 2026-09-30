@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -28,14 +29,14 @@ type ExecutionResources struct {
 	OperationKeys []string `json:",omitempty"`
 }
 
-func normalizeExecutionResources(in map[NodeID]ExecutionResources) (map[NodeID]ExecutionResources, error) {
+func normalizeExecutionResources(in map[WorkID]ExecutionResources) (map[WorkID]ExecutionResources, error) {
 	if in == nil {
 		return nil, nil
 	}
-	out := make(map[NodeID]ExecutionResources, len(in))
+	out := make(map[WorkID]ExecutionResources, len(in))
 	for node, scope := range in {
 		if blank(node) || !utf8.ValidString(string(node)) {
-			return nil, invalid(InvalidScope, "resources", "invalid Node identity")
+			return nil, invalid(InvalidScope, "resources", "invalid WorkUnit identity")
 		}
 		normalized, err := normalizeResourceScope(scope)
 		if err != nil {
@@ -199,16 +200,32 @@ func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResourc
 		}
 		held = append(held, scope)
 	}
-	return held, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	sources, err := loadPreservedSourceResources(ctx, tx)
+	return append(held, sources...), err
 }
 
-func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bundle GoalBundle, ready []NodeDecision, scopes map[NodeID]ExecutionResources, held []ExecutionResources) (NodeDecision, *ExecutionHandoff, bool, error) {
+func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bundle GoalBundle, ready []WorkDecision, scopes map[WorkID]ExecutionResources, held []ExecutionResources) (WorkDecision, *ExecutionHandoff, bool, error) {
 	for _, node := range ready {
-		scope, ok := scopes[node.Node]
-		if scopes != nil && !ok {
-			return NodeDecision{}, nil, false, invalid(InvalidScope, "resources", "missing ready Node scope")
+		workflow := lineageTask(bundle, node.Task).Workflow
+		unit := lineageNode(workflow, node.WorkUnit)
+		sourceHeld, err := preservedSourceWorkHeld(ctx, tx, project, workflow.WorkflowRun, unit.ContextKey)
+		if err != nil {
+			return WorkDecision{}, nil, false, err
 		}
-		binding, bound := developmentBinding(lineageTask(bundle, node.Task).Graph, node.Node)
+		if sourceHeld {
+			continue
+		}
+		scope, ok := scopes[node.WorkUnit]
+		if scopes != nil && !ok {
+			return WorkDecision{}, nil, false, invalid(InvalidScope, "resources", "missing ready WorkUnit scope")
+		}
+		binding, bound := developmentBinding(lineageTask(bundle, node.Task).Workflow, node.WorkUnit)
 		stage := DevelopmentStage("")
 		if bound && !binding.Retired {
 			stage = binding.Stage
@@ -218,9 +235,9 @@ func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bu
 		var found bool
 		if stage == DevelopmentFinalize {
 			var err error
-			handoff, handoffScope, found, err = loadDevelopmentHandoff(ctx, tx, project, node.Task, node.Node)
+			handoff, handoffScope, found, err = loadDevelopmentHandoff(ctx, tx, project, node.Task, node.WorkUnit)
 			if err != nil {
-				return NodeDecision{}, nil, false, err
+				return WorkDecision{}, nil, false, err
 			}
 		}
 		if stage == DevelopmentFinalize && !found {
@@ -234,18 +251,12 @@ func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bu
 		if found {
 			candidateHeld = removeResourceHold(held, handoffScope)
 		}
-		blocked := false
-		for _, existing := range candidateHeld {
-			if resourceScopesConflict(scope, existing) {
-				blocked = true
-				break
-			}
-		}
+		blocked := slices.ContainsFunc(candidateHeld, func(existing ExecutionResources) bool { return resourceScopesConflict(scope, existing) })
 		if !blocked {
 			return node, handoff, true, nil
 		}
 	}
-	return NodeDecision{}, nil, false, nil
+	return WorkDecision{}, nil, false, nil
 }
 
 func removeResourceHold(held []ExecutionResources, wanted ExecutionResources) []ExecutionResources {
@@ -300,6 +311,12 @@ func (r Root) ValidateExecutionResources(ctx context.Context, q ExecutionRequest
 	}
 	if err = authenticateMaterialClaim(ctx, tx, q); err != nil {
 		return err
+	}
+	if blocked, err := preservedSourceResourceBlocked(ctx, tx, scope); err != nil || blocked {
+		if err != nil {
+			return err
+		}
+		return ErrExecutionHeld
 	}
 	return validateResourceCoverage(q.Resources, scope)
 }

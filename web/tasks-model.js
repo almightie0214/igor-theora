@@ -14,7 +14,7 @@ export function parseDraft(raw, project) {
   const ids = new Set(), keys = new Set();
   for (const task of b.Tasks) {
     if (!task || !text(task.ID) || !text(task.Key) || !text(task.Objective) || ids.has(task.ID) || keys.has(task.Key)) throw new Error('Task ID/Key는 고유해야 하며 Objective가 필요합니다.');
-    if (!graph(task.Graph?.Revision) || !Array.isArray(task.Graph.Nodes) || !task.Graph.Nodes.length || !Array.isArray(task.Graph.CompletionNodes) || !task.Graph.CompletionNodes.length) throw new Error('Task execution Graph와 completion nodes가 필요합니다.');
+    if (!Array.isArray(task.Workflow?.Units) || !task.Workflow.Units.length || !Array.isArray(task.Workflow.Required) || !task.Workflow.Required.length) throw new Error('Task 업무와 필수 결과가 필요합니다.');
     ids.add(task.ID); keys.add(task.Key);
   }
   for (const edge of b.Edges || []) {

@@ -4,7 +4,7 @@ import "testing"
 
 func TestTaskCompletionUnadmittedFreshWorkRetainsAccountingAncestors(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t)
-	original := c.SourceNode
+	original := c.SourceWork
 	for attempt := range 2 {
 		receipt, err := r.RecoverTaskCompletion(t.Context(), c)
 		if err != nil {
@@ -25,8 +25,8 @@ func TestTaskCompletionUnadmittedFreshWorkRetainsAccountingAncestors(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.ExpectedRevision = receipt.Revision
-		c.SourceNode, c.SourceRun = claim.Request.Node, claim.Request.RunID
+		c.ExpectedWorkflowRun = receipt.WorkflowRun
+		c.SourceWork, c.SourceRun = claim.Request.WorkUnit, claim.Request.RunID
 		c.CommandID += "-next"
 		for _, run := range lineage.Runs {
 			if run.Run == c.SourceRun {
@@ -34,7 +34,7 @@ func TestTaskCompletionUnadmittedFreshWorkRetainsAccountingAncestors(t *testing.
 			}
 		}
 		binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
-		if err != nil || len(binding.Sources) != attempt+2 || binding.Sources[0].Node != string(original) {
+		if err != nil || len(binding.Sources) != attempt+2 || binding.Sources[0].WorkUnit != string(original) {
 			t.Fatal("missing flat ancestry", binding, err)
 		}
 		c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, Sources: binding.Sources}

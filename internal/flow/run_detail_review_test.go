@@ -17,7 +17,7 @@ func TestRunDetailReviewRoundAndFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := r.QueryRunDetail(ctx, b.Project, b.ID, result.RunID)
-	if err != nil || got.Stage != DevelopmentReview || got.Round != 1 || got.Run.Ordinal != 1 {
+	if err != nil || got.Stage != DevelopmentReview || got.Round != 1 || got.Run.Run == "" {
 		t.Fatal(got, err)
 	}
 	found := false

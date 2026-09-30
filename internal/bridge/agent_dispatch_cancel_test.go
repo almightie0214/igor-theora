@@ -126,8 +126,8 @@ func claimDispatchCancellationTask(t *testing.T, root flow.Root, command string)
 func dispatchCancellationBundle() flow.GoalBundle {
 	policy := &flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
 	task := func(id string) flow.Task {
-		node := flow.Node{ID: flow.NodeID("node-" + id), Key: flow.NodeKey("node-" + id), ExecutorKey: "test", Outcomes: []string{"done"}, Policy: policy}
-		return flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(id), Objective: id, Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID("graph-" + id), Revision: 1}, Nodes: []flow.Node{node}, CompletionNodes: []flow.NodeID{node.ID}}}
+		node := flow.WorkUnit{ID: flow.WorkID("node-" + id), Key: flow.WorkKey("node-" + id), ExecutorKey: "test", SessionPurpose: id, ContextKey: id, Outcomes: []string{"done"}, Policy: policy}
+		return flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(id), Objective: id, Workflow: flow.WorkflowSpecification{Units: []flow.WorkUnit{node}, Required: []flow.WorkID{node.ID}}}
 	}
 	return flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "cancel one Task", Graph: flow.GraphRevision{ID: "tasks", Revision: 1}, Tasks: []flow.Task{task("a"), task("b")}}
 }

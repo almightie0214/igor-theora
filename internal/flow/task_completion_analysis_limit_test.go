@@ -11,8 +11,8 @@ import (
 func cappedInvestigationFixture(t *testing.T, action string) (Root, InvestigationCommand, InvestigationSource) {
 	t.Helper()
 	b := prerequisiteBundle()
-	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
-	b.Tasks[0].Graph.Development.ConflictAnalysis.MaxAnalyses = 1
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
+	b.Tasks[0].Workflow.Development.ConflictAnalysis.MaxAnalyses = 1
 	r, stop := prerequisiteBlockedBundle(t, b)
 	stop.Prerequisite, stop.Stop.MissingPrerequisite = nil, nil
 	stop.Reason = "work_blocked"
@@ -35,7 +35,7 @@ func cappedInvestigationFixture(t *testing.T, action string) (Root, Investigatio
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := InvestigationPlan{Source: stop.RunID, ResultDigest: items[0].Source.ResultDigest, ExpectedRevision: a.Revision, Guidance: "use the original specification", ResumeCondition: InvestigationResumeCondition{Input: "specification", Digest: material.Inputs["specification"].Digest}, Evidence: []string{claim.Request.Inputs["specification"].ID}}
+	p := InvestigationPlan{Source: stop.RunID, ResultDigest: items[0].Source.ResultDigest, ExpectedWorkflowRun: a.WorkflowRun, Guidance: "use the original specification", ResumeCondition: InvestigationResumeCondition{Input: "specification", Digest: material.Inputs["specification"].Digest}, Evidence: []string{claim.Request.Inputs["specification"].ID}}
 	wireAction := action
 	if action == "revise_plan" {
 		wireAction = "continue_work"
@@ -65,12 +65,15 @@ func completionCommandForInvestigation(t *testing.T, r Root, source Investigatio
 	caller := ownerWakeCaller(ExecutionRequest{Project: source.Project})
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: source.Project, Goal: source.Goal, Task: source.Task}, StartExact)
 	start := startFromPreview(t, r, caller, preview, "capped-completion-start")
+	if len(start.Paths) != 1 {
+		t.Fatal("Start did not preserve a selected Task completion path", start)
+	}
 	p := start.Paths[0]
 	lineage, err := r.QueryTaskCompletionLineage(t.Context(), source.Project, source.Goal, source.Task)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := TaskCompletionRecoveryCommand{Project: source.Project, Goal: source.Goal, Task: source.Task, SourceNode: source.Node, SourceRun: source.Run, ResultDigest: source.ResultDigest, CommandID: "capped-completion-recover", PathReference: p.Reference, ExpectedRevision: lineage.Graph, IntentDigest: p.IntentDigest, ScopeRevision: start.ScopeRevision, HoldGeneration: p.HoldGeneration, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true}}
+	c := TaskCompletionRecoveryCommand{Project: source.Project, Goal: source.Goal, Task: source.Task, SourceWork: source.WorkUnit, SourceRun: source.Run, ResultDigest: source.ResultDigest, CommandID: "capped-completion-recover", PathReference: p.Reference, ExpectedWorkflowRun: lineage.WorkflowRun, IntentDigest: p.IntentDigest, ScopeRevision: start.ScopeRevision, HoldGeneration: p.HoldGeneration, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true}}
 	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -103,11 +106,11 @@ func TestTaskCompletionAnalysisLimitPreservesAcceptedEvidence(t *testing.T) {
 				t.Fatal("accepted analysis changed", err)
 			}
 			items, err := r.QueryInvestigations(t.Context(), source.Project)
-			if err != nil || len(items) != 1 || !items[0].AnalysisLimitReached || items[0].State != NodeSucceeded {
+			if err != nil || len(items) != 1 || !items[0].AnalysisLimitReached || items[0].State != WorkSucceeded {
 				t.Fatal(items, err)
 			}
 			claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "capped-fresh-claim"})
-			if err != nil || claim.Request == nil || claim.Request.Node != out.Node {
+			if err != nil || claim.Request == nil || claim.Request.WorkUnit != out.WorkUnit {
 				t.Fatal("accepted prerequisite not preserved", claim, err)
 			}
 		})
@@ -144,7 +147,7 @@ func TestTaskCompletionAnalysisLimitWithoutNewAnalysis(t *testing.T) {
 			t.Fatal(err)
 		}
 		next, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "no-analysis-fresh"})
-		if err != nil || next.Request == nil || next.Request.Node != out.Node {
+		if err != nil || next.Request == nil || next.Request.WorkUnit != out.WorkUnit {
 			t.Fatal(next, err)
 		}
 		return
@@ -161,11 +164,11 @@ func TestTaskCompletionCappedAnalysisContinuationPreservesAcceptedEvidence(t *te
 		t.Fatal(out, err)
 	}
 	items, err := r.QueryInvestigations(t.Context(), c.Project)
-	if err != nil || len(items) != 1 || !items[0].AnalysisLimitReached || items[0].State != NodeSucceeded {
+	if err != nil || len(items) != 1 || !items[0].AnalysisLimitReached || items[0].State != WorkSucceeded {
 		t.Fatal("accepted analysis or cap changed", items, err)
 	}
 	next, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "capped-continuation"})
-	if err != nil || next.Request == nil || next.Request.Node != c.SourceNode || next.Request.ContinuationRun != c.SourceRun {
+	if err != nil || next.Request == nil || next.Request.WorkUnit != c.SourceWork || next.Request.ContinuationRun != c.SourceRun {
 		t.Fatal("verified work did not continue", next, err)
 	}
 }

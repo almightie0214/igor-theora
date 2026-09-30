@@ -15,8 +15,8 @@ type FixAssignmentMaterial struct {
 	Mode    string
 	Round   uint32
 	Lineage struct {
-		Project, Goal, Task, SourceRun, PreviousRun, PreviousNodeRun, FinalizationNodeRun string
-		ImplementationDigest                                                              [32]byte
+		Project, Goal, Task, SourceRun, PreviousRun, PreviousExecution, FinalizationExecution string
+		ImplementationDigest                                                                  [32]byte
 	}
 	Review       json.RawMessage              `json:",omitempty"`
 	Gate         json.RawMessage              `json:",omitempty"`
@@ -30,7 +30,7 @@ type FixAssignmentConflictSource struct {
 }
 
 type FixCommand struct {
-	Request      NodeRunRequest
+	Request      WorkExecutionRequest
 	Crew         CrewMaterial
 	Budget       BudgetSnapshot
 	Execution    ExecutionScope
@@ -92,11 +92,11 @@ func (s *Store) admitAssignedFix(ctx context.Context, c FixCommand, assignment F
 		r.Checkpoint, _ = json.Marshal(evidence.Checkpoint)
 	}
 	c.Budget.PreviousRun = previous.ID
-	return s.admitFixReplacement(ctx, AdmissionCommand{fix: &evidence, Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &r}, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, ContextView: fmt.Sprintf("fix-%x", evidence.AssignmentDigest)})
+	return s.admitFixReplacement(ctx, AdmissionCommand{fix: &evidence, Lane: lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &r}, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, ContextView: fmt.Sprintf("fix-%x", evidence.AssignmentDigest)})
 }
 
 func requireFixAdmission(c AdmissionCommand) error {
-	r := c.Origin.NodeRun
+	r := c.Origin.WorkExecution
 	if r != nil && r.Material != nil {
 		if _, fix := r.Material.Inputs["assignment"]; fix && c.fix == nil {
 			return ErrConflict
@@ -105,12 +105,12 @@ func requireFixAdmission(c AdmissionCommand) error {
 	return nil
 }
 
-func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
+func fixAssignment(r WorkExecutionRequest) (FixAssignmentMaterial, error) {
 	a, _, _, err := fixAssignmentEvidence(r)
 	return a, err
 }
 
-func fixAssignmentEvidence(r NodeRunRequest) (FixAssignmentMaterial, [32]byte, bool, error) {
+func fixAssignmentEvidence(r WorkExecutionRequest) (FixAssignmentMaterial, [32]byte, bool, error) {
 	a, input, err := decodeFixAssignmentEvidence(r)
 	if err != nil {
 		return a, [32]byte{}, false, ErrConflict
@@ -125,7 +125,7 @@ func fixAssignmentEvidence(r NodeRunRequest) (FixAssignmentMaterial, [32]byte, b
 	return a, input.Digest, conflict, nil
 }
 
-func decodeFixAssignmentEvidence(r NodeRunRequest) (FixAssignmentMaterial, InputMaterial, error) {
+func decodeFixAssignmentEvidence(r WorkExecutionRequest) (FixAssignmentMaterial, InputMaterial, error) {
 	var a FixAssignmentMaterial
 	if r.Material == nil || validateFixMaterial(r) != nil {
 		return a, InputMaterial{}, ErrConflict
@@ -173,7 +173,7 @@ func validateReviewFixAssignment(a FixAssignmentMaterial) error {
 
 // Input lineage binds the assignment to this exact work and implementation;
 // validating its wire shape or mode alone does not establish that authority.
-func validateFixInputLineage(r NodeRunRequest, a FixAssignmentMaterial) error {
+func validateFixInputLineage(r WorkExecutionRequest, a FixAssignmentMaterial) error {
 	l := a.Lineage
 	if l.Project != r.Project || l.Goal != r.Goal || l.Task != r.Task {
 		return ErrConflict
@@ -187,7 +187,7 @@ func validateFixInputLineage(r NodeRunRequest, a FixAssignmentMaterial) error {
 	return nil
 }
 
-func validateFixMaterial(r NodeRunRequest) error {
+func validateFixMaterial(r WorkExecutionRequest) error {
 	return validateTaskMaterial(&r)
 }
 
@@ -205,8 +205,8 @@ func validConflictAssignmentSource(a FixAssignmentMaterial) bool {
 }
 
 func validateFixPredecessor(c FixCommand, a FixAssignmentMaterial, m RunManifest) error {
-	old, next := m.Admission.Origin.NodeRun, c.Request
-	if old == nil || old.Project != next.Project || old.Goal != next.Goal || old.Task != next.Task || old.RunID != a.Lineage.PreviousNodeRun || old.RunID == next.RunID || old.RunID == a.Lineage.SourceRun || old.Node == next.Node || m.Admission.Review != nil {
+	old, next := m.Admission.Origin.WorkExecution, c.Request
+	if old == nil || old.Project != next.Project || old.Goal != next.Goal || old.Task != next.Task || old.RunID != a.Lineage.PreviousExecution || old.RunID == next.RunID || old.RunID == a.Lineage.SourceRun || old.WorkUnit == next.WorkUnit || m.Admission.Review != nil {
 		return ErrConflict
 	}
 	if err := fixPredecessorRole(m); err != nil {
@@ -265,7 +265,7 @@ func fixCrew(c CrewMaterial, mode string) error {
 
 func (s *Store) fixLane(ctx context.Context, c FixCommand, a FixAssignmentMaterial, m RunManifest) (LaneRef, error) {
 	if a.Mode == "original_implementer_resume" {
-		command := AdmissionCommand{Lane: m.Admission.Lane, Crew: c.Crew, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &c.Request}}
+		command := AdmissionCommand{Lane: m.Admission.Lane, Crew: c.Crew, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &c.Request}}
 		if err := s.recoverWorkLane(ctx, &command, m); err != nil {
 			return LaneRef{}, err
 		}

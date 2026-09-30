@@ -39,12 +39,12 @@ func TestLaneMessageSeparateRunInbox(t *testing.T) {
 	ctx := context.Background()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "runs.sqlite"))
 	a := manifestFixture(t, s)
-	first, err := s.Admit(ctx, a)
+	first, err := admitSessionFixture(s, ctx, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Origin.NodeRun.RunID = "retry-run"
-	second, err := s.Admit(ctx, a)
+	a.Origin.WorkExecution.RunID = "retry-run"
+	second, err := admitSessionFixture(s, ctx, a)
 	if err != nil {
 		t.Fatal(err)
 	}

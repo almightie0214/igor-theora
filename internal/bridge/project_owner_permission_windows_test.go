@@ -112,7 +112,7 @@ func ownerPermissionFixture(t *testing.T) (*sessionFixture, flow.GoalBundle) {
 func ownerPermissionTaskConfig(bundle flow.GoalBundle, p *ProjectDevelopmentConfig, employee crew.AgentID) DevelopmentTaskConfig {
 	task := bundle.Tasks[0]
 	c := DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: p.GoExecutable,
-		InputNode: flow.NodeID(string(task.ID) + "-input"), InputExecutor: "development.input", Specification: task.Description, TriageExecutor: "development.triage"}
+		InputNode: flow.WorkID(string(task.ID) + "-input"), InputExecutor: "development.input", Specification: task.Description, TriageExecutor: "development.triage"}
 	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish, flow.DevelopmentFix} {
 		b := projectStageBinding(crew.ProjectKey(bundle.Project), p, stage)
 		b.Crew.Agent = employee
@@ -220,8 +220,8 @@ func waitOwnerPermissionIndependent(t *testing.T, f *sessionFixture, other flow.
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, node := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
-			if node.Stage == flow.DevelopmentFinalize && state.Snapshot.Nodes[node.ID].State == flow.NodeSucceeded {
+		for _, node := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
+			if node.Stage == flow.DevelopmentFinalize && state.Snapshot.Units[node.ID].State == flow.WorkSucceeded {
 				var employee string
 				if err := f.server.runtime.database.QueryRow(`SELECT agent FROM flow_work_agents WHERE project=? AND goal=? AND role='implementer'`, other.Project, other.ID).Scan(&employee); err != nil || employee != "permission-independent" {
 					t.Fatal("independent work did not use its authorized employee", employee, err)
@@ -259,7 +259,7 @@ func snapshotOwnerPermission(t *testing.T, f *sessionFixture, run string) ownerP
 	if err := developmentInput(source.Material, "submission", &submission); err != nil {
 		t.Fatal(err)
 	}
-	e := ownerPermissionEvidence{Source: source, Submission: readProductSubmissionEvidence(t, f, submission.NodeRun)}
+	e := ownerPermissionEvidence{Source: source, Submission: readProductSubmissionEvidence(t, f, submission.WorkExecution)}
 	w, err := f.server.runtime.agents.store.WorkSessionWorkspace(t.Context(), e.Submission.Manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ JOIN flow_claims s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='fi
 	if err != nil || finalizations != 0 || artifacts != 0 || confirmations != 0 {
 		t.Fatal("denied original finalizer created an intent, result or confirmation", finalizations, artifacts, confirmations, err)
 	}
-	for _, path := range []string{filepath.Join(w.GitDir, "index.lock"), filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.NodeRun)))), filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-capture-%x", sha256.Sum256([]byte(run))))} {
+	for _, path := range []string{filepath.Join(w.GitDir, "index.lock"), filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.WorkExecution)))), filepath.Join(filepath.Dir(w.Path), fmt.Sprintf("implementation-capture-%x", sha256.Sum256([]byte(run))))} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("denied finalizer started native work", path, err)
 		}

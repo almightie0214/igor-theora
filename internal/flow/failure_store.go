@@ -7,15 +7,15 @@ import (
 )
 
 // The immutable executor payload retains its command digest. Flow records its
-// own settlement decision alongside it so history never uses a later Node reason.
+// own settlement decision alongside it so history never uses a later WorkUnit reason.
 type settledRunResult struct {
 	SettleCommand
 	DecisionReason string
 }
 
-func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, n Node, digest [32]byte, payload SettleCommand) (failureDecision, error) {
+func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, n WorkUnit, digest [32]byte, payload SettleCommand) (failureDecision, error) {
 	var used int
-	err := tx.QueryRowContext(ctx, "SELECT retry_count FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", c.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&used)
+	err := tx.QueryRowContext(ctx, "SELECT retry_count FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?", c.Project, q.WorkflowRun, q.WorkUnit).Scan(&used)
 	if err != nil {
 		return failureDecision{}, err
 	}
@@ -27,19 +27,18 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	if err != nil {
 		return d, err
 	}
-	if d.Node == NodeSucceeded {
-		return d, persistSuccess(ctx, tx, c, q, digest, payload)
+	if d.WorkUnit == WorkSucceeded {
+		return d, persistSuccess(ctx, tx, c, q, digest)
 	}
 	payload.CommandID = c.CommandID
 	reason := d.Reason
 	if c.Reason == "integration_conflict" && payload.Class == "success" {
 		reason = c.Reason
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE flow_runs SET state=?,result_id=?,result_digest=?,result=?,checkpoint=? WHERE project=? AND id=?", d.Run, c.ResultID, digest[:], canonicalJSON(settledRunResult{payload, reason}), c.Checkpoint, c.Project, c.RunID)
-	if err != nil {
+	if err = persistAcceptedWorkResult(ctx, tx, c, digest, reason); err != nil {
 		return d, err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE flow_nodes SET state=?,reason=?,retry_count=?,retry_delay_ns=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", d.Node, canonicalJSON([]DecisionReason{{Code: d.Reason}}), d.RetryCount, int64(d.Delay), c.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node)
+	_, err = tx.ExecContext(ctx, "UPDATE flow_work_progress SET state=?,reason=?,retry_count=?,retry_delay_ns=? WHERE project=? AND workflow_id=?  AND id=?", d.WorkUnit, canonicalJSON([]DecisionReason{{Code: d.Reason}}), d.RetryCount, int64(d.Delay), c.Project, q.WorkflowRun, q.WorkUnit)
 	if err != nil {
 		return d, err
 	}
@@ -87,8 +86,8 @@ func persistWorkInterruption(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 // a conservative full wait on first observation without consuming another retry.
 func (rt *runtimeState) observeRetries(s *DecisionSnapshot) {
 	now := rt.policy.Now()
-	for id, n := range s.Nodes {
-		if n.State != NodePending || n.RetryNotBefore == 0 {
+	for id, n := range s.Units {
+		if n.State != WorkPending || n.RetryNotBefore == 0 {
 			continue
 		}
 		deadline, ok := rt.retries[n.retryRun]
@@ -100,15 +99,15 @@ func (rt *runtimeState) observeRetries(s *DecisionSnapshot) {
 		if now.Before(deadline) {
 			n.RetryNotBefore = time.Nanosecond
 		}
-		s.Nodes[id] = n
+		s.Units[id] = n
 	}
 }
 
 func (rt *runtimeState) nextRetryDelay(s DecisionSnapshot) time.Duration {
 	now := rt.policy.Now()
 	var next time.Duration
-	for _, node := range s.Nodes {
-		if node.State != NodePending || node.RetryNotBefore == 0 {
+	for _, node := range s.Units {
+		if node.State != WorkPending || node.RetryNotBefore == 0 {
 			continue
 		}
 		remaining := rt.retries[node.retryRun].Sub(now)
@@ -119,16 +118,28 @@ func (rt *runtimeState) nextRetryDelay(s DecisionSnapshot) time.Duration {
 	return next
 }
 
-func (rt *runtimeState) observeNodeRetryAfter(out *RuntimeQuery) {
+func (rt *runtimeState) observeWorkRetryAfter(out *RuntimeQuery) {
 	now := rt.policy.Now()
-	for id, node := range out.Snapshot.Nodes {
-		if node.State != NodePending || node.RetryNotBefore == 0 {
+	for id, node := range out.Snapshot.Units {
+		if node.State != WorkPending || node.RetryNotBefore == 0 {
 			continue
 		}
-		evidence := out.Nodes[id]
+		evidence := out.Units[id]
 		if remaining := rt.retries[node.retryRun].Sub(now); remaining > 0 {
 			evidence.RetryAfter = remaining
 		}
-		out.Nodes[id] = evidence
+		out.Units[id] = evidence
 	}
+}
+
+// Flow accepts the sealed observation by reference. Original payload bytes have
+// one immutable owner; the acceptance records only Flow's business decision.
+func persistAcceptedWorkResult(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, reason string) error {
+	if len(c.Checkpoint) != 0 {
+		if err := persistExecutionCheckpoint(ctx, tx, c.Project, c.RunID, c.Checkpoint); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO flow_work_results VALUES(?,?,?,?,?)`, c.Project, c.RunID, digest[:], reason, c.CommandID)
+	return err
 }

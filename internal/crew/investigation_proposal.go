@@ -7,18 +7,15 @@ import (
 
 // InvestigationProposal is advice; owners validate its evidence and authority.
 type InvestigationProposal struct {
-	Source           string
-	ResultDigest     [32]byte
-	ExpectedRevision struct {
-		ID            string
-		Revision      uint64
-		ContentDigest [32]byte
-	}
-	Guidance        string
-	ResumeCondition InvestigationResumeCondition
-	Evidence        []string
-	Prerequisite    *InvestigationPrerequisite `json:",omitempty"`
-	Conflict        *InvestigationConflict     `json:",omitempty"`
+	Source              string
+	ResultDigest        [32]byte
+	ExpectedWorkflowRun string
+	FreshPerspective    bool `json:",omitzero"`
+	Guidance            string
+	ResumeCondition     InvestigationResumeCondition
+	Evidence            []string
+	Prerequisite        *InvestigationPrerequisite `json:",omitempty"`
+	Conflict            *InvestigationConflict     `json:",omitempty"`
 }
 
 type InvestigationPrerequisite struct {
@@ -38,10 +35,10 @@ func validateInvestigationProposal(p RepairProposal) error {
 	if p.Contract != OutputRepairProposal || p.Investigation == nil {
 		return fmt.Errorf("investigation requires one repair proposal")
 	}
-	if p.Action != "continue_work" && p.Action != "observe" && p.Action != RepairUserDecision {
-		return fmt.Errorf("unsupported investigation action")
-	}
 	m := p.Investigation
+	if err := validateInvestigationAction(p.Action, m.FreshPerspective); err != nil {
+		return err
+	}
 	if err := validateInvestigationTextFields(p.Summary, m); err != nil {
 		return err
 	}
@@ -62,8 +59,18 @@ func validateInvestigationProposal(p RepairProposal) error {
 	return validateInvestigationReferences(m)
 }
 
+func validateInvestigationAction(action RepairAction, fresh bool) error {
+	if action != "continue_work" && action != "observe" && action != RepairUserDecision {
+		return fmt.Errorf("unsupported investigation action")
+	}
+	if fresh && action != "continue_work" {
+		return fmt.Errorf("fresh perspective requires continue_work")
+	}
+	return nil
+}
+
 func validateInvestigationTextFields(summary string, m *InvestigationProposal) error {
-	for _, s := range []string{summary, m.Source, m.Guidance, m.ExpectedRevision.ID} {
+	for _, s := range []string{summary, m.Source, m.Guidance, m.ExpectedWorkflowRun} {
 		if strings.TrimSpace(s) == "" {
 			return fmt.Errorf("investigation fields must not be blank")
 		}
@@ -103,8 +110,8 @@ func validateInvestigationResumeCondition(c InvestigationResumeCondition) error 
 }
 
 func validateInvestigationReferences(m *InvestigationProposal) error {
-	if m.ResultDigest == [32]byte{} || m.ExpectedRevision.Revision == 0 || m.ExpectedRevision.ContentDigest == [32]byte{} || len(m.Evidence) == 0 {
-		return fmt.Errorf("investigation requires exact source revision and evidence")
+	if m.ResultDigest == [32]byte{} || len(m.Evidence) == 0 {
+		return fmt.Errorf("investigation requires exact source evidence")
 	}
 	for _, id := range m.Evidence {
 		if strings.TrimSpace(id) == "" {

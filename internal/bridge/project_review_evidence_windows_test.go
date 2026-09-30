@@ -99,11 +99,11 @@ func assertReviewEvidenceFailure(t *testing.T, f *sessionFixture, b flow.GoalBun
 	t.Helper()
 	var state flow.RuntimeQuery
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: b.ID}, &state)
-	for _, node := range b.Tasks[0].Graph.Development.Nodes {
-		if node.Stage == flow.DevelopmentReview && state.Nodes[node.ID].RunState == "succeeded" {
+	for _, node := range b.Tasks[0].Workflow.Development.Units {
+		if node.Stage == flow.DevelopmentReview && state.Units[node.ID].RunState == "succeeded" {
 			t.Fatal("external read failure occurred after accepted Review")
 		}
-		if node.Stage == flow.DevelopmentPublish && state.Snapshot.Nodes[node.ID].HasHistory {
+		if node.Stage == flow.DevelopmentPublish && state.Snapshot.Units[node.ID].HasHistory {
 			t.Fatal("Publish ran without authenticated evidence")
 		}
 	}

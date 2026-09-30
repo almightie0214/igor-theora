@@ -17,7 +17,7 @@ func TestAuthorRepairPolicyBindsCurrentIntentAndAuthority(t *testing.T) {
 		t.Fatal(problems)
 	}
 	for _, task := range command.Bundle.Tasks {
-		p := task.Graph.Development.ConflictRepair
+		p := task.Workflow.Development.ConflictRepair
 		digest := flow.TaskIntentDigest(command.Bundle, task)
 		if p == nil || p.ScopeReference != hex.EncodeToString(digest[:]) || p.AuthorityReference != "host-authority" || p.BudgetReference != "conflict-repairs:"+hex.EncodeToString(digest[:]) {
 			t.Fatal("unbound repair policy", p)
@@ -34,12 +34,12 @@ func TestAuthorRepairPolicyBindsCurrentIntentAndAuthority(t *testing.T) {
 		}
 	}
 	changed, problems := authorGoal(draft, "target", "new-authority")
-	if len(problems) != 0 || changed.Bundle.Tasks[0].Graph.Development.ConflictRepair.PolicyReference == command.Bundle.Tasks[0].Graph.Development.ConflictRepair.PolicyReference {
+	if len(problems) != 0 || changed.Bundle.Tasks[0].Workflow.Development.ConflictRepair.PolicyReference == command.Bundle.Tasks[0].Workflow.Development.ConflictRepair.PolicyReference {
 		t.Fatal("authority change kept policy identity")
 	}
 	draft.Tasks[0].Content = "changed intent"
 	changed, _ = authorGoal(draft, "target", "host-authority")
-	if changed.Bundle.Tasks[0].Graph.Development.ConflictRepair.ScopeReference == command.Bundle.Tasks[0].Graph.Development.ConflictRepair.ScopeReference {
+	if changed.Bundle.Tasks[0].Workflow.Development.ConflictRepair.ScopeReference == command.Bundle.Tasks[0].Workflow.Development.ConflictRepair.ScopeReference {
 		t.Fatal("intent change retained authority scope")
 	}
 }

@@ -121,7 +121,7 @@ func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.Integr
 			lastProgress = progress
 			idleDeadline = time.Now().Add(idleLimit)
 		}
-		for id, node := range state.Nodes {
+		for id, node := range state.Units {
 			if node.RunState != "suspended" && node.RunState != "failed" || node.LatestRun == "" {
 				continue
 			}
@@ -135,7 +135,7 @@ func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.Integr
 	items, _ := f.server.runtime.root.flow.QueryInvestigations(context.Background(), source.Project)
 	t.Logf("conflict investigations: %+v", items)
 	state, _ := f.server.runtime.root.flow.QueryRuntime(context.Background(), source.Project, source.Goal)
-	for id, node := range state.Nodes {
+	for id, node := range state.Units {
 		if node.LatestRun == "" {
 			continue
 		}
@@ -147,15 +147,15 @@ func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.Integr
 }
 
 func conflictPublicationProgress(state flow.RuntimeQuery, task flow.TaskID) string {
-	ids := make([]flow.NodeID, 0, len(state.Nodes))
-	for id := range state.Nodes {
+	ids := make([]flow.WorkID, 0, len(state.Units))
+	for id := range state.Units {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	var progress strings.Builder
 	fmt.Fprintf(&progress, "task=%s;", state.Tasks[task])
 	for _, id := range ids {
-		node := state.Nodes[id]
+		node := state.Units[id]
 		fmt.Fprintf(&progress, "%s=%s/%s/%s/%d;", id, node.LatestRun, node.RunState, node.SlotState, node.RetryCount)
 	}
 	return progress.String()
@@ -169,7 +169,7 @@ func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 		t.Fatal(problems)
 	}
 	if mode == flow.ConflictIsolatedFixer {
-		p := command.Bundle.Tasks[0].Graph.Development.ConflictRepair
+		p := command.Bundle.Tasks[0].Workflow.Development.ConflictRepair
 		p.Allowed = []flow.ConflictRepairAction{flow.ConflictIsolatedFixer, flow.ConflictOriginalImplementer, flow.ConflictReprepare}
 		p.PolicyReference = ""
 		raw, _ := json.Marshal(p)
@@ -251,9 +251,9 @@ func installConflictModelWithHooks(t *testing.T, f *sessionFixture, mode flow.Co
 			fmt.Fprint(w, developmentStream(`{"contract":"findings_and_verdict","summary":"reviewed exact candidate","verdict":"pass","findings":[]}`, "", ""))
 			return
 		}
-		// The product path no longer exposes a conflict-specific Node contract. The
+		// The product path no longer exposes a conflict-specific WorkUnit contract. The
 		// fixture recognizes the normal Fix admission by its authenticated remaining
-		// work, rather than depending on deleted Node.ConflictRepair metadata.
+		// work, rather than depending on deleted WorkUnit.ConflictRepair metadata.
 		fix := strings.Contains(string(raw), "Resolve the authenticated integration conflict")
 		if !done {
 			if fix && hooks.OnFixStarted != nil {
@@ -313,14 +313,14 @@ func conflictInvestigationResponse(t *testing.T, f *sessionFixture, mode flow.Co
 		t.Error(err)
 		return nil
 	}
-	manifest, err := f.server.runtime.agents.store.NodeRunManifest(context.Background(), "project", state.Nodes[n.Analysis.Node].LatestRun)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(context.Background(), "project", state.Units[n.Analysis.WorkUnit].LatestRun)
 	if err != nil {
 		t.Error(err)
 		return nil
 	}
-	var admission flow.GraphRevision
+	admission := manifest.Admission.Origin.WorkExecution.WorkflowRun
 	var inputs map[string]flow.ArtifactBinding
-	if json.Unmarshal(manifest.Admission.Origin.NodeRun.ExecutionGraph, &admission) != nil || json.Unmarshal(manifest.Admission.Origin.NodeRun.Inputs, &inputs) != nil {
+	if json.Unmarshal(manifest.Admission.Origin.WorkExecution.Inputs, &inputs) != nil {
 		t.Error("invalid common Investigation admission")
 		return nil
 	}
@@ -331,7 +331,7 @@ func conflictInvestigationResponse(t *testing.T, f *sessionFixture, mode flow.Co
 		}
 	}
 	plan := map[string]any{
-		"Source": n.Source.Run, "ResultDigest": n.Source.ResultDigest, "ExpectedRevision": admission,
+		"Source": n.Source.Run, "ResultDigest": n.Source.ResultDigest, "ExpectedWorkflowRun": admission,
 		"Guidance": "repair the authenticated integration conflict and continue through the normal development workflow",
 		"Evidence": evidence, "Conflict": map[string]any{"Action": mode},
 	}
@@ -390,15 +390,15 @@ func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.Integra
 	if err != nil {
 		t.Fatal(err)
 	}
-	implementationRun := state.Nodes[flow.NodeID(string(n.Task)+"-implement")].LatestRun
-	original, err := rt.agents.store.NodeRunManifest(ctx, string(n.Project), implementationRun)
+	implementationRun := state.Units[flow.WorkID(string(n.Task)+"-implement")].LatestRun
+	original, err := rt.agents.store.WorkExecutionManifest(ctx, string(n.Project), implementationRun)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var fixed studio.RunManifest
-	for _, node := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
+	for _, node := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
 		if node.Stage == flow.DevelopmentFix && !node.Retired {
-			fixed, err = rt.agents.store.NodeRunManifest(ctx, string(n.Project), state.Nodes[node.ID].LatestRun)
+			fixed, err = rt.agents.store.WorkExecutionManifest(ctx, string(n.Project), state.Units[node.ID].LatestRun)
 			if err != nil {
 				t.Fatal(err)
 			}

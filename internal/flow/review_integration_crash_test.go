@@ -25,7 +25,7 @@ func TestReviewIntegrationProcessCrash(t *testing.T) {
 					t.Fatal("process crash retained partial Review/readiness")
 				}
 				var state string
-				if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
+				if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
 					t.Fatal(state, err)
 				}
 				return
@@ -37,7 +37,8 @@ func TestReviewIntegrationProcessCrash(t *testing.T) {
 			if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
-			q := readinessRetryClaim(t, r, "reopened-publish", receipt.Readiness.Command.Node)
+			approveClaimFixture(t, r, c.Project)
+			q := readinessRetryClaim(t, r, "reopened-publish", receipt.Readiness.Command.WorkUnit)
 			admission, err := r.AdmitIntegration(context.Background(), AdmitIntegrationCommand{CommandID: "reopened-intent", Request: q, Candidate: *c.ReviewIntegration})
 			if err != nil || !admission.MutationAllowed {
 				t.Fatal(admission, err)

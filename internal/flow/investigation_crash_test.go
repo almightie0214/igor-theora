@@ -53,7 +53,7 @@ func TestInvestigationPauseDoesNotGrantContinuation(t *testing.T) {
 		t.Fatal("pause bypass", decision, err)
 	}
 	state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
-	if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked {
+	if err != nil || state.Snapshot.Units[source.WorkUnit].State != WorkParked {
 		t.Fatal("source not protected", err)
 	}
 }
@@ -80,7 +80,16 @@ func assertInvestigationReopenReplay(t *testing.T, r Root, c InvestigationComman
 		t.Fatal("changed payload replay", err)
 	}
 	state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
-	if err != nil || state.Snapshot.Nodes[source.Node].State != NodePending {
-		t.Fatal("continuation missing", state, err)
+	if err != nil || state.Snapshot.Units[source.WorkUnit].State != WorkSkipped {
+		t.Fatal("original work was rewritten or not retired", state, err)
+	}
+	var successors int
+	for _, unit := range state.Snapshot.Bundle.Tasks[0].Workflow.Units {
+		if unit.SourceWork == source.WorkUnit && unit.InvestigationContinuation != nil && state.Snapshot.Units[unit.ID].State == WorkPending {
+			successors++
+		}
+	}
+	if successors != 1 {
+		t.Fatal("exact source-linked continuation missing or duplicated", successors)
 	}
 }

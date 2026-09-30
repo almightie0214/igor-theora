@@ -107,8 +107,8 @@ func TestExecutionOperationGateProofDoesNotOverrideOtherUnknownEffects(t *testin
 				if err != nil {
 					return err
 				}
-				for _, node := range snapshot.Nodes {
-					if node.ID == q.Node && (node.EffectState == "settled") == other {
+				for _, node := range snapshot.Units {
+					if node.ID == q.WorkUnit && (node.EffectState == "settled") == other {
 						t.Fatal("Gate receipt cleared unrelated uncertainty", node)
 					}
 				}

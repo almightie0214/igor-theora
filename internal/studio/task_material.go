@@ -15,7 +15,7 @@ import (
 type TaskMaterial struct {
 	GoalObjective string
 	TaskObjective string
-	Node          json.RawMessage
+	WorkUnit      json.RawMessage
 	Inputs        map[string]InputMaterial
 }
 type InputMaterial struct {
@@ -52,7 +52,15 @@ func protectedTaskBase(admission AdmissionSnapshot) ([]byte, error) {
 		Task     *TaskMaterial
 		Inputs   json.RawMessage
 		Recovery *sessionRecoveryContext `json:",omitempty"`
-	}{admission.Origin.NodeRun.Material, admission.Origin.NodeRun.InputProjection, rebuiltSessionContext(admission)})
+		Handoff  *WorkSessionHandoff     `json:",omitempty"`
+	}{admission.Origin.WorkExecution.Material, admission.Origin.WorkExecution.InputProjection, rebuiltSessionContext(admission), freshSessionHandoff(admission)})
+}
+
+func freshSessionHandoff(a AdmissionSnapshot) *WorkSessionHandoff {
+	if a.SessionPreparation == nil || !a.SessionPreparation.Fresh || a.SessionSource != nil {
+		return nil
+	}
+	return &a.SessionPreparation.Handoff
 }
 
 // Capacity failure cannot omit an unknown effect beyond the first query page.
@@ -71,13 +79,13 @@ func (s *Store) materialCapacityEffects(ctx context.Context, c ContextCommand) (
 	}
 }
 
-func validateTaskMaterial(r *NodeRunRequest) error {
+func validateTaskMaterial(r *WorkExecutionRequest) error {
 	if len(r.InputProjection) != 0 {
 		return ErrConflict
 	}
 	if r.Material == nil {
-		return nil
-	} // Historical receipt readback is not invocation authority.
+		return ErrConflict
+	}
 	m := r.Material
 	// Objectives are bodies, not identities; preserve Flow's nonblank text verbatim.
 	// Admission storage and protected context enforce capacity separately.
@@ -85,7 +93,7 @@ func validateTaskMaterial(r *NodeRunRequest) error {
 		return ErrConflict
 	}
 	var node struct{ ID string }
-	if json.Unmarshal(m.Node, &node) != nil || node.ID != r.Node {
+	if json.Unmarshal(m.WorkUnit, &node) != nil || node.ID != r.WorkUnit {
 		return ErrConflict
 	}
 	var bindings map[string]json.RawMessage
@@ -111,7 +119,11 @@ func validateInputMaterials(bindings map[string]json.RawMessage, inputs map[stri
 }
 
 func protectedTaskAdmission(a AdmissionSnapshot) (AdmissionSnapshot, error) {
-	material := a.Origin.NodeRun.Material
+	if a.Review != nil {
+		request := reviewerWorkExecutionRequest(*a.Origin.WorkExecution, a.Review.Specification)
+		a.Origin.WorkExecution = &request
+	}
+	material := a.Origin.WorkExecution.Material
 	if material == nil {
 		return a, ErrContextCapacity
 	}
@@ -148,9 +160,9 @@ func protectedTaskAdmission(a AdmissionSnapshot) (AdmissionSnapshot, error) {
 	}
 	// Keep payload bytes only in durable admission, never in the provider envelope.
 	copyMaterial.Inputs = nil
-	request := *a.Origin.NodeRun
+	request := *a.Origin.WorkExecution
 	request.Material = &copyMaterial
 	request.InputProjection = raw
-	a.Origin.NodeRun = &request
+	a.Origin.WorkExecution = &request
 	return a, nil
 }

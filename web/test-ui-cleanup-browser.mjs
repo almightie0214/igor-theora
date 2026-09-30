@@ -9,13 +9,13 @@ async function setupCleanupFixture() {
   localStorage.clear(); sessionStorage.clear();
   localStorage.setItem('theora.display', JSON.stringify({ mode: 'list', theme: 'paper', leftWidth: 224, rightWidth: 680 }));
   window.uiOriginalFetch = fetch; window.uiCalls = []; window.uiRunning = false; window.uiProblem = true;
-  const task = (ID, Key, Objective) => ({ ID, Key, Objective, Description: '## 목표\n실행 상태와 실제 작업 근거를 분명하게 보여줍니다.', Graph: { Revision: { ID: ID + '-graph', Revision: 1 }, Nodes: ['implement', 'finalize_implementation', 'prepare_integration', 'structural_gate', 'review', 'publish', 'conflict-analysis'].map(stage => ({ ID: ID + '-' + stage, Key: stage, ExecutorKey: 'development.' + stage })), Edges: [] } });
+  const task = (ID, Key, Objective) => ({ ID, Key, Objective, Description: '## 목표\n실행 상태와 실제 작업 근거를 분명하게 보여줍니다.', Workflow: { WorkflowRun: ID + '-workflow', Units: ['implement', 'finalize_implementation', 'prepare_integration', 'structural_gate', 'review', 'publish', 'conflict-analysis'].map(stage => ({ ID: ID + '-' + stage, Key: stage, ExecutorKey: 'development.' + stage })), Requirements: [] } });
   window.uiGoals = [
     { DisplayKey: 'THR1', State: 'active', Tasks: { a: 'completed', b: 'running' }, Bundle: { Project: 'theora-ui-review', ID: 'goal-a', Key: 'goal-a', Objective: '작업 진행과 로그를 읽기 쉽게 정리한다', Graph: { ID: 'goal-graph-a', Revision: 1 }, Tasks: [task('a', 'T1', '작업 화면의 정보 구조 정리'), task('b', 'T2', '실제 명령과 실패 근거를 보여준다')], Edges: [] } },
     { DisplayKey: 'THR2', State: 'pending', Tasks: { c: 'registered' }, Bundle: { Project: 'theora-ui-review', ID: 'goal-b', Key: 'goal-b', Objective: '실행 제어와 계정 정보를 명확하게 표시한다', Graph: { ID: 'goal-graph-b', Revision: 1 }, Tasks: [task('c', 'T1', '준비 상태에서 시작 버튼 확인')], Edges: [] } },
   ];
-  const run = { Run: 'node-run-b', Task: 'b', Node: 'b-implement', Graph: 'b-graph', Revision: 1, Round: 1, Stage: 'implement', AttemptState: 'current' };
-  const manifest = { ID: 'agent-run-b', NodeRun: run.Run, Goal: 'goal-a', Task: 'b', Node: run.Node, Lane: { Agent: 'crew/implementer' } };
+  const run = { Run: 'execution-b', Task: 'b', WorkUnit: 'b-implement', WorkflowRun: 'b-workflow', Round: 1, Stage: 'implement', AttemptState: 'current' };
+  const manifest = { ID: 'agent-run-b', Execution: run.Run, Goal: 'goal-a', Task: 'b', WorkUnit: run.WorkUnit, Lane: { Agent: 'crew/implementer' } };
   const publicCall = (id, name, summary, subject, category, action, sequence, status) => {
     const observation = { constituent: id + '-' + sequence, invocation: 'inv-b', sequence, target: 'call', target_id: id, kind: status ? 'call_receipt' : 'call', name, ...(status ? { status } : { category, action, summary, ...(subject ? { subject } : {}) }) };
     return { Sequence: String(sequence), RecordedAt: '2026-09-28T14:30:00Z', Run: manifest.ID, Dispatch: 'dispatch-b', Target: 'call', TargetID: id, Constituents: [observation.constituent], Observations: [observation] };
@@ -65,7 +65,7 @@ async function setupCleanupFixture() {
         { Cause: 'waiting_dependency', Title: '선행 작업 대기', Owner: 'flow', NextAction: 'wait_for_dependency' },
         ...(uiProblem ? [{ Stage: 'implement', Cause: 'runtime_source_missing', Title: '원본 출력 확인 필요', Detail: '작업공간 원본 근거가 없습니다.', Owner: 'maestro-conductor', NextAction: 'investigate_runtime_cause', Wake: { Automatic: false, Condition: 'owner가 원본 근거를 복구합니다.' }, Evidence: [{ Kind: 'run', ID: run.Run }] }] : []),
       ] };
-      return reply({ Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle }, Frontier: { Nodes: { 'b-implement': { Task: 'b', State: uiRunning ? 'running' : 'parked' } } } }, Runs: goal.Bundle.ID === 'goal-a' ? [run] : [] } }, Crew: { Status: 'ok', Data: {} }, Studio: { Status: 'ok', Data: { Runs: [manifest] } }, Briefings: goal.Bundle.ID === 'goal-a' ? [issue] : [] });
+      return reply({ Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle }, Frontier: { Units: { 'b-implement': { Task: 'b', State: uiRunning ? 'running' : 'parked' } } } }, Runs: goal.Bundle.ID === 'goal-a' ? [run] : [] } }, Crew: { Status: 'ok', Data: {} }, Studio: { Status: 'ok', Data: { Runs: [manifest] } }, Briefings: goal.Bundle.ID === 'goal-a' ? [issue] : [] });
     }
     if (route === '/api/run/logs/query') return reply({ Scope: 'ui-scope', CoveredThrough: '6', ReadyThrough: '6', Pages: q.Task === 'b' ? [{ Manifest: manifest, Executor: 'development.implement', Batches: batches }] : [], Replay: { Batches: [], Through: '6', More: false } });
     if (route === '/api/run/logs/stream') {

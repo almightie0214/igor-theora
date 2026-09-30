@@ -32,11 +32,12 @@ func TestRouteChangeContinuationPreservesSessionUnderCurrentAuthority(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			q := *old.Admission.Origin.NodeRun
+			q := *old.Admission.Origin.WorkExecution
 			q.RunID, q.ContinuationRun = "changed-route", q.RunID
-			q.SessionSourceRun = q.ContinuationRun
+			q.ContextSourceRun = q.ContinuationRun
+			q.WorkspaceSourceRun, q.AccountingSourceRun = q.ContextSourceRun, q.ContextSourceRun
 			q.Checkpoint, _ = json.Marshal(terminal.Progress)
-			command := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: changed, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
+			command := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &q}, Crew: changed, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
 			next, err := s.AdmitWorkContinuation(context.Background(), command)
 			if err != nil || next.ID == old.ID || next.Admission.CrewDigest != changed.digest || next.Admission.Budget.PreviousRun != old.ID || next.Admission.Session != old.Admission.Session {
 				t.Fatal("authorized configuration change lost Session or budget", next, err)

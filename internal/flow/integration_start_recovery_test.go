@@ -27,7 +27,7 @@ func TestIntegrationPendingIntentPreventsFreshTaskRecovery(t *testing.T) {
 				t.Fatal("pending publication replaced by fresh workflow", err)
 			}
 			after := mustQueryBundle(t, r, q.Project, q.Goal)
-			if lineageTask(after, q.Task).Graph.Revision != q.ExecutionGraph {
+			if lineageTask(after, q.Task).Workflow.WorkflowRun != q.WorkflowRun {
 				t.Fatal("publication recovery changed original graph")
 			}
 			source, err := r.PrepareIntegrationRetry(t.Context(), intent)

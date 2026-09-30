@@ -13,11 +13,11 @@ import (
 )
 
 type executionSourceProjection struct {
-	NodeRun, AgentRun, CheckpointState, Checkpoint, RemainingWork string
-	ManifestDigest, CrewDigest                                    [32]byte
-	Workspace                                                     ExecutionWorkspaceObservation
-	Status, Diff, Staged, Untracked                               string
-	ProjectionComplete                                            bool
+	WorkExecution, AgentRun, CheckpointState, Checkpoint, RemainingWork string
+	ManifestDigest, CrewDigest                                          [32]byte
+	Workspace                                                           ExecutionWorkspaceObservation
+	Status, Diff, Staged, Untracked                                     string
+	ProjectionComplete                                                  bool
 }
 
 // ObserveExecutionSource seals the bounded source-Run evidence selected by
@@ -27,7 +27,7 @@ func (s *Store) ObserveExecutionSource(ctx context.Context, run ExecutionRun) (E
 	workspace, state := observeExecutionWorkspaceDetails(ctx, run, time.Now().UTC())
 	run.Workspace = workspace
 	projection := executionSourceProjection{
-		NodeRun: run.NodeRun, AgentRun: string(run.ID), ManifestDigest: run.ManifestDigest,
+		WorkExecution: run.Execution, AgentRun: string(run.ID), ManifestDigest: run.ManifestDigest,
 		CrewDigest: run.CrewDigest, Workspace: run.Workspace, CheckpointState: "context_head_missing", ProjectionComplete: true,
 	}
 	projection.Workspace.ObservedAt = time.Time{}
@@ -65,7 +65,7 @@ func (s *Store) ObserveExecutionSource(ctx context.Context, run ExecutionRun) (E
 	receipt, err := s.ProjectSource(ctx, ProjectSourceCommand{
 		Project: run.Lane.Room.Project, Command: fmt.Sprintf("execution-evidence-%s-%x", run.ID, revision[:8]),
 		Kind: "work", Lineage: "execution-" + string(run.ID), Revision: revision,
-		Title: "bounded execution evidence for " + run.NodeRun, Metadata: map[string]string{"semantic_digest": hex.EncodeToString(semanticDigest[:]), "workspace_state": workspace.State}, Projection: raw, ProjectReadable: true, Available: true,
+		Title: "bounded execution evidence for " + run.Execution, Metadata: map[string]string{"semantic_digest": hex.EncodeToString(semanticDigest[:]), "workspace_state": workspace.State}, Projection: raw, ProjectReadable: true, Available: true,
 	})
 	if err != nil {
 		return workspace, ExecutionEvidenceReference{}, err

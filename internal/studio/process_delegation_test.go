@@ -127,16 +127,16 @@ func TestProcessDelegationAuthorityBoundaries(t *testing.T) {
 	if child.Payload.DelegationID != grant.ID {
 		t.Fatal("wrong parent")
 	}
-	admission := AdmissionSnapshot{Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &NodeRunRequest{Goal: "g", Task: "t"}}, CrewDigest: request.Crew.digest}
+	admission := AdmissionSnapshot{Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &WorkExecutionRequest{Goal: "g", Task: "t"}}, CrewDigest: request.Crew.digest}
 	if err = validateAgentDelegatedApproval(&child, admission); !errors.Is(err, ErrProcessAuthority) {
 		t.Fatal("gate approval admitted process Agent", err)
 	}
 	child.Payload.Binding.Kind = "process"
-	admission.Origin.NodeRun.RunID = "different-run"
+	admission.Origin.WorkExecution.RunID = "different-run"
 	if err = validateAgentDelegatedApproval(&child, admission); !errors.Is(err, ErrProcessAuthority) {
 		t.Fatal("another attempt reused delegated approval", err)
 	}
-	admission.Origin.NodeRun.RunID = child.Payload.Binding.Run
+	admission.Origin.WorkExecution.RunID = child.Payload.Binding.Run
 	if err = validateAgentDelegatedApproval(&child, admission); err != nil {
 		t.Fatal("exact run rejected", err)
 	}

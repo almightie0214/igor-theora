@@ -38,7 +38,7 @@ func TestFixReplacementRejectsUnsafeAccountingPredecessors(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "other-node":
-				c.Request.Node = "other"
+				c.Request.WorkUnit = "other"
 			case "other-assignment":
 				input := c.Request.Material.Inputs["assignment"]
 				input.Digest[0] ^= 1
@@ -47,7 +47,7 @@ func TestFixReplacementRejectsUnsafeAccountingPredecessors(t *testing.T) {
 				c.Request.ReplacedRuns = nil
 			case "reordered-chain":
 				finishReplacementAttempt(t, s, c, "completed")
-				c.Request.ReplacedRuns = []string{c.Request.RunID, prior.Admission.Origin.NodeRun.RunID}
+				c.Request.ReplacedRuns = []string{c.Request.RunID, prior.Admission.Origin.WorkExecution.RunID}
 				c.Request.RunID = "third"
 			}
 			m, err := s.AdmitFix(ctx, c)

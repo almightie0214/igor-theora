@@ -37,7 +37,7 @@ func validateAgentDelegatedApproval(p *ProcessApproval, a AdmissionSnapshot) err
 		return nil
 	}
 	b := p.Payload.Binding
-	q := a.Origin.NodeRun
+	q := a.Origin.WorkExecution
 	if q == nil || b.Kind != "process" || b.Goal != q.Goal || b.Task != q.Task || b.Run != q.RunID || b.CrewDigest != a.CrewDigest {
 		return ErrProcessAuthority
 	}

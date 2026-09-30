@@ -20,7 +20,7 @@ func loadTaskLifecycles(ctx context.Context, tx *sql.Tx, project ProjectKey, goa
 	if err != nil {
 		return nil, err
 	}
-	running, err := runningTaskGraphs(ctx, tx, project, scope.Epoch)
+	running, err := runningTasks(ctx, tx, project, scope.Epoch)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +28,7 @@ func loadTaskLifecycles(ctx context.Context, tx *sql.Tx, project ProjectKey, goa
 	for _, goal := range goals {
 		for _, task := range goal.Bundle.Tasks {
 			ref := ScopeTaskRef{Goal: goal.Bundle.ID, Task: task.ID}
-			out[ref] = taskLifecycle(states[task.ID], members[ref] && running[task.Graph.Revision.ID])
+			out[ref] = taskLifecycle(states[task.ID], members[ref] && running[task.ID])
 		}
 	}
 	return out, nil
@@ -62,20 +62,21 @@ func taskLifecycleStates(ctx context.Context, tx *sql.Tx, project ProjectKey) (m
 	return out, rows.Err()
 }
 
-func runningTaskGraphs(ctx context.Context, tx *sql.Tx, project ProjectKey, epoch int64) (map[GraphID]bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT r.graph_id FROM flow_runs r JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id
+func runningTasks(ctx context.Context, tx *sql.Tx, project ProjectKey, epoch int64) (map[TaskID]bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT w.task_id FROM flow_execution_records r JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id
+ JOIN flow_workflows w ON w.project=r.project AND w.id=r.workflow_id
  WHERE r.project=? AND r.epoch=? AND r.state='running' AND c.state='active'`, project, epoch)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make(map[GraphID]bool)
+	out := make(map[TaskID]bool)
 	for rows.Next() {
-		var graph GraphID
-		if err = rows.Scan(&graph); err != nil {
+		var task TaskID
+		if err = rows.Scan(&task); err != nil {
 			return nil, err
 		}
-		out[graph] = true
+		out[task] = true
 	}
 	return out, rows.Err()
 }

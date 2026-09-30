@@ -8,28 +8,29 @@ import (
 	"testing"
 )
 
-func TestCaptureNodeRunRequestValidatesAndDetachesRawMaterial(t *testing.T) {
+func TestCaptureWorkExecutionRequestValidatesAndDetachesRawMaterial(t *testing.T) {
 	payload := []byte{0xff, 0x00, 'r'}
 	binding := json.RawMessage(`{"ID":"artifact","Project":"project","ProducerRun":"producer","Type":"text"}`)
-	request := NodeRunRequest{
-		Project:        "project",
-		Goal:           "goal",
-		Task:           "task",
-		Node:           "node",
-		ExecutorKey:    "executor",
-		TaskGraph:      json.RawMessage(`{"ID":"goal","Revision":1}`),
-		ExecutionGraph: json.RawMessage(`{"ID":"task","Revision":2}`),
-		Inputs:         json.RawMessage(`{"source":{"ID":"artifact","Project":"project","ProducerRun":"producer","Type":"text"}}`),
+	request := WorkExecutionRequest{
+		Project:     "project",
+		WorkflowRun: "workflow",
+		Goal:        "goal",
+		Task:        "task",
+		WorkUnit:    "node",
+		ExecutorKey: "executor",
+		TaskGraph:   json.RawMessage(`{"ID":"goal","Revision":1}`),
+
+		Inputs: json.RawMessage(`{"source":{"ID":"artifact","Project":"project","ProducerRun":"producer","Type":"text"}}`),
 		Material: &TaskMaterial{
 			GoalObjective: "goal objective",
 			TaskObjective: "task objective",
-			Node:          json.RawMessage(`{"ID":"node"}`),
+			WorkUnit:      json.RawMessage(`{"ID":"node"}`),
 			Inputs: map[string]InputMaterial{
 				"source": {Binding: binding, Digest: sha256.Sum256(payload), Payload: payload, Sources: []string{"source"}},
 			},
 		},
 	}
-	captured, err := CaptureNodeRunRequest(request)
+	captured, err := CaptureWorkExecutionRequest(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,14 +41,14 @@ func TestCaptureNodeRunRequestValidatesAndDetachesRawMaterial(t *testing.T) {
 	}
 
 	bad := captured
-	bad.ExecutionGraph = json.RawMessage(`{"broken"`)
-	if _, err = CaptureNodeRunRequest(bad); !errors.Is(err, ErrConflict) {
+	bad.TaskGraph = json.RawMessage(`{"broken"`)
+	if _, err = CaptureWorkExecutionRequest(bad); !errors.Is(err, ErrConflict) {
 		t.Fatalf("malformed raw material error = %v", err)
 	}
 	bad = captured
 	bad.Material = cloneTaskMaterial(captured.Material)
-	bad.Material.Node = json.RawMessage(`{"ID":"other"}`)
-	if _, err = CaptureNodeRunRequest(bad); !errors.Is(err, ErrConflict) {
+	bad.Material.WorkUnit = json.RawMessage(`{"ID":"other"}`)
+	if _, err = CaptureWorkExecutionRequest(bad); !errors.Is(err, ErrConflict) {
 		t.Fatalf("mismatched material error = %v", err)
 	}
 	if !bytes.Equal(captured.Material.Inputs["source"].Payload, []byte{0xff, 0x00, 'r'}) {

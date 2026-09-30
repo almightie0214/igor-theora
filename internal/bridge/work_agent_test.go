@@ -71,7 +71,7 @@ func testGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T, 
 	defer rt.Close()
 	harnessPublish(t, rt.root.flow)
 	workspace := t.TempDir()
-	claim := flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "work", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.NodeID]flow.ExecutionResources{"produce": {WritePaths: []string{workspace}}}}
+	claim := flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "work", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.WorkID]flow.ExecutionResources{"produce": {WritePaths: []string{workspace}}}}
 	first, err := rt.root.flow.Claim(ctx, claim)
 	if err != nil || first.Request == nil {
 		t.Fatal(first, err)
@@ -130,13 +130,13 @@ func assertGenericContinuationState(t *testing.T, old, next studio.RunManifest) 
 
 func insertSettledWaitingLoop(t *testing.T, rt *bridgeRuntime, manifest studio.RunManifest) {
 	t.Helper()
-	origin := manifest.Admission.Origin.NodeRun
-	identityInput, err := json.Marshal([]string{origin.Project, origin.Goal, origin.Task, origin.Node})
+	origin := manifest.Admission.Origin.WorkExecution
+	identityInput, err := json.Marshal([]string{origin.Project, origin.Goal, origin.Task, origin.WorkUnit})
 	if err != nil {
 		t.Fatal(err)
 	}
 	identity := fmt.Sprintf("budget-%x", sha256.Sum256(identityInput))
-	budget, err := json.Marshal(studio.BudgetSummary{Identity: identity, Limits: manifest.Admission.Budget, RemainingWork: "execute admitted NodeRun"})
+	budget, err := json.Marshal(studio.BudgetSummary{Identity: identity, Limits: manifest.Admission.Budget, RemainingWork: "execute admitted WorkExecution"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestAssignmentWithoutAdmissionResolvesExactCurrentEmployee(t *testing.T) {
 				if err == nil {
 					t.Fatal("missing original employee replaced", m)
 				}
-				if _, err = rt.agents.store.NodeRunManifest(ctx, string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
+				if _, err = rt.agents.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
 					t.Fatal("rejected selection created admission", err)
 				}
 				return
@@ -267,7 +267,7 @@ func TestFlowAssignmentKeepsPinnedCrewAfterPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := sha256.Sum256([]byte("pinned implementer profile"))
-	if _, err := rt.database.Exec(`INSERT INTO flow_run_agents VALUES(?,?,?,?,?,?,?,?,?,?,?)`, q.Project, q.RunID, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, "implementer", "implementer", pinnedRevision, pinnedDigest[:], profile[:]); err != nil {
+	if _, err := rt.database.Exec(`INSERT INTO flow_run_agents VALUES(?,?,?,?,?,?,?,?,?,?,?)`, q.Project, q.RunID, q.Goal, q.Task, q.WorkflowRun, q.WorkUnit, "implementer", "implementer", pinnedRevision, pinnedDigest[:], profile[:]); err != nil {
 		t.Fatal(err)
 	}
 
@@ -309,13 +309,13 @@ func TestRetainedManifestDamageCannotBecomeFreshAdmission(t *testing.T) {
 			}
 			switch damage {
 			case "identity":
-				m.Admission.Origin.NodeRun.RunID = "different"
+				m.Admission.Origin.WorkExecution.RunID = "different"
 			case "crew":
 				m.Admission.CrewDigest[0] ^= 1
 			case "lane":
 				m.Admission.Lane.ID = "missing"
 			case "graph":
-				m.Admission.Origin.NodeRun.ExecutionGraph = json.RawMessage(`{"ID":"different","Revision":1,"ContentDigest":[1]}`)
+				m.Admission.Origin.WorkExecution.WorkflowRun = "different"
 			}
 			raw, err := json.Marshal(m.Admission)
 			if err != nil {

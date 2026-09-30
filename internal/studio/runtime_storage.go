@@ -44,3 +44,24 @@ func validateRuntimeStorage(ctx context.Context, tx *sql.Tx) error {
 	}
 	return nil
 }
+
+// The current origin store must be explicitly selected. This check runs before
+// independent table initialization and never rewrites prior schema or evidence.
+func validateWorkExecutionStorage(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `SELECT work_execution FROM studio_runs LIMIT 0`)
+	if err != nil {
+		return fmt.Errorf("%w: work execution storage requires an explicitly selected current store", ErrUnavailable)
+	}
+	if err = rows.Close(); err != nil {
+		return err
+	}
+	var exists int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='studio_sessions'`).Scan(&exists); err != nil || exists == 0 {
+		return err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT context_key FROM studio_sessions LIMIT 0`)
+	if err != nil {
+		return fmt.Errorf("%w: session selection storage requires an explicitly selected current store", ErrUnavailable)
+	}
+	return rows.Close()
+}

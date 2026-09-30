@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 type InvestigationCommand struct {
@@ -93,6 +94,7 @@ func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationComm
 	var err error
 	switch {
 	case p.Conflict != nil:
+		if p.FreshPerspective { return out,ErrInvestigation }
 		err = applyInvestigationConflictPlan(ctx, tx, c, item, action, p)
 	case c.Conflict != nil:
 		return out, ErrInvestigation
@@ -170,13 +172,14 @@ func applyInvestigationConflictPlan(ctx context.Context, tx *sql.Tx, c Investiga
 }
 
 func validateNonContinuingInvestigationPlan(p InvestigationPlan) error {
-	if p.Prerequisite != nil {
+	if p.Prerequisite != nil || p.FreshPerspective {
 		return ErrInvestigation
 	}
 	return nil
 }
 
 func applyContinuingInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
+	if p.FreshPerspective && p.Prerequisite != nil { return ErrInvestigation }
 	prerequisite, err := hasPrerequisiteSource(ctx, tx, c.Project, c.Source)
 	if err != nil {
 		return err
@@ -217,8 +220,8 @@ func applyInvestigationPrerequisite(ctx context.Context, tx *sql.Tx, c Investiga
 	}
 	d := p.Prerequisite
 	design := PrerequisiteDesign{
-		Source: c.Source, ExpectedRevision: p.ExpectedRevision,
-		After: domain.Source.After, Before: domain.Source.Node,
+		Source: c.Source, ExpectedWorkflowRun: p.ExpectedWorkflowRun,
+		After: domain.Source.After, Before: domain.Source.WorkUnit,
 		Reason: d.Reason, Work: d.Work, Result: d.Result,
 		Role: d.Role, Input: d.Input, Output: d.Output,
 	}
@@ -243,7 +246,35 @@ func applyInvestigationContinuation(ctx context.Context, tx *sql.Tx, c Investiga
 	if err != nil {
 		return err
 	}
-	if p.Source != c.Source || p.ResultDigest != n.ResultDigest || p.ExpectedRevision != g.Revision || blank(p.Guidance) {
+	if err = validateInvestigationContinuation(ctx, tx, c, item, p, b, g); err != nil {
+		return err
+	}
+	next := buildInvestigationContinuation(b, n, c, p)
+	if err = ValidateBundle(n.Project, next); err != nil {
+		return err
+	}
+	plan := DevelopmentExpansionPlan{Identity: c.CommandID, Source: n.WorkUnit, WorkflowRun: g.WorkflowRun, TaskState: TaskActive, ReplaceReason: "input_superseded"}
+	for _, u := range lineageTask(next, n.Task).Workflow.Units {
+		if u.SourceWork != "" && strings.HasPrefix(string(u.ID), c.CommandID+"/") {
+			plan.ReplaceUnits = append(plan.ReplaceUnits, u.SourceWork)
+		}
+	}
+	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
+		return err
+	}
+	q.WorkflowRun = lineageTask(next, n.Task).Workflow.WorkflowRun
+	if err = settleProjections(ctx, tx, q); err != nil {
+		return err
+	}
+	resume := ResumeReceipt{Resumed: true, RunID: c.Source}
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, c.Source, c.Source, canonicalJSON(resume))
+	return err
+}
+
+func validateInvestigationContinuation(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, b GoalBundle, g WorkflowSpecification) error {
+	n := item.Source
+	var err error
+	if p.Source != c.Source || p.ResultDigest != n.ResultDigest || p.ExpectedWorkflowRun != g.WorkflowRun || blank(p.Guidance) {
 		return ErrInvestigation
 	}
 	if err = investigationPolicy(ctx, tx, n, b, g); err != nil {
@@ -259,21 +290,7 @@ func applyInvestigationContinuation(ctx context.Context, tx *sql.Tx, c Investiga
 	if pending != 0 {
 		return ErrInvestigation
 	}
-	next := buildInvestigationContinuation(b, n, c, p)
-	if err = ValidateBundle(n.Project, next); err != nil {
-		return err
-	}
-	plan := DevelopmentExpansionPlan{Identity: c.CommandID, Source: n.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, TaskState: TaskActive}
-	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
-		return err
-	}
-	q.ExecutionGraph = lineageTask(next, n.Task).Graph.Revision
-	if err = resumeProjection(ctx, tx, q); err != nil {
-		return err
-	}
-	resume := ResumeReceipt{Resumed: true, RunID: c.Source}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, c.Source, c.Source, canonicalJSON(resume))
-	return err
+	return nil
 }
 
 func investigationCommandMatches(item InvestigationQuery, c InvestigationCommand) bool {
@@ -286,15 +303,14 @@ func buildInvestigationContinuation(b GoalBundle, n InvestigationSource, c Inves
 		if next.Tasks[i].ID != n.Task {
 			continue
 		}
-		graph := &next.Tasks[i].Graph
-		for j := range graph.Nodes {
-			if graph.Nodes[j].ID == n.Node {
-				graph.Nodes[j].InvestigationContinuation = &InvestigationContinuation{SourceRun: c.Source, Command: c.CommandID, Artifact: c.Artifact, Digest: c.Digest, Guidance: p.Guidance}
+		g := &next.Tasks[i].Workflow
+		root, _ := registerMaterialSuccessors(g, n.WorkUnit, c.CommandID)
+		for j := range g.Units {
+			if g.Units[j].ID == root {
+				g.Units[j].InvestigationContinuation = &InvestigationContinuation{SourceRun: c.Source, Command: c.CommandID, Artifact: c.Artifact, Digest: c.Digest, Guidance: p.Guidance, FreshPerspective: p.FreshPerspective, SourceResultDigest: n.ResultDigest}
 			}
 		}
-		graph.Revision.Revision++
 	}
-	next.Graph.Revision++
 	return canonicalBundle(next)
 }
 

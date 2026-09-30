@@ -74,14 +74,14 @@ func installConflictFinalizationFault(t *testing.T, f *sessionFixture) {
 	t.Helper()
 	trigger := `CREATE TRIGGER conflict_finalize_fault BEFORE UPDATE OF state ON flow_execution_operations
 WHEN OLD.operation_id='finalize' AND NEW.state='settled'
-AND EXISTS(SELECT 1 FROM flow_runs r WHERE r.id=OLD.run_id AND r.node_id LIKE '%/finalize_implementation')
+AND EXISTS(SELECT 1 FROM flow_execution_records r WHERE r.id=OLD.run_id AND r.work_unit LIKE '%/finalize_implementation')
 BEGIN SELECT RAISE(ABORT,'lost conflict finalization settlement'); END`
 	if _, err := f.server.runtime.database.Exec(trigger); err != nil {
 		t.Fatal(err)
 	}
-	result := `CREATE TRIGGER conflict_result_fault BEFORE UPDATE OF result ON flow_runs
-WHEN OLD.node_id LIKE '%/finalize_implementation'
-AND EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.state!='settled')
+	result := `CREATE TRIGGER conflict_result_fault BEFORE INSERT ON flow_work_results
+WHEN EXISTS(SELECT 1 FROM flow_executions e WHERE e.project=NEW.project AND e.id=NEW.execution_id AND e.work_unit LIKE '%/finalize_implementation')
+AND EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=NEW.execution_id AND o.state!='settled')
 BEGIN SELECT RAISE(ABORT,'crash before conflict Flow result settlement'); END`
 	if _, err := f.server.runtime.database.Exec(result); err != nil {
 		t.Fatal(err)
@@ -113,11 +113,11 @@ func conflictTakeoverEvidenceSnapshot(t *testing.T, f *sessionFixture, finalizer
 
 func loadConflictFinalizationReceipt(t *testing.T, f *sessionFixture, finalizer string, e *conflictTakeoverEvidence) studio.ImplementationFinalizationReceipt {
 	t.Helper()
-	if err := f.server.runtime.database.QueryRow(`SELECT source_node_run,source_agent_run,receipt FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&e.SourceRun, &e.AgentRun, &e.Receipt); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT source_work_execution,source_agent_run,receipt FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&e.SourceRun, &e.AgentRun, &e.Receipt); err != nil {
 		t.Fatal(err)
 	}
 	var receipt studio.ImplementationFinalizationReceipt
-	if json.Unmarshal(e.Receipt, &receipt) != nil || receipt.FinalizationRun != finalizer || string(receipt.SourceAgentRun) != e.AgentRun || receipt.SourceNodeRun != e.SourceRun {
+	if json.Unmarshal(e.Receipt, &receipt) != nil || receipt.FinalizationRun != finalizer || string(receipt.SourceAgentRun) != e.AgentRun || receipt.SourceExecution != e.SourceRun {
 		t.Fatal("invalid conflict finalization receipt", receipt)
 	}
 	return receipt
@@ -163,7 +163,7 @@ func loadConflictGitEvidence(t *testing.T, f *sessionFixture, e *conflictTakeove
 	retention := fmt.Sprintf("refs/studio/implementations/%x", e.Reference.Digest)
 	e.RetentionObject = developmentGit(t, repo, "rev-parse", "--verify", retention)
 	e.RetentionRefs = developmentGit(t, repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/studio/implementations/")
-	manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", e.SourceRun)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", e.SourceRun)
 	if err != nil {
 		t.Fatal(err)
 	}

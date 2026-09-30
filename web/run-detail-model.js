@@ -8,13 +8,13 @@ export const workflowAttemptLabel = run => run.AttemptReference
 const identityMismatch = message => Object.assign(Error(message), { identityMismatch: true });
 
 export class RunDetailController {
-  constructor(project, goal, task, graph, api, changed = () => {}, taskGraph) {
-    Object.assign(this, { project, goal, task, graph, taskGraph, executionGraph: taskGraph?.Revision, api, changed, runs: [], error: '', evidenceAvailable: false, generation: 0, disposed: false });
+  constructor(project, goal, task, graph, api, changed = () => {}, workflow) {
+    Object.assign(this, { project, goal, task, graph, workflow, api, changed, runs: [], error: '', evidenceAvailable: false, generation: 0, disposed: false });
     this.overview = new RunOverview(this);
   }
   dispose() { this.disposed = true; this.generation++; this.overview.dispose(); }
   get progress() {
-    const goal = { Bundle: { Project: this.project, ID: this.goal, Graph: this.graph, Tasks: [{ ID: this.task, Graph: this.taskGraph }] } };
+    const goal = { Bundle: { Project: this.project, ID: this.goal, Graph: this.graph, Tasks: [{ ID: this.task, Workflow: this.workflow }] } };
     return taskStageProgress(goal, this.task, this.projection?.Flow?.Data?.Runtime);
   }
   invalidateEvidence() {
@@ -41,12 +41,12 @@ export class RunDetailController {
 	  const bundle = next.Flow?.Data?.Runtime?.Snapshot?.Bundle;
 	  if (bundle?.Project !== this.project || bundle.ID !== this.goal || bundle.Graph.ID !== this.graph.ID || bundle.Graph.Revision !== this.graph.Revision) throw identityMismatch('Flow Graph revision 불일치 · 목록을 새로고침하세요.');
       const task = bundle.Tasks?.find(item => item.ID === this.task);
-      const executionGraph = task?.Graph?.Revision;
-      if (!executionGraph?.ID || !Number.isSafeInteger(executionGraph.Revision)) throw identityMismatch('Task 실행 Graph revision 불일치 · 목록을 새로고침하세요.');
-      const fingerprint = JSON.stringify([this.project, this.goal, this.task, executionGraph.ID]);
+      const workflow = task?.Workflow;
+      if (typeof workflow?.WorkflowRun !== 'string' || !workflow.WorkflowRun || !Array.isArray(workflow.Units)) throw identityMismatch('Task 수행 identity 불일치 · 목록을 새로고침하세요.');
+      const fingerprint = JSON.stringify([this.project, this.goal, this.task, workflow.WorkflowRun]);
       changedScope = this.scopeFingerprint !== undefined && this.scopeFingerprint !== fingerprint;
-      this.executionGraph = executionGraph; this.taskGraph = task.Graph; this.scopeFingerprint = fingerprint;
-      this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task && run.Graph === executionGraph.ID);
+      this.workflow = workflow; this.scopeFingerprint = fingerprint;
+      this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task && run.WorkflowRun === workflow.WorkflowRun);
       this.evidenceAvailable = true; this.invalidEvidence = false;
     } catch (error) { if (generation === this.generation) { this.error = error.message; this.evidenceAvailable = false; this.invalidEvidence ||= error.identityMismatch === true; } }
     finally { if (generation === this.generation) { this.loading = false; this.backgroundLoading = false; this.changed(); } }

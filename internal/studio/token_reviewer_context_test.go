@@ -16,7 +16,7 @@ func TestTokenReviewerEvidenceFitsCatalogWithoutLosingReport(t *testing.T) {
 	report := tokenReviewerReport(t)
 	packet := &ReviewerPacket{Specification: "Review the exact candidate", Head: "base", Commit: "candidate", Tree: "tree", Diff: []byte("+Formal validation task A.\n"), Report: ReviewerGateReport{Stdout: report, Outcome: "pass"}}
 	before, _ := json.Marshal(packet)
-	admission := AdmissionSnapshot{Review: packet, Origin: ExecutionOrigin{NodeRun: &NodeRunRequest{Material: &TaskMaterial{GoalObjective: "goal", TaskObjective: "review task"}}}}
+	admission := AdmissionSnapshot{Review: packet, Origin: ExecutionOrigin{WorkExecution: &WorkExecutionRequest{Material: &TaskMaterial{GoalObjective: "goal", TaskObjective: "review task"}}}}
 	evidence, err := tokenWorkContext(context.Background(), nil, admission, nil, &tokenWorkEvidence{})
 	if err != nil {
 		t.Fatal(err)

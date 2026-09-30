@@ -57,9 +57,9 @@ func (r Root) RequestInvestigation(ctx context.Context, c InvestigationRequest) 
 	return
 }
 
-func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource, b GoalBundle, g ExecutionGraph) error {
+func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource, b GoalBundle, g WorkflowSpecification) error {
 	if g.Development == nil || g.Development.ConflictAnalysis == nil || TaskIntentDigest(b, lineageTask(b, n.Task)) != n.Intent {
-		return ErrInvestigation
+		return fmt.Errorf("%w: source Task intent or investigation policy changed",ErrInvestigation)
 	}
 	allowed := g.Development.ConflictAnalysis.InvestigateStops
 	if !allowed && g.Development.ConflictRepair != nil && g.Development.ConflictRepair.PrerequisiteRecovery {
@@ -70,42 +70,42 @@ func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource,
 		allowed = count == 1
 	}
 	if !allowed {
-		return ErrInvestigation
+		return fmt.Errorf("%w: source policy excludes investigation",ErrInvestigation)
 	}
 	scope, reason, err := scopeClaimAdmission(ctx, tx, n.Project)
 	if err != nil {
 		return err
 	}
 	if reason != "" || !slices.Contains(scope.Members, ScopeTaskRef{Goal: n.Goal, Task: n.Task}) {
-		return ErrInvestigation
+		return fmt.Errorf("%w: current Task scope unavailable (active=%t,epoch=%d,reason=%s)",ErrInvestigation,scope.Active,scope.Epoch,reason)
 	}
 	control, err := loadExecutionControl(ctx, tx, n.Project)
 	if err != nil {
 		return err
 	}
 	if control.Paused {
-		return ErrInvestigation
+		return fmt.Errorf("%w: Project execution is paused",ErrInvestigation)
 	}
 	return nil
 }
 
 func registerInvestigation(ctx context.Context, tx *sql.Tx, material InvestigationMaterial) (out InvestigationReceipt, err error) {
 	n := material.Source
-	q := ExecutionRequest{Project: n.Project, Goal: n.Goal, Task: n.Task, Node: n.Node, RunID: n.Run}
+	q := ExecutionRequest{Project: n.Project, Goal: n.Goal, Task: n.Task, WorkUnit: n.WorkUnit, RunID: n.Run}
 	b, g, _, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return out, err
 	}
 	if err = investigationPolicy(ctx, tx, n, b, g); err != nil {
-		return out, err
+		return out, fmt.Errorf("investigation current intent/control: %w", err)
 	}
 	if err = investigationSourceCurrent(ctx, tx, n, g); err != nil {
-		return out, err
+		return out, fmt.Errorf("investigation current source work: %w", err)
 	}
-	id := NodeID(fmt.Sprintf("%s/investigation/%d", n.Run, material.Generation))
+	id := WorkID(fmt.Sprintf("%s/investigation/%d", n.Run, material.Generation))
 	p := g.Development.ConflictAnalysis
 	var existing uint32
-	for _, node := range g.Nodes {
+	for _, node := range g.Units {
 		if node.Investigation != nil {
 			existing++
 		}
@@ -113,63 +113,62 @@ func registerInvestigation(ctx context.Context, tx *sql.Tx, material Investigati
 	if existing >= p.MaxAnalyses {
 		return out, ErrInvestigation
 	}
-	definition := Node{ID: id, Key: NodeKey(id), ExecutorKey: p.ExecutorKey, Policy: &p.Retry, Outcomes: []string{"analyzed"}, Outputs: []Port{{Name: "repair_proposal", Type: "repair_proposal"}}, Investigation: &material}
+	definition := WorkUnit{ID: id, Key: WorkKey(id), ExecutorKey: p.ExecutorKey, Policy: &p.Retry, Outcomes: []string{"analyzed"}, Outputs: []Port{{Name: "repair_proposal", Type: "repair_proposal"}}, Investigation: &material}
 	next := buildInvestigationRevision(b, g, n, definition)
 	if err = ValidateBundle(n.Project, next); err != nil {
 		return out, err
 	}
-	plan := DevelopmentExpansionPlan{Identity: string(id), Source: n.Node, NextRevision: g.Revision.Revision + 1, ExpectedRevision: g.Revision, TaskState: TaskActive, AddNodes: []DevelopmentExpansionNode{{ID: id, State: NodePending}}}
-	q.ExecutionGraph = g.Revision
+	plan := DevelopmentExpansionPlan{Identity: string(id), Source: n.WorkUnit, WorkflowRun: g.WorkflowRun, TaskState: TaskActive, AddUnits: []DevelopmentExpansionWork{{ID: id, State: WorkPending}}}
+	q.WorkflowRun = g.WorkflowRun
 	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
 		return out, err
 	}
 	if err = settleProjections(ctx, tx, q); err != nil {
 		return out, err
 	}
-	return InvestigationReceipt{Source: n.Run, Node: id, Generation: material.Generation, Revision: lineageTask(next, n.Task).Graph.Revision}, nil
+	return InvestigationReceipt{Source: n.Run, WorkUnit: id, Generation: material.Generation, WorkflowRun: lineageTask(next, n.Task).Workflow.WorkflowRun}, nil
 }
 
-func investigationSourceCurrent(ctx context.Context, tx *sql.Tx, n InvestigationSource, g ExecutionGraph) error {
+func investigationSourceCurrent(ctx context.Context, tx *sql.Tx, n InvestigationSource, g WorkflowSpecification) error {
 	var latest, state string
 	var digest []byte
-	if err := tx.QueryRowContext(ctx, `SELECT id,state,result_digest FROM flow_runs WHERE project=? AND graph_id=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, n.Project, g.Revision.ID, n.Node).Scan(&latest, &state, &digest); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id,state,result_digest FROM flow_execution_records WHERE project=? AND workflow_id=? AND work_unit=? ORDER BY execution_sequence DESC LIMIT 1`, n.Project, g.WorkflowRun, n.WorkUnit).Scan(&latest, &state, &digest); err != nil {
 		return err
 	}
 	if latest != n.Run || state != "suspended" || !equalDigest(digest, n.ResultDigest) {
 		return ErrInvestigation
 	}
-	var current NodeState
-	if err := tx.QueryRowContext(ctx, `SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, n.Project, g.Revision.ID, g.Revision.Revision, n.Node).Scan(&current); err != nil {
+	var current WorkState
+	if err := tx.QueryRowContext(ctx, `SELECT state FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, n.Project, g.WorkflowRun, n.WorkUnit).Scan(&current); err != nil {
 		return err
 	}
-	if current != NodeParked {
+	if current != WorkParked {
 		return ErrInvestigation
 	}
 	return nil
 }
 
-func buildInvestigationRevision(b GoalBundle, g ExecutionGraph, n InvestigationSource, definition Node) GoalBundle {
+func buildInvestigationRevision(b GoalBundle, g WorkflowSpecification, n InvestigationSource, definition WorkUnit) GoalBundle {
 	next := canonicalBundle(b)
 	for i := range next.Tasks {
 		if next.Tasks[i].ID != n.Task {
 			continue
 		}
-		graph := &next.Tasks[i].Graph
-		for _, node := range graph.Nodes {
-			if node.ID == n.Node {
+		graph := &next.Tasks[i].Workflow
+		for _, node := range graph.Units {
+			if node.ID == n.WorkUnit {
 				definition.Inputs = slices.Clone(node.Inputs)
 			}
 		}
-		graph.Nodes = append(graph.Nodes, definition)
-		graph.Edges = append(graph.Edges, Edge{From: definition.ID, To: n.Node, Kind: RequiresSuccess})
-		for _, edge := range g.Edges {
-			if edge.To == n.Node && edge.Kind == Consumes {
+		definition.SourceWork = n.WorkUnit
+		graph.Units = append(graph.Units, definition)
+		for _, edge := range g.Requirements {
+			if edge.To == n.WorkUnit && edge.Kind == Consumes {
 				edge.To = definition.ID
-				graph.Edges = append(graph.Edges, edge)
+				graph.Requirements = append(graph.Requirements, edge)
 			}
 		}
-		graph.Revision.Revision++
+
 	}
-	next.Graph.Revision++
 	return canonicalBundle(next)
 }

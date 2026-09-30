@@ -255,9 +255,9 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionControlCaller,
 		if err != nil {
 			return err
 		}
-		if preview.Disposition == StartAlreadyRunning || preview.Disposition == StartEmpty || preview.Disposition == StartCompleted {
-			out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Disposition: preview.Disposition, Principal: caller.Principal, Reason: command.Reason}
-			return persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out)
+		if observed, receipt, e := r.recordExecutionStartObservation(ctx, tx, caller, command, preview, scope, hold, digest); observed || e != nil {
+			out = receipt
+			return e
 		}
 		if err = clearExecutionHold(ctx, tx, command.Target, command.ExpectedHoldGeneration); err != nil {
 			return err
@@ -282,6 +282,25 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionControlCaller,
 		return ExecutionStartReceipt{}, err
 	}
 	return out, nil
+}
+
+// An idempotent Start observation records the requested completion obligation
+// without changing membership, holds or dispatch authority.
+func (r Root) recordExecutionStartObservation(ctx context.Context, tx *sql.Tx, caller ExecutionControlCaller, command StartExecutionCommand, preview ExecutionStartPreview, scope ExecutionScopeReceipt, hold ExecutionStopReceipt, digest [32]byte) (bool, ExecutionStartReceipt, error) {
+	var out ExecutionStartReceipt
+	switch preview.Disposition {
+	case StartAlreadyRunning, StartEmpty, StartCompleted:
+	default:
+		return false, out, nil
+	}
+	out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Disposition: preview.Disposition, Principal: caller.Principal, Reason: command.Reason}
+	if preview.Disposition == StartAlreadyRunning {
+		if err := attachTaskCompletionPaths(ctx, tx, command, preview.Members, &r.store.runtime, &out); err != nil {
+			return true, out, err
+		}
+	}
+	err := persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out)
+	return true, out, err
 }
 
 func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID string, preview ExecutionStartPreview, scope ExecutionScopeReceipt, epoch int64) (ExecutionScopeReceipt, error) {

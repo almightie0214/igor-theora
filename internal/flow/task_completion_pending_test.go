@@ -28,22 +28,29 @@ func TestTaskCompletionRecoversAlreadyResumedSource(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(before.Runs, after.Runs) {
 				t.Fatal("original outcomes changed", after, err)
 			}
-			assertTaskCompletionPendingProjection(t, r, c, analysis)
+			assertTaskCompletionPendingProjection(t, r, c, analysis, continuation)
 			assertResumedTaskCompletionClaim(t, r, c, out, resume)
 		})
 	}
 }
 
-func assertTaskCompletionPendingProjection(t *testing.T, r Root, c TaskCompletionRecoveryCommand, analysis NodeID) {
+func assertTaskCompletionPendingProjection(t *testing.T, r Root, c TaskCompletionRecoveryCommand, analysis WorkID, recovered ...bool) {
 	t.Helper()
-	for node, want := range map[NodeID]NodeState{c.SourceNode: NodePending, analysis: NodeParked} {
-		var state NodeState
-		if err := r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, node).Scan(&state); err != nil || state != want {
+	expected := map[WorkID]WorkState{c.SourceWork: WorkPending, analysis: WorkParked}
+	if len(recovered) > 0 {
+		expected[analysis] = WorkSkipped
+		if !recovered[0] {
+			expected[c.SourceWork] = WorkSkipped
+		}
+	}
+	for node, want := range expected {
+		var state WorkState
+		if err := r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, c.Project, c.ExpectedWorkflowRun, node).Scan(&state); err != nil || state != want {
 			t.Fatal("prior projection changed", node, state, err)
 		}
 	}
 	var state string
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_runs WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&state); err != nil || state != "suspended" {
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_execution_records WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&state); err != nil || state != "suspended" {
 		t.Fatal("original source is not suspended", state, err)
 	}
 }
@@ -51,12 +58,12 @@ func assertTaskCompletionPendingProjection(t *testing.T, r Root, c TaskCompletio
 func assertResumedTaskCompletionClaim(t *testing.T, r Root, c TaskCompletionRecoveryCommand, out TaskCompletionRecoveryReceipt, resume ResumeReceipt) {
 	t.Helper()
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "recovered-pending"})
-	if err != nil || claim.Request == nil || claim.Request.Node != out.Node {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != out.WorkUnit {
 		t.Fatal(claim, err)
 	}
 	if out.Continued {
 		q := claim.Request
-		if q.Node != c.SourceNode || q.ContinuationRun != c.SourceRun || q.BudgetReference != resume.BudgetReference || len(q.Checkpoint) == 0 || q.FreshRecovery != nil {
+		if q.WorkUnit != c.SourceWork || q.ContinuationRun != c.SourceRun || q.BudgetReference != resume.BudgetReference || len(q.Checkpoint) == 0 || q.FreshRecovery != nil {
 			t.Fatal("prior continuation authority lost", q)
 		}
 	} else {
@@ -66,11 +73,11 @@ func assertResumedTaskCompletionClaim(t *testing.T, r Root, c TaskCompletionReco
 
 func TestTaskCompletionRejectsUnprovenPendingSource(t *testing.T) {
 	for name, query := range map[string]string{
-		"missing-resume":   `UPDATE flow_nodes SET state='pending' WHERE project=? AND (graph_id,id) IN (SELECT graph_id,node_id FROM flow_runs WHERE id=?)`,
-		"different-resume": `INSERT INTO flow_events(project,entity_id,run_id,evidence) SELECT project,node_id,id,'{"Resumed":true,"RunID":"different-run","BudgetReference":""}' FROM flow_runs WHERE project=? AND id=?`,
-		"active-run":       `UPDATE flow_runs SET state='running' WHERE project=? AND id=?`,
-		"unsettled-source": `UPDATE flow_runs SET result=json_set(result,'$.EffectState','unknown') WHERE project=? AND id=?`,
-		"budget-approval":  `UPDATE flow_runs SET result=json_set(result,'$.Class','budget_exhausted','$.BudgetEvidence','existing-authority') WHERE project=? AND id=?`,
+		"missing-resume":   `UPDATE flow_work_progress SET state='pending' WHERE project=? AND (workflow_id,id) IN (SELECT workflow_id,work_unit FROM flow_execution_records WHERE id=?)`,
+		"different-resume": `INSERT INTO flow_events(project,entity_id,run_id,evidence) SELECT project,work_unit,id,'{"Resumed":true,"RunID":"different-run","BudgetReference":""}' FROM flow_execution_records WHERE project=? AND id=?`,
+		"active-run":       `INSERT INTO flow_claims SELECT project,id,epoch,claim_token,'active',30000000000,'' FROM flow_executions WHERE project=? AND id=?`,
+		"unsettled-source": `UPDATE flow_execution_observations SET result=json_set(result,'$.EffectState','unknown') WHERE project=? AND run_id=?`,
+		"budget-approval":  `UPDATE flow_execution_observations SET result=json_set(result,'$.Class','budget_exhausted','$.BudgetEvidence','existing-authority') WHERE project=? AND run_id=?`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, continuation := range []bool{true, false} {
@@ -79,6 +86,9 @@ func TestTaskCompletionRejectsUnprovenPendingSource(t *testing.T) {
 					if _, err := r.ResumeParked(t.Context(), ResumeParkedCommand{Project: c.Project, CommandID: "prior-resume", ExpectedRun: c.SourceRun, BudgetReference: "existing-authority"}); err != nil {
 						t.Fatal(err)
 					}
+				}
+				if name == "unsettled-source" || name == "budget-approval" {
+					allowNativeObservationCorruption(t, r)
 				}
 				if _, err := r.store.db.Exec(query, c.Project, c.SourceRun); err != nil {
 					t.Fatal(err)

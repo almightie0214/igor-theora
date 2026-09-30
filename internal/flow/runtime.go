@@ -106,7 +106,7 @@ func (r Root) RenewLease(ctx context.Context, c RenewLeaseCommand) (LeaseReceipt
 		if old, ok := rt.deadlines[c.RunID]; !ok || !now.Before(old) {
 			return ErrStaleRun
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE flow_claims SET lease_observed_utc=? WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active' AND EXISTS(SELECT 1 FROM flow_runs WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?)`, now.UTC().Format(time.RFC3339Nano), c.Project, c.RunID, c.Epoch, c.ClaimToken, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+		result, err := tx.ExecContext(ctx, `UPDATE flow_claims SET lease_observed_utc=? WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active' AND EXISTS(SELECT 1 FROM flow_execution_records WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?)`, now.UTC().Format(time.RFC3339Nano), c.Project, c.RunID, c.Epoch, c.ClaimToken, c.Project, c.RunID, c.Epoch, c.ClaimToken)
 		if err != nil {
 			return err
 		}

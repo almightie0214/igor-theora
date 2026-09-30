@@ -14,7 +14,7 @@ import (
 // No callback or external effect runs in the transaction.
 type DevelopmentExpansionApplication struct {
 	Plan     DevelopmentExpansionPlan
-	Bindings []Edge
+	Bindings []WorkDependency
 }
 
 // SettleDevelopment is the low-level adversarial-test seam for a supplied plan.
@@ -28,7 +28,7 @@ func (r Root) SettleDevelopment(ctx context.Context, c SettleCommand, applicatio
 // kernel has ruled out an exact replay. Fresh acceptance still happens in the
 // same transaction; a lost response returns the original receipt without
 // consuming another semantic round.
-func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assignment NodeID) (SettleReceipt, error) {
+func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assignment WorkID) (SettleReceipt, error) {
 	return r.settle(ctx, c, nil, func(ctx context.Context, tx *sql.Tx, c SettleCommand) (*DevelopmentExpansionApplication, error) {
 		return r.planAcceptedDevelopmentWithAssignment(ctx, tx, c, assignment)
 	})
@@ -38,7 +38,7 @@ func (r Root) planAcceptedDevelopment(ctx context.Context, tx *sql.Tx, c SettleC
 	return r.planAcceptedDevelopmentWithAssignment(ctx, tx, c, "")
 }
 
-func (r Root) planAcceptedDevelopmentWithAssignment(ctx context.Context, tx *sql.Tx, c SettleCommand, assignment NodeID) (*DevelopmentExpansionApplication, error) {
+func (r Root) planAcceptedDevelopmentWithAssignment(ctx context.Context, tx *sql.Tx, c SettleCommand, assignment WorkID) (*DevelopmentExpansionApplication, error) {
 	q, node, err := r.store.settlementRun(ctx, tx, c)
 	if err != nil {
 		return nil, fmt.Errorf("plan accepted development run: %w", err)
@@ -60,17 +60,17 @@ func (r Root) planAcceptedDevelopmentWithAssignment(ctx context.Context, tx *sql
 		}
 		return nil, fmt.Errorf("load accepted development: %w", err)
 	}
-	if _, managed := developmentBinding(graph, q.Node); !managed {
+	if _, managed := developmentBinding(graph, q.WorkUnit); !managed {
 		return nil, nil
 	}
-	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Workflow: snapshot, Source: q.WorkUnit, Result: c})
 	if err != nil {
 		return nil, fmt.Errorf("plan accepted expansion: %w", err)
 	}
 	if assignment == "" {
-		assignment = developmentArtifactProducer(graph, q.Node, "assignment", map[NodeID]bool{})
+		assignment = developmentArtifactProducer(graph, q.WorkUnit, "assignment", map[WorkID]bool{})
 	}
-	application, err := DevelopmentWorkflowApplication(graph, q.Node, plan, assignment)
+	application, err := DevelopmentWorkflowApplication(graph, q.WorkUnit, plan, assignment)
 	if err != nil {
 		return nil, fmt.Errorf("bind accepted expansion: %w", err)
 	}
@@ -85,21 +85,21 @@ func planCorrectionAssignmentExpansion(ctx context.Context, tx *sql.Tx, q Execut
 	return planCorrectionAssignment(ctx, tx, q, c, graph, snapshot)
 }
 
-func planCorrectionAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, graph ExecutionGraph, snapshot DevelopmentExpansionSnapshot) (*DevelopmentExpansionApplication, error) {
+func planCorrectionAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, graph WorkflowSpecification, snapshot DevelopmentExpansionSnapshot) (*DevelopmentExpansionApplication, error) {
 	material, assignment, err := acceptedCorrectionAssignment(ctx, tx, q, c)
 	if err != nil {
 		return nil, err
 	}
-	sourceID, source, nodes, err := acceptedCorrectionSource(graph, snapshot, *material.Node.ReviewTriage, assignment)
+	sourceID, source, nodes, err := acceptedCorrectionSource(graph, snapshot, *material.WorkUnit.ReviewTriage, assignment)
 	if err != nil {
 		return nil, err
 	}
-	p := newAcceptedCorrectionPlan(snapshot, q.Node, sourceID, c)
+	p := newAcceptedCorrectionPlan(snapshot, q.WorkUnit, sourceID, c)
 	p, err = buildAcceptedDevelopmentCorrection(snapshot, nodes, source, p)
 	if err != nil {
 		return nil, fmt.Errorf("build accepted correction: %w", err)
 	}
-	return bindAcceptedCorrection(graph, p, q.Node, sourceID, *material.Node.ReviewTriage)
+	return bindAcceptedCorrection(graph, p, q.WorkUnit, sourceID, *material.WorkUnit.ReviewTriage)
 }
 
 func acceptedCorrectionAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand) (ClaimMaterial, FixAssignment, error) {
@@ -110,7 +110,7 @@ func acceptedCorrectionAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err != nil {
 		return ClaimMaterial{}, FixAssignment{}, err
 	}
-	if material.Node.ReviewTriage == nil || len(c.Outputs) != 1 || c.Outputs[0].Port != "assignment" {
+	if material.WorkUnit.ReviewTriage == nil || len(c.Outputs) != 1 || c.Outputs[0].Port != "assignment" {
 		return ClaimMaterial{}, FixAssignment{}, ErrDevelopmentExpansion
 	}
 	assignment, err := DecodeFixAssignment(c.Outputs[0].Payload)
@@ -124,37 +124,37 @@ func acceptedCorrectionAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	return material, assignment, nil
 }
 
-func acceptedCorrectionSource(g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, triage ReviewTriageMaterial, assignment FixAssignment) (NodeID, DevelopmentExpansionNode, map[NodeID]DevelopmentExpansionNode, error) {
+func acceptedCorrectionSource(g WorkflowSpecification, snapshot DevelopmentExpansionSnapshot, triage ReviewTriageMaterial, assignment FixAssignment) (WorkID, DevelopmentExpansionWork, map[WorkID]DevelopmentExpansionWork, error) {
 	sourceID, err := correctionSourceNode(g, triage)
 	if err != nil {
-		return "", DevelopmentExpansionNode{}, nil, err
+		return "", DevelopmentExpansionWork{}, nil, err
 	}
-	nodes := make(map[NodeID]DevelopmentExpansionNode)
-	var source DevelopmentExpansionNode
-	for _, node := range snapshot.Nodes {
+	nodes := make(map[WorkID]DevelopmentExpansionWork)
+	var source DevelopmentExpansionWork
+	for _, node := range snapshot.Units {
 		nodes[node.ID] = node
 		if node.ID == sourceID {
 			source = node
 		}
 	}
 	if source.ID == "" || source.Round+1 != assignment.Round {
-		return "", DevelopmentExpansionNode{}, nil, ErrDevelopmentExpansion
+		return "", DevelopmentExpansionWork{}, nil, ErrDevelopmentExpansion
 	}
 	return sourceID, source, nodes, nil
 }
 
-func newAcceptedCorrectionPlan(snapshot DevelopmentExpansionSnapshot, triage, sourceID NodeID, c SettleCommand) DevelopmentExpansionPlan {
+func newAcceptedCorrectionPlan(snapshot DevelopmentExpansionSnapshot, triage, sourceID WorkID, c SettleCommand) DevelopmentExpansionPlan {
 	digest := commandDigest("result", canonicalResult(c))
 	identity := commandDigest("development_correction", struct {
-		Graph  GraphRevision
-		Triage NodeID
-		Source NodeID
-		Result [32]byte
-	}{snapshot.Revision, triage, sourceID, digest})
-	return DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: sourceID, ResultDigest: digest, ExpectedRevision: snapshot.Revision, SnapshotDigest: developmentSnapshotDigest(snapshot), NextRevision: snapshot.Revision.Revision + 1, TaskState: TaskActive}
+		Workflow string
+		Triage   WorkID
+		Source   WorkID
+		Result   [32]byte
+	}{snapshot.WorkflowRun, triage, sourceID, digest})
+	return DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: sourceID, ResultDigest: digest, WorkflowRun: snapshot.WorkflowRun, TaskState: TaskActive}
 }
 
-func bindAcceptedCorrection(graph ExecutionGraph, p DevelopmentExpansionPlan, triage, sourceID NodeID, material ReviewTriageMaterial) (*DevelopmentExpansionApplication, error) {
+func bindAcceptedCorrection(graph WorkflowSpecification, p DevelopmentExpansionPlan, triage, sourceID WorkID, material ReviewTriageMaterial) (*DevelopmentExpansionApplication, error) {
 	prepare, err := correctionPrepare(graph, sourceID)
 	if err != nil {
 		return nil, err
@@ -168,7 +168,7 @@ func bindAcceptedCorrection(graph ExecutionGraph, p DevelopmentExpansionPlan, tr
 	return &DevelopmentExpansionApplication{Plan: p, Bindings: bindings}, nil
 }
 
-func correctionPrepare(g ExecutionGraph, source NodeID) (NodeID, error) {
+func correctionPrepare(g WorkflowSpecification, source WorkID) (WorkID, error) {
 	binding, ok := developmentBinding(g, source)
 	if !ok {
 		return "", ErrDevelopmentExpansion
@@ -176,7 +176,7 @@ func correctionPrepare(g ExecutionGraph, source NodeID) (NodeID, error) {
 	if binding.Stage == DevelopmentPrepare {
 		return source, nil
 	}
-	for _, edge := range g.Edges {
+	for _, edge := range g.Requirements {
 		if edge.To == source && edge.Kind == Consumes && edge.Input == "preparation" {
 			prepare, ok := developmentBinding(g, edge.From)
 			if ok && prepare.Stage == DevelopmentPrepare && prepare.BranchID == binding.BranchID && prepare.Round == binding.Round {
@@ -188,34 +188,34 @@ func correctionPrepare(g ExecutionGraph, source NodeID) (NodeID, error) {
 }
 
 func expectedTriageAssignment(q ExecutionRequest, material ClaimMaterial, assignment FixAssignment) (FixAssignment, error) {
-	if material.Node.ReviewTriage.Conflict != nil {
-		return prepareConflictFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun)
+	if material.WorkUnit.ReviewTriage.Conflict != nil {
+		return prepareConflictFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousExecution)
 	}
-	if material.Node.ReviewTriage.Gate != "" {
-		return prepareGateFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun)
+	if material.WorkUnit.ReviewTriage.Gate != "" {
+		return prepareGateFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousExecution)
 	}
-	return prepareReviewFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun)
+	return prepareReviewFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousExecution)
 }
 
-func correctionSourceNode(g ExecutionGraph, triage ReviewTriageMaterial) (NodeID, error) {
+func correctionSourceNode(g WorkflowSpecification, triage ReviewTriageMaterial) (WorkID, error) {
 	if triage.Review != "" {
 		return triage.Review, nil
 	}
 	if triage.Gate != "" {
 		return triage.Gate, nil
 	}
-	for _, node := range g.Nodes {
+	for _, node := range g.Units {
 		if triage.Conflict != nil && node.ID == triage.Conflict.Analysis && node.Investigation != nil {
-			return node.Investigation.Source.Node, nil
+			return node.Investigation.Source.WorkUnit, nil
 		}
 	}
 	return "", ErrConflictRepair
 }
 
-func triageMaterial(g ExecutionGraph, id NodeID) *ReviewTriageMaterial {
-	for i := range g.Nodes {
-		if g.Nodes[i].ID == id {
-			return g.Nodes[i].ReviewTriage
+func triageMaterial(g WorkflowSpecification, id WorkID) *ReviewTriageMaterial {
+	for i := range g.Units {
+		if g.Units[i].ID == id {
+			return g.Units[i].ReviewTriage
 		}
 	}
 	return nil
@@ -226,7 +226,7 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err != nil {
 		return nil, err
 	}
-	_, managed := developmentBinding(lineageTask(s.Bundle, q.Task).Graph, q.Node)
+	_, managed := developmentBinding(lineageTask(s.Bundle, q.Task).Workflow, q.WorkUnit)
 	if !managed {
 		return prepareTriageSettlement(ctx, tx, q, c, a, s.Bundle)
 	}
@@ -254,7 +254,7 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err := validateIntegrationHeadChange(ctx, tx, q, c, g); err != nil {
 		return nil, err
 	}
-	if err := replanDevelopmentSettlement(g, snapshot, q.Node, c, a); err != nil {
+	if err := replanDevelopmentSettlement(g, snapshot, q.WorkUnit, c, a); err != nil {
 		return nil, err
 	}
 	if c.Outcome == string(DevelopmentHeadChanged) {
@@ -267,7 +267,7 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 }
 
 func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, snapshot GoalBundle) (*GoalBundle, error) {
-	apply, err := validateTriageSettlement(lineageTask(snapshot, q.Task).Graph, q.Node, c, a)
+	apply, err := validateTriageSettlement(lineageTask(snapshot, q.Task).Workflow, q.WorkUnit, c, a)
 	if err != nil || !apply {
 		return nil, err
 	}
@@ -275,17 +275,11 @@ func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	if err != nil {
 		return nil, err
 	}
-	if a.Plan.ExpectedRevision == observed.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(observed) {
-		return nil, ErrRevisionConflict
-	}
 	fresh, err := planCorrectionAssignment(ctx, tx, q, c, graph, observed)
 	if err != nil {
 		return nil, err
 	}
-	if a.Plan.ExpectedRevision == fresh.Plan.ExpectedRevision && a.Plan.SnapshotDigest != fresh.Plan.SnapshotDigest {
-		return nil, ErrRevisionConflict
-	}
-	if err = checkDevelopmentPreconditions(DevelopmentExpansionSnapshot{Revision: fresh.Plan.ExpectedRevision}, fresh.Plan, a.Plan); err != nil {
+	if err = checkDevelopmentPreconditions(DevelopmentExpansionSnapshot{WorkflowRun: fresh.Plan.WorkflowRun}, fresh.Plan, a.Plan); err != nil {
 		return nil, err
 	}
 	if !reflect.DeepEqual(sortValues(fresh.Bindings), sortValues(a.Bindings)) {
@@ -298,7 +292,7 @@ func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	return &next, err
 }
 
-func validateTriageSettlement(g ExecutionGraph, node NodeID, c SettleCommand, a *DevelopmentExpansionApplication) (bool, error) {
+func validateTriageSettlement(g WorkflowSpecification, node WorkID, c SettleCommand, a *DevelopmentExpansionApplication) (bool, error) {
 	if triageMaterial(g, node) == nil {
 		if a != nil {
 			return false, ErrDevelopmentExpansion
@@ -318,11 +312,8 @@ func validateTriageSettlement(g ExecutionGraph, node NodeID, c SettleCommand, a 
 	return true, nil
 }
 
-func replanDevelopmentSettlement(g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, source NodeID, c SettleCommand, a *DevelopmentExpansionApplication) error {
-	if a.Plan.ExpectedRevision == snapshot.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
-		return ErrRevisionConflict
-	}
-	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: source, Result: c})
+func replanDevelopmentSettlement(g WorkflowSpecification, snapshot DevelopmentExpansionSnapshot, source WorkID, c SettleCommand, a *DevelopmentExpansionApplication) error {
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Workflow: snapshot, Source: source, Result: c})
 	if err != nil {
 		return err
 	}
@@ -337,17 +328,12 @@ func replanDevelopmentSettlement(g ExecutionGraph, snapshot DevelopmentExpansion
 }
 
 func checkDevelopmentPreconditions(snapshot DevelopmentExpansionSnapshot, fresh, supplied DevelopmentExpansionPlan) error {
-	if supplied.ExpectedRevision != snapshot.Revision {
-		if supplied.ExpectedRevision.ID != snapshot.Revision.ID || supplied.ExpectedRevision.Revision >= snapshot.Revision.Revision {
-			return ErrRevisionConflict
-		}
-		// Only the snapshot-dependent preconditions and sibling completion leaves
-		// may change. The source-owned delta and Artifact binding IDs stay fixed.
-		supplied.ExpectedRevision = fresh.ExpectedRevision
-		supplied.SnapshotDigest = fresh.SnapshotDigest
-		supplied.NextRevision = fresh.NextRevision
-		supplied.CompletionNodes = fresh.CompletionNodes
+	if supplied.WorkflowRun != snapshot.WorkflowRun {
+		return ErrStaleRun
 	}
+	// Recompute the required join from current siblings while preserving the
+	// source-owned registration and replacement delta.
+	supplied.Required = fresh.Required
 	if !reflect.DeepEqual(fresh, supplied) {
 		return ErrDevelopmentExpansion
 	}
@@ -357,13 +343,13 @@ func checkDevelopmentPreconditions(snapshot DevelopmentExpansionSnapshot, fresh,
 // The planner sees only control edges between managed nodes. Check the full
 // runtime boundary so omitted dependencies cannot propagate skips outside the
 // replacement closure, including paths through ordinary nodes.
-func validateDevelopmentReplacementBindings(g ExecutionGraph, plan DevelopmentExpansionPlan) error {
-	retired := make(map[NodeID]bool)
+func validateDevelopmentReplacementBindings(g WorkflowSpecification, plan DevelopmentExpansionPlan) error {
+	retired := make(map[WorkID]bool)
 	source, _ := developmentBinding(g, plan.Source)
-	for _, id := range plan.ReplaceNodes {
+	for _, id := range plan.ReplaceUnits {
 		retired[id] = true
 	}
-	for _, edge := range g.Edges {
+	for _, edge := range g.Requirements {
 		if retired[edge.From] && !retired[edge.To] {
 			return ErrDevelopmentExpansion
 		}
@@ -385,38 +371,37 @@ func validateDevelopmentReplacementBindings(g ExecutionGraph, plan DevelopmentEx
 	return nil
 }
 
-func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a DevelopmentExpansionApplication, repair *ConflictRepairMaterial) (GoalBundle, error) {
+func buildDevelopmentRevision(b GoalBundle, g WorkflowSpecification, task TaskID, a DevelopmentExpansionApplication, repair *ConflictRepairMaterial) (GoalBundle, error) {
 	b = canonicalBundle(b)
 	for i := range b.Tasks {
 		if b.Tasks[i].ID != task {
 			continue
 		}
-		next := &b.Tasks[i].Graph
-		next.Revision.Revision = a.Plan.NextRevision
-		next.CompletionNodes = a.Plan.CompletionNodes
-		for _, id := range a.Plan.ReplaceNodes {
-			for j := range next.Development.Nodes {
-				if next.Development.Nodes[j].ID == id {
-					next.Development.Nodes[j].Retired = true
+		next := &b.Tasks[i].Workflow
+		next.Required = a.Plan.Required
+		for _, id := range a.Plan.ReplaceUnits {
+			for j := range next.Development.Units {
+				if next.Development.Units[j].ID == id {
+					next.Development.Units[j].Retired = true
 				}
 			}
 		}
-		added := make(map[NodeID]bool)
+		added := make(map[WorkID]bool)
 		if err := appendReviewTriage(next, g, a.Plan, repair); err != nil {
 			return b, err
 		}
-		for _, node := range a.Plan.AddNodes {
+		for _, node := range a.Plan.AddUnits {
 			added[node.ID] = true
 			definition := developmentNodeFor(g, node)
-			next.Nodes = append(next.Nodes, definition)
-			next.Development.Nodes = append(next.Development.Nodes, DevelopmentNodeBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})
+			definition.SourceWork = a.Plan.Source
+			next.Units = append(next.Units, definition)
+			next.Development.Units = append(next.Development.Units, DevelopmentWorkBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})
 		}
-		next.Edges = append(next.Edges, a.Plan.AddEdges...)
+		next.Requirements = append(next.Requirements, a.Plan.AddEdges...)
 		if err := appendDevelopmentInputs(next, a, added); err != nil {
 			return b, err
 		}
 	}
-	b.Graph.Revision++
 	b = canonicalBundle(b)
 	if err := validatePublishUTF8(PublishCommand{Bundle: b}); err != nil {
 		return b, err
@@ -427,7 +412,7 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 	return b, nil
 }
 
-func appendDevelopmentInputs(next *ExecutionGraph, a DevelopmentExpansionApplication, added map[NodeID]bool) error {
+func appendDevelopmentInputs(next *WorkflowSpecification, a DevelopmentExpansionApplication, added map[WorkID]bool) error {
 	for _, edge := range a.Bindings {
 		if a.Plan.Triage != "" && edge.Input == "assignment" && edge.From != a.Plan.Triage {
 			return ErrDevelopmentExpansion
@@ -435,7 +420,7 @@ func appendDevelopmentInputs(next *ExecutionGraph, a DevelopmentExpansionApplica
 		if edge.Kind != Consumes || !added[edge.To] {
 			return ErrDevelopmentExpansion
 		}
-		next.Edges = append(next.Edges, edge)
+		next.Requirements = append(next.Requirements, edge)
 	}
 	return nil
 }

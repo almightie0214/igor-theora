@@ -18,7 +18,7 @@ func scopeClaimAdmission(ctx context.Context, tx *sql.Tx, project ProjectKey) (E
 	return scope, "", nil
 }
 
-func scopeClaimCandidates(scope ExecutionScopeReceipt, goal GoalID, ready []NodeDecision, o DecisionObservation) ([]NodeDecision, string) {
+func scopeClaimCandidates(scope ExecutionScopeReceipt, goal GoalID, ready []WorkDecision, o DecisionObservation) ([]WorkDecision, string) {
 	if len(ready) == 0 {
 		return nil, "waiting_dependency"
 	}
@@ -26,7 +26,7 @@ func scopeClaimCandidates(scope ExecutionScopeReceipt, goal GoalID, ready []Node
 	for _, member := range scope.Members {
 		members[member] = true
 	}
-	var included []NodeDecision
+	var included []WorkDecision
 	for _, candidate := range ready {
 		if members[ScopeTaskRef{Goal: goal, Task: candidate.Task}] {
 			included = append(included, candidate)

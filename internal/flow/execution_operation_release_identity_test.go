@@ -47,6 +47,7 @@ func TestExecutionOperationReleaseReplayAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = reopenOperationRuntime(t, r)
+	approveClaimFixture(t, r, q.Project)
 	c.CommandID = "reopen-cleanup"
 	current := claimOperation(t, r, c)
 	reserveOperation(t, r, current, "process-next", "repo")

@@ -48,7 +48,7 @@ func (s *LocalAPIServer) queryInvestigationNotifications(ctx context.Context, pr
 	studioRuns := make(map[string]studio.ExecutionRun)
 	if ownerRuns, queryErr := s.runtime.agents.store.QueryExecutionRunOwners(ctx, string(project), runs); queryErr == nil {
 		for _, run := range ownerRuns {
-			if observeRuns[run.NodeRun] {
+			if observeRuns[run.Execution] {
 				workspace, source, sourceErr := s.runtime.agents.store.ObserveExecutionSource(ctx, run)
 				run.Workspace = workspace
 				if sourceErr == nil {
@@ -59,7 +59,7 @@ func (s *LocalAPIServer) queryInvestigationNotifications(ctx context.Context, pr
 			} else if source, sourceErr := s.runtime.agents.store.ExecutionSourceReference(ctx, run); sourceErr == nil {
 				run.Source = &source
 			}
-			studioRuns[run.NodeRun] = run
+			studioRuns[run.Execution] = run
 		}
 	}
 	currentCrew, crewErr := s.runtime.root.crew.QueryCurrent(ctx, crew.ProjectKey(project))
@@ -284,7 +284,7 @@ func (s *LocalAPIServer) applyInvestigationItem(ctx context.Context, c flow.Inve
 }
 
 func (s *LocalAPIServer) applyCompletionInvestigation(ctx context.Context, c flow.InvestigationCommand, item flow.InvestigationQuery, scope studio.ProcessDelegationScope) (flow.InvestigationDecision, bool, error) {
-	continuation := flow.PrerequisiteSource{Project: c.Project, Goal: item.Source.Goal, Task: item.Source.Task, Node: item.Source.Node, Run: c.Source}
+	continuation := flow.PrerequisiteSource{Project: c.Project, Goal: item.Source.Goal, Task: item.Source.Task, WorkUnit: item.Source.WorkUnit, Run: c.Source}
 	if err := s.validatePrerequisiteSource(ctx, continuation, scope); err == nil {
 		return flow.InvestigationDecision{}, false, nil
 	}

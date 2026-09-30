@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"reflect"
@@ -9,22 +10,20 @@ import (
 
 func TestWorkflowSubunitsAndAcceptedNodeCompletion(t *testing.T) {
 	r, q := settlementFixture(t)
-	if q.WorkflowRun == "" || q.WorkUnit != "node:"+string(q.Node) {
-		t.Fatal("claim did not register workflow work", q)
-	}
+	assertWorkflowRegisteredClaim(t, r, q)
 	var previous string
 	for i := 1; i <= 4; i++ {
 		previous = completeWorkflowUnitFixture(t, r, q, i, previous)
 	}
 	var state string
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND id=?`, q.Project, q.Node).Scan(&state); err != nil || state != "running" {
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_work_progress WHERE project=? AND id=?`, q.Project, q.WorkUnit).Scan(&state); err != nil || state != "running" {
 		t.Fatal("subunit counts advanced parent", state, err)
 	}
 	c := successResult(q)
 	binding := reviewFixtureBinding()
 	c.Completion = &CompletionEvidence{Session: "implementation-session", LedgerRevision: 5, Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{"implementation-evidence"}}
 	receipt, err := r.Settle(t.Context(), c)
-	if err != nil || receipt.Completion == nil || receipt.Completion.PreviousCheckpoint != previous {
+	if err != nil || receipt.Completion == nil || receipt.Completion.PreviousCheckpoint != previous || receipt.Completion.WorkUnit != q.WorkUnit {
 		t.Fatal(receipt, err)
 	}
 	workflow, err := r.QueryCurrentWorkflow(t.Context(), q.Project, q.Task)
@@ -38,6 +37,21 @@ func TestWorkflowSubunitsAndAcceptedNodeCompletion(t *testing.T) {
 	var count int
 	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE workflow_id=?`, q.WorkflowRun).Scan(&count); err != nil || count != 5 {
 		t.Fatal(count, err)
+	}
+}
+
+func assertWorkflowRegisteredClaim(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	if q.WorkflowRun == "" || q.WorkUnit == "" {
+		t.Fatal("claim did not register workflow work", q)
+	}
+	var registered WorkUnit
+	if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+		var err error
+		registered, err = readWorkUnit(t.Context(), tx, q.Project, q.WorkflowRun, q.WorkUnit)
+		return err
+	}); err != nil || registered.ID != q.WorkUnit || registered.WorkflowRun != q.WorkflowRun || registered.ExecutorKey != q.ExecutorKey {
+		t.Fatal("execution did not bind direct registered work", registered, err)
 	}
 }
 
@@ -58,15 +72,18 @@ func TestWorkflowRejectsUndeclaredAndForeignSubunit(t *testing.T) {
 }
 
 func TestWorkflowSessionPurposeFollowsWorkNotCheckpointProducer(t *testing.T) {
-	g := ExecutionGraph{Development: &DevelopmentGraphTemplate{Nodes: []DevelopmentNodeBinding{
+	g := WorkflowSpecification{Development: &DevelopmentWorkflowTemplate{Units: []DevelopmentWorkBinding{
 		{ID: "implement", Stage: DevelopmentImplement}, {ID: "review-one", Stage: DevelopmentReview},
 		{ID: "fix", Stage: DevelopmentFix}, {ID: "review-two", Stage: DevelopmentReview},
 	}}}
-	implementation := workflowNodeUnit(g, "implement")
-	if fix := workflowNodeUnit(g, "fix"); fix.SessionPurpose != implementation.SessionPurpose {
+	for _, binding := range g.Development.Units {
+		g.Units = append(g.Units, WorkUnit{ID: binding.ID})
+	}
+	g = registeredSpecification(g, "workflow")
+	implementation, first, fix, next := g.Units[0], g.Units[1], g.Units[2], g.Units[3]
+	if fix.SessionPurpose != implementation.SessionPurpose {
 		t.Fatal("fix abandoned implementation Session", fix)
 	}
-	first, next := workflowNodeUnit(g, "review-one"), workflowNodeUnit(g, "review-two")
 	if first.SessionPurpose == next.SessionPurpose || first.SessionPurpose == implementation.SessionPurpose {
 		t.Fatal("independent reviews share a Session", first, next)
 	}
@@ -139,13 +156,13 @@ func completeWorkflowUnitFixture(t *testing.T, r Root, q ExecutionRequest, i int
 	binding := reviewFixtureBinding()
 	id := fmt.Sprintf("implementation/U%d", i)
 	command := RegisterWorkUnitCommand{Project: q.Project, CommandID: "register-" + id, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken,
-		Unit: WorkUnit{ID: id, WorkflowRun: q.WorkflowRun, Parent: q.WorkUnit, Meaning: id + " completed"}}
+		Unit: WorkUnit{ID: WorkID(id), WorkflowRun: q.WorkflowRun, Parent: q.WorkUnit, Meaning: id + " completed"}}
 	unit, err := r.RegisterWorkUnit(t.Context(), command)
-	if err != nil || unit.Node != q.Node {
+	if err != nil || unit.Parent != q.WorkUnit {
 		t.Fatal(unit, err)
 	}
 	complete := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-" + id, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken,
-		WorkUnit: id, Outcome: "completed", CompletionEvidence: CompletionEvidence{Session: "implementation-session", LedgerRevision: int64(i), Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{"evidence:" + id}}}
+		WorkUnit: WorkID(id), Outcome: "completed", CompletionEvidence: CompletionEvidence{Session: "implementation-session", LedgerRevision: int64(i), Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{"evidence:" + id}}}
 	checkpoint, err := r.CompleteWorkUnit(t.Context(), complete)
 	if err != nil || checkpoint.PreviousCheckpoint != previous || checkpoint.WorkflowRun != q.WorkflowRun {
 		t.Fatal(checkpoint, err)
@@ -161,4 +178,42 @@ func completeWorkflowUnitFixture(t *testing.T, r Root, q ExecutionRequest, i int
 	}
 
 	return checkpoint.ID
+}
+
+func TestCompleteWorkUnitAcceptsExactDispatchedResult(t *testing.T) {
+	r, q := settlementFixture(t)
+	result := successResult(q)
+	command := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-dispatched", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, WorkUnit: q.WorkUnit, Outcome: result.Outcome, Result: &result, CompletionEvidence: CompletionEvidence{Evidence: []string{"typed work completed"}}}
+	assertDispatchedCompletionRejectsForeignWork(t, r, command)
+	checkpoint, err := r.CompleteWorkUnit(t.Context(), command)
+	if err != nil || checkpoint.WorkUnit != q.WorkUnit || checkpoint.SourceExecution != q.RunID || checkpoint.WorkflowRun != q.WorkflowRun || checkpoint.Outcome != result.Outcome {
+		t.Fatal("typed dispatched completion lost immutable work identity", checkpoint, err)
+	}
+	current, err := r.QueryRuntime(t.Context(), q.Project, q.Goal)
+	if err != nil || current.Snapshot.Units[q.WorkUnit].State != WorkSucceeded || len(current.Snapshot.Units[q.WorkUnit].Outputs) != len(result.Outputs) {
+		t.Fatal("completion did not settle typed result and outputs", current, err)
+	}
+	r = reopenDevelopmentDatabase(t, r)
+	before := developmentCounts(t, r)
+	replay, err := r.CompleteWorkUnit(t.Context(), command)
+	if err != nil || !reflect.DeepEqual(checkpoint, replay) || !reflect.DeepEqual(before, developmentCounts(t, r)) {
+		t.Fatal("old lease replay changed completion", replay, err)
+	}
+}
+
+func assertDispatchedCompletionRejectsForeignWork(t *testing.T, r Root, command CompleteWorkUnitCommand) {
+	t.Helper()
+	foreign := command
+	foreign.CommandID, foreign.WorkUnit = "foreign-dispatched-completion", "n-b"
+	before := developmentCounts(t, r)
+	if _, err := r.CompleteWorkUnit(t.Context(), foreign); err == nil {
+		t.Fatal("foreign dispatched work accepted")
+	}
+	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
+		t.Fatal("foreign work completed effects or released occupancy")
+	}
+	var checkpoints, observations int
+	if err := r.store.db.QueryRow(`SELECT (SELECT count(*) FROM flow_completion_checkpoints),(SELECT count(*) FROM flow_execution_observations)`).Scan(&checkpoints, &observations); err != nil || checkpoints != 0 || observations != 0 {
+		t.Fatal("foreign work persisted result evidence", checkpoints, observations, err)
+	}
 }

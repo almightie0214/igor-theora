@@ -30,9 +30,9 @@ type IntegrationConflictNotification struct {
 	Project                              ProjectKey
 	Goal                                 GoalID
 	Task                                 TaskID
-	Node                                 NodeID
+	WorkUnit                             WorkID
 	RunID, ResultID                      string
-	Revision                             GraphRevision
+	WorkflowRun                          string
 	Reservation, IntegrationGitTargetKey string
 	Evidence                             IntegrationConflictEvidence
 	EffectState                          string
@@ -50,8 +50,8 @@ func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return nil, err
 	}
 	task := lineageTask(snapshot.Bundle, q.Task)
-	binding, ok := developmentBinding(task.Graph, q.Node)
-	// Outcome names are local to each Node contract. An ordinary Node's
+	binding, ok := developmentBinding(task.Workflow, q.WorkUnit)
+	// Outcome names are local to each WorkUnit contract. An ordinary WorkUnit's
 	// "conflict" must still use normal success or unknown-effect settlement.
 	if !ok {
 		return nil, nil
@@ -66,7 +66,7 @@ func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if err != nil {
 		return nil, err
 	}
-	entry, allowed, err := integrationClaimEntry(ctx, tx, task, q.Project, q.Node)
+	entry, allowed, err := integrationClaimEntry(ctx, tx, task, q.Project, q.WorkUnit)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return nil, ErrStaleRun
 	}
 	digest := commandDigest("integration_conflict", []string{string(q.Project), q.RunID, c.ResultID})
-	return &IntegrationConflictNotification{Identity: hex.EncodeToString(digest[:]), Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, ResultID: c.ResultID, Revision: q.ExecutionGraph, Reservation: entry.Identity, IntegrationGitTargetKey: entry.IntegrationGitTargetKey, Evidence: e, EffectState: c.EffectState}, nil
+	return &IntegrationConflictNotification{Identity: hex.EncodeToString(digest[:]), Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, ResultID: c.ResultID, WorkflowRun: q.WorkflowRun, Reservation: entry.Identity, IntegrationGitTargetKey: entry.IntegrationGitTargetKey, Evidence: e, EffectState: c.EffectState}, nil
 }
 
 func decodeConflictArtifact(q ExecutionRequest, c SettleCommand) (IntegrationConflictEvidence, error) {
@@ -151,7 +151,7 @@ func persistIntegrationConflict(ctx context.Context, tx *sql.Tx, n *IntegrationC
 		return nil
 	}
 	if next != nil {
-		n.Revision = lineageTask(*next, n.Task).Graph.Revision
+		n.WorkflowRun = lineageTask(*next, n.Task).Workflow.WorkflowRun
 	}
 	result, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)", n.Project, n.Identity, n.RunID, canonicalJSON(n))
 	if err != nil {

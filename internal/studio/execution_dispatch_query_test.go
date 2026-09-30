@@ -13,7 +13,7 @@ func TestExecutionDispatchDiagnosticsExactIdentityAndPrivacy(t *testing.T) {
 	db, s := openJournal(t, filepath.Join(t.TempDir(), "diagnostics.sqlite"))
 	defer db.Close()
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

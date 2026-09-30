@@ -12,7 +12,7 @@ func TestExecutionQuerySeparatesSameRoundWorkflowAttempts(t *testing.T) {
 		t.Fatal(err)
 	}
 	current, err := r.Claim(t.Context(), ClaimCommand{Project: result.Project, Goal: "goal-id", CommandID: "current-prepare"})
-	if err != nil || current.Request == nil || current.Request.Node != plan.AddNodes[0].ID {
+	if err != nil || current.Request == nil || current.Request.WorkUnit != plan.AddUnits[0].ID {
 		t.Fatal(current, err)
 	}
 
@@ -44,7 +44,7 @@ func assertAttemptProjection(t *testing.T, attempts []RunHistory, currentRun str
 	currentReference := ""
 	references := make(map[string]bool)
 	for _, run := range attempts {
-		if run.Round != 1 || run.Ordinal != 1 || run.AttemptReference == "" {
+		if run.Round != 1 || run.AttemptReference == "" {
 			t.Fatalf("semantic round or attempt identity missing: %+v", run)
 		}
 		if run.AttemptState == "current" {
@@ -76,7 +76,7 @@ func TestExecutionQueryProjectsCorrectionRoundBeforeIntegration(t *testing.T) {
 	r, source := startDevelopmentSettlement(t, developmentSettlementBundle())
 	accepted := settleCorrectionAssignment(t, r, source)
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: source.Project, Goal: "goal-id", CommandID: "project-fix-round"})
-	if err != nil || claim.Request == nil || claim.Request.Node != accepted.Expansion.AddNodes[0].ID {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != accepted.Expansion.AddUnits[0].ID {
 		t.Fatal(claim, err)
 	}
 	projection, err := r.QueryExecution(t.Context(), source.Project, "goal-id", 0, 100)
@@ -104,7 +104,7 @@ func TestRunDetailOperationsCarryWorkflowAttempt(t *testing.T) {
 		t.Fatal(detail, err)
 	}
 	operation := detail.Operations[0]
-	if operation.Run != q.RunID || operation.Round != detail.Round || operation.Ordinal != detail.Run.Ordinal || operation.AttemptReference != detail.AttemptReference || operation.AttemptState != detail.AttemptState {
+	if operation.Run != q.RunID || operation.Round != detail.Round || operation.AttemptReference != detail.AttemptReference || operation.AttemptState != detail.AttemptState {
 		t.Fatal("operation lost owning workflow attempt", operation, detail)
 	}
 }

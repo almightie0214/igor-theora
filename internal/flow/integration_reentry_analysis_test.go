@@ -19,18 +19,18 @@ func TestIntegrationConflictReentryRejectsUnauthenticatedPrerequisites(t *testin
 				}
 				switch name {
 				case "unrelated":
-					g.Edges = append(g.Edges, Edge{From: "seed", To: q.Node, Kind: RequiresSuccess})
+					g.Requirements = append(g.Requirements, WorkDependency{From: "seed", To: q.WorkUnit, Kind: RequiresSuccess})
 				case "analysis-to-gate":
-					source, _ := developmentBinding(g, q.Node)
-					for _, n := range g.Development.Nodes {
+					source, _ := developmentBinding(g, q.WorkUnit)
+					for _, n := range g.Development.Units {
 						if n.Round == source.Round && n.Stage == DevelopmentGate {
-							g.Edges = append(g.Edges, Edge{From: analysis, To: n.ID, Kind: RequiresSuccess})
+							g.Requirements = append(g.Requirements, WorkDependency{From: analysis, To: n.ID, Kind: RequiresSuccess})
 						}
 					}
 				case "missing-decision":
 					_, err = tx.Exec("UPDATE flow_investigations SET decision=NULL WHERE project=?", q.Project)
 				case "unaccepted-analysis":
-					_, err = tx.Exec("UPDATE flow_nodes SET state='parked' WHERE id=?", analysis)
+					_, err = tx.Exec("UPDATE flow_work_progress SET state='parked' WHERE id=?", analysis)
 				}
 				if err != nil {
 					return err

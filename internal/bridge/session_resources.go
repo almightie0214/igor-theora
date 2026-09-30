@@ -29,6 +29,9 @@ func (s *developmentSession) plannedSessionResources(ctx context.Context, work f
 	if err != nil {
 		return scope, false, err
 	}
+	if b.Development != nil && q.ContextKey != "" {
+		scope.OperationKeys = append(scope.OperationKeys, checkpointOperationKey(b.Development.GitRepository, q.WorkflowRun, q.ContextKey))
+	}
 	if err = s.rt.agents.store.PrepareWaitingWorkContinuation(ctx, q); err != nil {
 		return scope, false, err
 	}
@@ -46,7 +49,7 @@ func (s *developmentSession) plannedSessionResources(ctx context.Context, work f
 	return scope, p.Session != nil, nil
 }
 
-func workWorkspaceCommand(q studio.NodeRunRequest, b AgentBinding) studio.WorkWorkspaceCommand {
+func workWorkspaceCommand(q studio.WorkExecutionRequest, b AgentBinding) studio.WorkWorkspaceCommand {
 	c := studio.WorkWorkspaceCommand{Request: q, Execution: b.Execution}
 	if b.Development != nil {
 		c.GitRepository, c.WorktreeRoot = b.Development.GitRepository, b.Development.WorktreeRoot

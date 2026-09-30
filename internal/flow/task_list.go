@@ -95,5 +95,25 @@ func loadTaskListGoals(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]G
 		}
 		goals = append(goals, goal)
 	}
-	return goals, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	current, err := readCurrentTaskSpecifications(ctx, tx, project, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range goals {
+		for j := range goals[i].Bundle.Tasks {
+			task := &goals[i].Bundle.Tasks[j]
+			specification, found := current[task.ID]
+			if !found {
+				return nil, sql.ErrNoRows
+			}
+			task.Workflow = specification
+		}
+	}
+	return goals, nil
 }

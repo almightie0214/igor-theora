@@ -17,7 +17,8 @@ func TestConflictWorkSessionPlanning(t *testing.T) {
 				t.Fatal("explicit Session source did not retain work across fixer identity", m, err)
 			}
 			withoutSource := c.Request
-			withoutSource.SessionSourceRun = ""
+			withoutSource.ContextSourceRun = ""
+			withoutSource.WorkspaceSourceRun, withoutSource.AccountingSourceRun = withoutSource.ContextSourceRun, withoutSource.ContextSourceRun
 			if _, err = s.WorkSession(t.Context(), withoutSource); !errors.Is(err, sql.ErrNoRows) {
 				t.Fatal("artifact lineage inferred unselected conversation authority", err)
 			}
@@ -42,7 +43,8 @@ func testConflictWorkSessionContinuesOwnRepair(t *testing.T, mode string) {
 	assertConflictWorkSessionIsolation(t, first, old, mode)
 	saveConflictWorkSessionProgress(t, s, first)
 	c.Request.RunID, c.Request.ContinuationRun = "next-fix", c.Request.RunID
-	c.Request.SessionSourceRun = c.Request.ContinuationRun
+	c.Request.ContextSourceRun = c.Request.ContinuationRun
+	c.Request.WorkspaceSourceRun, c.Request.AccountingSourceRun = c.Request.ContextSourceRun, c.Request.ContextSourceRun
 	c.Request.ReplacedRuns = []string{"never-admitted"}
 	assertConflictWorkSessionSelection(t, s, c, first, old)
 	resumed := admitConflictWorkSessionFix(t, s, c)

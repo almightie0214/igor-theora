@@ -86,9 +86,9 @@ func TestDevelopmentRejectsInvalidContractResults(t *testing.T) {
 // A parked Publish leaf keeps the existing B2 completion/dependency owner
 // closed without changing branch skip or incoming AND semantics.
 func TestDevelopmentPublishParkKeepsDependentTaskClosed(t *testing.T) {
-	task := Task{ID: "development", Graph: ExecutionGraph{
-		Nodes:           []Node{{ID: "review"}, {ID: "publish"}},
-		CompletionNodes: []NodeID{"publish"},
+	task := Task{ID: "development", Workflow: WorkflowSpecification{
+		Units:    []WorkUnit{{ID: "review"}, {ID: "publish"}},
+		Required: []WorkID{"publish"},
 	}}
 	for _, outcome := range []DevelopmentOutcome{DevelopmentReviewPassed, DevelopmentChangesRequested} {
 		result := developmentResult(t, DevelopmentReview, outcome)
@@ -96,9 +96,9 @@ func TestDevelopmentPublishParkKeepsDependentTaskClosed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		nodes := map[NodeID]NodeSnapshot{
-			"review":  {State: NodeSucceeded, Outcome: string(outcome), HasHistory: true},
-			"publish": {State: NodeParked},
+		nodes := map[WorkID]WorkSnapshot{
+			"review":  {State: WorkSucceeded, Outcome: string(outcome), HasHistory: true},
+			"publish": {State: WorkParked},
 		}
 		state := completeTask(task, nil, nodes, nil)
 		if state != decision.TaskState || state != TaskParked {

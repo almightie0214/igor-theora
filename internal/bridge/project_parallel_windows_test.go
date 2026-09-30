@@ -113,7 +113,7 @@ func assertParallelProjectWorkspaces(t *testing.T, f *sessionFixture, initial st
 		}
 		paths[w.Path] = true
 		workers[run.Task] = m.Admission.Lane
-		assertParallelWorkerReservation(t, f, run.NodeRun)
+		assertParallelWorkerReservation(t, f, run.Execution)
 	}
 	return workers
 }

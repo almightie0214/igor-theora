@@ -11,11 +11,11 @@ import (
 // The executor exists only in tests and derives evidence from fixed inputs.
 func fakeResult(q flow.ExecutionRequest) flow.SettleCommand {
 	c := flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: "done", EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree}
-	if q.Node == "produce" {
+	if q.WorkUnit == "produce" {
 		p := []byte("left")
 		c.Outputs = []flow.ArtifactOutput{{Port: "out", Type: "text", Payload: p, Digest: sha256.Sum256(p)}}
 	}
-	if q.Node == "decide" {
+	if q.WorkUnit == "decide" {
 		c.Outcome = "right"
 		if q.Inputs["in"].Type == "text" {
 			c.Outcome = "left"
@@ -26,8 +26,8 @@ func fakeResult(q flow.ExecutionRequest) flow.SettleCommand {
 
 func harnessBundle() flow.GoalBundle {
 	policy := &flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
-	node := func(id string) flow.Node {
-		return flow.Node{ID: flow.NodeID(id), Key: flow.NodeKey(id), ExecutorKey: "test-script", Outcomes: []string{"done"}, Policy: policy}
+	node := func(id string) flow.WorkUnit {
+		return flow.WorkUnit{ID: flow.WorkID(id), Key: flow.WorkKey(id), ExecutorKey: "test-script", SessionPurpose: id, ContextKey: id, Outcomes: []string{"done"}, Policy: policy}
 	}
 	produce, decide := node("produce"), node("decide")
 	produce.Outputs = []flow.Port{{Name: "out", Type: "text"}}
@@ -35,10 +35,9 @@ func harnessBundle() flow.GoalBundle {
 	decide.Outcomes = []string{"left", "right"}
 	return flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "scripted graph", Graph: flow.GraphRevision{ID: "tasks", Revision: 1},
 		Tasks: []flow.Task{
-			{ID: "A", Key: "a", Objective: "branch", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "graph-a", Revision: 1},
-				Nodes: []flow.Node{produce, decide, node("left"), node("right")},
-				Edges: []flow.Edge{{From: "produce", To: "decide", Kind: flow.Consumes, Output: "out", Input: "in"}, {From: "decide", To: "left", Kind: flow.OnOutcome, Outcome: "left"}, {From: "decide", To: "right", Kind: flow.OnOutcome, Outcome: "right"}}, CompletionNodes: []flow.NodeID{"left", "right"}}},
-			{ID: "B", Key: "b", Objective: "dependent", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "graph-b", Revision: 1}, Nodes: []flow.Node{node("finish")}, CompletionNodes: []flow.NodeID{"finish"}}},
+			{ID: "A", Key: "a", Objective: "branch", Workflow: flow.WorkflowSpecification{Units: []flow.WorkUnit{produce, decide, node("left"), node("right")},
+				Requirements: []flow.WorkDependency{{From: "produce", To: "decide", Kind: flow.Consumes, Output: "out", Input: "in"}, {From: "decide", To: "left", Kind: flow.OnOutcome, Outcome: "left"}, {From: "decide", To: "right", Kind: flow.OnOutcome, Outcome: "right"}}, Required: []flow.WorkID{"left", "right"}}},
+			{ID: "B", Key: "b", Objective: "dependent", Workflow: flow.WorkflowSpecification{Units: []flow.WorkUnit{node("finish")}, Required: []flow.WorkID{"finish"}}},
 		}, Edges: []flow.TaskEdge{{From: "A", To: "B", Kind: flow.RequiresSuccess}}}
 }
 
@@ -60,6 +59,8 @@ func harnessClaim(t *testing.T, r flow.Root, id string) flow.ExecutionRequest {
 		t.Fatal(err)
 	}
 	if receipt.Request == nil {
+		state, queryErr := r.QueryRuntime(t.Context(), "project", "goal")
+		t.Logf("claim %s: tasks=%v units=%+v frontier=%+v query_error=%v", id, state.Tasks, state.Snapshot.Units, state.Frontier, queryErr)
 		t.Fatalf("no request: %+v", receipt)
 	}
 	return *receipt.Request
@@ -72,4 +73,52 @@ func harnessSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest) flow.Sett
 		t.Fatal(err)
 	}
 	return receipt
+}
+
+func TestConditionalRequiredBranchPreservesJoin(t *testing.T) {
+	for selected, excluded := range map[string]string{"left": "right", "right": "left"} {
+		t.Run(selected, func(t *testing.T) {
+			rt, err := openRuntime(t.Context(), resolvedTestConfig(t, t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { rt.Close() })
+			r := rt.root.flow
+			harnessPublish(t, r)
+			producer := harnessClaim(t, r, "branch-producer")
+			harnessSettle(t, r, producer)
+			decision := harnessClaim(t, r, "branch-decision")
+			if decision.Inputs["in"].ProducerRun != producer.RunID {
+				t.Fatal("branch lost exact accepted producer", decision)
+			}
+			result := fakeResult(decision)
+			result.Outcome = selected
+			if _, err := r.Settle(t.Context(), result); err != nil {
+				t.Fatal(err)
+			}
+			leaf := harnessClaim(t, r, "branch-leaf")
+			if leaf.WorkUnit != flow.WorkID(selected) {
+				t.Fatal("unselected branch obtained execution", leaf)
+			}
+			harnessSettle(t, r, leaf)
+			assertConditionalBranchCompletion(t, r, excluded)
+		})
+	}
+}
+
+func assertConditionalBranchCompletion(t *testing.T, r flow.Root, excluded string) {
+	t.Helper()
+	state, err := r.QueryRuntime(t.Context(), "project", "goal")
+	if err != nil || state.Snapshot.Units[flow.WorkID(excluded)].State != flow.WorkSkipped || state.Units[flow.WorkID(excluded)].LatestRun != "" {
+		t.Fatal("unselected branch was executed or accepted", state.Units[flow.WorkID(excluded)], err)
+	}
+	dependent := harnessClaim(t, r, "branch-dependent")
+	if dependent.Task != "B" {
+		t.Fatal("required selected result failed to release dependent Task", dependent)
+	}
+	harnessSettle(t, r, dependent)
+	state, err = r.QueryRuntime(t.Context(), "project", "goal")
+	if err != nil || state.Tasks["A"] != flow.TaskSucceeded || state.Tasks["B"] != flow.TaskSucceeded {
+		t.Fatal("conditional required join did not complete", state.Tasks, err)
+	}
 }

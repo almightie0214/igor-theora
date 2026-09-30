@@ -46,11 +46,14 @@ func TestIntegrationConfirmationRejectsMismatchedEvidence(t *testing.T) {
 
 func TestIntegrationConfirmationCannotCompleteNewerRun(t *testing.T) {
 	r, c := confirmationFixture(t)
-	if _, err := r.store.db.Exec("UPDATE flow_runs SET state='interrupted' WHERE id=?", c.Evidence.RunID); err != nil {
-		t.Fatal(err)
+	_, err := r.store.db.Exec(`INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin)
+ SELECT project,'new-run',workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,'new-token',fixed_inputs,fixed_policy,replay_class,origin FROM flow_executions WHERE id=?`, c.Evidence.RunID)
+	if err == nil {
+		_, err = r.store.db.Exec(`INSERT INTO flow_claims SELECT project,'new-run',epoch,'new-token','active',lease_duration_ns,lease_observed_utc FROM flow_claims WHERE run_id=?`, c.Evidence.RunID)
 	}
-	_, err := r.store.db.Exec(`INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class)
- SELECT project,'new-run',graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal+1,epoch,'new-token','running',fixed_inputs,fixed_policy,replay_class FROM flow_runs WHERE id=?`, c.Evidence.RunID)
+	if err == nil {
+		_, err = r.store.db.Exec(`UPDATE flow_work_progress SET state='running',current_execution='new-run' WHERE project=? AND (workflow_id,id) IN (SELECT workflow_id,work_unit FROM flow_executions WHERE project=? AND id=?)`, c.Project, c.Project, c.Evidence.RunID)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +61,7 @@ func TestIntegrationConfirmationCannotCompleteNewerRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id='new-run'").Scan(&state); err != nil || state != "running" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id='new-run'").Scan(&state); err != nil || state != "running" {
 		t.Fatal(state, err)
 	}
 }
@@ -79,13 +82,13 @@ func TestIntegrationConfirmationPreservesParkedResultAndRejectsLateSuccess(t *te
 		t.Fatal(err)
 	}
 	var before, after []byte
-	if err := r.store.db.QueryRow("SELECT result FROM flow_runs WHERE project=? AND id=?", c.Project, c.Evidence.RunID).Scan(&before); err != nil {
+	if err := r.store.db.QueryRow("SELECT result FROM flow_execution_records WHERE project=? AND id=?", c.Project, c.Evidence.RunID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.ConfirmIntegration(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.db.QueryRow("SELECT result FROM flow_runs WHERE project=? AND id=?", c.Project, c.Evidence.RunID).Scan(&after); err != nil || string(before) != string(after) {
+	if err := r.store.db.QueryRow("SELECT result FROM flow_execution_records WHERE project=? AND id=?", c.Project, c.Evidence.RunID).Scan(&after); err != nil || string(before) != string(after) {
 		t.Fatal("terminal result changed", err)
 	}
 	late := developmentStageResult(admission.Request, DevelopmentPublish, DevelopmentRefConfirmed, "late-success")

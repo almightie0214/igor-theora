@@ -17,18 +17,18 @@ type AgentRunID string
 type OriginKind string
 
 const (
-	OriginNodeRun    OriginKind = "node_run"
-	OriginRoom       OriginKind = "room_request"
-	MaxManifestBytes            = 4 * 1024 * 1024
+	OriginWorkExecution OriginKind = "work_execution"
+	OriginRoom          OriginKind = "room_request"
+	MaxManifestBytes               = 4 * 1024 * 1024
 )
 
 // ExecutionOrigin is a tagged union. Room is reserved, never dispatched or admitted
 // by this boundary. The caller authenticates Flow claims; storing one neither
 // validates its current lease nor authorizes a provider or Tool dispatch.
 type ExecutionOrigin struct {
-	Kind    OriginKind
-	NodeRun *NodeRunRequest
-	Room    *RoomRequestOrigin
+	Kind          OriginKind
+	WorkExecution *WorkExecutionRequest
+	Room          *RoomRequestOrigin
 }
 type RoomRequestOrigin struct {
 	RequestID       string
@@ -82,6 +82,10 @@ type AdmissionCommand struct {
 	current     func(context.Context, *sql.Tx) error
 }
 type AdmissionSnapshot struct {
+	PreservedSource *PreservedSourceAdmission `json:",omitempty"`
+	SessionPreparation    *WorkSessionPreparation `json:",omitempty"`
+	SessionSelection      SessionSelectionBinding
+	Accounting            *WorkAccountingAdmission `json:",omitempty"`
 	Session               string
 	SessionSource         *SessionHead           `json:",omitempty"`
 	SessionRecoveryReason string                 `json:",omitempty"`
@@ -97,6 +101,10 @@ type AdmissionSnapshot struct {
 	ContextView           string
 	Budget                BudgetSnapshot
 }
+type SessionSelectionBinding struct {
+	Command  string
+	Revision uint64
+}
 type RunManifest struct {
 	ID        AgentRunID
 	Digest    [32]byte
@@ -105,16 +113,16 @@ type RunManifest struct {
 
 func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
 	a := AdmissionSnapshot{Recovery: c.recovery, Fix: c.fix, Review: c.review, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
-	if a.Origin.Kind != OriginNodeRun || a.Origin.NodeRun == nil || a.Origin.Room != nil {
+	if a.Origin.Kind != OriginWorkExecution || a.Origin.WorkExecution == nil || a.Origin.Room != nil {
 		return a, errors.New("unsupported execution origin")
 	}
-	r := a.Origin.NodeRun
-	for _, key := range []string{string(r.Project), string(r.Goal), string(r.Task), string(r.Node), r.RunID, r.ClaimToken, r.ExecutorKey, c.ContextView, c.Execution.Workspace, c.Budget.Source} {
+	r := a.Origin.WorkExecution
+	for _, key := range []string{string(r.Project), string(r.Goal), string(r.Task), string(r.WorkUnit), r.RunID, r.ClaimToken, r.ExecutorKey, c.ContextView, c.Execution.Workspace, c.Budget.Source} {
 		if !validKey(key) {
 			return a, errors.New("invalid admission identity")
 		}
 	}
-	if r.Epoch <= 0 || r.Ordinal < 0 || string(r.Project) != c.Lane.Room.Project || c.Crew.project != r.Project {
+	if r.Epoch <= 0 || string(r.Project) != c.Lane.Room.Project || c.Crew.project != r.Project {
 		return a, errors.New("invalid admission scope")
 	}
 	if a.CrewDigest == ([32]byte{}) || c.Crew.agent != c.Lane.Agent || fmt.Sprintf("%x", c.Crew.contractDigest) != c.Lane.RoleRevision {
@@ -146,8 +154,8 @@ func validateBudget(b BudgetSnapshot) error {
 	return nil
 }
 
-// Admit stores detached, exact configuration bytes once per Project/NodeRun.
-// Claim takeover preserves admission and resolves its unique NodeRun identity.
+// Admit stores detached, exact configuration bytes once per Project/WorkExecution.
+// Claim takeover preserves admission and resolves its unique WorkExecution identity.
 // No Flow store is read or written.
 func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest, err error) {
 	if err := requireRecoveryAdmission(c); err != nil {
@@ -171,9 +179,13 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		if e = validateAgentDelegatedApproval(approval, a); e != nil {
 			return e
 		}
-		if e = prepareAdmissionSession(ctx, tx, &a); e != nil {
-			return e
+		if e = prepareAdmissionAccounting(ctx, tx, &a); e != nil {
+			return fmt.Errorf("admission accounting: %w",e)
 		}
+		if e = prepareAdmissionSession(ctx, tx, &a); e != nil {
+			return fmt.Errorf("admission Session: %w",e)
+		}
+		if e = prepareAdmissionPreservedSource(ctx,tx,&a); e != nil { return e }
 		replayed, e := replayAdmission(ctx, tx, a, &out)
 		if e != nil || replayed {
 			return e
@@ -184,29 +196,7 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 			}
 		}
 		a.Approval = approval
-		data, e := json.Marshal(a)
-		if e != nil {
-			return e
-		}
-		if len(data) > MaxManifestBytes {
-			return errors.New("manifest exceeds storage bound")
-		}
-		id, e := newID("run-")
-		if e != nil {
-			return e
-		}
-		out.ID = AgentRunID(id)
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_runs(run_id,project,node_run,lane,admission) VALUES(?,?,?,?,?)`, out.ID, c.Lane.Room.Project, a.Origin.NodeRun.RunID, c.Lane.ID, data)
-		if e != nil {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_session_attempts VALUES(?,?)`, out.ID, a.Session); e != nil {
-			return e
-		}
-		if e = persistExecutionBinding(ctx, tx, out.ID, a, data); e != nil {
-			return e
-		}
-		return decodeManifest(out.ID, data, &out)
+		return persistAdmission(ctx, tx, a, &out)
 	})
 	if err != nil {
 		return RunManifest{}, err
@@ -248,4 +238,31 @@ func (s *Store) Manifest(ctx context.Context, lane LaneRef, id AgentRunID) (out 
 		return RunManifest{}, err
 	}
 	return out, nil
+}
+
+// persistAdmission publishes one immutable execution and its native bindings atomically.
+func persistAdmission(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, out *RunManifest) error {
+	data, e := json.Marshal(a)
+	if e != nil {
+		return e
+	}
+	if len(data) > MaxManifestBytes {
+		return errors.New("manifest exceeds storage bound")
+	}
+	id, e := newID("run-")
+	if e != nil {
+		return e
+	}
+	out.ID = AgentRunID(id)
+	_, e = tx.ExecContext(ctx, `INSERT INTO studio_runs(run_id,project,work_execution,lane,admission) VALUES(?,?,?,?,?)`, out.ID, a.Lane.Room.Project, a.Origin.WorkExecution.RunID, a.Lane.ID, data)
+	if e != nil {
+		return e
+	}
+	if _, e = tx.ExecContext(ctx, `INSERT INTO studio_session_attempts VALUES(?,?)`, out.ID, a.Session); e != nil {
+		return e
+	}
+	if e = persistExecutionBinding(ctx, tx, out.ID, a, data); e != nil {
+		return e
+	}
+	return decodeManifest(out.ID, data, out)
 }

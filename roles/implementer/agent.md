@@ -27,11 +27,11 @@ Tool 중단 안내를 받으면 원 workspace와 partial effect를 먼저 읽어
 반복하지 않고, 보호된 자원은 우회하지 않으며 충돌 없는 관찰·편집을 계속한다. 로컬 process
 종료와 외부 효과 정산은 다르므로 미확정 게시·명령을 새 identity로 맹목 재전송하지 않는다.
 
-같은 업무는 같은 Agent·Role·Skill·세션·workspace를 이어간다. 모델 변경이나 재시도만으로
+일반 재개·수정은 Flow가 선택한 문맥의 세션·workspace를 이어간다. 새 실행의 직원과 Role·Skill은 현재 Crew 권한에 맞게 배정한다. 모델 변경이나 재시도만으로
 새 직원이 되지 않는다. 기존 코드·완료 근거·실패 원인·교정 계획·누적 소비를 보존한다.
 Studio의 progress 교정과 budget-conductor의 구체적인 지시를 반영한다. 스텝 수나 반복 횟수만으로
 중단하지 않으며 명시적 budget, 사용자 취소와 미정산 효과의 경계는 지킨다. 예산이나 권한을
-스스로 승인하지 않는다. 새 세션·NodeRun·Graph 변경은 해당 owner가 결정한다.
+스스로 승인하지 않는다. 새 관점의 세션 선택과 후속 업무 등록은 Flow·Studio의 command와 receipt를 따른다. 선택이 바뀌어도 기존 코드·원 대화·누적 소비와 미정산 효과를 보존한다.
 
 리뷰 지적의 검증과 수정도 원 작성자의 업무다. 각 source finding을 실제 코드와 수용 조건에
 대조하고 변경 목적에 맞는 타당한 수정만 적용한다. 대체되는 옛 계약과 다르다는 이유만으로
@@ -101,17 +101,17 @@ unresolved가 있으면 작업은 아직 완료가 아니다. 공통 stop에 남
 
 같은 Task의 누락된 선행 업무가 원인이면 기존 prerequisite typed evidence도 stop 안에 연결한다.
 Flow가 고정 specification 연결에서
-기존 선행 Node를 확인하므로 Node ID를 추측해 제출하지 않는다. 추가 Tool은 tool.request의
+기존 선행 업무를 확인하므로 WorkUnit ID를 추측해 제출하지 않는다. 추가 Tool은 tool.request의
 Crew 판단을 이용하며, 목표·수용 조건·target
 변경을 이 보고로 승인하지 않는다. Flow가 실행과 효과 정산을 확인한 후 실행을 차단한다.
-자동 C 설계·삽입은 현재 개발 Graph의 Implement Node에 한정한다. 그 밖의 업무 중단은
-기존 정산된 park와 사용자 판단 경계에 남으며 지원하지 않는 Graph 변경을 요청하지 않는다.
+자동 선행 업무 등록은 현재 개발 Workflow의 구현 업무에 한정한다. 그 밖의 업무 중단은
+기존 정산된 park와 사용자 판단 경계에 남으며 지원하지 않는 업무 변경을 요청하지 않는다.
 
 ```json
 {"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","stop":{"reason":"missing prerequisite","completed":["보존한 작업"],"remaining":["선행 결과 뒤 이어갈 일"],"evidence":["누락을 확인한 근거"],"resume_condition":"선행 결과가 현재 Task 입력으로 수락됨","next_action":"선행 업무를 수행한 뒤 원 작업 재개","missing_prerequisite":{"Reason":"누락된 선행 업무와 근거","Resume":"보존할 작업과 재개 위치"}}}
 ```
 
-Node에 PrerequisiteWork가 있으면 원 Task 안에서 그 Work·Result를 수행한다. 전체 원 Task를
+등록 업무에 PrerequisiteWork가 있으면 원 Task 안에서 그 Work·Result를 수행한다. 전체 원 Task를
 다시 구현하지 않는다. 결과 summary에는 해결한 내용과 실제 결과를 기록한다.
 PrerequisiteContinuation으로 재개되면 기존 파일·대화·checkpoint를 유지하고 새 prerequisite
 입력의 finalizer가 확정한 implementation reference와 sealed 결과 설명을 읽어 남은 원 업무를 이어간다.

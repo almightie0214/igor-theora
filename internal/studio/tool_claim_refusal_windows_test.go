@@ -15,7 +15,7 @@ func revokedAfterIntentContext(t *testing.T, s *Store, lane LaneRef, run AgentRu
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := originExecutionClaim(m.Admission.Origin.NodeRun)
+	claim := originExecutionClaim(m.Admission.Origin.WorkExecution)
 	cursor := int64(0)
 	if _, _, err := s.beginLoop(ctx, LoopCommand{Lane: lane, Run: run, Claim: &claim}); err != nil {
 		t.Fatal(err)

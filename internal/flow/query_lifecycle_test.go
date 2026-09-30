@@ -54,7 +54,7 @@ func TestQueryRuntimeRetryReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := validBundle()
-	b.Tasks[0].Graph.Nodes[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: time.Second, OnExhausted: ExhaustedPark}
+	b.Tasks[0].Workflow.Units[0].Policy = &RetryPolicy{Revision: 1, MaxRetries: 1, RetryDelay: time.Second, OnExhausted: ExhaustedPark}
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestQueryRuntimeRetryReopen(t *testing.T) {
 		t.Helper()
 		before := queryCounts(t, r)
 		q, err := r.QueryRuntime(ctx, b.Project, b.ID)
-		if err != nil || (len(q.Frontier.Ready) > 0) != ready || q.Nodes[c.Request.Node].RetryCount != 1 || queryCounts(t, r) != before {
+		if err != nil || (len(q.Frontier.Ready) > 0) != ready || q.Units[c.Request.WorkUnit].RetryCount != 1 || queryCounts(t, r) != before {
 			t.Fatalf("retry query: %+v %v", q, err)
 		}
 	}
@@ -114,11 +114,11 @@ func TestQueryRuntimeCurrentRevision(t *testing.T) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "p1", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	old := b.Tasks[0].Graph.Nodes[0].ID
+	old := b.Tasks[0].Workflow.Units[0].ID
 	b.Graph.Revision = 2
-	b.Tasks[0].Graph.Revision.Revision = 2
-	b.Tasks[0].Graph.Nodes[0].ID = "replacement"
-	b.Tasks[0].Graph.Edges[0].From = "replacement"
+	b.Tasks[0].Workflow.WorkflowRun = "exec-replacement"
+	b.Tasks[0].Workflow.Units[0].ID = "replacement"
+	b.Tasks[0].Workflow.Requirements[0].From = "replacement"
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "p2", ExpectedCurrentRevision: 1, Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -129,21 +129,21 @@ func TestQueryRuntimeCurrentRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := q.Snapshot.Nodes[old]; exists || q.Snapshot.Bundle.Graph.Revision != 2 || len(q.Frontier.Ready) != 1 || q.Frontier.Ready[0].Node != "replacement" {
+	if _, exists := q.Snapshot.Units[old]; exists || q.Snapshot.Bundle.Graph.Revision != 2 || len(q.Frontier.Ready) != 1 || q.Frontier.Ready[0].WorkUnit != "replacement" {
 		t.Fatal(q)
 	}
 }
 
 func assertQuerySettlement(t *testing.T, q RuntimeQuery, request ExecutionRequest, class string) {
 	t.Helper()
-	n := q.Snapshot.Nodes[request.Node]
-	e := q.Nodes[request.Node]
-	if n.State == NodeRunning {
+	n := q.Snapshot.Units[request.WorkUnit]
+	e := q.Units[request.WorkUnit]
+	if n.State == WorkRunning {
 		if n.ActiveRun != request.RunID || e.RunState != "running" || e.SlotState != "active" || len(n.Outputs) != 0 {
 			t.Errorf("mixed running snapshot: %+v %+v", n, e)
 		}
 	} else if class == "success" {
-		if n.State != NodeSucceeded || n.AcceptedRun != request.RunID || len(n.Outputs) == 0 || e.SlotState != "" {
+		if n.State != WorkSucceeded || n.AcceptedRun != request.RunID || len(n.Outputs) == 0 || e.SlotState != "" {
 			t.Errorf("mixed settled snapshot: %+v %+v", n, e)
 		}
 	}
@@ -152,11 +152,11 @@ func assertQuerySettlement(t *testing.T, q RuntimeQuery, request ExecutionReques
 func assertQueryOwned(t *testing.T, r Root, q RuntimeQuery, request ExecutionRequest, class string) {
 	t.Helper()
 	ctx := context.Background()
-	n := q.Snapshot.Nodes[request.Node]
-	if class == "parked" && (n.State != NodeParked || q.Nodes[request.Node].SlotState != "") {
+	n := q.Snapshot.Units[request.WorkUnit]
+	if class == "parked" && (n.State != WorkParked || q.Units[request.WorkUnit].SlotState != "") {
 		t.Fatal(q)
 	}
-	if class == "effect_unknown" && (n.State != NodeParked || q.Nodes[request.Node].SlotState != "quarantined") {
+	if class == "effect_unknown" && (n.State != WorkParked || q.Units[request.WorkUnit].SlotState != "quarantined") {
 		t.Fatal(q)
 	}
 	before := queryCounts(t, r)
@@ -164,9 +164,9 @@ func assertQueryOwned(t *testing.T, r Root, q RuntimeQuery, request ExecutionReq
 	if err != nil || !reflect.DeepEqual(q, again) || queryCounts(t, r) != before {
 		t.Fatalf("non-repeatable query: %v", err)
 	}
-	q.Snapshot.Nodes[request.Node] = NodeSnapshot{}
+	q.Snapshot.Units[request.WorkUnit] = WorkSnapshot{}
 	q.Tasks[request.Task] = TaskFailed
-	q.Nodes[request.Node] = NodeRuntimeEvidence{}
+	q.Units[request.WorkUnit] = WorkRuntimeEvidence{}
 	fresh, err := r.QueryRuntime(ctx, request.Project, request.Goal)
 	if err != nil || !reflect.DeepEqual(again, fresh) {
 		t.Fatalf("borrowed result: %v", err)

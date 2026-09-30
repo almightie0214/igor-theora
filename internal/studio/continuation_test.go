@@ -53,7 +53,7 @@ func TestPortableContextResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	briefing, _ := json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: c.Run, Evidence: json.RawMessage(`{"Run":"source"}`)})
+	briefing, _ := json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Execution: manifest.Admission.Origin.WorkExecution.RunID, AgentRun: c.Run, Evidence: json.RawMessage(`{"Run":"source"}`)})
 	cmd := InvocationContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: "checkpoint", RemainingWork: "finish work", Request: contextInvocationFixture(t, s, c, strings.Repeat("x", 1100000)), Briefing: briefing}
 	parked, err := s.ComposeInvocationContext(ctx, cmd)
 	if err != nil || parked.Reason != string(ContextCapacityExceeded) || parked.Resumable || parked.Observation.EnvelopeBytes == 0 {
@@ -106,7 +106,7 @@ func TestRecoveringComposerAddsCurrentBriefingOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: manifest.ID, Evidence: json.RawMessage(`{"Revision":"current"}`)}
+	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Execution: manifest.Admission.Origin.WorkExecution.RunID, AgentRun: manifest.ID, Evidence: json.RawMessage(`{"Revision":"current"}`)}
 	raw, _ := json.Marshal(envelope)
 	composer := codexCallComposer{agent: NewAgentExecutor(s, ExecutionAuthority{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: raw}}
 	request := contextInvocationFixture(t, s, selection, "resume")
@@ -151,7 +151,7 @@ func TestRecoveringComposerReusesInitialPreparedBriefing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: manifest.ID, Evidence: json.RawMessage(`{"Revision":"current"}`)}
+	current := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Execution: manifest.Admission.Origin.WorkExecution.RunID, AgentRun: manifest.ID, Evidence: json.RawMessage(`{"Revision":"current"}`)}
 	newer := current
 	newer.Evidence = json.RawMessage(`{"Revision":"newer"}`)
 	raw, _ := json.Marshal(current)

@@ -84,7 +84,7 @@ func testInvestigationProduct(t *testing.T, reason, fault string, corrections ..
 			}
 			return
 		}
-		for _, node := range state.Nodes {
+		for _, node := range state.Units {
 			if node.RunState == "suspended" && node.LatestRun != "" {
 				detail, _ := f.server.runtime.root.flow.QueryRunDetail(t.Context(), "project", f.bundle.ID, node.LatestRun)
 				if detail.Reason == "admission_failed" {
@@ -97,7 +97,7 @@ func testInvestigationProduct(t *testing.T, reason, fault string, corrections ..
 	items, _ := f.server.runtime.root.flow.QueryInvestigations(t.Context(), "project")
 	t.Logf("investigations %+v", items)
 	state, _ := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", f.bundle.ID)
-	for id, n := range state.Nodes {
+	for id, n := range state.Units {
 		detail, _ := f.server.runtime.root.flow.QueryRunDetail(t.Context(), "project", f.bundle.ID, n.LatestRun)
 		t.Logf("%s %+v %+v", id, n, detail)
 	}
@@ -175,7 +175,7 @@ func mutateInvestigationSourceWorkspace(t *testing.T, f *sessionFixture, items [
 	if len(items) != 1 {
 		t.Fatal("missing source investigation", items)
 	}
-	manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", items[0].Source.Run)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", items[0].Source.Run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,16 +221,15 @@ func serveInvestigationPlan(t *testing.T, f *sessionFixture, w http.ResponseWrit
 		t.Error(err)
 		return
 	}
-	m, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", state.Nodes[item.Analysis.Node].LatestRun)
+	m, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", state.Units[item.Analysis.WorkUnit].LatestRun)
 	if err != nil {
 		t.Error(err)
 		return
 	}
-	var revision flow.GraphRevision
-	_ = json.Unmarshal(m.Admission.Origin.NodeRun.ExecutionGraph, &revision)
+	revision := m.Admission.Origin.WorkExecution.WorkflowRun
 	var inputs map[string]flow.ArtifactBinding
-	_ = json.Unmarshal(m.Admission.Origin.NodeRun.Inputs, &inputs)
-	plan := flow.InvestigationPlan{Source: item.Source.Run, ResultDigest: item.Source.ResultDigest, ExpectedRevision: revision, Guidance: "Use the supplied specification; preserve partial.txt and write resolved.txt", ResumeCondition: flow.InvestigationResumeCondition{Input: "specification", Digest: m.Admission.Origin.NodeRun.Material.Inputs["specification"].Digest}, Evidence: []string{inputs["specification"].ID}}
+	_ = json.Unmarshal(m.Admission.Origin.WorkExecution.Inputs, &inputs)
+	plan := flow.InvestigationPlan{Source: item.Source.Run, ResultDigest: item.Source.ResultDigest, ExpectedWorkflowRun: revision, Guidance: "Use the supplied specification; preserve partial.txt and write resolved.txt", ResumeCondition: flow.InvestigationResumeCondition{Input: "specification", Digest: m.Admission.Origin.WorkExecution.Material.Inputs["specification"].Digest}, Evidence: []string{inputs["specification"].ID}}
 	body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "original evidence is sufficient", "action": action, "investigation": plan})
 	fmt.Fprint(w, developmentStream(string(body), "", ""))
 }

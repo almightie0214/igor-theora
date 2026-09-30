@@ -103,7 +103,7 @@ func TestProcessApprovalReconnectAndImmutableManifest(t *testing.T) {
 	}
 	admit.Execution.Profile, admit.Execution.Platform = c.Profile, c.Platform
 	admit.Execution.ApprovalID = a.ID
-	m, err := s.Admit(ctx, admit)
+	m, err := admitSessionFixture(s, ctx, admit)
 	if err != nil || !reflect.DeepEqual(m.Admission.Approval, &a) {
 		t.Fatal("exact approval not pinned", err)
 	}
@@ -121,7 +121,7 @@ func TestProcessApprovalReconnectAndImmutableManifest(t *testing.T) {
 		t.Fatal("same command changed approval", err)
 	}
 	checkProcessRevocation(t, s, caller, c, a)
-	if _, err := s.Admit(ctx, admit); err == nil {
+	if _, err := admitSessionFixture(s, ctx, admit); err == nil {
 		t.Fatal("revoked approval admitted")
 	}
 	got, err := s.Manifest(ctx, admit.Lane, m.ID)

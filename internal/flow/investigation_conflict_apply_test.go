@@ -17,10 +17,10 @@ func TestInvestigationConflictReprepareApplyReplayUsesCommonReceipt(t *testing.T
 		t.Fatal(decision, err)
 	}
 	after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
-		t.Fatal("conflict workflow revision", after.Tasks[0].Graph.Revision, err)
+	if err != nil || len(after.Tasks[0].Workflow.Units) <= len(before.Tasks[0].Workflow.Units) || after.Tasks[0].Workflow.WorkflowRun != before.Tasks[0].Workflow.WorkflowRun {
+		t.Fatal("conflict workflow revision", after.Tasks[0].Workflow.WorkflowRun, err)
 	}
-	assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentPrepare, 1)
+	assertCommonConflictStages(t, after.Tasks[0].Workflow, DevelopmentPrepare, 1)
 	// External owner proof is intentionally excluded from the durable command
 	// digest. Fresh application authenticated it above; receipt recovery must not
 	// turn later mutable owner observations into a new effect or block replay.
@@ -34,8 +34,8 @@ func TestInvestigationConflictReprepareApplyReplayUsesCommonReceipt(t *testing.T
 		t.Fatal("common apply replay", replay, err)
 	}
 	replayed, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || replayed.Tasks[0].Graph.Revision != after.Tasks[0].Graph.Revision {
-		t.Fatal("replay appended another round", replayed.Tasks[0].Graph.Revision, err)
+	if err != nil || !sameWorkflowSpecification(replayed.Tasks[0].Workflow, after.Tasks[0].Workflow) {
+		t.Fatal("replay appended another round", replayed.Tasks[0].Workflow.WorkflowRun, err)
 	}
 	assertNoLegacyConflictRepairProgress(t, r)
 }
@@ -47,23 +47,23 @@ func TestInvestigationConflictFixUsesCommonAnalysisAndOwnerLineage(t *testing.T)
 		t.Fatal(decision, err)
 	}
 	triage, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || triage.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
-		t.Fatal(triage.Tasks[0].Graph.Revision, err)
+	if err != nil || len(triage.Tasks[0].Workflow.Units) != len(before.Tasks[0].Workflow.Units)+1 || triage.Tasks[0].Workflow.WorkflowRun != before.Tasks[0].Workflow.WorkflowRun {
+		t.Fatal(triage.Tasks[0].Workflow.WorkflowRun, err)
 	}
 	assignment := claimCorrectionAssignment(t, r, command.Project, "conflict-triage", "conflict-assignment", "conflict-assignment")
 	if _, err := r.SettleDevelopmentResult(t.Context(), assignment, ""); err != nil {
 		t.Fatal("conflict triage assignment", err)
 	}
 	after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+2 {
-		t.Fatal(after.Tasks[0].Graph.Revision, err)
+	if err != nil || len(after.Tasks[0].Workflow.Units) <= len(triage.Tasks[0].Workflow.Units) || after.Tasks[0].Workflow.WorkflowRun != before.Tasks[0].Workflow.WorkflowRun {
+		t.Fatal(after.Tasks[0].Workflow.WorkflowRun, err)
 	}
-	fix := assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentFix, 2)
-	assertCommonConflictFixAssignment(t, after.Tasks[0].Graph, fix, command)
+	fix := assertCommonConflictStages(t, after.Tasks[0].Workflow, DevelopmentFix, 2)
+	assertCommonConflictFixAssignment(t, after.Tasks[0].Workflow, fix, command)
 	assertNoLegacyConflictRepairProgress(t, r)
 }
 
-func assertCommonConflictFixAssignment(t *testing.T, graph ExecutionGraph, fix Node, command InvestigationCommand) {
+func assertCommonConflictFixAssignment(t *testing.T, graph WorkflowSpecification, fix WorkUnit, command InvestigationCommand) {
 	t.Helper()
 	assertFixAssignmentInput(t, fix)
 	producer := conflictFixAssignmentProducer(t, graph, fix)
@@ -73,7 +73,7 @@ func assertCommonConflictFixAssignment(t *testing.T, graph ExecutionGraph, fix N
 	assertAcceptedConflictAssignment(t, producer.ReviewTriage.Conflict.Assignment, command)
 }
 
-func assertFixAssignmentInput(t *testing.T, fix Node) {
+func assertFixAssignmentInput(t *testing.T, fix WorkUnit) {
 	t.Helper()
 	assignmentPort := false
 	for _, port := range fix.Inputs {
@@ -86,14 +86,14 @@ func assertFixAssignmentInput(t *testing.T, fix Node) {
 	}
 }
 
-func conflictFixAssignmentProducer(t *testing.T, graph ExecutionGraph, fix Node) Node {
+func conflictFixAssignmentProducer(t *testing.T, graph WorkflowSpecification, fix WorkUnit) WorkUnit {
 	t.Helper()
-	var producer Node
-	for _, edge := range graph.Edges {
+	var producer WorkUnit
+	for _, edge := range graph.Requirements {
 		if edge.To != fix.ID || edge.Kind != Consumes || edge.Input != "assignment" || edge.Output != "assignment" {
 			continue
 		}
-		for _, node := range graph.Nodes {
+		for _, node := range graph.Units {
 			if node.ID == edge.From {
 				producer = node
 			}
@@ -112,7 +112,7 @@ func assertAcceptedConflictAssignment(t *testing.T, a FixAssignment, command Inv
 func TestInvestigationConflictUnsafeFixReplansWithoutGraphMutation(t *testing.T) {
 	for name, mutate := range map[string]func(*InvestigationCommand){
 		"moved head":                     func(c *InvestigationCommand) { c.Conflict.CurrentHead = strings.Repeat("d", 40) },
-		"foreign implementation lineage": func(c *InvestigationCommand) { c.Conflict.Lineage.FinalizationNodeRun = "foreign-finalizer" },
+		"foreign implementation lineage": func(c *InvestigationCommand) { c.Conflict.Lineage.FinalizationExecution = "foreign-finalizer" },
 		"missing owner lineage":          func(c *InvestigationCommand) { c.Conflict.Lineage = nil },
 		"missing owner proof":            func(c *InvestigationCommand) { c.Conflict = nil },
 	} {
@@ -124,8 +124,8 @@ func TestInvestigationConflictUnsafeFixReplansWithoutGraphMutation(t *testing.T)
 				t.Fatal(decision, err)
 			}
 			after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-			if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
-				t.Fatal("unsafe plan mutated graph", after.Tasks[0].Graph.Revision, before.Tasks[0].Graph.Revision, err)
+			if err != nil || !sameWorkflowSpecification(after.Tasks[0].Workflow, before.Tasks[0].Workflow) {
+				t.Fatal("unsafe plan mutated graph", after.Tasks[0].Workflow.WorkflowRun, before.Tasks[0].Workflow.WorkflowRun, err)
 			}
 			if replay, err := r.ApplyInvestigation(t.Context(), command); err != nil || replay != decision {
 				t.Fatal("rejected plan replay", replay, err)
@@ -143,8 +143,8 @@ func TestInvestigationConflictPolicyAndEffectFencesReplan(t *testing.T) {
 			t.Fatal(decision, err)
 		}
 		after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-		if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
-			t.Fatal("policy rejection mutated graph", after.Tasks[0].Graph.Revision, err)
+		if err != nil || !sameWorkflowSpecification(after.Tasks[0].Workflow, before.Tasks[0].Workflow) {
+			t.Fatal("policy rejection mutated graph", after.Tasks[0].Workflow.WorkflowRun, err)
 		}
 	})
 	t.Run("unknown conflict effect", func(t *testing.T) {
@@ -154,8 +154,8 @@ func TestInvestigationConflictPolicyAndEffectFencesReplan(t *testing.T) {
 			t.Fatal(decision, err)
 		}
 		after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-		if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
-			t.Fatal("unknown effect mutated graph", after.Tasks[0].Graph.Revision, err)
+		if err != nil || !sameWorkflowSpecification(after.Tasks[0].Workflow, before.Tasks[0].Workflow) {
+			t.Fatal("unknown effect mutated graph", after.Tasks[0].Workflow.WorkflowRun, err)
 		}
 		queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
 		if err != nil || len(queue) != 1 || !queue[0].Reserved {
@@ -173,8 +173,8 @@ func TestInvestigationConflictApplyRollsBackGraphWhenDecisionWriteFails(t *testi
 		t.Fatal("decision storage failure accepted")
 	}
 	afterFailure, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || afterFailure.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
-		t.Fatal("graph escaped failed transaction", afterFailure.Tasks[0].Graph.Revision, before.Tasks[0].Graph.Revision, err)
+	if err != nil || !sameWorkflowSpecification(afterFailure.Tasks[0].Workflow, before.Tasks[0].Workflow) {
+		t.Fatal("graph escaped failed transaction", afterFailure.Tasks[0].Workflow.WorkflowRun, before.Tasks[0].Workflow.WorkflowRun, err)
 	}
 	assertNoLegacyConflictRepairProgress(t, r)
 	if _, err = r.store.db.Exec(`DROP TRIGGER reject_common_conflict_decision`); err != nil {
@@ -195,10 +195,10 @@ func acceptedCommonConflictInvestigation(t *testing.T, action ConflictRepairActi
 	option := commonConflictFixtureOption(t, options)
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo:refs/heads/main", 0)
-	g := &b.Tasks[0].Graph
+	g := &b.Tasks[0].Workflow
 	g.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "conflict-investigation", MaxAnalyses: 4, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
 	g.Development.ConflictRepair = &ConflictRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "repair-budget", Allowed: allowed}
-	g.Development.ReviewTriage = &DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: *g.Nodes[0].Policy}
+	g.Development.ReviewTriage = &DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: *g.Units[0].Policy}
 	integrationReadyBundle(t, r, b)
 	source, evidence := settleCommonConflictInvestigationSource(t, r, b, option)
 	command := acceptCommonConflictAnalysis(t, r, b, source, evidence, action)
@@ -223,7 +223,7 @@ func commonConflictFixtureOption(t *testing.T, options []commonConflictInvestiga
 func settleCommonConflictInvestigationSource(t *testing.T, r Root, b GoalBundle, option commonConflictInvestigationOptions) (InvestigationSource, IntegrationConflictEvidence) {
 	t.Helper()
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "prepare-conflict"})
-	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentPrepare) {
+	if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(DevelopmentPrepare) {
 		t.Fatal(claim, err)
 	}
 	prepare := *claim.Request
@@ -268,7 +268,7 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 		t.Fatal(err)
 	}
 	analysisClaim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: source.Goal, CommandID: "common-analysis-claim"})
-	if err != nil || analysisClaim.Request == nil || analysisClaim.Request.Node != analysis.Node {
+	if err != nil || analysisClaim.Request == nil || analysisClaim.Request.WorkUnit != analysis.WorkUnit {
 		t.Fatal(analysisClaim, err)
 	}
 	material, err := r.ReadClaimMaterial(t.Context(), *analysisClaim.Request)
@@ -276,7 +276,7 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 		t.Fatal(err)
 	}
 	proposal := InvestigationPlan{
-		Source: source.Run, ResultDigest: source.ResultDigest, ExpectedRevision: analysis.Revision,
+		Source: source.Run, ResultDigest: source.ResultDigest, ExpectedWorkflowRun: analysis.WorkflowRun,
 		Guidance: "repair the authenticated integration conflict", Conflict: &InvestigationConflict{Action: action},
 		Evidence: []string{analysisClaim.Request.Inputs["implementation"].ID, analysisClaim.Request.Inputs["target"].ID},
 	}
@@ -296,23 +296,23 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 		implementation := material.Inputs["implementation"]
 		command.Conflict.Lineage = &FixLineage{
 			Project: string(b.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: analysisClaim.Request.RunID,
-			PreviousRun: "studio-predecessor", PreviousNodeRun: "studio-node-run", FinalizationNodeRun: implementation.Binding.ProducerRun,
+			PreviousRun: "studio-predecessor", PreviousExecution: "studio-node-run", FinalizationExecution: implementation.Binding.ProducerRun,
 			ImplementationDigest: implementation.Digest,
 		}
 	}
 	return command
 }
 
-func assertCommonConflictStages(t *testing.T, g ExecutionGraph, first DevelopmentStage, round uint32) Node {
+func assertCommonConflictStages(t *testing.T, g WorkflowSpecification, first DevelopmentStage, round uint32) WorkUnit {
 	t.Helper()
-	var firstNode Node
+	var firstNode WorkUnit
 	found := false
-	for _, binding := range g.Development.Nodes {
+	for _, binding := range g.Development.Units {
 		if binding.Retired || binding.Round != round {
 			continue
 		}
 		if binding.Stage == first {
-			for _, node := range g.Nodes {
+			for _, node := range g.Units {
 				if node.ID == binding.ID {
 					firstNode, found = node, true
 				}

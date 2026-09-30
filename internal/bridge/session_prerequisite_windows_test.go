@@ -51,7 +51,7 @@ func waitPrerequisitePublication(t *testing.T, f *sessionFixture) {
 	items, _ := f.server.runtime.root.flow.QueryPrerequisites(ctx, "project")
 	t.Logf("prerequisites: %+v", items)
 	state, _ := f.server.runtime.root.flow.QueryRuntime(ctx, "project", f.bundle.ID)
-	for id, n := range state.Nodes {
+	for id, n := range state.Units {
 		detail, _ := f.server.runtime.root.flow.QueryRunDetail(ctx, "project", f.bundle.ID, n.LatestRun)
 		t.Logf("node %s %+v detail=%+v", id, n, detail)
 	}
@@ -189,7 +189,7 @@ func TestPrerequisiteRejectsStaleWorkspace(t *testing.T) {
 			if err = f.server.validatePrerequisiteSource(t.Context(), item.Source, scope); err != nil {
 				t.Fatal("fresh stopped workspace failed owner validation", err)
 			}
-			manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", item.Source.Run)
+			manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", item.Source.Run)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -253,29 +253,26 @@ func prerequisiteDesignResponse(t *testing.T, f *sessionFixture, invalid bool) [
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := f.server.runtime.agents.store.NodeRunManifest(context.Background(), "project", state.Nodes[n.Analysis.Node].LatestRun)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(context.Background(), "project", state.Units[n.Analysis.WorkUnit].LatestRun)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var admission flow.GraphRevision
-	if err = json.Unmarshal(manifest.Admission.Origin.NodeRun.ExecutionGraph, &admission); err != nil {
-		t.Fatal(err)
-	}
+	admission := manifest.Admission.Origin.WorkExecution.WorkflowRun
 	var inputs map[string]flow.ArtifactBinding
-	if err = json.Unmarshal(manifest.Admission.Origin.NodeRun.Inputs, &inputs); err != nil {
+	if err = json.Unmarshal(manifest.Admission.Origin.WorkExecution.Inputs, &inputs); err != nil {
 		t.Fatal(err)
 	}
-	plan := flow.InvestigationPlan{Source: n.Source.Run, ResultDigest: n.Source.ResultDigest, ExpectedRevision: admission, Guidance: "insert the missing value derivation and resume the same work", Evidence: []string{inputs["specification"].ID}, Prerequisite: &flow.InvestigationPrerequisite{Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}}
+	plan := flow.InvestigationPlan{Source: n.Source.Run, ResultDigest: n.Source.ResultDigest, ExpectedWorkflowRun: admission, Guidance: "insert the missing value derivation and resume the same work", Evidence: []string{inputs["specification"].ID}, Prerequisite: &flow.InvestigationPrerequisite{Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}}
 	if invalid {
 		plan.Prerequisite.Role = "reviewer"
 	}
 	proposal := map[string]any{
-		"Source":           plan.Source,
-		"ResultDigest":     plan.ResultDigest,
-		"ExpectedRevision": plan.ExpectedRevision,
-		"Guidance":         plan.Guidance,
-		"Evidence":         plan.Evidence,
-		"Prerequisite":     plan.Prerequisite,
+		"Source":              plan.Source,
+		"ResultDigest":        plan.ResultDigest,
+		"ExpectedWorkflowRun": plan.ExpectedWorkflowRun,
+		"Guidance":            plan.Guidance,
+		"Evidence":            plan.Evidence,
+		"Prerequisite":        plan.Prerequisite,
 	}
 	body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "insert the missing value derivation", "action": "continue_work", "investigation": proposal})
 	return body
@@ -295,7 +292,7 @@ func prerequisiteWorkerPhase(t *testing.T, f *sessionFixture) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Nodes[items[0].Applied.Node].RunState == "succeeded" {
+	if state.Units[items[0].Applied.WorkUnit].RunState == "succeeded" {
 		return "resume"
 	}
 	return "C"
@@ -325,7 +322,7 @@ func assertPrerequisitePipeline(t *testing.T, f *sessionFixture) {
 func assertPrerequisiteContinuationIdentity(t *testing.T, f *sessionFixture, item flow.PrerequisiteQuery) studio.RunManifest {
 	t.Helper()
 	ctx := context.Background()
-	previous, err := f.server.runtime.agents.store.NodeRunManifest(ctx, "project", item.Source.Run)
+	previous, err := f.server.runtime.agents.store.WorkExecutionManifest(ctx, "project", item.Source.Run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,14 +330,14 @@ func assertPrerequisiteContinuationIdentity(t *testing.T, f *sessionFixture, ite
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := f.server.runtime.agents.store.NodeRunManifest(ctx, "project", state.Nodes[item.Source.Node].LatestRun)
+	next, err := f.server.runtime.agents.store.WorkExecutionManifest(ctx, "project", state.Units[item.Source.WorkUnit].LatestRun)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if previous.ID == next.ID || previous.Admission.Lane != next.Admission.Lane || previous.Admission.CrewDigest != next.Admission.CrewDigest || previous.Admission.Execution.Workspace != next.Admission.Execution.Workspace || next.Admission.Budget.PreviousRun != previous.ID {
 		t.Fatal("B continuity lost", previous, next)
 	}
-	if reflect.DeepEqual(previous.Admission.Origin.NodeRun.Inputs, next.Admission.Origin.NodeRun.Inputs) {
+	if reflect.DeepEqual(previous.Admission.Origin.WorkExecution.Inputs, next.Admission.Origin.WorkExecution.Inputs) {
 		t.Fatal("C input absent")
 	}
 	return next
@@ -348,7 +345,7 @@ func assertPrerequisiteContinuationIdentity(t *testing.T, f *sessionFixture, ite
 
 func assertPrerequisiteWorkAndPublication(t *testing.T, f *sessionFixture, next studio.RunManifest) {
 	t.Helper()
-	proof, err := f.server.runtime.agents.store.InspectRepairSource(context.Background(), "project", next.Admission.Origin.NodeRun.RunID, studio.BudgetSnapshot{})
+	proof, err := f.server.runtime.agents.store.InspectRepairSource(context.Background(), "project", next.Admission.Origin.WorkExecution.RunID, studio.BudgetSnapshot{})
 	if err != nil {
 		t.Fatal(err)
 	}

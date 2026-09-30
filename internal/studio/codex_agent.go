@@ -21,7 +21,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	if http == nil || http.store != e.store || route.Protocol != CodexProtocol || c.MaxOutputTokens != 0 || c.NativeRequestDigest != "" || c.CodexComposition {
 		return r, ErrUnavailable
 	}
-	if m.Admission.Origin.Kind != OriginNodeRun || !validAgentProgress(c.Progress) {
+	if m.Admission.Origin.Kind != OriginWorkExecution || !validAgentProgress(c.Progress) {
 		return r, ErrConflict
 	}
 	if err := e.bindExecutionClaim(ctx, &c, m); err != nil {
@@ -189,7 +189,7 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, m R
 		return ContextView{}, selected, err
 	}
 	if len(history.Content) == 0 {
-		history.Content = []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}
+		history.Content = []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected WorkExecution task and submit the required role result."}}
 	}
 	if len(c.Briefing) == 0 {
 		c.Briefing, err = e.store.SessionWorkBriefing(ctx, m)

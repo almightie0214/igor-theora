@@ -36,13 +36,13 @@ func readGateRecoverySource(ctx context.Context, tx *sql.Tx, project ProjectKey,
 	if err != nil {
 		return out, err
 	}
-	b, ok := developmentBinding(g, out.Request.Node)
+	b, ok := developmentBinding(g, out.Request.WorkUnit)
 	if !ok || b.Stage != DevelopmentGate || b.Retired {
 		return out, ErrResumeDenied
 	}
 	latest := false
-	for _, n := range s.Nodes {
-		if n.ID == b.ID && n.RunID == run && n.State == NodeParked {
+	for _, n := range s.Units {
+		if n.ID == b.ID && n.RunID == run && n.State == WorkParked {
 			latest = true
 		}
 	}
@@ -62,7 +62,7 @@ func readStoppedGateClaim(ctx context.Context, tx *sql.Tx, project ProjectKey, r
 	var digest []byte
 	var epoch int64
 	var token string
-	err = tx.QueryRowContext(ctx, "SELECT result_digest,epoch,claim_token FROM flow_runs WHERE project=? AND id=? AND state='suspended'", project, run).Scan(&digest, &epoch, &token)
+	err = tx.QueryRowContext(ctx, "SELECT result_digest,epoch,claim_token FROM flow_execution_records WHERE project=? AND id=? AND state='suspended'", project, run).Scan(&digest, &epoch, &token)
 	if err != nil {
 		return out, err
 	}

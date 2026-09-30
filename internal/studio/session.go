@@ -11,8 +11,14 @@ import (
 const sessionSchema = `
 CREATE TABLE IF NOT EXISTS studio_sessions (
  id TEXT PRIMARY KEY, project TEXT NOT NULL, workflow TEXT NOT NULL,
- purpose TEXT NOT NULL, UNIQUE(project,workflow,purpose)
+ purpose TEXT NOT NULL, context_key TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS studio_session_preparations (
+ project TEXT NOT NULL,command_id TEXT NOT NULL,id TEXT NOT NULL UNIQUE,receipt BLOB NOT NULL,
+ PRIMARY KEY(project,command_id)
+);
+CREATE TRIGGER IF NOT EXISTS studio_session_preparations_no_update BEFORE UPDATE ON studio_session_preparations BEGIN SELECT RAISE(ABORT,'immutable session preparation'); END;
+CREATE TRIGGER IF NOT EXISTS studio_session_preparations_no_delete BEFORE DELETE ON studio_session_preparations BEGIN SELECT RAISE(ABORT,'retained session preparation'); END;
 CREATE TABLE IF NOT EXISTS studio_session_attempts (
  run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id),
  session_id TEXT NOT NULL REFERENCES studio_sessions(id)
@@ -41,41 +47,19 @@ type SessionHead struct {
 }
 
 func prepareAdmissionSession(ctx context.Context, tx *sql.Tx, admission *AdmissionSnapshot) error {
-	q := admission.Origin.NodeRun
+	q := admission.Origin.WorkExecution
 	if saved, err := replacementManifest(ctx, tx, q.Project, q.RunID); err == nil {
 		admission.Session, admission.SessionSource = saved.Admission.Session, saved.Admission.SessionSource
 		admission.SessionRecoveryReason = saved.Admission.SessionRecoveryReason
+		admission.SessionPreparation, admission.SessionSelection = saved.Admission.SessionPreparation, saved.Admission.SessionSelection
+		if admission.Session != q.SelectedSession || admission.SessionSelection.Revision != q.SelectionRevision || admission.SessionPreparation == nil || admission.SessionPreparation.ID != q.SessionPreparation {
+			return ErrConflict
+		}
 		return nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	var err error
-	admission.Session, err = admitSession(ctx, tx, *admission.Origin.NodeRun)
-	if err != nil {
-		return err
-	}
-	admission.SessionSource, err = admissionSessionSource(ctx, tx, admission.Session)
-	if err == nil && admission.SessionSource == nil {
-		err = recoverAdmissionSession(ctx, tx, admission)
-	}
-	return err
-}
-
-func admitSession(ctx context.Context, tx *sql.Tx, request NodeRunRequest) (string, error) {
-	if !validKey(request.WorkflowRun) || !validKey(request.SessionPurpose) {
-		return "", ErrConflict
-	}
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM studio_sessions WHERE project=? AND workflow=? AND purpose=?`, request.Project, request.WorkflowRun, request.SessionPurpose).Scan(&id)
-	if err == nil || !errors.Is(err, sql.ErrNoRows) {
-		return id, err
-	}
-	id, err = newID("session-")
-	if err != nil {
-		return "", err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_sessions VALUES(?,?,?,?)`, id, request.Project, request.WorkflowRun, request.SessionPurpose)
-	return id, err
+	return validateAdmissionSessionPreparation(ctx, tx, admission)
 }
 
 func recordSessionView(ctx context.Context, tx *sql.Tx, view ContextView) error {
@@ -100,7 +84,7 @@ func recordSessionView(ctx context.Context, tx *sql.Tx, view ContextView) error 
 	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_session_ledger VALUES(?,?,?,?,?)`, session, revision, view.Run, view.ID, view.PagingGeneration); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_session_heads VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision`, session, revision)
+	_, err = tx.ExecContext(ctx, `INSERT INTO studio_session_heads VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision WHERE studio_session_heads.revision=?`, session, revision, revision-1)
 	return err
 }
 

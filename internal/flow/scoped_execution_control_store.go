@@ -148,12 +148,12 @@ func effectiveExecutionHold(ctx context.Context, tx *sql.Tx, project ProjectKey,
 	return len(blockers) != 0, err
 }
 
-func filterExecutionHeldCandidates(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, ready []NodeDecision) ([]NodeDecision, int, error) {
+func filterExecutionHeldCandidates(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, ready []WorkDecision) ([]WorkDecision, int, error) {
 	holds, err := loadActiveExecutionHolds(ctx, tx, project)
 	if err != nil {
 		return nil, 0, err
 	}
-	available := make([]NodeDecision, 0, len(ready))
+	available := make([]WorkDecision, 0, len(ready))
 	heldCount := 0
 	for _, candidate := range ready {
 		target := ExecutionTarget{Kind: TargetTask, Project: project, Goal: goal, Task: candidate.Task}
@@ -169,14 +169,19 @@ func filterExecutionHeldCandidates(ctx context.Context, tx *sql.Tx, project Proj
 func effectiveExecutionHoldForRun(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {
 	var goal GoalID
 	var task TaskID
-	err := tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id FROM flow_runs r
- JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task)
+	var workflow, contextKey string
+	err := tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,r.workflow_id,COALESCE(json_extract(u.definition,'$.ContextKey'),'') FROM flow_execution_records r
+ JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
+ JOIN flow_work_units u ON u.project=r.project AND u.workflow_id=r.workflow_id AND u.id=r.work_unit
+ WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task, &workflow, &contextKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrStaleRun
 	}
 	if err != nil {
 		return false, err
+	}
+	if held, err := preservedSourceWorkHeld(ctx, tx, project, workflow, contextKey); err != nil || held {
+		return held, err
 	}
 	return effectiveExecutionHold(ctx, tx, project, goal, task)
 }
@@ -211,7 +216,7 @@ func loadExecutionTargetRuns(ctx context.Context, tx *sql.Tx, target ExecutionTa
 
 func loadExecutionTargetDispatches(ctx context.Context, tx *sql.Tx, target ExecutionTarget) ([]ExecutionDispatch, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.id,r.epoch,r.claim_token
- FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+ FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
  JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
  WHERE r.project=? AND r.state='running' ORDER BY g.goal_id,g.task_id,r.id`, target.Project)
 	if err != nil {

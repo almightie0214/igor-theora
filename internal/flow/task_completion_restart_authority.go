@@ -8,9 +8,9 @@ import (
 	"slices"
 )
 
-func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle, g ExecutionGraph) (WorkRecoveryBinding, error) {
+func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle, g WorkflowSpecification) (WorkRecoveryBinding, error) {
 	var out WorkRecoveryBinding
-	if g.Revision != c.ExpectedRevision {
+	if g.WorkflowRun != c.ExpectedWorkflowRun {
 		return out, ErrRevisionConflict
 	}
 	if TaskIntentDigest(b, lineageTask(b, c.Task)) != c.IntentDigest {
@@ -29,7 +29,7 @@ func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskComple
 	if publicationPending {
 		return out, ErrIntegrationReconciliationRequired
 	}
-	source, ok := developmentBinding(g, c.SourceNode)
+	source, ok := developmentBinding(g, c.SourceWork)
 	if ok && source.Retired {
 		return out, ErrRevisionConflict
 	}
@@ -60,25 +60,25 @@ func (r Root) QueryTaskCompletionRecoveryBinding(ctx context.Context, c TaskComp
 
 func loadTaskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle) (WorkRecoveryBinding, error) {
 	var out WorkRecoveryBinding
-	graph := lineageTask(b, c.Task).Graph.Revision.ID
-	out = WorkRecoveryBinding{Project: string(c.Project), Goal: string(c.Goal), Task: string(c.Task), SourceNode: string(c.SourceNode), SourceRun: c.SourceRun, DecisionID: c.CommandID}
-	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, Node: c.SourceNode}
+	graph := lineageTask(b, c.Task).Workflow.WorkflowRun
+	out = WorkRecoveryBinding{Project: string(c.Project), Goal: string(c.Goal), Task: string(c.Task), SourceWork: string(c.SourceWork), SourceRun: c.SourceRun, DecisionID: c.CommandID}
+	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkUnit: c.SourceWork}
 	if err := loadTaskCompletionRestartLineage(ctx, tx, &q); err != nil {
 		return out, err
 	}
 	if q.FreshRecovery != nil {
 		out.Sources = q.FreshRecovery.Sources
 	}
-	out.Sources = append(out.Sources, WorkRecoverySource{Node: string(c.SourceNode)})
+	out.Sources = append(out.Sources, WorkRecoverySource{WorkUnit: string(c.SourceWork)})
 	seen := map[string]bool{}
 	for i := range out.Sources {
 		source := &out.Sources[i]
-		if seen[source.Node] {
+		if seen[source.WorkUnit] {
 			return out, ErrInvalidResult
 		}
-		seen[source.Node] = true
+		seen[source.WorkUnit] = true
 		var err error
-		source.Runs, err = recoverySourceRuns(ctx, tx, c.Project, graph, source.Node)
+		source.Runs, err = recoverySourceRuns(ctx, tx, c.Project, graph, source.WorkUnit)
 		if err != nil {
 			return out, err
 		}
@@ -88,7 +88,7 @@ func loadTaskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCo
 		slices.Sort(source.Runs)
 	}
 	var latest string
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM flow_runs WHERE project=? AND graph_id=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, c.Project, graph, c.SourceNode).Scan(&latest); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM flow_execution_records WHERE project=? AND workflow_id=? AND work_unit=? ORDER BY execution_sequence DESC LIMIT 1`, c.Project, graph, c.SourceWork).Scan(&latest); err != nil {
 		return out, err
 	}
 	source, err := readCompletionSource(ctx, tx, c.Project, latest, DevelopmentImplement)

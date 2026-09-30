@@ -45,14 +45,14 @@ func TestPrerequisiteInvestigationConcurrentApplyReplaysOneMutation(t *testing.T
 		t.Fatal(items, err)
 	}
 	var count int
-	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_nodes WHERE project=? AND id=?`, c.Project, items[0].Applied.Node).Scan(&count); err != nil || count != 1 {
+	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_work_progress WHERE project=? AND id=?`, c.Project, items[0].Applied.WorkUnit).Scan(&count); err != nil || count != 1 {
 		t.Fatal("duplicate prerequisite node", count, err)
 	}
 }
 
 func TestPrerequisiteInvestigationRejectsUnsafePlan(t *testing.T) {
 	for name, change := range map[string]func(*InvestigationPlan){
-		"stale revision": func(p *InvestigationPlan) { p.ExpectedRevision.Revision++ },
+		"stale revision": func(p *InvestigationPlan) { p.ExpectedWorkflowRun += "-foreign" },
 		"wrong role":     func(p *InvestigationPlan) { p.Prerequisite.Role = "reviewer" },
 		"wrong input":    func(p *InvestigationPlan) { p.Prerequisite.Input = "unknown" },
 		"wrong output":   func(p *InvestigationPlan) { p.Prerequisite.Output = "unknown" },
@@ -97,11 +97,12 @@ func TestPrerequisiteInvestigationRejectsChangedAdmissionFacts(t *testing.T) {
 			c := acceptPrerequisiteInvestigation(t, r, blocked)
 			switch kind {
 			case "unknown-effect":
-				if _, err := r.store.db.Exec(`UPDATE flow_runs SET result=json_set(result,'$.EffectState','unknown') WHERE id=?`, blocked.RunID); err != nil {
+				allowNativeObservationCorruption(t, r)
+				if _, err := r.store.db.Exec(`UPDATE flow_execution_observations SET result=json_set(result,'$.EffectState','unknown') WHERE run_id=?`, blocked.RunID); err != nil {
 					t.Fatal(err)
 				}
 			case "running-descendant":
-				if _, err := r.store.db.Exec(`UPDATE flow_nodes SET state='running' WHERE id=?`, NodeID(DevelopmentPrepare)); err != nil {
+				if _, err := r.store.db.Exec(`UPDATE flow_work_progress SET state='running' WHERE id=?`, WorkID(DevelopmentPrepare)); err != nil {
 					t.Fatal(err)
 				}
 			case "scope":
@@ -144,12 +145,12 @@ func TestPrerequisiteInvestigationApplyIsAtomic(t *testing.T) {
 
 func TestPrerequisiteInvestigationPreservesUnrelatedRunningWork(t *testing.T) {
 	b := prerequisiteBundle()
-	g := &b.Tasks[0].Graph
-	g.Nodes = append(g.Nodes, Node{ID: "z-sibling", Key: "z-sibling", ExecutorKey: "sibling", Policy: g.Nodes[0].Policy, Outcomes: []string{"done"}, Inputs: []Port{developmentPort("specification", "task_specification")}})
-	g.Edges = append(g.Edges, Edge{From: "seed", To: "z-sibling", Kind: Consumes, Input: "specification", Output: "specification"}, Edge{From: "z-sibling", To: NodeID(DevelopmentPublish), Kind: RequiresSuccess})
+	g := &b.Tasks[0].Workflow
+	g.Units = append(g.Units, WorkUnit{ID: "z-sibling", Key: "z-sibling", ExecutorKey: "sibling", Policy: g.Units[0].Policy, Outcomes: []string{"done"}, Inputs: []Port{developmentPort("specification", "task_specification")}})
+	g.Requirements = append(g.Requirements, WorkDependency{From: "seed", To: "z-sibling", Kind: Consumes, Input: "specification", Output: "specification"}, WorkDependency{From: "z-sibling", To: WorkID(DevelopmentPublish), Kind: RequiresSuccess})
 	r, blocked := prerequisiteBlockedBundle(t, b)
 	sibling, err := r.Claim(context.Background(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling"})
-	if err != nil || sibling.Request == nil || sibling.Request.Node != "z-sibling" {
+	if err != nil || sibling.Request == nil || sibling.Request.WorkUnit != "z-sibling" {
 		t.Fatal(sibling, err)
 	}
 	c := acceptPrerequisiteInvestigation(t, r, blocked)

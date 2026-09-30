@@ -149,7 +149,7 @@ func TestTokenSupervisorSelectionOnlyReopensWithoutDuplicateIntent(t *testing.T)
 
 func TestWorkRecoveryAllowsSelectionOnlySupervisorSuccessor(t *testing.T) {
 	s, m, budget := selectionOnlyWorkRecoveryFixture(t)
-	binding := recoveryBinding(*m.Admission.Origin.NodeRun)
+	binding := recoveryBinding(*m.Admission.Origin.WorkExecution)
 	evidence, err := s.QueryWorkRecovery(t.Context(), binding)
 	if err != nil || !evidence.FreshEligible || !evidence.AccountingObserved || evidence.Blocker != "" {
 		t.Fatal("selection-only supervisor blocked successor", evidence, err)

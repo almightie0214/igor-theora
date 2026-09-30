@@ -187,7 +187,7 @@ func TestWorkspaceOperationRetainedFixPreservesAllocationOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := workspaceOperationCommand(retained)
-	command.Origin.Node, command.Origin.RunID, command.Origin.ClaimToken = "fix", "fix-run", "fix-claim"
+	command.Origin.WorkUnit, command.Origin.RunID, command.Origin.ClaimToken = "fix", "fix-run", "fix-claim"
 	command.Retained = &retained
 	observed, err := ObserveWorkspaceOperation(ctx, command)
 	if err != nil || observed.State != WorkspaceOperationCompleted || observed.Receipt == nil || *observed.Receipt != retained {
@@ -241,8 +241,8 @@ func TestWorkspaceOperationAdmissionBelongsToOriginalRun(t *testing.T) {
 	db, s := openJournal(t, filepath.Join(t.TempDir(), "admission.sqlite"))
 	admission := manifestFixture(t, s)
 	c, lease := worktreeFixture(t)
-	q := admission.Origin.NodeRun
-	c.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	q := admission.Origin.WorkExecution
+	c.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 	w, err := AllocateWorktree(ctx, c, lease)
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestWorkspaceOperationAdmissionBelongsToOriginalRun(t *testing.T) {
 	if err != nil || before.AdmissionPresent || before.Receipt == nil {
 		t.Fatal("absent admission", before, err)
 	}
-	if _, err = s.Admit(ctx, admission); err != nil {
+	if _, err = admitSessionFixture(s, ctx, admission); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.ObserveWorkspaceOperation(ctx, command)

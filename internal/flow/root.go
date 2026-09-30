@@ -1,4 +1,4 @@
-// Package flow owns Goal, Task, Graph, Node, Edge, and NodeRun lifecycle.
+// Package flow owns Goal, Task, Graph, WorkUnit, WorkDependency, and execution lifecycle.
 // It does not own agents, rooms, provider execution, or Bridge process control.
 package flow
 

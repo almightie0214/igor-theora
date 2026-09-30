@@ -43,10 +43,10 @@ func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c Devel
 
 func (s *developmentSession) executeCommand(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (flow.SettleCommand, error) {
 	return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context) (flow.SettleCommand, error) {
-		if node.binding.ExecutorKey == "" && q.Node != node.task.InputNode {
+		if node.binding.ExecutorKey == "" && q.WorkUnit != node.task.InputNode {
 			return s.rt.agents.admissionFailureCommand(q, errors.New("unconfigured executor"))
 		}
-		if q.Node == node.task.InputNode {
+		if q.WorkUnit == node.task.InputNode {
 			return s.executeSessionInput(ctx, q, node.task)
 		}
 		if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
@@ -104,9 +104,9 @@ func (s *developmentSession) developmentRepository(goal flow.GoalID, task flow.T
 	return "", false
 }
 
-func configuredSessionBinding(c DevelopmentTaskConfig, graph flow.ExecutionGraph, node flow.Node) (AgentBinding, bool) {
+func configuredSessionBinding(c DevelopmentTaskConfig, graph flow.WorkflowSpecification, node flow.WorkUnit) (AgentBinding, bool) {
 	if graph.Development != nil {
-		for _, stage := range graph.Development.Nodes {
+		for _, stage := range graph.Development.Units {
 			if stage.ID != node.ID || stage.Retired {
 				continue
 			}
@@ -119,7 +119,7 @@ func configuredSessionBinding(c DevelopmentTaskConfig, graph flow.ExecutionGraph
 			return b, true
 		}
 	}
-	b, ok := c.Nodes[node.ID]
+	b, ok := c.Units[node.ID]
 	return b, ok && b.Development == nil && b.ExecutorKey == node.ExecutorKey
 }
 

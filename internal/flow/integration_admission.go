@@ -58,7 +58,7 @@ func (s *store) authenticateIntegrationClaim(ctx context.Context, tx *sql.Tx, q 
 		return err
 	}
 	var active bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_tasks t JOIN flow_nodes n ON n.project=t.project AND n.task_id=t.id AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision WHERE t.project=? AND t.id=? AND t.state='active' AND n.id=? AND n.state='running')`, q.Project, q.Task, q.Node).Scan(&active); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_tasks t JOIN flow_work_records n ON n.project=t.project AND n.task_id=t.id AND n.workflow_id=t.workflow_id  WHERE t.project=? AND t.id=? AND t.state='active' AND n.id=? AND n.state='running')`, q.Project, q.Task, q.WorkUnit).Scan(&active); err != nil {
 		return err
 	}
 	if !active {
@@ -68,11 +68,11 @@ func (s *store) authenticateIntegrationClaim(ctx context.Context, tx *sql.Tx, q 
 }
 
 func validateIntegrationReservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, task Task) error {
-	binding, ok := developmentBinding(task.Graph, q.Node)
+	binding, ok := developmentBinding(task.Workflow, q.WorkUnit)
 	if !ok || binding.Retired || binding.Stage != DevelopmentPublish {
 		return ErrStaleRun
 	}
-	entry, allowed, err := integrationClaimEntry(ctx, tx, task, q.Project, q.Node)
+	entry, allowed, err := integrationClaimEntry(ctx, tx, task, q.Project, q.WorkUnit)
 	if err != nil {
 		return err
 	}
@@ -152,11 +152,11 @@ func validateIntegrationProducers(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	}
 	for _, stage := range stages {
 		artifact := inputs[stage.port]
-		var node NodeID
-		var graph GraphID
+		var node WorkID
+		var graph string
 		var state string
 		var raw, fixed []byte
-		err := tx.QueryRowContext(ctx, `SELECT r.node_id,r.graph_id,r.state,r.result,r.fixed_inputs FROM flow_runs r JOIN flow_nodes n ON n.project=r.project AND n.graph_id=r.graph_id AND n.id=r.node_id AND n.accepted_run_id=r.id WHERE r.project=? AND r.id=? AND n.graph_revision=?`, q.Project, artifact.Binding.ProducerRun, task.Graph.Revision.Revision).Scan(&node, &graph, &state, &raw, &fixed)
+		err := tx.QueryRowContext(ctx, `SELECT r.work_unit,r.workflow_id,r.state,r.result,r.fixed_inputs FROM flow_execution_records r JOIN flow_work_records n ON n.project=r.project AND n.workflow_id=r.workflow_id AND n.id=r.work_unit AND n.accepted_run_id=r.id WHERE r.project=? AND r.id=? `, q.Project, artifact.Binding.ProducerRun).Scan(&node, &graph, &state, &raw, &fixed)
 		if err != nil {
 			return err
 		}
@@ -164,8 +164,8 @@ func validateIntegrationProducers(ctx context.Context, tx *sql.Tx, q ExecutionRe
 		if err != nil {
 			return err
 		}
-		b, ok := developmentBinding(task.Graph, node)
-		if !ok || b.Retired || b.Stage != stage.stage || !integrationOwnsStage(*q.Integration, q.Project, task, b) || graph != q.ExecutionGraph.ID || !accepted {
+		b, ok := developmentBinding(task.Workflow, node)
+		if !ok || b.Retired || b.Stage != stage.stage || !integrationOwnsStage(*q.Integration, q.Project, task, b) || graph != q.WorkflowRun || !accepted {
 			return ErrInvalidResult
 		}
 		if err := validateIntegrationProducerResult(raw, fixed, stage.stage, stage.outcome, inputs); err != nil {

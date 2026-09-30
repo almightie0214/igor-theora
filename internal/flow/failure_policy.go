@@ -4,7 +4,7 @@ import "time"
 
 type failureDecision struct {
 	Run        string
-	Node       NodeState
+	WorkUnit   WorkState
 	Reason     string
 	RetryCount int
 	Delay      time.Duration
@@ -14,7 +14,7 @@ type failureDecision struct {
 // decideFailure consumes normalized adapter evidence, never provider strings.
 // Effect settlement is independent of permission to replay the work.
 func decideFailure(c SettleCommand, p RetryPolicy, used int) (failureDecision, error) {
-	d := failureDecision{Run: "suspended", Node: NodeParked, RetryCount: used}
+	d := failureDecision{Run: "suspended", WorkUnit: WorkParked, RetryCount: used}
 	if c.ReplayClass != ReplayUnknown && c.ReplayClass != ReplaySideEffectFree {
 		return d, ErrInvalidResult
 	}
@@ -34,11 +34,11 @@ func decideFailure(c SettleCommand, p RetryPolicy, used int) (failureDecision, e
 	switch c.Class {
 	case "success":
 		d.Run = "succeeded"
-		d.Node = NodeSucceeded
+		d.WorkUnit = WorkSucceeded
 		d.Reason = "result_accepted"
 	case "fatal_failure":
 		d.Run = "failed"
-		d.Node = NodeFailed
+		d.WorkUnit = WorkFailed
 		d.Reason = "fatal_failure"
 	case "parked", "budget_exhausted":
 		d.Reason = c.Class
@@ -50,14 +50,14 @@ func decideFailure(c SettleCommand, p RetryPolicy, used int) (failureDecision, e
 
 // Retry permission is distinct from effect settlement and semantic outcome.
 func decideWorkRetry(c SettleCommand, p RetryPolicy, used int) (failureDecision, error) {
-	d := failureDecision{Run: "suspended", Node: NodeParked, RetryCount: used}
+	d := failureDecision{Run: "suspended", WorkUnit: WorkParked, RetryCount: used}
 	if c.ReplayClass != ReplaySideEffectFree && !c.workContinuation {
 		d.Reason = "replay_unsafe"
 		return d, nil
 	}
 	d.Run = "failed"
 	if used < p.MaxRetries {
-		d.Node = NodePending
+		d.WorkUnit = WorkPending
 		d.RetryCount++
 		d.Delay = p.RetryDelay
 		d.Reason = "retry_wait"
@@ -65,7 +65,7 @@ func decideWorkRetry(c SettleCommand, p RetryPolicy, used int) (failureDecision,
 	}
 	d.Reason = "retry_exhausted"
 	if p.OnExhausted == ExhaustedFail {
-		d.Node = NodeFailed
+		d.WorkUnit = WorkFailed
 	}
 	return d, nil
 }

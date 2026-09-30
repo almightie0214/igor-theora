@@ -22,7 +22,7 @@ func TestToolBroker(t *testing.T) {
 	material["Tools"] = []string{"workspace.read", "workspace.write", "source.read", "process.run", "git.commit", "git.update-ref"}
 	data, _ := json.Marshal(material)
 	c.Crew, _ = CaptureCrewMaterial(data, sha256.Sum256(data))
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestWorkspaceWriteReservationCoversEffectAndReceipt(t *testing.T) {
 	material["Tools"] = []string{"workspace.write"}
 	raw, _ := json.Marshal(material)
 	c.Crew, _ = CaptureCrewMaterial(raw, sha256.Sum256(raw))
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

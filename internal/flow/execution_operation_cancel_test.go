@@ -96,5 +96,5 @@ func cancelledGitOperationFixture(t *testing.T, operation string) (Root, Executi
 	if _, err := r.SettleDevelopmentResult(t.Context(), result, ""); err != nil {
 		t.Fatal(err)
 	}
-	return r, claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "cancel-finalizer", Resources: map[NodeID]ExecutionResources{"B-finalize": q.Resources}})
+	return r, claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "cancel-finalizer", Resources: map[WorkID]ExecutionResources{"B-finalize": q.Resources}})
 }

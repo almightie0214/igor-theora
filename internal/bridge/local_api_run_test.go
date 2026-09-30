@@ -36,7 +36,7 @@ func TestLocalAPIRunDetailFence(t *testing.T) {
 	harnessSettle(t, rt.root.flow, run)
 	agentQuery := localRunQuery{Project: "project", Goal: "goal", Run: run.RunID, Agent: manifest.ID, Limit: 10}
 	agent := localResult[studio.RunDetail](t, api, token, "/api/run/agent/query", agentQuery)
-	if agent.Manifest.ManifestDigest != manifest.Digest || agent.Manifest.NodeRun != run.RunID {
+	if agent.Manifest.ManifestDigest != manifest.Digest || agent.Manifest.Execution != run.RunID {
 		t.Fatal(agent)
 	}
 	checkpoints := localResult[studio.RunCheckpoints](t, api, token, "/api/run/checkpoints/query", agentQuery)

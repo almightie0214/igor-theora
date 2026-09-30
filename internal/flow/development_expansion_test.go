@@ -13,15 +13,15 @@ func expansionFixture(t *testing.T) DevelopmentExpansionRequest {
 	result.Project, result.RunID, result.ResultID = "project", "run", "result"
 	result.CommandID, result.ClaimToken, result.Epoch = "command", "claim", 1
 	return DevelopmentExpansionRequest{
-		Graph: DevelopmentExpansionSnapshot{
+		Workflow: DevelopmentExpansionSnapshot{
 			ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "triage"},
-			Revision:     GraphRevision{ID: "graph", Revision: 1},
-			Nodes: []DevelopmentExpansionNode{
-				{ID: "review", Stage: DevelopmentReview, Round: 1, BranchID: "branch", State: NodeRunning, RunID: "run"},
-				{ID: "publish", Stage: DevelopmentPublish, Round: 1, BranchID: "branch", State: NodeParked, EffectState: "settled"},
+			WorkflowRun:  "graph",
+			Units: []DevelopmentExpansionWork{
+				{ID: "review", Stage: DevelopmentReview, Round: 1, BranchID: "branch", State: WorkRunning, RunID: "run"},
+				{ID: "publish", Stage: DevelopmentPublish, Round: 1, BranchID: "branch", State: WorkParked, EffectState: "settled"},
 			},
-			Edges:           []Edge{{From: "review", To: "publish", Kind: OnOutcome, Outcome: "pass"}},
-			CompletionNodes: []NodeID{"publish"},
+			Requirements: []WorkDependency{{From: "review", To: "publish", Kind: OnOutcome, Outcome: "pass"}},
+			Required:     []WorkID{"publish"},
 		},
 		Source: "review", Result: result,
 	}
@@ -47,11 +47,11 @@ func TestDevelopmentExpansionDeterministicRound(t *testing.T) {
 	if plan.ResultDigest != commandDigest("result", canonicalResult(request.Result)) {
 		t.Fatal("wrong result digest")
 	}
-	if plan.ExpectedRevision != request.Graph.Revision || plan.NextRevision != 2 {
-		t.Fatal("missing CAS boundary")
+	if plan.WorkflowRun != request.Workflow.WorkflowRun || plan.Source != request.Source {
+		t.Fatal("missing immutable work boundary")
 	}
 	// Returned slices do not alias the request, and replanning observes no global state.
-	plan.CompletionNodes[0] = "mutated"
+	plan.Required[0] = "mutated"
 	third, err := planAcceptedDevelopmentCorrection(request)
 	if err != nil || !reflect.DeepEqual(third, again) {
 		t.Fatal("shared plan storage")
@@ -61,21 +61,21 @@ func TestDevelopmentExpansionDeterministicRound(t *testing.T) {
 func assertDevelopmentRepairRound(t *testing.T, plan DevelopmentExpansionPlan) {
 	t.Helper()
 	stages := []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish}
-	if len(plan.AddNodes) != len(stages) || len(plan.AddEdges) != len(stages) {
+	if len(plan.AddUnits) != len(stages) || len(plan.AddEdges) != len(stages) {
 		t.Fatalf("round: %+v", plan)
 	}
-	for i, n := range plan.AddNodes {
+	for i, n := range plan.AddUnits {
 		if n.Stage != stages[i] || n.Round != 2 || n.BranchID != "branch" {
 			t.Fatalf("node: %+v", n)
 		}
 	}
-	if plan.AddNodes[5].State != NodeParked || plan.TaskState == TaskSucceeded {
+	if plan.AddUnits[5].State != WorkParked || plan.TaskState == TaskSucceeded {
 		t.Fatal("publish activated")
 	}
-	if !reflect.DeepEqual(plan.ReplaceNodes, []NodeID{"publish"}) || plan.ReplaceReason != "template_replaced" {
+	if !reflect.DeepEqual(plan.ReplaceUnits, []WorkID{"publish"}) || plan.ReplaceReason != "template_replaced" {
 		t.Fatalf("replacement: %+v", plan)
 	}
-	if !reflect.DeepEqual(plan.CompletionNodes, []NodeID{plan.AddNodes[5].ID}) {
+	if !reflect.DeepEqual(plan.Required, []WorkID{plan.AddUnits[5].ID}) {
 		t.Fatal("wrong completion leaf")
 	}
 }
@@ -85,20 +85,20 @@ func TestDevelopmentExpansionRejectsUnsafeReplacement(t *testing.T) {
 		name   string
 		mutate func(*DevelopmentExpansionRequest)
 	}{
-		{"running", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[1].State = NodeRunning }},
-		{"unknown effect", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[1].EffectState = "unknown" }},
-		{"missing effect", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[1].EffectState = "" }},
-		{"foreign owner", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[1].BranchID = "foreign" }},
-		{"terminal history", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[1].State = NodeSucceeded }},
+		{"running", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[1].State = WorkRunning }},
+		{"unknown effect", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[1].EffectState = "unknown" }},
+		{"missing effect", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[1].EffectState = "" }},
+		{"foreign owner", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[1].BranchID = "foreign" }},
+		{"terminal history", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[1].State = WorkSucceeded }},
 		{"wrong run", func(r *DevelopmentExpansionRequest) { r.Result.RunID = "other" }},
 		{"wrong output", func(r *DevelopmentExpansionRequest) { r.Result.Outputs[0].Type = "other" }},
 		{"wrong digest", func(r *DevelopmentExpansionRequest) { r.Result.Outputs[0].Digest = [32]byte{} }},
 		{"operational failure", func(r *DevelopmentExpansionRequest) { r.Result.Class = "retryable_failure" }},
 		{"source effect unknown", func(r *DevelopmentExpansionRequest) { r.Result.EffectState = "unknown" }},
-		{"missing branch identity", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[0].BranchID = "" }},
-		{"zero round", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[0].Round = 0 }},
-		{"invalid identity", func(r *DevelopmentExpansionRequest) { r.Graph.Revision.ID = GraphID(string([]byte{0xff})) }},
-		{"revision overflow", func(r *DevelopmentExpansionRequest) { r.Graph.Revision.Revision = ^uint64(0) }},
+		{"missing branch identity", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[0].BranchID = "" }},
+		{"zero round", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[0].Round = 0 }},
+		{"invalid identity", func(r *DevelopmentExpansionRequest) { r.Workflow.WorkflowRun = string([]byte{0xff}) }},
+		{"missing workflow identity", func(r *DevelopmentExpansionRequest) { r.Workflow.WorkflowRun = "" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,7 +114,7 @@ func TestDevelopmentExpansionRejectsUnsafeReplacement(t *testing.T) {
 
 func TestDevelopmentExpansionRejectsCycle(t *testing.T) {
 	r := expansionFixture(t)
-	r.Graph.Edges = append(r.Graph.Edges, Edge{From: "publish", To: "review", Kind: RequiresSuccess})
+	r.Workflow.Requirements = append(r.Workflow.Requirements, WorkDependency{From: "publish", To: "review", Kind: RequiresSuccess})
 	_, err := planAcceptedDevelopmentCorrection(r)
 	var validation *ValidationError
 	if !errors.As(err, &validation) || validation.Code != CycleDetected {
@@ -134,19 +134,19 @@ func TestDevelopmentExpansionParkEvidence(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(string(tc.outcome), func(t *testing.T) {
 			r := expansionFixture(t)
-			r.Graph.Nodes[0].Stage = tc.stage
+			r.Workflow.Units[0].Stage = tc.stage
 			result := developmentResult(t, tc.stage, tc.outcome)
 			r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
-			r.Graph.Edges[0].Kind, r.Graph.Edges[0].Outcome = RequiresSuccess, ""
+			r.Workflow.Requirements[0].Kind, r.Workflow.Requirements[0].Outcome = RequiresSuccess, ""
 			r.Result.Checkpoint = []byte("checkpoint")
 			p, err := PlanDevelopmentExpansion(r)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if p.ParkReason != tc.reason || p.TaskState != TaskParked || len(p.AddNodes) != 0 || len(p.ReplaceNodes) != 0 {
+			if p.ParkReason != tc.reason || p.TaskState != TaskParked || len(p.AddUnits) != 0 || len(p.ReplaceUnits) != 0 {
 				t.Fatalf("park: %+v", p)
 			}
-			if p.ResultDigest == [32]byte{} || p.Source != r.Source || !reflect.DeepEqual(p.CompletionNodes, r.Graph.CompletionNodes) {
+			if p.ResultDigest == [32]byte{} || p.Source != r.Source || !reflect.DeepEqual(p.Required, r.Workflow.Required) {
 				t.Fatal("lost evidence/completion")
 			}
 		})
@@ -155,39 +155,39 @@ func TestDevelopmentExpansionParkEvidence(t *testing.T) {
 
 func TestDevelopmentExpansionAcceptsPositiveRoundWithoutCeiling(t *testing.T) {
 	r := expansionFixture(t)
-	for i := range r.Graph.Nodes {
-		r.Graph.Nodes[i].Round = 16
+	for i := range r.Workflow.Units {
+		r.Workflow.Units[i].Round = 16
 	}
 	p, err := planAcceptedDevelopmentCorrection(r)
-	if err != nil || len(p.AddNodes) == 0 || p.AddNodes[0].Round != 17 {
+	if err != nil || len(p.AddUnits) == 0 || p.AddUnits[0].Round != 17 {
 		t.Fatalf("round 16 correction: %+v %v", p, err)
 	}
 }
 
 func TestDevelopmentExpansionGateAndSiblingIsolation(t *testing.T) {
 	r := expansionFixture(t)
-	r.Graph.Nodes[0].Stage = DevelopmentGate
-	r.Graph.Edges[0].Outcome = string(DevelopmentGatePassed)
+	r.Workflow.Units[0].Stage = DevelopmentGate
+	r.Workflow.Requirements[0].Outcome = string(DevelopmentGatePassed)
 	result := developmentResult(t, DevelopmentGate, DevelopmentGateViolation)
 	r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
-	r.Graph.Nodes = append(r.Graph.Nodes, DevelopmentExpansionNode{ID: "sibling", Stage: DevelopmentPublish, Round: 1, BranchID: "branch", State: NodeRunning, EffectState: "unknown"})
-	r.Graph.CompletionNodes = append(r.Graph.CompletionNodes, "sibling")
+	r.Workflow.Units = append(r.Workflow.Units, DevelopmentExpansionWork{ID: "sibling", Stage: DevelopmentPublish, Round: 1, BranchID: "branch", State: WorkRunning, EffectState: "unknown"})
+	r.Workflow.Required = append(r.Workflow.Required, "sibling")
 	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.ReplaceNodes) != 1 || len(p.CompletionNodes) != 2 {
+	if len(p.ReplaceUnits) != 1 || len(p.Required) != 2 {
 		t.Fatalf("sibling changed: %+v", p)
 	}
 	// Set-like input ordering must not affect the plan or its snapshot digest.
-	r.Graph.Nodes[0], r.Graph.Nodes[2] = r.Graph.Nodes[2], r.Graph.Nodes[0]
-	r.Graph.CompletionNodes[0], r.Graph.CompletionNodes[1] = r.Graph.CompletionNodes[1], r.Graph.CompletionNodes[0]
+	r.Workflow.Units[0], r.Workflow.Units[2] = r.Workflow.Units[2], r.Workflow.Units[0]
+	r.Workflow.Required[0], r.Workflow.Required[1] = r.Workflow.Required[1], r.Workflow.Required[0]
 	again, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil || !reflect.DeepEqual(p, again) {
 		t.Fatalf("order-dependent: %v", err)
 	}
-	r.Graph.Edges = append(r.Graph.Edges, Edge{From: "sibling", To: "publish", Kind: RequiresSuccess})
-	r.Graph.CompletionNodes = []NodeID{"publish"}
+	r.Workflow.Requirements = append(r.Workflow.Requirements, WorkDependency{From: "sibling", To: "publish", Kind: RequiresSuccess})
+	r.Workflow.Required = []WorkID{"publish"}
 	if _, err := planAcceptedDevelopmentCorrection(r); err == nil {
 		t.Fatal("replaced shared AND branch")
 	}
@@ -195,9 +195,9 @@ func TestDevelopmentExpansionGateAndSiblingIsolation(t *testing.T) {
 
 func TestDevelopmentExpansionFullGateBranch(t *testing.T) {
 	r := expansionFixture(t)
-	r.Graph.Nodes[0].Stage = DevelopmentGate
-	r.Graph.Nodes = append(r.Graph.Nodes, DevelopmentExpansionNode{ID: "pending-review", Stage: DevelopmentReview, Round: 1, BranchID: "branch", State: NodePending, EffectState: "settled"})
-	r.Graph.Edges = []Edge{
+	r.Workflow.Units[0].Stage = DevelopmentGate
+	r.Workflow.Units = append(r.Workflow.Units, DevelopmentExpansionWork{ID: "pending-review", Stage: DevelopmentReview, Round: 1, BranchID: "branch", State: WorkPending, EffectState: "settled"})
+	r.Workflow.Requirements = []WorkDependency{
 		{From: "review", To: "pending-review", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
 		{From: "pending-review", To: "publish", Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
 	}
@@ -207,7 +207,7 @@ func TestDevelopmentExpansionFullGateBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(p.ReplaceNodes, []NodeID{"pending-review", "publish"}) {
+	if !reflect.DeepEqual(p.ReplaceUnits, []WorkID{"pending-review", "publish"}) {
 		t.Fatalf("incomplete closure: %+v", p)
 	}
 	want := []DevelopmentOutcome{DevelopmentGateViolation, DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
@@ -224,24 +224,23 @@ func TestDevelopmentExpansionMultipleRoundsPreserveHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Graph.Nodes[0].State, r.Graph.Nodes[0].ResultDigest = NodeSucceeded, p.ResultDigest
-	r.Graph.Nodes[1].State = NodeSkipped
-	r.Graph.Nodes = append(r.Graph.Nodes, p.AddNodes...)
-	r.Graph.Edges = append(r.Graph.Edges, p.AddEdges...)
-	r.Graph.CompletionNodes = p.CompletionNodes
-	r.Graph.Revision.Revision = p.NextRevision
-	r.Source = p.AddNodes[4].ID
+	r.Workflow.Units[0].State, r.Workflow.Units[0].ResultDigest = WorkSucceeded, p.ResultDigest
+	r.Workflow.Units[1].State = WorkSkipped
+	r.Workflow.Units = append(r.Workflow.Units, p.AddUnits...)
+	r.Workflow.Requirements = append(r.Workflow.Requirements, p.AddEdges...)
+	r.Workflow.Required = p.Required
+	r.Source = p.AddUnits[4].ID
 	r.Result.RunID, r.Result.ResultID = "round-two-run", "round-two-result"
 	for i := 2; i < 6; i++ {
-		r.Graph.Nodes[i].State = NodeSucceeded
+		r.Workflow.Units[i].State = WorkSucceeded
 	}
-	r.Graph.Nodes[6].State, r.Graph.Nodes[6].RunID = NodeRunning, r.Result.RunID
+	r.Workflow.Units[6].State, r.Workflow.Units[6].RunID = WorkRunning, r.Result.RunID
 	before := canonicalJSON(r)
 	next, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(next.ReplaceNodes) != 1 || next.ReplaceNodes[0] != p.AddNodes[5].ID || next.AddNodes[0].Round != 3 {
+	if len(next.ReplaceUnits) != 1 || next.ReplaceUnits[0] != p.AddUnits[5].ID || next.AddUnits[0].Round != 3 {
 		t.Fatalf("wrong next round: %+v", next)
 	}
 	if !reflect.DeepEqual(before, canonicalJSON(r)) {
@@ -254,11 +253,13 @@ func TestDevelopmentExpansionRejectsTopologyAndIDCollisions(t *testing.T) {
 		name   string
 		mutate func(*DevelopmentExpansionRequest)
 	}{
-		{"dangling edge", func(r *DevelopmentExpansionRequest) { r.Graph.Edges[0].To = "absent" }},
-		{"duplicate edge", func(r *DevelopmentExpansionRequest) { r.Graph.Edges = append(r.Graph.Edges, r.Graph.Edges[0]) }},
-		{"missing completion", func(r *DevelopmentExpansionRequest) { r.Graph.CompletionNodes = nil }},
-		{"nonleaf completion", func(r *DevelopmentExpansionRequest) { r.Graph.CompletionNodes = []NodeID{"review"} }},
-		{"duplicate node", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes = append(r.Graph.Nodes, r.Graph.Nodes[0]) }},
+		{"dangling edge", func(r *DevelopmentExpansionRequest) { r.Workflow.Requirements[0].To = "absent" }},
+		{"duplicate edge", func(r *DevelopmentExpansionRequest) {
+			r.Workflow.Requirements = append(r.Workflow.Requirements, r.Workflow.Requirements[0])
+		}},
+		{"missing completion", func(r *DevelopmentExpansionRequest) { r.Workflow.Required = nil }},
+		{"nonleaf completion", func(r *DevelopmentExpansionRequest) { r.Workflow.Required = []WorkID{"review"} }},
+		{"duplicate node", func(r *DevelopmentExpansionRequest) { r.Workflow.Units = append(r.Workflow.Units, r.Workflow.Units[0]) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -274,9 +275,9 @@ func TestDevelopmentExpansionRejectsTopologyAndIDCollisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	collision := p.AddNodes[0]
-	collision.State = NodeSkipped
-	r.Graph.Nodes = append(r.Graph.Nodes, collision)
+	collision := p.AddUnits[0]
+	collision.State = WorkSkipped
+	r.Workflow.Units = append(r.Workflow.Units, collision)
 	if _, err := planAcceptedDevelopmentCorrection(r); err == nil {
 		t.Fatal("overwrote installed node identity")
 	}
@@ -288,8 +289,8 @@ func TestDevelopmentExpansionBranchIdentityIsNotContractVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range r.Graph.Nodes {
-		r.Graph.Nodes[i].BranchID = "another-task-branch"
+	for i := range r.Workflow.Units {
+		r.Workflow.Units[i].BranchID = "another-task-branch"
 	}
 	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
@@ -298,7 +299,7 @@ func TestDevelopmentExpansionBranchIdentityIsNotContractVersion(t *testing.T) {
 	if p.Identity == original.Identity {
 		t.Fatal("branch identity absent from expansion identity")
 	}
-	for _, n := range p.AddNodes {
+	for _, n := range p.AddUnits {
 		if n.BranchID != "another-task-branch" {
 			t.Fatalf("lost branch ownership: %+v", n)
 		}
@@ -311,14 +312,13 @@ func TestDevelopmentExpansionIdentityAndAcceptedSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Graph.Revision.Revision++
-	r.Graph.Nodes[0].State = NodeSucceeded
-	r.Graph.Nodes[0].ResultDigest = p.ResultDigest
+	r.Workflow.Units[0].State = WorkSucceeded
+	r.Workflow.Units[0].ResultDigest = p.ResultDigest
 	again, err := planAcceptedDevelopmentCorrection(r)
-	if err != nil || p.Identity != again.Identity || !reflect.DeepEqual(p.AddNodes, again.AddNodes) {
+	if err != nil || p.Identity != again.Identity || !reflect.DeepEqual(p.AddUnits, again.AddUnits) {
 		t.Fatalf("CAS replan changed identity: %v", err)
 	}
-	r.Graph.Nodes[0].ResultDigest = [32]byte{}
+	r.Workflow.Units[0].ResultDigest = [32]byte{}
 	if _, err := planAcceptedDevelopmentCorrection(r); err == nil {
 		t.Fatal("accepted different sealed result")
 	}

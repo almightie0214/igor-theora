@@ -44,7 +44,7 @@ func workflowTokenUsage(ctx context.Context, tx *sql.Tx, project, workflow strin
 	}
 	var raw []byte
 	var accounts uint64
-	if err := tx.QueryRowContext(ctx, `SELECT totals,(SELECT count(*) FROM studio_workflow_budget_accounts WHERE project=? AND workflow=?) FROM studio_workflow_budget_totals WHERE project=? AND workflow=?`, project, workflow, project, workflow).Scan(&raw, &accounts); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT totals,(SELECT count(*) FROM (SELECT identity FROM studio_workflow_budget_accounts WHERE project=? AND workflow=? UNION SELECT identity FROM studio_preserved_source_accounts WHERE project=? AND workflow=?)) FROM studio_workflow_budget_totals WHERE project=? AND workflow=?`, project, workflow, project, workflow, project, workflow).Scan(&raw, &accounts); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil, budgetplan.ErrUnknown
 		}
@@ -76,6 +76,12 @@ func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budg
 	found, err := readWorkflowBudgetJSON(ctx, tx, `SELECT budget FROM studio_workflow_budget_accounts WHERE project=? AND workflow=? AND identity=?`, &prior, project, workflow, budget.Identity)
 	if err != nil {
 		return err
+	}
+	if !found {
+		prior, found, err = preservedBudgetContribution(ctx, tx, project, workflow, budget.Identity)
+		if err != nil {
+			return err
+		}
 	}
 	var totals workflowBudgetTotals
 	if _, err = readWorkflowBudgetJSON(ctx, tx, `SELECT totals FROM studio_workflow_budget_totals WHERE project=? AND workflow=?`, &totals, project, workflow); err != nil {

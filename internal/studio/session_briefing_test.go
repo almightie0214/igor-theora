@@ -13,9 +13,9 @@ func TestSessionBriefingIgnoresAttemptMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := before
-	origin := *before.Origin.NodeRun
+	origin := *before.Origin.WorkExecution
 	origin.RunID, origin.ClaimToken, origin.Epoch = "new-attempt", "new-claim", origin.Epoch+1
-	after.Origin.NodeRun = &origin
+	after.Origin.WorkExecution = &origin
 	if raw, err := sessionWorkDelta(before, after); err != nil || len(raw) != 0 {
 		t.Fatal("resumption metadata injected another briefing", string(raw), err)
 	}

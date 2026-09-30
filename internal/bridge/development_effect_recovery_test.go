@@ -12,7 +12,7 @@ import (
 func TestUnknownToolIntentDoesNotReclassifyLiveOperation(t *testing.T) {
 	_, _, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
-	claim, err := rt.root.flow.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "active-process", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.NodeID]flow.ExecutionResources{"produce": {OperationKeys: []string{"resource"}}}})
+	claim, err := rt.root.flow.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "active-process", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.WorkID]flow.ExecutionResources{"produce": {OperationKeys: []string{"resource"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}

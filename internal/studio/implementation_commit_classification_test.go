@@ -21,7 +21,7 @@ func commitClassificationFixture(t *testing.T) (WorktreeReceipt, ImplementationS
 	if err != nil {
 		t.Fatal(err)
 	}
-	submission := ImplementationSubmission{NodeRun: w.Origin.RunID, WorkspaceOwner: w.Owner,
+	submission := ImplementationSubmission{WorkExecution: w.Origin.RunID, WorkspaceOwner: w.Owner,
 		SourceHead: w.BaseCommit, ProspectiveTree: strings.TrimSpace(worktreeGit(t, w.Path, "rev-parse", "HEAD^{tree}"))}
 	slot, err := prepareImplementationCommit(t.Context(), w, submission, lease)
 	if err != nil {

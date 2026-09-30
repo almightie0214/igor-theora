@@ -30,7 +30,7 @@ func worktreeFixture(t *testing.T) (WorktreeCommand, WorktreeLeasePort) {
 	worktreeGit(t, repo, "add", "source.txt")
 	worktreeGit(t, repo, "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "-c", "core.hooksPath=", "commit", "-qm", "base")
 	base := worktreeGit(t, repo, "rev-parse", "HEAD")
-	c := WorktreeCommand{GitRepository: repo, Root: candidateTempDir(t), BaseCommit: base[:len(base)-1], Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", Node: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
+	c := WorktreeCommand{GitRepository: repo, Root: candidateTempDir(t), BaseCommit: base[:len(base)-1], Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", WorkUnit: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
 	port := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
 	return c, port
 }

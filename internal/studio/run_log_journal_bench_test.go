@@ -94,7 +94,7 @@ func BenchmarkRunLogOneMiBDirectReplay(b *testing.B) {
 func runLogBenchmarkFixture(b *testing.B) (*Store, LaneRef, AgentRunID) {
 	_, store := openJournal(b, filepath.Join(b.TempDir(), "benchmark.sqlite"))
 	command := manifestFixture(b, store)
-	manifest, err := store.Admit(b.Context(), command)
+	manifest, err := admitSessionFixture(store, b.Context(), command)
 	if err != nil {
 		b.Fatal(err)
 	}

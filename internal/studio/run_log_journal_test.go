@@ -18,7 +18,7 @@ func TestRunLogJournalReplaysCommittedBatchOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "journal.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestRunLogJournalLeavesPreFeatureEvidenceWithoutCompanion(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "old.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestRunLogReplayStopsAtByteBudget(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "bounded-replay.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestRunLogSubscribersObserveCommitOrderAndLocalOverflow(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "subscription.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestRunLogOneMiBEventReplaysAfterLiveQueueOverflow(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "large-replay.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestRunLogSchemaInitializesExistingDatabaseWithoutBackfill(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "existing.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestRunLogSchemaRejectsMalformedCompanionWithoutMutation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "malformed.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

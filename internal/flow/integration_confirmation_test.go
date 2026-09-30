@@ -85,7 +85,7 @@ func TestIntegrationConfirmationAfterRecoveryPreservesRun(t *testing.T) {
 	}
 	assertConfirmationState(t, r, c)
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE project=? AND id=?", c.Project, c.Evidence.RunID).Scan(&state); err != nil || state != "interrupted" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE project=? AND id=?", c.Project, c.Evidence.RunID).Scan(&state); err != nil || state != "interrupted" {
 		t.Fatal(state, err)
 	}
 }

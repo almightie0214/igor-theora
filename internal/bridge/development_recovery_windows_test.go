@@ -35,7 +35,7 @@ func TestDevelopmentHeadChangeRepreparesActualTarget(t *testing.T) {
 	d.Stage = flow.DevelopmentPublish
 	q = developmentClaim(t, rt, "old-publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.RepositoryRefKey))
 	receipt := executeDevelopmentFixture(t, rt, q, b)
-	if receipt.Expansion == nil || len(receipt.Expansion.AddNodes) != 4 {
+	if receipt.Expansion == nil || len(receipt.Expansion.AddUnits) != 4 {
 		t.Fatal(receipt)
 	}
 	next := reviewDevelopmentFixture(t, rt, b, "reprepare")

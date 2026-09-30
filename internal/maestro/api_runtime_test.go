@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,9 @@ func TestRealBridgeAPIRegistrationSurvivesCrash(t *testing.T) {
 	session := awaitAPISession(t, decoder)
 	waitForGenerationEvent(t, output, 1, "bridge_heartbeat")
 	registerSupervisedTask(t, session)
+	awaitProcessAdmissionFailure(t, session)
+	var approved flow.ExecutionScopeReceipt
+	postAPI(t, session, "/api/flow/scope/query", map[string]any{"Project": "project"}, &approved, 200)
 	before := querySupervisedTasks(t, session)
 	if err := first.process.Kill(); err != nil {
 		t.Fatal(err)
@@ -79,8 +83,8 @@ func TestRealBridgeAPIRegistrationSurvivesCrash(t *testing.T) {
 	}
 	var scope flow.ExecutionScopeReceipt
 	postAPI(t, next, "/api/flow/scope/query", map[string]any{"Project": "project"}, &scope, 200)
-	if scope.Revision != 1 {
-		t.Fatal("scope approval did not survive", scope.Revision)
+	if !reflect.DeepEqual(scope, approved) || scope.Revision == 0 {
+		t.Fatal("scope approval did not survive", scope, approved)
 	}
 	old := next
 	old.Bearer = session.Bearer
@@ -235,4 +239,18 @@ func supervisedProjectFixture(t *testing.T) bridge.LocalAPIConfig {
 	}
 	return bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "probe",
 		Development: &bridge.ProjectDevelopmentConfig{GitRepository: repo, RoleContractRepository: roleRepository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: pin, GoExecutable: goPath}}
+}
+
+func awaitProcessAdmissionFailure(t *testing.T, session apiSession) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var observation struct{ AdmissionError, LastError string }
+		postAPI(t, session, "/api/development/query", map[string]any{"Project": "project"}, &observation, 200)
+		if observation.AdmissionError != "" || observation.LastError != "" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("fixture did not reach the model admission boundary")
 }

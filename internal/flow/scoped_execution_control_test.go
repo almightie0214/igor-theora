@@ -40,7 +40,7 @@ func startCommand(preview ExecutionStartPreview, id string) StartExecutionComman
 func sessionRecoveryForTest(t *testing.T, r Root, run string) SessionRecoveryEvidence {
 	t.Helper()
 	var workflow string
-	if err := r.store.db.QueryRow(`SELECT workflow_id FROM flow_workflow_attempts WHERE attempt_id=?`, run).Scan(&workflow); err != nil {
+	if err := r.store.db.QueryRow(`SELECT workflow_id FROM flow_executions WHERE id=?`, run).Scan(&workflow); err != nil {
 		t.Fatal(err)
 	}
 	return SessionRecoveryEvidence{WorkflowRun: workflow, Session: "session-" + run}
@@ -453,8 +453,8 @@ func thirdScopeGoal() GoalBundle {
 	b := otherScopeGoal().Bundle
 	b.ID, b.Key, b.Graph.ID = "third-goal", "third-goal", "third-graph"
 	b.Tasks[0].ID, b.Tasks[0].Key = "third-task", "third-task"
-	b.Tasks[0].Graph.Revision.ID = "third-task-graph"
-	b.Tasks[0].Graph.Nodes[0].ID, b.Tasks[0].Graph.Nodes[0].Key = "third-node", "third-node"
-	b.Tasks[0].Graph.CompletionNodes = []NodeID{"third-node"}
+	b.Tasks[0].Workflow.WorkflowRun = "third-task-graph"
+	b.Tasks[0].Workflow.Units[0].ID, b.Tasks[0].Workflow.Units[0].Key = "third-node", "third-node"
+	b.Tasks[0].Workflow.Required = []WorkID{"third-node"}
 	return b
 }

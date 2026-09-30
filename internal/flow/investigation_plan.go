@@ -3,14 +3,15 @@ package flow
 // InvestigationPlan is interpreted by Flow's workflow boundary, never executed
 // as arbitrary Graph JSON, shell, SQL, or new authority.
 type InvestigationPlan struct {
-	Source           string
-	ResultDigest     [32]byte
-	ExpectedRevision GraphRevision
-	Guidance         string
-	ResumeCondition  InvestigationResumeCondition
-	Evidence         []string
-	Prerequisite     *InvestigationPrerequisite `json:",omitempty"`
-	Conflict         *InvestigationConflict     `json:",omitempty"`
+	Source              string
+	ResultDigest        [32]byte
+	ExpectedWorkflowRun string
+	Guidance            string
+	FreshPerspective    bool `json:",omitzero"`
+	ResumeCondition     InvestigationResumeCondition
+	Evidence            []string
+	Prerequisite        *InvestigationPrerequisite `json:",omitempty"`
+	Conflict            *InvestigationConflict     `json:",omitempty"`
 }
 
 type InvestigationPrerequisite struct {
@@ -35,4 +36,6 @@ type InvestigationContinuation struct {
 	SourceRun, Command, Artifact string
 	Digest                       [32]byte
 	Guidance                     string
+	FreshPerspective             bool `json:",omitzero"`
+	SourceResultDigest           [32]byte
 }

@@ -22,7 +22,7 @@ type ConflictRepairPolicy struct {
 type ConflictRepairMaterial struct {
 	Command              ConflictRepairCommand
 	Source               IntegrationConflictNotification
-	Analysis             NodeID
+	Analysis             WorkID
 	Implementation       ArtifactBinding
 	ImplementationDigest [32]byte
 }

@@ -150,7 +150,7 @@ func publicationPreservedSnapshot(t *testing.T, f *sessionFixture, intent flow.I
 	e := publicationPreservedEvidence{Records: map[string]string{}, Counts: map[string]int{}}
 	q := intent.Request
 	if err := f.server.runtime.database.QueryRow(`SELECT i.evidence,r.result,r.result_digest,c.result_identity
-FROM flow_integration_intents i JOIN flow_runs r ON r.project=i.project AND r.id=i.run_id
+FROM flow_integration_intents i JOIN flow_execution_records r ON r.project=i.project AND r.id=i.run_id
 JOIN flow_receipts c ON c.project=i.project AND c.command_id='development-publish-'||r.id
 WHERE i.identity=?`, intent.Identity).Scan(&e.Intent, &e.Result, &e.ResultDigest, &e.AdmissionReceipt); err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ FROM (SELECT * FROM flow_artifacts WHERE producer_run_id!=? ORDER BY id)`, q.Run
 		t.Fatal(err)
 	}
 	e.Records["original-artifacts"] = artifacts
-	for _, table := range []string{"flow_runs", "studio_runs", "studio_http_intents", "studio_http_responses", "studio_tool_calls", "studio_process_calls", "studio_implementation_submissions", "studio_implementation_finalizations"} {
+	for _, table := range []string{"flow_execution_records", "studio_runs", "studio_http_intents", "studio_http_responses", "studio_tool_calls", "studio_process_calls", "studio_implementation_submissions", "studio_implementation_finalizations"} {
 		var count int
 		if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM ` + table).Scan(&count); err != nil {
 			t.Fatal(table, err)
@@ -249,8 +249,8 @@ func waitUnrelatedPublicationWork(t *testing.T, f *sessionFixture, bundle flow.G
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, node := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
-			if node.Stage == flow.DevelopmentFinalize && state.Snapshot.Nodes[node.ID].State == flow.NodeSucceeded {
+		for _, node := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
+			if node.Stage == flow.DevelopmentFinalize && state.Snapshot.Units[node.ID].State == flow.WorkSucceeded {
 				return
 			}
 		}

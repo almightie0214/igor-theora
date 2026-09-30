@@ -10,11 +10,11 @@ import (
 
 func TestOrdinaryProjectAnalysisUsesRegisteredConductorAndTaskScope(t *testing.T) {
 	graph, current, p := analysisBindingFixture(t)
-	out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+	out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Workflow: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, ok := configuredSessionBinding(out, graph, graph.Nodes[len(graph.Nodes)-1])
+	b, ok := configuredSessionBinding(out, graph, graph.Units[len(graph.Units)-1])
 	if !ok || !b.AutoCrew || b.Crew.Agent != "" || len(b.Crew.Tools) != 0 || b.Outcome != "analyzed" || b.BudgetConductor == nil || b.Budget.Allocation == nil {
 		t.Fatal("analysis binding bypassed existing Role/budget path", b)
 	}
@@ -30,31 +30,31 @@ func TestOrdinaryProjectAnalysisUsesRegisteredConductorAndTaskScope(t *testing.T
 func TestAnalysisScopeTracksImmutableConflict(t *testing.T) {
 	graph, current, p := analysisBindingFixture(t)
 	bind := func() [32]byte {
-		out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+		out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Workflow: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return out.Nodes["analysis"].Execution.ScopeDigest
+		return out.Units["analysis"].Execution.ScopeDigest
 	}
 	before := bind()
 	if bind() != before {
 		t.Fatal("unchanged analysis scope changed identity")
 	}
-	graph.Nodes[len(graph.Nodes)-1].Investigation.Source.Conflict.Identity = "new-conflict"
+	graph.Units[len(graph.Units)-1].Investigation.Source.Conflict.Identity = "new-conflict"
 	if bind() == before {
 		t.Fatal("different immutable source reused execution scope")
 	}
 }
 
-func analysisBindingFixture(t *testing.T) (flow.ExecutionGraph, crew.ConfigRevision, *ProjectDevelopmentConfig) {
+func analysisBindingFixture(t *testing.T) (flow.WorkflowSpecification, crew.ConfigRevision, *ProjectDevelopmentConfig) {
 	t.Helper()
-	graph := authoringDevelopmentGraph("task", "target")
+	graph := authoringDevelopmentWorkflow("task", "target")
 	if graph.Development.ConflictAnalysis == nil {
 		t.Fatal("ordinary registration omitted conflict analysis policy")
 	}
 	policy := graph.Development.ConflictAnalysis
 	source := flow.InvestigationSource{Project: "p", Goal: "g", Task: "task", Run: "source-run", Incident: "source", Conflict: &flow.IntegrationConflictNotification{Identity: "source", Project: "p", Goal: "g", Task: "task"}}
-	graph.Nodes = append(graph.Nodes, flow.Node{ID: "analysis", ExecutorKey: policy.ExecutorKey, Investigation: &flow.InvestigationMaterial{Source: source, Generation: 1}})
+	graph.Units = append(graph.Units, flow.WorkUnit{ID: "analysis", ExecutorKey: policy.ExecutorKey, Investigation: &flow.InvestigationMaterial{Source: source, Generation: 1}})
 	current := crew.ConfigRevision{Project: "p", Revision: 1, Registry: crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "conductor", Role: crew.RoleConductor}, {ID: "implementer", Role: crew.RoleImplementer}}}}
 	p := &ProjectDevelopmentConfig{WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir()}
 	return graph, current, p
@@ -62,14 +62,14 @@ func analysisBindingFixture(t *testing.T) (flow.ExecutionGraph, crew.ConfigRevis
 
 func TestMissingConductorBindingRetainsExactScope(t *testing.T) {
 	graph, current, p := analysisBindingFixture(t)
-	out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+	out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Workflow: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resources := sessionResources(out.Nodes["analysis"])
+	resources := sessionResources(out.Units["analysis"])
 	current.Registry.Agents = current.Registry.Agents[1:]
-	missing, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
-	failed, ok := missing.Nodes["analysis"]
+	missing, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Workflow: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+	failed, ok := missing.Units["analysis"]
 	if err != nil || !ok || !failed.AutoCrew || failed.AdmissionError != nil || failed.Crew.Agent != "" || !reflect.DeepEqual(sessionResources(failed), resources) {
 		t.Fatal("missing Conductor lost scope or acquired fallback authority", failed, err)
 	}

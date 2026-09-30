@@ -5,15 +5,15 @@ import (
 	"time"
 )
 
-type NodeState string
+type WorkState string
 
 const (
-	NodePending   NodeState = "pending"
-	NodeRunning   NodeState = "running"
-	NodeParked    NodeState = "parked"
-	NodeSucceeded NodeState = "succeeded"
-	NodeFailed    NodeState = "failed"
-	NodeSkipped   NodeState = "skipped"
+	WorkPending   WorkState = "pending"
+	WorkRunning   WorkState = "running"
+	WorkParked    WorkState = "parked"
+	WorkSucceeded WorkState = "succeeded"
+	WorkFailed    WorkState = "failed"
+	WorkSkipped   WorkState = "skipped"
 )
 
 type TaskState string
@@ -44,14 +44,16 @@ type ArtifactBinding struct {
 	ProducerRun string
 	Type        string
 }
-type NodeSnapshot struct {
-	State       NodeState
-	AcceptedRun string
-	Outcome     string
-	Outputs     map[string]ArtifactBinding
-	ActiveRun   string
-	HasHistory  bool
-	retryRun    string
+type WorkSnapshot struct {
+	HoldReason      string `json:",omitempty"`
+	ExclusionSource WorkID `json:",omitempty"`
+	State           WorkState
+	AcceptedRun     string
+	Outcome         string
+	Outputs         map[string]ArtifactBinding
+	ActiveRun       string
+	HasHistory      bool
+	retryRun        string
 	// RetryNotBefore and Now are elapsed monotonic observations in the same epoch.
 	RetryNotBefore time.Duration
 }
@@ -60,16 +62,16 @@ type NodeSnapshot struct {
 // The caller owns a consistent read transaction; this evaluator never writes it.
 type DecisionSnapshot struct {
 	Bundle GoalBundle
-	Nodes  map[NodeID]NodeSnapshot
+	Units  map[WorkID]WorkSnapshot
 }
 type DecisionObservation struct {
 	Now time.Duration
 }
 type DecisionReason struct {
-	Code       string
-	SourceNode NodeID
-	SourceTask TaskID
-	Edge       Edge
+	Code           string
+	SourceWork     WorkID
+	SourceTask     TaskID
+	WorkDependency WorkDependency
 }
 type EdgeState string
 
@@ -83,27 +85,28 @@ type EdgeDecision struct {
 	State  EdgeState
 	Reason DecisionReason
 }
-type NodeDecision struct {
-	Task    TaskID
-	Node    NodeID
-	State   NodeState
-	Ready   bool
-	Reasons []DecisionReason
-	Inputs  map[string]ArtifactBinding
+type WorkDecision struct {
+	ExclusionSource WorkID `json:",omitempty"`
+	Task            TaskID
+	WorkUnit        WorkID
+	State           WorkState
+	Ready           bool
+	Reasons         []DecisionReason
+	Inputs          map[string]ArtifactBinding
 }
 type FrontierDecision struct {
-	Nodes map[NodeID]NodeDecision
+	Units map[WorkID]WorkDecision
 	Tasks map[TaskID]TaskState
 	Goal  GoalState
-	Ready []NodeDecision
+	Ready []WorkDecision
 }
 type IntegrityError struct {
-	Node   NodeID
-	Detail string
+	WorkUnit WorkID
+	Detail   string
 }
 
 func (e *IntegrityError) Error() string {
-	return fmt.Sprintf("integrity_error at node %s: %s", e.Node, e.Detail)
+	return fmt.Sprintf("integrity_error at node %s: %s", e.WorkUnit, e.Detail)
 }
-func nodeTerminal(s NodeState) bool { return s == NodeSucceeded || s == NodeFailed || s == NodeSkipped }
+func nodeTerminal(s WorkState) bool { return s == WorkSucceeded || s == WorkFailed || s == WorkSkipped }
 func taskTerminal(s TaskState) bool { return s == TaskSucceeded || s == TaskFailed || s == TaskSkipped }

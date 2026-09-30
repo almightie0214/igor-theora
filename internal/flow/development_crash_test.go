@@ -57,7 +57,7 @@ func TestDevelopmentSettlementProcessCrash(t *testing.T) {
 					t.Fatalf("crash partial write: %v -> %v", before, counts)
 				}
 				var state string
-				if err := reopened.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
+				if err := reopened.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
 					t.Fatalf("crash source: %s %v", state, err)
 				}
 			} else {

@@ -65,16 +65,16 @@ func (s *Store) ObserveImplementationRecovery(ctx context.Context, c Implementat
 func (s *Store) readImplementationRecoveryState(ctx context.Context, c ImplementationRecoveryCommand) (out ImplementationRecoveryObservation, active bool, err error) {
 	out.Remaining = "finalization_not_started"
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		var source, sourceNode, node, state string
+		var source, sourceExecution, node, state string
 		var raw []byte
-		e := tx.QueryRowContext(ctx, `SELECT source_agent_run,source_node_run,finalization_node,state,receipt FROM studio_implementation_finalizations WHERE finalization_run=?`, c.Finalization.RunID).Scan(&source, &sourceNode, &node, &state, &raw)
+		e := tx.QueryRowContext(ctx, `SELECT source_agent_run,source_work_execution,finalization_work_unit,state,receipt FROM studio_implementation_finalizations WHERE finalization_run=?`, c.Finalization.RunID).Scan(&source, &sourceExecution, &node, &state, &raw)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
 		}
 		if e != nil {
 			return e
 		}
-		if source != string(c.Submission.AgentRun) || sourceNode != c.Submission.NodeRun || node != c.Finalization.Node {
+		if source != string(c.Submission.AgentRun) || sourceExecution != c.Submission.WorkExecution || node != c.Finalization.WorkUnit {
 			return ErrConflict
 		}
 		if state == "active" {
@@ -82,7 +82,7 @@ func (s *Store) readImplementationRecoveryState(ctx context.Context, c Implement
 			return nil
 		}
 		var receipt ImplementationFinalizationReceipt
-		if state != "completed" || json.Unmarshal(raw, &receipt) != nil || receipt.FinalizationRun != c.Finalization.RunID || receipt.SourceAgentRun != c.Submission.AgentRun || receipt.SourceNodeRun != c.Submission.NodeRun || receipt.FinalizationNode != c.Finalization.Node || receipt.Reference == (ImplementationReference{}) {
+		if state != "completed" || json.Unmarshal(raw, &receipt) != nil || receipt.FinalizationRun != c.Finalization.RunID || receipt.SourceAgentRun != c.Submission.AgentRun || receipt.SourceExecution != c.Submission.WorkExecution || receipt.FinalizationWorkUnit != c.Finalization.WorkUnit || receipt.Reference == (ImplementationReference{}) {
 			return ErrConflict
 		}
 		out.Reference, out.Digest, out.EffectsSettled, out.Remaining = receipt.Reference, sha256.Sum256(raw), true, ""
@@ -94,11 +94,11 @@ func (s *Store) readImplementationRecoveryState(ctx context.Context, c Implement
 }
 
 func (s *Store) implementationRecoverySource(ctx context.Context, c ImplementationRecoveryCommand) (RunManifest, error) {
-	m, err := s.NodeRunManifest(ctx, c.Submission.Project, c.Submission.NodeRun)
+	m, err := s.WorkExecutionManifest(ctx, c.Submission.Project, c.Submission.WorkExecution)
 	if err != nil {
 		return m, err
 	}
-	if m.Admission.Origin.NodeRun == nil || !validKey(c.Finalization.Node) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
+	if m.Admission.Origin.WorkExecution == nil || !validKey(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
 		return m, ErrConflict
 	}
 	sealed, _, found, err := s.ReplayImplementationSubmission(ctx, m, c.Worktree)
@@ -192,7 +192,7 @@ func (s *Store) completeRecoveryCapture(ctx context.Context, m RunManifest, subm
 	if submission.WorkKind != "implement" {
 		return ImplementationReference{}, ErrConflict
 	}
-	q := m.Admission.Origin.NodeRun
+	q := m.Admission.Origin.WorkExecution
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || c.Worktree.Origin.RunID != q.RunID {
 		return s.CaptureContinuedImplementation(ctx, m, c.Worktree, c, lease)
 	}

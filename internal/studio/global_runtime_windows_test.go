@@ -34,8 +34,8 @@ func automaticRuntime(t *testing.T, modes ...RotationMode) (*Store, LoopCommand,
 		}
 	}
 	origin := m.Admission.Origin
-	origin.NodeRun.RunID += "-automatic"
-	next, err := s.Admit(context.Background(), AdmissionCommand{Lane: c.Lane, Origin: origin, Crew: captured, Execution: m.Admission.Execution, ContextView: m.Admission.ContextView, Budget: m.Admission.Budget})
+	origin.WorkExecution.RunID += "-automatic"
+	next, err := admitSessionFixture(s, context.Background(), AdmissionCommand{Lane: c.Lane, Origin: origin, Crew: captured, Execution: m.Admission.Execution, ContextView: m.Admission.ContextView, Budget: m.Admission.Budget})
 	if err != nil {
 		t.Fatal(err)
 	}

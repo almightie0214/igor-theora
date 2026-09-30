@@ -26,6 +26,7 @@ func TestExecutionOperationCompletedReceiptAfterTakeover(t *testing.T) {
 	if _, err := reopened.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: original.Project, CommandID: "unpause", ExpectedRevision: pause.Revision, ExpectedScopeRevision: original.ScopeRevision, Reason: "continue after settlement"}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, reopened, original.Project)
 	c.CommandID = "takeover"
 	current := claimOperation(t, reopened, c)
 	if !current.ResumeExisting || current.RunID != original.RunID {
@@ -136,9 +137,10 @@ func TestStaleOperationBlocksOnlyItsExactResource(t *testing.T) {
 	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, reopened, c.Project)
 	c.CommandID = "fresh-b"
 	independent, err := reopened.Claim(ctx, c)
-	if err != nil || independent.Request == nil || independent.Request.Node != "n-b" {
+	if err != nil || independent.Request == nil || independent.Request.WorkUnit != "n-b" {
 		t.Fatal("unrelated resource remained blocked", independent, err)
 	}
 }

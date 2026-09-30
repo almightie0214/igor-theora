@@ -16,7 +16,7 @@ func persistDevelopmentHandoff(ctx context.Context, tx *sql.Tx, q ExecutionReque
 	if err != nil {
 		return err
 	}
-	destination, err := developmentHandoffDestination(graph, q.Node)
+	destination, err := developmentHandoffDestination(graph, q.WorkUnit)
 	if err != nil {
 		return err
 	}
@@ -24,29 +24,21 @@ func persistDevelopmentHandoff(ctx context.Context, tx *sql.Tx, q ExecutionReque
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_development_handoffs VALUES(?,?,?,?,?,?,?,?,NULL)`, q.Project, q.RunID, q.Task, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, destination, c.Outputs[0].Digest[:], canonicalJSON(resources))
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_development_handoffs VALUES(?,?,?,?,?,?,?,NULL)`, q.Project, q.RunID, q.Task, q.WorkflowRun, destination, c.Outputs[0].Digest[:], canonicalJSON(resources))
 	return err
 }
 
-func loadHandoffGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (ExecutionGraph, error) {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT definition FROM flow_graphs WHERE project=? AND id=? AND revision=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision).Scan(&raw); err != nil {
-		return ExecutionGraph{}, err
-	}
-	var graph ExecutionGraph
-	if json.Unmarshal(raw, &graph) != nil {
-		return ExecutionGraph{}, ErrDevelopmentContract
-	}
-	return graph, nil
+func loadHandoffGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (WorkflowSpecification, error) {
+	return readWorkflowSpecification(ctx, tx, q.Project, q.WorkflowRun)
 }
 
-func developmentHandoffDestination(graph ExecutionGraph, source NodeID) (NodeID, error) {
+func developmentHandoffDestination(graph WorkflowSpecification, source WorkID) (WorkID, error) {
 	binding, ok := developmentBinding(graph, source)
 	if !ok || (binding.Stage != DevelopmentImplement && binding.Stage != DevelopmentFix) {
 		return "", ErrDevelopmentContract
 	}
-	var destination NodeID
-	for _, edge := range graph.Edges {
+	var destination WorkID
+	for _, edge := range graph.Requirements {
 		if edge.From == source && edge.Kind == OnOutcome && edge.Outcome == string(DevelopmentSubmitted) {
 			binding, ok := developmentBinding(graph, edge.To)
 			if !ok || binding.Retired || binding.Stage != DevelopmentFinalize || destination != "" {
@@ -61,10 +53,10 @@ func developmentHandoffDestination(graph ExecutionGraph, source NodeID) (NodeID,
 	return destination, nil
 }
 
-func loadDevelopmentHandoff(ctx context.Context, tx *sql.Tx, project ProjectKey, task TaskID, node NodeID) (*ExecutionHandoff, ExecutionResources, bool, error) {
+func loadDevelopmentHandoff(ctx context.Context, tx *sql.Tx, project ProjectKey, task TaskID, node WorkID) (*ExecutionHandoff, ExecutionResources, bool, error) {
 	var source string
 	var digest, raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT source_run,submission_digest,resources FROM flow_development_handoffs WHERE project=? AND task_id=? AND destination_node=? AND claimed_run IS NULL`, project, task, node).Scan(&source, &digest, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT source_run,submission_digest,resources FROM flow_development_handoffs WHERE project=? AND task_id=? AND destination_work=? AND claimed_run IS NULL`, project, task, node).Scan(&source, &digest, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ExecutionResources{}, false, nil
 	}
@@ -98,7 +90,7 @@ func consumeDevelopmentHandoff(ctx context.Context, tx *sql.Tx, q ExecutionReque
 		}
 		return ErrDevelopmentContract
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE flow_development_handoffs SET claimed_run=? WHERE project=? AND source_run=? AND destination_node=? AND claimed_run IS NULL`, q.RunID, q.Project, q.Handoff.SourceRun, q.Node)
+	result, err := tx.ExecContext(ctx, `UPDATE flow_development_handoffs SET claimed_run=? WHERE project=? AND source_run=? AND destination_work=? AND claimed_run IS NULL`, q.RunID, q.Project, q.Handoff.SourceRun, q.WorkUnit)
 	if err != nil {
 		return err
 	}

@@ -43,7 +43,7 @@ func TestAuxiliaryBriefingRetainsStaleEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	evidence := json.RawMessage(`{"completed":"original-evidence","usage":"unknown"}`)
-	c.Briefing, err = json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: m.Admission.Origin.NodeRun.RunID, AgentRun: m.ID, Evidence: evidence})
+	c.Briefing, err = json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", Execution: m.Admission.Origin.WorkExecution.RunID, AgentRun: m.ID, Evidence: evidence})
 	if err != nil {
 		t.Fatal(err)
 	}

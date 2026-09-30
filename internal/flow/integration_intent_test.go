@@ -53,7 +53,7 @@ func integrationReviewBundleFixture(t *testing.T, r Root, b GoalBundle, binding 
 	t.Helper()
 	ctx := context.Background()
 	downstream := validBundle().Tasks[0]
-	downstream.ID, downstream.Key, downstream.Graph.Revision.ID = "downstream", "downstream", "downstream-graph"
+	downstream.ID, downstream.Key, downstream.Workflow.WorkflowRun = "downstream", "downstream", "downstream-graph"
 	b.Tasks = append(b.Tasks, downstream)
 	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	integrationReadyBundle(t, r, b)
@@ -76,7 +76,7 @@ func integrationReviewBundleFixture(t *testing.T, r Root, b GoalBundle, binding 
 		}
 		c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
 		if stage == DevelopmentReview {
-			c.ReviewIntegration = &IntegrationCandidateEvidence{Binding: binding, IntegrationGitTargetKey: b.Tasks[0].Graph.Development.IntegrationGitTargetKey, IntegrationBranchRef: "refs/heads/main", ImplementationCommit: strings.Repeat("d", 40), PrepareRun: prepareRun}
+			c.ReviewIntegration = &IntegrationCandidateEvidence{Binding: binding, IntegrationGitTargetKey: b.Tasks[0].Workflow.Development.IntegrationGitTargetKey, IntegrationBranchRef: "refs/heads/main", ImplementationCommit: strings.Repeat("d", 40), PrepareRun: prepareRun}
 			return r, c
 		}
 		if _, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c)); err != nil {

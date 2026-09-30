@@ -4,22 +4,22 @@ CREATE TABLE IF NOT EXISTS flow_integration_conflicts (
  identity TEXT PRIMARY KEY, project TEXT NOT NULL, run_id TEXT NOT NULL,
  result_id TEXT NOT NULL, sequence INTEGER NOT NULL UNIQUE REFERENCES flow_events(sequence),
  evidence BLOB NOT NULL, UNIQUE(project,run_id),
- FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
+ FOREIGN KEY(project,run_id) REFERENCES flow_executions(project,id)
 );
 CREATE TABLE IF NOT EXISTS flow_integration_conflict_receipts (
  identity TEXT PRIMARY KEY REFERENCES flow_integration_conflicts(identity),
  evidence BLOB NOT NULL
 );
 
--- Queue ownership spans NodeRuns; a settled Run does not release the target.
+-- Queue ownership spans executions; a settled Run does not release the target.
 CREATE TABLE IF NOT EXISTS flow_integration_queue (
  identity TEXT PRIMARY KEY, integration_git_target_key TEXT NOT NULL CHECK(length(integration_git_target_key)>0),
  project TEXT NOT NULL, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
- graph_id TEXT NOT NULL, prepare_node TEXT NOT NULL, branch_id TEXT NOT NULL,
+ workflow_id TEXT NOT NULL, prepare_work TEXT NOT NULL, branch_id TEXT NOT NULL,
  round INTEGER NOT NULL CHECK(round>0), priority INTEGER NOT NULL,
  ready_sequence INTEGER NOT NULL REFERENCES flow_events(sequence),
  reserved INTEGER NOT NULL DEFAULT 0 CHECK(reserved IN (0,1)),
- UNIQUE(project,graph_id,prepare_node),
+ UNIQUE(project,workflow_id,prepare_work),
  FOREIGN KEY(project,goal_id) REFERENCES flow_goals(project,id),
  FOREIGN KEY(project,task_id) REFERENCES flow_tasks(project,id)
 );
@@ -47,5 +47,5 @@ CREATE TABLE IF NOT EXISTS flow_integration_intents (
  project TEXT NOT NULL, run_id TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state='unknown'), evidence BLOB NOT NULL,
  UNIQUE(project,run_id),
- FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
+ FOREIGN KEY(project,run_id) REFERENCES flow_executions(project,id)
 );

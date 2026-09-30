@@ -26,7 +26,7 @@ func (a *agentRuntime) bindContinuedTokenBudget(ctx context.Context, q flow.Exec
 // A replacement already has an admitted route. The older parked source does
 // not authorize selecting again after an unrelated configuration publication.
 func (a *agentRuntime) continuationRouteChangeAllowed(ctx context.Context, q flow.ExecutionRequest, previous studio.RunManifest) (bool, error) {
-	origin := previous.Admission.Origin.NodeRun
+	origin := previous.Admission.Origin.WorkExecution
 	if q.ContinuationRun == "" || origin == nil || origin.RunID != q.ContinuationRun {
 		return false, nil
 	}

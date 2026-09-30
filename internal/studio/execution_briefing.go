@@ -73,7 +73,7 @@ const MaxOwnerBriefingBytes = 64 * 1024
 type OwnerBriefingEnvelope struct {
 	Classification     string
 	Observation        string `json:",omitempty"`
-	NodeRun            string
+	Execution          string
 	AgentRun           AgentRunID
 	ExecutionAuthority bool
 	Evidence           json.RawMessage
@@ -93,8 +93,8 @@ func ownerBriefingContext(raw json.RawMessage, manifest RunManifest) (ContextMes
 	if json.Unmarshal(envelope.Evidence, &evidence) != nil || evidence.Revalidation.ExecutionAuthority {
 		return ContextMessage{}, ErrConflict
 	}
-	origin := manifest.Admission.Origin.NodeRun
-	if origin == nil || envelope.NodeRun != origin.RunID {
+	origin := manifest.Admission.Origin.WorkExecution
+	if origin == nil || envelope.Execution != origin.RunID {
 		return ContextMessage{}, ErrConflict
 	}
 	return ContextMessage{Role: "user", Content: string(raw)}, nil

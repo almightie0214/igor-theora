@@ -12,17 +12,16 @@ func repairFixFixture(t *testing.T) DevelopmentExpansionRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Graph.Nodes[0].State, r.Graph.Nodes[0].ResultDigest = NodeSucceeded, p.ResultDigest
-	r.Graph.Nodes[1].State = NodeSkipped
-	r.Graph.Nodes = append(r.Graph.Nodes, p.AddNodes...)
-	r.Graph.Edges = append(r.Graph.Edges, p.AddEdges...)
-	r.Graph.CompletionNodes = p.CompletionNodes
-	r.Graph.Revision.Revision = p.NextRevision
-	r.Source = p.AddNodes[0].ID
+	r.Workflow.Units[0].State, r.Workflow.Units[0].ResultDigest = WorkSucceeded, p.ResultDigest
+	r.Workflow.Units[1].State = WorkSkipped
+	r.Workflow.Units = append(r.Workflow.Units, p.AddUnits...)
+	r.Workflow.Requirements = append(r.Workflow.Requirements, p.AddEdges...)
+	r.Workflow.Required = p.Required
+	r.Source = p.AddUnits[0].ID
 	result := developmentResult(t, DevelopmentFix, DevelopmentSubmitted)
 	r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
 	r.Result.RunID, r.Result.ResultID = "fix-run", "fix-result"
-	r.Graph.Nodes[2].State, r.Graph.Nodes[2].RunID = NodeRunning, r.Result.RunID
+	r.Workflow.Units[2].State, r.Workflow.Units[2].RunID = WorkRunning, r.Result.RunID
 	return r
 }
 
@@ -36,10 +35,10 @@ func TestDevelopmentExpansionFixedContinuesInstalledRound(t *testing.T) {
 	if p.TaskState != TaskActive || p.ParkReason != "" {
 		t.Fatalf("installed Fix successor parked: %+v", p)
 	}
-	if len(p.AddNodes) != 0 || len(p.AddEdges) != 0 || len(p.ReplaceNodes) != 0 {
+	if len(p.AddUnits) != 0 || len(p.AddEdges) != 0 || len(p.ReplaceUnits) != 0 {
 		t.Fatalf("duplicate round: %+v", p)
 	}
-	if !reflect.DeepEqual(p.CompletionNodes, r.Graph.CompletionNodes) || !reflect.DeepEqual(before, canonicalJSON(r)) {
+	if !reflect.DeepEqual(p.Required, r.Workflow.Required) || !reflect.DeepEqual(before, canonicalJSON(r)) {
 		t.Fatal("changed completion/history")
 	}
 	decision, err := DecideDevelopmentResult(DevelopmentFix, r.Result)
@@ -54,17 +53,17 @@ func TestDevelopmentExpansionFixedWithoutValidSuccessorStaysParked(t *testing.T)
 		mutate func(*DevelopmentExpansionRequest)
 	}{
 		{"no matching edge", func(r *DevelopmentExpansionRequest) {
-			r.Graph.Edges[2].Kind, r.Graph.Edges[2].Outcome = OrdersAfter, ""
+			r.Workflow.Requirements[2].Kind, r.Workflow.Requirements[2].Outcome = OrdersAfter, ""
 		}},
 		{"wrong stage", func(r *DevelopmentExpansionRequest) {
-			r.Graph.Nodes[3].Stage = DevelopmentImplement
-			r.Graph.Edges[3].Outcome = string(DevelopmentSubmitted)
+			r.Workflow.Units[3].Stage = DevelopmentImplement
+			r.Workflow.Requirements[3].Outcome = string(DevelopmentSubmitted)
 		}},
-		{"wrong round", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[3].Round++ }},
-		{"foreign branch", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[3].BranchID = "foreign" }},
-		{"running successor", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[3].State = NodeRunning }},
-		{"parked successor", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[3].State = NodeParked }},
-		{"unknown effect", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[3].EffectState = "unknown" }},
+		{"wrong round", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[3].Round++ }},
+		{"foreign branch", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[3].BranchID = "foreign" }},
+		{"running successor", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[3].State = WorkRunning }},
+		{"parked successor", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[3].State = WorkParked }},
+		{"unknown effect", func(r *DevelopmentExpansionRequest) { r.Workflow.Units[3].EffectState = "unknown" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

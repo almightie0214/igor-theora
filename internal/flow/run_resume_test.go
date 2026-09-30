@@ -42,7 +42,7 @@ func TestCallWaitRestartTransfersExactClaim(t *testing.T) {
 				t.Fatal("duplicate NodeRun admitted", next, err)
 			}
 			var runs, slots int
-			if err := db.QueryRow(`SELECT (SELECT count(*) FROM flow_runs), (SELECT count(*) FROM flow_claims)`).Scan(&runs, &slots); err != nil || runs != 1 || slots != 1 {
+			if err := db.QueryRow(`SELECT (SELECT count(*) FROM flow_execution_records), (SELECT count(*) FROM flow_claims)`).Scan(&runs, &slots); err != nil || runs != 1 || slots != 1 {
 				t.Fatal("transfer added a Run or slot", runs, slots, err)
 			}
 		})
@@ -78,7 +78,7 @@ func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
 		t.Fatal("old writer admitted", err)
 	}
 	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM flow_runs WHERE project=?`, b.Project).Scan(&count); err != nil || count != 1 {
+	if err := db.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE project=?`, b.Project).Scan(&count); err != nil || count != 1 {
 		t.Fatal("created replacement Run", count, err)
 	}
 }
@@ -125,7 +125,7 @@ func TestPreparedClaimRejectsOwnerThatExpiresAfterPreparation(t *testing.T) {
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	if claim.Request.RunID != original.RunID || claim.Request.Ordinal != original.Ordinal || claim.Request.ClaimToken == original.ClaimToken || !claim.Request.ResumeExisting {
+	if claim.Request.RunID != original.RunID || claim.Request.ClaimToken == original.ClaimToken || !claim.Request.ResumeExisting {
 		t.Fatal("expired owner was not transferred", claim.Request)
 	}
 }
@@ -187,7 +187,7 @@ func callWaitFixture(t *testing.T) (Root, ExecutionRequest, *sql.DB, RuntimePoli
 
 func assertTransferredClaim(t *testing.T, q, resumed ExecutionRequest) {
 	t.Helper()
-	if resumed.RunID != q.RunID || resumed.Ordinal != q.Ordinal || !resumed.ResumeExisting || resumed.ClaimToken == q.ClaimToken || resumed.Epoch == q.Epoch {
+	if resumed.RunID != q.RunID || !resumed.ResumeExisting || resumed.ClaimToken == q.ClaimToken || resumed.Epoch == q.Epoch {
 		t.Fatal("same Run transfer failed", resumed)
 	}
 }
@@ -198,7 +198,7 @@ func assertResumedIdentity(t *testing.T, old ExecutionRequest, next ClaimReceipt
 		t.Fatal(next, err)
 	}
 	q := next.Request
-	if q.RunID != old.RunID || q.Ordinal != old.Ordinal || q.ClaimToken == old.ClaimToken || !q.ResumeExisting {
+	if q.RunID != old.RunID || q.ClaimToken == old.ClaimToken || !q.ResumeExisting {
 		t.Fatal("same execution identity lost", q)
 	}
 }

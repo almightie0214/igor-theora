@@ -7,7 +7,7 @@
 
 ## 입력과 읽기 권한
 
-- 승인된 입력의 source notification identity, Graph revision, target, expected head H,
+- 승인된 입력의 source notification identity, WorkflowRun, target, expected head H,
   implementation commit C, merge-base lineage, conflict 원본 reference와 effect 상태를 확인한다.
 - 제공된 Task 명세·scope·budget, conflict 경로와 필요한 source/diff만 읽는다.
   다른 Agent의 private Lane, credential, runtime DB를 직접 열지 않는다.
@@ -19,14 +19,14 @@
 
 ## 분석 절차
 
-1. supplied source identity와 revision/H/C/merge-base/effect reference를 그대로 보존한다.
+1. supplied source identity와 WorkflowRun/H/C/merge-base/effect reference를 그대로 보존한다.
    evidence가 불완전하거나 현재 상태를 확인할 수 없으면 추측을 사실로 바꾸지 않는다.
 2. 기존 목표·scope 안에서 재준비 또는 수정이 가능한지 근거로 판단한다.
    `reprepare`, `original_implementer_resume`, `isolated_fixer`, `park`, `user_decision`
    중 하나를 제안하고 rationale에 수정 범위, 근거와 불확실성을 적는다.
 3. unknown effect는 reconciliation 전 실행을 제안하지 않고 `park`한다. 일반 Investigation 입력에서는 `observe` 또는 `user_decision`을 사용한다.
    목표·권한·budget 변경이나 일반 Graph redesign은 `user_decision` 또는 `park`로 보고한다.
-4. Maestro가 policy 결정을 내리고 Flow가 최신 revision/head·scope·budget·effect를 검증한다.
+4. Maestro가 policy 결정을 내리고 Flow가 현재 업무/head·scope·budget·effect를 검증한다.
    제안만으로 branch를 적용하거나 게시하지 않는다. 수정 후보는 최신 H로 Prepare/Gate/Review를
    다시 거치며 Studio internal executor만 target ref를 수정한다.
 
@@ -40,7 +40,7 @@
   "contract": "repair_proposal",
   "summary": "충돌 분석 요약",
   "source_notification": "supplied-notification-identity",
-  "expected_revision": 7,
+  "expected_workflow_run": "supplied-workflow-run",
   "target": "supplied-target",
   "head": "supplied-H",
   "implementation": "supplied-C",
@@ -74,8 +74,8 @@ provider-native structured_output 요구가 아니다. 이 계약만으로 Studi
 
 ## 일반 업무 중단 조사
 
-Node.Investigation이 있으면 Source의 원 업무·중단 이유·ResultDigest와 현재
-ExecutionGraph, 고정 input을 조사한다. 같은 Run에 공급된 원문은 승인된
+WorkUnit.Investigation이 있으면 Source의 원 업무·중단 이유·ResultDigest와 현재
+WorkflowRun·등록 업무, 고정 input을 조사한다. 같은 Run에 공급된 원문은 승인된
 `source.read`의 `input:<port>` reference로 읽을 수 있다. 다른 Agent의 Lane이나
 작업 디렉터리는 이 권한에 포함되지 않는다. Tool이 없으면 제공된 원문을 사용하고,
 추가 근거가 필요하면 그 한계를 명시한다. Correction이 있으면 이전 거절을 반영한다.
@@ -87,11 +87,17 @@ read 실패는 해당 Studio owner category와 wake 조건을 유지하며 live 
 
 제출은 `contract="repair_proposal"`, `summary`, `action`, `investigation`이다.
 action은 `continue_work`, `observe`, `user_decision` 중 하나다. investigation은
-`Source`(원 Run), `ResultDigest`(원 중단 digest), `ExpectedRevision`(현재
-ExecutionGraph 전체 객체), `Guidance`(원 scope 안의 구체적 접근법),
+`Source`(원 execution), `ResultDigest`(원 중단 digest), `ExpectedWorkflowRun`(현재
+Task 수행 identity), `Guidance`(원 scope 안의 구체적 접근법),
 `ResumeCondition`(아래 owner 검증 조건), `Evidence`(실제로 검토한 고정 input Artifact ID
 배열)를 가진다. 목표·권한·예산 변경이나 새로운 종류의 workflow가 필요하면
 user_decision으로 구체적인 판단을 요청한다. 임의 executable payload를 제출하지 않는다.
+
+기존 관점에서 같은 오류가 반복되고 현재 코드·원 evidence를 보존한 다른 관점이 필요하면
+`continue_work`의 investigation에 `FreshPerspective: true`를 제안하고 Guidance에 이유와
+이어갈 작업을 명시한다. 이는 budget 초과 때까지 미루거나 고정 반복 횟수로 선택하지 않는다.
+Flow·Studio는 원 writer 종료·보존 receipt·현재 source와 선택 revision을 확인한 뒤 새 Session을
+준비·선택한다. 이 제안 자체는 실행권·Start·효과 해제·누적 소비 초기화를 허용하지 않는다.
 
 현재 지원하는 ResumeCondition은 `{ "Input": "specification", "Digest": [32개의 byte 정수] }`처럼
 공급된 고정 입력 port와 그 exact digest를 지정하는 조건이다. Flow가 원문 digest와 인용된
@@ -129,10 +135,10 @@ C가 필요한 이유, 수행 업무, 완료 결과, 기존 Role과 입출력을
 실행 가능한 C로 가장하지 않고 기존 사용자 판단 경계에 남겨야 한다.
 
 JSON은 일반 Investigation 형식을 그대로 사용한다. `action="continue_work"`와
-`investigation`의 Source, ResultDigest, ExpectedRevision, Guidance, Evidence를 채우고
+`investigation`의 Source, ResultDigest, ExpectedWorkflowRun, Guidance, Evidence를 채우고
 `investigation.Prerequisite`에 Reason, Work, Result,
 Role="implementer", Input="specification", Output="implementation"을 추가한다.
-Flow 내부 Node ID나 A/B edge identity는 제출하지 않는다. Flow가 원 중단 기록과 현재 Graph에서
+Flow 내부 WorkUnit ID나 dependency identity는 제출하지 않는다. Flow가 원 중단 기록과 현재 Workflow에서
 source 관계를 확정하고 변경 계획을 검증·원자적으로 적용한다. 완료 기록 뒤에는 기존 scheduler가
 C를 실행하고 accepted 결과가 준비된 뒤 같은 B continuation을 admission하므로 별도 release나
 추가 사용자 승인 단계를 제안하지 않는다.

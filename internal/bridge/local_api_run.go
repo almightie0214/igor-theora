@@ -93,7 +93,7 @@ func (h *LocalAPI) runRoutes(rt *bridgeRuntime) {
 }
 
 // The browser never chooses a Lane/Room or supplies a filesystem reference.
-// Resolve through both owners, including exact Task/NodeRun historical identity.
+// Resolve through both owners, including exact Task/WorkExecution historical identity.
 func runQueryLane(ctx context.Context, rt *bridgeRuntime, q localRunQuery) (studio.LaneRef, error) {
 	if q.After < 0 || q.Limit < 1 || q.Limit > studio.MaxQueryEntries {
 		return studio.LaneRef{}, errLocalJSON
@@ -107,7 +107,7 @@ func runQueryLane(ctx context.Context, rt *bridgeRuntime, q localRunQuery) (stud
 		return studio.LaneRef{}, err
 	}
 	for _, run := range s.Runs {
-		if run.ID == q.Agent && run.NodeRun == q.Run && run.Goal == string(q.Goal) && run.Task == string(f.Run.Task) && run.Node == string(f.Run.Node) {
+		if run.ID == q.Agent && run.Execution == q.Run && run.Goal == string(q.Goal) && run.Task == string(f.Run.Task) && run.WorkUnit == string(f.Run.WorkUnit) {
 			return run.Lane, nil
 		}
 	}

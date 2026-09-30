@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
 )
 
@@ -49,7 +50,7 @@ func checkPublish(ctx context.Context, tx *sql.Tx, c PublishCommand) error {
 
 func checkUnstarted(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) error {
 	var exists bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.task_graph_id AND g.revision=r.task_graph_revision WHERE g.project=? AND g.goal_id=?)`, project, goal).Scan(&exists)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_records r JOIN flow_graphs g ON g.project=r.project AND g.id=r.task_graph_id AND g.revision=r.task_graph_revision WHERE g.project=? AND g.goal_id=?)`, project, goal).Scan(&exists)
 	if err != nil {
 		return err
 	}
@@ -100,15 +101,7 @@ func checkTaskIdentity(ctx context.Context, tx *sql.Tx, b GoalBundle, t Task) er
 	if count != 0 {
 		return ErrIdentityConflict
 	}
-	// A task's graph identity is stable even while the task is absent from current.
-	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM flow_graphs WHERE project=? AND task_id=? AND id<>?", b.Project, t.ID, t.Graph.Revision.ID).Scan(&count)
-	if err != nil {
-		return err
-	}
-	if count != 0 {
-		return ErrIdentityConflict
-	}
-	return checkGraphOwner(ctx, tx, b.Project, t.Graph.Revision, b.ID, t.ID)
+	return nil
 }
 
 func persistBundle(ctx context.Context, tx *sql.Tx, b GoalBundle) error {
@@ -119,10 +112,10 @@ func persistBundle(ctx context.Context, tx *sql.Tx, b GoalBundle) error {
 	}
 	// Keep identity rows for historical foreign keys, but remove obsolete current
 	// references/projections. No Run can exist when replacement is admitted.
-	if _, err := tx.ExecContext(ctx, "DELETE FROM flow_nodes WHERE project=? AND task_id IN (SELECT id FROM flow_tasks WHERE project=? AND goal_id=?)", b.Project, b.Project, b.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE flow_tasks SET workflow_id=NULL WHERE project=? AND goal_id=?`, b.Project, b.ID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE flow_tasks SET graph_id=NULL,graph_revision=NULL WHERE project=? AND goal_id=?", b.Project, b.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_current_workflows WHERE project=? AND task_id IN(SELECT id FROM flow_tasks WHERE project=? AND goal_id=?)`, b.Project, b.Project, b.ID); err != nil {
 		return err
 	}
 	for _, t := range b.Tasks {
@@ -139,29 +132,26 @@ func insertGraph(ctx context.Context, tx *sql.Tx, p ProjectKey, g GraphRevision,
 }
 
 func persistTask(ctx context.Context, tx *sql.Tx, b GoalBundle, t Task) error {
-	g := t.Graph
-	_, err := tx.ExecContext(ctx, `INSERT INTO flow_tasks(project,id,goal_id,task_key,objective,priority,state,graph_id,graph_revision) VALUES(?,?,?,?,?,?,'pending',?,?)
- ON CONFLICT(project,id) DO UPDATE SET objective=excluded.objective,priority=excluded.priority,state='pending',graph_id=excluded.graph_id,graph_revision=excluded.graph_revision`, b.Project, t.ID, b.ID, t.Key, t.Objective, t.Priority, g.Revision.ID, g.Revision.Revision)
+	_, err := tx.ExecContext(ctx, `INSERT INTO flow_tasks(project,id,goal_id,task_key,objective,priority,state) VALUES(?,?,?,?,?,?,'pending') ON CONFLICT(project,id) DO UPDATE SET objective=excluded.objective,priority=excluded.priority,state='pending'`, b.Project, t.ID, b.ID, t.Key, t.Objective, t.Priority)
 	if err != nil {
 		return err
 	}
-	// Publication admits only unstarted Tasks. Record that known empty current
-	// state; absent records in old storage remain explicitly unavailable.
+	w, err := createWorkflow(ctx, tx, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: t.ID}, "published", string(b.Graph.ID)+":"+fmt.Sprint(b.Graph.Revision)+":"+string(t.ID))
+	if err != nil {
+		return err
+	}
+	g := registeredSpecification(t.Workflow, w.ID)
+	if _, err = tx.ExecContext(ctx, `UPDATE flow_workflows SET specification=? WHERE project=? AND id=?`, canonicalJSON(g), b.Project, w.ID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE flow_tasks SET workflow_id=? WHERE project=? AND id=?`, w.ID, b.Project, t.ID); err != nil {
+		return err
+	}
+	if err = persistRegisteredWork(ctx, tx, b.Project, g); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_current_execution(project,task_id,run_id,summary) VALUES(?,?,NULL,'{}') ON CONFLICT(project,task_id) DO NOTHING`, b.Project, t.ID); err != nil {
 		return err
-	}
-	if err := insertGraph(ctx, tx, b.Project, g.Revision, "execution", b.ID, t.ID, canonicalJSON(g)); err != nil {
-		return err
-	}
-	for _, n := range g.Nodes {
-		state := NodePending
-		if binding, ok := developmentBinding(g, n.ID); ok && binding.Stage == DevelopmentPublish {
-			state = NodeParked
-		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state,reason) VALUES(?,?,?,?,?,?,?,?)", b.Project, g.Revision.ID, g.Revision.Revision, n.ID, n.Key, t.ID, state, []byte("[]"))
-		if err != nil {
-			return err
-		}
 	}
 	return nil
 }

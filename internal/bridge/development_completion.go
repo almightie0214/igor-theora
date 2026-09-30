@@ -47,7 +47,7 @@ func (a *agentRuntime) completeDevelopmentReview(ctx context.Context, c flow.Set
 }
 
 func (a *agentRuntime) completePreservedSubmission(ctx context.Context, c flow.SettleCommand, q flow.ExecutionRequest, stage flow.DevelopmentStage, submission studio.ImplementationSubmission, material flow.ClaimMaterial, m studio.RunManifest, w studio.WorktreeReceipt, result studio.LoopResult) (flow.SettleCommand, error) {
-	preserved, err := studio.ReadWorkflowPreservation(ctx, w, q.WorkflowRun, q.RunID)
+	preserved, err := studio.ReadWorkflowPreservation(ctx, w, q.WorkflowRun, q.ContextKey, q.RunID)
 	if err != nil || preserved.Tree != submission.ProspectiveTree {
 		return c, fmt.Errorf("read submission preservation: %w", errors.Join(studio.ErrConflict, err))
 	}

@@ -46,10 +46,10 @@ func TestUIJourneyAcceptance(t *testing.T) {
 
 func journeyBundle() flow.GoalBundle {
 	tasks := []flow.Task{
-		{ID: "A", Key: "a", Objective: "A 조사", Graph: authoringDevelopmentGraph("A", "repo/main")},
-		{ID: "B", Key: "b", Objective: "B 구현", Graph: authoringDevelopmentGraph("B", "repo/main")},
-		{ID: "C", Key: "c", Objective: "C 검증", Graph: authoringDevelopmentGraph("C", "repo/main")},
-		{ID: "D", Key: "d", Objective: "D 통합", Graph: authoringDevelopmentGraph("D", "repo/main")},
+		{ID: "A", Key: "a", Objective: "A 조사", Workflow: authoringDevelopmentWorkflow("A", "repo/main")},
+		{ID: "B", Key: "b", Objective: "B 구현", Workflow: authoringDevelopmentWorkflow("B", "repo/main")},
+		{ID: "C", Key: "c", Objective: "C 검증", Workflow: authoringDevelopmentWorkflow("C", "repo/main")},
+		{ID: "D", Key: "d", Objective: "D 통합", Workflow: authoringDevelopmentWorkflow("D", "repo/main")},
 	}
 	return flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "핵심 사용자 흐름 검증", Graph: flow.GraphRevision{ID: "goal-tasks", Revision: 1}, Tasks: tasks,
 		Edges: []flow.TaskEdge{{From: "A", To: "D", Kind: flow.RequiresSuccess}, {From: "B", To: "D", Kind: flow.RequiresSuccess}, {From: "C", To: "D", Kind: flow.RequiresSuccess}}}

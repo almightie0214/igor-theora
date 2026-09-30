@@ -47,7 +47,7 @@ func (s *Store) ObserveWorkspaceOperation(ctx context.Context, c WorkspaceOperat
 	if err != nil {
 		return out, err
 	}
-	_, err = s.NodeRunManifest(ctx, c.Origin.Project, c.Origin.RunID)
+	_, err = s.WorkExecutionManifest(ctx, c.Origin.Project, c.Origin.RunID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
@@ -102,7 +102,7 @@ func workspaceOperationSource(ctx context.Context, c WorkspaceOperationCommand) 
 	if err := ctx.Err(); err != nil {
 		return o, "", err
 	}
-	for _, value := range []string{o.Project, o.Goal, o.Task, o.Node, o.RunID, o.ClaimToken} {
+	for _, value := range []string{o.Project, o.Goal, o.Task, o.WorkUnit, o.RunID, o.ClaimToken} {
 		if !validKey(value) {
 			return o, "", ErrConflict
 		}

@@ -40,7 +40,7 @@ func TestFixResumeUsesParkedRunBudgetAndCheckpoint(t *testing.T) {
 			if next.Admission.Budget.PreviousRun != first.ID || next.Admission.Lane != first.Admission.Lane {
 				t.Fatal("wrong continuation")
 			}
-			if string(next.Admission.Origin.NodeRun.Checkpoint) != string(c.Request.Checkpoint) {
+			if string(next.Admission.Origin.WorkExecution.Checkpoint) != string(c.Request.Checkpoint) {
 				t.Fatal("checkpoint replaced")
 			}
 			resumed, _, err := s.beginLoop(ctx, LoopCommand{Run: next.ID, Lane: next.Admission.Lane})
@@ -80,7 +80,7 @@ func TestFixSubsequentRoundKeepsImplementationAuthor(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Lineage.PreviousRun = string(first.ID)
-	a.Lineage.PreviousNodeRun = c.Request.RunID
+	a.Lineage.PreviousExecution = c.Request.RunID
 	a, err = flow.NewFixAssignment(*a.Review, a.Lineage, a.Round+1)
 	if err != nil {
 		t.Fatal(err)
@@ -88,8 +88,8 @@ func TestFixSubsequentRoundKeepsImplementationAuthor(t *testing.T) {
 	input.Payload, _ = json.Marshal(a)
 	input.Digest = sha256.Sum256(input.Payload)
 	c.Request.Material.Inputs["assignment"] = input
-	c.Request.Node, c.Request.RunID = "fix-round-3", "fix-round-3-run"
-	c.Request.Material.Node = json.RawMessage(`{"ID":"fix-round-3"}`)
+	c.Request.WorkUnit, c.Request.RunID = "fix-round-3", "fix-round-3-run"
+	c.Request.Material.WorkUnit = json.RawMessage(`{"ID":"fix-round-3"}`)
 	c.PreviousLane = first.Admission.Lane
 	next, err := s.AdmitFix(ctx, c)
 	if err != nil {

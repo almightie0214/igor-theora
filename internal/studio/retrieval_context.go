@@ -179,7 +179,7 @@ func (s *Store) currentLearningScopeHit(ctx context.Context, project string, run
 
 func retrievalAnchors(manifest RunManifest, request InvocationRequest) []string {
 	var candidates []string
-	if origin := manifest.Admission.Origin.NodeRun; origin != nil && origin.Material != nil {
+	if origin := manifest.Admission.Origin.WorkExecution; origin != nil && origin.Material != nil {
 		if strings.TrimSpace(origin.Material.TaskObjective) != "" {
 			candidates = append(candidates, origin.Material.TaskObjective)
 		} else {

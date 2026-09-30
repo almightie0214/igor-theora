@@ -11,7 +11,7 @@ func TestRunLogPageUsesBytesNotEventCount(t *testing.T) {
 	ctx := context.Background()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "logs.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,10 +37,10 @@ func TestRunLogPageUsesBytesNotEventCount(t *testing.T) {
 func selectedRunLogSnapshot(t testing.TB, s *Store, lane LaneRef, run AgentRunID) *RunLogSnapshot {
 	t.Helper()
 	manifest, err := s.Manifest(t.Context(), lane, run)
-	if err != nil || manifest.Admission.Origin.NodeRun == nil {
+	if err != nil || manifest.Admission.Origin.WorkExecution == nil {
 		t.Fatal(manifest, err)
 	}
-	origin := manifest.Admission.Origin.NodeRun
+	origin := manifest.Admission.Origin.WorkExecution
 	cut, err := s.OpenRunLogSnapshot(t.Context(), lane.Room.Project, origin.Goal, origin.Task)
 	if err != nil {
 		t.Fatal(err)

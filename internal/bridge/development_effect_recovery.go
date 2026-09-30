@@ -34,7 +34,7 @@ func (a *agentRuntime) reconcileExecutionOperations(ctx context.Context, project
 			}
 			continue
 		}
-		m, err := a.store.NodeRunManifest(ctx, string(project), source.RunID)
+		m, err := a.store.WorkExecutionManifest(ctx, string(project), source.RunID)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -69,10 +69,12 @@ func (a *agentRuntime) reconcileOwnerOperation(ctx context.Context, project flow
 	if err != nil {
 		return err
 	}
-	if source.Operation.ID == "handoff-snapshot" {
+	switch source.Operation.ID {
+	case "handoff-snapshot":
 		return a.reconcileHandoffSnapshot(ctx, source)
-	}
-	if source.Operation.ID == "seal-submission" || source.Operation.ID == "finalize" {
+	case "perspective-snapshot":
+		return a.reconcilePerspectiveSnapshot(ctx, source)
+	case "seal-submission", "finalize":
 		found, err := a.reconcileImplementationReceipt(ctx, source)
 		if !errors.Is(err, studio.ErrGitOwnerUnknown) && (err != nil || found) {
 			return err

@@ -15,15 +15,15 @@ func TestRunLogSnapshotSkipsUnrelatedBodiesAtScale(t *testing.T) {
 		t.Run(fmt.Sprintf("unrelated_%d", unrelated), func(t *testing.T) {
 			_, s := openJournal(t, filepath.Join(t.TempDir(), "snapshot-scale.sqlite"))
 			command := manifestFixture(t, s)
-			command.Origin.NodeRun.ExecutionGraph = json.RawMessage(`{"ID":"graph","Revision":1}`)
-			manifest, err := s.Admit(t.Context(), command)
+
+			manifest, err := admitSessionFixture(s, t.Context(), command)
 			if err != nil {
 				t.Fatal(err)
 			}
 			selected := mustAppendSnapshotBatch(t, s, command.Lane, manifest.ID, "selected-dispatch", publicBatch("selected-invocation", "selected-item", "selected-event", "selected"))
 			unrelatedBytes := seedMalformedUnrelatedRunLogBodies(t, s, manifest.Admission, unrelated)
 			started := time.Now()
-			cut, err := s.OpenRunLogSnapshot(t.Context(), command.Lane.Room.Project, command.Origin.NodeRun.Goal, command.Origin.NodeRun.Task)
+			cut, err := s.OpenRunLogSnapshot(t.Context(), command.Lane.Room.Project, command.Origin.WorkExecution.Goal, command.Origin.WorkExecution.Task)
 			if err != nil || len(cut.Candidates()) != 1 {
 				t.Fatal(cut, err)
 			}
@@ -47,16 +47,16 @@ func seedMalformedUnrelatedRunLogBodies(t *testing.T, s *Store, base AdmissionSn
 	ctx := t.Context()
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		for index := range count {
-			run, nodeRun := fmt.Sprintf("unrelated-run-%05d", index), fmt.Sprintf("unrelated-node-%05d", index)
+			run, execution := fmt.Sprintf("unrelated-run-%05d", index), fmt.Sprintf("unrelated-node-%05d", index)
 			admission := base
-			node := *base.Origin.NodeRun
-			node.RunID, node.Task = nodeRun, "unrelated-task"
-			admission.Origin.NodeRun = &node
+			node := *base.Origin.WorkExecution
+			node.RunID, node.Task = execution, "unrelated-task"
+			admission.Origin.WorkExecution = &node
 			raw, err := json.Marshal(admission)
 			if err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO studio_runs(run_id,project,node_run,lane,admission) VALUES(?,?,?,?,?)`, run, base.Lane.Room.Project, nodeRun, base.Lane.ID, raw); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO studio_runs(run_id,project,work_execution,lane,admission) VALUES(?,?,?,?,?)`, run, base.Lane.Room.Project, execution, base.Lane.ID, raw); err != nil {
 				return err
 			}
 			result, err := tx.ExecContext(ctx, `INSERT INTO studio_run_evidence(run_id,command,kind,invocation,reference,digest) VALUES(?,?,?,?,?,?)`, run, "unrelated-observation", "public_observation", "unrelated-invocation", "unrelated", digest[:])

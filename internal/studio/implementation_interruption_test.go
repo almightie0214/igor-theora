@@ -76,7 +76,7 @@ func assertInterruptedSubmissionOriginals(t *testing.T, s *Store, w WorktreeRece
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, found, err := reopened.ReadImplementationSubmissionResult(t.Context(), submission.NodeRun); err != nil || !found {
+	if _, _, _, found, err := reopened.ReadImplementationSubmissionResult(t.Context(), submission.WorkExecution); err != nil || !found {
 		t.Fatal("sealed owner did not survive reopen", found, err)
 	}
 	if _, _, found, err := reopened.ReplayImplementationSubmission(t.Context(), m, w); err != nil || !found {

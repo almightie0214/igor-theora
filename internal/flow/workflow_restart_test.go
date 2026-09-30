@@ -90,18 +90,32 @@ func assertFreshWorkflowClaim(t *testing.T, r Root, source ExecutionRequest, pri
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
-	if q.Node != recovered.Node || q.WorkflowRun == prior.ID || q.FreshRecovery == nil || q.ContinuationRun != "" {
-		t.Fatal("fresh work lost its new identity or accounting source", q)
+	if q.WorkUnit != recovered.WorkUnit || q.WorkflowRun != prior.ID || q.FreshRecovery == nil || q.ContinuationRun != "" {
+		t.Fatal("recovery lost workflow identity, new work, or accounting source", q)
 	}
 	if !reflect.DeepEqual(q.Inputs, source.Inputs) {
 		t.Fatal("fresh boundary changed retained exact inputs", q.Inputs, source.Inputs)
 	}
+	assertRecoveryWorkSource(t, r, source, q)
+	assertWorkflowRecoveryHistory(t, r, source, prior, q)
+}
+
+func assertRecoveryWorkSource(t *testing.T, r Root, source, q ExecutionRequest) {
+	t.Helper()
+	material, err := r.ReadClaimMaterial(t.Context(), q)
+	if err != nil || material.WorkUnit.ID == source.WorkUnit || material.WorkUnit.SourceWork != source.WorkUnit {
+		t.Fatal("recovery lost registered source work identity", material.WorkUnit, err)
+	}
+}
+
+func assertWorkflowRecoveryHistory(t *testing.T, r Root, source ExecutionRequest, prior WorkflowRun, q ExecutionRequest) {
+	t.Helper()
 	current, err := r.QueryCurrentWorkflow(t.Context(), q.Project, q.Task)
-	if err != nil || current.PreviousCheckpoint != prior.LastCheckpoint || current.Reason != "unrestorable_workflow" {
+	if err != nil || current.ID != prior.ID || current.PreviousCheckpoint != prior.PreviousCheckpoint || current.LastCheckpoint != prior.LastCheckpoint {
 		t.Fatal(current, err)
 	}
 	var count int
-	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_runs WHERE project=? AND id=? AND result_id='unrestorable'`, source.Project, source.RunID).Scan(&count); err != nil || count != 1 {
+	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE project=? AND id=? AND result_id='unrestorable'`, source.Project, source.RunID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("fresh work erased historical result", count, err)
 	}
 }

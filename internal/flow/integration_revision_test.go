@@ -10,7 +10,7 @@ func TestIntegrationUnreservedParkDoesNotBlockOtherProject(t *testing.T) {
 	ctx := context.Background()
 	r, b, finalizer := unreservedFinalizerPark(t)
 	var state string
-	err := r.store.db.QueryRow(`SELECT n.state FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE n.project=? AND n.id=?`, b.Project, finalizer).Scan(&state)
+	err := r.store.db.QueryRow(`SELECT n.state FROM flow_work_progress n JOIN flow_tasks t ON t.project=n.project AND t.workflow_id=n.workflow_id WHERE n.project=? AND n.id=?`, b.Project, finalizer).Scan(&state)
 	if err != nil || state != "parked" {
 		t.Fatalf("current finalizer: %s %v", state, err)
 	}
@@ -21,22 +21,24 @@ func TestIntegrationUnreservedParkDoesNotBlockOtherProject(t *testing.T) {
 	}
 }
 
-func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, NodeID) {
+func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, WorkID) {
 	ctx := context.Background()
 	r := integrationRoot(t)
 	b := integrationBundle("first", "repo/main", 0)
-	g := &b.Tasks[0].Graph
-	fix := DevelopmentExpansionNode{ID: "a-fix", Stage: DevelopmentFix, Round: 1, BranchID: "main"}
-	finalizer := DevelopmentExpansionNode{ID: "a-finalize", Stage: DevelopmentFinalize, Round: 1, BranchID: "main"}
-	g.Nodes = append(g.Nodes, developmentNodeFor(*g, fix), developmentNodeFor(*g, finalizer))
-	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: fix.ID, Stage: fix.Stage, Round: fix.Round, BranchID: fix.BranchID})
-	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: finalizer.ID, Stage: finalizer.Stage, Round: finalizer.Round, BranchID: finalizer.BranchID})
-	g.Edges = append(g.Edges,
-		Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: "implementation", Output: "implementation"},
-		Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: "assignment", Output: "assignment"},
-		Edge{From: fix.ID, To: finalizer.ID, Kind: Consumes, Input: "submission", Output: "submission"},
-		Edge{From: fix.ID, To: finalizer.ID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
-		Edge{From: finalizer.ID, To: NodeID(DevelopmentPrepare), Kind: RequiresSuccess},
+	g := &b.Tasks[0].Workflow
+	g.Units[0].Outputs = append(g.Units[0].Outputs, developmentPort("workspace", "workspace_receipt"))
+	g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: DevelopmentImplement, ExecutorKey: "implementer", Policy: *g.Units[0].Policy})
+	fix := DevelopmentExpansionWork{ID: "a-implement", Stage: DevelopmentImplement, Round: 1, BranchID: "main"}
+	finalizer := DevelopmentExpansionWork{ID: "a-finalize", Stage: DevelopmentFinalize, Round: 1, BranchID: "main"}
+	g.Units = append(g.Units, developmentNodeFor(*g, fix), developmentNodeFor(*g, finalizer))
+	g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: fix.ID, Stage: fix.Stage, Round: fix.Round, BranchID: fix.BranchID})
+	g.Development.Units = append(g.Development.Units, DevelopmentWorkBinding{ID: finalizer.ID, Stage: finalizer.Stage, Round: finalizer.Round, BranchID: finalizer.BranchID})
+	g.Requirements = append(g.Requirements,
+		WorkDependency{From: "seed", To: fix.ID, Kind: Consumes, Input: "specification", Output: "specification"},
+		WorkDependency{From: "seed", To: fix.ID, Kind: Consumes, Input: "workspace", Output: "workspace"},
+		WorkDependency{From: fix.ID, To: finalizer.ID, Kind: Consumes, Input: "submission", Output: "submission"},
+		WorkDependency{From: fix.ID, To: finalizer.ID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		WorkDependency{From: finalizer.ID, To: WorkID(DevelopmentPrepare), Kind: RequiresSuccess},
 	)
 	integrationReadyBundle(t, r, b)
 	entries, err := r.QueryIntegrationQueue(ctx, "repo/main")
@@ -44,12 +46,10 @@ func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, NodeID) {
 		t.Fatalf("queue: %+v %v", entries, err)
 	}
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fix"})
-	if err != nil || q.Request == nil || q.Request.Node != fix.ID {
+	if err != nil || q.Request == nil || q.Request.WorkUnit != fix.ID {
 		t.Fatalf("fix: %+v %v", q, err)
 	}
-	c := developmentResult(t, DevelopmentFix, DevelopmentSubmitted)
-	c.Project, c.RunID, c.Epoch, c.ClaimToken = q.Request.Project, q.Request.RunID, q.Request.Epoch, q.Request.ClaimToken
-	c.CommandID, c.ResultID = "fixed", "fixed"
+	c := developmentStageResult(*q.Request, DevelopmentImplement, DevelopmentSubmitted, "implemented")
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, NodeID) {
 		t.Fatal(err)
 	}
 	finalizerClaim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "finalize"})
-	if err != nil || finalizerClaim.Request == nil || finalizerClaim.Request.Node != "a-finalize" {
+	if err != nil || finalizerClaim.Request == nil || finalizerClaim.Request.WorkUnit != "a-finalize" {
 		t.Fatal(finalizerClaim, err)
 	}
 	park := successResult(*finalizerClaim.Request)
@@ -67,7 +67,7 @@ func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, NodeID) {
 	if _, err = r.Settle(ctx, park); err != nil {
 		t.Fatal(err)
 	}
-	return r, b, finalizerClaim.Request.Node
+	return r, b, finalizerClaim.Request.WorkUnit
 }
 
 func TestIntegrationReservedParkStillBlocksOtherProject(t *testing.T) {
@@ -99,9 +99,9 @@ func TestIntegrationPublishRejectsMissingPrepareTopology(t *testing.T) {
 	ctx := context.Background()
 	r := integrationRoot(t)
 	b := developmentSettlementBundle()
-	for i := range b.Tasks[0].Graph.Development.Nodes {
-		if b.Tasks[0].Graph.Development.Nodes[i].Stage == DevelopmentPrepare {
-			b.Tasks[0].Graph.Development.Nodes[i].Retired = true
+	for i := range b.Tasks[0].Workflow.Development.Units {
+		if b.Tasks[0].Workflow.Development.Units[i].Stage == DevelopmentPrepare {
+			b.Tasks[0].Workflow.Development.Units[i].Retired = true
 		}
 	}
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "invalid", Bundle: b}); !errors.Is(err, ErrDevelopmentExpansion) {
@@ -115,7 +115,7 @@ func TestIntegrationPublishRejectsMissingPrepareTopology(t *testing.T) {
 
 func TestDevelopmentRequiresTargetButGenericGraphsRemainValid(t *testing.T) {
 	b := developmentSettlementBundle()
-	b.Tasks[0].Graph.Development.IntegrationGitTargetKey = ""
+	b.Tasks[0].Workflow.Development.IntegrationGitTargetKey = ""
 	if err := ValidateBundle(b.Project, b); !errors.Is(err, ErrDevelopmentExpansion) {
 		t.Fatal("targetless development admitted", err)
 	}

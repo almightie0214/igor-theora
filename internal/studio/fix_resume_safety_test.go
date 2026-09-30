@@ -38,7 +38,7 @@ func TestIsolatedFixZeroStepResumeDoesNotImportAccountingContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resumed.Admission.Origin.NodeRun.Checkpoint) != 0 {
+	if len(resumed.Admission.Origin.WorkExecution.Checkpoint) != 0 {
 		t.Fatal("private accounting checkpoint imported")
 	}
 	if fixContextBudget(resumed, *result.Budget).Checkpoint.Report != "" {

@@ -13,7 +13,7 @@ func TestLogTimePreservedAcrossReplayAndReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestLogTimeInitializesWithoutBackfill(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "existing.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

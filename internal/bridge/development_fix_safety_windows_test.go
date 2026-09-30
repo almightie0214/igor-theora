@@ -103,7 +103,7 @@ func rejectLostAssignedImplementation(t *testing.T, rt *bridgeRuntime, q flow.Ex
 	// permit restoring it after demonstrating loss of assigned implementation.
 	developmentGit(t, w.Path, "reset", "--hard", w.BaseCommit)
 	defer developmentGit(t, w.Path, "reset", "--hard", head)
-	command := studio.ImplementationCommand{Worktree: w, Commit: w.BaseCommit, SourceAgentRun: m.ID, Finalization: studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}}
+	command := studio.ImplementationCommand{Worktree: w, Commit: w.BaseCommit, SourceAgentRun: m.ID, Finalization: studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}}
 	_, err := rt.agents.store.CaptureFixImplementation(context.Background(), m, w, command, rt.agents.developmentLease(q, w.Origin))
 	if err == nil {
 		t.Fatal("Fix accepted allocation base without assigned implementation")

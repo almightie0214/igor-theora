@@ -14,15 +14,15 @@ func (a *agentRuntime) resumedRunManifest(ctx context.Context, q flow.ExecutionR
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	m, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
 	if err != nil {
 		return m, err
 	}
-	n := m.Admission.Origin.NodeRun
-	if n == nil || n.RunID != q.RunID || n.Project != string(q.Project) || n.Node != string(q.Node) || n.Task != string(q.Task) || n.Goal != string(q.Goal) || n.ExecutorKey != q.ExecutorKey {
+	n := m.Admission.Origin.WorkExecution
+	if n == nil || n.RunID != q.RunID || n.Project != string(q.Project) || n.WorkUnit != string(q.WorkUnit) || n.Task != string(q.Task) || n.Goal != string(q.Goal) || n.ExecutorKey != q.ExecutorKey {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
-	if err = validateRetainedClaim(ctx, q, material, m); err != nil {
+	if err = a.validateRetainedClaim(ctx, q, material, m); err != nil {
 		return studio.RunManifest{}, err
 	}
 	request, err := a.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)
@@ -36,7 +36,11 @@ func (a *agentRuntime) resumedRunManifest(ctx context.Context, q flow.ExecutionR
 	return m, nil
 }
 
-func validateRetainedClaim(ctx context.Context, q flow.ExecutionRequest, material flow.ClaimMaterial, m studio.RunManifest) error {
+func (a *agentRuntime) validateRetainedClaim(ctx context.Context, q flow.ExecutionRequest, material flow.ClaimMaterial, m studio.RunManifest) error {
+	selected, err := a.root.flow.WorkContextAdmission(ctx, q)
+	if err != nil || m.Admission.SessionPreparation == nil || selected.Session != m.Admission.Session || selected.Revision != m.Admission.SessionSelection.Revision || selected.Preparation != m.Admission.SessionPreparation.ID || selected.HandoffDigest != m.Admission.SessionPreparation.Digest {
+		return errors.Join(studio.ErrConflict, err)
+	}
 	if p := m.Admission.Review; p != nil {
 		var gate flow.ReviewGateEvidence
 		if err := developmentInput(material, "gate", &gate); err != nil {
@@ -51,7 +55,8 @@ func validateRetainedClaim(ctx context.Context, q flow.ExecutionRequest, materia
 	if err != nil {
 		return err
 	}
-	prior := m.Admission.Origin.NodeRun
+	bindSelectionRequest(&expected, selected)
+	prior := m.Admission.Origin.WorkExecution
 	expected.Epoch, expected.ClaimToken = prior.Epoch, prior.ClaimToken
 	if m.Admission.Fix != nil {
 		// Studio seals the source checkpoint and correction instructions at Fix

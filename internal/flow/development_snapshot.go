@@ -8,15 +8,15 @@ import (
 
 func validateDevelopmentInitial(b GoalBundle) error {
 	for _, task := range b.Tasks {
-		for _, node := range task.Graph.Nodes {
+		for _, node := range task.Workflow.Units {
 			if node.Investigation != nil || node.InvestigationContinuation != nil || node.ReviewTriage != nil || node.PrerequisiteWork != nil || node.PrerequisiteContinuation != nil {
 				return ErrConflictAnalysis
 			}
 		}
-		if task.Graph.Development == nil {
+		if task.Workflow.Development == nil {
 			continue
 		}
-		for _, n := range task.Graph.Development.Nodes {
+		for _, n := range task.Workflow.Development.Units {
 			if n.Retired || n.Round != 1 {
 				return ErrDevelopmentExpansion
 			}
@@ -51,46 +51,46 @@ func (r Root) PlanDevelopment(ctx context.Context, c SettleCommand) (Development
 		if err != nil {
 			return err
 		}
-		plan, err = PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
+		plan, err = PlanDevelopmentExpansion(DevelopmentExpansionRequest{Workflow: snapshot, Source: q.WorkUnit, Result: c})
 		return err
 	})
 	return plan, err
 }
 
-func loadDevelopmentSnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
+func loadDevelopmentSnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (GoalBundle, WorkflowSpecification, DevelopmentExpansionSnapshot, error) {
 	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
-	var graph ExecutionGraph
+	var graph WorkflowSpecification
 	var snapshot DevelopmentExpansionSnapshot
 	if err != nil {
 		return s.Bundle, graph, snapshot, err
 	}
 	for _, task := range s.Bundle.Tasks {
 		if task.ID == q.Task {
-			graph = task.Graph
+			graph = task.Workflow
 		}
 	}
 	if graph.Development == nil {
 		return s.Bundle, graph, snapshot, ErrDevelopmentExpansion
 	}
-	snapshot.Revision = graph.Revision
+	snapshot.WorkflowRun = graph.WorkflowRun
 	snapshot.ReviewTriage = graph.Development.ReviewTriage
-	snapshot.CompletionNodes = graph.CompletionNodes
-	for _, binding := range graph.Development.Nodes {
-		n, err := observeDevelopmentNode(ctx, tx, q.Project, graph, binding, s.Nodes[binding.ID])
+	snapshot.Required = graph.Required
+	for _, binding := range graph.Development.Units {
+		n, err := observeDevelopmentNode(ctx, tx, q.Project, graph, binding, s.Units[binding.ID])
 		if err != nil {
 			return s.Bundle, graph, snapshot, err
 		}
-		snapshot.Nodes = append(snapshot.Nodes, n)
+		snapshot.Units = append(snapshot.Units, n)
 	}
-	snapshot.Edges = developmentControlEdges(graph)
+	snapshot.Requirements = developmentControlEdges(graph)
 	return s.Bundle, graph, snapshot, nil
 }
 
-func observeDevelopmentNode(ctx context.Context, tx *sql.Tx, project ProjectKey, g ExecutionGraph, b DevelopmentNodeBinding, state NodeSnapshot) (DevelopmentExpansionNode, error) {
-	n := DevelopmentExpansionNode{ID: b.ID, Stage: b.Stage, Round: b.Round, BranchID: b.BranchID, State: state.State, EffectState: "settled"}
+func observeDevelopmentNode(ctx context.Context, tx *sql.Tx, project ProjectKey, g WorkflowSpecification, b DevelopmentWorkBinding, state WorkSnapshot) (DevelopmentExpansionWork, error) {
+	n := DevelopmentExpansionWork{ID: b.ID, Stage: b.Stage, Round: b.Round, BranchID: b.BranchID, State: state.State, EffectState: "settled"}
 	// Runs remain attached to their original immutable revision. Inspect all history
 	// rather than inferring safety from the current projection having no active run.
-	rows, err := tx.QueryContext(ctx, `SELECT id,state,result_digest,result FROM flow_runs WHERE project=? AND graph_id=? AND node_id=? ORDER BY graph_revision,ordinal`, project, g.Revision.ID, b.ID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,state,result_digest,result FROM flow_execution_records WHERE project=? AND workflow_id=? AND work_unit=? ORDER BY execution_sequence`, project, g.WorkflowRun, b.ID)
 	if err != nil {
 		return n, err
 	}

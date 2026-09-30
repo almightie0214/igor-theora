@@ -69,6 +69,7 @@ func TestExecutionOperationSourceReadDoesNotAuthorizeMutation(t *testing.T) {
 		t.Fatal("lease expiry alone authorized recovery", err)
 	}
 	reopened := reopenOperationRuntime(t, r)
+	approveClaimFixture(t, reopened, q.Project)
 	if err := reopened.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("old epoch snapshot accepted without re-observation", err)
 	}
@@ -76,7 +77,7 @@ func TestExecutionOperationSourceReadDoesNotAuthorizeMutation(t *testing.T) {
 	if err := reopened.ValidateExecutionOperationRecovery(t.Context(), current, q.Resources); err != nil {
 		t.Fatal("old owner recovery denied", err)
 	}
-	current.Material.Node.ExecutorKey = "forged"
+	current.Material.WorkUnit.ExecutorKey = "forged"
 	if err := reopened.ValidateExecutionOperationRecovery(t.Context(), current, q.Resources); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("modified source accepted", err)
 	}
@@ -91,6 +92,7 @@ func TestExecutionOperationCrashReceiptPermitsOnlyOrdinarySameRunTakeover(t *tes
 				t.Fatal(ok, err)
 			}
 			reopened := reopenOperationRuntime(t, r)
+			approveClaimFixture(t, reopened, q.Project)
 			c.CommandID = "before-owner-confirmation"
 			current := claimOperation(t, reopened, c)
 			assertSameRunOwnerTakeover(t, q, current)
@@ -144,6 +146,7 @@ func TestExecutionOperationRecoveryRechecksCurrentScopeAndPause(t *testing.T) {
 				t.Fatal(ok, err)
 			}
 			r = reopenOperationRuntime(t, r)
+			approveClaimFixture(t, r, q.Project)
 			source := readOperationSource(t, r, q, "workspace")
 			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
 				t.Fatal(err)
@@ -170,6 +173,7 @@ func TestExecutionOperationRecoveryRejectsChangedScopeAndForeignResources(t *tes
 		t.Fatal(ok, err)
 	}
 	r = reopenOperationRuntime(t, r)
+	approveClaimFixture(t, r, q.Project)
 	source := readOperationSource(t, r, q, "prepare")
 	if err := r.ValidateExecutionOperationRecovery(t.Context(), source, ExecutionResources{WritePaths: []string{t.TempDir()}}); err == nil {
 		t.Fatal("foreign path authorized")
@@ -230,6 +234,7 @@ func TestExecutionOperationRecoveryRacesOrdinaryClaim(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	r = reopenOperationRuntime(t, r)
+	approveClaimFixture(t, r, q.Project)
 	source := readOperationSource(t, r, q, "workspace")
 	c.CommandID = "parallel-claim"
 	var validation error

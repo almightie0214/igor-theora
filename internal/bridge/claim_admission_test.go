@@ -20,7 +20,7 @@ func TestStudioClaimRequestPreservesConsumedFlowMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertClaimRawJSON(t, converted.TaskGraph, request.TaskGraph)
-	assertClaimRawJSON(t, converted.ExecutionGraph, request.ExecutionGraph)
+	assertClaimRawJSON(t, converted.Material.WorkUnit, material.WorkUnit)
 	assertClaimRawJSON(t, converted.Inputs, request.Inputs)
 	assertClaimRawJSON(t, converted.Policy, request.Policy)
 	assertClaimIdentity(t, converted, request)
@@ -31,7 +31,7 @@ func TestStudioClaimRequestPreservesConsumedFlowMaterial(t *testing.T) {
 func TestStudioClaimRequestPreservesFreshRecoveryProvenance(t *testing.T) {
 	request, material := claimConversionFixture()
 	request.ContinuationRun, request.ReplacedRuns, request.Checkpoint = "", nil, nil
-	request.FreshRecovery = &flow.WorkRecoveryBinding{Project: "project", Goal: "goal", Task: "task", SourceNode: "old-node", SourceRun: "old-run", Sources: []flow.WorkRecoverySource{{Node: "ancestor", Runs: []string{"ancestor-run"}}, {Node: "old-node", Runs: []string{"old-run"}}}, DecisionID: "decision"}
+	request.FreshRecovery = &flow.WorkRecoveryBinding{Project: "project", Goal: "goal", Task: "task", SourceWork: "old-node", SourceRun: "old-run", Sources: []flow.WorkRecoverySource{{WorkUnit: "ancestor", Runs: []string{"ancestor-run"}}, {WorkUnit: "old-node", Runs: []string{"old-run"}}}, DecisionID: "decision"}
 	converted, err := studioClaimRequest(request, material)
 	if err != nil {
 		t.Fatal(err)
@@ -40,21 +40,21 @@ func TestStudioClaimRequestPreservesFreshRecoveryProvenance(t *testing.T) {
 		t.Fatal("fresh accounting provenance was not preserved", converted.FreshRecovery)
 	}
 	actual, _ := json.Marshal(converted.FreshRecovery)
-	assertClaimRawJSON(t, actual, request.FreshRecovery)
+	assertClaimRawJSON(t, actual, studioRecoveryBinding(*request.FreshRecovery))
 	request.FreshRecovery.Sources[0].Runs[0] = "changed"
 	if converted.FreshRecovery.Sources[0].Runs[0] != "ancestor-run" {
 		t.Fatal("recovery request aliases Flow owner evidence")
 	}
 }
 
-func assertClaimIdentity(t *testing.T, converted studio.NodeRunRequest, request flow.ExecutionRequest) {
+func assertClaimIdentity(t *testing.T, converted studio.WorkExecutionRequest, request flow.ExecutionRequest) {
 	t.Helper()
-	if converted.Project != string(request.Project) || converted.Goal != string(request.Goal) || converted.Task != string(request.Task) || converted.Node != string(request.Node) || converted.RunID != request.RunID || converted.ClaimToken != request.ClaimToken {
+	if converted.Project != string(request.Project) || converted.Goal != string(request.Goal) || converted.Task != string(request.Task) || converted.WorkUnit != string(request.WorkUnit) || converted.RunID != request.RunID || converted.ClaimToken != request.ClaimToken || converted.WorkflowRun != request.WorkflowRun {
 		t.Fatal("claim identity changed during conversion")
 	}
 }
 
-func assertClaimMaterial(t *testing.T, converted studio.NodeRunRequest, material flow.ClaimMaterial) {
+func assertClaimMaterial(t *testing.T, converted studio.WorkExecutionRequest, material flow.ClaimMaterial) {
 	t.Helper()
 	input := converted.Material.Inputs["source"]
 	if !bytes.Equal(input.Payload, material.Inputs["source"].Payload) || input.Digest != material.Inputs["source"].Digest || !reflect.DeepEqual(input.Sources, material.Inputs["source"].Sources) {
@@ -65,7 +65,7 @@ func assertClaimMaterial(t *testing.T, converted studio.NodeRunRequest, material
 	}
 }
 
-func assertDetachedClaim(t *testing.T, converted studio.NodeRunRequest, request flow.ExecutionRequest, material flow.ClaimMaterial) {
+func assertDetachedClaim(t *testing.T, converted studio.WorkExecutionRequest, request flow.ExecutionRequest, material flow.ClaimMaterial) {
 	t.Helper()
 	request.Checkpoint[0] = 'x'
 	request.ReplacedRuns[0] = "changed"
@@ -82,7 +82,7 @@ func TestStudioClaimRequestRejectsInvalidClaimMaterial(t *testing.T) {
 	request, material := claimConversionFixture()
 	tests := map[string]func(*flow.ExecutionRequest, *flow.ClaimMaterial){
 		"identity": func(q *flow.ExecutionRequest, _ *flow.ClaimMaterial) { q.Project = "" },
-		"node":     func(_ *flow.ExecutionRequest, m *flow.ClaimMaterial) { m.Node.ID = "other" },
+		"node":     func(_ *flow.ExecutionRequest, m *flow.ClaimMaterial) { m.WorkUnit.ID = "other" },
 		"binding": func(_ *flow.ExecutionRequest, m *flow.ClaimMaterial) {
 			input := m.Inputs["source"]
 			input.Binding.ID = "other"
@@ -108,7 +108,7 @@ func TestStudioClaimRequestRejectsInvalidClaimMaterial(t *testing.T) {
 
 func TestDevelopmentContinuationWorkspaceUsesClaimMaterialBoundary(t *testing.T) {
 	request, material := claimConversionFixture()
-	material.Node.ID = "other"
+	material.WorkUnit.ID = "other"
 	binding := AgentBinding{Development: &DevelopmentBinding{}, FixPreviousLane: &studio.LaneRef{}}
 	_, err := (&agentRuntime{}).developmentContinuationWorkspace(context.Background(), request, binding, material, flow.FixAssignment{})
 	if !errors.Is(err, studio.ErrConflict) {
@@ -120,18 +120,18 @@ func claimConversionFixture() (flow.ExecutionRequest, flow.ClaimMaterial) {
 	payload := []byte{0xff, 0x00, 'r', 'a', 'w'}
 	binding := flow.ArtifactBinding{ID: "artifact", Project: "project", ProducerRun: "producer", Type: "text"}
 	policy := flow.RetryPolicy{Revision: 3, MaxRetries: 2, OnExhausted: flow.ExhaustedPark}
-	node := flow.Node{ID: "node", Key: "node", ExecutorKey: "executor", Policy: &policy, Inputs: []flow.Port{{Name: "source", Type: "text"}}}
+	node := flow.WorkUnit{ID: "node", Key: "node", ExecutorKey: "executor", Policy: &policy, Inputs: []flow.Port{{Name: "source", Type: "text"}}}
 	request := flow.ExecutionRequest{
-		Project:         "project",
-		Goal:            "goal",
-		Task:            "task",
-		Node:            "node",
-		RunID:           "run",
-		Ordinal:         4,
-		Epoch:           5,
-		ClaimToken:      "claim",
-		TaskGraph:       flow.GraphRevision{ID: "goal-graph", Revision: 6, ContentDigest: [32]byte{1}},
-		ExecutionGraph:  flow.GraphRevision{ID: "task-graph", Revision: 7, ContentDigest: [32]byte{2}},
+		Project:    "project",
+		Goal:       "goal",
+		Task:       "task",
+		WorkUnit:   "node",
+		RunID:      "run",
+		Epoch:      5,
+		ClaimToken: "claim",
+		TaskGraph:  flow.GraphRevision{ID: "goal-graph", Revision: 6, ContentDigest: [32]byte{1}},
+
+		WorkflowRun:     "workflow",
 		ExecutorKey:     "executor",
 		Inputs:          map[string]flow.ArtifactBinding{"source": binding},
 		Policy:          policy,
@@ -146,7 +146,7 @@ func claimConversionFixture() (flow.ExecutionRequest, flow.ClaimMaterial) {
 	material := flow.ClaimMaterial{
 		GoalObjective: "goal objective",
 		TaskObjective: "task objective",
-		Node:          node,
+		WorkUnit:      node,
 		Inputs: map[string]flow.ClaimArtifact{
 			"source": {Binding: binding, Digest: sha256.Sum256(payload), Payload: payload, Sources: []string{"source-artifact"}},
 		},

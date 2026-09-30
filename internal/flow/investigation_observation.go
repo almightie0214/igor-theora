@@ -17,7 +17,7 @@ func investigationObservation(ctx context.Context, tx *sql.Tx, n InvestigationSo
 	if err != nil {
 		return zero, false, err
 	}
-	g := lineageTask(s.Bundle, n.Task).Graph
+	g := lineageTask(s.Bundle, n.Task).Workflow
 	scope, err := loadExecutionScope(ctx, tx, n.Project)
 	if err != nil {
 		return zero, false, err
@@ -31,11 +31,11 @@ func investigationObservation(ctx context.Context, tx *sql.Tx, n InvestigationSo
 		return zero, false, err
 	}
 	facts := struct {
-		Graph          GraphRevision
+		Workflow       string
 		Scope, Control uint64
-		Source         NodeState
+		Source         WorkState
 		Operations     []ExecutionOperation
-	}{g.Revision, scope.Revision, control.Revision, s.Nodes[n.Node].State, operations}
+	}{g.WorkflowRun, scope.Revision, control.Revision, s.Units[n.WorkUnit].State, operations}
 	err = investigationPolicy(ctx, tx, n, s.Bundle, g)
 	if err != nil && !errors.Is(err, ErrInvestigation) {
 		return zero, false, err
@@ -82,18 +82,18 @@ type InvestigationWait struct {
 }
 
 // Exhaustion limits new diagnostic work, not the original completion intent.
-// Count the same current graph Nodes as registerInvestigation; do not refill it.
+// Count the same current graph Units as registerInvestigation; do not refill it.
 func investigationAnalysisLimitReached(ctx context.Context, tx *sql.Tx, source InvestigationSource) (bool, error) {
 	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: source.Project, Goal: source.Goal})
 	if err != nil {
 		return false, err
 	}
-	graph := lineageTask(snapshot.Bundle, source.Task).Graph
+	graph := lineageTask(snapshot.Bundle, source.Task).Workflow
 	if graph.Development == nil || graph.Development.ConflictAnalysis == nil {
 		return false, nil
 	}
 	var count uint32
-	for _, node := range graph.Nodes {
+	for _, node := range graph.Units {
 		if node.Investigation != nil {
 			count++
 		}
@@ -119,7 +119,7 @@ func refreshInvestigationObservation(ctx context.Context, tx *sql.Tx, out *Inves
 func readInvestigationWait(ctx context.Context, tx *sql.Tx, out *InvestigationQuery) error {
 	var raw []byte
 	var run string
-	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_runs WHERE project=? AND graph_id=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, out.Source.Project, out.Analysis.Revision.ID, out.Analysis.Node).Scan(&run, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_execution_records WHERE project=? AND workflow_id=? AND work_unit=? ORDER BY execution_sequence DESC LIMIT 1`, out.Source.Project, out.Analysis.WorkflowRun, out.Analysis.WorkUnit).Scan(&run, &raw)
 	if err != nil {
 		return err
 	}

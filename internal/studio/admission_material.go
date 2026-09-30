@@ -9,50 +9,55 @@ import (
 	"slices"
 )
 
-// NodeRunRequest is Studio's input contract. Bridge maps the consumed Flow
+// WorkExecutionRequest is Studio's input contract. Bridge maps the consumed Flow
 // fields explicitly and preserves fixed graph/input/policy JSON bytes without
 // either lifecycle owner importing the other.
-type NodeRunRequest struct {
-	WorkflowRun, WorkUnit, SessionPurpose, SessionSourceRun string
-	FreshRecovery                                           *WorkRecoveryBinding `json:",omitempty"`
-	Material                                                *TaskMaterial        `json:",omitempty"`
-	InputProjection                                         json.RawMessage      `json:",omitempty"`
-	Project                                                 string
-	Goal                                                    string
-	Task                                                    string
-	Node                                                    string
-	RunID                                                   string
-	Ordinal                                                 int64
-	Epoch                                                   int64
-	ClaimToken                                              string
-	TaskGraph                                               json.RawMessage
-	ExecutionGraph                                          json.RawMessage
-	ExecutorKey                                             string
-	Inputs                                                  json.RawMessage
-	Policy                                                  json.RawMessage
-	ScopeRevision                                           uint64
-	ReplayClass                                             string
-	ReplacedRuns                                            []string `json:",omitempty"`
-	ContinuationRun                                         string   `json:",omitempty"`
-	Checkpoint                                              []byte
-	RemainingWork                                           string
-	BudgetReference                                         string
+type WorkExecutionRequest struct {
+	PreservedSource                                           *PreservedSourceBinding `json:",omitempty"`
+	WorkflowRun, WorkUnit, SessionPurpose, ContextKey         string
+	ContextSourceRun, WorkspaceSourceRun, AccountingSourceRun string
+	SelectedSession, SelectionCommand, SessionPreparation     string
+	SelectionRevision                                         uint64
+	SessionHandoffDigest                                      [32]byte
+	FreshRecovery                                             *WorkRecoveryBinding `json:",omitempty"`
+	Material                                                  *TaskMaterial        `json:",omitempty"`
+	InputProjection                                           json.RawMessage      `json:",omitempty"`
+	Project                                                   string
+	Goal                                                      string
+	Task                                                      string
+
+	RunID           string
+	Epoch           int64
+	ClaimToken      string
+	TaskGraph       json.RawMessage
+	ExecutorKey     string
+	Inputs          json.RawMessage
+	Policy          json.RawMessage
+	ScopeRevision   uint64
+	ReplayClass     string
+	ReplacedRuns    []string `json:",omitempty"`
+	ContinuationRun string   `json:",omitempty"`
+	Checkpoint      []byte
+	RemainingWork   string
+	BudgetReference string
 }
 
-// CaptureNodeRunRequest validates the Studio-owned projection at the
+// CaptureWorkExecutionRequest validates the Studio-owned projection at the
 // Flow-to-Studio boundary and detaches every byte slice from the caller. A
 // planning request may omit execution authority, but it must carry the same
 // graph, input and task material as a live admission request.
-func CaptureNodeRunRequest(request NodeRunRequest) (NodeRunRequest, error) {
-	if err := validateCapturedNodeRunRequest(&request); err != nil {
-		return NodeRunRequest{}, err
+func CaptureWorkExecutionRequest(request WorkExecutionRequest) (WorkExecutionRequest, error) {
+	if err := validateCapturedWorkExecutionRequest(&request); err != nil {
+		return WorkExecutionRequest{}, err
 	}
 	request.TaskGraph = bytes.Clone(request.TaskGraph)
-	request.ExecutionGraph = bytes.Clone(request.ExecutionGraph)
 	request.Inputs = bytes.Clone(request.Inputs)
 	request.Policy = bytes.Clone(request.Policy)
 	request.ReplacedRuns = slices.Clone(request.ReplacedRuns)
 	request.Checkpoint = bytes.Clone(request.Checkpoint)
+	if request.PreservedSource != nil {
+		request.PreservedSource = new(*request.PreservedSource)
+	}
 	if request.FreshRecovery != nil {
 		binding := *request.FreshRecovery
 		binding.Sources = slices.Clone(binding.Sources)
@@ -65,17 +70,20 @@ func CaptureNodeRunRequest(request NodeRunRequest) (NodeRunRequest, error) {
 	return request, nil
 }
 
-func validateCapturedNodeRunRequest(request *NodeRunRequest) error {
+func validateCapturedWorkExecutionRequest(request *WorkExecutionRequest) error {
+	if request.PreservedSource != nil && !validCapturedPreservedSource(request.PreservedSource) {
+		return ErrConflict
+	}
 	if request.FreshRecovery != nil && validateFreshRecoveryRequest(request) != nil {
 		return ErrConflict
 	}
-	if !validCapturedNodeRunIdentities(request) {
+	if !validCapturedWorkExecutionIdentities(request) {
 		return ErrConflict
 	}
-	if !validCapturedNodeRunAuthority(request) {
+	if !validCapturedWorkExecutionAuthority(request) {
 		return ErrConflict
 	}
-	if !validCapturedNodeRunJSON(request) {
+	if !validCapturedWorkExecutionJSON(request) {
 		return ErrConflict
 	}
 	if request.Material == nil {
@@ -84,13 +92,17 @@ func validateCapturedNodeRunRequest(request *NodeRunRequest) error {
 	return validateTaskMaterial(request)
 }
 
-func validCapturedNodeRunIdentities(request *NodeRunRequest) bool {
-	for _, identity := range []string{request.Project, request.Goal, request.Task, request.Node, request.ExecutorKey} {
+func validCapturedPreservedSource(p *PreservedSourceBinding) bool {
+	return validKey(p.Source) && validKey(p.SourceWorkflow) && validKey(p.AccountingIdentity) && (p.WorkspaceExecution == "" || validKey(p.WorkspaceExecution)) && (p.AccountingContext == "" || validKey(p.AccountingContext)) && p.SealDigest != ([32]byte{}) && p.AccountingDigest != ([32]byte{}) && p.ConnectionDigest != ([32]byte{})
+}
+
+func validCapturedWorkExecutionIdentities(request *WorkExecutionRequest) bool {
+	for _, identity := range []string{request.Project, request.Goal, request.Task, request.WorkflowRun, request.WorkUnit, request.ExecutorKey} {
 		if !validKey(identity) {
 			return false
 		}
 	}
-	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass)
+	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass, request.ContextKey, request.ContextSourceRun, request.WorkspaceSourceRun, request.AccountingSourceRun, request.SelectedSession, request.SelectionCommand, request.SessionPreparation)
 	for _, identity := range optional {
 		if identity != "" && !validKey(identity) {
 			return false
@@ -99,8 +111,8 @@ func validCapturedNodeRunIdentities(request *NodeRunRequest) bool {
 	return true
 }
 
-func validCapturedNodeRunAuthority(request *NodeRunRequest) bool {
-	if request.Ordinal < 0 || request.Epoch < 0 {
+func validCapturedWorkExecutionAuthority(request *WorkExecutionRequest) bool {
+	if request.Epoch < 0 {
 		return false
 	}
 	hasAuthority := request.RunID != "" || request.ClaimToken != "" || request.Epoch != 0
@@ -113,8 +125,8 @@ func validCapturedNodeRunAuthority(request *NodeRunRequest) bool {
 	return request.Epoch != 0
 }
 
-func validCapturedNodeRunJSON(request *NodeRunRequest) bool {
-	for _, raw := range []json.RawMessage{request.TaskGraph, request.ExecutionGraph, request.Inputs} {
+func validCapturedWorkExecutionJSON(request *WorkExecutionRequest) bool {
+	for _, raw := range []json.RawMessage{request.TaskGraph, request.Inputs} {
 		if !validJSONObject(raw) {
 			return false
 		}
@@ -134,7 +146,7 @@ func validJSONObject(raw json.RawMessage) bool {
 
 func cloneTaskMaterial(material *TaskMaterial) *TaskMaterial {
 	copyMaterial := *material
-	copyMaterial.Node = bytes.Clone(material.Node)
+	copyMaterial.WorkUnit = bytes.Clone(material.WorkUnit)
 	copyMaterial.Inputs = make(map[string]InputMaterial, len(material.Inputs))
 	for port, input := range material.Inputs {
 		input.Binding = bytes.Clone(input.Binding)

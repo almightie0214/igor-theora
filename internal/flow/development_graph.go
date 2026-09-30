@@ -2,21 +2,21 @@ package flow
 
 import "reflect"
 
-// DevelopmentGraphTemplate pins stage ownership and executor authority in the
+// DevelopmentWorkflowTemplate pins stage ownership and executor authority in the
 // immutable graph. Ordinary nodes may supply context Artifacts. Retired nodes
 // remain defined for historical results but cannot become completion leaves.
-type DevelopmentGraphTemplate struct {
+type DevelopmentWorkflowTemplate struct {
 	ReviewTriage *DevelopmentTriagePolicy `json:",omitempty"`
 	// IntegrationGitTargetKey is a trusted composition key for the physical repository/ref,
 	// shared across Projects and aliases. Every development Graph requires it.
 	IntegrationGitTargetKey string
 	ConflictAnalysis        *ConflictAnalysisPolicy `json:",omitempty"`
 	ConflictRepair          *ConflictRepairPolicy   `json:",omitempty"`
-	Nodes                   []DevelopmentNodeBinding
+	Units                   []DevelopmentWorkBinding
 	Executors               []DevelopmentExecutor
 }
-type DevelopmentNodeBinding struct {
-	ID       NodeID
+type DevelopmentWorkBinding struct {
+	ID       WorkID
 	Stage    DevelopmentStage
 	Round    uint32
 	BranchID string
@@ -28,7 +28,7 @@ type DevelopmentExecutor struct {
 	Policy      RetryPolicy
 }
 
-func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate {
+func canonicalDevelopment(d *DevelopmentWorkflowTemplate) *DevelopmentWorkflowTemplate {
 	if d == nil {
 		return nil
 	}
@@ -48,21 +48,21 @@ func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate
 		p := *d.ReviewTriage
 		triage = &p
 	}
-	return &DevelopmentGraphTemplate{ReviewTriage: triage, IntegrationGitTargetKey: d.IntegrationGitTargetKey, ConflictAnalysis: analysis, ConflictRepair: repair, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
+	return &DevelopmentWorkflowTemplate{ReviewTriage: triage, IntegrationGitTargetKey: d.IntegrationGitTargetKey, ConflictAnalysis: analysis, ConflictRepair: repair, Units: sortValues(d.Units), Executors: sortValues(d.Executors)}
 }
 
-func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bool) {
+func developmentBinding(g WorkflowSpecification, id WorkID) (DevelopmentWorkBinding, bool) {
 	if g.Development != nil {
-		for _, n := range g.Development.Nodes {
+		for _, n := range g.Development.Units {
 			if n.ID == id {
 				return n, true
 			}
 		}
 	}
-	return DevelopmentNodeBinding{}, false
+	return DevelopmentWorkBinding{}, false
 }
 
-func validateDevelopmentGraph(g ExecutionGraph) error {
+func validateDevelopmentGraph(g WorkflowSpecification) error {
 	if err := validateConflictAnalysisGraph(g); err != nil {
 		return err
 	}
@@ -70,19 +70,19 @@ func validateDevelopmentGraph(g ExecutionGraph) error {
 	if d == nil {
 		return nil
 	}
-	if len(d.Nodes) == 0 {
+	if len(d.Units) == 0 {
 		return ErrDevelopmentExpansion
 	}
 	executors, err := validateDevelopmentExecutors(d.Executors)
 	if err != nil {
 		return err
 	}
-	nodes := make(map[NodeID]Node)
-	for _, n := range g.Nodes {
+	nodes := make(map[WorkID]WorkUnit)
+	for _, n := range g.Units {
 		nodes[n.ID] = n
 	}
-	seen := make(map[NodeID]bool)
-	for _, binding := range d.Nodes {
+	seen := make(map[WorkID]bool)
+	for _, binding := range d.Units {
 		n, ok := nodes[binding.ID]
 		if !ok || seen[n.ID] {
 			return ErrDevelopmentExpansion
@@ -92,7 +92,7 @@ func validateDevelopmentGraph(g ExecutionGraph) error {
 			return err
 		}
 	}
-	for _, id := range g.CompletionNodes {
+	for _, id := range g.Required {
 		binding, ok := developmentBinding(g, id)
 		if !ok || binding.Stage != DevelopmentPublish || binding.Retired {
 			return ErrDevelopmentExpansion
@@ -103,27 +103,27 @@ func validateDevelopmentGraph(g ExecutionGraph) error {
 
 // Validate the same control-only view used at settlement before any execution
 // can start. Artifact edges must not hide non-Publish leaves from the planner.
-func validateDevelopmentGraphTopology(g ExecutionGraph) error {
+func validateDevelopmentGraphTopology(g WorkflowSpecification) error {
 	if err := validateReviewTriageGraph(g); err != nil {
 		return err
 	}
 	if err := validateIntegrationTopology(g); err != nil {
 		return err
 	}
-	nodes := make(map[NodeID]DevelopmentExpansionNode)
-	for _, b := range g.Development.Nodes {
-		state := NodePending
+	nodes := make(map[WorkID]DevelopmentExpansionWork)
+	for _, b := range g.Development.Units {
+		state := WorkPending
 		if b.Retired {
-			state = NodeSkipped
+			state = WorkSkipped
 		}
-		nodes[b.ID] = DevelopmentExpansionNode{ID: b.ID, Stage: b.Stage, State: state}
+		nodes[b.ID] = DevelopmentExpansionWork{ID: b.ID, Stage: b.Stage, State: state}
 	}
-	return validateDevelopmentTopology(DevelopmentExpansionSnapshot{Edges: developmentControlEdges(g), CompletionNodes: g.CompletionNodes}, nodes)
+	return validateDevelopmentTopology(DevelopmentExpansionSnapshot{Requirements: developmentControlEdges(g), Required: g.Required}, nodes)
 }
 
-func developmentControlEdges(g ExecutionGraph) []Edge {
-	var edges []Edge
-	for _, edge := range g.Edges {
+func developmentControlEdges(g WorkflowSpecification) []WorkDependency {
+	var edges []WorkDependency
+	for _, edge := range g.Requirements {
 		_, from := developmentBinding(g, edge.From)
 		_, to := developmentBinding(g, edge.To)
 		if from && to && edge.Kind != Consumes {
@@ -155,8 +155,8 @@ func validateDevelopmentExecutors(values []DevelopmentExecutor) (map[Development
 	return executors, nil
 }
 
-func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, executor DevelopmentExecutor) error {
-	observation := DevelopmentExpansionNode{ID: b.ID, Stage: b.Stage, Round: b.Round, BranchID: b.BranchID, State: NodePending}
+func validateDevelopmentDefinition(n WorkUnit, b DevelopmentWorkBinding, executor DevelopmentExecutor) error {
+	observation := DevelopmentExpansionWork{ID: b.ID, Stage: b.Stage, Round: b.Round, BranchID: b.BranchID, State: WorkPending}
 	if err := validateDevelopmentExpansionNode(observation); err != nil {
 		return err
 	}
@@ -183,9 +183,9 @@ func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, executor De
 	return nil
 }
 
-func developmentNodeFor(g ExecutionGraph, b DevelopmentExpansionNode) Node {
+func developmentNodeFor(g WorkflowSpecification, b DevelopmentExpansionWork) WorkUnit {
 	contract, _ := DevelopmentContract(b.Stage)
-	n := Node{ID: b.ID, Key: NodeKey(b.ID), Inputs: contract.Inputs, Outputs: contract.Outputs}
+	n := WorkUnit{ID: b.ID, Key: WorkKey(b.ID), Inputs: contract.Inputs, Outputs: contract.Outputs}
 	for _, outcome := range contract.Outcomes {
 		n.Outcomes = append(n.Outcomes, string(outcome))
 	}

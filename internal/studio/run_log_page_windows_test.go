@@ -95,7 +95,7 @@ func TestRunLogSnapshotPageKeepsPreFeatureResponseAfterSCatchUpOnly(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := manifest.Admission.Origin.NodeRun
+	origin := manifest.Admission.Origin.WorkExecution
 	cut, err := s.OpenRunLogSnapshot(t.Context(), c.Lane.Room.Project, origin.Goal, origin.Task)
 	if err != nil {
 		t.Fatal(err)

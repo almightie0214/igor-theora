@@ -62,32 +62,32 @@ assert.equal(staleStatus.interruptions.length, 0);
 assert.match(staleStatus.text, /stale/);
 
 // The whole pipeline stays visible; historical success cannot hide a new round.
-const progressGoal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: {
-  Nodes: [{ ID: 'impl', Key: 'implement' }, { ID: 'finalize', Key: 'finalize_implementation' }, { ID: 'old', Key: 'opaque/review' }, { ID: 'current', Key: 'opaque/review' }, { ID: 'future', Key: 'publish_integration' }],
-  Development: { Nodes: [
+const progressGoal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Workflow: {
+  Units: [{ ID: 'impl', Key: 'implement' }, { ID: 'finalize', Key: 'finalize_implementation' }, { ID: 'old', Key: 'opaque/review' }, { ID: 'current', Key: 'opaque/review' }, { ID: 'future', Key: 'publish_integration' }],
+  Development: { Units: [
     { ID: 'finalize', Stage: 'finalize_implementation', BranchID: 'main', Round: 2 },
     { ID: 'old', Stage: 'review', BranchID: 'main', Round: 1 },
     { ID: 'current', Stage: 'review', BranchID: 'main', Round: 2 },
   ] },
 } }] } };
-const progressRuntime = { Snapshot: { Bundle: progressGoal.Bundle }, Tasks: { t: 'active' }, Frontier: { Nodes: {
+const progressRuntime = { Snapshot: { Bundle: progressGoal.Bundle }, Tasks: { t: 'active' }, Frontier: { Units: {
   impl: { Task: 't', State: 'succeeded' }, finalize: { Task: 't', State: 'pending' }, old: { Task: 't', State: 'succeeded' }, current: { Task: 't', State: 'running' }, future: { Task: 't', State: 'pending' },
 } } };
 assert.deepEqual(taskProgress(progressGoal, 't', progressRuntime).map(({ stage, state }) => [stage, state]), [
   ['모델 구현', 'succeeded'], ['구현 결과 저장', 'pending'], ['독립 검토', 'running'], ['통합 게시', 'pending'],
 ]);
-progressRuntime.Frontier.Nodes.current.State = 'pending';
+progressRuntime.Frontier.Units.current.State = 'pending';
 assert.equal(taskProgress(progressGoal, 't', progressRuntime)[2].state, 'pending');
-progressRuntime.Frontier.Nodes.current.State = 'parked';
+progressRuntime.Frontier.Units.current.State = 'parked';
 assert.equal(taskProgress(progressGoal, 't', progressRuntime)[2].state, 'parked');
-for (const node of Object.values(progressRuntime.Frontier.Nodes)) node.State = 'succeeded';
+for (const unit of Object.values(progressRuntime.Frontier.Units)) unit.State = 'succeeded';
 progressRuntime.Tasks.t = 'succeeded';
 assert.ok(taskProgress(progressGoal, 't', progressRuntime).every(step => step.state === 'succeeded'));
 assert.ok(taskProgress(progressGoal, 't').every(step => step.state === 'unknown'));
 const staleProgress = structuredClone(progressRuntime); staleProgress.Snapshot.Bundle.Graph.Revision++;
 assert.ok(taskProgress(progressGoal, 't', staleProgress).every(step => step.state === 'unknown'));
-progressGoal.Bundle.Tasks[0].Graph.Development.Nodes[0].Retired = true;
-progressRuntime.Frontier.Nodes.old.State = 'running';
+progressGoal.Bundle.Tasks[0].Workflow.Development.Units[0].Retired = true;
+progressRuntime.Frontier.Units.old.State = 'running';
 assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'succeeded');
 
 console.log('task status tests passed');

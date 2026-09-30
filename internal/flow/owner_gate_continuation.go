@@ -17,14 +17,14 @@ type OwnerGateSource struct {
 	Material     ClaimMaterial
 	Result       SettleCommand
 	ResultDigest [32]byte
-	Revision     GraphRevision
+	WorkflowRun  string
 	StartCommand string
 }
 
 type ContinueOwnerGateCommand struct {
 	Project                     ProjectKey
 	CommandID, SourceRun        string
-	ExpectedRevision            GraphRevision
+	ExpectedWorkflowRun         string
 	ResultDigest, ReceiptDigest [32]byte
 	Gate                        ReviewGateReference
 	Outcome                     string
@@ -33,10 +33,10 @@ type ContinueOwnerGateCommand struct {
 }
 
 type OwnerGateContinuationReceipt struct {
-	SourceRun string
-	Revision  GraphRevision
-	Prepare   NodeID
-	Replayed  bool
+	SourceRun   string
+	WorkflowRun string
+	Prepare     WorkID
+	Replayed    bool
 }
 
 // QueryOwnerGateSources uses Flow's current node/result binding. An operation
@@ -63,14 +63,14 @@ func (r Root) QueryOwnerGateSources(ctx context.Context, project ProjectKey) (ou
 }
 
 func ownerGateSources(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id FROM flow_runs r
- JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
- JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id
- JOIN flow_graphs g ON g.project=t.project AND g.id=t.graph_id AND g.revision=t.graph_revision
+	rows, err := tx.QueryContext(ctx, `SELECT r.id FROM flow_execution_records r
+ JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id
+ JOIN flow_work_records n ON n.project=t.project AND n.workflow_id=t.workflow_id  AND n.id=r.work_unit
+ JOIN flow_workflows g ON g.project=t.project AND g.id=t.workflow_id
  WHERE r.project=? AND r.state='suspended' AND n.state='parked'
- AND r.id=(SELECT x.id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.node_id=r.node_id ORDER BY x.graph_revision DESC,x.ordinal DESC LIMIT 1)
- AND EXISTS(SELECT 1 FROM json_each(g.definition,'$.Development.Nodes') b
- WHERE json_extract(b.value,'$.ID')=r.node_id AND json_extract(b.value,'$.Stage')=? AND NOT json_extract(b.value,'$.Retired'))
+ AND r.id=(SELECT x.id FROM flow_execution_records x WHERE x.project=r.project AND x.workflow_id=r.workflow_id AND x.work_unit=r.work_unit ORDER BY execution_sequence DESC LIMIT 1)
+ AND EXISTS(SELECT 1 FROM json_each(g.specification,'$.Development.Units') b
+ WHERE json_extract(b.value,'$.ID')=r.work_unit AND json_extract(b.value,'$.Stage')=? AND NOT json_extract(b.value,'$.Retired'))
  ORDER BY r.id`, project, DevelopmentGate)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func readOwnerGateSource(ctx context.Context, tx *sql.Tx, project ProjectKey, ru
 	}
 	out.Request, out.Material, out.ResultDigest = source.Request, source.Material, source.ResultDigest
 	var raw []byte
-	if err = tx.QueryRowContext(ctx, `SELECT result FROM flow_runs WHERE project=? AND id=?`, project, run).Scan(&raw); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT result FROM flow_execution_records WHERE project=? AND id=?`, project, run).Scan(&raw); err != nil {
 		return out, err
 	}
 	if err = json.Unmarshal(raw, &out.Result); err != nil {
@@ -105,7 +105,7 @@ func readOwnerGateSource(ctx context.Context, tx *sql.Tx, project ProjectKey, ru
 	if err != nil {
 		return out, err
 	}
-	out.Revision = graph.Revision
+	out.WorkflowRun = graph.WorkflowRun
 	start, err := readExecutionStartSource(ctx, tx, project, run)
 	if err == nil {
 		out.StartCommand = start.CommandID
@@ -163,7 +163,7 @@ func validateOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source Owner
 	if c.Outcome != "operational_failure" && c.Outcome != "not_started" {
 		return ErrResumeDenied
 	}
-	if source.ResultDigest != c.ResultDigest || c.ResultDigest == [32]byte{} || source.Revision != c.ExpectedRevision {
+	if source.ResultDigest != c.ResultDigest || c.ResultDigest == [32]byte{} || source.WorkflowRun != c.ExpectedWorkflowRun {
 		return ErrStaleRun
 	}
 	result := source.Result
@@ -257,7 +257,7 @@ func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerG
 	if err != nil {
 		return out, err
 	}
-	q.ExecutionGraph = graph.Revision
+	q.WorkflowRun = graph.WorkflowRun
 	next, plan, err := planOwnerGateContinuation(bundle, graph, snapshot, source)
 	if err != nil {
 		return out, err
@@ -274,15 +274,15 @@ func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerG
 	if err = settleProjections(ctx, tx, q); err != nil {
 		return out, err
 	}
-	return OwnerGateContinuationReceipt{SourceRun: c.SourceRun, Revision: lineageTask(next, q.Task).Graph.Revision, Prepare: plan.AddNodes[0].ID}, nil
+	return OwnerGateContinuationReceipt{SourceRun: c.SourceRun, WorkflowRun: lineageTask(next, q.Task).Workflow.WorkflowRun, Prepare: plan.AddUnits[0].ID}, nil
 }
 
-func releaseOwnerGateReservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) error {
+func releaseOwnerGateReservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification) error {
 	if q.Integration == nil {
 		return ErrIntegrationSettlement
 	}
 	entry := *q.Integration
-	if err := tx.QueryRowContext(ctx, `SELECT reserved FROM flow_integration_queue WHERE identity=? AND project=? AND graph_id=? AND prepare_node=?`, entry.Identity, q.Project, g.Revision.ID, entry.Prepare).Scan(&entry.Reserved); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT reserved FROM flow_integration_queue WHERE identity=? AND project=? AND workflow_id=? AND prepare_work=?`, entry.Identity, q.Project, g.WorkflowRun, entry.Prepare).Scan(&entry.Reserved); err != nil {
 		return err
 	}
 	var unknownIntent bool
@@ -310,9 +310,9 @@ func releaseOwnerGateReservation(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	return nil
 }
 
-func planOwnerGateContinuation(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionSnapshot, source OwnerGateSource) (GoalBundle, DevelopmentExpansionPlan, error) {
+func planOwnerGateContinuation(b GoalBundle, g WorkflowSpecification, s DevelopmentExpansionSnapshot, source OwnerGateSource) (GoalBundle, DevelopmentExpansionPlan, error) {
 	q := source.Request
-	binding, ok := developmentBinding(g, q.Node)
+	binding, ok := developmentBinding(g, q.WorkUnit)
 	if !ok || binding.Retired || binding.Stage != DevelopmentGate || q.Integration == nil {
 		return b, DevelopmentExpansionPlan{}, ErrResumeDenied
 	}
@@ -321,25 +321,25 @@ func planOwnerGateContinuation(b GoalBundle, g ExecutionGraph, s DevelopmentExpa
 		Run     string
 		Result  [32]byte
 	}{q.Project, q.RunID, source.ResultDigest})
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: q.Node, ResultDigest: source.ResultDigest,
-		ExpectedRevision: g.Revision, SnapshotDigest: developmentSnapshotDigest(s), NextRevision: g.Revision.Revision + 1,
-		TaskState: TaskActive, ReplaceReason: "owner_gate_continuation"}
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: q.WorkUnit, ResultDigest: source.ResultDigest,
+		WorkflowRun: g.WorkflowRun,
+		TaskState:   TaskActive, ReplaceReason: "owner_gate_continuation"}
 	var err error
-	p.ReplaceNodes, err = ownerGateReplacements(s, binding)
+	p.ReplaceUnits, err = ownerGateReplacements(s, binding)
 	if err != nil {
 		return b, p, err
 	}
-	p.AddNodes, p.AddEdges, err = developmentOperationalAttempt(p.Identity, binding.Round, binding.BranchID)
+	p.AddUnits, p.AddEdges, err = developmentOperationalAttempt(p.Identity, binding.Round, binding.BranchID)
 	if err != nil {
 		return b, p, err
 	}
-	p.CompletionNodes = developmentCompletion(s.CompletionNodes, p.ReplaceNodes, p.AddNodes[len(p.AddNodes)-1].ID)
-	prerequisites := ownerGatePrerequisites(g, binding, p.ReplaceNodes, q.Integration.Prepare)
+	p.Required = developmentCompletion(s.Required, p.ReplaceUnits, p.AddUnits[len(p.AddUnits)-1].ID)
+	prerequisites := ownerGatePrerequisites(g, binding, p.ReplaceUnits, q.Integration.Prepare)
 	if err = validateIntegrationReentryClosure(g, p, binding, prerequisites); err != nil {
 		return b, p, err
 	}
 	for _, edge := range prerequisites {
-		edge.To = p.AddNodes[0].ID
+		edge.To = p.AddUnits[0].ID
 		p.AddEdges = append(p.AddEdges, edge)
 	}
 	inputs, err := developmentAttemptBindings(g, p, q.Integration.Prepare)
@@ -350,13 +350,13 @@ func planOwnerGateContinuation(b GoalBundle, g ExecutionGraph, s DevelopmentExpa
 	return next, p, err
 }
 
-func ownerGateReplacements(s DevelopmentExpansionSnapshot, source DevelopmentNodeBinding) ([]NodeID, error) {
-	var out []NodeID
-	for _, n := range s.Nodes {
+func ownerGateReplacements(s DevelopmentExpansionSnapshot, source DevelopmentWorkBinding) ([]WorkID, error) {
+	var out []WorkID
+	for _, n := range s.Units {
 		if n.BranchID != source.BranchID || n.Round != source.Round || !integrationStage(n.Stage) {
 			continue
 		}
-		if n.State != NodePending && n.State != NodeParked {
+		if n.State != WorkPending && n.State != WorkParked {
 			continue
 		}
 		if n.ID != source.ID && n.EffectState != "settled" {
@@ -372,9 +372,9 @@ func ownerGateReplacements(s DevelopmentExpansionSnapshot, source DevelopmentNod
 
 // Reuse every external prerequisite of the actual source path. The predecessor
 // source need not succeed for a new attempt; no incoming dependency is discarded.
-func ownerGatePrerequisites(g ExecutionGraph, source DevelopmentNodeBinding, replaced []NodeID, prepare NodeID) []Edge {
-	var out []Edge
-	for _, edge := range g.Edges {
+func ownerGatePrerequisites(g WorkflowSpecification, source DevelopmentWorkBinding, replaced []WorkID, prepare WorkID) []WorkDependency {
+	var out []WorkDependency
+	for _, edge := range g.Requirements {
 		if edge.Kind == Consumes || edge.To != prepare && !slices.Contains(replaced, edge.To) {
 			continue
 		}

@@ -17,7 +17,7 @@ func TestDevelopmentWorkspaceRecoveryAllowsIntegrationReentry(t *testing.T) {
 	}
 	assertRecoveredImplementation(t, s, b, original, intent)
 	b.Development.Stage = flow.DevelopmentFinalize
-	finalize := developmentClaim(t, s.rt, "finalize-after-recovery", map[flow.NodeID]flow.ExecutionResources{flow.NodeID(flow.DevelopmentFinalize): sessionResources(b)})
+	finalize := developmentClaim(t, s.rt, "finalize-after-recovery", map[flow.WorkID]flow.ExecutionResources{flow.WorkID(flow.DevelopmentFinalize): sessionResources(b)})
 	executeDevelopmentFixture(t, s.rt, finalize, b)
 	b.Development.Stage = flow.DevelopmentPrepare
 	b.Development.WorktreeRoot = t.TempDir()
@@ -32,12 +32,12 @@ func TestDevelopmentWorkspaceRecoveryAllowsIntegrationReentry(t *testing.T) {
 	if _, err := s.rt.root.flow.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}
-	release := flow.SettleIntegrationReservationCommand{Project: gate.Project, CommandID: "release-after-recovery", Reservation: gate.Integration.Identity, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph}
+	release := flow.SettleIntegrationReservationCommand{Project: gate.Project, CommandID: "release-after-recovery", Reservation: gate.Integration.Identity, SourceRun: gate.RunID, ExpectedWorkflowRun: gate.WorkflowRun}
 	settled, err := s.rt.root.flow.SettleIntegrationReservation(ctx, release)
 	if err != nil || !settled.Released || len(settled.Quarantined) != 0 {
 		t.Fatal("confirmed workspace resurrected as unknown", settled, err)
 	}
-	_, err = s.rt.root.flow.ReenterIntegration(ctx, flow.ReenterIntegrationCommand{Project: gate.Project, CommandID: "reenter-after-recovery", Reservation: release.Reservation, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph, BudgetReference: "fixture-fresh-round"})
+	_, err = s.rt.root.flow.ReenterIntegration(ctx, flow.ReenterIntegrationCommand{Project: gate.Project, CommandID: "reenter-after-recovery", Reservation: release.Reservation, SourceRun: gate.RunID, ExpectedWorkflowRun: gate.WorkflowRun, BudgetReference: "fixture-fresh-round"})
 	if err != nil {
 		t.Fatal("confirmed workspace blocked fresh round", err)
 	}
