@@ -14,11 +14,16 @@ Bridge는 Studio의 project/node_run 연결로 기존 admission을 찾는다. ad
 
 Studio의 `studio_loops`는 상태, 처리 단계, CAS cursor, 관측한 Flow claim,
 checkpoint 원본 참조와 digest, 대기 이유를 보유한다. 대화·응답·Tool 결과·usage의
-새 정본 사본은 만들지 않는다. 원본 context에서 순서대로 deterministic replay하고
-저장된 응답과 Tool 결과를 소비한다. 기존 durable intent identity는 중복 효과를
+새 정본 사본은 만들지 않는다. 가장 최근 완료 progress checkpoint를 원 응답 digest·intent·
+selection binding, 현재 head의 context/paging ancestry와 exact Tool receipt로 인증한다.
+그 checkpoint의 invocation ordinal·완료 호출 목록과 마지막 응답 suffix를 복원하며,
+과거 turn의 model/tool 효과는 실행하지 않는다. checkpoint가 없는 최초 turn만 초기
+context에서 복원한다. 현재 head/직전 context에 대한 새 응답 소비 검증은 그대로 유지한다.
+기존 durable intent identity는 중복 효과를
 막는다. 미완결 Tool은 원 효과를 unknown으로 보존하면서 중단 사실을 context로 소비한다.
 timeout이나 계정 변경으로 미실행을 추정하지 않는다. checkpoint보다 최신인 원본도 같은
 소비 경로로 반영하며, 첫 progress 이전에도 initial manifest/context에서 복원한다.
+아직 새 progress가 없는 재개 boundary는 기존 checkpoint 참조와 digest를 보존한다.
 복원 시작 view와 새 호출의 갱신 기준은 구분한다. 저장 이력 복원이 끝나면 현재 head를 읽고 다음 호출을 준비한다. 준비 중 head만 바뀌면 최신 head를 다시 읽어 같은 준비를 재시도하며, 같은 invocation의 요청과 wire가 이미 동일하게 저장됐으면 그 view를 재사용한다. 고정 Flow claim과 Studio cursor는 매 저장 transaction에서 확인한다. 실행 권한 상실이나 요청 identity 불일치는 head 경쟁으로 재시도하지 않는다. 이미 예약된 같은 호출의 재개 검사에서는 현재 실행 권한을 먼저 검증한 뒤, 원래 예약의 옛 epoch/token과 현재 실행자의 token을 동일성 조건으로 혼동하지 않는다. 원래 reservation binding은 수정하지 않으며 invocation·dispatch·route·active 상태는 계속 대조한다.
 
 Flow의 claim/epoch/lease/slot은 실행 권한의 정본이다. Studio cursor는 그 권한을

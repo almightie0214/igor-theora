@@ -169,18 +169,47 @@ func assertInvestigationProduct(t *testing.T, f *sessionFixture, calls map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", state.Units[item.Source.WorkUnit].LatestRun)
+	continuation := investigationContinuationRun(t, state, item.Source)
+	after, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", continuation)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.Admission.Lane != after.Admission.Lane || before.Admission.CrewDigest != after.Admission.CrewDigest || before.Admission.Execution.Workspace != after.Admission.Execution.Workspace || after.Admission.Budget.PreviousRun != before.ID {
-		t.Fatal("source lineage lost")
-	}
+	assertInvestigationContinuity(t, before, after)
 	assertInvestigationFiles(t, f, after.Admission.Execution.Workspace)
 	assertInvestigationModelCounts(t, calls)
 	if state.Tasks[item.Source.Task] != flow.TaskSucceeded {
 		t.Fatal("original work not succeeded")
 	}
+}
+
+func assertInvestigationContinuity(t *testing.T, before, after studio.RunManifest) {
+	t.Helper()
+	if before.Admission.Lane != after.Admission.Lane || before.Admission.CrewDigest != after.Admission.CrewDigest || before.Admission.Execution.Workspace != after.Admission.Execution.Workspace || after.Admission.Budget.PreviousRun != before.ID {
+		t.Fatal("source lineage lost")
+	}
+	if before.Admission.Session != after.Admission.Session || after.Admission.SessionSource == nil || after.Admission.SessionSource.Run != before.ID {
+		t.Fatal("source Session continuity lost")
+	}
+}
+
+func investigationContinuationRun(t *testing.T, state flow.RuntimeQuery, source flow.InvestigationSource) string {
+	t.Helper()
+	for _, task := range state.Snapshot.Bundle.Tasks {
+		if task.ID != source.Task {
+			continue
+		}
+		for _, unit := range task.Workflow.Units {
+			continuation := unit.InvestigationContinuation
+			if continuation != nil && unit.SourceWork == source.WorkUnit && continuation.SourceRun == source.Run {
+				if continuation.SourceResultDigest != source.ResultDigest || state.Units[unit.ID].LatestRun == "" {
+					t.Fatal("continuation source result or execution missing")
+				}
+				return state.Units[unit.ID].LatestRun
+			}
+		}
+	}
+	t.Fatal("registered source continuation missing")
+	return ""
 }
 
 func awaitInvestigationReceipt(t *testing.T, f *sessionFixture, fault string) investigationTakeover {

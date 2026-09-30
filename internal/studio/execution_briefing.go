@@ -111,16 +111,9 @@ func executionLoopObservation(ctx context.Context, tx *sql.Tx, run AgentRunID) (
 	if err != nil {
 		return nil, err
 	}
-	if checkpoint != "" {
-		if len(digest) != sha256.Size {
-			return nil, ErrConflict
-		}
-		if err := validateLoopCheckpoint(ctx, tx, run, checkpoint, digest); err != nil {
-			return nil, err
-		}
-		copyDigest := [32]byte{}
-		copy(copyDigest[:], digest)
-		out.Checkpoint = &ExecutionEvidenceReference{Owner: "studio", Kind: "progress_checkpoint", Reference: "studio-run:" + string(run) + "/checkpoints", Digest: copyDigest, Available: true}
+	out.Checkpoint, err = executionCheckpointObservation(ctx, tx, run, checkpoint, digest)
+	if err != nil {
+		return nil, err
 	}
 	if out.State == "waiting" {
 		var reasons []string
@@ -130,6 +123,43 @@ func executionLoopObservation(ctx context.Context, tx *sql.Tx, run AgentRunID) (
 		out.Wait = executionWaitObservation(run, out.Phase, out.Cursor, reasons)
 	}
 	return &out, nil
+}
+
+func executionCheckpointObservation(ctx context.Context, tx *sql.Tx, run AgentRunID, checkpoint string, digest []byte) (*ExecutionEvidenceReference, error) {
+	if checkpoint != "" && len(digest) != sha256.Size {
+		return nil, ErrConflict
+	}
+	if err := validateLoopCheckpoint(ctx, tx, run, checkpoint, digest); err != nil {
+		return nil, err
+	}
+	if checkpoint == "" {
+		return retainedCheckpointObservation(ctx, tx, run)
+	}
+	copyDigest := [32]byte{}
+	copy(copyDigest[:], digest)
+	return &ExecutionEvidenceReference{Owner: "studio", Kind: "progress_checkpoint", Reference: "studio-run:" + string(run) + "/checkpoints", Digest: copyDigest, Available: true}, nil
+}
+
+func retainedCheckpointObservation(ctx context.Context, tx *sql.Tx, run AgentRunID) (*ExecutionEvidenceReference, error) {
+	var step int64
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT step,checkpoint FROM studio_progress WHERE run_id=? ORDER BY step DESC LIMIT 1`, run).Scan(&step, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var checkpoint ProgressCheckpoint
+	if step <= 0 || json.Unmarshal(raw, &checkpoint) != nil || checkpoint.Step != uint64(step) {
+		return nil, ErrConflict
+	}
+	prefix := string(run) + "-inv-"
+	ordinal, err := strconv.ParseUint(strings.TrimPrefix(checkpoint.Invocation, prefix), 10, 64)
+	if err != nil || ordinal == 0 || checkpoint.Invocation != prefix+strconv.FormatUint(ordinal, 10) {
+		return nil, ErrConflict
+	}
+	return &ExecutionEvidenceReference{Owner: "studio", Kind: "progress_checkpoint", Reference: "studio-run:" + string(run) + "/checkpoints", State: "retained", Digest: sha256.Sum256(raw), Available: true}, nil
 }
 
 func executionWaitObservation(run AgentRunID, phase string, cursor int64, reasons []string) *ExecutionWaitObservation {

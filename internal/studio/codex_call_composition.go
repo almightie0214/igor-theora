@@ -160,7 +160,7 @@ func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *Inv
 
 var errCallContextHeadChanged = errors.New("call context head changed during preparation")
 
-// History replay starts at the first view; a new call extends the current head.
+// Recovery restores completed progress; a new call extends the current head.
 // Only a head race retries. Losing the fixed claim/cursor ends this executor.
 func (p *codexCallComposer) bindLatestCallContext(ctx context.Context, selected SelectionReceipt, request InvocationRequest) (ContextView, error) {
 	for {

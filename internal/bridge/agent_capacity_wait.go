@@ -11,6 +11,9 @@ import (
 // Bridge keeps the existing Flow claim lease while Studio is nonterminal.
 // Availability wakes rerun owner validation, never manufacture a settlement.
 func (a *agentRuntime) executeCodex(ctx context.Context, q flow.ExecutionRequest, c studio.LoopCommand) (studio.LoopResult, error) {
+	if err := a.bindInvestigationBriefing(ctx, q, &c); err != nil {
+		return studio.LoopResult{}, err
+	}
 	c.AllocationPort = &studio.TokenAllocationPort{
 		Read: func(ctx context.Context, account string, p budgetplan.Policy) (budgetplan.Allocation, error) {
 			return a.root.flow.TokenAllocation(ctx, q, account, p)
