@@ -252,7 +252,7 @@ func TestWorkspaceOperationAdmissionBelongsToOriginalRun(t *testing.T) {
 	if err != nil || before.AdmissionPresent || before.Receipt == nil {
 		t.Fatal("absent admission", before, err)
 	}
-	if _, err = s.Admit(ctx, admission); err != nil {
+	if _, err = admitSessionFixture(s, ctx, admission); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.ObserveWorkspaceOperation(ctx, command)

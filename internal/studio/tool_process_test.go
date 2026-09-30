@@ -21,7 +21,7 @@ func TestToolSourceReopensFileAndProcessEvidence(t *testing.T) {
 	crew["Tools"] = []string{"source.read"}
 	rawCrew, _ := json.Marshal(crew)
 	c.Crew, _ = CaptureCrewMaterial(rawCrew, sha256.Sum256(rawCrew))
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestToolSourceReopensFileAndProcessEvidence(t *testing.T) {
 func TestCrossRunToolSourceFailsClosedWithoutContextBinding(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "cross-run-source.sqlite"))
 	c := manifestFixture(t, s)
-	origin, err := s.Admit(t.Context(), c)
+	origin, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func newCrossRunToolSourceFixture(t *testing.T) crossRunToolSourceFixture {
 	crew["Tools"] = []string{"source.read"}
 	rawCrew, _ := json.Marshal(crew)
 	command.Crew, _ = CaptureCrewMaterial(rawCrew, sha256.Sum256(rawCrew))
-	origin, err := s.Admit(t.Context(), command)
+	origin, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}

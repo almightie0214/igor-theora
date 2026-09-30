@@ -12,7 +12,7 @@ import (
 func TestWorkExecutionOriginAndCurrentClaimStaySeparate(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "origin.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestWorkExecutionOriginAndCurrentClaimStaySeparate(t *testing.T) {
 func TestWorkExecutionRejectsPriorOriginAndStoreWithoutConversion(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "current.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestWorkExecutionAccountingSourceRetainsOriginalAccount(t *testing.T) {
 	q.Material.WorkUnit = json.RawMessage(`{"ID":"new-work"}`)
 	q.ContextSourceRun, q.WorkspaceSourceRun = "", ""
 	q.AccountingSourceRun = source.Admission.Origin.WorkExecution.RunID
-	next, err := s.Admit(t.Context(), command)
+	next, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal("accounting admission", err)
 	}
@@ -122,7 +122,7 @@ func TestWorkExecutionAccountingSourceRetainsOriginalAccount(t *testing.T) {
 	if next.Admission.Session == source.Admission.Session || next.Admission.SessionSource != nil || next.Admission.Accounting == nil || result.Budget.Identity != loop.Budget.Identity || result.Budget.InputTokens != 37 {
 		t.Fatal("fresh context reset or replaced original accounting", next.Admission, result.Budget)
 	}
-	if _, err := s.Admit(t.Context(), command); err != nil {
+	if _, err := admitSessionFixture(s, t.Context(), command); err != nil {
 		t.Fatal("accounting replay changed receipt", err)
 	}
 	assertWorkflowTokens(t, s, q.WorkflowRun, 37, 0)

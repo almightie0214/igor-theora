@@ -388,3 +388,10 @@ Task/Run current 조회는 #447의 작은 pointer 경계를 따른다. #380/#416
 
 원 운영 DB는 변경하거나 초기화하지 않는다. 새 current schema는 별도 명시적으로 선택한 저장소에 초기화하며 원 source 연결은 실제 지원 가능한 native evidence로 검증한다. 데이터·작업 저장소 격리와 국소 fixture는 허용하지만 정식 파이프라인의 수용 성공을 대신하지 않는다.
 이번 개발 작업 전체에 별도 토큰·시간 상한을 추가하지 않는다. 제품 내부 token allocation·lease·effect hold와 사용자 취소를 유지하고 Session 교체나 저장 전환으로 초기화하지 않는다. 실행하지 않은 검증은 PASS로 기록하지 않는다.
+
+## Implementation Decisions
+
+- 정산된 stop의 현재 Maestro 판단 대기 구간은 기존 Start 범위에 속한다. 즉시 runnable 업무의 부재만으로 그 범위를 종료하지 않으며 명시적 Stop·취소·교체는 유지한다.
+- 원 source 연결의 대상 ContextKey를 native 조회 전에 Flow에 기록한다. 부분 연결에서는 그 문맥의 신규·현재 효과를 보류하고 독립 sibling은 진행한다. 원 계정은 해당 AccountingContext만 승계하며 독립 리뷰 계정을 합치지 않는다.
+- SQLite의 `mode=ro`가 원 SHM을 바꾸는 WAL 시나리오를 실제로 관측했다. `immutable=1`은 WAL을 무시하므로 채택하지 않았다. 원 DB/WAL/SHM의 opaque raw snapshot을 private scratch에서 읽고 원 path·bytes/digest를 유지한다. active lifecycle row 변환·복사나 구형 실행 경로는 없다.
+- Local API는 신뢰된 host source ID·경로 연결을 사용하며 client는 path·writer 종료 증명을 제출하지 않는다. 응답은 immutable receipt digest와 연결·정산 근거로 한정하고 raw native source는 owner에 보존한다.

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 )
 
@@ -17,11 +18,11 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 		return RunManifest{}, ErrConflict
 	}
 	if err := s.prepareWaitingWorkContinuation(ctx, c, *q); err != nil {
-		return RunManifest{}, err
+		return RunManifest{}, fmt.Errorf("continuation waiting source: %w",err)
 	}
 	previous, err := s.implementationPredecessor(ctx, *q)
 	if err != nil {
-		return RunManifest{}, err
+		return RunManifest{}, fmt.Errorf("continuation workspace source: %w",err)
 	}
 	if c.Lane.Room.Project != previous.Admission.Lane.Room.Project || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
 		return RunManifest{}, ErrConflict
@@ -135,7 +136,9 @@ func (s *Store) validateContinuedCapture(ctx context.Context, q WorkExecutionReq
 			return ErrConflict
 		}
 	}
-	if w.Origin.Project != q.Project || w.Origin.Goal != q.Goal || w.Origin.Task != q.Task || w.Origin.WorkUnit != q.WorkUnit {
+	// Workspace ownership remains the original allocation across authenticated
+	// source-linked work. The predecessor/path/Crew checks above bind this use.
+	if [3]string{w.Origin.Project,w.Origin.Goal,w.Origin.Task} != [3]string{q.Project,q.Goal,q.Task} {
 		return ErrConflict
 	}
 	return nil

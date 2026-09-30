@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -199,11 +200,27 @@ func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResourc
 		}
 		held = append(held, scope)
 	}
-	return held, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	sources, err := loadPreservedSourceResources(ctx, tx)
+	return append(held, sources...), err
 }
 
 func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bundle GoalBundle, ready []WorkDecision, scopes map[WorkID]ExecutionResources, held []ExecutionResources) (WorkDecision, *ExecutionHandoff, bool, error) {
 	for _, node := range ready {
+		workflow := lineageTask(bundle, node.Task).Workflow
+		unit := lineageNode(workflow, node.WorkUnit)
+		sourceHeld, err := preservedSourceWorkHeld(ctx, tx, project, workflow.WorkflowRun, unit.ContextKey)
+		if err != nil {
+			return WorkDecision{}, nil, false, err
+		}
+		if sourceHeld {
+			continue
+		}
 		scope, ok := scopes[node.WorkUnit]
 		if scopes != nil && !ok {
 			return WorkDecision{}, nil, false, invalid(InvalidScope, "resources", "missing ready WorkUnit scope")
@@ -234,13 +251,7 @@ func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bu
 		if found {
 			candidateHeld = removeResourceHold(held, handoffScope)
 		}
-		blocked := false
-		for _, existing := range candidateHeld {
-			if resourceScopesConflict(scope, existing) {
-				blocked = true
-				break
-			}
-		}
+		blocked := slices.ContainsFunc(candidateHeld, func(existing ExecutionResources) bool { return resourceScopesConflict(scope, existing) })
 		if !blocked {
 			return node, handoff, true, nil
 		}
@@ -300,6 +311,12 @@ func (r Root) ValidateExecutionResources(ctx context.Context, q ExecutionRequest
 	}
 	if err = authenticateMaterialClaim(ctx, tx, q); err != nil {
 		return err
+	}
+	if blocked, err := preservedSourceResourceBlocked(ctx, tx, scope); err != nil || blocked {
+		if err != nil {
+			return err
+		}
+		return ErrExecutionHeld
 	}
 	return validateResourceCoverage(q.Resources, scope)
 }

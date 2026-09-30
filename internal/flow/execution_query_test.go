@@ -245,7 +245,7 @@ func TestNodeRetryObservationKeepsPerRunDelay(t *testing.T) {
 	now := time.Unix(100, 0)
 	rt := runtimeState{policy: RuntimePolicy{Now: func() time.Time { return now }}, retries: map[string]time.Time{"early": now.Add(time.Minute), "late": now.Add(3 * time.Minute)}}
 	query := RuntimeQuery{Snapshot: DecisionSnapshot{Units: map[WorkID]WorkSnapshot{"a": {State: WorkPending, RetryNotBefore: time.Nanosecond, retryRun: "early"}, "b": {State: WorkPending, RetryNotBefore: time.Nanosecond, retryRun: "late"}}}, Units: map[WorkID]WorkRuntimeEvidence{"a": {}, "b": {}}}
-	rt.observeNodeRetryAfter(&query)
+	rt.observeWorkRetryAfter(&query)
 	if query.Units["a"].RetryAfter != time.Minute || query.Units["b"].RetryAfter != 3*time.Minute {
 		t.Fatal(query.Units)
 	}

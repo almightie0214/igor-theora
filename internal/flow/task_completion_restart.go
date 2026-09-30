@@ -238,7 +238,7 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 			return ErrRuntimeUnavailable
 		}
 		q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkUnit: c.SourceWork, RunID: c.SourceRun}
-		b, g, snapshot, err := loadTaskRecoverySnapshot(ctx, tx, q)
+		b, g, err := loadTaskRecoverySnapshot(ctx, tx, q)
 		if err != nil {
 			return err
 		}
@@ -247,7 +247,7 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 		if err != nil {
 			return err
 		}
-		out, err = applyTaskCompletionRecovery(ctx, tx, c, q, b, g, snapshot, recovery, digest)
+		out, err = applyTaskCompletionRecovery(ctx, tx, c, q, b, g, recovery, digest)
 		if err != nil {
 			return err
 		}
@@ -259,7 +259,7 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 	return out, nil
 }
 
-func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, snapshot DevelopmentExpansionSnapshot, recovery WorkRecoveryBinding, digest [32]byte) (TaskCompletionRecoveryReceipt, error) {
+func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, recovery WorkRecoveryBinding, digest [32]byte) (TaskCompletionRecoveryReceipt, error) {
 	bound := loadWorkflowAttempt(ctx, tx, &q)
 	if bound != nil && !errors.Is(bound, ErrWorkflowHistory) {
 		return TaskCompletionRecoveryReceipt{}, bound
@@ -284,7 +284,7 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 	if err != nil {
 		return TaskCompletionRecoveryReceipt{}, err
 	}
-	next, plan, err := buildTaskCompletionRestart(ctx, tx, q, b, g, snapshot, digest, noSend)
+	next, plan, err := buildTaskCompletionRestart(ctx, tx, q, b, g, digest, noSend)
 	if err != nil {
 		return TaskCompletionRecoveryReceipt{}, err
 	}

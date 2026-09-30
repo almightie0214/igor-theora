@@ -18,11 +18,11 @@ func (s *Store) PreservedWorkSessionWorkspace(ctx context.Context, m RunManifest
 		return WorktreeReceipt{}, WorkPreservation{}, errors.Join(ErrConflict, err)
 	}
 	q := m.Admission.Origin.WorkExecution
-	w, p, err := RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, "snapshot-"+q.RunID)
+	w, p, err := RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID)
 	if errors.Is(err, os.ErrNotExist) {
-		_, snapshotErr := os.Lstat(filepath.Join(workflowPreservationSlot(w, q.WorkflowRun, "snapshot-"+q.RunID), "intent.json"))
+		_, snapshotErr := os.Lstat(filepath.Join(workflowPreservationSlot(w, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID), "intent.json"))
 		if errors.Is(snapshotErr, os.ErrNotExist) {
-			return RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, q.RunID)
+			return RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, q.ContextKey, q.RunID)
 		}
 	}
 	return w, p, err
@@ -31,7 +31,7 @@ func (s *Store) PreservedWorkSessionWorkspace(ctx context.Context, m RunManifest
 // RetainedWorkflowWorkspace reads the original allocation and checkpoint
 // without treating a missing source directory as absence of preserved work.
 // This read grants no mutation authority and does not replace a live checkout.
-func RetainedWorkflowWorkspace(ctx context.Context, path, workflow, command string) (WorktreeReceipt, WorkPreservation, error) {
+func RetainedWorkflowWorkspace(ctx context.Context, path, workflow, contextKey, command string) (WorktreeReceipt, WorkPreservation, error) {
 	var w WorktreeReceipt
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), "receipt.json"))
 	if err != nil || json.Unmarshal(raw, &w) != nil || w.Path != path {
@@ -40,7 +40,7 @@ func RetainedWorkflowWorkspace(ctx context.Context, path, workflow, command stri
 	if err = retainedWorkspaceRegistration(w); err != nil {
 		return w, WorkPreservation{}, err
 	}
-	preserved, err := ReadWorkflowPreservation(ctx, w, workflow, command)
+	preserved, err := ReadWorkflowPreservation(ctx, w, workflow, contextKey, command)
 	return w, preserved, err
 }
 
@@ -54,7 +54,7 @@ func WorkSessionWorkspaceRestorePending(m RunManifest) (bool, error) {
 	}
 	w := WorktreeReceipt{Path: m.Admission.Execution.Workspace}
 	for _, command := range []string{"snapshot-" + q.RunID, q.RunID} {
-		slot := filepath.Join(workflowPreservationSlot(w, q.WorkflowRun, command), "restore")
+		slot := filepath.Join(workflowPreservationSlot(w, q.WorkflowRun, q.ContextKey, command), "restore")
 		if _, err := os.Lstat(slot); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -101,18 +101,18 @@ func (s *Store) recoverableWorkSessionWorkspace(ctx context.Context, m RunManife
 // index restores staged versions independently from working/untracked content.
 // A live or replaced directory is never overwritten. The caller must have a
 // current explicit execution/recovery grant, not the original revoked lease.
-func RestoreWorkflowWorkspace(ctx context.Context, w WorktreeReceipt, workflow, command string, lease WorktreeLeasePort) error {
+func RestoreWorkflowWorkspace(ctx context.Context, w WorktreeReceipt, workflow, contextKey, command string, lease WorktreeLeasePort) error {
 	if lease.Validate == nil {
 		return ErrConflict
 	}
 	if err := lease.Validate(ctx, w.Origin, w.Path); err != nil {
 		return err
 	}
-	actual, preserved, err := RetainedWorkflowWorkspace(ctx, w.Path, workflow, command)
+	actual, preserved, err := RetainedWorkflowWorkspace(ctx, w.Path, workflow, contextKey, command)
 	if err != nil || actual != w {
 		return errors.Join(ErrConflict, err)
 	}
-	slot := filepath.Join(workflowPreservationSlot(w, workflow, command), "restore")
+	slot := filepath.Join(workflowPreservationSlot(w, workflow, contextKey, command), "restore")
 	if err = prepareWorkflowRestore(ctx, w, slot, lease); err != nil {
 		return err
 	}

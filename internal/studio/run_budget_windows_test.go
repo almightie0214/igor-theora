@@ -19,6 +19,11 @@ func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt u
 	}
 	a := m.Admission
 	a.Origin.WorkExecution.RunID = fmt.Sprintf("budget-run-%d", attempt)
+	// This fixture chooses a fresh prepared conversation while retaining the
+	// original cumulative account; it does not silently reuse a purpose key.
+	a.Origin.WorkExecution.ContextSourceRun = ""
+	a.Origin.WorkExecution.SelectedSession, a.Origin.WorkExecution.SessionPreparation, a.Origin.WorkExecution.SelectionCommand = "", "", ""
+	a.Origin.WorkExecution.SelectionRevision, a.Origin.WorkExecution.SessionHandoffDigest = 0,[32]byte{}
 	a.Origin.WorkExecution.BudgetReference = fmt.Sprintf("approval-%d", attempt)
 	a.Origin.WorkExecution.RemainingWork = "finish native review"
 	a.Budget.PreviousRun = previous
@@ -26,18 +31,19 @@ func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt u
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := s.Admit(ctx, AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
+	next, err := admitSessionFixture(s, ctx, AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("prepared budget admission",err)
 	}
 	c.Run = next.ID
 	r := c.Request
+	r.Session = next.Admission.Session
 	r.ID = fmt.Sprintf("%s-inv-1", c.Run)
 	r.Instructions = nil
 	r.Content = r.Content[len(r.Content)-1:]
 	v, err := s.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: "checkpoint", RemainingWork: "work", Request: r})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("prepared budget context",err)
 	}
 	c.Request, c.ContextView = *v.Invocation, v.ID
 	return c

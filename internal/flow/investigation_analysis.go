@@ -59,7 +59,7 @@ func (r Root) RequestInvestigation(ctx context.Context, c InvestigationRequest) 
 
 func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource, b GoalBundle, g WorkflowSpecification) error {
 	if g.Development == nil || g.Development.ConflictAnalysis == nil || TaskIntentDigest(b, lineageTask(b, n.Task)) != n.Intent {
-		return ErrInvestigation
+		return fmt.Errorf("%w: source Task intent or investigation policy changed",ErrInvestigation)
 	}
 	allowed := g.Development.ConflictAnalysis.InvestigateStops
 	if !allowed && g.Development.ConflictRepair != nil && g.Development.ConflictRepair.PrerequisiteRecovery {
@@ -70,21 +70,21 @@ func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource,
 		allowed = count == 1
 	}
 	if !allowed {
-		return ErrInvestigation
+		return fmt.Errorf("%w: source policy excludes investigation",ErrInvestigation)
 	}
 	scope, reason, err := scopeClaimAdmission(ctx, tx, n.Project)
 	if err != nil {
 		return err
 	}
 	if reason != "" || !slices.Contains(scope.Members, ScopeTaskRef{Goal: n.Goal, Task: n.Task}) {
-		return ErrInvestigation
+		return fmt.Errorf("%w: current Task scope unavailable (active=%t,epoch=%d,reason=%s)",ErrInvestigation,scope.Active,scope.Epoch,reason)
 	}
 	control, err := loadExecutionControl(ctx, tx, n.Project)
 	if err != nil {
 		return err
 	}
 	if control.Paused {
-		return ErrInvestigation
+		return fmt.Errorf("%w: Project execution is paused",ErrInvestigation)
 	}
 	return nil
 }
@@ -97,10 +97,10 @@ func registerInvestigation(ctx context.Context, tx *sql.Tx, material Investigati
 		return out, err
 	}
 	if err = investigationPolicy(ctx, tx, n, b, g); err != nil {
-		return out, err
+		return out, fmt.Errorf("investigation current intent/control: %w", err)
 	}
 	if err = investigationSourceCurrent(ctx, tx, n, g); err != nil {
-		return out, err
+		return out, fmt.Errorf("investigation current source work: %w", err)
 	}
 	id := WorkID(fmt.Sprintf("%s/investigation/%d", n.Run, material.Generation))
 	p := g.Development.ConflictAnalysis

@@ -123,10 +123,11 @@ func sessionProviderAttempt(t *testing.T, s *Store, previous RunManifest, node s
 	origin := previous.Admission.Origin
 	request := *origin.WorkExecution
 	request.RunID = node
+	request.ContextSourceRun = previous.Admission.Origin.WorkExecution.RunID
 	origin.WorkExecution = &request
 	budget := previous.Admission.Budget
 	budget.PreviousRun = previous.ID
-	next, err := s.Admit(t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
+	next, err := admitSessionFixture(s, t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
 	if err != nil {
 		t.Fatal(err)
 	}

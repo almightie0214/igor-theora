@@ -238,13 +238,20 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
+	if err = a.prepareWorkSelection(ctx, q, &request); err != nil {
+		return studio.RunManifest{}, fmt.Errorf("prepare selected Session: %w", err)
+	}
 	if b.Development == nil {
 		m, handled, err := a.continueAgentWork(ctx, q, b, request)
 		if handled || err != nil {
 			return m, err
 		}
 	}
-	return a.admitFresh(ctx, q, b, request)
+	manifest, err = a.admitFresh(ctx, q, b, request)
+	if err != nil {
+		return studio.RunManifest{}, fmt.Errorf("admit selected Session: %w", err)
+	}
+	return manifest, nil
 }
 
 // A resumed work session is authenticated above from retained owner evidence.
@@ -259,14 +266,14 @@ func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, 
 	var err error
 	b, err = a.prepareWorkCrew(ctx, q, b)
 	if err != nil {
-		return studio.RunManifest{}, err
+		return studio.RunManifest{}, fmt.Errorf("selected Session Crew: %w",err)
 	}
 	if err := a.bindTokenBudget(ctx, q, &b, request); err != nil {
-		return studio.RunManifest{}, err
+		return studio.RunManifest{}, fmt.Errorf("selected Session budget: %w",err)
 	}
 	snapshot, err := a.assignedCrew(ctx, q, b.Crew)
 	if err != nil {
-		return studio.RunManifest{}, err
+		return studio.RunManifest{}, fmt.Errorf("selected Session assignment: %w",err)
 	}
 	material := snapshot.Material()
 	raw, err := json.Marshal(material)

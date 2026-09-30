@@ -27,19 +27,19 @@ func TestAutomaticAdmissionCapturesDefaultBeforeAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Crew = captured
-	first, err := s.Admit(context.Background(), c)
+	first, err := admitSessionFixture(s, context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.PublishRotation(context.Background(), PolicyCaller{"operator", true}, RotationCommand{Command: "global", Provider: "openai", Mode: RotationSequential}); err != nil {
 		t.Fatal(err)
 	}
-	replay, err := s.Admit(context.Background(), c)
+	replay, err := admitSessionFixture(s, context.Background(), c)
 	if err != nil || !reflect.DeepEqual(first, replay) {
 		t.Fatal("re-resolved admission", err)
 	}
 	c.Origin.WorkExecution.RunID += "-new"
-	_, err = s.Admit(context.Background(), c)
+	_, err = admitSessionFixture(s, context.Background(), c)
 	if err != nil {
 		t.Fatal("new policy not captured", err)
 	}
@@ -47,7 +47,7 @@ func TestAutomaticAdmissionCapturesDefaultBeforeAccounts(t *testing.T) {
 func TestEvidenceKindExtensionDoesNotChangeDDL(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "evidence.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(context.Background(), c)
+	m, err := admitSessionFixture(s, context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

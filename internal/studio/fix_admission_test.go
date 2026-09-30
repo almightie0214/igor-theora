@@ -35,7 +35,7 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "fix.sqlite"))
 	c := manifestFixture(t, s)
 	c.Crew = fixTestCrew(t, c.Crew, "implementer")
-	old, err := s.Admit(ctx, c)
+	old, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +74,7 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 		q.Material.Inputs[name] = InputMaterial{Binding: bindings[name], Digest: sha256.Sum256(payload), Payload: payload}
 	}
 	q.Inputs, _ = json.Marshal(bindings)
+	bindFixtureSessionPreparation(&q, *old.Admission.SessionPreparation)
 	return s, FixCommand{Request: q, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, PreviousLane: c.Lane}, old, result
 }
 

@@ -45,6 +45,14 @@ func reviewerFixtureSource(t *testing.T, source string) (*Store, ReviewerCommand
 	admission.Origin.WorkExecution.Checkpoint = []byte("resolver-private")
 	admission.Origin.WorkExecution.Material.TaskObjective = "implementer-rationale"
 	admission.Origin.WorkExecution.Material.WorkUnit = json.RawMessage(`{"ID":"n","private":"implementer-private"}`)
+	q := admission.Origin.WorkExecution
+	q.ContextKey = q.SessionPurpose
+	facts, _ := json.Marshal(q.Material)
+	prepared, err := s.PrepareWorkSession(t.Context(), PrepareWorkSessionCommand{Project: q.Project, CommandID: "prepare-review-fixture", WorkflowRun: q.WorkflowRun, Purpose: q.SessionPurpose, ContextKey: q.ContextKey, Handoff: WorkSessionHandoff{Goal: q.Goal, Task: q.Task, Facts: facts}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindFixtureSessionPreparation(q, prepared)
 	return s, ReviewerCommand{Request: *admission.Origin.WorkExecution, Crew: admission.Crew, Budget: admission.Budget,
 		Repository: gate.Workspace.GitRepository, Candidate: gate.Candidate, Gate: ref,
 		Specification: "review task", Acceptance: "preserve source", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)}

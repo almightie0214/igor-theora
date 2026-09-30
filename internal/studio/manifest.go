@@ -82,6 +82,9 @@ type AdmissionCommand struct {
 	current     func(context.Context, *sql.Tx) error
 }
 type AdmissionSnapshot struct {
+	PreservedSource *PreservedSourceAdmission `json:",omitempty"`
+	SessionPreparation    *WorkSessionPreparation `json:",omitempty"`
+	SessionSelection      SessionSelectionBinding
 	Accounting            *WorkAccountingAdmission `json:",omitempty"`
 	Session               string
 	SessionSource         *SessionHead           `json:",omitempty"`
@@ -97,6 +100,10 @@ type AdmissionSnapshot struct {
 	Approval              *ProcessApproval
 	ContextView           string
 	Budget                BudgetSnapshot
+}
+type SessionSelectionBinding struct {
+	Command  string
+	Revision uint64
 }
 type RunManifest struct {
 	ID        AgentRunID
@@ -173,11 +180,12 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 			return e
 		}
 		if e = prepareAdmissionAccounting(ctx, tx, &a); e != nil {
-			return e
+			return fmt.Errorf("admission accounting: %w",e)
 		}
 		if e = prepareAdmissionSession(ctx, tx, &a); e != nil {
-			return e
+			return fmt.Errorf("admission Session: %w",e)
 		}
+		if e = prepareAdmissionPreservedSource(ctx,tx,&a); e != nil { return e }
 		replayed, e := replayAdmission(ctx, tx, a, &out)
 		if e != nil || replayed {
 			return e

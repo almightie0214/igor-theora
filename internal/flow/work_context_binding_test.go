@@ -1,12 +1,14 @@
 package flow
 
 import (
+	"crypto/sha256"
 	"reflect"
 	"testing"
 )
 
 func TestBindWorkContextPinsAdmittedSessionWithoutNewSelection(t *testing.T) {
 	r, q := settlementFixture(t)
+	selectInitialContextFixture(t, r, q)
 	command := BindWorkContextCommand{Project: q.Project, CommandID: "bind-context", Request: q, Session: "admitted-session", WorkspaceSourceRun: q.RunID, AccountingSourceRun: q.RunID}
 	bound, err := r.BindWorkContext(t.Context(), command)
 	if err != nil || bound.WorkflowRun != q.WorkflowRun || bound.ContextKey != q.ContextKey || bound.Execution != q.RunID || bound.Session != command.Session {
@@ -34,6 +36,13 @@ func TestBindWorkContextPinsAdmittedSessionWithoutNewSelection(t *testing.T) {
 	}
 	if contextBindingFixtureSnapshot(t, r, q) != before {
 		t.Fatal("result acceptance changed selected perspective")
+	}
+}
+
+func selectInitialContextFixture(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	if _, err := r.SelectWorkContext(t.Context(), SelectWorkContextCommand{Project: q.Project, CommandID: "select-initial-context", Request: q, Session: "admitted-session", Preparation: "preparation", HandoffDigest: sha256.Sum256([]byte("sealed-handoff"))}); err != nil {
+		t.Fatal(err)
 	}
 }
 

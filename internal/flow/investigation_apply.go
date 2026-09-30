@@ -94,6 +94,7 @@ func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationComm
 	var err error
 	switch {
 	case p.Conflict != nil:
+		if p.FreshPerspective { return out,ErrInvestigation }
 		err = applyInvestigationConflictPlan(ctx, tx, c, item, action, p)
 	case c.Conflict != nil:
 		return out, ErrInvestigation
@@ -171,13 +172,14 @@ func applyInvestigationConflictPlan(ctx context.Context, tx *sql.Tx, c Investiga
 }
 
 func validateNonContinuingInvestigationPlan(p InvestigationPlan) error {
-	if p.Prerequisite != nil {
+	if p.Prerequisite != nil || p.FreshPerspective {
 		return ErrInvestigation
 	}
 	return nil
 }
 
 func applyContinuingInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
+	if p.FreshPerspective && p.Prerequisite != nil { return ErrInvestigation }
 	prerequisite, err := hasPrerequisiteSource(ctx, tx, c.Project, c.Source)
 	if err != nil {
 		return err
@@ -305,7 +307,7 @@ func buildInvestigationContinuation(b GoalBundle, n InvestigationSource, c Inves
 		root, _ := registerMaterialSuccessors(g, n.WorkUnit, c.CommandID)
 		for j := range g.Units {
 			if g.Units[j].ID == root {
-				g.Units[j].InvestigationContinuation = &InvestigationContinuation{SourceRun: c.Source, Command: c.CommandID, Artifact: c.Artifact, Digest: c.Digest, Guidance: p.Guidance}
+				g.Units[j].InvestigationContinuation = &InvestigationContinuation{SourceRun: c.Source, Command: c.CommandID, Artifact: c.Artifact, Digest: c.Digest, Guidance: p.Guidance, FreshPerspective: p.FreshPerspective, SourceResultDigest: n.ResultDigest}
 			}
 		}
 	}

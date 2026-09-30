@@ -13,8 +13,12 @@ import (
 // fields explicitly and preserves fixed graph/input/policy JSON bytes without
 // either lifecycle owner importing the other.
 type WorkExecutionRequest struct {
+	PreservedSource                                           *PreservedSourceBinding `json:",omitempty"`
 	WorkflowRun, WorkUnit, SessionPurpose, ContextKey         string
 	ContextSourceRun, WorkspaceSourceRun, AccountingSourceRun string
+	SelectedSession, SelectionCommand, SessionPreparation     string
+	SelectionRevision                                         uint64
+	SessionHandoffDigest                                      [32]byte
 	FreshRecovery                                             *WorkRecoveryBinding `json:",omitempty"`
 	Material                                                  *TaskMaterial        `json:",omitempty"`
 	InputProjection                                           json.RawMessage      `json:",omitempty"`
@@ -51,6 +55,9 @@ func CaptureWorkExecutionRequest(request WorkExecutionRequest) (WorkExecutionReq
 	request.Policy = bytes.Clone(request.Policy)
 	request.ReplacedRuns = slices.Clone(request.ReplacedRuns)
 	request.Checkpoint = bytes.Clone(request.Checkpoint)
+	if request.PreservedSource != nil {
+		request.PreservedSource = new(*request.PreservedSource)
+	}
 	if request.FreshRecovery != nil {
 		binding := *request.FreshRecovery
 		binding.Sources = slices.Clone(binding.Sources)
@@ -64,6 +71,9 @@ func CaptureWorkExecutionRequest(request WorkExecutionRequest) (WorkExecutionReq
 }
 
 func validateCapturedWorkExecutionRequest(request *WorkExecutionRequest) error {
+	if request.PreservedSource != nil && !validCapturedPreservedSource(request.PreservedSource) {
+		return ErrConflict
+	}
 	if request.FreshRecovery != nil && validateFreshRecoveryRequest(request) != nil {
 		return ErrConflict
 	}
@@ -82,13 +92,17 @@ func validateCapturedWorkExecutionRequest(request *WorkExecutionRequest) error {
 	return validateTaskMaterial(request)
 }
 
+func validCapturedPreservedSource(p *PreservedSourceBinding) bool {
+	return validKey(p.Source) && validKey(p.SourceWorkflow) && validKey(p.AccountingIdentity) && (p.WorkspaceExecution == "" || validKey(p.WorkspaceExecution)) && (p.AccountingContext == "" || validKey(p.AccountingContext)) && p.SealDigest != ([32]byte{}) && p.AccountingDigest != ([32]byte{}) && p.ConnectionDigest != ([32]byte{})
+}
+
 func validCapturedWorkExecutionIdentities(request *WorkExecutionRequest) bool {
 	for _, identity := range []string{request.Project, request.Goal, request.Task, request.WorkflowRun, request.WorkUnit, request.ExecutorKey} {
 		if !validKey(identity) {
 			return false
 		}
 	}
-	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass, request.ContextKey, request.ContextSourceRun, request.WorkspaceSourceRun, request.AccountingSourceRun)
+	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass, request.ContextKey, request.ContextSourceRun, request.WorkspaceSourceRun, request.AccountingSourceRun, request.SelectedSession, request.SelectionCommand, request.SessionPreparation)
 	for _, identity := range optional {
 		if identity != "" && !validKey(identity) {
 			return false

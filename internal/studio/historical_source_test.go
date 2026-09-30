@@ -232,7 +232,7 @@ func admitSourceTools(t *testing.T, s *Store, project string, tools []string) Ru
 		t.Fatal(err)
 	}
 	c.Execution.Workspace = t.TempDir()
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

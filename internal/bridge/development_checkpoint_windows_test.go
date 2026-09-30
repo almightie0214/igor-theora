@@ -37,7 +37,7 @@ func reconcilePreservedSubmission(t *testing.T, rt *bridgeRuntime, q flow.Execut
 
 func assertDevelopmentPreservedCompletion(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, workspace studio.WorktreeReceipt) {
 	t.Helper()
-	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, q.RunID)
+	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, q.ContextKey, q.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestDevelopmentStoppedWorkPreservesWithoutCompletion(t *testing.T) {
 		t.Fatal("expected canceled execution", err)
 	}
 	workspace := readDevelopmentWorkspace(t, b.Development.WorktreeRoot)
-	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, "snapshot-"+q.RunID)
+	preserved, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID)
 	if err != nil || preserved.Commit == workspace.BaseCommit {
 		t.Fatal("dirty stop snapshot missing", preserved, err)
 	}

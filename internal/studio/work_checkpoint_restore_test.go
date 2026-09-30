@@ -17,7 +17,7 @@ func TestWorkflowRestoreResumesInterruptedPreparation(t *testing.T) {
 			}
 			before := worktreeGit(t, w.GitRepository, "for-each-ref", "refs/theora/checkpoints/")
 			for range 2 {
-				if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); err != nil {
+				if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -34,7 +34,7 @@ func TestWorkflowRestoreResumesInterruptedPreparation(t *testing.T) {
 				t.Fatal("completed restore remains pending", pending, err)
 			}
 			after := worktreeGit(t, w.GitRepository, "for-each-ref", "refs/theora/checkpoints/")
-			replay, err := ReadWorkflowPreservation(t.Context(), w, "workflow", "unit-one")
+			replay, err := ReadWorkflowPreservation(t.Context(), w, "workflow", "context", "unit-one")
 			if err != nil || replay != preservation || before != after {
 				t.Fatal("restore changed preservation checkpoint", replay, preservation, err)
 			}
@@ -53,7 +53,7 @@ func TestWorkflowRestoreInterruptedPreparationRejectsNewFiles(t *testing.T) {
 			if err := os.WriteFile(path, []byte("user data"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); !errors.Is(err, ErrConflict) {
+			if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); !errors.Is(err, ErrConflict) {
 				t.Fatal("new file was adopted by interrupted restore", err)
 			}
 			raw, err := os.ReadFile(path)
@@ -67,7 +67,7 @@ func TestWorkflowRestoreInterruptedPreparationRejectsNewFiles(t *testing.T) {
 func TestWorkflowRestoreInterruptedIndexRejectsNewStaging(t *testing.T) {
 	w, lease, _ := interruptedWorkflowRestore(t, "restore-work")
 	worktreeGit(t, w.Path, "add", "source.txt")
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); !errors.Is(err, ErrConflict) {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); !errors.Is(err, ErrConflict) {
 		t.Fatal("new staging was overwritten", err)
 	}
 	if got := worktreeGit(t, w.Path, "show", ":source.txt"); got != "unstaged" {
@@ -81,7 +81,7 @@ func TestWorkflowRestoreRejectsReplacedGitFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("user-owned git registration\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); !errors.Is(err, ErrConflict) {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); !errors.Is(err, ErrConflict) {
 		t.Fatal("replacement registration adopted", err)
 	}
 	if raw, err := os.ReadFile(path); err != nil || string(raw) != "user-owned git registration\n" {
@@ -98,7 +98,7 @@ func TestWorkflowRestoreRejectsSymlinkDirectory(t *testing.T) {
 	if err := os.Symlink(foreign, w.Path); err != nil {
 		t.Skip("directory symlink unavailable", err)
 	}
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); !errors.Is(err, ErrConflict) {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); !errors.Is(err, ErrConflict) {
 		t.Fatal("symlink adopted", err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(foreign, "user.txt")); err != nil || string(raw) != "foreign data" {
@@ -115,7 +115,7 @@ func interruptedWorkflowRestore(t *testing.T, phase string) (WorktreeReceipt, Wo
 	if err := os.RemoveAll(w.Path); err != nil {
 		t.Fatal(err)
 	}
-	slot := filepath.Join(workflowPreservationSlot(w, "workflow", "unit-one"), "restore")
+	slot := filepath.Join(workflowPreservationSlot(w, "workflow", "context", "unit-one"), "restore")
 	if err := os.Mkdir(slot, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func interruptedWorkflowRestore(t *testing.T, phase string) (WorktreeReceipt, Wo
 
 func restoreSourceManifest(w WorktreeReceipt) RunManifest {
 	return RunManifest{Admission: AdmissionSnapshot{
-		Origin:    ExecutionOrigin{WorkExecution: &WorkExecutionRequest{RunID: "unit-one", WorkflowRun: "workflow"}},
+		Origin:    ExecutionOrigin{WorkExecution: &WorkExecutionRequest{RunID: "unit-one", WorkflowRun: "workflow",ContextKey:"context"}},
 		Execution: ExecutionScope{Workspace: w.Path},
 	}}
 }

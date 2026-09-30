@@ -15,6 +15,27 @@ type WorkAccountingAdmission struct {
 	PreviousRun     AgentRunID
 }
 
+func prepareAdmissionPreservedSource(ctx context.Context, tx *sql.Tx, a *AdmissionSnapshot) error {
+	q := a.Origin.WorkExecution
+	if q.PreservedSource == nil {
+		return nil
+	}
+	saved, err := replacementManifest(ctx, tx, q.Project, q.RunID)
+	if err == nil {
+		p := saved.Admission.Origin.WorkExecution.PreservedSource
+		if p == nil || *p != *q.PreservedSource || saved.Admission.PreservedSource == nil {
+			return ErrConflict
+		}
+		a.PreservedSource = new(*saved.Admission.PreservedSource)
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	a.PreservedSource, err = preservedSourceAdmission(ctx, tx, q.Project, q.WorkflowRun, q.ContextKey,q.PreservedSource)
+	return err
+}
+
 func prepareAdmissionAccounting(ctx context.Context, tx *sql.Tx, a *AdmissionSnapshot) error {
 	q := a.Origin.WorkExecution
 	if q.AccountingSourceRun == "" {
@@ -109,6 +130,9 @@ func accountingPredecessorBound(a AdmissionSnapshot, prior RunManifest, identity
 	q, p := a.Origin.WorkExecution, prior.Admission.Origin.WorkExecution
 	if a.Fix != nil && a.Fix.BudgetIdentity == identity {
 		return prior.ID == a.Fix.PreviousRun || p.RunID == q.ContinuationRun || slices.Contains(q.ReplacedRuns, p.RunID)
+	}
+	if q.SelectedSession == prior.Admission.Session && q.ContextKey == p.ContextKey && q.ContextSourceRun == p.RunID && q.WorkspaceSourceRun == p.RunID {
+		return true
 	}
 	return a.Recovery != nil && a.Recovery.BudgetIdentity == identity && a.Recovery.PreviousRun == prior.ID && q.FreshRecovery != nil && recoverySourceContains(*q.FreshRecovery, p.WorkUnit, p.RunID)
 }

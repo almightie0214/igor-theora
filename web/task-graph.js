@@ -116,9 +116,9 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     if (!progress || !goal) return;
     if (!runtime) {
       const { owner, freshness } = queryControl({ kind: 'task', goal: goal.Bundle.ID, task: row.dataset.task });
-      if (freshness === 'current' && owner?.Current?.Node) {
-        runtime = { Snapshot: { Bundle: goal.Bundle }, Frontier: { Nodes: {
-          [owner.Current.Node]: { Task: row.dataset.task, State: owner.Current.State },
+      if (freshness === 'current' && owner?.Current?.WorkUnit) {
+        runtime = { Snapshot: { Bundle: goal.Bundle }, Frontier: { Units: {
+          [owner.Current.WorkUnit]: { Task: row.dataset.task, State: owner.Current.State },
         } } };
       }
     }

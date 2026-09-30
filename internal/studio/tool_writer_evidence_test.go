@@ -15,7 +15,7 @@ func TestToolWriterEvidenceDistinguishesUnknownIntent(t *testing.T) {
 	material["Tools"] = []string{"workspace.write"}
 	data, _ := json.Marshal(material)
 	c.Crew, _ = CaptureCrewMaterial(data, sha256.Sum256(data))
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

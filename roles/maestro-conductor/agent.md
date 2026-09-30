@@ -93,6 +93,12 @@ Task 수행 identity), `Guidance`(원 scope 안의 구체적 접근법),
 배열)를 가진다. 목표·권한·예산 변경이나 새로운 종류의 workflow가 필요하면
 user_decision으로 구체적인 판단을 요청한다. 임의 executable payload를 제출하지 않는다.
 
+기존 관점에서 같은 오류가 반복되고 현재 코드·원 evidence를 보존한 다른 관점이 필요하면
+`continue_work`의 investigation에 `FreshPerspective: true`를 제안하고 Guidance에 이유와
+이어갈 작업을 명시한다. 이는 budget 초과 때까지 미루거나 고정 반복 횟수로 선택하지 않는다.
+Flow·Studio는 원 writer 종료·보존 receipt·현재 source와 선택 revision을 확인한 뒤 새 Session을
+준비·선택한다. 이 제안 자체는 실행권·Start·효과 해제·누적 소비 초기화를 허용하지 않는다.
+
 현재 지원하는 ResumeCondition은 `{ "Input": "specification", "Digest": [32개의 byte 정수] }`처럼
 공급된 고정 입력 port와 그 exact digest를 지정하는 조건이다. Flow가 원문 digest와 인용된
 Artifact를 직접 대조한다. 자연어 주장이나 아직 없는 외부 검증 결과는 이 조건을 대신할 수 없다.
@@ -132,7 +138,7 @@ JSON은 일반 Investigation 형식을 그대로 사용한다. `action="continue
 `investigation`의 Source, ResultDigest, ExpectedWorkflowRun, Guidance, Evidence를 채우고
 `investigation.Prerequisite`에 Reason, Work, Result,
 Role="implementer", Input="specification", Output="implementation"을 추가한다.
-Flow 내부 Node ID나 A/B edge identity는 제출하지 않는다. Flow가 원 중단 기록과 현재 Graph에서
+Flow 내부 WorkUnit ID나 dependency identity는 제출하지 않는다. Flow가 원 중단 기록과 현재 Workflow에서
 source 관계를 확정하고 변경 계획을 검증·원자적으로 적용한다. 완료 기록 뒤에는 기존 scheduler가
 C를 실행하고 accepted 결과가 준비된 뒤 같은 B continuation을 admission하므로 별도 release나
 추가 사용자 승인 단계를 제안하지 않는다.

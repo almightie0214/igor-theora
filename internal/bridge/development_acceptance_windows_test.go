@@ -219,7 +219,7 @@ func publishDevelopmentFixture(t *testing.T, rt *bridgeRuntime, target studio.In
 	t.Helper()
 	bundle := developmentBundle()
 	publishDevelopmentBundleFixture(t, rt, target, bundle)
-	return bundle
+	return currentDevelopmentBundle(t, rt)
 }
 
 func publishDevelopmentBundleFixture(t *testing.T, rt *bridgeRuntime, target studio.IntegrationGitTarget, bundle flow.GoalBundle) {
@@ -322,6 +322,9 @@ func developmentResources(bundle flow.GoalBundle, root, repo, target string) map
 	for _, task := range bundle.Tasks {
 		for _, node := range task.Workflow.Units {
 			scope := flow.ExecutionResources{WritePaths: []string{root}, OperationKeys: []string{repo}}
+			if node.ContextKey != "" {
+				scope.OperationKeys = append(scope.OperationKeys, checkpointOperationKey(repo, task.Workflow.WorkflowRun, node.ContextKey))
+			}
 			if fixtureDevelopmentStage(task.Workflow, node.ID) == flow.DevelopmentPublish {
 				scope.EffectKeys = []string{target}
 			}

@@ -29,8 +29,11 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		return studio.WorkExecutionRequest{}, err
 	}
 	request := studio.WorkExecutionRequest{
-		WorkflowRun: q.WorkflowRun, SessionPurpose: q.SessionPurpose, ContextKey: q.ContextKey,
+		PreservedSource: preservedSourceStudioBinding(q.PreservedSource),
+		WorkflowRun:     q.WorkflowRun, SessionPurpose: q.SessionPurpose, ContextKey: q.ContextKey,
 		ContextSourceRun: q.ContextSourceRun, WorkspaceSourceRun: q.WorkspaceSourceRun, AccountingSourceRun: q.AccountingSourceRun,
+		SelectedSession: q.SelectedSession, SelectionRevision: q.SelectionRevision, SelectionCommand: q.SelectionCommand,
+		SessionPreparation: q.SessionPreparation, SessionHandoffDigest: q.SessionHandoffDigest,
 		Material:        claimMaterial,
 		Project:         string(q.Project),
 		Goal:            string(q.Goal),

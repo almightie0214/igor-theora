@@ -3,11 +3,10 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"encoding/json"
 )
 
-// BindWorkContext is trusted composition after Studio authenticates an original
-// admission. It records ordinary context reuse, never a new perspective choice.
+// BindWorkContext advances only the source of an already selected admission.
 type BindWorkContextCommand struct {
 	Project             ProjectKey
 	CommandID           string
@@ -63,24 +62,22 @@ func (r Root) BindWorkContext(ctx context.Context, c BindWorkContextCommand) (ou
 func bindCurrentWorkContext(ctx context.Context, tx *sql.Tx, c BindWorkContextCommand) (WorkContextBinding, error) {
 	q := c.Request
 	out := WorkContextBinding{WorkflowRun: q.WorkflowRun, ContextKey: q.ContextKey, Execution: q.RunID, Session: c.Session, WorkspaceSourceRun: c.WorkspaceSourceRun, AccountingSourceRun: c.AccountingSourceRun}
-	var prior, session string
-	err := tx.QueryRowContext(ctx, `SELECT execution_id,session_id FROM flow_workflow_session_sources WHERE project=? AND workflow_id=? AND context_key=?`, c.Project, q.WorkflowRun, q.ContextKey).Scan(&prior, &session)
-	if errors.Is(err, sql.ErrNoRows) {
-		if q.ContextSourceRun != "" {
-			return out, ErrStaleRun
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO flow_workflow_session_sources VALUES(?,?,?,?,?,1,?,?)`, c.Project, q.WorkflowRun, q.ContextKey, q.RunID, c.Session, c.WorkspaceSourceRun, c.AccountingSourceRun)
-		return out, err
-	}
+	selected, err := readWorkContextSelection(ctx, tx, c.Project, q.WorkflowRun, q.SessionPurpose, q.ContextKey)
 	if err != nil {
 		return out, err
 	}
-	if session != c.Session || prior != q.ContextSourceRun && prior != q.RunID {
+	var boundRaw []byte
+	if err = tx.QueryRowContext(ctx, `SELECT selection FROM flow_work_context_admissions WHERE project=? AND execution_id=?`, q.Project, q.RunID).Scan(&boundRaw); err != nil {
+		return out, err
+	}
+	var bound WorkContextSelection
+	if json.Unmarshal(boundRaw, &bound) != nil || bound.Session != selected.Session || bound.Revision != selected.Revision || bound.Preparation != selected.Preparation {
 		return out, ErrStaleRun
 	}
-	if prior == q.RunID {
-		return out, nil
+	prior, session := selected.ContextSourceRun, selected.Session
+	if session != c.Session || prior != bound.ContextSourceRun && prior != q.RunID {
+		return out, ErrStaleRun
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE flow_workflow_session_sources SET execution_id=?,workspace_source=?,accounting_source=? WHERE project=? AND workflow_id=? AND context_key=? AND execution_id=? AND session_id=?`, q.RunID, c.WorkspaceSourceRun, c.AccountingSourceRun, c.Project, q.WorkflowRun, q.ContextKey, prior, c.Session)
+	_, err = tx.ExecContext(ctx, `UPDATE flow_workflow_session_sources SET execution_id=?,context_source=?,workspace_source=?,accounting_source=? WHERE project=? AND workflow_id=? AND purpose=? AND context_key=? AND context_source=? AND session_id=? AND selection_revision=?`, q.RunID,q.RunID, c.WorkspaceSourceRun, c.AccountingSourceRun, c.Project, q.WorkflowRun,q.SessionPurpose, q.ContextKey, prior, c.Session, selected.Revision)
 	return out, err
 }

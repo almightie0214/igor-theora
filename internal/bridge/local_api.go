@@ -7,9 +7,11 @@ import (
 	"errors"
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,8 @@ import (
 // principal is fixed for the session; changing it requires a new session. No
 // bearer, credential, resource path or scheduler is client-configured.
 type LocalAPIConfig struct {
+	// Clients select a source identity; original DB paths are trusted host input.
+	PreservedSources map[string]string `json:",omitempty"`
 	// TemporaryTools is the host ceiling for explicit per-work user delegations.
 	// Empty denies all temporary grants; it never changes default Agent authority.
 	TemporaryTools []crew.ToolID
@@ -65,6 +69,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	}
 	// Detach pointer-valued budgets from the host's configuration.
 	bypass, port := c.LocalAuthBypass, c.ListenPort
+	sources := maps.Clone(c.PreservedSources)
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return nil, "", err
@@ -73,6 +78,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 		return nil, "", err
 	}
 	c.LocalAuthBypass, c.ListenPort = bypass, port
+	c.PreservedSources = sources
 	rt.agents.setMaestroQuery(c.Project, c.MaestroQuery)
 	session, token, err := NewOperatorCommands(rt.agents.store, origin)
 	if err != nil {
@@ -87,6 +93,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h.executionRoutes(rt)
 	h.resourceRoutes(rt)
 	h.temporaryToolRoutes(rt)
+	h.preservedSourceRoutes(rt.root)
 	return h, token, nil
 }
 
@@ -96,6 +103,11 @@ func validateLocalAPIConfig(c LocalAPIConfig) error {
 	}
 	if c.ListenPort < 0 || c.ListenPort > 65535 {
 		return errors.New("invalid loopback port")
+	}
+	for source, path := range c.PreservedSources {
+		if !localOwnerIdentity(source) || !filepath.IsAbs(path) || strings.ContainsRune(path, '\x00') {
+			return errors.New("preserved source requires an identity and absolute original DB path")
+		}
 	}
 	return nil
 }

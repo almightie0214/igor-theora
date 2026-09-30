@@ -10,7 +10,7 @@ import (
 func TestRunLogProviderFrameCommitToSubscriberLatency(t *testing.T) {
 	_, s := openJournal(t, t.TempDir()+"/latency.sqlite")
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}

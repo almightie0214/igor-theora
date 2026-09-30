@@ -169,14 +169,19 @@ func filterExecutionHeldCandidates(ctx context.Context, tx *sql.Tx, project Proj
 func effectiveExecutionHoldForRun(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {
 	var goal GoalID
 	var task TaskID
-	err := tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id FROM flow_execution_records r
+	var workflow, contextKey string
+	err := tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,r.workflow_id,COALESCE(json_extract(u.definition,'$.ContextKey'),'') FROM flow_execution_records r
  JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
- WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task)
+ JOIN flow_work_units u ON u.project=r.project AND u.workflow_id=r.workflow_id AND u.id=r.work_unit
+ WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task, &workflow, &contextKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrStaleRun
 	}
 	if err != nil {
 		return false, err
+	}
+	if held, err := preservedSourceWorkHeld(ctx, tx, project, workflow, contextKey); err != nil || held {
+		return held, err
 	}
 	return effectiveExecutionHold(ctx, tx, project, goal, task)
 }

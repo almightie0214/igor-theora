@@ -52,7 +52,15 @@ func protectedTaskBase(admission AdmissionSnapshot) ([]byte, error) {
 		Task     *TaskMaterial
 		Inputs   json.RawMessage
 		Recovery *sessionRecoveryContext `json:",omitempty"`
-	}{admission.Origin.WorkExecution.Material, admission.Origin.WorkExecution.InputProjection, rebuiltSessionContext(admission)})
+		Handoff  *WorkSessionHandoff     `json:",omitempty"`
+	}{admission.Origin.WorkExecution.Material, admission.Origin.WorkExecution.InputProjection, rebuiltSessionContext(admission), freshSessionHandoff(admission)})
+}
+
+func freshSessionHandoff(a AdmissionSnapshot) *WorkSessionHandoff {
+	if a.SessionPreparation == nil || !a.SessionPreparation.Fresh || a.SessionSource != nil {
+		return nil
+	}
+	return &a.SessionPreparation.Handoff
 }
 
 // Capacity failure cannot omit an unknown effect beyond the first query page.

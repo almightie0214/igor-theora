@@ -54,5 +54,5 @@ func (s *store) validateExecutionClaim(ctx context.Context, tx *sql.Tx, c Execut
 	if !ok || !s.runtime.policy.Now().Before(deadline) {
 		return ErrStaleRun
 	}
-	return nil
+	return validateSelectedWorkClaim(ctx, tx, c.Project, c.RunID)
 }

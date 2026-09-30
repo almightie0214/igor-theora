@@ -40,7 +40,7 @@ func selectionFixture(t *testing.T, s *Store, singleAccount bool) (SelectionComm
 	if _, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "policy", Provider: "openai", Mode: RotationSequential}); err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

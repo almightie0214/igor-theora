@@ -10,24 +10,26 @@ export async function testGraphBrowser(evaluate, command, scratch) {
     window.graphCalls = [];
     window.runtimeFails = false;
     window.graphBundle = { Project: 'p', ID: 'g', Key: 'goal', Objective: 'Graph fixture', Graph: { ID: 'graph', Revision: 1 },
-      Tasks: ['a','b','c','d'].map(ID => ({ ID, Key: ID, Objective: 'Task ' + ID, Graph: { Nodes: [{ ID: ID + '-implement', Key: 'Implement' }] } })),
+      Tasks: ['a','b','c','d'].map(ID => ({ ID, Key: ID, Objective: 'Task ' + ID, Workflow: { WorkflowRun: ID + '-workflow', Units: [{ ID: ID + '-implement', Key: 'Implement' }] } })),
       Edges: [{ From: 'a', To: 'b', Kind: 'requires_success' }, { From: 'a', To: 'c', Kind: 'requires_success' }, { From: 'b', To: 'd', Kind: 'requires_success' }] };
     window.savedFetch = fetch;
     window.fetch = async (route, options) => {
       graphCalls.push(route);
+      if (route === '/api/run/logs/query') return {ok:true,json:async()=>({Scope:'graph-scope',CoveredThrough:'0',ReadyThrough:'0',Pages:[],Replay:{Batches:[],Through:'0',More:false}})};
+      if (route === '/api/run/logs/stream') return new Response(['event: ready','data: '+JSON.stringify({Cursor:'0.'+'a'.repeat(43),Through:'0'}),'','event: server_closing','data: {}','',''].join(String.fromCharCode(10)),{status:200,headers:{'Content-Type':'text/event-stream'}});
       if (route === '/api/execution/control/query') return {ok:true,json:async()=>({Project:'p',Pause:{Project:'p'},Targets:['a','b','c','d'].map(Task=>({
         Target:{Kind:'task',Project:'p',Goal:'g',Task},Action:Task==='c'?'stop':Task==='b'?'none':Task==='a'?'none':'start',Intent:{State:['a','b','c'].includes(Task)?'started':'not_started'},Shape:{Selected:['a','b','c'].includes(Task),Lifecycle:Task==='a'?'completed':Task==='c'?'running':'registered',Owner:'flow',Reason:Task==='b'?'execution_preparing':'fixture',DetailsStatus:'ok'}
       }))})};
       if (route === '/api/execution/query') return { ok: true, json: async () => ({ Flow: { Status: 'ok', Data: {
         Runtime: { Snapshot: { Bundle: graphBundle }, Tasks: { a: 'succeeded', b: 'parked', c: 'active', d: 'pending' },
-          Frontier: { Nodes: { 'b-implement': { Task: 'b', Reasons: [{ Code: 'budget_exhausted' }] } } }, Nodes: {} },
+          Frontier: { Units: { 'b-implement': { Task: 'b', Reasons: [{ Code: 'budget_exhausted' }] } } }, Units: {} },
         Scope: { Revision: 1, Members: ['a','b','c','d'].map(Task => ({ Goal: 'g', Task })) }, Control: {}, Runs: []
       } }, Briefings: [{ Task: 'b', State: 'parked', Interruptions: [{ Cause: 'budget_exhausted', Title: '예산 소진', Detail: '실행 설정을 확인하세요.' }] }] }) };
       if (route.endsWith('/runtime/query')) {
         if (window.pendingRuntime) return new Promise(resolve => pendingRuntime.push(resolve));
         if (runtimeFails) throw new Error('offline');
         return { ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle },
-          Frontier: { Nodes: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'resource_wait' }] } } }, Nodes: {} }) };
+          Frontier: { Units: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'resource_wait' }] } } }, Units: {} }) };
       }
       return { ok: true, json: async () => structuredClone({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'completed', b: 'registered', c: 'running', d: 'registered' } }] }) };
     };
@@ -66,7 +68,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
   await wait('document.querySelector("[data-specification]") !== null');
   assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
   assert.equal(await evaluate('document.querySelector(".graph-legend")'), null);
-  assert.doesNotMatch(await evaluate('document.querySelector("[data-slot=detail]").innerText'), /Source overlap|admission|NodeRun/);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-slot=detail]").innerText'), /Source overlap|admission|Execution/);
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-task=b] [data-task-detail]").click()');
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-mode=list]").click()');
   await evaluate('document.querySelector("#task-search").value = "Task c"; document.querySelector("#task-search").dispatchEvent(new Event("input"))');

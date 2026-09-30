@@ -34,7 +34,7 @@ func processFixtureWithTools(t *testing.T, tools []string) (*Store, processReque
 		t.Fatal(err)
 	}
 	c.Execution.ApprovalID = a.ID
-	m, err := s.Admit(context.Background(), c)
+	m, err := admitSessionFixture(s, context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

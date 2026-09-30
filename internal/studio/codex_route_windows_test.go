@@ -55,7 +55,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

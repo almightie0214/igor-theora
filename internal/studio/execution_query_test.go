@@ -16,7 +16,7 @@ func TestExecutionQueryBriefingPreservesLoopBudgetAndWorkspaceEvidence(t *testin
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "briefing.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestUnclassifiedRunFailureSealsInvestigationInsteadOfWaiting(t *testing.T) 
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "unclassified.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestUnclassifiedFailureDoesNotSealUnsettledToolEffect(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "unsettled-investigation.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestUnclassifiedFailurePersistenceKeepsInterruptedFence(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "investigation-persist-failure.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestExecutionBudgetAndRevisionProjection(t *testing.T) {
 func TestOwnerBriefingContextIsRunFencedEvidence(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "owner-briefing.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestExecutionWaitPersistenceFailureIsNotProjectedAsStored(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "wait-failure.sqlite"))
 	command := manifestFixture(t, s)
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestExecutionQueryHistoryEvidenceReopen(t *testing.T) {
 	db, s := openJournal(t, path)
 	command := manifestFixture(t, s)
 	command.Origin.WorkExecution.ClaimToken = "private-claim-authority"
-	manifest, err := s.Admit(ctx, command)
+	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}

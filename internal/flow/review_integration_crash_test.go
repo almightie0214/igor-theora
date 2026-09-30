@@ -37,6 +37,7 @@ func TestReviewIntegrationProcessCrash(t *testing.T) {
 			if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
+			approveClaimFixture(t, r, c.Project)
 			q := readinessRetryClaim(t, r, "reopened-publish", receipt.Readiness.Command.WorkUnit)
 			admission, err := r.AdmitIntegration(context.Background(), AdmitIntegrationCommand{CommandID: "reopened-intent", Request: q, Candidate: *c.ReviewIntegration})
 			if err != nil || !admission.MutationAllowed {

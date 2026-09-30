@@ -24,7 +24,7 @@ func workspaceSessionFixture(t *testing.T) (*Store, RunManifest, WorktreeReceipt
 		t.Fatal(err)
 	}
 	c.Execution.Workspace, c.Execution.Scratch = w.Path, t.TempDir()
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

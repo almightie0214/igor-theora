@@ -57,8 +57,8 @@ func (a *agentRuntime) preserveDevelopmentHandoff(ctx context.Context, q flow.Ex
 	if _, err := a.store.StoppedWorkspaceEvidence(ctx, m); err != nil {
 		return err
 	}
-	return a.withDevelopmentEffect(ctx, q, w.GitRepository, "handoff-snapshot", func() (bool, error) {
-		_, err := studio.PreserveWorkflowWork(ctx, w, q.WorkflowRun, "snapshot-"+q.RunID, a.developmentLease(q, w.Origin))
+	return a.withDevelopmentEffect(ctx, q, checkpointOperationKey(w.GitRepository, q.WorkflowRun, q.ContextKey), "handoff-snapshot", func() (bool, error) {
+		_, err := studio.PreserveWorkflowWork(ctx, w, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID, a.developmentLease(q, w.Origin))
 		return err == nil, err
 	})
 }
@@ -72,7 +72,7 @@ func (a *agentRuntime) preserveStoppedWorkspace(ctx context.Context, w studio.Wo
 		return a.root.flow.ValidateStoppedSnapshot(ctx, permit)
 	}}
 	q := permit.Command.Request
-	preserved, preserveErr := studio.PreserveWorkflowWork(ctx, w, q.WorkflowRun, permit.Command.CommandID, lease)
+	preserved, preserveErr := studio.PreserveWorkflowWork(ctx, w, q.WorkflowRun, q.ContextKey, permit.Command.CommandID, lease)
 	var digest [32]byte
 	if preserveErr == nil {
 		raw, err := json.Marshal(preserved)
@@ -97,7 +97,7 @@ func (a *agentRuntime) reconcileStoppedSnapshot(ctx context.Context, project flo
 	if err != nil {
 		return err
 	}
-	_, preserved, err := studio.RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, permit.Command.CommandID)
+	_, preserved, err := studio.RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, q.ContextKey, permit.Command.CommandID)
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func (a *agentRuntime) reconcileHandoffSnapshot(ctx context.Context, source flow
 	if err != nil {
 		return err
 	}
-	_, preserved, err := studio.RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, "snapshot-"+q.RunID)
+	_, preserved, err := studio.RetainedWorkflowWorkspace(ctx, m.Admission.Execution.Workspace, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID)
 	if err != nil {
 		return err
 	}

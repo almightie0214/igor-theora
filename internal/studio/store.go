@@ -60,7 +60,7 @@ type Store struct {
 //go:embed lane_messages_schema.sql
 var laneMessagesSchemaSQL string
 
-var currentSchema = schemacheck.New(schemaSQL + manifestSchemaSQL + accountsSchemaSQL + rotationSchemaSQL + dispatchSchemaSQL + toolsSchemaSQL + processSchemaSQL + continuationSchemaSQL + loopSchemaSQL + progressSchemaSQL + budgetSchemaSQL + observationSchemaSQL + laneMessagesSchemaSQL + tokenSupervisionSchema + processDelegationSchema + temporaryToolSchema + logTimeSchema + runLogObservationSchema + implementationFinalizationSchema + learningCandidateSchemaSQL + toolConsumptionSchema + activeWorkSchema + projectSourceSchemaSQL + retrievalObservationSchemaSQL + contextPagingSchemaSQL + currentExecutionSchema + sessionSchema)
+var currentSchema = schemacheck.New(schemaSQL + manifestSchemaSQL + accountsSchemaSQL + rotationSchemaSQL + dispatchSchemaSQL + toolsSchemaSQL + processSchemaSQL + continuationSchemaSQL + loopSchemaSQL + progressSchemaSQL + budgetSchemaSQL + observationSchemaSQL + laneMessagesSchemaSQL + tokenSupervisionSchema + processDelegationSchema + temporaryToolSchema + logTimeSchema + runLogObservationSchema + implementationFinalizationSchema + learningCandidateSchemaSQL + toolConsumptionSchema + activeWorkSchema + projectSourceSchemaSQL + retrievalObservationSchemaSQL + contextPagingSchemaSQL + currentExecutionSchema + sessionSchema + preservedSourceSchema)
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	if db == nil {
@@ -82,7 +82,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if err := initializeLaneMessageStorage(ctx, tx); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL+currentExecutionSchema+sessionSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL+currentExecutionSchema+sessionSchema+preservedSourceSchema); err != nil {
 				return err
 			}
 			if err := validateRuntimeStorage(ctx, tx); err != nil {
@@ -96,7 +96,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if partial != 0 {
 				return ErrConflict
 			}
-			if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL+currentExecutionSchema+sessionSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL+currentExecutionSchema+sessionSchema+preservedSourceSchema); err != nil {
 				return err
 			}
 		}

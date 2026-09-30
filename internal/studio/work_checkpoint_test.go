@@ -26,22 +26,35 @@ func TestWorkflowPreservationRetainsStagedUntrackedAndReplay(t *testing.T) {
 	if err != nil || !bytes.Equal(index, after) {
 		t.Fatal("original index changed", err)
 	}
-	slot := workflowPreservationSlot(w, "workflow", "unit-one")
+	slot := workflowPreservationSlot(w, "workflow", "context", "unit-one")
 	if err = os.Remove(filepath.Join(slot, "receipt.json")); err != nil {
 		t.Fatal(err)
 	}
-	replay, err := ReadWorkflowPreservation(t.Context(), w, "workflow", "unit-one")
+	replay, err := ReadWorkflowPreservation(t.Context(), w, "workflow", "context", "unit-one")
 	if err != nil || replay != first {
 		t.Fatal("pin-before-receipt replay", replay, first, err)
 	}
-	replay, err = PreserveWorkflowTree(t.Context(), w, "workflow", "unit-one", w.BaseCommit, first.Tree, lease)
+	replay, err = PreserveWorkflowTree(t.Context(), w, "workflow", "context", "unit-one", w.BaseCommit, first.Tree, lease)
 	if err != nil || replay != first {
 		t.Fatal("command replay", replay, first, err)
 	}
-	second, err := PreserveWorkflowWork(t.Context(), w, "workflow", "unit-two", lease)
+	second, err := PreserveWorkflowWork(t.Context(), w, "workflow", "context", "unit-two", lease)
 	if err != nil || second.Commit != first.Commit {
 		t.Fatal("unchanged staged/worktree state created another commit", second, err)
 	}
+}
+
+func TestWorkflowPreservationIsolatesSiblingContextRefsAndReceiptSlots(t *testing.T) {
+ w,lease,a,_ := dirtyWorkflowPreservation(t)
+ if err := os.WriteFile(filepath.Join(w.Path,"sibling.txt"),[]byte("sibling work"),0600); err != nil { t.Fatal(err) }
+ b,err := PreserveWorkflowWork(t.Context(),w,"workflow","sibling-context","unit-one",lease)
+ if err != nil || a.Reference == b.Reference { t.Fatal("sibling reused private ref",a,b,err) }
+ head := strings.TrimSpace(worktreeGit(t,w.GitRepository,"rev-parse",a.Reference))
+ if head != a.Commit { t.Fatal("sibling overwrote A's pinned native receipt",head,a.Commit) }
+ replay,err := ReadWorkflowPreservation(t.Context(),w,"workflow","context","unit-one")
+ if err != nil || replay != a { t.Fatal("sibling overwrote original receipt slot",replay,err) }
+ sibling,err := ReadWorkflowPreservation(t.Context(),w,"workflow","sibling-context","unit-one")
+ if err != nil || sibling != b { t.Fatal("sibling receipt was not exact",sibling,err) }
 }
 
 func dirtyWorkflowPreservation(t *testing.T) (WorktreeReceipt, WorktreeLeasePort, WorkPreservation, []byte) {
@@ -65,7 +78,7 @@ func dirtyWorkflowPreservation(t *testing.T) (WorktreeReceipt, WorktreeLeasePort
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := PreserveWorkflowWork(t.Context(), w, "workflow", "unit-one", lease)
+	first, err := PreserveWorkflowWork(t.Context(), w, "workflow", "context", "unit-one", lease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,13 +87,13 @@ func dirtyWorkflowPreservation(t *testing.T) (WorktreeReceipt, WorktreeLeasePort
 
 func TestWorkflowPreservationRestoresMissingWorkspace(t *testing.T) {
 	w, lease, _, _ := dirtyWorkflowPreservation(t)
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); err == nil {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); err == nil {
 		t.Fatal("restore overwrote existing directory")
 	}
 	if err := os.RemoveAll(w.Path); err != nil {
 		t.Fatal(err)
 	}
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); err != nil {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"source.txt": "unstaged", "new.txt": "untracked"} {
@@ -102,7 +115,7 @@ func TestWorkflowRestorePreservesFilesAddedAfterInterruptedPreparation(t *testin
 	if err := os.RemoveAll(w.Path); err != nil {
 		t.Fatal(err)
 	}
-	slot := filepath.Join(workflowPreservationSlot(w, "workflow", "unit-one"), "restore")
+	slot := filepath.Join(workflowPreservationSlot(w, "workflow", "context", "unit-one"), "restore")
 	if err := prepareWorkflowRestore(t.Context(), w, slot, lease); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +123,7 @@ func TestWorkflowRestorePreservesFilesAddedAfterInterruptedPreparation(t *testin
 	if err := os.WriteFile(path, []byte("user edit"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "unit-one", lease); err == nil {
+	if err := RestoreWorkflowWorkspace(t.Context(), w, "workflow", "context", "unit-one", lease); err == nil {
 		t.Fatal("interrupted restore overwrote new content")
 	}
 	got, err := os.ReadFile(path)
@@ -125,11 +138,11 @@ func TestWorkflowPreservationCleanReusesCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := PreserveWorkflowWork(t.Context(), w, "workflow", "verification", lease)
+	first, err := PreserveWorkflowWork(t.Context(), w, "workflow", "context", "verification", lease)
 	if err != nil || first.Commit != c.BaseCommit {
 		t.Fatal(first, err)
 	}
-	second, err := PreserveWorkflowWork(t.Context(), w, "workflow", "review", lease)
+	second, err := PreserveWorkflowWork(t.Context(), w, "workflow", "context", "review", lease)
 	if err != nil || second.Commit != first.Commit {
 		t.Fatal(second, err)
 	}

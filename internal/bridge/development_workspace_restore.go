@@ -33,7 +33,7 @@ func (a *agentRuntime) restoreContinuationWorkspace(ctx context.Context, q flow.
 		return studio.ErrConflict
 	}
 	return a.withDevelopmentEffect(ctx, q, w.GitRepository, "workspace", func() (bool, error) {
-		err := studio.RestoreWorkflowWorkspace(ctx, w, preserved.Workflow, preserved.Command, a.developmentLease(q, w.Origin))
+		err := studio.RestoreWorkflowWorkspace(ctx, w, preserved.Workflow, preserved.ContextKey, preserved.Command, a.developmentLease(q, w.Origin))
 		return err == nil, err
 	})
 }

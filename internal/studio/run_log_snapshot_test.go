@@ -31,7 +31,7 @@ func runLogSnapshotFixture(t *testing.T) (*Store, AdmissionCommand, RunManifest,
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "snapshot.sqlite"))
 	command := manifestFixture(t, s)
 
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestRunLogSnapshotDoesNotDecodeUnrelatedTaskBodies(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "isolation.sqlite"))
 	selected := manifestFixture(t, s)
 
-	selectedManifest, err := s.Admit(t.Context(), selected)
+	selectedManifest, err := admitSessionFixture(s, t.Context(), selected)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestRunLogSnapshotDoesNotDecodeUnrelatedTaskBodies(t *testing.T) {
 	unrelated := selected
 	unrelated.Origin.WorkExecution = new(WorkExecutionRequest(*selected.Origin.WorkExecution))
 	unrelated.Origin.WorkExecution.Task, unrelated.Origin.WorkExecution.RunID = "other-task", "other-node-run"
-	unrelatedManifest, err := s.Admit(t.Context(), unrelated)
+	unrelatedManifest, err := admitSessionFixture(s, t.Context(), unrelated)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestRunLogReplayVerifiesEmptyThroughAndRejectsPositions(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "replay.sqlite"))
 	command := manifestFixture(t, s)
 
-	manifest, err := s.Admit(t.Context(), command)
+	manifest, err := admitSessionFixture(s, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}

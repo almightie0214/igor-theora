@@ -91,7 +91,7 @@ func installRegisteredWork(ctx context.Context, tx *sql.Tx, c RegisterWorkUnitCo
 		return u, err
 	}
 	g = registeredSpecification(g, q.WorkflowRun)
-	if err = persistRegisteredWork(ctx, tx, c.Project, q.Task, g); err != nil {
+	if err = persistRegisteredWork(ctx, tx, c.Project, g); err != nil {
 		return u, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE flow_workflows SET specification=? WHERE project=? AND id=?`, canonicalJSON(g), c.Project, q.WorkflowRun)

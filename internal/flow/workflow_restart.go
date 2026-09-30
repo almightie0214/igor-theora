@@ -7,17 +7,16 @@ import (
 	"slices"
 )
 
-func loadTaskRecoverySnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (GoalBundle, WorkflowSpecification, DevelopmentExpansionSnapshot, error) {
+func loadTaskRecoverySnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (GoalBundle, WorkflowSpecification, error) {
 	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	g := lineageTask(s.Bundle, q.Task).Workflow
-	snapshot := DevelopmentExpansionSnapshot{WorkflowRun: g.WorkflowRun, Required: g.Required, Requirements: g.Requirements}
-	return s.Bundle, g, snapshot, err
+	return s.Bundle, g, err
 }
 
 // A fresh execution copies the authored unfinished closure at its current work
 // boundary. Accepted ancestors and their exact artifact inputs remain retained;
 // recovery does not invent a new workflow template or discard earlier proof.
-func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, snapshot DevelopmentExpansionSnapshot, digest [32]byte, noSend bool) (GoalBundle, DevelopmentExpansionPlan, error) {
+func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, digest [32]byte, noSend bool) (GoalBundle, DevelopmentExpansionPlan, error) {
 	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.WorkUnit, WorkflowRun: g.WorkflowRun, TaskState: TaskActive, ReplaceReason: "task_completion_restart"}
 	closure, err := taskCompletionClosure(ctx, tx, q, g, noSend)
 	if err != nil {

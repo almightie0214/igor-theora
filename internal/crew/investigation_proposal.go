@@ -10,6 +10,7 @@ type InvestigationProposal struct {
 	Source              string
 	ResultDigest        [32]byte
 	ExpectedWorkflowRun string
+	FreshPerspective    bool `json:",omitzero"`
 	Guidance            string
 	ResumeCondition     InvestigationResumeCondition
 	Evidence            []string
@@ -34,10 +35,10 @@ func validateInvestigationProposal(p RepairProposal) error {
 	if p.Contract != OutputRepairProposal || p.Investigation == nil {
 		return fmt.Errorf("investigation requires one repair proposal")
 	}
-	if p.Action != "continue_work" && p.Action != "observe" && p.Action != RepairUserDecision {
-		return fmt.Errorf("unsupported investigation action")
-	}
 	m := p.Investigation
+	if err := validateInvestigationAction(p.Action, m.FreshPerspective); err != nil {
+		return err
+	}
 	if err := validateInvestigationTextFields(p.Summary, m); err != nil {
 		return err
 	}
@@ -56,6 +57,16 @@ func validateInvestigationProposal(p RepairProposal) error {
 		return err
 	}
 	return validateInvestigationReferences(m)
+}
+
+func validateInvestigationAction(action RepairAction, fresh bool) error {
+	if action != "continue_work" && action != "observe" && action != RepairUserDecision {
+		return fmt.Errorf("unsupported investigation action")
+	}
+	if fresh && action != "continue_work" {
+		return fmt.Errorf("fresh perspective requires continue_work")
+	}
+	return nil
 }
 
 func validateInvestigationTextFields(summary string, m *InvestigationProposal) error {

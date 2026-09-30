@@ -7,6 +7,7 @@ type InvestigationPlan struct {
 	ResultDigest        [32]byte
 	ExpectedWorkflowRun string
 	Guidance            string
+	FreshPerspective    bool `json:",omitzero"`
 	ResumeCondition     InvestigationResumeCondition
 	Evidence            []string
 	Prerequisite        *InvestigationPrerequisite `json:",omitempty"`
@@ -35,4 +36,6 @@ type InvestigationContinuation struct {
 	SourceRun, Command, Artifact string
 	Digest                       [32]byte
 	Guidance                     string
+	FreshPerspective             bool `json:",omitzero"`
+	SourceResultDigest           [32]byte
 }

@@ -8,6 +8,7 @@ import (
 // BudgetSummary retains immutable limits, charged usage and unresolved dispatches.
 // Resumable requires a new authorized Run; it never permits replay of this loop.
 type BudgetSummary struct {
+	PreservedSource       *PreservedSourceBudgetReference `json:",omitempty"`
 	TokenAssessment       string                   `json:",omitempty"`
 	SettlementActions     []SettlementAction       `json:",omitempty"`
 	InvocationSettlements []InvocationMeterReceipt `json:",omitempty"`

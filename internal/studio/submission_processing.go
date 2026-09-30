@@ -206,10 +206,6 @@ func roleCorrectionIssues(contract string, issues []SubmissionIssue) []Submissio
 		switch {
 		case strings.HasPrefix(out[i].Path, "$.findings["):
 			path, expected = "$.findings[]", "only ID, Severity, Path, StartLine, EndLine, Summary, and Detail"
-		case strings.HasPrefix(out[i].Path, "$.prerequisite.ExpectedRevision."):
-			path, expected = "$.prerequisite.ExpectedRevision", "only ID, Revision, and ContentDigest"
-		case strings.HasPrefix(out[i].Path, "$.prerequisite."):
-			path, expected = "$.prerequisite", "only Source, ExpectedRevision, After, Before, Reason, Work, Result, Role, Input, and Output"
 		case contract == "repair_proposal":
 			expected = "only fields defined by the admitted repair proposal shape"
 		}

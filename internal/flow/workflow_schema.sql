@@ -36,9 +36,18 @@ CREATE TABLE IF NOT EXISTS flow_workflow_session_sources (
  project TEXT NOT NULL, workflow_id TEXT NOT NULL, context_key TEXT NOT NULL,
  execution_id TEXT NOT NULL, session_id TEXT NOT NULL DEFAULT '', selection_revision INTEGER NOT NULL DEFAULT 0,
  workspace_source TEXT NOT NULL DEFAULT '', accounting_source TEXT NOT NULL DEFAULT '',
- PRIMARY KEY(project,workflow_id,context_key),
+	 context_source TEXT NOT NULL DEFAULT '',
+	 purpose TEXT NOT NULL,selection_command TEXT NOT NULL,preparation TEXT NOT NULL,handoff_digest BLOB NOT NULL,
+ PRIMARY KEY(project,workflow_id,purpose,context_key),
  FOREIGN KEY(project,execution_id) REFERENCES flow_executions(project,id)
 );
+CREATE TABLE IF NOT EXISTS flow_work_context_admissions (
+ project TEXT NOT NULL,execution_id TEXT NOT NULL,selection BLOB NOT NULL,
+ PRIMARY KEY(project,execution_id),
+ FOREIGN KEY(project,execution_id) REFERENCES flow_executions(project,id)
+);
+CREATE TRIGGER IF NOT EXISTS flow_work_context_admissions_no_update BEFORE UPDATE ON flow_work_context_admissions BEGIN SELECT RAISE(ABORT,'immutable work context admission'); END;
+CREATE TRIGGER IF NOT EXISTS flow_work_context_admissions_no_delete BEFORE DELETE ON flow_work_context_admissions BEGIN SELECT RAISE(ABORT,'retained work context admission'); END;
 CREATE TABLE IF NOT EXISTS flow_completion_checkpoints (
  project TEXT NOT NULL, id TEXT NOT NULL, workflow_id TEXT NOT NULL, work_unit TEXT NOT NULL,
  source_execution TEXT NOT NULL, command_id TEXT NOT NULL, evidence BLOB NOT NULL,

@@ -51,7 +51,7 @@ func TestWorkRecoveryMissingManifestRequiresOwnerAbsence(t *testing.T) {
 func TestWorkRecoveryFreshAccountCannotResetOrRaiseLimits(t *testing.T) {
 	s, fix, old, terminal := fixFixture(t, "original_implementer_resume")
 	c := recoveryCommand(t, old, fix.Crew)
-	if _, err := s.Admit(t.Context(), c); !errors.Is(err, ErrConflict) {
+	if _, err := admitSessionFixture(s, t.Context(), c); !errors.Is(err, ErrConflict) {
 		t.Fatal("generic admission accepted unsealed recovery", err)
 	}
 	for _, reference := range []string{"", "new-reference"} {

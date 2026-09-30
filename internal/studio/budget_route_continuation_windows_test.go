@@ -39,7 +39,7 @@ func assertSupervisorBudgetContinuation(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	a := before.Admission
-	next, err := s.Admit(t.Context(), AdmissionCommand{Lane: a.Lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &q}, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: budget})
+	next, err := admitSessionFixture(s, t.Context(), AdmissionCommand{Lane: a.Lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &q}, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: budget})
 	var continued LoopResult
 	if err == nil {
 		command.Run = next.ID

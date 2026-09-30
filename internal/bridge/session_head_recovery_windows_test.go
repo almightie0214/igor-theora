@@ -148,7 +148,7 @@ func assertRecoveredSessionWork(t *testing.T, f *sessionFixture, first, next stu
 		t.Fatal("cumulative usage reset", before, after)
 	}
 	var oldCheckpoints int
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE workflow_id=? AND source_attempt=?`, q.WorkflowRun, q.RunID).Scan(&oldCheckpoints); err != nil || oldCheckpoints != 0 {
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE workflow_id=? AND source_execution=?`, q.WorkflowRun, q.RunID).Scan(&oldCheckpoints); err != nil || oldCheckpoints != 0 {
 		t.Fatal("recovery fabricated source completion", oldCheckpoints, checkpoints, err)
 	}
 }

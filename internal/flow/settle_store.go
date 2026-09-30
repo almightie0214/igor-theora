@@ -36,7 +36,7 @@ func persistArtifacts(ctx context.Context, tx *sql.Tx, c SettleCommand, receipt 
 	}
 	return nil
 }
-func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, digest [32]byte, payload SettleCommand) error {
+func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, digest [32]byte) error {
 	if err := releaseDevelopmentHandoff(ctx, tx, q); err != nil {
 		return err
 	}

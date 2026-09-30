@@ -14,7 +14,7 @@ func (r Root) QueryTaskCompletionWork(ctx context.Context, c TaskCompletionRecov
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
 		q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkUnit: c.SourceWork, RunID: c.SourceRun}
-		b, g, _, err := loadTaskRecoverySnapshot(ctx, tx, q)
+		b, g, err := loadTaskRecoverySnapshot(ctx, tx, q)
 		if err != nil {
 			return err
 		}

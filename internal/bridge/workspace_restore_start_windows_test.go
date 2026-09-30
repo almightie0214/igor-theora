@@ -80,12 +80,12 @@ func assertWorkspaceRestoreCompletion(t *testing.T, f *sessionFixture, bundle fl
 	if pending, err := studio.WorkSessionWorkspaceRestorePending(first); err != nil || pending {
 		t.Fatal("Start skipped pending restore", pending, err)
 	}
-	replay, err := studio.ReadWorkflowPreservation(t.Context(), w, p.Workflow, p.Command)
+	replay, err := studio.ReadWorkflowPreservation(t.Context(), w, p.Workflow, p.ContextKey, p.Command)
 	if err != nil || replay != p {
 		t.Fatal("restoration changed preserved checkpoint", replay, p, err)
 	}
 	var completions int
-	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE source_attempt=?`, first.Admission.Origin.WorkExecution.RunID).Scan(&completions); err != nil || completions != 0 {
+	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE source_execution=?`, first.Admission.Origin.WorkExecution.RunID).Scan(&completions); err != nil || completions != 0 {
 		t.Fatal("restore fabricated source completion", completions, err)
 	}
 }
@@ -116,7 +116,7 @@ func preserveRestoreFixtureSource(t *testing.T, f *sessionFixture) {
 		return
 	}
 	q := source.Request
-	_, err = studio.PreserveWorkflowWork(t.Context(), w, q.WorkflowRun, "snapshot-"+q.RunID, f.server.runtime.agents.developmentLease(q, w.Origin))
+	_, err = studio.PreserveWorkflowWork(t.Context(), w, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID, f.server.runtime.agents.developmentLease(q, w.Origin))
 	if err != nil {
 		t.Error("capture retained workspace with current claim", err)
 	}
@@ -146,7 +146,7 @@ func interruptWorkspaceRestore(t *testing.T, w studio.WorktreeReceipt, p studio.
 		}
 		return nil
 	}}
-	if err := studio.RestoreWorkflowWorkspace(t.Context(), w, p.Workflow, p.Command, lease); !errors.Is(err, interrupted) {
+	if err := studio.RestoreWorkflowWorkspace(t.Context(), w, p.Workflow, p.ContextKey, p.Command, lease); !errors.Is(err, interrupted) {
 		t.Fatal("restore did not reach injected interruption", err)
 	}
 	if _, err := os.Lstat(filepath.Join(w.Path, ".git")); !errors.Is(err, os.ErrNotExist) {

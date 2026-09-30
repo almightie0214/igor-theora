@@ -97,6 +97,9 @@ Stop이 끼면 새 효과를 허용하지 않는다. 다음 명시적 Start에�
 B의 초기 문맥은 목표·결정·제약·현재 코드·완료 업무·unresolved findings·검증 evidence를 사용한다.
 이전 원인 추정은 claim/evidence/unverified로 구분하고 원 대화 전체를 자동 복사하지 않는다.
 고정 3회 교체 정책이나 새 상주 판단기는 두지 않는다. 기존 교정·Budget Conductor·Maestro 판단은 각 owner 경로를 유지한다.
+정산된 stop의 현재 Maestro 판단이 대기하는 동안 기존 명시적 Start 범위는 유지한다.
+이때 즉시 runnable 업무가 없는 구간은 권한 종료 사유가 아니다. Stop·취소·scope 교체는
+그대로 권한을 종료하거나 교체하며, 과거 source가 현재 업무를 다시 시작할 수는 없다.
 
 ## Workspace와 완료 보존
 

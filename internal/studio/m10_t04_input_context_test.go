@@ -33,7 +33,7 @@ func TestFlowInputProtectedUserWireOnResume(t *testing.T) {
 	c.Origin.WorkExecution.Inputs, _ = json.Marshal(map[string]json.RawMessage{"in": binding})
 	c.Origin.WorkExecution.Material.GoalObjective, c.Origin.WorkExecution.Material.TaskObjective = goal, task
 	c.Origin.WorkExecution.Material.Inputs = map[string]InputMaterial{"in": {Binding: binding, Digest: sha256.Sum256(payload), Payload: payload, Sources: []string{"source-canary"}}}
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,8 +14,8 @@ export async function testTaskBrowser(evaluate, command) {
     window.taskDraft = { Project: 'project', CommandID: 'browser-command', ExpectedCurrentRevision: 0, Bundle: {
       Project: 'project', ID: 'goal', Key: 'goal-key', Objective: '<img src=x onerror=alert(1)>',
       Graph: { ID: 'graph', Revision: 1 }, Edges: [], Tasks: [
-        { ID: 'task-a', Key: 'alpha', Objective: '첫 번째 작업', Graph: { Revision: { ID: 'nodes-a', Revision: 1 }, Nodes: [{ ID: 'a' }], CompletionNodes: ['a'] } },
-        { ID: 'task-b', Key: 'beta', Objective: '두 번째 작업', Graph: { Revision: { ID: 'nodes-b', Revision: 1 }, Nodes: [{ ID: 'b' }], CompletionNodes: ['b'] } }
+        { ID: 'task-a', Key: 'alpha', Objective: '첫 번째 작업', Workflow: { WorkflowRun: 'workflow-a', Units: [{ ID: 'a' }], Required: ['a'] } },
+        { ID: 'task-b', Key: 'beta', Objective: '두 번째 작업', Workflow: { WorkflowRun: 'workflow-b', Units: [{ ID: 'b' }], Required: ['b'] } }
       ]
     } };
     window.fetch = async (route, options) => {

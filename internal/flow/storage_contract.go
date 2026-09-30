@@ -45,7 +45,7 @@ func InitializeFeatureStorage(ctx context.Context, tx *sql.Tx) error {
 	if anchor == 0 {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, currentExecutionSchema+workflowSchema)
+	_, err := tx.ExecContext(ctx, currentExecutionSchema+workflowSchema+preservedSourceSchema)
 	return err
 }
 
@@ -57,7 +57,7 @@ func InitializeStorage(ctx context.Context, tx *sql.Tx) error {
 		}
 		return errInvalidSchema
 	}
-	if _, err = tx.ExecContext(ctx, schemaSQL+executionResourceSchemaSQL+integrationSchemaSQL+executionScopeSchemaSQL+executionControlSchemaSQL+scopedExecutionControlSchemaSQL+tokenAllocationSchema+workAgentSchema+prerequisiteSchema+investigationSchema+knowledgeSchema+currentExecutionSchema+workflowSchema); err != nil {
+	if _, err = tx.ExecContext(ctx, schemaSQL+executionResourceSchemaSQL+integrationSchemaSQL+executionScopeSchemaSQL+executionControlSchemaSQL+scopedExecutionControlSchemaSQL+tokenAllocationSchema+workAgentSchema+prerequisiteSchema+investigationSchema+knowledgeSchema+currentExecutionSchema+workflowSchema+preservedSourceSchema); err != nil {
 		return err
 	}
 	return currentSchema.Verify(ctx, tx)

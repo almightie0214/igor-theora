@@ -16,7 +16,7 @@ func TestRunLogSnapshotSkipsUnrelatedBodiesAtScale(t *testing.T) {
 			_, s := openJournal(t, filepath.Join(t.TempDir(), "snapshot-scale.sqlite"))
 			command := manifestFixture(t, s)
 
-			manifest, err := s.Admit(t.Context(), command)
+			manifest, err := admitSessionFixture(s, t.Context(), command)
 			if err != nil {
 				t.Fatal(err)
 			}

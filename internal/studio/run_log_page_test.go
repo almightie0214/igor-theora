@@ -11,7 +11,7 @@ func TestRunLogPageUsesBytesNotEventCount(t *testing.T) {
 	ctx := context.Background()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "logs.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

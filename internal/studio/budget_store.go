@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS studio_budget_approvals(project TEXT NOT NULL, refere
 // the optional PreviousRun hint, Lane, account, attempt or executor identity.
 // A Fix or fresh recovery inherits the validated predecessor account across work units.
 func budgetIdentity(a AdmissionSnapshot) string {
+	if a.PreservedSource != nil {
+		return a.PreservedSource.BudgetIdentity
+	}
 	if a.Accounting != nil {
 		return a.Accounting.BudgetIdentity
 	}
@@ -50,25 +53,8 @@ func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSum
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
 	}
-	id := budgetIdentity(a)
-	var head AgentRunID
-	err := tx.QueryRowContext(ctx, `SELECT head,summary FROM studio_budget_accounts WHERE identity=?`, id).Scan(&head, &raw)
-	summary := BudgetSummary{Identity: id, Limits: a.Budget, RemainingWork: "execute admitted WorkExecution"}
-	if err == nil {
-		var prior BudgetSummary
-		if err = json.Unmarshal(raw, &prior); err != nil {
-			return nil, err
-		}
-		if err = validateBudgetLineage(prior); err != nil {
-			return nil, err
-		}
-		summary = prior
-		if err = validatePriorBudgetHead(ctx, tx, a, head); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	} else if err = rejectUnaccountedLoops(ctx, tx, id); err != nil {
+	summary, head, err := loadAdmittedBudgetAccount(ctx, tx, a)
+	if err != nil {
 		return nil, err
 	}
 	if err = validateBudgetHead(a, head); err != nil {
@@ -89,11 +75,48 @@ func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSum
 		summary.RemainingWork = a.Origin.WorkExecution.RemainingWork
 	}
 	raw, _ = json.Marshal(summary)
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_budget_accounts VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET head=excluded.head,summary=excluded.summary`, id, run, raw)
+	_, err = tx.ExecContext(ctx, `INSERT INTO studio_budget_accounts VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET head=excluded.head,summary=excluded.summary`, budgetIdentity(a), run, raw)
 	if err == nil {
 		err = persistExecutionBudget(ctx, tx, run, summary)
 	}
 	return &summary, err
+}
+
+// Loading authentic predecessor accounting is separate from claiming its new head.
+func loadAdmittedBudgetAccount(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot) (BudgetSummary, AgentRunID, error) {
+	id := budgetIdentity(a)
+	var raw []byte
+	var head AgentRunID
+	err := tx.QueryRowContext(ctx, `SELECT head,summary FROM studio_budget_accounts WHERE identity=?`, id).Scan(&head, &raw)
+	summary := BudgetSummary{Identity: id, Limits: a.Budget, RemainingWork: "execute admitted WorkExecution"}
+	if err == nil {
+		var prior BudgetSummary
+		if err = json.Unmarshal(raw, &prior); err != nil {
+			return BudgetSummary{}, "", err
+		}
+		if err = validateBudgetLineage(prior); err != nil {
+			return BudgetSummary{}, "", err
+		}
+		summary = prior
+		if err = validatePriorBudgetHead(ctx, tx, a, head); err != nil {
+			return BudgetSummary{}, "", err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return BudgetSummary{}, "", err
+	} else if err = rejectUnaccountedLoops(ctx, tx, id); err != nil {
+		return BudgetSummary{}, "", err
+	}
+	if head == "" && a.PreservedSource != nil {
+		prior, found, err := preservedSourceInitialBudget(ctx, tx, a.PreservedSource)
+		if err != nil {
+			return BudgetSummary{}, "", err
+		}
+		if !found || prior.Identity != id {
+			return BudgetSummary{}, "", ErrConflict
+		}
+		summary = prior
+	}
+	return summary, head, nil
 }
 
 func validatePriorBudgetHead(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, head AgentRunID) error {
@@ -180,6 +203,9 @@ func approveBudgetLimits(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, s
 func saveBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, b *BudgetSummary) error {
 	if b == nil {
 		return nil
+	}
+	if err := rebasePreservedSourceBudget(ctx, tx, b); err != nil {
+		return err
 	}
 	raw, _ := json.Marshal(b)
 	result, err := tx.ExecContext(ctx, `UPDATE studio_budget_accounts SET summary=? WHERE identity=? AND head=?`, raw, b.Identity, run)

@@ -28,9 +28,6 @@ func persistCurrentExecution(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 }
 
 func persistCurrentResult(ctx context.Context, tx *sql.Tx, c SettleCommand) error {
-	if err := persistWorkflowSessionSource(ctx, tx, c); err != nil {
-		return err
-	}
 	summary := ExecutionTargetRun{Class: c.Class, Reason: c.Reason, EffectState: c.EffectState, AgentRun: c.AgentRun, ManifestDigest: c.ManifestDigest}
 	if len(c.Checkpoint) != 0 {
 		summary.CheckpointDigest = sha256.Sum256(c.Checkpoint)

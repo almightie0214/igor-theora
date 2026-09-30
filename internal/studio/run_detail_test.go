@@ -16,7 +16,7 @@ func TestRunDetailPrivateBoundary(t *testing.T) {
 	c := manifestFixture(t, s)
 	c.Origin.WorkExecution.ClaimToken = "private-claim-authority"
 	c.ContextView = "private-context"
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

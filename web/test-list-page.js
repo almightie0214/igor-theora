@@ -16,8 +16,8 @@ const phases = ['Implement', 'Prepare', 'Gate', 'Review', 'Publish'];
 const fixture = { Project: 'list-fixture', Goals: groups.map(([ID, Objective]) => ({
   Bundle: { Project: 'list-fixture', ID, Key: ID, Objective, Graph: { ID: ID + '-graph', Revision: 1 },
     Tasks: records.filter(row => row[1] === ID).map(([ID, , Objective]) => ({ ID, Key: ID, Objective,
-      Graph: { Nodes: phases.map(Key => ({ ID: ID + '-' + Key, Key })),
-        Edges: phases.slice(1).map((key, i) => ({ From: ID + '-' + phases[i], To: ID + '-' + key })) } })),
+      Workflow: { WorkflowRun: ID + '-workflow', Units: phases.map(Key => ({ ID: ID + '-' + Key, Key })),
+        Requirements: phases.slice(1).map((key, i) => ({ From: ID + '-' + phases[i], To: ID + '-' + key })) } })),
     Edges: records.filter(row => row[1] === ID).flatMap(([To, , , deps]) => deps.map(From => ({ From, To }))) },
   State: 'active', Tasks: Object.fromEntries(records.filter(row => row[1] === ID).map(([id]) => [id, ['A', 'H'].includes(id) ? 'succeeded' : 'pending'])),
 })) };
@@ -27,7 +27,7 @@ window.fetch = async (route, options) => {
   const body = JSON.parse(options.body); calls.push([route, body]);
   const goal = fixture.Goals.find(g => g.Bundle.ID === body.Goal);
   if (route === '/api/flow/tasks/query') return { ok: true, json: async () => structuredClone(fixture) };
-  if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: goal.Bundle }, Frontier: { Nodes: {} }, Nodes: {} }) };
+  if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: goal.Bundle }, Frontier: { Units: {} }, Units: {} }) };
   if (route === '/api/execution/control/query') {
     const target = (Kind, Goal = '', Task = '') => ({ Kind, Project: fixture.Project, Goal, Task });
     const item = Target => ({ Target, Action: 'start', Through: Target.Kind === 'task', Reason: 'scope_required', Disposition: 'accepted', Blockers: [],
@@ -41,8 +41,8 @@ window.fetch = async (route, options) => {
     const bundle = structuredClone(goal.Bundle);
     if (observationMode === 'stale') bundle.Graph.Revision++;
     return { ok: true, json: async () => ({ Flow: { Status: 'ok', Data: {
-      Runtime: { Snapshot: { Bundle: bundle }, Tasks: goal.Tasks, Nodes: {}, Frontier: { Nodes: {
-        ...Object.fromEntries(goal.Bundle.Tasks.flatMap(task => task.Graph.Nodes.map(node => [node.ID, { Task: task.ID, State: goal.Tasks[task.ID] === 'succeeded' ? 'succeeded' : 'pending' }]))),
+      Runtime: { Snapshot: { Bundle: bundle }, Tasks: goal.Tasks, Units: {}, Frontier: { Units: {
+        ...Object.fromEntries(goal.Bundle.Tasks.flatMap(task => task.Workflow.Units.map(node => [node.ID, { Task: task.ID, State: goal.Tasks[task.ID] === 'succeeded' ? 'succeeded' : 'pending' }]))),
         'B-Implement': { Task: 'B', State: 'succeeded' }, 'B-Prepare': { Task: 'B', State: 'running' },
       } } }, Scope: { Revision: 1, Members: goal.Bundle.Tasks.map(t => ({ Goal: goal.Bundle.ID, Task: t.ID })) },
     } }, Studio: { Status: 'unavailable' } }) };

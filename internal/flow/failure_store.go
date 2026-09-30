@@ -28,7 +28,7 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 		return d, err
 	}
 	if d.WorkUnit == WorkSucceeded {
-		return d, persistSuccess(ctx, tx, c, q, digest, payload)
+		return d, persistSuccess(ctx, tx, c, q, digest)
 	}
 	payload.CommandID = c.CommandID
 	reason := d.Reason
@@ -118,7 +118,7 @@ func (rt *runtimeState) nextRetryDelay(s DecisionSnapshot) time.Duration {
 	return next
 }
 
-func (rt *runtimeState) observeNodeRetryAfter(out *RuntimeQuery) {
+func (rt *runtimeState) observeWorkRetryAfter(out *RuntimeQuery) {
 	now := rt.policy.Now()
 	for id, node := range out.Snapshot.Units {
 		if node.State != WorkPending || node.RetryNotBefore == 0 {

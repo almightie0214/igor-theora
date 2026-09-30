@@ -23,10 +23,16 @@ func sessionAttempt(t *testing.T, s *Store, previous RunManifest, node, purpose 
 	origin := previous.Admission.Origin
 	request := *origin.WorkExecution
 	request.RunID, request.SessionPurpose = node, purpose
+	if purpose == previous.Admission.Origin.WorkExecution.SessionPurpose {
+		request.ContextSourceRun = previous.Admission.Origin.WorkExecution.RunID
+	} else {
+		request.ContextSourceRun = ""
+		request.ContextKey = purpose
+	}
 	origin.WorkExecution = &request
 	budget := previous.Admission.Budget
 	budget.PreviousRun = previous.ID
-	next, err := s.Admit(t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
+	next, err := admitSessionFixture(s, t.Context(), AdmissionCommand{Lane: previous.Admission.Lane, Origin: origin, Crew: crew, Execution: previous.Admission.Execution, ContextView: previous.Admission.ContextView, Budget: budget})
 	if err != nil {
 		t.Fatal(err)
 	}

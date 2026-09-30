@@ -29,6 +29,9 @@ func (s *developmentSession) plannedSessionResources(ctx context.Context, work f
 	if err != nil {
 		return scope, false, err
 	}
+	if b.Development != nil && q.ContextKey != "" {
+		scope.OperationKeys = append(scope.OperationKeys, checkpointOperationKey(b.Development.GitRepository, q.WorkflowRun, q.ContextKey))
+	}
 	if err = s.rt.agents.store.PrepareWaitingWorkContinuation(ctx, q); err != nil {
 		return scope, false, err
 	}

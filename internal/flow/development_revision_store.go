@@ -13,7 +13,7 @@ func persistDevelopmentRevision(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return ErrStaleRun
 	}
 	g = registeredSpecification(g, q.WorkflowRun)
-	if err := persistRegisteredWork(ctx, tx, q.Project, q.Task, g); err != nil {
+	if err := persistRegisteredWork(ctx, tx, q.Project, g); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE flow_workflows SET specification=? WHERE project=? AND id=?`, canonicalJSON(g), q.Project, q.WorkflowRun); err != nil {

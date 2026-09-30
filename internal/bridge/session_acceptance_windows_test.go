@@ -200,7 +200,7 @@ func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
 	output := `{"contract":"findings_and_verdict","summary":"reviewed exact packet","verdict":"pass","findings":[]}`
 	if write {
 		submission := studio.LoopOutput{Contract: "implementation_result", Summary: "source written", Dispositions: dispositions}
-		if strings.Contains(string(raw), "revised_artifact") {
+		if sessionFixtureOutputContract(raw) == "revised_artifact" {
 			submission.Contract = "revised_artifact"
 		}
 		value, _ := json.Marshal(submission)
@@ -212,6 +212,24 @@ func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
 		output = string(value)
 	}
 	fmt.Fprint(w, developmentStream(output, "", ""))
+}
+
+// Read the selected Role's protected settings, not a contract name mentioned
+// inside quoted inputs, assignments or the conversation being continued.
+func sessionFixtureOutputContract(raw []byte) string {
+	var request struct{ Instructions string }
+	if json.Unmarshal(raw, &request) != nil {
+		return ""
+	}
+	for _, line := range strings.Split(request.Instructions, "\n") {
+		var settings struct {
+			Crew struct{ Role struct{ Output string } }
+		}
+		if json.Unmarshal([]byte(line), &settings) == nil && settings.Crew.Role.Output != "" {
+			return settings.Crew.Role.Output
+		}
+	}
+	return ""
 }
 
 func (f *sessionFixture) api(t *testing.T, route string, payload, out any) {

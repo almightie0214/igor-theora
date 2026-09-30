@@ -28,7 +28,7 @@ func conflictGitAdmission(t *testing.T, mode string, implementation Implementati
 	q := admission.Origin.WorkExecution
 	q.Task, q.WorkUnit, q.RunID = w.Origin.Task, w.Origin.WorkUnit, w.Origin.RunID
 	q.Material.WorkUnit, _ = json.Marshal(map[string]string{"ID": q.WorkUnit})
-	old, err := s.Admit(ctx, admission)
+	old, err := admitSessionFixture(s, ctx, admission)
 	if err != nil {
 		t.Fatal(err)
 	}

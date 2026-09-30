@@ -67,16 +67,16 @@ func TestManifestImmutableReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "manifest.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	first, err := s.Admit(ctx, c)
+	first, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.Admit(ctx, c)
+	again, err := admitSessionFixture(s, ctx, c)
 	if err != nil || !reflect.DeepEqual(first, again) {
 		t.Fatal("replay", err)
 	}
 	c.Origin.WorkExecution.ClaimToken = "changed"
-	if _, err = s.Admit(ctx, c); !errors.Is(err, ErrConflict) {
+	if _, err = admitSessionFixture(s, ctx, c); !errors.Is(err, ErrConflict) {
 		t.Fatal("changed claim", err)
 	}
 	first.Admission.Budget.Source = "mutated"
@@ -102,7 +102,7 @@ func TestManifestConcurrentReplay(t *testing.T) {
 	ids := make(chan AgentRunID, 8)
 	for range 8 {
 		wg.Go(func() {
-			m, err := s.Admit(context.Background(), c)
+			m, err := admitSessionFixture(s, context.Background(), c)
 			if err != nil {
 				t.Error(err)
 				return
@@ -127,7 +127,7 @@ func TestManifestEvidenceSeparate(t *testing.T) {
 	ctx := context.Background()
 	db, s := openJournal(t, filepath.Join(t.TempDir(), "evidence.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(ctx, c)
+	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

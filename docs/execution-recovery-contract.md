@@ -257,11 +257,33 @@ binary/tree·config·권한·provider profile과 필요한 원본을 검증 근�
 identity는 보존하며 자동 ALTER·row 변환·복사·삭제·보정·실행 이력 초기화를 하지 않는다.
 현재 schema의 기존 DB에는 독립 신규 table/index/trigger를 해당 owner가 멱등 초기화할 수 있다.
 
+정식 Local API의 신뢰된 설정 `PreservedSources`는 source ID와 원 DB의 절대 경로를 연결한다.
+`/api/storage/source/activate`는 그 ID·현재 Task/WorkflowRun·명령과 원 workflow/account/workspace
+identity를 받아 Flow 보호→Studio 봉인·회계→Flow 연결 receipt를 확정한다. HTTP 입력에는 경로와
+writer 종료 증명을 받지 않는다. `/api/storage/source/query`는 저장된 보호·연결·한계만 읽으며
+원 DB를 열거나 복원·실행하지 않는다. 연결 뒤에도 정식 명시적 Start가 필요하다.
+연결 명령은 원 경로를 읽기 전에 현재 Task/WorkflowRun/AccountingContext의 요청 의도를 Flow에
+기록한다. 부분 연결·원 파일 조회 실패에서는 그 문맥의 신규 claim과 현재 효과를 보류하며,
+독립 문맥·Task는 자신의 조건과 자원 검사를 통해 계속 진행한다.
+`/api/storage/source/reconcile`은 같은 source ID·새 관측 명령으로 원 native confirmation과
+usage를 정산한다. 성공한 활성화·정산 명령의 replay는 원 경로·lock이 없어도 저장된 receipt를
+먼저 반환한다. 새 관측만 원 writer 종료와 native 근거를 다시 인증하며 현재 Session이나 업무를
+실행·재선택하지 않는다.
+
 원 lifecycle row를 새 admission/parser로 읽어 실행하지 않는다. Source owner가 원 위치·IDs·
 bytes/digests·native reservation·writer/descendant 종료·최신 workspace/index·held resource와
 account별 known/unknown contribution을 확인해 봉인한다. 현재 Flow는 exact 충돌 자원 보호를,
 Studio는 같은 원 accounting source 연결을 설치한다. 같은 source identity와 command payload replay는
 기존 receipt를 반환하고 다른 payload는 거부한다. 부분 연결은 admission 완료가 아니다.
+원 계정 승계는 연결 receipt의 `AccountingContext`에 속한 현재 업무에만 적용한다. 구현·일반
+fix·새 관점은 같은 ContextKey에서 그 누적 계정을 잇고, 독립 리뷰·다른 sibling은 별도 계정을
+사용한다. 원 account contribution은 Workflow 합계에 한 번만 포함한다. 현재 명세에서 단일
+대상을 인증할 수 없으면 명시적으로 ContextKey를 선택하며 임의 업무의 계정을 공유하지 않는다.
+
+WAL이 남은 SQLite 원본은 읽기 전용 연결도 SHM reader marker를 변경할 수 있다. 원 writer 종료
+guard 아래 DB/WAL/SHM raw bytes를 현재 owner의 private scratch에 일시 복사하고 양쪽 fingerprint를
+대조한 뒤 그 snapshot에서 committed WAL까지 읽는다. 원 path·digest는 계속 원본 identity이며
+snapshot은 조회 뒤 정리한다. 현재 active table에 원 lifecycle row를 변환·복사하지 않는다.
 
 원 writer 종료·필수 원문·자원 보호·회계 연결을 증명하지 못하면 해당 충돌 자원의 새 효과를
 보류하고 한계·다음 owner/action을 표시한다. 무관한 sibling에는 전역 barrier를 만들지 않는다.
@@ -271,6 +293,9 @@ native receipt를 원 위치에서 관측·정산하는 reader는 활성 구형 
 연결 가능한 같은 WorkflowRun·업무·Session은 current owner command가 인증한다. 연결할 수
 없는 진행은 원 source와 사유를 남기고 명시적 Start의 fresh 경로로 이어받은 코드/checkpoint·
 누적 회계·effect 보호를 연결한다. Storage 선택·봉인·조회·Session 준비는 Start/admission을 대신하지 않는다.
+현재 workspace의 fresh 할당은 봉인된 원 HEAD를 사용하고 native Git receipt와 현재 lease로
+원 tracked/untracked/dirty 파일과 staged index를 복원한다. 원 allocation·Session·loop를 새 row로
+복사하지 않으며 복원 receipt replay는 이후 현재 작업을 덮어쓰지 않는다.
 Late confirmation·usage는 원 operation/account contribution/hold만 정산한다. 현재 Session 선택·
 head·prepared 요청은 바꾸지 않으며 unknown을 0이나 settled로 보정하지 않는다.
 

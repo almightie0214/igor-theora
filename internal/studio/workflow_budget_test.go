@@ -219,7 +219,7 @@ func assertWorkflowBudgetIndex(t *testing.T, s *Store) {
 func TestWorkflowBudgetUpdateRollsBackWithAccounting(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "workflow-atomic.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func assertWorkflowTokens(t *testing.T, s *Store, workflow string, input, output
 
 func admitWorkflowBudgetLoop(t *testing.T, s *Store, c AdmissionCommand) (RunManifest, LoopResult) {
 	t.Helper()
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -103,6 +103,34 @@ func readWorkflowSpecification(ctx context.Context, tx *sql.Tx, project ProjectK
 	return out, err
 }
 
+func readCurrentTaskSpecifications(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) (map[TaskID]WorkflowSpecification, error) {
+	query := `SELECT c.task_id,w.specification FROM flow_current_workflows c JOIN flow_workflows w ON w.project=c.project AND w.id=c.workflow_id WHERE c.project=?`
+	args := []any{project}
+	if goal != "" {
+		query += ` AND w.goal_id=?`
+		args = append(args, goal)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[TaskID]WorkflowSpecification)
+	for rows.Next() {
+		var task TaskID
+		var raw []byte
+		var specification WorkflowSpecification
+		if err = rows.Scan(&task, &raw); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(raw, &specification); err != nil {
+			return nil, err
+		}
+		out[task] = specification
+	}
+	return out, rows.Err()
+}
+
 func loadWorkflowAttempt(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	err := tx.QueryRowContext(ctx, `SELECT e.workflow_id,e.work_unit,u.session_purpose,json_extract(u.definition,'$.ContextKey') FROM flow_executions e JOIN flow_work_units u ON u.project=e.project AND u.workflow_id=e.workflow_id AND u.id=e.work_unit WHERE e.project=? AND e.id=?`, q.Project, q.RunID).Scan(&q.WorkflowRun, &q.WorkUnit, &q.SessionPurpose, &q.ContextKey)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -115,17 +143,15 @@ func loadWorkflowSessionSource(ctx context.Context, tx *sql.Tx, q *ExecutionRequ
 	if q.ContextKey == "" {
 		return nil
 	}
-	err := tx.QueryRowContext(ctx, `SELECT execution_id,workspace_source,accounting_source FROM flow_workflow_session_sources WHERE project=? AND workflow_id=? AND context_key=?`, q.Project, q.WorkflowRun, q.ContextKey).Scan(&q.ContextSourceRun, &q.WorkspaceSourceRun, &q.AccountingSourceRun)
+	var digest []byte
+	err := tx.QueryRowContext(ctx, `SELECT context_source,workspace_source,accounting_source,session_id,selection_revision,selection_command,preparation,handoff_digest FROM flow_workflow_session_sources WHERE project=? AND workflow_id=? AND context_key=? AND purpose=?`, q.Project, q.WorkflowRun, q.ContextKey, q.SessionPurpose).Scan(&q.ContextSourceRun, &q.WorkspaceSourceRun, &q.AccountingSourceRun, &q.SelectedSession, &q.SelectionRevision, &q.SelectionCommand, &q.SessionPreparation, &digest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	return err
-}
-
-// Settlement cannot choose context. Only a selected current execution may update
-// its own workspace/accounting projection; late source evidence remains original.
-func persistWorkflowSessionSource(ctx context.Context, tx *sql.Tx, c SettleCommand) error {
-	_, err := tx.ExecContext(ctx, `UPDATE flow_workflow_session_sources SET workspace_source=?,accounting_source=? WHERE project=? AND execution_id=? AND EXISTS(SELECT 1 FROM flow_work_progress p WHERE p.project=? AND p.current_execution=?)`, c.RunID, c.RunID, c.Project, c.RunID, c.Project, c.RunID)
+	if err == nil && len(digest) != len(q.SessionHandoffDigest) {
+		return ErrStaleRun
+	}
+	copy(q.SessionHandoffDigest[:], digest)
 	return err
 }
 
@@ -163,7 +189,7 @@ func registeredSpecification(g WorkflowSpecification, workflow string) WorkflowS
 				u.SessionPurpose = "review:" + string(u.ID)
 			}
 		}
-		if u.SessionPurpose == "" && u.Work.Kind == "executor" {
+		if u.SessionPurpose == "" && u.ExecutorKey != "" && u.Work.Kind != "deterministic" {
 			u.SessionPurpose = "work:" + string(u.ID)
 		}
 		if u.ContextKey == "" {
@@ -173,21 +199,16 @@ func registeredSpecification(g WorkflowSpecification, workflow string) WorkflowS
 	return g
 }
 
-func persistRegisteredWork(ctx context.Context, tx *sql.Tx, project ProjectKey, task TaskID, g WorkflowSpecification) error {
+func persistRegisteredWork(ctx context.Context, tx *sql.Tx, project ProjectKey, g WorkflowSpecification) error {
 	for _, u := range g.Units {
-		var dependencies []WorkDependency
-		for _, d := range g.Requirements {
-			if d.To == u.ID {
-				dependencies = append(dependencies, d)
-			}
-		}
+		dependencies := runIncoming(g, u.ID)
 		existing, err := readWorkUnit(ctx, tx, project, g.WorkflowRun, u.ID)
 		if err == nil {
 			var declared []byte
 			if err = tx.QueryRowContext(ctx, `SELECT requirements FROM flow_work_units WHERE project=? AND workflow_id=? AND id=?`, project, g.WorkflowRun, u.ID).Scan(&declared); err != nil {
 				return err
 			}
-			if !reflect.DeepEqual(existing, u) || !bytes.Equal(declared, canonicalJSON(sortValues(dependencies))) {
+			if !reflect.DeepEqual(existing, u) || !bytes.Equal(declared, canonicalJSON(dependencies)) {
 				return ErrIdempotencyConflict
 			}
 			continue
@@ -195,7 +216,7 @@ func persistRegisteredWork(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO flow_work_units VALUES(?,?,?,?,?,?,?,?)`, project, g.WorkflowRun, u.ID, u.Parent, u.Meaning, u.SessionPurpose, canonicalJSON(u), canonicalJSON(sortValues(dependencies))); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO flow_work_units VALUES(?,?,?,?,?,?,?,?)`, project, g.WorkflowRun, u.ID, u.Parent, u.Meaning, u.SessionPurpose, canonicalJSON(u), canonicalJSON(dependencies)); err != nil {
 			return err
 		}
 		state := WorkPending

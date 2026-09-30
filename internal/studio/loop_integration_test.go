@@ -31,7 +31,7 @@ func loopFixture(t *testing.T) (*Store, LoopCommand, ExecutionAuthority) {
 	a := m.Admission
 	a.Origin.WorkExecution.RunID = "loop-node"
 	a.Execution.Workspace = t.TempDir()
-	admitted, err := s.Admit(context.Background(), AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
+	admitted, err := admitSessionFixture(s, context.Background(), AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
 	if err != nil {
 		t.Fatal(err)
 	}

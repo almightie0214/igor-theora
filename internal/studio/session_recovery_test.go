@@ -21,7 +21,7 @@ func TestSessionRecoveryAdmissionReplayRetainsSourceAndReason(t *testing.T) {
 	}
 	c := sessionRecoveryAdmission(t, first)
 	for range 2 {
-		next, err := s.Admit(t.Context(), c)
+		next, err := admitSessionFixture(s, t.Context(), c)
 		if err != nil || next.Admission.SessionSource == nil || next.Admission.SessionSource.View != view.ID || next.Admission.SessionRecoveryReason != "session_head_restored_from_source_ledger" {
 			t.Fatal("recovery/replay changed source", next, err)
 		}
@@ -34,7 +34,7 @@ func TestSessionRecoveryWithoutLedgerRebuildsExplicitWorkContext(t *testing.T) {
 	c := sessionRecoveryAdmission(t, first)
 	var saved RunManifest
 	for range 2 {
-		next, err := s.Admit(t.Context(), c)
+		next, err := admitSessionFixture(s, t.Context(), c)
 		if err != nil || next.Admission.SessionSource != nil || next.Admission.SessionRecoveryReason != "session_context_unavailable_rebuilt_from_retained_work" {
 			t.Fatal("rebuild/replay lost recovery decision", next, err)
 		}

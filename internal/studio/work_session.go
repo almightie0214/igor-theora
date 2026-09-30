@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"reflect"
 )
 
@@ -10,6 +11,13 @@ import (
 // Missing admission is absence of work, never a reason to scan old attempts.
 func (s *Store) WorkSession(ctx context.Context, q WorkExecutionRequest) (RunManifest, error) {
 	return s.workSource(ctx, q, q.ContextSourceRun, true)
+}
+
+// WorkBudgetSource follows the exact retained work/accounting predecessor even
+// when a new conversation deliberately has no transcript source.
+func (s *Store) WorkBudgetSource(ctx context.Context,q WorkExecutionRequest) (RunManifest,error) {
+ if q.ContextSourceRun != "" { return s.WorkSession(ctx,q) }
+ return s.workSource(ctx,q,q.WorkspaceSourceRun,false)
 }
 
 func (s *Store) workSource(ctx context.Context, q WorkExecutionRequest, source string, contextSource bool) (RunManifest, error) {
@@ -58,6 +66,15 @@ func validateWorkSource(q WorkExecutionRequest, m RunManifest, a *FixAssignmentM
 		return ErrConflict
 	}
 	if p.WorkUnit != q.WorkUnit {
+		if q.Material != nil {
+			var unit struct {
+				SourceWork                string
+				InvestigationContinuation *struct{ SourceRun string }
+			}
+			if json.Unmarshal(q.Material.WorkUnit, &unit) == nil && unit.SourceWork == p.WorkUnit && unit.InvestigationContinuation != nil && unit.InvestigationContinuation.SourceRun == p.RunID {
+				return nil
+			}
+		}
 		return validateImplementationSession(m, a)
 	}
 	if p.ExecutorKey != q.ExecutorKey {

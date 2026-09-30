@@ -11,7 +11,7 @@ import (
 func TestCurrentExecutionReadsBoundedBudgetWithoutHistory(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "current.sqlite"))
 	c := manifestFixture(t, s)
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,12 +75,12 @@ func seedLargeCurrentStudioHistory(t *testing.T, s *Store, m RunManifest) {
 func TestCurrentExecutionBatchPreservesOrderAndMissingIDs(t *testing.T) {
 	_, store := openJournal(t, filepath.Join(t.TempDir(), "batch.sqlite"))
 	command := manifestFixture(t, store)
-	first, err := store.Admit(t.Context(), command)
+	first, err := admitSessionFixture(store, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
 	command.Origin.WorkExecution.RunID = "second-attempt"
-	second, err := store.Admit(t.Context(), command)
+	second, err := admitSessionFixture(store, t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}

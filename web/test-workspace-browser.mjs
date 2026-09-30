@@ -12,7 +12,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
     window.workspaceFetch = fetch;
     window.workspaceCalls = [];
     window.workspaceOffline = false;
-    const task = (ID, Key, Objective) => ({ ID, Key, Objective, Graph: { Nodes: [{ ID: ID + '-implement', Key: 'Implement' }] } });
+    const task = (ID, Key, Objective) => ({ ID, Key, Objective, Workflow: { WorkflowRun: ID + '-workflow', Units: [{ ID: ID + '-implement', Key: 'Implement' }] } });
     window.workspaceGoals = [{ State: 'active', Tasks: { a: 'completed', b: 'running', c: 'running', d: 'registered' }, Bundle: {
       Project: 'igor-theora', ID: 'g1', Key: 'WORKSPACE', Objective: '더 나은 작업 공간 만들기', Graph: { ID: 'graph-1', Revision: 1 },
       Tasks: [task('a', 'T10', '작업 공간 기반 정리'), task('b', 'T2', '그래프와 실행 흐름'), task('c', 'T1', '역할별 모델과 계정 설정'), task('d', 'T11', '독립 검토와 통합')],
@@ -26,7 +26,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
       const payload = JSON.parse(options.body);
       if (route === '/api/execution/control/query') return { ok: true, json: async () => ({Project:'igor-theora', ScopeRevision:1, Pause:{Project:'igor-theora',Revision:0,Paused:false}, Targets: workspaceGoals.flatMap(goal => goal.Bundle.Tasks.map(task => ({Target:{Kind:'task',Project:'igor-theora',Goal:goal.Bundle.ID,Task:task.ID},Action:goal.Tasks[task.ID]==='running'?'stop':goal.Tasks[task.ID]==='completed'?'none':'start',Shape:{Selected:goal.Tasks[task.ID]==='running',Lifecycle:goal.Tasks[task.ID],Owner:'flow',Reason:'fixture',DetailsStatus:'ok'}})))}) };
       if (route === '/api/flow/tasks/query') return { ok: true, json: async () => structuredClone({ Project: 'igor-theora', Goals: workspaceGoals }) };
-      if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: workspaceGoals.find(g => g.Bundle.ID === payload.Goal).Bundle }, Frontier: { Nodes: {} }, Nodes: {} }) };
+      if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: workspaceGoals.find(g => g.Bundle.ID === payload.Goal).Bundle }, Frontier: { Units: {} }, Units: {} }) };
       return { ok: false, status: 404, json: async () => ({ Error: 'fixture_no_evidence' }) };
     };
     document.querySelector('#task-project').value = 'igor-theora';

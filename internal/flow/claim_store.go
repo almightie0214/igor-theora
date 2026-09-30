@@ -23,14 +23,14 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand) (Decisio
 	if err = json.Unmarshal(data, &s.Bundle); err != nil {
 		return s, o, err
 	}
+	current, err := readCurrentTaskSpecifications(ctx, tx, c.Project, c.Goal)
+	if err != nil {
+		return s, o, err
+	}
 	for i := range s.Bundle.Tasks {
-		w, e := readCurrentWorkflow(ctx, tx, c.Project, s.Bundle.Tasks[i].ID)
-		if e != nil {
-			return s, o, e
-		}
-		g, e := readWorkflowSpecification(ctx, tx, c.Project, w.ID)
-		if e != nil {
-			return s, o, e
+		g, found := current[s.Bundle.Tasks[i].ID]
+		if !found {
+			return s, o, sql.ErrNoRows
 		}
 		s.Bundle.Tasks[i].Workflow = g
 	}
@@ -156,7 +156,12 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	if r.ResumeExisting {
 		return persistResumedClaim(ctx, tx, *r, p, now)
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.Project, r.RunID, r.WorkflowRun, r.WorkUnit, r.TaskGraph.ID, r.TaskGraph.Revision, r.Epoch, r.ClaimToken, canonicalJSON(r.Inputs), canonicalJSON(r.Policy), r.ReplayClass, canonicalJSON(*r))
+	source, err := preservedSourceExecutionBinding(ctx, tx, r.Project, r.WorkflowRun)
+	if err != nil {
+		return err
+	}
+	r.PreservedSource = source
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.Project, r.RunID, r.WorkflowRun, r.WorkUnit, r.TaskGraph.ID, r.TaskGraph.Revision, r.Epoch, r.ClaimToken, canonicalJSON(r.Inputs), canonicalJSON(r.Policy), r.ReplayClass, canonicalJSON(*r))
 	if err != nil {
 		return err
 	}

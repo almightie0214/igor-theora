@@ -38,7 +38,7 @@ func submissionResultSourceWithOutput(t *testing.T, prepare func(*Store, RunMani
 		t.Fatal(err)
 	}
 	c.Execution.Workspace = w.Path
-	m, err := s.Admit(t.Context(), c)
+	m, err := admitSessionFixture(s, t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

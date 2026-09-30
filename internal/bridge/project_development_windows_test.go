@@ -103,6 +103,77 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 	waitProductCompletion(t, f, bundle)
 }
 
+func TestProjectDevelopmentAcceptedTaskAdmitsSuccessorWithinSameStart(t *testing.T) {
+	f := productPipelineFixture(t)
+	f.findings.Store(1)
+	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("de", 32), Title: "Accepted result unlocks the next Task", Template: "development", Tasks: []GoalDraftTask{{Title: "First", Content: "publish a source record after resolving the review finding"}, {Title: "Successor", Content: "publish a second record after the first Task is accepted", Predecessors: []int{0}}}}
+	f.api(t, "/api/authoring/publish", draft, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "successor-start"))
+	var list flow.TaskListProjection
+	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
+	if len(list.Goals) != 1 || len(list.Goals[0].Bundle.Tasks) != 2 {
+		t.Fatal("formal authoring did not register both Tasks", list)
+	}
+	bundle := list.Goals[0].Bundle
+	waitProductGoalAcceptance(t, f, bundle)
+	assertSuccessorAcceptedWithinStart(t, f, bundle)
+}
+
+func waitProductGoalAcceptance(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Minute)
+	for time.Now().Before(deadline) {
+		var state flow.RuntimeQuery
+		f.api(t, "/api/flow/runtime/query", localQuery{Project: bundle.Project, Goal: bundle.ID}, &state)
+		complete := true
+		for _, task := range bundle.Tasks {
+			complete = complete && state.Tasks[task.ID] == flow.TaskSucceeded
+		}
+		if complete {
+			return
+		}
+		assertProductNodeState(t, f, state)
+		time.Sleep(100 * time.Millisecond)
+	}
+	logProductCompletionDiagnostics(t, f, bundle)
+	t.Fatal("the same formal Start did not accept both dependent Tasks")
+}
+
+func assertSuccessorAcceptedWithinStart(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {
+	t.Helper()
+	scope, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
+	if err != nil || scope.CommandID != "successor-start" || len(scope.Members) != 2 {
+		t.Fatal("dependent Task required another Start", scope, err)
+	}
+	var state flow.RuntimeQuery
+	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
+	for _, task := range bundle.Tasks {
+		if state.Tasks[task.ID] != flow.TaskSucceeded {
+			t.Fatal("model activity was mistaken for Task acceptance", task.ID, state.Tasks)
+		}
+	}
+	history, err := f.server.runtime.root.flow.QueryExecution(t.Context(), bundle.Project, bundle.ID, 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Edges) != 1 || bundle.Edges[0].Kind != flow.RequiresSuccess {
+		t.Fatal("the formal draft lost its dependency", bundle.Edges)
+	}
+	sourceTask := bundle.Edges[0].From
+	type resultKind struct{ Stage, Outcome string }
+	counts := map[resultKind]int{}
+	for _, run := range history.Runs {
+		if run.Task == sourceTask && run.Result != nil {
+			counts[resultKind{run.Stage, run.Result.Outcome}]++
+		}
+	}
+	for kind, expected := range map[resultKind]int{{string(flow.DevelopmentGate), string(flow.DevelopmentGatePassed)}: 2, {string(flow.DevelopmentReview), string(flow.DevelopmentReviewPassed)}: 1, {string(flow.DevelopmentReview), string(flow.DevelopmentChangesRequested)}: 1} {
+		if counts[kind] != expected {
+			t.Fatal("first Task skipped actual fix, candidate Gate or independent rereview", kind, expected, counts)
+		}
+	}
+}
+
 func TestFlowRunnerDevelopmentJourneyHasNoBridgeSettlementCallback(t *testing.T) {
 	f := productPipelineFixture(t)
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("bf", 32), Title: "Flow runner journey", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write and publish one source record"}}}

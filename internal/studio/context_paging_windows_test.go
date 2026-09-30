@@ -335,7 +335,7 @@ func TestContextPagingInvocationRejectsFinalizationAfterHeadChange(t *testing.T)
 		t.Fatal(err)
 	}
 	admission.Execution.Workspace = worktree.Path
-	manifest, err := store.Admit(t.Context(), admission)
+	manifest, err := admitSessionFixture(store, t.Context(), admission)
 	if err != nil {
 		t.Fatal(err)
 	}
