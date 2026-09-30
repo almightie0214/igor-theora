@@ -62,15 +62,7 @@ func (r Root) ActivatePreservedSource(ctx context.Context, c PreservedSourceActi
 		return out, err
 	}
 	defer func() { err = errors.Join(err, lease.Close()) }()
-	files, digest, err := studio.PreservedSourceFingerprint(c.Path)
-	if err != nil {
-		return out, err
-	}
-	protection := flow.PreservedSourceCommand{Source: c.Source, Command: c.Command + "/protect", Path: c.Path, Digest: digest}
-	for _, file := range files {
-		protection.Files = append(protection.Files, flow.PreservedSourceFile{Path: file.Path, Size: file.Size, Digest: file.Digest, Missing: file.Missing})
-	}
-	out.Protection, err = r.flow.ProtectPreservedSource(ctx, protection, guard)
+	out.Protection, err = r.preservedSourceActivationProtection(ctx, c, guard)
 	if err != nil {
 		return out, err
 	}
@@ -79,7 +71,12 @@ func (r Root) ActivatePreservedSource(ctx context.Context, c PreservedSourceActi
 			err = errors.Join(err, r.flow.PreservedSourceConnectionFailed(context.WithoutCancel(ctx), c.Source, err.Error()))
 		}
 	}()
+	digest := out.Protection.Digest
 	out.Seal, err = r.studio.SealPreservedSource(ctx, studio.PreservedSourceCommand{Source: c.Source, Command: c.Command + "/seal", Path: c.Path, Digest: digest}, guard)
+	if err != nil {
+		return out, err
+	}
+	proof, err := r.preservedSourceActivationProof(ctx, c, out.Seal)
 	if err != nil {
 		return out, err
 	}
@@ -107,8 +104,8 @@ func (r Root) ActivatePreservedSource(ctx context.Context, c PreservedSourceActi
 		if e := guard(ctx, c.Path); e != nil {
 			return e
 		}
-		if !out.Seal.WriterEnded || !out.Seal.WorkspacePreserved {
-			return fmt.Errorf("%w: %s", ErrPreservedSourceProtected, strings.Join(out.Seal.Limitations, "; "))
+		if !out.Seal.WorkspacePreserved || !proof.WriterEnded || !proof.WorkspacePreserved {
+			return fmt.Errorf("%w: %s", ErrPreservedSourceProtected, strings.Join(proof.Limitations, "; "))
 		}
 		if q.Source != out.Seal.Source || q.SealDigest != out.Seal.Digest || q.AccountingDigest != out.Accounting.Digest || string(q.Project) != out.Accounting.Project || q.Workflow != out.Accounting.Workflow {
 			return studio.ErrConflict

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,7 +43,12 @@ func readPreservedNativeEvidence(ctx context.Context, c PreservedSourceCommand, 
 
 func readPreservedManifests(ctx context.Context, db *sql.DB, out *PreservedSourceSeal) error {
 	// This exact native shape is deliberately not an active admission parser.
-	rows, err := db.QueryContext(ctx, `SELECT run_id,project,node_run,admission FROM studio_runs ORDER BY run_id`)
+	// The original claim receipt's append-only sequence orders writers across
+	// retry/fix work units. Random Studio IDs convey no chronological evidence.
+	rows, err := db.QueryContext(ctx, `SELECT s.run_id,s.project,s.node_run,s.admission,
+ (SELECT min(e.sequence) FROM flow_events e WHERE e.project=s.project AND e.run_id=s.node_run
+ AND json_extract(e.evidence,'$.Request.Project')=s.project AND json_extract(e.evidence,'$.Request.RunID')=s.node_run) AS claim_sequence
+ FROM studio_runs s ORDER BY claim_sequence,s.run_id`)
 	if err != nil {
 		return fmt.Errorf("unsupported original native manifest: %w", err)
 	}
@@ -51,33 +57,23 @@ func readPreservedManifests(ctx context.Context, db *sql.DB, out *PreservedSourc
 	for rows.Next() {
 		var run, project, execution string
 		var raw []byte
-		if err = rows.Scan(&run, &project, &execution, &raw); err != nil {
+		var sequence sql.NullInt64
+		if err = rows.Scan(&run, &project, &execution, &raw, &sequence); err != nil {
 			return err
 		}
-		var native struct {
-			Execution struct{ Workspace, Scratch string }
-			Origin    struct {
-				NodeRun struct{ WorkflowRun, RunID string }
-			}
-		}
-		if !validKey(run) || !validKey(project) || !validKey(execution) || json.Unmarshal(raw, &native) != nil {
-			return ErrConflict
+		path, origin, e := originalNativeManifestWorkspace(raw, run, project, execution, sequence)
+		if e != nil {
+			return e
 		}
 		out.Evidence = append(out.Evidence, PreservedSourceEvidence{Kind: "original_manifest", Identity: run, Digest: sha256.Sum256(raw), Raw: raw})
-		if native.Execution.Workspace != "" {
-			paths[native.Execution.Workspace] = [2]string{native.Origin.NodeRun.WorkflowRun, native.Origin.NodeRun.RunID}
+		if path != "" {
+			paths[path] = origin
 		}
 	}
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	for _, path := range slices.Sorted(func(yield func(string) bool) {
-		for path := range paths {
-			if !yield(path) {
-				return
-			}
-		}
-	}) {
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		workspace, e := preservedWorkspace(ctx, path)
 		workspace.Execution = paths[path][1]
 		if e == nil {
@@ -93,6 +89,28 @@ func readPreservedManifests(ctx context.Context, db *sql.DB, out *PreservedSourc
 		out.Workspaces = append(out.Workspaces, workspace)
 	}
 	return nil
+}
+
+// originalNativeManifestWorkspace separates mutable allocation ownership from
+// a Review's read-only repository binding without admitting the old manifest.
+func originalNativeManifestWorkspace(raw []byte, run, project, execution string, sequence sql.NullInt64) (string, [2]string, error) {
+	var native struct {
+		Execution struct{ Workspace, Scratch string }
+		Review    *json.RawMessage
+		Origin    struct {
+			NodeRun struct{ WorkflowRun, RunID, Project string }
+		}
+	}
+	if !validKey(run) || !validKey(project) || !validKey(execution) || json.Unmarshal(raw, &native) != nil {
+		return "", [2]string{}, ErrConflict
+	}
+	if native.Execution.Workspace == "" || native.Review != nil {
+		return "", [2]string{}, nil
+	}
+	if !sequence.Valid || sequence.Int64 <= 0 || native.Origin.NodeRun.RunID != execution || native.Origin.NodeRun.Project != project {
+		return "", [2]string{}, ErrConflict
+	}
+	return native.Execution.Workspace, [2]string{native.Origin.NodeRun.WorkflowRun, native.Origin.NodeRun.RunID}, nil
 }
 
 func readPreservedNativeWriters(ctx context.Context, db *sql.DB, out *PreservedSourceSeal) error {

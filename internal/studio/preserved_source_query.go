@@ -39,3 +39,27 @@ func (s *Store) QueryPreservedSourceObservation(ctx context.Context, source, com
 	})
 	return request, out, found, err
 }
+
+// QueryLatestPreservedSourceObservation returns only an owner-authenticated
+// reconciliation observation; the immutable initial seal remains separate.
+func (s *Store) QueryLatestPreservedSourceObservation(ctx context.Context, source string) (request PreservedSourceCommand, out PreservedSourceSeal, found bool, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var input, output []byte
+		e := tx.QueryRowContext(ctx, `SELECT request,observation FROM studio_preserved_source_observations WHERE source=? ORDER BY rowid DESC LIMIT 1`, source).Scan(&input, &output)
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		if e = json.Unmarshal(input, &request); e != nil {
+			return e
+		}
+		if e = json.Unmarshal(output, &out); e != nil {
+			return e
+		}
+		found = true
+		return nil
+	})
+	return request, out, found, err
+}

@@ -62,14 +62,18 @@ func (s *Store) LinkPreservedSourceAccounting(ctx context.Context, c PreservedSo
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
+		var initial PreservedSourceSeal
+		if e = tx.QueryRowContext(ctx, `SELECT seal FROM studio_preserved_sources WHERE source=?`, c.Source).Scan(&raw); e != nil {
+			return e
+		}
+		if json.Unmarshal(raw, &initial) != nil || initial.Digest != c.SealDigest {
+			return ErrConflict
+		}
 		seal, e := latestPreservedSourceTx(ctx, tx, c.Source)
 		if e != nil {
 			return e
 		}
-		if seal.Digest != c.SealDigest {
-			return ErrConflict
-		}
-		out = PreservedSourceAccountingReceipt{Source: c.Source, Command: c.Command, Project: c.Project, Workflow: c.Workflow, SourceWorkflow: c.SourceWorkflow, SealDigest: seal.Digest}
+		out = PreservedSourceAccountingReceipt{Source: c.Source, Command: c.Command, Project: c.Project, Workflow: c.Workflow, SourceWorkflow: c.SourceWorkflow, SealDigest: initial.Digest}
 		for _, account := range sourceAccountingContributions(seal, c.Project, c.SourceWorkflow) {
 			if e = replacePreservedSourceAccount(ctx, tx, c.Project, c.Workflow, c.Source, account); e != nil {
 				return e
