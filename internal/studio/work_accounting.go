@@ -32,7 +32,7 @@ func prepareAdmissionPreservedSource(ctx context.Context, tx *sql.Tx, a *Admissi
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	a.PreservedSource, err = preservedSourceAdmission(ctx, tx, q.Project, q.WorkflowRun, q.ContextKey,q.PreservedSource)
+	a.PreservedSource, err = preservedSourceAdmission(ctx, tx, q.Project, q.WorkflowRun, q.ContextKey, q.PreservedSource)
 	return err
 }
 
@@ -92,7 +92,15 @@ func accountingPredecessor(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot,
 		return "", ErrConflict
 	}
 	if !accountingPredecessorBound(a, prior, identity) {
-		return "", ErrConflict
+		// Accounting is prepared before Sessions, so authenticate the immutable
+		// fresh preparation here rather than relying on an unset admission field.
+		if err := validateAdmissionSessionPreparation(ctx, tx, &a); err != nil {
+			return "", err
+		}
+		h := a.SessionPreparation.Handoff
+		if !a.SessionPreparation.Fresh || q.ContextSourceRun != "" || q.WorkspaceSourceRun != p.RunID || h.SourceExecution != p.RunID || h.WorkspaceSourceRun != p.RunID || h.AccountingSourceRun != q.AccountingSourceRun {
+			return "", ErrConflict
+		}
 	}
 	if err := validateRecoverySourceEffects(ctx, tx, prior, true); err != nil {
 		return "", err

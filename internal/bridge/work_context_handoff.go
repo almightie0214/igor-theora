@@ -36,11 +36,10 @@ func (a *agentRuntime) prepareFreshWorkPerspective(ctx context.Context, q flow.E
 		return flow.WorkContextSelection{}, err
 	}
 	facts, err := json.Marshal(struct {
-		Task       *studio.TaskMaterial
 		Evidence   [32]byte
 		Claim      string
 		Unverified string
-	}{request.Material, proposal.SourceResultDigest, proposal.Guidance, "Prior diagnosis is a claim; verify it against current code and cited owner evidence."})
+	}{proposal.SourceResultDigest, proposal.Guidance, "Prior diagnosis is a claim; verify it against current code and cited owner evidence."})
 	if err != nil {
 		return flow.WorkContextSelection{}, err
 	}
