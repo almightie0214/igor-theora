@@ -7,15 +7,17 @@ import (
 	"errors"
 )
 
-// Explicit resumed results supersede the latest claim's binding. Otherwise the
-// latest immutable claim carries the admitted continuation, without history search.
+const currentContinuationQuery = `SELECT r.id,r.result FROM flow_work_progress p JOIN flow_execution_records r ON r.project=p.project AND r.id=p.current_execution WHERE p.project=? AND p.workflow_id=? AND p.id=?`
+
+// The current progress pointer selects the immutable continuation claim; a new
+// work item without a current execution uses its registered source lineage.
 func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	if err := loadTaskCompletionRestartLineage(ctx, tx, q); err != nil {
 		return err
 	}
 	var data []byte
 	var run string
-	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_execution_records WHERE project=? AND workflow_id=?  AND work_unit=? ORDER BY execution_sequence DESC LIMIT 1`, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&run, &data)
+	err := tx.QueryRowContext(ctx, currentContinuationQuery, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&run, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return loadRegisteredWorkContinuation(ctx, tx, q)
 	}
@@ -123,7 +125,9 @@ func loadTaskCompletionRestartLineage(ctx context.Context, tx *sql.Tx, q *Execut
 // pins the original checkpoint/accounting continuation. This is not Session
 // selection: context reuse or fresh perspective is bound independently.
 func loadRegisteredWorkContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
- if q.FreshRecovery!=nil{return loadIntegrationReentryLineage(ctx,tx,q)}
+	if q.FreshRecovery != nil {
+		return loadIntegrationReentryLineage(ctx, tx, q)
+	}
 	u, err := readWorkUnit(ctx, tx, q.Project, q.WorkflowRun, q.WorkUnit)
 	if err != nil {
 		return err
