@@ -2,7 +2,7 @@
 
 이 디렉터리는 [운영 UI 화면 계약](../docs/ui-design.md#2-화면-구조)의 presentation owner다. 작업 데이터, command receipt, credential, scheduler를 소유하지 않는다. 이전 화면 틀과 CSS를 교체하고 [목업 reference](../docs/mockups/README.md)의 레이아웃·밀도·탐색 구조에 기존 owner API를 연결한다.
 
-화면은 고정 sidebar, topbar, 페이지별 content scroll로 구성한다. 워크스페이스 하위 메뉴는 작업·실행 기록·설정으로 구성한다. 에이전트 설정은 설정 → 역할별 모델 안에서 제공하며 별도 페이지로 이동하지 않는다. 설정은 `settings-view.js`의 일반·역할별 모델·AI 계정·계정 자동 선택·테마 중 하나만 표시한다. 역할 카드는 `settings-summaries.js`의 프로바이더·모델·추론·속도 드롭다운에서 바로 편집하며 지원되는 조합은 기존 controller와 exact command 경계로 자동 저장한다. 계정은 전역 로그인 계정과 로테이션 정책을 사용한다. `role-settings`, `rotation-settings`, `global-settings` slot은 분리해 계속 mount하며 메뉴 이동으로 draft·receipt·pending 원본을 제거하지 않는다.
+화면은 고정 sidebar, topbar, 페이지별 content scroll로 구성한다. 워크스페이스 하위 메뉴는 작업·실행 기록·설정으로 구성한다. 에이전트 설정은 설정 → 역할별 모델 안에서 제공하며 별도 페이지로 이동하지 않는다. 설정은 `settings-view.js`의 일반·역할별 모델·AI 계정·계정 자동 선택·테마 중 하나만 표시한다. 역할 카드는 `settings-summaries.js`의 통합 모델 드롭다운·추론 슬라이더·Codex 일반/빠름 토글에서 바로 편집하며 지원되는 조합은 기존 controller와 exact command 경계로 자동 저장한다. 계정은 전역 로그인 계정과 로테이션 정책을 사용한다. `role-settings`, `rotation-settings`, `global-settings` slot은 분리해 계속 mount하며 메뉴 이동으로 draft·receipt·pending 원본을 제거하지 않는다.
 
 `activity-view.js`는 기존 실행 기록의 read-only 페이지다. 사용자가 조회하면 선택 Goal의 Flow Run history를 표시한다. 이는 #379 Task reader에 과거 Task run·Graph revision·retry history 탐색을 추가하는 것이 아니다. 역할 편집은 `tasks.js`가 설정 내 `role-settings` slot에 연결한 단일 Crew 설정 controller가 담당한다. Project/Goal identity와 늦은 응답을 검사하며 조회 실패 시 이전 데이터임을 명시한다. 이 페이지는 역할·Agent를 만들거나 Run을 실행하지 않는다.
 
@@ -10,7 +10,7 @@
 
 기본 보기는 한 full-width table의 Goal rows와 선택 Goal 하나의 Task Graph다. `Goal N / Tasks N` table header는 자동 갱신한 마지막 Flow 목록 snapshot에서 계산하고 스크롤 중 고정하며, List는 현재 보이는 Task의 Goal row를 그 아래에 고정한다. 검색, Goal disclosure, 보기 전환과 Task 열기는 read-only다. 현재 Project Goal·전체 Task 수와 `running`·`completed` 수는 같은 Flow owner snapshot에서 파생한다. 과거 Run이나 latched TaskActive만으로 실행 중을 추측하지 않는다. 기본 `registered` chip은 숨기고 상세 execution projection은 이전 시도의 중단·복구 근거만 제공한다.
 
-프로젝트 연결은 sidebar의 워크스페이스 카드 아래, 새 목표 등록·작업 검색·목록/Graph 전환은 workspace toolbar 한 row에 둔다. 새 목표 등록은 PublishCommand draft 영역을 펼치고 입력으로 focus를 이동한다. 연결 성공 시 연결 양식을 접으며 draft나 pending 원본은 화면 이동으로 제거하지 않는다. Project control은 topbar에, Goal·Task compact 실행 control은 각 workspace 행에 둔다. 큰 scope bar, endpoint checkbox/draft, 승인 evidence/resource panel, 수동 새로고침과 pause/drain control은 일반 작업 공간에 mount하지 않는다.
+프로젝트 열기는 sidebar의 워크스페이스 카드 아래에 두고 폴더 선택·최근 프로젝트로 연결한다. 등록과 실행 연결은 [프로젝트 폴더 계약](../docs/project-folders.md)을 따른다. 새 목표 등록·작업 검색·목록/Graph 전환은 workspace toolbar 한 row에 둔다. 새 목표 등록은 PublishCommand draft 영역을 펼치고 입력으로 focus를 이동한다. 연결 성공 시 연결 양식을 접으며 draft나 pending 원본은 화면 이동으로 제거하지 않는다. Project control은 topbar에, Goal·Task compact 실행 control은 각 workspace 행에 둔다. 큰 scope bar, endpoint checkbox/draft, 승인 evidence/resource panel, 수동 새로고침과 pause/drain control은 일반 작업 공간에 mount하지 않는다.
 
 `shell.setOverview(snapshot)`은 Project/Goal/Task 수치만 표시한다. Shell은 Goal 목록, Task 선택이나 실행 command를 생성하지 않는다. `test-workspace-browser.mjs`가 full-width table, sticky count/Goal header, 단일 Graph accordion, Graph/list와 Task 복구, endpoint-free DOM, read-only navigation, stale/focus와 320px 접근을 검증한다.
 
@@ -178,15 +178,15 @@ Focused 검증: `node web/test-account-settings.mjs`, 기존 `web/test-shell.mjs
 
 ## Project 역할 모델 설정
 
-[`mountRoleSettings`](role-settings.js)는 설정 → 역할별 모델의 Implementer / Reviewer / Fixer / Conductor / Budget Conductor 카드에서 네 드롭다운을 한 줄로 제공합니다. 별도 편집 폼 없이 유효한 선택을 자동 저장하며 좁은 화면은 세로로 배치합니다. 기존 Crew registry에 등록된 역할만 편집하며 Agent/Role registry·contracts를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
+[`mountRoleSettings`](role-settings.js)는 설정 → 역할별 모델의 Implementer / Reviewer / Fixer / Conductor / Budget Conductor 카드에서 모델 드롭다운·추론 슬라이더·Codex 일반/빠름 토글을 한 줄로 제공합니다. Provider와 protocol은 관측한 모델 선택으로 연결하며 동일 ID의 다른 provider/protocol은 구분합니다. 모델 선택 시 지원되는 추론·속도는 유지하고 미지원 선택은 관측 기본 effort(미보고면 지원 최저 effort)와 일반 속도로 바꿉니다. 추론은 지원 effort 순서로 표시하며 드래그를 놓거나 키보드로 변경할 때 저장합니다. 다시 저장·변경 취소 버튼과 조합 지원 안내 문구는 제공하지 않습니다. 별도 편집 폼 없이 유효한 선택을 자동 저장하며 좁은 화면은 세로로 배치합니다. 기존 Crew registry에 등록된 역할만 편집하며 Agent/Role registry·contracts를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
 
 - `/api/crew/current`는 `crew.Root.QueryCurrent`의 최신 설정을 반환합니다. `/api/crew/query`는 계속 exact revision만 조회하며 과거 receipt를 현재 설정으로 대체하지 않습니다.
 - `/api/studio/role/validate`는 `{Project, Revision, Route}`를 받아 Crew의 현재 revision·route shape·Route/Role 요구사항의 합집합과 Studio의 저장된 account/catalog를 검증합니다. Route policy는 provider와 같은 ID·양의 정수 revision·해당 exact rotation policy의 존재를 확인하며, 잘못된 reference는 `invalid_route_policy` 또는 `route_policy_not_found`로 표시합니다. 응답은 같은 Project/revision/route와 `Valid`, allowlisted `Issues`, credential 없는 `Catalogs`입니다. 이 query는 네트워크 관측·credential refresh·Run 생성을 하지 않습니다.
 - 에이전트 화면은 계정 선택을 노출하지 않으며 변경한 역할은 고정·명시적 pool 없이 전역 로그인 계정을 자동 선택합니다. 프로젝트 연결/허용 목록 API가 없습니다. 저장은 관측 모델·effort·tier·capability를 검증하고 새 Run에서 전역 정책을 확정합니다. 계정·catalog·credential은 호출별 immutable binding으로 기록합니다.
 - Studio validation은 저장 전 조회 시점의 evidence이지 dispatch 권한이 아닙니다. 기존 Crew publish의 command/revision CAS와 실행 직전 Studio의 현재 revocation/catalog 검증을 대체하지 않습니다. 기본 적용은 이후 새 NodeRun이며 기존 Run snapshot, 역할 Tool 권한, Flow budget과 Studio 프로필 명시 승인은 변경하지 않습니다.
-- [`RoleSettingsController`](role-settings-model.js)는 수정 중 초안의 기준 revision을 유지합니다. 새로고침으로 revision이 달라지면 저장을 잠그고 최신 값과 내 변경을 비교합니다. 사용자가 내 입력을 최신 설정에 다시 적용한 뒤 별도로 저장해야 합니다. 응답 유실 후에는 같은 command/payload만 재전송하며 인증 갱신도 원본을 보존합니다. exact revision 조회는 설정 이력일 뿐 command identity 증명이 아니므로 미확인 publish를 자동 확정하지 않습니다.
+- [`RoleSettingsController`](role-settings-model.js)는 수정 중 초안의 기준 revision을 유지합니다. 새로고침으로 revision이 달라지면 저장을 잠그고 최신 값과 내 변경을 비교합니다. 사용자가 내 입력을 최신 설정에 다시 적용하면 검증 후 자동 저장합니다. 응답 유실 후에는 같은 command/payload만 재전송하며 인증 갱신도 원본을 보존합니다. exact revision 조회는 설정 이력일 뿐 command identity 증명이 아니므로 미확인 publish를 자동 확정하지 않습니다.
 
-`test-role-settings.mjs`, `test-role-settings-browser.mjs`, `TestLocalAPIRoleSettingsCurrentAndValidation`, `TestRoleRouteValidationStoredCatalog`, `TestRoleRouteValidationInactiveAccount`가 네 역할의 인라인 자동 저장·전역 계정 선택, provider별 모델 격리, 검증 오류, immutable config, 유실 응답·동일 replay·stale 초안, 과거 revision과 좁은 화면을 검증합니다. Studio의 OAuth/catalog fixture 검증은 Windows native이며 실제 provider 호출이 아닙니다. Browser transport fixture는 후속 실제 backend 전체 acceptance를 대체하지 않습니다.
+`test-role-settings.mjs`, `test-role-settings-browser.mjs`, `TestLocalAPIRoleSettingsCurrentAndValidation`, `TestRoleRouteValidationStoredCatalog`, `TestRoleRouteValidationInactiveAccount`가 네 역할의 인라인 자동 저장·전역 계정 선택, 모델 선택에 따른 provider 연결, 검증 오류, immutable config, 유실 응답·동일 replay·stale 초안, 과거 revision과 좁은 화면을 검증합니다. Studio의 OAuth/catalog fixture 검증은 Windows native이며 실제 provider 호출이 아닙니다. Browser transport fixture는 후속 실제 backend 전체 acceptance를 대체하지 않습니다.
 
 ## 실제 backend acceptance
 

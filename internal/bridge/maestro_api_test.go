@@ -58,9 +58,11 @@ func TestMaestroPeerHasSeparateAuthorityAndProjection(t *testing.T) {
 }
 
 func TestMaestroProjectionExpiresWithoutPeer(t *testing.T) {
-	p := &maestroProjection{project: "project"}
-	p.set([]MaestroObservation{{Identity: "incident"}})
-	p.observed = time.Now().Add(-6 * time.Second)
+	p := &maestroProjection{}
+	p.setProject("project", []MaestroObservation{{Identity: "incident"}})
+	value := p.projects["project"]
+	value.observed = time.Now().Add(-6 * time.Second)
+	p.projects["project"] = value
 	if _, err := p.query(context.Background(), "project"); err == nil {
 		t.Fatal("disconnected peer remained fresh")
 	}

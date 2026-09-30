@@ -333,7 +333,7 @@
 }
 .role-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(110px, 1fr);
   gap: 12px;
 }
 .role-fields label { min-width: 0; }
@@ -353,6 +353,36 @@
   background: var(--surface-subtle);
   overflow-wrap: anywhere;
 }
+.role-effort small { display: flex; justify-content: space-between; gap: 8px; }
+.role-effort output { color: var(--text); }
+.role-effort input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.effort-ticks { display: flex; justify-content: space-between; padding: 0 6px; color: var(--muted); line-height: 6px; }
+.speed-toggle { display: flex; padding: 3px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-subtle); }
+.speed-toggle button { flex: 1; min-width: 0; min-height: 27px; padding: 4px 8px; border: 0; background: transparent; font-size: 11px; }
+.speed-toggle button[aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+.role-speed[hidden] { display: none; }
+.project-picker { width: min(520px, calc(100vw - 32px)); max-height: 85vh; padding: 22px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface); }
+.project-picker::backdrop { background: #0008; }
+.project-picker header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.project-picker h2 { font-size: 18px; }
+.project-picker h3 { margin: 22px 0 10px; font-size: 12px; }
+.project-picker p, .project-picker details { margin: 12px 0; font-size: 12px; color: var(--muted); }
+.project-picker [data-project-recent] { display: grid; gap: 8px; font-size: 12px; }
+.project-picker [data-project-recent] button { display: grid; gap: 5px; width: 100%; text-align: left; padding: 12px; }
+.project-picker small { color: var(--muted); overflow-wrap: anywhere; font-size: 11px; }
+.folder-roots, .folder-actions, .folder-path { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.folder-path input { flex: 1; min-width: 0; width: 100%; }
+.folder-list { display: grid; gap: 5px; max-height: 30vh; overflow: auto; margin: 12px 0; }
+.folder-list button { justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
+.folder-actions { justify-content: flex-end; }
 .role-card > p { margin-top: 10px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .role-card > p:empty { display: none; }
 .role-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

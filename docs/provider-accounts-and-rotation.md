@@ -33,7 +33,7 @@ Studio는 실제 provider/group/account/model 관측을 호출 직전에 검사�
 
 ## 3. 역할별 모델 배정
 
-설정 → 역할별 모델에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model, 추론 수준과 속도를 직접 변경한다. 지원되는 조합은 검증 후 저장한다. 역할의 저장 계약에는 고정 계정·허용 계정 목록·계정별 catalog reference가 없다. 매 호출마다 전역 로그인 계정 중 모델·추론·속도·capability와 현재 인증·quota 조건을 만족하는 후보를 Studio가 선택하고 전역 로테이션 정책을 적용한다. 프로젝트별 계정 연결도 없다.
+설정 → 역할별 모델에서 Implementer, 독립 Reviewer, Fixer, Maestro Conductor와 Budget Conductor의 모델, 추론 수준과 Codex 속도를 직접 변경한다. Provider/protocol은 전역 계정의 통합 모델 목록에서 선택한 모델로 결정하며 별도 provider 선택은 제공하지 않는다. 지원되는 조합은 검증 후 저장한다. 역할의 저장 계약에는 고정 계정·허용 계정 목록·계정별 catalog reference가 없다. 매 호출마다 전역 로그인 계정 중 모델·추론·속도·capability와 현재 인증·quota 조건을 만족하는 후보를 Studio가 선택하고 전역 로테이션 정책을 적용한다. 프로젝트별 계정 연결도 없다.
 
 잘못된 model ID, capability 불충족, 접근 권한 없음과 비활성 계정을 검증 가능한 오류로 표시한다. 확인되지 않은 모델을 지원한다고 표시하지 않는다. Mock의 모델 이름은 예시이며 runtime catalog를 대신하지 않는다.
 

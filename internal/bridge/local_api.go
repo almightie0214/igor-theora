@@ -53,14 +53,15 @@ type localRoute struct {
 // bearer must be delivered over a trusted host channel, never URL/log/storage.
 // All routes use POST JSON, including read-only queries, to require exact Origin.
 type LocalAPI struct {
-	mu       sync.RWMutex
-	closed   bool
-	session  *OperatorCommands
-	config   LocalAPIConfig
-	routes   map[string]localRoute
-	streams  map[*localRunLogStream]struct{}
-	streamRT *bridgeRuntime
-	changed  func()
+	mu            sync.RWMutex
+	closed        bool
+	session       *OperatorCommands
+	config        LocalAPIConfig
+	routes        map[string]localRoute
+	streams       map[*localRunLogStream]struct{}
+	streamRT      *bridgeRuntime
+	changed       func()
+	acceptProject func(flow.ProjectKey) bool
 }
 
 func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {
@@ -84,6 +85,12 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	if err != nil {
 		return nil, "", err
 	}
+	return rt.projectAPI(c, session), token, nil
+}
+
+// Project handlers share one authenticated local session and the same owners.
+// Only their validated project configuration and execution bindings differ.
+func (rt *bridgeRuntime) projectAPI(c LocalAPIConfig, session *OperatorCommands) *LocalAPI {
 	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute), streams: make(map[*localRunLogStream]struct{})}
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
@@ -94,7 +101,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h.resourceRoutes(rt)
 	h.temporaryToolRoutes(rt)
 	h.preservedSourceRoutes(rt.root)
-	return h, token, nil
+	return h
 }
 
 func validateLocalAPIConfig(c LocalAPIConfig) error {
@@ -216,7 +223,7 @@ func (h *LocalAPI) serveCommand(w http.ResponseWriter, r *http.Request, route lo
 		http.Error(w, "invalid JSON", 400)
 		return
 	}
-	if scope.Project != h.config.Project {
+	if scope.Project != h.config.Project && (h.acceptProject == nil || !h.acceptProject(scope.Project)) {
 		http.Error(w, "Project denied", 403)
 		return
 	}

@@ -29,7 +29,7 @@ export function mountShell(root) {
         <header class="brand"><span class="brandmark">${icon("circle-minus")}</span><span>theora</span><button type="button" class="iconbutton" data-open-theme popovertarget="theme-popover" aria-label="테마 선택" title="테마 선택">${icon("sun")}</button></header>
         <div id="theme-popover" class="theme-popover" popover aria-label="테마 선택"><h2>테마</h2><div class="theme-quick-grid">${themes.map(name => `<button type="button" data-theme-choice="${name.toLowerCase()}" aria-pressed="false"><span class="theme-swatch" data-theme="${name.toLowerCase()}"></span>${name}</button>`).join("")}</div></div>
         <div class="projectbox"><span class="projectglyph">i</span><div><strong data-project>미지정</strong><small>워크스페이스</small></div>${icon("lock-keyhole")}</div>
-        <button type="button" class="connection-button workspace-connect" data-open-connect>${icon("folder")}<span data-connection-label>프로젝트 연결</span></button>
+        <button type="button" class="connection-button workspace-connect" data-open-connect>${icon("folder")}<span data-connection-label>프로젝트 열기</span></button><div data-slot="project-connections"></div>
         <p class="navsection">WORKSPACE</p>
         <nav class="primarynav" aria-label="주요 화면">${navigation.map(([id, glyph, title]) => `<button type="button" data-page="${id}" ${id === "work" ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${title}</span><small data-nav-count="${id}"></small></button>`).join("")}</nav>
         <div class="sidebar-footer"><div class="project-progress"><p class="navsection">작업 진행</p><p data-progress-label>작업 조회 전</p><progress data-progress max="1" value="0" aria-label="완료 작업 비율"></progress></div>
@@ -60,6 +60,7 @@ export function mountShell(root) {
   let page = "work", detailTrigger;
   let viewChanged = () => {};
   let localConnection = false, detailOpen = false;
+  let openProject;
   const saveNavigation = () => { try { locationStore.write({ page, section:settings.current(), detailOpen }); } catch {} };
   settings.onSelect(section => { saveNavigation(); viewChanged('settings', section); });
   function navigate(next) {
@@ -84,6 +85,7 @@ export function mountShell(root) {
   for (const button of root.querySelectorAll("[data-page]"))
     button.addEventListener("click", () => navigate(button.dataset.page));
   function openForm(selector) {
+    if (selector === '.connection-panel' && openProject) { openProject(); return; }
     if (localConnection && selector === '.connection-panel') {
       navigate('settings'); settings.select('general'); return;
     }
@@ -133,10 +135,11 @@ export function mountShell(root) {
   });
   try { const saved = locationStore.read(); if (saved && pages[saved.page]) { navigate(saved.page); if (saved.section) settings.select(saved.section, false); detailOpen = saved.detailOpen === true; saveNavigation(); } } catch {}
   return {
+    onOpenProject(callback) { openProject = callback; },
     useLocalConnection() {
       localConnection = true;
-      root.querySelector('[data-connection-label]').textContent = '프로젝트 설정';
-      root.querySelector('[data-open-connect]').title = '연결된 프로젝트의 설정 보기';
+      root.querySelector('[data-connection-label]').textContent = '프로젝트 열기';
+      root.querySelector('[data-open-connect]').title = '프로젝트 폴더 선택 또는 최근 프로젝트 열기';
     },
     onViewChange(callback) { viewChanged = callback; },
     refreshView() { viewChanged(page, settings.current()); },
