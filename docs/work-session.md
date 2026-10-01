@@ -12,6 +12,11 @@ Studio Session은 이어갈 대화 문맥의 identity다. 재시도 횟수·업�
 참조하며 transcript를 별도 정본으로 복제하지 않는다. Session head/generation과 Flow 완료
 checkpoint는 서로 다른 저장 경계다. 원 checkpoint의 Session/ledger 위치는 paging 뒤에도 유지된다.
 
+context를 게시하지 못한 중간 실행은 같은 Session의 인증된 source head를 지우지 않는다.
+Studio admission은 선택한 실행의 자체 ledger 또는 그 admission이 인증한 exact source head를
+사용한다. 둘 다 없으면 명시된 같은 Task·WorkflowRun·ContextKey·Session의 source 계보만
+따라간다. 현재 head를 임의로 source로 채택하지 않으며, exact head 비교와 writer CAS는 유지한다.
+
 Flow의 선택 key는 `WorkflowRun + purpose + ContextKey`다. 구현·일반 fix는 branch/work-family
 ContextKey를, review는 exact candidate에 bound한 review WorkUnit key를 사용한다. 같은 후보의
 중단 review는 원 Session을 이어간다. Provider retry·계정 변경·paging은 Session 교체 사유가 아니다.
