@@ -73,8 +73,7 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 		return false, err
 	}
 	if !needed {
-		appendBudgetCorrection(input, request.Allocation)
-		return false, nil
+		return false, e.store.appendWorkBudgetCorrection(ctx, c.Run, input, request.Allocation)
 	}
 	// A new supervisor call requires settled effects and usage evidence.
 	if err := e.admitTokenAssessment(ctx, c, request.ID); err != nil {
@@ -111,8 +110,7 @@ func (e *AgentExecutor) applyTokenAdvice(ctx context.Context, c LoopCommand, inp
 	if err := e.store.recordTokenContinuation(ctx, c, r, grant.Allocation); err != nil {
 		return false, err
 	}
-	appendBudgetCorrection(input, grant.Allocation)
-	return false, nil
+	return false, e.store.appendWorkBudgetCorrection(ctx, c.Run, input, grant.Allocation)
 }
 
 func tokenGrantError(ctx context.Context, c LoopCommand, request budgetplan.Request, assessment budgetplan.Assessment, cause error) error {

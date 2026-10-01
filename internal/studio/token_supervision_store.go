@@ -59,15 +59,27 @@ func (s *Store) prepareTokenAssessment(ctx context.Context, c LoopCommand, reque
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT r.assessment FROM studio_token_results r JOIN studio_token_assessments a ON a.event=r.event WHERE a.account=? ORDER BY a.rowid`, request.Observation.Account)
+		admission, err := sessionAdmissionTx(ctx, tx, c.Run)
+		if err != nil {
+			return err
+		}
+		runs, err := admittedWorkRuns(ctx, tx, admission)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT a.run_id,r.assessment FROM studio_token_results r JOIN studio_token_assessments a ON a.event=r.event WHERE a.account=? ORDER BY a.rowid`, request.Observation.Account)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
+			var source AgentRunID
 			var a budgetplan.Assessment
-			if err := rows.Scan(&raw); err != nil {
+			if err := rows.Scan(&source, &raw); err != nil {
 				rows.Close()
 				return err
+			}
+			if !runs[source] {
+				continue
 			}
 			if err := json.Unmarshal(raw, &a); err != nil {
 				rows.Close()
@@ -79,13 +91,6 @@ func (s *Store) prepareTokenAssessment(ctx context.Context, c LoopCommand, reque
 			return err
 		}
 		if err := rows.Err(); err != nil {
-			return err
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_runs WHERE run_id=?`, c.Run).Scan(&raw); err != nil {
-			return err
-		}
-		var admission AdmissionSnapshot
-		if err := json.Unmarshal(raw, &admission); err != nil {
 			return err
 		}
 		raw, _ = json.Marshal(request)

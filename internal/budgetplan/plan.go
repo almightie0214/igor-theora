@@ -130,7 +130,7 @@ func Decide(r Request, a Assessment) (Grant, error) {
 	g.Allocation.Plan = a.Plan
 	g.Allocation.Recovery = a.Recovery
 	if a.Correction == "" {
-		g.Allocation.Correction = r.Allocation.Correction
+		g.Allocation.Correction = latestCorrection(r.History)
 	}
 	g.Allocation.SourceRun = r.Observation.Run
 	g.Allocation.Event = r.ID
@@ -202,4 +202,15 @@ func add(a, b uint64) (uint64, error) {
 		return 0, ErrInvalid
 	}
 	return a + b, nil
+}
+
+// History is the admitted work scope; the cumulative allocation may belong to
+// a retired context and is never a fallback source for current instructions.
+func latestCorrection(history []Assessment) string {
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Correction != "" {
+			return history[i].Correction
+		}
+	}
+	return ""
 }

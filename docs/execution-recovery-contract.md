@@ -66,9 +66,17 @@ Run·코드·누적 회계·완료 checkpoint를 유지한다. 새 admission에�
 위치로 head를 복원하고, ledger도 없으면 현재 목표·source/checkpoint·보존 코드로 문맥을 구성해
 사유를 admission과 모델 입력에 남긴다. 조회나 기동은 복구/admission을 수행하지 않는다.
 
-고정 입력·후보가 바뀌거나 재사용할 진행 자료가 없으면 Flow가 원 결과에 연결한 후속 업무를
-등록하고 제외한 source·사유·이어받은 코드/checkpoint를 남긴다. 원 실행·결과·usage·effect를
-초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
+고정 입력·후보가 바뀌면 Flow가 원 결과에 연결한 후속 업무를 등록하고 제외한 source·사유와
+이어받을 자료를 남긴다. Task 완료 복구는 같은 Start에서 유효 checkpoint의 exact continuation을
+우선하며, 불가능하고 owner가 fresh 가능성을 확인하면 원 Task 입력으로 자동 재시작한다.
+이 fresh 경로에서만 recovery command identity와 기존 effective ContextKey로 결정적 새
+ContextKey를 고정 길이 digest로 만든다. 긴 기존 key나 반복 fresh도 Studio key 상한을 넘지
+않는다. 빈 key는 기존 등록 규칙으로 먼저 정규화하고 같은 family의 교체 업무는
+같은 새 key를 사용한다. Accepted ancestor·교체하지 않는 sibling의 key와 exact prerequisite
+Artifact는 보존한다. 새 key의 일반 Session 선택·admission을 사용하며 이전 Session·workspace를
+현재 작업으로 선택하지 않는다. `FreshRecovery`와 accounting source는 누적 usage·retry·effect
+보호를 계속 잇는다. 일반 material successor와 보존 코드를 잇는 새 관점의 family는 바꾸지 않는다.
+원 실행·결과·usage·effect를 초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
 `FreshEligible` 관측 boolean이나 준비 receipt 자체는 실행권이 아니다. 미정산 효과는 해당 자원에서 보호한다.
 
 Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.

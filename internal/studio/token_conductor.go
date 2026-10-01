@@ -161,6 +161,10 @@ func (s *Store) prepareTokenRequest(ctx context.Context, c LoopCommand, request 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
+	request.Allocation, err = s.workTokenAllocation(ctx, c.Run, request.Allocation)
+	if err != nil {
+		return out, err
+	}
 	raw, _ = json.Marshal(request)
 	crewRaw, err := s.supervisorCrew(ctx, c.Run, logicalInvocation)
 	if err != nil {

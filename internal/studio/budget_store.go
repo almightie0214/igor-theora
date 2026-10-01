@@ -68,11 +68,8 @@ func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSum
 	// correction history remain available, but cannot authorize this Run's stop.
 	summary.TokenAssessment = ""
 	summary.StartedAt = time.Now().UTC()
-	if summary.RemainingWork == "" {
-		summary.RemainingWork = "execute admitted WorkExecution"
-	}
-	if a.Origin.WorkExecution.RemainingWork != "" {
-		summary.RemainingWork = a.Origin.WorkExecution.RemainingWork
+	if err = initializeAdmittedProgress(ctx, tx, a, &summary); err != nil {
+		return nil, err
 	}
 	raw, _ = json.Marshal(summary)
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_budget_accounts VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET head=excluded.head,summary=excluded.summary`, budgetIdentity(a), run, raw)
@@ -80,6 +77,50 @@ func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSum
 		err = persistExecutionBudget(ctx, tx, run, summary)
 	}
 	return &summary, err
+}
+
+// Accounting heads carry cumulative charges, never authority to select current
+// work. Initial progress follows only the immutable admission's context source.
+// Same-Run loop replay restores its saved result without calling this function.
+func initializeAdmittedProgress(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, b *BudgetSummary) error {
+	q := a.Origin.WorkExecution
+	b.Checkpoint, b.CheckpointRun = ProgressCheckpoint{}, ""
+	b.RemainingWork = q.RemainingWork
+	if b.RemainingWork == "" {
+		b.RemainingWork = "execute admitted WorkExecution"
+	}
+	runs, err := admittedWorkRuns(ctx, tx, a)
+	if err != nil {
+		return err
+	}
+	for source := q.ContextSourceRun; source != ""; {
+		m, err := replacementManifest(ctx, tx, q.Project, source)
+		if err != nil {
+			return err
+		}
+		var raw []byte
+		err = tx.QueryRowContext(ctx, `SELECT result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			source = m.Admission.Origin.WorkExecution.ContextSourceRun
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var result LoopResult
+		if json.Unmarshal(raw, &result) != nil || result.Run != m.ID || result.ManifestDigest != m.Digest {
+			return ErrConflict
+		}
+		if result.Progress.Step != 0 {
+			b.Checkpoint, b.CheckpointRun = result.Progress, m.ID
+		} else if result.Budget != nil && runs[result.Budget.CheckpointRun] {
+			b.Checkpoint, b.CheckpointRun = result.Budget.Checkpoint, result.Budget.CheckpointRun
+		} else if result.Progress != (ProgressCheckpoint{}) {
+			b.Checkpoint, b.CheckpointRun = result.Progress, m.ID
+		}
+		return nil
+	}
+	return nil
 }
 
 // Loading authentic predecessor accounting is separate from claiming its new head.

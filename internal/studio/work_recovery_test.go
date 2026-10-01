@@ -161,6 +161,7 @@ func TestWorkRecoveryFreshAdmissionAndConcurrentHeadClaim(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "fresh.sqlite"))
 	base := manifestFixture(t, s)
 	c := recoveryCommand(t, RunManifest{Admission: AdmissionSnapshot{Lane: base.Lane, Origin: base.Origin, Budget: base.Budget}}, base.Crew)
+	prepareFreshRecoverySession(t, s, &c)
 	first, err := s.AdmitFreshWork(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)

@@ -30,6 +30,13 @@ ContextKey를, review는 exact candidate에 bound한 review WorkUnit key를 사�
 | `AccountingSourceRun` | 원 누적 account·usage·allocation·unknown contribution |
 | 완료/evidence 참조 | accepted 결과·불변 CompletionCheckpoint·원 receipt |
 
+Task 완료 재시작의 fresh 실행은 새 작업군 ContextKey로 일반 Session 준비·선택을 수행한다.
+회계 source만 존재하면 이전 Session transcript·ActiveWork·checkpoint·remaining work를
+현재 지시로 승계하지 않는다. 최초 budget claim의 진행 상태는 admission이 선택한 exact
+context source의 불변 결과에서만 읽으며, 남은 작업은 현재 admission의 값(비어 있으면 일반
+Task 수행 지시)으로 초기화한다. 같은 Run의 후속 호출·저장 요청 재생은 이미 저장된 현재
+ContextView와 진행을 유지한다. FreshRecovery provenance가 남아 있다는 이유로 다시 초기화하지 않는다.
+
 새 관점 B는 A의 코드를 이어받아도 A transcript head를 자동 사용하지 않는다. 같은 Session의
 재개는 저장 head/prepared invocation을 복원하고 실제 새 정보만 append한다. 문맥 읽기 허용,
 자동 주입과 독립 판단은 별개다. 원문·private Lane 접근 권한은 각 owner 계약을 따른다.

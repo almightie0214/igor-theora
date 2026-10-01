@@ -119,6 +119,14 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 			return nil, err
 		}
 	}
+	var runs map[AgentRunID]bool
+	if len(samples) != 0 {
+		var err error
+		runs, err = admittedWorkRuns(ctx, tx, a)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, sample := range samples {
 		var evidence []byte
 		err := tx.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE s.invocation=? AND r.kind='response' ORDER BY r.rowid DESC LIMIT 1`, sample.Invocation).Scan(&evidence)
@@ -128,6 +136,9 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 		var dispatch DispatchEvidence
 		if err = json.Unmarshal(evidence, &dispatch); err != nil {
 			return nil, err
+		}
+		if !runs[AgentRunID(dispatch.Operation.Binding.AgentRun)] {
+			continue
 		}
 		if dispatch.Invocation == nil {
 			return nil, ErrConflict
