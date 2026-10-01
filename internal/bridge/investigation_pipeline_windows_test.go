@@ -78,15 +78,15 @@ func testInvestigationProduct(t *testing.T, reason, fault string, corrections ..
 			t.Fatal(err)
 		}
 		if state.Tasks[f.bundle.Tasks[0].ID] == flow.TaskSucceeded {
-			assertInvestigationProduct(t, f, calls)
-			if fault != "" {
-				assertInvestigationTakeover(t, f, takeover)
-			}
+			assertInvestigationCompletion(t, f, calls, correction, takeover)
 			return
 		}
 		for _, node := range state.Units {
 			if node.RunState == "suspended" && node.LatestRun != "" {
 				detail, _ := f.server.runtime.root.flow.QueryRunDetail(t.Context(), "project", f.bundle.ID, node.LatestRun)
+				if strings.Contains(string(detail.Run.WorkUnit), "/investigation/") && detail.Reason == "runtime_source_missing" {
+					assertInvestigationRuntimeSource(t, f, node.LatestRun)
+				}
 				if detail.Reason == "admission_failed" {
 					t.Fatalf("admission: %+v", f.server.development.observe())
 				}
@@ -123,7 +123,8 @@ func investigationWorker(t *testing.T, f *sessionFixture, reason, correction str
 			return
 		}
 		if investigationAnalysisRequest(request) {
-			serveInvestigationAnalysis(t, f, w, items, correction, calls, &mu)
+			source := assertInvestigationSourceBriefing(t, raw, items)
+			serveInvestigationAnalysis(t, f, w, items, correction, source, calls, &mu)
 			return
 		}
 		write := false
@@ -152,11 +153,16 @@ func investigationAnalysisRequest(request investigationWireRequest) bool {
 	return len(request.Tools) == 0 || len(request.Tools) == 1 && request.Tools[0].Name == "source_read"
 }
 
-func serveInvestigationAnalysis(t *testing.T, f *sessionFixture, w http.ResponseWriter, items []flow.InvestigationQuery, correction string, calls map[string]int, mu *sync.Mutex) {
+func serveInvestigationAnalysis(t *testing.T, f *sessionFixture, w http.ResponseWriter, items []flow.InvestigationQuery, correction string, source studio.ExecutionEvidenceReference, calls map[string]int, mu *sync.Mutex) {
 	mu.Lock()
 	calls["analysis"]++
 	analysisCall := calls["analysis"]
 	mu.Unlock()
+	if correction == "" && analysisCall == 1 {
+		args, _ := json.Marshal(map[string]any{"source": source.Reference, "offset": 0, "limit": min(source.Size, studio.MaxProjectSourceReadBytes)})
+		fmt.Fprint(w, developmentStream("", "source_read", string(args)))
+		return
+	}
 	if serveInvestigationCorrection(w, analysisCall, correction) {
 		return
 	}

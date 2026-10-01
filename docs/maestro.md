@@ -116,6 +116,13 @@ Flow는 공통 stop의 원 Run·result digest·Task intent를 보존하고 Maest
 Studio가 봉인한 checkpoint·workspace status/diff source를 함께 제공한다. Studio 관측 실패는 receipt
 누락·손상, stale ownership, path 누락, Git read 실패와 bounded content로 구분한다. 서로 다른 owner의
 관측 시각은 그대로 유지하며 하나의 원자 snapshot이라고 표시하지 않는다.
+Bridge는 exact 조사 claim의 원 Run·Task·work identity를 대조하고 Flow result digest와 bounded 정산
+요약, 실제 progress checkpoint reference, 이미 봉인된 Studio source handle·size·projection digest를
+관측 전용 envelope로 연결한다. `source.read`는 이 handle의 size 이내 bounded byte range만 연다.
+일반 Session 작업에는 이 조사 snapshot을 자동 주입하지 않으며 원 claim·private Lane·workspace 경로는
+공개하지 않는다. 관측 envelope는 원 실행 재개나 effect 정산의 authority가 아니다.
+원 loop의 checkpoint 포인터가 비어도 Studio는 검증된 최신 progress row의 reference와 원문 digest를
+`retained` 관측으로 제공한다. 이 읽기 전용 관측은 포인터·종료 결과를 보정하거나 continuity authority를 부여하지 않는다.
 
 계획은 accepted repair_proposal Artifact로 보존한다. Maestro는 원 source·분석 Run에
 결합한 command를 봉인하고, Flow/Studio/Crew의 현재 source·Graph revision·권한·workspace·

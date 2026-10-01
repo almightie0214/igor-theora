@@ -191,9 +191,13 @@ func (s *Store) rejectRoleSubmission(ctx context.Context, lane LaneRef, run Agen
 	if err != nil {
 		return turn, err
 	}
+	appendSubmissionCorrection(&turn, dispatch, result)
+	return turn, nil
+}
+
+func appendSubmissionCorrection(turn *InvocationTurn, dispatch string, result SubmissionProcessingResult) {
 	issues, _ := json.Marshal(roleCorrectionIssues(result.Contract, result.Issues))
 	turn.Content = append(turn.Content, InvocationContent{ID: dispatch + "-submission-reject", Kind: "text", Role: "user", Text: fmt.Sprintf("Role submission rejected (%s). Correct and resubmit using the admitted %s contract. Preserve completed work, Tool effects, original evidence, and remaining budget. Issues: %s", result.Code, result.Contract, issues)})
-	return turn, nil
 }
 
 func roleCorrectionIssues(contract string, issues []SubmissionIssue) []SubmissionIssue {

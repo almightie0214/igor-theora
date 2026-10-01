@@ -63,19 +63,23 @@ func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run Ag
 	} else if retried {
 		return InvocationContextBinding{}, nil, InvocationResult{}, errRecoveredSettledFailure
 	}
+	return s.validateInvocationTurnEvidence(ctx, run, evidence)
+}
+
+func (s *Store) validateInvocationTurnEvidence(ctx context.Context, run AgentRunID, evidence DispatchEvidence) (InvocationContextBinding, *InvocationDispatchEvidence, InvocationResult, error) {
 	if evidence.Invocation == nil || evidence.Invocation.NoDispatch {
 		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
 	common := evidence.Invocation
 	var budget BudgetSummary
-	if err = s.transaction(ctx, func(tx *sql.Tx) error {
+	if err := s.transaction(ctx, func(tx *sql.Tx) error {
 		var loadErr error
 		_, budget, loadErr = loadCallBudget(ctx, tx, run)
 		return loadErr
 	}); err != nil {
 		return InvocationContextBinding{}, nil, InvocationResult{}, err
 	}
-	if slices.Contains(budget.UnsettledEffects, dispatch) {
+	if slices.Contains(budget.UnsettledEffects, evidence.Dispatch) {
 		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
 	_, digest, err := CanonicalInvocationEvidence(common.Request, common.Events)

@@ -122,6 +122,10 @@ func (s *Store) recordLoopBoundary(ctx context.Context, c LoopCommand, r *LoopRe
 			ref = fmt.Sprintf("progress/%s/%d", c.Run, r.Progress.Step)
 			digest = responseDigest(raw)
 		}
+		if ref == "" {
+			_, err := tx.ExecContext(ctx, `UPDATE studio_loops SET phase=?,cursor=cursor+1 WHERE run_id=?`, phase, c.Run)
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `UPDATE studio_loops SET phase=?,cursor=cursor+1,checkpoint=?,checkpoint_digest=? WHERE run_id=?`, phase, ref, digest, c.Run)
 		return err
 	})
@@ -217,36 +221,60 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 	if err = e.store.refreshOwnerBriefing(ctx, &c, m); err != nil {
 		return r, true, err
 	}
+	r, err = e.resumeCodexContext(ctx, c, http, m, r)
+	return r, true, err
+}
+
+func (e *AgentExecutor) resumeCodexContext(ctx context.Context, c LoopCommand, http *CodexExecutor, m RunManifest, r LoopResult) (LoopResult, error) {
 	view, err := e.store.replayLoopContext(ctx, c)
 	if errors.Is(err, sql.ErrNoRows) {
-		r, err = e.executeCodexPrepared(ctx, c, m, http, r)
-		return r, true, err
+		return e.executeCodexPrepared(ctx, c, m, http, r)
 	}
 	if err != nil {
-		return r, true, err
+		return r, err
 	}
 	if view.Rejected != nil {
 		if view.Rejected.Selection {
-			r, err = e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
-			return r, true, err
+			return e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 		}
 		if err = http.SettleContextPark(ctx, c.Lane, c.Run, view.ID); err != nil {
-			return r, true, err
+			return r, err
 		}
 		paged, pageErr := e.pageLatestContext(ctx, c)
 		if pageErr == nil && paged.State == "ready" {
 			view = paged
 		} else if pageErr == nil || errors.Is(pageErr, ErrUnavailable) {
-			r, err = e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
-			return r, true, err
+			return e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 		} else {
-			return r, true, pageErr
+			return r, pageErr
 		}
+	}
+	if restored, turn, exists, restoreErr := e.store.restoreLoopCheckpoint(ctx, c, &r); restoreErr != nil {
+		return r, restoreErr
+	} else if exists {
+		return e.resumeCheckpointLoop(ctx, c, http, m, restored, turn, r)
 	}
 	r.ContextView = view.ID
 	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, recovering: true, mappings: slices.Clone(view.Mappings)}
-	r, err = e.executeAgentLoop(ctx, c, m, *view.Invocation, composer.dispatch, r, e.finishAgentLoop, composer.prepare)
-	return r, true, err
+	return e.executeAgentLoop(ctx, c, m, *view.Invocation, composer.dispatch, r, e.finishAgentLoop, composer.prepare)
+}
+
+func (e *AgentExecutor) resumeCheckpointLoop(ctx context.Context, c LoopCommand, http *CodexExecutor, m RunManifest, view ContextView, turn InvocationTurn, r LoopResult) (LoopResult, error) {
+	input := cloneInvocationRequest(*view.Invocation)
+	finished, err := e.advanceInvocationInput(ctx, c, &input, turn, &r)
+	if err != nil {
+		return r, err
+	}
+	if finished {
+		return r, e.finishAgentLoop(ctx, c, &r)
+	}
+	last, err := e.store.DispatchEvidence(ctx, c.Lane, c.Run, r.Dispatches[len(r.Dispatches)-1])
+	if err != nil {
+		return r, err
+	}
+	mappings := append(slices.Clone(view.Mappings), last.Invocation.Mappings...)
+	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, recovering: true, mappings: mappings}
+	return e.executeAgentLoop(ctx, c, m, input, composer.dispatch, r, e.finishAgentLoop, composer.prepare)
 }
 
 func runtimeInvestigationOutcome(outcome string) bool {
