@@ -21,10 +21,13 @@ func TestTaskCompletionNoSendWithoutSubmissionKeepsFreshRecovery(t *testing.T) {
 	assertOwnerVerifiedNoSendRecovery(t, r, c, out)
 }
 
-func unsealedSubmissionContinuationFixture(t *testing.T, scenario string) (Root, TaskCompletionRecoveryCommand, ExecutionRequest) {
+func unsealedSubmissionContinuationFixture(t *testing.T, scenario string, configure ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, ExecutionRequest) {
 	t.Helper()
 	b := prerequisiteBundle()
 	b.Tasks[0].Workflow.Development.ConflictAnalysis.InvestigateStops = true
+	for _, apply := range configure {
+		apply(&b)
+	}
 	r := integrationRoot(t)
 	integrationReadyBundle(t, r, b)
 	q := claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "unsealed-source", Resources: map[WorkID]ExecutionResources{

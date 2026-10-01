@@ -82,8 +82,8 @@ type AdmissionCommand struct {
 	current     func(context.Context, *sql.Tx) error
 }
 type AdmissionSnapshot struct {
-	PreservedSource *PreservedSourceAdmission `json:",omitempty"`
-	SessionPreparation    *WorkSessionPreparation `json:",omitempty"`
+	PreservedSource       *PreservedSourceAdmission `json:",omitempty"`
+	SessionPreparation    *WorkSessionPreparation   `json:",omitempty"`
 	SessionSelection      SessionSelectionBinding
 	Accounting            *WorkAccountingAdmission `json:",omitempty"`
 	Session               string
@@ -134,6 +134,9 @@ func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
 	if err := validateBudget(c.Budget); err != nil {
 		return a, err
 	}
+	if err := validateSubmissionRecoveryCrew(a); err != nil {
+		return a, err
+	}
 	return a, validateTaskMaterial(r)
 }
 func validateBudget(b BudgetSnapshot) error {
@@ -180,12 +183,14 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 			return e
 		}
 		if e = prepareAdmissionAccounting(ctx, tx, &a); e != nil {
-			return fmt.Errorf("admission accounting: %w",e)
+			return fmt.Errorf("admission accounting: %w", e)
 		}
 		if e = prepareAdmissionSession(ctx, tx, &a); e != nil {
-			return fmt.Errorf("admission Session: %w",e)
+			return fmt.Errorf("admission Session: %w", e)
 		}
-		if e = prepareAdmissionPreservedSource(ctx,tx,&a); e != nil { return e }
+		if e = prepareAdmissionPreservedSource(ctx, tx, &a); e != nil {
+			return e
+		}
 		replayed, e := replayAdmission(ctx, tx, a, &out)
 		if e != nil || replayed {
 			return e

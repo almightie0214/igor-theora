@@ -33,7 +33,7 @@ Seal and capture reject all ignored material. A precondition rejection after the
 
 ### Scope Boundaries
 
-No #434 quota implementation, new runner, compatibility schema, temporary-file classifier, OS security change, credential change, deletion, reset/clean, external publishing, merge or close.
+No #434 quota implementation, new runner, compatibility schema, temporary-file classifier, OS security change, credential change, deletion, reset/clean, or external shipping, merge or close of this #456 candidate. The explicitly authorized #434 integration into its existing local bare target remains part of normal Flow gate/review execution; that authorization does not extend to other external publishing or repository operations.
 
 ## Planning Contract
 
@@ -48,6 +48,10 @@ Implementation decision: finalization keeps its existing durable owner intent be
 Recovery decision: an authenticated submission no-start confirmation settles only that operation. An old immutable effect_unknown result still retains quarantined occupancy. The existing explicit Start/TaskCompletion owner path may continue the same WorkUnit, Session and workspace only after exact source/result confirmation, actual Studio accounting and continuation readiness, and independent effect checks. It atomically releases the original occupancy and appends typed checkpoint/accounting lineage; it does not rewrite history, relax generic resume, mint success or replace the work closure.
 
 Review correction: a source without a seal-submission operation remains eligible for its existing owner-verified recovery path. A present submission operation with missing or stale no-start evidence remains blocked; absence of that evidence is not an operational no-start proof.
+
+Supervisor recovery decision: budget preflight runs before the worker can correct a retained terminal submission. Project the accepted exact no-start continuation and current compiled submission rules into the existing admission and supervisor Work digest, including bounded historical scope-field presence and normal owner correction availability. This supplies current facts without choosing supervisor advice, accepting the old output, exposing private ignored inventory, or granting budget. The existing recovery projection recognizes only the authenticated historical Run after its accepted TaskCompletion receipt, settled effects and released occupancy; this replaces private snapshot exceptions so ordinary downstream development and gate observation share one owner interpretation. Independent history remains protected and raw results remain immutable.
+
+If the same-work continuation then exhausts ordinary retries solely on authenticated `recovery_required` token assessments, explicit Start/TaskCompletion may retain its checkpoint, Session/workspace and existing budget reference after current Crew/Studio, assessment/source and all effect/occupancy checks. Generic resume and resource ceiling failures remain unchanged; the next supervisor still decides before worker dispatch. This narrow owner route avoids a fresh Task, replacement workspace or manual budget grant. No runtime success or performance improvement is claimed by this design decision; focused fixtures and subsequent normal-path execution provide separate evidence.
 
 ```mermaid
 flowchart TB

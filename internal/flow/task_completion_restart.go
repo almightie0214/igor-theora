@@ -274,6 +274,9 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 			unsealed = err == nil
 		}
 		if errors.Is(err, ErrResumeDenied) {
+			resume, err = resumeSubmissionAssessmentRecovery(ctx, tx, c, q)
+		}
+		if errors.Is(err, ErrResumeDenied) {
 			resume, err = taskCompletionPendingResume(ctx, tx, q, g)
 		}
 		if err == nil {

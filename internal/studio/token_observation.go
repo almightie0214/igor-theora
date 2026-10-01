@@ -10,17 +10,18 @@ import (
 )
 
 type tokenWorkEvidence struct {
-	ModelRetryCharges []modelRetryCharge
-	Admission         string
-	Review            json.RawMessage
-	Fix               *FixAdmission
-	ContextHead       string
-	Submission        *LoopOutput
-	ToolResults       []tokenToolEvidence
-	Task              *tokenTaskEvidence
-	Checkpoint        ProgressCheckpoint
-	CheckpointRun     AgentRunID
-	RemainingWork     string
+	ModelRetryCharges  []modelRetryCharge
+	Admission          string
+	Review             json.RawMessage
+	Fix                *FixAdmission
+	ContextHead        string
+	Submission         *LoopOutput
+	ToolResults        []tokenToolEvidence
+	Task               *tokenTaskEvidence
+	Checkpoint         ProgressCheckpoint
+	CheckpointRun      AgentRunID
+	RemainingWork      string
+	SubmissionRecovery *tokenSubmissionRecovery `json:",omitempty"`
 	// Exact ordered settled invocation content includes post-checkpoint results,
 	// failures and work receipts. Original payloads remain in their owner journal.
 	Results []InvocationResult
@@ -69,6 +70,10 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	b.ModelRetryCharges = b.workerRetryCharges()
 	work := tokenWorkEvidence{ModelRetryCharges: b.ModelRetryCharges, Admission: budgetplan.Digest(json.RawMessage(admission)), Checkpoint: b.Checkpoint, CheckpointRun: b.CheckpointRun, RemainingWork: b.RemainingWork}
 	work.Submission = r.Output
+	work.SubmissionRecovery, err = readTokenSubmissionRecovery(ctx, tx, a.Origin.WorkExecution, r.Output)
+	if err != nil {
+		return
+	}
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT view_id FROM studio_context_heads WHERE run_id=?),'')`, c.Run).Scan(&work.ContextHead)
 	if err != nil {
 		return

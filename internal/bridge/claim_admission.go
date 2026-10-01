@@ -58,6 +58,9 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		binding := studioRecoveryBinding(*q.FreshRecovery)
 		request.FreshRecovery = &binding
 	}
+	if evidence := material.SubmissionRecovery; evidence != nil {
+		request.SubmissionRecovery = &studio.SubmissionRecoveryEvidence{WorkflowRun: q.WorkflowRun, WorkUnit: string(q.WorkUnit), SourceRun: evidence.SourceRun, OutputContract: material.Work.Output, ResultDigest: evidence.ResultDigest, ContinuationReceipt: evidence.ContinuationReceipt, NotStartedReceipt: evidence.NotStartedReceipt}
+	}
 	return studio.CaptureWorkExecutionRequest(request)
 }
 

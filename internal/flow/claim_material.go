@@ -13,12 +13,13 @@ import (
 // ClaimMaterial is an owned immutable projection, available only to the exact
 // active claim. Payloads are bounded by the existing Artifact storage contract.
 type ClaimMaterial struct {
-	Work            WorkContract
-	GoalObjective   string
-	TaskObjective   string
-	TaskDescription string
-	WorkUnit        WorkUnit
-	Inputs          map[string]ClaimArtifact
+	Work               WorkContract
+	GoalObjective      string
+	TaskObjective      string
+	TaskDescription    string
+	WorkUnit           WorkUnit
+	Inputs             map[string]ClaimArtifact
+	SubmissionRecovery *SubmissionRecoveryEvidence `json:",omitempty"`
 }
 type ClaimArtifact struct {
 	Binding ArtifactBinding

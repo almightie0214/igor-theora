@@ -70,6 +70,12 @@ func buildWorkRequirement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, o
 		return out, err
 	}
 	out.Material.Work = out.Work
+	if out.Work.Stage == DevelopmentImplement || out.Work.Stage == DevelopmentFix {
+		out.Material.SubmissionRecovery, err = readSubmissionRecoveryLineage(ctx, tx, q)
+		if err != nil {
+			return out, err
+		}
+	}
 	out.Assignment, err = readWorkAssignment(ctx, tx, q)
 	if err != nil {
 		return out, err

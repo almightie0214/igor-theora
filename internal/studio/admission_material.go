@@ -19,9 +19,10 @@ type WorkExecutionRequest struct {
 	SelectedSession, SelectionCommand, SessionPreparation     string
 	SelectionRevision                                         uint64
 	SessionHandoffDigest                                      [32]byte
-	FreshRecovery                                             *WorkRecoveryBinding `json:",omitempty"`
-	Material                                                  *TaskMaterial        `json:",omitempty"`
-	InputProjection                                           json.RawMessage      `json:",omitempty"`
+	FreshRecovery                                             *WorkRecoveryBinding        `json:",omitempty"`
+	SubmissionRecovery                                        *SubmissionRecoveryEvidence `json:",omitempty"`
+	Material                                                  *TaskMaterial               `json:",omitempty"`
+	InputProjection                                           json.RawMessage             `json:",omitempty"`
 	Project                                                   string
 	Goal                                                      string
 	Task                                                      string
@@ -58,6 +59,9 @@ func CaptureWorkExecutionRequest(request WorkExecutionRequest) (WorkExecutionReq
 	if request.PreservedSource != nil {
 		request.PreservedSource = new(*request.PreservedSource)
 	}
+	if request.SubmissionRecovery != nil {
+		request.SubmissionRecovery = new(*request.SubmissionRecovery)
+	}
 	if request.FreshRecovery != nil {
 		binding := *request.FreshRecovery
 		binding.Sources = slices.Clone(binding.Sources)
@@ -71,6 +75,9 @@ func CaptureWorkExecutionRequest(request WorkExecutionRequest) (WorkExecutionReq
 }
 
 func validateCapturedWorkExecutionRequest(request *WorkExecutionRequest) error {
+	if request.SubmissionRecovery != nil && !validSubmissionRecoveryRequest(request) {
+		return ErrConflict
+	}
 	if request.PreservedSource != nil && !validCapturedPreservedSource(request.PreservedSource) {
 		return ErrConflict
 	}

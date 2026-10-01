@@ -367,6 +367,21 @@ typed continuation receipt는 원 checkpoint·remaining work·budget reference�
 Run의 미보유 claim과 Flow owner ResumeReceipt를 검증한 뒤에만 obsolete 조사 control을 퇴역한다.
 새 pending 업무, running·accepted 조사, owner 결정 또는 독립 미정산 효과는 이 근거로 퇴역하지 않는다.
 
+수락된 `Continued`·`SubmissionNotStarted` TaskCompletion receipt는 원 source/result와 현재 no-start
+확인, 모든 원 Run effect 정산 및 occupancy 해제를 재검증한 뒤에만 기존 recovery projection에 연결한다.
+이는 원 unknown 결과를 수정하지 않으며 다른 Run·operation·call의 불확실성을 정산하지 않는다.
+같은 WorkUnit의 정식 continuation·retry는 이 owner lineage를 admission에 전달한다. Supervisor의
+cheap Work digest와 읽을 수 있는 관측에는 현재 compiled 제출 계약, 기계적인 scope 검증·durable
+교정 경로 및 원 output의 scope 필드 존재 여부만 함께 고정한다. 이전 output을 현재 수락된 제출로
+간주하지 않고 ignored 경로·내용이나 원 결과 body를 새 근거에 복제하지 않는다.
+
+worker 교정 전에 frozen checkpoint를 관측한 supervisor가 `recovery_required`로 중단해 정식 retry를
+소진한 경우, 명시적 Start/TaskCompletion은 이 exact same-work 제출 미착수 lineage와 현재
+TokenAssessment·AgentRun, retained checkpoint, Studio accounting/continuation 및 모든 effect·occupancy를
+검증한 뒤 같은 Session/workspace를 이어갈 수 있다. 일반 budget exhaustion·ResumeParked는 그대로
+보호하며 새 budget reference·grant·numeric limit 승인을 만들지 않는다. 다음 supervisor는 현재 근거로
+독립적으로 판단하고 기존 Maximum·numeric admission 검사를 worker dispatch 전에 다시 적용한다.
+
 봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
 동일 identity에 연결된다. Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고
 owner Git receipt 아래 봉인된 tree를 stage한다. Checkpoint는 성공 scope를 요구하지 않고 normal
