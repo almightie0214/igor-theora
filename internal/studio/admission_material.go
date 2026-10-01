@@ -104,7 +104,7 @@ func validCapturedPreservedSource(p *PreservedSourceBinding) bool {
 }
 
 func validCapturedWorkExecutionIdentities(request *WorkExecutionRequest) bool {
-	for _, identity := range []string{request.Project, request.Goal, request.Task, request.WorkflowRun, request.WorkUnit, request.ExecutorKey} {
+	for _, identity := range []string{request.Project, request.Goal, request.Task, request.WorkflowRun, request.ExecutorKey} {
 		if !validKey(identity) {
 			return false
 		}

@@ -45,7 +45,7 @@ type WorkRecoveryAdmission struct {
 var errRecoveryBudgetExhausted = errors.New("Studio recovery budget exhausted")
 
 func validateWorkRecoveryBinding(b WorkRecoveryBinding) error {
-	for _, value := range []string{b.Project, b.Goal, b.Task, b.SourceWorkUnit, b.SourceRun} {
+	for _, value := range []string{b.Project, b.Goal, b.Task, b.SourceRun} {
 		if !validKey(value) {
 			return ErrConflict
 		}
@@ -55,7 +55,7 @@ func validateWorkRecoveryBinding(b WorkRecoveryBinding) error {
 	}
 	seen := map[string]bool{}
 	for _, source := range b.Sources {
-		if seen[source.WorkUnit] || !validKey(source.WorkUnit) || !validRecoveryRuns(source.Runs) {
+		if seen[source.WorkUnit] || !validIdentityText(source.WorkUnit) || !validRecoveryRuns(source.Runs) {
 			return ErrConflict
 		}
 		seen[source.WorkUnit] = true

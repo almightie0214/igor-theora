@@ -117,7 +117,7 @@ func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
 		return a, errors.New("unsupported execution origin")
 	}
 	r := a.Origin.WorkExecution
-	for _, key := range []string{string(r.Project), string(r.Goal), string(r.Task), string(r.WorkUnit), r.RunID, r.ClaimToken, r.ExecutorKey, c.ContextView, c.Execution.Workspace, c.Budget.Source} {
+	for _, key := range []string{string(r.Project), string(r.Goal), string(r.Task), r.RunID, r.ClaimToken, r.ExecutorKey, c.ContextView, c.Execution.Workspace, c.Budget.Source} {
 		if !validKey(key) {
 			return a, errors.New("invalid admission identity")
 		}

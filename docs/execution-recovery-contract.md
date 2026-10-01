@@ -79,6 +79,12 @@ Artifact는 보존한다. 새 key의 일반 Session 선택·admission을 사용�
 원 실행·결과·usage·effect를 초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
 `FreshEligible` 관측 boolean이나 준비 receipt 자체는 실행권이 아니다. 미정산 효과는 해당 자원에서 보호한다.
 
+Flow가 발급한 WorkUnit ID와 source/finalization WorkUnit 참조는 원 identity를 그대로 사용한다.
+반복 recovery로 길어진 ID에도 Studio 자체 key의 256-byte 상한을 적용하지 않는다. 이 상한을
+유지하면 Flow가 수용·저장한 업무를 Studio가 거절하며, ID 재작성은 기존 owner 근거를 바꾸기
+때문이다. WorkUnit은 빈 값·잘못된 UTF-8·양끝 공백·NUL/CR/LF를 거절하고 exact scope와
+source 검증을 유지한다. Studio의 ContextKey·Run·명령 key 상한은 유지한다.
+
 Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.
 
 ### 3.1 원본, checkpoint와 briefing

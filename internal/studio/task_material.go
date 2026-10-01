@@ -93,7 +93,7 @@ func validateTaskMaterial(r *WorkExecutionRequest) error {
 		return ErrConflict
 	}
 	var node struct{ ID string }
-	if json.Unmarshal(m.WorkUnit, &node) != nil || node.ID != r.WorkUnit {
+	if json.Unmarshal(m.WorkUnit, &node) != nil || node.ID != r.WorkUnit || !validIdentityText(r.WorkUnit) {
 		return ErrConflict
 	}
 	var bindings map[string]json.RawMessage

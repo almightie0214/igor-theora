@@ -67,7 +67,7 @@ func CaptureImplementation(ctx context.Context, c ImplementationCommand, port Wo
 }
 
 func implementationCaptureArtifact(ctx context.Context, c ImplementationCommand, port WorktreeLeasePort) (ImplementationArtifact, error) {
-	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validKey(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
+	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validIdentityText(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
 		return ImplementationArtifact{}, errors.New("exact implementation commit and Flow workspace lease required")
 	}
 	r := c.Worktree

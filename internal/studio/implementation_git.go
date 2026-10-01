@@ -127,7 +127,10 @@ func validateImplementationArtifact(ctx context.Context, repo string, a Implemen
 		return errors.New("invalid implementation identity")
 	}
 	p := a.Provenance
-	for _, value := range []string{p.Project, p.Goal, p.Task, p.WorkUnit, p.RunID, p.WorktreeOwner, string(p.SourceAgentRun), p.FinalizationWorkUnit, p.FinalizationRunID} {
+	if !validIdentityText(p.WorkUnit) || !validIdentityText(p.FinalizationWorkUnit) {
+		return errors.New("invalid implementation work provenance")
+	}
+	for _, value := range []string{p.Project, p.Goal, p.Task, p.RunID, p.WorktreeOwner, string(p.SourceAgentRun), p.FinalizationRunID} {
 		if !validKey(value) {
 			return errors.New("invalid implementation provenance")
 		}

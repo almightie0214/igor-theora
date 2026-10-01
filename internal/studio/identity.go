@@ -29,7 +29,13 @@ type LaneRef struct {
 }
 
 func validKey(s string) bool {
-	return s != "" && len(s) <= 256 && utf8.ValidString(s) && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\x00\r\n")
+	return len(s) <= 256 && validIdentityText(s)
+}
+
+// Flow owns WorkUnit identities, including recovery ancestry. Studio preserves
+// their exact text; its local key length limit does not constrain those identities.
+func validIdentityText(s string) bool {
+	return s != "" && utf8.ValidString(s) && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\x00\r\n")
 }
 
 func newID(prefix string) (string, error) {

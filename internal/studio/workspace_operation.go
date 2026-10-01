@@ -102,12 +102,7 @@ func workspaceOperationSource(ctx context.Context, c WorkspaceOperationCommand) 
 	if err := ctx.Err(); err != nil {
 		return o, "", err
 	}
-	for _, value := range []string{o.Project, o.Goal, o.Task, o.WorkUnit, o.RunID, o.ClaimToken} {
-		if !validKey(value) {
-			return o, "", ErrConflict
-		}
-	}
-	if o.Epoch <= 0 {
+	if !validWorktreeOrigin(o) {
 		return o, "", ErrConflict
 	}
 	common, err := gitPhysicalPath(ctx, c.Repository, "--git-common-dir")
