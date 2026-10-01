@@ -28,9 +28,17 @@ type WorkRecoverySource struct {
 // TaskCompletionOwnerEvidence is trusted owner composition, never API input.
 // Studio has verified accounting and Crew has verified current authority.
 type TaskCompletionOwnerEvidence struct {
+	PreflightStop     *TaskCompletionPreflightStop
 	FreshEligible     bool
 	ContinuationReady bool
 	Sources           []WorkRecoverySource
+}
+
+// Studio supplies this owner fact only after checking the current invocation
+// journal. It authorizes no retry or budget allocation by itself.
+type TaskCompletionPreflightStop struct {
+	SourceRun, AgentRun, TokenAssessment string
+	ManifestDigest                       [32]byte
 }
 
 type TaskCompletionRecoveryCommand struct {

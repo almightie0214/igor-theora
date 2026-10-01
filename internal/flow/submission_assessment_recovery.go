@@ -26,7 +26,7 @@ func resumeSubmissionAssessmentRecovery(ctx context.Context, tx *sql.Tx, c TaskC
 	if json.Unmarshal(raw, &result) != nil {
 		return out, ErrInvalidResult
 	}
-	if !submissionAssessmentStop(result, q) {
+	if !submissionAssessmentStop(result, q) || !submissionAssessmentPreflightMatches(result, c.OwnerEvidence.PreflightStop) {
 		return out, ErrResumeDenied
 	}
 	prior, err := readSubmissionRecoveryOrigin(ctx, tx, q, q.RunID)
@@ -44,6 +44,10 @@ func resumeSubmissionAssessmentRecovery(ctx context.Context, tx *sql.Tx, c TaskC
 		return out, err
 	}
 	return ResumeReceipt{Resumed: true, RunID: q.RunID, BudgetReference: prior.BudgetReference}, nil
+}
+
+func submissionAssessmentPreflightMatches(result SettleCommand, fact *TaskCompletionPreflightStop) bool {
+	return fact != nil && fact.SourceRun == result.RunID && fact.AgentRun == result.AgentRun && fact.TokenAssessment == result.TokenAssessment && fact.ManifestDigest == result.ManifestDigest && fact.ManifestDigest != ([32]byte{})
 }
 
 func submissionAssessmentOwnerReady(c TaskCompletionRecoveryCommand) bool {

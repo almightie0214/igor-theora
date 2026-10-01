@@ -68,7 +68,7 @@ func TestSubmissionAssessmentRecoveryContinuesSameWorkAfterExhaustion(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, ContinuationReady: true, Sources: binding.Sources}
+	c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, ContinuationReady: true, Sources: binding.Sources, PreflightStop: submissionAssessmentPreflightFixture(result)}
 	out, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil || !out.Continued || out.WorkUnit != source.WorkUnit || out.SubmissionNotStarted {
 		t.Fatal("supervisor recovery replaced source", out, err)
@@ -76,6 +76,10 @@ func TestSubmissionAssessmentRecoveryContinuesSameWorkAfterExhaustion(t *testing
 	assertSubmissionAssessmentReplay(t, r, c, out, original)
 	next := claimOperation(t, r, ClaimCommand{Project: source.Project, Goal: source.Goal, CommandID: "assessment-continued"})
 	assertSubmissionAssessmentLineage(t, r, next, original, source, result)
+}
+
+func submissionAssessmentPreflightFixture(result SettleCommand) *TaskCompletionPreflightStop {
+	return &TaskCompletionPreflightStop{SourceRun: result.RunID, AgentRun: result.AgentRun, TokenAssessment: result.TokenAssessment, ManifestDigest: result.ManifestDigest}
 }
 
 func assertSubmissionAssessmentReplay(t *testing.T, r Root, c TaskCompletionRecoveryCommand, want TaskCompletionRecoveryReceipt, original ExecutionRequest) {
@@ -136,7 +140,7 @@ func TestSubmissionAssessmentRecoveryRejectsInvalidOwnerEvidence(t *testing.T) {
 			if scenario == "wrong-agent-run" {
 				result.AgentRun = "unrelated-studio-run"
 			}
-			c := TaskCompletionRecoveryCommand{Project: q.Project, SourceRun: q.RunID, Stage: DevelopmentImplement, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: scenario != "unsettled-studio", ContinuationReady: true}}
+			c := TaskCompletionRecoveryCommand{Project: q.Project, SourceRun: q.RunID, Stage: DevelopmentImplement, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: scenario != "unsettled-studio", ContinuationReady: true, PreflightStop: submissionAssessmentPreflightFixture(result)}}
 			err := r.store.write(t.Context(), func(tx *sql.Tx) error {
 				if scenario == "wrong-agent-run" {
 					return validateSubmissionRecoveryAssessment(t.Context(), tx, q, result)

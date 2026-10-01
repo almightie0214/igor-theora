@@ -53,6 +53,8 @@ Supervisor recovery decision: budget preflight runs before the worker can correc
 
 If the same-work continuation then exhausts ordinary retries solely on authenticated `recovery_required` token assessments, explicit Start/TaskCompletion may retain its checkpoint, Session/workspace and existing budget reference after current Crew/Studio, assessment/source and all effect/occupancy checks. Generic resume and resource ceiling failures remain unchanged; the next supervisor still decides before worker dispatch. This narrow owner route avoids a fresh Task, replacement workspace or manual budget grant. No runtime success or performance improvement is claimed by this design decision; focused fixtures and subsequent normal-path execution provide separate evidence.
 
+Pre-correction boundary: the semantic continuation also requires Studio's detached current terminal-source fact, matching Flow's exact source Run, AgentRun, TokenAssessment and ManifestDigest. Studio reads the source terminal result, assessment and common invocation journal together, excluding only authenticated supervisory selection/operation lineage. Any current worker intent, including a settled invocation whose output was later cleared, removes this fact. Missing/malformed supervisory lineage is never worker-absence evidence. Step/cursor/assessment position and output absence do not authorize this path; post-worker supervisory stops retain their ordinary recovery policy.
+
 ```mermaid
 flowchart TB
   O[Role output and explicit paths] --> V{Owner scope validation}

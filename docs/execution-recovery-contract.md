@@ -381,6 +381,10 @@ TokenAssessment·AgentRun, retained checkpoint, Studio accounting/continuation �
 검증한 뒤 같은 Session/workspace를 이어갈 수 있다. 일반 budget exhaustion·ResumeParked는 그대로
 보호하며 새 budget reference·grant·numeric limit 승인을 만들지 않는다. 다음 supervisor는 현재 근거로
 독립적으로 판단하고 기존 Maximum·numeric admission 검사를 worker dispatch 전에 다시 적용한다.
+이 교정 전 재개에는 Studio의 현재 terminal source·AgentRun·TokenAssessment·ManifestDigest에 묶인
+owner fact가 추가로 필요하다. Studio는 같은 transaction의 원 invocation journal에서 인증된 감독 호출을
+구별하고 worker intent가 전혀 없음을 확인한다. 정산된 worker 호출이나 뒤에 제거된 output도 이 경로를
+허용하지 않으며 step·cursor·supervisor position 또는 output 부재만으로 미dispatch를 추정하지 않는다.
 
 봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
 동일 identity에 연결된다. Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고

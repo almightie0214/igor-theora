@@ -26,8 +26,9 @@ type WorkRecoverySource struct {
 }
 
 type WorkRecoveryEvidence struct {
-	Continuation       *RunManifest    `json:",omitempty"`
-	Budget             *BudgetSnapshot `json:",omitempty"`
+	PreflightStop      *WorkRecoveryPreflightStop `json:",omitempty"`
+	Continuation       *RunManifest               `json:",omitempty"`
+	Budget             *BudgetSnapshot            `json:",omitempty"`
 	FreshEligible      bool
 	AccountingObserved bool
 	Blocker            string `json:",omitempty"`
@@ -154,6 +155,13 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 	}
 	if result.Run == "" {
 		return out, nil
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		out.PreflightStop, err = readWorkRecoveryPreflightStop(ctx, tx, m)
+		return err
+	})
+	if err != nil {
+		return WorkRecoveryEvidence{}, err
 	}
 	_, err = s.recoverableWorkSessionWorkspace(ctx, m)
 	if err == nil {
