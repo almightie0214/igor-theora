@@ -28,7 +28,7 @@ func admittedWorkRuns(ctx context.Context, tx *sql.Tx, admission AdmissionSnapsh
 	return runs, nil
 }
 
-// Only the model projection omits instructions from another work scope. The
+// Only the model projection omits work decisions from another work scope. The
 // allocation receipt remains exact for Flow's CAS, reconciliation and replay.
 func (s *Store) workTokenAllocation(ctx context.Context, run AgentRunID, allocation budgetplan.Allocation) (budgetplan.Allocation, error) {
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
@@ -41,7 +41,7 @@ func (s *Store) workTokenAllocation(ctx context.Context, run AgentRunID, allocat
 			return err
 		}
 		if !runs[AgentRunID(allocation.SourceRun)] {
-			allocation.Plan, allocation.Correction, allocation.Recovery = "", "", ""
+			allocation = budgetplan.Allocation{Position: allocation.Position, Total: allocation.Total, Policy: allocation.Policy}
 		}
 		return nil
 	})

@@ -134,11 +134,20 @@ func verifyTokenScope(t *testing.T, s *Store, m RunManifest, want []AgentRunID) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, source := range want {
+		allocation := budgetplan.Allocation{SourceRun: string(source), Event: "current-assessment", Submission: "current-submission", Decision: "repeated_error", Plan: "remaining current work", Correction: "current correction", Recovery: "current recovery", Position: 15, Total: 29050000}
+		projected, err := s.workTokenAllocation(t.Context(), m.ID, allocation)
+		if err != nil || !reflect.DeepEqual(projected, allocation) {
+			t.Fatal("scoped current or continuation decision was cleared", projected, err)
+		}
+	}
 }
 
 func TestTokenSupervisorProjectsScopedInstructionsAndKeepsReceipt(t *testing.T) {
 	s, c, _, request := tokenConductorFixture(t)
-	request.Allocation = budgetplan.Allocation{Position: 1, Total: 100, SourceRun: "accounting-only", Plan: "old plan", Correction: "old correction", Recovery: "old recovery"}
+	request.Observation.Used = new(uint64(29046327))
+	request.Observation.Samples = []budgetplan.Sample{{Invocation: "earlier-worker", Input: 12000, Output: 3000}}
+	request.Allocation = budgetplan.Allocation{Position: 14, Total: 29030514, SourceRun: "accounting-only", Event: "prior-assessment", Submission: "prior-submission", Decision: "recovery_required", Plan: "old plan", Correction: "old correction", Recovery: "old recovery"}
 	request.ID = request.Identity()
 	request, err := s.prepareTokenAssessment(t.Context(), c, request)
 	if err != nil {
@@ -158,7 +167,7 @@ func TestTokenSupervisorProjectsScopedInstructionsAndKeepsReceipt(t *testing.T) 
 		t.Fatal(err)
 	}
 	expected := request
-	expected.Allocation.Plan, expected.Allocation.Correction, expected.Allocation.Recovery = "", "", ""
+	expected.Allocation = budgetplan.Allocation{Position: request.Allocation.Position, Total: request.Allocation.Total, Policy: request.Allocation.Policy}
 	if !reflect.DeepEqual(projected, expected) {
 		t.Fatal("supervisor received accounting-only instructions", projected)
 	}
