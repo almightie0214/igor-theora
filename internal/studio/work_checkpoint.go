@@ -41,7 +41,7 @@ func PreserveWorkflowWork(ctx context.Context, w WorktreeReceipt, workflow, cont
 // All mutating Git steps use durable native process receipts, so Git success
 // followed by DB/command interruption reopens the same object and private ref.
 func PreserveWorkflowTree(ctx context.Context, w WorktreeReceipt, workflow, contextKey, command, head, tree string, lease WorktreeLeasePort) (WorkPreservation, error) {
-	if !validKey(workflow) || !validKey(contextKey) || !validKey(command) || !exactGitOID(head) || !exactGitOID(tree) || lease.Validate == nil {
+	if !validKey(workflow) || !validIdentityText(contextKey) || !validKey(command) || !exactGitOID(head) || !exactGitOID(tree) || lease.Validate == nil {
 		return WorkPreservation{}, ErrConflict
 	}
 	slot := workflowPreservationSlot(w, workflow, contextKey, command)

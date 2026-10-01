@@ -70,8 +70,8 @@ Run·코드·누적 회계·완료 checkpoint를 유지한다. 새 admission에�
 이어받을 자료를 남긴다. Task 완료 복구는 같은 Start에서 유효 checkpoint의 exact continuation을
 우선하며, 불가능하고 owner가 fresh 가능성을 확인하면 원 Task 입력으로 자동 재시작한다.
 이 fresh 경로에서만 recovery command identity와 기존 effective ContextKey로 결정적 새
-ContextKey를 고정 길이 digest로 만든다. 긴 기존 key나 반복 fresh도 Studio key 상한을 넘지
-않는다. 빈 key는 기존 등록 규칙으로 먼저 정규화하고 같은 family의 교체 업무는
+ContextKey를 고정 길이 digest로 만든다. 긴 기존 key나 반복 fresh에도 같은 recovery 결정은
+같은 새 family identity를 만든다. 빈 key는 기존 등록 규칙으로 먼저 정규화하고 같은 family의 교체 업무는
 같은 새 key를 사용한다. Accepted ancestor·교체하지 않는 sibling의 key와 exact prerequisite
 Artifact는 보존한다. 새 key의 일반 Session 선택·admission을 사용하며 이전 Session·workspace를
 현재 작업으로 선택하지 않는다. `FreshRecovery`와 accounting source는 누적 usage·retry·effect
@@ -79,11 +79,15 @@ Artifact는 보존한다. 새 key의 일반 Session 선택·admission을 사용�
 원 실행·결과·usage·effect를 초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
 `FreshEligible` 관측 boolean이나 준비 receipt 자체는 실행권이 아니다. 미정산 효과는 해당 자원에서 보호한다.
 
-Flow가 발급한 WorkUnit ID와 source/finalization WorkUnit 참조는 원 identity를 그대로 사용한다.
+Flow가 발급한 WorkUnit ID와 source/finalization WorkUnit 참조, 그 ID에서 파생한
+`SessionPurpose`와 기본 family인 `ContextKey`는 원 identity를 그대로 사용한다.
+Preserved source의 `AccountingContext`도 같은 family 참조다.
 반복 recovery로 길어진 ID에도 Studio 자체 key의 256-byte 상한을 적용하지 않는다. 이 상한을
 유지하면 Flow가 수용·저장한 업무를 Studio가 거절하며, ID 재작성은 기존 owner 근거를 바꾸기
-때문이다. WorkUnit은 빈 값·잘못된 UTF-8·양끝 공백·NUL/CR/LF를 거절하고 exact scope와
-source 검증을 유지한다. Studio의 ContextKey·Run·명령 key 상한은 유지한다.
+때문이다. 이 참조들은 빈 값·잘못된 UTF-8·양끝 공백·NUL/CR/LF를 거절하고
+exact scope와 source 검증을 유지한다. Purpose는 Session 선택·비교에 쓰는 Flow 참조이며
+경로·Git ref·실행 명령이 아니다. ContextKey의 checkpoint ref와 저장 경로는 기존 digest를
+사용한다. Studio의 Session·Run·명령 key 상한과 Project·Goal·Task scope 검사는 유지한다.
 
 Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.
 

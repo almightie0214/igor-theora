@@ -37,12 +37,12 @@ type WorkSessionPreparation struct {
 // PrepareWorkSession commits metadata only. Native preservation happens before
 // this command; preparation never authorizes or performs an external effect.
 func (s *Store) PrepareWorkSession(ctx context.Context, c PrepareWorkSessionCommand) (out WorkSessionPreparation, err error) {
-	for _, key := range []string{c.Project, c.CommandID, c.WorkflowRun, c.Purpose, c.ContextKey, c.Handoff.Goal, c.Handoff.Task} {
+	for _, key := range []string{c.Project, c.CommandID, c.WorkflowRun, c.Handoff.Goal, c.Handoff.Task} {
 		if !validKey(key) {
 			return out, ErrConflict
 		}
 	}
-	if len(c.Handoff.Facts) == 0 || !json.Valid(c.Handoff.Facts) || len(c.Handoff.Facts) > MaxManifestBytes {
+	if !validIdentityText(c.Purpose) || !validIdentityText(c.ContextKey) || len(c.Handoff.Facts) == 0 || !json.Valid(c.Handoff.Facts) || len(c.Handoff.Facts) > MaxManifestBytes {
 		return out, ErrConflict
 	}
 	raw, err := json.Marshal(c)

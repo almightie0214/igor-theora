@@ -70,11 +70,11 @@ func TestFlowWorkIdentityPreservesTextIntegrityAndLocalKeyLimits(t *testing.T) {
 	}
 	q := *c.Origin.WorkExecution
 	setWorkIdentity(t, &q, longFlowWorkIdentity("implement"))
-	q.ContextKey = strings.Repeat("k", 256)
+	q.SelectedSession = strings.Repeat("k", 256)
 	if _, err := CaptureWorkExecutionRequest(q); err != nil {
-		t.Fatal("bounded ContextKey rejected", err)
+		t.Fatal("bounded Session rejected", err)
 	}
-	q.ContextKey += "k"
+	q.SelectedSession += "k"
 	if _, err := CaptureWorkExecutionRequest(q); !errors.Is(err, ErrConflict) {
 		t.Fatal("Studio key limit widened", err)
 	}

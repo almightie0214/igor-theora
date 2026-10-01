@@ -15,7 +15,7 @@ import (
 // separately fences the original executor before accepting this observation.
 func (s *Store) AbsentImplementationSubmissionDigest(ctx context.Context, m RunManifest, w WorktreeReceipt, workflow, contextKey string) (out [32]byte, err error) {
 	q := m.Admission.Origin.WorkExecution
-	if q == nil || !validKey(workflow) || !validKey(contextKey) {
+	if q == nil || !validKey(workflow) || !validIdentityText(contextKey) {
 		return out, ErrConflict
 	}
 	stored, err := s.WorkExecutionManifest(ctx, q.Project, q.RunID)

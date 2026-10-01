@@ -55,7 +55,7 @@ func (s *Store) QueryPreservedSourceWorkspace(ctx context.Context, project, work
 // allocation. All writes use ordinary native Git receipts and its live lease;
 // the original allocator/lease/origin is never used to execute a new effect.
 func (s *Store) PreparePreservedSourceWorkspace(ctx context.Context, c PreservedSourceWorkspaceCommand, lease WorktreeLeasePort) (out PreservedSourceWorkspaceReceipt, err error) {
-	if !validKey(c.Command) || !validKey(c.Workflow) || !validKey(c.ContextKey) || lease.Validate == nil {
+	if !validKey(c.Command) || !validKey(c.Workflow) || !validIdentityText(c.ContextKey) || lease.Validate == nil {
 		return out, ErrConflict
 	}
 	slot := filepath.Join(filepath.Dir(c.Worktree.Path), fmt.Sprintf("preserved-source-%x", sha256.Sum256([]byte(c.Command))))

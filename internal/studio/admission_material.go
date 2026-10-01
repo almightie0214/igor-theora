@@ -100,16 +100,19 @@ func validateCapturedWorkExecutionRequest(request *WorkExecutionRequest) error {
 }
 
 func validCapturedPreservedSource(p *PreservedSourceBinding) bool {
-	return validKey(p.Source) && validKey(p.SourceWorkflow) && validKey(p.AccountingIdentity) && (p.WorkspaceExecution == "" || validKey(p.WorkspaceExecution)) && (p.AccountingContext == "" || validKey(p.AccountingContext)) && p.SealDigest != ([32]byte{}) && p.AccountingDigest != ([32]byte{}) && p.ConnectionDigest != ([32]byte{})
+	return validKey(p.Source) && validKey(p.SourceWorkflow) && validKey(p.AccountingIdentity) && (p.WorkspaceExecution == "" || validKey(p.WorkspaceExecution)) && (p.AccountingContext == "" || validIdentityText(p.AccountingContext)) && p.SealDigest != ([32]byte{}) && p.AccountingDigest != ([32]byte{}) && p.ConnectionDigest != ([32]byte{})
 }
 
 func validCapturedWorkExecutionIdentities(request *WorkExecutionRequest) bool {
+	if request.ContextKey != "" && !validIdentityText(request.ContextKey) {
+		return false
+	}
 	for _, identity := range []string{request.Project, request.Goal, request.Task, request.WorkflowRun, request.ExecutorKey} {
 		if !validKey(identity) {
 			return false
 		}
 	}
-	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass, request.ContextKey, request.ContextSourceRun, request.WorkspaceSourceRun, request.AccountingSourceRun, request.SelectedSession, request.SelectionCommand, request.SessionPreparation)
+	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass, request.ContextSourceRun, request.WorkspaceSourceRun, request.AccountingSourceRun, request.SelectedSession, request.SelectionCommand, request.SessionPreparation)
 	for _, identity := range optional {
 		if identity != "" && !validKey(identity) {
 			return false
