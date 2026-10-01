@@ -45,6 +45,8 @@ Implementation decision: finalization keeps its existing durable owner intent be
 
 ### High-Level Technical Design
 
+Recovery decision: an authenticated submission no-start confirmation settles only that operation. An old immutable effect_unknown result still retains quarantined occupancy. The existing explicit Start/TaskCompletion owner path may continue the same WorkUnit, Session and workspace only after exact source/result confirmation, actual Studio accounting and continuation readiness, and independent effect checks. It atomically releases the original occupancy and appends typed checkpoint/accounting lineage; it does not rewrite history, relax generic resume, mint success or replace the work closure.
+
 ```mermaid
 flowchart TB
   O[Role output and explicit paths] --> V{Owner scope validation}

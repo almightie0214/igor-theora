@@ -31,6 +31,9 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 		}
 	}
 	if result.Class != "parked" && result.Class != "budget_exhausted" {
+		if loaded, err := loadUnsealedSubmissionContinuation(ctx, tx, q, run, result.SettleCommand); err != nil || loaded {
+			return err
+		}
 		return inheritClaimContinuation(ctx, tx, q, run)
 	}
 	if result.Reason == "crew_configuration_required" {

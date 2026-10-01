@@ -49,14 +49,15 @@ type TaskCompletionRecoveryCommand struct {
 }
 
 type TaskCompletionRecoveryReceipt struct {
-	Command         TaskCompletionRecoveryCommand
-	Kind, Reference string
-	Continued       bool
-	SourceRun       string
-	WorkflowRun     string
-	WorkUnit        WorkID
-	Stage           DevelopmentStage
-	Recovery        WorkRecoveryBinding
+	Command              TaskCompletionRecoveryCommand
+	Kind, Reference      string
+	Continued            bool
+	SourceRun            string
+	WorkflowRun          string
+	WorkUnit             WorkID
+	Stage                DevelopmentStage
+	Recovery             WorkRecoveryBinding
+	SubmissionNotStarted bool `json:",omitempty"`
 }
 
 func (r Root) recoverTaskCompletions(ctx context.Context, project ProjectKey, evidence func(context.Context, TaskCompletionRecoveryCommand) (TaskCompletionOwnerEvidence, error)) error {
@@ -266,12 +267,17 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 	}
 	if c.OwnerEvidence.ContinuationReady && bound == nil {
 		resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
+		unsealed := false
 		_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
+		if errors.Is(err, ErrResumeDenied) {
+			resume, err = resumeUnsealedSubmission(ctx, tx, c, q)
+			unsealed = err == nil
+		}
 		if errors.Is(err, ErrResumeDenied) {
 			resume, err = taskCompletionPendingResume(ctx, tx, q, g)
 		}
 		if err == nil {
-			return continueTaskCompletion(ctx, tx, c, q, b, g, resume)
+			return continueTaskCompletion(ctx, tx, c, q, b, g, resume, unsealed)
 		}
 		if !errors.Is(err, ErrResumeDenied) || !c.OwnerEvidence.FreshEligible {
 			return TaskCompletionRecoveryReceipt{}, err

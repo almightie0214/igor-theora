@@ -356,6 +356,14 @@ Seal은 Git effect 예약 전에 같은 scope를 재검증한다. Finalizer는 �
 이유는 Flow의 현재 authority 재검증을 거친 정식 continuation에 연결된다. 그 뒤 새 모델 요청은 현재 제출 계약으로 교정하며
 원 terminal output을 변환하거나 자동 acknowledgment를 붙이지 않는다.
 
+과거 결과가 `effect_unknown`인 제출 미착수도 원 결과를 수정하지 않는다. 명시적 Task Start의
+TaskCompletion owner 경로는 현재 suspended source/result와 exact `seal-submission`의 `NotStarted`
+확인, Studio의 accounting/effect 정산 및 Session/workspace continuation 근거를 함께 검증한다.
+다른 미정산 operation·observed call·게시 intent가 없을 때만 원 quarantined claim/resource를
+같은 transaction에서 해제하고 같은 WorkUnit·Session·workspace의 후속 Run을 허용한다.
+typed continuation receipt는 원 checkpoint·remaining work·budget reference를 연결하며 성공이나
+새 budget 승인을 만들지 않는다. 일반 ResumeParked의 unknown 거절과 원 receipt는 유지한다.
+
 봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
 동일 identity에 연결된다. Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고
 owner Git receipt 아래 봉인된 tree를 stage한다. Checkpoint는 성공 scope를 요구하지 않고 normal
