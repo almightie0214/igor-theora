@@ -74,6 +74,18 @@ flowchart TB
   F --> G[Clean exact candidate gate and review]
 ```
 
+### Recovery accounting found during live acceptance
+
+The normal #434 run passed the former supervisor block, then an incomplete model response exposed an existing accounting defect: `tokenUsage` accepted the recorded retry-policy debit while the workflow contribution rejected the same account's unknown actual usage. The existing retry policy remains authoritative; no usage value or provider completion is invented.
+
+Choose an atomic fold of the workflow's current account projections on ordinary Studio owner writes instead of subtracting a recomputed old contribution from cached totals. A guard-only edit would leave saved totals inconsistent. Reuse the existing contribution logic, prefer native accounts for duplicate identities, and derive preserved-source policy amounts only from exact authenticated source/native-head summaries. This costs O(current workflow accounts) per write instead of O(1); it removes the stale-delta dependency without a migration, new ledger or historical invocation scan. Missing evidence, actual unknown usage, supervisor separation, strict caps and unresolved effects remain protected.
+
+Preserve the established account-count coverage before any owner upsert so missing membership or totals cannot be hidden by a save. Apply all source-workflow observations for one target before folding its total; otherwise mixed old/new source projections would fail authentication inside the same observation.
+
+Verify unknown usage with and without an authenticated retry debit, replacement of stale totals through normal checkpoint writes, repeated save/reopen, missing-account rejection, preserved-source authentication and a supervised loop that keeps its completed Tool receipt across an incomplete model attempt. The original failed stream was not retained beyond safe diagnostics; an unsupported error event before EOF does not prove whether later terminal/usage bytes existed. No provider lookup capability is implemented, so no external usage receipt is fabricated to complete this validation.
+
+The supervised retry regression also exposed two adjacent consumers of the same disposition: failure admission rechecked the raw unknown response without authenticating the existing retry receipt, and call preparation reused an old ContextView when only Invocation.ID changed. Reuse `checkpointRetryRecord` for that exact prior dispatch while retaining independent usage/effect admission; bind new requests by complete immutable request identity instead of weakening context validation. Prepared replay stays unchanged. These are fixes to the existing retry contract, not permission to retry arbitrary unknown effects.
+
 ### Assumptions
 
 The existing trusted-local server can be queried using its configured exact Origin. Runtime update depends on current process permissions; permission failure is reported without creating a duplicate server or changing security.

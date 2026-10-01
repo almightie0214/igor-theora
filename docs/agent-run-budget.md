@@ -370,6 +370,8 @@ Studio는 마지막으로 정산된 checkpoint와 그 이후 초과 확인 시�
 
 감독 비교값에는 호출별 `max(확인된 실제 토큰, 재시도 차감액)`을 반영하며, 실제 사용량이 미확정이면 차감액을 사용한다. 뒤늦은 사용량 확인으로 차감액을 낮춰 예산을 다시 채우지 않는다. 감독 evidence에는 원 호출·차감액·근거를 전달하고 meter digest에도 포함한다. 실패한 시도도 감독 예산을 소비하며 기존 초과 평가·교정·재배정 경로를 그대로 따른다.
 
+workflow 감독 비교도 같은 정책 차감액을 사용하며 공개 input/output의 unknown 표시를 차감액으로 채우지 않는다. Studio는 정상 account 저장 transaction에서 해당 workflow의 현재 account projection을 다시 합산한다. 같은 identity는 현재 native account를 우선하며, 보존 source의 비교값은 exact source·native head에 묶인 인증된 원 summary에서만 계산한다. 합계 갱신은 원 meter·receipt·승인·다른 workflow를 변경하거나 누락된 근거를 복원하지 않는다. 이 계산은 현재 account 수에 비례하고 과거 invocation 이력을 순회하지 않는다.
+
 ### 진행 판단과 후속 행동
 
 1. 예산 초과를 감지한 Studio는 마지막 checkpoint 이후의 코드·산출물 변경, 검증 결과 변화, 새로 확인한 사실, 남은 일, 반복 오류와 시도한 접근을 모은다. Conductor는 이를 바탕으로 상태를 판단한다. 로그 문자열이 달라졌거나 워커가 진전했다고 말하는 것만으로 진전을 인정하지 않는다. 같은 테스트 실패도 새로운 원인 규명으로 이어졌다면 진전일 수 있다.

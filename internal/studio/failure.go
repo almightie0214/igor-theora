@@ -68,7 +68,13 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 		}
 		defer rows.Close()
 		requests, e = failureAdmissions(rows, c, candidate, credential, origin.Project, origin.RunID)
-		return e
+		if e != nil {
+			return e
+		}
+		if e = rows.Close(); e != nil {
+			return e
+		}
+		return applyFailureRetryEvidence(ctx, tx, requests)
 	})
 	if err != nil {
 		return err
@@ -138,4 +144,25 @@ func failureScopeMatches(scope string, previous SelectionReceipt, candidate Sele
 	default:
 		return false
 	}
+}
+
+// Apply only the original owner's authenticated local retry disposition. This
+// does not confirm provider termination or usage; current budget/effect admission
+// remains independent.
+func applyFailureRetryEvidence(ctx context.Context, tx *sql.Tx, requests []FailureAdmission) error {
+	for i := range requests {
+		request := &requests[i]
+		if request.Disposition.Class != EffectUnknown {
+			continue
+		}
+		previous := request.Previous
+		retried, err := checkpointRetryRecord(ctx, tx, AgentRunID(previous.Operation.Binding.AgentRun), previous.Dispatch)
+		if err != nil {
+			return err
+		}
+		if retried {
+			request.Disposition.ReconciliationRequired = false
+		}
+	}
+	return nil
 }
