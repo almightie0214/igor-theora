@@ -9,6 +9,17 @@ import (
 	"testing"
 )
 
+func TestTaskCompletionNoSendWithoutSubmissionKeepsFreshRecovery(t *testing.T) {
+	r, c := ownerVerifiedNoSendCompletionFixture(t)
+	c.Stage = DevelopmentImplement
+	c.OwnerEvidence.ContinuationReady = true
+	out, err := r.RecoverTaskCompletion(t.Context(), c)
+	if err != nil || out.Continued || out.WorkUnit == c.SourceWork {
+		t.Fatal("unrelated no-send recovery was intercepted", out, err)
+	}
+	assertOwnerVerifiedNoSendRecovery(t, r, c, out)
+}
+
 func unsealedSubmissionContinuationFixture(t *testing.T, scenario string) (Root, TaskCompletionRecoveryCommand, ExecutionRequest) {
 	t.Helper()
 	b := prerequisiteBundle()

@@ -24,11 +24,11 @@ func resumeUnsealedSubmission(ctx context.Context, tx *sql.Tx, c TaskCompletionR
 	if result.Class != "effect_unknown" || result.EffectState != "unknown" || (c.Stage != DevelopmentImplement && c.Stage != DevelopmentFix) {
 		return out, ErrResumeDenied
 	}
-	if !validUnsealedSubmissionResult(result, c.OwnerEvidence) {
-		return out, ErrIntegrationReconciliationRequired
-	}
 	if err := validateUnsealedSubmissionConfirmation(ctx, tx, c); err != nil {
 		return out, err
+	}
+	if !validUnsealedSubmissionResult(result, c.OwnerEvidence) {
+		return out, ErrIntegrationReconciliationRequired
 	}
 	unknown, err := unresolvedObservedCalls(ctx, tx, c.Project, c.SourceRun)
 	if err != nil || unknown {
@@ -50,6 +50,9 @@ func validUnsealedSubmissionResult(result SettleCommand, owner *TaskCompletionOw
 
 func validateUnsealedSubmissionConfirmation(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) error {
 	source, err := readExecutionOperationSource(ctx, tx, c.Project, c.SourceRun, "seal-submission")
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrResumeDenied
+	}
 	if err != nil {
 		return errors.Join(ErrIntegrationReconciliationRequired, err)
 	}
