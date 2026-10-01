@@ -79,7 +79,7 @@ func readImplementationCommitIntent(r WorktreeReceipt, submission Implementation
 
 func committedGitStepsSettled(r WorktreeReceipt, slot string) (bool, error) {
 	complete := true
-	for _, name := range []string{"implementation-add", "implementation-tree", "implementation-commit"} {
+	for _, name := range []string{"implementation-stage", "implementation-tree", "implementation-commit"} {
 		e, found, err := readGitOwnerStep(slot, name)
 		if err != nil {
 			return false, err
@@ -100,15 +100,17 @@ func committedGitStepsSettled(r WorktreeReceipt, slot string) (bool, error) {
 
 // A replayed add receipt cannot hide bytes changed after staging. These reads
 // do not refresh the index and precede the current-authority commit dispatch.
-func validateStagedImplementation(ctx context.Context, r WorktreeReceipt) error {
+func validateStagedImplementation(ctx context.Context, r WorktreeReceipt, excluded ExcludedInventory) error {
 	if _, err := worktreeCommand(ctx, r.Path, "-c", "core.fsmonitor=false", "diff", "--quiet", "--no-ext-diff", "--"); err != nil {
 		return errors.Join(ErrConflict, err)
 	}
-	for _, args := range [][]string{{"ls-files", "--others", "--exclude-standard", "-z"}, {"ls-files", "--others", "--ignored", "--exclude-standard", "-z"}} {
-		out, err := worktreeCommand(ctx, r.Path, args...)
-		if err != nil || out != "" {
-			return errors.Join(ErrConflict, err)
-		}
+	out, err := submissionGit(ctx, r.Path, "", nil, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil || out != "" {
+		return errors.Join(ErrConflict, err)
+	}
+	observed, err := observeExcludedInventory(ctx, r.Path)
+	if err != nil || observed != excluded {
+		return errors.Join(ErrConflict, err)
 	}
 	return nil
 }

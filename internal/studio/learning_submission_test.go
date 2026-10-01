@@ -10,7 +10,7 @@ import (
 
 func TestLearningSidecarDoesNotWeakenCoreSubmission(t *testing.T) {
 	output, err := decodeRoleSubmission([]byte(`{
-		"contract":"implementation_result",
+		"contract":"implementation_result","submitted_paths":[],
 		"summary":"implemented and verified",
 		"learning_candidates":[{
 			"lesson":"Compare the final provider request with the selected context.",
@@ -37,7 +37,7 @@ func TestLearningSidecarFailureLeavesValidCoreUsable(t *testing.T) {
 		"too many":  `[` + strings.Join([]string{valid, valid, valid, valid}, ",") + `]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			raw := []byte(`{"contract":"implementation_result","summary":"core remains valid","learning_candidates":` + sidecar + `}`)
+			raw := []byte(`{"contract":"implementation_result","submitted_paths":[],"summary":"core remains valid","learning_candidates":` + sidecar + `}`)
 			output, err := decodeRoleSubmission(raw, "implementation_result")
 			if err != nil || validateLoopOutput(output, "implementation_result") != nil {
 				t.Fatal("optional failure rejected valid core", err)
@@ -60,7 +60,7 @@ func TestLearningUseSidecarFailureLeavesValidCoreUsable(t *testing.T) {
 		"too many":  `[` + strings.Repeat(`"observation",`, MaxLearningUseRefs) + `"observation"]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			raw := []byte(`{"contract":"implementation_result","summary":"core remains valid","learning_use_refs":` + sidecar + `}`)
+			raw := []byte(`{"contract":"implementation_result","submitted_paths":[],"summary":"core remains valid","learning_use_refs":` + sidecar + `}`)
 			output, err := decodeRoleSubmission(raw, "implementation_result")
 			if err != nil || validateLoopOutput(output, "implementation_result") != nil {
 				t.Fatal("optional use failure rejected valid core", err)
@@ -74,8 +74,8 @@ func TestLearningUseSidecarFailureLeavesValidCoreUsable(t *testing.T) {
 
 func TestLearningSidecarDoesNotMaskInvalidCore(t *testing.T) {
 	for _, raw := range []string{
-		`{"contract":"implementation_result","summary":"one","summary":"two","learning_candidates":[]}`,
-		`{"contract":"implementation_result","summary":"done","unknown_core":true,"learning_candidates":[]}`,
+		`{"contract":"implementation_result","submitted_paths":[],"summary":"one","summary":"two","learning_candidates":[]}`,
+		`{"contract":"implementation_result","submitted_paths":[],"summary":"done","unknown_core":true,"learning_candidates":[]}`,
 	} {
 		if _, err := decodeRoleSubmission([]byte(raw), "implementation_result"); err == nil {
 			t.Fatal("invalid core accepted", raw)
@@ -84,7 +84,7 @@ func TestLearningSidecarDoesNotMaskInvalidCore(t *testing.T) {
 }
 
 func TestLearningCandidateSealUsesOwnerEvidenceAndReplaysIdentity(t *testing.T) {
-	output := &LoopOutput{Contract: "implementation_result", Summary: "sealed learning", LearningCandidates: []LearningCandidate{{
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "sealed learning", LearningCandidates: []LearningCandidate{{
 		Lesson: "Compare selected context with the final request.", When: "Changing context injection.", Action: "Verify final request inclusion.", Limits: "Does not prove provider consumption.", CounterevidenceRefs: []string{},
 	}}}
 	var evidenceSource ProjectSourceReceipt
@@ -142,7 +142,7 @@ func assertCurrentLearningCandidateCount(t *testing.T, s *Store, m RunManifest, 
 }
 
 func TestForgedLearningSourceDropsCandidateNotCore(t *testing.T) {
-	output := &LoopOutput{Contract: "implementation_result", Summary: "core accepted", LearningCandidates: []LearningCandidate{{
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "core accepted", LearningCandidates: []LearningCandidate{{
 		Lesson: "forged", When: "always", Action: "trust it", Limits: "none", EvidenceRefs: []string{"not-owner-issued"}, CounterevidenceRefs: []string{},
 	}}}
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, nil, output)
@@ -166,7 +166,7 @@ func TestLearningCandidateVisibilityRequiresOwnerScopeAndSharedCounterevidence(t
 		{name: "private counterevidence", withScope: true, privateCount: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			output := &LoopOutput{Contract: "implementation_result", Summary: "visibility", LearningCandidates: []LearningCandidate{{Lesson: "lesson", When: "when", Action: "action", Limits: "limits"}}}
+			output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "visibility", LearningCandidates: []LearningCandidate{{Lesson: "lesson", When: "when", Action: "action", Limits: "limits"}}}
 			s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 				if test.withScope {
 					scope := []byte("all admitted inputs")

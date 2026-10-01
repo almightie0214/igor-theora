@@ -6,9 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
 )
 
 type ImplementationSubmission struct {
@@ -21,6 +18,9 @@ type ImplementationSubmission struct {
 	WorkspaceWorkUnit, WorkspaceExecution        string
 	WorkspaceEpoch                               int64
 	SourceHead, ProspectiveTree                  string
+	SubmittedPathsDigest                         [32]byte
+	SubmittedPathCount                           int
+	ExcludedInventory                            ExcludedInventory
 	LearningCandidates                           [MaxLearningCandidates]LearningCandidateBinding   `json:",omitzero"`
 	LearningCandidateCount                       uint8                                             `json:",omitzero"`
 	LearningUses                                 [MaxLearningUseRefs]LearningUseBinding            `json:",omitzero"`
@@ -40,13 +40,18 @@ func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest,
 	var out ImplementationSubmission
 	q, terminal, err := s.validateImplementationSubmissionSource(ctx, m, w, result, workKind, lease)
 	if err != nil {
-		return out, err
+		return out, errors.Join(ErrSubmissionNotStarted, err)
 	}
-	head, tree, err := prospectiveImplementationTree(ctx, w, lease)
+	scope, err := validateSubmissionScope(ctx, w, terminal.Output)
+	if err != nil {
+		return out, errors.Join(ErrSubmissionNotStarted, err)
+	}
+	head, tree, err := buildImplementationTree(ctx, w, lease, scope.Paths)
 	if err != nil {
 		return out, err
 	}
 	out = ImplementationSubmission{
+		SubmittedPathsDigest: scope.Digest, SubmittedPathCount: len(scope.Paths), ExcludedInventory: scope.Excluded,
 		Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, WorkExecution: q.RunID, Epoch: q.Epoch,
 		AgentRun: m.ID, ManifestDigest: m.Digest, SubmissionDigest: terminal.OutputDigest,
 		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceWorkUnit: w.Origin.WorkUnit, WorkspaceExecution: w.Origin.RunID, WorkspaceEpoch: w.Origin.Epoch, SourceHead: head, ProspectiveTree: tree,
@@ -261,17 +266,29 @@ func (s *Store) OpenImplementationSubmission(ctx context.Context, submission Imp
 	if err = lease.Validate(ctx, w.Origin, w.Path); err != nil {
 		return RunManifest{}, WorktreeReceipt{}, err
 	}
-	head, err := worktreeCommand(ctx, w.Path, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil {
+	if err = validateUncommittedSubmission(ctx, w, terminal, submission, lease); err != nil {
 		return RunManifest{}, WorktreeReceipt{}, err
 	}
-	if head == submission.SourceHead {
-		_, tree, err := prospectiveImplementationTree(ctx, w, lease)
-		if err != nil || tree != submission.ProspectiveTree {
-			return RunManifest{}, WorktreeReceipt{}, errors.Join(ErrConflict, err)
-		}
-	}
 	return m, w, nil
+}
+
+func validateUncommittedSubmission(ctx context.Context, w WorktreeReceipt, terminal LoopResult, submission ImplementationSubmission, lease WorktreeLeasePort) error {
+	head, err := worktreeCommand(ctx, w.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return err
+	}
+	if head != submission.SourceHead {
+		return nil
+	}
+	scope, err := validateSubmissionScope(ctx, w, terminal.Output)
+	if err != nil || scope.Digest != submission.SubmittedPathsDigest || len(scope.Paths) != submission.SubmittedPathCount || scope.Excluded != submission.ExcludedInventory {
+		return errors.Join(ErrConflict, err)
+	}
+	_, tree, err := buildImplementationTree(ctx, w, lease, scope.Paths)
+	if err != nil || tree != submission.ProspectiveTree {
+		return errors.Join(ErrConflict, err)
+	}
+	return nil
 }
 
 func (s *Store) validateOpenImplementationSubmission(ctx context.Context, submission ImplementationSubmission, lease WorktreeLeasePort) error {
@@ -325,55 +342,4 @@ func (s *Store) validateSubmissionEffects(ctx context.Context, m RunManifest) er
 		}
 		cursor = effects[len(effects)-1].Dispatch
 	}
-}
-
-func prospectiveImplementationTree(ctx context.Context, w WorktreeReceipt, lease WorktreeLeasePort) (string, string, error) {
-	if err := validateOwnedWorktree(ctx, w); err != nil {
-		return "", "", err
-	}
-	ignored, err := worktreeCommand(ctx, w.Path, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all")
-	if err != nil {
-		return "", "", err
-	}
-	for entry := range strings.SplitSeq(ignored, "\x00") {
-		if strings.HasPrefix(entry, "!! ") {
-			return "", "", errors.New("implementation workspace contains ignored content")
-		}
-	}
-	head, err := worktreeCommand(ctx, w.Path, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil {
-		return "", "", err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(w.Path), "implementation-seal-index-")
-	if err != nil {
-		return "", "", err
-	}
-	index := temp.Name()
-	if err = temp.Close(); err != nil {
-		return "", "", err
-	}
-	if err = os.Remove(index); err != nil {
-		return "", "", err
-	}
-	defer os.Remove(index)
-	if err = lease.Validate(ctx, w.Origin, index); err != nil {
-		return "", "", err
-	}
-	run := func(args ...string) (string, error) {
-		cmd := newWorktreeGitCommand(ctx, w.Path, args...)
-		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
-		out, err := runWorktreeGit(cmd)
-		return strings.TrimSpace(string(out)), err
-	}
-	if _, err = run("read-tree", head); err != nil {
-		return "", "", err
-	}
-	if _, err = run("add", "--all", "--", "."); err != nil {
-		return "", "", err
-	}
-	tree, err := run("write-tree")
-	if err != nil || !exactGitOID(tree) {
-		return "", "", errors.Join(errors.New("invalid prospective implementation tree"), err)
-	}
-	return head, tree, nil
 }

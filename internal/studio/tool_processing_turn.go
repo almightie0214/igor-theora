@@ -26,6 +26,13 @@ func (s *Store) consumePlannedTurn(ctx context.Context, lane LaneRef, run AgentR
 		if err := s.validateCorrectionSubmission(ctx, lane, run, inspection.Output); err != nil {
 			return s.rejectRoleSubmission(ctx, lane, run, dispatch, invocation, inspection.Output.Contract, err, turn)
 		}
+		if err := s.validateWorkspaceSubmission(ctx, lane, run, inspection.Output); err != nil {
+			var validation *submissionValidationError
+			if !errors.As(err, &validation) {
+				return turn, err
+			}
+			return s.rejectRoleSubmission(ctx, lane, run, dispatch, invocation, inspection.Output.Contract, err, turn)
+		}
 		turn.Output = inspection.Output
 		return turn, nil
 	}

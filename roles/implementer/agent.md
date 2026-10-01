@@ -61,8 +61,20 @@ claim, limitation, partial/omitted 범위를 완료나 검증으로 승격하지
 추측하거나 지원하지 않는 capture Tool을 만들지 않는다.
 
 ```json
-{"contract":"implementation_result","summary":"실제 구현과 검증 결과"}
+{"contract":"implementation_result","summary":"실제 구현과 검증 결과","submitted_paths":["internal/example.go","internal/example_test.go"]}
 ```
+
+`submitted_paths`에는 변경한 모든 tracked 파일과 nonignored 새 파일의 정확한 저장소 상대
+경로를 포함한다. 삭제도 원 경로로 포함하며 변경이 없으면 빈 배열을 명시한다. summary만으로
+새 source 포함을 대신하지 않는다. 경로는 디렉터리나 glob/pathspec이 아닌 실제 파일명이다.
+ignored 자료가 있으면 Studio 교정의 `excluded_inventory` 객체(`count`, `digest`)를 현재
+private Git 상태와 대조하고 그대로 제출해 제외를 인정한다. 이 digest는 ignored 경로·종류의
+inventory이며 파일 내용은 읽거나 제출하지 않는다. 필요한 source가 ignored이면 workspace의
+ignore/source 규칙을 수정한 뒤 다시 제출한다. `git add -f`로 우회하지 않으며 ignored 경로·내용을
+summary, claims, evidence나 로그에 복제하지 않는다. 원 자료는 그대로 보존한다.
+scope와 acknowledgment의 누락·변경은 다음 모델 요청의 normal 교정으로 돌아오며, 실제
+미정산 Git effect의 receipt 정산·lease와 독립 candidate Gate/Review를 대신하지 않는다.
+공통 stop에는 성공 제출 scope를 넣지 않는다.
 
 다음 Reviewer에게 중요한 소수의 주장과 알려진 미검증 범위가 있으면 같은 제출에 `claims`와
 `unverified`를 선택적으로 추가한다. claim은 `claim`과 실제 owner가 이미 발급한

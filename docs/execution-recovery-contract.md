@@ -338,6 +338,29 @@ accept-only 완료를 수락할 수 있다. Stop을 해제하거나 외부 효�
 
 ## 6. 검증·리뷰·통합 기준
 
+성공 구현 제출에는 모든 tracked/nonignored 변경의 `submitted_paths`를 명시한다. 누락된 새
+source, 신뢰할 수 없는 경로·index 상태, 누락/변경된 ignored inventory acknowledgment는
+모델 terminal 이전 `submission_processing`으로 durable 교정하고 다음 요청에서 이어간다.
+교정은 ignored inventory의 bounded count와 opaque digest만 제공한다. ignored 원 경로·bytes는
+public DTO·교정·로그·Artifact에 복제하지 않으며 모델은 normal private Git inspection으로
+필요한 source가 빠지지 않았는지 확인한다. 필요한 ignored source는 현재 workspace ignore/source
+규칙을 고쳐 제출한다. forced staging, 분류기나 새 실행 경로를 만들지 않는다.
+
+Seal은 Git effect 예약 전에 같은 scope를 재검증한다. Finalizer는 기존 durable owner intent를
+먼저 보존하고 source를 재검증한 뒤 Git commit/capture를 시작한다. 변경된 sealed input의 복구는
+원 intent와 owner 정산 경로를 유지한다. Seal의 scope/source
+검증 실패는 `ErrSubmissionNotStarted`로 구별하고 실제 Git/preservation child가 미확정인
+실패는 원 receipt의 unknown 보호를 유지한다. 원 sealed receipt와 preservation intent 모두
+없다는 owner 근거를 확인한 suspended operation만 Flow `NotStarted` 정산을 요청한다. 이는
+성공 제출이나 Task 완료를 만들지 않는다. 그 뒤 새 모델 요청은 현재 제출 계약으로 교정하며
+원 terminal output을 변환하거나 자동 acknowledgment를 붙이지 않는다.
+
+봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
+동일 identity에 연결된다. Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고
+owner Git receipt 아래 봉인된 tree를 stage한다. Checkpoint는 성공 scope를 요구하지 않고 normal
+nonignored 작업을 보존하며 ignored 원 자료를 유지한다. Candidate/Gate의 strict clean checkout과
+exact retained parent/tree/object 검증에는 source ignored 예외를 적용하지 않는다.
+
 구현·설계 변경의 검증은 다음 evidence를 구분한다. 해당 변경의 영향에 맞는 focused 범위를 쓰며
 전체 suite나 실계정 사용을 무조건 실행 의무로 추가하지 않는다.
 

@@ -113,7 +113,7 @@ func retainCapturedImplementation(ctx context.Context, c ImplementationCommand, 
 		if err != nil {
 			return ImplementationReference{}, err
 		}
-		if err = validateImplementationCheckout(ctx, c.Worktree, c.Commit); err != nil {
+		if err = validateImplementationSourceCheckout(ctx, c.Worktree, c.Commit, c.ExcludedInventory); err != nil {
 			return ImplementationReference{}, err
 		}
 		if err = writeCandidateRecord(filepath.Join(slot, "receipt.json"), ref); err != nil {

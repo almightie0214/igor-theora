@@ -11,9 +11,9 @@ import (
 func TestImplementationSubmissionAfterConsumedLocalInterruption(t *testing.T) {
 	for _, kind := range []string{"file", "process"} {
 		t.Run(kind, func(t *testing.T) {
-			s, w, m, result, lease := submissionResultSourceFixture(t, func(s *Store, m RunManifest) {
+			s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 				installSubmissionInterruption(t, s, m, kind, true, true)
-			})
+			}, &LoopOutput{Contract: "implementation_result", Summary: "preserved partial work", SubmittedPaths: []string{"partial.txt"}})
 			submission, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
 			if err != nil {
 				t.Fatal("recovered workspace could not seal", err)
@@ -32,9 +32,9 @@ func TestImplementationSubmissionKeepsUnconfirmedWriterFence(t *testing.T) {
 		ended, consumed bool
 	}{{"unconfirmed-writer", false, true}, {"unconsumed-interruption", true, false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, w, m, result, lease := submissionResultSourceFixture(t, func(s *Store, m RunManifest) {
+			s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 				installSubmissionInterruption(t, s, m, "file", tc.ended, tc.consumed)
-			})
+			}, &LoopOutput{Contract: "implementation_result", Summary: "preserved partial work", SubmittedPaths: []string{"partial.txt"}})
 			if _, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease); err == nil {
 				t.Fatal("unconfirmed/unconsumed effect permitted sealing")
 			}

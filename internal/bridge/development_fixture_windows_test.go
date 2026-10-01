@@ -218,6 +218,20 @@ func developmentModelHandler(t *testing.T, review func() string, general []bool,
 		} else if review != nil {
 			output = review()
 		}
+		if write {
+			paths := []string{"nested/parents/" + r.Header.Get("session-id") + ".txt"}
+			if pagingWrites > 0 {
+				paths = nil
+				for i := 1; i <= pagingWrites; i++ {
+					paths = append(paths, fmt.Sprintf("paging/segment-%d.txt", i))
+				}
+			}
+			var result map[string]any
+			_ = json.Unmarshal([]byte(output), &result)
+			result["submitted_paths"] = paths
+			encoded, _ := json.Marshal(result)
+			output = string(encoded)
+		}
 		fmt.Fprint(w, developmentStream(output, "", ""))
 	}
 }

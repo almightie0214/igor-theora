@@ -174,6 +174,9 @@ func matchesWorkPreservation(i workPreservationIntent, w WorktreeReceipt, workfl
 }
 
 func preserveWorkflowIndex(ctx context.Context, w WorktreeReceipt, head, slot string, lease WorktreeLeasePort) (string, string, error) {
+	if err := validateSubmissionIndex(ctx, w.Path, ""); err != nil {
+		return "", "", err
+	}
 	index := filepath.Join(slot, "staged-index")
 	if _, err := os.Stat(index); errors.Is(err, os.ErrNotExist) {
 		raw, err := os.ReadFile(filepath.Join(w.GitDir, "index"))
@@ -184,6 +187,9 @@ func preserveWorkflowIndex(ctx context.Context, w WorktreeReceipt, head, slot st
 			return "", "", err
 		}
 	} else if err != nil {
+		return "", "", err
+	}
+	if err := validateSubmissionIndex(ctx, w.Path, index); err != nil {
 		return "", "", err
 	}
 	step := gitOwnerStep{Worktree: w, Slot: slot, Repository: w.Path, Name: "checkpoint-index-tree", Args: []string{"write-tree"}, Environment: []string{"GIT_INDEX_FILE=" + index}}

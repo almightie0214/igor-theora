@@ -13,7 +13,7 @@ import (
 
 func TestSemanticHandoffSidecarIsBoundedAndOptional(t *testing.T) {
 	raw := []byte(`{
-		"contract":"implementation_result",
+		"contract":"implementation_result","submitted_paths":[],
 		"summary":"receipt lookup now precedes retry",
 		"claims":[{"claim":"retry checks the existing receipt first","evidence_refs":[]}],
 		"unverified":["live provider failure behavior"]
@@ -32,7 +32,7 @@ func TestSemanticHandoffSidecarIsBoundedAndOptional(t *testing.T) {
 		"malformed unverified": `"unverified":{"not":"an array"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			candidate := []byte(`{"contract":"implementation_result","summary":"core remains valid",` + sidecar + `}`)
+			candidate := []byte(`{"contract":"implementation_result","submitted_paths":[],"summary":"core remains valid",` + sidecar + `}`)
 			got, err := decodeRoleSubmission(candidate, "implementation_result")
 			if err != nil || validateLoopOutput(got, "implementation_result") != nil {
 				t.Fatal("optional handoff rejected valid core", err)
@@ -45,7 +45,7 @@ func TestSemanticHandoffSidecarIsBoundedAndOptional(t *testing.T) {
 }
 
 func TestCombinedSidecarsKeepExactResponseDigest(t *testing.T) {
-	raw := []byte(`{"contract":"implementation_result","summary":"core","claims":[{"claim":"claim","evidence_refs":[]}],"unverified":[],"learning_candidates":[{"unexpected":true}]}`)
+	raw := []byte(`{"contract":"implementation_result","submitted_paths":[],"summary":"core","claims":[{"claim":"claim","evidence_refs":[]}],"unverified":[],"learning_candidates":[{"unexpected":true}]}`)
 	output, err := decodeRoleSubmission(raw, "implementation_result")
 	want := sha256.Sum256(mustCanonicalObject(t, raw))
 	if err != nil || len(output.LearningDiagnostics) != 1 || output.LearningDiagnostics[0].ResponseDigest != want || len(output.Claims) != 1 {
@@ -54,7 +54,7 @@ func TestCombinedSidecarsKeepExactResponseDigest(t *testing.T) {
 }
 
 func TestMalformedUnverifiedOmitsClaimsButKeepsCore(t *testing.T) {
-	raw := []byte(`{"contract":"implementation_result","summary":"core","claims":[{"claim":"claim","evidence_refs":[]}],"unverified":{"bad":true}}`)
+	raw := []byte(`{"contract":"implementation_result","submitted_paths":[],"summary":"core","claims":[{"claim":"claim","evidence_refs":[]}],"unverified":{"bad":true}}`)
 	output, err := decodeRoleSubmission(raw, "implementation_result")
 	if err != nil || len(output.Claims) != 0 || len(output.HandoffDiagnostics) != 2 {
 		t.Fatal("malformed limits did not fail the semantic bundle closed", output, err)
@@ -69,7 +69,7 @@ func TestMalformedUnverifiedOmitsClaimsButKeepsCore(t *testing.T) {
 func TestNullSemanticHandoffSectionsKeepCore(t *testing.T) {
 	for _, field := range []string{"claims", "unverified"} {
 		t.Run(field, func(t *testing.T) {
-			raw := []byte(`{"contract":"implementation_result","summary":"core","` + field + `":null}`)
+			raw := []byte(`{"contract":"implementation_result","submitted_paths":[],"summary":"core","` + field + `":null}`)
 			output, err := decodeRoleSubmission(raw, "implementation_result")
 			if err != nil || output.Summary != "core" || len(output.HandoffDiagnostics) != 1 {
 				t.Fatal("null optional handoff rejected the core submission", output, err)
@@ -79,7 +79,7 @@ func TestNullSemanticHandoffSectionsKeepCore(t *testing.T) {
 }
 
 func TestSemanticHandoffSealBindsOwnerEvidenceAndReplay(t *testing.T) {
-	output := &LoopOutput{Contract: "implementation_result", Summary: "implemented", Claims: []HandoffClaim{{Claim: "the selected source reached the request"}}, Unverified: []string{"provider consumption"}}
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "implemented", Claims: []HandoffClaim{{Claim: "the selected source reached the request"}}, Unverified: []string{"provider consumption"}}
 	var source ProjectSourceReceipt
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 		ref, indexed := appendSharedLearningEvidence(t, s, m, "handoff-source")
@@ -100,7 +100,7 @@ func TestSemanticHandoffSealBindsOwnerEvidenceAndReplay(t *testing.T) {
 }
 
 func TestSemanticHandoffDropsForgedClaimWithoutWeakeningSubmission(t *testing.T) {
-	output := &LoopOutput{Contract: "implementation_result", Summary: "implemented", Claims: []HandoffClaim{{Claim: "forged", EvidenceRefs: []string{"not-owner-issued"}}}, Unverified: []string{"still unknown"}}
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "implemented", Claims: []HandoffClaim{{Claim: "forged", EvidenceRefs: []string{"not-owner-issued"}}}, Unverified: []string{"still unknown"}}
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, nil, output)
 	submission, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
 	if err != nil || submission.Summary != output.Summary || submission.Handoff.ClaimCount != 0 || submission.Handoff.UnverifiedCount != 1 || !submission.Handoff.Partial || submission.Handoff.OmittedClaims != 1 {
@@ -110,7 +110,7 @@ func TestSemanticHandoffDropsForgedClaimWithoutWeakeningSubmission(t *testing.T)
 
 func TestSemanticHandoffKeepsOwnerExecutionReceiptAsClaimEvidence(t *testing.T) {
 	const reference = "focused-test-receipt"
-	output := &LoopOutput{Contract: "implementation_result", Summary: "implemented", Claims: []HandoffClaim{{Claim: "focused test passed", EvidenceRefs: []string{reference}}}}
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "implemented", Claims: []HandoffClaim{{Claim: "focused test passed", EvidenceRefs: []string{reference}}}}
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 		_, err := s.appendEvidence(t.Context(), EvidenceCommand{Lane: m.Admission.Lane, Run: m.ID, Command: reference, Kind: EvidenceInvocation, Invocation: "focused-test", Reference: reference, Digest: sha256.Sum256([]byte("focused pass"))})
 		if err != nil {
@@ -156,7 +156,7 @@ type reviewerHandoffFixture struct {
 
 func newReviewerHandoffFixture(t *testing.T) reviewerHandoffFixture {
 	t.Helper()
-	output := &LoopOutput{Contract: "implementation_result", Summary: "implemented", Claims: []HandoffClaim{{Claim: "the source supports the change"}}, Unverified: []string{"live behavior"}}
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "implemented", Claims: []HandoffClaim{{Claim: "the source supports the change"}}, Unverified: []string{"live behavior"}}
 	var source ProjectSourceReceipt
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 		ref, indexed := appendSharedLearningEvidence(t, s, m, "review-handoff-source")

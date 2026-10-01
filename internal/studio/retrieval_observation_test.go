@@ -101,7 +101,7 @@ func recordOpenedFixture(t *testing.T, s *Store, project string, call ToolCall) 
 }
 
 func TestLearningUseReportsAndOutcomeLinksOnlyOwnerReceipts(t *testing.T) {
-	output := &LoopOutput{Contract: "implementation_result", Summary: "cancelled upstream; no causal claim"}
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "cancelled upstream; no causal claim"}
 	var included, opened string
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 		source := indexProjectSource(t, s, ProjectSourceCommand{Project: m.Admission.Lane.Room.Project, Command: "use-source", Kind: "knowledge", Lineage: "use-source", Revision: sha256.Sum256([]byte("use-r1")), Title: "use", Projection: []byte("echo-canary"), ProjectReadable: true, Available: true})
@@ -138,7 +138,7 @@ func TestLearningUseReportsAndOutcomeLinksOnlyOwnerReceipts(t *testing.T) {
 		t.Fatal("submission replay duplicated observation credit", replay, replayErr)
 	}
 
-	echo := &LoopOutput{Contract: "implementation_result", Summary: "model echoed " + included}
+	echo := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "model echoed " + included}
 	echoStore, echoWorktree, echoManifest, echoResult, echoLease := submissionResultSourceWithOutput(t, nil, echo)
 	if _, err = echoStore.SealImplementationSubmission(t.Context(), echoManifest, echoWorktree, echoResult, "implement", echoLease); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestLearningUseReportsAndOutcomeLinksOnlyOwnerReceipts(t *testing.T) {
 }
 
 func TestOutcomeLinksIncludedSourceWithoutUseReport(t *testing.T) {
-	output := &LoopOutput{Contract: "implementation_result", Summary: "included but unused"}
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "included but unused"}
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 		source := indexProjectSource(t, s, ProjectSourceCommand{Project: m.Admission.Lane.Room.Project, Command: "unused-source", Kind: "knowledge", Lineage: "unused", Revision: sha256.Sum256([]byte("unused-r1")), Title: "unused", Projection: []byte("unused source"), ProjectReadable: true, Available: true})
 		read, err := s.readProjectSource(t.Context(), m.Admission.Lane.Room.Project, source.Source, 0, len("unused source"))
@@ -224,7 +224,7 @@ func TestOpenedObservationSharesToolSettlementTransaction(t *testing.T) {
 }
 
 func TestReportedObservationSharesSubmissionTransaction(t *testing.T) {
-	output := &LoopOutput{Contract: "implementation_result", Summary: "reported crash"}
+	output := &LoopOutput{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "reported crash"}
 	reportStore, reportWorktree, reportManifest, reportResult, reportLease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 		source := indexProjectSource(t, s, ProjectSourceCommand{Project: m.Admission.Lane.Room.Project, Command: "reported-crash-source", Kind: "knowledge", Lineage: "reported-crash", Revision: sha256.Sum256([]byte("reported-crash-r1")), Title: "reported crash", Projection: []byte("reported crash"), ProjectReadable: true, Available: true})
 		read, readErr := s.readProjectSource(t.Context(), m.Admission.Lane.Room.Project, source.Source, 0, len("reported crash"))

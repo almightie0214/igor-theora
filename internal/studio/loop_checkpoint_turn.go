@@ -132,8 +132,12 @@ func (s *Store) completedCheckpointCorrection(ctx context.Context, c LoopCommand
 		return turn, true, nil
 	}
 	result, found, err := s.checkpointSubmissionProcessing(ctx, c, id, request)
-	if err != nil || !found {
+	if err != nil {
 		return turn, false, errors.Join(ErrConflict, err)
+	}
+	if !found {
+		turn, err = s.rejectRoleSubmission(ctx, c.Lane, c.Run, id, request.ID, request.OutputContract, inspection.Submission, turn)
+		return turn, err == nil, err
 	}
 	appendSubmissionCorrection(&turn, id, result)
 	return turn, true, nil
@@ -150,6 +154,14 @@ func (s *Store) completedCheckpointOutput(ctx context.Context, c LoopCommand, id
 	}
 	if err := s.validateCorrectionSubmission(ctx, c.Lane, c.Run, output); err != nil {
 		return turn, false, err
+	}
+	if err := s.validateWorkspaceSubmission(ctx, c.Lane, c.Run, output); err != nil {
+		var validation *submissionValidationError
+		if !errors.As(err, &validation) {
+			return turn, false, err
+		}
+		turn, err := s.rejectRoleSubmission(ctx, c.Lane, c.Run, id, request.ID, request.OutputContract, err, turn)
+		return turn, err == nil, err
 	}
 	turn.Output = output
 	return turn, true, nil

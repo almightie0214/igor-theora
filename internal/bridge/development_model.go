@@ -53,10 +53,16 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		return a.completeDevelopmentReview(ctx, c, q, b, material, m, result)
 	}
 	lease := a.developmentLease(q, workspace.Origin)
+	if err = a.store.ValidateImplementationSubmissionScope(ctx, m, workspace, result, string(stage), lease); err != nil {
+		return c, fmt.Errorf("validate development submission before effect: %w", err)
+	}
 	var submission studio.ImplementationSubmission
 	err = a.withDevelopmentEffect(ctx, q, workspace.GitRepository, "seal-submission", func() (bool, error) {
 		var sealErr error
 		submission, sealErr = a.store.SealImplementationSubmission(ctx, m, workspace, result, string(stage), lease)
+		if errors.Is(sealErr, studio.ErrSubmissionNotStarted) {
+			return true, sealErr
+		}
 		if sealErr == nil {
 			_, sealErr = studio.PreserveWorkflowTree(ctx, workspace, q.WorkflowRun, q.ContextKey, q.RunID, submission.SourceHead, submission.ProspectiveTree, lease)
 		}

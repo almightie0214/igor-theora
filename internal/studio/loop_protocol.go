@@ -17,6 +17,8 @@ type LoopTool struct {
 
 // LoopOutput is a submission, not an accepted Flow Artifact.
 type LoopOutput struct {
+	SubmittedPaths      []string                    `json:"submitted_paths,omitzero"`
+	ExcludedInventory   *ExcludedInventory          `json:"excluded_inventory,omitempty"`
 	Stop                *WorkStop                   `json:"stop,omitempty"`
 	Contract            string                      `json:"contract"`
 	Summary             string                      `json:"summary"`
@@ -46,6 +48,9 @@ func validateLoopOutput(o *LoopOutput, contract string) error {
 	if strings.TrimSpace(o.Summary) == "" {
 		return invalidSubmission("$.summary", "non-empty string", "summary is required")
 	}
+	if err := validateOutputScopeRole(o, contract); err != nil {
+		return err
+	}
 	if o.Stop != nil {
 		return validateWorkStop(o, contract)
 	}
@@ -67,9 +72,22 @@ func validateLoopOutput(o *LoopOutput, contract string) error {
 	}
 }
 
+func validateOutputScopeRole(o *LoopOutput, contract string) error {
+	if o.SubmittedPaths == nil && o.ExcludedInventory == nil {
+		return nil
+	}
+	if o.Stop != nil || (contract != "implementation_result" && contract != "revised_artifact") {
+		return invalidSubmission("$", "implementation scope only on successful implementation output", "stopped work and other Roles do not submit implementation scope")
+	}
+	return nil
+}
+
 func validateImplementationOutput(o *LoopOutput, contract string) error {
 	if o.Reference != "" || o.Verdict != "" || o.Findings != nil {
 		return invalidSubmission("$", "summary without owner-issued reference", "implementation completion fields are mixed with review or finalization fields")
+	}
+	if o.SubmittedPaths == nil {
+		return invalidSubmission("$.submitted_paths", "explicit source paths, including required new files (empty array for no changes)", "successful implementation requires submitted paths; inspect normal private Git status")
 	}
 	return nil
 }

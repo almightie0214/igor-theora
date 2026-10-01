@@ -49,6 +49,7 @@ type submissionField struct {
 }
 
 var roleSubmissionSchema = []submissionField{
+	{"submitted_paths", "explicit submitted source paths"}, {"excluded_inventory", "opaque ignored inventory acknowledgment"},
 	{"stop", "work stop object"}, {"contract", "non-empty string"}, {"summary", "non-empty string"},
 	{"verdict", "Role verdict"}, {"findings", "Reviewer findings array"}, {"reference", "Artifact reference"},
 	{"dispositions", "finding dispositions array"}, {"submission", "repair proposal object"},
@@ -102,7 +103,18 @@ func decodeSubmissionJSON(raw []byte, target any) error {
 	return decodeCanonicalSubmissionJSON(canonical, fields, target)
 }
 
+var excludedInventorySchema = []submissionField{{"count", "nonnegative ignored inventory count"}, {"digest", "opaque inventory digest"}}
+
 func decodeCanonicalSubmissionJSON(canonical []byte, fields map[string]json.RawMessage, target any) error {
+	if inventory, ok := fields["excluded_inventory"]; ok {
+		_, inventoryFields, err := decodeSubmissionFields(inventory, "$.excluded_inventory", true, excludedInventorySchema)
+		if err != nil {
+			return err
+		}
+		if err := validateSubmissionFields(inventoryFields, "$.excluded_inventory", excludedInventorySchema); err != nil {
+			return err
+		}
+	}
 	if stop, ok := fields["stop"]; ok {
 		_, stopFields, err := decodeSubmissionFields(stop, "$.stop", true, workStopSchema)
 		if err != nil {
