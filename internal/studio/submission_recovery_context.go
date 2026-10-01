@@ -1,6 +1,9 @@
 package studio
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"reflect"
+)
 
 // Protected worker context is assembled together at both initial composition
 // and new-call preparation, preserving the admitted work and provenance.
@@ -19,25 +22,23 @@ func protectWorkerContext(request *InvocationRequest, manifest RunManifest, acti
 // when its frozen Role contract or retained task base predates those rules.
 // Recovery provenance remains admission metadata, never a readable input port.
 func appendSubmissionContractContext(request *InvocationRequest, manifest RunManifest) error {
-	if request.OutputContract != "implementation_result" && request.OutputContract != "revised_artifact" {
+	guidance := currentSubmissionContract(request.OutputContract)
+	if guidance == nil {
 		return nil
 	}
-	guidance := struct {
-		Contract                string
-		RequiredFields          [3]string
-		OptionalFields          [1]string
-		ExcludedInventoryFields [2]string
-		Procedure               string
-	}{request.OutputContract, [3]string{"contract", "summary", "submitted_paths"}, [1]string{"excluded_inventory"}, [2]string{excludedInventorySchema[0].Name, excludedInventorySchema[1].Name},
-		"Submit one JSON object with the admitted contract, a nonempty summary and submitted_paths covering every tracked change/deletion and nonignored new source (an explicit empty array for no changes). Retain all other admitted result requirements: a Review assignment requiring verification still needs exactly one applied or rejected disposition with evidence per admitted finding in dispositions. Inspect normal private Git status; do not omit required source. If excluded_inventory is not yet known, submit the otherwise complete result without it: Studio validates the current workspace and returns a durable correction with the current opaque count/digest when ignored entries exist. After normal private Git inspection (git status --ignored and git check-ignore), resubmit the corrected JSON object with that exact excluded_inventory. A changed inventory requires a new correction. Required ignored source must first be made nonignored through workspace ignore/source rules; never force-add or disclose ignored names/bytes, and preserve excluded material. The recovery marker is admission metadata, not an input source handle. Current owner validation, effect settlement and exact candidate gate/review remain required; the prior output is not accepted by this guidance. If work cannot continue, use the admitted common stop without success scope or acknowledgment."}
 	var recovery *SubmissionRecoveryEvidence
 	if work := manifest.Admission.Origin.WorkExecution; work != nil {
 		recovery = work.SubmissionRecovery
 	}
+	explanation := ""
+	if recovery != nil {
+		explanation = submissionRecoveryExplanation
+	}
 	raw, err := json.Marshal(struct {
-		SubmissionContract any
-		SubmissionRecovery *SubmissionRecoveryEvidence `json:",omitempty"`
-	}{guidance, recovery})
+		SubmissionContract            *submissionContract
+		SubmissionRecovery            *SubmissionRecoveryEvidence `json:",omitempty"`
+		SubmissionRecoveryExplanation string                      `json:",omitempty"`
+	}{guidance, recovery, explanation})
 	if err != nil {
 		return err
 	}
@@ -51,5 +52,31 @@ func appendSubmissionContractContext(request *InvocationRequest, manifest RunMan
 		}
 	}
 	request.Content = append(request.Content, InvocationContent{ID: id, Kind: "text", Role: "user", Text: string(raw)})
+	return nil
+}
+
+// Only new calls may refresh an owner-produced projection retained verbatim
+// from the authenticated ContextHead. The saved invocation remains immutable,
+// and caller-supplied collisions still fail the normal append check.
+func refreshSubmissionContractContext(request *InvocationRequest, manifest RunManifest, previous InvocationRequest) error {
+	if request.ID == previous.ID || currentSubmissionContract(request.OutputContract) == nil {
+		return nil
+	}
+	id := "protected-context-submission-contract-" + string(manifest.ID)
+	for i, item := range request.Content {
+		if item.ID != id {
+			continue
+		}
+		for _, old := range previous.Content {
+			if old.ID == id && reflect.DeepEqual(old, item) {
+				current := InvocationRequest{OutputContract: request.OutputContract}
+				if err := appendSubmissionContractContext(&current, manifest); err != nil {
+					return err
+				}
+				request.Content[i] = current.Content[0]
+				return nil
+			}
+		}
+	}
 	return nil
 }

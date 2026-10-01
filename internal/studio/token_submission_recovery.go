@@ -13,6 +13,8 @@ type SubmissionRecoveryEvidence struct {
 	ResultDigest, ContinuationReceipt, NotStartedReceipt [32]byte
 }
 
+const submissionRecoveryExplanation = "Optional recovery evidence describes the prior output only; it does not accept that output or replace current workspace validation. The recovery marker is admission metadata, not an input source handle."
+
 func validSubmissionRecoveryRequest(q *WorkExecutionRequest) bool {
 	e := q.SubmissionRecovery
 	return e.WorkflowRun == q.WorkflowRun && e.WorkUnit == q.WorkUnit && validKey(e.SourceRun) && e.ResultDigest != ([32]byte{}) && e.ContinuationReceipt != ([32]byte{}) && e.NotStartedReceipt != ([32]byte{}) && (e.OutputContract == "implementation_result" || e.OutputContract == "revised_artifact")
@@ -40,38 +42,21 @@ func validateSubmissionRecoveryCrew(a AdmissionSnapshot) error {
 	return nil
 }
 
-// These are current mechanical submission rules, not supervisory advice. The
-// previous output still needs correction and current owner validation.
+// Optional authenticated historical facts are separate from current submission
+// rules. Neither their presence nor absence accepts any output.
 type tokenSubmissionRecovery struct {
-	OwnerEvidence                                     SubmissionRecoveryEvidence
-	RequiredFields                                    [3]string
-	OptionalFields                                    [1]string
-	ExcludedInventoryFields                           [2]string
-	AllTrackedAndNonignoredChangesRequired            bool
-	IgnoredInventoryAcknowledgmentRequiredWhenPresent bool
-	IgnoredUntrackedContentsSubmitted                 bool
-	CorrectionRequired                                bool
-	CurrentOwnerValidationRequired                    bool
-	DurableScopeCorrectionBeforeGitEffects            bool
-	PriorOutputAccepted                               bool
-	CurrentOutputAccepted                             bool
-	PriorOutputPresent                                bool
-	PriorSubmittedPathsPresent                        bool
-	PriorExcludedInventoryAcknowledgmentPresent       bool
+	OwnerEvidence                               SubmissionRecoveryEvidence
+	Explanation                                 string
+	PriorOutputPresent                          bool
+	PriorSubmittedPathsPresent                  bool
+	PriorExcludedInventoryAcknowledgmentPresent bool
 }
 
-func currentSubmissionRecovery(q *WorkExecutionRequest, output *LoopOutput) *tokenSubmissionRecovery {
+func readTokenSubmissionRecovery(ctx context.Context, tx *sql.Tx, q *WorkExecutionRequest) (*tokenSubmissionRecovery, error) {
 	if q == nil || q.SubmissionRecovery == nil {
-		return nil
-	}
-	return &tokenSubmissionRecovery{OwnerEvidence: *q.SubmissionRecovery, RequiredFields: [3]string{"contract", "summary", "submitted_paths"}, OptionalFields: [1]string{"excluded_inventory"}, ExcludedInventoryFields: [2]string{excludedInventorySchema[0].Name, excludedInventorySchema[1].Name}, AllTrackedAndNonignoredChangesRequired: true, IgnoredInventoryAcknowledgmentRequiredWhenPresent: true, CorrectionRequired: output == nil, CurrentOutputAccepted: output != nil, CurrentOwnerValidationRequired: true, DurableScopeCorrectionBeforeGitEffects: true}
-}
-
-func readTokenSubmissionRecovery(ctx context.Context, tx *sql.Tx, q *WorkExecutionRequest, output *LoopOutput) (*tokenSubmissionRecovery, error) {
-	out := currentSubmissionRecovery(q, output)
-	if out == nil {
 		return nil, nil
 	}
+	out := &tokenSubmissionRecovery{OwnerEvidence: *q.SubmissionRecovery, Explanation: submissionRecoveryExplanation}
 	m, err := replacementManifest(ctx, tx, q.Project, out.OwnerEvidence.SourceRun)
 	if err != nil {
 		return nil, err

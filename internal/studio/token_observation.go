@@ -21,6 +21,7 @@ type tokenWorkEvidence struct {
 	Checkpoint         ProgressCheckpoint
 	CheckpointRun      AgentRunID
 	RemainingWork      string
+	SubmissionContract *submissionContract      `json:",omitempty"`
 	SubmissionRecovery *tokenSubmissionRecovery `json:",omitempty"`
 	// Exact ordered settled invocation content includes post-checkpoint results,
 	// failures and work receipts. Original payloads remain in their owner journal.
@@ -70,7 +71,12 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	b.ModelRetryCharges = b.workerRetryCharges()
 	work := tokenWorkEvidence{ModelRetryCharges: b.ModelRetryCharges, Admission: budgetplan.Digest(json.RawMessage(admission)), Checkpoint: b.Checkpoint, CheckpointRun: b.CheckpointRun, RemainingWork: b.RemainingWork}
 	work.Submission = r.Output
-	work.SubmissionRecovery, err = readTokenSubmissionRecovery(ctx, tx, a.Origin.WorkExecution, r.Output)
+	var crew struct{ Role struct{ Output string } }
+	if err = json.Unmarshal(a.Crew, &crew); err != nil {
+		return
+	}
+	work.SubmissionContract = currentSubmissionContract(crew.Role.Output)
+	work.SubmissionRecovery, err = readTokenSubmissionRecovery(ctx, tx, a.Origin.WorkExecution)
 	if err != nil {
 		return
 	}

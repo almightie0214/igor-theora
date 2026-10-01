@@ -194,9 +194,8 @@ func validateSealedWorkspace(ctx context.Context, r WorktreeReceipt, submission 
 	if err := validateSubmissionIndex(ctx, r.Path, ""); err != nil {
 		return err
 	}
-	excluded, err := observeExcludedInventory(ctx, r.Path)
-	if err != nil || excluded != submission.ExcludedInventory {
-		return errors.Join(ErrConflict, err)
+	if err := validateSourceExcludedInventory(ctx, r.Path, &submission.ExcludedInventory); err != nil {
+		return err
 	}
 	head, tree, err := prospectiveImplementationTree(ctx, r, lease)
 	if err != nil || head != submission.SourceHead || tree != submission.ProspectiveTree {

@@ -392,19 +392,83 @@ func TestSubmissionContractContextPreservesRoleAndProjectionIdentity(t *testing.
 	}
 }
 
-// A historical fixture has a valid protected view but no submission briefing.
-// Recovery must preserve its prepared request and enrich only the next call.
+// Historical prepared requests may have missing or obsolete guidance. Recovery
+// preserves their exact request and enriches only the next call.
 func TestSubmissionContractSameRunPreparedReplayAndNewCall(t *testing.T) {
+	for _, historical := range []string{"absent", "obsolete"} {
+		t.Run(historical, func(t *testing.T) { submissionContractPreparedReplay(t, historical) })
+	}
+}
+
+func submissionContractPreparedReplay(t *testing.T, kind string) {
+	t.Helper()
 	s, c, port, _ := submissionRecoveryWorkerFixture(t, false)
+	loop, view := historicalSubmissionContext(t, s, c, port, kind)
+	historical := cloneInvocationRequest(*view.Invocation)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		assertSubmissionRecoveryWorkerContext(t, raw)
+		fmt.Fprint(w, roleFinalStream(`{"contract":"implementation_result","summary":"no changes","submitted_paths":[]}`))
+	}))
+	t.Cleanup(server.Close)
+	executor := newTestCodexExecutor(s, fixtureCallObserver{})
+	executor.transport.endpoint = server.URL
+	composer := codexCallComposer{agent: NewAgentExecutor(s, port), http: executor, command: loop, view: view, recovering: true}
+	restored := cloneInvocationRequest(historical)
+	if err := composer.prepare(t.Context(), &restored); err != nil || !reflect.DeepEqual(restored, historical) {
+		t.Fatal("durable prepared request changed during recovery", err)
+	}
+	restored.ID = fmt.Sprintf("%s-inv-2", c.Run)
+	if kind == "obsolete" {
+		forged := cloneInvocationRequest(restored)
+		for i := range forged.Content {
+			if strings.HasPrefix(forged.Content[i].ID, "protected-context-submission-contract-") {
+				forged.Content[i].Text = "caller forged old guidance"
+			}
+		}
+		if err := composer.prepare(t.Context(), &forged); err != ErrConflict {
+			t.Fatal("new call refreshed unauthenticated contract collision", err)
+		}
+	}
+	if err := composer.prepare(t.Context(), &restored); err != nil {
+		t.Fatal("new call preparation failed", err)
+	}
+	if !invocationContains(restored.Content, `"SubmissionContract":`) {
+		t.Fatal("same-Run first new call lacks current submission contract")
+	}
+	if !reflect.DeepEqual(restored, *composer.view.Invocation) || composer.view.Previous != view.ID {
+		t.Fatal("current contract was not bound to the exact next context")
+	}
+	old, err := s.ContextView(t.Context(), c.Lane, c.Run, view.ID)
+	if err != nil || !reflect.DeepEqual(*old.Invocation, historical) || old.EnvelopeDigest != view.EnvelopeDigest {
+		t.Fatal("new call rewrote immutable historical request", err)
+	}
+	if _, err = composer.dispatch(t.Context(), restored); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Retain an authenticated historical request so replay tests exercise the real
+// prepared-request path without modifying the saved bytes during execution.
+func historicalSubmissionContext(t *testing.T, s *Store, c LoopCommand, port ExecutionAuthority, kind string) (LoopCommand, ContextView) {
+	t.Helper()
 	loop, request, _ := initialPagingTestRequest(t, s, CodexDispatchCommand{Lane: c.Lane, Run: c.Run}, port)
 	view, err := s.ComposeInvocationContext(t.Context(), InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: "historical", RemainingWork: "submit"})
 	if err != nil || view.State != "ready" {
 		t.Fatal(view.State, err)
 	}
 	historical := cloneInvocationRequest(*view.Invocation)
-	historical.Content = slices.DeleteFunc(historical.Content, func(item InvocationContent) bool {
-		return strings.HasPrefix(item.ID, "protected-context-submission-contract-")
-	})
+	if kind == "absent" {
+		historical.Content = slices.DeleteFunc(historical.Content, func(item InvocationContent) bool {
+			return strings.HasPrefix(item.ID, "protected-context-submission-contract-")
+		})
+	} else {
+		for i := range historical.Content {
+			if strings.HasPrefix(historical.Content[i].ID, "protected-context-submission-contract-") {
+				historical.Content[i].Text = `{"SubmissionContract":{"Procedure":"obsolete compiled rule"}}`
+			}
+		}
+	}
 	wire, err := EncodeCodexInvocation(historical, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -424,30 +488,5 @@ func TestSubmissionContractSameRunPreparedReplayAndNewCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		assertSubmissionRecoveryWorkerContext(t, raw)
-		fmt.Fprint(w, roleFinalStream(`{"contract":"implementation_result","summary":"no changes","submitted_paths":[]}`))
-	}))
-	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureCallObserver{})
-	executor.transport.endpoint = server.URL
-	composer := codexCallComposer{agent: NewAgentExecutor(s, port), http: executor, command: loop, view: view, recovering: true}
-	restored := cloneInvocationRequest(historical)
-	if err = composer.prepare(t.Context(), &restored); err != nil || !reflect.DeepEqual(restored, historical) {
-		t.Fatal("durable prepared request changed during recovery", err)
-	}
-	restored.ID = fmt.Sprintf("%s-inv-2", c.Run)
-	if err = composer.prepare(t.Context(), &restored); err != nil {
-		t.Fatal("new call preparation failed", err)
-	}
-	if !invocationContains(restored.Content, `"SubmissionContract":`) {
-		t.Fatal("same-Run first new call lacks current submission contract")
-	}
-	if !reflect.DeepEqual(restored, *composer.view.Invocation) || composer.view.Previous != view.ID {
-		t.Fatal("current contract was not bound to the exact next context")
-	}
-	if _, err = composer.dispatch(t.Context(), restored); err != nil {
-		t.Fatal(err)
-	}
+	return loop, view
 }

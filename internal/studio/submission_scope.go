@@ -85,7 +85,7 @@ func validateSubmissionScope(ctx context.Context, w WorktreeReceipt, output *Loo
 		return scope, err
 	}
 	for _, path := range dirty {
-		if !slices.Contains(scope.Paths, path) {
+		if _, found := slices.BinarySearch(scope.Paths, path); !found {
 			return scope, invalidSubmission("$.submitted_paths", "every tracked/nonignored dirty path explicitly selected", "a normal change is omitted; inspect private Git status and include all required source, additions and deletions")
 		}
 	}
@@ -153,13 +153,23 @@ func observeExcludedInventory(ctx context.Context, repo string) (ExcludedInvento
 	hash := sha256.New()
 	for _, path := range paths {
 		// Lstat cannot follow a final symlink. Do not read ignored bytes.
-		mode := "absent"
-		if info, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(path))); err == nil {
-			mode = info.Mode().Type().String()
+		mode, err := excludedInventoryKind(os.Lstat(filepath.Join(repo, filepath.FromSlash(path))))
+		if err != nil {
+			return ExcludedInventory{}, err
 		}
 		_, _ = io.WriteString(hash, path+"\x00"+mode+"\x00")
 	}
 	return ExcludedInventory{Count: len(paths), Digest: hex.EncodeToString(hash.Sum(nil))}, nil
+}
+
+func excludedInventoryKind(info os.FileInfo, err error) (string, error) {
+	if errors.Is(err, os.ErrNotExist) {
+		return "absent", nil
+	}
+	if err != nil {
+		return "", errors.New("private excluded inventory inspection failed")
+	}
+	return info.Mode().Type().String(), nil
 }
 
 func nulPaths(raw string) []string {

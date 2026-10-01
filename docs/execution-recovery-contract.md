@@ -356,11 +356,21 @@ Seal은 Git effect 예약 전에 같은 scope를 재검증한다. Finalizer는 �
 이유는 Flow의 현재 authority 재검증을 거친 정식 continuation에 연결된다. 그 뒤 새 모델 요청은
 현재 제출 계약으로 교정하며 원 terminal output을 변환하거나 자동 acknowledgment를 붙이지 않는다.
 
-Studio는 신규·일반 재개·제출 복구의 Implementer/Fixer 새 호출에 현재 제출 계약과 교정 절차를
-protected worker context로 제공한다. frozen Role과 retained task base를 보존하며 contextless 재개와
-owner paging 뒤에도 이 안내를 유지한다. 이미 저장된 prepared/dispatch 요청의 bytes와 identity는
-그대로 replay하고 같은 Run의 다음 새 호출부터 현재 안내를 추가한다. 제출 복구 provenance는
-admission metadata이며 `source.read`의 input handle을 새로 만들지 않는다.
+Studio는 기존 validator/schema 옆의 작은 순수 descriptor를 현재 제출 계약의 공통 정의로 두고,
+신규·일반 재개·제출 복구의 Implementer/Fixer 새 호출에는 protected worker context로,
+감독에는 평가 대상 작업의 evidence로 제공한다. `roleSubmissionSchema`는 허용 필드 목록이며
+필수 목록으로 복제하지 않는다. 전체 parser나 Role schema를 복제하지 않고 실제 공유 정의만 재사용한다.
+`implementation_result`/`revised_artifact`의 제출 의무와 감독 호출 자체의 `token_assessment` 출력·
+Tool 없음은 별개다. stop과 다른 Role의 scope 금지를 유지하며 일반 Reviewer에 구현 제출 의무를 추가하지 않는다.
+
+현재 계약은 optional recovery marker나 worker ContextView 없이도 공급한다. worker의 frozen Role과
+retained task base를 보존하며 contextless 재개와 owner paging 뒤에도 이 안내를 유지한다. 감독의
+평가 대상 계약은 frozen `Admission.Crew`에서 선택한다. 현재 계약, 현재 workspace owner 교정,
+과거 복구 근거는 각각 별도 책임이다. `SubmissionIssue`·`SubmissionProcessingResult`와
+`excludedInventoryCorrection`을 재사용하며 감독별 inventory scan을 만들지 않는다.
+이미 저장된 provider/assessment prepared·dispatch 요청의 bytes·identity 및 Crew snapshot은
+그대로 replay한다. 최신 계약은 새 관측과 새 요청에만 적용하며 과거 요청을 재합성하지 않는다.
+제출 복구 provenance는 admission metadata이며 `source.read` input handle을 새로 만들지 않는다.
 
 과거 결과가 `effect_unknown`인 제출 미착수도 원 결과를 수정하지 않는다. 명시적 Task Start의
 TaskCompletion owner 경로는 현재 suspended source/result와 exact `seal-submission`의 `NotStarted`
@@ -384,10 +394,17 @@ owner와 allowlist된 오류 종류를 함께 기록한다. raw error·경로·c
 수락된 `Continued`·`SubmissionNotStarted` TaskCompletion receipt는 원 source/result와 현재 no-start
 확인, 모든 원 Run effect 정산 및 occupancy 해제를 재검증한 뒤에만 기존 recovery projection에 연결한다.
 이는 원 unknown 결과를 수정하지 않으며 다른 Run·operation·call의 불확실성을 정산하지 않는다.
-같은 WorkUnit의 정식 continuation·retry는 이 owner lineage를 admission에 전달한다. Supervisor의
-cheap Work digest와 읽을 수 있는 관측에는 현재 compiled 제출 계약, 기계적인 scope 검증·durable
-교정 경로 및 원 output의 scope 필드 존재 여부만 함께 고정한다. 이전 output을 현재 수락된 제출로
-간주하지 않고 ignored 경로·내용이나 원 결과 body를 새 근거에 복제하지 않는다.
+같은 WorkUnit의 정식 continuation·retry는 이 owner lineage를 admission에 전달한다. optional 과거
+proof 조회·인증은 유지하고 proof 부재와 잘못된 proof를 구별한다. 일반 안내를 위해 FreshRecovery의
+proof 범위를 넓히거나 임의 조상을 검색하지 않는다. 인증된 과거 output의 bounded scope 필드 존재
+여부는 과거 근거일 뿐 현재 수락된 제출이 아니며, proof가 있어도 현재 owner 검증은 생략하지 않는다.
+ignored 경로·내용이나 원 결과 body를 새 근거에 복제하지 않는다.
+
+감독의 기존 `tokenObservationTx` 공통 Work 계산은 optional proof와 독립적으로 현재 descriptor의
+전체 `Procedure` 의미를 포함한다. cheap·detailed 관측과 grant 직전 검사는 같은 계산을 사용하며,
+Procedure 의미가 바뀌면 Work도 바뀐다. 필드명만 hash하고 실제 규칙을 별도 중복 prose에 두거나
+새 manager·registry·ledger·계산기를 만들지 않는다. 이 evidence는 감독 조언이나 예산 승인을
+대신하지 않으며 기존 unknown effect·정상 중단·numeric admission 보호를 유지한다.
 
 worker 교정 전에 frozen checkpoint를 관측한 supervisor가 `recovery_required`로 중단해 정식 retry를
 소진한 경우, 명시적 Start/TaskCompletion은 이 exact same-work 제출 미착수 lineage와 현재
@@ -401,10 +418,18 @@ owner fact가 추가로 필요하다. Studio는 같은 transaction의 원 invoca
 허용하지 않으며 step·cursor·supervisor position 또는 output 부재만으로 미dispatch를 추정하지 않는다.
 
 봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
-동일 identity에 연결된다. Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고
-owner Git receipt 아래 봉인된 tree를 stage한다. Checkpoint는 성공 scope를 요구하지 않고 normal
-nonignored 작업을 보존하며 ignored 원 자료를 유지한다. Candidate/Gate의 strict clean checkout과
-exact retained parent/tree/object 검증에는 source ignored 예외를 적용하지 않는다.
+동일 identity에 연결된다. inventory digest는 ignored 경로·종류 집합, selection digest는 제출 경로,
+sealed tree는 제출 내용을 묶는다. Run이 달라도 같은 inventory 집합이면 동일 digest가 정상이며
+Run nonce나 excluded content hash를 추가하지 않는다. acknowledgment는 의미적 완전성을 보장하지
+않는다. 같은 count의 경로·종류 변경은 거절하고 제외 파일 내용만 바뀌면 inventory hash는 유지한다.
+선택 내용 변경은 sealed tree 검증으로 처리한다. inventory `Lstat` 관측은 `NotExist`만 absent로
+취급하며 권한·I/O 실패는 민감한 경로·OS 원문 없는 오류로 반환해 acknowledgment와 seal을 막는다.
+
+Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고 owner Git receipt 아래 봉인된
+`ProspectiveTree`를 stage하며 read-tree/write-tree 동일성 검증을 유지한다. 같은 이름의 scope
+validator 호출 자체를 요구하지 않는다. Checkpoint는 성공 scope를 요구하지 않고 normal nonignored
+작업을 보존하며 ignored 원 자료를 유지한다. Candidate/Gate의 strict clean checkout과 exact retained
+parent/tree/object 검증에는 source ignored 예외를 적용하지 않는다.
 
 구현·설계 변경의 검증은 다음 evidence를 구분한다. 해당 변경의 영향에 맞는 focused 범위를 쓰며
 전체 suite나 실계정 사용을 무조건 실행 의무로 추가하지 않는다.

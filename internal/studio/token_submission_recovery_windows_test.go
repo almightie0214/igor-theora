@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
@@ -96,18 +97,15 @@ func TestTokenObservationCarriesCurrentSubmissionRecovery(t *testing.T) {
 	if err := json.Unmarshal(after.Evidence, &work); err != nil {
 		t.Fatal(err)
 	}
-	if work.SubmissionRecovery.CorrectionRequired || !work.SubmissionRecovery.CurrentOutputAccepted {
-		t.Fatal("current corrected output still requires correction")
+	if work.Submission == nil || work.Submission.Summary != "corrected" || !reflect.DeepEqual(e, work.SubmissionRecovery) {
+		t.Fatal("current output changed historical recovery evidence")
 	}
 }
 
 func assertCurrentSubmissionRecoveryEvidence(t *testing.T, e *tokenSubmissionRecovery, wantSource string) {
 	t.Helper()
-	if e == nil || e.OwnerEvidence.SourceRun != wantSource || !e.CorrectionRequired || e.PriorOutputAccepted || !e.PriorOutputPresent || e.PriorSubmittedPathsPresent || e.PriorExcludedInventoryAcknowledgmentPresent {
+	if e == nil || e.OwnerEvidence.SourceRun != wantSource || !e.PriorOutputPresent || e.PriorSubmittedPathsPresent || e.PriorExcludedInventoryAcknowledgmentPresent {
 		t.Fatal("historical output was treated as corrected", e)
-	}
-	if e.RequiredFields[2] != "submitted_paths" || e.OptionalFields[0] != "excluded_inventory" || !e.CurrentOwnerValidationRequired || e.IgnoredUntrackedContentsSubmitted {
-		t.Fatal("current submission contract absent", e)
 	}
 }
 
@@ -162,7 +160,7 @@ func TestSubmissionRecoveryPreflightPreservesNumericCeiling(t *testing.T) {
 
 func TestSubmissionRecoveryContractMatchesOwnerValidation(t *testing.T) {
 	for _, contract := range []string{"implementation_result", "revised_artifact"} {
-		e := currentSubmissionRecovery(&WorkExecutionRequest{SubmissionRecovery: &SubmissionRecoveryEvidence{OutputContract: contract}}, nil)
+		e := currentSubmissionContract(contract)
 		fields := map[string]any{"contract": contract, "summary": "current correction", "submitted_paths": []string{}}
 		assertSubmissionRecoveryContractFields(t, e.RequiredFields, fields, contract)
 	}

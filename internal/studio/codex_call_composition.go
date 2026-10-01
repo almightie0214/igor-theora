@@ -106,6 +106,9 @@ func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *Invocati
 	if err != nil {
 		return err
 	}
+	if err = refreshSubmissionContractContext(input, manifest, *head.Invocation); err != nil {
+		return err
+	}
 	if err = protectWorkerContext(input, manifest, head.ActiveWork); err != nil {
 		return err
 	}
