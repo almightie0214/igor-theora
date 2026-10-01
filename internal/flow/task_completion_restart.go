@@ -266,19 +266,7 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 		return TaskCompletionRecoveryReceipt{}, bound
 	}
 	if c.OwnerEvidence.ContinuationReady && bound == nil {
-		resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
-		unsealed := false
-		_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
-		if errors.Is(err, ErrResumeDenied) {
-			resume, err = resumeUnsealedSubmission(ctx, tx, c, q)
-			unsealed = err == nil
-		}
-		if errors.Is(err, ErrResumeDenied) {
-			resume, err = resumeSubmissionAssessmentRecovery(ctx, tx, c, q)
-		}
-		if errors.Is(err, ErrResumeDenied) {
-			resume, err = taskCompletionPendingResume(ctx, tx, q, g)
-		}
+		resume, unsealed, err := selectTaskCompletionResume(ctx, tx, c, q, g)
 		if err == nil {
 			return continueTaskCompletion(ctx, tx, c, q, b, g, resume, unsealed)
 		}
@@ -307,6 +295,26 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 		return out, err
 	}
 	return out, settleProjections(ctx, tx, q)
+}
+
+// Select the exact continuation authority before planning either a same-work
+// transition or fresh work. Only an ordinary denial permits another owner path;
+// stale evidence and operational failures retain their original protection.
+func selectTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, g WorkflowSpecification) (ResumeReceipt, bool, error) {
+	resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
+	unsealed := false
+	_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
+	if errors.Is(err, ErrResumeDenied) {
+		resume, err = resumeUnsealedSubmission(ctx, tx, c, q)
+		unsealed = err == nil
+	}
+	if errors.Is(err, ErrResumeDenied) {
+		resume, err = resumeSubmissionAssessmentRecovery(ctx, tx, c, q)
+	}
+	if errors.Is(err, ErrResumeDenied) {
+		resume, err = taskCompletionPendingResume(ctx, tx, q, g)
+	}
+	return resume, unsealed, err
 }
 
 // Studio's FreshEligible evidence is the trusted proof that no model, Tool,
