@@ -65,7 +65,12 @@ func unsealedSubmissionContinuationFixture(t *testing.T, scenario string) (Root,
 		t.Fatal(err)
 	}
 	startSubmissionAnalysisRecoveryFixture(t, r, q, scenario)
-	items, err := r.QueryInvestigations(t.Context(), q.Project)
+	return r, planSubmissionContinuationFixture(t, r, q.Project), q
+}
+
+func planSubmissionContinuationFixture(t *testing.T, r Root, project ProjectKey) TaskCompletionRecoveryCommand {
+	t.Helper()
+	items, err := r.QueryInvestigations(t.Context(), project)
 	if err != nil || len(items) != 1 {
 		t.Fatal("source investigation missing", items, err)
 	}
@@ -78,7 +83,7 @@ func unsealedSubmissionContinuationFixture(t *testing.T, scenario string) (Root,
 		t.Fatal(err)
 	}
 	c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, ContinuationReady: true, Sources: binding.Sources}
-	return r, c, q
+	return c
 }
 
 func startSubmissionAnalysisRecoveryFixture(t *testing.T, r Root, q ExecutionRequest, scenario string) {
