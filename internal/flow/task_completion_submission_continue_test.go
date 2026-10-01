@@ -10,6 +10,58 @@ import (
 	"testing"
 )
 
+func TestTaskCompletionStartKeepsResumedAnalysisUnclaimedUntilRecovery(t *testing.T) {
+	for _, mode := range []string{"goal", "project"} {
+		t.Run(mode, func(t *testing.T) { assertCompletionRecoveryAnalysisAdmission(t, mode) })
+	}
+}
+func assertCompletionRecoveryAnalysisAdmission(t *testing.T, mode string) {
+	t.Helper()
+	r, c, _ := unsealedSubmissionContinuationFixture(t, "race-analysis")
+	items, err := r.QueryInvestigations(t.Context(), c.Project)
+	if err != nil || len(items) != 1 || items[0].Wait == nil {
+		t.Fatal("parked investigation missing", err)
+	}
+	if _, err := r.ResumeParked(t.Context(), ResumeParkedCommand{Project: c.Project, CommandID: "analysis-wake-before-recovery", ExpectedRun: items[0].Wait.Run}); err != nil {
+		t.Fatal(err)
+	}
+	var claim ClaimReceipt
+	if mode == "project" {
+		claim, err = r.ClaimProject(t.Context(), ProjectClaimCommand{Project: c.Project, CommandID: "analysis-races-recovery"})
+	} else {
+		claim, err = r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "analysis-races-recovery"})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim.Request != nil {
+		_, recoveryErr := r.RecoverTaskCompletion(t.Context(), c)
+		abortErr := r.AbortExecutionStart(t.Context(), c.Project, "submission-start", nil)
+		t.Fatalf("Start exposed analysis claim before exact source recovery; RecoverTaskCompletion=%v, Start abort=%v", recoveryErr, abortErr)
+	}
+	if claim.Reason != "completion_recovery_pending" {
+		t.Fatal("recovery claim wait reason missing", claim.Reason)
+	}
+	planned, err := r.PlanTaskCompletionRecovery(t.Context(), c.Project, c.Goal, c.Task)
+	if err != nil || planned.SourceRun != c.SourceRun {
+		t.Fatal("accepted recovery intent lost during analysis wake", planned, err)
+	}
+	planned.OwnerEvidence = c.OwnerEvidence
+	out, err := r.RecoverTaskCompletion(t.Context(), planned)
+	if err != nil || !out.Continued || !out.SubmissionNotStarted || out.WorkUnit != c.SourceWork {
+		t.Fatal("source continuation failed after blocked analysis claim", out, err)
+	}
+}
+
+func TestTaskCompletionRetirementPreservesActiveAnalysisGuard(t *testing.T) {
+	node := WorkUnit{ID: "analysis"}
+	item := InvestigationQuery{Analysis: &InvestigationReceipt{WorkUnit: node.ID}, State: WorkRunning}
+	retired, err := retireUnacceptedInvestigation(t.Context(), nil, ExecutionRequest{}, node, item)
+	if retired || !errors.Is(err, ErrDevelopmentExpansion) || !errors.Is(err, ErrTaskCompletionAnalysisActive) {
+		t.Fatal("active analysis protection lost", retired, err)
+	}
+}
+
 func TestTaskCompletionNoSendWithoutSubmissionKeepsFreshRecovery(t *testing.T) {
 	r, c := ownerVerifiedNoSendCompletionFixture(t)
 	c.Stage = DevelopmentImplement
@@ -95,9 +147,13 @@ func startSubmissionAnalysisRecoveryFixture(t *testing.T, r Root, q ExecutionReq
 	failed := successResult(analysis)
 	failed.CommandID, failed.ResultID = "analysis-result", "analysis-result"
 	failed.Class, failed.Outcome, failed.Outputs = "fatal_failure", "", nil
-	if scenario == "resumed-analysis" || scenario == "pending-analysis" {
+	if scenario == "resumed-analysis" || scenario == "pending-analysis" || scenario == "race-analysis" {
 		failed.Class, failed.Reason = "parked", "waiting"
 		failed.Checkpoint, failed.RemainingWork = []byte("retained analysis checkpoint"), "inspect retained submission"
+		if scenario == "race-analysis" {
+			failed.Reason = "work_blocked"
+			failed.Stop = &WorkStop{Reason: "owner evidence required", Completed: []string{}, Remaining: []string{failed.RemainingWork}, Evidence: []string{"source:submission"}, ResumeCondition: "owner evidence changes", NextAction: "inspect owner evidence"}
+		}
 	}
 	if _, err := r.Settle(t.Context(), failed); err != nil {
 		t.Fatal(err)

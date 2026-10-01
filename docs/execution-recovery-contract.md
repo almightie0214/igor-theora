@@ -367,6 +367,14 @@ typed continuation receipt는 원 checkpoint·remaining work·budget reference�
 Run의 미보유 claim과 Flow owner ResumeReceipt를 검증한 뒤에만 obsolete 조사 control을 퇴역한다.
 새 pending 업무, running·accepted 조사, owner 결정 또는 독립 미정산 효과는 이 근거로 퇴역하지 않는다.
 
+Start가 수락한 exact completion recovery path의 source-owned 조사는 recovery receipt가 기록되기
+전까지 새 claim을 받지 않는다. 조사 wake가 pending으로 바꾸더라도 같은 transaction의 claim
+판정이 `completion_recovery_pending`으로 기다리며, 다른 Task와 다른 source의 조사는 계속 진행한다.
+현재 readiness가 wait로 바뀌어도 수락한 immutable recovery intent로 계획을 만들 수 있고, 최종
+recovery transaction은 기존 scope·source·effect·active-work 보호를 다시 확인한다.
+Bridge recovery child가 실패하면 Flow의 기존 `execution_start_aborted` event에 child 호출명,
+owner와 allowlist된 오류 종류를 함께 기록한다. raw error·경로·credential은 기록하지 않는다.
+
 수락된 `Continued`·`SubmissionNotStarted` TaskCompletion receipt는 원 source/result와 현재 no-start
 확인, 모든 원 Run effect 정산 및 occupancy 해제를 재검증한 뒤에만 기존 recovery projection에 연결한다.
 이는 원 unknown 결과를 수정하지 않으며 다른 Run·operation·call의 불확실성을 정산하지 않는다.

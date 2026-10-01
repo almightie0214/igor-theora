@@ -162,7 +162,7 @@ func (r Root) PlanTaskCompletionRecovery(ctx context.Context, project ProjectKey
 		return TaskCompletionRecoveryCommand{}, err
 	}
 	for _, observation := range paths {
-		if observation.Path.Ref == (ScopeTaskRef{Goal: goal, Task: task}) && observation.Kind == CompletionRecovery {
+		if observation.Path.Ref == (ScopeTaskRef{Goal: goal, Task: task}) && observation.Path.Kind == CompletionRecovery {
 			return r.taskCompletionRecoveryCommand(ctx, project, scope.Revision, observation)
 		}
 	}

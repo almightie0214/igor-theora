@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -86,9 +87,25 @@ func deactivateExecutionScope(ctx context.Context, tx *sql.Tx, expected Executio
 	return persistExecutionScope(ctx, tx, scope)
 }
 
-func (r Root) AbortExecutionStart(ctx context.Context, project ProjectKey, commandID string) error {
+// ExecutionStartFailure contains bounded owner diagnostics, never an error string.
+type ExecutionStartFailure struct {
+	ChildCall string
+	Owner     string
+	ErrorKind string
+}
+
+func (f *ExecutionStartFailure) valid() bool {
+	return f == nil || slices.Contains([]string{"PlanTaskCompletionRecovery", "taskCompletionOwnerEvidence", "RecoverTaskCompletion"}, f.ChildCall) &&
+		slices.Contains([]string{"flow", "studio", "crew", "bridge"}, f.Owner) &&
+		slices.Contains([]string{"analysis_active", "development_expansion", "not_found", "revision_conflict", "stale_authority", "resume_blocked", "resume_denied", "studio_conflict", "cancelled", "deadline_exceeded", "owner_rejected"}, f.ErrorKind)
+}
+
+func (r Root) AbortExecutionStart(ctx context.Context, project ProjectKey, commandID string, failure *ExecutionStartFailure) error {
 	if r.store == nil {
 		return ErrRuntimeUnavailable
+	}
+	if !failure.valid() {
+		return ErrInvalidResult
 	}
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
@@ -115,7 +132,7 @@ func (r Root) AbortExecutionStart(ctx context.Context, project ProjectKey, comma
 				}
 			}
 		}
-		return recordExecutionStartAbort(ctx, tx, project, commandID)
+		return recordExecutionStartAbort(ctx, tx, project, commandID, failure)
 	})
 }
 
@@ -125,7 +142,7 @@ func executionStartCommandExists(ctx context.Context, tx *sql.Tx, project Projec
 	return found, err
 }
 
-func recordExecutionStartAbort(ctx context.Context, tx *sql.Tx, project ProjectKey, commandID string) error {
+func recordExecutionStartAbort(ctx context.Context, tx *sql.Tx, project ProjectKey, commandID string, failure *ExecutionStartFailure) error {
 	var found bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='execution_start_aborted')`, project, commandID).Scan(&found); err != nil || found {
 		return err
@@ -133,7 +150,8 @@ func recordExecutionStartAbort(ctx context.Context, tx *sql.Tx, project ProjectK
 	_, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,evidence) VALUES(?,?,?)", project, commandID, canonicalJSON(struct {
 		Kind      string
 		CommandID string
-	}{"execution_start_aborted", commandID}))
+		Failure   *ExecutionStartFailure `json:",omitempty"`
+	}{"execution_start_aborted", commandID, failure}))
 	return err
 }
 

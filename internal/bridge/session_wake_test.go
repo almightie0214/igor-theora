@@ -39,7 +39,7 @@ func TestStartRecoveryFailureReplayRequiresNewCommand(t *testing.T) {
 	if _, err = rt.root.flow.StartExecution(t.Context(), caller, command); err != nil {
 		t.Fatal(err)
 	}
-	if err = rt.root.flow.AbortExecutionStart(t.Context(), bundle.Project, command.CommandID); err != nil {
+	if err = rt.root.flow.AbortExecutionStart(t.Context(), bundle.Project, command.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	session := developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}}
@@ -78,7 +78,7 @@ func TestCanceledStartCleanupEndsExactAuthority(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	session := developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}}
-	if err = session.abortFailedStart(canceled, receipt); err != nil {
+	if err = session.abortFailedStart(canceled, receipt, nil); err != nil {
 		t.Fatal(err)
 	}
 	scope, err := rt.root.flow.QueryExecutionScope(t.Context(), bundle.Project)

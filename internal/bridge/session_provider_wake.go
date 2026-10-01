@@ -39,7 +39,7 @@ func (s *developmentSession) startExecutionLocked(ctx context.Context, caller fl
 	if err == nil {
 		err = s.recoverExplicitStart(ctx, receipt)
 		if err != nil {
-			err = errors.Join(err, s.abortFailedStart(ctx, receipt))
+			err = errors.Join(err, s.abortFailedStart(ctx, receipt, err))
 		}
 	}
 	if err == nil {
@@ -65,15 +65,19 @@ func (s *developmentSession) replayExecutionStart(ctx context.Context, caller fl
 	}
 	err = s.recoverExplicitStart(ctx, receipt)
 	if err != nil {
-		err = errors.Join(err, s.abortFailedStart(ctx, receipt))
+		err = errors.Join(err, s.abortFailedStart(ctx, receipt, err))
 	}
 	return receipt, true, err
 }
 
-func (s *developmentSession) abortFailedStart(ctx context.Context, receipt flow.ExecutionStartReceipt) error {
+func (s *developmentSession) abortFailedStart(ctx context.Context, receipt flow.ExecutionStartReceipt, cause error) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return s.rt.root.flow.AbortExecutionStart(cleanup, receipt.Target.Project, receipt.CommandID)
+	var child *executionStartRecoveryError
+	if errors.As(cause, &child) {
+		return s.rt.root.flow.AbortExecutionStart(cleanup, receipt.Target.Project, receipt.CommandID, &child.failure)
+	}
+	return s.rt.root.flow.AbortExecutionStart(cleanup, receipt.Target.Project, receipt.CommandID, nil)
 }
 
 func (s *developmentSession) recoverExplicitStart(ctx context.Context, receipt flow.ExecutionStartReceipt) error {
@@ -83,11 +87,11 @@ func (s *developmentSession) recoverExplicitStart(ctx context.Context, receipt f
 		}
 		command, err := s.rt.root.flow.PlanTaskCompletionRecovery(ctx, receipt.Target.Project, path.Ref.Goal, path.Ref.Task)
 		if err != nil {
-			return err
+			return executionStartChildFailure("PlanTaskCompletionRecovery", "flow", err)
 		}
-		owner, _, err := s.taskCompletionOwnerEvidence(ctx, command)
+		owner, ownerName, err := s.taskCompletionOwnerEvidence(ctx, command)
 		if err != nil {
-			return err
+			return executionStartChildFailure("taskCompletionOwnerEvidence", ownerName, err)
 		}
 		command.OwnerEvidence = &owner
 		if _, err = s.rt.root.flow.RecoverTaskCompletion(ctx, command); err != nil {
@@ -96,7 +100,7 @@ func (s *developmentSession) recoverExplicitStart(ctx context.Context, receipt f
 				// effect before admission. Missing Session is not fresh authority.
 				continue
 			}
-			return err
+			return executionStartChildFailure("RecoverTaskCompletion", "flow", err)
 		}
 	}
 	return nil

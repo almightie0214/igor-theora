@@ -7,6 +7,8 @@ import (
 	"slices"
 )
 
+var ErrTaskCompletionAnalysisActive = errors.New("task_completion_analysis_active")
+
 // Only source-owned development descendants and exact exhausted investigations
 // may retire. Accepted consumers and active work remain protected.
 func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, noSend bool) ([]WorkID, error) {
@@ -123,6 +125,8 @@ func retireUnacceptedInvestigation(ctx context.Context, tx *sql.Tx, q ExecutionR
 			return false, errors.Join(ErrDevelopmentExpansion, err)
 		}
 		return true, nil
+	case WorkRunning:
+		return false, errors.Join(ErrDevelopmentExpansion, ErrTaskCompletionAnalysisActive)
 	default:
 		return false, ErrDevelopmentExpansion
 	}

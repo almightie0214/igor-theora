@@ -65,7 +65,7 @@ func freshWorkflowStageFixture(t *testing.T, stage DevelopmentStage) (Root, Exec
 func startFreshWorkflowRecovery(t *testing.T, r Root, q ExecutionRequest) TaskCompletionRecoveryCommand {
 	t.Helper()
 	scope := mustExecutionScope(t, r, q.Project)
-	if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	caller := claimFixtureCaller(q.Project)

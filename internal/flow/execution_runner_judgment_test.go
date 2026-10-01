@@ -22,7 +22,7 @@ func TestRunnerQuiescenceRetainsPendingCurrentJudgment(t *testing.T) {
 	if _, err := r.RequestInvestigation(t.Context(), InvestigationRequest{Project: stop.Project, Source: stop.RunID, CommandID: "judge-after-quiescence"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.AbortExecutionStart(t.Context(), stop.Project, scope.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), stop.Project, scope.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := runner.finishExecution(scope, "quiescent"); err != nil {

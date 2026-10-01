@@ -49,7 +49,7 @@ func providerRefusalFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest) {
 	}
 	settleProviderRefusal(t, r, *first.Request)
 	scope := mustExecutionScope(t, r, bundle.Project)
-	if err := r.AbortExecutionStart(t.Context(), bundle.Project, scope.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), bundle.Project, scope.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	return r, bundle, *first.Request
