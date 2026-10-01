@@ -363,6 +363,9 @@ TaskCompletion owner 경로는 현재 suspended source/result와 exact `seal-sub
 같은 transaction에서 해제하고 같은 WorkUnit·Session·workspace의 후속 Run을 허용한다.
 typed continuation receipt는 원 checkpoint·remaining work·budget reference를 연결하며 성공이나
 새 budget 승인을 만들지 않는다. 일반 ResumeParked의 unknown 거절과 원 receipt는 유지한다.
+정식 Start가 먼저 조사 checkpoint를 재개해 조사 업무가 pending이 된 경우에도, 최신 suspended
+Run의 미보유 claim과 Flow owner ResumeReceipt를 검증한 뒤에만 obsolete 조사 control을 퇴역한다.
+새 pending 업무, running·accepted 조사, owner 결정 또는 독립 미정산 효과는 이 근거로 퇴역하지 않는다.
 
 봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
 동일 identity에 연결된다. Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고

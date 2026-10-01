@@ -3,7 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
-
+	"errors"
 	"slices"
 )
 
@@ -102,10 +102,30 @@ func restartInvestigationOutcome(ctx context.Context, tx *sql.Tx, q ExecutionReq
 			return false, nil
 		}
 	}
-	if item.Analysis.WorkUnit != node.ID || item.Decision != nil || (item.State != WorkFailed && item.State != WorkParked) {
+	return retireUnacceptedInvestigation(ctx, tx, q, node, item)
+}
+
+func retireUnacceptedInvestigation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node WorkUnit, item InvestigationQuery) (bool, error) {
+	if item.Analysis.WorkUnit != node.ID || item.Decision != nil {
 		return false, ErrDevelopmentExpansion
 	}
-	return true, nil
+	switch item.State {
+	case WorkFailed, WorkParked:
+		return true, nil
+	case WorkPending:
+		// Scoped Start may have resumed this parked analysis before the source
+		// continuation retires its control edge. Pending alone is not evidence.
+		q.WorkUnit = node.ID
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM flow_execution_records WHERE project=? AND workflow_id=? AND work_unit=? ORDER BY execution_sequence DESC LIMIT 1`, q.Project, q.WorkflowRun, node.ID).Scan(&q.RunID); err != nil {
+			return false, errors.Join(ErrDevelopmentExpansion, err)
+		}
+		if _, err := taskCompletionPendingResumeReceipt(ctx, tx, q); err != nil {
+			return false, errors.Join(ErrDevelopmentExpansion, err)
+		}
+		return true, nil
+	default:
+		return false, ErrDevelopmentExpansion
+	}
 }
 
 func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification, id WorkID, noSend bool) error {
