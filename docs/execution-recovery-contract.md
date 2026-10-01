@@ -353,8 +353,14 @@ Seal은 Git effect 예약 전에 같은 scope를 재검증한다. Finalizer는 �
 실패는 원 receipt의 unknown 보호를 유지한다. 원 sealed receipt와 preservation intent 모두
 없다는 owner 근거를 확인한 suspended operation만 Flow `NotStarted` 정산을 요청한다. 이는
 성공 제출이나 Task 완료를 만들지 않는다. 새 제출 실패의 settled "submission_not_started"
-이유는 Flow의 현재 authority 재검증을 거친 정식 continuation에 연결된다. 그 뒤 새 모델 요청은 현재 제출 계약으로 교정하며
-원 terminal output을 변환하거나 자동 acknowledgment를 붙이지 않는다.
+이유는 Flow의 현재 authority 재검증을 거친 정식 continuation에 연결된다. 그 뒤 새 모델 요청은
+현재 제출 계약으로 교정하며 원 terminal output을 변환하거나 자동 acknowledgment를 붙이지 않는다.
+
+Studio는 신규·일반 재개·제출 복구의 Implementer/Fixer 새 호출에 현재 제출 계약과 교정 절차를
+protected worker context로 제공한다. frozen Role과 retained task base를 보존하며 contextless 재개와
+owner paging 뒤에도 이 안내를 유지한다. 이미 저장된 prepared/dispatch 요청의 bytes와 identity는
+그대로 replay하고 같은 Run의 다음 새 호출부터 현재 안내를 추가한다. 제출 복구 provenance는
+admission metadata이며 `source.read`의 input handle을 새로 만들지 않는다.
 
 과거 결과가 `effect_unknown`인 제출 미착수도 원 결과를 수정하지 않는다. 명시적 Task Start의
 TaskCompletion owner 경로는 현재 suspended source/result와 exact `seal-submission`의 `NotStarted`

@@ -83,7 +83,7 @@ scope와 acknowledgment의 누락·변경은 다음 모델 요청의 normal 교�
 별도 handoff·요약 보고서나 추가 모델 호출을 만들지 않는다.
 
 ```json
-{"contract":"implementation_result","summary":"retry 전에 기존 receipt를 확인하도록 수정했다","claims":[{"claim":"retry 전에 기존 receipt를 조회한다","evidence_refs":[]}],"unverified":["실제 provider 장애 상황의 live 동작"]}
+{"contract":"implementation_result","summary":"retry 전에 기존 receipt를 확인하도록 수정했다","submitted_paths":["internal/studio/invocation_turn.go","internal/studio/invocation_turn_windows_test.go"],"claims":[{"claim":"retry 전에 기존 receipt를 조회한다","evidence_refs":[]}],"unverified":["실제 provider 장애 상황의 live 동작"]}
 ```
 
 새롭고 재사용 가능한 조건부 교훈이 있을 때만 `learning_candidates`를 0–3개 선택적으로

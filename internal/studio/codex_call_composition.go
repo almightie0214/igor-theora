@@ -102,14 +102,13 @@ func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *Invocati
 	if head.State != "ready" || head.Invocation == nil {
 		return ErrConflict
 	}
-	if err = protectActiveWork(input, head.ActiveWork); err != nil {
-		return err
-	}
 	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
 	if err != nil {
 		return err
 	}
-	appendContextTrail(input, head.ActiveWork, manifestReviewerHandoff(manifest))
+	if err = protectWorkerContext(input, manifest, head.ActiveWork); err != nil {
+		return err
+	}
 	p.view = head
 	return nil
 }

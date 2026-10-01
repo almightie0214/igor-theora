@@ -13,6 +13,16 @@ import (
 
 func tokenSubmissionRecoveryFixture(t *testing.T, configure ...func(*AdmissionCommand)) (*Store, LoopCommand, LoopResult, *SubmissionRecoveryEvidence) {
 	t.Helper()
+	s, command, proof := submissionContinuationFixture(t, true, configure...)
+	result, _, err := s.beginLoop(t.Context(), command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, command, result, proof
+}
+
+func submissionContinuationFixture(t *testing.T, recovery bool, configure ...func(*AdmissionCommand)) (*Store, LoopCommand, *SubmissionRecoveryEvidence) {
+	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "submission-budget.sqlite"))
 	c := manifestFixture(t, s)
 	var crew map[string]any
@@ -48,18 +58,16 @@ func tokenSubmissionRecoveryFixture(t *testing.T, configure ...func(*AdmissionCo
 	proof := &SubmissionRecoveryEvidence{WorkflowRun: q.WorkflowRun, WorkUnit: q.WorkUnit, SourceRun: q.RunID, OutputContract: "implementation_result", ResultDigest: [32]byte{1}, ContinuationReceipt: [32]byte{2}, NotStartedReceipt: [32]byte{3}}
 	q.RunID, q.ContinuationRun = "continued-submission", q.RunID
 	q.ContextSourceRun, q.WorkspaceSourceRun, q.AccountingSourceRun = q.ContinuationRun, q.ContinuationRun, q.ContinuationRun
-	q.SubmissionRecovery = proof
+	if recovery {
+		q.SubmissionRecovery = proof
+	}
 	c.Origin.WorkExecution = &q
 	next, err := s.AdmitWorkContinuation(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	command := LoopCommand{Lane: next.Admission.Lane, Run: next.ID}
-	result, _, err := s.beginLoop(t.Context(), command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s, command, result, proof
+	return s, command, proof
 }
 
 func TestTokenObservationCarriesCurrentSubmissionRecovery(t *testing.T) {

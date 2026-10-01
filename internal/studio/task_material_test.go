@@ -30,14 +30,13 @@ func TestTaskMaterialExactOpenAndImmutableReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projected, err := protectedTaskAdmission(m.Admission)
+	// Admission retains full preparation evidence; the provider receives this
+	// bounded task base with digest-addressed exact-open input projections.
+	envelope, err := protectedTaskBase(m.Admission)
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelope, _ := json.Marshal(projected)
-	if len(envelope) > 12000 || !bytes.Contains(envelope, []byte("input:in")) || !bytes.Contains(envelope, []byte("large-input-canary")) {
-		t.Fatal("unbounded or metadata-only projection")
-	}
+	assertTaskInputProjection(t, envelope, binding, payload)
 	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "read", ID: "read", Tool: "source.read", Source: "input:in", Limit: MaxToolOutputBytes}
 	assertInputSource(t, s, call, payload)
 	c.Origin.WorkExecution.Material.Inputs["in"] = InputMaterial{Binding: binding, Payload: []byte("replacement"), Digest: sha256.Sum256([]byte("replacement"))}
@@ -50,12 +49,35 @@ func TestTaskMaterialExactOpenAndImmutableReopen(t *testing.T) {
 	if err != nil || after.Digest != m.Digest {
 		t.Fatal("receipt changed", err)
 	}
-	projectedAgain, err := protectedTaskAdmission(after.Admission)
-	afterBytes, _ := json.Marshal(projectedAgain)
+	afterBytes, err := protectedTaskBase(after.Admission)
 	if err != nil || !bytes.Equal(envelope, afterBytes) {
 		t.Fatal("projection changed after reopen", err)
 	}
 	assertInputSource(t, s, call, payload)
+}
+
+// Provider projection checks are separate from admission and reopen lifecycle.
+func assertTaskInputProjection(t *testing.T, envelope, binding, payload []byte) {
+	t.Helper()
+	if len(envelope) > 12000 || !bytes.Contains(envelope, []byte("input:in")) || !bytes.Contains(envelope, []byte("large-input-canary")) {
+		t.Fatal("unbounded or metadata-only projection")
+	}
+	var base struct {
+		Inputs map[string]struct {
+			Binding   json.RawMessage
+			Digest    [32]byte
+			Size      int
+			Text      string
+			ExactOpen string
+		}
+	}
+	if err := json.Unmarshal(envelope, &base); err != nil {
+		t.Fatal(err)
+	}
+	input := base.Inputs["in"]
+	if !bytes.Equal(input.Binding, binding) || input.Digest != sha256.Sum256(payload) || input.Size != len(payload) || input.Text != string(payload[:2048]) || !strings.Contains(input.ExactOpen, "Source=input:in") {
+		t.Fatal("bounded projection lost exact source binding or excerpt")
+	}
 }
 
 func assertInputSource(t *testing.T, s *Store, call ToolCall, payload []byte) {

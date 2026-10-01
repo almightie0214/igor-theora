@@ -54,8 +54,12 @@ func TestDevelopmentSubmissionScopeCorrectsBeforeSeal(t *testing.T) {
 	q := developmentClaim(t, rt, "scope-correction", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
 		raw, _ := io.ReadAll(r.Body)
+		if sessionFixtureOutputContract(raw) == "findings_and_verdict" {
+			fmt.Fprint(w, developmentStream(`{"contract":"findings_and_verdict","summary":"reviewed exact candidate","verdict":"pass","findings":[]}`, "", ""))
+			return
+		}
+		calls++
 		output := studio.LoopOutput{Contract: "implementation_result", Summary: "source written"}
 		switch calls {
 		case 1:
@@ -127,4 +131,26 @@ func TestDevelopmentSubmissionScopeCorrectsBeforeSeal(t *testing.T) {
 	if err != nil || operation.Operation.State != "settled" {
 		t.Fatal("correctable scopes parked seal effect", operation.Operation, err)
 	}
+	assertSubmissionScopeExactReview(t, rt, b, workspace, submission)
+}
+
+func assertSubmissionScopeExactReview(t *testing.T, rt *bridgeRuntime, binding AgentBinding, original studio.WorktreeReceipt, submission studio.ImplementationSubmission) {
+	t.Helper()
+	candidate := reviewDevelopmentFixture(t, rt, binding, "scope")
+	if candidate.Tree != submission.ProspectiveTree {
+		t.Fatal("gate/review candidate differs from the sealed submission", candidate.Tree, submission.ProspectiveTree)
+	}
+	paths := developmentGit(t, binding.Development.GitRepository, "ls-tree", "-r", "--name-only", candidate.Commit)
+	for _, required := range []string{".gitignore", "required.go"} {
+		if !strings.Contains("\n"+paths+"\n", "\n"+required+"\n") {
+			t.Fatal("exact candidate omitted required source", required)
+		}
+	}
+	if strings.Contains(paths, "SENSITIVE_IGNORED_NAME") {
+		t.Fatal("excluded material reached the exact candidate")
+	}
+	if got, err := os.ReadFile(filepath.Join(original.Path, "private", "SENSITIVE_IGNORED_NAME")); err != nil || string(got) != "PRIVATE_IGNORED_BYTES" {
+		t.Fatal("finalize/capture/prepare/gate/review changed original excluded material", err)
+	}
+	t.Log("normal submission corrections -> finalize/capture -> prepare -> exact Gate/Review; original excluded bytes preserved")
 }

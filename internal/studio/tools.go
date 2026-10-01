@@ -254,7 +254,10 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 			return nil, ErrConflict
 		}
 		input, ok := material.Inputs[strings.TrimPrefix(c.Source, "input:")]
-		if !ok || sha256.Sum256(input.Payload) != input.Digest || c.Offset > len(input.Payload) {
+		if !ok {
+			return nil, invalidArgument("unknown input source; use an ExactOpen handle from the provided Inputs", []ToolFieldIssue{{Name: "source", Issue: "invalid"}})
+		}
+		if sha256.Sum256(input.Payload) != input.Digest || c.Offset > len(input.Payload) {
 			return nil, ErrConflict
 		}
 		return slices.Clone(input.Payload[c.Offset : c.Offset+min(c.Limit, len(input.Payload)-c.Offset)]), nil
