@@ -3,7 +3,11 @@ package studio
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
+	"strings"
 )
+
+const submissionContractContextPrefix = "protected-context-submission-contract-"
 
 // Protected worker context is assembled together at both initial composition
 // and new-call preparation, preserving the admitted work and provenance.
@@ -42,7 +46,7 @@ func appendSubmissionContractContext(request *InvocationRequest, manifest RunMan
 	if err != nil {
 		return err
 	}
-	id := "protected-context-submission-contract-" + string(manifest.ID)
+	id := submissionContractContextPrefix + string(manifest.ID)
 	for _, item := range request.Content {
 		if item.ID == id {
 			if item.Kind != "text" || item.Role != "user" || item.Text != string(raw) {
@@ -62,21 +66,23 @@ func refreshSubmissionContractContext(request *InvocationRequest, manifest RunMa
 	if request.ID == previous.ID || currentSubmissionContract(request.OutputContract) == nil {
 		return nil
 	}
-	id := "protected-context-submission-contract-" + string(manifest.ID)
-	for i, item := range request.Content {
-		if item.ID != id {
+	current := InvocationRequest{OutputContract: request.OutputContract}
+	if err := appendSubmissionContractContext(&current, manifest); err != nil {
+		return err
+	}
+	content := make([]InvocationContent, 0, len(request.Content))
+	for _, item := range request.Content {
+		if !strings.HasPrefix(item.ID, submissionContractContextPrefix) || reflect.DeepEqual(item, current.Content[0]) {
+			content = append(content, item)
 			continue
 		}
-		for _, old := range previous.Content {
-			if old.ID == id && reflect.DeepEqual(old, item) {
-				current := InvocationRequest{OutputContract: request.OutputContract}
-				if err := appendSubmissionContractContext(&current, manifest); err != nil {
-					return err
-				}
-				request.Content[i] = current.Content[0]
-				return nil
-			}
+		if !slices.ContainsFunc(previous.Content, func(old InvocationContent) bool { return reflect.DeepEqual(old, item) }) {
+			return ErrConflict
+		}
+		if item.ID == current.Content[0].ID {
+			content = append(content, current.Content[0])
 		}
 	}
+	request.Content = content
 	return nil
 }

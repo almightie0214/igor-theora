@@ -3,9 +3,11 @@ package studio
 import (
 	"context"
 	"slices"
+	"strings"
 )
 
-// A new execution attempt resumes the selected Session's exact active history.
+// A new execution attempt resumes the selected Session's authenticated history.
+// Current submission guidance is regenerated; all other history is preserved.
 // Execution settings and compatible private data follow current admission.
 func (s *Store) workContinuationHistory(ctx context.Context, current RunManifest) (CodexRequestInput, []NativeCallMapping, error) {
 	head, eligible, err := s.workContinuationContext(ctx, current)
@@ -33,5 +35,7 @@ func (s *Store) workContinuationContext(ctx context.Context, current RunManifest
 }
 
 func portableWorkHistory(content []InvocationContent) []InvocationContent {
-	return slices.Clone(content)
+	return slices.DeleteFunc(slices.Clone(content), func(item InvocationContent) bool {
+		return strings.HasPrefix(item.ID, submissionContractContextPrefix)
+	})
 }

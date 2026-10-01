@@ -433,9 +433,7 @@ func submissionContractPreparedReplay(t *testing.T, kind string) {
 	if err := composer.prepare(t.Context(), &restored); err != nil {
 		t.Fatal("new call preparation failed", err)
 	}
-	if !invocationContains(restored.Content, `"SubmissionContract":`) {
-		t.Fatal("same-Run first new call lacks current submission contract")
-	}
+	assertSingleCurrentSubmissionContract(t, restored, RunManifest{ID: c.Run})
 	if !reflect.DeepEqual(restored, *composer.view.Invocation) || composer.view.Previous != view.ID {
 		t.Fatal("current contract was not bound to the exact next context")
 	}
@@ -468,6 +466,7 @@ func historicalSubmissionContext(t *testing.T, s *Store, c LoopCommand, port Exe
 				historical.Content[i].Text = `{"SubmissionContract":{"Procedure":"obsolete compiled rule"}}`
 			}
 		}
+		historical.Content = append(historical.Content, InvocationContent{ID: "protected-context-submission-contract-earlier-run", Kind: "text", Role: "user", Text: "obsolete ancestor procedure"})
 	}
 	wire, err := EncodeCodexInvocation(historical, nil, nil)
 	if err != nil {
