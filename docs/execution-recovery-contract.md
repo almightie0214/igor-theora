@@ -76,6 +76,7 @@ ContextKey를 고정 길이 digest로 만든다. 긴 기존 key나 반복 fresh�
 Artifact는 보존한다. 새 key의 일반 Session 선택·admission을 사용하며 이전 Session·workspace를
 현재 작업으로 선택하지 않는다. `FreshRecovery`와 accounting source는 누적 usage·retry·effect
 보호를 계속 잇는다. 일반 material successor와 보존 코드를 잇는 새 관점의 family는 바꾸지 않는다.
+Reviewer도 같은 fresh recovery seal로 누적 계정을 인증하며, exact continuation은 그 seal과 새 진행을 이어받는다. Reviewer handoff의 현재 유효성 검증은 recovery 재검증과 같은 admission transaction에서 유지한다.
 원 실행·결과·usage·effect를 초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
 `FreshEligible` 관측 boolean이나 준비 receipt 자체는 실행권이 아니다. 미정산 효과는 해당 자원에서 보호한다.
 

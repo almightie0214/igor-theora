@@ -210,6 +210,7 @@ func (s *Store) AdmitFreshWork(ctx context.Context, c AdmissionCommand) (RunMani
 	if err != nil {
 		return RunManifest{}, err
 	}
+	current := c.current
 	c.current = func(ctx context.Context, tx *sql.Tx) error {
 		seal, limits, err := readWorkRecoveryAccount(ctx, tx, *c.Origin.WorkExecution.FreshRecovery)
 		if err != nil {
@@ -217,6 +218,9 @@ func (s *Store) AdmitFreshWork(ctx context.Context, c AdmissionCommand) (RunMani
 		}
 		if seal != *c.recovery || (limits != nil && string(budgetLimits(*limits)) != string(budgetLimits(c.Budget))) {
 			return ErrConflict
+		}
+		if current != nil {
+			return current(ctx, tx)
 		}
 		return nil
 	}

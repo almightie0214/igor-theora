@@ -255,7 +255,7 @@ func reviewerReplayAuthorityMatches(c ReviewerCommand, old AdmissionSnapshot) bo
 	continuation := c.Request.ContinuationRun != "" || len(c.Request.ReplacedRuns) != 0
 	scratchMatches := old.Execution.Scratch == c.Scratch || continuation
 	storedBudget, requestedBudget := old.Budget, c.Budget
-	if continuation {
+	if continuation || old.Recovery != nil {
 		storedBudget.PreviousRun, requestedBudget.PreviousRun = "", ""
 	}
 	if old.CrewDigest != c.Crew.digest || string(old.Crew) != c.Crew.content || old.Execution.Workspace != c.Repository || !scratchMatches || !reflect.DeepEqual(storedBudget, requestedBudget) {
