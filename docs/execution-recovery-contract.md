@@ -352,7 +352,8 @@ Seal은 Git effect 예약 전에 같은 scope를 재검증한다. Finalizer는 �
 검증 실패는 `ErrSubmissionNotStarted`로 구별하고 실제 Git/preservation child가 미확정인
 실패는 원 receipt의 unknown 보호를 유지한다. 원 sealed receipt와 preservation intent 모두
 없다는 owner 근거를 확인한 suspended operation만 Flow `NotStarted` 정산을 요청한다. 이는
-성공 제출이나 Task 완료를 만들지 않는다. 그 뒤 새 모델 요청은 현재 제출 계약으로 교정하며
+성공 제출이나 Task 완료를 만들지 않는다. 새 제출 실패의 settled "submission_not_started"
+이유는 Flow의 현재 authority 재검증을 거친 정식 continuation에 연결된다. 그 뒤 새 모델 요청은 현재 제출 계약으로 교정하며
 원 terminal output을 변환하거나 자동 acknowledgment를 붙이지 않는다.
 
 봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
