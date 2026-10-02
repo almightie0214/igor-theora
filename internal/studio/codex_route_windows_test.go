@@ -2,86 +2,14 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 
 	"testing"
 	"time"
 )
-
-func productionRouteFixture(t *testing.T, history ...string) (*Store, CodexDispatchCommand, ExecutionAuthority) {
-	t.Helper()
-	return productionRouteSetup(t, true, history...)
-}
-
-func productionRouteSetup(t *testing.T, compose bool, history ...string) (*Store, CodexDispatchCommand, ExecutionAuthority) {
-	return configuredProductionRoute(t, compose, func(*AdmissionCommand, *admittedRoute) {}, history...)
-}
-
-func configuredProductionRoute(t *testing.T, compose bool, configure func(*AdmissionCommand, *admittedRoute), history ...string) (*Store, CodexDispatchCommand, ExecutionAuthority) {
-	t.Helper()
-	_, s := openJournal(t, filepath.Join(t.TempDir(), "production.sqlite"))
-	ctx := context.Background()
-	a, _ := observedAccount(t, s, "one")
-	c := manifestFixture(t, s)
-	if !compose && len(history) > 0 {
-		c.Origin.WorkExecution.Material.TaskObjective = history[0]
-	}
-	c.Execution.Workspace = t.TempDir()
-	if err := os.WriteFile(filepath.Join(c.Execution.Workspace, "x"), []byte("production read fixture"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var material map[string]any
-	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
-		t.Fatal(err)
-	}
-	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", RequiredCapabilities: []Capability{Text, NativeTools}}
-	configure(&c, &route)
-	material["Route"], material["Tools"] = route, []string{"workspace.read"}
-	material["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}
-	raw, _ := json.Marshal(material)
-	var err error
-	c.Crew, err = CaptureCrewMaterial(raw, sha256.Sum256(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "policy", Provider: "openai", Mode: RotationSequential})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := admitSessionFixture(s, ctx, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	port := ExecutionAuthority{}
-	if !compose {
-		return s, CodexDispatchCommand{Lane: c.Lane, Run: m.ID, Prepared: a}, port
-	}
-	firstID := fmt.Sprintf("%s-inv-1", m.ID)
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: firstID, Dispatch: firstID + "-http"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := s.ComposeCodexRequest(ctx, c.Lane, m.ID, selected, CodexRequestInput{Content: []InvocationContent{{ID: "user", Kind: "text", Role: "user", Text: "review"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(history) > 0 {
-		r.Content[0].Text = history[0]
-	}
-	v, err := s.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: m.ID, Checkpoint: "checkpoint", RemainingWork: "work", Request: r})
-	if err != nil || (len(history) == 0 && v.State != "ready") {
-		t.Fatalf("context %s/%s: %v", v.State, v.Reason, err)
-	}
-	return s, CodexDispatchCommand{Lane: c.Lane, Run: m.ID, Selection: selected.ID, Prepared: a, Request: *v.Invocation, ContextView: v.ID}, port
-}
 
 func TestCodexProductionExactWireAndReopen(t *testing.T) {
 	s, c, _ := productionRouteFixture(t)

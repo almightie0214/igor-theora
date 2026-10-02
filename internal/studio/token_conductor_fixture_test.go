@@ -2,6 +2,9 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
@@ -27,4 +30,21 @@ func tokenConductorFixture(t *testing.T) (*Store, LoopCommand, ExecutionAuthorit
 		t.Fatal(err)
 	}
 	return s, c, authority, request
+}
+
+func tokenPolicyFixture(t *testing.T, c *AdmissionCommand, route *admittedRoute) {
+	t.Helper()
+	var material map[string]any
+	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
+		t.Fatal(err)
+	}
+	contract := "Independent budget Conductor contract"
+	digest := sha256.Sum256([]byte(contract))
+	material["Contract"] = map[string]any{"Digest": digest, "Content": contract}
+	material["Role"] = map[string]any{"ID": "budget-conductor", "Output": "token_assessment"}
+	material["Agent"] = map[string]any{"ID": "supervisor"}
+	material["Route"], material["Tools"] = route, []string{}
+	raw, _ := json.Marshal(material)
+	c.Budget.Supervisor = raw
+	c.Budget.Allocation = &budgetplan.Policy{Reference: "authorized-policy", Supervisor: fmt.Sprintf("%x", digest)}
 }
