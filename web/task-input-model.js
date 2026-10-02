@@ -13,7 +13,7 @@ export function taskInputState(receipt, candidates) {
 // Task drafts and uncertain command identities outlive a selected Run or view.
 export class TaskInputController {
   constructor(target, api, changed = () => {}, scope, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { target: structuredClone(target), api, changed, scope, commandID, body: '', entries: [], status: 'idle', error: '', readEpoch: 0 });
+    Object.assign(this, { target: structuredClone(target), api, changed, scope, commandID, body: '', entries: [], status: 'idle', error: '', queryError: '', readEpoch: 0 });
     this.recovery = recoveryStore('task-input', JSON.stringify(target));
     try {
       const saved = this.recovery.read();
@@ -38,8 +38,8 @@ export class TaskInputController {
       const page = await this.api('/api/task/messages/query', { ...this.target, After: more ? this.next : 0, Limit: 100 });
       if (epoch !== this.readEpoch) return;
       if (!sameTask(page, this.target) || !Array.isArray(page.Entries)) throw Error('입력 조회 identity 불일치');
-      this.merge(page.Entries); this.candidates = page.Candidates || []; this.next = page.Next; this.more = page.More; this.error = '';
-    } catch (error) { if (epoch === this.readEpoch) this.error = `재접속 확인 필요 · ${error.message}`; }
+      this.merge(page.Entries); this.candidates = page.Candidates || []; this.next = page.Next; this.more = page.More; this.queryError = '';
+    } catch (error) { if (epoch === this.readEpoch) this.queryError = `입력 접수 상태 조회 실패 · 재접속 확인 필요 · ${error.message}`; }
     finally { this.loading = false; this.changed(); if (this.refreshAgain) { this.refreshAgain = false; await this.refresh(); } }
   }
   matches(receipt) {
@@ -56,7 +56,10 @@ export class TaskInputController {
     }
     this.entries = [...entries.values()].sort((a, b) => a.Sequence - b.Sequence);
     const receipt = this.entries.find(item => this.matches(item));
-    if (receipt) { this.receipt = receipt; this.status = 'accepted'; }
+    if (receipt) {
+      if (this.status === 'pending' && !this.continuation) this.error = '';
+      this.receipt = receipt; this.status = 'accepted';
+    }
     this.persist();
   }
   async submit(revision, resume = false, shown) {
@@ -72,6 +75,7 @@ export class TaskInputController {
     }
     if (!this.persist()) { this.changed(); return; }
     this.busy = true; this.error = ''; this.changed();
+    let continuing = false;
     try {
       if (this.status !== 'accepted') {
         const receipt = await this.api('/api/task/messages/submit', structuredClone(this.command));
@@ -79,8 +83,9 @@ export class TaskInputController {
         if (!this.matches(receipt)) throw Error('입력 영수증 불일치');
         this.merge([receipt]);
       }
-      if (this.continuation) await this.continue();
+      if (this.continuation) { continuing = true; await this.continue(); }
     } catch (error) {
+      if (this.disposed || this.status === 'accepted' && !continuing) return;
       if (this.status !== 'accepted') this.status = unresolved || !error.definitive ? 'pending' : 'rejected';
       this.error = `${this.status === 'accepted' ? '저장됨, 재개되지 않음' : this.status === 'pending' ? '전송 확인 중 · 같은 입력 ID로 재확인하세요' : '입력 요청 거부'} · ${error.message}`;
     } finally { this.busy = false; this.persist(); this.changed(); }

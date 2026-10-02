@@ -272,6 +272,10 @@ func assertAmendedReviewHistory(t *testing.T, f *sessionFixture, first, second s
 	}
 	var historical flow.RunDetail
 	f.api(t, "/api/run/query", oldRun, &historical)
+	// Adoption changes the projection's current/historical classification,
+	// while the recorded execution and result must remain unchanged.
+	oldDetail.AttemptState = "historical"
+	oldDetail.Run.AttemptState = "historical"
 	if !reflect.DeepEqual(historical, oldDetail) {
 		t.Fatal("prior parked Review result changed after amendment", historical)
 	}

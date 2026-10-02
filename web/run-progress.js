@@ -9,12 +9,14 @@ export function createProgressView(model, identity) {
   let saved = {}; try { saved = store.read() || {}; } catch {}
   const root = text('section'), viewport = text('div'), section = text('div');
   const status = text('p'), newer = text('button'), empty = text('p', '아직 작업 로그가 없습니다.');
+  const retry = text('button', '로그 다시 불러오기'); retry.type = 'button'; retry.dataset.logRetry = ''; retry.hidden = true;
+  retry.onclick = () => void model.load(model.fingerprint, true);
   section.className = 'progress-section'; section.setAttribute('aria-label', '현재 읽는 구간');
   root.className = 'progress-reader'; viewport.className = 'progress-log';
   status.className = 'progress-reader-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   newer.type = 'button'; newer.hidden = true; newer.dataset.newRecords = '';
   viewport.tabIndex = 0; viewport.setAttribute('role', 'log'); viewport.setAttribute('aria-label', '작업 로그');
-  viewport.setAttribute('aria-busy', 'false'); viewport.append(empty); root.append(section, status, newer, viewport);
+  viewport.setAttribute('aria-busy', 'false'); viewport.append(empty); root.append(section, status, retry, newer, viewport);
   const rows = new Map(), rails = new Map();
   const loadToolDetails = model.owner && model.runs ? createToolDetailLoader(model) : undefined;
   function findToolSource(source) {
@@ -29,17 +31,16 @@ export function createProgressView(model, identity) {
     } };
   }
   let follow = saved.follow !== false, top = Number(saved.top) || 0, unread = Number(saved.unread) || 0;
-  let disposed = false, restoring = true, frame = 0, sectionFrame = 0, writtenTop = 0, announced = -1;
+  let disposed = false, restoring = true, frame = 0, sectionFrame = 0, writtenTop = 0;
   let visibleRecords = [], hasHistory = false;
   const visible = () => !disposed && root.isConnected && viewport.getClientRects().length > 0;
   const persist = () => { if (!restoring) try { store.write({ follow, top, unread }); } catch {} };
   function showActivity() {
     newer.hidden = !unread;
     newer.textContent = unread ? `새 기록 ${unread}건 · 최신으로 이동` : '';
-    if (announced !== model.announcement) {
-      status.textContent = ['reconnecting', 'auth_required', 'scope_reset', 'closed', 'error'].includes(model.connection) ? model.notice || '' : '';
-      announced = model.announcement;
-    }
+    const notice = model.error ? `로그 조회 실패 · ${model.error}` : ['reconnecting', 'auth_required', 'scope_reset', 'closed', 'error'].includes(model.connection) ? model.notice || '' : '';
+    if (status.textContent !== notice) status.textContent = notice;
+    status.hidden = !notice; retry.hidden = !model.retryable;
   }
   function position() {
     if (!visible()) return;

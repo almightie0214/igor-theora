@@ -94,8 +94,8 @@ func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
 			ExpectedHoldGeneration: c.ExpectedHoldGeneration, ExpectedScopeRevision: c.ExpectedScopeRevision,
 			ExpectedGraphs: c.ExpectedGraphs, PreviewDigest: c.PreviewDigest, Reason: c.Reason}
 		session := &developmentSession{rt: rt}
-		if rt.api != nil && rt.api.development != nil {
-			session = rt.api.development
+		if h.metadataSession != nil {
+			session = h.metadataSession
 		}
 		return session.startExecution(ctx, h.flowCaller(), command)
 	})}

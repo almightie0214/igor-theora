@@ -137,6 +137,10 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 ## Task 입력과 요구사항
 
+입력창은 `Send a message` placeholder와 접근성 이름을 사용하며 기본 한 줄에서 내용과 줄바꿈에 따라 최대 세 줄까지 늘어난다. 보내기는 입력란 오른쪽에 둔다. 접수·호출 포함 상태는 기존 프로젝트 metadata 구독의 Studio 변경 → 상세 refresh → messages query 경로에서 자동 갱신한다. 상시 수동 조회 버튼이나 별도 polling timer는 두지 않는다. 응답 유실 시 같은 입력 ID로 재확인하는 전송 버튼은 조회와 별개로 유지한다. IME 조합 중에는 입력 DOM 재생성을 미루고 Enter는 줄바꿈으로 유지한다.
+
+로그 조회 실패와 재시도는 로그 영역 한곳에 표시하며 기존 검증된 로그는 보존한다. 입력 송신/재개 오류와 접수 조회 오류는 독립 상태다. 조회 성공은 조회 오류만 지우며 동일 command의 접수 영수증을 확인한 경우에만 불확실 송신 오류를 해소한다. 연결 복구는 같은 안내가 반복되더라도 현재 연결 상태로 오류 표시를 갱신한다.
+
 Task 상세의 로그 아래 입력창은 `{Project, Goal, Task}`에 귀속한다. Run 선택은 초안이나 접수 identity를 바꾸지 않는다. `/api/task/messages/submit`은 Studio의 기존 메시지 저장 owner에 원문, command, 접수 당시 요구사항 revision과 대상 참조를 보존한다. Run이 없어도 저장하며, 호출 고정 이후에는 원래 포함 receipt를 재대기로 되돌리지 않는다. Task timeline에는 같은 evidence sequence 공간의 참조만 추가한다. 메시지 접수 sequence와 timeline sequence는 서로 비교하지 않는다.
 
 Bridge는 현재 Flow 실행 후보와 Studio의 정확한 WorkExecution/AgentRun/Lane mapping을 대조한다. 적격 후보가 하나일 때만 다음 호출 경계에서 포함하고, 여러 후보가 있으면 사용자가 작업 이름으로 대상을 선택한다. 선택은 별도 command receipt이며 원래 대상 출처를 덮어쓰지 않는다. 빈 inbox도 고정한다. 재생이나 prepare 실패는 새 메시지를 같은 invocation에 끼워 넣는 근거가 아니다. 접수 기준과 현재 유효 요구사항을 함께 전달하며 일반 모델 해석은 도구 권한을 만들지 않는다.

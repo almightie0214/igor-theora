@@ -102,7 +102,8 @@ func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (
 		return config, AgentBinding{}, false, errors.New("candidate integration target is not configured")
 	}
 	node := work.Material.WorkUnit
-	if node.ID == config.InputNode && node.ExecutorKey == config.InputExecutor {
+	if (node.ID == config.InputNode || node.SourceWork == config.InputNode) && node.ExecutorKey == config.InputExecutor {
+		config.InputNode = node.ID
 		config.Stages[flow.DevelopmentImplement] = projectStageBinding(project, p, flow.DevelopmentImplement)
 		planned, err := planSessionTask(work.Request.Project, config)
 		return planned, AgentBinding{}, true, err

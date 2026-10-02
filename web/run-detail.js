@@ -44,7 +44,7 @@ export function mountRunDetail(container, goal, task, api, openSettings, visible
     requirementsView.render(); inputView.render(); if (receiptsChanged && tab === 1) progressView?.update();
   }
   updateInputs();
-  find('[data-run-retry]').addEventListener('click', () => model.error ? requestRefresh() : model.overview.load(model.scopeFingerprint, true));
+  find('[data-run-retry]').addEventListener('click', requestRefresh);
   const tabButtons = tabs.map((name, index) => {
     const button = el('button', name); button.type = 'button'; button.setAttribute('role', 'tab');
     button.id = `run-tab-${index}`; button.setAttribute('aria-controls', panelIDs[index]); button.hidden = index === 2;
@@ -66,10 +66,9 @@ export function mountRunDetail(container, goal, task, api, openSettings, visible
     const status = find('[data-run-status]');
     status.textContent = model.error ? `실행 상태 조회 실패 · ${model.error}`
       : model.loading || model.overview.loading ? '실행 기록을 불러오는 중입니다.'
-        : model.overview.error ? `로그 조회 실패 · ${model.overview.error}`
-          : model.overview.warning || '';
+        : model.overview.warning || '';
     status.hidden = !status.textContent;
-    find('[data-run-retry]').hidden = !model.error && !model.overview.retryable;
+    find('[data-run-retry]').hidden = !model.error;
     find('[data-panel]').hidden = model.invalidEvidence === true;
     if (model.invalidEvidence) problems = [];
     else if (model.evidenceAvailable) problems = currentTaskProblems(model);

@@ -29,9 +29,11 @@ export class RunOverview {
   get activities() { return this.reduceActivities(); }
   dispose() { this.generation++; this.abort?.abort(); clearTimeout(this.retry); if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.frame); this.frame = 0; this.connection = 'closed'; }
   announce(message, key = `${this.generation}:${message}`) {
-    if (!message || key !== null && this.announced.has(key)) return;
+    if (!message) return;
+    this.notice = message;
+    if (key !== null && this.announced.has(key)) return;
     if (key !== null) this.announced.add(key);
-    this.notice = message; this.announcement++;
+    this.announcement++;
   }
   changed(frame = false) {
     if (!frame || typeof requestAnimationFrame !== 'function') { this.owner.changed(); return; }

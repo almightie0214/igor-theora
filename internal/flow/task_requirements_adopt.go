@@ -32,6 +32,9 @@ func adoptTaskRequirements(ctx context.Context, tx *sql.Tx, approved TaskRequire
 	if err != nil {
 		return out, err
 	}
+	if err = settleRequirementsReservations(ctx, tx, p, lineageTask(b, p.Task).Workflow); err != nil {
+		return out, err
+	}
 	identity := fmt.Sprintf("requirements-%x", commandDigest("task_requirements_adoption", approved))
 	next, ids := requirementsSuccessors(b, p.Task, original, identity, p.Proposed)
 	if err = ValidateBundle(p.Project, next); err != nil {
