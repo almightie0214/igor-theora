@@ -301,6 +301,10 @@ Task별 worktree는 서로 다른 물리 write scope다. 같은 repository 파�
 
 Flow runner는 ready 순서의 후보를 계속 조회해 현재 비충돌 작업을 claim하고 transaction 밖에서 실행한다. 조회 page와 전달 buffer는 메모리 경계일 뿐 작업 수 quota가 아니며, 막힌 첫 후보 뒤의 독립 작업도 검사한다. 각 fresh claim의 lease를 실행 직전 재검증하고 executor가 유지한다. 갱신 실패는 취소된 exact Run에 전달하며 sibling을 취소하거나 만료된 권한을 되살리지 않는다. 반환된 실행은 모두 종료 관측까지 drain하고, executor 반환 자체로 외부 effect 종료를 추정하지 않는다.
 
+동일 Start command 재전송은 원 receipt를 반환한다. 현재 epoch의 같은 활성 scope에서만
+아직 exact path의 recovery receipt가 없는 의무를 이어가고 runner를 깨운다. 이미 완료한 recovery는
+현재 Run으로 다시 계획하지 않으며, Stop·scope 교체·종료 뒤 replay는 실행권을 복원하지 않는다.
+
 Bridge는 Start intent와 owner port를 조립하고 Flow runner를 깨운다. Flow가 Crew 명부에서 Agent를 선택해 claim과 함께 기록하고 Studio에 exact 배정을 전달한다. Run별 Lane·context·workspace·result는 분리하며 Start HTTP 종료로 실행을 취소하지 않는다. `Stop`은 durable hold와 exact dispatch 취소를 연결하고 Flow가 종료 관측과 남은 effect/result 정산을 drain한다.
 
 B6는 준비된 Task의 통합 순서를 durable하게 선택하고 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 구현 실행 수와 target별 통합 예약을 하나의 전역 active Task 상태로 합치지 않는다. Conflict로 parked된 Task는 독립 Task를 실패시키지 않는다. C5는 이 bootstrap 동작 위에서 고급 fairness·throughput 정책을 확장한다.

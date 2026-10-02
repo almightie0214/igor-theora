@@ -109,9 +109,36 @@ func completionRecoveryAnalysisBlocked(ctx context.Context, tx *sql.Tx, project 
 		if path.Kind != CompletionRecovery || path.Ref != (ScopeTaskRef{Goal: source.Goal, Task: candidate.Task}) || !slices.ContainsFunc(path.Sources, func(s ExecutionStartSource) bool { return s.Run == source.Run }) {
 			continue
 		}
-		var recovered bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE project=? AND json_extract(evidence,'$.Kind') IN ('task_completion_continue','task_completion_restart') AND json_extract(evidence,'$.Reference')=?)`, project, path.Reference).Scan(&recovered)
+		recovered, err := taskCompletionPathRecovered(ctx, tx, project, path.Reference)
 		return !recovered, err
 	}
 	return false, nil
+}
+
+// The immutable Start path is fulfilled by its exact Flow recovery receipt,
+// independently of later attempts, current Task state, or owner availability.
+func taskCompletionPathRecovered(ctx context.Context, tx *sql.Tx, project ProjectKey, reference string) (recovered bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE project=? AND json_extract(evidence,'$.Kind') IN ('task_completion_continue','task_completion_restart') AND json_extract(evidence,'$.Reference')=?)`, project, reference).Scan(&recovered)
+	return
+}
+
+func pendingExecutionStartRecoveryPaths(ctx context.Context, tx *sql.Tx, scope ExecutionScopeReceipt) ([]TaskCompletionPath, error) {
+	paths, err := executionStartRecoveryPaths(ctx, tx, scope)
+	if err != nil {
+		return nil, err
+	}
+	var pending []TaskCompletionPath
+	for _, path := range paths {
+		if path.Kind != CompletionRecovery {
+			continue
+		}
+		recovered, err := taskCompletionPathRecovered(ctx, tx, scope.Project, path.Reference)
+		if err != nil {
+			return nil, err
+		}
+		if !recovered {
+			pending = append(pending, path)
+		}
+	}
+	return pending, nil
 }

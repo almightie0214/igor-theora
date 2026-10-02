@@ -161,8 +161,9 @@ func (r Root) ExecutionStartAborted(ctx context.Context, project ProjectKey, com
 }
 
 type ExecutionStartReplayState struct {
-	Aborted bool
-	Scope   ExecutionScopeReceipt
+	Aborted              bool
+	Scope                ExecutionScopeReceipt
+	PendingRecoveryPaths []TaskCompletionPath
 }
 
 func (r Root) QueryExecutionStartReplayState(ctx context.Context, project ProjectKey, commandID string) (out ExecutionStartReplayState, err error) {
@@ -184,11 +185,16 @@ func (r Root) QueryExecutionStartReplayState(ctx context.Context, project Projec
 		return out, err
 	}
 	defer tx.Rollback()
-	out.Scope, err = loadExecutionScope(ctx, tx, project)
+	var current bool
+	out.Scope, current, err = currentExecutionScope(ctx, tx, project)
+	out.Scope.Active = current
 	if err != nil {
 		return out, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='execution_start_aborted')`, project, commandID).Scan(&out.Aborted)
+	if err == nil && !out.Aborted && current && out.Scope.CommandID == commandID {
+		out.PendingRecoveryPaths, err = pendingExecutionStartRecoveryPaths(ctx, tx, out.Scope)
+	}
 	return out, err
 }
 
