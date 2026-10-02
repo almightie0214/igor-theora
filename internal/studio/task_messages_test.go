@@ -158,7 +158,7 @@ func TestTaskInputPrepareFailureRetainsExactBoundary(t *testing.T) {
 	if _, err := e.dispatchInvocationInbox(t.Context(), c, &request, dispatch, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(request.Content) != 1 || !strings.Contains(request.Content[0].Text, "Current requirements") || strings.Contains(request.Content[0].Text, "Later requirements") || !strings.Contains(request.Content[0].Text, "BEFORE acting") {
+	if len(request.Content) != 1 || !strings.Contains(request.Content[0].Text, "Current requirements") || strings.Contains(request.Content[0].Text, "Later requirements") || !strings.Contains(request.Content[0].Text, "Ask BEFORE the affected action") {
 		t.Fatal(request.Content)
 	}
 	late, err := s.TaskMessage(t.Context(), input.Project, input.Goal, input.Task, input.Command)
