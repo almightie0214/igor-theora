@@ -21,6 +21,7 @@ var (
 )
 
 type localRunLogSnapshotCursor struct {
+	Inputs           string
 	Through          string
 	CandidateThrough string
 	Phase            string
@@ -40,6 +41,7 @@ type localLogsQuery struct {
 }
 
 type localLogsResult struct {
+	TaskInputs     []publicTaskInput
 	Scope          string
 	CoveredThrough string
 	ReadyThrough   string
@@ -85,7 +87,7 @@ type localRunLogReplayPage struct {
 func publicRunLogBatch(batch studio.RunLogBatch) localRunLogBatch {
 	return localRunLogBatch{
 		Sequence: formatRunLogPosition(batch.Sequence), RecordedAt: batch.RecordedAt, Run: batch.Run, Dispatch: batch.Dispatch,
-		Target: batch.Target, TargetID: batch.TargetID, Constituents: batch.Constituents, Observations: batch.Observations,
+		Target: batch.Target, TargetID: batch.TargetID, Constituents: batch.Constituents, Observations: studio.PublicRunLogObservations(batch.Observations),
 	}
 }
 
@@ -164,6 +166,9 @@ func readRunLogSnapshotPageAt(ctx context.Context, rt *bridgeRuntime, q localLog
 	if q.Scope != "" && q.Scope != runLogScope(receipt) {
 		return localLogsResult{}, errRunLogScopeChanged
 	}
+	if position.Phase == "inputs" {
+		return readTaskInputSnapshot(ctx, rt, q, cut, receipt)
+	}
 	candidates, issues := reconcileRunLogCandidates(receipt, cut.Candidates())
 	if err = cut.SelectCandidates(candidates); err != nil {
 		return localLogsResult{}, err
@@ -178,6 +183,16 @@ func readRunLogSnapshotPageAt(ctx context.Context, rt *bridgeRuntime, q localLog
 	}
 	if page.More {
 		cursor := formatSnapshotCursor(cut, page.Next)
+		out.Snapshot = &cursor
+		return out, nil
+	}
+	inputs, _, _, err := taskInputLogPage(ctx, rt, q, 0, cut.HighWater())
+	if err != nil {
+		return localLogsResult{}, err
+	}
+	if len(inputs) > 0 {
+		cursor := formatSnapshotCursor(cut, studio.RunLogSnapshotPosition{Phase: "inputs"})
+		cursor.Inputs = "0"
 		out.Snapshot = &cursor
 		return out, nil
 	}
@@ -224,16 +239,14 @@ func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, re
 	}
 	candidates, issues := reconcileRunLogCandidates(verified, tail.Candidates())
 	out.Issues = appendRunLogIssues(out.Issues, issues...)
-	baseRuns := candidateIDs(base)
-	sources := make([]studio.RunLogReplaySource, 0, len(candidates))
-	for _, candidate := range candidates {
-		start := after
-		if base != nil && !baseRuns[candidate.Manifest.ID] {
-			start = 0
-			out.Pages = append(out.Pages, localRunLogPage{Manifest: candidate.Manifest, Executor: candidate.Executor, Batches: []localRunLogBatch{}, Next: formatRunLogPosition(high), CoveredThrough: formatRunLogPosition(high)})
-		}
-		sources = append(sources, studio.RunLogReplaySource{Candidate: candidate, After: start})
+	inputs, inputThrough, inputMore, err := taskInputLogPage(ctx, rt, q, after, high)
+	if err != nil {
+		return localLogsResult{}, err
 	}
+	if inputMore {
+		high = inputThrough
+	}
+	sources := runLogReplaySources(candidates, base, out, after, high)
 	if len(sources) != 0 {
 		var replay studio.RunLogReplayPage
 		replay, err = rt.agents.store.ReplayRunLogs(ctx, sources, high, runLogsResponseBytes)
@@ -244,12 +257,27 @@ func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, re
 	} else {
 		out.Replay.Through = formatRunLogPosition(high)
 	}
+	mergeTaskInputReplay(out, inputs, inputMore)
 	finalReceipt, err := rt.root.flow.QueryTaskLineage(ctx, q.Project, q.Goal, q.Task)
 	if err != nil || !sameTaskLineage(verified, finalReceipt) {
 		return localLogsResult{}, errors.Join(err, errRunLogScopeChanged)
 	}
 	out.ReadyThrough = out.Replay.Through
 	return *out, nil
+}
+
+func runLogReplaySources(candidates, base []studio.RunLogCandidate, out *localLogsResult, after, high int64) []studio.RunLogReplaySource {
+	baseRuns := candidateIDs(base)
+	sources := make([]studio.RunLogReplaySource, 0, len(candidates))
+	for _, candidate := range candidates {
+		start := after
+		if base != nil && !baseRuns[candidate.Manifest.ID] {
+			start = 0
+			out.Pages = append(out.Pages, localRunLogPage{Manifest: candidate.Manifest, Executor: candidate.Executor, Batches: []localRunLogBatch{}, Next: formatRunLogPosition(high), CoveredThrough: formatRunLogPosition(high)})
+		}
+		sources = append(sources, studio.RunLogReplaySource{Candidate: candidate, After: start})
+	}
+	return sources
 }
 
 func candidateIDs(candidates []studio.RunLogCandidate) map[studio.AgentRunID]bool {

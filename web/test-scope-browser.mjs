@@ -28,10 +28,10 @@ export async function testScopeBrowser(evaluate, command, scratch) {
     const bundle = { Project: 'project', ID: 'goal', Key: 'goal', Objective: 'Goal', Graph: graph, Edges: [{ From: 'A', To: 'B', Kind: 'dependency' }],
       Tasks: ['A', 'B', 'C'].map(ID => ({ ID, Key: ID, Objective: ID, Workflow: { WorkflowRun: ID + '-workflow', Units: [{ ID: ID + '-node' }], Required: [ID + '-node'] } })) };
     const target = (Kind, Goal='', Task='') => ({ Kind, Project:'project', Goal, Task });
-    const item = (Target, Action) => ({ Target, Action, Through:Target.Kind === 'task' && Action !== 'stop', Reason: Action === 'start' ? 'scope_required' : Action === 'stop' ? 'running' : 'preparing', Disposition:'accepted', Blockers:[],
+    const item = (Target, Action) => ({ Target, Action, HoldGeneration:generations[Target.Kind] || 0, Graphs:[{Goal:'goal',Graph:graph}], Through:Target.Kind === 'task' && Action !== 'stop', Reason: Action === 'start' ? 'scope_required' : Action === 'stop' ? 'running' : 'preparing', Disposition:'accepted', Blockers:[],
       Shape:scopeShapes[Target.Task],Intent:{ State:Action === 'start' ? generations[Target.Kind] ? 'stopped' : 'not_started' : 'started', Generation:generations[Target.Kind] || 0 }, Local:{State:Action === 'stop' ? 'running' : 'idle'}, Recovery:{State:'ready'}, Effects:{State:'unconfirmed'}, Usage:{State:'unconfirmed'} });
     window.fetch = async (route, options) => {
-      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { window.scopeProjectChange = () => c.enqueue(new TextEncoder().encode('event: changed\\ndata: {}\\n\\n')); c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
+      if (route === '/api/project/changes/stream') { let cancelled = false; return new Response(new ReadableStream({ cancel() { cancelled = true; }, start(c) { window.scopeProjectChange = () => c.enqueue(new TextEncoder().encode('event: changed\\ndata: {}\\n\\n')); c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => { if (!cancelled) c.close(); }, { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } }); }
       const body = JSON.parse(options.body); scopeCalls.push([route, structuredClone(body)]);
       let value;
       if (route === '/api/development/query') value = { Project:'project' };

@@ -123,6 +123,8 @@ type localWorkflowBudgetQuery struct {
 }
 
 type ExecutionTargetControl struct {
+	HoldGeneration  uint64
+	Graphs          []flow.ScopeGraphRevision
 	BudgetReference string                             `json:",omitempty"`
 	Current         *flow.ExecutionTargetRun           `json:",omitempty"`
 	Budget          *studio.ExecutionBudgetObservation `json:",omitempty"`
@@ -206,7 +208,7 @@ func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionContro
 }
 
 func projectExecutionTargetControl(query flow.ExecutionTargetQuery, effects, usage ExecutionControlObservation) ExecutionTargetControl {
-	item := ExecutionTargetControl{Target: query.Target, Action: query.Action, Reason: query.Reason, Through: query.Through}
+	item := ExecutionTargetControl{Target: query.Target, Action: query.Action, Reason: query.Reason, Through: query.Through, HoldGeneration: query.Hold.Generation, Graphs: query.Graphs}
 	switch query.Action {
 	case "stop":
 		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}

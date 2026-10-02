@@ -34,8 +34,10 @@ identity, sequence, stable target (`dispatch`, `item`, `call`, `record`), kind a
 the kind-specific `text`, `name` or `status` field. Raw wire, request/history
 instructions, credentials, private continuation, reasoning, token-assessment body,
 Tool arguments/output/error, diagnostics and unrecognized structured fields are
-never copied. Role-output text is byte-bounded and withheld until a validated native
-Tool call makes the turn public; a no-call role turn journals no raw text.
+never copied. Only an assistant message explicitly marked `phase: commentary` is public.
+The provider [message phase](https://developers.openai.com/api/reference/resources/beta/subresources/responses/methods/compact) distinguishes commentary from final_answer; phase is preserved in canonical history and replay. Unclassified text, final_answer and reasoning remain private regardless of later tools. Completed commentary publishes once even without a tool. Full-item validation and server credential removal precede publication, so partial deltas cannot expose split credentials. Snapshot fallback uses the same explicit phase and never invents historical purpose. Public commentary carries `text_source: assistant_commentary`; the server suppresses text from historical unclassified observation rows at the shared public projection boundary, without rewriting the stored row, digest or replay identity.
+
+Interactive tool details use `QueryRunToolPublic` and `/api/run/tool/query`, with exact Project/Goal/Task/WorkExecution/AgentRun/dispatch/call checks. The DTO contains identities, tool/status and bounded server-projected display fields. Arbitrary argv, permission request bodies, private context and raw diagnostic objects are excluded. Tool output is display-only, with protected/credential-bearing lines removed before truncation. The browser never falls back to raw `/api/run/log/query` diagnostics.
 
 The first public observation and every item/terminal/error boundary flush
 immediately. Consecutive text deltas use the current benchmarkable batching defaults

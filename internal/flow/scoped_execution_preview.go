@@ -36,18 +36,28 @@ func buildExecutionStartPreview(ctx context.Context, tx *sql.Tx, request Executi
 	}
 	preview.Blockers = executionStartBlockers(len(holds) != 0, snapshot.Control.Paused, membership.waiting)
 	preview.Disposition = executionStartDisposition(request.Target, len(index), membership, preview.Blockers)
-	if _, current, err := currentExecutionScope(ctx, tx, request.Target.Project); err != nil {
+	_, current, err := currentExecutionScope(ctx, tx, request.Target.Project)
+	if err != nil {
 		return ExecutionStartPreview{}, err
-	} else if !current && preview.Disposition == StartAlreadyRunning {
-		preview.Disposition = StartAccepted
-	} else if current && !startHasInterruptedWork(index, membership.members) && preview.Disposition != StartEmpty && preview.Disposition != StartCompleted {
-		preview.Disposition = StartAlreadyRunning
 	}
-	if preview.Disposition == StartAlreadyRunning && startHasInterruptedWork(index, membership.members) {
-		preview.Disposition = StartAccepted
-	}
+	preview.Disposition = executionStartCurrentDisposition(preview.Disposition, current, hold.Active, startHasInterruptedWork(index, membership.members))
 	preview.Digest = commandDigest("execution_start_preview", preview)
 	return preview, nil
+}
+
+// A held or interrupted target requires a real Start command, even while a
+// sibling keeps the project scope active. Terminal observations stay read-only.
+func executionStartCurrentDisposition(disposition string, current, held, interrupted bool) string {
+	if disposition == StartEmpty || disposition == StartCompleted {
+		return disposition
+	}
+	if !current || held || interrupted {
+		if disposition == StartAlreadyRunning {
+			return StartAccepted
+		}
+		return disposition
+	}
+	return StartAlreadyRunning
 }
 
 func executionStartSnapshot(ctx context.Context, tx *sql.Tx, request ExecutionStartPreviewRequest, rt *runtimeState) (scopePreviewSnapshot, map[ScopeTaskRef]scopeTask, map[GoalID]bool, error) {

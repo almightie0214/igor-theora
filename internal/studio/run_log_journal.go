@@ -170,6 +170,9 @@ func validRunLogTarget(target string) bool {
 }
 
 func validRunLogObservation(observation RunLogPublicObservation) bool {
+	if observation.TextSource != "" && (observation.TextSource != "assistant_commentary" || observation.Kind != "text_append") {
+		return false
+	}
 	if !validKey(observation.Constituent) || !validKey(observation.Invocation) || !validRunLogTarget(observation.Target) || !validKey(observation.TargetID) || !validKey(observation.Kind) || !utf8.ValidString(observation.Text) {
 		return false
 	}

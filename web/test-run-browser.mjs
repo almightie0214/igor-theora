@@ -68,7 +68,7 @@ export async function testRunBrowser(evaluate, command) {
 	const investigationDesktop = await command('Page.captureScreenshot', { captureBeyondViewport: true });
 	await writeFile(path.join(process.env.TASK_TMP, 'investigation-desktop.png'), Buffer.from(investigationDesktop.data, 'base64'));
 	await evaluate('document.querySelector("#run-tab-0").click()');
-  assert.deepEqual(await evaluate('[...document.querySelectorAll(".run-detail [role=tab]")].map(e => e.textContent)'), ['개요', '진척', '문제 2']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".run-detail [role=tab]")].map(e => e.textContent)'), ['요구사항', '진척', '문제 2']);
   assert.equal(await evaluate('document.querySelector("[data-work-log]").hidden'), true);
   assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /설계 목적:.*실행 이력/s);
   assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
@@ -109,7 +109,7 @@ export async function testRunBrowser(evaluate, command) {
   await evaluate('window.dispatchEvent(new Event("theora-owner-change"))');
   await wait(`detailCalls.filter(([route])=>route==="/api/flow/tasks/query").length > ${refreshReads}`);
   assert.equal(await evaluate('["/api/execution/query", "/api/run/logs/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
-  assert.equal(await evaluate('detailCalls.some(([r]) => r === "/api/run/checkpoints/query" || r.includes("/messages/"))'), false);
+  assert.equal(await evaluate('detailCalls.some(([r]) => r === "/api/run/checkpoints/query" || r.startsWith("/api/run/messages/"))'), false);
   const shot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
   await writeFile(path.join(process.env.TASK_TMP, 'task-detail-design.png'), Buffer.from(shot.data, 'base64'));
   const staleReads = await evaluate('detailCalls.filter(([route])=>route==="/api/flow/tasks/query").length');

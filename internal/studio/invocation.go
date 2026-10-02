@@ -82,6 +82,7 @@ type InvocationProjectionSource struct {
 
 // Content order is semantic. Private continuation is never a public content kind.
 type InvocationContent struct {
+	Phase  string                `json:"phase,omitempty"`
 	ID     string                `json:"id"`
 	Kind   string                `json:"kind"`
 	Role   string                `json:"role"`

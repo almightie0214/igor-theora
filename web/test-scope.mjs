@@ -34,9 +34,9 @@ let renders = 0;
 const model = new ScopeController('p', api, () => renders++, () => 'command-1');
 await model.refresh();
 await model.start({ kind: 'project' });
-assert.deepEqual(calls.slice(1, 3).map(([route]) => route), ['/api/execution/control/preview', '/api/execution/control/start']);
-assert.equal(calls[2][1].CommandID, 'command-1');
-assert.deepEqual(calls[2][1].PreviewDigest, Array(32).fill(1));
+assert.deepEqual(calls.slice(1, 4).map(([route]) => route), ['/api/execution/control/preview', '/api/execution/control/query', '/api/execution/control/start']);
+assert.equal(calls[3][1].CommandID, 'command-1');
+assert.deepEqual(calls[3][1].PreviewDigest, Array(32).fill(1));
 await model.start({ kind: 'task', goal: 'g', task: 'A' }, 'through_task');
 assert.equal(calls.filter(([route]) => route.endsWith('/start')).at(-1)[1].Mode, 'through_task');
 

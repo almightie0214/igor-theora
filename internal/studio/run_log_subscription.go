@@ -36,7 +36,7 @@ func (s *Store) SubscribeProjectRunLog(ctx context.Context, project string, queu
 	}
 	var high int64
 	err := s.transactionLocked(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, project).Scan(&high)
+		return tx.QueryRowContext(ctx, projectRunLogHighSQL, project).Scan(&high)
 	}, false)
 	if err != nil {
 		s.writer.Unlock()

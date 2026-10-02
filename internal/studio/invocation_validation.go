@@ -38,8 +38,19 @@ func validateInvocationRequest(r InvocationRequest) error {
 	return nil
 }
 
-func validateInvocationContent(c InvocationContent) error {
+// Phase classifies assistant text only; it never changes Tool authority.
+func validInvocationContentHeader(c InvocationContent) bool {
 	if c.ID == "" || !slices.Contains([]string{"user", "assistant", "tool"}, c.Role) {
+		return false
+	}
+	if c.Phase == "" {
+		return true
+	}
+	return c.Kind == "text" && c.Role == "assistant" && (c.Phase == "commentary" || c.Phase == "final_answer")
+}
+
+func validateInvocationContent(c InvocationContent) error {
+	if !validInvocationContentHeader(c) {
 		return ErrConflict
 	}
 	switch c.Kind {

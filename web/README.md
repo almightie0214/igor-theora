@@ -135,11 +135,25 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 `test-run-detail.mjs`는 Task execution Graph ID filtering, 이전/현재 revision의 모든 round/retry, one-shot snapshot, stage revision 갱신 시 reader 보존, candidate 원인 표시, stable-target late update, worker activity grouping과 20회의 metadata tick에서 body polling 부재를 확인한다. Tick 수와 환산 시간은 관찰 workload이며 동작 판정은 반복 body request가 0인지에 둔다. `test-run-log-stream.mjs`는 byte split, complete JSON, cursor/control allowlist, bounded semantics와 private-field 거부를 확인한다. `test-run-browser.mjs`는 `개요`/`진척`, wake/attempt control 부재, 인증된 조회와 Task 복구를 확인한다. `test-run-reader-browser.mjs`는 exact worker rail, stable bundle DOM, late failure fence, anchor, expansion/focus, follow/unread, reducer→DOM latency baseline과 320px을 검증한다. Latency 수치는 merge threshold가 아니다. `test-log-presentation-browser.mjs`와 `test-log-layout-browser.mjs`는 safe Markdown, public Tool bundle/state, non-color error cue, sticky context와 narrow layout을 검증한다. 브라우저 transport fixture는 실제 backend나 live provider proof를 대신하지 않는다.
 
+## Task 입력과 요구사항
+
+Task 상세의 로그 아래 입력창은 `{Project, Goal, Task}`에 귀속한다. Run 선택은 초안이나 접수 identity를 바꾸지 않는다. `/api/task/messages/submit`은 Studio의 기존 메시지 저장 owner에 원문, command, 접수 당시 요구사항 revision과 대상 참조를 보존한다. Run이 없어도 저장하며, 호출 고정 이후에는 원래 포함 receipt를 재대기로 되돌리지 않는다. Task timeline에는 같은 evidence sequence 공간의 참조만 추가한다. 메시지 접수 sequence와 timeline sequence는 서로 비교하지 않는다.
+
+Bridge는 현재 Flow 실행 후보와 Studio의 정확한 WorkExecution/AgentRun/Lane mapping을 대조한다. 적격 후보가 하나일 때만 다음 호출 경계에서 포함하고, 여러 후보가 있으면 사용자가 작업 이름으로 대상을 선택한다. 선택은 별도 command receipt이며 원래 대상 출처를 덮어쓰지 않는다. 빈 inbox도 고정한다. 재생이나 prepare 실패는 새 메시지를 같은 invocation에 끼워 넣는 근거가 아니다. 접수 기준과 현재 유효 요구사항을 함께 전달하며 일반 모델 해석은 도구 권한을 만들지 않는다.
+
+`보내고 계속`은 저장과 기존 Start의 순차 동작이다. 저장 후 Start 실패는 저장을 취소하지 않는다. 입력 ID와 Start command를 재사용해 확인하고, 버튼에 표시했던 owner/hold/scope/graph와 새 preview가 다르면 재개하지 않는다. Stop은 기존 제어로 남는다.
+
+요구사항 탭은 등록 원문, 현재 유효 요구사항과 각 승인 변경을 구별한다. URL 등록만으로 내용을 읽었다고 표시하지 않는다. `/api/task/requirements/preview`, `/approve`, `/apply`는 Flow admission owner의 별도 승인·채택 영수증을 사용한다. 적용은 기존 Flow admission과 Studio writer/효과 정산 경계를 잠근 뒤 새 graph/work identity를 원자적으로 등록한다. 이전 packet/result는 이력으로 남으며, 같은 기준의 다른 승인은 새 기준에서 다시 확인한다. 채택은 해당 Task에 기존 hold를 남기므로 활성 프로젝트 범위가 있어도 별도 명시적 Start가 필요하다. 채택 후 Start 실패는 채택을 취소하지 않는다. 기존 authority와 누적 비용은 유지한다.
+
+공개 로그는 명시적 공개 commentary와 허용된 도구 projection만 반환한다. reasoning과 구조화된 제출 원문은 발언으로 승격하지 않는다. 도구 상세는 `/api/run/tool/query`에서 Task/Run/dispatch/call을 검증하며 raw 진단 조회를 fallback으로 사용하지 않는다. Snapshot, replay와 SSE도 같은 공개 projection을 사용한다.
+
+Studio schema가 다른 운영 DB는 자동 migration 없이 거부한다. 기존 DB의 배포 전환은 별도 운영 절차가 필요하며 이 기능의 격리 fixture 검증이 운영 DB 전환이나 실제 Task 재실행을 대신하지 않는다.
+
 ## 기존 Lane 메시지
 
-[`lane-messages.js`](lane-messages.js)의 Agent Lane 입력은 `/api/run/messages/submit`에 `{Project, Goal, Run, Agent, Command, Kind, Body}`를 보낸다. `Run`은 NodeRun, `Agent`는 AgentRun이며 Bridge가 기존 owner projection으로 Lane을 해석한다. 기존 session·Origin·Project 검증을 우회하지 않는다. [`studio.Store.SubmitLaneMessage`](../internal/studio/lane_messages.go)는 private journal entry와 Run-scoped receipt를 원자적으로 저장한다. 동일 command/payload는 같은 identity를 반환하고 변경 payload는 거부한다.
+[`lane-messages.js`](lane-messages.js)의 Agent Lane 입력은 `/api/run/messages/submit`에 `{Project, Goal, Run, Agent, Command, Kind, Body}`를 보낸다. `Run`은 NodeRun, `Agent`는 AgentRun이며 Bridge가 기존 owner projection으로 Lane을 해석한다. 기존 session·Origin·Project 검증을 우회하지 않는다. [`studio.Store.SubmitLaneMessage`](../internal/studio/lane_messages.go)는 기존 Studio 메시지 table에 원문과 Run-scoped receipt를 원자적으로 저장한다. 동일 command/payload는 같은 identity를 반환하고 변경 payload는 거부한다.
 
-- `waiting`: journal 접수 완료, 전달 대기. `invocation_received`: 특정 **로컬 invocation inbox**에 고정됨. 원격 수신·실행 성공을 뜻하지 않으며 원격 evidence는 해당 invocation 로그에서 별도로 확인한다. `rejected`: 종료 Run 또는 새 admission이 필요한 변경 요청으로 전달하지 않음.
+- `waiting`: 원문 접수 완료, 전달 대기. `invocation_received`: 특정 **로컬 invocation inbox**에 고정됨. 원격 수신·실행 성공을 뜻하지 않으며 원격 evidence는 해당 invocation 로그에서 별도로 확인한다. `rejected`: 종료 Run 또는 새 admission이 필요한 변경 요청으로 전달하지 않음.
 - `Kind: note`만 참고 자료로 다음 native/Codex invocation에 포함한다. 목표/input/authority 변경 종류는 `flow_new_admission_required` receipt로 거부하고 명시적인 Flow 새 admission으로 안내한다. 자동 admission, Room request, mid-turn steering, 봉인된 verdict 변경은 제공하지 않는다. 본문은 권한이 아니며 protected instructions·Tools·manifest를 수정하지 않는다.
 - 순차 loop는 호출 전 최대 16개 메모(각 16 KiB 이하)의 inbox를 고정한다. 빈 inbox도 durable boundary를 저장하므로 같은 invocation replay에 새 메시지가 삽입되지 않는다. AgentRun retry는 이전 Run의 inbox를 상속하지 않는다. 정상 terminal 저장과 대기 메시지의 `run_closed` 거부는 같은 transaction이다. 중단/unknown effect는 대기로 남을 수 있지만 메시지가 실행 fence를 해제하지 않는다.
 - `/api/run/messages/query`는 `{Project, Goal, Run, Agent, After, Limit}`으로 receipt를 조회한다. 새로고침은 첫 page부터 상태를 다시 대조하고 `Next`/`More`로 다음 page를 읽는다. Receipt sequence는 접수 identity이지 delivery 변경 cursor가 아니다.

@@ -350,7 +350,7 @@ func TestRunLogBatcherFlushesDeltaDeadline(t *testing.T) {
 }
 
 func publicBatch(invocation, target, constituent, text string) []RunLogPublicObservation {
-	return []RunLogPublicObservation{{Constituent: constituent, Invocation: invocation, Sequence: 1, Target: "item", TargetID: target, Kind: "text_append", Text: text}}
+	return []RunLogPublicObservation{{Constituent: constituent, Invocation: invocation, Sequence: 1, Target: "item", TargetID: target, Kind: "text_append", Text: text, TextSource: "assistant_commentary"}}
 }
 
 func sqliteTestURL(path string) string {

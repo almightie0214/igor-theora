@@ -59,3 +59,8 @@
   .task-row[data-selected-task="true"] .task-row-main { outline: 2px solid Highlight; outline-offset: -2px; }
   .goal-running::before { background: Highlight; }
 }
+
+.task-input-composer { position: sticky; bottom: 0; background: var(--surface, Canvas); padding: 12px; border-top: 1px solid var(--border, #777); }
+.task-input-composer textarea, [data-specification] textarea { display: block; width: 100%; box-sizing: border-box; }
+.task-input-composer form { display: flex; flex-wrap: wrap; gap: 8px; }
+.task-input-composer label { width: 100%; }

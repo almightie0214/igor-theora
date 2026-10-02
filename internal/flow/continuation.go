@@ -105,7 +105,7 @@ func inheritClaimContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionReque
 
 func loadTaskCompletionRestartLineage(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='task_completion_restart' ORDER BY sequence DESC LIMIT 1`, q.Project, q.WorkUnit).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind') IN ('task_completion_restart','task_requirements_recovery') ORDER BY sequence DESC LIMIT 1`, q.Project, q.WorkUnit).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

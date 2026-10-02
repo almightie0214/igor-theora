@@ -94,3 +94,28 @@ func TestLocalAPIRunDetailShowsWorkStop(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLocalAPIPublicToolDetailTaskAndAuthFence(t *testing.T) {
+	api, token, rt := localAPIFixture(t)
+	harnessPublish(t, rt.root.flow)
+	run := harnessClaim(t, rt.root.flow, "public-tool-claim")
+	manifest := admitDetailFixture(t, rt, run)
+	q := localRunQuery{Project: "project", Goal: "goal", Task: flow.TaskID(run.Task), Run: run.RunID, Agent: manifest.ID, Dispatch: "missing", Call: "PRIVATE_CALL", Limit: 10}
+	// Missing details are a fixed public not_found response, never diagnostics.
+	response := localRequest(t, api, token, "/api/run/tool/query", q)
+	if response.Code != 404 || strings.Contains(response.Body.String(), "PRIVATE_CALL") {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	q.Task = "foreign"
+	response = localRequest(t, api, token, "/api/run/tool/query", q)
+	if response.Code != 404 {
+		t.Fatal("foreign Task accepted", response.Code)
+	}
+	q.Project = "foreign"
+	if response = localRequest(t, api, token, "/api/run/tool/query", q); response.Code != 403 {
+		t.Fatal(response.Code)
+	}
+	if response = localRequest(t, api, "wrong", "/api/run/tool/query", q); response.Code != 401 {
+		t.Fatal(response.Code)
+	}
+}

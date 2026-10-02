@@ -113,7 +113,7 @@ func TestCodexHTTPIdleCancelJoin(t *testing.T) {
 }
 
 func TestCodexHTTPPublishesBeforeEOF(t *testing.T) {
-	frames := strings.Split(codecStream(), "\n\n")
+	frames := strings.Split(commentaryCodecStream(), "\n\n")
 	finish := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Join(frames[:8], "\n\n") + "\n\n"))
@@ -130,7 +130,7 @@ func TestCodexHTTPPublishesBeforeEOF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	observed := make(chan []RunLogPublicObservation, 1)
+	observed := make(chan []RunLogPublicObservation, 4)
 	done := make(chan error, 1)
 	go func() {
 		_, _, err := transport.execute(t.Context(), r, wire.Body, "fixture", "workspace", func(batch []RunLogPublicObservation) error {
@@ -147,7 +147,7 @@ func TestCodexHTTPPublishesBeforeEOF(t *testing.T) {
 		t.Fatal("public output waited for EOF")
 	}
 	close(finish)
-	if len(batch) != 3 || batch[0].Text != "the answer" || batch[2].Kind != "call" {
+	if len(batch) != 2 || batch[0].Text != "the answer" || batch[1].Kind != "item_complete" {
 		t.Fatal("wrong pre-EOF projection", batch)
 	}
 	if err := <-done; err != nil {

@@ -10,16 +10,16 @@ import (
 	"time"
 )
 
-func TestCodexPublicProjectionReleasesNarrationAfterValidatedCall(t *testing.T) {
-	frames := strings.Split(strings.ReplaceAll(codecStream(), "the answer", "공개 응답"), "\n\n")
+func TestCodexPublicProjectionCommentaryIndependentOfTool(t *testing.T) {
+	frames := strings.Split(strings.ReplaceAll(commentaryCodecStream(), "the answer", "공개 응답"), "\n\n")
 	var observed []RunLogPublicObservation
 	parser := startPublicParser(t, codecRequest(), func(batch []RunLogPublicObservation) error {
 		observed = append(observed, batch...)
 		return nil
 	})
 	feedPublicBytes(t, parser, strings.Join(frames[:4], "\n\n")+"\n\n")
-	if len(observed) != 0 {
-		t.Fatal("Role text escaped before a validated native call", observed)
+	if len(observed) != 2 {
+		t.Fatal("completed commentary did not publish independently", observed)
 	}
 	if err := parser.Feed([]byte(strings.Join(frames[4:8], "\n\n") + "\n\n")); err != nil {
 		t.Fatal(err)
@@ -322,7 +322,7 @@ func TestCodexTenThousandDeltaRetentionBounds(t *testing.T) {
 	}
 	batchStagingBytes := measureDeltaBatchStaging(t, invocations, deltasPerInvocation, delta)
 	queueBytes := measureDeltaQueueRetention(t, invocations*deltasPerInvocation)
-	if publicDeltas != invocations*deltasPerInvocation || maxRawFrameBytes != 0 || maxProjectionBytes > MaxCodexFrameBytes || batchStagingBytes > runLogDeltaBatchBytes || queueBytes > 64<<10 {
+	if publicDeltas != invocations || maxRawFrameBytes != 0 || maxProjectionBytes > MaxCodexFrameBytes || batchStagingBytes > runLogDeltaBatchBytes || queueBytes > 64<<10 {
 		t.Fatal(publicDeltas, maxRawFrameBytes, maxProjectionBytes, batchStagingBytes, queueBytes)
 	}
 	t.Logf("deltas=%d invocations=%d max_events_per_invocation=%d raw_frame_retained_bytes=%d projection_staging_bytes=%d batch_staging_bytes=%d queue_high_water_bytes=%d", publicDeltas, invocations, deltasPerInvocation+6, maxRawFrameBytes, maxProjectionBytes, batchStagingBytes, queueBytes)
@@ -342,12 +342,12 @@ func codexDeltaBurst(t *testing.T, invocation, count int, delta string, maxRawFr
 		return nil
 	})
 	feedBurstFrame(t, parser, `{"type":"response.created","response":{"id":"r","status":"in_progress"}}`, maxRawFrameBytes, maxProjectionBytes)
-	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":0,"item":{"id":"m","type":"message"}}`, maxRawFrameBytes, maxProjectionBytes)
+	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":0,"item":{"id":"m","type":"message","phase":"commentary"}}`, maxRawFrameBytes, maxProjectionBytes)
 	for range count {
 		feedBurstFrame(t, parser, fmt.Sprintf(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"m","delta":%q}`, delta), maxRawFrameBytes, maxProjectionBytes)
 	}
 	text := strings.Repeat(delta, count)
-	feedBurstFrame(t, parser, fmt.Sprintf(`{"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","status":"completed","content":[{"type":"output_text","text":%q}]}}`, text), maxRawFrameBytes, maxProjectionBytes)
+	feedBurstFrame(t, parser, fmt.Sprintf(`{"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","phase":"commentary","status":"completed","content":[{"type":"output_text","text":%q}]}}`, text), maxRawFrameBytes, maxProjectionBytes)
 	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":1,"item":{"id":"f","type":"function_call","call_id":"c","name":"workspace_read","arguments":""}}`, maxRawFrameBytes, maxProjectionBytes)
 	feedBurstFrame(t, parser, `{"type":"response.output_item.done","output_index":1,"item":{"id":"f","type":"function_call","status":"completed","call_id":"c","name":"workspace_read","arguments":"{\"path\":\"x\"}"}}`, maxRawFrameBytes, maxProjectionBytes)
 	feedBurstFrame(t, parser, `{"type":"response.completed","response":{"id":"r","status":"completed"}}`, maxRawFrameBytes, maxProjectionBytes)
@@ -363,7 +363,7 @@ func feedBurstFrame(t *testing.T, parser *CodexSSEParser, frame string, maxRawFr
 		t.Fatal(err)
 	}
 	*maxRawFrameBytes = max(*maxRawFrameBytes, len(parser.pending))
-	*maxProjectionBytes = max(*maxProjectionBytes, parser.public.stagedBytes)
+	*maxProjectionBytes = max(*maxProjectionBytes, 0)
 }
 
 func measureDeltaBatchStaging(t *testing.T, invocations, count int, delta string) int {
@@ -400,4 +400,144 @@ func measureDeltaQueueRetention(t *testing.T, count int) int {
 		t.Fatal("ten-thousand delta fixture did not exercise queue overflow")
 	}
 	return subscription.MaxRetainedBytes()
+}
+
+// The provider phase is an explicit classification, unlike the presence of a
+// later tool call. Every mirror reports the same phase.
+func commentaryCodecStream() string {
+	return strings.ReplaceAll(codecStream(), `"type":"message"`, `"type":"message","phase":"commentary"`)
+}
+
+func TestCodexUnclassifiedTextStaysPrivateWithTool(t *testing.T) {
+	var observed []RunLogPublicObservation
+	parser := startPublicParser(t, codecRequest(), func(batch []RunLogPublicObservation) error { observed = append(observed, batch...); return nil })
+	feedPublicBytes(t, parser, codecStream())
+	if _, err := parser.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(mustPublicJSON(t, observed), "the answer") {
+		t.Fatal("tool promoted unclassified text")
+	}
+}
+
+func TestCodexNoToolCommentarySanitizesSplitSecrets(t *testing.T) {
+	const raw = `data: {"type":"response.created","response":{"id":"r","status":"in_progress"}}
+
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"m","type":"message","phase":"commentary"}}
+
+data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"m","delta":"현재 상태 확인\nAuthor"}
+
+data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"m","delta":"ization: Bearer PRIVATE_SENTINEL"}
+
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","phase":"commentary","status":"completed","content":[{"type":"output_text","text":"현재 상태 확인\nAuthorization: Bearer PRIVATE_SENTINEL"}]}}
+
+data: {"type":"response.completed","response":{"id":"r","status":"completed"}}
+
+`
+	var observed []RunLogPublicObservation
+	parser := startPublicParser(t, codecRequest(), func(batch []RunLogPublicObservation) error { observed = append(observed, batch...); return nil })
+	feedPublicBytes(t, parser, raw)
+	result, err := parser.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := mustPublicJSON(t, observed)
+	if strings.Count(public, "현재 상태 확인") != 1 || strings.Contains(public, "PRIVATE_SENTINEL") || len(observed) != 3 {
+		t.Fatal(public)
+	}
+	evidence := DispatchEvidence{Dispatch: "d", Invocation: &InvocationDispatchEvidence{Request: codecRequest(), Events: result.Events}}
+	groups := legacyPublicGroups(evidence, true)
+	flat := []RunLogPublicObservation{}
+	for _, group := range groups {
+		flat = append(flat, group...)
+	}
+	snapshot := mustPublicJSON(t, flat)
+	if strings.Count(snapshot, "현재 상태 확인") != 1 || strings.Contains(snapshot, "PRIVATE_SENTINEL") {
+		t.Fatal(snapshot)
+	}
+}
+
+func TestCodexCommentaryPhaseMirrorsAndReplay(t *testing.T) {
+	raw := strings.Replace(commentaryCodecStream(), `"type":"message","phase":"commentary"`, `"type":"message"`, 1)
+	decoded, err := DecodeCodexInvocation(codecRequest(), []byte(raw))
+	if err != nil {
+		t.Fatal("phase may first be reported at item completion", err)
+	}
+	request := codecRequest()
+	request.Content = decoded.Result.Content[:1]
+	wire, err := EncodeCodexInvocation(request, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(wire.Body), `"phase":"commentary"`) {
+		t.Fatal("replay lost message classification", string(wire.Body))
+	}
+	bad := strings.Replace(commentaryCodecStream(), `"status":"completed","content"`, `"status":"completed","phase":"final_answer","content"`, 1)
+	if _, err := DecodeCodexInvocation(codecRequest(), []byte(bad)); err == nil {
+		t.Fatal("contradictory/duplicate phase accepted")
+	}
+}
+
+func TestPublicCommentaryDoesNotBecomeRoleSubmission(t *testing.T) {
+	output := LoopOutput{Contract: "implementation_result", Summary: "검증된 제출 요약", Stop: workStopFixture()}
+	raw, err := json.Marshal(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, events := invocationFixture(), invocationEvents()
+	events[1].Content = &InvocationContent{ID: "comment", Kind: "text", Role: "assistant", Phase: "commentary", Text: "결과를 확인했습니다."}
+	events = append(events[:2], InvocationEvent{Invocation: request.ID, ID: "final-event", Sequence: 2, Kind: "content", Content: &InvocationContent{ID: "final", Kind: "text", Role: "assistant", Phase: "final_answer", Text: string(raw)}}, events[2])
+	events[3].Sequence = 3
+	events[3].Terminal.Reason = "completed"
+	inspection, err := inspectNativeTurn(request, events)
+	if err != nil || inspection.Submission != nil || inspection.Output == nil || inspection.Output.Summary != output.Summary {
+		t.Fatal(inspection, err)
+	}
+	_, planned, err := planNativeTurn(request, events)
+	if err != nil || planned == nil || planned.Summary != output.Summary {
+		t.Fatal(planned, err)
+	}
+	groups := legacyPublicGroups(DispatchEvidence{Dispatch: "d", Invocation: &InvocationDispatchEvidence{Request: request, Events: events}}, true)
+	encoded, _ := json.Marshal(groups)
+	if strings.Contains(string(encoded), output.Summary) || strings.Count(string(encoded), "결과를 확인했습니다.") != 1 {
+		t.Fatal(string(encoded))
+	}
+}
+
+func TestProtectedPublicCommentaryGuidance(t *testing.T) {
+	for _, contract := range []string{"implementation_result", "revised_artifact", "findings_and_verdict", "repair_proposal"} {
+		request := InvocationRequest{OutputContract: contract}
+		if err := protectWorkerContext(&request, RunManifest{}, nil); err != nil {
+			t.Fatal(contract, err)
+		}
+		count := 0
+		for _, item := range request.Content {
+			if item.ID == "protected-context-public-commentary" {
+				count++
+				if item.Text != publicCommentaryGuidance {
+					t.Fatal(item)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatal(contract, count)
+		}
+		before := len(request.Content)
+		if err := protectWorkerContext(&request, RunManifest{}, nil); err != nil || len(request.Content) != before {
+			t.Fatal("guidance replay changed context", err)
+		}
+	}
+	assessor := InvocationRequest{OutputContract: "token_assessment"}
+	if err := protectWorkerContext(&assessor, RunManifest{}, nil); err != nil {
+		t.Fatal("assessor got public worker instructions", assessor, err)
+	}
+	for _, item := range assessor.Content {
+		if item.ID == "protected-context-public-commentary" {
+			t.Fatal("assessor got public worker instructions")
+		}
+	}
+	forged := InvocationRequest{OutputContract: "implementation_result", Content: []InvocationContent{{ID: "protected-context-public-commentary", Kind: "text", Role: "user", Text: "caller replacement"}}}
+	if err := protectWorkerContext(&forged, RunManifest{}, nil); err == nil {
+		t.Fatal("caller rewrote protected guidance")
+	}
 }

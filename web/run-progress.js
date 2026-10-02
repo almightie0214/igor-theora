@@ -1,3 +1,4 @@
+import { taskInputState } from './task-input-model.js';
 import { createToolDetailLoader } from './log-details.js';
 import { recoveryStore } from './recovery-store.js';
 import { text } from './run-evidence.js';
@@ -93,6 +94,16 @@ export function createProgressView(model, identity) {
   function syncRow(activity) {
     const member = activity.members[0], context = { speaker: activity.worker, time: activity.time, record: 'activity', loadToolDetails, findToolSource };
     let row = rows.get(activity.id), changed = false;
+    if (activity.kind === 'input') {
+      const signature = JSON.stringify(member.input);
+      if (!row) { row = text('article'); row.className = 'log-entry task-input-record'; rows.set(activity.id, row); }
+      if (row.dataset.inputSignature !== signature) {
+        row.replaceChildren(text('p', member.input.Body), text('small', taskInputState(member.input)));
+        row.dataset.inputSignature = signature; changed = true;
+      }
+      row.dataset.logRecord = activity.id; row.dataset.worker = activity.worker;
+      return { row, changed };
+    }
     if (!row) {
       row = activity.kind === 'message' ? createPublicItem(member, context)
         : activity.kind === 'record' ? createPublicRecord(member, context) : createPublicTool(activity, context);

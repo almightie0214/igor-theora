@@ -64,10 +64,16 @@ export class ScopeController {
     }
   }
 
-  async start(target, mode = 'exact') {
+  capture(target) {
+    const owner = this.owner(target);
+    if (this.freshness !== 'current' || !owner) return null;
+    return copy({ owner, ScopeRevision: this.projection.ScopeRevision });
+  }
+  async start(target, mode = 'exact', approval = {}) {
     const owner = this.owner(target);
     const allowed = mode === 'through_task' ? owner?.Through : ['start', 'continue', 'fresh_start'].includes(owner?.Action);
     if (this.locked || this.freshness !== 'current' || !allowed) return;
+    const shown = approval.shown || this.capture(target);
     this.initiator = copy(target);
     this.busy = true;
     this.changed();
@@ -75,8 +81,12 @@ export class ScopeController {
       const request = { Project: this.project, ...executionTarget(target), Mode: mode };
       const preview = await this.api('/api/execution/control/preview', request);
       if (!sameTarget(preview?.Target, request) || !validDigest(preview?.Digest) || !Number.isSafeInteger(preview?.HoldGeneration) || !Number.isSafeInteger(preview?.ScopeRevision) || !Array.isArray(preview?.Graphs)) throw new Error('미리보기 evidence 불일치');
+      if (!shown || preview.HoldGeneration !== (shown.owner.HoldGeneration ?? shown.owner.Intent?.Generation ?? 0) || preview.ScopeRevision !== shown.ScopeRevision || JSON.stringify(preview.Graphs) !== JSON.stringify(shown.owner.Graphs || [])) throw Error('표시 후 실행 경계가 바뀌었습니다');
+      const latest = await this.api('/api/execution/control/query', { Project: this.project });
+      const current = latest.Targets?.find(item => sameTarget(item.Target, request));
+      if (latest.Project !== this.project || latest.ScopeRevision !== shown.ScopeRevision || JSON.stringify(current) !== JSON.stringify(shown.owner)) throw Error('표시 후 owner 상태가 바뀌었습니다');
       await this.submit('/api/execution/control/start', {
-        ...request, CommandID: this.commandID(), Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration,
+        ...request, CommandID: approval.commandID || this.commandID(), Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration,
         ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: copy(preview.Graphs), PreviewDigest: copy(preview.Digest),
         Reason: 'operator requested scoped start',
       });

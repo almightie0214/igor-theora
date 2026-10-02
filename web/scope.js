@@ -80,7 +80,7 @@ export function mountScope(shell, changed = () => {}) {
       render();
     },
     snapshot() { render(); },
-    observation(target) { return { owner: model?.owner(target), freshness: model?.freshness }; },
+    observation(target) { return { owner: model?.owner(target), freshness: model?.freshness, controller: model }; },
     mount(root, target) {
       root.addEventListener('click', event => {
         if (event.target.closest('button, a, input, select, textarea')) event.stopPropagation();

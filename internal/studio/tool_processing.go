@@ -108,6 +108,9 @@ func inspectNativeTurn(request InvocationRequest, events []InvocationEvent) (nat
 	}
 	var text strings.Builder
 	for _, item := range result.Content {
+		if item.Phase == "commentary" {
+			continue
+		}
 		text.WriteString(item.Text)
 	}
 	output, err := decodeRoleSubmission([]byte(text.String()), request.OutputContract)

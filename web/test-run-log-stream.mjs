@@ -104,3 +104,14 @@ await assert.rejects(
 );
 
 console.log('run log stream parser ok');
+
+const commentary = structuredClone(seen[0].data.Batch);
+commentary.Observations[0].text_source = 'assistant_commentary';
+assert.doesNotThrow(() => validateRunLogBatch(commentary));
+commentary.Observations[0].text_source = 'private_reasoning';
+assert.throws(() => validateRunLogBatch(commentary), /invalid_run_log_batch/);
+const inputEvent = encode(`event: input\ndata: ${JSON.stringify({Cursor:cursor(2),Input:{Project:'p',Goal:'g',Task:'t',Command:'input',Body:'여러 줄\n입력',State:'waiting',TimelineSequence:'2'}})}\n\n`);
+const inputEvents=[];
+assert.equal((await readRunLogStream(chunks([inputEvent]), event=>inputEvents.push(event), {initialCursor:cursor(1)})).cursor, cursor(2));
+assert.equal(inputEvents[0].type,'input');
+console.log('PASS: public commentary source allowlist and Task-input cursor event');
