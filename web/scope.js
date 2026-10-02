@@ -21,7 +21,10 @@ export function mountScope(shell, changed = () => {}) {
     control.type = 'button';
     control.dataset[name] = '';
     control.disabled = model.locked;
-    control.addEventListener('click', action);
+    control.addEventListener('click', async () => {
+      try { await action(); }
+      finally { window.dispatchEvent(new Event('theora-owner-change')); }
+    });
     return control;
   }
   function renderControl(root, target, compact = false) {
@@ -87,5 +90,10 @@ export function mountScope(shell, changed = () => {}) {
     },
     render,
     refresh(background = false) { return model?.refresh(background); },
+    pollingActive() {
+      return !!model && (model.busy || model.command.state === 'pending' || model.projection?.Targets.some(owner =>
+        owner.Shape?.Active || owner.Action === 'stop' || owner.Reason === 'preparing' ||
+        owner.Shape?.Reason === 'execution_preparing' || owner.Local?.State === 'termination_unknown'));
+    },
   };
 }

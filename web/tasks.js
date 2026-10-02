@@ -57,31 +57,34 @@ export function mountTasks(shell) {
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
-  const scope = mountScope(shell, () => { graph.paintStatuses(); renderOverview(); });
-  const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
+  let polling, pollDelay, workspaceRefresh, refreshQueued = false, disposed = false, pageSuspended = false;
+  const scope = mountScope(shell, () => { graph.paintStatuses(); graph.updatePolling(); renderOverview(); schedulePoll(); });
+  const execution = mountDevelopmentSession(shell.slot('execution-actions'));
   const roles = mountRoleSettings(shell.slot('role-settings'));
   const accountSummary = mountAccountSummary(shell);
   const accounts = mountAccountSettings(shell);
   const rotation = mountRotationSettings(shell);
   const activity = mountActivity(shell, refreshWorkspace);
-  const authoring = mountGoalAuthoring(root, () => model.refresh());
+  const authoring = mountGoalAuthoring(root, requestRefresh);
   authoring.opener.className = 'primary';
   authoring.opener.innerHTML = `${icon('plus')}새 목표 등록`;
   find('.boardtools').prepend(authoring.opener);
   let currentPage = 'work';
   shell.onViewChange((page, section) => {
+    const previousPage = currentPage;
     currentPage = page;
+    schedulePoll();
     if (!model) return;
     const queries = { roles: roles.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
     if (page === 'settings') void queries[section]?.();
     if (page === 'work') void accountSummary.refresh();
-    if (page === 'history') void refreshWorkspace();
+    if (page !== previousPage && ['work', 'history'].includes(page)) requestRefresh();
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
   const observe = (route, body) => api(route, body);
   observe.openRunLogStream = (payload, options) => api.openRunLogStream(payload, options);
-  const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target), target => scope.observation(target));
+  const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target), target => scope.observation(target), () => scope.pollingActive() || execution.pollingActive());
   function renderOverview() {
     const states = snapshot?.Goals.flatMap(goal => goal.Bundle.Tasks.map(task => {
       const { owner, freshness } = scope.observation({ kind: 'task', goal: goal.Bundle.ID, task: task.ID });
@@ -89,14 +92,66 @@ export function mountTasks(shell) {
     }));
     shell.setOverview(snapshot, states);
   }
-  async function refreshWorkspace(background = false) {
-    if (!model) return 'disconnected';
-    const previous = model.snapshot;
-    await Promise.all([model.refresh(background), scope.refresh(background)]);
-    if (previous === model.snapshot) await graph.refresh();
-    return model.freshness;
+  function canPoll() {
+    return !disposed && !pageSuspended && root.isConnected && model && ['work', 'history'].includes(currentPage) && !document.hidden;
   }
-  window.addEventListener('theora-owner-change', () => void refreshWorkspace(true));
+  function schedulePoll() {
+    if (!canPoll()) { clearTimeout(polling); polling = undefined; refreshQueued = false; return; }
+    const delay = model.busy || model.command.state === 'pending' || scope.pollingActive() || execution.pollingActive() ? 3000 : 30000;
+    if (workspaceRefresh || refreshQueued || polling !== undefined && pollDelay === delay) return;
+    clearTimeout(polling); pollDelay = delay;
+    polling = setTimeout(() => { polling = undefined; void refreshWorkspace(true); }, delay);
+  }
+  async function refreshWorkspace(background = false) {
+    if (!canPoll()) return model?.freshness || 'disconnected';
+    if (workspaceRefresh) return workspaceRefresh;
+    clearTimeout(polling); polling = undefined;
+    workspaceRefresh = (async () => {
+      const previous = model.snapshot;
+      await Promise.all([model.refresh(background), scope.refresh(background), execution.refresh()]);
+      if (!background && previous === model.snapshot) await graph.refresh();
+      graph.updatePolling();
+      return model.freshness;
+    })();
+    try { return await workspaceRefresh; }
+    finally {
+      workspaceRefresh = undefined;
+      if (refreshQueued) { refreshQueued = false; requestRefresh(); }
+      else schedulePoll();
+    }
+  }
+  function requestRefresh() {
+    if (!canPoll()) return;
+    if (workspaceRefresh) { refreshQueued = true; return; }
+    if (refreshQueued) return;
+    clearTimeout(polling); refreshQueued = true;
+    polling = setTimeout(() => { polling = undefined; refreshQueued = false; void refreshWorkspace(true); }, 0);
+  }
+  function visibilityChanged() {
+    if (canPoll()) requestRefresh();
+    else { refreshQueued = false; schedulePoll(); }
+  }
+  window.addEventListener('theora-owner-change', requestRefresh);
+  window.addEventListener('focus', requestRefresh);
+  document.addEventListener('visibilitychange', visibilityChanged);
+  function pageHidden(event) {
+    pageSuspended = true;
+    visibilityChanged();
+    if (event.persisted) return;
+    disposed = true;
+    window.removeEventListener('theora-owner-change', requestRefresh);
+    window.removeEventListener('focus', requestRefresh);
+    document.removeEventListener('visibilitychange', visibilityChanged);
+    window.removeEventListener('pagehide', pageHidden);
+    window.removeEventListener('pageshow', pageShown);
+  }
+  function pageShown(event) {
+    if (!event.persisted) return;
+    pageSuspended = false;
+    visibilityChanged();
+  }
+  window.addEventListener('pagehide', pageHidden);
+  window.addEventListener('pageshow', pageShown);
   const taskList = taskListView(graph, (host, target) => scope.mount(host, target));
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
@@ -184,9 +239,9 @@ export function mountTasks(shell) {
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
-      execution.snapshot(snapshot);
       renderOverview(); graph.replace(snapshot); renderList();
     }
+    schedulePoll();
   }
   let connectionBearer = '';
   async function connect(project, bearer) {
@@ -216,7 +271,7 @@ export function mountTasks(shell) {
     execution.connect(project, (route, body) => api(route, body));
     shell.setProject(project);
     find('[data-connect-status]').textContent = '프로젝트를 연결하는 중입니다.';
-    await Promise.all([model.refresh(), scope.refresh()]);
+    await refreshWorkspace();
     shell.refreshView();
     if (model.freshness === 'current') find('.connection-panel').open = false;
   }
@@ -237,16 +292,12 @@ export function mountTasks(shell) {
   });
   find('[data-publish]').addEventListener('submit', async event => {
     event.preventDefault();
-    try { validate(); find('#draft-validation').textContent = ''; await model.submit(find('#task-draft').value); }
+    try { validate(); find('#draft-validation').textContent = ''; await model.submit(find('#task-draft').value); requestRefresh(); }
     catch (error) { find('#draft-validation').textContent = `입력 오류: ${error.message}`; }
   });
   find('#task-draft').addEventListener('input', savePosition);
-  find('[data-retry]').addEventListener('click', () => model.retry());
+  find('[data-retry]').addEventListener('click', async () => { await model.retry(); requestRefresh(); });
   find('#task-search').addEventListener('input', renderList);
-  const polling = setInterval(() => {
-    if (!root.isConnected) { clearInterval(polling); return; }
-    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void Promise.all([model.refresh(true), scope.refresh(true)]);
-  }, 3000);
   const projects = mountProjectConnections(shell.slot('project-connections'), shell, async record => {
     if (model && model.project !== record.Project) {
       savePosition(); locationStore.write({project:record.Project}); location.reload(); return;

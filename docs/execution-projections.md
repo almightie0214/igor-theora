@@ -52,6 +52,14 @@ Studio snapshot/replay/stream 계약을 사용한다.
 
 조회는 Run/slot/receipt/epoch를 만들거나 unknown effect를 해제하지 않는다. Flow resource의 `Held`는 전체 runtime, `ProjectHeld`는 현재 Project, `Quarantined`는 격리 보유량이다. 다른 Project의 Run identity는 반환하지 않는다.
 
+## UI 조회 주기와 화면 수명
+
+작업·실행 기록 화면은 기존 workspace owner가 Task 목록, 실행 제어와 development 관측을 함께 조회한다. 실행 중(`Shape.Active`, 정지 가능한 실행 또는 development `Active > 0`), 준비 중, 로컬 종료 미확인 또는 결과 미확인 command가 있으면 3초, idle이면 30초 주기를 사용한다. 주기는 조회 완료 후 다시 예약하며 요청 중 새로 들어온 갱신 신호는 한 번의 후속 조회로 합친다. Command 결과의 pending 상태는 조회 성공으로 승인하거나 해제하지 않으며 기존 receipt와 명시적 원본 command 재확인 계약을 유지한다.
+
+숨긴 document와 작업·실행 기록 밖의 화면에서는 이 주기 조회를 멈춘다. Focus·visibility 복귀, 해당 화면 복귀와 관련 로컬 동작 후에는 즉시 조회한다. 외부 창의 실행 시작과 event 없는 metadata 변경도 idle 조회로 발견하므로 정상 응답 시 최대 30초에 요청/처리 지연을 더한 관측 지연이 있다. 발견한 실행은 다음 3초 주기로 전환한다. Sidebar 계정의 저장된 관측 조회는 기존 visible 60초 주기를 유지한다.
+
+선택 Task의 진척·문제 탭도 같은 3초/30초 기준으로 execution projection을 조회한다. 상세 닫기, 다른 화면 이동, document 숨김과 dispose 시 해당 timer와 로그 stream을 종료하고, 다시 표시하면 snapshot을 조회하여 stream을 다시 연결한다. 다른 Task 선택은 기존 reader를 dispose한다. `POST /api/run/logs/stream`은 선택 Task의 로그 전달에 계속 사용하며, 프로젝트 전체의 변경 알림이나 event 없는 metadata 조회를 대신하지 않는다.
+
 ## 선택 Task의 공개 로그 snapshot, replay와 stream
 
 `POST /api/run/logs/query`는 `{Project, Goal, Task}`로 fresh snapshot을 시작한다.

@@ -5,7 +5,7 @@ import { createProgressView } from './run-progress.js';
 import { logText } from './log-text.js';
 import { currentTaskProblems, renderTaskProblems } from './task-problems.js';
 
-export function mountRunDetail(container, goal, task, api, openSettings) {
+export function mountRunDetail(container, goal, task, api, openSettings, visible = true, pollingActive = () => false) {
   const root = el('section'); root.className = 'run-detail'; root.setAttribute('aria-label', '실행 이력');
   root.innerHTML = `<div data-tabs role="tablist" aria-label="태스크 상세 탭"></div>
     <p data-run-status role="status"></p><button type="button" data-run-retry hidden>다시 불러오기</button>
@@ -20,19 +20,21 @@ export function mountRunDetail(container, goal, task, api, openSettings) {
   const panelIDs = ['task-specification-panel', 'run-evidence-panel', 'task-problems-panel'];
   find('[data-specification]').append(logText(task.Description?.trim() ? task.Description : '등록된 설계서가 없습니다.'));
   let tab = 0, problems = [], problemSignature = '', progressView;
+  let timer, delay, disposed = false, pageSuspended = false, refreshing = false, refreshQueued = false;
+  const canObserve = () => !disposed && !pageSuspended && visible && !document.hidden && root.isConnected;
   const recovery = recoveryStore('run-tab', JSON.stringify([goal.Bundle.Project, goal.Bundle.ID, task.ID]));
   try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab === 2 ? 1 : saved.tab; } catch {}
   const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render, task.Workflow);
-  find('[data-run-retry]').addEventListener('click', () => model.error ? model.refresh() : model.overview.load(model.scopeFingerprint, true));
+  find('[data-run-retry]').addEventListener('click', () => model.error ? requestRefresh() : model.overview.load(model.scopeFingerprint, true));
   const tabButtons = tabs.map((name, index) => {
     const button = el('button', name); button.type = 'button'; button.setAttribute('role', 'tab');
     button.id = `run-tab-${index}`; button.setAttribute('aria-controls', panelIDs[index]); button.hidden = index === 2;
-    button.addEventListener('click', () => { tab = index; renderTab(); });
+    button.addEventListener('click', () => { tab = index; renderTab(); requestRefresh(); });
     button.addEventListener('keydown', event => {
       const visible = problems.length ? [0, 1, 2] : [0, 1], offset = visible.indexOf(index);
       const next = event.key === 'ArrowRight' ? visible[(offset + 1) % visible.length] : event.key === 'ArrowLeft' ? visible[(offset + visible.length - 1) % visible.length] : event.key === 'Home' ? 0 : event.key === 'End' ? visible.at(-1) : null;
       if (next === null) return;
-      event.preventDefault(); tab = next; renderTab(); tabButtons[next].focus();
+      event.preventDefault(); tab = next; renderTab(); requestRefresh(); tabButtons[next].focus();
     });
     find('[data-tabs]').append(button); return button;
   });
@@ -68,10 +70,64 @@ export function mountRunDetail(container, goal, task, api, openSettings) {
     if (tab !== 1) return;
     progressView ||= createProgressView(model.overview, key); progressView.mount(panel);
   }
+  function schedulePoll() {
+    if (!canObserve()) { clearTimeout(timer); timer = undefined; refreshQueued = false; return; }
+    if (refreshing || refreshQueued) return;
+    if (tab === 0) { clearTimeout(timer); timer = undefined; return; }
+    const next = pollingActive() ? 3000 : 30000;
+    if (timer !== undefined && delay === next) return;
+    clearTimeout(timer); delay = next;
+    timer = setTimeout(() => { timer = undefined; void refresh(); }, delay);
+  }
+  async function refresh() {
+    if (!canObserve()) return;
+    if (refreshing) { refreshQueued = true; return; }
+    refreshing = true;
+    try { await model.refresh(true); }
+    finally {
+      refreshing = false;
+      if (refreshQueued) { refreshQueued = false; requestRefresh(); }
+      else schedulePoll();
+    }
+  }
+  function requestRefresh() {
+    if (!canObserve()) return;
+    if (refreshing) { refreshQueued = true; return; }
+    if (refreshQueued) return;
+    clearTimeout(timer); refreshQueued = true;
+    timer = setTimeout(() => { timer = undefined; refreshQueued = false; void refresh(); }, 0);
+  }
+  function visibilityChanged() {
+    if (canObserve()) { model.suspended = false; requestRefresh(); }
+    else { clearTimeout(timer); timer = undefined; refreshQueued = false; model.suspend(); }
+  }
   renderTab();
-  void model.refresh();
-  const polling = setInterval(() => { if (tab !== 0 && !model.loading) void model.refresh(true); }, 3000);
-  const dispose = () => { clearInterval(polling); model.dispose(); progressView?.dispose(); };
-  dispose.invalidate = () => model.invalidateEvidence();
+  visibilityChanged();
+  document.addEventListener('visibilitychange', visibilityChanged);
+  window.addEventListener('focus', requestRefresh);
+  window.addEventListener('theora-owner-change', requestRefresh);
+  function pageHidden(event) {
+    if (!event.persisted) { dispose(); return; }
+    pageSuspended = true;
+    visibilityChanged();
+  }
+  function pageShown(event) {
+    if (!event.persisted) return;
+    pageSuspended = false;
+    visibilityChanged();
+  }
+  const dispose = () => {
+    disposed = true; clearTimeout(timer); model.dispose(); progressView?.dispose();
+    document.removeEventListener('visibilitychange', visibilityChanged);
+    window.removeEventListener('focus', requestRefresh);
+    window.removeEventListener('theora-owner-change', requestRefresh);
+    window.removeEventListener('pagehide', pageHidden);
+    window.removeEventListener('pageshow', pageShown);
+  };
+  window.addEventListener('pagehide', pageHidden);
+  window.addEventListener('pageshow', pageShown);
+  dispose.invalidate = () => { model.invalidateEvidence(); requestRefresh(); };
+  dispose.updatePolling = schedulePoll;
+  dispose.setVisible = next => { if (visible !== next) { visible = next; visibilityChanged(); } };
   return dispose;
 }

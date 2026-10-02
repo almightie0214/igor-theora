@@ -20,8 +20,9 @@ let canvasIdentity = 0;
 
 // Shares Task identities between list and Graph. Navigation reads owner state;
 // opening a Task never publishes, previews or approves execution.
-export function taskGraphView(shell, root, queryEvidence, mountScope = () => {}, queryControl = () => ({})) {
+export function taskGraphView(shell, root, queryEvidence, mountScope = () => {}, queryControl = () => ({}), pollingActive = () => false) {
   let disposeDetail = () => {};
+  shell.onDetailChange?.(visible => disposeDetail.setVisible?.(visible));
   let detailIdentity;
   let expandedGoal;
   let recovery;
@@ -200,7 +201,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
 		if (owner?.Current?.LastCompletedWork) {
 			container.append(element('p', `최근 완료한 작업: ${owner.Current.LastCompletedWork}`));
 		}
-    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, section => { shell.navigate('settings'); shell.settings(section); });
+    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, section => { shell.navigate('settings'); shell.settings(section); }, shell.detailVisible?.() ?? true, pollingActive);
     else container.append(element('p', task.Description || '등록된 설계서가 없습니다.'));
     paintRecovery();
   }
@@ -322,6 +323,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
 
   return {
     button, graph, bindTask, updateSelection, status, paintStatuses,
+    updatePolling() { disposeDetail.updatePolling?.(); },
     refresh() { return refreshStatuses(snapshot); },
     restore(project) {
       recovery = recoveryStore('graph-selection',project);
