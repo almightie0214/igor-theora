@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"os"
-	"path/filepath"
 )
 
-// CaptureFixImplementation authenticates the admitted Fix and predecessor before
-// rebinding retained checkout ownership to the active Run. The receipt itself is
-// never rewritten: original-lane fixes retain their original checkout/Lane.
+// CaptureFixImplementation binds the current owned checkout to the admitted Fix
+// and immutable accepted implementation. Fresh recovery can use a new checkout;
+// the accepted source need not retain a live checkout. Neither receipt is rewritten.
 func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, workspace WorktreeReceipt, command ImplementationCommand, lease WorktreeLeasePort) (ImplementationReference, error) {
 	current, err := s.Manifest(ctx, m.Admission.Lane, m.ID)
 	if err != nil {
@@ -68,20 +66,10 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 	if err != nil {
 		return err
 	}
-	priorOrigin := prior.Admission.Origin.WorkExecution
-	if priorOrigin == nil || !fixSourceProvenanceMatches(q, a, prior, implementation.Provenance) {
+	// ReadImplementation authenticates all provenance bytes against the accepted
+	// artifact digest. A live source checkout is not needed to recheck its owner.
+	if !fixSourceProvenanceMatches(q, a, prior, implementation.Provenance) {
 		return ErrConflict
-	}
-	var ownership WorktreeReceipt
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(prior.Admission.Execution.Workspace), "receipt.json"))
-	if err != nil {
-		return err
-	}
-	if json.Unmarshal(raw, &ownership) != nil || ownership.Path != prior.Admission.Execution.Workspace || ownership.Owner != implementation.Provenance.WorktreeOwner {
-		return ErrConflict
-	}
-	if err = ValidateWorktreeReceipt(ctx, ownership); err != nil {
-		return err
 	}
 	_, err = worktreeCommand(ctx, w.Path, "merge-base", "--is-ancestor", implementation.Commit, commit)
 	return err
@@ -101,11 +89,11 @@ func (s *Store) validateFixCaptureWorkspace(ctx context.Context, m RunManifest, 
 		return err
 	}
 	expected := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
-	if assignment.Mode == "isolated_fixer" && w.Origin == expected {
+	if (assignment.Mode == "isolated_fixer" || m.Admission.Recovery != nil) && w.Origin == expected {
 		return nil
 	}
 	var implementation AgentRunID
-	if assignment.Mode == "original_implementer_resume" {
+	if assignment.Mode == "original_implementer_resume" && m.Admission.Recovery == nil {
 		implementation = AgentRunID(assignment.Lineage.PreviousRun)
 	}
 	resolved, err := s.ResolveFixWorkspace(ctx, *q, m.Admission.Lane, implementation, &w)

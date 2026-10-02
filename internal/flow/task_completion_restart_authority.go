@@ -69,6 +69,13 @@ func loadTaskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCo
 	if q.FreshRecovery != nil {
 		out.Sources = q.FreshRecovery.Sources
 	}
+	accounting, err := taskCompletionFixAccountingSource(ctx, tx, c, lineageTask(b, c.Task).Workflow)
+	if err != nil {
+		return out, err
+	}
+	if accounting != "" && !slices.ContainsFunc(out.Sources, func(source WorkRecoverySource) bool { return source.WorkUnit == string(accounting) }) {
+		out.Sources = append([]WorkRecoverySource{{WorkUnit: string(accounting)}}, out.Sources...)
+	}
 	out.Sources = append(out.Sources, WorkRecoverySource{WorkUnit: string(c.SourceWork)})
 	seen := map[string]bool{}
 	for i := range out.Sources {

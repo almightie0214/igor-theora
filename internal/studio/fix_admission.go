@@ -49,10 +49,10 @@ type FixAdmission struct {
 	Checkpoint       ProgressCheckpoint
 }
 
-// AdmitFix creates a new manifest, never reopens a terminal Run. Local fixes keep
-// the implementer's exact Lane/Crew; isolated fixes allocate a fresh Fixer Lane
-// without copying private checkpoint/context. Both retain the predecessor budget
-// account, whose terminal/unknown-effect fence is checked again at loop dispatch.
+// AdmitFix creates a new manifest, never reopens a terminal Run. Ordinary local
+// fixes keep the author's Lane/Crew; isolated fixes and source-free Task recovery
+// allocate a new Lane without old private progress. All retain the accepted
+// implementation account, with terminal/effect fences rechecked at loop dispatch.
 func (s *Store) AdmitFix(ctx context.Context, c FixCommand) (RunManifest, error) {
 	assignment, digest, conflict, err := fixAssignmentEvidence(c.Request)
 	if err != nil {
@@ -72,6 +72,9 @@ func (s *Store) admitAssignedFix(ctx context.Context, c FixCommand, assignment F
 	}
 	if err = validateFixPredecessor(c, assignment, previous); err != nil {
 		return RunManifest{}, err
+	}
+	if c.Request.FreshRecovery != nil {
+		return s.admitRecoveredFix(ctx, c, assignment, digest, remaining, previous)
 	}
 	if c.Request.ContinuationRun != "" {
 		return s.resumeFix(ctx, c, assignment, previous)
@@ -222,7 +225,7 @@ func validateFixPredecessor(c FixCommand, a FixAssignmentMaterial, m RunManifest
 }
 
 func validateFixAuthor(c FixCommand, m RunManifest) error {
-	if c.Execution.Workspace != m.Admission.Execution.Workspace {
+	if c.Request.FreshRecovery == nil && c.Execution.Workspace != m.Admission.Execution.Workspace {
 		return ErrConflict
 	}
 	// Artifact authorship remains immutable; Flow may assign another current
@@ -264,7 +267,7 @@ func fixCrew(c CrewMaterial, mode string) error {
 }
 
 func (s *Store) fixLane(ctx context.Context, c FixCommand, a FixAssignmentMaterial, m RunManifest) (LaneRef, error) {
-	if a.Mode == "original_implementer_resume" {
+	if a.Mode == "original_implementer_resume" && c.Request.FreshRecovery == nil {
 		command := AdmissionCommand{Lane: m.Admission.Lane, Crew: c.Crew, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &c.Request}}
 		if err := s.recoverWorkLane(ctx, &command, m); err != nil {
 			return LaneRef{}, err

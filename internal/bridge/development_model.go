@@ -204,7 +204,7 @@ func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q f
 		return studio.WorktreeReceipt{}, err
 	}
 	var implementation studio.AgentRunID
-	if assignment.Mode == "original_implementer_resume" {
+	if assignment.Mode == "original_implementer_resume" && q.FreshRecovery == nil {
 		implementation = studio.AgentRunID(assignment.Lineage.PreviousRun)
 	}
 	workspace, err := a.store.ResolveFixWorkspace(ctx, request, *b.FixPreviousLane, implementation, d.Workspace)

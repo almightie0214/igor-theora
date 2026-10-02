@@ -168,3 +168,36 @@ func TestWorkflowFreshStartLeavesOldSelectedContext(t *testing.T) {
 		t.Fatal("fresh recovery rewrote the old Session selection", selection, err)
 	}
 }
+
+func TestFreshFixRecoveryIncludesAcceptedImplementationAccounting(t *testing.T) {
+	r, source := freshWorkflowStageFixture(t, DevelopmentFix)
+	assignment, err := r.ReadFixAssignment(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := successResult(source)
+	stop.CommandID, stop.ResultID, stop.Class, stop.Outcome, stop.Outputs = "fresh-fix-stop", "fresh-fix-stop", "fatal_failure", "", nil
+	if _, err = r.Settle(t.Context(), stop); err != nil {
+		t.Fatal(err)
+	}
+	c := startFreshWorkflowRecovery(t, r, source)
+	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(binding.Sources) != 2 || binding.Sources[0].WorkUnit != "seed" || binding.Sources[0].Runs[0] != assignment.Lineage.PreviousExecution || binding.Sources[1].WorkUnit != string(source.WorkUnit) {
+		t.Fatal("missing accepted implementation accounting", binding)
+	}
+	recovered, err := r.RecoverTaskCompletion(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "claim-fresh-fix"})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	got, err := r.ReadFixAssignment(t.Context(), *claim.Request)
+	if err != nil || !reflect.DeepEqual(got, assignment) || !reflect.DeepEqual(claim.Request.Inputs, source.Inputs) || recovered.Stage != DevelopmentFix {
+		t.Fatal("fresh Fix changed accepted assignment", got, err)
+	}
+}

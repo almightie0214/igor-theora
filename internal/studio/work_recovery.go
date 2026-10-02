@@ -235,5 +235,8 @@ func requireRecoveryAdmission(c AdmissionCommand) error {
 	if validateFreshRecoveryRequest(q) != nil || c.recovery == nil || c.recovery.BindingDigest != recoveryBindingDigest(*q.FreshRecovery) {
 		return ErrConflict
 	}
+	if c.fix != nil && c.fix.BudgetIdentity != c.recovery.BudgetIdentity {
+		return ErrConflict
+	}
 	return nil
 }
