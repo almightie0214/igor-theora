@@ -14,7 +14,9 @@ export async function testTaskInputBrowser(evaluate, command) {
     const transport=async(route,options)=>{
       const q=JSON.parse(options.body);inputCalls.push({route,q,auth:options.headers.Authorization});
       if(route==='/api/execution/query')return Response.json({Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:bundle}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}}});
+      if(route==='/api/run/logs/query' && window.inputLogError)throw Error(inputLogError);
       if(route==='/api/run/logs/query')return Response.json({Scope:'scope',CoveredThrough:'10',ReadyThrough:'10',Pages:[],Replay:{Batches:[],Through:'10',More:false},TaskInputs:inputRows.map(row=>({...row,TimelineSequence:'10'}))});
+      if(route==='/api/task/messages/query' && window.inputReadError)throw Error(inputReadError);
       if(route==='/api/task/messages/query' && window.inputQueryGate){const gate=inputQueryGate;inputQueryGate=null;window.inputHeld=true;await gate;}
       if(route==='/api/task/messages/query')return Response.json({Project:'p',Goal:'g',Task:q.Task,Entries:inputRows.filter(row=>row.Task===q.Task),Next:1,More:false,Candidates:[],RequirementsRevision:'1'});
       if(route==='/api/task/messages/submit'){
@@ -27,7 +29,7 @@ export async function testTaskInputBrowser(evaluate, command) {
       if(route==='/api/task/requirements/apply'){adopted=true;amendments[0].State='adopted';return Response.json(amendments[0]);}
       throw Error(route);
     };
-    const api=createAPI('operator',transport);api.openRunLogStream=async(_q,options)=>{window.inputStream=options;return new Promise(()=>{});};
+    const api=createAPI('operator',transport);api.openRunLogStream=async(_q,options)=>{window.inputStream=options;return new Promise(resolve=>{window.closeInputStream=resolve;});};
     window.mountInput=(id='t')=>{window.inputDispose?.();document.querySelector('#app').replaceChildren();window.inputDispose=mountRunDetail(document.querySelector('#app'),{Bundle:bundle},{...task,ID:id},api);};
     mountInput();
   })()`);
@@ -37,11 +39,31 @@ export async function testTaskInputBrowser(evaluate, command) {
   await evaluate('document.querySelector("#run-tab-1").click()');
   await wait('!!document.querySelector(".task-input-composer textarea")');
   assert.equal(await evaluate('document.querySelectorAll(".task-input-composer textarea").length'), 1);
-  assert.match(await evaluate('document.querySelector(".task-input-composer").textContent'), /기존 요구사항의 해석 정정·추가 설명도 여기로 보내세요/);
+  assert.doesNotMatch(await evaluate('document.querySelector(".task-input-composer").textContent'), /사용자 입력|기존 요구사항의 해석 정정|입력 접수 상태 새로고침/);
+  assert.deepEqual(await evaluate(`(()=>{const b=document.querySelector('.task-input-composer textarea');return [b.rows,b.placeholder,b.getAttribute('aria-label'),b.getBoundingClientRect().height];})()`), [1, 'Send a message', 'Send a message', 34]);
+  await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false });
+  for (const [value, height] of [['한 줄', 34], ['첫 줄\n둘째 줄', 52], ['첫 줄\n둘째 줄\n셋째 줄\n넷째 줄', 70], ['한글 문장이 좁은 화면에서 자연스럽게 줄바꿈 됩니다. '.repeat(8), 70]]) {
+    await evaluate(`(()=>{const b=document.querySelector('.task-input-composer textarea');b.value=${JSON.stringify(value)};b.dispatchEvent(new Event('input'));})()`);
+    assert.equal(await evaluate(`document.querySelector('.task-input-composer textarea').getBoundingClientRect().height`), height);
+    assert.equal(await evaluate(`(()=>{const row=document.querySelector('.task-input-row'),b=row.querySelector('textarea').getBoundingClientRect(),s=row.querySelector('button').getBoundingClientRect();return s.left>=b.right && s.right<=row.getBoundingClientRect().right+1 && row.scrollWidth<=row.clientWidth;})()`), true, 'send stays right without horizontal overflow');
+  }
+  await evaluate(`(()=>{window.imeBody=document.querySelector('.task-input-composer textarea');imeBody.focus();imeBody.value='한';imeBody.dispatchEvent(new CompositionEvent('compositionstart'));imeBody.dispatchEvent(new Event('input'));inputDispose.refresh();})()`);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(await evaluate('imeBody===document.querySelector(".task-input-composer textarea") && document.activeElement===imeBody'), true, 'metadata refresh preserves active IME node');
+  await evaluate(`imeBody.value='한글';imeBody.dispatchEvent(new CompositionEvent('compositionend'));`);
+  assert.equal(await evaluate('document.activeElement.value'), '한글');
+  await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+  await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  assert.equal(await evaluate('document.activeElement.value.includes("\\n")'), true, 'Enter inserts a line break');
+  assert.equal(await evaluate('inputCalls.some(x=>x.route.endsWith("messages/submit"))'), false, 'IME and Enter never submit');
+  const compactShot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
+  await writeFile(path.join(process.env.TASK_TMP, 'task-input-compact-mobile.png'), Buffer.from(compactShot.data, 'base64'));
+  await command('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
   assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /목표·고정 입력·수용조건이 달라질 때 변경을 승인합니다/);
   await evaluate(`(()=>{const body=document.querySelector('.task-input-composer textarea');body.value='Task 원문';body.dispatchEvent(new Event('input'));document.querySelector('.task-input-composer form').requestSubmit();})()`);
   await wait('document.querySelector(".task-input-composer [role=status]").textContent.includes("전송 확인 중") && inputCalls.some(x=>x.route.endsWith("messages/submit"))');
   const original = await evaluate('inputCalls.find(x=>x.route.endsWith("messages/submit")).q');
+  assert.equal(await evaluate('document.querySelector(".task-input-composer textarea").disabled'), true, 'uncertain send keeps exact body locked');
   await evaluate('inputFailure=403; document.querySelector(".task-input-composer form").requestSubmit()');
   await wait('inputCalls.filter(x=>x.route.endsWith("messages/submit")).length===2');
   assert.equal(await evaluate('document.querySelector(".task-input-composer textarea").value'), 'Task 원문');
@@ -49,6 +71,9 @@ export async function testTaskInputBrowser(evaluate, command) {
   await wait('document.querySelector(".task-input-composer [role=status]").textContent.includes("저장됨")');
   assert.deepEqual(await evaluate('inputCalls.filter(x=>x.route.endsWith("messages/submit")).map(x=>x.q)'), [original, original, original]);
   assert.equal(await evaluate('inputCalls.filter(x=>x.route.endsWith("messages/submit")).every(x=>x.auth==="Bearer operator")'), true);
+  await evaluate(`(()=>{const b=document.querySelector('.task-input-composer textarea');b.focus();b.setSelectionRange(2,4);inputRows[0].State='invocation_received';inputRows[0].Invocation='call';inputDispose.refresh();})()`);
+  await wait('document.querySelector(".task-input-composer [role=status]").textContent.includes("호출 입력에 포함")');
+  assert.deepEqual(await evaluate('[document.activeElement.dataset.inputControl,document.activeElement.selectionStart,document.activeElement.selectionEnd]'), ['body', 2, 4], 'receipt update preserves focus and selection');
   await evaluate(`(()=>{const body=document.querySelector('.task-input-composer textarea');body.value='Task 전용 초안';body.dispatchEvent(new Event('input'));mountInput('other');})()`);
   await wait('document.querySelector(".task-input-composer textarea").value===""');
   await evaluate('mountInput()');
@@ -87,6 +112,26 @@ export async function testTaskInputBrowser(evaluate, command) {
   await new Promise(resolve => setTimeout(resolve, 40));
   await evaluate('mountInput()');
   await wait('document.querySelector(".task-input-composer textarea").value==="재진입 후 최신 초안"');
+  await evaluate(`document.querySelector('#run-tab-1').click();window.inputLogError='log offline';window.inputReadError='receipt offline';closeInputStream({state:'scope_reset'});inputDispose.refresh()`);
+  await wait('document.querySelector(".progress-reader-status").textContent.includes("log offline") && !!document.querySelector("[data-input-query-error]")');
+  assert.equal(await evaluate('document.querySelectorAll(".task-input-record").length'), 1, 'failed log refresh retains existing timeline');
+  assert.equal(await evaluate('document.querySelector("[data-run-status]").textContent.includes("log offline")'), false, 'log error is not duplicated above tabs');
+  const errorShot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
+  await writeFile(path.join(process.env.TASK_TMP, 'task-input-independent-errors.png'), Buffer.from(errorShot.data, 'base64'));
+  await evaluate('window.inputLogError="";document.querySelector("[data-log-retry]").click()');
+  await wait('document.querySelector(".progress-reader-status").textContent===""');
+  assert.match(await evaluate('document.querySelector("[data-input-query-error]").textContent'), /receipt offline/, 'log success cannot clear input query error');
+  await evaluate('window.inputReadError="";inputDispose.refresh()');
+  await wait('!document.querySelector("[data-input-query-error]")');
+  // The same reconnect/ready notices are deduplicated by the model; the view
+  // must still clear stale text on every connection transition.
+  for (let cycle = 0; cycle < 2; cycle++) {
+    await evaluate(`inputStream.onEvent({type:'ready',data:{Cursor:'10.'+'a'.repeat(43)}});closeInputStream({state:'reconnecting'})`);
+    await wait('document.querySelector(".progress-reader-status").textContent.includes("다시 연결")');
+    await new Promise(resolve => setTimeout(resolve, 550));
+    await evaluate(`inputStream.onEvent({type:'ready',data:{Cursor:'10.'+'a'.repeat(43)}})`);
+    await wait('document.querySelector(".progress-reader-status").textContent===""');
+  }
   await evaluate('inputDispose()');
   console.log('PASS: mounted Task composer/log/requirements, auth replay, task drafts and no implicit Start');
 }

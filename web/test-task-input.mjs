@@ -136,3 +136,29 @@ assert.equal(correctionCommands[1].Mode, 'exact');
 assert.deepEqual([...new Set(correctionRoutes)].sort(), ['/api/execution/control/preview','/api/execution/control/query','/api/execution/control/start','/api/task/messages/submit'].sort());
 assert.deepEqual(correctionCommands[1].ExpectedGraphs, owner.Graphs, 'interpretation correction reuses existing graph expectation without amendment');
 console.log('PASS: interpretation correction uses ordinary input and exact Start without requirement adoption');
+
+let queryFails = false, releaseSend;
+const separated = new TaskInputController(target, async (route, q) => {
+  if (route.endsWith('/query')) {
+    if (queryFails) throw Error('query offline');
+    return { ...target, Entries: [], Candidates: [], Next: 0, More: false };
+  }
+  return new Promise((_resolve, reject) => { releaseSend = reject; });
+}, undefined, undefined, () => 'separate-errors');
+separated.body = 'preserve send failure';
+const failedSend = separated.submit(1); releaseSend(Error('send offline')); await failedSend;
+const sendError = separated.error;
+queryFails = true; await separated.refresh();
+assert.match(separated.queryError, /query offline/); assert.equal(separated.error, sendError);
+queryFails = false; await separated.refresh();
+assert.equal(separated.queryError, ''); assert.equal(separated.error, sendError, 'successful unrelated query cannot erase send failure');
+const replaying = separated.submit(1);
+separated.merge([receipts(separated.command)]);
+releaseSend(Error('late transport error')); await replaying;
+assert.equal(separated.status, 'accepted'); assert.equal(separated.error, '', 'verified receipt wins over late send error');
+let releaseStale;
+const staleErrors = new TaskInputController(target, () => new Promise((_resolve, reject) => { releaseStale = reject; }));
+const staleQuery = staleErrors.refresh(); staleErrors.dispose(); staleErrors.queryError = 'new generation';
+releaseStale(Error('old generation')); await staleQuery;
+assert.equal(staleErrors.queryError, 'new generation');
+console.log('PASS: input query/send errors recover independently; receipts and generation fences reject stale errors');
