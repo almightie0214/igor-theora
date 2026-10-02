@@ -6,6 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 type PreservedSourceAccountingCommand struct {
@@ -74,10 +77,11 @@ func (s *Store) LinkPreservedSourceAccounting(ctx context.Context, c PreservedSo
 			return e
 		}
 		out = PreservedSourceAccountingReceipt{Source: c.Source, Command: c.Command, Project: c.Project, Workflow: c.Workflow, SourceWorkflow: c.SourceWorkflow, SealDigest: initial.Digest}
-		for _, account := range sourceAccountingContributions(seal, c.Project, c.SourceWorkflow) {
-			if e = replacePreservedSourceAccount(ctx, tx, c.Project, c.Workflow, c.Source, account); e != nil {
-				return e
-			}
+		accounts := sourceAccountingContributions(seal, c.Project, c.SourceWorkflow)
+		if e = replacePreservedSourceAccounts(ctx, tx, c.Project, c.Workflow, c.Source, accounts); e != nil {
+			return e
+		}
+		for _, account := range accounts {
 			out.Accounts = append(out.Accounts, account.Identity)
 			out.Unknown = out.Unknown || publicExecutionBudget(account.Summary).UnknownUsage != 0
 		}
@@ -106,6 +110,20 @@ func sourceAccountingContributions(seal PreservedSourceSeal, project, workflow s
 	return []PreservedSourceAccount{{Identity: identity, Summary: BudgetSummary{Identity: identity, Unsettled: []string{"original native account unavailable"}, MeterStatus: "unavailable"}}}
 }
 
+// Replace one original-owner observation as a batch before deriving its total;
+// every preserved account must refer to the same completed source observation.
+func replacePreservedSourceAccounts(ctx context.Context, tx *sql.Tx, project, workflow, source string, accounts []PreservedSourceAccount) error {
+	if err := validateWorkflowBudgetCoverage(ctx, tx, project, workflow); err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		if err := replacePreservedSourceAccount(ctx, tx, project, workflow, source, account); err != nil {
+			return err
+		}
+	}
+	return refreshWorkflowBudgetTotals(ctx, tx, project, workflow)
+}
+
 func replacePreservedSourceAccount(ctx context.Context, tx *sql.Tx, project, workflow, source string, account PreservedSourceAccount) error {
 	var prior workflowBudgetRecord
 	var priorSource string
@@ -118,41 +136,46 @@ func replacePreservedSourceAccount(ctx context.Context, tx *sql.Tx, project, wor
 	if found && (priorSource != source || json.Unmarshal(raw, &prior) != nil) {
 		return ErrConflict
 	}
-	var totals workflowBudgetTotals
-	if _, err = readWorkflowBudgetJSON(ctx, tx, `SELECT totals FROM studio_workflow_budget_totals WHERE project=? AND workflow=?`, &totals, project, workflow); err != nil {
+	used, _, err := tokenUsage(account.Summary)
+	if err != nil && !errors.Is(err, budgetplan.ErrUnknown) {
 		return err
 	}
-	var current int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_workflow_budget_accounts WHERE project=? AND workflow=? AND identity=?`, project, workflow, account.Identity).Scan(&current); err != nil {
+	next := workflowBudgetRecord{Budget: *publicExecutionBudget(account.Summary), TokenUsed: used}
+	raw, err = json.Marshal(next)
+	if err != nil {
 		return err
 	}
-	budget := *publicExecutionBudget(account.Summary)
-	used := new(saturatedAdd(account.Summary.InputTokens, account.Summary.OutputTokens))
-	next := workflowBudgetRecord{Budget: budget, TokenUsed: used}
-	if current == 0 {
-		old := workflowBudgetTotals{}
-		if found {
-			old = workflowBudgetContribution(prior)
-		}
-		if err = replaceWorkflowBudgetTotals(&totals, old, workflowBudgetContribution(next)); err != nil {
-			return err
-		}
-	}
-	raw, _ = json.Marshal(next)
-	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_preserved_source_accounts VALUES(?,?,?,?,?,?) ON CONFLICT(project,workflow,identity) DO UPDATE SET native_head=excluded.native_head,budget=excluded.budget`, project, workflow, account.Identity, source, account.Head, raw); err != nil {
-		return err
-	}
-	raw, _ = json.Marshal(totals)
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_workflow_budget_totals VALUES(?,?,?) ON CONFLICT(project,workflow) DO UPDATE SET totals=excluded.totals`, project, workflow, raw)
+	_, err = tx.ExecContext(ctx, `INSERT INTO studio_preserved_source_accounts VALUES(?,?,?,?,?,?) ON CONFLICT(project,workflow,identity) DO UPDATE SET native_head=excluded.native_head,budget=excluded.budget`, project, workflow, account.Identity, source, account.Head, raw)
 	return err
 }
 
-// Existing persistWorkflowBudget uses this only when its current account is
-// absent, replacing the source contribution instead of charging it twice.
-func preservedBudgetContribution(ctx context.Context, tx *sql.Tx, project, workflow, identity string) (workflowBudgetRecord, bool, error) {
-	var prior workflowBudgetRecord
-	found, err := readWorkflowBudgetJSON(ctx, tx, `SELECT budget FROM studio_preserved_source_accounts WHERE project=? AND workflow=? AND identity=?`, &prior, project, workflow, identity)
-	return prior, found, err
+// A preserved projection's stored token counter is not policy authority. Read
+// its exact current original-owner account, retaining unavailable usage as nil.
+func preservedWorkflowTokenUsage(seal PreservedSourceSeal, project, head string, budget ExecutionBudgetObservation) (*uint64, error) {
+	for _, account := range seal.Accounts {
+		if account.Project != project || account.Identity != budget.Identity || account.Head != head {
+			continue
+		}
+		if !reflect.DeepEqual(*publicExecutionBudget(account.Summary), budget) {
+			return nil, ErrConflict
+		}
+		for _, evidence := range seal.Evidence {
+			if evidence.Kind != "native_budget_account" || evidence.Identity != account.Identity || evidence.Digest != account.Digest {
+				continue
+			}
+			var original BudgetSummary
+			if sha256.Sum256(evidence.Raw) != account.Digest || json.Unmarshal(evidence.Raw, &original) != nil || original.Identity != account.Identity || !reflect.DeepEqual(original, account.Summary) {
+				return nil, ErrConflict
+			}
+			used, _, err := tokenUsage(original)
+			if errors.Is(err, budgetplan.ErrUnknown) {
+				return nil, nil
+			}
+			return used, err
+		}
+		return nil, nil
+	}
+	return nil, nil
 }
 
 func latestPreservedSourceTx(ctx context.Context, tx *sql.Tx, source string) (out PreservedSourceSeal, err error) {
@@ -237,24 +260,25 @@ func (s *Store) persistPreservedSourceObservation(ctx context.Context, c Preserv
 		if e != nil {
 			return e
 		}
-		var targets [][3]string
+		// Source workflows can converge on one current target. Fold only after
+		// every account from this observation has replaced that target's rows.
+		targets := make(map[[2]string][]PreservedSourceAccount)
 		for rows.Next() {
 			var target [3]string
 			if e = rows.Scan(&target[0], &target[1], &target[2]); e != nil {
 				_ = rows.Close()
 				return e
 			}
-			targets = append(targets, target)
+			key := [2]string{target[0], target[1]}
+			targets[key] = append(targets[key], sourceAccountingContributions(out, target[0], target[2])...)
 		}
 		e = errors.Join(rows.Err(), rows.Close())
 		if e != nil {
 			return e
 		}
-		for _, target := range targets {
-			for _, account := range sourceAccountingContributions(out, target[0], target[2]) {
-				if e = replacePreservedSourceAccount(ctx, tx, target[0], target[1], c.Source, account); e != nil {
-					return e
-				}
+		for target, accounts := range targets {
+			if e = replacePreservedSourceAccounts(ctx, tx, target[0], target[1], c.Source, accounts); e != nil {
+				return e
 			}
 		}
 		for _, account := range out.Accounts {

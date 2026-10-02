@@ -26,8 +26,9 @@ type WorkRecoverySource struct {
 }
 
 type WorkRecoveryEvidence struct {
-	Continuation       *RunManifest    `json:",omitempty"`
-	Budget             *BudgetSnapshot `json:",omitempty"`
+	PreflightStop      *WorkRecoveryPreflightStop `json:",omitempty"`
+	Continuation       *RunManifest               `json:",omitempty"`
+	Budget             *BudgetSnapshot            `json:",omitempty"`
 	FreshEligible      bool
 	AccountingObserved bool
 	Blocker            string `json:",omitempty"`
@@ -44,7 +45,7 @@ type WorkRecoveryAdmission struct {
 var errRecoveryBudgetExhausted = errors.New("Studio recovery budget exhausted")
 
 func validateWorkRecoveryBinding(b WorkRecoveryBinding) error {
-	for _, value := range []string{b.Project, b.Goal, b.Task, b.SourceWorkUnit, b.SourceRun} {
+	for _, value := range []string{b.Project, b.Goal, b.Task, b.SourceRun} {
 		if !validKey(value) {
 			return ErrConflict
 		}
@@ -54,7 +55,7 @@ func validateWorkRecoveryBinding(b WorkRecoveryBinding) error {
 	}
 	seen := map[string]bool{}
 	for _, source := range b.Sources {
-		if seen[source.WorkUnit] || !validKey(source.WorkUnit) || !validRecoveryRuns(source.Runs) {
+		if seen[source.WorkUnit] || !validIdentityText(source.WorkUnit) || !validRecoveryRuns(source.Runs) {
 			return ErrConflict
 		}
 		seen[source.WorkUnit] = true
@@ -135,7 +136,11 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 	}
 	out.FreshEligible = true
 	m, err := s.WorkExecutionManifest(ctx, b.Project, b.SourceRun)
-	if errors.Is(err, sql.ErrNoRows) {
+	// Accounting and effects were authenticated independently above. A retained
+	// packet that cannot execute under the current contract only rules out
+	// continuation; storage failures still prevent recovery.
+	switch {
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrConflict):
 		return out, nil
 	}
 	if err != nil {
@@ -154,6 +159,13 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 	}
 	if result.Run == "" {
 		return out, nil
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		out.PreflightStop, err = readWorkRecoveryPreflightStop(ctx, tx, m)
+		return err
+	})
+	if err != nil {
+		return WorkRecoveryEvidence{}, err
 	}
 	_, err = s.recoverableWorkSessionWorkspace(ctx, m)
 	if err == nil {
@@ -202,6 +214,7 @@ func (s *Store) AdmitFreshWork(ctx context.Context, c AdmissionCommand) (RunMani
 	if err != nil {
 		return RunManifest{}, err
 	}
+	current := c.current
 	c.current = func(ctx context.Context, tx *sql.Tx) error {
 		seal, limits, err := readWorkRecoveryAccount(ctx, tx, *c.Origin.WorkExecution.FreshRecovery)
 		if err != nil {
@@ -209,6 +222,9 @@ func (s *Store) AdmitFreshWork(ctx context.Context, c AdmissionCommand) (RunMani
 		}
 		if seal != *c.recovery || (limits != nil && string(budgetLimits(*limits)) != string(budgetLimits(c.Budget))) {
 			return ErrConflict
+		}
+		if current != nil {
+			return current(ctx, tx)
 		}
 		return nil
 	}
@@ -221,6 +237,9 @@ func requireRecoveryAdmission(c AdmissionCommand) error {
 		return nil
 	}
 	if validateFreshRecoveryRequest(q) != nil || c.recovery == nil || c.recovery.BindingDigest != recoveryBindingDigest(*q.FreshRecovery) {
+		return ErrConflict
+	}
+	if c.fix != nil && c.fix.BudgetIdentity != c.recovery.BudgetIdentity {
 		return ErrConflict
 	}
 	return nil

@@ -256,7 +256,11 @@ func installLearningWire(t *testing.T, rt *bridgeRuntime) *learningWireCapture {
 			outputBytes, _ := json.Marshal(map[string]any{"contract": "implementation_result", "summary": "applied " + learningFact, "learning_use_refs": []string{binding.Observation}})
 			output = string(outputBytes)
 		}
-		fmt.Fprint(w, developmentStream(output, "", ""))
+		var submission map[string]any
+		_ = json.Unmarshal([]byte(output), &submission)
+		submission["submitted_paths"] = []string{"nested/parents/" + r.Header.Get("session-id") + ".txt"}
+		encoded, _ := json.Marshal(submission)
+		fmt.Fprint(w, developmentStream(string(encoded), "", ""))
 	}))
 	t.Cleanup(server.Close)
 	bootstrap := newProductionWireFixture(t)

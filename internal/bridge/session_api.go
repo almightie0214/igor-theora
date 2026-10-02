@@ -15,6 +15,7 @@ type sessionReconcileCommand struct {
 }
 
 func (h *LocalAPI) developmentRoutes(s *developmentSession) {
+	h.metadataSession = s
 	h.sessionObservationRoutes(s)
 	h.sessionProcessRoutes(s)
 	h.routes["/api/development/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) { return s.observe(), nil })}

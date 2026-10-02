@@ -11,14 +11,15 @@ import (
 // ImplementationCommand captures an already committed, quiescent owned checkout.
 // The trusted caller holds the exclusive Flow workspace lease throughout capture;
 // neither an agent's completion message nor an ownership receipt grants that lease.
-// Dirty files (including ignored files) are rejected, never auto-added or committed.
+// Normal dirty files are rejected. Only the sealed ignored inventory may remain.
 // Submodules and sparse/hidden index entries fail closed: their bytes cannot be
 // promised by this repository's object retention alone.
 type ImplementationCommand struct {
-	Worktree       WorktreeReceipt
-	Commit         string
-	SourceAgentRun AgentRunID
-	Finalization   ImplementationFinalization
+	ExcludedInventory ExcludedInventory
+	Worktree          WorktreeReceipt
+	Commit            string
+	SourceAgentRun    AgentRunID
+	Finalization      ImplementationFinalization
 }
 
 type ImplementationFinalization struct {
@@ -66,7 +67,7 @@ func CaptureImplementation(ctx context.Context, c ImplementationCommand, port Wo
 }
 
 func implementationCaptureArtifact(ctx context.Context, c ImplementationCommand, port WorktreeLeasePort) (ImplementationArtifact, error) {
-	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validKey(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
+	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validIdentityText(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
 		return ImplementationArtifact{}, errors.New("exact implementation commit and Flow workspace lease required")
 	}
 	r := c.Worktree
@@ -85,7 +86,7 @@ func implementationCaptureArtifact(ctx context.Context, c ImplementationCommand,
 	if owned != r {
 		return ImplementationArtifact{}, ErrConflict
 	}
-	if err = validateImplementationCheckout(ctx, r, c.Commit); err != nil {
+	if err = validateImplementationSourceCheckout(ctx, r, c.Commit, c.ExcludedInventory); err != nil {
 		return ImplementationArtifact{}, err
 	}
 	tree, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", c.Commit+"^{tree}")
@@ -96,7 +97,7 @@ func implementationCaptureArtifact(ctx context.Context, c ImplementationCommand,
 	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.BaseCommit, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, WorkUnit: o.WorkUnit, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner, SourceAgentRun: c.SourceAgentRun, FinalizationWorkUnit: c.Finalization.WorkUnit, FinalizationRunID: c.Finalization.RunID, FinalizationEpoch: c.Finalization.Epoch}}
 	// Recheck after resolving metadata. Exclusive lease/quiescence, not polling,
 	// is the concurrency guarantee against source writers during capture.
-	if err = validateImplementationCheckout(ctx, r, c.Commit); err != nil {
+	if err = validateImplementationSourceCheckout(ctx, r, c.Commit, c.ExcludedInventory); err != nil {
 		return ImplementationArtifact{}, err
 	}
 	return a, nil

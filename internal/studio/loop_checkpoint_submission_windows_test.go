@@ -45,10 +45,7 @@ func checkpointFixerFixture(t *testing.T) *checkpointRecoveryFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fix.Execution.Workspace = t.TempDir()
-	if err := os.WriteFile(filepath.Join(fix.Execution.Workspace, "x"), []byte("preserved fixer Tool output"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	fix.Execution.Workspace = checkpointFixerWorkspace(t, fix.Request)
 	m, err := s.AdmitFix(t.Context(), fix)
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +57,20 @@ func checkpointFixerFixture(t *testing.T) *checkpointRecoveryFixture {
 	return f
 }
 
+func checkpointFixerWorkspace(t *testing.T, q WorkExecutionRequest) string {
+	t.Helper()
+	c, lease := worktreeFixture(t)
+	c.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	w, err := AllocateWorktree(t.Context(), c, lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(w.Path, "x"), []byte("preserved fixer Tool output"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return w.Path
+}
+
 func TestLoopCheckpointPreservesFixerSubmissionRejection(t *testing.T) {
 	f := checkpointFixerFixture(t)
 	var resumedBody []byte
@@ -69,10 +80,10 @@ func TestLoopCheckpointPreservesFixerSubmissionRejection(t *testing.T) {
 		case 1:
 			fmt.Fprint(w, codecStream())
 		case 2:
-			fmt.Fprint(w, roleFinalStream(`{"contract":"implementation_result","summary":"finding omitted"}`))
+			fmt.Fprint(w, roleFinalStream(`{"contract":"implementation_result","summary":"finding omitted","submitted_paths":["x"]}`))
 		default:
 			resumedBody, _ = io.ReadAll(r.Body)
-			fmt.Fprint(w, roleFinalStream(`{"contract":"implementation_result","summary":"finding corrected","dispositions":[{"finding":"f","status":"applied","evidence":"x.go fixed and regression passed"}]}`))
+			fmt.Fprint(w, roleFinalStream(`{"contract":"implementation_result","summary":"finding corrected","submitted_paths":["x"],"dispositions":[{"finding":"f","status":"applied","evidence":"x.go fixed and regression passed"}]}`))
 		}
 	}))
 	t.Cleanup(server.Close)

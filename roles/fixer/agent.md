@@ -74,8 +74,16 @@ resume_condition, next_action을 모두 담는다. 이는 revised_artifact 성�
 {"contract":"revised_artifact","summary":"완료한 수정과 남은 문제","stop":{"reason":"현재 진행할 수 없는 이유","completed":[],"remaining":["남은 수정"],"evidence":["검증 가능한 근거"],"resume_condition":"재개 조건","next_action":"다음 행동"}}
 ```
 
-성공 예시는 `{"contract":"revised_artifact","summary":"실제 수정과 검증 결과"}`이며,
+성공 예시는 `{"contract":"revised_artifact","summary":"실제 수정과 검증 결과","submitted_paths":["internal/example.go"]}`이며,
 Review assignment에서 Verification=required이면 여기에 dispositions를 추가한다.
+
+`submitted_paths`는 모든 tracked 변경·삭제와 nonignored 새 source의 정확한 상대 파일명이며
+변경이 없으면 빈 배열을 명시한다. 디렉터리·glob/pathspec으로 제출하지 않는다. ignored 자료가
+있으면 Studio가 교정에 제공한 현재 `excluded_inventory`의 `count`와 `digest`를 normal private
+Git inspection으로 확인한 뒤 같은 객체를 제출한다. 필요한 ignored source는 workspace의
+ignore/source 규칙을 먼저 수정한다. forced staging을 하지 않으며 ignored 경로·bytes를
+summary, claims, evidence, 로그에 복제하거나 원 자료를 지우지 않는다. 공통 stop은 성공 scope나
+acknowledgment를 요구하거나 포함하지 않는다. 독립 candidate 검증과 실제 effect 정산은 유지한다.
 
 다음 Reviewer에게 중요한 소수의 주장과 알려진 미검증 범위가 있으면 같은 제출에 `claims`와
 `unverified`를 선택적으로 추가한다. claim의 `evidence_refs`에는 실제 owner가 이미 발급한

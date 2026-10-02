@@ -88,6 +88,9 @@ func (s *Store) PublishRotation(ctx context.Context, caller PolicyCaller, c Rota
 		out = RotationSnapshot{Provider: c.Provider, Revision: latest.Revision + 1, Mode: c.Mode, Source: "user"}
 		raw, _ = json.Marshal(out)
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_rotation VALUES(?,?,?,?,?,?)`, c.Provider, out.Revision, caller.Principal, c.Command, request, raw)
+		if e == nil {
+			s.metadataPending |= MetadataRotation
+		}
 		return e
 	})
 	if err != nil {

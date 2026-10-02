@@ -12,8 +12,8 @@ func TestLoopOutputPreservesFindingsPresence(t *testing.T) {
 	for _, output := range []LoopOutput{
 		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}},
 		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "fail", Findings: []string{reviewFindingSample}},
-		{Contract: "implementation_result", Summary: "implemented"},
-		{Contract: "revised_artifact", Summary: "revised"},
+		{Contract: "implementation_result", SubmittedPaths: []string{}, Summary: "implemented"},
+		{Contract: "revised_artifact", SubmittedPaths: []string{}, Summary: "revised"},
 	} {
 		t.Run(output.Contract, func(t *testing.T) {
 			raw, err := json.Marshal(output)

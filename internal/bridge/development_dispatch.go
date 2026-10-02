@@ -21,7 +21,6 @@ type DevelopmentBinding struct {
 	Workspace            *studio.WorktreeReceipt
 	Gate                 studio.StructuralGateCommand
 	GateCurrent          func(context.Context, studio.ProcessApproval) error `json:"-"`
-	SourcePaths          []string
 	Assignment           flow.WorkID
 }
 
@@ -88,6 +87,9 @@ func (a *agentRuntime) developmentFailureCommand(ctx context.Context, q flow.Exe
 				c.Reason = "admission_failed"
 			}
 		}
+		if (stage == flow.DevelopmentImplement || stage == flow.DevelopmentFix) && a.submissionPreflightSettled(ctx, q, err) {
+			c.Class, c.EffectState, c.Reason = "parked", "settled", "submission_not_started"
+		}
 		c.RemainingWork = "reconcile development executor: " + err.Error()
 		if c.EffectState == "settled" {
 			c.RemainingWork = "repair development executor: " + err.Error()
@@ -98,6 +100,42 @@ func (a *agentRuntime) developmentFailureCommand(ctx context.Context, q flow.Exe
 		}
 	}
 	return c
+}
+
+// A no-start seal error says nothing about independent Tool effects. Consume
+// both owners' current evidence before exposing a correctable settled failure.
+func (a *agentRuntime) submissionPreflightSettled(ctx context.Context, q flow.ExecutionRequest, cause error) bool {
+	if !errors.Is(cause, studio.ErrSubmissionNotStarted) {
+		return false
+	}
+	operations, err := a.root.flow.PendingExecutionOperations(ctx, q.Project)
+	if err != nil {
+		return false
+	}
+	for _, operation := range operations {
+		if operation.RunID == q.RunID {
+			return false
+		}
+	}
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
+	if err != nil {
+		return false
+	}
+	for cursor := ""; ; {
+		effects, err := a.store.ToolEffects(ctx, m.Admission.Lane, m.ID, cursor, 100)
+		if err != nil {
+			return false
+		}
+		for _, effect := range effects {
+			if effect.Status == studio.ToolEffectUnknown {
+				return false
+			}
+		}
+		if len(effects) < 100 {
+			return true
+		}
+		cursor = effects[len(effects)-1].Dispatch
+	}
 }
 
 // An absent operation is no-start evidence only for this stage's exact owner

@@ -53,15 +53,16 @@ type localRoute struct {
 // bearer must be delivered over a trusted host channel, never URL/log/storage.
 // All routes use POST JSON, including read-only queries, to require exact Origin.
 type LocalAPI struct {
-	mu            sync.RWMutex
-	closed        bool
-	session       *OperatorCommands
-	config        LocalAPIConfig
-	routes        map[string]localRoute
-	streams       map[*localRunLogStream]struct{}
-	streamRT      *bridgeRuntime
-	changed       func()
-	acceptProject func(flow.ProjectKey) bool
+	mu              sync.RWMutex
+	closed          bool
+	session         *OperatorCommands
+	config          LocalAPIConfig
+	routes          map[string]localRoute
+	streams         map[*localRunLogStream]struct{}
+	streamRT        *bridgeRuntime
+	metadataSession *developmentSession
+	changed         func()
+	acceptProject   func(flow.ProjectKey) bool
 }
 
 func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {
@@ -161,7 +162,7 @@ func (h *LocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.allowLocalRequest(w, r) {
 		return
 	}
-	if h.serveRunLogStream(w, r) {
+	if h.serveRunLogStream(w, r) || h.serveProjectStream(w, r) {
 		return
 	}
 	h.mu.RLock()

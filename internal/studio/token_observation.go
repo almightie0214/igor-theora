@@ -10,17 +10,19 @@ import (
 )
 
 type tokenWorkEvidence struct {
-	ModelRetryCharges []modelRetryCharge
-	Admission         string
-	Review            json.RawMessage
-	Fix               *FixAdmission
-	ContextHead       string
-	Submission        *LoopOutput
-	ToolResults       []tokenToolEvidence
-	Task              *tokenTaskEvidence
-	Checkpoint        ProgressCheckpoint
-	CheckpointRun     AgentRunID
-	RemainingWork     string
+	ModelRetryCharges  []modelRetryCharge
+	Admission          string
+	Review             json.RawMessage
+	Fix                *FixAdmission
+	ContextHead        string
+	Submission         *LoopOutput
+	ToolResults        []tokenToolEvidence
+	Task               *tokenTaskEvidence
+	Checkpoint         ProgressCheckpoint
+	CheckpointRun      AgentRunID
+	RemainingWork      string
+	SubmissionContract *submissionContract      `json:",omitempty"`
+	SubmissionRecovery *tokenSubmissionRecovery `json:",omitempty"`
 	// Exact ordered settled invocation content includes post-checkpoint results,
 	// failures and work receipts. Original payloads remain in their owner journal.
 	Results []InvocationResult
@@ -69,6 +71,15 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	b.ModelRetryCharges = b.workerRetryCharges()
 	work := tokenWorkEvidence{ModelRetryCharges: b.ModelRetryCharges, Admission: budgetplan.Digest(json.RawMessage(admission)), Checkpoint: b.Checkpoint, CheckpointRun: b.CheckpointRun, RemainingWork: b.RemainingWork}
 	work.Submission = r.Output
+	var crew struct{ Role struct{ Output string } }
+	if err = json.Unmarshal(a.Crew, &crew); err != nil {
+		return
+	}
+	work.SubmissionContract = currentSubmissionContract(crew.Role.Output)
+	work.SubmissionRecovery, err = readTokenSubmissionRecovery(ctx, tx, a.Origin.WorkExecution)
+	if err != nil {
+		return
+	}
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT view_id FROM studio_context_heads WHERE run_id=?),'')`, c.Run).Scan(&work.ContextHead)
 	if err != nil {
 		return
@@ -103,7 +114,15 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 	}
 	if a.Review != nil {
 		var err error
-		work.Review, err = reviewerContext(a.Review)
+		work.Review, err = json.Marshal(a.Review)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var runs map[AgentRunID]bool
+	if len(samples) != 0 {
+		var err error
+		runs, err = admittedWorkRuns(ctx, tx, a)
 		if err != nil {
 			return nil, err
 		}
@@ -117,6 +136,9 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 		var dispatch DispatchEvidence
 		if err = json.Unmarshal(evidence, &dispatch); err != nil {
 			return nil, err
+		}
+		if !runs[AgentRunID(dispatch.Operation.Binding.AgentRun)] {
+			continue
 		}
 		if dispatch.Invocation == nil {
 			return nil, ErrConflict

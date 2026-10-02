@@ -33,7 +33,13 @@ func TestClaimReceiptsAndLease(t *testing.T) {
 		t.Fatalf("double init %v", err)
 	}
 	req := assertClaimReceipts(t, r, b)
+	changed, cancel, err := r.SubscribeMetadataChanges()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
 	assertLeaseLiveness(t, r, req, &now)
+	metadataSignal(t, changed, false)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}

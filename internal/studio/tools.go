@@ -185,6 +185,10 @@ func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCa
 		if e != nil {
 			return e
 		}
+		// Successful reads change receipt/log evidence, not execution projections.
+		if c.Tool == "workspace.read" && r.Status == ToolSucceeded {
+			s.metadataPending = metadataLogOnly
+		}
 		if c.Tool == "source.read" && r.Status == ToolSucceeded && validProjectSourceHandle(c.Source) {
 			if e = recordOpenedRetrievalTx(persist, tx, c, r); e != nil {
 				return e
@@ -223,6 +227,9 @@ func (s *Store) beginFileToolCall(ctx context.Context, c ToolCall, digest [32]by
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, c.Run, c.ID, digest[:], receipt)
+		if e == nil && c.Tool == "workspace.read" {
+			s.metadataPending = metadataLogOnly
+		}
 		fresh = e == nil
 		return toolPersistenceError(e)
 	})
@@ -246,7 +253,7 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 		return s.reopenSharedContextSource(ctx, m, c)
 	}
 	if m.Admission.Review != nil {
-		return nil, permissionDeniedError(errors.New("Reviewer historical source required"))
+		return s.reviewerEvidenceSource(ctx, m, c)
 	}
 	if strings.HasPrefix(c.Source, "input:") {
 		material := m.Admission.Origin.WorkExecution.Material
@@ -254,7 +261,10 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 			return nil, ErrConflict
 		}
 		input, ok := material.Inputs[strings.TrimPrefix(c.Source, "input:")]
-		if !ok || sha256.Sum256(input.Payload) != input.Digest || c.Offset > len(input.Payload) {
+		if !ok {
+			return nil, invalidArgument("unknown input source; use an ExactOpen handle from the provided Inputs", []ToolFieldIssue{{Name: "source", Issue: "invalid"}})
+		}
+		if sha256.Sum256(input.Payload) != input.Digest || c.Offset > len(input.Payload) {
 			return nil, ErrConflict
 		}
 		return slices.Clone(input.Payload[c.Offset : c.Offset+min(c.Limit, len(input.Payload)-c.Offset)]), nil
@@ -291,8 +301,11 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 	if err != nil {
 		return RunManifest{}, err
 	}
-	if m.Admission.Review != nil && !slices.Contains([]string{"workspace.read", "source.read", "context.search"}, c.Tool) {
+	if m.Admission.Review != nil && !slices.Contains([]string{"workspace.read", "workspace.diff", "source.read", "context.search"}, c.Tool) {
 		return RunManifest{}, permissionDeniedError(errors.New("Reviewer Tool denied"))
+	}
+	if c.Tool == "workspace.diff" && m.Admission.Review == nil {
+		return RunManifest{}, permissionDeniedError(errors.New("fixed Reviewer candidate required"))
 	}
 	if c.Tool == "tool.request" && (s.temporaryTools == nil || s.temporaryTools.Request == nil) {
 		return m, capabilityUnavailableError(ErrUnavailable)
@@ -307,7 +320,7 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 			allowed = true
 		}
 	}
-	if !allowed || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read", "context.search", "tool.request"}, c.Tool) {
+	if !allowed || !slices.Contains([]string{"workspace.read", "workspace.diff", "workspace.write", "workspace.patch", "process.run", "source.read", "context.search", "tool.request"}, c.Tool) {
 		return RunManifest{}, permissionDeniedError(errors.New("Tool denied"))
 	}
 	if err := validateBrokerCall(c); err != nil {
@@ -319,6 +332,9 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 func validateBrokerCall(c ToolCall) error {
 	if !validKey(c.ID) || !validKey(c.Invocation) || len(c.Content) > MaxToolSourceBytes || c.Offset < 0 || c.Limit < 0 || c.Limit > MaxToolOutputBytes {
 		return errors.New("invalid Tool call bounds")
+	}
+	if c.Tool == "workspace.diff" && invalidToolRange(c) {
+		return errors.New("bounded diff range required")
 	}
 	if c.Tool == "workspace.patch" {
 		return validatePatch(c.Files)

@@ -85,7 +85,7 @@ func (s *Store) activateVerifiedGrant(ctx context.Context, c grantActivation, g 
 		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_credentials VALUES(?,?,?)`, revision, old.ID, protected); e != nil {
 			return ErrUnavailable
 		}
-		if e = saveAccount(ctx, tx, c.Command, request, out); e != nil {
+		if e = s.saveAccount(ctx, tx, c.Command, request, out); e != nil {
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `DELETE FROM studio_credentials WHERE account=? AND revision<>?`, old.ID, revision)

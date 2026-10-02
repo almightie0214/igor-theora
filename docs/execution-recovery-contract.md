@@ -66,10 +66,30 @@ Run·코드·누적 회계·완료 checkpoint를 유지한다. 새 admission에�
 위치로 head를 복원하고, ledger도 없으면 현재 목표·source/checkpoint·보존 코드로 문맥을 구성해
 사유를 admission과 모델 입력에 남긴다. 조회나 기동은 복구/admission을 수행하지 않는다.
 
-고정 입력·후보가 바뀌거나 재사용할 진행 자료가 없으면 Flow가 원 결과에 연결한 후속 업무를
-등록하고 제외한 source·사유·이어받은 코드/checkpoint를 남긴다. 원 실행·결과·usage·effect를
-초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
+고정 입력·후보가 바뀌면 Flow가 원 결과에 연결한 후속 업무를 등록하고 제외한 source·사유와
+이어받을 자료를 남긴다. Task 완료 복구는 같은 Start에서 유효 checkpoint의 exact continuation을
+우선하며, 불가능하고 owner가 fresh 가능성을 확인하면 원 Task 입력으로 자동 재시작한다.
+이 fresh 경로에서만 recovery command identity와 기존 effective ContextKey로 결정적 새
+ContextKey를 고정 길이 digest로 만든다. 긴 기존 key나 반복 fresh에도 같은 recovery 결정은
+같은 새 family identity를 만든다. 빈 key는 기존 등록 규칙으로 먼저 정규화하고 같은 family의 교체 업무는
+같은 새 key를 사용한다. Accepted ancestor·교체하지 않는 sibling의 key와 exact prerequisite
+Artifact는 보존한다. 새 key의 일반 Session 선택·admission을 사용하며 이전 Session·workspace를
+현재 작업으로 선택하지 않는다. `FreshRecovery`와 accounting source는 누적 usage·retry·effect
+보호를 계속 잇는다. 일반 material successor와 보존 코드를 잇는 새 관점의 family는 바꾸지 않는다.
+회계 복구는 보존 admission 원 bytes의 digest를 원자 저장된 Studio execution binding의 Run·Flow execution·scope·Lane과 대조하고, 원 scope·account seal·budget 사실만 읽는다. 현재 실행용 Reviewer packet·Crew·material 전체 복원을 요구하지 않는다. 원 account head·누적 usage·미정산 HTTP/native effect 검증은 계속 필수이며, binding 부재·변조·다른 scope·조회 실패를 자료 부재나 정산 완료로 간주하지 않는다. 이 인증이 끝난 뒤에만 현재 strict manifest reader로 continuation 가능성을 별도 판단한다. 실행 해석 불가는 fresh 판단으로 이어지지만 원 admission·receipt를 변환하지 않고 새 admission은 현재 typed 계약을 지킨다.
+Reviewer도 같은 fresh recovery seal로 누적 계정을 인증하며, exact continuation은 그 seal과 새 진행을 이어받는다. Reviewer handoff의 현재 유효성 검증은 recovery 재검증과 같은 admission transaction에서 유지한다.
+원 실행·결과·usage·effect를 초기화하지 않는다. 새 관점은 [Session 선택 CAS](work-session.md#session-선택과-새-관점)를 사용한다.
 `FreshEligible` 관측 boolean이나 준비 receipt 자체는 실행권이 아니다. 미정산 효과는 해당 자원에서 보호한다.
+
+Flow가 발급한 WorkUnit ID와 source/finalization WorkUnit 참조, 그 ID에서 파생한
+`SessionPurpose`와 기본 family인 `ContextKey`는 원 identity를 그대로 사용한다.
+Preserved source의 `AccountingContext`도 같은 family 참조다.
+반복 recovery로 길어진 ID에도 Studio 자체 key의 256-byte 상한을 적용하지 않는다. 이 상한을
+유지하면 Flow가 수용·저장한 업무를 Studio가 거절하며, ID 재작성은 기존 owner 근거를 바꾸기
+때문이다. 이 참조들은 빈 값·잘못된 UTF-8·양끝 공백·NUL/CR/LF를 거절하고
+exact scope와 source 검증을 유지한다. Purpose는 Session 선택·비교에 쓰는 Flow 참조이며
+경로·Git ref·실행 명령이 아니다. ContextKey의 checkpoint ref와 저장 경로는 기존 digest를
+사용한다. Studio의 Session·Run·명령 key 상한과 Project·Goal·Task scope 검사는 유지한다.
 
 Startup scan, 일반 mutation wake, account 변화와 recovery poll은 새 claim, continuation, provider, Tool, process 또는 Git 효과를 만들지 않는다. 이미 durable한 terminal owner receipt는 effect-free로 수락할 수 있지만 새 execution authority를 만들 수 없다. intent-only operation은 같은 effect identity만 보호하며 비충돌 Graph work와 fresh Task Start를 전역 차단하지 않는다.
 
@@ -337,6 +357,99 @@ accept-only 완료를 수락할 수 있다. Stop을 해제하거나 외부 효�
    후속 결과를 비교한다. 연결할 근거가 부족하면 원본·보호를 유지하고 이유와 다음 행동을 기록한다.
 
 ## 6. 검증·리뷰·통합 기준
+
+성공 구현 제출에는 모든 tracked/nonignored 변경의 `submitted_paths`를 명시한다. 누락된 새
+source, 신뢰할 수 없는 경로·index 상태, 누락/변경된 ignored inventory acknowledgment는
+모델 terminal 이전 `submission_processing`으로 durable 교정하고 다음 요청에서 이어간다.
+교정은 ignored inventory의 bounded count와 opaque digest만 제공한다. ignored 원 경로·bytes는
+public DTO·교정·로그·Artifact에 복제하지 않으며 모델은 normal private Git inspection으로
+필요한 source가 빠지지 않았는지 확인한다. 필요한 ignored source는 현재 workspace ignore/source
+규칙을 고쳐 제출한다. forced staging, 분류기나 새 실행 경로를 만들지 않는다.
+
+Seal은 Git effect 예약 전에 같은 scope를 재검증한다. Finalizer는 기존 durable owner intent를
+먼저 보존하고 source를 재검증한 뒤 Git commit/capture를 시작한다. 변경된 sealed input의 복구는
+원 intent와 owner 정산 경로를 유지한다. Seal의 scope/source
+검증 실패는 `ErrSubmissionNotStarted`로 구별하고 실제 Git/preservation child가 미확정인
+실패는 원 receipt의 unknown 보호를 유지한다. 원 sealed receipt와 preservation intent 모두
+없다는 owner 근거를 확인한 suspended operation만 Flow `NotStarted` 정산을 요청한다. 이는
+성공 제출이나 Task 완료를 만들지 않는다. 새 제출 실패의 settled "submission_not_started"
+이유는 Flow의 현재 authority 재검증을 거친 정식 continuation에 연결된다. 그 뒤 새 모델 요청은
+현재 제출 계약으로 교정하며 원 terminal output을 변환하거나 자동 acknowledgment를 붙이지 않는다.
+
+Studio는 기존 validator/schema 옆의 작은 순수 descriptor를 현재 제출 계약의 공통 정의로 두고,
+신규·일반 재개·제출 복구의 Implementer/Fixer 새 호출에는 protected worker context로,
+감독에는 평가 대상 작업의 evidence로 제공한다. `roleSubmissionSchema`는 허용 필드 목록이며
+필수 목록으로 복제하지 않는다. 전체 parser나 Role schema를 복제하지 않고 실제 공유 정의만 재사용한다.
+`implementation_result`/`revised_artifact`의 제출 의무와 감독 호출 자체의 `token_assessment` 출력·
+Tool 없음은 별개다. stop과 다른 Role의 scope 금지를 유지하며 일반 Reviewer에 구현 제출 의무를 추가하지 않는다.
+
+현재 계약은 optional recovery marker나 worker ContextView 없이도 공급한다. worker의 frozen Role과
+retained task base를 보존하며 contextless 재개와 owner paging 뒤에도 이 안내를 유지한다. 감독의
+평가 대상 계약은 frozen `Admission.Crew`에서 선택한다. 현재 계약, 현재 workspace owner 교정,
+과거 복구 근거는 각각 별도 책임이다. `SubmissionIssue`·`SubmissionProcessingResult`와
+`excludedInventoryCorrection`을 재사용하며 감독별 inventory scan을 만들지 않는다.
+이미 저장된 provider/assessment prepared·dispatch 요청의 bytes·identity 및 Crew snapshot은
+그대로 replay한다. 최신 계약은 새 관측과 새 요청에만 적용하며 과거 요청을 재합성하지 않는다.
+제출 복구 provenance는 admission metadata이며 `source.read` input handle을 새로 만들지 않는다.
+
+과거 결과가 `effect_unknown`인 제출 미착수도 원 결과를 수정하지 않는다. 명시적 Task Start의
+TaskCompletion owner 경로는 현재 suspended source/result와 exact `seal-submission`의 `NotStarted`
+확인, Studio의 accounting/effect 정산 및 Session/workspace continuation 근거를 함께 검증한다.
+다른 미정산 operation·observed call·게시 intent가 없을 때만 원 quarantined claim/resource를
+같은 transaction에서 해제하고 같은 WorkUnit·Session·workspace의 후속 Run을 허용한다.
+typed continuation receipt는 원 checkpoint·remaining work·budget reference를 연결하며 성공이나
+새 budget 승인을 만들지 않는다. 일반 ResumeParked의 unknown 거절과 원 receipt는 유지한다.
+정식 Start가 먼저 조사 checkpoint를 재개해 조사 업무가 pending이 된 경우에도, 최신 suspended
+Run의 미보유 claim과 Flow owner ResumeReceipt를 검증한 뒤에만 obsolete 조사 control을 퇴역한다.
+새 pending 업무, running·accepted 조사, owner 결정 또는 독립 미정산 효과는 이 근거로 퇴역하지 않는다.
+
+Start가 수락한 exact completion recovery path의 source-owned 조사는 recovery receipt가 기록되기
+전까지 새 claim을 받지 않는다. 조사 wake가 pending으로 바꾸더라도 같은 transaction의 claim
+판정이 `completion_recovery_pending`으로 기다리며, 다른 Task와 다른 source의 조사는 계속 진행한다.
+현재 readiness가 wait로 바뀌어도 수락한 immutable recovery intent로 계획을 만들 수 있고, 최종
+recovery transaction은 기존 scope·source·effect·active-work 보호를 다시 확인한다.
+Bridge recovery child가 실패하면 Flow의 기존 `execution_start_aborted` event에 child 호출명,
+owner와 allowlist된 오류 종류를 함께 기록한다. raw error·경로·credential은 기록하지 않는다.
+
+수락된 `Continued`·`SubmissionNotStarted` TaskCompletion receipt는 원 source/result와 현재 no-start
+확인, 모든 원 Run effect 정산 및 occupancy 해제를 재검증한 뒤에만 기존 recovery projection에 연결한다.
+이는 원 unknown 결과를 수정하지 않으며 다른 Run·operation·call의 불확실성을 정산하지 않는다.
+같은 WorkUnit의 정식 continuation·retry는 이 owner lineage를 admission에 전달한다. optional 과거
+proof 조회·인증은 유지하고 proof 부재와 잘못된 proof를 구별한다. 일반 안내를 위해 FreshRecovery의
+proof 범위를 넓히거나 임의 조상을 검색하지 않는다. 인증된 과거 output의 bounded scope 필드 존재
+여부는 과거 근거일 뿐 현재 수락된 제출이 아니며, proof가 있어도 현재 owner 검증은 생략하지 않는다.
+ignored 경로·내용이나 원 결과 body를 새 근거에 복제하지 않는다.
+
+감독의 기존 `tokenObservationTx` 공통 Work 계산은 optional proof와 독립적으로 현재 descriptor의
+전체 `Procedure` 의미를 포함한다. cheap·detailed 관측과 grant 직전 검사는 같은 계산을 사용하며,
+Procedure 의미가 바뀌면 Work도 바뀐다. 필드명만 hash하고 실제 규칙을 별도 중복 prose에 두거나
+새 manager·registry·ledger·계산기를 만들지 않는다. 이 evidence는 감독 조언이나 예산 승인을
+대신하지 않으며 기존 unknown effect·정상 중단·numeric admission 보호를 유지한다.
+
+worker 교정 전에 frozen checkpoint를 관측한 supervisor가 `recovery_required`로 중단해 정식 retry를
+소진한 경우, 명시적 Start/TaskCompletion은 이 exact same-work 제출 미착수 lineage와 현재
+TokenAssessment·AgentRun, retained checkpoint, Studio accounting/continuation 및 모든 effect·occupancy를
+검증한 뒤 같은 Session/workspace를 이어갈 수 있다. 일반 budget exhaustion·ResumeParked는 그대로
+보호하며 새 budget reference·grant·numeric limit 승인을 만들지 않는다. 다음 supervisor는 현재 근거로
+독립적으로 판단하고 기존 Maximum·numeric admission 검사를 worker dispatch 전에 다시 적용한다.
+이 교정 전 재개에는 Studio의 현재 terminal source·AgentRun·TokenAssessment·ManifestDigest에 묶인
+owner fact가 추가로 필요하다. Studio는 같은 transaction의 원 invocation journal에서 인증된 감독 호출을
+구별하고 worker intent가 전혀 없음을 확인한다. 정산된 worker 호출이나 뒤에 제거된 output도 이 경로를
+허용하지 않으며 step·cursor·supervisor position 또는 output 부재만으로 미dispatch를 추정하지 않는다.
+
+봉인된 tree와 scope digest/count, ignored 경로·종류 inventory digest/count가 commit/capture의
+동일 identity에 연결된다. inventory digest는 ignored 경로·종류 집합, selection digest는 제출 경로,
+sealed tree는 제출 내용을 묶는다. Run이 달라도 같은 inventory 집합이면 동일 digest가 정상이며
+Run nonce나 excluded content hash를 추가하지 않는다. acknowledgment는 의미적 완전성을 보장하지
+않는다. 같은 count의 경로·종류 변경은 거절하고 제외 파일 내용만 바뀌면 inventory hash는 유지한다.
+선택 내용 변경은 sealed tree 검증으로 처리한다. inventory `Lstat` 관측은 `NotExist`만 absent로
+취급하며 권한·I/O 실패는 민감한 경로·OS 원문 없는 오류로 반환해 acknowledgment와 seal을 막는다.
+
+Finalizer는 기존 staged index나 workspace 전체를 채택하지 않고 owner Git receipt 아래 봉인된
+`ProspectiveTree`를 stage하며 read-tree/write-tree 동일성 검증을 유지한다. 같은 이름의 scope
+validator 호출 자체를 요구하지 않는다. Checkpoint는 성공 scope를 요구하지 않고 normal nonignored
+작업을 보존하며 ignored 원 자료를 유지한다. Candidate/Gate의 strict clean checkout과 exact retained
+parent/tree/object 검증에는 source ignored 예외를 적용하지 않는다.
 
 구현·설계 변경의 검증은 다음 evidence를 구분한다. 해당 변경의 영향에 맞는 focused 범위를 쓰며
 전체 suite나 실계정 사용을 무조건 실행 의무로 추가하지 않는다.

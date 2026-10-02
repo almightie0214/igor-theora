@@ -55,7 +55,7 @@ func reviewerFixtureSource(t *testing.T, source string) (*Store, ReviewerCommand
 	bindFixtureSessionPreparation(q, prepared)
 	return s, ReviewerCommand{Request: *admission.Origin.WorkExecution, Crew: admission.Crew, Budget: admission.Budget,
 		Repository: gate.Workspace.GitRepository, Candidate: gate.Candidate, Gate: ref,
-		Specification: "review task", Acceptance: "preserve source", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)}
+		Specification: "review task", Acceptance: "preserve source", Scratch: candidateTempDir(t)}
 }
 
 func TestReviewerPacketIsolationAndReplay(t *testing.T) {
@@ -121,25 +121,23 @@ func TestReviewerExactReplayDoesNotReopenExternalPacketSources(t *testing.T) {
 
 func assertReadableReviewerContext(t *testing.T, view ContextView, packet *ReviewerPacket) {
 	t.Helper()
-	var projected struct {
-		Diff    reviewerEvidence
-		Sources map[string]reviewerEvidence
-		Report  reviewerReportContext
-	}
+	var projected ReviewerPacket
 	if view.messages[2].Role != "user" || json.Unmarshal([]byte(view.messages[2].Content), &projected) != nil {
 		t.Fatal("missing user evidence projection")
 	}
-	if projected.Diff.Text != string(packet.Diff) || projected.Sources["source.txt"].Text != "implementation" || projected.Report.Stdout.Text != string(packet.Report.Stdout) {
-		t.Fatal("diff, source, or gate report not readable as exact text")
+	if !reflect.DeepEqual(&projected, packet) {
+		t.Fatal("candidate bindings changed")
 	}
-	if strings.Contains(view.messages[0].Content, "+implementation") || projected.Diff.Encoding != "utf-8" {
-		t.Fatal("evidence promoted to authority or encoding missing")
+	for _, key := range []string{`"Diff"`, `"Sources"`, `"Stdout"`, `"Stderr"`} {
+		if strings.Contains(view.messages[2].Content, key) {
+			t.Fatal("eager evidence copy", key)
+		}
 	}
 }
 
 func assertReviewerPacket(t *testing.T, c ReviewerCommand, p *ReviewerPacket) {
 	t.Helper()
-	if p == nil || p.Candidate != c.Candidate || p.Gate != c.Gate || string(p.Sources["source.txt"]) != "implementation" || !strings.Contains(string(p.Diff), "+implementation") || p.Report.SoftWarnings != 1 {
+	if p == nil || p.Candidate != c.Candidate || p.Gate != c.Gate || p.Report.SoftWarnings != 1 {
 		t.Fatal("incomplete exact packet", p)
 	}
 	if p.ExecutionGuarantee != reviewerGuarantee {
@@ -207,8 +205,7 @@ func TestReviewerRejectsStaleGateAndScratch(t *testing.T) {
 		t.Fatal("ordinary source scratch accepted")
 	}
 	c = original
-	c.SourcePaths = []string{"../private"}
-	if _, err := s.AdmitReviewer(context.Background(), c); err == nil {
+	if _, err := reviewerSource(context.Background(), c.Repository, strings.Repeat("1", 40), "../private"); err == nil {
 		t.Fatal("source escape accepted")
 	}
 }

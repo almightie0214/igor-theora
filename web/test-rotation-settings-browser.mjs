@@ -13,6 +13,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
     window.rotationPolicy = { Provider: 'openai', Revision: 0, Mode: 'continuity' };
     window.rotationOriginalFetch = window.fetch;
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       const b = JSON.parse(options.body); rotationCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
       else if (route === '/api/settings/query') value = { Project: 'project' };

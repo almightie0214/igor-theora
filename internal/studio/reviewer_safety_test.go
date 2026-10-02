@@ -122,7 +122,7 @@ func TestReviewerSourcesAreLiteralAndBounded(t *testing.T) {
 			t.Fatal("nonliteral/missing source accepted", name)
 		}
 	}
-	data, err := reviewerToolSource(context.Background(), c.Workspace.GitRepository, a.Tree, ToolCall{Path: "source.txt", Offset: 2, Limit: 3})
+	data, err := reviewerToolSource(context.Background(), c.Workspace.GitRepository, &ReviewerPacket{Tree: a.Tree}, ToolCall{Path: "source.txt", Offset: 2, Limit: 3})
 	if err != nil || string(data) != "ple" {
 		t.Fatal("exact bounded source", string(data), err)
 	}

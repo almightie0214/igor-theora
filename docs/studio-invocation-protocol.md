@@ -8,6 +8,9 @@ Studio invocation owner의 현재 typed boundary 정본이다. [OAuth 설계](de
 
 `InvocationToolCall`은 완성된 structured native intent이며 기존 authorized filesystem `ToolCall`과 다르다. `InvocationToolResult`는 같은 call/invocation, status, bounded output, exact source 및 effect receipt reference를 담는다. Adapter가 이를 native 결과로 변환한다. 일반 text에서 JSON Tool 지시를 추출하지 않는다. `InvocationResult`는 한 모델 호출의 결과이지 역할 최종 제출이나 Flow acceptance가 아니다. Crew의 `implementation_result`, `findings_and_verdict`, `revised_artifact` 검증은 별도 경계다.
 
+구현·수정 성공 제출의 `submitted_paths` scope, ignored inventory acknowledgment와 durable
+교정은 [실행·복구 계약 §6](execution-recovery-contract.md#6-검증리뷰통합-기준)을 따른다.
+
 `source.read`의 `origin_run`은 same-Run이면 생략할 수 있다. prior Run을 지정하면 현재 Run의 검증된 work continuation, origin/current Context View의 동일 projection binding, execution scope, Crew `source.read` authority와 Reviewer isolation이 모두 일치해야 한다. `PreviousRun` 문자열만으로 접근 권한을 만들지 않으며 unbound origin은 exact-open과 inline disclosure를 모두 거부한다.
 
 새 turn은 Session의 `P + B + append-only H`를 사용한다. P는 실제 역할·지시·Tool 설정,

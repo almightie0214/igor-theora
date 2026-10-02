@@ -19,6 +19,7 @@ export async function testTaskBrowser(evaluate, command) {
       ]
     } };
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       taskCalls.push([route, JSON.parse(options.body)]);
       if (route.endsWith('/publish')) return new Promise(resolve => { window.acceptTask = () => {
         taskPublished = true;
@@ -91,6 +92,7 @@ export async function testTaskBrowser(evaluate, command) {
   await evaluate(`window.recoveryBodies = [];
     window.recoveryStatus = 0;
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       if (route.endsWith('/publish')) {
         recoveryBodies.push(options.body);
         if (recoveryStatus === 0) throw new Error('committed, response lost');

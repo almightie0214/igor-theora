@@ -20,11 +20,11 @@ export class AccountSettingsController {
     try { const saved = this.loginRecovery.read(); if (saved?.ID) this.login = { ID:saved.ID, Account:saved.Account, State:'waiting' }; } catch {}
   }
   get canMutate() { return this.freshness === 'current' && !this.busy && this.command.state !== 'pending'; }
-  async refresh() {
+  async refresh(snapshot) {
     if (this.busy) return;
     this.busy = true; this.freshness = 'loading'; this.error = ''; this.changed();
     try {
-      const result = await this.api(`${base}/query`, { Project: this.project });
+      const result = await (snapshot ?? this.api(`${base}/query`, { Project: this.project }));
       if (result?.Project !== this.project || !Array.isArray(result.Accounts)) throw new Error('evidence');
       this.accounts = result.Accounts.map(account); this.freshness = 'current';
     } catch { this.freshness = 'stale'; this.error = '계정을 불러오지 못했습니다. 연결을 확인한 뒤 새로고침하세요.'; }

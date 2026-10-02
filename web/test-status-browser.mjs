@@ -35,6 +35,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
 		return {Cursor:{Project:'p',Goal:'g'},Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:statusBundle},Tasks:{t:state},Units:{n:{LatestRun:'current',RunState:run.State,SlotState:run.SlotState}},Frontier:{Units:{n:{Task:'t',State:wait?'running':'parked',Reasons:[{Code:wait?reason:'parked'}]}}}},Runs:[old,run],Scope:{Revision:1,Members:[{Goal:'g',Task:'t'}]},Control:{Paused:statusScenario==='pause'}}},Studio:{Status:'ok',Data:{Runs:[{ID:'agent',Execution:'current',Task:'t',WorkUnit:'n',Goal:'g'}]}},Briefings:[{Task:'t',Run:'current',State:state,Interruptions:[interruption]}]};
 	};
     window.fetch = async (route,options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       statusCalls.push(route);
       const q = JSON.parse(options.body);
       if (route === '/api/flow/tasks/query') return {ok:true,json:async()=>({Project:'p',Goals:[{Bundle:statusBundle,State:'active',Tasks:{t:['resource','pause','dependency'].includes(statusScenario)?'running':'registered'}}]})};

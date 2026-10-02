@@ -199,7 +199,14 @@ func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
 	}
 	output := `{"contract":"findings_and_verdict","summary":"reviewed exact packet","verdict":"pass","findings":[]}`
 	if write {
-		submission := studio.LoopOutput{Contract: "implementation_result", Summary: "source written", Dispositions: dispositions}
+		path := r.Header.Get("session-id") + ".txt"
+		if round != 0 {
+			path = fmt.Sprintf("%s-fix-%d.txt", r.Header.Get("session-id"), round)
+		}
+		if f.hardViolation.Load() {
+			path = "violation.go"
+		}
+		submission := studio.LoopOutput{Contract: "implementation_result", Summary: "source written", SubmittedPaths: []string{path}, Dispositions: dispositions}
 		if sessionFixtureOutputContract(raw) == "revised_artifact" {
 			submission.Contract = "revised_artifact"
 		}

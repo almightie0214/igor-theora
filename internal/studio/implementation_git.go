@@ -12,6 +12,14 @@ import (
 )
 
 func validateImplementationCheckout(ctx context.Context, r WorktreeReceipt, commit string) error {
+	return validateImplementationCheckoutScope(ctx, r, commit, nil)
+}
+
+func validateImplementationSourceCheckout(ctx context.Context, r WorktreeReceipt, commit string, excluded ExcludedInventory) error {
+	return validateImplementationCheckoutScope(ctx, r, commit, &excluded)
+}
+
+func validateImplementationCheckoutScope(ctx context.Context, r WorktreeReceipt, commit string, excluded *ExcludedInventory) error {
 	head, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", "HEAD")
 	if err != nil {
 		return err
@@ -41,14 +49,32 @@ func validateImplementationCheckout(ctx context.Context, r WorktreeReceipt, comm
 			return fmt.Errorf("implementation has hidden or unmerged index entries: %w", ErrConflict)
 		}
 	}
-	status, err := worktreeCommand(ctx, r.Path, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
+	ignoredMode := "--ignored=matching"
+	if excluded != nil {
+		ignoredMode = "--ignored=no"
+	}
+	status, err := submissionGit(ctx, r.Path, "", nil, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", ignoredMode, "--ignore-submodules=none")
 	if err != nil {
 		return err
 	}
 	if status != "" {
 		return fmt.Errorf("implementation has uncaptured staged, dirty, untracked or ignored changes: %w", ErrConflict)
 	}
+	if err := validateSourceExcludedInventory(ctx, r.Path, excluded); err != nil {
+		return err
+	}
 	return rejectImplementationGitlinks(ctx, r.Path, commit)
+}
+
+func validateSourceExcludedInventory(ctx context.Context, repo string, excluded *ExcludedInventory) error {
+	if excluded == nil {
+		return nil
+	}
+	observed, err := observeExcludedInventory(ctx, repo)
+	if err != nil || observed != *excluded {
+		return errors.Join(ErrConflict, err)
+	}
+	return nil
 }
 
 func rejectImplementationGitlinks(ctx context.Context, repo, commit string) error {
@@ -57,8 +83,8 @@ func rejectImplementationGitlinks(ctx context.Context, repo, commit string) erro
 		return err
 	}
 	for _, entry := range strings.Split(entries, "\x00") {
-		if strings.HasPrefix(entry, "160000 ") {
-			return fmt.Errorf("implementation submodule objects require separate retention: %w", ErrConflict)
+		if strings.HasPrefix(entry, "160000 ") || strings.HasPrefix(entry, "120000 ") {
+			return fmt.Errorf("implementation requires regular retained source blobs: %w", ErrConflict)
 		}
 	}
 	return nil
@@ -101,7 +127,10 @@ func validateImplementationArtifact(ctx context.Context, repo string, a Implemen
 		return errors.New("invalid implementation identity")
 	}
 	p := a.Provenance
-	for _, value := range []string{p.Project, p.Goal, p.Task, p.WorkUnit, p.RunID, p.WorktreeOwner, string(p.SourceAgentRun), p.FinalizationWorkUnit, p.FinalizationRunID} {
+	if !validIdentityText(p.WorkUnit) || !validIdentityText(p.FinalizationWorkUnit) {
+		return errors.New("invalid implementation work provenance")
+	}
+	for _, value := range []string{p.Project, p.Goal, p.Task, p.RunID, p.WorktreeOwner, string(p.SourceAgentRun), p.FinalizationRunID} {
 		if !validKey(value) {
 			return errors.New("invalid implementation provenance")
 		}

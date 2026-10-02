@@ -53,10 +53,16 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		return a.completeDevelopmentReview(ctx, c, q, b, material, m, result)
 	}
 	lease := a.developmentLease(q, workspace.Origin)
+	if err = a.store.ValidateImplementationSubmissionScope(ctx, m, workspace, result, string(stage), lease); err != nil {
+		return c, fmt.Errorf("validate development submission before effect: %w", err)
+	}
 	var submission studio.ImplementationSubmission
 	err = a.withDevelopmentEffect(ctx, q, workspace.GitRepository, "seal-submission", func() (bool, error) {
 		var sealErr error
 		submission, sealErr = a.store.SealImplementationSubmission(ctx, m, workspace, result, string(stage), lease)
+		if errors.Is(sealErr, studio.ErrSubmissionNotStarted) {
+			return true, sealErr
+		}
 		if sealErr == nil {
 			_, sealErr = studio.PreserveWorkflowTree(ctx, workspace, q.WorkflowRun, q.ContextKey, q.RunID, submission.SourceHead, submission.ProspectiveTree, lease)
 		}
@@ -198,7 +204,7 @@ func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q f
 		return studio.WorktreeReceipt{}, err
 	}
 	var implementation studio.AgentRunID
-	if assignment.Mode == "original_implementer_resume" {
+	if assignment.Mode == "original_implementer_resume" && q.FreshRecovery == nil {
 		implementation = studio.AgentRunID(assignment.Lineage.PreviousRun)
 	}
 	workspace, err := a.store.ResolveFixWorkspace(ctx, request, *b.FixPreviousLane, implementation, d.Workspace)
@@ -249,7 +255,7 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: b.Budget, Repository: b.Development.GitRepository, Candidate: studio.CandidateReference(*prepared.Candidate), Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch, LearningCandidates: learning})
+	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: b.Budget, Repository: b.Development.GitRepository, Candidate: studio.CandidateReference(*prepared.Candidate), Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, Scratch: b.Execution.Scratch, LearningCandidates: learning})
 	if err != nil {
 		return m, fmt.Errorf("admit reviewer: %w", err)
 	}

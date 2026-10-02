@@ -67,7 +67,8 @@ func (s *developmentSession) bindGate(ctx context.Context, q flow.ExecutionReque
 	s.mu.Lock()
 	s.gates[q.RunID] = g
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); g.finished = true; s.mu.Unlock() }()
+	s.metadata.wake()
+	defer func() { s.mu.Lock(); g.finished = true; s.mu.Unlock(); s.metadata.wake() }()
 	approved, delegation, err := s.delegatedApproval(ctx, q, b.Crew, "gate", command.Execution, &command)
 	if err != nil {
 		return b, err

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"time"
 
@@ -39,7 +40,7 @@ func (s *developmentSession) startExecutionLocked(ctx context.Context, caller fl
 	if err == nil {
 		err = s.recoverExplicitStart(ctx, receipt)
 		if err != nil {
-			err = errors.Join(err, s.abortFailedStart(ctx, receipt))
+			err = errors.Join(err, s.abortFailedStart(ctx, receipt, err))
 		}
 	}
 	if err == nil {
@@ -63,17 +64,25 @@ func (s *developmentSession) replayExecutionStart(ctx context.Context, caller fl
 	if state.Scope.CommandID != receipt.CommandID || !state.Scope.Active {
 		return receipt, true, err
 	}
-	err = s.recoverExplicitStart(ctx, receipt)
+	recovery := receipt
+	recovery.Paths = state.PendingRecoveryPaths
+	err = s.recoverExplicitStart(ctx, recovery)
 	if err != nil {
-		err = errors.Join(err, s.abortFailedStart(ctx, receipt))
+		err = errors.Join(err, s.abortFailedStart(ctx, receipt, err))
+	} else {
+		s.signal.wake()
 	}
 	return receipt, true, err
 }
 
-func (s *developmentSession) abortFailedStart(ctx context.Context, receipt flow.ExecutionStartReceipt) error {
+func (s *developmentSession) abortFailedStart(ctx context.Context, receipt flow.ExecutionStartReceipt, cause error) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return s.rt.root.flow.AbortExecutionStart(cleanup, receipt.Target.Project, receipt.CommandID)
+	var child *executionStartRecoveryError
+	if errors.As(cause, &child) {
+		return s.rt.root.flow.AbortExecutionStart(cleanup, receipt.Target.Project, receipt.CommandID, &child.failure)
+	}
+	return s.rt.root.flow.AbortExecutionStart(cleanup, receipt.Target.Project, receipt.CommandID, nil)
 }
 
 func (s *developmentSession) recoverExplicitStart(ctx context.Context, receipt flow.ExecutionStartReceipt) error {
@@ -81,23 +90,42 @@ func (s *developmentSession) recoverExplicitStart(ctx context.Context, receipt f
 		if path.Kind != flow.CompletionRecovery {
 			continue
 		}
-		command, err := s.rt.root.flow.PlanTaskCompletionRecovery(ctx, receipt.Target.Project, path.Ref.Goal, path.Ref.Task)
-		if err != nil {
-			return err
-		}
-		owner, _, err := s.taskCompletionOwnerEvidence(ctx, command)
-		if err != nil {
-			return err
-		}
-		command.OwnerEvidence = &owner
-		if _, err = s.rt.root.flow.RecoverTaskCompletion(ctx, command); err != nil {
-			if errors.Is(err, flow.ErrIntegrationReconciliationRequired) {
-				// Keep Start active: the execution runner reconciles the retained
-				// effect before admission. Missing Session is not fresh authority.
-				continue
+		if err := s.recoverExplicitStartPath(ctx, receipt.Target.Project, path); err != nil {
+			// Another owner may have committed this exact path after our replay
+			// snapshot. Resolve its receipt even when the HTTP response was lost.
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			state, readErr := s.rt.root.flow.QueryExecutionStartReplayState(cleanup, receipt.Target.Project, receipt.CommandID)
+			cancel()
+			if readErr != nil {
+				return errors.Join(err, readErr)
 			}
-			return err
+			if state.Aborted || !state.Scope.Active || state.Scope.CommandID != receipt.CommandID || slices.ContainsFunc(state.PendingRecoveryPaths, func(p flow.TaskCompletionPath) bool { return p.Reference == path.Reference }) {
+				return err
+			}
 		}
+	}
+	return nil
+}
+
+func (s *developmentSession) recoverExplicitStartPath(ctx context.Context, project flow.ProjectKey, path flow.TaskCompletionPath) error {
+	command, err := s.rt.root.flow.PlanTaskCompletionRecovery(ctx, project, path.Ref.Goal, path.Ref.Task)
+	if err != nil {
+		return executionStartChildFailure("PlanTaskCompletionRecovery", "flow", err)
+	}
+	if command.PathReference != path.Reference {
+		return executionStartChildFailure("PlanTaskCompletionRecovery", "flow", flow.ErrExecutionStartStale)
+	}
+	owner, ownerName, err := s.taskCompletionOwnerEvidence(ctx, command)
+	if err != nil {
+		return executionStartChildFailure("taskCompletionOwnerEvidence", ownerName, err)
+	}
+	command.OwnerEvidence = &owner
+	if _, err = s.rt.root.flow.RecoverTaskCompletion(ctx, command); err != nil {
+		if errors.Is(err, flow.ErrIntegrationReconciliationRequired) {
+			// The runner reconciles the retained effect before admission.
+			return nil
+		}
+		return executionStartChildFailure("RecoverTaskCompletion", "flow", err)
 	}
 	return nil
 }

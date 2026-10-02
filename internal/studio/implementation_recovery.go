@@ -47,7 +47,7 @@ func (s *Store) ObserveImplementationRecovery(ctx context.Context, c Implementat
 		}
 		return out, nil
 	}
-	command := ImplementationCommand{Worktree: c.Worktree, Commit: commit.Commit, SourceAgentRun: c.Submission.AgentRun, Finalization: c.Finalization}
+	command := ImplementationCommand{Worktree: c.Worktree, Commit: commit.Commit, SourceAgentRun: c.Submission.AgentRun, Finalization: c.Finalization, ExcludedInventory: c.Submission.ExcludedInventory}
 	capture, err := ObserveImplementationCapture(ctx, command)
 	if err != nil {
 		return out, err
@@ -98,7 +98,7 @@ func (s *Store) implementationRecoverySource(ctx context.Context, c Implementati
 	if err != nil {
 		return m, err
 	}
-	if m.Admission.Origin.WorkExecution == nil || !validKey(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
+	if m.Admission.Origin.WorkExecution == nil || !validIdentityText(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
 		return m, ErrConflict
 	}
 	sealed, _, found, err := s.ReplayImplementationSubmission(ctx, m, c.Worktree)
@@ -150,7 +150,7 @@ func (s *Store) CompleteImplementationRecovery(ctx context.Context, c Implementa
 	if err != nil {
 		return ImplementationFinalizationReceipt{}, err
 	}
-	command := ImplementationCommand{Worktree: c.Worktree, Commit: commit, SourceAgentRun: c.Submission.AgentRun, Finalization: c.Finalization}
+	command := ImplementationCommand{Worktree: c.Worktree, Commit: commit, SourceAgentRun: c.Submission.AgentRun, Finalization: c.Finalization, ExcludedInventory: c.Submission.ExcludedInventory}
 	ref, err := s.completeRecoveryCapture(ctx, m, c.Submission, command, lease)
 	if err != nil {
 		return ImplementationFinalizationReceipt{}, err

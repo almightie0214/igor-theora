@@ -84,10 +84,10 @@ func validateCandidateArtifact(ctx context.Context, repo string, a CandidateArti
 		return err
 	}
 	p, source := a.Preparation, implementation.Provenance
-	if p.Project != source.Project || p.Goal != source.Goal || p.Task != source.Task || p.RunID == source.RunID || p.Epoch <= 0 {
+	if p.Project != source.Project || p.Goal != source.Goal || p.Task != source.Task || p.RunID == source.RunID || p.Epoch <= 0 || !validIdentityText(p.WorkUnit) {
 		return errors.New("invalid candidate preparation lineage")
 	}
-	for _, value := range []string{p.WorkUnit, p.RunID, p.WorktreeOwner} {
+	for _, value := range []string{p.RunID, p.WorktreeOwner} {
 		if !validKey(value) {
 			return errors.New("invalid candidate preparation identity")
 		}

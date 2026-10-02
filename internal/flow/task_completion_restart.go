@@ -28,9 +28,17 @@ type WorkRecoverySource struct {
 // TaskCompletionOwnerEvidence is trusted owner composition, never API input.
 // Studio has verified accounting and Crew has verified current authority.
 type TaskCompletionOwnerEvidence struct {
+	PreflightStop     *TaskCompletionPreflightStop
 	FreshEligible     bool
 	ContinuationReady bool
 	Sources           []WorkRecoverySource
+}
+
+// Studio supplies this owner fact only after checking the current invocation
+// journal. It authorizes no retry or budget allocation by itself.
+type TaskCompletionPreflightStop struct {
+	SourceRun, AgentRun, TokenAssessment string
+	ManifestDigest                       [32]byte
 }
 
 type TaskCompletionRecoveryCommand struct {
@@ -49,14 +57,15 @@ type TaskCompletionRecoveryCommand struct {
 }
 
 type TaskCompletionRecoveryReceipt struct {
-	Command         TaskCompletionRecoveryCommand
-	Kind, Reference string
-	Continued       bool
-	SourceRun       string
-	WorkflowRun     string
-	WorkUnit        WorkID
-	Stage           DevelopmentStage
-	Recovery        WorkRecoveryBinding
+	Command              TaskCompletionRecoveryCommand
+	Kind, Reference      string
+	Continued            bool
+	SourceRun            string
+	WorkflowRun          string
+	WorkUnit             WorkID
+	Stage                DevelopmentStage
+	Recovery             WorkRecoveryBinding
+	SubmissionNotStarted bool `json:",omitempty"`
 }
 
 func (r Root) recoverTaskCompletions(ctx context.Context, project ProjectKey, evidence func(context.Context, TaskCompletionRecoveryCommand) (TaskCompletionOwnerEvidence, error)) error {
@@ -153,7 +162,7 @@ func (r Root) PlanTaskCompletionRecovery(ctx context.Context, project ProjectKey
 		return TaskCompletionRecoveryCommand{}, err
 	}
 	for _, observation := range paths {
-		if observation.Path.Ref == (ScopeTaskRef{Goal: goal, Task: task}) && observation.Kind == CompletionRecovery {
+		if observation.Path.Ref == (ScopeTaskRef{Goal: goal, Task: task}) && observation.Path.Kind == CompletionRecovery {
 			return r.taskCompletionRecoveryCommand(ctx, project, scope.Revision, observation)
 		}
 	}
@@ -265,13 +274,9 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 		return TaskCompletionRecoveryReceipt{}, bound
 	}
 	if c.OwnerEvidence.ContinuationReady && bound == nil {
-		resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
-		_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
-		if errors.Is(err, ErrResumeDenied) {
-			resume, err = taskCompletionPendingResume(ctx, tx, q, g)
-		}
+		resume, unsealed, err := selectTaskCompletionResume(ctx, tx, c, q, g)
 		if err == nil {
-			return continueTaskCompletion(ctx, tx, c, q, b, g, resume)
+			return continueTaskCompletion(ctx, tx, c, q, b, g, resume, unsealed)
 		}
 		if !errors.Is(err, ErrResumeDenied) || !c.OwnerEvidence.FreshEligible {
 			return TaskCompletionRecoveryReceipt{}, err
@@ -298,6 +303,26 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 		return out, err
 	}
 	return out, settleProjections(ctx, tx, q)
+}
+
+// Select the exact continuation authority before planning either a same-work
+// transition or fresh work. Only an ordinary denial permits another owner path;
+// stale evidence and operational failures retain their original protection.
+func selectTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, g WorkflowSpecification) (ResumeReceipt, bool, error) {
+	resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
+	unsealed := false
+	_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
+	if errors.Is(err, ErrResumeDenied) {
+		resume, err = resumeUnsealedSubmission(ctx, tx, c, q)
+		unsealed = err == nil
+	}
+	if errors.Is(err, ErrResumeDenied) {
+		resume, err = resumeSubmissionAssessmentRecovery(ctx, tx, c, q)
+	}
+	if errors.Is(err, ErrResumeDenied) {
+		resume, err = taskCompletionPendingResume(ctx, tx, q, g)
+	}
+	return resume, unsealed, err
 }
 
 // Studio's FreshEligible evidence is the trusted proof that no model, Tool,

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -116,16 +117,27 @@ func assertWorkflowTokenUnknown(t *testing.T, s *Store, workflow string) {
 }
 
 func TestWorkflowTokenContributionIncludesModelRetryDebit(t *testing.T) {
-	meter := nativeProjectionMeter("worker", "")
-	budget := BudgetSummary{InvocationMeters: []InvocationMeterReceipt{meter}, ModelRetryCharges: []modelRetryCharge{{Invocation: meter.Invocation, Tokens: 25, Basis: "retry"}}}
-	used, _, err := tokenUsage(budget)
-	if err != nil || used == nil || *used != 25 {
-		t.Fatal(used, err)
-	}
-	record := workflowBudgetRecord{Budget: *publicExecutionBudget(budget), TokenUsed: used}
-	contribution := workflowBudgetContribution(record)
-	if contribution.TokenAccounts != 1 || contribution.TokenUsed != 25 {
-		t.Fatal("workflow contribution dropped model retry debit", contribution)
+	for _, unknown := range []bool{false, true} {
+		t.Run(fmt.Sprint("unknown=", unknown), func(t *testing.T) {
+			meter := nativeProjectionMeter("worker", "")
+			if unknown {
+				meter.Usage.Input.Value, meter.Usage.Output.Value = nil, nil
+			}
+			budget := BudgetSummary{InvocationMeters: []InvocationMeterReceipt{meter}, ModelRetryCharges: []modelRetryCharge{{Invocation: meter.Invocation, Tokens: 25, Basis: "retry"}}}
+			used, samples, err := tokenUsage(budget)
+			if err != nil || used == nil || *used != 25 || unknown && len(samples) != 0 {
+				t.Fatal(used, samples, err)
+			}
+			public := publicExecutionBudget(budget)
+			if unknown && (!public.Input.Unknown || !public.Output.Unknown || public.UnknownUsage == 0) {
+				t.Fatal("retry debit replaced unknown provider usage", public)
+			}
+			record := workflowBudgetRecord{Budget: *public, TokenUsed: used}
+			contribution := workflowBudgetContribution(record)
+			if contribution.TokenAccounts != 1 || contribution.TokenUsed != 25 {
+				t.Fatal("workflow contribution dropped model retry debit", contribution)
+			}
+		})
 	}
 }
 
@@ -273,4 +285,89 @@ func admitWorkflowBudgetLoop(t *testing.T, s *Store, c AdmissionCommand) (RunMan
 	}
 	r.Run, r.Outcome, r.ManifestDigest = m.ID, "success", m.Digest
 	return m, r
+}
+
+func TestWorkflowBudgetRefreshReplacesStalePolicyTotals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workflow-retry-debit.sqlite")
+	_, s := openJournal(t, path)
+	m, loop := admitWorkflowBudgetLoop(t, s, manifestFixture(t, s))
+	meter := nativeProjectionMeter("abandoned-worker", "")
+	meter.Usage.Input.Value, meter.Usage.Output.Value = nil, nil
+	loop.Budget.InvocationMeters = []InvocationMeterReceipt{meter}
+	loop.Budget.ModelRetryCharges = []modelRetryCharge{{Invocation: meter.Invocation, Tokens: 25, Basis: "retry"}}
+	loop.Budget.Steps = 1
+	if err := s.recordBudget(t.Context(), m.ID, *loop.Budget); err != nil {
+		t.Fatal(err)
+	}
+	// Only the derived projection is stale; original meters and policy charge remain intact.
+	if _, err := s.db.Exec(`UPDATE studio_workflow_budget_totals SET totals=json_set(totals,'$.TokenAccounts',0,'$.TokenUsed',0) WHERE project='p' AND workflow='workflow'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Shutdown()
+	if err := s.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, s = openJournal(t, path)
+	for range 2 {
+		if err := s.recordBudget(t.Context(), m.ID, *loop.Budget); err != nil {
+			t.Fatal("normal owner refresh could not replace stale totals", err)
+		}
+		assertWorkflowTokenUsage(t, s, "workflow", 25)
+		public := assertWorkflowTokens(t, s, "workflow", 0, 0)
+		if !public.Input.Unknown || !public.Output.Unknown || public.UnknownUsage == 0 {
+			t.Fatal("policy charge manufactured actual provider usage", public)
+		}
+	}
+	loop.Budget.UnsettledEffects = []string{"unsettled-tool"}
+	if err := s.recordBudget(t.Context(), m.ID, *loop.Budget); err != nil {
+		t.Fatal(err)
+	}
+	assertWorkflowTokenUnknown(t, s, "workflow")
+	loop.Budget.UnsettledEffects = nil
+	loop.Budget.ModelRetryCharges = nil
+	if err := s.recordBudget(t.Context(), m.ID, *loop.Budget); err != nil {
+		t.Fatal(err)
+	}
+	assertWorkflowTokenUnknown(t, s, "workflow")
+}
+
+func TestWorkflowBudgetSaveDoesNotEraseMissingAccountCoverage(t *testing.T) {
+	for _, damage := range []string{"missing-account-same", "missing-account-other", "missing-total"} {
+		t.Run(damage, func(t *testing.T) {
+			_, s := openJournal(t, filepath.Join(t.TempDir(), "coverage.sqlite"))
+			c := manifestFixture(t, s)
+			first, firstLoop := admitWorkflowBudgetLoop(t, s, c)
+			firstLoop.Budget.InvocationMeters = []InvocationMeterReceipt{nativeProjectionMeter("worker", "")}
+			if err := s.recordBudget(t.Context(), first.ID, *firstLoop.Budget); err != nil {
+				t.Fatal(err)
+			}
+			c.Origin.WorkExecution.WorkUnit, c.Origin.WorkExecution.RunID, c.Origin.WorkExecution.SessionPurpose = "second", "second", "review:second"
+			c.Origin.WorkExecution.Material.WorkUnit = json.RawMessage(`{"ID":"second"}`)
+			second, secondLoop := admitWorkflowBudgetLoop(t, s, c)
+			if damage == "missing-total" {
+				if _, err := s.db.Exec(`DELETE FROM studio_workflow_budget_totals WHERE project='p' AND workflow='workflow'`); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := s.db.Exec(`DELETE FROM studio_workflow_budget_accounts WHERE project='p' AND workflow='workflow' AND identity=?`, firstLoop.Budget.Identity); err != nil {
+				t.Fatal(err)
+			}
+			run, budget := second.ID, *secondLoop.Budget
+			if damage == "missing-account-same" {
+				run, budget = first.ID, *firstLoop.Budget
+			}
+			var before []byte
+			if err := s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&before); err != nil {
+				t.Fatal(err)
+			}
+			budget.WallMilliseconds++
+			if err := s.recordBudget(t.Context(), run, budget); !errors.Is(err, budgetplan.ErrUnknown) {
+				t.Fatal("owner save erased missing account evidence", err)
+			}
+			var after []byte
+			if err := s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&after); err != nil || string(before) != string(after) {
+				t.Fatal("coverage failure did not roll back accounting", err)
+			}
+			assertWorkflowTokenUnknown(t, s, "workflow")
+		})
+	}
 }

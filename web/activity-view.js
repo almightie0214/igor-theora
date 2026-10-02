@@ -33,10 +33,10 @@ export function mountActivity(shell, prepare = async () => 'current') {
   const historyStatus = history.querySelector("[data-history-status]");
   const picker = history.querySelector("[data-history-goal]");
   const historyButton = history.querySelector("[data-history-refresh]");
-  async function refreshHistory() {
+  async function refreshHistory(prepareOwner = true, preparedFreshness) {
     const goal = picker.value;
     if (!api || !goal) return;
-    const lifecycleFreshness = await prepare();
+    const lifecycleFreshness = prepareOwner ? await prepare() : preparedFreshness;
     const request = ++historyRequest,
       session = generation;
     historyStatus.textContent = "실행 기록 조회 중";
@@ -101,6 +101,7 @@ export function mountActivity(shell, prepare = async () => 'current') {
     historyButton.disabled = !api || !picker.value;
   });
   return {
+    refresh: freshness => refreshHistory(false, freshness),
     connect(nextProject, nextAPI) {
       if (project !== nextProject) { recovery = recoveryStore('history-selection', nextProject); try { restoredGoal = recovery.read()?.goal || ''; } catch {} }
       project = nextProject;

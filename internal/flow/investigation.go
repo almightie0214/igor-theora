@@ -158,7 +158,7 @@ func RuntimeInvestigationReason(reason string) bool {
 // RuntimeContinuationReason reports settled runtime outcomes that an explicit
 // execution start may continue after current authority is revalidated.
 func RuntimeContinuationReason(reason string) bool {
-	return reason == "waiting" || RuntimeInvestigationReason(reason)
+	return reason == "waiting" || reason == "submission_not_started" || RuntimeInvestigationReason(reason)
 }
 
 func inheritInvestigationIncident(ctx context.Context, tx *sql.Tx, n *InvestigationSource, parent string) error {

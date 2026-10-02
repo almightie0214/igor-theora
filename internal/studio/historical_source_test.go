@@ -268,7 +268,7 @@ func TestProjectSourceResolverLeavesUnrelatedTaskEmpty(t *testing.T) {
 	}
 }
 
-func TestReviewerCanSearchAndReadOnlyOpaqueHistoricalSources(t *testing.T) {
+func TestReviewerCanSearchHistoricalSourcesAndRejectPrivateInputs(t *testing.T) {
 	s, command := reviewerFixture(t)
 	var material map[string]any
 	if err := json.Unmarshal([]byte(command.Crew.content), &material); err != nil {
@@ -298,7 +298,7 @@ func TestReviewerCanSearchAndReadOnlyOpaqueHistoricalSources(t *testing.T) {
 	if err != nil || result.Status != ToolSucceeded {
 		t.Fatal("Reviewer historical read denied", result, err)
 	}
-	for id, source := range map[string]string{"input": "input:in", "raw-call": "read"} {
+	for id, source := range map[string]string{"input": "input:in", "unknown-call": "not-a-call"} {
 		read.ID, read.Source = id, source
 		result, err = s.DispatchTool(t.Context(), read)
 		if err != nil || result.Status != ToolFailed {

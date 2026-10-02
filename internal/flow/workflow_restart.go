@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"slices"
@@ -43,6 +44,7 @@ func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		if next.Tasks[i].ID == q.Task {
 			graph := &next.Tasks[i].Workflow
 			successorRecoveryWork(graph, g, ids)
+			restartContextFamilies(graph, g, ids, p.Identity)
 
 			graph.Requirements = append(graph.Requirements, successorRecoveryDependencies(g, q.WorkUnit, ids, closure)...)
 			for j, id := range graph.Required {
@@ -55,6 +57,23 @@ func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	}
 	next = canonicalBundle(next)
 	return next, p, ValidateBundle(next.Project, next)
+}
+
+// Only a fresh Task completion restart starts a new context family. Normalize
+// the original work before replacing IDs so implicit purposes keep their groups.
+func restartContextFamilies(next *WorkflowSpecification, prior WorkflowSpecification, ids map[WorkID]WorkID, identity string) {
+	keys := make(map[WorkID]string)
+	for _, unit := range registeredSpecification(prior, prior.WorkflowRun).Units {
+		if id := ids[unit.ID]; id != "" && unit.ContextKey != "" {
+			digest := sha256.Sum256([]byte(identity + "/" + unit.ContextKey))
+			keys[id] = hex.EncodeToString(digest[:])
+		}
+	}
+	for i := range next.Units {
+		if key := keys[next.Units[i].ID]; key != "" {
+			next.Units[i].ContextKey = key
+		}
+	}
 }
 
 func successorRecoveryWork(next *WorkflowSpecification, prior WorkflowSpecification, ids map[WorkID]WorkID) {

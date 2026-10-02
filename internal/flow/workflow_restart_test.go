@@ -65,7 +65,7 @@ func freshWorkflowStageFixture(t *testing.T, stage DevelopmentStage) (Root, Exec
 func startFreshWorkflowRecovery(t *testing.T, r Root, q ExecutionRequest) TaskCompletionRecoveryCommand {
 	t.Helper()
 	scope := mustExecutionScope(t, r, q.Project)
-	if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	caller := claimFixtureCaller(q.Project)
@@ -93,8 +93,14 @@ func assertFreshWorkflowClaim(t *testing.T, r Root, source ExecutionRequest, pri
 	if q.WorkUnit != recovered.WorkUnit || q.WorkflowRun != prior.ID || q.FreshRecovery == nil || q.ContinuationRun != "" {
 		t.Fatal("recovery lost workflow identity, new work, or accounting source", q)
 	}
+	if q.ContextKey == "" || q.ContextKey == source.ContextKey {
+		t.Fatal("fresh work reused the previous context family", q.ContextKey, source.ContextKey)
+	}
 	if !reflect.DeepEqual(q.Inputs, source.Inputs) {
 		t.Fatal("fresh boundary changed retained exact inputs", q.Inputs, source.Inputs)
+	}
+	if q.SelectedSession != "" || q.ContextSourceRun != "" || q.WorkspaceSourceRun != "" {
+		t.Fatal("fresh claim inherited the old Session or workspace", q)
 	}
 	assertRecoveryWorkSource(t, r, source, q)
 	assertWorkflowRecoveryHistory(t, r, source, prior, q)

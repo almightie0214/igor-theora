@@ -21,7 +21,10 @@ export function mountScope(shell, changed = () => {}) {
     control.type = 'button';
     control.dataset[name] = '';
     control.disabled = model.locked;
-    control.addEventListener('click', action);
+    control.addEventListener('click', async () => {
+      try { await action(); }
+      finally { window.dispatchEvent(new Event('theora-owner-change')); }
+    });
     return control;
   }
   function renderControl(root, target, compact = false) {
@@ -86,6 +89,6 @@ export function mountScope(shell, changed = () => {}) {
       renderControl(root, target, true);
     },
     render,
-    refresh(background = false) { return model?.refresh(background); },
+    refresh(background = false) { return model?.refresh(background && !model.refreshing); },
   };
 }

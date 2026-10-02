@@ -283,7 +283,7 @@ func TestExplicitStartFallsBackFreshForSettledRuntimeFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			scope := mustExecutionScope(t, r, q.Project)
-			if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID); err != nil {
+			if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID, nil); err != nil {
 				t.Fatal(err)
 			}
 

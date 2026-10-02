@@ -57,10 +57,9 @@ func (s *Store) composeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	appendOwnerBriefing(&r, briefing)
-	if err = protectActiveWork(&r, v.ActiveWork); err != nil {
+	if err = protectWorkerContext(&r, m, v.ActiveWork); err != nil {
 		return ContextView{}, err
 	}
-	appendContextTrail(&r, v.ActiveWork, manifestReviewerHandoff(m))
 	v.messages = nil
 	r, wire, selections, err := adapter.encode(ctx, c, r)
 	if err != nil && !errors.Is(err, ErrContextCapacity) {

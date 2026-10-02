@@ -189,6 +189,14 @@ func prepareFreshProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, r
 	if err = observeScopeCandidates(ctx, tx, request, snapshot, &p); err != nil {
 		return empty, "", err
 	}
+	count := len(p.ClaimCandidates)
+	p.ClaimCandidates, err = completionRecoveryProjectCandidates(ctx, tx, scope, snapshot, p.ClaimCandidates)
+	if err != nil {
+		return empty, "", err
+	}
+	if count != 0 && len(p.ClaimCandidates) == 0 {
+		return empty, "completion_recovery_pending", nil
+	}
 	p.ClaimCandidates = slices.DeleteFunc(p.ClaimCandidates, func(candidate ScopePreviewNode) bool {
 		return excluded[candidate.Ref.Goal][candidate.WorkUnit] != ([32]byte{})
 	})

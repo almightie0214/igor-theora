@@ -25,7 +25,7 @@ func (s *developmentSession) bindFix(ctx context.Context, q flow.ExecutionReques
 		b.FixPreviousLane = &source.Admission.Lane
 		return s.bindWorkSession(ctx, q, b, m)
 	}
-	if !errors.Is(err, sql.ErrNoRows) || assignment.Mode != flow.IsolatedFixer {
+	if !errors.Is(err, sql.ErrNoRows) || assignment.Mode != flow.IsolatedFixer && q.FreshRecovery == nil {
 		return b, err
 	}
 	b.FixPreviousLane = &source.Admission.Lane

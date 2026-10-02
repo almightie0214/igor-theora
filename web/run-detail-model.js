@@ -13,6 +13,9 @@ export class RunDetailController {
     this.overview = new RunOverview(this);
   }
   dispose() { this.disposed = true; this.generation++; this.overview.dispose(); }
+  suspend() {
+    this.suspended = true; this.reloadOverview = true; this.generation++; this.loading = false; this.backgroundLoading = false; this.overview.dispose();
+  }
   get progress() {
     const goal = { Bundle: { Project: this.project, ID: this.goal, Graph: this.graph, Tasks: [{ ID: this.task, Workflow: this.workflow }] } };
     return taskStageProgress(goal, this.task, this.projection?.Flow?.Data?.Runtime);
@@ -25,15 +28,14 @@ export class RunDetailController {
     this.evidenceAvailable = false;
     this.error = 'Flow 목록이 변경되어 실행 근거를 다시 확인합니다.';
     this.changed();
-    void this.refresh(true);
   }
   async refresh(background = false) {
-    if (this.disposed || this.loading || this.backgroundLoading) return;
+    if (this.disposed || this.suspended || this.loading || this.backgroundLoading) return;
     const generation = ++this.generation;
     let changedScope = false;
     this.loading = !background; this.backgroundLoading = background; this.error = ''; if (!background) this.changed();
     try {
-	  const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor });
+	  const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor }, { isCurrent: () => generation === this.generation && !this.disposed && !this.suspended });
 	  if (generation !== this.generation) return;
 	  this.projection = next;
 	  if (next.Flow?.Status !== 'ok') throw Error(ownerProjectionStatus('Flow', next.Flow) || 'Flow 조회 실패');
@@ -50,6 +52,9 @@ export class RunDetailController {
       this.evidenceAvailable = true; this.invalidEvidence = false;
     } catch (error) { if (generation === this.generation) { this.error = error.message; this.evidenceAvailable = false; this.invalidEvidence ||= error.identityMismatch === true; } }
     finally { if (generation === this.generation) { this.loading = false; this.backgroundLoading = false; this.changed(); } }
-    if (generation === this.generation && !this.error && (!this.overview.fingerprint || changedScope)) await this.overview.load(this.scopeFingerprint, changedScope);
+    if (generation === this.generation && !this.error && (!this.overview.fingerprint || changedScope || this.reloadOverview)) {
+      this.reloadOverview = false;
+      await this.overview.load(this.scopeFingerprint, changedScope);
+    }
   }
 }

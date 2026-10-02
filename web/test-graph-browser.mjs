@@ -14,6 +14,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
       Edges: [{ From: 'a', To: 'b', Kind: 'requires_success' }, { From: 'a', To: 'c', Kind: 'requires_success' }, { From: 'b', To: 'd', Kind: 'requires_success' }] };
     window.savedFetch = fetch;
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       graphCalls.push(route);
       if (route === '/api/run/logs/query') return {ok:true,json:async()=>({Scope:'graph-scope',CoveredThrough:'0',ReadyThrough:'0',Pages:[],Replay:{Batches:[],Through:'0',More:false}})};
       if (route === '/api/run/logs/stream') return new Response(['event: ready','data: '+JSON.stringify({Cursor:'0.'+'a'.repeat(43),Through:'0'}),'','event: server_closing','data: {}','',''].join(String.fromCharCode(10)),{status:200,headers:{'Content-Type':'text/event-stream'}});

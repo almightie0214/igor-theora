@@ -58,16 +58,6 @@ func (s *Store) workspaceSession(ctx context.Context, q WorkExecutionRequest) (R
 			return m, nil
 		}
 	}
-	if q.FreshRecovery != nil && q.ContinuationRun == "" && len(q.ReplacedRuns) == 0 {
-		if err := validateFreshRecoveryRequest(&q); err != nil {
-			return RunManifest{}, err
-		}
-		evidence, err := s.QueryWorkRecovery(ctx, *q.FreshRecovery)
-		if err != nil || !evidence.FreshEligible {
-			return RunManifest{}, errors.Join(ErrConflict, err)
-		}
-		return RunManifest{}, sql.ErrNoRows
-	}
 	return s.workSource(ctx, q, q.WorkspaceSourceRun, false)
 }
 

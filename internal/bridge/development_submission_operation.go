@@ -15,7 +15,7 @@ func (a *agentRuntime) acceptSubmissionReceipt(ctx context.Context, source flow.
 		if err != nil {
 			return found, fmt.Errorf("read sealed submission: %w", err)
 		}
-		return found, nil
+		return a.confirmAbsentSubmission(ctx, source)
 	}
 	if submission.Project != string(q.Project) || submission.Goal != string(q.Goal) || submission.Task != string(q.Task) || submission.WorkUnit != string(q.WorkUnit) {
 		return true, studio.ErrConflict
@@ -43,6 +43,31 @@ func (a *agentRuntime) acceptSubmissionReceipt(ctx context.Context, source flow.
 	}
 	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, digest, normalized, "")
 	return true, err
+}
+
+func (a *agentRuntime) confirmAbsentSubmission(ctx context.Context, source flow.ExecutionOperationSource) (bool, error) {
+	// A running takeover reuses its operation identity. Absence alone cannot
+	// complete that operation or authorize redispatch; only the suspended
+	// submission-failure path continues through a fresh Flow attempt.
+	if source.RunState != "suspended" {
+		return false, studio.ErrGitOwnerUnknown
+	}
+	q := source.Request
+	m, err := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID)
+	if err != nil {
+		return false, err
+	}
+	w, err := a.store.WorkSessionWorkspace(ctx, m)
+	if err != nil {
+		return false, err
+	}
+	digest, err := a.store.AbsentImplementationSubmissionDigest(ctx, m, w, q.WorkflowRun, q.ContextKey)
+	if err != nil {
+		return false, err
+	}
+	command := flow.ConfirmExecutionOperationCommand{Project: q.Project, CommandID: source.Operation.ID + "-" + q.RunID + "-not-started", RunID: q.RunID, Operation: source.Operation, Receipt: digest, NotStarted: true, Source: &source}
+	_, err = a.root.flow.ConfirmExecutionOperation(ctx, command)
+	return err == nil, err
 }
 
 func (a *agentRuntime) reconcileSubmissionPreservation(ctx context.Context, source flow.ExecutionOperationSource, b AgentBinding) error {

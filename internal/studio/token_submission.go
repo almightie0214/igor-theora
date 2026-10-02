@@ -96,7 +96,9 @@ func (e *AgentExecutor) checkSubmittedTokens(ctx context.Context, c LoopCommand,
 		return false, err
 	}
 	if found {
-		appendBudgetCorrection(input, prior)
+		if err := e.store.appendWorkBudgetCorrection(ctx, c.Run, input, prior); err != nil {
+			return false, err
+		}
 		r.Output, r.Outcome = nil, "interrupted"
 		return false, nil
 	}

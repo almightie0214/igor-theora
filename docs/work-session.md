@@ -12,6 +12,11 @@ Studio Session은 이어갈 대화 문맥의 identity다. 재시도 횟수·업�
 참조하며 transcript를 별도 정본으로 복제하지 않는다. Session head/generation과 Flow 완료
 checkpoint는 서로 다른 저장 경계다. 원 checkpoint의 Session/ledger 위치는 paging 뒤에도 유지된다.
 
+context를 게시하지 못한 중간 실행은 같은 Session의 인증된 source head를 지우지 않는다.
+Studio admission은 선택한 실행의 자체 ledger 또는 그 admission이 인증한 exact source head를
+사용한다. 둘 다 없으면 명시된 같은 Task·WorkflowRun·ContextKey·Session의 source 계보만
+따라간다. 현재 head를 임의로 source로 채택하지 않으며, exact head 비교와 writer CAS는 유지한다.
+
 Flow의 선택 key는 `WorkflowRun + purpose + ContextKey`다. 구현·일반 fix는 branch/work-family
 ContextKey를, review는 exact candidate에 bound한 review WorkUnit key를 사용한다. 같은 후보의
 중단 review는 원 Session을 이어간다. Provider retry·계정 변경·paging은 Session 교체 사유가 아니다.
@@ -24,6 +29,13 @@ ContextKey를, review는 exact candidate에 bound한 review WorkUnit key를 사�
 | `WorkspaceSourceRun` | 최신 보존 코드·allocation·실제 Git 등록·writer 종료 |
 | `AccountingSourceRun` | 원 누적 account·usage·allocation·unknown contribution |
 | 완료/evidence 참조 | accepted 결과·불변 CompletionCheckpoint·원 receipt |
+
+Task 완료 재시작의 fresh 실행은 새 작업군 ContextKey로 일반 Session 준비·선택을 수행한다.
+회계 source만 존재하면 이전 Session transcript·ActiveWork·checkpoint·remaining work를
+현재 지시로 승계하지 않는다. 최초 budget claim의 진행 상태는 admission이 선택한 exact
+context source의 불변 결과에서만 읽으며, 남은 작업은 현재 admission의 값(비어 있으면 일반
+Task 수행 지시)으로 초기화한다. 같은 Run의 후속 호출·저장 요청 재생은 이미 저장된 현재
+ContextView와 진행을 유지한다. FreshRecovery provenance가 남아 있다는 이유로 다시 초기화하지 않는다.
 
 새 관점 B는 A의 코드를 이어받아도 A transcript head를 자동 사용하지 않는다. 같은 Session의
 재개는 저장 head/prepared invocation을 복원하고 실제 새 정보만 append한다. 문맥 읽기 허용,

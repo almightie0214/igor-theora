@@ -112,9 +112,9 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 	if len(d.Ready) != 0 && len(ready) == 0 && heldCount != 0 {
 		return request, "execution_held", nil
 	}
-	included, reason := scopeClaimCandidates(scope, c.Goal, ready, o)
-	if reason != "" {
-		return request, reason, nil
+	included, reason, err := scopeClaimCandidates(ctx, tx, scope, s.Bundle, ready)
+	if err != nil || reason != "" {
+		return request, reason, err
 	}
 	ready, integrations, err := integrationReadyClaims(ctx, tx, s.Bundle, included)
 	if err != nil {

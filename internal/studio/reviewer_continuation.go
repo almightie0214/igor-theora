@@ -11,6 +11,9 @@ import (
 // candidate/packet change requires new review work and never imports this Lane.
 func (s *Store) continueReviewer(ctx context.Context, request WorkExecutionRequest, c AdmissionCommand) (RunManifest, error) {
 	if request.ContextSourceRun == "" {
+		if request.FreshRecovery != nil {
+			return s.AdmitFreshWork(ctx, c)
+		}
 		return s.Admit(ctx, c)
 	}
 	previous, err := s.WorkSession(ctx, request)
@@ -37,6 +40,12 @@ func (s *Store) continueReviewer(ctx context.Context, request WorkExecutionReque
 	c.Budget.PreviousRun = previous.ID
 	if result.Run == "" {
 		c.Budget.PreviousRun = previous.Admission.Budget.PreviousRun
+	}
+
+	if old.Recovery != nil {
+		seal := *old.Recovery
+		seal.PreviousRun = c.Budget.PreviousRun
+		c.recovery = &seal
 	}
 
 	if err = s.recoverWorkLane(ctx, &c, previous); err != nil {

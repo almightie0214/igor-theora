@@ -44,6 +44,7 @@ export async function testRunBrowser(evaluate, command) {
     };
     window.detailFetch = window.fetch;
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       if (options.method !== 'POST' || options.headers.Authorization !== 'Bearer detail-fixture') throw Error('missing authenticated transport');
       if (route === '/api/run/logs/stream') {
         const query=JSON.parse(options.body), position=query.After||query.Cursor?.split('.')[0]||'0', cursor=position+'.'+'a'.repeat(43);

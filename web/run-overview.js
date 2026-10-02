@@ -27,7 +27,7 @@ export class RunOverview {
   }
   get dispatches() { return [...this.byDispatch.values()].sort((a, b) => a.sortSequence === b.sortSequence ? a.order - b.order : a.sortSequence < b.sortSequence ? -1 : 1); }
   get activities() { return this.reduceActivities(); }
-  dispose() { this.generation++; this.abort?.abort(); clearTimeout(this.retry); if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.frame); this.connection = 'closed'; }
+  dispose() { this.generation++; this.abort?.abort(); clearTimeout(this.retry); if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.frame); this.frame = 0; this.connection = 'closed'; }
   announce(message, key = `${this.generation}:${message}`) {
     if (!message || key !== null && this.announced.has(key)) return;
     if (key !== null) this.announced.add(key);

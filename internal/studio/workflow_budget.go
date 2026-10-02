@@ -72,38 +72,86 @@ func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budg
 	if err != nil {
 		return err
 	}
-	var prior workflowBudgetRecord
-	found, err := readWorkflowBudgetJSON(ctx, tx, `SELECT budget FROM studio_workflow_budget_accounts WHERE project=? AND workflow=? AND identity=?`, &prior, project, workflow, budget.Identity)
-	if err != nil {
+	if err = validateWorkflowBudgetCoverage(ctx, tx, project, workflow); err != nil {
 		return err
-	}
-	if !found {
-		prior, found, err = preservedBudgetContribution(ctx, tx, project, workflow, budget.Identity)
-		if err != nil {
-			return err
-		}
-	}
-	var totals workflowBudgetTotals
-	if _, err = readWorkflowBudgetJSON(ctx, tx, `SELECT totals FROM studio_workflow_budget_totals WHERE project=? AND workflow=?`, &totals, project, workflow); err != nil {
-		return err
-	}
-	old := workflowBudgetTotals{}
-	if found {
-		if prior.Budget.Identity == "" {
-			return budgetplan.ErrUnknown
-		}
-		old = workflowBudgetContribution(prior)
 	}
 	next := workflowBudgetRecord{Budget: budget, TokenUsed: tokenUsed}
-	if err := replaceWorkflowBudgetTotals(&totals, old, workflowBudgetContribution(next)); err != nil {
-		return err
-	}
 	budgetRaw, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_workflow_budget_accounts VALUES(?,?,?,?,?)
  ON CONFLICT(project,workflow,identity) DO UPDATE SET run_id=excluded.run_id,budget=excluded.budget`, project, workflow, budget.Identity, run, budgetRaw); err != nil {
+		return err
+	}
+	return refreshWorkflowBudgetTotals(ctx, tx, project, workflow)
+}
+
+// Preserve established membership-count coverage before any owner upsert can
+// mask missing evidence. Values still come from current account records; stale
+// policy counters do not invalidate otherwise complete membership.
+func validateWorkflowBudgetCoverage(ctx context.Context, tx *sql.Tx, project, workflow string) error {
+	var raw []byte
+	var accounts uint64
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT totals FROM studio_workflow_budget_totals WHERE project=? AND workflow=?),
+ (SELECT count(*) FROM (SELECT identity FROM studio_workflow_budget_accounts WHERE project=? AND workflow=?
+ UNION SELECT identity FROM studio_preserved_source_accounts WHERE project=? AND workflow=?))`, project, workflow, project, workflow, project, workflow).Scan(&raw, &accounts)
+	if err != nil {
+		return err
+	}
+	if len(raw) == 0 && accounts == 0 {
+		return nil
+	}
+	var totals workflowBudgetTotals
+	if json.Unmarshal(raw, &totals) != nil || totals.Accounts == 0 || totals.Accounts != accounts {
+		return budgetplan.ErrUnknown
+	}
+	return nil
+}
+
+// Recompute the derived total from current indexed account projections. Unlike
+// subtracting a newly interpreted prior contribution, this also replaces stale
+// totals without changing original meters, receipts or frozen workflow records.
+func refreshWorkflowBudgetTotals(ctx context.Context, tx *sql.Tx, project, workflow string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT identity,budget,'','' FROM studio_workflow_budget_accounts WHERE project=? AND workflow=?
+ UNION ALL SELECT p.identity,p.budget,p.source,p.native_head FROM studio_preserved_source_accounts p
+ WHERE p.project=? AND p.workflow=? AND NOT EXISTS(SELECT 1 FROM studio_workflow_budget_accounts n
+ WHERE n.project=p.project AND n.workflow=p.workflow AND n.identity=p.identity)`, project, workflow, project, workflow)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var totals workflowBudgetTotals
+	sources := make(map[string]PreservedSourceSeal)
+	for rows.Next() {
+		var identity, source, head string
+		var raw []byte
+		var record workflowBudgetRecord
+		if err = rows.Scan(&identity, &raw, &source, &head); err != nil {
+			return err
+		}
+		if json.Unmarshal(raw, &record) != nil || identity == "" || record.Budget.Identity != identity {
+			return ErrConflict
+		}
+		if source != "" {
+			seal, found := sources[source]
+			if !found {
+				seal, err = latestPreservedSourceTx(ctx, tx, source)
+				if err != nil || seal.Source != source {
+					return errors.Join(ErrConflict, err)
+				}
+				sources[source] = seal
+			}
+			record.TokenUsed, err = preservedWorkflowTokenUsage(seal, project, head, record.Budget)
+			if err != nil {
+				return err
+			}
+		}
+		if err = replaceWorkflowBudgetTotals(&totals, workflowBudgetTotals{}, workflowBudgetContribution(record)); err != nil {
+			return err
+		}
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(totals)
@@ -113,18 +161,6 @@ func persistWorkflowBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, budg
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_workflow_budget_totals VALUES(?,?,?)
  ON CONFLICT(project,workflow) DO UPDATE SET totals=excluded.totals`, project, workflow, raw)
 	return err
-}
-
-func readWorkflowBudgetJSON(ctx context.Context, tx *sql.Tx, query string, out any, args ...any) (bool, error) {
-	var raw []byte
-	err := tx.QueryRowContext(ctx, query, args...).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, json.Unmarshal(raw, out)
 }
 
 func workflowBudgetContribution(record workflowBudgetRecord) workflowBudgetTotals {
@@ -148,7 +184,7 @@ func workflowBudgetContribution(record workflowBudgetRecord) workflowBudgetTotal
 }
 
 func workflowTokenContribution(b ExecutionBudgetObservation, used *uint64) (uint64, bool) {
-	if used == nil || b.Input.Unknown || b.Output.Unknown || b.UnknownUsage != 0 {
+	if used == nil {
 		return 0, false
 	}
 	if b.Supervisor == nil {

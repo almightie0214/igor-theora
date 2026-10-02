@@ -57,29 +57,62 @@ export function mountTasks(shell) {
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
+  const allScopes = ['flow','crew','studio','accounts','rotation','session'];
+  const pendingScopes = new Set();
+  let refreshTimer, workspaceRefresh, refreshQueued = false, disposed = false, pageSuspended = false;
+  let snapshotRetryTimer, snapshotRetryAttempt = 0, snapshotRetryReaders = [];
+  let subscription, reconnectTimer, subscriptionReady = false, subscriptionGeneration = 0, authRequired = false, settingsRefreshPending = false;
   const scope = mountScope(shell, () => { graph.paintStatuses(); renderOverview(); });
-  const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
-  const roles = mountRoleSettings(shell.slot('role-settings'));
+  const execution = mountDevelopmentSession(shell.slot('execution-actions'));
+  const roles = mountRoleSettings(shell.slot('role-settings'), settingsSettled);
   const accountSummary = mountAccountSummary(shell);
-  const accounts = mountAccountSettings(shell);
-  const rotation = mountRotationSettings(shell);
-  const activity = mountActivity(shell, refreshWorkspace);
-  const authoring = mountGoalAuthoring(root, () => model.refresh());
+  const accounts = mountAccountSettings(shell, settingsSettled);
+  const rotation = mountRotationSettings(shell, settingsSettled);
+  const activity = mountActivity(shell, () => refreshWorkspace(false));
+  const authoring = mountGoalAuthoring(root, requestRefresh);
   authoring.opener.className = 'primary';
   authoring.opener.innerHTML = `${icon('plus')}새 목표 등록`;
   find('.boardtools').prepend(authoring.opener);
-  let currentPage = 'work';
+  let currentPage = 'work', currentSection;
   shell.onViewChange((page, section) => {
-    currentPage = page;
-    if (!model) return;
-    const queries = { roles: roles.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
-    if (page === 'settings') void queries[section]?.();
-    if (page === 'work') void accountSummary.refresh();
-    if (page === 'history') void refreshWorkspace();
+    currentPage = page; currentSection = section;
+    requestRefresh();
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
-  const observe = (route, body) => api(route, body);
+  async function callOwner(route, body, { isCurrent = () => true } = {}) {
+    const read = route.endsWith('/query') || ['/api/crew/current', '/api/studio/role/accounts'].includes(route);
+    if (!read) return api(route, body); // Commands and receipt recovery are never replayed here.
+    if (!canObserve() || !subscriptionReady) throw Error('project_subscription_not_ready');
+    const generation = subscriptionGeneration;
+    const current = () => generation === subscriptionGeneration && canObserve() && subscriptionReady && isCurrent();
+    try {
+      const result = await api(route, body);
+      if (!current()) throw Error('project_subscription_changed');
+      if (route !== '/api/run/logs/query' && Object.values(result || {}).some(part => part?.Status === 'query_failed' && part.Retryable === true)) retrySnapshot(current);
+      return result;
+    } catch (error) {
+      if (route !== '/api/run/logs/query' && current() && (error.transientReadFailure || error.status >= 500 && error.status < 600)) retrySnapshot(current);
+      throw error;
+    }
+  }
+  function clearSnapshotRetry() {
+    clearTimeout(snapshotRetryTimer); snapshotRetryTimer = undefined;
+    snapshotRetryAttempt = 0; snapshotRetryReaders = [];
+  }
+  // Return failures to controllers immediately; retry through their existing queue.
+  function retrySnapshot(current) {
+    if (snapshotRetryAttempt >= 3 && !snapshotRetryTimer) return;
+    snapshotRetryReaders.push(current);
+    if (snapshotRetryTimer) return;
+    snapshotRetryTimer = setTimeout(() => {
+      snapshotRetryTimer = undefined;
+      const needed = snapshotRetryReaders.some(reader => reader()); snapshotRetryReaders = [];
+      if (needed) requestRefresh(true);
+    }, 1000 * 2 ** snapshotRetryAttempt++);
+  }
+  const observe = callOwner;
+  observe.metadataReady = () => subscriptionReady;
   observe.openRunLogStream = (payload, options) => api.openRunLogStream(payload, options);
   const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target), target => scope.observation(target));
   function renderOverview() {
@@ -89,14 +122,118 @@ export function mountTasks(shell) {
     }));
     shell.setOverview(snapshot, states);
   }
-  async function refreshWorkspace(background = false) {
-    if (!model) return 'disconnected';
-    const previous = model.snapshot;
-    await Promise.all([model.refresh(background), scope.refresh(background)]);
-    if (previous === model.snapshot) await graph.refresh();
-    return model.freshness;
+  function canObserve() {
+    return !disposed && !pageSuspended && root.isConnected && model && !document.hidden;
   }
-  window.addEventListener('theora-owner-change', () => void refreshWorkspace(true));
+  function stopSubscription() {
+    subscriptionGeneration++; subscriptionReady = false; clearSnapshotRetry();
+    clearTimeout(reconnectTimer); reconnectTimer = undefined;
+    subscription?.abort(); subscription = undefined;
+    clearTimeout(refreshTimer); refreshTimer = undefined; refreshQueued = false; pendingScopes.clear();
+    graph.subscriptionChanged();
+  }
+  function startSubscription() {
+    if (!canObserve() || subscription || authRequired) return;
+    const generation = ++subscriptionGeneration, controller = new AbortController();
+    subscription = controller;
+    void api.openProjectChanges(model.project, { signal: controller.signal, onEvent(type, scopes) {
+      if (generation !== subscriptionGeneration || !canObserve()) return;
+      if (type === 'ready') { subscriptionReady = true; graph.subscriptionChanged(); requestRefresh(); }
+      if (type === 'changed') requestRefresh(false, scopes);
+      if (type === 'server_closing') { subscriptionReady = false; clearSnapshotRetry(); graph.subscriptionChanged(); }
+    } }).then(state => {
+      if (generation !== subscriptionGeneration) return;
+      stopSubscription();
+      if (state === 'auth_required') {
+        authRequired = true; shell.setFreshness('error', '프로젝트 연결에서 인증을 갱신하세요.');
+        return;
+      }
+      if (canObserve()) reconnectTimer = setTimeout(() => { reconnectTimer = undefined; startSubscription(); }, 1000);
+    });
+  }
+  function settingsSettled() {
+    if (!settingsRefreshPending) return;
+    settingsRefreshPending = false; requestRefresh();
+  }
+  async function refreshWorkspace(refreshHistory = true, scopes = allScopes) {
+    const dirty = scope => scopes.includes(scope);
+    if (!canObserve() || !subscriptionReady) return model?.freshness || 'disconnected';
+    if (workspaceRefresh) { scopes.forEach(scope => pendingScopes.add(scope)); refreshQueued = true; return workspaceRefresh; }
+    workspaceRefresh = (async () => {
+      let summaryRefresh;
+      if (['work', 'history'].includes(currentPage)) {
+        const previous = model.snapshot;
+        await Promise.all([
+          dirty('flow') && model.refresh(!model.refreshing),
+          ['flow','studio'].some(dirty) && scope.refresh(true),
+          dirty('session') && execution.refresh(),
+        ]);
+        // replace() already invalidates or remounts the selected detail.
+        if (previous === model.snapshot && ['flow','studio','crew'].some(dirty)) graph.refreshDetail();
+        if (currentPage === 'history' && refreshHistory && ['flow','studio','crew'].some(dirty)) await activity.refresh(model.freshness);
+      } else if (currentPage === 'settings' && (dirty(currentSection) || currentSection === 'roles' && (dirty('crew') || dirty('accounts')) || currentSection === 'rotation' && dirty('studio'))) {
+        const settings = { roles, accounts, rotation }[currentSection];
+        if (settings?.busy()) settingsRefreshPending = true;
+        else {
+          settingsRefreshPending = false;
+          if (currentSection === 'accounts' && dirty('accounts')) {
+            // Both visible consumers use this refresh's read; nothing is cached.
+            const snapshot = callOwner('/api/studio/accounts/query', { Project: model.project });
+            summaryRefresh = accountSummary.refresh(false, snapshot);
+            await accounts.refresh(snapshot);
+          } else await settings?.refresh();
+        }
+      }
+      if (dirty('accounts')) await (summaryRefresh || accountSummary.refresh());
+      return model.freshness;
+    })();
+    try { return await workspaceRefresh; }
+    finally {
+      workspaceRefresh = undefined;
+      if (refreshQueued) { refreshQueued = false; requestRefresh(true, []); }
+    }
+  }
+  function requestRefresh(retry = false, scopes = allScopes) {
+    if (!canObserve() || !subscriptionReady) return;
+    scopes.forEach(scope => pendingScopes.add(scope));
+    if (retry !== true) {
+      if (scopes.length === allScopes.length) clearSnapshotRetry();
+      else snapshotRetryAttempt = 0; // Replenish the budget without canceling another projection’s pending recovery.
+    }
+    if (workspaceRefresh) { refreshQueued = true; return; }
+    if (refreshQueued) return;
+    refreshQueued = true;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined; refreshQueued = false;
+      const scopes = [...pendingScopes]; pendingScopes.clear();
+      void refreshWorkspace(true, scopes);
+    }, 0);
+  }
+  function visibilityChanged() {
+    if (canObserve()) { startSubscription(); requestRefresh(); }
+    else stopSubscription();
+  }
+  window.addEventListener('theora-owner-change', requestRefresh);
+  window.addEventListener('focus', requestRefresh);
+  document.addEventListener('visibilitychange', visibilityChanged);
+  function pageHidden(event) {
+    pageSuspended = true;
+    visibilityChanged();
+    if (event.persisted) return;
+    disposed = true;
+    window.removeEventListener('theora-owner-change', requestRefresh);
+    window.removeEventListener('focus', requestRefresh);
+    document.removeEventListener('visibilitychange', visibilityChanged);
+    window.removeEventListener('pagehide', pageHidden);
+    window.removeEventListener('pageshow', pageShown);
+  }
+  function pageShown(event) {
+    if (!event.persisted) return;
+    pageSuspended = false;
+    visibilityChanged();
+  }
+  window.addEventListener('pagehide', pageHidden);
+  window.addEventListener('pageshow', pageShown);
   const taskList = taskListView(graph, (host, target) => scope.mount(host, target));
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
@@ -184,7 +321,6 @@ export function mountTasks(shell) {
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
-      execution.snapshot(snapshot);
       renderOverview(); graph.replace(snapshot); renderList();
     }
   }
@@ -197,6 +333,7 @@ export function mountTasks(shell) {
       switcher.onclick = () => { try { locationStore.write({ project }); location.reload(); } catch { find('[data-connect-status]').textContent = '프로젝트 이동 정보를 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'; } };
       return;
     }
+    stopSubscription(); authRequired = false;
     api = createAPI(bearer);
     connectionBearer = bearer;
     projects.setAPI(api);
@@ -205,19 +342,19 @@ export function mountTasks(shell) {
       try { const saved = recovery.read(); if (saved) { find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; graphGoal = saved.graphGoal || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
       graph.restore(project);
     }
-    if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
-    scope.connect(project, (route, body) => api(route, body));
-    authoring.connect(project, (route, body) => api(route, body));
-    accountSummary.connect(project, (route, body) => api(route, body));
-    roles.connect(project, (route, body) => api(route, body));
-    accounts.connect(project, (route, body) => api(route, body));
-    rotation.connect(project, (route, body) => api(route, body));
-    activity.connect(project, (route, body) => api(route, body));
-    execution.connect(project, (route, body) => api(route, body));
+    if (!model) model = new TaskController(project, callOwner, render);
+    scope.connect(project, callOwner);
+    authoring.connect(project, callOwner);
+    accountSummary.connect(project, callOwner);
+    roles.connect(project, callOwner);
+    accounts.connect(project, callOwner);
+    rotation.connect(project, callOwner);
+    activity.connect(project, callOwner);
+    execution.connect(project, callOwner);
     shell.setProject(project);
     find('[data-connect-status]').textContent = '프로젝트를 연결하는 중입니다.';
-    await Promise.all([model.refresh(), scope.refresh()]);
     shell.refreshView();
+    startSubscription();
     if (model.freshness === 'current') find('.connection-panel').open = false;
   }
   find('[data-connect]').addEventListener('submit', async event => {
@@ -237,16 +374,12 @@ export function mountTasks(shell) {
   });
   find('[data-publish]').addEventListener('submit', async event => {
     event.preventDefault();
-    try { validate(); find('#draft-validation').textContent = ''; await model.submit(find('#task-draft').value); }
+    try { validate(); find('#draft-validation').textContent = ''; await model.submit(find('#task-draft').value); requestRefresh(); }
     catch (error) { find('#draft-validation').textContent = `입력 오류: ${error.message}`; }
   });
   find('#task-draft').addEventListener('input', savePosition);
-  find('[data-retry]').addEventListener('click', () => model.retry());
+  find('[data-retry]').addEventListener('click', async () => { await model.retry(); requestRefresh(); });
   find('#task-search').addEventListener('input', renderList);
-  const polling = setInterval(() => {
-    if (!root.isConnected) { clearInterval(polling); return; }
-    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void Promise.all([model.refresh(true), scope.refresh(true)]);
-  }, 3000);
   const projects = mountProjectConnections(shell.slot('project-connections'), shell, async record => {
     if (model && model.project !== record.Project) {
       savePosition(); locationStore.write({project:record.Project}); location.reload(); return;

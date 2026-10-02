@@ -99,7 +99,7 @@ func TestInvocationMeterDurableSuccessor(t *testing.T) {
 	if err = json.Unmarshal(raw, &after); err != nil {
 		t.Fatal(err)
 	}
-	if len(after.InvocationMeters) != 1 || after.InvocationMeterTotal("input").Value != nil || after.CheckpointRun != c.Run {
+	if len(after.InvocationMeters) != 1 || after.InvocationMeterTotal("input").Value != nil || after.CheckpointRun != "" {
 		t.Fatalf("lost durable history: %+v", after)
 	}
 }

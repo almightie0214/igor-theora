@@ -2,26 +2,27 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 )
 
 // The source WorkUnit may have admitted older Runs even when SourceRun has no
-// manifest. Reopen all its admissions before deciding whether an account exists.
+// manifest. Authenticate all its admissions before deciding whether an account exists.
 func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding) (seal WorkRecoveryAdmission, limits *BudgetSnapshot, err error) {
 	seal.BindingDigest = recoveryBindingDigest(b)
-	manifests, err := recoverySourceManifests(ctx, tx, b)
+	sources, err := recoverySourceAccounts(ctx, tx, b)
 	if err != nil {
 		return seal, nil, err
 	}
 	seal.BudgetIdentity = recoveryWorkBudgetIdentity(b, b.Sources[0].WorkUnit)
-	if len(manifests) != 0 {
-		seal.BudgetIdentity = budgetIdentity(manifests[0].Admission)
-		limits = &manifests[0].Admission.Budget
+	if len(sources) != 0 {
+		seal.BudgetIdentity = sources[0].BudgetIdentity
+		limits = &sources[0].Budget
 	}
-	for _, m := range manifests {
-		if budgetIdentity(m.Admission) != seal.BudgetIdentity {
+	for _, m := range sources {
+		if m.BudgetIdentity != seal.BudgetIdentity {
 			return seal, limits, ErrConflict
 		}
 	}
@@ -35,8 +36,8 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 	if current != nil {
 		limits = current
 	}
-	for _, m := range manifests {
-		if seal.PreviousRun == "" && string(budgetLimits(m.Admission.Budget)) != string(budgetLimits(*limits)) {
+	for _, m := range sources {
+		if seal.PreviousRun == "" && string(budgetLimits(m.Budget)) != string(budgetLimits(*limits)) {
 			return seal, limits, ErrConflict
 		}
 		if m.ID == seal.PreviousRun {
@@ -100,58 +101,110 @@ func loadRecoveryBudgetAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBi
 	return nil, nil
 }
 
-func recoverySourceManifests(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding) ([]RunManifest, error) {
+// These authenticated accounting facts are not an executable RunManifest. The
+// remaining admission fields are opaque, even if the current execution contract
+// cannot read them. Only the strict manifest reader can authorize continuation.
+type recoveryAccountSource struct {
+	ID             AgentRunID
+	Digest         [32]byte
+	BudgetIdentity string
+	Budget         BudgetSnapshot
+}
+
+const recoveryAccountSourceQuery = `SELECT r.run_id,r.project,r.work_execution,r.lane,r.admission,s.binding
+ FROM studio_runs r LEFT JOIN studio_execution_summaries s ON s.run_id=r.run_id`
+
+func recoverySourceAccounts(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding) ([]recoveryAccountSource, error) {
 	runs, _ := json.Marshal(recoverySourceRuns(b))
 	nodes := make([]string, 0, len(b.Sources))
 	for _, source := range b.Sources {
 		nodes = append(nodes, source.WorkUnit)
 	}
 	nodeJSON, _ := json.Marshal(nodes)
-	rows, err := tx.QueryContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND (
- work_execution IN (SELECT value FROM json_each(?)) OR (
- json_extract(admission,'$.Origin.WorkExecution.Goal')=? AND json_extract(admission,'$.Origin.WorkExecution.Task')=?
- AND json_extract(admission,'$.Origin.WorkExecution.WorkUnit') IN (SELECT value FROM json_each(?)))) ORDER BY work_execution`, b.Project, string(runs), b.Goal, b.Task, string(nodeJSON))
+	rows, err := tx.QueryContext(ctx, recoveryAccountSourceQuery+` WHERE r.project=? AND (
+ r.work_execution IN (SELECT value FROM json_each(?)) OR (
+ json_extract(r.admission,'$.Origin.WorkExecution.Goal')=? AND json_extract(r.admission,'$.Origin.WorkExecution.Task')=?
+ AND json_extract(r.admission,'$.Origin.WorkExecution.WorkUnit') IN (SELECT value FROM json_each(?)))) ORDER BY r.work_execution`, b.Project, string(runs), b.Goal, b.Task, string(nodeJSON))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []RunManifest
+	var out []recoveryAccountSource
 	for rows.Next() {
-		var id AgentRunID
-		var raw []byte
-		var m RunManifest
-		if err := rows.Scan(&id, &raw); err != nil {
+		source, err := scanRecoveryAccountSource(rows, b)
+		if err != nil {
 			return nil, err
 		}
-		if err := decodeManifest(id, raw, &m); err != nil {
-			return nil, err
-		}
-		q := m.Admission.Origin.WorkExecution
-		if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.WorkUnit, q.RunID) {
-			return nil, ErrConflict
-		}
-		out = append(out, m)
+		out = append(out, source)
 	}
 	return out, rows.Err()
 }
 
-func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal WorkRecoveryAdmission) error {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_runs WHERE run_id=?`, seal.PreviousRun).Scan(&raw); err != nil {
-		return errors.Join(ErrConflict, err)
+func scanRecoveryAccountSource(row rowScanner, b WorkRecoveryBinding) (recoveryAccountSource, error) {
+	var id AgentRunID
+	var raw, bindingRaw []byte
+	var project, execution, lane string
+	err := row.Scan(&id, &project, &execution, &lane, &raw, &bindingRaw)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return recoveryAccountSource{}, ErrConflict
+		}
+		return recoveryAccountSource{}, err
 	}
-	var m RunManifest
-	if err := decodeManifest(seal.PreviousRun, raw, &m); err != nil {
-		return err
+	var binding ExecutionRun
+	if json.Unmarshal(bindingRaw, &binding) != nil || binding.ID != id || binding.Execution != execution || binding.Lane.Room.Project != project || string(binding.Lane.ID) != lane || binding.ManifestDigest != sha256.Sum256(raw) {
+		return recoveryAccountSource{}, ErrConflict
 	}
-	q := m.Admission.Origin.WorkExecution
-	if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.WorkUnit, q.RunID) || budgetIdentity(m.Admission) != seal.BudgetIdentity {
-		return ErrConflict
-	}
-	return validateRecoverySourceEffects(ctx, tx, m, true)
+	return decodeRecoveryAccountSource(raw, binding, b)
 }
 
-func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m RunManifest, accounted bool) error {
+func decodeRecoveryAccountSource(raw []byte, binding ExecutionRun, b WorkRecoveryBinding) (recoveryAccountSource, error) {
+	// Project only scope and accounting seals. Review/Crew/material/workspace are
+	// neither restored nor rewritten to read the original account.
+	var facts struct {
+		Lane   LaneRef
+		Origin struct {
+			Kind          OriginKind
+			WorkExecution *struct{ Project, Goal, Task, WorkUnit, RunID string }
+		}
+		Budget          BudgetSnapshot
+		PreservedSource *PreservedSourceAdmission
+		Accounting      *WorkAccountingAdmission
+		Recovery        *WorkRecoveryAdmission
+		Fix             *FixAdmission
+	}
+	if json.Unmarshal(raw, &facts) != nil {
+		return recoveryAccountSource{}, ErrConflict
+	}
+	q := facts.Origin.WorkExecution
+	if q == nil || facts.Origin.Kind != OriginWorkExecution || facts.Lane != binding.Lane || q.Project != binding.Lane.Room.Project || q.RunID != binding.Execution || q.Goal != binding.Goal || q.Task != binding.Task || q.WorkUnit != binding.WorkUnit {
+		return recoveryAccountSource{}, ErrConflict
+	}
+	if q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.WorkUnit, q.RunID) {
+		return recoveryAccountSource{}, ErrConflict
+	}
+	a := AdmissionSnapshot{PreservedSource: facts.PreservedSource, Accounting: facts.Accounting, Recovery: facts.Recovery, Fix: facts.Fix,
+		Origin: ExecutionOrigin{WorkExecution: &WorkExecutionRequest{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit}}}
+	identity := budgetIdentity(a)
+	if !validKey(identity) {
+		return recoveryAccountSource{}, ErrConflict
+	}
+	return recoveryAccountSource{ID: binding.ID, Digest: binding.ManifestDigest, BudgetIdentity: identity, Budget: facts.Budget}, nil
+}
+
+func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal WorkRecoveryAdmission) error {
+	row := tx.QueryRowContext(ctx, recoveryAccountSourceQuery+` WHERE r.run_id=?`, seal.PreviousRun)
+	source, err := scanRecoveryAccountSource(row, b)
+	if err != nil {
+		return err
+	}
+	if source.BudgetIdentity != seal.BudgetIdentity {
+		return ErrConflict
+	}
+	return validateRecoverySourceEffects(ctx, tx, source, true)
+}
+
+func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, accounted bool) error {
 	var raw []byte
 	var state string
 	err := tx.QueryRowContext(ctx, `SELECT state,result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&state, &raw)
@@ -174,7 +227,7 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m RunManifes
 		return ErrConflict
 	}
 	if len(raw) == 0 {
-		err = validateSelectionOnlyRecovery(ctx, tx, m, state)
+		err = validateSelectionOnlyRecovery(ctx, tx, m.ID, state)
 	} else {
 		err = validateTerminalRecovery(ctx, tx, m, raw)
 	}
@@ -189,11 +242,11 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m RunManifes
 	return validateRecoveryNativeEffects(ctx, tx, m.ID)
 }
 
-func validateSelectionOnlyRecovery(ctx context.Context, tx *sql.Tx, m RunManifest, state string) error {
+func validateSelectionOnlyRecovery(ctx context.Context, tx *sql.Tx, run AgentRunID, state string) error {
 	if state != "waiting" {
 		return ErrConflict
 	}
-	return selectionOnlySupervisorRecovery(ctx, tx, m)
+	return selectionOnlySupervisorRecovery(ctx, tx, run)
 }
 
 func validateSelectionOnlyRecoveryRun(ctx context.Context, tx *sql.Tx, m RunManifest) error {
@@ -205,26 +258,26 @@ func validateSelectionOnlyRecoveryRun(ctx context.Context, tx *sql.Tx, m RunMani
 	if len(result) != 0 {
 		return ErrConflict
 	}
-	return validateSelectionOnlyRecovery(ctx, tx, m, state)
+	return validateSelectionOnlyRecovery(ctx, tx, m.ID, state)
 }
 
-func validateTerminalRecovery(ctx context.Context, tx *sql.Tx, m RunManifest, raw []byte) error {
+func validateTerminalRecovery(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, raw []byte) error {
 	var result LoopResult
-	if json.Unmarshal(raw, &result) != nil || result.Run != m.ID || result.ManifestDigest != m.Digest || result.Budget == nil || result.Budget.Identity != budgetIdentity(m.Admission) {
+	if json.Unmarshal(raw, &result) != nil || result.Run != m.ID || result.ManifestDigest != m.Digest || result.Budget == nil || result.Budget.Identity != m.BudgetIdentity {
 		return ErrConflict
 	}
 	return priorBudgetTerminal(ctx, tx, m.ID)
 }
 
-func selectionOnlySupervisorRecovery(ctx context.Context, tx *sql.Tx, m RunManifest) error {
-	_, budget, err := loadCallBudget(ctx, tx, m.ID)
+func selectionOnlySupervisorRecovery(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
+	_, budget, err := loadCallBudget(ctx, tx, run)
 	if err != nil || !runBudgetSettled(budget) {
 		return errors.Join(ErrConflict, err)
 	}
 	if _, _, err = tokenUsage(budget); err != nil {
 		return errors.Join(ErrConflict, err)
 	}
-	operations, err := recoveryCallOperations(ctx, tx, m)
+	operations, err := callOperationEvidenceForRunTx(ctx, tx, run)
 	if err != nil {
 		return err
 	}
@@ -239,10 +292,6 @@ func selectionOnlySupervisorRecovery(ctx context.Context, tx *sql.Tx, m RunManif
 		return ErrConflict
 	}
 	return nil
-}
-
-func recoveryCallOperations(ctx context.Context, tx *sql.Tx, m RunManifest) ([]CallOperationEvidence, error) {
-	return callOperationEvidenceForRunTx(ctx, tx, m.ID)
 }
 
 func validateRecoveryNativeEffects(ctx context.Context, tx *sql.Tx, run AgentRunID) error {

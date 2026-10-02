@@ -46,7 +46,8 @@ func (p *codexCallComposer) prepareSelectedCall(ctx context.Context, input *Invo
 		return false, err
 	}
 	contentChanged = retrievalContentChanged(contentChanged, next, *input)
-	changed := contentChanged || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools)
+	// A new invocation needs its own protected binding even when retry keeps the same transcript.
+	changed := contentChanged || p.view.Invocation == nil || !reflect.DeepEqual(*p.view.Invocation, next)
 	if changed {
 		return p.bindSelectedCall(ctx, input, selected, next)
 	}

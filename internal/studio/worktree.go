@@ -89,13 +89,11 @@ func AllocateWorktree(ctx context.Context, c WorktreeCommand, port WorktreeLease
 
 func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, string, error) {
 	r := WorktreeReceipt{Origin: c.Origin, BaseCommit: c.BaseCommit}
-	for _, value := range []string{c.Origin.Project, c.Origin.Goal, c.Origin.Task, c.Origin.WorkUnit, c.Origin.RunID, c.Origin.ClaimToken} {
-		if !validKey(value) {
-			return r, "", errors.New("invalid worktree lineage")
-		}
+	if !validWorktreeOrigin(c.Origin) {
+		return r, "", errors.New("invalid worktree lineage")
 	}
-	if c.Origin.Epoch <= 0 || !exactGitOID(c.BaseCommit) {
-		return r, "", errors.New("exact base and claim epoch required")
+	if !exactGitOID(c.BaseCommit) {
+		return r, "", errors.New("exact base commit required")
 	}
 	repo, err := physicalDirectory(c.GitRepository)
 	if err != nil {
@@ -168,4 +166,14 @@ func writeWorktreeRecord(path string, receipt WorktreeReceipt) error {
 	}
 	_, err = f.Write(append(data, '\n'))
 	return errors.Join(err, f.Sync(), f.Close())
+}
+
+// Allocation and operation recovery authenticate the same owner identity.
+func validWorktreeOrigin(o WorktreeOrigin) bool {
+	for _, value := range []string{o.Project, o.Goal, o.Task, o.RunID, o.ClaimToken} {
+		if !validKey(value) {
+			return false
+		}
+	}
+	return validIdentityText(o.WorkUnit) && o.Epoch > 0
 }

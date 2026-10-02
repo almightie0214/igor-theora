@@ -130,7 +130,7 @@ func (a *agentRuntime) captureFinalizedImplementation(ctx context.Context, submi
 	if err != nil {
 		return studio.ImplementationReference{}, fmt.Errorf("commit sealed submission: %w", err)
 	}
-	command := studio.ImplementationCommand{Worktree: workspace, Commit: commit, SourceAgentRun: manifest.ID, Finalization: finalization}
+	command := studio.ImplementationCommand{Worktree: workspace, Commit: commit, SourceAgentRun: manifest.ID, Finalization: finalization, ExcludedInventory: submission.ExcludedInventory}
 	source := manifest.Admission.Origin.WorkExecution
 	if source == nil {
 		return studio.ImplementationReference{}, studio.ErrConflict

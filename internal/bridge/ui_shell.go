@@ -11,6 +11,7 @@ import (
 func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 	assets := map[string]string{
 		"/project-connections.js": "text/javascript; charset=utf-8",
+		"/project-changes.js":     "text/javascript; charset=utf-8",
 		"/account-summary.js":     "text/javascript; charset=utf-8",
 		"/task-problems.js":       "text/javascript; charset=utf-8",
 		"/log-details.js":         "text/javascript; charset=utf-8",

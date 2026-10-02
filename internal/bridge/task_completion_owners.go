@@ -9,19 +9,9 @@ import (
 )
 
 func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c flow.TaskCompletionRecoveryCommand) (flow.TaskCompletionOwnerEvidence, string, error) {
-	var out flow.TaskCompletionOwnerEvidence
-	provenance, err := s.rt.root.flow.QueryTaskCompletionRecoveryBinding(ctx, c)
+	out, evidence, owner, err := s.taskCompletionStudioEvidence(ctx, c)
 	if err != nil {
-		return out, "flow", err
-	}
-	out.Sources = provenance.Sources
-	binding := studioRecoveryBinding(provenance)
-	evidence, err := s.rt.agents.store.QueryWorkRecovery(ctx, binding)
-	if err != nil {
-		return out, "studio", err
-	}
-	if !evidence.FreshEligible {
-		return out, "studio", flow.ErrExecutionResumeBlocked
+		return out, owner, err
 	}
 	work, err := s.rt.root.flow.QueryTaskCompletionWork(ctx, c)
 	if err != nil {
@@ -53,6 +43,31 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 	}
 	out.FreshEligible = true
 	return out, "flow", nil
+}
+
+// Compose current factual recovery evidence before Crew continuation or fresh
+// authority selection. Source ancestry comes from Flow; accounting and the
+// detached current no-worker-dispatch fact come only from Studio.
+func (s *developmentSession) taskCompletionStudioEvidence(ctx context.Context, c flow.TaskCompletionRecoveryCommand) (flow.TaskCompletionOwnerEvidence, studio.WorkRecoveryEvidence, string, error) {
+	var out flow.TaskCompletionOwnerEvidence
+	var evidence studio.WorkRecoveryEvidence
+	provenance, err := s.rt.root.flow.QueryTaskCompletionRecoveryBinding(ctx, c)
+	if err != nil {
+		return out, evidence, "flow", err
+	}
+	out.Sources = provenance.Sources
+	evidence, err = s.rt.agents.store.QueryWorkRecovery(ctx, studioRecoveryBinding(provenance))
+	if err != nil {
+		return out, evidence, "studio", err
+	}
+	if !evidence.FreshEligible {
+		return out, evidence, "studio", flow.ErrExecutionResumeBlocked
+	}
+	if evidence.PreflightStop != nil {
+		p := evidence.PreflightStop
+		out.PreflightStop = &flow.TaskCompletionPreflightStop{SourceRun: p.SourceRun, AgentRun: p.AgentRun, TokenAssessment: p.TokenAssessment, ManifestDigest: p.ManifestDigest}
+	}
+	return out, evidence, "studio", nil
 }
 
 func (s *developmentSession) completionContinuationReady(ctx context.Context, current crew.ConfigRevision, previous studio.RunManifest) (bool, error) {

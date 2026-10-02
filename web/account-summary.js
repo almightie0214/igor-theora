@@ -22,7 +22,7 @@ export function mountAccountSummary(shell) {
     <p class="muted" data-summary-status role="status">프로젝트 연결 후 확인할 수 있습니다.</p><div data-summary-accounts></div>
     <button type="button" class="account-manage" data-summary-manage>계정 관리${icon('chevron-right')}</button>`;
   const find = selector => root.querySelector(selector);
-  let project, api, busy = false, generation = 0, timer, signature = '';
+  let project, api, busy = false, refreshQueued = false, generation = 0, signature = '';
   const opened = new Set();
   find('[data-summary-manage]').onclick = () => { shell.navigate('settings'); shell.settings('accounts'); };
   find('[data-summary-refresh]').onclick = () => refresh(true);
@@ -50,11 +50,12 @@ export function mountAccountSummary(shell) {
     }));
     if (focusedAccount) [...root.querySelectorAll('[data-account-id]')].find(node => node.dataset.accountId === focusedAccount)?.querySelector('summary')?.focus({ preventScroll: true });
   }
-  async function refresh(observe = false) {
-    if (!api || busy || document.hidden) return;
+  async function refresh(observe = false, snapshot) {
+    if (!api || document.hidden) return;
+    if (busy) { refreshQueued = true; return; }
     const request = ++generation; busy = true; find('[data-summary-refresh]').disabled = true;
     try {
-      let result = await api('/api/studio/accounts/query', { Project: project });
+      let result = await (snapshot ?? api('/api/studio/accounts/query', { Project: project }));
       if (request !== generation) return;
       if (result?.Project !== project || !Array.isArray(result.Accounts)) throw Error('identity');
       if (observe) {
@@ -72,11 +73,9 @@ export function mountAccountSummary(shell) {
       if (request !== generation) return;
       signature = ''; find('[data-summary-accounts]').replaceChildren();
       find('[data-summary-status]').textContent = error.status === 403 ? '계정 조회 권한이 필요합니다.' : '계정 상태를 확인하지 못했습니다. 다시 조회하세요.';
-    } finally { if (request === generation) { busy = false; find('[data-summary-refresh]').disabled = false; } }
+    } finally { if (request === generation) { busy = false; find('[data-summary-refresh]').disabled = false; if (refreshQueued) { refreshQueued = false; void refresh(); } } }
   }
   return { refresh, connect(identity, transport) {
     project = identity; api = transport; generation++; busy = false;
-    clearInterval(timer); timer = setInterval(() => { if (root.isConnected) void refresh(); else clearInterval(timer); }, 60000);
-    void refresh();
   } };
 }

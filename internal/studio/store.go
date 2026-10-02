@@ -46,15 +46,17 @@ var ErrConflict = errors.New("Studio command identity conflict")
 type Store struct {
 	temporaryTools *TemporaryToolPort
 	codexNetwork
-	db             *sql.DB
-	writer         sync.Mutex
-	closed         bool
-	subscriptions  map[*RunLogSubscription]struct{}
-	subscriptionWG sync.WaitGroup
-	refreshMu      sync.Mutex
-	refreshes      map[AccountID]*refreshFlight
-	availabilityMu sync.Mutex
-	availability   chan struct{}
+	db              *sql.DB
+	metadata        map[chan MetadataChange]struct{}
+	metadataPending MetadataChange // transaction-local classification, under writer
+	writer          sync.Mutex
+	closed          bool
+	subscriptions   map[*RunLogSubscription]struct{}
+	subscriptionWG  sync.WaitGroup
+	refreshMu       sync.Mutex
+	refreshes       map[AccountID]*refreshFlight
+	availabilityMu  sync.Mutex
+	availability    chan struct{}
 }
 
 //go:embed lane_messages_schema.sql
@@ -154,13 +156,13 @@ func transactionBoundary(err error) error {
 func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err error) {
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	return s.transactionLocked(ctx, apply)
+	return s.transactionLocked(ctx, apply, true)
 }
 
 func (s *Store) transactionAfterCommit(ctx context.Context, apply func(*sql.Tx) error, afterCommit func()) error {
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	if err := s.transactionLocked(ctx, apply); err != nil {
+	if err := s.transactionLocked(ctx, apply, true); err != nil {
 		return err
 	}
 	if afterCommit != nil {
@@ -169,7 +171,7 @@ func (s *Store) transactionAfterCommit(ctx context.Context, apply func(*sql.Tx) 
 	return nil
 }
 
-func (s *Store) transactionLocked(ctx context.Context, apply func(*sql.Tx) error) (err error) {
+func (s *Store) transactionLocked(ctx context.Context, apply func(*sql.Tx) error, metadata bool) (err error) {
 	if s.closed {
 		return ErrUnavailable
 	}
@@ -197,10 +199,23 @@ func (s *Store) transactionLocked(ctx context.Context, apply func(*sql.Tx) error
 			err = errors.Join(err, transactionBoundary(e))
 		}
 	}()
+	var before int64
+	if metadata {
+		before = s.metadataWriteCount(ctx, tx)
+	}
+	s.metadataPending = 0
 	if err = apply(tx); err != nil {
 		return err
 	}
-	return transactionBoundary(tx.Commit())
+	var changes bool
+	if metadata {
+		changes = s.metadataChanged(ctx, tx, before)
+	}
+	if err := tx.Commit(); err != nil {
+		return transactionBoundary(err)
+	}
+	s.publishMetadataChanges(changes)
+	return nil
 }
 
 // Shutdown drains admitted access without closing the borrowed database.
@@ -211,6 +226,7 @@ func (s *Store) Shutdown() {
 		return
 	}
 	s.closed = true
+	s.closeMetadataChanges()
 	subscriptions := make([]*RunLogSubscription, 0, len(s.subscriptions))
 	for subscription := range s.subscriptions {
 		subscriptions = append(subscriptions, subscription)

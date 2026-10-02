@@ -10,9 +10,9 @@ import (
 
 // A verified continuation retires only obsolete investigation control. The
 // source WorkUnit, accepted inputs, semantic round and workspace lineage stay intact.
-func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, resume ResumeReceipt) (TaskCompletionRecoveryReceipt, error) {
+func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, resume ResumeReceipt, unsealed bool) (TaskCompletionRecoveryReceipt, error) {
 	var out TaskCompletionRecoveryReceipt
-	if err := validateRestartNode(ctx, tx, q, g, q.WorkUnit, false); err != nil {
+	if err := validateRestartNode(ctx, tx, q, g, q.WorkUnit, unsealed); err != nil {
 		return out, err
 	}
 	next, plan, err := taskCompletionContinuationGraph(ctx, tx, q, b, g, c.CommandID)
@@ -24,7 +24,7 @@ func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRec
 	}
 	recorded := c
 	recorded.OwnerEvidence = nil
-	out = TaskCompletionRecoveryReceipt{Command: recorded, Kind: "task_completion_continue", Reference: c.PathReference, Continued: true, SourceRun: c.SourceRun, WorkflowRun: lineageTask(next, c.Task).Workflow.WorkflowRun, WorkUnit: c.SourceWork, Stage: c.Stage}
+	out = TaskCompletionRecoveryReceipt{Command: recorded, Kind: "task_completion_continue", Reference: c.PathReference, Continued: true, SourceRun: c.SourceRun, WorkflowRun: lineageTask(next, c.Task).Workflow.WorkflowRun, WorkUnit: c.SourceWork, Stage: c.Stage, SubmissionNotStarted: unsealed}
 	// loadContinuation consumes this owner-issued resume without rewriting the
 	// original result or inventing a checkpoint or budget approval.
 	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, c.SourceWork, c.SourceRun, canonicalJSON(resume)); err != nil {

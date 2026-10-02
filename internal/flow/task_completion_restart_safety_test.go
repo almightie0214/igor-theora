@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestTaskCompletionRestartRejectsStaleOrUntrustedEvidence(t *testing.T) {
@@ -131,5 +132,65 @@ func TestTaskCompletionRecoveryReceiptFailureRollsBackRevision(t *testing.T) {
 	b := mustQueryBundle(t, r, c.Project, c.Goal)
 	if lineageTask(b, c.Task).Workflow.WorkflowRun != c.ExpectedWorkflowRun {
 		t.Fatal("current revision advanced on failed commit")
+	}
+}
+
+func TestStartReplayStateTracksExactRecoveryReceipts(t *testing.T) {
+	for _, continuation := range []bool{false, true} {
+		t.Run(map[bool]string{false: "fresh", true: "continued"}[continuation], func(t *testing.T) {
+			r, c, _ := taskCompletionRestartFixture(t)
+			c.OwnerEvidence.ContinuationReady = continuation
+			before, err := r.QueryExecutionStartReplayState(t.Context(), c.Project, "fresh-start")
+			if err != nil || len(before.PendingRecoveryPaths) != 1 || before.PendingRecoveryPaths[0].Reference != c.PathReference {
+				t.Fatal("lost response before recovery lost its pending obligation", before, err)
+			}
+			if _, err = r.RecoverTaskCompletion(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			after, err := r.QueryExecutionStartReplayState(t.Context(), c.Project, "fresh-start")
+			if err != nil || len(after.PendingRecoveryPaths) != 0 || !after.Scope.Active || after.Aborted {
+				t.Fatal("completed recovery remained pending", after, err)
+			}
+		})
+	}
+}
+
+func TestStartReplayStateRejectsPriorEpochRecoveryAuthority(t *testing.T) {
+	r, c, _ := taskCompletionRestartFixture(t)
+	r = reopenDevelopmentDatabase(t, r)
+	if err := r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := r.QueryExecutionStartReplayState(t.Context(), c.Project, "fresh-start")
+	if err != nil || state.Scope.Active || len(state.PendingRecoveryPaths) != 0 {
+		t.Fatal("old epoch authorized replay recovery", state, err)
+	}
+}
+
+func TestStartReplayStateDoesNotReuseDifferentCommand(t *testing.T) {
+	r, c, _ := taskCompletionRestartFixture(t)
+	if _, err := r.RecoverTaskCompletion(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "next-source"})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	stop := successResult(*claim.Request)
+	stop.CommandID, stop.ResultID = "next-source-stop", "next-source-result"
+	stop.Class, stop.Reason, stop.Outcome, stop.Outputs = "fatal_failure", "portable_source_unavailable", "", nil
+	if _, err = r.Settle(t.Context(), stop); err != nil {
+		t.Fatal(err)
+	}
+	caller := ownerWakeCaller(*claim.Request)
+	p := mustStartPreview(t, r, caller, ExecutionTarget{Project: c.Project, Goal: c.Goal, Task: c.Task}, StartExact)
+	startFromPreview(t, r, caller, p, "different-start")
+	current, err := r.QueryExecutionStartReplayState(t.Context(), c.Project, "different-start")
+	if err != nil || len(current.PendingRecoveryPaths) != 1 || current.PendingRecoveryPaths[0].Reference == c.PathReference {
+		t.Fatal("prior recovery satisfied a different Start", current, err)
+	}
+	old, err := r.QueryExecutionStartReplayState(t.Context(), c.Project, "fresh-start")
+	if err != nil || len(old.PendingRecoveryPaths) != 0 {
+		t.Fatal("old Start selected replacement recovery", old, err)
 	}
 }

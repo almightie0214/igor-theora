@@ -19,9 +19,10 @@ type WorkExecutionRequest struct {
 	SelectedSession, SelectionCommand, SessionPreparation     string
 	SelectionRevision                                         uint64
 	SessionHandoffDigest                                      [32]byte
-	FreshRecovery                                             *WorkRecoveryBinding `json:",omitempty"`
-	Material                                                  *TaskMaterial        `json:",omitempty"`
-	InputProjection                                           json.RawMessage      `json:",omitempty"`
+	FreshRecovery                                             *WorkRecoveryBinding        `json:",omitempty"`
+	SubmissionRecovery                                        *SubmissionRecoveryEvidence `json:",omitempty"`
+	Material                                                  *TaskMaterial               `json:",omitempty"`
+	InputProjection                                           json.RawMessage             `json:",omitempty"`
 	Project                                                   string
 	Goal                                                      string
 	Task                                                      string
@@ -58,6 +59,9 @@ func CaptureWorkExecutionRequest(request WorkExecutionRequest) (WorkExecutionReq
 	if request.PreservedSource != nil {
 		request.PreservedSource = new(*request.PreservedSource)
 	}
+	if request.SubmissionRecovery != nil {
+		request.SubmissionRecovery = new(*request.SubmissionRecovery)
+	}
 	if request.FreshRecovery != nil {
 		binding := *request.FreshRecovery
 		binding.Sources = slices.Clone(binding.Sources)
@@ -71,6 +75,9 @@ func CaptureWorkExecutionRequest(request WorkExecutionRequest) (WorkExecutionReq
 }
 
 func validateCapturedWorkExecutionRequest(request *WorkExecutionRequest) error {
+	if request.SubmissionRecovery != nil && !validSubmissionRecoveryRequest(request) {
+		return ErrConflict
+	}
 	if request.PreservedSource != nil && !validCapturedPreservedSource(request.PreservedSource) {
 		return ErrConflict
 	}
@@ -93,16 +100,19 @@ func validateCapturedWorkExecutionRequest(request *WorkExecutionRequest) error {
 }
 
 func validCapturedPreservedSource(p *PreservedSourceBinding) bool {
-	return validKey(p.Source) && validKey(p.SourceWorkflow) && validKey(p.AccountingIdentity) && (p.WorkspaceExecution == "" || validKey(p.WorkspaceExecution)) && (p.AccountingContext == "" || validKey(p.AccountingContext)) && p.SealDigest != ([32]byte{}) && p.AccountingDigest != ([32]byte{}) && p.ConnectionDigest != ([32]byte{})
+	return validKey(p.Source) && validKey(p.SourceWorkflow) && validKey(p.AccountingIdentity) && (p.WorkspaceExecution == "" || validKey(p.WorkspaceExecution)) && (p.AccountingContext == "" || validIdentityText(p.AccountingContext)) && p.SealDigest != ([32]byte{}) && p.AccountingDigest != ([32]byte{}) && p.ConnectionDigest != ([32]byte{})
 }
 
 func validCapturedWorkExecutionIdentities(request *WorkExecutionRequest) bool {
-	for _, identity := range []string{request.Project, request.Goal, request.Task, request.WorkflowRun, request.WorkUnit, request.ExecutorKey} {
+	if request.ContextKey != "" && !validIdentityText(request.ContextKey) {
+		return false
+	}
+	for _, identity := range []string{request.Project, request.Goal, request.Task, request.WorkflowRun, request.ExecutorKey} {
 		if !validKey(identity) {
 			return false
 		}
 	}
-	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass, request.ContextKey, request.ContextSourceRun, request.WorkspaceSourceRun, request.AccountingSourceRun, request.SelectedSession, request.SelectionCommand, request.SessionPreparation)
+	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass, request.ContextSourceRun, request.WorkspaceSourceRun, request.AccountingSourceRun, request.SelectedSession, request.SelectionCommand, request.SessionPreparation)
 	for _, identity := range optional {
 		if identity != "" && !validKey(identity) {
 			return false

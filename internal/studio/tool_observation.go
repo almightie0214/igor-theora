@@ -23,7 +23,7 @@ func (s *Store) executeFileTool(ctx context.Context, m RunManifest, c ToolCall) 
 		return json.Marshal(result)
 	}
 	if review := m.Admission.Review; review != nil {
-		return reviewerToolSource(ctx, m.Admission.Execution.Workspace, review.Tree, c)
+		return reviewerToolSource(ctx, m.Admission.Execution.Workspace, review, c)
 	}
 	if c.Tool == "workspace.patch" {
 		return patchWorkspace(ctx, m.Admission.Execution.Workspace, c.Files)

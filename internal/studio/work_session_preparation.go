@@ -37,12 +37,12 @@ type WorkSessionPreparation struct {
 // PrepareWorkSession commits metadata only. Native preservation happens before
 // this command; preparation never authorizes or performs an external effect.
 func (s *Store) PrepareWorkSession(ctx context.Context, c PrepareWorkSessionCommand) (out WorkSessionPreparation, err error) {
-	for _, key := range []string{c.Project, c.CommandID, c.WorkflowRun, c.Purpose, c.ContextKey, c.Handoff.Goal, c.Handoff.Task} {
+	for _, key := range []string{c.Project, c.CommandID, c.WorkflowRun, c.Handoff.Goal, c.Handoff.Task} {
 		if !validKey(key) {
 			return out, ErrConflict
 		}
 	}
-	if len(c.Handoff.Facts) == 0 || !json.Valid(c.Handoff.Facts) || len(c.Handoff.Facts) > MaxManifestBytes {
+	if !validIdentityText(c.Purpose) || !validIdentityText(c.ContextKey) || len(c.Handoff.Facts) == 0 || !json.Valid(c.Handoff.Facts) || len(c.Handoff.Facts) > MaxManifestBytes {
 		return out, ErrConflict
 	}
 	raw, err := json.Marshal(c)
@@ -144,9 +144,9 @@ func loadSessionPreparation(ctx context.Context, tx *sql.Tx, project, id string)
 }
 
 // QueryWorkSessionPreparation reads one immutable receipt without admission.
-func (s *Store) QueryWorkSessionPreparation(ctx context.Context,project,id string) (out WorkSessionPreparation,err error) {
- err = s.transaction(ctx,func(tx *sql.Tx) error { out,err = loadSessionPreparation(ctx,tx,project,id); return err })
- return
+func (s *Store) QueryWorkSessionPreparation(ctx context.Context, project, id string) (out WorkSessionPreparation, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error { out, err = loadSessionPreparation(ctx, tx, project, id); return err })
+	return
 }
 
 func validateAdmissionSessionPreparation(ctx context.Context, tx *sql.Tx, a *AdmissionSnapshot) error {
@@ -168,23 +168,15 @@ func bindAdmissionSessionSource(ctx context.Context, tx *sql.Tx, a *AdmissionSna
 	if q.ContextSourceRun == "" {
 		return nil
 	}
-	previous, err := replacementManifest(ctx, tx, q.Project, q.ContextSourceRun)
+	head, err := retainedAdmissionSessionSource(ctx, tx, *a)
 	if err != nil {
 		return err
 	}
-	if previous.Admission.Session != a.Session || !sameWorkTask(*q, previous.Admission.Origin.WorkExecution) || previous.Admission.Origin.WorkExecution.ContextKey != q.ContextKey {
-		return ErrConflict
-	}
-	var head SessionHead
-	err = tx.QueryRowContext(ctx, `SELECT s.id,s.workflow,s.purpose,l.revision,l.run_id,l.view_id,l.generation FROM studio_sessions s JOIN studio_session_ledger l ON l.session_id=s.id WHERE s.id=? AND l.run_id=? ORDER BY l.revision DESC LIMIT 1`, a.Session, previous.ID).Scan(&head.Session, &head.Workflow, &head.Purpose, &head.Revision, &head.Run, &head.View, &head.Generation)
-	if errors.Is(err, sql.ErrNoRows) {
+	if head == nil {
 		a.SessionRecoveryReason = "session_context_unavailable_rebuilt_from_retained_work"
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	a.SessionSource = &head
+	a.SessionSource = head
 	current, err := admissionSessionSource(ctx, tx, a.Session)
 	if err != nil {
 		return err
@@ -192,7 +184,7 @@ func bindAdmissionSessionSource(ctx context.Context, tx *sql.Tx, a *AdmissionSna
 	if current == nil {
 		_, err = tx.ExecContext(ctx, `INSERT INTO studio_session_heads VALUES(?,?)`, a.Session, head.Revision)
 		a.SessionRecoveryReason = "session_head_restored_from_source_ledger"
-	} else if *current != head {
+	} else if *current != *head {
 		return ErrConflict
 	}
 	return err

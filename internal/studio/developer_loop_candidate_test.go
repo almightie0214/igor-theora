@@ -155,7 +155,7 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 	if err = json.Unmarshal(raw, &request); err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.AdmitReviewer(ctx, ReviewerCommand{Request: request, Crew: admission.Crew, Budget: admission.Budget, Repository: g.Workspace.GitRepository, Candidate: g.Candidate, Gate: ref, Specification: material.TaskObjective, Acceptance: "preserve source and fix finding", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)})
+	m, err := s.AdmitReviewer(ctx, ReviewerCommand{Request: request, Crew: admission.Crew, Budget: admission.Budget, Repository: g.Workspace.GitRepository, Candidate: g.Candidate, Gate: ref, Specification: material.TaskObjective, Acceptance: "preserve source and fix finding", Scratch: candidateTempDir(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -54,7 +54,11 @@ func (s *Store) QueryRunDetail(ctx context.Context, lane LaneRef, run AgentRunID
 	out.Executor = n.ExecutorKey
 	if a.Review != nil {
 		p := a.Review
-		out.Review = &RunReviewDetail{p.Implementation.Commit, p.Head, p.Commit, p.Tree, p.Candidate, p.Gate.Digest, RunGateReport{p.Report.Outcome, p.Report.PolicyDigest, p.Report.SoftWarnings, string(p.Report.Stdout), string(p.Report.Stderr), p.Report.ExitCode}}
+		gate, readErr := ReadStructuralGate(p.Gate)
+		if readErr != nil {
+			return RunDetail{}, readErr
+		}
+		out.Review = &RunReviewDetail{p.Implementation.Commit, p.Head, p.Commit, p.Tree, p.Candidate, p.Gate.Digest, RunGateReport{p.Report.Outcome, p.Report.PolicyDigest, p.Report.SoftWarnings, string(gate.Check.Stdout), string(gate.Check.Stderr), p.Report.ExitCode}}
 	}
 	out.Events, err = s.QueryEvidence(ctx, lane, run, after, limit)
 	if err != nil {

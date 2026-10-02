@@ -30,6 +30,7 @@ func TestFixResumeUsesParkedRunBudgetAndCheckpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.Request.ContinuationRun = c.Request.RunID
+			c.Request.ContextSourceRun, c.Request.WorkspaceSourceRun = c.Request.ContinuationRun, c.Request.ContinuationRun
 			c.Request.RunID = "resumed-fix"
 			c.Request.Checkpoint, _ = json.Marshal(result.Progress)
 			c.Request.BudgetReference = "approved-resume"

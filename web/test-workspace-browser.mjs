@@ -21,6 +21,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
       Project: 'igor-theora', ID: 'g2', Key: 'NEXT', Objective: '다음 목표 준비', Graph: { ID: 'graph-2', Revision: 1 }, Tasks: [task('e', 'T3', '다음 개선 과제 정리'), task('f', 'T1', '검증 완료'), task('g', 'T2', '정리 완료')], Edges: []
     } }];
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { window.workspaceChanged = () => c.enqueue(new TextEncoder().encode('event: changed\\ndata: {}\\n\\n')); c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       workspaceCalls.push(route);
       if (workspaceOffline) throw new Error('offline');
       const payload = JSON.parse(options.body);
@@ -88,7 +89,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await verifyTabletWorkspace(evaluate, command);
   await verifyGoalFocus(evaluate, command, scratch);
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
-  await evaluate('workspaceGoals[0].Tasks.b="completed"');
+  await evaluate('workspaceGoals[0].Tasks.b="completed"; workspaceChanged()');
   await wait('document.querySelector("[data-completed-count]").textContent === "4" && document.querySelector("[data-running-count]").textContent === "1"');
   assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.state'), 'completed');
   assert.match(await evaluate('document.querySelector("[data-task=b] [data-task-status]").textContent'), /완료/);

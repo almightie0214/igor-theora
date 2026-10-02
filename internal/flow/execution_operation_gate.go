@@ -22,7 +22,11 @@ func executionRecoveryConfirmed(ctx context.Context, tx *sql.Tx, project Project
 	if err != nil || confirmed {
 		return confirmed, err
 	}
-	return gateOperationRecoveryConfirmed(ctx, tx, project, run, digest)
+	confirmed, err = gateOperationRecoveryConfirmed(ctx, tx, project, run, digest)
+	if err != nil || confirmed {
+		return confirmed, err
+	}
+	return submissionRecoveryConfirmed(ctx, tx, project, run, digest)
 }
 
 func gateOperationRecoveryConfirmed(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, digest []byte) (bool, error) {

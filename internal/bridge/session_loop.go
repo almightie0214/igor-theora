@@ -47,6 +47,7 @@ type developmentSession struct {
 	rt          *bridgeRuntime
 	config      DevelopmentSessionConfig
 	signal      sessionSignal
+	metadata    sessionSignal
 	mu          sync.Mutex
 	observation sessionObservation
 	gates       map[string]*sessionGate
@@ -63,7 +64,14 @@ func (s *developmentSession) observe() sessionObservation {
 
 func (s *developmentSession) record(reason string, result *sessionResult, err error, active int) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	before := s.observation
+	defer func() {
+		changed := before != s.observation
+		s.mu.Unlock()
+		if changed {
+			s.metadata.wake()
+		}
+	}()
 	s.observation.Active, s.observation.Reason = active, reason
 	if result == nil {
 		s.observation.AdmissionError = ""

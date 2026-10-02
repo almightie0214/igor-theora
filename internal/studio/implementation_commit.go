@@ -46,6 +46,15 @@ func prepareImplementationCommit(ctx context.Context, r WorktreeReceipt, submiss
 	if err := validateOwnedWorktree(ctx, r); err != nil {
 		return "", err
 	}
+	head, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return "", err
+	}
+	if head == submission.SourceHead {
+		if err := validateSealedWorkspace(ctx, r, submission, lease); err != nil {
+			return "", err
+		}
+	}
 	slot := implementationCommitSlot(r, submission)
 	if err := lease.Validate(ctx, r.Origin, slot); err != nil {
 		return "", err
@@ -80,7 +89,7 @@ func createImplementationCommit(ctx context.Context, r WorktreeReceipt, submissi
 	if _, err := os.Lstat(filepath.Join(r.GitDir, "index.lock")); !errors.Is(err, os.ErrNotExist) {
 		return "", errors.Join(ErrGitOwnerUnknown, err)
 	}
-	step := gitOwnerStep{Worktree: r, Slot: slot, Name: "implementation-add", Repository: r.Path, Args: []string{"add", "--all", "--", "."}}
+	step := gitOwnerStep{Worktree: r, Slot: slot, Name: "implementation-stage", Repository: r.Path, Args: []string{"read-tree", submission.ProspectiveTree}}
 	if _, err := gitOwnerCommand(ctx, step, lease); err != nil {
 		return "", err
 	}
@@ -92,7 +101,7 @@ func createImplementationCommit(ctx context.Context, r WorktreeReceipt, submissi
 	if err != nil || tree != submission.ProspectiveTree {
 		return "", errors.Join(ErrConflict, err)
 	}
-	if err = validateStagedImplementation(ctx, r); err != nil {
+	if err = validateStagedImplementation(ctx, r, submission.ExcludedInventory); err != nil {
 		return "", err
 	}
 	step.Name = "implementation-commit"
@@ -104,7 +113,7 @@ func createImplementationCommit(ctx context.Context, r WorktreeReceipt, submissi
 	if err != nil {
 		return "", err
 	}
-	if err := validateImplementationCheckout(ctx, r, commit); err != nil {
+	if err := validateImplementationSourceCheckout(ctx, r, commit, submission.ExcludedInventory); err != nil {
 		return "", err
 	}
 	if err := writeCandidateRecord(filepath.Join(slot, "receipt.json"), commit); err != nil {
@@ -178,5 +187,19 @@ func validateCommittedSubmission(ctx context.Context, r WorktreeReceipt, submiss
 	if subject != "Implementation "+r.Origin.RunID {
 		return ErrConflict
 	}
-	return validateImplementationCheckout(ctx, r, commit)
+	return validateImplementationSourceCheckout(ctx, r, commit, submission.ExcludedInventory)
+}
+
+func validateSealedWorkspace(ctx context.Context, r WorktreeReceipt, submission ImplementationSubmission, lease WorktreeLeasePort) error {
+	if err := validateSubmissionIndex(ctx, r.Path, ""); err != nil {
+		return err
+	}
+	if err := validateSourceExcludedInventory(ctx, r.Path, &submission.ExcludedInventory); err != nil {
+		return err
+	}
+	head, tree, err := prospectiveImplementationTree(ctx, r, lease)
+	if err != nil || head != submission.SourceHead || tree != submission.ProspectiveTree {
+		return errors.Join(ErrConflict, err)
+	}
+	return nil
 }

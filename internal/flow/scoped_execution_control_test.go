@@ -69,17 +69,37 @@ func TestAbortExecutionStartEndsOnlyExactAuthority(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
 	start := startFromPreview(t, r, caller, preview, "abortable-start")
-	if err := r.AbortExecutionStart(t.Context(), b.Project, "other-start"); !errors.Is(err, ErrExecutionStartStale) {
+	if err := r.AbortExecutionStart(t.Context(), b.Project, "other-start", nil); !errors.Is(err, ErrExecutionStartStale) {
 		t.Fatal(err)
 	}
 	if scope := mustExecutionScope(t, r, b.Project); !scope.Active {
 		t.Fatal("mismatched abort ended current execution", scope)
 	}
-	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if scope := mustExecutionScope(t, r, b.Project); scope.Active {
 		t.Fatal("exact abort left current execution active", scope)
+	}
+}
+
+func TestAbortExecutionStartPreservesSafeChildFailure(t *testing.T) {
+	r, b, caller := scopedControlFixture(t)
+	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	start := startFromPreview(t, r, caller, preview, "failed-recovery")
+	failure := &ExecutionStartFailure{ChildCall: "RecoverTaskCompletion", Owner: "flow", ErrorKind: "development_expansion"}
+	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID, failure); err != nil {
+		t.Fatal(err)
+	}
+	var call, owner, kind string
+	if err := r.store.db.QueryRow(`SELECT json_extract(evidence,'$.Failure.ChildCall'),json_extract(evidence,'$.Failure.Owner'),json_extract(evidence,'$.Failure.ErrorKind') FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='execution_start_aborted'`, b.Project, start.CommandID).Scan(&call, &owner, &kind); err != nil {
+		t.Fatal(err)
+	}
+	if call != failure.ChildCall || owner != failure.Owner || kind != failure.ErrorKind {
+		t.Fatal("abort lost safe failure", call, owner, kind)
+	}
+	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID, &ExecutionStartFailure{ChildCall: "private/path"}); !errors.Is(err, ErrInvalidResult) {
+		t.Fatal("unbounded failure accepted", err)
 	}
 }
 
@@ -88,7 +108,7 @@ func TestOldExecutionCannotDeactivateReplacement(t *testing.T) {
 	firstPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
 	first := startFromPreview(t, r, caller, firstPreview, "first-execution")
 	oldScope := mustExecutionScope(t, r, b.Project)
-	if err := r.AbortExecutionStart(t.Context(), b.Project, first.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), b.Project, first.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	secondPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
@@ -114,7 +134,7 @@ func TestAbortRecordsOutcomeAfterConcurrentCompletion(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), b.Project, start.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	aborted, err := r.ExecutionStartAborted(t.Context(), b.Project, start.CommandID)
@@ -133,7 +153,7 @@ func TestAbortOldStartRecordsOutcomeWithoutEndingReplacement(t *testing.T) {
 	}
 	secondPreview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
 	startFromPreview(t, r, caller, secondPreview, "replacement-before-abort")
-	if err := r.AbortExecutionStart(t.Context(), b.Project, first.CommandID); err != nil {
+	if err := r.AbortExecutionStart(t.Context(), b.Project, first.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	aborted, err := r.ExecutionStartAborted(t.Context(), b.Project, first.CommandID)

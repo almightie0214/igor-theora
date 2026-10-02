@@ -58,7 +58,7 @@ export function mountShell(root) {
   const panels = mountPanelResize(root);
   const locationStore = recoveryStore('navigation', 'tab');
   let page = "work", detailTrigger;
-  let viewChanged = () => {};
+  let viewChanged = () => {}, detailChanged = () => {};
   let localConnection = false, detailOpen = false;
   let openProject;
   const saveNavigation = () => { try { locationStore.write({ page, section:settings.current(), detailOpen }); } catch {} };
@@ -81,6 +81,7 @@ export function mountShell(root) {
     document.title = `Theora · ${pages[page][0]}`;
     root.querySelector("h1").focus({ preventScroll: true });
     viewChanged(page, settings.current());
+    detailChanged(detailOpen && page === "work");
   }
   for (const button of root.querySelectorAll("[data-page]"))
     button.addEventListener("click", () => navigate(button.dataset.page));
@@ -110,6 +111,7 @@ export function mountShell(root) {
   const detail = root.querySelector(".detail-area");
   function closeDetail(restoreFocus = true) {
     detail.hidden = true; detailOpen = false; saveNavigation();
+    detailChanged(false);
     panels.detailChanged(false);
     if (!restoreFocus) return;
     if (detailTrigger?.isConnected && detailTrigger.getClientRects().length)
@@ -142,6 +144,8 @@ export function mountShell(root) {
       root.querySelector('[data-open-connect]').title = '프로젝트 폴더 선택 또는 최근 프로젝트 열기';
     },
     onViewChange(callback) { viewChanged = callback; },
+    onDetailChange(callback) { detailChanged = callback; },
+    detailVisible() { return detailOpen && page === "work"; },
     refreshView() { viewChanged(page, settings.current()); },
     slot,
     navigate,
@@ -151,11 +155,12 @@ export function mountShell(root) {
     closeGraph: fullscreen.close,
     replaceGraph: fullscreen.replace,
     expandedGraph: fullscreen.goal,
-    restoreDetail() { if (detailOpen) { detail.hidden = false; panels.detailChanged(true); } },
+    restoreDetail() { if (detailOpen) { detail.hidden = false; panels.detailChanged(true); detailChanged(page === "work"); } },
     openDetail(trigger) {
       detailTrigger = trigger;
       if (page !== "work") navigate("work");
       detail.hidden = false; detailOpen = true; saveNavigation();
+      detailChanged(true);
       panels.detailChanged(true);
       const heading = root.querySelector("#selected-task-heading") || root.querySelector("#detail-heading");
       heading.focus({ preventScroll: true });

@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -18,10 +19,7 @@ func (s *Store) WorkExecutionManifest(ctx context.Context, project, execution st
 		if err := decodeManifest(id, raw, &out); err != nil {
 			return fmt.Errorf("%w: retained manifest: %v", ErrConflict, err)
 		}
-		if err := validateRetainedWorkExecution(ctx, tx, out, project, execution); err != nil {
-			return fmt.Errorf("%w: retained manifest: %v", ErrConflict, err)
-		}
-		return nil
+		return validateRetainedWorkExecution(ctx, tx, out, project, execution)
 	})
 	return
 }
@@ -36,12 +34,18 @@ func validateRetainedWorkExecution(ctx context.Context, tx *sql.Tx, m RunManifes
 	}
 	crew, err := CaptureCrewMaterial(a.Crew, a.CrewDigest)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: retained Crew: %v", ErrConflict, err)
 	}
 	if _, err = admissionSnapshot(AdmissionCommand{Lane: a.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget, fix: a.Fix, review: a.Review}); err != nil {
-		return err
+		return fmt.Errorf("%w: retained admission: %v", ErrConflict, err)
 	}
-	return checkLane(ctx, tx, a.Lane)
+	// An absent exact Lane makes this packet non-executable. Operational SQL
+	// errors remain distinct: they cannot establish that fresh recovery is safe.
+	err = checkLane(ctx, tx, a.Lane)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: retained Lane missing", ErrConflict)
+	}
+	return err
 }
 
 // Run admission remains immutable when Flow transfers an expired call-wait claim.

@@ -201,21 +201,23 @@ func (s *Store) appendRunLogBatch(ctx context.Context, lane LaneRef, run AgentRu
 		return RunLogBatch{}, err
 	}
 	prepared.evidence.Lane = lane
+	s.writer.Lock()
+	defer s.writer.Unlock()
 	var publish bool
-	err = s.transactionAfterCommit(ctx, func(tx *sql.Tx) error {
+	// This transaction contains only public log evidence, never metadata.
+	err = s.transactionLocked(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}
 		batch, inserted, err := appendRunLogBatchTx(ctx, tx, prepared)
 		prepared.batch, publish = batch, inserted
 		return err
-	}, func() {
-		if publish {
-			s.publishRunLogLocked(prepared.batch)
-		}
-	})
+	}, false)
 	if err != nil {
 		return RunLogBatch{}, err
+	}
+	if publish {
+		s.publishRunLogLocked(prepared.batch)
 	}
 	return prepared.batch, nil
 }
