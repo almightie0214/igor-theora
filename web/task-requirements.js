@@ -110,6 +110,7 @@ export function createRequirementsView(model, original) {
       }
       root.append(detail);
     }
+    root.append(text('p', '목표·고정 입력·수용조건이 달라질 때 변경을 승인합니다. 해석 정정·추가 설명은 진척 탭의 사용자 입력으로 보내세요.'));
     const label = text('label', '요구사항 변경 제안'); const body = document.createElement('textarea');
     body.rows = 5; body.value = model.proposed; body.dataset.requirementsControl = 'proposed'; body.disabled = model.busy || model.pending;
     body.oninput = () => { model.proposed = body.value; model.previewValue = null; model.persist(); }; label.append(body); root.append(label);

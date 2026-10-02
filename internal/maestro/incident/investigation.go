@@ -76,8 +76,8 @@ func (s *ConflictIncidents) reconcileInvestigationWithIndex(ctx context.Context,
 }
 
 func (s *ConflictIncidents) reconcileInvestigationState(ctx context.Context, peer InvestigationFlow, item flow.InvestigationQuery, duplicate bool, leader Observation) error {
-	if item.AnalysisLimitReached {
-		return nil // Completion recovery owns the next safe path; no new analysis allowance.
+	if item.CompletionRecoveryEligible() {
+		return s.reconcileExhaustedInvestigation(ctx, peer, item, duplicate, leader)
 	}
 	if item.Analysis == nil {
 		return s.reconcileUnanalysedInvestigation(ctx, peer, item, duplicate, leader)
@@ -337,4 +337,25 @@ func (p *processFlowPeer) ApplyInvestigation(ctx context.Context, c flow.Investi
 func (p *processFlowPeer) ReplanInvestigation(ctx context.Context, c flow.ReplanInvestigationCommand) (out flow.InvestigationReceipt, err error) {
 	err = p.call(ctx, "investigation/replan", c, &out)
 	return
+}
+
+// Exhaustion consumes no new analysis allowance. The ordinary command journal
+// seals one owner recovery decision per observation, including uncertain replies.
+func (s *ConflictIncidents) reconcileExhaustedInvestigation(ctx context.Context, peer InvestigationFlow, item flow.InvestigationQuery, duplicate bool, leader Observation) error {
+	if !item.Current {
+		return nil
+	}
+	if item.Decision != nil && item.Decision.Action != "observe" && item.Decision.Action != "revise_plan" {
+		return nil
+	}
+	if item.Decision != nil && item.Decision.Action == "observe" && item.Decision.Observation == item.Observation && item.Decision.OwnerObservation == item.OwnerObservation {
+		return nil
+	}
+	if duplicate && leader.DecisionState != "applied" {
+		return nil
+	}
+	c := flow.InvestigationCommand{CompletionObservationOnly: duplicate, Project: item.Source.Project, Source: item.Source.Run, Disposition: flow.InvestigationCompletionRecovery, OwnerObservation: item.OwnerObservation, ApplyObservation: item.ApplyObservation, ExpectedObservation: item.Observation}
+	c.CommandID = fmt.Sprintf("%s/completion-recovery/%x/%x/%x", item.Source.Run, item.Observation, item.OwnerObservation, item.ApplyObservation)
+	_, err := s.deliverInvestigationCommand(ctx, peer, c)
+	return err
 }

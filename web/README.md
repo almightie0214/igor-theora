@@ -141,13 +141,23 @@ Task 상세의 로그 아래 입력창은 `{Project, Goal, Task}`에 귀속한�
 
 Bridge는 현재 Flow 실행 후보와 Studio의 정확한 WorkExecution/AgentRun/Lane mapping을 대조한다. 적격 후보가 하나일 때만 다음 호출 경계에서 포함하고, 여러 후보가 있으면 사용자가 작업 이름으로 대상을 선택한다. 선택은 별도 command receipt이며 원래 대상 출처를 덮어쓰지 않는다. 빈 inbox도 고정한다. 재생이나 prepare 실패는 새 메시지를 같은 invocation에 끼워 넣는 근거가 아니다. 접수 기준과 현재 유효 요구사항을 함께 전달하며 일반 모델 해석은 도구 권한을 만들지 않는다.
 
+기존 목표·고정 입력·수용조건을 바꾸지 않는 해석 정정은 일반 Task 입력이다. 요구사항 변경 승인이나 새 revision·새 Review를 강제하지 않으며 continuation/fresh 선택과 후보 재사용 가능성은 기존 owner가 판단한다. 외부 출처 URL을 읽지 못했다는 사실만으로 이미 보존된 충분한 요구사항·exact candidate의 검토를 거부하지 않는다. 확인하지 않은 원문은 확인했다고 주장하지 않고, 정말 필요한 판단이 막혔을 때만 필요한 자료와 이유를 구체화한다.
+
+Maestro는 조사 허용량 소진 뒤 제안이 없거나 거절된 경우 기존 완료 복구 owner를 확인한다. 현재 Start 범위·hold·lineage와 Studio/Crew 근거가 허용할 때만 기존 continuation/fresh 경로를 사용하며 새 Start나 조사 허용량을 만들지 않는다. 같은 근거와 동등 사건에서 반복 복구하지 않고, 막히면 owner와 해소 조건을 `observe` 영수증에 남긴다. 이미 확정된 사용자 선택·복구 결정은 유지하고 응답 유실은 같은 command로 확인한다.
+
 `보내고 계속`은 저장과 기존 Start의 순차 동작이다. 저장 후 Start 실패는 저장을 취소하지 않는다. 입력 ID와 Start command를 재사용해 확인하고, 버튼에 표시했던 owner/hold/scope/graph와 새 preview가 다르면 재개하지 않는다. Stop은 기존 제어로 남는다.
 
 요구사항 탭은 등록 원문, 현재 유효 요구사항과 각 승인 변경을 구별한다. URL 등록만으로 내용을 읽었다고 표시하지 않는다. `/api/task/requirements/preview`, `/approve`, `/apply`는 Flow admission owner의 별도 승인·채택 영수증을 사용한다. 적용은 기존 Flow admission과 Studio writer/효과 정산 경계를 잠근 뒤 새 graph/work identity를 원자적으로 등록한다. 이전 packet/result는 이력으로 남으며, 같은 기준의 다른 승인은 새 기준에서 다시 확인한다. 채택은 해당 Task에 기존 hold를 남기므로 활성 프로젝트 범위가 있어도 별도 명시적 Start가 필요하다. 채택 후 Start 실패는 채택을 취소하지 않는다. 기존 authority와 누적 비용은 유지한다.
 
 공개 로그는 명시적 공개 commentary와 허용된 도구 projection만 반환한다. reasoning과 구조화된 제출 원문은 발언으로 승격하지 않는다. 도구 상세는 `/api/run/tool/query`에서 Task/Run/dispatch/call을 검증하며 raw 진단 조회를 fallback으로 사용하지 않는다. Snapshot, replay와 SSE도 같은 공개 projection을 사용한다.
 
-Studio schema가 다른 운영 DB는 자동 migration 없이 거부한다. 기존 DB의 배포 전환은 별도 운영 절차가 필요하며 이 기능의 격리 fixture 검증이 운영 DB 전환이나 실제 Task 재실행을 대신하지 않는다.
+현재 구현에는 `cb32e6f` Studio DB를 이 schema로 올리는 in-place upgrade 경로가 없다. 변경은 다음과 같다.
+
+- `studio_lane_messages.sequence`는 journal FK에서 자체 AUTOINCREMENT 접수 ID로 바뀌고, 본문 `body`와 Task 범위·접수 요구사항 revision·원래 대상·timeline 참조를 같은 메시지 table에 둔다. `run_id`는 Run 없는 입력을 위해 nullable이며 command 유일성은 Run/Task별 index로 나뉜다.
+- `studio_message_boundaries`에 호출 시점 유효 요구사항 revision과 본문을 보존한다. `studio_message_targets`는 명시적 대상 선택 command를 append-only로 보존한다.
+- `studio_run_evidence.run_id`가 nullable이 되어 가상 Run 없이 Task 입력의 timeline 참조를 담는다.
+
+새 바이너리는 이전 schema DB의 `OpenStore`를 거부한다. 거부 transaction은 schema·과거 journal 원문·메시지 접수/포함/거절 receipt·빈 호출 경계·누적 비용·미확정 효과를 바꾸지 않는다. 이는 새 바이너리로 과거 이력을 읽거나 작업을 계속할 수 있다는 뜻이 아니다. 새 schema로 생성한 격리 DB의 정상 reopen만 지원하며, 운영 DB를 초기화하거나 새 빈 DB로 바꾸는 방식은 이력 보존 upgrade가 아니다. 운영 적용에는 별도로 승인·검증된 데이터 보존 전환 설계가 필요하다. 이번 변경은 migration·자동 reset·호환 writer를 제공하지 않는다. 이 거부/보존 경계는 `TestTaskMessagePredecessorOpenRejectsWithoutChangingHistory`가 검증한다. 기존 owner의 확장 초기화는 없는 table/trigger를 추가할 수 있지만 기존 `NOT NULL`·FK·본문 위치를 변환하지 않는다. 기존 메시지 receipt는 journal sequence를 참조하고 기존 timeline evidence는 실제 Run을 요구하므로, 새 table을 추가하는 것만으로 현재 구현의 Task 입력 계약을 만족시키지는 못한다. 별도 중복 inbox나 가상 Run으로 이를 숨기지 않는다. 후속 전환은 보존 복사본에서 원 ID·원문 출처·포함/거절 receipt·빈 호출 경계·packet/result digest·후보·회계·미확정 효과의 동일성을 검증하고 실패 시 원본을 그대로 사용하는 명시적 절차여야 한다. 현재 schema 검증은 구조 대조이며 이 변경에는 `PRAGMA user_version` 전환이나 지원되는 import 명령이 없다.
 
 ## 기존 Lane 메시지
 
@@ -242,7 +252,7 @@ $env:LOG_LAYOUT_ONLY='1'; node web/test-shell.mjs; Remove-Item Env:LOG_LAYOUT_ON
 
 `scope-model.js`의 `start()`가 target preview를 읽고 동일 digest로 Project의 current execution membership을 immutable target으로 교체한다. `stop()`도 exact generation/command를 사용한다. 선택 변경·중복 클릭·응답 유실을 검증하며, 유실 시 기존 command만 재전송한다.
 
-운영 UI 전체에서 원본 JSON을 펼치는 기술 진단과 기술 정보 탭을 제공하지 않는다. 작업 상세·진행 로그·메모·계정 선택 기록 모두에 적용한다. 우측 패널은 Task 코드·제목과 `개요`/`진척` 두 탭으로 구성한다. `개요`는 Task.Description 원문을 표시하고 `진척`은 exact Agent worker rail과 한 개의 연속 chronological log를 제공한다. attempt/history filter, 고정 stage/round navigation, wake/resume toolbar, 별도 실행 evidence/resource/검토·메모 panel은 포함하지 않는다.
+운영 UI 전체에서 원본 JSON을 펼치는 기술 진단과 기술 정보 탭을 제공하지 않는다. 작업 상세·진행 로그·메모·계정 선택 기록 모두에 적용한다. 우측 패널은 Task 코드·제목과 `개요`/`진척`/`요구사항` 탭으로 구성한다. `개요`는 Task.Description 원문을 표시하고 `진척`은 exact Agent worker rail, 연속 chronological log와 Task 입력창을 제공한다. `요구사항`은 등록 원문·현재 유효 요구사항·승인된 변경을 구별한다. attempt/history filter, 고정 stage/round navigation, wake/resume toolbar, 별도 실행 evidence/resource/검토·메모 panel은 포함하지 않는다.
 
 상세 패널은 중앙 작업 영역의 최소 공간을 남기면서 최대 1,000px까지 넓힐 수 있다. 저장한 너비도 같은 상한을 사용한다. 일반·전체화면 모두 shell을 viewport 높이에 고정하고 탐색·작업·상세의 내부 영역이 스크롤을 소유한다. 좁은 화면에서는 main 내부 스크롤로 접근성을 유지하며 문서 전체를 늘리지 않는다.
 

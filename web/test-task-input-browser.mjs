@@ -37,6 +37,8 @@ export async function testTaskInputBrowser(evaluate, command) {
   await evaluate('document.querySelector("#run-tab-1").click()');
   await wait('!!document.querySelector(".task-input-composer textarea")');
   assert.equal(await evaluate('document.querySelectorAll(".task-input-composer textarea").length'), 1);
+  assert.match(await evaluate('document.querySelector(".task-input-composer").textContent'), /기존 요구사항의 해석 정정·추가 설명도 여기로 보내세요/);
+  assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /목표·고정 입력·수용조건이 달라질 때 변경을 승인합니다/);
   await evaluate(`(()=>{const body=document.querySelector('.task-input-composer textarea');body.value='Task 원문';body.dispatchEvent(new Event('input'));document.querySelector('.task-input-composer form').requestSubmit();})()`);
   await wait('document.querySelector(".task-input-composer [role=status]").textContent.includes("전송 확인 중") && inputCalls.some(x=>x.route.endsWith("messages/submit"))');
   const original = await evaluate('inputCalls.find(x=>x.route.endsWith("messages/submit")).q');

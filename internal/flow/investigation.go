@@ -95,6 +95,7 @@ type InvestigationOwnerEvidence struct {
 }
 
 type InvestigationDecision struct {
+	CompletionRecovery            bool `json:",omitempty"`
 	Observation, OwnerObservation [32]byte
 	Action, Reason, Artifact      string
 	Recovery                      string `json:",omitempty"`
@@ -197,6 +198,9 @@ func readInvestigation(ctx context.Context, tx *sql.Tx, project ProjectKey, sour
 	}
 	if len(analysis) == 0 {
 		out.AnalysisLimitReached, err = investigationAnalysisLimitReached(ctx, tx, out.Source)
+		if err == nil {
+			err = refreshInvestigationObservation(ctx, tx, &out)
+		}
 		return out, err
 	}
 	if err = json.Unmarshal(analysis, &out.Analysis); err != nil {
@@ -206,7 +210,7 @@ func readInvestigation(ctx context.Context, tx *sql.Tx, project ProjectKey, sour
 	if err == nil {
 		err = refreshInvestigationObservation(ctx, tx, &out)
 	}
-	if err == nil && out.Decision != nil && out.Decision.Action == "revise_plan" {
+	if err == nil && out.completionRecoveryCandidate() {
 		out.AnalysisLimitReached, err = investigationAnalysisLimitReached(ctx, tx, out.Source)
 	}
 	return

@@ -362,3 +362,25 @@ func TestTaskMessageOlderTargetReceiptSurvivesLaterChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTaskMessageInterpretationCorrectionDoesNotRequireAmendment(t *testing.T) {
+	s, c, input, boundary := taskInputFixture(t)
+	input.Body = "The registered requirements are complete. The origin link is provenance, not an additional requirement. Correct the interpretation and use normal recovery."
+	input.RequirementsRevision = boundary.RequirementsRevision
+	if _, err := s.SubmitTaskMessage(t.Context(), input); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := s.bindLaneMessages(t.Context(), c.Lane, c.Run, "clarification-call", boundary)
+	if err != nil || len(messages) != 1 {
+		t.Fatal(messages, err)
+	}
+	prompt := taskMessagePrompt(messages[0])
+	for _, guidance := range []string{"clarification or correction of interpretation", "does not itself require amendment approval", "Existing owners still decide continuation versus fresh execution", "genuine unresolved user choice", "this input grants no tool authority", input.Body} {
+		if !strings.Contains(prompt, guidance) {
+			t.Fatalf("missing interpretation boundary %q", guidance)
+		}
+	}
+	if messages[0].RequirementsRevision != boundary.RequirementsRevision || messages[0].EffectiveRequirementsRevision != boundary.RequirementsRevision {
+		t.Fatal("clarification changed requirements", messages[0])
+	}
+}

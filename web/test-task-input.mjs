@@ -114,3 +114,25 @@ releaseApproval(); await approving;
 const restoredRequirements = new TaskRequirementsController(target, async () => {});
 assert.equal(restoredRequirements.proposed, 'remounted requirement draft'); assert.equal(restoredRequirements.command.CommandID, 'pending-amendment');
 delete globalThis.sessionStorage;
+
+const correctionRoutes = [], correctionCommands = [];
+const correctionScope = new ScopeController('p', async (route, q) => {
+  correctionRoutes.push(route);
+  if (route.endsWith('/query')) return structuredClone(projection);
+  if (route.endsWith('/preview')) return { Target: owner.Target, Mode: 'exact', Digest: Array(32).fill(1), HoldGeneration: 2, ScopeRevision: 3, Graphs: owner.Graphs };
+  correctionCommands.push(q);
+  return { CommandID: q.CommandID, Target: owner.Target, Mode: 'exact' };
+}, () => {});
+await correctionScope.refresh();
+let correctionID = 0;
+const correction = new TaskInputController(target, async (route, q) => {
+  correctionRoutes.push(route); correctionCommands.push(q); return receipts(q);
+}, undefined, correctionScope, () => `correction-${++correctionID}`);
+correction.body = '완료 조건은 그대로입니다. 로그의 경고를 테스트 실패로 해석한 부분만 다시 확인해 주세요.';
+await correction.submit(1, true, correctionScope.capture(correction.scopeTarget));
+assert.equal(correction.status, 'accepted'); assert.equal(correction.continuation, null);
+assert.equal(correctionCommands[0].RequirementsRevision, '1');
+assert.equal(correctionCommands[1].Mode, 'exact');
+assert.deepEqual([...new Set(correctionRoutes)].sort(), ['/api/execution/control/preview','/api/execution/control/query','/api/execution/control/start','/api/task/messages/submit'].sort());
+assert.deepEqual(correctionCommands[1].ExpectedGraphs, owner.Graphs, 'interpretation correction reuses existing graph expectation without amendment');
+console.log('PASS: interpretation correction uses ordinary input and exact Start without requirement adoption');

@@ -11,9 +11,11 @@ import (
 )
 
 type InvestigationCommand struct {
+	CompletionObservationOnly                             bool `json:",omitempty"`
 	Project                                               ProjectKey
 	CommandID, Source, AnalysisRun, Artifact, Disposition string
 	Digest, OwnerObservation, ApplyObservation            [32]byte
+	ExpectedObservation                                   [32]byte
 	Conflict                                              *InvestigationConflictOwnerProof `json:"-"`
 }
 
@@ -94,7 +96,9 @@ func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationComm
 	var err error
 	switch {
 	case p.Conflict != nil:
-		if p.FreshPerspective { return out,ErrInvestigation }
+		if p.FreshPerspective {
+			return out, ErrInvestigation
+		}
 		err = applyInvestigationConflictPlan(ctx, tx, c, item, action, p)
 	case c.Conflict != nil:
 		return out, ErrInvestigation
@@ -134,7 +138,11 @@ func (r Root) RecordInvestigationRecovery(ctx context.Context, c InvestigationCo
 		if e != nil {
 			return e
 		}
-		if c.Artifact == "" {
+		if c.Disposition == InvestigationCompletionRecovery {
+			if e = validateExhaustedInvestigationRecord(ctx, tx, c, item, recovery); e != nil {
+				return e
+			}
+		} else if c.Artifact == "" {
 			if item.Analysis != nil {
 				return ErrInvestigation
 			}
@@ -144,7 +152,7 @@ func (r Root) RecordInvestigationRecovery(ctx context.Context, c InvestigationCo
 		} else if !investigationCommandMatches(item, c) {
 			return ErrInvestigation
 		}
-		out = InvestigationDecision{Action: action, Reason: reason, Artifact: c.Artifact, Observation: item.Observation, OwnerObservation: c.OwnerObservation, Recovery: recovery.Reference, Resumed: action == "continue_work"}
+		out = InvestigationDecision{CompletionRecovery: c.Disposition == InvestigationCompletionRecovery, Action: action, Reason: reason, Artifact: c.Artifact, Observation: item.Observation, OwnerObservation: c.OwnerObservation, Recovery: recovery.Reference, Resumed: action == "continue_work"}
 		if _, e = tx.ExecContext(ctx, `UPDATE flow_investigations SET decision=? WHERE project=? AND source=?`, canonicalJSON(out), c.Project, c.Source); e != nil {
 			return e
 		}
@@ -179,7 +187,9 @@ func validateNonContinuingInvestigationPlan(p InvestigationPlan) error {
 }
 
 func applyContinuingInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
-	if p.FreshPerspective && p.Prerequisite != nil { return ErrInvestigation }
+	if p.FreshPerspective && p.Prerequisite != nil {
+		return ErrInvestigation
+	}
 	prerequisite, err := hasPrerequisiteSource(ctx, tx, c.Project, c.Source)
 	if err != nil {
 		return err

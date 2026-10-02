@@ -11,7 +11,7 @@ export function createTaskInputView(model, requirements) {
     const focus = root.contains(document.activeElement) ? document.activeElement.dataset.inputControl : '';
     const selection = [document.activeElement?.selectionStart, document.activeElement?.selectionEnd];
     root.replaceChildren();
-    root.append(text('p', '이 Task의 다음 적격 호출에 입력합니다. 현재 호출을 바꾸거나 즉시 중단하지 않으며, 답변을 보장하지 않습니다.'));
+    root.append(text('p', '이 Task의 다음 적격 호출에 입력합니다. 기존 요구사항의 해석 정정·추가 설명도 여기로 보내세요. 현재 호출을 바꾸거나 즉시 중단하지 않으며, 답변을 보장하지 않습니다.'));
     const form = document.createElement('form'), label = text('label', '사용자 입력');
     const body = document.createElement('textarea'); body.rows = 3; body.required = true; body.value = model.body; body.dataset.inputControl = 'body'; body.disabled = model.status === 'pending' || model.busy || !!model.continuation;
     body.oninput = () => { model.body = body.value; model.persist(); }; label.append(body); form.append(label);
@@ -33,6 +33,9 @@ export function createTaskInputView(model, requirements) {
     root.append(form);
     const status = text('p', model.error || (model.busy ? '전송 확인 중' : model.resumeStatus || (model.status === 'pending' ? '전송 확인 중 · 원문을 보존하고 같은 입력 ID로 재확인합니다.' : model.receipt ? taskInputState(model.receipt, model.candidates) : '입력과 초안은 선택한 Run과 관계없이 이 Task에 보존됩니다.')));
     status.setAttribute('role', 'status'); root.append(status);
+    if (model.receipt && requirements.value && model.receipt.RequirementsRevision !== String(requirements.value.RequirementsRevision)) {
+      root.append(text('small', `접수한 입력의 기준 revision ${model.receipt.RequirementsRevision} · 현재 유효 요구사항 revision ${requirements.value.RequirementsRevision}`));
+    }
     for (const entry of model.entries.filter(item => item.State === 'waiting' && !item.Target && !item.SelectedTarget)) {
       if (!model.candidates?.length) continue;
       const label = text('label', `저장된 입력의 대상 확인: ${entry.Body}`), select = document.createElement('select');

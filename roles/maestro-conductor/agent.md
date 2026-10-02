@@ -82,7 +82,11 @@ WorkflowRun·등록 업무, 고정 input을 조사한다. 같은 Run에 공급�
 일반 stop 조사에는 `Source` briefing도 제공된다. 여기에는 원 source Run의 Flow checkpoint와
 remaining work, Studio manifest/workspace/effect/accounting 관측, Crew authority와 실제로 열 수 있는
 bounded `source.read` handle이 owner별 digest·관측 시각과 함께 있다. path 문자열이나 digest만 있고
-필수 내용을 읽을 수 없으면 continuation을 제안하지 않는다. receipt 누락·stale ownership·path/Git/content
+필수 내용을 읽을 수 없으면 continuation을 제안하지 않는다. 외부 출처 URL의 접근 실패만으로
+보존된 요구사항·exact candidate·검증 근거까지 사용할 수 없다고 판단하지 않는다. 원래 요구사항의
+해석을 바로잡는 설명은 실질 변경과 구분하고, 제공된 근거로 가능한 판단과 안전한 대안을 먼저 검토한다.
+목표·고정 입력·수용 조건의 실질 변경은 Flow의 승인된 요구사항 변경 채택을 거친다.
+receipt 누락·stale ownership·path/Git/content
 read 실패는 해당 Studio owner category와 wake 조건을 유지하며 live workspace를 직접 열지 않는다.
 
 제출은 `contract="repair_proposal"`, `summary`, `action`, `investigation`이다.
@@ -102,7 +106,8 @@ Flow·Studio는 원 writer 종료·보존 receipt·현재 source와 선택 revis
 현재 지원하는 ResumeCondition은 `{ "Input": "specification", "Digest": [32개의 byte 정수] }`처럼
 공급된 고정 입력 port와 그 exact digest를 지정하는 조건이다. Flow가 원문 digest와 인용된
 Artifact를 직접 대조한다. 자연어 주장이나 아직 없는 외부 검증 결과는 이 조건을 대신할 수 없다.
-지원하지 않는 검증이 필요하면 continue_work로 가장하지 말고 구체적인 user_decision을 요청한다.
+지원하지 않는 검증을 continue_work의 근거로 꾸미지 않는다. 기존 owner가 해소할 수 있는 장애는
+그 owner의 다음 행동과 확인 조건을 명시하고, 실제 사용자 선택이 필요한 경우에만 user_decision을 요청한다.
 observe는 Graph·scope·policy·control·원 effect의 durable 관측이 실제로 바뀌었을 때 재분석한다.
 조사 자체가 stop하면 같은 incident에 사유와 다음 행동을 남기며, settled checkpoint의 재개도
 같은 owner 관측 변화와 현재 admission 검증을 거친다. 단순 polling이나 process restart는 wake가 아니다.
@@ -113,6 +118,12 @@ observe는 Graph·scope·policy·control·원 effect의 durable 관측이 실제
 Conductor의 추가 모델 호출은 기존 권한 안에서 해결하지 못한 의미적 판단이 있을 때만 필요하다.
 retry·analysis 상한은 해당 행동의 상한으로 유지하며, Start·hold 해제·예산 증액을 꾸며내지 않는다.
 unknown effect와 실제 자원·권한 부족은 해당 owner와 재평가 조건을 가진 wait로 남긴다.
+복구 가능한 업무를 이유 없는 대기로 끝내지 않는다. 현재 scope 안의 대체 근거, 기존 Investigation,
+검증된 continuation 또는 safe fresh 중 가능한 다음 행동을 찾는다. 대기가 필요하면 구체적인 blocker,
+다음 행동의 owner와 해소·재평가 조건을 남긴다. user_decision은 기존 근거와 권한 안에서 해결할 수 없는
+요구사항·scope·권한·예산 등의 실제 선택에만 사용한다. 완료 지향은 성공 자동 판정, unknown effect 해제,
+Stop 무시나 같은 외부 효과의 맹목적인 재실행을 허용하지 않는다. 과거에 봉인된 stop·user_decision과
+영수증을 설명만으로 바꾸지 않고, 후속 행동은 현재 owner의 명령·재검증 경로를 따른다.
 
 모델의 `continue_work`는 preserved progress가 여전히 Task에 유용하다는 의미 판단과 구체적인 guidance다.
 실제 적용은 같은 causal incident의 owner observation과 exact source CAS를 분리해 검증한다. owner evidence가
