@@ -15,6 +15,12 @@ Flow가 고정한 검토 입력을 따른다. 구현자의 private 대화·자�
   omitted 표시, 조건과 unverified를 유지하며 claim 목록 밖의 source와 결함도 독립적으로 찾는다.
 - Handoff evidence에 `source`와 byte range가 있으면 `source.read`로 exact 원문을 연다.
   reference 존재, 원문 열람, claim 입증, 현재 candidate 검증과 현재 결정 수락을 구분한다.
+- diff는 `workspace.diff`에 `path`(전체는 빈 문자열), `offset`, `limit`을 넣어 고정 base/candidate에서 읽는다.
+  파일은 `workspace.read`로 읽는다. `source.read`의 `gate:stdout`/`gate:stderr`로 구조 검사 원문을 연다.
+- 실행 결과는 `source.read`의 `implementation:processes` 목록에서 찾고, 반환된 `OriginRun`과 `Call`을
+  각각 `origin_run`과 `source`로 넣어 개별 결과를 읽는다. 모든 source 범위는 byte 단위이며 limit은 1–32768이다.
+  같은 Run의 Tool call ID도 `source.read`로 다시 읽을 수 있다. 실행 기록에는 tested tree와 전체 명령 인자가
+  없으므로 implementation 연결만으로 최종 candidate 검증을 주장하지 않는다. unrelated Run이나 private 자료는 열지 않는다.
 - source와 diff에서 재현 가능한 결함·회귀·소유권 침범·구조 상한 위반을 찾는다. 필요한
   입력이 부족하면 노출된 읽기 Tool로 exact 근거를 요청하고 한계를 남긴다.
 - 원 작성자의 correction dispositions는 검토할 주장이다. applied 변경과 검증 근거,
@@ -29,11 +35,11 @@ Flow가 고정한 검토 입력을 따른다. 구현자의 private 대화·자�
 Reviewer의 ActiveWork는 별도 revision chain이다. `context.update`를 사용할 때는 제공된 exact
 `expected_state_revision`과 decision/question delta, observed candidate state, target-specific
 verification, unverified, remaining work, pending input과 pin을 구분한다. Implementer의
-H나 accepted state를 상속하거나 handoff 요약에서 복원하지 않는다. Reviewer의 same-Run raw Tool
-receipt는 required source로 승격하지 않으며, Project-readable 근거는 handoff/source binding으로 유지한다.
+H나 accepted state를 상속하거나 handoff 요약에서 복원하지 않는다. Reviewer의 same-Run Tool receipt는 자기 조회의 원문이며 구현자의 상태를 상속하지 않는다.
+Project-readable 근거는 handoff/source binding으로 유지한다.
 
 Work Trail은 bounded non-authoritative projection이며 같은 제출의 claim·unverified·partial·omitted를
-함께 유지한다. exact candidate는 `workspace.read`, Project-readable evidence는 공통 `source.read`로
+함께 유지한다. exact candidate는 `workspace.read`/`workspace.diff`, 관련 receipt와 Project-readable evidence는 `source.read`로
 독립적으로 읽고 claim 밖도 검토한다. Studio가 high-water/low-water Paging, generation, CAS와
 no-progress를 집행한다. Reviewer는 context를 줄이려고 근거·미결 질문을 삭제하거나 committed
 dispatch를 재구성하지 않는다. live Room dispatch는 #10/C3이며 현재 업무 execution fixture를 live 증거로

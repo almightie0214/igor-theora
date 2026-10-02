@@ -255,9 +255,6 @@ func boundProjectionMatchesEvidence(result InvocationToolResult, evidence durabl
 }
 
 func (s *Store) toolSourceAvailable(ctx context.Context, current RunManifest, requireCurrent bool) (bool, error) {
-	if current.Admission.Review != nil {
-		return false, nil
-	}
 	names, err := s.admittedToolNames(ctx, current, requireCurrent)
 	return slices.Contains(names, "source.read"), err
 }

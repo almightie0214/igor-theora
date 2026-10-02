@@ -1,34 +1,29 @@
 package studio
 
 import (
-	"bytes"
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
-func TestReviewerContextPreservesBinaryAndText(t *testing.T) {
-	binary := []byte{0xff, 0x00, 0xfe}
-	p := &ReviewerPacket{Diff: []byte("diff --git a/x b/x\n+한글\n"), Sources: map[string][]byte{"binary": binary}, Report: ReviewerGateReport{Stderr: []byte("warning\n")}, LearningCandidates: []ReviewerLearningCandidate{{Receipt: LearningCandidateReceipt{ID: "learning-one", Candidate: LearningCandidate{Lesson: "lesson"}}, EvidenceDigest: [32]byte{1}}}}
-	raw, err := reviewerContext(p)
+func TestReviewerContextPreservesBindingsWithoutEvidenceCopies(t *testing.T) {
+	p := &ReviewerPacket{Head: "base", Commit: "candidate", Tree: "tree", Report: ReviewerGateReport{Outcome: StructuralGatePass}, LearningCandidates: []ReviewerLearningCandidate{{Receipt: LearningCandidateReceipt{ID: "learning-one"}, EvidenceDigest: [32]byte{1}}}}
+	raw, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var projected struct {
-		Diff               reviewerEvidence
-		Sources            map[string]reviewerEvidence
-		Report             reviewerReportContext
-		LearningCandidates []ReviewerLearningCandidate
+	var projected ReviewerPacket
+	if err = json.Unmarshal(raw, &projected); err != nil || !reflect.DeepEqual(p, &projected) {
+		t.Fatal("lost bindings", err)
 	}
-	if err = json.Unmarshal(raw, &projected); err != nil {
-		t.Fatal(err)
+	var fields map[string]any
+	_ = json.Unmarshal(raw, &fields)
+	for _, key := range []string{"Diff", "Sources"} {
+		if _, exists := fields[key]; exists {
+			t.Fatal("eager copy", key)
+		}
 	}
-	if projected.Diff.Text != string(p.Diff) || projected.Report.Stderr.Text != "warning\n" || projected.Sources["binary"].Encoding != "base64" || !bytes.Equal(projected.Sources["binary"].Base64, binary) {
-		t.Fatal("context evidence lost bytes", string(raw))
-	}
-	if !bytes.Equal(p.Sources["binary"], binary) {
-		t.Fatal("projection mutated durable packet")
-	}
-	if len(projected.LearningCandidates) != 1 || projected.LearningCandidates[0].Receipt.ID != "learning-one" {
-		t.Fatal("learning candidate missing from Reviewer context")
+	if len(raw) > 3000 {
+		t.Fatal("oversized binding packet", len(raw))
 	}
 }

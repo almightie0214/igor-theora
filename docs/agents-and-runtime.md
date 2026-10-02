@@ -183,7 +183,7 @@ Studio는 추가 Tool admission을 append-only로 보존하고 다음 모델 호
 | Agent Role | 주요 Tool |
 | --- | --- |
 | Implementer | workspace read/write, diff, process run, work result submit |
-| Reviewer | workspace read/diff, `context.search`, historical `source.read`, review submit |
+| Reviewer | workspace read/diff, `context.search`, same-Run·bound implementation receipt 및 historical `source.read`, review submit |
 | Fixer | workspace read/write, process run, revised Artifact submit |
 | Challenger | Room read, question/challenge submit |
 | Improvement Analyst | execution evidence read, proposal/issue submit |
@@ -438,8 +438,8 @@ Reviewer는 기본적으로 실행 Room에서 필요한 Artifact만 fork한 별�
 ```text
 Task specification
 acceptance
-exact candidate tree/diff
-필요 source
+exact candidate head/commit/tree와 gate reference
+diff·source·관련 process receipt의 on-demand 조회
 Reviewer Role Contract
 ```
 
@@ -455,11 +455,11 @@ Project-readable projection이 없는 구현자 설명
 Reviewer가 같은 상위 Room에 보이더라도 Context Resolver가 private Lane과 Implementer H를
 열람시키지 않는다. #371 handoff의 bounded summary/claims/evidence/unverified는 exact candidate에
 묶인 untrusted Work Trail 입력이며 pass가 아니다. Reviewer는 같은 제출의 limitation·partial·
-omitted 범위를 유지하고 `workspace.read`와 Project-readable `source.read`로 candidate와 근거를
+omitted 범위를 유지하고 `workspace.read`/`workspace.diff`와 관련 receipt·Project-readable `source.read`로 candidate와 근거를
 직접 연다. Flow가 발행한 lesson과 Studio의 Project-readable 설명도 claim일 뿐이며 exact candidate
 tree, 구조 gate와 독립 verdict를 대신하지 않는다.
 
-B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 candidate를 검토한다. Input에는 Task 명세, implementation provenance, fixed target head 대비 candidate diff, exact tree와 그 structural report를 포함한다. Conflict resolver의 private Lane과 Maestro의 repair 승인도 review pass를 대신하지 않는다. Candidate/head가 바뀌면 Flow가 새 preparation과 review binding을 요청한다.
+B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 candidate를 검토한다. Input에는 Task 명세, implementation provenance, fixed target head·candidate·exact tree와 structural gate binding을 포함하며 diff·파일·보고서는 필요할 때 읽는다. Conflict resolver의 private Lane과 Maestro의 repair 승인도 review pass를 대신하지 않는다. Candidate/head가 바뀌면 Flow가 새 preparation과 review binding을 요청한다.
 
 병렬 Task마다 별도 implementation workspace와 실행 lineage를 유지한다. Flow가 선택한 하나의 integration candidate에 대해 Prepare/Gate/Review/Publish를 진행하는 동안 다른 Task의 model/Tool 실행은 dependency·workspace·target ref·미정산 효과가 충돌하지 않으면 계속할 수 있다.
 

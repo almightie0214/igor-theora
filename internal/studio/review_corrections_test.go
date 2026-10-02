@@ -96,7 +96,7 @@ func TestCorrectionEvidenceIsDurableForReviewer(t *testing.T) {
 	if err != nil || evidence.SourceReview != a.Lineage.SourceRun || evidence.AssignmentDigest != m.Admission.Fix.AssignmentDigest {
 		t.Fatal(evidence, err)
 	}
-	raw, err := reviewerContext(&ReviewerPacket{Implementation: ImplementationArtifact{Corrections: evidence}})
+	raw, err := json.Marshal(&ReviewerPacket{Implementation: ImplementationArtifact{Corrections: evidence}})
 	if err != nil || !strings.Contains(string(raw), output.Dispositions[0].Evidence) {
 		t.Fatal("next Reviewer lost disposition evidence", err)
 	}

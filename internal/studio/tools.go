@@ -246,7 +246,7 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 		return s.reopenSharedContextSource(ctx, m, c)
 	}
 	if m.Admission.Review != nil {
-		return nil, permissionDeniedError(errors.New("Reviewer historical source required"))
+		return s.reviewerEvidenceSource(ctx, m, c)
 	}
 	if strings.HasPrefix(c.Source, "input:") {
 		material := m.Admission.Origin.WorkExecution.Material
@@ -294,8 +294,11 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 	if err != nil {
 		return RunManifest{}, err
 	}
-	if m.Admission.Review != nil && !slices.Contains([]string{"workspace.read", "source.read", "context.search"}, c.Tool) {
+	if m.Admission.Review != nil && !slices.Contains([]string{"workspace.read", "workspace.diff", "source.read", "context.search"}, c.Tool) {
 		return RunManifest{}, permissionDeniedError(errors.New("Reviewer Tool denied"))
+	}
+	if c.Tool == "workspace.diff" && m.Admission.Review == nil {
+		return RunManifest{}, permissionDeniedError(errors.New("fixed Reviewer candidate required"))
 	}
 	if c.Tool == "tool.request" && (s.temporaryTools == nil || s.temporaryTools.Request == nil) {
 		return m, capabilityUnavailableError(ErrUnavailable)
@@ -310,7 +313,7 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 			allowed = true
 		}
 	}
-	if !allowed || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read", "context.search", "tool.request"}, c.Tool) {
+	if !allowed || !slices.Contains([]string{"workspace.read", "workspace.diff", "workspace.write", "workspace.patch", "process.run", "source.read", "context.search", "tool.request"}, c.Tool) {
 		return RunManifest{}, permissionDeniedError(errors.New("Tool denied"))
 	}
 	if err := validateBrokerCall(c); err != nil {
@@ -322,6 +325,9 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 func validateBrokerCall(c ToolCall) error {
 	if !validKey(c.ID) || !validKey(c.Invocation) || len(c.Content) > MaxToolSourceBytes || c.Offset < 0 || c.Limit < 0 || c.Limit > MaxToolOutputBytes {
 		return errors.New("invalid Tool call bounds")
+	}
+	if c.Tool == "workspace.diff" && invalidToolRange(c) {
+		return errors.New("bounded diff range required")
 	}
 	if c.Tool == "workspace.patch" {
 		return validatePatch(c.Files)

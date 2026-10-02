@@ -24,17 +24,15 @@ type ReviewerCommand struct {
 	Candidate                 CandidateReference
 	Gate                      StructuralGateReference
 	Specification, Acceptance string
-	SourcePaths               []string
 	Scratch                   string
 	LearningCandidates        []LearningCandidateReceipt
 }
 
 type ReviewerGateReport struct {
-	Outcome        StructuralGateOutcome
-	PolicyDigest   string
-	SoftWarnings   int
-	Stdout, Stderr []byte
-	ExitCode       int
+	Outcome      StructuralGateOutcome
+	PolicyDigest string
+	SoftWarnings int
+	ExitCode     int
 }
 
 // ReviewerPacket is sealed inside the RunManifest. Repository data is evidence,
@@ -45,8 +43,6 @@ type ReviewerPacket struct {
 	Candidate                 CandidateReference
 	Head, Commit, Tree        string
 	Implementation            ImplementationArtifact
-	Diff                      []byte
-	Sources                   map[string][]byte
 	Gate                      StructuralGateReference
 	Report                    ReviewerGateReport
 	LearningCandidates        []ReviewerLearningCandidate `json:",omitempty"`
@@ -130,15 +126,7 @@ func (s *Store) prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (R
 	if err != nil {
 		return p, err
 	}
-	diff, err := reviewerGit(ctx, c.Repository, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "--full-index", "--no-renames", a.Head, a.Commit, "--")
-	if err != nil {
-		return p, err
-	}
-	sources, err := reviewerSources(ctx, c, a.Tree)
-	if err != nil {
-		return p, err
-	}
-	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Diff: diff, Sources: sources, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyDigest: gate.PolicyDigest, SoftWarnings: gate.SoftWarnings, Stdout: gate.Check.Stdout, Stderr: gate.Check.Stderr, ExitCode: gate.Check.ExitCode}, LearningCandidates: learning, Handoff: handoff, ExecutionGuarantee: reviewerGuarantee}
+	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyDigest: gate.PolicyDigest, SoftWarnings: gate.SoftWarnings, ExitCode: gate.Check.ExitCode}, LearningCandidates: learning, Handoff: handoff, ExecutionGuarantee: reviewerGuarantee}
 	raw, err := json.Marshal(p)
 	if err != nil || len(raw) > MaxManifestBytes {
 		return ReviewerPacket{}, errors.New("review packet exceeds storage bound")
@@ -234,8 +222,8 @@ func reviewerReplayMatches(c ReviewerCommand, old AdmissionSnapshot) error {
 	if !reviewerReplayAuthorityMatches(c, old) {
 		return errors.New("reviewer replay authority changed")
 	}
-	if !reviewerReplaySourcesMatch(c, old.Review) {
-		return errors.New("reviewer replay source set changed")
+	if !reviewerReplayLearningCandidatesMatch(c, old.Review) {
+		return errors.New("reviewer replay learning candidates changed")
 	}
 	return nil
 }
@@ -264,15 +252,8 @@ func reviewerReplayAuthorityMatches(c ReviewerCommand, old AdmissionSnapshot) bo
 	return true
 }
 
-func reviewerReplaySourcesMatch(c ReviewerCommand, old *ReviewerPacket) bool {
-	paths := append([]string(nil), c.SourcePaths...)
-	want := make([]string, 0, len(old.Sources))
-	for path := range old.Sources {
-		want = append(want, path)
-	}
-	slices.Sort(paths)
-	slices.Sort(want)
-	if !slices.Equal(paths, want) || len(old.LearningCandidates) != len(c.LearningCandidates) {
+func reviewerReplayLearningCandidatesMatch(c ReviewerCommand, old *ReviewerPacket) bool {
+	if len(old.LearningCandidates) != len(c.LearningCandidates) {
 		return false
 	}
 	for i, candidate := range c.LearningCandidates {

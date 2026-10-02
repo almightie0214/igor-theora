@@ -107,7 +107,7 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 		{Role: "user", Content: string(base)},
 	}
 	if review != nil {
-		raw, e := reviewerContext(review)
+		raw, e := json.Marshal(review)
 		if e != nil {
 			return e
 		}

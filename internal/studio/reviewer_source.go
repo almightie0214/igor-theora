@@ -31,29 +31,22 @@ func reviewerGit(ctx context.Context, repo string, args ...string) ([]byte, erro
 	return data, nil
 }
 
-func reviewerSources(ctx context.Context, c ReviewerCommand, tree string) (map[string][]byte, error) {
-	out := make(map[string][]byte)
-	total := 0
-	for _, path := range c.SourcePaths {
-		if _, exists := out[path]; exists {
-			return nil, ErrConflict
-		}
-		data, err := reviewerSource(ctx, c.Repository, tree, path)
-		if err != nil {
-			return nil, err
-		}
-		total += len(data)
-		if total > MaxManifestBytes {
-			return nil, errors.New("review sources exceed storage bound")
-		}
-		out[path] = data
-	}
-	return out, nil
-}
-
 // Reviewer reads must never silently lose the tail with no authorized reopen Tool.
-func reviewerToolSource(ctx context.Context, repo, tree string, c ToolCall) ([]byte, error) {
-	data, err := reviewerSource(ctx, repo, tree, c.Path)
+func reviewerToolSource(ctx context.Context, repo string, review *ReviewerPacket, c ToolCall) ([]byte, error) {
+	var data []byte
+	var err error
+	if c.Tool == "workspace.diff" {
+		args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "--full-index", "--no-renames", review.Head, review.Commit, "--"}
+		if c.Path != "" {
+			if err = validateWorkspacePath(repo, c.Path); err != nil {
+				return nil, err
+			}
+			args = append(args, ":(literal)"+c.Path)
+		}
+		data, err = reviewerGit(ctx, repo, args...)
+	} else {
+		data, err = reviewerSource(ctx, repo, review.Tree, c.Path)
+	}
 	if err != nil {
 		return nil, err
 	}

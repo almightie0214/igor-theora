@@ -22,6 +22,8 @@ func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 			schema = `{"type":"object","properties":{"tool":{"type":"string"},"reason":{"type":"string"},"impact":{"type":"string"}},"required":["tool","reason","impact"],"additionalProperties":false}`
 		case "workspace.read":
 			schema = `{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":32768}},"required":["path"],"dependentRequired":{"offset":["limit"],"limit":["offset"]},"additionalProperties":false}`
+		case "workspace.diff":
+			schema = `{"type":"object","properties":{"path":{"type":"string","description":"Literal repository path, or empty for the complete fixed base/candidate diff"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":32768}},"required":["path","offset","limit"],"additionalProperties":false}`
 		case "workspace.patch":
 			schema = patchToolSchema
 		case "process.run":
@@ -104,7 +106,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
 		return out, invalidArgument("arguments are not valid Tool JSON", nil)
 	}
-	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "context.search": {"query", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}, "context.update": {"expected_state_revision", "decisions", "questions", "observed_state", "verification", "unverified", "remaining_work", "pending_input", "pins", "required_sources"}}
+	expected := map[string][]string{"workspace.diff": {"path", "offset", "limit"}, "workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "context.search": {"query", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}, "context.update": {"expected_state_revision", "decisions", "questions", "observed_state", "verification", "unverified", "remaining_work", "pending_input", "pins", "required_sources"}}
 	keys, ok := expected[call.Name]
 	if call.Name == "source.read" && len(fields) == 4 {
 		keys = []string{"origin_run", "source", "offset", "limit"}
@@ -169,6 +171,11 @@ func validateNativeToolArguments(c ToolCall, fields int) error {
 		return argumentError(validatePatch(c.Files), "", []ToolFieldIssue{{Name: "files", Issue: "invalid"}})
 	case "process.run":
 		return argumentError(validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args}), "", []ToolFieldIssue{{Name: "executable", Issue: "invalid"}, {Name: "args", Issue: "invalid"}})
+	case "workspace.diff":
+		if invalidToolRange(c) {
+			return invalidArgument("bounded diff range required", nil)
+		}
+		return nil
 	case "source.read":
 		return validateSourceReadArguments(c)
 	case "context.search":

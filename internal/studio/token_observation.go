@@ -114,7 +114,7 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 	}
 	if a.Review != nil {
 		var err error
-		work.Review, err = reviewerContext(a.Review)
+		work.Review, err = json.Marshal(a.Review)
 		if err != nil {
 			return nil, err
 		}

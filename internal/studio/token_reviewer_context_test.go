@@ -4,17 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
-func TestTokenReviewerEvidenceFitsCatalogWithoutLosingReport(t *testing.T) {
-	report := tokenReviewerReport(t)
-	packet := &ReviewerPacket{Specification: "Review the exact candidate", Head: "base", Commit: "candidate", Tree: "tree", Diff: []byte("+Formal validation task A.\n"), Report: ReviewerGateReport{Stdout: report, Outcome: "pass"}}
+func TestTokenReviewerBindingsFitCatalog(t *testing.T) {
+	packet := &ReviewerPacket{Specification: "Review the exact candidate", Head: "base", Commit: "candidate", Tree: "tree", Report: ReviewerGateReport{Outcome: "pass"}}
 	before, _ := json.Marshal(packet)
 	admission := AdmissionSnapshot{Review: packet, Origin: ExecutionOrigin{WorkExecution: &WorkExecutionRequest{Material: &TaskMaterial{GoalObjective: "goal", TaskObjective: "review task"}}}}
 	evidence, err := tokenWorkContext(context.Background(), nil, admission, nil, &tokenWorkEvidence{})
@@ -38,42 +34,16 @@ func TestTokenReviewerEvidenceFitsCatalogWithoutLosingReport(t *testing.T) {
 	if err != nil {
 		t.Fatal("supervisor evidence exceeds observed catalog window", observation, err)
 	}
-	var decoded struct {
-		Review struct {
-			Diff   reviewerEvidence
-			Report reviewerReportContext
-		}
-	}
+	var decoded struct{ Review ReviewerPacket }
 	if err := json.Unmarshal(evidence, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Review.Diff.Text != string(packet.Diff) || !strings.HasPrefix(decoded.Review.Report.Stdout.Encoding, "structural-report-rows") {
-		t.Fatal("supervisor received opaque review bytes")
+	if decoded.Review.Commit != packet.Commit || decoded.Review.Report.Outcome != packet.Report.Outcome {
+		t.Fatal("supervisor lost review bindings")
 	}
 	after, _ := json.Marshal(packet)
 	if !bytes.Equal(before, after) {
 		t.Fatal("supervisor projection changed sealed reviewer evidence")
 	}
-	assertReviewerReportRoundTrip(t, report)
 	t.Logf("supervisor envelope %d bytes, estimate %d / usable %d", len(wire.Body), observation.EstimatedInputTokens, observation.ContextTokens-observation.ReserveTokens)
-}
-
-func tokenReviewerReport(t *testing.T) []byte {
-	t.Helper()
-	if path := os.Getenv("THEORA_TEST_GATE_REPORT"); path != "" {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return raw
-	}
-	var files []json.RawMessage
-	for i := range 2400 {
-		files = append(files, json.RawMessage(fmt.Sprintf(`{"path":"source-%d.go","position":{"line":1,"column":1},"logical_lines":4,"test":false,"functions":[{"identity":"f","position":{"line":2,"column":1},"logical_lines":3,"cyclomatic_complexity":1,"nesting_depth":0,"literal":false}]}`, i)))
-	}
-	raw, err := json.Marshal(map[string]any{"files": files, "findings": []any{}, "exceptions": []any{}, "errors": []any{}, "extra": "retain unknown metadata"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
 }

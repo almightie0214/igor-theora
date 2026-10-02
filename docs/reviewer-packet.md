@@ -4,14 +4,13 @@
 
 ## 입력과 봉인
 
-신뢰된 Flow/Crew composition은 `ReviewerCommand`에 인증된 Review `NodeRunRequest`, Reviewer `CrewMaterial`, budget, Task 명세·acceptance, 승인 repository, `CandidateReference`, `StructuralGateReference`, 필요한 source path와 별도 scratch를 전달한다. Agent Tool에 이 API를 노출하지 않는다. Caller는 명세와 source 선택을 Task 정본에서 가져오며 임의 대화로 대체하지 않는다.
+신뢰된 Flow/Crew composition은 `ReviewerCommand`에 인증된 Review `NodeRunRequest`, Reviewer `CrewMaterial`, budget, Task 명세·acceptance, 승인 repository, `CandidateReference`, `StructuralGateReference`, 별도 scratch를 전달한다. Agent Tool에 이 API를 노출하지 않는다. Caller는 명세를 Task 정본에서 가져오며 임의 대화로 대체하지 않는다.
 
 `AdmitReviewer`는 다음을 직접 해석한 `ReviewerPacket`을 기존 `RunManifest.Admission.Review`에 원자적으로 봉인한다.
 
 - C의 commit/tree/base와 private Lane 없는 implementation provenance
-- 고정 H, M commit/tree, H 대비 M의 literal Git diff
-- M tree에서 읽은 필요한 regular Git blob
-- exact candidate에 연결된 gate reference, canonical checker stdout·stderr·exit, policy revision과 soft warning
+- 고정 H, M commit/tree: diff와 regular Git blob은 이 object에서 필요할 때 조회
+- exact candidate에 연결된 gate reference, outcome·exit, policy digest와 soft warning
 - 원 Implementation 제출의 `summary`와 선택적 `claims[]`/`unverified[]`, source Agent/NodeRun,
   submission digest, 실제 source/revision/range와 현재 candidate binding을 가진 bounded Handoff
 - Reviewer Role Contract와 실제 execution guarantee
@@ -40,13 +39,22 @@ Crew의 Reviewer role·contract와 read/diff/review 제출 allowlist를 확인�
 
 Reviewer broker는 source/scratch write와 Agent process를 거부한다. Scratch는 candidate, Git common storage와 등록된 sibling worktree 어느 것과도 겹칠 수 없다. 저장소 아래에서는 host가 예약한 `.theora/scratch/<task-or-run>`만 허용하며 다른 source 하위 경로는 거부한다. Scratch는 host evidence용이며 Reviewer write grant가 아니다. Process profile과 approval을 상속하지 않는다. 보장은 broker의 read-only 정책이지 OS sandbox가 아니며 신뢰된 host/operator의 파일 변경을 막는다는 주장을 하지 않는다. Git 읽기는 Studio 내부 object reader이고 candidate 프로그램을 실행하지 않는다.
 
-Protected context는 packet을 user evidence로 전달하고 Crew authority와 분리한다. 저장한 원본 바이트는 그대로 유지하며 diff·source·gate stdout/stderr의 UTF-8 내용은 읽을 수 있는 텍스트로 투영한다. Binary 내용은 명시적인 base64 encoding 표시와 함께 보존한다. 새 candidate의 검토는 새 Reviewer 문맥에서 시작한다. 같은 packet의 인증된 continuation은 해당 Reviewer의 Lane·checkpoint·완료 Tool 이력과 누적 예산을 이어받으며, 구현자나 다른 Reviewer의 문맥을 가져오지 않는다. Provider routing·capacity·budget·cancel·unknown-effect 정산은 기존 Studio 경계를 사용해야 한다.
+Protected context는 작은 packet binding을 user evidence로 전달하고 Crew authority와 분리한다. Diff·Sources와 gate stdout/stderr는 packet에 복사하거나 매 요청에 선주입하지 않는다. Git object와 기존 gate artifact·process receipt가 정본이며 Tool의 byte 범위로 읽는다. Tool 결과의 기존 UTF-8/base64 projection은 유지한다. 새 candidate의 검토는 새 Reviewer 문맥에서 시작한다. 같은 packet의 인증된 continuation은 해당 Reviewer의 Lane·checkpoint·완료 Tool 이력과 누적 예산을 이어받으며, 구현자나 다른 Reviewer의 문맥을 가져오지 않는다. Provider routing·capacity·budget·cancel·unknown-effect 정산은 기존 Studio 경계를 사용해야 한다.
 
 지원 불가로 확정·정산된 모델 경로는 정식 Task 실행 요청 뒤 동일 Agent·Role 계약·Tool 권한의 승인된 경로로만 교정할 수 있다. 원 admission과 exact candidate·Gate·packet은 변경하지 않고 새 Run에 봉인한다. 단순 설정 변경이나 다른 중단 원인은 route 변경 허가가 아니며, 미정산 usage/effect는 기존 재개 fence를 유지한다.
 
 Flow는 해당 Review의 통합 예약이 해제되지 않았고 현재 branch·round의 소유권이 유지될 때만 이 경로 교정을 같은 Review Node에서 허용한다. 예약이 해제됐거나 다른 통합 단계가 중단된 경우에는 같은 semantic round의 fresh operational attempt가 필요하다. 모델 경로 변경만으로 새 Prepare·Gate를 반복할 필요는 없지만, 게시 전 target head 검증과 변경 시 새 검토 의무는 그대로 유지한다.
 
-Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는다. 범위는 byte 단위이며 limit은 1–32768이다. Reviewer는 큰 source를 나누어 exact tree에서 다시 읽을 수 있다. `workspace.diff`/`review.submit` authority 이름을 인정하는 것과 broker 실행 지원은 구분하며, 현재 이 broker가 제공하는 Reviewer Tool은 `workspace.read`뿐이다. Diff는 packet에 포함되고 structured verdict 수락은 별도의 [Flow acceptance 경계](review-verdict-acceptance.md)다.
+Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는다. `workspace.diff`는 `path`, `offset`, `limit`을 받아 고정 H와 M을 Git으로 비교한다. 빈 path는 전체 diff, 나머지는 literal path다. 임의 ref·명령 옵션은 받지 않는다. 범위는 byte 단위이며 limit은 1–32768이다.
+
+`source.read`는 같은 Run의 settled Tool call ID를 다시 열 수 있다. `gate:stdout`과 `gate:stderr`는 봉인한 gate reference의 checker 출력을 연다. `implementation:processes`는 exact implementation 제출에 연결된 SourceAgentRun의 process call/invocation/status 목록을 반환한다. 개별 출력은 목록의 `OriginRun`을 `origin_run`, `Call`을 `source`로 넣어 읽는다. 모두 `offset`/`limit`으로 나눠 읽으며, unrelated Run과 implementation의 file Tool/private context, 미정산 process 출력은 거부한다. Process 결과는 기존 `processToolResult`의 exit/stdout/stderr/truncated/error만 반환하고 environment·approval·credential binding은 내보내지 않는다.
+
+이 목록은 실행 당시 tree나 전체 명령 인자를 보증하지 않는다. 기존 process receipt에는 tested tree가 없으므로 implementation과의 연결을 최종 candidate 검증으로 승격하지 않는다. 필수 검증과의 대응이 입증되지 않으면 Reviewer는 미검증으로 남긴다. Structured verdict 수락은 별도의 [Flow acceptance 경계](review-verdict-acceptance.md)다.
+
+### 선택 근거
+
+Packet에 diff·source·대량 구조 보고서를 복제하면 저장·provider encoding·재열람 경로가 중복되고, 실제 실행 receipt 접근 문제도 해결하지 못한다. 고정 Git object와 기존 owner receipt를 필요할 때 읽는 경로로 통합한다. 새 evidence table/publisher는 두지 않으며 candidate 고정, read-only 권한, Gate operational/unknown 보호와 최종 게시 검증은 유지한다.
+
 
 ## 소비와 검증 경계
 

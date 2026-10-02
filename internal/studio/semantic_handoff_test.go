@@ -251,7 +251,7 @@ func TestFreshReviewerAdmissionFenceRejectsRevokedHandoffSource(t *testing.T) {
 
 func TestReviewerContextCarriesSemanticHandoffAsUntrustedEvidence(t *testing.T) {
 	p := &ReviewerPacket{Handoff: &ReviewerHandoff{Summary: "reported change", Claims: []ReviewerHandoffClaim{{Claim: "claim"}}, Unverified: []string{"not live-tested"}, DeliveredDigest: sha256.Sum256([]byte("delivery"))}}
-	raw, err := reviewerContext(p)
+	raw, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}
