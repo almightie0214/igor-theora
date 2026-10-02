@@ -47,7 +47,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
         if(poll.httpRoute===route)return {ok:false,status:poll.httpStatus,json:async()=>({})};
         let value={};
         if(route==='/api/flow/tasks/query')value={Project:'project',Goals:[{Bundle:capturedBundle,State:'active',Tasks:{A:poll.taskState||(poll.active?'running':'registered'),B:'registered'}}]};
-        if(route==='/api/execution/control/query')value={Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:0,Paused:false},Targets:[poll.target('project'),poll.target('task','A'),poll.target('task','B')].map(Target=>({Target,Action:poll.active?'stop':poll.preparing?'none':'start',Reason:poll.active?'running':poll.preparing?'preparing':'scope_required',Shape:{Selected:poll.active||poll.preparing,Active:poll.active,Completed:false,Lifecycle:poll.active?'running':'registered',Reason:poll.preparing?'execution_preparing':'scope_required'},Local:{State:poll.confirming?'termination_unknown':poll.active?'running':'idle'}}))};
+        if(route==='/api/execution/control/query')value={Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:0,Paused:false},Targets:[poll.target('project'),poll.target('task','A'),poll.target('task','B')].map(Target=>({Target,Graphs:[{Goal:'goal',Graph:capturedBundle.Graph}],Action:poll.active?'stop':poll.preparing?'none':'start',Reason:poll.active?'running':poll.preparing?'preparing':'scope_required',Shape:{Selected:poll.active||poll.preparing,Active:poll.active,Completed:false,Lifecycle:poll.active?'running':'registered',Reason:poll.preparing?'execution_preparing':'scope_required'},Local:{State:poll.confirming?'termination_unknown':poll.active?'running':'idle'}}))};
         if(route==='/api/development/query')value={Active:poll.active?1:0,Reason:'waiting',LastError:'',LastRun:'',AdmissionError:''};
         if(route==='/api/studio/accounts/query')value={Project:'project',Accounts:capturedAccounts};
         if(route==='/api/settings/query')value={Project:'project'};
@@ -56,6 +56,9 @@ export async function testPollingBrowser(evaluate, command, scratch) {
         if(route==='/api/execution/query')value={Cursor:{Project:'project',Goal:body.Goal},Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:capturedBundle},Units:{}},Runs:poll.historyRuns||[]}},Studio:{Status:'ok',Data:{Runs:[]}}};
         if(route===poll.partialRoute)value.Flow={Status:'query_failed',Retryable:poll.partialRetryable,Stale:true};
         if(route==='/api/run/logs/query')value={Scope:'scope',CoveredThrough:'0',ReadyThrough:'0',Pages:[],Replay:{Batches:[]}};
+        if(route==='/api/task/requirements/query')value={Project:body.Project,Goal:body.Goal,Task:body.Task,Original:'',Effective:'',RequirementsRevision:1,Graph:capturedBundle.Graph,Amendments:[]};
+        if(route==='/api/task/messages/query')value={Project:body.Project,Goal:body.Goal,Task:body.Task,Entries:poll.inputReceipt?[poll.inputReceipt]:[],Candidates:[],Next:1,More:false};
+        if(route==='/api/task/messages/submit'){poll.inputReceipt={...body,Sequence:1,State:'waiting'};value=poll.inputReceipt;}
         if(route==='/api/run/logs/stream'){
           poll.streams++;
           const stream=new ReadableStream({start(controller){poll.logs=controller;options.signal.addEventListener('abort',()=>{poll.aborted++;controller.close();},{once:true});}});
@@ -86,6 +89,26 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate(`document.querySelector('[data-summary-status]').textContent`),'사용할 수 있는 연결 계정이 없습니다.');
   await act(`poll.shell.navigate('work');await poll.tick(0)`);
   assert.equal(await count(tasks),1);
+  await act(`document.querySelector('[data-task=A] [data-task-detail]').click();document.querySelector('#run-tab-1').click();await poll.tick(0);
+    const b=document.querySelector('.task-input-composer textarea');b.value='자동 접수 상태';b.dispatchEvent(new Event('input'));document.querySelector('.task-input-composer form').requestSubmit();await poll.tick(0);
+    poll.calls=[];poll.inputReceipt.State='invocation_received';poll.inputReceipt.Invocation='invocation';poll.emit('changed',['studio']);await poll.tick(0)`);
+  assert.match(await evaluate(`document.querySelector('.task-input-composer [role=status]').textContent`),/호출 입력에 포함/,'Studio metadata updates receipt without manual refresh');
+  assert.equal(await count('/api/task/messages/query'),1,'one metadata refresh owns one messages read');
+  assert.equal(await count('/api/task/messages/submit'),0,'receipt refresh never resends input');
+  await act(`poll.failOnce='/api/task/messages/query';poll.emit('changed',['studio']);await poll.tick(0)`);
+  assert.match(await evaluate(`document.querySelector('[data-input-query-error]').textContent`),/재접속 확인 필요/);
+  await act('await poll.tick(1000)');
+  assert.match(await evaluate(`document.querySelector('.task-input-composer [role=status]').textContent`),/호출 입력에 포함/,'existing snapshot recovery restores input status');
+  await act(`poll.calls=[];poll.maximum={};poll.holds.set('/api/task/messages/query',new Promise(resolve=>poll.release=resolve));
+    poll.emit('changed',['studio']);await poll.tick(0);for(let i=0;i<5;i++)poll.emit('changed',['studio']);await poll.tick(0);
+    poll.holds.delete('/api/task/messages/query');poll.release();await poll.tick(0)`);
+  assert.equal(await count('/api/task/messages/query'),2,'one queued follow-up consumes receipt invalidations');
+  assert.equal(await evaluate(`poll.maximum['/api/task/messages/query']`),1,'input receipt queries never overlap');
+  await act(`poll.calls=[];poll.visibility(true);await poll.tick(60000)`);
+  assert.equal(await count('/api/task/messages/query'),0,'hidden detail suspends input reads');
+  await act(`poll.visibility(false);await poll.tick(0);document.querySelector('[data-close-detail]').click();poll.inputReceipt=null;poll.calls=[];poll.emit('changed',['studio']);await poll.tick(0)`);
+  assert.equal(await count('/api/task/messages/query'),0,'closed detail has no input reads');
+  console.log('PASS: Task input subscription receipt updates, transient query recovery, single-flight reads and hidden/closed lifecycle');
   const measure = async (name, setup='') => {
     const counts = await act(`${setup};await poll.flush();await poll.tick(0);poll.calls=[];await poll.tick(60000);return poll.count();`);
     return [name, counts];
@@ -236,9 +259,9 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   await act(`poll.shell.navigate('work');await poll.tick(0);poll.calls=[]`);
   // Lost Start receipt remains pending; notifications never automatically replay it.
   await act(`poll.loseStart=true;poll.calls=[];document.querySelector('[data-scope-control=project] [data-scope-start]').click();await poll.tick(0)`);
-  assert.equal(await count(control),1,'local command completion immediately observes the owner');
+  assert.equal(await count(control),2,'Start checks latest owner before sending and observes local command completion');
   await act('poll.emit();await poll.tick(0);await poll.tick(60000)');
-  assert.equal(await count(control),2,'pending receipt remains pending across notifications');
+  assert.equal(await count(control),3,'pending receipt remains pending across notifications');
   assert.equal(await count('/api/execution/control/start'),1,'pending reads never replay commands');
   await act(`poll.loseStart=false;document.querySelector('[data-scope-control=project] [data-scope-retry]').click();await poll.tick(0)`);
   const starts=await evaluate(`poll.calls.filter(c=>c.route==='/api/execution/control/start').map(c=>c.body)`);

@@ -75,7 +75,7 @@ func publicTerminalChecks(want, got codexItem, actual map[string]json.RawMessage
 	}
 	checks := []terminalCheck{{"status", status}}
 	if want.Type == "message" {
-		checks = append(checks, terminalCheck{"role", codexAssistantRole(got)})
+		checks = append(checks, terminalCheck{"role", codexAssistantRole(got)}, terminalCheck{"phase", terminalUnreported(actual["phase"]) || want.Phase == got.Phase})
 	}
 	if want.Type == "function_call" {
 		checks = append(checks, terminalCheck{"call_id", want.CallID == got.CallID}, terminalCheck{"name", want.Name == got.Name}, terminalCheck{"arguments", want.Arguments == got.Arguments})

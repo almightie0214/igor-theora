@@ -37,6 +37,7 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/shell.js": "text/javascript; charset=utf-8", "/shell.css": "text/css; charset=utf-8",
 		"/scope.js": "text/javascript; charset=utf-8", "/scope-model.js": "text/javascript; charset=utf-8",
 		"/run-detail.js": "text/javascript; charset=utf-8", "/run-detail-model.js": "text/javascript; charset=utf-8",
+		"/task-input.js": "text/javascript; charset=utf-8", "/task-input-model.js": "text/javascript; charset=utf-8", "/task-requirements.js": "text/javascript; charset=utf-8",
 		"/run-evidence.js": "text/javascript; charset=utf-8", "/run-progress.js": "text/javascript; charset=utf-8",
 		"/run-overview.js":   "text/javascript; charset=utf-8",
 		"/run-log-stream.js": "text/javascript; charset=utf-8",

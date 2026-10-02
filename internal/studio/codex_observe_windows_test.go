@@ -4,72 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 )
-
-// Small-window refusal fixtures require the selected maximum to stay at 128k.
-const productionCatalogFixture = `{"models":[{"slug":"observed-alias","display_name":"Observed Model","supported_reasoning_levels":[{"effort":"high"},{"effort":"low"}],"service_tiers":[{"id":"priority","name":"Fast","description":"Increased usage"}],"context_window":128000,"effective_context_window_percent":90,"max_context_window":128000,"auto_compact_token_limit":100000}]}`
-const productionQuotaFixture = `{"rate_limit":{"primary_window":{"used_percent":12.5,"limit_window_seconds":18000,"reset_at":2000000000}}}`
-
-func observationClient(t *testing.T, hook func(*http.Request), workspaces ...string) *http.Client {
-	workspace := "workspace"
-	if len(workspaces) > 0 {
-		workspace = workspaces[0]
-	}
-	t.Helper()
-	return &http.Client{Transport: codexKeysRoundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer fixture-access" || r.Header.Get("ChatGPT-Account-ID") != workspace {
-			t.Error("actual verified grant headers")
-		}
-		body := productionCatalogFixture
-		if r.URL.String() == codexQuotaSource {
-			body = productionQuotaFixture
-		} else if r.URL.String() != codexModelsSource {
-			return nil, errors.New("foreign destination")
-		}
-		if hook != nil {
-			hook(r)
-		}
-		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
-	})}
-}
-
-func observedAccount(t *testing.T, s *Store, name string, workspaces ...string) (AccountSnapshot, CodexObservations) {
-	workspace := "workspace"
-	if len(workspaces) > 0 {
-		workspace = workspaces[0]
-	}
-	t.Helper()
-	ctx := context.Background()
-	op, err := s.CreateOAuthAccount(ctx, OperatorAccountCommand{Command: "create-" + name, Name: name})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, _ := s.Account(ctx, op.ID)
-	grant := fixtureGrant(name)
-	grant.workspace = workspace
-	payload, _ := json.Marshal(codexGrantPayload{Access: "fixture-access", Refresh: "fixture-refresh", RefreshedAt: time.Now().Unix()})
-	grant.payload = NewCredentialInput(payload)
-	a, err = s.activateVerifiedGrant(ctx, activationFor(a, "activate-"+name), grant)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "configure-" + name, ID: a.ID, ExpectedRevision: a.Revision}, a.Spec.Priority)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, _ = s.Account(ctx, a.ID)
-	out, err := s.observeCodex(ctx, a, observationClient(t, nil, workspace))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a, out
-}
 
 func TestCodexObservationActualBindingAndIsolation(t *testing.T) {
 	ctx := context.Background()

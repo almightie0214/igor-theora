@@ -48,7 +48,7 @@ func (s *Store) OpenRunLogSnapshot(ctx context.Context, project, goal, task stri
 	}
 	out = &RunLogSnapshot{store: s, project: project, goal: goal, task: task}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, project).Scan(&out.high); err != nil {
+		if err := tx.QueryRowContext(ctx, projectRunLogHighSQL, project).Scan(&out.high); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM studio_runs WHERE project=?`, project).Scan(&out.candidateHigh); err != nil {
@@ -105,7 +105,7 @@ func (s *Store) ResumeRunLogSnapshot(ctx context.Context, project, goal, task st
 	cut := &RunLogSnapshot{store: s, project: project, goal: goal, task: task, high: high, candidateHigh: candidateHigh}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		var currentHigh, currentCandidateHigh int64
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, project).Scan(&currentHigh); err != nil {
+		if err := tx.QueryRowContext(ctx, projectRunLogHighSQL, project).Scan(&currentHigh); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM studio_runs WHERE project=?`, project).Scan(&currentCandidateHigh); err != nil {
@@ -189,7 +189,7 @@ func (s *Store) ReplayRunLogs(ctx context.Context, sources []RunLogReplaySource,
 
 func replayRunLogsTx(ctx context.Context, tx *sql.Tx, project string, sources []RunLogReplaySource, wanted map[AgentRunID]int64, through int64, budget int) (out RunLogReplayPage, err error) {
 	var high int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, project).Scan(&high); err != nil {
+	if err := tx.QueryRowContext(ctx, projectRunLogHighSQL, project).Scan(&high); err != nil {
 		return out, err
 	}
 	if through > high {

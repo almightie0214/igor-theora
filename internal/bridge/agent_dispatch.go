@@ -80,7 +80,7 @@ func newAgentRuntime(root Root) *agentRuntime {
 	guard := func(ctx context.Context, claim studio.CallExecutionClaim, apply func() error) error {
 		return root.flow.WithExecutionClaim(ctx, flow.ExecutionClaim{Project: flow.ProjectKey(claim.Project), RunID: claim.RunID, Epoch: claim.Epoch, ClaimToken: claim.ClaimToken}, apply)
 	}
-	runtime := &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, studio.ExecutionAuthority{Guard: guard}), codex: studio.NewCodexExecutor(root.studio), cancels: make(map[uint64]context.CancelFunc), dispatches: make(map[flow.ExecutionDispatch]context.CancelFunc), maestroQueries: make(map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error))}
+	runtime := &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, studio.ExecutionAuthority{Guard: guard, TaskInput: taskInputGuard(root)}), codex: studio.NewCodexExecutor(root.studio), cancels: make(map[uint64]context.CancelFunc), dispatches: make(map[flow.ExecutionDispatch]context.CancelFunc), maestroQueries: make(map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error))}
 	runtime.stopObserver = root.flow.ObserveExecutionStops(runtime.cancelStopped)
 	return runtime
 }
@@ -266,14 +266,14 @@ func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, 
 	var err error
 	b, err = a.prepareWorkCrew(ctx, q, b)
 	if err != nil {
-		return studio.RunManifest{}, fmt.Errorf("selected Session Crew: %w",err)
+		return studio.RunManifest{}, fmt.Errorf("selected Session Crew: %w", err)
 	}
 	if err := a.bindTokenBudget(ctx, q, &b, request); err != nil {
-		return studio.RunManifest{}, fmt.Errorf("selected Session budget: %w",err)
+		return studio.RunManifest{}, fmt.Errorf("selected Session budget: %w", err)
 	}
 	snapshot, err := a.assignedCrew(ctx, q, b.Crew)
 	if err != nil {
-		return studio.RunManifest{}, fmt.Errorf("selected Session assignment: %w",err)
+		return studio.RunManifest{}, fmt.Errorf("selected Session assignment: %w", err)
 	}
 	material := snapshot.Material()
 	raw, err := json.Marshal(material)

@@ -71,6 +71,8 @@ Gate의 operational failure는 검사 실패와 effect 불확실성을 구분한
 
 완료된 Gate receipt의 회수와 같은 Run의 결과 수락 재전송은 자동으로 진행한다. 실패한 검사를 새로 실행하는 경우에는 위 Task 실행 요청이 필요하다. 동일 설정의 결정적 실패를 wake마다 반복하지 않는다. Studio의 원 scratch intent/receipt·candidate·process/descendant 종료를 확인하고 Flow의 `ContinueOwnerGate`가 현재 source/result·Graph·scope/control·미정산 effect를 재검사한다. 원 구현을 입력으로 새 Prepare/Gate/독립 Review/Publish를 정상 scheduler에 등록하되 **semantic round와 repair budget을 증가시키지 않는다**. 새 Prepare가 현재 target head를 다시 관측하므로 이전 candidate/Gate/verdict를 새 성공으로 재사용하지 않는다. 취소된 원 Run과 result는 그대로 보존하고 새 논리적 시도만 생성한다. 미착수 승인 중단에는 실제 operation/receipt를 만들어내지 않는다.
 
+Task 요구사항 amendment는 승인·적용과 다음 Start를 분리한다. 적용은 과거 실행 결과를 보존하고 새 Work를 만들며, 새 input은 Flow의 원본 Work 연결과 현재 executor·integration target 권한을 확인한다. 이전 후보가 잡고 있던 integration 예약은 원 Prepare 실행과 publish 효과 정산을 확인한 경우에만 같은 적용 transaction에서 해제한다. 미확정 intent나 quarantine은 적용을 막으며 실패·재전송은 예약 해제나 실행을 중복하지 않는다. Start는 요청을 받은 프로젝트의 development session에 연결한다.
+
 ## 검증 범위
 
 `TestSessionProductionRefill`은 production `StartDevelopmentSession` entry point, 정상 Flow/Crew/Studio API, local HTTP model fixture와 임시 Git을 사용한다. `THEORA_SESSION_BROWSER=1`, `BROWSER_PATH`, `TASK_TMP`를 지정하면 같은 흐름의 등록·scope·Gate 승인을 native browser의 독립 컴포넌트 fixture로 수행한다. 개발 세션 fixture는 운영 설정 화면에 포함하지 않는다. Bearer는 browser driver stdin pipe로 전달하고 screenshot/evidence에는 기록하지 않는다. `TestDevelopmentSessionPrivateChannel`은 CLI adapter의 실제 pipe 전달, 중복 runtime 거부와 drain을 검사한다.

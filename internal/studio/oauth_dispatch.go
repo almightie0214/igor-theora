@@ -116,7 +116,11 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 		} else if retry {
 			return out, errRecoveredSettledFailure
 		}
-		return out, errors.New("Codex dispatch effect unknown; reservation retained")
+		reason, err := e.store.tokenUsageWaitReason(persist, c.Run)
+		if err != nil {
+			return out, err
+		}
+		return out, tokenWait(reason, nil)
 	}
 	return out, nil
 }

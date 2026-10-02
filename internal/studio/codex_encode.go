@@ -82,7 +82,11 @@ func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMappi
 		if c.Role == "assistant" {
 			kind = "output_text"
 		}
-		return map[string]any{"type": "message", "role": c.Role, "content": []any{map[string]any{"type": kind, "text": c.Text}}}, nil
+		message := map[string]any{"type": "message", "role": c.Role, "content": []any{map[string]any{"type": kind, "text": c.Text}}}
+		if c.Phase != "" {
+			message["phase"] = c.Phase
+		}
+		return message, nil
 	}
 	call := ""
 	if c.Call != nil {

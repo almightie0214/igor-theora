@@ -102,12 +102,22 @@ func readExecutionTargets(ctx context.Context, tx *sql.Tx, project ProjectKey, t
 	if err != nil {
 		return out, err
 	}
+	inventory, err := loadScopeGoalInventory(ctx, tx, project)
+	if err != nil {
+		return out, err
+	}
 	for _, target := range targets {
 		target, err = target.canonical()
 		if err != nil || target.Project != project {
 			return ExecutionTargetsQuery{}, invalid(InvalidScope, "execution_target", "target must belong to the queried Project")
 		}
 		item := ExecutionTargetQuery{Target: target, Hold: holds[target], Blockers: effectiveExecutionHolds(target, holds), ScopeRevision: out.Scope.Revision}
+		for _, graph := range inventory {
+			if target.Kind == TargetProject || graph.Goal == target.Goal {
+				item.Graphs = append(item.Graphs, graph)
+			}
+		}
+		item.Graphs = sortValues(item.Graphs)
 		item.Action, item.Reason, item.Through = executionTargetAction(target, out.Scope.Active, out.Scope.Members, out.Lifecycles, out.Runs)
 		out.Targets = append(out.Targets, item)
 	}

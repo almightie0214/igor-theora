@@ -105,6 +105,7 @@ func loadRecoveryBudgetAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBi
 // remaining admission fields are opaque, even if the current execution contract
 // cannot read them. Only the strict manifest reader can authorize continuation.
 type recoveryAccountSource struct {
+	WorkUnit       string
 	ID             AgentRunID
 	Digest         [32]byte
 	BudgetIdentity string
@@ -189,7 +190,7 @@ func decodeRecoveryAccountSource(raw []byte, binding ExecutionRun, b WorkRecover
 	if !validKey(identity) {
 		return recoveryAccountSource{}, ErrConflict
 	}
-	return recoveryAccountSource{ID: binding.ID, Digest: binding.ManifestDigest, BudgetIdentity: identity, Budget: facts.Budget}, nil
+	return recoveryAccountSource{WorkUnit: q.WorkUnit, ID: binding.ID, Digest: binding.ManifestDigest, BudgetIdentity: identity, Budget: facts.Budget}, nil
 }
 
 func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal WorkRecoveryAdmission) error {

@@ -64,6 +64,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
       throw error;
     }
   }
+  observe.scopeController = target => queryControl(target).controller;
   observe.metadataReady = () => queryEvidence.metadataReady?.() ?? true;
   observe.openRunLogStream = (payload, options) => queryEvidence.openRunLogStream(payload, options);
   function paintStatuses() {

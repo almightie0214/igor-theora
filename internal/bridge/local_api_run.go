@@ -14,6 +14,8 @@ import (
 type localRunQuery struct {
 	Project  flow.ProjectKey
 	Goal     flow.GoalID
+	Task     flow.TaskID
+	Call     string
 	Run      string
 	Agent    studio.AgentRunID
 	Dispatch string
@@ -30,7 +32,7 @@ func validRunLogCursorSyntax(cursor string) bool {
 	if _, err := parseRunLogPosition(position); err != nil {
 		return false
 	}
-	_, err := base64.RawURLEncoding.DecodeString(signature)
+	_, err := base64.RawURLEncoding.Strict().DecodeString(signature)
 	return err == nil
 }
 
@@ -46,7 +48,7 @@ func (h *LocalAPI) openRunLogCursor(q localRunLogStreamQuery) (int64, bool) {
 		return 0, false
 	}
 	parsed, err := parseRunLogPosition(position)
-	got, decodeErr := base64.RawURLEncoding.DecodeString(signature)
+	got, decodeErr := base64.RawURLEncoding.Strict().DecodeString(signature)
 	want := h.runLogCursorMAC(q, position)
 	return parsed, err == nil && decodeErr == nil && hmac.Equal(got, want)
 }
@@ -76,6 +78,16 @@ func (h *LocalAPI) runRoutes(rt *bridgeRuntime) {
 		}
 		return rt.agents.store.QueryRunDetail(ctx, lane, q.Agent, q.After, q.Limit)
 	})}
+	h.routes["/api/run/tool/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localRunQuery) (any, error) {
+		if q.Task == "" || q.Call == "" || q.Dispatch == "" {
+			return nil, errLocalJSON
+		}
+		lane, err := runQueryLane(ctx, rt, q)
+		if err != nil {
+			return nil, err
+		}
+		return rt.agents.store.QueryRunToolPublic(ctx, lane, q.Agent, q.Dispatch, q.Call)
+	})}
 	h.routes["/api/run/log/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localRunQuery) (any, error) {
 		lane, err := runQueryLane(ctx, rt, q)
 		if err != nil {
@@ -101,6 +113,9 @@ func runQueryLane(ctx context.Context, rt *bridgeRuntime, q localRunQuery) (stud
 	f, err := rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.Run)
 	if err != nil {
 		return studio.LaneRef{}, err
+	}
+	if q.Task != "" && q.Task != f.Run.Task {
+		return studio.LaneRef{}, flow.ErrNotFound
 	}
 	s, err := rt.agents.store.QueryExecution(ctx, string(q.Project), 0, 1)
 	if err != nil {

@@ -35,11 +35,11 @@ func measureProviderFramePublication(t *testing.T, s *Store, subscription *RunLo
 	parser := startPublicParser(t, request, s.runLogPublicSink(t.Context(), lane, run, fmt.Sprintf("latency-dispatch-%d", sample)))
 	maxRaw, maxStaging := 0, 0
 	feedBurstFrame(t, parser, fmt.Sprintf(`{"type":"response.created","response":{"id":%q,"status":"in_progress"}}`, response), &maxRaw, &maxStaging)
-	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":0,"item":{"id":"m","type":"message"}}`, &maxRaw, &maxStaging)
+	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":0,"item":{"id":"m","type":"message","phase":"commentary"}}`, &maxRaw, &maxStaging)
 	feedBurstFrame(t, parser, `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"m","delta":"visible"}`, &maxRaw, &maxStaging)
-	feedBurstFrame(t, parser, `{"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","status":"completed","content":[{"type":"output_text","text":"visible"}]}}`, &maxRaw, &maxStaging)
-	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":1,"item":{"id":"f","type":"function_call","call_id":"c","name":"workspace_read","arguments":""}}`, &maxRaw, &maxStaging)
 	started := time.Now()
+	feedBurstFrame(t, parser, `{"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","phase":"commentary","status":"completed","content":[{"type":"output_text","text":"visible"}]}}`, &maxRaw, &maxStaging)
+	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":1,"item":{"id":"f","type":"function_call","call_id":"c","name":"workspace_read","arguments":""}}`, &maxRaw, &maxStaging)
 	feedBurstFrame(t, parser, `{"type":"response.output_item.done","output_index":1,"item":{"id":"f","type":"function_call","status":"completed","call_id":"c","name":"workspace_read","arguments":"{\"path\":\"x\"}"}}`, &maxRaw, &maxStaging)
 	for received := 0; received < 2; received++ {
 		select {

@@ -56,6 +56,12 @@ func localErrorCode(err error) (int, string) {
 }
 
 func localPersistenceError(err error) (int, string) {
+	if errors.Is(err, flow.ErrRequirementsStale) {
+		return 409, "requirements_changed"
+	}
+	if errors.Is(err, flow.ErrRequirementsPending) {
+		return 409, "requirements_waiting_for_safe_boundary"
+	}
 	var validation *flow.ValidationError
 	if errors.As(err, &validation) {
 		return 409, string(validation.Code)

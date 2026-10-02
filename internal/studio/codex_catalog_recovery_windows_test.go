@@ -56,20 +56,27 @@ func withdrawCatalogAfterSelection(t *testing.T, s *Store, port *ExecutionAuthor
 	if err := s.readObservation(ctx, "catalog", choice.Accounts[0].CatalogRevision, &original); err != nil {
 		t.Fatal(err)
 	}
-	availability := port.Availability
+	guard := port.Guard
 	injected := false
-	port.Availability = func(ctx context.Context, route SelectionRoute) (SelectionCapacity, error) {
-		if !injected {
+	port.Guard = func(ctx context.Context, claim CallExecutionClaim, apply func() error) error {
+		var selections int
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_selections`).Scan(&selections); err != nil {
+			return err
+		}
+		if !injected && selections > 0 {
 			injected = true
 			retired := original
 			retired.Revision, retired.ObservedAt = "catalog-withdrawn", time.Now()
 			retired.Models = append([]CatalogModel(nil), original.Models...)
 			retired.Models[0].ID = "different-model"
 			if err := s.recordCatalog(ctx, retired); err != nil {
-				return SelectionCapacity{}, err
+				return err
 			}
 		}
-		return availability(ctx, route)
+		if guard != nil {
+			return guard(ctx, claim, apply)
+		}
+		return apply()
 	}
 	return original
 }

@@ -51,7 +51,9 @@ func (r *ExecutionRunner) currentExecution() (scope ExecutionScopeReceipt, curre
 }
 
 func (r *ExecutionRunner) finishExecution(scope ExecutionScopeReceipt, reason string) error {
-	ctx := context.WithoutCancel(r.ctx)
+	// Scheduler shutdown is not an operator Stop or an owner failure.
+	// Keep cancellation attached so it cannot commit a scope deactivation.
+	ctx := r.ctx
 	return r.root.store.write(ctx, func(tx *sql.Tx) error {
 		if reason == "quiescent" {
 			pending, err := pendingInvestigationDisposition(ctx, tx, scope)

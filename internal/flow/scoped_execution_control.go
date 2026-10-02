@@ -163,6 +163,7 @@ type ExecutionStopReceipt struct {
 }
 
 type ExecutionTargetQuery struct {
+	Graphs        []ScopeGraphRevision
 	Target        ExecutionTarget
 	Hold          ExecutionStopReceipt
 	Blockers      []ExecutionTarget

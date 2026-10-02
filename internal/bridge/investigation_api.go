@@ -43,7 +43,7 @@ func (s *LocalAPIServer) queryInvestigationNotifications(ctx context.Context, pr
 	observeRuns := make(map[string]bool)
 	for _, item := range items {
 		runs = append(runs, item.Source.Run)
-		observeRuns[item.Source.Run] = item.Current && item.Analysis == nil || item.Decision != nil && item.Decision.Action == "observe"
+		observeRuns[item.Source.Run] = item.Current && (item.Analysis == nil || item.AnalysisLimitReached) || item.Decision != nil && item.Decision.Action == "observe"
 	}
 	studioRuns := make(map[string]studio.ExecutionRun)
 	if ownerRuns, queryErr := s.runtime.agents.store.QueryExecutionRunOwners(ctx, string(project), runs); queryErr == nil {
@@ -188,15 +188,7 @@ func (s *LocalAPIServer) applyInvestigation(ctx context.Context, c flow.Investig
 		if item.Source.Run != c.Source {
 			continue
 		}
-		currentCrew, crewErr := s.runtime.root.crew.QueryCurrent(ctx, crew.ProjectKey(item.Source.Project))
-		current := composeInvestigationOwnerEvidence(item, s.investigationStudioRun(ctx, item), currentCrew, crewErr)
-		if c.OwnerObservation == ([32]byte{}) || c.ApplyObservation == ([32]byte{}) || current.ApplyObservation != c.ApplyObservation {
-			return owner.RejectInvestigation(ctx, c, "Owner evidence changed before recovery apply")
-		}
-		if c.Artifact == "" {
-			return s.applyDuplicateInvestigation(ctx, c, current)
-		}
-		return s.applyInvestigationItem(ctx, c, current)
+		return s.applyInvestigationOwnerCommand(ctx, c, item)
 	}
 	return prior, flow.ErrNotFound
 }
@@ -215,7 +207,7 @@ func (s *LocalAPIServer) applyDuplicateInvestigation(ctx context.Context, c flow
 			if receipt, found, lookupErr := s.runtime.root.flow.LookupTaskCompletionRecovery(ctx, command); lookupErr != nil {
 				return flow.InvestigationDecision{}, lookupErr
 			} else if found {
-				return s.recordDuplicateRecovery(ctx, c, receipt)
+				return s.recordCompletionRecovery(ctx, c, receipt)
 			}
 		}
 		return s.runtime.root.flow.RecordInvestigationRecovery(ctx, c, "observe", "equivalent incident requires current completion recovery evidence", flow.TaskCompletionRecoveryReceipt{})
@@ -223,7 +215,7 @@ func (s *LocalAPIServer) applyDuplicateInvestigation(ctx context.Context, c flow
 	if receipt, found, lookupErr := s.runtime.root.flow.LookupTaskCompletionRecovery(ctx, command); lookupErr != nil {
 		return flow.InvestigationDecision{}, lookupErr
 	} else if found {
-		return s.recordDuplicateRecovery(ctx, c, receipt)
+		return s.recordCompletionRecovery(ctx, c, receipt)
 	}
 	evidence, owner, err := s.projectDevelopment(c.Project).taskCompletionOwnerEvidence(ctx, command)
 	if err != nil {
@@ -234,13 +226,13 @@ func (s *LocalAPIServer) applyDuplicateInvestigation(ctx context.Context, c flow
 	if err != nil {
 		return s.runtime.root.flow.RecordInvestigationRecovery(ctx, c, "observe", "flow_recovery_revalidation_required", flow.TaskCompletionRecoveryReceipt{})
 	}
-	return s.recordDuplicateRecovery(ctx, c, receipt)
+	return s.recordCompletionRecovery(ctx, c, receipt)
 }
 
-func (s *LocalAPIServer) recordDuplicateRecovery(ctx context.Context, c flow.InvestigationCommand, receipt flow.TaskCompletionRecoveryReceipt) (flow.InvestigationDecision, error) {
-	action, reason := "fresh_work", "equivalent incident selected owner-validated fresh Task execution"
+func (s *LocalAPIServer) recordCompletionRecovery(ctx context.Context, c flow.InvestigationCommand, receipt flow.TaskCompletionRecoveryReceipt) (flow.InvestigationDecision, error) {
+	action, reason := "fresh_work", "owner-validated fresh Task execution"
 	if receipt.Continued {
-		action, reason = "continue_work", "equivalent incident selected owner-validated continuation"
+		action, reason = "continue_work", "owner-validated continuation"
 	}
 	return s.runtime.root.flow.RecordInvestigationRecovery(ctx, c, action, reason, receipt)
 }

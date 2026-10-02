@@ -76,7 +76,7 @@ export async function testGraphBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 1);
 
   await evaluate('document.querySelector("#task-search").value = ""; document.querySelector("#task-search").dispatchEvent(new Event("input")); document.querySelector("[data-task=b] [data-task-detail]").click()');
-  assert.equal(await evaluate('document.querySelector("[data-specification]").textContent'), '등록된 설계서가 없습니다.');
+  assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /등록 원문.*등록된 요구사항이 없습니다/s);
   await evaluate('document.querySelector("[data-task=c] [data-task-detail]").click()');
   assert.match(await evaluate('document.querySelector(".task-detail-title").textContent'), /Task c/);
   assert.equal(await evaluate('graphCalls.includes("/api/flow/runtime/query")'), false, 'detail reads the stored design without a separate runtime query');

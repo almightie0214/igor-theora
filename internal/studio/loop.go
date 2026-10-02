@@ -25,18 +25,21 @@ type LoopCommand struct {
 }
 
 type AgentExecutor struct {
-	store *Store
-	guard func(context.Context, CallExecutionClaim, func() error) error
+	store     *Store
+	guard     func(context.Context, CallExecutionClaim, func() error) error
+	taskInput func(context.Context, CallExecutionClaim, func(TaskInputBoundary) error) error
 }
 
 type ExecutionAuthority struct {
-	Guard func(context.Context, CallExecutionClaim, func() error) error
+	Guard     func(context.Context, CallExecutionClaim, func() error) error
+	TaskInput func(context.Context, CallExecutionClaim, func(TaskInputBoundary) error) error
 }
 
 func NewAgentExecutor(s *Store, authority ...ExecutionAuthority) *AgentExecutor {
 	e := &AgentExecutor{store: s}
 	if len(authority) == 1 {
 		e.guard = authority[0].Guard
+		e.taskInput = authority[0].TaskInput
 	}
 	return e
 }

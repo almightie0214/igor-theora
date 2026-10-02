@@ -79,40 +79,22 @@ func legacyCanonicalEvents(request InvocationRequest, events []InvocationEvent, 
 			}
 		}
 	}
-	callSeen := len(publicCalls) != 0
-	textBytes := map[string]int{}
 	for _, event := range events {
-		legacyCanonicalEvent(event, callSeen, publicCalls, textBytes, add)
-	}
-}
-
-func legacyCanonicalEvent(event InvocationEvent, callSeen bool, publicCalls map[string]publicToolMeaning, textBytes map[string]int, add func(RunLogPublicObservation)) {
-	if event.Kind == "delta" {
-		if event.Delta != "" && callSeen {
-			textBytes[event.Item] += len(event.Delta)
-			add(publicTextObservation(event, event.Delta))
-		}
-		return
-	}
-	if event.Kind == "terminal" {
-		if event.Terminal != nil {
+		if event.Kind == "terminal" && event.Terminal != nil {
 			add(publicTerminalObservation(event))
 		}
-		return
-	}
-	if event.Kind != "content" || event.Content == nil {
-		return
-	}
-	if event.Content.Kind == "text" && callSeen {
-		if seen := textBytes[event.Content.ID]; seen < len(event.Content.Text) {
-			add(publicTextObservation(event, event.Content.Text[seen:]))
+		if event.Kind != "content" || event.Content == nil {
+			continue
 		}
-		add(publicItemObservation(event))
-		return
-	}
-	if event.Content.Call != nil {
-		if meaning, ok := publicCalls[event.Content.Call.ID]; ok {
-			add(publicCallObservation(event, meaning))
+		if event.Content.Kind == "text" && event.Content.Phase == "commentary" {
+			event.Item = event.Content.ID
+			add(publicTextObservation(event, publicDisplayText(event.Content.Text)))
+			add(publicItemObservation(event))
+		}
+		if event.Content.Call != nil {
+			if meaning, ok := publicCalls[event.Content.Call.ID]; ok {
+				add(publicCallObservation(event, meaning))
+			}
 		}
 	}
 }

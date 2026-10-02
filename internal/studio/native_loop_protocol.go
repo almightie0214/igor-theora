@@ -57,6 +57,9 @@ func planNativeTurn(request InvocationRequest, events []InvocationEvent) ([]Tool
 	var text bytes.Buffer
 	for _, item := range result.Content {
 		if item.Call == nil {
+			if item.Phase == "commentary" {
+				continue
+			}
 			text.WriteString(item.Text)
 			continue
 		}

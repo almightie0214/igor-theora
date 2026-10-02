@@ -29,9 +29,11 @@ export class RunOverview {
   get activities() { return this.reduceActivities(); }
   dispose() { this.generation++; this.abort?.abort(); clearTimeout(this.retry); if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.frame); this.frame = 0; this.connection = 'closed'; }
   announce(message, key = `${this.generation}:${message}`) {
-    if (!message || key !== null && this.announced.has(key)) return;
+    if (!message) return;
+    this.notice = message;
+    if (key !== null && this.announced.has(key)) return;
     if (key !== null) this.announced.add(key);
-    this.notice = message; this.announcement++;
+    this.announcement++;
   }
   changed(frame = false) {
     if (!frame || typeof requestAnimationFrame !== 'function') { this.owner.changed(); return; }
@@ -59,6 +61,8 @@ export class RunOverview {
         if (generation !== this.generation) return;
         if (typeof result.Scope !== 'string' || !result.Scope || !validRunLogPosition(result.CoveredThrough) || !Array.isArray(result.Pages) || !Array.isArray(result.Replay?.Batches) || (snapshot.scope && result.Scope !== snapshot.scope)) throw Error('로그 snapshot scope 불일치');
         snapshot.applyIssues(result.Issues);
+        snapshot.applyInputs(result.TaskInputs || [], false);
+        snapshot.applyInputs(result.Replay?.TaskInputs || [], false);
         snapshot.scope = result.Scope;
         for (const page of result.Pages || []) snapshot.applyPage(page, false);
         for (const batch of result.Replay?.Batches || []) snapshot.applyBatch(batch, false);
@@ -91,6 +95,17 @@ export class RunOverview {
       this.issues.set(JSON.stringify([issue.Owner, issue.Cause]), issue);
     }
     this.warning = [...new Set([...this.issues.values()].map(issue => issueMessages.get(issue.Cause)))].join('\n');
+  }
+  applyInputs(inputs, notify = true) {
+    for (const input of inputs) {
+      if (input.Project !== this.owner.project || input.Goal !== this.owner.goal || input.Task !== this.owner.task || (typeof input.Body !== 'string' || new TextEncoder().encode(input.Body).length > 16384) || !validRunLogPosition(input.TimelineSequence) || !input.Command || !['waiting', 'invocation_received'].includes(input.State)) throw identityError();
+      const key = `input:${input.Command}`, old = this.targets.get(key);
+      if (old && (old.input.Body !== input.Body || old.input.RequirementsRevision !== input.RequirementsRevision || old.input.TimelineSequence !== input.TimelineSequence)) throw identityError();
+      if (old?.input.State === 'invocation_received') continue;
+      this.targets.set(key, { key, type: 'input', id: input.Command, worker: '사용자', input,
+        firstSequence: BigInt(input.TimelineSequence), order: old?.order || ++this.targetOrder, time: input.RecordedAt || '' });
+    }
+    if (notify) this.changed();
   }
   applyPage(page, notify = true) {
     const manifest = page?.Manifest;
@@ -227,8 +242,9 @@ export class RunOverview {
   onStreamEvent(generation, event) {
     if (generation !== this.generation) return;
     if (event.type === 'batch') { this.cursor = event.data.Cursor; this.applyBatch(event.data.Batch); }
+    else if (event.type === 'input') { this.cursor = event.data.Cursor; this.applyInputs([event.data.Input]); }
     else if (event.type === 'ready') {
-      this.cursor = event.data.Cursor; this.connection = 'live'; this.verifiedEmpty = this.byDispatch.size === 0;
+      this.cursor = event.data.Cursor; this.connection = 'live'; this.verifiedEmpty = this.targets.size === 0;
       this.announce(this.verifiedEmpty ? '확인된 작업 로그가 없습니다.' : '실시간 작업 로그에 연결되었습니다.'); this.changed();
     } else if (event.type === 'scope_reset') this.connection = 'scope_reset';
     else if (event.type === 'catch_up_required') this.connection = 'reconnecting';

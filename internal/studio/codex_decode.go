@@ -8,6 +8,7 @@ import (
 
 type codexItem struct {
 	ID        string             `json:"id"`
+	Phase     string             `json:"phase,omitempty"`
 	Type      string             `json:"type"`
 	Role      *string            `json:"role"`
 	Status    string             `json:"status"`
@@ -228,7 +229,7 @@ func codexDoneIdentity(a, b codexItem) bool {
 	if b.Type == "message" && !codexAssistantRole(b) {
 		return false
 	}
-	return a.ID == b.ID && a.Type == b.Type && a.CallID == b.CallID && a.Name == b.Name && (b.Status == "completed" || b.Type == "reasoning")
+	return a.ID == b.ID && (a.Phase == "" || a.Phase == b.Phase) && a.Type == b.Type && a.CallID == b.CallID && a.Name == b.Name && (b.Status == "completed" || b.Type == "reasoning")
 }
 func (s *codexDecodeState) finishItem(e codexEvent) error {
 	if !s.matchesActive(e) {
@@ -244,6 +245,7 @@ func (s *codexDecodeState) finishItem(e codexEvent) error {
 			return ErrUnavailable
 		}
 		c.Kind = "text"
+		c.Phase = e.Item.Phase
 		c.Text = e.Item.Content[0].Text
 	case "function_call":
 		if err := s.finishToolCall(&c, e.Item); err != nil {

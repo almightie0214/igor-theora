@@ -10,13 +10,6 @@ import (
 	"testing"
 )
 
-func fixtureGrant(subject string) verifiedGrant {
-	return verifiedGrant{provider: "openai", issuer: CodexProfile().Issuer, subject: subject, workspace: "workspace", payload: NewCredentialInput([]byte(`{"access_token":"fixture-access","refresh_token":"fixture-refresh"}`))}
-}
-func activationFor(a AccountSnapshot, command string) grantActivation {
-	return grantActivation{Command: command, Account: a.ID, ExpectedRevision: a.Revision, AuthGeneration: a.AuthGeneration, CredentialRevision: a.CredentialRevision}
-}
-
 func TestVerifiedGrantIdentityAndDisposal(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "grants.sqlite")

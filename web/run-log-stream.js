@@ -1,4 +1,4 @@
-const EVENTS = new Set(['batch', 'ready', 'scope_reset', 'catch_up_required', 'server_closing']);
+const EVENTS = new Set(['batch', 'input', 'ready', 'scope_reset', 'catch_up_required', 'server_closing']);
 const DEFAULT_MAX_EVENT_BYTES = 2 << 20;
 
 export async function openRunLogStream(bearer, payload, options = {}) {
@@ -174,6 +174,12 @@ function validateEvent(event, current) {
     if (next <= current || !validBatch(data.Batch) || BigInt(data.Batch.Sequence) !== next) throw Error('invalid_stream_event');
     return { event, position: next, state: null };
   }
+  case 'input': {
+    exactKeys(data, ['Cursor', 'Input']);
+    const next = cursorPosition(data.Cursor);
+    if (next <= current || !plainObject(data.Input) || !validRunLogPosition(data.Input.TimelineSequence) || BigInt(data.Input.TimelineSequence) !== next) throw Error('invalid_stream_event');
+    return { event, position: next, state: null };
+  }
   case 'ready': {
     exactKeys(data, ['Cursor', 'Through']);
     const next = cursorPosition(data.Cursor);
@@ -212,10 +218,11 @@ function validObservation(value, batch, constituent) {
   if (!plainObject(value)) return false;
   const required = ['constituent', 'invocation', 'kind', 'sequence', 'target', 'target_id'];
   const semantic = ['category', 'action', 'subject', 'summary'];
-  const optional = ['name', 'status', 'text', ...semantic];
+  const optional = ['name', 'status', 'text', 'text_source', ...semantic];
   const keys = Object.keys(value);
   if (keys.some(key => !required.includes(key) && !optional.includes(key)) || required.some(key => !keys.includes(key))) return false;
   if (value.constituent !== constituent || !text(value.invocation) || !Number.isSafeInteger(value.sequence) || value.sequence < 0 || value.target !== batch.Target || value.target_id !== batch.TargetID || !text(value.kind) || !optional.every(key => value[key] === undefined || text(value[key]))) return false;
+  if (value.text_source !== undefined && (value.text_source !== 'assistant_commentary' || value.kind !== 'text_append')) return false;
   const semanticCount = semantic.filter(key => value[key] !== undefined).length;
   if (semantic.some(key => value[key] !== undefined && !validPublicText(value[key]))) return false;
   if (semanticCount && (batch.Target !== 'call' || value.kind !== 'call' || !text(value.category) || !text(value.action) || !text(value.summary))) return false;

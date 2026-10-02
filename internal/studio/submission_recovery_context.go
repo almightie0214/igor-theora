@@ -12,6 +12,9 @@ const submissionContractContextPrefix = "protected-context-submission-contract-"
 // Protected worker context is assembled together at both initial composition
 // and new-call preparation, preserving the admitted work and provenance.
 func protectWorkerContext(request *InvocationRequest, manifest RunManifest, active *ActiveWork) error {
+	if err := appendPublicCommentaryContext(request); err != nil {
+		return err
+	}
 	if err := appendSubmissionContractContext(request, manifest); err != nil {
 		return err
 	}

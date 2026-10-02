@@ -1,8 +1,10 @@
+import { TaskInputController } from './task-input-model.js';
+import { createTaskInputView } from './task-input.js';
+import { TaskRequirementsController, createRequirementsView } from './task-requirements.js';
 import { recoveryStore } from './recovery-store.js';
 import { RunDetailController } from './run-detail-model.js';
 import { text as el } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
-import { logText } from './log-text.js';
 import { currentTaskProblems, renderTaskProblems } from './task-problems.js';
 
 export function mountRunDetail(container, goal, task, api, openSettings, visible = true) {
@@ -11,21 +13,38 @@ export function mountRunDetail(container, goal, task, api, openSettings, visible
     <p data-run-status role="status"></p><button type="button" data-run-retry hidden>다시 불러오기</button>
     <article data-specification role="tabpanel" id="task-specification-panel" aria-labelledby="run-tab-0" tabindex="0"></article>
     <section data-work-log role="tabpanel" id="run-evidence-panel" aria-labelledby="run-tab-1" tabindex="0" hidden>
-      <div data-panel><div data-log-content></div></div>
+      <div data-panel><div data-log-content></div></div><div data-task-input></div>
     </section>
     <section data-problems role="tabpanel" id="task-problems-panel" aria-labelledby="run-tab-2" tabindex="0" hidden></section>`;
   container.append(root);
   const find = selector => root.querySelector(selector);
-  const tabs = ['개요', '진척', '문제'];
+  const tabs = ['요구사항', '진척', '문제'];
   const panelIDs = ['task-specification-panel', 'run-evidence-panel', 'task-problems-panel'];
-  find('[data-specification]').append(logText(task.Description?.trim() ? task.Description : '등록된 설계서가 없습니다.'));
+
   let tab = 0, problems = [], problemSignature = '', progressView;
   let timer, disposed = false, pageSuspended = false, refreshing = false, refreshQueued = false;
   const canObserve = () => !disposed && !pageSuspended && visible && !document.hidden && root.isConnected && (api.metadataReady?.() ?? true);
   const recovery = recoveryStore('run-tab', JSON.stringify([goal.Bundle.Project, goal.Bundle.ID, task.ID]));
   try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab === 2 ? 1 : saved.tab; } catch {}
   const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render, task.Workflow);
-  find('[data-run-retry]').addEventListener('click', () => model.error ? requestRefresh() : model.overview.load(model.scopeFingerprint, true));
+  const target = { Project: model.project, Goal: model.goal, Task: model.task };
+  const requirements = new TaskRequirementsController(target, api, updateInputs);
+  const inputs = new TaskInputController(target, api, updateInputs, api.scopeController?.({ kind: 'task', goal: model.goal, task: model.task }));
+  const requirementsView = createRequirementsView(requirements, task.Description);
+  const inputView = createTaskInputView(inputs, requirements);
+  find('[data-specification]').append(requirementsView.element);
+  find('[data-task-input]').append(inputView.element);
+  function updateInputs() {
+    if (disposed) return;
+    let receiptsChanged = false;
+    for (const receipt of inputs.entries) {
+      const row = model.overview.targets.get(`input:${receipt.Command}`);
+      if (row && row.input.State !== 'invocation_received' && receipt.State === 'invocation_received') { row.input = { ...row.input, State: receipt.State, Invocation: receipt.Invocation, Run: receipt.Run }; receiptsChanged = true; }
+    }
+    requirementsView.render(); inputView.render(); if (receiptsChanged && tab === 1) progressView?.update();
+  }
+  updateInputs();
+  find('[data-run-retry]').addEventListener('click', requestRefresh);
   const tabButtons = tabs.map((name, index) => {
     const button = el('button', name); button.type = 'button'; button.setAttribute('role', 'tab');
     button.id = `run-tab-${index}`; button.setAttribute('aria-controls', panelIDs[index]); button.hidden = index === 2;
@@ -47,10 +66,9 @@ export function mountRunDetail(container, goal, task, api, openSettings, visible
     const status = find('[data-run-status]');
     status.textContent = model.error ? `실행 상태 조회 실패 · ${model.error}`
       : model.loading || model.overview.loading ? '실행 기록을 불러오는 중입니다.'
-        : model.overview.error ? `로그 조회 실패 · ${model.overview.error}`
-          : model.overview.warning || '';
+        : model.overview.warning || '';
     status.hidden = !status.textContent;
-    find('[data-run-retry]').hidden = !model.error && !model.overview.retryable;
+    find('[data-run-retry]').hidden = !model.error;
     find('[data-panel]').hidden = model.invalidEvidence === true;
     if (model.invalidEvidence) problems = [];
     else if (model.evidenceAvailable) problems = currentTaskProblems(model);
@@ -74,7 +92,7 @@ export function mountRunDetail(container, goal, task, api, openSettings, visible
     if (!canObserve()) return;
     if (refreshing) { refreshQueued = true; return; }
     refreshing = true;
-    try { await model.refresh(true); }
+    try { await Promise.all([model.refresh(true), requirements.refresh(), inputs.refresh()]); }
     finally {
       refreshing = false;
       if (refreshQueued) { refreshQueued = false; requestRefresh(); }
@@ -105,7 +123,7 @@ export function mountRunDetail(container, goal, task, api, openSettings, visible
     visibilityChanged();
   }
   const dispose = () => {
-    disposed = true; clearTimeout(timer); model.dispose(); progressView?.dispose();
+    disposed = true; clearTimeout(timer); inputs.dispose(); requirements.dispose(); model.dispose(); progressView?.dispose();
     document.removeEventListener('visibilitychange', visibilityChanged);
     window.removeEventListener('pagehide', pageHidden);
     window.removeEventListener('pageshow', pageShown);

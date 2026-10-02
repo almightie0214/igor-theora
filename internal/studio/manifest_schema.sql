@@ -8,7 +8,7 @@ CREATE TABLE studio_runs (
 );
 CREATE TABLE studio_run_evidence (
  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
- run_id TEXT NOT NULL REFERENCES studio_runs(run_id),
+ run_id TEXT REFERENCES studio_runs(run_id),
  command TEXT NOT NULL CHECK(length(command)>0),
  kind TEXT NOT NULL CHECK(length(kind) BETWEEN 1 AND 64),
  invocation TEXT NOT NULL,

@@ -221,7 +221,7 @@ func readStreamEvent(t *testing.T, reader *bufio.Reader, wire *strings.Builder, 
 
 func insertStreamNarration(t *testing.T, rt *bridgeRuntime, run studio.AgentRunID, text string) {
 	t.Helper()
-	observation := studio.RunLogPublicObservation{Constituent: "stream-part", Invocation: "stream-invocation", Sequence: 1, Target: "item", TargetID: "stream-item", Kind: "text_append", Text: text}
+	observation := studio.RunLogPublicObservation{Constituent: "stream-part", Invocation: "stream-invocation", Sequence: 1, Target: "item", TargetID: "stream-item", Kind: "text_append", Text: text, TextSource: "assistant_commentary"}
 	payload, _ := json.Marshal([]studio.RunLogPublicObservation{observation})
 	constituents, _ := json.Marshal([]string{observation.Constituent})
 	digest := sha256.Sum256(payload)

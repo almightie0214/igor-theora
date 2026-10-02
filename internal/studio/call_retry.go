@@ -346,9 +346,32 @@ func (e *CodexExecutor) retryCheckpointModelCalls(ctx context.Context, lane Lane
 		return err
 	}
 	for _, dispatch := range dispatches {
-		if _, err := e.retryCheckpointModelCall(ctx, lane, run, dispatch); err != nil {
+		retry, err := e.retryCheckpointModelCall(ctx, lane, run, dispatch)
+		if err != nil {
 			return err
+		}
+		if !retry {
+			if err = e.waitForUnresolvedModelCall(ctx, lane, run, dispatch); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// A false retry result is not itself uncertainty: settled no-send and terminal
+// responses also return false. Only a still-unknown original requests owner wait.
+func (e *CodexExecutor) waitForUnresolvedModelCall(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) error {
+	out, _, err := e.store.dispatchEvidence(ctx, lane, run, dispatch)
+	if err != nil {
+		return err
+	}
+	if out.Invocation == nil || out.Invocation.NoDispatch || out.Invocation.Result.Terminal.Effect == "ended" {
+		return nil
+	}
+	reason, err := e.store.tokenUsageWaitReason(ctx, run)
+	if err != nil {
+		return err
+	}
+	return tokenWait(reason, nil)
 }

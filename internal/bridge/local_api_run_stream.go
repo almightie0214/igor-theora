@@ -275,6 +275,13 @@ func (h *LocalAPI) deliverRunLogPublication(w http.ResponseWriter, ctx context.C
 		_ = writeRunLogEvent(w, "scope_reset", struct{}{})
 		return current, true
 	}
+	if publication.Batch.Target == "task_input" {
+		err = h.writeTaskInputReplay(w, ctx, q, current, publication.Through)
+		if err == nil {
+			err = h.writeRunLogReady(w, q, publication.Through)
+		}
+		return publication.Through, err != nil
+	}
 	permitted, known := allowed[publication.Batch.Run]
 	if !known {
 		candidates, issues, candidateErr := h.streamRunLogCandidates(ctx, q, verified)
@@ -343,27 +350,28 @@ func runLogCandidateSet(candidates []studio.RunLogCandidate, issues []localRunLo
 
 func (h *LocalAPI) writeRunLogReplay(w http.ResponseWriter, ctx context.Context, q localRunLogStreamQuery, candidates []studio.RunLogCandidate, after, through int64) (int64, error) {
 	if len(candidates) == 0 {
-		return through, nil
+		return through, h.writeTaskInputReplay(w, ctx, q, after, through)
 	}
 	sources := make([]studio.RunLogReplaySource, len(candidates))
 	for current := after; ; {
 		for i, candidate := range candidates {
 			sources[i] = studio.RunLogReplaySource{Candidate: candidate, After: current}
 		}
-		page, err := h.streamRT.agents.store.ReplayRunLogs(ctx, sources, through, runLogsResponseBytes)
+		inputs, boundary, inputMore, err := taskInputLogPage(ctx, h.streamRT, localLogsQuery{Project: q.Project, Goal: q.Goal, Task: q.Task}, current, through)
 		if err != nil {
 			return current, err
 		}
-		for _, batch := range page.Batches {
-			if err = h.writeRunLogBatch(w, q, batch); err != nil {
-				return current, err
-			}
-			current = batch.Sequence
+		page, err := h.streamRT.agents.store.ReplayRunLogs(ctx, sources, boundary, runLogsResponseBytes)
+		if err != nil {
+			return current, err
 		}
-		if !page.More {
+		if err = h.writeTaskTimelineReplay(w, q, inputs, page); err != nil {
+			return current, err
+		}
+		if !page.More && !inputMore {
 			return through, nil
 		}
-		if page.Through <= current && len(page.Batches) == 0 {
+		if page.Through <= current {
 			return current, studio.ErrConflict
 		}
 		current = page.Through
@@ -385,7 +393,7 @@ func (h *LocalAPI) writeRunLogReady(w http.ResponseWriter, q localRunLogStreamQu
 }
 
 func writeRunLogEvent(w http.ResponseWriter, event string, data any) error {
-	if event != "batch" && event != "ready" && event != "scope_reset" && event != "catch_up_required" && event != "server_closing" {
+	if event != "input" && event != "batch" && event != "ready" && event != "scope_reset" && event != "catch_up_required" && event != "server_closing" {
 		return errLocalJSON
 	}
 	raw, err := json.Marshal(data)

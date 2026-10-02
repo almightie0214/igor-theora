@@ -94,7 +94,7 @@ func restartInvestigationOutcome(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	// A genuinely accepted analysis is immutable evidence. If its proposed
 	// repair was rejected and diagnostics are capped, preserve it and its
 	// satisfied control edge instead of fabricating a different result.
-	if item.AnalysisLimitReached && item.Decision != nil && item.Decision.Action == "revise_plan" && item.State == WorkSucceeded {
+	if item.AnalysisLimitReached && recoveryAnalysisDecision(item.Decision) && item.State == WorkSucceeded {
 		var state WorkState
 		var accepted sql.NullString
 		if err := tx.QueryRowContext(ctx, `SELECT state,accepted_run_id FROM flow_work_records WHERE project=? AND workflow_id=?  AND id=?`, q.Project, q.WorkflowRun, node.ID).Scan(&state, &accepted); err != nil {
@@ -108,7 +108,7 @@ func restartInvestigationOutcome(ctx context.Context, tx *sql.Tx, q ExecutionReq
 }
 
 func retireUnacceptedInvestigation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node WorkUnit, item InvestigationQuery) (bool, error) {
-	if item.Analysis.WorkUnit != node.ID || item.Decision != nil {
+	if item.Analysis.WorkUnit != node.ID || item.Decision != nil && !recoveryAnalysisDecision(item.Decision) {
 		return false, ErrDevelopmentExpansion
 	}
 	switch item.State {
@@ -186,4 +186,10 @@ func validateRestartRunEffects(ctx context.Context, tx *sql.Tx, q ExecutionReque
 		}
 	}
 	return rows.Err()
+}
+
+// A completion observation records an unmet owner condition, not a sealed
+// repair. Once that condition changes, the same exhausted analysis can retire.
+func recoveryAnalysisDecision(decision *InvestigationDecision) bool {
+	return decision != nil && (decision.Action == "revise_plan" || decision.CompletionRecovery && decision.Action == "observe")
 }

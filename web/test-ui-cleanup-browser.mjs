@@ -72,7 +72,13 @@ async function setupCleanupFixture() {
     if (route === '/api/run/logs/stream') {
       return new Response('event: ready\ndata: ' + JSON.stringify({ Cursor: '6.' + 'a'.repeat(43), Through: '6' }) + '\n\nevent: server_closing\ndata: {}\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
     }
-    if (route === '/api/run/log/query') return reply({ Run: manifest.ID, Dispatch: 'dispatch-b', Events: actual.map(call => ({ kind: 'content', content: { kind: 'tool_call', call } })), ToolResults: results });
+    if (route === '/api/run/tool/query') {
+      const call = actual.find(call => call.id === q.Call);
+      return reply({ Run: manifest.ID, Dispatch: 'dispatch-b', Call: call.id, Name: call.name, Invocation: 'inv-b', Status: 'failed', Fields: [
+        { Label: '실행 종류', Text: '검사 실행' }, { Label: '대상', Text: './internal/bridge' }, { Label: '종료 코드', Text: '1' },
+        { Label: '오류 출력', Text: 'run_log_test.go:42: expected agent identity, got tool subject\n<script>window.uiInjected=true</script>\n[보호된 내용 가림]' },
+      ], ...(call.id === 'source' ? { Source: { ID: 'command', Run: manifest.ID } } : {}) });
+    }
     return { ok: false, status: 404, json: async () => ({ Error: 'fixture_no_evidence' }) };
   };
   window.uiShell = mountShell(document.querySelector('#app')); mountTasks(uiShell);
@@ -124,12 +130,12 @@ export async function testUICleanupBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.activeElement.hasAttribute("data-open-theme")'), true);
   await evaluate('document.querySelector("[data-open-theme]").click();document.querySelector("#theme-popover [data-theme-choice=paper]").click();document.querySelector("[data-task=b] [data-task-detail]").click();document.querySelector("#run-tab-1").click()');
   await wait('document.querySelectorAll(".log-tool").length === 3');
-  assert.equal(await evaluate('uiCalls.filter(c=>c.route==="/api/run/log/query").length'), 0, 'collapsed log does not fetch bodies');
+  assert.equal(await evaluate('uiCalls.filter(c=>c.route==="/api/run/tool/query").length'), 0, 'collapsed log does not fetch bodies');
   assert.equal(await evaluate('document.querySelector("#run-tab-2").textContent'), '문제 1');
   assert.equal(await evaluate('document.querySelector("[data-current-briefing], .task-detail-current")'), null);
   await evaluate('document.querySelector(".log-tool summary").click()');
   await wait('document.querySelector(".log-call-evidence").textContent.includes("expected agent identity")');
-  assert.match(await evaluate('document.querySelector(".log-call-evidence").innerText'), /go test.*실행 명령|실행 명령.*go test/s);
+  assert.match(await evaluate('document.querySelector(".log-call-evidence").innerText'), /실행 종류.*검사 실행.*대상.*internal\/bridge/s);
   assert.match(await evaluate('document.querySelector(".log-call-evidence").innerText'), /종료 코드.*1.*오류 출력/s);
   assert.doesNotMatch(await evaluate('document.querySelector(".run-detail").innerText'), /SECRET_SENTINEL|PRIVATE_SENTINEL/);
   assert.equal(await evaluate('window.uiInjected === undefined && document.querySelector(".log-call-evidence script") === null'), true);
