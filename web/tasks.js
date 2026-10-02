@@ -160,22 +160,31 @@ export function mountTasks(shell) {
     if (!canObserve() || !subscriptionReady) return model?.freshness || 'disconnected';
     if (workspaceRefresh) { scopes.forEach(scope => pendingScopes.add(scope)); refreshQueued = true; return workspaceRefresh; }
     workspaceRefresh = (async () => {
+      let summaryRefresh;
       if (['work', 'history'].includes(currentPage)) {
         const previous = model.snapshot;
         await Promise.all([
           dirty('flow') && model.refresh(!model.refreshing),
-          ['flow','studio','session'].some(dirty) && scope.refresh(true),
+          ['flow','studio'].some(dirty) && scope.refresh(true),
           dirty('session') && execution.refresh(),
         ]);
         // replace() already invalidates or remounts the selected detail.
-        if (previous === model.snapshot && ['flow','studio','crew','session'].some(dirty)) graph.refreshDetail();
-        if (currentPage === 'history' && refreshHistory && ['flow','studio','crew','session'].some(dirty)) await activity.refresh(model.freshness);
+        if (previous === model.snapshot && ['flow','studio','crew'].some(dirty)) graph.refreshDetail();
+        if (currentPage === 'history' && refreshHistory && ['flow','studio','crew'].some(dirty)) await activity.refresh(model.freshness);
       } else if (currentPage === 'settings' && (dirty(currentSection) || currentSection === 'roles' && (dirty('crew') || dirty('accounts')) || currentSection === 'rotation' && dirty('studio'))) {
         const settings = { roles, accounts, rotation }[currentSection];
         if (settings?.busy()) settingsRefreshPending = true;
-        else { settingsRefreshPending = false; await settings?.refresh(); }
+        else {
+          settingsRefreshPending = false;
+          if (currentSection === 'accounts' && dirty('accounts')) {
+            // Both visible consumers use this refresh's read; nothing is cached.
+            const snapshot = callOwner('/api/studio/accounts/query', { Project: model.project });
+            summaryRefresh = accountSummary.refresh(false, snapshot);
+            await accounts.refresh(snapshot);
+          } else await settings?.refresh();
+        }
       }
-      if (dirty('accounts')) await accountSummary.refresh();
+      if (dirty('accounts')) await (summaryRefresh || accountSummary.refresh());
       return model.freshness;
     })();
     try { return await workspaceRefresh; }

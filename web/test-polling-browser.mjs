@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { testMetadataConsumersBrowser } from './test-metadata-consumers-browser.mjs';
 
 // Real shell/controllers/transport calls, deterministic browser timers, fixture
 // owner responses. Count actual fetch invocations, excluding connection reads.
@@ -38,7 +39,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
         return new Response(new ReadableStream({start(c){poll.metadata=c; if(poll.autoReady)poll.emit('ready'); options.signal.addEventListener('abort',()=>{poll.metadataAborted++;try{c.close();}catch{}},{once:true});}}),{headers:{'Content-Type':'text/event-stream'}});
       }
       poll.inflight[route]=(poll.inflight[route]||0)+1; poll.maximum[route]=Math.max(poll.maximum[route]||0,poll.inflight[route]);
-      const capturedBundle=structuredClone(poll.bundle);
+      const capturedBundle=structuredClone(poll.bundle), capturedAccounts=structuredClone(poll.accounts);
       try {
         if(poll.holds.has(route))await poll.holds.get(route);
         if(poll.fail || poll.failRoute===route || poll.failOnce===route){poll.failOnce='';throw Error('offline');}
@@ -48,7 +49,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
         if(route==='/api/flow/tasks/query')value={Project:'project',Goals:[{Bundle:capturedBundle,State:'active',Tasks:{A:poll.taskState||(poll.active?'running':'registered'),B:'registered'}}]};
         if(route==='/api/execution/control/query')value={Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:0,Paused:false},Targets:[poll.target('project'),poll.target('task','A'),poll.target('task','B')].map(Target=>({Target,Action:poll.active?'stop':poll.preparing?'none':'start',Reason:poll.active?'running':poll.preparing?'preparing':'scope_required',Shape:{Selected:poll.active||poll.preparing,Active:poll.active,Completed:false,Lifecycle:poll.active?'running':'registered',Reason:poll.preparing?'execution_preparing':'scope_required'},Local:{State:poll.confirming?'termination_unknown':poll.active?'running':'idle'}}))};
         if(route==='/api/development/query')value={Active:poll.active?1:0,Reason:'waiting',LastError:'',LastRun:'',AdmissionError:''};
-        if(route==='/api/studio/accounts/query')value={Project:'project',Accounts:poll.accounts};
+        if(route==='/api/studio/accounts/query')value={Project:'project',Accounts:capturedAccounts};
         if(route==='/api/settings/query')value={Project:'project'};
         if(route==='/api/studio/rotation/query')value=poll.policy;
         if(route==='/api/resources/query')value={Project:'project',Studio:{Status:'ok',Data:{Entries:[],Next:0,More:false}}};
@@ -105,6 +106,8 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   await act(`poll.calls=[];for(let i=0;i<30;i++){poll.emit('changed',['studio']);await poll.tick(200)}`);
   assert.equal(await count(control),30);
   for (const route of [tasks,'/api/studio/accounts/query','/api/development/query']) assert.equal(await count(route),0,'studio must not invalidate '+route);
+  await act(`poll.calls=[];for(let i=0;i<12;i++){poll.emit('changed',['session']);await poll.tick(200)}`);
+  assert.deepEqual(await evaluate('poll.count()'),{'/api/development/query':12},'session observations do not change execution owner projections');
   await act(`poll.calls=[];poll.emit('changed',['accounts']);await poll.tick(0)`);
   assert.deepEqual(await evaluate('poll.count()'),{'/api/studio/accounts/query':1});
   await act(`poll.calls=[];poll.holds.set('${control}',new Promise(resolve=>poll.release=resolve));poll.emit('changed',['studio']);await poll.tick(0);
@@ -203,6 +206,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   await act(`poll.shell.settings('accounts');await poll.tick(0);poll.accounts=[{ID:'account',Revision:1,Name:'External account',Provider:'openai',Auth:'ready',Active:true}];poll.emit();await poll.tick(0)`);
   assert.match(await evaluate(`document.querySelector('#account-choice').textContent`),/External account/);
   assert.match(await evaluate(`document.querySelector('[data-summary-accounts]').textContent`),/External account/);
+  await testMetadataConsumersBrowser({evaluate,act,count});
   await act(`poll.accounts[0].Name='Visible external rename';poll.emit();await poll.tick(0)`);
   assert.match(await evaluate(`document.querySelector('[data-summary-accounts]').textContent`),/Visible external rename/,'settings notifications refresh the sidebar');
   await act(`poll.calls=[];poll.visibility(true);poll.accounts[0].Name='Hidden external rename';await poll.tick(60000)`);

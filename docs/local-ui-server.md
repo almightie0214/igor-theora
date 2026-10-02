@@ -127,13 +127,18 @@ canonical snapshots after `ready`; categories never grant query or execution aut
 Flow changes refresh tasks and execution views. Studio execution changes refresh
 controls and selected detail/history; account/catalog/quota changes refresh accounts
 and visible account-dependent settings; rotation and Crew changes refresh their
-settings; Studio selection/usage also refreshes visible rotation history. Session observation changes refresh development and execution views.
+settings; Studio selection/usage also refreshes visible rotation history.
+Session observation changes refresh only development status: execution controls
+and detail read Flow/Studio/Crew/Maestro state, not session observations.
 Private claim lease renewals and successful `workspace.read` intent
 and receipt writes do not invalidate metadata. Their persistence, lease fences,
 receipt replay and public log delivery remain unchanged. Failed reads and workspace
 mutations and `source.read` retrieval evidence retain execution invalidation.
 Public log fragments use only the log stream. Scoped events preserve pending query
-recovery for other projections.
+recovery for other projections. Visible account settings and the sidebar share
+one account query result per workspace refresh; it is not retained between refreshes.
+Flow result observation and business acceptance remain separate invalidations:
+acceptance can fail while the durable observed execution state must stay visible.
 
 ## 검증
 

@@ -61,10 +61,11 @@ export async function testActiveMetadataBrowser(input, {evaluate, wait}) {
     assert.equal(result.session['/api/flow/tasks/query'],undefined,'session observation does not change task definitions');
     assert.equal(result.session['/api/studio/accounts/query'],undefined,'session observation does not change accounts');
     assert.deepEqual(Object.keys(result.account),['/api/studio/accounts/query']);
+    assert.deepEqual(Object.keys(result.session),['/api/development/query'],'session-only changes have no execution projection dependencies');
   }
-  for(const phase of ['read_error','session','settle']) assert.ok(result[phase]['/api/execution/control/query']?.count>0,phase+' refreshes controls');
+  for(const phase of ['read_error','settle']) assert.ok(result[phase]['/api/execution/control/query']?.count>0,phase+' refreshes controls');
   assert.equal(result.session['/api/development/query'].count,12,'configured session endpoint follows every observation');
   assert.ok(result.settle['/api/flow/tasks/query']?.count>0,'settlement refreshes task lifecycle');
-  assert.equal(result.account['/api/studio/accounts/query'].count,24,'visible account settings and summary follow each rename');
+  assert.equal(result.account['/api/studio/accounts/query'].count,input.baseline?24:12,'visible account settings and summary share each rename snapshot');
   return result;
 }

@@ -92,5 +92,5 @@ export function mountAccountSettings(shell, settled = () => {}) {
   find('[data-account-retry]').onclick = () => model?.retry();
   find('[data-account-status]').onclick = () => model?.loginAction('status');
   find('[data-account-cancel]').onclick = () => model?.loginAction('cancel');
-  return { busy: () => !!model && model.busy, refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new AccountSettingsController(project, api, render); recovery = recoveryStore('account-selection', project); try { selectedAccount = recovery.read()?.selectedAccount || ''; } catch {} } else { model.api = api; } render(); } };
+  return { busy: () => !!model && model.busy, refresh: snapshot => model?.refresh(snapshot), connect(project, api) { if (!model) { model = new AccountSettingsController(project, api, render); recovery = recoveryStore('account-selection', project); try { selectedAccount = recovery.read()?.selectedAccount || ''; } catch {} } else { model.api = api; } render(); } };
 }
