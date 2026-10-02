@@ -55,4 +55,29 @@ assert.equal(begins, 0, 'unowned status never replays begin');
 await m.begin('a', 1, () => {});
 assert.equal(begins, 1);
 assert.equal(m.login.ID, 'new-session-attempt');
-console.log('PASS: account exact retry, stale revision, safe OAuth handoff and no secret retention');
+// Cached HTTP quota appears on the next query, without an implicit /observe.
+const storageWrites = [];
+globalThis.sessionStorage = { getItem: () => null, setItem: (...v) => storageWrites.push(v), removeItem() {} };
+globalThis.localStorage = { setItem() { throw Error('quota must not persist in localStorage'); } };
+let used = 25;
+const quotaCalls = [];
+const quotaAccount = () => ({ ID: 'quota', Revision: 1, Active: true, Auth: 'ready', Usage: {
+  ObservedAt: `2026-10-03T01:0${used === 0 ? 1 : 0}:00Z`, Binding: 'private-quota-binding',
+  Windows: [{ Name: 'primary', Duration: 18e12, UsedPercent: used, ResetAt: '2026-10-03T06:00:00Z', Headers: 'private-raw-header' }],
+}, Authorization: 'private-authorization' });
+const quotaModel = new AccountSettingsController('project', async route => {
+  quotaCalls.push(route);
+  return { Project: 'project', Accounts: [quotaAccount()] };
+}, () => {});
+await quotaModel.refresh();
+assert.equal(quotaModel.accounts[0].Usage.Windows[0].UsedPercent, 25);
+used = 0;
+await quotaModel.refresh();
+assert.equal(quotaModel.accounts[0].Usage.Windows[0].UsedPercent, 0, 'reported zero remains known');
+assert.equal(quotaModel.accounts[0].Usage.ObservedAt, '2026-10-03T01:01:00Z');
+assert.ok(quotaCalls.every(route => route.endsWith('/query')));
+assert.doesNotMatch(JSON.stringify(quotaModel), /private-|Headers|Authorization|Binding/);
+assert.deepEqual(storageWrites, [], 'queries never persist quota or provider material');
+delete globalThis.sessionStorage;
+delete globalThis.localStorage;
+console.log('PASS: account exact retry, cached quota query, safe OAuth handoff and no secret retention');

@@ -22,6 +22,7 @@ type CodexDispatchCommand struct {
 }
 
 type OAuthDispatchEvidence struct {
+	Quota            *QuotaObservation   `json:",omitempty"`
 	StreamFailure    *CodexStreamFailure `json:",omitempty"`
 	HTTPError        *CodexHTTPError     `json:",omitempty"`
 	Grant            GrantBinding
@@ -101,6 +102,8 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 			decoded.StreamFailure = codexCaptureDiagnostic(decoded, receiveErr)
 		}
 	}
+	bindCodexResponseQuota(decoded.Quota, out, c.Prepared.ConfigurationRevision)
+	out.OAuth.Quota = decoded.Quota
 	out.OAuth.HTTPError = decoded.HTTPError
 	out.OAuth.StreamFailure = decoded.StreamFailure
 	out.Invocation.WallMilliseconds = oauthElapsedMilliseconds(started)

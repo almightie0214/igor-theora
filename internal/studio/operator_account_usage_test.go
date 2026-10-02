@@ -40,9 +40,10 @@ func TestOperatorUsageIsBoundCachedAndRedacted(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err = s.OperatorAccounts(ctx)
-	if err != nil || list[0].Usage != nil {
-		t.Fatal("stale binding reused", list, err)
+	if err != nil || list[0].Usage == nil {
+		t.Fatal("stale binding hid valid observation", list, err)
 	}
+	assertOperatorUsage(t, list[0].Usage, now)
 	a.Revision = 2
 	a.Spec.Auth = AuthRevoked
 	insert(a)

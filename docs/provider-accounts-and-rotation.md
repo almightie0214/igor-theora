@@ -136,7 +136,10 @@ Studio는 새 호출 선택 transaction에서 현재 전역 정책과 출처를 
 이미 확정한 동일 호출의 재전송은 저장된 선택 receipt를 반환한다. Run admission에는
 로테이션 정책을 고정하지 않으며 바뀐 principal의 private continuation을 재사용하지 않는다.
 
-정상 호출에는 quota 주기 조회나 15분 캐시 만료 검사를 두지 않는다. 현재 Run의 실제
+정상 호출에는 quota 주기 조회나 15분 캐시 만료 검사를 두지 않는다. 실제 Codex HTTP 응답의
+allowlisted rate-limit 헤더는 별도 HTTP 조회 없이 exact 계정 quota 관측으로 저장한다.
+window별 유효 범위, query projection과 response commit 이후 crash/replay 경계는
+[현재 계정 계약](studio-accounts.md#quota-from-codex-model-responses)을 따른다. 현재 Run의 실제
 429·quota 오류가 발생하면 그 응답에 대해 provider 사용량을 조회한다. 잔여량이 있으면
 기존 재시도·정산 정책을 따르고, 소진이 확인되면 방금 조회한 계정의 결과를 재사용하면서
 나머지 연결된 활성 계정의 사용량도 모두 갱신한 뒤 후보를 다시 평가한다. 과거에

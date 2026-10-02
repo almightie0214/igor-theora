@@ -118,6 +118,8 @@ func (s *Store) OperatorAccounts(ctx context.Context) (out []OperatorAccount, er
 			return e
 		}
 		for _, a := range snapshots {
+			// A projection failure leaves the prior cached usage available.
+			_ = s.replayAccountQuotasTx(ctx, tx, a)
 			item := operatorAccount(a)
 			item.Usage, e = storedOperatorUsage(ctx, tx, a)
 			if e != nil {
