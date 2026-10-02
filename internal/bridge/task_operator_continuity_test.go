@@ -22,8 +22,7 @@ func TestTaskOperatorClarificationResumesOrdinaryParkedWorkWithoutAmendment(t *t
 	prior := localResult[flow.RunDetail](t, api, token, "/api/run/query", localRunQuery{Project: "project", Goal: "goal", Run: source.RunID})
 	saved := operatorInput(t, api, token, "ordinary-clarification", "Interpret the existing acceptance condition using the supplied input; no requirements change is requested.")
 	session := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config, Tasks: []DevelopmentTaskConfig{{Goal: "goal", Task: "A", Units: map[flow.WorkID]AgentBinding{"produce": {ExecutorKey: "test-script"}}}}}}
-	rt.api = &LocalAPIServer{development: session}
-	t.Cleanup(func() { rt.api = nil })
+	api.developmentRoutes(session)
 	target := flow.ExecutionTarget{Project: "project", Kind: flow.TargetTask, Goal: "goal", Task: "A"}
 	receipt := localStartTarget(t, api, token, target, "clarification-start", flow.StartExact)
 	if receipt.CommandID != "clarification-start" {

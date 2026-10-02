@@ -26,6 +26,30 @@ func TestProjectCandidateConfigBuildsOnlyCurrentStage(t *testing.T) {
 	}
 }
 
+func TestProjectCandidateAmendedInputKeepsConfiguredAuthority(t *testing.T) {
+	p := &ProjectDevelopmentConfig{GitRepository: t.TempDir(), WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "target"}}
+	s := developmentSession{config: DevelopmentSessionConfig{API: LocalAPIConfig{Development: p}}}
+	input := flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", WorkUnit: "amended-input"}, Work: flow.WorkContract{Kind: "executor", IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{WorkUnit: flow.WorkUnit{ID: "amended-input", SourceWork: "task-input", ExecutorKey: "development.input"}}}
+	config, _, special, err := s.projectCandidateConfig(input)
+	if err != nil || !special || config.InputNode != input.Material.WorkUnit.ID {
+		t.Fatal("amended input lost configured origin", config, err)
+	}
+	for _, field := range []string{"source", "executor", "target"} {
+		invalid := input
+		switch field {
+		case "source":
+			invalid.Material.WorkUnit.SourceWork = "other-task-input"
+		case "executor":
+			invalid.Material.WorkUnit.ExecutorKey = "unconfigured"
+		case "target":
+			invalid.Work.IntegrationGitTargetKey = "other-target"
+		}
+		if _, _, _, err := s.projectCandidateConfig(invalid); err == nil {
+			t.Fatalf("amended input broadened %s authority", field)
+		}
+	}
+}
+
 func projectStageWork(stage flow.DevelopmentStage) flow.WorkRequirement {
 	kind, role := "deterministic", ""
 	if stage == flow.DevelopmentImplement || stage == flow.DevelopmentFix || stage == flow.DevelopmentReview {
