@@ -45,13 +45,13 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
     const { owner, freshness } = queryControl({ kind: 'task', goal: goal.Bundle.ID, task });
     return taskExecutionShape(owner, freshness);
   };
-  async function observe(route, body) {
-    if (route !== '/api/execution/query') return queryEvidence(route, body);
+  async function observe(route, body, options) {
+    if (route !== '/api/execution/query') return queryEvidence(route, body, options);
     const request = (requests.get(body.Goal) || 0) + 1;
     requests.set(body.Goal, request);
     const version = statusGeneration;
     try {
-      const projection = await queryEvidence(route, body);
+      const projection = await queryEvidence(route, body, options);
       if (version === statusGeneration && requests.get(body.Goal) === request) {
         observations.set(body.Goal, projection);
         paintStatuses();

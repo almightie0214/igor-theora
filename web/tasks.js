@@ -58,6 +58,7 @@ export function mountTasks(shell) {
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
   let refreshTimer, workspaceRefresh, refreshQueued = false, disposed = false, pageSuspended = false;
+  let snapshotRetryTimer, snapshotRetryAttempt = 0, snapshotRetryReaders = [];
   let subscription, reconnectTimer, subscriptionReady = false, subscriptionGeneration = 0, authRequired = false, settingsRefreshPending = false;
   const scope = mountScope(shell, () => { graph.paintStatuses(); renderOverview(); });
   const execution = mountDevelopmentSession(shell.slot('execution-actions'));
@@ -77,10 +78,36 @@ export function mountTasks(shell) {
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
-  function callOwner(route, body) {
+  async function callOwner(route, body, { isCurrent = () => true } = {}) {
     const read = route.endsWith('/query') || ['/api/crew/current', '/api/studio/role/accounts'].includes(route);
-    if (read && (!canObserve() || !subscriptionReady)) return Promise.reject(Error('project_subscription_not_ready'));
-    return api(route, body);
+    if (!read) return api(route, body); // Commands and receipt recovery are never replayed here.
+    if (!canObserve() || !subscriptionReady) throw Error('project_subscription_not_ready');
+    const generation = subscriptionGeneration;
+    const current = () => generation === subscriptionGeneration && canObserve() && subscriptionReady && isCurrent();
+    try {
+      const result = await api(route, body);
+      if (!current()) throw Error('project_subscription_changed');
+      if (route !== '/api/run/logs/query' && Object.values(result || {}).some(part => part?.Status === 'query_failed' && part.Retryable === true)) retrySnapshot(current);
+      return result;
+    } catch (error) {
+      if (route !== '/api/run/logs/query' && current() && (error.transientReadFailure || error.status >= 500 && error.status < 600)) retrySnapshot(current);
+      throw error;
+    }
+  }
+  function clearSnapshotRetry() {
+    clearTimeout(snapshotRetryTimer); snapshotRetryTimer = undefined;
+    snapshotRetryAttempt = 0; snapshotRetryReaders = [];
+  }
+  // Return failures to controllers immediately; retry through their existing queue.
+  function retrySnapshot(current) {
+    if (snapshotRetryAttempt >= 3 && !snapshotRetryTimer) return;
+    snapshotRetryReaders.push(current);
+    if (snapshotRetryTimer) return;
+    snapshotRetryTimer = setTimeout(() => {
+      snapshotRetryTimer = undefined;
+      const needed = snapshotRetryReaders.some(reader => reader()); snapshotRetryReaders = [];
+      if (needed) requestRefresh(true);
+    }, 1000 * 2 ** snapshotRetryAttempt++);
   }
   const observe = callOwner;
   observe.metadataReady = () => subscriptionReady;
@@ -97,7 +124,7 @@ export function mountTasks(shell) {
     return !disposed && !pageSuspended && root.isConnected && model && !document.hidden;
   }
   function stopSubscription() {
-    subscriptionGeneration++; subscriptionReady = false;
+    subscriptionGeneration++; subscriptionReady = false; clearSnapshotRetry();
     clearTimeout(reconnectTimer); reconnectTimer = undefined;
     subscription?.abort(); subscription = undefined;
     clearTimeout(refreshTimer); refreshTimer = undefined; refreshQueued = false;
@@ -111,10 +138,10 @@ export function mountTasks(shell) {
       if (generation !== subscriptionGeneration || !canObserve()) return;
       if (type === 'ready') { subscriptionReady = true; graph.subscriptionChanged(); requestRefresh(); }
       if (type === 'changed') requestRefresh();
-      if (type === 'server_closing') { subscriptionReady = false; graph.subscriptionChanged(); }
+      if (type === 'server_closing') { subscriptionReady = false; clearSnapshotRetry(); graph.subscriptionChanged(); }
     } }).then(state => {
       if (generation !== subscriptionGeneration) return;
-      subscription = undefined; subscriptionReady = false; graph.subscriptionChanged();
+      stopSubscription();
       if (state === 'auth_required') {
         authRequired = true; shell.setFreshness('error', '프로젝트 연결에서 인증을 갱신하세요.');
         return;
@@ -147,11 +174,12 @@ export function mountTasks(shell) {
     try { return await workspaceRefresh; }
     finally {
       workspaceRefresh = undefined;
-      if (refreshQueued) { refreshQueued = false; requestRefresh(); }
+      if (refreshQueued) { refreshQueued = false; requestRefresh(true); }
     }
   }
-  function requestRefresh() {
+  function requestRefresh(retry = false) {
     if (!canObserve() || !subscriptionReady) return;
+    if (retry !== true) clearSnapshotRetry(); // Only external wakeups replenish the budget.
     if (workspaceRefresh) { refreshQueued = true; return; }
     if (refreshQueued) return;
     refreshQueued = true;

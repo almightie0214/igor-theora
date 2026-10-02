@@ -41,7 +41,9 @@ export async function testPollingBrowser(evaluate, command, scratch) {
       const capturedBundle=structuredClone(poll.bundle);
       try {
         if(poll.holds.has(route))await poll.holds.get(route);
-        if(poll.fail || poll.failRoute===route)throw Error('offline');
+        if(poll.fail || poll.failRoute===route || poll.failOnce===route){poll.failOnce='';throw Error('offline');}
+        if(poll.bodyFailureRoute===route)return {ok:true,json:async()=>{throw ['AbortError','TimeoutError'].includes(poll.bodyFailureKind)?new DOMException('body failure',poll.bodyFailureKind):new window[poll.bodyFailureKind]('body failure');}};
+        if(poll.httpRoute===route)return {ok:false,status:poll.httpStatus,json:async()=>({})};
         let value={};
         if(route==='/api/flow/tasks/query')value={Project:'project',Goals:[{Bundle:capturedBundle,State:'active',Tasks:{A:poll.taskState||(poll.active?'running':'registered'),B:'registered'}}]};
         if(route==='/api/execution/control/query')value={Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:0,Paused:false},Targets:[poll.target('project'),poll.target('task','A'),poll.target('task','B')].map(Target=>({Target,Action:poll.active?'stop':poll.preparing?'none':'start',Reason:poll.active?'running':poll.preparing?'preparing':'scope_required',Shape:{Selected:poll.active||poll.preparing,Active:poll.active,Completed:false,Lifecycle:poll.active?'running':'registered',Reason:poll.preparing?'execution_preparing':'scope_required'},Local:{State:poll.confirming?'termination_unknown':poll.active?'running':'idle'}}))};
@@ -51,6 +53,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
         if(route==='/api/studio/rotation/query')value=poll.policy;
         if(route==='/api/resources/query')value={Project:'project',Studio:{Status:'ok',Data:{Entries:[],Next:0,More:false}}};
         if(route==='/api/execution/query')value={Cursor:{Project:'project',Goal:body.Goal},Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:capturedBundle},Units:{}},Runs:poll.historyRuns||[]}},Studio:{Status:'ok',Data:{Runs:[]}}};
+        if(route===poll.partialRoute)value.Flow={Status:'query_failed',Retryable:poll.partialRetryable,Stale:true};
         if(route==='/api/run/logs/query')value={Scope:'scope',CoveredThrough:'0',ReadyThrough:'0',Pages:[],Replay:{Batches:[]}};
         if(route==='/api/run/logs/stream'){
           poll.streams++;
@@ -97,6 +100,58 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   await writeFile(path.join(scratch,'subscription-after.json'), JSON.stringify(results,null,2)+'\n');
   console.log('Subscription request counts / 60 virtual seconds:', JSON.stringify(results));
   for(const [name,counts] of Object.entries(results))assert.deepEqual(counts,{},name+' has no steady metadata query or reconnect');
+  // A missed snapshot self-recovers even when the healthy stream stays silent.
+  await act(`poll.calls=[];poll.failOnce='${tasks}';poll.bundle.Objective='Recovered without notification';poll.emit();await poll.tick(0)`);
+  assert.equal(await count(tasks),1);
+  assert.equal(await evaluate(`document.querySelector('.freshness').hidden`),false,'failure is visible during backoff');
+  await act('await poll.tick(999)');
+  assert.equal(await count(tasks),1,'first retry waits one second');
+  await act('await poll.tick(1)');
+  assert.equal(await count(tasks),2,'transient failure retries without another dirty or focus');
+  assert.match(await evaluate('document.querySelector("[data-goals]").textContent'),/Recovered without notification/);
+  assert.equal(await evaluate(`document.querySelector('.freshness').hidden`),true);
+  await act('poll.calls=[];await poll.tick(60000)');
+  assert.deepEqual(await evaluate('poll.count()'),{},'recovery returns to zero idle reads');
+  await act(`poll.calls=[];poll.failRoute='${tasks}';poll.emit();await poll.tick(60000)`);
+  assert.deepEqual(await evaluate(`poll.calls.filter(c=>c.route==='${tasks}').map(c=>c.at-poll.calls.find(c=>c.route==='${tasks}').at)`),[0,1000,3000,7000],'persistent failures stop after three backoff retries');
+  await act(`poll.failRoute='';poll.emit();await poll.tick(0)`);
+  for (const status of [400,401,403,408,429]) {
+    await act(`poll.calls=[];poll.httpRoute='${tasks}';poll.httpStatus=${status};poll.emit();await poll.tick(60000)`);
+    assert.equal(await count(tasks),1,`HTTP ${status} is not automatically retried`);
+  }
+  await act(`poll.httpStatus=503;poll.calls=[];poll.emit();await poll.tick(0);poll.httpRoute='';await poll.tick(1000)`);
+  assert.equal(await count(tasks),2,'HTTP 503 recovers automatically');
+  for (const kind of ['TypeError','TimeoutError','AbortError','SyntaxError']) {
+    await act(`poll.calls=[];poll.bodyFailureRoute='${tasks}';poll.bodyFailureKind='${kind}';poll.emit();await poll.tick(0);
+      poll.bodyFailureRoute='';await poll.tick(1000)`);
+    assert.equal(await count(tasks),kind==='SyntaxError'?1:2,kind+' body failure classification');
+  }
+  await act(`poll.calls=[];poll.maximum={};poll.failOnce='${tasks}';poll.emit();await poll.tick(0);
+    poll.holds.set('${tasks}',new Promise(resolve=>poll.release=resolve));await poll.tick(1000);
+    for(let i=0;i<20;i++)poll.emit();await poll.tick(10000)`);
+  assert.equal(await count(tasks),2,'dirty notifications during a slow retry remain queued');
+  await act(`poll.holds.delete('${tasks}');poll.release();await poll.tick(0)`);
+  assert.equal(await count(tasks),3,'one follow-up read consumes queued invalidations');
+  assert.equal(await evaluate(`poll.maximum['${tasks}']`),1,'retry never overlaps the existing read');
+  // Each lifecycle stop invalidates both pending backoff and late read failures.
+  for (const [name, stop, resume] of [
+    ['hidden', 'poll.visibility(true)', 'poll.visibility(false)'],
+    ['pagehide', "window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))", "window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))"],
+    ['detached', "poll.taskRoot=document.querySelector('.task-browser');poll.taskParent=poll.taskRoot.parentNode;poll.taskRoot.remove()", 'poll.taskParent.append(poll.taskRoot);window.dispatchEvent(new Event("focus"))'],
+    ['disconnect', 'poll.autoReady=false;poll.metadata.close();await poll.tick(0)', "poll.autoReady=true;poll.emit('ready')"],
+  ]) {
+    await act(`poll.failOnce='${tasks}';poll.emit();await poll.tick(0);${stop};poll.calls=[];await poll.tick(60000)`);
+    assert.equal(await count(tasks),0,name+' cancels pending snapshot retry');
+    await act(`${resume};await poll.tick(0)`);
+    await act(`poll.calls=[];poll.holds.set('${tasks}',new Promise(resolve=>poll.release=resolve));poll.emit();await poll.tick(0);
+      ${stop};poll.failOnce='${tasks}';poll.holds.delete('${tasks}');poll.release();await poll.tick(60000)`);
+    assert.equal(await count(tasks),1,name+' late failure cannot schedule a retry');
+    await act(`${resume};await poll.tick(0)`);
+  }
+  await act(`poll.failOnce='${tasks}';poll.emit();await poll.tick(0);poll.autoReady=false;
+    document.querySelector('#task-bearer').value='retry-renewed';document.querySelector('[data-connect]').requestSubmit();poll.calls=[];await poll.tick(60000)`);
+  assert.equal(await count(tasks),0,'auth replacement cancels pending retry');
+  await act(`poll.autoReady=true;poll.emit('ready');await poll.tick(0)`);
   await act(`poll.active=false;poll.emit();await poll.tick(0);poll.calls=[];
     window.dispatchEvent(new Event('focus'));poll.visibility(false);for(let i=0;i<50;i++)poll.emit();await poll.tick(0)`);
   assert.equal(await count(control),1,'event burst and local wakeups coalesce');
@@ -151,7 +206,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   // Lost Start receipt remains pending; notifications never automatically replay it.
   await act(`poll.loseStart=true;poll.calls=[];document.querySelector('[data-scope-control=project] [data-scope-start]').click();await poll.tick(0)`);
   assert.equal(await count(control),1,'local command completion immediately observes the owner');
-  await act('poll.emit();await poll.tick(0);await poll.tick(6000)');
+  await act('poll.emit();await poll.tick(0);await poll.tick(60000)');
   assert.equal(await count(control),2,'pending receipt remains pending across notifications');
   assert.equal(await count('/api/execution/control/start'),1,'pending reads never replay commands');
   await act(`poll.loseStart=false;document.querySelector('[data-scope-control=project] [data-scope-retry]').click();await poll.tick(0)`);
@@ -189,6 +244,28 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   assert.deepEqual(await evaluate('poll.count()'),{});assert.equal(await evaluate('poll.streams-poll.aborted'),0);
   await act(`poll.visibility(false);window.dispatchEvent(new Event('focus'));await poll.tick(0)`);
   assert.equal(await count(detail),1); assert.equal(await count(control),1);assert.equal(await evaluate('poll.streams-poll.aborted'),1);
+
+  // Detail failures use their controller's lifetime; log snapshots keep their own protocol.
+  await act(`poll.calls=[];poll.partialRoute='${detail}';poll.partialRetryable=true;poll.emit();await poll.tick(0)`);
+  assert.match(await evaluate(`document.querySelector('[data-run-status]').textContent`),/조회 실패/);
+  await act(`poll.partialRoute='';await poll.tick(1000)`);
+  assert.equal(await count(detail),2,'retryable partial owner projection recovers without another event');
+  assert.equal(await evaluate(`document.querySelector('[data-run-status]').hidden`),true);
+  await act(`poll.calls=[];poll.partialRoute='${detail}';poll.partialRetryable=true;poll.emit();await poll.tick(60000)`);
+  assert.equal(await count(detail),4,'successful sibling reads do not replenish partial-failure retry budget');
+  assert.match(await evaluate(`document.querySelector('[data-run-status]').textContent`),/다시 조회할 수 있습니다/,'exhausted retry budget does not promise another automatic read');
+  await act(`poll.calls=[];poll.partialRoute='${detail}';poll.partialRetryable=false;poll.emit();await poll.tick(60000)`);
+  assert.equal(await count(detail),1,'non-retryable partial owner projection is not retried');
+  await act(`poll.partialRoute='';poll.emit();await poll.tick(0);poll.calls=[];
+    poll.failOnce='${detail}';poll.emit();await poll.tick(0);document.querySelector('[data-close-detail]').click();await poll.tick(60000)`);
+  assert.equal(await count(detail),1,'closing a detail cancels its pending retry');
+  assert.equal(await count(tasks),1,'disposed detail retry cannot wake the workspace');
+  await act(`document.querySelector('[data-task=B] [data-task-detail]').click();await poll.tick(0);
+    poll.calls=[];poll.holds.set('${detail}',new Promise(resolve=>poll.release=resolve));poll.emit();await poll.tick(0);
+    document.querySelector('[data-close-detail]').click();poll.failOnce='${detail}';poll.holds.delete('${detail}');poll.release();await poll.tick(60000)`);
+  assert.equal(await count(detail),1,'disposed detail late failure cannot schedule a retry');
+  assert.equal(await count(tasks),1);
+  await act(`document.querySelector('[data-task=B] [data-task-detail]').click();await poll.tick(0)`);
 
   // Workspace refreshes must preserve the detail's queued tab-0 read.
   await act(`document.querySelector('#run-tab-0').click();await poll.tick(0);poll.calls=[];
@@ -243,17 +320,20 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('poll.streams-poll.aborted'),1,'renewal leaves one detail stream');
   await act(`poll.calls=[];poll.holds.set('${tasks}',new Promise(resolve=>poll.release=resolve));poll.emit();await poll.tick(0);
     poll.autoReady=false;document.querySelector('#task-project').value='project';document.querySelector('#task-bearer').value='inflight-renewed';document.querySelector('[data-connect]').requestSubmit();await poll.tick(0);
-    poll.bundle.Objective='Renewed latest snapshot';poll.holds.delete('${tasks}');poll.release();await poll.tick(0)`);
+    poll.bundle.Objective='Renewed latest snapshot';poll.failOnce='${tasks}';poll.holds.delete('${tasks}');poll.release();await poll.tick(0)`);
   assert.equal(await count(tasks),1,'auth renewal cannot query before replacement ready');
   await act(`poll.emit('ready');await poll.tick(0)`);
   assert.equal(await count(tasks),2,'auth renewal retains fresh read after old inflight completion');
   assert.match(await evaluate('document.querySelector("[data-goals]").textContent'),/Renewed latest snapshot/);
   assert.equal(await evaluate(`poll.calls.filter(c=>c.route==='${tasks}').at(-1).auth`),'Bearer inflight-renewed');
+  await act('poll.calls=[];await poll.tick(60000)');
+  assert.deepEqual(await evaluate('poll.count()'),{},'late old-auth failure cannot schedule retry in the new session');
   await act(`document.querySelector('[data-task=A] [data-task-detail]').click();await poll.tick(0);
+    poll.failOnce='${tasks}';poll.emit();await poll.tick(0);
     window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}));poll.calls=[];
     window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));poll.visibility(false);
     window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(60000)`);
   assert.equal(await count(control),0); assert.equal(await count(detail),0);assert.equal(await evaluate('poll.streams-poll.aborted'),0);
-  console.log('Subscription lifecycle: zero idle reads; burst/inflight coalescing, exact Start replay, tab queue, BFCache restore, disposal and stream checks passed.');
+  console.log('Subscription lifecycle: bounded transient/partial failure recovery and cancellation; zero idle reads; burst/inflight coalescing, exact Start replay, tab queue, BFCache restore, disposal and stream checks passed.');
 
 }

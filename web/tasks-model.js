@@ -30,7 +30,7 @@ export function createAPI(bearer, transport = fetch) {
     const response = await transport(route, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
       body: JSON.stringify(payload), cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30000),
-    });
+    }).catch(error => { throw Object.assign(error, { transientReadFailure: true }); });
     if (!response.ok) {
       // Never echo raw server/provider text. 5xx/transport failures may follow a
       // committed mutation, so only an exact replay may resolve their outcome.
@@ -39,7 +39,11 @@ export function createAPI(bearer, transport = fetch) {
       try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) { ownerCode = body.Error; code += ` · ${ownerCode}`; } } catch { /* Non-JSON authority response. */ }
       throw Object.assign(new Error(code), { status: response.status, code: ownerCode, definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
     }
-    return response.json();
+    return response.json().catch(error => {
+      // This request's only abort source is its timeout, including during body reads.
+      if (['TypeError', 'TimeoutError', 'AbortError'].includes(error.name)) error.transientReadFailure = true;
+      throw error;
+    });
   };
   api.openRunLogStream = (payload, options = {}) => openRunLogStream(bearer, payload, { ...options, transport });
   api.openProjectChanges = (project, options) => openProjectChanges(bearer, project, { ...options, transport });

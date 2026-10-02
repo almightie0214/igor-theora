@@ -35,7 +35,7 @@ export class RunDetailController {
     let changedScope = false;
     this.loading = !background; this.backgroundLoading = background; this.error = ''; if (!background) this.changed();
     try {
-	  const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor });
+	  const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor }, { isCurrent: () => generation === this.generation && !this.disposed && !this.suspended });
 	  if (generation !== this.generation) return;
 	  this.projection = next;
 	  if (next.Flow?.Status !== 'ok') throw Error(ownerProjectionStatus('Flow', next.Flow) || 'Flow 조회 실패');
