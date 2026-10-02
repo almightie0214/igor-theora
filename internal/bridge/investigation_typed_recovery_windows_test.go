@@ -17,17 +17,22 @@ import (
 // Gate and independent Review. No receipt or OwnerEvidence is manufactured.
 func TestTypedReviewExhaustionRecoversThroughMaestroAndBridge(t *testing.T) {
 	f := productPipelineFixture(t)
+	defer logReviewFixtureFailure(t, f)
 	installClarificationReviewModel(t, f)
 	bundle := registerTypedExhaustionTask(t, f)
 	first := waitClarificationReviewStop(t, f, bundle.ID, bundle.Tasks[0].ID, "")
+	before, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
+	if err != nil || !before.Active {
+		t.Fatalf("settled Review lost original Start before scheduler shutdown: scope=%+v error=%v", before, err)
+	}
 	session := f.server.development
 	// Drain only this fixture scheduler between owner operations. This is not a
 	// user Stop, scope mutation or authority grant; no worker is active now.
 	session.cancel()
 	<-session.done
-	before, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
-	if err != nil {
-		t.Fatal(err)
+	drained, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
+	if err != nil || !drained.Active || drained.CommandID != before.CommandID || drained.Revision != before.Revision {
+		t.Fatalf("scheduler shutdown changed original Start: before=%+v after=%+v error=%v", before, drained, err)
 	}
 	requirements, err := f.server.runtime.root.flow.QueryTaskRequirements(t.Context(), "project", bundle.ID, bundle.Tasks[0].ID)
 	if err != nil {

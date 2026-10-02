@@ -23,6 +23,7 @@ import (
 // receipts or descendant-cleanup evidence to make this fixture run on Linux.
 func TestProjectReviewClarificationResumesWithoutAmendment(t *testing.T) {
 	f := productPipelineFixture(t)
+	defer logReviewFixtureFailure(t, f)
 	requests := installClarificationReviewModel(t, f)
 	bundle := registerReviewPublicationTask(t, f)
 	task := bundle.Tasks[0].ID
@@ -146,6 +147,7 @@ func assertClarificationReviewContinuity(t *testing.T, f *sessionFixture, first,
 // deliberately differs from the ordinary interpretation correction above.
 func TestProjectReviewApprovedAmendmentRequiresSeparateStart(t *testing.T) {
 	f := productPipelineFixture(t)
+	defer logReviewFixtureFailure(t, f)
 	requests := installClarificationReviewModel(t, f)
 	bundle := registerReviewPublicationTask(t, f)
 	task := bundle.Tasks[0].ID
@@ -163,6 +165,10 @@ func TestProjectReviewApprovedAmendmentRequiresSeparateStart(t *testing.T) {
 	if err != nil || claim.Request != nil || claim.Reason != "execution_held" {
 		t.Fatal("amendment implicitly started a worker", claim, err)
 	}
+	// Adoption retired the old graph. Let its live scheduler finish that scope
+	// before displaying the next Start preview; a preview racing that completion
+	// must remain stale (covered separately by the Flow owner regression).
+	waitAmendedReviewScopeEnd(t, f)
 	var preview flow.ExecutionStartPreview
 	f.api(t, "/api/execution/control/preview", localExecutionStartPreview{Project: "project", Kind: flow.TargetTask, Goal: bundle.ID, Task: task}, &preview)
 	var started flow.ExecutionStartReceipt
@@ -182,6 +188,54 @@ func TestProjectReviewApprovedAmendmentRequiresSeparateStart(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("new Review invocation did not receive adopted requirements")
+	}
+}
+
+func waitAmendedReviewScopeEnd(t *testing.T, f *sessionFixture) {
+	t.Helper()
+	f.server.development.signal.wake()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		scope, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !scope.Active {
+			if scope.EndReason != "quiescent" {
+				t.Fatalf("adopted graph ended old scope unexpectedly: %+v", scope)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("retired Review scope did not reach owner quiescence")
+}
+
+// Keep safe owner facts when the public API intentionally returns a bounded
+// error. Never log raw model packets, credentials or protected authority data.
+func logReviewFixtureFailure(t *testing.T, f *sessionFixture) {
+	t.Helper()
+	if !t.Failed() {
+		return
+	}
+	scope, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
+	t.Logf("failure scope: command=%s revision=%d epoch=%d active=%t end_reason=%s error=%v", scope.CommandID, scope.Revision, scope.Epoch, scope.Active, scope.EndReason, err)
+	rows, err := f.server.runtime.database.Query(`SELECT entity_id, json_extract(evidence,'$.Failure.ChildCall'), json_extract(evidence,'$.Failure.Owner'), json_extract(evidence,'$.Failure.ErrorKind') FROM flow_events WHERE project='project' AND json_extract(evidence,'$.Kind')='execution_start_aborted'`)
+	if err != nil {
+		t.Logf("failure receipt query: %v", err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var command string
+		var child, owner, kind *string
+		if err := rows.Scan(&command, &child, &owner, &kind); err != nil {
+			t.Logf("failure receipt decode: %v", err)
+			return
+		}
+		if child != nil && owner != nil && kind != nil {
+			t.Logf("Start failure: command=%s child=%s owner=%s kind=%s", command, *child, *owner, *kind)
+		}
 	}
 }
 

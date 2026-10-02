@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,11 +19,7 @@ import (
 // recovery owners. A server reads the POST then drops the connection without a
 // terminal event; neither a completed model response nor a Tool effect is invented.
 func TestTaskInputUnknownDispatchRetainsPacketAfterReopen(t *testing.T) {
-	s, c, authority := configuredProductionRoute(t, false, func(c *AdmissionCommand, _ *admittedRoute) {
-		// The existing owner must retain unknown usage under an explicit cap rather
-		// than approving checkpoint abandonment as an unlimited-budget model retry.
-		c.Budget.InputTokens = &BudgetLimit{Value: 1000000, Source: "fixture-policy", Principal: "operator", Reason: "retain unknown usage"}
-	})
+	s, c, authority := productionRouteSetup(t, false)
 	input, boundary := unknownDispatchTaskInput(t, s, c)
 	authority.TaskInput = func(_ context.Context, _ CallExecutionClaim, apply func(TaskInputBoundary) error) error {
 		return apply(boundary)
@@ -31,24 +28,15 @@ func TestTaskInputUnknownDispatchRetainsPacketAfterReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, bodies, sends := lostTaskInputResponseServer(t)
-	defer server.Close()
-	executor := NewCodexExecutor(s)
-	executor.transport.endpoint = server.URL
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "input-unknown-transport", WindowSteps: 2}}
-	result, err := NewAgentExecutor(s, authority).ExecuteCodex(t.Context(), command, executor)
-	if !errors.Is(err, ErrRunWaiting) || sends.Load() != 1 || result.Outcome != "waiting" {
-		t.Fatalf("expected one uncertain send, got calls=%d result=%+v err=%v", sends.Load(), result, err)
+	wire := sendUnknownTaskRequest(t, s, authority, command)
+	if strings.Count(wire, original.Body) != 1 {
+		t.Fatal("sent packet omitted or duplicated input")
 	}
-	wire := <-bodies
-	if !strings.Contains(wire, original.Body) {
-		t.Fatal("sent packet omitted input")
-	}
-	prior := assertUnknownTaskDispatch(t, s, c, original)
-	assertUnknownTaskRecoveryDisposition(t, s, prior)
-	var beforeCursor int64
-	if err = s.db.QueryRow(`SELECT cursor FROM studio_loops WHERE run_id=?`, c.Run).Scan(&beforeCursor); err != nil {
-		t.Fatal(err)
+	prior := assertUnknownTaskDispatch(t, s, c, original, 1)
+	original, err = s.SubmitTaskMessage(t.Context(), input)
+	if err != nil || original.Invocation != prior.Invocation.Request.ID || original.State != "invocation_received" {
+		t.Fatal("original input lacks the committed inclusion receipt", original, err)
 	}
 	late := input
 	late.Command = "late-after-unknown"
@@ -56,20 +44,42 @@ func TestTaskInputUnknownDispatchRetainsPacketAfterReopen(t *testing.T) {
 	if _, err = s.SubmitTaskMessage(t.Context(), late); err != nil {
 		t.Fatal(err)
 	}
-	reopened := reopenUnknownTaskStore(t, s)
-	executor = NewCodexExecutor(reopened)
-	executor.transport.endpoint = server.URL
-	replay, replayErr := NewAgentExecutor(reopened, authority).ExecuteCodex(t.Context(), command, executor)
-	if !errors.Is(replayErr, ErrRunWaiting) || sends.Load() != 1 || replay.Outcome != "waiting" {
-		t.Fatal("unknown call authorized another send", sends.Load(), replay, replayErr)
+	var beforeCursor int64
+	if err = s.db.QueryRow(`SELECT cursor FROM studio_loops WHERE run_id=?`, c.Run).Scan(&beforeCursor); err != nil {
+		t.Fatal(err)
 	}
-	assertUnknownTaskRecoveryDisposition(t, reopened, prior)
-	assertUnknownTaskRecoveryWait(t, reopened, c.Run, beforeCursor)
-	after := assertUnknownTaskDispatch(t, reopened, c, original)
+	reopened := reopenUnknownTaskStore(t, s)
+	// Unlimited policy permits the owner to abandon this uncertain model attempt.
+	// The same loop command advances to a new invocation; it never resends the old one.
+	nextWire := sendUnknownTaskRequest(t, reopened, authority, command)
+	if strings.Count(nextWire, late.Body) != 1 || strings.Count(nextWire, original.Body) > 1 {
+		t.Fatal("next call omitted late input or duplicated historical input")
+	}
+	after := assertUnknownTaskDispatch(t, reopened, c, original, 2)
 	if !reflect.DeepEqual(prior, after) {
 		t.Fatal("recovery changed original invocation evidence")
 	}
-	assertUnknownTaskInputReceipts(t, reopened, input, late, prior.Invocation.Request.ID)
+	assertUnknownTaskRecoveryDisposition(t, reopened, prior)
+	assertUnknownTaskRecoveryWait(t, reopened, c.Run, beforeCursor)
+	assertRetriedTaskInputBindings(t, reopened, c.Lane, input, late, original)
+}
+
+// Cancellation occurs only after the actual HTTP server receives the body. It
+// leaves the existing owner to persist unknown dispatch and suspend the loop.
+func sendUnknownTaskRequest(t *testing.T, s *Store, authority ExecutionAuthority, command LoopCommand) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server, bodies, sends := lostTaskInputResponseServer(t, cancel)
+	defer server.Close()
+	executor := NewCodexExecutor(s)
+	executor.transport.endpoint = server.URL
+	result, err := NewAgentExecutor(s, authority).ExecuteCodex(ctx, command, executor)
+	if !errors.Is(err, ErrRunWaiting) || sends.Load() != 1 || result.Outcome != "interrupted" {
+		t.Fatalf("expected one uncertain send, got calls=%d result=%+v err=%v", sends.Load(), result, err)
+	}
+	assertUnknownTaskRecoveryWait(t, s, command.Run, 0)
+	return <-bodies
 }
 
 func unknownDispatchTaskInput(t *testing.T, s *Store, c CodexDispatchCommand) (TaskMessageCommand, TaskInputBoundary) {
@@ -84,10 +94,10 @@ func unknownDispatchTaskInput(t *testing.T, s *Store, c CodexDispatchCommand) (T
 	return input, boundary
 }
 
-func assertUnknownTaskDispatch(t *testing.T, s *Store, c CodexDispatchCommand, original TaskMessageReceipt) DispatchEvidence {
+func assertUnknownTaskDispatch(t *testing.T, s *Store, c CodexDispatchCommand, original TaskMessageReceipt, intents int) DispatchEvidence {
 	t.Helper()
 	var dispatch string
-	if err := s.db.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&dispatch); err != nil {
+	if err := s.db.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE run_id=? ORDER BY rowid LIMIT 1`, c.Run).Scan(&dispatch); err != nil {
 		t.Fatal(err)
 	}
 	out, err := s.DispatchEvidence(t.Context(), c.Lane, c.Run, dispatch)
@@ -105,8 +115,8 @@ func assertUnknownTaskDispatch(t *testing.T, s *Store, c CodexDispatchCommand, o
 		t.Fatal("original request changed")
 	}
 	var count int
-	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&count); err != nil || count != 1 {
-		t.Fatal("duplicate invocation intent", count, err)
+	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&count); err != nil || count != intents {
+		t.Fatal("unexpected invocation intent count", count, err)
 	}
 	return out
 }
@@ -153,7 +163,7 @@ func assertUnknownTaskInputReceipts(t *testing.T, s *Store, input, late TaskMess
 	}
 }
 
-func lostTaskInputResponseServer(t *testing.T) (*httptest.Server, <-chan string, *atomic.Int32) {
+func lostTaskInputResponseServer(t *testing.T, cancel context.CancelFunc) (*httptest.Server, <-chan string, *atomic.Int32) {
 	t.Helper()
 	var sends atomic.Int32
 	bodies := make(chan string, 2)
@@ -164,6 +174,7 @@ func lostTaskInputResponseServer(t *testing.T) (*httptest.Server, <-chan string,
 			t.Error(err)
 		}
 		bodies <- string(body)
+		cancel()
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			t.Error(err)
@@ -179,7 +190,7 @@ func lostTaskInputResponseServer(t *testing.T) (*httptest.Server, <-chan string,
 func assertUnknownTaskRecoveryDisposition(t *testing.T, s *Store, out DispatchEvidence) {
 	t.Helper()
 	var raw, digest, response []byte
-	err := s.db.QueryRow(`SELECT r.evidence,r.digest,p.evidence FROM studio_http_responses r JOIN studio_http_responses p ON p.dispatch=r.dispatch AND p.kind='response' WHERE r.dispatch=? AND r.kind='recovery_decision' ORDER BY r.sequence DESC LIMIT 1`, out.Dispatch).Scan(&raw, &digest, &response)
+	err := s.db.QueryRow(`SELECT r.evidence,r.digest,p.evidence FROM studio_http_responses r JOIN studio_http_responses p ON p.dispatch=r.dispatch AND p.kind='response' WHERE r.dispatch=? AND r.kind='retry_disposition' ORDER BY r.sequence DESC LIMIT 1`, out.Dispatch).Scan(&raw, &digest, &response)
 	if err != nil {
 		t.Fatal("unknown recovery owner recorded no disposition", err)
 	}
@@ -190,7 +201,7 @@ func assertUnknownTaskRecoveryDisposition(t *testing.T, s *Store, out DispatchEv
 	if !bytes.Equal(digest, responseDigest(raw)) || !bytes.Equal(d.EvidenceDigest, responseDigest(response)) {
 		t.Fatal("recovery disposition lost original evidence binding")
 	}
-	if d.Run != AgentRunID(out.Operation.Binding.AgentRun) || d.Dispatch != out.Dispatch || d.EvidenceKind != "response" || d.Action != "wait_for_policy" || d.Reason != "budget_uncertainty" || d.NextAction != "approve_uncertainty_or_confirm_usage" {
+	if d.Run != AgentRunID(out.Operation.Binding.AgentRun) || d.Dispatch != out.Dispatch || d.EvidenceKind != "response" || d.Action != "abandon_and_retry" || d.Reason != "worker_checkpoint_incomplete" || d.NextAction != "admit_new_invocation" {
 		t.Fatal("unexpected recovery disposition", d)
 	}
 }
@@ -206,4 +217,64 @@ func assertUnknownTaskRecoveryWait(t *testing.T, s *Store, run AgentRunID, befor
 	if state != "waiting" || cursor <= before || len(result) != 0 {
 		t.Fatal("replay did not acquire and preserve the owner wait", state, cursor, before, string(result))
 	}
+}
+
+func assertRetriedTaskInputBindings(t *testing.T, s *Store, lane LaneRef, input, late TaskMessageCommand, expected TaskMessageReceipt) {
+	t.Helper()
+	original, err := s.SubmitTaskMessage(t.Context(), input)
+	if err != nil || original != expected {
+		t.Fatal("original inclusion receipt changed", original, err)
+	}
+	next, err := s.TaskMessage(t.Context(), late.Project, late.Goal, late.Task, late.Command)
+	if err != nil || next.State != "invocation_received" || next.Invocation == original.Invocation || next.Invocation == "" {
+		t.Fatal("late input lacks its own next invocation", next, err)
+	}
+	var dispatch string
+	if err = s.db.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, original.Run).Scan(&dispatch); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.DispatchEvidence(t.Context(), lane, original.Run, dispatch)
+	if err != nil || out.Invocation == nil {
+		t.Fatal(out, err)
+	}
+	if out.Invocation.Request.ID != next.Invocation || out.Invocation.NoDispatch || out.Invocation.Result.Terminal.Effect != "" {
+		t.Fatal("next input did not reach its own unknown call", out)
+	}
+	assertTaskInputSegments(t, out.Invocation.Request, original, next)
+	assertUnknownRetryAccounting(t, s, original)
+}
+
+func assertTaskInputSegments(t *testing.T, request InvocationRequest, original, next TaskMessageReceipt) {
+	t.Helper()
+	counts := map[string]int{}
+	for _, part := range request.Content {
+		counts[part.ID]++
+	}
+	if counts[fmt.Sprintf("lane-message-%d", original.Sequence)] > 1 || counts[fmt.Sprintf("lane-message-%d", next.Sequence)] != 1 {
+		t.Fatal("input segment duplicated or missing", counts)
+	}
+}
+
+func assertUnknownRetryAccounting(t *testing.T, s *Store, original TaskMessageReceipt) {
+	t.Helper()
+	var raw []byte
+	if err := s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, original.Run).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var budget BudgetSummary
+	if err := json.Unmarshal(raw, &budget); err != nil {
+		t.Fatal(err)
+	}
+	if runBudgetSettled(budget) || len(budget.ModelRetryCharges) != 1 || budget.ModelRetryCharges[0].Invocation != original.Invocation {
+		t.Fatal("retry lost uncertainty or duplicated supervisory charge", budget)
+	}
+	for _, meter := range budget.InvocationMeters {
+		if meter.Invocation == original.Invocation {
+			if meter.Usage.Input.Value != nil || meter.Usage.Output.Value != nil {
+				t.Fatal("retry invented original provider usage", meter)
+			}
+			return
+		}
+	}
+	t.Fatal("retry discarded original unknown usage")
 }
