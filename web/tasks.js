@@ -57,6 +57,8 @@ export function mountTasks(shell) {
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
+  const allScopes = ['flow','crew','studio','accounts','rotation','session'];
+  const pendingScopes = new Set();
   let refreshTimer, workspaceRefresh, refreshQueued = false, disposed = false, pageSuspended = false;
   let snapshotRetryTimer, snapshotRetryAttempt = 0, snapshotRetryReaders = [];
   let subscription, reconnectTimer, subscriptionReady = false, subscriptionGeneration = 0, authRequired = false, settingsRefreshPending = false;
@@ -127,17 +129,17 @@ export function mountTasks(shell) {
     subscriptionGeneration++; subscriptionReady = false; clearSnapshotRetry();
     clearTimeout(reconnectTimer); reconnectTimer = undefined;
     subscription?.abort(); subscription = undefined;
-    clearTimeout(refreshTimer); refreshTimer = undefined; refreshQueued = false;
+    clearTimeout(refreshTimer); refreshTimer = undefined; refreshQueued = false; pendingScopes.clear();
     graph.subscriptionChanged();
   }
   function startSubscription() {
     if (!canObserve() || subscription || authRequired) return;
     const generation = ++subscriptionGeneration, controller = new AbortController();
     subscription = controller;
-    void api.openProjectChanges(model.project, { signal: controller.signal, onEvent(type) {
+    void api.openProjectChanges(model.project, { signal: controller.signal, onEvent(type, scopes) {
       if (generation !== subscriptionGeneration || !canObserve()) return;
       if (type === 'ready') { subscriptionReady = true; graph.subscriptionChanged(); requestRefresh(); }
-      if (type === 'changed') requestRefresh();
+      if (type === 'changed') requestRefresh(false, scopes);
       if (type === 'server_closing') { subscriptionReady = false; clearSnapshotRetry(); graph.subscriptionChanged(); }
     } }).then(state => {
       if (generation !== subscriptionGeneration) return;
@@ -153,37 +155,50 @@ export function mountTasks(shell) {
     if (!settingsRefreshPending) return;
     settingsRefreshPending = false; requestRefresh();
   }
-  async function refreshWorkspace(refreshHistory = true) {
+  async function refreshWorkspace(refreshHistory = true, scopes = allScopes) {
+    const dirty = scope => scopes.includes(scope);
     if (!canObserve() || !subscriptionReady) return model?.freshness || 'disconnected';
-    if (workspaceRefresh) { refreshQueued = true; return workspaceRefresh; }
+    if (workspaceRefresh) { scopes.forEach(scope => pendingScopes.add(scope)); refreshQueued = true; return workspaceRefresh; }
     workspaceRefresh = (async () => {
       if (['work', 'history'].includes(currentPage)) {
         const previous = model.snapshot;
-        await Promise.all([model.refresh(!model.refreshing), scope.refresh(true), execution.refresh()]);
+        await Promise.all([
+          dirty('flow') && model.refresh(!model.refreshing),
+          ['flow','studio','session'].some(dirty) && scope.refresh(true),
+          dirty('session') && execution.refresh(),
+        ]);
         // replace() already invalidates or remounts the selected detail.
-        if (previous === model.snapshot) graph.refreshDetail();
-        if (currentPage === 'history' && refreshHistory) await activity.refresh(model.freshness);
-      } else if (currentPage === 'settings') {
+        if (previous === model.snapshot && ['flow','studio','crew','session'].some(dirty)) graph.refreshDetail();
+        if (currentPage === 'history' && refreshHistory && ['flow','studio','crew','session'].some(dirty)) await activity.refresh(model.freshness);
+      } else if (currentPage === 'settings' && (dirty(currentSection) || currentSection === 'roles' && (dirty('crew') || dirty('accounts')) || currentSection === 'rotation' && dirty('studio'))) {
         const settings = { roles, accounts, rotation }[currentSection];
         if (settings?.busy()) settingsRefreshPending = true;
         else { settingsRefreshPending = false; await settings?.refresh(); }
       }
-      await accountSummary.refresh();
+      if (dirty('accounts')) await accountSummary.refresh();
       return model.freshness;
     })();
     try { return await workspaceRefresh; }
     finally {
       workspaceRefresh = undefined;
-      if (refreshQueued) { refreshQueued = false; requestRefresh(true); }
+      if (refreshQueued) { refreshQueued = false; requestRefresh(true, []); }
     }
   }
-  function requestRefresh(retry = false) {
+  function requestRefresh(retry = false, scopes = allScopes) {
     if (!canObserve() || !subscriptionReady) return;
-    if (retry !== true) clearSnapshotRetry(); // Only external wakeups replenish the budget.
+    scopes.forEach(scope => pendingScopes.add(scope));
+    if (retry !== true) {
+      if (scopes.length === allScopes.length) clearSnapshotRetry();
+      else snapshotRetryAttempt = 0; // Replenish the budget without canceling another projection’s pending recovery.
+    }
     if (workspaceRefresh) { refreshQueued = true; return; }
     if (refreshQueued) return;
     refreshQueued = true;
-    refreshTimer = setTimeout(() => { refreshTimer = undefined; refreshQueued = false; void refreshWorkspace(); }, 0);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined; refreshQueued = false;
+      const scopes = [...pendingScopes]; pendingScopes.clear();
+      void refreshWorkspace(true, scopes);
+    }, 0);
   }
   function visibilityChanged() {
     if (canObserve()) { startSubscription(); requestRefresh(); }

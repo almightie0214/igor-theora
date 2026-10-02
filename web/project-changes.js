@@ -22,7 +22,7 @@ export async function readProjectChanges(stream, onEvent) {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      // Frames are tiny (only {}); bound bytes before decoding or appending.
+      // Frames carry only bounded projection categories; bound bytes before decoding or appending.
       for (const byte of value) {
         if (++size > 4096) throw Error('project_event_too_large');
         buffer += decoder.decode(new Uint8Array([byte]), { stream: true });
@@ -32,11 +32,14 @@ export async function readProjectChanges(stream, onEvent) {
         size = 0;
         const fields = lines.filter(line => !line.startsWith(':')); lines = [];
         if (!fields.length) continue;
-        if (fields.length !== 2 || !/^event: ?(ready|changed|server_closing)$/.test(fields[0]) || !/^data: ?\{\}$/.test(fields[1])) throw Error('invalid_project_event');
+        if (fields.length !== 2 || !/^event: ?(ready|changed|server_closing)$/.test(fields[0]) || !/^data: /.test(fields[1])) throw Error('invalid_project_event');
         const type = fields[0].slice(6).trim();
+        const data = JSON.parse(fields[1].slice(6));
+        const scopes = data?.Scopes;
+        if (type === 'changed' ? !scopes?.length || !Array.isArray(scopes) || Object.keys(data).length !== 1 || scopes.length > 6 || new Set(scopes).size !== scopes.length || scopes.some(scope => !['flow','crew','studio','accounts','rotation','session'].includes(scope)) : JSON.stringify(data) !== '{}') throw Error('invalid_project_event');
         if (type === 'ready' ? ready : type === 'changed' && !ready) throw Error('invalid_project_event_order');
         if (type === 'ready') ready = true;
-        onEvent(type);
+        onEvent(type, scopes);
         if (type === 'server_closing') return;
       }
     }

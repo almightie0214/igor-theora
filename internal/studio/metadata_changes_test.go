@@ -3,8 +3,10 @@ package studio
 import (
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -108,16 +110,110 @@ func TestMetadataChangesExcludeLogFragmentsIncludeLifecycleAndBudget(t *testing.
 	metadataSignal(t, changed, true)
 }
 
-func metadataSignal(t *testing.T, changed <-chan struct{}, want bool) {
+func metadataSignal(t *testing.T, changed <-chan MetadataChange, want bool) MetadataChange {
 	t.Helper()
 	select {
-	case <-changed:
+	case change := <-changed:
 		if !want {
 			t.Fatal("unexpected metadata notification")
 		}
+		return change
 	default:
 		if want {
 			t.Fatal("missing committed metadata notification")
 		}
 	}
+	return 0
+}
+
+func metadataToolsFixture(t *testing.T) (*Store, AdmissionCommand, RunManifest, <-chan MetadataChange) {
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "metadata-tools.sqlite"))
+	c := manifestFixture(t, s)
+	c.Execution.Workspace = t.TempDir()
+	var material map[string]any
+	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
+		t.Fatal(err)
+	}
+	material["Tools"] = []string{"workspace.read", "source.read"}
+	raw, _ := json.Marshal(material)
+	c.Crew, _ = CaptureCrewMaterial(raw, sha256.Sum256(raw))
+	m, err := admitSessionFixture(s, t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.Execution.Workspace, "AGENTS.md"), []byte("read me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	changed, cancel, err := s.SubscribeMetadataChanges()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cancel)
+	return s, c, m, changed
+}
+
+func TestMetadataChangesMergeCategoriesAndReadTools(t *testing.T) {
+	s, c, m, changed := metadataToolsFixture(t)
+	for i := range 30 {
+		call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: fmt.Sprintf("read-%d", i), Tool: "workspace.read", Path: "AGENTS.md"}
+		result, err := s.DispatchTool(t.Context(), call)
+		if err != nil || result.Status != ToolSucceeded {
+			t.Fatal(result, err)
+		}
+		if _, err := s.DispatchTool(t.Context(), call); err != nil {
+			t.Fatal(err)
+		}
+		metadataSignal(t, changed, false)
+	}
+	// A failed read is still visible, and cannot inherit the previous silent flag.
+	result, err := s.DispatchTool(t.Context(), ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: "missing", Tool: "workspace.read", Path: "missing"})
+	if err != nil || result.Status != ToolFailed {
+		t.Fatal(result, err)
+	}
+	if got := metadataSignal(t, changed, true); got != MetadataExecution {
+		t.Fatal(got)
+	}
+	if _, err := s.CreateOAuthAccount(t.Context(), OperatorAccountCommand{Command: "create", Name: "account"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PublishRotation(t.Context(), PolicyCaller{Principal: "admin", Administrator: true}, RotationCommand{Command: "rotate", Provider: "openai", Mode: RotationSequential}); err != nil {
+		t.Fatal(err)
+	}
+	if got := metadataSignal(t, changed, true); got != MetadataAccounts|MetadataRotation {
+		t.Fatal("lost pending category", got)
+	}
+	metadataSignal(t, changed, false)
+}
+
+func TestMetadataChangesSourceRetrieval(t *testing.T) {
+	s, c, m, changed := metadataToolsFixture(t)
+	// Project source reads append canonical retrieval evidence, unlike workspace reads.
+	source, err := s.ProjectSource(t.Context(), ProjectSourceCommand{Project: c.Lane.Room.Project, Command: "source", Kind: "knowledge", Lineage: "source", Revision: sha256.Sum256([]byte("source")), Projection: []byte("source"), ProjectReadable: true, Available: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadataSignal(t, changed, true)
+	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: "source-read", Tool: "source.read", Source: source.Source, Limit: 6}
+	read, err := s.DispatchTool(t.Context(), call)
+	if err != nil || read.Status != ToolSucceeded {
+		t.Fatal(read, err)
+	}
+	if got := metadataSignal(t, changed, true); got != MetadataExecution {
+		t.Fatal(got)
+	}
+	evidence, err := s.QueryEvidence(t.Context(), c.Lane, m.ID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range evidence {
+		found = found || item.Kind == EvidenceLearningOpened
+	}
+	if !found {
+		t.Fatal("missing source retrieval evidence")
+	}
+	if _, err := s.DispatchTool(t.Context(), call); err != nil {
+		t.Fatal(err)
+	}
+	metadataSignal(t, changed, false)
 }

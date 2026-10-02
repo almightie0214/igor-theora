@@ -185,6 +185,10 @@ func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCa
 		if e != nil {
 			return e
 		}
+		// Successful reads change receipt/log evidence, not execution projections.
+		if c.Tool == "workspace.read" && r.Status == ToolSucceeded {
+			s.metadataPending = metadataLogOnly
+		}
 		if c.Tool == "source.read" && r.Status == ToolSucceeded && validProjectSourceHandle(c.Source) {
 			if e = recordOpenedRetrievalTx(persist, tx, c, r); e != nil {
 				return e
@@ -223,6 +227,9 @@ func (s *Store) beginFileToolCall(ctx context.Context, c ToolCall, digest [32]by
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, c.Run, c.ID, digest[:], receipt)
+		if e == nil && c.Tool == "workspace.read" {
+			s.metadataPending = metadataLogOnly
+		}
 		fresh = e == nil
 		return toolPersistenceError(e)
 	})

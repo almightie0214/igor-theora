@@ -96,7 +96,7 @@ func (s *Store) commitRefresh(ctx context.Context, c refreshClaim, g verifiedGra
 			return e
 		}
 		request, _ := json.Marshal(c)
-		if e = saveAccount(ctx, tx, c.Command, request, out); e != nil {
+		if e = s.saveAccount(ctx, tx, c.Command, request, out); e != nil {
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `DELETE FROM studio_credentials WHERE account=? AND revision<>?`, a.ID, revision)

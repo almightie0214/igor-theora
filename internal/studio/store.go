@@ -46,16 +46,17 @@ var ErrConflict = errors.New("Studio command identity conflict")
 type Store struct {
 	temporaryTools *TemporaryToolPort
 	codexNetwork
-	db             *sql.DB
-	metadata       map[chan struct{}]struct{}
-	writer         sync.Mutex
-	closed         bool
-	subscriptions  map[*RunLogSubscription]struct{}
-	subscriptionWG sync.WaitGroup
-	refreshMu      sync.Mutex
-	refreshes      map[AccountID]*refreshFlight
-	availabilityMu sync.Mutex
-	availability   chan struct{}
+	db              *sql.DB
+	metadata        map[chan MetadataChange]struct{}
+	metadataPending MetadataChange // transaction-local classification, under writer
+	writer          sync.Mutex
+	closed          bool
+	subscriptions   map[*RunLogSubscription]struct{}
+	subscriptionWG  sync.WaitGroup
+	refreshMu       sync.Mutex
+	refreshes       map[AccountID]*refreshFlight
+	availabilityMu  sync.Mutex
+	availability    chan struct{}
 }
 
 //go:embed lane_messages_schema.sql
@@ -202,6 +203,7 @@ func (s *Store) transactionLocked(ctx context.Context, apply func(*sql.Tx) error
 	if metadata {
 		before = s.metadataWriteCount(ctx, tx)
 	}
+	s.metadataPending = 0
 	if err = apply(tx); err != nil {
 		return err
 	}

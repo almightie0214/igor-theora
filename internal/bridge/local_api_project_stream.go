@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 type localProjectStreamQuery struct{ Project flow.ProjectKey }
 
 // This uses the same authenticated admission, stream cap, shutdown and bounded
-// writes as Task logs. It has no cursor or owner payload: ready and changed both
-// tell the client to query its visible canonical projections.
+// writes as Task logs. It has no cursor or owner records: ready reloads snapshots and changed
+// identifies only the visible projection categories to query.
 func (h *LocalAPI) serveProjectStream(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != "/api/project/changes/stream" {
 		return false
@@ -107,13 +108,14 @@ func (h *LocalAPI) projectStreamError(w http.ResponseWriter, stream *localRunLog
 	}
 }
 
-func (h *LocalAPI) deliverProjectChanges(w http.ResponseWriter, stream *localRunLogStream, flowChanged, crewChanged, studioChanged, sessionChanged <-chan struct{}) {
+func (h *LocalAPI) deliverProjectChanges(w http.ResponseWriter, stream *localRunLogStream, flowChanged, crewChanged <-chan struct{}, studioChanged <-chan studio.MetadataChange, sessionChanged <-chan struct{}) {
 	heartbeat := time.NewTicker(localRunLogHeartbeatTime)
 	defer heartbeat.Stop()
 	for {
 		if writeRunLogServerClosing(w, stream, false) {
 			return
 		}
+		var scopes projectChanges
 		select {
 		case <-stream.closing:
 			_ = writeRunLogServerClosing(w, stream, false)
@@ -122,18 +124,22 @@ func (h *LocalAPI) deliverProjectChanges(w http.ResponseWriter, stream *localRun
 			_ = writeRunLogServerClosing(w, stream, false)
 			return
 		case _, ok := <-flowChanged:
+			scopes = projectFlow
 			if !ok {
 				return
 			}
 		case _, ok := <-crewChanged:
+			scopes = projectCrew
 			if !ok {
 				return
 			}
-		case _, ok := <-studioChanged:
+		case change, ok := <-studioChanged:
+			scopes = projectChanges(change) << 2
 			if !ok {
 				return
 			}
 		case <-sessionChanged:
+			scopes = projectSession
 			// Re-arm before writing: a change during the write remains observable.
 			sessionChanged = h.metadataSession.metadata.observe()
 		case <-heartbeat.C:
@@ -142,20 +148,52 @@ func (h *LocalAPI) deliverProjectChanges(w http.ResponseWriter, stream *localRun
 			}
 			continue
 		}
-		// Each owner channel holds at most one dirty bit. Drain the current burst
-		// before writing, so a subsequent commit always leaves a pending wake.
-		drainProjectChange(flowChanged)
-		drainProjectChange(crewChanged)
-		drainProjectChange(studioChanged)
-		if writeRunLogBytes(w, []byte("event: changed\ndata: {}\n\n")) != nil {
+		scopes = pendingProjectChanges(scopes, flowChanged, crewChanged, studioChanged)
+		if writeRunLogBytes(w, scopes.frame()) != nil {
 			return
 		}
 	}
 }
 
-func drainProjectChange(changed <-chan struct{}) {
+// The existing bounded dirty signal retains only projection categories.
+// No IDs, counts, credentials, event history or snapshot data cross this stream.
+type projectChanges uint8
+
+const (
+	projectFlow projectChanges = 1 << iota
+	projectCrew
+	projectStudio
+	projectAccounts
+	projectRotation
+	projectSession
+)
+
+func pendingProjectChanges(scopes projectChanges, flowChanged, crewChanged <-chan struct{}, studioChanged <-chan studio.MetadataChange) projectChanges {
 	select {
-	case <-changed:
+	case <-flowChanged:
+		scopes |= projectFlow
 	default:
 	}
+	select {
+	case <-crewChanged:
+		scopes |= projectCrew
+	default:
+	}
+	select {
+	case change := <-studioChanged:
+		scopes |= projectChanges(change) << 2
+	default:
+	}
+	return scopes
+}
+
+func (scopes projectChanges) frame() []byte {
+	names := []string{}
+	for i, name := range []string{"flow", "crew", "studio", "accounts", "rotation", "session"} {
+		if scopes&(1<<i) != 0 {
+			names = append(names, name)
+		}
+	}
+	data, _ := json.Marshal(struct{ Scopes []string }{names})
+	return append(append([]byte("event: changed\ndata: "), data...), '\n', '\n')
 }

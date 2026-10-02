@@ -50,7 +50,7 @@ func (s *Store) AccountLifecycle(ctx context.Context, c AccountLifecycleCommand)
 				return e
 			}
 		}
-		if e = saveAccount(ctx, tx, c.Command, request, a); e != nil {
+		if e = s.saveAccount(ctx, tx, c.Command, request, a); e != nil {
 			return e
 		}
 		out = operatorAccount(a)

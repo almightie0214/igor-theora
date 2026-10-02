@@ -27,7 +27,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
     };
     poll.visibility = hidden => { poll.hidden=hidden; document.dispatchEvent(new Event('visibilitychange')); };
     poll.count = () => Object.fromEntries([...new Set(poll.calls.map(c=>c.route))].sort().map(route=>[route,poll.calls.filter(c=>c.route===route).length]));
-    poll.emit = (type='changed') => poll.metadata.enqueue(new TextEncoder().encode('event: '+type+'\\ndata: {}\\n\\n'));
+    poll.emit = (type='changed',scopes=['flow','crew','studio','accounts','rotation','session']) => poll.metadata.enqueue(new TextEncoder().encode('event: '+type+'\\ndata: '+JSON.stringify(type==='changed'?{Scopes:scopes}:{})+'\\n\\n'));
     poll.bundle={Project:'project',ID:'goal',Key:'G',Objective:'Polling fixture',Graph:{ID:'graph',Revision:1},Edges:[],Tasks:['A','B'].map(ID=>({ID,Key:ID,Objective:ID,Workflow:{WorkflowRun:ID+'-workflow',Units:[{ID:ID+'-unit',Key:'Implement'}],Required:[ID+'-unit']}}))};
     poll.target=(Kind,Task='')=>({Kind,Project:'project',...(Kind!=='project'?{Goal:'goal'}:{}),...(Task?{Task}:{})});
     window.fetch = async (route, options) => {
@@ -100,6 +100,19 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   await writeFile(path.join(scratch,'subscription-after.json'), JSON.stringify(results,null,2)+'\n');
   console.log('Subscription request counts / 60 virtual seconds:', JSON.stringify(results));
   for(const [name,counts] of Object.entries(results))assert.deepEqual(counts,{},name+' has no steady metadata query or reconnect');
+  // Sustained categorized writes refresh only their consumers, and categories
+  // arriving during a read are unioned into the existing follow-up queue.
+  await act(`poll.calls=[];for(let i=0;i<30;i++){poll.emit('changed',['studio']);await poll.tick(200)}`);
+  assert.equal(await count(control),30);
+  for (const route of [tasks,'/api/studio/accounts/query','/api/development/query']) assert.equal(await count(route),0,'studio must not invalidate '+route);
+  await act(`poll.calls=[];poll.emit('changed',['accounts']);await poll.tick(0)`);
+  assert.deepEqual(await evaluate('poll.count()'),{'/api/studio/accounts/query':1});
+  await act(`poll.calls=[];poll.holds.set('${control}',new Promise(resolve=>poll.release=resolve));poll.emit('changed',['studio']);await poll.tick(0);
+    poll.emit('changed',['accounts']);poll.emit('changed',['flow']);await poll.tick(0);
+    poll.holds.delete('${control}');poll.release();await poll.tick(0)`);
+  assert.equal(await count(tasks),1,'queued Flow category survives Studio read');
+  assert.equal(await count('/api/studio/accounts/query'),1,'queued account category survives Flow merge');
+  assert.equal(await count(control),2);
   // A missed snapshot self-recovers even when the healthy stream stays silent.
   await act(`poll.calls=[];poll.failOnce='${tasks}';poll.bundle.Objective='Recovered without notification';poll.emit();await poll.tick(0)`);
   assert.equal(await count(tasks),1);
@@ -112,6 +125,16 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate(`document.querySelector('.freshness').hidden`),true);
   await act('poll.calls=[];await poll.tick(60000)');
   assert.deepEqual(await evaluate('poll.count()'),{},'recovery returns to zero idle reads');
+  await act(`window.dispatchEvent(new Event('focus'));await poll.tick(0)`);
+  await act(`poll.calls=[];poll.failOnce='/api/studio/accounts/query';poll.emit('changed',['accounts']);await poll.tick(0);
+    await poll.tick(500);poll.emit('changed',['studio']);await poll.tick(0)`);
+  assert.equal(await count('/api/studio/accounts/query'),1,'unrelated category leaves failed account read pending');
+  await act('await poll.tick(500)');
+  assert.equal(await count('/api/studio/accounts/query'),2,'unrelated category preserves account recovery');
+  for (let cycle=0;cycle<4;cycle++) {
+    await act(`poll.calls=[];poll.failOnce='/api/studio/accounts/query';poll.emit('changed',['accounts']);await poll.tick(1000)`);
+    assert.equal(await count('/api/studio/accounts/query'),2,'each new scoped wake replenishes recovery budget');
+  }
   await act(`poll.calls=[];poll.failRoute='${tasks}';poll.emit();await poll.tick(60000)`);
   assert.deepEqual(await evaluate(`poll.calls.filter(c=>c.route==='${tasks}').map(c=>c.at-poll.calls.find(c=>c.route==='${tasks}').at)`),[0,1000,3000,7000],'persistent failures stop after three backoff retries');
   await act(`poll.failRoute='';poll.emit();await poll.tick(0)`);
@@ -171,6 +194,10 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   assert.equal(await count('/api/studio/rotation/query'),1,'external settings commit reloads visible settings');
   assert.equal(await evaluate(`document.querySelector('#rotation-mode').value`),'sequential','dirty draft retained');
   assert.match(await evaluate(`document.querySelector('[data-rotation-draft]').textContent`),/충돌/);
+  await act(`poll.calls=[];poll.emit('changed',['studio']);await poll.tick(0)`);
+  assert.equal(await count('/api/resources/query'),1,'execution usage refreshes visible rotation history');
+  assert.equal(await count('/api/studio/accounts/query'),0);
+  assert.equal(await evaluate(`document.querySelector('#rotation-mode').value`),'sequential','execution refresh retains rotation draft');
   await act(`document.querySelector('[data-rotation-reset]').click();poll.calls=[];poll.policy={Provider:'openai',Revision:3,Mode:'sequential'};poll.emit();await poll.tick(0)`);
   assert.equal(await evaluate(`document.querySelector('#rotation-mode').value`),'sequential','unedited settings follow other window');
   await act(`poll.shell.settings('accounts');await poll.tick(0);poll.accounts=[{ID:'account',Revision:1,Name:'External account',Provider:'openai',Auth:'ready',Active:true}];poll.emit();await poll.tick(0)`);
