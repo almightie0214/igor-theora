@@ -137,6 +137,8 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 ## Task 입력과 요구사항
 
+공개 Run log의 `submission` observation은 본문 없는 `status` 이벤트다. Snapshot·stream 모두 같은 shape를 검증하고 제출 원문이나 Tool payload를 허용하지 않는다.
+
 입력창은 `Send a message` placeholder와 접근성 이름을 사용하며 기본 한 줄에서 내용과 줄바꿈에 따라 최대 세 줄까지 늘어난다. 보내기는 입력란 오른쪽에 둔다. 접수·호출 포함 상태는 기존 프로젝트 metadata 구독의 Studio 변경 → 상세 refresh → messages query 경로에서 자동 갱신한다. 상시 수동 조회 버튼이나 별도 polling timer는 두지 않는다. 응답 유실 시 같은 입력 ID로 재확인하는 전송 버튼은 조회와 별개로 유지한다. IME 조합 중에는 입력 DOM 재생성을 미루고 Enter는 줄바꿈으로 유지한다.
 
 로그 조회 실패와 재시도는 로그 영역 한곳에 표시하며 기존 검증된 로그는 보존한다. 입력 송신/재개 오류와 접수 조회 오류는 독립 상태다. 조회 성공은 조회 오류만 지우며 동일 command의 접수 영수증을 확인한 경우에만 불확실 송신 오류를 해소한다. 연결 복구는 같은 안내가 반복되더라도 현재 연결 상태로 오류 표시를 갱신한다.

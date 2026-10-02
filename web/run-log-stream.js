@@ -230,7 +230,7 @@ function validObservation(value, batch, constituent) {
   if (semanticCount && !actions[value.category]?.includes(value.action)) return false;
   const fields = [value.text !== undefined, value.name !== undefined, value.status !== undefined].join('');
   const shapes = {
-    item: { text_append: 'truefalsefalse', item_complete: 'falsefalsefalse', submission: 'truefalsetrue' },
+    item: { text_append: 'truefalsefalse', item_complete: 'falsefalsefalse', submission: 'falsefalsetrue' },
     call: { call: 'falsetruefalse', call_receipt: 'falsetruetrue' },
     dispatch: { terminal: 'falsefalsetrue', dispatch_update: 'falsefalsetrue' },
     record: { call_confirmation: 'falsefalsetrue', recovery_decision: 'falsefalsetrue', submission_processing: 'falsefalsetrue', call_processing: 'falsefalsetrue' },

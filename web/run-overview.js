@@ -157,7 +157,7 @@ export class RunOverview {
       target.text ||= '';
       if (observation.kind === 'text_append') { if (target.complete) return false; target.text += observation.text || ''; return true; }
       if (observation.kind === 'submission') {
-        target.text = observation.text || ''; target.status = observation.status || ''; target.complete = true; target.interrupted = false;
+        target.status = observation.status; target.complete = true; target.interrupted = false;
         this.announce('Role 제출을 완료했습니다.', null); return true;
       }
       if (observation.kind === 'item_complete') {

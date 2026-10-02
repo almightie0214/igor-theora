@@ -108,9 +108,12 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   })()`);
   assert.equal(domLatency.count, 100); assert.ok(Number.isFinite(domLatency.p50) && Number.isFinite(domLatency.p95), 'DOM latency baseline is measurable');
 
+  await evaluate(`readerStreamOptions.onEvent({type:'batch',data:{Cursor:'953.'+'a'.repeat(43),Batch:readerBatch(953,'status-submission','item','status-submission',[readerObservation('status-submission','status-submission','submission','','completed')])}})`);
+  assert.equal(await evaluate('document.querySelector(".progress-reader-status").textContent'), '', 'status-only submission keeps the reader healthy');
+  assert.equal(await evaluate('readerFirst===document.querySelector(".readable-output")'), true, 'submission preserves prior public log DOM');
   await evaluate(`readerStreamResolve({state:'auth_required',cursor:'953.'+'a'.repeat(43)})`);
   await wait('document.querySelector(".progress-reader-status").textContent.includes("새로 신뢰할 수 있는 LocalAPI 화면")');
-  assert.equal(await evaluate('document.querySelectorAll(".progress-log .readable-output").length'), 942, 'auth failure preserves body');
+  assert.equal(await evaluate('document.querySelectorAll(".progress-log .readable-output").length'), 943, 'auth failure preserves body and status-only submission');
   assert.equal(await evaluate('readerTool.open'), true);
   const calls = await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/stream").length');
   await new Promise(resolve => setTimeout(resolve, 600));
