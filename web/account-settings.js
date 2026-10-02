@@ -5,7 +5,7 @@ const loginStates = { waiting: '로그인 창에서 계속하세요.', verifying
 const accountLabel = a => `OpenAI · ${a.Name || '로그인 계정'}`;
 const date = value => value ? new Date(value).toLocaleString() : '확인 불가';
 
-export function mountAccountSettings(shell) {
+export function mountAccountSettings(shell, settled = () => {}) {
   const root = shell.slot('global-settings');
   root.classList.add('settings-editor-body');
   root.innerHTML = `<h3>AI 계정</h3>
@@ -32,6 +32,7 @@ export function mountAccountSettings(shell) {
   const activeLogin = () => ['waiting', 'verifying'].includes(model?.login?.State);
   function render() {
     if (!model) return;
+    if (!model.busy) settled();
     const choice = find('#account-choice'), prior = choice.value || selectedAccount;
     const accounts = model.accounts.filter(a => a.Auth !== 'required');
     choice.replaceChildren(new Option('계정을 선택하세요', ''), ...accounts.map(a => new Option(accountLabel(a), a.ID)));
@@ -74,7 +75,7 @@ export function mountAccountSettings(shell) {
       if (!navigated) { popup.close(); return; }
       clearInterval(timer);
       timer = setInterval(async () => {
-        if (model.busy) return;
+        if (model.busy || document.hidden || !root.isConnected) return;
         await model.loginAction('status');
         if (popup.closed && model.login?.State === 'waiting') await model.loginAction('cancel');
         if (!activeLogin()) clearInterval(timer);
@@ -91,5 +92,5 @@ export function mountAccountSettings(shell) {
   find('[data-account-retry]').onclick = () => model?.retry();
   find('[data-account-status]').onclick = () => model?.loginAction('status');
   find('[data-account-cancel]').onclick = () => model?.loginAction('cancel');
-  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new AccountSettingsController(project, api, render); recovery = recoveryStore('account-selection', project); try { selectedAccount = recovery.read()?.selectedAccount || ''; } catch {} } else { model.api = api; void model.refresh(); } render(); } };
+  return { busy: () => !!model && model.busy, refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new AccountSettingsController(project, api, render); recovery = recoveryStore('account-selection', project); try { selectedAccount = recovery.read()?.selectedAccount || ''; } catch {} } else { model.api = api; } render(); } };
 }

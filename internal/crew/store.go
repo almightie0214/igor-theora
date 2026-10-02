@@ -20,6 +20,7 @@ var currentSchema = schemacheck.New(schemaSQL + temporaryToolSchema)
 // and exclusive directory ownership. SQL and schema remain Crew-owned.
 type Store struct {
 	db        *sql.DB
+	metadata  map[chan struct{}]struct{}
 	writer    sync.Mutex
 	temporary sync.Mutex
 	closed    bool
@@ -97,8 +98,14 @@ func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err
 			err = errors.Join(err, e)
 		}
 	}()
+	before := s.metadataWriteCount(ctx, tx)
 	if err = apply(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	changes := s.metadataChanged(ctx, tx, before)
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.publishMetadataChanges(changes)
+	return nil
 }

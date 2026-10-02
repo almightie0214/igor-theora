@@ -3,7 +3,7 @@ import { RoleSettingsController, roles, roleDraft } from './role-settings-model.
 import { mountRoleCards } from './settings-summaries.js';
 import { selectedRoute, selectionIssues, routeModels, modelKey, modelRoute } from './role-model-picker.js';
 
-export function mountRoleSettings(root) {
+export function mountRoleSettings(root, settled = () => {}) {
   root.className = 'settings-editor';
   root.innerHTML = `
     <h3>역할별 모델</h3>
@@ -53,6 +53,7 @@ export function mountRoleSettings(root) {
   });
   function render() {
     if (!model) return;
+    if (!(model.busy || model.refreshing || model.looking)) settled();
     const cmd = model.command;
     if (cmd.state === 'accepted' && acceptedCommand !== cmd.payload.Command) {
       acceptedCommand = cmd.payload.Command;
@@ -76,7 +77,7 @@ export function mountRoleSettings(root) {
   }
   find('[data-role-refresh]').addEventListener('click', refresh);
   find('[data-role-retry]').addEventListener('click', () => void action(() => model.retry()));
-  return { refresh, connect(project, api) {
+  return { busy: () => !!model && (model.busy || model.refreshing || model.looking), refresh, connect(project, api) {
     if (model && model.project !== project) throw new Error('다른 프로젝트는 새 화면에서 연결하세요. 이 화면의 초안은 원래 프로젝트에 보존됩니다.');
     if (!model) {
       model = new RoleSettingsController(project, api, render);

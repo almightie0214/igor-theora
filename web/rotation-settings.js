@@ -3,7 +3,7 @@ import { RotationSettingsController, rotationModes } from './rotation-settings-m
 import { arrangeSettingsForm } from './settings-view.js';
 import { icon } from './lucide.js';
 
-export function mountRotationSettings(shell) {
+export function mountRotationSettings(shell, settled = () => {}) {
   const root = document.createElement('section');
   root.className = 'settings-editor-body';
   shell.slot('rotation-settings').append(root);
@@ -33,6 +33,7 @@ export function mountRotationSettings(shell) {
   function reset() { base = model?.policy?.Revision ?? null; find('#rotation-mode').value = model?.policy?.Mode ?? 'continuity'; dirty = false; }
   function render() {
     if (!model) return;
+    if (!(model.busy || model.historyBusy)) settled();
     const cmd = model.command;
     if (cmd.state === 'accepted' && accepted !== cmd.payload.Command) { accepted = cmd.payload.Command; dirty = false; }
     if (!dirty) reset();
@@ -69,5 +70,5 @@ export function mountRotationSettings(shell) {
   find('[data-rotation-form]').onsubmit = async event => { event.preventDefault(); try { await model?.save(find('#rotation-mode').value, base); } catch (error) { model.error = error.message; render(); } };
   find('[data-rotation-retry]').onclick = () => model?.retry();
   find('[data-selection-more]').onclick = () => model?.loadHistory(true);
-  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new RotationSettingsController(project, api, render); recovery = recoveryStore('rotation-draft',project); try { const saved = recovery.read(); if (saved?.dirty) { dirty = true; base = saved.base; find('#rotation-mode').value = saved.mode; } } catch { model.recoveryError = '저장한 초안을 읽지 못했습니다.'; } } else { model.api = api; void model.refresh(); } render(); } };
+  return { busy: () => !!model && (model.busy || model.historyBusy), refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new RotationSettingsController(project, api, render); recovery = recoveryStore('rotation-draft',project); try { const saved = recovery.read(); if (saved?.dirty) { dirty = true; base = saved.base; find('#rotation-mode').value = saved.mode; } } catch { model.recoveryError = '저장한 초안을 읽지 못했습니다.'; } } else { model.api = api; } render(); } };
 }

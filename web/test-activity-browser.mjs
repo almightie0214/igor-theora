@@ -14,6 +14,7 @@ export async function testActivityBrowser(evaluate) {
     mountTasks(mountShell(document.querySelector('#app')));
     window.activityFetch = fetch; window.activityCalls = []; window.historyPending = null;
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       activityCalls.push(route); const q = JSON.parse(options.body);
       if (route === '/api/flow/tasks/query') return { ok:true, json:async()=>({ Project:'p', Goals:['g1','g2'].map(ID=>({ State:'pending', Tasks:{}, Bundle:{ Project:'p', ID, Key:ID, Objective:ID, Graph:{ID:'graph-'+ID,Revision:1}, Tasks:[], Edges:[] } })) }) };
       if (route === '/api/development/query') return {ok:true,json:async()=>({Project:'p'})};

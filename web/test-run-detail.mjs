@@ -127,6 +127,40 @@ for (let metadataTick = 0; metadataTick < 20; metadataTick++) await quiet.refres
 assert.equal(quietBodyRequests, 1, 'twenty metadata ticks do not repeat the body request');
 quiet.dispose();
 
+const originalRequestFrame = globalThis.requestAnimationFrame;
+const originalCancelFrame = globalThis.cancelAnimationFrame;
+const pendingFrames = new Map();
+let nextFrame = 0, resumedEvent, resumedChanges = 0;
+globalThis.requestAnimationFrame = callback => { const id = ++nextFrame; pendingFrames.set(id, callback); return id; };
+globalThis.cancelAnimationFrame = id => pendingFrames.delete(id);
+const resumableAPI = async route => route === '/api/execution/query' ? projection(1) : {
+  Scope: 'resume-scope', CoveredThrough: '1', ReadyThrough: '1',
+  Pages: [page([batch(1, [observation('resume-prefix', 'text_append', 'hello')])])], Replay: { Batches: [], Through: '1', More: false },
+};
+resumableAPI.openRunLogStream = async (_, options) => { resumedEvent = options.onEvent; return { state: 'closed', cursor: '1' }; };
+const resumable = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, resumableAPI, () => resumedChanges++, workflow());
+try {
+  await resumable.refresh();
+  resumedEvent({ type: 'batch', data: { Cursor: `2.${'a'.repeat(43)}`, Batch: batch(2, [observation('before-suspend', 'text_append', ' pending')]) } });
+  assert.equal(pendingFrames.size, 1, 'streamed batch queues a render before suspension');
+  resumable.suspend();
+  assert.equal(pendingFrames.size, 0, 'suspension cancels the queued render');
+  resumable.suspended = false;
+  await resumable.refresh();
+  const beforeStreamRender = resumedChanges;
+  resumedEvent({ type: 'batch', data: { Cursor: `3.${'a'.repeat(43)}`, Batch: batch(3, [observation('after-resume', 'text_append', ' resumed')]) } });
+  assert.equal(pendingFrames.size, 1, 'a streamed batch after resume queues a fresh render');
+  for (const [id, callback] of pendingFrames) { pendingFrames.delete(id); callback(); }
+  assert.equal(resumedChanges, beforeStreamRender + 1, 'the resumed stream notifies the view on the next frame');
+  assert.equal(resumable.overview.dispatches[0].items[0].text, 'hello resumed');
+} finally {
+  resumable.dispose();
+  if (originalRequestFrame === undefined) delete globalThis.requestAnimationFrame;
+  else globalThis.requestAnimationFrame = originalRequestFrame;
+  if (originalCancelFrame === undefined) delete globalThis.cancelAnimationFrame;
+  else globalThis.cancelAnimationFrame = originalCancelFrame;
+}
+
 const failed = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, async route => {
   if (route === '/api/execution/query') return projection(1);
   throw Error('snapshot unavailable');

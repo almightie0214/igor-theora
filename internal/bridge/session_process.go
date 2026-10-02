@@ -69,7 +69,8 @@ func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRe
 	}
 	s.processes[q.RunID] = p
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); p.finished = true; s.mu.Unlock() }()
+	s.metadata.wake()
+	defer func() { s.mu.Lock(); p.finished = true; s.mu.Unlock(); s.metadata.wake() }()
 	approved, delegation, err := s.delegatedApproval(ctx, q, req, "process", scope, nil)
 	if err != nil {
 		return scope, nil, err
