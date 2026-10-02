@@ -93,7 +93,7 @@ func (r Root) RenewLease(ctx context.Context, c RenewLeaseCommand) (LeaseReceipt
 	}
 	digest := commandDigest("renew_lease", c)
 	var deadline time.Time
-	err := r.store.write(ctx, func(tx *sql.Tx) error {
+	err := r.store.commit(ctx, func(tx *sql.Tx) error {
 		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
 		if err != nil || found {
 			return err
@@ -120,7 +120,7 @@ func (r Root) RenewLease(ctx context.Context, c RenewLeaseCommand) (LeaseReceipt
 		receipt = LeaseReceipt{c.RunID, c.Epoch, now.UTC().Format(time.RFC3339Nano)}
 		deadline = now.Add(rt.policy.LeaseDuration)
 		return persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
-	})
+	}, false) // Lease timestamps and replay receipts do not change UI projections.
 	if err != nil {
 		return LeaseReceipt{}, err
 	}

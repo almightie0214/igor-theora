@@ -50,12 +50,12 @@ export function mountAccountSummary(shell) {
     }));
     if (focusedAccount) [...root.querySelectorAll('[data-account-id]')].find(node => node.dataset.accountId === focusedAccount)?.querySelector('summary')?.focus({ preventScroll: true });
   }
-  async function refresh(observe = false) {
+  async function refresh(observe = false, snapshot) {
     if (!api || document.hidden) return;
     if (busy) { refreshQueued = true; return; }
     const request = ++generation; busy = true; find('[data-summary-refresh]').disabled = true;
     try {
-      let result = await api('/api/studio/accounts/query', { Project: project });
+      let result = await (snapshot ?? api('/api/studio/accounts/query', { Project: project }));
       if (request !== generation) return;
       if (result?.Project !== project || !Array.isArray(result.Accounts)) throw Error('identity');
       if (observe) {

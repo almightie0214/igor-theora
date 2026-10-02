@@ -88,12 +88,15 @@ func accountReplay(ctx context.Context, tx *sql.Tx, command string, request []by
 	return out, true, err
 }
 
-func saveAccount(ctx context.Context, tx *sql.Tx, command string, request []byte, out AccountSnapshot) error {
+func (s *Store) saveAccount(ctx context.Context, tx *sql.Tx, command string, request []byte, out AccountSnapshot) error {
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_accounts VALUES(?,?,?,?,?)`, out.ID, out.Revision, command, request, raw)
+	if err == nil {
+		s.metadataPending |= MetadataAccounts
+	}
 	return err
 }
 
@@ -145,7 +148,7 @@ func (s *Store) PublishAccount(ctx context.Context, c AccountCommand) (out Accou
 			}
 		}
 		out.ConfigurationRevision++
-		return saveAccount(ctx, tx, c.Command, request, out)
+		return s.saveAccount(ctx, tx, c.Command, request, out)
 	})
 	if err != nil {
 		return AccountSnapshot{}, err

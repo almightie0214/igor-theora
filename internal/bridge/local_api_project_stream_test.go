@@ -101,7 +101,7 @@ func TestLocalAPIProjectStreamRegistersBeforeReady(t *testing.T) {
 		}
 	}
 	api.ServeHTTP(response, request)
-	if response.Body.String() != "event: ready\ndata: {}\n\nevent: changed\ndata: {}\n\n" {
+	if response.Body.String() != "event: ready\ndata: {}\n\nevent: changed\ndata: {\"Scopes\":[\"accounts\"]}\n\n" {
 		t.Fatalf("wire=%q", response.Body.String())
 	}
 	waitRunLogStreamReleased(t, api)
@@ -137,7 +137,7 @@ func TestLocalAPIProjectStreamReconnectAndServerClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	readStreamEvent(t, reader, &wire, "changed")
-	if wire.String() != "event: ready\ndata: {}\n\nevent: changed\ndata: {}\n\n" {
+	if wire.String() != "event: ready\ndata: {}\n\nevent: changed\ndata: {\"Scopes\":[\"accounts\"]}\n\n" {
 		t.Fatalf("wire=%q", wire.String())
 	}
 	response.Body.Close()

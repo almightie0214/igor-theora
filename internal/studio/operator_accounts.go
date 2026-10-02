@@ -82,7 +82,7 @@ func (s *Store) operatorAccountCommand(ctx context.Context, c OperatorAccountCom
 			a.ConfigurationRevision++
 		}
 		a.Spec.Name = c.Name
-		if e = saveAccount(ctx, tx, c.Command, request, a); e != nil {
+		if e = s.saveAccount(ctx, tx, c.Command, request, a); e != nil {
 			return e
 		}
 		out = operatorAccount(a)

@@ -116,6 +116,30 @@ join → `http.Server.Shutdown` → LocalAPI session과 runtime owner close 순�
 JSON encoding, wait와 join 중에는 Store/stream registry lock을 잡지 않는다. UI disconnect와
 Task 전환은 reader generation/구독만 폐기하며 Agent 실행 context의 취소 권한이 아니다.
 
+## Project metadata invalidation
+
+`POST /api/project/changes/stream` registers owner subscriptions before `ready`.
+`changed` carries only a bounded `Scopes` array: `flow`, `crew`, `studio`,
+`accounts`, `rotation`, or `session`. The existing one-slot notification and UI
+in-flight queue union pending categories. Reconnect/visibility/focus still reload
+canonical snapshots after `ready`; categories never grant query or execution authority.
+
+Flow changes refresh tasks and execution views. Studio execution changes refresh
+controls and selected detail/history; account/catalog/quota changes refresh accounts
+and visible account-dependent settings; rotation and Crew changes refresh their
+settings; Studio selection/usage also refreshes visible rotation history.
+Session observation changes refresh only development status: execution controls
+and detail read Flow/Studio/Crew/Maestro state, not session observations.
+Private claim lease renewals and successful `workspace.read` intent
+and receipt writes do not invalidate metadata. Their persistence, lease fences,
+receipt replay and public log delivery remain unchanged. Failed reads and workspace
+mutations and `source.read` retrieval evidence retain execution invalidation.
+Public log fragments use only the log stream. Scoped events preserve pending query
+recovery for other projections. Visible account settings and the sidebar share
+one account query result per workspace refresh; it is not retained between refreshes.
+Flow result observation and business acceptance remain separate invalidations:
+acceptance can fail while the durable observed execution state must stay visible.
+
 ## 검증
 
 `go test ./cmd/theora-ui -count=1`은 private handoff, authenticated API, stdout 비밀 비노출, 종료 후 lease 반환, 일반 파일/표준 stream 거부와 config 형식을 검사한다. `web/test-shell.mjs`는 메뉴 진입 조회, 카탈로그의 초안 반영, Rotation 카드와 기존 exact retry를 검사한다. 실제 UI→owner persistence는 `web/run-backend-acceptance.mjs`로 검증한다.
@@ -128,3 +152,8 @@ Task 로그는 Bridge의 named `TestLocalAPILogSnapshot*`,
 성공을 뜻하지 않는다.
 
 `scripts/test-local-ui.ps1 -Binary <binary> -Scratch <task-tmp>`는 별도 임시 DB로 상대 경로의 PowerShell/process cwd 불일치, 무응답 peer 이후 재접속, 전달 중 자식 종료를 검사한다. 실행 인자는 PowerShell의 현재 위치 기준 절대 경로로 고정하며 다른 working directory의 같은 이름 파일로 조용히 바뀌지 않는다.
+
+`TestUIActiveMetadata` (with `THEORA_UI_ACCEPTANCE=1`, `BROWSER_PATH`, `TASK_TMP`)
+uses isolated stores, real lease/tool/settlement/account owner writes, configured
+development session observations, and native browser HTTP
+to check sustained invalidation fanout. It does not establish live provider success.

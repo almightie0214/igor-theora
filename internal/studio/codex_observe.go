@@ -75,6 +75,7 @@ func (s *Store) observeCodex(ctx context.Context, a AccountSnapshot, client *htt
 				return err
 			}
 		}
+		s.metadataPending |= MetadataAccounts
 		return nil
 	})
 	if err != nil {

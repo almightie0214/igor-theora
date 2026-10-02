@@ -42,6 +42,9 @@ func (s *Store) recordObservation(ctx context.Context, kind, revision string, ev
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO studio_observations VALUES(?,?,?)`, kind, revision, raw)
+		if err == nil {
+			s.metadataPending |= MetadataAccounts
+		}
 		return err
 	})
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { testActiveMetadataBrowser } from './test-active-metadata-browser.mjs';
 import { pauseAdmissionFixture } from './backend-control-fixture.mjs';
 import { withBackendBrowser } from './backend-browser-driver.mjs';
 import { testJourneyBrowser } from './test-journey-browser.mjs';
@@ -8,6 +9,7 @@ let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 const input = JSON.parse(raw);
 const result = await withBackendBrowser(input, async ({ evaluate, wait, command }) => {
+  if (input.phase === 'active-metadata') return testActiveMetadataBrowser(input, {evaluate,wait,command});
   if (input.phase.startsWith('product-')) return testProductPipelineBrowser(input, { evaluate, wait, command });
   if (input.phase === 'journey') return testJourneyBrowser({ evaluate, wait, command });
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);

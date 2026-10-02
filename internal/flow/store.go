@@ -102,7 +102,11 @@ func (s *store) connection(ctx context.Context) (*sql.Conn, error) {
 // ownership. The callback does only database work, never executor calls or waits.
 // A commit error is infrastructure failure, not semantic failure or a receipt;
 // callers resolve ambiguous commits by retrying the same command identity.
-func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) (err error) {
+func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) error {
+	return s.commit(ctx, apply, true)
+}
+
+func (s *store) commit(ctx context.Context, apply func(*sql.Tx) error, metadata bool) (err error) {
 	// One live runtime owns this DB under Bridge's exclusive directory lock.
 	// Serialize local writers before their read snapshots to avoid SQLite upgrades.
 	s.writer.Lock()
@@ -132,7 +136,7 @@ func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) (err error
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("Flow commit: %w", err)
 	}
-	s.publishMetadataChanges(changes)
+	s.publishMetadataChanges(metadata && changes)
 	return nil
 }
 

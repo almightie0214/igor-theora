@@ -22,7 +22,7 @@ func seedHistoricalAccountRequest(ctx context.Context, s *Store, c OperatorAccou
 			}
 			a.Revision++
 		}
-		return saveAccount(ctx, tx, c.Command, request, a)
+		return s.saveAccount(ctx, tx, c.Command, request, a)
 	})
 }
 

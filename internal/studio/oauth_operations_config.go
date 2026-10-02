@@ -37,7 +37,7 @@ func (s *Store) ConfigureOAuthOperations(ctx context.Context, c OperatorAccountC
 		a.Revision++
 		a.ConfigurationRevision++
 		out = operatorAccount(a)
-		return saveAccount(ctx, tx, c.Command, raw, a)
+		return s.saveAccount(ctx, tx, c.Command, raw, a)
 	})
 	return
 }
