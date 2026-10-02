@@ -102,7 +102,7 @@ func accountingPredecessor(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot,
 			return "", ErrConflict
 		}
 	}
-	if err := validateRecoverySourceEffects(ctx, tx, prior, true); err != nil {
+	if err := validateRecoverySourceEffects(ctx, tx, recoveryAccountSource{ID: prior.ID, Digest: prior.Digest, BudgetIdentity: budgetIdentity(prior.Admission)}, true); err != nil {
 		return "", err
 	}
 	return prior.ID, nil
@@ -123,7 +123,7 @@ func readAccountingSource(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot) 
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_loops WHERE run_id=?`, source.ID).Scan(&loops); err != nil {
 		return source, "", err
 	}
-	if err := validateRecoverySourceEffects(ctx, tx, source, loops != 0); err != nil {
+	if err := validateRecoverySourceEffects(ctx, tx, recoveryAccountSource{ID: source.ID, Digest: source.Digest, BudgetIdentity: budgetIdentity(source.Admission)}, loops != 0); err != nil {
 		return source, "", err
 	}
 	if loops == 0 {

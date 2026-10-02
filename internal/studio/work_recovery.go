@@ -136,7 +136,11 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 	}
 	out.FreshEligible = true
 	m, err := s.WorkExecutionManifest(ctx, b.Project, b.SourceRun)
-	if errors.Is(err, sql.ErrNoRows) {
+	// Accounting and effects were authenticated independently above. A retained
+	// packet that cannot execute under the current contract only rules out
+	// continuation; storage failures still prevent recovery.
+	switch {
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrConflict):
 		return out, nil
 	}
 	if err != nil {
