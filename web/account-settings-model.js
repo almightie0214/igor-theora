@@ -5,7 +5,13 @@ const actions = ['create', 'rename', 'configure', 'disable', 'disconnect'];
 // Never retain arbitrary response fields or provider diagnostics in UI state.
 function account(value) {
   if (!value || !value.ID || !revision(value.Revision) || typeof value.Active !== 'boolean') throw new Error('account evidence');
-  return Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
+  const out = Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
+  if (value.Usage) out.Usage = accountUsage(value.Usage);
+  return out;
+}
+function accountUsage(value) {
+  const pick = (source, keys) => Object.fromEntries(keys.filter(k => source[k] !== undefined).map(k => [k, source[k]]));
+  return { ObservedAt: value.ObservedAt, Windows: (value.Windows ?? []).map(w => pick(w, ['Name', 'Duration', 'ResetAt', 'UsedPercent'])) };
 }
 export function loginDestination(value) {
   const url = new URL(value);
@@ -42,6 +48,7 @@ export class AccountSettingsController {
       const result = await this.api(`${base}/observe`, { Project: this.project, Account: id });
       if (result?.Project !== this.project || result.Account !== id || !result.Catalog?.Revision || !result.Quota?.Revision || !Array.isArray(result.Catalog.Models) || (result.Quota.Windows !== null && !Array.isArray(result.Quota.Windows))) throw new Error('observation evidence');
       const pick = (value, keys) => Object.fromEntries(keys.filter(k => value[k] !== undefined).map(k => [k, structuredClone(value[k])]));
+      selected.Usage = accountUsage(result.Quota);
       this.observation = {
         Account: id, AccountRevision: selected.Revision,
         Catalog: { ...pick(result.Catalog, ['Revision', 'ObservedAt']), Models: result.Catalog.Models.map(m => pick(m, ['ID', 'Efforts', 'Tiers', 'Capabilities', 'ToolMode'])) },

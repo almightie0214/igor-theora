@@ -60,8 +60,9 @@ export function mountAccountSettings(shell, settled = () => {}) {
     find('[data-account-observation-status]').textContent = o ? '에이전트 설정에서 지원 모델을 선택하세요.' : '로그인 후 모델을 불러옵니다. 조회에 실패했다면 모델·사용량 새로고침을 누르세요.';
     const list = (selector, values) => find(selector).replaceChildren(...values.map(value => { const li = document.createElement('li'); li.textContent = value; return li; }));
     list('[data-account-models]', o?.Catalog.Models.map(m => m.ID) || []);
-    find('[data-account-usage]').textContent = o?.Quota.Windows.length ? `마지막 확인: ${date(o.Quota.ObservedAt)}` : '확인 불가 · 서비스가 구독 사용량을 보고하지 않았거나 아직 조회하지 못했습니다.';
-    list('[data-account-windows]', o?.Quota.Windows.map(w => `${w.Duration ? `${w.Duration / 60000000000}분 기간` : "기간 확인 불가"} · ${Number.isFinite(w.UsedPercent) ? `사용 ${w.UsedPercent}% / 잔여 ${Math.max(0, 100 - w.UsedPercent)}%` : "사용·잔여 확인 불가"} · 갱신 ${date(w.ResetAt)}`) || []);
+    const usage = a?.Usage;
+    find('[data-account-usage]').textContent = usage?.Windows.length ? `마지막 확인: ${date(usage.ObservedAt)}` : '확인 불가 · 서비스가 구독 사용량을 보고하지 않았거나 아직 조회하지 못했습니다.';
+    list('[data-account-windows]', usage?.Windows.map(w => `${w.Duration ? `${w.Duration / 60000000000}분 기간` : "기간 확인 불가"} · ${Number.isFinite(w.UsedPercent) ? `사용 ${w.UsedPercent}% / 잔여 ${Math.max(0, 100 - w.UsedPercent)}%` : "사용·잔여 확인 불가"} · 갱신 ${date(w.ResetAt)}`) || []);
   }
   async function action(fn) { try { await fn(); } catch { model.error = '계정 상태가 변경되었습니다. 새로고침 후 다시 시도하세요.'; render(); } }
   function login(relogin) {

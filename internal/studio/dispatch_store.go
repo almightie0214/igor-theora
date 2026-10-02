@@ -78,7 +78,13 @@ const unresolvedCallIntentPredicate = `r.dispatch IS NULL AND NOT EXISTS(
   (settlement.kind='confirmation' AND json_extract(settlement.evidence,'$.Effect') IN ('ended','not_dispatched'))
   OR settlement.kind='retry_disposition'))`
 
-func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
+func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) (err error) {
+	// Auxiliary projection cannot change canonical completion or authorize retry.
+	defer func() {
+		if err == nil && out.OAuth != nil && out.OAuth.Quota != nil {
+			_ = s.projectDispatchQuota(ctx, out.Dispatch)
+		}
+	}()
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return err

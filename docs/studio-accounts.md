@@ -89,6 +89,58 @@ reset time and last observation time. Missing windows or null percentages mean
 unavailable, never zero use or full remaining quota. Operational invocation counts
 are not subscription quota. Catalog or usage failure offers an explicit refresh.
 
+### Quota from Codex model responses
+
+Studio also observes subscription quota on actual model HTTP responses, including
+429 responses. This does not add a `/wham/usage` request to each invocation. The
+explicit `/api/studio/accounts/observe` command remains the idle/header-missing
+fallback. Invocation token usage and subscription quota remain separate evidence;
+headers neither settle an effect nor grant a retry or account-selection authority.
+
+The decoder accepts only `x-codex-{primary,secondary}-{used-percent,window-minutes,reset-at}`.
+Each window is independent and requires all three fields, each reported exactly
+once. Percent is a finite float in 0..100 (reported zero is valid). Duration is an
+integer number of minutes in 1..525600 (one year); reset is integer Unix seconds
+in 1..253402300799 (through year 9999). Negative, overflow, NaN/Inf, absent,
+partial, duplicate or invalid fields skip that window without synthesizing zero,
+unknown or replenishment. A past reset remains a historical observation, not proof
+of renewed capacity. No additional limit family, plan or credit is inferred.
+
+Normalized values and response-receipt time are captured in the immutable OAuth
+response, bound to its dispatch and exact account, verified principal, auth
+generation, credential revision and configuration revision. Only Studio writes
+quota rows. Raw headers, Authorization, tokens and provider diagnostics are not
+quota evidence and never enter quota persistence, public evidence, DTOs or logs.
+
+The canonical response, token meter and effect/settlement evidence commit first.
+A separate best-effort projection writes one immutable quota row keyed by dispatch.
+Its failure does not change response success/error, settlement, or resend rights.
+A crash before canonical commit retains the existing unknown-effect boundary; no
+quota reconstruction permits another HTTP call. A crash after canonical commit
+but before quota projection is repaired locally from the stored normalized response
+on a subsequent account query or identical response-save recheck. Replay reads the
+canonical response, not replacement caller data, and cannot create duplicate or
+conflicting observations. Stale bindings cannot be projected into current quota.
+No migration, compatibility schema, new network retry or second writer is added.
+
+Account query usage is a window-level projection of observations with the current
+exact binding, ordered by `ObservedAt` (revision provides a stable tie break).
+Primary-only and secondary-only observations replace the reported window as a
+whole, preserving the other window even across manual observations and delayed
+projection. The displayed `ObservedAt` is the latest accepted observation time,
+not a claim that every retained window was reported together. Older replay cannot
+regress newer windows. Query-time repair failure leaves cached usage available.
+Settings and task summary consume this cached projection on their next query;
+settings retain only allowlisted usage fields in memory, not browser recovery
+storage. Refresh scheduling and the summary refresh button are unchanged.
+
+This reuses the canonical response as the durable projection source rather than
+adding an independent outbox/schema or coupling quota insertion to model-response
+commit. It preserves the canonical failure boundary and keeps auxiliary retry
+local and idempotent. Regression coverage is in `codex_quota_headers_test.go`,
+`dispatch_quota*_windows_test.go`, Bridge's `account_quota_fixture_windows_test.go`
+and the account settings/summary web tests.
+
 Project role editors use `/api/studio/role/accounts`, a read-only projection of
 labels and observed models. Missing observations require an explicit refresh from
 the AI account settings screen.

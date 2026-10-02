@@ -47,6 +47,7 @@ type codexEvent struct {
 	Response     codexResponse `json:"response"`
 }
 type CodexDecodedInvocation struct {
+	Quota         *QuotaObservation   `json:",omitempty"`
 	StreamFailure *CodexStreamFailure `json:",omitempty"`
 	streamRead    *CodexStreamFailure
 	HTTPError     *CodexHTTPError `json:",omitempty"`

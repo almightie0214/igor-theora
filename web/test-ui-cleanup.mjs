@@ -16,6 +16,8 @@ assert.deepEqual(currentTaskProblems(model)[0].Causes, ['runtime_source_missing'
 assert.equal(currentTaskProblems({ ...model, evidenceAvailable: false }).length, 0);
 assert.equal(currentTaskProblems({ ...model, projection: { Briefings: [] } }).length, 0);
 assert.equal(accountTime('0001-01-01T00:00:00Z'), '미확인');
+assert.match(quotaWindowText({ Name: 'primary', Duration: 18e12, UsedPercent: 0, ResetAt: '2033-05-18T03:33:20Z' }), /5시간.*사용 0%/);
+assert.doesNotMatch(quotaWindowText({ Duration: 18e12, UsedPercent: 25, Headers: 'private-header', Authorization: 'private-auth' }), /private|Headers|Authorization/);
 assert.match(quotaWindowText({ Name: 'secondary', UsedPercent: null }), /사용량 미확인.*초기화 미확인/);
 assert.doesNotMatch(quotaWindowText({ Name: 'secondary', UsedPercent: null }), /0%/);
 assert.match(quotaWindowText({ Duration: 18e12, UsedPercent: 100, ResetAt: '2026-01-01T00:00:00Z' }, Date.parse('2026-09-01')), /5시간.*100%.*이전 기록/);
