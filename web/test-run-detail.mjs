@@ -69,9 +69,28 @@ assert.equal(item.time, '2026-09-27T08:05:01Z', 'the first durable target event 
 assert.equal(model.overview.cursor, `4.${'a'.repeat(43)}`, 'sealed decimal cursor is retained exactly');
 model.overview.applyBatch(batch(2, [observation('late-old', 'text_append', ' stale')]));
 assert.equal(item.text, 'hello world!', 'older target update cannot replace live state');
-model.overview.applyBatch(batch(5, [observation('submission', 'submission', 'sanitized summary', 'completed')], 'item', 'submission'));
+model.overview.applyBatch(batch(5, [observation('submission', 'submission', '', 'completed')], 'item', 'submission'));
 const submission = model.overview.dispatches[0].items.find(value => value.id === 'submission');
-assert.equal(submission.text, 'sanitized summary'); assert.equal(submission.status, 'completed'); assert.equal(submission.complete, true);
+assert.equal(submission.text, ''); assert.equal(submission.status, 'completed'); assert.equal(submission.complete, true);
+// Public snapshots contain status-only submissions after earlier pages of logs.
+// Keep this minimal fixture independent of private live Task content.
+let submissionPages = 0, submissionStream;
+const submissionAPI = async (_route, query) => {
+  submissionPages++;
+  if (!query.Snapshot) return {Scope:'public-submission',CoveredThrough:'2',Pages:[page([batch(1,[observation('public-fragment','text_append','Public progress')])])],Snapshot:{Phase:'journal'},Replay:{Batches:[]}};
+  assert.deepEqual(query.Snapshot,{Phase:'journal'});
+  return {Scope:'public-submission',CoveredThrough:'2',ReadyThrough:'2',Pages:[page([batch(2,[observation('public-submission','submission','','completed')],'item','submission')])],Replay:{Batches:[]}};
+};
+submissionAPI.openRunLogStream=async (_query,options)=>{submissionStream=options;return new Promise(()=>{});};
+const publicSubmission = new RunOverview({project:'p',goal:'g',task:'t',api:submissionAPI,changed(){}});
+await publicSubmission.load('public-submission');
+assert.equal(submissionPages,2);assert.equal(publicSubmission.error,'');assert.ok(submissionStream);
+assert.equal(publicSubmission.dispatches[0].items[0].text,'Public progress');
+assert.equal(publicSubmission.dispatches[0].items[1].status,'completed');
+submissionStream.onEvent({type:'batch',data:{Cursor:`3.${'a'.repeat(43)}`,Batch:batch(3,[observation('stream-submission','submission','','completed')],'item','stream-submission')}});
+assert.equal(publicSubmission.dispatches[0].items.at(-1).text,'');
+assert.equal(publicSubmission.dispatches[0].items[0].text,'Public progress');
+publicSubmission.dispose();
 model.overview.applyBatch({ ...batch(5, [observation('broken-fragment', 'text_append', '**unfinished**')]), Dispatch: 'broken-dispatch', TargetID: 'broken-item', Observations: [{ ...observation('broken-fragment', 'text_append', '**unfinished**'), target_id: 'broken-item' }] });
 model.overview.applyBatch({ ...batch(6, [{ ...observation('broken-terminal', 'dispatch_update', '', 'interrupted'), target: 'dispatch', target_id: 'broken-dispatch' }], 'dispatch', 'broken-dispatch'), Dispatch: 'broken-dispatch' });
 const broken = model.overview.dispatches.find(dispatch => dispatch.Dispatch === 'broken-dispatch').items[0];

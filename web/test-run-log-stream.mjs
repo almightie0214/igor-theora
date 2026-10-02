@@ -22,10 +22,20 @@ assert.equal(result.cursor, cursor(1));
 const initialDecimal = await readRunLogStream(chunks([ready]), () => {}, { initialCursor: '0' });
 assert.equal(initialDecimal.cursor, cursor(1), 'first stream accepts the decimal snapshot position before receiving a sealed cursor');
 
-assert.doesNotThrow(() => validateRunLogBatch({
+const submissionBatch = {
   Sequence: '2', RecordedAt: '', Run: 'run', Dispatch: 'submission', Target: 'item', TargetID: 'submission', Constituents: ['submission'],
-  Observations: [{ constituent: 'submission', invocation: 'invocation', sequence: 1, target: 'item', target_id: 'submission', kind: 'submission', text: 'sanitized summary', status: 'completed' }],
-}));
+  Observations: [{ constituent: 'submission', invocation: 'invocation', sequence: 1, target: 'item', target_id: 'submission', kind: 'submission', status: 'completed' }],
+};
+assert.doesNotThrow(() => validateRunLogBatch(submissionBatch));
+for (const extra of [{ text: 'private submission' }, { text: '' }, { text_source: 'assistant_commentary' }, { name: 'private tool' }, { arguments: {} }, { status: undefined }]) {
+  const invalid = structuredClone(submissionBatch); Object.assign(invalid.Observations[0], extra);
+  assert.throws(() => validateRunLogBatch(invalid), /invalid_run_log_batch/, 'submission accepts only its public status shape');
+}
+const submissionEvents = [];
+await readRunLogStream(chunks([encode(`event: batch\ndata: ${JSON.stringify({Cursor:cursor(2),Batch:submissionBatch})}\n\nevent: ready\ndata: ${JSON.stringify({Cursor:cursor(2),Through:'2'})}\n\n`)]), event => submissionEvents.push(event), {initialCursor:cursor(1)});
+assert.deepEqual(submissionEvents.map(event=>event.type), ['batch','ready']);
+const reconnectSubmission = await readRunLogStream(chunks([encode(`event: ready\ndata: ${JSON.stringify({Cursor:cursor(2),Through:'2'})}\n\n`)]), () => {}, {initialCursor:cursor(2)});
+assert.equal(reconnectSubmission.cursor,cursor(2));
 assert.doesNotThrow(() => validateRunLogBatch({
   Sequence: '3', RecordedAt: '', Run: 'run', Dispatch: 'tool', Target: 'call', TargetID: 'call', Constituents: ['call'],
   Observations: [{ constituent: 'call', invocation: 'invocation', sequence: 1, target: 'call', target_id: 'call', kind: 'call', name: 'workspace.read', category: 'investigation', action: 'read', subject: 'web/run-overview.js', summary: '파일 읽기' }],
