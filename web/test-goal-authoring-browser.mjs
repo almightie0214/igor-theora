@@ -9,6 +9,7 @@ export async function testGoalAuthoringBrowser(evaluate, command, scratch) {
     const { mountTasks } = await import('/tasks.js');
     sessionStorage.clear(); window.authorCalls = []; window.authorLost = true;
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       const body = JSON.parse(options.body); authorCalls.push([route, body]);
       let out = { Project: 'author-project', Goals: [] };
       if (route.endsWith('/templates')) out = { RegistrationKey: 'ab'.repeat(32), Templates: [{ ID: 'development', Label: '개발 작업', Description: '구현 → 검사 → 리뷰. 실행은 별도로 승인합니다.', TaskContentTemplate: '## 목표\\n\\n[결과]\\n\\n## 완료 조건\\n\\n- [조건]\\n\\n## 검증\\n\\n- 명령 또는 시나리오:' }] };

@@ -39,6 +39,7 @@ var currentSchema = schemacheck.New(schemaSQL + executionResourceSchemaSQL + int
 // database/sql may select a different physical connection for the next call.
 type store struct {
 	db        *sql.DB
+	metadata  map[chan struct{}]struct{}
 	writer    sync.Mutex
 	admission sync.Mutex
 	stopMu    sync.Mutex
@@ -123,12 +124,15 @@ func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) (err error
 			err = errors.Join(err, rollbackErr)
 		}
 	}()
+	before := s.metadataWriteCount(ctx, tx)
 	if err := apply(tx); err != nil {
 		return fmt.Errorf("Flow transaction: %w", err)
 	}
+	changes := s.metadataChanged(ctx, tx, before)
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("Flow commit: %w", err)
 	}
+	s.publishMetadataChanges(changes)
 	return nil
 }
 

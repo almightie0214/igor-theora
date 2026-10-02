@@ -5,22 +5,21 @@ export function mountDevelopmentSession(container) {
   root.className = 'execution-attention';
   root.innerHTML = `<p data-session-status role="status" hidden></p>`;
   container.append(root);
-  let project, api, busy = false, active = false;
+  let project, api, busy = false;
   const find = selector => root.querySelector(selector);
   async function refresh() {
     if (!api || busy) return;
     busy = true;
     try {
-      const state = await api('/api/development/query', { Project:project });
-      active = state.Active > 0;
+      await api('/api/development/query', { Project:project });
       find('[data-session-status]').hidden = true;
     } catch (error) {
       find('[data-session-status]').hidden = false;
       find('[data-session-status]').textContent = '필요한 실행 동작을 확인하지 못했습니다. 연결 상태를 확인하세요.';
     } finally { busy = false; }
   }
-  // The workspace owns the observation cadence alongside task/control reads.
-  return { refresh, pollingActive: () => active, connect(next, call) {
+  // The workspace owns the subscription snapshots alongside task/control reads.
+  return { refresh, connect(next, call) {
     project = next; api = call;
   } };
 }

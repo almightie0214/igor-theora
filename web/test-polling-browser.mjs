@@ -7,7 +7,8 @@ import path from 'node:path';
 export async function testPollingBrowser(evaluate, command, scratch) {
   await evaluate(`(async () => {
     sessionStorage.clear(); localStorage.clear();
-    window.poll = { now:0, timers:new Map(), next:0, calls:[], hidden:false, active:false, preparing:false, fail:false, holds:new Map(), inflight:{}, maximum:{}, streams:0, aborted:0 };
+    sessionStorage.setItem('theora.recovery:'+JSON.stringify(['navigation','tab']), JSON.stringify({page:'settings',section:'accounts'}));
+    window.poll = { now:0, timers:new Map(), next:0, calls:[], hidden:false, active:false, preparing:false, fail:false, holds:new Map(), inflight:{}, maximum:{}, streams:0, aborted:0, metadataStreams:0, metadataAborted:0, autoReady:false, policy:{Provider:'openai',Revision:1,Mode:'continuity'}, accounts:[] };
     Object.defineProperty(document, 'hidden', { configurable:true, get:() => poll.hidden });
     window.setTimeout = (fn, delay=0, ...args) => { const id=++poll.next; poll.timers.set(id,{fn:()=>fn(...args),at:poll.now+delay}); return id; };
     window.setInterval = (fn, delay=0) => { const id=++poll.next; poll.timers.set(id,{fn,at:poll.now+delay,interval:delay}); return id; };
@@ -26,24 +27,34 @@ export async function testPollingBrowser(evaluate, command, scratch) {
     };
     poll.visibility = hidden => { poll.hidden=hidden; document.dispatchEvent(new Event('visibilitychange')); };
     poll.count = () => Object.fromEntries([...new Set(poll.calls.map(c=>c.route))].sort().map(route=>[route,poll.calls.filter(c=>c.route===route).length]));
+    poll.emit = (type='changed') => poll.metadata.enqueue(new TextEncoder().encode('event: '+type+'\\ndata: {}\\n\\n'));
     poll.bundle={Project:'project',ID:'goal',Key:'G',Objective:'Polling fixture',Graph:{ID:'graph',Revision:1},Edges:[],Tasks:['A','B'].map(ID=>({ID,Key:ID,Objective:ID,Workflow:{WorkflowRun:ID+'-workflow',Units:[{ID:ID+'-unit',Key:'Implement'}],Required:[ID+'-unit']}}))};
     poll.target=(Kind,Task='')=>({Kind,Project:'project',...(Kind!=='project'?{Goal:'goal'}:{}),...(Task?{Task}:{})});
     window.fetch = async (route, options) => {
-      const body=JSON.parse(options.body); poll.calls.push({route,body,at:poll.now});
+      const body=JSON.parse(options.body); poll.calls.push({route,body,at:poll.now,auth:options.headers.Authorization});
+      if(route==='/api/project/changes/stream'){
+        if(poll.deny)return new Response('',{status:403});
+        poll.metadataStreams++;
+        return new Response(new ReadableStream({start(c){poll.metadata=c; if(poll.autoReady)poll.emit('ready'); options.signal.addEventListener('abort',()=>{poll.metadataAborted++;try{c.close();}catch{}},{once:true});}}),{headers:{'Content-Type':'text/event-stream'}});
+      }
       poll.inflight[route]=(poll.inflight[route]||0)+1; poll.maximum[route]=Math.max(poll.maximum[route]||0,poll.inflight[route]);
+      const capturedBundle=structuredClone(poll.bundle);
       try {
         if(poll.holds.has(route))await poll.holds.get(route);
-        if(poll.fail)throw Error('offline');
+        if(poll.fail || poll.failRoute===route)throw Error('offline');
         let value={};
-        if(route==='/api/flow/tasks/query')value={Project:'project',Goals:[{Bundle:poll.bundle,State:'active',Tasks:{A:poll.active?'running':'registered',B:'registered'}}]};
+        if(route==='/api/flow/tasks/query')value={Project:'project',Goals:[{Bundle:capturedBundle,State:'active',Tasks:{A:poll.taskState||(poll.active?'running':'registered'),B:'registered'}}]};
         if(route==='/api/execution/control/query')value={Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:0,Paused:false},Targets:[poll.target('project'),poll.target('task','A'),poll.target('task','B')].map(Target=>({Target,Action:poll.active?'stop':poll.preparing?'none':'start',Reason:poll.active?'running':poll.preparing?'preparing':'scope_required',Shape:{Selected:poll.active||poll.preparing,Active:poll.active,Completed:false,Lifecycle:poll.active?'running':'registered',Reason:poll.preparing?'execution_preparing':'scope_required'},Local:{State:poll.confirming?'termination_unknown':poll.active?'running':'idle'}}))};
         if(route==='/api/development/query')value={Active:poll.active?1:0,Reason:'waiting',LastError:'',LastRun:'',AdmissionError:''};
-        if(route==='/api/studio/accounts/query')value={Project:'project',Accounts:[]};
-        if(route==='/api/execution/query')value={Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:poll.bundle},Units:{}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}}};
+        if(route==='/api/studio/accounts/query')value={Project:'project',Accounts:poll.accounts};
+        if(route==='/api/settings/query')value={Project:'project'};
+        if(route==='/api/studio/rotation/query')value=poll.policy;
+        if(route==='/api/resources/query')value={Project:'project',Studio:{Status:'ok',Data:{Entries:[],Next:0,More:false}}};
+        if(route==='/api/execution/query')value={Cursor:{Project:'project',Goal:body.Goal},Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:capturedBundle},Units:{}},Runs:poll.historyRuns||[]}},Studio:{Status:'ok',Data:{Runs:[]}}};
         if(route==='/api/run/logs/query')value={Scope:'scope',CoveredThrough:'0',ReadyThrough:'0',Pages:[],Replay:{Batches:[]}};
         if(route==='/api/run/logs/stream'){
           poll.streams++;
-          const stream=new ReadableStream({start(controller){options.signal.addEventListener('abort',()=>{poll.aborted++;controller.close();},{once:true});}});
+          const stream=new ReadableStream({start(controller){poll.logs=controller;options.signal.addEventListener('abort',()=>{poll.aborted++;controller.close();},{once:true});}});
           return new Response(stream,{headers:{'Content-Type':'text/event-stream'}});
         }
         if(route==='/api/execution/control/preview')value={Target:poll.target(body.Kind,body.Task),Mode:body.Mode,HoldGeneration:0,ScopeRevision:0,Graphs:[{Goal:'goal',Graph:poll.bundle.Graph}],Digest:Array(32).fill(1)};
@@ -57,10 +68,22 @@ export async function testPollingBrowser(evaluate, command, scratch) {
     const {mountShell}=await import('/shell.js'),{mountTasks}=await import('/tasks.js');
     poll.shell=mountShell(document.querySelector('#app')); mountTasks(poll.shell);
     document.querySelector('#task-project').value='project'; document.querySelector('#task-bearer').value='fixture';document.querySelector('[data-connect]').requestSubmit();
-    await poll.flush(); await poll.tick(0); poll.calls=[];
+    await poll.flush(); await poll.tick(0);
   })()`);
+  const act = expression => evaluate(`(async()=>{${expression}})()`);
+  const count = route => evaluate(`poll.calls.filter(c=>c.route===${JSON.stringify(route)}).length`);
+  const control='/api/execution/control/query', tasks='/api/flow/tasks/query', detail='/api/execution/query', stream='/api/project/changes/stream';
+  assert.deepEqual(await evaluate('poll.count()'),{[stream]:1},'no canonical request before ready');
+  assert.equal(await evaluate(`document.querySelector('.app-shell').dataset.pageCurrent`),'settings','restores Settings before connecting');
+  await act(`window.dispatchEvent(new Event('focus'));poll.shell.settings('accounts');await poll.tick(60000)`);
+  assert.equal(await count(tasks),0,'focus and navigation cannot bypass ready');
+  await act(`poll.autoReady=true;poll.emit('ready');await poll.tick(0)`);
+  assert.equal(await evaluate(`document.querySelector('[data-summary-refresh]').disabled`),false,'ready initializes the sidebar on restored Settings');
+  assert.equal(await evaluate(`document.querySelector('[data-summary-status]').textContent`),'사용할 수 있는 연결 계정이 없습니다.');
+  await act(`poll.shell.navigate('work');await poll.tick(0)`);
+  assert.equal(await count(tasks),1);
   const measure = async (name, setup='') => {
-    const counts = await evaluate(`(async()=>{${setup};await poll.flush();await poll.tick(0);poll.calls=[];await poll.tick(60000);return poll.count();})()`);
+    const counts = await act(`${setup};await poll.flush();await poll.tick(0);poll.calls=[];await poll.tick(60000);return poll.count();`);
     return [name, counts];
   };
   const results = Object.fromEntries([
@@ -69,60 +92,76 @@ export async function testPollingBrowser(evaluate, command, scratch) {
     await measure('background', 'poll.visibility(true)'),
     await measure('closedDetail', `poll.visibility(false);document.querySelector('[data-close-detail]').click()`),
     await measure('settings', `poll.shell.navigate('settings')`),
-    await measure('active', `poll.shell.navigate('work');poll.active=true;window.dispatchEvent(new Event('theora-owner-change'))`),
+    await measure('active', `poll.shell.navigate('work');poll.active=true;poll.emit()`),
   ]);
-  const baseline = !!process.env.POLLING_BASELINE;
-  await writeFile(path.join(scratch, baseline?'polling-baseline.json':'polling-after.json'), JSON.stringify(results,null,2)+'\n');
-  console.log('Polling request counts / 60 virtual seconds:', JSON.stringify(results));
-  if(baseline)return;
-  assert.deepEqual(results.visibleIdle, {'/api/development/query':2,'/api/execution/control/query':2,'/api/flow/tasks/query':2,'/api/studio/accounts/query':1});
-  assert.equal(results.detailIdle['/api/execution/query'],2);
-  assert.deepEqual(results.background,{});
-  assert.equal(results.closedDetail['/api/execution/query']||0,0);
-  assert.deepEqual(results.settings,{'/api/studio/accounts/query':1});
-  assert.equal(results.active['/api/execution/control/query'],20);
-  // Return from a hidden/off-page view and simultaneous wakeups coalesce.
-  const act = expression => evaluate(`(async()=>{${expression}})()`);
-  const count = route => evaluate(`poll.calls.filter(c=>c.route===${JSON.stringify(route)}).length`);
-  const control='/api/execution/control/query', tasks='/api/flow/tasks/query', detail='/api/execution/query';
-  await act(`poll.active=false;window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(0);poll.calls=[];
-    window.dispatchEvent(new Event('focus'));poll.visibility(false);window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(0)`);
-  assert.equal(await count(control),1,'focus, visibility and owner events share one observation');
-  await act(`window.dispatchEvent(new Event('focus'));poll.shell.navigate('settings');await poll.tick(0);poll.calls=[];poll.shell.navigate('work');await poll.tick(0)`);
-  assert.equal(await count(control),1,'navigation cannot strand a cancelled queued refresh');
+  await writeFile(path.join(scratch,'subscription-after.json'), JSON.stringify(results,null,2)+'\n');
+  console.log('Subscription request counts / 60 virtual seconds:', JSON.stringify(results));
+  for(const [name,counts] of Object.entries(results))assert.deepEqual(counts,{},name+' has no steady metadata query or reconnect');
+  await act(`poll.active=false;poll.emit();await poll.tick(0);poll.calls=[];
+    window.dispatchEvent(new Event('focus'));poll.visibility(false);for(let i=0;i<50;i++)poll.emit();await poll.tick(0)`);
+  assert.equal(await count(control),1,'event burst and local wakeups coalesce');
+  await act(`poll.calls=[];poll.bundle.Objective='External metadata';poll.active=true;poll.emit();await poll.tick(0)`);
+  assert.equal(await count(tasks),1);assert.equal(await evaluate(`document.querySelector('[data-running-count]').textContent`),'2');
+  assert.match(await evaluate('document.querySelector("[data-goals]").textContent'),/External metadata/);
+  await act(`poll.active=false;poll.emit();await poll.tick(0);poll.calls=[]`);
+  await act(`poll.calls=[];poll.maximum={};poll.holds.set('${tasks}',new Promise(resolve=>poll.release=resolve));
+    poll.emit();await poll.tick(0);poll.bundle.Objective='Latest during slow snapshot';for(let i=0;i<20;i++)poll.emit();await poll.tick(0)`);
+  assert.equal(await count(tasks),1);
+  await act(`poll.holds.delete('${tasks}');poll.release();await poll.tick(0)`);
+  assert.equal(await count(tasks),2);assert.equal(await evaluate(`poll.maximum['${tasks}']`),1);
+  assert.match(await evaluate('document.querySelector("[data-goals]").textContent'),/Latest during slow snapshot/);
+  await act(`poll.shell.navigate('settings');poll.shell.settings('rotation');await poll.tick(0);poll.calls=[];
+    document.querySelector('#rotation-mode').value='sequential';document.querySelector('#rotation-mode').dispatchEvent(new Event('input'));
+    poll.policy={Provider:'openai',Revision:2,Mode:'continuity'};poll.emit();await poll.tick(0)`);
+  assert.equal(await count('/api/studio/rotation/query'),1,'external settings commit reloads visible settings');
+  assert.equal(await evaluate(`document.querySelector('#rotation-mode').value`),'sequential','dirty draft retained');
+  assert.match(await evaluate(`document.querySelector('[data-rotation-draft]').textContent`),/충돌/);
+  await act(`document.querySelector('[data-rotation-reset]').click();poll.calls=[];poll.policy={Provider:'openai',Revision:3,Mode:'sequential'};poll.emit();await poll.tick(0)`);
+  assert.equal(await evaluate(`document.querySelector('#rotation-mode').value`),'sequential','unedited settings follow other window');
+  await act(`poll.shell.settings('accounts');await poll.tick(0);poll.accounts=[{ID:'account',Revision:1,Name:'External account',Provider:'openai',Auth:'ready',Active:true}];poll.emit();await poll.tick(0)`);
+  assert.match(await evaluate(`document.querySelector('#account-choice').textContent`),/External account/);
+  assert.match(await evaluate(`document.querySelector('[data-summary-accounts]').textContent`),/External account/);
+  await act(`poll.accounts[0].Name='Visible external rename';poll.emit();await poll.tick(0)`);
+  assert.match(await evaluate(`document.querySelector('[data-summary-accounts]').textContent`),/Visible external rename/,'settings notifications refresh the sidebar');
+  await act(`poll.calls=[];poll.visibility(true);poll.accounts[0].Name='Hidden external rename';await poll.tick(60000)`);
+  assert.deepEqual(await evaluate('poll.count()'),{});
+  await act(`poll.visibility(false);await poll.tick(0)`);
+  assert.match(await evaluate(`document.querySelector('#account-choice').textContent`),/Hidden external rename/);
+  assert.match(await evaluate(`document.querySelector('[data-summary-accounts]').textContent`),/Hidden external rename/);
+  await act(`poll.accounts[0].Active=false;poll.emit();await poll.tick(0)`);
+  assert.equal(await evaluate(`document.querySelectorAll('[data-summary-accounts] [data-account-id]').length`),0,'disabled account leaves the sidebar while Settings stays open');
+  assert.equal(await evaluate(`document.querySelector('[data-summary-status]').textContent`),'사용할 수 있는 연결 계정이 없습니다.');
 
-  // External starts and metadata without an event remain bounded by idle poll.
-  await act(`window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(0);poll.calls=[];await poll.tick(1);poll.externalAt=poll.now;poll.active=true;await poll.tick(29998)`);
-  assert.equal(await count(control),0);
-  await act('await poll.tick(1)');
-  assert.equal(await count(control),1);
-  assert.equal(await evaluate(`poll.calls.find(c=>c.route==='/api/execution/control/query').at-poll.externalAt`),29999);
-  assert.equal(await evaluate(`document.querySelector('[data-running-count]').textContent`),'2');
-  await act('poll.calls=[];await poll.tick(3000)');
-  assert.equal(await count(control),1,'observed external activity switches to 3 seconds');
-  await act(`poll.active=false;poll.preparing=true;window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(0);poll.calls=[];await poll.tick(3000)`);
-  assert.equal(await count(control),1,'preparation is fast even before a Run is active');
-  await act(`poll.preparing=false;poll.confirming=true;window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(0);poll.calls=[];await poll.tick(3000)`);
-  assert.equal(await count(control),1,'local termination confirmation keeps fast cadence');
-  await evaluate('poll.confirming=false');
-  await act(`poll.preparing=false;window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(0);poll.calls=[];
-    await poll.tick(1);poll.bundle.Objective='External metadata';await poll.tick(29999)`);
-  assert.match(await evaluate(`document.querySelector('[data-goals]').textContent`),/External metadata/);
-
-  // Lost Start receipt remains pending; polling never automatically replays it.
+  // A successful history query cannot make a retained failed task snapshot current.
+  await act(`poll.taskState='completed';poll.historyRuns=[{Task:'A',WorkUnit:'A-unit',WorkflowRun:'A-workflow',Run:'run-A',State:'succeeded'}];
+    poll.shell.navigate('history');await poll.tick(0);document.querySelector('[data-history-goal]').value='goal';
+    document.querySelector('[data-history-goal]').dispatchEvent(new Event('change'));poll.emit();await poll.tick(0)`);
+  const currentTaskState = () => evaluate(`document.querySelector('[data-history-runs] tbody tr td:nth-child(3)').textContent`);
+  assert.match(await currentTaskState(),/현재 owner 결과/);
+  await act(`poll.calls=[];poll.taskState='running';poll.failRoute='${tasks}';poll.emit();await poll.tick(0)`);
+  assert.equal(await count(detail),1,'history execution query succeeds after task-list failure');
+  assert.equal(await currentTaskState(),'현재 작업 상태 미확인','stale task lifecycle is never presented as current');
+  await act(`poll.failRoute='';poll.emit();await poll.tick(0)`);
+  assert.match(await currentTaskState(),/실행 중/,'automatic history recovers current lifecycle after the task-list read succeeds');
+  await act(`poll.failRoute='${tasks}';document.querySelector('[data-history-refresh]').click();await poll.tick(0)`);
+  assert.equal(await currentTaskState(),'현재 작업 상태 미확인','explicit history refresh still prepares task freshness');
+  await act(`poll.failRoute='';poll.taskState='';poll.historyRuns=[];
+    document.querySelector('[data-history-goal]').value='';document.querySelector('[data-history-goal]').dispatchEvent(new Event('change'))`);
+  await act(`poll.shell.navigate('work');await poll.tick(0);poll.calls=[]`);
+  // Lost Start receipt remains pending; notifications never automatically replay it.
   await act(`poll.loseStart=true;poll.calls=[];document.querySelector('[data-scope-control=project] [data-scope-start]').click();await poll.tick(0)`);
   assert.equal(await count(control),1,'local command completion immediately observes the owner');
-  await act('await poll.tick(6000)');
-  assert.equal(await count(control),3,'pending command keeps fast cadence');
+  await act('poll.emit();await poll.tick(0);await poll.tick(6000)');
+  assert.equal(await count(control),2,'pending receipt remains pending across notifications');
   assert.equal(await count('/api/execution/control/start'),1,'pending reads never replay commands');
   await act(`poll.loseStart=false;document.querySelector('[data-scope-control=project] [data-scope-retry]').click();await poll.tick(0)`);
   const starts=await evaluate(`poll.calls.filter(c=>c.route==='/api/execution/control/start').map(c=>c.body)`);
   assert.equal(starts.length,2); assert.deepEqual(starts[0],starts[1],'explicit retry preserves exact command, CAS and preview digest');
   assert.equal(await evaluate(`!!document.querySelector('[data-scope-control=project] [data-scope-stop]')`),true,'normal Start receipt presents Stop');
 
-  // Slow polls never overlap; a wakeup during one produces one follow-up read.
+  // Slow snapshots never overlap; a wakeup during one produces one follow-up read.
   await act(`poll.calls=[];poll.maximum={};poll.holds.set('${control}',new Promise(resolve=>poll.release=resolve));
-    window.dispatchEvent(new Event('focus'));await poll.tick(0);window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(9000)`);
+    window.dispatchEvent(new Event('focus'));await poll.tick(0);poll.emit();poll.emit();await poll.tick(9000)`);
   assert.equal(await count(control),1);
   assert.equal(await count(tasks),1);
   await act(`poll.holds.delete('${control}');poll.release();await poll.tick(0)`);
@@ -136,7 +175,7 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   // A closed, off-page or background detail owns no timer/stream. Replacement
   // disposes the preceding reader; reopening obtains a fresh snapshot/stream.
   await act(`document.querySelector('[data-task=A] [data-task-detail]').click();document.querySelector('#run-tab-1').click();await poll.tick(0);poll.calls=[];await poll.tick(6000)`);
-  assert.equal(await count(detail),2,'active detail cadence is 3 seconds');
+  assert.equal(await count(detail),0,'active detail never polls');
   assert.equal(await evaluate('poll.streams-poll.aborted'),1);
   await act(`document.querySelector('[data-close-detail]').click();poll.calls=[];await poll.tick(6000)`);
   assert.equal(await count(detail),0);assert.equal(await evaluate('poll.streams-poll.aborted'),0);
@@ -151,19 +190,19 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   await act(`poll.visibility(false);window.dispatchEvent(new Event('focus'));await poll.tick(0)`);
   assert.equal(await count(detail),1); assert.equal(await count(control),1);assert.equal(await evaluate('poll.streams-poll.aborted'),1);
 
-  // Workspace cadence updates must preserve the detail's queued tab-0 read.
+  // Workspace refreshes must preserve the detail's queued tab-0 read.
   await act(`document.querySelector('#run-tab-0').click();await poll.tick(0);poll.calls=[];
     window.dispatchEvent(new Event('focus'));await poll.tick(0)`);
-  assert.equal(await count(detail),1,'workspace cadence update preserves a queued overview-tab refresh');
+  assert.equal(await count(detail),1,'workspace subscription preserves a queued overview-tab refresh');
   await act(`poll.calls=[];document.querySelector('#run-tab-1').click();await poll.tick(0);await poll.tick(3000)`);
-  assert.equal(await count(detail),2,'a later tab action and timer still refresh after the overview interleaving');
+  assert.equal(await count(detail),1,'a later tab action still refreshes after the overview interleaving');
   await act(`document.querySelector('#run-tab-0').click();poll.visibility(true);await poll.tick(0);poll.calls=[];
     poll.visibility(false);window.dispatchEvent(new Event('focus'));await poll.tick(0)`);
   assert.equal(await count(detail),1,'hiding cancels the queued read cleanly so visibility can resume it');
   await act(`document.querySelector('#run-tab-1').click();await poll.tick(0)`);
 
   // BFCache freezes the page without disposing it. Restore and simultaneous
-  // browser wakeups must coalesce, then leave actions and periodic reads alive.
+  // browser wakeups must coalesce, then leave actions and subscription reads alive.
   await act(`window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));poll.calls=[];
     window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(60000)`);
   assert.equal(await count(control),0);assert.equal(await count(tasks),0);assert.equal(await count(detail),0);
@@ -176,13 +215,13 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('poll.streams-poll.aborted'),1,'BFCache restore reopens the stream');
   await act(`poll.calls=[];document.querySelector('#run-tab-0').click();await poll.tick(0);
     document.querySelector('#run-tab-1').click();await poll.tick(0);await poll.tick(3000)`);
-  assert.equal(await count(control),1,'workspace timer remains active after restore');
-  assert.equal(await count(detail),3,'detail actions and timer remain active after restore');
+  assert.equal(await count(control),0,'workspace never polls after restore');
+  assert.equal(await count(detail),2,'detail actions remain active after restore');
 
   // Metadata invalidation during slow detail reads is queued, never concurrent.
   await act(`poll.calls=[];poll.maximum={};poll.holds.set('${detail}',new Promise(resolve=>poll.release=resolve));
     window.dispatchEvent(new Event('focus'));await poll.tick(0);poll.bundle.Objective='Changed during query';
-    window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(0);await poll.tick(6000)`);
+    poll.emit();await poll.tick(0);await poll.tick(6000)`);
   assert.equal(await count(detail),1);assert.equal(await evaluate(`poll.maximum['${detail}']`),1);
   await act(`poll.holds.delete('${detail}');poll.release();await poll.tick(0)`);
   assert.equal(await count(detail),2);assert.equal(await evaluate(`poll.maximum['${detail}']`),1);
@@ -190,11 +229,31 @@ export async function testPollingBrowser(evaluate, command, scratch) {
   await act(`poll.holds.set('${detail}',new Promise(resolve=>poll.release=resolve));window.dispatchEvent(new Event('focus'));await poll.tick(0);
     document.querySelector('[data-close-detail]').click();poll.beforeStreams=poll.streams;poll.holds.delete('${detail}');poll.release();await poll.tick(0)`);
   assert.equal(await evaluate('poll.streams'),await evaluate('poll.beforeStreams'));assert.equal(await evaluate('poll.streams-poll.aborted'),0);
+  await act(`document.querySelector('[data-task=A] [data-task-detail]').click();await poll.tick(0);poll.calls=[];
+    poll.logs.enqueue(new TextEncoder().encode('event: batch\\ndata: '+JSON.stringify({Cursor:'1.'+'a'.repeat(43),Batch:{Sequence:'1',RecordedAt:'2026-10-02T00:00:00Z',Run:'agent-A',Dispatch:'dispatch-A',Target:'item',TargetID:'item-A',Constituents:['fragment-A'],Observations:[{constituent:'fragment-A',invocation:'invocation-A',sequence:0,target:'item',target_id:'item-A',kind:'text_append',text:'Live log fragment'}]}})+'\\n\\n'));await poll.tick(0)`);
+  assert.equal(await count(control),0);assert.equal(await count(detail),0,'log delivery does not invalidate metadata');
+  await act(`poll.autoReady=false;poll.metadata.close();await poll.tick(1000);poll.calls=[];window.dispatchEvent(new Event('focus'));await poll.tick(0)`);
+  assert.equal(await count(tasks),0,'reconnect waits for subscription registration');
+  await act(`poll.emit('ready');await poll.tick(0)`);
+  assert.equal(await count(tasks),1);assert.equal(await count(detail),1,'reconnect ready reloads selected detail');
+  await act(`poll.autoReady=true;poll.deny=true;poll.metadata.close();await poll.tick(1000);poll.calls=[];await poll.tick(60000)`);
+  assert.deepEqual(await evaluate('poll.count()'),{},'authorization failure stops automatic retries');
+  await act(`poll.deny=false;poll.calls=[];document.querySelector('#task-project').value='project';document.querySelector('#task-bearer').value='renewed';document.querySelector('[data-connect]').requestSubmit();await poll.tick(0)`);
+  assert.equal(await count(tasks),1);assert.equal(await evaluate(`poll.calls.find(c=>c.route==='${stream}').auth`),'Bearer renewed');
+  assert.equal(await evaluate('poll.streams-poll.aborted'),1,'renewal leaves one detail stream');
+  await act(`poll.calls=[];poll.holds.set('${tasks}',new Promise(resolve=>poll.release=resolve));poll.emit();await poll.tick(0);
+    poll.autoReady=false;document.querySelector('#task-project').value='project';document.querySelector('#task-bearer').value='inflight-renewed';document.querySelector('[data-connect]').requestSubmit();await poll.tick(0);
+    poll.bundle.Objective='Renewed latest snapshot';poll.holds.delete('${tasks}');poll.release();await poll.tick(0)`);
+  assert.equal(await count(tasks),1,'auth renewal cannot query before replacement ready');
+  await act(`poll.emit('ready');await poll.tick(0)`);
+  assert.equal(await count(tasks),2,'auth renewal retains fresh read after old inflight completion');
+  assert.match(await evaluate('document.querySelector("[data-goals]").textContent'),/Renewed latest snapshot/);
+  assert.equal(await evaluate(`poll.calls.filter(c=>c.route==='${tasks}').at(-1).auth`),'Bearer inflight-renewed');
   await act(`document.querySelector('[data-task=A] [data-task-detail]').click();await poll.tick(0);
     window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}));poll.calls=[];
     window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));poll.visibility(false);
     window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('theora-owner-change'));await poll.tick(60000)`);
   assert.equal(await count(control),0); assert.equal(await count(detail),0);assert.equal(await evaluate('poll.streams-poll.aborted'),0);
-  console.log('Polling lifecycle: external bound 29,999 ms; preparation/pending/active 3,000 ms; coalescing, failure recovery, exact Start replay, tab-0 queue, BFCache restore, disposal and stream checks passed.');
+  console.log('Subscription lifecycle: zero idle reads; burst/inflight coalescing, exact Start replay, tab queue, BFCache restore, disposal and stream checks passed.');
 
 }

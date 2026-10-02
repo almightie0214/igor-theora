@@ -20,7 +20,7 @@ let canvasIdentity = 0;
 
 // Shares Task identities between list and Graph. Navigation reads owner state;
 // opening a Task never publishes, previews or approves execution.
-export function taskGraphView(shell, root, queryEvidence, mountScope = () => {}, queryControl = () => ({}), pollingActive = () => false) {
+export function taskGraphView(shell, root, queryEvidence, mountScope = () => {}, queryControl = () => ({})) {
   let disposeDetail = () => {};
   shell.onDetailChange?.(visible => disposeDetail.setVisible?.(visible));
   let detailIdentity;
@@ -64,6 +64,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
       throw error;
     }
   }
+  observe.metadataReady = () => queryEvidence.metadataReady?.() ?? true;
   observe.openRunLogStream = (payload, options) => queryEvidence.openRunLogStream(payload, options);
   function paintStatuses() {
     for (const label of [...viewNodes('[data-task-status]'), ...shell.slot('detail').querySelectorAll('[data-task-status]')]) {
@@ -201,7 +202,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
 		if (owner?.Current?.LastCompletedWork) {
 			container.append(element('p', `최근 완료한 작업: ${owner.Current.LastCompletedWork}`));
 		}
-    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, section => { shell.navigate('settings'); shell.settings(section); }, shell.detailVisible?.() ?? true, pollingActive);
+    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, section => { shell.navigate('settings'); shell.settings(section); }, shell.detailVisible?.() ?? true);
     else container.append(element('p', task.Description || '등록된 설계서가 없습니다.'));
     paintRecovery();
   }
@@ -323,7 +324,8 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {},
 
   return {
     button, graph, bindTask, updateSelection, status, paintStatuses,
-    updatePolling() { disposeDetail.updatePolling?.(); },
+    subscriptionChanged() { disposeDetail.subscriptionChanged?.(); },
+    refreshDetail() { disposeDetail.refresh?.(); },
     refresh() { return refreshStatuses(snapshot); },
     restore(project) {
       recovery = recoveryStore('graph-selection',project);

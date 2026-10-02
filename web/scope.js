@@ -89,11 +89,6 @@ export function mountScope(shell, changed = () => {}) {
       renderControl(root, target, true);
     },
     render,
-    refresh(background = false) { return model?.refresh(background); },
-    pollingActive() {
-      return !!model && (model.busy || model.command.state === 'pending' || model.projection?.Targets.some(owner =>
-        owner.Shape?.Active || owner.Action === 'stop' || owner.Reason === 'preparing' ||
-        owner.Shape?.Reason === 'execution_preparing' || owner.Local?.State === 'termination_unknown'));
-    },
+    refresh(background = false) { return model?.refresh(background && !model.refreshing); },
   };
 }

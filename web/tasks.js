@@ -57,34 +57,35 @@ export function mountTasks(shell) {
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
-  let polling, pollDelay, workspaceRefresh, refreshQueued = false, disposed = false, pageSuspended = false;
-  const scope = mountScope(shell, () => { graph.paintStatuses(); graph.updatePolling(); renderOverview(); schedulePoll(); });
+  let refreshTimer, workspaceRefresh, refreshQueued = false, disposed = false, pageSuspended = false;
+  let subscription, reconnectTimer, subscriptionReady = false, subscriptionGeneration = 0, authRequired = false, settingsRefreshPending = false;
+  const scope = mountScope(shell, () => { graph.paintStatuses(); renderOverview(); });
   const execution = mountDevelopmentSession(shell.slot('execution-actions'));
-  const roles = mountRoleSettings(shell.slot('role-settings'));
+  const roles = mountRoleSettings(shell.slot('role-settings'), settingsSettled);
   const accountSummary = mountAccountSummary(shell);
-  const accounts = mountAccountSettings(shell);
-  const rotation = mountRotationSettings(shell);
-  const activity = mountActivity(shell, refreshWorkspace);
+  const accounts = mountAccountSettings(shell, settingsSettled);
+  const rotation = mountRotationSettings(shell, settingsSettled);
+  const activity = mountActivity(shell, () => refreshWorkspace(false));
   const authoring = mountGoalAuthoring(root, requestRefresh);
   authoring.opener.className = 'primary';
   authoring.opener.innerHTML = `${icon('plus')}새 목표 등록`;
   find('.boardtools').prepend(authoring.opener);
-  let currentPage = 'work';
+  let currentPage = 'work', currentSection;
   shell.onViewChange((page, section) => {
-    const previousPage = currentPage;
-    currentPage = page;
-    schedulePoll();
-    if (!model) return;
-    const queries = { roles: roles.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
-    if (page === 'settings') void queries[section]?.();
-    if (page === 'work') void accountSummary.refresh();
-    if (page !== previousPage && ['work', 'history'].includes(page)) requestRefresh();
+    currentPage = page; currentSection = section;
+    requestRefresh();
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
-  const observe = (route, body) => api(route, body);
+  function callOwner(route, body) {
+    const read = route.endsWith('/query') || ['/api/crew/current', '/api/studio/role/accounts'].includes(route);
+    if (read && (!canObserve() || !subscriptionReady)) return Promise.reject(Error('project_subscription_not_ready'));
+    return api(route, body);
+  }
+  const observe = callOwner;
+  observe.metadataReady = () => subscriptionReady;
   observe.openRunLogStream = (payload, options) => api.openRunLogStream(payload, options);
-  const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target), target => scope.observation(target), () => scope.pollingActive() || execution.pollingActive());
+  const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target), target => scope.observation(target));
   function renderOverview() {
     const states = snapshot?.Goals.flatMap(goal => goal.Bundle.Tasks.map(task => {
       const { owner, freshness } = scope.observation({ kind: 'task', goal: goal.Bundle.ID, task: task.ID });
@@ -92,44 +93,73 @@ export function mountTasks(shell) {
     }));
     shell.setOverview(snapshot, states);
   }
-  function canPoll() {
-    return !disposed && !pageSuspended && root.isConnected && model && ['work', 'history'].includes(currentPage) && !document.hidden;
+  function canObserve() {
+    return !disposed && !pageSuspended && root.isConnected && model && !document.hidden;
   }
-  function schedulePoll() {
-    if (!canPoll()) { clearTimeout(polling); polling = undefined; refreshQueued = false; return; }
-    const delay = model.busy || model.command.state === 'pending' || scope.pollingActive() || execution.pollingActive() ? 3000 : 30000;
-    if (workspaceRefresh || refreshQueued || polling !== undefined && pollDelay === delay) return;
-    clearTimeout(polling); pollDelay = delay;
-    polling = setTimeout(() => { polling = undefined; void refreshWorkspace(true); }, delay);
+  function stopSubscription() {
+    subscriptionGeneration++; subscriptionReady = false;
+    clearTimeout(reconnectTimer); reconnectTimer = undefined;
+    subscription?.abort(); subscription = undefined;
+    clearTimeout(refreshTimer); refreshTimer = undefined; refreshQueued = false;
+    graph.subscriptionChanged();
   }
-  async function refreshWorkspace(background = false) {
-    if (!canPoll()) return model?.freshness || 'disconnected';
-    if (workspaceRefresh) return workspaceRefresh;
-    clearTimeout(polling); polling = undefined;
+  function startSubscription() {
+    if (!canObserve() || subscription || authRequired) return;
+    const generation = ++subscriptionGeneration, controller = new AbortController();
+    subscription = controller;
+    void api.openProjectChanges(model.project, { signal: controller.signal, onEvent(type) {
+      if (generation !== subscriptionGeneration || !canObserve()) return;
+      if (type === 'ready') { subscriptionReady = true; graph.subscriptionChanged(); requestRefresh(); }
+      if (type === 'changed') requestRefresh();
+      if (type === 'server_closing') { subscriptionReady = false; graph.subscriptionChanged(); }
+    } }).then(state => {
+      if (generation !== subscriptionGeneration) return;
+      subscription = undefined; subscriptionReady = false; graph.subscriptionChanged();
+      if (state === 'auth_required') {
+        authRequired = true; shell.setFreshness('error', '프로젝트 연결에서 인증을 갱신하세요.');
+        return;
+      }
+      if (canObserve()) reconnectTimer = setTimeout(() => { reconnectTimer = undefined; startSubscription(); }, 1000);
+    });
+  }
+  function settingsSettled() {
+    if (!settingsRefreshPending) return;
+    settingsRefreshPending = false; requestRefresh();
+  }
+  async function refreshWorkspace(refreshHistory = true) {
+    if (!canObserve() || !subscriptionReady) return model?.freshness || 'disconnected';
+    if (workspaceRefresh) { refreshQueued = true; return workspaceRefresh; }
     workspaceRefresh = (async () => {
-      const previous = model.snapshot;
-      await Promise.all([model.refresh(background), scope.refresh(background), execution.refresh()]);
-      if (!background && previous === model.snapshot) await graph.refresh();
-      graph.updatePolling();
+      if (['work', 'history'].includes(currentPage)) {
+        const previous = model.snapshot;
+        await Promise.all([model.refresh(!model.refreshing), scope.refresh(true), execution.refresh()]);
+        // replace() already invalidates or remounts the selected detail.
+        if (previous === model.snapshot) graph.refreshDetail();
+        if (currentPage === 'history' && refreshHistory) await activity.refresh(model.freshness);
+      } else if (currentPage === 'settings') {
+        const settings = { roles, accounts, rotation }[currentSection];
+        if (settings?.busy()) settingsRefreshPending = true;
+        else { settingsRefreshPending = false; await settings?.refresh(); }
+      }
+      await accountSummary.refresh();
       return model.freshness;
     })();
     try { return await workspaceRefresh; }
     finally {
       workspaceRefresh = undefined;
       if (refreshQueued) { refreshQueued = false; requestRefresh(); }
-      else schedulePoll();
     }
   }
   function requestRefresh() {
-    if (!canPoll()) return;
+    if (!canObserve() || !subscriptionReady) return;
     if (workspaceRefresh) { refreshQueued = true; return; }
     if (refreshQueued) return;
-    clearTimeout(polling); refreshQueued = true;
-    polling = setTimeout(() => { polling = undefined; refreshQueued = false; void refreshWorkspace(true); }, 0);
+    refreshQueued = true;
+    refreshTimer = setTimeout(() => { refreshTimer = undefined; refreshQueued = false; void refreshWorkspace(); }, 0);
   }
   function visibilityChanged() {
-    if (canPoll()) requestRefresh();
-    else { refreshQueued = false; schedulePoll(); }
+    if (canObserve()) { startSubscription(); requestRefresh(); }
+    else stopSubscription();
   }
   window.addEventListener('theora-owner-change', requestRefresh);
   window.addEventListener('focus', requestRefresh);
@@ -241,7 +271,6 @@ export function mountTasks(shell) {
       activity.snapshot(snapshot);
       renderOverview(); graph.replace(snapshot); renderList();
     }
-    schedulePoll();
   }
   let connectionBearer = '';
   async function connect(project, bearer) {
@@ -252,6 +281,7 @@ export function mountTasks(shell) {
       switcher.onclick = () => { try { locationStore.write({ project }); location.reload(); } catch { find('[data-connect-status]').textContent = '프로젝트 이동 정보를 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'; } };
       return;
     }
+    stopSubscription(); authRequired = false;
     api = createAPI(bearer);
     connectionBearer = bearer;
     projects.setAPI(api);
@@ -260,19 +290,19 @@ export function mountTasks(shell) {
       try { const saved = recovery.read(); if (saved) { find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; graphGoal = saved.graphGoal || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
       graph.restore(project);
     }
-    if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
-    scope.connect(project, (route, body) => api(route, body));
-    authoring.connect(project, (route, body) => api(route, body));
-    accountSummary.connect(project, (route, body) => api(route, body));
-    roles.connect(project, (route, body) => api(route, body));
-    accounts.connect(project, (route, body) => api(route, body));
-    rotation.connect(project, (route, body) => api(route, body));
-    activity.connect(project, (route, body) => api(route, body));
-    execution.connect(project, (route, body) => api(route, body));
+    if (!model) model = new TaskController(project, callOwner, render);
+    scope.connect(project, callOwner);
+    authoring.connect(project, callOwner);
+    accountSummary.connect(project, callOwner);
+    roles.connect(project, callOwner);
+    accounts.connect(project, callOwner);
+    rotation.connect(project, callOwner);
+    activity.connect(project, callOwner);
+    execution.connect(project, callOwner);
     shell.setProject(project);
     find('[data-connect-status]').textContent = '프로젝트를 연결하는 중입니다.';
-    await refreshWorkspace();
     shell.refreshView();
+    startSubscription();
     if (model.freshness === 'current') find('.connection-panel').open = false;
   }
   find('[data-connect]').addEventListener('submit', async event => {

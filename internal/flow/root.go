@@ -16,6 +16,7 @@ func (r Root) Shutdown() {
 	r.store.writer.Lock()
 	defer r.store.writer.Unlock()
 	r.store.closed = true
+	r.store.closeMetadataChanges()
 }
 
 // New constructs the Flow bootstrap root.

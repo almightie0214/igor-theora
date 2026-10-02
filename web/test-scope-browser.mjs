@@ -31,6 +31,7 @@ export async function testScopeBrowser(evaluate, command, scratch) {
     const item = (Target, Action) => ({ Target, Action, Through:Target.Kind === 'task' && Action !== 'stop', Reason: Action === 'start' ? 'scope_required' : Action === 'stop' ? 'running' : 'preparing', Disposition:'accepted', Blockers:[],
       Shape:scopeShapes[Target.Task],Intent:{ State:Action === 'start' ? generations[Target.Kind] ? 'stopped' : 'not_started' : 'started', Generation:generations[Target.Kind] || 0 }, Local:{State:Action === 'stop' ? 'running' : 'idle'}, Recovery:{State:'ready'}, Effects:{State:'unconfirmed'}, Usage:{State:'unconfirmed'} });
     window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { window.scopeProjectChange = () => c.enqueue(new TextEncoder().encode('event: changed\\ndata: {}\\n\\n')); c.enqueue(new TextEncoder().encode('event: ready\\ndata: {}\\n\\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
       const body = JSON.parse(options.body); scopeCalls.push([route, structuredClone(body)]);
       let value;
       if (route === '/api/development/query') value = { Project:'project' };
@@ -88,8 +89,7 @@ export async function testScopeBrowser(evaluate, command, scratch) {
 
 	await evaluate('actions.project="continue";dispatchEvent(new Event("theora-owner-change"))');
 	await waitFor('document.querySelector("[data-scope-control=project] [data-scope-start]")?.textContent === "전체 시작"');
-	await evaluate('actions.project="stop"');
-  await new Promise(resolve => setTimeout(resolve, 3200));
+	await evaluate('actions.project="stop";scopeProjectChange()');
   await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-stop]")');
   await evaluate('actions.project="start";dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-start]")');

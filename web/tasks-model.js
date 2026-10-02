@@ -1,4 +1,5 @@
 import { recoverCommand } from './recovery-store.js';
+import { openProjectChanges } from './project-changes.js';
 import { openRunLogStream } from './run-log-stream.js';
 // Draft validation is an input aid; Flow remains the Graph and authority validator.
 export function parseDraft(raw, project) {
@@ -41,6 +42,7 @@ export function createAPI(bearer, transport = fetch) {
     return response.json();
   };
   api.openRunLogStream = (payload, options = {}) => openRunLogStream(bearer, payload, { ...options, transport });
+  api.openProjectChanges = (project, options) => openProjectChanges(bearer, project, { ...options, transport });
   return api;
 }
 

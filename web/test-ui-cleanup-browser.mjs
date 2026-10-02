@@ -40,6 +40,7 @@ async function setupCleanupFixture() {
   window.observeFailure = '';
   const reply = data => ({ ok: true, json: async () => structuredClone(data) });
   window.fetch = async (route, options) => {
+      if (route === '/api/project/changes/stream') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: ready\ndata: {}\n\n')); options.signal.addEventListener('abort', () => c.close(), { once: true }); } }), { headers: { 'Content-Type': 'text/event-stream' } });
     const q = JSON.parse(options.body || '{}'); uiCalls.push({ route, q });
     if (route === '/api/flow/tasks/query') return reply({ Project: q.Project, Goals: uiGoals });
     if (route === '/api/studio/accounts/query') return reply({ Project: q.Project, Accounts: [account, secondAccount, { ID: 'revoked-hidden', Active: false, Auth: 'revoked' }] });

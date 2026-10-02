@@ -45,14 +45,16 @@ func (s *Store) appendEvidence(ctx context.Context, c EvidenceCommand) (out Exec
 		return out, errors.New("unsupported evidence kind")
 	}
 	out = ExecutionEvidence{Run: c.Run, Command: c.Command, Kind: c.Kind, Invocation: c.Invocation, Reference: c.Reference, Digest: c.Digest}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	err = s.transactionLocked(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}
 		var e error
 		out, e = appendEvidenceTx(ctx, tx, c)
 		return e
-	})
+	}, c.Kind != "public_observation")
 	if err != nil {
 		return ExecutionEvidence{}, err
 	}

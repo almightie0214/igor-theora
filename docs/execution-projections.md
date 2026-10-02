@@ -29,7 +29,7 @@ Bridge는 Maestro를 직접 import하거나 DB를 열지 않는다. 신뢰된 ho
 
 ## Snapshot과 cursor 적용
 
-이 절의 cursor와 polling은 `/api/execution/query`의 owner metadata용이다. Task 로그
+이 절의 cursor와 재조회는 `/api/execution/query`의 owner metadata용이다. Task 로그
 본문을 다시 읽거나 dispatch 전체를 교체하지 않는다. 선택 Task의 로그는 아래의 별도
 Studio snapshot/replay/stream 계약을 사용한다.
 
@@ -44,21 +44,23 @@ Studio snapshot/replay/stream 계약을 사용한다.
 1. 응답의 owner별 snapshot을 교체한다. 이 응답은 cross-owner atomic transaction이 아니라 revision vector다. Owner 간 상태 차이를 자체 lifecycle 판정으로 메우지 않는다.
 2. `Events`는 invalidation/evidence identity다. Flow event의 원본 effect/command payload는 공개하지 않는다. `(Project, owner, Sequence)`로 중복을 제거하고 event를 실행 명령으로 replay하지 않는다.
 3. `HighWater`는 해당 snapshot과 같은 transaction의 journal 상한이다. `Next`는 실제 반환한 마지막 event이며 `More`가 있으면 다음 page를 조회한다. Snapshot은 event page가 끝나기 전에도 더 최신일 수 있으므로 event를 snapshot 위에 lifecycle patch로 적용하지 않는다.
-4. Snapshot revision은 content digest다. Event가 없는 scope/policy 변경도 다음 poll에서 `Changed`로 검출한다. Flow의 단순 관측 시계 증가는 revision에 포함하지 않는다.
+4. Snapshot revision은 content digest다. Event가 없는 scope/policy 변경도 다음 canonical 재조회에서 `Changed`로 검출한다. Flow의 단순 관측 시계 증가는 revision에 포함하지 않는다.
 5. Owner 조회 실패 시 그 owner의 cursor를 전진시키지 않는다. `Data`는 없으며 `query_failed`, `Retryable`, 이전 revision이 있으면 `Stale`를 표시한다. Client가 보관한 이전 화면은 stale 표시 없이 재사용하면 안 된다. `not_found`와 연결되지 않은 `unavailable`도 정상 빈 snapshot과 구분한다.
 6. Cursor가 owner journal 상한보다 앞서면 `Reset`과 0부터 다시 읽은 page를 반환한다. Project/Goal이 다른 cursor와 음수 cursor는 거부한다.
-7. Client는 한 polling 요청씩 순서대로 적용하거나, 이전 요청의 늦은 응답을 폐기한다. Digest의 크기를 비교해 시간 순서를 추정하지 않는다. Snapshot 재조회가 정본이므로 disconnect 중 모든 event의 exactly-once 전달을 가정하지 않는다.
+7. Client는 한 snapshot 요청씩 순서대로 적용하거나, 이전 요청의 늦은 응답을 폐기한다. Digest의 크기를 비교해 시간 순서를 추정하지 않는다. Snapshot 재조회가 정본이므로 disconnect 중 모든 event의 exactly-once 전달을 가정하지 않는다.
 8. 각 owner의 `ObservedAt`과 revision은 서로 다른 시점이다. Briefing은 이를 원자 snapshot으로 합성하지 않으며, structured interruption의 wake 조건은 재조회 조건일 뿐 Tool/model 재실행 command가 아니다. 동일 cursor/revision 재조회와 늦은 event는 owner CAS를 우회하지 않는다.
 
 조회는 Run/slot/receipt/epoch를 만들거나 unknown effect를 해제하지 않는다. Flow resource의 `Held`는 전체 runtime, `ProjectHeld`는 현재 Project, `Quarantined`는 격리 보유량이다. 다른 Project의 Run identity는 반환하지 않는다.
 
-## UI 조회 주기와 화면 수명
+## UI metadata 구독과 화면 수명
 
-작업·실행 기록 화면은 기존 workspace owner가 Task 목록, 실행 제어와 development 관측을 함께 조회한다. 실행 중(`Shape.Active`, 정지 가능한 실행 또는 development `Active > 0`), 준비 중, 로컬 종료 미확인 또는 결과 미확인 command가 있으면 3초, idle이면 30초 주기를 사용한다. 주기는 조회 완료 후 다시 예약하며 요청 중 새로 들어온 갱신 신호는 한 번의 후속 조회로 합친다. Command 결과의 pending 상태는 조회 성공으로 승인하거나 해제하지 않으며 기존 receipt와 명시적 원본 command 재확인 계약을 유지한다.
+기존 workspace owner가 `POST /api/project/changes/stream`에 `{Project}`로 연결하고 현재 보이는 화면의 canonical snapshot을 조회한다. 기존 POST stream의 bearer·Origin·Host·Project 검증을 사용한다. `ready`, `changed`, `server_closing`의 data는 모두 `{}`이며 command·effect·credential·다른 Project identity를 전달하지 않는다. Server가 owner subscription을 설치한 뒤 `ready`를 보내고, UI는 최초 연결과 재연결 모두 이 신호 뒤에 snapshot을 시작한다. 등록과 최초 조회 사이의 변경을 놓치지 않으며 event를 lifecycle patch나 command로 재생하지 않는다.
 
-숨긴 document와 작업·실행 기록 밖의 화면에서는 이 주기 조회를 멈춘다. Focus·visibility 복귀, 해당 화면 복귀와 관련 로컬 동작 후에는 즉시 조회한다. 외부 창의 실행 시작과 event 없는 metadata 변경도 idle 조회로 발견하므로 정상 응답 시 최대 30초에 요청/처리 지연을 더한 관측 지연이 있다. 발견한 실행은 다음 3초 주기로 전환한다. Sidebar 계정의 저장된 관측 조회는 기존 visible 60초 주기를 유지한다.
+Flow·Crew·Studio의 관련 commit은 coarse dirty 신호를 발생시킨다. Owner 단위 신호이므로 공유 owner의 다른 Project commit도 현재 허용 Project의 재조회를 유발할 수 있다. Read-only query, rollback, unchanged receipt replay와 로그 text fragment는 metadata 신호를 발생시키지 않는다. 변경 없는 store와 정상 연결에서는 Task 목록·실행 제어·development·선택 상세·설정·sidebar 계정의 주기 metadata query가 **0회**다. Heartbeat comment는 owner snapshot을 읽지 않는다. 연결이 끊겼을 때의 1초 transport 재연결은 metadata polling이 아니며 `ready` 전에는 snapshot을 조회하지 않는다. 401/403은 자동 재연결을 멈추고 명시적 인증 갱신을 기다린다. 개별 snapshot 조회 실패는 기존 stale/error 표시를 유지하며 다음 dirty·focus·명시적 조회에서 복구한다. 정상 구독 중 실패를 이유로 주기 query를 재도입하지 않는다.
 
-선택 Task의 진척·문제 탭도 같은 3초/30초 기준으로 execution projection을 조회한다. 상세 닫기, 다른 화면 이동, document 숨김과 dispose 시 해당 timer와 로그 stream을 종료하고, 다시 표시하면 snapshot을 조회하여 stream을 다시 연결한다. 다른 Task 선택은 기존 reader를 dispose한다. `POST /api/run/logs/stream`은 선택 Task의 로그 전달에 계속 사용하며, 프로젝트 전체의 변경 알림이나 event 없는 metadata 조회를 대신하지 않는다.
+`changed`, focus와 관련 로컬 동작은 같은 갱신 queue에 합친다. Query 중 변경은 dirty로 유지하여 완료 후 한 번 더 canonical snapshot을 조회한다. 모든 화면에서 sidebar 계정을 갱신한다. 작업·실행 기록에서는 Task 목록, 실행 제어, development와 열린 상세·선택 history도 갱신한다. History의 현재 작업 상태는 Task 목록의 실제 freshness가 current일 때만 표시한다. 설정에서는 현재 section의 owner를 다시 읽으며 기존 dirty draft와 revision 충돌 보호를 유지한다. Pending command는 query 성공으로 승인하거나 해제하지 않으며 명시적 원본 receipt 재확인 계약을 유지한다. 사용자가 시작한 OAuth login의 status command 확인은 별도 로그인 protocol이다.
+
+Document 숨김과 pagehide는 project subscription 및 선택 Task의 로그 stream을 종료한다. BFCache 복귀와 visibility 복귀는 새 구독의 `ready` 뒤 fresh snapshot으로 재개한다. 인증 갱신은 이전 구독을 abort하고 generation으로 늦은 callback을 폐기한다. 상세 닫기·다른 화면 이동은 해당 reader를 suspend하며 다른 Task 선택은 이전 reader를 dispose한다. `POST /api/run/logs/stream`은 선택 Task의 로그만 전달한다. 로그 fragment는 workspace metadata 재조회를 유발하지 않으며 metadata parser의 allowlist도 로그 parser와 분리한다.
 
 ## 선택 Task의 공개 로그 snapshot, replay와 stream
 
@@ -99,7 +101,7 @@ decimal sequence를 검증한 뒤에만 cursor와 target을 갱신하고, target
 item completion 때 한 번 Markdown으로 확정한다. Browser는 exact `Manifest.Lane.Agent`와 target의
 first sequence로 Task-wide activity timeline을 만들며 같은 worker의 연속 조사를 stable bundle로
 묶는다. 완료 Task의 같은 model/DOM은 유지되며 late Tool receipt·usage·recovery는 해당 target과
-future grouping fence만 갱신한다. Execution metadata polling은 current stage/revision 표시를
+future grouping fence만 갱신한다. Execution metadata subscription 재조회는 current stage/revision 표시를
 갱신하되 lineage scope 변경만 fresh log snapshot으로 연결하며 로그 본문 polling은 없다.
 
 공개 journal과 전송에는 raw provider frame, credential, request/history instruction,
