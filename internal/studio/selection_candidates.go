@@ -65,18 +65,10 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 // Candidate acquisition/preparation is separate from pool enumeration and the
 // pure rotation decision. Grant refresh precedes catalog and dispatch checks.
 func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id AccountID, route admittedRoute) (out selectionCandidate, err error) {
-	a, err := s.Account(ctx, id)
+	a, err := s.prepareCallAccount(ctx, id, route)
 	if err != nil {
 		return out, err
 	}
-	if !accountEligible(a, route) {
-		return out, unavailableAccount(a)
-	}
-	prepared, err := s.PrepareCodexGrant(ctx, a, false)
-	if err != nil {
-		return out, accountSelectionError(a, codexCandidateError(err))
-	}
-	a = prepared
 	reason, err := s.quotaStatus(ctx, c.Run, a.Spec.QuotaGroup, time.Now())
 	if err != nil {
 		return out, err
@@ -84,6 +76,32 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	if reason != "" {
 		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, reason))
 	}
+	out, err = s.catalogCallCandidate(ctx, a, route)
+	if err != nil {
+		return out, err
+	}
+	if err = s.checkFailureAdmission(ctx, c, out.route, a.CredentialRevision); err != nil {
+		return selectionCandidate{}, err
+	}
+	return out, nil
+}
+
+func (s *Store) prepareCallAccount(ctx context.Context, id AccountID, route admittedRoute) (AccountSnapshot, error) {
+	a, err := s.Account(ctx, id)
+	if err != nil {
+		return a, err
+	}
+	if !accountEligible(a, route) {
+		return a, unavailableAccount(a)
+	}
+	prepared, err := s.PrepareCodexGrant(ctx, a, false)
+	if err != nil {
+		return a, accountSelectionError(a, codexCandidateError(err))
+	}
+	return prepared, nil
+}
+
+func (s *Store) catalogCallCandidate(ctx context.Context, a AccountSnapshot, route admittedRoute) (out selectionCandidate, err error) {
 	catalog, err := s.selectCodexCatalog(ctx, a, route)
 	if errors.Is(err, ErrUnavailable) {
 		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, "model_capability_options_unavailable"))
@@ -91,10 +109,7 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	if err != nil {
 		return out, accountSelectionError(a, codexCandidateError(err))
 	}
-	r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
-	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision); err != nil {
-		return out, err
-	}
+	r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(a.ID), Model: route.Model}
 	return selectionCandidate{a, r, catalog}, nil
 }
 

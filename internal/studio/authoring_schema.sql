@@ -28,3 +28,25 @@ CREATE TRIGGER IF NOT EXISTS studio_authoring_preparations_no_update BEFORE UPDA
 CREATE TRIGGER IF NOT EXISTS studio_authoring_preparations_no_delete BEFORE DELETE ON studio_authoring_preparations BEGIN SELECT RAISE(ABORT,'immutable authoring preparation'); END;
 CREATE TRIGGER IF NOT EXISTS studio_authoring_decisions_no_update BEFORE UPDATE ON studio_authoring_decisions BEGIN SELECT RAISE(ABORT,'immutable authoring Decision'); END;
 CREATE TRIGGER IF NOT EXISTS studio_authoring_decisions_no_delete BEFORE DELETE ON studio_authoring_decisions BEGIN SELECT RAISE(ABORT,'immutable authoring Decision'); END;
+CREATE TABLE IF NOT EXISTS studio_authoring_registrations (
+ project TEXT NOT NULL, case_id TEXT NOT NULL, decision TEXT NOT NULL REFERENCES studio_authoring_preparations(decision),
+ PRIMARY KEY(project,case_id)
+);
+CREATE TRIGGER IF NOT EXISTS studio_authoring_registrations_no_update BEFORE UPDATE ON studio_authoring_registrations BEGIN SELECT RAISE(ABORT,'immutable authoring registration'); END;
+CREATE TRIGGER IF NOT EXISTS studio_authoring_registrations_no_delete BEFORE DELETE ON studio_authoring_registrations BEGIN SELECT RAISE(ABORT,'immutable authoring registration'); END;
+CREATE TABLE IF NOT EXISTS studio_authoring_calls (
+ project TEXT NOT NULL, principal TEXT NOT NULL, request_id TEXT NOT NULL,
+ case_id TEXT NOT NULL, revision INTEGER NOT NULL, request BLOB NOT NULL,
+ PRIMARY KEY(project,principal,request_id),
+ FOREIGN KEY(project,case_id,revision) REFERENCES studio_authoring_revisions(project,case_id,revision)
+);
+CREATE TABLE IF NOT EXISTS studio_authoring_call_links (
+ project TEXT NOT NULL, principal TEXT NOT NULL, request_id TEXT NOT NULL,
+ call_id TEXT NOT NULL UNIQUE REFERENCES studio_selections(id),
+ PRIMARY KEY(project,principal,request_id),
+ FOREIGN KEY(project,principal,request_id) REFERENCES studio_authoring_calls(project,principal,request_id)
+);
+CREATE TRIGGER IF NOT EXISTS studio_authoring_calls_no_update BEFORE UPDATE ON studio_authoring_calls BEGIN SELECT RAISE(ABORT,'immutable authoring request'); END;
+CREATE TRIGGER IF NOT EXISTS studio_authoring_calls_no_delete BEFORE DELETE ON studio_authoring_calls BEGIN SELECT RAISE(ABORT,'immutable authoring request'); END;
+CREATE TRIGGER IF NOT EXISTS studio_authoring_call_links_no_update BEFORE UPDATE ON studio_authoring_call_links BEGIN SELECT RAISE(ABORT,'immutable authoring call link'); END;
+CREATE TRIGGER IF NOT EXISTS studio_authoring_call_links_no_delete BEFORE DELETE ON studio_authoring_call_links BEGIN SELECT RAISE(ABORT,'immutable authoring call link'); END;

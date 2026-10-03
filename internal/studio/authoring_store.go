@@ -26,6 +26,7 @@ type AuthoringEdit struct {
 	Input            string
 	Draft            AuthoringDraft
 	ReviewedTaskKeys []string
+	CallID           string
 }
 
 func (s *Store) SaveAuthoringDraft(ctx context.Context, edit AuthoringEdit) (out AuthoringRevision, err error) {
@@ -54,8 +55,11 @@ func (s *Store) SaveAuthoringDraft(ctx context.Context, edit AuthoringEdit) (out
 		if err := validateAuthoringEdit(ctx, tx, edit); err != nil {
 			return err
 		}
+		if err := validateAuthoringCallLink(ctx, tx, edit); err != nil {
+			return err
+		}
 		out = AuthoringRevision{Project: edit.Project, Case: edit.Case, Revision: edit.ExpectedRevision + 1,
-			Principal: edit.Principal, Source: edit.Source, Input: edit.Input, Draft: edit.Draft}
+			Principal: edit.Principal, Source: edit.Source, Input: edit.Input, Draft: edit.Draft, CallID: edit.CallID}
 		out.Digest, _, err = authoringRevisionDigest(out)
 		if err != nil {
 			return err

@@ -14,6 +14,7 @@ import (
 // CallBinding is Studio's immutable operation identity. Flow claim fields bind
 // the operation to its admitted WorkExecution without making Flow the call owner.
 type CallBinding struct {
+	Authoring                             AuthoringCallBinding `json:",omitzero"`
 	Project, CommandID, RunID, ClaimToken string
 	Epoch                                 int64
 	AgentRun, Invocation, Dispatch        string
@@ -161,7 +162,7 @@ func (s *Store) invocationRouteMaterial(ctx context.Context, c SelectionCommand)
 }
 
 func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, request []byte) (out SelectionReceipt, err error) {
-	manifest, route, revision, err := s.selectionMaterial(ctx, c)
+	manifest, route, _, err := s.selectionMaterial(ctx, c)
 	if err != nil {
 		return out, err
 	}
@@ -190,42 +191,19 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 			out = replay
 			return nil
 		}
-		policy, e := resolveAccountPolicy(ctx, tx, route.Provider)
-		if e != nil {
-			return e
-		}
-		revision = policy.Revision
-		var cursor uint64
-		e = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(cursor),0) FROM studio_selections WHERE provider=? AND policy_revision=?`, route.Provider, revision).Scan(&cursor)
-		if e != nil {
-			return e
-		}
 		previous, e := previousAccount(ctx, tx, c.Run)
 		if e != nil {
 			return e
 		}
-		chosen, reason, e := chooseAccount(candidates, policy.Mode, cursor, previous)
+		binding := CallBinding{Project: originBinding.Project, RunID: originBinding.RunID, ClaimToken: originBinding.ClaimToken, Epoch: originBinding.Epoch, AgentRun: string(c.Run), Invocation: selectionAttemptIdentity(c.Invocation, c.Attempt), Dispatch: selectionAttemptIdentity(c.Dispatch, c.Attempt)}
+		out, e = reserveCallAccountTx(ctx, tx, route.Provider, candidates, previous, binding)
 		if e != nil {
 			return e
 		}
-		current, e := accountAt(ctx, tx, chosen.account.ID)
-		if e != nil {
-			return e
-		}
-		if current.Revision != chosen.account.Revision {
-			return ErrConflict
-		}
-		id, e := newID("selection-")
-		if e != nil {
-			return e
-		}
-		binding := CallBinding{Project: originBinding.Project, CommandID: id, RunID: originBinding.RunID, ClaimToken: originBinding.ClaimToken, Epoch: originBinding.Epoch, AgentRun: string(c.Run), Invocation: selectionAttemptIdentity(c.Invocation, c.Attempt), Dispatch: selectionAttemptIdentity(c.Dispatch, c.Attempt), Route: chosen.route}
-		out = SelectionReceipt{ID: id, Policy: policy, Cursor: cursor + 1, AccountRevision: current.Revision, CredentialRevision: current.CredentialRevision, Reason: reason, Binding: binding}
 		out.PreviousInvocation, e = previousInvocation(ctx, tx, c.Run)
 		if e != nil {
 			return e
 		}
-		out.Catalog = chosen.catalog
 		return saveInvocationSelectionTx(ctx, tx, c, request, out)
 	})
 	return
@@ -241,7 +219,7 @@ func selectionAttemptIdentity(value string, attempt uint32) string {
 
 func previousAccount(ctx context.Context, tx *sql.Tx, run AgentRunID) (AccountID, error) {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, run).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? ORDER BY rowid DESC LIMIT 1`, run).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -257,7 +235,7 @@ func previousAccount(ctx context.Context, tx *sql.Tx, run AgentRunID) (AccountID
 
 func previousInvocation(ctx context.Context, tx *sql.Tx, run AgentRunID) (string, error) {
 	var invocation string
-	err := tx.QueryRowContext(ctx, `SELECT invocation FROM studio_selections WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, run).Scan(&invocation)
+	err := tx.QueryRowContext(ctx, `SELECT invocation FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? ORDER BY rowid DESC LIMIT 1`, run).Scan(&invocation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

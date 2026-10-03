@@ -118,7 +118,7 @@ func (s *Store) contextPrivateMaterial(ctx context.Context, c InvocationContextC
 		return nil, nil
 	}
 	var raw []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? AND invocation=? ORDER BY attempt DESC LIMIT 1`, c.Run, request.ID).Scan(&raw); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND invocation=? ORDER BY attempt DESC LIMIT 1`, c.Run, request.ID).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var selected SelectionReceipt

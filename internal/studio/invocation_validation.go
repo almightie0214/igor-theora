@@ -18,8 +18,8 @@ func validateInvocationRequest(r InvocationRequest) error {
 	if r.RouteRevision == "" || r.CapabilityRevision == "" || len(r.Content) == 0 {
 		return ErrConflict
 	}
-	if !slices.Contains([]string{"implementation_result", "findings_and_verdict", "revised_artifact", "token_assessment", "repair_proposal"}, r.OutputContract) {
-		return ErrConflict
+	if err := validateInvocationOutput(r); err != nil {
+		return err
 	}
 	if err := validateInvocationTools(r.Tools); err != nil {
 		return err
@@ -34,6 +34,16 @@ func validateInvocationRequest(r InvocationRequest) error {
 		if p.Scope != r.Scope || p.Reference == "" {
 			return ErrConflict
 		}
+	}
+	return nil
+}
+
+func validateInvocationOutput(r InvocationRequest) error {
+	if !slices.Contains([]string{"implementation_result", "findings_and_verdict", "revised_artifact", "token_assessment", "repair_proposal", "authoring_proposal"}, r.OutputContract) {
+		return ErrConflict
+	}
+	if r.OutputContract == "authoring_proposal" && (len(r.Tools) != 0 || len(r.Private) != 0 || r.Session != "") {
+		return ErrConflict
 	}
 	return nil
 }

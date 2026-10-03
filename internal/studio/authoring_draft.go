@@ -91,12 +91,43 @@ func ParseAuthoringProposal(raw []byte, goalRevision uint64) (AuthoringDraft, er
 	}
 	draft = AuthoringDraft{Goal: proposal.Goal, GoalRevision: goalRevision, Dependencies: proposal.Dependencies, Questions: proposal.Questions}
 	for _, task := range proposal.Tasks {
+		if task.Predecessors == nil {
+			task.Predecessors = []string{}
+		}
 		draft.Tasks = append(draft.Tasks, AuthoringTask{Key: task.Key, Title: task.Title, Content: task.Content, SourceGoalRevision: goalRevision, Predecessors: task.Predecessors})
 	}
 	if err := validateAuthoringDraft(draft); err != nil {
 		return AuthoringDraft{}, err
 	}
+	if err := validateProposedDependencies(draft); err != nil {
+		return AuthoringDraft{}, err
+	}
 	return draft, nil
+}
+
+// Model dependencies must carry reviewable evidence. Manual draft editing still
+// uses the existing compiler validation without a model-evidence requirement.
+func validateProposedDependencies(d AuthoringDraft) error {
+	type edge struct{ from, to string }
+	proposed := map[edge]bool{}
+	for _, task := range d.Tasks {
+		for _, predecessor := range task.Predecessors {
+			proposed[edge{predecessor, task.Key}] = false
+		}
+	}
+	for _, evidence := range d.Dependencies {
+		key := edge{evidence.From, evidence.To}
+		if _, exists := proposed[key]; !exists {
+			return ErrConflict
+		}
+		proposed[key] = true
+	}
+	for _, explained := range proposed {
+		if !explained {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 func authoringText(text string, limit int, required bool) bool {

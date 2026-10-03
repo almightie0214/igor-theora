@@ -100,9 +100,15 @@ Goal 작성은 Flow Task 실행과 별개다. 작성 case는 입력 출처와 �
 
 작성 호출은 기존 model/account/Role/Tool authority와 공통 호출 writer를 사용한다. selection ID가 CallID이며 실제 Studio 실행 또는 작성 case/revision에 명시적으로 연결한다. selection·credential·intent·response·usage·rotation은 한 정본에서 처리하고 작성 기록에 별도 호출 원장을 복제하지 않는다. 첫 연결은 Tools 없는 명시적 요청이다. Flow 실행의 재시도·세션·예산 lifecycle을 작성 case에 복제하지 않으며 `studio_runs`를 작성 호출 때문에 일반화하지 않는다.
 
+공통 selection과 intent의 owner는 실제 Studio 실행 binding 또는 작성 case/revision/input/principal/authority/Role digest다. 응답과 전송 전 no-send는 같은 CallID의 공통 response journal에 기록하며 no-send와 intent는 함께 성립할 수 없다. 원본 응답 bytes·usage·늦은 응답의 binding은 보존한다. 작성 요청은 한 번만 전송하며 자동 재시도하지 않는다. 같은 저장 요청의 복구는 아직 intent가 없을 때만 전송을 진행하고, intent 이후에는 저장된 결과 또는 unknown을 반환한다. unknown을 새 요청 ID로 우회하지 않는다. 첫 연결의 비용 경계는 명시적 요청당 한 번의 도구 없는 호출이며, adapter가 지원하지 않는 원격 금액·출력 상한을 보장한다고 표시하지 않는다.
+
+모델이 제안한 각 선행 관계에는 대응하는 근거가 있어야 한다. 불확실성과 질문을 별도 표시하고 사용자가 편집 초안에 채택한 뒤 정확한 등록 후보를 승인한다. source와 authority 또는 승인 ID를 모델 출력에서 받지 않는다. 같은 DB transaction에서 최신 작성 head와 Crew authority를 확인한 뒤 intent를 기록하며, 완료 응답 저장에는 이후 작성 head의 변경을 요구하지 않는다.
+
 Task는 순서와 독립적인 local key로 서로를 참조한다. 삭제된 key는 다른 Task에 재사용하지 않으며, 정확한 등록 후보를 준비할 때만 기존 위치 기반 compiler로 변환한다. 기존 self/duplicate/missing/cycle validation과 Flow.Publish를 재사용한다. Goal 편집이 작성한 Task 본문을 자동 재생성하지 않는다.
 
 등록 준비는 최종 Decision ID와 registration key를 한 번 예약하고 완전한 PublishCommand와 digest를 저장한다. 사용자는 그 정확한 후보를 승인하며 등록은 저장된 명령으로 수행한다. source/Goal revision은 출처와 변경 안내이고, 이후 초안이 수정되었다는 이유로 이미 검토한 후보의 등록을 막지 않는다. 최신 초안과의 semantic equality 분류나 숫자 비교를 등록 gate로 두지 않는다. 편집 CAS는 다른 탭의 편집을 덮어쓰지 않기 위한 경계이며 승인 payload의 불변성과 구분한다.
+
+한 작성 case에서 등록을 시도한 후보는 고정한다. 응답 유실 뒤 다른 후보가 제출돼도 기존 Decision과 receipt를 복구하며 UI는 실제 원래 구성을 표시한다. 등록 후 실행 이력이 없는 Goal의 DAG 병렬 가능·dependency-ready·claim 후보·자원/통합 대기는 기존 Flow scope preview로 보여 준다. 이후 실행 상태는 기존 runtime graph에서 조회한다. 어느 작성·등록 경로도 Start를 호출하지 않는다.
 
 승인에는 실제 principal과 정확한 command digest를 결합한다. 등록 시 현재 target·authority를 확인하고, 모델 출력이나 일반 JSON import로 Decision 승인을 위조할 수 없게 한다. 결과가 불명확한 승인은 같은 준비/Decision을 조회하고, publish 응답 유실은 기존 command/digest의 Flow receipt로 복구한다. 새로운 승인·key·모델 재생성으로 미확정 등록을 우회하지 않는다. 등록은 Start하지 않는다. 실행·재시도·세션·예산은 기존 [Agent와 Studio Runtime](agents-and-runtime.md#agent-run과-실행-출처)과 [예산 계약](agent-run-budget.md)에 유지한다.
 

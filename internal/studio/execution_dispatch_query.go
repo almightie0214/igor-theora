@@ -38,7 +38,7 @@ func executionSelectionObservations(ctx context.Context, tx *sql.Tx, run AgentRu
 }
 
 func executionDispatchObservations(ctx context.Context, tx *sql.Tx, run AgentRunID) ([]RunDispatchObservation, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT i.dispatch,r.evidence FROM studio_http_intents i JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? ORDER BY i.rowid`, run)
+	rows, err := tx.QueryContext(ctx, `SELECT i.dispatch,r.evidence FROM studio_http_intents i JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? ORDER BY i.rowid`, run)
 	if err != nil {
 		return nil, err
 	}

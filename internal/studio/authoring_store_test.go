@@ -128,3 +128,15 @@ func TestAuthoringModelCannotStampAuthorityOrRevision(t *testing.T) {
 		t.Fatal("owner revision not bound", draft, err)
 	}
 }
+
+func TestAuthoringModelEdgesRequireEvidence(t *testing.T) {
+	raw := `{"Goal":{"Title":"A"},"Tasks":[{"Key":"a"},{"Key":"b","Predecessors":["a"]}],"Dependencies":[]}`
+	if _, err := ParseAuthoringProposal([]byte(raw), 1); err == nil {
+		t.Fatal("model edge without evidence accepted")
+	}
+	raw = `{"Goal":{"Title":"A"},"Tasks":[{"Key":"a"},{"Key":"b","Predecessors":["a"]}],"Dependencies":[{"From":"a","To":"b","Evidence":"source says A then B","Uncertainty":"verify whether hard prerequisite"}]}`
+	draft, err := ParseAuthoringProposal([]byte(raw), 1)
+	if err != nil || draft.Tasks[0].Predecessors == nil {
+		t.Fatal("evidence or independent predecessor normalization", draft, err)
+	}
+}

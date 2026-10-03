@@ -125,3 +125,50 @@ func TestAuthoringConfirmedBundleSurvivesLaterDraftEdits(t *testing.T) {
 	}
 	assertAuthoringRegistration(t, rt.root.flow, query, *result.Receipt)
 }
+
+func authoringResultFixture(t *testing.T, api *LocalAPI, token, action string, query localAuthoringQuery) authoringPreparationResult {
+	t.Helper()
+	w := localRequest(t, api, token, "/api/authoring/case/"+action, query)
+	var result authoringPreparationResult
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+		t.Fatal(w.Body.String())
+	}
+	return result
+}
+
+func TestAuthoringUnknownRegistrationCannotBeBypassed(t *testing.T) {
+	api, token, rt := localAPIProjectFixture(t, &ProjectDevelopmentConfig{IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "repo/main"}})
+	edit, first, prepared := prepareAuthoringCaseFixture(t, api, token)
+	authoringResultFixture(t, api, token, "approve", first)
+	// Simulate a process exit after recording registration intent, before the
+	// caller can know whether Flow received it.
+	_, err := rt.agents.store.BeginAuthoringRegistration(context.Background(), studio.AuthoringApproval{Project: string(first.Project), Case: first.Case,
+		Principal: api.config.Principal, Decision: first.Decision, CommandDigest: first.CommandDigest}, prepared.Request.Target, prepared.Request.Authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit.ExpectedRevision, edit.Command = 1, "different-candidate"
+	edit.Draft.Goal.Title, edit.Draft.GoalRevision = "Different Goal", 2
+	saved := localRequest(t, api, token, "/api/authoring/case/save", edit)
+	var revision studio.AuthoringRevision
+	if saved.Code != 200 || json.Unmarshal(saved.Body.Bytes(), &revision) != nil {
+		t.Fatal(saved.Body.String())
+	}
+	second := localAuthoringQuery{Project: edit.Project, Case: edit.Case, Revision: revision.Revision, Digest: revision.Digest}
+	other := authoringResultFixture(t, api, token, "prepare", second)
+	second.Decision, second.CommandDigest = other.Preparation.Decision, other.Preparation.CommandDigest
+	authoringResultFixture(t, api, token, "approve", second)
+	recovery := authoringResultFixture(t, api, token, "publish", second)
+	if !recovery.RecoveringPriorRegistration || recovery.Preparation.Decision != first.Decision || recovery.Receipt != nil {
+		t.Fatalf("replaced unknown command: %+v", recovery)
+	}
+	published := authoringResultFixture(t, api, token, "publish", first)
+	if published.Receipt == nil {
+		t.Fatal("original command not recoverable")
+	}
+	assertAuthoringRegistration(t, rt.root.flow, first, *published.Receipt)
+	again := authoringResultFixture(t, api, token, "publish", second)
+	if !again.RecoveringPriorRegistration || again.Receipt == nil || *again.Receipt != *published.Receipt {
+		t.Fatal("duplicate registration")
+	}
+}

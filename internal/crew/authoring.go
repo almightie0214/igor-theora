@@ -3,6 +3,7 @@ package crew
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 )
@@ -16,6 +17,31 @@ type AuthoringAssignment struct {
 	Output       string
 	Instructions string
 	Digest       Digest
+}
+
+// ValidateAuthoringAuthority reads Crew's immutable configuration inside the
+// caller's shared-DB intent transaction. Opening another owner transaction here
+// would deadlock the single-connection Bridge database. Crew alone interprets
+// these rows; the authoring caller receives only a validation result.
+func (r Root) ValidateAuthoringAuthority(ctx context.Context, tx *sql.Tx, assignment AuthoringAssignment) error {
+	if r.store == nil || tx == nil {
+		return ErrRuntimeUnavailable
+	}
+	var latest uint64
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM crew_revisions WHERE project=? ORDER BY revision DESC LIMIT 1`, assignment.Source.Project).Scan(&latest); err != nil {
+		return err
+	}
+	if latest != assignment.Source.ConfigRevision {
+		return errors.New("authoring Crew authority changed")
+	}
+	current, err := queryRevision(ctx, tx, assignment.Source.Project, latest)
+	if err != nil {
+		return err
+	}
+	if current.Digest != assignment.Source.ConfigDigest {
+		return errors.New("authoring Crew authority digest mismatch")
+	}
+	return nil
 }
 
 const authoringInstructions = `Propose a Goal and Tasks from the supplied authoring input only.

@@ -91,7 +91,7 @@ func (s *Store) parkedInvocationRunState(ctx context.Context, lane LaneRef, run 
 }
 
 func readParkedInvocationHistory(ctx context.Context, tx *sql.Tx, run AgentRunID, r *LoopResult) error {
-	rows, err := tx.QueryContext(ctx, `SELECT dispatch FROM studio_http_intents WHERE run_id=? ORDER BY rowid`, run)
+	rows, err := tx.QueryContext(ctx, `SELECT dispatch FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=? ORDER BY rowid`, run)
 	if err != nil {
 		return err
 	}

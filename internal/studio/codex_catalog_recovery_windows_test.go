@@ -189,7 +189,7 @@ func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
 		t.Fatal("reopen did not consume the exact refusal", recovered.Outcome, err)
 	}
 	var sends int
-	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&sends); err != nil || sends != 0 {
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, c.Run).Scan(&sends); err != nil || sends != 0 {
 		t.Fatal("refusal recovery sent a model call", sends, err)
 	}
 }

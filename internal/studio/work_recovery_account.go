@@ -212,8 +212,8 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAc
 	if errors.Is(err, sql.ErrNoRows) {
 		var count int
 		err = tx.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM studio_http_intents WHERE run_id=?) +
- (SELECT count(*) FROM studio_selections WHERE run_id=?) +
+ (SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?) +
+ (SELECT count(*) FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=?) +
  (SELECT count(*) FROM studio_tool_calls WHERE run_id=?) +
  (SELECT count(*) FROM studio_process_calls WHERE run_id=?)`, m.ID, m.ID, m.ID, m.ID).Scan(&count)
 		if err == nil && count != 0 {
@@ -236,7 +236,7 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAc
 		return err
 	}
 	var pending int
-	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, m.ID).Scan(&pending)
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND `+unresolvedCallIntentPredicate, m.ID).Scan(&pending)
 	if err != nil || pending != 0 {
 		return errors.Join(ErrConflict, err)
 	}
@@ -319,9 +319,9 @@ func rejectRecoveryOrphans(ctx context.Context, tx *sql.Tx, b WorkRecoveryBindin
 	runs, _ := json.Marshal(recoverySourceRuns(b))
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (
-	 SELECT i.run_id,json_extract(i.evidence,'$.Operation.Binding.RunID') AS work_execution FROM studio_http_intents i WHERE json_extract(i.evidence,'$.Operation.Binding.Project')=?
+	 SELECT json_extract(i.owner,'$.Studio.AgentRun') AS run_id,json_extract(i.evidence,'$.Operation.Binding.RunID') AS work_execution FROM studio_http_intents i WHERE json_extract(i.evidence,'$.Operation.Binding.Project')=?
  AND json_extract(i.evidence,'$.Operation.Binding.RunID') IN (SELECT value FROM json_each(?))
-	 UNION ALL SELECT s.run_id,json_extract(s.receipt,'$.Binding.RunID') FROM studio_selections s WHERE json_extract(s.receipt,'$.Binding.Project')=?
+	 UNION ALL SELECT json_extract(s.owner,'$.Studio.AgentRun'),json_extract(s.receipt,'$.Binding.RunID') FROM studio_selections s WHERE json_extract(s.receipt,'$.Binding.Project')=?
  AND json_extract(s.receipt,'$.Binding.RunID') IN (SELECT value FROM json_each(?))
 	 UNION ALL SELECT l.run_id,json_extract(l.request,'$.Claim.RunID') FROM studio_loops l WHERE json_extract(l.request,'$.Claim.Project')=?
  AND json_extract(l.request,'$.Claim.RunID') IN (SELECT value FROM json_each(?))

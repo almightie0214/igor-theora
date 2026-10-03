@@ -235,7 +235,7 @@ func assertRetrievalDeniedBeforeIntent(t *testing.T, s *Store, command CodexDisp
 		t.Fatalf("revoked retrieval admitted intent: %v", err)
 	}
 	var intents int
-	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, command.Run).Scan(&intents); err != nil || intents != 0 {
+	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, command.Run).Scan(&intents); err != nil || intents != 0 {
 		t.Fatalf("revoked retrieval created intent: %d %v", intents, err)
 	}
 }

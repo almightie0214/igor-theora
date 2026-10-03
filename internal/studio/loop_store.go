@@ -94,7 +94,7 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) (err error) {
 	if r.Output != nil && len(r.Dispatches) != 0 {
 		dispatch := r.Dispatches[len(r.Dispatches)-1]
 		var invocation string
-		prepareErr := s.db.QueryRowContext(ctx, `SELECT json_extract(evidence,'$.Operation.Binding.Invocation') FROM studio_http_intents WHERE run_id=? AND dispatch=?`, r.Run, dispatch).Scan(&invocation)
+		prepareErr := s.db.QueryRowContext(ctx, `SELECT json_extract(evidence,'$.Operation.Binding.Invocation') FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=? AND dispatch=?`, r.Run, dispatch).Scan(&invocation)
 		if prepareErr != nil && !errors.Is(prepareErr, sql.ErrNoRows) {
 			return prepareErr
 		}

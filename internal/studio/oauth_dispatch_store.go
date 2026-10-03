@@ -19,7 +19,7 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		return selection, out, err
 	}
 	var selectedRaw []byte
-	if err = s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, c.Selection, c.Run).Scan(&selectedRaw); err != nil {
+	if err = s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND json_extract(owner,'$.Studio.AgentRun')=?`, c.Selection, c.Run).Scan(&selectedRaw); err != nil {
 		return selection, out, err
 	}
 	var selected SelectionReceipt
@@ -40,7 +40,7 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 			return e
 		}
 		var raw, reserved []byte
-		if e := tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.id=? AND s.run_id=?`, c.Selection, c.Run).Scan(&raw, &reserved); e != nil {
+		if e := tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.id=? AND json_extract(s.owner,'$.Studio.AgentRun')=?`, c.Selection, c.Run).Scan(&raw, &reserved); e != nil {
 			return e
 		}
 		if e := json.Unmarshal(raw, &selection); e != nil {
@@ -99,7 +99,7 @@ func dispatchContextBindingTx(ctx context.Context, tx *sql.Tx, c CodexDispatchCo
 func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, selected SelectionReceipt, wire EncodedInvocation) (ContextObservation, error) {
 	o := ContextObservation{Policy: "codex-encoded-bytes-unverified", EnvelopeBytes: len(wire.Body)}
 	var pending int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, c.Run).Scan(&pending); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND `+unresolvedCallIntentPredicate, c.Run).Scan(&pending); err != nil {
 		return o, err
 	}
 	if pending != 0 {

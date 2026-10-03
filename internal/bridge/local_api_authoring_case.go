@@ -21,6 +21,7 @@ type localAuthoringEdit struct {
 	Input            string
 	Draft            studio.AuthoringDraft
 	ReviewedTaskKeys []string
+	CallID           string
 }
 
 type localAuthoringQuery struct {
@@ -33,17 +34,19 @@ type localAuthoringQuery struct {
 }
 
 type authoringPreparationResult struct {
-	Preparation *studio.AuthoringPreparation `json:",omitempty"`
-	Approved    bool
-	Errors      []AuthoringFieldError
-	Receipt     *flow.PublishReceipt `json:",omitempty"`
+	Preparation                 *studio.AuthoringPreparation `json:",omitempty"`
+	Approved                    bool
+	Errors                      []AuthoringFieldError
+	Receipt                     *flow.PublishReceipt `json:",omitempty"`
+	RecoveringPriorRegistration bool                 `json:",omitempty"`
 }
 
 func (h *LocalAPI) authoringCaseRoutes(owner flow.Root, store *studio.Store) {
+	h.routes["/api/authoring/case/projection"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) { return h.authoringProjection(ctx, owner, c) })}
 	h.routes["/api/authoring/case/save"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localAuthoringEdit) (any, error) {
 		c.Source.Digest = sha256.Sum256([]byte(c.Input))
 		return store.SaveAuthoringDraft(ctx, studio.AuthoringEdit{Project: string(c.Project), Case: c.Case, Principal: h.config.Principal,
-			Command: c.Command, ExpectedRevision: c.ExpectedRevision, Source: c.Source, Input: c.Input, Draft: c.Draft, ReviewedTaskKeys: c.ReviewedTaskKeys})
+			Command: c.Command, ExpectedRevision: c.ExpectedRevision, Source: c.Source, Input: c.Input, Draft: c.Draft, ReviewedTaskKeys: c.ReviewedTaskKeys, CallID: c.CallID})
 	})}
 	h.routes["/api/authoring/case/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localAuthoringQuery) (any, error) {
 		return store.QueryAuthoringDraft(ctx, string(c.Project), c.Case, h.config.Principal, c.Revision)
@@ -141,10 +144,26 @@ func (h *LocalAPI) authoringCaseReceipt(ctx context.Context, owner flow.Root, st
 	if !publish {
 		return out, nil
 	}
-	if !approved || !h.authoringAuthorityCurrent(prepared) || c.CommandDigest != prepared.CommandDigest {
+	return h.publishAuthoringCase(ctx, owner, store, c, out, command)
+}
+
+func (h *LocalAPI) publishAuthoringCase(ctx context.Context, owner flow.Root, store *studio.Store, c localAuthoringQuery, out authoringPreparationResult, command flow.PublishCommand) (authoringPreparationResult, error) {
+	prepared := out.Preparation
+	if !out.Approved || !h.authoringAuthorityCurrent(*prepared) || c.CommandDigest != prepared.CommandDigest {
 		return out, studio.ErrConflict
 	}
-	receipt, err = owner.Publish(ctx, command)
+	registration, err := store.BeginAuthoringRegistration(ctx, studio.AuthoringApproval{Project: string(c.Project), Case: c.Case, Principal: h.config.Principal, Decision: c.Decision, CommandDigest: c.CommandDigest}, h.authoringTarget(), h.config.AuthorityRevision)
+	if err != nil {
+		return out, err
+	}
+	if registration.Decision != prepared.Decision {
+		previous := c
+		previous.Decision = registration.Decision
+		recovery, err := h.authoringCaseReceipt(ctx, owner, store, previous, false)
+		recovery.RecoveringPriorRegistration = true
+		return recovery, err
+	}
+	receipt, err := owner.Publish(ctx, command)
 	if err == nil {
 		out.Receipt = &receipt
 	}

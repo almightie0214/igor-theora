@@ -59,10 +59,10 @@ func readWorkRecoveryPreflightAssessment(ctx context.Context, tx *sql.Tx, m RunM
 	var workerDispatched bool
 	// Common intents cover every provider adapter. Missing or malformed selection
 	// lineage cannot turn an intent into an authenticated supervisory invocation.
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_http_intents i WHERE i.run_id=? AND NOT EXISTS(
- SELECT 1 FROM studio_selections s JOIN studio_token_invocations a ON a.run_id=s.run_id AND a.invocation=s.invocation
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_http_intents i WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND NOT EXISTS(
+ SELECT 1 FROM studio_selections s JOIN studio_token_invocations a ON a.run_id=json_extract(s.owner,'$.Studio.AgentRun') AND a.invocation=s.invocation
  JOIN studio_call_operations o ON o.selection=s.id
-	 WHERE s.id=i.selection AND s.run_id=i.run_id AND json_extract(s.receipt,'$.Binding.AgentRun')=i.run_id
+	 WHERE s.id=i.selection AND json_extract(s.owner,'$.Studio.AgentRun')=json_extract(i.owner,'$.Studio.AgentRun') AND json_extract(s.receipt,'$.Binding.AgentRun')=json_extract(i.owner,'$.Studio.AgentRun')
 	 AND json_extract(s.receipt,'$.Binding.Project')=? AND json_extract(s.receipt,'$.Binding.RunID')=?
  AND json_extract(i.evidence,'$.Operation.OperationID')=s.id
  AND json_extract(i.evidence,'$.Operation.Binding')=json_extract(s.receipt,'$.Binding')

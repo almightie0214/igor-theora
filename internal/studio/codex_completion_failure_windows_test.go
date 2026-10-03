@@ -90,7 +90,7 @@ func assertPreparationEvidence(t *testing.T, s *Store, c LoopCommand, before Pro
 		t.Fatal("original no-send receipt changed", err)
 	}
 	var checkpoints, intents int
-	if err = s.db.QueryRow(`SELECT (SELECT count(*) FROM studio_progress WHERE run_id=?),(SELECT count(*) FROM studio_http_intents WHERE run_id=?)`, c.Run, c.Run).Scan(&checkpoints, &intents); err != nil || checkpoints != 1 || intents != 0 {
+	if err = s.db.QueryRow(`SELECT (SELECT count(*) FROM studio_progress WHERE run_id=?),(SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?)`, c.Run, c.Run).Scan(&checkpoints, &intents); err != nil || checkpoints != 1 || intents != 0 {
 		t.Fatal("recovery changed history", err)
 	}
 	changed := before

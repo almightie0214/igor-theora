@@ -46,6 +46,9 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 }
 
 func saveCodexContextPark(ctx context.Context, tx *sql.Tx, v *ContextView, c CodexDispatchCommand, wire EncodedInvocation, out DispatchEvidence, binding GrantBinding) (string, error) {
+	if err := saveCallNoSendTx(ctx, tx, out.Operation); err != nil {
+		return "", err
+	}
 	previous := v.ID
 	v.Previous, v.ID = v.ID, ""
 	v.Mappings = slices.Clone(c.Mappings)

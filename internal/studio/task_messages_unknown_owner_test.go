@@ -45,7 +45,7 @@ func unknownTaskOwnerFixture(t *testing.T) (*Store, LoopCommand, LoopResult, Tas
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, dispatch, c.Run, out.Operation.OperationID, raw); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, dispatch, c.Run, out.Operation.OperationID, raw); err != nil {
 		t.Fatal(err)
 	}
 	budget := *result.Budget
@@ -150,7 +150,7 @@ func seedSettledRecoveryQueryFact(t *testing.T, s *Store, c LoopCommand, dispatc
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) VALUES(?,?,1,?,?,?)`, dispatch, recordKind, recordKind, raw, responseDigest(raw)); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO studio_http_responses(call_id,dispatch,record_id,sequence,kind,evidence,digest) VALUES((SELECT selection FROM studio_http_intents WHERE dispatch=?1),?1,?,1,?,?,?)`, dispatch, recordKind, recordKind, raw, responseDigest(raw)); err != nil {
 		t.Fatal(err)
 	}
 }

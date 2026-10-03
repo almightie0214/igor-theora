@@ -193,7 +193,7 @@ func TestSelectedAndIncludedObservationsShareOwnerTransactions(t *testing.T) {
 		t.Fatal("intent survived without included observation")
 	}
 	var intents int
-	if err = fixture.store.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, fixture.command.Run).Scan(&intents); err != nil || intents != 0 {
+	if err = fixture.store.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, fixture.command.Run).Scan(&intents); err != nil || intents != 0 {
 		t.Fatal("intent escaped rejected included receipt", intents, err)
 	}
 }

@@ -73,7 +73,7 @@ func (p *codexCallComposer) recoverCall(ctx context.Context, input *InvocationRe
 		return false, err
 	}
 	var raw []byte
-	err = p.agent.store.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? AND invocation=? ORDER BY attempt DESC LIMIT 1`, p.command.Run, input.ID).Scan(&raw)
+	err = p.agent.store.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND invocation=? ORDER BY attempt DESC LIMIT 1`, p.command.Run, input.ID).Scan(&raw)
 	if err != nil {
 		return false, err
 	}
@@ -273,7 +273,7 @@ func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, o
 			return err
 		}
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, selection.ID, c.Run).Scan(&raw); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND json_extract(owner,'$.Studio.AgentRun')=?`, selection.ID, c.Run).Scan(&raw); err != nil {
 			return err
 		}
 		var head string

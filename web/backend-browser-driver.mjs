@@ -72,11 +72,13 @@ export async function withBackendBrowser(input, test) {
     await command('Runtime.enable'); await command('Page.enable');
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await command('Page.navigate', { url: input.origin });
+    if (!input.componentOnly) {
     await wait('!!document.querySelector("[data-connect]")');
     if (input.localBypass) await wait(`document.querySelector('[data-project]').textContent === ${JSON.stringify(input.displayName || input.project)}`);
     else await evaluate(`document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = ${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
     await wait('document.querySelector("[data-list-status]").textContent.includes("목표")');
     assert.equal(await evaluate('document.querySelector("#task-bearer").value'), '');
+    } else await wait('!!document.querySelector("[data-open-authoring]")');
     const result = await test({ evaluate, wait, command });
     assert.deepEqual(errors, []);
     assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:") && !key.startsWith("theora.goal-draft:")).length)'), 0);

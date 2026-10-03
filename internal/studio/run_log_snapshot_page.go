@@ -255,12 +255,12 @@ func nextLegacyDispatch(ctx context.Context, tx *sql.Tx, cut *RunLogSnapshot, po
 		args = append(args, run)
 	}
 	var raw []byte
-	query := `SELECT i.rowid,i.run_id,i.dispatch,CASE WHEN re.sequence IS NULL THEN i.evidence ELSE r.evidence END,re.sequence IS NOT NULL
- FROM studio_http_intents i JOIN studio_runs sr ON sr.run_id=i.run_id
- JOIN studio_run_evidence ie ON ie.run_id=i.run_id AND ie.reference='dispatch/'||i.dispatch||'/intent' AND ie.sequence<=?
+	query := `SELECT i.rowid,json_extract(i.owner,'$.Studio.AgentRun'),i.dispatch,CASE WHEN re.sequence IS NULL THEN i.evidence ELSE r.evidence END,re.sequence IS NOT NULL
+ FROM studio_http_intents i JOIN studio_runs sr ON sr.run_id=json_extract(i.owner,'$.Studio.AgentRun')
+ JOIN studio_run_evidence ie ON ie.run_id=json_extract(i.owner,'$.Studio.AgentRun') AND ie.reference='dispatch/'||i.dispatch||'/intent' AND ie.sequence<=?
  LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response'
- LEFT JOIN studio_run_evidence re ON re.run_id=i.run_id AND re.reference='dispatch/'||i.dispatch||'/response' AND re.sequence<=?
- WHERE sr.project=? AND (i.rowid>? OR (i.rowid=? AND ?>0)) AND i.run_id IN (` + placeholders + `) ORDER BY i.rowid LIMIT 1`
+ LEFT JOIN studio_run_evidence re ON re.run_id=json_extract(i.owner,'$.Studio.AgentRun') AND re.reference='dispatch/'||i.dispatch||'/response' AND re.sequence<=?
+ WHERE sr.project=? AND (i.rowid>? OR (i.rowid=? AND ?>0)) AND json_extract(i.owner,'$.Studio.AgentRun') IN (` + placeholders + `) ORDER BY i.rowid LIMIT 1`
 	err = tx.QueryRowContext(ctx, query, args...).Scan(&out.rowID, &out.run, &out.dispatch, &raw, &out.response)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, false, nil

@@ -89,9 +89,16 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) (err err
 	if err != nil {
 		return err
 	}
-	prepared, err := prepareRunLogUpdate(AgentRunID(out.Operation.Binding.AgentRun), out.Dispatch, publicRunLogUpdate("dispatch/"+out.Dispatch+"/response", out.Operation.Binding.Invocation, "dispatch", out.Dispatch, "dispatch_update", "", publicDispatchStatus(out)))
+	owner, err := s.callOwner(ctx, out.Operation.OperationID)
 	if err != nil {
 		return err
+	}
+	var prepared preparedRunLogBatch
+	if owner.Kind == "studio" {
+		prepared, err = prepareRunLogUpdate(owner.Studio.AgentRun, out.Dispatch, publicRunLogUpdate("dispatch/"+out.Dispatch+"/response", out.Operation.Binding.Invocation, "dispatch", out.Dispatch, "dispatch_update", "", publicDispatchStatus(out)))
+		if err != nil {
+			return err
+		}
 	}
 	var publication runLogCommit
 	return s.transactionAfterCommit(ctx, func(tx *sql.Tx) error {
@@ -106,12 +113,15 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) (err err
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err := validateOriginalCallFacts(ctx, tx, out); err != nil {
+		if err := validateCallResponseTx(ctx, tx, out); err != nil {
 			return err
 		}
-		_, e := tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) VALUES(?,'response',0,'response',?,?)`, out.Dispatch, raw, responseDigest(raw))
+		e := appendCallRecordTx(ctx, tx, out.Dispatch, "response", "response", raw)
 		if e != nil {
 			return e
+		}
+		if owner.Kind == "authoring" {
+			return nil
 		}
 		if e = recordDispatchProjection(ctx, tx, out.Operation.Binding, "response", EvidenceInvocation, raw); e != nil {
 			return e
@@ -156,7 +166,7 @@ func (s *Store) dispatchEvidence(ctx context.Context, lane LaneRef, run AgentRun
 			return e
 		}
 		var raw []byte
-		if e := tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),r.dispatch IS NOT NULL FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.dispatch=? AND i.run_id=?`, dispatch, run).Scan(&raw, &response); e != nil {
+		if e := tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),r.dispatch IS NOT NULL FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.dispatch=? AND json_extract(i.owner,'$.Studio.AgentRun')=?`, dispatch, run).Scan(&raw, &response); e != nil {
 			return e
 		}
 		return json.Unmarshal(raw, &out)

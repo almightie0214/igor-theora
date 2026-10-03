@@ -35,7 +35,7 @@ func TestWorkRecoveryMissingManifestRequiresOwnerAbsence(t *testing.T) {
 		t.Fatal("verified absence did not allow fresh admission", evidence, err)
 	}
 	orphan, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: b.Project, RunID: b.SourceRun, AgentRun: "orphan"}}})
-	if _, err = s.db.Exec(`INSERT INTO studio_http_intents VALUES('orphan','orphan','orphan',?)`, orphan); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO studio_http_intents VALUES('orphan','{"Kind":"studio","Project":"p","Studio":{"AgentRun":"orphan","Execution":"orphan","Epoch":1,"ClaimToken":"orphan"}}','orphan',?)`, orphan); err != nil {
 		t.Fatal(err)
 	}
 	evidence, err = s.QueryWorkRecovery(t.Context(), b)
@@ -141,7 +141,7 @@ func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, termina
 		return err
 	case "pending-dispatch":
 		raw, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.WorkExecution.RunID, AgentRun: string(old.ID)}}})
-		_, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',?,'pending',?)`, old.ID, raw)
+		_, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),'pending',?)`, old.ID, raw)
 		return err
 	case "orphan-account":
 		_, err := s.db.Exec(`UPDATE studio_budget_accounts SET head='missing'`)

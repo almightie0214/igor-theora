@@ -26,7 +26,7 @@ func (s *Store) invocationExecutionReady(ctx context.Context, c LoopCommand) err
 		return ErrConflict
 	}
 	var pending int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, c.Run).Scan(&pending); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND `+unresolvedCallIntentPredicate, c.Run).Scan(&pending); err != nil {
 		return err
 	}
 	if pending != 0 {

@@ -16,7 +16,7 @@ func (e *AgentExecutor) admitWorkerTurn(ctx context.Context, c LoopCommand, inpu
 	if c.CodexComposition {
 		var responses int
 		next := fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal+1)
-		err := e.store.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.invocation=? AND r.kind='response'`, c.Run, next).Scan(&responses)
+		err := e.store.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND s.invocation=? AND r.kind='response'`, c.Run, next).Scan(&responses)
 		if err != nil {
 			return false, err
 		}

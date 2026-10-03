@@ -33,7 +33,7 @@ func (s *Store) repairEffectsSettled(ctx context.Context, m RunManifest) (bool, 
 }
 
 func repairHTTPSettled(ctx context.Context, tx *sql.Tx, m RunManifest) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT i.dispatch,r.evidence,r.digest FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? ORDER BY i.dispatch`, m.ID)
+	rows, err := tx.QueryContext(ctx, `SELECT i.dispatch,r.evidence,r.digest FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? ORDER BY i.dispatch`, m.ID)
 	if err != nil {
 		return false, err
 	}

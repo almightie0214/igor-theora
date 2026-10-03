@@ -9,7 +9,7 @@ import (
 // Use durable response evidence within the same Run, independent of dispatch,
 // selection or account identity. Rotation cannot make an unchanged view fit.
 func rejectRepeatedContext(ctx context.Context, tx *sql.Tx, run AgentRunID, digest [32]byte) error {
-	rows, err := tx.QueryContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' WHERE i.run_id=?`, run)
+	rows, err := tx.QueryContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=?`, run)
 	if err != nil {
 		return err
 	}

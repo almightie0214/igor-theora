@@ -13,7 +13,7 @@ func legacyRunLogBatches(ctx context.Context, tx *sql.Tx, run AgentRunID, durabl
 	for _, batch := range durable {
 		hasTarget[batch.Dispatch+"\x00"+batch.Target+"\x00"+batch.TargetID] = true
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT i.dispatch,COALESCE(r.evidence,i.evidence),r.dispatch IS NOT NULL FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? ORDER BY i.rowid`, run)
+	rows, err := tx.QueryContext(ctx, `SELECT i.dispatch,COALESCE(r.evidence,i.evidence),r.dispatch IS NOT NULL FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? ORDER BY i.rowid`, run)
 	if err != nil {
 		return nil, err
 	}
