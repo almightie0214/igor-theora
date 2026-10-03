@@ -43,6 +43,9 @@ func ValidateBundle(project ProjectKey, b GoalBundle) error {
 	if blank(b.ID) || blank(b.Key) || blank(b.Objective) || len(b.Tasks) == 0 {
 		return invalid(InvalidDefinition, "goal", "identity, key, objective and tasks are required")
 	}
+	if err := validateAuthoringOrigin(b.AuthoringOrigin); err != nil {
+		return err
+	}
 	if err := validateRevision(b.Graph, "goal.graph"); err != nil {
 		return err
 	}
@@ -60,6 +63,13 @@ func ValidateBundle(project ProjectKey, b GoalBundle) error {
 		}
 	}
 	return validateTaskEdges(b.Edges, tasks)
+}
+
+func validateAuthoringOrigin(source *AuthoringOrigin) error {
+	if source != nil && (blank(source.Case) || source.Revision == 0 || source.Digest == ([32]byte{}) || blank(source.Decision)) {
+		return invalid(InvalidDefinition, "goal.authoring_origin", "complete original approval reference required")
+	}
+	return nil
 }
 
 func validateRevision(r GraphRevision, path string) error {

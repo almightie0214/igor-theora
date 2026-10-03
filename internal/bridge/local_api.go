@@ -95,6 +95,7 @@ func (rt *bridgeRuntime) projectAPI(c LocalAPIConfig, session *OperatorCommands)
 	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute), streams: make(map[*localRunLogStream]struct{})}
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
+	h.authoringCaseRoutes(rt.root.flow, rt.agents.store)
 	h.accountRoutes(rt.agents.store)
 	h.crewRoutes(rt.root.crew, rt.agents.store)
 	h.roleSettingsRoutes(rt.root.crew, rt.agents.store)

@@ -26,14 +26,24 @@ type GraphRevision struct {
 // GoalBundle is a static publish candidate, not a mutable runtime projection.
 // Validation borrows this data read-only; the publish owner must snapshot it.
 type GoalBundle struct {
-	Description string `json:",omitempty"`
-	Project     ProjectKey
-	ID          GoalID
-	Key         GoalKey
-	Objective   string
-	Graph       GraphRevision
-	Tasks       []Task
-	Edges       []TaskEdge
+	AuthoringOrigin *AuthoringOrigin `json:",omitempty"`
+	Description     string           `json:",omitempty"`
+	Project         ProjectKey
+	ID              GoalID
+	Key             GoalKey
+	Objective       string
+	Graph           GraphRevision
+	Tasks           []Task
+	Edges           []TaskEdge
+}
+
+// AuthoringOrigin identifies the immutable, approved registration source. It is
+// provenance only, never Task execution authority or a copy of private input.
+type AuthoringOrigin struct {
+	Case     string
+	Revision uint64
+	Digest   [32]byte
+	Decision string
 }
 
 type Task struct {
