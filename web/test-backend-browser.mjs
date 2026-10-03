@@ -1,4 +1,5 @@
 import { testTaskInputBackend } from './test-task-input-backend.mjs';
+import { testAuthoringBackend } from './test-authoring-backend.mjs';
 import assert from 'node:assert/strict';
 import { testActiveMetadataBrowser } from './test-active-metadata-browser.mjs';
 import { pauseAdmissionFixture } from './backend-control-fixture.mjs';
@@ -10,6 +11,7 @@ let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 const input = JSON.parse(raw);
 const result = await withBackendBrowser(input, async ({ evaluate, wait, command }) => {
+  if (input.phase === 'authoring') return testAuthoringBackend(input, { evaluate, wait, command });
   if (input.phase === 'task-input') return testTaskInputBackend(input, { evaluate, wait, command });
   if (input.phase === 'active-metadata') return testActiveMetadataBrowser(input, {evaluate,wait,command});
   if (input.phase.startsWith('product-')) return testProductPipelineBrowser(input, { evaluate, wait, command });

@@ -68,64 +68,29 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 
 // dispatchIntent owns a committed intent; failures before transport can prove no dispatch.
 func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchCommand, wire EncodedInvocation, selection SelectionReceipt, out DispatchEvidence, started time.Time) (DispatchEvidence, error) {
+	result, receiveErr := e.transmitCall(ctx, c.Request, wire, out, c.Prepared.ConfigurationRevision, e.store.runLogPublicSink(ctx, c.Lane, c.Run, out.Dispatch), func() ([]byte, string, error) { return e.authorize(ctx, c, selection, out) }, started)
+	if receiveErr == nil || result.Invocation.NoDispatch {
+		return result, receiveErr
+	}
+	var unsettled *unsettledDispatchError
+	if errors.As(receiveErr, &unsettled) {
+		return result, receiveErr
+	}
+	if ctx.Err() != nil {
+		return result, ctx.Err()
+	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	// Only this intent owner can prove that transport was never entered.
-	var access []byte
-	var workspace string
-	err := ctx.Err()
-	if err == nil {
-		access, workspace, err = e.authorize(ctx, c, selection, out)
+	if retry, err := e.retryCheckpointModelCall(persist, c.Lane, c.Run, result.Dispatch); err != nil {
+		return result, modelRetryRecoveryError(err)
+	} else if retry {
+		return result, errRecoveredSettledFailure
 	}
-	if err == nil {
-		err = ctx.Err()
-	}
+	reason, err := e.store.tokenUsageWaitReason(persist, c.Run)
 	if err != nil {
-		clear(access)
-		out.Invocation.NoDispatch = true
-		out.Invocation.WallMilliseconds = oauthElapsedMilliseconds(started)
-		if saveErr := e.store.saveDispatch(persist, out); saveErr != nil {
-			return out, &unsettledDispatchError{cause: saveErr}
-		}
-		return out, err
+		return result, err
 	}
-	decoded, status, receiveErr := e.transport.execute(ctx, c.Request, wire.Body, string(access), workspace, e.store.runLogPublicSink(ctx, c.Lane, c.Run, out.Dispatch))
-	clear(access)
-	out.Status = status
-	// A fresh detached persistence window starts after network I/O.
-	cancel()
-	persist, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if receiveErr == nil {
-		receiveErr = captureOAuthResponse(&out, decoded)
-		if receiveErr != nil {
-			decoded.StreamFailure = codexCaptureDiagnostic(decoded, receiveErr)
-		}
-	}
-	bindCodexResponseQuota(decoded.Quota, out, c.Prepared.ConfigurationRevision)
-	out.OAuth.Quota = decoded.Quota
-	out.OAuth.HTTPError = decoded.HTTPError
-	out.OAuth.StreamFailure = decoded.StreamFailure
-	out.Invocation.WallMilliseconds = oauthElapsedMilliseconds(started)
-	if err = e.store.saveDispatch(persist, out); err != nil {
-		return out, &unsettledDispatchError{cause: err}
-	}
-	if receiveErr != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
-		}
-		if retry, err := e.retryCheckpointModelCall(persist, c.Lane, c.Run, out.Dispatch); err != nil {
-			return out, modelRetryRecoveryError(err)
-		} else if retry {
-			return out, errRecoveredSettledFailure
-		}
-		reason, err := e.store.tokenUsageWaitReason(persist, c.Run)
-		if err != nil {
-			return out, err
-		}
-		return out, tokenWait(reason, nil)
-	}
-	return out, nil
+	return result, tokenWait(reason, nil)
 }
 
 type unsettledDispatchError struct{ cause error }

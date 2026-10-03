@@ -22,7 +22,7 @@ func (s *Store) failureUsageSettled(ctx context.Context, c SelectionCommand) boo
 			return ErrConflict
 		}
 		var pending int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate+` AND i.dispatch<>?`, c.Run, c.Dispatch).Scan(&pending); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND `+unresolvedCallIntentPredicate+` AND i.dispatch<>?`, c.Run, c.Dispatch).Scan(&pending); err != nil {
 			return err
 		}
 		if pending != 0 {

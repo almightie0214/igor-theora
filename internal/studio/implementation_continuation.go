@@ -18,11 +18,11 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 		return RunManifest{}, ErrConflict
 	}
 	if err := s.prepareWaitingWorkContinuation(ctx, c, *q); err != nil {
-		return RunManifest{}, fmt.Errorf("continuation waiting source: %w",err)
+		return RunManifest{}, fmt.Errorf("continuation waiting source: %w", err)
 	}
 	previous, err := s.implementationPredecessor(ctx, *q)
 	if err != nil {
-		return RunManifest{}, fmt.Errorf("continuation workspace source: %w",err)
+		return RunManifest{}, fmt.Errorf("continuation workspace source: %w", err)
 	}
 	if c.Lane.Room.Project != previous.Admission.Lane.Room.Project || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
 		return RunManifest{}, ErrConflict
@@ -138,7 +138,7 @@ func (s *Store) validateContinuedCapture(ctx context.Context, q WorkExecutionReq
 	}
 	// Workspace ownership remains the original allocation across authenticated
 	// source-linked work. The predecessor/path/Crew checks above bind this use.
-	if [3]string{w.Origin.Project,w.Origin.Goal,w.Origin.Task} != [3]string{q.Project,q.Goal,q.Task} {
+	if [3]string{w.Origin.Project, w.Origin.Goal, w.Origin.Task} != [3]string{q.Project, q.Goal, q.Task} {
 		return ErrConflict
 	}
 	return nil
@@ -227,7 +227,7 @@ func waitingWorkContinuationResult(ctx context.Context, tx *sql.Tx, manifest Run
 		return nil, ErrConflict
 	}
 	var pending int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, manifest.ID).Scan(&pending); err != nil || pending != 0 {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND `+unresolvedCallIntentPredicate, manifest.ID).Scan(&pending); err != nil || pending != 0 {
 		return nil, ErrConflict
 	}
 	var reasons []string

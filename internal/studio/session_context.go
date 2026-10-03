@@ -71,7 +71,7 @@ func (s *Store) sessionHistory(ctx context.Context, current RunManifest) (Contex
 	head.Invocation = new(cloneInvocationRequest(*head.Invocation))
 	head.Mappings = slices.Clone(head.Mappings)
 	var dispatch string
-	err = s.db.QueryRowContext(ctx, `SELECT i.dispatch FROM studio_http_intents i JOIN studio_selections s ON s.id=i.selection JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND s.invocation=? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0`, head.Run, head.Invocation.ID).Scan(&dispatch)
+	err = s.db.QueryRowContext(ctx, `SELECT i.dispatch FROM studio_http_intents i JOIN studio_selections s ON s.id=i.selection JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND s.invocation=? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0`, head.Run, head.Invocation.ID).Scan(&dispatch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return head, nil
 	}

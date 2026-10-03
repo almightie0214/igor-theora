@@ -137,9 +137,9 @@ func TestTokenSupervisorSelectionOnlyReopensWithoutDuplicateIntent(t *testing.T)
 	}
 	var selections, requests, intents int
 	if err := reopened.db.QueryRow(`SELECT
-(SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?),
+(SELECT count(*) FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND invocation=?),
 (SELECT count(*) FROM studio_token_requests WHERE invocation=?),
-(SELECT count(*) FROM studio_http_intents WHERE run_id=?)`, command.Run, id, id, command.Run).Scan(&selections, &requests, &intents); err != nil {
+(SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?)`, command.Run, id, id, command.Run).Scan(&selections, &requests, &intents); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 || selections != 1 || requests != 1 || intents != 1 {

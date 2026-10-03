@@ -10,4 +10,5 @@ import "embed"
 //go:embed project-changes.js log-text.js log-presentation.js run-overview.js run-log-stream.js
 //go:embed account-summary.js task-problems.js log-details.js log-call-details.js ui-controls.css
 //go:embed marked.js MARKED-LICENSE.txt
+//go:embed authoring-case-model.js authoring-evidence.js
 var Assets embed.FS

@@ -51,10 +51,10 @@ func TestFindingCoverageRejectionIsDurable(t *testing.T) {
 	}
 	dispatch := "finding-coverage-response"
 	original := []byte(`{"response":"preserved"}`)
-	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, dispatch, m.ID, "finding-selection", []byte(`{}`)); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, dispatch, m.ID, "finding-selection", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) VALUES(?,'response',0,'response',?,?)`, dispatch, original, responseDigest(original)); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO studio_http_responses(call_id,dispatch,record_id,sequence,kind,evidence,digest) VALUES((SELECT selection FROM studio_http_intents WHERE dispatch=?1),?1,'response',0,'response',?,?)`, dispatch, original, responseDigest(original)); err != nil {
 		t.Fatal(err)
 	}
 	output := &LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "source", Dispositions: []FindingDisposition{{Finding: "f", Status: "unresolved", Evidence: "work remains"}}}

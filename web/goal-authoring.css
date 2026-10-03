@@ -14,5 +14,8 @@
 .goal-authoring [aria-invalid=true] { outline: 2px solid var(--danger, #ad2525); outline-offset: 2px; }
 .goal-authoring [data-review-content] p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .goal-authoring button { margin: 4px 4px 4px 0; }
+.goal-authoring details, .goal-authoring [data-authoring-evidence], .goal-authoring [data-authoring-projection] { overflow-wrap: anywhere; margin: 12px 0; }
+.goal-authoring pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.goal-authoring [data-authoring-proposal] p { white-space: pre-wrap; }
 .goal-authoring [data-authoring-review] { padding: 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
 @media (max-width: 520px) { .goal-authoring .authoring-task { padding: 10px; } }

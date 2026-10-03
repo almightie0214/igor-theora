@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -27,7 +28,7 @@ func checkPublish(ctx context.Context, tx *sql.Tx, c PublishCommand) error {
 		if c.ExpectedCurrentRevision == 0 {
 			return ErrIdentityConflict
 		}
-		if err := checkUnstarted(ctx, tx, b.Project, b.ID); err != nil {
+		if err := checkPublishReplacement(ctx, tx, b, revision); err != nil {
 			return err
 		}
 		if revision != c.ExpectedCurrentRevision || b.Graph.Revision != revision+1 {
@@ -44,6 +45,27 @@ func checkPublish(ctx context.Context, tx *sql.Tx, c PublishCommand) error {
 		if err := checkTaskIdentity(ctx, tx, b, t); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func checkPublishReplacement(ctx context.Context, tx *sql.Tx, b GoalBundle, revision uint64) error {
+	if err := checkUnstarted(ctx, tx, b.Project, b.ID); err != nil {
+		return err
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT definition FROM flow_graphs WHERE project=? AND id=? AND revision=? AND kind='task'`, b.Project, b.Graph.ID, revision).Scan(&raw); err != nil {
+		return err
+	}
+	var original GoalBundle
+	if err := json.Unmarshal(raw, &original); err != nil {
+		return err
+	}
+	if (original.AuthoringOrigin == nil) != (b.AuthoringOrigin == nil) {
+		return ErrIdentityConflict
+	}
+	if original.AuthoringOrigin != nil && *original.AuthoringOrigin != *b.AuthoringOrigin {
+		return ErrIdentityConflict
 	}
 	return nil
 }

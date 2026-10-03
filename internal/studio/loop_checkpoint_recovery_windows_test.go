@@ -80,8 +80,8 @@ func assertCheckpointJournalCounts(t *testing.T, f *checkpointRecoveryFixture, m
 		query string
 		want  int
 	}{
-		{`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, models},
-		{`SELECT count(*) FROM studio_http_responses WHERE kind='response' AND dispatch IN (SELECT dispatch FROM studio_http_intents WHERE run_id=?)`, models},
+		{`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, models},
+		{`SELECT count(*) FROM studio_http_responses WHERE kind='response' AND dispatch IN (SELECT dispatch FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?)`, models},
 		{`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, tools},
 	} {
 		var got int
@@ -119,7 +119,7 @@ func checkpointBeforeFourthSelection(t *testing.T) *checkpointRecoveryFixture {
 		}
 		var selected, sent int
 		id := string(f.command.Run) + "-inv-4"
-		if err := f.store.db.QueryRow(`SELECT (SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?),(SELECT count(*) FROM studio_http_intents WHERE run_id=? AND dispatch=?)`, f.command.Run, id, f.command.Run, id+"-http").Scan(&selected, &sent); err != nil {
+		if err := f.store.db.QueryRow(`SELECT (SELECT count(*) FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND invocation=?),(SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=? AND dispatch=?)`, f.command.Run, id, f.command.Run, id+"-http").Scan(&selected, &sent); err != nil {
 			return err
 		}
 		if selected == 1 && sent == 0 {
@@ -235,7 +235,7 @@ func damageCheckpointRecoveryFixture(t *testing.T, f *checkpointRecoveryFixture,
 		raw := tamperedCheckpointResponseRequest(t, f, dispatch)
 		query, args = `UPDATE studio_http_responses SET evidence=?,digest=? WHERE dispatch=? AND kind='response'`, []any{raw, responseDigest(raw), dispatch}
 	case "reservation":
-		query, args = `UPDATE studio_call_operations SET receipt=json_set(receipt,'$.Binding.Epoch',99) WHERE selection IN (SELECT id FROM studio_selections WHERE run_id=? AND invocation=?)`, []any{f.command.Run, string(f.command.Run) + "-inv-1"}
+		query, args = `UPDATE studio_call_operations SET receipt=json_set(receipt,'$.Binding.Epoch',99) WHERE selection IN (SELECT id FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND invocation=?)`, []any{f.command.Run, string(f.command.Run) + "-inv-1"}
 	case "context_ancestor":
 		query, args = `UPDATE studio_context_views SET evidence=json_set(evidence,'$.Previous','') WHERE run_id=? AND view_id=(SELECT view_id FROM studio_context_heads WHERE run_id=?)`, []any{f.command.Run, f.command.Run}
 	case "paging":

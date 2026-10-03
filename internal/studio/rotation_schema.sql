@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS studio_rotation (
 CREATE TRIGGER IF NOT EXISTS studio_rotation_no_update BEFORE UPDATE ON studio_rotation BEGIN SELECT RAISE(ABORT,'immutable rotation'); END;
 CREATE TRIGGER IF NOT EXISTS studio_rotation_no_delete BEFORE DELETE ON studio_rotation BEGIN SELECT RAISE(ABORT,'immutable rotation'); END;
 CREATE TABLE IF NOT EXISTS studio_selections (
- id TEXT PRIMARY KEY, run_id TEXT NOT NULL, invocation TEXT NOT NULL,
+ id TEXT PRIMARY KEY, owner BLOB NOT NULL CHECK(json_valid(owner) AND COALESCE(json_extract(owner,'$.Kind') IN ('studio','authoring'),0)), invocation TEXT NOT NULL,
  dispatch TEXT NOT NULL, provider TEXT NOT NULL, policy_revision INTEGER NOT NULL,
  cursor INTEGER NOT NULL, request BLOB NOT NULL, receipt BLOB NOT NULL,
  attempt INTEGER NOT NULL,

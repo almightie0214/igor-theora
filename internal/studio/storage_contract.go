@@ -43,7 +43,7 @@ func InitializeFeatureStorage(ctx context.Context, tx *sql.Tx) error {
 	if anchor == 0 {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, currentExecutionSchema+sessionSchema+preservedSourceSchema)
+	_, err := tx.ExecContext(ctx, currentExecutionSchema+sessionSchema+preservedSourceSchema+authoringSchema)
 	return err
 }
 
@@ -55,7 +55,7 @@ func InitializeStorage(ctx context.Context, tx *sql.Tx) error {
 		}
 		return ErrConflict
 	}
-	_, err = tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL+currentExecutionSchema+sessionSchema+preservedSourceSchema)
+	_, err = tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL+contextPagingSchemaSQL+currentExecutionSchema+sessionSchema+preservedSourceSchema+authoringSchema)
 	if err != nil {
 		return err
 	}

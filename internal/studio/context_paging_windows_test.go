@@ -208,7 +208,7 @@ func TestContextPagingInvocationPagesFollowUpAndReselects(t *testing.T) {
 	assertPagingNoSendEvidence(t, store, command.Lane, command.Run, logicalInvocation+"-http")
 	assertFreshSelectionIdentity(t, logicalInvocation, next.ID)
 	var attempts int
-	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?`, command.Run, logicalInvocation).Scan(&attempts); err != nil || attempts != 2 {
+	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND invocation=?`, command.Run, logicalInvocation).Scan(&attempts); err != nil || attempts != 2 {
 		t.Fatal("paged follow-up did not use a fresh selection", attempts, err)
 	}
 }
@@ -247,7 +247,7 @@ func TestContextPagingInvocationPagesInitialPreparation(t *testing.T) {
 		t.Fatal("initial paged request reselection", err)
 	}
 	var attempts int
-	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?`, command.Run, invocation).Scan(&attempts); err != nil || attempts != 2 {
+	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND invocation=?`, command.Run, invocation).Scan(&attempts); err != nil || attempts != 2 {
 		t.Fatal("initial paging did not use a fresh selection", attempts, err)
 	}
 }

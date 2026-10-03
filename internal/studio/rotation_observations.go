@@ -9,6 +9,9 @@ import (
 // SelectionObservation excludes claim tokens, credentials, private input and
 // continuation. Operation evidence is not dispatch authority.
 type SelectionObservation struct {
+	SourceKind                                            string
+	AuthoringCase                                         string `json:",omitempty"`
+	AuthoringRevision                                     uint64 `json:",omitzero"`
 	Sequence                                              int64
 	ID, Project, Run, WorkExecution, Invocation, Dispatch string
 	Policy                                                RotationSnapshot
@@ -35,8 +38,8 @@ func (s *Store) QueryRotationObservations(ctx context.Context, caller PolicyCall
 	}
 	out.Entries, out.Next = []SelectionObservation{}, after
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		rows, e := tx.QueryContext(ctx, `SELECT s.rowid,s.receipt,r.admission,b.receipt,COALESCE(h.evidence,i.evidence)
- FROM studio_selections s JOIN studio_runs r ON r.run_id=s.run_id
+		rows, e := tx.QueryContext(ctx, `SELECT s.rowid,s.owner,s.receipt,COALESCE(r.admission,X''),b.receipt,COALESCE(h.evidence,i.evidence)
+ FROM studio_selections s LEFT JOIN studio_runs r ON r.run_id=json_extract(s.owner,'$.Studio.AgentRun')
  LEFT JOIN studio_call_operations b ON b.selection=s.id
  LEFT JOIN studio_http_intents i ON i.selection=s.id
  LEFT JOIN studio_http_responses h ON h.dispatch=i.dispatch AND h.kind='response'
@@ -51,12 +54,15 @@ func (s *Store) QueryRotationObservations(ctx context.Context, caller PolicyCall
 				break
 			}
 			var seq int64
-			var selected, admission, reservation, dispatch []byte
-			if e = rows.Scan(&seq, &selected, &admission, &reservation, &dispatch); e != nil {
+			var source, selected, admission, reservation, dispatch []byte
+			if e = rows.Scan(&seq, &source, &selected, &admission, &reservation, &dispatch); e != nil {
 				return e
 			}
 			item, e := selectionObservation(selected, admission, reservation, dispatch)
 			if e != nil {
+				return e
+			}
+			if e := applySelectionOwner(source, &item); e != nil {
 				return e
 			}
 			if e := applyCallConfirmations(ctx, tx, &item); e != nil {
@@ -77,7 +83,10 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 	if err = json.Unmarshal(selected, &s); err != nil {
 		return
 	}
-	if err = json.Unmarshal(admission, &a); err != nil {
+	if len(admission) != 0 {
+		err = json.Unmarshal(admission, &a)
+	}
+	if err != nil {
 		return
 	}
 	b := s.Binding
@@ -107,4 +116,17 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 		}
 	}
 	return
+}
+
+func applySelectionOwner(raw []byte, item *SelectionObservation) error {
+	var owner CallOwner
+	if err := json.Unmarshal(raw, &owner); err != nil {
+		return err
+	}
+	if err := owner.validate(); err != nil {
+		return err
+	}
+	item.SourceKind = owner.Kind
+	item.AuthoringCase, item.AuthoringRevision = owner.Authoring.Case, owner.Authoring.Revision
+	return nil
 }

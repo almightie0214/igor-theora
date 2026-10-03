@@ -111,7 +111,7 @@ func assertLaterTurnCapacityHead(t *testing.T, f laterTurnCapacityFixture) {
 		t.Fatal("capacity park rewrote prior history", err)
 	}
 	var intents int
-	if err = f.store.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, f.command.Run).Scan(&intents); err != nil || intents != 1 {
+	if err = f.store.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, f.command.Run).Scan(&intents); err != nil || intents != 1 {
 		t.Fatal("rejected turn wrote HTTP intent", intents, err)
 	}
 }
@@ -297,7 +297,7 @@ func assertContextParkRecovery(t *testing.T, s *Store, c CodexDispatchCommand, r
 		t.Fatal("rejected growth not durable", err)
 	}
 	var intents int
-	s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&intents)
+	s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, c.Run).Scan(&intents)
 	if intents != 1 {
 		t.Fatal("rejected turn wrote HTTP intent")
 	}

@@ -72,7 +72,7 @@ func (s *Store) prepareTokenCorrection(ctx context.Context, c LoopCommand, event
 			return err
 		}
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(h.evidence,i.evidence) FROM studio_token_invocations a JOIN studio_selections s ON s.invocation=a.invocation AND s.run_id=a.run_id JOIN studio_http_intents i ON i.selection=s.id LEFT JOIN studio_http_responses h ON h.dispatch=i.dispatch AND h.kind='response' WHERE a.event=? AND a.run_id=? AND a.invocation=? ORDER BY i.rowid DESC LIMIT 1`, event, c.Run, previous).Scan(&raw); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(h.evidence,i.evidence) FROM studio_token_invocations a JOIN studio_selections s ON s.invocation=a.invocation AND json_extract(s.owner,'$.Studio.AgentRun')=a.run_id JOIN studio_http_intents i ON i.selection=s.id LEFT JOIN studio_http_responses h ON h.dispatch=i.dispatch AND h.kind='response' WHERE a.event=? AND a.run_id=? AND a.invocation=? ORDER BY i.rowid DESC LIMIT 1`, event, c.Run, previous).Scan(&raw); err != nil {
 			return err
 		}
 		var evidence DispatchEvidence
@@ -142,7 +142,7 @@ func (e *AgentExecutor) admitTokenAttempt(ctx context.Context, c LoopCommand, in
 	// Existing intents go through tokenConductorResponse's no-redispatch fence,
 	// including unknown responses. Their settlement remains mandatory.
 	var existing bool
-	err := e.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_http_intents i JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.invocation=?)`, c.Run, invocation).Scan(&existing)
+	err := e.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_http_intents i JOIN studio_selections s ON s.id=i.selection WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND s.invocation=?)`, c.Run, invocation).Scan(&existing)
 	if err != nil || existing {
 		return err
 	}

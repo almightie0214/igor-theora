@@ -81,7 +81,7 @@ func (s *Store) readCompletedCheckpointTurn(ctx context.Context, c LoopCommand, 
 func (s *Store) authenticateCheckpointResponse(ctx context.Context, c LoopCommand, evidence DispatchEvidence) error {
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		var intent, response, digest []byte
-		if err := tx.QueryRowContext(ctx, `SELECT i.evidence,r.evidence,r.digest FROM studio_http_intents i JOIN studio_http_responses r USING(dispatch) WHERE i.run_id=? AND i.dispatch=? AND r.kind='response'`, c.Run, evidence.Dispatch).Scan(&intent, &response, &digest); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT i.evidence,r.evidence,r.digest FROM studio_http_intents i JOIN studio_http_responses r USING(dispatch) WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND i.dispatch=? AND r.kind='response'`, c.Run, evidence.Dispatch).Scan(&intent, &response, &digest); err != nil {
 			return err
 		}
 		var original DispatchEvidence

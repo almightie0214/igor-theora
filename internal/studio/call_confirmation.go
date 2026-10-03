@@ -72,7 +72,7 @@ func (s *Store) recordCallConfirmation(ctx context.Context, c CallConfirmation) 
 		if err := projectCallConfirmation(ctx, tx, c, out); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,?,COALESCE(MAX(sequence),0)+1,'confirmation',?,? FROM studio_http_responses WHERE dispatch=?`, c.Dispatch, c.RecordID, raw, responseDigest(raw), c.Dispatch)
+		err = appendCallRecordTx(ctx, tx, c.Dispatch, c.RecordID, "confirmation", raw)
 		if err != nil {
 			return err
 		}
@@ -86,7 +86,7 @@ func (s *Store) recordCallConfirmation(ctx context.Context, c CallConfirmation) 
 
 func confirmationTarget(ctx context.Context, tx *sql.Tx, c CallConfirmation) (out DispatchEvidence, err error) {
 	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.dispatch=? AND i.run_id=?`, c.Dispatch, c.Run).Scan(&raw)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.dispatch=? AND json_extract(i.owner,'$.Studio.AgentRun')=?`, c.Dispatch, c.Run).Scan(&raw)
 	if err != nil {
 		return
 	}
@@ -162,7 +162,7 @@ func mergeConfirmedEffect(b *BudgetSummary, out DispatchEvidence, c CallConfirma
 // usable model result. A usage-only record never makes an unknown effect ended.
 func (s *Store) confirmedCall(ctx context.Context, run AgentRunID, dispatch string) (out CallConfirmation, err error) {
 	var raw []byte
-	err = s.db.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch WHERE i.run_id=? AND r.dispatch=? AND r.kind='confirmation' AND json_extract(r.evidence,'$.Effect') IN ('ended','not_dispatched') ORDER BY r.sequence DESC LIMIT 1`, run, dispatch).Scan(&raw)
+	err = s.db.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND r.dispatch=? AND r.kind='confirmation' AND json_extract(r.evidence,'$.Effect') IN ('ended','not_dispatched') ORDER BY r.sequence DESC LIMIT 1`, run, dispatch).Scan(&raw)
 	if err == nil {
 		err = json.Unmarshal(raw, &out)
 	}

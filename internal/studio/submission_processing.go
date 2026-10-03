@@ -289,7 +289,7 @@ func insertSubmissionProcessingTx(ctx context.Context, tx *sql.Tx, lane LaneRef,
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'submission-processing',COALESCE(MAX(sequence),0)+1,'submission_processing',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, raw, responseDigest(raw), dispatch); err != nil {
+	if err = appendCallRecordTx(ctx, tx, dispatch, "submission-processing", "submission_processing", raw); err != nil {
 		return submissionPersistenceError(err)
 	}
 	_, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: lane, Run: run, Command: "submission-processing-" + dispatch, Kind: EvidenceSubmissionProcessing, Invocation: invocation, Reference: failure.Code, Digest: sha256.Sum256(raw)})
@@ -301,7 +301,7 @@ func insertSubmissionProcessingTx(ctx context.Context, tx *sql.Tx, lane LaneRef,
 
 func loadSubmissionResponseDigest(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch string) ([]byte, error) {
 	var digest []byte
-	err := tx.QueryRowContext(ctx, `SELECT r.digest FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE i.run_id=? AND r.dispatch=? AND r.kind='response'`, run, dispatch).Scan(&digest)
+	err := tx.QueryRowContext(ctx, `SELECT r.digest FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND r.dispatch=? AND r.kind='response'`, run, dispatch).Scan(&digest)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		err = submissionPersistenceError(err)
 	}

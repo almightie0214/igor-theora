@@ -22,7 +22,7 @@ func validateRuntimeStorage(ctx context.Context, tx *sql.Tx) error {
 	if err := check.Close(); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT l.state,l.cursor,l.owner,r.record_id,r.digest FROM studio_loops l LEFT JOIN studio_http_intents i ON i.run_id=l.run_id LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch LIMIT 0`)
+	rows, err := tx.QueryContext(ctx, `SELECT l.state,l.cursor,l.owner,r.record_id,r.digest FROM studio_loops l LEFT JOIN studio_http_intents i ON json_extract(i.owner,'$.Studio.AgentRun')=l.run_id LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch LIMIT 0`)
 	if err != nil {
 		return fmt.Errorf("%w: runtime wait/settlement storage requires operator action", ErrUnavailable)
 	}

@@ -147,7 +147,7 @@ func codexCompositionEvidenceCounts(t *testing.T, s *Store, run AgentRunID) (out
 	for i, query := range []string{
 		`SELECT count(*) FROM studio_context_views WHERE run_id=?`,
 		`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`,
-		`SELECT count(*) FROM studio_http_responses WHERE dispatch IN (SELECT dispatch FROM studio_http_intents WHERE run_id=?)`,
+		`SELECT count(*) FROM studio_http_responses WHERE dispatch IN (SELECT dispatch FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?)`,
 	} {
 		if err := s.db.QueryRow(query, run).Scan(&out[i]); err != nil {
 			t.Fatal(err)
@@ -225,7 +225,7 @@ func terminalPreparationRecoveryFixture(t *testing.T) terminalPreparationFixture
 	if err != nil {
 		t.Fatal("prior selection", err)
 	}
-	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, prior.Binding.Dispatch, c.Run, prior.ID, []byte(`{}`)); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, prior.Binding.Dispatch, c.Run, prior.ID, []byte(`{}`)); err != nil {
 		t.Fatal("prior intent", err)
 	}
 	invocation := fmt.Sprintf("%s-inv-1", c.Run)

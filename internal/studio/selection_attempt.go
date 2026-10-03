@@ -43,7 +43,7 @@ func (s *Store) nextSelectionAttempt(ctx context.Context, c *SelectionCommand) e
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		var raw []byte
 		var attempt uint32
-		err := tx.QueryRowContext(ctx, `SELECT s.attempt,r.receipt FROM studio_selections s LEFT JOIN studio_call_operations r ON r.selection=s.id WHERE s.run_id=? AND s.invocation=? ORDER BY s.attempt DESC LIMIT 1`, c.Run, c.Invocation).Scan(&attempt, &raw)
+		err := tx.QueryRowContext(ctx, `SELECT s.attempt,r.receipt FROM studio_selections s LEFT JOIN studio_call_operations r ON r.selection=s.id WHERE json_extract(s.owner,'$.Studio.AgentRun')=? AND s.invocation=? ORDER BY s.attempt DESC LIMIT 1`, c.Run, c.Invocation).Scan(&attempt, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

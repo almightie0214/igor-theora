@@ -105,7 +105,7 @@ func (s *Store) supervisorCrew(ctx context.Context, run AgentRunID, invocation s
 	err = s.db.QueryRowContext(ctx, `SELECT crew FROM studio_token_invocations WHERE invocation=? AND run_id=?`, invocation, run).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) && strings.HasPrefix(invocation, "selection-attempt-") {
 		var logical string
-		aliasErr := s.db.QueryRowContext(ctx, `SELECT invocation FROM studio_selections WHERE run_id=? AND json_extract(receipt,'$.Binding.Invocation')=?`, run, invocation).Scan(&logical)
+		aliasErr := s.db.QueryRowContext(ctx, `SELECT invocation FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? AND json_extract(receipt,'$.Binding.Invocation')=?`, run, invocation).Scan(&logical)
 		if aliasErr == nil {
 			err = s.db.QueryRowContext(ctx, `SELECT crew FROM studio_token_invocations WHERE invocation=? AND run_id=?`, logical, run).Scan(&raw)
 		} else if !errors.Is(aliasErr, sql.ErrNoRows) {
@@ -120,7 +120,7 @@ func (s *Store) supervisorCrew(ctx context.Context, run AgentRunID, invocation s
 
 func validateTokenRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) error {
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT p.request FROM studio_token_requests p JOIN studio_selections s ON s.run_id=? AND json_extract(s.receipt,'$.Binding.Invocation')=? JOIN studio_token_invocations a ON a.invocation=s.invocation AND a.run_id=s.run_id WHERE p.invocation=?`, c.Run, c.Request.ID, c.Request.ID).Scan(&raw); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT p.request FROM studio_token_requests p JOIN studio_selections s ON json_extract(s.owner,'$.Studio.AgentRun')=? AND json_extract(s.receipt,'$.Binding.Invocation')=? JOIN studio_token_invocations a ON a.invocation=s.invocation AND a.run_id=json_extract(s.owner,'$.Studio.AgentRun') WHERE p.invocation=?`, c.Run, c.Request.ID, c.Request.ID).Scan(&raw); err != nil {
 		return err
 	}
 	expected, _ := json.Marshal(c.Request)

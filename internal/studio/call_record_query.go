@@ -48,6 +48,9 @@ func callRecords(ctx context.Context, tx *sql.Tx, dispatch string) (out []CallRe
 			r.Source, r.Effect, r.EvidenceReference = c.Source, c.Effect, c.EvidenceReference
 			r.Usage = &c.Usage
 		}
+		if r.Kind == "pre_intent_no_send" {
+			r.Source, r.Effect, r.EvidenceReference = "local_call_writer", "not_dispatched", "studio-response:"+dispatch+"/"+r.ID
+		}
 		if r.Kind == "retry_disposition" || r.Kind == "recovery_decision" {
 			var d checkpointRetryDisposition
 			if err := json.Unmarshal(raw, &d); err != nil {
@@ -78,7 +81,7 @@ func (s *Store) queryCallRecords(ctx context.Context, lane LaneRef, run AgentRun
 			return err
 		}
 		var owned bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_http_intents WHERE run_id=? AND dispatch=?)`, run, dispatch).Scan(&owned); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=? AND dispatch=?)`, run, dispatch).Scan(&owned); err != nil {
 			return err
 		}
 		if !owned {
@@ -97,7 +100,7 @@ func applyCallConfirmations(ctx context.Context, tx *sql.Tx, item *SelectionObse
 		return err
 	}
 	for _, r := range records {
-		if r.Kind != "confirmation" {
+		if r.Kind != "confirmation" && r.Kind != "pre_intent_no_send" {
 			continue
 		}
 		if r.Effect == "ended" || r.Effect == "not_dispatched" {

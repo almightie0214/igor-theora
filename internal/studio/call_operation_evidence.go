@@ -81,7 +81,7 @@ func callOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, disp
 }
 
 func callOperationEvidenceForRunTx(ctx context.Context, tx *sql.Tx, run AgentRunID) ([]CallOperationEvidence, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT json_extract(receipt,'$.Binding.Dispatch') FROM studio_selections WHERE run_id=? ORDER BY rowid`, run)
+	rows, err := tx.QueryContext(ctx, `SELECT json_extract(receipt,'$.Binding.Dispatch') FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=? ORDER BY rowid`, run)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func callIntentOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID
 	err := tx.QueryRowContext(ctx, `SELECT s.receipt,i.evidence,COALESCE(r.evidence,X''),COALESCE(r.digest,X'')
  FROM studio_http_intents i JOIN studio_selections s ON s.id=i.selection
  LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response'
- WHERE i.run_id=? AND i.dispatch=?`, run, dispatch).Scan(&selectedRaw, &intentRaw, &responseRaw, &responseDigestRaw)
+ WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND i.dispatch=?`, run, dispatch).Scan(&selectedRaw, &intentRaw, &responseRaw, &responseDigestRaw)
 	if err != nil {
 		return CallOperationEvidence{}, err
 	}
@@ -209,7 +209,7 @@ func callRejectedOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRun
 	}
 	reservation := action.Operation
 	var selectedRaw []byte
-	err = tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, reservation.Binding.CommandID, run).Scan(&selectedRaw)
+	err = tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND json_extract(owner,'$.Studio.AgentRun')=?`, reservation.Binding.CommandID, run).Scan(&selectedRaw)
 	if err != nil {
 		return CallOperationEvidence{}, err
 	}
@@ -244,7 +244,7 @@ func callSelectedOperationEvidence(ctx context.Context, tx *sql.Tx, run AgentRun
 	var invocation, selectedDispatch string
 	var attempt uint32
 	var raw, operationRaw []byte
-	err := tx.QueryRowContext(ctx, `SELECT s.id,s.invocation,s.dispatch,s.attempt,s.receipt,o.receipt FROM studio_selections s JOIN studio_call_operations o ON o.selection=s.id WHERE s.run_id=? AND json_extract(s.receipt,'$.Binding.Dispatch')=? AND NOT EXISTS(SELECT 1 FROM studio_http_intents i WHERE i.selection=s.id)`, run, dispatch).Scan(&id, &invocation, &selectedDispatch, &attempt, &raw, &operationRaw)
+	err := tx.QueryRowContext(ctx, `SELECT s.id,s.invocation,s.dispatch,s.attempt,s.receipt,o.receipt FROM studio_selections s JOIN studio_call_operations o ON o.selection=s.id WHERE json_extract(s.owner,'$.Studio.AgentRun')=? AND json_extract(s.receipt,'$.Binding.Dispatch')=? AND NOT EXISTS(SELECT 1 FROM studio_http_intents i WHERE i.selection=s.id)`, run, dispatch).Scan(&id, &invocation, &selectedDispatch, &attempt, &raw, &operationRaw)
 	if err != nil {
 		return CallOperationEvidence{}, err
 	}

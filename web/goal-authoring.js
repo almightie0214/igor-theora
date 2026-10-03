@@ -1,4 +1,5 @@
-import { GoalAuthoring } from './goal-authoring-model.js';
+import { AuthoringCase } from './authoring-case-model.js';
+import { mountAuthoringEvidence } from './authoring-evidence.js';
 
 export function mountGoalAuthoring(root, refreshed) {
   const panel = document.createElement('section');
@@ -28,6 +29,7 @@ export function mountGoalAuthoring(root, refreshed) {
   const find = s => panel.querySelector(s);
   const opener = find('[data-open-authoring]');
   let model;
+  const renderEvidence = mountAuthoringEvidence(panel, () => model);
   let displayedDraft;
   const status = find('[data-authoring-status]');
   function textElement(tag, value) { const el = document.createElement(tag); el.textContent = value; return el; }
@@ -41,9 +43,9 @@ export function mountGoalAuthoring(root, refreshed) {
       model.draft.Tasks.forEach((other, previous) => {
         if (previous === index) return;
         const label = document.createElement('label'); const input = document.createElement('input');
-        input.type = 'checkbox'; input.checked = task.Predecessors.includes(previous);
+        input.type = 'checkbox'; input.checked = task.Predecessors.includes(other.Key);
         input.addEventListener('change', () => {
-          task.Predecessors = input.checked ? [...task.Predecessors, previous] : task.Predecessors.filter(p => p !== previous);
+          task.Predecessors = input.checked ? [...task.Predecessors, other.Key] : task.Predecessors.filter(p => p !== other.Key);
           model.edit(); clearErrors(); renderState();
         });
         label.append(input, document.createTextNode(`${previous + 1}. ${other.Title || '제목 없는 작업'}`)); container.append(label);
@@ -76,31 +78,36 @@ export function mountGoalAuthoring(root, refreshed) {
       const checks = document.createElement('div'); checks.dataset.dependencies = index; checks.className = 'authoring-dependencies'; predecessors.append(checks);
       const error = textElement('p', ''); error.dataset.error = `${prefix}.Predecessors`; error.id = `error-${prefix}.Predecessors`; error.className = 'field-error';
       predecessors.setAttribute('aria-describedby', error.id);
-      const remove = textElement('button', '이 작업 삭제'); remove.type = 'button'; remove.disabled = model.draft.Tasks.length === 1;
+      const remove = textElement('button', '이 작업과 연결된 의존관계 삭제'); remove.type = 'button'; remove.disabled = model.draft.Tasks.length === 1;
       remove.addEventListener('click', () => {
         model.draft.Tasks.splice(index, 1);
-        for (const item of model.draft.Tasks) item.Predecessors = item.Predecessors.filter(p => p !== index).map(p => p > index ? p - 1 : p);
+        for (const item of model.draft.Tasks) item.Predecessors = item.Predecessors.filter(p => p !== task.Key);
         model.edit(); renderTasks(); renderState(); find('[data-add-task]').focus();
       });
-      card.append(predecessors, error, remove); container.append(card);
+      const up = textElement('button', '위로 이동'); up.type = 'button'; up.disabled = index === 0;
+      up.addEventListener('click', () => { [model.draft.Tasks[index - 1], model.draft.Tasks[index]] = [task, model.draft.Tasks[index - 1]]; model.edit(); renderTasks(); renderState(); });
+      if (task.SourceGoalRevision) card.append(textElement('p', `작성 당시 Goal revision: ${task.SourceGoalRevision} · 출처 안내이며 등록 제한이 아닙니다.`));
+      card.append(predecessors, error, up, remove); container.append(card);
     });
     renderDependencies();
   }
   function renderReview() {
     const area = find('[data-review-content]'); area.replaceChildren();
-    area.append(textElement('h4', model.draft.Title), textElement('p', model.draft.Description));
+    const draft = model.workflow.reviewDraft || model.draft;
+    area.append(textElement('h4', draft.Title), textElement('p', draft.Description));
     area.append(textElement('p', model.templates.find(t => t.ID === model.draft.Template)?.Label || '개발 작업'));
     const list = document.createElement('ol');
-    for (const task of model.draft.Tasks) {
+    for (const task of draft.Tasks) {
       const row = document.createElement('li');
       row.append(textElement('strong', task.Title), textElement('p', task.Content));
-      row.append(textElement('p', task.Predecessors.length ? `먼저 완료: ${task.Predecessors.map(i => model.draft.Tasks[i].Title).join(', ')}` : '선행 작업 없음'));
+      row.append(textElement('p', task.Predecessors.length ? `먼저 완료: ${task.Predecessors.map(key => draft.Tasks.find(item => item.Key === key)?.Title || `없는 Task: ${key}`).join(', ')}` : '선행 작업 없음'));
       list.append(row);
     }
     area.append(list);
   }
   function renderState() {
     if (!model) return;
+    renderEvidence();
 	find('[data-goal-authoring]').hidden = model.state !== 'editing';
     find('[data-draft-fields]').disabled = model.locked || model.state === 'review';
     find('[data-preview-goal]').hidden = model.state !== 'editing';
@@ -167,7 +174,8 @@ export function mountGoalAuthoring(root, refreshed) {
   find('[data-reload-templates]').addEventListener('click', () => model?.load());
   find('[data-new-goal]').addEventListener('click', () => model.newDraft());
   return { opener, connect(project, api) {
-    if (!model) model = new GoalAuthoring(project, api, render, refreshed);
+    if (!model) model = new AuthoringCase(project, api, render, refreshed);
+    else model.api = api;
     if (!find('[data-authoring-body]').hidden) { render(); if (!model.templates.length) void model.load(); }
   } };
 }

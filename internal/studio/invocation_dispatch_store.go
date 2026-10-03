@@ -40,19 +40,7 @@ func saveInvocationSelectionTx(ctx context.Context, tx *sql.Tx, c SelectionComma
 		return ErrConflict
 	}
 
-	raw, err := json.Marshal(selected)
-	if err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_selections VALUES(?,?,?,?,?,?,?,?,?,?)`, selected.ID, c.Run, c.Invocation, c.Dispatch, selected.Policy.Provider, selected.Policy.Revision, selected.Cursor, request, raw, c.Attempt); err != nil {
-		return err
-	}
-	operation, err := json.Marshal(CallOperation{OperationID: selected.ID, Binding: b})
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_call_operations VALUES(?,?)`, selected.ID, operation)
-	return err
+	return saveCallSelectionTx(ctx, tx, studioCallOwner(b), c.Invocation, c.Dispatch, c.Attempt, request, selected)
 }
 
 // Every adapter commits this common intent only after its transport/capacity
@@ -69,7 +57,7 @@ func saveInvocationIntentTx(ctx context.Context, tx *sql.Tx, lane LaneRef, run A
 		return err
 	}
 	var pending int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, run).Scan(&pending); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND `+unresolvedCallIntentPredicate, run).Scan(&pending); err != nil {
 		return err
 	}
 	if pending != 0 {
@@ -93,7 +81,7 @@ func saveInvocationIntentTx(ctx context.Context, tx *sql.Tx, lane LaneRef, run A
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, out.Dispatch, run, out.Operation.OperationID, raw); err != nil {
+	if err = saveCallIntentTx(ctx, tx, studioCallOwner(out.Operation.Binding), out); err != nil {
 		return err
 	}
 	if err = recordIncludedRetrievalTx(ctx, tx, run, out.Invocation.Request); err != nil {
@@ -117,7 +105,7 @@ func captureInvocationResponse(out *InvocationDispatchEvidence, events []Invocat
 
 func validateInvocationReservationTx(ctx context.Context, tx *sql.Tx, run AgentRunID, out DispatchEvidence) error {
 	var selectedRaw, operationRaw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT s.receipt,o.receipt FROM studio_selections s JOIN studio_call_operations o ON o.selection=s.id WHERE s.id=? AND s.run_id=?`, out.Operation.OperationID, run).Scan(&selectedRaw, &operationRaw); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT s.receipt,o.receipt FROM studio_selections s JOIN studio_call_operations o ON o.selection=s.id WHERE s.id=? AND json_extract(s.owner,'$.Studio.AgentRun')=?`, out.Operation.OperationID, run).Scan(&selectedRaw, &operationRaw); err != nil {
 		return err
 	}
 	var selected SelectionReceipt

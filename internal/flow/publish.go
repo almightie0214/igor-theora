@@ -52,10 +52,7 @@ func (r Root) Publish(ctx context.Context, c PublishCommand) (PublishReceipt, er
 		return receipt, invalid(InvalidScope, "project", "project namespace mismatch or empty")
 	}
 	c.Bundle = canonicalBundle(c.Bundle)
-	digest := sha256.Sum256(canonicalJSON(struct {
-		Kind    string
-		Payload PublishCommand
-	}{"publish", c}))
+	digest := publishCommandDigest(c)
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadPublishReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
 		if err != nil || found {
@@ -85,6 +82,34 @@ func (r Root) Publish(ctx context.Context, c PublishCommand) (PublishReceipt, er
 		return PublishReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func publishCommandDigest(c PublishCommand) [32]byte {
+	return sha256.Sum256(canonicalJSON(struct {
+		Kind    string
+		Payload PublishCommand
+	}{"publish", c}))
+}
+
+// QueryPublishReceipt resolves a lost publish response without mutation
+// authority. The caller must still authenticate read access to this Project.
+func (r Root) QueryPublishReceipt(ctx context.Context, c PublishCommand) (receipt PublishReceipt, found bool, err error) {
+	if r.store == nil {
+		return receipt, false, errors.New("Flow persistence not initialized")
+	}
+	if err := validatePublishUTF8(c); err != nil {
+		return receipt, false, err
+	}
+	if blank(c.Project) || c.Project != c.Bundle.Project || blank(c.CommandID) {
+		return receipt, false, ErrIdentityConflict
+	}
+	c.Bundle = canonicalBundle(c.Bundle)
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		var err error
+		found, err = loadPublishReceipt(ctx, tx, c.Project, c.CommandID, publishCommandDigest(c), &receipt)
+		return err
+	})
+	return receipt, found, err
 }
 
 func loadPublishReceipt(ctx context.Context, tx *sql.Tx, project ProjectKey, command string, digest [32]byte, receipt *PublishReceipt) (bool, error) {

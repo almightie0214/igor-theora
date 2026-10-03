@@ -12,7 +12,7 @@ import (
 // A missing loop row never authorizes reuse of an existing execution.
 func freshCodexPreparation(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
 	var count int
-	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM studio_selections WHERE run_id=?) + (SELECT count(*) FROM studio_http_intents WHERE run_id=?) + (SELECT count(*) FROM studio_context_heads WHERE run_id=?)`, run, run, run).Scan(&count)
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM studio_selections WHERE json_extract(owner,'$.Studio.AgentRun')=?) + (SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?) + (SELECT count(*) FROM studio_context_heads WHERE run_id=?)`, run, run, run).Scan(&count)
 	if err == nil && count != 0 {
 		return ErrConflict
 	}
@@ -58,7 +58,7 @@ func (s *Store) bindCodexLoop(ctx context.Context, c LoopCommand, v ContextView)
 // Reserve is reconciled idempotently; a missing reply remains fenced.
 func (s *Store) preparationReservation(ctx context.Context, c LoopCommand) (CallOperation, error) {
 	var raw, operation []byte
-	err := s.db.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.run_id=? ORDER BY s.rowid DESC LIMIT 1`, c.Run).Scan(&raw, &operation)
+	err := s.db.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE json_extract(s.owner,'$.Studio.AgentRun')=? ORDER BY s.rowid DESC LIMIT 1`, c.Run).Scan(&raw, &operation)
 	if err == sql.ErrNoRows {
 		return CallOperation{}, nil
 	}
@@ -188,7 +188,7 @@ func checkCodexPreparation(ctx context.Context, tx *sql.Tx, c LoopCommand) error
 		return ErrConflict
 	}
 	var intents int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&intents); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, c.Run).Scan(&intents); err != nil {
 		return err
 	}
 	if intents != 0 {

@@ -97,7 +97,7 @@ func unknownDispatchTaskInput(t *testing.T, s *Store, c CodexDispatchCommand) (T
 func assertUnknownTaskDispatch(t *testing.T, s *Store, c CodexDispatchCommand, original TaskMessageReceipt, intents int) DispatchEvidence {
 	t.Helper()
 	var dispatch string
-	if err := s.db.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE run_id=? ORDER BY rowid LIMIT 1`, c.Run).Scan(&dispatch); err != nil {
+	if err := s.db.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=? ORDER BY rowid LIMIT 1`, c.Run).Scan(&dispatch); err != nil {
 		t.Fatal(err)
 	}
 	out, err := s.DispatchEvidence(t.Context(), c.Lane, c.Run, dispatch)
@@ -115,7 +115,7 @@ func assertUnknownTaskDispatch(t *testing.T, s *Store, c CodexDispatchCommand, o
 		t.Fatal("original request changed")
 	}
 	var count int
-	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&count); err != nil || count != intents {
+	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, c.Run).Scan(&count); err != nil || count != intents {
 		t.Fatal("unexpected invocation intent count", count, err)
 	}
 	return out
@@ -230,7 +230,7 @@ func assertRetriedTaskInputBindings(t *testing.T, s *Store, lane LaneRef, input,
 		t.Fatal("late input lacks its own next invocation", next, err)
 	}
 	var dispatch string
-	if err = s.db.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, original.Run).Scan(&dispatch); err != nil {
+	if err = s.db.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=? ORDER BY rowid DESC LIMIT 1`, original.Run).Scan(&dispatch); err != nil {
 		t.Fatal(err)
 	}
 	out, err := s.DispatchEvidence(t.Context(), lane, original.Run, dispatch)

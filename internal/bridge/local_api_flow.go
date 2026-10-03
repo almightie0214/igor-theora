@@ -45,6 +45,11 @@ func localExecutionTarget(project flow.ProjectKey, kind flow.ExecutionTargetKind
 func (h *LocalAPI) flowRoutes(owner flow.Root) {
 	h.authoringRoutes(owner)
 	h.routes["/api/flow/publish"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.PublishCommand) (any, error) {
+		// An authoring Decision reference is reserved before approval. Only the
+		// authoring owner may admit that provenance after checking the Decision.
+		if c.Bundle.AuthoringOrigin != nil {
+			return nil, flow.ErrIdentityConflict
+		}
 		return owner.Publish(ctx, c)
 	})}
 	h.routes["/api/flow/control"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.SetExecutionPausedCommand) (any, error) {

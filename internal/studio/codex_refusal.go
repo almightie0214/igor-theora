@@ -52,6 +52,9 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, 
 		if err = validateCodexContextRequest(ctx, tx, c); err != nil {
 			return err
 		}
+		if err = saveCallNoSendTx(ctx, tx, reservation); err != nil {
+			return err
+		}
 		v, err := loadContextView(ctx, tx, c.Run, c.ContextView)
 		if err != nil {
 			return err
@@ -93,7 +96,7 @@ func codexRefusalAuthority(ctx context.Context, tx *sql.Tx, c CodexDispatchComma
 	}
 	var selected SelectionReceipt
 	var reserved []byte
-	if err = tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.id=? AND s.run_id=?`, c.Selection, c.Run).Scan(&raw, &reserved); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_call_operations r ON r.selection=s.id WHERE s.id=? AND json_extract(s.owner,'$.Studio.AgentRun')=?`, c.Selection, c.Run).Scan(&raw, &reserved); err != nil {
 		return
 	}
 	if json.Unmarshal(raw, &selected) != nil || json.Unmarshal(reserved, &r) != nil || r.OperationID == "" || r.Binding != selected.Binding || selected.Binding.Invocation != c.Request.ID {

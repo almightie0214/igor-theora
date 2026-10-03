@@ -151,7 +151,7 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 		var kind string
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),CASE WHEN r.dispatch IS NULL THEN 'intent' ELSE 'response' END
  FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response'
- WHERE i.run_id=? AND i.dispatch=?`, run, dispatch).Scan(&raw, &kind); err != nil {
+ WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND i.dispatch=?`, run, dispatch).Scan(&raw, &kind); err != nil {
 			return err
 		}
 		var out DispatchEvidence
@@ -225,7 +225,7 @@ func recordCheckpointRetry(ctx context.Context, tx *sql.Tx, run AgentRunID, disp
 	if err := saveBudget(ctx, tx, head, &b); err != nil {
 		return false, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'model-retry',COALESCE(MAX(sequence),0)+1,'retry_disposition',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, body, responseDigest(body), dispatch)
+	err = appendCallRecordTx(ctx, tx, dispatch, "model-retry", "retry_disposition", body)
 	if err != nil {
 		return false, err
 	}
@@ -252,7 +252,7 @@ func recordCheckpointRecoveryWait(ctx context.Context, tx *sql.Tx, run AgentRunI
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,?,COALESCE(MAX(sequence),0)+1,'recovery_decision',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, id, body, responseDigest(body), dispatch)
+	err = appendCallRecordTx(ctx, tx, dispatch, id, "recovery_decision", body)
 	if err != nil {
 		return err
 	}
@@ -299,7 +299,7 @@ func checkpointRetryRecord(ctx context.Context, q checkpointRetryQuerier, run Ag
 	err := q.QueryRowContext(ctx, `SELECT retry.evidence,retry.digest,i.evidence,original.evidence
  FROM studio_http_responses retry JOIN studio_http_intents i ON i.dispatch=retry.dispatch
  LEFT JOIN studio_http_responses original ON original.dispatch=retry.dispatch AND original.kind='response'
- WHERE i.run_id=? AND retry.dispatch=? AND retry.kind='retry_disposition'`, run, dispatch).Scan(&body, &digest, &intent, &response)
+ WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND retry.dispatch=? AND retry.kind='retry_disposition'`, run, dispatch).Scan(&body, &digest, &intent, &response)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -326,7 +326,7 @@ func (e *CodexExecutor) retryCheckpointModelCalls(ctx context.Context, lane Lane
 	rows, err := e.store.db.QueryContext(ctx, `SELECT i.dispatch FROM studio_http_intents i
  LEFT JOIN studio_http_responses response ON response.dispatch=i.dispatch AND response.kind='response'
  LEFT JOIN studio_http_responses retry ON retry.dispatch=i.dispatch AND retry.kind='retry_disposition'
-	WHERE i.run_id=? AND retry.dispatch IS NULL
+	WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND retry.dispatch IS NULL
  AND NOT EXISTS(SELECT 1 FROM studio_http_responses confirmed WHERE confirmed.dispatch=i.dispatch AND confirmed.kind='confirmation' AND json_extract(confirmed.evidence,'$.Effect') IN ('ended','not_dispatched'))
  AND (response.dispatch IS NULL OR COALESCE(json_extract(response.evidence,'$.OAuth.Result.terminal.effect'),'')<>'ended')
  ORDER BY i.rowid`, run)

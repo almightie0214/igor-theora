@@ -30,6 +30,10 @@ func sortValues[T any](values []T) []T {
 // accepted from callers. A graph digest hashes its definition with its own digest
 // zeroed; the task graph includes the derived execution graph digests.
 func canonicalBundle(b GoalBundle) GoalBundle {
+	if b.AuthoringOrigin != nil {
+		origin := *b.AuthoringOrigin
+		b.AuthoringOrigin = &origin
+	}
 	b.Tasks = append([]Task{}, b.Tasks...)
 	b.Edges = sortValues(b.Edges)
 	for i := range b.Tasks {
