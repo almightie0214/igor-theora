@@ -136,7 +136,7 @@ func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, input Invocation
 	if errors.As(cause, &refusal) && refusal.command.Invocation == fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal) && ctx.Err() == nil {
 		return s.stopUnsupportedSelection(ctx, c, input, r, refusal)
 	}
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	persist, cancel := context.WithTimeout(loopWaitContext(ctx), 10*time.Second)
 	defer cancel()
 	r.Outcome, r.WaitReasons = "waiting", runtimeWaitReasons(cause)
 	if len(r.WaitReasons) == 0 {

@@ -56,6 +56,21 @@ func (e *AgentExecutor) loopContext(ctx context.Context, c LoopCommand) context.
 	}
 	return context.WithValue(ctx, loopExecutionKey{}, loopExecutionContext{c.Claim, c.cursor, func(ctx context.Context) error { return e.validateLoopExecution(ctx, c) }, e.guard})
 }
+
+// Stop withdraws Flow admission before the original executor returns. Its wait
+// is a late observation, not new execution. Only cancellation receipts omit the
+// admission guard; captured Studio owner/cursor and manifest checks still apply.
+func loopWaitContext(ctx context.Context) context.Context {
+	persist := context.WithoutCancel(ctx)
+	if ctx.Err() != nil {
+		if fence, ok := ctx.Value(loopExecutionKey{}).(loopExecutionContext); ok {
+			fence.guard = nil
+			persist = context.WithValue(persist, loopExecutionKey{}, fence)
+		}
+	}
+	return persist
+}
+
 func validateLoopEffect(ctx context.Context) error {
 	if fence, ok := ctx.Value(loopExecutionKey{}).(loopExecutionContext); ok {
 		return fence.validate(ctx)

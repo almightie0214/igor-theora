@@ -59,6 +59,8 @@ Crew Role 경로가 빠져 fresh claim의 Studio admission 전에 거절되면 F
 
 Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admission을 fence하고 실행 취소·HTTP 요청·효과 정산을 join한 뒤 stores와 lease를 닫는다. 실제 미정산 호출/효과와 quarantine은 재시작 뒤에도 보존된다.
 
+취소로 반환한 원 Studio executor는 새 Flow admission 없이 자신의 exact loop owner/cursor를 검증해 기존 waiting 관측을 기록한다. 이 늦은 receipt는 terminal 성공, unknown 효과 정산이나 재실행 허가가 아니다. Studio loop owner 또는 cursor가 바뀐 executor는 기록할 수 없고, 이후 실행은 Flow의 현재 복구·scope 계약을 별도로 충족해야 한다. 과거 executing row를 이 경로가 자동 보정하지 않는다.
+
 `POST /api/development/wake`의 body는 `{ "Project": "..." }`다. 이 read-only signal은 owner 재관측을 요청하며 취소된 작업의 재시작, scope 변경이나 예산 확대를 승인하지 않는다. 조회 API와 briefing은 이 wake 자체도 호출하지 않는다.
 
 workspace 할당 뒤 최초 모델 admission 전에 취소된 Implement/Fix와 deterministic Finalize·Prepare도 같은 규칙을 따른다. 원 파일·index·allocation receipt와 unknown 중단 결과를 유지하고, 명시적 현재 Task 실행 요청 전에는 남은 Git 효과나 다음 업무를 허용하지 않는다. 완료 receipt의 물리 효과 확인은 자동으로 기록할 수 있지만 후속 업무의 실행권은 아니다. 일시정지 뒤 unpause는 이전 요청을 다시 유효하게 만들지 않는다.
