@@ -56,6 +56,10 @@ func (r *ExecutionRunner) finishExecution(scope ExecutionScopeReceipt, reason st
 	ctx := r.ctx
 	return r.root.store.write(ctx, func(tx *sql.Tx) error {
 		if reason == "quiescent" {
+			paths, err := pendingExecutionStartRecoveryPaths(ctx, tx, scope)
+			if err != nil || len(paths) != 0 {
+				return err
+			}
 			pending, err := pendingInvestigationDisposition(ctx, tx, scope)
 			if err != nil || pending {
 				return err

@@ -117,7 +117,9 @@ func stoppedTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompleti
 	var raw []byte
 	var state, claim string
 	var epoch int64
-	err := tx.QueryRowContext(ctx, `SELECT state,result,epoch,claim_token FROM flow_execution_records WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&state, &raw, &epoch, &claim)
+	// Authenticate release against the proved original writer, not the current
+	// occupancy fields projected into flow_execution_records after takeover.
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.result,json_extract(o.claim,'$.Epoch'),json_extract(o.claim,'$.ClaimToken') FROM flow_execution_records r JOIN flow_execution_operations o ON o.project=r.project AND o.run_id=r.id WHERE r.project=? AND r.id=? AND o.operation_id=?`, c.Project, c.SourceRun, proof.Operations[0].OperationID).Scan(&state, &raw, &epoch, &claim)
 	if err != nil {
 		return out, false, err
 	}
@@ -125,7 +127,9 @@ func stoppedTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompleti
 	if json.Unmarshal(raw, &result) != nil {
 		return out, false, ErrInvalidResult
 	}
-	if state != "suspended" || result.EffectState != "unknown" || len(result.Checkpoint) == 0 || result.Prerequisite != nil || (result.Class != "parked" && result.Class != "effect_unknown") {
+	// Studio proves execution/history readiness; Flow retains its handoff,
+	// prerequisite and budget obligations without supplying a new budget grant.
+	if state != "suspended" || len(result.Checkpoint) == 0 || result.Prerequisite != nil || result.Class == "budget_exhausted" {
 		return out, false, ErrResumeDenied
 	}
 	if err = rejectIntegrationCheckpointResume(ctx, tx, q, result); err != nil {
@@ -133,14 +137,20 @@ func stoppedTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompleti
 	}
 	// Exact ended writers no longer occupy the Work slot. Their unknown operations
 	// remain immutable and still protect subsequent same-key process/Gate calls.
-	err = releaseTaskCompletionOccupancy(ctx, tx, c, epoch, claim)
+	err = releaseStoppedProcessOccupancy(ctx, tx, c, epoch, claim)
 	return out, false, err
 }
 
-func loadStoppedProcessContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest, run string, result SettleCommand) (bool, error) {
-	if result.EffectState != "unknown" {
-		return false, nil
+func releaseStoppedProcessOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, epoch int64, claim string) error {
+	var retained int
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&retained)
+	if err != nil || retained == 0 {
+		return err
 	}
+	return releaseTaskCompletionOccupancy(ctx, tx, c, epoch, claim)
+}
+
+func loadStoppedProcessContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest, run string, result SettleCommand) (bool, error) {
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Resumed')=1 ORDER BY sequence DESC LIMIT 1`, q.Project, run).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
