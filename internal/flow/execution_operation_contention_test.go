@@ -27,7 +27,7 @@ func TestProcessLiveContentionWaitsThenReservesOnce(t *testing.T) {
 }
 
 func TestOperationContentionAuthenticatesEveryOwner(t *testing.T) {
-	for _, mode := range []string{"unknown", "expired", "epoch", "token", "claim", "resources", "mixed-live-file", "mixed-static", "scope-ended"} {
+	for _, mode := range []string{"unknown", "expired", "epoch", "token", "claim", "resources", "mixed-static", "scope-ended"} {
 		t.Run(mode, func(t *testing.T) {
 			r, _, c := operationFixture(t)
 			a := claimOperation(t, r, c)
@@ -74,11 +74,6 @@ func protectContendedOperation(t *testing.T, r Root, a ExecutionRequest, mode st
 		_, err = r.store.db.Exec(`UPDATE flow_execution_operations SET claim=json_set(claim,'$.Task','forged') WHERE run_id=?`, a.RunID)
 	case "resources":
 		_, err = r.store.db.Exec(`UPDATE flow_execution_resources SET resources='{}' WHERE run_id=?`, a.RunID)
-	case "mixed-live-file":
-		err = r.ReleaseExecutionOperationResources(t.Context(), releaseOperationCommand(a, "process-a", "repo"))
-		if err == nil {
-			reserveOperation(t, r, a, "file-live", "repo")
-		}
 	case "mixed-static":
 		_, err = r.store.db.Exec(`UPDATE flow_execution_resources SET resources=json_set(resources,'$.EffectKeys',json('["repo"]')) WHERE run_id=?`, a.RunID)
 	case "scope-ended":
@@ -126,7 +121,7 @@ func TestOperationLiveStaticHoldWaitsWithoutLosingProtection(t *testing.T) {
 	}
 }
 
-func TestOperationUnknownRemoteFenceKeepsIndependentFileAvailable(t *testing.T) {
+func TestOperationReleasedUnknownAllowsDistinctProcess(t *testing.T) {
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
 	c.CommandID = "other"
@@ -138,8 +133,8 @@ func TestOperationUnknownRemoteFenceKeepsIndependentFileAvailable(t *testing.T) 
 	if err := r.ValidateExecutionOperationAvailable(t.Context(), other, "repo"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "process-next", "repo"); !errors.Is(err, ErrOperationProtected) {
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "process-next", "repo"); err != nil {
 		t.Fatal(err)
 	}
-	reserveOperation(t, r, other, "file-next", "repo")
+	reserveOperation(t, r, other, "process-next", "repo")
 }

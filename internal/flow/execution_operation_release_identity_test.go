@@ -46,6 +46,9 @@ func TestExecutionOperationReleaseReplayAfterRestart(t *testing.T) {
 	if err := r.ReleaseExecutionOperationResources(t.Context(), command); err != nil {
 		t.Fatal(err)
 	}
+	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "file-original", "repo"); ok || !errors.Is(err, ErrOperationReplayed) {
+		t.Fatal("released exact original identity was redispatched", ok, err)
+	}
 	r = reopenOperationRuntime(t, r)
 	approveClaimFixture(t, r, q.Project)
 	c.CommandID = "reopen-cleanup"
@@ -68,8 +71,8 @@ func TestExecutionOperationReleaseReplayAfterRestart(t *testing.T) {
 	if err := r.ValidateExecutionOperation(t.Context(), current, "process-next", "repo"); err != nil {
 		t.Fatal("old receipt removed current reservation", err)
 	}
-	if ok, err := r.ReserveExecutionOperation(t.Context(), current, "file-original", "repo"); ok || !errors.Is(err, ErrOperationReplayed) {
-		t.Fatal("released original identity was redispatched", ok, err)
+	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "file-original", "repo"); ok || !errors.Is(err, ErrStaleRun) {
+		t.Fatal("released original stale claim regained authority", ok, err)
 	}
 }
 

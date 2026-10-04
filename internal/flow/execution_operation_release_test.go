@@ -51,28 +51,34 @@ func reserveOperation(t *testing.T, r Root, q ExecutionRequest, id, key string) 
 	}
 }
 
-func TestExecutionOperationLocalReleaseRetainsRemoteFence(t *testing.T) {
+func TestExecutionOperationLocalReleaseAllowsNewProcess(t *testing.T) {
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
 	reserveOperation(t, r, q, "process-original", "repo")
 	r = reopenOperationRuntime(t, r)
 	approveClaimFixture(t, r, q.Project)
 	c.CommandID = "observe-cleanup"
-	current := claimOperation(t, r, c)
 	command := releaseOperationCommand(q, "process-original", "repo")
 	if err := r.ReleaseExecutionOperationResources(t.Context(), command); err != nil {
 		t.Fatal(err)
 	}
+	current := claimOperation(t, r, c)
 	if err := r.ValidateExecutionOperationAvailable(t.Context(), current, "repo"); err != nil {
 		t.Fatal("local cleanup retained file fence", err)
 	}
 	for _, id := range []string{"process-new-identity", "gate"} {
-		if ok, err := r.ReserveExecutionOperation(t.Context(), current, id, "repo"); ok || !errors.Is(err, ErrOperationProtected) {
-			t.Fatal("unknown remote effect replayed", id, ok, err)
+		if err := r.ValidateExecutionProcessAvailable(t.Context(), current, id, "repo"); err != nil {
+			t.Fatal("released writer retained process fence", id, err)
+		}
+		reserveOperation(t, r, current, id, "repo")
+		if err := r.SettleExecutionOperation(t.Context(), current, id, true); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); !errors.Is(err, ErrOperationProtected) {
-		t.Fatal("process preflight escaped remote fence", err)
+	// The current claim can belong to a different Run. Replay identity includes
+	// the original Run, whose old claim must not regain execution authority.
+	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "process-original", "repo"); ok || !errors.Is(err, ErrStaleRun) {
+		t.Fatal("original stale claim replayed", ok, err)
 	}
 	reserveOperation(t, r, current, "file-next", "repo")
 	assertReleasedOperationHistory(t, r, q, command)
@@ -85,6 +91,19 @@ func TestExecutionOperationLocalReleaseRetainsRemoteFence(t *testing.T) {
 		t.Fatal("cleanup prevented later settlement", err)
 	}
 	reserveOperation(t, r, current, "process-after-confirmation", "repo")
+}
+
+func TestReleasedProcessExactIdentityCannotReplayWithLiveClaim(t *testing.T) {
+	r, _, c := operationFixture(t)
+	q := claimOperation(t, r, c)
+	reserveOperation(t, r, q, "process-original", "repo")
+	if err := r.ReleaseExecutionOperationResources(t.Context(), releaseOperationCommand(q, "process-original", "repo")); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "process-original", "repo"); ok || !errors.Is(err, ErrOperationReplayed) {
+		t.Fatal("released exact original identity replayed with live claim", ok, err)
+	}
+	reserveOperation(t, r, q, "process-distinct", "repo")
 }
 
 func releaseOperationCommand(q ExecutionRequest, id, key string) ReleaseExecutionOperationResourcesCommand {

@@ -35,8 +35,8 @@ func InspectStorage(ctx context.Context, tx *sql.Tx) (StorageState, error) {
 	return StorageCurrent, nil
 }
 
-// InitializeFeatureStorage adds only independent tables to an existing owner
-// namespace. It does not reconstruct pointers or convert historical records.
+// InitializeFeatureStorage adds independent tables and refreshes current hold
+// definitions before inspection. It never converts historical records.
 func InitializeFeatureStorage(ctx context.Context, tx *sql.Tx) error {
 	var anchor int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='flow_goals'`).Scan(&anchor); err != nil {
@@ -45,7 +45,7 @@ func InitializeFeatureStorage(ctx context.Context, tx *sql.Tx) error {
 	if anchor == 0 {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, currentExecutionSchema+workflowSchema+preservedSourceSchema)
+	_, err := tx.ExecContext(ctx, executionResourceSchemaSQL+currentExecutionSchema+workflowSchema+preservedSourceSchema)
 	return err
 }
 

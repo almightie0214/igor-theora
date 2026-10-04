@@ -62,8 +62,11 @@ usage-only 보완과 같은 종료 사실의 반복 확인은 새 Flow action을
 결합된 로컬 자원 해제 근거다. process 종료와 descendant 정리, 또는 동기 파일 writer의
 반환이 확인되면 원 효과를 unknown으로 남긴 채 해당 로컬 점유만 해제한다. 실행 중인
 intent, lease 만료와 취소 요청만으로는 해제하지 않는다. 기존 operation identity의 재전송은
-계속 금지하며, 신뢰된 로컬 process profile은 network 효과가 가능하므로 그 미확정 operation은
-같은 key의 새 process/Gate를 보호한다. 파일 재관찰·허용된 편집과 독립 자원은 진행할 수 있다.
+계속 금지한다. 인증된 local release 뒤에는 별도 새 process/Gate도 현재 claim·scope·권한과
+다른 실제 점유를 검사해 진행할 수 있다. 원 unknown 결과를 성공이나 미실행으로 바꾸지 않는다.
+이는 승인된 workspace 작업·계산의 자동 복구 범위다. trusted-local은 network·credential·Git
+metadata를 격리하지 않으므로, 별도 owner에 기록되지 않은 arbitrary remote mutation의 중복이나
+외부 효과 안전성은 보장하지 않는다. process 이름만으로 repository 전체를 계속 막지 않는다.
 Git 게시의 미확정 intent는 기존 target reservation과 원 결과 확인 경로를 유지한다.
 
 정확한 늦은 file/process Tool receipt의 정산은 실행 claim을 발급하는 동작이 아니다. Flow의 기존
@@ -75,6 +78,8 @@ scope 철회 또는 다른 실행의 capacity 점유 중에도 그 operation만 
 
 현재 schema를 직접 수정하며 schema bump, migration, 자동 보정 또는 구형 실행
 분기는 없다. 독립 consumption/release 관계는 기존 DB에도 owner가 멱등 초기화한다.
+점유 insert/update trigger는 같은 Flow 초기화 transaction에서 현재 판정으로 교체하며,
+실패하면 이전 정의를 포함해 rollback한다. operation·receipt·usage 원본 행은 수정하지 않는다.
 계정·역할·credential 원본을 보존하며 실행·진단 이력을 현재 형식으로 변환하지 않는다.
 
 호출의 immutable reservation binding과 현재 실행 claim은 별도 인자로 전달한다.

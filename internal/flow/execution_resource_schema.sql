@@ -38,30 +38,30 @@ CREATE TRIGGER IF NOT EXISTS flow_execution_operation_release_delete
  BEFORE DELETE ON flow_execution_operation_releases
  BEGIN SELECT RAISE(ABORT,'execution cleanup immutable'); END;
 
--- Local conflict follows cleanup evidence; process dispatch also protects any
--- unresolved external effects. Replace the state-only index without row changes.
+-- Local occupancy ends with authenticated cleanup; original unknown outcomes
+-- remain history. Explicit integration/ref reservations have their own owners.
 DROP INDEX IF EXISTS flow_execution_operation_hold;
 CREATE INDEX IF NOT EXISTS flow_execution_operation_pending_key
  ON flow_execution_operations(effect_key) WHERE state!='settled';
-CREATE TRIGGER IF NOT EXISTS flow_execution_operation_insert_hold
+-- Refresh both predicates in the owner's initialization transaction. Existing
+-- operation/release rows are never rewritten by this policy change.
+DROP TRIGGER IF EXISTS flow_execution_operation_insert_hold;
+CREATE TRIGGER flow_execution_operation_insert_hold
  BEFORE INSERT ON flow_execution_operations WHEN NEW.state!='settled' AND EXISTS (
  SELECT 1 FROM flow_execution_operations o WHERE o.effect_key=NEW.effect_key AND o.state!='settled'
- AND (NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
- WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id)
- OR ((NEW.operation_id LIKE 'process-%' OR NEW.operation_id='gate')
- AND (o.operation_id LIKE 'process-%' OR o.operation_id='gate'))))
+ AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
+ WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id))
  BEGIN SELECT RAISE(ABORT,'execution operation resource protected'); END;
-CREATE TRIGGER IF NOT EXISTS flow_execution_operation_update_hold
+DROP TRIGGER IF EXISTS flow_execution_operation_update_hold;
+CREATE TRIGGER flow_execution_operation_update_hold
  BEFORE UPDATE ON flow_execution_operations WHEN NEW.state!='settled'
  AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
  WHERE released.project=NEW.project AND released.run_id=NEW.run_id AND released.operation_id=NEW.operation_id)
  AND EXISTS (SELECT 1 FROM flow_execution_operations o
  WHERE o.effect_key=NEW.effect_key AND o.state!='settled'
  AND (o.project!=OLD.project OR o.run_id!=OLD.run_id OR o.operation_id!=OLD.operation_id)
- AND (NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
- WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id)
- OR ((NEW.operation_id LIKE 'process-%' OR NEW.operation_id='gate')
- AND (o.operation_id LIKE 'process-%' OR o.operation_id='gate'))))
+ AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
+ WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id))
  BEGIN SELECT RAISE(ABORT,'execution operation resource protected'); END;
 DROP TRIGGER IF EXISTS flow_execution_operation_slot_fence;
 CREATE TRIGGER flow_execution_operation_slot_fence

@@ -38,8 +38,7 @@ func (s *store) executionOperationAvailable(ctx context.Context, tx *sql.Tx, q E
 
 func (s *store) operationBlockers(ctx context.Context, tx *sql.Tx, q ExecutionRequest, id, key string) (bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT o.project,o.run_id,o.operation_id,o.claim,o.state
- FROM flow_execution_operations o WHERE o.effect_key=? AND (`+executionOperationLocalHold+`
- OR (? AND o.state!='settled' AND (o.operation_id LIKE 'process-%' OR o.operation_id='gate')))`, key, processExecutionOperationID(id))
+ FROM flow_execution_operations o WHERE o.effect_key=? AND `+executionOperationLocalHold, key)
 	if err != nil {
 		return false, err
 	}

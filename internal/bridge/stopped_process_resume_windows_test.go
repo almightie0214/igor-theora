@@ -42,7 +42,8 @@ func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
 					<-release
 				}
 				if n == 1 {
-					fmt.Fprint(w, developmentStream("", "workspace_write", `{"path":"continuation.txt","content":"implemented\n"}`))
+					arguments, _ := json.Marshal(map[string]any{"executable": filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), "args": []string{"/d", "/c", "echo implemented>continuation.txt"}})
+					fmt.Fprint(w, developmentStream("", "process_run", string(arguments)))
 					return
 				}
 				r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -131,7 +132,7 @@ func assertStoppedProcessContinuation(t *testing.T, f *sessionFixture, original 
 	if !bytes.Contains(first, []byte("tool_interrupted")) || !bytes.Contains(first, []byte(effect.Call)) || !bytes.Contains(first, []byte("process-started.txt")) {
 		t.Fatalf("successor lacks exact consumed interruption: call=%s wire=%s", effect.Call, first)
 	}
-	_ = stoppedSuccessorRequest(t, f, requests) // The preceding workspace_write has completed.
+	_ = stoppedSuccessorRequest(t, f, requests) // The preceding process_run has completed.
 	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", f.bundle.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -143,8 +144,8 @@ func assertStoppedProcessContinuation(t *testing.T, f *sessionFixture, original 
 	}
 	assertStoppedSuccessorWrite(t, next)
 	assertStoppedOriginalPreserved(t, f, original, before, effect)
-	assertStoppedSuccessorProtected(t, f, next, before.Operation.Key)
-	t.Log("successor consumed original interruption once, retained Session/workspace, wrote a file; original unknown outcome and process/gate fences remain")
+	assertStoppedSuccessorAvailable(t, f, next, before.Operation.Key)
+	t.Log("successor consumed original interruption once, retained Session/workspace, ran a new process; original unknown outcome remains")
 }
 
 func assertStoppedSuccessorWrite(t *testing.T, next studio.RunManifest) {
@@ -159,10 +160,10 @@ func assertStoppedSuccessorWrite(t *testing.T, next studio.RunManifest) {
 	written := false
 	for _, path := range files {
 		data, _ := os.ReadFile(path)
-		written = written || bytes.Equal(data, []byte("implemented\n"))
+		written = written || strings.TrimSpace(string(data)) == "implemented"
 	}
 	if !written {
-		t.Fatal("successor workspace_write did not persist")
+		t.Fatal("successor process_run did not persist")
 	}
 }
 
@@ -219,14 +220,14 @@ func stoppedProcessEffect(t *testing.T, f *sessionFixture, m studio.RunManifest)
 	return processes[0]
 }
 
-func assertStoppedSuccessorProtected(t *testing.T, f *sessionFixture, next studio.RunManifest, key string) {
+func assertStoppedSuccessorAvailable(t *testing.T, f *sessionFixture, next studio.RunManifest, key string) {
 	t.Helper()
 	var operation string
-	if err := f.server.runtime.database.QueryRow(`SELECT operation_id FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id LIKE 'file-%' ORDER BY operation_id LIMIT 1`, "project", next.Admission.Origin.WorkExecution.RunID).Scan(&operation); err != nil {
-		t.Fatal("no actual successor file operation", err)
+	if err := f.server.runtime.database.QueryRow(`SELECT operation_id FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id LIKE 'process-%' AND state='settled' ORDER BY operation_id LIMIT 1`, "project", next.Admission.Origin.WorkExecution.RunID).Scan(&operation); err != nil {
+		t.Fatal("no actual settled successor process operation", err)
 	}
-	if !strings.HasPrefix(operation, "file-"+string(next.ID)+"-") {
-		t.Fatal("file operation owner mismatch", operation)
+	if !strings.HasPrefix(operation, "process-"+string(next.ID)+"-") {
+		t.Fatal("process operation owner mismatch", operation)
 	}
 	current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", next.Admission.Origin.WorkExecution.RunID, operation)
 	if err != nil {
@@ -234,8 +235,11 @@ func assertStoppedSuccessorProtected(t *testing.T, f *sessionFixture, next studi
 	}
 	for _, id := range []string{"process-successor-probe", "gate"} {
 		ok, err := f.server.runtime.root.flow.ReserveExecutionOperation(t.Context(), current.Request, id, key)
-		if ok || !errors.Is(err, flow.ErrOperationProtected) {
-			t.Fatal("unknown effect fence lost", id, ok, err)
+		if !ok || err != nil {
+			t.Fatal("released writer retained process fence", id, ok, err)
+		}
+		if err := f.server.runtime.root.flow.SettleExecutionOperation(t.Context(), current.Request, id, true); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

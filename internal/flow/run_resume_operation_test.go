@@ -5,26 +5,27 @@ import (
 	"testing"
 )
 
-func TestOperationTakeoverAfterLeaseExpiryRetainsProcessFence(t *testing.T) {
+func TestOperationLeaseExpiryRequiresCleanupBeforeNewProcess(t *testing.T) {
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
 	reserveOperation(t, r, q, "process-original", "repo")
 	r.store.runtime.deadlines[q.RunID] = r.store.runtime.policy.Now()
 	c.CommandID = "lease-takeover"
-	current := claimOperation(t, r, c)
-	if current.RunID != q.RunID || current.Epoch != q.Epoch || current.ClaimToken == q.ClaimToken || !current.ResumeExisting {
-		t.Fatal("lease takeover changed original Run", current)
-	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); !errors.Is(err, ErrOperationProtected) {
-		t.Fatal("old same-epoch writer escaped protection", err)
+	if got, err := r.Claim(t.Context(), c); err != nil || got.Request != nil || got.Reason != "resource_wait" {
+		t.Fatal("expired writer admitted work without cleanup", got, err)
 	}
 	if err := r.ReleaseExecutionOperationResources(t.Context(), releaseOperationCommand(q, "process-original", "repo")); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); !errors.Is(err, ErrOperationProtected) {
-		t.Fatal("cleanup removed remote mutation protection", err)
+	c.CommandID = "after-cleanup"
+	current := claimOperation(t, r, c)
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); err != nil {
+		t.Fatal("cleanup retained generic process fence", err)
 	}
-	reserveOperation(t, r, current, "file-after-cleanup", "repo")
+	reserveOperation(t, r, current, "process-next", "repo")
+	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "process-original", "repo"); ok || !errors.Is(err, ErrStaleRun) {
+		t.Fatal("original expired claim regained authority", ok, err)
+	}
 }
 
 func TestOperationTakeoverDoesNotRepeatIntegrationIntent(t *testing.T) {

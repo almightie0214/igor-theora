@@ -18,8 +18,11 @@ func TestExecutionOperationReleaseSchemaConflictFences(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"process-next", "gate"} {
-		if err := insertOperationForSchema(t, r, q, id, "active"); err == nil {
-			t.Fatal("schema admitted unknown external-effect replay", id)
+		if err := insertOperationForSchema(t, r, q, id, "active"); err != nil {
+			t.Fatal("schema retained released writer", id, err)
+		}
+		if err := r.SettleExecutionOperation(t.Context(), q, id, true); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if err := insertOperationForSchema(t, r, q, "file-after", "active"); err != nil {
