@@ -298,3 +298,21 @@ func encodeProjectSourceRead(read ProjectSourceRead) ([]byte, error) {
 	}
 	return raw, nil
 }
+
+// A public reopen still needs current authority even when its exact successful
+// receipt exists. Failure receipts disclose no source and replay without reading
+// again. Fresh calls use the ordinary intent and receipt writer in tools.go.
+func (s *Store) authorizeProjectSourceReceipt(ctx context.Context, c ToolCall, result ToolResult) (ToolResult, error) {
+	m, err := s.authorizeTool(ctx, c)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if result.Status == ToolSucceeded {
+		if _, err = s.readProjectSource(ctx, m.Admission.Lane.Room.Project, c.Source, c.Offset, c.Limit); err != nil {
+			denied := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID}
+			fileToolResult(c, &denied, nil, err)
+			return denied, nil
+		}
+	}
+	return result, nil
+}

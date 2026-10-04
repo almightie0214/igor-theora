@@ -38,4 +38,6 @@ Trusted-local은 host 사용자 권한으로 실행하며 간접 파일 접근, 
 
 `studio_tool_calls` 및 기존 `studio_process_calls`의 intent/receipt가 정본이다. 파일/process 간 call identity 이동을 거부한다. `ToolEffects`가 두 journal을 bounded 조회하고 `ReconcileToolEffects`가 trusted Flow quarantine port로 unknown을 전달한다. 캐시는 journal을 대신하지 않는다. Native history 검증과 progress/recovery도 두 journal을 사용한다.
 
+새 Project source의 `source.read` 범위·UTF-8·현재 source 검증 실패도 같은 intent와 failed receipt로 저장한 뒤 loop가 소비한다. 저장 실패는 처리 완료가 아니며 기존 intent와 cursor를 보존한다. 공개 API에서 과거 성공 receipt를 다시 열 때는 현재 source authority를 재확인하고, 거절 결과로 원 성공 receipt를 덮어쓰지 않는다. 이미 소비한 native history의 원 receipt 재생은 새 원문 열람과 구분한다.
+
 검증은 `go test ./...`, `go test -tags theora_fixture ./internal/bridge -run TestDevelopment -count=1`, `go vet ./...`와 fresh `structurecheck -root .`다. `TestDevelopmentGeneralToolsFindingsFixPublication`은 local HTTP 모델의 multi-hunk patch, process CRUD, 명시 read, 후속 patch를 Implement와 Fix에서 실행하고 immutable candidate·3-way 준비·검토·exact local publication을 확인한다. 단계별 5 Tool 호출/6 model turn을 사용하며 실제 request byte와 fixture token 계량을 test log에 기록한다. 실사용 절감률은 주장하지 않는다. Windows symlink 생성 권한 부족은 해당 test만 SKIP한다.

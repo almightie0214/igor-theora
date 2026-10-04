@@ -72,19 +72,11 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ToolEff
 	if _, err := s.Manifest(ctx, c.Lane, c.Run); err != nil {
 		return ToolResult{}, err
 	}
-	if c.Tool == "source.read" && validProjectSourceHandle(c.Source) {
-		m, err := s.authorizeTool(ctx, c)
-		if err != nil {
-			return ToolResult{}, err
-		}
-		if _, err = s.readProjectSource(ctx, m.Admission.Lane.Room.Project, c.Source, c.Offset, c.Limit); err != nil {
-			result := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID}
-			fileToolResult(c, &result, nil, err)
-			return result, nil
-		}
-	}
 	if c.Tool != "process.run" {
 		if result, err := s.exactFileToolReceipt(ctx, c); !errors.Is(err, sql.ErrNoRows) {
+			if err == nil && c.Tool == "source.read" && validProjectSourceHandle(c.Source) {
+				return s.authorizeProjectSourceReceipt(ctx, c, result)
+			}
 			return result, err
 		}
 	}
