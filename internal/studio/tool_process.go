@@ -12,6 +12,7 @@ import (
 // process fields are optional when Crew grants only file Tools.
 type ToolEffectAuthority struct {
 	Current             func(context.Context, ProcessApproval) error
+	ProcessReady        func(context.Context, string) error
 	WorkspaceWriteReady func(context.Context) error
 	WithWorkspaceWrite  func(context.Context, string, func() (bool, error)) error
 	Worktree            *WorktreeReceipt
@@ -24,7 +25,7 @@ func (s *Store) preflightProcessTool(ctx context.Context, c ToolCall, a *ToolEff
 	if a == nil {
 		return ErrProcessAuthority
 	}
-	_, err := s.authorizeProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args, dispatch: c.dispatch}, a.Current, a.Worktree)
+	_, err := s.authorizeProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args, dispatch: c.dispatch}, processToolCurrent(c, *a), a.Worktree)
 	return err
 }
 
@@ -36,7 +37,7 @@ func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ToolEffec
 	var p processReceipt
 	execute := func() (bool, error) {
 		var err error
-		p, err = s.spawnProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args, dispatch: c.dispatch}, a.Current, a.Worktree)
+		p, err = s.spawnProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args, dispatch: c.dispatch}, processToolCurrent(c, a), a.Worktree)
 		return p.Status == ToolSucceeded || p.Status == ToolFailed, err
 	}
 	var err error
@@ -51,6 +52,21 @@ func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ToolEffec
 	return processToolResult(p), nil
 }
 
+// Bind readiness to this exact native call for preflight and every activation
+// recheck. Approval alone cannot identify the operation being reauthorized.
+func processToolCurrent(c ToolCall, a ToolEffectAuthority) func(context.Context, ProcessApproval) error {
+	if a.Current == nil {
+		return nil
+	}
+	return func(ctx context.Context, approval ProcessApproval) error {
+		if a.ProcessReady != nil {
+			if err := a.ProcessReady(ctx, string(c.Run)+"-"+c.ID); err != nil {
+				return err
+			}
+		}
+		return a.Current(ctx, approval)
+	}
+}
 func (s *Store) nativeToolReceipt(ctx context.Context, run AgentRunID, tool ToolCall) (ToolResult, error) {
 	var evidence durableToolEvidence
 	err := s.transaction(ctx, func(tx *sql.Tx) error {

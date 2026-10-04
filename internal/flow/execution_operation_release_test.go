@@ -71,7 +71,7 @@ func TestExecutionOperationLocalReleaseRetainsRemoteFence(t *testing.T) {
 			t.Fatal("unknown remote effect replayed", id, ok, err)
 		}
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "repo"); !errors.Is(err, ErrOperationProtected) {
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); !errors.Is(err, ErrOperationProtected) {
 		t.Fatal("process preflight escaped remote fence", err)
 	}
 	reserveOperation(t, r, current, "file-next", "repo")

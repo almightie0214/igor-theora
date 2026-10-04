@@ -80,8 +80,7 @@ func (r Root) ReserveStoppedSnapshot(ctx context.Context, c StoppedSnapshotComma
 		if found {
 			return nil
 		}
-		available, err := executionOperationAvailable(ctx, tx, c.Request, c.Repository)
-		if err != nil || !available {
+		if err := r.store.executionOperationAvailable(ctx, tx, c.Request, "", c.Repository); err != nil {
 			return errors.Join(ErrOperationProtected, err)
 		}
 		out = StoppedSnapshotPermit{Command: c, Operation: ExecutionOperation{ID: "snapshot-" + c.CommandID, Key: c.Repository, State: "active"}}

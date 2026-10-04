@@ -34,6 +34,8 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 공유 Git 효과는 `ExecutionResources.OperationKeys`에 허용 범위를 고정하고, 실제 workspace 준비·submission seal·비모델 commit/capture·candidate 준비·검사·게시 구간마다 Flow가 별도로 예약·정산한다. 이 목록은 즉시 쓰기 권한이나 Crew 권한 확대가 아니다. 임의 명령을 허용하는 trusted-local `process.run`도 실제 process 전체 수명 동안 repository 예약을 유지한다. 모델 호출이나 승인 대기는 repository를 점유하지 않는다. 실행 전 실패는 no-effect 근거로 정산하며, 실제 미정산 효과는 재시작 뒤에도 보존한다. 원 native receipt가 완료를 증명하면 같은 Run의 승계 claim이 그 digest로 Flow 정산을 이어간다. Gate 중단 확인은 기존 Studio sealed cleanup 근거에 해당 Gate operation만 함께 정산하며 다른 효과는 해제하지 않는다. Target별 finalization/Prepare/Gate/Review/Publish 순차 예약과 exact candidate 조건은 그대로 유지한다.
 
+같은 repository key의 모든 blocker가 현재 claim·scope·자원 범위로 인증되는 live owner일 때만 기존 예약 경로에서 취소 가능한 대기를 한다. DB transaction과 admission lock은 기다리는 동안 유지하지 않는다. 하나라도 unknown·stale·보호 상태이면 대기로 바꾸거나 해제하지 않는다. Process 재검증은 같은 claim 전체가 아니라 현재 native call의 정확한 operation만 자기 예약으로 인정하며, 예약 후 실제 effect 전에 현재 실행 권한을 다시 확인한다.
+
 ## Admission, 승인, 종료
 
 신규 Task에 선언된 bootstrap conflict repair policy가 있으면 최초 위임의 `Repair`에 전체 policy를

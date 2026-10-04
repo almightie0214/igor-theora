@@ -375,18 +375,18 @@ func (a *agentRuntime) bindToolEffectAuthority(q flow.ExecutionRequest, b AgentB
 	}
 	repository := b.Development.GitRepository
 	authority.WorkspaceWriteReady = func(ctx context.Context) error {
-		return toolResourceError(a.root.flow.ValidateExecutionOperationAvailable(ctx, q, repository))
+		return waitDevelopmentEffect(ctx, func() error {
+			return toolResourceError(a.root.flow.ValidateExecutionOperationAvailable(ctx, q, repository))
+		})
 	}
 	authority.WithWorkspaceWrite = func(ctx context.Context, id string, execute func() (bool, error)) error {
 		return a.withNativeToolEffect(ctx, q, repository, "file-"+id, execute)
 	}
 	if authority.Current != nil {
-		current := authority.Current
-		authority.Current = func(ctx context.Context, approval studio.ProcessApproval) error {
-			if err := a.root.flow.ValidateExecutionProcessAvailable(ctx, q, repository); err != nil {
-				return toolResourceError(err)
-			}
-			return current(ctx, approval)
+		authority.ProcessReady = func(ctx context.Context, id string) error {
+			return waitDevelopmentEffect(ctx, func() error {
+				return toolResourceError(a.root.flow.ValidateExecutionProcessAvailable(ctx, q, "process-"+id, repository))
+			})
 		}
 		authority.WithEffect = func(ctx context.Context, id string, execute func() (bool, error)) error {
 			return a.withNativeToolEffect(ctx, q, repository, "process-"+id, execute)

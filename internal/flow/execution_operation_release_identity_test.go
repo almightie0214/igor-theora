@@ -51,7 +51,7 @@ func TestExecutionOperationReleaseReplayAfterRestart(t *testing.T) {
 	c.CommandID = "reopen-cleanup"
 	current := claimOperation(t, r, c)
 	reserveOperation(t, r, current, "process-next", "repo")
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "repo"); err != nil {
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); err != nil {
 		t.Fatal("current process blocked its own authorization", err)
 	}
 	if err := r.ReleaseExecutionOperationResources(t.Context(), command); err != nil {
@@ -84,11 +84,11 @@ func TestExecutionOperationReleaseDoesNotBlockIndependentScope(t *testing.T) {
 	if err := r.ReleaseExecutionOperationResources(t.Context(), releaseOperationCommand(q, "process-original", "repo")); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "independent"); err != nil {
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "process-other", "independent"); err != nil {
 		t.Fatal("unknown remote effect blocked independent scope", err)
 	}
 	r.store.runtime.deadlines[other.RunID] = r.store.runtime.policy.Now()
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "independent"); !errors.Is(err, ErrStaleRun) {
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "process-other", "independent"); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("expired process claim remained authorized", err)
 	}
 	if err := r.ValidateExecutionOperationAvailable(t.Context(), other, "independent"); !errors.Is(err, ErrStaleRun) {
@@ -112,7 +112,7 @@ func TestExecutionOperationReleaseRollsBackOnReceiptFailure(t *testing.T) {
 	if source.Operation.State != "active" {
 		t.Fatal("failed release changed original state", source.Operation)
 	}
-	if err := r.ValidateExecutionOperationAvailable(t.Context(), q, "repo"); !errors.Is(err, ErrOperationProtected) {
+	if err := r.ValidateExecutionOperationAvailable(t.Context(), q, "repo"); !errors.Is(err, ErrOperationContended) {
 		t.Fatal("failed release freed resource", err)
 	}
 	if _, err := r.store.db.Exec(`DROP TRIGGER fail_release_receipt`); err != nil {

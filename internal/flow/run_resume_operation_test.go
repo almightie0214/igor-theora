@@ -15,13 +15,13 @@ func TestOperationTakeoverAfterLeaseExpiryRetainsProcessFence(t *testing.T) {
 	if current.RunID != q.RunID || current.Epoch != q.Epoch || current.ClaimToken == q.ClaimToken || !current.ResumeExisting {
 		t.Fatal("lease takeover changed original Run", current)
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "repo"); !errors.Is(err, ErrOperationProtected) {
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); !errors.Is(err, ErrOperationProtected) {
 		t.Fatal("old same-epoch writer escaped protection", err)
 	}
 	if err := r.ReleaseExecutionOperationResources(t.Context(), releaseOperationCommand(q, "process-original", "repo")); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "repo"); !errors.Is(err, ErrOperationProtected) {
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), current, "process-next", "repo"); !errors.Is(err, ErrOperationProtected) {
 		t.Fatal("cleanup removed remote mutation protection", err)
 	}
 	reserveOperation(t, r, current, "file-after-cleanup", "repo")

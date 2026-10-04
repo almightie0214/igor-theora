@@ -56,7 +56,7 @@ func assertToolWriterRelease(t *testing.T, rt *bridgeRuntime, run flow.Execution
 	if err := rt.root.flow.ValidateExecutionOperationAvailable(t.Context(), run, "resource"); err != nil {
 		t.Fatal("cleanup kept local writer locked", err)
 	}
-	if err := rt.root.flow.ValidateExecutionProcessAvailable(t.Context(), run, "resource"); !errors.Is(err, flow.ErrOperationProtected) {
+	if err := rt.root.flow.ValidateExecutionProcessAvailable(t.Context(), run, "process-next", "resource"); !errors.Is(err, flow.ErrOperationProtected) {
 		t.Fatal("local cleanup authorized another remote-capable process", err)
 	}
 	source, err := rt.root.flow.ReadExecutionOperationSource(t.Context(), run.Project, run.RunID, pending.Operation.ID)

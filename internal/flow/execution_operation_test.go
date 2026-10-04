@@ -80,7 +80,7 @@ func TestExecutionOperationProtectsAlreadyClaimedWriter(t *testing.T) {
 	if ok, err := r.ReserveExecutionOperation(ctx, a, "process-a", "repo"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if err := r.ValidateExecutionOperationAvailable(ctx, b, "repo"); !errors.Is(err, ErrOperationProtected) {
+	if err := r.ValidateExecutionOperationAvailable(ctx, b, "repo"); !errors.Is(err, ErrOperationContended) {
 		t.Fatal("already claimed sibling escaped operation protection", err)
 	}
 	if err := r.SettleExecutionOperation(ctx, a, "process-a", true); err != nil {
@@ -92,7 +92,7 @@ func TestExecutionOperationProtectsAlreadyClaimedWriter(t *testing.T) {
 	if ok, err := r.ReserveExecutionOperation(ctx, b, "process-b", "repo"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if err := r.ValidateExecutionOperationAvailable(ctx, a, "repo"); !errors.Is(err, ErrOperationProtected) {
+	if err := r.ValidateExecutionOperationAvailable(ctx, a, "repo"); !errors.Is(err, ErrOperationContended) {
 		t.Fatal("process reservation did not block existing writer", err)
 	}
 	if err := r.SettleExecutionOperation(ctx, b, "process-b", true); err != nil {
