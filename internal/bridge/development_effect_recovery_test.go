@@ -44,7 +44,7 @@ func assertToolWriterRelease(t *testing.T, rt *bridgeRuntime, run flow.Execution
 	t.Helper()
 	// This owner-composition fixture supplies exact native cleanup evidence;
 	// Studio's TestProcessNativeTimeout obtains those fields from a real child.
-	if _, err := rt.database.Exec(`UPDATE studio_process_calls SET receipt=json_set(receipt,'$.Activated',json('true'),'$.Exited',json('true'),'$.DescendantsCleared',json('true'),'$.StopReason','canceled') WHERE run_id=? AND call_id='call'`, m.ID); err != nil {
+	if _, err := rt.database.Exec(`UPDATE studio_process_calls SET receipt=json_set(receipt,'$.Activated',json('true'),'$.Exited',json('true'),'$.DescendantsCleared',json('true'),'$.DrainComplete',json('true'),'$.StopReason','canceled') WHERE run_id=? AND call_id='call'`, m.ID); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

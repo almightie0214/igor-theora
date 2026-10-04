@@ -171,5 +171,8 @@ func (a *agentRuntime) releaseToolWriter(ctx context.Context, project flow.Proje
 	if err != nil {
 		return err
 	}
+	if released, err := a.root.flow.ExecutionOperationResourcesReleased(ctx, owner, effect.ReceiptDigest); err != nil || released {
+		return err
+	}
 	return a.root.flow.ReleaseExecutionOperationResources(ctx, flow.ReleaseExecutionOperationResourcesCommand{Request: owner.Request, CommandID: source.Operation.ID + "-local-release", OperationID: source.Operation.ID, Key: source.Operation.Key, Receipt: effect.ReceiptDigest})
 }

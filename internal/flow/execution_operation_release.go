@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
 )
 
 // ReleaseExecutionOperationResourcesCommand carries exact trusted Studio cleanup
@@ -13,6 +14,46 @@ type ReleaseExecutionOperationResourcesCommand struct {
 	Request                     ExecutionRequest
 	CommandID, OperationID, Key string
 	Receipt                     [32]byte
+}
+
+// ExecutionOperationResourcesReleased authenticates retained cleanup evidence.
+// It grants no execution authority and never ends a current recovery lifetime.
+func (r Root) ExecutionOperationResourcesReleased(ctx context.Context, source ExecutionOperationSource, receipt [32]byte) (found bool, err error) {
+	if r.store == nil {
+		return false, ErrRuntimeUnavailable
+	}
+	if !nativeExecutionOperationID(source.Operation.ID) || receipt == ([32]byte{}) {
+		return false, ErrInvalidResult
+	}
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		q := source.Request
+		current, e := readExecutionOperationSource(ctx, tx, q.Project, q.RunID, source.Operation.ID)
+		if e != nil {
+			return e
+		}
+		if !bytes.Equal(current.OriginClaim, source.OriginClaim) || !reflect.DeepEqual(current.Request, q) || current.Operation.Key != source.Operation.Key {
+			return ErrStaleRun
+		}
+		found, e = readExecutionOperationRelease(ctx, tx, q, source.Operation.ID, current.Operation.Key, current.OriginClaim, receipt)
+		return e
+	})
+	return found, err
+}
+
+func readExecutionOperationRelease(ctx context.Context, tx *sql.Tx, q ExecutionRequest, id, key string, claim []byte, expected [32]byte) (bool, error) {
+	var receipt, releasedClaim []byte
+	var releasedKey string
+	err := tx.QueryRowContext(ctx, `SELECT receipt_digest,claim,effect_key FROM flow_execution_operation_releases WHERE project=? AND run_id=? AND operation_id=?`, q.Project, q.RunID, id).Scan(&receipt, &releasedClaim, &releasedKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !equalDigest(receipt, expected) || !bytes.Equal(releasedClaim, claim) || releasedKey != key {
+		return false, ErrIdempotencyConflict
+	}
+	return true, nil
 }
 
 // ReleaseExecutionOperationResources accepts late evidence from the original
@@ -63,16 +104,8 @@ func releaseExecutionOperationResources(ctx context.Context, tx *sql.Tx, c Relea
 	if err := validateResourceCoverage(q.Resources, ExecutionResources{OperationKeys: []string{key}}); err != nil {
 		return err
 	}
-	var receipt, releasedClaim []byte
-	var releasedKey string
-	err := tx.QueryRowContext(ctx, `SELECT receipt_digest,claim,effect_key FROM flow_execution_operation_releases WHERE project=? AND run_id=? AND operation_id=?`, q.Project, q.RunID, c.OperationID).Scan(&receipt, &releasedClaim, &releasedKey)
-	if err == nil {
-		if !equalDigest(receipt, c.Receipt) || !bytes.Equal(releasedClaim, claim) || releasedKey != key {
-			return ErrIdempotencyConflict
-		}
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	found, err := readExecutionOperationRelease(ctx, tx, q, c.OperationID, key, claim, c.Receipt)
+	if err != nil || found {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO flow_execution_operation_releases VALUES(?,?,?,?,?,?)`, q.Project, q.RunID, c.OperationID, key, claim, c.Receipt[:]); err != nil {
