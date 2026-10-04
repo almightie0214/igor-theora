@@ -19,6 +19,7 @@ type ResumeParkedCommand struct {
 	BudgetReference string
 }
 type ResumeReceipt struct {
+	StoppedProcess  *StoppedProcessContinuationEvidence `json:",omitempty"`
 	Resumed         bool
 	RunID           string
 	BudgetReference string
@@ -53,7 +54,7 @@ func (r Root) ResumeParked(ctx context.Context, c ResumeParkedCommand) (ResumeRe
 		if err = resumeProjection(ctx, tx, q); err != nil {
 			return err
 		}
-		receipt = ResumeReceipt{true, c.ExpectedRun, c.BudgetReference}
+		receipt = ResumeReceipt{Resumed: true, RunID: c.ExpectedRun, BudgetReference: c.BudgetReference}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, c.ExpectedRun, c.ExpectedRun, digest, receipt)
 	})
 	if err != nil {

@@ -30,6 +30,14 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 			return err
 		}
 	}
+	return loadSettledContinuation(ctx, tx, q, run, result)
+}
+
+// Select continuation from the retained result after locating its current Run.
+func loadSettledContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest, run string, result settledRunResult) error {
+	if loaded, err := loadStoppedProcessContinuation(ctx, tx, q, run, result.SettleCommand); err != nil || loaded {
+		return err
+	}
 	if result.Class != "parked" && result.Class != "budget_exhausted" {
 		if loaded, err := loadUnsealedSubmissionContinuation(ctx, tx, q, run, result.SettleCommand); err != nil || loaded {
 			return err
@@ -49,7 +57,8 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 		// It neither requires nor manufactures an approval for strict ceilings.
 		return nil
 	}
-	err = tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Resumed')=1 ORDER BY sequence DESC LIMIT 1`, q.Project, run).Scan(&data)
+	var data []byte
+	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Resumed')=1 ORDER BY sequence DESC LIMIT 1`, q.Project, run).Scan(&data)
 	if err != nil {
 		return err
 	}

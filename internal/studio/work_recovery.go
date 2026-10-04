@@ -26,6 +26,7 @@ type WorkRecoverySource struct {
 }
 
 type WorkRecoveryEvidence struct {
+	Stopped            *StoppedWorkEvidence       `json:",omitempty"`
 	PreflightStop      *WorkRecoveryPreflightStop `json:",omitempty"`
 	Continuation       *RunManifest               `json:",omitempty"`
 	Budget             *BudgetSnapshot            `json:",omitempty"`
@@ -118,6 +119,13 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 	if err = validateWorkRecoveryBinding(b); err != nil {
 		return out, err
 	}
+	if stopped, found, stopErr := s.stoppedWorkRecovery(ctx, b); found || stopErr != nil {
+		return stopped, stopErr
+	}
+	return s.queryWorkRecoveryAccount(ctx, b)
+}
+
+func (s *Store) queryWorkRecoveryAccount(ctx context.Context, b WorkRecoveryBinding) (out WorkRecoveryEvidence, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		seal, limits, err := readWorkRecoveryAccount(ctx, tx, b)
 		out.Budget = limits

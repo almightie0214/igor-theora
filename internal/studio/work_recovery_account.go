@@ -10,7 +10,7 @@ import (
 
 // The source WorkUnit may have admitted older Runs even when SourceRun has no
 // manifest. Authenticate all its admissions before deciding whether an account exists.
-func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding) (seal WorkRecoveryAdmission, limits *BudgetSnapshot, err error) {
+func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, stopped ...*RunManifest) (seal WorkRecoveryAdmission, limits *BudgetSnapshot, err error) {
 	seal.BindingDigest = recoveryBindingDigest(b)
 	sources, err := recoverySourceAccounts(ctx, tx, b)
 	if err != nil {
@@ -29,7 +29,7 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 	if err = rejectSplitRecoveryAccounts(ctx, tx, b, seal.BudgetIdentity); err != nil {
 		return seal, limits, err
 	}
-	current, err := loadRecoveryBudgetAccount(ctx, tx, b, &seal)
+	current, err := loadRecoveryBudgetAccount(ctx, tx, b, &seal, stopped...)
 	if err != nil {
 		return seal, limits, err
 	}
@@ -43,7 +43,7 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 		if m.ID == seal.PreviousRun {
 			continue
 		}
-		if err = validateRecoverySourceEffects(ctx, tx, m, seal.PreviousRun != ""); err != nil {
+		if err = validateRecoverySourceEffects(ctx, tx, m, seal.PreviousRun != "", stopped...); err != nil {
 			return seal, limits, err
 		}
 	}
@@ -72,7 +72,7 @@ func rejectSplitRecoveryAccounts(ctx context.Context, tx *sql.Tx, b WorkRecovery
 	return nil
 }
 
-func loadRecoveryBudgetAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal *WorkRecoveryAdmission) (*BudgetSnapshot, error) {
+func loadRecoveryBudgetAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal *WorkRecoveryAdmission, stopped ...*RunManifest) (*BudgetSnapshot, error) {
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT head,summary FROM studio_budget_accounts WHERE identity=?`, seal.BudgetIdentity).Scan(&seal.PreviousRun, &raw)
 	if err == nil {
@@ -83,7 +83,7 @@ func loadRecoveryBudgetAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBi
 		if !repairBudgetAvailable(summary, summary.Limits) {
 			return nil, errors.Join(ErrConflict, errRecoveryBudgetExhausted)
 		}
-		return &summary.Limits, validateRecoveryAccountHead(ctx, tx, b, *seal)
+		return &summary.Limits, validateRecoveryAccountHead(ctx, tx, b, *seal, stopped...)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -193,7 +193,7 @@ func decodeRecoveryAccountSource(raw []byte, binding ExecutionRun, b WorkRecover
 	return recoveryAccountSource{WorkUnit: q.WorkUnit, ID: binding.ID, Digest: binding.ManifestDigest, BudgetIdentity: identity, Budget: facts.Budget}, nil
 }
 
-func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal WorkRecoveryAdmission) error {
+func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal WorkRecoveryAdmission, stopped ...*RunManifest) error {
 	row := tx.QueryRowContext(ctx, recoveryAccountSourceQuery+` WHERE r.run_id=?`, seal.PreviousRun)
 	source, err := scanRecoveryAccountSource(row, b)
 	if err != nil {
@@ -202,10 +202,10 @@ func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecovery
 	if source.BudgetIdentity != seal.BudgetIdentity {
 		return ErrConflict
 	}
-	return validateRecoverySourceEffects(ctx, tx, source, true)
+	return validateRecoverySourceEffects(ctx, tx, source, true, stopped...)
 }
 
-func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, accounted bool) error {
+func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, accounted bool, stopped ...*RunManifest) error {
 	var raw []byte
 	var state string
 	err := tx.QueryRowContext(ctx, `SELECT state,result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&state, &raw)
@@ -240,7 +240,7 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAc
 	if err != nil || pending != 0 {
 		return errors.Join(ErrConflict, err)
 	}
-	return validateRecoveryNativeEffects(ctx, tx, m.ID)
+	return validateRecoveryNativeSource(ctx, tx, m, raw, stopped)
 }
 
 func validateSelectionOnlyRecovery(ctx context.Context, tx *sql.Tx, run AgentRunID, state string) error {
@@ -330,4 +330,17 @@ func rejectRecoveryOrphans(ctx context.Context, tx *sql.Tx, b WorkRecoveryBindin
 		return ErrConflict
 	}
 	return err
+}
+
+// Only the exact continuation source can consume an ended local interruption.
+// Fresh admission and all other accounting ancestors keep strict native fences.
+func validateRecoveryNativeSource(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, raw []byte, stopped []*RunManifest) error {
+	if len(stopped) == 1 && stopped[0] != nil && stopped[0].ID == m.ID && stopped[0].Digest == m.Digest {
+		var result LoopResult
+		if json.Unmarshal(raw, &result) != nil {
+			return ErrConflict
+		}
+		return validateStoppedWorkResult(ctx, tx, *stopped[0], result)
+	}
+	return validateRecoveryNativeEffects(ctx, tx, m.ID)
 }

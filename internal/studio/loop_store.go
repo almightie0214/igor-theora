@@ -20,6 +20,7 @@ const loopSchemaSQL = `CREATE TABLE IF NOT EXISTS studio_loops(
 // LoopResult preserves the exact submission and invocation references. An absent
 // durable result means interrupted execution, never permission to rerun effects.
 type LoopResult struct {
+	Stopped           *StoppedWorkEvidence `json:",omitempty"`
 	cursor            *int64
 	owner             *CallExecutionClaim
 	InvocationOrdinal uint64

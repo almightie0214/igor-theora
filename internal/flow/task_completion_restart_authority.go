@@ -9,6 +9,16 @@ import (
 )
 
 func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle, g WorkflowSpecification) (WorkRecoveryBinding, error) {
+	out, err := validateTaskCompletionRecoverySource(ctx, tx, c, b, g)
+	if err != nil {
+		return out, err
+	}
+	if c.OwnerEvidence == nil || (!c.OwnerEvidence.FreshEligible && !c.OwnerEvidence.ContinuationReady) || !reflect.DeepEqual(out.Sources, c.OwnerEvidence.Sources) {
+		return out, ErrExecutionResumeBlocked
+	}
+	return out, nil
+}
+func validateTaskCompletionRecoverySource(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle, g WorkflowSpecification) (WorkRecoveryBinding, error) {
 	var out WorkRecoveryBinding
 	if g.WorkflowRun != c.ExpectedWorkflowRun {
 		return out, ErrRevisionConflict
@@ -33,18 +43,7 @@ func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskComple
 	if ok && source.Retired {
 		return out, ErrRevisionConflict
 	}
-	return taskCompletionRecoveryBinding(ctx, tx, c, b)
-}
-
-func taskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle) (WorkRecoveryBinding, error) {
-	out, err := loadTaskCompletionRecoveryBinding(ctx, tx, c, b)
-	if err != nil {
-		return out, err
-	}
-	if c.OwnerEvidence == nil || (!c.OwnerEvidence.FreshEligible && !c.OwnerEvidence.ContinuationReady) || !reflect.DeepEqual(out.Sources, c.OwnerEvidence.Sources) {
-		return out, ErrExecutionResumeBlocked
-	}
-	return out, nil
+	return loadTaskCompletionRecoveryBinding(ctx, tx, c, b)
 }
 
 // QueryTaskCompletionRecoveryBinding supplies the same owner-derived flat

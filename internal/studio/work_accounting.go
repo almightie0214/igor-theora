@@ -123,7 +123,11 @@ func readAccountingSource(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot) 
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_loops WHERE run_id=?`, source.ID).Scan(&loops); err != nil {
 		return source, "", err
 	}
-	if err := validateRecoverySourceEffects(ctx, tx, recoveryAccountSource{ID: source.ID, Digest: source.Digest, BudgetIdentity: budgetIdentity(source.Admission)}, loops != 0); err != nil {
+	stopped, err := stoppedAccountingContinuation(ctx, tx, a, source)
+	if err != nil {
+		return source, "", err
+	}
+	if err := validateRecoverySourceEffects(ctx, tx, recoveryAccountSource{ID: source.ID, Digest: source.Digest, BudgetIdentity: budgetIdentity(source.Admission)}, loops != 0, stopped...); err != nil {
 		return source, "", err
 	}
 	if loops == 0 {

@@ -1,0 +1,223 @@
+//go:build theora_fixture && windows
+
+package bridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+// This regression exercises the ordinary authored Task,
+// native process, public Stop and typed Bridge Start path. Historical state
+// injection is confined to this isolated test database, after the writer ends.
+func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
+	for _, historical := range []bool{false, true} {
+		t.Run(fmt.Sprintf("historical_executing_%t", historical), func(t *testing.T) {
+			f, _ := ownerPermissionFixture(t)
+			requests := make(chan []byte, 2)
+			release := make(chan struct{})
+			var observed atomic.Int32
+			installBlockingProcessModel(t, f, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				n := observed.Add(1)
+				if n <= 2 {
+					requests <- append([]byte(nil), raw...)
+				}
+				if n == 2 {
+					<-release
+				}
+				if n == 1 {
+					fmt.Fprint(w, developmentStream("", "workspace_write", `{"path":"continuation.txt","content":"implemented\n"}`))
+					return
+				}
+				r.Body = io.NopCloser(bytes.NewReader(raw))
+				f.model(w, r)
+			})
+			t.Cleanup(func() { close(release) })
+			approveOwnerPermissionTasks(t, f, false)
+			manifest := waitBlockingProcessStart(t, f)
+			if err := os.WriteFile(filepath.Join(manifest.Admission.Execution.Workspace, "preserved-user.txt"), []byte("original user work\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			operation := activeProcessOperation(t, f, manifest)
+			target := flow.ExecutionTarget{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID}
+			f.api(t, "/api/execution/control/stop", localExecutionStopCommand{Project: target.Project, Kind: flow.TargetTask, Goal: target.Goal, Task: target.Task, CommandID: "stop-original-process", Reason: "retain original interrupted work"}, nil)
+			source := unknownProcessSource(t, f, manifest, operation)
+			state, terminal, effect := waitStoppedOriginal(t, f, manifest)
+			t.Logf("stopped source: run=%s loop=%s terminal=%t run_state=%s effect=%s writer_ended=%t receipt=%x", manifest.ID, state, terminal, source.RunState, effect.Status, effect.LocalWriterEnded, effect.ReceiptDigest)
+			if historical {
+				if _, err := f.server.runtime.database.Exec(`UPDATE studio_loops SET state='executing' WHERE run_id=? AND result IS NULL`, manifest.ID); err != nil {
+					t.Fatal(err)
+				}
+			} else if state != "waiting" || terminal {
+				t.Fatalf("new Stop did not save nonterminal waiting loop: %s terminal=%t", state, terminal)
+			}
+			q := manifest.Admission.Origin.WorkExecution
+			evidence, queryErr := f.server.runtime.agents.store.QueryWorkRecovery(t.Context(), studio.WorkRecoveryBinding{Project: q.Project, Goal: q.Goal, Task: q.Task, SourceWorkUnit: q.WorkUnit, SourceRun: q.RunID, Sources: []studio.WorkRecoverySource{{WorkUnit: q.WorkUnit, Runs: []string{q.RunID}}}})
+			t.Logf("Studio recovery: fresh_eligible=%t accounting_observed=%t blocker=%s err=%v", evidence.FreshEligible, evidence.AccountingObserved, evidence.Blocker, queryErr)
+			command := sessionStartCommand(t, f.server, target, "resume-ended-original-process")
+			if historical {
+				command = stoppedSealFailureThenStop(t, f, command)
+			}
+			var retainedBudget []byte
+			if err := f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, manifest.ID).Scan(&retainedBudget); err != nil {
+				t.Fatal(err)
+			}
+			receipt, err := startStoppedConcurrentReplay(t, f, command)
+			assertUnknownProcessRetained(t, f, manifest)
+			if err != nil {
+				var child *executionStartRecoveryError
+				if !errors.As(err, &child) {
+					t.Fatalf("missing typed owner failure: %v", err)
+				}
+				t.Logf("typed owner failure: %+v cause=%v", child.failure, child.cause)
+				t.Fatalf("official Start cannot resume preserved interruption: disposition=%s scope=%d paths=%d error=%T %v", receipt.Disposition, receipt.ScopeRevision, len(receipt.Paths), err, err)
+			}
+			assertStoppedProcessContinuation(t, f, manifest, source, effect, requests)
+			assertStoppedBudgetPreserved(t, f, manifest, retainedBudget)
+		})
+	}
+}
+
+func waitStoppedOriginal(t *testing.T, f *sessionFixture, manifest studio.RunManifest) (string, bool, studio.ToolEffect) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	var state string
+	var terminal bool
+	for time.Now().Before(deadline) {
+		if err := f.server.runtime.database.QueryRow(`SELECT state,result IS NOT NULL FROM studio_loops WHERE run_id=?`, manifest.ID).Scan(&state, &terminal); err != nil {
+			t.Fatal(err)
+		}
+		if f.server.development.observe().Active == 0 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	effects, err := f.server.runtime.agents.store.ToolEffects(t.Context(), manifest.Admission.Lane, manifest.ID, "", 100)
+	if err != nil || len(effects) != 1 || effects[0].Status != studio.ToolEffectUnknown || !effects[0].LocalWriterEnded {
+		t.Fatal("fixture requires actual ended-local-process unknown receipt", effects, err)
+	}
+	return state, terminal, effects[0]
+}
+
+func assertStoppedProcessContinuation(t *testing.T, f *sessionFixture, original studio.RunManifest, before flow.ExecutionOperationSource, effect studio.ToolEffect, requests <-chan []byte) {
+	t.Helper()
+	first := stoppedSuccessorRequest(t, f, requests)
+	if !bytes.Contains(first, []byte("tool_interrupted")) || !bytes.Contains(first, []byte(effect.Call)) || !bytes.Contains(first, []byte("process-started.txt")) {
+		t.Fatalf("successor lacks exact consumed interruption: call=%s wire=%s", effect.Call, first)
+	}
+	_ = stoppedSuccessorRequest(t, f, requests) // The preceding workspace_write has completed.
+	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", f.bundle.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := original.Admission.Origin.WorkExecution
+	next, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", state.Units[flow.WorkID(q.WorkUnit)].LatestRun)
+	if err != nil || next.ID == original.ID || next.Admission.Session != original.Admission.Session || next.Admission.Execution.Workspace != original.Admission.Execution.Workspace {
+		t.Fatal("continuation lost Session/workspace or reused original Run", err)
+	}
+	assertStoppedSuccessorWrite(t, next)
+	assertStoppedOriginalPreserved(t, f, original, before, effect)
+	assertStoppedSuccessorProtected(t, f, next, before.Operation.Key)
+	t.Log("successor consumed original interruption once, retained Session/workspace, wrote a file; original unknown outcome and process/gate fences remain")
+}
+
+func assertStoppedSuccessorWrite(t *testing.T, next studio.RunManifest) {
+	t.Helper()
+	if data, err := os.ReadFile(filepath.Join(next.Admission.Execution.Workspace, "preserved-user.txt")); err != nil || string(data) != "original user work\n" {
+		t.Fatal("original workspace content lost", err)
+	}
+	files, err := filepath.Glob(filepath.Join(next.Admission.Execution.Workspace, "*.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := false
+	for _, path := range files {
+		data, _ := os.ReadFile(path)
+		written = written || bytes.Equal(data, []byte("implemented\n"))
+	}
+	if !written {
+		t.Fatal("successor workspace_write did not persist")
+	}
+}
+
+func assertStoppedBudgetPreserved(t *testing.T, f *sessionFixture, original studio.RunManifest, before []byte) {
+	t.Helper()
+	var raw []byte
+	if err := f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, original.ID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var sealed studio.LoopResult
+	var budget studio.BudgetSummary
+	if json.Unmarshal(raw, &sealed) != nil || json.Unmarshal(before, &budget) != nil || sealed.Budget == nil || !reflect.DeepEqual(*sealed.Budget, budget) {
+		t.Fatal("stopped settlement changed original cumulative usage or charged stopped time")
+	}
+}
+
+func assertStoppedOriginalPreserved(t *testing.T, f *sessionFixture, original studio.RunManifest, before flow.ExecutionOperationSource, effect studio.ToolEffect) {
+	t.Helper()
+	q := original.Admission.Origin.WorkExecution
+	var runs int
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_runs WHERE project=? AND json_extract(admission,'$.Origin.WorkExecution.WorkUnit')=?`, q.Project, q.WorkUnit).Scan(&runs); err != nil || runs != 2 {
+		t.Fatal("duplicate Start created other than one successor", runs, err)
+	}
+	var consumptions int
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_tool_consumptions WHERE run_id=? AND call_id=?`, original.ID, effect.Call).Scan(&consumptions); err != nil || consumptions != 1 {
+		t.Fatal("interruption not consumed exactly once", consumptions, err)
+	}
+	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", q.RunID, before.Operation.ID)
+	if err != nil || !bytes.Equal(before.Result, after.Result) || before.ResultDigest != after.ResultDigest || after.Operation.State != "unknown" {
+		t.Fatal("original Flow outcome changed", err)
+	}
+	effects, err := f.server.runtime.agents.store.ToolEffects(t.Context(), original.Admission.Lane, original.ID, "", 100)
+	if err != nil || len(effects) != 1 || !reflect.DeepEqual(effects[0], effect) {
+		t.Fatal("original receipt changed", effects, err)
+	}
+}
+
+func assertStoppedSuccessorProtected(t *testing.T, f *sessionFixture, next studio.RunManifest, key string) {
+	t.Helper()
+	var operation string
+	if err := f.server.runtime.database.QueryRow(`SELECT operation_id FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id LIKE 'file-%' ORDER BY operation_id LIMIT 1`, "project", next.Admission.Origin.WorkExecution.RunID).Scan(&operation); err != nil {
+		t.Fatal("no actual successor file operation", err)
+	}
+	if !strings.HasPrefix(operation, "file-"+string(next.ID)+"-") {
+		t.Fatal("file operation owner mismatch", operation)
+	}
+	current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", next.Admission.Origin.WorkExecution.RunID, operation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"process-successor-probe", "gate"} {
+		ok, err := f.server.runtime.root.flow.ReserveExecutionOperation(t.Context(), current.Request, id, key)
+		if ok || !errors.Is(err, flow.ErrOperationProtected) {
+			t.Fatal("unknown effect fence lost", id, ok, err)
+		}
+	}
+}
+
+func stoppedSuccessorRequest(t *testing.T, f *sessionFixture, requests <-chan []byte) []byte {
+	t.Helper()
+	select {
+	case raw := <-requests:
+		return raw
+	case <-time.After(20 * time.Second):
+		logProductCompletionDiagnostics(t, f, f.bundle)
+		t.Fatal("successor request did not arrive")
+	}
+	return nil
+}

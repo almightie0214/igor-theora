@@ -38,7 +38,7 @@ func resumeUnsealedSubmission(ctx context.Context, tx *sql.Tx, c TaskCompletionR
 	if err != nil || !eligible {
 		return out, errors.Join(ErrIntegrationReconciliationRequired, err)
 	}
-	if err = releaseTaskCompletionNoSendOccupancy(ctx, tx, c, epoch, claim); err != nil {
+	if err = releaseTaskCompletionOccupancy(ctx, tx, c, epoch, claim); err != nil {
 		return out, err
 	}
 	return ResumeReceipt{Resumed: true, RunID: q.RunID}, nil

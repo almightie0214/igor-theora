@@ -23,6 +23,9 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 	}
 	_, needsCrew := candidateCrewRole(work, configured)
 	if special || !needsCrew && work.Work.Kind != "agent" && configured.Crew.Agent == "" {
+		if evidence.Stopped != nil {
+			return out, "studio", flow.ErrExecutionResumeBlocked
+		}
 		out.FreshEligible = true
 		return out, "flow", nil
 	}
@@ -37,11 +40,14 @@ func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c 
 		}
 	}
 	if !out.ContinuationReady {
+		if !evidence.FreshEligible {
+			return out, "studio", flow.ErrExecutionResumeBlocked
+		}
 		if err = s.completionFreshAuthority(ctx, c, current); err != nil {
 			return out, "crew", err
 		}
 	}
-	out.FreshEligible = true
+	out.FreshEligible = evidence.FreshEligible
 	return out, "flow", nil
 }
 
@@ -61,7 +67,10 @@ func (s *developmentSession) taskCompletionStudioEvidence(ctx context.Context, c
 		return out, evidence, "studio", err
 	}
 	if !evidence.FreshEligible {
-		return out, evidence, "studio", flow.ErrExecutionResumeBlocked
+		evidence, out.StoppedProcess, err = s.reconcileStoppedTaskCompletion(ctx, c, studioRecoveryBinding(provenance))
+		if err != nil {
+			return out, evidence, "studio", err
+		}
 	}
 	if evidence.PreflightStop != nil {
 		p := evidence.PreflightStop

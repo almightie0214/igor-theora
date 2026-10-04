@@ -55,7 +55,7 @@ func activeProcessOperation(t *testing.T, f *sessionFixture, manifest studio.Run
 	return ""
 }
 
-func installBlockingProcessModel(t *testing.T, f *sessionFixture) {
+func installBlockingProcessModel(t *testing.T, f *sessionFixture, next ...http.HandlerFunc) {
 	t.Helper()
 	var issued atomic.Bool
 	model := httptest.NewServer(projectBudgetModel(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +67,10 @@ func installBlockingProcessModel(t *testing.T, f *sessionFixture) {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if len(next) != 0 {
+			next[0](w, r)
+			return
+		}
 		f.model(w, r)
 	}), nil))
 	t.Cleanup(model.Close)

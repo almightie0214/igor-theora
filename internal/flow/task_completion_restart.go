@@ -28,6 +28,7 @@ type WorkRecoverySource struct {
 // TaskCompletionOwnerEvidence is trusted owner composition, never API input.
 // Studio has verified accounting and Crew has verified current authority.
 type TaskCompletionOwnerEvidence struct {
+	StoppedProcess    *StoppedProcessContinuationEvidence
 	PreflightStop     *TaskCompletionPreflightStop
 	FreshEligible     bool
 	ContinuationReady bool
@@ -311,6 +312,9 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 func selectTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, g WorkflowSpecification) (ResumeReceipt, bool, error) {
 	resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
 	unsealed := false
+	if c.OwnerEvidence.StoppedProcess != nil {
+		return stoppedTaskCompletionResume(ctx, tx, c, q)
+	}
 	_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
 	if errors.Is(err, ErrResumeDenied) {
 		resume, err = resumeUnsealedSubmission(ctx, tx, c, q)
@@ -335,7 +339,7 @@ func reconcileTaskCompletionNoSendSource(ctx context.Context, tx *sql.Tx, c Task
 	if err != nil || !noSend {
 		return false, err
 	}
-	if err = releaseTaskCompletionNoSendOccupancy(ctx, tx, c, epoch, claim); err != nil {
+	if err = releaseTaskCompletionOccupancy(ctx, tx, c, epoch, claim); err != nil {
 		return false, err
 	}
 	evidence := struct {
@@ -370,7 +374,7 @@ func taskCompletionNoSendClaim(ctx context.Context, tx *sql.Tx, c TaskCompletion
 	return epoch, claim, true, nil
 }
 
-func releaseTaskCompletionNoSendOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, epoch int64, claim string) error {
+func releaseTaskCompletionOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, epoch int64, claim string) error {
 	var heldClaims, heldResources int
 	err := tx.QueryRowContext(ctx, `SELECT
 (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'),

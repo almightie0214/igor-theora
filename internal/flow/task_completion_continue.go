@@ -12,7 +12,7 @@ import (
 // source WorkUnit, accepted inputs, semantic round and workspace lineage stay intact.
 func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g WorkflowSpecification, resume ResumeReceipt, unsealed bool) (TaskCompletionRecoveryReceipt, error) {
 	var out TaskCompletionRecoveryReceipt
-	if err := validateRestartNode(ctx, tx, q, g, q.WorkUnit, unsealed); err != nil {
+	if err := validateTaskContinuationNode(ctx, tx, c, q, g, resume, unsealed); err != nil {
 		return out, err
 	}
 	next, plan, err := taskCompletionContinuationGraph(ctx, tx, q, b, g, c.CommandID)
@@ -125,4 +125,16 @@ func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q Executio
 	}
 	next = canonicalBundle(next)
 	return next, p, ValidateBundle(next.Project, next)
+}
+
+func validateTaskContinuationNode(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, g WorkflowSpecification, resume ResumeReceipt, unsealed bool) error {
+	if resume.StoppedProcess != nil {
+		if err := validateStoppedProcessEvidence(ctx, tx, c.Project, *resume.StoppedProcess, c.SourceRun, c.ResultDigest); err != nil {
+			return err
+		}
+		// The shared validator waives only this exact source's effect assertion;
+		// all prior executions and retained claims still undergo normal validation.
+		return validateRestartNode(ctx, tx, q, g, q.WorkUnit, true)
+	}
+	return validateRestartNode(ctx, tx, q, g, q.WorkUnit, unsealed)
 }
