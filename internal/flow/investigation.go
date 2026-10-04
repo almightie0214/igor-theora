@@ -237,7 +237,7 @@ func investigationOwnerObservation(evidence []InvestigationOwnerEvidence) [32]by
 func readInvestigationOutcome(ctx context.Context, tx *sql.Tx, out *InvestigationQuery) error {
 	project := out.Source.Project
 	var err error
-	err = tx.QueryRowContext(ctx, `SELECT n.state,COALESCE(n.accepted_run_id,'') FROM flow_work_records n JOIN flow_tasks t ON t.project=n.project AND t.workflow_id=n.workflow_id  WHERE t.project=? AND t.id=? AND n.id=?`, project, out.Source.Task, out.Analysis.WorkUnit).Scan(&out.State, &out.Run)
+	err = tx.QueryRowContext(ctx, `SELECT n.state,COALESCE(n.accepted_run_id,'') FROM flow_work_records n WHERE n.project=? AND n.workflow_id=? AND n.id=?`, project, out.Analysis.WorkflowRun, out.Analysis.WorkUnit).Scan(&out.State, &out.Run)
 	if err != nil {
 		return err
 	}
