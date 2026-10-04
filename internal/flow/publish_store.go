@@ -158,18 +158,7 @@ func persistTask(ctx context.Context, tx *sql.Tx, b GoalBundle, t Task) error {
 	if err != nil {
 		return err
 	}
-	w, err := createWorkflow(ctx, tx, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: t.ID}, "published", string(b.Graph.ID)+":"+fmt.Sprint(b.Graph.Revision)+":"+string(t.ID))
-	if err != nil {
-		return err
-	}
-	g := registeredSpecification(t.Workflow, w.ID)
-	if _, err = tx.ExecContext(ctx, `UPDATE flow_workflows SET specification=? WHERE project=? AND id=?`, canonicalJSON(g), b.Project, w.ID); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE flow_tasks SET workflow_id=? WHERE project=? AND id=?`, w.ID, b.Project, t.ID); err != nil {
-		return err
-	}
-	if err = persistRegisteredWork(ctx, tx, b.Project, g); err != nil {
+	if _, err = registerTaskWorkflow(ctx, tx, b.Project, b.ID, t.ID, t.Workflow, "published", string(b.Graph.ID)+":"+fmt.Sprint(b.Graph.Revision)+":"+string(t.ID)); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_current_execution(project,task_id,run_id,summary) VALUES(?,?,NULL,'{}') ON CONFLICT(project,task_id) DO NOTHING`, b.Project, t.ID); err != nil {

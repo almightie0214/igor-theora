@@ -108,48 +108,103 @@ func loadTaskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCo
 }
 
 func validateTaskCompletionIntent(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) error {
-	paths, err := loadTaskCompletionPaths(ctx, tx, c.Project)
+	start, scope, err := loadTaskCompletionStart(ctx, tx, c.Project, c.Goal, c.Task, c.ExpectedWorkflowRun)
 	if err != nil {
 		return err
 	}
-	ref := ScopeTaskRef{Goal: c.Goal, Task: c.Task}
-	index := slices.IndexFunc(paths, func(p TaskCompletionPath) bool { return p.Ref == ref })
-	if index < 0 {
+	if start.CommandID != c.PathReference || start.HoldGeneration != c.HoldGeneration || scope.Revision != c.ScopeRevision {
 		return ErrExecutionStartStale
 	}
-	path := paths[index]
-	if path.Reference != c.PathReference || path.IntentDigest != c.IntentDigest || path.HoldGeneration != c.HoldGeneration {
-		return ErrExecutionStartStale
-	}
-	scope, _, err := ownerContinuationAdmission(ctx, tx, c.Project, c.Goal, c.Task)
+	intent, err := taskCompletionStartIntent(ctx, tx, start, c.Goal, c.Task)
 	if err != nil {
 		return err
 	}
-	if scope.Revision != c.ScopeRevision {
+	if intent != c.IntentDigest {
 		return ErrExecutionStartStale
 	}
-	held, err := effectiveExecutionHold(ctx, tx, c.Project, c.Goal, c.Task)
+	return nil
+}
+
+// The accepted Start owns workflow registration. Scope and hold admission remain
+// current owner facts; a receipt alone cannot revive stopped or replaced work.
+func loadTaskCompletionStart(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, task TaskID, workflow string) (ExecutionStartReceipt, ExecutionScopeReceipt, error) {
+	var start ExecutionStartReceipt
+	scope, _, err := ownerContinuationAdmission(ctx, tx, project, goal, task)
+	if err != nil {
+		return start, scope, err
+	}
+	var current string
+	if err = tx.QueryRowContext(ctx, "SELECT workflow_id FROM flow_tasks WHERE project=? AND goal_id=? AND id=?", project, goal, task).Scan(&current); err != nil {
+		return start, scope, err
+	}
+	if current != workflow {
+		return start, scope, ErrExecutionStartStale
+	}
+	start, err = readTaskCompletionStart(ctx, tx, scope, goal, task, workflow)
+	if err != nil {
+		return start, scope, err
+	}
+	return start, scope, validateTaskCompletionStartHold(ctx, tx, start, goal, task)
+}
+
+func readTaskCompletionStart(ctx context.Context, tx *sql.Tx, scope ExecutionScopeReceipt, goal GoalID, task TaskID, workflow string) (ExecutionStartReceipt, error) {
+	var start ExecutionStartReceipt
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, "SELECT result_identity FROM flow_receipts WHERE project=? AND command_id=?", scope.Project, scope.CommandID).Scan(&raw); err != nil {
+		return start, err
+	}
+	if err := json.Unmarshal(raw, &start); err != nil {
+		return start, err
+	}
+	accepted := start.Disposition == StartAccepted || start.Disposition == StartAcceptedBlocked
+	if start.Kind != "execution_start" || start.CommandID != scope.CommandID || start.Target.Project != scope.Project || !accepted {
+		return start, ErrExecutionStartStale
+	}
+	if !slices.ContainsFunc(start.Workflows, func(w ExecutionStartedWorkflow) bool {
+		return w.Goal == goal && w.Task == task && w.WorkflowRun == workflow
+	}) {
+		return start, ErrExecutionStartStale
+	}
+	return start, nil
+}
+
+func validateTaskCompletionStartHold(ctx context.Context, tx *sql.Tx, start ExecutionStartReceipt, goal GoalID, task TaskID) error {
+	held, err := effectiveExecutionHold(ctx, tx, start.Target.Project, goal, task)
 	if err != nil {
 		return err
 	}
 	if held {
 		return ErrExecutionHeld
 	}
-	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND json_extract(evidence,'$.Kind')='execution_start' AND EXISTS(SELECT 1 FROM json_each(evidence,'$.Paths') p WHERE json_extract(p.value,'$.Reference')=?) ORDER BY sequence DESC LIMIT 1`, c.Project, c.PathReference).Scan(&raw)
-	if err != nil {
-		return err
-	}
-	var start ExecutionStartReceipt
-	if err = json.Unmarshal(raw, &start); err != nil {
-		return err
-	}
 	hold, err := loadExecutionHold(ctx, tx, start.Target)
 	if err != nil {
 		return err
 	}
-	if hold.Active || hold.Generation != c.HoldGeneration {
+	if hold.Active || hold.Generation != start.HoldGeneration {
 		return ErrExecutionStartStale
 	}
 	return nil
+}
+
+func taskCompletionStartIntent(ctx context.Context, tx *sql.Tx, start ExecutionStartReceipt, goal GoalID, task TaskID) ([32]byte, error) {
+	for _, graph := range start.Graphs {
+		if graph.Goal != goal {
+			continue
+		}
+		var raw []byte
+		err := tx.QueryRowContext(ctx, "SELECT definition FROM flow_graphs WHERE project=? AND goal_id=? AND kind='task' AND id=? AND revision=?", start.Target.Project, goal, graph.Graph.ID, graph.Graph.Revision).Scan(&raw)
+		if err != nil {
+			return [32]byte{}, err
+		}
+		var b GoalBundle
+		if err = json.Unmarshal(raw, &b); err != nil {
+			return [32]byte{}, err
+		}
+		t := lineageTask(b, task)
+		if b.Project != start.Target.Project || b.ID != goal || t.ID != task {
+			return [32]byte{}, ErrExecutionStartStale
+		}
+		return TaskIntentDigest(b, t), nil
+	}
+	return [32]byte{}, ErrExecutionStartStale
 }

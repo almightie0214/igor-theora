@@ -89,7 +89,7 @@ bridge --data-dir <path> --spawn-id <opaque-id>
 ### Maestro
 
 - `--bridge-bin`이 있으면 shell을 거치지 않고 그 exact file을 실행한다.
-- `--bridge-bin`이 없으면 Maestro executable과 같은 directory의 `bridge` 또는 Windows의 `bridge.exe`를 resolve한다.
+- `--bridge-bin`이 없으면 Maestro executable과 같은 directory의 `IgorTheora` 또는 Windows의 `IgorTheora.exe`를 resolve한다.
 - Bridge path는 spawn 전에 absolute clean path로 만들고 regular file인지 확인한다. PATH search, command string, shell expansion과 process-name lookup을 사용하지 않는다.
 - `--data-dir`이 없으면 `os.UserConfigDir()` 아래 `igor-theora`를 사용한다. 상대 path가 들어오면 Maestro 시작 시 absolute path로 고정한다.
 - Maestro는 resolved data directory와 새 `spawn_id`를 explicit Bridge argument로 전달한다.
@@ -108,8 +108,8 @@ Compile gate와 실제 smoke artifact build는 구분한다.
 
 ```text
 go build ./cmd/...
-go build -o <task-tmp>/maestro[.exe] ./cmd/maestro
-go build -o <task-tmp>/bridge[.exe] ./cmd/bridge
+go build -o <task-tmp>/IgorTheoraMaestro[.exe] ./cmd/maestro
+go build -o <task-tmp>/IgorTheora[.exe] ./cmd/bridge
 ```
 
 `[.exe]`는 Windows에서만 붙는 platform suffix를 뜻한다. Acceptance smoke는 위 두 explicit artifact를 실행하며 Go build cache의 임시 executable에 의존하지 않는다.

@@ -24,15 +24,3 @@ func TestExecutionTargetActionSuppressesSiblingDuringCurrentExecution(t *testing
 		t.Fatal(action, reason, through)
 	}
 }
-
-func TestSessionRecoveryRequiresCurrentWorkflow(t *testing.T) {
-	candidate := executionStartCandidate{WorkflowRun: "workflow"}
-	if !validSessionRecovery(SessionRecoveryEvidence{WorkflowRun: "workflow", Session: "session"}, candidate) {
-		t.Fatal("portable Session rejected")
-	}
-	for _, evidence := range []SessionRecoveryEvidence{{WorkflowRun: "other", Session: "session"}, {Session: "session"}, {WorkflowRun: "workflow"}} {
-		if validSessionRecovery(evidence, candidate) {
-			t.Fatal("invalid Session binding accepted", evidence)
-		}
-	}
-}

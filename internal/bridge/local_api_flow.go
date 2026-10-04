@@ -15,6 +15,7 @@ type localExecutionStartPreview struct {
 }
 
 type localExecutionStartCommand struct {
+	Checkpoints            []flow.ExecutionStartCheckpoint `json:",omitempty"`
 	Project                flow.ProjectKey
 	Kind                   flow.ExecutionTargetKind
 	Goal                   flow.GoalID `json:",omitempty"`

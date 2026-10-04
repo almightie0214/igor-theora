@@ -37,15 +37,6 @@ func startCommand(preview ExecutionStartPreview, id string) StartExecutionComman
 	}
 }
 
-func sessionRecoveryForTest(t *testing.T, r Root, run string) SessionRecoveryEvidence {
-	t.Helper()
-	var workflow string
-	if err := r.store.db.QueryRow(`SELECT workflow_id FROM flow_executions WHERE id=?`, run).Scan(&workflow); err != nil {
-		t.Fatal(err)
-	}
-	return SessionRecoveryEvidence{WorkflowRun: workflow, Session: "session-" + run}
-}
-
 func installEndedScope(t *testing.T, r Root, request ScopePreviewRequest, id string) {
 	t.Helper()
 	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, id)); err != nil {
@@ -307,7 +298,6 @@ func TestScopedExecutionExactStartDoesNotResumeApprovedSibling(t *testing.T) {
 	}
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: "d"}, StartExact)
 	command := startCommand(preview, "start-only-d")
-	command.SessionRecovery = map[string]SessionRecoveryEvidence{parked.RunID: sessionRecoveryForTest(t, r, parked.RunID)}
 	start, err := r.StartExecution(t.Context(), caller, command)
 	if err != nil || len(start.Sources) != 0 || len(start.SourceBlockers) != 0 {
 		t.Fatal("exact Task start resumed approved sibling", start, err)

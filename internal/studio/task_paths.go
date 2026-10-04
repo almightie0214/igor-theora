@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 )
 
-// TaskPaths is a private physical allocation domain for one Flow Task. Every
+// TaskPaths is a private physical allocation domain for one Task WorkflowRun. Every
 // Run keeps its own allocation below it; continuing a work session keeps the
 // original receipt and files. Planning creates nothing and grants no authority.
 type TaskPaths struct {
@@ -18,11 +18,11 @@ type TaskPaths struct {
 	Scratch   string
 }
 
-func PlanTaskPaths(worktrees, scratch, project, goal, task string) (TaskPaths, error) {
+func PlanTaskPaths(worktrees, scratch, project, goal, task, workflow string) (TaskPaths, error) {
 	if !filepath.IsAbs(worktrees) || !filepath.IsAbs(scratch) || !validKey(project) || !validKey(goal) || !validKey(task) {
 		return TaskPaths{}, ErrConflict
 	}
-	identity, _ := json.Marshal([]string{project, goal, task})
+	identity, _ := json.Marshal([]string{project, goal, task, workflow})
 	digest := sha256.Sum256(identity)
 	// A compact allocation container leaves room for Git's own Windows paths.
 	// A prefix collision only shares an exclusive domain; worktree receipts still

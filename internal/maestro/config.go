@@ -49,7 +49,7 @@ func ResolveConfig(bridgeBin, dataDir string, peerRequestTimeout time.Duration) 
 func resolveBridgePath(bridgeBin, executable string) (string, error) {
 	candidate := bridgeBin
 	if candidate == "" {
-		name := "bridge"
+		name := "IgorTheora"
 		if runtime.GOOS == "windows" {
 			name += ".exe"
 		}

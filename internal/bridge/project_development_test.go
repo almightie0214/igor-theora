@@ -21,7 +21,7 @@ func TestProjectRoleUsesCrewEffectiveAuthority(t *testing.T) {
 			want := []crew.ToolID{"process.run", "source.read", "workspace.patch", "workspace.read", "workspace.write"}
 			switch name {
 			case "reviewer":
-				want = []crew.ToolID{"workspace.read"}
+				want = []crew.ToolID{"source.read", "workspace.read"}
 			case "deny":
 				m.Authority.Deny = []crew.ToolID{"workspace.write"}
 				m.Scopes.Deny = []crew.ToolID{"workspace.patch"}

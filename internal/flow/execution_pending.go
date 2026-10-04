@@ -15,6 +15,7 @@ func (r Root) PendingExecutionRequests(ctx context.Context, project ProjectKey) 
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_execution_records r
+ JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id
  JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id AND c.epoch=r.epoch AND c.claim_token=r.claim_token
  JOIN flow_events e ON e.project=r.project AND e.run_id=r.id
  WHERE r.project=? AND r.state='running' AND c.state IN ('active','quarantined')

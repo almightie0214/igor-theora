@@ -11,11 +11,11 @@ import (
 // The executor exists only in tests and derives evidence from fixed inputs.
 func fakeResult(q flow.ExecutionRequest) flow.SettleCommand {
 	c := flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: "done", EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree}
-	if q.WorkUnit == "produce" {
+	if q.WorkUnit == "produce" || q.SessionPurpose == "produce" {
 		p := []byte("left")
 		c.Outputs = []flow.ArtifactOutput{{Port: "out", Type: "text", Payload: p, Digest: sha256.Sum256(p)}}
 	}
-	if q.WorkUnit == "decide" {
+	if q.WorkUnit == "decide" || q.SessionPurpose == "decide" {
 		c.Outcome = "right"
 		if q.Inputs["in"].Type == "text" {
 			c.Outcome = "left"

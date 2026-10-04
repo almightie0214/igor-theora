@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"database/sql"
 	"fmt"
 	"reflect"
 	"strings"
@@ -27,103 +26,46 @@ func TestTaskCompletionRestartContextFitsAdmissionAfterRepeatedRecovery(t *testi
 	}
 }
 
-func TestTaskCompletionRestartGroupsOnlyReplacementContextFamilies(t *testing.T) {
-	r, c, _ := taskCompletionRestartFixture(t, func(b *GoalBundle) {
-		g := &b.Tasks[0].Workflow
-		for i := range g.Units {
-			switch g.Units[i].ID {
-			case "seed", "B-finalize":
-				g.Units[i].ContextKey = "implementation:main"
-			case WorkID(DevelopmentReview):
-				g.Units[i].ContextKey = "independent-review"
+func TestTaskCompletionNewStartRegistersAllAuthoredContextFamilies(t *testing.T) {
+	original := prerequisiteBundle().Tasks[0].Workflow
+	original.Units[0].ContextKey = "implementation:main"
+	before := canonicalJSON(original)
+	a := registeredSpecification(freshStartSpecification(original, "start-a"), "workflow-a")
+	b := registeredSpecification(freshStartSpecification(original, "start-b"), "workflow-b")
+	if len(a.Units) != len(original.Units) || len(a.Requirements) != len(original.Requirements) || len(a.Required) != len(original.Required) {
+		t.Fatal("Start dropped authored work or dependencies", a)
+	}
+	for i, unit := range a.Units {
+		if lineageNode(original, unit.AuthoredWork).ID == "" || unit.SourceWork != "" || unit.ID == b.Units[i].ID || unit.WorkflowRun == b.Units[i].WorkflowRun {
+			t.Fatal("new Start reused old identity or recovery lineage", unit, b.Units[i])
+		}
+	}
+	for _, edge := range original.Requirements {
+		found := false
+		for _, registered := range a.Requirements {
+			if lineageNode(a, registered.From).AuthoredWork == edge.From && lineageNode(a, registered.To).AuthoredWork == edge.To {
+				found = true
 			}
 		}
-		g.Units = append(g.Units, WorkUnit{ID: "sibling", Key: "zz-sibling", ContextKey: "implementation:main", ExecutorKey: "opaque", Policy: &RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}, Outcomes: []string{"ok"}})
-	})
-	prior := lineageTask(mustQueryBundle(t, r, c.Project, c.Goal), c.Task).Workflow
-	out, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
+		if !found {
+			t.Fatal("Start lost authored prerequisite", edge)
+		}
 	}
-	current := lineageTask(mustQueryBundle(t, r, c.Project, c.Goal), c.Task).Workflow
-	families := assertRestartContextFamilies(t, prior, current)
-	if len(families) < 2 || lineageNode(current, out.WorkUnit).ContextKey != families["implementation:main"] {
-		t.Fatal("fixture did not exercise shared and independent families", families)
-	}
-	r = reopenDevelopmentDatabase(t, r)
-	replay, err := r.RecoverTaskCompletion(t.Context(), c)
-	after := lineageTask(mustQueryBundle(t, r, c.Project, c.Goal), c.Task).Workflow
-	if err != nil || !reflect.DeepEqual(replay, out) || !reflect.DeepEqual(after, current) {
-		t.Fatal("recovery replay changed context identity", replay, err)
+	if !reflect.DeepEqual(before, canonicalJSON(original)) {
+		t.Fatal("Start rewrote original authored context")
 	}
 }
 
-func assertRestartContextFamilies(t *testing.T, prior, current WorkflowSpecification) map[string]string {
-	t.Helper()
-	families := make(map[string]string)
-	for _, original := range prior.Units {
-		if !reflect.DeepEqual(lineageNode(current, original.ID), original) {
-			t.Fatal("recovery rewrote retained work", original.ID)
-		}
+func TestTaskCompletionNewStartNormalizesContextWithoutBorrowingWorkflow(t *testing.T) {
+	original := WorkflowSpecification{Units: []WorkUnit{{ID: "work", Key: "work", ExecutorKey: "opaque"}}}
+	first := registeredSpecification(freshStartSpecification(original, "start-a"), "workflow-a")
+	replay := registeredSpecification(freshStartSpecification(original, "start-a"), "workflow-a")
+	next := registeredSpecification(freshStartSpecification(original, "start-b"), "workflow-b")
+	if !reflect.DeepEqual(first, replay) || first.Units[0].ContextKey == "" {
+		t.Fatal("same accepted Start lost deterministic context", first, replay)
 	}
-	for _, unit := range current.Units {
-		if lineageNode(prior, unit.ID).ID != "" {
-			continue
-		}
-		original := lineageNode(prior, unit.SourceWork)
-		if original.ID == "" || original.ContextKey == "" {
-			continue
-		}
-		if unit.ContextKey == "" || unit.ContextKey == original.ContextKey {
-			t.Fatal("replacement retained old context family", unit.ID, unit.ContextKey)
-		}
-		if key := families[original.ContextKey]; key != "" && key != unit.ContextKey {
-			t.Fatal("one original family split across fresh contexts", original.ContextKey)
-		}
-		for family, key := range families {
-			if family != original.ContextKey && key == unit.ContextKey {
-				t.Fatal("independent families merged", family, original.ContextKey)
-			}
-		}
-		families[original.ContextKey] = unit.ContextKey
-	}
-	return families
-}
-
-func TestTaskCompletionRestartNormalizesOriginalContextBeforeNewIdentity(t *testing.T) {
-	r, c, _ := taskCompletionRestartFixture(t)
-	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkflowRun: c.ExpectedWorkflowRun, WorkUnit: c.SourceWork, RunID: c.SourceRun}
-	if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
-		b, g, err := loadTaskRecoverySnapshot(t.Context(), tx, q)
-		if err != nil {
-			return err
-		}
-		digest := commandDigest("task_completion_recovery", c)
-		first, p, err := buildTaskCompletionRestart(t.Context(), tx, q, b, g, digest, false)
-		if err != nil {
-			return err
-		}
-		for i := range g.Units {
-			if g.Units[i].ID == c.SourceWork {
-				g.Units[i].ContextKey, g.Units[i].SessionPurpose = "", ""
-			}
-		}
-		again, _, err := buildTaskCompletionRestart(t.Context(), tx, q, b, g, digest, false)
-		if err != nil {
-			return err
-		}
-		key := lineageNode(lineageTask(first, c.Task).Workflow, p.AddUnits[0].ID).ContextKey
-		if key == "" || key != lineageNode(lineageTask(again, c.Task).Workflow, p.AddUnits[0].ID).ContextKey {
-			t.Fatal("empty context key did not normalize to the original family")
-		}
-		c.CommandID += "-another-decision"
-		other, plan, err := buildTaskCompletionRestart(t.Context(), tx, q, b, g, commandDigest("task_completion_recovery", c), false)
-		if err == nil && key == lineageNode(lineageTask(other, c.Task).Workflow, plan.AddUnits[0].ID).ContextKey {
-			t.Fatal("different recovery commands shared a context family")
-		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
+	if first.Units[0].ID == next.Units[0].ID || first.Units[0].WorkflowRun == next.Units[0].WorkflowRun {
+		t.Fatal("different Start shared context selection identity", first, next)
 	}
 }
 
@@ -158,10 +100,7 @@ func TestWorkflowFreshStartLeavesOldSelectedContext(t *testing.T) {
 	if _, err = r.Settle(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := r.RecoverTaskCompletion(t.Context(), startFreshWorkflowRecovery(t, r, source))
-	if err != nil {
-		t.Fatal(err)
-	}
+	recovered := startFreshWorkflowRecovery(t, r, source)
 	assertFreshWorkflowClaim(t, r, source, prior, recovered)
 	selection, err := r.QueryWorkContextSelection(t.Context(), source.Project, source.WorkflowRun, source.SessionPurpose, source.ContextKey)
 	if err != nil || selection.Session != "admitted-session" || selection.ContextSourceRun != source.RunID || selection.WorkspaceSourceRun != source.RunID {
@@ -169,9 +108,12 @@ func TestWorkflowFreshStartLeavesOldSelectedContext(t *testing.T) {
 	}
 }
 
-func TestFreshFixRecoveryIncludesAcceptedImplementationAccounting(t *testing.T) {
+func TestFreshStartAfterFixDoesNotInheritAcceptedImplementationAccounting(t *testing.T) {
 	r, source := freshWorkflowStageFixture(t, DevelopmentFix)
-	assignment, err := r.ReadFixAssignment(t.Context(), source)
+	if _, err := r.ReadFixAssignment(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	prior, err := r.QueryCurrentWorkflow(t.Context(), source.Project, source.Task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,24 +122,6 @@ func TestFreshFixRecoveryIncludesAcceptedImplementationAccounting(t *testing.T) 
 	if _, err = r.Settle(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}
-	c := startFreshWorkflowRecovery(t, r, source)
-	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(binding.Sources) != 2 || binding.Sources[0].WorkUnit != "seed" || binding.Sources[0].Runs[0] != assignment.Lineage.PreviousExecution || binding.Sources[1].WorkUnit != string(source.WorkUnit) {
-		t.Fatal("missing accepted implementation accounting", binding)
-	}
-	recovered, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "claim-fresh-fix"})
-	if err != nil || claim.Request == nil {
-		t.Fatal(claim, err)
-	}
-	got, err := r.ReadFixAssignment(t.Context(), *claim.Request)
-	if err != nil || !reflect.DeepEqual(got, assignment) || !reflect.DeepEqual(claim.Request.Inputs, source.Inputs) || recovered.Stage != DevelopmentFix {
-		t.Fatal("fresh Fix changed accepted assignment", got, err)
-	}
+	started := startFreshWorkflowRecovery(t, r, source)
+	assertFreshWorkflowClaim(t, r, source, prior, started)
 }

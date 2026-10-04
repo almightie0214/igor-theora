@@ -141,7 +141,10 @@ func confirmExecutionOperation(ctx context.Context, tx *sql.Tx, c ConfirmExecuti
 		return err
 	}
 	if state == "settled" {
-		return confirmSettledExecutionOperation(ctx, tx, c, original)
+		if err = confirmSettledExecutionOperation(ctx, tx, c, original); err != nil {
+			return err
+		}
+		return settleRetiredObservedExecution(ctx, tx, original)
 	}
 	if state != c.Operation.State {
 		return ErrStaleRun
@@ -156,7 +159,10 @@ func confirmExecutionOperation(ctx context.Context, tx *sql.Tx, c ConfirmExecuti
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='settled' WHERE project=? AND run_id=? AND operation_id=?`, c.Project, c.RunID, c.Operation.ID)
-	return err
+	if err != nil {
+		return err
+	}
+	return settleRetiredObservedExecution(ctx, tx, original)
 }
 
 func readExecutionOperationConfirmationOrigin(ctx context.Context, tx *sql.Tx, c ConfirmExecutionOperationCommand) (ExecutionRequest, string, error) {

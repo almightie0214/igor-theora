@@ -210,40 +210,66 @@ func validateArtifact(a ArtifactOutput, p Port) error {
 	return nil
 }
 func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionRequest, WorkUnit, error) {
-	var q ExecutionRequest
-	var n WorkUnit
-	if s.runtime.epoch == 0 {
-		return q, n, ErrStaleRun
-	}
-	var state, token string
-	var epoch int64
-	var resultID sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token,r.result_id,r.workflow_id,r.work_unit,r.task_graph_id,r.task_graph_revision,t.goal_id,t.id
- FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id
- WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token, &resultID, &q.WorkflowRun, &q.WorkUnit, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task)
-	if errors.Is(err, sql.ErrNoRows) {
-		return q, n, ErrStaleRun
-	}
+	q, err := s.observationRun(ctx, tx, c)
 	if err != nil {
-		return q, n, err
+		return q, WorkUnit{}, err
 	}
-	if resultID.Valid {
-		return q, n, ErrIdempotencyConflict
-	}
-	if state != "running" && state != "observed" || epoch != c.Epoch || token != c.ClaimToken {
-		return q, n, ErrStaleRun
-	}
-	if state == "running" && (c.Epoch != s.runtime.epoch || s.runtime.policy.Now == nil || !s.runtime.policy.Now().Before(s.runtime.deadlines[c.RunID])) {
-		return q, n, ErrStaleRun
-	}
-	q.Project, q.RunID = c.Project, c.RunID
 	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: q.Goal})
 	if err != nil {
-		return q, n, err
+		return q, WorkUnit{}, err
 	}
 	return settlementLineage(ctx, tx, q, snapshot)
 }
 
+// Occupancy belongs to the immutable execution, even after a newer Start.
+// Business acceptance separately requires the current workflow above.
+func (s *store) observationRun(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionRequest, error) {
+	var q ExecutionRequest
+	if s.runtime.epoch == 0 {
+		return q, ErrStaleRun
+	}
+	var state, token string
+	var epoch int64
+	var current bool
+	var resultID sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token,r.result_id,r.workflow_id,r.work_unit,r.task_graph_id,r.task_graph_revision,t.goal_id,t.task_id,
+ EXISTS(SELECT 1 FROM flow_current_workflows current WHERE current.project=r.project AND current.workflow_id=r.workflow_id)
+ FROM flow_execution_records r JOIN flow_workflows t ON t.project=r.project AND t.id=r.workflow_id
+ WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token, &resultID, &q.WorkflowRun, &q.WorkUnit, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task, &current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return q, ErrStaleRun
+	}
+	if err != nil {
+		return q, err
+	}
+	if resultID.Valid {
+		return q, ErrIdempotencyConflict
+	}
+	if err = s.validateObservationClaim(c, state, epoch, token, current); err != nil {
+		return q, err
+	}
+	q.Project, q.RunID = c.Project, c.RunID
+	u, err := readWorkUnit(ctx, tx, q.Project, q.WorkflowRun, q.WorkUnit)
+	if err != nil {
+		return q, err
+	}
+	return authenticateExecutionOriginMaterial(ctx, tx, q, u)
+}
+
+// A retired execution can report its exact old receipt after restart, but can
+// neither renew a claim nor gain dispatch authority. Current claims keep leases.
+func (s *store) validateObservationClaim(c SettleCommand, state string, epoch int64, token string, current bool) error {
+	if epoch != c.Epoch || token != c.ClaimToken {
+		return ErrStaleRun
+	}
+	if state != "running" && state != "observed" && (current || state != "interrupted") {
+		return ErrStaleRun
+	}
+	if current && state == "running" && (c.Epoch != s.runtime.epoch || s.runtime.policy.Now == nil || !s.runtime.policy.Now().Before(s.runtime.deadlines[c.RunID])) {
+		return ErrStaleRun
+	}
+	return nil
+}
 func settlementDefinition(b GoalBundle, q ExecutionRequest) (WorkUnit, error) {
 	if b.Graph.ID != q.TaskGraph.ID || b.Graph.Revision != q.TaskGraph.Revision {
 		return WorkUnit{}, ErrStaleRun

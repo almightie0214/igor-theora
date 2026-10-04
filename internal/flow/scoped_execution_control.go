@@ -94,6 +94,8 @@ const (
 )
 
 type StartExecutionCommand struct {
+	Checkpoints            []ExecutionStartCheckpoint
+	ResolvedCommits        map[TaskID]string `json:"-"`
 	Target                 ExecutionTarget
 	CommandID              string
 	Mode                   ExecutionStartMode
@@ -102,8 +104,6 @@ type StartExecutionCommand struct {
 	ExpectedGraphs         []ScopeGraphRevision
 	PreviewDigest          [32]byte
 	Reason                 string
-	CurrentCrew            *CrewConfigurationStop             `json:"-"`
-	SessionRecovery        map[string]SessionRecoveryEvidence `json:"-"`
 }
 
 // SessionRecoveryEvidence is a current Studio availability observation, not a
@@ -124,6 +124,7 @@ type ExecutionStartSourceBlocker struct {
 }
 
 type ExecutionStartReceipt struct {
+	Workflows      []ExecutionStartedWorkflow
 	Kind           string
 	Target         ExecutionTarget
 	CommandID      string
@@ -245,7 +246,7 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionControlCaller,
 		if err != nil {
 			return err
 		}
-		if !executionStartPreviewMatches(preview, command) {
+		if preview.Disposition != StartAlreadyRunning && !executionStartPreviewMatches(preview, command) {
 			return ErrExecutionStartStale
 		}
 		hold, err := loadExecutionHold(ctx, tx, command.Target)
@@ -271,10 +272,7 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionControlCaller,
 			return err
 		}
 		out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Added: preview.Added, StoppedRuns: hold.Runs, Disposition: preview.Disposition, Blockers: preview.Blockers, Principal: caller.Principal, Reason: command.Reason}
-		if err = attachExecutionStartRecovery(ctx, tx, command, preview.Members, &out); err != nil {
-			return err
-		}
-		if err = attachTaskCompletionPaths(ctx, tx, command, preview.Members, &r.store.runtime, &out); err != nil {
+		if err = registerExecutionStartWorkflows(ctx, tx, command, preview.Members, &out); err != nil {
 			return err
 		}
 		return persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out)
@@ -295,11 +293,6 @@ func (r Root) recordExecutionStartObservation(ctx context.Context, tx *sql.Tx, c
 		return false, out, nil
 	}
 	out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Disposition: preview.Disposition, Principal: caller.Principal, Reason: command.Reason}
-	if preview.Disposition == StartAlreadyRunning {
-		if err := attachTaskCompletionPaths(ctx, tx, command, preview.Members, &r.store.runtime, &out); err != nil {
-			return true, out, err
-		}
-	}
 	err := persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out)
 	return true, out, err
 }
@@ -324,6 +317,7 @@ func prepareStartExecutionCommand(caller ExecutionControlCaller, command StartEx
 	}
 	command.Target, command.Mode = request.Target, request.Mode
 	command.ExpectedGraphs = sortValues(command.ExpectedGraphs)
+	command.Checkpoints = sortValues(command.Checkpoints)
 	if err = caller.validate(command.Target.Project); err != nil {
 		return request, command, [32]byte{}, err
 	}

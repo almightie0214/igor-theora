@@ -48,6 +48,29 @@ func claimFixtureCaller(project ProjectKey) ExecutionControlCaller {
 	return ExecutionControlCaller{Project: project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture"}
 }
 
+func assertFixtureAuthoredWork(t *testing.T, r Root, q ExecutionRequest, authored WorkID) {
+	t.Helper()
+	material, err := r.ReadClaimMaterial(t.Context(), q)
+	if err != nil || material.WorkUnit.AuthoredWork != authored {
+		t.Fatal("wrong authored fixture work", material.WorkUnit, err)
+	}
+}
+
+func currentFixtureWork(t *testing.T, r Root, q ExecutionRequest, authored WorkID) WorkID {
+	t.Helper()
+	bundle, err := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range lineageTask(bundle, q.Task).Workflow.Units {
+		if unit.AuthoredWork == authored {
+			return unit.ID
+		}
+	}
+	t.Fatalf("authored fixture work %s missing", authored)
+	return ""
+}
+
 func sameWorkflowSpecification(a, b WorkflowSpecification) bool {
 	return string(canonicalJSON(a)) == string(canonicalJSON(b))
 }

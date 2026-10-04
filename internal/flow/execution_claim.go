@@ -33,7 +33,7 @@ func (s *store) validateExecutionClaim(ctx context.Context, tx *sql.Tx, c Execut
 	}
 	var state, token string
 	var epoch int64
-	err := tx.QueryRowContext(ctx, `SELECT r.state,c.epoch,c.claim_token FROM flow_execution_records r JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id AND c.state='active' JOIN flow_work_progress p ON p.project=r.project AND p.current_execution=r.id WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token)
+	err := tx.QueryRowContext(ctx, `SELECT r.state,c.epoch,c.claim_token FROM flow_execution_records r JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id AND c.state='active' JOIN flow_work_progress p ON p.project=r.project AND p.current_execution=r.id WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleRun
 	}

@@ -20,6 +20,23 @@ func operationFixture(t *testing.T) (Root, GoalBundle, ClaimCommand) {
 
 func claimOperation(t *testing.T, r Root, c ClaimCommand) ExecutionRequest {
 	t.Helper()
+	bundle, err := r.QueryBundle(t.Context(), c.Project, c.Goal, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources := make(map[WorkID]ExecutionResources)
+	for _, task := range bundle.Tasks {
+		for _, unit := range task.Workflow.Units {
+			if scope, ok := c.Resources[unit.ID]; ok {
+				resources[unit.ID] = scope
+			} else if scope, ok := c.Resources[unit.AuthoredWork]; ok {
+				resources[unit.ID] = scope
+			}
+		}
+	}
+	if c.Resources != nil {
+		c.Resources = resources
+	}
 	got, err := r.Claim(context.Background(), c)
 	if err != nil || got.Request == nil {
 		t.Fatalf("claim: %+v %v", got, err)

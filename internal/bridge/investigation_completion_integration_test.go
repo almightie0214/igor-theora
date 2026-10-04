@@ -3,7 +3,9 @@ package bridge
 import (
 	"context"
 	"errors"
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -173,13 +175,17 @@ func TestMaestroExhaustedInvestigationReplaysLostObservedResponse(t *testing.T) 
 
 func assertOriginalStartRecoveryNeed(t *testing.T, rt *bridgeRuntime, source string) {
 	t.Helper()
-	paths, err := rt.root.flow.QueryTaskCompletionPaths(t.Context(), "project")
-	if err != nil || len(paths) != 1 || paths[0].Path.Kind == flow.CompletionRecovery || paths[0].Kind != flow.CompletionRecovery {
-		t.Fatal("fixture must reuse original non-recovery Start with current recovery need", paths, err)
+	workflow, err := rt.root.flow.QueryCurrentWorkflow(t.Context(), "project", "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := rt.root.flow.QueryExecutionScope(t.Context(), "project")
+	if err != nil || !scope.Active || !slices.Contains(scope.Members, flow.ScopeTaskRef{Goal: "goal", Task: "A"}) {
+		t.Fatal("original Start membership missing", scope, err)
 	}
 	plan, err := rt.root.flow.PlanTaskCompletionRecovery(t.Context(), "project", "goal", "A")
-	if err != nil || plan.PathReference != paths[0].Path.Reference || plan.SourceRun != source {
-		t.Fatal("original Start did not permit current owner recovery check", plan, err)
+	if err != nil || plan.SourceRun != source || plan.ExpectedWorkflowRun != workflow.ID || plan.ScopeRevision != scope.Revision {
+		t.Fatal("current Start did not bind recovery to original source", plan, workflow, err)
 	}
 }
 
@@ -198,5 +204,88 @@ func assertExhaustedFlowObserveReplay(t *testing.T, peer *completionBridgePeer) 
 	}
 	if peer.deliveries != 1 {
 		t.Fatal("unchanged unsupported boundary retried", peer.deliveries)
+	}
+}
+
+func TestMaestroExhaustedInvestigationRejectsChangedOwner(t *testing.T) {
+	_, rt, peer, _, _ := exhaustedBridgeFixture(t)
+	items, err := peer.QueryInvestigations(t.Context(), "project")
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	item := items[0]
+	stale := flow.InvestigationCommand{Project: "project", Source: item.Source.Run, CommandID: "stale-owner", Disposition: flow.InvestigationCompletionRecovery, ExpectedObservation: item.Observation, OwnerObservation: item.OwnerObservation, ApplyObservation: item.ApplyObservation}
+	current, err := rt.root.crew.QueryCurrent(t.Context(), "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Routes[0].Model += "-changed"
+	if _, err = rt.root.crew.Publish(t.Context(), crew.PublishCommand{Project: current.Project, Command: "changed-owner", ExpectedRevision: current.Revision, Registry: current.Registry, Routes: current.Routes, Contracts: current.Contracts}); err != nil {
+		t.Fatal(err)
+	}
+	decision, err := peer.server.applyInvestigation(t.Context(), stale)
+	if err != nil || decision.Action != "observe" || !strings.Contains(decision.Reason, "fresh_owner_observation_required") || decision.Resumed || decision.Recovery != "" {
+		t.Fatal("stale owner authorized recovery", decision, err)
+	}
+	replay, err := peer.server.applyInvestigation(t.Context(), stale)
+	if err != nil || !reflect.DeepEqual(decision, replay) {
+		t.Fatal("stale receipt changed", replay, err)
+	}
+	reconcileExhaustedOwnerTwice(t, peer)
+	if peer.last.ApplyObservation == stale.ApplyObservation {
+		t.Fatal("owner change was not observed")
+	}
+	assertExhaustedFlowObserveReplay(t, peer)
+}
+
+func TestMaestroExhaustedInvestigationStopRequiresSeparateStart(t *testing.T) {
+	api, rt, peer, _, old := exhaustedBridgeFixture(t)
+	target := flow.ExecutionTarget{Project: "project", Goal: "goal", Task: "A", Kind: flow.TargetTask}
+	original, err := rt.root.flow.QueryCurrentWorkflow(t.Context(), "project", "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := rt.root.flow.PreviewExecutionStart(t.Context(), api.flowCaller(), flow.ExecutionStartPreviewRequest{Target: target, Mode: flow.StartExact})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, err := rt.root.flow.StopExecution(t.Context(), api.flowCaller(), flow.StopExecutionCommand{Target: target, CommandID: "stop-before-recovery", ExpectedGeneration: preview.HoldGeneration, Reason: "operator stop"})
+	if err != nil || !stop.Active {
+		t.Fatal(stop, err)
+	}
+	reconcileExhaustedOwnerTwice(t, peer)
+	if claim, err := rt.root.flow.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "no-implicit-after-stop"}); err != nil || claim.Request != nil {
+		t.Fatal("Stop allowed automatic execution", claim, err)
+	}
+	current, err := rt.root.flow.QueryCurrentWorkflow(t.Context(), "project", "A")
+	if err != nil || !reflect.DeepEqual(original, current) {
+		t.Fatal("Stop restarted workflow", current, err)
+	}
+	preview, err = rt.root.flow.PreviewExecutionStart(t.Context(), api.flowCaller(), flow.ExecutionStartPreviewRequest{Target: target, Mode: flow.StartExact})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := peer.server.development.startExecution(t.Context(), api.flowCaller(), flow.StartExecutionCommand{Target: target, Mode: preview.Mode, CommandID: "explicit-new-start", ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "new execution"})
+	if err != nil || len(start.Workflows) != 1 || start.Workflows[0].WorkflowRun == original.ID {
+		t.Fatal("explicit Start did not replace workflow", start, err)
+	}
+	preserved, err := rt.agents.store.Manifest(t.Context(), old.Admission.Lane, old.ID)
+	if err != nil || !reflect.DeepEqual(old, preserved) {
+		t.Fatal("explicit Start rewrote old admission", err)
+	}
+}
+
+// Repeated polling must retain one durable owner decision without re-dispatch.
+func reconcileExhaustedOwnerTwice(t *testing.T, peer *completionBridgePeer) {
+	t.Helper()
+	maestro, err := incident.OpenProcessStore(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer maestro.Close()
+	for range 2 {
+		if err = maestro.Incidents.ReconcileInvestigations(t.Context(), peer, "project"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

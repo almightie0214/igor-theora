@@ -34,6 +34,7 @@ func (s *developmentSession) operationTask(ctx context.Context, q flow.Execution
 		if task.ID != q.Task {
 			continue
 		}
+		task.Workflow.WorkflowRun = q.WorkflowRun
 		configured, found, err := s.operationTaskConfig(bundle, task, stage)
 		if err != nil || found {
 			return configured, err
@@ -49,6 +50,7 @@ func (s *developmentSession) operationTaskConfig(bundle flow.GoalBundle, task fl
 		}
 		project := crew.ProjectKey(bundle.Project)
 		config := DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, GoExecutable: p.GoExecutable, Stages: map[flow.DevelopmentStage]AgentBinding{stage: projectStageBinding(project, p, stage)}}
+		config.Workflow = task.Workflow.WorkflowRun
 		planned, err := planSessionTask(bundle.Project, config)
 		return planned, true, err
 	}
@@ -61,6 +63,7 @@ func (s *developmentSession) operationTaskConfig(bundle flow.GoalBundle, task fl
 			return DevelopmentTaskConfig{}, false, nil
 		}
 		configured.Stages = map[flow.DevelopmentStage]AgentBinding{stage: binding}
+		configured.Workflow = task.Workflow.WorkflowRun
 		planned, err := planSessionTask(bundle.Project, configured)
 		return planned, true, err
 	}

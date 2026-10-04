@@ -3,12 +3,11 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"reflect"
 	"testing"
 )
 
-func TestReviewerProviderStartRetainsReservedRound(t *testing.T) {
+func TestReviewerProviderStartSeparatesOldReservedRound(t *testing.T) {
 	for _, scenario := range []string{"held", "released", "other-stop", "provider-not-ready"} {
 		t.Run(scenario, func(t *testing.T) {
 			r, stopped := integrationReviewFixture(t)
@@ -39,20 +38,13 @@ func TestReviewerProviderStartRetainsReservedRound(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			start, err := r.StartExecution(t.Context(), ownerWakeCaller(original), providerStartCommand(t, r, original, "start-review", scenario != "provider-not-ready"))
-			if scenario != "held" {
-				if scenario == "other-stop" {
-					_, err = r.ResumeParked(t.Context(), ResumeParkedCommand{Project: original.Project, CommandID: "resume-review", ExpectedRun: original.RunID})
-				} else if err == nil && len(start.SourceBlockers) == 1 && start.SourceBlockers[0].Run == original.RunID {
-					err = ErrResumeDenied
-				}
-				if !errors.Is(err, ErrResumeDenied) {
-					t.Fatal("unsafe Review resumed", err)
-				}
-				return
-			}
+			queue, err = r.QueryIntegrationQueue(t.Context(), "repo/main")
 			if err != nil {
-				t.Fatal("same reserved Review could not resume after provider correction", err)
+				t.Fatal(err)
+			}
+			start, err := r.StartExecution(t.Context(), ownerWakeCaller(original), providerStartCommand(t, r, original, "start-review", scenario != "provider-not-ready"))
+			if err != nil || len(start.Workflows) != 1 || start.Workflows[0].WorkflowRun == original.WorkflowRun || len(start.Sources) != 0 || len(start.Paths) != 0 {
+				t.Fatal("Start retained Review execution", start, err)
 			}
 			assertReviewerWakeClaim(t, r, original, queue)
 		})
@@ -66,8 +58,8 @@ func assertReviewerWakeClaim(t *testing.T, r Root, old ExecutionRequest, queue [
 		t.Fatal(next, err)
 	}
 	q := next.Request
-	if q.ContinuationRun != old.RunID || q.WorkUnit != old.WorkUnit || !reflect.DeepEqual(q.Inputs, old.Inputs) || q.Integration == nil || q.Integration.Identity != queue[0].Identity {
-		t.Fatal("Review continuation changed exact inputs or reserved round", q)
+	if q.ContinuationRun != "" || q.WorkUnit == old.WorkUnit || q.WorkflowRun == old.WorkflowRun || len(q.Inputs) != 0 || q.Integration != nil || q.AccountingSourceRun != "" {
+		t.Fatal("new workflow reused Review inputs or reservation", q)
 	}
 	after, err := r.QueryIntegrationQueue(t.Context(), "repo/main")
 	if err != nil || !reflect.DeepEqual(queue, after) {

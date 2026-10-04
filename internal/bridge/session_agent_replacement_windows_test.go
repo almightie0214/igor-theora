@@ -10,7 +10,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"github.com/almightie0214/igor-theora/internal/crew"
-	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
@@ -58,18 +57,11 @@ func assertReplacementRecoverySource(t *testing.T, f *sessionFixture, authors []
 	if first.Admission.Budget.PreviousRun == authors[1].ID {
 		first = authors[1]
 	}
-	q := first.Admission.Origin.WorkExecution
-	evidence, ready, err := f.server.development.currentSessionRecovery(t.Context(), "project", flow.ExecutionTargetRun{Run: q.RunID, WorkflowRun: q.WorkflowRun})
-	if err != nil || !ready || evidence.Session != first.Admission.Session {
-		t.Fatal("removed Agent invalidated portable Start source", evidence, ready, err)
+	evidence, err := f.server.development.workSessionRecoveryIdentity(t.Context(), first)
+	if err != nil || evidence.Session != first.Admission.Session {
+		t.Fatal("removed Agent invalidated same-workflow Session identity", evidence, err)
 	}
-	current, err := f.server.runtime.root.crew.QueryCurrent(t.Context(), "project")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ready, err = f.server.development.completionContinuationReady(t.Context(), current, first); err != nil || !ready {
-		t.Fatal("removed Agent invalidated completion repair Session", ready, err)
-	}
+
 }
 
 func replaceProjectImplementer(t *testing.T, f *sessionFixture) {

@@ -13,7 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func TestFreshRecoveryLongFamilyPreparesOrdinarySession(t *testing.T) {
+func TestCheckpointStartLongContextPreparesOrdinarySession(t *testing.T) {
 	rt, err := openRuntime(t.Context(), resolvedTestConfig(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestFreshRecoveryLongFamilyPreparesOrdinarySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepared, err := store.PrepareWorkSession(t.Context(), studio.PrepareWorkSessionCommand{Project: string(q.Project), CommandID: "prepare-long-family", WorkflowRun: q.WorkflowRun, Purpose: q.SessionPurpose, ContextKey: q.ContextKey, Handoff: studio.WorkSessionHandoff{Goal: string(q.Goal), Task: string(q.Task), Facts: json.RawMessage(`{}`)}})
-	if err != nil || prepared.ContextKey == source.ContextKey || prepared.Session == "" {
+	if err != nil || prepared.WorkflowRun == source.WorkflowRun || prepared.Session == "" {
 		t.Fatal("fresh family failed ordinary Session preparation", prepared, err)
 	}
 }
@@ -48,18 +48,6 @@ func restartLongFamilyClaim(t *testing.T, r flow.Root, source flow.ExecutionRequ
 		t.Fatal(err)
 	}
 	startFlowFixture(t, r, source.Project, "fresh-long-family")
-	command, err := r.PlanTaskCompletionRecovery(t.Context(), source.Project, source.Goal, source.Task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command.OwnerEvidence = &flow.TaskCompletionOwnerEvidence{FreshEligible: true, Sources: binding.Sources}
-	if _, err = r.RecoverTaskCompletion(t.Context(), command); err != nil {
-		t.Fatal(err)
-	}
 	return harnessClaim(t, r, "fresh-long-family-claim")
 }
 

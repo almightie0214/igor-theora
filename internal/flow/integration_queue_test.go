@@ -60,9 +60,10 @@ func integrationReadyBundle(t *testing.T, r Root, b GoalBundle) SettleCommand {
 	}
 	approveClaimFixture(t, r, project)
 	q, err := r.Claim(ctx, ClaimCommand{Project: project, Goal: b.ID, CommandID: "seed"})
-	if err != nil || q.Request == nil || q.Request.WorkUnit != "seed" {
+	if err != nil || q.Request == nil {
 		t.Fatalf("seed: %+v %v", q, err)
 	}
+	assertFixtureAuthoredWork(t, r, *q.Request, "seed")
 	c := successResult(*q.Request)
 	c.Outputs = nil
 	for _, p := range b.Tasks[0].Workflow.Units[0].Outputs {

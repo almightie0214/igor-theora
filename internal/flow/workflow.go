@@ -7,6 +7,7 @@ var ErrWorkUnit = errors.New("invalid_work_unit")
 
 // WorkflowRun owns Task progress through registered work and accepted results.
 type WorkflowRun struct {
+	StartCommit        string
 	ID                 string
 	Project            ProjectKey
 	Goal               GoalID

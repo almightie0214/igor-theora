@@ -6,14 +6,16 @@ import (
 	"time"
 )
 
-func TestTaskStartRejectsSessionFromOtherWorkflow(t *testing.T) {
+func TestTaskStartUsesFreshWorkflowWithoutSessionReadiness(t *testing.T) {
 	r, _, q := providerRefusalFixture(t)
 	ctx := t.Context()
 	startCommand := providerStartCommand(t, r, q, "provider-start", true)
-	startCommand.SessionRecovery[q.RunID] = SessionRecoveryEvidence{WorkflowRun: "another-workflow", Session: "session"}
 	start, err := r.StartExecution(ctx, ownerWakeCaller(q), startCommand)
 	if err != nil || len(start.Sources) != 0 || len(start.SourceBlockers) != 0 {
 		t.Fatal("foreign workflow Session became continuation", start, err)
+	}
+	if len(start.Workflows) != 1 || start.Workflows[0].WorkflowRun == q.WorkflowRun {
+		t.Fatal("Start retained old workflow", start)
 	}
 	if replay, err := r.StartExecution(ctx, ownerWakeCaller(q), startCommand); err != nil || !reflect.DeepEqual(replay, start) {
 		t.Fatal("start response replay changed", replay, start)
@@ -73,9 +75,5 @@ func providerStartCommand(t *testing.T, r Root, q ExecutionRequest, id string, r
 		t.Fatal(err)
 	}
 	command := startCommand(preview, id)
-	command.SessionRecovery = map[string]SessionRecoveryEvidence{}
-	if ready {
-		command.SessionRecovery[q.RunID] = sessionRecoveryForTest(t, r, q.RunID)
-	}
 	return command
 }

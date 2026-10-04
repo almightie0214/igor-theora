@@ -11,11 +11,11 @@ import (
 func TestTaskPathsIndependentAndPreserved(t *testing.T) {
 	ctx := context.Background()
 	root, scratch := t.TempDir(), t.TempDir()
-	a, err := PlanTaskPaths(root, scratch, "project", "goal", "a")
+	a, err := PlanTaskPaths(root, scratch, "project", "goal", "a", "workflow-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := PlanTaskPaths(root, scratch, "project", "goal", "b")
+	b, err := PlanTaskPaths(root, scratch, "project", "goal", "a", "workflow-b")
 	if err != nil || a.Worktrees == b.Worktrees || a.Scratch == b.Scratch {
 		t.Fatal(a, b, err)
 	}

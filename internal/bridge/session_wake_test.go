@@ -60,7 +60,7 @@ func TestStartRecoveryFailureReplayRequiresNewCommand(t *testing.T) {
 	}
 }
 
-func TestCanceledStartCleanupEndsExactAuthority(t *testing.T) {
+func TestCanceledStartLeavesScopeUnchanged(t *testing.T) {
 	api, _, rt := localAPIFixture(t)
 	bundle := harnessBundle()
 	if _, err := rt.root.flow.Publish(t.Context(), flow.PublishCommand{Project: bundle.Project, CommandID: "publish-canceled-cleanup", Bundle: bundle}); err != nil {
@@ -72,18 +72,18 @@ func TestCanceledStartCleanupEndsExactAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := flow.StartExecutionCommand{Target: preview.Target, CommandID: "canceled-cleanup", Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "fixture Start"}
-	receipt, err := rt.root.flow.StartExecution(t.Context(), caller, command)
+	before, err := rt.root.flow.QueryExecutionScope(t.Context(), bundle.Project)
 	if err != nil {
 		t.Fatal(err)
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	session := developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}}
-	if err = session.abortFailedStart(canceled, receipt, nil); err != nil {
+	if _, err = session.startExecution(canceled, caller, command); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	scope, err := rt.root.flow.QueryExecutionScope(t.Context(), bundle.Project)
-	if err != nil || scope.Active || scope.EndReason != "start_recovery_failed" {
+	if err != nil || !reflect.DeepEqual(scope, before) {
 		t.Fatal(scope, err)
 	}
 }
@@ -153,8 +153,8 @@ func TestStartReplayAfterRecoveryKeepsReceiptAndProgress(t *testing.T) {
 	}
 	changed = command
 	changed.CommandID += "-new"
-	if _, err = session.startExecution(t.Context(), caller, changed); !errors.Is(err, flow.ErrExecutionStartStale) {
-		t.Fatal("new command reused stale preview", err)
+	if observed, err := session.startExecution(t.Context(), caller, changed); err != nil || observed.Disposition != flow.StartAlreadyRunning {
+		t.Fatal("concurrent Start did not observe active scope", observed, err)
 	}
 }
 
@@ -180,18 +180,6 @@ func completedStartRecoveryFixture(t *testing.T) (*LocalAPI, *bridgeRuntime, flo
 	command := flow.StartExecutionCommand{Target: preview.Target, CommandID: "lost-response-start", Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "resume original Task"}
 	first, err := r.StartExecution(t.Context(), caller, command)
 	if err != nil {
-		t.Fatal(err)
-	}
-	recovery, err := r.PlanTaskCompletionRecovery(t.Context(), source.Project, source.Goal, source.Task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), recovery)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recovery.OwnerEvidence = &flow.TaskCompletionOwnerEvidence{FreshEligible: true, Sources: binding.Sources}
-	if _, err = r.RecoverTaskCompletion(t.Context(), recovery); err != nil {
 		t.Fatal(err)
 	}
 	next := harnessClaim(t, r, "replay-successor")
@@ -229,17 +217,24 @@ func TestStartReplayCannotWakeHeldScope(t *testing.T) {
 	}
 }
 
-func TestStartRecoveryRaceUsesCommittedReceipt(t *testing.T) {
-	api, rt, _, first, _ := completedStartRecoveryFixture(t)
+func TestConcurrentStartReplayUsesCommittedWorkflow(t *testing.T) {
+	api, rt, command, first, _ := completedStartRecoveryFixture(t)
 	session := developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}}
-	// This is the immutable path snapshot read before another owner completed
-	// recovery. The successor is now active; planning it again returns not_found.
-	if err := session.recoverExplicitStart(t.Context(), first); err != nil {
-		t.Fatal("concurrent recovery receipt was ignored", err)
+	type result struct {
+		receipt flow.ExecutionStartReceipt
+		err     error
 	}
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := session.recoverExplicitStart(canceled, first); err != nil {
-		t.Fatal("lost response after commit was treated as failed recovery", err)
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			got, err := session.startExecution(t.Context(), api.flowCaller(), command)
+			results <- result{got, err}
+		}()
+	}
+	for range 2 {
+		got := <-results
+		if got.err != nil || !reflect.DeepEqual(got.receipt, first) {
+			t.Fatal(got)
+		}
 	}
 }

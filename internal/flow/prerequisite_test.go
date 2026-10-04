@@ -49,7 +49,7 @@ func prerequisiteBlockedBundle(t *testing.T, b GoalBundle) (Root, SettleCommand)
 	r := integrationRoot(t)
 	integrationReadyBundle(t, r, b)
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "B"})
-	if err != nil || q.Request == nil || q.Request.WorkUnit != "B" {
+	if err != nil || q.Request == nil || q.Request.WorkUnit != currentFixtureWork(t, r, *q.Request, "B") {
 		t.Fatal(q, err)
 	}
 	c := successResult(*q.Request)

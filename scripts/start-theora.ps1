@@ -29,10 +29,12 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
-    $maestro = Join-Path $runtimeRoot 'maestro.exe'
-    $bridge = Join-Path $runtimeRoot 'bridge.exe'
-    & go build -o $runtimeRoot ./cmd/maestro ./cmd/bridge
-    if ($LASTEXITCODE -ne 0) { throw 'Maestro or Bridge build failed.' }
+    $maestro = Join-Path $runtimeRoot 'IgorTheoraMaestro.exe'
+    $bridge = Join-Path $runtimeRoot 'IgorTheora.exe'
+    & go build -o $maestro ./cmd/maestro
+    if ($LASTEXITCODE -ne 0) { throw 'IgorTheoraMaestro build failed.' }
+    & go build -o $bridge ./cmd/bridge
+    if ($LASTEXITCODE -ne 0) { throw 'IgorTheora build failed.' }
 
     Write-Host "Open http://127.0.0.1:$Port/ in a browser."
     Write-Host 'Keep this window open. Press Ctrl+C to stop the server.'

@@ -2,16 +2,20 @@ package flow
 
 import "testing"
 
-func TestTaskCompletionRestartPublicationReleasesDependency(t *testing.T) {
+func TestTaskCompletionNewStartPublicationReleasesDependency(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t, func(b *GoalBundle) {
 		downstream := validBundle().Tasks[0]
 		downstream.ID, downstream.Key, downstream.Workflow.WorkflowRun = "downstream", "downstream", "downstream-graph"
 		b.Tasks = append(b.Tasks, downstream)
 		b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	})
-	if _, err := r.RecoverTaskCompletion(t.Context(), c); err != nil {
+	scope := mustExecutionScope(t, r, c.Project)
+	if err := r.AbortExecutionStart(t.Context(), c.Project, scope.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
+	caller := ownerWakeCaller(restartFixtureSource(c))
+	p := mustStartPreview(t, r, caller, ExecutionTarget{Project: c.Project}, StartExact)
+	startFromPreview(t, r, caller, p, "publication-new-start")
 	ready := completeFreshRestartReview(t, r, c)
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "complete-publication"})
 	if err != nil || claim.Request == nil {
@@ -31,12 +35,16 @@ func TestTaskCompletionRestartPublicationReleasesDependency(t *testing.T) {
 func completeFreshRestartReview(t *testing.T, r Root, c TaskCompletionRecoveryCommand) ReadyIntegrationCommand {
 	t.Helper()
 	var ready ReadyIntegrationCommand
+	implementation := claimFreshSubmissionFixture(t, r, restartFixtureSource(c))
 	for _, stage := range []DevelopmentStage{DevelopmentImplement, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
-		claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "complete-fresh-" + string(stage)})
-		if err != nil || claim.Request == nil {
-			t.Fatal(stage, claim, err)
+		q := implementation
+		if stage != DevelopmentImplement {
+			claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "complete-fresh-" + string(stage)})
+			if err != nil || claim.Request == nil {
+				t.Fatal(stage, claim, err)
+			}
+			q = *claim.Request
 		}
-		q := *claim.Request
 		if stage != DevelopmentImplement && q.FreshRecovery != nil {
 			t.Fatal("Implement account leaked into downstream stage", stage)
 		}

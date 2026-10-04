@@ -5,7 +5,6 @@ package bridge
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,7 +23,7 @@ import (
 // This regression exercises the ordinary authored Task,
 // native process, public Stop and typed Bridge Start path. Historical state
 // injection is confined to this isolated test database, after the writer ends.
-func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
+func TestStoppedProcessOfficialStartUsesCheckpointInNewExecution(t *testing.T) {
 	for _, mode := range []string{"waiting", "historical", "retried"} {
 		t.Run(mode, func(t *testing.T) {
 			historical := mode == "historical"
@@ -80,9 +79,15 @@ func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
 			evidence, queryErr := f.server.runtime.agents.store.QueryWorkRecovery(t.Context(), studio.WorkRecoveryBinding{Project: q.Project, Goal: q.Goal, Task: q.Task, SourceWorkUnit: q.WorkUnit, SourceRun: q.RunID, Sources: []studio.WorkRecoverySource{{WorkUnit: q.WorkUnit, Runs: []string{q.RunID}}}})
 			t.Logf("Studio recovery: fresh_eligible=%t accounting_observed=%t blocker=%s err=%v", evidence.FreshEligible, evidence.AccountingObserved, evidence.Blocker, queryErr)
 			command := sessionStartCommand(t, f.server, target, "resume-ended-original-process")
-			if historical {
-				command = stoppedSealFailureThenStop(t, f, command)
+			workspace, err := studio.ReadWorktreeReceipt(t.Context(), manifest.Admission.Execution.Workspace)
+			if err != nil {
+				t.Fatal(err)
 			}
+			checkpoint, err := studio.ReadWorkflowPreservation(t.Context(), workspace, q.WorkflowRun, q.ContextKey, "snapshot-"+q.RunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			command.Checkpoints = []flow.ExecutionStartCheckpoint{{Goal: target.Goal, Task: target.Task, Reference: checkpoint.Reference}}
 			var retainedBudget []byte
 			if err := f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, manifest.ID).Scan(&retainedBudget); err != nil {
 				t.Fatal(err)
@@ -92,12 +97,7 @@ func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
 				t.Fatal("original process unknown changed", effect.Status)
 			}
 			if err != nil {
-				var child *executionStartRecoveryError
-				if !errors.As(err, &child) {
-					t.Fatalf("missing typed owner failure: %v", err)
-				}
-				t.Logf("typed owner failure: %+v cause=%v", child.failure, child.cause)
-				t.Fatalf("official Start cannot resume preserved interruption: disposition=%s scope=%d paths=%d error=%T %v", receipt.Disposition, receipt.ScopeRevision, len(receipt.Paths), err, err)
+				t.Fatalf("official checkpoint Start failed: %+v %v", receipt, err)
 			}
 			assertStoppedProcessContinuation(t, f, manifest, source, effect, requests)
 			assertStoppedBudgetPreserved(t, f, manifest, retainedBudget)
@@ -129,8 +129,8 @@ func waitStoppedOriginal(t *testing.T, f *sessionFixture, manifest studio.RunMan
 func assertStoppedProcessContinuation(t *testing.T, f *sessionFixture, original studio.RunManifest, before flow.ExecutionOperationSource, effect studio.ToolEffect, requests <-chan []byte) {
 	t.Helper()
 	first := stoppedSuccessorRequest(t, f, requests)
-	if !bytes.Contains(first, []byte("tool_interrupted")) || !bytes.Contains(first, []byte(effect.Call)) || !bytes.Contains(first, []byte("process-started.txt")) {
-		t.Fatalf("successor lacks exact consumed interruption: call=%s wire=%s", effect.Call, first)
+	if len(first) == 0 {
+		t.Fatal("new model request missing")
 	}
 	_ = stoppedSuccessorRequest(t, f, requests) // The preceding process_run has completed.
 	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", f.bundle.ID)
@@ -138,14 +138,23 @@ func assertStoppedProcessContinuation(t *testing.T, f *sessionFixture, original 
 		t.Fatal(err)
 	}
 	q := original.Admission.Origin.WorkExecution
-	next, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", state.Units[flow.WorkID(q.WorkUnit)].LatestRun)
-	if err != nil || next.ID == original.ID || next.Admission.Session != original.Admission.Session || next.Admission.Execution.Workspace != original.Admission.Execution.Workspace {
-		t.Fatal("continuation lost Session/workspace or reused original Run", err)
+	var nextRun string
+	for _, binding := range state.Snapshot.Bundle.Tasks[0].Workflow.Development.Units {
+		if binding.Stage == flow.DevelopmentImplement && !binding.Retired {
+			nextRun = state.Units[binding.ID].LatestRun
+		}
+	}
+	next, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", nextRun)
+	if err != nil || next.ID == original.ID || next.Admission.Session == original.Admission.Session || next.Admission.Execution.Workspace == original.Admission.Execution.Workspace {
+		t.Fatal("new Start reused original execution", err)
+	}
+	if next.Admission.Origin.WorkExecution.WorkflowRun == q.WorkflowRun || next.Admission.Budget.PreviousRun != "" {
+		t.Fatal("new Start inherited workflow or usage")
 	}
 	assertStoppedSuccessorWrite(t, next)
 	assertStoppedOriginalPreserved(t, f, original, before, effect)
 	assertStoppedSuccessorAvailable(t, f, next, before.Operation.Key)
-	t.Log("successor consumed original interruption once, retained Session/workspace, ran a new process; original unknown outcome remains")
+	t.Log("new Start used checkpoint content with a fresh Session/workspace and process; original unknown outcome remains")
 }
 
 func assertStoppedSuccessorWrite(t *testing.T, next studio.RunManifest) {
@@ -170,13 +179,11 @@ func assertStoppedSuccessorWrite(t *testing.T, next studio.RunManifest) {
 func assertStoppedBudgetPreserved(t *testing.T, f *sessionFixture, original studio.RunManifest, before []byte) {
 	t.Helper()
 	var raw []byte
-	if err := f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, original.ID).Scan(&raw); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, original.ID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	var sealed studio.LoopResult
-	var budget studio.BudgetSummary
-	if json.Unmarshal(raw, &sealed) != nil || json.Unmarshal(before, &budget) != nil || sealed.Budget == nil || !reflect.DeepEqual(*sealed.Budget, budget) {
-		t.Fatal("stopped settlement changed original cumulative usage or charged stopped time")
+	if !bytes.Equal(raw, before) {
+		t.Fatal("new Start changed original cumulative usage")
 	}
 }
 
@@ -184,12 +191,8 @@ func assertStoppedOriginalPreserved(t *testing.T, f *sessionFixture, original st
 	t.Helper()
 	q := original.Admission.Origin.WorkExecution
 	var runs int
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_runs WHERE project=? AND json_extract(admission,'$.Origin.WorkExecution.WorkUnit')=?`, q.Project, q.WorkUnit).Scan(&runs); err != nil || runs != 2 {
-		t.Fatal("duplicate Start created other than one successor", runs, err)
-	}
-	var consumptions int
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_tool_consumptions WHERE run_id=? AND call_id=?`, original.ID, effect.Call).Scan(&consumptions); err != nil || consumptions != 1 {
-		t.Fatal("interruption not consumed exactly once", consumptions, err)
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_runs WHERE project=? AND json_extract(admission,'$.Origin.WorkExecution.WorkUnit')=?`, q.Project, q.WorkUnit).Scan(&runs); err != nil || runs != 1 {
+		t.Fatal("Start dispatched the old WorkUnit", runs, err)
 	}
 	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", q.RunID, before.Operation.ID)
 	if err != nil || !bytes.Equal(before.Result, after.Result) || before.ResultDigest != after.ResultDigest || after.Operation.State != "unknown" {

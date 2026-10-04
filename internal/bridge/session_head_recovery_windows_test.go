@@ -3,9 +3,9 @@
 package bridge
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,7 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func TestProjectStartRecoversMissingSessionHeadFromPreservedWork(t *testing.T) {
+func TestProjectStartDoesNotRequireOldSessionHistory(t *testing.T) {
 	for _, lostLedger := range []bool{false, true} {
 		t.Run(map[bool]string{false: "head", true: "ledger"}[lostLedger], func(t *testing.T) { testProjectSessionRecovery(t, lostLedger) })
 	}
@@ -85,16 +85,9 @@ func removeSessionHistoryForRecovery(t *testing.T, f *sessionFixture, first stud
 			t.Fatal(err)
 		}
 	}
-	q := first.Admission.Origin.WorkExecution
-	if _, ready, err := f.server.development.currentSessionRecovery(t.Context(), "project", flow.ExecutionTargetRun{Run: q.RunID, WorkflowRun: q.WorkflowRun}); err != nil || !ready {
-		t.Fatal("missing head discarded retained work", ready, err)
-	}
-	current, err := f.server.runtime.root.crew.QueryCurrent(t.Context(), "project")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ready, err := f.server.development.completionContinuationReady(t.Context(), current, first); err != nil || !ready {
-		t.Fatal("completion recovery discarded retained work", ready, err)
+	identity, err := f.server.development.workSessionRecoveryIdentity(t.Context(), first)
+	if err != nil || identity.WorkflowRun != first.Admission.Origin.WorkExecution.WorkflowRun {
+		t.Fatal("old work identity was not preserved", identity, err)
 	}
 }
 
@@ -109,32 +102,13 @@ func assertRecoveredSessionLineage(t *testing.T, f *sessionFixture, bundle flow.
 	if next.ID == first.ID {
 		next = authors[1]
 	}
-	if next.Admission.Session != first.Admission.Session || next.Admission.Origin.WorkExecution.WorkflowRun != q.WorkflowRun || next.Admission.Execution.Workspace != first.Admission.Execution.Workspace || next.Admission.Budget.PreviousRun != first.ID {
-		t.Fatal("Session-only recovery changed work lineage", next.Admission)
+	if next.Admission.Session == first.Admission.Session || next.Admission.Origin.WorkExecution.WorkflowRun == q.WorkflowRun || next.Admission.Execution.Workspace == first.Admission.Execution.Workspace || next.Admission.Budget.PreviousRun != "" {
+		t.Fatal("new Start reused old work lineage", next.Admission)
 	}
-	wantReason := "session_head_restored_from_source_ledger"
-	if lostLedger {
-		wantReason = "session_context_unavailable_rebuilt_from_retained_work"
-	}
-	if (next.Admission.SessionSource == nil) != lostLedger || next.Admission.SessionRecoveryReason != wantReason {
-		t.Fatal("missing explicit Session recovery evidence", next.Admission)
-	}
-	if lostLedger {
-		assertRebuiltSessionWire(t, f, next, wantReason, q.RunID)
+	if next.Admission.SessionSource != nil || next.Admission.SessionRecoveryReason != "" {
+		t.Fatal("new Start required old Session", next.Admission)
 	}
 	return next
-}
-
-func assertRebuiltSessionWire(t *testing.T, f *sessionFixture, next studio.RunManifest, reason, source string) {
-	t.Helper()
-	evidence, err := f.server.runtime.agents.store.DispatchEvidence(t.Context(), next.Admission.Lane, next.ID, string(next.ID)+"-inv-1-http")
-	if err != nil || evidence.Invocation == nil {
-		t.Fatal("reconstructed request unavailable", err)
-	}
-	wire, err := json.Marshal(evidence.Invocation.Request)
-	if err != nil || !strings.Contains(string(wire), reason) || !strings.Contains(string(wire), source) {
-		t.Fatal("actual request omitted reconstructed source evidence", err)
-	}
 }
 
 func assertRecoveredSessionWork(t *testing.T, f *sessionFixture, first, next studio.RunManifest, marker string, before studio.BudgetSummary, checkpoints int) {
@@ -143,9 +117,11 @@ func assertRecoveredSessionWork(t *testing.T, f *sessionFixture, first, next stu
 	if raw, err := os.ReadFile(marker); err != nil || string(raw) != "retained code, not a fresh checkout\n" {
 		t.Fatal("preserved code lost", err)
 	}
-	after := projectRunBudget(t, f, next)
-	if before.InvocationMeterTotal("input").Value == nil || after.InvocationMeterTotal("input").Value == nil || *after.InvocationMeterTotal("input").Value < *before.InvocationMeterTotal("input").Value {
-		t.Fatal("cumulative usage reset", before, after)
+	if after := projectRunBudget(t, f, first); !reflect.DeepEqual(before, after) {
+		t.Fatal("new Start changed old usage", before, after)
+	}
+	if _, err := os.Stat(filepath.Join(next.Admission.Execution.Workspace, filepath.Base(marker))); !os.IsNotExist(err) {
+		t.Fatal("new Start copied uncheckpointed old dirty work", err)
 	}
 	var oldCheckpoints int
 	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_completion_checkpoints WHERE workflow_id=? AND source_execution=?`, q.WorkflowRun, q.RunID).Scan(&oldCheckpoints); err != nil || oldCheckpoints != 0 {

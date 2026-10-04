@@ -9,11 +9,12 @@ func TestSubmissionRecoveryProjectionRequiresAcceptedOwnerReceipt(t *testing.T) 
 	r, c, original := unsealedSubmissionContinuationFixture(t, "")
 	assertSubmissionRecoveryProjection(t, r, original, c.ResultDigest, false)
 	assertSubmissionRecoverySnapshot(t, r, original, "unknown")
-	if _, err := r.RecoverTaskCompletion(t.Context(), c); err != nil {
-		t.Fatal(err)
+	requestOwnerStart(t, r, original, "fresh-without-owner-continuation")
+	if _, err := r.RecoverTaskCompletion(t.Context(), c); err == nil {
+		t.Fatal("new Start authorized old submission continuation")
 	}
-	assertSubmissionRecoveryProjection(t, r, original, c.ResultDigest, true)
-	assertSubmissionRecoverySnapshot(t, r, original, "settled")
+	assertSubmissionRecoveryProjection(t, r, original, c.ResultDigest, false)
+	assertOriginalSubmissionUnknown(t, r, original)
 	assertSubmissionRecoveryProjection(t, r, original, [32]byte{99}, false)
 	if _, err := r.ResumeParked(t.Context(), ResumeParkedCommand{Project: original.Project, CommandID: "generic-unknown-resume", ExpectedRun: original.RunID}); err == nil {
 		t.Fatal("accepted owner receipt widened generic unknown resume")
@@ -24,7 +25,7 @@ func TestSubmissionRecoveryProjectionRequiresAcceptedOwnerReceipt(t *testing.T) 
 		t.Fatal(err)
 	}
 	assertSubmissionRecoveryProjection(t, r, original, c.ResultDigest, false)
-	assertSubmissionRecoverySnapshot(t, r, original, "unknown")
+	assertOriginalSubmissionUnknown(t, r, original)
 }
 
 func assertSubmissionRecoverySnapshot(t *testing.T, r Root, q ExecutionRequest, want string) {

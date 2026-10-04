@@ -42,6 +42,7 @@ func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope Exec
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_execution_records r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id
+ JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id
  WHERE r.project=? AND r.state='running'
 	AND NOT EXISTS(SELECT 1 FROM flow_execution_operations operation WHERE operation.project=r.project AND operation.run_id=r.id AND operation.state!='settled')
  AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id

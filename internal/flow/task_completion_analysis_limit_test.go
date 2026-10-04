@@ -60,28 +60,23 @@ func cappedInvestigationFixture(t *testing.T, action string) (Root, Investigatio
 	return r, c, items[0].Source
 }
 
+// Owner planning uses the existing accepted Start; it never issues a second Start.
 func completionCommandForInvestigation(t *testing.T, r Root, source InvestigationSource) TaskCompletionRecoveryCommand {
 	t.Helper()
-	caller := ownerWakeCaller(ExecutionRequest{Project: source.Project})
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: source.Project, Goal: source.Goal, Task: source.Task}, StartExact)
-	start := startFromPreview(t, r, caller, preview, "capped-completion-start")
-	if len(start.Paths) != 1 {
-		t.Fatal("Start did not preserve a selected Task completion path", start)
-	}
-	p := start.Paths[0]
-	lineage, err := r.QueryTaskCompletionLineage(t.Context(), source.Project, source.Goal, source.Task)
+	c, err := r.PlanTaskCompletionRecovery(t.Context(), source.Project, source.Goal, source.Task)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := TaskCompletionRecoveryCommand{Project: source.Project, Goal: source.Goal, Task: source.Task, SourceWork: source.WorkUnit, SourceRun: source.Run, ResultDigest: source.ResultDigest, CommandID: "capped-completion-recover", PathReference: p.Reference, ExpectedWorkflowRun: lineage.WorkflowRun, IntentDigest: p.IntentDigest, ScopeRevision: start.ScopeRevision, HoldGeneration: p.HoldGeneration, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true}}
+	if c.SourceRun != source.Run {
+		t.Fatal("plan selected another source", c)
+	}
 	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.OwnerEvidence.Sources = binding.Sources
+	c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, Sources: binding.Sources}
 	return c
 }
-
 func TestTaskCompletionAnalysisLimitPreservesAcceptedEvidence(t *testing.T) {
 	for _, action := range []string{"revise_plan", "observe", "user_decision"} {
 		t.Run(action, func(t *testing.T) {

@@ -146,9 +146,10 @@ func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome strin
 	}
 	settleInitialIntegrationStagesWithLearning(t, r, b, gateOutcome, learning)
 	claim, err = r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "review"})
-	if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(DevelopmentReview) {
+	if err != nil || claim.Request == nil {
 		t.Fatalf("review: %+v %v", claim, err)
 	}
+	assertFixtureAuthoredWork(t, r, *claim.Request, WorkID(DevelopmentReview))
 	c = successResult(*claim.Request)
 	c.CommandID, c.ResultID, c.Outcome = "review-result", "review-result", "changes_requested"
 	port := developmentPort("review", "review_result")
@@ -276,9 +277,10 @@ func settleInitialIntegrationStagesWithLearning(t *testing.T, r Root, b GoalBund
 			continue
 		}
 		q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "initial-" + string(stage)})
-		if err != nil || q.Request == nil || q.Request.WorkUnit != WorkID(stage) {
+		if err != nil || q.Request == nil {
 			t.Fatalf("%s: %+v %v", stage, q, err)
 		}
+		assertFixtureAuthoredWork(t, r, *q.Request, WorkID(stage))
 		outcome := DevelopmentClean
 		if stage == DevelopmentGate {
 			outcome = DevelopmentGatePassed

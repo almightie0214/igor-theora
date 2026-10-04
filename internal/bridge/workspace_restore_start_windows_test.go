@@ -16,7 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func TestProjectStartCompletesInterruptedWorkspaceRestore(t *testing.T) {
+func TestProjectStartUsesCheckpointWithoutRepairingOldWorkspace(t *testing.T) {
 	var assessments atomic.Int32
 	var f *sessionFixture
 	f = productPipelineFixture(t, func(r budgetplan.Request) budgetplan.Assessment {
@@ -56,11 +56,13 @@ func TestProjectStartCompletesInterruptedWorkspaceRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := sessionStartCommand(t, f.server, target, "resume-interrupted-restore")
+	command.Checkpoints = []flow.ExecutionStartCheckpoint{{Goal: target.Goal, Task: target.Task, Reference: p.Reference}}
 	f.api(t, "/api/execution/control/start", localExecutionStartCommand{
 		Project: target.Project, Kind: flow.TargetTask, Goal: target.Goal, Task: target.Task,
 		CommandID: command.CommandID, Mode: command.Mode, ExpectedHoldGeneration: command.ExpectedHoldGeneration,
 		ExpectedScopeRevision: command.ExpectedScopeRevision, ExpectedGraphs: command.ExpectedGraphs,
 		PreviewDigest: command.PreviewDigest, Reason: command.Reason,
+		Checkpoints: command.Checkpoints,
 	}, nil)
 	waitProductCompletion(t, f, bundle)
 	assertWorkspaceRestoreCompletion(t, f, bundle, first, w, p)
@@ -73,12 +75,18 @@ func assertWorkspaceRestoreCompletion(t *testing.T, f *sessionFixture, bundle fl
 		t.Fatal("missing resumed attempt", len(authors))
 	}
 	for _, next := range authors {
-		if next.Admission.Session != first.Admission.Session || next.Admission.Origin.WorkExecution.WorkflowRun != first.Admission.Origin.WorkExecution.WorkflowRun || next.Admission.Execution.Workspace != w.Path {
-			t.Fatal("restore replaced workflow, Session or workspace", next.Admission)
+		if next.ID == first.ID {
+			continue
+		}
+		if next.Admission.Session == first.Admission.Session || next.Admission.Origin.WorkExecution.WorkflowRun == first.Admission.Origin.WorkExecution.WorkflowRun || next.Admission.Execution.Workspace == w.Path {
+			t.Fatal("Start reused interrupted workspace", next.Admission)
+		}
+		if next.Admission.Origin.WorkExecution.StartCommit != p.Commit {
+			t.Fatal("new workspace did not select full checkpoint", next.Admission.Origin.WorkExecution)
 		}
 	}
-	if pending, err := studio.WorkSessionWorkspaceRestorePending(first); err != nil || pending {
-		t.Fatal("Start skipped pending restore", pending, err)
+	if pending, err := studio.WorkSessionWorkspaceRestorePending(first); err != nil || !pending {
+		t.Fatal("Start changed old pending restore", pending, err)
 	}
 	replay, err := studio.ReadWorkflowPreservation(t.Context(), w, p.Workflow, p.ContextKey, p.Command)
 	if err != nil || replay != p {

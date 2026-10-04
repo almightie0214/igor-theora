@@ -51,7 +51,7 @@ func TestResolveConfigPeerRequestTimeout(t *testing.T) {
 
 func TestResolveBridgePathUsesExecutableSibling(t *testing.T) {
 	directory := t.TempDir()
-	name := "bridge"
+	name := "IgorTheora"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -60,7 +60,7 @@ func TestResolveBridgePathUsesExecutableSibling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resolved, err := resolveBridgePath("", filepath.Join(directory, "maestro"))
+	resolved, err := resolveBridgePath("", filepath.Join(directory, "IgorTheoraMaestro"))
 	if err != nil {
 		t.Fatalf("resolveBridgePath() error = %v", err)
 	}

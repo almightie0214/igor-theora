@@ -8,18 +8,13 @@ import (
 func TestSubmissionAssessmentRecoveryProtectsOtherExecutionHistory(t *testing.T) {
 	for _, boundary := range []string{"unknown", "missing-result", "running"} {
 		t.Run(boundary, func(t *testing.T) {
-			r, q, _, result := exhaustedSubmissionAssessmentFixture(t)
+			r, q, _, _ := exhaustedSubmissionAssessmentFixture(t)
 			bundle, err := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
 			graph := lineageTask(bundle, q.Task).Workflow
-			c := TaskCompletionRecoveryCommand{Project: q.Project, SourceRun: q.RunID, Stage: DevelopmentImplement, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true, ContinuationReady: true, PreflightStop: submissionAssessmentPreflightFixture(result)}}
 			err = r.store.write(t.Context(), func(tx *sql.Tx) error {
-				_, err := resumeSubmissionAssessmentRecovery(t.Context(), tx, c, q)
-				if err != nil {
-					return err
-				}
 				if err = validateRestartNode(t.Context(), tx, q, graph, q.WorkUnit, false); err != nil {
 					t.Fatal("control source rejected", err)
 				}

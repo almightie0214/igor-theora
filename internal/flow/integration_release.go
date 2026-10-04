@@ -108,20 +108,25 @@ func integrationSettlementSource(ctx context.Context, tx *sql.Tx, c SettleIntegr
 	}
 	e.Project = c.Project
 	q.Goal, q.Task = e.Goal, e.Task
-	_, g, s, err := loadDevelopmentSnapshot(ctx, tx, q)
+	if err = loadWorkflowAttempt(ctx, tx, &q); err != nil {
+		return e, q, g, err
+	}
+	if !e.Reserved || q.WorkflowRun != e.WorkflowRun || q.WorkflowRun != c.ExpectedWorkflowRun {
+		return e, q, g, ErrIntegrationSettlement
+	}
+	g, err = readWorkflowSpecification(ctx, tx, q.Project, q.WorkflowRun)
 	if err != nil {
 		return e, q, g, err
 	}
-	if !e.Reserved || g.WorkflowRun != c.ExpectedWorkflowRun {
+	binding, found := developmentBinding(g, q.WorkUnit)
+	if !found || !integrationStage(binding.Stage) || binding.BranchID != e.BranchID || binding.Round != e.Round {
 		return e, q, g, ErrIntegrationSettlement
 	}
-	for _, n := range s.Units {
-		if integrationStage(n.Stage) && n.RunID == c.SourceRun && n.BranchID == e.BranchID && n.Round == e.Round && n.State == WorkParked {
-			q.WorkUnit, q.WorkflowRun = n.ID, g.WorkflowRun
-			return e, q, g, nil
-		}
+	parked, err := integrationSettlementParked(ctx, tx, q)
+	if err == nil && !parked {
+		err = ErrIntegrationSettlement
 	}
-	return e, q, g, ErrIntegrationSettlement
+	return e, q, g, err
 }
 
 func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e IntegrationEntry, g WorkflowSpecification) (IntegrationReservationReceipt, error) {
@@ -134,10 +139,11 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	out.TargetQuarantined = unknownIntent
 	// Include all history and ordinary descendants, not just managed template Units.
 	// An active descendant must stop first; a terminal unknown keeps its exact leases.
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.state,r.result,r.result_digest,x.resources,
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.state,COALESCE(r.result,o.result),COALESCE(r.result_digest,o.result_digest),x.resources,
  (r.state='interrupted' AND r.replay_class=? AND x.run_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM flow_claims s WHERE s.project=r.project AND s.run_id=r.id))
  FROM flow_execution_records r LEFT JOIN flow_execution_resources x ON x.project=r.project AND x.run_id=r.id
+ LEFT JOIN flow_execution_observations o ON o.project=r.project AND o.run_id=r.id
  WHERE r.project=? AND r.workflow_id=? ORDER BY r.id`, ReplaySideEffectFree, e.Project, g.WorkflowRun)
 	if err != nil {
 		return out, err
@@ -150,8 +156,8 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 		if err := rows.Scan(&id, &state, &result, &resultDigest, &resources, &recoveredSafe); err != nil {
 			return out, err
 		}
-		if state == "running" {
-			return out, ErrIntegrationSettlement
+		if err := integrationReservationWriterEnded(ctx, tx, e.Project, id, state); err != nil {
+			return out, err
 		}
 		// Recovery atomically marks interrupted and removes the exact slot (and
 		// its resources) only for side-effect-free Runs without unresolved calls.
@@ -178,6 +184,20 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	}
 	out.Released = !out.TargetQuarantined
 	return out, rows.Err()
+}
+
+func integrationReservationWriterEnded(ctx context.Context, tx *sql.Tx, project ProjectKey, run, state string) error {
+	if state == "running" {
+		return ErrIntegrationSettlement
+	}
+	if state != "observed" {
+		return nil
+	}
+	err := ownerGateEffectsSettled(ctx, tx, ExecutionRequest{Project: project, RunID: run})
+	if errors.Is(err, ErrIntegrationReconciliationRequired) {
+		return ErrIntegrationSettlement
+	}
+	return err
 }
 
 // Interpret original result and separately confirmed owner evidence without

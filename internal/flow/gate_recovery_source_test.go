@@ -27,7 +27,8 @@ func confirmationGateFixture(t *testing.T) (Root, ExecutionRequest, ReviewCandid
 	if _, err = r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: plan}); err != nil {
 		t.Fatal(err)
 	}
-	gate, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "gate", ReplayClass: ReplayUnknown, Resources: map[WorkID]ExecutionResources{WorkID(DevelopmentGate): {WritePaths: []string{t.TempDir()}, EffectKeys: []string{"gate-repository"}}}})
+	gateID := currentFixtureWork(t, r, *claim.Request, WorkID(DevelopmentGate))
+	gate, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "gate", ReplayClass: ReplayUnknown, Resources: map[WorkID]ExecutionResources{gateID: {WritePaths: []string{t.TempDir()}, EffectKeys: []string{"gate-repository"}}}})
 	if err != nil || gate.Request == nil {
 		t.Fatal(gate, err)
 	}

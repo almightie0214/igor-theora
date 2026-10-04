@@ -51,7 +51,7 @@ func projectAnalysisCandidate(projectKey crew.ProjectKey, p *ProjectDevelopmentC
 }
 
 func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopmentConfig, goal flow.GoalID, task flow.TaskID, node flow.WorkUnit, material any, budget string) (AgentBinding, error) {
-	paths, err := studio.PlanTaskPaths(p.WorktreeRoot, p.ScratchRoot, string(projectKey), string(goal), string(task))
+	paths, err := studio.PlanTaskPaths(p.WorktreeRoot, p.ScratchRoot, string(projectKey), string(goal), string(task), node.WorkflowRun)
 	if err != nil {
 		return AgentBinding{}, err
 	}
@@ -67,7 +67,7 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 		Project   crew.ProjectKey
 		Goal      flow.GoalID
 		Task      flow.TaskID
-		WorkUnit      flow.WorkID
+		WorkUnit  flow.WorkID
 		Material  any
 		Execution studio.ExecutionScope
 	}{projectKey, goal, task, node.ID, material, execution})

@@ -22,6 +22,7 @@ type DevelopmentSessionConfig struct {
 }
 
 type DevelopmentTaskConfig struct {
+	Workflow       string `json:"-"`
 	Goal           flow.GoalID
 	Task           flow.TaskID
 	Stages         map[flow.DevelopmentStage]AgentBinding

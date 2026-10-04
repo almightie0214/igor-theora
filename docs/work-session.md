@@ -5,6 +5,11 @@ Task의 한 번의 전체 수행은 기존 Flow `WorkflowRun`이다. Flow는 수
 Task 내부 Node/ExecutionGraph 변환은 없다. 하위 업무 완료·부모 완료·리뷰 수행 완료·findings 해결·
 review pass·Task 성공은 별도로 판정한다. 업무 조건과 합류는 [WorkflowRun 실행 모델](graph-execution.md)을 따른다.
 
+수락된 새 Start는 새 WorkflowRun의 전체 authored 체인을 등록한다. 아래 Session 재사용·source
+선택은 한 WorkflowRun 안의 업무 연결에 적용하며, Start 사이의 Session·예산 승계를 뜻하지 않는다.
+체크포인트 Start도 선택 commit에서 새 workspace·Session·Lane·AgentRun을 만드는 정상 Start다.
+문맥을 제공하지 않으면 현재 Task 요구를 사용한다. 이전 기록의 누락은 새 실행의 admission 조건이 아니다.
+
 ## Session과 원 참조
 
 Studio Session은 이어갈 대화 문맥의 identity다. 재시도 횟수·업무 단계·AgentRun identity가 아니다.
@@ -30,7 +35,9 @@ ContextKey를, review는 exact candidate에 bound한 review WorkUnit key를 사�
 | `AccountingSourceRun` | 원 누적 account·usage·allocation·unknown contribution |
 | 완료/evidence 참조 | accepted 결과·불변 CompletionCheckpoint·원 receipt |
 
-Task 완료 재시작의 fresh 실행은 새 작업군 ContextKey로 일반 Session 준비·선택을 수행한다.
+새 Start는 이전 업무를 복제하지 않은 새 WorkflowRun에서 일반 Session 준비·선택을 수행한다.
+같은 Start의 자동 Task 완료 복구는 미완료 구간만 교체하며 새 ContextKey로 Session을 준비할 수 있다.
+이 자동 fresh 교체의 accounting source는 기존 누적 예산을 유지하는 근거다.
 회계 source만 존재하면 이전 Session transcript·ActiveWork·checkpoint·remaining work를
 현재 지시로 승계하지 않는다. 최초 budget claim의 진행 상태는 admission이 선택한 exact
 context source의 불변 결과에서만 읽으며, 남은 작업은 현재 admission의 값(비어 있으면 일반
@@ -105,7 +112,7 @@ ContextKey·creation/apply command·이유를 남긴다.
 receipt를 반환하며 현재 선택을 되돌리지 않는다. 같은 Session source head 갱신도 selected
 Session/revision과 exact current execution을 확인한다. 무조건 purpose 포인터 upsert는 허용하지 않는다.
 
-Stop이 끼면 새 효과를 허용하지 않는다. 다음 명시적 Start에서 같은 준비·선택 근거를 재검증한다.
+Stop이 끼면 새 효과를 허용하지 않는다. 다음 명시적 Start는 새 WorkflowRun과 새 준비·선택을 사용한다.
 B의 초기 문맥은 목표·결정·제약·현재 코드·완료 업무·unresolved findings·검증 evidence를 사용한다.
 이전 원인 추정은 claim/evidence/unverified로 구분하고 원 대화 전체를 자동 복사하지 않는다.
 고정 3회 교체 정책이나 새 상주 판단기는 두지 않는다. 기존 교정·Budget Conductor·Maestro 판단은 각 owner 경로를 유지한다.

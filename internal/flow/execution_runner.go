@@ -145,7 +145,7 @@ func (r Root) pendingExecutionAcceptances(ctx context.Context, project ProjectKe
 		return nil, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT o.result,o.receipt FROM flow_execution_observations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id WHERE o.project=? AND r.state='observed' ORDER BY execution_sequence,r.id`, project)
+		rows, err := tx.QueryContext(ctx, `SELECT o.result,o.receipt FROM flow_execution_observations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id WHERE o.project=? AND r.state='observed' ORDER BY execution_sequence,r.id`, project)
 		if err != nil {
 			return err
 		}
@@ -315,14 +315,19 @@ func (r *ExecutionRunner) consume(result executionRunnerResult) {
 }
 
 func (r *ExecutionRunner) observeAndAccept(command SettleCommand) error {
+	if _, err := r.root.ObserveExecution(context.WithoutCancel(r.ctx), command); err != nil {
+		return err
+	}
+	var current bool
+	err := r.root.store.db.QueryRowContext(context.WithoutCancel(r.ctx), `SELECT EXISTS(SELECT 1 FROM flow_executions r JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id WHERE r.project=? AND r.id=?)`, command.Project, command.RunID).Scan(&current)
+	if err != nil || !current {
+		return err
+	}
 	if command.Reason == "cancelled" {
 		_, _, err := r.root.SettleTaskCancellation(context.WithoutCancel(r.ctx), command, "account unavailable")
 		return err
 	}
-	if _, err := r.root.ObserveExecution(context.WithoutCancel(r.ctx), command); err != nil {
-		return err
-	}
-	_, err := r.root.AcceptExecution(context.WithoutCancel(r.ctx), command)
+	_, err = r.root.AcceptExecution(context.WithoutCancel(r.ctx), command)
 	return err
 }
 

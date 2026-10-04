@@ -62,5 +62,16 @@ func (s *Store) implementationWorkspaceBase(ctx context.Context, c WorkWorkspace
 		source, err := s.PreparePreservedSourceGitBase(ctx, PreservedSourceGitBaseCommand{Project: q.Project, Workflow: q.WorkflowRun, Command: "source-base-" + q.RunID, Binding: *q.PreservedSource, Worktree: WorktreeCommand{Origin: origin, GitRepository: c.GitRepository, Root: c.WorktreeRoot}}, authorize)
 		return source.Head, err
 	}
+	if q.StartCommit != "" {
+		if commit, err := ResolveWorkflowStartCommit(ctx, c.GitRepository, q.StartCommit); err == nil {
+			return commit, nil
+		}
+		// Initial Start may name target objects not imported into the source yet.
+		// Reuse the ordinary authorized import, then resolve only the frozen OID.
+		if _, err := PrepareImplementationHead(ctx, c.GitRepository, target); err != nil {
+			return "", err
+		}
+		return ResolveWorkflowStartCommit(ctx, c.GitRepository, q.StartCommit)
+	}
 	return PrepareImplementationHead(ctx, c.GitRepository, target)
 }

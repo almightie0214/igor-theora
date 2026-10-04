@@ -75,10 +75,7 @@ func (r Root) ConfirmIntegration(ctx context.Context, c ConfirmIntegrationComman
 			if err != nil {
 				return err
 			}
-			if err = completeConfirmedConflictSources(ctx, tx, q); err != nil {
-				return err
-			}
-			if err = settleProjections(ctx, tx, q); err != nil {
+			if err = projectCurrentIntegrationConfirmation(ctx, tx, q); err != nil {
 				return err
 			}
 		}
@@ -141,7 +138,7 @@ func loadIntegrationConfirmation(ctx context.Context, tx *sql.Tx, intent string,
 
 func confirmationProjection(ctx context.Context, tx *sql.Tx, i IntegrationIntent) (ExecutionRequest, error) {
 	q := i.Request
-	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
+	s, err := integrationWorkflowSnapshot(ctx, tx, q)
 	if err != nil {
 		return q, err
 	}
@@ -162,4 +159,15 @@ func confirmationProjection(ctx context.Context, tx *sql.Tx, i IntegrationIntent
 	}
 	q, _, err = authenticatedWorkLineage(ctx, tx, q, s)
 	return q, err
+}
+
+func projectCurrentIntegrationConfirmation(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
+	current, err := readCurrentWorkflow(ctx, tx, q.Project, q.Task)
+	if err != nil || current.ID != q.WorkflowRun {
+		return err
+	}
+	if err = completeConfirmedConflictSources(ctx, tx, q); err != nil {
+		return err
+	}
+	return settleProjections(ctx, tx, q)
 }

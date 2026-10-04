@@ -49,8 +49,10 @@ func (s *developmentSession) candidateConfig(work flow.WorkRequirement) (Develop
 }
 
 func configuredCandidateConfig(config DevelopmentTaskConfig, work flow.WorkRequirement) (DevelopmentTaskConfig, AgentBinding, bool, error) {
+	config.Workflow = work.Request.WorkflowRun
 	node := work.Material.WorkUnit
-	if node.ID == config.InputNode && node.ExecutorKey == config.InputExecutor {
+	if node.AuthoredWork == config.InputNode && node.ExecutorKey == config.InputExecutor {
+		config.InputNode = node.ID
 		implement, ok := config.Stages[flow.DevelopmentImplement]
 		if !ok {
 			return config, AgentBinding{}, false, flow.ErrDevelopmentContract
@@ -79,14 +81,10 @@ func configuredCandidateConfig(config DevelopmentTaskConfig, work flow.WorkRequi
 	return config, binding, false, nil
 }
 
-// A fresh clone keeps its authored executor binding through Flow's explicit
-// recovery provenance. A new WorkUnit identity never broadens configured authority.
+// Authored provenance binds a new WorkUnit to the configured executor.
 func configuredNodeBinding(config DevelopmentTaskConfig, work flow.WorkRequirement) (AgentBinding, error) {
 	node := work.Material.WorkUnit
-	binding, ok := config.Units[node.ID]
-	if recovery := work.Request.FreshRecovery; recovery != nil && !ok && len(recovery.Sources) != 0 {
-		binding, ok = config.Units[flow.WorkID(recovery.Sources[0].WorkUnit)]
-	}
+	binding, ok := config.Units[node.AuthoredWork]
 	if !ok || binding.Development != nil || binding.ExecutorKey != node.ExecutorKey {
 		return AgentBinding{}, errors.New("unconfigured executor candidate")
 	}
@@ -98,11 +96,12 @@ func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (
 	project := crew.ProjectKey(work.Request.Project)
 	config := DevelopmentTaskConfig{Goal: work.Request.Goal, Task: work.Request.Task, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: p.GoExecutable,
 		InputNode: flow.WorkID(string(work.Request.Task) + "-input"), InputExecutor: "development.input", Specification: work.Material.TaskDescription, TriageExecutor: "development.triage"}
+	config.Workflow = work.Request.WorkflowRun
 	if work.Work.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 		return config, AgentBinding{}, false, errors.New("candidate integration target is not configured")
 	}
 	node := work.Material.WorkUnit
-	if (node.ID == config.InputNode || node.SourceWork == config.InputNode) && node.ExecutorKey == config.InputExecutor {
+	if node.AuthoredWork == config.InputNode && node.ExecutorKey == config.InputExecutor {
 		config.InputNode = node.ID
 		config.Stages[flow.DevelopmentImplement] = projectStageBinding(project, p, flow.DevelopmentImplement)
 		planned, err := planSessionTask(work.Request.Project, config)

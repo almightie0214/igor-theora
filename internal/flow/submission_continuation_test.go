@@ -2,7 +2,7 @@ package flow
 
 import "testing"
 
-func TestSubmissionNoStartScopedStartKeepsRetainedSessionSource(t *testing.T) {
+func TestSubmissionNoStartScopedStartRegistersFreshWork(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
 	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "submission-source"})
@@ -17,7 +17,6 @@ func TestSubmissionNoStartScopedStartKeepsRetainedSessionSource(t *testing.T) {
 	target := ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}
 	preview := mustStartPreview(t, r, caller, target, StartExact)
 	start := startCommand(preview, "continue-submission")
-	start.SessionRecovery = map[string]SessionRecoveryEvidence{q.RunID: sessionRecoveryForTest(t, r, q.RunID)}
 	if _, err := r.StartExecution(t.Context(), caller, start); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +25,16 @@ func TestSubmissionNoStartScopedStartKeepsRetainedSessionSource(t *testing.T) {
 		t.Fatal(next, err)
 	}
 	p := *next.Request
-	if p.Task != q.Task || p.WorkUnit != q.WorkUnit || p.WorkflowRun != q.WorkflowRun || p.ContinuationRun != q.RunID || p.FreshRecovery != nil || string(p.Checkpoint) != string(stop.Checkpoint) {
-		t.Fatal("scope correction lost retained execution/session source", p)
+	assertSubmissionStartDoesNotInherit(t, p, q)
+	old, err := r.QueryRunDetail(t.Context(), q.Project, q.Goal, q.RunID)
+	if err != nil || old.Reason != stop.Reason || old.Class != stop.Class {
+		t.Fatal("old result changed", old, err)
+	}
+}
+
+func assertSubmissionStartDoesNotInherit(t *testing.T, p, q ExecutionRequest) {
+	t.Helper()
+	if p.Task != q.Task || p.WorkUnit == q.WorkUnit || p.WorkflowRun == q.WorkflowRun || p.ContinuationRun != "" || p.FreshRecovery != nil || len(p.Checkpoint) != 0 || p.AccountingSourceRun != "" || p.SelectedSession != "" {
+		t.Fatal("new Start inherited the previous execution", p)
 	}
 }

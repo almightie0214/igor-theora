@@ -18,9 +18,9 @@ powershell.exe -NoProfile -File .\scripts\start-theora.ps1
 아래는 설정·data 경로를 이미 관리하는 host의 수동 동등 기동이다.
 
 ```powershell
-go build -o <runtime>/maestro.exe ./cmd/maestro
-go build -o <runtime>/bridge.exe ./cmd/bridge
-<runtime>/maestro.exe --bridge-bin <runtime>/bridge.exe --data-dir <data> `
+go build -o <runtime>/IgorTheoraMaestro.exe ./cmd/maestro
+go build -o <runtime>/IgorTheora.exe ./cmd/bridge
+<runtime>/IgorTheoraMaestro.exe --bridge-bin <runtime>/IgorTheora.exe --data-dir <data> `
   --api-config <trusted-api.json> --port 4173 --local-no-auth `
   --peer-request-timeout 30s
 ```

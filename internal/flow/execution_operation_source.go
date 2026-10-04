@@ -176,10 +176,18 @@ func validateOperationRecoveryAdmission(ctx context.Context, tx *sql.Tx, q Execu
 // Completed evidence may be confirmed automatically, but a cancelled Run may
 // not unlock downstream work until the operator requests this stopped Task.
 func operationResultMayAdvance(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource) (bool, error) {
+	var current bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_current_workflows WHERE project=? AND workflow_id=?)`, source.Request.Project, source.Request.WorkflowRun).Scan(&current)
+	if err != nil || !current {
+		return false, err
+	}
+	if source.RunState == "observed" {
+		return true, nil
+	}
 	if source.RunState != "suspended" {
 		return false, nil
 	}
-	err := requireExecutionStartIntent(ctx, tx, source.Request)
+	err = requireExecutionStartIntent(ctx, tx, source.Request)
 	if errors.Is(err, ErrResumeDenied) {
 		return false, nil
 	}

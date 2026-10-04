@@ -19,7 +19,7 @@ func TestProjectCandidateConfigBuildsOnlyCurrentStage(t *testing.T) {
 			t.Fatalf("%s composed non-candidate stages: %+v %+v %v", stage, config.Stages, binding, err)
 		}
 	}
-	input := flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", WorkUnit: "task-input"}, Work: flow.WorkContract{Kind: "deterministic", IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{TaskDescription: "exact specification", WorkUnit: flow.WorkUnit{ID: "task-input", ExecutorKey: "development.input"}}}
+	input := flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", WorkUnit: "task-input"}, Work: flow.WorkContract{Kind: "deterministic", IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{TaskDescription: "exact specification", WorkUnit: flow.WorkUnit{ID: "task-input", AuthoredWork: "task-input", ExecutorKey: "development.input"}}}
 	config, _, special, err := s.projectCandidateConfig(input)
 	if err != nil || !special || len(config.Stages) != 1 || config.Stages[flow.DevelopmentImplement].Development == nil || config.Specification != input.Material.TaskDescription {
 		t.Fatal("input prepared unrelated stages", config, err)
@@ -29,7 +29,7 @@ func TestProjectCandidateConfigBuildsOnlyCurrentStage(t *testing.T) {
 func TestProjectCandidateAmendedInputKeepsConfiguredAuthority(t *testing.T) {
 	p := &ProjectDevelopmentConfig{GitRepository: t.TempDir(), WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "target"}}
 	s := developmentSession{config: DevelopmentSessionConfig{API: LocalAPIConfig{Development: p}}}
-	input := flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", WorkUnit: "amended-input"}, Work: flow.WorkContract{Kind: "executor", IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{WorkUnit: flow.WorkUnit{ID: "amended-input", SourceWork: "task-input", ExecutorKey: "development.input"}}}
+	input := flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", WorkUnit: "amended-input"}, Work: flow.WorkContract{Kind: "executor", IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{WorkUnit: flow.WorkUnit{ID: "amended-input", AuthoredWork: "task-input", SourceWork: "task-input", ExecutorKey: "development.input"}}}
 	config, _, special, err := s.projectCandidateConfig(input)
 	if err != nil || !special || config.InputNode != input.Material.WorkUnit.ID {
 		t.Fatal("amended input lost configured origin", config, err)
@@ -38,7 +38,7 @@ func TestProjectCandidateAmendedInputKeepsConfiguredAuthority(t *testing.T) {
 		invalid := input
 		switch field {
 		case "source":
-			invalid.Material.WorkUnit.SourceWork = "other-task-input"
+			invalid.Material.WorkUnit.AuthoredWork = "other-task-input"
 		case "executor":
 			invalid.Material.WorkUnit.ExecutorKey = "unconfigured"
 		case "target":

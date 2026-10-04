@@ -130,19 +130,29 @@ effect·budget 검증을 거쳐 원 업무에 구체적인 안내를 전달한�
 검증된 원 업무는 같은 Agent/Lane/workspace와 누적 사용량을 이어가는 continuation이며, Task 성공은
 후속 실제 실행과 기존 검토·게시 조건을 통과해야 한다.
 
-원 workspace를 이어갈 근거가 없거나 investigation이 실패·소진되면 미완료 Task는 `registered`다.
-Maestro의 조사 결과는 history와 다음 Start의 입력이며 새 실행 authority가 아니다. 사용자가
-[명시적으로 다시 Start](execution-recovery-contract.md#task-current-lifecycle과-명시적-start)할 때 current owner evidence가 continuation 또는 fresh를 선택한다.
-같은 명령의 미수신 응답은 재기동 뒤에도 회수한다. 재평가 가능한 owner 대기와 obsolete
-명령은 성공 receipt와 구분하며, 한 Task의 차단이 다른 Task의 복구를 막지 않는다.
-server restart나 ordinary recovery poll만으로 새 실행을 만들지 않는다.
+사용자가 [명시적으로 다시 Start](execution-recovery-contract.md#task-current-lifecycle과-명시적-start)하면
+고정한 checkpoint commit의 전체 tree에서 새 WorkflowRun과 정상 작업 체인을 시작한다.
+새 claim·Session·Lane·workspace·budget을 사용하며, 이전 실행의 미확정 효과·receipt·사용량은
+원 owner의 이력으로 보존한다. Maestro의 조사 결과는 history와 사용자 결정의 근거이며
+그 자체로 새 Start나 새 예산의 실행 authority가 아니다.
 
-동일 command의 전송 재시도는 원 receipt를 반환한다. 의미적 거절은 원 receipt에 이유를
-남기고 같은 incident의 다음 계획 generation으로 연결한다. 조사 자체의 invalid submission,
-model 대기와 Tool 미확정 효과는 기존 Studio 처리·takeover 계약을 사용한다. 현재 지원하는
-계획은 원 scope 안의 안내를 통한 continuation, 같은 Task의 owner-verified fresh 실행,
-재관측 대기와 구체적 사용자 판단 요청이다. 모델이 `fresh_work` 권한을 발급하지 않으며,
-Conductor의 진행 제안 뒤 기존 `RecoverTaskCompletion`과 current owner 검증이 실제 경로를 결정한다.
+같은 Start 내부의 자동 retry·continuation·completion recovery는 기존 실행 권한과 누적 예산을
+유지한다. 조사 실패·소진만으로 필수 사용자 승인 단계를 추가하지 않는다. 원 workspace의
+continuation을 검증할 수 없으면 기존 `RecoverTaskCompletion`과 Flow/Studio/Crew의 현재 owner
+검증이 허용하는 fresh 작업을 같은 Start 내부에서 진행할 수 있다. 이 fresh 작업도 원 회계
+lineage·소비·잔여 allowance·retry 정책을 이어받으며 새 Start의 새 예산을 자동 발급하지 않는다.
+미정산 효과·권한·예산 조건이 충족되지 않으면 해당 owner의 대기·승인 경로를 유지한다.
+server restart나 ordinary recovery poll은 새 Start를 만들지 않으며, 같은 Start의 허용된 복구를
+진행할 수 있다.
+
+동일 command의 전송 재시도는 원 receipt를 반환한다. 같은 명령의 미수신 응답은 재기동 뒤에도
+회수한다. 재평가 가능한 owner 대기와 obsolete 명령은 성공 receipt와 구분하며, 한 Task의
+차단이 다른 Task의 복구를 막지 않는다. 의미적 거절은 원 receipt에 이유를 남기고 같은 incident의
+다음 계획 generation으로 연결한다. 조사 자체의 invalid submission, model 대기와 Tool 미확정
+효과는 기존 Studio 처리·takeover 계약을 사용한다. 현재 지원하는 계획은 원 scope 안의 안내를
+통한 continuation, 같은 Start의 owner-verified fresh 작업, 재관측 대기와 구체적 사용자 판단 요청이다.
+모델이 `fresh_work` 권한을 발급하지 않으며, Conductor의 제안이나 같은 incident의 결정 재사용도
+현재 source·scope·owner 검증을 생략하지 않는다.
 임의 Graph DSL, 권한 확대, prerequisite/conflict 절차 전환은 포함하지 않는다.
 
 continuation의 조건은 인용된 고정 입력 port와 exact digest로 제한하며 owner가 원문과 직접

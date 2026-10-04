@@ -29,6 +29,7 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		return studio.WorkExecutionRequest{}, err
 	}
 	request := studio.WorkExecutionRequest{
+		StartCommit:     q.StartCommit,
 		PreservedSource: preservedSourceStudioBinding(q.PreservedSource),
 		WorkflowRun:     q.WorkflowRun, SessionPurpose: q.SessionPurpose, ContextKey: q.ContextKey,
 		ContextSourceRun: q.ContextSourceRun, WorkspaceSourceRun: q.WorkspaceSourceRun, AccountingSourceRun: q.AccountingSourceRun,

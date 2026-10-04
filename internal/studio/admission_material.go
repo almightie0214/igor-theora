@@ -13,6 +13,7 @@ import (
 // fields explicitly and preserves fixed graph/input/policy JSON bytes without
 // either lifecycle owner importing the other.
 type WorkExecutionRequest struct {
+	StartCommit                                               string                  `json:",omitempty"`
 	PreservedSource                                           *PreservedSourceBinding `json:",omitempty"`
 	WorkflowRun, WorkUnit, SessionPurpose, ContextKey         string
 	ContextSourceRun, WorkspaceSourceRun, AccountingSourceRun string

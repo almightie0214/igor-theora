@@ -52,11 +52,11 @@ func ownerGateFixture(t *testing.T, unknown, approvalOnly bool, preflight ...str
 	return r, q, c
 }
 
-func TestOwnerGatePreflightWithoutOperationContinues(t *testing.T) {
+func TestOwnerGatePreflightNewStartDoesNotContinueOldGate(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, true, "executor_preflight_failed")
 	c.StartCommand = requestOwnerStart(t, r, q, "restart-after-gate-preflight").CommandID
-	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
-		t.Fatal("proven no-start Gate preflight had no next action", err)
+	if _, err := r.ContinueOwnerGate(t.Context(), c); err == nil {
+		t.Fatal("new Start authorized old no-start Gate", err)
 	}
 	var operations int
 	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operations WHERE run_id=?`, q.RunID).Scan(&operations); err != nil || operations != 0 {
@@ -105,31 +105,28 @@ func retainedOwnerGateResult(t *testing.T, r Root, q ExecutionRequest) []byte {
 	return raw
 }
 
-func TestOwnerGateContinuationPreservesSemanticRoundAndHistory(t *testing.T) {
+func TestOwnerGateNewStartPreservesOldRoundAndHistory(t *testing.T) {
 	for _, unknown := range []bool{false, true} {
 		t.Run(map[bool]string{false: "settled", true: "late-confirmed"}[unknown], func(t *testing.T) {
 			r, q, c := ownerGateFixture(t, unknown, false)
 			if _, err := r.ContinueOwnerGate(t.Context(), c); !errors.Is(err, ErrExecutionResumeBlocked) {
 				t.Fatal("operational recheck repeated without a new Task request", err)
 			}
-			c.StartCommand = requestOwnerStart(t, r, q, "request-operational-recheck").CommandID
 			before := retainedOwnerGateResult(t, r, q)
 			bundle, _ := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
 			oldGraph := lineageTask(bundle, q.Task).Workflow
-			receipt, err := r.ContinueOwnerGate(t.Context(), c)
-			if err != nil || receipt.Prepare == "" || receipt.Replayed {
-				t.Fatal(receipt, err)
+			start := requestOwnerStart(t, r, q, "request-operational-recheck")
+			c.StartCommand = start.CommandID
+			if _, err := r.ContinueOwnerGate(t.Context(), c); err == nil {
+				t.Fatal("new Start authorized old Gate continuation")
 			}
 			if !bytes.Equal(before, retainedOwnerGateResult(t, r, q)) {
 				t.Fatal("original Gate result changed")
 			}
 			assertOwnerGateSemanticRound(t, r, q, oldGraph)
-			if replay, err := r.ContinueOwnerGate(t.Context(), c); err != nil || !replay.Replayed || replay.Prepare != receipt.Prepare {
-				t.Fatal("exact response-loss replay", replay, err)
-			}
 			claim, err := r.ClaimProject(t.Context(), ProjectClaimCommand{Project: q.Project, CommandID: "ordinary-next-claim"})
-			if err != nil || claim.Request == nil || claim.Request.WorkUnit != receipt.Prepare || claim.Request.RunID == q.RunID || claim.Request.Integration.Round != 1 {
-				t.Fatal("normal scheduler did not claim fresh same-round preparation", claim, err)
+			if err != nil || claim.Request == nil || claim.Request.WorkflowRun != start.Workflows[0].WorkflowRun || claim.Request.RunID == q.RunID || claim.Request.ContinuationRun != "" {
+				t.Fatal("normal scheduler did not claim fresh workflow", claim, err)
 			}
 		})
 	}
@@ -145,18 +142,15 @@ func assertOwnerGateSemanticRound(t *testing.T, r Root, q ExecutionRequest, oldG
 	if !reflect.DeepEqual(graph.Development.ConflictRepair, oldGraph.Development.ConflictRepair) {
 		t.Fatal("operational retry changed repair authority")
 	}
-	added := 0
-	for _, binding := range graph.Development.Units {
-		if _, old := developmentBinding(oldGraph, binding.ID); old {
-			continue
-		}
-		added++
-		if binding.Round != 1 || binding.BranchID != "main" {
-			t.Fatal("operational retry consumed semantic round", binding)
-		}
+	if graph.WorkflowRun == oldGraph.WorkflowRun {
+		t.Fatal("new Start reused stopped workflow")
 	}
-	if added != 4 {
-		t.Fatal("fresh Prepare/Gate/Review/Publish path missing", added)
+	for _, node := range graph.Units {
+		for _, old := range oldGraph.Units {
+			if node.ID == old.ID {
+				t.Fatal("new Start borrowed old WorkUnit", node.ID)
+			}
+		}
 	}
 }
 
@@ -167,12 +161,12 @@ func TestOwnerGateCancellationRequiresExplicitTaskStart(t *testing.T) {
 		t.Fatal("canceled source restarted automatically", err)
 	}
 	start := requestOwnerStart(t, r, q, "operator-requests-current-task")
-	if len(start.Sources) != 1 || start.Sources[0].Run != q.RunID || start.Sources[0].ResultDigest != c.ResultDigest {
-		t.Fatal("operator intent not bound to stopped source", start)
+	if len(start.Sources) != 0 || len(start.Workflows) != 1 || start.Workflows[0].WorkflowRun == q.WorkflowRun {
+		t.Fatal("operator Start did not create fresh work", start)
 	}
 	c.StartCommand = start.CommandID
-	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
-		t.Fatal(err)
+	if _, err := r.ContinueOwnerGate(t.Context(), c); err == nil {
+		t.Fatal("new Start authorized old Gate dispatch")
 	}
 	var oldState string
 	if err := r.store.db.QueryRow(`SELECT state FROM flow_execution_records WHERE id=?`, q.RunID).Scan(&oldState); err != nil || oldState != "suspended" {
@@ -183,8 +177,8 @@ func TestOwnerGateCancellationRequiresExplicitTaskStart(t *testing.T) {
 func TestOwnerGateApprovalStopDoesNotInventOperation(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, true)
 	c.StartCommand = requestOwnerStart(t, r, q, "restart-after-approval-stop").CommandID
-	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
-		t.Fatal(err)
+	if _, err := r.ContinueOwnerGate(t.Context(), c); err == nil {
+		t.Fatal("new Start authorized old approval-only Gate")
 	}
 	var operations int
 	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operations WHERE run_id=?`, q.RunID).Scan(&operations); err != nil || operations != 0 {
@@ -192,14 +186,16 @@ func TestOwnerGateApprovalStopDoesNotInventOperation(t *testing.T) {
 	}
 }
 
-func TestOwnerGateContinuationAtomicReceiptFailure(t *testing.T) {
+func TestOwnerGateFreshStartAtomicReceiptFailure(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, false)
-	c.StartCommand = requestOwnerStart(t, r, q, "request-before-storage-fault").CommandID
+	caller := ownerWakeCaller(q)
+	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, StartExact)
+	command := startCommand(preview, "request-before-storage-fault")
 	before := retainedOwnerGateResult(t, r, q)
-	if _, err := r.store.db.Exec(`CREATE TRIGGER owner_gate_receipt_fault BEFORE INSERT ON flow_receipts WHEN NEW.command_id='continue-owner-gate' BEGIN SELECT RAISE(ABORT,'lost continuation receipt'); END`); err != nil {
+	if _, err := r.store.db.Exec(`CREATE TRIGGER owner_gate_receipt_fault BEFORE INSERT ON flow_receipts WHEN NEW.command_id='request-before-storage-fault' BEGIN SELECT RAISE(ABORT,'lost start receipt'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ContinueOwnerGate(t.Context(), c); err == nil {
+	if _, err := r.StartExecution(t.Context(), caller, command); err == nil {
 		t.Fatal("fault not reached")
 	}
 	bundle, err := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
@@ -213,7 +209,7 @@ func TestOwnerGateContinuationAtomicReceiptFailure(t *testing.T) {
 	if _, err = r.store.db.Exec(`DROP TRIGGER owner_gate_receipt_fault`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.ContinueOwnerGate(t.Context(), c); err != nil {
+	if _, err = r.StartExecution(t.Context(), caller, command); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -229,16 +225,15 @@ func TestExecutionWakeControlChangeInvalidatesIntentButNotReceipt(t *testing.T) 
 		t.Fatal(err)
 	}
 	c.StartCommand = start.CommandID
-	if _, err = r.ContinueOwnerGate(t.Context(), c); !errors.Is(err, ErrExecutionResumeBlocked) {
+	if _, err = r.ContinueOwnerGate(t.Context(), c); err == nil {
 		t.Fatal("stale task intent bypassed pause", err)
 	}
 	if _, err = r.SetExecutionPaused(t.Context(), caller, SetExecutionPausedCommand{Project: q.Project, CommandID: "unpause-without-restart",
 		ExpectedScopeRevision: start.ScopeRevision, ExpectedRevision: pause.Revision, Reason: "ordinary work may continue"}); err != nil {
 		t.Fatal(err)
 	}
-	c.StartCommand = requestOwnerStart(t, r, q, "new-current-task-request").CommandID
-	if _, err = r.ContinueOwnerGate(t.Context(), c); err != nil {
-		t.Fatal(err)
+	if _, err = r.ContinueOwnerGate(t.Context(), c); err == nil {
+		t.Fatal("unpause authorized old Gate continuation")
 	}
 }
 
@@ -258,9 +253,10 @@ func TestOwnerGateContinuationRejectsStaleOrUnverifiedProof(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, q, c := ownerGateFixture(t, false, false)
-			c.StartCommand = requestOwnerStart(t, r, q, "current-intent").CommandID
+			start := requestOwnerStart(t, r, q, "current-intent")
+			c.StartCommand = start.CommandID
 			before := retainedOwnerGateResult(t, r, q)
-			expected := c.ExpectedWorkflowRun
+			expected := start.Workflows[0].WorkflowRun
 			tc.mutate(&c)
 			if _, err := r.ContinueOwnerGate(t.Context(), c); err == nil {
 				t.Fatal("unverified/stale continuation accepted")
@@ -280,7 +276,7 @@ func TestExecutionStartSurvivesUnrelatedScopeRevision(t *testing.T) {
 	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "replace-current-scope")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
-		t.Fatal("unrelated scope revision revoked current Task start", err)
+	if _, err := r.ContinueOwnerGate(t.Context(), c); err == nil {
+		t.Fatal("scope revision authorized retired Gate")
 	}
 }

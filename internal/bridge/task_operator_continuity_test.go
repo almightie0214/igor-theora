@@ -12,7 +12,7 @@ import (
 // Ordinary interpretation correction is not a requirements amendment. This
 // portable fixture freezes an eligible call then stops before provider/effect dispatch; Review's real Gate
 // remains a separate Windows acceptance prerequisite.
-func TestTaskOperatorClarificationResumesOrdinaryParkedWorkWithoutAmendment(t *testing.T) {
+func TestTaskOperatorClarificationStartsNewWorkflowWithoutAmendment(t *testing.T) {
 	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	source := harnessClaim(t, rt.root.flow, "clarification-source")
@@ -29,10 +29,10 @@ func TestTaskOperatorClarificationResumesOrdinaryParkedWorkWithoutAmendment(t *t
 		t.Fatal(receipt)
 	}
 	next := harnessClaim(t, rt.root.flow, "clarification-successor")
-	if next.RunID == source.RunID || next.Task != source.Task || next.FreshRecovery == nil {
-		t.Fatal("ordinary recovery did not retain exact source", next)
+	if next.RunID == source.RunID || next.Task != source.Task || next.FreshRecovery != nil || next.WorkflowRun == source.WorkflowRun {
+		t.Fatal("Start did not create independent work", next)
 	}
-	fresh := admitClarificationSuccessor(t, rt, next, old)
+	fresh := admitClarificationSuccessor(t, rt, next)
 	if fresh.ID == old.ID {
 		t.Fatal("recovery overwrote old admission")
 	}
@@ -58,13 +58,13 @@ func assertClarificationInvocation(t *testing.T, rt *bridgeRuntime, next flow.Ex
 	}
 }
 
-func admitClarificationSuccessor(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, old studio.RunManifest) studio.RunManifest {
+func admitClarificationSuccessor(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest) studio.RunManifest {
 	t.Helper()
 	revision, err := rt.root.crew.QueryCurrent(t.Context(), "project")
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: crew.AgentID(crew.DefaultRoles()[0].ID)}, Execution: old.Admission.Execution, ContextView: "initial", Budget: old.Admission.Budget, Output: flow.Port{Name: "out", Type: "text"}, Outcome: "done"}
+	binding := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: crew.AgentID(crew.DefaultRoles()[0].ID)}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}, Output: flow.Port{Name: "out", Type: "text"}, Outcome: "done"}
 	fresh, err := rt.agents.admit(t.Context(), q, binding)
 	if err != nil {
 		t.Fatal(err)

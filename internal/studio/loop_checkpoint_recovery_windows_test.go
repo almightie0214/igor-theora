@@ -93,16 +93,43 @@ func assertCheckpointJournalCounts(t *testing.T, f *checkpointRecoveryFixture, m
 
 func assertCheckpointRecoveryCompletes(t *testing.T, f *checkpointRecoveryFixture) {
 	t.Helper()
+	var raw []byte
+	if err := f.store.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, f.command.Run).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var previous BudgetSummary
+	if err := json.Unmarshal(raw, &previous); err != nil || len(previous.InvocationMeters) == 0 {
+		t.Fatal("checkpoint lacks prior charged invocation evidence", err)
+	}
 	f.reopen(t)
 	r, err := NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor)
 	if err != nil || r.Outcome != "completed" || f.sends != 5 || r.Progress.Step != 5 || len(r.Calls) != 4 {
 		t.Fatalf("checkpoint recovery: sends=%d tools=%d step=%d outcome=%s err=%v", f.sends, len(r.Calls), r.Progress.Step, r.Outcome, err)
 	}
 	assertCheckpointJournalCounts(t, f, 5, 4)
+	assertCheckpointMeterPreserved(t, previous, r.Budget)
 	if _, err := NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor); err != nil || f.sends != 5 {
 		t.Fatal("completed recovery repeated a model effect", f.sends, err)
 	}
 	assertCheckpointJournalCounts(t, f, 5, 4)
+}
+
+func assertCheckpointMeterPreserved(t *testing.T, previous BudgetSummary, current *BudgetSummary) {
+	t.Helper()
+	if current == nil || current.Identity != previous.Identity || len(current.InvocationMeters) != 5 {
+		t.Fatal("same loop changed its account or lost charges", current)
+	}
+	for _, old := range previous.InvocationMeters {
+		found := false
+		for _, next := range current.InvocationMeters {
+			if reflect.DeepEqual(old, next) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("same loop replaced prior usage evidence", old.Invocation)
+		}
+	}
 }
 
 func checkpointBeforeFourthSelection(t *testing.T) *checkpointRecoveryFixture {

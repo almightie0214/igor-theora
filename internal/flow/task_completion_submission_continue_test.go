@@ -6,72 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"testing"
 )
-
-func TestTaskCompletionStartKeepsResumedAnalysisUnclaimedUntilRecovery(t *testing.T) {
-	for _, mode := range []string{"goal", "project"} {
-		t.Run(mode, func(t *testing.T) { assertCompletionRecoveryAnalysisAdmission(t, mode) })
-	}
-}
-func assertCompletionRecoveryAnalysisAdmission(t *testing.T, mode string) {
-	t.Helper()
-	r, c, _ := unsealedSubmissionContinuationFixture(t, "race-analysis")
-	items, err := r.QueryInvestigations(t.Context(), c.Project)
-	if err != nil || len(items) != 1 || items[0].Wait == nil {
-		t.Fatal("parked investigation missing", err)
-	}
-	if _, err := r.ResumeParked(t.Context(), ResumeParkedCommand{Project: c.Project, CommandID: "analysis-wake-before-recovery", ExpectedRun: items[0].Wait.Run}); err != nil {
-		t.Fatal(err)
-	}
-	var claim ClaimReceipt
-	if mode == "project" {
-		claim, err = r.ClaimProject(t.Context(), ProjectClaimCommand{Project: c.Project, CommandID: "analysis-races-recovery"})
-	} else {
-		claim, err = r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "analysis-races-recovery"})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if claim.Request != nil {
-		_, recoveryErr := r.RecoverTaskCompletion(t.Context(), c)
-		abortErr := r.AbortExecutionStart(t.Context(), c.Project, "submission-start", nil)
-		t.Fatalf("Start exposed analysis claim before exact source recovery; RecoverTaskCompletion=%v, Start abort=%v", recoveryErr, abortErr)
-	}
-	if claim.Reason != "completion_recovery_pending" {
-		t.Fatal("recovery claim wait reason missing", claim.Reason)
-	}
-	planned, err := r.PlanTaskCompletionRecovery(t.Context(), c.Project, c.Goal, c.Task)
-	if err != nil || planned.SourceRun != c.SourceRun {
-		t.Fatal("accepted recovery intent lost during analysis wake", planned, err)
-	}
-	planned.OwnerEvidence = c.OwnerEvidence
-	out, err := r.RecoverTaskCompletion(t.Context(), planned)
-	if err != nil || !out.Continued || !out.SubmissionNotStarted || out.WorkUnit != c.SourceWork {
-		t.Fatal("source continuation failed after blocked analysis claim", out, err)
-	}
-}
-
-func TestTaskCompletionRetirementPreservesActiveAnalysisGuard(t *testing.T) {
-	node := WorkUnit{ID: "analysis"}
-	item := InvestigationQuery{Analysis: &InvestigationReceipt{WorkUnit: node.ID}, State: WorkRunning}
-	retired, err := retireUnacceptedInvestigation(t.Context(), nil, ExecutionRequest{}, node, item)
-	if retired || !errors.Is(err, ErrDevelopmentExpansion) || !errors.Is(err, ErrTaskCompletionAnalysisActive) {
-		t.Fatal("active analysis protection lost", retired, err)
-	}
-}
-
-func TestTaskCompletionNoSendWithoutSubmissionKeepsFreshRecovery(t *testing.T) {
-	r, c := ownerVerifiedNoSendCompletionFixture(t)
-	c.Stage = DevelopmentImplement
-	c.OwnerEvidence.ContinuationReady = true
-	out, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil || out.Continued || out.WorkUnit == c.SourceWork {
-		t.Fatal("unrelated no-send recovery was intercepted", out, err)
-	}
-	assertOwnerVerifiedNoSendRecovery(t, r, c, out)
-}
 
 func unsealedSubmissionContinuationFixture(t *testing.T, scenario string, configure ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, ExecutionRequest) {
 	t.Helper()
@@ -82,8 +18,9 @@ func unsealedSubmissionContinuationFixture(t *testing.T, scenario string, config
 	}
 	r := integrationRoot(t)
 	integrationReadyBundle(t, r, b)
+	work := currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "B")
 	q := claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "unsealed-source", Resources: map[WorkID]ExecutionResources{
-		"B": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"submission-repository", "independent-repository"}},
+		work: {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"submission-repository", "independent-repository"}},
 	}})
 	selectInitialContextFixture(t, r, q)
 	if _, err := r.BindWorkContext(t.Context(), BindWorkContextCommand{Project: q.Project, CommandID: "bind-source", Request: q, Session: "admitted-session", WorkspaceSourceRun: q.RunID, AccountingSourceRun: q.RunID}); err != nil {
@@ -120,25 +57,7 @@ func unsealedSubmissionContinuationFixture(t *testing.T, scenario string, config
 		t.Fatal(err)
 	}
 	startSubmissionAnalysisRecoveryFixture(t, r, q, scenario)
-	return r, planSubmissionContinuationFixture(t, r, q.Project), q
-}
-
-func planSubmissionContinuationFixture(t *testing.T, r Root, project ProjectKey) TaskCompletionRecoveryCommand {
-	t.Helper()
-	items, err := r.QueryInvestigations(t.Context(), project)
-	if err != nil || len(items) != 1 {
-		t.Fatal("source investigation missing", items, err)
-	}
-	c, err := r.PlanInvestigationTaskCompletionRecovery(t.Context(), items[0].Source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, ContinuationReady: true, Sources: binding.Sources}
-	return c
+	return r, TaskCompletionRecoveryCommand{Project: q.Project, Goal: q.Goal, Task: q.Task, CommandID: "old-submission-recovery", ExpectedWorkflowRun: q.WorkflowRun, SourceWork: q.WorkUnit, SourceRun: q.RunID, ResultDigest: source.ResultDigest, Stage: DevelopmentImplement, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true, ContinuationReady: true}}, q
 }
 
 func startSubmissionAnalysisRecoveryFixture(t *testing.T, r Root, q ExecutionRequest, scenario string) {
@@ -158,162 +77,126 @@ func startSubmissionAnalysisRecoveryFixture(t *testing.T, r Root, q ExecutionReq
 	if _, err := r.Settle(t.Context(), failed); err != nil {
 		t.Fatal(err)
 	}
-	caller := ownerWakeCaller(q)
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, StartExact)
-	start := startCommand(preview, "submission-start")
+
 	if scenario == "resumed-analysis" {
-		start.SessionRecovery = map[string]SessionRecoveryEvidence{analysis.RunID: {WorkflowRun: analysis.WorkflowRun, Session: "analysis-session"}}
-	}
-	if _, err := r.StartExecution(t.Context(), caller, start); err != nil {
-		t.Fatal(err)
-	}
-	if scenario == "resumed-analysis" {
-		assertPendingSubmissionAnalysis(t, r, q, analysis)
-	}
-}
-
-func assertPendingSubmissionAnalysis(t *testing.T, r Root, source, analysis ExecutionRequest) {
-	t.Helper()
-	err := r.store.write(t.Context(), func(tx *sql.Tx) error {
-		item, err := readInvestigation(t.Context(), tx, source.Project, source.RunID)
-		if err != nil {
-			return err
+		if _, err := r.ResumeParked(t.Context(), ResumeParkedCommand{Project: q.Project, CommandID: "resume-analysis", ExpectedRun: analysis.RunID}); err != nil {
+			t.Fatal(err)
 		}
-		if item.State != WorkPending || item.Decision != nil {
-			t.Fatal("Start did not resume the exact parked analysis", item)
-		}
-		_, err = taskCompletionPendingResumeReceipt(t.Context(), tx, analysis)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
-func TestTaskCompletionUnsealedSubmissionContinuesOriginalSession(t *testing.T) {
-	for _, scenario := range []string{"", "resumed-analysis"} {
-		t.Run(scenario, func(t *testing.T) { testUnsealedSubmissionContinuation(t, scenario) })
+func TestTaskCompletionNewStartDoesNotBorrowSubmissionOrAnalysis(t *testing.T) {
+	for _, scenario := range []string{"", "resumed-analysis", "pending-analysis", "independent-operation", "independent-call"} {
+		t.Run(scenario, func(t *testing.T) {
+			r, c, source := unsealedSubmissionContinuationFixture(t, scenario)
+			before := readOperationSource(t, r, source, "seal-submission")
+			if scenario == "resumed-analysis" {
+				_, err := r.StopExecution(t.Context(), ownerWakeCaller(source), StopExecutionCommand{Target: ExecutionTarget{Project: source.Project, Goal: source.Goal, Task: source.Task}, CommandID: "stop-analysis", Reason: "new attempt"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			start := requestOwnerStart(t, r, source, "new-submission-start")
+			if len(start.Paths) != 0 || len(start.Sources) != 0 || start.Workflows[0].WorkflowRun == source.WorkflowRun {
+				t.Fatal(start)
+			}
+			if _, err := r.RecoverTaskCompletion(t.Context(), c); err == nil {
+				t.Fatal("new Start authorized old recovery")
+			}
+			next := claimFreshSubmissionFixture(t, r, source)
+			assertFreshSubmissionIdentity(t, r, next, source)
+			after := readOperationSource(t, r, source, "seal-submission")
+			if before.ResultDigest != after.ResultDigest || !bytes.Equal(before.Result, after.Result) {
+				t.Fatal("old unknown rewritten")
+			}
+		})
 	}
 }
-
-func testUnsealedSubmissionContinuation(t *testing.T, scenario string) {
-	r, c, original := unsealedSubmissionContinuationFixture(t, scenario)
-	source := readOperationSource(t, r, original, "seal-submission")
-	selection, err := r.QueryWorkContextSelection(t.Context(), c.Project, original.WorkflowRun, original.SessionPurpose, original.ContextKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil || !out.Continued || !out.SubmissionNotStarted || out.WorkUnit != c.SourceWork {
-		t.Fatal(out, err)
-	}
-	if replay, err := r.RecoverTaskCompletion(t.Context(), c); err != nil || !reflect.DeepEqual(replay, out) {
-		t.Fatal(replay, err)
-	}
-	claim := claimOperation(t, r, ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "submission-continued", Resources: map[WorkID]ExecutionResources{c.SourceWork: original.Resources}})
-	assertUnsealedSubmissionContinuationClaim(t, claim, original)
-	after, err := r.QueryWorkContextSelection(t.Context(), c.Project, original.WorkflowRun, original.SessionPurpose, original.ContextKey)
-	if err != nil || after != selection {
-		t.Fatal("continuation replaced the selected Session", after, err)
-	}
-	retained := readOperationSource(t, r, original, "seal-submission")
-	if retained.ResultDigest != source.ResultDigest || !bytes.Equal(retained.Result, source.Result) || retained.RunState != "suspended" {
-		t.Fatal("original unknown result changed", retained)
-	}
-	if ok, err := r.ReserveExecutionOperation(t.Context(), claim, "seal-submission", original.Resources.OperationKeys[0]); err != nil || !ok {
-		t.Fatal("new attempt cannot submit", ok, err)
-	}
-}
-
-func TestTaskCompletionRejectsPendingInvestigationWithoutOwnerResume(t *testing.T) {
-	r, c, source := unsealedSubmissionContinuationFixture(t, "pending-analysis")
-	var analysis ExecutionRequest
-	err := r.store.write(t.Context(), func(tx *sql.Tx) error {
-		item, err := readInvestigation(t.Context(), tx, c.Project, c.SourceRun)
-		if err != nil {
-			return err
-		}
-		analysis = ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkflowRun: source.WorkflowRun, WorkUnit: item.Analysis.WorkUnit, RunID: item.Run}
-		if err := tx.QueryRowContext(t.Context(), `SELECT id FROM flow_execution_records WHERE project=? AND workflow_id=? AND work_unit=? ORDER BY execution_sequence DESC LIMIT 1`, analysis.Project, analysis.WorkflowRun, analysis.WorkUnit).Scan(&analysis.RunID); err != nil {
-			return err
-		}
-		return resumeProjection(t.Context(), tx, analysis)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.RecoverTaskCompletion(t.Context(), c); !errors.Is(err, ErrDevelopmentExpansion) {
-		t.Fatal("pending analysis without owner receipt retired", err)
-	}
-	var retained int
-	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined'`, c.Project, c.SourceRun).Scan(&retained); err != nil || retained != 1 {
-		t.Fatal("rejection released source claim", retained, err)
-	}
-}
-
-func assertUnsealedSubmissionContinuationClaim(t *testing.T, claim, original ExecutionRequest) {
-	t.Helper()
-	if claim.RunID == original.RunID || claim.WorkUnit != original.WorkUnit || claim.ContinuationRun != original.RunID || claim.FreshRecovery != nil || !bytes.Equal(claim.Checkpoint, []byte("original retained submission checkpoint")) || claim.RemainingWork != "correct submission scope" || claim.ContextSourceRun != original.RunID || claim.WorkspaceSourceRun != original.RunID || claim.AccountingSourceRun != original.RunID || claim.BudgetReference != original.BudgetReference {
-		t.Fatal("same work/session/accounting lineage lost", claim)
-	}
-}
-
-func TestTaskCompletionRejectsRunningResumedInvestigation(t *testing.T) {
-	r, c, _ := unsealedSubmissionContinuationFixture(t, "resumed-analysis")
+func TestTaskCompletionSameStartResumesOnlyInvestigation(t *testing.T) {
+	r, c, source := unsealedSubmissionContinuationFixture(t, "resumed-analysis")
 	analysis := claimOperation(t, r, ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "running-analysis"})
-	if analysis.WorkUnit == c.SourceWork {
-		t.Fatal("fixture claimed source instead of resumed analysis", analysis)
+	if analysis.WorkflowRun != source.WorkflowRun || analysis.WorkUnit == source.WorkUnit {
+		t.Fatal(analysis)
 	}
-	if _, err := r.RecoverTaskCompletion(t.Context(), c); !errors.Is(err, ErrDevelopmentExpansion) {
-		t.Fatal("running resumed analysis retired", err)
+	items, err := r.QueryInvestigations(t.Context(), c.Project)
+	if err != nil || len(items) != 1 || items[0].Analysis == nil {
+		t.Fatal(items, err)
 	}
-	var retained int
-	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined'`, c.Project, c.SourceRun).Scan(&retained); err != nil || retained != 1 {
-		t.Fatal("rejection released source claim", retained, err)
+	node := WorkUnit{ID: analysis.WorkUnit}
+	item := InvestigationQuery{Analysis: &InvestigationReceipt{WorkUnit: node.ID}, State: WorkRunning}
+	retired, err := retireUnacceptedInvestigation(t.Context(), nil, source, node, item)
+	if retired || !errors.Is(err, ErrTaskCompletionAnalysisActive) {
+		t.Fatal("active analysis guard lost", retired, err)
 	}
+	assertOriginalSubmissionUnknown(t, r, source)
 }
-
 func TestTaskCompletionUnsealedSubmissionRequiresExactOwnerEvidence(t *testing.T) {
-	for _, scenario := range []string{"missing", "not-no-start", "stale-result", "studio-unsettled", "independent-operation", "independent-call", "stale-command"} {
+	for _, scenario := range []string{"missing", "not-no-start", "stale-result", "studio-unsettled", "independent-operation", "independent-call"} {
 		t.Run(scenario, func(t *testing.T) {
 			r, c, q := unsealedSubmissionContinuationFixture(t, scenario)
 			switch scenario {
 			case "missing":
-				if _, err := r.store.db.Exec(`DELETE FROM flow_execution_operation_confirmations WHERE project=? AND run_id=? AND operation_id='seal-submission'`, q.Project, q.RunID); err != nil {
+				if _, err := r.store.db.Exec("DELETE FROM flow_execution_operation_confirmations WHERE project=? AND run_id=? AND operation_id='seal-submission'", q.Project, q.RunID); err != nil {
 					t.Fatal(err)
 				}
-			case "not-no-start", "stale-result":
-				var raw []byte
-				if err := r.store.db.QueryRow(`SELECT current_claim FROM flow_execution_operation_confirmations WHERE project=? AND run_id=? AND operation_id='seal-submission'`, q.Project, q.RunID).Scan(&raw); err != nil {
-					t.Fatal(err)
-				}
-				var confirmed ConfirmExecutionOperationCommand
-				if err := json.Unmarshal(raw, &confirmed); err != nil {
-					t.Fatal(err)
-				}
-				if scenario == "not-no-start" {
-					confirmed.NotStarted = false
-				} else {
-					confirmed.Source.ResultDigest[0] ^= 1
-				}
-				if _, err := r.store.db.Exec(`UPDATE flow_execution_operation_confirmations SET current_claim=? WHERE project=? AND run_id=? AND operation_id='seal-submission'`, canonicalJSON(confirmed), q.Project, q.RunID); err != nil {
-					t.Fatal(err)
-				}
+			case "stale-result":
+				c.ResultDigest[0] ^= 1
+			case "not-no-start":
+				removeSubmissionNoStartProof(t, r, q)
 			case "studio-unsettled":
 				c.OwnerEvidence.FreshEligible = false
-			case "stale-command":
-				c.ResultDigest[0] ^= 1
 			}
-			if _, err := r.RecoverTaskCompletion(t.Context(), c); err == nil {
-				t.Fatal("unproven continuation accepted")
+			err := r.store.write(t.Context(), func(tx *sql.Tx) error { _, err := resumeUnsealedSubmission(t.Context(), tx, c, q); return err })
+			if err == nil {
+				t.Fatal("unverified effect released source")
 			}
-			var held int
-			if err := r.store.db.QueryRow(`SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined')+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, q.Project, q.RunID, q.Project, q.RunID).Scan(&held); err != nil || held != 2 {
-				t.Fatal("rejection released source occupancy", held, err)
-			}
+			assertOriginalSubmissionUnknown(t, r, q)
 			if _, err := r.ResumeParked(t.Context(), ResumeParkedCommand{Project: q.Project, CommandID: "generic-unknown-resume", ExpectedRun: q.RunID}); !errors.Is(err, ErrResumeDenied) {
-				t.Fatal("generic resume contract relaxed", err)
+				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func removeSubmissionNoStartProof(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	var raw []byte
+	if err := r.store.db.QueryRow("SELECT current_claim FROM flow_execution_operation_confirmations WHERE project=? AND run_id=? AND operation_id='seal-submission'", q.Project, q.RunID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var proof ConfirmExecutionOperationCommand
+	if err := json.Unmarshal(raw, &proof); err != nil {
+		t.Fatal(err)
+	}
+	proof.NotStarted = false
+	if _, err := r.store.db.Exec("UPDATE flow_execution_operation_confirmations SET current_claim=? WHERE project=? AND run_id=? AND operation_id='seal-submission'", canonicalJSON(proof), q.Project, q.RunID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTaskCompletionUnsealedSubmissionExactProofRemainsValid(t *testing.T) {
+	r, c, q := unsealedSubmissionContinuationFixture(t, "")
+	if err := r.store.write(t.Context(), func(tx *sql.Tx) error { return validateUnsealedSubmissionConfirmation(t.Context(), tx, c) }); err != nil {
+		t.Fatal(err)
+	}
+	assertOriginalSubmissionUnknown(t, r, q)
+}
+func assertOriginalSubmissionUnknown(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	source := readOperationSource(t, r, q, "seal-submission")
+	if source.RunState != "suspended" {
+		t.Fatal(source.RunState)
+	}
+	var effect string
+	if err := r.store.db.QueryRow("SELECT json_extract(result,'$.EffectState') FROM flow_execution_records WHERE project=? AND id=?", q.Project, q.RunID).Scan(&effect); err != nil || effect != "unknown" {
+		t.Fatal(effect, err)
+	}
+}
+func TestTaskCompletionRetirementPreservesActiveAnalysisGuard(t *testing.T) {
+	node := WorkUnit{ID: "analysis"}
+	item := InvestigationQuery{Analysis: &InvestigationReceipt{WorkUnit: node.ID}, State: WorkRunning}
+	retired, err := retireUnacceptedInvestigation(t.Context(), nil, ExecutionRequest{}, node, item)
+	if retired || !errors.Is(err, ErrDevelopmentExpansion) || !errors.Is(err, ErrTaskCompletionAnalysisActive) {
+		t.Fatal(retired, err)
 	}
 }

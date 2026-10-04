@@ -1,7 +1,11 @@
 package flow
 
 import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -17,7 +21,7 @@ func exhaustedInvestigationFixture(t *testing.T) (Root, TaskCompletionRecoveryCo
 			if !item.AnalysisLimitReached || item.Proposal != nil || !item.Current {
 				t.Fatal(item)
 			}
-			return r, recovery, item
+			return r, completionCommandForInvestigation(t, r, item.Source), item
 		}
 	}
 	t.Fatal("source investigation absent")
@@ -53,6 +57,11 @@ func TestExhaustedInvestigationRecordsCommittedRecoveryAfterLostResponse(t *test
 	receipt, err := r.RecoverTaskCompletion(t.Context(), recovery)
 	if err != nil {
 		t.Fatal(err)
+	}
+	forged := receipt
+	forged.WorkUnit += "/forged"
+	if _, err := r.RecordInvestigationRecovery(t.Context(), c, "fresh_work", "forged owner receipt", forged); !errors.Is(err, ErrInvestigation) {
+		t.Fatal("uncommitted recovery receipt accepted", err)
 	}
 	// The previous source is retired. Recording the exact committed receipt must
 	// not attempt a second recovery or demand the pre-effect mutable observation.
@@ -127,5 +136,51 @@ func TestExhaustedInvestigationObservedOwnerCanLaterRecover(t *testing.T) {
 	c.OwnerObservation = [32]byte{9}
 	if _, err = r.RecordInvestigationRecovery(t.Context(), c, "fresh_work", "current owners validated", receipt); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInvestigationSealedCommandAndReceiptRetainExactIdentity(t *testing.T) {
+	r, _, item := exhaustedInvestigationFixture(t)
+	// This is persisted input, not an executable recovery request.
+	original := struct {
+		CompletionObservationOnly                             bool `json:",omitempty"`
+		Project                                               ProjectKey
+		CommandID, Source, AnalysisRun, Artifact, Disposition string
+		Digest, OwnerObservation, ApplyObservation            [32]byte
+		ExpectedObservation                                   [32]byte
+		Conflict                                              *InvestigationConflictOwnerProof `json:"-"`
+	}{CompletionObservationOnly: true, Project: item.Source.Project, CommandID: "sealed-command", Source: item.Source.Run, Disposition: "completion_recovery", OwnerObservation: [32]byte{7}, ApplyObservation: [32]byte{8}, ExpectedObservation: item.Observation}
+	raw := canonicalJSON(original)
+	var command InvestigationCommand
+	if err := json.Unmarshal(raw, &command); err != nil {
+		t.Fatal(err)
+	}
+	digest := commandDigest("investigation_apply", original)
+	if !bytes.Equal(raw, canonicalJSON(command)) || digest != commandDigest("investigation_apply", command) {
+		t.Fatal("sealed command identity changed")
+	}
+	originalReceipt := struct {
+		CompletionRecovery            bool `json:",omitempty"`
+		Observation, OwnerObservation [32]byte
+		Action, Reason, Artifact      string
+		Recovery                      string `json:",omitempty"`
+		Resumed                       bool
+	}{CompletionRecovery: true, Observation: item.Observation, OwnerObservation: command.OwnerObservation, Action: "fresh_work", Reason: "previously recorded result", Recovery: "sealed-recovery"}
+	if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+		return persistCommand(t.Context(), tx, command.Project, command.CommandID, command.Source, command.Source, digest, originalReceipt)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := developmentCounts(t, r)
+	got, found, err := r.InvestigationReceiptFor(t.Context(), command)
+	if err != nil || !found || !bytes.Equal(canonicalJSON(originalReceipt), canonicalJSON(got)) {
+		t.Fatal("sealed receipt changed", got, found, err)
+	}
+	var stored []byte
+	if err = r.store.db.QueryRow(`SELECT result_identity FROM flow_receipts WHERE project=? AND command_id=?`, command.Project, command.CommandID).Scan(&stored); err != nil || !bytes.Equal(stored, canonicalJSON(originalReceipt)) {
+		t.Fatal("stored receipt rewritten", err)
+	}
+	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
+		t.Fatal("receipt lookup changed history")
 	}
 }

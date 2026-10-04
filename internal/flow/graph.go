@@ -56,6 +56,7 @@ type Task struct {
 }
 
 type WorkflowSpecification struct {
+	StartCommit  string `json:",omitempty"`
 	WorkflowRun  string
 	Units        []WorkUnit
 	Requirements []WorkDependency
@@ -64,6 +65,7 @@ type WorkflowSpecification struct {
 }
 
 type WorkUnit struct {
+	AuthoredWork              WorkID `json:",omitempty"`
 	WorkflowRun               string
 	Parent                    WorkID
 	SourceWork                WorkID

@@ -61,8 +61,9 @@ func ownerPrepareFixture(t *testing.T) (Root, ExecutionRequest) {
 	b := integrationBundle("owner-project", "owner-target", 0)
 	b.Tasks[0].Workflow.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "owner-investigation", MaxAnalyses: 3, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
 	integrationReadyBundle(t, r, b)
+	prepare := currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, WorkID(DevelopmentPrepare))
 	return r, claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "owner-prepare", Resources: map[WorkID]ExecutionResources{
-		WorkID(DevelopmentPrepare): {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"owner-repository"}},
+		prepare: {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"owner-repository"}},
 	}})
 }
 

@@ -92,7 +92,7 @@ func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
 	h.routes["/api/execution/control/start"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localExecutionStartCommand) (any, error) {
 		command := flow.StartExecutionCommand{Target: localExecutionTarget(c.Project, c.Kind, c.Goal, c.Task), CommandID: c.CommandID, Mode: c.Mode,
 			ExpectedHoldGeneration: c.ExpectedHoldGeneration, ExpectedScopeRevision: c.ExpectedScopeRevision,
-			ExpectedGraphs: c.ExpectedGraphs, PreviewDigest: c.PreviewDigest, Reason: c.Reason}
+			ExpectedGraphs: c.ExpectedGraphs, PreviewDigest: c.PreviewDigest, Reason: c.Reason, Checkpoints: c.Checkpoints}
 		session := &developmentSession{rt: rt}
 		if h.metadataSession != nil {
 			session = h.metadataSession

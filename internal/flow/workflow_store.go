@@ -26,6 +26,7 @@ func planWorkflowSession(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) e
 		return err
 	}
 	q.WorkflowRun = w.ID
+	q.StartCommit = w.StartCommit
 	u, err := readWorkUnit(ctx, tx, q.Project, w.ID, q.WorkUnit)
 	if err != nil {
 		return err
@@ -43,6 +44,7 @@ func ensureWorkflowClaim(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) e
 		return ErrStaleRun
 	}
 	q.WorkflowRun = w.ID
+	q.StartCommit = w.StartCommit
 	u, err := readWorkUnit(ctx, tx, q.Project, w.ID, q.WorkUnit)
 	if err != nil {
 		return err
@@ -89,7 +91,7 @@ func createWorkflow(ctx context.Context, tx *sql.Tx, q ExecutionRequest, reason,
 
 func readCurrentWorkflow(ctx context.Context, tx *sql.Tx, project ProjectKey, task TaskID) (WorkflowRun, error) {
 	var w WorkflowRun
-	err := tx.QueryRowContext(ctx, `SELECT w.id,w.project,w.goal_id,w.task_id,w.previous_checkpoint,w.last_checkpoint,w.reason FROM flow_current_workflows c JOIN flow_workflows w ON w.project=c.project AND w.id=c.workflow_id WHERE c.project=? AND c.task_id=?`, project, task).Scan(&w.ID, &w.Project, &w.Goal, &w.Task, &w.PreviousCheckpoint, &w.LastCheckpoint, &w.Reason)
+	err := tx.QueryRowContext(ctx, `SELECT w.id,w.project,w.goal_id,w.task_id,w.previous_checkpoint,w.last_checkpoint,w.reason,COALESCE(json_extract(w.specification,'$.StartCommit'),'') FROM flow_current_workflows c JOIN flow_workflows w ON w.project=c.project AND w.id=c.workflow_id WHERE c.project=? AND c.task_id=?`, project, task).Scan(&w.ID, &w.Project, &w.Goal, &w.Task, &w.PreviousCheckpoint, &w.LastCheckpoint, &w.Reason, &w.StartCommit)
 	return w, err
 }
 
@@ -170,6 +172,9 @@ func registeredSpecification(g WorkflowSpecification, workflow string) WorkflowS
 	g.Units = slices.Clone(g.Units)
 	for i := range g.Units {
 		u := &g.Units[i]
+		if u.AuthoredWork == "" {
+			u.AuthoredWork = u.ID
+		}
 		u.WorkflowRun = workflow
 		if u.Meaning == "" {
 			u.Meaning = string(u.ID)

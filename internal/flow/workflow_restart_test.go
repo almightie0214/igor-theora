@@ -2,7 +2,6 @@ package flow
 
 import (
 	"database/sql"
-	"reflect"
 	"testing"
 )
 
@@ -20,15 +19,8 @@ func TestWorkflowFreshStartAtReviewFixAndGenericBoundaries(t *testing.T) {
 			if _, err = r.Settle(t.Context(), stop); err != nil {
 				t.Fatal(err)
 			}
-			command := startFreshWorkflowRecovery(t, r, source)
-			if command.Stage != stage {
-				t.Fatal("recovery selected another stage", command)
-			}
-			recovered, err := r.RecoverTaskCompletion(t.Context(), command)
-			if err != nil || recovered.Stage != stage {
-				t.Fatal(recovered, err)
-			}
-			assertFreshWorkflowClaim(t, r, source, prior, recovered)
+			started := startFreshWorkflowRecovery(t, r, source)
+			assertFreshWorkflowClaim(t, r, source, prior, started)
 		})
 	}
 }
@@ -62,7 +54,7 @@ func freshWorkflowStageFixture(t *testing.T, stage DevelopmentStage) (Root, Exec
 	return r, q
 }
 
-func startFreshWorkflowRecovery(t *testing.T, r Root, q ExecutionRequest) TaskCompletionRecoveryCommand {
+func startFreshWorkflowRecovery(t *testing.T, r Root, q ExecutionRequest) ExecutionStartReceipt {
 	t.Helper()
 	scope := mustExecutionScope(t, r, q.Project)
 	if err := r.AbortExecutionStart(t.Context(), q.Project, scope.CommandID, nil); err != nil {
@@ -70,58 +62,47 @@ func startFreshWorkflowRecovery(t *testing.T, r Root, q ExecutionRequest) TaskCo
 	}
 	caller := claimFixtureCaller(q.Project)
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, StartExact)
-	startFromPreview(t, r, caller, preview, "fresh-workflow-start")
-	c, err := r.PlanTaskCompletionRecovery(t.Context(), q.Project, q.Goal, q.Task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	provenance, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, Sources: provenance.Sources}
-	return c
+	return startFromPreview(t, r, caller, preview, "fresh-workflow-start-"+q.RunID)
 }
 
-func assertFreshWorkflowClaim(t *testing.T, r Root, source ExecutionRequest, prior WorkflowRun, recovered TaskCompletionRecoveryReceipt) {
+func assertFreshWorkflowClaim(t *testing.T, r Root, source ExecutionRequest, prior WorkflowRun, started ExecutionStartReceipt) ExecutionRequest {
 	t.Helper()
-	claim, err := r.Claim(t.Context(), ClaimCommand{Project: source.Project, Goal: source.Goal, CommandID: "claim-fresh-boundary"})
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: source.Project, Goal: source.Goal, CommandID: "claim-fresh-boundary-" + source.RunID})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
-	if q.WorkUnit != recovered.WorkUnit || q.WorkflowRun != prior.ID || q.FreshRecovery == nil || q.ContinuationRun != "" {
-		t.Fatal("recovery lost workflow identity, new work, or accounting source", q)
+	if len(started.Workflows) != 1 || q.WorkflowRun == prior.ID || q.WorkUnit == source.WorkUnit || q.FreshRecovery != nil || q.ContinuationRun != "" {
+		t.Fatal("Start did not register independent work and accounting", q, started)
 	}
 	if q.ContextKey == "" || q.ContextKey == source.ContextKey {
 		t.Fatal("fresh work reused the previous context family", q.ContextKey, source.ContextKey)
 	}
-	if !reflect.DeepEqual(q.Inputs, source.Inputs) {
-		t.Fatal("fresh boundary changed retained exact inputs", q.Inputs, source.Inputs)
-	}
-	if q.SelectedSession != "" || q.ContextSourceRun != "" || q.WorkspaceSourceRun != "" {
+	assertNoBorrowedSubmissionEvidence(t, r, q)
+	if q.SelectedSession != "" || q.ContextSourceRun != "" || q.WorkspaceSourceRun != "" || q.AccountingSourceRun != "" || len(q.Checkpoint) != 0 {
 		t.Fatal("fresh claim inherited the old Session or workspace", q)
 	}
 	assertRecoveryWorkSource(t, r, source, q)
 	assertWorkflowRecoveryHistory(t, r, source, prior, q)
+	return q
 }
 
 func assertRecoveryWorkSource(t *testing.T, r Root, source, q ExecutionRequest) {
 	t.Helper()
 	material, err := r.ReadClaimMaterial(t.Context(), q)
-	if err != nil || material.WorkUnit.ID == source.WorkUnit || material.WorkUnit.SourceWork != source.WorkUnit {
-		t.Fatal("recovery lost registered source work identity", material.WorkUnit, err)
+	if err != nil || material.WorkUnit.ID == source.WorkUnit || material.WorkUnit.SourceWork != "" || material.WorkUnit.AuthoredWork == "" {
+		t.Fatal("Start inherited old work instead of registering authored work", material.WorkUnit, err)
 	}
 }
 
 func assertWorkflowRecoveryHistory(t *testing.T, r Root, source ExecutionRequest, prior WorkflowRun, q ExecutionRequest) {
 	t.Helper()
 	current, err := r.QueryCurrentWorkflow(t.Context(), q.Project, q.Task)
-	if err != nil || current.ID != prior.ID || current.PreviousCheckpoint != prior.PreviousCheckpoint || current.LastCheckpoint != prior.LastCheckpoint {
+	if err != nil || current.ID != q.WorkflowRun || current.ID == prior.ID {
 		t.Fatal(current, err)
 	}
 	var count int
-	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE project=? AND id=? AND result_id='unrestorable'`, source.Project, source.RunID).Scan(&count); err != nil || count != 1 {
+	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE project=? AND id=? AND result_id<>''`, source.Project, source.RunID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("fresh work erased historical result", count, err)
 	}
 }

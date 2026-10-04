@@ -11,7 +11,7 @@ func planSessionTask(project flow.ProjectKey, c DevelopmentTaskConfig) (Developm
 	stages := make(map[flow.DevelopmentStage]AgentBinding, len(c.Stages))
 	for stage, binding := range c.Stages {
 		d := *binding.Development
-		paths, err := studio.PlanTaskPaths(d.WorktreeRoot, binding.Execution.Scratch, string(project), string(c.Goal), string(c.Task))
+		paths, err := studio.PlanTaskPaths(d.WorktreeRoot, binding.Execution.Scratch, string(project), string(c.Goal), string(c.Task), c.Workflow)
 		if err != nil {
 			return c, err
 		}

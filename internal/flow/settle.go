@@ -146,30 +146,7 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
-		found, err := loadExecutionObservation(ctx, tx, c, digest, &receipt)
-		if err != nil || found {
-			return err
-		}
-		if _, _, err = r.store.settlementRun(ctx, tx, c); err != nil {
-			return err
-		}
-		var resources []byte
-		if err = tx.QueryRowContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&resources); err != nil {
-			return err
-		}
-		if err = observeExecutionOccupancy(ctx, tx, c); err != nil {
-			return err
-		}
-		receipt = ExecutionObservationReceipt{Project: c.Project, RunID: c.RunID, ResultID: c.ResultID, ResultDigest: digest}
-		if err = json.Unmarshal(resources, &receipt.Resources); err != nil {
-			return err
-		}
-		if receipt.Operations, err = executionOperationEvidence(ctx, tx, c.Project, c.RunID); err != nil {
-			return err
-		}
-		receipt.Calls = append([]ExecutionCallObservation(nil), c.Calls...)
-		_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, c.Epoch, c.ClaimToken, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
-		return err
+		return r.store.observeExecution(ctx, tx, c, digest, &receipt)
 	})
 	if err != nil {
 		return ExecutionObservationReceipt{}, err
@@ -178,6 +155,38 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 	delete(r.store.runtime.deadlines, c.RunID)
 	r.store.writer.Unlock()
 	return receipt, nil
+}
+
+// observeExecution commits only exact-source occupancy and evidence; it never accepts work.
+func (s *store) observeExecution(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, receipt *ExecutionObservationReceipt) error {
+	found, err := loadExecutionObservation(ctx, tx, c, digest, receipt)
+	if err != nil || found {
+		return err
+	}
+	q, err := s.observationRun(ctx, tx, c)
+	if err != nil {
+		return err
+	}
+	var resources []byte
+	if err = tx.QueryRowContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&resources); err != nil {
+		return err
+	}
+	if err = observeExecutionOccupancy(ctx, tx, c); err != nil {
+		return err
+	}
+	*receipt = ExecutionObservationReceipt{Project: c.Project, RunID: c.RunID, ResultID: c.ResultID, ResultDigest: digest}
+	if err = json.Unmarshal(resources, &receipt.Resources); err != nil {
+		return err
+	}
+	if receipt.Operations, err = executionOperationEvidence(ctx, tx, c.Project, c.RunID); err != nil {
+		return err
+	}
+	receipt.Calls = append([]ExecutionCallObservation(nil), c.Calls...)
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, c.Epoch, c.ClaimToken, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
+	if err != nil {
+		return err
+	}
+	return settleRetiredIntegrationReservations(ctx, tx, c.Project, q.Task)
 }
 
 func executionObservedResources(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (ExecutionResources, error) {

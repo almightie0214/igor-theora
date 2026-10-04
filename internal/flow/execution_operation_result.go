@@ -47,7 +47,7 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 		if err != nil {
 			return err
 		}
-		if found && source.RunState != "observed" {
+		if found {
 			advance, err := operationResultMayAdvance(ctx, tx, source)
 			if err != nil || !advance {
 				out = SettleReceipt{RunID: q.RunID, ResultID: result.ResultID, Artifacts: make(map[string]ArtifactBinding)}
@@ -69,10 +69,6 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 			return err
 		}
 		out = SettleReceipt{RunID: q.RunID, ResultID: result.ResultID, Artifacts: make(map[string]ArtifactBinding)}
-		if source.RunState == "observed" {
-			out, err = r.acceptObservedOperationResult(ctx, tx, result, assignment)
-			return err
-		}
 		advance, err := operationResultMayAdvance(ctx, tx, source)
 		if err != nil {
 			return err
@@ -81,6 +77,10 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 			confirmed = ExecutionOperationConfirmation{Operation: source.Operation, Receipt: receipt}
 			confirmed.Operation.State = "settled"
 			return persistCommand(ctx, tx, q.Project, "operation-effect-"+q.RunID, string(q.WorkUnit), q.RunID, digest, confirmed)
+		}
+		if source.RunState == "observed" {
+			out, err = r.acceptObservedOperationResult(ctx, tx, result, assignment)
+			return err
 		}
 		return acceptStoppedOperationResult(ctx, tx, source, receipt, result, assignment, digest, &out)
 	})

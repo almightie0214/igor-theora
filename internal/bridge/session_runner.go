@@ -16,6 +16,9 @@ func (s *developmentSession) executionRunnerPorts() flow.ExecutionRunnerPorts {
 			return flowWorkAgentRegistry(registry), err
 		},
 		Reconcile: func(ctx context.Context, project flow.ProjectKey) error {
+			if err := s.rt.agents.observeRetiredResults(ctx, project); err != nil {
+				return err
+			}
 			if err := s.rt.agents.reconcileExecutionOperations(ctx, project, s.operationBinding); err != nil {
 				return err
 			}

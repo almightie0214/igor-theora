@@ -7,40 +7,47 @@ import (
 	"time"
 )
 
-func TestTaskCompletionStartPathsCoverSelectedMembership(t *testing.T) {
+func TestTaskCompletionStartWorkflowsCoverSelectedMembership(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
-	receipt := startFromPreview(t, r, caller, preview, "completion-project")
-	if len(receipt.Paths) != len(preview.Members) {
-		t.Fatalf("selected Tasks lost their completion path: %+v", receipt)
+	p := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	receipt := startFromPreview(t, r, caller, p, "completion-project")
+	if len(receipt.Workflows) != len(p.Members) || len(receipt.Paths) != 0 {
+		t.Fatal("selected Tasks lost fresh registration", receipt)
 	}
-	for i, path := range receipt.Paths {
-		if path.Ref != preview.Members[i] || path.Kind != CompletionWait || path.Reference == "" || path.IntentDigest == ([32]byte{}) || path.ScopeRevision != receipt.ScopeRevision {
-			t.Fatalf("invalid completion path: %+v", path)
+	for i, w := range receipt.Workflows {
+		if w.Goal != p.Members[i].Goal || w.Task != p.Members[i].Task || w.WorkflowRun == "" {
+			t.Fatal(w)
+		}
+		current, err := r.QueryCurrentWorkflow(t.Context(), b.Project, w.Task)
+		if err != nil || current.ID != w.WorkflowRun {
+			t.Fatal(current, err)
 		}
 	}
-	if replay := startFromPreview(t, r, caller, preview, "completion-project"); !reflect.DeepEqual(receipt, replay) {
-		t.Fatal("replay changed original paths", replay)
+	if replay := startFromPreview(t, r, caller, p, "completion-project"); !reflect.DeepEqual(receipt, replay) {
+		t.Fatal("replay changed workflows", replay)
 	}
 }
 
-func TestTaskCompletionMissingSourcePersistsRecoveryAndObservesHold(t *testing.T) {
+func TestTaskCompletionMissingSourceStartsFreshAndStopFencesClaim(t *testing.T) {
 	r, b, q := providerRefusalFixture(t)
 	command := providerStartCommand(t, r, q, "completion-recovery", false)
 	receipt, err := r.StartExecution(t.Context(), ownerWakeCaller(q), command)
-	if err != nil || len(receipt.Paths) != 1 || receipt.Paths[0].Kind != CompletionRecovery || receipt.Paths[0].Owner != "flow" {
-		t.Fatal("missing source has no recovery owner", receipt, err)
-	}
-	paths, err := r.QueryTaskCompletionPaths(t.Context(), b.Project)
-	if err != nil || len(paths) != 1 || !reflect.DeepEqual(paths[0].Path, receipt.Paths[0]) || paths[0].Kind != CompletionRecovery {
-		t.Fatal(paths, err)
+	if err != nil || len(receipt.Workflows) != 1 || receipt.Workflows[0].WorkflowRun == q.WorkflowRun || len(receipt.Sources) != 0 {
+		t.Fatal(receipt, err)
 	}
 	if _, err = r.StopExecution(t.Context(), ownerWakeCaller(q), StopExecutionCommand{Target: command.Target, CommandID: "completion-stop", Reason: "stop"}); err != nil {
 		t.Fatal(err)
 	}
-	paths, err = r.QueryTaskCompletionPaths(t.Context(), b.Project)
-	if err != nil || len(paths) != 1 || paths[0].Kind != CompletionWait || paths[0].Reason != "execution_held" || !reflect.DeepEqual(paths[0].Path, receipt.Paths[0]) {
-		t.Fatal("hold changed journal or failed to fence recovery", paths, err)
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "held-claim"})
+	if err != nil || claim.Request != nil {
+		t.Fatal("Stop did not fence new work", claim, err)
+	}
+	replay, err := r.StartExecution(t.Context(), ownerWakeCaller(q), command)
+	if err != nil || !reflect.DeepEqual(receipt, replay) {
+		t.Fatal("Stop changed original receipt", replay, err)
+	}
+	if mustExecutionScope(t, r, b.Project).Active {
+		t.Fatal("receipt replay reactivated held execution")
 	}
 }
 
@@ -104,12 +111,8 @@ func TestTaskCompletionLineageKeepsEarlierWorkflowResults(t *testing.T) {
 
 func assertRecoveryObligationSource(t *testing.T, receipt ExecutionStartReceipt, source string) {
 	t.Helper()
-	if len(receipt.Paths) != 1 {
-		t.Fatal("selected Task lost its completion obligation", receipt)
-	}
-	path := receipt.Paths[0]
-	if path.Kind != CompletionRecovery || len(path.Sources) != 1 || path.Sources[0].Run != source {
-		t.Fatal("exhausted investigation lost original source or recovery", path)
+	if len(receipt.Workflows) != 1 || len(receipt.Paths) != 0 || len(receipt.Sources) != 0 {
+		t.Fatal("new Start inherited old source authority", source, receipt)
 	}
 }
 
@@ -121,55 +124,59 @@ func assertRetainedTaskCompletionHistory(t *testing.T, r Root, b GoalBundle, exp
 	}
 }
 
-func TestTaskCompletionRecoverySurvivesRestart(t *testing.T) {
+func TestTaskCompletionNewStartReceiptSurvivesRestartWithoutAuthority(t *testing.T) {
 	r, b, q := providerRefusalFixture(t)
-	receipt, err := r.StartExecution(t.Context(), ownerWakeCaller(q), providerStartCommand(t, r, q, "completion-restart", false))
+	command := providerStartCommand(t, r, q, "completion-restart", false)
+	receipt, err := r.StartExecution(t.Context(), ownerWakeCaller(q), command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(t.Context(), r.store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := reopenDevelopmentDatabase(t, r)
 	if err = reopened.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		paths, err := reopened.QueryTaskCompletionPaths(t.Context(), b.Project)
-		if err != nil || len(paths) != 1 || paths[0].Kind != CompletionWait || paths[0].Reason != "execution_scope_required" || !reflect.DeepEqual(paths[0].Path, receipt.Paths[0]) {
-			t.Fatal("restart lost or duplicated obligation", paths, err)
+		replay, err := reopened.StartExecution(t.Context(), ownerWakeCaller(q), command)
+		if err != nil || !reflect.DeepEqual(receipt, replay) {
+			t.Fatal("restart lost exact receipt", replay, err)
 		}
 	}
-	approveClaimFixture(t, reopened, b.Project)
-	paths, err := reopened.QueryTaskCompletionPaths(t.Context(), b.Project)
-	if err != nil || len(paths) != 1 || paths[0].Kind != CompletionRecovery || len(paths[0].Path.Sources) != 1 || paths[0].Path.Sources[0].Run != q.RunID {
-		t.Fatal("explicit Start lost the retained recovery source", paths, err)
+	state, err := reopened.QueryExecutionStartReplayState(t.Context(), b.Project, command.CommandID)
+	if err != nil || state.Scope.Active {
+		t.Fatal("replay authorized old epoch", state, err)
 	}
-
+	claim, err := reopened.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "old-epoch-claim"})
+	if err != nil || claim.Request != nil {
+		t.Fatal("old epoch dispatched", claim, err)
+	}
+	next := startFreshWorkflowRecovery(t, reopened, ExecutionRequest{Project: q.Project, Goal: q.Goal, Task: q.Task, RunID: "after-reopen"})
+	if next.Workflows[0].WorkflowRun == receipt.Workflows[0].WorkflowRun {
+		t.Fatal("new Start reused old workflow")
+	}
 }
 
-func TestTaskCompletionActiveObservationChangesWithoutChangingReceipt(t *testing.T) {
+func TestTaskCompletionActiveStartObservationDoesNotRegisterAnotherWorkflow(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
-	startFromPreview(t, r, caller, preview, "completion-select")
+	p := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	startFromPreview(t, r, caller, p, "completion-select")
 	claim, err := r.ClaimProject(t.Context(), ProjectClaimCommand{Project: b.Project, CommandID: "completion-active"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
-	preview = mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: q.Goal, Task: q.Task}, StartExact)
-	receipt := startFromPreview(t, r, caller, preview, "completion-observe-active")
-	if len(receipt.Paths) != 1 || receipt.Paths[0].Kind != CompletionActive {
-		t.Fatal(receipt)
+	p = mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: q.Goal, Task: q.Task}, StartExact)
+	c := startCommand(p, "completion-observe-active")
+	receipt, err := r.StartExecution(t.Context(), caller, c)
+	if err != nil || receipt.Disposition != StartAlreadyRunning || len(receipt.Workflows) != 0 {
+		t.Fatal(receipt, err)
 	}
 	settleProviderRefusal(t, r, q)
-	paths, err := r.QueryTaskCompletionPaths(t.Context(), b.Project)
-	if err != nil {
-		t.Fatal(err)
+	replay, err := r.StartExecution(t.Context(), caller, c)
+	if err != nil || !reflect.DeepEqual(receipt, replay) {
+		t.Fatal("result changed receipt decision", replay, err)
 	}
-	for _, observation := range paths {
-		if observation.Path.Ref == receipt.Paths[0].Ref && (observation.Kind != CompletionRecovery || !reflect.DeepEqual(observation.Path, receipt.Paths[0])) {
-			t.Fatal("old active receipt misrepresented current execution", observation)
-		}
+	current, err := r.QueryCurrentWorkflow(t.Context(), q.Project, q.Task)
+	if err != nil || current.ID != q.WorkflowRun {
+		t.Fatal("observation replaced current workflow", current, err)
 	}
 }

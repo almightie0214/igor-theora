@@ -38,12 +38,13 @@ func persistCurrentResult(ctx context.Context, tx *sql.Tx, c SettleCommand) erro
 
 // Indexed Task -> current Run lookup. It never reads a result, checkpoint body,
 // graph definition, artifact, prior attempt or continuation candidate.
-const currentExecutionQuery = `SELECT t.goal_id,t.id,t.state,COALESCE(c.run_id,''),c.summary,
+const currentExecutionQuery = `SELECT t.goal_id,t.id,t.state,COALESCE(c.run_id,''),COALESCE(c.summary,'{}'),
  COALESCE((SELECT state FROM flow_execution_records exact WHERE exact.project=r.project AND exact.id=r.id),''),COALESCE(l.epoch,o.epoch,r.epoch,0),COALESCE(l.state,''),COALESCE(r.work_unit,''),
  COALESCE(w.id,''),COALESCE(w.last_checkpoint,''),COALESCE(u.meaning,''),
  COALESCE((SELECT MAX(held.epoch) FROM flow_work_progress active JOIN flow_claims held ON held.project=active.project AND held.run_id=active.current_execution WHERE active.project=t.project AND active.workflow_id=t.workflow_id AND active.state='running' AND held.state='active'),0),
  EXISTS(SELECT 1 FROM flow_execution_operations pending INDEXED BY flow_current_pending_operations JOIN flow_executions source ON source.project=pending.project AND source.id=pending.run_id WHERE pending.project=t.project AND pending.state!='settled' AND source.workflow_id=t.workflow_id)
  FROM flow_tasks t LEFT JOIN flow_current_execution c ON c.project=t.project AND c.task_id=t.id
+ AND EXISTS(SELECT 1 FROM flow_executions current_run WHERE current_run.project=c.project AND current_run.id=c.run_id AND current_run.workflow_id=t.workflow_id)
  LEFT JOIN flow_executions r ON r.project=c.project AND r.id=c.run_id
  LEFT JOIN flow_claims l ON l.project=r.project AND l.run_id=r.id
  LEFT JOIN flow_execution_observations o ON o.project=r.project AND o.run_id=r.id

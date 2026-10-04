@@ -259,7 +259,6 @@ func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := startCommand(preview, "explicit-account-resume")
-	start.SessionRecovery = map[string]SessionRecoveryEvidence{q.RunID: sessionRecoveryForTest(t, r, q.RunID)}
 	receipt, err := r.StartExecution(t.Context(), caller, start)
 	assertFreshStartWithoutStudioIdentity(t, receipt, err)
 }
@@ -293,7 +292,6 @@ func TestExplicitStartFallsBackFreshForSettledRuntimeFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := startCommand(preview, "explicit-runtime-resume")
-			start.SessionRecovery = map[string]SessionRecoveryEvidence{q.RunID: sessionRecoveryForTest(t, r, q.RunID)}
 			receipt, err := r.StartExecution(t.Context(), caller, start)
 			assertFreshStartWithoutStudioIdentity(t, receipt, err)
 		})

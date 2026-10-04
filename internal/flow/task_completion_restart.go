@@ -69,42 +69,6 @@ type TaskCompletionRecoveryReceipt struct {
 	SubmissionNotStarted bool `json:",omitempty"`
 }
 
-func (r Root) recoverTaskCompletions(ctx context.Context, project ProjectKey, evidence func(context.Context, TaskCompletionRecoveryCommand) (TaskCompletionOwnerEvidence, error)) error {
-	paths, err := r.QueryTaskCompletionPaths(ctx, project)
-	if err != nil {
-		return err
-	}
-	scope, err := r.QueryExecutionScope(ctx, project)
-	if err != nil {
-		return err
-	}
-	for _, observation := range paths {
-		if observation.Kind != CompletionRecovery {
-			continue
-		}
-		command, commandErr := r.taskCompletionRecoveryCommand(ctx, project, scope.Revision, observation)
-		if commandErr != nil {
-			continue
-		}
-		waiting, waitErr := r.taskCompletionAwaitsInvestigation(ctx, command)
-		if waitErr != nil {
-			return waitErr
-		}
-		if waiting {
-			continue
-		}
-		owner, ownerErr := evidence(ctx, command)
-		if ownerErr != nil {
-			continue
-		}
-		command.OwnerEvidence = &owner
-		if _, err = r.RecoverTaskCompletion(ctx, command); err != nil && !errors.Is(err, ErrResumeDenied) && !errors.Is(err, ErrExecutionResumeBlocked) && !errors.Is(err, ErrIntegrationReconciliationRequired) {
-			return err
-		}
-	}
-	return nil
-}
-
 func (r Root) taskCompletionAwaitsInvestigation(ctx context.Context, command TaskCompletionRecoveryCommand) (waiting bool, err error) {
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
 		item, readErr := readInvestigation(ctx, tx, command.Project, command.SourceRun)
@@ -120,26 +84,6 @@ func (r Root) taskCompletionAwaitsInvestigation(ctx context.Context, command Tas
 	return waiting, err
 }
 
-func (r Root) taskCompletionRecoveryCommand(ctx context.Context, project ProjectKey, scope uint64, observation TaskCompletionObservation) (TaskCompletionRecoveryCommand, error) {
-	path := observation.Path
-	c := TaskCompletionRecoveryCommand{Project: project, Goal: path.Ref.Goal, Task: path.Ref.Task, PathReference: path.Reference, ExpectedWorkflowRun: observation.WorkflowRun, IntentDigest: path.IntentDigest, ScopeRevision: scope, HoldGeneration: path.HoldGeneration}
-	bundle, err := r.QueryBundle(ctx, project, c.Goal, 0)
-	if err != nil {
-		return c, err
-	}
-	var source TaskCompletionRun
-	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		var readErr error
-		source, readErr = currentCompletionSource(ctx, tx, bundle, c.Task)
-		return readErr
-	})
-	if err != nil {
-		return c, err
-	}
-	c.Stage = source.Stage
-	return newTaskCompletionRecoveryCommand(c, source.WorkUnit, source.Run, source.ResultDigest)
-}
-
 func newTaskCompletionRecoveryCommand(c TaskCompletionRecoveryCommand, node WorkID, run string, result [32]byte) (TaskCompletionRecoveryCommand, error) {
 	c.SourceWork, c.SourceRun, c.ResultDigest = node, run, result
 	raw, err := json.Marshal(c)
@@ -148,67 +92,6 @@ func newTaskCompletionRecoveryCommand(c TaskCompletionRecoveryCommand, node Work
 	}
 	c.CommandID = fmt.Sprintf("completion-recovery-%x", sha256.Sum256(raw))
 	return c, nil
-}
-
-// PlanTaskCompletionRecovery returns Flow's current immutable recovery command
-// for one Task. It grants no execution authority; Bridge must still compose
-// current Crew and Studio owner evidence before RecoverTaskCompletion.
-func (r Root) PlanTaskCompletionRecovery(ctx context.Context, project ProjectKey, goal GoalID, task TaskID) (TaskCompletionRecoveryCommand, error) {
-	paths, err := r.QueryTaskCompletionPaths(ctx, project)
-	if err != nil {
-		return TaskCompletionRecoveryCommand{}, err
-	}
-	scope, err := r.QueryExecutionScope(ctx, project)
-	if err != nil {
-		return TaskCompletionRecoveryCommand{}, err
-	}
-	for _, observation := range paths {
-		if observation.Path.Ref == (ScopeTaskRef{Goal: goal, Task: task}) && observation.Kind == CompletionRecovery {
-			return r.taskCompletionRecoveryCommand(ctx, project, scope.Revision, observation)
-		}
-	}
-	return TaskCompletionRecoveryCommand{}, ErrNotFound
-}
-
-// PlanInvestigationTaskCompletionRecovery reconstructs the exact recovery
-// command after a lost response, even when its fresh Graph revision is already
-// active. LookupTaskCompletionRecovery remains the only valid use in that case.
-func (r Root) PlanInvestigationTaskCompletionRecovery(ctx context.Context, source InvestigationSource) (out TaskCompletionRecoveryCommand, err error) {
-	_, err = r.queryRuntime(ctx, source.Project, source.Goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
-		var saved []byte
-		readErr := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Kind') IN ('task_completion_restart','task_completion_continue') ORDER BY sequence DESC LIMIT 1`, source.Project, source.Run).Scan(&saved)
-		if readErr == nil {
-			var receipt TaskCompletionRecoveryReceipt
-			if json.Unmarshal(saved, &receipt) != nil || receipt.Command.SourceRun != source.Run {
-				return ErrInvalidResult
-			}
-			out = receipt.Command
-			return nil
-		}
-		if !errors.Is(readErr, sql.ErrNoRows) {
-			return readErr
-		}
-		paths, loadErr := loadTaskCompletionPaths(ctx, tx, source.Project)
-		if loadErr != nil {
-			return loadErr
-		}
-		for _, path := range paths {
-			if path.Ref != (ScopeTaskRef{Goal: source.Goal, Task: source.Task}) {
-				continue
-			}
-			graph := lineageTask(runtime.Snapshot.Bundle, source.Task).Workflow
-			binding, _ := developmentBinding(graph, source.WorkUnit)
-			base := TaskCompletionRecoveryCommand{
-				Project: source.Project, Goal: source.Goal, Task: source.Task, PathReference: path.Reference,
-				ExpectedWorkflowRun: graph.WorkflowRun, IntentDigest: path.IntentDigest, ScopeRevision: path.ScopeRevision,
-				HoldGeneration: path.HoldGeneration, Stage: binding.Stage,
-			}
-			out, loadErr = newTaskCompletionRecoveryCommand(base, source.WorkUnit, source.Run, source.ResultDigest)
-			return loadErr
-		}
-		return ErrNotFound
-	})
-	return out, err
 }
 
 // LookupTaskCompletionRecovery resolves a lost response before reopening mutable

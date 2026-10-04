@@ -41,6 +41,9 @@ func buildExecutionStartPreview(ctx context.Context, tx *sql.Tx, request Executi
 		return ExecutionStartPreview{}, err
 	}
 	preview.Disposition = executionStartCurrentDisposition(preview.Disposition, current, hold.Active, startHasInterruptedWork(index, membership.members))
+	if current && membership.running && !hold.Active {
+		preview.Disposition = StartAlreadyRunning
+	}
 	preview.Digest = commandDigest("execution_start_preview", preview)
 	return preview, nil
 }

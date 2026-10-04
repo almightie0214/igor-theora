@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -15,34 +16,34 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func TestDevelopmentFreshFixKeepsAssignmentInNewWorkspace(t *testing.T) {
+func TestCheckpointStartAfterFailedFixUsesNewImplementationWorkspace(t *testing.T) {
 	s, _, stopped, oldWorkspace, implementation := freshFixWorkspaceFixture(t)
-	q, b := freshBridgeFixClaim(t, s, stopped)
+	q, b := checkpointAfterFailedFixClaim(t, s, stopped)
 	if err := os.Rename(oldWorkspace.Path, oldWorkspace.Path+".preserved"); err != nil {
 		t.Fatal(err)
 	}
-	bound, err := s.bindFix(t.Context(), q, b)
+	b, err := s.bindFreshDevelopment(t.Context(), q, sessionNode{}, b)
 	if err != nil {
-		t.Fatal("fresh family Fix binding", err)
+		t.Fatal(err)
 	}
 	material, err := s.rt.root.flow.ReadClaimMaterial(t.Context(), q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, w, _, err := s.rt.agents.developmentModelScope(t.Context(), q, bound, material)
+	m, w, _, err := s.rt.agents.developmentModelScope(t.Context(), q, b, material)
 	if err != nil {
 		t.Fatal("fresh Fix scope", err)
 	}
-	if w.Path == oldWorkspace.Path || w.Origin != developmentOrigin(q) || m.Admission.Lane == implementation.Admission.Lane || m.Admission.Fix == nil || m.Admission.Recovery == nil {
+	if w.Path == oldWorkspace.Path || w.Origin != developmentOrigin(q) || m.Admission.Lane == implementation.Admission.Lane || m.Admission.Fix != nil || m.Admission.Recovery != nil || m.Admission.Budget.PreviousRun != "" {
 		t.Fatal("fresh Fix selected prior workspace/context or lost account", w, m.Admission)
 	}
-	replay, replayWorkspace, _, err := s.rt.agents.developmentModelScope(t.Context(), q, bound, material)
+	replay, replayWorkspace, _, err := s.rt.agents.developmentModelScope(t.Context(), q, b, material)
 	if err != nil || !reflect.DeepEqual(replay, m) || replayWorkspace != w {
 		t.Fatal("scope replay changed fresh admission", err)
 	}
 }
 
-func freshBridgeFixClaim(t *testing.T, s *developmentSession, stopped flow.ExecutionRequest) (flow.ExecutionRequest, AgentBinding) {
+func checkpointAfterFailedFixClaim(t *testing.T, s *developmentSession, stopped flow.ExecutionRequest) (flow.ExecutionRequest, AgentBinding) {
 	t.Helper()
 	r := s.rt.root.flow
 	stop := fakeResult(stopped)
@@ -58,25 +59,16 @@ func freshBridgeFixClaim(t *testing.T, s *developmentSession, stopped flow.Execu
 		t.Fatal(err)
 	}
 	startFlowFixture(t, r, stopped.Project, "fresh-fix-start")
-	command, err := r.PlanTaskCompletionRecovery(t.Context(), stopped.Project, stopped.Goal, stopped.Task)
+	settleCheckpointFixInput(t, s)
+	configured := s.config.Tasks[0]
+	configured.Workflow = currentDevelopmentBundle(t, s.rt).Tasks[0].Workflow.WorkflowRun
+	planned, err := planSessionTask(stopped.Project, configured)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, ownerName, err := s.taskCompletionOwnerEvidence(t.Context(), command)
-	if err != nil {
-		t.Fatal(ownerName, err)
-	}
-	command.OwnerEvidence = &owner
-	if _, err = r.RecoverTaskCompletion(t.Context(), command); err != nil {
-		t.Fatal(err)
-	}
-	planned, err := planSessionTask(stopped.Project, s.config.Tasks[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := planned.Stages[flow.DevelopmentFix]
+	b := planned.Stages[flow.DevelopmentImplement]
 	q := developmentClaim(t, s.rt, "fresh-fix", freshBridgeFixResources(t, s, b))
-	if q.FreshRecovery == nil || q.ContextKey == stopped.ContextKey || q.ContextSourceRun != "" || q.WorkspaceSourceRun != "" {
+	if q.FreshRecovery != nil || q.WorkflowRun == stopped.WorkflowRun || q.ContextSourceRun != "" || q.WorkspaceSourceRun != "" {
 		t.Fatal("fresh Fix did not select source-free family", q)
 	}
 	return q, b
@@ -125,7 +117,7 @@ func freshFixWorkspaceFixture(t *testing.T) (*developmentSession, AgentBinding, 
 		t.Fatal(err)
 	}
 	b = planned.Stages[flow.DevelopmentImplement]
-	q := developmentClaim(t, rt, "workspace-fix-implement", map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(b)})
+	q := developmentClaim(t, rt, "workspace-fix-implement", freshBridgeFixResources(t, s, b))
 	if err = s.allocateTaskPaths(context.Background(), q, b); err != nil {
 		t.Fatal(err)
 	}
@@ -154,4 +146,28 @@ func freshFixWorkspaceFixture(t *testing.T) (*developmentSession, AgentBinding, 
 	}
 	q = developmentClaim(t, rt, "workspace-fix-damaged", resources)
 	return s, b, q, w, prior
+}
+
+func settleCheckpointFixInput(t *testing.T, s *developmentSession) {
+	t.Helper()
+	q := developmentClaim(t, s.rt, "fresh-fix-input", nil)
+	if q.ExecutorKey != "input" {
+		t.Fatal("new Start skipped authored input", q)
+	}
+	c := fakeResult(q)
+	material, err := s.rt.root.flow.ReadClaimMaterial(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range material.WorkUnit.Outputs {
+		value := p.Name
+		if p.Name == "target" {
+			value = s.config.Tasks[0].Stages[flow.DevelopmentImplement].Development.IntegrationGitTarget.RepositoryRefKey
+		}
+		raw, _ := json.Marshal(value)
+		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)})
+	}
+	if _, err := s.rt.root.flow.Settle(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
 }

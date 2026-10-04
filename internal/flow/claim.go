@@ -29,7 +29,8 @@ type ClaimCommand struct {
 	Resources map[WorkID]ExecutionResources `json:",omitzero"`
 }
 type ExecutionRequest struct {
-	PreservedSource *PreservedSourceBinding `json:",omitempty"`
+	StartCommit          string                  `json:",omitempty"`
+	PreservedSource      *PreservedSourceBinding `json:",omitempty"`
 	WorkflowRun          string
 	SessionPurpose       string
 	ContextSourceRun     string

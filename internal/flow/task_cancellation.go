@@ -92,6 +92,10 @@ func (r Root) settleTaskCancellation(ctx context.Context, tx *sql.Tx, c SettleCo
 	if err != nil {
 		return out, err
 	}
+	var observation ExecutionObservationReceipt
+	if err = r.store.observeExecution(ctx, tx, c, resultDigest, &observation); err != nil {
+		return out, err
+	}
 	out.settled, out.decision, err = r.store.settleFreshResult(ctx, tx, c, nil, resultDigest)
 	if err == nil && currentExecution && executionTargetOverlapsScope(target, scope.Members) {
 		err = deactivateExecutionScope(ctx, tx, scope, "cancelled")

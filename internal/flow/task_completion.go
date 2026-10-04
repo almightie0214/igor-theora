@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"slices"
 )
 
@@ -70,37 +69,6 @@ func (r Root) QueryTaskCompletionLineage(ctx context.Context, project ProjectKey
 		return loadErr
 	})
 	return out, err
-}
-
-func attachTaskCompletionPaths(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, rt *runtimeState, receipt *ExecutionStartReceipt) error {
-	snapshot, index, _, err := executionStartSnapshot(ctx, tx, ExecutionStartPreviewRequest{Target: command.Target, Mode: command.Mode}, rt)
-	if err != nil {
-		return err
-	}
-	for _, ref := range members {
-		lineage, err := completionLineageFromSnapshot(ctx, tx, snapshot, ref)
-		if err != nil {
-			return err
-		}
-		path := TaskCompletionPath{Ref: ref, WorkflowRun: lineage.WorkflowRun, IntentDigest: lineage.IntentDigest, ScopeRevision: receipt.ScopeRevision, HoldGeneration: receipt.HoldGeneration, Owner: "flow"}
-		path.Kind, path.Reason, err = observeTaskCompletion(ctx, tx, command.Target.Project, ref, snapshot, index)
-		if err != nil {
-			return err
-		}
-		if path.Kind == CompletionRecovery {
-			path.Owner = "flow"
-		}
-		for _, run := range lineage.Runs {
-			path.Sources = append(path.Sources, ExecutionStartSource{Run: run.Run, ResultDigest: run.ResultDigest})
-		}
-		identity := commandDigest("task_completion_path", struct {
-			Command string
-			Path    TaskCompletionPath
-		}{command.CommandID, path})
-		path.Reference = fmt.Sprintf("completion:%x", identity[:])
-		receipt.Paths = append(receipt.Paths, path)
-	}
-	return nil
 }
 
 func observeTaskCompletion(ctx context.Context, tx *sql.Tx, project ProjectKey, ref ScopeTaskRef, snapshot scopePreviewSnapshot, index map[ScopeTaskRef]scopeTask) (TaskCompletionKind, string, error) {

@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"bytes"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -48,50 +47,26 @@ func exhaustedSubmissionAssessmentFixture(t *testing.T) (Root, ExecutionRequest,
 	return r, q, original, result
 }
 
-func TestSubmissionAssessmentRecoveryContinuesSameWorkAfterExhaustion(t *testing.T) {
-	r, source, original, result := exhaustedSubmissionAssessmentFixture(t)
+func TestSubmissionAssessmentNewStartAfterExhaustionUsesFreshWork(t *testing.T) {
+	r, source, original, _ := exhaustedSubmissionAssessmentFixture(t)
 	if _, err := r.ResumeParked(t.Context(), ResumeParkedCommand{Project: source.Project, CommandID: "ordinary-budget-resume", ExpectedRun: source.RunID}); !errors.Is(err, ErrResumeDenied) {
-		t.Fatal("generic budget resume widened", err)
-	}
-	caller := ownerWakeCaller(source)
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: source.Project, Goal: source.Goal, Task: source.Task}, StartExact)
-	start := startCommand(preview, "assessment-owner-start")
-	start.SessionRecovery = map[string]SessionRecoveryEvidence{source.RunID: {WorkflowRun: source.WorkflowRun, Session: "admitted-session"}}
-	if _, err := r.StartExecution(t.Context(), caller, start); err != nil {
 		t.Fatal(err)
 	}
-	c, err := r.PlanTaskCompletionRecovery(t.Context(), source.Project, source.Goal, source.Task)
-	if err != nil {
-		t.Fatal(err)
+	before := readOperationSource(t, r, original, "seal-submission")
+	requestOwnerStart(t, r, source, "assessment-owner-start")
+	if _, err := r.PlanTaskCompletionRecovery(t.Context(), source.Project, source.Goal, source.Task); err == nil {
+		t.Fatal("new Start retained old completion path")
 	}
-	binding, err := r.QueryTaskCompletionRecoveryBinding(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
+	next := claimFreshSubmissionFixture(t, r, source)
+	assertFreshSubmissionIdentity(t, r, next, source)
+	after := readOperationSource(t, r, original, "seal-submission")
+	if before.ResultDigest != after.ResultDigest {
+		t.Fatal("original unknown changed")
 	}
-	c.OwnerEvidence = &TaskCompletionOwnerEvidence{FreshEligible: true, ContinuationReady: true, Sources: binding.Sources, PreflightStop: submissionAssessmentPreflightFixture(result)}
-	out, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil || !out.Continued || out.WorkUnit != source.WorkUnit || out.SubmissionNotStarted {
-		t.Fatal("supervisor recovery replaced source", out, err)
-	}
-	assertSubmissionAssessmentReplay(t, r, c, out, original)
-	next := claimOperation(t, r, ClaimCommand{Project: source.Project, Goal: source.Goal, CommandID: "assessment-continued"})
-	assertSubmissionAssessmentLineage(t, r, next, original, source, result)
+	assertOriginalSubmissionUnknown(t, r, original)
 }
-
 func submissionAssessmentPreflightFixture(result SettleCommand) *TaskCompletionPreflightStop {
 	return &TaskCompletionPreflightStop{SourceRun: result.RunID, AgentRun: result.AgentRun, TokenAssessment: result.TokenAssessment, ManifestDigest: result.ManifestDigest}
-}
-
-func assertSubmissionAssessmentReplay(t *testing.T, r Root, c TaskCompletionRecoveryCommand, want TaskCompletionRecoveryReceipt, original ExecutionRequest) {
-	t.Helper()
-	replay, err := r.RecoverTaskCompletion(t.Context(), c)
-	if err != nil || replay.Command.CommandID != want.Command.CommandID || replay.SourceRun != want.SourceRun || replay.WorkUnit != want.WorkUnit {
-		t.Fatal("owner continuation replay changed", replay, err)
-	}
-	var effect string
-	if err := r.store.db.QueryRow(`SELECT json_extract(result,'$.EffectState') FROM flow_execution_records WHERE project=? AND id=?`, original.Project, original.RunID).Scan(&effect); err != nil || effect != "unknown" {
-		t.Fatal("original result rewritten", effect, err)
-	}
 }
 
 func TestSubmissionAssessmentStopPreservesIndependentBoundaries(t *testing.T) {
@@ -108,18 +83,6 @@ func TestSubmissionAssessmentStopPreservesIndependentBoundaries(t *testing.T) {
 		if submissionAssessmentStop(result, q) {
 			t.Fatal("independent boundary waived", result)
 		}
-	}
-}
-
-func assertSubmissionAssessmentLineage(t *testing.T, r Root, next, original, source ExecutionRequest, result SettleCommand) {
-	t.Helper()
-	if next.WorkUnit != original.WorkUnit || next.ContinuationRun != source.RunID || !bytes.Equal(next.Checkpoint, result.Checkpoint) || next.BudgetReference != source.BudgetReference {
-		t.Fatal("checkpoint or budget lineage lost", next)
-	}
-	assertSubmissionRecoveryEvidence(t, r, next, original)
-	selection, err := r.QueryWorkContextSelection(t.Context(), next.Project, next.WorkflowRun, next.SessionPurpose, next.ContextKey)
-	if err != nil || selection.Session != "admitted-session" {
-		t.Fatal("selected Session changed", selection, err)
 	}
 }
 
