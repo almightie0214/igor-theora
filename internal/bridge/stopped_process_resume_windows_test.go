@@ -25,13 +25,14 @@ import (
 // native process, public Stop and typed Bridge Start path. Historical state
 // injection is confined to this isolated test database, after the writer ends.
 func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
-	for _, historical := range []bool{false, true} {
-		t.Run(fmt.Sprintf("historical_executing_%t", historical), func(t *testing.T) {
+	for _, mode := range []string{"waiting", "historical", "retried"} {
+		t.Run(mode, func(t *testing.T) {
+			historical := mode == "historical"
 			f, _ := ownerPermissionFixture(t)
 			requests := make(chan []byte, 2)
 			release := make(chan struct{})
 			var observed atomic.Int32
-			installBlockingProcessModel(t, f, func(w http.ResponseWriter, r *http.Request) {
+			next := func(w http.ResponseWriter, r *http.Request) {
 				raw, _ := io.ReadAll(r.Body)
 				n := observed.Add(1)
 				if n <= 2 {
@@ -46,10 +47,18 @@ func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
 				}
 				r.Body = io.NopCloser(bytes.NewReader(raw))
 				f.model(w, r)
-			})
+			}
+			if mode == "retried" {
+				installStoppedRetryProcessModel(t, f, next)
+			} else {
+				installBlockingProcessModel(t, f, next)
+			}
 			t.Cleanup(func() { close(release) })
 			approveOwnerPermissionTasks(t, f, false)
 			manifest := waitBlockingProcessStart(t, f)
+			if mode == "retried" {
+				assertStoppedRetryPrefix(t, f, manifest)
+			}
 			if err := os.WriteFile(filepath.Join(manifest.Admission.Execution.Workspace, "preserved-user.txt"), []byte("original user work\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +87,9 @@ func TestStoppedProcessOfficialStartRetainsInterruption(t *testing.T) {
 				t.Fatal(err)
 			}
 			receipt, err := startStoppedConcurrentReplay(t, f, command)
-			assertUnknownProcessRetained(t, f, manifest)
+			if effect := stoppedProcessEffect(t, f, manifest); effect.Status != studio.ToolEffectUnknown {
+				t.Fatal("original process unknown changed", effect.Status)
+			}
 			if err != nil {
 				var child *executionStartRecoveryError
 				if !errors.As(err, &child) {
@@ -107,11 +118,11 @@ func waitStoppedOriginal(t *testing.T, f *sessionFixture, manifest studio.RunMan
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	effects, err := f.server.runtime.agents.store.ToolEffects(t.Context(), manifest.Admission.Lane, manifest.ID, "", 100)
-	if err != nil || len(effects) != 1 || effects[0].Status != studio.ToolEffectUnknown || !effects[0].LocalWriterEnded {
-		t.Fatal("fixture requires actual ended-local-process unknown receipt", effects, err)
+	effect := stoppedProcessEffect(t, f, manifest)
+	if effect.Status != studio.ToolEffectUnknown || !effect.LocalWriterEnded {
+		t.Fatal("fixture requires actual ended-local-process unknown receipt", effect)
 	}
-	return state, terminal, effects[0]
+	return state, terminal, effect
 }
 
 func assertStoppedProcessContinuation(t *testing.T, f *sessionFixture, original studio.RunManifest, before flow.ExecutionOperationSource, effect studio.ToolEffect, requests <-chan []byte) {
@@ -183,10 +194,29 @@ func assertStoppedOriginalPreserved(t *testing.T, f *sessionFixture, original st
 	if err != nil || !bytes.Equal(before.Result, after.Result) || before.ResultDigest != after.ResultDigest || after.Operation.State != "unknown" {
 		t.Fatal("original Flow outcome changed", err)
 	}
-	effects, err := f.server.runtime.agents.store.ToolEffects(t.Context(), original.Admission.Lane, original.ID, "", 100)
-	if err != nil || len(effects) != 1 || !reflect.DeepEqual(effects[0], effect) {
-		t.Fatal("original receipt changed", effects, err)
+	if after := stoppedProcessEffect(t, f, original); !reflect.DeepEqual(after, effect) {
+		t.Fatal("original receipt changed", after)
 	}
+}
+
+func stoppedProcessEffect(t *testing.T, f *sessionFixture, m studio.RunManifest) studio.ToolEffect {
+	t.Helper()
+	effects, err := f.server.runtime.agents.store.ToolEffects(t.Context(), m.Admission.Lane, m.ID, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var processes []studio.ToolEffect
+	for _, effect := range effects {
+		if effect.Kind == "process" {
+			processes = append(processes, effect)
+		} else if effect.Status != "succeeded" {
+			t.Fatal("prefix Tool not settled", effect)
+		}
+	}
+	if len(processes) != 1 {
+		t.Fatal("expected one original process", processes)
+	}
+	return processes[0]
 }
 
 func assertStoppedSuccessorProtected(t *testing.T, f *sessionFixture, next studio.RunManifest, key string) {

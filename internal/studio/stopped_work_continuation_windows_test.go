@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func stoppedWorkFixture(t *testing.T) (*Store, LoopCommand, *stoppedProcessWire, WorkRecoveryBinding) {
+func stoppedWorkFixture(t *testing.T, prefix ...string) (*Store, LoopCommand, *stoppedProcessWire, WorkRecoveryBinding) {
 	t.Helper()
 	s, c, port := nativeToolsRuntime(t, []string{"process.run", "workspace.read"})
 	recoveryClaimFixture(t, s, &c, &port)
@@ -31,8 +31,8 @@ func stoppedWorkFixture(t *testing.T) (*Store, LoopCommand, *stoppedProcessWire,
 		return guard(ctx, claim, apply)
 	}
 	wire := &stoppedProcessWire{}
-	_, err := NewAgentExecutor(s, port).ExecuteCodex(ctx, c, stoppedProcessExecutor(t, s, c, wire))
-	if err == nil || !stopped || wire.calls != 1 {
+	_, err := NewAgentExecutor(s, port).ExecuteCodex(ctx, c, stoppedProcessExecutor(t, s, c, wire, prefix...))
+	if err == nil || !stopped || wire.calls != len(prefix)+1 {
 		t.Fatal("stop not reached", err, wire.calls)
 	}
 	assertStoppedLoopWait(t, s, c.Run)

@@ -71,13 +71,17 @@ type stoppedProcessWire struct {
 	nextBody string
 }
 
-func stoppedProcessExecutor(t *testing.T, s *Store, c LoopCommand, wire *stoppedProcessWire) *CodexExecutor {
+func stoppedProcessExecutor(t *testing.T, s *Store, c LoopCommand, wire *stoppedProcessWire, prefix ...string) *CodexExecutor {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		wire.calls++
-		switch wire.calls {
+		if wire.calls <= len(prefix) {
+			fmt.Fprint(w, prefix[wire.calls-1])
+			return
+		}
+		switch wire.calls - len(prefix) {
 		case 1:
-			seedStoppedProcessReceipt(t, s, c, wire)
+			seedStoppedProcessReceipt(t, s, c, wire, len(prefix)+1)
 			fmt.Fprint(w, nativeCallStream("process_run", "stopped", `{"executable":"must-not-be-executed-again","args":[]}`))
 		case 2:
 			raw, _ := io.ReadAll(r.Body)
@@ -93,9 +97,13 @@ func stoppedProcessExecutor(t *testing.T, s *Store, c LoopCommand, wire *stopped
 	return executor
 }
 
-func seedStoppedProcessReceipt(t *testing.T, s *Store, c LoopCommand, wire *stoppedProcessWire) {
+func seedStoppedProcessReceipt(t *testing.T, s *Store, c LoopCommand, wire *stoppedProcessWire, ordinal ...int) {
 	t.Helper()
-	invocation := string(c.Run) + "-inv-1"
+	n := 1
+	if len(ordinal) != 0 {
+		n = ordinal[0]
+	}
+	invocation := fmt.Sprintf("%s-inv-%d", c.Run, n)
 	call := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: invocation, ID: invocation + "/item/0/call", Tool: "process.run", Executable: "must-not-be-executed-again", Args: []string{}}
 	wire.call = call
 	request, _ := json.Marshal(processRequest{Lane: call.Lane, Run: call.Run, Invocation: call.Invocation, Call: call.ID, Executable: call.Executable, Args: call.Args})

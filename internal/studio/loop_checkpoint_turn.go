@@ -13,37 +13,48 @@ import (
 // Historical authentication is limited to restoring a completed checkpoint.
 // It grants no authority to consume a fresh response or dispatch a pending Tool.
 func (s *Store) completedCheckpointTurn(ctx context.Context, c LoopCommand, id string, views map[string]InvocationContextBinding) (InvocationTurn, bool, error) {
-	evidence, present, err := s.dispatchEvidence(ctx, c.Lane, c.Run, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	evidence, assembled, content, err := s.checkpointResponse(ctx, c, id, views)
+	if errors.Is(err, sql.ErrNoRows) && evidence.Invocation == nil {
 		return InvocationTurn{}, false, nil
 	}
-	if err != nil || evidence.Invocation == nil {
-		return InvocationTurn{}, false, errors.Join(ErrConflict, err)
+	if err != nil || !content {
+		return InvocationTurn{}, err == nil, err
+	}
+	return s.readCompletedCheckpointTurn(ctx, c, id, evidence.Binding, evidence.Invocation, assembled)
+}
+
+// Both completed checkpoints and stopped suffixes interpret the same immutable
+// response/retry records. A settled retry counts as an invocation but carries no
+// content or Tool authority, including when a late response subsequently arrived.
+func (s *Store) checkpointResponse(ctx context.Context, c LoopCommand, id string, views map[string]InvocationContextBinding) (DispatchEvidence, InvocationResult, bool, error) {
+	evidence, present, err := s.dispatchEvidence(ctx, c.Lane, c.Run, id)
+	if err != nil {
+		return evidence, InvocationResult{}, false, err
+	}
+	if evidence.Invocation == nil {
+		return evidence, InvocationResult{}, false, ErrConflict
 	}
 	if retried, err := s.retriedModelCall(ctx, c.Run, id); err != nil {
-		return InvocationTurn{}, false, err
+		return evidence, InvocationResult{}, false, err
 	} else if retried {
 		err := s.transaction(ctx, func(tx *sql.Tx) error { return validateInvocationReservationTx(ctx, tx, c.Run, evidence) })
-		return InvocationTurn{}, true, err
+		return evidence, InvocationResult{}, false, err
 	}
 	if !present {
-		return InvocationTurn{}, false, ErrConflict
+		return evidence, InvocationResult{}, false, ErrConflict
 	}
 	if err := s.authenticateCheckpointResponse(ctx, c, evidence); err != nil {
-		return InvocationTurn{}, false, err
+		return evidence, InvocationResult{}, false, err
 	}
 	if evidence.Invocation.NoDispatch {
-		return InvocationTurn{}, true, nil
+		return evidence, InvocationResult{}, false, nil
 	}
 	binding, found := views[evidence.Binding.View]
 	if !found || binding != evidence.Binding {
-		return InvocationTurn{}, false, ErrConflict
+		return evidence, InvocationResult{}, false, ErrConflict
 	}
-	binding, common, assembled, err := s.validateInvocationTurnEvidence(ctx, c.Run, evidence)
-	if err != nil {
-		return InvocationTurn{}, false, err
-	}
-	return s.readCompletedCheckpointTurn(ctx, c, id, binding, common, assembled)
+	_, _, assembled, err := s.validateInvocationTurnEvidence(ctx, c.Run, evidence)
+	return evidence, assembled, err == nil, err
 }
 
 func (s *Store) readCompletedCheckpointTurn(ctx context.Context, c LoopCommand, id string, binding InvocationContextBinding, common *InvocationDispatchEvidence, assembled InvocationResult) (InvocationTurn, bool, error) {

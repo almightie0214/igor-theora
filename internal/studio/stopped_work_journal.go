@@ -52,23 +52,11 @@ func (s *Store) stoppedWorkJournal(ctx context.Context, m RunManifest, c LoopCom
 }
 
 func (s *Store) stoppedResponseCalls(ctx context.Context, c LoopCommand, dispatch string, views map[string]InvocationContextBinding) ([]ToolCall, []string, InvocationContextBinding, error) {
-	evidence, present, err := s.dispatchEvidence(ctx, c.Lane, c.Run, dispatch)
-	if err != nil || !present || evidence.Invocation == nil {
-		return nil, nil, evidence.Binding, errors.Join(ErrConflict, err)
+	evidence, assembled, content, err := s.checkpointResponse(ctx, c, dispatch, views)
+	if err != nil || !content {
+		return nil, nil, InvocationContextBinding{}, err
 	}
-	if err = s.authenticateCheckpointResponse(ctx, c, evidence); err != nil {
-		return nil, nil, evidence.Binding, err
-	}
-	if evidence.Invocation.NoDispatch {
-		return nil, nil, evidence.Binding, nil
-	}
-	if binding, ok := views[evidence.Binding.View]; !ok || binding != evidence.Binding {
-		return nil, nil, evidence.Binding, ErrConflict
-	}
-	binding, common, assembled, err := s.validateInvocationTurnEvidence(ctx, c.Run, evidence)
-	if err != nil {
-		return nil, nil, binding, err
-	}
+	binding, common := evidence.Binding, evidence.Invocation
 	if err = ValidateNativeCallMappings(common.Request, assembled, common.Mappings); err != nil {
 		return nil, nil, binding, err
 	}
