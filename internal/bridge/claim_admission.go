@@ -41,8 +41,6 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		Task:            string(q.Task),
 		WorkUnit:        string(q.WorkUnit),
 		RunID:           q.RunID,
-		Epoch:           q.Epoch,
-		ClaimToken:      q.ClaimToken,
 		TaskGraph:       taskGraph,
 		ExecutorKey:     q.ExecutorKey,
 		Inputs:          inputs,

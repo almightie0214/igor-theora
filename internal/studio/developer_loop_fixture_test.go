@@ -156,7 +156,7 @@ func settleDeveloperFinalization(t *testing.T, r flow.Root, source flow.Executio
 		}
 		return r.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}})
 	}}
-	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: AgentRunID("agent-" + source.RunID), Finalization: ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}}
+	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: AgentRunID("agent-" + source.RunID), Finalization: ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID}}
 	ref, err := CaptureImplementation(context.Background(), command, lease)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func settleDeveloperFinalization(t *testing.T, r flow.Root, source flow.Executio
 }
 
 func developerOrigin(q flow.ExecutionRequest) WorktreeOrigin {
-	return WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	return WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 }
 
 func developerLease(r flow.Root, q flow.ExecutionRequest) WorktreeLeasePort {

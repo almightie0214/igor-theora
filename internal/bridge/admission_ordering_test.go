@@ -23,9 +23,7 @@ func TestStudioAdmissionRequiresCommittedFlowRun(t *testing.T) {
 			q.ContinuationRun = committed.RunID
 		}},
 		{"recovery", func(q *flow.ExecutionRequest) {
-			q.ResumeExisting = true
-			q.Epoch++
-			q.ClaimToken = "uncommitted-takeover"
+			q.RunID = "uncommitted-recovery"
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

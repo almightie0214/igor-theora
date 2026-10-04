@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,11 +15,10 @@ import (
 
 // Stop withdraws admission before cancelling the original executor. Its late
 // native receipt proves local cleanup, not semantic effect success. This Studio
-// fixture supplies a fresh same-Run claim to test consumption and observation;
-// it does not establish that Flow can resume a suspended unknown execution.
-func TestStoppedLoopTakeoverConsumesEndedProcessWithoutReexecution(t *testing.T) {
+// fixture proves that reopening cannot reactivate the stopped execution.
+func TestStoppedLoopCannotTakeOverEndedProcess(t *testing.T) {
 	s, c, port := nativeToolsRuntime(t, []string{"process.run", "workspace.read"})
-	current := recoveryClaimFixture(t, s, &c, &port)
+	recoveryClaimFixture(t, s, &c, &port)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	held := false
@@ -48,19 +48,18 @@ func TestStoppedLoopTakeoverConsumesEndedProcessWithoutReexecution(t *testing.T)
 	}
 	assertStoppedLoopWait(t, s, c.Run)
 	held = false
-	nextRecoveryClaim(&c, current)
 	reopened, err := OpenStore(t.Context(), s.db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	executor.store = reopened
 	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), c, executor)
-	if err != nil || result.Outcome != "completed" || wire.calls != 3 {
-		t.Fatalf("same-Run continuation: calls=%d outcome=%s error=%v", wire.calls, result.Outcome, err)
+	if !errors.Is(err, ErrConflict) || wire.calls != 1 {
+		t.Fatalf("same execution reactivated: calls=%d outcome=%s error=%v", wire.calls, result.Outcome, err)
 	}
-	assertStoppedProcessConsumption(t, reopened, c, wire)
-	if _, err = NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), c, executor); err != nil || wire.calls != 3 {
-		t.Fatal("completed replay repeated an invocation", wire.calls, err)
+	assertStoppedLoopWait(t, reopened, c.Run)
+	if _, err = NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), c, executor); !errors.Is(err, ErrConflict) || wire.calls != 1 {
+		t.Fatal("repeated replay invoked a model", wire.calls, err)
 	}
 }
 

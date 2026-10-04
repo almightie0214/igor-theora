@@ -150,7 +150,7 @@ func TestUnclassifiedFailurePersistenceKeepsInterruptedFence(t *testing.T) {
 func assertStudioBriefingRedaction(t *testing.T, page ExecutionQuery, command AdmissionCommand) {
 	t.Helper()
 	raw, _ := json.Marshal(page)
-	for _, secret := range []string{"private/path", command.Execution.Workspace, command.Origin.WorkExecution.ClaimToken} {
+	for _, secret := range []string{"private/path", command.Execution.Workspace} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatal("private owner data leaked", secret)
 		}
@@ -303,7 +303,7 @@ func TestExecutionQueryHistoryEvidenceReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "execution.sqlite")
 	db, s := openJournal(t, path)
 	command := manifestFixture(t, s)
-	command.Origin.WorkExecution.ClaimToken = "private-claim-authority"
+	command.ContextView = "private-context-authority"
 	manifest, err := admitSessionFixture(s, ctx, command)
 	if err != nil {
 		t.Fatal(err)

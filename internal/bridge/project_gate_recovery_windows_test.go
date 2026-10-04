@@ -76,13 +76,13 @@ func awaitProductGateTakeoverClaim(t *testing.T, f *sessionFixture, old productG
 		if err != nil {
 			t.Fatal(err)
 		}
-		if current.CurrentEpoch > old.Source.Request.Epoch && current.CurrentClaimToken != old.Source.Request.ClaimToken {
+		if current.RunState != "running" && current.Operation.State == "settled" {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	logProductCompletionDiagnostics(t, f, f.bundle)
-	t.Fatal("normal wake did not admit the original Gate Run after receipt confirmation")
+	t.Fatal("normal wake did not confirm the original Gate receipt")
 }
 
 func registerGateRecoveryTask(t *testing.T, f *sessionFixture) {
@@ -221,12 +221,10 @@ func assertProductGateTakeover(t *testing.T, f *sessionFixture, old productGateR
 	t.Helper()
 	q := old.Source.Request
 	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, old.Source.Operation.ID)
-	if err != nil || after.CurrentEpoch <= q.Epoch || after.CurrentClaimToken == q.ClaimToken || after.RunState != "succeeded" || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) {
-		t.Fatal("original Gate operation did not converge through fresh same-Run takeover", after, err)
+	if err != nil || after.RunState == "running" || !bytes.Equal(after.OriginClaim, old.Source.OriginClaim) || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) {
+		t.Fatal("original Gate operation did not converge through its authenticated owner receipt", after, err)
 	}
-	if productStageRun(t, f, flow.DevelopmentGate) != q.RunID {
-		t.Fatal("Gate was replaced instead of replaying its completed receipt")
-	}
+
 	observed, err := studio.ObserveGateOperation(t.Context(), old.Command)
 	if err != nil || !reflect.DeepEqual(observed, old.Observed) {
 		t.Fatal("Gate/process/candidate evidence changed on replay", observed, err)
@@ -245,12 +243,16 @@ func assertProductGateTakeoverAcceptance(t *testing.T, f *sessionFixture, source
 	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Operation.ID')='gate' AND json_extract(evidence,'$.Receipt') IS NOT NULL`, q.RunID).Scan(&confirmation); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, q.RunID, source.CurrentEpoch).Scan(&claim); err != nil || confirmation >= claim {
-		t.Fatal("Gate takeover preceded owner receipt confirmation", confirmation, claim, err)
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, q.RunID, q.RunID).Scan(&claim); err != nil || confirmation <= claim {
+		t.Fatal("Gate receipt preceded its original execution", confirmation, claim, err)
+	}
+	wantArtifacts := 0
+	if productStageRun(t, f, flow.DevelopmentGate) == q.RunID {
+		wantArtifacts = 1
 	}
 	var artifacts int
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, q.RunID).Scan(&artifacts); err != nil || artifacts != 1 {
-		t.Fatal("Gate result duplicated or missing", artifacts, err)
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, q.RunID).Scan(&artifacts); err != nil || artifacts != wantArtifacts {
+		t.Fatal("late Gate result changed the retired execution producer", artifacts, err)
 	}
 	head, err := studio.ObserveIntegrationHead(t.Context(), f.target)
 	if err != nil || head != commit {

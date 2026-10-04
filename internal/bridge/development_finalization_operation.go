@@ -21,7 +21,7 @@ func (a *agentRuntime) finalizationWorkspace(ctx context.Context, submission stu
 	if err != nil {
 		return w, err
 	}
-	if w.GitRepository != repository || w.Owner != submission.WorkspaceOwner || w.Origin.WorkUnit != submission.WorkspaceWorkUnit || w.Origin.RunID != submission.WorkspaceExecution || w.Origin.Epoch != submission.WorkspaceEpoch {
+	if w.GitRepository != repository || w.Owner != submission.WorkspaceOwner || w.Origin.WorkUnit != submission.WorkspaceWorkUnit || w.Origin.RunID != submission.WorkspaceExecution {
 		return studio.WorktreeReceipt{}, studio.ErrConflict
 	}
 	return w, nil
@@ -40,13 +40,16 @@ func (a *agentRuntime) reconcileFinalizationOperation(ctx context.Context, sourc
 	if err != nil {
 		return err
 	}
-	c := studio.ImplementationRecoveryCommand{Worktree: w, Submission: submission, Finalization: studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}}
+	c := studio.ImplementationRecoveryCommand{Worktree: w, Submission: submission, Finalization: studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID}}
 	observed, err := a.store.ObserveImplementationRecovery(ctx, c)
 	if err != nil {
 		return err
 	}
 	if !observed.EffectsSettled {
-		if _, err = a.store.CompleteImplementationRecovery(ctx, c, a.finalizationRecoveryLease(source, b, w)); err != nil {
+		if err = a.withDevelopmentRecovery(ctx, source, func() error {
+			_, nativeErr := a.store.CompleteImplementationRecovery(ctx, c, a.finalizationRecoveryLease(source, b, w))
+			return nativeErr
+		}); err != nil {
 			return err
 		}
 		observed, err = a.store.ObserveImplementationRecovery(ctx, c)
@@ -63,7 +66,7 @@ func (a *agentRuntime) acceptFinalizationReceipt(ctx context.Context, source flo
 	if err := developmentInput(source.Material, "submission", &submission); err != nil {
 		return err
 	}
-	finalization := studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 	receipt, found, err := a.store.ReplayImplementationFinalization(ctx, submission, finalization)
 	if err != nil || !found {
 		return errors.Join(studio.ErrConflict, err)

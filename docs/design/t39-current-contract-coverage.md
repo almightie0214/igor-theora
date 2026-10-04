@@ -1,5 +1,7 @@
 # Current contract validation map
 
+> 이 문서의 epoch/token·same-ID takeover·unknown durable hold 설명은 당시 설계 기록이다. 현재 실행권·물리 점유·보존 전환은 [단일 실행·복구 계약](../execution-recovery-contract.md)을 따른다. 당시 receipt와 검증 기록은 현재 candidate의 통과 근거가 아니다.
+
 The single-contract change is measured from
 `578f89498821c4eccbc811f5470283cc5706ef24`. It includes the previously unreviewed
 terminal repair and the user's development contract in AGENTS.md. The complete

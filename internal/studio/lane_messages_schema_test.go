@@ -23,7 +23,7 @@ func TestLaneMessageStorageInitializesMissingObjectsPreservesRun(t *testing.T) {
 			if _, err := s.Append(ctx, AppendCommand{Lane: c.Lane, Command: "pending", Visibility: Private, Body: "unresolved evidence"}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),'selection','unsettled request')`, c.Run); err != nil {
+			if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),'selection','unsettled request')`, c.Run); err != nil {
 				t.Fatal(err)
 			}
 			before := tokenStorageRunEvidence(t, s.db, c.Run)

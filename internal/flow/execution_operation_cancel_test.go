@@ -18,6 +18,7 @@ func TestCancelledGitOperationRequiresCurrentTaskIntent(t *testing.T) {
 			if err := r.SettleExecutionOperation(t.Context(), q, operation, false); err != nil {
 				t.Fatal(err)
 			}
+			joinExecutionFixture(t, r, q.Project, q.RunID)
 			stop := successResult(q)
 			stop.CommandID, stop.ResultID = "cancelled-"+operation, "cancelled-"+operation
 			stop.Class, stop.EffectState, stop.Outcome, stop.Outputs = "effect_unknown", "unknown", "", nil
@@ -33,11 +34,11 @@ func TestCancelledGitOperationRequiresCurrentTaskIntent(t *testing.T) {
 				t.Fatal("refused recovery changed original protected source")
 			}
 			start := requestOwnerStart(t, r, q, "allow-cancelled-git")
-			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
-				t.Fatal("current intent did not authorize owner recovery", err)
+			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err == nil {
+				t.Fatal("new Start revived old native effect authority", err)
 			}
 			withdrawWorkspaceStart(t, r, q, start)
-			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); !errors.Is(err, ErrResumeDenied) {
+			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err == nil {
 				t.Fatal("unpause revived withdrawn cancelled-work intent", err)
 			}
 		})
@@ -52,6 +53,7 @@ func TestCancelledOwnerReceiptConfirmsEffectsWithoutAdvancingWork(t *testing.T) 
 	if err := r.SettleExecutionOperation(t.Context(), q, "prepare", false); err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	stop := successResult(q)
 	stop.CommandID, stop.ResultID = "cancelled-owner", "cancelled-owner"
 	stop.Class, stop.EffectState, stop.Outputs, stop.Outcome, stop.Reason = "effect_unknown", "unknown", nil, "", "cancelled"
@@ -76,8 +78,8 @@ func TestCancelledOwnerReceiptConfirmsEffectsWithoutAdvancingWork(t *testing.T) 
 	assertDevelopmentRunSlot(t, r, q.RunID, "quarantined")
 	requestOwnerStart(t, r, q, "continue-completed-owner")
 	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, "")
-	if err != nil || accepted.Artifacts["preparation"].ProducerRun != q.RunID {
-		t.Fatal("explicit continuation did not consume original receipt", accepted, err)
+	if err != nil || len(accepted.Artifacts) != 0 {
+		t.Fatal("fresh workflow consumed old cancelled producer", accepted, err)
 	}
 	after := readOperationSource(t, r, q, "prepare")
 	if !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest {
@@ -93,6 +95,7 @@ func cancelledGitOperationFixture(t *testing.T, operation string) (Root, Executi
 	r, q := workspaceImplementFixture(t)
 	joinInitialOwnerWorkspace(t, r, q)
 	result := normalizedOwnerResult(t, r, q, DevelopmentImplement)
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	if _, err := r.SettleDevelopmentResult(t.Context(), result, ""); err != nil {
 		t.Fatal(err)
 	}

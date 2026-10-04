@@ -74,7 +74,7 @@ func executionStartIdentity(command string, task TaskID) string {
 	return fmt.Sprintf("start-%x", commandDigest("start_work", []string{command, string(task)}))
 }
 
-func registerExecutionStartWorkflows(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, receipt *ExecutionStartReceipt) error {
+func registerExecutionStartWorkflows(ctx context.Context, tx *sql.Tx, rt *runtimeState, command StartExecutionCommand, members []ScopeTaskRef, receipt *ExecutionStartReceipt) error {
 	if err := validateStartCheckpoints(command, members); err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func registerExecutionStartWorkflows(ctx context.Context, tx *sql.Tx, command St
 		if err != nil {
 			return err
 		}
-		if err = settleRetiredIntegrationReservations(ctx, tx, command.Target.Project, member.Task); err != nil {
+		if err = settleRetiredIntegrationReservations(ctx, tx, rt, command.Target.Project, member.Task); err != nil {
 			return err
 		}
 		receipt.Workflows = append(receipt.Workflows, ExecutionStartedWorkflow{Goal: member.Goal, Task: member.Task, WorkflowRun: w.ID, StartCommit: g.StartCommit})

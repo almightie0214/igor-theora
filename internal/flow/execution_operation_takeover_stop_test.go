@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestExecutionOperationOwnerResultAfterTakeoverStop(t *testing.T) {
+func TestExecutionOperationLateOwnerResultPreservesSuccessorStop(t *testing.T) {
 	r, origin := ownerPrepareFixture(t)
 	result := normalizedOwnerResult(t, r, origin, DevelopmentPrepare)
 	if ok, err := r.ReserveExecutionOperation(t.Context(), origin, "prepare", origin.Resources.OperationKeys[0]); !ok || err != nil {
@@ -21,29 +21,41 @@ func TestExecutionOperationOwnerResultAfterTakeoverStop(t *testing.T) {
 	stop := successResult(current)
 	stop.CommandID, stop.ResultID = "interrupted-takeover-result", "interrupted-takeover-result"
 	stop.Class, stop.EffectState, stop.Outputs = "effect_unknown", "unknown", nil
+	joinExecutionFixture(t, r, current.Project, current.RunID)
 	if _, err := r.Settle(t.Context(), stop); err != nil {
+		t.Fatal(err)
+	}
+	var successorBefore []byte
+	if err := r.store.db.QueryRow(`SELECT result FROM flow_execution_records WHERE project=? AND id=?`, current.Project, current.RunID).Scan(&successorBefore); err != nil {
 		t.Fatal(err)
 	}
 	source := readOperationSource(t, r, origin, "prepare")
 	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, "")
-	if err != nil || len(accepted.Artifacts) != 1 || accepted.Artifacts["preparation"].ProducerRun != origin.RunID {
-		t.Fatal("second interruption stranded the original completed Prepare result", accepted, err)
+	if err != nil || len(accepted.Artifacts) != 0 {
+		t.Fatal("late original receipt created successor artifacts", accepted, err)
 	}
 	after := assertStoppedOwnerTakeoverHistory(t, r, source, current)
 	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, digest, result, ""); err != nil || !reflect.DeepEqual(replay, accepted) {
 		t.Fatal("accepted original result failed exact replay", replay, err)
 	}
-	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined'`, origin.Project, origin.RunID), 0, "stopped takeover kept stale quarantine")
-	next := claimOperation(t, r, ClaimCommand{Project: origin.Project, Goal: origin.Goal, CommandID: "gate-after-second-interruption"})
-	if next.WorkUnit != WorkID(DevelopmentGate) || next.Inputs["preparation"].ProducerRun != origin.RunID {
-		t.Fatal("normal downstream did not consume original owner result", next)
+	var successorAfter []byte
+	if err := r.store.db.QueryRow(`SELECT result FROM flow_execution_records WHERE project=? AND id=?`, current.Project, current.RunID).Scan(&successorAfter); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(successorBefore, successorAfter) {
+		t.Fatal("late original receipt rewrote successor")
+	}
+	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE project=? AND producer_run_id IN (?,?)`, origin.Project, origin.RunID, current.RunID), 0, "late history created producer artifacts")
+	var active, acceptedRun string
+	if err := r.store.db.QueryRow(`SELECT current_execution,coalesce(accepted_run_id,'') FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, current.Project, current.WorkflowRun, current.WorkUnit).Scan(&active, &acceptedRun); err != nil || active != current.RunID || acceptedRun != "" {
+		t.Fatal("late receipt changed current progress", active, acceptedRun, err)
 	}
 }
 
 func assertStoppedOwnerTakeoverHistory(t *testing.T, r Root, source ExecutionOperationSource, current ExecutionRequest) ExecutionOperationSource {
 	t.Helper()
 	after := readOperationSource(t, r, source.Request, source.Operation.ID)
-	if !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest || !reflect.DeepEqual(after.Request, source.Request) || after.CurrentEpoch != current.Epoch || after.CurrentClaimToken != current.ClaimToken {
+	if !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest || !reflect.DeepEqual(after.Request, source.Request) || after.Request.RunID != source.Request.RunID {
 		t.Fatal("owner acceptance rewrote the original operation or current stopped claim", after)
 	}
 	return after
@@ -60,7 +72,7 @@ func takeoverRecordedOperation(t *testing.T, r Root, origin ExecutionRequest) (R
 	}
 	approveClaimFixture(t, reopened, origin.Project)
 	current := claimOperation(t, reopened, ClaimCommand{Project: origin.Project, Goal: origin.Goal, CommandID: "recorded-owner-takeover", Resources: map[WorkID]ExecutionResources{origin.WorkUnit: origin.Resources}})
-	if !current.ResumeExisting || current.RunID != origin.RunID || current.Epoch <= origin.Epoch || current.ClaimToken == origin.ClaimToken {
+	if current.RunID == origin.RunID {
 		t.Fatal("ordinary claim did not transfer the original Run", current)
 	}
 	return reopened, current

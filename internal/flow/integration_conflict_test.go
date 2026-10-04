@@ -60,6 +60,7 @@ func TestConflictInvestigationUsesCommonAnalysis(t *testing.T) {
 
 func settleConflict(t *testing.T, r Root, c SettleCommand) SettleReceipt {
 	t.Helper()
+	joinExecutionFixture(t, r, c.Project, c.RunID)
 	if c.EffectState == "unknown" {
 		out, err := r.Settle(context.Background(), c)
 		if err != nil {
@@ -82,7 +83,7 @@ func TestIntegrationConflictCreatesCommonInvestigationAndReleasesSettledReservat
 	assertCommonConflictSource(t, false)
 }
 
-func TestIntegrationConflictUnknownEffectKeepsTargetProtected(t *testing.T) {
+func TestIntegrationConflictJoinedUnknownEffectRetainsHistory(t *testing.T) {
 	assertCommonConflictSource(t, true)
 }
 
@@ -201,14 +202,14 @@ func assertConflictPark(t *testing.T, r Root, c SettleCommand, unknown bool) {
 		t.Fatal(node, task, run, err)
 	}
 	queue, err := r.QueryIntegrationQueue(context.Background(), "repo:refs/heads/main")
-	if err != nil || len(queue) != 1 || queue[0].Reserved != unknown {
+	if err != nil || len(queue) != 1 || queue[0].Reserved {
 		t.Fatal(queue, err)
 	}
-	var slots int
-	if err = r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'", c.RunID).Scan(&slots); err != nil {
-		t.Fatal(err)
+	if runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: c.Project, RunID: c.RunID}) {
+		t.Fatal("joined conflict retained occupancy")
 	}
-	if unknown && slots != 1 || !unknown && slots != 0 {
-		t.Fatal("effect ownership", slots)
+	var effect string
+	if err := r.store.db.QueryRow(`SELECT json_extract(result,'$.EffectState') FROM flow_execution_observations WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&effect); err != nil || (effect == "unknown") != unknown {
+		t.Fatal("original effect history changed", effect, err)
 	}
 }

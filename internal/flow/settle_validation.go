@@ -23,7 +23,7 @@ func validateResultUTF8(c SettleCommand) error {
 			return ErrInvalidResult
 		}
 	}
-	texts := []string{string(c.Project), c.CommandID, c.RunID, c.ClaimToken,
+	texts := []string{string(c.Project), c.CommandID, c.RunID,
 		c.ResultID, c.AgentRun, c.AssignedAgent, c.Class, c.Reason, c.Outcome, c.EffectState, string(c.ReplayClass),
 		c.RemainingWork, c.BudgetEvidence, c.TokenAssessment}
 	if v := c.ReviewIntegration; v != nil {
@@ -50,13 +50,10 @@ func validateResultUTF8(c SettleCommand) error {
 }
 
 func validateResultIdentity(c SettleCommand) error {
-	for _, s := range []string{c.RunID, c.ResultID, c.ClaimToken} {
+	for _, s := range []string{c.RunID, c.ResultID} {
 		if blank(s) || !utf8.ValidString(s) {
 			return ErrInvalidResult
 		}
-	}
-	if c.Epoch <= 0 {
-		return ErrInvalidResult
 	}
 	studioIdentity := c.AgentRun != "" || c.AssignedAgent != "" || c.CrewRevision != 0 || c.CrewDigest != [32]byte{} || c.ManifestDigest != [32]byte{}
 	if studioIdentity && (blank(c.AgentRun) || blank(c.AssignedAgent) || c.CrewRevision == 0 || c.CrewDigest == [32]byte{} || c.ManifestDigest == [32]byte{}) {
@@ -225,17 +222,16 @@ func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) 
 // Business acceptance separately requires the current workflow above.
 func (s *store) observationRun(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionRequest, error) {
 	var q ExecutionRequest
-	if s.runtime.epoch == 0 {
+	if !s.runtime.initialized {
 		return q, ErrStaleRun
 	}
-	var state, token string
-	var epoch int64
+	var state string
 	var current bool
 	var resultID sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token,r.result_id,r.workflow_id,r.work_unit,r.task_graph_id,r.task_graph_revision,t.goal_id,t.task_id,
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.result_id,r.workflow_id,r.work_unit,r.task_graph_id,r.task_graph_revision,t.goal_id,t.task_id,
  EXISTS(SELECT 1 FROM flow_current_workflows current WHERE current.project=r.project AND current.workflow_id=r.workflow_id)
  FROM flow_execution_records r JOIN flow_workflows t ON t.project=r.project AND t.id=r.workflow_id
- WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token, &resultID, &q.WorkflowRun, &q.WorkUnit, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task, &current)
+ WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &resultID, &q.WorkflowRun, &q.WorkUnit, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task, &current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return q, ErrStaleRun
 	}
@@ -245,7 +241,7 @@ func (s *store) observationRun(ctx context.Context, tx *sql.Tx, c SettleCommand)
 	if resultID.Valid {
 		return q, ErrIdempotencyConflict
 	}
-	if err = s.validateObservationClaim(c, state, epoch, token, current); err != nil {
+	if err = validateObservationState(state); err != nil {
 		return q, err
 	}
 	q.Project, q.RunID = c.Project, c.RunID
@@ -258,14 +254,8 @@ func (s *store) observationRun(ctx context.Context, tx *sql.Tx, c SettleCommand)
 
 // A retired execution can report its exact old receipt after restart, but can
 // neither renew a claim nor gain dispatch authority. Current claims keep leases.
-func (s *store) validateObservationClaim(c SettleCommand, state string, epoch int64, token string, current bool) error {
-	if epoch != c.Epoch || token != c.ClaimToken {
-		return ErrStaleRun
-	}
-	if state != "running" && state != "observed" && (current || state != "interrupted") {
-		return ErrStaleRun
-	}
-	if current && state == "running" && (c.Epoch != s.runtime.epoch || s.runtime.policy.Now == nil || !s.runtime.policy.Now().Before(s.runtime.deadlines[c.RunID])) {
+func validateObservationState(state string) error {
+	if state != "running" && state != "observed" && state != "interrupted" {
 		return ErrStaleRun
 	}
 	return nil

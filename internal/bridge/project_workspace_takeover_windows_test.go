@@ -41,18 +41,28 @@ BEGIN SELECT RAISE(ABORT,'crash before workspace Flow result'); END`,
 	if err != nil {
 		t.Fatal(err)
 	}
+	setProductRecoveryPause(t, f, true, "pause-workspace-recovery")
 	if err = f.server.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// Reopen both owners before removing the faults. This blocks startup dispatch
-	// until the actual provider transport has been rebound to the new Studio store.
-	reopenProductGateFixture(t, f)
+	// Remove only the injected faults while stopped. The official pause keeps
+	// startup from admitting a model before its fixture transport is rebound.
+	database, err := openDatabase(t.Context(), filepath.Join(f.config.DataDir, "bridge.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, fault := range []string{"workspace_owner_fault", "workspace_result_fault"} {
-		if _, err = f.server.runtime.database.Exec(`DROP TRIGGER ` + fault); err != nil {
+		if _, err = database.Exec(`DROP TRIGGER ` + fault); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err = database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopenProductGateFixture(t, f)
+	setProductRecoveryPause(t, f, false, "continue-workspace-recovery")
 	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
+	awaitWorkspaceReplacement(t, f, source.Request)
 	waitProductCompletion(t, f, f.bundle)
 	assertWorkspaceTakeover(t, f, source, command, before, raw)
 }
@@ -61,19 +71,19 @@ func assertWorkspaceTakeover(t *testing.T, f *sessionFixture, source flow.Execut
 	t.Helper()
 	q := source.Request
 	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "workspace")
-	if err != nil || after.CurrentEpoch <= q.Epoch || after.CurrentClaimToken == q.ClaimToken || after.RunState != "succeeded" || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) {
-		t.Fatal("workspace owner receipt did not converge through same-Run fresh claim", after, err)
+	if err != nil || after.RunState == "running" || !hasReplacementExecution(t, f.server.runtime.database, q) || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) {
+		t.Fatal("workspace owner receipt or replacement identity did not converge", after, err)
 	}
-	if productStageRun(t, f, flow.DevelopmentImplement) != q.RunID {
-		t.Fatal("workspace receipt created a different Implement Run")
+	if productStageRun(t, f, flow.DevelopmentImplement) == q.RunID {
+		t.Fatal("workspace recovery reused the ended Implement execution")
 	}
 	retained, err := os.ReadFile(filepath.Join(filepath.Dir(before.Receipt.Path), "receipt.json"))
 	if err != nil || !bytes.Equal(raw, retained) {
 		t.Fatal("takeover replaced the original allocation receipt", err)
 	}
 	observed, err := f.server.runtime.agents.store.ObserveWorkspaceOperation(t.Context(), command)
-	if err != nil || observed.Receipt == nil || *observed.Receipt != *before.Receipt || !observed.AdmissionPresent {
-		t.Fatal("model was not admitted in the original allocation", observed, err)
+	if err != nil || observed.Receipt == nil || *observed.Receipt != *before.Receipt || observed.AdmissionPresent {
+		t.Fatal("original pre-admission execution gained a model admission", observed, err)
 	}
 	assertWorkspaceTakeoverAccounting(t, f, after)
 }
@@ -120,18 +130,20 @@ func assertWorkspaceTakeoverAccounting(t *testing.T, f *sessionFixture, source f
 	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND command_id=?`, q.RunID, "workspace-operation-"+q.RunID).Scan(&confirmation); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, q.RunID, source.CurrentEpoch).Scan(&claim); err != nil || confirmation >= claim {
-		t.Fatal("new claim preceded original workspace reconciliation", confirmation, claim, err)
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, q.RunID, q.RunID).Scan(&claim); err != nil || confirmation <= claim {
+		t.Fatal("workspace receipt preceded its original execution", confirmation, claim, err)
 	}
-	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), string(q.Project), q.RunID)
+	assertWorkspaceOriginalUnadmitted(t, f, q)
+	current := productStageRun(t, f, flow.DevelopmentImplement)
+	manifest, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), string(q.Project), current)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var artifacts, calls, tools int
 	if err = f.server.runtime.database.QueryRow(`SELECT
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
-(SELECT count(*) FROM studio_http_intents WHERE run_id=?),
-(SELECT count(*) FROM studio_tool_calls WHERE run_id=?)`, q.RunID, manifest.ID, manifest.ID).Scan(&artifacts, &calls, &tools); err != nil || artifacts != 1 || calls < 2 || tools != 1 {
+(SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?),
+(SELECT count(*) FROM studio_tool_calls WHERE run_id=?)`, current, manifest.ID, manifest.ID).Scan(&artifacts, &calls, &tools); err != nil || artifacts != 1 || calls < 2 || tools != 1 {
 		t.Fatal("workspace takeover repeated model/Tool or Flow Artifact", artifacts, calls, tools, err)
 	}
 	var budget []byte
@@ -142,5 +154,28 @@ func assertWorkspaceTakeoverAccounting(t *testing.T, f *sessionFixture, source f
 	var after []byte
 	if err = f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, manifest.ID).Scan(&after); err != nil || !bytes.Equal(budget, after) {
 		t.Fatal("duplicate wake rewrote cumulative usage", err)
+	}
+}
+
+func awaitWorkspaceReplacement(t *testing.T, f *sessionFixture, old flow.ExecutionRequest) {
+	t.Helper()
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		if hasReplacementExecution(t, f.server.runtime.database, old) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("workspace owner recovery did not admit a new execution", f.server.development.observe())
+}
+
+func assertWorkspaceOriginalUnadmitted(t *testing.T, f *sessionFixture, q flow.ExecutionRequest) {
+	t.Helper()
+	var originalArtifacts int
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, q.RunID).Scan(&originalArtifacts); err != nil || originalArtifacts != 0 {
+		t.Fatal("late workspace receipt changed the original producer", originalArtifacts, err)
+	}
+	if _, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("pre-admission original execution gained a manifest", err)
 	}
 }

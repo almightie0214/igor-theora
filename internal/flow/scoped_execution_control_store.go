@@ -215,9 +215,8 @@ func loadExecutionTargetRuns(ctx context.Context, tx *sql.Tx, target ExecutionTa
 }
 
 func loadExecutionTargetDispatches(ctx context.Context, tx *sql.Tx, target ExecutionTarget) ([]ExecutionDispatch, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.id,r.epoch,r.claim_token
+	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.id
  FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
- JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
  WHERE r.project=? AND r.state='running' ORDER BY g.goal_id,g.task_id,r.id`, target.Project)
 	if err != nil {
 		return nil, err
@@ -226,7 +225,7 @@ func loadExecutionTargetDispatches(ctx context.Context, tx *sql.Tx, target Execu
 	var out []ExecutionDispatch
 	for rows.Next() {
 		dispatch := ExecutionDispatch{Project: target.Project}
-		if err := rows.Scan(&dispatch.Goal, &dispatch.Task, &dispatch.RunID, &dispatch.Epoch, &dispatch.ClaimToken); err != nil {
+		if err := rows.Scan(&dispatch.Goal, &dispatch.Task, &dispatch.RunID); err != nil {
 			return nil, err
 		}
 		if targetIncludes(target, ScopeTaskRef{Goal: dispatch.Goal, Task: dispatch.Task}) {
@@ -239,7 +238,7 @@ func loadExecutionTargetDispatches(ctx context.Context, tx *sql.Tx, target Execu
 func persistStoppedDispatches(ctx context.Context, tx *sql.Tx, dispatches []ExecutionDispatch) error {
 	for _, dispatch := range dispatches {
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO flow_execution_stopped_dispatches
- (project,run_id,epoch,claim_token) VALUES(?,?,?,?)`, dispatch.Project, dispatch.RunID, dispatch.Epoch, dispatch.ClaimToken); err != nil {
+ (project,run_id) VALUES(?,?)`, dispatch.Project, dispatch.RunID); err != nil {
 			return err
 		}
 	}

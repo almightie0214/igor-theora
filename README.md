@@ -105,6 +105,8 @@ B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. 
 
 독립 Reviewer는 bootstrap의 정식 Review 업무로 실행하며 Implementer의 sub-agent가 아니다. Agent가 실행 중 증원·재위임을 요청하고 회사가 예산을 다시 배분하는 기능은 **B7 이후 확장**으로 분리한다. 최초 선임 포함 depth 3, 승인 예산에 따른 인원과 직접 보고 등의 설계는 [Agent 증원과 업무 위임](docs/agent-staffing-and-delegation.md)에 보존하되 첫 self-hosting 완료 조건에는 포함하지 않는다.
 
+실행 시도는 Flow가 발급한 전역 유일 ExecutionID를 Studio와 공유하며 한 ID를 다른 executor가 이어받지 않는다. 재기동 후에는 기존 Start·복구 정책·누적 예산 안에서 새 ID를 사용한다. 원 효과와 사용량의 늦은 정산은 원 identity에 남긴다. [실행 identity와 보존 전환](docs/execution-recovery-contract.md#실행-identity와-데이터-보존형-구조-전환)이 정본이다.
+
 관리형 Implementer, Reviewer와 Fixer는 스텝 수로 실행을 제한하지 않는다. 행동 횟수는 telemetry로만 기록하고, 진전하는 작업은 durable checkpoint와 Progress Lease 자동 갱신으로 이어간다. 토큰 예산 초과는 감독 평가·교정·재배정으로 처리하며, 명시적인 자원 소진은 의미적 실패와 구분해 resumable evidence로 남긴다.
 
 새 코어의 초기 구현은 기존 Auto Relay를 외부 개발 harness로 사용할 수 있다. 새 Igor Theora가 자기 Task를 구현·리뷰·통합하고 다음 Task를 시작할 수 있게 되는 시점에 self-hosting으로 전환한다.

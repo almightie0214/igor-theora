@@ -52,13 +52,13 @@ func (r Root) SelectWorkContext(ctx context.Context, c SelectWorkContextCommand)
 		if e != nil || found {
 			return e
 		}
-		if e = r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); e != nil {
+		if e = r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID}); e != nil {
 			return e
 		}
 		if e = authenticateMaterialClaim(ctx, tx, q); e != nil {
 			return e
 		}
-		if e = validateWorkContextSelection(ctx, tx, c); e != nil {
+		if e = validateWorkContextSelection(ctx, tx, c, &r.store.runtime); e != nil {
 			return e
 		}
 		out, e = applyWorkContextSelection(ctx, tx, c)
@@ -90,7 +90,7 @@ func (r Root) WorkContextAdmission(ctx context.Context, q ExecutionRequest) (out
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		if e := r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); e != nil {
+		if e := r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID}); e != nil {
 			return e
 		}
 		var raw []byte
@@ -113,7 +113,7 @@ func readWorkContextSelection(ctx context.Context, tx *sql.Tx, project ProjectKe
 	return
 }
 
-func validateWorkContextSelection(ctx context.Context, tx *sql.Tx, c SelectWorkContextCommand) error {
+func validateWorkContextSelection(ctx context.Context, tx *sql.Tx, c SelectWorkContextCommand, rt *runtimeState) error {
 	q := c.Request
 	if _, _, err := ownerContinuationAdmission(ctx, tx, q.Project, q.Goal, q.Task); err != nil {
 		return err
@@ -137,10 +137,10 @@ func validateWorkContextSelection(ctx context.Context, tx *sql.Tx, c SelectWorkC
 		}
 		return nil
 	}
-	return validateFreshWorkContextSource(ctx, tx, c, current)
+	return validateFreshWorkContextSource(ctx, tx, c, current, rt)
 }
 
-func validateFreshWorkContextSource(ctx context.Context, tx *sql.Tx, c SelectWorkContextCommand, current WorkContextSelection) error {
+func validateFreshWorkContextSource(ctx context.Context, tx *sql.Tx, c SelectWorkContextCommand, current WorkContextSelection, rt *runtimeState) error {
 	q := c.Request
 	if c.Session == current.Session || blank(c.Reason) || !c.WriterEnded || c.WorkspaceEvidence == ([32]byte{}) || c.WorkspaceSourceRun != current.ContextSourceRun || c.AccountingSourceRun == "" {
 		return ErrResumeDenied
@@ -151,13 +151,11 @@ func validateFreshWorkContextSource(ctx context.Context, tx *sql.Tx, c SelectWor
 		return err
 	}
 	var result SettleCommand
-	if json.Unmarshal(raw, &result) != nil || result.EffectState != "settled" || !equalDigest(digest, c.SourceResultDigest) {
+	if json.Unmarshal(raw, &result) != nil || !equalDigest(digest, c.SourceResultDigest) {
 		return ErrResumeDenied
 	}
-	var held int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations o WHERE project=? AND run_id=? AND `+executionOperationLocalHold, q.Project, current.ContextSourceRun).Scan(&held)
-	if err == nil && held != 0 {
-		return ErrResumeDenied
+	if runtimeExecutionLive(rt, ExecutionClaim{Project: q.Project, RunID: current.ContextSourceRun}) {
+		return ErrOperationContended
 	}
-	return err
+	return nil
 }

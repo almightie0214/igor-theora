@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestDevelopmentSiblingConcurrentExpansion(t *testing.T) {
@@ -110,6 +109,12 @@ func corruptRegisteredSiblingFixture(t *testing.T, r Root, b *GoalBundle) {
 	t.Helper()
 	g := b.Tasks[0].Workflow
 	id := WorkID("sibling-" + string(DevelopmentImplement))
+	for _, u := range g.Units {
+		if u.AuthoredWork == id {
+			id = u.ID
+			break
+		}
+	}
 	if _, err := r.store.db.Exec("DROP TRIGGER flow_work_units_no_update"); err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +170,12 @@ func TestDevelopmentSiblingRegisteredAuthorityIsImmutable(t *testing.T) {
 func mutateSiblingBinding(b *GoalBundle, kind string) {
 	g := &b.Tasks[0].Workflow
 	id := WorkID("sibling-" + string(DevelopmentImplement))
+	for _, u := range g.Units {
+		if u.AuthoredWork == id {
+			id = u.ID
+			break
+		}
+	}
 	for i := range g.Units {
 		if g.Units[i].ID != id {
 			continue
@@ -200,6 +211,7 @@ func TestDevelopmentSiblingResumeKeepsContinuation(t *testing.T) {
 	parked.Class, parked.Outcome, parked.Outputs = "budget_exhausted", "", nil
 	parked.ReplayClass = ReplaySideEffectFree
 	parked.Checkpoint, parked.RemainingWork, parked.BudgetEvidence = []byte("checkpoint"), "remaining", "old-budget"
+	joinExecutionFixture(t, r, parked.Project, parked.RunID)
 	if _, err := r.Settle(ctx, parked); err != nil {
 		t.Fatal(err)
 	}
@@ -210,6 +222,10 @@ func TestDevelopmentSiblingResumeKeepsContinuation(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: parked.Project, Goal: "goal-id", CommandID: "resumed-sibling"})
+	if err == nil && claim.Request != nil && claim.Request.ContinuationRun != parked.RunID {
+		assertFixtureAuthoredWork(t, r, *claim.Request, WorkID(DevelopmentFinalize))
+		claim, err = r.Claim(ctx, ClaimCommand{Project: parked.Project, Goal: "goal-id", CommandID: "resumed-sibling-after-finalizer"})
+	}
 	if err != nil || claim.Request == nil {
 		t.Fatalf("resume: %+v %v", claim, err)
 	}
@@ -254,15 +270,15 @@ func TestDevelopmentSiblingRecoveryUsesCurrentProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := reopenDevelopmentDatabase(t, r)
-	if err := reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := reopened.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
-	var state, slot string
-	if err := reopened.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE id=?", WorkID("sibling-"+string(DevelopmentImplement))).Scan(&state); err != nil || state != "running" {
+	var state string
+	if err := reopened.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE id=(SELECT work_unit FROM flow_executions WHERE project=? AND id=?) AND workflow_id=(SELECT workflow_id FROM flow_executions WHERE project=? AND id=?)", results[1].Project, results[1].RunID, results[1].Project, results[1].RunID).Scan(&state); err != nil || state != "pending" {
 		t.Fatalf("projection %s %v", state, err)
 	}
-	if err := reopened.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", results[1].RunID).Scan(&slot); err != nil || slot != "active" {
-		t.Fatalf("effect fence %s %v", slot, err)
+	if runtimeExecutionLive(&reopened.store.runtime, ExecutionClaim{Project: results[1].Project, RunID: results[1].RunID}) {
+		t.Fatal("reopen restored physical ownership")
 	}
 	if _, err := reopened.SettleDevelopment(ctx, results[1], DevelopmentExpansionApplication{}); !errors.Is(err, ErrStaleRun) {
 		t.Fatalf("revoked result: %v", err)

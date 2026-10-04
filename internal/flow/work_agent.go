@@ -271,10 +271,13 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 	}
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
-	if r.store.runtime.epoch == 0 || r.store.runtime.epoch != q.Epoch {
+	if !r.store.runtime.initialized {
 		return out, ErrStaleRun
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		if _, live := r.store.runtime.liveExecutions[ExecutionClaim{Project: q.Project, RunID: q.RunID}]; !live {
+			return ErrStaleRun
+		}
 		held, err := effectiveExecutionHoldForRun(ctx, tx, q.Project, q.RunID)
 		if err != nil {
 			return err

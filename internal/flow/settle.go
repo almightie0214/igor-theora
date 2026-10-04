@@ -51,8 +51,6 @@ type SettleCommand struct {
 	CrewRevision      uint64   `json:",omitempty"`
 	CrewDigest        [32]byte `json:",omitzero"`
 	ManifestDigest    [32]byte `json:",omitzero"`
-	Epoch             int64
-	ClaimToken        string
 	ResultID          string
 	Class             string
 	Reason            string
@@ -151,9 +149,6 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 	if err != nil {
 		return ExecutionObservationReceipt{}, err
 	}
-	r.store.writer.Lock()
-	delete(r.store.runtime.deadlines, c.RunID)
-	r.store.writer.Unlock()
 	return receipt, nil
 }
 
@@ -163,15 +158,12 @@ func (s *store) observeExecution(ctx context.Context, tx *sql.Tx, c SettleComman
 	if err != nil || found {
 		return err
 	}
-	q, err := s.observationRun(ctx, tx, c)
+	_, err = s.observationRun(ctx, tx, c)
 	if err != nil {
 		return err
 	}
 	var resources []byte
 	if err = tx.QueryRowContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&resources); err != nil {
-		return err
-	}
-	if err = observeExecutionOccupancy(ctx, tx, c); err != nil {
 		return err
 	}
 	*receipt = ExecutionObservationReceipt{Project: c.Project, RunID: c.RunID, ResultID: c.ResultID, ResultDigest: digest}
@@ -182,11 +174,11 @@ func (s *store) observeExecution(ctx context.Context, tx *sql.Tx, c SettleComman
 		return err
 	}
 	receipt.Calls = append([]ExecutionCallObservation(nil), c.Calls...)
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, c.Epoch, c.ClaimToken, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
 	if err != nil {
 		return err
 	}
-	return settleRetiredIntegrationReservations(ctx, tx, c.Project, q.Task)
+	return nil
 }
 
 func executionObservedResources(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (ExecutionResources, error) {
@@ -219,7 +211,7 @@ func loadExecutionObservation(ctx context.Context, tx *sql.Tx, c SettleCommand, 
 	err := tx.QueryRowContext(ctx, `SELECT result_id,result_digest,receipt FROM flow_execution_observations WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&resultID, &stored, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		var conflict int
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_observations WHERE run_id=? OR project=? AND result_id=?)`, c.RunID, c.Project, c.ResultID).Scan(&conflict)
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_observations WHERE project=? AND (run_id=? OR result_id=?))`, c.Project, c.RunID, c.ResultID).Scan(&conflict)
 		if err != nil || conflict == 0 {
 			return false, err
 		}
@@ -232,19 +224,6 @@ func loadExecutionObservation(ctx context.Context, tx *sql.Tx, c SettleCommand, 
 		return false, ErrIdempotencyConflict
 	}
 	return true, json.Unmarshal(data, out)
-}
-
-func observeExecutionOccupancy(ctx context.Context, tx *sql.Tx, c SettleCommand) error {
-	var unresolved int
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled')`, c.Project, c.RunID).Scan(&unresolved); err != nil {
-		return err
-	}
-	if c.EffectState == "unknown" || unresolved != 0 {
-		_, err := tx.ExecContext(ctx, `UPDATE flow_claims SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
-	return err
 }
 
 func executionOperationEvidence(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) ([]ExecutionOperation, error) {
@@ -357,7 +336,6 @@ func (r Root) acceptExecution(ctx context.Context, c SettleCommand, expansion *D
 		return SettleReceipt{}, err
 	}
 	r.store.writer.Lock()
-	delete(r.store.runtime.deadlines, c.RunID)
 	if decision.Delay > 0 {
 		r.store.runtime.retries[c.RunID] = r.store.runtime.policy.Now().Add(decision.Delay)
 	}

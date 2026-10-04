@@ -28,7 +28,7 @@ Igor Theora는 많은 기록을 남기되, 하나의 연속 실행에 여러 lif
 | **WorkUnit** | 수행 전에 등록한 업무 identity·종류·고정 입력·결과 조건. 후보나 고정 입력 변경은 원 source에 연결한 후속 업무로 등록한다. |
 | **WorkDependency** | exact 업무 결과에 대한 success·terminal·outcome·consumes·ordering 조건. Required 조건은 AND다. |
 | **Execution** | 업무의 실제 배정·원 admission·고정 입력·resource·Session·effect evidence에 연결한 불변 Flow 실행 기록 |
-| **Claim** | 현재 실행권의 epoch/token/lease. 원 execution origin과 별도로 Flow가 소유한다. |
+| **Claim** | Flow가 현재 Start·Workflow·업무 진행에 따라 새 ExecutionID를 원자적으로 배정하는 admission. 실행 lease·token 교체나 같은 ID의 재획득을 뜻하지 않는다. |
 | **Execution Observation** | 원 실행의 종료·usage/effect·결과 원문과 digest를 한 번 보존한 관측 |
 | **Accepted Work Result** | Flow가 현재 업무 조건을 검증해 원 observation digest·receipt에 연결한 수락 결과 |
 | **CompletionCheckpoint** | 해당 업무의 완료와 exact execution·code·Session/ledger·evidence를 연결한 불변 기록 |

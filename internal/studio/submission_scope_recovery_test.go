@@ -26,7 +26,7 @@ func TestSubmissionScopeRecoveryUsesOriginalExcludedInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	finalization := ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}
+	finalization := ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run"}
 	if _, err := s.BeginImplementationFinalization(t.Context(), submission, finalization); err != nil {
 		t.Fatal(err)
 	}

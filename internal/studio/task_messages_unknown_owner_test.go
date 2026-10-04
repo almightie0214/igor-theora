@@ -45,7 +45,7 @@ func unknownTaskOwnerFixture(t *testing.T) (*Store, LoopCommand, LoopResult, Tas
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, dispatch, c.Run, out.Operation.OperationID, raw); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?)`, dispatch, c.Run, out.Operation.OperationID, raw); err != nil {
 		t.Fatal(err)
 	}
 	budget := *result.Budget

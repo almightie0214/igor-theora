@@ -29,7 +29,7 @@ func completeConfirmedConflictSources(ctx context.Context, tx *sql.Tx, q Executi
 		}
 		n := *authority.Source.Conflict
 		var pending int
-		err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?) + (SELECT count(*) FROM flow_integration_intents i WHERE i.reservation=? AND NOT EXISTS(SELECT 1 FROM flow_integration_settlements s WHERE s.intent=i.identity))`, q.Project, n.RunID, n.Reservation).Scan(&pending)
+		err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_execution_records WHERE state='running' AND project=? AND id=?) + (SELECT count(*) FROM flow_integration_intents i WHERE i.reservation=? AND NOT EXISTS(SELECT 1 FROM flow_integration_settlements s WHERE s.intent=i.identity))`, q.Project, n.RunID, n.Reservation).Scan(&pending)
 		if err != nil {
 			return err
 		}

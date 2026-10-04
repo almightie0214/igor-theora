@@ -17,7 +17,7 @@ type scopeCandidate struct {
 }
 
 func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, s scopePreviewSnapshot, p *ExecutionScopePreview) error {
-	held, err := loadExecutionResources(ctx, tx)
+	held, err := loadExecutionResources(ctx, tx, s.runtime)
 	if err != nil {
 		return err
 	}
@@ -88,11 +88,7 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 	}
 	for _, c := range candidates {
 		code := ""
-		candidateHeld := held
-		if c.Transfer != nil {
-			candidateHeld = removeResourceHold(held, *c.Transfer)
-		}
-		if previewResourceConflict(c.Resources, candidateHeld) {
+		if previewResourceConflict(c.Resources, held) {
 			code = "resource_wait"
 		}
 		if code != "" {
@@ -100,7 +96,7 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 			continue
 		}
 		p.ClaimCandidates = append(p.ClaimCandidates, c.Preview)
-		held = append(candidateHeld, c.Resources)
+		held = append(held, c.Resources)
 	}
 }
 
@@ -185,7 +181,6 @@ func previewNodeResource(ctx context.Context, tx *sql.Tx, request ScopePreviewRe
 			return scope, held, nil, false, nil
 		}
 		scope, ok, transfer = inherited, true, &inherited
-		candidateHeld = removeResourceHold(held, inherited)
 	}
 	if request.Resources != nil && !ok {
 		if ready {

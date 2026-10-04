@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestIntegrationIntentRejectsStaleAndMismatchedEvidence(t *testing.T) {
@@ -24,8 +23,8 @@ func TestIntegrationIntentRejectsStaleAndMismatchedEvidence(t *testing.T) {
 		{"preparation provenance", func(c *AdmitIntegrationCommand) { c.Candidate.PrepareRun = "other" }},
 		{"reservation", func(c *AdmitIntegrationCommand) { c.Request.Integration.Identity = "stale" }},
 		{"round", func(c *AdmitIntegrationCommand) { c.Request.Integration.Round++ }},
-		{"epoch", func(c *AdmitIntegrationCommand) { c.Request.Epoch++ }},
-		{"token", func(c *AdmitIntegrationCommand) { c.Request.ClaimToken = "forged" }},
+		{"execution", func(c *AdmitIntegrationCommand) { c.Request.RunID += "-forged" }},
+		{"work-unit", func(c *AdmitIntegrationCommand) { c.Request.WorkUnit = "forged" }},
 		{"unreviewed", func(c *AdmitIntegrationCommand) { delete(c.Request.Inputs, "review") }},
 	}
 	for _, tc := range cases {
@@ -53,7 +52,9 @@ func TestIntegrationIntentRejectsUnreservedAndExpiredClaim(t *testing.T) {
 		t.Run(map[bool]string{false: "released", true: "expired"}[expired], func(t *testing.T) {
 			r, c := integrationPublishFixture(t)
 			if expired {
-				r.store.runtime.deadlines[c.Request.RunID] = time.Time{}
+				if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='pending' WHERE project=? AND current_execution=?", c.Request.Project, c.Request.RunID); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				if _, err := r.store.db.Exec("UPDATE flow_integration_queue SET reserved=0"); err != nil {
 					t.Fatal(err)

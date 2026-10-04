@@ -201,7 +201,7 @@ func insertLegacyLogIntents(t *testing.T, rt *bridgeRuntime, run studio.AgentRun
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = tx.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, dispatch, run, fmt.Sprintf("legacy-selection-%d", i), raw); err != nil {
+		if _, err = tx.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?)`, dispatch, run, fmt.Sprintf("legacy-selection-%d", i), raw); err != nil {
 			t.Fatal(err)
 		}
 		digest := sha256.Sum256(raw)

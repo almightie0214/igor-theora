@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -71,15 +72,27 @@ func TestTerminalSealPreservesConcurrentConfirmation(t *testing.T) {
 }
 
 func TestConfirmationFollowsBudgetHeadHandoff(t *testing.T) {
+	testConfirmationBudgetHandoff(t, false)
+}
+
+func TestRetiredExecutionLateUsageKeepsSuccessorReservation(t *testing.T) {
+	testConfirmationBudgetHandoff(t, true)
+}
+
+func testConfirmationBudgetHandoff(t *testing.T, retired bool) {
+	t.Helper()
 	s, c, out, terminal := settledConfirmationFixture(t)
 	ctx := context.Background()
-	if err := s.saveLoop(ctx, &terminal); err != nil {
-		t.Fatal(err)
+	if !retired {
+		if err := s.saveLoop(ctx, &terminal); err != nil {
+			t.Fatal(err)
+		}
 	}
-	next := preparedBudgetRun(t, s, c, 3, c.Run)
+	next := preparedBudgetRun(t, s, c, 3, c.Run, retired)
 	if _, fresh, err := s.beginLoop(ctx, LoopCommand{Lane: next.Lane, Run: next.Run}); err != nil || !fresh {
 		t.Fatal(fresh, err)
 	}
+	selection, reservationBefore := successorReservationFixture(t, s, next)
 	confirmation := optionalUsageConfirmation(c, out)
 	e := newTestCodexExecutor(s, fixtureCallObserver{})
 	if err := e.ConfirmCall(ctx, confirmation); err != nil {
@@ -88,11 +101,59 @@ func TestConfirmationFollowsBudgetHeadHandoff(t *testing.T) {
 	if err := e.ConfirmCall(ctx, confirmation); err != nil {
 		t.Fatal("late replay", err)
 	}
+	foreign := confirmation
+	foreign.Run = next.Run
+	if err := e.ConfirmCall(ctx, foreign); err == nil {
+		t.Fatal("old receipt settled successor reservation")
+	}
+	var reservationAfter []byte
+	if err := s.db.QueryRow(`SELECT receipt FROM studio_call_operations WHERE selection=?`, selection).Scan(&reservationAfter); err != nil || !bytes.Equal(reservationBefore, reservationAfter) {
+		t.Fatal("successor reservation changed", err)
+	}
+	assertLateUsageSource(t, s, c.Run, next.Run, terminal.Budget, out.Invocation.Request.ID)
 	reopened, err := OpenStore(ctx, s.db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertCurrentConfirmationAccount(t, reopened, c.Run, next.Run)
+	if retired {
+		var result []byte
+		if err := reopened.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&result); err != nil || len(result) != 0 {
+			t.Fatal("retirement fabricated an execution result", err)
+		}
+	}
+}
+
+func successorReservationFixture(t *testing.T, s *Store, next CodexDispatchCommand) (string, []byte) {
+	t.Helper()
+	selected, reserved, err := s.SelectCall(t.Context(), SelectionCommand{Lane: next.Lane, Run: next.Run, Invocation: next.Request.ID, Dispatch: next.Request.ID + "-http"})
+	if err != nil || reserved.Binding.AgentRun != string(next.Run) {
+		t.Fatal("successor reservation", reserved, err)
+	}
+	var raw []byte
+	if err := s.db.QueryRow(`SELECT receipt FROM studio_call_operations WHERE selection=?`, selected.ID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	return selected.ID, raw
+}
+
+func assertLateUsageSource(t *testing.T, s *Store, source, next AgentRunID, before *BudgetSummary, invocation string) {
+	t.Helper()
+	if err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+		head, b, err := loadCallBudget(t.Context(), tx, source)
+		if err != nil {
+			return err
+		}
+		if head != next || b.Identity != before.Identity || b.Steps != before.Steps {
+			t.Fatal("late usage changed account identity, head or cumulative charges")
+		}
+		if len(b.InvocationSettlements) != 1 || b.InvocationSettlements[0].Invocation != invocation {
+			t.Fatal("late usage settled another invocation")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func assertCurrentConfirmationAccount(t *testing.T, s *Store, source, wantHead AgentRunID) {

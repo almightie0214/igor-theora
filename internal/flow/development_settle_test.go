@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"testing"
-	"time"
 )
 
 func developmentSettlementBundle() GoalBundle {
@@ -55,6 +54,7 @@ func developmentSettlementFixture(t *testing.T) (Root, SettleCommand) {
 
 func prepareCorrectionAssignment(t *testing.T, r Root, source SettleCommand) (SettleReceipt, SettleCommand) {
 	t.Helper()
+	joinExecutionFixture(t, r, source.Project, source.RunID)
 	receipt, err := r.SettleDevelopmentResult(t.Context(), source, "")
 	if err != nil || receipt.Expansion == nil || receipt.Expansion.Triage == "" {
 		t.Fatal("review triage settlement", receipt, err)
@@ -89,12 +89,14 @@ func claimCorrectionAssignment(t *testing.T, r Root, project ProjectKey, claimID
 	for _, input := range claim.Request.Inputs {
 		result.Outputs[0].Sources = append(result.Outputs[0].Sources, input.ID)
 	}
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	return result
 }
 
 func settleCorrectionAssignment(t *testing.T, r Root, source SettleCommand) SettleReceipt {
 	t.Helper()
 	_, result := prepareCorrectionAssignment(t, r, source)
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	var err error
 	receipt := SettleReceipt{}
 	receipt, err = r.SettleDevelopmentResult(t.Context(), result, "")
@@ -124,7 +126,7 @@ func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome strin
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -141,6 +143,7 @@ func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome strin
 		}
 		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Payload: payload, Digest: sha256.Sum256(payload)})
 	}
+	joinExecutionFixture(t, r, c.Project, c.RunID)
 	if _, err = r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +158,7 @@ func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome strin
 	port := developmentPort("review", "review_result")
 	c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: []byte("findings"), Digest: sha256.Sum256([]byte("findings"))}}
 	setReviewFixtureVerdict(&c)
+	joinExecutionFixture(t, r, c.Project, c.RunID)
 	return r, c
 }
 
@@ -227,7 +231,7 @@ func TestDevelopmentSettlementAtomicRound(t *testing.T) {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?", c.Project, a.Plan.WorkflowRun, DevelopmentPublish).Scan(&state); err != nil || state != "skipped" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?", c.Project, a.Plan.WorkflowRun, currentFixtureWork(t, r, *next.Request, WorkID(DevelopmentPublish))).Scan(&state); err != nil || state != "skipped" {
 		t.Fatalf("replacement: %s %v", state, err)
 	}
 }
@@ -295,6 +299,7 @@ func settleInitialIntegrationStagesWithLearning(t *testing.T, r Root, b GoalBund
 			result.Outputs[0].Payload = canonicalJSON(gate)
 			result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
 		}
+		joinExecutionFixture(t, r, result.Project, result.RunID)
 		if _, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result)); err != nil {
 			t.Fatal(err)
 		}

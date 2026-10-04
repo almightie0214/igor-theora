@@ -31,7 +31,7 @@ func TestProjectSubmissionProductionReceiptTakeover(t *testing.T) {
 	workspace := snapshotProductSubmissionWorkspace(t, f, before.Evidence.Manifest)
 	reopenProductSubmission(t, f, before, true)
 	after := awaitProductSubmissionHandoff(t, f, before)
-	if after.RunState != "succeeded" || after.CurrentEpoch <= before.Source.Request.Epoch || after.CurrentClaimToken == before.Source.Request.ClaimToken {
+	if after.RunState == "running" || !hasReplacementExecution(t, f.server.runtime.database, before.Source.Request) {
 		t.Fatal("submission receipt did not complete through fresh same-Run admission", after)
 	}
 	assertProductSubmissionAdmissionOrder(t, f, after)
@@ -165,7 +165,7 @@ func snapshotProductSubmissionCrash(t *testing.T, f *sessionFixture, run string)
 (SELECT count(*) FROM studio_implementation_finalizations WHERE source_work_execution=?)`, run, run).Scan(&artifacts, &finalizations); err != nil || artifacts != 0 || finalizations != 0 {
 		t.Fatal("submission crash already crossed Flow acceptance or finalization", artifacts, finalizations, err)
 	}
-	t.Logf("actual sealed submission retained: run=%s epoch=%d state=%s model_intents=%d tools=%d receipt=%x", run, source.Request.Epoch, source.RunState, out.Evidence.Models, out.Evidence.Tools, out.Evidence.Digest)
+	t.Logf("actual sealed submission retained: run=%s state=%s model_intents=%d tools=%d receipt=%x", run, source.RunState, out.Evidence.Models, out.Evidence.Tools, out.Evidence.Digest)
 	return out
 }
 
@@ -199,7 +199,7 @@ func readProductSubmissionEvidence(t *testing.T, f *sessionFixture, run string) 
 		t.Fatal(err)
 	}
 	if err := f.server.runtime.database.QueryRow(`SELECT
-(SELECT count(*) FROM studio_http_intents WHERE run_id=?),
+(SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?),
 (SELECT count(*) FROM studio_tool_calls WHERE run_id=?),
 (SELECT count(*) FROM studio_process_calls WHERE run_id=?),
 (SELECT count(*) FROM studio_implementation_submissions WHERE source_work_execution=?)`, out.Manifest.ID, out.Manifest.ID, out.Manifest.ID, run).Scan(&out.Models, &out.Tools, &out.Processes, &out.Seals); err != nil {
@@ -222,7 +222,7 @@ BEGIN SELECT RAISE(ABORT,'submission takeover fault holding downstream admission
 	}
 	reopenProductGateFixture(t, f)
 	retained, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", before.Source.Request.RunID, "seal-submission")
-	if err != nil || retained.RuntimeEpoch <= before.Source.RuntimeEpoch || retained.CurrentEpoch != before.Source.CurrentEpoch || retained.Operation.State == "settled" || !bytes.Equal(retained.Result, before.Source.Result) {
+	if err != nil || !bytes.Equal(retained.OriginClaim, before.Source.OriginClaim) || retained.Operation.State == "settled" || !bytes.Equal(retained.Result, before.Source.Result) {
 		t.Fatal("reopen did not preserve the original faulted owner state", retained, err)
 	}
 	triggers := []string{"submission_effect_fault"}
@@ -354,22 +354,21 @@ func assertProductSubmissionAdmissionOrder(t *testing.T, f *sessionFixture, sour
 	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND command_id=?`, q.RunID, "operation-effect-"+q.RunID).Scan(&confirmation); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, q.RunID, source.CurrentEpoch).Scan(&claim); err != nil || confirmation >= claim {
-		t.Fatal("ordinary Implement claim preceded original submission receipt confirmation", confirmation, claim, err)
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, q.RunID, q.RunID).Scan(&claim); err != nil || confirmation <= claim {
+		t.Fatal("submission receipt preceded original Implement execution", confirmation, claim, err)
 	}
 }
 
 func assertProductSubmissionStoppedOrigin(t *testing.T, f *sessionFixture, before productSubmissionCrash) {
 	t.Helper()
 	q := before.Source.Request
-	var state, token string
-	var epoch int64
+	var state string
 	var result, digest []byte
-	if err := f.server.runtime.database.QueryRow(`SELECT state,epoch,claim_token,result,result_digest FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token, &result, &digest); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT state,result,result_digest FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &result, &digest); err != nil {
 		t.Fatal(err)
 	}
-	if state != "suspended" || epoch != q.Epoch || token != q.ClaimToken {
-		t.Fatal("owner receipt consumption rewrote or reclaimed the stopped Implement Run", state, epoch)
+	if state != "suspended" {
+		t.Fatal("owner receipt consumption rewrote or reclaimed the stopped Implement Run", state)
 	}
 	if !bytes.Equal(result, before.Source.Result) || !bytes.Equal(digest, before.Source.ResultDigest[:]) {
 		t.Fatal("owner receipt consumption rewrote the original unknown Flow result or digest")
@@ -407,7 +406,7 @@ func assertProductStoppedSubmissionOrder(t *testing.T, f *sessionFixture, source
 	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND command_id=?`, source.RunID, "operation-result-"+source.RunID).Scan(&confirmation); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, finalizer, finalizer).Scan(&claim); err != nil || confirmation >= claim {
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, finalizer, finalizer).Scan(&claim); err != nil || confirmation <= claim {
 		t.Fatal("finalizer admission preceded acceptance of the stopped owner's receipt", confirmation, claim, err)
 	}
 }

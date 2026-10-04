@@ -26,7 +26,7 @@ func publishFixture(t *testing.T, kind string) PublishIntegrationCommand {
 	return PublishIntegrationCommand{
 		SourceGitRepository:  c.Workspace.GitRepository,
 		IntegrationGitTarget: c.IntegrationGitTarget,
-		Admission:            PublishIntegrationAdmission{MutationAllowed: true, Intent: strings.Repeat("a", 64), Reservation: "reservation", Origin: WorktreeOrigin{Project: a.Preparation.Project, Goal: a.Preparation.Goal, Task: a.Preparation.Task, RunID: "publish-run", WorkUnit: "publish", Epoch: 1, ClaimToken: "publish-token"}, IntegrationGitTargetKey: "local-target", Candidate: ref, Head: a.Head, Commit: a.Commit, Tree: a.Tree, ImplementationCommit: implementation.Commit, PrepareRun: a.Preparation.RunID},
+		Admission:            PublishIntegrationAdmission{MutationAllowed: true, Intent: strings.Repeat("a", 64), Reservation: "reservation", Origin: WorktreeOrigin{Project: a.Preparation.Project, Goal: a.Preparation.Goal, Task: a.Preparation.Task, RunID: "publish-run", WorkUnit: "publish"}, IntegrationGitTargetKey: "local-target", Candidate: ref, Head: a.Head, Commit: a.Commit, Tree: a.Tree, ImplementationCommit: implementation.Commit, PrepareRun: a.Preparation.RunID},
 	}
 }
 

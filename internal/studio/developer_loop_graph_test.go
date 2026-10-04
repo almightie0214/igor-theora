@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
@@ -78,7 +77,7 @@ func developerLoopResult(t *testing.T, q flow.ExecutionRequest, outcome string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: outcome, EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree, Outputs: []flow.ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: raw, Digest: sha256.Sum256(raw)}}}
+	return flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Class: "success", Outcome: outcome, EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree, Outputs: []flow.ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: raw, Digest: sha256.Sum256(raw)}}}
 }
 
 func developerLoopSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest, outcome string, value any, integration *flow.IntegrationCandidateEvidence) (flow.SettleCommand, flow.DevelopmentExpansionApplication, flow.SettleReceipt) {
@@ -127,7 +126,7 @@ func initializeDeveloperLoop(t *testing.T, s *Store) flow.Root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(context.Background(), flow.RuntimePolicy{LeaseDuration: 5 * time.Minute}); err != nil {
+	if err = r.Initialize(context.Background(), flow.RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	return r

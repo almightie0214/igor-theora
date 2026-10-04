@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestExecutionControlClaimPauseRace(t *testing.T) {
@@ -76,6 +75,7 @@ func TestExecutionControlDrainAndParkAreSeparate(t *testing.T) {
 			result := successResult(*claim.Request)
 			result.Class = class
 			result.Outputs = nil // scope fixture Units declare no output ports.
+			joinExecutionFixture(t, r, result.Project, result.RunID)
 			if _, err = r.Settle(ctx, result); err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func assertControlSettlement(t *testing.T, r Root, request ExecutionRequest, cla
 	}
 }
 
-func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
+func TestExecutionControlReopenPreservesUnknownHistory(t *testing.T) {
 	r, b, caller, c := controlFixture(t)
 	ctx := context.Background()
 	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")}
@@ -136,9 +136,9 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expired := time.Now().Add(2 * time.Minute)
-	r.store.runtime.policy.Now = func() time.Time { return expired }
-	if err = r.Recover(ctx); err != nil {
+	result := SettleCommand{Project: claim.Request.Project, RunID: claim.Request.RunID, CommandID: "unknown", ResultID: "unknown", ReplayClass: ReplayUnknown, Class: "effect_unknown", EffectState: "unknown"}
+	joinExecutionFixture(t, r, result.Project, result.RunID)
+	if _, err = r.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "shrink")); err != nil {
@@ -146,8 +146,8 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	}
 	before := executionOwnedRows(t, r)
 	reopened := reopenScopeStore(t, r)
-	assertControlReopenReceipt(t, reopened, caller, c, pause, claim.Request.RunID)
-	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	assertControlReopenReceipt(t, reopened, caller, c, pause)
+	if err = reopened.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(before, executionOwnedRows(t, reopened)) {
@@ -157,13 +157,13 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	if err != nil || blocked.Request != nil || blocked.Reason != "execution_paused" {
 		t.Fatal(blocked, err)
 	}
-	assertScopeUnknownEffect(t, reopened, request, claim.Request.RunID)
+	assertControlEndedHistory(t, reopened, claim.Request.Project, claim.Request.RunID)
 	c.ExpectedScopeRevision = 3
 	c.CommandID, c.ExpectedRevision, c.Paused = "resume", 1, false
 	if _, err = reopened.SetExecutionPaused(ctx, caller, c); err != nil {
 		t.Fatal(err)
 	}
-	assertScopeUnknownEffect(t, reopened, request, claim.Request.RunID)
+	assertControlEndedHistory(t, reopened, claim.Request.Project, claim.Request.RunID)
 	if !reflect.DeepEqual(before, executionOwnedRows(t, reopened)) {
 		t.Fatal("resume rewrote quarantine")
 	}
@@ -193,7 +193,7 @@ func executionOwnedRows(t *testing.T, r Root) map[string][]string {
 	out := make(map[string][]string)
 	for _, query := range []string{
 		`SELECT json_array(project,id,state,hex(fixed_inputs),hex(fixed_policy)) FROM flow_execution_records ORDER BY project,id`,
-		`SELECT json_array(project,run_id,state) FROM flow_claims ORDER BY project,run_id`,
+		`SELECT json_array(project,run_id,hex(resources)) FROM flow_execution_resources ORDER BY project,run_id`,
 		`SELECT hex(result_identity) FROM flow_receipts WHERE command_id IN ('claim-a','claim-b') ORDER BY command_id`,
 	} {
 		rows, err := r.store.db.Query(query)
@@ -217,19 +217,26 @@ func executionOwnedRows(t *testing.T, r Root) map[string][]string {
 	return out
 }
 
-func assertControlReopenReceipt(t *testing.T, reopened Root, caller ExecutionControlCaller, c SetExecutionPausedCommand, pause ExecutionControlReceipt, runID string) {
+func assertControlReopenReceipt(t *testing.T, reopened Root, caller ExecutionControlCaller, c SetExecutionPausedCommand, pause ExecutionControlReceipt) {
 	t.Helper()
 	ctx := context.Background()
 	q, err := reopened.QueryExecutionControl(ctx, caller, c.Project)
-	if err != nil || !reflect.DeepEqual(q.Control, pause) || len(q.ExistingRuns) != 1 {
+	if err != nil || !reflect.DeepEqual(q.Control, pause) || len(q.ExistingRuns) != 0 {
 		t.Fatal(q, err)
-	}
-	run := q.ExistingRuns[0]
-	if run.Run != runID || run.Included || run.SlotState != "active" {
-		t.Fatal(run)
 	}
 	replay, err := reopened.SetExecutionPaused(ctx, caller, c)
 	if err != nil || !reflect.DeepEqual(replay, pause) {
 		t.Fatal(replay, err)
+	}
+}
+
+func assertControlEndedHistory(t *testing.T, r Root, project ProjectKey, run string) {
+	t.Helper()
+	if runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: project, RunID: run}) {
+		t.Fatal("ended executor became live")
+	}
+	var state, effect string
+	if err := r.store.db.QueryRow(`SELECT json_extract(result,'$.Class'),json_extract(result,'$.EffectState') FROM flow_execution_observations WHERE project=? AND run_id=?`, project, run).Scan(&state, &effect); err != nil || state != "effect_unknown" || effect != "unknown" {
+		t.Fatal("unknown history changed", state, effect, err)
 	}
 }

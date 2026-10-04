@@ -133,7 +133,7 @@ func assertPublicationAcceptedOnce(t *testing.T, f *sessionFixture, intent flow.
 		t.Fatal(err)
 	}
 	q := intent.Request
-	if accepted.Evidence.RunID != q.RunID || accepted.Evidence.Epoch != q.Epoch || accepted.Evidence.ClaimToken != q.ClaimToken || accepted.Evidence.Binding != intent.Candidate.Binding || accepted.Artifacts["publication"].ProducerRun != q.RunID {
+	if accepted.Evidence.RunID != q.RunID || accepted.Evidence.Binding != intent.Candidate.Binding || accepted.Artifacts["publication"].ProducerRun != q.RunID {
 		t.Fatal("confirmation replaced the original request or reviewed candidate", accepted)
 	}
 }

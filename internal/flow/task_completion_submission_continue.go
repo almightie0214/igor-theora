@@ -34,11 +34,11 @@ func resumeUnsealedSubmission(ctx context.Context, tx *sql.Tx, c TaskCompletionR
 	if err != nil || unknown {
 		return out, errors.Join(ErrIntegrationReconciliationRequired, err)
 	}
-	epoch, claim, eligible, err := taskCompletionNoSendClaim(ctx, tx, c)
+	eligible, err := taskCompletionNoSendClaim(ctx, tx, c)
 	if err != nil || !eligible {
 		return out, errors.Join(ErrIntegrationReconciliationRequired, err)
 	}
-	if err = releaseTaskCompletionOccupancy(ctx, tx, c, epoch, claim); err != nil {
+	if err = releaseTaskCompletionOccupancy(ctx, tx, c); err != nil {
 		return out, err
 	}
 	return ResumeReceipt{Resumed: true, RunID: q.RunID}, nil
@@ -81,9 +81,9 @@ func unsealedSubmissionSourceMatches(source ExecutionOperationSource, c TaskComp
 func unsealedSubmissionConfirmationMatches(source ExecutionOperationSource, confirmed ConfirmExecutionOperationCommand) bool {
 	observed := *confirmed.Source
 	operation := observed.Operation
-	// Runtime epoch and operation settlement can advance after acceptance.
+	// Operation settlement can advance after acceptance.
 	// The immutable origin, result, material and source claim must still match.
-	observed.RuntimeEpoch, observed.Operation.State = source.RuntimeEpoch, source.Operation.State
+	observed.Operation.State = source.Operation.State
 	return [4]string{string(confirmed.Project), confirmed.RunID, confirmed.Operation.ID, confirmed.Operation.Key} == [4]string{string(source.Request.Project), source.Request.RunID, source.Operation.ID, source.Operation.Key} && operation == confirmed.Operation && reflect.DeepEqual(observed, source)
 }
 

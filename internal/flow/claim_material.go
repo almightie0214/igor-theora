@@ -100,13 +100,12 @@ func readClaimInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, out Cl
 }
 
 func authenticateMaterialClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	var state, token string
-	var epoch int64
-	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token FROM flow_execution_records r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active' WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token)
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT r.state FROM flow_execution_records r WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&state)
 	if err != nil {
 		return errors.Join(ErrStaleRun, err)
 	}
-	if state != "running" || epoch != q.Epoch || token != q.ClaimToken {
+	if state != "running" {
 		return ErrStaleRun
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND command_id IS NOT NULL`, q.Project, q.RunID)

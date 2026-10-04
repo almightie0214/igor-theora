@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"io"
 	"os"
 	"os/exec"
@@ -228,7 +229,7 @@ func validateRoleContracts(root string) error {
 }
 
 func git(ctx context.Context, executable, directory string, arguments ...string) (string, error) {
-	command := exec.CommandContext(ctx, executable, "-C", directory)
+	command := nativeprocess.CommandContext(ctx, executable, "-C", directory)
 	command.Args = append(command.Args, arguments...)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr

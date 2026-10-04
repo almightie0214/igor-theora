@@ -111,9 +111,9 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 }
 
 func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, runtime RuntimeQuery) ([]RunHistory, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.work_unit,r.workflow_id,r.state,COALESCE(s.state,''),r.result,r.checkpoint,g.specification,r.fixed_inputs
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.work_unit,r.workflow_id,r.state,CASE WHEN r.state='running' THEN 'active' ELSE '' END,r.result,r.checkpoint,g.specification,r.fixed_inputs
  FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
- LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
+
  WHERE r.project=? AND g.goal_id=? ORDER BY r.workflow_id,r.work_unit,execution_sequence`, project, goal)
 	if err != nil {
 		return nil, err

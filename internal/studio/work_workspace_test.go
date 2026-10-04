@@ -18,7 +18,7 @@ func workspaceSessionFixture(t *testing.T) (*Store, RunManifest, WorktreeReceipt
 	c.Crew = fixTestCrew(t, c.Crew, "implementer")
 	wc, port := worktreeFixture(t)
 	q := c.Origin.WorkExecution
-	wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 	w, err := AllocateWorktree(ctx, wc, port)
 	if err != nil {
 		t.Fatal(err)
@@ -29,10 +29,9 @@ func workspaceSessionFixture(t *testing.T) (*Store, RunManifest, WorktreeReceipt
 		t.Fatal(err)
 	}
 	next := *q
-	next.RunID, next.ContinuationRun, next.ClaimToken = "continued", q.RunID, "current-claim"
+	next.RunID, next.ContinuationRun = "continued", q.RunID
 	next.ContextSourceRun = q.RunID
 	next.WorkspaceSourceRun, next.AccountingSourceRun = next.ContextSourceRun, next.ContextSourceRun
-	next.Epoch++
 	plan := WorkWorkspaceCommand{Request: next, GitRepository: w.GitRepository, WorktreeRoot: t.TempDir(), Execution: ExecutionScope{Workspace: t.TempDir(), Scratch: t.TempDir()}}
 	return s, m, w, plan
 }

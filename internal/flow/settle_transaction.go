@@ -44,13 +44,13 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	if err = persistKnowledgeReconcilePending(ctx, tx, q, c); err != nil {
 		return receipt, decision, fmt.Errorf("persist knowledge reconcile: %w", err)
 	}
-	if err = persistSettlementExpansion(ctx, tx, q, c, next, expansion, &receipt); err != nil {
+	if err = persistSettlementExpansion(ctx, tx, &s.runtime, q, c, next, expansion, &receipt); err != nil {
 		return receipt, decision, fmt.Errorf("persist settlement expansion: %w", err)
 	}
 	if err = persistIntegrationConflict(ctx, tx, conflict, next); err != nil {
 		return receipt, decision, fmt.Errorf("persist integration conflict: %w", err)
 	}
-	if err = persistConflictInvestigationSource(ctx, tx, q, c, digest, conflict); err != nil {
+	if err = persistConflictInvestigationSource(ctx, tx, &s.runtime, q, c, digest, conflict); err != nil {
 		return receipt, decision, fmt.Errorf("persist conflict investigation: %w", err)
 	}
 	if err = settleProjections(ctx, tx, q); err != nil {
@@ -75,7 +75,7 @@ func persistSettlementArtifacts(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	return nil
 }
 
-func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt) error {
+func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, rt *runtimeState, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt) error {
 	if next == nil {
 		if c.ReviewIntegration != nil {
 			return ErrInvalidResult
@@ -85,10 +85,10 @@ func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if err := persistDevelopmentRevision(ctx, tx, q, *next, expansion.Plan); err != nil {
 		return err
 	}
-	if err := persistIntegrationHeadChange(ctx, tx, q, c, *next, expansion.Plan); err != nil {
+	if err := persistIntegrationHeadChange(ctx, tx, rt, q, c, *next, expansion.Plan); err != nil {
 		return err
 	}
-	if err := releaseIntegrationFindingRound(ctx, tx, q, c, *next, expansion.Plan); err != nil {
+	if err := releaseIntegrationFindingRound(ctx, tx, rt, q, c, *next, expansion.Plan); err != nil {
 		return err
 	}
 	receipt.Expansion = &expansion.Plan

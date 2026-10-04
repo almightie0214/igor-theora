@@ -11,7 +11,7 @@ import (
 )
 
 func TestNormalizedStatusReasonPreservesIndependentEffects(t *testing.T) {
-	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
+	q := flow.ExecutionRequest{Project: "p", RunID: "node-run"}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
 	for _, reason := range []string{"context_capacity_exceeded", "context_evidence_unavailable", "preparation_unavailable", "budget_exhausted"} {
 		for _, unsettled := range []bool{false, true} {
@@ -34,7 +34,7 @@ func TestNormalizedStatusReasonPreservesIndependentEffects(t *testing.T) {
 }
 
 func TestNormalizedAccountUnavailableUsesExistingCancellation(t *testing.T) {
-	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
+	q := flow.ExecutionRequest{Project: "p", RunID: "node-run"}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
 	for _, unsettled := range []bool{false, true} {
 		budget := &studio.BudgetSummary{}
@@ -53,7 +53,7 @@ func TestNormalizedAccountUnavailableUsesExistingCancellation(t *testing.T) {
 }
 
 func TestNormalizedWaitingKeepsUsageAndEffectsIndependent(t *testing.T) {
-	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
+	q := flow.ExecutionRequest{Project: "p", RunID: "node-run"}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
 	known := uint64(1)
 	measure := studio.InvocationMeasure{Value: &known, Unit: "tokens", Inclusion: "total", Source: "wire"}
@@ -90,7 +90,7 @@ func TestNormalizedWaitingKeepsUsageAndEffectsIndependent(t *testing.T) {
 }
 
 func TestRepeatedFailureInvestigationPreservesConcreteCause(t *testing.T) {
-	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
+	q := flow.ExecutionRequest{Project: "p", RunID: "node-run"}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "execution_investigation_required", Budget: &studio.BudgetSummary{}, Progress: studio.ProgressCheckpoint{Action: "investigate", Report: "Investigate repeated process.run failure: rows 0"}}
 	c, err := normalizeAgentResult(q, m, r, AgentBinding{}, errors.New("repeated tool failure"))

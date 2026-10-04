@@ -41,7 +41,7 @@ func providerRefusalFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest) {
 	if _, err := r.Publish(ctx, PublishCommand{Project: bundle.Project, CommandID: "publish", Bundle: bundle}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute, Now: time.Now}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{Now: time.Now}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, bundle.Project)

@@ -51,8 +51,8 @@ Common Investigation의 source/analysis/proposal/decision과 command receipt가 
 Maestro process가 재시작돼도 별도 `maestro_conflict_repairs` row나 sealed repair command를 복원하지 않는다.
 `ReconcileInvestigations`가 기존 common state를 읽고 같은 command receipt를 회수한다.
 
-이미 owner receipt가 존재하는 Studio 실행은 takeover/reconciliation에서 먼저 소비한다. 새 model/tool/Git
-effect를 시작하기 전에 현재 Flow claim/epoch와 Studio authority를 다시 확인한다.
+이미 owner receipt가 존재하는 Studio 실행은 원 실행의 reconciliation에서 먼저 소비한다. 새 model/tool/Git
+effect를 시작하기 전에 현재 Flow execution authority와 Studio authority를 다시 확인한다.
 
 ## 안전 경계
 

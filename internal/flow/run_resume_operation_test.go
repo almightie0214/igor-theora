@@ -5,16 +5,24 @@ import (
 	"testing"
 )
 
-func TestOperationLeaseExpiryRequiresCleanupBeforeNewProcess(t *testing.T) {
+func TestEndedAuthorityRequiresPhysicalJoinBeforeSameWorkspaceReuse(t *testing.T) {
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
 	reserveOperation(t, r, q, "process-original", "repo")
-	r.store.runtime.deadlines[q.RunID] = r.store.runtime.policy.Now()
-	c.CommandID = "lease-takeover"
-	if got, err := r.Claim(t.Context(), c); err != nil || got.Request != nil || got.Reason != "resource_wait" {
-		t.Fatal("expired writer admitted work without cleanup", got, err)
+	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='pending' WHERE project=? AND current_execution=?", q.Project, q.RunID); err != nil {
+		t.Fatal(err)
+	}
+	for work := range c.Resources {
+		c.Resources[work] = q.Resources
+	}
+	c.CommandID = "after-authority-ended"
+	if got, err := r.Claim(t.Context(), operationClaimScope(t, r, c)); err != nil || got.Request != nil || got.Reason != "resource_wait" {
+		t.Fatal("ended authority admitted work without native cleanup", got, err)
 	}
 	if err := r.ReleaseExecutionOperationResources(t.Context(), releaseOperationCommand(q, "process-original", "repo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ReleaseExecutionResources(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "after-cleanup"
@@ -28,9 +36,9 @@ func TestOperationLeaseExpiryRequiresCleanupBeforeNewProcess(t *testing.T) {
 	}
 }
 
-func TestOperationTakeoverDoesNotRepeatIntegrationIntent(t *testing.T) {
+func TestOperationDoesNotRepeatOriginalIntegrationIntent(t *testing.T) {
 	r, c := confirmationFixture(t)
-	r.store.runtime.deadlines[c.Evidence.RunID] = r.store.runtime.policy.Now()
+	// No lease or same-ID reacquisition exists; the original intent is immutable.
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "unknown-publication"})
 	if err != nil || claim.Request != nil {
 		t.Fatal("unknown publication gained fresh dispatch", claim, err)

@@ -15,6 +15,10 @@ func TestRetiredWorkflowOperationConfirmsEffectWithoutAcceptingWork(t *testing.T
 				if ok, err := r.ReserveExecutionOperation(t.Context(), q, "prepare", q.Resources.OperationKeys[0]); !ok || err != nil {
 					t.Fatal(ok, err)
 				}
+				if err := r.SettleExecutionOperation(t.Context(), q, "prepare", false); err != nil {
+					t.Fatal(err)
+				}
+				joinExecutionFixture(t, r, q.Project, q.RunID)
 				if _, err := r.ObserveExecution(t.Context(), result); err != nil {
 					t.Fatal(err)
 				}
@@ -29,7 +33,7 @@ func TestRetiredWorkflowOperationConfirmsEffectWithoutAcceptingWork(t *testing.T
 			}
 			p := mustStartPreview(t, r, caller, target, StartExact)
 			started := startFromPreview(t, r, caller, p, "new-owner-workflow")
-			assertOldOperationOccupancy(t, r, q, 2)
+			assertOldOperationOccupancy(t, r, q, 0)
 			out, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("owner receipt")), result, "")
 			if err != nil || len(out.Artifacts) != 0 {
 				t.Fatal("old owner result advanced work", out, err)
@@ -42,38 +46,37 @@ func TestRetiredWorkflowOperationConfirmsEffectWithoutAcceptingWork(t *testing.T
 			if err != nil || current.ID != started.Workflows[0].WorkflowRun {
 				t.Fatal("old result replaced current workflow", current, err)
 			}
-			assertLateOperationCapacity(t, r, q, observed)
+			assertLateOperationCapacity(t, r, q)
 		})
 	}
 }
 
 func assertOldOperationOccupancy(t *testing.T, r Root, q ExecutionRequest, want int) {
 	t.Helper()
-	var held int
-	err := r.store.db.QueryRow(`SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, q.Project, q.RunID, q.Project, q.RunID).Scan(&held)
-	if err != nil || held != want {
-		t.Fatal("old claim/resource occupancy", held, want, err)
+	live := runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: q.Project, RunID: q.RunID})
+	if live != (want != 0) {
+		t.Fatal("old physical occupancy", live, want)
+	}
+	var records int
+	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&records); err != nil || records != 1 {
+		t.Fatal("old resource history was lost", records, err)
 	}
 }
 
-func assertLateOperationCapacity(t *testing.T, r Root, q ExecutionRequest, settledObservation bool) {
+func assertLateOperationCapacity(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
-	want := 2
-	if settledObservation {
-		want = 0
-	}
-	assertOldOperationOccupancy(t, r, q, want)
+	assertOldOperationOccupancy(t, r, q, 0)
 	work := currentFixtureWork(t, r, q, "seed")
 	next, err := r.Claim(t.Context(), ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "fresh-capacity", Resources: map[WorkID]ExecutionResources{work: q.Resources}})
-	if err != nil || (next.Request != nil) != settledObservation {
+	if err != nil || next.Request == nil {
 		t.Fatal("old owner stranded new capacity", next, err)
 	}
-	if settledObservation && next.Request.WorkflowRun == q.WorkflowRun {
+	if next.Request.WorkflowRun == q.WorkflowRun {
 		t.Fatal("old execution dispatched")
 	}
 }
 
-func TestRetiredObservedConfirmationReleasesOnlyAfterAllEffectsSettle(t *testing.T) {
+func TestRetiredJoinedConfirmationPreservesHistoryWithoutOccupancy(t *testing.T) {
 	for _, boundary := range []string{"settled", "operation", "call", "unknown-result"} {
 		t.Run(boundary, func(t *testing.T) { testRetiredObservedConfirmation(t, boundary) })
 	}
@@ -84,20 +87,18 @@ func testRetiredObservedConfirmation(t *testing.T, boundary string) {
 	before := integrationCurrentTaskEvidence(t, r, q.Project, q.Task)
 	confirmRetiredOperationFixture(t, r, q, "prepare")
 	if boundary == "operation" {
-		assertOldOperationOccupancy(t, r, q, 2)
-		assertIntegrationReservationHeld(t, r, q.Integration.Identity)
+		assertOldOperationOccupancy(t, r, q, 0)
 		confirmRetiredOperationFixture(t, r, q, "workspace")
 	}
 	if integrationCurrentTaskEvidence(t, r, q.Project, q.Task) != before {
 		t.Fatal("old confirmation changed new work")
 	}
-	settled := boundary == "settled" || boundary == "operation"
-	assertLateOperationCapacity(t, r, q, settled)
+	assertLateOperationCapacity(t, r, q)
 	if _, err := r.ObserveExecution(t.Context(), result); err != nil {
 		t.Fatal("original observation replay changed", err)
 	}
 	var reserved bool
-	if err := r.store.db.QueryRow("SELECT reserved FROM flow_integration_queue WHERE identity=?", q.Integration.Identity).Scan(&reserved); err != nil || reserved == settled {
+	if err := r.store.db.QueryRow("SELECT reserved FROM flow_integration_queue WHERE identity=?", q.Integration.Identity).Scan(&reserved); err != nil || reserved {
 		t.Fatal("old reservation release mismatch", reserved, err)
 	}
 }
@@ -122,6 +123,15 @@ func retiredConfirmationFixture(t *testing.T, boundary string) (Root, ExecutionR
 		result.CrewDigest, result.ManifestDigest = [32]byte{1}, [32]byte{2}
 		result.Calls = []ExecutionCallObservation{{AgentRun: result.AgentRun, Invocation: "inv", Dispatch: "dispatch", Provider: "provider", Account: "account", Model: "model", Purpose: "worker", State: "effect_unknown", Reference: "owner-intent", EvidenceDigest: [32]byte{3}}}
 	}
+	if err := r.SettleExecutionOperation(t.Context(), q, "prepare", false); err != nil {
+		t.Fatal(err)
+	}
+	if boundary == "operation" {
+		if err := r.SettleExecutionOperation(t.Context(), q, "workspace", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	if _, err := r.ObserveExecution(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}

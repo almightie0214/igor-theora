@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -109,7 +110,7 @@ func TestWorktreeGitOutputProcess(t *testing.T) {
 func TestWorktreeGitSeparatesRawOutput(t *testing.T) {
 	logs := captureGitDiagnostics(t)
 	for _, fail := range []string{"0", "1"} {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestWorktreeGitOutputProcess$")
+		cmd := nativeprocess.Command(os.Args[0], "-test.run=^TestWorktreeGitOutputProcess$")
 		cmd.Env = append(os.Environ(), "THEORA_GIT_OUTPUT_TEST=1", "THEORA_GIT_OUTPUT_FAIL="+fail)
 		out, err := runWorktreeGit(cmd)
 		if string(out) != "  path with spaces\x00\n" || (err != nil) != (fail == "1") {

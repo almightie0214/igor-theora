@@ -329,7 +329,7 @@ func TestContextPagingInvocationRejectsFinalizationAfterHeadChange(t *testing.T)
 	admission.Crew = fixTestCrew(t, admission.Crew, "implementer")
 	request := admission.Origin.WorkExecution
 	worktreeCommand, lease := worktreeFixture(t)
-	worktreeCommand.Origin = WorktreeOrigin{Project: request.Project, Goal: request.Goal, Task: request.Task, WorkUnit: request.WorkUnit, RunID: request.RunID, Epoch: request.Epoch, ClaimToken: request.ClaimToken}
+	worktreeCommand.Origin = WorktreeOrigin{Project: request.Project, Goal: request.Goal, Task: request.Task, WorkUnit: request.WorkUnit, RunID: request.RunID}
 	worktree, err := AllocateWorktree(t.Context(), worktreeCommand, lease)
 	if err != nil {
 		t.Fatal(err)

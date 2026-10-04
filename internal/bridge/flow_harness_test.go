@@ -10,7 +10,7 @@ import (
 
 // The executor exists only in tests and derives evidence from fixed inputs.
 func fakeResult(q flow.ExecutionRequest) flow.SettleCommand {
-	c := flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: "done", EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree}
+	c := flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Class: "success", Outcome: "done", EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree}
 	if q.WorkUnit == "produce" || q.SessionPurpose == "produce" {
 		p := []byte("left")
 		c.Outputs = []flow.ArtifactOutput{{Port: "out", Type: "text", Payload: p, Digest: sha256.Sum256(p)}}
@@ -97,7 +97,7 @@ func TestConditionalRequiredBranchPreservesJoin(t *testing.T) {
 				t.Fatal(err)
 			}
 			leaf := harnessClaim(t, r, "branch-leaf")
-			if leaf.WorkUnit != flow.WorkID(selected) {
+			if leaf.SessionPurpose != selected {
 				t.Fatal("unselected branch obtained execution", leaf)
 			}
 			harnessSettle(t, r, leaf)
@@ -109,8 +109,8 @@ func TestConditionalRequiredBranchPreservesJoin(t *testing.T) {
 func assertConditionalBranchCompletion(t *testing.T, r flow.Root, excluded string) {
 	t.Helper()
 	state, err := r.QueryRuntime(t.Context(), "project", "goal")
-	if err != nil || state.Snapshot.Units[flow.WorkID(excluded)].State != flow.WorkSkipped || state.Units[flow.WorkID(excluded)].LatestRun != "" {
-		t.Fatal("unselected branch was executed or accepted", state.Units[flow.WorkID(excluded)], err)
+	if err != nil || state.Snapshot.Units[harnessWorkID(t, r, "A", flow.WorkID(excluded))].State != flow.WorkSkipped || state.Units[harnessWorkID(t, r, "A", flow.WorkID(excluded))].LatestRun != "" {
+		t.Fatal("unselected branch was executed or accepted", state.Units[harnessWorkID(t, r, "A", flow.WorkID(excluded))], err)
 	}
 	dependent := harnessClaim(t, r, "branch-dependent")
 	if dependent.Task != "B" {
@@ -121,4 +121,24 @@ func assertConditionalBranchCompletion(t *testing.T, r flow.Root, excluded strin
 	if err != nil || state.Tasks["A"] != flow.TaskSucceeded || state.Tasks["B"] != flow.TaskSucceeded {
 		t.Fatal("conditional required join did not complete", state.Tasks, err)
 	}
+}
+
+func harnessWorkID(t *testing.T, r flow.Root, task flow.TaskID, authored flow.WorkID) flow.WorkID {
+	t.Helper()
+	state, err := r.QueryRuntime(t.Context(), "project", "goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range state.Snapshot.Bundle.Tasks {
+		if item.ID != task {
+			continue
+		}
+		for _, unit := range item.Workflow.Units {
+			if unit.AuthoredWork == authored {
+				return unit.ID
+			}
+		}
+	}
+	t.Fatalf("current WorkUnit not found: task=%s authored=%s", task, authored)
+	return ""
 }

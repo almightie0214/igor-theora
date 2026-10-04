@@ -10,124 +10,37 @@ import (
 var ErrStaleRun = errors.New("stale_run")
 var ErrRuntimeUnavailable = errors.New("runtime_unavailable")
 
-// RuntimePolicy is explicit; Now must retain monotonic observations within this
-// process (time.Now does). A test clock must not move its elapsed time backwards.
-type RuntimePolicy struct {
-	LeaseDuration time.Duration
-	Now           func() time.Time
-}
+// RuntimePolicy supplies the monotonic clock for retry delays.
+type RuntimePolicy struct{ Now func() time.Time }
 type runtimeState struct {
-	epoch     int64
-	policy    RuntimePolicy
-	deadlines map[string]time.Time
-	retries   map[string]time.Time
+	initialized    bool
+	policy         RuntimePolicy
+	retries        map[string]time.Time
+	liveExecutions map[ExecutionClaim]ExecutionResources
+	liveOperations map[executionOperationIdentity]executionOperationLifetime
 }
 
-// Initialize requires the caller's exclusive data-directory lock. Epoch issuance
-// and old-owner recovery commit together before admission opens. The same live
-// Root (including value copies) cannot initialize twice.
+// Initialize runs after the OS directory lock and before admission opens.
+// Process loss ends execution authority, never invents a result or settles effects.
 func (r Root) Initialize(ctx context.Context, p RuntimePolicy) error {
 	if r.store == nil {
 		return ErrRuntimeUnavailable
 	}
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
-	if p.LeaseDuration <= 0 {
-		return invalid(InvalidPolicy, "runtime", "positive lease required")
-	}
 	if p.Now == nil {
 		p.Now = time.Now
 	}
-	var epoch int64
-	err := r.store.write(ctx, func(tx *sql.Tx) error {
-		if r.store.runtime.epoch != 0 {
+	if err := r.store.write(ctx, func(tx *sql.Tx) error {
+		if r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
-		result, err := tx.ExecContext(ctx, "INSERT INTO flow_epochs(started_utc) VALUES(?)", p.Now().UTC().Format(time.RFC3339Nano))
-		if err != nil {
-			return err
-		}
-		epoch, err = result.LastInsertId()
-		if err != nil {
-			return err
-		}
-		err = validateRecoverableRuns(ctx, tx)
-		return err
-	})
-	if err != nil {
+		return interruptExecutions(ctx, tx)
+	}); err != nil {
 		return err
 	}
 	r.store.writer.Lock()
 	defer r.store.writer.Unlock()
-	if r.store.runtime.epoch != 0 {
-		return ErrRuntimeUnavailable
-	}
-	r.store.runtime = runtimeState{epoch: epoch, policy: p, deadlines: make(map[string]time.Time), retries: make(map[string]time.Time)}
+	r.store.runtime = runtimeState{initialized: true, policy: p, retries: make(map[string]time.Time), liveExecutions: make(map[ExecutionClaim]ExecutionResources), liveOperations: make(map[executionOperationIdentity]executionOperationLifetime)}
 	return nil
-}
-
-type RenewLeaseCommand struct {
-	Project    ProjectKey
-	CommandID  string
-	RunID      string
-	Epoch      int64
-	ClaimToken string
-}
-type LeaseReceipt struct {
-	RunID       string
-	Epoch       int64
-	ObservedUTC string
-}
-
-// RenewLease records liveness, not semantic progress. Expired tokens cannot be
-// revived, and replaying a receipt does not extend the deadline again.
-func (r Root) RenewLease(ctx context.Context, c RenewLeaseCommand) (LeaseReceipt, error) {
-	var receipt LeaseReceipt
-	if r.store == nil {
-		return receipt, ErrRuntimeUnavailable
-	}
-	r.store.admission.Lock()
-	defer r.store.admission.Unlock()
-	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
-		return receipt, err
-	}
-	digest := commandDigest("renew_lease", c)
-	var deadline time.Time
-	err := r.store.commit(ctx, func(tx *sql.Tx) error {
-		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
-		if err != nil || found {
-			return err
-		}
-		rt := &r.store.runtime
-		if rt.epoch == 0 || c.Epoch != rt.epoch {
-			return ErrStaleRun
-		}
-		now := rt.policy.Now()
-		if old, ok := rt.deadlines[c.RunID]; !ok || !now.Before(old) {
-			return ErrStaleRun
-		}
-		result, err := tx.ExecContext(ctx, `UPDATE flow_claims SET lease_observed_utc=? WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active' AND EXISTS(SELECT 1 FROM flow_execution_records WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?)`, now.UTC().Format(time.RFC3339Nano), c.Project, c.RunID, c.Epoch, c.ClaimToken, c.Project, c.RunID, c.Epoch, c.ClaimToken)
-		if err != nil {
-			return err
-		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if count != 1 {
-			return ErrStaleRun
-		}
-		receipt = LeaseReceipt{c.RunID, c.Epoch, now.UTC().Format(time.RFC3339Nano)}
-		deadline = now.Add(rt.policy.LeaseDuration)
-		return persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
-	}, false) // Lease timestamps and replay receipts do not change UI projections.
-	if err != nil {
-		return LeaseReceipt{}, err
-	}
-	if !deadline.IsZero() {
-		r.store.writer.Lock()
-		r.store.runtime.deadlines[c.RunID] = deadline
-		r.store.writer.Unlock()
-	}
-	return receipt, nil
 }

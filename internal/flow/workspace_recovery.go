@@ -11,17 +11,15 @@ import (
 )
 
 // WorkspaceRecoverySource binds a stopped pre-admission Implement/Fix allocation.
-// Its workspace operation and quarantined slot remain held during Git
+// Its original workspace operation remains retained during Git
 // reconciliation. It is not an execution claim and cannot authorize model work.
 type WorkspaceRecoverySource struct {
-	Request           ExecutionRequest
-	CurrentEpoch      int64
-	CurrentClaimToken string
-	ResultDigest      [32]byte
-	Repository        string
-	AllocationRun     string
-	Stage             DevelopmentStage
-	Assignment        *FixAssignment
+	Request       ExecutionRequest
+	ResultDigest  [32]byte
+	Repository    string
+	AllocationRun string
+	Stage         DevelopmentStage
+	Assignment    *FixAssignment
 }
 
 func (r Root) ReadWorkspaceRecoverySource(ctx context.Context, project ProjectKey, run string) (out WorkspaceRecoverySource, err error) {
@@ -38,11 +36,10 @@ func (r Root) ReadWorkspaceRecoverySource(ctx context.Context, project ProjectKe
 
 func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (out WorkspaceRecoverySource, err error) {
 	var raw, result, digest []byte
-	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,r.result,r.result_digest,r.epoch,r.claim_token FROM flow_execution_operations o
+	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,r.result,r.result_digest FROM flow_execution_operations o
  JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
- JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token
  WHERE o.project=? AND o.run_id=? AND o.operation_id='workspace' AND o.state IN ('unknown','settled')
- AND r.state='suspended' AND s.state='quarantined'`, project, run).Scan(&raw, &out.Repository, &result, &digest, &out.CurrentEpoch, &out.CurrentClaimToken)
+ AND r.state='suspended'`, project, run).Scan(&raw, &out.Repository, &result, &digest)
 	if err != nil {
 		return out, err
 	}
@@ -53,7 +50,7 @@ func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project Projec
 		return out, err
 	}
 	copy(out.ResultDigest[:], digest)
-	q, err := readOperationRecoveryClaim(ctx, tx, out.Request, out.CurrentEpoch, out.CurrentClaimToken)
+	q, err := readOperationRecoveryClaim(ctx, tx, out.Request)
 	if err != nil {
 		return out, err
 	}
@@ -182,7 +179,7 @@ func authenticateWorkspaceReviewAssignment(ctx context.Context, tx *sql.Tx, q Ex
 }
 
 func workspaceRecoveryResultMatches(c SettleCommand, q ExecutionRequest, project ProjectKey, run string) bool {
-	return c.Class == "effect_unknown" && c.EffectState == "unknown" && c.Project == project && c.RunID == run && c.Epoch == q.Epoch && c.ClaimToken == q.ClaimToken && q.Project == project && q.RunID == run
+	return c.Class == "effect_unknown" && c.EffectState == "unknown" && c.Project == project && c.RunID == run && q.Project == project && q.RunID == run
 }
 
 func validateWorkspaceRecoveryEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
@@ -240,7 +237,7 @@ func (r Root) ValidateWorkspaceRecovery(ctx context.Context, source WorkspaceRec
 		if err := requireExecutionStartIntent(ctx, tx, source.Request); err != nil {
 			return err
 		}
-		return validateOperationRecoveryResources(ctx, tx, ExecutionOperationSource{Request: source.Request, Operation: ExecutionOperation{ID: "workspace", Key: source.Repository}})
+		return r.store.validateOperationRecoveryResources(ExecutionOperationSource{Request: source.Request, Operation: ExecutionOperation{ID: "workspace", Key: source.Repository}})
 	})
 }
 
@@ -252,7 +249,7 @@ type WorkspaceRecoveryReceipt struct {
 
 // ConfirmWorkspaceRecovery accepts the trusted Studio ownership receipt after
 // the adapter proves no model admission exists. It records evidence in existing
-// command/operation receipts, releases only this slot and makes the same WorkUnit
+// command/operation receipts and makes the same WorkUnit
 // eligible for a fresh claim. Original result, intent and Git files are retained.
 func (r Root) ConfirmWorkspaceRecovery(ctx context.Context, c WorkspaceRecoveryReceipt) error {
 	if r.store == nil {
@@ -298,9 +295,6 @@ func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecove
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='settled' WHERE project=? AND run_id=? AND operation_id='workspace'`, q.Project, q.RunID); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, c.Source.CurrentEpoch, c.Source.CurrentClaimToken); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_work_progress SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND workflow_id=?  AND id=?`, canonicalJSON([]DecisionReason{{Code: "workspace_recovered"}}), q.Project, q.WorkflowRun, q.WorkUnit); err != nil {

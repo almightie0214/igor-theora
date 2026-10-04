@@ -27,7 +27,7 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 	if c.Lane.Room.Project != previous.Admission.Lane.Room.Project || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
 		return RunManifest{}, ErrConflict
 	}
-	result, err := s.workSessionResult(ctx, previous)
+	result, err := s.workSourceResult(ctx, *q, previous)
 	if err != nil {
 		return RunManifest{}, err
 	}
@@ -35,12 +35,11 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 		return RunManifest{}, ErrConflict
 	}
 	c.Budget.PreviousRun = previous.ID
-	if result.Run == "" {
+	if result.Run == "" && !sameStartReplacement(*q, previous.Admission.Origin.WorkExecution) {
 		c.Budget.PreviousRun = previous.Admission.Budget.PreviousRun
 	}
 	if previous.Admission.Recovery != nil {
 		seal := *previous.Admission.Recovery
-		seal.PreviousRun = c.Budget.PreviousRun
 		c.recovery = &seal
 	}
 	if err := s.recoverWorkLane(ctx, &c, previous); err != nil {
@@ -51,6 +50,9 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 
 func (s *Store) prepareWaitingWorkContinuation(ctx context.Context, c AdmissionCommand, q WorkExecutionRequest) error {
 	if q.ContinuationRun == "" {
+		return nil
+	}
+	if slices.Contains(q.ReplacedRuns, q.ContinuationRun) {
 		return nil
 	}
 	previous, err := s.waitingWorkContinuationPredecessor(ctx, q)
@@ -67,6 +69,9 @@ func (s *Store) prepareWaitingWorkContinuation(ctx context.Context, c AdmissionC
 // to workspace planning without reopening the predecessor Agent Run.
 func (s *Store) PrepareWaitingWorkContinuation(ctx context.Context, q WorkExecutionRequest) error {
 	if q.ContinuationRun == "" {
+		return nil
+	}
+	if slices.Contains(q.ReplacedRuns, q.ContinuationRun) {
 		return nil
 	}
 	previous, err := s.waitingWorkContinuationPredecessor(ctx, q)
@@ -114,7 +119,7 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: w.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationWorkUnit: command.Finalization.WorkUnit, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
+	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, WorktreeOwner: w.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationWorkUnit: command.Finalization.WorkUnit, FinalizationRunID: command.Finalization.RunID}
 	return retainCapturedImplementation(ctx, command, artifact, lease)
 }
 

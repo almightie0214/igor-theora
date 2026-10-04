@@ -77,7 +77,7 @@ func integrationSettlementParked(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	if err = json.Unmarshal(raw, &result); err != nil {
 		return false, err
 	}
-	// Terminal owner observation is sufficient for scheduling release, but never
-	// business acceptance. The reservation effect scan still checks every writer.
+	// Terminal owner observation identifies the historical source, but never
+	// proves physical exit. Runtime occupancy separately checks every writer.
 	return result.EffectState == "settled" || result.Class == "parked" && result.Reason == "cancelled", nil
 }

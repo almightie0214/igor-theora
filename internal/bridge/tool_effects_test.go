@@ -20,9 +20,9 @@ func TestToolQuarantinePort(t *testing.T) {
 	harnessPublish(t, root)
 	q := harnessClaim(t, root, "claim")
 	port := toolQuarantinePort(root)
-	c := studio.ToolQuarantine{Project: string(q.Project), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, CommandID: "tool-unknown", ResultID: "tool-unknown", AgentRun: "agent-run", Class: "effect_unknown", EffectState: "unknown", ReplayClass: "unknown"}
+	c := studio.ToolQuarantine{Project: string(q.Project), RunID: q.RunID, CommandID: "tool-unknown", ResultID: "tool-unknown", AgentRun: "agent-run", Class: "effect_unknown", EffectState: "unknown", ReplayClass: "unknown"}
 	stale := c
-	stale.ClaimToken = "wrong-token"
+	stale.RunID = "wrong-token"
 	if err = port(ctx, stale); !errors.Is(err, flow.ErrStaleRun) {
 		t.Fatalf("stale claim accepted: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestToolQuarantinePort(t *testing.T) {
 		t.Fatal(err)
 	}
 	evidence := observed.Units[q.WorkUnit]
-	if evidence.RunState != "suspended" || evidence.SlotState != "quarantined" {
-		t.Fatalf("not quarantined: %+v", evidence)
+	if evidence.RunState != "suspended" || evidence.SlotState != "" {
+		t.Fatalf("semantic stop or removed claim-slot contract violated: %+v", evidence)
 	}
 }

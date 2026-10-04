@@ -106,7 +106,7 @@ func validateStoppedSnapshotSource(ctx context.Context, tx *sql.Tx, c StoppedSna
 		return ErrExecutionStartStale
 	}
 	var stopped bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_stopped_dispatches d JOIN flow_claims c ON c.project=d.project AND c.run_id=d.run_id AND c.epoch=d.epoch AND c.claim_token=d.claim_token WHERE d.project=? AND d.run_id=? AND d.epoch=? AND d.claim_token=?)`, q.Project, q.RunID, q.Epoch, q.ClaimToken).Scan(&stopped)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_stopped_dispatches d WHERE d.project=? AND d.run_id=?)`, q.Project, q.RunID).Scan(&stopped)
 	if err != nil || !stopped {
 		return errors.Join(ErrStaleRun, err)
 	}

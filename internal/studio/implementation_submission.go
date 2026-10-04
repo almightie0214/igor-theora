@@ -10,27 +10,27 @@ import (
 
 type ImplementationSubmission struct {
 	Project, Goal, Task, WorkUnit, WorkExecution string
-	Epoch                                        int64
-	AgentRun                                     AgentRunID
-	ManifestDigest, SubmissionDigest             [32]byte
-	Contract, Summary, WorkKind                  string
-	WorkspaceOwner                               string
-	WorkspaceWorkUnit, WorkspaceExecution        string
-	WorkspaceEpoch                               int64
-	SourceHead, ProspectiveTree                  string
-	SubmittedPathsDigest                         [32]byte
-	SubmittedPathCount                           int
-	ExcludedInventory                            ExcludedInventory
-	LearningCandidates                           [MaxLearningCandidates]LearningCandidateBinding   `json:",omitzero"`
-	LearningCandidateCount                       uint8                                             `json:",omitzero"`
-	LearningUses                                 [MaxLearningUseRefs]LearningUseBinding            `json:",omitzero"`
-	LearningUseCount                             uint8                                             `json:",omitzero"`
-	LearningDiagnostics                          [MaxLearningDiagnostics]LearningSidecarDiagnostic `json:",omitzero"`
-	LearningDiagnosticCount                      uint8                                             `json:",omitzero"`
-	Handoff                                      HandoffBinding
-	HandoffDiagnostics                           [MaxHandoffDiagnostics]HandoffDiagnostic `json:",omitzero"`
-	HandoffDiagnosticCount                       uint8                                    `json:",omitzero"`
-	Generation                                   [32]byte
+	recordedExecutionEpoch
+	AgentRun                              AgentRunID
+	ManifestDigest, SubmissionDigest      [32]byte
+	Contract, Summary, WorkKind           string
+	WorkspaceOwner                        string
+	WorkspaceWorkUnit, WorkspaceExecution string
+	recordedWorkspaceEpoch
+	SourceHead, ProspectiveTree string
+	SubmittedPathsDigest        [32]byte
+	SubmittedPathCount          int
+	ExcludedInventory           ExcludedInventory
+	LearningCandidates          [MaxLearningCandidates]LearningCandidateBinding   `json:",omitzero"`
+	LearningCandidateCount      uint8                                             `json:",omitzero"`
+	LearningUses                [MaxLearningUseRefs]LearningUseBinding            `json:",omitzero"`
+	LearningUseCount            uint8                                             `json:",omitzero"`
+	LearningDiagnostics         [MaxLearningDiagnostics]LearningSidecarDiagnostic `json:",omitzero"`
+	LearningDiagnosticCount     uint8                                             `json:",omitzero"`
+	Handoff                     HandoffBinding
+	HandoffDiagnostics          [MaxHandoffDiagnostics]HandoffDiagnostic `json:",omitzero"`
+	HandoffDiagnosticCount      uint8                                    `json:",omitzero"`
+	Generation                  [32]byte
 }
 
 // SealImplementationSubmission binds the durable terminal Role submission to
@@ -52,9 +52,9 @@ func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest,
 	}
 	out = ImplementationSubmission{
 		SubmittedPathsDigest: scope.Digest, SubmittedPathCount: len(scope.Paths), ExcludedInventory: scope.Excluded,
-		Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, WorkExecution: q.RunID, Epoch: q.Epoch,
+		Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, WorkExecution: q.RunID,
 		AgentRun: m.ID, ManifestDigest: m.Digest, SubmissionDigest: terminal.OutputDigest,
-		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceWorkUnit: w.Origin.WorkUnit, WorkspaceExecution: w.Origin.RunID, WorkspaceEpoch: w.Origin.Epoch, SourceHead: head, ProspectiveTree: tree,
+		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceWorkUnit: w.Origin.WorkUnit, WorkspaceExecution: w.Origin.RunID, SourceHead: head, ProspectiveTree: tree,
 	}
 	candidates, uses, diagnostics, err := s.sealLearningSidecars(ctx, m, terminal)
 	if err != nil {
@@ -310,7 +310,7 @@ func validImplementationSubmissionGeneration(submission ImplementationSubmission
 
 func implementationSubmissionManifestMatches(m RunManifest, submission ImplementationSubmission) bool {
 	q := m.Admission.Origin.WorkExecution
-	return m.ID == submission.AgentRun && m.Digest == submission.ManifestDigest && q != nil && q.Project == submission.Project && q.Goal == submission.Goal && q.Task == submission.Task && q.WorkUnit == submission.WorkUnit && q.RunID == submission.WorkExecution && q.Epoch == submission.Epoch
+	return m.ID == submission.AgentRun && m.Digest == submission.ManifestDigest && q != nil && q.Project == submission.Project && q.Goal == submission.Goal && q.Task == submission.Task && q.WorkUnit == submission.WorkUnit && q.RunID == submission.WorkExecution
 }
 
 func implementationSubmissionTerminalMatches(result LoopResult, submission ImplementationSubmission) bool {
@@ -318,7 +318,7 @@ func implementationSubmissionTerminalMatches(result LoopResult, submission Imple
 }
 
 func implementationSubmissionWorkspaceMatches(w WorktreeReceipt, submission ImplementationSubmission) bool {
-	return w.Owner == submission.WorkspaceOwner && w.Origin.WorkUnit == submission.WorkspaceWorkUnit && w.Origin.RunID == submission.WorkspaceExecution && w.Origin.Epoch == submission.WorkspaceEpoch
+	return w.Owner == submission.WorkspaceOwner && w.Origin.WorkUnit == submission.WorkspaceWorkUnit && w.Origin.RunID == submission.WorkspaceExecution
 }
 
 func (s *Store) validateSubmissionEffects(ctx context.Context, m RunManifest) error {

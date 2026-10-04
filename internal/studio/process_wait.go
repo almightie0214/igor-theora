@@ -8,9 +8,10 @@ type processExit struct {
 	Err    error
 }
 
-// Stdio drain and command success are independent of local writer lifetime.
+// Local cleanup requires child exit, descendant joining and stdio drain.
+// These observations do not establish the command's semantic success.
 func processWriterEnded(r processReceipt) bool {
-	return r.Activated && r.Exited && r.DescendantsCleared && r.WaitError == "" && r.DescendantError == ""
+	return (r.Activated || r.PID != 0) && r.Exited && r.DescendantsCleared && r.DrainComplete && r.WaitError == "" && r.DescendantError == ""
 }
 
 // Only this owner waits and publishes exit evidence. A stop request or failed

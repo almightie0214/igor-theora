@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -43,27 +42,31 @@ func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c Devel
 
 func (s *developmentSession) executeCommand(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (flow.SettleCommand, error) {
 	return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context) (flow.SettleCommand, error) {
-		if node.binding.ExecutorKey == "" && q.WorkUnit != node.task.InputNode {
-			return s.rt.agents.admissionFailureCommand(q, errors.New("unconfigured executor"))
-		}
-		if q.WorkUnit == node.task.InputNode {
-			return s.executeSessionInput(ctx, q, node.task)
-		}
-		if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
-			return s.executeSessionTriage(ctx, q, node.task)
-		}
-		binding, err := s.bindClaim(ctx, q, node)
-		if err != nil {
-			if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
-				return s.parkSessionInput(q, "gate_approval")
-			}
-			if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
-				return s.rt.agents.crewConfigurationFailureCommand(ctx, q, node.binding, err)
-			}
-			return s.rt.agents.admissionFailureCommand(q, err)
-		}
-		return s.rt.agents.executeCommand(ctx, q, binding)
+		return s.executeDispatchedCommand(ctx, q, node)
 	})
+}
+
+func (s *developmentSession) executeDispatchedCommand(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (flow.SettleCommand, error) {
+	if node.binding.ExecutorKey == "" && q.WorkUnit != node.task.InputNode {
+		return s.rt.agents.admissionFailureCommand(q, errors.New("unconfigured executor"))
+	}
+	if q.WorkUnit == node.task.InputNode {
+		return s.executeSessionInput(ctx, q, node.task)
+	}
+	if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
+		return s.executeSessionTriage(ctx, q, node.task)
+	}
+	binding, err := s.bindClaim(ctx, q, node)
+	if err != nil {
+		if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
+			return s.parkSessionInput(q, "gate_approval")
+		}
+		if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
+			return s.rt.agents.crewConfigurationFailureCommand(ctx, q, node.binding, err)
+		}
+		return s.rt.agents.admissionFailureCommand(q, err)
+	}
+	return s.rt.agents.executeCommand(ctx, q, binding)
 }
 
 // Reconciliation retains the configured target even when the Task no longer
@@ -145,12 +148,6 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 	if b.ProcessTools {
 		b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) {
 			return s.bindProcess(ctx, q, w, scope, req)
-		}
-	}
-	if q.ResumeExisting {
-		resumed, err := s.bindWaitingRun(ctx, q, b)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return resumed, err
 		}
 	}
 	if b.Development == nil {

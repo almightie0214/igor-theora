@@ -9,7 +9,7 @@ import (
 )
 
 func TestPublishAdmissionConsumedBeforeGitAndNeverReplayed(t *testing.T) {
-	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", WorkUnit: "publish", RunID: "publish-run", Epoch: 1, ClaimToken: "token", Integration: &flow.IntegrationEntry{Identity: "reservation", IntegrationGitTargetKey: "physical-key", Reserved: true}}
+	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", WorkUnit: "publish", RunID: "publish-run", Integration: &flow.IntegrationEntry{Identity: "reservation", IntegrationGitTargetKey: "physical-key", Reserved: true}}
 	admission := flow.IntegrationAdmission{MutationAllowed: true, Intent: flow.IntegrationIntent{Identity: "intent", Reservation: "reservation", State: "unknown", Request: q, Candidate: flow.IntegrationCandidateEvidence{IntegrationGitTargetKey: "physical-key", IntegrationBranchRef: "refs/heads/main"}}}
 	// An unsupported transport reaches Studio but cannot execute Git. Identity is
 	// preserved on failure and the consumed response cannot grant a second attempt.

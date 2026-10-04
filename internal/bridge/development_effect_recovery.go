@@ -59,7 +59,7 @@ func ownerOperationBlocked(err error) bool {
 	}
 	return errors.Is(err, studio.ErrConflict) || errors.Is(err, studio.ErrGitOwnerUnknown) || errors.Is(err, os.ErrNotExist) ||
 		errors.Is(err, studio.ErrProcessAuthority) ||
-		errors.Is(err, flow.ErrStaleRun) || errors.Is(err, flow.ErrOperationOwnerActive) ||
+		errors.Is(err, flow.ErrStaleRun) || errors.Is(err, flow.ErrOperationOwnerActive) || errors.Is(err, flow.ErrOperationContended) ||
 		errors.Is(err, flow.ErrOperationProtected) || errors.Is(err, flow.ErrExecutionResumeBlocked) ||
 		errors.Is(err, flow.ErrResumeDenied) || errors.Is(err, flow.ErrIntegrationReconciliationRequired)
 }

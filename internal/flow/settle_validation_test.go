@@ -22,8 +22,7 @@ func TestSettlementRejectsWithoutMutation(t *testing.T) {
 		{"lineage", func(c *SettleCommand) { c.Outputs[0].Sources = []string{"other-project-artifact"} }, ErrInvalidResult},
 		{"class", func(c *SettleCommand) { c.Class = "unrecognized" }, ErrUnsupportedResult},
 		{"effect", func(c *SettleCommand) { c.EffectState = "unrecognized" }, ErrInvalidResult},
-		{"epoch", func(c *SettleCommand) { c.Epoch++ }, ErrStaleRun},
-		{"token", func(c *SettleCommand) { c.ClaimToken = "wrong" }, ErrStaleRun},
+		{"execution", func(c *SettleCommand) { c.RunID = "wrong" }, ErrStaleRun},
 		{"project", func(c *SettleCommand) { c.Project = "other" }, ErrStaleRun},
 	}
 	for _, tt := range tests {
@@ -34,7 +33,7 @@ func TestSettlementRejectsWithoutMutation(t *testing.T) {
 			if _, err := r.Settle(context.Background(), c); !errors.Is(err, tt.want) {
 				t.Fatalf("got %v want %v", err, tt.want)
 			}
-			if tt.name == "epoch" || tt.name == "token" || tt.name == "project" {
+			if tt.name == "execution" || tt.name == "project" {
 				assertUnsettled(t, r, q)
 			} else {
 				assertObserved(t, r, q)
@@ -48,7 +47,7 @@ func assertUnsettled(t *testing.T, r Root, q ExecutionRequest) {
 	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
 		t.Fatalf("%s %v", state, err)
 	}
-	for table, want := range map[string]int{"flow_artifacts": 0, "flow_claims": 1, "flow_receipts": 3, "flow_events": 3} {
+	for table, want := range map[string]int{"flow_artifacts": 0, "flow_execution_resources": 1, "flow_receipts": 3, "flow_events": 3} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != want {
 			t.Fatalf("%s %d %v", table, count, err)
@@ -61,7 +60,7 @@ func assertObserved(t *testing.T, r Root, q ExecutionRequest) {
 	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil || state != "observed" {
 		t.Fatalf("%s %v", state, err)
 	}
-	for table, want := range map[string]int{"flow_artifacts": 0, "flow_claims": 0, "flow_receipts": 3, "flow_events": 3, "flow_execution_observations": 1} {
+	for table, want := range map[string]int{"flow_artifacts": 0, "flow_execution_resources": 1, "flow_receipts": 3, "flow_events": 3, "flow_execution_observations": 1} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != want {
 			t.Fatalf("%s %d %v", table, count, err)

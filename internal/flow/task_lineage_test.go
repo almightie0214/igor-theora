@@ -4,7 +4,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestTaskLineageReceiptIncludesCurrentGraphAttempts(t *testing.T) {
@@ -30,7 +29,7 @@ func taskLineageRetryFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest) 
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -184,11 +183,11 @@ func TestTaskLineageReceiptKeepsRecoveredRunIdentity(t *testing.T) {
 	}
 	approveClaimFixture(t, reopened, first.Project)
 	recovered, err := reopened.Claim(ctx, ClaimCommand{Project: first.Project, Goal: first.Goal, CommandID: "recovered"})
-	if err != nil || recovered.Request == nil || !recovered.Request.ResumeExisting || recovered.Request.RunID != first.RunID {
+	if err != nil || recovered.Request == nil || recovered.Request.RunID == first.RunID {
 		t.Fatal(recovered, err)
 	}
 	after, err := reopened.QueryTaskLineage(ctx, first.Project, first.Goal, first.Task)
-	if err != nil || after.WorkflowRun != before.WorkflowRun || after.Revision != before.Revision || !slices.Equal(taskLineageRunIDs(after), []string{first.RunID}) || after.HighWater <= before.HighWater {
+	if err != nil || after.WorkflowRun != before.WorkflowRun || after.Revision == before.Revision || !slices.Equal(taskLineageRunIDs(after), []string{first.RunID,recovered.Request.RunID}) || after.HighWater <= before.HighWater {
 		t.Fatal(before, after, err)
 	}
 }

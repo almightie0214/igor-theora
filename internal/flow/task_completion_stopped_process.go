@@ -34,7 +34,7 @@ func (r Root) GuardTaskCompletionRecovery(ctx context.Context, c TaskCompletionR
 	defer r.store.admission.Unlock()
 	validate := func() error {
 		return r.store.write(ctx, func(tx *sql.Tx) error {
-			if r.store.runtime.epoch == 0 {
+			if !r.store.runtime.initialized {
 				return ErrRuntimeUnavailable
 			}
 			q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkUnit: c.SourceWork, RunID: c.SourceRun}
@@ -115,11 +115,10 @@ func stoppedTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompleti
 		return out, false, err
 	}
 	var raw []byte
-	var state, claim string
-	var epoch int64
+	var state string
 	// Authenticate release against the proved original writer, not the current
-	// occupancy fields projected into flow_execution_records after takeover.
-	err := tx.QueryRowContext(ctx, `SELECT r.state,r.result,json_extract(o.claim,'$.Epoch'),json_extract(o.claim,'$.ClaimToken') FROM flow_execution_records r JOIN flow_execution_operations o ON o.project=r.project AND o.run_id=r.id WHERE r.project=? AND r.id=? AND o.operation_id=?`, c.Project, c.SourceRun, proof.Operations[0].OperationID).Scan(&state, &raw, &epoch, &claim)
+	// authority of any newer execution.
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.result FROM flow_execution_records r JOIN flow_execution_operations o ON o.project=r.project AND o.run_id=r.id WHERE r.project=? AND r.id=? AND o.operation_id=?`, c.Project, c.SourceRun, proof.Operations[0].OperationID).Scan(&state, &raw)
 	if err != nil {
 		return out, false, err
 	}
@@ -136,18 +135,18 @@ func stoppedTaskCompletionResume(ctx context.Context, tx *sql.Tx, c TaskCompleti
 		return out, false, err
 	}
 	// Exact ended writers no longer occupy the Work slot. Their unknown operations
-	// remain immutable and still protect subsequent same-key process/Gate calls.
-	err = releaseStoppedProcessOccupancy(ctx, tx, c, epoch, claim)
+	// remain immutable without holding later same-key process/Gate calls.
+	err = releaseStoppedProcessOccupancy(ctx, tx, c)
 	return out, false, err
 }
 
-func releaseStoppedProcessOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, epoch int64, claim string) error {
+func releaseStoppedProcessOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) error {
 	var retained int
-	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&retained)
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.SourceRun).Scan(&retained)
 	if err != nil || retained == 0 {
 		return err
 	}
-	return releaseTaskCompletionOccupancy(ctx, tx, c, epoch, claim)
+	return releaseTaskCompletionOccupancy(ctx, tx, c)
 }
 
 func loadStoppedProcessContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest, run string, result SettleCommand) (bool, error) {

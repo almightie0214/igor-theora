@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -104,7 +105,7 @@ func TestWorkRecoveryEarlierAdmissionSurvivesMissingLatestManifest(t *testing.T)
 }
 
 func TestWorkRecoveryRejectsUnsafeAccountingAndForgedLineage(t *testing.T) {
-	for _, damage := range []string{"cross-task", "omitted-run", "live", "unknown-effect", "unknown-meter", "native-effect", "pending-dispatch", "orphan-account", "missing-account"} {
+	for _, damage := range []string{"cross-task", "omitted-run", "unknown-effect", "unknown-meter", "pending-dispatch", "orphan-account", "missing-account"} {
 		t.Run(damage, func(t *testing.T) {
 			s, fix, old, terminal := fixFixture(t, "original_implementer_resume")
 			c := recoveryCommand(t, old, fix.Crew)
@@ -113,6 +114,34 @@ func TestWorkRecoveryRejectsUnsafeAccountingAndForgedLineage(t *testing.T) {
 			}
 			if _, err := s.AdmitFreshWork(t.Context(), c); !errors.Is(err, ErrConflict) {
 				t.Fatal("unsafe source accepted", err)
+			}
+		})
+	}
+}
+
+func TestWorkRecoveryRetainedNativeHistoryDoesNotHoldAccount(t *testing.T) {
+	for _, history := range []string{"unfinished", "native-effect"} {
+		t.Run(history, func(t *testing.T) {
+			s, fix, old, terminal := fixFixture(t, "original_implementer_resume")
+			c := recoveryCommand(t, old, fix.Crew)
+			if err := damageRecoverySource(s, c, old, terminal, history); err != nil {
+				t.Fatal(err)
+			}
+			var before, after []byte
+			query := `SELECT result FROM studio_loops WHERE run_id=?`
+			if history == "native-effect" {
+				query = `SELECT receipt FROM studio_process_calls WHERE run_id=?`
+			}
+			if err := s.db.QueryRow(query, old.ID).Scan(&before); err != nil {
+				t.Fatal(err)
+			}
+			// Current Flow/native authority separately proves physical retirement.
+			// An unfinished historical result or receipt is not that authority.
+			if _, err := s.AdmitFreshWork(t.Context(), c); err != nil {
+				t.Fatal("retained history blocked fresh account admission", err)
+			}
+			if err := s.db.QueryRow(query, old.ID).Scan(&after); err != nil || !bytes.Equal(before, after) {
+				t.Fatal("fresh admission changed original history", err)
 			}
 		})
 	}
@@ -127,7 +156,7 @@ func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, termina
 		b := c.Origin.WorkExecution.FreshRecovery
 		b.SourceRun, b.Sources[0].Runs = "missing", []string{"missing"}
 		return nil
-	case "live":
+	case "unfinished":
 		_, err := s.db.Exec(`UPDATE studio_loops SET result=NULL WHERE run_id=?`, old.ID)
 		return err
 	case "unknown-effect":
@@ -141,7 +170,7 @@ func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, termina
 		return err
 	case "pending-dispatch":
 		raw, _ := json.Marshal(DispatchEvidence{Operation: CallOperation{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.WorkExecution.RunID, AgentRun: string(old.ID)}}})
-		_, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),'pending',?)`, old.ID, raw)
+		_, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),'pending',?)`, old.ID, raw)
 		return err
 	case "orphan-account":
 		_, err := s.db.Exec(`UPDATE studio_budget_accounts SET head='missing'`)

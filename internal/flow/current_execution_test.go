@@ -64,10 +64,10 @@ func seedLargeCurrentExecutionHistory(t *testing.T, r Root, q ExecutionRequest) 
 	}
 	for i := range 40 {
 		id := fmt.Sprintf("history-%d", i)
-		_, err := r.store.db.Exec(`INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin)
- SELECT project,?,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,?,fixed_inputs,fixed_policy,replay_class,origin FROM flow_executions WHERE project=? AND id=?`, id, fmt.Sprintf("history-token-%d", i), q.Project, q.RunID)
+		_, err := r.store.db.Exec(`INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,origin)
+ SELECT project,?,workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,origin FROM flow_executions WHERE project=? AND id=?`, id, q.Project, q.RunID)
 		if err == nil {
-			_, err = r.store.db.Exec(`INSERT INTO flow_execution_observations(project,run_id,result_id,epoch,claim_token,result_digest,result,receipt) SELECT project,id,?,epoch,claim_token,?,?,'{}' FROM flow_executions WHERE project=? AND id=?`, id+"-result", sha256Digest(large), large, q.Project, id)
+			_, err = r.store.db.Exec(`INSERT INTO flow_execution_observations(project,run_id,result_id,result_digest,result,receipt) SELECT project,id,?,?,?,'{}' FROM flow_executions WHERE project=? AND id=?`, id+"-result", sha256Digest(large), large, q.Project, id)
 		}
 		if err == nil {
 			_, err = r.store.db.Exec(`INSERT INTO flow_work_results VALUES(?,?,?,'retry_wait',?)`, q.Project, id, sha256Digest(large), id+"-fixture-acceptance")

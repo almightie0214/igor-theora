@@ -55,7 +55,7 @@ func checkLoopFence(ctx context.Context, tx *sql.Tx, run AgentRunID, owner *Call
 }
 
 // Cursor records references to owner originals, not another transcript or meter.
-// The state CAS excludes duplicate entries even under the same Flow token.
+// Only the original executor's internal capacity wait may continue this loop.
 func (s *Store) acquireLoop(ctx context.Context, c LoopCommand) (found bool, err error) {
 	var acquired int64
 	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
@@ -82,10 +82,10 @@ func (s *Store) acquireLoop(ctx context.Context, c LoopCommand) (found bool, err
 		if json.Unmarshal(request, &old) != nil || json.Unmarshal(owner, &claim) != nil {
 			return ErrConflict
 		}
-		if !validLoopTakeover(c, old, claim, state) {
+		if c.Claim == nil || state != "waiting" || !sameWaitingCommand(c, old) || claim != *c.Claim {
 			return ErrConflict
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE studio_loops SET state='executing',owner=?,cursor=cursor+1 WHERE run_id=? AND cursor=? AND owner=? AND result IS NULL`, canonicalLoopOwner(c.Claim), c.Run, cursor, owner)
+		res, err := tx.ExecContext(ctx, `UPDATE studio_loops SET state='executing',cursor=cursor+1 WHERE run_id=? AND state='waiting' AND cursor=? AND owner=? AND result IS NULL`, c.Run, cursor, owner)
 		if err != nil {
 			return err
 		}
@@ -328,14 +328,4 @@ func validateLoopCheckpoint(ctx context.Context, tx *sql.Tx, run AgentRunID, ref
 		return ErrConflict
 	}
 	return nil
-}
-
-func validLoopTakeover(c, old LoopCommand, claim CallExecutionClaim, state string) bool {
-	if c.Claim == nil || !sameWaitingCommand(c, old) {
-		return false
-	}
-	if claim.Project != c.Claim.Project || claim.RunID != c.Claim.RunID || c.Claim.Epoch < claim.Epoch {
-		return false
-	}
-	return state != "executing" || claim != *c.Claim
 }

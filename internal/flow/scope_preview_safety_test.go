@@ -45,7 +45,7 @@ func TestScopePreviewSharedCapacityAndResources(t *testing.T) {
 	}
 }
 
-func TestScopePreviewOutsideUnknownEffectAndNoReservation(t *testing.T) {
+func TestScopePreviewOutsideUnjoinedUnknownEffectAndNoReservation(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
 	other := otherScopeGoal().Bundle
@@ -53,19 +53,23 @@ func TestScopePreviewOutsideUnknownEffectAndNoReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: other.ID, CommandID: "outside", Resources: map[WorkID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: other.ID, CommandID: "outside", Resources: map[WorkID]ExecutionResources{currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: other.ID, Task: other.Tasks[0].ID}, "other-node"): {EffectKeys: []string{"shared"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	// Model the persisted quarantine evidence without changing current membership.
-	if _, err = r.store.db.Exec("UPDATE flow_claims SET state='quarantined' WHERE run_id=?", claim.Request.RunID); err != nil {
+	// An observation does not mean the executor has physically joined.
+	result := SettleCommand{Project: claim.Request.Project, RunID: claim.Request.RunID, CommandID: "outside-unknown", ResultID: "outside-unknown", Class: "effect_unknown", EffectState: "unknown"}
+	if _, err = r.ObserveExecution(ctx, result); err != nil {
 		t.Fatal(err)
 	}
-	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d"), Resources: map[GoalID]map[WorkID]ExecutionResources{b.ID: {"a": {EffectKeys: []string{"shared"}}}}}
+	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d"), Resources: map[GoalID]map[WorkID]ExecutionResources{b.ID: {currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: "a"}, "a"): {EffectKeys: []string{"shared"}}}}}
 	before := queryCounts(t, r)
 	p, err := r.PreviewExecutionScope(ctx, request)
-	if err != nil || len(p.ExistingRuns) != 1 || p.ExistingRuns[0].Included || p.ExistingRuns[0].SlotState != "quarantined" || len(p.ClaimCandidates) != 0 {
+	if err != nil || len(p.ClaimCandidates) != 0 {
 		t.Fatal(p, err)
+	}
+	if !runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: claim.Request.Project, RunID: claim.Request.RunID}) {
+		t.Fatal("observed executor lost live occupancy")
 	}
 	if !hasReason(p.Units[0].Reasons, "resource_wait") {
 		t.Fatal(p.Units)

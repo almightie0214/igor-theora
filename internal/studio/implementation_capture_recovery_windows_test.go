@@ -150,7 +150,7 @@ func TestCaptureManagedLockRejectsUnprovenOrChangedCases(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			case "claim_changed":
-				c.Worktree.Origin.ClaimToken = "different-current-claim"
+				c.Worktree.Origin.RunID = "different-execution"
 			}
 			before := readCaptureLockFixture(t, lock)
 			if _, err := CaptureImplementation(ctx, c, lease); err == nil {

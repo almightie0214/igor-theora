@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"testing"
-	"time"
 )
 
 func TestSettlementBranchCompletesTaskAndGoal(t *testing.T) {
@@ -36,7 +35,7 @@ func settleSelectedRequiredBranch(t *testing.T, outcome string) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -50,9 +49,10 @@ func settleSelectedRequiredBranch(t *testing.T, outcome string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if claim.Request == nil || claim.Request.WorkUnit != id {
+		if claim.Request == nil {
 			t.Fatalf("expected %s: %+v", id, claim)
 		}
+		assertFixtureAuthoredWork(t, r, *claim.Request, id)
 		c := successResult(*claim.Request)
 		c.CommandID = "settle-" + command
 		c.ResultID = "result-" + command
@@ -71,7 +71,7 @@ func settleSelectedRequiredBranch(t *testing.T, outcome string) {
 func assertSelectedBranchCompletion(t *testing.T, r Root, excluded WorkID) {
 	t.Helper()
 	for _, check := range []struct{ query, want string }{
-		{"SELECT state FROM flow_work_progress WHERE id='" + string(excluded) + "'", "skipped"},
+		{"SELECT p.state FROM flow_work_progress p JOIN flow_current_workflows current ON current.project=p.project AND current.workflow_id=p.workflow_id JOIN flow_work_units u ON u.project=p.project AND u.workflow_id=p.workflow_id AND u.id=p.id WHERE json_extract(u.definition,'$.AuthoredWork')='" + string(excluded) + "'", "skipped"},
 		{"SELECT state FROM flow_tasks WHERE id='task-id'", "succeeded"},
 		{"SELECT state FROM flow_tasks WHERE id='task-b'", "succeeded"},
 		{"SELECT state FROM flow_goals", "succeeded"},

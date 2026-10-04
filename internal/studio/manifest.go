@@ -117,12 +117,12 @@ func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
 		return a, errors.New("unsupported execution origin")
 	}
 	r := a.Origin.WorkExecution
-	for _, key := range []string{string(r.Project), string(r.Goal), string(r.Task), r.RunID, r.ClaimToken, r.ExecutorKey, c.ContextView, c.Execution.Workspace, c.Budget.Source} {
+	for _, key := range []string{string(r.Project), string(r.Goal), string(r.Task), r.RunID, r.ExecutorKey, c.ContextView, c.Execution.Workspace, c.Budget.Source} {
 		if !validKey(key) {
 			return a, errors.New("invalid admission identity")
 		}
 	}
-	if r.Epoch <= 0 || string(r.Project) != c.Lane.Room.Project || c.Crew.project != r.Project {
+	if string(r.Project) != c.Lane.Room.Project || c.Crew.project != r.Project {
 		return a, errors.New("invalid admission scope")
 	}
 	if a.CrewDigest == ([32]byte{}) || c.Crew.agent != c.Lane.Agent || fmt.Sprintf("%x", c.Crew.contractDigest) != c.Lane.RoleRevision {
@@ -161,6 +161,9 @@ func validateBudget(b BudgetSnapshot) error {
 // Claim takeover preserves admission and resolves its unique WorkExecution identity.
 // No Flow store is read or written.
 func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest, err error) {
+	if c.Origin.WorkExecution != nil && c.Origin.WorkExecution.recordedAuthority {
+		return out, ErrConflict
+	}
 	if err := requireRecoveryAdmission(c); err != nil {
 		return out, err
 	}
@@ -254,11 +257,7 @@ func persistAdmission(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, out 
 	if len(data) > MaxManifestBytes {
 		return errors.New("manifest exceeds storage bound")
 	}
-	id, e := newID("run-")
-	if e != nil {
-		return e
-	}
-	out.ID = AgentRunID(id)
+	out.ID = AgentRunID(a.Origin.WorkExecution.RunID)
 	_, e = tx.ExecContext(ctx, `INSERT INTO studio_runs(run_id,project,work_execution,lane,admission) VALUES(?,?,?,?,?)`, out.ID, a.Lane.Room.Project, a.Origin.WorkExecution.RunID, a.Lane.ID, data)
 	if e != nil {
 		return e

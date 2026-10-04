@@ -10,7 +10,7 @@ func TestSubmissionNoStartScopedStartRegistersFreshWork(t *testing.T) {
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
-	stop := SettleCommand{Project: q.Project, CommandID: "submission-not-started", ResultID: "submission-not-started", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "parked", EffectState: "settled", ReplayClass: ReplaySideEffectFree, Checkpoint: []byte(`{}`), Reason: "submission_not_started", RemainingWork: "correct submission scope before Git effects"}
+	stop := SettleCommand{Project: q.Project, CommandID: "submission-not-started", ResultID: "submission-not-started", RunID: q.RunID, Class: "parked", EffectState: "settled", ReplayClass: ReplaySideEffectFree, Checkpoint: []byte(`{}`), Reason: "submission_not_started", RemainingWork: "correct submission scope before Git effects"}
 	if _, err := r.Settle(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}

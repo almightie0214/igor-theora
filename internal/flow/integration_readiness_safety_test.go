@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"testing"
-	"time"
 )
 
 func TestIntegrationReadinessReceiptFailureRollsBackReview(t *testing.T) {
@@ -134,7 +133,7 @@ func TestIntegrationReadinessReprepareRoundRequiresFreshEvidence(t *testing.T) {
 		t.Fatal(receipt, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, c.Project)

@@ -13,8 +13,6 @@ import (
 // It proves the target effect, not workspace cleanup or provider termination.
 type IntegrationConfirmationEvidence struct {
 	Intent, Reservation, RunID                                  string
-	Epoch                                                       int64
-	ClaimToken                                                  string
 	Binding                                                     ReviewBinding
 	IntegrationGitTargetKey, IntegrationBranchRef, ObservedHead string
 }
@@ -63,6 +61,18 @@ func (r Root) ConfirmIntegration(ctx context.Context, c ConfirmIntegrationComman
 		}
 		if !found {
 			q, err := confirmationProjection(ctx, tx, i)
+			if errors.Is(err, ErrStaleRun) {
+				out = IntegrationConfirmationReceipt{Evidence: c.Evidence, Task: i.Request.Task}
+				if c.PublishJoined {
+					if err := settleJoinedPublication(ctx, tx, i); err != nil {
+						return err
+					}
+				}
+				if _, err := tx.ExecContext(ctx, "INSERT INTO flow_integration_settlements(intent,outcome,evidence) VALUES(?,'ref_confirmed',?)", i.Identity, canonicalJSON(out)); err != nil {
+					return err
+				}
+				return persistCommand(ctx, tx, c.Project, c.CommandID, i.Identity, i.Request.RunID, digest, out)
+			}
 			if err != nil {
 				return err
 			}
@@ -71,7 +81,7 @@ func (r Root) ConfirmIntegration(ctx context.Context, c ConfirmIntegrationComman
 					return err
 				}
 			}
-			out, err = persistIntegrationConfirmation(ctx, tx, i, q, c.Evidence)
+			out, err = persistIntegrationConfirmation(ctx, tx, &r.store.runtime, i, q, c.Evidence)
 			if err != nil {
 				return err
 			}
@@ -105,7 +115,7 @@ func integrationObservationIntent(ctx context.Context, tx *sql.Tx, c ConfirmInte
 		return i, err
 	}
 	e, q := c.Evidence, i.Request
-	if e.RunID != q.RunID || e.Epoch != q.Epoch || e.ClaimToken != q.ClaimToken {
+	if e.RunID != q.RunID {
 		return i, ErrStaleRun
 	}
 	if e.Reservation != i.Reservation || e.Binding != i.Candidate.Binding || e.IntegrationGitTargetKey != i.Candidate.IntegrationGitTargetKey || e.IntegrationBranchRef != i.Candidate.IntegrationBranchRef {

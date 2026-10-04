@@ -29,7 +29,7 @@ func (r Root) PreviewExecutionScope(ctx context.Context, request ScopePreviewReq
 	defer s.admission.Unlock()
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	if s.closed || s.runtime.epoch == 0 {
+	if s.closed || !s.runtime.initialized {
 		return out, ErrRuntimeUnavailable
 	}
 	conn, err := s.connection(ctx)
@@ -79,7 +79,7 @@ func normalizePreviewResources(in map[GoalID]map[WorkID]ExecutionResources) (map
 }
 
 func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKey, selection ExecutionScopeSelection, rt *runtimeState) (scopePreviewSnapshot, error) {
-	s := scopePreviewSnapshot{}
+	s := scopePreviewSnapshot{runtime: rt}
 	active, err := loadExecutionScope(ctx, tx, project)
 	if err != nil {
 		return s, err
@@ -189,10 +189,9 @@ func scopeSelectionForMembers(members []ScopeTaskRef) ExecutionScopeSelection {
 func loadScopeExistingRuns(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]ScopeExistingRun, error) {
 	// Historical graph joins preserve excluded/old-revision Runs and unknown
 	// effects even when they no longer appear in a current WorkUnit projection.
-	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.workflow_id,r.work_unit,r.id,r.state,COALESCE(s.state,'')
+	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.workflow_id,r.work_unit,r.id,r.state,CASE WHEN r.state='running' THEN 'active' ELSE '' END
  FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
- LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
- WHERE r.project=? AND (r.state='running' OR s.state IN ('active','quarantined'))
+ WHERE r.project=? AND r.state='running'
  ORDER BY g.goal_id,g.task_id,r.work_unit,r.id`, project)
 	if err != nil {
 		return nil, err

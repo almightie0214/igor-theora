@@ -1,5 +1,7 @@
 # M3 — B2 Flow Graph kernel
 
+> 이 문서의 epoch/token·same-ID takeover·unknown durable hold 설명은 당시 설계 기록이다. 현재 실행권·물리 점유·보존 전환은 [단일 실행·복구 계약](../execution-recovery-contract.md)을 따른다. 당시 receipt와 검증 기록은 현재 candidate의 통과 근거가 아니다.
+
 > 상태: implementation-ready (`M3`, Roadmap `B2`)
 >
 > 선행 milestone: [M2 / B1 process skeleton](M2-B1-MAESTRO-BRIDGE-PROCESS-SKELETON.md)

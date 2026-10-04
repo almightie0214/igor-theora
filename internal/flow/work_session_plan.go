@@ -20,7 +20,7 @@ func (r Root) PlanWorkSession(ctx context.Context, project ProjectKey, goal Goal
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal})

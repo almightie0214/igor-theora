@@ -135,3 +135,32 @@ func assertFailedContainment(t *testing.T, r processReceipt, canary string, hand
 		}
 	}
 }
+
+// Child creation must itself establish containment, before any callback or resume.
+func TestProcessChildBornInJob(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := t.TempDir()
+	canary := filepath.Join(workspace, "must-not-execute")
+	receipt := processReceipt{Workspace: workspace, Status: ToolEffectUnknown}
+	inJob, called := int32(0), false
+	executeProcessWithAssignment(t.Context(), processRequest{Executable: exe, Args: []string{"-test.run=^TestProcessContainmentCanary$", "--", "containment-canary", canary}}, &receipt, func(job windows.Handle, pi windows.ProcessInformation, _ *processPipes) error {
+		called = true
+		result, _, queryErr := windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob").Call(uintptr(pi.Process), uintptr(job), uintptr(unsafe.Pointer(&inJob)))
+		if result == 0 {
+			return queryErr
+		}
+		return errors.New("fixture interruption before resume")
+	})
+	if !called || inJob == 0 {
+		t.Error("child exists outside its kill-on-close Job after CreateProcess")
+	}
+	if receipt.Activated || !receipt.Exited {
+		t.Fatalf("interrupted child cleanup: %+v", receipt)
+	}
+	if _, err := os.Stat(canary); !os.IsNotExist(err) {
+		t.Fatalf("child executed before containment boundary: %v", err)
+	}
+}

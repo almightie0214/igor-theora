@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestRunDetailIdentityAndReadOnly(t *testing.T) {
@@ -16,7 +15,7 @@ func TestRunDetailIdentityAndReadOnly(t *testing.T) {
 	if err != nil || detail.Run.Run != q.RunID || detail.Run.Run == "" {
 		t.Fatal(detail, err)
 	}
-	assertRunDetailSafe(t, detail, q.ClaimToken, secretResource)
+	assertRunDetailSafe(t, detail, "ClaimToken", secretResource)
 	if _, err = r.QueryRunDetail(ctx, b.Project, "foreign", q.RunID); err == nil {
 		t.Fatal("foreign Goal accepted")
 	}
@@ -44,7 +43,7 @@ func runDetailFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest, string)
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)

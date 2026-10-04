@@ -119,6 +119,9 @@ func readAccountingSource(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot) 
 		return source, "", ErrConflict
 	}
 	previous := source.ID
+	if sameStartReplacement(*a.Origin.WorkExecution, p) {
+		return source, previous, validateRetiredAccountingEffects(ctx, tx, source.ID)
+	}
 	var loops int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_loops WHERE run_id=?`, source.ID).Scan(&loops); err != nil {
 		return source, "", err

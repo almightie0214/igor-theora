@@ -38,7 +38,7 @@ func (r Root) QueryExecutionScopeProgress(ctx context.Context, project ProjectKe
 	defer s.admission.Unlock()
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	if s.closed || s.runtime.epoch == 0 {
+	if s.closed || !s.runtime.initialized {
 		return out, ErrRuntimeUnavailable
 	}
 	conn, err := s.connection(ctx)

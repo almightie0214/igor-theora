@@ -75,6 +75,7 @@ func integrationReviewBundleFixture(t *testing.T, r Root, b GoalBundle, binding 
 			c.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
 		}
 		c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
+		joinExecutionFixture(t, r, c.Project, c.RunID)
 		if stage == DevelopmentReview {
 			c.ReviewIntegration = &IntegrationCandidateEvidence{Binding: binding, IntegrationGitTargetKey: b.Tasks[0].Workflow.Development.IntegrationGitTargetKey, IntegrationBranchRef: "refs/heads/main", ImplementationCommit: strings.Repeat("d", 40), PrepareRun: prepareRun}
 			return r, c

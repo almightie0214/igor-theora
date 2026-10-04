@@ -21,8 +21,8 @@ func TestContinuationLookupUsesCurrentExecutionKey(t *testing.T) {
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO flow_work_units VALUES('p','eg','history','','unrelated history','implementation','{"ID":"history"}',x'01');
 WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n<500)
-INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin)
-SELECT 'p','historical-'||n,'eg','history','tg',1,1,'historical-token-'||n,x'01',x'02','side_effect_free',x'01' FROM history`)
+INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,origin)
+SELECT 'p','historical-'||n,'eg','history','tg',1,x'01',x'02','side_effect_free',x'01' FROM history`)
 		return err
 	}); err != nil {
 		t.Fatal(err)

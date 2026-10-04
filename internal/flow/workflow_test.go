@@ -57,7 +57,7 @@ func assertWorkflowRegisteredClaim(t *testing.T, r Root, q ExecutionRequest) {
 
 func TestWorkflowRejectsUndeclaredAndForeignSubunit(t *testing.T) {
 	r, q := settlementFixture(t)
-	c := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-missing", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, WorkUnit: "missing", Outcome: "done", CompletionEvidence: CompletionEvidence{Evidence: []string{"test"}}}
+	c := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-missing", RunID: q.RunID, WorkUnit: "missing", Outcome: "done", CompletionEvidence: CompletionEvidence{Evidence: []string{"test"}}}
 	if _, err := r.CompleteWorkUnit(t.Context(), c); !errors.Is(err, ErrWorkUnit) {
 		t.Fatal("completion registered retrospectively", err)
 	}
@@ -65,7 +65,7 @@ func TestWorkflowRejectsUndeclaredAndForeignSubunit(t *testing.T) {
 	if _, err := r.CompleteWorkUnit(t.Context(), c); !errors.Is(err, ErrWorkUnit) {
 		t.Fatal("subunit API accepted node", err)
 	}
-	register := RegisterWorkUnitCommand{Project: q.Project, CommandID: "bad-parent", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Unit: WorkUnit{ID: "U1", Parent: "missing", WorkflowRun: q.WorkflowRun, Meaning: "subunit"}}
+	register := RegisterWorkUnitCommand{Project: q.Project, CommandID: "bad-parent", RunID: q.RunID, Unit: WorkUnit{ID: "U1", Parent: "missing", WorkflowRun: q.WorkflowRun, Meaning: "subunit"}}
 	if _, err := r.RegisterWorkUnit(t.Context(), register); !errors.Is(err, ErrWorkUnit) {
 		t.Fatal("missing parent accepted", err)
 	}
@@ -155,13 +155,13 @@ func completeWorkflowUnitFixture(t *testing.T, r Root, q ExecutionRequest, i int
 	t.Helper()
 	binding := reviewFixtureBinding()
 	id := fmt.Sprintf("implementation/U%d", i)
-	command := RegisterWorkUnitCommand{Project: q.Project, CommandID: "register-" + id, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken,
+	command := RegisterWorkUnitCommand{Project: q.Project, CommandID: "register-" + id, RunID: q.RunID,
 		Unit: WorkUnit{ID: WorkID(id), WorkflowRun: q.WorkflowRun, Parent: q.WorkUnit, Meaning: id + " completed"}}
 	unit, err := r.RegisterWorkUnit(t.Context(), command)
 	if err != nil || unit.Parent != q.WorkUnit {
 		t.Fatal(unit, err)
 	}
-	complete := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-" + id, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken,
+	complete := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-" + id, RunID: q.RunID,
 		WorkUnit: WorkID(id), Outcome: "completed", CompletionEvidence: CompletionEvidence{Session: "implementation-session", LedgerRevision: int64(i), Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{"evidence:" + id}}}
 	checkpoint, err := r.CompleteWorkUnit(t.Context(), complete)
 	if err != nil || checkpoint.PreviousCheckpoint != previous || checkpoint.WorkflowRun != q.WorkflowRun {
@@ -183,7 +183,7 @@ func completeWorkflowUnitFixture(t *testing.T, r Root, q ExecutionRequest, i int
 func TestCompleteWorkUnitAcceptsExactDispatchedResult(t *testing.T) {
 	r, q := settlementFixture(t)
 	result := successResult(q)
-	command := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-dispatched", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, WorkUnit: q.WorkUnit, Outcome: result.Outcome, Result: &result, CompletionEvidence: CompletionEvidence{Evidence: []string{"typed work completed"}}}
+	command := CompleteWorkUnitCommand{Project: q.Project, CommandID: "complete-dispatched", RunID: q.RunID, WorkUnit: q.WorkUnit, Outcome: result.Outcome, Result: &result, CompletionEvidence: CompletionEvidence{Evidence: []string{"typed work completed"}}}
 	assertDispatchedCompletionRejectsForeignWork(t, r, command)
 	checkpoint, err := r.CompleteWorkUnit(t.Context(), command)
 	if err != nil || checkpoint.WorkUnit != q.WorkUnit || checkpoint.SourceExecution != q.RunID || checkpoint.WorkflowRun != q.WorkflowRun || checkpoint.Outcome != result.Outcome {

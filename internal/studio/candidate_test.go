@@ -32,7 +32,7 @@ func candidateFixture(t *testing.T, kind string) (CandidateCommand, WorktreeLeas
 		t.Fatal(err)
 	}
 	origin := r.Origin
-	origin.WorkUnit, origin.RunID, origin.ClaimToken = "prepare", "prepare-run", "prepare-token"
+	origin.WorkUnit, origin.RunID = "prepare", "prepare-run"
 	c := CandidateCommand{Workspace: WorktreeCommand{Origin: origin, GitRepository: r.GitRepository, Root: candidateTempDir(t), BaseCommit: strings.TrimSpace(worktreeGit(t, r.GitRepository, "rev-parse", "HEAD"))}, IntegrationBranchRef: strings.TrimSpace(worktreeGit(t, r.GitRepository, "symbolic-ref", "HEAD")), Implementation: ref, Strategy: CandidateStrategy}
 	c.IntegrationGitTarget = candidateTargetFixture(t, r.GitRepository, c.IntegrationBranchRef)
 	return c, port, implementation
@@ -71,7 +71,7 @@ func candidateImplementationFixture(t *testing.T) (ImplementationCommand, Worktr
 	worktreeGit(t, repo, "init", "-q")
 	candidateWrite(t, repo, "source.txt", "base")
 	candidateCommit(t, repo)
-	c := WorktreeCommand{GitRepository: repo, Root: candidateTempDir(t), BaseCommit: strings.TrimSpace(worktreeGit(t, repo, "rev-parse", "HEAD")), Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", WorkUnit: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
+	c := WorktreeCommand{GitRepository: repo, Root: candidateTempDir(t), BaseCommit: strings.TrimSpace(worktreeGit(t, repo, "rev-parse", "HEAD")), Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", WorkUnit: "implement", RunID: "run-a"}}
 	port := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
 	r, err := AllocateWorktree(context.Background(), c, port)
 	if err != nil {
@@ -79,7 +79,7 @@ func candidateImplementationFixture(t *testing.T) (ImplementationCommand, Worktr
 	}
 	candidateWrite(t, r.Path, "source.txt", "implementation")
 	candidateCommit(t, r.Path)
-	return ImplementationCommand{Worktree: r, Commit: strings.TrimSpace(worktreeGit(t, r.Path, "rev-parse", "HEAD")), SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}}, port
+	return ImplementationCommand{Worktree: r, Commit: strings.TrimSpace(worktreeGit(t, r.Path, "rev-parse", "HEAD")), SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run"}}, port
 }
 
 func candidateWrite(t *testing.T, repo, name, content string) {

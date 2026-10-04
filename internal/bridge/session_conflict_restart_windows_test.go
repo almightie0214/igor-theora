@@ -141,7 +141,7 @@ func loadConflictAgentEvidence(t *testing.T, f *sessionFixture, e *conflictTakeo
 	if err := f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, e.AgentRun).Scan(&e.Budget); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, e.AgentRun).Scan(&e.ModelIntents); err != nil || e.ModelIntents == 0 {
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, e.AgentRun).Scan(&e.ModelIntents); err != nil || e.ModelIntents == 0 {
 		t.Fatal("conflict Fix model receipt missing", e.ModelIntents, err)
 	}
 	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, e.AgentRun).Scan(&e.ToolRows); err != nil || e.ToolRows == 0 {

@@ -60,9 +60,7 @@ preparation receipt·target head·candidate commit/tree·gate/review 근거를 �
 
 ## 원 execution과 현재 claim
 
-`flow_executions`는 WorkflowRun·WorkUnit과 원 claim·고정 입력·권한·자원·Session·source 근거를
-불변으로 보존한다. `flow_claims`는 현재 epoch/token/lease를 소유한다. Takeover는 원 origin을
-고치지 않고 owner command receipt로 현재 실행권만 교체한다. 실행 기록에 별도 업무 단계 상태 기계를 두지 않는다.
+`flow_executions`는 전역 유일한 신규 ExecutionID와 WorkflowRun·WorkUnit·고정 입력·권한·자원·Session·source 근거를 불변 보존한다. Flow의 현재 Start·Workflow·업무 진행이 실행권을 결정한다. 같은 ID의 lease/token 교체나 takeover는 없으며 종료 뒤 시도는 새 ID를 사용한다. 자원 FK는 불변 실행의 정확한 Project/ID를 참조한다. Studio admission은 신규 ID를 공유하며 없거나 하나다. 과거 별도 Studio ID와 Project별 Flow ID 연결은 불변 이력으로 보존한다. 상세 전환은 [공통 계약](execution-recovery-contract.md#실행-identity와-데이터-보존형-구조-전환)을 따른다.
 
 `ObserveExecution`은 원 종료·usage/effect 결과를 `flow_execution_observations`에 한 번 보존한다.
 `AcceptExecution`은 현재 업무 조건을 검증하고 그 관측 digest·receipt를 accepted 결과에 연결한다.
@@ -291,19 +289,17 @@ Flow는 deterministic order와 exact resource lease를 기준으로 현재 가�
 
 B5부터 실제 독립 Task의 Implement/Fix execution을 동시에 실행한다. Flow는 execution claim에서 dependency, 중복 Run과 실제 write/effect scope를 검증하고 Studio에 여러 실행 요청을 전달한다. Studio는 각 호출 직전에 실제 provider/account 상태·권한·budget을 검사한다. execution claim만으로 임의 계정 호출권을 얻지 않는다. Studio나 Agent가 별도의 Task scheduler를 만들지 않는다.
 
-Task별 worktree는 서로 다른 물리 write scope다. 같은 repository 파일을 변경할 예정이라는 사실만으로 병렬 실행을 금지하지 않으며 source overlap은 통합 conflict의 검토 입력으로 남긴다. 공유 workspace나 외부 effect 대상은 같은 resource lease로 충돌을 막는다. Dependency가 있는 Task를 병렬화하거나 한 worktree를 여러 Implementer가 공동 수정하지 않는다.
+Task별 worktree는 서로 다른 물리 write scope다. 같은 repository 파일을 변경할 예정이라는 사실만으로 병렬 실행을 금지하지 않으며 source overlap은 통합 conflict의 검토 입력으로 남긴다. 공유 workspace나 외부 effect 대상은 같은 live resource key로 충돌을 막는다. Dependency가 있는 Task를 병렬화하거나 한 worktree를 여러 Implementer가 공동 수정하지 않는다.
 
 현재 Flow admission 경계는 `ClaimCommand.Resources`의 WorkUnit별 `ExecutionResources`다. 신뢰된 composition이 `WritePaths`에 절대 물리 경로를, `EffectKeys`에 alias·Project와 무관한 공유 DB/ref/effect identity를 지정한다. 경로는 기존 ancestor의 symlink와 Windows 대소문자를 정규화하며 directory와 descendant를 함께 배타적으로 예약한다. `..` component가 있는 입력 경로는 claim·사용 권한 검증 모두에서 정규화 전에 거부한다. Symlink 이후의 parent traversal을 lexical clean하면 실제 쓰기 대상과 다른 resource가 되므로, 미존재 descendant를 포함해 이를 추측하지 않는다. Windows에서는 생성 시 다른 경로와 alias가 되는 끝의 `.`·공백 component도 claim·사용 권한 검증에서 거부한다. 미존재 경로는 `EvalSymlinks`만으로 이 alias를 해소할 수 없다. Source overlap 목록은 이 scope가 아니다. 명시된 resource map은 모든 ready 업무를 포함해야 한다. Resource-free 결정적 업무에도 nil 자료가 write 권한을 만들지는 않는다.
 
-`Claim`은 동일 transaction에서 비충돌 ready 업무·claim lease·resource·receipt를 저장한다. 충돌 시 `resource_wait` receipt를 반환하고 업무 dependency를 추가하지 않는다. 대기 receipt 재전송은 대기를 그대로 반환하므로 새 admission에는 새 command identity를 쓴다. WritePaths와 EffectKeys는 exact resource와 미정산 효과의 정산·quarantine 수명을 따른다. 이전 epoch의 stale ownership은 현재 실행 수를 제한하지 않지만 원 자원과 충돌하는 새 효과는 막는다. takeover는 같은 Run의 현재 전제를 재검증한 뒤 token을 교체한다. Adapter는 사용 직전 `Root.ValidateExecutionResources(ctx, request, wanted)`로 exact claim·epoch/token·lease와 실제 scope를 검사하고 사용 중 lease를 유지한다. Private operator-owned root의 안정성과 실제 DB/ref alias를 동일 key로 매핑하는 책임은 composition에 있다. 이는 임의 filesystem 변경을 차단하는 sandbox가 아니다. Studio worktree 할당은 trusted composition 경계이며 resource API만으로 자동 할당하지 않는다.
+`Claim`은 비충돌 ready 업무·새 ExecutionID·자원 선언·receipt를 원자적으로 저장한다. 실제 live writer와 operation은 현재 runtime의 exact key로 경합한다. 충돌은 resource_wait이며 업무 dependency를 추가하지 않는다. `Root.ValidateExecutionResources`는 사용 직전 현재 Start·Workflow·ExecutionID와 실제 scope를 검사한다. Private root의 안정성과 DB/ref alias의 동일 key 매핑은 trusted composition 책임이다. 자원 선언은 filesystem sandbox나 worktree 자동 할당이 아니다.
 
-`OperationKeys`는 claim에 고정한 공유 효과 예약의 허용 범위다. 모델 실행 동안 점유하지 않으며 `ReserveExecutionOperation`으로 실제 effect 직전에 예약해야 한다. 다른 Run의 장기 EffectKeys 및 미정산 operation과 같은 key의 write-capable claim은 충돌하며, 획득된 같은 operation identity는 다시 dispatch할 수 없다. File write/patch와 process는 operation reservation 안에서 실제 effect와 Studio receipt 저장을 끝낸다. 실행 완료 근거를 받은 `SettleExecutionOperation`만 정상 해제한다. 미정산 operation이 있으면 slot 삭제도 거부한다. 기존 DB에도 owner가 독립 table/index/trigger를 멱등 생성하며 기존 row를 변환하거나 정산하지 않는다. Tool 완료 receipt와 Flow 정산 사이 중단은 claim 전에 원 operation과 Studio receipt digest를 settlement-only command로 확인한다. 이전 epoch의 operation에 exact Studio intent가 없으면 effect 전 crash로 확인하고, 현재 epoch의 intent 부재는 진행 중일 수 있으므로 해제하지 않는다. 이 확인은 current claim을 발급하거나 stale 실행권을 복원하지 않는다. Gate cleanup은 기존 exact Gate 확인 transaction 안에서 정산한다. 다른 Git 효과의 불완전 실행은 receipt 없이 재실행하거나 성공으로 추측하지 않는다.
+`OperationKeys`는 허용된 효과 범위이며 실제 효과 직전 `ReserveExecutionOperation`으로 live 점유를 얻는다. 같은 operation identity는 다시 dispatch하지 않는다. 종료·child join·drain 전에는 실제 writer의 점유를 유지한다. 원 unknown operation과 intent bytes는 이력으로 남기며 영구 resource hold가 아니다. 늦은 receipt는 원 operation에만 정산한다. Native 종료 보장과 local publication CAS의 경계는 [실행 복구 계약](execution-recovery-contract.md#물리-점유와-미확정-이력)을 따른다. 현재 schema 전환은 원 ID·bytes·digest·FK를 보존하며 unknown을 성공이나 미실행으로 바꾸지 않는다.
 
-Flow runner는 ready 순서의 후보를 계속 조회해 현재 비충돌 작업을 claim하고 transaction 밖에서 실행한다. 조회 page와 전달 buffer는 메모리 경계일 뿐 작업 수 quota가 아니며, 막힌 첫 후보 뒤의 독립 작업도 검사한다. 각 fresh claim의 lease를 실행 직전 재검증하고 executor가 유지한다. 갱신 실패는 취소된 exact Run에 전달하며 sibling을 취소하거나 만료된 권한을 되살리지 않는다. 반환된 실행은 모두 종료 관측까지 drain하고, executor 반환 자체로 외부 effect 종료를 추정하지 않는다.
+Flow runner는 ready 순서의 후보를 계속 조회해 현재 비충돌 작업을 claim하고 transaction 밖에서 실행한다. 조회 page와 전달 buffer는 메모리 경계일 뿐 작업 수 quota가 아니며, 막힌 첫 후보 뒤의 독립 작업도 검사한다. 각 실행의 authority를 실행 직전과 capacity 대기 뒤 Stop과 직렬화하여 검사한다. 종료된 ID를 되살리거나 무관한 sibling을 취소하지 않는다. 반환된 실행은 모두 종료 관측까지 drain하고, executor 반환 자체로 외부 effect 종료를 추정하지 않는다.
 
-동일 Start command 재전송은 원 receipt를 반환한다. 현재 epoch의 같은 활성 scope에서만
-아직 exact path의 recovery receipt가 없는 의무를 이어가고 runner를 깨운다. 이미 완료한 recovery는
-현재 Run으로 다시 계획하지 않으며, Stop·scope 교체·종료 뒤 replay는 실행권을 복원하지 않는다.
+동일 Start command 재전송은 원 receipt만 반환한다. Dispatch나 recovery를 다시 시작하지 않는다. Stop되지 않은 Start의 자동 복구는 별도 정상 owner 경로에서 새 ID로 승인한다.
 
 Bridge는 Start intent와 owner port를 조립하고 Flow runner를 깨운다. Flow가 Crew 명부에서 Agent를 선택해 claim과 함께 기록하고 Studio에 exact 배정을 전달한다. Run별 Lane·context·workspace·result는 분리하며 Start HTTP 종료로 실행을 취소하지 않는다. `Stop`은 durable hold와 exact dispatch 취소를 연결하고 Flow가 종료 관측과 남은 effect/result 정산을 drain한다.
 
@@ -328,7 +324,7 @@ Studio의 operation identity는 Project/WorkflowRun/WorkUnit/execution/AgentRun/
 결합한다. 동일 operation의 replay는 저장된 evidence를 반환하며 새 HTTP 요청을 보내지 않는다.
 HTTP intent와 response 사이의 중단은 증거가 부족하면 `effect_unknown`으로 남기고, 늦은 응답과 usage는
 원 operation에만 반영한다. 완료/거절/취소의 trusted evidence나 허용된 model-only 소비 포기 없이
-timeout, lease 만료, local 반환만으로 원격 종료를 추정하지 않는다.
+timeout, 실행권 종료, local 반환만으로 원격 종료를 추정하지 않는다.
 
 실제 provider quota·rate limit·인증·catalog 실패는 해당 호출의 좁은 blocker다. 다른 허용 계정이 있으면
 Studio가 현재 후보 안에서 선택할 수 있지만, 후보 수나 로컬 설정값을 전체 작업 수 제한으로 바꾸지 않는다.

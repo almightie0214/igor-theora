@@ -65,6 +65,7 @@ type ExecutionScopePreview struct {
 // scopePreviewSnapshot is loaded under one owner transaction. Active scope
 // revision/membership come from durable approval, never from a caller.
 type scopePreviewSnapshot struct {
+	runtime     *runtimeState
 	Goals       []RuntimeQuery
 	Graphs      []ScopeGraphRevision
 	Observation DecisionObservation

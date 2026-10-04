@@ -57,17 +57,15 @@ func readGateRecoverySource(ctx context.Context, tx *sql.Tx, project ProjectKey,
 	return out, err
 }
 
-// Recover the original durable claim; this is evidence, not a new claim token.
+// Read the original durable identity as evidence without renewing authority.
 func readStoppedGateClaim(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (out GateRecoverySource, err error) {
 	var digest []byte
-	var epoch int64
-	var token string
-	err = tx.QueryRowContext(ctx, "SELECT result_digest,epoch,claim_token FROM flow_execution_records WHERE project=? AND id=? AND state='suspended'", project, run).Scan(&digest, &epoch, &token)
+	err = tx.QueryRowContext(ctx, "SELECT result_digest FROM flow_execution_records WHERE project=? AND id=? AND state='suspended'", project, run).Scan(&digest)
 	if err != nil {
 		return out, err
 	}
 	copy(out.ResultDigest[:], digest)
-	out.Request, err = readRecordedExecutionClaim(ctx, tx, project, run, epoch, token)
+	out.Request, err = readRecordedExecutionClaim(ctx, tx, project, run)
 	if err != nil {
 		return out, err
 	}

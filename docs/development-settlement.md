@@ -18,7 +18,7 @@ Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설
 
 `settle_transaction.go`의 `settleFreshResult`는 하나의 `sql.Tx`에서 다음을 처리한다.
 
-1. Run epoch/token/current revision, call settlement와 result 계약 검증.
+1. ExecutionID/current execution/current revision, call settlement와 result 계약 검증.
 2. 현재 snapshot으로 plan 재계산, expected revision/snapshot digest 및 전체 plan 일치 검증.
 3. 기존 Artifact 검증·저장, source Run/result/checkpoint와 slot 정산.
 4. 새 execution 및 task Graph revision 게시. source 정산 이후 projection을 새 revision으로 복사하고 새 Node, `skipped(template_replaced)`, 새 completion을 설치.
@@ -27,7 +27,7 @@ Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설
 
 오류는 모든 쓰기를 rollback한다. 외부 effect callback은 없다. Reader와 Claim은 commit 전 또는 이후 snapshot만 읽는다. 과거 Graph·Run revision/fixed input/policy/result를 수정하지 않으며 retired Node 정의도 삭제하지 않는다. 순수 planner가 보지 않는 `Consumes`와 일반 Node를 경유하는 control Edge도 실제 Graph에서 검사한다. Replacement 밖으로 나가는 모든 dependency와 source 외부에서 들어오는 control dependency를 거부하여 다른 branch를 generic skip propagation으로 제거하지 않는다. 외부 Artifact context producer의 기존 binding 계약은 유지한다.
 
-같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사와 workflow 계획보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 같은 revision에서 effect/state 관측만 달라진 low-level test plan은 `ErrRevisionConflict`로 거부한다. fresh 결과의 sibling revision 변경은 아래 lineage 검증을 거쳐 transaction 안에서 재계획하며 Agent/Tool을 재실행하지 않는다.
+같은 command와 같은 result의 다른 command 재전송은 현재 실행권 또는 최신 revision 검사와 workflow 계획보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 같은 revision에서 effect/state 관측만 달라진 low-level test plan은 `ErrRevisionConflict`로 거부한다. fresh 결과의 sibling revision 변경은 아래 lineage 검증을 거쳐 transaction 안에서 재계획하며 Agent/Tool을 재실행하지 않는다.
 
 Review pass, conflict, round exhaustion과 Publish acknowledgement는 성공 completion이 아니다. Publish는 readiness 검증 전까지 parked이며 Review 정산 transaction 안에서만 준비 대기를 해제한다. Generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
 

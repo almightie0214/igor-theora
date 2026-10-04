@@ -2,8 +2,7 @@
 
 Bridge maps Flow's direct WorkflowRun/WorkUnit execution into Studio's
 `WorkExecutionRequest`. Studio records `OriginWorkExecution` and the exact native
-manifest, Crew bytes, Lane and input provenance before model effects. Current
-claim epoch/token/lease remain separate from the immutable original admission.
+manifest, Crew bytes, Lane and input provenance before model effects. New executions share Flow ExecutionID; current Start/Workflow authority remains separate from immutable admission history.
 A reviewer provider projection excludes private implementation context without
 rewriting that original evidence.
 
@@ -138,17 +137,21 @@ current candidate. Product-path validation uses the ordinary Bridge/Flow/Crew/St
 pipeline and production adapter wire fixture. The fixture seam does not establish
 live model judgment or provider confirmation.
 
-## Current claim transfer and original settlement
+## Execution identity and original settlement
 
-Each executor carries its own Flow claim through every new selection. A current
-owner lookup validates that executor's claim and never silently replaces it.
-Takeover updates Flow's current claim through an authenticated owner command;
-it does not overwrite the original native admission. Wait acquisition
-records the owner with the snapshot; an executing snapshot may be recovered after
-an authenticated new runtime epoch under the host's exclusive data-directory
-lease. Committed responses are read without HTTP retransmission, existing Tool
-receipts are consumed idempotently, and pending effects block further sends.
-A terminal loop is only replayed as its original immutable result.
+A new Flow execution and its optional Studio admission share one globally unique
+ExecutionID. One executor owns that ID; restart never transfers it to another
+executor. Historical Project/Flow IDs and separate Studio IDs remain exact immutable
+history. Flow admits a new attempt under the active Start, retry policy and cumulative
+budget. Native work may have no Studio admission.
+
+Capacity waiting belongs to the original live executor. Admission after waiting is
+serialized with Stop before a new dispatch. The loop cursor orders records; it is
+not a takeover token. Original responses and usage settle only their original
+reservation and shared cumulative account, never the successor's reservation or
+current WorkUnit acceptance. Committed responses and Tool receipts are consumed
+without resending their effects. Unknown history is not a durable resource lock;
+actual live writers retain physical ownership until child join and drain complete.
 
 Verified provider facts append to `studio_http_responses` with a stable record identity,
 sequence, kind and digest. The original response remains immutable. Usage dimensions

@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"testing"
-	"time"
 )
 
 func TestQueryRuntimeProjectIsolationAndCompletion(t *testing.T) {
@@ -22,7 +21,7 @@ func TestQueryRuntimeProjectIsolationAndCompletion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	policy := RuntimePolicy{LeaseDuration: time.Minute}
+	policy := RuntimePolicy{}
 	if err = r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}

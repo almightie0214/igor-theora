@@ -57,29 +57,29 @@ Git ref lock을 준수하는 외부 writer를 대상으로 한다. 임의의 raw
 - Ref transaction dispatch 후 오류: `unknown / unknown`. 자동 재시도하지 않는다.
 - Commit 응답 수신: `update_acknowledged / unknown`, `RefConfirmed=false`.
 
-성공 응답도 exact target ref 확인의 대체가 아니다. 아래 reconciliation으로 원래 intent와 실제 ref를 대조하며, Flow settlement 전에는 Task 완료·dependent admission·reservation release를 하지 않는다.
+성공 응답도 exact target ref 확인의 대체가 아니다. 아래 reconciliation으로 원래 intent와 실제 ref를 대조하며, Flow의 exact 확인 수락 전에는 Task 완료·dependent admission을 허용하지 않는다. Retired round의 scheduling reservation은 실제 writer 종료 뒤 별도 owner release 경로로 해제할 수 있으며 게시 성공을 뜻하지 않는다.
 
 ## 응답 유실과 read-only reconciliation
 
 `Root.QueryIntegrationIntent` 또는 admission replay에서 얻은 durable intent를 `bridge.ReconcileIntegrationIntent(ctx, intent, pinnedTarget)`에 전달한다. Bridge는 원래 reservation/target/ref를 대조하고 `studio.ReconcileIntegrationCommand`의 `IntegrationRefIntent`로 정규화한다. 이 command에는 mutation flag가 없으며 새 Run identity로 대체하지 않는다. 기존 Publish 응답이나 source workspace가 없어도 복구할 수 있다.
 
 - `studio.ReconcileIntegration`은 local physical bare target에서 한 번의 ref enumeration으로 exact ref name/OID/direct-ref 상태를 관측한다. Exact M commit과 intent의 tree가 일치할 때만 `ref_confirmed / confirmed`, `RefConfirmed=true`, `ObservedHead=M`을 반환한다. No-op도 같은 검증을 거친다.
-- Exact H는 `expected_head / unknown`, H/M과 다른 commit은 같은 tree여도 `ref_conflict / unknown`이다. 이 관측은 최초 dispatch의 `not_started` 증거가 아니다. Ref 유실, symbolic ref, 잘못된 binding, 취소, Git 오류는 `parked / unknown`과 diagnostic을 반환한다. Caller는 evidence와 error를 함께 보존하고 해당 resource를 quarantine하며 blind replay하지 않는다.
+- Exact H는 `expected_head / unknown`, H/M과 다른 commit은 같은 tree여도 `ref_conflict / unknown`이다. 이 관측은 최초 dispatch의 `not_started` 증거가 아니다. Ref 유실, symbolic ref, 잘못된 binding, 취소, Git 오류는 `parked / unknown`과 diagnostic을 반환한다. Caller는 evidence와 error를 함께 보존하며 blind replay하지 않는다. 원 unknown 자체는 durable target lock이 아니며 실제 live writer와 현재 round의 queue 조정은 유지한다.
 - `Kind="remote"`는 local ref로 대신 확인하지 않는다. 현재 trusted remote observation transport가 없으므로 명시적으로 `parked / unknown`을 반환한다. Remote push/read/credential 경로는 여전히 비활성이다.
 - Ref update 응답 또는 Flow result commit 전 crash에서 intent만으로 반복 관측할 수 있다. 남은 `worktrees` crash fence를 획득하거나 제거하지 않는다. 확인 evidence가 있어도 fence 정산은 별도이며 게시 안전 검증을 우회하지 않는다.
 - Evidence는 원래 intent/reservation/Publish Run/target/H/M/tree를 보존한다. 이는 관측 시점의 ref 상태이지 외부 writer를 영구 차단하는 보장이 아니다. 후속 Flow settlement가 같은 intent에 한 번만 수락하고 Task completion/next admission을 결정한다.
 
 현재 Start 안에서 `PrepareIntegrationRetry`는 원 intent·예약·Publish operation과 현재 scope/hold/retained resources를 대조한다. Intent 직후 operation 저장 전 중단도 원 claim과 자원을 확인해 같은 operation으로 복구한다. `RetryIntegration`은 H를 다시 관측하고 `ValidateIntegrationRetry`를 통과한 뒤 같은 H→M CAS만 실행한다. 검증과 commit 사이 ref 변화는 Git expected-old 검사가 막는다. 성공 응답 후에도 exact M/tree를 재확인하며, joined retry의 publish operation만 정산하고 다른 호출·효과·사용량은 보존한다.
 
-미정산 publication intent가 있으면 일반 Task fresh fallback은 원 Publish leaf와 자원을 교체하지 않는다. 결정적 Publish에 Studio Session이나 operation 기록이 없다는 사실만으로 복원 불가를 판정하지 않는다. Start는 이 source를 effect owner에게 맡기며, 현재 실행 권한을 가진 runner가 먼저 원 intent를 재관측·정산한다.
+현재 round의 publication 복구는 원 Publish intent를 보존한다. Retired round의 unknown만으로 새 Start의 작업을 막거나 target을 영구 예약하지 않는다. 결정적 Publish에 Studio Session이나 operation 기록이 없다는 사실만으로 복원 불가를 판정하지 않는다. Start는 이 source를 effect owner에게 맡기며, 현재 실행 권한을 가진 runner가 먼저 원 intent를 재관측·정산한다.
 
-Foreign ref는 Studio의 exclusive publication fence 아래 재관측해 `ReconcileIntegrationConflict`로 전달한다. Flow는 원 terminal result를 덮어쓰지 않고 conflict evidence, 새 Prepare→Gate→Review→Publish chain과 queue transfer를 한 transaction에 기록한다. 원 reviewed tree/pass는 새 candidate의 승인으로 재사용하지 않는다. 기존 crash fence는 자동 회수하지 않으며 관측 실패는 다른 Task의 독립 실행을 막는 전역 오류로 바꾸지 않는다.
+Foreign ref는 Studio의 exclusive publication fence 아래 재관측해 `ReconcileIntegrationConflict`로 전달한다. Flow는 원 terminal result를 덮어쓰지 않고 conflict evidence, 새 Prepare→Gate→Review→Publish chain과 queue transfer를 한 transaction에 기록한다. 원 reviewed tree/pass는 새 candidate의 승인으로 재사용하지 않는다. Retired round는 실제 writer join 뒤 기존 scheduling release 경로를 사용한다. M 게시 응답을 잃은 뒤 ref가 N으로 전진해도 원 unknown을 성공으로 고치거나 N을 되돌리지 않는다. 관측 실패를 다른 Task의 독립 실행을 막는 전역 오류로 바꾸지 않는다.
 
 ## Flow의 확인 정산과 next admission
 
 Trusted composition은 `bridge.IntegrationConfirmationCommand(commandID, intent, evidence)`로 Studio의 `ref_confirmed / confirmed`만 정규화한 뒤 `flow.Root.ConfirmIntegration`에 전달한다. `update_acknowledged`, unknown, 다른 origin/target/H/M/tree 또는 exact M이 아닌 observation은 거부한다. 이 경계는 model Tool이나 외부 API가 아니다.
 
-- Flow는 durable intent의 원래 Run/epoch/token, reservation, reviewed candidate binding을 대조한다. Admission 당시 Prepare/Gate/Review 검증을 거친 intent가 필수이며 H=M인 no-op도 예외가 없다. Generic `Settle`/`SettleDevelopment`의 `ref_confirmed` 주장은 확인 정산을 대신하지 않는다.
+- Flow는 durable intent의 원래 Project/ExecutionID, reservation, reviewed candidate binding을 대조한다. Admission 당시 Prepare/Gate/Review 검증을 거친 intent가 필수이며 H=M인 no-op도 예외가 없다. Generic `Settle`/`SettleDevelopment`의 `ref_confirmed` 주장은 확인 정산을 대신하지 않는다.
 - `flow_integration_settlements`의 intent별 단일 `ref_confirmed` receipt, publication Artifact, 현재 completion leaf, dependent ready projection/event와 target 예약 해제를 한 transaction에 반영한다. 실제 후속 실행은 기존 `Claim`의 dependency/resource/command receipt 경계를 통과한다.
 - 같은 command 또는 다른 command ID의 동일 confirmation은 원래 receipt를 반환한다. Commit 응답 유실 뒤 재전송해도 publication Artifact·completion·next Run을 복제하지 않는다. 기존 `head_changed` 정산은 confirmation으로 교체하지 않는다. 신규 초기화는 현재 `internal/flow/integration_schema.sql`만 사용하며 구형 schema 자동 변환은 제공하지 않는다. 기존 자료나 미정산 effect를 삭제·초기화하지 않는다.
 - Restart 뒤 원래 Run이 `interrupted`/parked여도 terminal result를 고치지 않고 별도 effect acceptance로 현재 leaf를 정산한다. 살아 있는 원래 Run은 `interrupted`로 revoke한다. 새 Run이 생겼거나 lineage/완료 leaf/예약이 바뀌었다면 이전 confirmation을 붙이지 않고 실패 폐쇄한다. 이미 `failed`/`skipped`인 leaf도 거부하여 전파된 dependent skip을 부분 성공으로 덮어쓰지 않는다. Query의 intent state는 `ref_confirmed`가 된다.

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 func selectResourceReady(ready []WorkDecision, scopes map[WorkID]ExecutionResources, held []ExecutionResources) (WorkDecision, bool, error) {
@@ -58,16 +57,16 @@ func resourceRuntime(t *testing.T) (Root, GoalBundle) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
 	return r, b
 }
 
-func sharedResourceCommand(b GoalBundle, id string) ClaimCommand {
+func sharedResourceCommand(t *testing.T, r Root, b GoalBundle, id string) ClaimCommand {
 	scope := ExecutionResources{EffectKeys: []string{"database:shared", "ref:repository:refs/heads/main"}}
-	return ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: id, Resources: map[WorkID]ExecutionResources{"n-a": scope, "n-b": scope}}
+	return ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: id, Resources: map[WorkID]ExecutionResources{currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a"): scope, currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b"): scope}}
 }
 
 func TestResourceSettlementAndReopen(t *testing.T) {
@@ -75,7 +74,7 @@ func TestResourceSettlementAndReopen(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			r, b := resourceRuntime(t)
-			c := sharedResourceCommand(b, "claim")
+			c := sharedResourceCommand(t, r, b, "claim")
 			first, err := r.Claim(ctx, c)
 			if err != nil || first.Request == nil {
 				t.Fatalf("claim %+v %v", first, err)
@@ -95,7 +94,7 @@ func TestResourceSettlementAndReopen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+			if err = reopened.Initialize(ctx, RuntimePolicy{}); err != nil {
 				t.Fatal(err)
 			}
 			approveClaimFixture(t, reopened, b.Project)
@@ -108,7 +107,7 @@ func TestResourceSettlementAndReopen(t *testing.T) {
 			}
 			assertResourceAdmissionAfterReopen(t, mode, q, next)
 			if err = reopened.ValidateExecutionResources(ctx, q, q.Resources); !errors.Is(err, ErrStaleRun) {
-				t.Fatalf("stale lease %v", err)
+				t.Fatalf("ended execution authority %v", err)
 			}
 
 		})
@@ -154,7 +153,7 @@ func TestResourceClaimsAtomicAndGlobal(t *testing.T) {
 		wg.Add(1)
 		go func(i int, bundle GoalBundle) {
 			defer wg.Done()
-			receipt, err := r.Claim(ctx, sharedResourceCommand(bundle, fmt.Sprint("race-", i)))
+			receipt, err := r.Claim(ctx, sharedResourceCommand(t, r, bundle, fmt.Sprint("race-", i)))
 			receipts <- receipt
 			errs <- err
 		}(i, bundle)
@@ -180,7 +179,7 @@ func TestResourceClaimsAtomicAndGlobal(t *testing.T) {
 	}
 }
 
-func TestQuarantinedResourcesDoNotConsumeExecutionCapacity(t *testing.T) {
+func TestUnjoinedUnknownResourcesKeepPhysicalExclusion(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		secondPath func(string, string) string
@@ -194,8 +193,8 @@ func TestQuarantinedResourcesDoNotConsumeExecutionCapacity(t *testing.T) {
 			r, b := resourceRuntime(t)
 			a, other := t.TempDir(), t.TempDir()
 			c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[WorkID]ExecutionResources{
-				"n-a": {WritePaths: []string{a}},
-				"n-b": {WritePaths: []string{tc.secondPath(a, other)}},
+				currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a"): {WritePaths: []string{a}},
+				currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b"): {WritePaths: []string{tc.secondPath(a, other)}},
 			}}
 			first, err := r.Claim(ctx, c)
 			if err != nil || first.Request == nil {
@@ -215,19 +214,27 @@ func TestQuarantinedResourcesDoNotConsumeExecutionCapacity(t *testing.T) {
 				t.Fatalf("independent work did not reuse capacity: %+v", second)
 			}
 			if tc.wantReason != "" && (second.Request != nil || second.Reason != tc.wantReason) {
-				t.Fatalf("quarantined resource protection lost: %+v", second)
+				t.Fatalf("live writer exclusion lost: %+v", second)
+			}
+			if tc.wantReason != "" {
+				joinExecutionFixture(t, r, first.Request.Project, first.Request.RunID)
+				c.CommandID = "after-join"
+				next, err := r.Claim(ctx, c)
+				if err != nil || next.Request == nil || next.Request.RunID == first.Request.RunID {
+					t.Fatal("joined unknown execution retained physical exclusion", next, err)
+				}
 			}
 		})
 	}
 }
 
-func TestStaleEpochOperationKeepsResourcesWithoutCapacity(t *testing.T) {
+func TestEndedOperationRetainsHistoryWithoutOccupancy(t *testing.T) {
 	ctx := context.Background()
-	reopened, c, first := staleEpochOperationFixture(t)
+	reopened, c, first := endedOperationFixture(t)
 	assertRetainedOperationProjection(t, reopened, *first.Request)
 	c.CommandID = "second"
 	second, err := reopened.Claim(ctx, c)
-	if err != nil || second.Request == nil || second.Request.RunID == first.Request.RunID || second.Request.WorkUnit != "n-b" {
+	if err != nil || second.Request == nil || second.Request.RunID == first.Request.RunID {
 		t.Fatal("stale executor consumed capacity or operation lost scope", second, err)
 	}
 	var state string
@@ -236,13 +243,13 @@ func TestStaleEpochOperationKeepsResourcesWithoutCapacity(t *testing.T) {
 	}
 }
 
-func staleEpochOperationFixture(t *testing.T) (Root, ClaimCommand, ClaimReceipt) {
+func endedOperationFixture(t *testing.T) (Root, ClaimCommand, ClaimReceipt) {
 	t.Helper()
 	ctx := context.Background()
 	r, b := resourceRuntime(t)
 	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[WorkID]ExecutionResources{
-		"n-a": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-a"}},
-		"n-b": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-b"}},
+		currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a"): {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-a"}},
+		currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b"): {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-b"}},
 	}}
 	first, err := r.Claim(ctx, c)
 	if err != nil || first.Request == nil {
@@ -255,7 +262,7 @@ func staleEpochOperationFixture(t *testing.T) (Root, ClaimCommand, ClaimReceipt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	return reopened, c, first
@@ -280,11 +287,11 @@ func TestResourceClaimRollback(t *testing.T) {
 	if _, err := r.store.db.Exec("CREATE TRIGGER reject_resource_claim BEFORE INSERT ON flow_receipts WHEN NEW.command_id='claim' BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
 		t.Fatal(err)
 	}
-	c := sharedResourceCommand(b, "claim")
+	c := sharedResourceCommand(t, r, b, "claim")
 	if _, err := r.Claim(ctx, c); err == nil {
 		t.Fatal("expected rollback")
 	}
-	for _, table := range []string{"flow_executions", "flow_claims", "flow_execution_resources"} {
+	for _, table := range []string{"flow_executions", "flow_execution_resources"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s %d %v", table, count, err)
@@ -297,18 +304,18 @@ func TestResourceClaimRollback(t *testing.T) {
 	if err != nil || first.Request == nil {
 		t.Fatalf("retry %+v %v", first, err)
 	}
-	c.Resources["n-a"] = ExecutionResources{EffectKeys: []string{"different"}}
+	c.Resources[currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a")] = ExecutionResources{EffectKeys: []string{"different"}}
 	if _, err = r.Claim(ctx, c); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("mutated command %v", err)
 	}
 }
 
-func TestResourceAuthorityAndExpiry(t *testing.T) {
+func TestResourceAuthorityEndsAtJoin(t *testing.T) {
 	ctx := context.Background()
 	r, b := resourceRuntime(t)
 	root := t.TempDir()
-	c := sharedResourceCommand(b, "claim")
-	c.Resources["n-a"] = ExecutionResources{WritePaths: []string{root}}
+	c := sharedResourceCommand(t, r, b, "claim")
+	c.Resources[currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a")] = ExecutionResources{WritePaths: []string{root}}
 	receipt, err := r.Claim(ctx, c)
 	if err != nil || receipt.Request == nil {
 		t.Fatalf("claim %+v %v", receipt, err)
@@ -328,9 +335,11 @@ func TestResourceAuthorityAndExpiry(t *testing.T) {
 	if err = r.ValidateExecutionResources(ctx, forged, wanted); !errors.Is(err, ErrStaleRun) {
 		t.Fatalf("forged resources %v", err)
 	}
-	r.store.runtime.deadlines[q.RunID] = time.Now().Add(-time.Second)
+	if err = r.ReleaseExecutionResources(ctx, ExecutionClaim{Project: q.Project, RunID: q.RunID}); err != nil {
+		t.Fatal(err)
+	}
 	if err = r.ValidateExecutionResources(ctx, q, wanted); !errors.Is(err, ErrStaleRun) {
-		t.Fatalf("expired lease %v", err)
+		t.Fatalf("ended executor retained write authority: %v", err)
 	}
 }
 
@@ -354,7 +363,7 @@ func TestExplicitEmptyResourceMapCannotReplayUnscopedClaim(t *testing.T) {
 func TestResourceWaitReceiptAndIndependentCandidate(t *testing.T) {
 	ctx := context.Background()
 	r, b := resourceRuntime(t)
-	c := sharedResourceCommand(b, "first")
+	c := sharedResourceCommand(t, r, b, "first")
 	first, err := r.Claim(ctx, c)
 	if err != nil || first.Request == nil {
 		t.Fatalf("first %+v %v", first, err)
@@ -364,6 +373,7 @@ func TestResourceWaitReceiptAndIndependentCandidate(t *testing.T) {
 	if err != nil || wait.Request != nil || wait.Reason != "resource_wait" {
 		t.Fatalf("wait %+v %v", wait, err)
 	}
+	joinExecutionFixture(t, r, first.Request.Project, first.Request.RunID)
 	if _, err = r.Settle(ctx, successResult(*first.Request)); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +443,7 @@ func TestExecutionResourceClaims(t *testing.T) {
 			if shared {
 				other = filepath.Join(root, "a")
 			}
-			scopes := map[WorkID]ExecutionResources{"n-a": a, "n-b": {WritePaths: []string{other}}}
+			scopes := map[WorkID]ExecutionResources{currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a"): a, currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b"): {WritePaths: []string{other}}}
 			c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "a", Resources: scopes}
 			first, err := r.Claim(context.Background(), c)
 			if err != nil || first.Request == nil {
@@ -463,8 +473,8 @@ func assertResourceAdmissionAfterReopen(t *testing.T, mode string, q ExecutionRe
 			t.Fatal("settled resource not released", next)
 		}
 	case "unknown":
-		if next.Request != nil || next.Reason != "resource_wait" {
-			t.Fatal("unknown effect lost", next)
+		if next.Request == nil || next.Request.RunID == q.RunID {
+			t.Fatal("ended unknown execution blocked new work", next)
 		}
 	default:
 		assertResumedIdentity(t, q, next, nil)

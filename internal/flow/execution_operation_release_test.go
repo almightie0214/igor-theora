@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestExecutionOperationUnknownTakeoverKeepsMutationFence(t *testing.T) {
+func TestExecutionOperationRestartPreservesHistoryWithoutOccupancy(t *testing.T) {
 	for _, state := range []string{"active", "unknown"} {
 		t.Run(state, func(t *testing.T) {
 			r, _, c := operationFixture(t)
@@ -19,31 +19,25 @@ func TestExecutionOperationUnknownTakeoverKeepsMutationFence(t *testing.T) {
 			}
 			r = reopenOperationRuntime(t, r)
 			approveClaimFixture(t, r, q.Project)
-			c.CommandID = "observe-unknown"
-			blocked, err := r.Claim(t.Context(), c)
-			if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
-				t.Fatal("unknown native owner was redispatched", blocked, err)
+			c.CommandID = "after-native-startup-barrier"
+			current := claimOperation(t, r, c)
+			if current.RunID == q.RunID {
+				t.Fatal("old execution identity reused")
 			}
+			reserveOperation(t, r, current, "new-process", "repo")
 			source := readOperationSource(t, r, q, "process-original")
-			if source.Request.RunID != q.RunID || source.Request.ClaimToken != q.ClaimToken || source.Operation.State != state {
-				t.Fatal("original native owner or uncertainty was rewritten", source)
+			if source.Operation.State != state || source.Request.RunID != q.RunID {
+				t.Fatal("old uncertain history changed", source)
 			}
-			if err = r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
-				t.Fatal("original owner reconciliation was blocked", err)
+			if ok, err := r.ReserveExecutionOperation(t.Context(), q, "process-original", "repo"); ok || !errors.Is(err, ErrStaleRun) {
+				t.Fatal("old execution replayed", ok, err)
 			}
-			independent := c
-			independent.CommandID = "independent-native-sibling"
-			resource := independent.Resources["n-b"]
-			resource.OperationKeys = []string{"independent-repository"}
-			independent.Resources["n-b"] = resource
-			other, err := r.Claim(t.Context(), independent)
-			if err != nil || other.Request == nil || other.Request.WorkUnit != "n-b" {
-				t.Fatal("exact native fence blocked independent sibling", other, err)
+			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err == nil {
+				t.Fatal("old effect regained authority after successor")
 			}
 		})
 	}
 }
-
 func reserveOperation(t *testing.T, r Root, q ExecutionRequest, id, key string) {
 	t.Helper()
 	if ok, err := r.ReserveExecutionOperation(t.Context(), q, id, key); !ok || err != nil {
@@ -118,7 +112,7 @@ func assertReleasedOperationHistory(t *testing.T, r Root, q ExecutionRequest, co
 		t.Fatal("historical unknown was hidden", pending, err)
 	}
 	source := readOperationSource(t, r, q, command.OperationID)
-	if source.Operation.State != "unknown" || source.Request.ClaimToken != q.ClaimToken {
+	if source.Operation.State != "unknown" || source.Request.RunID != q.RunID {
 		t.Fatal("original uncertainty replaced", source.Operation)
 	}
 	if err := r.ReleaseExecutionOperationResources(t.Context(), command); err != nil {

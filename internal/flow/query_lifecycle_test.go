@@ -59,7 +59,7 @@ func TestQueryRuntimeRetryReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	policy := RuntimePolicy{LeaseDuration: time.Minute, Now: func() time.Time { return now }}
+	policy := RuntimePolicy{Now: func() time.Time { return now }}
 	if err = r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestQueryRuntimeCurrentRevision(t *testing.T) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "p2", ExpectedCurrentRevision: 1, Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	q, err := r.QueryRuntime(ctx, b.Project, b.ID)
@@ -156,7 +156,7 @@ func assertQueryOwned(t *testing.T, r Root, q RuntimeQuery, request ExecutionReq
 	if class == "parked" && (n.State != WorkParked || q.Units[request.WorkUnit].SlotState != "") {
 		t.Fatal(q)
 	}
-	if class == "effect_unknown" && (n.State != WorkParked || q.Units[request.WorkUnit].SlotState != "quarantined") {
+	if class == "effect_unknown" && (n.State != WorkParked || q.Units[request.WorkUnit].SlotState != "") {
 		t.Fatal(q)
 	}
 	before := queryCounts(t, r)

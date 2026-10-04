@@ -1,5 +1,7 @@
 # 호출 reservation 정산 구현 증거
 
+> 이 문서의 epoch/token·same-ID takeover·unknown durable hold 설명은 당시 설계 기록이다. 현재 실행권·물리 점유·보존 전환은 [단일 실행·복구 계약](../execution-recovery-contract.md)을 따른다. 당시 receipt와 검증 기록은 현재 candidate의 통과 근거가 아니다.
+
 Flow의 호출 정산 public boundary와 검증 기록이다. 동작 정본은 [호출 admission과 정산](../provider-accounts-and-rotation.md#5-호출-admission과-정산)이다. HTTP transport 및 사용자-facing dispatch는 포함하지 않는다.
 
 ## 변경 경계

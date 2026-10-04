@@ -8,10 +8,13 @@ import (
 	"errors"
 )
 
-func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i IntegrationIntent, q ExecutionRequest, e IntegrationConfirmationEvidence) (IntegrationConfirmationReceipt, error) {
+func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, rt *runtimeState, i IntegrationIntent, q ExecutionRequest, e IntegrationConfirmationEvidence) (IntegrationConfirmationReceipt, error) {
 	out := IntegrationConfirmationReceipt{Evidence: e, Task: q.Task}
+	if _, err := integrationReservationEffects(ctx, tx, rt, IntegrationEntry{Identity: i.Reservation, Project: q.Project}, WorkflowSpecification{WorkflowRun: q.WorkflowRun}); err != nil {
+		return out, err
+	}
 	payload := canonicalJSON(e)
-	c := SettleCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: i.Identity, Class: "success", Outcome: string(DevelopmentRefConfirmed), EffectState: "settled", Outputs: []ArtifactOutput{{Port: "publication", Type: "flow.development.publication_result", Payload: payload, Digest: sha256.Sum256(payload)}}}
+	c := SettleCommand{Project: q.Project, RunID: q.RunID, ResultID: i.Identity, Class: "success", Outcome: string(DevelopmentRefConfirmed), EffectState: "settled", Outputs: []ArtifactOutput{{Port: "publication", Type: "flow.development.publication_result", Payload: payload, Digest: sha256.Sum256(payload)}}}
 	c.Completion = &CompletionEvidence{Commit: i.Candidate.Binding.Commit, Tree: i.Candidate.Binding.Tree, Evidence: []string{"integration:" + i.Identity}}
 	if err := persistWorkUnitCompletion(ctx, tx, c, q); err != nil {
 		return out, err
@@ -31,11 +34,8 @@ func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i Integrati
 		return out, err
 	}
 	// Reconciliation is separate from a Run's immutable terminal result. A live
-	// owner is revoked, not granted a synthetic executor success after its lease.
+	// executor result remains immutable; only separately confirmed business evidence advances.
 	if _, err := tx.ExecContext(ctx, "UPDATE flow_work_progress SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND workflow_id=?  AND id=?", q.RunID, canonicalJSON([]DecisionReason{{Code: "ref_confirmed"}}), q.Project, q.WorkflowRun, q.WorkUnit); err != nil {
-		return out, err
-	}
-	if err := settleConfirmationResources(ctx, tx, i); err != nil {
 		return out, err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO flow_integration_releases(reservation,source_run,evidence) VALUES(?,?,?)", i.Reservation, q.RunID, canonicalJSON(IntegrationReservationReceipt{Reservation: i.Reservation, Released: true})); err != nil {
@@ -43,39 +43,6 @@ func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i Integrati
 	}
 	_, err := tx.ExecContext(ctx, "UPDATE flow_integration_queue SET reserved=0 WHERE identity=?", i.Reservation)
 	return out, err
-}
-
-func settleConfirmationResources(ctx context.Context, tx *sql.Tx, i IntegrationIntent) error {
-	q := i.Request
-	unknown, err := unresolvedObservedCalls(ctx, tx, q.Project, q.RunID)
-	if err != nil {
-		return err
-	}
-	var raw []byte
-	err = tx.QueryRowContext(ctx, "SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?", q.Project, q.RunID).Scan(&raw)
-	if err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	var resources ExecutionResources
-	if len(raw) > 0 {
-		if err = json.Unmarshal(raw, &resources); err != nil {
-			return err
-		}
-	}
-	// Ref observation does not prove private workspace/process cleanup. Keep those
-	// exact leases quarantined; only a target-only Git executor slot can be freed.
-	unknown = unknown || len(resources.WritePaths) > 0 || len(resources.EffectKeys) == 0
-	for _, key := range resources.EffectKeys {
-		if key != i.Candidate.IntegrationGitTargetKey {
-			unknown = true
-		}
-	}
-	query := "DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
-	if unknown {
-		query = "UPDATE flow_claims SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
-	}
-	_, err = tx.ExecContext(ctx, query, q.Project, q.RunID, q.Epoch, q.ClaimToken)
-	return err
 }
 
 func unresolvedObservedCalls(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {

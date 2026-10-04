@@ -149,6 +149,10 @@ func settleBriefingStop(t *testing.T, rt *bridgeRuntime, run flow.ExecutionReque
 	if _, err := rt.root.flow.Settle(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}
+	// This fixture never dispatched a provider or native effect.
+	if err := rt.root.flow.ReleaseExecutionResources(t.Context(), flow.ExecutionClaim{Project: run.Project, RunID: run.RunID}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func findRunBriefing(t *testing.T, page ExecutionProjection, task flow.TaskID, run string) ExecutionBriefing {
@@ -187,7 +191,7 @@ func assertBriefingAuthorityAndRedaction(t *testing.T, brief ExecutionBriefing, 
 		t.Fatal("interruption/recovery authority mixed", brief)
 	}
 	raw, _ := json.Marshal(brief)
-	for _, secret := range []string{run.ClaimToken, "private checkpoint", manifest.Admission.Execution.Workspace} {
+	for _, secret := range []string{"ClaimToken", "private checkpoint", manifest.Admission.Execution.Workspace} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatal("briefing leaked owner-private data", secret)
 		}

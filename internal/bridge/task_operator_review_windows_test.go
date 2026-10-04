@@ -219,7 +219,7 @@ func logReviewFixtureFailure(t *testing.T, f *sessionFixture) {
 		return
 	}
 	scope, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
-	t.Logf("failure scope: command=%s revision=%d epoch=%d active=%t end_reason=%s error=%v", scope.CommandID, scope.Revision, scope.Epoch, scope.Active, scope.EndReason, err)
+	t.Logf("failure scope: command=%s revision=%d active=%t end_reason=%s error=%v", scope.CommandID, scope.Revision, scope.Active, scope.EndReason, err)
 	rows, err := f.server.runtime.database.Query(`SELECT entity_id, json_extract(evidence,'$.Failure.ChildCall'), json_extract(evidence,'$.Failure.Owner'), json_extract(evidence,'$.Failure.ErrorKind') FROM flow_events WHERE project='project' AND json_extract(evidence,'$.Kind')='execution_start_aborted'`)
 	if err != nil {
 		t.Logf("failure receipt query: %v", err)

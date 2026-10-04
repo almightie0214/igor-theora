@@ -145,7 +145,7 @@ func (r Root) pendingExecutionAcceptances(ctx context.Context, project ProjectKe
 		return nil, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT o.result,o.receipt FROM flow_execution_observations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id WHERE o.project=? AND r.state='observed' ORDER BY execution_sequence,r.id`, project)
+		rows, err := tx.QueryContext(ctx, `SELECT o.result,o.receipt FROM flow_execution_observations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id JOIN flow_work_progress progress ON progress.project=r.project AND progress.workflow_id=r.workflow_id AND progress.id=r.work_unit AND progress.current_execution=r.id WHERE o.project=? AND r.state='observed' AND progress.state='running' ORDER BY execution_sequence,r.id`, project)
 		if err != nil {
 			return err
 		}
@@ -319,7 +319,7 @@ func (r *ExecutionRunner) observeAndAccept(command SettleCommand) error {
 		return err
 	}
 	var current bool
-	err := r.root.store.db.QueryRowContext(context.WithoutCancel(r.ctx), `SELECT EXISTS(SELECT 1 FROM flow_executions r JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id WHERE r.project=? AND r.id=?)`, command.Project, command.RunID).Scan(&current)
+	err := r.root.store.db.QueryRowContext(context.WithoutCancel(r.ctx), `SELECT EXISTS(SELECT 1 FROM flow_executions r JOIN flow_current_workflows current ON current.project=r.project AND current.workflow_id=r.workflow_id JOIN flow_work_progress progress ON progress.project=r.project AND progress.workflow_id=r.workflow_id AND progress.id=r.work_unit AND progress.current_execution=r.id WHERE r.project=? AND r.id=? AND progress.state='running')`, command.Project, command.RunID).Scan(&current)
 	if err != nil || !current {
 		return err
 	}

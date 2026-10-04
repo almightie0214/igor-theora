@@ -81,7 +81,7 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 	}
 	usageSettled := s.failureUsageSettled(ctx, c)
 	for _, request := range requests {
-		request.Current = CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: current.ClaimToken, Epoch: current.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
+		request.Current = CallBinding{Project: origin.Project, RunID: current.RunID, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
 		request.UsageSettled = usageSettled
 		if request.Disposition.ReconciliationRequired || !request.UsageSettled {
 			return ErrConflict

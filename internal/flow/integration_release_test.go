@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
 
 func conflictReleaseCommand(t *testing.T, r Root) SettleIntegrationReservationCommand {
@@ -24,42 +23,45 @@ func TestIntegrationReleaseUnknownScopeAndRollback(t *testing.T) {
 	for _, scope := range []ExecutionResources{{}, {EffectKeys: []string{"repo:refs/heads/main"}}, {EffectKeys: []string{"private-checkout"}}} {
 		t.Run(fmt.Sprint(scope), func(t *testing.T) {
 			r, c := conflictFixture(t, true)
-			if len(scope.EffectKeys) > 0 {
-				if _, err := r.store.db.Exec("INSERT INTO flow_execution_resources(project,run_id,resources) VALUES(?,?,?) ON CONFLICT(project,run_id) DO UPDATE SET resources=excluded.resources", c.Project, c.RunID, canonicalJSON(scope)); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := r.store.db.Exec("INSERT INTO flow_execution_resources(project,run_id,resources) VALUES(?,?,?) ON CONFLICT(project,run_id) DO UPDATE SET resources=excluded.resources", c.Project, c.RunID, canonicalJSON(scope)); err != nil {
+				t.Fatal(err)
 			}
+			joinExecutionFixture(t, r, c.Project, c.RunID)
+			assertUnknownConflictReleaseRollback(t, r, c)
 			settleConflict(t, r, c)
-			command := conflictReleaseCommand(t, r)
-			want := len(scope.EffectKeys) > 0 && scope.EffectKeys[0] == "private-checkout"
-			var out IntegrationReservationReceipt
-			var err error
-			if want {
-				// A private unknown scope retains its own quarantine while the
-				// common conflict transaction releases the unrelated target.
-				out = automaticConflictRelease(t, r, command)
-			} else {
-				assertIntegrationReleaseRollback(t, r, command)
-				out, err = r.SettleIntegrationReservation(context.Background(), command)
+			out := automaticConflictRelease(t, r, conflictReleaseCommand(t, r))
+			if !out.Released || out.TargetQuarantined || len(out.Quarantined) != 0 {
+				t.Fatal(out)
 			}
-			if err != nil || out.Released != want || len(out.Quarantined) != 1 || out.TargetQuarantined == want {
-				t.Fatal(out, err)
-			}
-			var count int
-			if err := r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'", c.RunID).Scan(&count); err != nil || count != 1 {
-				t.Fatal(count, err)
+			var raw []byte
+			if err := r.store.db.QueryRow("SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?", c.Project, c.RunID).Scan(&raw); err != nil || string(raw) != string(canonicalJSON(scope)) {
+				t.Fatal("history changed", err)
 			}
 			integrationReady(t, r, "sibling", "repo:refs/heads/main", 0)
-			next, err := r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "sibling", Resources: map[WorkID]ExecutionResources{WorkID(DevelopmentPrepare): {EffectKeys: []string{"private-checkout"}}}})
-			if err != nil || next.Request != nil {
-				t.Fatal("unknown resource reused", next, err)
-			}
-			next, err = r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "independent", Resources: map[WorkID]ExecutionResources{WorkID(DevelopmentPrepare): {EffectKeys: []string{"independent"}}}})
-			if err != nil || (next.Request != nil) != want {
-				t.Fatal(next, err)
+			work := currentFixtureWork(t, r, ExecutionRequest{Project: "sibling", Goal: "goal-id", Task: "task-id"}, WorkID(DevelopmentPrepare))
+			next, err := r.Claim(t.Context(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "sibling", Resources: map[WorkID]ExecutionResources{work: {EffectKeys: []string{"private-checkout"}}}})
+			if err != nil || next.Request == nil {
+				t.Fatal("joined unknown history blocked sibling", next, err)
 			}
 		})
 	}
+}
+
+func assertUnknownConflictReleaseRollback(t *testing.T, r Root, c SettleCommand) {
+	t.Helper()
+	findingSQL(t, r, `CREATE TRIGGER fail_release BEFORE INSERT ON flow_integration_releases BEGIN SELECT RAISE(ABORT,'injected'); END`)
+	if _, err := r.Settle(t.Context(), c); err == nil {
+		t.Fatal("release fault ignored")
+	}
+	queue, err := r.QueryIntegrationQueue(t.Context(), "repo:refs/heads/main")
+	if err != nil || !queue[0].Reserved {
+		t.Fatal("partial reservation release", queue, err)
+	}
+	var releases int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_integration_releases").Scan(&releases); err != nil || releases != 0 {
+		t.Fatal(releases, err)
+	}
+	findingSQL(t, r, "DROP TRIGGER fail_release")
 }
 
 func automaticConflictRelease(t *testing.T, r Root, command SettleIntegrationReservationCommand) IntegrationReservationReceipt {
@@ -75,23 +77,6 @@ func automaticConflictRelease(t *testing.T, r Root, command SettleIntegrationRes
 	return receipt
 }
 
-func assertIntegrationReleaseRollback(t *testing.T, r Root, command SettleIntegrationReservationCommand) {
-	t.Helper()
-	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_release BEFORE INSERT ON flow_receipts WHEN NEW.command_id='release' BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.SettleIntegrationReservation(context.Background(), command); err == nil {
-		t.Fatal("missing rollback")
-	}
-	queue, err := r.QueryIntegrationQueue(context.Background(), "repo:refs/heads/main")
-	if err != nil || !queue[0].Reserved {
-		t.Fatal(queue, err)
-	}
-	if _, err := r.store.db.Exec("DROP TRIGGER fail_release"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestIntegrationReleaseConflictAllowsIndependentTask(t *testing.T) {
 	r, c := conflictFixture(t, false)
 	settleConflict(t, r, c)
@@ -104,7 +89,7 @@ func TestIntegrationReleaseConflictAllowsIndependentTask(t *testing.T) {
 	if err != nil || len(queue) != 1 || queue[0].Reserved {
 		t.Fatal("conflict reservation release was not durable across reopen", queue, err)
 	}
-	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	integrationReady(t, r, "sibling", "repo:refs/heads/main", 0)
@@ -137,7 +122,7 @@ func TestConflictWaitAllowsSameTargetSiblingPrepareAndReview(t *testing.T) {
 		t.Fatal("conflicted task was completed by sibling progress", parked, err)
 	}
 	publish, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling-publish"})
-	if err != nil || publish.Request == nil || publish.Request.WorkUnit != WorkID(DevelopmentPublish) || publish.Request.Integration == nil || !publish.Request.Integration.Reserved {
+	if err != nil || publish.Request == nil || publish.Request.Integration == nil || !publish.Request.Integration.Reserved {
 		t.Fatal("sibling publication was not serialized by the target reservation", publish, err)
 	}
 }
@@ -145,12 +130,14 @@ func TestConflictWaitAllowsSameTargetSiblingPrepareAndReview(t *testing.T) {
 func settleConflictWaitSiblingStage(t *testing.T, ctx context.Context, r Root, b GoalBundle, binding ReviewBinding, stage DevelopmentStage, outcome DevelopmentOutcome, prepareRun string) string {
 	t.Helper()
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling-" + string(stage)})
-	if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(stage) {
+	if err != nil || claim.Request == nil {
 		t.Fatalf("sibling %s: %+v %v", stage, claim, err)
 	}
+	assertFixtureAuthoredWork(t, r, *claim.Request, WorkID(stage))
 	result := developmentStageResult(*claim.Request, stage, outcome, "sibling-result-"+string(stage))
 	prepareRun = populateConflictWaitSiblingEvidence(&result, *claim.Request, b, binding, stage, prepareRun)
 	result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	receipt, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result))
 	if err != nil {
 		t.Fatalf("settle sibling %s: %v", stage, err)

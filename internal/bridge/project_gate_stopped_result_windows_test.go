@@ -59,7 +59,7 @@ func assertProductStoppedGateHistory(t *testing.T, f *sessionFixture, old produc
 	t.Helper()
 	q := old.Source.Request
 	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "gate")
-	if err != nil || after.RunState != "suspended" || after.CurrentEpoch != q.Epoch || after.CurrentClaimToken != q.ClaimToken || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) || after.ResultDigest != old.Source.ResultDigest || !bytes.Equal(after.Result, old.Source.Result) {
+	if err != nil || after.RunState != "suspended" || !bytes.Equal(after.OriginClaim, old.Source.OriginClaim) || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) || after.ResultDigest != old.Source.ResultDigest || !bytes.Equal(after.Result, old.Source.Result) {
 		t.Fatal("completed Gate acceptance changed its stopped producer or original result", after, err)
 	}
 	assertProductGateAcceptanceProducer(t, f, q, originalClaim)
@@ -81,9 +81,9 @@ func assertProductGateAcceptanceProducer(t *testing.T, f *sessionFixture, q flow
 (SELECT claim FROM flow_execution_operations WHERE run_id=? AND operation_id='gate'),
 (SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
-(SELECT count(*) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')>?),
-(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.WorkUnit, q.RunID, q.RunID, q.Epoch, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
-	if err != nil || !bytes.Equal(claim, originalClaim) || runs != 1 || artifacts != 1 || newClaims != 0 || acceptances != 1 || productStageRun(t, f, flow.DevelopmentGate) != q.RunID {
+(SELECT count(*) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?),
+(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.WorkUnit, q.RunID, q.RunID, q.RunID, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
+	if err != nil || !bytes.Equal(claim, originalClaim) || runs != 1 || artifacts != 1 || newClaims != 1 || acceptances != 1 || productStageRun(t, f, flow.DevelopmentGate) != q.RunID {
 		t.Fatal("Gate receipt replay replaced its producer or duplicated acceptance", runs, artifacts, newClaims, acceptances, err)
 	}
 }

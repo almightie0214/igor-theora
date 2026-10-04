@@ -12,7 +12,7 @@
   `studio.ReadPreparationFailureReference`는 승인된 repository와 content-addressed reference만으로 읽는다.
 - `bridge.PrepareIntegrationArtifact`는 Flow Run/claim identity와 input Artifact source를 검사한다.
   conflict이면 `DevelopmentConflict`와 `preparation` output을 반환한다. payload에는 conflict reference만 있고
-  candidate·claim token·local workspace receipt가 없다. Operational failure는 output 없이 error로 반환한다.
+  candidate·실행권·local workspace receipt가 없다. Operational failure는 output 없이 error로 반환한다.
 
 Bridge는 result를 settle하거나 Flow table에 쓰지 않는다. `DevelopmentConflict`는 기존 Flow contract의
 `integration_conflict` park를 선택하지만, 호출자가 effect reconciliation을 마치기 전에 `settled`를 만들거나

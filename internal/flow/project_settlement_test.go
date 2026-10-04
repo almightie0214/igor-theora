@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestProjectAdmissionExcludedFailureKeepsGoalNonterminal(t *testing.T) {
@@ -20,7 +19,7 @@ func TestProjectAdmissionExcludedFailureKeepsGoalNonterminal(t *testing.T) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -35,7 +34,7 @@ func TestProjectAdmissionExcludedFailureKeepsGoalNonterminal(t *testing.T) {
 	assertExcludedFailureAggregate(t, r, q)
 	assertExcludedFailureProgress(t, r, q)
 	r = reopenScopeStore(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	assertExcludedFailureProgress(t, r, q)

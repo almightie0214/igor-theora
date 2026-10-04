@@ -116,7 +116,7 @@ func (r Root) QueryTaskCompletionPaths(ctx context.Context, project ProjectKey) 
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		snapshot, index, _, err := executionStartSnapshot(ctx, tx, ExecutionStartPreviewRequest{Target: ExecutionTarget{Kind: TargetProject, Project: project}}, &r.store.runtime)

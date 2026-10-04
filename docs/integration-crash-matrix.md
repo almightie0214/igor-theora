@@ -6,7 +6,7 @@
 [publish](integration-publish.md)다.
 
 DB transaction의 idempotency만으로 외부 Git/model/tool 효과가 exactly-once라고 가정하지 않는다.
-각 owner의 intent/receipt와 현재 claim/epoch, expected-old-head/ref를 함께 사용한다.
+각 owner의 intent/receipt와 현재 ExecutionID authority, expected-old-head/ref를 함께 사용한다.
 
 ## Conflict source와 common Investigation
 
@@ -14,37 +14,24 @@ DB transaction의 idempotency만으로 외부 Git/model/tool 효과가 exactly-o
 | --- | --- | --- | --- |
 | Prepare conflict notification/source commit 전 | 원 Prepare Run/result, target/implementation 입력, effect state | 부분 notification/source/receipt를 남기지 않고 원 settlement를 재조정 | `TestIntegrationConflictRollback` |
 | common source commit 후 응답 유실 | `InvestigationSource.Conflict`, notification, sealed conflict receipt | 동일 result replay는 같은 source/receipt를 반환; 두 번째 consumer를 만들지 않음 | `TestIntegrationConflictCreatesCommonInvestigationAndReleasesSettledReservation` |
-| unknown target effect | 원 operation/resource quarantine | source가 있어도 target reservation을 release하지 않음 | `TestIntegrationConflictUnknownEffectKeepsTargetProtected` |
+| unknown target effect | 원 operation/intent bytes와 실제 live writer | 실제 writer 종료 전 점유 유지, retired 예약은 join 뒤 release; unknown 이력은 보존 | `TestIntegrationConflictUnknownEffectKeepsTargetProtected` |
 | common Investigation apply write 중 crash | accepted proposal/digest와 원 graph revision | decision/Graph/receipt를 한 transaction으로 rollback/replay | `TestInvestigationConflictApplyRollsBackGraphWhenDecisionWriteFails`, `TestInvestigationApplyStorageFailureAndReopenReplay` |
 | current head/revision/lineage 변화 | 원 conflict bytes와 accepted proposal은 immutable | stale Fix plan은 common replan; 새 head는 fresh Prepare에서 다시 관측 | `TestInvestigationConflictUnsafeFixReplansWithoutGraphMutation` |
 | non-resuming decision / successor 없음 | parked source와 original Task history | 새 Fix를 만들지 않아도 settled conflict reservation은 release된 상태 유지; Task success 합성 금지 | `TestConflictInvestigationParkReleasesSettledReservationWithoutSuccessor` |
 
 Known-settled conflict reservation은 common source settlement에서 release한다. 이 release는 conflict가 해결됐다는
 뜻이 아니라, 이미 effect가 settled인 과거 Prepare가 target queue를 장기간 독점하지 않게 하는 것이다.
-Unknown effect는 이 규칙의 예외가 아니라 별도 보호 상태다.
+Unknown은 결과 이력이며 durable lock이 아니다. 현재 round의 queue 순서와 실제 live writer의 exact key 경합은 유지한다.
 
-## Fix / finalization takeover
+## Fix / finalization의 원 receipt와 새 시도
 
-Conflict Fix는 normal `flow.development.fix_assignment`와 ordinary Studio Fix/finalization을 사용한다.
-가장 중요한 owner-receipt takeover 경계는 다음이다.
+Conflict Fix는 normal assignment와 Studio finalization을 사용한다. Receipt 저장 뒤 Flow
+관찰 전에 중단되면 원 receipt를 원 실행 이력에 정산한다. 종료된 ID를 재획득하거나 늦은
+결과로 현재 WorkUnit acceptance를 바꾸지 않는다. 필요한 복구는 현재 Start·scope·retry·누적
+예산에 따라 새 ID로 승인한다. 원 model/Tool/Git 효과는 재실행하지 않는다.
 
-```text
-Studio finalization receipt durable
-→ Flow result settlement 직전 fault
-→ Flow + Studio + Maestro/session close/reopen
-→ production wake
-→ owner receipt reconciliation BEFORE new claim
-→ same Flow Run, new epoch + claim token
-→ stored receipt replay
-→ Flow settlement/downstream activation only
-```
-
-`TestConflictProductionReceiptTakeover`는 이 순서를 실제 `/api/development/wake` product path로 검증한다.
-재시작 전후에 model intents, Tool/process evidence, Git commit/ref, finalization Artifact/reference, workspace HEAD와
-cumulative usage를 비교해 중복 또는 reset이 없음을 확인한다.
-
-Receipt가 없다는 사실만으로 effect가 없다고 추정하지 않는다. 반대로 durable owner receipt가 있으면 새
-model/tool/Git effect를 시작하기 전에 그 receipt를 원 Run에 reconcile한다.
+과거 takeover 테스트 기록은 당시 candidate의 근거다. 현재 candidate는 동일 ID 중복 dispatch
+거절, 새 ID의 자동 복구, E1 늦은 결과·usage의 원 예약 한정 정산과 E2 무변경을 검증해야 한다.
 
 ## Fresh candidate / head movement
 
@@ -91,7 +78,7 @@ foreign commit은 새 candidate/review chain으로 전환한다. 관측 불가·
 
 ## Owner 분리
 
-- Flow: Run/claim/epoch/Graph/result/integration reservation/confirmation과 common Investigation receipt.
+- Flow: Project/ExecutionID/Graph/result/integration reservation/confirmation과 common Investigation receipt.
 - Studio: model/tool/process/workspace/Git operation와 usage/finalization receipt.
 - Crew: Agent/Role/Tool authority.
 - Maestro: Watchdog + common Investigation orchestration. conflict 전용 repair progress writer가 아님.

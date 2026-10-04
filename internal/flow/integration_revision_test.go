@@ -46,9 +46,10 @@ func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, WorkID) {
 		t.Fatalf("queue: %+v %v", entries, err)
 	}
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fix"})
-	if err != nil || q.Request == nil || q.Request.WorkUnit != fix.ID {
+	if err != nil || q.Request == nil {
 		t.Fatalf("fix: %+v %v", q, err)
 	}
+	assertFixtureAuthoredWork(t, r, *q.Request, fix.ID)
 	c := developmentStageResult(*q.Request, DevelopmentImplement, DevelopmentSubmitted, "implemented")
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
@@ -58,9 +59,10 @@ func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, WorkID) {
 		t.Fatal(err)
 	}
 	finalizerClaim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "finalize"})
-	if err != nil || finalizerClaim.Request == nil || finalizerClaim.Request.WorkUnit != "a-finalize" {
+	if err != nil || finalizerClaim.Request == nil {
 		t.Fatal(finalizerClaim, err)
 	}
+	assertFixtureAuthoredWork(t, r, *finalizerClaim.Request, "a-finalize")
 	park := successResult(*finalizerClaim.Request)
 	park.CommandID, park.ResultID, park.Class, park.Outcome, park.Outputs = "park-finalizer", "park-finalizer", "budget_exhausted", "", nil
 	park.BudgetEvidence = "spent"

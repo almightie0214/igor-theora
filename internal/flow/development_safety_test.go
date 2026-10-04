@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestDevelopmentSettlementConcurrentReplayAndClaim(t *testing.T) {
@@ -53,7 +52,7 @@ func TestDevelopmentSettlementUnsafeReplacementRollback(t *testing.T) {
 	a := developmentApplication(t, r, c)
 	// Simulate a changed replacement observation after planning. State fencing is
 	// checked inside the same transaction, even though the definition is unchanged.
-	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='running' WHERE id=?", DevelopmentPublish); err != nil {
+	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='running' WHERE id=?", currentFixtureWork(t, r, ExecutionRequest{Project: c.Project, Goal: "goal-id", Task: "task-id"}, WorkID(DevelopmentPublish))); err != nil {
 		t.Fatal(err)
 	}
 	before := developmentCounts(t, r)
@@ -84,10 +83,7 @@ func TestDevelopmentSettlementOperationalFailureKeepsQuarantine(t *testing.T) {
 	if err != nil || receipt.Expansion != nil {
 		t.Fatalf("failure settlement: %+v %v", receipt, err)
 	}
-	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", c.RunID).Scan(&state); err != nil || state != "quarantined" {
-		t.Fatalf("effect ownership: %s %v", state, err)
-	}
+	assertDevelopmentRunSlot(t, r, c.RunID, "ended_history")
 	b, err := r.QueryBundle(context.Background(), c.Project, "goal-id", 0)
 	if err != nil || b.Graph.Revision != before.Graph.Revision {
 		t.Fatalf("failure expanded: %+v %v", b, err)
@@ -110,7 +106,7 @@ func TestDevelopmentGraphCanonicalOwnershipAndStaticLock(t *testing.T) {
 	if _, err = r.Publish(t.Context(), PublishCommand{Project: canonical.Project, CommandID: "publish-static", Bundle: canonical}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, canonical.Project)

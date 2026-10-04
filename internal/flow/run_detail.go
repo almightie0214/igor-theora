@@ -112,9 +112,8 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 	out.Project, out.Goal = project, goal
 	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
 		var definition, result []byte
-		err := tx.QueryRowContext(ctx, `SELECT r.id,g.task_id,r.work_unit,r.workflow_id,r.state,COALESCE(s.state,''),g.specification,r.result
+		err := tx.QueryRowContext(ctx, `SELECT r.id,g.task_id,r.work_unit,r.workflow_id,r.state,CASE WHEN r.state='running' THEN 'active' ELSE '' END,g.specification,r.result
  FROM flow_execution_records r JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
- LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND g.goal_id=? AND r.id=?`, project, goal, run).Scan(&out.Run.Run, &out.Run.Task, &out.Run.WorkUnit, &out.Run.WorkflowRun, &out.Run.State, &out.Run.SlotState, &definition, &result)
 		if err != nil {
 			return err
@@ -173,9 +172,8 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 
 func queryOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) ([]OperationProtection, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT o.run_id,o.operation_id,o.effect_key,o.state,
-	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
+	 COALESCE(r.state='running',0)
  FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
- LEFT JOIN flow_claims s ON s.project=o.project AND s.run_id=o.run_id
  WHERE o.project=? AND o.run_id=? AND o.state!='settled' ORDER BY o.operation_id`, project, run)
 	if err != nil {
 		return nil, err
@@ -186,10 +184,9 @@ func queryOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectK
 
 func queryGoalOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) (map[string][]OperationProtection, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT o.run_id,o.operation_id,o.effect_key,o.state,
-	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
+	 COALESCE(r.state='running',0)
  FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id
  JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
- LEFT JOIN flow_claims s ON s.project=o.project AND s.run_id=o.run_id
  WHERE o.project=? AND g.goal_id=? AND o.state!='settled' ORDER BY o.run_id,o.operation_id`, project, goal)
 	if err != nil {
 		return nil, err

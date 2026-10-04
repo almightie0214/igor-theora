@@ -160,8 +160,9 @@ func developmentBundle() flow.GoalBundle {
 	return b
 }
 
-func developmentRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding) {
-	return developmentRuntimeWithReview(t, nil)
+func developmentRuntimeFixture(t *testing.T, inventory ...string) (*bridgeRuntime, AgentBinding) {
+	rt, binding, _, _, _ := developmentRuntime(t, nil, nil, 0, inventory...)
+	return rt, binding
 }
 
 func developmentRuntimeWithReview(t *testing.T, review func() string, general ...bool) (*bridgeRuntime, AgentBinding) {
@@ -181,7 +182,7 @@ func developmentPagingRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding
 	return rt, binding, prepareReviewer
 }
 
-func developmentModelHandler(t *testing.T, review func() string, general []bool, pagingWrites int, reviewSource *string) http.HandlerFunc {
+func developmentModelHandler(t *testing.T, review func() string, general []bool, pagingWrites int, reviewSource *string, inventory ...string) http.HandlerFunc {
 	var pagingMu sync.Mutex
 	pagingSteps := map[bool]int{}
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +221,8 @@ func developmentModelHandler(t *testing.T, review func() string, general []bool,
 		}
 		if write {
 			paths := []string{"nested/parents/" + r.Header.Get("session-id") + ".txt"}
+			paths = append(paths, inventory...)
+
 			if pagingWrites > 0 {
 				paths = nil
 				for i := 1; i <= pagingWrites; i++ {
@@ -305,7 +308,7 @@ func developmentVisibleProjectSource(raw []byte, expected string) string {
 	return ""
 }
 
-func developmentRuntime(t *testing.T, review func() string, general []bool, pagingWrites int) (*bridgeRuntime, AgentBinding, *productionWireFixture, studio.AccountID, *string) {
+func developmentRuntime(t *testing.T, review func() string, general []bool, pagingWrites int, inventory ...string) (*bridgeRuntime, AgentBinding, *productionWireFixture, studio.AccountID, *string) {
 	t.Helper()
 	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
 	if err != nil {
@@ -317,7 +320,7 @@ func developmentRuntime(t *testing.T, review func() string, general []bool, pagi
 		wire.autoCompact = 20000
 	}
 	reviewSource := new(string)
-	server := httptest.NewServer(developmentModelHandler(t, review, general, pagingWrites, reviewSource))
+	server := httptest.NewServer(developmentModelHandler(t, review, general, pagingWrites, reviewSource, inventory...))
 	t.Cleanup(server.Close)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{wire, server.Client(), server.URL}})
 	account, catalog := fixtureOperatorAccount(t, rt, "development")

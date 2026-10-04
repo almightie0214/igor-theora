@@ -37,9 +37,9 @@ M5 리뷰 보완의 범위는 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원
 | 역할별 model, 전역 multi-account/quota group과 provider별 rotation | [Provider 계정 설계](provider-accounts-and-rotation.md) |
 | Admission snapshot, 실행 evidence와 terminal summary | [Run Manifest](agents-and-runtime.md#run-manifest) |
 | WorkExecution/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
-| 등록 업무·고정 실행 origin·현재 claim·required AND와 exact 후보 완료 | [WorkflowRun 실행 모델](graph-execution.md) |
+| 등록 업무·고정 실행 origin·단일 executor 실행권·required AND와 exact 후보 완료 | [WorkflowRun 실행 모델](graph-execution.md) |
 | 문맥별 Session 선택 CAS·원 workspace/context/accounting 참조 | [업무 배정과 Session](work-session.md) |
-| 원 native receipt·late settlement·Stop·현재 저장 활성화와 보존 source 연결 | [단일 실행·복구 계약](execution-recovery-contract.md) |
+| 공유 ExecutionID·신규 시도·원 receipt·late settlement·Stop·데이터 보존형 전환 | [단일 실행·복구 계약](execution-recovery-contract.md) |
 | 직접 WorkExecution의 native provider composition | [Studio WorkExecution](studio-codex-noderun.md) |
 | B7 이후 회사 증원 승인, 선임 포함 depth 3·예산에 따른 폭, 보고선과 독립 업무 | [Agent 증원과 업무 위임 — 후속 확장](agent-staffing-and-delegation.md) |
 | B7 이후 C3-Gate: Goal 자체의 방향성·복잡도·계약 검토와 보완·완료 판정 | [Goal Completion Gate — 후속 계획](goal-completion-gate.md) |

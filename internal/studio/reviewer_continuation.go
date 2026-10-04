@@ -29,7 +29,7 @@ func (s *Store) continueReviewer(ctx context.Context, request WorkExecutionReque
 	if sha256.Sum256(a) != sha256.Sum256(b) {
 		return RunManifest{}, ErrConflict
 	}
-	result, err := s.workSessionResult(ctx, previous)
+	result, err := s.workSourceResult(ctx, request, previous)
 	if err != nil {
 		return RunManifest{}, err
 	}
@@ -38,13 +38,12 @@ func (s *Store) continueReviewer(ctx context.Context, request WorkExecutionReque
 	}
 	c.Lane, c.Execution, c.ContextView = old.Lane, old.Execution, old.ContextView
 	c.Budget.PreviousRun = previous.ID
-	if result.Run == "" {
+	if result.Run == "" && !sameStartReplacement(request, previous.Admission.Origin.WorkExecution) {
 		c.Budget.PreviousRun = previous.Admission.Budget.PreviousRun
 	}
 
 	if old.Recovery != nil {
 		seal := *old.Recovery
-		seal.PreviousRun = c.Budget.PreviousRun
 		c.recovery = &seal
 	}
 

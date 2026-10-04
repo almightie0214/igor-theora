@@ -1,106 +1,93 @@
 package flow
 
 import (
+	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
-func TestRunnerQuiescenceDoesNotInheritOldStartRecovery(t *testing.T) {
-	r, c := quiescentRecoveryFixture(t)
-	scope := mustExecutionScope(t, r, c.Project)
-	runner := ExecutionRunner{ctx: t.Context(), root: r, project: c.Project}
-	if err := runner.finishExecution(scope, "quiescent"); err != nil {
-		t.Fatal(err)
-	}
-	current := mustExecutionScope(t, r, c.Project)
-	if current.Active || current.EndReason != "quiescent" {
-		t.Fatal("old recovery pinned fresh Start", current)
-	}
-	if _, err := r.PlanTaskCompletionRecovery(t.Context(), c.Project, c.Goal, c.Task); err == nil {
-		t.Fatal("new Start inherited recovery authority")
+func TestRunnerTransientOwnerFailurePreservesAcceptedStart(t *testing.T) {
+	for _, phase := range []string{"replay", "prepare"} {
+		t.Run(phase, func(t *testing.T) { assertRunnerRecoveryAfterFault(t, phase) })
 	}
 }
 
-func quiescentRecoveryFixture(t *testing.T) (Root, ExecutionRequest) {
+func assertRunnerRecoveryAfterFault(t *testing.T, phase string) {
 	t.Helper()
-	r := integrationRoot(t)
-	b := prerequisiteBundle()
-	integrationReadyBundle(t, r, b)
-	q := claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "source"})
-	stop := successResult(q)
-	stop.CommandID, stop.ResultID = "failed-source", "failed-source"
-	stop.Class, stop.Reason, stop.Outcome, stop.Outputs = "fatal_failure", "portable_source_unavailable", "", nil
-	if _, err := r.Settle(t.Context(), stop); err != nil {
+	oldRoot, old, db, policy := callWaitFixture(t)
+	oldRoot.Shutdown()
+	r, err := Open(t.Context(), db)
+	if err != nil {
 		t.Fatal(err)
 	}
-	caller := ownerWakeCaller(q)
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, StartExact)
-	start := startFromPreview(t, r, caller, preview, "recovery-start")
-	if len(start.Workflows) != 1 || start.Workflows[0].WorkflowRun == q.WorkflowRun || len(start.Paths) != 0 {
-		t.Fatal("new Start retained old workflow", start)
+	if err = r.Initialize(t.Context(), policy); err != nil {
+		t.Fatal(err)
 	}
-	paths, err := r.QueryTaskCompletionPaths(t.Context(), q.Project)
-	if err != nil || len(paths) != 0 {
-		t.Fatal(paths, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var failed atomic.Bool
+	failed.Store(true)
+	fault := errors.New("temporary owner storage fault")
+	started := make(chan ExecutionRequest, 1)
+	ports := ExecutionRunnerPorts{
+		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) {
+			return WorkAgentRegistry{Project: old.Project, Revision: 1, Digest: [32]byte{1}}, nil
+		},
+		Reconcile: func(context.Context, ProjectKey) error {
+			if phase == "replay" && failed.Load() {
+				return fault
+			}
+			return nil
+		},
+		Prepare: func(context.Context, WorkRequirement) (ExecutionResources, error) {
+			if phase == "prepare" && failed.Load() {
+				return ExecutionResources{}, fault
+			}
+			return ExecutionResources{}, nil
+		},
+		Execute: func(ctx context.Context, q ExecutionRequest) (SettleCommand, error) {
+			started <- q
+			<-ctx.Done()
+			return SettleCommand{}, nil
+		},
 	}
-	return r, q
+	runner, err := StartExecutionRunner(ctx, r, old.Project, ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
+	before, active, err := runner.currentExecution()
+	if err != nil || !active {
+		t.Fatal("accepted Start missing", before, active, err)
+	}
+	select {
+	case err := <-runner.Errors():
+		if !errors.Is(err, fault) {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("fault was not reported", ctx.Err())
+	}
+	assertRunnerStartPreserved(t, runner, before)
+	failed.Store(false)
+	runner.Wake()
+	select {
+	case next := <-started:
+		assertResumedIdentity(t, old, ClaimReceipt{Request: &next}, nil)
+		assertCount(t, db.QueryRow(`SELECT retry_count FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?`, old.Project, old.WorkflowRun, old.WorkUnit), 0, "infrastructure fault consumed semantic retry")
+	case err := <-runner.Errors():
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal("same Start did not recover", ctx.Err())
+	}
 }
 
-func TestRunnerPendingRecoveryDoesNotOverrideScopeTermination(t *testing.T) {
-	for _, end := range []string{"aborted", "stopped", "preparation_failed", "replay_failed"} {
-		t.Run(end, func(t *testing.T) {
-			r, c := quiescentRecoveryFixture(t)
-			scope := mustExecutionScope(t, r, c.Project)
-			runner := ExecutionRunner{ctx: t.Context(), root: r, project: c.Project}
-			switch end {
-			case "aborted":
-				if err := r.AbortExecutionStart(t.Context(), c.Project, scope.CommandID, nil); err != nil {
-					t.Fatal(err)
-				}
-			case "stopped":
-				_, err := r.StopExecution(t.Context(), ownerWakeCaller(ExecutionRequest{Project: c.Project}), StopExecutionCommand{Target: ExecutionTarget{Project: c.Project, Goal: c.Goal, Task: c.Task}, CommandID: "stop-pending", Reason: "operator_stop"})
-				if err != nil {
-					t.Fatal(err)
-				}
-			default:
-				if err := runner.finishExecution(scope, end); err != nil {
-					t.Fatal(err)
-				}
-			}
-			before := mustExecutionScope(t, r, c.Project)
-			if before.Active {
-				t.Fatal("explicit termination retained recovery authority", end, before)
-			}
-			if err := runner.finishExecution(scope, "quiescent"); err != nil {
-				t.Fatal(err)
-			}
-			after := mustExecutionScope(t, r, c.Project)
-			if after.Active || after.Revision != before.Revision || after.EndReason != before.EndReason {
-				t.Fatal("late quiescence changed ended scope", end, after)
-			}
-			if _, err := r.PlanTaskCompletionRecovery(t.Context(), c.Project, c.Goal, c.Task); err == nil {
-				t.Fatal("terminated Start still recovered", end)
-			}
-		})
-	}
-}
-
-func TestRunnerOldQuiescenceCannotEndReplacementRecoveryStart(t *testing.T) {
-	r, c := quiescentRecoveryFixture(t)
-	old := mustExecutionScope(t, r, c.Project)
-	caller := ownerWakeCaller(ExecutionRequest{Project: c.Project})
-	if _, err := r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: ExecutionTarget{Project: c.Project, Goal: c.Goal, Task: c.Task}, CommandID: "stop-before-replacement", Reason: "new attempt"}); err != nil {
-		t.Fatal(err)
-	}
-	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: c.Project, Goal: c.Goal, Task: c.Task}, StartExact)
-	startFromPreview(t, r, caller, preview, "replacement-recovery-start")
-	before := mustExecutionScope(t, r, c.Project)
-	runner := ExecutionRunner{ctx: t.Context(), root: r, project: c.Project}
-	if err := runner.finishExecution(old, "quiescent"); err != nil && !errors.Is(err, ErrExecutionStartStale) {
-		t.Fatal(err)
-	}
-	after := mustExecutionScope(t, r, c.Project)
-	if !after.Active || after.CommandID != before.CommandID || after.Revision != before.Revision {
-		t.Fatal("stale runner changed replacement Start", after)
+func assertRunnerStartPreserved(t *testing.T, runner *ExecutionRunner, before ExecutionScopeReceipt) {
+	t.Helper()
+	after, active, err := runner.currentExecution()
+	if err != nil || !active || before.CommandID != after.CommandID || before.Revision != after.Revision {
+		t.Fatal("infrastructure fault changed Start", before, after, active, err)
 	}
 }

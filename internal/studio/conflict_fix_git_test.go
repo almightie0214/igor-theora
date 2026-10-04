@@ -90,7 +90,7 @@ func testConflictResolution(t *testing.T, mode string) {
 	c.Workspace, c.Lease = implementation.Worktree, port
 	if mode == "isolated_fixer" {
 		q := c.Fix.Request
-		origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+		origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 		c.Workspace, err = AllocateWorktree(ctx, WorktreeCommand{Origin: origin, GitRepository: candidate.Workspace.GitRepository, Root: candidateTempDir(t), BaseCommit: implementation.Commit}, port)
 		if err != nil {
 			t.Fatal(err)
@@ -183,7 +183,7 @@ func resolveConflictCheckout(t *testing.T, s *Store, c conflictGitFixture, resol
 	candidateWrite(t, c.Workspace.Path, "source.txt", "implementation plus target conflict resolved\n")
 	candidateCommit(t, c.Workspace.Path)
 	commit := strings.TrimSpace(worktreeGit(t, c.Workspace.Path, "rev-parse", "HEAD"))
-	command := ImplementationCommand{Worktree: c.Workspace, Commit: commit, SourceAgentRun: resolver.ID, Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-fix-run", Epoch: c.Fix.Request.Epoch}}
+	command := ImplementationCommand{Worktree: c.Workspace, Commit: commit, SourceAgentRun: resolver.ID, Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-fix-run"}}
 	badWorkspace := c.Workspace
 	badWorkspace.Owner = "forged"
 	if _, err := s.CaptureFixImplementation(ctx, resolver, badWorkspace, command, c.Lease); err == nil {

@@ -29,14 +29,10 @@ func TestStoppedLoopWaitKeepsOwnerAndAdmissionFences(t *testing.T) {
 				cancel()
 			}
 			if mode == "stale-owner" {
-				nextClaim := claim
-				nextClaim.Epoch++
-				nextClaim.ClaimToken += "-takeover"
-				next := c
-				next.Claim, next.cursor = &nextClaim, new(int64)
-				if found, err := s.acquireLoop(t.Context(), next); err != nil || !found {
-					t.Fatal("owner takeover", found, err)
-				}
+				// The original executor has lost authority; another execution cannot
+				// replace the stored owner of this loop.
+				c.Claim = &CallExecutionClaim{Project: claim.Project, RunID: claim.RunID + "-foreign"}
+				ctx = e.loopContext(ctx, c)
 			}
 			if mode == "stale-cursor" {
 				*c.cursor++

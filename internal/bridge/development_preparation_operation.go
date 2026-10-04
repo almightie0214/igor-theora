@@ -38,7 +38,10 @@ func (a *agentRuntime) reconcilePreparationOperation(ctx context.Context, source
 		return err
 	}
 	if !observed.EffectsSettled && observed.Failure == nil {
-		if _, err = studio.CompleteCandidatePreparation(ctx, c, a.operationRecoveryLease(source, b, c.Workspace.Origin)); err != nil {
+		if err = a.withDevelopmentRecovery(ctx, source, func() error {
+			_, nativeErr := studio.CompleteCandidatePreparation(ctx, c, a.operationRecoveryLease(source, b, c.Workspace.Origin))
+			return nativeErr
+		}); err != nil {
 			return err
 		}
 		observed, err = studio.ObserveCandidatePreparation(ctx, c)

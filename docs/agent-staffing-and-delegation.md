@@ -172,7 +172,7 @@ Task/Goal의 취소·권한 회수 또는 실제 input 무효화는 관련 업�
 
 후임의 완료 보고는 Task 완료나 integration 승인이 아니다. 최종 candidate를 고정하기 전에 필수 위임 결과의 수락·조합과 effect 정산을 확인하고, 남은 증원 요청을 반영·거절·철회 중 하나로 정산한다. 이후 새 위임을 승인하려면 검토 candidate와 completion 경계를 명시적으로 재구성한다. Publish dispatch가 미정산이거나 Task가 terminal이면 늦은 승인으로 실행을 끼워 넣지 않는다.
 
-Restart 때 request/approval/budget/위임·Graph receipt를 복구하고 각 NodeRun의 epoch/token과 effect safety를 검증한다. 이미 수락한 결과는 재사용하고 미확인 실행을 blind replay하지 않는다. 선임의 새 Run에 과거 Run의 late result를 덮어쓰지 않고 원본 result reference를 명시적으로 연결한다.
+Restart 때 request/approval/budget/위임·Graph receipt를 복구하고 각 ExecutionID의 현재 실행권과 effect safety를 검증한다. 이미 수락한 결과는 재사용하고 미확인 실행을 blind replay하지 않는다. 선임의 새 Run에 과거 Run의 late result를 덮어쓰지 않고 원본 result reference를 명시적으로 연결한다.
 
 ## 9. B7 이후 구현과 검증
 

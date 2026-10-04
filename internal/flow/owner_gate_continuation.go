@@ -140,7 +140,7 @@ func (r Root) ContinueOwnerGate(ctx context.Context, c ContinueOwnerGateCommand)
 			out.Replayed = true
 			return nil
 		}
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		source, err := readOwnerGateSource(ctx, tx, c.Project, c.SourceRun)
@@ -150,7 +150,7 @@ func (r Root) ContinueOwnerGate(ctx context.Context, c ContinueOwnerGateCommand)
 		if err = validateOwnerGateContinuation(ctx, tx, source, c); err != nil {
 			return err
 		}
-		out, err = installOwnerGateContinuation(ctx, tx, source, c)
+		out, err = installOwnerGateContinuation(ctx, tx, &r.store.runtime, source, c)
 		if err != nil {
 			return err
 		}
@@ -226,8 +226,7 @@ func ownerGateReservedNotStarted(source OwnerGateSource, operation ExecutionOper
 	if result.Class != "parked" || result.EffectState != "settled" || result.Reason != "gate_not_started" {
 		return false
 	}
-	return result.Project == q.Project && result.RunID == q.RunID && result.Epoch == q.Epoch &&
-		result.ClaimToken == q.ClaimToken && operation.ResultDigest == source.ResultDigest
+	return result.Project == q.Project && result.RunID == q.RunID && operation.ResultDigest == source.ResultDigest
 }
 
 func ownerGateNotStarted(source OwnerGateSource, c ContinueOwnerGateCommand) bool {
@@ -250,7 +249,7 @@ func ownerGateEffectsSettled(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	return nil
 }
 
-func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerGateSource, c ContinueOwnerGateCommand) (OwnerGateContinuationReceipt, error) {
+func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, rt *runtimeState, source OwnerGateSource, c ContinueOwnerGateCommand) (OwnerGateContinuationReceipt, error) {
 	var out OwnerGateContinuationReceipt
 	q := source.Request
 	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
@@ -262,10 +261,7 @@ func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerG
 	if err != nil {
 		return out, err
 	}
-	if err = releaseOwnerGateReservation(ctx, tx, q, graph); err != nil {
-		return out, err
-	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, q.Epoch, q.ClaimToken); err != nil {
+	if err = releaseOwnerGateReservation(ctx, tx, rt, q, graph); err != nil {
 		return out, err
 	}
 	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
@@ -277,7 +273,7 @@ func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerG
 	return OwnerGateContinuationReceipt{SourceRun: c.SourceRun, WorkflowRun: lineageTask(next, q.Task).Workflow.WorkflowRun, Prepare: plan.AddUnits[0].ID}, nil
 }
 
-func releaseOwnerGateReservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g WorkflowSpecification) error {
+func releaseOwnerGateReservation(ctx context.Context, tx *sql.Tx, rt *runtimeState, q ExecutionRequest, g WorkflowSpecification) error {
 	if q.Integration == nil {
 		return ErrIntegrationSettlement
 	}
@@ -285,13 +281,8 @@ func releaseOwnerGateReservation(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	if err := tx.QueryRowContext(ctx, `SELECT reserved FROM flow_integration_queue WHERE identity=? AND project=? AND workflow_id=? AND prepare_work=?`, entry.Identity, q.Project, g.WorkflowRun, entry.Prepare).Scan(&entry.Reserved); err != nil {
 		return err
 	}
-	var unknownIntent bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_integration_intents i
- LEFT JOIN flow_integration_settlements s ON s.intent=i.identity WHERE i.reservation=? AND s.intent IS NULL)`, entry.Identity).Scan(&unknownIntent); err != nil {
+	if _, err := integrationReservationEffects(ctx, tx, rt, entry, g); err != nil {
 		return err
-	}
-	if unknownIntent {
-		return ErrIntegrationReconciliationRequired
 	}
 	// Only this source's operation was confirmed above and only its stopped
 	// descendants are replaced. Other Runs keep their resource/call holds; the

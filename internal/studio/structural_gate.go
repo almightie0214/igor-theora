@@ -94,7 +94,12 @@ func (s *Store) ExecuteStructuralGate(ctx context.Context, c StructuralGateComma
 		artifact.Outcome = StructuralGateOperationalFailure
 	}
 	artifact.Cancelled = errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled)
-	return retainStructuralGate(slot, artifact)
+	return retainExecutedStructuralGate(slot, artifact)
+}
+
+func retainExecutedStructuralGate(slot string, artifact StructuralGateArtifact) (StructuralGateReference, error) {
+	ref, err := retainStructuralGate(slot, artifact)
+	return ref, errors.Join(err, processCleanupError(artifact.Build), processCleanupError(artifact.Check))
 }
 
 func (s *Store) runStructuralGate(ctx context.Context, c StructuralGateCommand, a CandidateArtifact, authority StructuralGateAuthority, slot string, out *StructuralGateArtifact) error {

@@ -127,7 +127,7 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 		if err != nil || found {
 			return err
 		}
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, WorkUnit: c.SourceWork, RunID: c.SourceRun}
@@ -218,11 +218,11 @@ func reconcileTaskCompletionNoSendSource(ctx context.Context, tx *sql.Tx, c Task
 	if c.OwnerEvidence == nil || !c.OwnerEvidence.FreshEligible {
 		return false, nil
 	}
-	epoch, claim, noSend, err := taskCompletionNoSendClaim(ctx, tx, c)
+	noSend, err := taskCompletionNoSendClaim(ctx, tx, c)
 	if err != nil || !noSend {
 		return false, err
 	}
-	if err = releaseTaskCompletionOccupancy(ctx, tx, c, epoch, claim); err != nil {
+	if err = releaseTaskCompletionOccupancy(ctx, tx, c); err != nil {
 		return false, err
 	}
 	evidence := struct {
@@ -233,56 +233,34 @@ func reconcileTaskCompletionNoSendSource(ctx context.Context, tx *sql.Tx, c Task
 	return err == nil, err
 }
 
-func taskCompletionNoSendClaim(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) (epoch int64, claim string, noSend bool, err error) {
+func taskCompletionNoSendClaim(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) (noSend bool, err error) {
 	var state string
 	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT state,epoch,claim_token,result FROM flow_execution_records WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&state, &epoch, &claim, &raw)
+	err = tx.QueryRowContext(ctx, `SELECT state,result FROM flow_execution_records WHERE project=? AND id=?`, c.Project, c.SourceRun).Scan(&state, &raw)
 	if err != nil {
-		return 0, "", false, err
+		return false, err
 	}
 	var result SettleCommand
 	if json.Unmarshal(raw, &result) != nil {
-		return 0, "", false, ErrInvalidResult
+		return false, ErrInvalidResult
 	}
 	if result.Class != "effect_unknown" || result.EffectState != "unknown" {
-		return epoch, claim, false, nil
+		return false, nil
 	}
 	if state != "suspended" || result.RunID != c.SourceRun {
-		return 0, "", false, ErrIntegrationReconciliationRequired
+		return false, ErrIntegrationReconciliationRequired
 	}
 	var unsettled int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled'`, c.Project, c.SourceRun).Scan(&unsettled); err != nil || unsettled != 0 {
-		return 0, "", false, errors.Join(ErrIntegrationReconciliationRequired, err)
+		return false, errors.Join(ErrIntegrationReconciliationRequired, err)
 	}
-	return epoch, claim, true, nil
+	return true, nil
 }
 
-func releaseTaskCompletionOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, epoch int64, claim string) error {
-	var heldClaims, heldResources int
-	err := tx.QueryRowContext(ctx, `SELECT
-(SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'),
-(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, c.Project, c.SourceRun, epoch, claim, c.Project, c.SourceRun).Scan(&heldClaims, &heldResources)
-	if err != nil || heldClaims != 1 || heldResources != 1 {
-		return errors.Join(ErrIntegrationReconciliationRequired, err)
-	}
-	claimResult, err := tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, c.Project, c.SourceRun, epoch, claim)
-	if err != nil {
-		return err
-	}
-	resourcesResult, err := tx.ExecContext(ctx, `DELETE FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.SourceRun)
-	if err != nil {
-		return err
-	}
-	claims, claimErr := claimResult.RowsAffected()
-	resources, resourceErr := resourcesResult.RowsAffected()
-	if claimErr != nil || resourceErr != nil || claims != 1 || resources > 1 {
-		return errors.Join(ErrIntegrationReconciliationRequired, claimErr, resourceErr)
-	}
-	var retained int
-	if err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, c.Project, c.SourceRun, c.Project, c.SourceRun).Scan(&retained); err != nil || retained != 0 {
-		return errors.Join(ErrIntegrationReconciliationRequired, err)
-	}
-	return nil
+func releaseTaskCompletionOccupancy(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) error {
+	// Resource declarations are immutable history, not live occupancy. The trusted
+	// executor boundary releases the separate runtime map only after native join.
+	return requireOperationOwnerEnded(ctx, tx, c.Project, c.SourceRun)
 }
 
 func persistTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, receipt TaskCompletionRecoveryReceipt) error {

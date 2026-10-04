@@ -24,7 +24,7 @@ func (r Root) RegisterWorkUnit(ctx context.Context, c RegisterWorkUnitCommand) (
 		if e != nil || found {
 			return e
 		}
-		q, e := r.store.activeWorkflowAttempt(ctx, tx, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+		q, e := r.store.activeWorkflowAttempt(ctx, tx, c.Project, c.RunID)
 		if e != nil {
 			return e
 		}
@@ -110,12 +110,12 @@ func validateSubunit(u WorkUnit, q ExecutionRequest) error {
 	return nil
 }
 
-func (s *store) activeWorkflowAttempt(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, epoch int64, token string) (ExecutionRequest, error) {
+func (s *store) activeWorkflowAttempt(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (ExecutionRequest, error) {
 	q := ExecutionRequest{Project: project, RunID: run}
-	if err := s.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: project, RunID: run, Epoch: epoch, ClaimToken: token}); err != nil {
+	if err := s.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: project, RunID: run}); err != nil {
 		return q, err
 	}
-	err := tx.QueryRowContext(ctx, `SELECT r.work_unit,t.id,t.goal_id FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id WHERE r.project=? AND r.id=? AND r.state='running' AND r.epoch=? AND r.claim_token=? AND c.state='active'`, project, run, epoch, token).Scan(&q.WorkUnit, &q.Task, &q.Goal)
+	err := tx.QueryRowContext(ctx, `SELECT r.work_unit,t.id,t.goal_id FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id WHERE r.project=? AND r.id=? AND r.state='running'`, project, run).Scan(&q.WorkUnit, &q.Task, &q.Goal)
 	if err != nil {
 		return q, ErrStaleRun
 	}
@@ -144,7 +144,7 @@ func (r Root) CompleteWorkUnit(ctx context.Context, c CompleteWorkUnitCommand) (
 		if err != nil || found {
 			return err
 		}
-		q, err := r.store.activeWorkflowAttempt(ctx, tx, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+		q, err := r.store.activeWorkflowAttempt(ctx, tx, c.Project, c.RunID)
 		if err != nil {
 			return err
 		}
@@ -165,7 +165,7 @@ func (r Root) CompleteWorkUnit(ctx context.Context, c CompleteWorkUnitCommand) (
 // as adapter results, bound to the exact registered work before any observation.
 func (r Root) completeDispatchedWork(ctx context.Context, c CompleteWorkUnitCommand) (CompletionCheckpoint, error) {
 	result := *c.Result
-	if result.Project != c.Project || result.RunID != c.RunID || result.Epoch != c.Epoch || result.ClaimToken != c.ClaimToken || result.Outcome != c.Outcome {
+	if result.Project != c.Project || result.RunID != c.RunID || result.Outcome != c.Outcome {
 		return CompletionCheckpoint{}, ErrWorkUnit
 	}
 	if result.Class != "success" || result.EffectState != "settled" {

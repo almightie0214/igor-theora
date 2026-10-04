@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestProjectAdmissionScopeAndPauseFences(t *testing.T) {
@@ -48,7 +47,7 @@ func TestProjectAdmissionIndependentRunsAndReplayReopen(t *testing.T) {
 		t.Fatal(next, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "one"

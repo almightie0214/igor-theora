@@ -123,7 +123,7 @@ func implementationTagPayload(tag string) ([]byte, error) {
 }
 
 func validateImplementationArtifact(ctx context.Context, repo string, a ImplementationArtifact, tag string) error {
-	if !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || !exactGitOID(a.Base) || a.Provenance.Epoch <= 0 || a.Provenance.FinalizationEpoch <= 0 {
+	if !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || !exactGitOID(a.Base) {
 		return errors.New("invalid implementation identity")
 	}
 	p := a.Provenance

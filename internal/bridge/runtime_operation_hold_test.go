@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -28,7 +29,7 @@ func TestRuntimeRefreshesExistingOperationHoldsBeforeInspection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(string(previous)); err != nil {
+	if _, err := db.Exec(strings.ReplaceAll(string(previous), "DROP TRIGGER ", "DROP TRIGGER IF EXISTS ")); err != nil {
 		t.Fatal(err)
 	}
 	assertRuntimeHoldRefreshRollback(t, db)
@@ -40,10 +41,8 @@ func TestRuntimeRefreshesExistingOperationHoldsBeforeInspection(t *testing.T) {
 		if err != nil {
 			t.Fatal("existing DB cannot reach current Flow owner", err)
 		}
-		for _, definition := range runtimeOperationHolds(t, runtime.database) {
-			if strings.Contains(definition, "LIKE 'process-%'") {
-				t.Error("old generic fence survived startup")
-			}
+		if definitions := runtimeOperationHolds(t, runtime.database); len(definitions) != 0 {
+			t.Error("durable process occupancy triggers survived owner initialization", definitions)
 		}
 		if err := runtime.Close(); err != nil {
 			t.Fatal(err)
@@ -76,6 +75,9 @@ func runtimeOperationHolds(t *testing.T, db *sql.DB) []string {
 	for _, name := range []string{"flow_execution_operation_insert_hold", "flow_execution_operation_update_hold"} {
 		var definition string
 		if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?`, name).Scan(&definition); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
 			t.Fatal(err)
 		}
 		definitions = append(definitions, definition)

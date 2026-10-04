@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -41,7 +41,7 @@ func worktreeCommand(ctx context.Context, repo string, args ...string) (string, 
 
 // Machine-readable output never includes diagnostics. Log diagnostics even on
 // success; callers may deliberately replace a Git error with a domain error.
-func runWorktreeGit(cmd *exec.Cmd) ([]byte, error) {
+func runWorktreeGit(cmd *nativeprocess.Cmd) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -69,7 +69,7 @@ func (b *boundedGitOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func runWorktreeGitBounded(cmd *exec.Cmd, limit int) ([]byte, bool, error) {
+func runWorktreeGitBounded(cmd *nativeprocess.Cmd, limit int) ([]byte, bool, error) {
 	stdout := boundedGitOutput{limit: limit}
 	stderr := boundedGitOutput{limit: limit}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -83,12 +83,12 @@ func runWorktreeGitBounded(cmd *exec.Cmd, limit int) ([]byte, bool, error) {
 	return stdout.data, !stdout.truncated, nil
 }
 
-func newWorktreeGitCommand(ctx context.Context, repo string, args ...string) *exec.Cmd {
+func newWorktreeGitCommand(ctx context.Context, repo string, args ...string) *nativeprocess.Cmd {
 	command := []string{"-C", repo, "-c", "core.hooksPath=", "-c", "submodule.recurse=false"}
 	if runtime.GOOS == "windows" {
 		command = append(command, "-c", "core.longpaths=true")
 	}
-	cmd := exec.CommandContext(ctx, "git", append(command, args...)...)
+	cmd := nativeprocess.CommandContext(ctx, "git", append(command, args...)...)
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "GIT_") {
 			cmd.Env = append(cmd.Env, entry)

@@ -14,11 +14,11 @@ import (
 // CallBinding is Studio's immutable operation identity. Flow claim fields bind
 // the operation to its admitted WorkExecution without making Flow the call owner.
 type CallBinding struct {
-	Authoring                             AuthoringCallBinding `json:",omitzero"`
-	Project, CommandID, RunID, ClaimToken string
-	Epoch                                 int64
-	AgentRun, Invocation, Dispatch        string
-	Route                                 SelectionRoute
+	Authoring                 AuthoringCallBinding `json:",omitzero"`
+	Project, CommandID, RunID string
+	recordedCallIdentity
+	AgentRun, Invocation, Dispatch string
+	Route                          SelectionRoute
 }
 type SelectionRoute struct{ Provider, Group, Account, Model string }
 type CallOperation struct {
@@ -141,6 +141,9 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 
 func (s *Store) invocationRouteMaterial(ctx context.Context, c SelectionCommand) (RunManifest, admittedRoute, uint64, error) {
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err == nil && (m.Admission.Origin.WorkExecution == nil || m.Admission.Origin.WorkExecution.recordedAuthority || string(m.ID) != m.Admission.Origin.WorkExecution.RunID) {
+		return m, admittedRoute{}, 0, ErrConflict
+	}
 	if err == nil && c.Invocation != "" {
 		var supervisor []byte
 		supervisor, err = s.supervisorCrew(ctx, c.Run, c.Invocation)
@@ -174,7 +177,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 	if expected.Project != origin.Project || expected.RunID != origin.RunID {
 		return out, ErrConflict
 	}
-	originBinding := CallBinding{Project: expected.Project, RunID: expected.RunID, Epoch: expected.Epoch, ClaimToken: expected.ClaimToken}
+	originBinding := CallBinding{Project: expected.Project, RunID: expected.RunID}
 	candidates, err := s.selectionCandidates(ctx, c, route)
 	if err != nil {
 		if errors.Is(err, ErrAccountUnavailable) {
@@ -195,7 +198,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		if e != nil {
 			return e
 		}
-		binding := CallBinding{Project: originBinding.Project, RunID: originBinding.RunID, ClaimToken: originBinding.ClaimToken, Epoch: originBinding.Epoch, AgentRun: string(c.Run), Invocation: selectionAttemptIdentity(c.Invocation, c.Attempt), Dispatch: selectionAttemptIdentity(c.Dispatch, c.Attempt)}
+		binding := CallBinding{Project: originBinding.Project, RunID: originBinding.RunID, AgentRun: string(c.Run), Invocation: selectionAttemptIdentity(c.Invocation, c.Attempt), Dispatch: selectionAttemptIdentity(c.Dispatch, c.Attempt)}
 		out, e = reserveCallAccountTx(ctx, tx, route.Provider, candidates, previous, binding)
 		if e != nil {
 			return e

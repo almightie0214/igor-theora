@@ -23,7 +23,7 @@ func TestWorkflowStartUsesFullCheckpoint(t *testing.T) {
 		t.Fatal("checkpoint replaced by publication head", base, checkpoint.Commit, err)
 	}
 	origin := old.Origin
-	origin.WorkUnit, origin.RunID, origin.ClaimToken = "new-implementation", "new-run", "new-token"
+	origin.WorkUnit, origin.RunID = "new-implementation", "new-run"
 	fresh, err := AllocateWorktree(t.Context(), WorktreeCommand{Origin: origin, GitRepository: old.GitRepository, Root: command.WorktreeRoot, BaseCommit: base}, lease)
 	if err != nil {
 		t.Fatal(err)

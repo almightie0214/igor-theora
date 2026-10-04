@@ -74,7 +74,7 @@ func longContextPreservedSourceFixture(t *testing.T) (*Store, PreservedSourceWor
 		t.Fatal("long AccountingContext rejected at capture", err)
 	}
 	allocation, lease := worktreeFixture(t)
-	allocation.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	allocation.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 	base, err := s.PreparePreservedSourceGitBase(t.Context(), PreservedSourceGitBaseCommand{Project: q.Project, Workflow: q.WorkflowRun, Command: "long-family-base", Binding: *q.PreservedSource, Worktree: allocation}, func(context.Context, []string) error { return nil })
 	if err != nil {
 		t.Fatal(err)

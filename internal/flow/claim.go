@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"time"
 	"unicode/utf8"
 )
 
@@ -42,14 +41,11 @@ type ExecutionRequest struct {
 	SelectionCommand     string
 	SessionPreparation   string
 	SessionHandoffDigest [32]byte
-	ResumeExisting       bool `json:",omitempty"`
 	Project              ProjectKey
 	Goal                 GoalID
 	Task                 TaskID
 	WorkUnit             WorkID
 	RunID                string
-	Epoch                int64
-	ClaimToken           string
 	TaskGraph            GraphRevision
 	ExecutorKey          string
 	Inputs               map[string]ArtifactBinding
@@ -117,7 +113,6 @@ func (r Root) claimPrepared(ctx context.Context, c ClaimCommand, digest [32]byte
 	var receipt ClaimReceipt
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
-	var deadline time.Time
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
 		if err != nil {
@@ -128,7 +123,7 @@ func (r Root) claimPrepared(ctx context.Context, c ClaimCommand, digest [32]byte
 			return nil
 		}
 		rt := &r.store.runtime
-		if rt.epoch == 0 {
+		if !rt.initialized {
 			return ErrRuntimeUnavailable
 		}
 		if scopeErr != nil {
@@ -142,25 +137,21 @@ func (r Root) claimPrepared(ctx context.Context, c ClaimCommand, digest [32]byte
 			receipt.Reason = reason
 			return persistCommand(ctx, tx, c.Project, c.CommandID, string(c.Goal), "", digest, receipt)
 		}
-		if !request.ResumeExisting {
-			if err = loadContinuation(ctx, tx, &request); err != nil {
-				return err
-			}
+		if err = loadContinuation(ctx, tx, &request); err != nil {
+			return err
 		}
-		now := rt.policy.Now()
-		if err := persistClaim(ctx, tx, &request, rt.policy, now); err != nil {
+		if err := persistClaim(ctx, tx, &request); err != nil {
 			return err
 		}
 		receipt.Request = &request
-		deadline = now.Add(rt.policy.LeaseDuration)
 		return persistCommand(ctx, tx, c.Project, c.CommandID, request.RunID, request.RunID, digest, receipt)
 	})
 	if err != nil {
 		return ClaimReceipt{}, err
 	}
-	if !deadline.IsZero() {
+	if receipt.Request != nil && !receipt.Replayed {
 		r.store.writer.Lock()
-		r.store.runtime.deadlines[receipt.Request.RunID] = deadline
+		r.store.runtime.liveExecutions[ExecutionClaim{Project: receipt.Request.Project, RunID: receipt.Request.RunID}] = receipt.Request.Resources
 		r.store.writer.Unlock()
 	}
 	return receipt, nil
@@ -203,7 +194,7 @@ func persistCommand(ctx context.Context, tx *sql.Tx, p ProjectKey, id, entity, r
 	_, err := tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", p, id, digest[:], data)
 	return err
 }
-func newExecutionRequest(b GoalBundle, d WorkDecision, epoch int64, replay ReplayClass) (ExecutionRequest, error) {
+func newExecutionRequest(b GoalBundle, d WorkDecision, replay ReplayClass) (ExecutionRequest, error) {
 	var entropy [32]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return ExecutionRequest{}, err
@@ -214,7 +205,7 @@ func newExecutionRequest(b GoalBundle, d WorkDecision, epoch int64, replay Repla
 		}
 		for _, n := range t.Workflow.Units {
 			if n.ID == d.WorkUnit {
-				return ExecutionRequest{Project: b.Project, Goal: b.ID, Task: t.ID, WorkUnit: n.ID, RunID: hex.EncodeToString(entropy[:16]), ClaimToken: hex.EncodeToString(entropy[16:]), Epoch: epoch, TaskGraph: b.Graph, WorkflowRun: t.Workflow.WorkflowRun, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy, ReplayClass: replay}, nil
+				return ExecutionRequest{Project: b.Project, Goal: b.ID, Task: t.ID, WorkUnit: n.ID, RunID: hex.EncodeToString(entropy[:]), TaskGraph: b.Graph, WorkflowRun: t.Workflow.WorkflowRun, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy, ReplayClass: replay}, nil
 			}
 		}
 	}

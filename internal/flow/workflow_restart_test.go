@@ -50,7 +50,6 @@ func freshWorkflowStageFixture(t *testing.T, stage DevelopmentStage) (Root, Exec
 	}); err != nil {
 		t.Fatal(err)
 	}
-	q.Epoch, q.ClaimToken = review.Epoch, review.ClaimToken
 	return r, q
 }
 

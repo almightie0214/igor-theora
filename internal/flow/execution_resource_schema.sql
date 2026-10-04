@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS flow_execution_resources (
  project TEXT NOT NULL, run_id TEXT NOT NULL, resources BLOB NOT NULL,
  PRIMARY KEY(project,run_id),
- FOREIGN KEY(project,run_id) REFERENCES flow_claims(project,run_id) ON DELETE CASCADE
+ FOREIGN KEY(project,run_id) REFERENCES flow_executions(project,id)
 );
 
 -- An operation holds a shared effect only around actual execution. History and
@@ -46,31 +46,8 @@ CREATE INDEX IF NOT EXISTS flow_execution_operation_pending_key
 -- Refresh both predicates in the owner's initialization transaction. Existing
 -- operation/release rows are never rewritten by this policy change.
 DROP TRIGGER IF EXISTS flow_execution_operation_insert_hold;
-CREATE TRIGGER flow_execution_operation_insert_hold
- BEFORE INSERT ON flow_execution_operations WHEN NEW.state!='settled' AND EXISTS (
- SELECT 1 FROM flow_execution_operations o WHERE o.effect_key=NEW.effect_key AND o.state!='settled'
- AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
- WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id))
- BEGIN SELECT RAISE(ABORT,'execution operation resource protected'); END;
 DROP TRIGGER IF EXISTS flow_execution_operation_update_hold;
-CREATE TRIGGER flow_execution_operation_update_hold
- BEFORE UPDATE ON flow_execution_operations WHEN NEW.state!='settled'
- AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
- WHERE released.project=NEW.project AND released.run_id=NEW.run_id AND released.operation_id=NEW.operation_id)
- AND EXISTS (SELECT 1 FROM flow_execution_operations o
- WHERE o.effect_key=NEW.effect_key AND o.state!='settled'
- AND (o.project!=OLD.project OR o.run_id!=OLD.run_id OR o.operation_id!=OLD.operation_id)
- AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
- WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id))
- BEGIN SELECT RAISE(ABORT,'execution operation resource protected'); END;
 DROP TRIGGER IF EXISTS flow_execution_operation_slot_fence;
-CREATE TRIGGER flow_execution_operation_slot_fence
- BEFORE DELETE ON flow_claims WHEN EXISTS (
- SELECT 1 FROM flow_execution_operations o WHERE o.project=OLD.project
- AND o.run_id=OLD.run_id AND o.state!='settled'
- AND NOT EXISTS(SELECT 1 FROM flow_execution_operation_releases released
- WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id))
- BEGIN SELECT RAISE(ABORT,'execution operation effects unresolved'); END;
 
 -- A development submission releases its source slot only after atomically
 -- replacing that slot-scoped reservation with this exact-destination hold.

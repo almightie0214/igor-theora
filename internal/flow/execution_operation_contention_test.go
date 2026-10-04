@@ -26,62 +26,35 @@ func TestProcessLiveContentionWaitsThenReservesOnce(t *testing.T) {
 	}
 }
 
-func TestOperationContentionAuthenticatesEveryOwner(t *testing.T) {
-	for _, mode := range []string{"unknown", "expired", "epoch", "token", "claim", "resources", "mixed-static", "scope-ended"} {
+func TestOperationLiveOccupancySurvivesHistoricalChanges(t *testing.T) {
+	for _, mode := range []string{"claim", "resources", "authority-ended"} {
 		t.Run(mode, func(t *testing.T) {
 			r, _, c := operationFixture(t)
 			a := claimOperation(t, r, c)
 			c.CommandID = "other"
 			b := claimOperation(t, r, c)
-			if err := r.ValidateExecutionProcessAvailable(t.Context(), b, "process-b", "repo"); err != nil {
-				t.Fatal(err)
-			}
 			reserveOperation(t, r, a, "process-a", "repo")
-			if err := protectContendedOperation(t, r, a, mode); err != nil {
+			var err error
+			switch mode {
+			case "claim":
+				_, err = r.store.db.Exec("UPDATE flow_execution_operations SET claim=json_set(claim,'$.Task','forged') WHERE project=? AND run_id=?", a.Project, a.RunID)
+			case "resources":
+				_, err = r.store.db.Exec("UPDATE flow_execution_resources SET resources='{}' WHERE project=? AND run_id=?", a.Project, a.RunID)
+			case "authority-ended":
+				_, err = r.store.db.Exec("UPDATE flow_work_progress SET state='pending' WHERE project=? AND current_execution=?", a.Project, a.RunID)
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
-			want := ErrOperationProtected
-			if mode == "scope-ended" {
-				want = ErrExecutionHeld
+			if err := r.ValidateExecutionProcessAvailable(t.Context(), b, "process-b", "repo"); !errors.Is(err, ErrOperationContended) {
+				t.Fatal("live writer protection depended on historical authority", err)
 			}
-			if err := r.ValidateExecutionProcessAvailable(t.Context(), b, "process-b", "repo"); !errors.Is(err, want) || errors.Is(err, ErrOperationContended) {
-				t.Fatalf("invalid owner became wait/permission: %v", err)
-			}
-			if ok, err := r.ReserveExecutionOperation(t.Context(), b, "process-b", "repo"); ok || !errors.Is(err, want) {
-				t.Fatal(ok, err)
-			}
-			var count int
-			if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operations WHERE run_id=?`, b.RunID).Scan(&count); err != nil || count != 0 {
-				t.Fatal(count, err)
+			if ok, err := r.ReserveExecutionOperation(t.Context(), b, "process-b", "repo"); ok || err != nil {
+				t.Fatal("unjoined writer admitted a successor", ok, err)
 			}
 		})
 	}
 }
-
-func protectContendedOperation(t *testing.T, r Root, a ExecutionRequest, mode string) error {
-	t.Helper()
-	var err error
-	switch mode {
-	case "unknown":
-		err = r.SettleExecutionOperation(t.Context(), a, "process-a", false)
-	case "expired":
-		r.store.runtime.deadlines[a.RunID] = r.store.runtime.policy.Now()
-	case "epoch":
-		_, err = r.store.db.Exec(`UPDATE flow_execution_operations SET claim=json_set(claim,'$.Epoch',999) WHERE run_id=?`, a.RunID)
-	case "token":
-		_, err = r.store.db.Exec(`UPDATE flow_claims SET claim_token='taken-over' WHERE run_id=?`, a.RunID)
-	case "claim":
-		_, err = r.store.db.Exec(`UPDATE flow_execution_operations SET claim=json_set(claim,'$.Task','forged') WHERE run_id=?`, a.RunID)
-	case "resources":
-		_, err = r.store.db.Exec(`UPDATE flow_execution_resources SET resources='{}' WHERE run_id=?`, a.RunID)
-	case "mixed-static":
-		_, err = r.store.db.Exec(`UPDATE flow_execution_resources SET resources=json_set(resources,'$.EffectKeys',json('["repo"]')) WHERE run_id=?`, a.RunID)
-	case "scope-ended":
-		_, err = r.store.db.Exec(`UPDATE flow_execution_scopes SET approval=json_set(approval,'$.Active',json('false'))`)
-	}
-	return err
-}
-
 func TestOperationExactSelfAndSiblingAreDistinct(t *testing.T) {
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
@@ -98,8 +71,8 @@ func TestOperationExactSelfAndSiblingAreDistinct(t *testing.T) {
 	if err := r.SettleExecutionOperation(t.Context(), q, "process-first", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), q, "process-first", "repo"); !errors.Is(err, ErrOperationProtected) {
-		t.Fatal("self unknown escaped", err)
+	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "process-first", "repo"); ok || !errors.Is(err, ErrOperationReplayed) {
+		t.Fatal("joined unknown original call replayed", ok, err)
 	}
 }
 
@@ -115,9 +88,11 @@ func TestOperationLiveStaticHoldWaitsWithoutLosingProtection(t *testing.T) {
 	if ok, err := r.ReserveExecutionOperation(t.Context(), a, "process-a", "repo"); ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	r.store.runtime.deadlines[b.RunID] = r.store.runtime.policy.Now()
-	if err := r.ValidateExecutionProcessAvailable(t.Context(), a, "process-a", "repo"); !errors.Is(err, ErrOperationProtected) {
-		t.Fatal("stale static owner became wait", err)
+	if err := r.ReleaseExecutionResources(t.Context(), ExecutionClaim{Project: b.Project, RunID: b.RunID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ValidateExecutionProcessAvailable(t.Context(), a, "process-a", "repo"); err != nil {
+		t.Fatal("joined static writer retained occupancy", err)
 	}
 }
 

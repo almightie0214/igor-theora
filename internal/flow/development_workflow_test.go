@@ -9,11 +9,11 @@ import (
 )
 
 func developmentWorkflowFixture() (ExecutionRequest, SettleCommand, ReviewBinding) {
-	q := ExecutionRequest{Project: "project", RunID: "run", Epoch: 2, ClaimToken: "claim", Inputs: map[string]ArtifactBinding{
+	q := ExecutionRequest{Project: "project", RunID: "run", Inputs: map[string]ArtifactBinding{
 		"implementation": {Project: "project", ID: "implementation-artifact"},
 		"gate":           {Project: "project", ID: "gate-artifact"},
 	}}
-	return q, SettleCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}, reviewFixtureBinding()
+	return q, SettleCommand{Project: q.Project, RunID: q.RunID}, reviewFixtureBinding()
 }
 
 func TestDevelopmentWorkflowInterpretsPrepareAndPublishResults(t *testing.T) {

@@ -69,7 +69,7 @@ func (a sessionFixtureAdapter) prepare(t *testing.T, m RunManifest) (ContextView
 	command := SelectionCommand{Lane: m.Admission.Lane, Run: m.ID, Invocation: id, Dispatch: id + "-http"}
 	claim := originExecutionClaim(m.Admission.Origin.WorkExecution)
 	selected := SelectionReceipt{ID: id + "-selection", Policy: RotationSnapshot{Provider: request.Scope.Provider, Mode: RotationContinuity}, Cursor: 1, Reason: "deterministic-fixture"}
-	selected.Binding = CallBinding{Project: claim.Project, CommandID: selected.ID, RunID: claim.RunID, ClaimToken: claim.ClaimToken, Epoch: claim.Epoch, AgentRun: string(m.ID), Invocation: id, Dispatch: command.Dispatch, Route: SelectionRoute{Provider: request.Scope.Provider, Group: "local", Account: "local-fixture", Model: request.Scope.Model}}
+	selected.Binding = CallBinding{Project: claim.Project, CommandID: selected.ID, RunID: claim.RunID, AgentRun: string(m.ID), Invocation: id, Dispatch: command.Dispatch, Route: SelectionRoute{Provider: request.Scope.Provider, Group: "local", Account: "local-fixture", Model: request.Scope.Model}}
 	raw, _ := json.Marshal(command)
 	if err = a.store.transaction(ctx, func(tx *sql.Tx) error { return saveInvocationSelectionTx(ctx, tx, command, raw, selected) }); err != nil {
 		t.Fatal(err)

@@ -99,10 +99,9 @@ func toolEffectsTx(ctx context.Context, tx *sql.Tx, run AgentRunID, after string
 // It retains the admitted claim fence: a stale result cannot settle a new Run.
 // CommandID/ResultID identify the whole Run's unknown-effect result, not a page.
 type ToolQuarantine struct {
-	Project, CommandID, ResultID, RunID, ClaimToken string
-	Epoch                                           int64
-	AgentRun                                        AgentRunID
-	Class, EffectState, ReplayClass                 string
+	Project, CommandID, ResultID, RunID string
+	AgentRun                            AgentRunID
+	Class, EffectState, ReplayClass     string
 }
 
 // ReconcileToolEffects reports uncertainty to Flow; it never releases resources,
@@ -132,7 +131,7 @@ func (s *Store) ReconcileToolEffects(ctx context.Context, lane LaneRef, run Agen
 				return errors.New("WorkExecution origin required")
 			}
 			id := fmt.Sprintf("tool-unknown-%x", sha256.Sum256([]byte(run)))
-			return quarantine(ctx, ToolQuarantine{Project: string(origin.Project), CommandID: id, ResultID: id, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: run, Class: "effect_unknown", EffectState: "unknown", ReplayClass: "unknown"})
+			return quarantine(ctx, ToolQuarantine{Project: string(origin.Project), CommandID: id, ResultID: id, RunID: origin.RunID, AgentRun: run, Class: "effect_unknown", EffectState: "unknown", ReplayClass: "unknown"})
 		}
 		if len(effects) < 100 {
 			return nil

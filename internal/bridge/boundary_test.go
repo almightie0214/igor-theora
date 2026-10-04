@@ -72,6 +72,10 @@ func allowedBootstrapImport(owner, target string) bool {
 	if target == "budgetplan" {
 		return owner == "bridge" || owner == "flow" || owner == "studio"
 	}
+	// Native child creation and joining carry no subsystem state or database.
+	if target == "nativeprocess" {
+		return owner == "bridge" || owner == "studio" || owner == "maestro"
+	}
 	switch owner {
 	case "maestro":
 		return target == "bridgewire"
@@ -99,7 +103,7 @@ func TestMaestroWatchdogDependencyClosureExcludesDomainAndSQLite(t *testing.T) {
 		}
 		if strings.HasPrefix(dependency, prefix) {
 			owner := strings.Split(strings.TrimPrefix(dependency, prefix), "/")[0]
-			if owner != "maestro" && owner != "bridgewire" {
+			if owner != "maestro" && owner != "bridgewire" && owner != "nativeprocess" {
 				t.Errorf("Maestro has domain dependency %s", dependency)
 			}
 		}

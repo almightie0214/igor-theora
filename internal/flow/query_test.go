@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestQueryRuntimeReadyAndActive(t *testing.T) {
@@ -17,7 +16,7 @@ func TestQueryRuntimeReadyAndActive(t *testing.T) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -50,7 +49,7 @@ func TestQueryRuntimeReadyAndActive(t *testing.T) {
 func queryCounts(t *testing.T, r Root) [5]int {
 	t.Helper()
 	var counts [5]int
-	for i, table := range []string{"flow_events", "flow_receipts", "flow_executions", "flow_claims", "flow_epochs"} {
+	for i, table := range []string{"flow_events", "flow_receipts", "flow_executions", "flow_execution_resources", "flow_execution_observations"} {
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&counts[i]); err != nil {
 			t.Fatal(err)
 		}

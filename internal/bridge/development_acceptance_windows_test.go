@@ -137,7 +137,7 @@ func reopenDevelopmentFlow(t *testing.T, rt *bridgeRuntime) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(t.Context(), flow.RuntimePolicy{LeaseDuration: flowClaimLeaseDuration}); err != nil {
+	if err = reopened.Initialize(t.Context(), flow.RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	rt.root.flow = reopened
@@ -194,7 +194,7 @@ func assertChangedFinalizerProtected(t *testing.T, rt *bridgeRuntime, q flow.Exe
 	var artifacts, protected, active int
 	if err = rt.database.QueryRow(`SELECT
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
-(SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'),
+(SELECT count(*) FROM flow_execution_operations WHERE project='project' AND run_id=? AND operation_id='finalize' AND state='unknown'),
 (SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='active')`, q.RunID, q.RunID, q.RunID).Scan(&artifacts, &protected, &active); err != nil || artifacts != 0 || protected != 1 || active != 1 {
 		t.Fatal("changed workspace lost its original effect protection", artifacts, protected, active, err)
 	}
@@ -311,6 +311,7 @@ func assertDevelopmentPublished(t *testing.T, rt *bridgeRuntime, repo, base stri
 
 func developmentClaim(t *testing.T, rt *bridgeRuntime, id string, resources map[flow.WorkID]flow.ExecutionResources) flow.ExecutionRequest {
 	t.Helper()
+	resources = developmentCurrentResources(t, rt, resources)
 	receipt, err := rt.root.flow.Claim(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-" + id, Resources: resources, ReplayClass: flow.ReplayUnknown})
 	if err != nil || receipt.Request == nil {
 		t.Fatalf("claim %s: %+v %v", id, receipt, err)
@@ -354,7 +355,7 @@ func executeDevelopmentFixture(t *testing.T, rt *bridgeRuntime, q flow.Execution
 }
 
 func executeDevelopmentResult(ctx context.Context, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) (flow.SettleReceipt, error) {
-	command, executeErr := withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context) (flow.SettleCommand, error) {
+	command, executeErr := rt.agents.withDispatch(ctx, q, func(ctx context.Context) (flow.SettleCommand, error) {
 		return rt.agents.executeCommand(ctx, q, b)
 	})
 	if command.RunID == "" {
@@ -407,4 +408,30 @@ func TestDevelopmentNestedParents(t *testing.T) {
 		t.Fatalf("nested file content: %q %v", data, err)
 	}
 	t.Log("normal Implement fixture created the nested file with exact expected bytes")
+}
+
+// Fixture inputs name authored work. Claims always carry the concrete current
+// workflow units produced by the official Start boundary.
+func developmentCurrentResources(t *testing.T, rt *bridgeRuntime, authored map[flow.WorkID]flow.ExecutionResources) map[flow.WorkID]flow.ExecutionResources {
+	t.Helper()
+	if authored == nil {
+		return nil
+	}
+	state, err := rt.root.flow.QueryRuntime(t.Context(), "project", "goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := make(map[flow.WorkID]flow.ExecutionResources, len(authored))
+	for id, resources := range authored {
+		current[id] = resources
+		for _, task := range state.Snapshot.Bundle.Tasks {
+			for _, unit := range task.Workflow.Units {
+				if unit.AuthoredWork == id && unit.ID != id {
+					delete(current, id)
+					current[unit.ID] = resources
+				}
+			}
+		}
+	}
+	return current
 }

@@ -23,7 +23,7 @@ Studio는 실제 provider quota/reset, catalog, account, credential, authority�
 ## Crash와 중복 요청
 
 1. Studio transaction에서 선택 intent, account/credential revision, policy revision, cursor와 immutable operation binding을 함께 저장한다.
-2. binding은 Project/NodeRun/AgentRun/invocation/dispatch/route/epoch/token을 모두 포함한다.
+2. binding은 Project/ExecutionID/AgentRun/invocation/dispatch/route을 모두 포함한다.
 3. 재시작은 같은 Studio receipt를 읽고, intent가 있으면 HTTP를 다시 보내지 않는다.
 
 동일 selection의 concurrent replay는 cursor를 한 번만 전진시킨다. receipt는 증거이지 두 번째 dispatch 권한이 아니다.

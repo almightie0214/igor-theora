@@ -25,7 +25,7 @@ func startDevelopmentTask(t *testing.T, session *developmentSession, caller flow
 	return receipt
 }
 
-func TestStartRecoveryFailureReplayRequiresNewCommand(t *testing.T) {
+func TestAbortedStartReplayReturnsOriginalReceipt(t *testing.T) {
 	api, _, rt := localAPIFixture(t)
 	bundle := harnessBundle()
 	if _, err := rt.root.flow.Publish(t.Context(), flow.PublishCommand{Project: bundle.Project, CommandID: "publish-aborted-start", Bundle: bundle}); err != nil {
@@ -37,14 +37,15 @@ func TestStartRecoveryFailureReplayRequiresNewCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := flow.StartExecutionCommand{Target: preview.Target, CommandID: "aborted-start", Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "fixture Start"}
-	if _, err = rt.root.flow.StartExecution(t.Context(), caller, command); err != nil {
+	original, err := rt.root.flow.StartExecution(t.Context(), caller, command)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err = rt.root.flow.AbortExecutionStart(t.Context(), bundle.Project, command.CommandID, nil); err != nil {
 		t.Fatal(err)
 	}
 	session := developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}}
-	if _, err = session.startExecution(t.Context(), caller, command); !errors.Is(err, flow.ErrExecutionStartStale) {
+	if replay, replayErr := session.startExecution(t.Context(), caller, command); replayErr != nil || !reflect.DeepEqual(replay, original) {
 		t.Fatal(err)
 	}
 	replacementPreview, err := rt.root.flow.PreviewExecutionStart(t.Context(), caller, flow.ExecutionStartPreviewRequest{Target: command.Target})
@@ -55,8 +56,8 @@ func TestStartRecoveryFailureReplayRequiresNewCommand(t *testing.T) {
 	if _, err = rt.root.flow.StartExecution(t.Context(), caller, replacement); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = session.startExecution(t.Context(), caller, command); !errors.Is(err, flow.ErrExecutionStartStale) {
-		t.Fatal("aborted command replay succeeded after replacement", err)
+	if replay, replayErr := session.startExecution(t.Context(), caller, command); replayErr != nil || !reflect.DeepEqual(replay, original) {
+		t.Fatal("aborted command replay lost immutable receipt after replacement", err)
 	}
 }
 
@@ -130,8 +131,8 @@ func TestStartReplayAfterRecoveryKeepsReceiptAndProgress(t *testing.T) {
 		}
 		select {
 		case <-wake:
+			t.Fatal("lost-response replay dispatched execution")
 		default:
-			t.Fatal("lost-response replay did not wake execution")
 		}
 	}
 	after, err := r.QueryExecutionScope(t.Context(), command.Target.Project)

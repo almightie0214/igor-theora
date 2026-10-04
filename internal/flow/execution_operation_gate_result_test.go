@@ -64,8 +64,7 @@ func assertAcceptedGateTriage(t *testing.T, r Root, q ExecutionRequest, accepted
 func sameAcceptedGateSource(after, source ExecutionOperationSource) bool {
 	return after.Operation.ID == source.Operation.ID && after.Operation.Key == source.Operation.Key && after.Operation.State == "settled" &&
 		after.ResultDigest == source.ResultDigest && bytes.Equal(after.Result, source.Result) &&
-		after.Request.RunID == source.Request.RunID && after.Request.Epoch == source.Request.Epoch &&
-		after.Request.ClaimToken == source.Request.ClaimToken
+		after.Request.RunID == source.Request.RunID
 }
 
 func interruptOwnerGateResult(t *testing.T, r Root, q ExecutionRequest) ExecutionOperationSource {
@@ -76,6 +75,7 @@ func interruptOwnerGateResult(t *testing.T, r Root, q ExecutionRequest) Executio
 	if err := r.SettleExecutionOperation(t.Context(), q, "gate", false); err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	stop := successResult(q)
 	stop.CommandID, stop.ResultID = "interrupted-owner-gate", "interrupted-owner-gate"
 	stop.Class, stop.EffectState, stop.Outputs = "effect_unknown", "unknown", nil
@@ -83,4 +83,46 @@ func interruptOwnerGateResult(t *testing.T, r Root, q ExecutionRequest) Executio
 		t.Fatal(err)
 	}
 	return readOperationSource(t, r, q, "gate")
+}
+
+func TestExecutionOperationGateReceiptBetweenObservationAndAcceptance(t *testing.T) {
+	r, q, candidate := confirmationGateFixture(t)
+	reserveOperation(t, r, q, "gate", "gate-repository")
+	if err := r.SettleExecutionOperation(t.Context(), q, "gate", false); err != nil {
+		t.Fatal(err)
+	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
+	original := successResult(q)
+	original.CommandID, original.ResultID = "gate-original-"+q.RunID, "gate-original-"+q.RunID
+	original.Class, original.EffectState, original.Outputs = "effect_unknown", "unknown", nil
+	if _, err := r.ObserveExecution(t.Context(), original); err != nil {
+		t.Fatal(err)
+	}
+	source := readOperationSource(t, r, q, "gate")
+	if source.RunState != "observed" {
+		t.Fatal(source.RunState)
+	}
+	binding := reviewFixtureBinding()
+	binding.Candidate = candidate
+	base := successResult(q)
+	base.CommandID, base.ResultID = original.CommandID, original.ResultID
+	result, err := CompleteDevelopmentGateResult(base, q, ReviewGateEvidence{Binding: binding, Outcome: "pass"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := r.AcceptExecutionOperationResult(t.Context(), source, binding.Gate.Digest, result, ""); err != nil || len(out.Artifacts) != 0 {
+		t.Fatal("owner receipt overwrote or conflicted with pending original observation", out, err)
+	}
+	after := readOperationSource(t, r, q, "gate")
+	if !bytes.Equal(source.Result, after.Result) || source.ResultDigest != after.ResultDigest {
+		t.Fatal("original observation changed")
+	}
+	if _, err := r.AcceptExecution(t.Context(), original); err != nil {
+		t.Fatal(err)
+	}
+	stopped := readOperationSource(t, r, q, "gate")
+	out, err := r.AcceptExecutionOperationResult(t.Context(), stopped, binding.Gate.Digest, result, "")
+	if err != nil || out.Artifacts["gate"].ProducerRun != q.RunID {
+		t.Fatal("late owner evidence did not advance stopped Gate", out, err)
+	}
 }

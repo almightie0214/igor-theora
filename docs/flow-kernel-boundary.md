@@ -11,7 +11,7 @@
 | Project-scoped publish, revision CAS, historical query, receipt | `internal/flow/publish.go`, `canonical.go` |
 | Persisted current ready/runtime query | `Root.QueryRuntime(ctx, project, goal)` — `internal/flow/query.go` |
 | Pure AND/branch/skip/Task·Goal completion | `internal/flow/frontier.go`, `decision*.go` |
-| Epoch, atomic claim, fixed revision/input binding/policy, lease | `internal/flow/claim.go`, `runtime.go` |
+| Unique ExecutionID, atomic claim, fixed revision/input binding/policy | `internal/flow/claim.go`, `runtime.go` |
 | Result/Artifact settlement, normalized failure, retry/park/resume | `internal/flow/settle.go`, `failure_policy.go`, `resume.go` |
 | Interrupted recovery, stale token rejection, quarantine | `internal/flow/recovery.go` |
 | Initialize-before-ready, shutdown-before-DB/lock-release | `internal/bridge/runtime.go`, `internal/flow/root.go` |
@@ -26,7 +26,7 @@ Bridge는 exclusive data-directory lease 아래 DB를 열고 `flow.Open`과 `Ini
 
 모든 값은 하나의 read transaction에서 읽은 owned value다. 다른 project의 identity/evidence는 반환하지 않는다. `SlotState`는 exact claim/resource 상태 projection이며 실행 수 상한이 아니다. Query는 admission/writer 순서로 짧게 직렬화하여 settlement와 in-memory retry 관측도 일치시킨다. RetryNotBefore는 evaluator용 대기 관측이고 원 duration은 `Nodes.RetryDelay`다. Query는 Claim과 같은 monotonic retry anchor를 최초 관측할 수 있지만 기간·소비량을 리셋하지 않는다. Reopen은 기존 정책대로 첫 관측부터 보수적인 full wait를 적용한다.
 
-조회는 Run·slot·event·receipt·lifecycle을 쓰지 않으며 lease recovery나 실행권을 부여하지 않는다. 실제 실행에는 여전히 `Claim`이 필요하다. DB handle, claim token, Artifact payload, HTTP/CLI/UI 및 B4 reconciliation API는 노출하지 않는다.
+조회는 Run·slot·event·receipt·lifecycle을 쓰지 않으며 실행 복구나 실행권을 부여하지 않는다. 실제 실행에는 여전히 `Claim`이 필요하다. DB handle, Artifact payload, HTTP/CLI/UI 및 B4 reconciliation API는 노출하지 않는다.
 
 ## 실행 검증 evidence
 

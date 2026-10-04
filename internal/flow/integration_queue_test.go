@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func integrationBundle(project ProjectKey, target string, priority int) GoalBundle {
@@ -70,6 +69,7 @@ func integrationReadyBundle(t *testing.T, r Root, b GoalBundle) SettleCommand {
 		data := []byte("fixture")
 		c.Outputs = append(c.Outputs, ArtifactOutput{Port: p.Name, Type: p.Type, Payload: data, Digest: sha256.Sum256(data)})
 	}
+	joinExecutionFixture(t, r, c.Project, c.RunID)
 	if _, err := r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func integrationRoot(t *testing.T) Root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -102,6 +102,7 @@ func TestIntegrationQueueDurableReadinessOrder(t *testing.T) {
 	if before[0].Project != "z-first" || before[1].Project != "a-second" || before[2].Project != "m-third" {
 		t.Fatalf("order: %+v", before)
 	}
+	joinExecutionFixture(t, r, c.Project, c.RunID)
 	if _, err := r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}

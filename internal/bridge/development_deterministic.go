@@ -59,7 +59,7 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 	if q.Handoff == nil || q.Handoff.SourceRun != submission.WorkExecution || q.Handoff.SubmissionDigest != material.Inputs["submission"].Digest {
 		return flow.SettleCommand{}, studio.ErrConflict
 	}
-	finalization := studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 	receipt, found, err := a.store.ReplayImplementationFinalization(ctx, submission, finalization)
 	if err != nil {
 		return flow.SettleCommand{}, err

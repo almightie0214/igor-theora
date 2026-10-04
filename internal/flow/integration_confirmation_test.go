@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 )
 
 func confirmationFixture(t *testing.T) (Root, ConfirmIntegrationCommand) {
@@ -22,7 +21,8 @@ func admitConfirmationFixture(t *testing.T, r Root, c AdmitIntegrationCommand) C
 		t.Fatal(err)
 	}
 	i := a.Intent
-	return ConfirmIntegrationCommand{Project: c.Request.Project, CommandID: "confirm", Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: i.Request.RunID, Epoch: i.Request.Epoch, ClaimToken: i.Request.ClaimToken, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: i.Candidate.Binding.Commit}}
+	joinExecutionFixture(t, r, c.Request.Project, c.Request.RunID)
+	return ConfirmIntegrationCommand{Project: c.Request.Project, CommandID: "confirm", Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: i.Request.RunID, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: i.Candidate.Binding.Commit}}
 }
 
 func TestIntegrationConfirmationCompletesAndClaimsOnce(t *testing.T) {
@@ -45,7 +45,7 @@ func TestIntegrationConfirmationCompletesAndClaimsOnce(t *testing.T) {
 			t.Fatal(replay, err)
 		}
 	}
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "next"})
@@ -77,7 +77,7 @@ func assertConfirmationState(t *testing.T, r Root, c ConfirmIntegrationCommand) 
 func TestIntegrationConfirmationAfterRecoveryPreservesRun(t *testing.T) {
 	r, c := confirmationFixture(t)
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.ConfirmIntegration(context.Background(), c); err != nil {

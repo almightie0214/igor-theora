@@ -8,7 +8,7 @@ import (
 // Accepted findings finish the old candidate path. Release its scheduling turn
 // atomically with settlement; a repair round, when available, joins normal
 // readiness order after Fix completes. A result never proves other retained effects safe.
-func releaseIntegrationFindingRound(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, b GoalBundle, p DevelopmentExpansionPlan) error {
+func releaseIntegrationFindingRound(ctx context.Context, tx *sql.Tx, rt *runtimeState, q ExecutionRequest, c SettleCommand, b GoalBundle, p DevelopmentExpansionPlan) error {
 	if c.Outcome != string(DevelopmentChangesRequested) && c.Outcome != string(DevelopmentGateViolation) {
 		return nil
 	}
@@ -20,7 +20,7 @@ func releaseIntegrationFindingRound(ctx context.Context, tx *sql.Tx, q Execution
 	if err != nil {
 		return err
 	}
-	out, err := integrationReservationEffects(ctx, tx, e, g)
+	out, err := integrationReservationEffects(ctx, tx, rt, e, g)
 	if err != nil {
 		return err
 	}

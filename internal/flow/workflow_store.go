@@ -53,9 +53,6 @@ func ensureWorkflowClaim(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) e
 		return ErrStaleRun
 	}
 	q.SessionPurpose, q.ContextKey = u.SessionPurpose, u.ContextKey
-	if q.ResumeExisting {
-		return nil
-	}
 	if err = loadWorkflowSessionSource(ctx, tx, q); err != nil {
 		return err
 	}

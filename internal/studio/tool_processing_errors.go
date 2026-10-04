@@ -2,6 +2,7 @@ package studio
 
 import (
 	"errors"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"strings"
 )
 
@@ -112,6 +113,9 @@ func capabilityUnavailableError(cause error) *toolCallError {
 func classifyToolError(err error) *toolCallError {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, nativeprocess.ErrCleanupIncomplete) {
+		return &toolCallError{Code: ToolCodeInvestigationRequired, Message: err.Error(), cause: err}
 	}
 	if errors.Is(err, ErrToolResourceProtected) {
 		return &toolCallError{Code: ToolCodeResourceProtected, Message: ErrToolResourceProtected.Error(), cause: err}

@@ -4,9 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"io"
 	"os"
-	"os/exec"
 	"sync"
 	"time"
 )
@@ -24,7 +24,7 @@ const (
 )
 
 type childRecord struct {
-	command              *exec.Cmd
+	command              *nativeprocess.Cmd
 	process              *os.Process
 	pid                  int
 	spawnID              string
@@ -56,7 +56,7 @@ func newSpawnID() (string, error) {
 }
 
 func startChild(config Config, generation uint64, spawnID string) (*childRecord, error) {
-	command := exec.Command(config.BridgeBin,
+	command := nativeprocess.Command(config.BridgeBin,
 		"--data-dir", config.DataDir,
 		"--spawn-id", spawnID,
 	)

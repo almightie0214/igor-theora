@@ -14,15 +14,20 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func workspaceRecoveryFixture(t *testing.T, before ...func(*bridgeRuntime, flow.ExecutionRequest)) (*developmentSession, AgentBinding, flow.ExecutionRequest, studio.WorktreeReceipt) {
+func workspaceRecoveryFixture(t *testing.T, inventory ...string) (*developmentSession, AgentBinding, flow.ExecutionRequest, studio.WorktreeReceipt) {
 	t.Helper()
 	ctx := context.Background()
-	rt, b := developmentRuntimeFixture(t)
+	rt, b := developmentRuntimeFixture(t, inventory...)
 	repo, base, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
 	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	b.Execution.Scratch = t.TempDir()
 	c := DevelopmentTaskConfig{Goal: bundle.ID, Task: bundle.Tasks[0].ID, Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}
+	current, err := rt.root.flow.QueryRuntime(ctx, bundle.Project, bundle.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Workflow = current.Snapshot.Bundle.Tasks[0].Workflow.WorkflowRun
 	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{Tasks: []DevelopmentTaskConfig{c}}}
 	planned, err := planSessionTask(bundle.Project, c)
 	if err != nil {
@@ -31,9 +36,7 @@ func workspaceRecoveryFixture(t *testing.T, before ...func(*bridgeRuntime, flow.
 	b = planned.Stages[flow.DevelopmentImplement]
 	resources := map[flow.WorkID]flow.ExecutionResources{"implement": sessionResources(b)}
 	q := developmentClaim(t, rt, "incomplete-workspace", resources)
-	for _, setup := range before {
-		setup(rt, q)
-	}
+
 	if err = s.allocateTaskPaths(ctx, q, b); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +62,11 @@ func workspaceRecoveryFixture(t *testing.T, before ...func(*bridgeRuntime, flow.
 	if err == nil {
 		t.Fatal("injection failed")
 	}
+	// The injected native operation has returned and joined; the fixture owns
+	// the executor boundary because it calls the body without withDispatch.
+	if err = rt.root.flow.ReleaseExecutionResources(ctx, flow.ExecutionClaim{Project: q.Project, RunID: q.RunID}); err != nil {
+		t.Fatal(err)
+	}
 	result := agentResultCommand(q)
 	result.Class, result.EffectState = "effect_unknown", "unknown"
 	if _, err = rt.root.flow.Settle(ctx, result); err != nil {
@@ -74,7 +82,11 @@ func workspaceRecoveryFixture(t *testing.T, before ...func(*bridgeRuntime, flow.
 func TestDevelopmentWorkspaceRecoverySameTask(t *testing.T) {
 	for _, state := range []string{"branch", "registered"} {
 		t.Run(state, func(t *testing.T) {
-			s, b, q, intent := workspaceRecoveryFixture(t)
+			var inventory []string
+			if state == "registered" {
+				inventory = []string{"retained.txt"}
+			}
+			s, b, q, intent := workspaceRecoveryFixture(t, inventory...)
 			ctx := context.Background()
 			before, err := s.rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.RunID)
 			if err != nil {
@@ -150,7 +162,7 @@ func TestDevelopmentWorkspaceRecoveryRejectsOtherEffectsAndScope(t *testing.T) {
 		t.Fatal("foreign path authorized")
 	}
 	bad := source
-	bad.Request.ClaimToken = "other"
+	bad.Request.RunID = "other"
 	if err = s.rt.root.flow.ValidateWorkspaceRecovery(ctx, bad, intent.Path); err == nil {
 		t.Fatal("foreign claim authorized")
 	}

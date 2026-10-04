@@ -20,6 +20,7 @@ func headChangeFixture(t *testing.T) (Root, SettleCommand, IntegrationIntent) {
 	e := IntegrationHeadChangeEvidence{Intent: a.Intent.Identity, Reservation: a.Intent.Reservation, Binding: c.Candidate.Binding, IntegrationGitTargetKey: c.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: c.Candidate.IntegrationBranchRef, ObservedHead: strings.Repeat("e", 40), NotStarted: true}
 	result.Outputs[0].Payload = canonicalJSON(e)
 	result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	return r, result, a.Intent
 }
 
@@ -175,6 +176,7 @@ func TestIntegrationHeadChangeRepeatedAttemptsStayInSourceRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, second.Project, second.RunID)
 	if _, err = r.SettleDevelopment(t.Context(), second, DevelopmentExpansionApplication{Plan: secondPlan}); err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +204,7 @@ func settleHeadChangeAttemptToPublish(t *testing.T, r Root, project ProjectKey, 
 		outcome := []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}[i]
 		result := developmentStageResult(*claim.Request, stage, outcome, prefix+"-result-"+string(stage))
 		setNewHeadReviewPayload(t, r, &result, stage, binding)
+		joinExecutionFixture(t, r, result.Project, result.RunID)
 		if _, err = r.SettleDevelopment(t.Context(), result, developmentApplication(t, r, result)); err != nil {
 			t.Fatal(stage, err)
 		}

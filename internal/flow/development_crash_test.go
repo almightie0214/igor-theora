@@ -85,11 +85,10 @@ func developmentCrashChild(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Restore only the persisted owner's fencing values in this fault-injection
-	// process. No new epoch/recovery is started while simulating the original write.
-	r.store.runtime.epoch = input.Result.Epoch
+	// This subprocess exercises only the original owner's database commit fault.
+	// It does not initialize recovery or dispatch another executor.
+	r.store.runtime.initialized = true
 	r.store.runtime.policy.Now = time.Now
-	r.store.runtime.deadlines = map[string]time.Time{input.Result.RunID: time.Now().Add(time.Minute)}
 	conn, err := r.store.connection(ctx)
 	if err != nil {
 		t.Fatal(err)

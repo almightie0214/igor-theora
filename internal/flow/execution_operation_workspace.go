@@ -19,7 +19,7 @@ type WorkspaceOperationReceipt struct {
 // AcceptWorkspaceOperation chooses the continuation inside the lifecycle owner.
 // A stopped pre-admission Run requires sole-workspace evidence before a new Run
 // becomes eligible. A crash with no result only settles the original operation;
-// the ordinary scheduler must transfer that same Run under a new claim.
+// the ordinary scheduler creates a distinct execution identity.
 func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOperationSource, receipt WorkspaceOperationReceipt) error {
 	if r.store == nil {
 		return ErrRuntimeUnavailable
@@ -49,7 +49,7 @@ func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOper
 	return r.store.write(ctx, func(tx *sql.Tx) error {
 		var prior WorkspaceOperationReceipt
 		found, err := loadCommandReceipt(ctx, tx, q.Project, id, digest, &prior)
-		if err != nil || (found && source.RunState == "running") {
+		if err != nil || (found && source.RunState != "suspended") {
 			return err
 		}
 		if found {

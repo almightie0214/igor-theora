@@ -8,19 +8,20 @@ import (
 // Trusted Bridge execution authority, separate from immutable Run admission.
 // It is fixed for an executor lifetime and is never replaced by a latest-token lookup.
 type CallExecutionClaim struct {
-	Project    string
-	RunID      string
-	Epoch      int64
-	ClaimToken string
+	Project string
+	RunID   string
 }
 
 func originExecutionClaim(n *WorkExecutionRequest) CallExecutionClaim {
-	return CallExecutionClaim{n.Project, n.RunID, n.Epoch, n.ClaimToken}
+	return CallExecutionClaim{n.Project, n.RunID}
 }
 func bindingExecutionClaim(b CallBinding) CallExecutionClaim {
-	return CallExecutionClaim{b.Project, b.RunID, b.Epoch, b.ClaimToken}
+	return CallExecutionClaim{b.Project, b.RunID}
 }
 func (e *AgentExecutor) bindExecutionClaim(ctx context.Context, c *LoopCommand, m RunManifest) error {
+	if m.Admission.Origin.WorkExecution == nil || m.Admission.Origin.WorkExecution.recordedAuthority || string(m.ID) != m.Admission.Origin.WorkExecution.RunID {
+		return ErrConflict
+	}
 	original := originExecutionClaim(m.Admission.Origin.WorkExecution)
 	if c.Claim == nil {
 		c.Claim = &original
@@ -28,6 +29,10 @@ func (e *AgentExecutor) bindExecutionClaim(ctx context.Context, c *LoopCommand, 
 	if c.Claim.Project != original.Project || c.Claim.RunID != original.RunID {
 		return ErrConflict
 	}
+	// Capture the value once; a caller changing its own request after admission
+	// cannot turn the original executor into another execution.
+	captured := *c.Claim
+	c.Claim = &captured
 	return nil
 }
 

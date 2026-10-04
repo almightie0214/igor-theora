@@ -11,7 +11,7 @@ import (
 // A changed execution identity or settled supervisory recovery receives a new
 // Lane. Portable Session, workspace, checkpoint and usage remain unchanged.
 func (s *Store) recoverWorkLane(ctx context.Context, c *AdmissionCommand, previous RunManifest) error {
-	result, err := s.workSessionResult(ctx, previous)
+	result, err := s.workSourceResult(ctx, *c.Origin.WorkExecution, previous)
 	if err != nil {
 		return err
 	}
@@ -30,6 +30,22 @@ func (s *Store) recoverWorkLane(ctx context.Context, c *AdmissionCommand, previo
 	}
 	c.Lane = lane
 	return nil
+}
+
+// Retired executors remain immutable history. Flow's exact new-attempt lineage
+// permits reading an unfinished source without manufacturing a loop result.
+func (s *Store) workSourceResult(ctx context.Context, q WorkExecutionRequest, m RunManifest) (LoopResult, error) {
+	result, err := s.workSessionResult(ctx, m)
+	if errors.Is(err, ErrConflict) && sameStartReplacement(q, m.Admission.Origin.WorkExecution) {
+		var raw []byte
+		if readErr := s.db.QueryRowContext(ctx, `SELECT result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&raw); readErr != nil {
+			return LoopResult{}, readErr
+		}
+		if len(raw) == 0 {
+			return LoopResult{}, nil
+		}
+	}
+	return result, err
 }
 
 func (s *Store) workSessionResult(ctx context.Context, m RunManifest) (out LoopResult, err error) {

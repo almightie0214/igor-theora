@@ -21,7 +21,7 @@ func executeTaskInputProbe(ctx context.Context, rt *bridgeRuntime, q flow.Execut
 		return studio.LoopResult{}, err
 	}
 	input := studio.InvocationRequest{ID: "probe", Scope: studio.InvocationScope{Provider: "provider", Principal: "fixture", Model: "model", Protocol: "fixture-protocol"}, RouteRevision: "fixture", CapabilityRevision: "fixture", OutputContract: material.Role.Output, Content: []studio.InvocationContent{{ID: "fixture-reference", Role: "user", Kind: "text", Text: "Observe the real operator input boundary only."}}}
-	c := studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, Claim: &studio.CallExecutionClaim{Project: string(q.Project), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}, Progress: studio.ProgressPolicy{Revision: "task-input-probe", WindowSteps: 2}}
+	c := studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, Claim: &studio.CallExecutionClaim{Project: string(q.Project), RunID: q.RunID}, Progress: studio.ProgressPolicy{Revision: "task-input-probe", WindowSteps: 2}}
 	return studio.NewAgentExecutor(rt.agents.store, authority).ExecutePreparedRun(ctx, c, input, func(_ context.Context, packet studio.InvocationRequest) (string, error) {
 		observe(packet)
 		return "", errTaskInputProbe

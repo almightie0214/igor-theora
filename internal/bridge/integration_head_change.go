@@ -19,7 +19,7 @@ func IntegrationConflictCommand(commandID string, i flow.IntegrationIntent, e st
 // NotStarted. The caller retains errors/evidence; this does not perform Git I/O.
 func NormalizeIntegrationHeadChange(i flow.IntegrationIntent, e studio.IntegrationPublishEvidence) (flow.IntegrationHeadChangeEvidence, error) {
 	q, b := i.Request, i.Candidate.Binding
-	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 	if e.Outcome != "head_changed" || e.EffectState != "not_started" || e.RefConfirmed {
 		return flow.IntegrationHeadChangeEvidence{}, flow.ErrIntegrationReconciliationRequired
 	}

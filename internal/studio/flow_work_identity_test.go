@@ -98,7 +98,7 @@ func TestLongFlowWorkIdentityWorkspaceCaptureAndCandidate(t *testing.T) {
 	if err != nil || reopened != w {
 		t.Fatal("workspace replay changed owner identity", err)
 	}
-	capture := ImplementationCommand{Worktree: w, Commit: w.BaseCommit, SourceAgentRun: "source-agent", Finalization: ImplementationFinalization{WorkUnit: longFlowWorkIdentity("finalize"), RunID: "finalize-run", Epoch: 1}}
+	capture := ImplementationCommand{Worktree: w, Commit: w.BaseCommit, SourceAgentRun: "source-agent", Finalization: ImplementationFinalization{WorkUnit: longFlowWorkIdentity("finalize"), RunID: "finalize-run"}}
 	reference, err := CaptureImplementation(t.Context(), capture, lease)
 	if err != nil {
 		t.Fatal("capture rejected finalization identity", err)
@@ -114,7 +114,7 @@ func assertLongWorkCandidate(t *testing.T, capture ImplementationCommand, refere
 	t.Helper()
 	w := capture.Worktree
 	origin := w.Origin
-	origin.WorkUnit, origin.RunID, origin.ClaimToken = longFlowWorkIdentity("prepare"), "prepare-run", "prepare-claim"
+	origin.WorkUnit, origin.RunID = longFlowWorkIdentity("prepare"), "prepare-run"
 	branch := strings.TrimSpace(worktreeGit(t, w.GitRepository, "symbolic-ref", "HEAD"))
 	command := CandidateCommand{Workspace: WorktreeCommand{Origin: origin, GitRepository: w.GitRepository, Root: candidateTempDir(t), BaseCommit: w.BaseCommit}, IntegrationBranchRef: branch, IntegrationGitTarget: candidateTargetFixture(t, w.GitRepository, branch), Implementation: reference, Strategy: CandidateStrategy}
 	prepared, err := PrepareCandidate(t.Context(), command, lease)
@@ -133,7 +133,7 @@ func TestLongFlowWorkIdentityFinalizationRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	finalization := ImplementationFinalization{WorkUnit: longFlowWorkIdentity("finalize"), RunID: "long-work-finalization", Epoch: 2}
+	finalization := ImplementationFinalization{WorkUnit: longFlowWorkIdentity("finalize"), RunID: "long-work-finalization"}
 	recovery := ImplementationRecoveryCommand{Worktree: w, Submission: submission, Finalization: finalization}
 	if _, err = s.BeginImplementationFinalization(t.Context(), submission, finalization); err != nil {
 		t.Fatal(err)

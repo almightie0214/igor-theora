@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestTaskCompletionStartWorkflowsCoverSelectedMembership(t *testing.T) {
@@ -132,7 +131,7 @@ func TestTaskCompletionNewStartReceiptSurvivesRestartWithoutAuthority(t *testing
 		t.Fatal(err)
 	}
 	reopened := reopenDevelopmentDatabase(t, r)
-	if err = reopened.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -142,12 +141,12 @@ func TestTaskCompletionNewStartReceiptSurvivesRestartWithoutAuthority(t *testing
 		}
 	}
 	state, err := reopened.QueryExecutionStartReplayState(t.Context(), b.Project, command.CommandID)
-	if err != nil || state.Scope.Active {
-		t.Fatal("replay authorized old epoch", state, err)
+	if err != nil || !state.Scope.Active || len(reopened.store.runtime.liveExecutions) != 0 {
+		t.Fatal("receipt replay changed scope or dispatched an executor", state, err)
 	}
-	claim, err := reopened.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "old-epoch-claim"})
-	if err != nil || claim.Request != nil {
-		t.Fatal("old epoch dispatched", claim, err)
+	claim, err := reopened.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fresh-attempt-after-reopen"})
+	if err != nil || claim.Request == nil || claim.Request.RunID == q.RunID {
+		t.Fatal("new attempt missing or old execution reused", claim, err)
 	}
 	next := startFreshWorkflowRecovery(t, reopened, ExecutionRequest{Project: q.Project, Goal: q.Goal, Task: q.Task, RunID: "after-reopen"})
 	if next.Workflows[0].WorkflowRun == receipt.Workflows[0].WorkflowRun {

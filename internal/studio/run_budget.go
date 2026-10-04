@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 )
 
-// A terminal local stop permits budget handoff only when no earlier effect or
-// required meter/settlement remains unresolved. It never edits uncertainty lists.
+// Budget handoff requires settled provider HTTP effects and required meters.
+// UnsettledEffects records provider dispatch uncertainty, not native writer
+// liveness; the current execution authority owns that separate boundary.
+// This check never edits either uncertainty list.
 func runBudgetSettled(b BudgetSummary) bool {
 	return len(b.Unsettled) == 0 && len(b.UnsettledEffects) == 0 && !b.cappedMeterUnknown()
 }
 
-// Admission and context recovery require all earlier effects and meters to be
-// settled. Elapsed time never grants or revokes execution authority.
+// Admission and context recovery require earlier provider HTTP effects and
+// meters to be settled. Elapsed time never grants or revokes execution authority.
 func (s *Store) invocationExecutionReady(ctx context.Context, c LoopCommand) error {
 	var raw []byte
 	if err := s.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, c.Run).Scan(&raw); err != nil {

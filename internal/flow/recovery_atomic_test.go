@@ -63,7 +63,7 @@ func TestRecoveryRollbackAndExhaustion(t *testing.T) {
 			if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "p", Bundle: b}); err != nil {
 				t.Fatal(err)
 			}
-			policy := RuntimePolicy{LeaseDuration: time.Minute}
+			policy := RuntimePolicy{}
 			if err = r.Initialize(ctx, policy); err != nil {
 				t.Fatal(err)
 			}
@@ -99,15 +99,19 @@ func assertRecoveryRollback(t *testing.T, r Root, q ExecutionRequest, policy Run
 	if _, err := r.Claim(ctx, claim); err == nil {
 		t.Fatal("takeover failure ignored")
 	}
-	var token string
-	if err := r.store.db.QueryRow("SELECT claim_token FROM flow_execution_records WHERE id=?", q.RunID).Scan(&token); err != nil || token != q.ClaimToken {
-		t.Fatal("partial takeover", err)
+	var current string
+	var count int
+	if err := r.store.db.QueryRow("SELECT current_execution FROM flow_work_progress WHERE project=? AND workflow_id=? AND id=?",q.Project,q.WorkflowRun,q.WorkUnit).Scan(&current);err!=nil||current!=q.RunID {
+		t.Fatal("failed recovery replaced current execution",current,err)
+	}
+	if err:=r.store.db.QueryRow("SELECT count(*) FROM flow_executions WHERE project=?",q.Project).Scan(&count);err!=nil||count!=1||len(r.store.runtime.liveExecutions)!=0 {
+		t.Fatal("failed recovery leaked execution or occupancy",count,err)
 	}
 	if _, err := r.store.db.Exec("DROP TRIGGER reject_recovery"); err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, claim)
-	if err != nil || next.Request == nil || next.Request.RunID != q.RunID {
+	if err != nil || next.Request == nil || next.Request.RunID == q.RunID {
 		t.Fatal(next, err)
 	}
 	var used int

@@ -87,7 +87,7 @@ func assertStoppedGateSourcePreserved(t *testing.T, f *sessionFixture, original 
 	t.Helper()
 	q := original.Request
 	current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "gate")
-	if err != nil || current.RunState != "suspended" || current.Operation.State != "settled" || current.CurrentEpoch != original.CurrentEpoch || current.CurrentClaimToken != original.CurrentClaimToken || current.ResultDigest != original.ResultDigest || !bytes.Equal(current.Result, original.Result) {
+	if err != nil || current.RunState != "suspended" || current.Operation.State != "settled" || !bytes.Equal(current.OriginClaim, original.OriginClaim) || current.ResultDigest != original.ResultDigest || !bytes.Equal(current.Result, original.Result) {
 		t.Fatal("recovery changed original result or claim", current, err)
 	}
 }

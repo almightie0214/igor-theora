@@ -57,6 +57,7 @@ func runDevelopmentCorrection(t *testing.T, r Root, source SettleCommand, goal G
 		if stage == DevelopmentFix {
 			bindWorkflowFixEvidence(t, r, *claim.Request, &source)
 		}
+		joinExecutionFixture(t, r, source.Project, source.RunID)
 		if _, err := r.SettleDevelopment(t.Context(), source, developmentApplication(t, r, source)); err != nil {
 			t.Fatalf("%s settle: %v", id, err)
 		}

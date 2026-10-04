@@ -3,6 +3,7 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -247,7 +248,7 @@ func (f *workspaceCancelFixture) plainWake(t *testing.T, id string, original flo
 func (f *workspaceCancelFixture) assertOriginal(t *testing.T, original flow.ExecutionOperationSource) {
 	t.Helper()
 	after := f.source(t, original.Request.RunID)
-	if after.RunState != "suspended" || after.CurrentEpoch != original.CurrentEpoch || after.CurrentClaimToken != original.CurrentClaimToken ||
+	if after.RunState != "suspended" || !bytes.Equal(after.OriginClaim, original.OriginClaim) ||
 		!reflect.DeepEqual(after.Request, original.Request) || !reflect.DeepEqual(after.Result, original.Result) || after.ResultDigest != original.ResultDigest {
 		t.Fatal("recovery rewrote the original canceled Run/result/claim")
 	}
@@ -316,7 +317,7 @@ func (f *workspaceCancelFixture) assertResumeLineage(t *testing.T, original flow
 		t.Fatal("explicit request did not complete one replacement Implement Run", result, len(f.claims))
 	}
 	q := f.claims[1]
-	if q.RunID != result.RunID || q.ResumeExisting || !reflect.DeepEqual(q.ReplacedRuns, []string{original.Request.RunID}) || q.Epoch <= original.Request.Epoch || f.workspaces[1] != workspace || f.approvals[0] == f.approvals[1] {
+	if q.RunID != result.RunID || !reflect.DeepEqual(q.ReplacedRuns, []string{original.Request.RunID}) || q.RunID == original.Request.RunID || f.workspaces[1] != workspace || f.approvals[0] == f.approvals[1] {
 		t.Fatal("replacement lost original workspace lineage or fresh authority", q.RunID)
 	}
 }

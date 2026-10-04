@@ -69,7 +69,6 @@ func (f *checkpointRecoveryFixture) reopen(t *testing.T) {
 	if err := f.store.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	nextRecoveryClaim(&f.command, f.claim)
 	_, s := openJournal(t, path)
 	f.store, f.executor.store = s, s
 }
@@ -101,17 +100,15 @@ func assertCheckpointRecoveryCompletes(t *testing.T, f *checkpointRecoveryFixtur
 	if err := json.Unmarshal(raw, &previous); err != nil || len(previous.InvocationMeters) == 0 {
 		t.Fatal("checkpoint lacks prior charged invocation evidence", err)
 	}
+	sends := f.sends
 	f.reopen(t)
-	r, err := NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor)
-	if err != nil || r.Outcome != "completed" || f.sends != 5 || r.Progress.Step != 5 || len(r.Calls) != 4 {
-		t.Fatalf("checkpoint recovery: sends=%d tools=%d step=%d outcome=%s err=%v", f.sends, len(r.Calls), r.Progress.Step, r.Outcome, err)
+	if _, err := NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor); !errors.Is(err, ErrConflict) || f.sends != sends {
+		t.Fatal("reopen reactivated a retired execution", f.sends, err)
 	}
-	assertCheckpointJournalCounts(t, f, 5, 4)
-	assertCheckpointMeterPreserved(t, previous, r.Budget)
-	if _, err := NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor); err != nil || f.sends != 5 {
-		t.Fatal("completed recovery repeated a model effect", f.sends, err)
+	var after []byte
+	if err := f.store.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, f.command.Run).Scan(&after); err != nil || !bytes.Equal(raw, after) {
+		t.Fatal("rejected replay changed original accounting", err)
 	}
-	assertCheckpointJournalCounts(t, f, 5, 4)
 }
 
 func assertCheckpointMeterPreserved(t *testing.T, previous BudgetSummary, current *BudgetSummary) {
@@ -317,7 +314,9 @@ func temporarilyUnlockCheckpointRecord(t *testing.T, f *checkpointRecoveryFixtur
 
 func acquiredCheckpointRecovery(t *testing.T, f *checkpointRecoveryFixture) (context.Context, LoopCommand) {
 	t.Helper()
-	f.reopen(t)
+	// Exercise the original executor's internal waiting checkpoint decoder.
+	// A new public ExecuteCodex call, including after reopen, is tested above
+	// and cannot enter this private continuation path.
 	c := f.command
 	c.CodexComposition, c.cursor = true, new(int64)
 	if found, err := f.store.acquireLoop(t.Context(), c); err != nil || !found {
@@ -333,7 +332,7 @@ func TestLoopCheckpointRestoreRejectsClaimAndCursorLoss(t *testing.T) {
 		t.Fatal("valid checkpoint did not restore", found, err)
 	}
 	wrongClaim := *c.Claim
-	wrongClaim.ClaimToken += "-stale"
+	wrongClaim.RunID += "-stale"
 	stale := c
 	stale.Claim = &wrongClaim
 	if _, _, _, err := f.store.restoreLoopCheckpoint(ctx, stale, &LoopResult{}); !errors.Is(err, ErrConflict) {

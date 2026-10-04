@@ -57,7 +57,7 @@ func claimRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSum
 	if err != nil {
 		return nil, err
 	}
-	if err = validateBudgetHead(a, head); err != nil {
+	if err = validateClaimedBudgetHead(ctx, tx, a, head); err != nil {
 		return nil, err
 	}
 	if err = approveBudgetLimits(ctx, tx, a, &summary, head != ""); err != nil {
@@ -107,20 +107,27 @@ func initializeAdmittedProgress(ctx context.Context, tx *sql.Tx, a AdmissionSnap
 		if err != nil {
 			return err
 		}
+		if len(raw) == 0 && sameStartReplacement(*q, m.Admission.Origin.WorkExecution) {
+			return initializeRetiredProgress(ctx, tx, m, runs, b)
+		}
 		var result LoopResult
 		if json.Unmarshal(raw, &result) != nil || result.Run != m.ID || result.ManifestDigest != m.Digest {
 			return ErrConflict
 		}
-		if result.Progress.Step != 0 {
-			b.Checkpoint, b.CheckpointRun = result.Progress, m.ID
-		} else if result.Budget != nil && runs[result.Budget.CheckpointRun] {
-			b.Checkpoint, b.CheckpointRun = result.Budget.Checkpoint, result.Budget.CheckpointRun
-		} else if result.Progress != (ProgressCheckpoint{}) {
-			b.Checkpoint, b.CheckpointRun = result.Progress, m.ID
-		}
+		initializeResultProgress(result, runs, b)
 		return nil
 	}
 	return nil
+}
+
+func initializeResultProgress(result LoopResult, runs map[AgentRunID]bool, b *BudgetSummary) {
+	if result.Progress.Step != 0 {
+		b.Checkpoint, b.CheckpointRun = result.Progress, result.Run
+	} else if result.Budget != nil && runs[result.Budget.CheckpointRun] {
+		b.Checkpoint, b.CheckpointRun = result.Budget.Checkpoint, result.Budget.CheckpointRun
+	} else if result.Progress != (ProgressCheckpoint{}) {
+		b.Checkpoint, b.CheckpointRun = result.Progress, result.Run
+	}
 }
 
 // Loading authentic predecessor accounting is separate from claiming its new head.
@@ -165,6 +172,9 @@ func validatePriorBudgetHead(ctx context.Context, tx *sql.Tx, a AdmissionSnapsho
 	if terminalErr == nil {
 		return nil
 	}
+	if replaced, err := replacedExecutionBudgetHead(ctx, tx, a, head); err != nil || replaced {
+		return err
+	}
 	binding := a.Origin.WorkExecution.FreshRecovery
 	if a.Recovery == nil || binding == nil || a.Recovery.PreviousRun != head || a.Recovery.BindingDigest != recoveryBindingDigest(*binding) {
 		return terminalErr
@@ -196,7 +206,7 @@ func priorBudgetTerminal(ctx context.Context, tx *sql.Tx, head AgentRunID) error
 	if r.Budget.cappedMeterUnknown() {
 		return ErrConflict
 	}
-	if len(r.Budget.Unsettled) != 0 || len(r.Budget.UnsettledEffects) != 0 || r.Outcome == string(EffectUnknown) || r.Outcome == "interrupted" {
+	if len(r.Budget.Unsettled) != 0 || len(r.Budget.UnsettledEffects) != 0 {
 		return ErrConflict
 	}
 	return nil

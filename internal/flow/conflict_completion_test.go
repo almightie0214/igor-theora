@@ -49,6 +49,7 @@ func finishCommonConflictBranchForConfirmation(t *testing.T, r Root, project Pro
 			t.Fatal(claimed, err)
 		}
 		result := freshReentryStageResult(*claimed.Request, stage, reviewFixtureBinding())
+		joinExecutionFixture(t, r, result.Project, result.RunID)
 		receipt, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result))
 		if err != nil {
 			t.Fatal(err)
@@ -150,19 +151,15 @@ func TestConfirmedCommonConflictFixActionsRequireTheirTriageLineage(t *testing.T
 	}
 }
 
-func TestConfirmedCommonConflictSourceKeepsParkedSourceWithPendingEffects(t *testing.T) {
+func TestConfirmedCommonConflictPreservesJoinedSourceResourceHistory(t *testing.T) {
 	r, command, source, _ := acceptedCommonConflictInvestigation(t, ConflictReprepare, []ConflictRepairAction{ConflictReprepare})
 	ctx := context.Background()
 	if decision, err := r.ApplyInvestigation(ctx, command); err != nil || !decision.Resumed {
 		t.Fatal(decision, err)
 	}
 	confirmation := finishCommonConflictBranchForConfirmation(t, r, source.Project, source.Goal)
-	var epoch int64
-	var token string
-	if err := r.store.db.QueryRow(`SELECT epoch,claim_token FROM flow_execution_records WHERE project=? AND id=?`, source.Project, source.Run).Scan(&epoch, &token); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.store.db.Exec(`INSERT INTO flow_claims(project,run_id,epoch,claim_token,state,lease_duration_ns,lease_observed_utc) VALUES(?,?,?,?,'quarantined',1,'2026-09-18T00:00:00Z')`, source.Project, source.Run, epoch, token); err != nil {
+	var before []byte
+	if err := r.store.db.QueryRow(`SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, source.Project, source.Run).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.ConfirmIntegration(ctx, confirmation); err != nil {
@@ -172,8 +169,12 @@ func TestConfirmedCommonConflictSourceKeepsParkedSourceWithPendingEffects(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.Snapshot.Units[source.Conflict.WorkUnit].State != WorkParked {
-		t.Fatal("pending source effect was retired", current.Snapshot.Units[source.Conflict.WorkUnit].State)
+	if current.Snapshot.Units[source.Conflict.WorkUnit].State != WorkSkipped {
+		t.Fatal("joined source history blocked confirmed repair", current.Snapshot.Units[source.Conflict.WorkUnit].State)
+	}
+	var after []byte
+	if err := r.store.db.QueryRow(`SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, source.Project, source.Run).Scan(&after); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("source resource history changed", err)
 	}
 }
 

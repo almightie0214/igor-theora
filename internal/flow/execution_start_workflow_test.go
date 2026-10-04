@@ -15,7 +15,7 @@ func TestRegisterStartWorkflowKeepsHistoryAndFreshInputs(t *testing.T) {
 	c := StartExecutionCommand{Target: ExecutionTarget{Project: b.Project}, CommandID: "new-workflow", ResolvedCommits: map[TaskID]string{b.Tasks[0].ID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
 	var out ExecutionStartReceipt
 	err = r.store.write(t.Context(), func(tx *sql.Tx) error {
-		return registerExecutionStartWorkflows(context.Background(), tx, c, []ScopeTaskRef{{Goal: b.ID, Task: b.Tasks[0].ID}}, &out)
+		return registerExecutionStartWorkflows(context.Background(), tx, &r.store.runtime, c, []ScopeTaskRef{{Goal: b.ID, Task: b.Tasks[0].ID}}, &out)
 	})
 	if err != nil {
 		t.Fatal(err)

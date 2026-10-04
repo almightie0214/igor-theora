@@ -563,7 +563,7 @@ Flow WorkExecution 요청 → Studio AgentRun → Model Invocation / ToolCall
 
 현재 Flow admission은 `WorkExecutionRequest`와 `OriginWorkExecution`/
 `ExecutionOrigin.WorkExecution`을 사용한다. Project/Goal/Task/WorkflowRun/WorkUnit·원 execution·
-고정 입력·scope·Session 선택·source를 보존한다. 현재 epoch/token/lease는 Flow claim으로 인증하며
+고정 입력·scope·Session 선택·source를 보존한다. 현재 단일 executor의 ExecutionID는 Flow의 Start·Workflow·진행 상태로 인증하며
 manifest 저장이 실제 provider/Tool dispatch를 허가하지 않는다.
 Reviewer용 provider context projection은 private 구현 문맥을 제외해 별도로 구성한다.
 그 projection 때문에 원 native admission·Crew bytes·Lane·origin을 변경하지 않는다.

@@ -54,7 +54,7 @@ func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID,
 	defer s.admission.Unlock()
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	if s.closed || s.runtime.epoch == 0 {
+	if s.closed || !s.runtime.initialized {
 		return out, ErrRuntimeUnavailable
 	}
 	conn, err := s.connection(ctx)
@@ -118,7 +118,7 @@ func loadRuntimeEvidence(ctx context.Context, tx *sql.Tx, out *RuntimeQuery) err
 			}
 			e.LatestRun = out.Snapshot.Units[node.ID].retryRun
 			if e.LatestRun != "" {
-				if err := tx.QueryRowContext(ctx, `SELECT r.state,COALESCE(s.state,'') FROM flow_execution_records r LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, b.Project, e.LatestRun).Scan(&e.RunState, &e.SlotState); err != nil {
+				if err := tx.QueryRowContext(ctx, `SELECT r.state,CASE WHEN r.state='running' THEN 'active' ELSE '' END FROM flow_execution_records r WHERE r.project=? AND r.id=?`, b.Project, e.LatestRun).Scan(&e.RunState, &e.SlotState); err != nil {
 					return err
 				}
 			}

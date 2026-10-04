@@ -37,7 +37,7 @@ Studio는 source 종류와 무관하게 일반 Fix admission/workspace/capture �
   cumulative budget lineage를 유지한다.
 - `isolated_fixer`: Fixer의 독립 Lane과 독립 owned workspace를 만든다. 원 Implementer의 private
   checkpoint/workspace를 복사하지 않는다.
-- park/reopen/takeover는 기존 `ContinuationRun`, assignment digest, Crew/workspace/budget fence를 사용한다.
+- park/reopen 뒤 새 시도는 기존 `ContinuationRun`, assignment digest, Crew/workspace/budget fence를 사용한다.
 
 현재 lease와 process/tool authority는 Studio가 계속 검증한다. 과거 allocation receipt나 Flow의
 assignment가 physical workspace lease를 대신하지 않는다.
@@ -80,7 +80,7 @@ Prepare → Gate → independent Review → Publish를 다시 지난다.
   실제 local Git conflict에서 원 Implementer와 isolated Fixer 모두 fresh Gate/independent Review 및
   non-force publication confirmation까지 정식 product path를 지난다.
 - `TestConflictProductionReceiptTakeover`:
-  finalization owner receipt 이후 Flow settlement 전 crash/reopen에서도 같은 Flow Run을 takeover하고
+  finalization owner receipt 이후 Flow settlement 전 crash/reopen에서도 원 Flow Run의 이력을 정산하고 필요한 새 ID의 시도를 승인하며
   저장된 receipt만 재사용해 model/tool/Git/artifact/usage를 중복하지 않는다.
 
 Legacy `Node.ConflictRepair`, `ReadConflictRepair`, conflict 전용 Studio admission/capture와 별도 repair

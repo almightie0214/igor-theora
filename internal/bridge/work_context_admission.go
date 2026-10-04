@@ -2,11 +2,9 @@ package bridge
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -92,9 +90,8 @@ func (a *agentRuntime) bindAdmittedWorkContext(ctx context.Context, q flow.Execu
 	if m.Admission.Accounting != nil {
 		accounting = m.Admission.Accounting.SourceExecution
 	}
-	token := sha256.Sum256([]byte(q.ClaimToken))
 	_, err := a.root.flow.BindWorkContext(ctx, flow.BindWorkContextCommand{
-		Project: q.Project, CommandID: fmt.Sprintf("work-context-%s-%x", m.ID, token), Request: q,
+		Project: q.Project, CommandID: "work-context-" + string(m.ID), Request: q,
 		Session: m.Admission.Session, WorkspaceSourceRun: q.RunID, AccountingSourceRun: accounting,
 	})
 	return err

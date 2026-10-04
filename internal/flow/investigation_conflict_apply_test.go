@@ -158,9 +158,10 @@ func TestInvestigationConflictPolicyAndEffectFencesReplan(t *testing.T) {
 			t.Fatal("unknown effect mutated graph", after.Tasks[0].Workflow.WorkflowRun, err)
 		}
 		queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
-		if err != nil || len(queue) != 1 || !queue[0].Reserved {
-			t.Fatal("unknown target protection released", queue, err)
+		if err != nil || len(queue) != 1 || queue[0].Reserved {
+			t.Fatal("joined unknown result retained scheduling ownership", queue, err)
 		}
+		assertDevelopmentRunSlot(t, r, source.Run, "ended_history")
 	})
 }
 
@@ -223,9 +224,10 @@ func commonConflictFixtureOption(t *testing.T, options []commonConflictInvestiga
 func settleCommonConflictInvestigationSource(t *testing.T, r Root, b GoalBundle, option commonConflictInvestigationOptions) (InvestigationSource, IntegrationConflictEvidence) {
 	t.Helper()
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "prepare-conflict"})
-	if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(DevelopmentPrepare) {
+	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
+	assertFixtureAuthoredWork(t, r, *claim.Request, WorkID(DevelopmentPrepare))
 	prepare := *claim.Request
 	result := developmentStageResult(prepare, DevelopmentPrepare, DevelopmentConflict, "common-conflict")
 	evidence := IntegrationConflictEvidence{
@@ -240,6 +242,7 @@ func settleCommonConflictInvestigationSource(t *testing.T, r Root, b GoalBundle,
 	}{evidence.Reference, evidence})
 	result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
 	result.Outputs[0].Sources = []string{prepare.Inputs["implementation"].ID, prepare.Inputs["target"].ID}
+	joinExecutionFixture(t, r, prepare.Project, prepare.RunID)
 	if option.unknown {
 		result.Class, result.EffectState = "effect_unknown", "unknown"
 		if _, err = r.Settle(t.Context(), result); err != nil {
@@ -287,6 +290,7 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 	analysisResult := successResult(*analysisClaim.Request)
 	analysisResult.CommandID, analysisResult.ResultID, analysisResult.Outcome = "common-analysis-result", "common-analysis-result", "analyzed"
 	analysisResult.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: payload, Digest: sha256.Sum256(payload)}}
+	joinExecutionFixture(t, r, analysisResult.Project, analysisResult.RunID)
 	accepted, err := r.Settle(t.Context(), analysisResult)
 	if err != nil {
 		t.Fatal(err)

@@ -46,7 +46,7 @@ func TestFinalizationMetadataAuthorityActualFinalizer(t *testing.T) {
 	if err := lease.Validate(ctx, f.workspace.Origin, lock); err == nil {
 		t.Fatal("completed finalizer claim retained metadata mutation authority")
 	}
-	t.Logf("actual finalizer run=%s epoch=%d commit=%s: original active operation, current Crew, matching lock creation/removal proof, one Artifact; model invocations=%d unchanged", f.request.RunID, f.request.Epoch, commit, after)
+	t.Logf("actual finalizer run=%s commit=%s: original active operation, current Crew, matching lock creation/removal proof, one Artifact; model invocations=%d unchanged", f.request.RunID, commit, after)
 }
 
 func assertFinalizationMetadataResult(t *testing.T, f finalizationMetadataFixture, result flow.SettleReceipt) studio.ImplementationFinalizationReceipt {
@@ -59,7 +59,7 @@ func assertFinalizationMetadataResult(t *testing.T, f finalizationMetadataFixtur
 	if err != nil || source.Operation.State != "settled" || source.Operation.Key != f.workspace.GitRepository || !reflect.DeepEqual(source.Request, f.request) {
 		t.Fatal("actual finalizer did not retain its exact operation claim", source, err)
 	}
-	finalization := studio.ImplementationFinalization{WorkUnit: string(f.request.WorkUnit), RunID: f.request.RunID, Epoch: f.request.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(f.request.WorkUnit), RunID: f.request.RunID}
 	receipt, found, err := f.rt.agents.store.ReplayImplementationFinalization(ctx, f.submission, finalization)
 	if err != nil || !found {
 		t.Fatal("actual finalizer receipt missing", found, err)
@@ -74,7 +74,7 @@ func assertFinalizationMetadataCapture(t *testing.T, f finalizationMetadataFixtu
 	if err != nil || !commit.EffectsSettled || commit.Commit == "" || commit.Commit == f.submission.SourceHead {
 		t.Fatal("actual finalizer did not complete its native commit", commit, err)
 	}
-	finalization := studio.ImplementationFinalization{WorkUnit: string(f.request.WorkUnit), RunID: f.request.RunID, Epoch: f.request.Epoch}
+	finalization := studio.ImplementationFinalization{WorkUnit: string(f.request.WorkUnit), RunID: f.request.RunID}
 	capture := studio.ImplementationCommand{Worktree: f.workspace, Commit: commit.Commit, SourceAgentRun: f.submission.AgentRun, Finalization: finalization}
 	observed, err := studio.ObserveImplementationCapture(ctx, capture)
 	if err != nil || !observed.EffectsSettled || observed.Reference != ref {
@@ -113,7 +113,7 @@ func TestFinalizationMetadataAuthorityRevalidation(t *testing.T) {
 	testFinalizationMetadataCurrentAuthority(t, f, lease)
 	testFinalizationMetadataRetiredAuthority(t, f, lease)
 	assertFinalizationMetadataUnchanged(t, f, before, status)
-	t.Log("dormant/wrong operation, foreign metadata/origin/allocation, changed receipt, stale token/epoch, revoked current Crew and reopened owner rejected; exact active path allowed; original source/index/HEAD/receipt and unknown hold preserved")
+	t.Log("dormant/wrong operation, foreign metadata/origin/allocation, changed receipt, foreign execution/project, revoked current Crew and reopened owner rejected; exact active path allowed; original source/index/HEAD/receipt and unknown hold preserved")
 }
 
 func testFinalizationMetadataOperations(t *testing.T, f finalizationMetadataFixture, lease studio.WorktreeLeasePort) {
@@ -218,10 +218,10 @@ func testFinalizationMetadataCurrentAuthority(t *testing.T, f finalizationMetada
 	ctx := t.Context()
 	w, q := f.workspace, f.request
 	lock := filepath.Join(w.GitDir, "index.lock")
-	t.Run("stale_token_and_epoch", func(t *testing.T) {
+	t.Run("foreign_execution_and_project", func(t *testing.T) {
 		for _, stale := range []flow.ExecutionRequest{
-			func() flow.ExecutionRequest { v := q; v.ClaimToken += "-stale"; return v }(),
-			func() flow.ExecutionRequest { v := q; v.Epoch++; return v }(),
+			func() flow.ExecutionRequest { v := q; v.RunID += "-stale"; return v }(),
+			func() flow.ExecutionRequest { v := q; v.Project = "foreign-project"; return v }(),
 		} {
 			port := f.rt.agents.finalizationLease(stale, f.material, f.binding, w)
 			if err := port.Validate(ctx, w.Origin, lock); !errors.Is(err, flow.ErrStaleRun) {

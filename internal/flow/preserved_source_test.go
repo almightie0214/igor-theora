@@ -139,7 +139,7 @@ func TestPreservedSourcePendingIntentFencesPreexistingTargetClaim(t *testing.T) 
 		t.Fatal("preexisting target physical authority retained", err)
 	}
 	called := 0
-	err = r.WithExecutionClaim(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}, func() error { called++; return nil })
+	err = r.WithExecutionClaim(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}, func() error { called++; return nil })
 	if !errors.Is(err, ErrExecutionHeld) || called != 0 {
 		t.Fatal("preexisting target admission callback executed", called, err)
 	}

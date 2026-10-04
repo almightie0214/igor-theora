@@ -65,7 +65,7 @@ func TestFixChangedAssignmentAndCrewReplayRejected(t *testing.T) {
 	if _, err := s.AdmitFix(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	c.Request.ClaimToken = "different"
+	c.Request.ExecutorKey = "different"
 	if _, err := s.AdmitFix(ctx, c); err == nil {
 		t.Fatal("changed replay accepted")
 	}

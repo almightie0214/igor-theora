@@ -12,7 +12,6 @@ func TestSettlementRejectsMalformedTextFields(t *testing.T) {
 		"project":   func(c *SettleCommand) { c.Project = ProjectKey(bad) },
 		"command":   func(c *SettleCommand) { c.CommandID = bad },
 		"run":       func(c *SettleCommand) { c.RunID = bad },
-		"token":     func(c *SettleCommand) { c.ClaimToken = bad },
 		"result":    func(c *SettleCommand) { c.ResultID = bad },
 		"class":     func(c *SettleCommand) { c.Class = bad },
 		"outcome":   func(c *SettleCommand) { c.Outcome = bad },

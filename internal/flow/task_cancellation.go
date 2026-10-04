@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"unicode/utf8"
@@ -56,7 +57,6 @@ func (r Root) SettleTaskCancellation(ctx context.Context, c SettleCommand, reaso
 		return SettleReceipt{}, ExecutionStopReceipt{}, err
 	}
 	r.store.writer.Lock()
-	delete(r.store.runtime.deadlines, c.RunID)
 	if result.decision.Delay > 0 {
 		r.store.runtime.retries[c.RunID] = r.store.runtime.policy.Now().Add(result.decision.Delay)
 	}
@@ -139,5 +139,8 @@ func persistTaskCancellationStop(ctx context.Context, tx *sql.Tx, c SettleComman
 func cancellationTarget(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionTarget, error) {
 	target := ExecutionTarget{Kind: TargetTask, Project: c.Project}
 	err := tx.QueryRowContext(ctx, `SELECT t.goal_id,t.id FROM flow_execution_records r JOIN flow_tasks t ON t.project=r.project AND t.workflow_id=r.workflow_id WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&target.Goal, &target.Task)
+	if errors.Is(err, sql.ErrNoRows) {
+		return target, ErrStaleRun
+	}
 	return target, err
 }

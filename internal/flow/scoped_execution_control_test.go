@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func scopedControlFixture(t *testing.T) (Root, GoalBundle, ExecutionControlCaller) {
@@ -233,6 +232,10 @@ func TestScopedExecutionThroughStartAndStalePreview(t *testing.T) {
 		t.Fatal(scope)
 	}
 
+	if _, err := r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "missing"}, CommandID: "missing-stop", Reason: "invalid target"}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	mustStopExecution(t, r, caller, StopExecutionCommand{Target: ExecutionTarget{Project: b.Project}, CommandID: "stop-before-stale-preview", Reason: "finish prior Start"})
 	stale := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
 	if _, err := r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish-third", Bundle: thirdScopeGoal()}); err != nil {
 		t.Fatal(err)
@@ -240,9 +243,7 @@ func TestScopedExecutionThroughStartAndStalePreview(t *testing.T) {
 	if _, err := r.StartExecution(t.Context(), caller, StartExecutionCommand{Target: stale.Target, CommandID: "stale", Mode: stale.Mode, ExpectedHoldGeneration: stale.HoldGeneration, ExpectedScopeRevision: stale.ScopeRevision, ExpectedGraphs: stale.Graphs, PreviewDigest: stale.Digest, Reason: "stale preview"}); !errors.Is(err, ErrExecutionStartStale) {
 		t.Fatal(err)
 	}
-	if _, err := r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "missing"}, CommandID: "missing-stop", Reason: "invalid target"}); !errors.Is(err, ErrNotFound) {
-		t.Fatal(err)
-	}
+
 }
 
 func mustExecutionScope(t *testing.T, r Root, project ProjectKey) ExecutionScopeReceipt {
@@ -304,7 +305,7 @@ func TestScopedExecutionExactStartDoesNotResumeApprovedSibling(t *testing.T) {
 	}
 }
 
-func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
+func TestScopedExecutionStopFencesOldAuthorityAndRequiresJoinedReplacement(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
 	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim"})
@@ -328,15 +329,31 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireExecutionHeld(t, r, q)
-	r.store.runtime.deadlines[q.RunID] = r.store.runtime.policy.Now()
 	takeover, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "takeover"})
 	if err != nil || takeover.Request != nil {
 		t.Fatal(takeover, err)
 	}
 
+	assertJoinedReplacementAfterStop(t, r, b, caller, q, target)
+}
+
+func assertJoinedReplacementAfterStop(t *testing.T, r Root, b GoalBundle, caller ExecutionControlCaller, q ExecutionRequest, target ExecutionTarget) {
+	t.Helper()
 	preview := mustStartPreview(t, r, caller, target, StartExact)
-	if preview.Disposition != StartAlreadyRunning {
-		t.Fatal("stopped Run remained live; Start must wait for its terminal evidence", preview)
+	if preview.Disposition != StartAccepted {
+		t.Fatal(preview)
+	}
+	startFromPreview(t, r, caller, preview, "replacement-after-stop")
+	if !runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: q.Project, RunID: q.RunID}) {
+		t.Fatal("Stop released unjoined executor")
+	}
+	if err := r.WithExecutionClaim(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}, func() error { t.Fatal("retired executor dispatched"); return nil }); !errors.Is(err, ErrStaleRun) {
+		t.Fatal(err)
+	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
+	next, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "joined-replacement"})
+	if err != nil || next.Request == nil || next.Request.RunID == q.RunID || next.Request.WorkflowRun == q.WorkflowRun {
+		t.Fatal(next, err)
 	}
 }
 
@@ -357,7 +374,7 @@ func requireExecutionHeld(t *testing.T, r Root, q ExecutionRequest) {
 	if err := r.ValidateExecutionResources(t.Context(), q, ExecutionResources{}); !errors.Is(err, ErrExecutionHeld) {
 		t.Fatal(err)
 	}
-	authority := ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	authority := ExecutionClaim{Project: q.Project, RunID: q.RunID}
 	if err := r.WithExecutionClaim(t.Context(), authority, func() error { return nil }); !errors.Is(err, ErrExecutionHeld) {
 		t.Fatal(err)
 	}
@@ -389,7 +406,7 @@ func TestScopedExecutionStopClaimRace(t *testing.T) {
 		}
 		claim := <-claims
 		if claim.Request != nil {
-			authority := ExecutionClaim{Project: claim.Request.Project, RunID: claim.Request.RunID, Epoch: claim.Request.Epoch, ClaimToken: claim.Request.ClaimToken}
+			authority := ExecutionClaim{Project: claim.Request.Project, RunID: claim.Request.RunID}
 			if err := r.WithExecutionClaim(t.Context(), authority, func() error { return nil }); !errors.Is(err, ErrExecutionHeld) {
 				t.Fatal(err)
 			}
@@ -425,7 +442,7 @@ func TestScopedExecutionEmptyAndCompletedIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	caller := ExecutionControlCaller{Project: "project", Principal: "operator", Operator: true, AuthorityRevision: "control-test"}

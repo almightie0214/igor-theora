@@ -55,7 +55,7 @@ func TestIntegrationOldIntentConfirmationAfterNewStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := requestOwnerStart(t, r, i.Request, "start-after-old-intent")
-	assertIntegrationReservationHeld(t, r, c.Evidence.Reservation)
+	assertIntegrationReservationReleased(t, r, c.Evidence.Reservation)
 	if start.Workflows[0].WorkflowRun == i.Request.WorkflowRun {
 		t.Fatal(start)
 	}
@@ -113,7 +113,7 @@ func TestIntegrationOldObservedCancellationReleasesReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	requestOwnerStart(t, r, q, "start-before-late-cancellation")
-	assertIntegrationReservationHeld(t, r, q.Integration.Identity)
+	assertIntegrationReservationReleased(t, r, q.Integration.Identity)
 	before := integrationCurrentTaskEvidence(t, r, q.Project, q.Task)
 	result.Class, result.Outcome, result.Reason = "parked", "", "cancelled"
 	result.Outputs, result.ReviewIntegration = nil, nil
@@ -141,7 +141,7 @@ func assertIntegrationReservationHeld(t *testing.T, r Root, reservation string) 
 	}
 }
 
-func TestIntegrationOldUnknownCancellationKeepsReservation(t *testing.T) {
+func TestIntegrationOldJoinedUnknownCancellationReleasesReservation(t *testing.T) {
 	r, result := integrationReviewFixture(t)
 	var q ExecutionRequest
 	if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
@@ -157,9 +157,17 @@ func TestIntegrationOldUnknownCancellationKeepsReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	requestOwnerStart(t, r, q, "start-with-unknown-old-effect")
-	assertIntegrationReservationHeld(t, r, q.Integration.Identity)
+	assertIntegrationReservationReleased(t, r, q.Integration.Identity)
 	var releases int
-	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_integration_releases WHERE reservation=?`, q.Integration.Identity).Scan(&releases); err != nil || releases != 0 {
-		t.Fatal("unknown effect acquired release evidence", releases, err)
+	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_integration_releases WHERE reservation=?`, q.Integration.Identity).Scan(&releases); err != nil || releases != 1 {
+		t.Fatal("joined unknown effect did not release its old reservation", releases, err)
+	}
+}
+
+func assertIntegrationReservationReleased(t *testing.T, r Root, reservation string) {
+	t.Helper()
+	var held bool
+	if err := r.store.db.QueryRow(`SELECT reserved FROM flow_integration_queue WHERE identity=?`, reservation).Scan(&held); err != nil || held {
+		t.Fatal("ended old reservation retained occupancy", held, err)
 	}
 }

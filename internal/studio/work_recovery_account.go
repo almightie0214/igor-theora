@@ -207,8 +207,7 @@ func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecovery
 
 func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, accounted bool, stopped ...*RunManifest) error {
 	var raw []byte
-	var state string
-	err := tx.QueryRowContext(ctx, `SELECT state,result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&state, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		var count int
 		err = tx.QueryRowContext(ctx, `SELECT
@@ -228,7 +227,7 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAc
 		return ErrConflict
 	}
 	if len(raw) == 0 {
-		err = validateSelectionOnlyRecovery(ctx, tx, m.ID, state)
+		err = validateUnfinishedRecoveryAccount(ctx, tx, m)
 	} else {
 		err = validateTerminalRecovery(ctx, tx, m, raw)
 	}
@@ -240,26 +239,23 @@ func validateRecoverySourceEffects(ctx context.Context, tx *sql.Tx, m recoveryAc
 	if err != nil || pending != 0 {
 		return errors.Join(ErrConflict, err)
 	}
-	return validateRecoveryNativeSource(ctx, tx, m, raw, stopped)
+	// This is accounting eligibility, not native dispatch authority. Flow's
+	// host retirement, current-execution guard and live operation reservations
+	// protect actual writers. Original native receipts remain history, including
+	// intents for which the crashed executor never persisted a final receipt.
+	return nil
 }
 
-func validateSelectionOnlyRecovery(ctx context.Context, tx *sql.Tx, run AgentRunID, state string) error {
-	if state != "waiting" {
-		return ErrConflict
-	}
-	return selectionOnlySupervisorRecovery(ctx, tx, run)
-}
-
-func validateSelectionOnlyRecoveryRun(ctx context.Context, tx *sql.Tx, m RunManifest) error {
-	var state string
-	var result []byte
-	if err := tx.QueryRowContext(ctx, `SELECT state,result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&state, &result); err != nil {
+func validateUnfinishedRecoveryAccount(ctx context.Context, tx *sql.Tx, source recoveryAccountSource) error {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE identity=?`, source.BudgetIdentity).Scan(&raw); err != nil {
 		return err
 	}
-	if len(result) != 0 {
+	var budget BudgetSummary
+	if json.Unmarshal(raw, &budget) != nil || budget.Identity != source.BudgetIdentity || validateBudgetLineage(budget) != nil || !runBudgetSettled(budget) {
 		return ErrConflict
 	}
-	return validateSelectionOnlyRecovery(ctx, tx, m.ID, state)
+	return nil
 }
 
 func validateTerminalRecovery(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, raw []byte) error {
@@ -268,49 +264,6 @@ func validateTerminalRecovery(ctx context.Context, tx *sql.Tx, m recoveryAccount
 		return ErrConflict
 	}
 	return priorBudgetTerminal(ctx, tx, m.ID)
-}
-
-func selectionOnlySupervisorRecovery(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
-	_, budget, err := loadCallBudget(ctx, tx, run)
-	if err != nil || !runBudgetSettled(budget) {
-		return errors.Join(ErrConflict, err)
-	}
-	if _, _, err = tokenUsage(budget); err != nil {
-		return errors.Join(ErrConflict, err)
-	}
-	operations, err := callOperationEvidenceForRunTx(ctx, tx, run)
-	if err != nil {
-		return err
-	}
-	selectionOnly := false
-	for _, operation := range operations {
-		if operation.Outcome == "effect_unknown" {
-			return ErrConflict
-		}
-		selectionOnly = selectionOnly || operation.Purpose == CallPurposeTokenSupervision && operation.Outcome == "not_dispatched" && !operation.Intent && !operation.Response
-	}
-	if !selectionOnly {
-		return ErrConflict
-	}
-	return nil
-}
-
-func validateRecoveryNativeEffects(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
-	for cursor := ""; ; {
-		effects, err := toolEffectsTx(ctx, tx, run, cursor, 100)
-		if err != nil {
-			return err
-		}
-		for _, effect := range effects {
-			if effect.Status == ToolEffectUnknown {
-				return ErrConflict
-			}
-		}
-		if len(effects) < 100 {
-			return nil
-		}
-		cursor = effects[len(effects)-1].Dispatch
-	}
 }
 
 // Receipt bindings retain Flow Run identities even if admission is damaged or
@@ -330,17 +283,4 @@ func rejectRecoveryOrphans(ctx context.Context, tx *sql.Tx, b WorkRecoveryBindin
 		return ErrConflict
 	}
 	return err
-}
-
-// Only the exact continuation source can consume an ended local interruption.
-// Fresh admission and all other accounting ancestors keep strict native fences.
-func validateRecoveryNativeSource(ctx context.Context, tx *sql.Tx, m recoveryAccountSource, raw []byte, stopped []*RunManifest) error {
-	if len(stopped) == 1 && stopped[0] != nil && stopped[0].ID == m.ID && stopped[0].Digest == m.Digest {
-		var result LoopResult
-		if json.Unmarshal(raw, &result) != nil {
-			return ErrConflict
-		}
-		return validateStoppedWorkResult(ctx, tx, *stopped[0], result)
-	}
-	return validateRecoveryNativeEffects(ctx, tx, m.ID)
 }

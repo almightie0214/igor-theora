@@ -20,11 +20,11 @@ func applyWorkContextSelection(ctx context.Context, tx *sql.Tx, c SelectWorkCont
 			source = q.RunID
 		}
 		if c.Expected.Revision == 0 {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO flow_workflow_session_sources(project,workflow_id,context_key,execution_id,session_id,selection_revision,workspace_source,accounting_source,purpose,selection_command,preparation,handoff_digest,context_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, q.Project, q.WorkflowRun, q.ContextKey, source, out.Session, out.Revision, out.WorkspaceSourceRun, out.AccountingSourceRun, out.Purpose, out.CommandID, out.Preparation, out.HandoffDigest[:],out.ContextSourceRun); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO flow_workflow_session_sources(project,workflow_id,context_key,execution_id,session_id,selection_revision,workspace_source,accounting_source,purpose,selection_command,preparation,handoff_digest,context_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, q.Project, q.WorkflowRun, q.ContextKey, source, out.Session, out.Revision, out.WorkspaceSourceRun, out.AccountingSourceRun, out.Purpose, out.CommandID, out.Preparation, out.HandoffDigest[:], out.ContextSourceRun); err != nil {
 				return out, err
 			}
 		} else {
-			result, err := tx.ExecContext(ctx, `UPDATE flow_workflow_session_sources SET execution_id=?,session_id=?,selection_revision=?,workspace_source=?,accounting_source=?,selection_command=?,preparation=?,handoff_digest=?,context_source=? WHERE project=? AND workflow_id=? AND purpose=? AND context_key=? AND selection_revision=? AND session_id=?`, source, out.Session, out.Revision, out.WorkspaceSourceRun, out.AccountingSourceRun, out.CommandID, out.Preparation, out.HandoffDigest[:],out.ContextSourceRun, q.Project, q.WorkflowRun, q.SessionPurpose, q.ContextKey, c.Expected.Revision, c.Expected.Session)
+			result, err := tx.ExecContext(ctx, `UPDATE flow_workflow_session_sources SET execution_id=?,session_id=?,selection_revision=?,workspace_source=?,accounting_source=?,selection_command=?,preparation=?,handoff_digest=?,context_source=? WHERE project=? AND workflow_id=? AND purpose=? AND context_key=? AND selection_revision=? AND session_id=?`, source, out.Session, out.Revision, out.WorkspaceSourceRun, out.AccountingSourceRun, out.CommandID, out.Preparation, out.HandoffDigest[:], out.ContextSourceRun, q.Project, q.WorkflowRun, q.SessionPurpose, q.ContextKey, c.Expected.Revision, c.Expected.Session)
 			if err != nil {
 				return out, err
 			}

@@ -125,7 +125,7 @@ func validatePublishCandidate(ctx context.Context, c PublishIntegrationCommand, 
 	if p.Project != o.Project || p.Goal != o.Goal || p.Task != o.Task || p.RunID != a.PrepareRun {
 		return errors.New("integration candidate provenance mismatch")
 	}
-	if o.RunID == "" || o.RunID == p.RunID || o.ClaimToken == "" || o.Epoch == 0 {
+	if !validWorktreeOrigin(o) || o.RunID == p.RunID {
 		return errors.New("distinct claimed Publish Run required")
 	}
 	implementation, err := ReadImplementation(ctx, c.SourceGitRepository, candidate.Implementation)

@@ -117,6 +117,9 @@ func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
 			ids := []WorkID{WorkID(DevelopmentReview), triage.Expansion.Triage, "review-a", "ordinary", "gate-b", "review-b", "publish-b"}
 			states := make(map[WorkID]string, len(ids))
 			for _, id := range ids {
+				if id != triage.Expansion.Triage {
+					id = currentFixtureWork(t, r, ExecutionRequest{Project: source.Project, Goal: "goal-id", Task: "task-id"}, id)
+				}
 				var state string
 				if err := r.store.db.QueryRow("SELECT state FROM flow_work_progress WHERE id=? AND workflow_id=?", id, triage.Expansion.WorkflowRun).Scan(&state); err != nil {
 					t.Fatal(err)

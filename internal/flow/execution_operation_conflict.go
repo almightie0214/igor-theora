@@ -11,7 +11,7 @@ import (
 // Investigation source. Preserve that original evidence as an event before the
 // owner-confirmed conflict enters the same Investigation consumer. Once analysis
 // or a decision exists, its sealed source cannot be replaced by late evidence.
-func persistRecoveredConflictInvestigation(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, result SettleCommand, conflict *IntegrationConflictNotification) error {
+func persistRecoveredConflictInvestigation(ctx context.Context, tx *sql.Tx, rt *runtimeState, source ExecutionOperationSource, result SettleCommand, conflict *IntegrationConflictNotification) error {
 	q := source.Request
 	var raw, analysis, decision []byte
 	err := tx.QueryRowContext(ctx, `SELECT evidence,analysis,decision FROM flow_investigations WHERE project=? AND source=?`, q.Project, q.RunID).Scan(&raw, &analysis, &decision)
@@ -30,5 +30,5 @@ func persistRecoveredConflictInvestigation(ctx context.Context, tx *sql.Tx, sour
 			return err
 		}
 	}
-	return persistConflictInvestigationSource(ctx, tx, q, result, source.ResultDigest, conflict)
+	return persistConflictInvestigationSource(ctx, tx, rt, q, result, source.ResultDigest, conflict)
 }

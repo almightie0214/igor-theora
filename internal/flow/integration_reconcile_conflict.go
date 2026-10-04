@@ -35,7 +35,7 @@ func (r Root) ReconcileIntegrationConflict(ctx context.Context, c ConfirmIntegra
 		if err = r.store.validateIntegrationRetry(ctx, tx, i); err != nil {
 			return err
 		}
-		out, err = persistReconciledIntegrationConflict(ctx, tx, i, e)
+		out, err = persistReconciledIntegrationConflict(ctx, tx, &r.store.runtime, i, e)
 		if err != nil {
 			return err
 		}
@@ -44,13 +44,13 @@ func (r Root) ReconcileIntegrationConflict(ctx context.Context, c ConfirmIntegra
 	return out, err
 }
 
-func persistReconciledIntegrationConflict(ctx context.Context, tx *sql.Tx, i IntegrationIntent, e IntegrationConfirmationEvidence) (SettleReceipt, error) {
+func persistReconciledIntegrationConflict(ctx context.Context, tx *sql.Tx, rt *runtimeState, i IntegrationIntent, e IntegrationConfirmationEvidence) (SettleReceipt, error) {
 	q, err := confirmationProjection(ctx, tx, i)
 	if err != nil {
 		return SettleReceipt{}, err
 	}
 	evidence := IntegrationHeadChangeEvidence{Intent: i.Identity, Reservation: i.Reservation, Binding: e.Binding, IntegrationGitTargetKey: e.IntegrationGitTargetKey, IntegrationBranchRef: e.IntegrationBranchRef, ObservedHead: e.ObservedHead}
-	c, err := completeDevelopmentResult(SettleCommand{Project: q.Project, CommandID: i.Identity + "-conflict", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: i.Identity + "-conflict", ReplayClass: ReplayUnknown}, q, DevelopmentPublish, DevelopmentHeadChanged, evidence)
+	c, err := completeDevelopmentResult(SettleCommand{Project: q.Project, CommandID: i.Identity + "-conflict", RunID: q.RunID, ResultID: i.Identity + "-conflict", ReplayClass: ReplayUnknown}, q, DevelopmentPublish, DevelopmentHeadChanged, evidence)
 	if err != nil {
 		return SettleReceipt{}, err
 	}
@@ -68,13 +68,10 @@ func persistReconciledIntegrationConflict(ctx context.Context, tx *sql.Tx, i Int
 	if err := persistDevelopmentRevision(ctx, tx, q, next, application.Plan); err != nil {
 		return out, err
 	}
-	if err := persistIntegrationHeadChange(ctx, tx, q, c, next, application.Plan); err != nil {
+	if err := persistIntegrationHeadChange(ctx, tx, rt, q, c, next, application.Plan); err != nil {
 		return out, err
 	}
 	if err := settleJoinedPublication(ctx, tx, i); err != nil {
-		return out, err
-	}
-	if err := settleConfirmationResources(ctx, tx, i); err != nil {
 		return out, err
 	}
 	return out, settleProjections(ctx, tx, q)

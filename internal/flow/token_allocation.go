@@ -88,13 +88,13 @@ func (r Root) AllocateTokens(ctx context.Context, q ExecutionRequest, request bu
 }
 
 func (r Root) tokenAllocationClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	if r.store.runtime.epoch == 0 || r.store.runtime.epoch != q.Epoch {
+	if !r.store.runtime.initialized {
 		return ErrStaleRun
 	}
 	if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 		return err
 	}
-	return r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken})
+	return r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID})
 }
 
 func loadTokenAllocation(ctx context.Context, tx *sql.Tx, project ProjectKey, workflow, account string, policy budgetplan.Policy) (out budgetplan.Allocation, err error) {

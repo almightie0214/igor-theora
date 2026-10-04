@@ -44,7 +44,7 @@ func (r Root) ResumeParked(ctx context.Context, c ResumeParkedCommand) (ResumeRe
 		if err != nil || found {
 			return err
 		}
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		q, err := resumeTarget(ctx, tx, c)

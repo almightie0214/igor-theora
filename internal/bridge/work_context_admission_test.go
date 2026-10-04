@@ -76,7 +76,7 @@ func TestWorkContextAdmissionCrashReusesPreparedSessionAndStartState(t *testing.
 			}
 			assertCrashSessionSelection(t, rt, q, prepared)
 			stale := q
-			stale.ClaimToken = "expired-claim"
+			stale.RunID = "expired-claim"
 			if _, err = rt.agents.admit(t.Context(), stale, binding); !errors.Is(err, flow.ErrStaleRun) {
 				t.Fatal("re-entry bypassed claim fencing", err)
 			}

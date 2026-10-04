@@ -58,7 +58,7 @@ func assertCheckpointStartClaim(t *testing.T, r Root, b GoalBundle, attempt int,
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	if claim.Request.StartCommit != w.StartCommit || claim.Request.WorkflowRun != w.WorkflowRun || claim.Request.ResumeExisting {
+	if claim.Request.StartCommit != w.StartCommit || claim.Request.WorkflowRun != w.WorkflowRun {
 		t.Fatal("wrong immutable start", claim.Request)
 	}
 	if _, err = r.ReadClaimMaterial(t.Context(), *claim.Request); err != nil {

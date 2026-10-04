@@ -33,6 +33,7 @@
 - 이는 계약을 변경하지 말라는 뜻이 아니라 채택한 새 계약으로 함께 전환하고 여러 내부 계약을 동시에 유지하지 말라는 뜻이다.
 - 내부 계약 변경에 `V1`/`V2`, `vN` 또는 새 계약 revision을 붙여 관리하지 않는다. 현재 구현·설정·fixture·테스트·문서를 함께 수정하고 변경 이력은 Git commit으로 추적한다.
 - 구버전 실행 분기, legacy fallback, compatibility shim, dual read/write, 구형 schema 변환, upgrade/downgrade 및 버전 간 migration 코드를 추가하거나 유지하지 않는다. 기존 V1→V2 등을 위한 코드와 호환성 전용 테스트도 현재 계약 기준으로 제거·정리한다. 이름만 바꾸고 같은 분기를 남기는 것도 금지한다.
+- 사용자 승인에 따른 한정 예외: 실행 epoch·claim token·same-ID takeover 제거에 필요한 데이터 보존형 DB 구조 전환을 허용한다. 원 Project별 실행 ID와 기존 Studio ID의 연결, receipt 원문 bytes·digest, 미정산 예약과 정확한 FK를 보존한다. 전환은 owner의 원자적 경계에서 수행하며 실패 rollback·재개방·반복 적용을 복사본 또는 fixture로 먼저 검증한다. 범용 migration framework, 구형 실행 분기·이중 schema, 원 기록 보정·삭제·성공화는 허용하지 않는다. 운영 DB 적용은 검증된 통합 후보 보고 뒤 별도 배포 범위에서 수행한다. 상세 계약은 [단일 실행·복구 계약](docs/execution-recovery-contract.md#실행-identity와-데이터-보존형-구조-전환)을 따른다.
 - 현재 schema의 신규 초기화는 허용하지만, 과거 개발용 데이터에 맞추기 위한 자동 변환·자동 보정은 구현하지 않는다. 계약 변경만을 근거로 기존 자료나 실제 미정산 외부 효과 상태를 삭제·초기화·성공 처리하지 않는다.
 - 새 기능의 독립적인 table·index·trigger는 해당 subsystem owner가 기존 DB에도 멱등적으로 생성한다. 새 저장소가 없거나 비어 있다는 이유만으로 서비스 기동을 거부하지 않는다. 이는 현재 schema의 신규 초기화이며 기존 row의 변환·보정, 호환 실행 분기 또는 미정산 상태 초기화를 허용하는 규칙이 아니다.
 - Git commit, 실행 ID/epoch, 동시성 CAS와 외부 provider가 제공하는 model/catalog 식별자는 계약 버전 관리와 구분한다. 이런 식별자를 내부 하위 호환 계층을 유지하는 근거로 사용하지 않는다.

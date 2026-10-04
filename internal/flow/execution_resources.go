@@ -3,11 +3,9 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -175,39 +173,26 @@ func pathContains(parent, child string) bool {
 	return strings.HasPrefix(child, strings.TrimSuffix(parent, string(filepath.Separator))+string(filepath.Separator))
 }
 
-func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResources, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT resources,0 FROM flow_execution_resources
-	 UNION ALL SELECT resources,0 FROM flow_development_handoffs WHERE claimed_run IS NULL
-	 UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)),1 FROM flow_execution_operations o WHERE `+executionOperationLocalHold)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// Live writer serialization is local to this owner. Durable resources are
+// historical evidence and cannot perpetually reserve a path after termination.
+func loadExecutionResources(ctx context.Context, tx *sql.Tx, rt *runtimeState) ([]ExecutionResources, error) {
 	var held []ExecutionResources
-	for rows.Next() {
-		var data []byte
-		var operation bool
-		var scope ExecutionResources
-		if err := rows.Scan(&data, &operation); err != nil {
+	for _, r := range rt.liveExecutions {
+		r.OperationKeys = nil
+		held = append(held, r)
+	}
+	for owner, op := range rt.liveOperations {
+		q, err := readRecordedExecutionClaim(ctx, tx, owner.Project, owner.RunID)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(data, &scope); err != nil {
-			return nil, err
-		}
-		if !operation {
-			// OperationKeys are dormant authority until separately reserved.
-			scope.OperationKeys = nil
-		}
-		held = append(held, scope)
+		r := q.Resources
+		r.OperationKeys = nil
+		r.EffectKeys = append(append([]string(nil), r.EffectKeys...), op.Key)
+		held = append(held, r)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	sources, err := loadPreservedSourceResources(ctx, tx)
-	return append(held, sources...), err
+	sort.Slice(held, func(i, j int) bool { return string(canonicalJSON(held[i])) < string(canonicalJSON(held[j])) })
+	return held, nil
 }
 
 func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bundle GoalBundle, ready []WorkDecision, scopes map[WorkID]ExecutionResources, held []ExecutionResources) (WorkDecision, *ExecutionHandoff, bool, error) {
@@ -247,30 +232,12 @@ func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bu
 			scope = handoffScope
 			handoff.Resources = handoffScope
 		}
-		candidateHeld := held
-		if found {
-			candidateHeld = removeResourceHold(held, handoffScope)
-		}
-		blocked := slices.ContainsFunc(candidateHeld, func(existing ExecutionResources) bool { return resourceScopesConflict(scope, existing) })
+		blocked := slices.ContainsFunc(held, func(existing ExecutionResources) bool { return resourceScopesConflict(scope, existing) })
 		if !blocked {
 			return node, handoff, true, nil
 		}
 	}
 	return WorkDecision{}, nil, false, nil
-}
-
-func removeResourceHold(held []ExecutionResources, wanted ExecutionResources) []ExecutionResources {
-	out := make([]ExecutionResources, 0, len(held))
-	removed := false
-	wanted.OperationKeys = nil
-	for _, scope := range held {
-		if !removed && reflect.DeepEqual(scope, wanted) {
-			removed = true
-			continue
-		}
-		out = append(out, scope)
-	}
-	return out
 }
 
 // ValidateExecutionResources verifies the exact current claim and its physical
@@ -289,7 +256,10 @@ func (r Root) ValidateExecutionResources(ctx context.Context, q ExecutionRequest
 	r.store.writer.Lock()
 	defer r.store.writer.Unlock()
 	rt := &r.store.runtime
-	if r.store.closed || rt.epoch == 0 || rt.epoch != q.Epoch || !rt.policy.Now().Before(rt.deadlines[q.RunID]) {
+	if r.store.closed || !rt.initialized {
+		return ErrStaleRun
+	}
+	if _, live := rt.liveExecutions[ExecutionClaim{Project: q.Project, RunID: q.RunID}]; !live {
 		return ErrStaleRun
 	}
 	conn, err := r.store.connection(ctx)
@@ -350,4 +320,49 @@ func validateResourceCoverage(held, scope ExecutionResources) error {
 func sortContains(values []string, key string) bool {
 	i := sort.SearchStrings(values, key)
 	return i < len(values) && values[i] == key
+}
+
+// ReleaseExecutionResources is called only by the trusted executor boundary
+// after all child and model/process activity for this execution has joined.
+// Cancellation and a semantic result alone are not evidence for this call.
+func (r Root) ReleaseExecutionResources(ctx context.Context, c ExecutionClaim) error {
+	if r.store == nil {
+		return ErrRuntimeUnavailable
+	}
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	var resources ExecutionResources
+	var present bool
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
+		for owner := range r.store.runtime.liveOperations {
+			if owner.Project == c.Project && owner.RunID == c.RunID {
+				return ErrOperationOwnerActive
+			}
+		}
+		var task TaskID
+		if err := tx.QueryRowContext(ctx, `SELECT w.task_id FROM flow_executions e JOIN flow_workflows w ON w.project=e.project AND w.id=e.workflow_id WHERE e.project=? AND e.id=?`, c.Project, c.RunID).Scan(&task); err != nil {
+			return err
+		}
+		resources, present = r.store.runtime.liveExecutions[c]
+		delete(r.store.runtime.liveExecutions, c)
+		return settleRetiredIntegrationReservations(ctx, tx, &r.store.runtime, c.Project, task)
+	})
+	if err != nil && present {
+		r.store.writer.Lock()
+		r.store.runtime.liveExecutions[c] = resources
+		r.store.writer.Unlock()
+	}
+	return err
+}
+
+func runtimeExecutionLive(rt *runtimeState, c ExecutionClaim) bool {
+	if _, ok := rt.liveExecutions[c]; ok {
+		return true
+	}
+	for owner := range rt.liveOperations {
+		if owner.Project == c.Project && owner.RunID == c.RunID {
+			return true
+		}
+	}
+	return false
 }

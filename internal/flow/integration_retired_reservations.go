@@ -5,24 +5,31 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Retired rounds keep their exact effect fences until the original writers end.
 // Releasing scheduling ownership neither accepts their results nor changes Task progress.
-func settleRetiredIntegrationReservations(ctx context.Context, tx *sql.Tx, project ProjectKey, task TaskID) error {
+func settleRetiredIntegrationReservations(ctx context.Context, tx *sql.Tx, rt *runtimeState, project ProjectKey, task TaskID) error {
 	commands, err := retiredIntegrationSettlementSources(ctx, tx, project, task)
 	if err != nil {
 		return err
 	}
 	for _, c := range commands {
-		e, q, g, err := integrationSettlementSource(ctx, tx, c)
-		if errors.Is(err, ErrIntegrationSettlement) {
-			continue
-		}
+		var e IntegrationEntry
+		err := tx.QueryRowContext(ctx, "SELECT identity,integration_git_target_key,reserved FROM flow_integration_queue WHERE project=? AND identity=? AND workflow_id=?", project, c.Reservation, c.ExpectedWorkflowRun).Scan(&e.Identity, &e.IntegrationGitTargetKey, &e.Reserved)
 		if err != nil {
 			return err
 		}
-		out, err := integrationReservationEffects(ctx, tx, e, g)
+		if !e.Reserved {
+			continue
+		}
+		e.Project = project
+		g, err := readWorkflowSpecification(ctx, tx, project, c.ExpectedWorkflowRun)
+		if err != nil {
+			return err
+		}
+		out, err := integrationReservationEffects(ctx, tx, rt, e, g)
 		if errors.Is(err, ErrIntegrationSettlement) {
 			continue
 		}
@@ -32,11 +39,11 @@ func settleRetiredIntegrationReservations(ctx context.Context, tx *sql.Tx, proje
 		if !out.Released {
 			continue
 		}
-		if err = persistIntegrationReservationSettlement(ctx, tx, project, e, q.RunID, out); err != nil {
+		if err = persistIntegrationReservationSettlement(ctx, tx, project, e, c.SourceRun, out); err != nil {
 			return err
 		}
 		digest := commandDigest("integration_reservation_settlement", c)
-		if err = persistCommand(ctx, tx, project, c.CommandID, e.Identity, q.RunID, digest, out); err != nil {
+		if err = persistCommand(ctx, tx, project, c.CommandID, e.Identity, c.SourceRun, digest, out); err != nil {
 			return err
 		}
 	}
@@ -49,7 +56,7 @@ func retiredIntegrationSettlementSources(ctx context.Context, tx *sql.Tx, projec
  JOIN flow_work_progress p ON p.project=q.project AND p.workflow_id=q.workflow_id
  JOIN flow_execution_records r ON r.project=p.project AND r.id=p.current_execution
  WHERE q.project=? AND q.task_id=? AND q.reserved=1 AND q.workflow_id<>c.workflow_id
- AND (p.state='parked' OR r.state='observed') ORDER BY r.execution_sequence DESC`, project, task)
+ ORDER BY r.execution_sequence DESC`, project, task)
 	if err != nil {
 		return nil, err
 	}
@@ -64,4 +71,38 @@ func retiredIntegrationSettlementSources(ctx context.Context, tx *sql.Tx, projec
 		commands = append(commands, c)
 	}
 	return commands, rows.Err()
+}
+
+// A reservation protects its round's live executors and the same physical target.
+// Unrelated investigations in that Workflow are not target writers.
+func integrationWriterLive(ctx context.Context, tx *sql.Tx, rt *runtimeState, e IntegrationEntry) (bool, error) {
+	if rt == nil || !rt.initialized {
+		return false, ErrRuntimeUnavailable
+	}
+	owners := make(map[ExecutionClaim]bool)
+	for owner, resources := range rt.liveExecutions {
+		if slices.Contains(resources.EffectKeys, e.IntegrationGitTargetKey) {
+			return true, nil
+		}
+		owners[owner] = true
+	}
+	for owner, operation := range rt.liveOperations {
+		if operation.Key == e.IntegrationGitTargetKey {
+			return true, nil
+		}
+		owners[ExecutionClaim{Project: owner.Project, RunID: owner.RunID}] = true
+	}
+	for owner := range owners {
+		if owner.Project != e.Project {
+			continue
+		}
+		q, err := readRecordedExecutionClaim(ctx, tx, owner.Project, owner.RunID)
+		if err != nil {
+			return false, err
+		}
+		if q.Integration != nil && q.Integration.Identity == e.Identity {
+			return true, nil
+		}
+	}
+	return false, nil
 }

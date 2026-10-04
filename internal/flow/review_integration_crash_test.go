@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestReviewIntegrationProcessCrash(t *testing.T) {
@@ -34,7 +33,7 @@ func TestReviewIntegrationProcessCrash(t *testing.T) {
 			if err != nil || receipt.Readiness == nil || receipt.Readiness.Inputs["review"].ProducerRun != c.RunID {
 				t.Fatal("lost response did not retain readiness", receipt, err)
 			}
-			if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+			if err := r.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 				t.Fatal(err)
 			}
 			approveClaimFixture(t, r, c.Project)

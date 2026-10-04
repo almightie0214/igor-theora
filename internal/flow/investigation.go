@@ -28,7 +28,7 @@ type InvestigationSource struct {
 	CheckpointDigest                   [32]byte
 }
 
-func persistConflictInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, digest [32]byte, conflict *IntegrationConflictNotification) error {
+func persistConflictInvestigationSource(ctx context.Context, tx *sql.Tx, rt *runtimeState, q ExecutionRequest, c SettleCommand, digest [32]byte, conflict *IntegrationConflictNotification) error {
 	if conflict == nil {
 		return nil
 	}
@@ -46,7 +46,7 @@ func persistConflictInvestigationSource(ctx context.Context, tx *sql.Tx, q Execu
 	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_investigations(project,source,evidence) VALUES(?,?,?)`, q.Project, q.RunID, canonicalJSON(n)); err != nil {
 		return err
 	}
-	if _, err = settleConflictReservation(ctx, tx, *conflict); err != nil {
+	if _, err = settleConflictReservation(ctx, tx, rt, *conflict); err != nil {
 		return err
 	}
 	return persistConflictReceipt(ctx, tx, IntegrationConflictReceipt{Identity: conflict.Identity, WorkflowRun: conflict.WorkflowRun, Incident: conflict.Identity})

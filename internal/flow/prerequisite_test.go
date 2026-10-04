@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func prerequisiteBundle() GoalBundle {
@@ -60,6 +59,7 @@ func prerequisiteBlockedBundle(t *testing.T, b GoalBundle) (Root, SettleCommand)
 	c.RemainingWork = "continue B"
 	c.Prerequisite = &MissingPrerequisite{Summary: "retained partial B work", Reason: "missing calculation", Resume: "continue B", WorkspaceDigest: [32]byte{1}}
 	c.Stop = &WorkStop{Reason: "missing calculation", Completed: []string{}, Remaining: []string{"continue B"}, Evidence: []string{"retained B checkpoint"}, ResumeCondition: "prerequisite result is accepted", NextAction: "produce the prerequisite", MissingPrerequisite: c.Prerequisite}
+	joinExecutionFixture(t, r, c.Project, c.RunID)
 	return r, c
 }
 
@@ -113,7 +113,7 @@ func acceptPrerequisiteInvestigationWith(t *testing.T, r Root, c SettleCommand, 
 func reopenPrerequisite(t *testing.T, r Root) Root {
 	t.Helper()
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	return r

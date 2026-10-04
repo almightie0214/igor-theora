@@ -21,12 +21,12 @@ func IntegrationConfirmationCommand(commandID string, i flow.IntegrationIntent, 
 
 func integrationObservationCommand(commandID string, i flow.IntegrationIntent, e studio.IntegrationPublishEvidence) (flow.ConfirmIntegrationCommand, error) {
 	q, b := i.Request, i.Candidate.Binding
-	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 	if e.Intent != i.Identity || e.Reservation != i.Reservation || e.Origin != origin {
 		return flow.ConfirmIntegrationCommand{}, flow.ErrStaleRun
 	}
 	if e.IntegrationGitTarget.RepositoryRefKey != i.Candidate.IntegrationGitTargetKey || e.IntegrationGitTarget.BranchRef != i.Candidate.IntegrationBranchRef || e.ExpectedHead != b.Head || e.Commit != b.Commit || e.Tree != b.Tree {
 		return flow.ConfirmIntegrationCommand{}, flow.ErrInvalidResult
 	}
-	return flow.ConfirmIntegrationCommand{Project: q.Project, CommandID: commandID, Evidence: flow.IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Binding: b, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: e.ObservedHead}}, nil
+	return flow.ConfirmIntegrationCommand{Project: q.Project, CommandID: commandID, Evidence: flow.IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: q.RunID, Binding: b, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: e.ObservedHead}}, nil
 }

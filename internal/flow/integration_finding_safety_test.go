@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 )
@@ -44,17 +43,16 @@ func TestIntegrationFindingReleasePreservesUnknownIntent(t *testing.T) {
 	r, result := integrationFindingFixture(t, DevelopmentReview)
 	app := developmentApplication(t, r, result)
 	// Retained unresolved intent is deliberately a storage fixture: ordinary
-	// admission cannot publish this finding. Settlement must still fail closed.
-	findingSQL(t, r, `INSERT INTO flow_integration_intents(identity,reservation,project,run_id,state,evidence) SELECT 'retained',q.identity,q.project,r.id,'unknown','retained-evidence' FROM flow_integration_queue q JOIN flow_execution_records r ON r.project=q.project WHERE r.work_unit='seed'`)
-	before := developmentCounts(t, r)
-	if _, err := r.SettleDevelopment(context.Background(), result, app); !errors.Is(err, ErrIntegrationReconciliationRequired) {
+	// admission cannot publish this finding. Joining may release scheduling
+	// ownership but must preserve the exact unresolved intent bytes.
+	findingSQL(t, r, `INSERT INTO flow_integration_intents(identity,reservation,project,run_id,state,evidence) SELECT 'retained',q.identity,q.project,r.id,'unknown','retained-evidence' FROM flow_integration_queue q JOIN flow_execution_records r ON r.project=q.project WHERE json_extract(r.origin,'$.WorkUnit') LIKE '%/seed'`)
+	if _, err := r.SettleDevelopment(context.Background(), result, app); err != nil {
 		t.Fatal(err)
 	}
 	queue, err := r.QueryIntegrationQueue(context.Background(), "repo/main")
-	if err != nil || !queue[0].Reserved {
+	if err != nil || queue[0].Reserved {
 		t.Fatal(queue, err)
 	}
-	assertDevelopmentObservationDelta(t, r, result, before)
 	var evidence, state string
 	if err := r.store.db.QueryRow("SELECT evidence,state FROM flow_integration_intents WHERE identity='retained'").Scan(&evidence, &state); err != nil || evidence != "retained-evidence" || state != "unknown" {
 		t.Fatal(evidence, state, err)
@@ -71,6 +69,7 @@ func findingSQL(t *testing.T, r Root, statement string) {
 func TestIntegrationFindingUnknownSourceKeepsReservation(t *testing.T) {
 	r, result := integrationFindingFixture(t, DevelopmentReview)
 	result.Class, result.EffectState, result.Outputs = "effect_unknown", "unknown", nil
+	result.ReviewIntegration, result.Outcome = nil, ""
 	if _, err := r.Settle(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +78,11 @@ func TestIntegrationFindingUnknownSourceKeepsReservation(t *testing.T) {
 	if err != nil || len(queue) != 1 || !queue[0].Reserved {
 		t.Fatal(queue, err)
 	}
-	var count int
-	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'", result.RunID).Scan(&count); err != nil || count != 1 {
-		t.Fatal("unknown source resource lost", count, err)
+	if runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: result.Project, RunID: result.RunID}) {
+		t.Fatal("unknown history recreated writer")
+	}
+	var class string
+	if err := r.store.db.QueryRow(`SELECT json_extract(result,'$.Class') FROM flow_execution_observations WHERE project=? AND run_id=?`, result.Project, result.RunID).Scan(&class); err != nil || class != "effect_unknown" {
+		t.Fatal("unknown history changed", class, err)
 	}
 }

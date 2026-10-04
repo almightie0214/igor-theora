@@ -90,6 +90,13 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		}
 	}
 	settleNativeProcess(&r)
+	return s.retainProcessExecution(ctx, c, r, recheckErr)
+}
+
+// Only a fresh execution enters this persistence boundary. Historical receipt
+// reads never acquire live cleanup authority from their stored flags.
+func (s *Store) retainProcessExecution(ctx context.Context, c processRequest, r processReceipt, recheckErr error) (out processReceipt, err error) {
+	defer func() { err = errors.Join(err, processCleanupError(r)) }()
 	receipt, _ := json.Marshal(r)
 	persist := context.WithoutCancel(ctx)
 	var prepared *preparedRunLogBatch

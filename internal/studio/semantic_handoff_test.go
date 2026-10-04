@@ -171,7 +171,7 @@ func newReviewerHandoffFixture(t *testing.T) reviewerHandoffFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := CaptureImplementation(context.Background(), ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: m.ID, Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-handoff", Epoch: 1}}, lease)
+	ref, err := CaptureImplementation(context.Background(), ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: m.ID, Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-handoff"}}, lease)
 	if err != nil {
 		t.Fatal(err)
 	}

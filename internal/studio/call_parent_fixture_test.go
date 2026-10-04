@@ -19,7 +19,7 @@ func seedCallParent(t testing.TB, db *sql.DB, run AgentRunID, id, dispatch strin
 		t.Fatal(err)
 	}
 	q := admission.Origin.WorkExecution
-	binding := CallBinding{Project: q.Project, CommandID: id, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: string(run), Invocation: id, Dispatch: dispatch}
+	binding := CallBinding{Project: q.Project, CommandID: id, RunID: q.RunID, AgentRun: string(run), Invocation: id, Dispatch: dispatch}
 	owner, _ := json.Marshal(studioCallOwner(binding))
 	receipt, _ := json.Marshal(SelectionReceipt{ID: id, Binding: binding})
 	if _, err := db.Exec(`INSERT INTO studio_selections VALUES(?,?,?,?,?,1,1,?,?,0)`, id, owner, id, dispatch, "fixture-"+id, []byte(`{}`), receipt); err != nil {

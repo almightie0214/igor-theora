@@ -8,7 +8,7 @@
 
 Flow가 실행 범위의 정본, preview 계산, 승인 receipt, scope revision과 claim 검증을 소유한다. Bridge는 선택 초안과 owner projection을 표시하고 command를 전달한다. 새로운 scheduler, GoalRun/TaskRun lifecycle 또는 UI 전용 active Task 정본을 추가하지 않는다.
 
-Project별 current execution은 하나다. 이것은 전역 단일 active Task를 뜻하지 않는다. 그 execution 범위 안의 여러 Goal/Task/NodeRun은 dependency와 exact resource/effect 충돌이 없으면 함께 실행한다. 실행이 끝나거나 process epoch가 바뀌면 record는 history로 남지만 새 claim authority가 아니다.
+Project별 current execution은 하나다. 이것은 전역 단일 active Task를 뜻하지 않는다. 그 execution 범위 안의 여러 Goal/Task/NodeRun은 dependency와 exact resource/effect 충돌이 없으면 함께 실행한다. 종료된 실행 ID는 history다. 재기동은 수락된 Start를 취소하지 않으며 Stop되지 않은 Start의 정책상 자동 복구는 새 ExecutionID를 사용한다.
 
 ## 2. 시작 대상과 두 가지 Task 의미
 
@@ -25,7 +25,7 @@ Project별 current execution은 하나다. 이것은 전역 단일 active Task�
 
 Project·Goal·Task의 `시작`은 위 대상을 새 immutable current membership으로 교체한다. Project·Goal inventory와 Graph digest는 start preview에 고정하며 이후 publish된 Task를 자동 승인하지 않는다. 수락된 새 Start는 같은 Goal·Task 안에 새 WorkflowRun과 전체 정상 업무 체인을 등록한다. 선택한 checkpoint commit은 새 실행의 고정 입력이며, 이전 Session·usage·accepted 단계는 승계하지 않는다. 현재 실행 중인 대상에 대한 별도 Start는 `already_running`을 반환하고 실행·예산을 추가하지 않는다. 상태 화면의 버튼은 관측이며 실행권이 아니다.
 
-Project·Goal·Task의 `정지`는 target hold generation과 현재 exact Run authority를 Flow command receipt에 먼저 기록하고 current execution 전체를 종료한다. 그 뒤 Bridge가 일치하는 Run/epoch/token context에 취소를 전달한다. stop receipt나 cancel callback만으로 local process 종료, provider 종료, effect/usage 정산 또는 업무 완료를 주장하지 않는다. 다음 Start는 이전 hold를 영속 실행 금지로 사용하지 않는다. 재시작으로 Start의 claim epoch가 만료되어도 현재 operator는 저장된 활성 scope와 겹치는 정확한 target 및 현재 hold generation으로 Stop할 수 있다. Stop은 같은 트랜잭션에서 그 scope를 비활성화하며, epoch를 갱신하거나 claim·Workflow·모델·Tool·예산을 생성하지 않는다. 종료되거나 대체된 scope, 다른 Project의 caller와 stale generation은 이 경로로 승인하지 않는다.
+Project·Goal·Task의 `정지`는 target hold generation과 exact ExecutionID를 Flow receipt에 기록하고 활성 scope를 같은 transaction에서 종료한다. Bridge는 해당 context에 취소를 전달한다. Receipt나 취소 요청만으로 process·provider 종료 또는 effect·usage 정산을 주장하지 않는다. 재기동 뒤에도 현재 operator는 저장된 활성 scope와 정확한 target·hold generation으로 Stop할 수 있다. Stop은 새 실행·Workflow·모델·Tool·예산을 만들지 않는다. 종료되거나 대체된 scope, 다른 Project caller와 stale generation은 거절한다. Stop과 새 effect admission은 직렬화하며 capacity 대기 뒤에도 검사한다.
 
 ## 3. Task 시작과 `여기까지 실행`
 
@@ -102,7 +102,7 @@ Preview는 자원 예약이나 실행권이 아니다. start command는 Project-
 `Root.PreviewExecutionScope(ctx, ScopePreviewRequest)`는 `ExecutionScopePreview`를 반환한다.
 예를 들어 `ScopePreviewRequest{Project: project, Selection: ExecutionScopeSelection{Mode:
 ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 D까지를 조회한다.
-`Initialize`로 runtime epoch가 준비되어 있어야 한다.
+`Initialize`가 남은 실행권 종료와 현재 owner 초기화를 완료해야 한다.
 
 - `scope_preview_query.go`는 admission→writer 순서로 잠근 뒤 단일 read transaction에서 모든
   current Goal의 Graph·Node/accepted Artifact, Run/claim/resource와 recovery 이유를 읽는다.
@@ -125,7 +125,7 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
 - `CandidateDigest`는 `Domain: "scope-preview"`로 해시 용도를 구분하는 SHA-256이다.
   정규화된 선택·Graph 정의·scope
   revision/change·durable Node recovery/완료 evidence·Run identity·resource 선언을 고정한다.
-  resource lease 점유와 retry 시간 경과는 제외한다. 과거 승인 command replay는
+  live resource 점유와 retry 시간 경과는 제외한다. 과거 승인 command replay는
   계속 원래 receipt를 반환한다. 단순 가용성 변화는 대기 이유/후보만 갱신하며 Project inventory
   전체를 보수적으로 fence한다. Availability만 바뀌면 digest는 유지된다.
 - `ScopeRevision`과 기존 membership은 **같은 transaction의 durable active scope record**에서
@@ -252,14 +252,10 @@ receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedComm
   누적 usage와 invocation effect는 기존 호출 budget owner에서 계속 검사한다.
 - 모든 production Run 생성은 `Root.Claim`의 `prepareClaim`에서 `executionPauseAdmission`을
   transaction 안에서 소비한다. Pause 이후 신규 claim은 `Reason: "execution_paused"` receipt만
-  쓰고 Run/claim을 만들지 않는다. 먼저 claim된 Run은 계속 drain할 수 있으며 lease/settle은 막지 않는다.
+  쓰고 Run/claim을 만들지 않는다. 먼저 claim된 Run은 계속 drain할 수 있으며 원 receipt 정산은 막지 않는다.
   Claim receipt replay는 기존 실행 evidence만 반환한다. Pause 때 거부된 claim은 resume 뒤에도 같은
   receipt를 반환하므로 새 admission 시도에는 새 command identity를 쓴다.
-- 재시작 뒤 만료된 owner를 같은 Run으로 이어받는 claim은 원 Run identity를 재검증하므로
-  새 Run을 만들지 않는다. pause와 현재 scope membership 검사는 유지한다. 원 Run의
-  resource·사용량과 미정산 effect는 변경하지 않는다.
-  Dispatch의 lease 갱신 command identity도 새 owner마다 분리한다. 같은 Run ID를 이어받아도
-  이전 epoch/token의 갱신 receipt와 충돌하거나 과거 receipt를 새 갱신으로 재사용하지 않는다.
+- 재기동 뒤 같은 Run을 재획득하지 않는다. Flow는 남은 실행권을 종료하고 원 ID와 효과·usage 이력을 보존한다. Stop되지 않은 Start에서 scope·pause·복구 정책·누적 예산을 만족할 때만 새 ID를 원자적으로 등록한다. 중복 복구 요청으로 추가 시도를 만들지 않는다.
 - `QueryExecutionControl`은 Initialize 전에도 pause receipt, 현재 scope revision과 Project의 모든
   running/quarantined `ExistingRuns`를 단일 read transaction에서 반환한다. 범위 밖 Run도 남고
   `Included`는 현재 승인 membership 기준이다. Run 목록이 비었다는 사실은 scope/Goal 성공이 아니다.
@@ -275,7 +271,7 @@ claim에서 함께 적용된다. Resume receipt는 개별 Node의 새 claim 검�
 
 ## 7. 병렬 관계와 여러 Goal
 
-`의존성상 병렬 가능`은 서로의 완료를 요구하지 않는 관계다. `현재 시작 후보`는 선택 범위와 선행 완료, workspace/effect lease 등을 통과한 현재의 claim 후보 집합이다. 실제 provider/account 조건은 Studio가 route를 정한 뒤 호출 직전에 검사한다. 미래 계정 가용성을 UI가 확정된 것으로 표시하지 않는다.
+`의존성상 병렬 가능`은 서로의 완료를 요구하지 않는 관계다. `현재 시작 후보`는 선택 범위와 선행 완료, live workspace/effect 점유 등을 통과한 현재의 claim 후보 집합이다. 실제 provider/account 조건은 Studio가 route를 정한 뒤 호출 직전에 검사한다. 미래 계정 가용성을 UI가 확정된 것으로 표시하지 않는다.
 
 Graph의 같은 열을 배리어로 사용하지 않는다. B가 통합 완료되고 C가 실행 중이어도 D의 dependency와 exact resource/effect 전제가 충족되면 D는 C를 기다리지 않고 시작한다. 현재 후보 수를 내부 quota나 동시 실행 상한으로 해석하지 않는다.
 
@@ -293,10 +289,10 @@ Node key 순으로 한 후보를 선택한다. Preview의 `observeScopeCandidate
 - `ProjectClaimCommand.Resources`는 trusted adapter의 Goal→Node resource map이다. 명시한 map의
   누락은 실패 폐쇄하고 nil만 resource-free다. Scope/policy/pause, dependency/retry,
   integration 및 physical resource/effect fence를 모두 적용한다.
-- `claimPrepared`가 두 admission 경로의 receipt/Run/claim lease를 원자적으로 기록한다.
+- `claimPrepared`가 두 admission 경로의 receipt/새 ExecutionID/자원 선언를 원자적으로 기록한다.
   `project_claim` digest는 Goal claim과 구분하며 replay/reopen은 이전 request만 반환한다.
-- Flow runner는 bounded query page를 사용하되 숫자형 실행 상한을 받지 않는다. 각 claim의 lease와
-  cancellation identity를 유지하며 한 page 뒤 committed observation/control을 처리하고 다시 ready
+- Flow runner는 bounded query page를 사용하되 숫자형 실행 상한을 받지 않는다. 각 실행의 현재 authority와
+  exact cancellation identity를 유지하며 한 page 뒤 committed observation/control을 처리하고 다시 ready
   후보를 조회한다. 형제 Run 전체 완료를 후속 admission의 전제 조건으로 삼지 않는다.
 - `Root.QueryExecutionScopeProgress(ctx, project)`는 단일 read snapshot에서 `ScopeRevision`,
   `Complete`, 미완료 membership `Remaining`, Goal별 전체/제외 잔여 Task 수와 파생 `State`,

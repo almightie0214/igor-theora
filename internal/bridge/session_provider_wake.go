@@ -40,17 +40,6 @@ func (s *developmentSession) replayExecutionStart(ctx context.Context, caller fl
 	if err != nil || !found {
 		return receipt, found, err
 	}
-	state, err := s.rt.root.flow.QueryExecutionStartReplayState(ctx, receipt.Target.Project, receipt.CommandID)
-	if err != nil || state.Aborted {
-		if state.Aborted {
-			err = flow.ErrExecutionStartStale
-		}
-		return receipt, true, err
-	}
-	if state.Scope.CommandID != receipt.CommandID || !state.Scope.Active {
-		return receipt, true, err
-	}
-	s.signal.wake()
 	return receipt, true, err
 }
 

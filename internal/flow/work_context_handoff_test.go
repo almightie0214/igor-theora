@@ -48,9 +48,10 @@ func sessionChoiceSuccessorFixture(t *testing.T) (Root, ExecutionRequest, Execut
 		t.Fatal(err)
 	}
 	unit := WorkUnit{ID: "a-perspective", Key: "a-perspective", Parent: source.WorkUnit, SourceWork: source.WorkUnit, WorkflowRun: source.WorkflowRun, Meaning: "continue this work with another perspective", ExecutorKey: source.ExecutorKey, Policy: new(source.Policy), SessionPurpose: source.SessionPurpose, ContextKey: source.ContextKey, Outcomes: []string{"done"}}
-	if _, err := r.RegisterWorkUnit(t.Context(), RegisterWorkUnitCommand{Project: source.Project, CommandID: "register-perspective-work", RunID: source.RunID, Epoch: source.Epoch, ClaimToken: source.ClaimToken, Unit: unit, Requirements: []WorkDependency{{From: source.WorkUnit, To: unit.ID, Kind: RequiresSuccess}}}); err != nil {
+	if _, err := r.RegisterWorkUnit(t.Context(), RegisterWorkUnitCommand{Project: source.Project, CommandID: "register-perspective-work", RunID: source.RunID, Unit: unit, Requirements: []WorkDependency{{From: source.WorkUnit, To: unit.ID, Kind: RequiresSuccess}}}); err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, source.Project, source.RunID)
 	if _, err := r.Settle(t.Context(), successResult(source)); err != nil {
 		t.Fatal(err)
 	}

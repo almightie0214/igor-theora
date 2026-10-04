@@ -42,6 +42,7 @@ func TestTaskCompletionNewStartPreservesOriginalUnknownOperation(t *testing.T) {
 	if err := r.SettleExecutionOperation(t.Context(), q, "git", false); err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	result := successResult(q)
 	result.CommandID, result.ResultID, result.Class, result.EffectState, result.Outcome, result.Outputs = "unknown-old", "unknown-old", "effect_unknown", "unknown", "", nil
 	if _, err := r.Settle(t.Context(), result); err != nil {
@@ -53,7 +54,7 @@ func TestTaskCompletionNewStartPreservesOriginalUnknownOperation(t *testing.T) {
 	if after.Operation.State != "unknown" || after.Operation != before.Operation || started.Workflows[0].WorkflowRun == q.WorkflowRun {
 		t.Fatal("Start changed unresolved original operation", before, after)
 	}
-	assertOldOperationOccupancy(t, r, q, 2)
+	assertOldOperationOccupancy(t, r, q, 0)
 	if _, err := r.ReserveExecutionOperation(t.Context(), q, "git-late", "repo"); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("old operation dispatched", err)
 	}

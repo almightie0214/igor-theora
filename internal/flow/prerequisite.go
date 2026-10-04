@@ -181,7 +181,7 @@ func prerequisiteSourceEffects(ctx context.Context, tx *sql.Tx, q ExecutionReque
 		return err
 	}
 	var count int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&count)
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_records WHERE state='running' AND project=? AND id=?`, q.Project, q.RunID).Scan(&count)
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func prerequisiteDescendantEffects(ctx context.Context, tx *sql.Tx, q ExecutionR
 			return ErrPrerequisite
 		}
 		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_records r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.workflow_id=? AND r.work_unit=?`, q.Project, g.WorkflowRun, id).Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_records r WHERE r.state='running' AND r.project=? AND r.workflow_id=? AND r.work_unit=?`, q.Project, g.WorkflowRun, id).Scan(&count); err != nil {
 			return err
 		}
 		if count != 0 {

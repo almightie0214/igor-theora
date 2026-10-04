@@ -10,12 +10,11 @@ import (
 	"path/filepath"
 )
 
-// WorktreeOrigin fixes the Flow claim lineage, not a Studio scheduling decision.
-// A later Run gets a new allocation; it cannot take ownership by changing a token.
+// WorktreeOrigin fixes the project and immutable execution lineage. Flow's
+// workspace authority callback, not historical receipt fields, authorizes work.
 type WorktreeOrigin struct {
 	Project, Goal, Task, WorkUnit, RunID string
-	Epoch                                int64
-	ClaimToken                           string
+	recordedExecutionIdentity
 }
 
 type WorktreeCommand struct {
@@ -170,10 +169,10 @@ func writeWorktreeRecord(path string, receipt WorktreeReceipt) error {
 
 // Allocation and operation recovery authenticate the same owner identity.
 func validWorktreeOrigin(o WorktreeOrigin) bool {
-	for _, value := range []string{o.Project, o.Goal, o.Task, o.RunID, o.ClaimToken} {
+	for _, value := range []string{o.Project, o.Goal, o.Task, o.RunID} {
 		if !validKey(value) {
 			return false
 		}
 	}
-	return validIdentityText(o.WorkUnit) && o.Epoch > 0
+	return validIdentityText(o.WorkUnit)
 }

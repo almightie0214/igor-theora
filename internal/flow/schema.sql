@@ -27,22 +27,18 @@ CREATE TABLE flow_graphs (
  FOREIGN KEY(project,goal_id) REFERENCES flow_goals(project,id),
  FOREIGN KEY(project,task_id) REFERENCES flow_tasks(project,id)
 );
-CREATE TABLE flow_epochs (
- epoch INTEGER PRIMARY KEY AUTOINCREMENT, started_utc TEXT NOT NULL
-);
 CREATE TABLE flow_executions (
  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
  project TEXT NOT NULL, id TEXT NOT NULL,
  workflow_id TEXT NOT NULL, work_unit TEXT NOT NULL,
  task_graph_id TEXT NOT NULL, task_graph_revision INTEGER NOT NULL,
- epoch INTEGER NOT NULL, claim_token TEXT NOT NULL UNIQUE,
  fixed_inputs BLOB NOT NULL, fixed_policy BLOB NOT NULL, replay_class TEXT NOT NULL,
  origin BLOB NOT NULL,
  UNIQUE(project,id),
- FOREIGN KEY(epoch) REFERENCES flow_epochs(epoch),
  FOREIGN KEY(project,workflow_id,work_unit) REFERENCES flow_work_units(project,workflow_id,id),
  FOREIGN KEY(project,task_graph_id,task_graph_revision) REFERENCES flow_graphs(project,id,revision)
 );
+CREATE TRIGGER flow_execution_global_identity BEFORE INSERT ON flow_executions WHEN EXISTS(SELECT 1 FROM flow_executions WHERE id=NEW.id) BEGIN SELECT RAISE(ABORT,'execution identity already exists'); END;
 CREATE TABLE flow_work_results (
  project TEXT NOT NULL, execution_id TEXT NOT NULL,
  observation_digest BLOB NOT NULL CHECK(length(observation_digest)=32), decision_reason TEXT NOT NULL,
@@ -67,13 +63,12 @@ CREATE TRIGGER flow_work_results_no_delete BEFORE DELETE ON flow_work_results BE
 CREATE TRIGGER flow_execution_checkpoints_no_update BEFORE UPDATE ON flow_execution_checkpoints BEGIN SELECT RAISE(ABORT,'immutable execution checkpoint'); END;
 CREATE TRIGGER flow_execution_checkpoints_no_delete BEFORE DELETE ON flow_execution_checkpoints BEGIN SELECT RAISE(ABORT,'immutable execution checkpoint'); END;
 CREATE VIEW flow_execution_records AS SELECT e.sequence AS execution_sequence,e.project,e.id,e.workflow_id,e.work_unit,
- e.task_graph_id,e.task_graph_revision,COALESCE(c.epoch,o.epoch,e.epoch) AS epoch,
- COALESCE(c.claim_token,o.claim_token,e.claim_token) AS claim_token,e.fixed_inputs,e.fixed_policy,e.replay_class,e.origin,
+ e.task_graph_id,e.task_graph_revision,e.fixed_inputs,e.fixed_policy,e.replay_class,e.origin,
  CASE WHEN a.decision_reason='result_accepted' THEN 'succeeded'
  WHEN a.decision_reason IN ('fatal_failure','retry_wait','retry_exhausted') THEN 'failed'
  WHEN a.execution_id IS NOT NULL THEN 'suspended'
  WHEN o.run_id IS NOT NULL THEN 'observed'
- WHEN c.state='active' AND p.current_execution=e.id AND p.state='running' THEN 'running'
+ WHEN p.current_execution=e.id AND p.state='running' THEN 'running'
  ELSE 'interrupted' END AS state,
  CASE WHEN a.execution_id IS NOT NULL THEN o.result_id END AS result_id,
  CASE WHEN a.execution_id IS NOT NULL THEN o.result_digest END AS result_digest,
@@ -81,27 +76,16 @@ CREATE VIEW flow_execution_records AS SELECT e.sequence AS execution_sequence,e.
  checkpoint.receipt AS checkpoint
  FROM flow_executions e
  LEFT JOIN flow_work_results a ON a.project=e.project AND a.execution_id=e.id
- LEFT JOIN flow_claims c ON c.project=e.project AND c.run_id=e.id
  LEFT JOIN flow_work_progress p ON p.project=e.project AND p.workflow_id=e.workflow_id AND p.id=e.work_unit
  LEFT JOIN flow_execution_observations o ON o.project=e.project AND o.run_id=e.id
  LEFT JOIN flow_execution_checkpoint_heads head ON head.project=e.project AND head.execution_id=e.id
  LEFT JOIN flow_execution_checkpoints checkpoint ON checkpoint.project=head.project AND checkpoint.execution_id=head.execution_id AND checkpoint.digest=head.digest;
 CREATE TABLE flow_execution_observations (
  project TEXT NOT NULL, run_id TEXT NOT NULL, result_id TEXT NOT NULL,
- epoch INTEGER NOT NULL,claim_token TEXT NOT NULL,
  result_digest BLOB NOT NULL CHECK(length(result_digest)=32),
  result BLOB NOT NULL, receipt BLOB NOT NULL,
  PRIMARY KEY(project,run_id), UNIQUE(project,result_id), UNIQUE(project,run_id,result_digest),
  FOREIGN KEY(project,run_id) REFERENCES flow_executions(project,id)
-);
-CREATE TABLE flow_claims (
- project TEXT NOT NULL, run_id TEXT NOT NULL,
- epoch INTEGER NOT NULL, claim_token TEXT NOT NULL,
- state TEXT NOT NULL CHECK(state IN ('active','quarantined')),
- lease_duration_ns INTEGER NOT NULL CHECK(lease_duration_ns>0), lease_observed_utc TEXT NOT NULL,
- PRIMARY KEY(project,run_id),
- FOREIGN KEY(project,run_id) REFERENCES flow_executions(project,id),
- FOREIGN KEY(epoch) REFERENCES flow_epochs(epoch)
 );
 CREATE TABLE flow_artifacts (
  project TEXT NOT NULL, id TEXT NOT NULL, content_type TEXT NOT NULL CHECK(length(content_type)>0),

@@ -12,7 +12,7 @@ func assertClaimScope(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest) 
 	t.Helper()
 	for _, mutate := range []func(*flow.ExecutionRequest){
 		func(r *flow.ExecutionRequest) { r.Project = "foreign" },
-		func(r *flow.ExecutionRequest) { r.ClaimToken = "stale" },
+		func(r *flow.ExecutionRequest) { r.RunID = "stale" },
 		func(r *flow.ExecutionRequest) { r.TaskGraph.Revision++ },
 		func(r *flow.ExecutionRequest) { r.Inputs = nil },
 	} {

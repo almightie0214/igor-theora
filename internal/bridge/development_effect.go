@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
@@ -22,7 +23,11 @@ func (a *agentRuntime) withDevelopmentEffect(ctx context.Context, q flow.Executi
 		return err
 	}
 	settled := true
+	returned := false
 	defer func() {
+		if errors.Is(err, nativeprocess.ErrCleanupIncomplete) || !settled && !returned {
+			return
+		}
 		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		err = errors.Join(err, a.root.flow.SettleExecutionOperation(persist, q, id, settled))
@@ -35,6 +40,7 @@ func (a *agentRuntime) withDevelopmentEffect(ctx context.Context, q flow.Executi
 	}
 	settled = false
 	settled, err = execute()
+	returned = true
 	return err
 }
 
@@ -66,4 +72,24 @@ func waitDevelopmentEffect(ctx context.Context, observe func() error) error {
 		case <-timer.C:
 		}
 	}
+}
+
+// Recovery holds the original operation only across its authenticated native
+// reconciliation. The immutable old result never becomes a new execution claim.
+func (a *agentRuntime) withDevelopmentRecovery(ctx context.Context, source flow.ExecutionOperationSource, execute func() error) (err error) {
+	if err = a.root.flow.BeginExecutionOperationRecovery(ctx, source, source.Request.Resources); err != nil {
+		return err
+	}
+	returned := false
+	defer func() {
+		if !returned || errors.Is(err, nativeprocess.ErrCleanupIncomplete) {
+			return
+		}
+		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		err = errors.Join(err, a.root.flow.EndExecutionOperationRecovery(persist, source))
+	}()
+	err = execute()
+	returned = true
+	return err
 }

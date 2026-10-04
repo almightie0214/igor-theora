@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt uint64, previous AgentRunID) CodexDispatchCommand {
+func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt uint64, previous AgentRunID, retired ...bool) CodexDispatchCommand {
 	t.Helper()
 	ctx := context.Background()
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
@@ -18,13 +18,18 @@ func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt u
 		t.Fatal(err)
 	}
 	a := m.Admission
+	priorExecution := a.Origin.WorkExecution.RunID
 	a.Origin.WorkExecution.RunID = fmt.Sprintf("budget-run-%d", attempt)
 	// This fixture chooses a fresh prepared conversation while retaining the
 	// original cumulative account; it does not silently reuse a purpose key.
 	a.Origin.WorkExecution.ContextSourceRun = ""
 	a.Origin.WorkExecution.SelectedSession, a.Origin.WorkExecution.SessionPreparation, a.Origin.WorkExecution.SelectionCommand = "", "", ""
-	a.Origin.WorkExecution.SelectionRevision, a.Origin.WorkExecution.SessionHandoffDigest = 0,[32]byte{}
-	a.Origin.WorkExecution.BudgetReference = fmt.Sprintf("approval-%d", attempt)
+	a.Origin.WorkExecution.SelectionRevision, a.Origin.WorkExecution.SessionHandoffDigest = 0, [32]byte{}
+	if len(retired) != 0 && retired[0] {
+		a.Origin.WorkExecution.ReplacedRuns = append(a.Origin.WorkExecution.ReplacedRuns, priorExecution)
+	} else {
+		a.Origin.WorkExecution.BudgetReference = fmt.Sprintf("approval-%d", attempt)
+	}
 	a.Origin.WorkExecution.RemainingWork = "finish native review"
 	a.Budget.PreviousRun = previous
 	crew, err := CaptureCrewMaterial(a.Crew, sha256.Sum256(a.Crew))
@@ -33,7 +38,7 @@ func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt u
 	}
 	next, err := admitSessionFixture(s, ctx, AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
 	if err != nil {
-		t.Fatal("prepared budget admission",err)
+		t.Fatal("prepared budget admission", err)
 	}
 	c.Run = next.ID
 	r := c.Request
@@ -43,7 +48,7 @@ func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt u
 	r.Content = r.Content[len(r.Content)-1:]
 	v, err := s.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: "checkpoint", RemainingWork: "work", Request: r})
 	if err != nil {
-		t.Fatal("prepared budget context",err)
+		t.Fatal("prepared budget context", err)
 	}
 	c.Request, c.ContextView = *v.Invocation, v.ID
 	return c

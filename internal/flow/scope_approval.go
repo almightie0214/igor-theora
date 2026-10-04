@@ -31,7 +31,6 @@ type ExecutionScopeReceipt struct {
 	Project       ProjectKey
 	CommandID     string
 	Revision      uint64
-	Epoch         int64
 	Active        bool
 	EndReason     string          `json:",omitempty"`
 	Target        ExecutionTarget `json:",omitzero"`
@@ -77,7 +76,7 @@ func (r Root) approveExecutionScope(ctx context.Context, c ApproveExecutionScope
 		if err != nil || found {
 			return err
 		}
-		if s.runtime.epoch == 0 {
+		if !s.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		if resourceErr != nil {

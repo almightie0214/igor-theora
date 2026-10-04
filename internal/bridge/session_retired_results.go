@@ -82,5 +82,5 @@ func (a *agentRuntime) retiredResultObservation(ctx context.Context, q flow.Exec
 }
 
 func matchesRetiredOrigin(q flow.ExecutionRequest, o *studio.WorkExecutionRequest) bool {
-	return o != nil && o.Project == string(q.Project) && o.Goal == string(q.Goal) && o.Task == string(q.Task) && o.WorkflowRun == q.WorkflowRun && o.WorkUnit == string(q.WorkUnit) && o.RunID == q.RunID && o.Epoch == q.Epoch && o.ClaimToken == q.ClaimToken
+	return o != nil && o.Project == string(q.Project) && o.Goal == string(q.Goal) && o.Task == string(q.Task) && o.WorkflowRun == q.WorkflowRun && o.WorkUnit == string(q.WorkUnit) && o.RunID == q.RunID
 }

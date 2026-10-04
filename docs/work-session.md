@@ -61,8 +61,8 @@ Crew는 Role/Tool ceiling과 명부를, Studio는 실제 native schema·process 
 evidence만 소비한다. Input/Prepare/Publish/finalization 같은 결정적 업무는 모델 직원·Session·
 AgentRun이 필요하지 않다. Gate는 모델 admission 없이 실제 process principal·현재 위임·권한을 검사한다.
 
-같은 execution 재개는 current Flow claim 인증 뒤 원 Studio manifest와 불변 Crew bytes/digest·Lane·
-workspace·budget을 먼저 복원한다. 현재 epoch/token을 원 admission에 덮어쓰지 않는다.
+살아 있는 원 executor의 capacity 대기 복귀는 현재 Flow 실행권 인증 뒤 원 Studio manifest와 불변 Crew bytes/digest·Lane·
+workspace·budget을 먼저 복원한다. 종료된 실행은 재활성화하지 않으며 새 시도는 새 ExecutionID와 원 source 참조를 사용한다.
 실제 admission 부재인 `sql.ErrNoRows`만 신규 준비로 이어진다. Manifest decode·identity·Lane·Crew
 손상과 retained revision 조회 실패를 부재로 취급하지 않는다. 현재 직원의 삭제·Role 변경이나 새
 binding으로 과거 admission을 다시 쓰지 않는다. 실제 새 효과에는 현재 권한을 다시 검사한다.
@@ -80,7 +80,7 @@ execution·checkpoint·remaining work·budget/source 참조를 담은 detached p
 `QueryAdmissionWork`, `PlanWorkSession`, claim 인증 뒤 `QueryWorkRequirement`와
 `ReadClaimMaterial`은 같은 업무 근거를 사용한다. 별도 준비 store나 lifecycle writer는 없다.
 
-Preclaim Request에는 execution RunID·epoch·token이 없다. Fingerprint는 control/scope·고정 업무·
+Preclaim Request에는 execution RunID이 없다. Fingerprint는 control/scope·고정 업무·
 입력·배정·continuation·선택 근거의 관측 digest이며 실행권이 아니다. `ExpectedWork`가 달라지면
 `ErrWorkRequirementStale`로 재준비하고 새 command ID를 사용한다. Exact receipt replay는 현재
 전제 재검사보다 먼저 처리한다. 자원 점유는 fingerprint와 별개이며 dependency·중복 실행·
@@ -130,7 +130,7 @@ Flow는 계획의 exact 물리 경로·allocator slot·공유 ref/effect를 예�
 Studio PlanScratch/PlanTaskPaths는 경로만 계획하고 AllocateScratch/AllocateTaskPaths는 Flow 예약
 검증 뒤 생성한다. Bridge는 디렉터리를 생성하지 않는다. 일반 재개는 현재 설정의 새 부모 경로가
 아니라 원 scratch/worktree/receipt slot을 보호한다. `ValidateWorkWorkspace`는 사용 직전 admission·
-receipt·실제 Git 등록과 current lease를 다시 연다. Task 컨테이너나 repository 전체를 모델 실행 동안 점유하지 않는다.
+receipt·실제 Git 등록과 current execution authority를 다시 연다. Task 컨테이너나 repository 전체를 모델 실행 동안 점유하지 않는다.
 
 완료 파일 변경은 Studio가 private checkpoint ref에 Git 객체를 먼저 보존하고 exact commit/tree·
 Session/ledger 근거를 Flow에 전달한다. Ref는 Run과 ContextKey로 분리하고 기존 operation resource로

@@ -193,7 +193,7 @@ Node → NodeRun → Artifact
 - NodeRun terminal과 retry policy seam
 - restart 뒤 interrupted Run 판정
 
-M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG의 AND edge·outcome branch·skip/completion, idempotent command, epoch/token에 묶인 claim, late result 거부와 unknown-effect park를 고정한다. 실행 중 revision 변경과 review round expansion은 B5 이후로 남긴다. Production Bridge에 fake success fallback이나 실제 model dispatch를 넣지 않는다.
+M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG의 AND edge·outcome branch·skip/completion, idempotent command, 현재 실행권에 묶인 새 ExecutionID, 원 실행 한정 late settlement와 live writer 경합를 고정한다. 실행 중 revision 변경과 review round expansion은 B5 이후로 남긴다. Production Bridge에 fake success fallback이나 실제 model dispatch를 넣지 않는다.
 
 ### B3 — Crew registry와 역할 계약
 

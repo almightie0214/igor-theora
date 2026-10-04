@@ -20,13 +20,7 @@ func TestWorkspaceOperationCancellationRequiresCurrentTaskStart(t *testing.T) {
 			withdrawWorkspaceStart(t, r, q, start)
 			assertCancelledWorkspaceProtected(t, r, source, receipt, workspace)
 			requestOwnerStart(t, r, q, "current-workspace-continue")
-			if err := r.ValidateWorkspaceRecovery(t.Context(), workspace, receipt.Path); err != nil {
-				t.Fatal("current Task intent did not permit original workspace recovery", err)
-			}
-			if err := r.AcceptWorkspaceOperation(t.Context(), source, receipt); err != nil {
-				t.Fatal(err)
-			}
-			assertRecoveredWorkspaceNextRun(t, r, source, receipt, workspace)
+			assertCancelledWorkspaceProtected(t, r, source, receipt, workspace)
 		})
 	}
 }
@@ -41,7 +35,7 @@ func assertCancelledWorkspaceProtected(t *testing.T, r Root, source ExecutionOpe
 		r.ConfirmWorkspaceRecovery(t.Context(), WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}),
 	}
 	for i, err := range checks {
-		blocked := errors.Is(err, ErrResumeDenied) || i < 2 && errors.Is(err, ErrExecutionHeld)
+		blocked := errors.Is(err, ErrResumeDenied) || errors.Is(err, ErrStaleRun) || i < 2 && errors.Is(err, ErrExecutionHeld)
 		if !blocked {
 			t.Fatalf("canceled workspace path %d bypassed current Task intent: %v", i, err)
 		}

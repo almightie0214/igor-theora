@@ -154,7 +154,7 @@ func assertLostToolQuarantine(t *testing.T, s *Store, c AdmissionCommand, m RunM
 			t.Fatal(err)
 		}
 	}
-	if first.RunID != c.Origin.WorkExecution.RunID || first.ClaimToken != c.Origin.WorkExecution.ClaimToken || first.EffectState != "unknown" || first.Class != "effect_unknown" {
+	if first.RunID != c.Origin.WorkExecution.RunID || first.Project != c.Origin.WorkExecution.Project || first.EffectState != "unknown" || first.Class != "effect_unknown" {
 		t.Fatalf("binding: %+v", first)
 	}
 	foreign := c.Lane

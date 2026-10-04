@@ -213,7 +213,7 @@ func waitCheckpointProcess(t *testing.T, f *sessionFixture, workflow, marker str
 	}
 	logProductCompletionDiagnostics(t, f, f.bundle)
 	for _, query := range []string{
-		`SELECT coalesce(json_group_array(json_object('run',run_id,'state',state)),'[]') FROM flow_claims`,
+		`SELECT coalesce(json_group_array(json_object('run',id,'state',state)),'[]') FROM flow_execution_records`,
 		`SELECT coalesce(json_group_array(json_object('run',run_id,'resources',cast(resources AS TEXT))),'[]') FROM flow_execution_resources`,
 		`SELECT coalesce(json_group_array(json_object('run',o.run_id,'op',o.operation_id,'state',o.state,'released',exists(SELECT 1 FROM flow_execution_operation_releases r WHERE r.project=o.project AND r.run_id=o.run_id AND r.operation_id=o.operation_id))),'[]') FROM flow_execution_operations o WHERE o.state!='settled'`,
 	} {

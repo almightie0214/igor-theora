@@ -35,7 +35,7 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: workspace.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationWorkUnit: command.Finalization.WorkUnit, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
+	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, WorktreeOwner: workspace.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationWorkUnit: command.Finalization.WorkUnit, FinalizationRunID: command.Finalization.RunID}
 	artifact.Corrections, err = s.correctionEvidence(ctx, current, assignment)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -77,7 +77,7 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 
 func fixSourceProvenanceMatches(q WorkExecutionRequest, assignment FixAssignmentMaterial, prior RunManifest, provenance ImplementationProvenance) bool {
 	origin := prior.Admission.Origin.WorkExecution
-	return origin != nil && string(prior.ID) == assignment.Lineage.PreviousRun && provenance.Project == q.Project && provenance.Goal == q.Goal && provenance.Task == q.Task && provenance.WorkUnit == origin.WorkUnit && provenance.RunID == assignment.Lineage.PreviousExecution && provenance.Epoch == origin.Epoch && provenance.WorktreeOwner != "" && provenance.SourceAgentRun == prior.ID
+	return origin != nil && string(prior.ID) == assignment.Lineage.PreviousRun && provenance.Project == q.Project && provenance.Goal == q.Goal && provenance.Task == q.Task && provenance.WorkUnit == origin.WorkUnit && provenance.RunID == assignment.Lineage.PreviousExecution && provenance.RunID == origin.RunID && provenance.WorktreeOwner != "" && provenance.SourceAgentRun == prior.ID
 }
 
 func (s *Store) validateFixCaptureWorkspace(ctx context.Context, m RunManifest, assignment FixAssignmentMaterial, w WorktreeReceipt) error {
@@ -88,7 +88,7 @@ func (s *Store) validateFixCaptureWorkspace(ctx context.Context, m RunManifest, 
 	if err := ValidateWorktreeReceipt(ctx, w); err != nil {
 		return err
 	}
-	expected := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	expected := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 	if (assignment.Mode == "isolated_fixer" || m.Admission.Recovery != nil) && w.Origin == expected {
 		return nil
 	}

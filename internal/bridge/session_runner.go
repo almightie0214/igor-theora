@@ -33,15 +33,17 @@ func (s *developmentSession) executionRunnerPorts() flow.ExecutionRunnerPorts {
 		},
 		Retained: s.restoreExecutionRequests,
 		Execute: func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleCommand, error) {
-			work, err := s.rt.root.flow.QueryWorkRequirement(ctx, q)
-			if err != nil {
-				return flow.SettleCommand{}, err
-			}
-			node, _, err := s.prepareSessionCandidate(ctx, work)
-			if err != nil {
-				return flow.SettleCommand{}, err
-			}
-			return s.executeCommand(ctx, q, node)
+			return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context) (flow.SettleCommand, error) {
+				work, err := s.rt.root.flow.QueryWorkRequirement(ctx, q)
+				if err != nil {
+					return flow.SettleCommand{}, err
+				}
+				node, _, err := s.prepareSessionCandidate(ctx, work)
+				if err != nil {
+					return flow.SettleCommand{}, err
+				}
+				return s.executeDispatchedCommand(ctx, q, node)
+			})
 		},
 	}
 }

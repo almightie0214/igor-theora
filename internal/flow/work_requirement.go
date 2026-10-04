@@ -203,10 +203,8 @@ func workRequirementDigest(w WorkRequirement) [32]byte {
 	w.Digest = [32]byte{}
 	w.Observation.RetryAfter = 0
 	q := &w.Request
-	q.ClaimToken, q.Epoch, q.ReplayClass = "", 0, ""
-	if !q.ResumeExisting {
-		q.RunID = ""
-	}
+	q.ReplayClass = ""
+	q.RunID = ""
 	q.Resources, q.Integration = ExecutionResources{}, nil
 	return commandDigest("work_requirement", w)
 }
@@ -221,7 +219,10 @@ func (r Root) QueryWorkRequirement(ctx context.Context, q ExecutionRequest) (out
 	s.admission.Lock()
 	defer s.admission.Unlock()
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		if s.runtime.epoch == 0 || s.runtime.epoch != q.Epoch {
+		if !s.runtime.initialized {
+			return ErrStaleRun
+		}
+		if _, live := s.runtime.liveExecutions[ExecutionClaim{Project: q.Project, RunID: q.RunID}]; !live {
 			return ErrStaleRun
 		}
 		held, err := effectiveExecutionHoldForRun(ctx, tx, q.Project, q.RunID)

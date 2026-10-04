@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestOperationLocalHoldGoAndSQLAgree(t *testing.T) {
+func TestOperationLiveGuardAndHistoricalSQLHaveDistinctAuthority(t *testing.T) {
 	for _, original := range []string{"process-original", "file-original", "gate"} {
 		for _, state := range []string{"active", "unknown", "settled", "released"} {
 			if original == "gate" && state == "released" {
@@ -19,12 +19,12 @@ func TestOperationLocalHoldGoAndSQLAgree(t *testing.T) {
 				c.CommandID = "other"
 				other := claimOperation(t, r, c)
 				prepareLocalHoldState(t, r, q, original, state)
-				allowed := state == "settled" || state == "released"
+				allowed := state != "active"
 				for _, id := range []string{"process-next", "file-next", "gate"} {
 					for _, update := range []bool{false, true} {
 						err := operationSQLHoldProbe(t, r, other, id, update)
-						if (err == nil) != allowed {
-							t.Fatal("SQL hold mismatch", id, update, err)
+						if err != nil {
+							t.Fatal("history row incorrectly imposes occupancy", id, update, err)
 						}
 					}
 					ok, err := r.ReserveExecutionOperation(t.Context(), other, id, "repo")

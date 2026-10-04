@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,44 +22,59 @@ func TestInterruptedToolConsumptionReplaysAndStartsNextInvocation(t *testing.T) 
 
 func interruptedConsumptionReplay(t *testing.T, upgrade bool) {
 	s, c, port := nativeToolsRuntime(t, []string{"workspace.read", "workspace.write"})
-	current := recoveryClaimFixture(t, s, &c, &port)
+	recoveryClaimFixture(t, s, &c, &port)
 	executor, wire := interruptedWireFixture(t, s, c)
-	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_consumption_ack BEFORE INSERT ON studio_progress BEGIN SELECT RAISE(ABORT,'lost consumption acknowledgment'); END`); err != nil {
+	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_tool_receipt BEFORE UPDATE OF receipt ON studio_tool_calls WHEN NEW.call_id LIKE '%/item/1/call' BEGIN SELECT RAISE(ABORT,'lost physical receipt'); END`); err != nil {
 		t.Fatal(err)
 	}
-	first, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, executor)
-	if !errors.Is(err, ErrRunWaiting) || wire.calls != 1 {
-		t.Fatal("interruption did not reach checkpoint", first.Outcome, wire.calls, err)
+	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_consumption_ack BEFORE INSERT ON studio_progress WHEN EXISTS (SELECT 1 FROM studio_tool_consumptions WHERE run_id=NEW.run_id) BEGIN SELECT RAISE(ABORT,'lost consumption acknowledgment'); END`); err != nil {
+		t.Fatal(err)
 	}
+
 	var rendered []byte
-	if err := s.db.QueryRow(`SELECT content FROM studio_tool_consumptions WHERE run_id=? AND call_id=?`, c.Run, wire.call.ID).Scan(&rendered); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`DROP TRIGGER interrupt_consumption_ack`); err != nil {
-		t.Fatal(err)
-	}
-	// A late physical completion cannot rewrite the already consumed interruption.
-	late, _ := json.Marshal(ToolResult{Run: c.Run, Invocation: wire.call.Invocation, Call: wire.call.ID, Status: ToolSucceeded, Output: []byte("late completion")})
-	if upgrade {
-		if _, err := s.db.Exec(`UPDATE studio_tool_calls SET receipt=? WHERE run_id=? AND call_id=?`, late, c.Run, wire.call.ID); err != nil {
+	waits := 0
+	c.OnWaiting = func(_ context.Context, first LoopResult) error {
+		waits++
+		if waits > 2 || wire.calls != 1 {
+			t.Fatal("interruption did not reach checkpoint", first.Outcome, waits, wire.calls)
+		}
+		if waits == 1 {
+			captureInterruptedTool(t, s, c, first, wire)
+			assertPublicLoopReplayRejected(t, s, c, port, executor)
+			if _, err := s.db.Exec(`DROP TRIGGER interrupt_tool_receipt`); err != nil {
+				return err
+			}
+			s.signalAvailability()
+			return nil
+		}
+		if err := s.db.QueryRow(`SELECT content FROM studio_tool_consumptions WHERE run_id=? AND call_id=?`, c.Run, wire.call.ID).Scan(&rendered); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := s.db.Exec(`DROP TRIGGER interrupt_consumption_ack`); err != nil {
+			return err
+		}
+		// A late physical completion cannot rewrite the already consumed interruption.
+		late, _ := json.Marshal(ToolResult{Run: c.Run, Invocation: wire.call.Invocation, Call: wire.call.ID, Status: ToolSucceeded, Output: []byte("late completion")})
+		if upgrade {
+			if _, err := s.db.Exec(`UPDATE studio_tool_calls SET receipt=? WHERE run_id=? AND call_id=?`, late, c.Run, wire.call.ID); err != nil {
+				return err
+			}
+		}
+		assertPublicLoopReplayRejected(t, s, c, port, executor)
+		staleClaim := *c.Claim
+		staleClaim.RunID += "-retired"
+		stale := context.WithValue(t.Context(), loopExecutionKey{}, loopExecutionContext{claim: &staleClaim, guard: port.Guard})
+		if _, err := s.consumeInterruptedTool(stale, wire.call, first.Dispatches[0]); !errors.Is(err, ErrConflict) {
+			t.Fatal("stale execution consumed a disposition", err)
+		}
+		s.signalAvailability()
+		return nil
 	}
-	oldClaim := *c.Claim
-	nextRecoveryClaim(&c, current)
-	stale := context.WithValue(t.Context(), loopExecutionKey{}, loopExecutionContext{claim: &oldClaim, guard: port.Guard})
-	if _, err := s.consumeInterruptedTool(stale, wire.call, first.Dispatches[0]); !errors.Is(err, ErrConflict) {
-		t.Fatal("stale claim consumed a disposition", err)
-	}
-	reopened, err := OpenStore(t.Context(), s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	executor.store = reopened
-	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), c, executor)
-	if err != nil || result.Outcome != "completed" || wire.calls != 3 || len(result.Calls) != 3 {
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, executor)
+	if err != nil || result.Outcome != "completed" || wire.calls != 3 || len(result.Calls) != 3 || waits != 2 {
 		t.Fatal("next invocation did not finish", result.Outcome, wire.calls, result.Calls, err)
 	}
+
 	assertInterruptedReplay(t, s, c, wire, rendered, wire.workspace, upgrade)
 }
 
@@ -84,6 +98,11 @@ func interruptedWireFixture(t *testing.T, s *Store, c LoopCommand) (*CodexExecut
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		wire.calls++
+		if wire.calls > 3 {
+			t.Error("unexpected extra invocation", wire.calls)
+			http.Error(w, "unexpected fixture invocation", http.StatusBadRequest)
+			return
+		}
 		if wire.calls == 1 {
 			fmt.Fprint(w, nativeItemsStream(nativeFunctionItem("f1", "c1", "workspace_write", `{"path":"completed.txt","content":"kept"}`), nativeFunctionItem("f2", "c2", "workspace_write", `{"path":"partial.txt","content":"uncertain"}`)))
 		} else if wire.calls == 2 {
@@ -95,33 +114,43 @@ func interruptedWireFixture(t *testing.T, s *Store, c LoopCommand) (*CodexExecut
 		}
 	}))
 	t.Cleanup(server.Close)
-	executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(_ context.Context, _ CallOperation, d DispatchEvidence) error {
-		if wire.calls != 1 {
-			return nil
-		}
-		for _, item := range d.Invocation.Result.Content {
-			if item.Call == nil {
-				continue
-			}
-			call, err := decodeNativeTool(*item.Call)
-			if err != nil {
-				return err
-			}
-			if call.Path != "partial.txt" {
-				continue
-			}
-			call.Lane, call.Run = c.Lane, c.Run
-			wire.call = call
-			request, _ := json.Marshal(call)
-			digest := sha256.Sum256(request)
-			wire.original, _ = json.Marshal(ToolResult{Run: c.Run, Invocation: call.Invocation, Call: call.ID, Status: ToolEffectUnknown})
-			_, err = s.db.Exec(`INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, c.Run, call.ID, digest[:], wire.original)
-			return err
-		}
-		return nil
-	}})
+	executor := NewCodexExecutor(s)
 	executor.transport.endpoint = server.URL
 	return executor, wire
+}
+
+func captureInterruptedTool(t *testing.T, s *Store, c LoopCommand, first LoopResult, wire *interruptionWire) {
+	t.Helper()
+	if len(first.Dispatches) != 1 {
+		t.Fatal("missing original dispatch", first.Dispatches)
+	}
+	evidence, err := s.DispatchEvidence(t.Context(), c.Lane, c.Run, first.Dispatches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range evidence.Invocation.Result.Content {
+		if item.Call == nil {
+			continue
+		}
+		call, err := decodeNativeTool(*item.Call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if call.Path != "partial.txt" {
+			continue
+		}
+		call.Lane, call.Run = c.Lane, c.Run
+		wire.call = call
+		if err := s.db.QueryRow(`SELECT receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, call.ID).Scan(&wire.original); err != nil {
+			t.Fatal(err)
+		}
+		var original ToolResult
+		if err := json.Unmarshal(wire.original, &original); err != nil || original.Status != ToolEffectUnknown {
+			t.Fatal("missing original unknown receipt", original.Status, err)
+		}
+		return
+	}
+	t.Fatal("missing interrupted Tool call")
 }
 
 func assertInterruptedReplay(t *testing.T, s *Store, c LoopCommand, wire *interruptionWire, rendered []byte, workspace string, upgrade bool) {

@@ -90,7 +90,7 @@ func validateHeadChangeIntentBinding(i IntegrationIntent, e IntegrationHeadChang
 	if i.Reservation != e.Reservation || i.Candidate.Binding != e.Binding || i.Candidate.IntegrationGitTargetKey != e.IntegrationGitTargetKey || i.Candidate.IntegrationBranchRef != e.IntegrationBranchRef {
 		return ErrInvalidResult
 	}
-	if i.Request.Epoch != c.Epoch || i.Request.ClaimToken != c.ClaimToken {
+	if i.Request.Project != c.Project || i.Request.RunID != c.RunID {
 		return ErrStaleRun
 	}
 	return nil
@@ -98,12 +98,15 @@ func validateHeadChangeIntentBinding(i IntegrationIntent, e IntegrationHeadChang
 
 // A separate append-only settlement preserves the original unknown intent and
 // works for databases created before effect settlement existed.
-func persistIntegrationHeadChange(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, b GoalBundle, p DevelopmentExpansionPlan) error {
+func persistIntegrationHeadChange(ctx context.Context, tx *sql.Tx, rt *runtimeState, q ExecutionRequest, c SettleCommand, b GoalBundle, p DevelopmentExpansionPlan) error {
 	if c.Outcome != string(DevelopmentHeadChanged) {
 		return nil
 	}
 	var e IntegrationHeadChangeEvidence
 	if err := json.Unmarshal(c.Outputs[0].Payload, &e); err != nil {
+		return err
+	}
+	if _, err := integrationReservationEffects(ctx, tx, rt, IntegrationEntry{Identity: e.Reservation, Project: q.Project}, WorkflowSpecification{WorkflowRun: q.WorkflowRun}); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO flow_integration_settlements(intent,outcome,evidence) VALUES(?,'head_changed',?)", e.Intent, canonicalJSON(e)); err != nil {

@@ -22,7 +22,7 @@ func TestIntegrationNewStartPreservesPendingIntentWithoutOldRetryAuthority(t *te
 			if err != nil || !reflect.DeepEqual(before, after) {
 				t.Fatal("Start changed unresolved publication", before, after, err)
 			}
-			assertIntegrationReservationHeld(t, r, intent.Reservation)
+			assertIntegrationReservationReleased(t, r, intent.Reservation)
 			if _, err = r.PrepareIntegrationRetry(t.Context(), intent); err == nil {
 				t.Fatal("new Start authorized old publication dispatch")
 			}

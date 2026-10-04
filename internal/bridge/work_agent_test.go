@@ -71,7 +71,7 @@ func testGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T, 
 	defer rt.Close()
 	harnessPublish(t, rt.root.flow)
 	workspace := t.TempDir()
-	claim := flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "work", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.WorkID]flow.ExecutionResources{"produce": {WritePaths: []string{workspace}}}}
+	claim := flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "work", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.WorkID]flow.ExecutionResources{harnessWorkID(t, rt.root.flow, "A", "produce"): {WritePaths: []string{workspace}}}}
 	first, err := rt.root.flow.Claim(ctx, claim)
 	if err != nil || first.Request == nil {
 		t.Fatal(first, err)
@@ -94,6 +94,9 @@ func testGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T, 
 	result.AgentRun, result.AssignedAgent = string(old.ID), old.Admission.Lane.Agent
 	result.CrewRevision, result.CrewDigest, result.ManifestDigest = r.Revision, r.Digest, old.Digest
 	if _, err = rt.root.flow.Settle(ctx, result); err != nil {
+		t.Fatal(err)
+	}
+	if err = rt.root.flow.ReleaseExecutionResources(ctx, flow.ExecutionClaim{Project: q.Project, RunID: q.RunID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = rt.root.flow.ResumeParked(ctx, flow.ResumeParkedCommand{Project: q.Project, CommandID: "resume", ExpectedRun: q.RunID}); err != nil {
@@ -164,7 +167,7 @@ func assertGenericContinuationReservation(t *testing.T, rt *bridgeRuntime, q flo
 		t.Fatal("current binding paths blocked continuation", err)
 	}
 	stale := q
-	stale.ClaimToken = "stale"
+	stale.RunID = "stale"
 	if _, err = session.bindClaim(ctx, stale, sessionNode{binding: b}); !errors.Is(err, flow.ErrStaleRun) {
 		t.Fatal("retained workspace bypassed current claim", err)
 	}
@@ -189,7 +192,7 @@ func workAdmissionFixture(t *testing.T) (*bridgeRuntime, flow.ExecutionRequest, 
 	return rt, q, b, c
 }
 
-func TestSameRunRestoresBeforeCurrentCrewAndBinding(t *testing.T) {
+func TestAdmissionReceiptReplayDoesNotRestoreExecutor(t *testing.T) {
 	for _, change := range []string{"deleted", "role-changed"} {
 		t.Run(change, func(t *testing.T) {
 			rt, q, b, c := workAdmissionFixture(t)
@@ -212,7 +215,7 @@ func TestSameRunRestoresBeforeCurrentCrewAndBinding(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(old, got) {
 				t.Fatal("same Run reselected or rewrote admission", err)
 			}
-			q.ClaimToken = "stale"
+			q.RunID = "stale"
 			if _, err = rt.agents.admit(ctx, q, broken); !errors.Is(err, flow.ErrStaleRun) {
 				t.Fatal("retained manifest bypassed current claim", err)
 			}

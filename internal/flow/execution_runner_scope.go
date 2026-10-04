@@ -19,9 +19,8 @@ func (r *ExecutionRunner) handleWake() {
 	retryAcceptance, err := r.replay(current)
 	if err != nil {
 		r.report(err)
-		if current {
-			r.report(r.finishExecution(scope, "replay_failed"))
-		}
+		// A storage or reconciliation error does not withdraw the accepted Start.
+		// Existing owner wakes retry it after the underlying failure is resolved.
 		return
 	}
 	if !current {
@@ -30,7 +29,6 @@ func (r *ExecutionRunner) handleWake() {
 	delay, more, err := r.dispatchPage()
 	r.report(err)
 	if retryAcceptance || err != nil {
-		r.report(r.finishExecution(scope, "preparation_failed"))
 		return
 	}
 	if more {
@@ -56,6 +54,11 @@ func (r *ExecutionRunner) finishExecution(scope ExecutionScopeReceipt, reason st
 	ctx := r.ctx
 	return r.root.store.write(ctx, func(tx *sql.Tx) error {
 		if reason == "quiescent" {
+			// Paused admission is not completed work. Check beside the scope
+			// update so a concurrent Pause cannot withdraw the accepted Start.
+			if paused, err := executionPauseAdmission(ctx, tx, scope.Project); err != nil || paused != "" {
+				return err
+			}
 			paths, err := pendingExecutionStartRecoveryPaths(ctx, tx, scope)
 			if err != nil || len(paths) != 0 {
 				return err

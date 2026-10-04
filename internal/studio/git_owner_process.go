@@ -75,12 +75,17 @@ func runGitOwnerStep(ctx context.Context, step gitOwnerStep, lease WorktreeLease
 			executeProcess(ctx, processRequest{Executable: p.Executable, Args: gitOwnerArguments(ctx, step)}, &p)
 		}
 	}
+	return retainExecutedGitOwnerStep(step, intent, p)
+}
+
+func retainExecutedGitOwnerStep(step gitOwnerStep, intent gitOwnerProcessIntent, p processReceipt) (PreparationGitEvidence, error) {
 	result := gitOwnerProcessReceipt{Intent: gitOwnerIntentDigest(intent), Process: p}
 	// Native completion evidence survives cancellation; it grants no fresh effect.
-	if err = writeCandidateRecord(gitOwnerStepPath(step.Slot, step.Name, "receipt"), result); err != nil {
-		return PreparationGitEvidence{}, errors.Join(ErrGitOwnerUnknown, err)
+	if err := writeCandidateRecord(gitOwnerStepPath(step.Slot, step.Name, "receipt"), result); err != nil {
+		return PreparationGitEvidence{}, errors.Join(ErrGitOwnerUnknown, err, processCleanupError(p))
 	}
-	return gitOwnerProcessResult(step, p)
+	evidence, resultErr := gitOwnerProcessResult(step, p)
+	return evidence, errors.Join(resultErr, processCleanupError(p))
 }
 
 type gitOwnerStepEvidence struct {

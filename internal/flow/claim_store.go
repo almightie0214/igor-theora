@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 )
 
 func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand) (DecisionSnapshot, DecisionObservation, error) {
@@ -35,7 +34,7 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand) (Decisio
 		s.Bundle.Tasks[i].Workflow = g
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT n.id,n.state,COALESCE(n.accepted_run_id,''),n.retry_delay_ns,
- CASE WHEN r.state IN ('running','observed') THEN COALESCE(n.current_execution,'') ELSE '' END,
+ CASE WHEN n.state='running' AND r.state IN ('running','observed') THEN COALESCE(n.current_execution,'') ELSE '' END,
  n.current_execution IS NOT NULL,COALESCE(n.current_execution,''),COALESCE(x.source_work,''),
  CASE WHEN n.state='pending' AND EXISTS(SELECT 1 FROM flow_investigations i JOIN flow_work_progress analysis ON analysis.project=i.project AND analysis.workflow_id=n.workflow_id AND analysis.id=json_extract(i.analysis,'$.WorkUnit') WHERE i.project=n.project AND i.source=n.current_execution AND analysis.state IN ('parked','failed')) THEN 'investigation_recovery_required' ELSE '' END
  FROM flow_work_records n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.workflow_id=n.workflow_id
@@ -88,10 +87,6 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[Wo
 	if err != nil || reason != "" {
 		return request, reason, err
 	}
-	// Transferring an expired owner reuses its existing slot and policy.
-	if resumed, found, err := prepareResumedClaim(ctx, tx, c, scope, rt); found || err != nil {
-		return resumed, "", err
-	}
 	if reason != "" {
 		return request, reason, nil
 	}
@@ -123,7 +118,7 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 	if len(ready) == 0 {
 		return request, "integration_wait", nil
 	}
-	held, err := loadExecutionResources(ctx, tx)
+	held, err := loadExecutionResources(ctx, tx, rt)
 	if err != nil {
 		return request, "", err
 	}
@@ -134,7 +129,7 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 	if !available {
 		return request, "resource_wait", nil
 	}
-	request, err = newExecutionRequest(s.Bundle, next, rt.epoch, c.ReplayClass)
+	request, err = newExecutionRequest(s.Bundle, next, c.ReplayClass)
 	if err != nil {
 		return request, "", err
 	}
@@ -149,19 +144,16 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 	return request, "", err
 }
 
-func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p RuntimePolicy, now time.Time) error {
+func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest) error {
 	if err := ensureWorkflowClaim(ctx, tx, r); err != nil {
 		return fmt.Errorf("registered work claim: %w", err)
-	}
-	if r.ResumeExisting {
-		return persistResumedClaim(ctx, tx, *r, p, now)
 	}
 	source, err := preservedSourceExecutionBinding(ctx, tx, r.Project, r.WorkflowRun)
 	if err != nil {
 		return err
 	}
 	r.PreservedSource = source
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.Project, r.RunID, r.WorkflowRun, r.WorkUnit, r.TaskGraph.ID, r.TaskGraph.Revision, r.Epoch, r.ClaimToken, canonicalJSON(r.Inputs), canonicalJSON(r.Policy), r.ReplayClass, canonicalJSON(*r))
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,origin) VALUES(?,?,?,?,?,?,?,?,?,?)`, r.Project, r.RunID, r.WorkflowRun, r.WorkUnit, r.TaskGraph.ID, r.TaskGraph.Revision, canonicalJSON(r.Inputs), canonicalJSON(r.Policy), r.ReplayClass, canonicalJSON(*r))
 	if err != nil {
 		return err
 	}
@@ -175,10 +167,6 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	}
 	if count != 1 {
 		return ErrStaleRun
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_claims VALUES(?,?,?,?,'active',?,?)`, r.Project, r.RunID, r.Epoch, r.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO flow_execution_resources VALUES(?,?,?)", r.Project, r.RunID, canonicalJSON(r.Resources)); err != nil {
 		return err

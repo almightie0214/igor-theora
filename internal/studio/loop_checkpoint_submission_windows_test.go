@@ -1,9 +1,9 @@
 package studio
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -60,7 +60,7 @@ func checkpointFixerFixture(t *testing.T) *checkpointRecoveryFixture {
 func checkpointFixerWorkspace(t *testing.T, q WorkExecutionRequest) string {
 	t.Helper()
 	c, lease := worktreeFixture(t)
-	c.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	c.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 	w, err := AllocateWorktree(t.Context(), c, lease)
 	if err != nil {
 		t.Fatal(err)
@@ -91,17 +91,16 @@ func TestLoopCheckpointPreservesFixerSubmissionRejection(t *testing.T) {
 	if _, err := f.store.db.Exec(`CREATE TRIGGER interrupt_fixer_checkpoint BEFORE UPDATE ON studio_loops WHEN NEW.phase='consume' AND NEW.checkpoint LIKE '%/2' BEGIN SELECT RAISE(ABORT,'interrupt after rejected Fixer checkpoint'); END`); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor)
-	if !errors.Is(err, ErrRunWaiting) || f.sends != 2 || r.Progress.Step != 2 {
-		t.Fatal("rejected Fixer checkpoint interruption", f.sends, r.Progress.Step, r.Outcome, err)
-	}
 	dispatch := string(f.command.Run) + "-inv-2-http"
-	original := checkpointFixerRejection(t, f, dispatch)
-	if _, err := f.store.db.Exec(`DROP TRIGGER interrupt_fixer_checkpoint`); err != nil {
-		t.Fatal(err)
+	var original InvocationTurn
+	f.command.OnWaiting=func(_ context.Context,r LoopResult)error{
+		if f.sends!=2||r.Progress.Step!=2{t.Fatal("unexpected Fixer checkpoint wait",f.sends,r.Progress.Step)}
+		original=checkpointFixerRejection(t,f,dispatch)
+		if _,err:=f.store.db.Exec(`DROP TRIGGER interrupt_fixer_checkpoint`);err!=nil{return err}
+		f.store.signalAvailability()
+		return nil
 	}
-	f.reopen(t)
-	r, err = NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor)
+	r, err := NewAgentExecutor(f.store, f.port).ExecuteCodex(t.Context(), f.command, f.executor)
 	if err != nil || r.Outcome != "completed" || f.sends != 3 || r.Output == nil || r.Output.Summary != "finding corrected" {
 		t.Fatalf("rejected checkpoint finalized instead of correcting: sends=%d outcome=%s output=%+v err=%v", f.sends, r.Outcome, r.Output, err)
 	}

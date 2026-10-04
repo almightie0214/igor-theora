@@ -33,7 +33,7 @@ func testReplacementContinuation(t *testing.T, path, safety string) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	policy := RuntimePolicy{LeaseDuration: time.Minute, Now: func() time.Time { return now }}
+	policy := RuntimePolicy{Now: func() time.Time { return now }}
 	if err = r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +47,7 @@ func testReplacementContinuation(t *testing.T, path, safety string) {
 	result.Class, result.Outputs = "budget_exhausted", nil
 	result.Checkpoint, result.RemainingWork, result.BudgetEvidence = []byte("C"), "W", "B0"
 	result.ReplayClass = ReplaySideEffectFree
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	settled, err := r.Settle(ctx, result)
 	if err != nil {
 		t.Fatal(err)
@@ -86,11 +87,7 @@ func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second
 		t.Fatal(err)
 	}
 	if path != "retryable" {
-		assertResumedIdentity(t, *second.Request, third, err)
-		if used != 0 {
-			t.Fatal("same execution continuation lost", third, used)
-		}
-		assertContinuationBinding(t, *third.Request, "C", "W", "B1")
+		assertNonFailureContinuation(t, second, third, used, path)
 		return
 	}
 	if safety != "safe" {
@@ -103,7 +100,7 @@ func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second
 		}
 		return
 	}
-	if third.Request == nil || third.Request.RunID == second.Request.RunID || third.Request.ClaimToken == second.Request.ClaimToken || used != 1 {
+	if third.Request == nil || third.Request.RunID == second.Request.RunID || used != 1 {
 		t.Fatal(third, used)
 	}
 	if !reflect.DeepEqual(third.Request.ReplacedRuns, []string{second.Request.RunID}) || third.Request.ContinuationRun != second.Request.ContinuationRun {
@@ -111,6 +108,21 @@ func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second
 	}
 	assertContinuationBinding(t, *third.Request, "C", "W", "B1")
 	assertNewContinuation(t, r, *third.Request)
+}
+
+func assertNonFailureContinuation(t *testing.T, second, third ClaimReceipt, used int, path string) {
+	t.Helper()
+	if used != 0 {
+		t.Fatal("executor lifetime consumed a semantic retry", used)
+	}
+	if path == "expiry" {
+		if third.Request != nil {
+			t.Fatal("elapsed time replaced a live execution", third)
+		}
+		return
+	}
+	assertResumedIdentity(t, *second.Request, third, nil)
+	assertContinuationBinding(t, *third.Request, "C", "W", "B1")
 }
 
 func assertContinuationReplays(t *testing.T, r Root, claim ClaimCommand, second ClaimReceipt, resume ResumeParkedCommand, resumed ResumeReceipt, result SettleCommand, settled SettleReceipt) {
@@ -146,6 +158,7 @@ func replaceContinuationRun(t *testing.T, r Root, dbPath string, policy RuntimeP
 		failure := successResult(*second.Request)
 		failure.CommandID, failure.ResultID = "failure-r2", "failure-r2"
 		failure.Class, failure.Outputs, failure.ReplayClass = "retryable_failure", nil, claim.ReplayClass
+		joinExecutionFixture(t, r, failure.Project, failure.RunID)
 		receipt, e := r.Settle(ctx, failure)
 		if e != nil {
 			t.Fatal(e)

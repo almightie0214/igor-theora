@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func approveUntil(t *testing.T, r Root, b GoalBundle, id string, tasks ...TaskID) ExecutionScopeReceipt {
@@ -37,6 +36,7 @@ func settleScopeTask(t *testing.T, r Root, q ExecutionRequest) {
 	result.CommandID, result.ResultID = "settle-"+q.RunID, "result-"+q.RunID
 	result.Outcome = material.WorkUnit.Outcomes[0]
 	result.Outputs = nil
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	if _, err = r.Settle(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +122,10 @@ func TestScopeClaimFrozenNewGoalAndRevisionReplacement(t *testing.T) {
 	}
 	settleScopeTask(t, r, *next.Request)
 	r = reopenScopeStore(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := scopeClaim(t, r, b, "after-reopen"); got.Request != nil || got.Reason != "execution_scope_required" {
+	if got := scopeClaim(t, r, b, "after-reopen"); got.Request != nil || got.Reason != "execution_scope_excluded" {
 		t.Fatal(got)
 	}
 }

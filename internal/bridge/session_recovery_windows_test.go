@@ -138,7 +138,7 @@ func assertShutdownModelEvidence(t *testing.T, f *sessionFixture, run string) {
 		t.Fatal(err)
 	}
 	var dispatch string
-	if err := f.server.runtime.database.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE run_id=? LIMIT 1`, manifest.ID).Scan(&dispatch); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=? LIMIT 1`, manifest.ID).Scan(&dispatch); err != nil {
 		t.Fatal(err)
 	}
 	evidence, err := f.server.runtime.agents.store.DispatchEvidence(t.Context(), manifest.Admission.Lane, manifest.ID, dispatch)

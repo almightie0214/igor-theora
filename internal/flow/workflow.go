@@ -42,21 +42,17 @@ type RegisterWorkUnitCommand struct {
 	Project      ProjectKey
 	CommandID    string
 	RunID        string
-	Epoch        int64
-	ClaimToken   string
 	Unit         WorkUnit
 	Requirements []WorkDependency
 	Required     bool
 }
 
 type CompleteWorkUnitCommand struct {
-	Project    ProjectKey
-	CommandID  string
-	RunID      string
-	Epoch      int64
-	ClaimToken string
-	WorkUnit   WorkID
-	Result     *SettleCommand
-	Outcome    string
+	Project   ProjectKey
+	CommandID string
+	RunID     string
+	WorkUnit  WorkID
+	Result    *SettleCommand
+	Outcome   string
 	CompletionEvidence
 }

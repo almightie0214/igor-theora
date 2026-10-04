@@ -10,10 +10,9 @@ type CallOwner struct {
 }
 
 type StudioCallBinding struct {
-	AgentRun   AgentRunID
-	Execution  string
-	Epoch      int64
-	ClaimToken string
+	AgentRun  AgentRunID
+	Execution string
+	recordedExecutionIdentity
 }
 
 type AuthoringCallBinding struct {
@@ -31,7 +30,7 @@ func (owner CallOwner) validate() error {
 	}
 	switch owner.Kind {
 	case "studio":
-		if owner.Authoring != (AuthoringCallBinding{}) || !validKey(string(owner.Studio.AgentRun)) || !validIdentityText(owner.Studio.Execution) || owner.Studio.Epoch <= 0 || !validIdentityText(owner.Studio.ClaimToken) {
+		if owner.Authoring != (AuthoringCallBinding{}) || !validKey(string(owner.Studio.AgentRun)) || !validIdentityText(owner.Studio.Execution) {
 			return ErrConflict
 		}
 	case "authoring":
@@ -54,5 +53,6 @@ func (source AuthoringCallBinding) validate() error {
 
 func studioCallOwner(binding CallBinding) CallOwner {
 	return CallOwner{Kind: "studio", Project: binding.Project, Studio: StudioCallBinding{
-		AgentRun: AgentRunID(binding.AgentRun), Execution: binding.RunID, Epoch: binding.Epoch, ClaimToken: binding.ClaimToken}}
+		AgentRun: AgentRunID(binding.AgentRun), Execution: binding.RunID,
+		recordedExecutionIdentity: recordedExecutionIdentity{Epoch: binding.Epoch, ClaimToken: binding.ClaimToken}}}
 }

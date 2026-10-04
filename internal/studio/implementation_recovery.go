@@ -98,7 +98,7 @@ func (s *Store) implementationRecoverySource(ctx context.Context, c Implementati
 	if err != nil {
 		return m, err
 	}
-	if m.Admission.Origin.WorkExecution == nil || !validIdentityText(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
+	if m.Admission.Origin.WorkExecution == nil || !validIdentityText(c.Finalization.WorkUnit) || !validKey(c.Finalization.RunID) {
 		return m, ErrConflict
 	}
 	sealed, _, found, err := s.ReplayImplementationSubmission(ctx, m, c.Worktree)

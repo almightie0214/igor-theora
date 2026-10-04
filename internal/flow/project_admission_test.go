@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 )
 
 func projectTwoGoals(t *testing.T) (Root, GoalBundle, GoalBundle) {
@@ -111,9 +110,9 @@ func TestProjectAdmissionIncompleteResourcesFailClosed(t *testing.T) {
 	}
 }
 
-func assertQuarantinedScopeProgress(t *testing.T, p ExecutionScopeProgress, err error) {
+func assertJoinedScopeProgress(t *testing.T, p ExecutionScopeProgress, err error) {
 	t.Helper()
-	if err != nil || p.Complete || len(p.Remaining) != 0 || len(p.ExistingRuns) != 1 || p.ExistingRuns[0].SlotState != "quarantined" || p.Goals[0].State == GoalSucceeded || p.Goals[0].ExcludedRemainingTasks != 1 {
+	if err != nil || !p.Complete || len(p.Remaining) != 0 || len(p.ExistingRuns) != 0 || p.Goals[0].State == GoalSucceeded || p.Goals[0].ExcludedRemainingTasks != 1 {
 		t.Fatal(p, err)
 	}
 }
@@ -139,7 +138,7 @@ func TestProjectAdmissionScopeCompletionPreservesExcluded(t *testing.T) {
 	}
 	counts := queryCounts(t, r)
 	after, err := r.QueryExecutionScopeProgress(ctx, c.Project)
-	assertQuarantinedScopeProgress(t, after, err)
+	assertJoinedScopeProgress(t, after, err)
 	if got := queryCounts(t, r); got != counts {
 		t.Fatal("progress wrote state")
 	}
@@ -152,7 +151,7 @@ func TestProjectAdmissionScopeCompletionPreservesExcluded(t *testing.T) {
 		t.Fatal(state, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := r.QueryExecutionScopeProgress(ctx, c.Project)
@@ -186,7 +185,7 @@ func TestProjectAdmissionExactIntegrationAdvancesWithoutSiblingBarrier(t *testin
 		t.Fatal(after, err)
 	}
 	progress, err := r.QueryExecutionScopeProgress(ctx, c.Project)
-	if err != nil || progress.Complete || len(progress.ExistingRuns) != 3 {
+	if err != nil || progress.Complete || len(progress.ExistingRuns) != 2 {
 		t.Fatal(progress, err)
 	}
 }

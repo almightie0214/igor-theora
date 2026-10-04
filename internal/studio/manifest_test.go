@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
-	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
 func manifestFixture(t testing.TB, s *Store) AdmissionCommand {
@@ -50,14 +49,7 @@ func manifestFixture(t testing.TB, s *Store) AdmissionCommand {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requestBytes, err := json.Marshal(flow.ExecutionRequest{WorkflowRun: "workflow", WorkUnit: "n", SessionPurpose: "review:n", Project: "p", Goal: "g", Task: "t", RunID: "node-run", Epoch: 1, ClaimToken: "claim", ExecutorKey: "review", Inputs: map[string]flow.ArtifactBinding{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var request WorkExecutionRequest
-	if err = json.Unmarshal(requestBytes, &request); err != nil {
-		t.Fatal(err)
-	}
+	request := WorkExecutionRequest{WorkflowRun: "workflow", WorkUnit: "n", SessionPurpose: "review:n", Project: "p", Goal: "g", Task: "t", RunID: "node-run", ExecutorKey: "review", Inputs: json.RawMessage(`{}`), TaskGraph: json.RawMessage(`{}`), Policy: json.RawMessage(`{}`)}
 	request.Material = &TaskMaterial{GoalObjective: "fixture goal", TaskObjective: "fixture task", WorkUnit: json.RawMessage(`{"ID":"n"}`), Inputs: map[string]InputMaterial{}}
 	return AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginWorkExecution, WorkExecution: &request}, Crew: captured, Execution: ExecutionScope{Workspace: "workspace", ScopeDigest: sha256.Sum256([]byte("scope"))}, ContextView: "view-1", Budget: BudgetSnapshot{Source: "project-policy/1"}}
 }
@@ -75,7 +67,7 @@ func TestManifestImmutableReopen(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, again) {
 		t.Fatal("replay", err)
 	}
-	c.Origin.WorkExecution.ClaimToken = "changed"
+	c.Origin.WorkExecution.ExecutorKey = "changed"
 	if _, err = admitSessionFixture(s, ctx, c); !errors.Is(err, ErrConflict) {
 		t.Fatal("changed claim", err)
 	}
@@ -85,7 +77,7 @@ func TestManifestImmutableReopen(t *testing.T) {
 	}
 	_, s = openJournal(t, path)
 	got, err := s.Manifest(ctx, c.Lane, first.ID)
-	if err != nil || got.Admission.Budget.Source != "project-policy/1" || got.Admission.Origin.WorkExecution.ClaimToken != "claim" {
+	if err != nil || got.Admission.Budget.Source != "project-policy/1" || got.Admission.Origin.WorkExecution.ExecutorKey != "review" || got.ID != AgentRunID(got.Admission.Origin.WorkExecution.RunID) {
 		t.Fatal("immutable reopen", got, err)
 	}
 	bad := c.Lane

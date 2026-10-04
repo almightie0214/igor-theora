@@ -30,7 +30,7 @@ func (r Root) ReleaseExecutionOperationResources(ctx context.Context, c ReleaseE
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	digest := commandDigest("release_execution_operation_resources", c)
-	return r.store.write(ctx, func(tx *sql.Tx) error {
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		var receipt ReleaseExecutionOperationResourcesCommand
 		found, err := loadCommandReceipt(ctx, tx, c.Request.Project, c.CommandID, digest, &receipt)
 		if err != nil || found {
@@ -41,6 +41,10 @@ func (r Root) ReleaseExecutionOperationResources(ctx context.Context, c ReleaseE
 		}
 		return persistCommand(ctx, tx, c.Request.Project, c.CommandID, c.Request.RunID, c.Request.RunID, digest, c)
 	})
+	if err == nil {
+		r.store.finishLiveOperation(c.Request.Project, c.Request.RunID, c.OperationID)
+	}
+	return err
 }
 
 func releaseExecutionOperationResources(ctx context.Context, tx *sql.Tx, c ReleaseExecutionOperationResourcesCommand) error {
@@ -50,7 +54,7 @@ func releaseExecutionOperationResources(ctx context.Context, tx *sql.Tx, c Relea
 	if err := tx.QueryRowContext(ctx, `SELECT claim,effect_key FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id=?`, q.Project, q.RunID, c.OperationID).Scan(&claim, &key); err != nil {
 		return err
 	}
-	if key != c.Key || !bytes.Equal(claim, canonicalJSON(q)) {
+	if key != c.Key || !matchesOperationClaim(claim, q) {
 		return ErrStaleRun
 	}
 	if err := authenticateOperationOrigin(ctx, tx, q, claim); err != nil {
@@ -77,9 +81,3 @@ func releaseExecutionOperationResources(ctx context.Context, tx *sql.Tx, c Relea
 	_, err = tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='unknown' WHERE project=? AND run_id=? AND operation_id=? AND state='active'`, q.Project, q.RunID, c.OperationID)
 	return err
 }
-
-// A release removes the local writer hold only. Every history/effect query must
-// continue to observe the original nonsettled operation.
-const executionOperationLocalHold = `o.state!='settled' AND NOT EXISTS(
- SELECT 1 FROM flow_execution_operation_releases released
- WHERE released.project=o.project AND released.run_id=o.run_id AND released.operation_id=o.operation_id)`

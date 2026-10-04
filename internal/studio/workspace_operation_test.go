@@ -187,7 +187,7 @@ func TestWorkspaceOperationRetainedFixPreservesAllocationOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := workspaceOperationCommand(retained)
-	command.Origin.WorkUnit, command.Origin.RunID, command.Origin.ClaimToken = "fix", "fix-run", "fix-claim"
+	command.Origin.WorkUnit, command.Origin.RunID = "fix", "fix-run"
 	command.Retained = &retained
 	observed, err := ObserveWorkspaceOperation(ctx, command)
 	if err != nil || observed.State != WorkspaceOperationCompleted || observed.Receipt == nil || *observed.Receipt != retained {
@@ -226,8 +226,7 @@ func TestWorkspaceOperationReceiptMustMatchOriginalIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := w
-	changed.Origin.Epoch++
-	changed.Origin.ClaimToken = "changed-token"
+	changed.Origin.RunID = "changed-execution"
 	if err = writeWorktreeRecord(path, changed); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +241,7 @@ func TestWorkspaceOperationAdmissionBelongsToOriginalRun(t *testing.T) {
 	admission := manifestFixture(t, s)
 	c, lease := worktreeFixture(t)
 	q := admission.Origin.WorkExecution
-	c.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	c.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 	w, err := AllocateWorktree(ctx, c, lease)
 	if err != nil {
 		t.Fatal(err)

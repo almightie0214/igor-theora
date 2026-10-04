@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestExecutionStatusResultAndAdmission(t *testing.T) {
@@ -26,7 +25,7 @@ func TestExecutionStatusResultAndAdmission(t *testing.T) {
 				t.Fatal(got)
 			}
 			raw, _ := json.Marshal(got)
-			for _, secret := range []string{claim.Request.ClaimToken, "private-checkpoint", "private-budget"} {
+			for _, secret := range []string{"ClaimToken", "private-checkpoint", "private-budget"} {
 				if strings.Contains(string(raw), secret) {
 					t.Fatal("private result leaked")
 				}
@@ -49,7 +48,7 @@ func executionStatusFixture(t *testing.T, reason string) (Root, GoalBundle, Clai
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	before, err := r.QueryExecution(ctx, b.Project, b.ID, 0, 100)

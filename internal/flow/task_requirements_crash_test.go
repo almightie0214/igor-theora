@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func TestTaskRequirementsAbruptProcessExit(t *testing.T) {
@@ -39,7 +38,7 @@ func requirementsCrashChild(t *testing.T, stage, path string) {
 		if _, err = r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 			t.Fatal(err)
 		}
-		if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+		if err = r.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 			t.Fatal(err)
 		}
 		approveRequirements(t, r, b, caller, "crash-amendment", "new requirements after restart")

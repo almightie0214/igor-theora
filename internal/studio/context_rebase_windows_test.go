@@ -12,26 +12,25 @@ import (
 )
 
 type contextRebaseFixture struct {
-	s         *Store
-	c         LoopCommand
-	port      ExecutionAuthority
-	current   *CallExecutionClaim
-	executor  *CodexExecutor
-	available bool
-	calls     int
-	head      ContextView
+	s        *Store
+	c        LoopCommand
+	port     ExecutionAuthority
+	current  *CallExecutionClaim
+	executor *CodexExecutor
+	calls    int
+	head     ContextView
 }
 
 func pausedContextRebase(t *testing.T) *contextRebaseFixture {
 	t.Helper()
-	f := &contextRebaseFixture{available: true}
+	f := &contextRebaseFixture{}
 	f.s, f.c, f.port = automaticRuntime(t, RotationSequential)
 	f.current = recoveryClaimFixture(t, f.s, &f.c, &f.port)
+	if _, err := f.s.db.Exec(`CREATE TRIGGER hold_rebase BEFORE INSERT ON studio_progress WHEN NEW.step=2 BEGIN SELECT RAISE(ABORT,'context fixture'); END`); err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls++
-		if f.calls == 2 {
-			f.available = false
-		}
 		if f.calls <= 2 {
 			fmt.Fprint(w, codecStream())
 		} else {
@@ -39,7 +38,7 @@ func pausedContextRebase(t *testing.T) *contextRebaseFixture {
 		}
 	}))
 	t.Cleanup(server.Close)
-	f.executor = newTestCodexExecutor(f.s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error { return nil }})
+	f.executor = NewCodexExecutor(f.s)
 	f.executor.transport.endpoint = server.URL
 	r, err := NewAgentExecutor(f.s, f.port).ExecuteCodex(context.Background(), f.c, f.executor)
 	if !errors.Is(err, ErrRunWaiting) || len(r.Calls) != 2 {
@@ -61,20 +60,18 @@ func pausedContextRebase(t *testing.T) *contextRebaseFixture {
 
 func TestContextRebaseAfterHistoryReplay(t *testing.T) {
 	f := pausedContextRebase(t)
-	nextRecoveryClaim(&f.c, f.current)
 	reopened, err := OpenStore(context.Background(), f.s.db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.executor.store = reopened
-	f.available = true
 	r, err := NewAgentExecutor(reopened, f.port).ExecuteCodex(context.Background(), f.c, f.executor)
-	if err != nil || r.Outcome != "completed" || f.calls != 3 || len(r.Calls) != 2 {
-		t.Fatal("resumed after context rotation", r.Outcome, f.calls, len(r.Calls), err)
+	if !errors.Is(err, ErrConflict) || f.calls != 2 {
+		t.Fatal("old execution resumed after context rotation", r.Outcome, f.calls, err)
 	}
 	head, err := reopened.ContextHead(context.Background(), f.c.Lane, f.c.Run)
-	if err != nil || head.Previous != f.head.ID {
-		t.Fatal("new request did not extend latest head", head.Previous, err)
+	if err != nil || head.ID != f.head.ID {
+		t.Fatal("rejected execution changed context head", head.ID, err)
 	}
 }
 
@@ -140,7 +137,7 @@ func testContextRebaseRace(t *testing.T, lose bool) {
 		if guardCalls == 2 {
 			winner = replaceRebaseHead(t, f)
 			if lose {
-				f.current.Epoch++
+				f.current.RunID += "-replaced"
 			}
 		}
 		if claim != *f.current {

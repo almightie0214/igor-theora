@@ -3,8 +3,8 @@
 package maestro
 
 import (
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"os"
-	"os/exec"
 	"syscall"
 )
 
@@ -12,7 +12,7 @@ import (
 // This changes signal delivery only; stop/kill/Wait still target the exact child.
 var bridgeProcessAttributes = &syscall.SysProcAttr{Setpgid: true}
 
-func inheritAPISession(command *exec.Cmd, channel *os.File) uintptr {
+func inheritAPISession(command *nativeprocess.Cmd, channel *os.File) uintptr {
 	handle := uintptr(3 + len(command.ExtraFiles))
 	command.ExtraFiles = append(command.ExtraFiles, channel)
 	return handle

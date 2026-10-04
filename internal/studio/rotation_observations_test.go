@@ -60,7 +60,7 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 	if err != nil || !page.More || !reflect.DeepEqual(first.Entries, page.Entries) {
 		t.Fatalf("page: %+v %v", page, err)
 	}
-	assertRotationObservationPage(t, s, admin, page, selected.Binding.ClaimToken)
+	assertRotationObservationPage(t, s, admin, page, selected.Binding.ClaimToken.value)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func assertRotationObservationPage(t *testing.T, s *Store, admin PolicyCaller, p
 }
 
 func TestRotationObservationEffectAndUsageProjection(t *testing.T) {
-	selected, _ := json.Marshal(SelectionReceipt{Binding: CallBinding{ClaimToken: "private-claim"}})
+	selected, _ := json.Marshal(SelectionReceipt{Binding: CallBinding{}})
 	admission, _ := json.Marshal(AdmissionSnapshot{Crew: json.RawMessage(`{"Route":{}}`)})
 	for _, effect := range []string{"unknown", "ended", "not_dispatched"} {
 		d := DispatchEvidence{Invocation: &InvocationDispatchEvidence{}}

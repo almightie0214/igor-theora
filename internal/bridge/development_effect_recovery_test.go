@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -12,7 +11,7 @@ import (
 func TestUnknownToolIntentDoesNotReclassifyLiveOperation(t *testing.T) {
 	_, _, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
-	claim, err := rt.root.flow.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "active-process", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.WorkID]flow.ExecutionResources{"produce": {OperationKeys: []string{"resource"}}}})
+	claim, err := rt.root.flow.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "active-process", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.WorkID]flow.ExecutionResources{harnessWorkID(t, rt.root.flow, "A", "produce"): {OperationKeys: []string{"resource"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
@@ -56,8 +55,8 @@ func assertToolWriterRelease(t *testing.T, rt *bridgeRuntime, run flow.Execution
 	if err := rt.root.flow.ValidateExecutionOperationAvailable(t.Context(), run, "resource"); err != nil {
 		t.Fatal("cleanup kept local writer locked", err)
 	}
-	if err := rt.root.flow.ValidateExecutionProcessAvailable(t.Context(), run, "process-next", "resource"); !errors.Is(err, flow.ErrOperationProtected) {
-		t.Fatal("local cleanup authorized another remote-capable process", err)
+	if err := rt.root.flow.ValidateExecutionProcessAvailable(t.Context(), run, "process-next", "resource"); err != nil {
+		t.Fatal("joined local cleanup blocked a distinct process", err)
 	}
 	source, err := rt.root.flow.ReadExecutionOperationSource(t.Context(), run.Project, run.RunID, pending.Operation.ID)
 	if err != nil || source.Operation.State != "unknown" {

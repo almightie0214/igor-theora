@@ -40,7 +40,7 @@ func (s *store) validateIntegrationAdmission(ctx context.Context, tx *sql.Tx, c 
 }
 
 func (s *store) authenticateIntegrationClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	if s.runtime.epoch == 0 || q.Epoch != s.runtime.epoch || q.Integration == nil {
+	if !s.runtime.initialized || q.Integration == nil {
 		return ErrStaleRun
 	}
 	held, err := effectiveExecutionHoldForRun(ctx, tx, q.Project, q.RunID)
@@ -50,9 +50,8 @@ func (s *store) authenticateIntegrationClaim(ctx context.Context, tx *sql.Tx, q 
 	if held {
 		return ErrExecutionHeld
 	}
-	deadline, ok := s.runtime.deadlines[q.RunID]
-	if !ok || !s.runtime.policy.Now().Before(deadline) {
-		return ErrStaleRun
+	if err := s.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID}); err != nil {
+		return err
 	}
 	if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 		return err

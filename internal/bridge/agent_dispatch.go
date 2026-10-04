@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
@@ -78,17 +80,22 @@ func (a *agentRuntime) queryMaestro(ctx context.Context, project flow.ProjectKey
 
 func newAgentRuntime(root Root) *agentRuntime {
 	guard := func(ctx context.Context, claim studio.CallExecutionClaim, apply func() error) error {
-		return root.flow.WithExecutionClaim(ctx, flow.ExecutionClaim{Project: flow.ProjectKey(claim.Project), RunID: claim.RunID, Epoch: claim.Epoch, ClaimToken: claim.ClaimToken}, apply)
+		return root.flow.WithExecutionClaim(ctx, flow.ExecutionClaim{Project: flow.ProjectKey(claim.Project), RunID: claim.RunID}, apply)
 	}
 	runtime := &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, studio.ExecutionAuthority{Guard: guard, TaskInput: taskInputGuard(root)}), codex: studio.NewCodexExecutor(root.studio), cancels: make(map[uint64]context.CancelFunc), dispatches: make(map[flow.ExecutionDispatch]context.CancelFunc), maestroQueries: make(map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error))}
 	runtime.stopObserver = root.flow.ObserveExecutionStops(runtime.cancelStopped)
 	return runtime
 }
 
-func (a *agentRuntime) trackDispatch(ctx context.Context, q flow.ExecutionRequest) (context.Context, func()) {
+func (a *agentRuntime) trackDispatch(ctx context.Context, q flow.ExecutionRequest) (context.Context, func(), error) {
 	ctx, cancel := context.WithCancel(ctx)
 	key := flow.DispatchIdentity(q)
 	a.mu.Lock()
+	if _, exists := a.dispatches[key]; exists {
+		a.mu.Unlock()
+		cancel()
+		return nil, nil, flow.ErrStaleRun
+	}
 	if a.stopped {
 		cancel()
 	} else {
@@ -98,18 +105,22 @@ func (a *agentRuntime) trackDispatch(ctx context.Context, q flow.ExecutionReques
 	return ctx, func() {
 		cancel()
 		a.mu.Lock()
-		delete(a.dispatches, key)
+		a.dispatches[key] = nil
 		a.mu.Unlock()
-	}
+	}, nil
 }
 
 func (a *agentRuntime) registerDispatch(ctx context.Context, q flow.ExecutionRequest) (context.Context, func(), error) {
-	execution, done := a.trackDispatch(ctx, q)
+	execution, done, err := a.trackDispatch(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
 	dispatch := flow.DispatchIdentity(q)
 	held, err := a.root.flow.ExecutionDispatchHeld(ctx, dispatch)
 	if err != nil {
 		done()
-		return nil, nil, err
+		releaseErr := a.root.flow.ReleaseExecutionResources(context.WithoutCancel(ctx), flow.ExecutionClaim{Project: q.Project, RunID: q.RunID})
+		return nil, nil, errors.Join(err, releaseErr)
 	}
 	if held {
 		a.cancelStopped(flow.ExecutionStopEvent{Dispatches: []flow.ExecutionDispatch{dispatch}})
@@ -139,7 +150,18 @@ func (a *agentRuntime) withDispatch(ctx context.Context, q flow.ExecutionRequest
 		return flow.SettleCommand{}, err
 	}
 	defer done()
-	return withAgentClaimLease(execution, q, flowClaimLeaseDuration/3, a.root.flow.RenewLease, work)
+	var command flow.SettleCommand
+	workErr := execution.Err()
+	if workErr == nil {
+		command, workErr = work(execution)
+	}
+	if errors.Is(workErr, nativeprocess.ErrCleanupIncomplete) {
+		return command, workErr
+	}
+	// Native adapters join their children before returning. Cancellation alone
+	// cannot release this execution's physical resource ownership.
+	releaseErr := a.root.flow.ReleaseExecutionResources(context.WithoutCancel(ctx), flow.ExecutionClaim{Project: q.Project, RunID: q.RunID})
+	return command, errors.Join(workErr, releaseErr)
 }
 
 func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {
@@ -168,7 +190,9 @@ func (a *agentRuntime) Stop() {
 		cancel()
 	}
 	for _, cancel := range a.dispatches {
-		cancel()
+		if cancel != nil {
+			cancel()
+		}
 	}
 	a.mu.Unlock()
 	a.active.Wait()
@@ -228,18 +252,22 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if q.ScopeRevision == 0 {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
-	{
-		m, err := a.resumedRunManifest(ctx, q)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return m, err
-		}
-	}
 	request, err := studioClaimRequest(q, claimMaterial)
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
 	if err = a.prepareWorkSelection(ctx, q, &request); err != nil {
 		return studio.RunManifest{}, fmt.Errorf("prepare selected Session: %w", err)
+	}
+	// A lost admission response replays only its immutable receipt. It does not
+	// restore an executor or rerun workspace/Crew/process admission side effects.
+	if prior, lookupErr := a.store.WorkExecutionManifest(ctx, string(q.Project), q.RunID); lookupErr == nil {
+		if prior.Admission.Origin.WorkExecution == nil || !reflect.DeepEqual(request, *prior.Admission.Origin.WorkExecution) {
+			return studio.RunManifest{}, studio.ErrConflict
+		}
+		return prior, nil
+	} else if !errors.Is(lookupErr, sql.ErrNoRows) {
+		return studio.RunManifest{}, lookupErr
 	}
 	if b.Development == nil {
 		m, handled, err := a.continueAgentWork(ctx, q, b, request)
@@ -254,8 +282,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	return manifest, nil
 }
 
-// A resumed work session is authenticated above from retained owner evidence.
-// Fresh admission instead requires the current binding, budget and Crew snapshot.
+// Every new execution requires the current binding, budget and Crew snapshot.
 func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.WorkExecutionRequest) (studio.RunManifest, error) {
 	if b.ExecutorKey != q.ExecutorKey || b.Crew.Project != crew.ProjectKey(q.Project) {
 		return studio.RunManifest{}, studio.ErrConflict

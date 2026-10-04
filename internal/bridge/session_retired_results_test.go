@@ -127,7 +127,7 @@ func TestRetiredTerminalResultRejectsIdentityAndSkipsMissingEvidence(t *testing.
 	if _, found, err := rt.agents.retiredResultObservation(t.Context(), q, m); err != nil || found {
 		t.Fatal("missing budget observed", found, err)
 	}
-	q.ClaimToken = "forged"
+	q.RunID = "forged"
 	if _, _, err := rt.agents.retiredResultObservation(t.Context(), q, m); err == nil {
 		t.Fatal("forged original claim accepted")
 	}

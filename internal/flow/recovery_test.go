@@ -24,7 +24,7 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 					t.Fatal(err)
 				}
 				now := time.Now()
-				policy := RuntimePolicy{LeaseDuration: time.Minute, Now: func() time.Time { return now }}
+				policy := RuntimePolicy{Now: func() time.Time { return now }}
 				if err = r.Initialize(ctx, policy); err != nil {
 					t.Fatal(err)
 				}
@@ -59,6 +59,9 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 				}
 				if restart {
 					approveClaimFixture(t, r, b.Project)
+				} else {
+					assertElapsedTimePreservesExecution(t, r, q, c)
+					return
 				}
 				assertRecoveredToken(t, r, q)
 				c.CommandID = "next"
@@ -69,6 +72,18 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 				assertRecoveryAdmission(t, r, q, replay, next)
 			})
 		}
+	}
+}
+
+func assertElapsedTimePreservesExecution(t *testing.T, r Root, q ExecutionRequest, c ClaimCommand) {
+	t.Helper()
+	ctx := context.Background()
+	if err := r.WithExecutionClaim(ctx, ExecutionClaim{Project: q.Project, RunID: q.RunID}, func() error { return nil }); err != nil {
+		t.Fatal("elapsed time revoked current execution", err)
+	}
+	c.CommandID = "still-live"
+	if next, err := r.Claim(ctx, c); err != nil || next.Request != nil {
+		t.Fatal("elapsed time admitted replacement", next, err)
 	}
 }
 
@@ -91,21 +106,21 @@ func assertRecoveredToken(t *testing.T, r Root, q ExecutionRequest) {
 		t.Fatal(events, again, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id=?", q.RunID).Scan(&state); err != nil || state != "interrupted" {
 		t.Fatal(state, err)
 	}
 	if _, err = r.Settle(ctx, successResult(q)); !errors.Is(err, ErrStaleRun) {
 		t.Fatal(err)
 	}
-	if _, err = r.RenewLease(ctx, RenewLeaseCommand{Project: q.Project, CommandID: "renew", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); !errors.Is(err, ErrStaleRun) {
+	if err = r.WithExecutionClaim(ctx, ExecutionClaim{Project: q.Project, RunID: q.RunID}, func() error { return nil }); !errors.Is(err, ErrStaleRun) {
 		t.Fatal(err)
 	}
 }
 
 func assertRecoveryAdmission(t *testing.T, r Root, q ExecutionRequest, replay ReplayClass, next ClaimReceipt) {
 	t.Helper()
-	if next.Request == nil || next.Request.RunID != q.RunID || next.Request.ClaimToken == q.ClaimToken || !next.Request.ResumeExisting {
-		t.Fatal("identity not preserved", next)
+	if next.Request == nil || next.Request.RunID == q.RunID || next.Request.WorkflowRun != q.WorkflowRun || next.Request.WorkUnit != q.WorkUnit {
+		t.Fatal("fresh execution or original workflow lineage missing", next)
 	}
 	if _, err := r.ResumeParked(context.Background(), ResumeParkedCommand{Project: q.Project, CommandID: "resume", ExpectedRun: q.RunID}); !errors.Is(err, ErrResumeDenied) {
 		t.Fatal(err)

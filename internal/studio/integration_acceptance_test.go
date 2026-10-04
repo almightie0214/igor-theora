@@ -157,7 +157,7 @@ func confirmAcceptanceIntent(t *testing.T, r flow.Root, target IntegrationGitTar
 		if err != nil || !out.RefConfirmed || out.EffectState != "confirmed" || out.Outcome != "ref_confirmed" || out.Origin != q.Intent.Origin || out.ObservedHead != c.Binding.Commit || out.Tree != c.Binding.Tree {
 			t.Fatal(out, err)
 		}
-		confirmation := flow.ConfirmIntegrationCommand{Project: i.Request.Project, CommandID: id, Evidence: flow.IntegrationConfirmationEvidence{Intent: out.Intent, Reservation: out.Reservation, RunID: out.Origin.RunID, Epoch: out.Origin.Epoch, ClaimToken: out.Origin.ClaimToken, Binding: c.Binding, IntegrationGitTargetKey: out.IntegrationGitTarget.RepositoryRefKey, IntegrationBranchRef: out.IntegrationGitTarget.BranchRef, ObservedHead: out.ObservedHead}}
+		confirmation := flow.ConfirmIntegrationCommand{Project: i.Request.Project, CommandID: id, Evidence: flow.IntegrationConfirmationEvidence{Intent: out.Intent, Reservation: out.Reservation, RunID: out.Origin.RunID, Binding: c.Binding, IntegrationGitTargetKey: out.IntegrationGitTarget.RepositoryRefKey, IntegrationBranchRef: out.IntegrationGitTarget.BranchRef, ObservedHead: out.ObservedHead}}
 		if _, err := r.ConfirmIntegration(context.Background(), confirmation); err != nil {
 			t.Fatal(err)
 		}

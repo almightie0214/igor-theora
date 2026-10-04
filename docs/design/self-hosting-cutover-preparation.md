@@ -1,5 +1,7 @@
 # M9 운영 준비와 인계 경계
 
+> 이 문서의 epoch/token·same-ID takeover·unknown durable hold 설명은 당시 설계 기록이다. 현재 실행권·물리 점유·보존 전환은 [단일 실행·복구 계약](../execution-recovery-contract.md)을 따른다. 당시 receipt와 검증 기록은 현재 candidate의 통과 근거가 아니다.
+
 현재 대상과 수용 기준은 [M9 승인 범위](M9-B7-SELF-HOSTING-CUTOVER.md#목표와-완료-경계)를 따른다. 사용자가 승인한 전용 샘플 A/B/C → D → E 전체가 이번 검증 대상이다. 원 `selfhost-a..e` 제품 개선 시나리오와 실행 이력은 Git 및 기존 운영 evidence에 보존하며 자동 재개하지 않는다.
 
 ## 실행 입력

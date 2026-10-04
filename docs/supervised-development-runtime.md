@@ -77,7 +77,7 @@ tracked `scripts/start-theora.ps1`도 이 설정을 따른다.
   loop·HTTP 요청을 drain한 뒤 Studio/Crew/Flow와 DB·exclusive lease를 닫는다.
 - API listener가 예기치 않게 실패하면 Bridge lifecycle도 실패한다. API가 사라진 상태에서
   heartbeat만 계속 유지하지 않으며, Maestro의 기존 restart 정책이 적용된다.
-- Bridge crash 후 같은 data directory와 API 설정으로 새 세대를 연다. Flow의 현재 epoch/claim
+- Bridge crash 후 같은 data directory와 API 설정으로 새 세대를 연다. Flow의 현재 execution authority
   복구와 Studio의 기존 실행·미정산 effect 검증을 사용한다. process 재시작 자체가 업무나 호출을
   완료 처리하거나 원격 호출을 다시 보내는 근거는 아니다.
 - 시작 실패, 사용 중인 port, 비공개 전달 실패는 `ready` 성공으로 보고하지 않으며 연 자원을 반환한다.
@@ -125,7 +125,7 @@ go test ./internal/maestro -run '^TestRealMaestroProcessRestartPreservesPendingW
 production protocol adapter의 wire fixture로 구현·산출물 확정·Gate까지 실행한다. 완료된 Gate의
 owner 영수증과 Flow 정산 사이를 제한된 DB trigger로 중단하고 실행을 일시정지한다. 같은 DB와
 workspace를 실제 Maestro→Bridge process로 열어 Bridge child와 Maestro를 종료·재기동한 뒤, 원 Gate
-Run·epoch·claim과 미정산 operation·모델 호출 횟수·일시정지가 유지되는지 확인한다. 재기동한 supervised
+원 ExecutionID·실행권과 미정산 operation·모델 호출 횟수·일시정지가 유지되는지 확인한다. 재기동한 supervised
 Bridge가 현재 owner HTTP command로 같은 Run의 영수증을 정산하고 Gate·독립 Review·local Git target
 게시와 Task 완료까지 이어간다. `theora_fixture` 빌드의 Studio network seam만 loopback fixture에
 연결되며 production binary에는 이 seam이 없다.

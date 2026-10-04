@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -52,12 +53,10 @@ func TestScopedDispatchStopCancelsExactAndLateRegistration(t *testing.T) {
 	default:
 	}
 
-	lateCtx, lateDone, err := rt.agents.registerDispatch(t.Context(), first)
-	if err != nil {
-		t.Fatal(err)
+	_, _, err = rt.agents.registerDispatch(t.Context(), first)
+	if !errors.Is(err, flow.ErrStaleRun) {
+		t.Fatal("same execution registered twice", err)
 	}
-	assertContextCanceled(t, lateCtx)
-	lateDone()
 
 	target := flow.ExecutionTarget{Project: first.Project, Goal: first.Goal, Task: first.Task}
 	preview, err := rt.root.flow.PreviewExecutionStart(t.Context(), caller, flow.ExecutionStartPreviewRequest{Target: target, Mode: flow.StartExact})
@@ -78,29 +77,32 @@ func TestScopedDispatchStopCancelsExactAndLateRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	afterStartCtx, afterStartDone, err := rt.agents.registerDispatch(t.Context(), first)
+	if _, _, err := rt.agents.registerDispatch(t.Context(), first); !errors.Is(err, flow.ErrStaleRun) {
+		t.Fatal("ended execution registered after reopen", err)
+	}
+}
+
+func TestOldStopSignalCannotCancelNewExecution(t *testing.T) {
+	rt := &agentRuntime{dispatches: make(map[flow.ExecutionDispatch]context.CancelFunc)}
+	old := flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", RunID: "run"}
+	current := old
+	current.RunID = "new-execution"
+	oldCtx, oldDone, err := rt.trackDispatch(t.Context(), old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer afterStartDone()
-	assertContextCanceled(t, afterStartCtx)
-}
-
-func TestOldStopSignalCannotCancelTakeoverToken(t *testing.T) {
-	rt := &agentRuntime{dispatches: make(map[flow.ExecutionDispatch]context.CancelFunc)}
-	old := flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", RunID: "run", Epoch: 1, ClaimToken: "old"}
-	current := old
-	current.Epoch, current.ClaimToken = 2, "current"
-	oldCtx, oldDone := rt.trackDispatch(t.Context(), old)
 	defer oldDone()
-	currentCtx, currentDone := rt.trackDispatch(t.Context(), current)
+	currentCtx, currentDone, err := rt.trackDispatch(t.Context(), current)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer currentDone()
 
 	rt.cancelStopped(flow.ExecutionStopEvent{Dispatches: []flow.ExecutionDispatch{flow.DispatchIdentity(old)}})
 	assertContextCanceled(t, oldCtx)
 	select {
 	case <-currentCtx.Done():
-		t.Fatal("old stop signal cancelled the takeover token")
+		t.Fatal("old stop signal cancelled the new execution")
 	default:
 	}
 }

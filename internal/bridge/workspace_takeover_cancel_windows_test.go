@@ -35,7 +35,7 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 	defer cancel()
 	stopID := "workspace-takeover-cancel-current-claim"
 	stoppedReceipt, err := f.rt.agents.dispatchNextFixture(ctx, f.claim(stopID), workspaceTakeoverCancelBinding(t, f, stopID, cancel))
-	if !errors.Is(err, context.Canceled) || stoppedReceipt.RunID != origin.Request.RunID || len(f.claims) != 1 {
+	if !errors.Is(err, context.Canceled) || stoppedReceipt.RunID == origin.Request.RunID || len(f.claims) != 1 {
 		t.Fatalf("same-Run takeover did not reach actual pre-model cancellation: receipt=%+v claims=%d err=%v", stoppedReceipt, len(f.claims), err)
 	}
 	stopped := f.source(t, stoppedReceipt.RunID)
@@ -43,7 +43,7 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 	archive := workspaceTakeoverArchive(t, f, stopped, originID, stopID)
 	f.assertStopped(t, stopped, files)
 	workspaceTakeoverNoBudget(t, f)
-	t.Logf("actual workspace receipt survived lost Flow ACK/result; reopen transferred Run %s from epoch %d to %d before cancellation; model admissions=0", stoppedReceipt.RunID, origin.CurrentEpoch, stopped.CurrentEpoch)
+	t.Logf("actual workspace receipt survived lost Flow ACK/result; reopen created execution %s before cancellation; model admissions=0", stoppedReceipt.RunID)
 
 	f.reopen(t)
 	f.plainWake(t, "takeover-plain-wake-after-reopen", stopped, files)
@@ -65,7 +65,7 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 		t.Fatalf("fresh explicit Task wake could not resume the canceled takeover: %v", err)
 	}
 	f.assertResumed(t, stopped, workspace, files, completed)
-	if f.claims[1].Epoch <= stopped.CurrentEpoch || f.claims[1].ClaimToken == stopped.CurrentClaimToken {
+	if f.claims[1].RunID == stopped.Request.RunID {
 		t.Fatal("replacement reused the canceled takeover's claim")
 	}
 	if after := workspaceTakeoverArchive(t, f, stopped, originID, stopID); !reflect.DeepEqual(after, archive) {
@@ -105,7 +105,7 @@ BEGIN SELECT RAISE(ABORT,'crash before workspace Flow result'); END`,
 		t.Fatal(err)
 	}
 	source := f.source(t, state.Units["implement"].LatestRun)
-	if source.RunState != "running" || len(source.Result) != 0 || source.Operation.State == "settled" || source.CurrentEpoch != source.Request.Epoch || source.CurrentClaimToken != source.Request.ClaimToken {
+	if source.RunState != "running" || len(source.Result) != 0 || source.Operation.State == "settled" {
 		t.Fatal("fault did not retain the original running claim and unsettled workspace operation", source.RunState, source.Operation)
 	}
 	return source, workspaceTakeoverOriginalReceipt(t, f, source)
@@ -136,7 +136,7 @@ func workspaceTakeoverCancelBinding(t *testing.T, f *workspaceCancelFixture, com
 	b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) {
 		q := workspaceTakeoverRecordedClaim(t, ctx, f, commandID)
 		source := f.source(t, q.RunID)
-		if source.RunState != "running" || source.Operation.State != "settled" || source.CurrentEpoch != q.Epoch || source.CurrentClaimToken != q.ClaimToken {
+		if source.RunState != "running" || source.Operation.State != "settled" || source.Request.RunID != q.RunID {
 			t.Fatal("callback lacks the current running claim and completed workspace ACK")
 		}
 		actual, err := studio.ReadWorktreeReceipt(ctx, w.Path)
@@ -181,11 +181,11 @@ func workspaceTakeoverRecordedClaim(t *testing.T, ctx context.Context, f *worksp
 func workspaceTakeoverAssertStop(t *testing.T, f *workspaceCancelFixture, origin, stopped flow.ExecutionOperationSource) {
 	t.Helper()
 	q := f.claims[0]
-	if q.RunID != origin.Request.RunID || !q.ResumeExisting || q.Epoch <= origin.CurrentEpoch || q.ClaimToken == origin.CurrentClaimToken || !reflect.DeepEqual(stopped.Request, origin.Request) {
+	if q.RunID == origin.Request.RunID || !reflect.DeepEqual(stopped.Request, origin.Request) {
 		t.Fatal("ordinary takeover did not preserve operation origin A and acquire current claim B")
 	}
 	workspaceTakeoverAssertCanceledResult(t, stopped.Result, q)
-	if stopped.RunState != "suspended" || stopped.Operation.State != "settled" || stopped.CurrentEpoch != q.Epoch || stopped.CurrentClaimToken != q.ClaimToken {
+	if stopped.RunState != "suspended" || stopped.Operation.State != "settled" || stopped.Request.RunID != q.RunID {
 		t.Fatal("takeover cancellation lost its settled operation or stopped claim")
 	}
 	workspaceTakeoverAssertACKOrdering(t, f, q)
@@ -194,7 +194,7 @@ func workspaceTakeoverAssertStop(t *testing.T, f *workspaceCancelFixture, origin
 func workspaceTakeoverAssertCanceledResult(t *testing.T, raw []byte, q flow.ExecutionRequest) {
 	t.Helper()
 	var result flow.SettleCommand
-	if err := json.Unmarshal(raw, &result); err != nil || result.Reason != "cancelled" || result.Class != "effect_unknown" || result.EffectState != "unknown" || result.Epoch != q.Epoch || result.ClaimToken != q.ClaimToken {
+	if err := json.Unmarshal(raw, &result); err != nil || result.Reason != "cancelled" || result.Class != "effect_unknown" || result.EffectState != "unknown" || result.RunID != q.RunID {
 		t.Fatal("actual cancellation result is not bound to takeover claim B", err)
 	}
 }
@@ -205,7 +205,7 @@ func workspaceTakeoverAssertACKOrdering(t *testing.T, f *workspaceCancelFixture,
 	if err := f.rt.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND command_id=?`, q.RunID, "workspace-operation-"+q.RunID).Scan(&confirmation); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.rt.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, q.RunID, q.Epoch).Scan(&claim); err != nil || confirmation >= claim {
+	if err := f.rt.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, q.RunID, q.RunID).Scan(&claim); err != nil || confirmation <= claim {
 		t.Fatal("takeover claim preceded actual workspace owner ACK", confirmation, claim, err)
 	}
 }

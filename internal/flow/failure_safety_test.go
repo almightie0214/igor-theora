@@ -18,10 +18,11 @@ func TestUnknownEffectQuarantinesAtomically(t *testing.T) {
 	if _, err := r.Settle(ctx, c); err == nil {
 		t.Fatal("expected rollback")
 	}
-	var nativeState, claimState string
-	if err := r.store.db.QueryRow(`SELECT r.state,c.state FROM flow_execution_records r JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&nativeState, &claimState); err != nil || nativeState != "observed" || claimState != "quarantined" {
-		t.Fatal("native unknown effect or claim fence was lost", nativeState, claimState, err)
+	var nativeState string
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&nativeState); err != nil || nativeState != "observed" {
+		t.Fatal("native unknown observation was lost", nativeState, err)
 	}
+	assertDevelopmentRunSlot(t, r, q.RunID, "active")
 	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
 		t.Fatal("unaccepted unknown result wrote business evidence")
 	}
@@ -32,10 +33,7 @@ func TestUnknownEffectQuarantinesAtomically(t *testing.T) {
 	if _, err := r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", q.RunID).Scan(&state); err != nil || state != "quarantined" {
-		t.Fatal(state, err)
-	}
+	assertDevelopmentRunSlot(t, r, q.RunID, "ended_history")
 	var count int
 	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_artifacts").Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)

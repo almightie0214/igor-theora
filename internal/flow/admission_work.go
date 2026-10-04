@@ -16,7 +16,7 @@ func (r Root) QueryAdmissionWork(ctx context.Context, project ProjectKey) (out [
 	s.admission.Lock()
 	defer s.admission.Unlock()
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		if s.runtime.epoch == 0 {
+		if !s.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		var err error
@@ -43,19 +43,6 @@ func loadAdmissionWork(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *
 		return nil, err
 	}
 	var out []WorkRequirement
-	resumable, err := resumableClaims(ctx, tx, ClaimCommand{Project: project}, observation.Scope, rt)
-	if err != nil {
-		return nil, err
-	}
-	for _, request := range resumable {
-		current := observation
-		current.State, current.RetryEligible = WorkRunning, true
-		work, err := buildWorkRequirement(ctx, tx, request, current)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, work)
-	}
 	goals := make(map[GoalID]RuntimeQuery)
 	for _, goal := range snapshot.Goals {
 		goals[goal.Snapshot.Bundle.ID] = goal

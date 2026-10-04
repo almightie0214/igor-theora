@@ -8,14 +8,14 @@ import (
 func TestCheckpointCandidateIncludesPreexistingAndNewChanges(t *testing.T) {
 	c, lease, first := candidateFixture(t, "fast-forward")
 	origin := first.Worktree.Origin
-	origin.WorkUnit, origin.RunID, origin.ClaimToken = "second-implement", "second-run", "second-claim"
+	origin.WorkUnit, origin.RunID = "second-implement", "second-run"
 	next, err := AllocateWorktree(t.Context(), WorktreeCommand{Origin: origin, GitRepository: first.Worktree.GitRepository, Root: candidateTempDir(t), BaseCommit: first.Commit}, lease)
 	if err != nil {
 		t.Fatal(err)
 	}
 	candidateWrite(t, next.Path, "second.txt", "second Start change")
 	candidateCommit(t, next.Path)
-	final := ImplementationCommand{Worktree: next, Commit: strings.TrimSpace(worktreeGit(t, next.Path, "rev-parse", "HEAD")), SourceAgentRun: "second-agent", Finalization: ImplementationFinalization{WorkUnit: "second-finalize", RunID: "second-finalize-run", Epoch: 1}}
+	final := ImplementationCommand{Worktree: next, Commit: strings.TrimSpace(worktreeGit(t, next.Path, "rev-parse", "HEAD")), SourceAgentRun: "second-agent", Finalization: ImplementationFinalization{WorkUnit: "second-finalize", RunID: "second-finalize-run"}}
 	c.Implementation, err = CaptureImplementation(t.Context(), final, lease)
 	if err != nil {
 		t.Fatal(err)

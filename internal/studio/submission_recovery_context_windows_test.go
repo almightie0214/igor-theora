@@ -22,7 +22,7 @@ func submissionRecoveryWorkerFixture(t *testing.T, recovery bool) (*Store, LoopC
 	s, c, _ := submissionContinuationFixture(t, recovery, func(a *AdmissionCommand) {
 		wc, lease := worktreeFixture(t)
 		q := a.Origin.WorkExecution
-		wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+		wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 		var err error
 		workspace, err = AllocateWorktree(t.Context(), wc, lease)
 		if err != nil {

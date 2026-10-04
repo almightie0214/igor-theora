@@ -53,11 +53,8 @@ type sessionProcess struct {
 }
 
 // Coding and Gate derive separate exact receipts from the same Task grant.
-// A new Run binds a new receipt; resuming the same manifest retains its receipt.
+// Every new execution binds its own exact approval receipt.
 func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) {
-	if q.ResumeExisting && scope.ApprovalID != "" {
-		return scope, s.processAuthority(q, w, scope), nil
-	}
 	p, err := prepareSessionProcess(q, w, scope)
 	if err != nil {
 		return scope, nil, err

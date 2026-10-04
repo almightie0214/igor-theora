@@ -2,7 +2,6 @@ package flow
 
 import (
 	"testing"
-	"time"
 )
 
 func TestInvestigationOwnerObservationSeparatesIncidentFromApplySource(t *testing.T) {
@@ -98,7 +97,7 @@ func changeInvestigationObservation(t *testing.T, r Root, project ProjectKey) {
 func reopenInvestigationObservation(t *testing.T, r Root, c InvestigationCommand, observation [32]byte) Root {
 	r.Shutdown()
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	unchanged, err := r.QueryInvestigationNotifications(t.Context(), c.Project)

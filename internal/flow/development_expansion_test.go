@@ -11,7 +11,7 @@ func expansionFixture(t *testing.T) DevelopmentExpansionRequest {
 	t.Helper()
 	result := developmentResult(t, DevelopmentReview, DevelopmentChangesRequested)
 	result.Project, result.RunID, result.ResultID = "project", "run", "result"
-	result.CommandID, result.ClaimToken, result.Epoch = "command", "claim", 1
+	result.CommandID = "command"
 	return DevelopmentExpansionRequest{
 		Workflow: DevelopmentExpansionSnapshot{
 			ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "triage"},

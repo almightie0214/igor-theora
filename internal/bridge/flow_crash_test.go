@@ -17,6 +17,7 @@ import (
 )
 
 type crashEvidence struct {
+	Start   *flow.StartExecutionCommand
 	Request flow.ExecutionRequest
 	Receipt flow.SettleReceipt
 }
@@ -27,7 +28,7 @@ func TestFlowCrashHelper(t *testing.T) {
 		return
 	}
 	dir := os.Getenv("THEORA_FLOW_CRASH_DIR")
-	lease, err := acquireRuntimeLease(dir, testSpawnID)
+	lease, err := acquireRuntimeLease(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestFlowCrashHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Initialize(context.Background(), flow.RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), flow.RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	runCrashStage(t, r, probe, parts[0])
@@ -56,6 +57,10 @@ func TestFlowCrashHelper(t *testing.T) {
 
 func runCrashStage(t *testing.T, r flow.Root, probe *crashDriver, operation string) {
 	t.Helper()
+	if operation == "start" {
+		runStartCrashStage(t, r, probe)
+		return
+	}
 	if operation == "publish" {
 		emitCrashEvidence(t, crashEvidence{})
 		probe.armed = true
@@ -73,7 +78,7 @@ func runCrashStage(t *testing.T, r flow.Root, probe *crashDriver, operation stri
 	if operation == "decide" {
 		receipt := harnessSettle(t, r, q)
 		q = harnessClaim(t, r, "claim-decide")
-		emitCrashEvidence(t, crashEvidence{q, receipt})
+		emitCrashEvidence(t, crashEvidence{Request: q, Receipt: receipt})
 		probe.armed = true
 		probe.stop(probe.mode)
 		return
@@ -190,7 +195,7 @@ func verifyCrashRecovery(t *testing.T, r flow.Root, stage string, evidence crash
 		return
 	}
 	q := harnessClaim(t, r, "next")
-	if q.WorkUnit != "produce" || q.WorkflowRun == "" || q.RunID == "" {
+	if q.SessionPurpose != "produce" || q.WorkflowRun == "" || q.RunID == "" {
 		t.Fatalf("unexpected recovery: %+v", q)
 	}
 	if stage == "claim/after" {
@@ -201,8 +206,8 @@ func verifyCrashRecovery(t *testing.T, r flow.Root, stage string, evidence crash
 func assertRecoveredClaimOrigin(t *testing.T, r flow.Root, q flow.ExecutionRequest) {
 	t.Helper()
 	original, err := r.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-produce", ReplayClass: flow.ReplaySideEffectFree})
-	if err != nil || !original.Replayed || original.Request == nil || original.Request.RunID != q.RunID || original.Request.WorkflowRun != q.WorkflowRun || original.Request.WorkUnit != q.WorkUnit || !reflect.DeepEqual(original.Request.Inputs, q.Inputs) {
-		t.Fatal("takeover replaced the committed immutable execution", original, q, err)
+	if err != nil || !original.Replayed || original.Request == nil || original.Request.RunID == q.RunID || original.Request.WorkflowRun != q.WorkflowRun || original.Request.WorkUnit != q.WorkUnit || !reflect.DeepEqual(original.Request.Inputs, q.Inputs) {
+		t.Fatal("recovery did not create a new execution while preserving the original receipt", original, q, err)
 	}
 }
 
@@ -214,7 +219,7 @@ func verifyCrashResult(t *testing.T, r flow.Root, stage string, old flow.Executi
 			t.Fatal(err)
 		}
 		q := harnessClaim(t, r, "replacement")
-		if q.WorkUnit != old.WorkUnit || q.WorkflowRun != old.WorkflowRun || q.RunID != old.RunID || !reflect.DeepEqual(q.Inputs, old.Inputs) {
+		if q.WorkUnit != old.WorkUnit || q.WorkflowRun != old.WorkflowRun || q.RunID == old.RunID || !reflect.DeepEqual(q.Inputs, old.Inputs) {
 			t.Fatal(q)
 		}
 		return
@@ -227,7 +232,7 @@ func verifyCrashResult(t *testing.T, r flow.Root, stage string, old flow.Executi
 		t.Fatal("result replay changed")
 	}
 	q := harnessClaim(t, r, "next")
-	if q.WorkUnit != "decide" || q.Inputs["in"].ProducerRun != old.RunID {
+	if q.SessionPurpose != "decide" || q.Inputs["in"].ProducerRun != old.RunID {
 		t.Fatal(q)
 	}
 }
@@ -238,7 +243,7 @@ func verifyInterruptedBranch(t *testing.T, r flow.Root, evidence crashEvidence) 
 		t.Fatal(err)
 	}
 	q := harnessClaim(t, r, "retry-decide")
-	if q.WorkUnit != "decide" || q.WorkflowRun != evidence.Request.WorkflowRun || q.RunID != evidence.Request.RunID || !reflect.DeepEqual(q.Inputs, evidence.Request.Inputs) {
+	if q.SessionPurpose != "decide" || q.WorkflowRun != evidence.Request.WorkflowRun || q.RunID == evidence.Request.RunID || !reflect.DeepEqual(q.Inputs, evidence.Request.Inputs) {
 		t.Fatal(q)
 	}
 	if q.Inputs["in"].ProducerRun != evidence.Receipt.RunID {
@@ -246,16 +251,16 @@ func verifyInterruptedBranch(t *testing.T, r flow.Root, evidence crashEvidence) 
 	}
 	harnessSettle(t, r, q)
 	q = harnessClaim(t, r, "selected-leaf")
-	if q.WorkUnit != "left" {
+	if q.SessionPurpose != "left" {
 		t.Fatal(q)
 	}
 	harnessSettle(t, r, q)
 	state, err := r.QueryRuntime(t.Context(), "project", "goal")
-	if err != nil || state.Snapshot.Units["right"].State != flow.WorkSkipped || state.Units["right"].LatestRun != "" {
-		t.Fatal("unselected branch acquired execution or result", state.Units["right"], err)
+	if err != nil || state.Snapshot.Units[harnessWorkID(t, r, "A", "right")].State != flow.WorkSkipped || state.Units[harnessWorkID(t, r, "A", "right")].LatestRun != "" {
+		t.Fatal("unselected branch acquired execution or result", state.Units[harnessWorkID(t, r, "A", "right")], err)
 	}
 	q = harnessClaim(t, r, "dependent-task")
-	if q.Task != "B" || q.WorkUnit != "finish" {
+	if q.Task != "B" || q.SessionPurpose != "finish" {
 		t.Fatal(q)
 	}
 	harnessSettle(t, r, q)

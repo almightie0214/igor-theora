@@ -27,7 +27,7 @@ func TestExecutionOperationFirstConfirmationAfterNormalSettlement(t *testing.T) 
 		t.Fatal("joined Gate could not record its first owner receipt", err)
 	}
 	after := readOperationSource(t, r, q, "gate")
-	if after.Operation.State != "settled" || !bytes.Equal(after.Result, source.Result) || after.CurrentClaimToken != q.ClaimToken {
+	if after.Operation.State != "settled" || !bytes.Equal(after.Result, source.Result) || after.Request.RunID != q.RunID {
 		t.Fatal("first confirmation changed result or claim", after)
 	}
 	refreshed := operationConfirmation(after)
@@ -43,7 +43,7 @@ func TestExecutionOperationFirstConfirmationAfterNormalSettlement(t *testing.T) 
 		t.Fatal("changed receipt replayed", err)
 	}
 	forged := *refreshed.Source
-	forged.Request.ClaimToken = "new-origin"
+	forged.Request.RunID = "new-origin"
 	changed = refreshed
 	changed.Source = &forged
 	if _, err := r.ConfirmExecutionOperation(t.Context(), changed); !errors.Is(err, ErrIdempotencyConflict) {

@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestRunDetailReviewRoundAndFindings(t *testing.T) {
@@ -30,7 +29,7 @@ func TestRunDetailReviewRoundAndFindings(t *testing.T) {
 		t.Fatal("exact findings/candidate missing", got)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := r.QueryRunDetail(ctx, b.Project, b.ID, result.RunID)
@@ -40,7 +39,7 @@ func TestRunDetailReviewRoundAndFindings(t *testing.T) {
 }
 
 func TestRunDetailPublicationAuthorityExcluded(t *testing.T) {
-	source := IntegrationConfirmationEvidence{RunID: "published-run", ClaimToken: "private-token", IntegrationGitTargetKey: "private-host-path", IntegrationBranchRef: "refs/heads/main", ObservedHead: "exact-M", Binding: reviewFixtureBinding()}
+	source := IntegrationConfirmationEvidence{RunID: "published-run", IntegrationGitTargetKey: "private-host-path", IntegrationBranchRef: "refs/heads/main", ObservedHead: "exact-M", Binding: reviewFixtureBinding()}
 	raw, _ := json.Marshal(source)
 	got, err := publicArtifactEvidence("flow.development.publication_result", raw)
 	if err != nil {

@@ -14,7 +14,6 @@ func TestRunDetailPrivateBoundary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "detail.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	c.Origin.WorkExecution.ClaimToken = "private-claim-authority"
 	c.ContextView = "private-context"
 	m, err := admitSessionFixture(s, ctx, c)
 	if err != nil {

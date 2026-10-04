@@ -16,7 +16,7 @@ Studio는 Agent Run identity, immutable admission과 append-only execution evide
 
 `Store.Admit(ctx, AdmissionCommand)`는 Studio-generated `AgentRunID`, SHA-256 `Digest`, `AdmissionSnapshot`을 반환한다. Snapshot은 Lane, claim/input, 전체 Crew material과 digest, execution scope/profile, 승인 원본, 초기 Context View reference 및 budget을 고정한다. Crew material에는 Agent/Role 설정 revision, Role Contract와 동일 Skill catalog/초기 선택, Agent Tool authority 및 routing 제약가 포함된다.
 
-Project/NodeRun identity가 idempotency key다. 같은 payload는 같은 manifest이며 claim token/epoch, Lane, budget 또는 설정이 달라지면 `ErrConflict`다. Retry/resume로 새 실행을 승인하려면 Flow가 새 NodeRun identity를 제공해야 한다. 현재 claim lease의 유효성, Context View의 수용 가능성과 resource availability는 저장 성공으로 증명되지 않는다.
+신규 Flow 실행은 공유 ExecutionID가 AgentRun identity이고 Project/WorkExecution identity가 admission idempotency key다. Native 업무 또는 admission 전 중단에는 AgentRun이 없을 수 있다. 과거 Project별 Flow ID와 별도 Studio ID의 연결은 원문 이력으로 보존한다. 같은 payload는 같은 manifest이며 execution origin, Lane, budget 또는 설정이 달라지면 `ErrConflict`다. Retry/resume로 새 실행을 승인하려면 Flow가 새 NodeRun identity를 제공해야 한다. 현재 실행권의 유효성, Context View의 수용 가능성과 resource availability는 저장 성공으로 증명되지 않는다.
 
 `BudgetSnapshot`의 각 pointer는 `nil`이면 unset이다. 명시적인 0도 보존하며 cap에는 값/출처/주체/이유를 요구한다. 숨은 step 기본값을 생성하지 않는다. Execution scope digest는 인증된 composition이 origin, workspace/scratch와 허용 capability를 포함해 계산해야 한다.
 

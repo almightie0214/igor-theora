@@ -61,7 +61,7 @@ func (r Root) ReplanInvestigation(ctx context.Context, c ReplanInvestigationComm
 		if e != nil || found {
 			return e
 		}
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
 		item, e := readInvestigation(ctx, tx, c.Project, c.Source)

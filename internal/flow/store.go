@@ -54,7 +54,10 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		return nil, errors.New("Flow requires a database")
 	}
 	s := &store{db: db}
-	if err := s.write(ctx, func(tx *sql.Tx) error {
+	if err := WithStorageTransaction(ctx, db, func(tx *sql.Tx) error {
+		if err := TransitionExecutionStorage(ctx, tx); err != nil {
+			return err
+		}
 		if err := initializeSchema(ctx, tx); err != nil {
 			return err
 		}

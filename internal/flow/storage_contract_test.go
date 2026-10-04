@@ -10,7 +10,7 @@ func TestOpenInitializesIndependentWorkAgentTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withoutWorkAgents := schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + prerequisiteSchema + investigationSchema + knowledgeSchema + currentExecutionSchema + workflowSchema
+	withoutWorkAgents := schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + prerequisiteSchema + investigationSchema + knowledgeSchema + currentExecutionSchema + workflowSchema + preservedSourceSchema
 	if _, err = tx.ExecContext(t.Context(), withoutWorkAgents); err != nil {
 		t.Fatal(err)
 	}

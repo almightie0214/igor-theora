@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 	"testing"
-	"time"
 )
 
 func operationFixture(t *testing.T) (Root, GoalBundle, ClaimCommand) {
@@ -19,6 +18,15 @@ func operationFixture(t *testing.T) (Root, GoalBundle, ClaimCommand) {
 }
 
 func claimOperation(t *testing.T, r Root, c ClaimCommand) ExecutionRequest {
+	t.Helper()
+	c = operationClaimScope(t, r, c)
+	got, err := r.Claim(context.Background(), c)
+	if err != nil || got.Request == nil {
+		t.Fatalf("claim: %+v %v", got, err)
+	}
+	return *got.Request
+}
+func operationClaimScope(t *testing.T, r Root, c ClaimCommand) ClaimCommand {
 	t.Helper()
 	bundle, err := r.QueryBundle(t.Context(), c.Project, c.Goal, 0)
 	if err != nil {
@@ -37,11 +45,7 @@ func claimOperation(t *testing.T, r Root, c ClaimCommand) ExecutionRequest {
 	if c.Resources != nil {
 		c.Resources = resources
 	}
-	got, err := r.Claim(context.Background(), c)
-	if err != nil || got.Request == nil {
-		t.Fatalf("claim: %+v %v", got, err)
-	}
-	return *got.Request
+	return c
 }
 
 func TestExecutionOperationParallelRunsSerializeEffects(t *testing.T) {
@@ -68,8 +72,8 @@ func TestExecutionOperationParallelRunsSerializeEffects(t *testing.T) {
 	if acquired[1] {
 		winner, loser = b, a
 	}
-	if _, err := r.Settle(ctx, successResult(winner)); err == nil {
-		t.Fatal("Run settlement erased an active operation")
+	if err := r.ReleaseExecutionResources(ctx, ExecutionClaim{Project: winner.Project, RunID: winner.RunID}); err == nil {
+		t.Fatal("execution release erased active operation")
 	}
 	if err := r.SettleExecutionOperation(ctx, winner, "git", true); err != nil {
 		t.Fatal(err)
@@ -123,6 +127,7 @@ func TestExecutionOperationRejectsDamagedResourceEvidence(t *testing.T) {
 	a := claimOperation(t, r, c)
 	c.CommandID = "operation-b"
 	b := claimOperation(t, r, c)
+	reserveOperation(t, r, a, "writer", "repo")
 	if _, err := r.store.db.Exec(`UPDATE flow_execution_resources SET resources='{' WHERE project=? AND run_id=?`, a.Project, a.RunID); err != nil {
 		t.Fatal(err)
 	}
@@ -153,16 +158,18 @@ func TestExecutionOperationUnknownSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "sibling-after-restart"
-	blocked, err := reopened.Claim(ctx, c)
-	if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
-		t.Fatal("unknown effect disappeared after restart", blocked, err)
+	approveClaimFixture(t, reopened, a.Project)
+	next := claimOperation(t, reopened, c)
+	reserveOperation(t, reopened, next, "new-operation", "repo")
+	if source := readOperationSource(t, reopened, a, "git"); source.Operation.State != "unknown" {
+		t.Fatal("unknown history changed")
 	}
 	forged := a
-	forged.ClaimToken = "different"
+	forged.WorkUnit = "different"
 	if err := reopened.SettleExecutionOperation(ctx, forged, "git", false); err == nil {
 		t.Fatal("foreign settlement accepted")
 	}
@@ -175,14 +182,9 @@ func TestExecutionOperationConflictsWithWholeRunHold(t *testing.T) {
 	if ok, err := r.ReserveExecutionOperation(ctx, a, "git", "repo"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	c.CommandID = "operation-authority"
-	blocked, err := r.Claim(ctx, c)
-	if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
-		t.Fatal("active operation did not protect matching operation authority", blocked, err)
-	}
 	c.CommandID = "static"
 	c.Resources["n-b"] = ExecutionResources{EffectKeys: []string{"repo"}}
-	blocked, err = r.Claim(ctx, c)
+	blocked, err := r.Claim(ctx, operationClaimScope(t, r, c))
 	if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
 		t.Fatal("static hold ignored active operation", blocked, err)
 	}
@@ -215,7 +217,9 @@ func TestExecutionOperationExpiryAndClaimForgery(t *testing.T) {
 		t.Fatal("modified claim resources accepted", ok, err)
 	}
 	r.store.writer.Lock()
-	r.store.runtime.deadlines[a.RunID] = time.Now().Add(-time.Minute)
+	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='pending' WHERE project=? AND current_execution=?", a.Project, a.RunID); err != nil {
+		t.Fatal(err)
+	}
 	r.store.writer.Unlock()
 	if ok, err := r.ReserveExecutionOperation(ctx, a, "expired", "repo"); ok || !errors.Is(err, ErrStaleRun) {
 		t.Fatal("expired claim dispatched", ok, err)

@@ -12,7 +12,7 @@ import (
 )
 
 func agentResultCommand(q flow.ExecutionRequest, manifests ...studio.RunManifest) flow.SettleCommand {
-	c := flow.SettleCommand{Project: q.Project, CommandID: "agent-settle-" + q.RunID, ResultID: "agent-result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ReplayClass: q.ReplayClass}
+	c := flow.SettleCommand{Project: q.Project, CommandID: "agent-settle-" + q.RunID, ResultID: "agent-result-" + q.RunID, RunID: q.RunID, ReplayClass: q.ReplayClass}
 	if len(manifests) == 0 {
 		return c
 	}
@@ -27,7 +27,7 @@ func agentResultCommand(q flow.ExecutionRequest, manifests ...studio.RunManifest
 }
 
 // Missing accounting/settlement evidence is unknown, not a successful empty Run.
-// Only the immutable Flow claim supplies the epoch/token and replay classification.
+// Only the immutable Flow execution supplies identity and replay classification.
 func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studio.LoopResult, b AgentBinding, executeErr error) (flow.SettleCommand, error) {
 	c := agentResultCommand(q, m)
 	if r.Run != m.ID || r.ManifestDigest != m.Digest {

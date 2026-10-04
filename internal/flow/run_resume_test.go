@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestCallWaitRestartTransfersExactClaim(t *testing.T) {
+func TestCallWaitRestartCreatesNewExecution(t *testing.T) {
 	for _, projectClaim := range []bool{false, true} {
 		t.Run(map[bool]string{false: "goal", true: "project"}[projectClaim], func(t *testing.T) {
 			ctx := context.Background()
@@ -42,14 +42,14 @@ func TestCallWaitRestartTransfersExactClaim(t *testing.T) {
 				t.Fatal("duplicate NodeRun admitted", next, err)
 			}
 			var runs, slots int
-			if err := db.QueryRow(`SELECT (SELECT count(*) FROM flow_execution_records), (SELECT count(*) FROM flow_claims)`).Scan(&runs, &slots); err != nil || runs != 1 || slots != 1 {
-				t.Fatal("transfer added a Run or slot", runs, slots, err)
+			if err := db.QueryRow(`SELECT (SELECT count(*) FROM flow_execution_records), (SELECT count(*) FROM flow_work_progress WHERE state='running')`).Scan(&runs, &slots); err != nil || runs != 2 || slots != 1 {
+				t.Fatal("recovery did not preserve old history and one active execution", runs, slots, err)
 			}
 		})
 	}
 }
 
-func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
+func TestCallWaitRestartPreservesHistoryAndFencesOldExecution(t *testing.T) {
 	ctx := context.Background()
 	_, q, db, policy := callWaitFixture(t)
 	b := validBundle()
@@ -78,8 +78,8 @@ func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
 		t.Fatal("old writer admitted", err)
 	}
 	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE project=?`, b.Project).Scan(&count); err != nil || count != 1 {
-		t.Fatal("created replacement Run", count, err)
+	if err := db.QueryRow(`SELECT count(*) FROM flow_execution_records WHERE project=?`, b.Project).Scan(&count); err != nil || count != 2 {
+		t.Fatal("replacement lost immutable history", count, err)
 	}
 }
 
@@ -94,8 +94,8 @@ func TestAdmissionWorkIncludesResumableOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	work, err := reopened.QueryAdmissionWork(ctx, original.Project)
-	if err != nil || len(work) != 1 || work[0].Request.RunID != original.RunID || !work[0].Request.ResumeExisting {
-		t.Fatal("resumable owner was not prepared", work, err)
+	if err != nil || len(work) != 1 || work[0].Request.RunID != "" {
+		t.Fatal("recovery preparation prematurely minted an execution", work, err)
 	}
 	claim, err := reopened.ClaimProject(ctx, ProjectClaimCommand{Project: original.Project, CommandID: "prepared-resume", ExpectedWork: expectedAdmissionWork(work)})
 	if err != nil || claim.Request == nil {
@@ -104,29 +104,29 @@ func TestAdmissionWorkIncludesResumableOwner(t *testing.T) {
 	assertTransferredClaim(t, original, *claim.Request)
 }
 
-func TestPreparedClaimRejectsOwnerThatExpiresAfterPreparation(t *testing.T) {
+func TestElapsedTimeCannotReplacePreparedLiveOwner(t *testing.T) {
 	ctx := context.Background()
 	r, original, _, _ := callWaitFixture(t)
 	work, err := r.QueryAdmissionWork(ctx, original.Project)
 	if err != nil || len(work) != 0 {
 		t.Fatal("live owner appeared in preparation", work, err)
 	}
-	r.store.runtime.deadlines[original.RunID] = time.Now().Add(-time.Second)
+	r.store.runtime.policy.Now = func() time.Time { return time.Now().Add(24*time.Hour) }
 	command := ProjectClaimCommand{Project: original.Project, CommandID: "expired-after-preparation", ExpectedWork: expectedAdmissionWork(work)}
-	if _, err = r.ClaimProject(ctx, command); !errors.Is(err, ErrWorkRequirementStale) {
-		t.Fatal("newly resumable owner bypassed preparation", err)
+	if got, err := r.ClaimProject(ctx, command); err != nil || got.Request != nil {
+		t.Fatal("elapsed time replaced live owner", got, err)
 	}
 	work, err = r.QueryAdmissionWork(ctx, original.Project)
-	if err != nil || len(work) != 1 || !work[0].Request.ResumeExisting {
-		t.Fatal("fresh preparation did not include expired owner", work, err)
+	if err != nil || len(work) != 0 {
+		t.Fatal("live owner became preparation work", work, err)
 	}
 	command.CommandID, command.ExpectedWork = "prepared-expired-owner", expectedAdmissionWork(work)
 	claim, err := r.ClaimProject(ctx, command)
-	if err != nil || claim.Request == nil {
+	if err != nil || claim.Request != nil {
 		t.Fatal(claim, err)
 	}
-	if claim.Request.RunID != original.RunID || claim.Request.ClaimToken == original.ClaimToken || !claim.Request.ResumeExisting {
-		t.Fatal("expired owner was not transferred", claim.Request)
+	if err := r.WithExecutionClaim(ctx, ExecutionClaim{Project:original.Project,RunID:original.RunID},func()error{return nil});err!=nil {
+		t.Fatal("live owner lost authority with elapsed time",err)
 	}
 }
 
@@ -168,7 +168,7 @@ func callWaitFixture(t *testing.T) (Root, ExecutionRequest, *sql.DB, RuntimePoli
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := RuntimePolicy{LeaseDuration: time.Minute}
+	policy := RuntimePolicy{}
 	if err := r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
@@ -187,8 +187,8 @@ func callWaitFixture(t *testing.T) (Root, ExecutionRequest, *sql.DB, RuntimePoli
 
 func assertTransferredClaim(t *testing.T, q, resumed ExecutionRequest) {
 	t.Helper()
-	if resumed.RunID != q.RunID || !resumed.ResumeExisting || resumed.ClaimToken == q.ClaimToken || resumed.Epoch == q.Epoch {
-		t.Fatal("same Run transfer failed", resumed)
+	if resumed.RunID == q.RunID || resumed.Project != q.Project || resumed.WorkflowRun != q.WorkflowRun || resumed.WorkUnit != q.WorkUnit {
+		t.Fatal("recovery did not create a new execution in the original workflow", resumed)
 	}
 }
 
@@ -198,7 +198,7 @@ func assertResumedIdentity(t *testing.T, old ExecutionRequest, next ClaimReceipt
 		t.Fatal(next, err)
 	}
 	q := next.Request
-	if q.RunID != old.RunID || q.ClaimToken == old.ClaimToken || !q.ResumeExisting {
-		t.Fatal("same execution identity lost", q)
+	if q.RunID == old.RunID || q.Project != old.Project || q.WorkflowRun != old.WorkflowRun || q.WorkUnit != old.WorkUnit {
+		t.Fatal("recovery identity or workflow lineage is incorrect", q)
 	}
 }

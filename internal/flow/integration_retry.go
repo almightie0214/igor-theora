@@ -51,21 +51,24 @@ func validateRetainedIntegrationIntent(ctx context.Context, tx *sql.Tx, intent I
 }
 
 func (s *store) validateIntegrationRetrySource(ctx context.Context, tx *sql.Tx, intent IntegrationIntent, source ExecutionOperationSource) error {
-	if !reflect.DeepEqual(source.Request, intent.Request) || source.Stage != DevelopmentPublish || source.RuntimeEpoch != s.runtime.epoch || s.runtime.epoch == 0 {
+	if !reflect.DeepEqual(source.Request, intent.Request) || source.Stage != DevelopmentPublish || !s.runtime.initialized {
 		return ErrStaleRun
 	}
-	wanted := ExecutionResources{OperationKeys: []string{source.Operation.Key}, EffectKeys: []string{intent.Candidate.IntegrationGitTargetKey}}
-	if source.RunState == "interrupted" && source.CurrentEpoch < source.RuntimeEpoch {
-		return validateInterruptedPublicationRetry(ctx, tx, source, wanted)
+	if err := requireOperationOwnerEnded(ctx, tx, source.Request.Project, source.Request.RunID); err != nil {
+		return err
 	}
-	return validateExecutionOperationRecovery(ctx, tx, source, wanted)
+	wanted := ExecutionResources{OperationKeys: []string{source.Operation.Key}, EffectKeys: []string{intent.Candidate.IntegrationGitTargetKey}}
+	if source.RunState == "interrupted" {
+		return s.validateInterruptedPublicationRetry(ctx, tx, source, wanted)
+	}
+	return s.validateExecutionOperationRecovery(ctx, tx, source, wanted)
 }
 
 // An interrupted publisher differs from a replayable general process: its only
 // possible write is the original H→M CAS, still checked by Git. Other operations
 // keep their own unresolved protection and cannot inherit this permission.
-func validateInterruptedPublicationRetry(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, wanted ExecutionResources) error {
-	q, err := readOperationRecoveryClaim(ctx, tx, source.Request, source.CurrentEpoch, source.CurrentClaimToken)
+func (s *store) validateInterruptedPublicationRetry(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, wanted ExecutionResources) error {
+	q, err := readOperationRecoveryClaim(ctx, tx, source.Request)
 	if err != nil {
 		return err
 	}
@@ -85,12 +88,22 @@ func validateInterruptedPublicationRetry(ctx context.Context, tx *sql.Tx, source
 	if err := validateOperationRecoveryAdmission(ctx, tx, q); err != nil {
 		return err
 	}
-	return validateOperationRecoveryResources(ctx, tx, source)
+	return s.validateOperationRecoveryResources(source)
 }
 
 func settleJoinedPublication(ctx context.Context, tx *sql.Tx, intent IntegrationIntent) error {
 	q := intent.Request
-	result, err := tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='settled' WHERE project=? AND run_id=? AND operation_id='publish' AND claim=?`, q.Project, q.RunID, canonicalJSON(q))
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT claim FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id='publish'`, q.Project, q.RunID).Scan(&raw); err != nil {
+		return err
+	}
+	if !matchesOperationClaim(raw, q) {
+		return ErrStaleRun
+	}
+	if err := authenticateOperationOrigin(ctx, tx, q, raw); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='settled' WHERE project=? AND run_id=? AND operation_id='publish' AND claim=?`, q.Project, q.RunID, raw)
 	if err != nil {
 		return err
 	}

@@ -3,7 +3,6 @@ package flow
 import (
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestTaskCompletionNewStartRejectsStaleAdmissionWithoutMutation(t *testing.T) {
@@ -56,21 +55,21 @@ func TestTaskCompletionNewStartReceiptFailureRollsBackWorkflow(t *testing.T) {
 	}
 }
 
-func TestStartReplayStateAfterRestartGrantsNoDispatchAuthority(t *testing.T) {
+func TestAcceptedStartAfterRestartAdmitsFreshExecution(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
 	p := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
 	startFromPreview(t, r, caller, p, "before-reopen")
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := r.QueryExecutionStartReplayState(t.Context(), b.Project, "before-reopen")
-	if err != nil || state.Scope.Active || len(state.PendingRecoveryPaths) != 0 {
+	if err != nil || !state.Scope.Active || len(state.PendingRecoveryPaths) != 0 {
 		t.Fatal(state, err)
 	}
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "cannot-dispatch-old"})
-	if err != nil || claim.Request != nil {
-		t.Fatal("reopen revived old Start", claim, err)
+	if err != nil || claim.Request == nil {
+		t.Fatal("reopen lost accepted Start", claim, err)
 	}
 }
 

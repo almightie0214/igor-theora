@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"golang.org/x/sys/windows"
 )
 
@@ -23,13 +24,14 @@ func processEnvironment() ([]string, error) {
 
 func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 	executeProcessWithAssignment(ctx, c, r, func(job windows.Handle, pi windows.ProcessInformation, _ *processPipes) error {
-		return windows.AssignProcessToJobObject(job, pi.Process)
+		return nil
 	})
 }
 
 // Assignment is injected per call so native fixtures can fail containment after
 // suspended creation without global hooks or a production bypass flag.
 func executeProcessWithAssignment(ctx context.Context, c processRequest, r *processReceipt, assign func(windows.Handle, windows.ProcessInformation, *processPipes) error) {
+	host := nativeprocess.CurrentHost()
 	p, err := newProcessPipes(r)
 	if err != nil {
 		r.Status = ToolFailed
@@ -52,7 +54,7 @@ func executeProcessWithAssignment(ctx context.Context, c processRequest, r *proc
 		r.Error = "Job configuration failed"
 		return
 	}
-	pi, err := createProcessChild(ctx, c, r, p)
+	pi, err := createProcessChild(ctx, c, r, p, job, host)
 	if err != nil {
 		r.Status = ToolFailed
 		r.Error = "process spawn failed"
@@ -90,20 +92,31 @@ func executeProcessWithAssignment(ctx context.Context, c processRequest, r *proc
 			return processExit{Err: e}
 		}
 		return processExit{Exited: true, Code: int(code)}
-	}, func() error { return windows.TerminateJobObject(job, 1) })
+	}, func() error { return nativeprocess.DrainJob(job) })
 	if err == nil {
 		settleProcessJob(job, r)
 		p.finish(r)
 	}
 }
 
-func createProcessChild(ctx context.Context, c processRequest, r *processReceipt, p *processPipes) (windows.ProcessInformation, error) {
+func createProcessChild(ctx context.Context, c processRequest, r *processReceipt, p *processPipes, job windows.Handle, host *nativeprocess.Host) (windows.ProcessInformation, error) {
 	var pi windows.ProcessInformation
-	attrs, err := windows.NewProcThreadAttributeList(1)
+	attrs, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
 		return pi, err
 	}
 	defer attrs.Delete()
+	// PROC_THREAD_ATTRIBUTE_JOB_LIST (Windows 10+). The child belongs to the
+	// kill-on-close Job when creation returns; there is no unassigned child gap.
+	const jobListAttribute = 0x0002000D
+	jobs, unlock, err := nativeprocess.ChildJobs(host, job)
+	if err != nil {
+		return pi, err
+	}
+	defer unlock()
+	if err = attrs.Update(jobListAttribute, unsafe.Pointer(&jobs[0]), uintptr(len(jobs))*unsafe.Sizeof(jobs[0])); err != nil {
+		return pi, err
+	}
 	handles := []windows.Handle{windows.Handle(p.input.Fd()), windows.Handle(p.output.Fd()), windows.Handle(p.diagnostic.Fd())}
 	for _, h := range handles {
 		if err = windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {

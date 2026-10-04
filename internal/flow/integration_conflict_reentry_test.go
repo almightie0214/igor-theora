@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func conflictReentryFixture(t *testing.T) (Root, ReenterIntegrationCommand, WorkID) {
@@ -50,7 +49,7 @@ func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(out, replay) {
 		t.Fatal(replay, err)
 	}
-	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	assertConflictReentryTopology(t, r, out.Prepare, analysis, 1)
@@ -105,8 +104,9 @@ func finishConflictReentryReview(t *testing.T, r Root, reentry IntegrationReentr
 		}
 		result := freshReentryStageResult(q, stage, binding)
 		producers[result.Outputs[0].Port] = q.RunID
+		joinExecutionFixture(t, r, result.Project, result.RunID)
 		if _, err := r.SettleDevelopment(context.Background(), result, developmentApplication(t, r, result)); err != nil {
-			t.Fatal(err)
+			t.Fatal(stage, err)
 		}
 	}
 	assertConflictReentryTopology(t, r, reentry.Prepare, analysis, 1)
@@ -139,6 +139,7 @@ func assertConflictReentryTopology(t *testing.T, r Root, prepare, analysis WorkI
 func freshReentryStageResult(q ExecutionRequest, stage DevelopmentStage, binding ReviewBinding) SettleCommand {
 	outcome := map[DevelopmentStage]DevelopmentOutcome{DevelopmentPrepare: DevelopmentClean, DevelopmentGate: DevelopmentGatePassed, DevelopmentReview: DevelopmentReviewPassed}[stage]
 	result := developmentStageResult(q, stage, outcome, "accepted-fresh-"+string(stage))
+	result.Completion = &CompletionEvidence{Commit: binding.Commit, Tree: binding.Tree, Evidence: []string{binding.Candidate.Object}}
 	switch stage {
 	case DevelopmentPrepare:
 		result.Outputs[0].Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{binding.Candidate})

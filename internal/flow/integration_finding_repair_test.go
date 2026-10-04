@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"testing"
-	"time"
 )
 
 func integrationFindingFixture(t *testing.T, stage DevelopmentStage) (Root, SettleCommand) {
@@ -26,6 +25,7 @@ func integrationFindingFixture(t *testing.T, stage DevelopmentStage) (Root, Sett
 			result.Outputs[0].Payload = reviewFixtureGatePayload("hard_violation")
 			result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
 		}
+		joinExecutionFixture(t, r, result.Project, result.RunID)
 		if current == stage {
 			return r, result
 		}
@@ -48,7 +48,7 @@ func TestIntegrationFindingRepairReleasesAndRequeues(t *testing.T) {
 			if err != nil || replay.Expansion == nil || replay.Expansion.Triage == "" {
 				t.Fatal(replay, err)
 			}
-			if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+			if err := r.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 				t.Fatal(err)
 			}
 			finishFindingFix(t, r, *first.Expansion)
@@ -72,6 +72,18 @@ func finishFindingFix(t *testing.T, r Root, p DevelopmentExpansionPlan) {
 		t.Fatal(claim, err)
 	}
 	result := developmentStageResult(*claim.Request, DevelopmentFix, DevelopmentSubmitted, "fixed")
+	material, err := r.ReadClaimMaterial(t.Context(), *claim.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assignment, err := DecodeFixAssignment(material.Inputs["assignment"].Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if assignment.Review != nil {
+		bindWorkflowFixEvidence(t, r, *claim.Request, &result)
+	}
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	if _, err := r.SettleDevelopment(context.Background(), result, developmentApplication(t, r, result)); err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +92,7 @@ func finishFindingFix(t *testing.T, r Root, p DevelopmentExpansionPlan) {
 		t.Fatal(finalizer, err)
 	}
 	finalized := developmentStageResult(*finalizer.Request, DevelopmentFinalize, DevelopmentFinalized, "finalized")
+	joinExecutionFixture(t, r, finalized.Project, finalized.RunID)
 	if _, err := r.SettleDevelopment(context.Background(), finalized, developmentApplication(t, r, finalized)); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +103,7 @@ func parkAndReleasePrepare(t *testing.T, r Root, q ExecutionRequest, id string) 
 	result := successResult(q)
 	result.CommandID, result.ResultID, result.Class = id, id, "budget_exhausted"
 	result.Outcome, result.Outputs, result.BudgetEvidence = "", nil, "spent-budget"
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	if _, err := r.Settle(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}

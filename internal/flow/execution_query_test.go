@@ -14,7 +14,8 @@ func TestExecutionQuerySnapshotHistoryAndCursor(t *testing.T) {
 	ctx := t.Context()
 	r, b, first := executionQueryFixture(t)
 	secretResource := `C:\private\execution\repository.git`
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", Resources: map[WorkID]ExecutionResources{"n-a": {OperationKeys: []string{secretResource}}}})
+	work := currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a")
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", Resources: map[WorkID]ExecutionResources{work: {OperationKeys: []string{secretResource}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +30,7 @@ func TestExecutionQuerySnapshotHistoryAndCursor(t *testing.T) {
 	assertExecutionReservation(t, next)
 
 	assertExecutionCursor(t, r, b, first.Next, next)
-	assertExecutionProjectionSafe(t, next, claim.Request.ClaimToken, secretResource)
+	assertExecutionProjectionSafe(t, next, "ClaimToken", secretResource)
 	if before != queryCounts(t, r) {
 		t.Fatal("projection mutated lifecycle")
 	}
@@ -262,7 +263,7 @@ func executionQueryFixture(t *testing.T) (Root, GoalBundle, ExecutionQuery) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)

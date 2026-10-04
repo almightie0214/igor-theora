@@ -26,6 +26,7 @@ func TestIntegrationConflictIgnoresOrdinaryNodeOutcome(t *testing.T) {
 			if unknown {
 				c.Class, c.EffectState = "effect_unknown", "unknown"
 			}
+			joinExecutionFixture(t, r, q.Project, q.RunID)
 			receipt, err := r.Settle(ctx, c)
 			if err != nil {
 				t.Fatal("ordinary outcome rejected", err)
@@ -56,15 +57,7 @@ func assertOrdinaryConflictSettlement(t *testing.T, r Root, q ExecutionRequest, 
 	if node != wantNode || run != wantRun {
 		t.Fatal(node, run)
 	}
-	var slots int
-	if err = r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE project=? AND run_id=? AND state='quarantined'", q.Project, q.RunID).Scan(&slots); err != nil {
-		t.Fatal(err)
-	}
-	wantSlots := 0
-	if unknown {
-		wantSlots = 1
-	}
-	if slots != wantSlots {
-		t.Fatal("quarantine not preserved", slots)
+	if runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: q.Project, RunID: q.RunID}) {
+		t.Fatal("joined ordinary outcome retained occupancy")
 	}
 }

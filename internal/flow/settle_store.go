@@ -48,21 +48,6 @@ func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q Executio
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=?", c.Project, c.RunID, c.Epoch, c.ClaimToken)
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	observed, observationErr := executionObserved(ctx, tx, c.Project, c.RunID)
-	if observationErr != nil {
-		return observationErr
-	}
-	if count != 1 && !observed {
-		return ErrStaleRun
-	}
 	if err = persistWorkUnitCompletion(ctx, tx, c, q); err != nil {
 		return err
 	}

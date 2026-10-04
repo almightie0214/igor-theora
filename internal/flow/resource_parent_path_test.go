@@ -34,19 +34,19 @@ func TestResourceParentTraversalAdmissionAndAuthority(t *testing.T) {
 	unsafe := root + "/missing/../file"
 	safe := filepath.Join(root, "file")
 	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "unsafe", Resources: map[WorkID]ExecutionResources{
-		"n-a": {WritePaths: []string{unsafe}}, "n-b": {WritePaths: []string{safe}},
+		currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a"): {WritePaths: []string{unsafe}}, currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b"): {WritePaths: []string{safe}},
 	}}
 	if receipt, err := r.Claim(ctx, c); err == nil {
 		t.Fatalf("ambiguous claim admitted: %+v", receipt)
 	}
-	for _, table := range []string{"flow_executions", "flow_claims", "flow_execution_resources"} {
+	for _, table := range []string{"flow_executions", "flow_execution_resources"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s: %d %v", table, count, err)
 		}
 	}
 	c.CommandID = "safe"
-	c.Resources["n-a"] = ExecutionResources{WritePaths: []string{root}}
+	c.Resources[currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a")] = ExecutionResources{WritePaths: []string{root}}
 	receipt, err := r.Claim(ctx, c)
 	if err != nil || receipt.Request == nil {
 		t.Fatalf("safe claim: %+v %v", receipt, err)
@@ -100,19 +100,19 @@ func assertSymlinkParentLeaseRejected(t *testing.T, work, shared, unsafe string)
 	ctx := context.Background()
 	r, b := resourceRuntime(t)
 	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "safe", Resources: map[WorkID]ExecutionResources{
-		"n-a": {WritePaths: []string{shared}}, "n-b": {WritePaths: []string{work}},
+		currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID}, "n-a"): {WritePaths: []string{shared}}, currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b"): {WritePaths: []string{work}},
 	}}
 	first, err := r.Claim(ctx, c)
 	if err != nil || first.Request == nil {
 		t.Fatalf("shared claim: %+v %v", first, err)
 	}
 	c.CommandID = "unsafe"
-	c.Resources["n-b"] = ExecutionResources{WritePaths: []string{unsafe}}
+	c.Resources[currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b")] = ExecutionResources{WritePaths: []string{unsafe}}
 	if receipt, err := r.Claim(ctx, c); err == nil {
 		t.Fatalf("symlink parent overlaps active shared lease: %+v", receipt)
 	}
 	c.CommandID = "work"
-	c.Resources["n-b"] = ExecutionResources{WritePaths: []string{work}}
+	c.Resources[currentFixtureWork(t, r, ExecutionRequest{Project: b.Project, Goal: b.ID, Task: b.Tasks[1].ID}, "n-b")] = ExecutionResources{WritePaths: []string{work}}
 	second, err := r.Claim(ctx, c)
 	if err != nil || second.Request == nil {
 		t.Fatalf("work claim: %+v %v", second, err)

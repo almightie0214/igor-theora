@@ -41,7 +41,7 @@ func (r Root) RequestInvestigation(ctx context.Context, c InvestigationRequest) 
 		if item.Analysis != nil {
 			out = *item.Analysis
 		} else {
-			if r.store.runtime.epoch == 0 {
+			if !r.store.runtime.initialized {
 				return ErrRuntimeUnavailable
 			}
 			out, e = registerInvestigation(ctx, tx, InvestigationMaterial{Source: item.Source, Generation: 1})
@@ -59,7 +59,7 @@ func (r Root) RequestInvestigation(ctx context.Context, c InvestigationRequest) 
 
 func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource, b GoalBundle, g WorkflowSpecification) error {
 	if g.Development == nil || g.Development.ConflictAnalysis == nil || TaskIntentDigest(b, lineageTask(b, n.Task)) != n.Intent {
-		return fmt.Errorf("%w: source Task intent or investigation policy changed",ErrInvestigation)
+		return fmt.Errorf("%w: source Task intent or investigation policy changed", ErrInvestigation)
 	}
 	allowed := g.Development.ConflictAnalysis.InvestigateStops
 	if !allowed && g.Development.ConflictRepair != nil && g.Development.ConflictRepair.PrerequisiteRecovery {
@@ -70,21 +70,21 @@ func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource,
 		allowed = count == 1
 	}
 	if !allowed {
-		return fmt.Errorf("%w: source policy excludes investigation",ErrInvestigation)
+		return fmt.Errorf("%w: source policy excludes investigation", ErrInvestigation)
 	}
 	scope, reason, err := scopeClaimAdmission(ctx, tx, n.Project)
 	if err != nil {
 		return err
 	}
 	if reason != "" || !slices.Contains(scope.Members, ScopeTaskRef{Goal: n.Goal, Task: n.Task}) {
-		return fmt.Errorf("%w: current Task scope unavailable (active=%t,epoch=%d,reason=%s)",ErrInvestigation,scope.Active,scope.Epoch,reason)
+		return fmt.Errorf("%w: current Task scope unavailable (active=%t,reason=%s)", ErrInvestigation, scope.Active, reason)
 	}
 	control, err := loadExecutionControl(ctx, tx, n.Project)
 	if err != nil {
 		return err
 	}
 	if control.Paused {
-		return fmt.Errorf("%w: Project execution is paused",ErrInvestigation)
+		return fmt.Errorf("%w: Project execution is paused", ErrInvestigation)
 	}
 	return nil
 }

@@ -49,19 +49,30 @@ func TestTaskInputUnknownDispatchRetainsPacketAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := reopenUnknownTaskStore(t, s)
-	// Unlimited policy permits the owner to abandon this uncertain model attempt.
-	// The same loop command advances to a new invocation; it never resends the old one.
-	nextWire := sendUnknownTaskRequest(t, reopened, authority, command)
-	if strings.Count(nextWire, late.Body) != 1 || strings.Count(nextWire, original.Body) > 1 {
-		t.Fatal("next call omitted late input or duplicated historical input")
-	}
-	after := assertUnknownTaskDispatch(t, reopened, c, original, 2)
+	// A replacement public executor cannot reactivate this ExecutionID. The
+	// original provider uncertainty and unconsumed later input remain unchanged.
+	assertUnknownTaskExecutorRejected(t, reopened, authority, command, beforeCursor)
+	after := assertUnknownTaskDispatch(t, reopened, c, original, 1)
 	if !reflect.DeepEqual(prior, after) {
 		t.Fatal("recovery changed original invocation evidence")
 	}
-	assertUnknownTaskRecoveryDisposition(t, reopened, prior)
-	assertUnknownTaskRecoveryWait(t, reopened, c.Run, beforeCursor)
-	assertRetriedTaskInputBindings(t, reopened, c.Lane, input, late, original)
+	assertUnknownTaskInputReceipts(t, reopened, input, late, prior.Invocation.Request.ID)
+}
+
+func assertUnknownTaskExecutorRejected(t *testing.T, s *Store, authority ExecutionAuthority, c LoopCommand, cursor int64) {
+	t.Helper()
+	var sends atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sends.Add(1) }))
+	defer server.Close()
+	e := NewCodexExecutor(s)
+	e.transport.endpoint = server.URL
+	if _, err := NewAgentExecutor(s, authority).ExecuteCodex(t.Context(), c, e); !errors.Is(err, ErrConflict) || sends.Load() != 0 {
+		t.Fatal("old ExecutionID admitted another executor", err, sends.Load())
+	}
+	var after int64
+	if err := s.db.QueryRow(`SELECT cursor FROM studio_loops WHERE run_id=?`, c.Run).Scan(&after); err != nil || after != cursor {
+		t.Fatal("rejected executor changed original cursor", err)
+	}
 }
 
 // Cancellation occurs only after the actual HTTP server receives the body. It

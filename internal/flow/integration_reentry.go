@@ -46,10 +46,10 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 		if err != nil || found {
 			return err
 		}
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
 		}
-		q, b, g, s, err := integrationReentrySource(ctx, tx, c)
+		q, b, g, s, err := integrationReentrySource(ctx, tx, &r.store.runtime, c)
 		if err != nil {
 			return err
 		}
@@ -87,7 +87,7 @@ func persistIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, project P
 	return err
 }
 
-func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand) (ExecutionRequest, GoalBundle, WorkflowSpecification, DevelopmentExpansionSnapshot, error) {
+func integrationReentrySource(ctx context.Context, tx *sql.Tx, rt *runtimeState, c ReenterIntegrationCommand) (ExecutionRequest, GoalBundle, WorkflowSpecification, DevelopmentExpansionSnapshot, error) {
 	q := ExecutionRequest{Project: c.Project, RunID: c.SourceRun}
 	var data, resultDigest []byte
 	err := tx.QueryRowContext(ctx, `SELECT q.goal_id,q.task_id,r.work_unit,r.result,r.result_digest FROM flow_integration_queue q JOIN flow_integration_releases x ON x.reservation=q.identity JOIN flow_execution_records r ON r.project=q.project AND r.id=x.source_run WHERE q.identity=? AND q.project=? AND x.source_run=? AND q.reserved=0`, c.Reservation, c.Project, c.SourceRun).Scan(&q.Goal, &q.Task, &q.WorkUnit, &data, &resultDigest)
@@ -99,7 +99,7 @@ func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrat
 		return q, b, g, s, err
 	}
 	q.WorkflowRun = g.WorkflowRun
-	if err := validateIntegrationReentryEffects(ctx, tx, c, g); err != nil {
+	if err := validateIntegrationReentryEffects(ctx, tx, rt, c, g); err != nil {
 		return q, b, g, s, err
 	}
 	if g.WorkflowRun != c.ExpectedWorkflowRun {
@@ -119,13 +119,13 @@ func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrat
 	return q, b, g, s, validateIntegrationReentry(result, s, q, c)
 }
 
-func validateIntegrationReentryEffects(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand, g WorkflowSpecification) error {
+func validateIntegrationReentryEffects(ctx context.Context, tx *sql.Tx, rt *runtimeState, c ReenterIntegrationCommand, g WorkflowSpecification) error {
 	var e IntegrationEntry
 	e.Identity, e.Project = c.Reservation, c.Project
 	if err := tx.QueryRowContext(ctx, "SELECT integration_git_target_key FROM flow_integration_queue WHERE identity=? AND project=?", c.Reservation, c.Project).Scan(&e.IntegrationGitTargetKey); err != nil {
 		return err
 	}
-	out, err := integrationReservationEffects(ctx, tx, e, g)
+	out, err := integrationReservationEffects(ctx, tx, rt, e, g)
 	if err != nil {
 		return err
 	}

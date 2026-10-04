@@ -48,7 +48,7 @@ func TestProjectFinalizationProductionReceiptTakeover(t *testing.T) {
 		filepath.Join(allocation, fmt.Sprintf("implementation-capture-%x", sha256.Sum256([]byte(source.Request.RunID)))),
 	}
 	files := productGitOwnerFiles(t, paths...)
-	t.Logf("finalize receipt boundary: run=%s epoch=%d commit=%s native_records=%d artifacts=0", source.Request.RunID, source.Request.Epoch, commit.Commit, len(files))
+	t.Logf("finalize receipt boundary: run=%s commit=%s native_records=%d artifacts=0", source.Request.RunID, commit.Commit, len(files))
 
 	reopenProductGitTakeover(t, f, source)
 	waitProductCompletion(t, f, f.bundle)
@@ -89,7 +89,7 @@ func TestProjectPreparationProductionReceiptTakeover(t *testing.T) {
 	if workspaceHead != candidate.Commit || refs == "" {
 		t.Fatal("candidate native effects or retention are missing", workspaceHead, refs)
 	}
-	t.Logf("prepare receipt boundary: run=%s epoch=%d H=%s M=%s native_records=%d artifacts=0", source.Request.RunID, source.Request.Epoch, candidate.Head, candidate.Commit, len(files))
+	t.Logf("prepare receipt boundary: run=%s H=%s M=%s native_records=%d artifacts=0", source.Request.RunID, candidate.Head, candidate.Commit, len(files))
 
 	reopenProductGitTakeover(t, f, source)
 	waitProductCompletion(t, f, f.bundle)
@@ -116,7 +116,7 @@ func TestProjectPreparationProductionReceiptTakeover(t *testing.T) {
 func productPreparationCandidateAtReceipt(t *testing.T, f *sessionFixture, q flow.ExecutionRequest, command studio.CandidateCommand, ref studio.CandidateReference) studio.CandidateArtifact {
 	t.Helper()
 	candidate, err := studio.ReadCandidate(t.Context(), command.Workspace.GitRepository, ref)
-	if err != nil || candidate.Head != command.Workspace.BaseCommit || candidate.Preparation.RunID != q.RunID || candidate.Preparation.Epoch != q.Epoch {
+	if err != nil || candidate.Head != command.Workspace.BaseCommit || candidate.Preparation.RunID != q.RunID {
 		t.Fatal("candidate does not retain the original Prepare command and H", candidate, err)
 	}
 	head, err := studio.ObserveIntegrationHead(t.Context(), f.target)
@@ -136,6 +136,7 @@ func TestProjectFinalizationSuspendedReceiptAcceptance(t *testing.T) {
 	}
 	registerGateRecoveryTask(t, f)
 	source := waitProductGitOwnerReceipt(t, f, flow.DevelopmentFinalize, "finalize")
+	source = waitProductSuspendedOperation(t, f, source)
 	q := source.Request
 	var stopped flow.SettleCommand
 	if source.RunState != "suspended" || source.ResultDigest == ([32]byte{}) || json.Unmarshal(source.Result, &stopped) != nil || stopped.Class != "effect_unknown" || stopped.EffectState != "unknown" || stopped.Stop != nil {
@@ -150,21 +151,16 @@ func TestProjectFinalizationSuspendedReceiptAcceptance(t *testing.T) {
 	if err := f.server.runtime.database.QueryRow(`SELECT claim FROM flow_execution_operations WHERE run_id=? AND operation_id='finalize'`, q.RunID).Scan(&originalClaim); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("suspended finalization boundary: run=%s epoch=%d original_result_digest=%x artifacts=0", q.RunID, q.Epoch, source.ResultDigest)
-	if err := f.server.Close(); err != nil {
-		t.Fatal(err)
-	}
-	reopenProductGateFixture(t, f)
-	if _, err := f.server.runtime.database.Exec(`DROP TRIGGER git_takeover_settlement_fault`); err != nil {
-		t.Fatal(err)
-	}
+	t.Logf("suspended finalization boundary: run=%s original_result_digest=%x artifacts=0", q.RunID, source.ResultDigest)
+	reopenFinalizationRecovery(t, f)
 	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	accepted := waitProductStoppedOwnerResult(t, f, source)
 	assertProductStoppedOwnerAcceptance(t, source, owner.Digest, accepted)
+	logFinalizationScope(t, f, "after-owner-acceptance")
 	waitProductCompletion(t, f, f.bundle)
 	assertProductStoppedGitHistory(t, f, source, originalClaim)
 	assertConflictTakeoverEvidence(t, f, q.RunID, before)
-	t.Log("suspended finalizer receipt accepted once through ordinary wake; original result/token/epoch preserved, no new claim, one producer Artifact and unchanged source usage")
+	t.Log("suspended finalizer receipt accepted once through ordinary wake; original result and claim preserved, no new executor, one producer Artifact and unchanged source usage")
 }
 
 func assertProductStoppedOwnerAcceptance(t *testing.T, source flow.ExecutionOperationSource, receipt [32]byte, accepted flow.ExecutionOperationResultReceipt) {
@@ -179,7 +175,7 @@ func assertProductStoppedGitHistory(t *testing.T, f *sessionFixture, source flow
 	t.Helper()
 	q := source.Request
 	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "finalize")
-	if err != nil || after.RunState != "suspended" || after.CurrentEpoch != q.Epoch || after.CurrentClaimToken != q.ClaimToken || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) || after.ResultDigest != source.ResultDigest || !bytes.Equal(after.Result, source.Result) {
+	if err != nil || after.RunState != "suspended" || !bytes.Equal(after.OriginClaim, source.OriginClaim) || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) || after.ResultDigest != source.ResultDigest || !bytes.Equal(after.Result, source.Result) {
 		t.Fatal("receipt acceptance changed original stopped history or minted another claim", after, err)
 	}
 	assertProductStoppedGitAccounting(t, f, q, originalClaim)
@@ -193,9 +189,9 @@ func assertProductStoppedGitAccounting(t *testing.T, f *sessionFixture, q flow.E
 (SELECT claim FROM flow_execution_operations WHERE run_id=? AND operation_id='finalize'),
 (SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
-(SELECT count(*) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')>?),
-(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.WorkUnit, q.RunID, q.RunID, q.Epoch, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
-	if err != nil || !bytes.Equal(claim, originalClaim) || runs != 1 || artifacts != 1 || newClaims != 0 || acceptances != 1 || productStageRun(t, f, flow.DevelopmentFinalize) != q.RunID {
+(SELECT count(*) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?),
+(SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?)`, q.RunID, q.Project, q.WorkUnit, q.RunID, q.RunID, q.RunID, q.Project, "operation-result-"+q.RunID).Scan(&claim, &runs, &artifacts, &newClaims, &acceptances)
+	if err != nil || !bytes.Equal(claim, originalClaim) || runs != 1 || artifacts != 1 || newClaims != 1 || acceptances != 1 || productStageRun(t, f, flow.DevelopmentFinalize) != q.RunID {
 		t.Fatal("stopped owner result replayed finalization, replaced its producer or duplicated acceptance", runs, artifacts, newClaims, acceptances, err)
 	}
 }
@@ -346,7 +342,7 @@ func productFinalizationRecoveryReceipt(t *testing.T, f *sessionFixture, source 
 		t.Fatal(err)
 	}
 	q := source.Request
-	command := studio.ImplementationRecoveryCommand{Worktree: workspace, Submission: submission, Finalization: studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch}}
+	command := studio.ImplementationRecoveryCommand{Worktree: workspace, Submission: submission, Finalization: studio.ImplementationFinalization{WorkUnit: string(q.WorkUnit), RunID: q.RunID}}
 	observed, err := f.server.runtime.agents.store.ObserveImplementationRecovery(t.Context(), command)
 	if err != nil || !observed.EffectsSettled || observed.Finalization == nil {
 		t.Fatal("original implementation owner receipt is not complete", observed, err)
@@ -375,7 +371,7 @@ func productPreparationRecoveryReceipt(t *testing.T, f *sessionFixture, source f
 func assertProductGitReceiptBoundary(t *testing.T, f *sessionFixture, source flow.ExecutionOperationSource) []byte {
 	t.Helper()
 	q := source.Request
-	if source.RunState != "running" || len(source.Result) != 0 || source.ResultDigest != ([32]byte{}) || source.Operation.State == "settled" || source.CurrentEpoch != q.Epoch || source.CurrentClaimToken != q.ClaimToken {
+	if source.RunState != "running" || len(source.Result) != 0 || source.ResultDigest != ([32]byte{}) || source.Operation.State == "settled" || source.Request.RunID != q.RunID {
 		t.Fatal("Git receipt crash no longer has its original running claim and unaccepted result", source)
 	}
 	var artifacts, confirmations int
@@ -422,9 +418,9 @@ func reopenProductGitTakeover(t *testing.T, f *sessionFixture, source flow.Execu
 		}
 		// Flow persists the claim before the session publishes its dispatch.
 		// Wait for that observation before consulting completion diagnostics.
-		if current.CurrentEpoch > q.Epoch && current.CurrentClaimToken != q.ClaimToken &&
+		if current.RunState != "running" && hasReplacementExecution(t, f.server.runtime.database, q) &&
 			f.server.development.observe().AdmissionError == "" {
-			t.Logf("%s original Run reclaimed: epoch %d -> %d", source.Operation.ID, q.Epoch, current.CurrentEpoch)
+			t.Logf("%s original execution retired; a new execution was admitted", source.Operation.ID)
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -437,20 +433,20 @@ func assertProductGitTakeover(t *testing.T, f *sessionFixture, source flow.Execu
 	t.Helper()
 	q := source.Request
 	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, source.Operation.ID)
-	if err != nil || after.CurrentEpoch <= q.Epoch || after.CurrentClaimToken == q.ClaimToken || after.RunState != "succeeded" || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) || !reflect.DeepEqual(after.Material.Inputs, source.Material.Inputs) {
+	if err != nil || after.RunState == "running" || !bytes.Equal(after.OriginClaim, source.OriginClaim) || after.Operation.State != "settled" || !reflect.DeepEqual(after.Request, q) || !reflect.DeepEqual(after.Material.Inputs, source.Material.Inputs) {
 		t.Fatal("Git owner receipt did not converge through the same Run with original request/input", after, err)
 	}
-	if productStageRun(t, f, source.Stage) != q.RunID {
-		t.Fatal("Git takeover replaced the original stage Run")
+	if productStageRun(t, f, source.Stage) == q.RunID {
+		t.Fatal("recovery reused the retired stage execution")
 	}
 	assertProductGitOwnerConfirmation(t, f, source, claim, receipt)
-	receiptEvent, claimEvent := assertProductGitClaimOrder(t, f, q.RunID, after.CurrentEpoch)
+	receiptEvent, claimEvent := assertProductGitClaimOrder(t, f, q.RunID)
 	var runs, artifacts int
 	err = f.server.runtime.database.QueryRow(`SELECT
 (SELECT count(*) FROM flow_execution_records WHERE project=? AND work_unit=?),
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?)`, q.Project, q.WorkUnit, q.RunID).Scan(&runs, &artifacts)
-	if err != nil || runs != 1 || artifacts != 1 {
-		t.Fatal("Git takeover duplicated a Run or accepted Artifact", runs, artifacts, err)
+	if err != nil || runs < 2 || artifacts != 0 {
+		t.Fatal("recovery failed to create a new execution or late receipt changed the old producer", runs, artifacts, err)
 	}
 	t.Logf("%s confirmation sequence=%d precedes claim sequence=%d; original claim bytes retained; one Run/Artifact", source.Operation.ID, receiptEvent, claimEvent)
 }
@@ -467,14 +463,14 @@ JOIN flow_execution_operation_confirmations c USING(project,run_id,operation_id)
 	}
 }
 
-func assertProductGitClaimOrder(t *testing.T, f *sessionFixture, run string, epoch int64) (int64, int64) {
+func assertProductGitClaimOrder(t *testing.T, f *sessionFixture, run string) (int64, int64) {
 	t.Helper()
 	var receiptEvent, claimEvent int64
 	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND command_id=?`, run, "operation-effect-"+run).Scan(&receiptEvent); err != nil {
 		t.Fatal("missing pre-admission owner effect confirmation", err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, run, epoch).Scan(&claimEvent); err != nil || receiptEvent >= claimEvent {
-		t.Fatal("same-Run takeover preceded its original owner receipt confirmation", receiptEvent, claimEvent, err)
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, run, run).Scan(&claimEvent); err != nil || receiptEvent <= claimEvent {
+		t.Fatal("owner receipt preceded its original execution admission", receiptEvent, claimEvent, err)
 	}
 	return receiptEvent, claimEvent
 }
@@ -504,4 +500,57 @@ func productGitOwnerFiles(t *testing.T, paths ...string) map[string][]byte {
 		}
 	}
 	return out
+}
+
+func waitProductSuspendedOperation(t *testing.T, f *sessionFixture, source flow.ExecutionOperationSource) flow.ExecutionOperationSource {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), source.Request.Project, source.Request.RunID, source.Operation.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.RunState == "suspended" && current.ResultDigest != ([32]byte{}) {
+			return current
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("original owner operation was not observed and accepted as suspended")
+	return flow.ExecutionOperationSource{}
+}
+
+func logFinalizationScope(t *testing.T, f *sessionFixture, boundary string) flow.ExecutionScopeReceipt {
+	t.Helper()
+	scope, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("finalization scope %s: command=%s revision=%d active=%v end_reason=%s", boundary, scope.CommandID, scope.Revision, scope.Active, scope.EndReason)
+	return scope
+}
+
+func reopenFinalizationRecovery(t *testing.T, f *sessionFixture) {
+	t.Helper()
+	scopeBefore := logFinalizationScope(t, f, "before-pause")
+	setProductRecoveryPause(t, f, true, "pause-finalization-recovery")
+	logFinalizationScope(t, f, "before-close")
+	if err := f.server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	database, err := openDatabase(t.Context(), filepath.Join(f.config.DataDir, "bridge.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = database.Exec(`DROP TRIGGER git_takeover_settlement_fault`); err != nil {
+		t.Fatal(err)
+	}
+	if err = database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopenProductGateFixture(t, f)
+	scopeAfter := logFinalizationScope(t, f, "after-reopen")
+	if !scopeAfter.Active || scopeAfter.CommandID != scopeBefore.CommandID || scopeAfter.Revision != scopeBefore.Revision {
+		t.Fatal("paused startup ended or replaced the accepted Start", scopeBefore, scopeAfter)
+	}
+	setProductRecoveryPause(t, f, false, "continue-finalization-recovery")
 }

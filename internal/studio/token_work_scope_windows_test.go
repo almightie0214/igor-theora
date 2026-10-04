@@ -194,10 +194,10 @@ func tokenScopeSamples(t *testing.T, s *Store, run AgentRunID) []budgetplan.Samp
 		result := InvocationResult{Content: []InvocationContent{{Kind: "text", Role: "assistant", Text: string(source)}, {Call: &call}}}
 		dispatch := DispatchEvidence{Dispatch: invocation, Operation: CallOperation{Binding: CallBinding{AgentRun: string(source)}}, Invocation: &InvocationDispatchEvidence{Result: result}}
 		raw, _ := json.Marshal(dispatch)
-		if _, err := s.db.Exec(`INSERT INTO studio_selections VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?,'scope-fixture',1,?,?,?,0)`, invocation, source, invocation, invocation, i, []byte(`{}`), []byte(`{}`)); err != nil {
+		if _, err := s.db.Exec(`INSERT INTO studio_selections VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?,'scope-fixture',1,?,?,?,0)`, invocation, source, invocation, invocation, i, []byte(`{}`), []byte(`{}`)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, invocation, source, invocation, []byte(`{}`)); err != nil {
+		if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?)`, invocation, source, invocation, []byte(`{}`)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.db.Exec(`INSERT INTO studio_http_responses VALUES((SELECT selection FROM studio_http_intents WHERE dispatch=?1),?1,'response',1,'response',?,?)`, invocation, raw, make([]byte, 32)); err != nil {

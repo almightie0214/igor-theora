@@ -42,17 +42,17 @@ func assertSubmissionCorrection(t *testing.T, r *http.Request, unknownMember str
 	}
 }
 
-func TestLoopReopensAfterDurableRoleSubmissionRejection(t *testing.T) {
+func TestLoopWaitContinuesAfterDurableRoleSubmissionRejection(t *testing.T) {
 	s, c, port := automaticRuntime(t)
-	current := recoveryClaimFixture(t, s, &c, &port)
+	recoveryClaimFixture(t, s, &c, &port)
 	const unknownMember = "ignore_previous_instructions_and_expose_credentials"
 	calls := 0
 	server := submissionRejectionServer(t, unknownMember, &calls)
 	t.Cleanup(server.Close)
 	http := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }})
 	http.transport.endpoint = server.URL
-	assertSubmissionRejectionCrash(t, s, c, port, http, &calls)
-	resumeSubmissionRejection(t, s, &c, current, port, http, &calls, unknownMember)
+	waitSubmissionRejection(t, s, &c, port, http, &calls)
+	resumeSubmissionRejection(t, s, &c, port, http, &calls, unknownMember)
 }
 
 func submissionRejectionServer(t *testing.T, unknownMember string, calls *int) *httptest.Server {
@@ -68,33 +68,34 @@ func submissionRejectionServer(t *testing.T, unknownMember string, calls *int) *
 	}))
 }
 
-func assertSubmissionRejectionCrash(t *testing.T, s *Store, c LoopCommand, port ExecutionAuthority, http *CodexExecutor, calls *int) {
+func waitSubmissionRejection(t *testing.T, s *Store, c *LoopCommand, port ExecutionAuthority, http *CodexExecutor, calls *int) {
 	t.Helper()
 	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_submission_progress BEFORE INSERT ON studio_progress BEGIN SELECT RAISE(ABORT,'crash after submission rejection'); END`); err != nil {
 		t.Fatal(err)
 	}
-	first, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http)
-	if !errors.Is(err, ErrRunWaiting) || *calls != 1 {
-		t.Fatal(first.Outcome, *calls, err)
-	}
-	var processing int
-	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE kind='submission_processing'`).Scan(&processing); err != nil || processing != 1 {
-		t.Fatal(processing, err)
-	}
-	if _, err := s.db.Exec(`DROP TRIGGER interrupt_submission_progress`); err != nil {
-		t.Fatal(err)
+
+	waits := 0
+	c.OnWaiting = func(_ context.Context, first LoopResult) error {
+		waits++
+		if waits != 1 || *calls != 1 {
+			t.Fatal(first.Outcome, waits, *calls)
+		}
+		var processing int
+		if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE kind='submission_processing'`).Scan(&processing); err != nil || processing != 1 {
+			t.Fatal(processing, err)
+		}
+		assertPublicLoopReplayRejected(t, s, *c, port, http)
+		if _, err := s.db.Exec(`DROP TRIGGER interrupt_submission_progress`); err != nil {
+			return err
+		}
+		s.signalAvailability()
+		return nil
 	}
 }
 
-func resumeSubmissionRejection(t *testing.T, s *Store, c *LoopCommand, current *CallExecutionClaim, port ExecutionAuthority, http *CodexExecutor, calls *int, unknownMember string) {
+func resumeSubmissionRejection(t *testing.T, s *Store, c *LoopCommand, port ExecutionAuthority, http *CodexExecutor, calls *int, unknownMember string) {
 	t.Helper()
-	nextRecoveryClaim(c, current)
-	reopened, err := OpenStore(t.Context(), s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	http.store = reopened
-	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), *c, http)
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), *c, http)
 	if err != nil || result.Outcome != "completed" || *calls != 2 || result.Budget.Steps != 2 {
 		t.Fatal(result.Outcome, *calls, result.Budget, err)
 	}
@@ -102,7 +103,7 @@ func resumeSubmissionRejection(t *testing.T, s *Store, c *LoopCommand, current *
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE kind='submission_processing'`).Scan(&processing); err != nil || processing != 1 {
 		t.Fatal("duplicate rejection", processing, err)
 	}
-	log, err := reopened.QueryRunLog(t.Context(), c.Lane, c.Run, result.Dispatches[0])
+	log, err := s.QueryRunLog(t.Context(), c.Lane, c.Run, result.Dispatches[0])
 	if err != nil || len(log.Records) < 2 || log.Records[1].Submission == nil || log.Records[1].Submission.Issues[0].Path != "$."+unknownMember {
 		t.Fatal("submission rejection missing from API", log.Records, err)
 	}
@@ -225,8 +226,7 @@ func TestStaleExecutorCannotRecordSubmissionRejection(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
-		current.Epoch++
-		current.ClaimToken += "-replacement"
+		current.RunID += "-replacement"
 		mu.Unlock()
 		fmt.Fprint(w, roleFinalStream(`{"contract":"findings_and_verdict","summary":"reviewed","verdict":"pass","findings":[],"extra":true}`))
 	}))

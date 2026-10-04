@@ -178,7 +178,7 @@ func validateRestartRunEffects(ctx context.Context, tx *sql.Tx, q ExecutionReque
 			return err
 		}
 		var retained int
-		if err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, q.Project, run, q.Project, run).Scan(&retained); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_records WHERE project=? AND id=? AND state='running'`, q.Project, run).Scan(&retained); err != nil {
 			return err
 		}
 		if retained != 0 {

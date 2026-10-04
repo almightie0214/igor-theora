@@ -14,7 +14,7 @@ func TestExecutionOperationReleaseAuthenticatesExactOriginal(t *testing.T) {
 			command := releaseOperationCommand(q, "file-original", "repo")
 			switch mode {
 			case "claim":
-				command.Request.ClaimToken = "forged"
+				command.Request.WorkUnit = "forged"
 			case "key":
 				command.Key = "foreign"
 			case "receipt":
@@ -22,7 +22,7 @@ func TestExecutionOperationReleaseAuthenticatesExactOriginal(t *testing.T) {
 			case "native":
 				command.OperationID = "gate"
 			case "source-event":
-				command.Request.ClaimToken = "forged"
+				command.Request.WorkUnit = "forged"
 				if _, err := r.store.db.Exec(`UPDATE flow_execution_operations SET claim=?`, canonicalJSON(command.Request)); err != nil {
 					t.Fatal(err)
 				}
@@ -90,7 +90,9 @@ func TestExecutionOperationReleaseDoesNotBlockIndependentScope(t *testing.T) {
 	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "process-other", "independent"); err != nil {
 		t.Fatal("unknown remote effect blocked independent scope", err)
 	}
-	r.store.runtime.deadlines[other.RunID] = r.store.runtime.policy.Now()
+	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='pending' WHERE project=? AND current_execution=?", other.Project, other.RunID); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.ValidateExecutionProcessAvailable(t.Context(), other, "process-other", "independent"); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("expired process claim remained authorized", err)
 	}

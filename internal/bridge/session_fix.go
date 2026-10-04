@@ -69,11 +69,7 @@ func (s *developmentSession) claimScratch(ctx context.Context, q flow.ExecutionR
 	authorize := func(ctx context.Context, path string) error {
 		return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}})
 	}
-	allocate := studio.AllocateScratch
-	if q.ResumeExisting {
-		allocate = studio.ReopenScratch
-	}
-	path, err := allocate(ctx, b.Execution.Scratch, q.RunID, authorize)
+	path, err := studio.AllocateScratch(ctx, b.Execution.Scratch, q.RunID, authorize)
 	if err != nil {
 		return b, err
 	}

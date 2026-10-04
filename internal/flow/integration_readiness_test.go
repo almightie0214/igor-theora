@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestIntegrationReadinessRejectsUnboundEvidence(t *testing.T) {
@@ -36,8 +35,10 @@ func TestIntegrationReadinessRejectsUnboundEvidence(t *testing.T) {
 
 func assertReviewReadinessUnsettled(t *testing.T, r Root, c SettleCommand) {
 	t.Helper()
+	review := currentFixtureWork(t, r, ExecutionRequest{Project: c.Project, Goal: "goal-id", Task: "task-id"}, WorkID(DevelopmentReview))
+	publish := currentFixtureWork(t, r, ExecutionRequest{Project: c.Project, Goal: "goal-id", Task: "task-id"}, WorkID(DevelopmentPublish))
 	s, err := r.QueryRuntime(context.Background(), c.Project, "goal-id")
-	if err != nil || s.Units[WorkID(DevelopmentReview)].RunState != "observed" || s.Snapshot.Units[WorkID(DevelopmentReview)].State != WorkRunning || s.Snapshot.Units[WorkID(DevelopmentPublish)].State != WorkParked || s.Tasks["downstream"] != TaskPending {
+	if err != nil || s.Units[review].RunState != "observed" || s.Snapshot.Units[review].State != WorkRunning || s.Snapshot.Units[publish].State != WorkParked || s.Tasks["downstream"] != TaskPending {
 		t.Fatal(s, err)
 	}
 	digest := commandDigest("result", canonicalResult(c))
@@ -86,7 +87,7 @@ func TestIntegrationReadinessReplayReopenAndCandidateSeal(t *testing.T) {
 	if _, err := r.SettleDevelopment(ctx, changed, a); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatal("replay changed candidate", err)
 	}
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, c.Project)

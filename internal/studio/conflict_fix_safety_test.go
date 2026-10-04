@@ -83,7 +83,7 @@ func TestConflictFixWorkspaceAndEffectFences(t *testing.T) {
 	if err = s.saveLoop(ctx, &result); err != nil {
 		t.Fatal(err)
 	}
-	command := ImplementationCommand{Worktree: c.Workspace, Commit: implementation.Commit, SourceAgentRun: m.ID, Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-fix", Epoch: c.Fix.Request.Epoch}}
+	command := ImplementationCommand{Worktree: c.Workspace, Commit: implementation.Commit, SourceAgentRun: m.ID, Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-fix"}}
 	if _, err = s.CaptureFixImplementation(ctx, m, c.Workspace, command, WorktreeLeasePort{}); err == nil {
 		t.Fatal("missing current lease")
 	}

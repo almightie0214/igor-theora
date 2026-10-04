@@ -49,7 +49,7 @@ func TestLocalAPIRunDetailFence(t *testing.T) {
 		t.Fatal(got)
 	}
 	raw, _ := json.Marshal(got)
-	if strings.Contains(string(raw), run.ClaimToken) {
+	if strings.Contains(string(raw), "ClaimToken") {
 		t.Fatal("claim token leaked")
 	}
 	q.Project = "foreign"

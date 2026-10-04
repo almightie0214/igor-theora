@@ -46,7 +46,7 @@ func TestScopeApprovalShrinkReopenPreservesUnknownEffect(t *testing.T) {
 		t.Fatal(active, err)
 	}
 	assertScopeApprovalReplay(t, reopened, c, receipt)
-	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	assertScopeUnknownEffect(t, reopened, request, claim.Request.RunID)
@@ -84,7 +84,7 @@ func assertScopeUnknownEffect(t *testing.T, r Root, request ScopePreviewRequest,
 		t.Fatal(p.ExistingRuns)
 	}
 	existing := p.ExistingRuns[0]
-	if existing.Run != run || existing.Included || existing.SlotState != "active" {
+	if existing.Run != run || existing.Included || existing.SlotState != "" {
 		t.Fatal(existing)
 	}
 	var resources int

@@ -13,7 +13,7 @@ func TestIntegrationConflictReentryRejectsUnauthenticatedPrerequisites(t *testin
 		t.Run(name, func(t *testing.T) {
 			r, c, analysis := conflictReentryFixture(t)
 			err := r.store.write(context.Background(), func(tx *sql.Tx) error {
-				q, _, g, _, err := integrationReentrySource(context.Background(), tx, c)
+				q, _, g, _, err := integrationReentrySource(context.Background(), tx, &r.store.runtime, c)
 				if err != nil {
 					return err
 				}

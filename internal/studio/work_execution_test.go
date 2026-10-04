@@ -2,6 +2,7 @@ package studio
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,50 @@ import (
 	"testing"
 )
 
-func TestWorkExecutionOriginAndCurrentClaimStaySeparate(t *testing.T) {
+func TestHistoricalStudioMappingUsesProjectAndExecution(t *testing.T) {
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "historical-identities.sqlite"))
+	c := manifestFixture(t, s)
+	first, err := admitSessionFixture(s, t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	room, err := s.CreateRoom(t.Context(), "q", "other-room")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lane, err := s.CreateLane(t.Context(), room, c.Lane.Agent, c.Lane.RoleRevision, "other-lane")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := first.Admission
+	q := *a.Origin.WorkExecution
+	q.Project = "q"
+	a.Lane, a.Origin.WorkExecution = lane, &q
+	var crewFields map[string]json.RawMessage
+	if err:=json.Unmarshal(a.Crew,&crewFields);err!=nil{t.Fatal(err)}
+	crewFields["Project"] = json.RawMessage(`"q"`)
+	a.Crew,err=json.Marshal(crewFields);if err!=nil{t.Fatal(err)}
+	a.CrewDigest=sha256.Sum256(a.Crew)
+	raw, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An existing database may use the same project-local Flow ID while its
+	// globally unique Studio ID differs. Preserve that immutable historical pair.
+	if _, err = s.db.Exec(`INSERT INTO studio_runs(run_id,project,work_execution,lane,admission) VALUES(?,?,?,?,?)`, "historical-studio-q", "q", q.RunID, lane.ID, raw); err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.WorkExecutionManifest(t.Context(), "q", q.RunID)
+	if err != nil || other.ID != "historical-studio-q" || other.Digest != sha256.Sum256(raw) {
+		t.Fatal("historical project pair lost", other.ID, err)
+	}
+	again, err := s.WorkExecutionManifest(t.Context(), "p", q.RunID)
+	if err != nil || again.ID != first.ID || again.Digest != first.Digest {
+		t.Fatal("project-local Flow IDs were conflated", again.ID, err)
+	}
+}
+
+func TestWorkExecutionOriginIsTheOnlyExecutorIdentity(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "origin.sqlite"))
 	command := manifestFixture(t, s)
 	manifest, err := admitSessionFixture(s, t.Context(), command)
@@ -22,8 +66,6 @@ func TestWorkExecutionOriginAndCurrentClaimStaySeparate(t *testing.T) {
 	}
 	original := originExecutionClaim(manifest.Admission.Origin.WorkExecution)
 	current := original
-	current.Epoch++
-	current.ClaimToken += "-takeover"
 	loop := LoopCommand{Claim: &current}
 	executor := &AgentExecutor{}
 	if err := executor.bindExecutionClaim(t.Context(), &loop, manifest); err != nil {

@@ -184,7 +184,7 @@ func reviewerCrew(c CrewMaterial) (string, []string, error) {
 }
 
 func reviewerWorkExecutionRequest(r WorkExecutionRequest, specification string) WorkExecutionRequest {
-	clean := WorkExecutionRequest{Project: r.Project, Goal: r.Goal, Task: r.Task, WorkUnit: r.WorkUnit, RunID: r.RunID, Epoch: r.Epoch, ClaimToken: r.ClaimToken, ExecutorKey: r.ExecutorKey, BudgetReference: r.BudgetReference, ReplayClass: r.ReplayClass, ReplacedRuns: slices.Clone(r.ReplacedRuns), ContinuationRun: r.ContinuationRun, Inputs: json.RawMessage(`{}`)}
+	clean := WorkExecutionRequest{Project: r.Project, Goal: r.Goal, Task: r.Task, WorkUnit: r.WorkUnit, RunID: r.RunID, ExecutorKey: r.ExecutorKey, BudgetReference: r.BudgetReference, ReplayClass: r.ReplayClass, ReplacedRuns: slices.Clone(r.ReplacedRuns), ContinuationRun: r.ContinuationRun, Inputs: json.RawMessage(`{}`)}
 	clean.WorkflowRun, clean.WorkUnit, clean.SessionPurpose, clean.ContextSourceRun = r.WorkflowRun, r.WorkUnit, r.SessionPurpose, r.ContextSourceRun
 	clean.ContextKey, clean.WorkspaceSourceRun, clean.AccountingSourceRun = r.ContextKey, r.WorkspaceSourceRun, r.AccountingSourceRun
 	node, _ := json.Marshal(struct{ ID string }{r.WorkUnit})

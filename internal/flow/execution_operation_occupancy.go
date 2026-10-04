@@ -8,7 +8,7 @@ import (
 )
 
 // A late owner confirmation may finish occupancy that an already sealed
-// observation quarantined. It grants no business acceptance to a retired Run.
+// observation retained. It grants no business acceptance to a retired Run.
 func settleRetiredObservedExecution(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
 	current, err := readCurrentWorkflow(ctx, tx, q.Project, q.Task)
 	if err != nil || current.ID == q.WorkflowRun {
@@ -41,8 +41,8 @@ func settleRetiredObservedExecution(ctx context.Context, tx *sql.Tx, q Execution
 		return err
 	}
 	c := TaskCompletionRecoveryCommand{Project: q.Project, SourceRun: q.RunID}
-	if err = releaseStoppedProcessOccupancy(ctx, tx, c, result.Epoch, result.ClaimToken); err != nil {
+	if err = releaseStoppedProcessOccupancy(ctx, tx, c); err != nil {
 		return err
 	}
-	return settleRetiredIntegrationReservations(ctx, tx, q.Project, q.Task)
+	return nil
 }

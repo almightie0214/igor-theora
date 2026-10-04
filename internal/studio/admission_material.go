@@ -13,6 +13,7 @@ import (
 // fields explicitly and preserves fixed graph/input/policy JSON bytes without
 // either lifecycle owner importing the other.
 type WorkExecutionRequest struct {
+	recordedAuthority                                         bool
 	StartCommit                                               string                  `json:",omitempty"`
 	PreservedSource                                           *PreservedSourceBinding `json:",omitempty"`
 	WorkflowRun, WorkUnit, SessionPurpose, ContextKey         string
@@ -29,8 +30,6 @@ type WorkExecutionRequest struct {
 	Task                                                      string
 
 	RunID           string
-	Epoch           int64
-	ClaimToken      string
 	TaskGraph       json.RawMessage
 	ExecutorKey     string
 	Inputs          json.RawMessage
@@ -123,17 +122,7 @@ func validCapturedWorkExecutionIdentities(request *WorkExecutionRequest) bool {
 }
 
 func validCapturedWorkExecutionAuthority(request *WorkExecutionRequest) bool {
-	if request.Epoch < 0 {
-		return false
-	}
-	hasAuthority := request.RunID != "" || request.ClaimToken != "" || request.Epoch != 0
-	if !hasAuthority {
-		return true
-	}
-	if !validKey(request.RunID) || !validKey(request.ClaimToken) {
-		return false
-	}
-	return request.Epoch != 0
+	return !request.recordedAuthority && (request.RunID == "" || validKey(request.RunID))
 }
 
 func validCapturedWorkExecutionJSON(request *WorkExecutionRequest) bool {

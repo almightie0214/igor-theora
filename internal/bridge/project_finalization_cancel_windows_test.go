@@ -69,7 +69,7 @@ func resumeCancelledFinalization(t *testing.T, f *sessionFixture, source flow.Ex
 	_, owner := productFinalizationRecoveryReceipt(t, f, source)
 	assertProductStoppedOwnerAcceptance(t, source, owner.Digest, accepted)
 	after, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", source.Request.RunID, "finalize")
-	if err != nil || !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest || after.CurrentClaimToken != source.CurrentClaimToken {
+	if err != nil || !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest || !bytes.Equal(after.OriginClaim, source.OriginClaim) {
 		t.Fatal("explicit continuation rewrote cancelled result", err)
 	}
 	if head := developmentGit(t, w.Path, "rev-parse", "HEAD"); head != commit {

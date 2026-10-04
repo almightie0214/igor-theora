@@ -10,7 +10,7 @@ import (
 
 // IntegrationEntry is durable scheduling evidence, not publication authority.
 // Identity binds one Prepare round; Reserved spans Prepare/Gate/Review/Publish.
-// No expiry or Run settlement releases it: effect-aware release is a separate command.
+// Native joining permits scheduling release without rewriting uncertain outcomes.
 type IntegrationEntry struct {
 	Identity                string
 	IntegrationGitTargetKey string

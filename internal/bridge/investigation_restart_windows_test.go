@@ -21,8 +21,8 @@ import (
 type investigationTakeover struct {
 	Fault    string
 	Run      string
-	Epoch    int64
-	Token    string
+	Workflow string
+	Work     flow.WorkID
 	AgentRun studio.AgentRunID
 	Result   []byte
 }
@@ -111,17 +111,12 @@ func restartInvestigationAtReceipt(t *testing.T, f *sessionFixture, fault string
 
 func assertInvestigationTakeover(t *testing.T, f *sessionFixture, saved investigationTakeover) {
 	t.Helper()
-	var epoch int64
-	var token, state string
-	if err := f.server.runtime.database.QueryRow(`SELECT epoch,claim_token,state FROM flow_execution_records WHERE id=?`, saved.Run).Scan(&epoch, &token, &state); err != nil {
+	var state string
+	if err := f.server.runtime.database.QueryRow(`SELECT state FROM flow_execution_records WHERE project='project' AND id=?`, saved.Run).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
-	expectedState := "succeeded"
-	if saved.Fault == "tool-receipt" {
-		expectedState = "suspended"
-	}
-	if epoch <= saved.Epoch || token == saved.Token || state != expectedState {
-		t.Fatalf("same Run takeover missing: %+v -> %d %s %s", saved, epoch, token, state)
+	if state == "running" || !hasReplacementExecution(t, f.server.runtime.database, flow.ExecutionRequest{Project: "project", RunID: saved.Run, WorkflowRun: saved.Workflow, WorkUnit: saved.Work}) {
+		t.Fatalf("old execution reactivated or replacement missing: %+v state=%s", saved, state)
 	}
 	if len(saved.Result) != 0 {
 		var result []byte
@@ -136,21 +131,21 @@ func assertInvestigationTakeover(t *testing.T, f *sessionFixture, saved investig
 		}
 	}
 	if saved.Fault == "tool-receipt" || saved.Fault == "finalize-receipt" {
-		assertInvestigationReconciliationOrder(t, f, saved, epoch)
+		assertInvestigationReconciliationOrder(t, f, saved)
 	}
 }
 
-func assertInvestigationReconciliationOrder(t *testing.T, f *sessionFixture, saved investigationTakeover, epoch int64) {
+func assertInvestigationReconciliationOrder(t *testing.T, f *sessionFixture, saved investigationTakeover) {
 	t.Helper()
 	var confirmation, claim int64
 	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Operation.ID') IS NOT NULL AND json_extract(evidence,'$.Receipt') IS NOT NULL`, saved.Run).Scan(&confirmation); err != nil {
 		t.Fatal("missing exact owner reconciliation receipt", err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, saved.Run, epoch).Scan(&claim); err != nil {
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.RunID')=?`, saved.Run, saved.Run).Scan(&claim); err != nil {
 		t.Fatal("missing takeover claim", err)
 	}
-	if confirmation >= claim {
-		t.Fatal("claim preceded exact receipt reconciliation", confirmation, claim)
+	if confirmation <= claim {
+		t.Fatal("receipt preceded original execution admission", confirmation, claim)
 	}
 }
 
@@ -225,7 +220,7 @@ func awaitInvestigationReceipt(t *testing.T, f *sessionFixture, fault string) in
 		}
 		_ = f.server.runtime.database.QueryRow(queries[fault]).Scan(&run)
 		if run != "" && f.server.development.observe().Active == 0 {
-			if err := f.server.runtime.database.QueryRow(`SELECT id,epoch,claim_token FROM flow_execution_records WHERE id=?`, run).Scan(&saved.Run, &saved.Epoch, &saved.Token); err != nil {
+			if err := f.server.runtime.database.QueryRow(`SELECT id,workflow_id,work_unit FROM flow_execution_records WHERE project='project' AND id=?`, run).Scan(&saved.Run, &saved.Workflow, &saved.Work); err != nil {
 				t.Fatal(err)
 			}
 			m, err := f.server.runtime.agents.store.WorkExecutionManifest(t.Context(), "project", run)

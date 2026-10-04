@@ -33,7 +33,7 @@ func TestToolGuardFailureIsNotPersistenceFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := &CallExecutionClaim{Project: "project", RunID: "run", Epoch: 1, ClaimToken: "claim"}
+	claim := &CallExecutionClaim{Project: "project", RunID: "run"}
 	guardErr := errors.New("stale Flow claim")
 	ctx := context.WithValue(t.Context(), loopExecutionKey{}, loopExecutionContext{
 		claim:    claim,
@@ -53,7 +53,7 @@ func TestToolGuardFailureIsNotPersistenceFailure(t *testing.T) {
 
 func TestRejectedToolGuardFailureIsNotPersistenceFailure(t *testing.T) {
 	s, loop, _ := nativeToolsRuntime(t, []string{"workspace.read"})
-	claim := &CallExecutionClaim{Project: "project", RunID: "run", Epoch: 1, ClaimToken: "claim"}
+	claim := &CallExecutionClaim{Project: "project", RunID: "run"}
 	guardErr := errors.New("stale rejection owner")
 	ctx := context.WithValue(t.Context(), loopExecutionKey{}, loopExecutionContext{
 		claim:    claim,
@@ -73,7 +73,7 @@ func TestRejectedToolGuardFailureIsNotPersistenceFailure(t *testing.T) {
 
 func TestRejectedSubmissionGuardFailureIsNotPersistenceFailure(t *testing.T) {
 	s, c, first := dispatchNativeStream(t, roleFinalStream(`{"contract":"findings_and_verdict","summary":"reviewed","verdict":"pass","findings":[],"extra":true}`))
-	claim := &CallExecutionClaim{Project: "project", RunID: "run", Epoch: 1, ClaimToken: "claim"}
+	claim := &CallExecutionClaim{Project: "project", RunID: "run"}
 	guardErr := errors.New("stale submission owner")
 	ctx := context.WithValue(t.Context(), loopExecutionKey{}, loopExecutionContext{
 		claim:    claim,
@@ -102,7 +102,7 @@ func TestToolCommitFailureIsPersistenceFailure(t *testing.T) {
 
 func TestRejectedToolMissingLoopNeedsInvestigation(t *testing.T) {
 	s, loop, _ := nativeToolsRuntime(t, []string{"workspace.read"})
-	claim := &CallExecutionClaim{Project: "project", RunID: "run", Epoch: 1, ClaimToken: "claim"}
+	claim := &CallExecutionClaim{Project: "project", RunID: "run"}
 	ctx := context.WithValue(t.Context(), loopExecutionKey{}, loopExecutionContext{claim: claim, validate: func(context.Context) error { return nil }})
 	call := ToolCall{Lane: loop.Lane, Run: loop.Run, Invocation: "inv", ID: "bad", Tool: "workspace.read", Path: "missing"}
 	_, err := s.recordToolProcessing(ctx, call, "dispatch", processingOutcome(ToolCodeInvalidArgument, call, "dispatch", "bad argument", "", nil))

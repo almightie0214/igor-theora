@@ -17,13 +17,14 @@ func TestIntegrationReservationSurvivesPrepareSettlement(t *testing.T) {
 		t.Fatalf("prepare: %+v %v", first, err)
 	}
 	q := *first.Request
-	c := developmentResult(t, DevelopmentPrepare, DevelopmentClean)
-	c.Project, c.RunID, c.Epoch, c.ClaimToken = q.Project, q.RunID, q.Epoch, q.ClaimToken
+	c := developmentStageResult(q, DevelopmentPrepare, DevelopmentClean, "prepared")
+	c.Project, c.RunID = q.Project, q.RunID
 	c.CommandID, c.ResultID = "prepared", "prepared"
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, c.Project, c.RunID)
 	if _, err := r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: plan}); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,8 @@ func TestIntegrationReservationSurvivesPrepareSettlement(t *testing.T) {
 	if err != nil || gate.Request == nil {
 		t.Fatalf("gate: %+v %v", gate, err)
 	}
-	if gate.Request.WorkUnit != WorkID(DevelopmentGate) || !reflect.DeepEqual(gate.Request.Integration, q.Integration) {
+	assertFixtureAuthoredWork(t, r, *gate.Request, WorkID(DevelopmentGate))
+	if !reflect.DeepEqual(gate.Request.Integration, q.Integration) {
 		t.Fatalf("round binding: %+v", gate.Request)
 	}
 }

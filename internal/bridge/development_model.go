@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -335,13 +334,6 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 	var workspace studio.WorktreeReceipt
 	var err error
 	var processAuthority *studio.ToolEffectAuthority
-	m, workspace, processAuthority, err = a.resumedModelScope(ctx, q, b)
-	if err == nil {
-		return m, workspace, processAuthority, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return m, workspace, nil, err
-	}
 	if stage == flow.DevelopmentReview {
 		m, err = a.admitDevelopmentReviewer(ctx, q, b, material)
 	} else {

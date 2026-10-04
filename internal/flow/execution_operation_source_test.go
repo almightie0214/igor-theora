@@ -2,13 +2,11 @@ package flow
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"errors"
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 )
 
 func readOperationSource(t *testing.T, r Root, q ExecutionRequest, id string) ExecutionOperationSource {
@@ -63,10 +61,12 @@ func TestExecutionOperationSourceReadDoesNotAuthorizeMutation(t *testing.T) {
 		t.Fatal("source authorized live owner mutation", err)
 	}
 	r.store.writer.Lock()
-	r.store.runtime.deadlines[q.RunID] = time.Now().Add(-time.Minute)
+	if _, err := r.store.db.Exec("UPDATE flow_work_progress SET state='pending' WHERE project=? AND current_execution=?", q.Project, q.RunID); err != nil {
+		t.Fatal(err)
+	}
 	r.store.writer.Unlock()
-	if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); !errors.Is(err, ErrOperationOwnerActive) {
-		t.Fatal("lease expiry alone authorized recovery", err)
+	if err := r.ValidateExecutionOperationRecovery(t.Context(), readOperationSource(t, r, q, "workspace"), q.Resources); !errors.Is(err, ErrOperationOwnerActive) {
+		t.Fatal("withdrawn authority alone authorized recovery", err)
 	}
 	reopened := reopenOperationRuntime(t, r)
 	approveClaimFixture(t, reopened, q.Project)
@@ -96,7 +96,7 @@ func TestExecutionOperationCrashReceiptPermitsOnlyOrdinarySameRunTakeover(t *tes
 			c.CommandID = "before-owner-confirmation"
 			current := claimOperation(t, reopened, c)
 			assertSameRunOwnerTakeover(t, q, current)
-			if err := reopened.ValidateExecutionOperationAvailable(t.Context(), current, "repo"); !errors.Is(err, ErrOperationProtected) {
+			if err := reopened.ValidateExecutionOperationAvailable(t.Context(), current, "repo"); err != nil {
 				t.Fatal("takeover released original operation", err)
 			}
 			source := readOperationSource(t, reopened, q, id)
@@ -105,7 +105,7 @@ func TestExecutionOperationCrashReceiptPermitsOnlyOrdinarySameRunTakeover(t *tes
 				t.Fatal(err)
 			}
 			assertCrashOperationPreservesOriginalRun(t, reopened, q, id)
-			if ok, err := reopened.ReserveExecutionOperation(t.Context(), current, id, "repo"); ok || !errors.Is(err, ErrOperationReplayed) {
+			if ok, err := reopened.ReserveExecutionOperation(t.Context(), q, id, "repo"); ok || !errors.Is(err, ErrStaleRun) {
 				t.Fatal("original effect reserved twice", ok, err)
 			}
 			if result, err := reopened.ConfirmExecutionOperation(t.Context(), command); err != nil || !result.Replayed {
@@ -121,7 +121,7 @@ func TestExecutionOperationCrashReceiptPermitsOnlyOrdinarySameRunTakeover(t *tes
 
 func assertSameRunOwnerTakeover(t *testing.T, original, current ExecutionRequest) {
 	t.Helper()
-	if current.RunID != original.RunID || !current.ResumeExisting || current.Epoch == original.Epoch || current.ClaimToken == original.ClaimToken {
+	if current.RunID == original.RunID {
 		t.Fatal("claim did not transfer the same Run", current)
 	}
 }
@@ -129,7 +129,7 @@ func assertSameRunOwnerTakeover(t *testing.T, original, current ExecutionRequest
 func assertCrashOperationPreservesOriginalRun(t *testing.T, r Root, q ExecutionRequest, id string) {
 	t.Helper()
 	after := readOperationSource(t, r, q, id)
-	if !reflect.DeepEqual(after.Request, q) || after.RunState != "running" || len(after.Result) != 0 || after.ResultDigest != [32]byte{} {
+	if !reflect.DeepEqual(after.Request, q) || after.RunState != "interrupted" || len(after.Result) != 0 || after.ResultDigest != [32]byte{} {
 		t.Fatal("crash confirmation fabricated a stopped result or claim", after)
 	}
 	if err := r.ValidateExecutionOperationRecovery(t.Context(), after, q.Resources); !errors.Is(err, ErrOperationReplayed) {
@@ -230,33 +230,53 @@ func TestExecutionOperationConfirmationRejectsStaleSourceAndRollsBack(t *testing
 func TestExecutionOperationRecoveryRacesOrdinaryClaim(t *testing.T) {
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
-	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "workspace", "repo"); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
+	reserveOperation(t, r, q, "workspace", "repo")
 	r = reopenOperationRuntime(t, r)
 	approveClaimFixture(t, r, q.Project)
 	source := readOperationSource(t, r, q, "workspace")
 	c.CommandID = "parallel-claim"
-	var validation error
+	c = operationClaimScope(t, r, c)
+	var began error
 	var claim ClaimReceipt
 	var claimErr error
 	var wg sync.WaitGroup
-	wg.Go(func() {
-		validation = r.ValidateExecutionOperationRecovery(context.Background(), source, q.Resources)
-	})
-	wg.Go(func() { claim, claimErr = r.Claim(context.Background(), c) })
+	wg.Go(func() { began = r.BeginExecutionOperationRecovery(t.Context(), source, q.Resources) })
+	wg.Go(func() { claim, claimErr = r.Claim(t.Context(), c) })
 	wg.Wait()
-	if claimErr != nil || claim.Request != nil || claim.Reason != "resource_wait" {
-		t.Fatal("operation resource conflict lost", claim, claimErr)
+	if claimErr != nil {
+		t.Fatal(claimErr)
 	}
-	if validation != nil {
-		t.Fatal("unexpected recovery race failure", validation)
+	if began == nil {
+		if claim.Request != nil || claim.Reason != "resource_wait" {
+			t.Fatal("live recovery admitted overlapping execution", claim)
+		}
+		if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
+			t.Fatal("registered recovery lost its callback", err)
+		}
+		if err := r.ReleaseExecutionResources(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}); err == nil {
+			t.Fatal("unfinished recovery released")
+		}
+		if err := r.BeginExecutionOperationRecovery(t.Context(), source, q.Resources); err == nil {
+			t.Fatal("duplicate recovery started")
+		}
+		if err := r.EndExecutionOperationRecovery(t.Context(), source); err != nil {
+			t.Fatal(err)
+		}
+		c.CommandID = "after-recovery-joined"
+		next := claimOperation(t, r, c)
+		if next.RunID == q.RunID {
+			t.Fatal("reused original execution")
+		}
+	} else {
+		if claim.Request == nil || !errors.Is(began, ErrStaleRun) {
+			t.Fatal("unexpected recovery/claim race", began, claim)
+		}
 	}
-	if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
-		t.Fatal("resource wait invalidated exact recovery", err)
+	after := readOperationSource(t, r, q, "workspace")
+	if after.Operation != source.Operation || !bytes.Equal(after.OriginClaim, source.OriginClaim) || !bytes.Equal(after.Result, source.Result) {
+		t.Fatal("physical lifetime rewrote original history")
 	}
 }
-
 func TestExecutionOperationRequiresActualActiveReservation(t *testing.T) {
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
@@ -273,7 +293,7 @@ func TestExecutionOperationRequiresActualActiveReservation(t *testing.T) {
 		t.Fatal("foreign repository authorized")
 	}
 	wrong := q
-	wrong.ClaimToken = "foreign-owner"
+	wrong.RunID = "foreign-owner"
 	if err := r.ValidateExecutionOperation(t.Context(), wrong, "prepare", "repo"); err == nil {
 		t.Fatal("foreign claimant authorized")
 	}

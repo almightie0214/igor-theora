@@ -35,7 +35,7 @@ func admitFreshWorkspaceFixture(t *testing.T, s *Store, old RunManifest, oldWork
 	t.Helper()
 	q := command.Request
 	w, err := AllocateWorktree(t.Context(), WorktreeCommand{
-		Origin:        WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
+		Origin:        WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID},
 		GitRepository: oldWorkspace.GitRepository, Root: command.WorktreeRoot, BaseCommit: oldWorkspace.BaseCommit,
 	}, WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }})
 	if err != nil || w.Path == oldWorkspace.Path {

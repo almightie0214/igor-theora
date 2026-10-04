@@ -134,7 +134,7 @@ func TestSubmissionScopeCommitCaptureReplayPreservesExcludedInventory(t *testing
 	if err := validateImplementationCheckout(t.Context(), w, commit); err == nil {
 		t.Fatal("polluted source passed strict candidate checkout validation")
 	}
-	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}, ExcludedInventory: ack}
+	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run"}, ExcludedInventory: ack}
 	ref, err := CaptureImplementation(t.Context(), command, lease)
 	if err != nil {
 		t.Fatal(err)

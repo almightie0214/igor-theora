@@ -6,7 +6,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func settlementFixture(t *testing.T) (Root, ExecutionRequest) {
@@ -20,7 +19,7 @@ func settlementFixture(t *testing.T) (Root, ExecutionRequest) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -32,7 +31,7 @@ func settlementFixture(t *testing.T) (Root, ExecutionRequest) {
 }
 func successResult(q ExecutionRequest) SettleCommand {
 	p := []byte("accepted")
-	return SettleCommand{Project: q.Project, CommandID: "settle", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "result", Class: "success", Outcome: "left", EffectState: "settled", ReplayClass: ReplayUnknown, Outputs: []ArtifactOutput{{Port: "out", Type: "text", Payload: p, Digest: sha256.Sum256(p)}}}
+	return SettleCommand{Project: q.Project, CommandID: "settle", RunID: q.RunID, ResultID: "result", Class: "success", Outcome: "left", EffectState: "settled", ReplayClass: ReplayUnknown, Outputs: []ArtifactOutput{{Port: "out", Type: "text", Payload: p, Digest: sha256.Sum256(p)}}}
 }
 func TestSettlementAdvancesInput(t *testing.T) {
 	r, q := settlementFixture(t)
@@ -48,9 +47,10 @@ func TestSettlementAdvancesInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.Request == nil || next.Request.WorkUnit != "n-b" || next.Request.Inputs["in"].ProducerRun != q.RunID {
+	if next.Request == nil || next.Request.Inputs["in"].ProducerRun != q.RunID {
 		t.Fatal(next)
 	}
+	assertFixtureAuthoredWork(t, r, *next.Request, "n-b")
 }
 
 func TestSettlementObservationPrecedesBusinessAcceptance(t *testing.T) {
@@ -125,10 +125,7 @@ func TestSettlementUnknownObservationKeepsExactCallQuarantined(t *testing.T) {
 	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	var slot string
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&slot); err != nil || slot != "quarantined" {
-		t.Fatal("unknown execution was not quarantined", slot, err)
-	}
+	assertDevelopmentRunSlot(t, r, q.RunID, "ended_history")
 	if _, err := r.AcceptExecution(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -143,10 +140,11 @@ func TestSettlementObservationAndAcceptanceFaultsRemainRetryable(t *testing.T) {
 	if _, err := r.ObserveExecution(t.Context(), c); err == nil {
 		t.Fatal("observation fault succeeded")
 	}
-	var runState, slotState string
-	if err := r.store.db.QueryRow(`SELECT r.state,s.state FROM flow_execution_records r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&runState, &slotState); err != nil || runState != "running" || slotState != "active" {
-		t.Fatal("failed observation changed occupancy", runState, slotState, err)
+	var runState string
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&runState); err != nil || runState != "running" {
+		t.Fatal("failed observation changed progress", runState, err)
 	}
+	assertDevelopmentRunSlot(t, r, q.RunID, "active")
 	if _, err := r.store.db.Exec(`DROP TRIGGER fail_observation`); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +188,7 @@ func TestSettlementObservationSurvivesRestartBeforeAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	replayed, err := r.ObserveExecution(t.Context(), c)
@@ -217,8 +215,7 @@ func TestSettlementObservationRejectsChangedStudioIdentity(t *testing.T) {
 		{"result", func(v *SettleCommand) { v.ResultID = "changed" }},
 		{"manifest", func(v *SettleCommand) { v.ManifestDigest[0]++ }},
 		{"crew", func(v *SettleCommand) { v.CrewDigest[0]++ }},
-		{"epoch", func(v *SettleCommand) { v.Epoch++ }},
-		{"claim", func(v *SettleCommand) { v.ClaimToken += "-changed" }},
+		{"execution", func(v *SettleCommand) { v.RunID += "-changed" }},
 		{"project", func(v *SettleCommand) { v.Project = "foreign" }},
 		{"agent_run", func(v *SettleCommand) { v.AgentRun = "foreign" }},
 	}
@@ -226,7 +223,11 @@ func TestSettlementObservationRejectsChangedStudioIdentity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			changed := c
 			test.change(&changed)
-			if _, err := r.ObserveExecution(t.Context(), changed); !errors.Is(err, ErrIdempotencyConflict) {
+			want := ErrIdempotencyConflict
+			if test.name == "project" {
+				want = ErrStaleRun
+			}
+			if _, err := r.ObserveExecution(t.Context(), changed); !errors.Is(err, want) {
 				t.Fatal(err)
 			}
 		})
@@ -302,7 +303,7 @@ func TestTaskCancellationRejectsStaleClaimWithoutHold(t *testing.T) {
 	r, q := settlementFixture(t)
 	c := successResult(q)
 	c.Class, c.Outcome, c.Reason, c.Outputs = "parked", "", "cancelled", nil
-	c.ClaimToken = "stale"
+	c.RunID = "stale-execution"
 	c.RemainingWork = "review account blockers"
 	if _, _, err := r.SettleTaskCancellation(t.Context(), c, "account unavailable"); !errors.Is(err, ErrStaleRun) {
 		t.Fatal(err)

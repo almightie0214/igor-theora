@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
@@ -22,7 +21,7 @@ func allocationFixture(t *testing.T) (Root, ExecutionRequest) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -119,7 +118,7 @@ func TestTokenAllocationRejectsStaleAdviceAndDeadClaim(t *testing.T) {
 	if _, err := root.AllocateTokens(context.Background(), q, stale, staleAdvice, allocationTestGuard); !errors.Is(err, budgetplan.ErrStale) {
 		t.Fatal(err)
 	}
-	q.ClaimToken = "old-owner"
+	q.RunID = "unknown-execution"
 	if _, err := root.AllocateTokens(context.Background(), q, r, a, allocationTestGuard); !errors.Is(err, ErrStaleRun) {
 		t.Fatal(err)
 	}

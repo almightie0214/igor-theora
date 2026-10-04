@@ -16,7 +16,6 @@ func TestStopAfterReopenDoesNotReviveExecution(t *testing.T) {
 	caller := claimFixtureCaller(q.Project)
 	command := StopExecutionCommand{Target: ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, CommandID: "stop-after-reopen", Reason: "operator stop"}
 	counts := stopAllocationCounts(t, r)
-	assertNoRestartClaim(t, r, q, "before-stop")
 	stopped := mustStopExecution(t, r, caller, command)
 	if stopped.Generation != 1 || !stopped.Active {
 		t.Fatal(stopped)
@@ -28,7 +27,7 @@ func TestStopAfterReopenDoesNotReviveExecution(t *testing.T) {
 		t.Fatal("Stop rewrote Start identity", after)
 	}
 	assertNoRestartClaim(t, r, q, "after-stop")
-	if _, err := r.RenewLease(t.Context(), RenewLeaseCommand{Project: q.Project, CommandID: "old-token", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); !errors.Is(err, ErrStaleRun) {
+	if err := r.WithExecutionClaim(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}, func() error { return nil }); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("old claim revived", err)
 	}
 	if got := stopAllocationCounts(t, r); got != counts {

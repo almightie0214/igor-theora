@@ -112,7 +112,7 @@ func TestTaskRequirementsRunningClaimCannotAdoptAndInputBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	err = r.WithTaskInputBoundary(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}, func(boundary TaskInputBoundary) error {
+	err = r.WithTaskInputBoundary(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}, func(boundary TaskInputBoundary) error {
 		called = true
 		if boundary.Task != q.Task || len(boundary.Candidates) != 1 || boundary.Candidates[0].RunID != q.RunID || boundary.RequirementsRevision != p.RequirementsRevision {
 			t.Fatal(boundary)
@@ -329,6 +329,7 @@ func TestTaskRequirementsPriorFailureCannotFailNewRequirements(t *testing.T) {
 	result.Class = "fatal_failure"
 	result.Outcome = ""
 	result.Outputs = nil
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	if _, err = r.Settle(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}

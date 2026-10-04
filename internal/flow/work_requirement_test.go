@@ -154,7 +154,7 @@ func TestWorkRequirementSharedDetachedProjection(t *testing.T) {
 		t.Fatal(work, err)
 	}
 	w := work[0]
-	if w.Request.RunID != "" || w.Request.ClaimToken != "" || w.Request.Epoch != 0 || w.Digest == [32]byte{} {
+	if w.Request.RunID != "" || w.Digest == [32]byte{} {
 		t.Fatal("preclaim created execution authority", w)
 	}
 	plan, err := r.PlanWorkSession(ctx, b.Project, w.Request.Goal, w.Request.WorkUnit)
@@ -197,7 +197,7 @@ func TestWorkRequirementClaimAuthenticationAndReplay(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got.Assignment, want) {
 		t.Fatal(got, err)
 	}
-	q.ClaimToken = "forged"
+	q.RunID = "forged-execution"
 	if _, err = r.QueryWorkRequirement(ctx, q); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("unauthenticated work query", err)
 	}

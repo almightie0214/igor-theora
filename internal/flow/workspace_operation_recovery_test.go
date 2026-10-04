@@ -43,6 +43,7 @@ func stopWorkspaceOperation(t *testing.T, r Root, q ExecutionRequest, reason str
 	if err := r.SettleExecutionOperation(t.Context(), q, "workspace", false); err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	result := successResult(q)
 	result.CommandID, result.ResultID = "workspace-owner-stop", "workspace-owner-stop"
 	result.Reason = reason
@@ -94,7 +95,7 @@ func assertRecoveredWorkspaceNextRun(t *testing.T, r Root, source ExecutionOpera
 		t.Fatal("workspace recovery rewrote the original result or claim", after)
 	}
 	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "workspace-next-claim", Resources: map[WorkID]ExecutionResources{q.WorkUnit: q.Resources}})
-	if current.RunID == q.RunID || current.WorkUnit != q.WorkUnit || current.ResumeExisting {
+	if current.RunID == q.RunID || current.WorkUnit != q.WorkUnit {
 		t.Fatal("stopped workspace did not create a fresh same-node Run", current)
 	}
 	inherited, err := r.RecoveredWorkspace(t.Context(), current)
@@ -135,7 +136,7 @@ func TestWorkspaceOperationAcceptanceRollsBackAllReceiptsAndEligibility(t *testi
 	}
 }
 
-func TestWorkspaceOperationCrashAcceptancePreservesSameRunTakeover(t *testing.T) {
+func TestWorkspaceOperationCrashAcceptancePreservesOriginWithNewExecution(t *testing.T) {
 	r, q := workspaceImplementFixture(t)
 	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "workspace", "workspace-repository"); !ok || err != nil {
 		t.Fatal(ok, err)
@@ -148,11 +149,11 @@ func TestWorkspaceOperationCrashAcceptancePreservesSameRunTakeover(t *testing.T)
 		t.Fatal(err)
 	}
 	after := readOperationSource(t, r, q, "workspace")
-	if after.RunState != "running" || len(after.Result) != 0 || after.ResultDigest != [32]byte{} {
+	if after.RunState != "interrupted" || len(after.Result) != 0 || after.ResultDigest != [32]byte{} {
 		t.Fatal("active crash was turned into a stopped result", after)
 	}
 	current := claimOperation(t, r, ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "takeover-workspace", Resources: map[WorkID]ExecutionResources{q.WorkUnit: q.Resources}})
-	if current.RunID != q.RunID || !current.ResumeExisting || current.ClaimToken == q.ClaimToken || current.Epoch == q.Epoch {
+	if current.RunID == q.RunID {
 		t.Fatal("workspace crash skipped ordinary same-Run takeover", current)
 	}
 	if _, err := r.WorkspaceRecovery(t.Context(), q.Project, q.RunID); !errors.Is(err, sql.ErrNoRows) {

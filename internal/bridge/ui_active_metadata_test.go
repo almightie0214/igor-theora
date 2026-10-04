@@ -56,7 +56,7 @@ func TestUIActiveMetadata(t *testing.T) {
 	}) (any, error) {
 		switch c.Kind {
 		case "lease":
-			return rt.root.flow.RenewLease(ctx, flow.RenewLeaseCommand{Project: run.Project, RunID: run.RunID, Epoch: run.Epoch, ClaimToken: run.ClaimToken, CommandID: fmt.Sprintf("lease-%d", c.Index)})
+			return nil, rt.root.flow.WithExecutionClaim(ctx, flow.ExecutionClaim{Project: run.Project, RunID: run.RunID}, func() error { return nil })
 		case "session":
 			session.record(fmt.Sprintf("active-phase-%d", c.Index), nil, nil, 1)
 			return session.observe(), nil

@@ -52,7 +52,7 @@ func assertWorkContextRejectsForeignBinding(t *testing.T, r Root, command BindWo
 	bad.CommandID = "bind-invalid-" + name
 	switch name {
 	case "owner":
-		bad.Request.ClaimToken = "stale-owner"
+	bad.Request.RunID = "unknown-execution"
 	case "session":
 		bad.Session = "different-perspective"
 	case "captured-source":

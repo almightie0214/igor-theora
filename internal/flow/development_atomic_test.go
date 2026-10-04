@@ -11,7 +11,7 @@ import (
 func developmentCounts(t *testing.T, r Root) []int {
 	t.Helper()
 	var counts []int
-	for _, table := range []string{"flow_work_units", "flow_work_progress", "flow_artifacts", "flow_events", "flow_receipts", "flow_claims"} {
+	for _, table := range []string{"flow_work_units", "flow_work_progress", "flow_artifacts", "flow_events", "flow_receipts", "flow_execution_resources"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatal(err)
@@ -24,7 +24,7 @@ func developmentCounts(t *testing.T, r Root) []int {
 func assertDevelopmentObservationDelta(t *testing.T, r Root, c SettleCommand, before []int) {
 	t.Helper()
 	want := append([]int(nil), before...)
-	want[len(want)-1]-- // Observation releases only execution occupancy.
+	// Observation preserves immutable resource history and changes no accepted work.
 	if after := developmentCounts(t, r); !reflect.DeepEqual(want, after) {
 		t.Fatalf("business state changed beyond observation: %v -> %v, want %v", before, after, want)
 	}
@@ -168,9 +168,10 @@ func TestDevelopmentSettlementDoesNotCompleteBeforePublication(t *testing.T) {
 			}
 			if outcome == "pass" {
 				claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "publish-attempt"})
-				if err != nil || claim.Request == nil || claim.Request.WorkUnit != WorkID(DevelopmentPublish) || claim.Request.Integration == nil {
+				if err != nil || claim.Request == nil || claim.Request.Integration == nil {
 					t.Fatalf("publish: %+v %s %v", claim, state, err)
 				}
+				assertFixtureAuthoredWork(t, r, *claim.Request, WorkID(DevelopmentPublish))
 			}
 		})
 	}

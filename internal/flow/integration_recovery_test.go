@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"testing"
-	"time"
 )
 
 func occupyIndependentIntegrationSlots(t *testing.T, r Root) {
@@ -32,7 +31,7 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 		t.Fatal(first, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Recover(ctx); err != nil {
@@ -85,7 +84,7 @@ func TestIntegrationReleaseRetainsInterruptedUnknown(t *testing.T) {
 				reserveUnresolvedIntegrationCall(t, r, q)
 			}
 			r = reopenDevelopmentDatabase(t, r)
-			if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+			if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 				t.Fatal(err)
 			}
 			if err := r.Recover(ctx); err != nil {
@@ -101,7 +100,7 @@ func TestIntegrationReleaseRetainsInterruptedUnknown(t *testing.T) {
 
 func reserveUnresolvedIntegrationCall(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
-	c := SettleCommand{Project: q.Project, CommandID: "unknown-call", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "unknown-call", Class: "effect_unknown", EffectState: "unknown", ReplayClass: q.ReplayClass, AgentRun: "agent-run", AssignedAgent: "agent", CrewRevision: 1, CrewDigest: sha256.Sum256([]byte("crew")), ManifestDigest: sha256.Sum256([]byte("manifest"))}
+	c := SettleCommand{Project: q.Project, CommandID: "unknown-call", RunID: q.RunID, ResultID: "unknown-call", Class: "effect_unknown", EffectState: "unknown", ReplayClass: q.ReplayClass, AgentRun: "agent-run", AssignedAgent: "agent", CrewRevision: 1, CrewDigest: sha256.Sum256([]byte("crew")), ManifestDigest: sha256.Sum256([]byte("manifest"))}
 	c.Calls = []ExecutionCallObservation{{AgentRun: c.AgentRun, Invocation: "invocation", Dispatch: "dispatch", Provider: "provider", Account: "account", Model: "model", Purpose: "worker", State: "effect_unknown", Reference: "studio/intent", EvidenceDigest: sha256.Sum256([]byte("intent"))}}
 	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
 		t.Fatal(err)

@@ -12,7 +12,7 @@ Studio의 `AgentExecutor.ExecuteCodex`는 admitted NodeRun을 기존 HTTP·nativ
 
 ## Durability와 제한
 
-`studio_loops`의 Run·claim·cursor가 중복 실행과 stale writer를 막는다. 동일 완료 요청은 저장 결과를 반환한다. crash로 결과가 없으면 Flow의 같은 Run takeover와 Studio의 원본 replay를 사용한다. HTTP나 workspace I/O 동안 DB transaction lock을 유지하지 않는다. Caller 취소와 원 receipt 저장은 분리하며 이전 executor는 새 cursor를 쓸 수 없다.
+`studio_loops`의 Run·claim·cursor가 중복 실행과 stale writer를 막는다. 동일 완료 요청은 저장 결과를 반환한다. Crash 뒤 종료된 ID를 재활성화하지 않는다. Flow가 새 ID의 시도를 승인하고 원 checkpoint·receipt를 source로 연결한다. 살아 있는 원 executor의 capacity 대기는 유지하되 대기 후 Stop과 직렬화한 admission을 다시 검사한다. HTTP나 workspace I/O 동안 DB transaction lock을 유지하지 않는다. Caller 취소와 원 receipt 저장은 분리하며 이전 executor는 새 cursor를 쓸 수 없다.
 
 Unknown HTTP/Tool effect는 성공으로 바꾸지 않는다. 미완결 model-only 시도는 현재 capability와 예산 정책 아래 원 소비를 포기하고 새 invocation으로 진행할 수 있다. Tool은 원 receipt를 보존하고 불변 consumption으로 중단 안내를 전달한다. 다음 context와 progress는 그 처리 기록을 재사용하며 실제 mutation은 별도 current resource guard를 통과해야 한다. 필수 원본 손상·저장 실패·명시적 예산·사용자 취소는 계속 차단한다. 스텝 수를 실행 상한으로 사용하지 않는다.
 

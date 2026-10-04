@@ -61,12 +61,12 @@ func conflictResultSeed(t *testing.T, r flow.Root) (studio.ImplementationReferen
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 	w, err := studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: origin, GitRepository: candidate.Workspace.GitRepository, Root: candidate.Workspace.Root, BaseCommit: old.Commit}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := studio.CaptureImplementation(ctx, studio.ImplementationCommand{Worktree: w, Commit: old.Commit, SourceAgentRun: "agent-run", Finalization: studio.ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
+	ref, err := studio.CaptureImplementation(ctx, studio.ImplementationCommand{Worktree: w, Commit: old.Commit, SourceAgentRun: "agent-run", Finalization: studio.ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run"}}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,6 @@ func conflictResultSeed(t *testing.T, r flow.Root) (studio.ImplementationReferen
 	candidate.Implementation = ref
 	candidate.Workspace.Origin = origin
 	candidate.Workspace.Origin.WorkUnit, candidate.Workspace.Origin.RunID = string(prepare.WorkUnit), prepare.RunID
-	candidate.Workspace.Origin.Epoch, candidate.Workspace.Origin.ClaimToken = prepare.Epoch, prepare.ClaimToken
 	evidence, err := PrepareIntegrationEvidence(ctx, prepare, candidate, port)
 	if err != nil || evidence.Conflict == nil {
 		t.Fatal(evidence, err)

@@ -8,6 +8,7 @@ import (
 func TestTaskRequirementsIntegrationReleaseAtomicReplay(t *testing.T) {
 	r, q := integrationPreparedGate(t)
 	parkRequirementsIntegration(t, r, q)
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	b, err := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
 	if err != nil {
 		t.Fatal(err)

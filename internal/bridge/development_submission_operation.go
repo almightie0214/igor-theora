@@ -84,7 +84,10 @@ func (a *agentRuntime) reconcileSubmissionPreservation(ctx context.Context, sour
 	if err != nil {
 		return err
 	}
-	if _, err = studio.PreserveWorkflowTree(ctx, w, q.WorkflowRun, q.ContextKey, q.RunID, submission.SourceHead, submission.ProspectiveTree, a.operationRecoveryLease(source, b, w.Origin)); err != nil {
+	if err = a.withDevelopmentRecovery(ctx, source, func() error {
+		_, nativeErr := studio.PreserveWorkflowTree(ctx, w, q.WorkflowRun, q.ContextKey, q.RunID, submission.SourceHead, submission.ProspectiveTree, a.operationRecoveryLease(source, b, w.Origin))
+		return nativeErr
+	}); err != nil {
 		return err
 	}
 	_, err = a.acceptSubmissionReceipt(ctx, source)

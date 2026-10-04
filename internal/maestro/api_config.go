@@ -2,8 +2,8 @@ package maestro
 
 import (
 	"errors"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"os"
-	"os/exec"
 	"strconv"
 )
 
@@ -59,7 +59,7 @@ func privateAPIPipe(handle uint64) (*os.File, error) {
 	return f, nil
 }
 
-func configureAPIChild(command *exec.Cmd, c *APIConfig) error {
+func configureAPIChild(command *nativeprocess.Cmd, c *APIConfig) error {
 	if c == nil {
 		return nil
 	}

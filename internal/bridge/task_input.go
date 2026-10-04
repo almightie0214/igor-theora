@@ -46,7 +46,7 @@ func taskInputRecipients(ctx context.Context, store *studio.Store, boundary flow
 
 func taskInputGuard(root Root) func(context.Context, studio.CallExecutionClaim, func(studio.TaskInputBoundary) error) error {
 	return func(ctx context.Context, claim studio.CallExecutionClaim, apply func(studio.TaskInputBoundary) error) error {
-		return root.flow.WithTaskInputBoundary(ctx, flow.ExecutionClaim{Project: flow.ProjectKey(claim.Project), RunID: claim.RunID, Epoch: claim.Epoch, ClaimToken: claim.ClaimToken}, func(boundary flow.TaskInputBoundary) error {
+		return root.flow.WithTaskInputBoundary(ctx, flow.ExecutionClaim{Project: flow.ProjectKey(claim.Project), RunID: claim.RunID}, func(boundary flow.TaskInputBoundary) error {
 			recipients, err := taskInputRecipients(ctx, root.studio, boundary)
 			if err != nil {
 				return err

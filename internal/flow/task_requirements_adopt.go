@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func adoptTaskRequirements(ctx context.Context, tx *sql.Tx, approved TaskRequirementsReceipt, groups []WorkRecoveryBinding) (out TaskRequirementsReceipt, err error) {
+func adoptTaskRequirements(ctx context.Context, tx *sql.Tx, rt *runtimeState, approved TaskRequirementsReceipt, groups []WorkRecoveryBinding) (out TaskRequirementsReceipt, err error) {
 	p := approved.Preview
 	if err = validateRequirementsAccountGroups(p.Sources, groups); err != nil {
 		return out, err
@@ -25,14 +25,14 @@ func adoptTaskRequirements(ctx context.Context, tx *sql.Tx, approved TaskRequire
 	if commandDigest("preview", current) != commandDigest("preview", p) {
 		return out, ErrRequirementsStale
 	}
-	if err = requirementsSafeBoundary(ctx, tx, p); err != nil {
+	if err = requirementsSafeBoundary(ctx, tx, rt, p); err != nil {
 		return out, err
 	}
 	b, original, err := requirementsBundles(ctx, tx, p.Project, p.Goal, p.Task)
 	if err != nil {
 		return out, err
 	}
-	if err = settleRequirementsReservations(ctx, tx, p, lineageTask(b, p.Task).Workflow); err != nil {
+	if err = settleRequirementsReservations(ctx, tx, rt, p, lineageTask(b, p.Task).Workflow); err != nil {
 		return out, err
 	}
 	identity := fmt.Sprintf("requirements-%x", commandDigest("task_requirements_adoption", approved))
@@ -52,20 +52,22 @@ func adoptTaskRequirements(ctx context.Context, tx *sql.Tx, approved TaskRequire
 	return
 }
 
-func requirementsSafeBoundary(ctx context.Context, tx *sql.Tx, p TaskRequirementsPreview) error {
-	var unsafe int
-	err := tx.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM flow_claims c JOIN flow_execution_records r ON r.project=c.project AND r.id=c.run_id WHERE r.project=? AND r.workflow_id=?) +
- (SELECT count(*) FROM flow_execution_resources x JOIN flow_execution_records r ON r.project=x.project AND r.id=x.run_id WHERE r.project=? AND r.workflow_id=?) +
- (SELECT count(*) FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id WHERE r.project=? AND r.workflow_id=? AND o.state!='settled') +
- (SELECT count(*) FROM flow_integration_intents i JOIN flow_execution_records r ON r.project=i.project AND r.id=i.run_id WHERE r.project=? AND r.workflow_id=? AND NOT EXISTS(SELECT 1 FROM flow_integration_settlements s WHERE s.intent=i.identity))`, p.Project, p.WorkflowRun, p.Project, p.WorkflowRun, p.Project, p.WorkflowRun, p.Project, p.WorkflowRun).Scan(&unsafe)
+func requirementsSafeBoundary(ctx context.Context, tx *sql.Tx, rt *runtimeState, p TaskRequirementsPreview) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM flow_executions WHERE project=? AND workflow_id=?`, p.Project, p.WorkflowRun)
 	if err != nil {
 		return err
 	}
-	if unsafe != 0 {
-		return ErrRequirementsPending
+	defer rows.Close()
+	for rows.Next() {
+		var run string
+		if err := rows.Scan(&run); err != nil {
+			return err
+		}
+		if runtimeExecutionLive(rt, ExecutionClaim{Project: p.Project, RunID: run}) {
+			return ErrRequirementsPending
+		}
 	}
-	return nil
+	return rows.Err()
 }
 
 // A material amendment conservatively invalidates the entire Task's work.

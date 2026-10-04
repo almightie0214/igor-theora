@@ -15,12 +15,12 @@ import (
 
 // The same native loop must consume a failed read, request a corrected range,
 // and finish. These interruption points exercise the ordinary Tool writer and
-// checkpoint replay, not a recovery-specific receipt or a replacement runner.
+// checkpoint replay within one active executor; a second executor is refused.
 func TestLoopProjectSourceFailureContinues(t *testing.T) {
 	for _, boundary := range []string{"none", "before-intent", "before-receipt", "after-receipt"} {
 		t.Run(boundary, func(t *testing.T) {
 			s, c, port := nativeToolsRuntime(t, []string{"source.read"})
-			current := recoveryClaimFixture(t, s, &c, &port)
+			recoveryClaimFixture(t, s, &c, &port)
 			source := indexProjectSource(t, s, ProjectSourceCommand{Project: c.Lane.Room.Project, Command: "source", Kind: "document", Lineage: "source", Revision: sha256.Sum256([]byte("r1")), Projection: []byte("source body"), ProjectReadable: true, Available: true})
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +51,7 @@ func TestLoopProjectSourceFailureContinues(t *testing.T) {
 			defer server.Close()
 			executor := NewCodexExecutor(s)
 			executor.transport.endpoint = server.URL
-			s = reopenInterruptedSourceLoop(t, s, &c, port, current, executor, &calls, boundary)
+			waitInterruptedSourceLoop(t, s, &c, port, executor, &calls, boundary)
 			result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, executor)
 			if err != nil || result.Outcome != "completed" || calls != 3 {
 				t.Fatalf("source correction: calls=%d outcome=%s wait=%v error=%v", calls, result.Outcome, result.WaitReasons, err)
@@ -73,7 +73,7 @@ func TestLoopProjectSourceFailureContinues(t *testing.T) {
 	}
 }
 
-func reopenInterruptedSourceLoop(t *testing.T, s *Store, c *LoopCommand, port ExecutionAuthority, current *CallExecutionClaim, executor *CodexExecutor, calls *int, boundary string) *Store {
+func waitInterruptedSourceLoop(t *testing.T, s *Store, c *LoopCommand, port ExecutionAuthority, executor *CodexExecutor, calls *int, boundary string) {
 	t.Helper()
 	trigger := ""
 	if boundary == "before-intent" {
@@ -89,31 +89,29 @@ func reopenInterruptedSourceLoop(t *testing.T, s *Store, c *LoopCommand, port Ex
 		if _, err := s.db.Exec(trigger); err != nil {
 			t.Fatal(err)
 		}
-		first, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), *c, executor)
-		if !errors.Is(err, ErrRunWaiting) || *calls != 1 || (boundary == "before-intent" && first.Progress.Step != 0) {
-			t.Fatalf("interruption: calls=%d progress=%d outcome=%s error=%v", *calls, first.Progress.Step, first.Outcome, err)
+
+		waits := 0
+		c.OnWaiting = func(_ context.Context, first LoopResult) error {
+			waits++
+			if waits != 1 || *calls != 1 || (boundary == "before-intent" && first.Progress.Step != 0) {
+				t.Fatalf("interruption: waits=%d calls=%d progress=%d outcome=%s", waits, *calls, first.Progress.Step, first.Outcome)
+			}
+			want, unknown := 0, 0
+			if boundary == "after-receipt" {
+				want = 1
+			}
+			if boundary == "before-receipt" {
+				unknown = 1
+			}
+			assertSourceCallCounts(t, s, c.Run, want, 0, unknown)
+			assertPublicLoopReplayRejected(t, s, *c, port, executor)
+			if _, err := s.db.Exec(`DROP TRIGGER interrupt_source`); err != nil {
+				return err
+			}
+			s.signalAvailability()
+			return nil
 		}
-		want := 0
-		if boundary == "after-receipt" {
-			want = 1
-		}
-		unknown := 0
-		if boundary == "before-receipt" {
-			unknown = 1
-		}
-		assertSourceCallCounts(t, s, c.Run, want, 0, unknown)
-		if _, err = s.db.Exec(`DROP TRIGGER interrupt_source`); err != nil {
-			t.Fatal(err)
-		}
-		nextRecoveryClaim(c, current)
-		s.Shutdown()
-		reopened, err := OpenStore(t.Context(), s.db)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s, executor.store = reopened, reopened
 	}
-	return s
 }
 
 func assertSourceCallCounts(t *testing.T, s *Store, run AgentRunID, failed, succeeded int, unknown ...int) {
@@ -163,7 +161,7 @@ func TestProjectSourceReceiptPersistenceFailure(t *testing.T) {
 func TestProjectSourceFailureFencesBeforeIntent(t *testing.T) {
 	s, c := sourceReadObservationFixture(t)
 	c.Limit = 1600
-	claim := &CallExecutionClaim{Project: "p", RunID: "run", Epoch: 1, ClaimToken: "claim"}
+	claim := &CallExecutionClaim{Project: "p", RunID: "run"}
 	denied := errors.New("stale source caller")
 	ctx := context.WithValue(t.Context(), loopExecutionKey{}, loopExecutionContext{claim: claim, validate: func(context.Context) error { return nil }, guard: func(context.Context, CallExecutionClaim, func() error) error { return denied }})
 	if _, err := s.DispatchTool(ctx, c); !errors.Is(err, denied) {

@@ -1,5 +1,7 @@
 # M5 — B4 Studio 직접 HTTP runtime과 실행 안전 경계
 
+> 이 문서의 epoch/token·same-ID takeover·unknown durable hold 설명은 당시 설계 기록이다. 현재 실행권·물리 점유·보존 전환은 [단일 실행·복구 계약](../execution-recovery-contract.md)을 따른다. 당시 receipt와 검증 기록은 현재 candidate의 통과 근거가 아니다.
+
 > 상태: 2026-09-08 coordinator 마감 · 46/46 완료. 승인된 T39 live와 post-T25 전체 리뷰를 재사용하고 [M10 최종 통합 검토·수정 검증·게시](../handoff/M10-T13-REVIEW.md)를 마쳤다. 기존 승인에 따라 다음 M6-T01부터 진행한다.
 >
 > 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md)과 [큐](../handoff/TASKS.md). 기본 22개와 후속 T23–T46, 총 46개 Task의 기존 ID·완료·실행 이력을 유지한다. M4→M10→M5 마감은 완료했으며 과거 M5 구현을 다시 실행하지 않는다.

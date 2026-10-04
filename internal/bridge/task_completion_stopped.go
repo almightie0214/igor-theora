@@ -44,7 +44,7 @@ func (s *developmentSession) stoppedTaskCompletionProof(ctx context.Context, c f
 			return out, err
 		}
 		q := source.Request
-		if q.Goal != c.Goal || q.Task != c.Task || q.WorkUnit != c.SourceWork || q.Epoch != stopped.Owner.Epoch || q.ClaimToken != stopped.Owner.ClaimToken {
+		if q.Goal != c.Goal || q.Task != c.Task || q.WorkUnit != c.SourceWork || q.RunID != stopped.Owner.RunID {
 			return out, flow.ErrExecutionResumeBlocked
 		}
 		out.Operations = append(out.Operations, flow.StoppedProcessOperation{OperationID: id, Key: source.Operation.Key, Receipt: process.ReceiptDigest})

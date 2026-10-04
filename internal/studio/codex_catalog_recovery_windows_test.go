@@ -104,17 +104,23 @@ func TestCodexUnsupportedSelectionLeavesAvailabilityWait(t *testing.T) {
 				withdraw()
 			}
 			calls := 0
+
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				calls++
-				fmt.Fprint(w, codecStream())
-			}))
-			defer server.Close()
-			executor := newTestCodexExecutor(s, fixtureCallObserver{Validate: func(context.Context, CallOperation) error { return nil }, Settle: func(context.Context, CallOperation, DispatchEvidence) error {
+				if calls > 1 {
+					t.Error("unsupported selection dispatched another invocation", calls)
+					http.Error(w, "unexpected fixture invocation", http.StatusBadRequest)
+					return
+				}
+				// This invocation was already admitted. Withdraw its catalog while its
+				// response arrives; its Tool and usage must finish before selection stops.
 				if afterTool {
 					withdraw()
 				}
-				return nil
-			}})
+				fmt.Fprint(w, codecStream())
+			}))
+			defer server.Close()
+			executor := NewCodexExecutor(s)
 			executor.transport.endpoint = server.URL
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
 			result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
@@ -156,7 +162,7 @@ func withdrawSelectionModel(t *testing.T, s *Store) {
 	}
 }
 
-func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
+func TestSelectionRefusalPreservedAfterTerminalWriteLoss(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false)
 	withdrawSelectionModel(t, s)
 	if _, err := s.db.Exec(`CREATE TRIGGER refuse_terminal BEFORE UPDATE OF result ON studio_loops WHEN NEW.result IS NOT NULL BEGIN SELECT RAISE(ABORT,'fixture terminal persistence failed'); END`); err != nil {
@@ -164,7 +170,7 @@ func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
 	}
 	executor := newTestCodexExecutor(s, fixtureCallObserver{})
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
-	current := recoveryClaimFixture(t, s, &command, &port)
+	recoveryClaimFixture(t, s, &command, &port)
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
 	if err == nil || result.Outcome == "account_unavailable" {
 		t.Fatal("failed terminal write advertised a settled stop", result.Outcome, err)
@@ -176,17 +182,12 @@ func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
 	if _, err := s.db.Exec(`DROP TRIGGER refuse_terminal`); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := OpenStore(t.Context(), s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	executor.store = reopened
-	nextRecoveryClaim(&command, current)
-	assertSelectionRefusalProtection(t, reopened, command, port, executor)
-	nextRecoveryClaim(&command, current)
-	recovered, err := NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), command, executor)
-	if err != nil || recovered.Outcome != "account_unavailable" || recovered.ContextView != head.ID {
-		t.Fatal("reopen did not consume the exact refusal", recovered.Outcome, err)
+
+	assertSelectionRefusalProtection(t, s, command, port, executor)
+	assertPublicLoopReplayRejected(t, s, command, port, executor)
+	preserved, err := s.ContextHead(t.Context(), c.Lane, c.Run)
+	if err != nil || preserved.ID != head.ID || preserved.Rejected == nil || !preserved.Rejected.Selection {
+		t.Fatal("rejected replay changed the original selection refusal", err)
 	}
 	var sends int
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?`, c.Run).Scan(&sends); err != nil || sends != 0 {

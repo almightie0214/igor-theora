@@ -13,13 +13,13 @@ import (
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"github.com/almightie0214/igor-theora/internal/studio"
 
 	_ "modernc.org/sqlite"
 )
 
 const databaseProbeTimeout = 5 * time.Second
-const flowClaimLeaseDuration = 30 * time.Second
 
 var errDataDirectoryInUse = errors.New("bridge data directory is already in use")
 
@@ -29,6 +29,7 @@ type bridgeRuntime struct {
 	root                Root
 	database            *sql.DB
 	lease               *runtimeLease
+	children            *nativeprocess.Host
 	api                 *LocalAPIServer
 	executionStartLocks [32]sync.Mutex
 
@@ -53,7 +54,7 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 		return nil, err
 	}
 
-	lease, err := acquireRuntimeLease(canonicalDataDir, config.SpawnID)
+	lease, err := acquireRuntimeLease(canonicalDataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -65,6 +66,9 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	}()
 
 	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err = runtime.prepareChildOwnership(canonicalDataDir, config.SpawnID); err != nil {
 		return nil, err
 	}
 	runtime.database, err = openDatabase(ctx, filepath.Join(canonicalDataDir, "bridge.sqlite3"))
@@ -82,7 +86,7 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	if err != nil {
 		return nil, fmt.Errorf("open Flow: %w", err)
 	}
-	if err = runtime.root.flow.Initialize(ctx, flow.RuntimePolicy{LeaseDuration: flowClaimLeaseDuration}); err != nil {
+	if err = runtime.root.flow.Initialize(ctx, flow.RuntimePolicy{}); err != nil {
 		return nil, fmt.Errorf("initialize Flow: %w", err)
 	}
 	runtime.root.crew, err = crew.Open(ctx, runtime.database)
@@ -97,46 +101,56 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	return runtime, nil
 }
 
+// Preserve the prior process identity until its child group has drained. The
+// OS lease remains held across both operations and all subsequent DB admission.
+func (runtime *bridgeRuntime) prepareChildOwnership(directory, spawnID string) error {
+	var err error
+	runtime.children, err = nativeprocess.OpenHost(directory)
+	if err != nil {
+		return fmt.Errorf("drain prior native children: %w", err)
+	}
+	if err = runtime.lease.writeMetadata(spawnID); err != nil {
+		return fmt.Errorf("write runtime lease metadata: %w", err)
+	}
+	return nil
+}
+
 // prepareOwnerStorage runs under the data-directory lease and before either
 // owner opens. The one transaction prevents a half-initialized current pair.
-func prepareOwnerStorage(ctx context.Context, db *sql.DB) (err error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
-			err = errors.Join(err, rollbackErr)
+func prepareOwnerStorage(ctx context.Context, db *sql.DB) error {
+	return flow.WithStorageTransaction(ctx, db, func(tx *sql.Tx) (err error) {
+		if err = flow.TransitionExecutionStorage(ctx, tx); err != nil {
+			return err
 		}
-	}()
-	if err = flow.InitializeFeatureStorage(ctx, tx); err != nil {
-		return err
-	}
-	if err = studio.InitializeFeatureStorage(ctx, tx); err != nil {
-		return err
-	}
-	flowState, err := flow.InspectStorage(ctx, tx)
-	if err != nil {
-		return err
-	}
-	studioState, err := studio.InspectStorage(ctx, tx)
-	if err != nil {
-		return err
-	}
-	switch {
-	case flowState == flow.StorageEmpty && studioState == studio.StorageEmpty:
-		if err = flow.InitializeStorage(ctx, tx); err == nil {
-			err = studio.InitializeStorage(ctx, tx)
+		if err = flow.InitializeFeatureStorage(ctx, tx); err != nil {
+			return err
 		}
+		if err = studio.InitializeFeatureStorage(ctx, tx); err != nil {
+			return err
+		}
+		flowState, err := flow.InspectStorage(ctx, tx)
 		if err != nil {
 			return err
 		}
-		return tx.Commit()
-	case flowState == flow.StorageCurrent && studioState == studio.StorageCurrent:
-		return tx.Commit()
-	default:
-		return fmt.Errorf("Flow/Studio storage contract mismatch: flow=%d studio=%d", flowState, studioState)
-	}
+		studioState, err := studio.InspectStorage(ctx, tx)
+		if err != nil {
+			return err
+		}
+		switch {
+		case flowState == flow.StorageEmpty && studioState == studio.StorageEmpty:
+			if err = flow.InitializeStorage(ctx, tx); err == nil {
+				err = studio.InitializeStorage(ctx, tx)
+			}
+			if err != nil {
+				return err
+			}
+			return nil
+		case flowState == flow.StorageCurrent && studioState == studio.StorageCurrent:
+			return nil
+		default:
+			return fmt.Errorf("Flow/Studio storage contract mismatch: flow=%d studio=%d", flowState, studioState)
+		}
+	})
 }
 
 func sqliteDSN(databasePath string) string {
@@ -188,6 +202,13 @@ func (runtime *bridgeRuntime) Close() error {
 		runtime.root.flow.Shutdown()
 		if runtime.database != nil {
 			runtime.closeErr = errors.Join(runtime.closeErr, runtime.database.Close())
+		}
+		if runtime.children != nil {
+			if err := runtime.children.Close(); err != nil {
+				runtime.closeErr = errors.Join(runtime.closeErr, err)
+				// Keep the runtime lock while old physical writers may remain.
+				return
+			}
 		}
 		if runtime.lease != nil {
 			runtime.closeErr = errors.Join(runtime.closeErr, runtime.lease.Close())

@@ -35,7 +35,7 @@ type ExecutionOperationConfirmation struct {
 }
 
 // PendingExecutionOperations is a trusted composition query for pre-admission
-// reconciliation. It exposes retained operation identity but no claim token or
+// reconciliation. It exposes retained operation identity but no execution or
 // settlement authority; ConfirmExecutionOperation still requires exact evidence.
 func (r Root) PendingExecutionOperations(ctx context.Context, project ProjectKey) (out []PendingExecutionOperation, err error) {
 	if r.store == nil {
@@ -71,7 +71,7 @@ const pendingExecutionOperationsQuery = `SELECT o.run_id,o.operation_id,o.effect
  AND (o.state!='settled' OR (r.state='suspended'
  AND EXISTS(SELECT 1 FROM flow_work_records n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.workflow_id=n.workflow_id
  WHERE n.project=r.project AND n.workflow_id=r.workflow_id AND n.id=r.work_unit AND n.state='parked')
- AND EXISTS(SELECT 1 FROM flow_claims s WHERE s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='quarantined')
+ AND EXISTS(SELECT 1 FROM flow_execution_resources s WHERE s.project=r.project AND s.run_id=r.id)
  AND ((o.operation_id='workspace'
  AND NOT EXISTS(SELECT 1 FROM flow_execution_operations x WHERE x.project=o.project AND x.run_id=o.run_id AND x.operation_id!='workspace')
  AND NOT EXISTS(SELECT 1 FROM flow_receipts c WHERE c.project=o.project AND c.command_id='workspace-recovered-'||o.run_id))
@@ -107,17 +107,23 @@ func (r Root) ConfirmExecutionOperation(ctx context.Context, c ConfirmExecutionO
 			out.Replayed = true
 			return nil
 		}
+		if c.NotStarted && runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: c.Project, RunID: c.RunID}) {
+			return ErrOperationOwnerActive
+		}
 		if err = confirmExecutionOperation(ctx, tx, c); err != nil {
 			return err
 		}
 		out = ExecutionOperationConfirmation{Operation: c.Operation, Receipt: c.Receipt}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, out)
 	})
+	if err == nil {
+		r.store.finishLiveOperation(c.Project, c.RunID, c.Operation.ID)
+	}
 	return out, err
 }
 
 // Observations are first-acceptance preconditions, not the identity of a
-// completed receipt. Refreshing state or runtime epoch must not change replay;
+// completed receipt. Refreshing an observation must not change replay;
 // changing the original claim, operation, receipt or no-intent fact must.
 func executionOperationConfirmationDigest(c ConfirmExecutionOperationCommand) [32]byte {
 	c.Operation.State = ""
@@ -222,9 +228,6 @@ func validateExecutionOperationConfirmation(ctx context.Context, tx *sql.Tx, c C
 	} else if !nativeExecutionOperationID(c.Operation.ID) {
 		return ErrInvalidResult
 	}
-	if c.NotStarted && !nativeExecutionOperationID(c.Operation.ID) && c.Source.RunState == "suspended" && c.Source.CurrentEpoch == original.Epoch && c.Source.CurrentClaimToken == original.ClaimToken {
-		return nil
-	}
 	return validateExecutionOperationStart(ctx, tx, original, c.NotStarted)
 }
 
@@ -232,12 +235,5 @@ func validateExecutionOperationStart(ctx context.Context, tx *sql.Tx, original E
 	if !notStarted {
 		return nil
 	}
-	var currentEpoch int64
-	if err := tx.QueryRowContext(ctx, `SELECT max(epoch) FROM flow_epochs`).Scan(&currentEpoch); err != nil {
-		return err
-	}
-	if original.Epoch >= currentEpoch {
-		return ErrOperationOwnerActive
-	}
-	return nil
+	return requireOperationOwnerEnded(ctx, tx, original.Project, original.RunID)
 }

@@ -23,7 +23,7 @@ func TestRunToolPublicExactScopeAndPrivacy(t *testing.T) {
 	}
 	evidence := DispatchEvidence{Dispatch: "dispatch", Invocation: &InvocationDispatchEvidence{Request: request, Events: decoded.Events, Result: decoded.Result}, OAuth: &OAuthDispatchEvidence{ProtectedPrivate: []byte("PRIVATE_CONTINUATION")}}
 	raw, _ := json.Marshal(evidence)
-	if _, err = db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, evidence.Dispatch, manifest.ID, "PRIVATE_SELECTION", raw); err != nil {
+	if _, err = db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?)`, evidence.Dispatch, manifest.ID, "PRIVATE_SELECTION", raw); err != nil {
 		t.Fatal(err)
 	}
 	call := decoded.Result.Content[1].Call

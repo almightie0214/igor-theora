@@ -52,7 +52,7 @@ func publicationRetryCommand(i flow.IntegrationIntent, repository string, target
 	q, b := i.Request, i.Candidate.Binding
 	return studio.PublishIntegrationCommand{SourceGitRepository: repository, IntegrationGitTarget: target, Admission: studio.PublishIntegrationAdmission{
 		Intent: i.Identity, Reservation: i.Reservation, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey,
-		Origin:    studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
+		Origin:    studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID},
 		Candidate: studio.CandidateReference{Object: b.Candidate.Object, Digest: b.Candidate.Digest},
 		Head:      b.Head, Commit: b.Commit, Tree: b.Tree, ImplementationCommit: i.Candidate.ImplementationCommit, PrepareRun: i.Candidate.PrepareRun,
 	}}

@@ -159,11 +159,10 @@ func (s *Store) queryWorkRecoveryAccount(ctx context.Context, b WorkRecoveryBind
 		if !errors.Is(err, ErrConflict) {
 			return WorkRecoveryEvidence{}, err
 		}
-		recoveryErr := s.transaction(ctx, func(tx *sql.Tx) error { return validateSelectionOnlyRecoveryRun(ctx, tx, m) })
-		if recoveryErr == nil {
-			return out, nil
-		}
-		return WorkRecoveryEvidence{}, err
+		// Accounting eligibility was verified above. An unfinished historical
+		// loop cannot be restored as a continuation, but need not hide a fresh
+		// execution's eligibility. Flow still owns the current Start and writers.
+		return out, nil
 	}
 	if result.Run == "" {
 		return out, nil

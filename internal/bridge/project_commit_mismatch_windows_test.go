@@ -52,12 +52,11 @@ func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool
 	}
 	openOwnerPermissionSession(t, f)
 	current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", source.Request.RunID, "finalize")
-	if err != nil || current.RuntimeEpoch <= source.RuntimeEpoch {
+	if err != nil || current.Request.RunID != source.Request.RunID || !reflect.DeepEqual(current.OriginClaim, source.OriginClaim) {
 		t.Fatal("owners did not reopen with fresh runtime authority", err)
 	}
 	before := snapshotProjectCommitMismatch(t, f, source.Request.RunID)
 	original := source
-	original.RuntimeEpoch = 0
 	if !reflect.DeepEqual(original, before.Source) {
 		t.Fatal("owner reopen changed original operation, claim or stopped result")
 	}
@@ -68,7 +67,7 @@ func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool
 		}
 		observed, err := f.server.runtime.agents.store.ObserveImplementationRecovery(t.Context(), studio.ImplementationRecoveryCommand{
 			Worktree: w, Submission: submission, Finalization: studio.ImplementationFinalization{
-				WorkUnit: string(source.Request.WorkUnit), RunID: source.Request.RunID, Epoch: source.Request.Epoch}})
+				WorkUnit: string(source.Request.WorkUnit), RunID: source.Request.RunID}})
 		if observed.EffectsSettled || !errors.Is(err, want) {
 			t.Fatal("persistent physical mismatch must remain an operation-local wait", observed, err)
 		}
@@ -195,18 +194,17 @@ type projectCommitMismatchEvidence struct {
 func snapshotProjectCommitMismatch(t *testing.T, f *sessionFixture, run string) projectCommitMismatchEvidence {
 	t.Helper()
 	source, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", run, "finalize")
-	if err != nil || source.RunState != "suspended" || source.Operation.State != "unknown" || source.CurrentEpoch != source.Request.Epoch || source.CurrentClaimToken != source.Request.ClaimToken {
+	if err != nil || source.RunState != "suspended" || source.Operation.State != "unknown" || source.Request.RunID != run {
 		t.Fatal("original finalizer lost its unknown operation or stopped claim", err)
 	}
-	source.RuntimeEpoch = 0
 	w, submission := projectCommitMismatchWorkspace(t, f, source)
 	assertProjectCommitIntentWithoutReceipt(t, w, submission)
 	e := projectCommitMismatchEvidence{Source: source, Submission: readProductSubmissionEvidence(t, f, submission.WorkExecution),
 		Files: productGitOwnerFiles(t, filepath.Dir(w.Path), filepath.Join(w.GitDir, "index"), filepath.Join(w.GitDir, "HEAD")),
 		Refs:  developmentGit(t, w.GitRepository, "for-each-ref", "--format=%(refname) %(objectname)")}
-	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.run_id,s.epoch,s.claim_token,s.state)
+	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.id,s.state)
 FROM flow_execution_operations o JOIN flow_execution_resources r USING(project,run_id)
-JOIN flow_claims s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
+JOIN flow_execution_records s ON s.project=o.project AND s.id=o.run_id WHERE o.project='project' AND o.run_id=? AND o.operation_id='finalize' AND s.state='suspended'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
 	if err != nil {
 		t.Fatal("original finalizer lost its protected resources", err)
 	}

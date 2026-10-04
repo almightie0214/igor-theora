@@ -5,32 +5,23 @@
 capability 기준 재시도와 operation/resource 범위 보호가 현재 경로다. 완료 evidence 읽기와
 현재 실행권, 실제 effect 보호를 하나의 실행 전체 fence로 합치지 않는다.
 
-[Issue #231](https://github.com/almightie0214/igor-theora/issues/231)의 현재 계약이다.
-Flow는 종료 결과 없는 실행의 identity와 자원 점유를 보존한다. 프로세스 종료나
-lease 만료는 의미적 실패가 아니다. 기존 Claim transaction이 원래 요청 receipt를
-읽고 승인 scope와 일시정지를 확인한 뒤 만료된 점유 토큰만 교체한다.
-Bridge는 Studio의 project/node_run 연결로 기존 admission을 찾는다. admission이
-없으면 최초 admission을 완료하고, 기존 loop가 있으면 같은 AgentRun을 재개한다.
+Flow는 원 실행 ID와 receipt·usage를 보존하며 종료된 ID를 재활성화하지 않는다.
+OS 단일 인스턴스 lock과 native child 종료 경계 뒤 startup은 남은 실행권을 종료한다.
+아직 Stop되지 않은 Start는 현재 scope·Crew·retry 정책·누적 예산에 따라 새 ExecutionID로
+이어간다. 결과 없는 restart는 retry 횟수·delay를 증가시키거나 의미적 실패로 처리하지 않으며 자동 복구가 예산을 충전하지 않는다.
+신규 Flow 실행과 Studio admission은 ID를 공유하고 native 업무나 admission 전 중단은 1:0이다.
+과거 Project별 Flow ID와 별도 Studio ID는 원 연결과 receipt bytes로 조회·정산한다.
 
-Studio의 `studio_loops`는 상태, 처리 단계, CAS cursor, 관측한 Flow claim,
-checkpoint 원본 참조와 digest, 대기 이유를 보유한다. 대화·응답·Tool 결과·usage의
-새 정본 사본은 만들지 않는다. 가장 최근 완료 progress checkpoint를 원 응답 digest·intent·
-selection binding, 현재 head의 context/paging ancestry와 exact Tool receipt로 인증한다.
-그 checkpoint의 invocation ordinal·완료 호출 목록과 마지막 응답 suffix를 복원하며,
-과거 turn의 model/tool 효과는 실행하지 않는다. checkpoint가 없는 최초 turn만 초기
-context에서 복원한다. 현재 head/직전 context에 대한 새 응답 소비 검증은 그대로 유지한다.
-기존 durable intent identity는 중복 효과를
-막는다. 미완결 Tool은 원 효과를 unknown으로 보존하면서 중단 사실을 context로 소비한다.
-timeout이나 계정 변경으로 미실행을 추정하지 않는다. checkpoint보다 최신인 원본도 같은
-소비 경로로 반영하며, 첫 progress 이전에도 initial manifest/context에서 복원한다.
-아직 새 progress가 없는 재개 boundary는 기존 checkpoint 참조와 digest를 보존한다.
-복원 시작 view와 새 호출의 갱신 기준은 구분한다. 저장 이력 복원이 끝나면 현재 head를 읽고 다음 호출을 준비한다. 준비 중 head만 바뀌면 최신 head를 다시 읽어 같은 준비를 재시도하며, 같은 invocation의 요청과 wire가 이미 동일하게 저장됐으면 그 view를 재사용한다. 고정 Flow claim과 Studio cursor는 매 저장 transaction에서 확인한다. 실행 권한 상실이나 요청 identity 불일치는 head 경쟁으로 재시도하지 않는다. 이미 예약된 같은 호출의 재개 검사에서는 현재 실행 권한을 먼저 검증한 뒤, 원래 예약의 옛 epoch/token과 현재 실행자의 token을 동일성 조건으로 혼동하지 않는다. 원래 reservation binding은 수정하지 않으며 invocation·dispatch·route·active 상태는 계속 대조한다.
+Studio cursor는 기록 순서와 CAS이며 executor 교체 토큰이 아니다. 살아 있는 원 executor의
+capacity 대기는 같은 ID로 이어갈 수 있지만, 대기 뒤 admission·dispatch를 Stop과 직렬화해
+다시 검사한다. 종료된 loop를 다른 executor가 이어받지 않는다.
 
-Flow의 claim/epoch/lease/slot은 실행 권한의 정본이다. Studio cursor는 그 권한을
-대체하지 않는다. 현재 토큰의 중복 진입은 loop 상태 CAS가 막고, 이전 실행자는
-새 호출·Tool 착수와 cursor 쓰기 전에 원래 토큰을 검증한다. 이전 응답의 사후
-정산은 원래 reservation binding을 사용하며 새 효과 권한을 주지 않는다.
-Bridge는 loop receipt를 Flow의 기존 checkpoint/events/receipts에 연결한다.
+새 시도의 문맥은 원 checkpoint·응답 digest·paging ancestry·exact Tool receipt로 검증한다.
+과거 모델·Tool 효과를 다시 실행하지 않으며 미완결 Tool의 unknown과 소비 기록을 구분한다.
+원 늦은 응답·usage는 원 실행·예약과 같은 Start의 누적 budget에 정산한다. 현재 WorkUnit의
+accepted result·producer pointer나 후속 시도의 cursor·예약을 바꾸지 않는다. 새 효과에는
+새 시도의 현재 실행권과 별도 invocation이 필요하다. 원 요청 bytes·reservation binding은
+변경하지 않는다. Bridge는 owner receipt를 Flow의 기존 checkpoint/events/receipts에 연결한다.
 
 새 호출 선택 transaction은 현재 전역 rotation을 읽는다. 이미 확정된
 invocation/dispatch/attempt는 선택 receipt를 그대로 재사용한다. 고정 계정과
@@ -55,38 +46,32 @@ usage-only 보완과 같은 종료 사실의 반복 확인은 새 Flow action을
 누적 소비를 초기화하지 않는다. 이미 계량된 완료 응답의 소비와 새 외부 동작의
 예산 admission은 구분한다. 완료 이력은 Lane·identity·digest와 원 정산을 검증해 읽으며
 현재 Tool 권한이나 무관한 unknown operation을 다시 요구하지 않는다. 새 Tool/process/Git
-효과만 현재 claim·권한과 접촉할 resource를 직전에 검사한다. unknown operation은 해당
-자원의 실제 충돌만 보호하며 stale/quarantined 로컬 slot은 새 executor capacity를 소비하지 않는다.
+효과만 현재 claim·권한과 접촉할 resource를 직전에 검사한다. 실제 live operation만 같은 key의 충돌을 보호하며 과거 unknown 이력은 새 executor capacity나 durable lock이 아니다.
 
 `flow_execution_operation_releases`는 원 claim·operation·local key와 Studio receipt digest에
 결합된 로컬 자원 해제 근거다. process 종료와 descendant 정리, 또는 동기 파일 writer의
 반환이 확인되면 원 효과를 unknown으로 남긴 채 해당 로컬 점유만 해제한다. 실행 중인
-intent, lease 만료와 취소 요청만으로는 해제하지 않는다. 기존 operation identity의 재전송은
+intent, 실행권 종료와 취소 요청만으로는 해제하지 않는다. 기존 operation identity의 재전송은
 계속 금지한다. 인증된 local release 뒤에는 별도 새 process/Gate도 현재 claim·scope·권한과
 다른 실제 점유를 검사해 진행할 수 있다. 원 unknown 결과를 성공이나 미실행으로 바꾸지 않는다.
 이는 승인된 workspace 작업·계산의 자동 복구 범위다. trusted-local은 network·credential·Git
 metadata를 격리하지 않으므로, 별도 owner에 기록되지 않은 arbitrary remote mutation의 중복이나
 외부 효과 안전성은 보장하지 않는다. process 이름만으로 repository 전체를 계속 막지 않는다.
-Git 게시의 미확정 intent는 기존 target reservation과 원 결과 확인 경로를 유지한다.
+Git 게시의 미확정 intent는 원 결과 확인에 보존한다. 현재 round의 queue 순서는 유지하지만 retired 예약은 실제 writer 종료 뒤 해제한다. [Local bare CAS 계약](execution-recovery-contract.md#물리-점유와-미확정-이력)을 따른다.
 
 정확한 늦은 file/process Tool receipt의 정산은 실행 claim을 발급하는 동작이 아니다. Flow의 기존
 operation confirmation은 claim 전 원 operation·Studio receipt digest를 idempotently 대조하고 pause,
 scope 철회 또는 다른 실행의 capacity 점유 중에도 그 operation만 settled로 바꿀 수 있다.
 이 경로는 stale executor의 cursor·Tool·terminal 쓰기나 새 process dispatch 권한을 복원하지 않는다.
-이전 Bridge epoch의 operation에 대응하는 Studio intent가 exact AgentRun/call에 없을 때에만
-예약 뒤 effect 전 crash를 no-effect로 정산한다. 현재 epoch의 intent 부재는 진행 중일 수 있으므로 해제하지 않는다.
+No-effect 판정은 원 실행권 종료와 effect 미착수 근거를 함께 요구한다. Intent 부재, 재기동 또는 새 ID만으로 미실행·성공을 합성하지 않는다. 원 unknown 행은 이력이며 그 자체로 새 실행의 durable hold가 되지 않는다.
 
-현재 schema를 직접 수정하며 schema bump, migration, 자동 보정 또는 구형 실행
-분기는 없다. 독립 consumption/release 관계는 기존 DB에도 owner가 멱등 초기화한다.
-점유 insert/update trigger는 같은 Flow 초기화 transaction에서 현재 판정으로 교체하며,
-실패하면 이전 정의를 포함해 rollback한다. operation·receipt·usage 원본 행은 수정하지 않는다.
-계정·역할·credential 원본을 보존하며 실행·진단 이력을 현재 형식으로 변환하지 않는다.
+현재 schema는 단일 계약이다. 이번 사용자 승인에 한정된 데이터 보존형 구조 전환은 [공통 계약](execution-recovery-contract.md#실행-identity와-데이터-보존형-구조-전환)을 따른다. 원 실행 이력·receipt bytes·digest·정확한 FK·예약 기록을 보존하며 구형 실행 분기는 없다. 영속 unknown을 live 점유로 취급하던 trigger는 제거하고 현재 runtime의 실제 writer가 경합을 소유한다. 계정·역할·credential 원본은 바꾸지 않는다.
 
 호출의 immutable reservation binding과 현재 실행 claim은 별도 인자로 전달한다.
 선택 저장 뒤 예약 저장 전에 중단돼도 현재 claim으로 원래 예약 명령을 완료하며,
 선택 identity·route·policy 및 원래 binding은 바꾸지 않는다. 전송 직전 검증도
 현재 claim을 명시적으로 받는다. Flow의 `WithExecutionClaim`은 기존 admission
-mutex로 짧은 Studio 상태/intent transaction과 takeover를 직렬화한다. 원래 응답과
+mutex로 짧은 Studio 상태/intent transaction과 Stop을 직렬화한다. 원래 응답과
 Tool 결과의 늦은 저장·정산은 이 실행 권한과 구분하며, 이전 실행자의 진행 cursor나
 terminal 저장을 허용하지 않는다.
 
@@ -119,7 +104,7 @@ selection은 저장됐지만 HTTP intent가 없는 중단은 원격 모델 시�
 
 Studio는 미확인 usage meter와 보수적인 재시도 charge를 남기고 기존 정산 action으로 Flow의 원래 reservation에 `abandoned`를 전달한다. Flow는 로컬 호출 점유만 해제한다. 새 모델 요청은 현재 claim과 계정·예산 admission을 다시 거쳐 새 invocation identity로 시작한다. 이전 checkpoint까지의 대화와 완료된 Tool receipt를 재생하므로 파일·작업 공간을 초기화하거나 완료 Tool을 중복 실행하지 않는다. 원격에서 이전 생성이 끝났다는 보장은 하지 않으며 사후 provider 확인은 별도 confirmation으로 추가할 수 있다.
 
-이미 `ended` 모델 결과가 있거나 목적 owner의 완료 근거가 있으면 이 경로를 적용하지 않는다. 미정산 Tool·process·Git 효과에는 model-only 포기를 적용하지 않는다. live dispatch와 같은 Run의 재기동 복구는 동일한 판정·command receipt·정산 경로를 사용한다. 명시적인 token/cost 상한은 미확인 사용량을 0으로 간주해 우회하지 않는다. 감독 예산의 사용량 불확실성 처리는 [Agent Run 예산](agent-run-budget.md)의 모델 재시도 차감 정책을 따른다.
+이미 `ended` 모델 결과가 있거나 목적 owner의 완료 근거가 있으면 이 경로를 적용하지 않는다. 미정산 Tool·process·Git 효과에는 model-only 포기를 적용하지 않는다. live dispatch와 새 ID의 복구 시도는 동일한 판정·command receipt·정산 경로를 사용한다. 명시적인 token/cost 상한은 미확인 사용량을 0으로 간주해 우회하지 않는다. 감독 예산의 사용량 불확실성 처리는 [Agent Run 예산](agent-run-budget.md)의 모델 재시도 차감 정책을 따른다.
 
 ## 미완결 Tool 소비와 session 재관측
 
@@ -141,8 +126,7 @@ capacity와 독립적으로 receipt를 수집하고, 조회 오류·미완결 �
 timer로 재관측한다. idle admission 전체에 새 polling daemon을 붙이지 않는다. 재관측이나
 예산 변경은 사용자 중지를 해제하지 않는다. Project·Goal·Task의 Start는 한 current execution을
 만들고 `execution_start` receipt가 exact stopped result와 immutable target membership을 묶는다.
-사용자가 다시 Start할 때만 current owner 근거로 continuation 또는 fresh 실행을 선택한다.
-일반 wake, Project unpause, scope 변경과 server restart는 새 execution authority를 만들지 않는다.
+Stop된 Start는 명시적 새 Start 없이 재개하지 않는다. Stop되지 않은 Start의 자동 복구는 현재 정책과 누적 예산 안에서 새 ID를 사용한다. Wake·unpause·restart 자체가 새 실행권을 발급하지 않는다.
 
 계정 선택·예약에서 현재 계정을 확보하지 못한 경우도 같은 명시적 Task 재개 경계를 사용한다.
 Studio는 계정별 auth·catalog·quota·capacity·정산 확인 근거를 보존하고 availability waiter를

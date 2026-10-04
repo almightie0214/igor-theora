@@ -32,7 +32,7 @@ func submissionResultSourceWithOutput(t *testing.T, prepare func(*Store, RunMani
 	c.Crew = fixTestCrew(t, c.Crew, "implementer")
 	q := c.Origin.WorkExecution
 	wc, lease := worktreeFixture(t)
-	wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	wc.Origin = WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 	w, err := AllocateWorktree(t.Context(), wc, lease)
 	if err != nil {
 		t.Fatal(err)

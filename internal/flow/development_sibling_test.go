@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"reflect"
 	"testing"
-	"time"
 )
 
 // Parallel work uses Implement stages. Prepare/Gate/Review/Publish share the
@@ -18,16 +17,17 @@ func siblingDevelopmentFixture(t *testing.T) (Root, []SettleCommand) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	integrationReadyBundle(t, r, b)
 	var results []SettleCommand
 	for _, id := range []WorkID{WorkID(DevelopmentImplement), WorkID("sibling-" + string(DevelopmentImplement))} {
 		claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim-" + string(id)})
-		if err != nil || claim.Request == nil || claim.Request.WorkUnit != id {
+		if err != nil || claim.Request == nil {
 			t.Fatalf("%s: %+v %v", id, claim, err)
 		}
+		assertFixtureAuthoredWork(t, r, *claim.Request, id)
 		results = append(results, developmentStageResult(*claim.Request, DevelopmentImplement, DevelopmentSubmitted, "result-"+string(id)))
 	}
 	return r, results
@@ -117,7 +117,11 @@ func assertSiblingActiveProjection(t *testing.T, r Root, c SettleCommand) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := snapshot.Units[WorkID("sibling-"+string(DevelopmentImplement))]
+	var work WorkID
+	if err := r.store.db.QueryRow("SELECT work_unit FROM flow_executions WHERE project=? AND id=?", c.Project, c.RunID).Scan(&work); err != nil {
+		t.Fatal(err)
+	}
+	n := snapshot.Units[work]
 	if n.ActiveRun != c.RunID || !n.HasHistory || n.State != WorkRunning {
 		t.Fatalf("lost in-flight projection: %+v", n)
 	}

@@ -21,7 +21,7 @@ projection만 읽는다. 과거 Run 수나 transcript 길이가 조회/역직렬
 - `Limit`은 1–100이며 **event page** 크기다. Graph/Run의 제품 상한이 아니다.
 - `flow.Root.QueryExecution`: 선택 Goal의 runtime/과거 Run, Project scope/policy/control, 공유 call resource 보유량과 Project event를 같은 read transaction에서 읽는다. `Runtime.Frontier`는 관측일 뿐 admission 허가가 아니다.
 - `crew.Root.QueryCurrent`: 최신 설정 revision을 동일 owner transaction에서 조회한다. 기존 `Query`는 계속 exact revision을 요구한다.
-- `studio.Store.QueryExecution`: Project의 immutable AgentRun/Lane/manifest digest와 invocation/usage evidence를 같은 owner snapshot에서 조회한다. 상세 admission의 claim token, private context와 host 경로는 반환하지 않는다.
+- `studio.Store.QueryExecution`: Project의 immutable AgentRun/Lane/manifest digest와 invocation/usage evidence를 같은 owner snapshot에서 조회한다. 상세 admission의 private context와 host 경로는 반환하지 않는다.
 - Studio 실행 항목은 공개 가능한 loop phase/cursor/checkpoint reference, 0과 unknown을 구별하는 누적·승인·remaining budget, opaque allocation identity와 실제 owned worktree의 base/HEAD/tree/dirty 관측을 제공한다. 일반 Project 조회는 live Git을 열지 않아 `owner_evidence_unavailable`일 수 있다. trusted incident composition이 source Run을 실제 관측하면 receipt 누락·손상, stale ownership, workspace path 누락, Git read 실패와 content read 실패를 구분한다. 성공한 순차 Git read는 `observed_non_atomic`, 상한 때문에 일부만 읽었으면 `observed_bounded`로 표시하고 content digest를 재검증 근거로 사용한다. 경로와 raw diff를 공개 projection에 넣지 않으며, 조사에 필요한 bounded checkpoint·status·diff는 기존 `source.read`가 열 수 있는 immutable Project source로 따로 봉인한다.
 - `incident.ConflictIncidents.QueryProject`: Maestro의 semantic incident와 analysis Node identity를 조회한다. 명령이나 repair 권한은 반환하지 않는다.
 
@@ -50,7 +50,7 @@ Studio snapshot/replay/stream 계약을 사용한다.
 7. Client는 한 snapshot 요청씩 순서대로 적용하거나, 이전 요청의 늦은 응답을 폐기한다. Digest의 크기를 비교해 시간 순서를 추정하지 않는다. Snapshot 재조회가 정본이므로 disconnect 중 모든 event의 exactly-once 전달을 가정하지 않는다.
 8. 각 owner의 `ObservedAt`과 revision은 서로 다른 시점이다. Briefing은 이를 원자 snapshot으로 합성하지 않으며, structured interruption의 wake 조건은 재조회 조건일 뿐 Tool/model 재실행 command가 아니다. 동일 cursor/revision 재조회와 늦은 event는 owner CAS를 우회하지 않는다.
 
-조회는 Run/slot/receipt/epoch를 만들거나 unknown effect를 해제하지 않는다. Flow resource의 `Held`는 전체 runtime, `ProjectHeld`는 현재 Project, `Quarantined`는 격리 보유량이다. 다른 Project의 Run identity는 반환하지 않는다.
+조회는 Run/slot/receipt를 만들거나 unknown effect를 해제하지 않는다. Flow resource의 `Held`는 전체 runtime, `ProjectHeld`는 현재 Project, `Quarantined`는 격리 보유량이다. 다른 Project의 Run identity는 반환하지 않는다.
 
 ## UI metadata 구독과 화면 수명
 

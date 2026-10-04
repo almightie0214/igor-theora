@@ -9,11 +9,30 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 )
 
 // ExecuteCodex owns preparation under the same durable Run and lifetime-budget
 // fence as execution. A crash never grants permission to repeat preparation.
 func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *CodexExecutor) (r LoopResult, err error) {
+	for resume := false; ; resume = true {
+		changed := e.store.AvailabilityChanges()
+		r, err = e.executeCodexTurn(ctx, c, http, resume)
+		if !errors.Is(err, ErrRunWaiting) || c.OnWaiting == nil || errors.Is(err, nativeprocess.ErrCleanupIncomplete) {
+			return r, err
+		}
+		if c.OnWaiting != nil {
+			if err = c.OnWaiting(ctx, r); err != nil {
+				return r, errors.Join(ErrRunWaiting, err)
+			}
+		}
+		if err = e.store.WaitForCapacity(ctx, c.Run, changed); err != nil {
+			return r, errors.Join(ErrRunWaiting, err)
+		}
+	}
+}
+
+func (e *AgentExecutor) executeCodexTurn(ctx context.Context, c LoopCommand, http *CodexExecutor, resume bool) (r LoopResult, err error) {
 	m, route, _, err := e.store.selectionMaterial(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run})
 	if err != nil {
 		return r, err
@@ -39,26 +58,18 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 			err = errors.Join(err, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
 		}
 	}()
-	return e.resumeOrBeginCodexLoop(ctx, c, http, m)
+	return e.resumeOrBeginCodexLoop(ctx, c, http, m, resume)
 }
 
-func (e *AgentExecutor) resumeOrBeginCodexLoop(ctx context.Context, c LoopCommand, http *CodexExecutor, m RunManifest) (LoopResult, error) {
-	if saved, found, err := e.resumeLoop(ctx, c, http, m); found || err != nil {
-		return saved, err
+func (e *AgentExecutor) resumeOrBeginCodexLoop(ctx context.Context, c LoopCommand, http *CodexExecutor, m RunManifest, resume bool) (LoopResult, error) {
+	if resume {
+		if saved, found, err := e.resumeLoop(ctx, c, http, m); found || err != nil {
+			return saved, err
+		}
+		return LoopResult{}, ErrConflict
 	}
 	r, fresh, err := e.store.beginLoop(ctx, c)
 	if err != nil || !fresh {
-		if err == nil && !fresh && runtimeInvestigationOutcome(r.Outcome) {
-			view, recoverErr := e.store.recoverTerminalCodexPreparation(ctx, c)
-			if recoverErr != nil {
-				return r, recoverErr
-			}
-			if view.Rejected != nil && view.Rejected.Operation.OperationID != "" {
-				if recoverErr = http.SettleContextPark(ctx, c.Lane, c.Run, view.ID); recoverErr != nil {
-					return r, recoverErr
-				}
-			}
-		}
 		return r, err
 	}
 	r.Run, r.ManifestDigest, r.owner, r.cursor = c.Run, m.Digest, c.Claim, c.cursor

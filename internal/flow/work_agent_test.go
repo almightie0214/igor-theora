@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 )
@@ -267,7 +266,7 @@ func startDevelopmentReviewWork(t *testing.T) (Root, WorkRequirement) {
 	if _, err = r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -306,7 +305,7 @@ func assertNoWorkAgentClaim(t *testing.T, r Root, project ProjectKey) {
 	}
 }
 
-func TestWorkAgentReopenRetainsAssignmentWithoutAutomaticAdmission(t *testing.T) {
+func TestWorkAgentReopenRetainsAssignmentWithNewExecution(t *testing.T) {
 	ctx := context.Background()
 	r, q, db, policy := callWaitFixture(t)
 	want := WorkAgent{Agent: "original", Role: "implementer"}
@@ -325,8 +324,8 @@ func TestWorkAgentReopenRetainsAssignmentWithoutAutomaticAdmission(t *testing.T)
 		t.Fatal("stale claim assigned work")
 	}
 	next, err := r.ClaimProject(ctx, ProjectClaimCommand{Project: q.Project, CommandID: "transfer"})
-	if err != nil || next.Request != nil || next.Reason != "execution_scope_required" {
-		t.Fatal("restart automatically restored execution authority", next, err)
+	if err != nil || next.Request == nil || next.Request.RunID == q.RunID || next.Request.WorkflowRun != q.WorkflowRun || next.Request.WorkUnit != q.WorkUnit {
+		t.Fatal("restart failed to allocate a new execution for the same work", next, err)
 	}
 	var retained WorkAgent
 	if err = db.QueryRow(`SELECT agent,role FROM flow_work_agents WHERE project=? AND source_run=?`, q.Project, q.RunID).Scan(&retained.Agent, &retained.Role); err != nil || retained != want {

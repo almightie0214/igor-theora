@@ -20,7 +20,7 @@ func TestExecutionDispatchDiagnosticsExactIdentityAndPrivacy(t *testing.T) {
 	evidence := DispatchEvidence{Dispatch: "auth-response", Status: 401, OAuth: &OAuthDispatchEvidence{HTTPError: &CodexHTTPError{Type: "authentication_error", Code: "invalid_api_key"}}}
 	raw, _ := json.Marshal(evidence)
 	seedCallParent(t, db, m.ID, "private-selection", evidence.Dispatch)
-	if _, err = db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, evidence.Dispatch, m.ID, "private-selection", []byte("private-request")); err != nil {
+	if _, err = db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?)`, evidence.Dispatch, m.ID, "private-selection", []byte("private-request")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO studio_http_responses(call_id,dispatch,record_id,sequence,kind,evidence,digest) VALUES((SELECT selection FROM studio_http_intents WHERE dispatch=?1),?1,'response',0,'response',?,zeroblob(32))`, evidence.Dispatch, raw); err != nil {

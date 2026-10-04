@@ -108,13 +108,12 @@ func assertRetainedProcessGate(t *testing.T, dataDir string, old productGateRun,
 	}
 	defer database.Close()
 	var retained struct {
-		state, claimToken           string
+		state                       string
 		claim, result, resultDigest []byte
-		epoch                       int64
 	}
-	err = database.QueryRow(`SELECT o.state,o.claim,r.result,r.result_digest,r.epoch,r.claim_token FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id WHERE o.project=? AND o.run_id=? AND o.operation_id='gate'`, old.Source.Request.Project, old.Source.Request.RunID).Scan(&retained.state, &retained.claim, &retained.result, &retained.resultDigest, &retained.epoch, &retained.claimToken)
+	err = database.QueryRow(`SELECT o.state,o.claim,r.result,r.result_digest FROM flow_execution_operations o JOIN flow_execution_records r ON r.project=o.project AND r.id=o.run_id WHERE o.project=? AND o.run_id=? AND o.operation_id='gate'`, old.Source.Request.Project, old.Source.Request.RunID).Scan(&retained.state, &retained.claim, &retained.result, &retained.resultDigest)
 	var retainedRequest flow.ExecutionRequest
-	if err != nil || json.Unmarshal(retained.claim, &retainedRequest) != nil || retained.state == "settled" || len(retained.result) != 0 || len(retained.resultDigest) != 0 && !bytes.Equal(retained.resultDigest, old.Source.ResultDigest[:]) || !reflect.DeepEqual(retainedRequest, old.Source.Request) || retained.epoch != old.Source.CurrentEpoch || retained.claimToken != old.Source.CurrentClaimToken {
+	if err != nil || json.Unmarshal(retained.claim, &retainedRequest) != nil || retained.state == "settled" || len(retained.result) != 0 || len(retained.resultDigest) != 0 && !bytes.Equal(retained.resultDigest, old.Source.ResultDigest[:]) || !reflect.DeepEqual(retainedRequest, old.Source.Request) || !bytes.Equal(retained.claim, old.Source.OriginClaim) {
 		t.Fatal("process restart changed paused Gate operation or claim", retained, err)
 	}
 	var pausedIntents int
@@ -365,11 +364,9 @@ func processStageEvidence(t *testing.T, state flow.RuntimeQuery, gateRun string)
 			continue
 		}
 		run := state.Units[binding.ID]
-		if binding.Stage == flow.DevelopmentGate && run.LatestRun != gateRun {
-			t.Fatal("process replaced retained Gate Run", run)
-		}
+
 		if binding.Stage == flow.DevelopmentGate || binding.Stage == flow.DevelopmentReview {
-			stages[binding.Stage] = run.RunState == "succeeded"
+			stages[binding.Stage] = state.Snapshot.Units[binding.ID].State == flow.WorkSucceeded
 		}
 		if binding.Stage == flow.DevelopmentPublish && run.RunState == "suspended" {
 			for _, reason := range run.Reasons {

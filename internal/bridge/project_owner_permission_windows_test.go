@@ -50,8 +50,8 @@ BEGIN SELECT RAISE(ABORT,'owner permission fault before Begin'); END`); err != n
 			}
 			openOwnerPermissionSession(t, f)
 			current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", source.Request.RunID, "finalize")
-			if err != nil || current.RuntimeEpoch <= source.RuntimeEpoch {
-				t.Fatal("owners did not reopen in a fresh epoch", current.RuntimeEpoch, err)
+			if err != nil || current.Request.RunID != source.Request.RunID || !reflect.DeepEqual(current.OriginClaim, source.OriginClaim) {
+				t.Fatal("owner reopen changed original execution identity", err)
 			}
 			if _, err := f.server.runtime.database.Exec(`DROP TRIGGER owner_permission_begin_fault`); err != nil {
 				t.Fatal(err)
@@ -250,11 +250,10 @@ type ownerPermissionEvidence struct {
 func snapshotOwnerPermission(t *testing.T, f *sessionFixture, run string) ownerPermissionEvidence {
 	t.Helper()
 	source, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", run, "finalize")
-	if err != nil || source.Operation.State != "unknown" || source.RunState != "suspended" || source.CurrentEpoch != source.Request.Epoch || source.CurrentClaimToken != source.Request.ClaimToken {
+	if err != nil || source.Operation.State != "unknown" || source.RunState != "suspended" || source.Request.RunID != run {
 		t.Fatal("original finalizer lost its suspended claim and operation hold", source, err)
 	}
-	// Runtime generation must advance on reopen, but is not original evidence.
-	source.RuntimeEpoch = 0
+	// The immutable origin and receipt bytes survive owner reopen.
 	var submission studio.ImplementationSubmission
 	if err := developmentInput(source.Material, "submission", &submission); err != nil {
 		t.Fatal(err)
@@ -266,9 +265,9 @@ func snapshotOwnerPermission(t *testing.T, f *sessionFixture, run string) ownerP
 	}
 	e.Files = productGitOwnerFiles(t, filepath.Dir(w.Path), filepath.Join(w.GitDir, "index"), filepath.Join(w.GitDir, "HEAD"))
 	e.Refs = developmentGit(t, w.GitRepository, "for-each-ref", "--format=%(refname) %(objectname)")
-	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.run_id,s.epoch,s.claim_token,s.state)
+	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.id,s.state)
 FROM flow_execution_operations o JOIN flow_execution_resources r USING(project,run_id)
-JOIN flow_claims s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
+JOIN flow_execution_records s ON s.project=o.project AND s.id=o.run_id WHERE o.project='project' AND o.run_id=? AND o.operation_id='finalize' AND s.state='suspended'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
 	if err != nil {
 		t.Fatal("original operation lacks retained resources/quarantine", err)
 	}

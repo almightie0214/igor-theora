@@ -66,7 +66,8 @@ func TestIntegrationReadinessRetrySurvivesSiblingProgress(t *testing.T) {
 			r.store.runtime.policy.Now = func() time.Time { return now }
 			r, ready := integrationReadinessBundleFixture(t, r, readinessRetryBundle(), reviewFixtureBinding())
 			q := readinessRetryClaim(t, r, "publish-first", WorkID(DevelopmentPublish))
-			failed := SettleCommand{Project: q.Project, CommandID: "safe-failure", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "safe-failure", Class: "retryable_failure", EffectState: effect, ReplayClass: ReplaySideEffectFree}
+			failed := SettleCommand{Project: q.Project, CommandID: "safe-failure", RunID: q.RunID, ResultID: "safe-failure", Class: "retryable_failure", EffectState: effect, ReplayClass: ReplaySideEffectFree}
+			joinExecutionFixture(t, r, q.Project, q.RunID)
 			if _, err := r.Settle(ctx, failed); err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +109,7 @@ func readinessRetryClaim(t *testing.T, r Root, id string, node WorkID) Execution
 		t.Fatal(claim, err)
 	}
 	if claim.Request.WorkUnit != node {
-		t.Fatal("unexpected claim", claim.Request.WorkUnit, node)
+		assertFixtureAuthoredWork(t, r, *claim.Request, node)
 	}
 	return *claim.Request
 }
@@ -116,7 +117,7 @@ func readinessRetryClaim(t *testing.T, r Root, id string, node WorkID) Execution
 func assertReadinessRetryProjection(t *testing.T, r Root, effect string) {
 	t.Helper()
 	var state string
-	err := r.store.db.QueryRow(`SELECT n.state FROM flow_work_progress n JOIN flow_tasks t ON t.project=n.project AND t.workflow_id=n.workflow_id WHERE t.project='p' AND t.id='task-id' AND n.id=?`, DevelopmentPublish).Scan(&state)
+	err := r.store.db.QueryRow(`SELECT n.state FROM flow_work_progress n JOIN flow_tasks t ON t.project=n.project AND t.workflow_id=n.workflow_id WHERE t.project='p' AND t.id='task-id' AND n.id=?`, currentFixtureWork(t, r, ExecutionRequest{Project: "p", Goal: "goal-id", Task: "task-id"}, WorkID(DevelopmentPublish))).Scan(&state)
 	want := "pending"
 	if effect == "unknown" {
 		want = "parked"

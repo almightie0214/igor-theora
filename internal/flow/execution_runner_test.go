@@ -15,10 +15,10 @@ func TestExecutionRunnerDoesNotRestoreRetainedRunsOnStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = root.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = root.Initialize(t.Context(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
-	retained := []ExecutionRequest{{Project: "project", RunID: "retained-a", Epoch: 1, ClaimToken: "a"}, {Project: "project", RunID: "retained-b", Epoch: 1, ClaimToken: "b"}}
+	retained := []ExecutionRequest{{Project: "project", RunID: "retained-a"}, {Project: "project", RunID: "retained-b"}}
 	started := make(chan string, len(retained)*2)
 	var reads atomic.Int32
 	runner, err := StartExecutionRunner(t.Context(), root, "project", ExecutionRunnerPorts{
@@ -118,7 +118,7 @@ func TestExecutionRunnerOwnsSelectionObservationAcceptanceAndFairPages(t *testin
 			mu.Lock()
 			executions[q.RunID]++
 			mu.Unlock()
-			result := SettleCommand{Project: q.Project, CommandID: "runner-observe-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "runner-result-" + q.RunID, Class: "parked", Reason: "admission_failed", EffectState: "settled", ReplayClass: q.ReplayClass, RemainingWork: "fixture stops after direct Studio handoff"}
+			result := SettleCommand{Project: q.Project, CommandID: "runner-observe-" + q.RunID, RunID: q.RunID, ResultID: "runner-result-" + q.RunID, Class: "parked", Reason: "admission_failed", EffectState: "settled", ReplayClass: q.ReplayClass, RemainingWork: "fixture stops after direct Studio handoff"}
 			return result, nil
 		},
 	})
@@ -195,7 +195,7 @@ func testExecutionRunnerRestartReplay(t *testing.T, observed bool) {
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
-	result := SettleCommand{Project: project, CommandID: "restart-result", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "restart-result", AgentRun: "agent", AssignedAgent: "distinct", CrewRevision: registry.Revision, CrewDigest: registry.Digest, ManifestDigest: [32]byte{2}, Class: "parked", Reason: "admission_failed", EffectState: "settled", ReplayClass: q.ReplayClass, RemainingWork: "restart fixture", Calls: []ExecutionCallObservation{{AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Provider: "openai", Account: "account", Model: "model", Purpose: "worker", State: "terminated", Reference: "studio-response:dispatch/response", EvidenceDigest: [32]byte{1}}}}
+	result := SettleCommand{Project: project, CommandID: "restart-result", RunID: q.RunID, ResultID: "restart-result", AgentRun: "agent", AssignedAgent: "distinct", CrewRevision: registry.Revision, CrewDigest: registry.Digest, ManifestDigest: [32]byte{2}, Class: "parked", Reason: "admission_failed", EffectState: "settled", ReplayClass: q.ReplayClass, RemainingWork: "restart fixture", Calls: []ExecutionCallObservation{{AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Provider: "openai", Account: "account", Model: "model", Purpose: "worker", State: "terminated", Reference: "studio-response:dispatch/response", EvidenceDigest: [32]byte{1}}}}
 	if observed {
 		if _, err = r.ObserveExecution(t.Context(), result); err != nil {
 			t.Fatal(err)
@@ -281,22 +281,15 @@ func TestExecutionRunnerPreparationFailureEndsExecution(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	for ctx.Err() == nil {
-		scope, queryErr := r.QueryExecutionScope(ctx, project)
-		if queryErr != nil {
-			t.Fatal(queryErr)
-		}
-		if !scope.Active {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	if scope := mustExecutionScope(t, r, project); !scope.Active {
+		t.Fatal("preparation error revoked accepted Start", scope)
 	}
 	if executed.Load() != 0 {
 		t.Fatal("preparation failure dispatched sibling work", executed.Load())
 	}
 }
 
-func TestExecutionRunnerAcceptanceFailureEndsExecution(t *testing.T) {
+func TestExecutionRunnerAcceptanceFailurePreservesStart(t *testing.T) {
 	r, project := executionRunnerProject(t, 1)
 	request := runnerClaim(t, r, project, "observed")
 	result := runnerParkedResult(request, "acceptance-fails")
@@ -323,16 +316,12 @@ func TestExecutionRunnerAcceptanceFailureEndsExecution(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("acceptance failure was not reported")
 	}
-	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
-		if scope := mustExecutionScope(t, r, project); !scope.Active {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	if scope := mustExecutionScope(t, r, project); !scope.Active {
+		t.Fatal("acceptance storage failure revoked accepted Start", scope)
 	}
-	t.Fatal("acceptance failure left current execution active")
 }
 
-func TestExecutionRunnerReplayFailureEndsExecutionWithoutRetryStorm(t *testing.T) {
+func TestExecutionRunnerReplayFailurePreservesStartWithoutRetryStorm(t *testing.T) {
 	for _, port := range []string{"reconcile", "results"} {
 		t.Run(port, func(t *testing.T) {
 			r, project := executionRunnerProject(t, 1)
@@ -365,8 +354,8 @@ func TestExecutionRunnerReplayFailureEndsExecutionWithoutRetryStorm(t *testing.T
 			if calls.Load() != 1 {
 				t.Fatal("replay failure retried automatically", calls.Load())
 			}
-			if scope := mustExecutionScope(t, r, project); scope.Active {
-				t.Fatal("replay failure left current execution active", scope)
+			if scope := mustExecutionScope(t, r, project); !scope.Active {
+				t.Fatal("replay failure revoked accepted Start", scope)
 			}
 		})
 	}
@@ -423,5 +412,5 @@ func runnerClaim(t *testing.T, r Root, project ProjectKey, command string) Execu
 }
 
 func runnerParkedResult(q ExecutionRequest, result string) SettleCommand {
-	return SettleCommand{Project: q.Project, CommandID: "runner-observe-" + result, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: result, Class: "parked", Reason: "admission_failed", EffectState: "settled", ReplayClass: q.ReplayClass, RemainingWork: "runner failure fixture"}
+	return SettleCommand{Project: q.Project, CommandID: "runner-observe-" + result, RunID: q.RunID, ResultID: result, Class: "parked", Reason: "admission_failed", EffectState: "settled", ReplayClass: q.ReplayClass, RemainingWork: "runner failure fixture"}
 }

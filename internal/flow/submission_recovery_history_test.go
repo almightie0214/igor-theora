@@ -36,9 +36,9 @@ func TestSubmissionAssessmentRecoveryProtectsOtherExecutionHistory(t *testing.T)
 func seedAdditionalSubmissionHistory(t *testing.T, tx *sql.Tx, q ExecutionRequest, boundary string) {
 	t.Helper()
 	older := q
-	older.RunID, older.ClaimToken = "independent-history", "independent-token"
-	_, err := tx.Exec(`INSERT INTO flow_executions(sequence,project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin)
- SELECT -1,project,?,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,?,fixed_inputs,fixed_policy,replay_class,? FROM flow_executions WHERE project=? AND id=?`, older.RunID, older.ClaimToken, canonicalJSON(older), q.Project, q.RunID)
+	older.RunID = "independent-history"
+	_, err := tx.Exec(`INSERT INTO flow_executions(sequence,project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,origin)
+ SELECT -1,project,?,workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,? FROM flow_executions WHERE project=? AND id=?`, older.RunID, canonicalJSON(older), q.Project, q.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,15 +47,12 @@ func seedAdditionalSubmissionHistory(t *testing.T, tx *sql.Tx, q ExecutionReques
 		result := successResult(older)
 		result.Class, result.EffectState, result.Outputs, result.Outcome = "parked", "unknown", nil, ""
 		digest := commandDigest("history-fixture", result)
-		_, err = tx.Exec(`INSERT INTO flow_execution_observations(project,run_id,result_id,epoch,claim_token,result_digest,result,receipt) VALUES(?,?,?,?,?,?,?,'{}')`, q.Project, older.RunID, "independent-result", older.Epoch, older.ClaimToken, digest[:], canonicalJSON(result))
+		_, err = tx.Exec(`INSERT INTO flow_execution_observations(project,run_id,result_id,result_digest,result,receipt) VALUES(?,?,?,?,?,'{}')`, q.Project, older.RunID, "independent-result", digest[:], canonicalJSON(result))
 		if err == nil {
 			_, err = tx.Exec(`INSERT INTO flow_work_results VALUES(?,?,?,'effect_unknown','independent-observation')`, q.Project, older.RunID, digest[:])
 		}
 	case "running":
-		_, err = tx.Exec(`INSERT INTO flow_claims VALUES(?,?,?,?,'active',30000000000,'2026-01-01T00:00:00Z')`, q.Project, older.RunID, older.Epoch, older.ClaimToken)
-		if err == nil {
-			_, err = tx.Exec(`UPDATE flow_work_progress SET state='running',current_execution=? WHERE project=? AND workflow_id=? AND id=?`, older.RunID, q.Project, q.WorkflowRun, q.WorkUnit)
-		}
+		_, err = tx.Exec(`UPDATE flow_work_progress SET state='running',current_execution=? WHERE project=? AND workflow_id=? AND id=?`, older.RunID, q.Project, q.WorkflowRun, q.WorkUnit)
 	}
 	if err != nil {
 		t.Fatal(err)

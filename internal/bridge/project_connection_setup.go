@@ -6,8 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -75,11 +75,11 @@ func (p *projectConnections) prepare(ctx context.Context, path, identity string)
 	if p.defaults.Development == nil {
 		return record, errProjectFolder
 	}
-	branch, err := exec.CommandContext(ctx, "git", "-C", path, "symbolic-ref", "--quiet", "HEAD").Output()
+	branch, err := nativeprocess.CommandContext(ctx, "git", "-C", path, "symbolic-ref", "--quiet", "HEAD").Output()
 	if err != nil {
 		return record, errProjectFolder
 	}
-	if err = exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--verify", "HEAD^{commit}").Run(); err != nil {
+	if err = nativeprocess.CommandContext(ctx, "git", "-C", path, "rev-parse", "--verify", "HEAD^{commit}").Run(); err != nil {
 		return record, errProjectFolder
 	}
 	root := filepath.Join(path, ".theora")
@@ -101,7 +101,7 @@ func (p *projectConnections) prepare(ctx context.Context, path, identity string)
 	if err != nil {
 		return record, err
 	}
-	if err = exec.CommandContext(ctx, "git", "clone", "--bare", "--no-hardlinks", "--", path, targetPath).Run(); err != nil {
+	if err = nativeprocess.CommandContext(ctx, "git", "clone", "--bare", "--no-hardlinks", "--", path, targetPath).Run(); err != nil {
 		return record, errProjectFolder
 	}
 	target, err := studio.PinIntegrationGitTarget(ctx, string(project)+"/"+strings.TrimSpace(string(branch)), targetPath, strings.TrimSpace(string(branch)))

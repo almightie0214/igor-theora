@@ -55,7 +55,7 @@ func prepareFinalizationRetry(t *testing.T) finalizationRetryFixture {
 	t.Helper()
 	s, _, source, _ := fixFixture(t, "original_implementer_resume")
 	submission := ImplementationSubmission{AgentRun: source.ID, WorkExecution: source.Admission.Origin.WorkExecution.RunID}
-	finalization := ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run", Epoch: 2}
+	finalization := ImplementationFinalization{WorkUnit: "finalize", RunID: "finalize-run"}
 	first, err := s.BeginImplementationFinalization(context.Background(), submission, finalization)
 	if err != nil || first.Attempt != 1 {
 		t.Fatal(first, err)

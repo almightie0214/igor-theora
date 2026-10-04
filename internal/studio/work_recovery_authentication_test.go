@@ -78,7 +78,7 @@ func recordAndReplayFreshRecoveryProgress(t *testing.T, s *Store, c AdmissionCom
 }
 
 func TestWorkRecoveryUnavailableExecutionRejectsUnsafeSources(t *testing.T) {
-	for _, damage := range []string{"tamper", "missing-binding", "wrong-owner-execution", "wrong-owner-scope", "cross-task", "omitted-run", "live", "unknown-effect", "unknown-meter", "native-effect", "pending-dispatch", "orphan-account", "missing-account"} {
+	for _, damage := range []string{"tamper", "missing-binding", "wrong-owner-execution", "wrong-owner-scope", "cross-task", "omitted-run", "unknown-effect", "unknown-meter", "pending-dispatch", "orphan-account", "missing-account"} {
 		t.Run(damage, func(t *testing.T) {
 			s, c, old, terminal := admittedProgressFixture(t)
 			raw := retainUnavailableExecution(t, s, old)
@@ -111,6 +111,29 @@ func TestWorkRecoveryUnavailableExecutionRejectsUnsafeSources(t *testing.T) {
 			evidence, err := s.QueryWorkRecovery(t.Context(), *c.Origin.WorkExecution.FreshRecovery)
 			if err == nil && evidence.FreshEligible {
 				t.Fatal("unsafe source eligible", evidence)
+			}
+		})
+	}
+}
+
+func TestUnavailableExecutionNativeHistoryKeepsFreshEligibility(t *testing.T) {
+	for _, history := range []string{"unfinished", "native-effect"} {
+		t.Run(history, func(t *testing.T) {
+			s, c, old, terminal := admittedProgressFixture(t)
+			retainUnavailableExecution(t, s, old)
+			if err := damageRecoverySource(s, c, old, terminal, history); err != nil {
+				t.Fatal(err)
+			}
+			before := recoveryOriginalEvidence(t, s, old.ID)
+			evidence, err := s.QueryWorkRecovery(t.Context(), *c.Origin.WorkExecution.FreshRecovery)
+			if err != nil || !evidence.FreshEligible || evidence.Continuation != nil {
+				t.Fatal("history became execution authority or hid fresh eligibility", evidence, err)
+			}
+			if _, err := s.AdmitFreshWork(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(before, recoveryOriginalEvidence(t, s, old.ID)) {
+				t.Fatal("fresh admission changed original history")
 			}
 		})
 	}

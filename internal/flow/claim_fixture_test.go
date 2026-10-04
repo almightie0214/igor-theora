@@ -36,7 +36,6 @@ func approveClaimFixture(t *testing.T, r Root, project ProjectKey) {
 
 func activateScopeFixture(t *testing.T, r Root, receipt ExecutionScopeReceipt) ExecutionScopeReceipt {
 	t.Helper()
-	receipt.Epoch = r.store.runtime.epoch
 	receipt.Active = true
 	if err := r.store.write(context.Background(), func(tx *sql.Tx) error { return persistExecutionScope(context.Background(), tx, receipt) }); err != nil {
 		t.Fatal(err)

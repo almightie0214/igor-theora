@@ -219,9 +219,9 @@ func TestInvocationTurnIntentPersistFailureStaysUncommitted(t *testing.T) {
 	}
 }
 
-func TestLoopCrashAfterRejectedToolStillCorrects(t *testing.T) {
+func TestLoopWaitAfterRejectedToolStillCorrects(t *testing.T) {
 	s, c, port := automaticRuntime(t)
-	current := recoveryClaimFixture(t, s, &c, &port)
+	recoveryClaimFixture(t, s, &c, &port)
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -235,7 +235,7 @@ func TestLoopCrashAfterRejectedToolStillCorrects(t *testing.T) {
 		}
 		raw, _ := json.Marshal(body)
 		if !strings.Contains(string(raw), string(ToolCodeInvalidArgument)) {
-			t.Error("missing correction after reopen", string(raw))
+			t.Error("missing correction after capacity wait", string(raw))
 		}
 		fmt.Fprint(w, nativeFinalStream())
 	}))
@@ -245,24 +245,26 @@ func TestLoopCrashAfterRejectedToolStillCorrects(t *testing.T) {
 	if _, err := s.db.Exec(`CREATE TRIGGER interrupt_rejected BEFORE INSERT ON studio_progress BEGIN SELECT RAISE(ABORT,'crash after rejected tool'); END`); err != nil {
 		t.Fatal(err)
 	}
-	first, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, http)
-	if !errors.Is(err, ErrRunWaiting) || calls != 1 {
-		t.Fatal(first.Outcome, calls, err)
+
+	waits := 0
+	c.OnWaiting = func(_ context.Context, first LoopResult) error {
+		waits++
+		if waits != 1 || calls != 1 {
+			t.Fatal(first.Outcome, waits, calls)
+		}
+		var tools int
+		if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&tools); err != nil || tools != 1 {
+			t.Fatal(tools, err)
+		}
+		assertPublicLoopReplayRejected(t, s, c, port, http)
+		if _, err := s.db.Exec(`DROP TRIGGER interrupt_rejected`); err != nil {
+			return err
+		}
+		s.signalAvailability()
+		return nil
 	}
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http)
 	var tools int
-	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&tools); err != nil || tools != 1 {
-		t.Fatal(tools, err)
-	}
-	if _, err := s.db.Exec(`DROP TRIGGER interrupt_rejected`); err != nil {
-		t.Fatal(err)
-	}
-	nextRecoveryClaim(&c, current)
-	reopened, err := OpenStore(context.Background(), s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	http.store = reopened
-	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, http)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
 		t.Fatal(result.Outcome, calls, result.WaitReasons, err)
 	}
@@ -630,7 +632,7 @@ func TestLoopCorrectsInvalidProcessArguments(t *testing.T) {
 
 func TestCapabilityWaitDoesNotRecordMalformedBinding(t *testing.T) {
 	s, c, port := nativeToolsRuntime(t, []string{"workspace.read", "process.run"})
-	current := recoveryClaimFixture(t, s, &c, &port)
+	recoveryClaimFixture(t, s, &c, &port)
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -645,17 +647,12 @@ func TestCapabilityWaitDoesNotRecordMalformedBinding(t *testing.T) {
 	}
 	dispatch := result.Dispatches[0]
 	assertNoMalformedBinding(t, s, c.Run, dispatch, result.WaitReasons)
-	nextRecoveryClaim(&c, current)
-	reopened, err := OpenStore(context.Background(), s.db)
-	if err != nil {
-		t.Fatal(err)
+
+	assertPublicLoopReplayRejected(t, s, c, port, http)
+	if calls != 1 {
+		t.Fatal("rejected replay dispatched a model call", calls)
 	}
-	http.store = reopened
-	result, err = NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, http)
-	if !errors.Is(err, ErrRunWaiting) || calls != 1 {
-		t.Fatal(result.Outcome, calls, err)
-	}
-	assertNoMalformedBinding(t, reopened, c.Run, dispatch, result.WaitReasons)
+	assertNoMalformedBinding(t, s, c.Run, dispatch, result.WaitReasons)
 	var processes int
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_process_calls WHERE run_id=?`, c.Run).Scan(&processes); err != nil || processes != 0 {
 		t.Fatal(processes, err)

@@ -64,7 +64,11 @@ func (a *agentRuntime) reconcileWorkspaceOperation(ctx context.Context, source f
 		return flow.ErrResumeDenied
 	}
 	if observed.State == studio.WorkspaceOperationIncomplete {
-		observed, err = studio.ReconcileWorkspaceOperation(ctx, c, observed.Digest, a.operationRecoveryLease(source, b, observed.Intent.Origin))
+		err = a.withDevelopmentRecovery(ctx, source, func() error {
+			var nativeErr error
+			observed, nativeErr = studio.ReconcileWorkspaceOperation(ctx, c, observed.Digest, a.operationRecoveryLease(source, b, observed.Intent.Origin))
+			return nativeErr
+		})
 		if err != nil {
 			return err
 		}

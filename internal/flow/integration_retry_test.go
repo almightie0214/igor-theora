@@ -27,7 +27,8 @@ func integrationRetryFixture(t *testing.T, reserve bool) (Root, IntegrationInten
 			t.Fatal(err)
 		}
 	}
-	result := SettleCommand{Project: q.Project, CommandID: "lost-publish", ResultID: "lost-publish", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "effect_unknown", EffectState: "unknown", ReplayClass: ReplayUnknown}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
+	result := SettleCommand{Project: q.Project, CommandID: "lost-publish", ResultID: "lost-publish", RunID: q.RunID, Class: "effect_unknown", EffectState: "unknown", ReplayClass: ReplayUnknown}
 	if _, err := r.Settle(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestIntegrationRefConflictCreatesFreshCandidatePreservingResult(t *testing.
 	if err := r.store.db.QueryRow(`SELECT result FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	c := ConfirmIntegrationCommand{Project: q.Project, CommandID: "foreign-ref", Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: strings.Repeat("e", 40)}}
+	c := ConfirmIntegrationCommand{Project: q.Project, CommandID: "foreign-ref", Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: q.RunID, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: strings.Repeat("e", 40)}}
 	out, err := r.ReconcileIntegrationConflict(t.Context(), c)
 	if err != nil || out.Expansion == nil {
 		t.Fatal(out, err)
@@ -104,7 +105,7 @@ func TestIntegrationRetryRecoversIntentBeforeOperationReservation(t *testing.T) 
 		t.Fatal(err)
 	}
 	q := i.Request
-	c := ConfirmIntegrationCommand{Project: q.Project, CommandID: "retry-confirmed", PublishJoined: true, Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: i.Candidate.Binding.Commit}}
+	c := ConfirmIntegrationCommand{Project: q.Project, CommandID: "retry-confirmed", PublishJoined: true, Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: q.RunID, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: i.Candidate.Binding.Commit}}
 	if _, err := r.ConfirmIntegration(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}

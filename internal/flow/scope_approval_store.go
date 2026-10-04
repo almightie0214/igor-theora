@@ -63,14 +63,10 @@ func loadExecutionScope(ctx context.Context, tx *sql.Tx, project ProjectKey) (Ex
 
 func currentExecutionScope(ctx context.Context, tx *sql.Tx, project ProjectKey) (ExecutionScopeReceipt, bool, error) {
 	scope, err := loadExecutionScope(ctx, tx, project)
-	if err != nil || !scope.Active || scope.Epoch == 0 {
+	if err != nil || !scope.Active {
 		return scope, false, err
 	}
-	var epoch int64
-	if err = tx.QueryRowContext(ctx, "SELECT epoch FROM flow_epochs ORDER BY epoch DESC LIMIT 1").Scan(&epoch); err != nil {
-		return ExecutionScopeReceipt{}, false, err
-	}
-	return scope, scope.Epoch == epoch, nil
+	return scope, true, nil
 }
 
 func deactivateExecutionScope(ctx context.Context, tx *sql.Tx, expected ExecutionScopeReceipt, reason string) error {
@@ -78,7 +74,7 @@ func deactivateExecutionScope(ctx context.Context, tx *sql.Tx, expected Executio
 	if err != nil || !current {
 		return err
 	}
-	if scope.Epoch != expected.Epoch || scope.CommandID != expected.CommandID || scope.Revision != expected.Revision {
+	if scope.CommandID != expected.CommandID || scope.Revision != expected.Revision {
 		return ErrExecutionStartStale
 	}
 	scope.Active = false

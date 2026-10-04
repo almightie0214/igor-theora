@@ -34,7 +34,7 @@ func saveInvocationSelectionTx(ctx context.Context, tx *sql.Tx, c SelectionComma
 	if c.Claim != nil {
 		claim = *c.Claim
 	}
-	expected := CallBinding{Project: claim.Project, CommandID: selected.ID, RunID: claim.RunID, ClaimToken: claim.ClaimToken, Epoch: claim.Epoch, AgentRun: string(c.Run), Invocation: selectionAttemptIdentity(c.Invocation, c.Attempt), Dispatch: selectionAttemptIdentity(c.Dispatch, c.Attempt), Route: b.Route}
+	expected := CallBinding{Project: claim.Project, CommandID: selected.ID, RunID: claim.RunID, AgentRun: string(c.Run), Invocation: selectionAttemptIdentity(c.Invocation, c.Attempt), Dispatch: selectionAttemptIdentity(c.Dispatch, c.Attempt), Route: b.Route}
 	expected.Route.Provider, expected.Route.Model = material.Route.Provider, material.Route.Model
 	if b != expected {
 		return ErrConflict

@@ -83,7 +83,7 @@ func seedPreflightDispatchJournal(t *testing.T, s *Store, m RunManifest, journal
 			t.Fatal(err)
 		}
 	}
-	selected := SelectionReceipt{ID: "current-selection", Binding: CallBinding{Project: q.Project, RunID: q.RunID, AgentRun: string(m.ID), Invocation: invocation, Dispatch: "current-dispatch", Epoch: q.Epoch, ClaimToken: q.ClaimToken}}
+	selected := SelectionReceipt{ID: "current-selection", Binding: CallBinding{Project: q.Project, RunID: q.RunID, AgentRun: string(m.ID), Invocation: invocation, Dispatch: "current-dispatch"}}
 	operation := CallOperation{OperationID: selected.ID, Binding: selected.Binding}
 	intent := DispatchEvidence{Dispatch: selected.Binding.Dispatch, Operation: operation}
 	if journal != "missing-selection" {
@@ -106,7 +106,7 @@ func seedPreflightDispatchJournal(t *testing.T, s *Store, m RunManifest, journal
 		}
 		return
 	}
-	if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?)`, intent.Dispatch, m.ID, selected.ID, raw); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?)`, intent.Dispatch, m.ID, selected.ID, raw); err != nil {
 		t.Fatal(err)
 	}
 	if journal == "worker-response-output-cleared" {
@@ -127,7 +127,7 @@ func seedPreflightSelection(t *testing.T, s *Store, m RunManifest, selected Sele
 		operation.Binding.AgentRun = "another-run"
 	}
 	raw, _ := json.Marshal(operation)
-	if _, err := s.db.Exec(`INSERT INTO studio_selections VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),?,?,?,1,0,'{}',?,0)`, selected.ID, m.ID, invocation, selected.Binding.Dispatch, "provider", receipt); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO studio_selections VALUES(?,(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),?,?,?,1,0,'{}',?,0)`, selected.ID, m.ID, invocation, selected.Binding.Dispatch, "provider", receipt); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`INSERT INTO studio_call_operations VALUES(?,?)`, selected.ID, raw); err != nil {

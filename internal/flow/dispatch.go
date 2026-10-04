@@ -9,12 +9,10 @@ import (
 // ExecutionDispatch is one exact live executor authority. It is transient
 // delivery identity, not a public control target or a new source of authority.
 type ExecutionDispatch struct {
-	Project    ProjectKey
-	Goal       GoalID
-	Task       TaskID
-	RunID      string
-	Epoch      int64
-	ClaimToken string
+	Project ProjectKey
+	Goal    GoalID
+	Task    TaskID
+	RunID   string
 }
 
 type ExecutionStopEvent struct {
@@ -24,7 +22,7 @@ type ExecutionStopEvent struct {
 }
 
 func DispatchIdentity(q ExecutionRequest) ExecutionDispatch {
-	return ExecutionDispatch{Project: q.Project, Goal: q.Goal, Task: q.Task, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	return ExecutionDispatch{Project: q.Project, Goal: q.Goal, Task: q.Task, RunID: q.RunID}
 }
 
 // ObserveExecutionStops connects Flow's committed stop receipt to Bridge's
@@ -86,10 +84,9 @@ func (r Root) ExecutionDispatchHeld(ctx context.Context, dispatch ExecutionDispa
 	var task TaskID
 	var stopped bool
 	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,EXISTS(SELECT 1 FROM flow_execution_stopped_dispatches d
-  WHERE d.project=r.project AND d.run_id=r.id AND d.epoch=r.epoch AND d.claim_token=r.claim_token) FROM flow_execution_records r
+  WHERE d.project=r.project AND d.run_id=r.id) FROM flow_execution_records r
  JOIN flow_workflows g ON g.project=r.project AND g.id=r.workflow_id
- JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
- WHERE r.project=? AND r.id=? AND r.state='running' AND r.epoch=? AND r.claim_token=?`, dispatch.Project, dispatch.RunID, dispatch.Epoch, dispatch.ClaimToken).Scan(&goal, &task, &stopped)
+ WHERE r.project=? AND r.id=? AND r.state='running'`, dispatch.Project, dispatch.RunID).Scan(&goal, &task, &stopped)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrStaleRun
 	}

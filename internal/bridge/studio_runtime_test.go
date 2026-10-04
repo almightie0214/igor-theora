@@ -59,8 +59,8 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := command
-	stale.ClaimToken = "wrong"
-	assertStaleSettlement(t, ctx, rt.root.flow, stale, "stale token")
+	stale.RunID = "wrong"
+	assertStaleSettlement(t, ctx, rt.root.flow, stale, "foreign execution")
 	receipt, err := rt.root.flow.Settle(ctx, command)
 	if err != nil || receipt.Artifacts["out"].ProducerRun != q.RunID {
 		t.Fatalf("artifact: %+v %v", receipt, err)
@@ -75,12 +75,12 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertStaleSettlement(t, ctx, rt.root.flow, late, "late epoch")
+	assertStaleSettlement(t, ctx, rt.root.flow, late, "ended execution")
 }
 
 func assertAgentAdmissionIdentity(t *testing.T, m studio.RunManifest, q flow.ExecutionRequest, revision crew.ConfigRevision) {
 	t.Helper()
-	if m.Admission.Origin.WorkExecution.ExecutorKey != q.ExecutorKey || m.Admission.Origin.WorkExecution.ClaimToken != q.ClaimToken {
+	if m.Admission.Origin.WorkExecution.ExecutorKey != q.ExecutorKey || string(m.ID) != q.RunID {
 		t.Fatal("request changed")
 	}
 	var material crew.SnapshotMaterial
@@ -161,7 +161,7 @@ func TestAgentStopDrainsBeforeStoreShutdown(t *testing.T) {
 }
 
 func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
-	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", Epoch: 7, ClaimToken: "token", ReplayClass: flow.ReplayUnknown}
+	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", ReplayClass: flow.ReplayUnknown}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
 	m.Admission.Crew, _ = json.Marshal(crew.SnapshotMaterial{ConfigRevision: 7, ConfigDigest: crew.Digest{1}, Agent: crew.Agent{ID: "agent"}})
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: &studio.LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "artifact:source"}, Budget: &studio.BudgetSummary{Unsettled: []string{"dispatch"}}}
@@ -172,7 +172,7 @@ func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
 	if c.Class != "effect_unknown" || c.EffectState != "unknown" || len(c.Outputs) != 0 {
 		t.Fatalf("unknown promoted: %+v", c)
 	}
-	if c.Epoch != q.Epoch || c.ClaimToken != q.ClaimToken || c.RunID != q.RunID || c.AgentRun != string(m.ID) || c.ManifestDigest != m.Digest {
+	if c.RunID != q.RunID || c.AgentRun != string(m.ID) || c.ManifestDigest != m.Digest {
 		t.Fatal("lost claim fence")
 	}
 	r.ManifestDigest = [32]byte{2}
@@ -215,7 +215,7 @@ func TestAgentBudgetExhaustionIgnoresModelWorkStop(t *testing.T) {
 
 func agentWorkStopResult(t *testing.T) (flow.ExecutionRequest, studio.RunManifest, studio.LoopResult) {
 	t.Helper()
-	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", Epoch: 7, ClaimToken: "token", ReplayClass: flow.ReplayUnknown}
+	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", ReplayClass: flow.ReplayUnknown}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
 	stop := &studio.WorkStop{Reason: "input unavailable", Completed: []string{}, Remaining: []string{"finish work"}, Evidence: []string{"source:input"}, ResumeCondition: "input is supplied", NextAction: "supply input"}
 	output := &studio.LoopOutput{Contract: "implementation_result", Summary: "partial work", Stop: stop}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/nativeprocess"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
@@ -20,7 +21,15 @@ func developmentEffectPair(t *testing.T) (*bridgeRuntime, flow.ExecutionRequest,
 		t.Fatal(err)
 	}
 	approveFlowFixture(t, rt.root.flow, b.Project)
-	c := flow.ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "a", Resources: map[flow.WorkID]flow.ExecutionResources{"produce": {OperationKeys: []string{"repo"}}, "finish": {OperationKeys: []string{"repo"}}}}
+	current, err := rt.root.flow.QueryRuntime(t.Context(), b.Project, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := make(map[flow.WorkID]flow.ExecutionResources)
+	for id := range current.Snapshot.Units {
+		scopes[id] = flow.ExecutionResources{OperationKeys: []string{"repo"}}
+	}
+	c := flow.ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "a", Resources: scopes}
 	first, err := rt.root.flow.Claim(t.Context(), c)
 	if err != nil || first.Request == nil {
 		t.Fatal(first, err)
@@ -95,7 +104,7 @@ func waitEffectChecks(t *testing.T, n *atomic.Int32) {
 }
 
 func TestDevelopmentEffectWaitCancellationAndProtection(t *testing.T) {
-	for _, mode := range []string{"cancel", "unknown", "takeover", "scope"} {
+	for _, mode := range []string{"cancel", "unknown", "ended", "scope"} {
 		t.Run(mode, func(t *testing.T) {
 			rt, a, b := developmentEffectPair(t)
 			if ok, err := rt.root.flow.ReserveExecutionOperation(t.Context(), a, "process-owner", "repo"); err != nil || !ok {
@@ -126,8 +135,8 @@ func TestDevelopmentEffectWaitCancellationAndProtection(t *testing.T) {
 				cancel()
 			case "unknown":
 				err = rt.root.flow.SettleExecutionOperation(t.Context(), a, "process-owner", false)
-			case "takeover":
-				_, err = rt.database.Exec(`UPDATE flow_claims SET claim_token='replacement' WHERE run_id=?`, b.RunID)
+			case "ended":
+				_, err = rt.database.Exec(`UPDATE flow_work_progress SET state='pending' WHERE current_execution=?`, b.RunID)
 			case "scope":
 				_, err = rt.database.Exec(`UPDATE flow_execution_scopes SET approval=json_set(approval,'$.Active',json('false'))`)
 			}
@@ -139,15 +148,19 @@ func TestDevelopmentEffectWaitCancellationAndProtection(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("wait continued after cancellation/protection")
 			}
-			expected := map[string]error{"cancel": context.Canceled, "unknown": flow.ErrOperationProtected, "takeover": flow.ErrStaleRun, "scope": flow.ErrExecutionHeld}[mode]
-			if !errors.Is(err, expected) || calls.Load() != 0 {
+			expected := map[string]error{"cancel": context.Canceled, "unknown": nil, "ended": flow.ErrStaleRun, "scope": flow.ErrExecutionHeld}[mode]
+			wantedCalls := int32(0)
+			if mode == "unknown" {
+				wantedCalls = 1
+			}
+			if !errors.Is(err, expected) || calls.Load() != wantedCalls {
 				t.Fatal("wait boundary", calls.Load(), err)
 			}
 		})
 	}
 }
 
-func TestDevelopmentEffectPanicKeepsUnknownReservation(t *testing.T) {
+func TestDevelopmentEffectPanicRetainsUnjoinedWriter(t *testing.T) {
 	rt, q, _ := developmentEffectPair(t)
 	func() {
 		defer func() {
@@ -158,7 +171,48 @@ func TestDevelopmentEffectPanicKeepsUnknownReservation(t *testing.T) {
 		_ = rt.agents.withDevelopmentEffect(t.Context(), q, "repo", "process-panic", func() (bool, error) { panic("effect started") })
 	}()
 	source, err := rt.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "process-panic")
-	if err != nil || source.Operation.State != "unknown" {
+	if err != nil || source.Operation.State != "active" {
 		t.Fatal(source.Operation, err)
+	}
+}
+
+func TestDevelopmentIncompleteCleanupRetainsLiveWriter(t *testing.T) {
+	rt, a, b := developmentEffectPair(t)
+	_, err := rt.agents.withDispatch(t.Context(), a, func(ctx context.Context) (flow.SettleCommand, error) {
+		err := rt.agents.withDevelopmentEffect(ctx, a, "repo", "process-incomplete", func() (bool, error) {
+			return false, nativeprocess.ErrCleanupIncomplete
+		})
+		return flow.SettleCommand{}, err
+	})
+	if !errors.Is(err, nativeprocess.ErrCleanupIncomplete) {
+		t.Fatal(err)
+	}
+	if ok, err := rt.root.flow.ReserveExecutionOperation(t.Context(), b, "process-next", "repo"); ok || err != nil && !errors.Is(err, flow.ErrOperationContended) {
+		t.Fatal("unjoined writer lost physical occupancy", ok, err)
+	}
+}
+
+func TestNativeToolReplyCannotReleaseIncompleteCleanup(t *testing.T) {
+	rt, a, b := developmentEffectPair(t)
+	_, err := rt.agents.withDispatch(t.Context(), a, func(ctx context.Context) (flow.SettleCommand, error) {
+		toolErr := rt.agents.withNativeToolEffect(ctx, a, "repo", "process-incomplete", func() (bool, error) {
+			return false, nativeprocess.ErrCleanupIncomplete
+		})
+		if !errors.Is(toolErr, nativeprocess.ErrCleanupIncomplete) {
+			t.Fatal("native Tool boundary lost cleanup error", toolErr)
+		}
+		// Studio may expose the error as a Tool reply and end its loop normally.
+		// A normal loop return cannot discharge the still active native writer.
+		return flow.SettleCommand{}, nil
+	})
+	if !errors.Is(err, flow.ErrOperationOwnerActive) {
+		t.Fatal("executor release accepted incomplete Tool cleanup", err)
+	}
+	source, err := rt.root.flow.ReadExecutionOperationSource(t.Context(), a.Project, a.RunID, "process-incomplete")
+	if err != nil || source.Operation.State != "active" {
+		t.Fatal("original operation was settled", source.Operation, err)
+	}
+	if ok, err := rt.root.flow.ReserveExecutionOperation(t.Context(), b, "process-next", "repo"); ok || err != nil && !errors.Is(err, flow.ErrOperationContended) {
+		t.Fatal("incomplete Tool writer lost same-key occupancy", ok, err)
 	}
 }

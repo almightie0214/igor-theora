@@ -75,7 +75,7 @@ func (e *AgentExecutor) executeAgentLoop(ctx context.Context, c LoopCommand, m R
 		if r.Outcome != "waiting" {
 			if saveErr := e.store.recordRunElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
 				r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
-				err = saveErr
+				err = errors.Join(err, saveErr)
 				return
 			}
 		}
@@ -83,7 +83,7 @@ func (e *AgentExecutor) executeAgentLoop(ctx context.Context, c LoopCommand, m R
 			// No durable terminal means no complete receipt, even if all model
 			// turns finished. Bridge must retain the original execution fence.
 			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
-			err = saveErr
+			err = errors.Join(err, saveErr)
 		}
 	}()
 	ctx = withWorkspaceObservation(ctx)

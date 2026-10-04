@@ -15,9 +15,11 @@ func (s *Store) WorkSession(ctx context.Context, q WorkExecutionRequest) (RunMan
 
 // WorkBudgetSource follows the exact retained work/accounting predecessor even
 // when a new conversation deliberately has no transcript source.
-func (s *Store) WorkBudgetSource(ctx context.Context,q WorkExecutionRequest) (RunManifest,error) {
- if q.ContextSourceRun != "" { return s.WorkSession(ctx,q) }
- return s.workSource(ctx,q,q.WorkspaceSourceRun,false)
+func (s *Store) WorkBudgetSource(ctx context.Context, q WorkExecutionRequest) (RunManifest, error) {
+	if q.ContextSourceRun != "" {
+		return s.WorkSession(ctx, q)
+	}
+	return s.workSource(ctx, q, q.WorkspaceSourceRun, false)
 }
 
 func (s *Store) workSource(ctx context.Context, q WorkExecutionRequest, source string, contextSource bool) (RunManifest, error) {
@@ -48,7 +50,7 @@ func (s *Store) readWorkSessionSource(ctx context.Context, q WorkExecutionReques
 	if err = validateWorkSource(q, m, assignment); err != nil {
 		return RunManifest{}, err
 	}
-	_, err = s.workSessionResult(ctx, m)
+	_, err = s.workSourceResult(ctx, q, m)
 	return m, err
 }
 

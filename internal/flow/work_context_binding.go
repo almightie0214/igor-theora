@@ -44,7 +44,7 @@ func (r Root) BindWorkContext(ctx context.Context, c BindWorkContextCommand) (ou
 		if e != nil || found {
 			return e
 		}
-		if e = r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); e != nil {
+		if e = r.store.validateExecutionClaim(ctx, tx, ExecutionClaim{Project: q.Project, RunID: q.RunID}); e != nil {
 			return e
 		}
 		if e = authenticateMaterialClaim(ctx, tx, q); e != nil {
@@ -78,6 +78,6 @@ func bindCurrentWorkContext(ctx context.Context, tx *sql.Tx, c BindWorkContextCo
 	if session != c.Session || prior != bound.ContextSourceRun && prior != q.RunID {
 		return out, ErrStaleRun
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE flow_workflow_session_sources SET execution_id=?,context_source=?,workspace_source=?,accounting_source=? WHERE project=? AND workflow_id=? AND purpose=? AND context_key=? AND context_source=? AND session_id=? AND selection_revision=?`, q.RunID,q.RunID, c.WorkspaceSourceRun, c.AccountingSourceRun, c.Project, q.WorkflowRun,q.SessionPurpose, q.ContextKey, prior, c.Session, selected.Revision)
+	_, err = tx.ExecContext(ctx, `UPDATE flow_workflow_session_sources SET execution_id=?,context_source=?,workspace_source=?,accounting_source=? WHERE project=? AND workflow_id=? AND purpose=? AND context_key=? AND context_source=? AND session_id=? AND selection_revision=?`, q.RunID, q.RunID, c.WorkspaceSourceRun, c.AccountingSourceRun, c.Project, q.WorkflowRun, q.SessionPurpose, q.ContextKey, prior, c.Session, selected.Revision)
 	return out, err
 }

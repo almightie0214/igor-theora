@@ -12,7 +12,7 @@ import (
 func TestLoopReopenAfterMultipleTurnsUsesLatestCheckpoint(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false)
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "recovery", WindowSteps: 10}}
-	current := recoveryClaimFixture(t, s, &command, &port)
+	recoveryClaimFixture(t, s, &command, &port)
 	sends := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		sends++
@@ -35,21 +35,20 @@ func TestLoopReopenAfterMultipleTurnsUsesLatestCheckpoint(t *testing.T) {
 	if _, err := s.db.Exec(`DROP TRIGGER interrupt_checkpoint`); err != nil {
 		t.Fatal(err)
 	}
-	nextRecoveryClaim(&command, current)
 	reopened, err := OpenStore(context.Background(), s.db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	http.store = reopened
 	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), command, http)
-	if err != nil || result.Outcome != "completed" || sends != 5 || result.Progress.Step != 5 || len(result.Calls) != 4 {
-		t.Fatalf("latest checkpoint resume: outcome=%s sends=%d progress=%d tools=%d err=%v", result.Outcome, sends, result.Progress.Step, len(result.Calls), err)
+	if !errors.Is(err, ErrConflict) || sends != 4 {
+		t.Fatalf("old execution was reactivated: outcome=%s sends=%d err=%v", result.Outcome, sends, err)
 	}
 }
 
 func TestLoopCrashAfterToolReceiptNeedsNoWaitRegistration(t *testing.T) {
 	s, c, port := automaticRuntime(t)
-	current := recoveryClaimFixture(t, s, &c, &port)
+	recoveryClaimFixture(t, s, &c, &port)
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -76,14 +75,13 @@ func TestLoopCrashAfterToolReceiptNeedsNoWaitRegistration(t *testing.T) {
 	if _, err := s.db.Exec(`DROP TRIGGER interrupt_checkpoint`); err != nil {
 		t.Fatal(err)
 	}
-	nextRecoveryClaim(&c, current)
 	reopened, err := OpenStore(context.Background(), s.db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	http.store = reopened
 	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, http)
-	if err != nil || result.Outcome != "completed" || calls != 2 || result.Budget.Steps != 2 {
+	if !errors.Is(err, ErrConflict) || calls != 1 {
 		t.Fatal(result.Outcome, calls, err)
 	}
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&tools); err != nil || tools != 1 {

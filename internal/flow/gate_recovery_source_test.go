@@ -24,6 +24,7 @@ func confirmationGateFixture(t *testing.T) (Root, ExecutionRequest, ReviewCandid
 	if err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, claim.Request.Project, claim.Request.RunID)
 	if _, err = r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: plan}); err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +45,7 @@ func TestConfirmedGateRetainsResultAndReentersFreshPreparation(t *testing.T) {
 	if err := r.SettleExecutionOperation(ctx, q, "gate", false); err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	result := successResult(q)
 	result.CommandID, result.ResultID = "stopped-gate", "stopped-gate"
 	result.Class, result.EffectState, result.Outputs = "effect_unknown", "unknown", nil
@@ -110,7 +112,7 @@ func assertGenericGateSourceMismatchRetained(t *testing.T, r Root, q ExecutionRe
 		if _, err := r.ConfirmExecutionOperation(t.Context(), c); err == nil {
 			t.Fatal("unverified Gate source or receipt accepted")
 		}
-		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID), 1, "unverified receipt released slot")
+		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?`, q.Project, q.RunID), 1, "unverified receipt deleted original resource history")
 		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operation_confirmations WHERE project=? AND run_id=?`, q.Project, q.RunID), 0, "unverified receipt partly persisted")
 	}
 }

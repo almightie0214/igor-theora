@@ -160,10 +160,6 @@ func prepareProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resour
 	if err != nil || reason != "" {
 		return empty, reason, err
 	}
-	// A full Project may still transfer ownership of a slot it already holds.
-	if waiting, found, err := prepareEligibleResumedClaim(ctx, tx, c, scope, rt, func(q ExecutionRequest) bool { return !projectWorkExcluded(excluded, q) }); found || err != nil {
-		return waiting, "", err
-	}
 	if reason != "" {
 		return empty, reason, nil
 	}

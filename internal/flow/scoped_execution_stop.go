@@ -55,7 +55,7 @@ func (r Root) stopExecution(ctx context.Context, tx *sql.Tx, caller ExecutionCon
 	if err != nil {
 		return err
 	}
-	if !scope.Active || scope.Epoch == 0 {
+	if !scope.Active {
 		return ErrExecutionStartStale
 	}
 	if !executionTargetOverlapsScope(command.Target, scope.Members) {

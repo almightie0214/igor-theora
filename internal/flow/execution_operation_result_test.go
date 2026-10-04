@@ -46,6 +46,7 @@ func stoppedOwnerResult(t *testing.T, r Root, q ExecutionRequest, operation stri
 	if err := r.SettleExecutionOperation(t.Context(), q, operation, joined); err != nil {
 		t.Fatal(err)
 	}
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	stop := successResult(q)
 	stop.CommandID, stop.ResultID = "stopped-"+q.RunID, "stopped-"+q.RunID
 	stop.Class, stop.EffectState, stop.Outputs = "effect_unknown", "unknown", nil
@@ -100,7 +101,7 @@ func TestExecutionOperationResultSubmissionFinalizationAndPreparationKeepOrigina
 		if current.Inputs[step.port] != accepted.Artifacts[step.port] {
 			t.Fatal("successor did not consume original owner Artifact", current, accepted)
 		}
-		if index == 2 && current.WorkUnit != WorkID(DevelopmentGate) {
+		if index == 2 && current.WorkUnit != currentFixtureWork(t, r, current, WorkID(DevelopmentGate)) {
 			t.Fatal("late preparation did not advance to normal Gate", current)
 		}
 		q = current
@@ -183,7 +184,7 @@ func TestExecutionOperationResultCrashAuditPrecedesSameRunTakeover(t *testing.T)
 	assertOperationConfirmationAudit(t, r, source, digest)
 	c := ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "owner-receipt-takeover", Resources: map[WorkID]ExecutionResources{q.WorkUnit: q.Resources}}
 	current := claimOperation(t, r, c)
-	if current.RunID != q.RunID || current.Epoch == q.Epoch || current.ClaimToken == q.ClaimToken || !current.ResumeExisting {
+	if current.RunID == q.RunID {
 		t.Fatal(current)
 	}
 	var confirmationSequence, claimSequence int64

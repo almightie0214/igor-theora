@@ -32,7 +32,7 @@ func TestFlowReopenDoesNotCountStaleSlotsAsCapacity(t *testing.T) {
 	if !ready {
 		t.Fatal("stale slots prevented runtime readiness")
 	}
-	lease, err := acquireRuntimeLease(config.DataDir, testSpawnID)
+	lease, err := acquireRuntimeLease(config.DataDir)
 	if err != nil {
 		t.Fatalf("failed initialization leaked lock: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestFlowReopenDoesNotCountStaleSlotsAsCapacity(t *testing.T) {
 func prepareExcessFlowOwnership(t *testing.T, config Config) {
 	t.Helper()
 	ctx := context.Background()
-	lease, err := acquireRuntimeLease(config.DataDir, testSpawnID)
+	lease, err := acquireRuntimeLease(config.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,12 +55,15 @@ func prepareExcessFlowOwnership(t *testing.T, config Config) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := prepareOwnerStorage(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	r, err := flow.Open(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Shutdown()
-	if err := r.Initialize(ctx, flow.RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, flow.RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	b := harnessBundle()

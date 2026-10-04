@@ -38,7 +38,7 @@ func (s *Store) allocateImplementationWorkspace(ctx context.Context, c WorkWorks
 		return WorktreeReceipt{}, err
 	}
 	q := c.Request
-	origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 	base, err := s.implementationWorkspaceBase(ctx, c, target, origin, authorize)
 	if err != nil {
 		return WorktreeReceipt{}, err

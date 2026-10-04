@@ -20,7 +20,7 @@ func loadTaskLifecycles(ctx context.Context, tx *sql.Tx, project ProjectKey, goa
 	if err != nil {
 		return nil, err
 	}
-	running, err := runningTasks(ctx, tx, project, scope.Epoch)
+	running, err := runningTasks(ctx, tx, project)
 	if err != nil {
 		return nil, err
 	}
@@ -62,10 +62,10 @@ func taskLifecycleStates(ctx context.Context, tx *sql.Tx, project ProjectKey) (m
 	return out, rows.Err()
 }
 
-func runningTasks(ctx context.Context, tx *sql.Tx, project ProjectKey, epoch int64) (map[TaskID]bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT w.task_id FROM flow_execution_records r JOIN flow_claims c ON c.project=r.project AND c.run_id=r.id
+func runningTasks(ctx context.Context, tx *sql.Tx, project ProjectKey) (map[TaskID]bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT w.task_id FROM flow_execution_records r
  JOIN flow_workflows w ON w.project=r.project AND w.id=r.workflow_id
- WHERE r.project=? AND r.epoch=? AND r.state='running' AND c.state='active'`, project, epoch)
+ WHERE r.project=? AND r.state='running'`, project)
 	if err != nil {
 		return nil, err
 	}

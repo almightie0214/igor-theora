@@ -341,10 +341,10 @@ func logProductCompletionDiagnostics(t *testing.T, f *sessionFixture, bundle flo
 		var calls, tools, processes, rejected int
 		var step uint64
 		err := f.server.runtime.database.QueryRowContext(ctx, `SELECT
-		 (SELECT count(*) FROM studio_http_intents WHERE run_id=?),
+		 (SELECT count(*) FROM studio_http_intents WHERE json_extract(owner,'$.Studio.AgentRun')=?),
 		 (SELECT count(*) FROM studio_tool_calls WHERE run_id=?),
 		 (SELECT count(*) FROM studio_process_calls WHERE run_id=?),
-		 (SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE i.run_id=? AND r.kind='submission_processing'),
+		 (SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND r.kind='submission_processing'),
 		 (SELECT COALESCE(MAX(step),0) FROM studio_progress WHERE run_id=?)`, run.ID, run.ID, run.ID, run.ID, run.ID).Scan(&calls, &tools, &processes, &rejected, &step)
 		t.Logf("product receipts: agent_run=%s model_intents=%d tools=%d processes=%d rejected_submissions=%d latest_step=%d error=%v", run.ID, calls, tools, processes, rejected, step, err)
 		after := uint64(0)
@@ -355,7 +355,7 @@ func logProductCompletionDiagnostics(t *testing.T, f *sessionFixture, bundle flo
 		t.Logf("product latest checkpoints: %+v error=%v", checkpoints, err)
 		if rejected > 0 {
 			var raw []byte
-			err := f.server.runtime.database.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE i.run_id=? AND r.kind='submission_processing' ORDER BY i.rowid DESC LIMIT 1`, run.ID).Scan(&raw)
+			err := f.server.runtime.database.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE json_extract(i.owner,'$.Studio.AgentRun')=? AND r.kind='submission_processing' ORDER BY i.rowid DESC LIMIT 1`, run.ID).Scan(&raw)
 			t.Logf("product latest submission processing: %s error=%v", raw, err)
 		}
 	}

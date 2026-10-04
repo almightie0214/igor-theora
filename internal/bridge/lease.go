@@ -19,7 +19,7 @@ type leaseMetadata struct {
 	PID     int    `json:"pid"`
 }
 
-func acquireRuntimeLease(dataDir, spawnID string) (*runtimeLease, error) {
+func acquireRuntimeLease(dataDir string) (*runtimeLease, error) {
 	lockPath := filepath.Join(dataDir, "bridge.lock")
 	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -32,12 +32,7 @@ func acquireRuntimeLease(dataDir, spawnID string) (*runtimeLease, error) {
 		}
 		return nil, fmt.Errorf("lock runtime lease %q: %w", lockPath, err)
 	}
-	lease := &runtimeLease{file: file}
-	if err := lease.writeMetadata(spawnID); err != nil {
-		_ = lease.Close()
-		return nil, fmt.Errorf("write runtime lease metadata %q: %w", lockPath, err)
-	}
-	return lease, nil
+	return &runtimeLease{file: file}, nil
 }
 
 func (lease *runtimeLease) writeMetadata(spawnID string) error {

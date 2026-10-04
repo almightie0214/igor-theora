@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestClaimReceiptsAndLease(t *testing.T) {
+func TestClaimReceiptsAndSingleExecutorLifetime(t *testing.T) {
 	ctx := context.Background()
 	path := storePath(t)
 	db := fileDatabase(t, path)
@@ -25,11 +25,11 @@ func TestClaimReceiptsAndLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: 30 * time.Second, Now: func() time.Time { return now }}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{Now: func() time.Time { return now }}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: 30 * time.Second}); !errors.Is(err, ErrRuntimeUnavailable) {
+	if err = r.Initialize(ctx, RuntimePolicy{}); !errors.Is(err, ErrRuntimeUnavailable) {
 		t.Fatalf("double init %v", err)
 	}
 	req := assertClaimReceipts(t, r, b)
@@ -88,33 +88,20 @@ func assertNoReadyReceipt(t *testing.T, r Root, c ClaimCommand) {
 func assertLeaseLiveness(t *testing.T, r Root, req *ExecutionRequest, now *time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	renew := RenewLeaseCommand{Project: req.Project, CommandID: "renew", RunID: req.RunID, Epoch: req.Epoch, ClaimToken: req.ClaimToken}
-	*now = now.Add(20 * time.Second)
-	lease, err := r.RenewLease(ctx, renew)
-	if err != nil {
-		t.Fatal(err)
+	claim := ExecutionClaim{Project: req.Project, RunID: req.RunID}
+	*now = now.Add(24 * time.Hour)
+	if err := r.WithExecutionClaim(ctx, claim, func() error { return nil }); err != nil {
+		t.Fatal("elapsed time revoked live executor", err)
 	}
-	*now = now.Add(20 * time.Second)
-	leaseAgain, err := r.RenewLease(ctx, renew)
-	if err != nil || leaseAgain != lease {
-		t.Fatalf("renew replay %v", err)
+	foreign := claim
+	foreign.Project = "foreign"
+	if err := r.WithExecutionClaim(ctx, foreign, func() error { return nil }); !errors.Is(err, ErrStaleRun) {
+		t.Fatal("foreign project gained authority", err)
 	}
-	renew.CommandID = "bad-token"
-	renew.ClaimToken = "bad"
-	if _, err = r.RenewLease(ctx, renew); !errors.Is(err, ErrStaleRun) {
-		t.Fatalf("token %v", err)
-	}
-	renew.ClaimToken = req.ClaimToken
-	renew.CommandID = "foreign"
-	renew.Project = "foreign"
-	if _, err = r.RenewLease(ctx, renew); !errors.Is(err, ErrStaleRun) {
-		t.Fatalf("scope %v", err)
-	}
-	renew.Project = req.Project
-	renew.CommandID = "expired"
-	*now = now.Add(10 * time.Second)
-	if _, err = r.RenewLease(ctx, renew); !errors.Is(err, ErrStaleRun) {
-		t.Fatalf("expiry %v", err)
+	missing := claim
+	missing.RunID = "missing"
+	if err := r.WithExecutionClaim(ctx, missing, func() error { return nil }); !errors.Is(err, ErrStaleRun) {
+		t.Fatal("unknown execution gained authority", err)
 	}
 }
 
@@ -125,15 +112,12 @@ func assertEpochReopen(t *testing.T, path string, req *ExecutionRequest, now tim
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: 30 * time.Second, Now: func() time.Time { return now.Add(-24 * time.Hour) }}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{Now: func() time.Time { return now.Add(-24 * time.Hour) }}); err != nil {
 		t.Fatal(err)
 	}
-	if r.store.runtime.epoch <= req.Epoch {
-		t.Fatal("epoch did not advance")
-	}
-	renew := RenewLeaseCommand{Project: req.Project, CommandID: "old-epoch", RunID: req.RunID, Epoch: req.Epoch, ClaimToken: req.ClaimToken}
-	if _, err = r.RenewLease(ctx, renew); !errors.Is(err, ErrStaleRun) {
-		t.Fatalf("epoch %v", err)
+	claim := ExecutionClaim{Project: req.Project, RunID: req.RunID}
+	if err = r.WithExecutionClaim(ctx, claim, func() error { return nil }); !errors.Is(err, ErrStaleRun) {
+		t.Fatalf("reopened execution regained authority: %v", err)
 	}
 	c := ClaimCommand{Project: req.Project, Goal: req.Goal, CommandID: "first", ReplayClass: ReplaySideEffectFree}
 	replay, err := r.Claim(ctx, c)
@@ -150,7 +134,7 @@ func TestClaimRollbackAndPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertInvalidRuntimePolicies(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Second}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	b := validBundle()
@@ -164,7 +148,7 @@ func TestClaimRollbackAndPolicy(t *testing.T) {
 	if _, err = r.Claim(ctx, c); err == nil {
 		t.Fatal("injected failure accepted")
 	}
-	for _, table := range []string{"flow_executions", "flow_claims"} {
+	for _, table := range []string{"flow_executions", "flow_execution_resources"} {
 		var count int
 		if err = db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s %d %v", table, count, err)
@@ -174,8 +158,8 @@ func TestClaimRollbackAndPolicy(t *testing.T) {
 	if err = db.QueryRow("SELECT state FROM flow_work_progress WHERE id='n-a'").Scan(&state); err != nil || state != "pending" {
 		t.Fatalf("partial projection %s %v", state, err)
 	}
-	if len(r.store.runtime.deadlines) != 0 {
-		t.Fatal("uncommitted deadline")
+	if len(r.store.runtime.liveExecutions) != 0 {
+		t.Fatal("uncommitted executor acquired live occupancy")
 	}
 	if _, err = db.Exec("DROP TRIGGER reject_claim"); err != nil {
 		t.Fatal(err)

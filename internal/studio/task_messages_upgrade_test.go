@@ -92,7 +92,7 @@ func seedPredecessorTaskHistory(t *testing.T, old *Store) LoopCommand {
 	if _, err = old.db.Exec(`INSERT INTO studio_message_boundaries(run_id,invocation) VALUES(?, 'original-invocation'), (?, 'fixed-empty-invocation')`, loop.Run, loop.Run); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = old.db.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES('original-dispatch',(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'),'Epoch',json_extract(admission,'$.Origin.WorkExecution.Epoch'),'ClaimToken',json_extract(admission,'$.Origin.WorkExecution.ClaimToken'))) FROM studio_runs WHERE run_id=?),'original-selection','{"effect":"unknown"}')`, loop.Run); err != nil {
+	if _, err = old.db.Exec(`INSERT INTO studio_http_intents(dispatch,owner,selection,evidence) VALUES('original-dispatch',(SELECT json_object('Kind','studio','Project',project,'Studio',json_object('AgentRun',run_id,'Execution',json_extract(admission,'$.Origin.WorkExecution.RunID'))) FROM studio_runs WHERE run_id=?),'original-selection','{"effect":"unknown"}')`, loop.Run); err != nil {
 		t.Fatal(err)
 	}
 	return loop

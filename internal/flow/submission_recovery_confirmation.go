@@ -34,6 +34,6 @@ func submissionRecoveryConfirmed(ctx context.Context, tx *sql.Tx, project Projec
 		return false, err
 	}
 	var retained int
-	err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, project, run, project, run).Scan(&retained)
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_records WHERE project=? AND id=? AND state='running'`, project, run).Scan(&retained)
 	return err == nil && retained == 0, err
 }

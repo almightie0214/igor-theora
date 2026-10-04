@@ -55,6 +55,7 @@ func completeFreshRestartReview(t *testing.T, r Root, c TaskCompletionRecoveryCo
 		if stage == DevelopmentFinalize {
 			result = developmentStageResult(q, stage, DevelopmentFinalized, "complete-finalization")
 		}
+		joinExecutionFixture(t, r, q.Project, q.RunID)
 		receipt, err := r.SettleDevelopment(t.Context(), result, developmentApplication(t, r, result))
 		if err != nil {
 			t.Fatal(stage, err)

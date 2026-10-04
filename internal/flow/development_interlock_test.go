@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestDevelopmentSiblingUnknownEffectSurvivesExpansionAndReopen(t *testing.T) {
@@ -24,7 +23,7 @@ func TestDevelopmentSiblingUnknownEffectSurvivesExpansionAndReopen(t *testing.T)
 		t.Fatal("unrelated unknown effect changed source-owned expansion", accepted, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, unknown.Project)
@@ -44,9 +43,7 @@ func TestDevelopmentSiblingUnknownEffectSurvivesExpansionAndReopen(t *testing.T)
 	if err != nil || claim.Request == nil {
 		t.Fatalf("independent branch blocked: %+v %v", claim, err)
 	}
-	if claim.Request.WorkUnit != WorkID(DevelopmentFinalize) {
-		t.Fatalf("unknown branch replayed: %+v", claim.Request)
-	}
+	assertFixtureAuthoredWork(t, r, *claim.Request, WorkID(DevelopmentFinalize))
 }
 
 func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
@@ -56,6 +53,7 @@ func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
 	parked.Class, parked.Outcome, parked.Outputs = "budget_exhausted", "", nil
 	parked.ReplayClass = ReplaySideEffectFree
 	parked.Checkpoint, parked.RemainingWork, parked.BudgetEvidence = []byte("checkpoint"), "remaining", "old-budget"
+	joinExecutionFixture(t, r, parked.Project, parked.RunID)
 	sealed, err := r.Settle(ctx, parked)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +65,10 @@ func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: parked.Project, Goal: "goal-id", CommandID: "resumed"})
+	if err == nil && claim.Request != nil && claim.Request.ContinuationRun != parked.RunID {
+		assertFixtureAuthoredWork(t, r, *claim.Request, WorkID(DevelopmentFinalize))
+		claim, err = r.Claim(ctx, ClaimCommand{Project: parked.Project, Goal: "goal-id", CommandID: "resumed-after-finalizer"})
+	}
 	if err != nil || claim.Request == nil {
 		t.Fatalf("resume: %+v %v", claim, err)
 	}
@@ -83,20 +85,38 @@ func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
 		t.Fatal("old result changed current Run or graph")
 	}
 	assertDevelopmentRunSlot(t, r, claim.Request.RunID, "active")
-	current := developmentStageResult(*claim.Request, DevelopmentImplement, DevelopmentSubmitted, "resumed-result")
+	assertSiblingFinalizationAfterResume(t, r, *claim.Request)
+}
+
+func assertSiblingFinalizationAfterResume(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	ctx := context.Background()
+	current := developmentStageResult(q, DevelopmentImplement, DevelopmentSubmitted, "resumed-result")
+	joinExecutionFixture(t, r, q.Project, q.RunID)
 	if _, err := r.SettleDevelopment(ctx, current, developmentApplication(t, r, current)); err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: current.Project, Goal: "goal-id", CommandID: "after-review"})
-	if err != nil || next.Request == nil || (next.Request.WorkUnit != WorkID(DevelopmentFinalize) && next.Request.WorkUnit != WorkID("sibling-"+string(DevelopmentFinalize))) {
+	if err != nil || next.Request == nil {
 		t.Fatalf("expected finalization before Prepare: %+v %v", next, err)
 	}
+	assertFixtureAuthoredWork(t, r, *next.Request, WorkID("sibling-"+string(DevelopmentFinalize)))
 }
 
 func assertDevelopmentRunSlot(t *testing.T, r Root, run, want string) {
 	t.Helper()
-	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", run).Scan(&state); err != nil || state != want {
-		t.Fatalf("Run slot: %s, want %s: %v", state, want, err)
+	var project ProjectKey
+	var observations int
+	if err := r.store.db.QueryRow("SELECT project FROM flow_executions WHERE id=?", run).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	if want == "active" {
+		if !runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: project, RunID: run}) {
+			t.Fatal("execution lost its physical owner", run)
+		}
+		return
+	}
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_execution_observations WHERE project=? AND run_id=?", project, run).Scan(&observations); err != nil || observations != 1 {
+		t.Fatal("ended execution lost its exact observation", run, observations, err)
 	}
 }

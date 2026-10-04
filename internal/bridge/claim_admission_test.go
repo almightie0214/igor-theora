@@ -49,7 +49,7 @@ func TestStudioClaimRequestPreservesFreshRecoveryProvenance(t *testing.T) {
 
 func assertClaimIdentity(t *testing.T, converted studio.WorkExecutionRequest, request flow.ExecutionRequest) {
 	t.Helper()
-	if converted.Project != string(request.Project) || converted.Goal != string(request.Goal) || converted.Task != string(request.Task) || converted.WorkUnit != string(request.WorkUnit) || converted.RunID != request.RunID || converted.ClaimToken != request.ClaimToken || converted.WorkflowRun != request.WorkflowRun {
+	if converted.Project != string(request.Project) || converted.Goal != string(request.Goal) || converted.Task != string(request.Task) || converted.WorkUnit != string(request.WorkUnit) || converted.RunID != request.RunID || converted.WorkflowRun != request.WorkflowRun {
 		t.Fatal("claim identity changed during conversion")
 	}
 }
@@ -122,14 +122,12 @@ func claimConversionFixture() (flow.ExecutionRequest, flow.ClaimMaterial) {
 	policy := flow.RetryPolicy{Revision: 3, MaxRetries: 2, OnExhausted: flow.ExhaustedPark}
 	node := flow.WorkUnit{ID: "node", Key: "node", ExecutorKey: "executor", Policy: &policy, Inputs: []flow.Port{{Name: "source", Type: "text"}}}
 	request := flow.ExecutionRequest{
-		Project:    "project",
-		Goal:       "goal",
-		Task:       "task",
-		WorkUnit:   "node",
-		RunID:      "run",
-		Epoch:      5,
-		ClaimToken: "claim",
-		TaskGraph:  flow.GraphRevision{ID: "goal-graph", Revision: 6, ContentDigest: [32]byte{1}},
+		Project:   "project",
+		Goal:      "goal",
+		Task:      "task",
+		WorkUnit:  "node",
+		RunID:     "run",
+		TaskGraph: flow.GraphRevision{ID: "goal-graph", Revision: 6, ContentDigest: [32]byte{1}},
 
 		WorkflowRun:     "workflow",
 		ExecutorKey:     "executor",

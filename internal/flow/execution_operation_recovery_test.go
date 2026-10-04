@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestExecutionOperationCompletedReceiptAfterTakeover(t *testing.T) {
@@ -29,7 +28,7 @@ func TestExecutionOperationCompletedReceiptAfterTakeover(t *testing.T) {
 	approveClaimFixture(t, reopened, original.Project)
 	c.CommandID = "takeover"
 	current := claimOperation(t, reopened, c)
-	if !current.ResumeExisting || current.RunID != original.RunID {
+	if current.RunID == original.RunID {
 		t.Fatal("same Run was not transferred", current)
 	}
 	if ok, err := reopened.ReserveExecutionOperation(ctx, current, "capture", "repo"); !ok || err != nil {
@@ -58,7 +57,7 @@ func reopenOperationRuntime(t *testing.T, r Root) Root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(context.Background(), RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	return reopened
@@ -121,7 +120,7 @@ func TestExecutionOperationGateConfirmationRetainsOtherEffect(t *testing.T) {
 	}
 }
 
-func TestStaleOperationBlocksOnlyItsExactResource(t *testing.T) {
+func TestRestartedOperationHistoryDoesNotHoldResources(t *testing.T) {
 	ctx := context.Background()
 	r, _, c := operationFixture(t)
 	c.Resources["n-a"] = ExecutionResources{WritePaths: c.Resources["n-a"].WritePaths, OperationKeys: []string{"repo-a"}}
@@ -134,14 +133,18 @@ func TestStaleOperationBlocksOnlyItsExactResource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, reopened, c.Project)
 	c.CommandID = "fresh-b"
-	independent, err := reopened.Claim(ctx, c)
-	if err != nil || independent.Request == nil || independent.Request.WorkUnit != "n-b" {
-		t.Fatal("unrelated resource remained blocked", independent, err)
+	next := claimOperation(t, reopened, c)
+	if next.RunID == a.RunID {
+		t.Fatal("old execution identity reused")
+	}
+	reserveOperation(t, reopened, next, "new-process", next.Resources.OperationKeys[0])
+	if source := readOperationSource(t, reopened, a, "process-a"); source.Operation.State != "active" {
+		t.Fatal("startup rewrote old operation history")
 	}
 }
 
@@ -172,7 +175,7 @@ func TestExecutionOperationConfirmationRollsBackAndRetries(t *testing.T) {
 	}
 }
 
-func TestExecutionOperationNoIntentRequiresStaleEpoch(t *testing.T) {
+func TestExecutionOperationNoIntentRequiresEndedOwner(t *testing.T) {
 	ctx := context.Background()
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)

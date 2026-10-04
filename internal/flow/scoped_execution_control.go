@@ -207,7 +207,7 @@ func (r Root) PreviewExecutionStart(ctx context.Context, caller ExecutionControl
 	defer s.admission.Unlock()
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	if s.closed || s.runtime.epoch == 0 {
+	if s.closed || !s.runtime.initialized {
 		return out, ErrRuntimeUnavailable
 	}
 	conn, err := s.connection(ctx)
@@ -267,12 +267,12 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionControlCaller,
 		if err = clearProjectExecutionHolds(ctx, tx, command.Target.Project); err != nil {
 			return err
 		}
-		scope, err = installExecutionStartScope(ctx, tx, command.CommandID, preview, scope, r.store.runtime.epoch)
+		scope, err = installExecutionStartScope(ctx, tx, command.CommandID, preview, scope)
 		if err != nil {
 			return err
 		}
 		out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: scope.Revision, Graphs: preview.Graphs, Members: scope.Members, Added: preview.Added, StoppedRuns: hold.Runs, Disposition: preview.Disposition, Blockers: preview.Blockers, Principal: caller.Principal, Reason: command.Reason}
-		if err = registerExecutionStartWorkflows(ctx, tx, command, preview.Members, &out); err != nil {
+		if err = registerExecutionStartWorkflows(ctx, tx, &r.store.runtime, command, preview.Members, &out); err != nil {
 			return err
 		}
 		return persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out)
@@ -297,7 +297,7 @@ func (r Root) recordExecutionStartObservation(ctx context.Context, tx *sql.Tx, c
 	return true, out, err
 }
 
-func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID string, preview ExecutionStartPreview, scope ExecutionScopeReceipt, epoch int64) (ExecutionScopeReceipt, error) {
+func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID string, preview ExecutionStartPreview, scope ExecutionScopeReceipt) (ExecutionScopeReceipt, error) {
 	if scope.Revision >= math.MaxInt64 {
 		return scope, ErrExecutionStartStale
 	}
@@ -306,7 +306,7 @@ func installExecutionStartScope(ctx context.Context, tx *sql.Tx, commandID strin
 	if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys=ON"); err != nil {
 		return scope, err
 	}
-	next := ExecutionScopeReceipt{Project: preview.Target.Project, CommandID: commandID, Revision: scope.Revision + 1, Epoch: epoch, Active: true, Target: preview.Target, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: preview.Members, Change: ScopeChange{Kind: "replace", Added: preview.Members}}
+	next := ExecutionScopeReceipt{Project: preview.Target.Project, CommandID: commandID, Revision: scope.Revision + 1, Active: true, Target: preview.Target, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: preview.Members, Change: ScopeChange{Kind: "replace", Added: preview.Members}}
 	return next, persistExecutionScope(ctx, tx, next)
 }
 

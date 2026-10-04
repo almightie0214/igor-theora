@@ -37,7 +37,7 @@ func TestRecoveredGateRepairPreservesStoppedResultAndReport(t *testing.T) {
 		t.Fatal("repair evidence became a passing Gate", accepted, err)
 	}
 	after := readOperationSource(t, r, q, "gate")
-	if !bytes.Equal(source.Result, after.Result) || after.ResultDigest != source.ResultDigest || after.CurrentEpoch != source.CurrentEpoch || after.CurrentClaimToken != source.CurrentClaimToken {
+	if !bytes.Equal(source.Result, after.Result) || after.ResultDigest != source.ResultDigest || after.Request.Project != source.Request.Project || after.Request.RunID != source.Request.RunID {
 		t.Fatal("original stopped result changed")
 	}
 	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, binding.Gate.Digest, result, ""); err != nil || !reflect.DeepEqual(replay, accepted) {
@@ -76,7 +76,7 @@ func TestRecoveredGateViolationUsesExistingCorrectionWorkflow(t *testing.T) {
 		t.Fatal("missing original Gate report and correction plan", accepted, err)
 	}
 	after := readOperationSource(t, r, q, "gate")
-	if !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest || after.CurrentClaimToken != source.CurrentClaimToken {
+	if !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest || after.Request.RunID != source.Request.RunID {
 		t.Fatal("correction rewrote original stopped Gate")
 	}
 	assignment := claimCorrectionAssignment(t, r, q.Project, "gate-triage", "gate-assignment", "gate-assignment")
@@ -120,6 +120,7 @@ func recoveredCorrectionGateFixture(t *testing.T) (Root, ExecutionRequest, Revie
 		WorkID(DevelopmentGate): {WritePaths: []string{t.TempDir()}, EffectKeys: []string{"gate-repository"}}}
 	for _, stage := range []DevelopmentStage{DevelopmentImplement, DevelopmentFinalize, DevelopmentPrepare} {
 		result := normalizedOwnerResult(t, r, q, stage)
+		joinExecutionFixture(t, r, q.Project, q.RunID)
 		if _, err := r.SettleDevelopmentResult(t.Context(), result, ""); err != nil {
 			t.Fatal(stage, err)
 		}

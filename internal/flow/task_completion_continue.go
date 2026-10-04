@@ -59,7 +59,7 @@ func taskCompletionPendingResumeReceipt(ctx context.Context, tx *sql.Tx, q Execu
 	err := tx.QueryRowContext(ctx, `SELECT r.id,r.state,r.result,n.state FROM flow_work_records n
  JOIN flow_execution_records r ON r.project=n.project AND r.id=n.current_execution
  WHERE n.project=? AND n.workflow_id=? AND n.id=?
- AND NOT EXISTS(SELECT 1 FROM flow_claims c WHERE c.project=r.project AND c.run_id=r.id)`, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&current, &runState, &raw, &state)
+ AND r.state!='running'`, q.Project, q.WorkflowRun, q.WorkUnit).Scan(&current, &runState, &raw, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return resume, ErrResumeDenied
 	}

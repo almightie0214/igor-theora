@@ -119,7 +119,7 @@ func TestWorktreeRecoveryRejectsForeignOrLive(t *testing.T) {
 			case "changed-branch":
 				worktreeGit(t, r.GitRepository, "symbolic-ref", r.WorktreeBranchRef, "refs/heads/other")
 			case "changed-intent":
-				r.Origin.ClaimToken = "foreign"
+				r.Origin.RunID = "foreign"
 			}
 			if _, err := RecoverWorktreeAllocation(context.Background(), r, lease); err == nil {
 				t.Fatal("unsafe allocation recovered")

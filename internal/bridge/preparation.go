@@ -15,7 +15,7 @@ type PreparationArtifact = flow.DevelopmentPrepareEvidence
 // PrepareIntegrationEvidence validates and converts Studio executor evidence.
 // Flow owns the result envelope and clean/conflict business interpretation.
 func PrepareIntegrationEvidence(ctx context.Context, q flow.ExecutionRequest, c studio.CandidateCommand, port studio.WorktreeLeasePort) (flow.DevelopmentPrepareEvidence, error) {
-	expected := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	expected := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 	if c.Workspace.Origin != expected {
 		return flow.DevelopmentPrepareEvidence{}, studio.ErrConflict
 	}

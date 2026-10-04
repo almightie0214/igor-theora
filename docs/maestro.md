@@ -149,7 +149,7 @@ server restart나 ordinary recovery poll은 새 Start를 만들지 않으며, �
 회수한다. 재평가 가능한 owner 대기와 obsolete 명령은 성공 receipt와 구분하며, 한 Task의
 차단이 다른 Task의 복구를 막지 않는다. 의미적 거절은 원 receipt에 이유를 남기고 같은 incident의
 다음 계획 generation으로 연결한다. 조사 자체의 invalid submission, model 대기와 Tool 미확정
-효과는 기존 Studio 처리·takeover 계약을 사용한다. 현재 지원하는 계획은 원 scope 안의 안내를
+효과는 기존 Studio 처리·신규 시도 계약을 사용한다. 현재 지원하는 계획은 원 scope 안의 안내를
 통한 continuation, 같은 Start의 owner-verified fresh 작업, 재관측 대기와 구체적 사용자 판단 요청이다.
 모델이 `fresh_work` 권한을 발급하지 않으며, Conductor의 제안이나 같은 incident의 결정 재사용도
 현재 source·scope·owner 검증을 생략하지 않는다.

@@ -56,8 +56,11 @@ func (r Root) ApplyInvestigation(ctx context.Context, c InvestigationCommand) (o
 		if e != nil || found {
 			return e
 		}
-		if r.store.runtime.epoch == 0 {
+		if !r.store.runtime.initialized {
 			return ErrRuntimeUnavailable
+		}
+		if runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: c.Project, RunID: c.Source}) {
+			return ErrOperationContended
 		}
 		item, e := readInvestigation(ctx, tx, c.Project, c.Source)
 		if e != nil {
@@ -292,13 +295,6 @@ func validateInvestigationContinuation(ctx context.Context, tx *sql.Tx, c Invest
 	}
 	if err = validateInvestigationEvidence(ctx, tx, item, p); err != nil {
 		return err
-	}
-	var pending int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations o WHERE project=? AND run_id=? AND `+executionOperationLocalHold, c.Project, c.Source).Scan(&pending); err != nil {
-		return err
-	}
-	if pending != 0 {
-		return ErrInvestigation
 	}
 	return nil
 }

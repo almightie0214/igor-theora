@@ -39,7 +39,7 @@ func (a *agentRuntime) developmentMaterial(ctx context.Context, q flow.Execution
 }
 
 func developmentOrigin(q flow.ExecutionRequest) studio.WorktreeOrigin {
-	return studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	return studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), WorkUnit: string(q.WorkUnit), RunID: q.RunID}
 }
 
 func (a *agentRuntime) developmentLease(q flow.ExecutionRequest, origin studio.WorktreeOrigin) studio.WorktreeLeasePort {

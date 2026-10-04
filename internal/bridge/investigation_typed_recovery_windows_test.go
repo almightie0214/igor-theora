@@ -82,7 +82,7 @@ func captureTypedRecoverySource(t *testing.T, f *sessionFixture, bundle flow.Goa
 func completeTypedRecovery(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, before flow.ExecutionScopeReceipt) (studio.RunManifest, flow.RuntimeQuery) {
 	t.Helper()
 	recoveredScope, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
-	if err != nil || recoveredScope.CommandID != before.CommandID || recoveredScope.Revision != before.Revision || recoveredScope.Epoch != before.Epoch || !recoveredScope.Active {
+	if err != nil || recoveredScope.CommandID != before.CommandID || recoveredScope.Revision != before.Revision || !recoveredScope.Active {
 		t.Fatal("automatic replacement changed Start authority", recoveredScope, err)
 	}
 	// The first provider returned a real work stop. The ordinary fixture model
@@ -185,7 +185,7 @@ func assertTypedRecoveryContinuity(t *testing.T, f *sessionFixture, before flow.
 func assertTypedCompletionScope(t *testing.T, f *sessionFixture, before flow.ExecutionScopeReceipt) {
 	t.Helper()
 	after, err := f.server.runtime.root.flow.QueryExecutionScope(t.Context(), "project")
-	if err != nil || after.CommandID != before.CommandID || after.Epoch != before.Epoch || after.Revision != before.Revision+1 || after.Active || after.EndReason != "quiescent" {
+	if err != nil || after.CommandID != before.CommandID || after.Revision != before.Revision+1 || after.Active || after.EndReason != "quiescent" {
 		t.Fatal("completion did not quiesce the original Start", before, after, err)
 	}
 }

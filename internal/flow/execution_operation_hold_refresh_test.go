@@ -22,7 +22,7 @@ func TestOperationHoldOwnerReopenRefreshesAtomically(t *testing.T) {
 			if err := r.ReleaseExecutionOperationResources(t.Context(), releaseOperationCommand(q, "process-original", "repo")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := r.store.db.Exec(previousOperationHolds); err != nil {
+			if _, err := r.store.db.Exec(strings.ReplaceAll(previousOperationHolds, "DROP TRIGGER ", "DROP TRIGGER IF EXISTS ")); err != nil {
 				t.Fatal(err)
 			}
 			before := operationHoldSnapshot(t, r.store.db)
@@ -64,7 +64,7 @@ func assertCurrentOperationHolds(t *testing.T, db *sql.DB, before []string) {
 	if !reflect.DeepEqual(before[2:], got[2:]) {
 		t.Fatal("owner refresh rewrote operation/release/receipt rows")
 	}
-	if strings.Contains(got[0], "LIKE 'process-%'") || strings.Contains(got[1], "LIKE 'process-%'") {
+	if got[0] != "" || got[1] != "" {
 		t.Fatal("previous predicate survived reopen")
 	}
 }
@@ -72,8 +72,8 @@ func assertCurrentOperationHolds(t *testing.T, db *sql.DB, before []string) {
 func operationHoldSnapshot(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	queries := []string{
-		`SELECT sql FROM sqlite_master WHERE name='flow_execution_operation_insert_hold'`,
-		`SELECT sql FROM sqlite_master WHERE name='flow_execution_operation_update_hold'`,
+		`SELECT coalesce((SELECT sql FROM sqlite_master WHERE name='flow_execution_operation_insert_hold'),'')`,
+		`SELECT coalesce((SELECT sql FROM sqlite_master WHERE name='flow_execution_operation_update_hold'),'')`,
 		`SELECT coalesce(group_concat(v),'') FROM (SELECT project||run_id||operation_id||effect_key||hex(claim)||state v FROM flow_execution_operations ORDER BY project,run_id,operation_id)`,
 		`SELECT coalesce(group_concat(v),'') FROM (SELECT project||run_id||operation_id||effect_key||hex(claim)||hex(receipt_digest) v FROM flow_execution_operation_releases ORDER BY project,run_id,operation_id)`,
 		`SELECT coalesce(group_concat(v),'') FROM (SELECT hex(command_id)||hex(payload_digest)||hex(result_identity) v FROM flow_receipts ORDER BY project,command_id)`,

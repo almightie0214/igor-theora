@@ -162,7 +162,7 @@ func (r Root) ApplyTaskRequirements(ctx context.Context, caller ExecutionControl
 	err = guard(approved.Preview.Sources, func(groups []WorkRecoveryBinding) error {
 		return r.store.write(ctx, func(tx *sql.Tx) error {
 			var e error
-			out, e = adoptTaskRequirements(ctx, tx, approved, groups)
+			out, e = adoptTaskRequirements(ctx, tx, &r.store.runtime, approved, groups)
 			return e
 		})
 	})

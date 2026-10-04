@@ -8,7 +8,7 @@ import (
 )
 
 func TestIntegrationConfirmationRejectsMismatchedEvidence(t *testing.T) {
-	for _, name := range []string{"project", "intent", "reservation", "run", "epoch", "token", "head", "tree", "target", "ref"} {
+	for _, name := range []string{"project", "intent", "reservation", "run", "head", "tree", "target", "ref"} {
 		t.Run(name, func(t *testing.T) {
 			r, c := confirmationFixture(t)
 			switch name {
@@ -20,10 +20,6 @@ func TestIntegrationConfirmationRejectsMismatchedEvidence(t *testing.T) {
 				c.Evidence.Reservation = "other"
 			case "run":
 				c.Evidence.RunID = "other"
-			case "epoch":
-				c.Evidence.Epoch++
-			case "token":
-				c.Evidence.ClaimToken = "other"
 			case "head":
 				c.Evidence.ObservedHead = strings.Repeat("f", 40)
 			case "tree":
@@ -46,24 +42,27 @@ func TestIntegrationConfirmationRejectsMismatchedEvidence(t *testing.T) {
 
 func TestIntegrationConfirmationCannotCompleteNewerRun(t *testing.T) {
 	r, c := confirmationFixture(t)
-	_, err := r.store.db.Exec(`INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,claim_token,fixed_inputs,fixed_policy,replay_class,origin)
- SELECT project,'new-run',workflow_id,work_unit,task_graph_id,task_graph_revision,epoch,'new-token',fixed_inputs,fixed_policy,replay_class,origin FROM flow_executions WHERE id=?`, c.Evidence.RunID)
-	if err == nil {
-		_, err = r.store.db.Exec(`INSERT INTO flow_claims SELECT project,'new-run',epoch,'new-token','active',lease_duration_ns,lease_observed_utc FROM flow_claims WHERE run_id=?`, c.Evidence.RunID)
-	}
+	_, err := r.store.db.Exec(`INSERT INTO flow_executions(project,id,workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,origin)
+ SELECT project,'new-run',workflow_id,work_unit,task_graph_id,task_graph_revision,fixed_inputs,fixed_policy,replay_class,origin FROM flow_executions WHERE id=?`, c.Evidence.RunID)
+
 	if err == nil {
 		_, err = r.store.db.Exec(`UPDATE flow_work_progress SET state='running',current_execution='new-run' WHERE project=? AND (workflow_id,id) IN (SELECT workflow_id,work_unit FROM flow_executions WHERE project=? AND id=?)`, c.Project, c.Project, c.Evidence.RunID)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ConfirmIntegration(context.Background(), c); !errors.Is(err, ErrStaleRun) {
+	before := integrationCurrentTaskEvidence(t, r, c.Project, "task-id")
+	if _, err := r.ConfirmIntegration(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
 	var state string
 	if err := r.store.db.QueryRow("SELECT state FROM flow_execution_records WHERE id='new-run'").Scan(&state); err != nil || state != "running" {
 		t.Fatal(state, err)
 	}
+	if after := integrationCurrentTaskEvidence(t, r, c.Project, "task-id"); after != before {
+		t.Fatal("late original receipt rewrote current work or producer")
+	}
+
 }
 
 func TestIntegrationConfirmationRejectsGenericSuccess(t *testing.T) {
@@ -77,7 +76,7 @@ func TestIntegrationConfirmationRejectsGenericSuccess(t *testing.T) {
 func TestIntegrationConfirmationPreservesParkedResultAndRejectsLateSuccess(t *testing.T) {
 	r, admission := integrationPublishFixture(t)
 	c := admitConfirmationFixture(t, r, admission)
-	result := SettleCommand{Project: c.Project, CommandID: "unknown-result", RunID: c.Evidence.RunID, Epoch: c.Evidence.Epoch, ClaimToken: c.Evidence.ClaimToken, ResultID: "unknown-result", Class: "parked", EffectState: "unknown", ReplayClass: ReplayUnknown}
+	result := SettleCommand{Project: c.Project, CommandID: "unknown-result", RunID: c.Evidence.RunID, ResultID: "unknown-result", Class: "parked", EffectState: "unknown", ReplayClass: ReplayUnknown}
 	if _, err := r.Settle(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +97,7 @@ func TestIntegrationConfirmationPreservesParkedResultAndRejectsLateSuccess(t *te
 	assertConfirmationState(t, r, c)
 }
 
-func TestIntegrationConfirmationPreservesPrivateQuarantine(t *testing.T) {
+func TestIntegrationConfirmationPreservesPrivateResourceHistory(t *testing.T) {
 	r, c := confirmationFixture(t)
 	resources := ExecutionResources{WritePaths: []string{"private/workspace"}, EffectKeys: []string{c.Evidence.IntegrationGitTargetKey}}
 	if _, err := r.store.db.Exec("INSERT INTO flow_execution_resources(project,run_id,resources) VALUES(?,?,?) ON CONFLICT(project,run_id) DO UPDATE SET resources=excluded.resources", c.Project, c.Evidence.RunID, canonicalJSON(resources)); err != nil {
@@ -108,8 +107,11 @@ func TestIntegrationConfirmationPreservesPrivateQuarantine(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertConfirmationState(t, r, c)
-	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE project=? AND run_id=?", c.Project, c.Evidence.RunID).Scan(&state); err != nil || state != "quarantined" {
-		t.Fatal(state, err)
+	var raw []byte
+	if err := r.store.db.QueryRow("SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?", c.Project, c.Evidence.RunID).Scan(&raw); err != nil || string(raw) != string(canonicalJSON(resources)) {
+		t.Fatal("resource history changed", err)
+	}
+	if runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: c.Project, RunID: c.Evidence.RunID}) {
+		t.Fatal("confirmation restored ended executor")
 	}
 }

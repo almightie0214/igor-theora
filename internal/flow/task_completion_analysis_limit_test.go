@@ -16,6 +16,7 @@ func cappedInvestigationFixture(t *testing.T, action string) (Root, Investigatio
 	r, stop := prerequisiteBlockedBundle(t, b)
 	stop.Prerequisite, stop.Stop.MissingPrerequisite = nil, nil
 	stop.Reason = "work_blocked"
+	joinExecutionFixture(t, r, stop.Project, stop.RunID)
 	if _, err := r.Settle(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +49,7 @@ func cappedInvestigationFixture(t *testing.T, action string) (Root, Investigatio
 	result := successResult(*claim.Request)
 	result.CommandID, result.ResultID, result.Outcome = "capped-result", "capped-result", "analyzed"
 	result.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: raw, Digest: sha256.Sum256(raw)}}
+	joinExecutionFixture(t, r, result.Project, result.RunID)
 	receipt, err := r.Settle(t.Context(), result)
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +124,7 @@ func TestTaskCompletionAnalysisLimitWithoutNewAnalysis(t *testing.T) {
 	stop.CommandID, stop.ResultID = "next-source-stop", "next-source-stop"
 	stop.Class, stop.Outcome, stop.Outputs = "parked", "", nil
 	stop.Reason, stop.Stop, stop.RemainingWork = "work_blocked", original.Stop, strings.Join(original.Stop.Remaining, "\n")
+	joinExecutionFixture(t, r, stop.Project, stop.RunID)
 	if _, err = r.Settle(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}

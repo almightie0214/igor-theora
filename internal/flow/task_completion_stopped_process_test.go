@@ -28,6 +28,9 @@ func TestStoppedProcessEvidencePreservesUnknownAndRejectsOtherBindings(t *testin
 	if _, err := r.Settle(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}
+	if err := r.ReleaseExecutionResources(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}); err != nil {
+		t.Fatal(err)
+	}
 	receipt := sha256.Sum256([]byte("ended writer original receipt"))
 	if err := r.ReleaseExecutionOperationResources(t.Context(), ReleaseExecutionOperationResourcesCommand{Request: q, CommandID: "ended-release", OperationID: operation, Key: "repository", Receipt: receipt}); err != nil {
 		t.Fatal(err)
@@ -106,6 +109,9 @@ func stoppedProcessResumeFixture(t *testing.T, effect string, mutations ...func(
 	if _, err := r.Settle(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}
+	if err := r.ReleaseExecutionResources(t.Context(), ExecutionClaim{Project: q.Project, RunID: q.RunID}); err != nil {
+		t.Fatal(err)
+	}
 	var digest []byte
 	if err := r.store.db.QueryRow(`SELECT result_digest FROM flow_execution_records WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&digest); err != nil {
 		t.Fatal(err)
@@ -182,68 +188,40 @@ func TestStoppedProcessSettledLoaderRejectsStaleProof(t *testing.T) {
 	}
 }
 
-func TestStoppedProcessResumeUsesOccupancyFacts(t *testing.T) {
+func TestStoppedProcessResumeDoesNotReleaseLiveOccupancy(t *testing.T) {
 	for _, effect := range []string{"settled", "unknown"} {
-		for _, occupancy := range []string{"none", "quarantined", "claim-only", "wrong-claim"} {
-			t.Run(effect+"/"+occupancy, func(t *testing.T) {
-				r, q, c, _ := stoppedProcessResumeFixture(t, effect)
-				setStoppedProcessFixtureOccupancy(t, r, q, occupancy)
-				before := stoppedProcessOriginalBytes(t, r, q)
-				err := r.store.write(t.Context(), func(tx *sql.Tx) error {
-					_, _, err := stoppedTaskCompletionResume(t.Context(), tx, c, q)
-					return err
-				})
-				valid := occupancy == "none" || occupancy == "quarantined"
-				if valid && err != nil {
-					t.Fatal("authenticated occupancy rejected", err)
-				}
-				if !valid && !errors.Is(err, ErrIntegrationReconciliationRequired) {
-					t.Fatal("partial or mismatched occupancy accepted", err)
-				}
-				if after := stoppedProcessOriginalBytes(t, r, q); !bytes.Equal(before, after) {
-					t.Fatal("original result or operation changed")
-				}
-				if valid {
-					assertStoppedProcessNoOccupancy(t, r, q)
-				}
+		t.Run(effect, func(t *testing.T) {
+			r, q, c, _ := stoppedProcessResumeFixture(t, effect)
+			owner := executionOperationIdentity{q.Project, q.RunID, "process-still-joining"}
+			r.store.runtime.liveOperations[owner] = executionOperationLifetime{ExecutionOperation: ExecutionOperation{ID: owner.OperationID, Key: "repository", State: "active"}}
+			before := stoppedProcessOriginalBytes(t, r, q)
+			err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+				_, _, err := stoppedTaskCompletionResume(t.Context(), tx, c, q)
+				return err
 			})
-		}
-	}
-}
-
-func setStoppedProcessFixtureOccupancy(t *testing.T, r Root, q ExecutionRequest, occupancy string) {
-	t.Helper()
-	// Isolated fixture only: vary occupancy independently of the Run result label.
-	if _, err := r.store.db.Exec(`DELETE FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID); err != nil {
-		t.Fatal(err)
-	}
-	if occupancy == "none" {
-		return
-	}
-	claim := q.ClaimToken
-	if occupancy == "wrong-claim" {
-		claim = "other-original-claim"
-	}
-	if _, err := r.store.db.Exec(`INSERT INTO flow_claims VALUES(?,?,?,?,'quarantined',1,'fixture')`, q.Project, q.RunID, q.Epoch, claim); err != nil {
-		t.Fatal(err)
-	}
-	if occupancy == "claim-only" {
-		return
-	}
-	if _, err := r.store.db.Exec(`INSERT INTO flow_execution_resources VALUES(?,?,?)`, q.Project, q.RunID, canonicalJSON(q.Resources)); err != nil {
-		t.Fatal(err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := r.store.runtime.liveOperations[owner]; !ok {
+				t.Fatal("semantic continuation released live writer")
+			}
+			if !bytes.Equal(before, stoppedProcessOriginalBytes(t, r, q)) {
+				t.Fatal("history changed")
+			}
+		})
 	}
 }
 
 func assertStoppedProcessNoOccupancy(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
+	if runtimeExecutionLive(&r.store.runtime, ExecutionClaim{Project: q.Project, RunID: q.RunID}) {
+		t.Fatal("joined execution retained live occupancy")
+	}
 	var count int
-	err := r.store.db.QueryRow(`SELECT (SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?)+(SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?)`, q.Project, q.RunID, q.Project, q.RunID).Scan(&count)
-	if err != nil || count != 0 {
-		t.Fatal("continuation retained occupancy", count, err)
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_execution_resources WHERE project=? AND run_id=?", q.Project, q.RunID).Scan(&count); err != nil || count != 1 {
+		t.Fatal("historical resource declaration was not preserved", count, err)
 	}
 }
-
 func TestStoppedProcessResumeKeepsBudgetAndCheckpointGates(t *testing.T) {
 	for name, mutate := range map[string]func(*SettleCommand){
 		"budget":     func(c *SettleCommand) { c.Class = "budget_exhausted" },

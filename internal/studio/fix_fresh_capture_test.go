@@ -20,7 +20,7 @@ func TestFreshFixCapturesAcceptedImplementationWithoutOriginalCheckout(t *testin
 			s, c, old, terminal := conflictGitAdmission(t, mode, implementation, []byte(`{"proposal":"accepted conflict repair"}`))
 			prepareFreshFixFixture(t, s, &c.Fix, old, c.Fix.Request)
 			q := c.Fix.Request
-			origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+			origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, WorkUnit: q.WorkUnit, RunID: q.RunID}
 			w, err := AllocateWorktree(t.Context(), WorktreeCommand{Origin: origin, GitRepository: repo, Root: candidateTempDir(t), BaseCommit: implementation.Commit}, port)
 			if err != nil {
 				t.Fatal(err)

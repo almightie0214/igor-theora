@@ -9,7 +9,8 @@ import (
 // LoopCommand is trusted WorkExecution composition input. Context is rebuilt from the
 // immutable manifest; callers cannot replace Role authority or provider routes.
 type LoopCommand struct {
-	AllocationPort      *TokenAllocationPort `json:"-"`
+	OnWaiting           func(context.Context, LoopResult) error `json:"-"`
+	AllocationPort      *TokenAllocationPort                    `json:"-"`
 	conductor           func(context.Context, budgetplan.Request) (budgetplan.Assessment, error)
 	cursor              *int64
 	Claim               *CallExecutionClaim `json:"-"`

@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"reflect"
 )
 
 var ErrOperationReplayed = errors.New("execution operation already reserved; reconcile its original effect")
@@ -48,6 +47,14 @@ func (r Root) ReserveExecutionOperation(ctx context.Context, q ExecutionRequest,
 		acquired = err == nil
 		return err
 	})
+	if acquired && err == nil {
+		r.store.writer.Lock()
+		if r.store.runtime.liveOperations == nil {
+			r.store.runtime.liveOperations = make(map[executionOperationIdentity]executionOperationLifetime)
+		}
+		r.store.runtime.liveOperations[executionOperationIdentity{q.Project, q.RunID, id}] = executionOperationLifetime{ExecutionOperation: ExecutionOperation{ID: id, Key: key, State: "active"}}
+		r.store.writer.Unlock()
+	}
 	return acquired && err == nil, err
 }
 
@@ -70,6 +77,10 @@ func (r Root) ValidateExecutionOperation(ctx context.Context, q ExecutionRequest
 		if state != "active" || effect != key || !bytes.Equal(raw, canonicalJSON(q)) {
 			return ErrOperationProtected
 		}
+		live, ok := r.store.runtime.liveOperations[executionOperationIdentity{q.Project, q.RunID, id}]
+		if !ok || live.Key != key {
+			return ErrOperationProtected
+		}
 		return r.store.executionOperationAvailable(ctx, tx, q, id, key)
 	})
 }
@@ -82,8 +93,8 @@ func (r Root) ValidateExecutionOperationAvailable(ctx context.Context, q Executi
 }
 
 // SettleExecutionOperation accepts trusted executor evidence after it has joined
-// the effect. Expiry alone cannot release a hold, and unknown cannot be silently
-// promoted to settled. The original exact claim must still own the active Run.
+// the effect. Joining releases live occupancy; unknown cannot be silently
+// promoted to settled. Late evidence always addresses its original operation.
 func (r Root) SettleExecutionOperation(ctx context.Context, q ExecutionRequest, id string, settled bool) error {
 	if r.store == nil {
 		return ErrRuntimeUnavailable
@@ -94,25 +105,29 @@ func (r Root) SettleExecutionOperation(ctx context.Context, q ExecutionRequest, 
 	}
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
-	return r.store.write(ctx, func(tx *sql.Tx) error {
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		var raw []byte
 		var state string
 		if err := tx.QueryRowContext(ctx, `SELECT claim,state FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id=?`, q.Project, q.RunID, id).Scan(&raw, &state); err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(raw, canonicalJSON(q)) {
+		if !matchesOperationClaim(raw, q) {
 			return ErrStaleRun
 		}
 		if state == wanted {
 			return nil
 		}
-		if state != "active" || r.store.runtime.epoch != q.Epoch {
+		if state != "active" {
 			return ErrStaleRun
 		}
-		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
+		if err := authenticateOperationOrigin(ctx, tx, q, raw); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state=? WHERE project=? AND run_id=? AND operation_id=?`, wanted, q.Project, q.RunID, id)
 		return err
 	})
+	if err == nil {
+		r.store.finishLiveOperation(q.Project, q.RunID, id)
+	}
+	return err
 }
