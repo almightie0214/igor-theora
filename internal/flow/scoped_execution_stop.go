@@ -50,11 +50,12 @@ func (r Root) stopExecution(ctx context.Context, tx *sql.Tx, caller ExecutionCon
 	if found {
 		return replayExecutionStop(ctx, tx, command.Target, *out, dispatches)
 	}
-	scope, current, err := currentExecutionScope(ctx, tx, command.Target.Project)
+	// Stop retires stored intent; it does not require permission to issue new claims.
+	scope, err := loadExecutionScope(ctx, tx, command.Target.Project)
 	if err != nil {
 		return err
 	}
-	if !current {
+	if !scope.Active || scope.Epoch == 0 {
 		return ErrExecutionStartStale
 	}
 	if !executionTargetOverlapsScope(command.Target, scope.Members) {
@@ -102,7 +103,10 @@ func persistCurrentExecutionStop(ctx context.Context, tx *sql.Tx, caller Executi
 	if err = persistExecutionStop(ctx, tx, command, digest, *out, *dispatches); err != nil {
 		return err
 	}
-	return deactivateExecutionScope(ctx, tx, scope, "stopped")
+	// The scope was loaded and validated in this same owner transaction.
+	scope.Active, scope.EndReason = false, "stopped"
+	scope.Revision++
+	return persistExecutionScope(ctx, tx, scope)
 }
 
 func executionTargetOverlapsScope(target ExecutionTarget, members []ScopeTaskRef) bool {

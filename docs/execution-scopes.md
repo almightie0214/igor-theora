@@ -25,7 +25,7 @@ Project별 current execution은 하나다. 이것은 전역 단일 active Task�
 
 Project·Goal·Task의 `시작`은 위 대상을 새 immutable current membership으로 교체한다. Project·Goal inventory와 Graph digest는 start preview에 고정하며 이후 publish된 Task를 자동 승인하지 않는다. 수락된 새 Start는 같은 Goal·Task 안에 새 WorkflowRun과 전체 정상 업무 체인을 등록한다. 선택한 checkpoint commit은 새 실행의 고정 입력이며, 이전 Session·usage·accepted 단계는 승계하지 않는다. 현재 실행 중인 대상에 대한 별도 Start는 `already_running`을 반환하고 실행·예산을 추가하지 않는다. 상태 화면의 버튼은 관측이며 실행권이 아니다.
 
-Project·Goal·Task의 `정지`는 target hold generation과 현재 exact Run authority를 Flow command receipt에 먼저 기록하고 current execution 전체를 종료한다. 그 뒤 Bridge가 일치하는 Run/epoch/token context에 취소를 전달한다. stop receipt나 cancel callback만으로 local process 종료, provider 종료, effect/usage 정산 또는 업무 완료를 주장하지 않는다. 다음 Start는 이전 hold를 영속 실행 금지로 사용하지 않는다.
+Project·Goal·Task의 `정지`는 target hold generation과 현재 exact Run authority를 Flow command receipt에 먼저 기록하고 current execution 전체를 종료한다. 그 뒤 Bridge가 일치하는 Run/epoch/token context에 취소를 전달한다. stop receipt나 cancel callback만으로 local process 종료, provider 종료, effect/usage 정산 또는 업무 완료를 주장하지 않는다. 다음 Start는 이전 hold를 영속 실행 금지로 사용하지 않는다. 재시작으로 Start의 claim epoch가 만료되어도 현재 operator는 저장된 활성 scope와 겹치는 정확한 target 및 현재 hold generation으로 Stop할 수 있다. Stop은 같은 트랜잭션에서 그 scope를 비활성화하며, epoch를 갱신하거나 claim·Workflow·모델·Tool·예산을 생성하지 않는다. 종료되거나 대체된 scope, 다른 Project의 caller와 stale generation은 이 경로로 승인하지 않는다.
 
 ## 3. Task 시작과 `여기까지 실행`
 
