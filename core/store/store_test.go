@@ -31,6 +31,60 @@ func TestOpenIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestOpenAddsCachedColumnToOlderDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, id, "succeeded", "", "{}", Usage{Input: 5, Output: 3}, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("ALTER TABLE runs DROP COLUMN cached_input_tokens"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for n := range 2 {
+		t.Run(fmt.Sprintf("reopen-%d", n+1), func(t *testing.T) {
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			// Reading the old row also verifies the added column has default zero.
+			runs, err := s.Runs(ctx, ref, nil)
+			if err != nil || len(runs) == 0 || runs[0].Usage != (Usage{Input: 5, Output: 3}) {
+				t.Fatalf("old usage after reopen: %+v, %v", runs, err)
+			}
+			id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at})
+			if err != nil {
+				t.Fatal(err)
+			}
+			usage := Usage{Input: 5, Output: 3, CachedInput: 2}
+			if err := s.FinishRun(ctx, id, "succeeded", "", "{}", usage, at); err != nil {
+				t.Fatal(err)
+			}
+			run, err := s.LastRun(ctx, ref, "implement")
+			if err != nil || run.Usage != usage {
+				t.Fatalf("new usage after reopen: %+v, %v", run, err)
+			}
+		})
+	}
+}
+
 func TestOpenPragmas(t *testing.T) {
 	s := newStore(t)
 	if s.db.Stats().MaxOpenConnections != 1 {

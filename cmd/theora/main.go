@@ -14,14 +14,15 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type arguments struct {
-	command, project, branch string
-	values                   []string
-	attempt                  int
-	run                      int64
-	raw                      bool
+	command, project, branch, provider string
+	values                             []string
+	attempt                            int
+	run                                int64
+	raw                                bool
 }
 
 func main() {
@@ -55,6 +56,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.branch, "branch", "main", "integration branch")
+	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
@@ -80,7 +82,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <init|login|logout|goal add|run|status|log|task retry|task answer|structurecheck|version>")
+		return a, errors.New("usage: theora <init|login|logout|goal add|run|status|log|task retry|task answer|usage|ui|structurecheck|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	if (a.command == "goal" || a.command == "task") && len(a.values) > 0 {
@@ -101,14 +103,17 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "status": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "structurecheck": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "structurecheck": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
 	}
+	if a.provider != "codex" && a.provider != "claude" && a.provider != "xai" {
+		return errors.New("--provider must be codex, claude, or xai")
+	}
 	var err error
 	fs.Visit(func(f *flag.Flag) {
-		allowed := f.Name == "project" || a.command == "init" && f.Name == "branch" || a.command == "log" && (f.Name == "attempt" || f.Name == "run" || f.Name == "raw")
+		allowed := f.Name == "project" || a.command == "init" && f.Name == "branch" || a.command == "log" && (f.Name == "attempt" || f.Name == "run" || f.Name == "raw") || (a.command == "login" || a.command == "logout") && f.Name == "provider"
 		if !allowed {
 			err = fmt.Errorf("--%s is not valid for %s", f.Name, a.command)
 		}
@@ -138,12 +143,25 @@ func dispatch(ctx context.Context, a arguments, cwd string, out io.Writer, logge
 	if err != nil {
 		return 2, err
 	}
+	if a.command == "ui" {
+		err = ui(ctx, cfg.Project.Path)
+		return resultCode(err), err
+	}
 	if a.command == "run" {
 		err = runEngine(ctx, cfg, logger)
 		return resultCode(err), err
 	}
 	if a.command == "login" || a.command == "logout" {
-		err = authenticate(ctx, a.command, cfg.Project.Path, out)
+		err = authenticate(ctx, a.command, a.provider, cfg.Project.Path, out)
+		return resultCode(err), err
+	}
+	if a.command == "usage" {
+		s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
+		if err != nil {
+			return 1, err
+		}
+		err = usageOutput(ctx, s, a.values, out)
+		err = errors.Join(err, s.Close())
 		return resultCode(err), err
 	}
 	return databaseCommand(ctx, a, cfg.Project.Path, cwd, out)

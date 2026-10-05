@@ -1,0 +1,165 @@
+package claude
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+type messageUsage struct {
+	Input    *int `json:"input_tokens"`
+	Read     *int `json:"cache_read_input_tokens"`
+	Creation *int `json:"cache_creation_input_tokens"`
+	Output   *int `json:"output_tokens"`
+}
+
+func (u *messageUsage) merge(next messageUsage) {
+	if next.Input != nil {
+		u.Input = next.Input
+	}
+	if next.Read != nil {
+		u.Read = next.Read
+	}
+	if next.Creation != nil {
+		u.Creation = next.Creation
+	}
+	if next.Output != nil {
+		u.Output = next.Output
+	}
+}
+
+func tokenCount(value *int) int {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
+type contentBlock struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Text      string `json:"text"`
+	Thinking  string `json:"thinking"`
+	Signature string `json:"signature"`
+	Data      string `json:"data"`
+	Arguments string
+}
+
+func (b *contentBlock) item() (codex.Item, bool) {
+	switch b.Type {
+	case "text":
+		return codex.Item{Kind: "message", Role: "assistant", Text: b.Text}, b.Text != ""
+	case "tool_use":
+		args := b.Arguments
+		if args == "" {
+			args = "{}"
+		}
+		return codex.Item{Kind: "function_call", CallID: b.ID, Name: b.Name, Arguments: args}, true
+	case "thinking":
+		raw, _ := json.Marshal(map[string]string{"type": "thinking", "thinking": b.Thinking, "signature": b.Signature})
+		return codex.Item{Kind: "reasoning", Raw: raw}, true
+	case "redacted_thinking":
+		raw, _ := json.Marshal(map[string]string{"type": "redacted_thinking", "data": b.Data})
+		return codex.Item{Kind: "reasoning", Raw: raw}, true
+	}
+	return codex.Item{}, false
+}
+
+type messageEvent struct {
+	Index   int `json:"index"`
+	Message struct {
+		Usage messageUsage `json:"usage"`
+	} `json:"message"`
+	Block contentBlock `json:"content_block"`
+	Delta struct {
+		Type       string `json:"type"`
+		Text       string `json:"text"`
+		JSON       string `json:"partial_json"`
+		Thinking   string `json:"thinking"`
+		Signature  string `json:"signature"`
+		StopReason string `json:"stop_reason"`
+	} `json:"delta"`
+	Usage messageUsage `json:"usage"`
+	Error struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func decodeStream(r io.Reader) (codex.Response, error) {
+	var result codex.Response
+	var usage messageUsage
+	blocks := make(map[int]*contentBlock)
+	err := codex.Frames(r, func(name, data string) (bool, error) {
+		return applyMessageEvent(&result, &usage, blocks, name, data)
+	})
+	result.Usage = codex.Usage{
+		Input:       tokenCount(usage.Input) + tokenCount(usage.Read) + tokenCount(usage.Creation),
+		CachedInput: tokenCount(usage.Read), Output: tokenCount(usage.Output),
+	}
+	return result, err
+}
+
+func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[int]*contentBlock, name, data string) (bool, error) {
+	switch name {
+	case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop", "error":
+	default:
+		return false, nil
+	}
+	var event messageEvent
+	if json.Unmarshal([]byte(data), &event) != nil {
+		return false, fmt.Errorf("invalid Messages event JSON: %w", codex.ErrProviderUnavailable)
+	}
+	switch name {
+	case "message_start":
+		usage.merge(event.Message.Usage)
+	case "content_block_start":
+		blocks[event.Index] = &event.Block
+	case "content_block_delta":
+		if block := blocks[event.Index]; block != nil {
+			applyBlockDelta(block, event)
+		}
+	case "content_block_stop":
+		if block := blocks[event.Index]; block != nil {
+			if item, ok := block.item(); ok {
+				result.Items = append(result.Items, item)
+			}
+			delete(blocks, event.Index)
+		}
+	case "message_delta":
+		usage.merge(event.Usage)
+		applyStopReason(result, event.Delta.StopReason)
+	case "message_stop":
+		return true, nil
+	case "error":
+		result.Status, result.Error = "failed", event.Error.Message
+		return true, nil
+	}
+	return false, nil
+}
+
+func applyBlockDelta(block *contentBlock, event messageEvent) {
+	switch event.Delta.Type {
+	case "text_delta":
+		block.Text += event.Delta.Text
+	case "input_json_delta":
+		block.Arguments += event.Delta.JSON
+	case "thinking_delta":
+		block.Thinking += event.Delta.Thinking
+	case "signature_delta":
+		block.Signature += event.Delta.Signature
+	}
+}
+
+func applyStopReason(result *codex.Response, reason string) {
+	switch reason {
+	case "end_turn", "tool_use", "stop_sequence":
+		result.Status = "completed"
+	case "max_tokens":
+		result.Status = "incomplete"
+	case "refusal":
+		result.Status, result.Error = "failed", "refusal"
+	}
+}

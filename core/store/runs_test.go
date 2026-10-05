@@ -67,7 +67,7 @@ func TestRunFinishRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		want.ID, want.Status, want.Failure = id, ending.status, ending.failure
-		want.FinishedAt, want.Result, want.Usage = at.Add(time.Minute), `{"exit":0}`, Usage{Input: 12, Output: 7}
+		want.FinishedAt, want.Result, want.Usage = at.Add(time.Minute), `{"exit":0}`, Usage{Input: 12, Output: 7, CachedInput: 5}
 		if err := s.FinishRun(ctx, id, want.Status, want.Failure, want.Result, want.Usage, want.FinishedAt); err != nil {
 			t.Fatal(err)
 		}
@@ -85,6 +85,85 @@ func TestRunFinishRoundTrip(t *testing.T) {
 	}
 	if err := s.FinishRun(ctx, 999, "succeeded", "", "{}", Usage{}, at); !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("missing run finish: %v", err)
+	}
+}
+
+func TestUsageAggregatesByGoalAndTask(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if got, err := s.Usage(ctx, ""); err != nil || len(got) != 0 {
+		t.Fatalf("empty usage: %+v, %v", got, err)
+	}
+	// Insert in reverse order to ensure query ordering is observable. Each goal
+	// uses the same task IDs, so cross-goal joins would inflate these totals.
+	for _, goal := range []string{"z", "a"} {
+		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal, Spec: "spec"}, []graph.Task{
+			{GoalID: goal, ID: "z", Title: "z", Spec: "spec", Status: graph.ReadyStatus},
+			{GoalID: goal, ID: "a", Title: "a", Spec: "spec", Status: graph.ReadyStatus},
+			{GoalID: goal, ID: "empty", Title: "empty", Spec: "spec", Status: graph.ReadyStatus},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		goal, task, status string
+		usage              Usage
+	}{
+		{"z", "z", "succeeded", Usage{Input: 20, CachedInput: 12, Output: 8}},
+		{"a", "z", "succeeded", Usage{Input: 5, CachedInput: 2, Output: 3}},
+		{"a", "a", "failed", Usage{Input: 7, CachedInput: 4, Output: 2}},
+		{"a", "z", "failed", Usage{Input: 9, CachedInput: 6, Output: 4}},
+		{"a", "z", "running", Usage{}},
+	} {
+		id, err := s.StartRun(ctx, Run{GoalID: test.goal, TaskID: test.task, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.status != "running" {
+			var failure graph.Failure
+			if test.status == "failed" {
+				failure = graph.GateFailed
+			}
+			if err := s.FinishRun(ctx, id, test.status, failure, "{}", test.usage, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, test := range []struct {
+		goal string
+		want []UsageRow
+	}{
+		{"", []UsageRow{
+			{ID: "a", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9},
+			{ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8},
+		}},
+		{"a", []UsageRow{
+			{ID: "a", Runs: 1, Failed: 1, Input: 7, Cached: 4, Output: 2},
+			{ID: "empty"},
+			{ID: "z", Runs: 3, Failed: 1, Input: 14, Cached: 8, Output: 7},
+		}},
+		{"z", []UsageRow{{ID: "a"}, {ID: "empty"}, {ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8}}},
+	} {
+		got, err := s.Usage(ctx, test.goal)
+		if err != nil || !reflect.DeepEqual(got, test.want) {
+			t.Fatalf("usage(%q) = %+v, %v; want %+v", test.goal, got, err, test.want)
+		}
+	}
+	if _, err := s.Usage(ctx, "missing"); err == nil || err.Error() != `goal "missing" not found` {
+		t.Fatalf("missing goal: %v", err)
+	}
+}
+
+func TestUsageRejectsCancelledContext(t *testing.T) {
+	s := newStore(t)
+	addTasks(t, s)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, goal := range []string{"", "g"} {
+		if _, err := s.Usage(cancelled, goal); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled usage(%q): %v", goal, err)
+		}
 	}
 }
 
@@ -121,6 +200,7 @@ func TestRunAndEventRejections(t *testing.T) {
 	}{
 		{"running", "", Usage{}}, {"failed", "unknown", Usage{}}, {"succeeded", graph.GateFailed, Usage{}},
 		{"interrupted", "", Usage{}}, {"succeeded", "", Usage{Input: -1}},
+		{"succeeded", "", Usage{CachedInput: -1}},
 	} {
 		if err := s.FinishRun(ctx, id, test.status, test.failure, "{}", test.usage, time.Now()); err == nil {
 			t.Fatalf("accepted %+v", test)

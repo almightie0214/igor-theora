@@ -11,17 +11,28 @@ import (
 // DecodeStream consumes complete SSE frames; terminal failure and incomplete
 // events are valid responses, while a truncated stream is unavailable.
 func DecodeStream(r io.Reader) (Response, error) {
+	var result Response
+	err := Frames(r, func(event, data string) (bool, error) {
+		return applyEvent(&result, event, data)
+	})
+	return result, err
+}
+
+// Frames dispatches SSE event/data frames until fn reports a terminal event.
+// An EOF or read failure before a terminal event is provider_unavailable.
+func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error)) error {
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 4096), 16<<20)
-	var result Response
 	var event string
 	var data []string
 	for scan.Scan() {
 		line := scan.Text()
 		if line == "" {
-			terminal, err := applyEvent(&result, event, strings.Join(data, "\n"))
-			if err != nil || terminal {
-				return result, err
+			if len(data) > 0 {
+				terminal, err := fn(event, strings.Join(data, "\n"))
+				if err != nil || terminal {
+					return err
+				}
 			}
 			event, data = "", nil
 			continue
@@ -35,7 +46,10 @@ func DecodeStream(r io.Reader) (Response, error) {
 			data = append(data, value)
 		}
 	}
-	return result, fmt.Errorf("stream ended without a terminal event: %w", ErrProviderUnavailable)
+	if scan.Err() != nil {
+		return fmt.Errorf("read stream frame: %w", ErrProviderUnavailable)
+	}
+	return fmt.Errorf("stream ended without a terminal event: %w", ErrProviderUnavailable)
 }
 
 func applyEvent(result *Response, name, data string) (bool, error) {

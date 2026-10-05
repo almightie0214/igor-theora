@@ -15,7 +15,8 @@ func TestConfigRoundTripAndUnknownKeyRejected(t *testing.T) {
 	path := filepath.Join(root, ".theora", "config", "theora.json")
 	want := Default(root, filepath.Join(root, "roles"))
 	want.Project.Branch = "core/p1"
-	want.Roles.Implementer = Role{Model: "future-model", Effort: "new-effort"}
+	want.Roles.Implementer = Role{Provider: "claude", Model: "future-model", Effort: "new-effort"}
+	want.Roles.Reviewer.Provider = "xai"
 	want.Gate.Timeout = Duration(7 * time.Minute)
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
@@ -60,6 +61,9 @@ func TestConfigDefaultsMatchDesign(t *testing.T) {
 	if err := json.Unmarshal([]byte(block), &want); err != nil {
 		t.Fatal(err)
 	}
+	if want.Roles.Implementer.Provider != "codex" || want.Roles.Reviewer.Provider != "codex" {
+		t.Fatal("DESIGN role providers must default to codex")
+	}
 	got := Default(want.Project.Path, want.Project.RoleContracts)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Default = %#v; DESIGN = %#v", got, want)
@@ -95,6 +99,8 @@ func TestConfigMissingKeysAndInvalidValues(t *testing.T) {
 		}
 	}
 	invalid := []string{
+		`{"roles":{"reviewer":{"provider": "openai"}}}`, `{"roles":{"implementer":{"provider": "openai"}}}`,
+		`{"roles":{"implementer":{"provider":""}}}`, `{"roles":{"reviewer":{"provider":null}}}`,
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
 		`{"limits":{"max_input_chars":0}}`, `{"limits":{"no_progress_window":0}}`,

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,10 +30,12 @@ var (
 // Auth holds credentials read from Theora's own authentication file.
 // Once shared with a Client, its exported fields must not be modified directly.
 type Auth struct {
+	Provider     string    `json:"provider"`
+	UserAgent    string    `json:"user_agent,omitempty"`
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token"`
-	IDToken      string    `json:"id_token"`
-	AccountID    string    `json:"account_id"`
+	IDToken      string    `json:"id_token,omitempty"`
+	AccountID    string    `json:"account_id,omitempty"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	path         string
 	mu           sync.Mutex
@@ -51,7 +54,11 @@ func LoadAuth(path string) (*Auth, error) {
 	if json.Unmarshal(data, auth) != nil {
 		return nil, ErrAuthFileInvalid
 	}
-	if auth.AccessToken == "" || auth.RefreshToken == "" || auth.AccountID == "" || auth.ExpiresAt.IsZero() {
+	if auth.Provider == "" {
+		auth.Provider = "codex"
+	}
+	if auth.AccessToken == "" || auth.RefreshToken == "" || auth.ExpiresAt.IsZero() ||
+		(auth.Provider == "codex" && auth.AccountID == "") {
 		return nil, ErrAuthFileInvalid
 	}
 	return auth, nil
@@ -100,10 +107,13 @@ func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	}
 	defer func() { <-a.refreshWait }()
 	a.mu.Lock()
-	next := &Auth{AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, path: a.path}
+	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, path: a.path}
 	a.mu.Unlock()
-	body, _ := json.Marshal(map[string]string{"grant_type": "refresh_token", "client_id": oauthClientID, "refresh_token": next.RefreshToken})
-	token, err := exchangeTokens(ctx, client.http, client.opts.TokenURL, "application/json", bytes.NewReader(body))
+	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
+	if err != nil {
+		return err
+	}
+	token, err := exchangeTokens(ctx, client.http, endpoint, contentType, body, headers, 3600)
 	if err != nil {
 		return err
 	}
@@ -122,6 +132,37 @@ func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	a.AccessToken, a.RefreshToken, a.IDToken, a.ExpiresAt = next.AccessToken, next.RefreshToken, next.IDToken, next.ExpiresAt
 	a.mu.Unlock()
 	return nil
+}
+
+func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.Header, error) {
+	clientID, defaultURL := oauthClientID, defaultTokenURL
+	contentType := "application/json"
+	headers := make(http.Header)
+	switch a.Provider {
+	case "", "codex":
+	case "claude":
+		clientID, defaultURL = "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "https://platform.claude.com/v1/oauth/token"
+		headers.Set("User-Agent", a.UserAgent)
+	case "xai":
+		clientID, defaultURL = "b1a00492-073a-47ea-816f-4c329264a828", "https://auth.x.ai/oauth2/token"
+		contentType = "application/x-www-form-urlencoded"
+		headers.Set("Accept", "application/json")
+	default:
+		return "", "", nil, nil, &ErrProviderRejected{Body: "unsupported authentication provider"}
+	}
+	if endpoint == "" {
+		endpoint = defaultURL
+	}
+	fields := map[string]string{"grant_type": "refresh_token", "client_id": clientID, "refresh_token": a.RefreshToken}
+	if a.Provider == "xai" {
+		form := url.Values{}
+		for key, value := range fields {
+			form.Set(key, value)
+		}
+		return endpoint, contentType, strings.NewReader(form.Encode()), headers, nil
+	}
+	body, _ := json.Marshal(fields)
+	return endpoint, contentType, bytes.NewReader(body), headers, nil
 }
 
 func (a *Auth) beginRefresh(ctx context.Context) error {
@@ -146,11 +187,14 @@ type tokenResponse struct {
 	ExpiresIn    int64  `json:"expires_in"`
 }
 
-func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader) (tokenResponse, error) {
-	var token tokenResponse
+func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader, headers http.Header, defaultExpiresIn int64) (tokenResponse, error) {
+	token := tokenResponse{ExpiresIn: defaultExpiresIn}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
 		return token, &ErrProviderRejected{Body: "invalid token endpoint; run theora login"}
+	}
+	for key, values := range headers {
+		req.Header[key] = values
 	}
 	req.Header.Set("Content-Type", contentType)
 	resp, err := client.Do(req)

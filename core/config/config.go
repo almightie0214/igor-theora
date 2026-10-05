@@ -33,8 +33,9 @@ type Gate struct {
 }
 
 type Role struct {
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
 }
 
 type Roles struct {
@@ -90,7 +91,7 @@ func Default(projectPath, roleContracts string) Config {
 			Commands: [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "./...", "-count=1"}, {"theora", "structurecheck"}},
 			Timeout:  Duration(30 * time.Minute),
 		},
-		Roles: Roles{Implementer: Role{Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Model: "gpt-6.1-sol", Effort: "high"}},
+		Roles: Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 4000000, MaxRunDuration: Duration(2 * time.Hour),
@@ -205,6 +206,13 @@ func (c Config) validate() error {
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
+	}
+	for name, role := range map[string]Role{"implementer": c.Roles.Implementer, "reviewer": c.Roles.Reviewer} {
+		switch role.Provider {
+		case "codex", "claude", "xai":
+		default:
+			return fmt.Errorf("roles.%s.provider must be codex, claude, or xai", name)
+		}
 	}
 	for key, value := range map[string]int{
 		"max_parallel_tasks": c.Limits.MaxParallelTasks, "max_attempts": c.Limits.MaxAttempts,

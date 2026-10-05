@@ -47,7 +47,36 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), db.Close())
 	}
+	if err := addCachedColumn(db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	return &Store{db: db}, nil
+}
+
+func addCachedColumn(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(runs)")
+	if err != nil {
+		return fmt.Errorf("inspect runs columns: %w", err)
+	}
+	found := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return errors.Join(fmt.Errorf("read runs column: %w", err), rows.Close())
+		}
+		found = found || name == "cached_input_tokens"
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("inspect runs columns: %w", err)
+	}
+	if !found {
+		if _, err := db.Exec("ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("add cached input column: %w", err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

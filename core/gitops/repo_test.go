@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGitVersionRequiresNULWorktreeSupport(t *testing.T) {
@@ -25,6 +26,33 @@ func TestGitVersionRequiresNULWorktreeSupport(t *testing.T) {
 		if err := checkVersion(tc.version); (err == nil) != tc.accept {
 			t.Errorf("%q: %v (accept=%v)", tc.version, err, tc.accept)
 		}
+	}
+}
+
+func TestExecuteReportsContextError(t *testing.T) {
+	r, dir, _ := repository(t)
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, cancelDeadline := context.WithDeadline(context.Background(), time.Unix(1, 0))
+	defer cancelDeadline()
+
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want error
+	}{
+		{"canceled", canceled, context.Canceled},
+		{"deadline", expired, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := r.execute(tc.ctx, dir, nil, nil, outputLimit, "rev-parse", "HEAD")
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
+			}
+			if !strings.HasPrefix(err.Error(), "git rev-parse: ") {
+				t.Fatalf("git operation prefix lost: %v", err)
+			}
+		})
 	}
 }
 

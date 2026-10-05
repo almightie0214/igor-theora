@@ -403,8 +403,9 @@ git checkout -b core/p1 main && git push -u origin core/p1
 - `cmd/theora/ui.html`: `embed`. 외부 자원 없음, JS·CSS inline. 5초 폴링, Task id 링크 → `/log/...`를 `<pre>`에, attempt·run 입력칸, `/run` 상태 표시.
 - `cmd/theora/main.go`: `ui` 명령 등록 (인자 0개, `--project`만 허용). 설정을 로드한 뒤 실행하며 `run.lock`은 잡지 않는다.
 - `core/policy/budget_test.go`·`policy_test.go`: `cmd/theora` 상한 800 → 1,200 (오류 문구와 case 값 포함). DESIGN §3.1은 이미 1,200이다.
+- `core/store/schema.sql`: `runs`에 `cached_input_tokens INTEGER NOT NULL DEFAULT 0` 한 줄. DESIGN §5가 이미 이 컬럼을 적고 있어 base에서 `TestSchemaMatchesDesign`이 실패하므로 여기서 맞춘다. 기존 DB migration·저장·집계는 T02다.
 
-**변경 허용 경로.** `cmd/theora/ui.go`(새)·`ui.html`(새)·`ui_test.go`(새)·`main.go`·`main_test.go`, `core/policy/budget_test.go`·`policy_test.go`, `docs/core/TASKS.md`의 이 항목.
+**변경 허용 경로.** `cmd/theora/ui.go`(새)·`ui.html`(새)·`ui_test.go`(새)·`main.go`·`main_test.go`, `core/policy/budget_test.go`·`policy_test.go`, `core/store/schema.sql`(위 한 줄만), `docs/core/TASKS.md`의 이 항목.
 
 **완료 조건.**
 
@@ -424,7 +425,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **산출물.**
 
-- `core/store/schema.sql`: `runs.cached_input_tokens INTEGER NOT NULL DEFAULT 0`. `store.go` `Open`: schema 적용 뒤 `PRAGMA table_info(runs)`에 컬럼이 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0` (§5).
+- `core/store/schema.sql`의 `runs.cached_input_tokens` 컬럼은 T01이 추가했다. `store.go` `Open`: schema 적용 뒤 `PRAGMA table_info(runs)`에 컬럼이 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0` (§5).
 - `core/store/runs.go`: `Usage{Input, Output, CachedInput}`. `FinishRun`이 저장하고 `Run.Usage`가 읽는다. `Store.Usage(ctx, goal string) ([]UsageRow, error)`와 `UsageRow`는 §16.2대로.
 - `core/engine/stages.go`: `a.usage`에 `CachedInput`을 싣는다.
 - `cmd/theora/output.go`: `usageOutput(ctx, s, args, out)`. 열 `ID RUNS FAILED INPUT CACHED OUTPUT`과 `TOTAL` 행, `status`와 같은 tabwriter 형식. `main.go`: `usage` 명령 (인자 0~1, `--project`만). `ui.go`: `/usage`·`/usage/<goal>` → 같은 텍스트. `ui.html`: `/usage` 링크 하나.
@@ -457,7 +458,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
   - `Request.Provider string` (본문에 넣지 않는다).
   - 429 로그 헤더 접두에 `anthropic-ratelimit-` 추가.
   - `adopt.go`: `AdoptCLI(provider, home string, version func() (string, error)) (*Auth, error)` — §16.3 가져오기. 저장은 기존 `saveAuth`.
-- `core/agent`: `Spec.Provider` → `codex.Request.Provider`.
+- `core/agent`: `Spec.ProviderName` → `codex.Request.Provider` (기존 `Spec.Provider` 인터페이스 필드는 그대로).
 - `core/engine`: `Role.Provider`; `agent()`가 spec에 넣는다. `authTime`은 세 자격 파일 중 최신 mtime (§16.3).
 - `cmd/theora`: `login`·`logout`에 `--provider` 플래그 (기본 `codex`). codex는 기존 PKCE, `claude`·`xai`는 `codex.AdoptCLI(provider, os.UserHomeDir(), <claude --version 실행>)`. `fileProvider`는 provider별 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고르며 preset은 codex→`CodexOptions`, xai→`XAIOptions`, claude→P2-T04 전까지는 `ErrProviderRejected{Body: "claude provider is not available yet"}`. 자격 파일 없음은 §16.3의 문구.
 - `README.md` 시작 절에 두 문단: 다른 provider는 `claude auth login` 또는 `grok login --oauth` 뒤 `theora login --provider claude|xai`; `theora.json`의 `roles.<role>.provider`·`model`을 바꾸고 `run`을 재시작.
@@ -484,12 +485,17 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **목표.** DESIGN §16.4. `roles.<role>.provider = "claude"`로 Claude 구독 OAuth 토큰과 Messages API를 쓴다.
 
+**분할 구현 — P2-T04a (요청 인코딩과 preset).** 이 조각은 `core/claude`의 `Options(auth *codex.Auth) codex.Options` 중 URL·Headers·Encode와 `encode.go`만 구현한다. Decode는 nil로 두며 SSE 디코딩·cmd 라우팅 연결·HTTP 거부·live 테스트는 다음 조각에 남긴다. 완료 조건은 아래 1번의 `TestEncodeMessagesRequest` golden 비교와 6번(패키지 수 10 및 check)이다. 실계정 live 테스트는 실행하지 않고 그렇게 보고한다. 변경 경로는 `core/claude/**`, 이 항목, 그리고 아래 DESIGN §2.2 방향 두 항목과 허용·거부 fixture를 위한 `core/policy/source_test.go`·`policy_test.go`뿐이다. 다른 검사는 바꾸지 않는다.
+
+**분할 구현 — P2-T04b (응답 디코딩과 연결).** `decode.go`는 `codex.Frames`로 Messages SSE를 읽어 text·tool_use·thinking·redacted_thinking, 종료 상태와 캐시 포함 usage를 변환한다. `Options.Decode`와 `fileProvider`의 claude preset을 연결한다. 아래 2~5번의 fixture·HTTP 헤더/거부·claude 라우팅·opt-in live smoke 테스트를 구현하며, 실계정 live 테스트는 구현자가 실행하지 않는다. 변경 경로는 `core/claude/**`, `cmd/theora/run.go`·`run_test.go`, 이 항목뿐이다.
+
 **산출물.**
 
 - `core/claude` (새 패키지): `Options(auth *codex.Auth) codex.Options` (URL·Headers·Encode·Decode). `encode.go`(Item → messages, 같은 role 병합, cache_control), `decode.go`(SSE → Response, `codex.Frames` 사용), `testdata/*.sse`. `core/codex`의 타입·오류·`Options`·`Frames`만 import한다.
 - `cmd/theora/run.go`: `fileProvider`의 claude preset을 `claude.Options(auth)`로 연결한다 (T03의 "not available yet" 제거).
+- `core/policy/source_test.go`: import 방향 목록에 DESIGN §2.2의 `core/claude → codex`와 `cmd/theora → claude`를 더한다. `policy_test.go`에 그 허용·거부 fixture. 검사를 줄이지 않는다.
 
-**변경 허용 경로.** `core/claude/**`(새), `cmd/theora/run.go`·`run_test.go`, `docs/core/TASKS.md`의 이 항목.
+**변경 허용 경로.** `core/claude/**`(새), `cmd/theora/run.go`·`run_test.go`, `core/policy/source_test.go`·`policy_test.go`(위 방향 목록만), `docs/core/TASKS.md`의 이 항목.
 
 **완료 조건.**
 

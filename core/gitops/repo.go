@@ -152,6 +152,9 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 	cmd.Stderr = io.Discard
 	err = cmd.Run()
 	if err != nil {
+		if ctx.Err() != nil {
+			return out.data.Bytes(), out.truncated, fmt.Errorf("git %s: %w", args[0], ctx.Err())
+		}
 		return out.data.Bytes(), out.truncated, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return out.data.Bytes(), out.truncated, nil

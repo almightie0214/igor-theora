@@ -647,9 +647,9 @@ func XAIOptions() Options               // 아래
 
 `Request`에 `Provider string`이 생긴다 (본문에는 넣지 않는다. 라우팅용). 429 로그의 헤더 접두에 `anthropic-ratelimit-`를 더한다. 재시도 상태·백오프·Retry-After는 §8.2 그대로다.
 
-**xAI 요청.** `POST https://api.x.ai/v1/responses`. 추가 헤더 없음. 본문은 §8.2와 같되 `include`를 보내지 않는다. 응답의 `reasoning` item은 §8.2처럼 raw로 되돌려 보낸다. 모델 기본값은 두지 않는다 (사용자가 `roles`에 적는다. 예 `grok-4.5`).
+**xAI 요청.** `POST https://api.x.ai/v1/responses`. 추가 헤더 없음. 본문은 §8.2와 같되 `include`를 보내지 않고, `tools`가 비면 `tool_choice`도 보내지 않는다 (xAI는 tools 없는 `tool_choice`를 400 `A tool_choice was set on the request but no tools were specified.`로 거부한다, 2026-10-06 live 관측). 응답의 `reasoning` item은 §8.2처럼 raw로 되돌려 보낸다. 모델 기본값은 두지 않는다 (사용자가 `roles`에 적는다. 예 `grok-4.5`).
 
-**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.Provider` → `codex.Request.Provider`로 전달한다. `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine의 admission 재개 신호 `authTime`은 `codex-auth.json`·`claude-auth.json`·`xai-auth.json` 중 가장 최신 mtime이다 (없는 파일은 무시).
+**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine의 admission 재개 신호 `authTime`은 `codex-auth.json`·`claude-auth.json`·`xai-auth.json` 중 가장 최신 mtime이다 (없는 파일은 무시).
 
 ### 16.4 Claude provider (`core/claude`)
 
@@ -667,7 +667,7 @@ func XAIOptions() Options               // 아래
  "thinking": {"type": "adaptive", "display": "summarized"}}
 ```
 
-첫 system block의 문장은 OAuth 토큰이 요구하는 고정 문자열이다. `effort`가 비어 있으면 `output_config`를 생략한다.
+첫 system block의 문장은 OAuth 토큰이 요구하는 고정 문자열이다. `instructions`가 비면 둘째 block을 생략한다 (빈 text block의 `cache_control`은 400 `system.1: cache_control cannot be set for empty text blocks`로 거부된다, 2026-10-06 live 관측). `effort`가 비어 있으면 `output_config`를 생략한다.
 
 Item → `messages` 변환:
 - message(user) → `{"role":"user","content":[{"type":"text","text":...}]}`, message(assistant) → role `assistant`의 text block.

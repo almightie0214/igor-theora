@@ -1,0 +1,14 @@
+{
+  "id": "p2-fix-4",
+  "title": "Phase 2 1차 후속: ctx 만료로 죽은 git 명령이 ctx 오류를 돌려준다",
+  "spec": "§16.5 사용 확인의 scripts/check.ps1이 세 번 중 두 번 실패했다: `--- FAIL: TestRunWithOnlyXAIAuth (0.80s) / run_test.go:211: xai-only run: git worktree: exit status 1`. 단독 실행은 통과한다. 원인: 테스트는 500ms deadline 뒤 runEngine이 context.DeadlineExceeded를 돌려주길 기대하지만, 부하가 있으면 deadline이 prepare의 `git worktree` 도중에 와서 exec.CommandContext가 프로세스를 죽이고, core/gitops/repo.go의 execute는 `git worktree: exit status 1`만 감싸 ctx 오류가 사라진다. 모든 git 호출이 execute를 지나므로 그곳 한 곳에서 고친다. docs/core/DESIGN.md와 TASKS를 바꾸지 않는다. 한 run의 토큰 예산이 4M이므로 탐색을 짧게 하고 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
+  "tasks": [
+    {
+      "id": "git-ctx",
+      "title": "gitops execute가 ctx 만료·취소 시 ctx.Err()를 감싼다",
+      "spec": "core/gitops/repo.go의 execute에서 cmd.Run()이 실패했고 ctx.Err()가 nil이 아니면 `fmt.Errorf(\"git %s: %w\", args[0], ctx.Err())`를 돌려준다 (그 밖은 지금과 같다). 완료 조건: TestExecuteReportsContextError (core/gitops) — 이미 취소된 ctx와 이미 지난 deadline으로 git 명령을 부르면 errors.Is(err, context.Canceled)·errors.Is(err, context.DeadlineExceeded)이고 오류 문자열이 `git `으로 시작한다. 기존 테스트 그대로 통과(TestRunWithOnlyXAIAuth 포함), scripts/check.ps1 exit 0. 변경 허용 경로: core/gitops/repo.go와 core/gitops의 테스트 파일 하나(기존 파일에 추가 또는 새 파일).",
+      "deps": [],
+      "touches": ["core/gitops/"]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import (
 )
 
 type Request struct {
+	Provider                           string `json:"-"`
 	Model, Effort, Instructions, RunID string
 	Items                              []Item
 	Tools                              []ToolSpec
@@ -92,6 +93,10 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 }
 
 func requestBody(req Request) ([]byte, error) {
+	return responsesBody(req, true)
+}
+
+func responsesBody(req Request, include bool) ([]byte, error) {
 	toolList := make([]any, 0, len(req.Tools))
 	for _, tool := range req.Tools {
 		toolList = append(toolList, map[string]any{"type": "function", "name": tool.Name,
@@ -101,8 +106,16 @@ func requestBody(req Request) ([]byte, error) {
 	if items == nil {
 		items = []Item{}
 	}
-	return json.Marshal(map[string]any{"model": req.Model, "instructions": req.Instructions,
-		"input": items, "tools": toolList, "tool_choice": "auto", "parallel_tool_calls": false,
+	body := map[string]any{"model": req.Model, "instructions": req.Instructions,
+		"input": items, "tools": toolList, "parallel_tool_calls": false,
 		"reasoning": map[string]string{"effort": req.Effort, "summary": "auto"},
-		"store":     false, "stream": true, "include": []string{"reasoning.encrypted_content"}})
+		"store":     false, "stream": true}
+	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
+	if include || len(req.Tools) > 0 {
+		body["tool_choice"] = "auto"
+	}
+	if include {
+		body["include"] = []string{"reasoning.encrypted_content"}
+	}
+	return json.Marshal(body)
 }

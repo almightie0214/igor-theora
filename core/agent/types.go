@@ -41,7 +41,7 @@ type Spec struct {
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string
 	Prior                                             *Conversation
-	Model, Effort, RunID                              string
+	ProviderName, Model, Effort, RunID                string
 	Limits                                            Limits
 	RunAllow                                          [][]string
 	Clock                                             Clock

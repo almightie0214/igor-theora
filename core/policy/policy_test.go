@@ -62,6 +62,11 @@ func TestPolicyImports(t *testing.T) {
 		{"system", map[string]string{"core/gate/a.go": "package gate\nimport _ \"golang.org/x/sys/windows\""}, ""},
 		{"direction", map[string]string{"core/store/a.go": "package store\nimport _ \"example.org/project/core/graph\""}, ""},
 		{"command", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/engine\""}, ""},
+		{"claude_codex", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/codex\""}, ""},
+		{"command_claude", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/claude\""}, ""},
+		{"codex_claude", map[string]string{"core/codex/a.go": "package codex\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
+		{"claude_agent", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
+		{"agent_claude", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
 		{"external_test", map[string]string{"core/graph/a_test.go": "package graph_test\nimport _ \"example.org/project/core/graph\""}, ""},
 		{"reverse", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.org/project/core/store\""}, "forbidden import"},
 		{"old_package", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.org/project/internal/old\""}, "forbidden import"},
@@ -89,11 +94,11 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 5, 3000, 800, ""},
+		{"boundary", 5, 3000, 1200, ""},
 		{"package_limit", 1, 3001, 0, "logical lines > 3000"},
 		{"total_limit", 6, 2501, 0, "logical lines > 15000"},
 		{"package_count", 11, 1, 0, "packages > 10"},
-		{"command_limit", 1, 1, 801, "logical lines > 800"},
+		{"command_limit", 1, 1, 1201, "logical lines > 1200"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			files := make(map[string]string)

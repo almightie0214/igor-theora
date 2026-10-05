@@ -143,6 +143,8 @@ func TestRetryAfterAndRateLimitLog(t *testing.T) {
 				}
 				w.Header().Set("Retry-After", tc.header)
 				w.Header().Set("X-Codex-Reset", "test-access")
+				w.Header().Set("Anthropic-Ratelimit-Tokens-Remaining", "17")
+				w.Header().Set("Anthropic-Ratelimit-Requests-Reset", "test-refresh")
 				w.WriteHeader(429)
 			}))
 			defer s.Close()
@@ -160,8 +162,11 @@ func TestRetryAfterAndRateLimitLog(t *testing.T) {
 			}
 		})
 	}
-	if strings.Contains(logs.String(), "test-access") || !strings.Contains(logs.String(), "run-1") {
+	if strings.Contains(logs.String(), "test-access") || strings.Contains(logs.String(), "test-refresh") || !strings.Contains(logs.String(), "run-1") {
 		t.Fatal(logs.String())
+	}
+	if !strings.Contains(logs.String(), `"Anthropic-Ratelimit-Tokens-Remaining":"17"`) || !strings.Contains(logs.String(), `"Anthropic-Ratelimit-Requests-Reset":"[redacted]"`) {
+		t.Fatal("missing anthropic rate limit headers: " + logs.String())
 	}
 }
 
