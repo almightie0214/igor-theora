@@ -18,6 +18,33 @@ func TestXAIOptionsMatchDesign(t *testing.T) {
 	if opts.URL != "https://api.x.ai/v1/responses" || len(opts.Headers("run-7")) != 0 {
 		t.Fatalf("wrong xAI preset: %+v", opts)
 	}
+	for _, tc := range []struct {
+		name  string
+		tools []ToolSpec
+	}{
+		{name: "nil tools"},
+		{name: "empty tools", tools: []ToolSpec{}},
+		{name: "with tools", tools: []ToolSpec{{Name: "read", Parameters: json.RawMessage(`{"type":"object"}`)}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := opts.Encode(Request{Tools: tc.tools})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Fatal(err)
+			}
+			choice, present := body["tool_choice"]
+			if len(tc.tools) == 0 {
+				if present {
+					t.Fatalf("tool_choice must be absent without tools: %s", raw)
+				}
+			} else if !present || choice != "auto" {
+				t.Fatalf("tool_choice must be auto with tools: %s", raw)
+			}
+		})
+	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
 			t.Errorf("request: %s %s", r.Method, r.URL.Path)
