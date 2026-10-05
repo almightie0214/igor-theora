@@ -209,6 +209,18 @@ func TestUpdateBranchCAS(t *testing.T) {
 	if got := gitTest(t, dir, "rev-parse", "main"); got != candidate {
 		t.Fatal(got)
 	}
+	// An otherwise valid fast-forward still fails at Git's CAS when another
+	// update has already advanced the branch beyond our expected head.
+	err = r.UpdateBranch(context.Background(), candidate, base)
+	if !errors.As(err, &moved) || moved.Actual != candidate {
+		t.Fatalf("stale expected head accepted: %v", err)
+	}
+	if err := r.UpdateBranch(context.Background(), base, candidate); err == nil {
+		t.Fatal("accepted branch rewind")
+	}
+	if got := gitTest(t, dir, "rev-parse", "main"); got != candidate {
+		t.Fatal(got)
+	}
 }
 
 func TestPrimaryCheckoutDirtyDetection(t *testing.T) {

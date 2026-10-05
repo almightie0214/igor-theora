@@ -81,8 +81,8 @@ func checkVersion(version string) error {
 	if e1 != nil || e2 != nil {
 		return fmt.Errorf("unrecognized git version: %s", version)
 	}
-	if major < 2 || (major == 2 && minor < 35) {
-		return errors.New("git 2.35 or newer is required")
+	if major < 2 || (major == 2 && minor < 36) {
+		return errors.New("git 2.36 or newer is required")
 	}
 	return nil
 }
@@ -146,12 +146,13 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 	cmd.Env = gitEnvironment(env)
 	cmd.Stdin = input
 	out := &commandOutput{limit: limit}
-	stderr := &commandOutput{limit: outputLimit - limit}
 	cmd.Stdout = out
-	cmd.Stderr = stderr
+	// Git diagnostics can contain arbitrary absolute paths. Keep the operation
+	// and wrapped process status without exposing those diagnostics to callers.
+	cmd.Stderr = io.Discard
 	err = cmd.Run()
 	if err != nil {
-		return out.data.Bytes(), out.truncated, fmt.Errorf("git %s: %w: %s", args[0], err, stderr.data.String())
+		return out.data.Bytes(), out.truncated, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return out.data.Bytes(), out.truncated, nil
 }

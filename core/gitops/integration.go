@@ -122,13 +122,8 @@ func (r *Repo) requireForward(ctx context.Context, next, expectedOld string) err
 	if _, err := diffRange(expectedOld, next); err != nil {
 		return err
 	}
-	actual, err := r.Head(ctx)
-	if err != nil {
-		return err
-	}
-	if actual != expectedOld {
-		return &ErrBranchMoved{Actual: actual}
-	}
+	// Git's atomic update-ref checks the current head for CAS; checkout updates
+	// check it immediately before merging. This guard checks only ancestry.
 	ff, err := r.ancestor(ctx, expectedOld, next)
 	if err != nil {
 		return err

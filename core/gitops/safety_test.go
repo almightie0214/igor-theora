@@ -75,22 +75,62 @@ func TestNoForbiddenGitArguments(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if value == "--force" {
+			if strings.Contains(value, "--force") {
 				forceCount++
-				if !removalArgument(file, lit) {
-					t.Errorf("%s: unauthorized force", path)
-				}
 			}
-			for _, arg := range []string{"reset", "clean", "push"} {
-				if value == arg {
-					t.Errorf("%s: forbidden %s", path, arg)
-				}
+			if forbiddenGitArgument(file, lit, value) {
+				t.Errorf("%s: forbidden %q", path, value)
 			}
 			return true
 		})
 	}
 	if forceCount != 1 {
 		t.Fatalf("force calls: %d", forceCount)
+	}
+}
+
+func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool {
+	for _, arg := range []string{"reset", "clean", "push"} {
+		if strings.Contains(value, arg) {
+			return true
+		}
+	}
+	return strings.Contains(value, "--force") && (value != "--force" || !removalArgument(file, lit))
+}
+
+func TestForbiddenGitArgumentVariants(t *testing.T) {
+	for _, tc := range []struct {
+		args      string
+		forbidden bool
+	}{
+		{`"reset --hard"`, true},
+		{`"git clean -fd"`, true},
+		{`"push origin main"`, true},
+		{`"--force-with-lease"`, true},
+		{`"worktree", "remove", "--force-with-lease"`, true},
+		{`"branch", "--force"`, true},
+		{`"worktree remove --force"`, true},
+		{`"worktree", "remove", "--force"`, false},
+		{`"merge", "--ff-only"`, false},
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "arguments.go", "package gitops; func probe() { command("+tc.args+") }", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		ast.Inspect(file, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				value, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				found = found || forbiddenGitArgument(file, lit, value)
+			}
+			return true
+		})
+		if found != tc.forbidden {
+			t.Errorf("%s: forbidden=%v, want %v", tc.args, found, tc.forbidden)
+		}
 	}
 }
 

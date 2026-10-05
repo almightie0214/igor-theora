@@ -16,21 +16,27 @@ func (r *Repo) treePath(path string) (string, error) {
 		return "", err
 	}
 	root := filepath.Join(r.path, ".theora", "worktrees")
-	if filepath.Dir(abs) != root {
+	parent := filepath.Dir(abs)
+	reserved := filepath.Dir(parent)
+	if filepath.Base(parent) != "worktrees" || filepath.Base(reserved) != ".theora" || !samePath(filepath.Dir(reserved), r.path) {
 		return "", errors.New("worktree must be a direct child of .theora/worktrees")
 	}
+	// Accept aliases of the project directory, but resolve owned paths through its physical root.
+	abs = filepath.Join(root, filepath.Base(abs))
 	if err := checkPathLength(abs); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return "", fmt.Errorf("create worktree directory: %w", err)
-	}
-	physical, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
-	if physical != root {
-		return "", errors.New("worktree directory must not traverse a symlink")
+	for _, dir := range []string{filepath.Dir(root), root} {
+		if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+			return "", fmt.Errorf("create worktree directory: %w", err)
+		}
+		physical, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", err
+		}
+		if physical != dir {
+			return "", errors.New("worktree directory must not traverse a symlink")
+		}
 	}
 	if info, err := os.Lstat(abs); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return "", errors.New("worktree path is a symlink")
