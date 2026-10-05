@@ -379,6 +379,131 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 ---
 
+## Phase 2 1차 Task 큐
+
+> base는 `main`에서 분기한 **`core/p2`**. 설계는 [`DESIGN.md`](DESIGN.md) §16. 이 넷은 Theora 자신이 실행한다 ([`goals/p2-1.json`](goals/p2-1.json)). 넷 다 `cmd/theora`를 만지므로 **직렬**(T01→T02→T03→T04)이다. 운영은 [`OPERATOR-BRIEF.md`](OPERATOR-BRIEF.md)를 따른다.
+> 공통 완료 조건은 Phase 1과 같다: `scripts/check.ps1` exit 0, §3 예산, 독립 리뷰 `pass`. 구현자는 `docs/core/DESIGN.md` §16과 이 항목만 근거로 삼고, 그 밖의 설계 변경은 하지 않는다.
+
+| Task | 내용 | 의존 | 줄 수 가이드 |
+| --- | --- | --- | ---: |
+| P2-T01 | `theora ui` 읽기 전용 상태 페이지 | — | 150 |
+| P2-T02 | `runs.cached_input_tokens`, `theora usage` | T01 | 120 |
+| P2-T03 | provider 라우팅, CLI 자격 가져오기, xAI | T02 | 450 |
+| P2-T04 | `core/claude` Messages provider | T03 | 350 |
+
+---
+
+## P2-T01 — 읽기 전용 UI (`theora ui`)
+
+**목표.** DESIGN §16.1. 실행 중인 Theora의 Goal/Task 상태와 run 로그를 브라우저에서 본다.
+
+**산출물.**
+
+- `cmd/theora/ui.go`: `theora ui` 명령. §16.1의 경로·응답·헤더. `http.Server`는 `127.0.0.1:7470`, ctx 취소 시 `Shutdown`. `/status`·`/log`는 기존 `statusOutput`·`logOutput`를 그대로 호출한다 (출력 형식 변경 없음). `/run`은 `run.lock`의 pid와 `processAlive`. 포트 사용 중이면 오류(exit 1)에 "7470" 포트 안내.
+- `cmd/theora/ui.html`: `embed`. 외부 자원 없음, JS·CSS inline. 5초 폴링, Task id 링크 → `/log/...`를 `<pre>`에, attempt·run 입력칸, `/run` 상태 표시.
+- `cmd/theora/main.go`: `ui` 명령 등록 (인자 0개, `--project`만 허용). 설정을 로드한 뒤 실행하며 `run.lock`은 잡지 않는다.
+- `core/policy/budget_test.go`·`policy_test.go`: `cmd/theora` 상한 800 → 1,200 (오류 문구와 case 값 포함). DESIGN §3.1은 이미 1,200이다.
+
+**변경 허용 경로.** `cmd/theora/ui.go`(새)·`ui.html`(새)·`ui_test.go`(새)·`main.go`·`main_test.go`, `core/policy/budget_test.go`·`policy_test.go`, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestUIServesStatusLogAndRunState` (`cmd/theora`): 임시 프로젝트에 Goal/Task/run/event를 넣고 handler를 `httptest`로 띄워 검증한다. `/`는 `text/html`이고 `<title>`을 포함. `/status`·`/status/<goal>`은 `statusOutput`의 출력과 바이트 단위로 같고 Task id를 포함. `/log/<goal>/<task>`는 `logOutput`의 출력과 같고 run 표시 라벨을 포함. `/log/<goal>/<task>?attempt=0`은 400. `/run`은 `stopped`, `run.lock`에 `os.Getpid()`를 쓰면 `running <pid>`. `POST /status`는 405. `/nope`는 404. 모든 응답에 `Cache-Control: no-store`.
+2. `TestUICancellationStopsServer` (`cmd/theora`): ctx 취소 뒤 `ui`가 반환하고 7470 포트를 다시 열 수 있다.
+3. `TestUIRefusesBusyPort` (`cmd/theora`): 7470을 먼저 잡고 있으면 exit 1이고 오류 문구에 `7470`이 있다.
+4. 기존 `TestArgumentsAndVersion`에 `ui`가 인자를 거부하는 case를 추가한다.
+5. `cmd/theora` production logical lines ≤ 1,200. `scripts/check.ps1` exit 0.
+
+**범위 밖.** 쓰기 동작(retry·answer), 인증, 포트 설정 키, push(WebSocket·SSE), 꾸밈, 사용량 표시(T02).
+
+---
+
+## P2-T02 — 사용량 집계 (`theora usage`)
+
+**목표.** DESIGN §16.2. run별 cached 토큰을 저장하고 Goal/Task별 토큰 합계를 CLI와 UI에서 본다.
+
+**산출물.**
+
+- `core/store/schema.sql`: `runs.cached_input_tokens INTEGER NOT NULL DEFAULT 0`. `store.go` `Open`: schema 적용 뒤 `PRAGMA table_info(runs)`에 컬럼이 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0` (§5).
+- `core/store/runs.go`: `Usage{Input, Output, CachedInput}`. `FinishRun`이 저장하고 `Run.Usage`가 읽는다. `Store.Usage(ctx, goal string) ([]UsageRow, error)`와 `UsageRow`는 §16.2대로.
+- `core/engine/stages.go`: `a.usage`에 `CachedInput`을 싣는다.
+- `cmd/theora/output.go`: `usageOutput(ctx, s, args, out)`. 열 `ID RUNS FAILED INPUT CACHED OUTPUT`과 `TOTAL` 행, `status`와 같은 tabwriter 형식. `main.go`: `usage` 명령 (인자 0~1, `--project`만). `ui.go`: `/usage`·`/usage/<goal>` → 같은 텍스트. `ui.html`: `/usage` 링크 하나.
+
+**변경 허용 경로.** `core/store/schema.sql`·`store.go`·`runs.go`·`runs_test.go`·`store_test.go`, `core/engine/stages.go`·`fixture_test.go`·새 테스트 파일 하나, `cmd/theora/output.go`·`output_test.go`·`main.go`·`main_test.go`·`ui.go`·`ui.html`·`ui_test.go`, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestRunFinishRoundTrip` (`core/store`)에 `CachedInput` 왕복 assert를 추가한다.
+2. `TestOpenAddsCachedColumnToOlderDatabase` (`core/store`): `Open` 뒤 `ALTER TABLE runs DROP COLUMN cached_input_tokens`로 옛 schema를 만들고 닫은 다음 다시 `Open`하면 컬럼이 있고 `FinishRun`이 성공한다. 세 번째 `Open`도 성공한다 (멱등).
+3. `TestUsageAggregatesByGoalAndTask` (`core/store`): Goal 둘, run 여러 개(`succeeded`·`failed`·`running` 섞음)로 goal별·task별 `Input`·`Cached`·`Output`·`Runs`·`Failed`가 맞고 `ID` 오름차순이며, 없는 Goal은 오류다.
+4. `TestE2ERecordsCachedInputTokens` (`core/engine`): fixture provider의 usage를 `{Input: 5, Output: 3, CachedInput: 2}`로 두고 happy path를 돌리면 implement run 행의 `Usage.CachedInput == 2`다.
+5. `TestUsageOutput` (`cmd/theora`): Goal 인자 유무 두 경우의 열 머리·행·`TOTAL` 행. `TestUIServesStatusLogAndRunState`에 `/usage`와 `/usage/<goal>`이 `usageOutput`의 출력과 같다는 assert를 추가한다.
+6. `scripts/check.ps1` exit 0. `core/store/schema.sql`의 `CREATE TABLE` 수는 5 그대로.
+
+**범위 밖.** 단가·비용 계산, 기간 필터, rate-limit 헤더 저장, UI 그래프.
+
+---
+
+## P2-T03 — provider 라우팅, CLI 자격 가져오기, xAI
+
+**목표.** DESIGN §16.3. 역할마다 `codex`·`claude`·`xai` 중 하나를 쓸 수 있게 하고, Claude·Grok CLI가 저장한 구독 OAuth 자격을 가져와 Theora가 직접 refresh한다. 이 Task는 xAI까지 동작시키고, Claude 프로토콜은 P2-T04다.
+
+**산출물.**
+
+- `core/config`: `Role.Provider` (`json:"provider"`, 기본 `codex`, 허용 `codex|claude|xai`, 그 외는 로드 오류). `Default`와 `TestConfigDefaultsMatchDesign`을 §11에 맞춘다.
+- `core/codex`:
+  - `Auth`에 `Provider`·`UserAgent`(json `provider`, `user_agent,omitempty`). `LoadAuth`는 `account_id`를 codex(또는 `provider` 빈 값)에만 요구한다. `Refresh`는 §16.3 표대로 provider별 token URL·client_id·본문 형식·헤더를 쓴다 (`Options.TokenURL`이 비면 provider 기본값).
+  - `Options`에 `Encode`·`Decode`·`Headers` hook (§16.3). nil이면 Codex 기본 동작이라 기존 테스트는 그대로 통과한다. `Frames` 수출, `DecodeStream`은 `Frames` 위에서 동작. preset `CodexOptions(auth *Auth) Options`, `XAIOptions() Options`.
+  - `Request.Provider string` (본문에 넣지 않는다).
+  - 429 로그 헤더 접두에 `anthropic-ratelimit-` 추가.
+  - `adopt.go`: `AdoptCLI(provider, home string, version func() (string, error)) (*Auth, error)` — §16.3 가져오기. 저장은 기존 `saveAuth`.
+- `core/agent`: `Spec.Provider` → `codex.Request.Provider`.
+- `core/engine`: `Role.Provider`; `agent()`가 spec에 넣는다. `authTime`은 세 자격 파일 중 최신 mtime (§16.3).
+- `cmd/theora`: `login`·`logout`에 `--provider` 플래그 (기본 `codex`). codex는 기존 PKCE, `claude`·`xai`는 `codex.AdoptCLI(provider, os.UserHomeDir(), <claude --version 실행>)`. `fileProvider`는 provider별 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고르며 preset은 codex→`CodexOptions`, xai→`XAIOptions`, claude→P2-T04 전까지는 `ErrProviderRejected{Body: "claude provider is not available yet"}`. 자격 파일 없음은 §16.3의 문구.
+- `README.md` 시작 절에 두 문단: 다른 provider는 `claude auth login` 또는 `grok login --oauth` 뒤 `theora login --provider claude|xai`; `theora.json`의 `roles.<role>.provider`·`model`을 바꾸고 `run`을 재시작.
+
+**변경 허용 경로.** `core/config/config.go`·`config_test.go`, `core/codex/**`, `core/agent/types.go`·`loop.go`·`conversation_test.go`, `core/engine/types.go`·`stages.go`·`provider.go`·`provider_test.go`·`fixture_test.go`, `cmd/theora/main.go`·`run.go`·`main_test.go`·`run_test.go`, `README.md`의 "시작" 절, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestConfigDefaultsMatchDesign`이 `provider: codex`로 통과하고, `TestConfigMissingKeysAndInvalidValues`에 `"provider": "openai"` 거부 case가 있다 (`core/config`).
+2. `TestLoadAuthRequiresAccountIDOnlyForCodex` (`core/codex`): `provider`가 없는 기존 파일은 codex로 읽히며 `account_id`가 없으면 거부, `provider: claude`·`xai` 파일은 `account_id` 없이 읽힌다.
+3. `TestRefreshUsesProviderEndpoint` (`core/codex`): `httptest`로 세 provider 각각 요청 경로·`client_id`·`Content-Type`(JSON/form)·claude의 `User-Agent`·xai의 `Accept`를 검증하고 파일이 갱신된다.
+4. `TestXAIOptionsMatchDesign` (`core/codex`): xai 본문에 `include`가 없고 나머지 키는 §8.2와 같다. 요청 헤더에 `ChatGPT-Account-ID`·`OpenAI-Beta`·`Originator`·`session_id`가 없다. 기존 `TestRequestBodyMatchesDesign`은 codex preset으로 그대로 통과한다.
+5. `TestAdoptCLICredentials` (`core/codex`): 임시 home에 `.claude/.credentials.json`과 `.grok/auth.json`(항목 둘, `create_time` 최신 선택)을 두고 각각 `<provider>-auth.json`이 0600·§16.3의 필드로 생긴다. 파일 없음·필드 없음·version 함수 실패가 각각 `claude_credentials_missing`·`xai_credentials_missing`·`claude_version_unknown`으로 끝나고, 대상 파일이 이미 있으면 거부한다. 이 테스트는 실제 CLI를 실행하지 않는다 (version은 주입).
+6. `TestRoleProviderReachesRequest` (`core/engine`): reviewer를 `Provider: "xai"`로 두면 fake provider가 받은 review 요청의 `Request.Provider == "xai"`이고 implementer 요청은 `codex`다. `TestE2EProviderAuthFailurePausesNewAttempts`에 `xai-auth.json`의 mtime 변경으로도 재개된다는 assert를 추가한다.
+7. `TestLoginProviderFlag` (`cmd/theora`): 임시 home의 `.grok/auth.json`으로 `login --provider xai`가 `xai-auth.json`을 만들고, `--provider nope`는 exit 2, `logout --provider xai`는 그 파일만 지운다. `TestRunRoutesByProvider` (`cmd/theora`): `fileProvider`가 `Request.Provider`별 파일을 읽고, 없는 provider면 §16.3 문구의 `ErrProviderRejected`를 돌려준다.
+8. `TestLiveSmokeXAI` (`core/codex`): `THEORA_LIVE=1`이고 `xai-auth.json`이 있을 때만 실행. 구현자는 실행하지 않고 PR에 "실행하지 않음"으로 적는다. 사용자가 §16.5에서 돌린다.
+9. `core/` 패키지 수 9, `core/codex` ≤ 3,000, `cmd/theora` ≤ 1,200, `scripts/check.ps1` exit 0.
+
+**범위 밖.** Claude 프로토콜(T04), 자체 PKCE 로그인 화면, 모델 카탈로그 조회, 사용량 한도 헤더 해석, 다중 계정, macOS Keychain, provider 자동 전환(fallback).
+
+---
+
+## P2-T04 — Claude provider (`core/claude`)
+
+**목표.** DESIGN §16.4. `roles.<role>.provider = "claude"`로 Claude 구독 OAuth 토큰과 Messages API를 쓴다.
+
+**산출물.**
+
+- `core/claude` (새 패키지): `Options(auth *codex.Auth) codex.Options` (URL·Headers·Encode·Decode). `encode.go`(Item → messages, 같은 role 병합, cache_control), `decode.go`(SSE → Response, `codex.Frames` 사용), `testdata/*.sse`. `core/codex`의 타입·오류·`Options`·`Frames`만 import한다.
+- `cmd/theora/run.go`: `fileProvider`의 claude preset을 `claude.Options(auth)`로 연결한다 (T03의 "not available yet" 제거).
+
+**변경 허용 경로.** `core/claude/**`(새), `cmd/theora/run.go`·`run_test.go`, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestEncodeMessagesRequest` (`core/claude`): §16.4 본문과 golden 비교. system 두 block과 첫 block의 고정 문장·둘째 block의 `cache_control`, `tool_use`·`tool_result` 변환, 연속 같은 role 병합(순서 유지), reasoning `Raw` 보존, 마지막 block의 `cache_control`, `effort`가 비면 `output_config` 생략, `Arguments`가 JSON object가 아니면 `{}`, tools의 `input_schema`.
+2. `TestDecodeMessagesFixtures` (`core/claude`): `testdata/text.sse`(completed, usage 합산과 `CachedInput`), `tool.sse`(`input_json_delta` 두 조각이 하나의 `Arguments`로), `thinking.sse`(`signature` 포함 `Raw`), `max_tokens.sse`(incomplete), `error.sse`(failed, Error = message), `truncated.sse`(`message_stop` 없음 → `codex.ErrProviderUnavailable`). 빈 text block은 Items에 없다.
+3. `TestClaudeHeadersAndRejection` (`core/claude`): `httptest`로 헤더 네 개와 `Authorization`을 확인하고, 400 본문이 `*codex.ErrProviderRejected`로 오며 토큰이 본문·오류 문자열에 없다 (`codex.Client` 경유).
+4. `TestRunRoutesByProvider` (`cmd/theora`)에 claude 자격 파일이 있으면 claude 클라이언트가 선택된다는 case를 추가한다.
+5. `TestLiveSmokeClaude` (`core/claude`): `THEORA_LIVE=1`이고 `claude-auth.json`이 있을 때만 실행. 구현자는 실행하지 않고 그렇게 적는다.
+6. `core/` 패키지 수 10, `core/claude` ≤ 3,000, `scripts/check.ps1` exit 0.
+
+**범위 밖.** 이미지·문서 입력, `output_schema`, 사용량 한도 헤더 해석, 모델 기본값, provider 자동 전환.
+
+---
+
 ## Phase 2 후보 (여기 적는 것은 약속이 아니다)
 
-운영 UI(읽기 전용 status/log부터) · Maestro: `core/p1`/main 변경 감지→빌드→교체 · 두 번째 provider(같은 자체 로그인 패턴) · 다중 프로젝트 · 재개: 측정으로 재작업 비용이 큰 단계(긴 implement)부터 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.
+Maestro: `main` 변경 감지→빌드→교체 · 다중 프로젝트 · 재개: 측정으로 재작업 비용이 큰 단계(긴 implement)부터 · compaction: 측정으로 컨텍스트 상한에 닿는 Task가 확인된 뒤 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.

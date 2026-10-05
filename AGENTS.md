@@ -3,7 +3,7 @@
 - 설계 정본은 [docs/core/DESIGN.md](docs/core/DESIGN.md)다. 구조 수치와 판정은 [docs/code-structure-policy.md](docs/code-structure-policy.md)를 따른다. 충돌하면 Phase 1 범위에서는 DESIGN이 우선한다.
 - 구현 전에 DESIGN 전체, [TASKS](docs/core/TASKS.md)의 해당 Task, [IMPLEMENTER-BRIEF](docs/core/IMPLEMENTER-BRIEF.md)를 순서대로 읽는다.
 - Task 하나가 PR 하나다. 해당 Task의 변경 허용 경로만 수정하며 다음 Task를 미리 구현하지 않는다.
-- Phase 1 PR의 base는 `core/p1`이다. `main` 직접 push는 금지한다.
+- Phase 1 PR의 base는 `core/p1`, Phase 2 1차(DESIGN §16, TASKS P2-T01~T04)는 `core/p2`다. `main` 직접 push는 금지한다.
 - merge 조건은 `scripts/check.sh` 또는 Windows의 `scripts/check.ps1` exit 0과 최신 head에 대한 [REVIEW-PROTOCOL](docs/core/REVIEW-PROTOCOL.md)의 PASS다. 병합은 사용자가 한다.
 - 기존 코어는 `legacy-core` 태그에 있다. 참고용으로 읽을 수 있지만 새 코어에서 import하지 않는다. 복사한 함수의 출처는 DESIGN §2.2에 따라 기록한다.
 - 관리형 Agent Run에는 step cap을 두지 않는다. 예산과 무진전 정책은 [DESIGN §7.6](docs/core/DESIGN.md#76-예산과-무진전)을 따른다.

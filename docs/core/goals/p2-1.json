@@ -1,0 +1,35 @@
+{
+  "id": "p2-first",
+  "title": "Phase 2 1차: 읽기 전용 UI, 사용량, 두 번째 provider",
+  "spec": "docs/core/DESIGN.md §16과 docs/core/TASKS.md의 P2-T01~P2-T04를 구현한다. 각 Task는 그 항목의 산출물·변경 허용 경로·완료 조건을 그대로 따른다. DESIGN §16에 없는 설계 변경, 다음 Task의 선구현, 확장점·placeholder는 금지다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다.",
+  "tasks": [
+    {
+      "id": "ui",
+      "title": "P2-T01 읽기 전용 UI (theora ui)",
+      "spec": "docs/core/TASKS.md의 P2-T01 항목과 DESIGN §16.1을 구현한다. 산출물·완료 조건의 테스트 이름·범위 밖을 그대로 따른다. cmd/theora 상한을 core/policy에서 1,200으로 올린다.",
+      "deps": [],
+      "touches": ["cmd/theora/", "core/policy/", "docs/core/TASKS.md"]
+    },
+    {
+      "id": "usage",
+      "title": "P2-T02 사용량 집계 (theora usage)",
+      "spec": "docs/core/TASKS.md의 P2-T02 항목과 DESIGN §16.2·§5를 구현한다. 산출물·완료 조건의 테스트 이름·범위 밖을 그대로 따른다.",
+      "deps": ["ui"],
+      "touches": ["core/store/", "core/engine/", "cmd/theora/", "docs/core/TASKS.md"]
+    },
+    {
+      "id": "providers",
+      "title": "P2-T03 provider 라우팅, CLI 자격 가져오기, xAI",
+      "spec": "docs/core/TASKS.md의 P2-T03 항목과 DESIGN §16.3·§11·§13을 구현한다. 산출물·완료 조건의 테스트 이름·범위 밖을 그대로 따른다. Claude 프로토콜은 구현하지 않는다 (P2-T04). 실계정 live 테스트는 실행하지 않고 그렇게 적는다.",
+      "deps": ["usage"],
+      "touches": ["core/config/", "core/codex/", "core/agent/", "core/engine/", "cmd/theora/", "README.md", "docs/core/TASKS.md"]
+    },
+    {
+      "id": "claude",
+      "title": "P2-T04 Claude provider (core/claude)",
+      "spec": "docs/core/TASKS.md의 P2-T04 항목과 DESIGN §16.4를 구현한다. 산출물·완료 조건의 테스트 이름·범위 밖을 그대로 따른다. 실계정 live 테스트는 실행하지 않고 그렇게 적는다.",
+      "deps": ["providers"],
+      "touches": ["core/claude/", "cmd/theora/", "docs/core/TASKS.md"]
+    }
+  ]
+}
