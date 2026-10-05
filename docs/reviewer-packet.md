@@ -49,7 +49,7 @@ Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는
 
 `source.read`는 같은 Run의 settled Tool call ID를 다시 열 수 있다. `gate:stdout`과 `gate:stderr`는 봉인한 gate reference의 checker 출력을 연다. `implementation:processes`는 exact implementation 제출에 연결된 SourceAgentRun의 process call/invocation/status 목록을 반환한다. 개별 출력은 목록의 `OriginRun`을 `origin_run`, `Call`을 `source`로 넣어 읽는다. 모두 `offset`/`limit`으로 나눠 읽으며, unrelated Run과 implementation의 file Tool/private context, 미정산 process 출력은 거부한다. Process 결과는 기존 `processToolResult`의 exit/stdout/stderr/truncated/error만 반환하고 environment·approval·credential binding은 내보내지 않는다.
 
-이 목록은 실행 당시 tree나 전체 명령 인자를 보증하지 않는다. 기존 process receipt에는 tested tree가 없으므로 implementation과의 연결을 최종 candidate 검증으로 승격하지 않는다. 필수 검증과의 대응이 입증되지 않으면 Reviewer는 미검증으로 남긴다. Structured verdict 수락은 별도의 [Flow acceptance 경계](review-verdict-acceptance.md)다.
+이 목록은 실행 당시 tree나 전체 명령 인자를 보증하지 않는다. 기존 process receipt에는 tested tree가 없으므로 implementation과의 연결을 최종 candidate 검증으로 승격하지 않는다. 필수 검증과의 대응이 입증되지 않으면 Reviewer는 그 한계를 summary에 남기고 확인 가능한 diff·관련 코드·테스트 코드 검토를 끝낸다. 자료 한계만으로 공통 stop이나 새 필수 증거 형식을 요구하지 않으며, 구체적인 수용 조건 불충족은 근거 있는 finding으로 판단한다. 테스트 실행은 Implementer/Gate, 운영 확인은 배포 후 해당 owner의 역할이다. 미배포 후보의 운영 UI/API 증거나 매 검토의 운영 실험을 요구하지 않는다. 검토 범위·후속 round·중단 조건과 출력은 [Reviewer 역할 계약](../roles/reviewer/agent.md)을 따른다. Structured verdict 수락은 별도의 [Flow acceptance 경계](review-verdict-acceptance.md)다.
 
 ### 선택 근거
 
