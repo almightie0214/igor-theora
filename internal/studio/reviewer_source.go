@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -130,7 +132,11 @@ func reviewerScratch(ctx context.Context, c ReviewerCommand, w WorktreeReceipt) 
 	if err != nil {
 		return err
 	}
-	if reviewerPathsOverlap(w.Path, scratch) || reviewerPathsOverlap(common, scratch) {
+	candidate, err := physicalDirectory(w.Path)
+	if err != nil {
+		return err
+	}
+	if reviewerPathsOverlap(candidate, scratch) || reviewerPathsOverlap(common, scratch) {
 		return errors.New("Reviewer scratch overlaps source or Git storage")
 	}
 	if reviewerPathsOverlap(repository, scratch) && !reservedRepositoryScratch(repository, scratch) {
@@ -154,6 +160,10 @@ func reviewerScratchWorktrees(ctx context.Context, source, repository, candidate
 	for _, root := range roots {
 		physical, err := physicalDirectory(root)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && !reviewerPathsOverlap(root, scratch) {
+				slog.WarnContext(ctx, "Reviewer found missing historical worktree", "path", root)
+				continue
+			}
 			return err
 		}
 		if physical == repository && reservedRepositoryScratch(repository, scratch) && physical != filepath.Clean(candidate) {
