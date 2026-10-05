@@ -1,0 +1,14 @@
+{
+  "id": "p1-acceptance",
+  "title": "Phase 1 실계정 수용",
+  "spec": "DESIGN §14-3. Theora가 Theora의 Task 하나를 끝까지 처리한 증거를 남긴다.",
+  "tasks": [
+    {
+      "id": "graph-self-dep-test",
+      "title": "ParseGoalSpec 자기 의존 거부 테스트 추가",
+      "spec": "`core/graph`에 자기 자신을 dep으로 가진 Task를 `ParseGoalSpec`이 거부함을 검증하는 `TestParseGoalSpecRejectsSelfDependency`를 추가한다. production 코드는 바꾸지 않는다.",
+      "deps": [],
+      "touches": ["core/graph/"]
+    }
+  ]
+}
