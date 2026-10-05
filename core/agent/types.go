@@ -1,0 +1,106 @@
+// Package agent runs bounded model conversations and worktree tools.
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+type Provider interface {
+	Complete(context.Context, codex.Request) (codex.Response, error)
+}
+
+// Clock supplies both elapsed time and cancellation on the same time source.
+type Clock interface {
+	Now() time.Time
+	WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
+}
+
+type Limits struct {
+	MaxTotalTokens, MaxInputChars, NoProgressWindow int
+	MaxRunDuration, RunTimeout                      time.Duration
+}
+
+// Sink receives JSON event payloads synchronously. A storage error stops the run.
+type Sink func(kind string, payload json.RawMessage) error
+
+const (
+	ModelRequest  = "model_request"
+	ModelResponse = "model_response"
+	ToolCall      = "tool_call"
+	ToolResult    = "tool_result"
+	Note          = "note"
+)
+
+type Spec struct {
+	Role, Worktree, BaseCommit, CandidateCommit string
+	// Instructions is the role contract text. RoleContracts, when set, is the
+	// roles directory; the role file is read anew for every Run.
+	Instructions, RoleContracts, Packet, RoundMessage string
+	Prior                                             *Conversation
+	Model, Effort, RunID                              string
+	Limits                                            Limits
+	RunAllow                                          [][]string
+	Clock                                             Clock
+	Provider                                          Provider
+	Sink                                              Sink
+}
+
+type Conversation struct{ Items []codex.Item }
+
+type Result struct {
+	Kind         string
+	Submit       *Submit
+	Review       *Review
+	Question     *Question
+	Conversation Conversation
+	Usage        codex.Usage
+}
+
+type Submit struct {
+	Summary      string        `json:"summary"`
+	TestsRun     []string      `json:"tests_run"`
+	Dispositions []Disposition `json:"dispositions,omitempty"`
+	Notes        string        `json:"notes,omitempty"`
+}
+
+type Disposition struct {
+	Finding int    `json:"finding"`
+	Action  string `json:"action"`
+	Reason  string `json:"reason"`
+}
+
+type Finding struct {
+	Severity string `json:"severity"`
+	File     string `json:"file"`
+	Line     int    `json:"line,omitempty"`
+	Summary  string `json:"summary"`
+	Reason   string `json:"reason"`
+}
+
+type Review struct {
+	Verdict  string    `json:"verdict"`
+	Findings []Finding `json:"findings"`
+	Summary  string    `json:"summary"`
+}
+
+type Question struct {
+	Question string `json:"question"`
+	Context  string `json:"context,omitempty"`
+}
+
+type RunError struct {
+	Failure string
+	Cause   error
+}
+
+func (e *RunError) Error() string {
+	if e.Cause == nil {
+		return e.Failure
+	}
+	return e.Failure + ": " + e.Cause.Error()
+}
+func (e *RunError) Unwrap() error { return e.Cause }

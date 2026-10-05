@@ -1,0 +1,50 @@
+package agent
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+func toolSpecs(role string) []codex.ToolSpec {
+	tools := []codex.ToolSpec{
+		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 400 (maximum 2000).", "path", map[string]any{"path": field("string"), "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("list_dir", "List one directory level.", "path", map[string]any{"path": field("string")}),
+		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
+	}
+	if role == "reviewer" {
+		return append(tools, toolSchema("diff", "Read base..candidate diff (512 KiB cap).", "", map[string]any{}), reviewSchema())
+	}
+	return append(tools,
+		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
+		toolSchema("edit_file", "Replace old text only when it occurs exactly once.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")}),
+		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
+		toolSchema("run", "Execute an allowed argv prefix with the run timeout and 64 KiB output cap.", "argv", map[string]any{"argv": array(field("string"))}),
+		submitSchema(),
+		toolSchema("ask_user", "Stop when an operator decision is required; question has at most 2000 characters.", "question", map[string]any{"question": field("string"), "context": field("string")}),
+	)
+}
+
+func submitSchema() codex.ToolSpec {
+	d := object("finding action reason", map[string]any{"finding": field("integer"), "action": map[string]any{"type": "string", "enum": []string{"fixed", "rejected"}}, "reason": field("string")})
+	return toolSchema("submit", "Finish implementation. Summary first line <=72 characters. In fix rounds report every numbered finding exactly once.", "summary tests_run", map[string]any{"summary": field("string"), "tests_run": array(field("string")), "dispositions": array(d), "notes": field("string")})
+}
+
+func reviewSchema() codex.ToolSpec {
+	f := object("severity file summary reason", map[string]any{"severity": map[string]any{"type": "string", "enum": []string{"blocking", "minor"}}, "file": field("string"), "line": field("integer"), "summary": field("string"), "reason": field("string")})
+	return toolSchema("submit_review", "Finish review. changes_requested requires blocking findings; pass permits only minor findings.", "verdict findings summary", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string")})
+}
+
+func field(kind string) map[string]any         { return map[string]any{"type": kind} }
+func array(item map[string]any) map[string]any { return map[string]any{"type": "array", "items": item} }
+func object(required string, properties map[string]any) map[string]any {
+	return map[string]any{"type": "object", "properties": properties, "required": strings.Fields(required), "additionalProperties": false}
+}
+func toolSchema(name, description, required string, properties map[string]any) codex.ToolSpec {
+	data, err := json.Marshal(object(required, properties))
+	if err != nil {
+		panic(err)
+	} // Only static JSON-compatible schema values enter here.
+	return codex.ToolSpec{Name: name, Description: description, Parameters: data}
+}

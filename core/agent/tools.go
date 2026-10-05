@@ -1,0 +1,312 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
+)
+
+const toolOutputLimit = 64 << 10
+
+type binaryTextError struct{}
+
+func (binaryTextError) Error() string { return "binary files are denied" }
+
+type toolArguments struct {
+	Path    string   `json:"path"`
+	Offset  int      `json:"offset"`
+	Limit   int      `json:"limit"`
+	Pattern string   `json:"pattern"`
+	Glob    string   `json:"glob"`
+	Max     int      `json:"max"`
+	Content string   `json:"content"`
+	Old     string   `json:"old"`
+	New     string   `json:"new"`
+	Argv    []string `json:"argv"`
+}
+
+func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool) {
+	if !toolAvailable(spec.Role, call.Name) {
+		return "unknown tool: " + call.Name, false
+	}
+	args, err := parseToolArguments(spec.Role, call)
+	if err != nil {
+		return clipOutput("tool_error: "+err.Error(), toolOutputLimit), false
+	}
+	var output string
+	switch call.Name {
+	case "run":
+		return runTool(ctx, spec, args.Argv)
+	case "diff":
+		output, err = diffTool(ctx, spec)
+	case "search":
+		output, err = searchTool(ctx, spec, args)
+	default:
+		output, err = fileTool(spec, args, call.Name)
+	}
+	if err != nil {
+		return toolFailure(call.Name, err)
+	}
+	if call.Name == "diff" {
+		return clipOutput(output, 512<<10), false
+	}
+	return clipOutput(output, toolOutputLimit), false
+}
+
+func toolFailure(name string, err error) (string, bool) {
+	var boundary pathDenial
+	denied := errors.As(err, &boundary)
+	prefix := "tool_error: "
+	if denied {
+		prefix = "tool_denied: "
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		err = fmt.Errorf("%s failed: %w", name, pathErr.Err)
+	}
+	return clipOutput(prefix+err.Error(), toolOutputLimit), denied
+}
+
+func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
+	var args toolArguments
+	var values map[string]json.RawMessage
+	if err := decodeArguments(call.Arguments, &values); err != nil {
+		return args, err
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage
+		Required   []string
+	}
+	for _, tool := range toolSpecs(role) {
+		if tool.Name == call.Name {
+			if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+				return args, err
+			}
+			break
+		}
+	}
+	for name, raw := range values {
+		if _, ok := schema.Properties[name]; !ok {
+			return args, fmt.Errorf("unknown argument %q", name)
+		}
+		if string(raw) == "null" {
+			return args, fmt.Errorf("argument %q must not be null", name)
+		}
+	}
+	for _, name := range schema.Required {
+		if _, ok := values[name]; !ok {
+			return args, fmt.Errorf("missing argument %q", name)
+		}
+	}
+	err := decodeArguments(call.Arguments, &args)
+	return args, err
+}
+
+func toolAvailable(role, name string) bool {
+	switch name {
+	case "read_file", "list_dir", "search":
+		return role == "implementer" || role == "reviewer"
+	case "write_file", "edit_file", "delete_file", "run":
+		return role == "implementer"
+	case "diff":
+		return role == "reviewer"
+	}
+	return false
+}
+
+func fileTool(spec Spec, args toolArguments, name string) (string, error) {
+	root, path, err := checkedPath(spec.Worktree, args.Path)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	switch name {
+	case "read_file":
+		return readTool(root, path, args.Offset, args.Limit)
+	case "list_dir":
+		return listTool(root, path)
+	case "write_file":
+		if err = root.MkdirAll(filepath.Dir(path), 0755); err == nil {
+			err = root.WriteFile(path, []byte(args.Content), 0644)
+		}
+	case "edit_file":
+		return editTool(root, path, args.Old, args.New)
+	case "delete_file":
+		var info os.FileInfo
+		info, err = root.Stat(path)
+		if err == nil && !info.Mode().IsRegular() {
+			return "", fmt.Errorf("delete_file requires a regular file")
+		}
+		if err == nil {
+			err = root.Remove(path)
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	return "ok", nil
+}
+
+func readTool(root *os.Root, path string, offset, limit int) (string, error) {
+	if offset < 0 || limit < 0 || limit > 2000 {
+		return "", fmt.Errorf("offset must be nonnegative; limit must be 1 through 2000")
+	}
+	if limit == 0 {
+		limit = 400
+	}
+	if offset == 0 {
+		offset = 1
+	}
+	data, err := readText(root, path)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	var out strings.Builder
+	for i := offset - 1; i < len(lines) && i-offset+1 < limit; i++ {
+		fmt.Fprintf(&out, "%d: %s\n", i+1, lines[i])
+	}
+	return out.String(), nil
+}
+
+func readText(root *os.Root, path string) ([]byte, error) {
+	info, err := root.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("path must name a regular file")
+	}
+	data, err := root.ReadFile(path)
+	if err == nil && bytes.IndexByte(data, 0) >= 0 {
+		return nil, binaryTextError{}
+	}
+	return data, err
+}
+
+func listTool(root *os.Root, path string) (string, error) {
+	dir, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if pathSyntax(name) != nil {
+			continue
+		}
+		if entry.IsDir() {
+			name += "/"
+		}
+		lines = append(lines, name)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func editTool(root *os.Root, path, old, replacement string) (string, error) {
+	if old == "" {
+		return "", fmt.Errorf("old must not be empty")
+	}
+	data, err := readText(root, path)
+	if err != nil {
+		return "", err
+	}
+	count := strings.Count(string(data), old)
+	if count != 1 {
+		return "", fmt.Errorf("old must match exactly once; found %d matches", count)
+	}
+	if err = root.WriteFile(path, []byte(strings.Replace(string(data), old, replacement, 1)), 0644); err != nil {
+		return "", err
+	}
+	return "ok", nil
+}
+
+func runTool(ctx context.Context, spec Spec, argv []string) (string, bool) {
+	if !argvAllowed(argv, spec.RunAllow) {
+		return "tool_denied: argv does not match run_allow", true
+	}
+	timeout := spec.Limits.RunTimeout
+	if timeout == 0 {
+		timeout = 15 * time.Minute
+	}
+	result, err := gate.RunCommand(ctx, spec.Worktree, argv, gate.Options{Timeout: timeout, OutputLimit: 1 << 20})
+	output := string(result.Stdout) + string(result.Stderr)
+	output += fmt.Sprintf("\n[exit %d]", result.ExitCode)
+	if err != nil {
+		output += "\n" + err.Error()
+	}
+	if result.StdoutTruncated || result.StderrTruncated {
+		return truncatedOutput(output, toolOutputLimit, true), false
+	}
+	return clipOutput(output, toolOutputLimit), false
+}
+
+func argvAllowed(argv []string, allowed [][]string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	for _, prefix := range allowed {
+		if len(prefix) == 0 || len(argv) < len(prefix) {
+			continue
+		}
+		if slices.Equal(argv[:len(prefix)], prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func clipOutput(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return truncatedOutput(text, limit, false)
+}
+
+func truncatedOutput(text string, limit int, atLeast bool) string {
+	prefix := ""
+	if atLeast {
+		prefix = "at least "
+	}
+	kept := min(len(text), limit)
+	for {
+		kept = outputBoundary(text, kept)
+		count := len(text) - kept
+		if atLeast {
+			count++
+		}
+		marker := fmt.Sprintf("\n[truncated %s%d bytes]", prefix, count)
+		next := max(0, limit-len(marker))
+		if next >= kept {
+			return text[:kept] + marker
+		}
+		kept = next
+	}
+}
+
+func outputBoundary(text string, kept int) int {
+	for kept > 0 {
+		_, size := utf8.DecodeLastRuneInString(text[:kept])
+		if size > 1 || text[kept-1] < utf8.RuneSelf {
+			break
+		}
+		kept--
+	}
+	return kept
+}

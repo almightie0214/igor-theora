@@ -1,0 +1,369 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+type loop struct {
+	spec                       Spec
+	result                     Result
+	started                    time.Time
+	denials, empty, incomplete int
+	lastName, lastArguments    string
+	repeatCount                int
+	warned                     bool
+}
+
+// Run retains the full conversation in Result, including on failure.
+func Run(ctx context.Context, spec Spec) (Result, error) {
+	spec, err := prepareSpec(spec)
+	if err != nil {
+		return Result{}, &RunError{Failure: "internal_error", Cause: err}
+	}
+	l := loop{spec: spec, started: spec.Clock.Now()}
+	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}
+	if spec.Prior != nil {
+		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
+		l.message(spec.RoundMessage)
+	}
+	return l.run(ctx)
+}
+
+func (l *loop) run(parent context.Context) (Result, error) {
+	ctx, cancel := l.spec.Clock.WithTimeout(parent, l.spec.Limits.MaxRunDuration)
+	defer cancel()
+	for {
+		if err := l.budget(ctx, parent); err != nil {
+			return l.result, err
+		}
+		items, err := elideInput(l.result.Conversation.Items, l.spec.Limits.MaxInputChars)
+		if err != nil {
+			return l.result, err
+		}
+		l.result.Conversation.Items = items
+		resp, err := l.complete(ctx)
+		if err != nil {
+			return l.result, requestFailure(parent, ctx, err)
+		}
+		if err := l.budget(ctx, parent); err != nil {
+			return l.result, err
+		}
+		again, err := l.responseStatus(resp)
+		if err != nil {
+			return l.result, err
+		}
+		if again {
+			continue
+		}
+		done, err := l.calls(ctx, parent, resp.Items)
+		if err != nil || done {
+			return l.result, err
+		}
+	}
+}
+
+func prepareSpec(s Spec) (Spec, error) {
+	if s.Role != "implementer" && s.Role != "reviewer" {
+		return s, errors.New("role must be implementer or reviewer")
+	}
+	if s.Provider == nil || s.Clock == nil {
+		return s, errors.New("provider and clock are required")
+	}
+	if s.RoleContracts != "" {
+		data, err := os.ReadFile(filepath.Join(s.RoleContracts, s.Role, "agent.md"))
+		if err != nil {
+			return s, fmt.Errorf("read role contract: %w", err)
+		}
+		s.Instructions = string(data)
+	}
+	if utf8.RuneCountInString(s.Instructions) < 4000 || len(s.Instructions) > 64<<10 {
+		return s, errors.New("role contract must contain at least 4000 characters and at most 64 KiB")
+	}
+	if s.Limits.MaxTotalTokens == 0 {
+		s.Limits.MaxTotalTokens = 4000000
+	}
+	if s.Limits.MaxInputChars == 0 {
+		s.Limits.MaxInputChars = 400000
+	}
+	if s.Limits.NoProgressWindow == 0 {
+		s.Limits.NoProgressWindow = 4
+	}
+	if s.Limits.MaxRunDuration == 0 {
+		s.Limits.MaxRunDuration = 2 * time.Hour
+	}
+	if s.Limits.RunTimeout == 0 {
+		s.Limits.RunTimeout = 15 * time.Minute
+	}
+	if err := validateLimits(s.Limits); err != nil {
+		return s, err
+	}
+	s.Instructions += "\n\n" + toolInstructions
+	return s, nil
+}
+
+func validateLimits(l Limits) error {
+	if l.MaxTotalTokens < 1 || l.MaxInputChars < 1 || l.NoProgressWindow < 1 {
+		return errors.New("token, input, and progress limits must be positive")
+	}
+	if l.MaxRunDuration < 0 || l.RunTimeout < 0 {
+		return errors.New("run durations must be positive")
+	}
+	return nil
+}
+
+func (l *loop) complete(ctx context.Context) (codex.Response, error) {
+	req := codex.Request{Model: l.spec.Model, Effort: l.spec.Effort, Instructions: l.spec.Instructions, RunID: l.spec.RunID, Items: l.result.Conversation.Items, Tools: toolSpecs(l.spec.Role)}
+	if err := l.emit(ModelRequest, req); err != nil {
+		return codex.Response{}, err
+	}
+	resp, err := l.spec.Provider.Complete(ctx, req)
+	if err != nil {
+		return resp, err
+	}
+	l.result.Conversation.Items = append(l.result.Conversation.Items, resp.Items...)
+	l.result.Usage.Input += resp.Usage.Input
+	l.result.Usage.Output += resp.Usage.Output
+	l.result.Usage.CachedInput += resp.Usage.CachedInput
+	return resp, l.emit(ModelResponse, resp)
+}
+
+func (l *loop) emit(kind string, value any) error {
+	if l.spec.Sink == nil {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err == nil {
+		err = l.spec.Sink(kind, data)
+	}
+	if err != nil {
+		return &RunError{Failure: "internal_error", Cause: fmt.Errorf("record %s: %w", kind, err)}
+	}
+	return nil
+}
+
+func (l *loop) budget(ctx, parent context.Context) error {
+	if parent.Err() != nil {
+		return &RunError{Failure: "interrupted", Cause: parent.Err()}
+	}
+	if ctx.Err() != nil || l.spec.Clock.Now().Sub(l.started) > l.spec.Limits.MaxRunDuration {
+		return &RunError{Failure: "budget_exhausted", Cause: errors.New("run duration exceeded")}
+	}
+	if l.result.Usage.Input+l.result.Usage.Output > l.spec.Limits.MaxTotalTokens {
+		return &RunError{Failure: "budget_exhausted", Cause: errors.New("total token limit exceeded")}
+	}
+	return nil
+}
+
+func requestFailure(parent, ctx context.Context, err error) error {
+	if parent.Err() != nil {
+		return &RunError{Failure: "interrupted", Cause: parent.Err()}
+	}
+	if ctx.Err() != nil {
+		return &RunError{Failure: "budget_exhausted", Cause: ctx.Err()}
+	}
+	var runErr *RunError
+	if errors.As(err, &runErr) {
+		return err
+	}
+	failure := "internal_error"
+	if errors.Is(err, codex.ErrProviderUnavailable) {
+		failure = "provider_unavailable"
+	}
+	var rejected *codex.ErrProviderRejected
+	if errors.As(err, &rejected) {
+		failure = "provider_rejected"
+	}
+	return &RunError{Failure: failure, Cause: err}
+}
+
+func (l *loop) responseStatus(resp codex.Response) (bool, error) {
+	switch resp.Status {
+	case "completed":
+		return false, nil
+	case "incomplete":
+		l.incomplete++
+		if l.incomplete > 1 {
+			return false, &RunError{Failure: "provider_rejected", Cause: errors.New("repeated incomplete response")}
+		}
+		l.dropIncomplete(resp.Items)
+		l.message("출력을 나눠서 tool을 호출하라")
+		return true, nil
+	case "failed":
+		return false, &RunError{Failure: "provider_rejected", Cause: errors.New(resp.Error)}
+	default:
+		return false, &RunError{Failure: "provider_rejected", Cause: errors.New("unknown response status")}
+	}
+}
+
+func (l *loop) dropIncomplete(responseItems []codex.Item) {
+	items := l.result.Conversation.Items
+	start := len(items) - len(responseItems)
+	lastAssistant := -1
+	for i := len(items) - 1; i >= start; i-- {
+		if items[i].Kind == "message" && items[i].Role == "assistant" {
+			lastAssistant = i
+			break
+		}
+	}
+	kept := items[:start]
+	for i := start; i < len(items); i++ {
+		if i != lastAssistant && items[i].Kind != "function_call" {
+			kept = append(kept, items[i])
+		}
+	}
+	l.result.Conversation.Items = kept
+}
+
+func (l *loop) message(text string) {
+	l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: text})
+}
+
+func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
+	count := 0
+	start := len(l.result.Conversation.Items) - len(items)
+	for index, call := range items {
+		if call.Kind != "function_call" {
+			continue
+		}
+		count++
+		if err := l.budget(ctx, parent); err != nil {
+			return false, err
+		}
+		done, err := l.executeCall(ctx, call)
+		if done || err != nil {
+			l.dropCalls(start+index+1, start+len(items))
+			return done, err
+		}
+		if l.denials >= 10 {
+			return false, &RunError{Failure: "tool_denied"}
+		}
+		if err := l.progress(call); err != nil {
+			return false, err
+		}
+	}
+	if count > 0 {
+		l.empty = 0
+		return false, nil
+	}
+	l.empty++
+	if l.empty >= 2 {
+		return false, &RunError{Failure: "no_progress", Cause: errors.New("two responses without a tool call")}
+	}
+	l.message("submit 또는 tool을 호출하라")
+	return false, nil
+}
+
+// Unexecuted calls remain in the raw response event, but cannot be sent back
+// to the provider as unanswered invocations in the next fix round.
+func (l *loop) dropCalls(start, end int) {
+	items := l.result.Conversation.Items
+	kept := items[:start]
+	for i := start; i < len(items); i++ {
+		if i < end && items[i].Kind == "function_call" {
+			continue
+		}
+		kept = append(kept, items[i])
+	}
+	l.result.Conversation.Items = kept
+}
+
+func (l *loop) executeCall(ctx context.Context, call codex.Item) (bool, error) {
+	if err := l.emit(ToolCall, call); err != nil {
+		return false, err
+	}
+	done, out, err := l.terminal(call)
+	if out == "" && !done && err == nil {
+		var denied bool
+		out, denied = executeTool(ctx, l.spec, call)
+		if denied {
+			l.denials++
+		}
+	}
+	limit := 64 << 10
+	if call.Name == "diff" {
+		limit = 512 << 10
+	}
+	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(out, limit)}
+	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
+	if sinkErr := l.emit(ToolResult, item); sinkErr != nil {
+		return false, sinkErr
+	}
+	return done, err
+}
+
+func (l *loop) progress(call codex.Item) error {
+	if l.lastName != call.Name || l.lastArguments != call.Arguments {
+		l.repeatCount = 0
+	}
+	l.lastName, l.lastArguments = call.Name, call.Arguments
+	l.repeatCount++
+	if l.repeatCount < l.spec.Limits.NoProgressWindow {
+		return nil
+	}
+	if l.warned {
+		return &RunError{Failure: "no_progress", Cause: errors.New("repeated identical tool calls")}
+	}
+	l.warned = true
+	l.repeatCount = 0
+	l.message("같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라")
+	return l.emit(Note, map[string]string{"message": "repeated identical tool calls"})
+}
+
+const toolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Tool denials are returned as results. End with submit (implementer) or submit_review (reviewer); ask_user ends an implementer run when an operator decision is needed. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason."
+
+// elideInput copies the slice so the caller's prior conversation is not mutated.
+func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {
+	items = append([]codex.Item(nil), items...)
+	count := inputChars(items)
+	for i, item := range items {
+		if count <= limit {
+			break
+		}
+		if item.Kind != "function_call_output" || strings.HasPrefix(item.Output, "[elided: ") {
+			continue
+		}
+		name := item.Name
+		if name == "" {
+			name = toolName(items, item.CallID)
+		}
+		replacement := fmt.Sprintf("[elided: %d bytes of %s output]", len(item.Output), name)
+		if len(replacement) >= len(item.Output) {
+			continue
+		}
+		items[i].Output = replacement
+		count += utf8.RuneCountInString(replacement) - utf8.RuneCountInString(item.Output)
+	}
+	if count > limit {
+		return items, &RunError{Failure: "budget_exhausted", Cause: errors.New("input characters exceed limit after tool output elision")}
+	}
+	return items, nil
+}
+
+func toolName(items []codex.Item, id string) string {
+	for _, item := range items {
+		if item.Kind == "function_call" && item.CallID == id {
+			return item.Name
+		}
+	}
+	return "unknown"
+}
+
+func inputChars(items []codex.Item) int {
+	total := 0
+	for _, item := range items {
+		for _, s := range []string{item.Kind, item.Role, item.Text, item.CallID, item.Name, item.Arguments, item.Output, string(item.Raw)} {
+			total += utf8.RuneCountInString(s)
+		}
+	}
+	return total
+}
