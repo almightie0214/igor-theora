@@ -39,12 +39,15 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		tools = append(tools, map[string]any{"name": tool.Name,
 			"description": tool.Description, "input_schema": tool.Parameters})
 	}
+	system := []any{
+		map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
+	}
+	if req.Instructions != "" {
+		system = append(system, map[string]any{"type": "text", "text": req.Instructions, "cache_control": cacheControl()})
+	}
 	body := map[string]any{
 		"model": req.Model, "max_tokens": 64000, "stream": true,
-		"system": []any{
-			map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
-			map[string]any{"type": "text", "text": req.Instructions, "cache_control": cacheControl()},
-		},
+		"system":   system,
 		"messages": messages, "tools": tools,
 		"thinking": map[string]string{"type": "adaptive", "display": "summarized"},
 	}
