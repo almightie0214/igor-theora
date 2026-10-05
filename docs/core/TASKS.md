@@ -329,6 +329,31 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 ---
 
+## P1-T10 — provider 거부 기록과 기본 모델
+
+**목표.** P1-T09 수용(`docs/core/acceptance/p1-t09-evidence.md` "드러난 제품 문제" 1·2)에서 나온 결함 수정. provider 거부의 상태·본문이 events와 로그 어디에도 남지 않았고, 기본 모델 `gpt-5-codex`는 ChatGPT 계정에서 거부된다.
+
+**산출물.**
+
+- `core/agent`: `loop.complete`가 provider 오류를 받으면 (ctx가 취소되지 않은 한) 같은 run에 `note` event `{"provider_error":"<err.Error()>"}`를 남긴 뒤 원래 오류를 그대로 돌려준다. Sink 실패는 원래 오류를 가리지 않는다. `ErrProviderRejected.Error()`가 이미 HTTP 상태와 scrub된 본문을 담고 있으므로 새 event kind나 스키마 변경은 없다.
+- `core/engine`: `pauseAuth`가 원인 오류를 받아 WARN에 `error` 속성으로 넣는다. 문구는 "provider rejected; fix auth (theora login) or roles model, then restart theora run" (기존 테스트가 `theora login` 문자열이 정확히 한 번 나오는지 센다). admission 재개 조건(auth 파일 mtime)은 바꾸지 않는다. roles는 시작 시 읽으므로 모델 변경은 어차피 재시작이다.
+- 기본 모델 `gpt-5-codex` → `gpt-6.1-sol` (effort `high` 유지): `core/config/config.go` `Default`, `docs/core/DESIGN.md` §8.3·§11 JSON 블록, `core/codex/request_test.go` `TestLiveSmoke`의 모델 문자열.
+- DESIGN §8.3 한 단락을 §3의 문안으로 교체.
+
+**변경 허용 경로.** `core/agent/loop.go`·`core/agent/conversation_test.go`, `core/engine/provider.go`·`core/engine/attempt.go`(`pauseAuth` 호출부)·`core/engine/provider_test.go`, `core/config/config.go`, `core/codex/request_test.go`(모델 문자열만), `docs/core/DESIGN.md` §8.3·§11, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestProviderErrorIsRecordedAsNote` (`core/agent`): 가짜 provider가 `&codex.ErrProviderRejected{Status: 400, Body: "<본문>"}`을 돌려주면 Sink에 kind `note`, payload에 `400`과 본문이 포함된 event가 정확히 한 건 오고, failure는 `provider_rejected`다. `codex.ErrProviderUnavailable`도 같은 방식으로 note가 남는다. Sink가 실패해도 반환 오류는 provider 오류다.
+2. `TestE2EProviderAuthFailurePausesNewAttempts` (`core/engine`)에 WARN 로그가 거부 본문(`refresh failed`)을 포함한다는 assert를 추가한다. `theora login` 1회 assert는 유지.
+3. 기존 `TestConfigDefaultsMatchDesign`이 `gpt-6.1-sol`로 통과한다.
+4. 사용자 또는 구현자가 실계정으로 `THEORA_LIVE=1 go test ./core/codex -run TestLiveSmoke -count=1 -v`를 실행하고 통과 원문을 PR 본문 "검증"에 넣는다. 실행하지 않았으면 그렇게 적는다.
+5. `scripts/check.ps1` exit 0.
+
+**범위 밖.** 설정 hot-reload, 새 event kind, `theora.json` 변경을 admission 재개 신호로 쓰는 것, 모델 카탈로그 조회.
+
+---
+
 ## Phase 2 후보 (여기 적는 것은 약속이 아니다)
 
 운영 UI(읽기 전용 status/log부터) · Maestro: `core/p1`/main 변경 감지→빌드→교체 · 두 번째 provider(같은 자체 로그인 패턴) · 다중 프로젝트 · 재개: 측정으로 재작업 비용이 큰 단계(긴 implement)부터 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.
