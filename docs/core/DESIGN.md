@@ -169,7 +169,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 - **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
 - **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지).
 - **설정은 한 파일.** `.theora/config/theora.json` 하나. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
-- **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면) 속성을 붙인다.
+- **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면, `runs.id` 정수)·`stage`(있으면) 속성을 붙인다.
 
 ### 3.3 테스트 규칙
 
@@ -195,7 +195,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 ### 4.1 식별자
 
 - Goal id, Task id는 사용자가 Goal JSON에 적는 slug다: `^[a-z0-9][a-z0-9-]{0,39}$`. Task id는 Goal 안에서 유일하다. 전역 참조는 `goal/task`.
-- attempt는 Task 안에서 1부터 증가하는 정수. run은 `goal/task/a<attempt>/<stage>[-r<round>]` 문자열 id.
+- attempt는 Task 안에서 1부터 증가하는 정수. run의 id는 `runs.id` 정수(§5)이며 run 행을 열 때마다 새로 발급된다. 같은 `(goal, task, attempt, round, stage)` 조합이 여러 run을 가질 수 있다 (재기동 reset, `provider_unavailable`·`provider_rejected`·`needs_input` 뒤의 같은 attempt 재실행, 병합 tree gate). `goal/task/a<attempt>/<stage>[-r<round>]`는 `status`·`log`·로그의 **표시 라벨**이며 식별자가 아니다.
 
 ### 4.2 Task 상태
 
@@ -231,12 +231,13 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나�
 5. **review** (`role=reviewer`) — §7의 루프, read-only tool, 입력에 `base_commit..candidate_commit` diff. `submit_review`로 끝난다. `changes_requested`면 fix round: 같은 implementer 대화에 findings를 붙여 이어 간다. implementer는 각 finding을 고치거나 **근거를 적어 거절**하고 `submit.dispositions`로 보고한다 → 2로. 다음 review는 새 reviewer 대화이되 packet에 이전 findings와 dispositions가 들어가며, 그 해결 여부를 먼저 판정한다. round 초과 시 attempt 실패 `review_rejected`. `pass`면 6으로.
 6. **merge** — engine 전역 merge mutex 안에서:
    1. 통합 브랜치 head를 다시 읽는다. `base_commit`과 같으면 fast-forward 후보다.
-   2. 다르면 integration worktree(`<project>/.theora/worktrees/integration`, detached)를 새 head로 checkout하고 `git merge --no-ff --no-commit <candidate>` 를 시도한다. conflict면 `git merge --abort`, attempt 실패 `merge_conflict`. 깨끗하면 commit하고 **gate를 병합 tree에서 다시 실행**한다 (review는 다시 하지 않는다). gate 실패면 attempt 실패 `merged_gate_failed`.
+   2. 다르면 integration worktree(`<project>/.theora/worktrees/integration`, detached)를 새 head로 checkout하고 `git merge --no-ff --no-commit <candidate>` 를 시도한다. conflict면 `git merge --abort`, attempt 실패 `merge_conflict`. 깨끗하면 commit하고 **gate를 병합 tree에서 다시 실행**한다 (review는 다시 하지 않는다). 이 gate는 `merge` run이 열린 채로 그 안에서 열고 닫는 **별도의 `gate` run**이며 `worktree`에 integration worktree 경로를 적는다. gate 실패면 attempt 실패 `merged_gate_failed`.
    3. 사용자의 주 checkout(`git worktree list`에서 `<branch>`를 체크아웃한 worktree)을 판정한다.
       - **체크아웃되어 있지 않음:** `git update-ref refs/heads/<branch> <new> <expected_old>` 로 CAS 갱신한다.
       - **체크아웃되어 있고 깨끗함**(`status --porcelain --untracked-files=no`가 빈 출력): 그 worktree에서 `git merge --ff-only <new>`를 실행한다. 실행 직전 head가 `expected_old`가 아니면 실행하지 않는다.
-      - **체크아웃되어 있고 더러움:** ref를 갱신하지 않고 `main_checkout_dirty`로 **대기**한다. 대기는 attempt를 소모하지 않으며 `dirty_poll_interval`(기본 30s)마다 6-1부터 재시도하고 WARN 로그는 한 번만 남긴다. `dirty_wait_limit`(기본 24h) 초과 시 blocked.
+      - **체크아웃되어 있고 더러움:** ref를 갱신하지 않고 `main_checkout_dirty`로 **대기**한다. 대기는 attempt를 소모하지 않으며 `dirty_poll_interval`(기본 30s)마다 6-1부터 재시도하고 WARN 로그는 한 번만 남긴다 (같은 `merge` run에 `note` event 한 건). `dirty_wait_limit`(기본 24h) 초과 시 blocked.
    4. CAS 실패 또는 ff-only 실패(그 사이 head 이동)면 6-1로 돌아간다. 최대 3회, 초과 시 attempt 실패 `merge_raced`.
+   5. 6-1부터 6-4의 반복(CAS 재시도, dirty 대기 폴링)은 모두 **같은 `merge` run 안**이다. 한 attempt의 step 6 진입 한 번이 `merge` run 하나다. 반복마다 새로 실행하는 병합 tree gate만 6-2의 별도 `gate` run으로 기록한다.
 7. **done** — `merged_commit` 기록, Task worktree 삭제, 의존 Task들의 pending→ready 재계산.
 
 attempt 실패 시:
@@ -265,7 +266,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_ch
 
 ### 4.6 재기동 reset
 
-`theora run` 시작 시 단 한 번: `status=running`인 모든 Task에 대해 열린 run을 `interrupted`로 닫고, worktree·브랜치를 삭제하고, 상태를 `ready`로 바꾼다. attempt는 증가시키지 않는다. integration worktree는 삭제하고 다시 만든다. 그 밖의 어떤 복구도 하지 않는다.
+`theora run` 시작 시 단 한 번: `status=running`인 모든 Task에 대해 열린 run 전부(merge 중이면 `merge` run과 그 안의 `gate` run)를 `interrupted`로 닫고, worktree·브랜치를 삭제하고, 상태를 `ready`로 바꾼다. attempt는 증가시키지 않는다. integration worktree는 삭제하고 다시 만든다. 그 밖의 어떤 복구도 하지 않는다.
 
 ## 5. 저장소 (SQLite)
 
@@ -289,7 +290,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
   FOREIGN KEY (goal_id, from_task) REFERENCES tasks(goal_id, id),
   FOREIGN KEY (goal_id, to_task) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS runs (
-  id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
   stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
@@ -299,14 +300,15 @@ CREATE TABLE IF NOT EXISTS runs (
   result TEXT,
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS events (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id),
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES runs(id),
   at TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
   payload TEXT NOT NULL);
 ```
 
 - `events`는 append-only다. UPDATE·DELETE 금지. 모델 요청·응답 원문(JSON), tool 호출·결과(출력은 §7.4 상한으로 잘라서)를 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
-- `result`는 stage별 JSON: implement=`submit` 인자, review=`submit_review` 인자, gate=명령별 exit code와 출력 경로, merge=`{"expected_old":..,"new":..}`.
+- `runs`에는 `(goal_id, task_id, attempt, round, stage)` 유일 제약을 두지 않는다 (§4.1). "가장 최근 run"은 `id`가 가장 큰 행이다. 시각 문자열로 순서를 정하지 않는다 (가짜 시계에서 같은 값이 나온다).
+- `result`는 stage별 JSON: implement=`submit` 인자, review=`submit_review` 인자, gate=명령별 exit code와 출력 경로, merge=`{"heads_tried":[..],"expected_old":..,"new":..}` (6-5의 반복마다 읽은 head를 `heads_tried`에 쌓는다).
 - 시각은 RFC3339 UTC 문자열.
 - salvage patch는 DB가 아니라 `.theora/salvage/`의 파일이다 (크기 때문). 그 경로는 실패한 attempt의 마지막 run `result`에 기록한다.
 
@@ -471,7 +473,7 @@ theora logout                                   인증 파일 삭제
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground. 재기동 reset 후 tick 루프
 theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit
-theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. --raw는 JSON 원문
+theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
 theora task retry <goal>/<task>                 blocked → ready (attempt 0부터)
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
 theora structurecheck                           §6의 내부 명령
