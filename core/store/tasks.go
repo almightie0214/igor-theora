@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +28,9 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 		if task.GoalID != goal.ID {
 			return fmt.Errorf("task %s belongs to a different goal", task.ID)
 		}
+		if err := checkNewTask(task); err != nil {
+			return fmt.Errorf("insert task %s: %w", task.ID, err)
+		}
 		touches := task.Touches
 		if touches == nil {
 			touches = []string{}
@@ -36,7 +40,7 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 			return fmt.Errorf("encode touches: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,status,attempt,blocked_reason,merged_commit,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?)`, task.GoalID, task.ID, task.Title, task.Spec, string(data), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
+			VALUES(?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?)`, task.GoalID, task.ID, task.Title, task.Spec, string(data), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
 		if err != nil {
 			return fmt.Errorf("insert task %s: %w", task.ID, err)
 		}
@@ -55,12 +59,31 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 	return nil
 }
 
+func checkNewTask(task graph.Task) error {
+	if task.Status != graph.Pending && task.Status != graph.ReadyStatus {
+		return fmt.Errorf("new task status must be pending or ready, got %q", task.Status)
+	}
+	if task.Attempt != 0 {
+		return fmt.Errorf("new task attempt must be zero, got %d", task.Attempt)
+	}
+	if task.BlockedReason != "" {
+		return fmt.Errorf("new task must not have a blocked reason")
+	}
+	if task.MergedCommit != "" {
+		return fmt.Errorf("new task must not have a merged commit")
+	}
+	return nil
+}
+
 const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
 	var touches string
 	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
+		}
 		return task, fmt.Errorf("read task: %w", err)
 	}
 	if err := json.Unmarshal([]byte(touches), &task.Touches); err != nil {
@@ -113,7 +136,7 @@ func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph
 	if err = checkTransition(ctx, tx, task, tr); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=?,merged_commit=?,updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), ref.GoalID, ref.ID)
+	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), ref.GoalID, ref.ID)
 	if err = affected(result, err, "apply transition"); err != nil {
 		return err
 	}

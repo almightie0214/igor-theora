@@ -19,6 +19,12 @@ var schema string
 
 type Store struct{ db *sql.DB }
 
+var (
+	ErrTaskNotFound       = errors.New("task not found")
+	ErrRunNotFound        = errors.New("run not found")
+	ErrRunAlreadyFinished = errors.New("run already finished")
+)
+
 // Open creates a file-backed store. Connection pragmas also apply if database/sql
 // replaces a connection after a driver error.
 func Open(path string) (*Store, error) {
@@ -63,7 +69,7 @@ func affected(result sql.Result, err error, operation string) error {
 		return fmt.Errorf("%s row count: %w", operation, err)
 	}
 	if n != 1 {
-		return fmt.Errorf("%s: %w", operation, sql.ErrNoRows)
+		return fmt.Errorf("%s: expected one affected row, got %d", operation, n)
 	}
 	return nil
 }

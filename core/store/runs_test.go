@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -76,11 +75,15 @@ func TestRunFinishRoundTrip(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("run = %+v, %v; want %+v", got, err, want)
 		}
-		if err := s.FinishRun(ctx, id, "failed", graph.GateFailed, "changed", Usage{}, at); !errors.Is(err, sql.ErrNoRows) {
+		if err := s.FinishRun(ctx, id, "failed", graph.GateFailed, "changed", Usage{}, at); !errors.Is(err, ErrRunAlreadyFinished) {
 			t.Fatalf("closed run rewritten: %v", err)
 		}
+		got, err = s.LastRun(ctx, ref, "gate")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("repeated finish changed evidence: %+v, %v; want %+v", got, err, want)
+		}
 	}
-	if err := s.FinishRun(ctx, 999, "succeeded", "", "{}", Usage{}, at); !errors.Is(err, sql.ErrNoRows) {
+	if err := s.FinishRun(ctx, 999, "succeeded", "", "{}", Usage{}, at); !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("missing run finish: %v", err)
 	}
 }
@@ -89,7 +92,7 @@ func TestRunAndEventRejections(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)
 	ctx := context.Background()
-	if _, err := s.LastRun(ctx, ref, "implement"); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.LastRun(ctx, ref, "implement"); !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("missing run: %v", err)
 	}
 	run := Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "prepare", StartedAt: time.Now()}

@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -34,8 +36,11 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.Attempt < 1 || run.Round < 0 {
 		return 0, fmt.Errorf("start run requires positive attempt and nonnegative round")
 	}
+	if run.StartedAt.IsZero() {
+		return 0, fmt.Errorf("start run requires a nonzero start time")
+	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit)
-		VALUES(?,?,?,?,?,'running',?,?,?,?,?)`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, timestamp(run.StartedAt), run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit)
+		VALUES(?,?,?,?,?,'running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''))`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, timestamp(run.StartedAt), run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit)
 	if err != nil {
 		return 0, fmt.Errorf("start run: %w", err)
 	}
@@ -47,12 +52,33 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 }
 
 // FinishRun closes an open run once. Result is the stage's JSON, retained verbatim.
-func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) error {
+func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) (err error) {
 	if err := checkRunFinish(status, failure, usage); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE runs SET status=?,failure=?,result=?,input_tokens=?,output_tokens=?,finished_at=? WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, timestamp(finishedAt), id)
-	return affected(res, err, "finish open run")
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin run finish: %w", err)
+	}
+	defer rollback(tx, &err)
+	var current string
+	if err = tx.QueryRowContext(ctx, "SELECT status FROM runs WHERE id=?", id).Scan(&current); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("finish run %d: %w", id, ErrRunNotFound)
+		}
+		return fmt.Errorf("read run %d status: %w", id, err)
+	}
+	if current != "running" {
+		return fmt.Errorf("finish run %d: %w", id, ErrRunAlreadyFinished)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),input_tokens=?,output_tokens=?,finished_at=? WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, timestamp(finishedAt), id)
+	if err = affected(res, err, "finish open run"); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit run finish: %w", err)
+	}
+	return nil
 }
 
 func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
@@ -88,6 +114,9 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var started, finished string
 	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Result)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return run, fmt.Errorf("read run: %w", ErrRunNotFound)
+		}
 		return run, fmt.Errorf("read run: %w", err)
 	}
 	if run.StartedAt, err = time.Parse(time.RFC3339, started); err != nil {
@@ -130,7 +159,7 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 	return runs, rows.Err()
 }
 
-// LastRun returns sql.ErrNoRows (wrapped) when no run matches the task and stage.
+// LastRun returns ErrRunNotFound (wrapped) when no run matches the task and stage.
 func (s *Store) LastRun(ctx context.Context, ref graph.TaskRef, stage string) (Run, error) {
 	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id=? AND task_id=? AND stage=? ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID, stage))
 }
