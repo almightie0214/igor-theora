@@ -11,28 +11,34 @@ import (
 	"strings"
 )
 
-func validateIntegrationBareRepository(ctx context.Context, target IntegrationGitTarget) error {
-	identity, err := integrationDirectoryIdentity(target.GitRepository)
-	if err != nil || target.Identity == "" || identity != target.Identity || target.Kind != "local" || target.RepositoryRefKey == "" {
-		return errors.New("pinned integration repository identity changed or missing")
+func integrationRepositoryIdentity(ctx context.Context, repository string) (string, error) {
+	bare, err := worktreeCommand(ctx, repository, "rev-parse", "--is-bare-repository")
+	if err != nil {
+		return "", err
 	}
+	if bare != "true" {
+		return ObserveSourceRepositoryIdentity(ctx, repository)
+	}
+	common, err := gitPhysicalPath(ctx, repository, "--git-common-dir")
+	if err != nil || common != repository {
+		return "", errors.New("physical bare common directory required")
+	}
+	return integrationDirectoryIdentity(repository)
+}
+
+func validateIntegrationGitRepository(ctx context.Context, target IntegrationGitTarget) error {
 	path, err := physicalDirectory(target.GitRepository)
 	if err != nil || path != target.GitRepository {
 		return errors.New("pinned physical integration repository required")
 	}
-	bare, err := worktreeCommand(ctx, path, "rev-parse", "--is-bare-repository")
-	if err != nil || bare != "true" {
-		return errors.New("local publication requires bare target; never stale a live checkout")
-	}
-	common, err := gitPhysicalPath(ctx, path, "--git-common-dir")
-	if err != nil || common != path {
-		return errors.New("publication requires the physical bare common directory")
+	identity, err := integrationRepositoryIdentity(ctx, path)
+	if err != nil || target.Identity == "" || identity != target.Identity || target.Kind != "local" || target.RepositoryRefKey == "" {
+		return errors.New("pinned integration repository identity changed or missing")
 	}
 	return nil
 }
-
 func validateIntegrationRepository(ctx context.Context, target IntegrationGitTarget) error {
-	if err := validateIntegrationBareRepository(ctx, target); err != nil {
+	if err := validateIntegrationGitRepository(ctx, target); err != nil {
 		return err
 	}
 	if err := validateIntegrationCheckoutFence(target); err != nil {
@@ -98,7 +104,7 @@ func runIntegrationTransaction(ctx context.Context, c PublishIntegrationCommand,
 	if err := integrationTransactionStep(input, output, prepare, "prepare: ok\n"); err != nil {
 		return err
 	}
-	if err := validateIntegrationBareRepository(ctx, c.IntegrationGitTarget); err != nil {
+	if err := validateIntegrationGitRepository(ctx, c.IntegrationGitTarget); err != nil {
 		return err
 	}
 	if err := integrationDirectRef(ctx, c.IntegrationGitTarget); err != nil {
@@ -112,7 +118,12 @@ func runIntegrationTransaction(ctx context.Context, c PublishIntegrationCommand,
 			return err
 		}
 	}
-	return integrationTransactionStep(input, output, "commit\n", "commit: ok\n")
+	release, err := prepareIntegrationProjectCheckout(ctx, c)
+	if err != nil {
+		return err
+	}
+	err = integrationTransactionStep(input, output, "commit\n", "commit: ok\n")
+	return errors.Join(err, release())
 }
 
 func integrationTransactionStep(input io.Writer, output *bufio.Reader, command, expected string) error {

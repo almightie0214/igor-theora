@@ -29,7 +29,7 @@ powershell.exe -NoProfile -File .\scripts\start-theora.ps1 `
   -ProjectRoot 'C:\absolute\project' -Project 'project-identity'
 ```
 
-launcher는 설정이 없을 때만 setup을 호출한다. setup은 direct born branch를 가리키는 project `HEAD`를 검사하고, 비밀이 없는 `.theora/config/api-config.json`과 별도의 bare `.theora/data/integration.git`를 한 번만 생성해 물리 identity와 full `refs/heads/...`를 pin한다. 바이너리는 `.theora/runtime`, owner DB는 `.theora/data`, Task 자료는 `.theora/worktrees`와 `.theora/scratch`에 두며 필요한 루트는 시작 중 생성한다. 설정이 이미 있으면 일반 시작은 그대로 재사용하지만 setup을 직접 다시 실행하면 중단한다. 설정 없이 target만 남았거나 target identity가 바뀐 경우에도 자동 덮어쓰기·채택·재 pin하지 않으므로, 오류에 표시된 경로를 먼저 점검해 수동 보관하거나 정리한다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
+launcher는 설정이 없을 때만 setup을 호출한다. setup은 direct born branch를 가리키는 project `HEAD`를 검사하고, 비밀이 없는 `.theora/config/api-config.json`을 한 번만 생성하고 등록한 원본 Project checkout의 물리 identity와 full `refs/heads/...`를 pin한다. 정상 통합은 이 원본 branch의 작업 트리와 ref까지 반영한다. 바이너리는 `.theora/runtime`, owner DB는 `.theora/data`, Task 자료는 `.theora/worktrees`와 `.theora/scratch`에 두며 필요한 루트는 시작 중 생성한다. 설정이 이미 있으면 일반 시작은 그대로 재사용하지만 setup을 직접 다시 실행하면 중단한다. 설정 없이 target만 남았거나 target identity가 바뀐 경우에도 자동 덮어쓰기·채택·재 pin하지 않으므로, 오류에 표시된 경로를 먼저 점검해 수동 보관하거나 정리한다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
 
 기본 port는 4173이다. 이미 사용 중이면 `-Port <available-port>`로 현재 실행의 loopback port만 바꾼다. JSON 설정과 저장된 Project 상태는 바꾸지 않는다.
 
@@ -46,7 +46,7 @@ launcher는 설정이 없을 때만 setup을 호출한다. setup은 direct born 
 - `GitRepository`: physical source checkout. 연결된 Git worktree가 아닌 원본 checkout을 사용한다.
 - `RoleContractRepository`: fresh Crew에 사용할 Theora production Role 계약의 절대 경로. target repository와 분리하며 target에 `roles/`가 없어도 된다.
 - `WorktreeRoot`, `ScratchRoot`: trusted host가 지정한 allocation/scratch 루트. Bridge는 source checkout과 pinned target을 먼저 검증한 뒤 없는 루트를 멱등 생성하고 실제 physical path를 다시 확인한다. Task별 실제 경로는 Studio가 만들고 Flow가 예약한다.
-- `IntegrationGitTarget`: `studio.PinIntegrationGitTarget`으로 얻어 보존한 pin. `RepositoryRefKey`는 Flow의 내부 repository/ref 식별자, `GitRepository`는 physical bare repository, `BranchRef`는 통합 반영 브랜치다. 같은 경로의 디렉터리가 교체돼 identity가 달라지면 시작을 거부하며 자동으로 다시 pin하지 않는다.
+- `IntegrationGitTarget`: `studio.PinIntegrationGitTarget`으로 얻어 보존한 pin. `RepositoryRefKey`는 Flow의 내부 repository/ref 식별자, `GitRepository`는 등록한 원본 physical checkout (명시적 독립 target은 bare repository), `BranchRef`는 통합 반영 브랜치다. 같은 경로의 디렉터리가 교체돼 identity가 달라지면 시작을 거부하며 자동으로 다시 pin하지 않는다.
 - `GoExecutable`: 구조 검사에 사용할 절대 Go 실행 파일 경로.
 - 구현·수정 작업의 process 도구는 기본 전체 액세스로 제공하며, 별도 승인이나 유효 기간을 요구하지 않는다.
 

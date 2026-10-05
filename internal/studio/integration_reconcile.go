@@ -71,7 +71,7 @@ func validateIntegrationRefIntent(c ReconcileIntegrationCommand) error {
 func observeIntegrationRef(ctx context.Context, target IntegrationGitTarget) (string, error) {
 	// Read-only recovery must work with an abandoned checkout fence. Publication
 	// still requires that fence's absence and its exclusive acquisition.
-	if err := validateIntegrationBareRepository(ctx, target); err != nil {
+	if err := validateIntegrationGitRepository(ctx, target); err != nil {
 		return "", err
 	}
 	if !strings.HasPrefix(target.BranchRef, "refs/heads/") {

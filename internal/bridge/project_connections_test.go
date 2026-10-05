@@ -154,7 +154,7 @@ func TestProjectFolderSetupCanRetryAfterInvalidRoot(t *testing.T) {
 	}
 }
 
-func TestProjectFolderSetupRetriesAfterCloneRejection(t *testing.T) {
+func TestProjectFolderSetupRetriesAfterConfigurationRejection(t *testing.T) {
 	runtime, api := folderServerFixture(t)
 	s, _, err := StartLocalAPI(t.Context(), runtime, api)
 	if err != nil {
@@ -170,16 +170,16 @@ func TestProjectFolderSetupRetriesAfterCloneRejection(t *testing.T) {
 		t.Fatal("invalid late configuration accepted")
 	}
 	entries, err := os.ReadDir(filepath.Join(path, ".theora", "data"))
-	if err != nil || len(entries) != 1 {
-		t.Fatal("failure did not retain its owned target", entries, err)
+	if err != nil || len(entries) != 0 {
+		t.Fatal("failed configuration unexpectedly created a separate target", entries, err)
 	}
 	s.connections.defaults.Development = &defaults
 	opened, err := s.connections.open(t.Context(), path, "")
 	if err != nil {
-		t.Fatalf("completed clone before rejection blocked retry: %v", err)
+		t.Fatalf("rejected configuration blocked retry: %v", err)
 	}
-	if filepath.Base(opened.Development.IntegrationGitTarget.GitRepository) == entries[0].Name() {
-		t.Fatal("retry re-pinned abandoned target")
+	if opened.Development.IntegrationGitTarget.GitRepository != path {
+		t.Fatal("retry did not pin original project")
 	}
 }
 

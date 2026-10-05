@@ -26,6 +26,9 @@ func transportIntegrationObjects(ctx context.Context, source, destination, commi
 	if err := validateIntegrationClosure(ctx, source, commit, ""); err != nil {
 		return err
 	}
+	if source == destination {
+		return nil
+	}
 	read, write, err := os.Pipe()
 	if err != nil {
 		return err

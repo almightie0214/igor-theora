@@ -95,16 +95,7 @@ func (p *projectConnections) prepare(ctx context.Context, path, identity string)
 	if _, err = os.Lstat(reservedTarget); !errors.Is(err, os.ErrNotExist) {
 		return record, errProjectFolder
 	}
-	// A failed/cancelled clone retains its owned directory but cannot block a
-	// later attempt. Only a completed target is pinned in the connection record.
-	targetPath, err := os.MkdirTemp(filepath.Join(root, "data"), "integration-")
-	if err != nil {
-		return record, err
-	}
-	if err = nativeprocess.CommandContext(ctx, "git", "clone", "--bare", "--no-hardlinks", "--", path, targetPath).Run(); err != nil {
-		return record, errProjectFolder
-	}
-	target, err := studio.PinIntegrationGitTarget(ctx, string(project)+"/"+strings.TrimSpace(string(branch)), targetPath, strings.TrimSpace(string(branch)))
+	target, err := studio.PinIntegrationGitTarget(ctx, string(project)+"/"+strings.TrimSpace(string(branch)), path, strings.TrimSpace(string(branch)))
 	if err != nil {
 		return record, err
 	}

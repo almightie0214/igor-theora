@@ -12,7 +12,7 @@ func PinIntegrationGitTarget(ctx context.Context, repositoryRefKey, gitRepositor
 	if repositoryRefKey == "" {
 		return target, errors.New("physical target key required")
 	}
-	identity, err := integrationDirectoryIdentity(gitRepository)
+	identity, err := integrationRepositoryIdentity(ctx, gitRepository)
 	if err != nil {
 		return target, err
 	}
@@ -29,8 +29,8 @@ func ObserveIntegrationHead(ctx context.Context, target IntegrationGitTarget) (s
 	return observeIntegrationRef(ctx, target)
 }
 
-// ValidateIntegrationSource requires a physical top-level checkout separate
-// from the pinned target before a caller performs local setup.
+// ValidateIntegrationSource requires a physical top-level checkout bound
+// to the exact source path before a caller performs local setup.
 func ValidateIntegrationSource(ctx context.Context, repository string, target IntegrationGitTarget) error {
 	_, err := validateIntegrationSource(ctx, repository, target)
 	return err
@@ -41,7 +41,7 @@ func validateIntegrationSource(ctx context.Context, repository string, target In
 	if err != nil {
 		return "", err
 	}
-	if identity == target.Identity {
+	if identity == target.Identity && repository != target.GitRepository {
 		return "", errors.New("source and target must be separate physical repositories")
 	}
 	return identity, nil

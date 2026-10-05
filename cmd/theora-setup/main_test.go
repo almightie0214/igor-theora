@@ -62,7 +62,7 @@ func assertDevelopmentConfig(t *testing.T, development *bridge.ProjectDevelopmen
 	if development == nil {
 		t.Fatal("missing development config")
 	}
-	if development.GitRepository != projectRoot || development.RoleContractRepository != theoraRoot {
+	if development.GitRepository != projectRoot || development.RoleContractRepository != theoraRoot || development.IntegrationGitTarget.GitRepository != projectRoot {
 		t.Fatalf("unexpected development repositories: %+v", development)
 	}
 	if development.WorktreeRoot != filepath.Join(theoraRoot, ".theora", "worktrees") || development.ScratchRoot != filepath.Join(theoraRoot, ".theora", "scratch") {

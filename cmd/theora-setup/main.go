@@ -111,8 +111,7 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 	if err != nil || !strings.HasPrefix(branch, "refs/heads/") {
 		return "", errors.New("project HEAD must be a direct, born branch")
 	}
-	head, err := git(ctx, in.Git, in.ProjectRoot, "rev-parse", "--verify", "HEAD")
-	if err != nil {
+	if _, err = git(ctx, in.Git, in.ProjectRoot, "rev-parse", "--verify", "HEAD^{commit}"); err != nil {
 		return "", errors.New("project HEAD must contain a commit")
 	}
 	state := filepath.Join(in.TheoraRoot, ".theora")
@@ -125,14 +124,7 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 			return "", err
 		}
 	}
-	if _, err = git(ctx, in.Git, in.TheoraRoot, "clone", "--bare", "--no-hardlinks", in.ProjectRoot, targetPath); err != nil {
-		return "", fmt.Errorf("create integration target: %w", err)
-	}
-	targetHead, err := git(ctx, in.Git, targetPath, "rev-parse", "--verify", branch)
-	if err != nil || targetHead != head {
-		return "", errors.New("integration target does not match the source HEAD")
-	}
-	target, err := studio.PinIntegrationGitTarget(ctx, in.Project+":"+branch, targetPath, branch)
+	target, err := studio.PinIntegrationGitTarget(ctx, in.Project+":"+branch, in.ProjectRoot, branch)
 	if err != nil {
 		return "", fmt.Errorf("pin integration target: %w", err)
 	}

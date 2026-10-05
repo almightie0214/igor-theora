@@ -8,7 +8,7 @@ import (
 
 // IntegrationGitTarget is operator-pinned Studio configuration, not a model
 // argument or a remote name resolved through mutable Git configuration. Bootstrap
-// supports local bare repositories; unimplemented transports fail before mutation.
+// supports local project checkouts and bare repositories; remote transports fail.
 type IntegrationGitTarget struct {
 	RepositoryRefKey string
 	Kind             string
