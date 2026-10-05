@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,9 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.WriteString("123\n"); err != nil {
+	// The test process itself is the live holder.
+	live := strconv.Itoa(os.Getpid()) + "\n"
+	if _, err := first.WriteString(live); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.Close(); err != nil {
@@ -47,8 +50,26 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	}
 	code, _, stderr := invoke(t, dir, "run")
 	data, err := os.ReadFile(path)
-	if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != "123\n" {
+	if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != live {
 		t.Fatalf("second instance: %d %s lock=%q %v", code, stderr, data, err)
+	}
+}
+
+func TestRunReplacesStaleLock(t *testing.T) {
+	dir := gitProject(t)
+	// A finished child process supplies a pid that is known to be dead.
+	child := exec.Command(os.Args[0], "-test.run=^$")
+	if err := child.Run(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, ".theora", "data", "run.lock")
+	writeTestFile(t, path, strconv.Itoa(child.Process.Pid)+"\n")
+	code, _, stderr := invoke(t, dir, "run")
+	if code != 1 || !strings.Contains(stderr, "theora login") || strings.Contains(stderr, "run lock") {
+		t.Fatalf("stale lock not replaced: %d %s", code, stderr)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("run lock leaked: %v", err)
 	}
 }
 
