@@ -57,7 +57,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 1. `git ls-files internal cmd web roles docs scripts | sort`의 결과가 정확히: `cmd/structurecheck/**`, `internal/structurecheck/**`, `roles/implementer/agent.md`, `roles/reviewer/agent.md`, `docs/README.md`, `docs/legacy.md`, `docs/code-structure-policy.md`, `docs/design/M1-B0-REPOSITORY-STRUCTURE-GATE.md`, `docs/core/*.md`, `scripts/check.sh`, `scripts/check.ps1`.
 2. `scripts/check.sh` exit 0 (Linux), `scripts/check.ps1` exit 0 (Windows, 구현자가 원문 첨부).
-3. `git grep -lE 'internal/(flow|studio|bridge|crew|maestro)' -- ':!docs/legacy.md' ':!docs/core/DESIGN.md'` 결과 없음.
+3. `git grep -nE 'internal/(flow|studio|bridge|crew|maestro)' -- ':!docs/legacy.md' ':!docs/core/DESIGN.md' ':!roles/' | grep -v 'legacy-core:'` 결과 없음. (`legacy-core:` 접두가 붙은 인용은 허용. `roles/`는 T06에서 다시 쓰므로 제외하며, T06의 완료 조건에 같은 grep을 `roles/` 포함으로 추가한다.)
 4. `TestPolicyImports`, `TestPolicyLineBudget`, `TestPolicyTableCount`, `TestPolicyNoPlatformTests`, `TestPolicyForbiddenIdentifiers`, `TestPolicyNoDirectClock`, `TestPolicyModuleDependencies` 가 존재하고 각각 통과 입력과 실패 fixture를 둘 다 검증한다.
 
 **범위 밖.** `core/` 아래 production 코드, 역할 계약 재작성, 새 문서.
@@ -234,6 +234,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 9. `TestNoStepCap`: 500회 tool 호출 뒤 submit 해도 성공.
 10. `TestPacketLayout`: §7.7 제목 6개가 순서대로, `# Previous attempt`의 salvage patch·gate 출력·findings, `# Operator answer`, reviewer의 `# Prior findings`·`# Changes outside declared touches`, round 메시지 형식.
 11. `TestRoleContractsLengthAndContent`: 두 agent.md가 4,000–16,000자, implementer에 `submit`·`ask_user`·`dispositions`, reviewer에 `submit_review`·`blocking`·`Prior findings` 단어 포함.
+12. `git grep -nE 'internal/(flow|studio|bridge|crew|maestro)' -- roles/ | grep -v 'legacy-core:'` 결과 없음.
 
 **범위 밖.** 스케줄링, 저장, Codex 외 provider.
 
