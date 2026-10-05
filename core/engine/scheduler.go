@@ -1,0 +1,185 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+// Tick is the sole engine entry point that changes task lifecycle state.
+// Stage execution runs concurrently; completed outcomes are applied next tick.
+func (e *Engine) Tick(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !e.reset {
+		if err := e.resetTasks(ctx); err != nil {
+			return err
+		}
+	}
+	if err := e.collect(ctx); err != nil {
+		return err
+	}
+	if e.stopping {
+		return nil
+	}
+	ready, err := e.ready(ctx)
+	if err != nil {
+		return err
+	}
+	if !e.canStart() {
+		return nil
+	}
+	running, err := e.deps.Store.RunningTasks(ctx)
+	if err != nil {
+		return err
+	}
+	slots := e.deps.Limits.MaxParallelTasks - len(running)
+	for _, r := range graph.Startable(ready, running) {
+		if slots <= 0 || !e.canStart() {
+			break
+		}
+		if err := e.start(ctx, r); err != nil {
+			return err
+		}
+		slots--
+	}
+	return nil
+}
+
+func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {
+	tasks, edges, err := e.graph(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ready := graph.Ready(tasks, edges)
+	for _, r := range ready {
+		task, err := e.deps.Store.Task(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		if task.Status == graph.Pending {
+			if err := e.transition(ctx, task, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return ready, nil
+}
+
+func (e *Engine) graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) {
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var tasks []graph.Task
+	var edges []graph.Edge
+	for _, goal := range goals {
+		part, err := e.deps.Store.Tasks(ctx, goal.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		links, err := e.deps.Store.Edges(ctx, goal.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		tasks, edges = append(tasks, part...), append(edges, links...)
+	}
+	return tasks, edges, nil
+}
+
+func (e *Engine) transition(ctx context.Context, task graph.Task, event graph.Event) error {
+	tr, err := graph.Next(task, event)
+	if err != nil {
+		return err
+	}
+	return e.deps.Store.ApplyTransition(ctx, ref(task), tr, e.deps.Clock.Now())
+}
+
+func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
+	task, err := e.deps.Store.Task(ctx, r)
+	if err != nil {
+		return err
+	}
+	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
+		return err
+	}
+	task, err = e.deps.Store.Task(ctx, r)
+	if err != nil {
+		return err
+	}
+	workCtx, cancel := context.WithCancel(ctx)
+	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
+	e.active[taskKey{task.GoalID, task.ID}] = j
+	go func() {
+		defer cancel()
+		j.done <- e.attempt(workCtx, task)
+	}()
+	return nil
+}
+
+func (e *Engine) collect(ctx context.Context) error {
+	for key, j := range e.active {
+		select {
+		case result := <-j.done:
+			delete(e.active, key)
+			if result.err != nil && result.event.Kind != graph.AttemptMerged {
+				return result.err
+			}
+			if e.stopping && result.event.Failure == graph.Interrupted {
+				continue // Startup reset must still discard the interrupted tree.
+			}
+			if err := e.transition(ctx, j.task, result.event); err != nil {
+				return err
+			}
+			if result.err != nil {
+				return result.err
+			}
+		default:
+		}
+	}
+	return nil
+}
+
+// Run resets once and ticks until cancelled. It waits at most 30 seconds for
+// model requests and child processes to stop; interrupted tasks reset on startup.
+func (e *Engine) Run(ctx context.Context) error {
+	if err := e.Reset(ctx); err != nil {
+		return err
+	}
+	for {
+		if err := e.Tick(ctx); err != nil {
+			return errors.Join(err, e.stop(ctx))
+		}
+		if err := e.deps.Clock.Wait(ctx, e.deps.Limits.TickInterval); err != nil {
+			return errors.Join(err, e.stop(ctx))
+		}
+	}
+}
+
+func (e *Engine) stop(parent context.Context) error {
+	e.mu.Lock()
+	e.stopping = true
+	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+	defer cancel()
+	for _, j := range e.active {
+		j.cancel()
+	}
+	for _, j := range e.active {
+		select {
+		case out := <-j.done:
+			j.done <- out
+		case <-ctx.Done():
+			e.mu.Unlock()
+			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
+		}
+	}
+	e.mu.Unlock()
+	// A final tick records completed merges without admitting any new work.
+	return e.Tick(ctx)
+}
