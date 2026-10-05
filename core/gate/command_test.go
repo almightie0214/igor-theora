@@ -1,0 +1,101 @@
+package gate
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func TestSuccessfulCommandsUseDirectoryAndLiteralArguments(t *testing.T) {
+	dir := t.TempDir()
+	text := "spaces ; $(literal) && |"
+	argv := childArgs("mark", "trace", text, "0")
+	report, err := Run(context.Background(), dir, [][]string{argv, childArgs("mark", "trace", "next", "0")}, Options{})
+	if err != nil || !report.Passed || len(report.Commands) != 2 {
+		t.Fatalf("report=%+v, error=%v", report, err)
+	}
+	result := report.Commands[0]
+	if !reflect.DeepEqual(result.Argv, argv) || result.ExitCode != 0 || result.Duration <= 0 {
+		t.Fatalf("result=%+v", result)
+	}
+	argv[0] = "changed"
+	if result.Argv[0] == argv[0] {
+		t.Fatal("result argv aliases caller input")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "trace"))
+	if err != nil || string(data) != text+"\nnext\n" {
+		t.Fatalf("trace=%q, error=%v", data, err)
+	}
+}
+
+func TestInvalidCommandInputs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		argv []string
+		opts Options
+	}{
+		{"empty", nil, Options{}},
+		{"empty executable", []string{""}, Options{}},
+		{"missing executable", []string{filepath.Join(t.TempDir(), "absent")}, Options{}},
+		{"negative timeout", childArgs("env"), Options{Timeout: -1}},
+		{"negative limit", childArgs("env"), Options{OutputLimit: -1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := RunCommand(context.Background(), t.TempDir(), tc.argv, tc.opts)
+			if err == nil || result.ExitCode != -1 {
+				t.Fatalf("exit=%d, error=%v", result.ExitCode, err)
+			}
+		})
+	}
+}
+
+func TestExitErrorAndCanceledContext(t *testing.T) {
+	dir := t.TempDir()
+	_, err := RunCommand(context.Background(), dir, childArgs("mark", "trace", "exit", "3"), Options{})
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatalf("expected exit 3, got %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err := RunCommand(ctx, dir, childArgs("mark", "never", "bad", "0"), Options{})
+	if !errors.Is(err, context.Canceled) || result.ExitCode != -1 {
+		t.Fatalf("exit=%d, error=%v", result.ExitCode, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("canceled command was launched: %v", err)
+	}
+}
+
+func TestOutputLimitOptions(t *testing.T) {
+	for _, limit := range []int{17, 64 << 10, 4 << 20} {
+		result, err := RunCommand(context.Background(), t.TempDir(), childArgs("output"), Options{OutputLimit: limit})
+		if err != nil || len(result.Stdout) != min(limit, 1<<20) || len(result.Stderr) != min(limit, 1<<20) || !result.StdoutTruncated || !result.StderrTruncated {
+			t.Fatalf("limit=%d, output=%d/%d, error=%v", limit, len(result.Stdout), len(result.Stderr), err)
+		}
+	}
+	for _, count := range []int{0, 16, 17, 18} {
+		out := cappedOutput{limit: 17}
+		n, err := out.Write(make([]byte, count))
+		if err != nil || n != count || len(out.data) != min(count, 17) || out.truncated != (count > 17) {
+			t.Fatalf("count=%d, output=%+v, n=%d, error=%v", count, out, n, err)
+		}
+	}
+}
+
+func TestTimeoutAppliesToWholeList(t *testing.T) {
+	dir := t.TempDir()
+	commands := [][]string{childArgs("delay", "700ms"), childArgs("delay", "700ms"), childArgs("mark", "never", "bad", "0")}
+	report, err := Run(context.Background(), dir, commands, Options{Timeout: time.Second})
+	if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 {
+		t.Fatalf("report=%+v, error=%v", report, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("command ran after timeout: %v", err)
+	}
+}
