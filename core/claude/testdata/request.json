@@ -1,0 +1,36 @@
+{
+  "model": "claude-opus-4-6",
+  "max_tokens": 64000,
+  "stream": true,
+  "system": [
+    {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
+    {"type": "text", "text": "Implement the task.", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+  ],
+  "messages": [
+    {"role": "user", "content": [
+      {"type": "text", "text": "first"},
+      {"type": "text", "text": "second"}
+    ]},
+    {"role": "assistant", "content": [
+      {"type": "thinking", "thinking": "consider this", "signature": "signed", "extra": 9007199254740993},
+      {"type": "text", "text": "calling"},
+      {"type": "tool_use", "id": "call-1", "name": "read_file", "input": {"path": "a.go", "line": 9007199254740993}},
+      {"type": "tool_use", "id": "call-2", "name": "read_file", "input": {}}
+    ]},
+    {"role": "user", "content": [
+      {"type": "tool_result", "tool_use_id": "call-1", "content": "file contents"},
+      {"type": "tool_result", "tool_use_id": "call-2", "content": "invalid path"},
+      {"type": "text", "text": "continue"}
+    ]},
+    {"role": "assistant", "content": [
+      {"type": "redacted_thinking", "data": "opaque", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+    ]}
+  ],
+  "tools": [
+    {"name": "read_file", "description": "Read a file", "input_schema": {
+      "type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": false
+    }}
+  ],
+  "output_config": {"effort": "high"},
+  "thinking": {"type": "adaptive", "display": "summarized"}
+}
