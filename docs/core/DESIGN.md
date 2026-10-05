@@ -459,6 +459,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 - capture: `git add -A` → `git -c user.name="Theora Implementer" -c user.email="theora@local" commit -q -F -` 메시지 = `<submit.summary 첫 줄, 72자 초과면 자르고 …>` + 빈 줄 + `Task: <goal>/<task>` + `Attempt: <n>` + `Round: <r>`. 커밋 전 `git status --porcelain`이 비어 있으면 `empty_candidate`. fix round의 capture는 같은 브랜치에 새 커밋을 쌓는다(amend 금지). candidate_commit은 마지막 커밋이다.
 - salvage: 실패한 worktree에서 임시 index(`GIT_INDEX_FILE`)에 `add -A` 한 뒤 `diff --cached <base_commit>`을 patch 파일로 쓴다. worktree의 실제 index는 건드리지 않는다.
 - 통합 브랜치 갱신은 §4.3-6의 순서만 허용된다. `update-ref`에는 항상 `<expected_old>`를 준다.
+- `FastForwardCheckout(ctx, path, commit, expectedOld)`는 §4.3-6-3의 실행 직전 head 비교를 위해 `expectedOld`를 필수로 받는다. Task 목록의 세 인자 표기는 이 비교 입력을 누락했으므로 이 계약을 따른다. 불일치는 `ErrBranchMoved{Actual}`로 반환한다.
 - 사용자 주 checkout 판정: `git worktree list --porcelain`에서 `branch refs/heads/<branch>`인 worktree. 깨끗함 = `git status --porcelain --untracked-files=no`가 빈 출력.
 - Windows 경로 길이: worktree 경로가 200자를 넘으면 시작 시 거부한다.
 
