@@ -101,8 +101,8 @@ git checkout -b core/p1 main && git push -u origin core/p1
 **산출물.**
 
 - `core/store/schema.sql`(§5 그대로, embed), `Open(path) (*Store, error)`(디렉터리 생성, PRAGMA, 멱등 schema), `Close`.
-- 쓰기: `AddGoal(ctx, Goal, []Task, []Edge)` 한 트랜잭션(중복이면 아무것도 쓰지 않음), `ApplyTransition(ctx, TaskRef, graph.Transition, now)` (상태·attempt·blocked_reason·merged_commit·updated_at를 전이에 따라 갱신하는 **유일한** Task 수정 경로), `StartRun(ctx, Run)`, `FinishRun(ctx, runID, status, failure, result, usage, finishedAt)`, `AppendEvent(ctx, runID, kind, payload, at)`.
-- 읽기: `Goals`, `Tasks(goalID)`, `Task(ref)`, `Edges(goalID)`, `RunningTasks`, `OpenRuns(ref)`, `Runs(ref, attempt?)`, `Events(runID)`, `LastRun(ref, stage)`.
+- 쓰기: `AddGoal(ctx, Goal, []Task, []Edge)` 한 트랜잭션(중복이면 아무것도 쓰지 않음), `ApplyTransition(ctx, TaskRef, graph.Transition, now)` (상태·attempt·blocked_reason·merged_commit·updated_at를 전이에 따라 갱신하는 **유일한** Task 수정 경로), `StartRun(ctx, Run) (id int64, err error)`(id는 `runs.id`가 발급), `FinishRun(ctx, runID int64, status, failure, result, usage, finishedAt)`, `AppendEvent(ctx, runID int64, kind, payload, at)`.
+- 읽기: `Goals`, `Tasks(goalID)`, `Task(ref)`, `Edges(goalID)`, `RunningTasks`, `OpenRuns(ref)`, `Runs(ref, attempt?)`(id 오름차순), `Events(runID)`, `LastRun(ref, stage)`(id가 가장 큰 행).
 - `Store`에는 UPDATE/DELETE events 경로가 없다.
 
 **변경 허용 경로.** `core/store/**`, `docs/core/DESIGN.md` §5(설계 결함 수정만).
@@ -255,9 +255,9 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **완료 조건.** 모든 시나리오는 실제 임시 git 저장소 + 실제 `core/store` + 실제 `core/gitops`·`core/gate` + scripted fake provider + 가짜 시계로 돈다. gate 명령은 T04의 helper-process 패턴. 테스트 이름은 아래 그대로.
 
-1. `TestE2EHappyPathSingleTask` — 구현(파일 1개 작성)→gate→review pass→ff merge→done. main 전진, worktree 삭제, 6개 stage의 run 행과 events 존재.
+1. `TestE2EHappyPathSingleTask` — 구현(파일 1개 작성)→gate→review pass→ff merge→done. main 전진, worktree 삭제, 6개 stage의 run 행(정확히 6행, ff라 병합 tree gate 없음)과 events 존재.
 2. `TestE2EDependencyOrder` — t1→t2. t2의 base_commit == t1의 merged_commit.
-3. `TestE2EParallelTasksSerializedMerge` — 독립 2개 동시 실행, 두 번째 merge는 no-ff + merged tree gate 재실행.
+3. `TestE2EParallelTasksSerializedMerge` — 독립 2개 동시 실행, 두 번째 merge는 no-ff + merged tree gate 재실행. 두 번째 Task에는 `gate` run이 2행이며, 두 번째 것은 `worktree`가 integration 경로이고 id가 `merge` run보다 크며 그 `merge` run이 열린 동안 닫힌다.
 4. `TestE2EGateFailureTriggersFixRound` — round 2 요청의 items가 round 1 대화를 포함하고 마지막 메시지에 gate 출력, round 2에서 통과. candidate 브랜치에 커밋 2개.
 5. `TestE2EReviewRejectionThenPass`(round 2 reviewer packet에 `# Prior findings`와 dispositions, 거절된 finding이 닫힘)와 `TestE2ERoundsExhaustedConsumeAttempt`.
 6. `TestE2EEmptyCandidateFailsAttempt`, `TestE2ENoSubmitFailsAttempt`.
@@ -266,7 +266,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 7c. `TestE2EProviderUnavailableBacksOffWithoutConsumingAttempt` — attempt 동일, 가짜 시계로 1m→2m→4m, 성공 후 초기화.
 7d. `TestE2EAskUserBlocksAndAnswerResumes` — `needs_input` blocked, `Answer` 전이 후 packet에 `# Operator answer`, attempt 유지.
 8. `TestE2EDirtyPrimaryCheckoutWaits` — ref 불변·WARN 1회·attempt 미소모, 정리 후 ff-only 적용.
-9. `TestE2ERestartResetsRunningTask` — implement 도중 ctx 취소 → 재생성 → `interrupted` run, worktree 없음, attempt 동일, 이후 완료.
+9. `TestE2ERestartResetsRunningTask` — implement 도중 ctx 취소 → 재생성 → `interrupted` run, worktree 없음, attempt 동일, 이후 완료. 같은 attempt의 `prepare`·`implement` run이 서로 다른 id로 두 번 존재한다.
 10. `TestE2EBudgetExhaustedCountsAsAttempt`, `TestE2ENoProgress`.
 11. `TestE2EProviderAuthFailurePausesNewAttempts` — `provider_rejected`(refresh 실패) 뒤 새 attempt 없음, 로그 안내 1회.
 12. `TestE2EInterruptKillsChildren` — gate가 잠든 자식을 돌리는 중 취소 → 30초 내 종료, 자식 종료.
