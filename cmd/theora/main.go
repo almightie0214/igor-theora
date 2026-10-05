@@ -1,0 +1,180 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+type arguments struct {
+	command, project, branch string
+	values                   []string
+	attempt                  int
+	run                      int64
+	raw                      bool
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	dir, err := os.Getwd()
+	if err != nil {
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("working directory", "error", err)
+		os.Exit(1)
+	}
+	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr))
+}
+
+func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer) int {
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	arg, err := parseArguments(args, cwd)
+	if err != nil {
+		logger.Error("arguments", "error", err)
+		return 2
+	}
+	code, err := dispatch(ctx, arg, cwd, out, logger)
+	if err != nil {
+		logger.Error(arg.command, "error", err)
+	}
+	return code
+}
+
+func parseArguments(args []string, cwd string) (arguments, error) {
+	a := arguments{project: cwd, branch: "main"}
+	fs := flag.NewFlagSet("theora", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&a.project, "project", cwd, "project directory")
+	fs.StringVar(&a.branch, "branch", "main", "integration branch")
+	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
+	fs.Int64Var(&a.run, "run", 0, "run id")
+	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
+	var flags, words []string
+	for i := 0; i < len(args); i++ {
+		word := args[i]
+		if word == "--" {
+			words = append(words, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(word, "-") {
+			words = append(words, word)
+			continue
+		}
+		flags = append(flags, word)
+		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
+		if name != "raw" && !strings.Contains(word, "=") && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	if err := fs.Parse(flags); err != nil {
+		return a, err
+	}
+	if len(words) == 0 {
+		return a, errors.New("usage: theora <init|login|logout|goal add|run|status|log|task retry|task answer|structurecheck|version>")
+	}
+	a.command, a.values = words[0], words[1:]
+	if (a.command == "goal" || a.command == "task") && len(a.values) > 0 {
+		a.command += " " + a.values[0]
+		a.values = a.values[1:]
+	}
+	err := validateArguments(a, fs)
+	if !filepath.IsAbs(a.project) {
+		a.project = filepath.Join(cwd, a.project)
+	}
+	return a, err
+}
+
+func validateArguments(a arguments, fs *flag.FlagSet) error {
+	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "status": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "structurecheck": {0, 0}, "version": {0, 0}}
+	count, ok := counts[a.command]
+	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
+		return fmt.Errorf("invalid command or arguments for %q", a.command)
+	}
+	var err error
+	fs.Visit(func(f *flag.Flag) {
+		allowed := f.Name == "project" || a.command == "init" && f.Name == "branch" || a.command == "log" && (f.Name == "attempt" || f.Name == "run" || f.Name == "raw")
+		if !allowed {
+			err = fmt.Errorf("--%s is not valid for %s", f.Name, a.command)
+		}
+		if f.Name == "attempt" && a.attempt < 1 || f.Name == "run" && a.run < 1 {
+			err = fmt.Errorf("--%s must be positive", f.Name)
+		}
+	})
+	return err
+}
+
+func dispatch(ctx context.Context, a arguments, cwd string, out io.Writer, logger *slog.Logger) (int, error) {
+	switch a.command {
+	case "version":
+		version := "devel"
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+			version = info.Main.Version
+		}
+		_, err := fmt.Fprintln(out, "theora "+version)
+		return resultCode(err), err
+	case "init":
+		err := initialize(a, cwd)
+		return resultCode(err), err
+	case "structurecheck":
+		return structurecheck(ctx, a.project, out, logger)
+	}
+	cfg, err := config.Load(filepath.Join(a.project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return 2, err
+	}
+	if a.command == "run" {
+		err = runEngine(ctx, cfg, logger)
+		return resultCode(err), err
+	}
+	if a.command == "login" || a.command == "logout" {
+		err = authenticate(ctx, a.command, cfg.Project.Path, out)
+		return resultCode(err), err
+	}
+	return databaseCommand(ctx, a, cfg.Project.Path, cwd, out)
+}
+
+func resultCode(err error) int {
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+func initialize(a arguments, cwd string) (err error) {
+	path := filepath.Join(a.project, ".theora", "config", "theora.json")
+	if _, err := os.Lstat(path); err == nil {
+		return errors.New("config already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	cfg := config.Default(a.project, config.DefaultRoles(cwd))
+	cfg.Project.Branch = a.branch
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	// Serialize init callers without exposing an empty configuration to readers.
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return fmt.Errorf("config initialization already active or inaccessible: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.Remove(lock.Name())) }()
+	if err := lock.Close(); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return errors.New("config already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return config.Save(path, cfg)
+}

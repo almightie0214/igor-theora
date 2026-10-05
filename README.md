@@ -12,7 +12,23 @@ Goal(JSON) 등록
 → 다음 ready Task 자동 시작
 ```
 
-시작 방법: P1-T08 이후 `theora init`.
+## 시작
+
+Go 1.26과 Git 2.36 이상이 필요하다. Theora checkout에서 바이너리를 빌드한다.
+
+```powershell
+go build -o .theora/bin/theora.exe ./cmd/theora
+.theora/bin/theora.exe init --project <프로젝트 절대 경로> --branch main
+.theora/bin/theora.exe login --project <프로젝트 절대 경로>
+.theora/bin/theora.exe goal add <goal.json> --project <프로젝트 절대 경로>
+.theora/bin/theora.exe run --project <프로젝트 절대 경로>
+```
+
+Linux/macOS에서는 출력 바이너리 이름의 `.exe`를 생략할 수 있다. `login`이 출력한 URL을 브라우저로 열어 로그인한다. 기본 gate가 `theora structurecheck`를 실행하므로 빌드한 바이너리 디렉터리를 PATH에 추가한다. 대상 프로젝트에 `cmd/structurecheck`가 없으면 `.theora/config/theora.json`의 gate 명령에서 해당 항목을 뺀다.
+
+`status [goal]`은 실행 중에도 Goal·Task 상태를 조회하고, `log <goal>/<task> [--attempt n] [--run id] [--raw]`는 저장된 실행 기록을 출력한다. 막힌 Task는 `task retry <goal>/<task>`, 질문으로 멈춘 Task는 `task answer <goal>/<task> "답변"`으로 다시 대기시킨다. `run`은 foreground로 실행하며 Ctrl+C로 종료한다. 인증 파일은 `logout`으로 삭제한다.
+
+설정은 `.theora/config/theora.json` 하나다. `init`은 기존 설정을 덮어쓰지 않는다. `project.role_contracts`는 Theora checkout의 `roles/` 디렉터리를 가리키며, checkout을 옮기면 이 경로도 수정한다. Goal JSON 형식은 [설계 §10](docs/core/DESIGN.md#10-cli-cmdtheora)을 따른다.
 
 ## 문서
 
