@@ -388,11 +388,12 @@ Theora는 어떤 외부 CLI나 그 설정 파일에도 의존하지 않는다. �
 1. PKCE: `code_verifier` 32바이트 난수 base64url, `code_challenge` = base64url(SHA-256(verifier)), `state` 32바이트 난수 base64url.
 2. `127.0.0.1:1455`에 HTTP 리스너를 연다 (redirect URI가 provider에 등록된 고정값이므로 포트는 고정이다. 사용 중이면 "1455 포트를 쓰는 프로세스를 종료하라"로 실패, exit 1). 리스너는 `/auth/callback`만 받고 다른 경로는 404.
 3. 아래 URL을 stdout에 출력한다 (브라우저 자동 실행은 하지 않는다 — 플랫폼 분기 금지):
-   `https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EMoamEEZ73f0CkXaXp7hrann&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access&code_challenge=<c>&code_challenge_method=S256&state=<s>&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=codex_cli_rs`
+   `https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EMoamEEZ73f0CkXaXp7hrann&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&code_challenge=<c>&code_challenge_method=S256&state=<s>&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=codex_cli_rs`
 4. callback에서 `state` 불일치·`error` 파라미터·`code` 부재는 각각 구분된 오류로 실패한다. 성공 시 `POST https://auth.openai.com/oauth/token`, `application/x-www-form-urlencoded`: `grant_type=authorization_code&code=<code>&redirect_uri=http://localhost:1455/auth/callback&client_id=app_EMoamEEZ73f0CkXaXp7hrann&code_verifier=<v>`. 응답 JSON `access_token`, `refresh_token`, `id_token`, `expires_in`.
 5. `account_id` = `id_token`(없으면 `access_token`) JWT payload의 `https://api.openai.com/auth`.`chatgpt_account_id`. 서명은 검증하지 않는다 (값 추출만). 비어 있으면 로그인 실패 `account_id_missing`.
 6. 파일 저장 후 브라우저에는 "로그인 완료, 이 창을 닫으세요" 한 줄 HTML을 돌려주고 리스너를 닫는다. 전체 제한 시간 5분.
-7. 위 파라미터는 `legacy-core:internal/studio/codex_profile.go`, `codex_exchange.go`, `codex_acquisition.go`에서 확인된 값이다. 실제 provider가 거부하면 **설계를 고치고 PR에 응답 원문(토큰 제외)을 근거로 적는다.**
+7. 위 파라미터는 `legacy-core:internal/studio/codex_profile.go`, `codex_exchange.go`, `codex_acquisition.go`와 igor-sir `src/bootstrap/codex-oauth.ts`에서 동일하게 확인된 값이다. 실제 provider가 거부하면 **설계를 고치고 PR에 응답 원문(토큰 제외)을 근거로 적는다.**
+   - `originator`, `id_token_add_organizations`, `codex_cli_simplified_flow`는 OAuth 표준이 아니라 Codex CLI(`client_id` 소유자)가 auth 서버에 보내는 전용 힌트다. Theora는 그 `client_id`로 로그인하므로 CLI와 **같은 파라미터 집합**을 보낸다. 빼도 되는지 실험하지 않는다 — 이득이 없고 로그인 UI·토큰 claim이 달라질 위험만 있다.
 
 **refresh.** 만료(`expires_at` 60s 전) 또는 응답 401 시 **1회**: `POST https://auth.openai.com/oauth/token`, JSON `{"grant_type":"refresh_token","client_id":"app_EMoamEEZ73f0CkXaXp7hrann","refresh_token":...}`. 성공 시 파일 교체. 실패 시 run 실패 `provider_rejected`이고 engine은 **새 attempt를 시작하지 않고** `theora login`을 안내하며 tick을 계속한다 (auth 파일 mtime이 바뀌면 재개).
 
