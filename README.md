@@ -132,6 +132,7 @@ powershell.exe -NoProfile -File .\scripts\start-theora.ps1 `
 
 ## 문서
 
+- **[Phase 1 재기초 설계서](docs/core/DESIGN.md)** — `core/**`의 설계 authority. 작업 큐는 [TASKS](docs/core/TASKS.md), 리뷰 절차는 [REVIEW-PROTOCOL](docs/core/REVIEW-PROTOCOL.md).
 - [문서 안내](docs/README.md)
 - [용어와 소유권](docs/glossary-and-ownership.md)
 - [전체 아키텍처](docs/architecture.md)

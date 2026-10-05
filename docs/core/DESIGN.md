@@ -1,0 +1,485 @@
+# Igor Theora Core — Phase 1 재기초 설계서
+
+> **이 문서의 지위.** `core/**`와 `cmd/theora/**`에 대해 이 문서는 유일한 설계 authority다.
+> 루트 `AGENTS.md`·`README.md`·`docs/*.md`의 내용이 이 문서와 충돌하면 Phase 1 범위에서는 이 문서가 우선한다.
+> 이 문서를 바꾸는 유일한 방법은 이 문서를 수정하는 PR이다. 코드가 이 문서와 다르면 코드가 틀린 것이다.
+
+## 0. 판정과 결정
+
+### 0.1 2026-10-05 main(`1bc7bb6`)의 상태
+
+| 항목 | 측정값 |
+| --- | ---: |
+| production Go | 99,641줄 / 1,657파일 / 11,490함수 |
+| 테스트 Go | 112,543줄 (Windows 전용 33,453줄) |
+| 문서 | 25,099줄 / 293파일 |
+| 전체 커밋 중 `fix` | 94 / 183 |
+| `go test ./...` 실패 (Linux) | 194건, 6개 패키지 |
+| 같은 오류 문자열 `Studio command identity conflict`로 실패 | 129건 |
+| `TestProcessAndSubsystemImportBoundaries` 위반 | 5건 (Studio→Flow, Studio→Crew 포함) |
+| 마지막 PR 병합 이후 main 직접 push | 17커밋 (리뷰 없음) |
+
+구현→구조 gate→독립 리뷰→main 통합의 한 루프가 한 번도 끝까지 닫힌 적이 없다.
+코드의 대부분은 아직 존재하지 않는 동작의 복구·재개·정산 경로다.
+
+### 0.2 결정
+
+**기존 실행 코어(Flow·Studio·Bridge·Maestro, 약 9.3만 줄)를 폐기하고, 하나의 최소 루프만 수행하는 새 코어를 예산 안에서 다시 세운다.**
+살릴 것은 코드가 아니라 검증된 사실(Codex wire 형식, OAuth refresh 형식, Git 조작 순서)과 설계 원칙이다.
+기존 코드는 참고 자료이며 import하지 않는다. 필요가 실제로 생긴 시점에만 복사한다.
+
+### 0.3 Phase 1의 유일한 목표
+
+```text
+Goal(JSON) 등록
+→ 의존이 끝난 Task를 자동 선택
+→ Implementer가 Task 전용 worktree에서 구현
+→ 구조 gate + 프로젝트 검사(go build/vet/test)
+→ 독립 Reviewer가 diff 검토
+→ main에 non-force 통합
+→ 다음 ready Task 자동 시작
+```
+
+이 루프가 (a) 가짜 provider로 오프라인 end-to-end 테스트에서, (b) 실제 Codex 계정으로 이 저장소의 사소한 Task 하나에서 끝까지 돈 순간 Phase 1이 끝난다.
+그 전까지 아래 §1.3의 어떤 것도 구현하지 않는다.
+
+## 1. 범위
+
+### 1.1 포함
+
+- 단일 바이너리 `cmd/theora` (CLI, foreground 실행). UI·HTTP API 없음.
+- provider는 Codex(ChatGPT 계정, Responses API) 하나. 인증은 Codex CLI의 `auth.json`을 읽어 시작하고 refresh만 직접 수행한다.
+- 역할은 `implementer`, `reviewer` 둘. 역할 정본은 `roles/implementer/agent.md`, `roles/reviewer/agent.md`이며 Phase 1에서 다시 쓴다.
+- Task 병렬 실행(기본 2), 통합 직렬화.
+- 실패 정책: attempt 재시도(기본 3회)와 fix round(attempt당 기본 2회), 초과 시 `blocked`. 사람이 `retry`한다.
+- 프로세스 재기동 시 진행 중이던 Task는 **처음부터 다시** 한다. 재개(resume)하지 않는다.
+
+### 1.2 명시적 단순화 (의도된 것이며 결함이 아니다)
+
+| 기존 코어 | Phase 1 |
+| --- | --- |
+| checkpoint·resume·late settlement·receipt replay | 없음. 중단된 attempt는 폐기, worktree 삭제, Task는 `ready`로 복귀 |
+| Maestro conflict repair·Investigation·Conductor | 없음. merge conflict는 attempt 실패. 다음 attempt는 새 main 위에서 시작하며 이전 diff를 힌트로 받는다 |
+| Progress Lease·Context Paging·retrieval | 없음. 입력 상한 초과 시 가장 오래된 tool 출력부터 잘라낸다 (§7.5) |
+| 전역 resource reservation·quota group·rotation | 없음. 계정 하나, 동시 Task 수 하나의 숫자 |
+| OAuth PKCE 로그인·DPAPI 보호 저장 | 없음. Codex CLI가 만든 `auth.json`을 읽고, Theora 자체 파일은 0600으로 둔다 |
+| 71개 테이블 | 5개 테이블 (§5) |
+| Room·Lane·Design Room·Plugin | 없음 |
+
+### 1.3 Phase 2 이후로 미루는 것 (Phase 1 PR에 들어오면 blocking)
+
+운영 UI, Maestro 감시·자동 재빌드·재시작, 자체 OAuth 로그인, 다중 계정, 재개(resume), conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor), 외부 push, 다중 프로젝트 동시 운영.
+
+## 2. 저장소 배치와 의존 규칙
+
+### 2.1 디렉터리
+
+```text
+cmd/theora/            CLI. engine·config·store만 호출한다.
+core/config/           설정 파일 로드·검증·기본값. 다른 core 패키지를 import하지 않는다.
+core/graph/            Goal·Task·edge 모델, DAG 검증, ready 계산, 상태 전이. 순수 함수. sqlite 금지.
+core/store/            SQLite open·schema·쿼리. graph 타입을 저장한다.
+core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI를 실행한다.
+core/gate/             검사 명령 실행(go build/vet/test, structurecheck). 출력 캡처.
+core/codex/            인증 파일·refresh·Responses API 요청·SSE 디코드·usage. Provider 인터페이스의 유일한 구현.
+core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
+core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
+core/policy/           이 문서의 기계적 규칙을 검사하는 테스트만 둔다 (§3.4).
+scripts/check.sh, check.ps1   merge 전 필수 검사 한 벌.
+```
+
+패키지 수는 `core/` 아래 **10개 이하**다. 새 패키지가 필요하면 이 문서를 먼저 고친다.
+
+### 2.2 import 규칙 (policy 테스트가 강제)
+
+- `core/**`와 `cmd/theora/**`가 import할 수 있는 것: Go 표준 라이브러리, `modernc.org/sqlite`, `golang.org/x/sys`, `core/**`. `internal/structurecheck`는 import하지 않고 binary로만 실행한다 (§6).
+- `internal/**`, `web/**`, 그 밖의 서드파티 모듈은 금지다. 새 의존을 넣으려면 이 문서를 고친다.
+- `core/` 내부 허용 방향 (화살표 반대는 금지):
+
+```text
+cmd/theora → engine, config, store, graph
+engine     → graph, store, gitops, gate, codex, agent, config
+agent      → codex, gate   (gate는 `run` tool의 프로세스 실행에만 쓴다)
+store      → graph
+config, graph, gitops, gate, codex → (core 내부 import 없음)
+```
+
+- 기존 코드(`internal/**`)는 `git show legacy-core:<path>`로 읽는 참고 자료다. 복사한 함수에는 `// ported from legacy-core:<path>` 주석을 남긴다.
+
+### 2.3 Phase 1 작업 브랜치
+
+- 이 설계 PR은 `main`에 병합한다 (문서만).
+- 이후 모든 Phase 1 PR은 `main`에서 만든 장기 브랜치 **`core/p1`** 을 base로 한다. Task 하나가 PR 하나다.
+- `P1-T00`이 `core/p1`에 병합되는 순간 **main의 기존 코어에 대한 추가 수정은 중단**한다. 현재 운영 중인 서버는 그 시점의 빌드를 계속 쓰면 된다. 기존 코어 수정과 새 코어 개발을 병행하면 `core/p1`→`main` 병합이 불가능해진다.
+- `P1-T09`(실계정 수용) 완료 후 `core/p1`을 `main`에 non-force 병합한다.
+- 폐기 전 main은 태그 `legacy-core`(= `1bc7bb63ab3637c171c07d96e9735d2a40cc8d5e`)로 고정한다.
+
+## 3. 예산 (하드 상한, 초과 시 merge 금지)
+
+### 3.1 코드 규모
+
+| 대상 | 상한 |
+| --- | ---: |
+| `core/**` production logical lines 합계 | 15,000 |
+| `core/<pkg>` 하나의 production logical lines | 3,000 |
+| `cmd/theora/**` production logical lines | 800 |
+| `core/` 아래 패키지 수 | 10 |
+| 파일 logical lines | 400 권장 / 600 하드 |
+| 함수 logical lines | 60 권장 / 100 하드 |
+| 함수 cyclomatic complexity | 15 |
+| 함수 nesting depth | 4 |
+| SQLite 테이블 수 | 5 |
+| 서드파티 모듈 | 2 (`modernc.org/sqlite`, `golang.org/x/sys`) |
+
+logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`의 것을 그대로 쓴다. 합계·패키지·테이블 상한은 `core/policy`가 검사한다.
+
+### 3.2 코드 규칙
+
+- **오류는 원인별로 구분한다.** 한 sentinel error를 서로 다른 원인 3곳 이상에서 반환하는 것은 금지다. 호출자가 분기해야 하는 원인은 각각 sentinel 또는 타입을 가지며, 그 밖의 오류는 `fmt.Errorf("<무엇을 하다가>: %w", err)`로 맥락을 붙인다. `ErrConflict`, `ErrUnavailable`, `ErrInternal` 같은 범용 이름은 금지다.
+- **상태 전이는 한 곳에서.** Task 상태를 바꾸는 코드는 `core/graph`의 순수 전이 함수와 그것을 적용하는 `core/store`의 한 메서드뿐이다. engine은 전이 함수를 호출할 뿐 상태 문자열을 직접 쓰지 않는다.
+- **동시성 원시는 셋뿐.** `sync.Mutex`, `context`, 채널. 전역 변수 상태 금지. goroutine은 engine과 process 출력 drain에서만 만든다.
+- **시간은 주입한다.** `time.Now`·`time.Sleep` 직접 호출은 `core/engine`과 `core/agent`에서 금지이며 `Clock` 인터페이스를 받는다. 테스트는 가짜 시계를 쓴다.
+- **플랫폼 분기는 process 종료에만.** `//go:build` 또는 `runtime.GOOS` 분기는 `core/gate/process_*.go`에서 자식 프로세스 그룹 시작·종료에만 허용한다. agent의 `run` tool도 이 코드를 쓴다. 그 밖의 production·test 파일에서 금지다. **`_windows_test.go`·`_linux_test.go`는 금지**다. 모든 테스트는 Linux와 Windows 양쪽에서 통과해야 한다.
+- **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
+- **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지).
+- **설정은 한 파일.** `.theora/config/theora.json` 하나. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
+- **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면) 속성을 붙인다.
+
+### 3.3 테스트 규칙
+
+- 패키지마다 테스트가 있다. `core/codex`·`core/gitops`·`core/gate`·`core/agent`·`core/engine`은 **network 없이** 돈다. 네트워크는 `THEORA_LIVE=1`일 때만, `core/codex`의 live smoke 테스트 하나에서만 쓴다.
+- Git 테스트는 임시 디렉터리에 `git init`한 실제 저장소를 쓴다. git을 mock하지 않는다.
+- Codex 테스트는 `httptest.Server`와 `core/codex/testdata/*.sse` 고정 fixture를 쓴다.
+- engine 테스트는 scripted fake provider로 §4의 **모든 경로**를 end-to-end로 돈다 (목록은 `TASKS.md` P1-T07).
+- 전체 `go test ./...`는 Linux에서 **3분**, Windows에서 **5분** 안에 끝나야 한다 (`-count=1`, 캐시 없이).
+- `t.Skip`은 `THEORA_LIVE` 미설정 때의 live 테스트에서만 허용한다.
+
+### 3.4 `core/policy` 가 기계적으로 검사하는 것
+
+1. §2.2 import 허용 목록과 방향.
+2. §3.1의 합계·패키지·`cmd/theora` 줄 수 (go/scanner로 주석·공백 제외 토큰이 있는 줄을 센다).
+3. `core/store/schema.sql`의 `CREATE TABLE` 수 ≤ 5.
+4. `core/**`에 `_windows_test.go`, `_linux_test.go`, `_darwin_test.go`가 없고, 테스트 파일에 `//go:build`가 없다.
+5. §3.2 금지 어휘가 `core/**`·`cmd/theora/**`의 식별자·파일명에 없다 (go/ast 식별자 순회, 문자열 리터럴·주석은 제외, 부분 문자열 일치, 대소문자 무시; universe scope의 builtin `recover`는 제외).
+6. `core/engine`·`core/agent`에 `time.Now(`·`time.Sleep(` 호출이 없다.
+7. `go.mod`의 직접 의존이 `modernc.org/sqlite`, `golang.org/x/sys`의 부분집합이다.
+
+## 4. 실행 모델
+
+### 4.1 식별자
+
+- Goal id, Task id는 사용자가 Goal JSON에 적는 slug다: `^[a-z0-9][a-z0-9-]{0,39}$`. Task id는 Goal 안에서 유일하다. 전역 참조는 `goal/task`.
+- attempt는 Task 안에서 1부터 증가하는 정수. run은 `goal/task/a<attempt>/<stage>[-r<round>]` 문자열 id.
+
+### 4.2 Task 상태
+
+```text
+pending  의존 Task 중 done이 아닌 것이 있다
+ready    모든 의존이 done이다. 실행 대기
+running  attempt 하나가 진행 중이다 (세부 stage는 현재 run이 가진다)
+done     merged_commit이 있다
+blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌린다
+```
+
+전이 표 (이 표에 없는 전이는 금지다):
+
+| from | to | 조건 |
+| --- | --- | --- |
+| pending | ready | 모든 의존이 done |
+| ready | running | engine이 attempt를 시작 (동시 Task 수 < `max_parallel_tasks`) |
+| running | done | merge 성공, `refs/heads/<branch>`가 merged_commit |
+| running | ready | attempt 실패이고 attempt < `max_attempts`, 또는 재기동 reset |
+| running | blocked | attempt 실패이고 attempt = `max_attempts`, 또는 `main_checkout_dirty`가 `dirty_wait_limit`를 넘김 |
+| blocked | ready | 사람이 retry (attempt 카운터는 0으로 돌아간다) |
+
+Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나라도 → `blocked`, 그 외 `open`. 저장하지 않고 계산한다.
+
+### 4.3 attempt 절차
+
+한 attempt는 아래 순서를 정확히 따른다. 각 stage는 `runs` 행 하나다.
+
+1. **prepare** — 통합 브랜치(`config.project.branch`, 기본 `main`)의 현재 head를 `base_commit`으로 읽는다. worktree `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`를 브랜치 `theora/<goal>/<task>/a<attempt>`로 만든다.
+2. **implement** (`role=implementer`, round 1) — §7의 루프. 모델은 `submit` tool을 호출해야 끝난다. `submit` 없이 종료되면 attempt 실패 `no_submit`.
+3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. 변경이 없으면 attempt 실패 `empty_candidate`. 결과가 `candidate_commit`.
+4. **gate** (`role=gate`) — §6을 worktree에서 실행. 실패하면 **fix round**: round+1, 같은 worktree, 새 대화, 입력에 gate 출력 포함 → 2로. round가 `max_fix_rounds`를 넘으면 attempt 실패 `gate_failed`.
+5. **review** (`role=reviewer`) — §7의 루프, read-only tool, 입력에 `base_commit..candidate_commit` diff. `submit_review`로 끝난다. `changes_requested`면 fix round (입력에 findings 포함) → 2로. round 초과 시 attempt 실패 `review_rejected`. `pass`면 6으로.
+6. **merge** — engine 전역 merge mutex 안에서:
+   1. 통합 브랜치 head를 다시 읽는다. `base_commit`과 같으면 fast-forward 후보다.
+   2. 다르면 integration worktree(`<project>/.theora/worktrees/integration`, detached)를 새 head로 checkout하고 `git merge --no-ff --no-commit <candidate>` 를 시도한다. conflict면 `git merge --abort`, attempt 실패 `merge_conflict`. 깨끗하면 commit하고 **gate를 병합 tree에서 다시 실행**한다 (review는 다시 하지 않는다). gate 실패면 attempt 실패 `merged_gate_failed`.
+   3. 사용자의 주 checkout(`git worktree list`에서 `<branch>`를 체크아웃한 worktree)을 판정한다.
+      - **체크아웃되어 있지 않음:** `git update-ref refs/heads/<branch> <new> <expected_old>` 로 CAS 갱신한다.
+      - **체크아웃되어 있고 깨끗함**(`status --porcelain --untracked-files=no`가 빈 출력): 그 worktree에서 `git merge --ff-only <new>`를 실행한다. 실행 직전 head가 `expected_old`가 아니면 실행하지 않는다.
+      - **체크아웃되어 있고 더러움:** ref를 갱신하지 않고 `main_checkout_dirty`로 **대기**한다. 대기는 attempt를 소모하지 않으며 `dirty_poll_interval`(기본 30s)마다 6-1부터 재시도하고 WARN 로그는 한 번만 남긴다. `dirty_wait_limit`(기본 24h) 초과 시 blocked.
+   4. CAS 실패 또는 ff-only 실패(그 사이 head 이동)면 6-1로 돌아간다. 최대 3회, 초과 시 attempt 실패 `merge_raced`.
+7. **done** — `merged_commit` 기록, Task worktree 삭제, 의존 Task들의 pending→ready 재계산.
+
+attempt 실패 시: worktree와 브랜치를 삭제하고(단, `blocked`로 가는 마지막 attempt의 worktree는 조사용으로 남긴다) `tasks.attempt+1`, 상태 `ready`. 다음 attempt의 implement 입력에는 이전 attempt의 실패 종류와, `merge_conflict`일 때 이전 candidate의 `git diff base..candidate` 텍스트(최대 200 KiB, 초과분은 잘라내고 표시)를 넣는다.
+
+### 4.4 run 실패 종류 (문자열 enum, 이 목록 밖의 값 금지)
+
+`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`.
+
+`interrupted`(재기동 reset)와 `main_checkout_dirty` 대기는 attempt를 소모하지 않는다. 나머지는 소모한다.
+
+### 4.5 동시성
+
+- `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
+- merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
+- engine은 tick(`tick_interval`, 기본 5s)마다: reset 필요 여부 → ready 계산 → 빈 슬롯만큼 attempt 시작. tick 밖에서 상태를 바꾸지 않는다.
+- Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
+
+### 4.6 재기동 reset
+
+`theora run` 시작 시 단 한 번: `status=running`인 모든 Task에 대해 열린 run을 `interrupted`로 닫고, worktree·브랜치를 삭제하고, 상태를 `ready`로 바꾼다. attempt는 증가시키지 않는다. integration worktree는 삭제하고 다시 만든다. 그 밖의 어떤 복구도 하지 않는다.
+
+## 5. 저장소 (SQLite)
+
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. schema가 바뀌면 사용자는 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다).
+
+```sql
+CREATE TABLE IF NOT EXISTS goals (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
+  created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tasks (
+  goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL,
+  title TEXT NOT NULL, spec TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked')),
+  attempt INTEGER NOT NULL DEFAULT 0,
+  blocked_reason TEXT, merged_commit TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (goal_id, id));
+CREATE TABLE IF NOT EXISTS task_edges (
+  goal_id TEXT NOT NULL, from_task TEXT NOT NULL, to_task TEXT NOT NULL,
+  PRIMARY KEY (goal_id, from_task, to_task),
+  FOREIGN KEY (goal_id, from_task) REFERENCES tasks(goal_id, id),
+  FOREIGN KEY (goal_id, to_task) REFERENCES tasks(goal_id, id));
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL, round INTEGER NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge')),
+  status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
+  failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
+  worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+  result TEXT,
+  FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
+CREATE TABLE IF NOT EXISTS events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id),
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
+  payload TEXT NOT NULL);
+```
+
+- `events`는 append-only다. UPDATE·DELETE 금지. 모델 요청·응답 원문(JSON), tool 호출·결과(출력은 §7.4 상한으로 잘라서)를 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
+- `result`는 stage별 JSON: implement=`submit` 인자, review=`submit_review` 인자, gate=명령별 exit code와 출력 경로, merge=`{"expected_old":..,"new":..}`.
+- 시각은 RFC3339 UTC 문자열.
+
+## 6. Gate
+
+`config.gate.commands`: argv 배열의 배열. 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, `gate.timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 초과분은 버리며 잘렸음을 표시한다. 출력은 `<run worktree>/../gate/<run id>/<n>.out|.err`가 아니라 `events`에 `tool_result`로 넣는다 (파일 경로 금지, 모든 증거는 DB 한 곳).
+
+Go 프로젝트 기본값 (`theora init`이 쓴다):
+
+```json
+["go","build","./..."], ["go","vet","./..."], ["go","test","./...","-count=1"],
+["theora","structurecheck"]
+```
+
+`theora structurecheck`는 CLI 내부 명령으로 `go build -o <tmp>/structurecheck ./cmd/structurecheck && <tmp>/structurecheck -root .`를 수행하고 exit code를 그대로 돌려준다. build 실패는 gate 실패다. 이전 binary로 fallback하지 않는다. 대상 tree에 `cmd/structurecheck`가 없으면 이 명령은 config에서 빼야 하며 있으면 실패다.
+
+환경변수: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `TEMP`, `TMP`, `TMPDIR`, `GOPATH`, `GOCACHE`, `GOMODCACHE`, `GOFLAGS`, `GOTOOLCHAIN`, `GOPROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`만 상속한다. 그 밖은 전달하지 않는다. 자식은 프로세스 그룹(Unix `Setpgid`, Windows Job object 또는 `CREATE_NEW_PROCESS_GROUP`+tree kill)으로 시작하고 timeout·취소 시 그룹 전체를 종료한다.
+
+## 7. Agent 루프
+
+### 7.1 Provider 인터페이스
+
+데이터 타입(`Request`, `Item`, `Response`, `Usage`)은 `core/codex`가 정의하고 import 없이 쓸 수 있게 둔다.
+interface는 소비자인 `core/agent`가 정의하며 `codex.Client`가 구조적으로 만족한다. 테스트의 fake provider도 같은 interface를 만족한다.
+
+```go
+// core/agent
+type Provider interface {
+    // 한 번의 Responses API 호출. items는 지금까지의 전체 대화(입력)다. 스트림을 끝까지 읽고 돌려준다.
+    Complete(ctx context.Context, req Request) (Response, error)
+}
+type Request struct { Model, Effort, Instructions string; Items []Item; Tools []ToolSpec }
+type Item struct { Kind string /* message|function_call|function_call_output */; Role, Text, CallID, Name, Arguments, Output string }
+type Response struct { Items []Item; Usage Usage; Status string /* completed|incomplete|failed */; Error string }
+type Usage struct { Input, Output, CachedInput int }
+```
+
+### 7.2 루프
+
+```text
+items = [task packet(user message)]
+loop:
+  if 예산 초과(§7.6) → run 실패 budget_exhausted
+  resp = provider.Complete(instructions=role agent.md + tool 설명, items, tools)
+  items += resp.Items
+  usage 누적, events에 기록
+  if resp.Status == failed → provider_rejected ; incomplete(길이 초과) → 마지막 assistant message를 버리고 "출력을 나눠서 tool을 호출하라"는 user message 추가, 1회만 허용 후 provider_rejected
+  calls = resp.Items 중 function_call
+  if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
+  for call in calls (순서대로, 병렬 없음):
+     if call.Name == submit/submit_review → 인자 검증 후 run 성공, 루프 종료 (뒤의 call은 무시)
+     out = tool 실행 (§7.3) ; items += function_call_output(out)
+  무진전 검사(§7.6)
+```
+
+스텝 수 상한은 없다. 매 요청은 전체 `items`를 보낸다 (stateless, `store:false`).
+
+### 7.3 Tool
+
+모든 경로 인자는 worktree 상대 경로다. 절대 경로, `..` 포함, symlink를 거쳐 worktree 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.
+
+| tool | 역할 | 인자 | 동작 |
+| --- | --- | --- | --- |
+| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 400, 최대 2000) | 줄 번호 붙여 반환. 바이너리(NUL 포함)면 거부 |
+| `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
+| `search` | 둘 다 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200) | 파일:줄:내용. `.gitignore`·`.git` 제외 |
+| `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
+| `edit_file` | implementer | `path`, `old`, `new` | `old`가 정확히 1회 등장할 때만 치환. 0회·2회 이상이면 거부 |
+| `delete_file` | implementer | `path` | 파일만 삭제 |
+| `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB |
+| `diff` | reviewer | 없음 | `git diff <base>..<candidate>` 전체. 512 KiB 초과분은 잘라내고 표시 |
+| `submit` | implementer | `summary`(필수), `tests_run`(문자열 배열), `notes?` | run 성공 |
+| `submit_review` | reviewer | `verdict` ∈ {`pass`,`changes_requested`}, `findings`: `[{severity ∈ {blocking,minor}, file, line?, summary, reason}]`, `summary` | `changes_requested`는 blocking finding이 1개 이상일 때만 유효. 불일치면 거부하고 다시 요구 |
+
+reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.md`·Issue #466과 같은 결정).
+
+### 7.4 출력 상한
+
+tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. 초과분은 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
+
+### 7.5 입력 상한과 축약
+
+요청 직전 `items`의 총 문자 수가 `max_input_chars`(기본 400,000)를 넘으면, 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 그래도 넘으면 run 실패 `budget_exhausted`. 이것이 Phase 1의 유일한 context 관리다.
+
+### 7.6 예산과 무진전
+
+- `max_total_tokens`(기본 4,000,000, run당 Input+Output 누적)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
+- 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
+- 스텝 수·tool 호출 수로는 실패시키지 않는다.
+
+### 7.7 프롬프트 조립
+
+- `instructions` = `roles/<role>/agent.md` 전문 + 고정 tool 사용 안내(코드에 상수). agent.md는 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 미만이면 거부(계약 파일 손상 방지), 64 KiB 초과면 거부.
+- 첫 user message(task packet), 이 순서와 제목으로:
+  1. `# Goal` title, spec
+  2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
+  3. `# Repository` base_commit, 통합 브랜치, gate 명령, `run_allow`
+  4. `# Previous attempt` (있으면) failure, 이전 summary, conflict면 이전 diff
+  5. `# This round` (fix round면) gate 출력 또는 review findings
+  6. `# Finish` "작업이 끝나면 `submit`을 호출한다" / reviewer는 `submit_review`
+- reviewer packet의 `# Repository`에는 `base..candidate` diff 통계(`git diff --stat`)와 gate 결과 요약이 추가된다. implementer의 `submit` summary는 **`# Implementer claims`** 제목으로 넣되 "검증 대상이지 사실이 아니다"를 명시한다.
+
+## 8. Codex 클라이언트
+
+### 8.1 인증
+
+- Theora 자체 파일 `<project>/.theora/config/codex-auth.json` (0600): `{"access_token","refresh_token","id_token","account_id","expires_at"}`.
+- 없으면 Codex CLI의 `$CODEX_HOME/auth.json` 또는 `~/.codex/auth.json`을 읽는다 (`tokens.access_token`, `tokens.refresh_token`, `tokens.id_token`, `tokens.account_id`). 읽은 값으로 자체 파일을 만든다. Codex CLI 파일에는 쓰지 않는다. 둘 다 없으면 `theora run`은 시작을 거부하고 `codex login`을 안내한다.
+- `account_id`가 비어 있으면 `access_token` JWT payload의 `https://api.openai.com/auth`.`chatgpt_account_id`에서 읽는다 (서명 검증 없음, 값 추출만).
+- 만료(`expires_at` 60s 전) 또는 응답 401 시 **1회** refresh: `POST https://auth.openai.com/oauth/token`, JSON `{"grant_type":"refresh_token","client_id":"app_EMoamEEZ73f0CkXaXp7hrann","refresh_token":...}`. 성공 시 자체 파일을 원자적으로 교체(temp+rename). 실패 시 run 실패 `provider_rejected`이고 engine은 **새 attempt를 시작하지 않고** 사용자에게 로그인 재실행을 안내하며 tick을 계속한다 (auth 파일 mtime이 바뀌면 재개).
+- 토큰 값은 로그·events·오류 문자열에 절대 넣지 않는다. policy 테스트가 `access_token` 문자열 리터럴이 slog 호출 인자에 없음을 검사하지는 않으나 리뷰 항목이다.
+
+### 8.2 요청
+
+- `POST https://chatgpt.com/backend-api/codex/responses`
+- 헤더: `Authorization: Bearer <access>`, `ChatGPT-Account-ID: <account_id>`, `Content-Type: application/json`, `Accept: text/event-stream`, `OpenAI-Beta: responses=experimental`, `Originator: codex_cli_rs`, `User-Agent: codex_cli_rs`, `session_id: <run id>`.
+- 본문: `{"model","instructions","input":[items],"tools":[{"type":"function","name","description","parameters","strict":false}],"tool_choice":"auto","parallel_tool_calls":false,"reasoning":{"effort":<effort>,"summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`.
+  - Item 변환: message → `{"type":"message","role","content":[{"type":"input_text"|"output_text","text"}]}`, function_call → `{"type":"function_call","call_id","name","arguments"}`, function_call_output → `{"type":"function_call_output","call_id","output"}`. assistant가 돌려준 `reasoning` item은 `encrypted_content`와 함께 그대로 다음 요청에 되돌려 보낸다 (Item.Kind=`reasoning`, 원문 JSON 보존).
+- HTTP client: timeout 없음 대신 `ctx` 취소, 응답 헤더 대기 60s, idle read 120s, redirect 금지, 프록시는 환경(`http.ProxyFromEnvironment`) 사용.
+- SSE: `event:`/`data:` 줄 파싱. 처리 이벤트: `response.output_item.done`(item 수집), `response.completed`(usage: `input_tokens`, `output_tokens`, `input_tokens_details.cached_tokens`), `response.failed`(error.message), `response.incomplete`. 그 밖의 이벤트는 무시한다. `response.completed` 없이 스트림이 끝나면 `provider_unavailable`.
+- 재시도: 연결 실패·408·429·5xx는 2,4,8,16,32s 지수 백오프로 최대 5회. `Retry-After`가 있으면 그 값(최대 120s). 그 뒤 `provider_unavailable`. 400·401(refresh 뒤)·403·404는 `provider_rejected`이며 재시도하지 않는다. 429 응답의 `x-codex-*`/`x-ratelimit-*` 헤더는 INFO 로그로 남긴다.
+- 요청·응답 원문은 토큰을 제외하고 events에 저장한다.
+
+### 8.3 모델 설정
+
+`config.roles.<role>` = `{"model":"gpt-5-codex","effort":"high"}` 기본값. 코드는 값을 검증하지 않고 전달한다. provider가 모델을 거부하면 `provider_rejected`이며 오류 본문을 로그에 남긴다.
+
+## 9. Git 규칙 (`core/gitops`)
+
+- 시작 시 `git --version`으로 PATH의 git을 찾고 2.35 미만이면 거부한다.
+- 모든 git 호출은 `git -C <dir> -c core.hooksPath=<빈 임시 디렉터리> -c commit.gpgsign=false -c advice.detachedHead=false ...`로 하고 환경에 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`을 둔다. `--force`, `reset --hard`, `clean`, `push`는 어떤 경로에도 없다 (policy 테스트가 `core/gitops` 문자열 리터럴에서 검사한다).
+- 프로젝트 저장소 요건: `rev-parse --show-toplevel`이 config 경로와 같고(물리 경로 비교), bare가 아니며, 통합 브랜치가 존재한다.
+- worktree 생성: `git worktree add -b <branch> <path> <base_commit>`. 삭제: `git worktree remove --force <path>`(이건 Theora 소유 worktree에만, 그리고 `--force`의 유일한 허용 지점이다) + `git branch -D <branch>`(Theora가 만든 `theora/` 접두 브랜치에만). policy 테스트의 `--force` 금지는 이 한 호출을 명시적 예외로 둔다.
+- capture: `git add -A` → `git -c user.name="Theora Implementer" -c user.email="theora@local" commit -q -m "<title>\n\nTask: <goal>/<task>\nAttempt: <n>"`. 커밋 전 `git status --porcelain`이 비어 있으면 `empty_candidate`.
+- 통합 브랜치 갱신은 §4.3-6의 순서만 허용된다. `update-ref`에는 항상 `<expected_old>`를 준다.
+- 사용자 주 checkout 판정: `git worktree list --porcelain`에서 `branch refs/heads/<branch>`인 worktree. 깨끗함 = `git status --porcelain --untracked-files=no`가 빈 출력.
+- Windows 경로 길이: worktree 경로가 200자를 넘으면 시작 시 거부한다.
+
+## 10. CLI (`cmd/theora`)
+
+```text
+theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생성 (있으면 거부)
+theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
+theora run                                      foreground. 재기동 reset 후 tick 루프
+theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit
+theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. --raw는 JSON 원문
+theora task retry <goal>/<task>                 blocked → ready
+theora structurecheck                           §6의 내부 명령
+theora version
+```
+
+- `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡고, 이미 잡혀 있으면 거부한다. 종료 시 지운다.
+- 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다.
+- 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류.
+
+Goal JSON:
+
+```json
+{
+  "id": "g1", "title": "...", "spec": "markdown 본문",
+  "tasks": [
+    {"id": "t1", "title": "...", "spec": "...", "deps": []},
+    {"id": "t2", "title": "...", "spec": "...", "deps": ["t1"]}
+  ]
+}
+```
+
+검증: id 형식, 중복 없음, deps는 같은 Goal의 Task, DAG(사이클 금지), title 1–200자, spec 1–64 KiB.
+
+## 11. 설정 파일 `.theora/config/theora.json`
+
+```json
+{
+  "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout 절대 경로>"},
+  "gate": {"commands": [["go","build","./..."],["go","vet","./..."],["go","test","./...","-count=1"],["theora","structurecheck"]], "timeout": "30m"},
+  "roles": {"implementer": {"model": "gpt-5-codex", "effort": "high"}, "reviewer": {"model": "gpt-5-codex", "effort": "high"}},
+  "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
+             "max_total_tokens": 4000000, "max_run_duration": "2h", "max_input_chars": 400000,
+             "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h"},
+  "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
+}
+```
+
+모르는 키는 오류다 (`DisallowUnknownFields`). 모든 키는 기본값이 있어 `init`이 전부 써 넣는다.
+
+## 12. 역할 계약 (Phase 1에서 다시 쓴다)
+
+- `roles/implementer/agent.md`: 목표·Task spec을 읽고, 필요한 파일만 읽고, 구현하고, `run`으로 `go build/test`를 직접 돌린 뒤 `submit`한다. 하지 말 것: 범위 밖 파일 수정, gate 명령 수정, `.theora`·`.git` 접근, 테스트 삭제·skip, 설계 문서 수정(Task spec이 요구할 때 제외). fix round에서는 gate 출력·findings를 먼저 해결한다.
+- `roles/reviewer/agent.md`: diff를 읽고 Task spec·`docs/core/DESIGN.md`(대상 저장소가 Theora일 때)와 대조한다. blocking = 요구 미충족, 재현 가능한 결함, 예산·규칙 위반, 요구를 검증하지 않는 테스트. minor는 verdict에 영향 없음. 실행 결과를 꾸미지 않는다. implementer의 summary는 주장이다.
+- 두 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
+
+## 13. 보안 경계 (Phase 1에서 지키는 것만)
+
+- 모델이 닿을 수 있는 파일시스템은 자기 worktree뿐이다. `run`은 allowlist argv만, cwd는 worktree, 환경은 §6 목록만.
+- 토큰은 자체 파일 0600과 메모리에만 있다. 로그·DB·오류 메시지에 없다.
+- Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
+- 외부로 나가는 네트워크는 `chatgpt.com`과 `auth.openai.com` 둘뿐이다.
+- 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
+
+## 14. 완료 조건 (Phase 1)
+
+1. `scripts/check.sh`(Linux)와 `scripts/check.ps1`(Windows)가 `core/p1` head에서 exit 0: build, vet, `go test ./... -count=1`, structurecheck exit 0, policy 테스트.
+2. `core/engine`의 오프라인 e2e 테스트가 `TASKS.md` P1-T07의 시나리오 전부를 통과한다.
+3. `THEORA_LIVE=1`로 실제 Codex 계정에서 P1-T09의 Task가 `core/p1`에 병합되고, 그 run의 `events`가 `theora log`로 조회된다. 증거(명령, `theora status` 출력, merged commit hash, 토큰 사용량)를 PR에 남긴다.
+4. `core/**` 합계가 15,000 logical lines 이하다.
+5. 이 문서와 코드가 일치한다. 불일치가 있으면 둘 중 하나를 같은 PR에서 고친다.
+
+## 15. 이 문서가 답하지 않는 것
+
+- 모델 이름·effort 값의 유효성: 사용자의 계정과 Codex의 현재 카탈로그가 결정한다.
+- Windows 서명·Defender 오탐(#324): Phase 1 범위 밖. 바이너리는 사용자가 로컬에서 빌드한다.
+- UI·운영 자동화·다중 프로젝트: Phase 2 설계에서 다룬다. Phase 1 코드가 Phase 2를 위한 확장점·interface·placeholder를 미리 두는 것은 금지다.
