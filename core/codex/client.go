@@ -15,6 +15,9 @@ import (
 
 type Options struct {
 	URL, TokenURL string
+	Encode        func(Request) ([]byte, error)
+	Decode        func(io.Reader) (Response, error)
+	Headers       func(run string) map[string]string
 	Now           func() time.Time
 	Wait          func(context.Context, time.Duration) error
 	Logger        *slog.Logger
@@ -30,6 +33,15 @@ type Client struct {
 func NewClient(auth *Auth, opts Options) *Client {
 	if opts.URL == "" {
 		opts.URL = "https://chatgpt.com/backend-api/codex/responses"
+	}
+	if opts.Encode == nil {
+		opts.Encode = requestBody
+	}
+	if opts.Decode == nil {
+		opts.Decode = DecodeStream
+	}
+	if opts.Headers == nil {
+		opts.Headers = CodexOptions(auth).Headers
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -50,7 +62,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if c.auth == nil {
 		return Response{}, ErrNotLoggedIn
 	}
-	body, err := requestBody(req)
+	body, err := c.opts.Encode(req)
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
 	}
@@ -108,15 +120,14 @@ func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Respo
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid model endpoint")
 	}
-	access, account, _, secrets := c.auth.credentials()
-	for key, value := range map[string]string{
-		"Authorization": "Bearer " + access, "ChatGPT-Account-ID": account,
-		"Content-Type": "application/json", "Accept": "text/event-stream",
-		"OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs",
-		"User-Agent": "codex_cli_rs", "session_id": run,
-	} {
+	access, _, _, secrets := c.auth.credentials()
+	for key, value := range c.opts.Headers(run) {
 		req.Header.Set(key, value)
 	}
+	// These transport headers are required regardless of the protocol hook.
+	req.Header.Set("Authorization", "Bearer "+access)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
 	response, err := c.http.Do(req)
 	return response, secrets, err
 }
@@ -134,7 +145,7 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		}
 		return Response{}, &ErrProviderRejected{resp.StatusCode, safeBody(body, secrets...)}
 	}
-	result, err := DecodeStream(resp.Body)
+	result, err := c.opts.Decode(resp.Body)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}
@@ -148,7 +159,7 @@ func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Durat
 		attrs := []any{"run", run}
 		for key, values := range resp.Header {
 			lower := strings.ToLower(key)
-			if strings.HasPrefix(lower, "x-codex-") || strings.HasPrefix(lower, "x-ratelimit-") {
+			if strings.HasPrefix(lower, "x-codex-") || strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "anthropic-ratelimit-") {
 				attrs = append(attrs, key, scrub(strings.Join(values, ","), secrets...))
 			}
 		}

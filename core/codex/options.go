@@ -1,0 +1,31 @@
+package codex
+
+// CodexOptions selects the ChatGPT Responses protocol. Account credentials are
+// read on every request so the preset also observes refreshed credentials.
+func CodexOptions(auth *Auth) Options {
+	return Options{
+		URL:    "https://chatgpt.com/backend-api/codex/responses",
+		Encode: requestBody,
+		Decode: DecodeStream,
+		Headers: func(run string) map[string]string {
+			account := ""
+			if auth != nil {
+				_, account, _, _ = auth.credentials()
+			}
+			return map[string]string{
+				"ChatGPT-Account-ID": account, "OpenAI-Beta": "responses=experimental",
+				"Originator": "codex_cli_rs", "User-Agent": "codex_cli_rs", "session_id": run,
+			}
+		},
+	}
+}
+
+// XAIOptions uses the Responses protocol without Codex headers or include.
+func XAIOptions() Options {
+	return Options{
+		URL:     "https://api.x.ai/v1/responses",
+		Encode:  func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Decode:  DecodeStream,
+		Headers: func(string) map[string]string { return map[string]string{} },
+	}
+}

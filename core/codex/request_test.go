@@ -26,7 +26,7 @@ func respondText(t *testing.T, w http.ResponseWriter) {
 }
 
 func TestRequestBodyMatchesDesign(t *testing.T) {
-	request := Request{Model: "chosen-model", Effort: "chosen-effort", Instructions: "rules", RunID: "g/t/a1/implement",
+	request := Request{Provider: "codex", Model: "chosen-model", Effort: "chosen-effort", Instructions: "rules", RunID: "g/t/a1/implement",
 		Items: []Item{
 			{Kind: "message", Role: "user", Text: "hello"}, {Kind: "message", Role: "assistant", Text: "answer"},
 			{Kind: "function_call", CallID: "c", Name: "read", Arguments: `{"path":"x"}`},
@@ -54,9 +54,20 @@ func TestRequestBodyMatchesDesign(t *testing.T) {
 		respondText(t, w)
 	}))
 	defer s.Close()
-	response, err := NewClient(testAuth(), Options{URL: s.URL}).Complete(context.Background(), request)
-	if err != nil || response.Status != "completed" {
-		t.Fatalf("%+v %v", response, err)
+	for _, preset := range []bool{false, true} {
+		auth := testAuth()
+		opts := Options{}
+		if preset {
+			opts = CodexOptions(auth)
+			if opts.URL != "https://chatgpt.com/backend-api/codex/responses" {
+				t.Fatal(opts.URL)
+			}
+		}
+		opts.URL = s.URL
+		response, err := NewClient(auth, opts).Complete(context.Background(), request)
+		if err != nil || response.Status != "completed" {
+			t.Fatalf("preset %t: %+v %v", preset, response, err)
+		}
 	}
 }
 
