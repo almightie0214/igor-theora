@@ -70,6 +70,23 @@ func TestParseGoalSpecRejectsEachRule(t *testing.T) {
 	}
 }
 
+func TestParseGoalSpecRejectsSelfDependency(t *testing.T) {
+	data := specJSON(t, func(_, task map[string]any) {
+		task["deps"] = []string{"a"}
+	})
+	goal, tasks, edges, err := ParseGoalSpec(data)
+	var se *SpecError
+	if !errors.As(err, &se) {
+		t.Fatalf("want SpecError for self dependency, got %v", err)
+	}
+	if se.Rule != "self_dependency" || se.Path != "$.tasks[0].deps[0]" {
+		t.Fatalf("got %+v; want self_dependency at $.tasks[0].deps[0]", se)
+	}
+	if goal != (Goal{}) || tasks != nil || edges != nil {
+		t.Fatal("self dependency returned partial graph")
+	}
+}
+
 func TestParseGoalSpecBoundaries(t *testing.T) {
 	data := specJSON(t, func(g, a map[string]any) {
 		g["id"] = strings.Repeat("g", 40)
