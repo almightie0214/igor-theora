@@ -94,7 +94,7 @@ func Default(projectPath, roleContracts string) Config {
 		Roles: Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
-			MaxTotalTokens: 4000000, MaxRunDuration: Duration(2 * time.Hour),
+			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour),
 			MaxInputChars: 400000, NoProgressWindow: 4,
 			TickInterval: Duration(5 * time.Second), DirtyPollInterval: Duration(30 * time.Second),
 			DirtyWaitLimit:         Duration(24 * time.Hour),

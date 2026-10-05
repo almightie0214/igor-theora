@@ -90,7 +90,7 @@ func prepareSpec(s Spec) (Spec, error) {
 		return s, errors.New("role contract must contain at least 4000 characters and at most 64 KiB")
 	}
 	if s.Limits.MaxTotalTokens == 0 {
-		s.Limits.MaxTotalTokens = 4000000
+		s.Limits.MaxTotalTokens = 1000000
 	}
 	if s.Limits.MaxInputChars == 0 {
 		s.Limits.MaxInputChars = 400000
@@ -163,7 +163,7 @@ func (l *loop) budget(ctx, parent context.Context) error {
 	if ctx.Err() != nil || l.spec.Clock.Now().Sub(l.started) > l.spec.Limits.MaxRunDuration {
 		return &RunError{Failure: "budget_exhausted", Cause: errors.New("run duration exceeded")}
 	}
-	if l.result.Usage.Input+l.result.Usage.Output > l.spec.Limits.MaxTotalTokens {
+	if l.result.Usage.Input-l.result.Usage.CachedInput+l.result.Usage.Output > l.spec.Limits.MaxTotalTokens {
 		return &RunError{Failure: "budget_exhausted", Cause: errors.New("total token limit exceeded")}
 	}
 	return nil
