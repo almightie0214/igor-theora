@@ -213,7 +213,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **산출물.**
 
-- `Provider` interface(§7.1), `Run(ctx, Spec) (Result, error)`; `Spec{Role, Worktree, BaseCommit, CandidateCommit(reviewer), Instructions, Packet string, Resume *Conversation, RoundMessage string, Model, Effort, Limits, RunAllow [][]string, Clock, Provider, Sink}`; `Conversation{Items []codex.Item}`은 이전 round의 전체 대화이며 fix round에서 engine이 넘긴다. `Sink`는 events를 받을 콜백(`ModelRequest`, `ModelResponse`, `ToolCall`, `ToolResult`, `Note`) — store를 import하지 않는다.
+- `Provider` interface(§7.1), `Run(ctx, Spec) (Result, error)`; `Spec{Role, Worktree, BaseCommit, CandidateCommit(reviewer), Instructions, Packet string, Prior *Conversation, RoundMessage string, Model, Effort, Limits, RunAllow [][]string, Clock, Provider, Sink}`; `Conversation{Items []codex.Item}`은 이전 round의 전체 대화이며 fix round에서 engine이 넘긴다. `Sink`는 events를 받을 콜백(`ModelRequest`, `ModelResponse`, `ToolCall`, `ToolResult`, `Note`) — store를 import하지 않는다.
 - `Result{Kind: submit|submit_review|ask_user, Submit *Submit, Review *Review, Question *Question, Conversation Conversation, Usage}`; 실패는 `RunError{Failure string, Cause error}` — agent는 graph를 import하지 않으므로 문자열이고 engine이 변환한다.
 - `Submit.Dispositions`는 round 메시지에 findings가 있었으면 전부 채워져야 하며 아니면 거부 후 재요구.
 - tool 구현(§7.3 전부), 경로 검증(§7.3 첫 문단), 출력 상한(§7.4), 입력 축약(§7.5), 예산·무진전(§7.6), 패킷 조립 함수 `BuildPacket(PacketInput) string`(§7.7 제목·순서).
@@ -223,7 +223,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **완료 조건.** fake provider는 "다음에 돌려줄 Items"를 큐로 가진 구조체.
 
-1. `TestLoopEndsOnSubmitAndIgnoresLaterCalls`, `TestLoopEndsOnAskUser`, `TestResumeAppendsRoundMessageToPriorItems`(이전 items가 보존되고 round 메시지가 마지막 user message), `TestSubmitInFixRoundRequiresAllDispositions`.
+1. `TestLoopEndsOnSubmitAndIgnoresLaterCalls`, `TestLoopEndsOnAskUser`, `TestPriorAppendsRoundMessageToPriorItems`(이전 items가 보존되고 round 메시지가 마지막 user message), `TestSubmitInFixRoundRequiresAllDispositions`.
 2. `TestPathEscapeIsDenied`: `..`, 절대 경로, worktree 밖을 가리키는 symlink, `.git/config`, `.theora/x` 각각 거부되고 run은 계속; 10회 누적 시 `tool_denied`.
 3. `TestEditFileRequiresExactlyOneMatch`.
 4. `TestRunToolHonorsAllowlistAndLimits`: `["go","version"]` 허용, `["rm","-rf"]` 거부, 출력 64 KiB 캡, timeout.

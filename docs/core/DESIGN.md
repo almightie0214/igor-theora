@@ -360,7 +360,7 @@ type Usage struct { Input, Output, CachedInput int }
 ### 7.2 루프
 
 ```text
-items = resume가 있으면 그 items + [this round 메시지], 없으면 [task packet(user message)]
+items = prior가 있으면 그 items + [this round 메시지], 없으면 [task packet(user message)]
 loop:
   if 예산 초과(§7.6) → run 실패 budget_exhausted
   resp = provider.Complete(instructions=role agent.md + tool 설명, items, tools)
