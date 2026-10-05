@@ -354,6 +354,31 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 ---
 
+## P1-T11 — 운영 결함 세 건
+
+**목표.** P1-T09 수용 evidence "드러난 제품 문제" 3·4·5. 수용 중 운영자가 손으로 메운 결함을 코드로 막는다.
+
+**산출물.**
+
+- `core/gate`: §6 환경 변수 allowlist에 `LocalAppData`를 추가한다. Windows go의 기본 build cache 경로가 `%LocalAppData%\go-build`라서 이것이 없으면 `go build`가 캐시를 찾지 못한다. README에는 아무것도 추가하지 않는다.
+- `cmd/theora`: `run.lock` 획득이 `O_EXCL`로 실패하면 파일의 pid를 읽어 프로세스 생존을 검사한다. 죽었으면 파일을 지우고 **한 번만** 다시 잡는다. 살아 있거나 pid를 읽을 수 없으면 지금처럼 거부한다. 생존 검사는 빌드 태그 파일 둘: `!windows`는 `syscall.Kill(pid, 0)`(nil 또는 `EPERM`이면 생존), `windows`는 `syscall.OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, pid)` + `GetExitCodeProcess`가 `259`(STILL_ACTIVE)일 때 생존. 표준 라이브러리만 쓴다.
+- `core/agent` `runTool`: 출력 본문을 먼저 `toolOutputLimit - len(exit 줄 + 오류 줄)`로 자른 뒤 `[exit N]`(과 오류 줄)을 붙인다. 상한 64 KiB는 그대로다. 지금은 exit 줄을 붙인 다음 끝에서부터 자르므로 긴 출력에서 exit 상태가 사라진다.
+- DESIGN §6(348행 allowlist), §7.3 `run` 행(405행)·§7.4(415행), §10(512행)을 §3의 문안으로 고친다.
+
+**변경 허용 경로.** `core/gate/gate.go`·`core/gate/gate_test.go`, `cmd/theora/run.go`·새 파일 `cmd/theora/lock_unix.go`·`cmd/theora/lock_windows.go`·`cmd/theora/run_test.go`, `core/agent/tools.go`·`core/agent/tools_test.go`, `docs/core/DESIGN.md` §6·§7.3·§7.4·§10, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestEnvironmentIsFiltered` (`core/gate`)에 `LocalAppData`가 전달되고 다른 변수는 여전히 걸러지는 case를 추가한다.
+2. `TestRunRefusesSecondInstance`는 lock에 `os.Getpid()`를 써서 "살아 있는 pid면 거부"를 검증하도록 고친다 (현재 `123`은 Windows에서 존재하지 않는 pid일 수 있어 새 로직에서 통과해 버린다).
+3. `TestRunReplacesStaleLock` (`cmd/theora`): `exec.Command(os.Args[0], "-test.run=^$")`을 실행해 끝날 때까지 기다린 뒤 그 pid를 lock에 쓰고 `run`을 호출한다. lock을 지나 auth 부재로 exit 1·stderr에 `theora login`이 나오고, 종료 후 lock 파일이 없어야 한다. OS별 테스트 파일은 만들지 않는다.
+4. `TestRunToolKeepsExitLineWhenTruncated` (`core/agent`): 64 KiB를 넘는 출력을 내는 allowlist 명령(`TestRunToolHonorsAllowlistAndLimits`의 fixture 재사용)에서 결과가 `[truncated N bytes]`와 `[exit N]` 줄을 모두 포함하고 전체 길이가 `toolOutputLimit` 이하다.
+5. `cmd/theora` logical lines ≤ 800 (현재 597). `scripts/check.ps1` exit 0.
+
+**범위 밖.** flock/LockFileEx 기반 lock, 64 KiB 상한 변경, README 수정, Linux에서의 GOCACHE 문제(없음).
+
+---
+
 ## Phase 2 후보 (여기 적는 것은 약속이 아니다)
 
 운영 UI(읽기 전용 status/log부터) · Maestro: `core/p1`/main 변경 감지→빌드→교체 · 두 번째 provider(같은 자체 로그인 패턴) · 다중 프로젝트 · 재개: 측정으로 재작업 비용이 큰 단계(긴 implement)부터 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.
