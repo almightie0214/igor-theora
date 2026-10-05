@@ -365,7 +365,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 - `core/agent` `runTool`: 출력 본문을 먼저 `toolOutputLimit - len(exit 줄 + 오류 줄)`로 자른 뒤 `[exit N]`(과 오류 줄)을 붙인다. 상한 64 KiB는 그대로다. 지금은 exit 줄을 붙인 다음 끝에서부터 자르므로 긴 출력에서 exit 상태가 사라진다.
 - DESIGN §6(348행 allowlist), §7.3 `run` 행(405행)·§7.4(415행), §10(512행)을 §3의 문안으로 고친다.
 
-**변경 허용 경로.** `core/gate/gate.go`·`core/gate/gate_test.go`, `cmd/theora/run.go`·새 파일 `cmd/theora/lock_unix.go`·`cmd/theora/lock_windows.go`·`cmd/theora/run_test.go`, `core/agent/tools.go`·`core/agent/tools_test.go`, `docs/core/DESIGN.md` §6·§7.3·§7.4·§10, `docs/core/TASKS.md`의 이 항목.
+**변경 허용 경로.** `core/gate/gate.go`·`core/gate/gate_test.go`, `cmd/theora/run.go`·새 파일 `cmd/theora/lock_unix.go`·`cmd/theora/lock_windows.go`·`cmd/theora/run_test.go`, `core/agent/tools.go`·`core/agent/tools_test.go`, `docs/core/DESIGN.md` §3.2(플랫폼 분기 예외 한 구절)·§6·§7.3·§7.4·§10, `docs/core/TASKS.md`의 이 항목.
 
 **완료 조건.**
 
