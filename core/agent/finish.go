@@ -1,0 +1,157 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+func (l *loop) terminal(call codex.Item) (bool, string, error) {
+	switch {
+	case call.Name == "submit" && l.spec.Role == "implementer":
+		var value Submit
+		err := decodeArguments(call.Arguments, &value)
+		if err == nil {
+			err = validateSubmit(value, l.spec.RoundMessage)
+		}
+		if err != nil {
+			return false, "submit rejected: " + err.Error(), nil
+		}
+		l.result.Kind, l.result.Submit = "submit", &value
+		return true, "submitted", nil
+	case call.Name == "submit_review" && l.spec.Role == "reviewer":
+		var value Review
+		err := decodeArguments(call.Arguments, &value)
+		if err == nil {
+			err = validateReview(value)
+		}
+		if err != nil {
+			return false, "submit_review rejected: " + err.Error(), nil
+		}
+		l.result.Kind, l.result.Review = "submit_review", &value
+		return true, "review submitted", nil
+	case call.Name == "ask_user" && l.spec.Role == "implementer":
+		var value Question
+		err := decodeArguments(call.Arguments, &value)
+		if err == nil && (strings.TrimSpace(value.Question) == "" || utf8.RuneCountInString(value.Question) > 2000) {
+			err = errors.New("question must contain 1-2000 characters")
+		}
+		if err != nil {
+			return false, "ask_user rejected: " + err.Error(), nil
+		}
+		l.result.Kind, l.result.Question = "ask_user", &value
+		return true, "operator answer required", &RunError{Failure: "needs_input"}
+	default:
+		return false, "", nil
+	}
+}
+
+func decodeArguments(raw string, target any) error {
+	if strings.TrimSpace(raw) == "null" {
+		return errors.New("arguments must be a JSON object")
+	}
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(target); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return errors.New("arguments must contain one JSON object")
+	}
+	return nil
+}
+
+func validateSubmit(s Submit, round string) error {
+	first, _, _ := strings.Cut(s.Summary, "\n")
+	if strings.TrimSpace(first) == "" || utf8.RuneCountInString(first) > 72 {
+		return errors.New("summary first line must contain 1-72 characters")
+	}
+	if s.TestsRun == nil {
+		return errors.New("tests_run must be an array")
+	}
+	indices := roundFindings(round)
+	seen := make(map[int]bool)
+	for _, d := range s.Dispositions {
+		if d.Finding < 1 || seen[d.Finding] {
+			return errors.New("dispositions require unique positive finding indices")
+		}
+		if d.Action != "fixed" && d.Action != "rejected" {
+			return errors.New("disposition action must be fixed or rejected")
+		}
+		if strings.TrimSpace(d.Reason) == "" {
+			return errors.New("disposition reason is required")
+		}
+		seen[d.Finding] = true
+	}
+	if len(indices) != len(seen) {
+		return errors.New("dispositions must cover every finding exactly once")
+	}
+	for _, index := range indices {
+		if !seen[index] {
+			return errors.New("dispositions must cover every finding exactly once")
+		}
+	}
+	return nil
+}
+
+// Round messages are produced by BuildRoundMessage; only its findings section
+// carries finding indices, so numbered gate output cannot create obligations.
+func roundFindings(round string) []int {
+	var indices []int
+	inside := false
+	for _, line := range strings.Split(round, "\n") {
+		if strings.HasPrefix(line, "# ") {
+			inside = line == "# Findings"
+			continue
+		}
+		if !inside {
+			continue
+		}
+		prefix, _, ok := strings.Cut(line, ". ")
+		if !ok {
+			continue
+		}
+		index, err := strconv.Atoi(prefix)
+		if err == nil && index > 0 {
+			indices = append(indices, index)
+		}
+	}
+	return indices
+}
+
+func validateReview(r Review) error {
+	if strings.TrimSpace(r.Summary) == "" || r.Findings == nil {
+		return errors.New("summary and findings array are required")
+	}
+	blocking := 0
+	for _, f := range r.Findings {
+		if f.Severity != "blocking" && f.Severity != "minor" {
+			return errors.New("severity must be blocking or minor")
+		}
+		if strings.TrimSpace(f.File) == "" || strings.TrimSpace(f.Summary) == "" || strings.TrimSpace(f.Reason) == "" || f.Line < 0 {
+			return errors.New("finding requires file, summary, reason and nonnegative line")
+		}
+		if f.Severity == "blocking" {
+			blocking++
+		}
+	}
+	switch r.Verdict {
+	case "pass":
+		if blocking > 0 {
+			return errors.New("pass cannot contain blocking findings")
+		}
+	case "changes_requested":
+		if blocking == 0 {
+			return errors.New("changes_requested requires a blocking finding")
+		}
+	default:
+		return errors.New("verdict must be pass or changes_requested")
+	}
+	return nil
+}
