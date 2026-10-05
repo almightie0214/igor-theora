@@ -264,7 +264,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 7. `TestE2EMergeConflictRetriesOnNewBase` — 외부 커밋으로 충돌 유발, salvage patch 파일 생성, 다음 attempt 패킷의 `# Previous attempt`에 그 patch, 새 base에서 성공.
 7b. `TestE2ETouchesPreventConcurrentStart` — 겹치는 `touches` 두 Task는 순차, `touches` 없는 Task는 혼자.
 7c. `TestE2EProviderUnavailableBacksOffWithoutConsumingAttempt` — attempt 동일, 가짜 시계로 1m→2m→4m, 성공 후 초기화.
-7d. `TestE2EAskUserBlocksAndAnswerResumes` — `needs_input` blocked, `Answer` 전이 후 packet에 `# Operator answer`, attempt 유지.
+7d. `TestE2EAskUserBlocksAndAnswerContinues` — `needs_input` blocked, `Answer` 전이 후 packet에 `# Operator answer`, attempt 유지.
 8. `TestE2EDirtyPrimaryCheckoutWaits` — ref 불변·WARN 1회·attempt 미소모, 정리 후 ff-only 적용.
 9. `TestE2ERestartResetsRunningTask` — implement 도중 ctx 취소 → 재생성 → `interrupted` run, worktree 없음, attempt 동일, 이후 완료. 같은 attempt의 `prepare`·`implement` run이 서로 다른 id로 두 번 존재한다.
 10. `TestE2EBudgetExhaustedCountsAsAttempt`, `TestE2ENoProgress`.
