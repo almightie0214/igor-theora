@@ -48,7 +48,7 @@ Goal(JSON) 등록
 ### 1.1 포함
 
 - 단일 바이너리 `cmd/theora` (CLI, foreground 실행). UI·HTTP API 없음.
-- provider는 Codex(ChatGPT 계정, Responses API) 하나. 인증은 Codex CLI의 `auth.json`을 읽어 시작하고 refresh만 직접 수행한다.
+- provider는 Codex(ChatGPT 계정, Responses API) 하나. 인증은 Theora 자체의 OAuth PKCE 로그인(`theora login`)과 refresh로 수행한다. 다른 도구(Codex CLI 등)의 설치나 설정 파일에 의존하지 않는다. 이 원칙은 이후 추가되는 모든 provider에 적용한다.
 - 역할은 `implementer`, `reviewer` 둘. 역할 정본은 `roles/implementer/agent.md`, `roles/reviewer/agent.md`이며 Phase 1에서 다시 쓴다.
 - Task 병렬 실행(기본 2), 통합 직렬화.
 - 실패 정책: attempt 재시도(기본 3회)와 fix round(attempt당 기본 2회), 초과 시 `blocked`. 사람이 `retry`한다.
@@ -62,13 +62,15 @@ Goal(JSON) 등록
 | Maestro conflict repair·Investigation·Conductor | 없음. merge conflict는 attempt 실패. 다음 attempt는 새 main 위에서 시작하며 이전 diff를 힌트로 받는다 |
 | Progress Lease·Context Paging·retrieval | 없음. 입력 상한 초과 시 가장 오래된 tool 출력부터 잘라낸다 (§7.5) |
 | 전역 resource reservation·quota group·rotation | 없음. 계정 하나, 동시 Task 수 하나의 숫자 |
-| OAuth PKCE 로그인·DPAPI 보호 저장 | 없음. Codex CLI가 만든 `auth.json`을 읽고, Theora 자체 파일은 0600으로 둔다 |
+| DPAPI 보호 저장·JWKS 서명 검증·refresh rotation fence | 없음. 토큰은 0600 파일 하나. 로그인은 PKCE로 직접 한다 (§8.1) |
 | 71개 테이블 | 5개 테이블 (§5) |
 | Room·Lane·Design Room·Plugin | 없음 |
 
+재개·정산·자동 복구를 빼는 것은 영구 결정이 아니라 **순서**다. 동작하는 루프 없이 복구 계층을 먼저 설계한 것이 기존 코어의 실패 원인이므로, Phase 1은 "중단되면 처음부터 다시 한다"를 채택안으로 삼는다. 일을 두 번 하는 비용이 측정으로 드러난 지점에만 Phase 2에서 재개를 설계한다. Phase 1 코드는 그것을 위한 확장점을 미리 두지 않는다.
+
 ### 1.3 Phase 2 이후로 미루는 것 (Phase 1 PR에 들어오면 blocking)
 
-운영 UI, Maestro 감시·자동 재빌드·재시작, 자체 OAuth 로그인, 다중 계정, 재개(resume), conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor), 외부 push, 다중 프로젝트 동시 운영.
+운영 UI, Maestro 감시·자동 재빌드·재시작, 다중 계정, 두 번째 provider, 재개(resume), conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor), 외부 push, 다중 프로젝트 동시 운영.
 
 ## 2. 저장소 배치와 의존 규칙
 
@@ -110,7 +112,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 - 이 설계 PR은 `main`에 병합한다 (문서만).
 - 이후 모든 Phase 1 PR은 `main`에서 만든 장기 브랜치 **`core/p1`** 을 base로 한다. Task 하나가 PR 하나다.
-- `P1-T00`이 `core/p1`에 병합되는 순간 **main의 기존 코어에 대한 추가 수정은 중단**한다. 현재 운영 중인 서버는 그 시점의 빌드를 계속 쓰면 된다. 기존 코어 수정과 새 코어 개발을 병행하면 `core/p1`→`main` 병합이 불가능해진다.
+- **main의 기존 코어 수정은 2026-10-05부로 이미 중단됐다.** `core/p1` 진행 중 main에는 이 설계 PR 외의 커밋을 넣지 않는다. 현재 운영 중인 서버는 `legacy-core` 빌드를 계속 쓴다. 병행하면 `core/p1`→`main` 병합이 불가능해진다.
 - `P1-T09`(실계정 수용) 완료 후 `core/p1`을 `main`에 non-force 병합한다.
 - 폐기 전 main은 태그 `legacy-core`(= `1bc7bb63ab3637c171c07d96e9735d2a40cc8d5e`)로 고정한다.
 
@@ -375,13 +377,28 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 
 ## 8. Codex 클라이언트
 
-### 8.1 인증
+### 8.1 인증 (자체 OAuth PKCE)
 
-- Theora 자체 파일 `<project>/.theora/config/codex-auth.json` (0600): `{"access_token","refresh_token","id_token","account_id","expires_at"}`.
-- 없으면 Codex CLI의 `$CODEX_HOME/auth.json` 또는 `~/.codex/auth.json`을 읽는다 (`tokens.access_token`, `tokens.refresh_token`, `tokens.id_token`, `tokens.account_id`). 읽은 값으로 자체 파일을 만든다. Codex CLI 파일에는 쓰지 않는다. 둘 다 없으면 `theora run`은 시작을 거부하고 `codex login`을 안내한다.
-- `account_id`가 비어 있으면 `access_token` JWT payload의 `https://api.openai.com/auth`.`chatgpt_account_id`에서 읽는다 (서명 검증 없음, 값 추출만).
-- 만료(`expires_at` 60s 전) 또는 응답 401 시 **1회** refresh: `POST https://auth.openai.com/oauth/token`, JSON `{"grant_type":"refresh_token","client_id":"app_EMoamEEZ73f0CkXaXp7hrann","refresh_token":...}`. 성공 시 자체 파일을 원자적으로 교체(temp+rename). 실패 시 run 실패 `provider_rejected`이고 engine은 **새 attempt를 시작하지 않고** 사용자에게 로그인 재실행을 안내하며 tick을 계속한다 (auth 파일 mtime이 바뀌면 재개).
-- 토큰 값은 로그·events·오류 문자열에 절대 넣지 않는다. policy 테스트가 `access_token` 문자열 리터럴이 slog 호출 인자에 없음을 검사하지는 않으나 리뷰 항목이다.
+Theora는 어떤 외부 CLI나 그 설정 파일에도 의존하지 않는다. 로그인·저장·refresh를 직접 한다.
+
+**저장.** `<project>/.theora/config/codex-auth.json` (0600, temp+rename 원자 교체): `{"access_token","refresh_token","id_token","account_id","expires_at"}`. 토큰 값은 로그·events·오류 문자열·stdout에 절대 넣지 않는다.
+
+**로그인 (`theora login`).**
+
+1. PKCE: `code_verifier` 32바이트 난수 base64url, `code_challenge` = base64url(SHA-256(verifier)), `state` 32바이트 난수 base64url.
+2. `127.0.0.1:1455`에 HTTP 리스너를 연다 (redirect URI가 provider에 등록된 고정값이므로 포트는 고정이다. 사용 중이면 "1455 포트를 쓰는 프로세스를 종료하라"로 실패, exit 1). 리스너는 `/auth/callback`만 받고 다른 경로는 404.
+3. 아래 URL을 stdout에 출력한다 (브라우저 자동 실행은 하지 않는다 — 플랫폼 분기 금지):
+   `https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EMoamEEZ73f0CkXaXp7hrann&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email+offline_access&code_challenge=<c>&code_challenge_method=S256&state=<s>&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=codex_cli_rs`
+4. callback에서 `state` 불일치·`error` 파라미터·`code` 부재는 각각 구분된 오류로 실패한다. 성공 시 `POST https://auth.openai.com/oauth/token`, `application/x-www-form-urlencoded`: `grant_type=authorization_code&code=<code>&redirect_uri=http://localhost:1455/auth/callback&client_id=app_EMoamEEZ73f0CkXaXp7hrann&code_verifier=<v>`. 응답 JSON `access_token`, `refresh_token`, `id_token`, `expires_in`.
+5. `account_id` = `id_token`(없으면 `access_token`) JWT payload의 `https://api.openai.com/auth`.`chatgpt_account_id`. 서명은 검증하지 않는다 (값 추출만). 비어 있으면 로그인 실패 `account_id_missing`.
+6. 파일 저장 후 브라우저에는 "로그인 완료, 이 창을 닫으세요" 한 줄 HTML을 돌려주고 리스너를 닫는다. 전체 제한 시간 5분.
+7. 위 파라미터는 `legacy-core:internal/studio/codex_profile.go`, `codex_exchange.go`, `codex_acquisition.go`에서 확인된 값이다. 실제 provider가 거부하면 **설계를 고치고 PR에 응답 원문(토큰 제외)을 근거로 적는다.**
+
+**refresh.** 만료(`expires_at` 60s 전) 또는 응답 401 시 **1회**: `POST https://auth.openai.com/oauth/token`, JSON `{"grant_type":"refresh_token","client_id":"app_EMoamEEZ73f0CkXaXp7hrann","refresh_token":...}`. 성공 시 파일 교체. 실패 시 run 실패 `provider_rejected`이고 engine은 **새 attempt를 시작하지 않고** `theora login`을 안내하며 tick을 계속한다 (auth 파일 mtime이 바뀌면 재개).
+
+**`theora logout`.** 파일을 삭제한다. provider 쪽 revoke는 하지 않는다.
+
+**다음 provider를 추가할 때의 규칙 (Phase 2).** 같은 패턴 — 자체 로그인 명령, 자체 0600 파일, 외부 도구 비의존 — 을 따른다. provider별 차이는 `core/codex`와 나란한 패키지 하나에 가둔다.
 
 ### 8.2 요청
 
@@ -413,6 +430,8 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 
 ```text
 theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생성 (있으면 거부)
+theora login                                    §8.1 PKCE 로그인. 이미 로그인돼 있으면 덮어쓸지 묻지 않고 거부 (logout 먼저)
+theora logout                                   인증 파일 삭제
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground. 재기동 reset 후 tick 루프
 theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit
@@ -422,7 +441,7 @@ theora structurecheck                           §6의 내부 명령
 theora version
 ```
 
-- `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡고, 이미 잡혀 있으면 거부한다. 종료 시 지운다.
+- `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡고, 이미 잡혀 있으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
 - 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다.
 - 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류.
 
@@ -465,7 +484,7 @@ Goal JSON:
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
 
 - 모델이 닿을 수 있는 파일시스템은 자기 worktree뿐이다. `run`은 allowlist argv만, cwd는 worktree, 환경은 §6 목록만.
-- 토큰은 자체 파일 0600과 메모리에만 있다. 로그·DB·오류 메시지에 없다.
+- 토큰은 자체 파일 0600과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다.
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
 - 외부로 나가는 네트워크는 `chatgpt.com`과 `auth.openai.com` 둘뿐이다.
 - 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
@@ -481,5 +500,6 @@ Goal JSON:
 ## 15. 이 문서가 답하지 않는 것
 
 - 모델 이름·effort 값의 유효성: 사용자의 계정과 Codex의 현재 카탈로그가 결정한다.
+- OAuth 파라미터의 현재 유효성: `legacy-core`에서 2026-09-06 기준으로 관측된 값이며 provider가 바꾸면 §8.1-7에 따라 설계를 갱신한다.
 - Windows 서명·Defender 오탐(#324): Phase 1 범위 밖. 바이너리는 사용자가 로컬에서 빌드한다.
 - UI·운영 자동화·다중 프로젝트: Phase 2 설계에서 다룬다. Phase 1 코드가 Phase 2를 위한 확장점·interface·placeholder를 미리 두는 것은 금지다.

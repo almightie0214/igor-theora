@@ -11,7 +11,7 @@
 | P1-T02 | `core/store` SQLite | T01 | 800 |
 | P1-T03 | `core/gitops` | T00 | 1,200 |
 | P1-T04 | `core/gate` | T00 | 700 |
-| P1-T05 | `core/codex` | T00 | 1,400 |
+| P1-T05 | `core/codex` (PKCE 로그인 포함) | T00 | 1,700 |
 | P1-T06 | `core/agent` + 역할 계약 재작성 | T05 | 2,400 |
 | P1-T07 | `core/engine` + 오프라인 e2e | T02 T03 T04 T06 | 2,400 |
 | P1-T08 | `core/config` + `cmd/theora` | T07 | 1,100 |
@@ -173,13 +173,16 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 ## P1-T05 — `core/codex`
 
-**목표.** §8. 인증 파일, refresh, Responses API 호출, SSE 디코드, usage.
+**목표.** §8. PKCE 로그인, 인증 파일, refresh, Responses API 호출, SSE 디코드, usage. 외부 CLI·설정 파일 비의존.
 
 **산출물.**
 
 - 타입 `Request`, `Item`, `Response`, `Usage`, `ToolSpec` (§7.1). `reasoning` item은 원문 JSON을 `Item.Raw`에 보존해 다음 요청에 그대로 되돌려 보낸다.
-- `LoadAuth(theoraFile, codexHome string) (*Auth, error)`: 자체 파일 → Codex CLI 파일 순. 둘 다 없으면 `ErrNotLoggedIn`. `account_id` 보완(JWT payload).
+- `LoadAuth(path) (*Auth, error)`: 자체 파일만. 없으면 `ErrNotLoggedIn`, 손상이면 `ErrAuthFileInvalid`.
+- `Login(ctx, LoginOptions) (*Auth, error)`: §8.1 1–6. `LoginOptions{Path, Listen string(기본 "127.0.0.1:1455"), AuthorizeURL, TokenURL, Out io.Writer, Timeout}` — URL은 테스트에서 httptest로 바꿀 수 있어야 하므로 옵션이며 기본값은 §8.1의 상수. 오류는 `ErrPortInUse`, `ErrStateMismatch`, `ErrProviderDenied{Code}`, `ErrAccountIDMissing`, `ErrLoginTimeout`으로 구분.
+- `AccountIDFromJWT(token string) (string, error)`: payload base64url 디코드 후 claim 추출. 서명 검증 없음.
 - `(*Auth).Refresh(ctx, client)`: §8.1. 원자적 파일 교체.
+- `Logout(path) error`.
 - `NewClient(auth, opts) *Client`, `(*Client).Complete(ctx, Request) (Response, error)`: §8.2 요청 조립, SSE 파싱, 401→refresh 1회, 재시도 정책, 오류 분류(`ErrProviderUnavailable`, `ErrProviderRejected{Status, Body}`).
 - `Redact(any) any`: 요청·응답을 events에 넣기 전 토큰 제거. (`Authorization` 헤더는 애초에 본문에 없으므로 본문 그대로, 헤더는 저장하지 않는다.)
 - `testdata/*.sse`: 실제 형식의 고정 스트림 3종(텍스트 응답, function_call 1개, failed). 구현자는 `git show legacy-core:internal/studio/testdata/` 와 `codex_sse.go`를 참고하되 fixture는 §8.2의 이벤트 이름만 쓴다.
@@ -188,7 +191,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **완료 조건.** 네트워크 없음. `httptest.Server`.
 
-1. `TestLoadAuthPrefersTheoraFileThenCodexCLI`와 `TestLoadAuthExtractsAccountIDFromJWT`.
+1. `TestLoginPKCEFlow`: httptest로 authorize·token 서버를 세우고, 출력된 URL의 `code_challenge`가 verifier의 S256과 일치하며, 가짜 브라우저가 callback을 치면 token 서버가 받은 form이 §8.1-4와 일치하고 파일이 생성된다. `TestLoginRejectsStateMismatchAndProviderError`, `TestLoginFailsWhenPortBusy`, `TestLoginTimesOut`(가짜 시계 또는 짧은 Timeout 옵션). `TestAccountIDFromJWT`와 `TestLoadAuthRejectsCorruptFile`.
 2. `TestRefreshRewritesFileAtomically`: refresh 실패 시 원본 파일 바이트가 그대로이고 임시 파일이 남지 않는다. 성공 시 새 토큰이 쓰여 있다. 권한은 `perm&0o077 == 0 || perm == 0o666`(Windows의 Go 기본값)을 만족한다 — 플랫폼 분기 없이 이 조건 하나로 검사한다.
 3. `TestRequestBodyMatchesDesign`: 서버가 받은 JSON이 §8.2의 키·헤더를 정확히 가진다 (`store:false`, `stream:true`, `parallel_tool_calls:false`, 헤더 7개).
 4. `TestDecodeStreamFixtures`: fixture 3종 → Items·Usage·Status 정확.
@@ -196,9 +199,9 @@ git checkout -b core/p1 main && git push -u origin core/p1
 6. `TestUnauthorizedRefreshesOnce`: 401 → refresh → 재요청 성공; 두 번째 401은 `ErrProviderRejected`.
 7. `TestStreamWithoutCompletedIsUnavailable`.
 8. `TestLiveSmoke`: `THEORA_LIVE=1`일 때만, 실제 계정으로 "respond with the single word pong" 1회. 아니면 skip.
-9. 로그·오류 문자열에 토큰이 없음을 `TestNoTokenInErrors`로 확인 (401 응답 오류 문자열에 access_token 값이 포함되지 않음).
+9. 로그·오류 문자열에 토큰이 없음을 `TestNoTokenInErrors`로 확인 (401 응답 오류 문자열과 로그인 실패 오류에 access_token·refresh_token·code 값이 포함되지 않음).
 
-**범위 밖.** PKCE 로그인, 다중 계정, 카탈로그 조회, quota 관측.
+**범위 밖.** 다중 계정, 카탈로그 조회, quota 관측, 브라우저 자동 실행, provider 쪽 revoke.
 
 ---
 
@@ -275,7 +278,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 **산출물.**
 
 - `core/config`: `Default(projectPath, roleContracts) Config`, `Load(path) (Config, error)`(§11, 모르는 키 거부, duration 문자열 파싱, 각 값 범위 검증), `Save(path, Config)`(0600, 원자적).
-- `cmd/theora`: §10의 명령 전부. `run`은 lock → store open → gitops open → auth load(실패 시 안내 후 exit 1) → engine Reset → Run. `structurecheck` 내부 명령. `status`·`log`는 store만 연다(실행 중에도 읽기 가능 — WAL).
+- `cmd/theora`: §10의 명령 전부. `login`·`logout`은 `core/codex`를 직접 호출한다. `run`은 lock → store open → gitops open → auth load(실패 시 `theora login` 안내 후 exit 1) → engine Reset → Run. `structurecheck` 내부 명령. `status`·`log`는 store만 연다(실행 중에도 읽기 가능 — WAL).
 - 종료 코드 규칙, slog JSON stderr, `--project` 플래그.
 
 **변경 허용 경로.** `core/config/**`, `cmd/theora/**`, `README.md`의 "시작" 절, `docs/core/DESIGN.md` §10·§11(설계 결함 수정만).
@@ -287,7 +290,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 3. `TestRunRefusesSecondInstance`(lock).
 4. `TestStatusAndLogOutputs`: store에 심은 데이터로 표·로그 출력 스냅샷 비교.
 5. `TestStructurecheckSubcommandPropagatesExit`: 임시 Go 모듈에 hard violation 파일을 심고 exit 1 전달.
-6. `TestRunWithoutAuthExplainsLogin`: auth 파일 없음 → exit 1, stderr에 `codex login` 안내.
+6. `TestRunWithoutAuthExplainsLogin`: auth 파일 없음 → exit 1, stderr에 `theora login` 안내. `TestLoginRefusesWhenAlreadyLoggedIn`, `TestLogoutRemovesFile`.
 7. `cmd/theora` logical lines ≤ 800.
 
 **범위 밖.** UI, 데몬화, 원격.
@@ -301,7 +304,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 **절차 (Windows, 사용자 또는 구현자).**
 
 1. `core/p1` head에서 `go build -o .theora/runtime/theora.exe ./cmd/theora`.
-2. `theora init --branch core/p1` (프로젝트 = 이 checkout, role_contracts = 이 checkout).
+2. `theora init --branch core/p1` (프로젝트 = 이 checkout, role_contracts = 이 checkout), `theora login` (출력된 URL을 브라우저에서 열어 로그인).
 3. Goal JSON `docs/core/acceptance/p1-t09.json`:
    - id `p1-acceptance`, Task `graph-self-dep-test`: "`core/graph`에 자기 자신을 dep으로 가진 Task를 `ParseGoalSpec`이 거부함을 검증하는 `TestParseGoalSpecRejectsSelfDependency`를 추가한다. production 코드는 바꾸지 않는다."
 4. `theora goal add docs/core/acceptance/p1-t09.json`, `theora run`. 끝날 때까지 둔다.
@@ -321,4 +324,4 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 ## Phase 2 후보 (여기 적는 것은 약속이 아니다)
 
-운영 UI(읽기 전용 status/log부터) · Maestro: `core/p1`/main 변경 감지→빌드→교체 · 자체 OAuth 로그인 · 다중 프로젝트 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.
+운영 UI(읽기 전용 status/log부터) · Maestro: `core/p1`/main 변경 감지→빌드→교체 · 두 번째 provider(같은 자체 로그인 패턴) · 다중 프로젝트 · 재개: 측정으로 재작업 비용이 큰 단계(긴 implement)부터 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.
