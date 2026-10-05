@@ -345,7 +345,7 @@ Go 프로젝트 기본값 (`theora init`이 쓴다):
 
 `theora structurecheck`는 CLI 내부 명령으로 `go build -o <tmp>/structurecheck ./cmd/structurecheck && <tmp>/structurecheck -root .`를 수행하고 exit code를 그대로 돌려준다. build 실패는 gate 실패다. 이전 binary로 fallback하지 않는다. 대상 tree에 `cmd/structurecheck`가 없으면 이 명령은 config에서 빼야 하며 있으면 실패다.
 
-환경변수: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `TEMP`, `TMP`, `TMPDIR`, `GOPATH`, `GOCACHE`, `GOMODCACHE`, `GOFLAGS`, `GOTOOLCHAIN`, `GOPROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`만 상속한다. 그 밖은 전달하지 않는다. 자식은 프로세스 그룹(Unix `Setpgid`, Windows Job object 또는 `CREATE_NEW_PROCESS_GROUP`+tree kill)으로 시작하고 timeout·취소 시 그룹 전체를 종료한다.
+환경변수: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `LocalAppData`, `TEMP`, `TMP`, `TMPDIR`, `GOPATH`, `GOCACHE`, `GOMODCACHE`, `GOFLAGS`, `GOTOOLCHAIN`, `GOPROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`만 상속한다. 그 밖은 전달하지 않는다 (`LocalAppData`는 Windows go build cache 기본 경로 유도용). 자식은 프로세스 그룹(Unix `Setpgid`, Windows Job object 또는 `CREATE_NEW_PROCESS_GROUP`+tree kill)으로 시작하고 timeout·취소 시 그룹 전체를 종료한다.
 
 ## 7. Agent 루프
 
@@ -402,7 +402,7 @@ loop:
 | `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
 | `edit_file` | implementer | `path`, `old`, `new` | `old`가 정확히 1회 등장할 때만 치환. 0회·2회 이상이면 거부 |
 | `delete_file` | implementer | `path` | 파일만 삭제 |
-| `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB |
+| `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB, 마지막 `[exit N]` 줄은 잘림과 무관하게 보존 |
 | `diff` | reviewer | 없음 | `git diff <base>..<candidate>` 전체. 512 KiB 초과분은 잘라내고 표시 |
 | `submit` | implementer | `summary`(필수, 첫 줄 ≤72자), `tests_run`(문자열 배열), `dispositions?`: `[{finding: <index>, action ∈ {fixed,rejected}, reason}]` (fix round에서 findings가 있었으면 **필수**, 모든 finding에 하나씩), `notes?` | run 성공 |
 | `ask_user` | implementer | `question`(필수, ≤2,000자), `context?` | spec이 모순되거나 결정이 사용자의 것일 때만. run 종료 `needs_input` |
@@ -414,7 +414,7 @@ reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.m
 
 tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. 초과분은 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
 
-`run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다.
+`run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다. `run`은 `[exit N]` 줄(과 오류 줄)을 먼저 확보하고 그 앞의 출력만 자른다.
 
 ### 7.5 입력 상한과 축약
 
@@ -509,7 +509,7 @@ theora structurecheck                           §6의 내부 명령
 theora version
 ```
 
-- `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡고, 이미 잡혀 있으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
+- `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
 - 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다.
 - 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류.
 
