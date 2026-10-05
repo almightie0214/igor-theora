@@ -77,7 +77,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	e := engine.New(engine.Deps{
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), GateCommands: cfg.Gate.Commands, RunAllow: cfg.Tools.RunAllow,
-		Roles:       engine.Roles{Implementer: engine.Role(cfg.Roles.Implementer), Reviewer: engine.Role(cfg.Roles.Reviewer)},
+		Roles:       engine.Roles{Implementer: engine.Role{Provider: cfg.Roles.Implementer.Provider, Model: cfg.Roles.Implementer.Model, Effort: cfg.Roles.Implementer.Effort}, Reviewer: engine.Role{Provider: cfg.Roles.Reviewer.Provider, Model: cfg.Roles.Reviewer.Model, Effort: cfg.Roles.Reviewer.Effort}},
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	})
 	if err := e.Reset(ctx); err != nil {

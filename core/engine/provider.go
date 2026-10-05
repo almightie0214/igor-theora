@@ -54,11 +54,14 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 }
 
 func (e *Engine) authTime() time.Time {
-	info, err := os.Stat(filepath.Join(e.deps.ProjectPath, ".theora", "config", "codex-auth.json"))
-	if err != nil {
-		return time.Time{}
+	var latest time.Time
+	for _, name := range []string{"codex-auth.json", "claude-auth.json", "xai-auth.json"} {
+		info, err := os.Stat(filepath.Join(e.deps.ProjectPath, ".theora", "config", name))
+		if err == nil && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
 	}
-	return info.ModTime()
+	return latest
 }
 
 func (e *Engine) canStart() bool {

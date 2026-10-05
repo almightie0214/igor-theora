@@ -48,7 +48,7 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 	return gate.Run(ctx, dir, commands, opts)
 }
 
-type Role struct{ Model, Effort string }
+type Role struct{ Provider, Model, Effort string }
 type Roles struct{ Implementer, Reviewer Role }
 
 type Limits struct {

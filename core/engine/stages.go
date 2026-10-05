@@ -72,7 +72,7 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 	a.packet.Role, a.packet.Round = role, a.round
 	l := e.deps.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
-		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), Model: model.Model, Effort: model.Effort,
+		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort,
 		RunID: strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
 		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage},
 		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: l.MaxInputChars,

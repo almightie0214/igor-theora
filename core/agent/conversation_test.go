@@ -12,6 +12,26 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+func TestProviderNameReachesEveryRequest(t *testing.T) {
+	for _, name := range []string{"codex", "claude", "xai"} {
+		t.Run(name, func(t *testing.T) {
+			s, p := testSpec(t, response(call("read_file", `{"path":"missing.txt"}`)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+			s.ProviderName = name
+			if _, err := Run(context.Background(), s); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.requests) != 2 {
+				t.Fatalf("requests = %d; want 2", len(p.requests))
+			}
+			for _, req := range p.requests {
+				if req.Provider != name {
+					t.Fatalf("Request.Provider = %q; want %q", req.Provider, name)
+				}
+			}
+		})
+	}
+}
+
 func TestTerminalConversationCanStartNextRound(t *testing.T) {
 	s, _ := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`), call("write_file", `{"path":"ignored","content":"bad"}`)))
 	r, err := Run(context.Background(), s)
