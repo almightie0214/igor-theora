@@ -193,7 +193,7 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {query.Get("code")}, "redirect_uri": {redirect}, "client_id": {oauthClientID}, "code_verifier": {verifier}}
 	client := newHTTPClient(120 * time.Second)
 	defer client.CloseIdleConnections()
-	token, err := exchangeTokens(ctx, client, opts.TokenURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	token, err := exchangeTokens(ctx, client, opts.TokenURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), nil, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 	if err != nil {
 		return nil, err
 	}
-	auth := &Auth{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}
+	auth := &Auth{Provider: "codex", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}
 	if err := authAbsent(opts.Path); err != nil {
 		return nil, err
 	}

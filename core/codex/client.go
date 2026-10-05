@@ -31,9 +31,6 @@ func NewClient(auth *Auth, opts Options) *Client {
 	if opts.URL == "" {
 		opts.URL = "https://chatgpt.com/backend-api/codex/responses"
 	}
-	if opts.TokenURL == "" {
-		opts.TokenURL = defaultTokenURL
-	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
