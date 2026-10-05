@@ -649,7 +649,7 @@ func XAIOptions() Options               // 아래
 
 **xAI 요청.** `POST https://api.x.ai/v1/responses`. 추가 헤더 없음. 본문은 §8.2와 같되 `include`를 보내지 않는다. 응답의 `reasoning` item은 §8.2처럼 raw로 되돌려 보낸다. 모델 기본값은 두지 않는다 (사용자가 `roles`에 적는다. 예 `grok-4.5`).
 
-**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.Provider` → `codex.Request.Provider`로 전달한다. `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine의 admission 재개 신호 `authTime`은 `codex-auth.json`·`claude-auth.json`·`xai-auth.json` 중 가장 최신 mtime이다 (없는 파일은 무시).
+**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine의 admission 재개 신호 `authTime`은 `codex-auth.json`·`claude-auth.json`·`xai-auth.json` 중 가장 최신 mtime이다 (없는 파일은 무시).
 
 ### 16.4 Claude provider (`core/claude`)
 

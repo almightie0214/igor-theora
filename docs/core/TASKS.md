@@ -458,7 +458,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
   - `Request.Provider string` (본문에 넣지 않는다).
   - 429 로그 헤더 접두에 `anthropic-ratelimit-` 추가.
   - `adopt.go`: `AdoptCLI(provider, home string, version func() (string, error)) (*Auth, error)` — §16.3 가져오기. 저장은 기존 `saveAuth`.
-- `core/agent`: `Spec.Provider` → `codex.Request.Provider`.
+- `core/agent`: `Spec.ProviderName` → `codex.Request.Provider` (기존 `Spec.Provider` 인터페이스 필드는 그대로).
 - `core/engine`: `Role.Provider`; `agent()`가 spec에 넣는다. `authTime`은 세 자격 파일 중 최신 mtime (§16.3).
 - `cmd/theora`: `login`·`logout`에 `--provider` 플래그 (기본 `codex`). codex는 기존 PKCE, `claude`·`xai`는 `codex.AdoptCLI(provider, os.UserHomeDir(), <claude --version 실행>)`. `fileProvider`는 provider별 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고르며 preset은 codex→`CodexOptions`, xai→`XAIOptions`, claude→P2-T04 전까지는 `ErrProviderRejected{Body: "claude provider is not available yet"}`. 자격 파일 없음은 §16.3의 문구.
 - `README.md` 시작 절에 두 문단: 다른 provider는 `claude auth login` 또는 `grok login --oauth` 뒤 `theora login --provider claude|xai`; `theora.json`의 `roles.<role>.provider`·`model`을 바꾸고 `run`을 재시작.
