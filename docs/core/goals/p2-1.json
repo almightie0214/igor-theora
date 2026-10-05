@@ -8,7 +8,7 @@
       "title": "P2-T01 읽기 전용 UI (theora ui)",
       "spec": "docs/core/TASKS.md의 P2-T01 항목과 DESIGN §16.1을 구현한다. 산출물·완료 조건의 테스트 이름·범위 밖을 그대로 따른다. cmd/theora 상한을 core/policy에서 1,200으로 올린다.",
       "deps": [],
-      "touches": ["cmd/theora/", "core/policy/", "docs/core/TASKS.md"]
+      "touches": ["cmd/theora/", "core/policy/", "core/store/schema.sql", "docs/core/TASKS.md"]
     },
     {
       "id": "usage",

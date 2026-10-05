@@ -403,8 +403,9 @@ git checkout -b core/p1 main && git push -u origin core/p1
 - `cmd/theora/ui.html`: `embed`. 외부 자원 없음, JS·CSS inline. 5초 폴링, Task id 링크 → `/log/...`를 `<pre>`에, attempt·run 입력칸, `/run` 상태 표시.
 - `cmd/theora/main.go`: `ui` 명령 등록 (인자 0개, `--project`만 허용). 설정을 로드한 뒤 실행하며 `run.lock`은 잡지 않는다.
 - `core/policy/budget_test.go`·`policy_test.go`: `cmd/theora` 상한 800 → 1,200 (오류 문구와 case 값 포함). DESIGN §3.1은 이미 1,200이다.
+- `core/store/schema.sql`: `runs`에 `cached_input_tokens INTEGER NOT NULL DEFAULT 0` 한 줄. DESIGN §5가 이미 이 컬럼을 적고 있어 base에서 `TestSchemaMatchesDesign`이 실패하므로 여기서 맞춘다. 기존 DB migration·저장·집계는 T02다.
 
-**변경 허용 경로.** `cmd/theora/ui.go`(새)·`ui.html`(새)·`ui_test.go`(새)·`main.go`·`main_test.go`, `core/policy/budget_test.go`·`policy_test.go`, `docs/core/TASKS.md`의 이 항목.
+**변경 허용 경로.** `cmd/theora/ui.go`(새)·`ui.html`(새)·`ui_test.go`(새)·`main.go`·`main_test.go`, `core/policy/budget_test.go`·`policy_test.go`, `core/store/schema.sql`(위 한 줄만), `docs/core/TASKS.md`의 이 항목.
 
 **완료 조건.**
 
@@ -424,7 +425,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **산출물.**
 
-- `core/store/schema.sql`: `runs.cached_input_tokens INTEGER NOT NULL DEFAULT 0`. `store.go` `Open`: schema 적용 뒤 `PRAGMA table_info(runs)`에 컬럼이 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0` (§5).
+- `core/store/schema.sql`의 `runs.cached_input_tokens` 컬럼은 T01이 추가했다. `store.go` `Open`: schema 적용 뒤 `PRAGMA table_info(runs)`에 컬럼이 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0` (§5).
 - `core/store/runs.go`: `Usage{Input, Output, CachedInput}`. `FinishRun`이 저장하고 `Run.Usage`가 읽는다. `Store.Usage(ctx, goal string) ([]UsageRow, error)`와 `UsageRow`는 §16.2대로.
 - `core/engine/stages.go`: `a.usage`에 `CachedInput`을 싣는다.
 - `cmd/theora/output.go`: `usageOutput(ctx, s, args, out)`. 열 `ID RUNS FAILED INPUT CACHED OUTPUT`과 `TOTAL` 행, `status`와 같은 tabwriter 형식. `main.go`: `usage` 명령 (인자 0~1, `--project`만). `ui.go`: `/usage`·`/usage/<goal>` → 같은 텍스트. `ui.html`: `/usage` 링크 하나.
