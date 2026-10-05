@@ -53,6 +53,15 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != live {
 		t.Fatalf("second instance: %d %s lock=%q %v", code, stderr, data, err)
 	}
+	// An unreadable pid is refused rather than treated as stale.
+	for _, content := range []string{"", "not-a-pid\n", "0\n"} {
+		writeTestFile(t, path, content)
+		code, _, stderr := invoke(t, dir, "run")
+		data, err := os.ReadFile(path)
+		if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != content {
+			t.Fatalf("unreadable pid %q: %d %s lock=%q %v", content, code, stderr, data, err)
+		}
+	}
 }
 
 func TestRunReplacesStaleLock(t *testing.T) {

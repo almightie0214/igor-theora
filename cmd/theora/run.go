@@ -88,6 +88,9 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 
 // acquireLock replaces a lock whose recorded pid no longer runs, once. A
 // live pid or an unreadable pid keeps the existing refusal.
+// Known ceiling: two instances finding the same stale lock race between
+// read, remove, and create, so both may acquire. Closing that needs
+// flock/LockFileEx, which is out of Phase 1 scope.
 func acquireLock(path string) (*os.File, error) {
 	lock, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if !errors.Is(err, fs.ErrExist) {
