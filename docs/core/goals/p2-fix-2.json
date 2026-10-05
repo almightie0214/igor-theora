@@ -1,0 +1,68 @@
+{
+  "id": "p2-fix-2",
+  "title": "Phase 2 1차 후속: P2-T03·P2-T04 분할",
+  "spec": "p2-fix-1/providers(P2-T03)가 implement run의 budget_exhausted(run당 Input+Output 4,000,000, cached 포함)로 반복 실패해 blocked됐다 (run 44: 4,025,806·run 46: 4,020,389·run 48: 4,031,916). salvage 패치(.theora/salvage/p2-fix-1--providers--a*.patch)상 21개 파일 약 700줄을 쓰고 제출 전에 끊겼다. 그래서 P2-T03을 core/codex 자격·refresh·가져오기, core/codex 프로토콜 hook·xAI, 역할별 라우팅(config·agent·engine·cmd/theora·README)의 세 조각으로 나누고 P2-T04도 같은 규모(350줄)라 같은 예산에 걸리므로 요청 인코딩과 응답 디코딩·연결의 두 조각으로 나눠 그 뒤로 옮긴다. docs/core/DESIGN.md §16과 docs/core/TASKS.md의 해당 항목을 따른다. DESIGN §16에 없는 설계 변경, 다음 조각의 선구현, 확장점·placeholder는 금지다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 한 run의 토큰 예산이 4M이므로 탐색을 짧게 하고 필요한 파일만 읽고, 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
+  "tasks": [
+    {
+      "id": "codex-auth",
+      "title": "P2-T03a provider별 자격·refresh·CLI 자격 가져오기 (core/codex)",
+      "spec": "docs/core/TASKS.md P2-T03 항목과 DESIGN §16.3 중 다음만 구현한다: Auth에 Provider·UserAgent(json provider, user_agent,omitempty). LoadAuth는 account_id를 codex(또는 provider 빈 값)에만 요구. Refresh는 §16.3 표대로 provider별 token URL·client_id·본문 형식(JSON/form)·헤더(claude User-Agent, xai Accept)를 쓴다 (Options.TokenURL이 비면 provider 기본값). adopt.go: AdoptCLI(provider, home string, version func() (string, error)) (*Auth, error) — §16.3 가져오기, 저장은 기존 saveAuth, 대상 파일이 있으면 거부. 완료 조건: TestLoadAuthRequiresAccountIDOnlyForCodex, TestRefreshUsesProviderEndpoint, TestAdoptCLICredentials (core/codex, TASKS P2-T03 완료 조건 2·3·5 그대로), 기존 core/codex 테스트 통과, scripts/check.ps1 exit 0. 이 조각에서는 Options hook·XAIOptions·Request.Provider·cmd/theora·engine을 건드리지 않는다. 변경 허용 경로: core/codex/**.",
+      "deps": [],
+      "touches": [
+        "core/codex/"
+      ]
+    },
+    {
+      "id": "codex-xai",
+      "title": "P2-T03b Options hook·Frames·xAI preset (core/codex)",
+      "spec": "docs/core/TASKS.md P2-T03 항목과 DESIGN §16.3 중 다음만 구현한다: Options에 Encode·Decode·Headers hook (nil이면 Codex 기본 동작, 기존 테스트 그대로 통과). Frames 수출, DecodeStream은 Frames 위에서 동작. preset CodexOptions(auth *Auth) Options, XAIOptions() Options (POST https://api.x.ai/v1/responses, 추가 헤더 없음, 본문은 §8.2와 같되 include 없음). Request.Provider string (본문에 넣지 않음). 429 로그 헤더 접두에 anthropic-ratelimit- 추가. 완료 조건: TestXAIOptionsMatchDesign (TASKS P2-T03 완료 조건 4), 기존 TestRequestBodyMatchesDesign이 codex preset으로 통과, TestLiveSmokeXAI (THEORA_LIVE=1이고 xai-auth.json이 있을 때만 실행, 구현자는 실행하지 않고 그렇게 적는다), core/codex ≤ 3,000, scripts/check.ps1 exit 0. cmd/theora·engine·config는 건드리지 않는다. 변경 허용 경로: core/codex/**.",
+      "deps": [
+        "codex-auth"
+      ],
+      "touches": [
+        "core/codex/"
+      ]
+    },
+    {
+      "id": "routing",
+      "title": "P2-T03c 역할별 provider 라우팅과 login --provider",
+      "spec": "docs/core/TASKS.md P2-T03 항목과 DESIGN §16.3·§11·§13 중 다음만 구현한다. core/codex의 AdoptCLI·CodexOptions·XAIOptions·Request.Provider는 앞 조각이 병합했다. core/config: Role.Provider (json provider, 기본 codex, 허용 codex|claude|xai, 그 외는 로드 오류), Default와 TestConfigDefaultsMatchDesign을 §11에 맞춘다. core/agent: Spec.Provider → codex.Request.Provider. core/engine: Role.Provider, agent()가 spec에 넣고, authTime은 codex·claude·xai 자격 파일 중 최신 mtime. cmd/theora: login·logout에 --provider (기본 codex; claude·xai는 codex.AdoptCLI(provider, os.UserHomeDir(), <claude --version 실행>)), fileProvider는 provider별 {경로, mtime, *codex.Client}를 갖고 req.Provider로 고르며 preset은 codex→CodexOptions, xai→XAIOptions, claude→ErrProviderRejected{Body: \"claude provider is not available yet\"}, 자격 파일 없음은 §16.3 문구. README.md 시작 절 두 문단 (TASKS P2-T03 산출물대로). 완료 조건: TASKS P2-T03 완료 조건 1·6·7 (TestConfigDefaultsMatchDesign, TestConfigMissingKeysAndInvalidValues의 openai 거부 case, TestRoleProviderReachesRequest, TestE2EProviderAuthFailurePausesNewAttempts의 xai-auth.json mtime assert, TestLoginProviderFlag, TestRunRoutesByProvider), core/ 패키지 수 9, cmd/theora ≤ 1,200, scripts/check.ps1 exit 0. 변경 허용 경로: core/config/config.go·config_test.go, core/agent/types.go·loop.go·conversation_test.go, core/engine/types.go·stages.go·provider.go·provider_test.go·fixture_test.go, cmd/theora/main.go·run.go·main_test.go·run_test.go, README.md의 시작 절, docs/core/TASKS.md의 P2-T03 항목.",
+      "deps": [
+        "codex-xai"
+      ],
+      "touches": [
+        "core/config/",
+        "core/agent/",
+        "core/engine/",
+        "cmd/theora/",
+        "README.md",
+        "docs/core/TASKS.md"
+      ]
+    },
+    {
+      "id": "claude-encode",
+      "title": "P2-T04a core/claude 요청 인코딩과 preset",
+      "spec": "docs/core/TASKS.md P2-T04 항목과 DESIGN §16.4 중 요청 쪽만 구현한다: 새 패키지 core/claude, Options(auth *codex.Auth) codex.Options의 URL·Headers·Encode (Decode는 다음 조각; 이 조각에서는 nil로 둔다), encode.go(Item → messages, 같은 role 병합, cache_control, system 두 block, tools input_schema, effort 비면 output_config 생략). 완료 조건: TestEncodeMessagesRequest (TASKS P2-T04 완료 조건 1 그대로, golden 비교), core/ 패키지 수 10, scripts/check.ps1 exit 0. 실계정 live 테스트는 실행하지 않고 그렇게 적는다. core/claude는 core/codex의 타입·오류·Options·Frames만 import한다. 변경 허용 경로: core/claude/**(새), docs/core/TASKS.md의 P2-T04 항목.",
+      "deps": [
+        "routing"
+      ],
+      "touches": [
+        "core/claude/",
+        "docs/core/TASKS.md"
+      ]
+    },
+    {
+      "id": "claude-decode",
+      "title": "P2-T04b core/claude 응답 디코딩과 fileProvider 연결",
+      "spec": "docs/core/TASKS.md P2-T04 항목과 DESIGN §16.4 중 응답 쪽과 연결을 구현한다. 요청 인코딩·Options는 앞 조각이 병합했다. decode.go(SSE → Response, codex.Frames 사용)와 testdata/*.sse, Options의 Decode 연결, cmd/theora/run.go의 fileProvider claude preset을 claude.Options(auth)로 연결 (\"not available yet\" 제거). 완료 조건: TestDecodeMessagesFixtures, TestClaudeHeadersAndRejection, TestRunRoutesByProvider의 claude case, TestLiveSmokeClaude (THEORA_LIVE=1이고 claude-auth.json이 있을 때만 실행) — TASKS P2-T04 완료 조건 2~5 그대로, core/claude ≤ 3,000, scripts/check.ps1 exit 0. 실계정 live 테스트는 실행하지 않고 그렇게 적는다. core/claude는 core/codex의 타입·오류·Options·Frames만 import한다. 변경 허용 경로: core/claude/**, cmd/theora/run.go·run_test.go, docs/core/TASKS.md의 P2-T04 항목.",
+      "deps": [
+        "claude-encode"
+      ],
+      "touches": [
+        "core/claude/",
+        "cmd/theora/",
+        "docs/core/TASKS.md"
+      ]
+    }
+  ]
+}
