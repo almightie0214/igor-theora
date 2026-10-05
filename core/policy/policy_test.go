@@ -69,7 +69,7 @@ func TestPolicyImports(t *testing.T) {
 		{"web", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.org/project/web\""}, "forbidden import"},
 		{"third_party", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.com/extra\""}, "forbidden import"},
 		{"fake_standard", map[string]string{"core/graph/a.go": "package graph\nimport _ \"notastandardpackage\""}, "forbidden import"},
-		{"command_direction", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/codex\""}, "forbidden import"},
+		{"command_direction", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/gate\""}, "forbidden import"},
 		{"platform_excluded", map[string]string{"core/graph/a_windows.go": "//go:build windows\n\npackage graph\nimport _ \"example.com/extra\""}, "forbidden import"},
 		{"malformed", map[string]string{"core/graph/a.go": "package"}, "expected"},
 	}

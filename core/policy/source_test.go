@@ -91,7 +91,7 @@ func allowedImport(module, from, target string) bool {
 	if strings.HasPrefix(target, module+"/core/") {
 		to := strings.TrimPrefix(target, module+"/")
 		directions := map[string][]string{
-			"cmd/theora":  {"engine", "config", "store", "graph"},
+			"cmd/theora":  {"engine", "config", "store", "graph", "gitops", "codex"},
 			"core/engine": {"graph", "store", "gitops", "gate", "codex", "agent", "config"},
 			"core/agent":  {"codex", "gate"},
 			"core/store":  {"graph"},

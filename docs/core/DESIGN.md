@@ -101,7 +101,7 @@ Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"
 ### 2.1 디렉터리
 
 ```text
-cmd/theora/            CLI. engine·config·store만 호출한다.
+cmd/theora/            CLI. engine·config·store·graph를 사용하고 실행 조립과 인증에 gitops·codex를 직접 호출한다.
 core/config/           설정 파일 로드·검증·기본값. 다른 core 패키지를 import하지 않는다.
 core/graph/            Goal·Task·edge 모델, DAG 검증, ready 계산, 상태 전이. 순수 함수. sqlite 금지.
 core/store/            SQLite open·schema·쿼리. graph 타입을 저장한다.
@@ -123,7 +123,7 @@ scripts/check.sh, check.ps1   merge 전 필수 검사 한 벌.
 - `core/` 내부 허용 방향 (화살표 반대는 금지):
 
 ```text
-cmd/theora → engine, config, store, graph
+cmd/theora → engine, config, store, graph, gitops, codex
 engine     → graph, store, gitops, gate, codex, agent, config
 agent      → codex, gate   (gate는 `run` tool의 프로세스 실행에만 쓴다)
 store      → graph

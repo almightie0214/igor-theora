@@ -288,7 +288,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 - `cmd/theora`: §10의 명령 전부. `login`·`logout`은 `core/codex`를 직접 호출한다. `run`은 lock → store open → gitops open → auth load(실패 시 `theora login` 안내 후 exit 1) → engine Reset → Run. `structurecheck` 내부 명령. `status`·`log`는 store만 연다(실행 중에도 읽기 가능 — WAL).
 - 종료 코드 규칙, slog JSON stderr, `--project` 플래그.
 
-**변경 허용 경로.** `core/config/**`, `cmd/theora/**`, `README.md`의 "시작" 절, `docs/core/DESIGN.md` §10·§11(설계 결함 수정만).
+**변경 허용 경로.** `core/config/**`, `cmd/theora/**`, `README.md`의 "시작" 절, `docs/core/DESIGN.md` §10·§11(설계 결함 수정만). P1-T08의 실행 조립·인증 요구와 import 규칙 충돌을 해소하도록 사용자 승인으로 확장: DESIGN §2.1의 `cmd/theora` 설명 한 줄, §2.2의 `cmd/theora` 화살표 한 줄, `core/policy/source_test.go`의 CLI 허용 목록에 `gitops`·`codex`만 추가, `core/policy/policy_test.go`의 `command_direction` 금지 fixture 대상 변경(실패 검증 유지), 이 변경 허용 경로 항목. CLI의 `gate`·`agent` 직접 import는 허용하지 않는다.
 
 **완료 조건.**
 
