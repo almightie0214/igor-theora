@@ -26,7 +26,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 
 Linux/macOS에서는 출력 바이너리 이름의 `.exe`를 생략할 수 있다. `login`이 출력한 URL을 브라우저로 열어 로그인한다. 기본 gate가 `theora structurecheck`를 실행하므로 빌드한 바이너리 디렉터리를 PATH에 추가한다. 대상 프로젝트에 `cmd/structurecheck`가 없으면 `.theora/config/theora.json`의 gate 명령에서 해당 항목을 뺀다.
 
-다른 provider는 먼저 `claude auth login` 또는 `grok login --oauth`로 해당 CLI에 로그인한 뒤, `theora login --provider claude` 또는 `theora login --provider xai`를 실행한다 (`--project`로 대상 프로젝트 지정). Theora는 이때 CLI 자격을 한 번 가져오고 이후 자체 인증 파일로 직접 refresh한다. `logout --provider <provider>`는 해당 provider의 인증 파일만 삭제한다. Claude 요청 프로토콜은 P2-T04에서 지원한다.
+다른 provider는 먼저 `claude auth login` 또는 `grok login --oauth`로 해당 CLI에 로그인한 뒤, `theora login --provider claude` 또는 `theora login --provider xai`를 실행한다 (`--project`로 대상 프로젝트 지정). Theora는 이때 CLI 자격을 한 번 가져오고 이후 자체 인증 파일로 직접 refresh한다. `logout --provider <provider>`는 해당 provider의 인증 파일만 삭제한다.
 
 `.theora/config/theora.json`의 `roles.<role>.provider` (`codex`·`claude`·`xai`)와 `model`을 원하는 값으로 바꾼 뒤 `run`을 재시작한다. 기본 provider는 `codex`이고, xAI 모델은 사용자가 지정한다 (예: `grok-4.5`).
 

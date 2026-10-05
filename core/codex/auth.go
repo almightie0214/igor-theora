@@ -58,7 +58,8 @@ func LoadAuth(path string) (*Auth, error) {
 		auth.Provider = "codex"
 	}
 	if auth.AccessToken == "" || auth.RefreshToken == "" || auth.ExpiresAt.IsZero() ||
-		(auth.Provider == "codex" && auth.AccountID == "") {
+		(auth.Provider == "codex" && auth.AccountID == "") ||
+		(auth.Provider == "claude" && auth.UserAgent == "") {
 		return nil, ErrAuthFileInvalid
 	}
 	return auth, nil
