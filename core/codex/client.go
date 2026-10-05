@@ -1,0 +1,165 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Options struct {
+	URL, TokenURL string
+	Now           func() time.Time
+	Wait          func(context.Context, time.Duration) error
+	Logger        *slog.Logger
+	IdleTimeout   time.Duration
+}
+
+type Client struct {
+	auth *Auth
+	opts Options
+	http *http.Client
+}
+
+func NewClient(auth *Auth, opts Options) *Client {
+	if opts.URL == "" {
+		opts.URL = "https://chatgpt.com/backend-api/codex/responses"
+	}
+	if opts.TokenURL == "" {
+		opts.TokenURL = defaultTokenURL
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.Wait == nil {
+		opts.Wait = wait
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	}
+	if opts.IdleTimeout <= 0 {
+		opts.IdleTimeout = 120 * time.Second
+	}
+	return &Client{auth: auth, opts: opts, http: newHTTPClient(opts.IdleTimeout)}
+}
+
+func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
+	if c.auth == nil {
+		return Response{}, ErrNotLoggedIn
+	}
+	body, err := requestBody(req)
+	if err != nil {
+		return Response{}, fmt.Errorf("encode model request: %w", err)
+	}
+	_, _, expires := c.auth.credentials()
+	refreshed := !c.opts.Now().Add(60 * time.Second).Before(expires)
+	if refreshed {
+		if err := c.auth.Refresh(ctx, c); err != nil {
+			return Response{}, err
+		}
+	}
+	return c.complete(ctx, req.RunID, body, refreshed)
+}
+
+func (c *Client) complete(ctx context.Context, run string, body []byte, refreshed bool) (Response, error) {
+	for retries := 0; ; {
+		resp, err := c.send(ctx, run, body)
+		if ctx.Err() != nil {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			return Response{}, ctx.Err()
+		}
+		if err == nil && resp.StatusCode == http.StatusUnauthorized && !refreshed {
+			resp.Body.Close()
+			refreshed = true
+			if err := c.auth.Refresh(ctx, c); err != nil {
+				return Response{}, err
+			}
+			continue
+		}
+		if err == nil && !retryStatus(resp.StatusCode) {
+			return c.readResponse(ctx, resp)
+		}
+		delay := time.Duration(2<<retries) * time.Second
+		if resp != nil {
+			delay = c.retryDelay(resp, run, delay)
+			resp.Body.Close()
+		}
+		if retries == 5 {
+			return Response{}, fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
+		}
+		if err := c.opts.Wait(ctx, delay); err != nil {
+			return Response{}, err
+		}
+		retries++
+	}
+}
+
+func retryStatus(status int) bool {
+	return status == 408 || status == 429 || status >= 500
+}
+
+func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.URL, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("invalid model endpoint")
+	}
+	access, account, _ := c.auth.credentials()
+	for key, value := range map[string]string{
+		"Authorization": "Bearer " + access, "ChatGPT-Account-ID": account,
+		"Content-Type": "application/json", "Accept": "text/event-stream",
+		"OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs",
+		"User-Agent": "codex_cli_rs", "session_id": run,
+	} {
+		req.Header.Set(key, value)
+	}
+	return c.http.Do(req)
+}
+
+func (c *Client) readResponse(ctx context.Context, resp *http.Response) (Response, error) {
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if ctx.Err() != nil {
+			return Response{}, ctx.Err()
+		}
+		if err != nil {
+			return Response{}, fmt.Errorf("read provider rejection: %w", ErrProviderUnavailable)
+		}
+		return Response{}, &ErrProviderRejected{resp.StatusCode, safeBody(body, c.auth.secretValues()...)}
+	}
+	result, err := DecodeStream(resp.Body)
+	if ctx.Err() != nil {
+		return Response{}, ctx.Err()
+	}
+	result.Error = safeBody([]byte(result.Error), c.auth.secretValues()...)
+	return result, err
+}
+
+func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Duration) time.Duration {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		attrs := []any{"run", run}
+		for key, values := range resp.Header {
+			lower := strings.ToLower(key)
+			if strings.HasPrefix(lower, "x-codex-") || strings.HasPrefix(lower, "x-ratelimit-") {
+				attrs = append(attrs, key, scrub(strings.Join(values, ","), c.auth.secretValues()...))
+			}
+		}
+		c.opts.Logger.Info("provider rate limit", attrs...)
+	}
+	value := resp.Header.Get("Retry-After")
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds >= 0 {
+		return min(time.Duration(seconds)*time.Second, 120*time.Second)
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return max(0, min(date.Sub(c.opts.Now()), 120*time.Second))
+	}
+	return fallback
+}

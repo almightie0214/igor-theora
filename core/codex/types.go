@@ -1,0 +1,108 @@
+// Package codex implements the Phase 1 OAuth and Responses protocol.
+package codex
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+type Request struct {
+	Model, Effort, Instructions, RunID string
+	Items                              []Item
+	Tools                              []ToolSpec
+}
+
+type Item struct {
+	Kind, Role, Text, CallID, Name, Arguments, Output string
+	Raw                                               json.RawMessage
+}
+
+type ToolSpec struct {
+	Name, Description string
+	Parameters        json.RawMessage
+}
+
+type Usage struct{ Input, Output, CachedInput int }
+
+type Response struct {
+	Items         []Item
+	Usage         Usage
+	Status, Error string
+}
+
+var ErrProviderUnavailable = errors.New("provider_unavailable")
+
+type ErrProviderRejected struct {
+	Status int
+	Body   string
+}
+
+func (e *ErrProviderRejected) Error() string {
+	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
+}
+
+func (i Item) MarshalJSON() ([]byte, error) {
+	switch i.Kind {
+	case "reasoning":
+		if !json.Valid(i.Raw) {
+			return nil, errors.New("invalid reasoning JSON")
+		}
+		return i.Raw, nil
+	case "message":
+		kind := "input_text"
+		if i.Role == "assistant" {
+			kind = "output_text"
+		}
+		return json.Marshal(map[string]any{"type": i.Kind, "role": i.Role,
+			"content": []any{map[string]string{"type": kind, "text": i.Text}}})
+	case "function_call":
+		return json.Marshal(map[string]string{"type": i.Kind, "call_id": i.CallID, "name": i.Name, "arguments": i.Arguments})
+	case "function_call_output":
+		return json.Marshal(map[string]string{"type": i.Kind, "call_id": i.CallID, "output": i.Output})
+	default:
+		return nil, errors.New("unsupported request item kind")
+	}
+}
+
+func (i *Item) UnmarshalJSON(raw []byte) error {
+	var v struct {
+		Type      string                  `json:"type"`
+		Role      string                  `json:"role"`
+		CallID    string                  `json:"call_id"`
+		Name      string                  `json:"name"`
+		Arguments string                  `json:"arguments"`
+		Output    string                  `json:"output"`
+		Content   []struct{ Text string } `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return errors.New("invalid response item JSON")
+	}
+	*i = Item{Kind: v.Type, Role: v.Role, CallID: v.CallID, Name: v.Name, Arguments: v.Arguments, Output: v.Output}
+	var text strings.Builder
+	for _, part := range v.Content {
+		text.WriteString(part.Text)
+	}
+	i.Text = text.String()
+	if i.Kind == "reasoning" {
+		i.Raw = append(json.RawMessage(nil), raw...)
+	}
+	return nil
+}
+
+func requestBody(req Request) ([]byte, error) {
+	toolList := make([]any, 0, len(req.Tools))
+	for _, tool := range req.Tools {
+		toolList = append(toolList, map[string]any{"type": "function", "name": tool.Name,
+			"description": tool.Description, "parameters": tool.Parameters, "strict": false})
+	}
+	items := req.Items
+	if items == nil {
+		items = []Item{}
+	}
+	return json.Marshal(map[string]any{"model": req.Model, "instructions": req.Instructions,
+		"input": items, "tools": toolList, "tool_choice": "auto", "parallel_tool_calls": false,
+		"reasoning": map[string]string{"effort": req.Effort, "summary": "auto"},
+		"store":     false, "stream": true, "include": []string{"reasoning.encrypted_content"}})
+}
