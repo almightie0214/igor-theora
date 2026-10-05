@@ -60,6 +60,27 @@ func TestEncodeMessagesRequest(t *testing.T) {
 			}
 		})
 	}
+	t.Run("empty instructions", func(t *testing.T) {
+		req.Instructions = ""
+		req.Effort = "high"
+		got, err := Options(nil).Encode(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := jsonValue(t, got).(map[string]any)
+		system := body["system"].([]any)
+		if len(system) != 1 {
+			t.Fatalf("empty instructions: system has %d blocks, want 1", len(system))
+		}
+		if _, ok := system[0].(map[string]any)["cache_control"]; ok {
+			t.Fatal("empty instructions: system must not have cache_control")
+		}
+		want := jsonValue(t, golden).(map[string]any)
+		want["system"] = want["system"].([]any)[:1]
+		if !reflect.DeepEqual(body, want) {
+			t.Fatalf("empty instructions request differs from golden:\n%s", got)
+		}
+	})
 	if string(raw) != `{"type":"thinking","thinking":"consider this","signature":"signed","extra":9007199254740993}` || string(lastRaw) != `{"type":"redacted_thinking","data":"opaque"}` {
 		t.Fatal("encoding mutated reasoning Raw")
 	}
