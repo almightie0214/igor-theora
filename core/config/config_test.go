@@ -1,0 +1,202 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestConfigRoundTripAndUnknownKeyRejected(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	want := Default(root, filepath.Join(root, "roles"))
+	want.Project.Branch = "core/p1"
+	want.Roles.Implementer = Role{Model: "future-model", Effort: "new-effort"}
+	want.Gate.Timeout = Duration(7 * time.Minute)
+	if err := Save(path, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("round trip = %#v, %v; want %#v", got, err, want)
+	}
+	want.Project.Branch = "replacement"
+	if err := Save(path, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err = Load(path)
+	if err != nil || got.Project.Branch != "replacement" {
+		t.Fatalf("replacement = %#v, %v", got, err)
+	}
+	for _, data := range []string{`{"unknown":1}`, `{"project":{"unknown":1}}`, `{"limits":{"unknown":1}}`, `{"roles":{"reviewer":{"unknown":1}}}`} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "unknown field") {
+			t.Fatalf("Load(%s) error = %v", data, err)
+		}
+	}
+}
+
+func TestConfigDefaultsMatchDesign(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "core", "DESIGN.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(data), "## 11.")
+	if !ok {
+		t.Fatal("DESIGN section 11 missing")
+	}
+	_, block, ok := strings.Cut(section, "```json\n")
+	if !ok {
+		t.Fatal("DESIGN config JSON missing")
+	}
+	block, _, _ = strings.Cut(block, "```")
+	var want Config
+	if err := json.Unmarshal([]byte(block), &want); err != nil {
+		t.Fatal(err)
+	}
+	got := Default(want.Project.Path, want.Project.RoleContracts)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Default = %#v; DESIGN = %#v", got, want)
+	}
+	got.Gate.Commands[0][0] = "changed"
+	got.Tools.RunAllow[0][0] = "changed"
+	if again := Default(want.Project.Path, want.Project.RoleContracts); !reflect.DeepEqual(again, want) {
+		t.Fatal("Default shares mutable command arrays")
+	}
+}
+
+func TestConfigMissingKeysAndInvalidValues(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{`{}`, `{"limits":{"max_attempts":3}}`} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles, err := filepath.Abs(filepath.Join("..", "..", "roles"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := Default(root, roles)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("defaults for %s = %#v, %v", data, got, err)
+		}
+	}
+	invalid := []string{
+		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
+		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
+		`{"limits":{"max_input_chars":0}}`, `{"limits":{"no_progress_window":0}}`,
+		`{"gate":{"timeout":"never"}}`, `{"gate":{"timeout":30}}`,
+		`{"gate":{"timeout":"0s"}}`, `{"tools":{"run_timeout":"-1s"}}`,
+		`{"limits":{"max_run_duration":"0s"}}`, `{"limits":{"tick_interval":"0s"}}`,
+		`{"limits":{"dirty_poll_interval":"0s"}}`, `{"limits":{"dirty_wait_limit":"0s"}}`,
+		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
+		`{"limits":{"provider_backoff_initial":"31m"}}`,
+		`{"project":{"path":"relative"}}`, `{"project":{"role_contracts":"roles"}}`,
+		`{"project":{"branch":""}}`, `{"gate":{"commands":[]}}`,
+		`{"gate":{"commands":[[]]}}`, `{"gate":{"commands":[[""]]}}`,
+		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
+		`{"gate":{"commands":[["go","\u0000"]]}}`, `{"tools":{"run_allow":[["git","\u0000"]]}}`,
+		`null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
+		`{"roles":{"implementer":{"model":null}}}`, `{"gate":{"commands":null}}`,
+		`{"gate":{"commands":[["go",null]]}}`, `{} {}`, `{"project":`,
+	}
+	for _, data := range invalid {
+		t.Run(data, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(path); err == nil {
+				t.Fatalf("Load(%s) succeeded", data)
+			}
+		})
+	}
+}
+
+func TestConfigMissingRoleContractsUsesTheoraCheckout(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(map[string]any{"project": map[string]string{"path": root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.Abs(filepath.Join("..", "..", "roles"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Project.Path != root || got.Project.RoleContracts != want {
+		t.Fatalf("project = %#v; want path %q and role contracts %q", got.Project, root, want)
+	}
+}
+
+func TestConfigSaveUsesPrivateFilePermissions(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "theora.json")
+	if err := Save(path, Default(root, filepath.Join(root, "roles"))); err != nil {
+		t.Fatal(err)
+	}
+	// Compare native permissions with a 0600 file without assuming Unix mode bits.
+	probe, err := os.CreateTemp(root, "mode-check-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	want, err := probe.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode().Perm() != want.Mode().Perm() {
+		t.Fatalf("config permissions = %v; private file = %v", got.Mode().Perm(), want.Mode().Perm())
+	}
+}
+
+func TestConfigSaveFailureDoesNotReplaceFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "theora.json")
+	want := Default(root, filepath.Join(root, "roles"))
+	if err := Save(path, want); err != nil {
+		t.Fatal(err)
+	}
+	bad := want
+	bad.Limits.MaxAttempts = 0
+	if err := Save(path, bad); err == nil {
+		t.Fatal("Save accepted invalid config")
+	}
+	got, err := Load(path)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("existing config changed: %#v, %v", got, err)
+	}
+	if err := Save(root, want); err == nil {
+		t.Fatal("Save replaced directory")
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("Save left temporary files: %v, %v", entries, err)
+	}
+}
