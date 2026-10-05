@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,12 +39,33 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func authenticate(ctx context.Context, command, project string, out io.Writer) error {
-	path := filepath.Join(project, ".theora", "config", "codex-auth.json")
+func authenticate(ctx context.Context, command, provider, project string, out io.Writer) (err error) {
+	path := filepath.Join(project, ".theora", "config", provider+"-auth.json")
 	if command == "logout" {
 		return codex.Logout(path)
 	}
-	_, err := codex.Login(ctx, codex.LoginOptions{Path: path, Out: out})
+	if provider == "codex" {
+		_, err = codex.Login(ctx, codex.LoginOptions{Path: path, Out: out})
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("locate CLI credentials home: %w", err)
+	}
+	// AdoptCLI writes relative to cwd. Login is a standalone command; restore
+	// cwd so embedded command invocations still target the configured project.
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if err := os.Chdir(project); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.Chdir(cwd)) }()
+	_, err = codex.AdoptCLI(provider, home, func() (string, error) {
+		output, err := exec.CommandContext(ctx, "claude", "--version").Output()
+		return string(output), err
+	})
 	return err
 }
 
@@ -70,9 +92,11 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	if err != nil {
 		return err
 	}
-	provider := &fileProvider{path: filepath.Join(cfg.Project.Path, ".theora", "config", "codex-auth.json"), logger: logger}
-	if _, err := provider.client(); err != nil {
-		return fmt.Errorf("load authentication; run theora login: %w", err)
+	provider := newFileProvider(cfg.Project.Path, logger)
+	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider} {
+		if _, err := provider.client(name); err != nil {
+			return err
+		}
 	}
 	e := engine.New(engine.Deps{
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
@@ -118,36 +142,70 @@ func engineLimits(c config.Config) engine.Limits {
 	}
 }
 
-// Reload credentials after an operator logs in while admission is paused.
+// Reload only the selected provider's credentials after an operator logs in.
 type fileProvider struct {
-	mu      sync.Mutex
+	mu     sync.Mutex
+	files  map[string]*providerFile
+	logger *slog.Logger
+}
+
+type providerFile struct {
 	path    string
 	stamp   time.Time
 	current *codex.Client
-	logger  *slog.Logger
 }
 
-func (p *fileProvider) client() (*codex.Client, error) {
+func newFileProvider(project string, logger *slog.Logger) *fileProvider {
+	p := &fileProvider{files: make(map[string]*providerFile), logger: logger}
+	for _, name := range []string{"codex", "claude", "xai"} {
+		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
+	}
+	return p
+}
+
+func (p *fileProvider) client(name string) (*codex.Client, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	info, err := os.Stat(p.path)
+	missing := &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
+	file := p.files[name]
+	if file == nil {
+		return nil, missing
+	}
+	info, err := os.Stat(file.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, missing
+	}
 	if err != nil {
-		return nil, codex.ErrNotLoggedIn
+		return nil, &codex.ErrProviderRejected{Body: "cannot read " + name + " authentication"}
 	}
-	if p.current == nil || !info.ModTime().Equal(p.stamp) {
-		auth, err := codex.LoadAuth(p.path)
-		if err != nil {
-			return nil, err
+	if name == "claude" {
+		return nil, &codex.ErrProviderRejected{Body: "claude provider is not available yet"}
+	}
+	if file.current == nil || !info.ModTime().Equal(file.stamp) {
+		auth, err := codex.LoadAuth(file.path)
+		if errors.Is(err, codex.ErrNotLoggedIn) {
+			return nil, missing
 		}
-		p.current, p.stamp = codex.NewClient(auth, codex.Options{Logger: p.logger}), info.ModTime()
+		if err != nil || auth.Provider != name {
+			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name}
+		}
+		opts := codex.CodexOptions(auth)
+		if name == "xai" {
+			opts = codex.XAIOptions()
+		}
+		opts.Logger = p.logger
+		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()
 	}
-	return p.current, nil
+	return file.current, nil
 }
 
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
-	client, err := p.client()
+	if req.Provider == "" {
+		req.Provider = "codex"
+	}
+	client, err := p.client(req.Provider)
 	if err != nil {
-		return codex.Response{}, &codex.ErrProviderRejected{Body: "authentication changed; run theora login"}
+		return codex.Response{}, err
 	}
 	return client.Complete(ctx, req)
 }

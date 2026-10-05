@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
@@ -119,6 +121,81 @@ func TestLogoutRemovesFile(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("auth remains: %v", err)
 	}
+}
+
+func TestRunRoutesByProvider(t *testing.T) {
+	dir := t.TempDir()
+	p := newFileProvider(dir, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Valid clients return cancellation without contacting the network.
+	for _, name := range []string{"codex", "xai", "claude"} {
+		_, err := p.Complete(ctx, codex.Request{Provider: name})
+		assertProviderBody(t, err, "not logged in to "+name+"; run theora login --provider "+name)
+	}
+	writeTestFile(t, p.files["codex"].path, `{"access_token":"codex-access","refresh_token":"codex-refresh","account_id":"account","expires_at":"2099-01-01T00:00:00Z"}`)
+	writeTestFile(t, p.files["xai"].path, `{"provider":"xai","access_token":"xai-access","refresh_token":"xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	for _, name := range []string{"codex", "xai", "codex"} {
+		_, err := p.Complete(ctx, codex.Request{Provider: name})
+		if !errors.Is(err, context.Canceled) || p.files[name].current == nil {
+			t.Fatalf("%s file not selected: %v", name, err)
+		}
+	}
+	codexClient, xaiClient := p.files["codex"].current, p.files["xai"].current
+	if codexClient == xaiClient {
+		t.Fatal("providers share a client")
+	}
+	stamp := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	writeTestFile(t, p.files["xai"].path, `{"provider":"xai","access_token":"new-xai-access","refresh_token":"new-xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	if err := os.Chtimes(p.files["xai"].path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.Complete(ctx, codex.Request{Provider: "xai"})
+	if !errors.Is(err, context.Canceled) || p.files["xai"].current == xaiClient || !p.files["xai"].stamp.Equal(stamp) || p.files["codex"].current != codexClient {
+		t.Fatalf("provider-specific reload failed: %v", err)
+	}
+	writeTestFile(t, p.files["xai"].path, `{"access_token":"secret-malformed"`)
+	stamp = stamp.Add(time.Hour)
+	if err := os.Chtimes(p.files["xai"].path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Complete(ctx, codex.Request{Provider: "xai"})
+	assertProviderBody(t, err, "invalid xai authentication; run theora login --provider xai")
+	_, err = p.Complete(ctx, codex.Request{Provider: "codex"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("invalid xai credentials affected codex: %v", err)
+	}
+	if err := os.Remove(p.files["xai"].path); err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Complete(ctx, codex.Request{Provider: "xai"})
+	assertProviderBody(t, err, "not logged in to xai; run theora login --provider xai")
+	writeTestFile(t, p.files["claude"].path, `{"provider":"claude","access_token":"claude-access","refresh_token":"claude-refresh","user_agent":"claude-cli/2.0.0 (external, cli)","expires_at":"2099-01-01T00:00:00Z"}`)
+	_, err = p.Complete(ctx, codex.Request{Provider: "claude"})
+	assertProviderBody(t, err, "claude provider is not available yet")
+}
+
+func assertProviderBody(t *testing.T, err error, body string) {
+	var rejected *codex.ErrProviderRejected
+	if !errors.As(err, &rejected) || rejected.Body != body {
+		t.Fatalf("provider error: %v; want %q", err, body)
+	}
+}
+
+func TestRunWithOnlyXAIAuth(t *testing.T) {
+	dir := gitProject(t)
+	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider = "xai", "xai"
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if err := runEngine(ctx, cfg, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("xai-only run: %v", err)
+	}
+	cfg.Roles.Reviewer.Provider = "codex"
+	assertProviderBody(t, runEngine(context.Background(), cfg, nil), "not logged in to codex; run theora login --provider codex")
 }
 
 func TestRunCancellationReleasesLock(t *testing.T) {

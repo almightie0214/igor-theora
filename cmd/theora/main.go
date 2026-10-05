@@ -18,11 +18,11 @@ import (
 )
 
 type arguments struct {
-	command, project, branch string
-	values                   []string
-	attempt                  int
-	run                      int64
-	raw                      bool
+	command, project, branch, provider string
+	values                             []string
+	attempt                            int
+	run                                int64
+	raw                                bool
 }
 
 func main() {
@@ -56,6 +56,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.branch, "branch", "main", "integration branch")
+	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
@@ -107,9 +108,12 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
 	}
+	if a.provider != "codex" && a.provider != "claude" && a.provider != "xai" {
+		return errors.New("--provider must be codex, claude, or xai")
+	}
 	var err error
 	fs.Visit(func(f *flag.Flag) {
-		allowed := f.Name == "project" || a.command == "init" && f.Name == "branch" || a.command == "log" && (f.Name == "attempt" || f.Name == "run" || f.Name == "raw")
+		allowed := f.Name == "project" || a.command == "init" && f.Name == "branch" || a.command == "log" && (f.Name == "attempt" || f.Name == "run" || f.Name == "raw") || (a.command == "login" || a.command == "logout") && f.Name == "provider"
 		if !allowed {
 			err = fmt.Errorf("--%s is not valid for %s", f.Name, a.command)
 		}
@@ -148,7 +152,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out io.Writer, logge
 		return resultCode(err), err
 	}
 	if a.command == "login" || a.command == "logout" {
-		err = authenticate(ctx, a.command, cfg.Project.Path, out)
+		err = authenticate(ctx, a.command, a.provider, cfg.Project.Path, out)
 		return resultCode(err), err
 	}
 	if a.command == "usage" {
