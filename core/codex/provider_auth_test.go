@@ -15,40 +15,56 @@ import (
 )
 
 func TestLoadAuthRequiresAccountIDOnlyForCodex(t *testing.T) {
-	for _, provider := range []string{"", "codex", "claude", "xai"} {
-		for _, account := range []string{"", "account"} {
-			t.Run(provider+"/"+account, func(t *testing.T) {
-				fields := map[string]string{"access_token": "access", "refresh_token": "refresh", "expires_at": "2030-01-01T00:00:00Z"}
-				if provider != "" {
-					fields["provider"] = provider
+	cases := []struct {
+		provider, account, userAgent string
+		invalid                     bool
+	}{
+		{"", "", "", true},
+		{"", "account", "", false},
+		{"codex", "", "", true},
+		{"codex", "account", "", false},
+		{"claude", "", "claude-cli/2.1.3 (external, cli)", false},
+		{"claude", "account", "claude-cli/2.1.3 (external, cli)", false},
+		{"claude", "", "", true},
+		{"claude", "account", "", true},
+		{"xai", "", "", false},
+		{"xai", "account", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.provider+"/"+tc.account+"/"+tc.userAgent, func(t *testing.T) {
+			fields := map[string]string{"access_token": "access", "refresh_token": "refresh", "expires_at": "2030-01-01T00:00:00Z"}
+			if tc.provider != "" {
+				fields["provider"] = tc.provider
+			}
+			if tc.account != "" {
+				fields["account_id"] = tc.account
+			}
+			if tc.userAgent != "" {
+				fields["user_agent"] = tc.userAgent
+			}
+			body, _ := json.Marshal(fields)
+			path := filepath.Join(t.TempDir(), "auth.json")
+			if err := os.WriteFile(path, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			auth, err := LoadAuth(path)
+			if tc.invalid {
+				if !errors.Is(err, ErrAuthFileInvalid) || auth != nil {
+					t.Fatalf("missing required field: auth=%v, err=%v", auth, err)
 				}
-				if account != "" {
-					fields["account_id"] = account
-				}
-				body, _ := json.Marshal(fields)
-				path := filepath.Join(t.TempDir(), "auth.json")
-				if err := os.WriteFile(path, body, 0600); err != nil {
-					t.Fatal(err)
-				}
-				auth, err := LoadAuth(path)
-				if (provider == "" || provider == "codex") && account == "" {
-					if !errors.Is(err, ErrAuthFileInvalid) {
-						t.Fatalf("missing account: %v", err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				wantProvider := provider
-				if wantProvider == "" {
-					wantProvider = "codex"
-				}
-				if auth.Provider != wantProvider || auth.AccountID != account {
-					t.Fatal("incorrect provider or account")
-				}
-			})
-		}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantProvider := tc.provider
+			if wantProvider == "" {
+				wantProvider = "codex"
+			}
+			if auth.Provider != wantProvider || auth.AccountID != tc.account || auth.UserAgent != tc.userAgent {
+				t.Fatal("incorrect provider, account or user agent")
+			}
+		})
 	}
 }
 
@@ -197,7 +213,7 @@ func TestProviderRefreshRejectsInvalidResponse(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "xai"} {
 		for _, body := range []string{`{`, `{}`, `{"access_token":"new","expires_in":0}`, `{"access_token":"new","expires_in":9223372036854775807}`} {
 			t.Run(provider+body, func(t *testing.T) {
-				auth := &Auth{Provider: provider, AccessToken: "old", RefreshToken: "old-refresh", AccountID: "account", ExpiresAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "auth.json")}
+				auth := &Auth{Provider: provider, UserAgent: "claude-cli/2.1.3 (external, cli)", AccessToken: "old", RefreshToken: "old-refresh", AccountID: "account", ExpiresAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "auth.json")}
 				if err := saveAuth(auth); err != nil {
 					t.Fatal(err)
 				}
