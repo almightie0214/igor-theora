@@ -43,6 +43,31 @@ Goal(JSON) 등록
 이 루프가 (a) 가짜 provider로 오프라인 end-to-end 테스트에서, (b) 실제 Codex 계정으로 이 저장소의 사소한 Task 하나에서 끝까지 돈 순간 Phase 1이 끝난다.
 그 전까지 아래 §1.3의 어떤 것도 구현하지 않는다.
 
+### 0.4 Auto-Relay(`1424e60`)에서 가져온 것과 가져오지 않은 것
+
+Auto-Relay의 루프는 Task 추가부터 다음 Task 진행까지 실제로 돌았다(`src/driver/tests/cases_14.rs` 등, stub provider). 그 뼈대는 이 설계와 같다: Task별 worktree, relay가 커밋하고 큐를 전진, report-only 읽기 전용 리뷰, fix 라운드 상한, 재기동 시 처음부터, 자동 push 없음. 그 위에서 다음을 가져온다.
+
+| 가져옴 | 출처 | 반영 위치 |
+| --- | --- | --- |
+| fix는 같은 worker 세션을 이어간다 (`fixer_resume.rs`) | 새 대화 대신 implement 대화에 findings를 이어 붙인다 | §4.3-4·5, §7.2 |
+| fixer가 false positive를 근거와 함께 거절하고, 다음 리뷰는 이전 finding의 해결 여부부터 본다 (`packet.rs:106`) | `submit.dispositions`, round≥2 reviewer packet | §7.3, §7.7 |
+| 버리기 전 salvage patch (`git::salvage_worktree`) | 실패한 attempt의 diff를 보존하고 다음 attempt의 입력으로 준다 (repair carry) | §4.3 attempt 실패 |
+| `touches` write-set으로 겹치는 Task를 동시에 돌리지 않음 (`wave.rs`) | Task JSON의 선택 필드 `touches`, 스케줄링에만 사용 | §4.5, §10 |
+| provider 장애는 Task 탓이 아니다 (`circuit_breaker.rs`는 provider 실패만 센다) | `provider_unavailable`은 attempt를 소모하지 않고 engine이 backoff | §4.4 |
+| worker가 사람에게 질문하고 멈출 수 있음 (`parked:`) | `ask_user` tool → `needs_input` blocked, `theora task answer` | §4.4, §7.3, §10 |
+| 커밋 메시지는 worker의 success 한 줄 (`commits.rs`) | candidate 커밋 제목 = `submit.summary` 첫 줄 | §9 |
+| 선언 밖 파일 변경은 경고로 reviewer에게 보임 | `touches` 밖 변경 파일 목록을 reviewer packet에 | §7.7 |
+
+가져오지 않는 것과 이유:
+
+- **accept 경로에 빌드·테스트 gate가 없는 점.** Auto-Relay는 `verify_gate`를 라운드 소진 뒤와 3-way merge 뒤에만 돌리고 평소에는 worker의 자기 검증을 믿는다 (`production.rs:36`). 이 설계는 gate를 candidate와 병합 tree에서 항상 돌린다.
+- **Spill** (라운드 소진 시 작업을 커밋하고 후속 Task를 삽입, `spill.rs`). 리뷰가 끝나지 않은 코드가 통합된다. 이 설계는 attempt 실패로 처리한다.
+- **`TASK_MAX_STEPS = 300`** (`recall_policy.rs:54`). 스텝 상한은 두지 않는다 (§7.6).
+- **P0–P3 네 단계와 "finding이 하나라도 있으면 request_changes".** blocking/minor 둘로 충분하고, minor는 verdict에 영향을 주지 않는다.
+- **markdown 큐·명시 의존 없음·학습 메뉴·계정 rotation·staffing.** Phase 1 범위 밖이거나 DAG로 대체한다.
+
+참고: Theora 문서가 Auto-Relay의 것으로 적어 온 "30초 연속 무응답 감시"는 Auto-Relay 코드에 존재하지 않는다 (reviewer idle 120s와 Igor MCP 호출 30s만 있다). 이 설계는 provider idle read 120s(§8.2)만 둔다.
+
 ## 1. 범위
 
 ### 1.1 포함
@@ -191,8 +216,8 @@ blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌
 | ready | running | engine이 attempt를 시작 (동시 Task 수 < `max_parallel_tasks`) |
 | running | done | merge 성공, `refs/heads/<branch>`가 merged_commit |
 | running | ready | attempt 실패이고 attempt < `max_attempts`, 또는 재기동 reset |
-| running | blocked | attempt 실패이고 attempt = `max_attempts`, 또는 `main_checkout_dirty`가 `dirty_wait_limit`를 넘김 |
-| blocked | ready | 사람이 retry (attempt 카운터는 0으로 돌아간다) |
+| running | blocked | attempt 실패이고 attempt = `max_attempts`, `main_checkout_dirty`가 `dirty_wait_limit`를 넘김, 또는 `needs_input` |
+| blocked | ready | 사람이 retry (attempt 카운터는 0으로 돌아간다), 또는 `needs_input`에 answer (카운터 유지) |
 
 Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나라도 → `blocked`, 그 외 `open`. 저장하지 않고 계산한다.
 
@@ -203,8 +228,8 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나�
 1. **prepare** — 통합 브랜치(`config.project.branch`, 기본 `main`)의 현재 head를 `base_commit`으로 읽는다. worktree `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`를 브랜치 `theora/<goal>/<task>/a<attempt>`로 만든다.
 2. **implement** (`role=implementer`, round 1) — §7의 루프. 모델은 `submit` tool을 호출해야 끝난다. `submit` 없이 종료되면 attempt 실패 `no_submit`.
 3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. 변경이 없으면 attempt 실패 `empty_candidate`. 결과가 `candidate_commit`.
-4. **gate** (`role=gate`) — §6을 worktree에서 실행. 실패하면 **fix round**: round+1, 같은 worktree, 새 대화, 입력에 gate 출력 포함 → 2로. round가 `max_fix_rounds`를 넘으면 attempt 실패 `gate_failed`.
-5. **review** (`role=reviewer`) — §7의 루프, read-only tool, 입력에 `base_commit..candidate_commit` diff. `submit_review`로 끝난다. `changes_requested`면 fix round (입력에 findings 포함) → 2로. round 초과 시 attempt 실패 `review_rejected`. `pass`면 6으로.
+4. **gate** (`role=gate`) — §6을 worktree에서 실행. 실패하면 **fix round**: round+1, 같은 worktree, **같은 implementer 대화를 이어서**(이전 round의 `items` 뒤에 gate 출력을 담은 user message를 붙인다) → 2로. round가 `max_fix_rounds`를 넘으면 attempt 실패 `gate_failed`.
+5. **review** (`role=reviewer`) — §7의 루프, read-only tool, 입력에 `base_commit..candidate_commit` diff. `submit_review`로 끝난다. `changes_requested`면 fix round: 같은 implementer 대화에 findings를 붙여 이어 간다. implementer는 각 finding을 고치거나 **근거를 적어 거절**하고 `submit.dispositions`로 보고한다 → 2로. 다음 review는 새 reviewer 대화이되 packet에 이전 findings와 dispositions가 들어가며, 그 해결 여부를 먼저 판정한다. round 초과 시 attempt 실패 `review_rejected`. `pass`면 6으로.
 6. **merge** — engine 전역 merge mutex 안에서:
    1. 통합 브랜치 head를 다시 읽는다. `base_commit`과 같으면 fast-forward 후보다.
    2. 다르면 integration worktree(`<project>/.theora/worktrees/integration`, detached)를 새 head로 checkout하고 `git merge --no-ff --no-commit <candidate>` 를 시도한다. conflict면 `git merge --abort`, attempt 실패 `merge_conflict`. 깨끗하면 commit하고 **gate를 병합 tree에서 다시 실행**한다 (review는 다시 하지 않는다). gate 실패면 attempt 실패 `merged_gate_failed`.
@@ -215,17 +240,22 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나�
    4. CAS 실패 또는 ff-only 실패(그 사이 head 이동)면 6-1로 돌아간다. 최대 3회, 초과 시 attempt 실패 `merge_raced`.
 7. **done** — `merged_commit` 기록, Task worktree 삭제, 의존 Task들의 pending→ready 재계산.
 
-attempt 실패 시: worktree와 브랜치를 삭제하고(단, `blocked`로 가는 마지막 attempt의 worktree는 조사용으로 남긴다) `tasks.attempt+1`, 상태 `ready`. 다음 attempt의 implement 입력에는 이전 attempt의 실패 종류와, `merge_conflict`일 때 이전 candidate의 `git diff base..candidate` 텍스트(최대 200 KiB, 초과분은 잘라내고 표시)를 넣는다.
+attempt 실패 시: 먼저 **salvage** — worktree의 `base_commit` 대비 전체 diff(untracked 포함, `git add -A -n`이 아니라 임시 index에 add한 뒤 `diff --cached`)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓴다. 그 뒤 worktree와 브랜치를 삭제하고(단, `blocked`로 가는 마지막 attempt의 worktree는 조사용으로 남긴다) `tasks.attempt+1`, 상태 `ready`. 다음 attempt의 implement 입력(§7.7 `# Previous attempt`)에는 이전 attempt의 실패 종류, 마지막 `submit.summary`, salvage patch(최대 200 KiB, 초과분은 잘라내고 표시), 그리고 실패 원인이 `gate_failed`면 마지막 gate 출력, `review_rejected`면 마지막 findings를 넣는다. salvage patch는 자동으로 적용하지 않는다. 입력일 뿐이다.
 
 ### 4.4 run 실패 종류 (문자열 enum, 이 목록 밖의 값 금지)
 
-`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`.
+`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`.
 
-`interrupted`(재기동 reset)와 `main_checkout_dirty` 대기는 attempt를 소모하지 않는다. 나머지는 소모한다.
+attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_checkout_dirty` 대기, `provider_unavailable`, `provider_rejected`, `needs_input`. provider 장애는 Task의 결함이 아니고, 질문은 실패가 아니다. 나머지는 소모한다.
+
+- `provider_unavailable`: Task는 `ready`로 돌아가고 engine은 **새 attempt 시작을 `provider_backoff`만큼 멈춘다** (초기 1m, 연속 발생마다 2배, 최대 30m; 성공한 모델 응답이 있으면 초기화). 진행 중인 다른 attempt는 계속한다.
+- `provider_rejected`(인증 실패 포함): §8.1의 로그인 안내 뒤 auth 파일이 바뀔 때까지 새 attempt를 시작하지 않는다.
+- `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 다음 attempt의 packet에 `# Operator answer`가 들어간다. attempt 카운터는 그대로다.
 
 ### 4.5 동시성
 
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
+- **`touches` 배제.** Task JSON의 선택 필드 `touches`(경로 접두 목록)가 지금 `running`인 어떤 Task의 `touches`와 겹치면 그 Task는 이번 tick에 시작하지 않는다. 겹침 판정은 `/`로 정규화하고 소문자로 비교한 접두 일치다. `touches`가 없는 Task는 모든 경로를 건드리는 것으로 보아 **혼자만** 실행한다(다른 running이 없을 때 시작하고, 실행 중에는 다른 Task가 시작하지 않는다). `touches`는 스케줄링 힌트일 뿐 모델의 쓰기를 막지 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
 - engine은 tick(`tick_interval`, 기본 5s)마다: reset 필요 여부 → ready 계산 → 빈 슬롯만큼 attempt 시작. tick 밖에서 상태를 바꾸지 않는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
@@ -275,6 +305,7 @@ CREATE TABLE IF NOT EXISTS events (
 - `events`는 append-only다. UPDATE·DELETE 금지. 모델 요청·응답 원문(JSON), tool 호출·결과(출력은 §7.4 상한으로 잘라서)를 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
 - `result`는 stage별 JSON: implement=`submit` 인자, review=`submit_review` 인자, gate=명령별 exit code와 출력 경로, merge=`{"expected_old":..,"new":..}`.
 - 시각은 RFC3339 UTC 문자열.
+- salvage patch는 DB가 아니라 `.theora/salvage/`의 파일이다 (크기 때문). 그 경로는 실패한 attempt의 마지막 run `result`에 기록한다.
 
 ## 6. Gate
 
@@ -313,7 +344,7 @@ type Usage struct { Input, Output, CachedInput int }
 ### 7.2 루프
 
 ```text
-items = [task packet(user message)]
+items = resume가 있으면 그 items + [this round 메시지], 없으면 [task packet(user message)]
 loop:
   if 예산 초과(§7.6) → run 실패 budget_exhausted
   resp = provider.Complete(instructions=role agent.md + tool 설명, items, tools)
@@ -323,7 +354,7 @@ loop:
   calls = resp.Items 중 function_call
   if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
   for call in calls (순서대로, 병렬 없음):
-     if call.Name == submit/submit_review → 인자 검증 후 run 성공, 루프 종료 (뒤의 call은 무시)
+     if call.Name == submit/submit_review/ask_user → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
      out = tool 실행 (§7.3) ; items += function_call_output(out)
   무진전 검사(§7.6)
 ```
@@ -344,7 +375,8 @@ loop:
 | `delete_file` | implementer | `path` | 파일만 삭제 |
 | `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB |
 | `diff` | reviewer | 없음 | `git diff <base>..<candidate>` 전체. 512 KiB 초과분은 잘라내고 표시 |
-| `submit` | implementer | `summary`(필수), `tests_run`(문자열 배열), `notes?` | run 성공 |
+| `submit` | implementer | `summary`(필수, 첫 줄 ≤72자), `tests_run`(문자열 배열), `dispositions?`: `[{finding: <index>, action ∈ {fixed,rejected}, reason}]` (fix round에서 findings가 있었으면 **필수**, 모든 finding에 하나씩), `notes?` | run 성공 |
+| `ask_user` | implementer | `question`(필수, ≤2,000자), `context?` | spec이 모순되거나 결정이 사용자의 것일 때만. run 종료 `needs_input` |
 | `submit_review` | reviewer | `verdict` ∈ {`pass`,`changes_requested`}, `findings`: `[{severity ∈ {blocking,minor}, file, line?, summary, reason}]`, `summary` | `changes_requested`는 blocking finding이 1개 이상일 때만 유효. 불일치면 거부하고 다시 요구 |
 
 reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.md`·Issue #466과 같은 결정).
@@ -370,10 +402,11 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
   1. `# Goal` title, spec
   2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
   3. `# Repository` base_commit, 통합 브랜치, gate 명령, `run_allow`
-  4. `# Previous attempt` (있으면) failure, 이전 summary, conflict면 이전 diff
-  5. `# This round` (fix round면) gate 출력 또는 review findings
-  6. `# Finish` "작업이 끝나면 `submit`을 호출한다" / reviewer는 `submit_review`
-- reviewer packet의 `# Repository`에는 `base..candidate` diff 통계(`git diff --stat`)와 gate 결과 요약이 추가된다. implementer의 `submit` summary는 **`# Implementer claims`** 제목으로 넣되 "검증 대상이지 사실이 아니다"를 명시한다.
+  4. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings
+  5. `# Operator answer` (있으면) 질문과 답
+  6. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
+- fix round는 새 packet이 아니라 같은 대화에 붙는 **round 메시지**다: `# Round <n>` 제목 아래 gate 출력 또는 findings(번호 붙임), 그리고 "각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라".
+- reviewer packet의 `# Repository`에는 `base..candidate` diff 통계(`git diff --stat`), gate 결과 요약, 그리고 `touches` 밖에서 바뀐 파일 목록(있으면 `# Changes outside declared touches`)이 추가된다. implementer의 `submit` summary는 **`# Implementer claims`** 제목으로 넣되 "검증 대상이지 사실이 아니다"를 명시한다. round≥2에는 `# Prior findings` 아래 이전 findings와 dispositions를 번호 그대로 넣고 "해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다"를 붙인다.
 
 ## 8. Codex 클라이언트
 
@@ -422,7 +455,8 @@ Theora는 어떤 외부 CLI나 그 설정 파일에도 의존하지 않는다. �
 - 모든 git 호출은 `git -C <dir> -c core.hooksPath=<빈 임시 디렉터리> -c commit.gpgsign=false -c advice.detachedHead=false ...`로 하고 환경에 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`을 둔다. `--force`, `reset --hard`, `clean`, `push`는 어떤 경로에도 없다 (policy 테스트가 `core/gitops` 문자열 리터럴에서 검사한다).
 - 프로젝트 저장소 요건: `rev-parse --show-toplevel`이 config 경로와 같고(물리 경로 비교), bare가 아니며, 통합 브랜치가 존재한다.
 - worktree 생성: `git worktree add -b <branch> <path> <base_commit>`. 삭제: `git worktree remove --force <path>`(이건 Theora 소유 worktree에만, 그리고 `--force`의 유일한 허용 지점이다) + `git branch -D <branch>`(Theora가 만든 `theora/` 접두 브랜치에만). policy 테스트의 `--force` 금지는 이 한 호출을 명시적 예외로 둔다.
-- capture: `git add -A` → `git -c user.name="Theora Implementer" -c user.email="theora@local" commit -q -m "<title>\n\nTask: <goal>/<task>\nAttempt: <n>"`. 커밋 전 `git status --porcelain`이 비어 있으면 `empty_candidate`.
+- capture: `git add -A` → `git -c user.name="Theora Implementer" -c user.email="theora@local" commit -q -F -` 메시지 = `<submit.summary 첫 줄, 72자 초과면 자르고 …>` + 빈 줄 + `Task: <goal>/<task>` + `Attempt: <n>` + `Round: <r>`. 커밋 전 `git status --porcelain`이 비어 있으면 `empty_candidate`. fix round의 capture는 같은 브랜치에 새 커밋을 쌓는다(amend 금지). candidate_commit은 마지막 커밋이다.
+- salvage: 실패한 worktree에서 임시 index(`GIT_INDEX_FILE`)에 `add -A` 한 뒤 `diff --cached <base_commit>`을 patch 파일로 쓴다. worktree의 실제 index는 건드리지 않는다.
 - 통합 브랜치 갱신은 §4.3-6의 순서만 허용된다. `update-ref`에는 항상 `<expected_old>`를 준다.
 - 사용자 주 checkout 판정: `git worktree list --porcelain`에서 `branch refs/heads/<branch>`인 worktree. 깨끗함 = `git status --porcelain --untracked-files=no`가 빈 출력.
 - Windows 경로 길이: worktree 경로가 200자를 넘으면 시작 시 거부한다.
@@ -437,7 +471,8 @@ theora goal add <goal.json>                     Goal과 Task를 등록 (id 중�
 theora run                                      foreground. 재기동 reset 후 tick 루프
 theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. --raw는 JSON 원문
-theora task retry <goal>/<task>                 blocked → ready
+theora task retry <goal>/<task>                 blocked → ready (attempt 0부터)
+theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
 theora structurecheck                           §6의 내부 명령
 theora version
 ```
@@ -452,13 +487,13 @@ Goal JSON:
 {
   "id": "g1", "title": "...", "spec": "markdown 본문",
   "tasks": [
-    {"id": "t1", "title": "...", "spec": "...", "deps": []},
+    {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"]},
     {"id": "t2", "title": "...", "spec": "...", "deps": ["t1"]}
   ]
 }
 ```
 
-검증: id 형식, 중복 없음, deps는 같은 Goal의 Task, DAG(사이클 금지), title 1–200자, spec 1–64 KiB.
+검증: id 형식, 중복 없음, deps는 같은 Goal의 Task, DAG(사이클 금지), title 1–200자, spec 1–64 KiB, `touches`는 선택이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지, 최대 50개).
 
 ## 11. 설정 파일 `.theora/config/theora.json`
 
@@ -469,7 +504,8 @@ Goal JSON:
   "roles": {"implementer": {"model": "gpt-5-codex", "effort": "high"}, "reviewer": {"model": "gpt-5-codex", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 4000000, "max_run_duration": "2h", "max_input_chars": 400000,
-             "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h"},
+             "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",
+             "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
 }
 ```

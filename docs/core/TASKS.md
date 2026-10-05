@@ -74,18 +74,20 @@ git checkout -b core/p1 main && git push -u origin core/p1
 - `ParseGoalSpec([]byte) (Goal, []Task, []Edge, error)`: §10의 JSON과 검증 규칙 전부. 오류는 어떤 규칙이 깨졌는지 구분되는 타입(`SpecError{Rule, Path}`).
 - `Validate(tasks, edges) error`: DAG(사이클 검출, 사이클 경로를 오류에 포함), deps 존재, 중복.
 - `Ready(tasks, edges) []TaskRef`: §4.2 pending→ready 조건을 만족하는 Task를 **결정적 순서**(deps 수 적은 순, 같으면 id 사전순)로.
-- `Transition{From, To Status; Reason string; Failure Failure}`와 `Next(task Task, ev Event) (Transition, error)`: §4.2 전이 표를 그대로 코드로. 표에 없는 조합은 `ErrTransitionNotAllowed`(어떤 from/to였는지 포함). `Event`는 `AttemptStarted`, `AttemptFailed{Failure}`, `AttemptMerged{Commit}`, `Reset`, `Retry`, `DirtyWaitExceeded` 여섯 가지.
+- `Startable(ready []TaskRef, running []Task) []TaskRef`: §4.5의 `touches` 배제. `TouchesOverlap(a, b []string) bool`(정규화·접두 비교, 빈 목록 = 전체).
+- `Transition{From, To Status; Reason string; Failure Failure}`와 `Next(task Task, ev Event) (Transition, error)`: §4.2 전이 표를 그대로 코드로. 표에 없는 조합은 `ErrTransitionNotAllowed`(어떤 from/to였는지 포함). `Event`는 `AttemptStarted`, `AttemptFailed{Failure}`, `AttemptMerged{Commit}`, `Reset`, `Retry`, `Answer`, `DirtyWaitExceeded` 일곱 가지. `AttemptFailed`의 attempt 소모 여부는 §4.4 표를 따른다.
 - `GoalStatus(tasks) string` 파생값.
 
 **변경 허용 경로.** `core/graph/**`, `docs/core/DESIGN.md`(설계 결함 수정만).
 
 **완료 조건.**
 
-1. `TestParseGoalSpecRejectsEachRule`: 테이블 테스트로 §10 검증 규칙 하나당 최소 1개의 거부 입력 (id 형식, 중복 id, 없는 dep, 자기 dep, 사이클 3노드, title 길이, spec 크기, 모르는 키).
+1. `TestParseGoalSpecRejectsEachRule`: 테이블 테스트로 §10 검증 규칙 하나당 최소 1개의 거부 입력 (id 형식, 중복 id, 없는 dep, 자기 dep, 사이클 3노드, title 길이, spec 크기, 모르는 키, `touches`의 절대 경로·`..`·51개).
+   `TestStartableExcludesOverlappingTouches`: 접두 겹침, 대소문자·`\\` 정규화, 빈 `touches`는 혼자 실행.
 2. `TestValidateReportsCyclePath`: 사이클 오류에 경로가 들어 있다.
 3. `TestReadyOrderIsDeterministic`: 같은 입력을 섞어 넣어도 같은 순서.
 4. `TestNextCoversTransitionTable`: §4.2 표의 모든 허용 전이 + 금지 전이 표본 10개 이상.
-5. `TestAttemptCountingRules`: `interrupted`·`Reset`은 attempt를 늘리지 않고, 다른 실패는 늘리며, `max_attempts`에서 blocked, `Retry`는 0으로 돌린다.
+5. `TestAttemptCountingRules`: `interrupted`·`provider_unavailable`·`provider_rejected`·`needs_input`·`Reset`은 attempt를 늘리지 않고, 다른 실패는 늘리며, `max_attempts`에서 blocked, `Retry`는 0으로 돌리고 `Answer`는 유지한다.
 6. 패키지가 `database/sql`, `time`, `os`를 import하지 않는다.
 
 **범위 밖.** 저장, 스케줄링.
@@ -125,7 +127,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 **산출물.**
 
 - `Open(ctx, projectPath, branch) (*Repo, error)`: §9의 요건 검사(git 버전, toplevel 일치, non-bare, 브랜치 존재, 경로 길이).
-- `Head(ctx) (commit, error)`, `AddWorktree(ctx, path, branch, base)`, `RemoveWorktree(ctx, path, branch)`, `Capture(ctx, worktree, message) (commit, error)` (빈 변경이면 `ErrNothingToCommit`), `Diff(ctx, base, head) ([]byte, truncated bool, error)`(상한 인자), `DiffStat`, `PrepareIntegration(ctx) (path, error)`(integration worktree 생성·재생성), `Merge(ctx, integrationPath, head, candidate) (merged commit, error)`(ff면 candidate 그대로, 아니면 `--no-ff` 커밋; conflict면 abort 후 `ErrMergeConflict{Files}`), `UpdateBranch(ctx, new, expectedOld) error`(CAS 실패는 `ErrBranchMoved{Actual}`), `PrimaryCheckout(ctx) (path string, checkedOut bool, clean bool, err error)`, `FastForwardCheckout(ctx, path, commit) error`.
+- `Head(ctx) (commit, error)`, `AddWorktree(ctx, path, branch, base)`, `RemoveWorktree(ctx, path, branch)`, `Capture(ctx, worktree, message) (commit, error)` (빈 변경이면 `ErrNothingToCommit`), `Salvage(ctx, worktree, base, patchPath) (bytes int, error)`(§9, 임시 index 사용), `ChangedFiles(ctx, base, head) ([]string, error)`, `Diff(ctx, base, head) ([]byte, truncated bool, error)`(상한 인자), `DiffStat`, `PrepareIntegration(ctx) (path, error)`(integration worktree 생성·재생성), `Merge(ctx, integrationPath, head, candidate) (merged commit, error)`(ff면 candidate 그대로, 아니면 `--no-ff` 커밋; conflict면 abort 후 `ErrMergeConflict{Files}`), `UpdateBranch(ctx, new, expectedOld) error`(CAS 실패는 `ErrBranchMoved{Actual}`), `PrimaryCheckout(ctx) (path string, checkedOut bool, clean bool, err error)`, `FastForwardCheckout(ctx, path, commit) error`.
 - 모든 호출은 §9의 `-c` 옵션·환경을 공통 runner 하나로 적용한다. 출력 상한 1 MiB.
 
 **변경 허용 경로.** `core/gitops/**`, `docs/core/DESIGN.md` §9(설계 결함 수정만).
@@ -133,7 +135,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 **완료 조건.** 모든 테스트는 `t.TempDir()`에 `git init`한 실제 저장소를 쓴다.
 
 1. `TestOpenRejectsBareLinkedAndWrongBranch`: bare 저장소, linked worktree 경로, 없는 브랜치 각각 거부.
-2. `TestCaptureCommitsOnlyTrackedChanges`: `.gitignore`된 파일은 커밋되지 않고, 변경 없음은 `ErrNothingToCommit`.
+2. `TestCaptureCommitsOnlyTrackedChanges`: `.gitignore`된 파일은 커밋되지 않고, 변경 없음은 `ErrNothingToCommit`. `TestSalvageIncludesUntrackedAndLeavesIndexUntouched`.
 3. `TestMergeFastForwardAndNoFF`: head 불변이면 ff, 이동했으면 merge commit(부모 2개).
 4. `TestMergeConflictAbortsCleanly`: conflict 후 integration worktree가 깨끗하고 `ErrMergeConflict.Files`에 파일명.
 5. `TestUpdateBranchCAS`: expected_old 불일치 시 ref 불변, `ErrBranchMoved.Actual` 정확.
@@ -211,8 +213,9 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **산출물.**
 
-- `Provider` interface(§7.1), `Run(ctx, Spec) (Result, error)`; `Spec{Role, Worktree, BaseCommit, CandidateCommit(reviewer), Instructions, Packet string, Model, Effort, Limits, RunAllow [][]string, Clock, Provider, Sink}`; `Sink`는 events를 받을 콜백(`ModelRequest`, `ModelResponse`, `ToolCall`, `ToolResult`, `Note`) — store를 import하지 않는다.
-- `Result{Kind: submit|submit_review, Submit *Submit, Review *Review, Usage}`; 실패는 `RunError{Failure graph.Failure, Cause error}` — 단, agent는 graph를 import하지 않으므로 `Failure`는 문자열이고 engine이 변환한다.
+- `Provider` interface(§7.1), `Run(ctx, Spec) (Result, error)`; `Spec{Role, Worktree, BaseCommit, CandidateCommit(reviewer), Instructions, Packet string, Resume *Conversation, RoundMessage string, Model, Effort, Limits, RunAllow [][]string, Clock, Provider, Sink}`; `Conversation{Items []codex.Item}`은 이전 round의 전체 대화이며 fix round에서 engine이 넘긴다. `Sink`는 events를 받을 콜백(`ModelRequest`, `ModelResponse`, `ToolCall`, `ToolResult`, `Note`) — store를 import하지 않는다.
+- `Result{Kind: submit|submit_review|ask_user, Submit *Submit, Review *Review, Question *Question, Conversation Conversation, Usage}`; 실패는 `RunError{Failure string, Cause error}` — agent는 graph를 import하지 않으므로 문자열이고 engine이 변환한다.
+- `Submit.Dispositions`는 round 메시지에 findings가 있었으면 전부 채워져야 하며 아니면 거부 후 재요구.
 - tool 구현(§7.3 전부), 경로 검증(§7.3 첫 문단), 출력 상한(§7.4), 입력 축약(§7.5), 예산·무진전(§7.6), 패킷 조립 함수 `BuildPacket(PacketInput) string`(§7.7 제목·순서).
 - `roles/implementer/agent.md`, `roles/reviewer/agent.md` 재작성(§12). 기존 내용은 참고만.
 
@@ -220,7 +223,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **완료 조건.** fake provider는 "다음에 돌려줄 Items"를 큐로 가진 구조체.
 
-1. `TestLoopEndsOnSubmitAndIgnoresLaterCalls`.
+1. `TestLoopEndsOnSubmitAndIgnoresLaterCalls`, `TestLoopEndsOnAskUser`, `TestResumeAppendsRoundMessageToPriorItems`(이전 items가 보존되고 round 메시지가 마지막 user message), `TestSubmitInFixRoundRequiresAllDispositions`.
 2. `TestPathEscapeIsDenied`: `..`, 절대 경로, worktree 밖을 가리키는 symlink, `.git/config`, `.theora/x` 각각 거부되고 run은 계속; 10회 누적 시 `tool_denied`.
 3. `TestEditFileRequiresExactlyOneMatch`.
 4. `TestRunToolHonorsAllowlistAndLimits`: `["go","version"]` 허용, `["rm","-rf"]` 거부, 출력 64 KiB 캡, timeout.
@@ -229,8 +232,8 @@ git checkout -b core/p1 main && git push -u origin core/p1
 7. `TestInputElisionOldestToolOutputFirst`: 상한 초과 시 가장 오래된 `function_call_output`부터 치환, message는 불변.
 8. `TestBudgetAndNoProgress`: 토큰 초과 → `budget_exhausted`; 동일 호출 4회 → 교정 메시지 1회 → 다시 4회 → `no_progress`; 가짜 시계로 wall 초과.
 9. `TestNoStepCap`: 500회 tool 호출 뒤 submit 해도 성공.
-10. `TestPacketLayout`: §7.7 제목 6개가 순서대로, fix round와 conflict 힌트 포함 여부.
-11. `TestRoleContractsLengthAndContent`: 두 agent.md가 4,000–16,000자, implementer에 `submit`, reviewer에 `submit_review`·`blocking` 단어 포함.
+10. `TestPacketLayout`: §7.7 제목 6개가 순서대로, `# Previous attempt`의 salvage patch·gate 출력·findings, `# Operator answer`, reviewer의 `# Prior findings`·`# Changes outside declared touches`, round 메시지 형식.
+11. `TestRoleContractsLengthAndContent`: 두 agent.md가 4,000–16,000자, implementer에 `submit`·`ask_user`·`dispositions`, reviewer에 `submit_review`·`blocking`·`Prior findings` 단어 포함.
 
 **범위 밖.** 스케줄링, 저장, Codex 외 provider.
 
@@ -254,10 +257,13 @@ git checkout -b core/p1 main && git push -u origin core/p1
 1. `TestE2EHappyPathSingleTask` — 구현(파일 1개 작성)→gate→review pass→ff merge→done. main 전진, worktree 삭제, 6개 stage의 run 행과 events 존재.
 2. `TestE2EDependencyOrder` — t1→t2. t2의 base_commit == t1의 merged_commit.
 3. `TestE2EParallelTasksSerializedMerge` — 독립 2개 동시 실행, 두 번째 merge는 no-ff + merged tree gate 재실행.
-4. `TestE2EGateFailureTriggersFixRound` — 패킷에 gate 출력 포함, round 2에서 통과.
-5. `TestE2EReviewRejectionThenPass`와 `TestE2ERoundsExhaustedConsumeAttempt`.
+4. `TestE2EGateFailureTriggersFixRound` — round 2 요청의 items가 round 1 대화를 포함하고 마지막 메시지에 gate 출력, round 2에서 통과. candidate 브랜치에 커밋 2개.
+5. `TestE2EReviewRejectionThenPass`(round 2 reviewer packet에 `# Prior findings`와 dispositions, 거절된 finding이 닫힘)와 `TestE2ERoundsExhaustedConsumeAttempt`.
 6. `TestE2EEmptyCandidateFailsAttempt`, `TestE2ENoSubmitFailsAttempt`.
-7. `TestE2EMergeConflictRetriesOnNewBase` — 외부 커밋으로 충돌 유발, 다음 attempt 패킷에 이전 diff, 새 base에서 성공.
+7. `TestE2EMergeConflictRetriesOnNewBase` — 외부 커밋으로 충돌 유발, salvage patch 파일 생성, 다음 attempt 패킷의 `# Previous attempt`에 그 patch, 새 base에서 성공.
+7b. `TestE2ETouchesPreventConcurrentStart` — 겹치는 `touches` 두 Task는 순차, `touches` 없는 Task는 혼자.
+7c. `TestE2EProviderUnavailableBacksOffWithoutConsumingAttempt` — attempt 동일, 가짜 시계로 1m→2m→4m, 성공 후 초기화.
+7d. `TestE2EAskUserBlocksAndAnswerResumes` — `needs_input` blocked, `Answer` 전이 후 packet에 `# Operator answer`, attempt 유지.
 8. `TestE2EDirtyPrimaryCheckoutWaits` — ref 불변·WARN 1회·attempt 미소모, 정리 후 ff-only 적용.
 9. `TestE2ERestartResetsRunningTask` — implement 도중 ctx 취소 → 재생성 → `interrupted` run, worktree 없음, attempt 동일, 이후 완료.
 10. `TestE2EBudgetExhaustedCountsAsAttempt`, `TestE2ENoProgress`.
@@ -286,7 +292,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 **완료 조건.**
 
 1. `TestConfigRoundTripAndUnknownKeyRejected`, `TestConfigDefaultsMatchDesign`(§11 블록과 비교).
-2. `TestInitRefusesExistingConfig`, `TestGoalAddIsAllOrNothing`(JSON 하나에 잘못된 Task가 있으면 Goal도 없음).
+2. `TestInitRefusesExistingConfig`, `TestGoalAddIsAllOrNothing`(JSON 하나에 잘못된 Task가 있으면 Goal도 없음), `TestTaskAnswerOnlyForNeedsInput`(다른 blocked 사유에는 거부).
 3. `TestRunRefusesSecondInstance`(lock).
 4. `TestStatusAndLogOutputs`: store에 심은 데이터로 표·로그 출력 스냅샷 비교.
 5. `TestStructurecheckSubcommandPropagatesExit`: 임시 Go 모듈에 hard violation 파일을 심고 exit 1 전달.
