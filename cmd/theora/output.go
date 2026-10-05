@@ -70,6 +70,11 @@ func runLabel(run store.Run) string {
 	return label
 }
 
+type logEntry struct {
+	run store.Run
+	store.Event
+}
+
 func logOutput(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
 	ref, err := taskReference(a.values[0])
 	if err != nil {
@@ -87,31 +92,50 @@ func logOutput(ctx context.Context, s *store.Store, a arguments, out io.Writer) 
 		return 1, err
 	}
 	found := a.run == 0
+	var entries []logEntry
 	for _, run := range runs {
 		if a.run != 0 && run.ID != a.run {
 			continue
 		}
 		found = true
-		if err := writeRun(ctx, s, run, a.raw, out); err != nil {
+		events, err := s.Events(ctx, run.ID)
+		if err != nil {
 			return 1, err
+		}
+		if len(events) == 0 {
+			events = []store.Event{{At: run.StartedAt}}
+		}
+		for _, event := range events {
+			entries = append(entries, logEntry{run: run, Event: event})
 		}
 	}
 	if !found {
 		return 1, fmt.Errorf("run %d not found for selected task and attempt", a.run)
 	}
+	if err := writeLog(entries, a.raw, out); err != nil {
+		return 1, err
+	}
 	return 0, nil
 }
 
-func writeRun(ctx context.Context, s *store.Store, run store.Run, raw bool, out io.Writer) error {
-	if _, err := fmt.Fprintf(out, "run %d %s [%s]\n", run.ID, runLabel(run), run.Status); err != nil {
-		return err
-	}
-	events, err := s.Events(ctx, run.ID)
-	if err != nil {
-		return err
-	}
-	sort.SliceStable(events, func(i, j int) bool { return events[i].At.Before(events[j].At) })
-	for _, event := range events {
+func writeLog(entries []logEntry, raw bool, out io.Writer) error {
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].At.Equal(entries[j].At) {
+			return entries[i].Seq < entries[j].Seq
+		}
+		return entries[i].At.Before(entries[j].At)
+	})
+	var lastRun int64
+	for _, event := range entries {
+		if event.run.ID != lastRun {
+			if _, err := fmt.Fprintf(out, "run %d %s [%s]\n", event.run.ID, runLabel(event.run), event.run.Status); err != nil {
+				return err
+			}
+			lastRun = event.run.ID
+		}
+		if event.Seq == 0 {
+			continue
+		}
 		line := event.Payload
 		if !raw {
 			line = fmt.Sprintf("%s %s %s", event.At.UTC().Format(time.RFC3339), event.Kind, line)

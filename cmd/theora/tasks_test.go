@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -150,5 +151,93 @@ func TestTaskRetryResetsAttemptAndRejectsReady(t *testing.T) {
 	task, err := s.Task(context.Background(), ref)
 	if code != 0 || err != nil || task.Attempt != 0 || task.Status != graph.ReadyStatus || strings.TrimSpace(stderr) != "" {
 		t.Fatalf("retry: %d %s %+v %v", code, stderr, task, err)
+	}
+}
+
+func TestTaskCommandsRejectHeldLock(t *testing.T) {
+	if len(os.Args) > 3 && os.Args[2] == "--" {
+		os.Exit(execute(context.Background(), os.Args[4:], os.Args[3], os.Stdout, os.Stderr))
+	}
+	for _, command := range []string{"answer", "retry"} {
+		t.Run(command, func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			id := seedRun(t, s, "implement", 1)
+			if err := s.FinishRun(context.Background(), id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+			// Stop the first answer at the boundary between its note and transition.
+			path := filepath.Join(dir, ".theora", "data", "task.lock")
+			writeTestFile(t, path, "first operator\n")
+			if err := appendAnswer(context.Background(), s, ref, "needs_input: Choose?", "Option A"); err != nil {
+				t.Fatal(err)
+			}
+			rejectOverlappingTaskProcess(t, dir, command)
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != "first operator\n" {
+				t.Fatalf("lock owner changed: %q %v", data, err)
+			}
+			task, err := s.Task(context.Background(), ref)
+			if err != nil || task.Status != graph.Blocked || task.Attempt != 1 || task.BlockedReason != "needs_input: Choose?" {
+				t.Fatalf("overlapping task changed: %+v %v", task, err)
+			}
+			events, err := s.Events(context.Background(), id)
+			if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, "Option A") {
+				t.Fatalf("overlapping answer changed: %+v %v", events, err)
+			}
+			transitionTask(t, s, ref, graph.Event{Kind: graph.Answer})
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func rejectOverlappingTaskProcess(t *testing.T, dir, command string) {
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-test.run=^TestTaskCommandsRejectHeldLock$", "--", dir, "task", command, "g/t"}
+	if command == "answer" {
+		args = append(args, "Option B")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, binary, args...).CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(string(output), "task lock") {
+		t.Fatalf("overlapping %s: %v %s", command, err, output)
+	}
+}
+
+func TestTaskCommandErrorsReleaseLock(t *testing.T) {
+	for _, args := range [][]string{
+		{"task", "retry", "missing/t"},
+		{"task", "answer", "g/t", " "},
+		{"task", "answer", "g/t", "Option A"},
+	} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+			code, _, stderr := invoke(t, dir, args...)
+			if code == 0 || stderr == "" {
+				t.Fatalf("invalid task command succeeded: %d %s", code, stderr)
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "task.lock")); !os.IsNotExist(err) {
+				t.Fatalf("task lock leaked: %v", err)
+			}
+			code, _, stderr = invoke(t, dir, "task", "retry", "g/t")
+			task, err := s.Task(context.Background(), ref)
+			if code != 0 || err != nil || task.Attempt != 0 || task.Status != graph.ReadyStatus {
+				t.Fatalf("retry after error: %d %s %+v %v", code, stderr, task, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "task.lock")); !os.IsNotExist(err) {
+				t.Fatalf("successful retry leaked task lock: %v", err)
+			}
+		})
 	}
 }

@@ -34,7 +34,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		}
 		return addGoal(ctx, s, path)
 	case "task retry", "task answer":
-		return taskCommand(ctx, s, a)
+		return taskCommand(ctx, s, a, project)
 	case "status":
 		err = statusOutput(ctx, s, a.values, out)
 	case "log":
@@ -64,10 +64,25 @@ func taskReference(text string) (graph.TaskRef, error) {
 	return graph.TaskRef{GoalID: parts[0], ID: parts[1]}, nil
 }
 
-func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) {
+func taskCommand(ctx context.Context, s *store.Store, a arguments, project string) (code int, err error) {
 	ref, err := taskReference(a.values[0])
 	if err != nil {
 		return 2, err
+	}
+	// Keep the answer note and transition together across operator processes.
+	path := filepath.Join(project, ".theora", "data", "task.lock")
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return 1, fmt.Errorf("acquire task lock (another task command may be running): %w", err)
+	}
+	defer func() {
+		err = errors.Join(err, os.Remove(path))
+		if err != nil && code == 0 {
+			code = 1
+		}
+	}()
+	if err := lock.Close(); err != nil {
+		return 1, err
 	}
 	task, err := s.Task(ctx, ref)
 	if err != nil {

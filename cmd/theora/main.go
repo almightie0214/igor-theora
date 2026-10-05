@@ -95,6 +95,12 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 }
 
 func validateArguments(a arguments, fs *flag.FlagSet) error {
+	if strings.TrimSpace(a.project) == "" {
+		return errors.New("--project must not be blank")
+	}
+	if strings.TrimSpace(a.branch) == "" {
+		return errors.New("--branch must not be blank")
+	}
 	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "status": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "structurecheck": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {

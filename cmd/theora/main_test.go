@@ -45,3 +45,20 @@ func TestArgumentsAndVersion(t *testing.T) {
 		t.Fatalf("version: %d %q %q", code, out, stderr)
 	}
 }
+
+func TestInitRejectsBlankFlags(t *testing.T) {
+	for _, flag := range []string{"--branch", "--project"} {
+		for _, value := range []string{"", " \t\n"} {
+			t.Run(flag+"="+value, func(t *testing.T) {
+				dir := t.TempDir()
+				code, _, stderr := invoke(t, dir, "init", flag, value)
+				if code != 2 || !strings.Contains(stderr, flag+" must not be blank") {
+					t.Errorf("blank flag: %d %s", code, stderr)
+				}
+				if _, err := os.Stat(filepath.Join(dir, ".theora")); !os.IsNotExist(err) {
+					t.Errorf("invalid arguments created project state: %v", err)
+				}
+			})
+		}
+	}
+}

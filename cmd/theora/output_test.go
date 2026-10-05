@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestStatusAndLogOutputs(t *testing.T) {
@@ -32,6 +33,49 @@ func TestStatusAndLogOutputs(t *testing.T) {
 	want = "run 1 g/t/a1/implement-r1 [running]\n{\"message\":\"hello\"}\n"
 	if code != 0 || out != want || stderr != "" {
 		t.Fatalf("raw: %d %q %s", code, out, stderr)
+	}
+}
+
+func TestLogInterleavesMergeAndGateEvents(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	mergeID := seedRun(t, s, "merge", 0)
+	gateID := seedRun(t, s, "gate", 1)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, event := range []store.Event{
+		{RunID: gateID, At: at.Add(time.Second), Kind: "tool_result", Payload: `{"gate":"passed"}`},
+		{RunID: mergeID, At: at, Kind: "note", Payload: `{ "phase": "start" }`},
+		{RunID: mergeID, At: at.Add(time.Second), Kind: "note", Payload: `{"phase":"complete"}`},
+	} {
+		if err := s.AppendEvent(context.Background(), event.RunID, event.Kind, event.Payload, event.At); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"chronological", nil, "run 1 g/t/a1/merge [running]\n2026-01-02T03:04:05Z note { \"phase\": \"start\" }\nrun 2 g/t/a1/gate-r1 [running]\n2026-01-02T03:04:06Z tool_result {\"gate\":\"passed\"}\nrun 1 g/t/a1/merge [running]\n2026-01-02T03:04:06Z note {\"phase\":\"complete\"}\n"},
+		{"raw", []string{"--raw"}, "run 1 g/t/a1/merge [running]\n{ \"phase\": \"start\" }\nrun 2 g/t/a1/gate-r1 [running]\n{\"gate\":\"passed\"}\nrun 1 g/t/a1/merge [running]\n{\"phase\":\"complete\"}\n"},
+		{"selected", []string{"--run", "1", "--attempt", "1"}, "run 1 g/t/a1/merge [running]\n2026-01-02T03:04:05Z note { \"phase\": \"start\" }\n2026-01-02T03:04:06Z note {\"phase\":\"complete\"}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, stderr := invoke(t, dir, append([]string{"log", "g/t"}, tc.args...)...)
+			if code != 0 || out != tc.want || stderr != "" {
+				t.Fatalf("log: %d %q %s; want %q", code, out, stderr, tc.want)
+			}
+		})
+	}
+}
+
+func TestLogShowsRunWithoutEvents(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	seedRun(t, s, "prepare", 0)
+	code, out, stderr := invoke(t, dir, "log", "g/t")
+	if code != 0 || out != "run 1 g/t/a1/prepare [running]\n" || stderr != "" {
+		t.Fatalf("eventless run: %d %q %s", code, out, stderr)
 	}
 }
 
