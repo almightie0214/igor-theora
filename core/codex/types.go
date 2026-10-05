@@ -107,9 +107,13 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		items = []Item{}
 	}
 	body := map[string]any{"model": req.Model, "instructions": req.Instructions,
-		"input": items, "tools": toolList, "tool_choice": "auto", "parallel_tool_calls": false,
+		"input": items, "tools": toolList, "parallel_tool_calls": false,
 		"reasoning": map[string]string{"effort": req.Effort, "summary": "auto"},
 		"store":     false, "stream": true}
+	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
+	if include || len(req.Tools) > 0 {
+		body["tool_choice"] = "auto"
+	}
 	if include {
 		body["include"] = []string{"reasoning.encrypted_content"}
 	}
