@@ -1,0 +1,136 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+type Usage struct{ Input, Output int }
+
+type Run struct {
+	ID                                                  int64
+	GoalID, TaskID                                      string
+	Attempt, Round                                      int
+	Stage, Status                                       string
+	Failure                                             graph.Failure
+	StartedAt, FinishedAt                               time.Time
+	Worktree, BaseCommit, CandidateCommit, MergedCommit string
+	Usage                                               Usage
+	Result                                              string
+}
+
+// StartRun always opens a new row, including repeated stages of the same attempt.
+// ID and terminal fields are output-only; commit fields describe the known input.
+func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
+	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Usage != (Usage{}) {
+		return 0, fmt.Errorf("start run requires empty output fields")
+	}
+	if run.Status != "" && run.Status != "running" {
+		return 0, fmt.Errorf("start run requires running status")
+	}
+	if run.Attempt < 1 || run.Round < 0 {
+		return 0, fmt.Errorf("start run requires positive attempt and nonnegative round")
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit)
+		VALUES(?,?,?,?,?,'running',?,?,?,?,?)`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, timestamp(run.StartedAt), run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit)
+	if err != nil {
+		return 0, fmt.Errorf("start run: %w", err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("read run id: %w", err)
+	}
+	return id, nil
+}
+
+// FinishRun closes an open run once. Result is the stage's JSON, retained verbatim.
+func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) error {
+	if err := checkRunFinish(status, failure, usage); err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET status=?,failure=?,result=?,input_tokens=?,output_tokens=?,finished_at=? WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, timestamp(finishedAt), id)
+	return affected(res, err, "finish open run")
+}
+
+func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
+	if usage.Input < 0 || usage.Output < 0 {
+		return fmt.Errorf("run usage must not be negative")
+	}
+	switch status {
+	case "succeeded":
+		if failure != "" {
+			return fmt.Errorf("successful run cannot have failure")
+		}
+	case "interrupted":
+		if failure != graph.Interrupted {
+			return fmt.Errorf("interrupted run requires interrupted failure")
+		}
+	case "failed":
+		switch failure {
+		case graph.NoSubmit, graph.EmptyCandidate, graph.GateFailed, graph.ReviewRejected, graph.MergeConflict, graph.MergedGateFailed, graph.MergeRaced, graph.BudgetExhausted, graph.NoProgress, graph.ProviderUnavailable, graph.ProviderRejected, graph.ToolDenied, graph.NeedsInput, graph.Interrupted, graph.InternalError:
+		default:
+			return fmt.Errorf("unknown run failure: %q", failure)
+		}
+	default:
+		return fmt.Errorf("invalid terminal run status: %q", status)
+	}
+	return nil
+}
+
+const runColumns = `id,goal_id,task_id,attempt,round,stage,status,COALESCE(failure,''),started_at,COALESCE(finished_at,''),
+	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,COALESCE(result,'')`
+
+func scanRun(row interface{ Scan(...any) error }) (Run, error) {
+	var run Run
+	var started, finished string
+	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Result)
+	if err != nil {
+		return run, fmt.Errorf("read run: %w", err)
+	}
+	if run.StartedAt, err = time.Parse(time.RFC3339, started); err != nil {
+		return run, fmt.Errorf("read run start: %w", err)
+	}
+	if finished != "" {
+		if run.FinishedAt, err = time.Parse(time.RFC3339, finished); err != nil {
+			return run, fmt.Errorf("read run finish: %w", err)
+		}
+	}
+	return run, nil
+}
+
+func (s *Store) OpenRuns(ctx context.Context, ref graph.TaskRef) ([]Run, error) {
+	return s.runs(ctx, "goal_id=? AND task_id=? AND status='running'", ref.GoalID, ref.ID)
+}
+
+// Runs returns all attempts when attempt is nil, otherwise only that attempt.
+func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Run, error) {
+	if attempt != nil {
+		return s.runs(ctx, "goal_id=? AND task_id=? AND attempt=?", ref.GoalID, ref.ID, *attempt)
+	}
+	return s.runs(ctx, "goal_id=? AND task_id=?", ref.GoalID, ref.ID)
+}
+
+func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+runColumns+" FROM runs WHERE "+where+" ORDER BY id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("query runs: %w", err)
+	}
+	defer rows.Close()
+	var runs []Run
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, rows.Err()
+}
+
+// LastRun returns sql.ErrNoRows (wrapped) when no run matches the task and stage.
+func (s *Store) LastRun(ctx context.Context, ref graph.TaskRef, stage string) (Run, error) {
+	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id=? AND task_id=? AND stage=? ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID, stage))
+}
