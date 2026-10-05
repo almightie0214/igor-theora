@@ -19,14 +19,12 @@
 | `TestProcessAndSubsystemImportBoundaries` 위반 | 5건 (Studio→Flow, Studio→Crew 포함) |
 | 마지막 PR 병합 이후 main 직접 push | 17커밋 (리뷰 없음) |
 
-구현→구조 gate→독립 리뷰→main 통합의 한 루프가 한 번도 끝까지 닫힌 적이 없다.
-코드의 대부분은 아직 존재하지 않는 동작의 복구·재개·정산 경로다.
+구현→gate→리뷰→main 통합 루프가 한 번도 끝까지 닫힌 적이 없다.
 
 ### 0.2 결정
 
-**기존 실행 코어(Flow·Studio·Bridge·Maestro, 약 9.3만 줄)를 폐기하고, 하나의 최소 루프만 수행하는 새 코어를 예산 안에서 다시 세운다.**
-살릴 것은 코드가 아니라 검증된 사실(Codex wire 형식, OAuth refresh 형식, Git 조작 순서)과 설계 원칙이다.
-기존 코드는 참고 자료이며 import하지 않는다. 필요가 실제로 생긴 시점에만 복사한다.
+기존 실행 코어(Flow·Studio·Bridge·Maestro, 약 9.3만 줄)를 폐기하고, 최소 루프 하나만 수행하는 새 코어를 예산 안에서 다시 세운다.
+기존 코드는 import하지 않는다. 필요한 함수만 복사한다 (§2.2).
 
 ### 0.3 Phase 1의 유일한 목표
 
@@ -40,12 +38,11 @@ Goal(JSON) 등록
 → 다음 ready Task 자동 시작
 ```
 
-이 루프가 (a) 가짜 provider로 오프라인 end-to-end 테스트에서, (b) 실제 Codex 계정으로 이 저장소의 사소한 Task 하나에서 끝까지 돈 순간 Phase 1이 끝난다.
-그 전까지 아래 §1.3의 어떤 것도 구현하지 않는다.
+완료 조건은 §14. 그 전까지 §1.3의 어떤 것도 구현하지 않는다.
 
 ### 0.4 Auto-Relay(`1424e60`)에서 가져온 것과 가져오지 않은 것
 
-Auto-Relay의 루프는 Task 추가부터 다음 Task 진행까지 실제로 돌았다(`src/driver/tests/cases_14.rs` 등, stub provider). 그 뼈대는 이 설계와 같다: Task별 worktree, relay가 커밋하고 큐를 전진, report-only 읽기 전용 리뷰, fix 라운드 상한, 재기동 시 처음부터, 자동 push 없음. 그 위에서 다음을 가져온다.
+뼈대는 같다(Task별 worktree, relay가 커밋·전진, 읽기 전용 리뷰, fix 라운드 상한, 재기동 시 처음부터, 자동 push 없음). 추가로 가져온 것:
 
 | 가져옴 | 출처 | 반영 위치 |
 | --- | --- | --- |
@@ -58,22 +55,24 @@ Auto-Relay의 루프는 Task 추가부터 다음 Task 진행까지 실제로 돌
 | 커밋 메시지는 worker의 success 한 줄 (`commits.rs`) | candidate 커밋 제목 = `submit.summary` 첫 줄 | §9 |
 | 선언 밖 파일 변경은 경고로 reviewer에게 보임 | `touches` 밖 변경 파일 목록을 reviewer packet에 | §7.7 |
 
-가져오지 않는 것과 이유:
+가져오지 않는 것:
 
-- **accept 경로에 빌드·테스트 gate가 없는 점.** Auto-Relay는 `verify_gate`를 라운드 소진 뒤와 3-way merge 뒤에만 돌리고 평소에는 worker의 자기 검증을 믿는다 (`production.rs:36`). 이 설계는 gate를 candidate와 병합 tree에서 항상 돌린다.
-- **Spill** (`spill.rs`). fix 라운드가 소진돼도 HEAD가 빌드·테스트·lint를 통과하면 작업을 통합하고, 남은 finding을 sidecar로 넘긴 후속 Task `<id>-sN`을 새 세션·새 worktree에서 돌린다. 막힌 세션을 버리고 새 시선으로 잇는 장치다. 이 설계는 같은 목적을 "attempt 실패 → 새 attempt가 salvage patch와 findings를 받고 시작"으로 처리한다. 차이는 blocking finding이 남은 코드를 먼저 통합하느냐다. Phase 1은 통합하지 않는다. 리뷰가 timeout·usage limit으로 끝나지 못해도 spill하는 변형(`from_unreviewed_transient`)은 리뷰 안 된 코드를 통합하므로 가져오지 않는다.
-- **`TASK_MAX_STEPS = 300`** (`recall_policy.rs:54`). 스텝 상한은 두지 않는다 (§7.6).
-- **P0–P3 네 단계와 "finding이 하나라도 있으면 request_changes".** blocking/minor 둘로 충분하고, minor는 verdict에 영향을 주지 않는다.
-- **markdown 큐·명시 의존 없음·학습 메뉴·계정 rotation·staffing.** Phase 1 범위 밖이거나 DAG로 대체한다.
+| 항목 | Auto-Relay | Phase 1 |
+| --- | --- | --- |
+| accept 경로의 빌드·테스트 | 없음. `verify_gate`는 라운드 소진 뒤와 3-way merge 뒤에만 (`production.rs:36`) | candidate와 병합 tree에서 항상 (§6) |
+| Spill (`spill.rs`) | 라운드 소진 후 HEAD가 빌드·테스트·lint를 통과하면 통합하고, 남은 finding을 sidecar로 넘긴 후속 Task를 새 세션·새 worktree에서 실행. 리뷰가 timeout·usage limit으로 끝나지 못한 경우도 통합(`from_unreviewed_transient`) | 통합하지 않는다. attempt 실패 → 새 attempt가 salvage patch와 findings를 받는다 (§4.3). 새 세션·새 시선이라는 목적은 같다 |
+| `TASK_MAX_STEPS = 300` (`recall_policy.rs:54`) | 스텝 상한 | 없음 (§7.6) |
+| P0–P3, finding 1개면 `request_changes` | 네 단계 | blocking/minor. minor는 verdict에 무관 |
+| markdown 큐, 의존 문법 없음, 학습 메뉴, rotation, staffing | — | DAG로 대체하거나 Phase 2 |
 
-참고: Theora 문서가 Auto-Relay의 것으로 적어 온 "30초 연속 무응답 감시"는 Auto-Relay 코드에 존재하지 않는다 (reviewer idle 120s와 Igor MCP 호출 30s만 있다). 이 설계는 provider idle read 120s(§8.2)만 둔다.
+Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"는 Auto-Relay 코드에 없다. 이 설계는 provider idle read 120s만 둔다 (§8.2).
 
 ## 1. 범위
 
 ### 1.1 포함
 
 - 단일 바이너리 `cmd/theora` (CLI, foreground 실행). UI·HTTP API 없음.
-- provider는 Codex(ChatGPT 계정, Responses API) 하나. 인증은 Theora 자체의 OAuth PKCE 로그인(`theora login`)과 refresh로 수행한다. 다른 도구(Codex CLI 등)의 설치나 설정 파일에 의존하지 않는다. 이 원칙은 이후 추가되는 모든 provider에 적용한다.
+- provider는 Codex(ChatGPT 계정, Responses API) 하나. 로그인·refresh는 직접 한다 (§8.1).
 - 역할은 `implementer`, `reviewer` 둘. 역할 정본은 `roles/implementer/agent.md`, `roles/reviewer/agent.md`이며 Phase 1에서 다시 쓴다.
 - Task 병렬 실행(기본 2), 통합 직렬화.
 - 실패 정책: attempt 재시도(기본 3회)와 fix round(attempt당 기본 2회), 초과 시 `blocked`. 사람이 `retry`한다.
@@ -91,7 +90,7 @@ Auto-Relay의 루프는 Task 추가부터 다음 Task 진행까지 실제로 돌
 | 71개 테이블 | 5개 테이블 (§5) |
 | Room·Lane·Design Room·Plugin | 없음 |
 
-재개·정산·자동 복구를 빼는 것은 영구 결정이 아니라 **순서**다. 동작하는 루프 없이 복구 계층을 먼저 설계한 것이 기존 코어의 실패 원인이므로, Phase 1은 "중단되면 처음부터 다시 한다"를 채택안으로 삼는다. 일을 두 번 하는 비용이 측정으로 드러난 지점에만 Phase 2에서 재개를 설계한다. Phase 1 코드는 그것을 위한 확장점을 미리 두지 않는다.
+재개·정산·자동 복구는 순서상 뒤로 미룬 것이다. Phase 1은 "중단되면 처음부터 다시"를 채택하고, 재작업 비용이 측정된 지점에만 Phase 2에서 재개를 설계한다. Phase 1 코드는 그 확장점을 미리 두지 않는다.
 
 ### 1.3 Phase 2 이후로 미루는 것 (Phase 1 PR에 들어오면 blocking)
 
@@ -240,7 +239,11 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나�
    4. CAS 실패 또는 ff-only 실패(그 사이 head 이동)면 6-1로 돌아간다. 최대 3회, 초과 시 attempt 실패 `merge_raced`.
 7. **done** — `merged_commit` 기록, Task worktree 삭제, 의존 Task들의 pending→ready 재계산.
 
-attempt 실패 시: 먼저 **salvage** — worktree의 `base_commit` 대비 전체 diff(untracked 포함, `git add -A -n`이 아니라 임시 index에 add한 뒤 `diff --cached`)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓴다. 그 뒤 worktree와 브랜치를 삭제하고(단, `blocked`로 가는 마지막 attempt의 worktree는 조사용으로 남긴다) `tasks.attempt+1`, 상태 `ready`. 다음 attempt의 implement 입력(§7.7 `# Previous attempt`)에는 이전 attempt의 실패 종류, 마지막 `submit.summary`, salvage patch(최대 200 KiB, 초과분은 잘라내고 표시), 그리고 실패 원인이 `gate_failed`면 마지막 gate 출력, `review_rejected`면 마지막 findings를 넣는다. salvage patch는 자동으로 적용하지 않는다. 입력일 뿐이다.
+attempt 실패 시:
+1. salvage: worktree의 `base_commit` 대비 diff(untracked 포함, §9)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓴다.
+2. worktree와 브랜치를 삭제한다. `blocked`로 가는 마지막 attempt의 worktree는 남긴다.
+3. `tasks.attempt+1`, 상태 `ready`.
+4. 다음 attempt의 `# Previous attempt`(§7.7)에 실패 종류, 마지막 `submit.summary`, salvage patch(최대 200 KiB), `gate_failed`면 마지막 gate 출력, `review_rejected`면 마지막 findings를 넣는다. patch는 입력일 뿐 자동 적용하지 않는다.
 
 ### 4.4 run 실패 종류 (문자열 enum, 이 목록 밖의 값 금지)
 
@@ -255,7 +258,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_ch
 ### 4.5 동시성
 
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
-- **`touches` 배제.** Task JSON의 선택 필드 `touches`(경로 접두 목록)가 지금 `running`인 어떤 Task의 `touches`와 겹치면 그 Task는 이번 tick에 시작하지 않는다. 겹침 판정은 `/`로 정규화하고 소문자로 비교한 접두 일치다. `touches`가 없는 Task는 모든 경로를 건드리는 것으로 보아 **혼자만** 실행한다(다른 running이 없을 때 시작하고, 실행 중에는 다른 Task가 시작하지 않는다). `touches`는 스케줄링 힌트일 뿐 모델의 쓰기를 막지 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
+- `touches` 배제: Task의 `touches`(경로 접두 목록)가 `running`인 Task의 `touches`와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. `touches`가 없는 Task는 혼자만 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
 - engine은 tick(`tick_interval`, 기본 5s)마다: reset 필요 여부 → ready 계산 → 빈 슬롯만큼 attempt 시작. tick 밖에서 상태를 바꾸지 않는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
@@ -309,7 +312,7 @@ CREATE TABLE IF NOT EXISTS events (
 
 ## 6. Gate
 
-`config.gate.commands`: argv 배열의 배열. 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, `gate.timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 초과분은 버리며 잘렸음을 표시한다. 출력은 `<run worktree>/../gate/<run id>/<n>.out|.err`가 아니라 `events`에 `tool_result`로 넣는다 (파일 경로 금지, 모든 증거는 DB 한 곳).
+`config.gate.commands`: argv 배열의 배열. 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, `gate.timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 잘렸음을 표시한다. 출력은 `events`에 `tool_result`로 넣는다. 파일로 쓰지 않는다.
 
 Go 프로젝트 기본값 (`theora init`이 쓴다):
 
@@ -412,7 +415,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 
 ### 8.1 인증 (자체 OAuth PKCE)
 
-Theora는 어떤 외부 CLI나 그 설정 파일에도 의존하지 않는다. 로그인·저장·refresh를 직접 한다.
+외부 CLI나 그 설정 파일에 의존하지 않는다. 이후 provider도 같다.
 
 **저장.** `<project>/.theora/config/codex-auth.json` (0600, temp+rename 원자 교체): `{"access_token","refresh_token","id_token","account_id","expires_at"}`. 토큰 값은 로그·events·오류 문자열·stdout에 절대 넣지 않는다.
 
@@ -426,13 +429,11 @@ Theora는 어떤 외부 CLI나 그 설정 파일에도 의존하지 않는다. �
 5. `account_id` = `id_token`(없으면 `access_token`) JWT payload의 `https://api.openai.com/auth`.`chatgpt_account_id`. 서명은 검증하지 않는다 (값 추출만). 비어 있으면 로그인 실패 `account_id_missing`.
 6. 파일 저장 후 브라우저에는 "로그인 완료, 이 창을 닫으세요" 한 줄 HTML을 돌려주고 리스너를 닫는다. 전체 제한 시간 5분.
 7. 위 파라미터는 `legacy-core:internal/studio/codex_profile.go`, `codex_exchange.go`, `codex_acquisition.go`와 igor-sir `src/bootstrap/codex-oauth.ts`에서 동일하게 확인된 값이다. 실제 provider가 거부하면 **설계를 고치고 PR에 응답 원문(토큰 제외)을 근거로 적는다.**
-   - `originator`, `id_token_add_organizations`, `codex_cli_simplified_flow`는 OAuth 표준이 아니라 Codex CLI(`client_id` 소유자)가 auth 서버에 보내는 전용 힌트다. Theora는 그 `client_id`로 로그인하므로 CLI와 **같은 파라미터 집합**을 보낸다. 빼도 되는지 실험하지 않는다 — 이득이 없고 로그인 UI·토큰 claim이 달라질 위험만 있다.
+   - `originator`, `id_token_add_organizations`, `codex_cli_simplified_flow`는 OAuth 표준이 아니라 Codex CLI 전용 힌트다. 같은 `client_id`를 쓰므로 같은 집합을 보낸다. 빼는 실험은 하지 않는다.
 
 **refresh.** 만료(`expires_at` 60s 전) 또는 응답 401 시 **1회**: `POST https://auth.openai.com/oauth/token`, JSON `{"grant_type":"refresh_token","client_id":"app_EMoamEEZ73f0CkXaXp7hrann","refresh_token":...}`. 성공 시 파일 교체. 실패 시 run 실패 `provider_rejected`이고 engine은 **새 attempt를 시작하지 않고** `theora login`을 안내하며 tick을 계속한다 (auth 파일 mtime이 바뀌면 재개).
 
 **`theora logout`.** 파일을 삭제한다. provider 쪽 revoke는 하지 않는다.
-
-**다음 provider를 추가할 때의 규칙 (Phase 2).** 같은 패턴 — 자체 로그인 명령, 자체 0600 파일, 외부 도구 비의존 — 을 따른다. provider별 차이는 `core/codex`와 나란한 패키지 하나에 가둔다.
 
 ### 8.2 요청
 
