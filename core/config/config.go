@@ -1,0 +1,252 @@
+// Package config loads the single Theora configuration file.
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Project Project `json:"project"`
+	Gate    Gate    `json:"gate"`
+	Roles   Roles   `json:"roles"`
+	Limits  Limits  `json:"limits"`
+	Tools   Tools   `json:"tools"`
+}
+
+type Project struct {
+	Path          string `json:"path"`
+	Branch        string `json:"branch"`
+	RoleContracts string `json:"role_contracts"`
+}
+
+type Gate struct {
+	Commands [][]string `json:"commands"`
+	Timeout  Duration   `json:"timeout"`
+}
+
+type Role struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+type Roles struct {
+	Implementer Role `json:"implementer"`
+	Reviewer    Role `json:"reviewer"`
+}
+
+type Limits struct {
+	MaxParallelTasks       int      `json:"max_parallel_tasks"`
+	MaxAttempts            int      `json:"max_attempts"`
+	MaxFixRounds           int      `json:"max_fix_rounds"`
+	MaxTotalTokens         int      `json:"max_total_tokens"`
+	MaxRunDuration         Duration `json:"max_run_duration"`
+	MaxInputChars          int      `json:"max_input_chars"`
+	NoProgressWindow       int      `json:"no_progress_window"`
+	TickInterval           Duration `json:"tick_interval"`
+	DirtyPollInterval      Duration `json:"dirty_poll_interval"`
+	DirtyWaitLimit         Duration `json:"dirty_wait_limit"`
+	ProviderBackoffInitial Duration `json:"provider_backoff_initial"`
+	ProviderBackoffMax     Duration `json:"provider_backoff_max"`
+}
+
+type Tools struct {
+	RunAllow   [][]string `json:"run_allow"`
+	RunTimeout Duration   `json:"run_timeout"`
+}
+
+// Duration uses Go duration strings in JSON and nanoseconds in memory.
+type Duration time.Duration
+
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Duration(d).String())
+}
+
+func (d *Duration) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		return fmt.Errorf("decode duration string: %w", err)
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return fmt.Errorf("parse duration: %w", err)
+	}
+	*d = Duration(parsed)
+	return nil
+}
+
+// Default returns a fresh configuration; paths are supplied by the caller.
+func Default(projectPath, roleContracts string) Config {
+	return Config{
+		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts},
+		Gate: Gate{
+			Commands: [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "./...", "-count=1"}, {"theora", "structurecheck"}},
+			Timeout:  Duration(30 * time.Minute),
+		},
+		Roles: Roles{Implementer: Role{Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Model: "gpt-6.1-sol", Effort: "high"}},
+		Limits: Limits{
+			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
+			MaxTotalTokens: 4000000, MaxRunDuration: Duration(2 * time.Hour),
+			MaxInputChars: 400000, NoProgressWindow: 4,
+			TickInterval: Duration(5 * time.Second), DirtyPollInterval: Duration(30 * time.Second),
+			DirtyWaitLimit:         Duration(24 * time.Hour),
+			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
+		},
+		Tools: Tools{RunAllow: [][]string{{"go"}, {"git", "status"}, {"git", "diff"}, {"git", "log"}}, RunTimeout: Duration(15 * time.Minute)},
+	}
+}
+
+// Load infers the project from the config location and roles from this checkout.
+func Load(path string) (Config, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("resolve config path: %w", err)
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return Config{}, fmt.Errorf("read config: %w", err)
+	}
+	if err := rejectNull(data); err != nil {
+		return Config{}, err
+	}
+	root := filepath.Dir(filepath.Dir(filepath.Dir(abs)))
+	cfg := Default(root, DefaultRoles(root))
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("decode config: %w", err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return Config{}, fmt.Errorf("config must contain exactly one JSON object")
+	}
+	if err := cfg.validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// DefaultRoles locates roles in the source checkout, or projectPath for trimmed builds.
+func DefaultRoles(projectPath string) string {
+	_, source, _, ok := runtime.Caller(0)
+	if ok && filepath.IsAbs(source) {
+		return filepath.Join(filepath.Dir(source), "..", "..", "roles")
+	}
+	// A build with trimmed source paths cannot locate its Theora checkout.
+	// In that case the project supplies roles, or sets role_contracts explicitly.
+	return filepath.Join(projectPath, "roles")
+}
+
+// JSON null must not silently retain a default for an explicitly supplied key.
+func rejectNull(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("decode config JSON: %w", err)
+		}
+		if token == nil {
+			return fmt.Errorf("config values must not be null")
+		}
+	}
+}
+
+// Save atomically replaces path with a validated configuration, using mode 0600.
+func Save(path string, cfg Config) error {
+	if err := cfg.validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode config: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return fmt.Errorf("create config directory: %w", err)
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".theora-config-*")
+	if err != nil {
+		return fmt.Errorf("create config temporary file: %w", err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if err := file.Chmod(0600); err != nil {
+		return fmt.Errorf("set config permissions: %w", err)
+	}
+	if _, err := file.Write(append(data, '\n')); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		return fmt.Errorf("sync config: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close config: %w", err)
+	}
+	if err := os.Rename(file.Name(), path); err != nil {
+		return fmt.Errorf("replace config: %w", err)
+	}
+	return nil
+}
+
+func (c Config) validate() error {
+	for key, value := range map[string]string{"project.path": c.Project.Path, "project.role_contracts": c.Project.RoleContracts} {
+		if !filepath.IsAbs(value) {
+			return fmt.Errorf("%s must be an absolute path", key)
+		}
+	}
+	if strings.TrimSpace(c.Project.Branch) == "" {
+		return fmt.Errorf("project.branch must not be empty")
+	}
+	for key, value := range map[string]int{
+		"max_parallel_tasks": c.Limits.MaxParallelTasks, "max_attempts": c.Limits.MaxAttempts,
+		"max_fix_rounds": c.Limits.MaxFixRounds, "max_total_tokens": c.Limits.MaxTotalTokens,
+		"max_input_chars": c.Limits.MaxInputChars, "no_progress_window": c.Limits.NoProgressWindow,
+	} {
+		if value <= 0 {
+			return fmt.Errorf("limits.%s must be positive", key)
+		}
+	}
+	for key, value := range map[string]Duration{
+		"gate.timeout": c.Gate.Timeout, "tools.run_timeout": c.Tools.RunTimeout,
+		"limits.max_run_duration": c.Limits.MaxRunDuration, "limits.tick_interval": c.Limits.TickInterval,
+		"limits.dirty_poll_interval": c.Limits.DirtyPollInterval, "limits.dirty_wait_limit": c.Limits.DirtyWaitLimit,
+		"limits.provider_backoff_initial": c.Limits.ProviderBackoffInitial, "limits.provider_backoff_max": c.Limits.ProviderBackoffMax,
+	} {
+		if value <= 0 {
+			return fmt.Errorf("%s must be positive", key)
+		}
+	}
+	if c.Limits.ProviderBackoffMax < c.Limits.ProviderBackoffInitial {
+		return fmt.Errorf("limits.provider_backoff_max must be at least provider_backoff_initial")
+	}
+	if len(c.Gate.Commands) == 0 {
+		return fmt.Errorf("gate.commands must contain at least one command")
+	}
+	if err := validateCommands("gate.commands", c.Gate.Commands); err != nil {
+		return err
+	}
+	return validateCommands("tools.run_allow", c.Tools.RunAllow)
+}
+
+func validateCommands(key string, commands [][]string) error {
+	for i, argv := range commands {
+		if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+			return fmt.Errorf("%s[%d] must contain an executable", key, i)
+		}
+		for _, arg := range argv {
+			if strings.ContainsRune(arg, 0) {
+				return fmt.Errorf("%s[%d] must not contain NUL", key, i)
+			}
+		}
+	}
+	return nil
+}

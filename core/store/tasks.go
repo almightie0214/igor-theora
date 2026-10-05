@@ -1,0 +1,210 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+// AddGoal inserts a complete graph atomically. Input is the validated graph
+// returned by graph.ParseSpec; database constraints remain the final write gate.
+func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin goal: %w", err)
+	}
+	defer rollback(tx, &err)
+	now := timestamp(time.Now())
+	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,created_at) VALUES(?,?,?,?)", goal.ID, goal.Title, goal.Spec, now); err != nil {
+		return fmt.Errorf("insert goal: %w", err)
+	}
+	for _, task := range tasks {
+		if task.GoalID != goal.ID {
+			return fmt.Errorf("task %s belongs to a different goal", task.ID)
+		}
+		if err := checkNewTask(task); err != nil {
+			return fmt.Errorf("insert task %s: %w", task.ID, err)
+		}
+		touches := task.Touches
+		if touches == nil {
+			touches = []string{}
+		}
+		data, err := json.Marshal(touches)
+		if err != nil {
+			return fmt.Errorf("encode touches: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,status,attempt,blocked_reason,merged_commit,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?)`, task.GoalID, task.ID, task.Title, task.Spec, string(data), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
+		if err != nil {
+			return fmt.Errorf("insert task %s: %w", task.ID, err)
+		}
+	}
+	for _, edge := range edges {
+		if edge.GoalID != goal.ID {
+			return fmt.Errorf("edge belongs to a different goal")
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO task_edges(goal_id,from_task,to_task) VALUES(?,?,?)", edge.GoalID, edge.From, edge.To); err != nil {
+			return fmt.Errorf("insert edge: %w", err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit goal: %w", err)
+	}
+	return nil
+}
+
+func checkNewTask(task graph.Task) error {
+	if task.Status != graph.Pending && task.Status != graph.ReadyStatus {
+		return fmt.Errorf("new task status must be pending or ready, got %q", task.Status)
+	}
+	if task.Attempt != 0 {
+		return fmt.Errorf("new task attempt must be zero, got %d", task.Attempt)
+	}
+	if task.BlockedReason != "" {
+		return fmt.Errorf("new task must not have a blocked reason")
+	}
+	if task.MergedCommit != "" {
+		return fmt.Errorf("new task must not have a merged commit")
+	}
+	return nil
+}
+
+const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches"
+
+func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
+	var task graph.Task
+	var touches string
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
+		}
+		return task, fmt.Errorf("read task: %w", err)
+	}
+	if err := json.Unmarshal([]byte(touches), &task.Touches); err != nil {
+		return task, fmt.Errorf("decode touches: %w", err)
+	}
+	return task, nil
+}
+
+func (s *Store) Task(ctx context.Context, ref graph.TaskRef) (graph.Task, error) {
+	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
+}
+
+func (s *Store) Tasks(ctx context.Context, goalID string) ([]graph.Task, error) {
+	return s.tasks(ctx, "goal_id=?", goalID)
+}
+
+func (s *Store) RunningTasks(ctx context.Context) ([]graph.Task, error) {
+	return s.tasks(ctx, "status=?", graph.Running)
+}
+
+func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE "+where+" ORDER BY goal_id,id", arg)
+	if err != nil {
+		return nil, fmt.Errorf("query tasks: %w", err)
+	}
+	defer rows.Close()
+	var tasks []graph.Task
+	for rows.Next() {
+		task, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, task)
+	}
+	return tasks, rows.Err()
+}
+
+// ApplyTransition is the sole writer of an existing task. It checks the current
+// row and graph.Next in the same transaction before replacing lifecycle fields.
+func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph.Transition, now time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transition: %w", err)
+	}
+	defer rollback(tx, &err)
+	task, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
+	if err != nil {
+		return err
+	}
+	if err = checkTransition(ctx, tx, task, tr); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), ref.GoalID, ref.ID)
+	if err = affected(result, err, "apply transition"); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit transition: %w", err)
+	}
+	return nil
+}
+
+func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
+	var missing bool
+	if task.Status == graph.Pending {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_edges e JOIN tasks t ON t.goal_id=e.goal_id AND t.id=e.from_task
+			WHERE e.goal_id=? AND e.to_task=? AND t.status<>?)`, task.GoalID, task.ID, graph.Done).Scan(&missing)
+		if err != nil {
+			return fmt.Errorf("read dependencies: %w", err)
+		}
+	}
+	// Transition does not carry its source event. Ask graph.Next whether any
+	// applicable event produces exactly this result, keeping policy in graph.
+	events := []graph.Event{
+		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
+		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
+		{Kind: graph.Reset}, {Kind: graph.Retry}, {Kind: graph.Answer}, {Kind: graph.DirtyWaitExceeded},
+	}
+	limit := task.Attempt
+	if tr.To == graph.ReadyStatus {
+		limit++
+	}
+	events = append(events, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, Question: strings.TrimPrefix(tr.Reason, "needs_input: ")})
+	for _, event := range events {
+		if expected, err := graph.Next(task, event); err == nil && expected == tr {
+			return nil
+		}
+	}
+	return fmt.Errorf("apply transition to %s/%s: %w", task.GoalID, task.ID, graph.ErrTransitionNotAllowed)
+}
+
+func (s *Store) Goals(ctx context.Context) ([]graph.Goal, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id,title,spec FROM goals ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("query goals: %w", err)
+	}
+	defer rows.Close()
+	var goals []graph.Goal
+	for rows.Next() {
+		var goal graph.Goal
+		if err := rows.Scan(&goal.ID, &goal.Title, &goal.Spec); err != nil {
+			return nil, fmt.Errorf("read goal: %w", err)
+		}
+		goals = append(goals, goal)
+	}
+	return goals, rows.Err()
+}
+
+func (s *Store) Edges(ctx context.Context, goalID string) ([]graph.Edge, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,from_task,to_task FROM task_edges WHERE goal_id=? ORDER BY from_task,to_task", goalID)
+	if err != nil {
+		return nil, fmt.Errorf("query edges: %w", err)
+	}
+	defer rows.Close()
+	var edges []graph.Edge
+	for rows.Next() {
+		var edge graph.Edge
+		if err := rows.Scan(&edge.GoalID, &edge.From, &edge.To); err != nil {
+			return nil, fmt.Errorf("read edge: %w", err)
+		}
+		edges = append(edges, edge)
+	}
+	return edges, rows.Err()
+}

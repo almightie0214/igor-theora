@@ -57,7 +57,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 1. `git ls-files internal cmd web roles docs scripts | sort`의 결과가 정확히: `cmd/structurecheck/**`, `internal/structurecheck/**`, `roles/implementer/agent.md`, `roles/reviewer/agent.md`, `docs/README.md`, `docs/legacy.md`, `docs/code-structure-policy.md`, `docs/design/M1-B0-REPOSITORY-STRUCTURE-GATE.md`, `docs/core/*.md`, `scripts/check.sh`, `scripts/check.ps1`.
 2. `scripts/check.sh` exit 0 (Linux), `scripts/check.ps1` exit 0 (Windows, 구현자가 원문 첨부).
-3. `git grep -lE 'internal/(flow|studio|bridge|crew|maestro)' -- ':!docs/legacy.md' ':!docs/core/DESIGN.md'` 결과 없음.
+3. `git grep -nE 'internal/(flow|studio|bridge|crew|maestro)' -- ':!docs/legacy.md' ':!docs/core/DESIGN.md' ':!roles/' | grep -v 'legacy-core:'` 결과 없음. (`legacy-core:` 접두가 붙은 인용은 허용. `roles/`는 T06에서 다시 쓰므로 제외하며, T06의 완료 조건에 같은 grep을 `roles/` 포함으로 추가한다.)
 4. `TestPolicyImports`, `TestPolicyLineBudget`, `TestPolicyTableCount`, `TestPolicyNoPlatformTests`, `TestPolicyForbiddenIdentifiers`, `TestPolicyNoDirectClock`, `TestPolicyModuleDependencies` 가 존재하고 각각 통과 입력과 실패 fixture를 둘 다 검증한다.
 
 **범위 밖.** `core/` 아래 production 코드, 역할 계약 재작성, 새 문서.
@@ -101,8 +101,8 @@ git checkout -b core/p1 main && git push -u origin core/p1
 **산출물.**
 
 - `core/store/schema.sql`(§5 그대로, embed), `Open(path) (*Store, error)`(디렉터리 생성, PRAGMA, 멱등 schema), `Close`.
-- 쓰기: `AddGoal(ctx, Goal, []Task, []Edge)` 한 트랜잭션(중복이면 아무것도 쓰지 않음), `ApplyTransition(ctx, TaskRef, graph.Transition, now)` (상태·attempt·blocked_reason·merged_commit·updated_at를 전이에 따라 갱신하는 **유일한** Task 수정 경로), `StartRun(ctx, Run)`, `FinishRun(ctx, runID, status, failure, result, usage, finishedAt)`, `AppendEvent(ctx, runID, kind, payload, at)`.
-- 읽기: `Goals`, `Tasks(goalID)`, `Task(ref)`, `Edges(goalID)`, `RunningTasks`, `OpenRuns(ref)`, `Runs(ref, attempt?)`, `Events(runID)`, `LastRun(ref, stage)`.
+- 쓰기: `AddGoal(ctx, Goal, []Task, []Edge)` 한 트랜잭션(중복이면 아무것도 쓰지 않음), `ApplyTransition(ctx, TaskRef, graph.Transition, now)` (상태·attempt·blocked_reason·merged_commit·updated_at를 전이에 따라 갱신하는 **유일한** Task 수정 경로), `StartRun(ctx, Run) (id int64, err error)`(id는 `runs.id`가 발급), `FinishRun(ctx, runID int64, status, failure, result, usage, finishedAt)`, `AppendEvent(ctx, runID int64, kind, payload, at)`.
+- 읽기: `Goals`, `Tasks(goalID)`, `Task(ref)`, `Edges(goalID)`, `RunningTasks`, `OpenRuns(ref)`, `Runs(ref, attempt?)`(id 오름차순), `Events(runID)`, `LastRun(ref, stage)`(id가 가장 큰 행).
 - `Store`에는 UPDATE/DELETE events 경로가 없다.
 
 **변경 허용 경로.** `core/store/**`, `docs/core/DESIGN.md` §5(설계 결함 수정만).
@@ -213,7 +213,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **산출물.**
 
-- `Provider` interface(§7.1), `Run(ctx, Spec) (Result, error)`; `Spec{Role, Worktree, BaseCommit, CandidateCommit(reviewer), Instructions, Packet string, Resume *Conversation, RoundMessage string, Model, Effort, Limits, RunAllow [][]string, Clock, Provider, Sink}`; `Conversation{Items []codex.Item}`은 이전 round의 전체 대화이며 fix round에서 engine이 넘긴다. `Sink`는 events를 받을 콜백(`ModelRequest`, `ModelResponse`, `ToolCall`, `ToolResult`, `Note`) — store를 import하지 않는다.
+- `Provider` interface(§7.1), `Run(ctx, Spec) (Result, error)`; `Spec{Role, Worktree, BaseCommit, CandidateCommit(reviewer), Instructions, Packet string, Prior *Conversation, RoundMessage string, Model, Effort, Limits, RunAllow [][]string, Clock, Provider, Sink}`; `Conversation{Items []codex.Item}`은 이전 round의 전체 대화이며 fix round에서 engine이 넘긴다. `Sink`는 events를 받을 콜백(`ModelRequest`, `ModelResponse`, `ToolCall`, `ToolResult`, `Note`) — store를 import하지 않는다.
 - `Result{Kind: submit|submit_review|ask_user, Submit *Submit, Review *Review, Question *Question, Conversation Conversation, Usage}`; 실패는 `RunError{Failure string, Cause error}` — agent는 graph를 import하지 않으므로 문자열이고 engine이 변환한다.
 - `Submit.Dispositions`는 round 메시지에 findings가 있었으면 전부 채워져야 하며 아니면 거부 후 재요구.
 - tool 구현(§7.3 전부), 경로 검증(§7.3 첫 문단), 출력 상한(§7.4), 입력 축약(§7.5), 예산·무진전(§7.6), 패킷 조립 함수 `BuildPacket(PacketInput) string`(§7.7 제목·순서).
@@ -223,7 +223,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **완료 조건.** fake provider는 "다음에 돌려줄 Items"를 큐로 가진 구조체.
 
-1. `TestLoopEndsOnSubmitAndIgnoresLaterCalls`, `TestLoopEndsOnAskUser`, `TestResumeAppendsRoundMessageToPriorItems`(이전 items가 보존되고 round 메시지가 마지막 user message), `TestSubmitInFixRoundRequiresAllDispositions`.
+1. `TestLoopEndsOnSubmitAndIgnoresLaterCalls`, `TestLoopEndsOnAskUser`, `TestPriorAppendsRoundMessageToPriorItems`(이전 items가 보존되고 round 메시지가 마지막 user message), `TestSubmitInFixRoundRequiresAllDispositions`.
 2. `TestPathEscapeIsDenied`: `..`, 절대 경로, worktree 밖을 가리키는 symlink, `.git/config`, `.theora/x` 각각 거부되고 run은 계속; 10회 누적 시 `tool_denied`.
 3. `TestEditFileRequiresExactlyOneMatch`.
 4. `TestRunToolHonorsAllowlistAndLimits`: `["go","version"]` 허용, `["rm","-rf"]` 거부, 출력 64 KiB 캡, timeout.
@@ -234,6 +234,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 9. `TestNoStepCap`: 500회 tool 호출 뒤 submit 해도 성공.
 10. `TestPacketLayout`: §7.7 제목 6개가 순서대로, `# Previous attempt`의 salvage patch·gate 출력·findings, `# Operator answer`, reviewer의 `# Prior findings`·`# Changes outside declared touches`, round 메시지 형식.
 11. `TestRoleContractsLengthAndContent`: 두 agent.md가 4,000–16,000자, implementer에 `submit`·`ask_user`·`dispositions`, reviewer에 `submit_review`·`blocking`·`Prior findings` 단어 포함.
+12. `git grep -nE 'internal/(flow|studio|bridge|crew|maestro)' -- roles/ | grep -v 'legacy-core:'` 결과 없음.
 
 **범위 밖.** 스케줄링, 저장, Codex 외 provider.
 
@@ -254,18 +255,18 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **완료 조건.** 모든 시나리오는 실제 임시 git 저장소 + 실제 `core/store` + 실제 `core/gitops`·`core/gate` + scripted fake provider + 가짜 시계로 돈다. gate 명령은 T04의 helper-process 패턴. 테스트 이름은 아래 그대로.
 
-1. `TestE2EHappyPathSingleTask` — 구현(파일 1개 작성)→gate→review pass→ff merge→done. main 전진, worktree 삭제, 6개 stage의 run 행과 events 존재.
+1. `TestE2EHappyPathSingleTask` — 구현(파일 1개 작성)→gate→review pass→ff merge→done. main 전진, worktree 삭제, 6개 stage의 run 행(정확히 6행, ff라 병합 tree gate 없음)과 events 존재.
 2. `TestE2EDependencyOrder` — t1→t2. t2의 base_commit == t1의 merged_commit.
-3. `TestE2EParallelTasksSerializedMerge` — 독립 2개 동시 실행, 두 번째 merge는 no-ff + merged tree gate 재실행.
+3. `TestE2EParallelTasksSerializedMerge` — 독립 2개 동시 실행, 두 번째 merge는 no-ff + merged tree gate 재실행. 두 번째 Task에는 `gate` run이 2행이며, 두 번째 것은 `worktree`가 integration 경로이고 id가 `merge` run보다 크며 그 `merge` run이 열린 동안 닫힌다.
 4. `TestE2EGateFailureTriggersFixRound` — round 2 요청의 items가 round 1 대화를 포함하고 마지막 메시지에 gate 출력, round 2에서 통과. candidate 브랜치에 커밋 2개.
 5. `TestE2EReviewRejectionThenPass`(round 2 reviewer packet에 `# Prior findings`와 dispositions, 거절된 finding이 닫힘)와 `TestE2ERoundsExhaustedConsumeAttempt`.
 6. `TestE2EEmptyCandidateFailsAttempt`, `TestE2ENoSubmitFailsAttempt`.
 7. `TestE2EMergeConflictRetriesOnNewBase` — 외부 커밋으로 충돌 유발, salvage patch 파일 생성, 다음 attempt 패킷의 `# Previous attempt`에 그 patch, 새 base에서 성공.
 7b. `TestE2ETouchesPreventConcurrentStart` — 겹치는 `touches` 두 Task는 순차, `touches` 없는 Task는 혼자.
 7c. `TestE2EProviderUnavailableBacksOffWithoutConsumingAttempt` — attempt 동일, 가짜 시계로 1m→2m→4m, 성공 후 초기화.
-7d. `TestE2EAskUserBlocksAndAnswerResumes` — `needs_input` blocked, `Answer` 전이 후 packet에 `# Operator answer`, attempt 유지.
+7d. `TestE2EAskUserBlocksAndAnswerContinues` — `needs_input` blocked, `Answer` 전이 후 packet에 `# Operator answer`, attempt 유지.
 8. `TestE2EDirtyPrimaryCheckoutWaits` — ref 불변·WARN 1회·attempt 미소모, 정리 후 ff-only 적용.
-9. `TestE2ERestartResetsRunningTask` — implement 도중 ctx 취소 → 재생성 → `interrupted` run, worktree 없음, attempt 동일, 이후 완료.
+9. `TestE2ERestartResetsRunningTask` — implement 도중 ctx 취소 → 재생성 → `interrupted` run, worktree 없음, attempt 동일, 이후 완료. 같은 attempt의 `prepare`·`implement` run이 서로 다른 id로 두 번 존재한다.
 10. `TestE2EBudgetExhaustedCountsAsAttempt`, `TestE2ENoProgress`.
 11. `TestE2EProviderAuthFailurePausesNewAttempts` — `provider_rejected`(refresh 실패) 뒤 새 attempt 없음, 로그 안내 1회.
 12. `TestE2EInterruptKillsChildren` — gate가 잠든 자식을 돌리는 중 취소 → 30초 내 종료, 자식 종료.
@@ -287,7 +288,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 - `cmd/theora`: §10의 명령 전부. `login`·`logout`은 `core/codex`를 직접 호출한다. `run`은 lock → store open → gitops open → auth load(실패 시 `theora login` 안내 후 exit 1) → engine Reset → Run. `structurecheck` 내부 명령. `status`·`log`는 store만 연다(실행 중에도 읽기 가능 — WAL).
 - 종료 코드 규칙, slog JSON stderr, `--project` 플래그.
 
-**변경 허용 경로.** `core/config/**`, `cmd/theora/**`, `README.md`의 "시작" 절, `docs/core/DESIGN.md` §10·§11(설계 결함 수정만).
+**변경 허용 경로.** `core/config/**`, `cmd/theora/**`, `README.md`의 "시작" 절, `docs/core/DESIGN.md` §10·§11(설계 결함 수정만). P1-T08의 실행 조립·인증 요구와 import 규칙 충돌을 해소하도록 사용자 승인으로 확장: DESIGN §2.1의 `cmd/theora` 설명 한 줄, §2.2의 `cmd/theora` 화살표 한 줄, `core/policy/source_test.go`의 CLI 허용 목록에 `gitops`·`codex`만 추가, `core/policy/policy_test.go`의 `command_direction` 금지 fixture 대상 변경(실패 검증 유지), 이 변경 허용 경로 항목. CLI의 `gate`·`agent` 직접 import는 허용하지 않는다.
 
 **완료 조건.**
 
@@ -325,6 +326,56 @@ git checkout -b core/p1 main && git push -u origin core/p1
 4. 리뷰 세션은 evidence의 run id로 `theora log --raw`를 요청해 events 원문과 대조할 수 있어야 한다 (사용자가 DB 파일 또는 원문을 제공).
 
 **범위 밖.** 두 번째 Goal, `main` 병합(이건 사용자가 PASS 뒤 수동으로 한다).
+
+---
+
+## P1-T10 — provider 거부 기록과 기본 모델
+
+**목표.** P1-T09 수용(`docs/core/acceptance/p1-t09-evidence.md` "드러난 제품 문제" 1·2)에서 나온 결함 수정. provider 거부의 상태·본문이 events와 로그 어디에도 남지 않았고, 기본 모델 `gpt-5-codex`는 ChatGPT 계정에서 거부된다.
+
+**산출물.**
+
+- `core/agent`: `loop.complete`가 provider 오류를 받으면 (ctx가 취소되지 않은 한) 같은 run에 `note` event `{"provider_error":"<err.Error()>"}`를 남긴 뒤 원래 오류를 그대로 돌려준다. Sink 실패는 원래 오류를 가리지 않는다. `ErrProviderRejected.Error()`가 이미 HTTP 상태와 scrub된 본문을 담고 있으므로 새 event kind나 스키마 변경은 없다.
+- `core/engine`: `pauseAuth`가 원인 오류를 받아 WARN에 `error` 속성으로 넣는다. 문구는 "provider rejected; fix auth (theora login) or roles model, then restart theora run" (기존 테스트가 `theora login` 문자열이 정확히 한 번 나오는지 센다). admission 재개 조건(auth 파일 mtime)은 바꾸지 않는다. roles는 시작 시 읽으므로 모델 변경은 어차피 재시작이다.
+- 기본 모델 `gpt-5-codex` → `gpt-6.1-sol` (effort `high` 유지): `core/config/config.go` `Default`, `docs/core/DESIGN.md` §8.3·§11 JSON 블록, `core/codex/request_test.go` `TestLiveSmoke`의 모델 문자열.
+- DESIGN §8.3 한 단락을 §3의 문안으로 교체.
+
+**변경 허용 경로.** `core/agent/loop.go`·`core/agent/conversation_test.go`, `core/engine/provider.go`·`core/engine/attempt.go`(`pauseAuth` 호출부)·`core/engine/provider_test.go`, `core/config/config.go`, `core/codex/request_test.go`(모델 문자열만), `docs/core/DESIGN.md` §8.3·§11, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestProviderErrorIsRecordedAsNote` (`core/agent`): 가짜 provider가 `&codex.ErrProviderRejected{Status: 400, Body: "<본문>"}`을 돌려주면 Sink에 kind `note`, payload에 `400`과 본문이 포함된 event가 정확히 한 건 오고, failure는 `provider_rejected`다. `codex.ErrProviderUnavailable`도 같은 방식으로 note가 남는다. Sink가 실패해도 반환 오류는 provider 오류다.
+2. `TestE2EProviderAuthFailurePausesNewAttempts` (`core/engine`)에 WARN 로그가 거부 본문(`refresh failed`)을 포함한다는 assert를 추가한다. `theora login` 1회 assert는 유지.
+3. 기존 `TestConfigDefaultsMatchDesign`이 `gpt-6.1-sol`로 통과한다.
+4. 사용자 또는 구현자가 실계정으로 `THEORA_LIVE=1 go test ./core/codex -run TestLiveSmoke -count=1 -v`를 실행하고 통과 원문을 PR 본문 "검증"에 넣는다. 실행하지 않았으면 그렇게 적는다.
+5. `scripts/check.ps1` exit 0.
+
+**범위 밖.** 설정 hot-reload, 새 event kind, `theora.json` 변경을 admission 재개 신호로 쓰는 것, 모델 카탈로그 조회.
+
+---
+
+## P1-T11 — 운영 결함 세 건
+
+**목표.** P1-T09 수용 evidence "드러난 제품 문제" 3·4·5. 수용 중 운영자가 손으로 메운 결함을 코드로 막는다.
+
+**산출물.**
+
+- `core/gate`: §6 환경 변수 allowlist에 `LocalAppData`를 추가한다. Windows go의 기본 build cache 경로가 `%LocalAppData%\go-build`라서 이것이 없으면 `go build`가 캐시를 찾지 못한다. README에는 아무것도 추가하지 않는다.
+- `cmd/theora`: `run.lock` 획득이 `O_EXCL`로 실패하면 파일의 pid를 읽어 프로세스 생존을 검사한다. 죽었으면 파일을 지우고 **한 번만** 다시 잡는다. 살아 있거나 pid를 읽을 수 없으면 지금처럼 거부한다. 생존 검사는 빌드 태그 파일 둘: `!windows`는 `syscall.Kill(pid, 0)`(nil 또는 `EPERM`이면 생존), `windows`는 `syscall.OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, pid)` + `GetExitCodeProcess`가 `259`(STILL_ACTIVE)일 때 생존. 표준 라이브러리만 쓴다.
+- `core/agent` `runTool`: 출력 본문을 먼저 `toolOutputLimit - len(exit 줄 + 오류 줄)`로 자른 뒤 `[exit N]`(과 오류 줄)을 붙인다. 상한 64 KiB는 그대로다. 지금은 exit 줄을 붙인 다음 끝에서부터 자르므로 긴 출력에서 exit 상태가 사라진다.
+- DESIGN §6(348행 allowlist), §7.3 `run` 행(405행)·§7.4(415행), §10(512행)을 §3의 문안으로 고친다.
+
+**변경 허용 경로.** `core/gate/gate.go`·`core/gate/gate_test.go`, `cmd/theora/run.go`·새 파일 `cmd/theora/lock_unix.go`·`cmd/theora/lock_windows.go`·`cmd/theora/run_test.go`, `core/agent/tools.go`·`core/agent/tools_test.go`, `docs/core/DESIGN.md` §3.2(플랫폼 분기 예외 한 구절)·§6·§7.3·§7.4·§10, `docs/core/TASKS.md`의 이 항목.
+
+**완료 조건.**
+
+1. `TestEnvironmentIsFiltered` (`core/gate`)에 `LocalAppData`가 전달되고 다른 변수는 여전히 걸러지는 case를 추가한다.
+2. `TestRunRefusesSecondInstance`는 lock에 `os.Getpid()`를 써서 "살아 있는 pid면 거부"를 검증하도록 고친다 (현재 `123`은 Windows에서 존재하지 않는 pid일 수 있어 새 로직에서 통과해 버린다).
+3. `TestRunReplacesStaleLock` (`cmd/theora`): `exec.Command(os.Args[0], "-test.run=^$")`을 실행해 끝날 때까지 기다린 뒤 그 pid를 lock에 쓰고 `run`을 호출한다. lock을 지나 auth 부재로 exit 1·stderr에 `theora login`이 나오고, 종료 후 lock 파일이 없어야 한다. OS별 테스트 파일은 만들지 않는다.
+4. `TestRunToolKeepsExitLineWhenTruncated` (`core/agent`): 64 KiB를 넘는 출력을 내는 allowlist 명령(`TestRunToolHonorsAllowlistAndLimits`의 fixture 재사용)에서 결과가 `[truncated N bytes]`와 `[exit N]` 줄을 모두 포함하고 전체 길이가 `toolOutputLimit` 이하다.
+5. `cmd/theora` logical lines ≤ 800 (현재 597). `scripts/check.ps1` exit 0.
+
+**범위 밖.** flock/LockFileEx 기반 lock, 64 KiB 상한 변경, README 수정, Linux에서의 GOCACHE 문제(없음).
 
 ---
 

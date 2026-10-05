@@ -1,0 +1,123 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// PacketInput contains the run's task context. All fields are supplied by the caller.
+type PacketInput struct {
+	Role, GoalTitle, GoalSpec, TaskID, TaskTitle, TaskSpec string
+	BaseCommit, Branch, CandidateCommit                    string
+	DiffStat, GateSummary, ImplementerSummary              string
+	Dependencies                                           []PacketDependency
+	GateCommands, RunAllow                                 [][]string
+	Previous                                               *PreviousAttempt
+	Operator                                               *OperatorAnswer
+	Round                                                  int
+	PriorFindings                                          []Finding
+	Dispositions                                           []Disposition
+	OutsideTouches                                         []string
+}
+
+type PacketDependency struct{ Title, MergedCommit string }
+
+type PreviousAttempt struct {
+	Failure, Summary, SalvagePatch, GateOutput string
+	Findings                                   []Finding
+}
+
+type OperatorAnswer struct{ Question, Answer string }
+
+// BuildPacket builds the first user message in the order prescribed by DESIGN §7.7.
+func BuildPacket(in PacketInput) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Goal\n\n%s\n\n%s\n\n# Task\n\nID: %s\nTitle: %s\n\n%s\n", in.GoalTitle, in.GoalSpec, in.TaskID, in.TaskTitle, in.TaskSpec)
+	for _, dep := range in.Dependencies {
+		fmt.Fprintf(&b, "\nDependency: %s; merged_commit: %s\n", dep.Title, dep.MergedCommit)
+	}
+	fmt.Fprintf(&b, "\n# Repository\n\nbase_commit: %s\nIntegration branch: %s\nGate commands:\n", in.BaseCommit, in.Branch)
+	writeCommands(&b, in.GateCommands)
+	b.WriteString("\nrun_allow:\n")
+	writeCommands(&b, in.RunAllow)
+	if in.Role == "reviewer" {
+		fmt.Fprintf(&b, "\nDiff: %s..%s\nDiff statistics:\n%s\n\nGate results:\n%s\n", in.BaseCommit, in.CandidateCommit, in.DiffStat, in.GateSummary)
+		if len(in.OutsideTouches) > 0 {
+			b.WriteString("\n# Changes outside declared touches\n\n")
+			for _, path := range in.OutsideTouches {
+				fmt.Fprintf(&b, "- %s\n", path)
+			}
+		}
+	}
+	if p := in.Previous; p != nil {
+		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n\nSalvage patch (input only; do not apply automatically):\n%s\n\nLast gate output:\n%s\n\nLast findings:\n", p.Failure, p.Summary, packetPatch(p.SalvagePatch), p.GateOutput)
+		writeFindings(&b, p.Findings)
+	}
+	if a := in.Operator; a != nil {
+		fmt.Fprintf(&b, "\n# Operator answer\n\nQuestion: %s\nAnswer: %s\n", a.Question, a.Answer)
+	}
+	if in.Role == "reviewer" {
+		writeReviewContext(&b, in)
+		b.WriteString("\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n")
+	} else {
+		b.WriteString("\n# Finish\n\n작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`를 호출한다.\n")
+	}
+	return b.String()
+}
+
+func packetPatch(patch string) string {
+	const limit = 200 * 1024
+	if len(patch) <= limit {
+		return patch
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(patch[end]) {
+		end--
+	}
+	return fmt.Sprintf("%s\n[truncated %d bytes]", patch[:end], len(patch)-end)
+}
+
+func writeCommands(b *strings.Builder, commands [][]string) {
+	for _, argv := range commands {
+		data, _ := json.Marshal(argv)
+		fmt.Fprintf(b, "- %s\n", data)
+	}
+}
+
+func writeFindings(b *strings.Builder, findings []Finding) {
+	for i, finding := range findings {
+		data, _ := json.Marshal(finding)
+		fmt.Fprintf(b, "%d. %s\n", i+1, data)
+	}
+}
+
+func writeReviewContext(b *strings.Builder, in PacketInput) {
+	fmt.Fprintf(b, "\n# Implementer claims\n\n다음 설명은 검증 대상이지 사실이 아니다. diff와 요구 사항, gate 결과에 대조하라.\n\n%s\n", in.ImplementerSummary)
+	if in.Round < 2 {
+		return
+	}
+	b.WriteString("\n# Prior findings\n\n")
+	writeFindings(b, in.PriorFindings)
+	b.WriteString("\nDispositions:\n")
+	for _, disposition := range in.Dispositions {
+		fmt.Fprintf(b, "%d. %s: %s\n", disposition.Finding, disposition.Action, disposition.Reason)
+	}
+	b.WriteString("\n해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다.\n")
+}
+
+// BuildRoundMessage appends feedback to an implementer conversation, not a new packet.
+func BuildRoundMessage(round int, gateOutput string, findings []Finding) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Round %d\n", round)
+	if gateOutput != "" {
+		fmt.Fprintf(&b, "\n# Gate output\n\n    %s\n", strings.ReplaceAll(gateOutput, "\n", "\n    "))
+	}
+	if len(findings) > 0 {
+		b.WriteString("\n# Findings\n\n")
+		writeFindings(&b, findings)
+		b.WriteString("\n# Dispositions\n\n각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라.\n")
+	}
+	return b.String()
+}

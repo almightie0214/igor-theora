@@ -1,0 +1,144 @@
+package graph
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+type EventKind string
+
+const (
+	DependenciesDone  EventKind = "dependencies_done"
+	AttemptStarted    EventKind = "attempt_started"
+	AttemptFailed     EventKind = "attempt_failed"
+	AttemptMerged     EventKind = "attempt_merged"
+	Reset             EventKind = "reset"
+	Retry             EventKind = "retry"
+	Answer            EventKind = "answer"
+	DirtyWaitExceeded EventKind = "dirty_wait_exceeded"
+)
+
+type Event struct {
+	Kind                EventKind
+	Failure             Failure
+	Commit, Question    string
+	MaxAttempts         int
+	AllDependenciesDone bool
+}
+
+// Transition holds the complete replacement for mutable lifecycle fields.
+// Reason is the resulting blocked_reason, empty outside Blocked.
+type Transition struct {
+	From, To     Status
+	Reason       string
+	Failure      Failure
+	Attempt      int
+	MergedCommit string
+}
+
+var ErrTransitionNotAllowed = errors.New("task transition not allowed")
+
+type EventError struct{ Rule string }
+
+func (e *EventError) Error() string { return "invalid task event: " + e.Rule }
+
+// Next is pure. Callers confirm scheduler slots and merge refs before sending
+// the corresponding events; graph owns all resulting lifecycle values.
+func Next(task Task, ev Event) (Transition, error) {
+	from, to := eventStates(ev.Kind)
+	if task.Status != from || from == "" {
+		return Transition{}, fmt.Errorf("%w: %s -> %s (%s)", ErrTransitionNotAllowed, task.Status, to, ev.Kind)
+	}
+	if err := validateEvent(task, ev); err != nil {
+		return Transition{}, err
+	}
+	tr := Transition{From: task.Status, To: to, Attempt: task.Attempt}
+	switch ev.Kind {
+	case AttemptStarted:
+		if tr.Attempt == 0 {
+			tr.Attempt = 1
+		}
+	case AttemptMerged:
+		tr.MergedCommit = ev.Commit
+	case AttemptFailed:
+		return failedAttempt(tr, ev)
+	case Reset:
+		tr.Failure = Interrupted
+	case Retry:
+		tr.Attempt = 0
+	case DirtyWaitExceeded:
+		tr.Reason = "main_checkout_dirty"
+	}
+	return tr, nil
+}
+
+func eventStates(kind EventKind) (Status, Status) {
+	switch kind {
+	case DependenciesDone:
+		return Pending, ReadyStatus
+	case AttemptStarted:
+		return ReadyStatus, Running
+	case AttemptFailed, Reset:
+		return Running, ReadyStatus
+	case AttemptMerged:
+		return Running, Done
+	case Retry, Answer:
+		return Blocked, ReadyStatus
+	case DirtyWaitExceeded:
+		return Running, Blocked
+	default:
+		return "", ""
+	}
+}
+
+func validateEvent(task Task, ev Event) error {
+	if task.Attempt < 0 {
+		return &EventError{"negative_attempt"}
+	}
+	if task.Status == Running && task.Attempt == 0 {
+		return &EventError{"running_without_attempt"}
+	}
+	switch ev.Kind {
+	case DependenciesDone:
+		if !ev.AllDependenciesDone {
+			return fmt.Errorf("%w: %s -> %s (dependencies incomplete)", ErrTransitionNotAllowed, task.Status, ReadyStatus)
+		}
+	case AttemptMerged:
+		if strings.TrimSpace(ev.Commit) == "" {
+			return &EventError{"missing_merged_commit"}
+		}
+	case AttemptFailed:
+		if ev.MaxAttempts < 1 {
+			return &EventError{"invalid_max_attempts"}
+		}
+	case Answer:
+		if !strings.HasPrefix(task.BlockedReason, "needs_input: ") {
+			return fmt.Errorf("%w: %s -> %s (answer requires needs_input)", ErrTransitionNotAllowed, task.Status, ReadyStatus)
+		}
+	}
+	return nil
+}
+
+func failedAttempt(tr Transition, ev Event) (Transition, error) {
+	tr.Failure = ev.Failure
+	switch ev.Failure {
+	case Interrupted, ProviderUnavailable, ProviderRejected:
+		return tr, nil
+	case NeedsInput:
+		if strings.TrimSpace(ev.Question) == "" {
+			return Transition{}, &EventError{"missing_question"}
+		}
+		tr.To, tr.Reason = Blocked, "needs_input: "+ev.Question
+		return tr, nil
+	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, NoProgress, ToolDenied, InternalError:
+		if tr.Attempt >= ev.MaxAttempts {
+			tr.To, tr.Reason = Blocked, string(ev.Failure)
+		} else {
+			tr.Attempt++
+		}
+		return tr, nil
+	default:
+		return Transition{}, &EventError{"unknown_failure"}
+	}
+}
