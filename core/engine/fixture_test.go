@@ -1,0 +1,426 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type testClock struct {
+	mu        sync.Mutex
+	at        time.Time
+	changed   chan struct{}
+	waits     int
+	deadlines map[*clockDeadline]bool
+}
+type clockDeadline struct {
+	at     time.Time
+	cancel context.CancelFunc
+}
+
+func newClock() *testClock {
+	return &testClock{at: time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC), changed: make(chan struct{}), deadlines: make(map[*clockDeadline]bool)}
+}
+func (c *testClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.at }
+func (c *testClock) WithTimeout(ctx context.Context, duration time.Duration) (context.Context, context.CancelFunc) {
+	child, cancel := context.WithCancel(ctx)
+	c.mu.Lock()
+	d := &clockDeadline{at: c.at.Add(duration), cancel: cancel}
+	c.deadlines[d] = true
+	c.mu.Unlock()
+	return child, func() { cancel(); c.mu.Lock(); delete(c.deadlines, d); c.mu.Unlock() }
+}
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+	close(c.changed)
+	c.changed = make(chan struct{})
+	for d := range c.deadlines {
+		if !c.at.Before(d.at) {
+			d.cancel()
+			delete(c.deadlines, d)
+		}
+	}
+}
+func (c *testClock) Wait(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	end := c.at.Add(d)
+	c.waits++
+	c.mu.Unlock()
+	for {
+		c.mu.Lock()
+		now, changed := c.at, c.changed
+		c.mu.Unlock()
+		if !now.Before(end) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+type testLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *testLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+func (l *testLog) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.buf.String() }
+
+type script func(context.Context, codex.Request, int) (codex.Response, error)
+type testProvider struct {
+	mu       sync.Mutex
+	scripts  map[string]script
+	counts   map[string]int
+	requests []codex.Request
+}
+
+func (p *testProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	id := packetValue(req.Items[0].Text, "ID: ")
+	key := id + "/" + req.Model
+	p.mu.Lock()
+	n := p.counts[key]
+	p.counts[key]++
+	req.Items = append([]codex.Item(nil), req.Items...)
+	p.requests = append(p.requests, req)
+	f := p.scripts[key]
+	p.mu.Unlock()
+	if f != nil {
+		return f(ctx, req, n)
+	}
+	if req.Model == "reviewer" {
+		return passReview(), nil
+	}
+	return writeSubmit(id+".txt", "implemented\n"), nil
+}
+func (p *testProvider) set(key string, f script) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.scripts[key] = f
+}
+func (p *testProvider) count(key string) int { p.mu.Lock(); defer p.mu.Unlock(); return p.counts[key] }
+func packetValue(s, prefix string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimPrefix(line, prefix)
+		}
+	}
+	return ""
+}
+func toolCall(name string, args any) codex.Item {
+	data, _ := json.Marshal(args)
+	return codex.Item{Kind: "function_call", CallID: name, Name: name, Arguments: string(data)}
+}
+func response(items ...codex.Item) codex.Response {
+	return codex.Response{Status: "completed", Items: items, Usage: codex.Usage{Input: 5, Output: 3}}
+}
+func writeSubmit(path, body string) codex.Response {
+	return response(toolCall("write_file", map[string]any{"path": path, "content": body}), toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"fixture gate"}}))
+}
+func passReview() codex.Response {
+	return response(toolCall("submit_review", map[string]any{"verdict": "pass", "findings": []any{}, "summary": "Verified diff"}))
+}
+func rejectReview() codex.Response {
+	return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": []any{map[string]any{"severity": "blocking", "file": "t1.txt", "summary": "Check behavior", "reason": "Needs evidence"}}, "summary": "Requires correction"}))
+}
+
+type fixture struct {
+	t         *testing.T
+	ctx       context.Context
+	cancel    context.CancelFunc
+	dir, base string
+	db        *store.Store
+	git       *gitops.Repo
+	clock     *testClock
+	provider  *testProvider
+	log       *testLog
+	deps      Deps
+	e         *Engine
+}
+
+func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &fixture{t: t, ctx: ctx, cancel: cancel, dir: dir, clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}}
+	f.gitCmd("init", "-b", "main")
+	f.gitCmd("config", "user.name", "Fixture")
+	f.gitCmd("config", "user.email", "fixture@local")
+	f.write(".gitignore", ".theora/\n")
+	f.write("base.txt", "base\n")
+	f.gitCmd("add", ".")
+	f.gitCmd("commit", "-qm", "Initial fixture")
+	f.base = f.gitCmd("rev-parse", "HEAD")
+	var err error
+	f.db, err = store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		f.cancel()
+		if f.e != nil {
+			f.waitJobs()
+		}
+		if err := f.db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	f.git, err = gitops.Open(ctx, dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range tasks {
+		tasks[i].GoalID = "g1"
+		tasks[i].Title = tasks[i].ID
+		tasks[i].Spec = "Implement " + tasks[i].ID
+		tasks[i].Status = graph.Pending
+	}
+	for i := range edges {
+		edges[i].GoalID = "g1"
+	}
+	if err = f.db.AddGoal(ctx, graph.Goal{ID: "g1", Title: "Fixture", Spec: "Offline task lifecycle"}, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	roles := filepath.Join(dir, ".theora", "roles")
+	for _, role := range []string{"implementer", "reviewer"} {
+		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
+	}
+	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Model: "implementer"}, Reviewer: Role{Model: "reviewer"}}, GateCommands: [][]string{childArgs("pass")}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.e = New(f.deps)
+	return f
+}
+func oneTask() []graph.Task { return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}} }
+func (f *fixture) write(path, body string) {
+	path = filepath.Join(f.dir, path)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+func (f *fixture) gitCmd(args ...string) string {
+	argv := append([]string{"-C", f.dir, "-c", "core.hooksPath=" + filepath.Join(f.dir, ".theora", "hooks"), "-c", "commit.gpgsign=false"}, args...)
+	cmd := exec.Command("git", argv...)
+	data, err := cmd.CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("git %v: %v\n%s", args, err, data)
+	}
+	return strings.TrimSpace(string(data))
+}
+func (f *fixture) task(id string) graph.Task {
+	task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: id})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return task
+}
+func (f *fixture) runs(id string) []store.Run {
+	runs, err := f.db.Runs(context.Background(), graph.TaskRef{GoalID: "g1", ID: id}, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return runs
+}
+func (f *fixture) tick() {
+	if err := f.e.Tick(f.ctx); err != nil {
+		f.t.Fatal(err)
+	}
+}
+func (f *fixture) until(check func() bool) {
+	deadline := time.NewTimer(25 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		f.tick()
+		if check() {
+			return
+		}
+		select {
+		case <-deadline.C:
+			f.t.Fatalf("engine condition timed out; tasks=%+v logs=%s", f.task("t1"), f.log.String())
+		case <-tick.C:
+		}
+	}
+}
+func (f *fixture) done() {
+	f.until(func() bool {
+		tasks, err := f.db.Tasks(f.ctx, "g1")
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		return graph.GoalStatus(tasks) == "done"
+	})
+}
+func (f *fixture) waitJobs() {
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		f.e.mu.Lock()
+		pending := false
+		for _, j := range f.e.active {
+			pending = pending || len(j.done) == 0
+		}
+		f.e.mu.Unlock()
+		if !pending {
+			return
+		}
+		select {
+		case <-deadline.C:
+			f.t.Error("attempts did not stop")
+			return
+		case <-tick.C:
+		}
+	}
+}
+func (f *fixture) transition(id string, event graph.Event) {
+	task := f.task(id)
+	tr, err := graph.Next(task, event)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err = f.db.ApplyTransition(f.ctx, ref(task), tr, f.clock.Now()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+func runsAt(runs []store.Run, stage string) []store.Run {
+	var out []store.Run
+	for _, run := range runs {
+		if run.Stage == stage {
+			out = append(out, run)
+		}
+	}
+	return out
+}
+func requireText(t *testing.T, s string, parts ...string) {
+	for _, part := range parts {
+		if !strings.Contains(s, part) {
+			t.Errorf("missing %q in %s", part, s)
+		}
+	}
+}
+func awaitSignal(t *testing.T, ch <-chan struct{}) {
+	select {
+	case <-ch:
+	case <-time.After(20 * time.Second):
+		t.Fatal("provider signal timeout")
+	}
+}
+func childArgs(args ...string) []string {
+	return append([]string{os.Args[0], "-test.run=TestHelperProcess", "--"}, args...)
+}
+func TestMain(m *testing.M) {
+	if len(os.Args) > 3 && os.Args[1] == "-test.run=TestHelperProcess" && os.Args[2] == "--" {
+		if err := runChild(os.Args[3:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+func runChild(args []string) error {
+	switch args[0] {
+	case "pass":
+		fmt.Println("gate passed")
+	case "content":
+		data, err := os.ReadFile(args[1])
+		if err != nil {
+			return err
+		}
+		if string(data) != args[2] {
+			return fmt.Errorf("gate expected corrected content, got %s", data)
+		}
+	case "fail":
+		return fmt.Errorf("scripted gate failure")
+	case "absent":
+		if _, err := os.Stat(args[1]); !os.IsNotExist(err) {
+			return fmt.Errorf("gate rejects merged file %s", args[1])
+		}
+	case "merged":
+		return waitMergedGate(args[1], args[2])
+	case "race":
+		return moveBranchDuringGate(args[1], args[2])
+	case "tree":
+		cmd := exec.Command(childArgs("heartbeat", args[1])[0], childArgs("heartbeat", args[1])[1:]...)
+		return cmd.Run()
+	case "heartbeat":
+		return writeChildHeartbeats(args[1])
+	default:
+		return fmt.Errorf("unknown child command")
+	}
+	return nil
+}
+
+func waitMergedGate(marker, proceed string) error {
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if filepath.Base(dir) != "integration" {
+		return nil
+	}
+	if err := os.WriteFile(marker, []byte("started"), 0600); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(20 * time.Second)
+	defer deadline.Stop()
+	for {
+		if _, err := os.Stat(proceed); err == nil {
+			return nil
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			return fmt.Errorf("merged gate release timed out")
+		}
+	}
+}
+
+func writeChildHeartbeats(path string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(20 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-deadline.C:
+			return nil
+		case <-ticker.C:
+			if _, err = file.WriteString("x"); err != nil {
+				return err
+			}
+		}
+	}
+}

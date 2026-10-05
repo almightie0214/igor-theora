@@ -1,0 +1,198 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// Reset discards interrupted work exactly once per engine, before scheduling.
+func (e *Engine) Reset(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.reset {
+		return nil
+	}
+	if len(e.active) != 0 {
+		return errors.New("cannot reset active attempts")
+	}
+	return e.resetTasks(ctx)
+}
+
+func (e *Engine) resetTasks(ctx context.Context) error {
+	if e.deps.Store == nil || e.deps.Git == nil || e.deps.Provider == nil || e.deps.Clock == nil || e.deps.ProjectPath == "" {
+		return errors.New("store, git, provider, clock and project path are required")
+	}
+	tasks, err := e.deps.Store.RunningTasks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", store.Usage{}, e.deps.Clock.Now()); err != nil {
+				return err
+			}
+		}
+		if err := e.removePriorTrees(ctx, task); err != nil {
+			return err
+		}
+		if err := e.transition(ctx, task, graph.Event{Kind: graph.Reset}); err != nil {
+			return err
+		}
+	}
+	if _, err := e.deps.Git.PrepareIntegration(ctx); err != nil {
+		return err
+	}
+	e.reset = true
+	return nil
+}
+
+// Only paths computed from the validated task identity are eligible for deletion.
+func (e *Engine) removePriorTrees(ctx context.Context, task graph.Task) error {
+	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
+	if err != nil {
+		return err
+	}
+	seen := make(map[int]bool)
+	for _, run := range runs {
+		if seen[run.Attempt] {
+			continue
+		}
+		seen[run.Attempt] = true
+		path, branch := e.taskTree(task, run.Attempt)
+		if err := e.removeTaskTree(ctx, path, branch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) removeTaskTree(ctx context.Context, path, branch string) error {
+	if _, err := os.Lstat(path + ".owner"); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return e.deps.Git.RemoveWorktree(ctx, path, branch)
+}
+
+func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {
+	if a.base == "" {
+		return "", nil
+	}
+	if _, err := os.Stat(a.worktree); os.IsNotExist(err) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	path := filepath.Join(e.deps.ProjectPath, ".theora", "salvage", filepath.Base(a.worktree)+".patch")
+	_, err := e.deps.Git.Salvage(ctx, a.worktree, a.base, path)
+	return path, err
+}
+
+func (e *Engine) history(ctx context.Context, a *attemptState) error {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
+	if err != nil {
+		return err
+	}
+	var previous agent.PreviousAttempt
+	for _, run := range runs {
+		if run.ID == a.runID {
+			continue
+		}
+		if err := e.readHistoryRun(ctx, a, run, &previous); err != nil {
+			return err
+		}
+	}
+	if previous.Failure != "" {
+		a.packet.Previous = &previous
+	}
+	return nil
+}
+
+func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.Run, previous *agent.PreviousAttempt) error {
+	var value struct {
+		Summary      string          `json:"summary"`
+		Findings     []agent.Finding `json:"findings"`
+		SalvagePatch string          `json:"salvage_patch"`
+		Output       string          `json:"output"`
+	}
+	if run.Result != "" {
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return fmt.Errorf("decode previous run: %w", err)
+		}
+	}
+	switch run.Stage {
+	case "implement":
+		previous.Summary = value.Summary
+	case "review":
+		previous.Findings = value.Findings
+	case "gate":
+		previous.GateOutput = value.Output
+	}
+	if run.Failure != "" && run.Failure != graph.Interrupted {
+		previous.Failure = string(run.Failure)
+	}
+	if value.SalvagePatch != "" {
+		patch, err := readPatch(value.SalvagePatch)
+		if err != nil {
+			return err
+		}
+		previous.SalvagePatch = patch
+	}
+	if run.Failure == graph.NeedsInput {
+		return e.operatorAnswer(ctx, a, run.ID)
+	}
+	return nil
+}
+
+func (e *Engine) operatorAnswer(ctx context.Context, a *attemptState, runID int64) error {
+	events, err := e.deps.Store.Events(ctx, runID)
+	if err != nil {
+		return err
+	}
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note struct {
+			Operator *agent.OperatorAnswer `json:"operator_answer"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			return err
+		}
+		if note.Operator != nil {
+			a.packet.Operator = note.Operator
+		}
+	}
+	return nil
+}
+
+func readPatch(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("open previous patch: %w", err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 200*1024+1))
+	if err != nil {
+		return "", fmt.Errorf("read previous patch: %w", err)
+	}
+	if len(data) > 200*1024 {
+		return strings.ToValidUTF8(string(data[:200*1024]), "") + "\n[truncated]", nil
+	}
+	return string(data), nil
+}
