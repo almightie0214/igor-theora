@@ -1,0 +1,27 @@
+event: content_block_start
+data: {"index":0,"content_block":{"type":"thinking","thinking":"First ","signature":""}}
+
+event: content_block_delta
+data: {"index":0,"delta":{"type":"thinking_delta","thinking":"think."}}
+
+event: content_block_delta
+data: {"index":0,"delta":{"type":"signature_delta","signature":"signed-"}}
+
+event: content_block_delta
+data: {"index":0,"delta":{"type":"signature_delta","signature":"block"}}
+
+event: content_block_stop
+data: {"index":0}
+
+event: content_block_start
+data: {"index":1,"content_block":{"type":"redacted_thinking","data":"opaque-data"}}
+
+event: content_block_stop
+data: {"index":1}
+
+event: message_delta
+data: {"delta":{"stop_reason":"stop_sequence"}}
+
+event: message_stop
+data: {}
+

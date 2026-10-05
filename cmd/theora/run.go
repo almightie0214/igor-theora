@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -178,9 +179,6 @@ func (p *fileProvider) client(name string) (*codex.Client, error) {
 	if err != nil {
 		return nil, &codex.ErrProviderRejected{Body: "cannot read " + name + " authentication"}
 	}
-	if name == "claude" {
-		return nil, &codex.ErrProviderRejected{Body: "claude provider is not available yet"}
-	}
 	if file.current == nil || !info.ModTime().Equal(file.stamp) {
 		auth, err := codex.LoadAuth(file.path)
 		if errors.Is(err, codex.ErrNotLoggedIn) {
@@ -190,8 +188,11 @@ func (p *fileProvider) client(name string) (*codex.Client, error) {
 			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name}
 		}
 		opts := codex.CodexOptions(auth)
-		if name == "xai" {
+		switch name {
+		case "xai":
 			opts = codex.XAIOptions()
+		case "claude":
+			opts = claude.Options(auth)
 		}
 		opts.Logger = p.logger
 		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()

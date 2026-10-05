@@ -1,0 +1,6 @@
+event: message_delta
+data: {"delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":64000}}
+
+event: message_stop
+data: {}
+

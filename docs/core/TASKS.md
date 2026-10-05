@@ -487,6 +487,8 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **분할 구현 — P2-T04a (요청 인코딩과 preset).** 이 조각은 `core/claude`의 `Options(auth *codex.Auth) codex.Options` 중 URL·Headers·Encode와 `encode.go`만 구현한다. Decode는 nil로 두며 SSE 디코딩·cmd 라우팅 연결·HTTP 거부·live 테스트는 다음 조각에 남긴다. 완료 조건은 아래 1번의 `TestEncodeMessagesRequest` golden 비교와 6번(패키지 수 10 및 check)이다. 실계정 live 테스트는 실행하지 않고 그렇게 보고한다. 변경 경로는 `core/claude/**`, 이 항목, 그리고 아래 DESIGN §2.2 방향 두 항목과 허용·거부 fixture를 위한 `core/policy/source_test.go`·`policy_test.go`뿐이다. 다른 검사는 바꾸지 않는다.
 
+**분할 구현 — P2-T04b (응답 디코딩과 연결).** `decode.go`는 `codex.Frames`로 Messages SSE를 읽어 text·tool_use·thinking·redacted_thinking, 종료 상태와 캐시 포함 usage를 변환한다. `Options.Decode`와 `fileProvider`의 claude preset을 연결한다. 아래 2~5번의 fixture·HTTP 헤더/거부·claude 라우팅·opt-in live smoke 테스트를 구현하며, 실계정 live 테스트는 구현자가 실행하지 않는다. 변경 경로는 `core/claude/**`, `cmd/theora/run.go`·`run_test.go`, 이 항목뿐이다.
+
 **산출물.**
 
 - `core/claude` (새 패키지): `Options(auth *codex.Auth) codex.Options` (URL·Headers·Encode·Decode). `encode.go`(Item → messages, 같은 role 병합, cache_control), `decode.go`(SSE → Response, `codex.Frames` 사용), `testdata/*.sse`. `core/codex`의 타입·오류·`Options`·`Frames`만 import한다.

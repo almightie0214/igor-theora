@@ -10,8 +10,8 @@ import (
 func TestOptions(t *testing.T) {
 	for _, auth := range []*codex.Auth{nil, {UserAgent: "claude-code/2.1.0"}} {
 		opts := Options(auth)
-		if opts.URL != "https://api.anthropic.com/v1/messages" || opts.Encode == nil || opts.Decode != nil {
-			t.Fatalf("unexpected request-only preset: %+v", opts)
+		if opts.URL != "https://api.anthropic.com/v1/messages" || opts.Encode == nil || opts.Decode == nil {
+			t.Fatalf("unexpected Messages preset: %+v", opts)
 		}
 		userAgent := ""
 		if auth != nil {

@@ -169,9 +169,25 @@ func TestRunRoutesByProvider(t *testing.T) {
 	}
 	_, err = p.Complete(ctx, codex.Request{Provider: "xai"})
 	assertProviderBody(t, err, "not logged in to xai; run theora login --provider xai")
+	assertClaudeRoute(t, p, ctx, codexClient, xaiClient)
+}
+
+func assertClaudeRoute(t *testing.T, p *fileProvider, ctx context.Context, codexClient, xaiClient *codex.Client) {
 	writeTestFile(t, p.files["claude"].path, `{"provider":"claude","access_token":"claude-access","refresh_token":"claude-refresh","user_agent":"claude-cli/2.0.0 (external, cli)","expires_at":"2099-01-01T00:00:00Z"}`)
+	_, err := p.Complete(ctx, codex.Request{Provider: "claude"})
+	claudeClient := p.files["claude"].current
+	if !errors.Is(err, context.Canceled) || claudeClient == nil || claudeClient == codexClient || claudeClient == xaiClient {
+		t.Fatalf("claude client not selected: %v", err)
+	}
+	writeTestFile(t, p.files["claude"].path, `{"provider":"claude","access_token":"new-claude-access","refresh_token":"claude-refresh","user_agent":"claude-cli/2.1.0 (external, cli)","expires_at":"2099-01-01T00:00:00Z"}`)
+	stamp := time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(p.files["claude"].path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
 	_, err = p.Complete(ctx, codex.Request{Provider: "claude"})
-	assertProviderBody(t, err, "claude provider is not available yet")
+	if !errors.Is(err, context.Canceled) || p.files["claude"].current == claudeClient || p.files["codex"].current != codexClient {
+		t.Fatalf("claude-specific reload failed: %v", err)
+	}
 }
 
 func assertProviderBody(t *testing.T, err error, body string) {
