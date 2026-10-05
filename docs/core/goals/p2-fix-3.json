@@ -31,13 +31,14 @@
     {
       "id": "claude-encode",
       "title": "P2-T04a core/claude 요청 인코딩과 preset",
-      "spec": "docs/core/TASKS.md P2-T04 항목과 DESIGN §16.4 중 요청 쪽만 구현한다: 새 패키지 core/claude, Options(auth *codex.Auth) codex.Options의 URL·Headers·Encode (Decode는 다음 조각; 이 조각에서는 nil로 둔다), encode.go(Item → messages, 같은 role 병합, cache_control, system 두 block, tools input_schema, effort 비면 output_config 생략). 완료 조건: TestEncodeMessagesRequest (TASKS P2-T04 완료 조건 1 그대로, golden 비교), core/ 패키지 수 10, scripts/check.ps1 exit 0. 실계정 live 테스트는 실행하지 않고 그렇게 적는다. core/claude는 core/codex의 타입·오류·Options·Frames만 import한다. 변경 허용 경로: core/claude/**(새), docs/core/TASKS.md의 P2-T04 항목. p2-fix-2의 같은 조각이 선행 routing blocked로 시작되지 않아 여기로 옮겼다.",
+      "spec": "docs/core/TASKS.md P2-T04 항목과 DESIGN §16.4 중 요청 쪽만 구현한다: 새 패키지 core/claude, Options(auth *codex.Auth) codex.Options의 URL·Headers·Encode (Decode는 다음 조각; 이 조각에서는 nil로 둔다), encode.go(Item → messages, 같은 role 병합, cache_control, system 두 block, tools input_schema, effort 비면 output_config 생략). 완료 조건: TestEncodeMessagesRequest (TASKS P2-T04 완료 조건 1 그대로, golden 비교), core/ 패키지 수 10, scripts/check.ps1 exit 0. 실계정 live 테스트는 실행하지 않고 그렇게 적는다. core/claude는 core/codex의 타입·오류·Options·Frames만 import한다. core/policy/source_test.go의 import 방향 목록에 DESIGN §2.2의 \"core/claude\": {\"codex\"}와 cmd/theora의 \"claude\"를 더하고 policy_test.go에 허용·거부 fixture를 둔다 (검사 축소 금지). 변경 허용 경로: core/claude/**(새), core/policy/source_test.go·policy_test.go(방향 목록만), docs/core/TASKS.md의 P2-T04 항목. p2-fix-2의 같은 조각이 선행 routing blocked로 시작되지 않아 여기로 옮겼다.",
       "deps": [
         "routing-cli"
       ],
       "touches": [
         "core/claude/",
-        "docs/core/TASKS.md"
+        "docs/core/TASKS.md",
+        "core/policy/"
       ]
     },
     {

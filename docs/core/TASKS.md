@@ -489,8 +489,9 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 - `core/claude` (새 패키지): `Options(auth *codex.Auth) codex.Options` (URL·Headers·Encode·Decode). `encode.go`(Item → messages, 같은 role 병합, cache_control), `decode.go`(SSE → Response, `codex.Frames` 사용), `testdata/*.sse`. `core/codex`의 타입·오류·`Options`·`Frames`만 import한다.
 - `cmd/theora/run.go`: `fileProvider`의 claude preset을 `claude.Options(auth)`로 연결한다 (T03의 "not available yet" 제거).
+- `core/policy/source_test.go`: import 방향 목록에 DESIGN §2.2의 `core/claude → codex`와 `cmd/theora → claude`를 더한다. `policy_test.go`에 그 허용·거부 fixture. 검사를 줄이지 않는다.
 
-**변경 허용 경로.** `core/claude/**`(새), `cmd/theora/run.go`·`run_test.go`, `docs/core/TASKS.md`의 이 항목.
+**변경 허용 경로.** `core/claude/**`(새), `cmd/theora/run.go`·`run_test.go`, `core/policy/source_test.go`·`policy_test.go`(위 방향 목록만), `docs/core/TASKS.md`의 이 항목.
 
 **완료 조건.**
 
