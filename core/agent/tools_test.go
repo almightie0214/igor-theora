@@ -122,18 +122,18 @@ func TestFileToolRejectsBinaryAndBadArguments(t *testing.T) {
 			args["new"] = "c"
 		}
 		out, denied := invokeTool(t, spec, name, args)
-		if !denied || !strings.Contains(out, "binary") {
+		if denied || !strings.Contains(out, "tool_error: binary") {
 			t.Fatalf("%s: %q %v", name, out, denied)
 		}
 	}
 	for _, args := range []map[string]any{{"path": "binary", "limit": 2001}, {"path": "binary", "offset": -1}} {
 		out, denied := invokeTool(t, spec, "read_file", args)
-		if !denied {
+		if denied || !strings.HasPrefix(out, "tool_error: ") {
 			t.Fatal(out)
 		}
 	}
 	out, denied := invokeTool(t, spec, "delete_file", map[string]any{"path": "."})
-	if !denied {
+	if denied || !strings.Contains(out, "tool_error: delete_file requires a regular file") {
 		t.Fatal(out)
 	}
 }
@@ -171,7 +171,7 @@ func TestEditFileRequiresExactlyOneMatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		out, denied := invokeTool(t, spec, "edit_file", map[string]any{"path": "file.txt", "old": "old", "new": "new"})
-		if denied != (content != "old") {
+		if denied || strings.HasPrefix(out, "tool_error: ") != (content != "old") {
 			t.Fatalf("content=%q denied=%v output=%s", content, denied, out)
 		}
 		actual, err := os.ReadFile(filepath.Join(spec.Worktree, "file.txt"))

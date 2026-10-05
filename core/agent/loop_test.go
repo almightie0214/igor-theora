@@ -35,9 +35,26 @@ func (p *queuedProvider) Complete(_ context.Context, req codex.Request) (codex.R
 	return r, nil
 }
 
-type fixedClock struct{ at time.Time }
+type fixedClock struct {
+	at, deadline time.Time
+	cancel       context.CancelFunc
+}
 
 func (c *fixedClock) Now() time.Time { return c.at }
+
+func (c *fixedClock) WithTimeout(parent context.Context, duration time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	c.deadline = c.at.Add(duration)
+	c.cancel = cancel
+	return ctx, cancel
+}
+
+func (c *fixedClock) advance(duration time.Duration) {
+	c.at = c.at.Add(duration)
+	if c.cancel != nil && !c.at.Before(c.deadline) {
+		c.cancel()
+	}
+}
 
 func call(name, args string) codex.Item {
 	return codex.Item{Kind: "function_call", CallID: name, Name: name, Arguments: args}

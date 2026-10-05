@@ -40,7 +40,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 }
 
 func (l *loop) run(parent context.Context) (Result, error) {
-	ctx, cancel := context.WithTimeout(parent, l.spec.Limits.MaxRunDuration)
+	ctx, cancel := l.spec.Clock.WithTimeout(parent, l.spec.Limits.MaxRunDuration)
 	defer cancel()
 	for {
 		if err := l.budget(ctx, parent); err != nil {

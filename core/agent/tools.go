@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -41,7 +42,7 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 	}
 	args, err := parseToolArguments(spec.Role, call)
 	if err != nil {
-		return "tool_denied: " + err.Error(), true
+		return clipOutput("tool_error: "+err.Error(), toolOutputLimit), false
 	}
 	var output string
 	switch call.Name {
@@ -55,16 +56,26 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 		output, err = fileTool(spec, args, call.Name)
 	}
 	if err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) {
-			err = fmt.Errorf("%s failed: %w", call.Name, pathErr.Err)
-		}
-		return clipOutput("tool_denied: "+err.Error(), toolOutputLimit), true
+		return toolFailure(call.Name, err)
 	}
 	if call.Name == "diff" {
 		return clipOutput(output, 512<<10), false
 	}
 	return clipOutput(output, toolOutputLimit), false
+}
+
+func toolFailure(name string, err error) (string, bool) {
+	var boundary pathDenial
+	denied := errors.As(err, &boundary)
+	prefix := "tool_error: "
+	if denied {
+		prefix = "tool_denied: "
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		err = fmt.Errorf("%s failed: %w", name, pathErr.Err)
+	}
+	return clipOutput(prefix+err.Error(), toolOutputLimit), denied
 }
 
 func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
@@ -275,6 +286,7 @@ func truncatedOutput(text string, limit int, atLeast bool) string {
 	}
 	kept := min(len(text), limit)
 	for {
+		kept = outputBoundary(text, kept)
 		count := len(text) - kept
 		if atLeast {
 			count++
@@ -286,4 +298,15 @@ func truncatedOutput(text string, limit int, atLeast bool) string {
 		}
 		kept = next
 	}
+}
+
+func outputBoundary(text string, kept int) int {
+	for kept > 0 {
+		_, size := utf8.DecodeLastRuneInString(text[:kept])
+		if size > 1 || text[kept-1] < utf8.RuneSelf {
+			break
+		}
+		kept--
+	}
+	return kept
 }

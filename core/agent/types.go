@@ -13,7 +13,11 @@ type Provider interface {
 	Complete(context.Context, codex.Request) (codex.Response, error)
 }
 
-type Clock interface{ Now() time.Time }
+// Clock supplies both elapsed time and cancellation on the same time source.
+type Clock interface {
+	Now() time.Time
+	WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
+}
 
 type Limits struct {
 	MaxTotalTokens, MaxInputChars, NoProgressWindow int

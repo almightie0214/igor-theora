@@ -17,16 +17,16 @@ func checkedPath(worktree, name string) (*os.Root, string, error) {
 	if err := pathSyntax(name); err != nil {
 		return nil, "", err
 	}
-	base, err := filepath.EvalSymlinks(worktree)
+	base, err := filepath.Abs(worktree)
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve worktree: %w", err)
 	}
-	base, err = filepath.Abs(base)
+	base, err = resolveExisting(base, 0)
 	if err != nil {
 		return nil, "", err
 	}
 	target := filepath.Join(base, filepath.FromSlash(strings.ReplaceAll(name, "\\", "/")))
-	resolved, err := resolveExisting(target)
+	resolved, err := resolveExisting(target, 0)
 	if err != nil {
 		return nil, "", err
 	}
@@ -58,28 +58,36 @@ func pathSyntax(name string) error {
 	return nil
 }
 
-func resolveExisting(name string) (string, error) {
-	var suffix []string
-	for {
-		_, err := os.Lstat(name)
-		if err == nil {
-			target, err := filepath.EvalSymlinks(name)
-			if err != nil {
-				return "", fmt.Errorf("resolve path: %w", err)
-			}
-			for i := len(suffix) - 1; i >= 0; i-- {
-				target = filepath.Join(target, suffix[i])
-			}
-			return target, nil
-		}
-		if !os.IsNotExist(err) {
-			return "", fmt.Errorf("inspect path: %w", err)
-		}
-		parent := filepath.Dir(name)
-		if parent == name {
-			return "", fmt.Errorf("path has no existing parent")
-		}
-		suffix = append(suffix, filepath.Base(name))
-		name = parent
+func resolveExisting(name string, links int) (string, error) {
+	if links > 255 {
+		return "", fmt.Errorf("too many directory links")
 	}
+	parent := filepath.Dir(name)
+	if parent == name {
+		return name, nil
+	}
+	parent, err := resolveExisting(parent, links)
+	if err != nil {
+		return "", err
+	}
+	name = filepath.Join(parent, filepath.Base(name))
+	info, err := os.Lstat(name)
+	if os.IsNotExist(err) {
+		return name, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("inspect path: %w", err)
+	}
+	// Directory junctions report ModeIrregular rather than ModeSymlink.
+	if info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+		return name, nil
+	}
+	target, err := os.Readlink(name)
+	if err != nil {
+		return "", fmt.Errorf("resolve link: %w", err)
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(parent, target)
+	}
+	return resolveExisting(target, links+1)
 }

@@ -55,6 +55,15 @@ func TestSubmitInFixRoundRequiresAllDispositions(t *testing.T) {
 	}
 }
 
+func TestSubmitWithoutFindingsAcceptsEmptyDispositions(t *testing.T) {
+	s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[],"dispositions":[]}`)))
+	s.RoundMessage = BuildRoundMessage(2, "gate passed", nil)
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit" || len(p.requests) != 1 || len(r.Submit.Dispositions) != 0 {
+		t.Fatalf("result=%+v err=%v requests=%d", r, err, len(p.requests))
+	}
+}
+
 func TestPathEscapeIsDenied(t *testing.T) {
 	s, _ := testSpec(t)
 	outside := t.TempDir()

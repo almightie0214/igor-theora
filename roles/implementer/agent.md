@@ -20,7 +20,7 @@ Use list_dir for one directory level and read_file for the relevant lines of a t
 
 Use write_file to create or replace a file. Use edit_file when the old text occurs exactly once. If there are zero or multiple matches, read the current content and choose an exact, unambiguous replacement. Do not repeatedly submit the same failing edit without inspecting why it failed. delete_file removes files only; delete a source file only when the requested change actually makes it unnecessary. Never delete tests or skip them to hide a failure.
 
-The run tool accepts an argv array, not a shell command string. Its argv must match an allowed prefix from run_allow. Commands execute in the worktree, have a 15 minute timeout, and return at most 64 KiB of combined stdout and stderr. The default prefixes allow Go commands and git status, git diff, and git log. Do not try to invoke a shell, smuggle a second command into an argument, or change the allowlist. Tool limits are part of the contract, and the model cannot expand them.
+The run tool accepts an argv array, not a shell command string. Its argv must match an allowed prefix from run_allow. Commands execute in the worktree, use the configured tools.run_timeout (15 minutes by default), and return at most 64 KiB of combined stdout and stderr. The default prefixes allow Go commands and git status, git diff, and git log. Do not try to invoke a shell, smuggle a second command into an argument, or change the allowlist. Tool limits are part of the contract, and the model cannot expand them.
 
 ## Implement and check the result
 

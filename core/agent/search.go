@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,23 +62,23 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 }
 
 func searchFiles(ctx context.Context, worktree, path string) ([]string, error) {
-	cmd := readGit(ctx, worktree, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", filepath.ToSlash(path))
-	names, err := cmd.Output()
+	var names, ignored bytes.Buffer
+	err := readGit(ctx, worktree, &names, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", filepath.ToSlash(path))
 	if err != nil {
 		return nil, fmt.Errorf("list searchable files: %w", err)
 	}
 	// --exclude-standard affects untracked entries only in the command above;
 	// explicitly remove tracked files that now match ignore rules as well.
-	ignored, err := readGit(ctx, worktree, "--literal-pathspecs", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", filepath.ToSlash(path)).Output()
+	err = readGit(ctx, worktree, &ignored, "--literal-pathspecs", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", filepath.ToSlash(path))
 	if err != nil {
 		return nil, fmt.Errorf("list ignored tracked files: %w", err)
 	}
 	excluded := make(map[string]bool)
-	for _, name := range strings.Split(string(ignored), "\x00") {
+	for _, name := range strings.Split(ignored.String(), "\x00") {
 		excluded[name] = true
 	}
 	var files []string
-	for _, name := range strings.Split(string(names), "\x00") {
+	for _, name := range strings.Split(names.String(), "\x00") {
 		if !excluded[name] {
 			files = append(files, name)
 		}
@@ -126,17 +128,24 @@ func diffTool(ctx context.Context, spec Spec) (string, error) {
 	if spec.BaseCommit == "" || spec.CandidateCommit == "" {
 		return "", fmt.Errorf("diff requires base and candidate commits")
 	}
-	cmd := readGit(ctx, spec.Worktree, "diff", "--no-ext-diff", "--no-textconv", "--end-of-options", spec.BaseCommit+".."+spec.CandidateCommit, "--")
 	out := countedOutput{limit: 512 << 10}
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	if err := readGit(ctx, spec.Worktree, &out, "diff", "--no-ext-diff", "--no-textconv", "--end-of-options", spec.BaseCommit+".."+spec.CandidateCommit, "--"); err != nil {
 		return "", fmt.Errorf("read candidate diff: %w", err)
 	}
 	return out.result(), nil
 }
 
-func readGit(ctx context.Context, worktree string, args ...string) *exec.Cmd {
-	argv := append([]string{"-C", worktree, "-c", "core.hooksPath=" + os.DevNull, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"}, args...)
+func readGit(ctx context.Context, worktree string, out io.Writer, args ...string) (err error) {
+	hooks, err := os.MkdirTemp("", "theora-agent-hooks-")
+	if err != nil {
+		return fmt.Errorf("create temporary hooks directory: %w", err)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(hooks); removeErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove temporary hooks directory: %w", removeErr))
+		}
+	}()
+	argv := append([]string{"-C", worktree, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
 	allowed := strings.Fields("PATH HOME USERPROFILE SystemRoot TEMP TMP TMPDIR")
 	for _, name := range allowed {
@@ -145,7 +154,8 @@ func readGit(ctx context.Context, worktree string, args ...string) *exec.Cmd {
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
-	return cmd
+	cmd.Stdout = out
+	return cmd.Run()
 }
 
 type countedOutput struct {
@@ -161,15 +171,17 @@ func (out *countedOutput) Write(data []byte) (int, error) {
 }
 
 func (out *countedOutput) result() string {
+	text := string(out.data)
 	if out.total <= out.limit {
-		return string(out.data)
+		return text
 	}
 	kept := len(out.data)
 	for {
+		kept = outputBoundary(text, kept)
 		marker := fmt.Sprintf("\n[truncated %d bytes]", out.total-kept)
 		next := max(0, out.limit-len(marker))
 		if next >= kept {
-			return string(out.data[:kept]) + marker
+			return text[:kept] + marker
 		}
 		kept = next
 	}

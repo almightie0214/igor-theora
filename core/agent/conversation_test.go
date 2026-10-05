@@ -96,14 +96,14 @@ func TestSearchReportsReadFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, denied := invokeTool(t, s, "search", map[string]any{"pattern": "needle"})
-	if !denied {
+	if denied || !strings.HasPrefix(out, "tool_error: ") {
 		t.Fatalf("deleted indexed file silently ignored: %q", out)
 	}
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
 	out, denied = invokeTool(t, s, "search", map[string]any{"pattern": "needle"})
-	if !denied || !strings.Contains(out, "regular file") {
+	if denied || !strings.HasPrefix(out, "tool_error: ") || !strings.Contains(out, "regular file") {
 		t.Fatalf("search silently succeeded: %q denied=%v", out, denied)
 	}
 }
