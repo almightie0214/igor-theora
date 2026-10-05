@@ -16,7 +16,35 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func checkUIResponse(t *testing.T, server *httptest.Server, method, path string, code int, want string) string {
+	req, err := http.NewRequest(method, server.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != code || !strings.Contains(string(body), want) {
+		t.Fatalf("%s %s: %d %q %v", method, path, resp.StatusCode, body, err)
+	}
+	if resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("%s lacks no-store: %v", path, resp.Header)
+	}
+	if path == "/" {
+		if resp.Header.Get("Content-Type") != "text/html; charset=utf-8" {
+			t.Fatal(resp.Header)
+		}
+	} else if resp.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Fatal(resp.Header)
+	}
+	return string(body)
+}
 
 func TestUIServesStatusLogAndRunState(t *testing.T) {
 	dir, s := projectStore(t)
@@ -26,52 +54,48 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 	if err := s.AppendEvent(context.Background(), id, "note", `{"message":"hello"}`, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.FinishRun(context.Background(), id, "succeeded", "", `{}`, store.Usage{Input: 10, CachedInput: 6, Output: 3}, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
 	seedRun(t, s, "review", 1)
 	server := httptest.NewServer(uiHandler(s, dir))
 	defer server.Close()
 	check := func(method, path string, code int, want string) string {
-		req, err := http.NewRequest(method, server.URL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp, err := server.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		if err != nil || resp.StatusCode != code || !strings.Contains(string(body), want) {
-			t.Fatalf("%s %s: %d %q %v", method, path, resp.StatusCode, body, err)
-		}
-		if resp.Header.Get("Cache-Control") != "no-store" {
-			t.Fatalf("%s lacks no-store: %v", path, resp.Header)
-		}
-		if path == "/" {
-			if resp.Header.Get("Content-Type") != "text/html; charset=utf-8" {
-				t.Fatal(resp.Header)
-			}
-		} else if resp.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
-			t.Fatal(resp.Header)
-		}
-		return string(body)
+		return checkUIResponse(t, server, method, path, code, want)
 	}
-	check("GET", "/", 200, "<title>Theora status</title>")
+	page := check("GET", "/", 200, "<title>Theora status</title>")
+	if strings.Count(page, `href="/usage"`) != 1 {
+		t.Fatal("page must have one usage link")
+	}
 	for _, goal := range []string{"", "g"} {
-		var want bytes.Buffer
-		var args []string
-		if goal != "" {
-			args = []string{goal}
-		}
-		if err := statusOutput(context.Background(), s, args, &want); err != nil {
-			t.Fatal(err)
-		}
-		path := "/status"
-		if goal != "" {
-			path += "/" + goal
-		}
-		if got := check("GET", path, 200, "g/t"); got != want.String() {
-			t.Fatalf("status differs: %q != %q", got, want.String())
-		}
+		t.Run("tables/"+goal, func(t *testing.T) {
+			var want bytes.Buffer
+			var args []string
+			if goal != "" {
+				args = []string{goal}
+			}
+			if err := statusOutput(context.Background(), s, args, &want); err != nil {
+				t.Fatal(err)
+			}
+			path := "/status"
+			if goal != "" {
+				path += "/" + goal
+			}
+			if got := checkUIResponse(t, server, "GET", path, 200, "g/t"); got != want.String() {
+				t.Fatalf("status differs: %q != %q", got, want.String())
+			}
+			want.Reset()
+			if err := usageOutput(context.Background(), s, args, &want); err != nil {
+				t.Fatal(err)
+			}
+			path = "/usage"
+			if goal != "" {
+				path += "/" + goal
+			}
+			if got := checkUIResponse(t, server, "GET", path, 200, "TOTAL"); got != want.String() {
+				t.Fatalf("usage differs: %q != %q", got, want.String())
+			}
+		})
 	}
 	for _, tc := range []struct {
 		query   string
@@ -95,13 +119,16 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 		"/log/g/t?attempt=0", "/log/g/t?attempt=-1", "/log/g/t?attempt=bad",
 		"/log/g/t?run=0", "/log/g/t?run=-1", "/log/g/t?run=bad", "/log/g/t?run=999",
 		"/log/g/t?run=9223372036854775808", "/log/g/t?attempt=", "/log/g/t?run=1&run=2",
-		"/log/g/t?raw=true", "/log/g/t?attempt=%ZZ", "/log/g/", "/status/missing", "/log/g/missing",
+		"/log/g/t?raw=true", "/log/g/t?attempt=%ZZ", "/log/g/", "/status/missing", "/log/g/missing", "/usage/missing",
 	} {
 		check("GET", path, 400, "")
 	}
 	check("POST", "/status", 405, "")
 	check("PUT", "/run", 405, "")
 	check("GET", "/nope", 404, "")
+	check("POST", "/usage", 405, "")
+	check("GET", "/usage/", 404, "")
+	check("GET", "/usage/g/extra", 404, "")
 	check("GET", "/status/g/extra", 404, "")
 	check("GET", "/log/g/t/extra", 404, "")
 	check("GET", "/run", 200, "stopped")

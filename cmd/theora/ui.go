@@ -70,10 +70,8 @@ func uiHandler(s *store.Store, project string) http.Handler {
 			output.WriteString(uiPage)
 		case r.URL.Path == "/run":
 			output.WriteString(uiRunState(project))
-		case r.URL.Path == "/status":
-			err = statusOutput(r.Context(), s, nil, &output)
-		case len(parts) == 2 && parts[0] == "status" && parts[1] != "":
-			err = statusOutput(r.Context(), s, parts[1:], &output)
+		case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
+			err = uiTableOutput(r.Context(), s, parts, &output)
 		case len(parts) == 3 && parts[0] == "log":
 			var a arguments
 			a, err = uiLogArguments(r)
@@ -90,6 +88,13 @@ func uiHandler(s *store.Store, project string) http.Handler {
 		}
 		_, _ = w.Write(output.Bytes())
 	})
+}
+
+func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer) error {
+	if parts[0] == "usage" {
+		return usageOutput(ctx, s, parts[1:], out)
+	}
+	return statusOutput(ctx, s, parts[1:], out)
 }
 
 func uiLogArguments(r *http.Request) (arguments, error) {
