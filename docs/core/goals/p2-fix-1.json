@@ -1,0 +1,35 @@
+{
+  "id": "p2-fix-1",
+  "title": "Phase 2 1차 후속: P2-T02 분할과 남은 P2-T03·T04",
+  "spec": "p2-first/usage(P2-T02)가 세 attempt 모두 implement run의 budget_exhausted로 끝났다 (run 26·28·30: input 4,095,742·4,011,532·4,072,347/max_total_tokens 4,000,000, 요청당 입력 약 106k 중 약 99% cached). salvage 패치(.theora/salvage/p2-first--usage--a1~a3.patch)를 보면 14개 파일의 구현은 거의 끝났고 제출 전 검증 중에 예산이 끊겼다. 그래서 P2-T02를 store·engine 조각과 cmd/theora 조각으로 나누고, 그 뒤에 남은 P2-T03·P2-T04를 같은 spec으로 옮긴다. docs/core/DESIGN.md §16과 docs/core/TASKS.md의 해당 항목을 따른다. DESIGN §16에 없는 설계 변경, 다음 Task의 선구현, 확장점·placeholder는 금지다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 한 run의 토큰 예산이 4M이므로 탐색을 짧게 하고, 필요한 파일만 읽고, 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
+  "tasks": [
+    {
+      "id": "usage-store",
+      "title": "P2-T02a 사용량 저장·집계 (core/store, core/engine)",
+      "spec": "docs/core/TASKS.md P2-T02 항목과 DESIGN §16.2·§5 중 core/store·core/engine 부분만 구현한다. schema.sql의 컬럼은 T01이 이미 추가했다. 산출물: store.go Open의 PRAGMA table_info(runs) 확인 후 ALTER TABLE 추가(멱등), runs.go의 Usage{Input, Output, CachedInput}을 FinishRun이 저장하고 Run.Usage가 읽음, Store.Usage(ctx, goal)와 UsageRow(§16.2), engine/stages.go가 a.usage에 CachedInput을 싣는다. 완료 조건: TestRunFinishRoundTrip에 CachedInput 왕복 assert, TestOpenAddsCachedColumnToOlderDatabase, TestUsageAggregatesByGoalAndTask (core/store), TestE2ERecordsCachedInputTokens (core/engine, 새 테스트 파일 하나), schema.sql CREATE TABLE 수 5, scripts/check.ps1 exit 0. cmd/theora는 건드리지 않는다 (usage-cli). 변경 허용 경로: core/store/store.go·runs.go·runs_test.go·store_test.go, core/engine/stages.go·fixture_test.go·새 테스트 파일 하나.",
+      "deps": [],
+      "touches": ["core/store/", "core/engine/"]
+    },
+    {
+      "id": "usage-cli",
+      "title": "P2-T02b theora usage 명령과 UI /usage",
+      "spec": "docs/core/TASKS.md P2-T02 항목과 DESIGN §16.2·§16.1 중 cmd/theora 부분만 구현한다. store.Usage와 UsageRow는 usage-store가 이미 병합했다. 산출물: cmd/theora/output.go usageOutput(ctx, s, args, out) — 열 ID RUNS FAILED INPUT CACHED OUTPUT과 TOTAL 행, status와 같은 tabwriter 형식. main.go usage 명령 (인자 0~1, --project만). ui.go /usage·/usage/<goal> → 같은 텍스트. ui.html /usage 링크 하나. 완료 조건: TestUsageOutput (Goal 인자 유무 두 경우의 열 머리·행·TOTAL 행), TestUIServesStatusLogAndRunState에 /usage·/usage/<goal>이 usageOutput 출력과 같다는 assert, cmd/theora production logical lines ≤ 1,200, scripts/check.ps1 exit 0. 변경 허용 경로: cmd/theora/output.go·output_test.go·main.go·main_test.go·ui.go·ui.html·ui_test.go, docs/core/TASKS.md의 P2-T02 항목.",
+      "deps": ["usage-store"],
+      "touches": ["cmd/theora/", "docs/core/TASKS.md"]
+    },
+    {
+      "id": "providers",
+      "title": "P2-T03 provider 라우팅, CLI 자격 가져오기, xAI",
+      "spec": "docs/core/TASKS.md의 P2-T03 항목과 DESIGN §16.3·§11·§13을 구현한다. 산출물·완료 조건의 테스트 이름·범위 밖을 그대로 따른다. Claude 프로토콜은 구현하지 않는다 (P2-T04). 실계정 live 테스트는 실행하지 않고 그렇게 적는다. p2-first/providers가 선행 usage blocked로 시작되지 않아 여기로 옮겼다.",
+      "deps": ["usage-cli"],
+      "touches": ["core/config/", "core/codex/", "core/agent/", "core/engine/", "cmd/theora/", "README.md", "docs/core/TASKS.md"]
+    },
+    {
+      "id": "claude",
+      "title": "P2-T04 Claude provider (core/claude)",
+      "spec": "docs/core/TASKS.md의 P2-T04 항목과 DESIGN §16.4를 구현한다. 산출물·완료 조건의 테스트 이름·범위 밖을 그대로 따른다. 실계정 live 테스트는 실행하지 않고 그렇게 적는다. p2-first/claude가 선행 usage blocked로 시작되지 않아 여기로 옮겼다.",
+      "deps": ["providers"],
+      "touches": ["core/claude/", "cmd/theora/", "docs/core/TASKS.md"]
+    }
+  ]
+}
