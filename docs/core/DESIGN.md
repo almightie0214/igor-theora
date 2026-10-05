@@ -690,7 +690,9 @@ HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다.
 
 ### 16.5 사용 확인 (P2-T04 뒤, main 병합 전)
 
+`OPERATOR-BRIEF.md` 6절에 따라 운영 세션이 수행하고 `docs/core/acceptance/p2-1-evidence.md`에 남긴다. 브라우저 로그인이 필요한 항목만 사용자가 미리 해 둔다.
+
 1. `scripts/check.ps1` exit 0.
 2. `theora ui`를 열어 P2 Goal의 Task 넷이 `done`이고 각 Task의 log가 보인다.
 3. `theora usage p2-first`가 Task 넷의 토큰을 보여 주고 `CACHED`가 0이 아니다.
-4. `claude auth login`·`grok login --oauth` 뒤 `theora login --provider claude`·`--provider xai`가 성공하고, `THEORA_LIVE=1`로 `TestLiveSmokeClaude`·`TestLiveSmokeXAI`가 통과한다. 거부되면 응답 원문(토큰 제외)을 적고 §16.3·§16.4를 고친다.
+4. 이미 있는 CLI 자격으로 `theora login --provider claude`·`--provider xai`가 성공하고, `THEORA_LIVE=1`로 `TestLiveSmokeClaude`·`TestLiveSmokeXAI`가 통과한다. CLI 자격이 없는 provider는 건너뛰고 그렇게 적는다. 거부되면 응답 원문(토큰 제외)을 적고 §16.3·§16.4를 고친 뒤 후속 Goal로 코드를 맞춘다.
