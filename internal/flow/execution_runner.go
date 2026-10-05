@@ -15,15 +15,19 @@ import (
 // Execute must persist its terminal evidence before returning it, so Results can
 // replay the same command after a process loss between Studio and Flow commits.
 type ExecutionRunnerPorts struct {
-	Registry  func(context.Context, ProjectKey) (WorkAgentRegistry, error)
-	Reconcile func(context.Context, ProjectKey) error
-	Prepare   func(context.Context, WorkRequirement) (ExecutionResources, error)
-	Results   func(context.Context, ProjectKey) ([]SettleCommand, error)
-	Retained  func(context.Context, ProjectKey) ([]ExecutionRequest, error)
-	Execute   func(context.Context, ExecutionRequest) (SettleCommand, error)
+	// BeginActivity fences host replacement across selection and result settlement.
+	// Nil leaves lifecycle admission to the caller.
+	BeginActivity func() (release func(), admitted bool)
+	Registry      func(context.Context, ProjectKey) (WorkAgentRegistry, error)
+	Reconcile     func(context.Context, ProjectKey) error
+	Prepare       func(context.Context, WorkRequirement) (ExecutionResources, error)
+	Results       func(context.Context, ProjectKey) ([]SettleCommand, error)
+	Retained      func(context.Context, ProjectKey) ([]ExecutionRequest, error)
+	Execute       func(context.Context, ExecutionRequest) (SettleCommand, error)
 }
 
 type executionRunnerResult struct {
+	release func()
 	command SettleCommand
 	err     error
 }
@@ -274,10 +278,15 @@ func runnerPlanContains(plan WorkAgentPlan, item WorkRequirement) bool {
 }
 
 func (r *ExecutionRunner) execute(q ExecutionRequest) {
+	release, admitted := r.beginActivity()
+	if !admitted {
+		return
+	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	identity := DispatchIdentity(q)
 	r.mu.Lock()
 	if r.dispatch[identity] != nil {
+		release()
 		r.mu.Unlock()
 		cancel()
 		return
@@ -293,16 +302,17 @@ func (r *ExecutionRunner) execute(q ExecutionRequest) {
 		delete(r.dispatch, identity)
 		r.mu.Unlock()
 		select {
-		case r.results <- executionRunnerResult{command: command, err: err}:
+		case r.results <- executionRunnerResult{command: command, err: err, release: release}:
 		case <-r.ctx.Done():
-			if command.RunID != "" {
-				r.consume(executionRunnerResult{command: command, err: err})
-			}
+			r.consume(executionRunnerResult{command: command, err: err, release: release})
 		}
 	}()
 }
 
 func (r *ExecutionRunner) consume(result executionRunnerResult) {
+	if result.release != nil {
+		defer result.release()
+	}
 	if result.command.RunID != "" {
 		if err := r.observeAndAccept(result.command); err != nil {
 			r.report(err)

@@ -16,6 +16,8 @@ const DefaultPeerRequestTimeout = 30 * time.Second
 
 // Config contains fixed process paths and the private peer request budget.
 type Config struct {
+	SourceRoot         string
+	refresh            *sourceRefresh
 	BridgeBin          string
 	DataDir            string
 	API                *APIConfig

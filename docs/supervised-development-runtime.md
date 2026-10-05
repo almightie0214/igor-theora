@@ -136,3 +136,31 @@ go test -tags theora_fixture ./internal/bridge -run '^TestProductGateReceiptSurv
 
 wire의 모델 응답과 local Git target은 scripted fixture다. 실제 provider 확인, 운영 계정의 usage와
 외부 게시 대상에서의 결과는 이 검증의 근거가 아니다.
+
+## main 자동 반영
+
+`start-theora.ps1`은 기존 Maestro에 `--source-root <Theora 원본 checkout>`을 전달한다.
+수동 기동도 같은 옵션으로 활성화한다. 별도 운영 clone이나 Bridge의 detached child는 만들지 않는다.
+Maestro는 30초마다 원본이 clean `main`인지 확인하고, 실행 Bridge의 Go `vcs.revision`과
+`cmd/bridge`, `internal`, `web`, `go.mod`, `go.sum` 변경을 비교한다. 변경이 없으면 빌드·재시작하지 않는다.
+비교할 build metadata가 없거나 modified이면 clean main에서 새로 빌드한다. dirty/off-main
+checkout은 수정하지 않고 대기한다. source root는 제품 source이며 Project integration target과 별개다.
+
+기존 `go build -buildvcs=true -o <원본>/.theora/runtime/bridge-... ./cmd/bridge`로 candidate를
+준비하고 빌드 전후 main과 binary metadata를 대조한다. 빌드 실패 시 현재 Bridge를 유지한다.
+같은 revision의 실패는 Maestro invocation당 한 번만 시도하며 새 main 또는 명시적 Maestro
+재기동이 재평가 조건이다. 준비 뒤 main이 바뀌면 해당 candidate를 교체에 사용하지 않는다.
+
+교체는 private control pipe의 `prepare_restart` → `restart_ready` 뒤 기존 shutdown·exact Wait
+경로를 따른다. Bridge의 process-local admission lock으로 모든 Project의 Flow scan·claim,
+실행·결과 정산, 일반 HTTP command와 model/dispatch 활동이 없을 때만 admission을 닫는다.
+활동 중이면 취소하지 않고 다음 poll을 기다린다. 읽기 전용 장기 event stream은 유휴 판정에서
+제외하고 기존 HTTP shutdown으로 닫는다. 이 fence는 DB·Task 상태나 실행 epoch를 만들지 않는다.
+새 Bridge는 Maestro가 직접 기동하며 원 data/config/session pipe를 그대로 사용한다.
+
+새 세대의 ready와 heartbeat가 60초 안정 구간을 채우기 전에 기동·health가 실패하면
+직전 binary로 한 번 복구한다. 이후 crash는 기존 bounded restart 정책이 처리한다.
+`bridge_source_basis`, `bridge_source_build`, `bridge_source_build_failed`, `bridge_source_replace`,
+`bridge_source_healthy`, `bridge_source_rollback` 로그로 source revision과 실제 binary 경로를 확인한다.
+기존 binary와 candidate는 `.theora/runtime`에 남으며 source/config/DB/accounts를 복사·초기화하지 않는다.
+Maestro 자체 binary 갱신은 기존 launcher/host 기동 경로의 책임이며 이 자동 경로는 Bridge를 교체한다.

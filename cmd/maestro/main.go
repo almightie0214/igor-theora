@@ -31,6 +31,7 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 	flags := flag.NewFlagSet("maestro", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	bridgeBin := flags.String("bridge-bin", "", "exact Bridge binary path")
+	sourceRoot := flags.String("source-root", "", "original main checkout for automatic Bridge rebuild and idle replacement")
 	dataDir := flags.String("data-dir", "", "Bridge data directory")
 	peerTimeout := flags.Duration("peer-request-timeout", maestro.DefaultPeerRequestTimeout, "total private Flow peer request timeout")
 	api := bindAPIOptions(flags)
@@ -55,6 +56,7 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 		logFailure(logger, "maestro_configuration_failed", "resolve configuration", "invalid_configuration", err)
 		return 2
 	}
+	config.SourceRoot = *sourceRoot
 	config.API, err = maestro.ResolveAPIConfig(api.path, api.port, api.bypass, api.channel)
 	if err != nil {
 		logFailure(logger, "maestro_configuration_failed", "resolve API configuration", "invalid_configuration", err)

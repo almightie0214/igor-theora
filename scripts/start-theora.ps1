@@ -38,7 +38,7 @@ try {
 
     Write-Host "Open http://127.0.0.1:$Port/ in a browser."
     Write-Host 'Keep this window open. Press Ctrl+C to stop the server.'
-    & $maestro --bridge-bin $bridge --data-dir (Join-Path $stateRoot 'data') --api-config $configPath --port $Port --local-no-auth
+    & $maestro --source-root $theoraRoot --bridge-bin $bridge --data-dir (Join-Path $stateRoot 'data') --api-config $configPath --port $Port --local-no-auth
     if ($LASTEXITCODE -ne 0) { throw 'Theora stopped with an error.' }
 } finally {
     Pop-Location

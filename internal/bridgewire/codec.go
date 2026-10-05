@@ -13,13 +13,15 @@ const (
 	// MaxFrameSize includes the terminating newline.
 	MaxFrameSize = 64 * 1024
 
-	EventReady     = "ready"
-	EventHeartbeat = "heartbeat"
-	EventStopping  = "stopping"
-	EventStopped   = "stopped"
+	EventRestartReady = "restart_ready"
+	EventReady        = "ready"
+	EventHeartbeat    = "heartbeat"
+	EventStopping     = "stopping"
+	EventStopped      = "stopped"
 
-	CommandShutdown   = "shutdown"
-	ReasonMaestroStop = "maestro_stop"
+	CommandPrepareRestart = "prepare_restart"
+	CommandShutdown       = "shutdown"
+	ReasonMaestroStop     = "maestro_stop"
 )
 
 var (
@@ -233,6 +235,10 @@ func validateEvent(event Event) error {
 		if event.Seq != 0 {
 			return invalidFrame("validate event", errors.New("ready sequence must be zero"))
 		}
+	case EventRestartReady:
+		if event.Seq == 0 {
+			return invalidFrame("validate event", errors.New("restart_ready sequence must be nonzero"))
+		}
 	case EventHeartbeat, EventStopping, EventStopped:
 	default:
 		return invalidFrame("validate event", errors.New("unknown event type"))
@@ -241,7 +247,7 @@ func validateEvent(event Event) error {
 }
 
 func validateCommand(command Command) error {
-	if command.Type != CommandShutdown {
+	if command.Type != CommandShutdown && command.Type != CommandPrepareRestart {
 		return invalidFrame("validate command", errors.New("unknown command type"))
 	}
 	if command.Reason != ReasonMaestroStop {

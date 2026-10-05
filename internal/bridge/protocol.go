@@ -71,6 +71,7 @@ func (serializer *eventSerializer) close() {
 type lifecycleEvents struct {
 	mu              sync.Mutex
 	serializer      *eventSerializer
+	prepareRestart  func() bool
 	ready           bool
 	stopping        bool
 	stoppingEmitted bool
@@ -174,7 +175,7 @@ func startControlWatcher(
 	watcher := &controlWatcher{input: input, result: result, done: make(chan struct{})}
 	go func() {
 		defer close(watcher.done)
-		decoded := readControl(input, spawnID)
+		decoded := readControl(input, spawnID, events.requestRestart)
 		if watcher.locallyClosed.Load() && localCloseError(decoded.err) {
 			decoded = controlResult{reason: "context_canceled"}
 		}
@@ -200,16 +201,27 @@ func localCloseError(err error) bool {
 	return errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
 }
 
-func readControl(input io.Reader, spawnID string) controlResult {
-	command, err := bridgewire.NewCommandDecoder(input).Decode()
-	if errors.Is(err, io.EOF) {
-		return controlResult{reason: "stdin_eof"}
+func readControl(input io.Reader, spawnID string, prepare ...func() error) controlResult {
+	decoder := bridgewire.NewCommandDecoder(input)
+	for {
+		command, err := decoder.Decode()
+		if errors.Is(err, io.EOF) {
+			return controlResult{reason: "stdin_eof"}
+		}
+		if err != nil {
+			return controlResult{err: fmt.Errorf("read bridge control command: %w", err)}
+		}
+		if command.SpawnID != spawnID {
+			return controlResult{err: errSpawnIDMismatch}
+		}
+		if command.Type == bridgewire.CommandPrepareRestart {
+			if len(prepare) != 0 {
+				if err := prepare[0](); err != nil {
+					return controlResult{err: err}
+				}
+			}
+			continue
+		}
+		return controlResult{reason: command.Reason}
 	}
-	if err != nil {
-		return controlResult{err: fmt.Errorf("read bridge control command: %w", err)}
-	}
-	if command.SpawnID != spawnID {
-		return controlResult{err: errSpawnIDMismatch}
-	}
-	return controlResult{reason: command.Reason}
 }

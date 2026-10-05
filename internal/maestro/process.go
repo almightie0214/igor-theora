@@ -24,6 +24,7 @@ const (
 )
 
 type childRecord struct {
+	restartReady         chan struct{}
 	command              *nativeprocess.Cmd
 	process              *os.Process
 	pid                  int
@@ -98,6 +99,7 @@ func startChild(config Config, generation uint64, spawnID string) (*childRecord,
 		clock:         realClock{},
 		started:       time.Now(),
 		healthUpdated: make(chan struct{}, 1),
+		restartReady:  make(chan struct{}, 1),
 	}, nil
 }
 

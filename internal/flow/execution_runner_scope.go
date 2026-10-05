@@ -9,6 +9,11 @@ import (
 )
 
 func (r *ExecutionRunner) handleWake() {
+	release, admitted := r.beginActivity()
+	if !admitted {
+		return
+	}
+	defer release()
 	r.stopTimer()
 	r.drainResults()
 	scope, current, err := r.currentExecution()

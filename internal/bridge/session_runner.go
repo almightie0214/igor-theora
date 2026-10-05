@@ -11,6 +11,7 @@ import (
 // selection and progression decision; Bridge only adapts owner boundaries.
 func (s *developmentSession) executionRunnerPorts() flow.ExecutionRunnerPorts {
 	return flow.ExecutionRunnerPorts{
+		BeginActivity: s.rt.agents.beginActivity,
 		Registry: func(ctx context.Context, project flow.ProjectKey) (flow.WorkAgentRegistry, error) {
 			registry, err := s.rt.root.crew.QueryCurrentWorkRegistry(ctx, crew.ProjectKey(project))
 			return flowWorkAgentRegistry(registry), err

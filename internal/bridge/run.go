@@ -139,6 +139,9 @@ func serveReadyBridge(
 	control *controlWatcher,
 	interval time.Duration,
 ) error {
+	events.mu.Lock()
+	events.prepareRestart = runtime.prepareRestart
+	events.mu.Unlock()
 	emitted, err := events.emitReady(ctx)
 	if err != nil {
 		return errors.Join(err, runtime.Close())

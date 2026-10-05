@@ -141,6 +141,15 @@ func recordEvent(
 			logger.Info("Bridge heartbeat", attributes...)
 		}
 		return stateHealthy, nil
+	case bridgewire.EventRestartReady:
+		if state != stateHealthy {
+			return state, errLifecycleInvalid
+		}
+		select {
+		case child.restartReady <- struct{}{}:
+		default:
+		}
+		return state, nil
 	case bridgewire.EventStopping:
 		if state != stateStarting && state != stateHealthy {
 			return state, errLifecycleInvalid

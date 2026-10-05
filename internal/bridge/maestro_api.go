@@ -56,6 +56,14 @@ func (s *LocalAPIServer) connectMaestro(c LocalAPIConfig) error {
 }
 
 func (s *LocalAPIServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.runtime != nil && r.Method == http.MethodPost && !restartReadStream(r.URL.Path) {
+		release, admitted := s.runtime.agents.beginActivity()
+		if !admitted {
+			http.Error(w, "Bridge restart pending", http.StatusServiceUnavailable)
+			return
+		}
+		defer release()
+	}
 	if strings.HasPrefix(r.URL.Path, "/internal/maestro/") {
 		if s.maestro == nil {
 			http.Error(w, "Maestro peer unavailable", http.StatusNotFound)

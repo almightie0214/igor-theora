@@ -48,6 +48,8 @@ type agentRuntime struct {
 	codex          *studio.CodexExecutor
 	mu             sync.Mutex
 	stopped        bool
+	restarting     bool
+	activities     int
 	active         sync.WaitGroup
 	cancels        map[uint64]context.CancelFunc
 	dispatches     map[flow.ExecutionDispatch]context.CancelFunc
@@ -96,7 +98,7 @@ func (a *agentRuntime) trackDispatch(ctx context.Context, q flow.ExecutionReques
 		cancel()
 		return nil, nil, flow.ErrStaleRun
 	}
-	if a.stopped {
+	if a.stopped || a.restarting {
 		cancel()
 	} else {
 		a.dispatches[key] = cancel
@@ -167,7 +169,7 @@ func (a *agentRuntime) withDispatch(ctx context.Context, q flow.ExecutionRequest
 func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.stopped {
+	if a.stopped || a.restarting {
 		return nil, nil, studio.ErrUnavailable
 	}
 	ctx, cancel := context.WithCancel(ctx)

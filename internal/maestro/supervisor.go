@@ -75,6 +75,9 @@ func runSupervisor(
 ) error {
 	maestroLogger := logger.With("pid", os.Getpid())
 	maestroLogger.Info("Maestro starting", "event", "maestro_starting")
+	if config.refresh == nil {
+		config.refresh = newSourceRefresh(config, maestroLogger)
+	}
 	policy := newRestartPolicy(settings.restartWindow, settings.stableWindow, settings.backoff)
 	generation := uint64(1)
 	for {
@@ -87,6 +90,10 @@ func runSupervisor(
 		)
 		if result := canceledGenerationResult(ctx, err); result.done {
 			return result.err
+		}
+		if config.refresh.advance(&config, child, err, maestroLogger) {
+			generation++
+			continue
 		}
 		if spawnID == "" {
 			return err
@@ -180,7 +187,7 @@ func runGeneration(
 	}
 	child.clock = dependencies.clock
 	child.started = dependencies.clock.Now()
-	err = superviseGeneration(ctx, child, logger, maestroLogger, stderr, settings, dependencies.clock)
+	err = superviseRefreshGeneration(ctx, config.refresh, child, logger, maestroLogger, stderr, settings, dependencies.clock)
 	return child, spawnID, err
 }
 
