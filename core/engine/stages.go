@@ -84,7 +84,7 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 		spec.Prior, spec.RoundMessage = a.conversation, a.feedback
 	}
 	result, err := agent.Run(ctx, spec)
-	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output}
+	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	return result, err
 }
 

@@ -10,7 +10,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-type Usage struct{ Input, Output int }
+// Input includes CachedInput; CachedInput counts tokens read from the cache.
+type Usage struct{ Input, Output, CachedInput int }
+
+type UsageRow struct {
+	ID                                  string
+	Runs, Failed, Input, Cached, Output int
+}
 
 type Run struct {
 	ID                                                  int64
@@ -71,7 +77,7 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 	if current != "running" {
 		return fmt.Errorf("finish run %d: %w", id, ErrRunAlreadyFinished)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),input_tokens=?,output_tokens=?,finished_at=? WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, timestamp(finishedAt), id)
+	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),input_tokens=?,output_tokens=?,cached_input_tokens=?,finished_at=? WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, usage.CachedInput, timestamp(finishedAt), id)
 	if err = affected(res, err, "finish open run"); err != nil {
 		return err
 	}
@@ -82,7 +88,7 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 }
 
 func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
-	if usage.Input < 0 || usage.Output < 0 {
+	if usage.Input < 0 || usage.Output < 0 || usage.CachedInput < 0 {
 		return fmt.Errorf("run usage must not be negative")
 	}
 	switch status {
@@ -107,12 +113,12 @@ func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 }
 
 const runColumns = `id,goal_id,task_id,attempt,round,stage,status,COALESCE(failure,''),started_at,COALESCE(finished_at,''),
-	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,COALESCE(result,'')`
+	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,'')`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var run Run
 	var started, finished string
-	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Result)
+	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return run, fmt.Errorf("read run: %w", ErrRunNotFound)
@@ -157,6 +163,46 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 		runs = append(runs, run)
 	}
 	return runs, rows.Err()
+}
+
+// Usage totals all run rows, including failed and unfinished runs. An empty
+// goal selects goals; otherwise it selects tasks in that goal, including zeros.
+func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
+	query := `SELECT g.id,COUNT(r.id),COALESCE(SUM(r.status='failed'),0),
+		COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
+		FROM goals g LEFT JOIN runs r ON r.goal_id=g.id GROUP BY g.id ORDER BY g.id`
+	var args []any
+	if goal != "" {
+		var exists bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM goals WHERE id=?)", goal).Scan(&exists); err != nil {
+			return nil, fmt.Errorf("find usage goal: %w", err)
+		}
+		if !exists {
+			return nil, fmt.Errorf("goal %q not found", goal)
+		}
+		query = `SELECT t.id,COUNT(r.id),COALESCE(SUM(r.status='failed'),0),
+			COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
+			FROM tasks t LEFT JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.id
+			WHERE t.goal_id=? GROUP BY t.id ORDER BY t.id`
+		args = append(args, goal)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query usage: %w", err)
+	}
+	defer rows.Close()
+	var totals []UsageRow
+	for rows.Next() {
+		var row UsageRow
+		if err := rows.Scan(&row.ID, &row.Runs, &row.Failed, &row.Input, &row.Cached, &row.Output); err != nil {
+			return nil, fmt.Errorf("read usage: %w", err)
+		}
+		totals = append(totals, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read usage rows: %w", err)
+	}
+	return totals, nil
 }
 
 // LastRun returns ErrRunNotFound (wrapped) when no run matches the task and stage.

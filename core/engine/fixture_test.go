@@ -134,7 +134,7 @@ func toolCall(name string, args any) codex.Item {
 	return codex.Item{Kind: "function_call", CallID: name, Name: name, Arguments: string(data)}
 }
 func response(items ...codex.Item) codex.Response {
-	return codex.Response{Status: "completed", Items: items, Usage: codex.Usage{Input: 5, Output: 3}}
+	return codex.Response{Status: "completed", Items: items, Usage: codex.Usage{Input: 5, Output: 3, CachedInput: 2}}
 }
 func writeSubmit(path, body string) codex.Response {
 	return response(toolCall("write_file", map[string]any{"path": path, "content": body}), toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"fixture gate"}}))
