@@ -36,19 +36,21 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 		e.startAfter = e.deps.Clock.Now().Add(e.backoff)
 	}
 	var rejected *codex.ErrProviderRejected
-	if errors.As(err, &rejected) || resp.Status == "failed" {
-		e.pauseAuth(p.task, p.run, p.stage)
+	if errors.As(err, &rejected) {
+		e.pauseAuth(p.task, p.run, p.stage, err)
+	} else if resp.Status == "failed" {
+		e.pauseAuth(p.task, p.run, p.stage, errors.New(resp.Error))
 	}
 	return resp, err
 }
 
-func (e *Engine) pauseAuth(task string, run int64, stage string) {
+func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	if e.authPaused {
 		return
 	}
 	e.authPaused = true
 	e.authStamp = e.authTime()
-	e.deps.Logger.Warn("provider rejected; run theora login before starting new attempts", "task", task, "run", run, "stage", stage)
+	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
 }
 
 func (e *Engine) authTime() time.Time {

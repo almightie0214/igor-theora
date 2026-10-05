@@ -90,7 +90,7 @@ func Default(projectPath, roleContracts string) Config {
 			Commands: [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "./...", "-count=1"}, {"theora", "structurecheck"}},
 			Timeout:  Duration(30 * time.Minute),
 		},
-		Roles: Roles{Implementer: Role{Model: "gpt-5-codex", Effort: "high"}, Reviewer: Role{Model: "gpt-5-codex", Effort: "high"}},
+		Roles: Roles{Implementer: Role{Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Model: "gpt-6.1-sol", Effort: "high"}},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 4000000, MaxRunDuration: Duration(2 * time.Hour),

@@ -70,7 +70,7 @@ func TestLiveSmoke(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	response, err := NewClient(auth, Options{}).Complete(ctx, Request{Model: "gpt-5-codex", Effort: "high", RunID: "live-smoke", Items: []Item{{Kind: "message", Role: "user", Text: "respond with the single word pong"}}})
+	response, err := NewClient(auth, Options{}).Complete(ctx, Request{Model: "gpt-6.1-sol", Effort: "high", RunID: "live-smoke", Items: []Item{{Kind: "message", Role: "user", Text: "respond with the single word pong"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

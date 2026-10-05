@@ -128,6 +128,11 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	}
 	resp, err := l.spec.Provider.Complete(ctx, req)
 	if err != nil {
+		// The rejection status and scrubbed body live only in err; keep them
+		// in the run's events. A sink failure must not mask the provider error.
+		if ctx.Err() == nil {
+			_ = l.emit(Note, map[string]string{"provider_error": err.Error()})
+		}
 		return resp, err
 	}
 	l.result.Conversation.Items = append(l.result.Conversation.Items, resp.Items...)

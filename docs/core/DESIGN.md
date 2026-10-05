@@ -476,7 +476,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 
 ### 8.3 모델 설정
 
-`config.roles.<role>` = `{"model":"gpt-5-codex","effort":"high"}` 기본값. 코드는 값을 검증하지 않고 전달한다. provider가 모델을 거부하면 `provider_rejected`이며 오류 본문을 로그에 남긴다.
+`config.roles.<role>` = `{"model":"gpt-6.1-sol","effort":"high"}` 기본값. 코드는 값을 검증하지 않고 전달한다. provider가 모델을 거부하면 `provider_rejected`이며, 상태 코드와 오류 본문(토큰 제외)을 해당 run의 `note` event(`{"provider_error":"<메시지>"}`)와 WARN 로그에 남긴다. roles는 `theora run` 시작 시 읽으므로 모델을 바꾸면 재시작한다.
 
 ## 9. Git 규칙 (`core/gitops`)
 
@@ -533,7 +533,7 @@ Goal JSON:
 {
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
   "gate": {"commands": [["go","build","./..."],["go","vet","./..."],["go","test","./...","-count=1"],["theora","structurecheck"]], "timeout": "30m"},
-  "roles": {"implementer": {"model": "gpt-5-codex", "effort": "high"}, "reviewer": {"model": "gpt-5-codex", "effort": "high"}},
+  "roles": {"implementer": {"model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 4000000, "max_run_duration": "2h", "max_input_chars": 400000,
              "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",

@@ -153,6 +153,49 @@ func TestEventsRetainRawResponseAndSinkFailure(t *testing.T) {
 	}
 }
 
+func TestProviderErrorIsRecordedAsNote(t *testing.T) {
+	for _, test := range []struct {
+		err     error
+		failure string
+		want    []string
+	}{
+		{&codex.ErrProviderRejected{Status: 400, Body: "model is not supported"}, "provider_rejected", []string{"400", "model is not supported"}},
+		{codex.ErrProviderUnavailable, "provider_unavailable", []string{codex.ErrProviderUnavailable.Error()}},
+	} {
+		t.Run(test.failure, func(t *testing.T) {
+			s, p := testSpec(t)
+			p.err = test.err
+			var notes []string
+			s.Sink = func(kind string, payload json.RawMessage) error {
+				if kind == Note {
+					notes = append(notes, string(payload))
+				}
+				return nil
+			}
+			_, err := Run(context.Background(), s)
+			assertFailure(t, err, test.failure)
+			if len(notes) != 1 || !strings.Contains(notes[0], `"provider_error":`) {
+				t.Fatalf("notes=%q", notes)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(notes[0], want) {
+					t.Errorf("note %q lacks %q", notes[0], want)
+				}
+			}
+		})
+	}
+	s, p := testSpec(t)
+	p.err = &codex.ErrProviderRejected{Status: 403, Body: "rejected"}
+	s.Sink = func(kind string, _ json.RawMessage) error {
+		if kind == Note {
+			return errors.New("event sink unavailable")
+		}
+		return nil
+	}
+	_, err := Run(context.Background(), s)
+	assertFailure(t, err, "provider_rejected")
+}
+
 func TestProviderFailuresAndCancellation(t *testing.T) {
 	for _, test := range []struct {
 		err     error

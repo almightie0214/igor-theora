@@ -74,6 +74,9 @@ func TestE2EProviderAuthFailurePausesNewAttempts(t *testing.T) {
 	if strings.Count(f.log.String(), "theora login") != 1 {
 		t.Errorf("login guidance not once: %s", f.log.String())
 	}
+	if !strings.Contains(f.log.String(), "refresh failed") {
+		t.Errorf("rejection body missing from WARN: %s", f.log.String())
+	}
 	f.write(".theora/config/codex-auth.json", "{}\n")
 	f.done()
 }
