@@ -1,0 +1,272 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func TestOpenIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested # & +", "core.sqlite3")
+	for range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		err = s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&count)
+		if err != nil || count != 5 {
+			t.Fatalf("tables = %d, %v; want 5", count, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOpenPragmas(t *testing.T) {
+	s := newStore(t)
+	if s.db.Stats().MaxOpenConnections != 1 {
+		t.Fatal("connection limit is not one")
+	}
+	// Force replacement connections to verify the pragmas are not just applied
+	// to the first connection used for schema creation.
+	s.db.SetMaxIdleConns(0)
+	for name, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "busy_timeout": "5000"} {
+		var got any
+		if err := s.db.QueryRow("PRAGMA " + name).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(got) != want {
+			t.Fatalf("%s = %v; want %s", name, got, want)
+		}
+	}
+}
+
+func TestGraphSurvivesReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := addTasks(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	task, err := s.Task(ctx, ref)
+	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}}
+	if err != nil || !reflect.DeepEqual(task, want) {
+		t.Fatalf("task = %+v, %v", task, err)
+	}
+	tasks, err := s.Tasks(ctx, "g")
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("tasks: %+v %v", tasks, err)
+	}
+	edges, err := s.Edges(ctx, "g")
+	if err != nil || !reflect.DeepEqual(edges, []graph.Edge{{GoalID: "g", From: "a", To: "b"}}) {
+		t.Fatalf("edges: %+v %v", edges, err)
+	}
+	goals, err := s.Goals(ctx)
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec"}}) {
+		t.Fatalf("goals: %+v %v", goals, err)
+	}
+}
+
+func newStore(t *testing.T) *Store {
+	s, err := Open(filepath.Join(t.TempDir(), "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return s
+}
+
+func addTasks(t *testing.T, s *Store) graph.TaskRef {
+	err := s.AddGoal(context.Background(), graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, []graph.Task{
+		{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}},
+		{GoalID: "g", ID: "b", Title: "second", Spec: "b spec", Status: graph.Pending},
+	}, []graph.Edge{{GoalID: "g", From: "a", To: "b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return graph.TaskRef{GoalID: "g", ID: "a"}
+}
+
+func TestAddGoalIsAtomic(t *testing.T) {
+	for _, bad := range []graph.Task{
+		{GoalID: "g", ID: "a", Status: graph.ReadyStatus},
+		{GoalID: "absent", ID: "b", Status: graph.ReadyStatus},
+	} {
+		s := newStore(t)
+		err := s.AddGoal(context.Background(), graph.Goal{ID: "g"}, []graph.Task{{GoalID: "g", ID: "a", Status: graph.ReadyStatus}, bad}, nil)
+		if err == nil {
+			t.Fatal("accepted invalid second task")
+		}
+		goals, err := s.Goals(context.Background())
+		if err != nil || len(goals) != 0 {
+			t.Fatalf("partial goal: %v, %v", goals, err)
+		}
+		tasks, err := s.Tasks(context.Background(), "g")
+		if err != nil || len(tasks) != 0 {
+			t.Fatalf("partial tasks: %v, %v", tasks, err)
+		}
+	}
+	s := newStore(t)
+	addTasks(t, s)
+	if err := s.AddGoal(context.Background(), graph.Goal{ID: "g", Title: "replacement"}, nil, nil); err == nil {
+		t.Fatal("duplicate goal accepted")
+	}
+	goals, err := s.Goals(context.Background())
+	if err != nil || len(goals) != 1 || goals[0].Title != "goal" {
+		t.Fatalf("duplicate changed goal: %v %v", goals, err)
+	}
+}
+
+func moveTask(t *testing.T, s *Store, ref graph.TaskRef, event graph.Event) graph.Task {
+	ctx := context.Background()
+	task, err := s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := graph.Next(task, event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyTransition(ctx, ref, tr, time.Date(2026, 10, 5, 12, 0, 0, 0, time.FixedZone("KST", 9*3600))); err != nil {
+		t.Fatal(err)
+	}
+	task, err = s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != tr.To || task.Attempt != tr.Attempt || task.BlockedReason != tr.Reason || task.MergedCommit != tr.MergedCommit {
+		t.Fatalf("transition not stored: %+v, %+v", task, tr)
+	}
+	return task
+}
+
+func TestApplyTransitionIsTheOnlyWriter(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	before, _ := s.Task(ctx, ref)
+	for _, tr := range []graph.Transition{
+		{From: graph.ReadyStatus, To: graph.Done, MergedCommit: "bad"},
+		{From: graph.Pending, To: graph.ReadyStatus},
+		{From: graph.ReadyStatus, To: graph.Running, Attempt: 7},
+	} {
+		if err := s.ApplyTransition(ctx, ref, tr, time.Now()); err == nil {
+			t.Fatalf("accepted %+v", tr)
+		}
+		after, err := s.Task(ctx, ref)
+		if err != nil || !reflect.DeepEqual(before, after) {
+			t.Fatalf("invalid transition changed task: %+v %v", after, err)
+		}
+	}
+	dependent := graph.TaskRef{GoalID: "g", ID: "b"}
+	if err := s.ApplyTransition(ctx, dependent, graph.Transition{From: graph.Pending, To: graph.ReadyStatus}, time.Now()); err == nil {
+		t.Fatal("accepted unfinished dependencies")
+	}
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	running, err := s.RunningTasks(ctx)
+	if err != nil || len(running) != 1 || len(running[0].Touches) != 1 {
+		t.Fatalf("running tasks: %+v %v", running, err)
+	}
+	moveTask(t, s, ref, graph.Event{Kind: graph.Reset})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 3})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "which?", MaxAttempts: 3})
+	moveTask(t, s, ref, graph.Event{Kind: graph.Answer})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.DirtyWaitExceeded})
+	moveTask(t, s, ref, graph.Event{Kind: graph.Retry})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc123"})
+	moveTask(t, s, dependent, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	var stamp string
+	if err := s.db.QueryRow("SELECT updated_at FROM tasks WHERE id='a'").Scan(&stamp); err != nil || stamp != "2026-10-05T03:00:00Z" {
+		t.Fatalf("UTC timestamp: %s %v", stamp, err)
+	}
+}
+
+func TestForeignKeysEnforced(t *testing.T) {
+	s := newStore(t)
+	if err := s.AppendEvent(context.Background(), 999, "note", "{}", time.Now()); err == nil {
+		t.Fatal("missing run accepted")
+	}
+}
+
+func TestEventsAreAppendOnly(t *testing.T) {
+	typ := reflect.TypeOf((*Store)(nil))
+	for i := 0; i < typ.NumMethod(); i++ {
+		name := typ.Method(i).Name
+		if strings.Contains(name, "Event") && (strings.Contains(name, "Update") || strings.Contains(name, "Delete") || strings.Contains(name, "Remove")) {
+			t.Fatalf("event mutation API: %s", name)
+		}
+	}
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if err := s.AppendEvent(ctx, id, "note", `{"text":"raw"}`, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := s.Events(ctx, id)
+	if err != nil || len(events) != 100 {
+		t.Fatalf("events: %d %v", len(events), err)
+	}
+	var seq int64
+	for _, event := range events {
+		if event.Seq <= seq || event.Payload != `{"text":"raw"}` {
+			t.Fatalf("bad event: %+v", event)
+		}
+		seq = event.Seq
+	}
+}
+
+func TestSchemaMatchesDesign(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "core", "DESIGN.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(doc), "## 5. 저장소 (SQLite)")
+	if !ok {
+		t.Fatal("missing section 5")
+	}
+	section, _, _ = strings.Cut(section, "## 6.")
+	_, sql, ok := strings.Cut(section, "```sql")
+	if !ok {
+		t.Fatal("missing SQL block")
+	}
+	sql, _, _ = strings.Cut(sql, "```")
+	data, err := os.ReadFile("schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(strings.Fields(sql), " ") != strings.Join(strings.Fields(string(data)), " ") {
+		t.Fatal("schema differs from DESIGN section 5")
+	}
+}
