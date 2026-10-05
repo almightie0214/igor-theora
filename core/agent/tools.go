@@ -246,15 +246,18 @@ func runTool(ctx context.Context, spec Spec, argv []string) (string, bool) {
 		timeout = 15 * time.Minute
 	}
 	result, err := gate.RunCommand(ctx, spec.Worktree, argv, gate.Options{Timeout: timeout, OutputLimit: 1 << 20})
-	output := string(result.Stdout) + string(result.Stderr)
-	output += fmt.Sprintf("\n[exit %d]", result.ExitCode)
+	// The exit line (and error line) is reserved first; only the output
+	// before it is cut, so a long run never loses its exit status.
+	tail := fmt.Sprintf("\n[exit %d]", result.ExitCode)
 	if err != nil {
-		output += "\n" + err.Error()
+		tail += "\n" + err.Error()
 	}
+	output := string(result.Stdout) + string(result.Stderr)
+	limit := max(0, toolOutputLimit-len(tail))
 	if result.StdoutTruncated || result.StderrTruncated {
-		return truncatedOutput(output, toolOutputLimit, true), false
+		return truncatedOutput(output, limit, true) + tail, false
 	}
-	return clipOutput(output, toolOutputLimit), false
+	return clipOutput(output, limit) + tail, false
 }
 
 func argvAllowed(argv []string, allowed [][]string) bool {

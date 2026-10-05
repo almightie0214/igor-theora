@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,7 +52,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	lock, err := acquireLock(path)
 	if err != nil {
 		return fmt.Errorf("acquire run lock (another instance may be running): %w", err)
 	}
@@ -81,6 +84,27 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 		return err
 	}
 	return e.Run(ctx)
+}
+
+// acquireLock replaces a lock whose recorded pid no longer runs, once. A
+// live pid or an unreadable pid keeps the existing refusal.
+// Known ceiling: two instances finding the same stale lock race between
+// read, remove, and create, so both may acquire. Closing that needs
+// flock/LockFileEx, which is out of Phase 1 scope.
+func acquireLock(path string) (*os.File, error) {
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if !errors.Is(err, fs.ErrExist) {
+		return lock, err
+	}
+	data, readErr := os.ReadFile(path)
+	pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
+	if readErr != nil || convErr != nil || pid <= 0 || processAlive(pid) {
+		return nil, err
+	}
+	if err := os.Remove(path); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 }
 
 func engineLimits(c config.Config) engine.Limits {

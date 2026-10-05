@@ -69,13 +69,17 @@ func assertStopped(t *testing.T, trace string) {
 func TestEnvironmentIsFiltered(t *testing.T) {
 	t.Setenv("SECRET", "1")
 	t.Setenv("THEORA_LIVE", "1")
-	result, err := RunCommand(context.Background(), t.TempDir(), childArgs("env"), Options{Env: map[string]string{"SECRET": "override", "GOFLAGS": "-mod=readonly", "goflags": "must-not-override"}})
+	result, err := RunCommand(context.Background(), t.TempDir(), childArgs("env"), Options{Env: map[string]string{"SECRET": "override", "GOFLAGS": "-mod=readonly", "goflags": "must-not-override", "LocalAppData": "go-build-cache-root"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	output := string(result.Stdout)
 	if !strings.Contains(output, "PATH="+os.Getenv("PATH")+"\n") || !strings.Contains(output, "GOFLAGS=-mod=readonly\n") {
 		t.Fatalf("missing allowed environment: %q", output)
+	}
+	// Windows go derives its default build cache from %LocalAppData%\go-build.
+	if !strings.Contains(output, "LocalAppData=go-build-cache-root\n") {
+		t.Fatalf("LocalAppData not inherited: %q", output)
 	}
 	if strings.Contains(output, "SECRET=") || strings.Contains(output, "THEORA_LIVE=") {
 		t.Fatalf("unexpected environment: %q", output)
