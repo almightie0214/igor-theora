@@ -61,7 +61,7 @@ Auto-Relay의 루프는 Task 추가부터 다음 Task 진행까지 실제로 돌
 가져오지 않는 것과 이유:
 
 - **accept 경로에 빌드·테스트 gate가 없는 점.** Auto-Relay는 `verify_gate`를 라운드 소진 뒤와 3-way merge 뒤에만 돌리고 평소에는 worker의 자기 검증을 믿는다 (`production.rs:36`). 이 설계는 gate를 candidate와 병합 tree에서 항상 돌린다.
-- **Spill** (라운드 소진 시 작업을 커밋하고 후속 Task를 삽입, `spill.rs`). 리뷰가 끝나지 않은 코드가 통합된다. 이 설계는 attempt 실패로 처리한다.
+- **Spill** (`spill.rs`). fix 라운드가 소진돼도 HEAD가 빌드·테스트·lint를 통과하면 작업을 통합하고, 남은 finding을 sidecar로 넘긴 후속 Task `<id>-sN`을 새 세션·새 worktree에서 돌린다. 막힌 세션을 버리고 새 시선으로 잇는 장치다. 이 설계는 같은 목적을 "attempt 실패 → 새 attempt가 salvage patch와 findings를 받고 시작"으로 처리한다. 차이는 blocking finding이 남은 코드를 먼저 통합하느냐다. Phase 1은 통합하지 않는다. 리뷰가 timeout·usage limit으로 끝나지 못해도 spill하는 변형(`from_unreviewed_transient`)은 리뷰 안 된 코드를 통합하므로 가져오지 않는다.
 - **`TASK_MAX_STEPS = 300`** (`recall_policy.rs:54`). 스텝 상한은 두지 않는다 (§7.6).
 - **P0–P3 네 단계와 "finding이 하나라도 있으면 request_changes".** blocking/minor 둘로 충분하고, minor는 verdict에 영향을 주지 않는다.
 - **markdown 큐·명시 의존 없음·학습 메뉴·계정 rotation·staffing.** Phase 1 범위 밖이거나 DAG로 대체한다.
