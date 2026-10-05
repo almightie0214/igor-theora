@@ -81,10 +81,10 @@ func AccountIDFromJWT(token string) (string, error) {
 	return claims.Auth.AccountID, nil
 }
 
-func (a *Auth) credentials() (string, string, time.Time) {
+func (a *Auth) credentials() (string, string, time.Time, []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.AccessToken, a.AccountID, a.ExpiresAt
+	return a.AccessToken, a.AccountID, a.ExpiresAt, []string{a.AccessToken, a.RefreshToken, a.IDToken}
 }
 
 func (a *Auth) secretValues() []string {

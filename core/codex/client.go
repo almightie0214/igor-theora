@@ -57,7 +57,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
 	}
-	_, _, expires := c.auth.credentials()
+	_, _, expires, _ := c.auth.credentials()
 	refreshed := !c.opts.Now().Add(60 * time.Second).Before(expires)
 	if refreshed {
 		if err := c.auth.Refresh(ctx, c); err != nil {
@@ -69,7 +69,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 
 func (c *Client) complete(ctx context.Context, run string, body []byte, refreshed bool) (Response, error) {
 	for retries := 0; ; {
-		resp, err := c.send(ctx, run, body)
+		resp, secrets, err := c.send(ctx, run, body)
 		if ctx.Err() != nil {
 			if resp != nil {
 				resp.Body.Close()
@@ -85,11 +85,11 @@ func (c *Client) complete(ctx context.Context, run string, body []byte, refreshe
 			continue
 		}
 		if err == nil && !retryStatus(resp.StatusCode) {
-			return c.readResponse(ctx, resp)
+			return c.readResponse(ctx, resp, secrets)
 		}
 		delay := time.Duration(2<<retries) * time.Second
 		if resp != nil {
-			delay = c.retryDelay(resp, run, delay)
+			delay = c.retryDelay(resp, run, delay, secrets)
 			resp.Body.Close()
 		}
 		if retries == 5 {
@@ -106,12 +106,12 @@ func retryStatus(status int) bool {
 	return status == 408 || status == 429 || status >= 500
 }
 
-func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, error) {
+func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, []string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.URL, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("invalid model endpoint")
+		return nil, nil, fmt.Errorf("invalid model endpoint")
 	}
-	access, account, _ := c.auth.credentials()
+	access, account, _, secrets := c.auth.credentials()
 	for key, value := range map[string]string{
 		"Authorization": "Bearer " + access, "ChatGPT-Account-ID": account,
 		"Content-Type": "application/json", "Accept": "text/event-stream",
@@ -120,11 +120,13 @@ func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Respo
 	} {
 		req.Header.Set(key, value)
 	}
-	return c.http.Do(req)
+	response, err := c.http.Do(req)
+	return response, secrets, err
 }
 
-func (c *Client) readResponse(ctx context.Context, resp *http.Response) (Response, error) {
+func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string) (Response, error) {
 	defer resp.Body.Close()
+	secrets = append(secrets, c.auth.secretValues()...)
 	if resp.StatusCode != http.StatusOK {
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if ctx.Err() != nil {
@@ -133,23 +135,24 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response) (Respons
 		if err != nil {
 			return Response{}, fmt.Errorf("read provider rejection: %w", ErrProviderUnavailable)
 		}
-		return Response{}, &ErrProviderRejected{resp.StatusCode, safeBody(body, c.auth.secretValues()...)}
+		return Response{}, &ErrProviderRejected{resp.StatusCode, safeBody(body, secrets...)}
 	}
 	result, err := DecodeStream(resp.Body)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}
-	result.Error = safeBody([]byte(result.Error), c.auth.secretValues()...)
+	result.Error = safeBody([]byte(result.Error), secrets...)
 	return result, err
 }
 
-func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Duration) time.Duration {
+func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Duration, secrets []string) time.Duration {
+	secrets = append(secrets, c.auth.secretValues()...)
 	if resp.StatusCode == http.StatusTooManyRequests {
 		attrs := []any{"run", run}
 		for key, values := range resp.Header {
 			lower := strings.ToLower(key)
 			if strings.HasPrefix(lower, "x-codex-") || strings.HasPrefix(lower, "x-ratelimit-") {
-				attrs = append(attrs, key, scrub(strings.Join(values, ","), c.auth.secretValues()...))
+				attrs = append(attrs, key, scrub(strings.Join(values, ","), secrets...))
 			}
 		}
 		c.opts.Logger.Info("provider rate limit", attrs...)
