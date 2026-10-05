@@ -34,7 +34,7 @@
     {
       "id": "auth-resume",
       "title": "인증 정지는 거부된 provider의 자격 파일 변경으로만 풀린다",
-      "spec": "DESIGN §16.3 역할별 provider 문단의 고친 문장: engine은 거부(ErrProviderRejected 또는 Status failed)를 일으킨 요청의 Request.Provider(빈 값은 codex)를 기억하고, canStart는 그 provider의 <provider>-auth.json mtime이 정지 시점과 달라졌을 때만 재개한다. core/engine/provider.go에서만 바꾼다. 완료 조건: TestAuthResumeWaitsForRejectedProviderFile (core/engine) — xai 거부로 정지한 뒤 codex-auth.json mtime만 바뀌면 계속 정지, xai-auth.json mtime이 바뀌면 재개. 기존 TestE2EProviderAuthFailurePausesNewAttempts 통과, scripts/check.ps1 exit 0. 변경 허용 경로: core/engine/provider.go·provider_test.go.",
+      "spec": "DESIGN §16.3 역할별 provider 문단의 고친 문장: engine은 거부(ErrProviderRejected 또는 Status failed)를 일으킨 요청의 Request.Provider(빈 값은 codex)를 기억하고, canStart는 그 provider의 <provider>-auth.json mtime이 정지 시점과 달라졌을 때만 재개한다. core/engine/provider.go에서만 바꾼다. 완료 조건: TestAuthResumeWaitsForRejectedProviderFile (core/engine) — xai 거부로 정지한 뒤 codex-auth.json mtime만 바뀌면 계속 정지, xai-auth.json mtime이 바뀌면 재개. 기존 TestE2EProviderAuthFailurePausesNewAttempts 통과, scripts/check.ps1 exit 0. 변경 허용 경로: core/engine/provider.go·provider_test.go, core/engine/types.go의 Engine 필드 하나(authProvider string).",
       "deps": ["budget"],
       "touches": ["core/engine/"]
     },
