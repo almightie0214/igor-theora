@@ -220,6 +220,17 @@ blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌
 
 Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나라도 → `blocked`, 그 외 `open`. 저장하지 않고 계산한다.
 
+#### 순수 graph API의 전이 입력과 결과 (P1-T01 보완)
+
+- `Task`와 `TaskRef`는 스케줄링에 필요한 `Touches []string`을 가진다. `TaskRef`는 `GoalID`, `ID`로 식별한다. edge의 `From`은 선행 Task, `To`는 의존하는 Task다.
+- `Ready`는 검증된 그래프의 pending 또는 ready Task 중 모든 의존이 done인 것을 반환한다. 의존 수, Task id, Goal id 순으로 정렬한다. 상태를 직접 바꾸지 않는다. `Startable`은 이 순서대로 running 및 이미 선택한 Task와 touches가 겹치지 않는 부분집합을 반환한다. 슬롯 수 제한은 engine의 책임이다.
+- P1-T01의 기존 일곱 이벤트만으로는 표의 pending→ready를 표현할 수 없으므로 `DependenciesDone` 이벤트를 추가한다. 호출자는 `Ready` 결과에 대해서만 이 이벤트를 보내며, `Event.AllDependenciesDone`으로 조건을 전달한다. `AttemptStarted`의 슬롯 확보와 `AttemptMerged`의 ref 확인도 호출자가 수행한다.
+- `Event`는 `Kind`, `Failure`, `Commit`, `Question`, `MaxAttempts`, `AllDependenciesDone`을 가진 값이다. `MaxAttempts`는 `AttemptFailed` 때 필수인 양의 정수다. `Transition`은 기존 `From`, `To`, `Reason`, `Failure` 외에 결과 `Attempt`, `MergedCommit`을 담는다. `Reason`은 결과 blocked_reason이며 ready/running/done이면 빈 값이다. store는 이 결과를 한 메서드에서 적용한다.
+- 초기 attempt는 0이다. 최초 `AttemptStarted`만 1로 만든다. 소모되는 실패는 다음 attempt 번호로 증가시키되, 이미 `MaxAttempts`이면 그 번호를 유지하고 blocked로 간다. 재시작·provider 장애·질문은 번호를 유지한다. `Retry`는 0, `Answer`는 기존 번호를 유지한다. `Answer`는 `needs_input: <질문>`으로 blocked된 Task에만 허용한다.
+- `needs_input` 실패에는 비어 있지 않은 질문이 필요하며 `Reason`은 `needs_input: <질문>`이다. `DirtyWaitExceeded`의 Reason은 `main_checkout_dirty`다. 나머지 소모 실패로 blocked되면 Reason은 실패 enum 값이다. 알 수 없는 Failure와 빈 merge commit은 거부한다.
+
+이 보완은 P1-T01 산출물에 빠진 전이 조건·결과 전달 계약을 명시한다. 상태 전이 표와 attempt 소모 정책은 그대로다.
+
 ### 4.3 attempt 절차
 
 한 attempt는 아래 순서를 정확히 따른다. 각 stage는 `runs` 행 하나다.
