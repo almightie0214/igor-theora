@@ -97,7 +97,7 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 		WorkflowRun: r.Workflow.WorkflowRun,
 		Required:    sortValues(r.Workflow.Required), TaskState: decision.TaskState, ParkReason: decision.ParkReason,
 	}
-	if r.Result.Outcome == string(DevelopmentHeadChanged) {
+	if integrationReprepareOutcome(r.Result.Outcome) {
 		return planIntegrationHeadChange(r, source, p)
 	}
 	if r.Result.Outcome != string(DevelopmentChangesRequested) && r.Result.Outcome != string(DevelopmentGateViolation) {

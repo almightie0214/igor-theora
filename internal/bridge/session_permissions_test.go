@@ -25,7 +25,7 @@ func permissionFixture(t *testing.T) (*LocalAPI, string, *developmentSession) {
 }
 func TestDevelopmentTaskAccessWithoutPrompt(t *testing.T) {
 	api, _, session := permissionFixture(t)
-	scope, err := session.taskProcessScope(context.Background(), "goal", "A")
+	scope, err := session.taskProcessScope(context.Background(), "goal", "A", "")
 	if err != nil {
 		t.Fatal(err)
 	}

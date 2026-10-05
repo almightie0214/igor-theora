@@ -74,6 +74,8 @@ func (s *ConflictIncidents) saveInvestigationReceipt(ctx context.Context, c flow
 func applyInvestigationObservation(o *Observation, r flow.InvestigationDecision) {
 	o.DecisionState, o.DecisionReason, o.DecisionAction = "applied", r.Reason, flow.ConflictRepairAction(r.Action)
 	switch r.Action {
+	case "abandon":
+		o.State, o.NextOwner = "execution_failed", "flow"
 	case "continue_work":
 		o.State, o.NextOwner = "continuation_requested", "flow"
 	case "fresh_work":

@@ -72,6 +72,9 @@ func updateIntegrationRef(ctx context.Context, c PublishIntegrationCommand) (raw
 		return "", err
 	}
 	defer func() { err = errors.Join(err, release()) }()
+	if err = switchIntegrationBranch(ctx, c.IntegrationGitTarget, c.ValidateAuthority); err != nil {
+		return "", err
+	}
 	cmd := newWorktreeGitCommand(ctx, c.IntegrationGitTarget.GitRepository, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--stdin")
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic

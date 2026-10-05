@@ -65,6 +65,8 @@ type WorkflowSpecification struct {
 }
 
 type WorkUnit struct {
+	// MainIntegration is owner-installed on a fresh attempt after a protected branch refusal.
+	MainIntegration           bool   `json:",omitempty"`
 	AuthoredWork              WorkID `json:",omitempty"`
 	WorkflowRun               string
 	Parent                    WorkID

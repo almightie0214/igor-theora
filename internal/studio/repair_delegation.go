@@ -39,7 +39,7 @@ func validateDelegatedRepair(p *DelegatedRepairPolicy) error {
 	}
 	seen := map[string]bool{}
 	for _, action := range p.Allowed {
-		if !slices.Contains([]string{"reprepare", "original_implementer_resume", "isolated_fixer"}, action) || seen[action] {
+		if !slices.Contains([]string{"reprepare", "original_implementer_resume", "isolated_fixer", "abandon"}, action) || seen[action] {
 			return ErrConflict
 		}
 		seen[action] = true

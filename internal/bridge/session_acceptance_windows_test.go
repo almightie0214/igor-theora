@@ -38,7 +38,7 @@ type sessionFixture struct {
 	hardViolation atomic.Bool
 }
 
-func newSessionFixture(t *testing.T) *sessionFixture {
+func newSessionFixture(t *testing.T, configure ...func(*sessionFixture)) *sessionFixture {
 	t.Helper()
 	rt, b := developmentRuntimeFixture(t)
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
@@ -72,6 +72,9 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	}
 	if err = rt.Close(); err != nil {
 		t.Fatal(err)
+	}
+	for _, setup := range configure {
+		setup(f)
 	}
 	f.server, f.token, err = StartDevelopmentSession(context.Background(), config, f.session)
 	if err != nil {

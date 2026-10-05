@@ -23,7 +23,7 @@ Flow의 `internal/flow/development.go`는 개발 stage의 현재 단일 port·ou
 | Gate | preparation | gate | gate_passed, gate_violation |
 | Review | specification, implementation, preparation, gate | review | pass, changes_requested |
 | Fix | assignment, implementation | implementation | fixed |
-| Publish | preparation, gate, review | publication | ref_confirmed, head_changed |
+| Publish | preparation, gate, review | publication | ref_confirmed, head_changed, main_fallback |
 
 `preparation_result`는 clean candidate 또는 conflict evidence를 담는 결과 port다. conflict에 candidate가 있다는 뜻이 아니다. Gate/Review도 실행 성공과 업무 판정을 구분하는 결과 port를 사용한다. operational failure와 unknown effect는 이 업무 outcome 경로에서 거부하며 기존 failure/effect owner에 남긴다.
 

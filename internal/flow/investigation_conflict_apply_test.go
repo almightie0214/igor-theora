@@ -283,10 +283,14 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 		Guidance: "repair the authenticated integration conflict", Conflict: &InvestigationConflict{Action: action},
 		Evidence: []string{analysisClaim.Request.Inputs["implementation"].ID, analysisClaim.Request.Inputs["target"].ID},
 	}
+	outerAction := "continue_work"
+	if action == ConflictAbandon {
+		outerAction = "abandon"
+	}
 	payload, _ := json.Marshal(struct {
 		Action        string
 		Investigation InvestigationPlan
-	}{"continue_work", proposal})
+	}{outerAction, proposal})
 	analysisResult := successResult(*analysisClaim.Request)
 	analysisResult.CommandID, analysisResult.ResultID, analysisResult.Outcome = "common-analysis-result", "common-analysis-result", "analyzed"
 	analysisResult.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: payload, Digest: sha256.Sum256(payload)}}
@@ -296,7 +300,7 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 		t.Fatal(err)
 	}
 	command := InvestigationCommand{Project: b.Project, CommandID: "apply-common-conflict", Source: source.Run, AnalysisRun: analysisClaim.Request.RunID, Artifact: accepted.Artifacts["repair_proposal"].ID, Digest: sha256.Sum256(payload), Conflict: &InvestigationConflictOwnerProof{CurrentHead: evidence.Head}}
-	if action != ConflictReprepare {
+	if action != ConflictReprepare && action != ConflictAbandon {
 		implementation := material.Inputs["implementation"]
 		command.Conflict.Lineage = &FixLineage{
 			Project: string(b.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: analysisClaim.Request.RunID,

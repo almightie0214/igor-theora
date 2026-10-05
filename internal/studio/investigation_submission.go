@@ -4,7 +4,7 @@ import "encoding/json"
 
 var investigationEnvelopeSchema = []submissionField{
 	{"contract", "repair_proposal"}, {"summary", "non-empty string"},
-	{"action", "continue_work, observe, or user_decision"}, {"investigation", "investigation proposal object"},
+	{"action", "continue_work, observe, user_decision, or conflict-only abandon"}, {"investigation", "investigation proposal object"},
 }
 
 var investigationProposalSchema = []submissionField{
@@ -25,7 +25,7 @@ var conflictInvestigationSchema = []submissionField{
 	{"Evidence", "non-empty array of artifact IDs"}, {"Conflict", "conflict repair plan object"},
 }
 
-var investigationConflictSchema = []submissionField{{"Action", "reprepare, original_implementer_resume, or isolated_fixer"}}
+var investigationConflictSchema = []submissionField{{"Action", "reprepare, original_implementer_resume, isolated_fixer, or abandon"}}
 
 var investigationPrerequisiteSchema = []submissionField{
 	{"Reason", "non-empty string"}, {"Work", "non-empty string"}, {"Result", "non-empty string"},
@@ -45,8 +45,8 @@ func validateInvestigationSubmission(o *LoopOutput, fields map[string]json.RawMe
 	}
 	var action string
 	_ = json.Unmarshal(fields["action"], &action)
-	if domain != "" && action != "continue_work" {
-		return invalidSubmission("$.action", "continue_work when a domain plan is present", "domain investigation cannot use a non-continuation action")
+	if !investigationDomainActionMatches(action, domain, m["Conflict"]) {
+		return invalidSubmission("$.action", "continue_work, or abandon with matching conflict plan", "action does not match investigation domain plan")
 	}
 	if raw, ok := m["FreshPerspective"]; ok {
 		var fresh bool
@@ -72,8 +72,8 @@ func validateInvestigationSubmission(o *LoopOutput, fields map[string]json.RawMe
 
 func validateInvestigationAction(raw json.RawMessage) error {
 	var action string
-	if json.Unmarshal(raw, &action) != nil || (action != "continue_work" && action != "observe" && action != "user_decision") {
-		return invalidSubmission("$.action", "continue_work, observe, or user_decision", "unsupported investigation action")
+	if json.Unmarshal(raw, &action) != nil || (action != "continue_work" && action != "observe" && action != "user_decision" && action != "abandon") {
+		return invalidSubmission("$.action", "continue_work, observe, user_decision, or conflict-only abandon", "unsupported investigation action")
 	}
 	return nil
 }
@@ -142,7 +142,7 @@ func validateInvestigationConflict(raw json.RawMessage) error {
 		return err
 	}
 	var action string
-	if json.Unmarshal(fields["Action"], &action) != nil || action != "reprepare" && action != "original_implementer_resume" && action != "isolated_fixer" {
+	if json.Unmarshal(fields["Action"], &action) != nil || action != "reprepare" && action != "original_implementer_resume" && action != "isolated_fixer" && action != "abandon" {
 		return invalidSubmission("$.investigation.Conflict.Action", investigationConflictSchema[0].Expected, "unsupported conflict repair action")
 	}
 	return nil
@@ -180,4 +180,21 @@ func validateInvestigationCondition(raw json.RawMessage) error {
 		return invalidSubmission(path+".Input", "fixed input port", "missing input")
 	}
 	return validateInvestigationDigest(fields["Digest"], path+".Digest")
+}
+
+func investigationDomainActionMatches(action, domain string, raw json.RawMessage) bool {
+	var conflict struct{ Action string }
+	if domain == "conflict" {
+		if json.Unmarshal(raw, &conflict) != nil {
+			return false
+		}
+		if action == "abandon" {
+			return conflict.Action == "abandon"
+		}
+		return action == "continue_work" && conflict.Action != "abandon"
+	}
+	if action == "abandon" {
+		return false
+	}
+	return domain == "" || action == "continue_work"
 }

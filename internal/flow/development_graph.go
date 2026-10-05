@@ -7,8 +7,8 @@ import "reflect"
 // remain defined for historical results but cannot become completion leaves.
 type DevelopmentWorkflowTemplate struct {
 	ReviewTriage *DevelopmentTriagePolicy `json:",omitempty"`
-	// IntegrationGitTargetKey is a trusted composition key for the physical repository/ref,
-	// shared across Projects and aliases. Every development Graph requires it.
+	// IntegrationGitTargetKey serializes the configured physical publication lane,
+	// including its owner-selected main recovery. Every development Graph requires it.
 	IntegrationGitTargetKey string
 	ConflictAnalysis        *ConflictAnalysisPolicy `json:",omitempty"`
 	ConflictRepair          *ConflictRepairPolicy   `json:",omitempty"`

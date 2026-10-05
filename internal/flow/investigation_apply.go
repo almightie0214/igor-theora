@@ -105,6 +105,8 @@ func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationComm
 		err = applyInvestigationConflictPlan(ctx, tx, c, item, action, p)
 	case c.Conflict != nil:
 		return out, ErrInvestigation
+	case action == "abandon":
+		return out, ErrInvestigation
 	case action != "continue_work":
 		err = validateNonContinuingInvestigationPlan(p)
 	default:
@@ -166,7 +168,7 @@ func (r Root) RecordInvestigationRecovery(ctx context.Context, c InvestigationCo
 
 func supportedInvestigationAction(action string) bool {
 	switch action {
-	case "continue_work", "observe", "user_decision":
+	case "continue_work", "observe", "user_decision", "abandon":
 		return true
 	default:
 		return false
@@ -175,7 +177,7 @@ func supportedInvestigationAction(action string) bool {
 
 func applyInvestigationConflictPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan) error {
 	if p.Conflict != nil {
-		if action != "continue_work" || p.Prerequisite != nil || c.Conflict == nil {
+		if (action != "continue_work" && action != "abandon") || (action == "abandon") != (p.Conflict.Action == ConflictAbandon) || p.Prerequisite != nil || c.Conflict == nil {
 			return ErrInvestigation
 		}
 	}

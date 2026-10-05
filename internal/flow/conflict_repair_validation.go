@@ -15,6 +15,9 @@ func applyInvestigationConflict(ctx context.Context, tx *sql.Tx, c Investigation
 	if err != nil {
 		return err
 	}
+	if p.Conflict.Action == ConflictAbandon {
+		return abandonIntegrationConflict(ctx, tx, n, g)
+	}
 	material.Analysis = analysis
 	next, plan, err := buildConflictRepair(b, g, snapshot, analysis, material)
 	if err != nil {
@@ -150,7 +153,7 @@ func commonConflictRepairCommand(c InvestigationCommand, item InvestigationQuery
 		return ConflictRepairCommand{}, ErrConflictRepair
 	}
 	action := p.Conflict.Action
-	if action != ConflictReprepare && action != ConflictOriginalImplementer && action != ConflictIsolatedFixer {
+	if !supportedConflictRepairAction(action) {
 		return ConflictRepairCommand{}, ErrConflictRepair
 	}
 	policy := g.Development.ConflictRepair
@@ -161,7 +164,7 @@ func commonConflictRepairCommand(c InvestigationCommand, item InvestigationQuery
 		PolicyReference: policy.PolicyReference, ScopeReference: policy.ScopeReference, AuthorityReference: policy.AuthorityReference, BudgetReference: policy.BudgetReference,
 		Action: action, Reason: "common_investigation",
 	}
-	if action == ConflictReprepare {
+	if action == ConflictReprepare || action == ConflictAbandon {
 		if proof.Lineage != nil {
 			return ConflictRepairCommand{}, ErrConflictRepair
 		}
@@ -197,7 +200,7 @@ func validateRepairPolicyDefinition(p ConflictRepairPolicy) error {
 	}
 	seen := map[ConflictRepairAction]bool{}
 	for _, action := range p.Allowed {
-		if (action != ConflictReprepare && action != ConflictOriginalImplementer && action != ConflictIsolatedFixer) || seen[action] {
+		if !supportedConflictRepairAction(action) || seen[action] {
 			return ErrConflictRepair
 		}
 		seen[action] = true
@@ -229,7 +232,7 @@ func validateRepairPolicy(ctx context.Context, tx *sql.Tx, c ConflictRepairComma
 	if p == nil || p.PolicyReference != c.PolicyReference || p.ScopeReference != c.ScopeReference || p.AuthorityReference != c.AuthorityReference || p.BudgetReference != c.BudgetReference || !slices.Contains(p.Allowed, c.Action) {
 		return ErrConflictRepair
 	}
-	if c.Action != ConflictReprepare && g.Development.ReviewTriage == nil {
+	if c.Action != ConflictReprepare && c.Action != ConflictAbandon && g.Development.ReviewTriage == nil {
 		return ErrConflictRepair
 	}
 	scope, err := loadExecutionScope(ctx, tx, c.Project)
@@ -259,7 +262,7 @@ func repairSourceInput(ctx context.Context, tx *sql.Tx, n IntegrationConflictNot
 }
 
 func validateConflictAssignment(c ConflictRepairCommand, implementation ClaimArtifact) error {
-	if c.Action == ConflictReprepare {
+	if c.Action == ConflictReprepare || c.Action == ConflictAbandon {
 		if c.Assignment != nil {
 			return ErrConflictRepair
 		}

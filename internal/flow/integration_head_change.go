@@ -28,10 +28,7 @@ func planIntegrationHeadChange(r DevelopmentExpansionRequest, source Development
 	if err != nil {
 		return DevelopmentExpansionPlan{}, err
 	}
-	entry, err := developmentOutcomeTo(source.Stage, DevelopmentPrepare)
-	if err != nil {
-		return DevelopmentExpansionPlan{}, err
-	}
+	entry := DevelopmentOutcome(r.Result.Outcome)
 	p.AddUnits = nodes
 	p.AddEdges = append([]WorkDependency{{From: source.ID, To: nodes[0].ID, Kind: OnOutcome, Outcome: string(entry)}}, edges...)
 	p.Required = developmentCompletion(r.Workflow.Required, []WorkID{source.ID}, nodes[len(nodes)-1].ID)
@@ -44,7 +41,10 @@ func planIntegrationHeadChange(r DevelopmentExpansionRequest, source Development
 
 // This check runs inside normal settlement before any result or revision write.
 // Generic SettleDevelopment cannot bypass the durable intent/effect boundary.
-func validateIntegrationHeadChange(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, g WorkflowSpecification) error {
+func validateIntegrationReprepare(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, g WorkflowSpecification) error {
+	if c.Outcome == string(DevelopmentMainFallback) {
+		return validateIntegrationMainFallback(ctx, tx, q, c, g)
+	}
 	if c.Outcome != string(DevelopmentHeadChanged) {
 		return nil
 	}

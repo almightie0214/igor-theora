@@ -28,6 +28,7 @@ const (
 	DevelopmentChangesRequested DevelopmentOutcome = "changes_requested"
 	DevelopmentRefConfirmed     DevelopmentOutcome = "ref_confirmed"
 	DevelopmentHeadChanged      DevelopmentOutcome = "head_changed"
+	DevelopmentMainFallback     DevelopmentOutcome = "main_fallback"
 )
 
 var ErrDevelopmentContract = errors.New("invalid_development_contract")
@@ -104,10 +105,11 @@ func developmentDefinition(stage DevelopmentStage) (developmentStageDefinition, 
 	case DevelopmentPublish:
 		d.Contract.Inputs = []Port{developmentPort("preparation", "preparation_result"), developmentPort("gate", "gate_report"), developmentPort("review", "review_result")}
 		d.Contract.Outputs = []Port{developmentPort("publication", "publication_result")}
-		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentRefConfirmed, DevelopmentHeadChanged}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentRefConfirmed, DevelopmentHeadChanged, DevelopmentMainFallback}
 		d.Contract.CompletionLeaf = true
 		d.Decisions[DevelopmentRefConfirmed] = developmentPark("publish_unavailable")
 		d.Decisions[DevelopmentHeadChanged] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
+		d.Decisions[DevelopmentMainFallback] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
 	default:
 		return d, ErrDevelopmentContract
 	}

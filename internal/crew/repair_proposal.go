@@ -10,6 +10,7 @@ import (
 type RepairAction string
 
 const (
+	RepairAbandon             RepairAction = "abandon"
 	RepairReprepare           RepairAction = "reprepare"
 	RepairOriginalImplementer RepairAction = "original_implementer_resume"
 	RepairIsolatedFixer       RepairAction = "isolated_fixer"

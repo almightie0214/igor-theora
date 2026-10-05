@@ -52,6 +52,9 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 	if err = a.root.flow.ValidateExecutionResources(ctx, q, wanted); err != nil {
 		return flow.SettleCommand{}, err
 	}
+	if result, handled, err := a.restoreDevelopmentBranch(ctx, q, b, candidate); handled || err != nil {
+		return result, err
+	}
 	admission, err := a.root.flow.AdmitIntegration(ctx, flow.AdmitIntegrationCommand{Request: q, CommandID: "development-publish-" + q.RunID, Candidate: candidate})
 	if err != nil {
 		return flow.SettleCommand{}, err
@@ -95,6 +98,10 @@ func developmentHeadChangeCommand(q flow.ExecutionRequest, intent flow.Integrati
 }
 
 func (a *agentRuntime) confirmDevelopment(ctx context.Context, intent flow.IntegrationIntent, target studio.IntegrationGitTarget) (flow.IntegrationConfirmationReceipt, error) {
+	target, err := a.publicationIntentTarget(ctx, intent, target)
+	if err != nil {
+		return flow.IntegrationConfirmationReceipt{}, err
+	}
 	evidence, err := ReconcileIntegrationIntent(ctx, intent, target)
 	if err != nil {
 		// An unavailable/ambiguous target protects this intent without preventing

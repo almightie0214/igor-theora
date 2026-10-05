@@ -90,7 +90,10 @@ receipt 누락·stale ownership·path/Git/content
 read 실패는 해당 Studio owner category와 wake 조건을 유지하며 live workspace를 직접 열지 않는다.
 
 제출은 `contract="repair_proposal"`, `summary`, `action`, `investigation`이다.
-action은 `continue_work`, `observe`, `user_decision` 중 하나다. investigation은
+action은 `continue_work`, `observe`, `user_decision` 중 하나다. 실제 integration conflict를 현재 scope 안에서 복구할 수 없다는 고정 근거가 있으면
+`action="abandon"`, `investigation.Conflict.Action="abandon"`을 제안한다. Guidance에는 복구 불가 이유를 적고 Evidence에 해당 고정 입력을 인용한다.
+이는 원 기록 삭제가 아니라 해당 Task 수행의 실패 종결 요청이다. Flow가 현재 source·workflow·head·scope·policy와 모든 효과 정산을 검증한다.
+unknown effect, 읽기 실패 또는 일반 observe/user_decision을 abandon으로 해석하지 않는다. investigation은
 `Source`(원 execution), `ResultDigest`(원 중단 digest), `ExpectedWorkflowRun`(현재
 Task 수행 identity), `Guidance`(원 scope 안의 구체적 접근법),
 `ResumeCondition`(아래 owner 검증 조건), `Evidence`(실제로 검토한 고정 input Artifact ID

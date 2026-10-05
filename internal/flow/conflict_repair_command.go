@@ -6,6 +6,7 @@ package flow
 type ConflictRepairAction string
 
 const (
+	ConflictAbandon             ConflictRepairAction = "abandon"
 	ConflictReprepare           ConflictRepairAction = "reprepare"
 	ConflictOriginalImplementer ConflictRepairAction = "original_implementer_resume"
 	ConflictIsolatedFixer       ConflictRepairAction = "isolated_fixer"
@@ -39,4 +40,13 @@ type ConflictRepairCommand struct {
 	Reason                                                               string
 	Assignment                                                           *ConflictFixAssignment `json:",omitempty"`
 	Digest                                                               [32]byte
+}
+
+func supportedConflictRepairAction(action ConflictRepairAction) bool {
+	switch action {
+	case ConflictReprepare, ConflictOriginalImplementer, ConflictIsolatedFixer, ConflictAbandon:
+		return true
+	default:
+		return false
+	}
 }

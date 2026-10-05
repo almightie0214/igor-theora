@@ -42,6 +42,9 @@ func validateInvestigationProposal(p RepairProposal) error {
 	if err := validateInvestigationTextFields(p.Summary, m); err != nil {
 		return err
 	}
+	if p.Action == RepairAbandon && m.Conflict == nil {
+		return fmt.Errorf("abandon requires an integration conflict")
+	}
 	if m.Prerequisite != nil && m.Conflict != nil {
 		return fmt.Errorf("investigation supports one domain plan")
 	}
@@ -60,7 +63,7 @@ func validateInvestigationProposal(p RepairProposal) error {
 }
 
 func validateInvestigationAction(action RepairAction, fresh bool) error {
-	if action != "continue_work" && action != "observe" && action != RepairUserDecision {
+	if action != "continue_work" && action != "observe" && action != RepairUserDecision && action != RepairAbandon {
 		return fmt.Errorf("unsupported investigation action")
 	}
 	if fresh && action != "continue_work" {
@@ -91,6 +94,9 @@ func validateInvestigationPrerequisite(action RepairAction, p InvestigationPrere
 }
 
 func validateInvestigationConflict(action RepairAction, c InvestigationConflict) error {
+	if action == RepairAbandon && c.Action == RepairAbandon {
+		return nil
+	}
 	if action != "continue_work" {
 		return fmt.Errorf("conflict investigation requires continue_work")
 	}

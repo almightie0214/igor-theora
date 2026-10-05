@@ -22,8 +22,8 @@ func TestAuthorRepairPolicyBindsCurrentIntentAndAuthority(t *testing.T) {
 		if p == nil || p.ScopeReference != hex.EncodeToString(digest[:]) || p.AuthorityReference != "host-authority" || p.BudgetReference != "conflict-repairs:"+hex.EncodeToString(digest[:]) {
 			t.Fatal("unbound repair policy", p)
 		}
-		if !reflect.DeepEqual(p.Allowed, []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictReprepare}) {
-			t.Fatal("default widened repair authority", p.Allowed)
+		if !reflect.DeepEqual(p.Allowed, []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictReprepare, flow.ConflictAbandon}) {
+			t.Fatal("unexpected default repair authority", p.Allowed)
 		}
 		copy := *p
 		copy.PolicyReference = ""

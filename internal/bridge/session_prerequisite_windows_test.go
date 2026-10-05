@@ -182,7 +182,7 @@ func TestPrerequisiteRejectsStaleWorkspace(t *testing.T) {
 			installPrerequisiteModel(t, f)
 			registerConflictTask(t, f, flow.ConflictOriginalImplementer)
 			item := waitPrerequisiteSource(t, f)
-			scope, err := f.server.development.taskProcessScope(t.Context(), item.Source.Goal, item.Source.Task)
+			scope, err := f.server.development.taskProcessScope(t.Context(), item.Source.Goal, item.Source.Task, item.Source.WorkUnit)
 			if err != nil {
 				t.Fatal(err)
 			}

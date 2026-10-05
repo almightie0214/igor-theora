@@ -23,6 +23,7 @@ type WorkRequirement struct {
 }
 
 type WorkContract struct {
+	MainIntegration         bool `json:",omitempty"`
 	Kind                    string
 	Stage                   DevelopmentStage
 	Agent                   string // Only an existing original-author identity, never a new selection.

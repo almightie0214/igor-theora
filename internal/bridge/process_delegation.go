@@ -10,7 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func (s *developmentSession) taskProcessScope(ctx context.Context, goal flow.GoalID, task flow.TaskID) (studio.ProcessDelegationScope, error) {
+func (s *developmentSession) taskProcessScope(ctx context.Context, goal flow.GoalID, task flow.TaskID, work flow.WorkID) (studio.ProcessDelegationScope, error) {
 	bundle, err := s.rt.root.flow.QueryBundle(ctx, s.config.API.Project, goal, 0)
 	if err != nil {
 		return studio.ProcessDelegationScope{}, err
@@ -26,7 +26,7 @@ func (s *developmentSession) taskProcessScope(ctx context.Context, goal flow.Goa
 		if !ok {
 			return studio.ProcessDelegationScope{}, studio.ErrConflict
 		}
-		b := config.Stages[flow.DevelopmentImplement]
+		b := mainIntegrationBinding(config.Stages[flow.DevelopmentImplement], flow.WorkUsesMainIntegration(t.Workflow, work))
 		if b.Development == nil {
 			return studio.ProcessDelegationScope{}, studio.ErrConflict
 		}
@@ -54,7 +54,7 @@ func delegationRepairPolicy(g flow.WorkflowSpecification) *studio.DelegatedRepai
 }
 
 func (s *developmentSession) delegatedApproval(ctx context.Context, q flow.ExecutionRequest, req crew.ResolveRequest, kind string, execution studio.ExecutionScope, gate *studio.StructuralGateCommand) (studio.ProcessApproval, studio.ProcessDelegation, error) {
-	scope, err := s.taskProcessScope(ctx, q.Goal, q.Task)
+	scope, err := s.taskProcessScope(ctx, q.Goal, q.Task, q.WorkUnit)
 	if err != nil {
 		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
 	}

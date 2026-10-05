@@ -71,7 +71,7 @@ func TestOriginalProjectExactPublication(t *testing.T) {
 }
 
 func TestOriginalProjectProtectsUserState(t *testing.T) {
-	for _, kind := range []string{"dirty", "staged", "assume-unchanged", "skip-worktree", "branch", "untracked", "ignored"} {
+	for _, kind := range []string{"dirty", "staged", "assume-unchanged", "skip-worktree", "untracked", "ignored"} {
 		t.Run(kind, func(t *testing.T) {
 			c := projectPublishFixture(t, "fast-forward")
 			repo := c.SourceGitRepository
@@ -84,8 +84,6 @@ func TestOriginalProjectProtectsUserState(t *testing.T) {
 			case "assume-unchanged", "skip-worktree":
 				worktreeGit(t, repo, "update-index", "--"+kind, "source.txt")
 				candidateWrite(t, repo, "source.txt", "user change")
-			case "branch":
-				worktreeGit(t, repo, "switch", "-c", "user-branch")
 			case "untracked", "ignored":
 				// Remove from the user's current index, keeping bytes: dirty state must refuse.
 				worktreeGit(t, repo, "rm", "--cached", "source.txt")

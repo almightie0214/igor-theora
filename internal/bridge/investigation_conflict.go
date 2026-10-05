@@ -44,7 +44,7 @@ func (s *LocalAPIServer) conflictInvestigationOwnerProof(ctx context.Context, it
 		return nil, err
 	}
 	proof := &flow.InvestigationConflictOwnerProof{CurrentHead: head}
-	if action == flow.ConflictReprepare {
+	if action == flow.ConflictReprepare || action == flow.ConflictAbandon {
 		return proof, nil
 	}
 	proof.Lineage, err = s.conflictInvestigationFixLineage(ctx, item, action, source, facts)

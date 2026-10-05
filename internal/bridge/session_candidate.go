@@ -69,6 +69,7 @@ func configuredCandidateConfig(config DevelopmentTaskConfig, work flow.WorkRequi
 		if !ok || binding.Development == nil || binding.Development.Stage != work.Work.Stage || binding.ExecutorKey != node.ExecutorKey {
 			return config, AgentBinding{}, false, errors.New("unconfigured stage candidate")
 		}
+		binding = mainIntegrationBinding(binding, work.Work.MainIntegration)
 		config.Stages = map[flow.DevelopmentStage]AgentBinding{work.Work.Stage: binding}
 		planned, err := planSessionTask(work.Request.Project, config)
 		return planned, planned.Stages[work.Work.Stage], false, err
@@ -92,7 +93,11 @@ func configuredNodeBinding(config DevelopmentTaskConfig, work flow.WorkRequireme
 }
 
 func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (DevelopmentTaskConfig, AgentBinding, bool, error) {
-	p := s.config.API.Development
+	configured := *s.config.API.Development
+	p := &configured
+	if work.Work.MainIntegration {
+		p.IntegrationGitTarget.BranchRef = "refs/heads/main"
+	}
 	project := crew.ProjectKey(work.Request.Project)
 	config := DevelopmentTaskConfig{Goal: work.Request.Goal, Task: work.Request.Task, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: p.GoExecutable,
 		InputNode: flow.WorkID(string(work.Request.Task) + "-input"), InputExecutor: "development.input", Specification: work.Material.TaskDescription, TriageExecutor: "development.triage"}

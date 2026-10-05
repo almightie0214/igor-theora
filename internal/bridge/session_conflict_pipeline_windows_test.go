@@ -335,7 +335,12 @@ func conflictInvestigationResponse(t *testing.T, f *sessionFixture, mode flow.Co
 		"Guidance": "repair the authenticated integration conflict and continue through the normal development workflow",
 		"Evidence": evidence, "Conflict": map[string]any{"Action": mode},
 	}
-	body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "repair the integration conflict", "action": "continue_work", "investigation": plan})
+	outerAction := "continue_work"
+	if mode == flow.ConflictAbandon {
+		outerAction = "abandon"
+		plan["Guidance"] = "The supplied implementation and target requirements conflict irreconcilably within current scope."
+	}
+	body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "repair the integration conflict", "action": outerAction, "investigation": plan})
 	return body
 }
 

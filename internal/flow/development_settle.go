@@ -251,18 +251,21 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err != nil {
 		return nil, err
 	}
-	if err := validateIntegrationHeadChange(ctx, tx, q, c, g); err != nil {
+	if err := validateIntegrationReprepare(ctx, tx, q, c, g); err != nil {
 		return nil, err
 	}
 	if err := replanDevelopmentSettlement(g, snapshot, q.WorkUnit, c, a); err != nil {
 		return nil, err
 	}
-	if c.Outcome == string(DevelopmentHeadChanged) {
+	if integrationReprepareOutcome(c.Outcome) {
 		if err := integrationReprepareBindings(ctx, tx, q, g, a); err != nil {
 			return nil, err
 		}
 	}
 	next, err := buildDevelopmentRevision(b, g, q.Task, *a, nil)
+	if err == nil {
+		next = markMainIntegrationAttempt(next, q.Task, a.Plan, c.Outcome)
+	}
 	return &next, err
 }
 

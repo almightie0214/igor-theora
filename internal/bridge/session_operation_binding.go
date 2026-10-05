@@ -35,7 +35,7 @@ func (s *developmentSession) operationTask(ctx context.Context, q flow.Execution
 			continue
 		}
 		task.Workflow.WorkflowRun = q.WorkflowRun
-		configured, found, err := s.operationTaskConfig(bundle, task, stage)
+		configured, found, err := s.operationTaskConfig(bundle, task, stage, q.WorkUnit)
 		if err != nil || found {
 			return configured, err
 		}
@@ -43,13 +43,13 @@ func (s *developmentSession) operationTask(ctx context.Context, q flow.Execution
 	return DevelopmentTaskConfig{}, studio.ErrConflict
 }
 
-func (s *developmentSession) operationTaskConfig(bundle flow.GoalBundle, task flow.Task, stage flow.DevelopmentStage) (DevelopmentTaskConfig, bool, error) {
+func (s *developmentSession) operationTaskConfig(bundle flow.GoalBundle, task flow.Task, stage flow.DevelopmentStage, work flow.WorkID) (DevelopmentTaskConfig, bool, error) {
 	if p := s.config.API.Development; p != nil {
 		if task.Workflow.Development == nil || task.Workflow.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 			return DevelopmentTaskConfig{}, false, nil
 		}
 		project := crew.ProjectKey(bundle.Project)
-		config := DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, GoExecutable: p.GoExecutable, Stages: map[flow.DevelopmentStage]AgentBinding{stage: projectStageBinding(project, p, stage)}}
+		config := DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, GoExecutable: p.GoExecutable, Stages: map[flow.DevelopmentStage]AgentBinding{stage: mainIntegrationBinding(projectStageBinding(project, p, stage), flow.WorkUsesMainIntegration(task.Workflow, work))}}
 		config.Workflow = task.Workflow.WorkflowRun
 		planned, err := planSessionTask(bundle.Project, config)
 		return planned, true, err
@@ -62,7 +62,7 @@ func (s *developmentSession) operationTaskConfig(bundle flow.GoalBundle, task fl
 		if !ok {
 			return DevelopmentTaskConfig{}, false, nil
 		}
-		configured.Stages = map[flow.DevelopmentStage]AgentBinding{stage: binding}
+		configured.Stages = map[flow.DevelopmentStage]AgentBinding{stage: mainIntegrationBinding(binding, flow.WorkUsesMainIntegration(task.Workflow, work))}
 		configured.Workflow = task.Workflow.WorkflowRun
 		planned, err := planSessionTask(bundle.Project, configured)
 		return planned, true, err

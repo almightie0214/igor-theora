@@ -55,6 +55,13 @@ func validateIntegrationProjectCheckout(ctx context.Context, c PublishIntegratio
 	if err != nil || head != c.IntegrationGitTarget.BranchRef {
 		return errors.New("integration branch is not the original project's checked out branch")
 	}
+	if err := validateIntegrationProjectIndex(ctx, repo); err != nil {
+		return err
+	}
+	return validateIntegrationUntrackedPaths(ctx, c)
+}
+
+func validateIntegrationProjectIndex(ctx context.Context, repo string) error {
 	status, err := worktreeCommand(ctx, repo, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none")
 	if err != nil || status != "" {
 		return errors.New("original project has uncommitted changes; preserve and reconcile them before publication")
@@ -68,7 +75,7 @@ func validateIntegrationProjectCheckout(ctx context.Context, c PublishIntegratio
 			return errors.New("publication requires a fully observed index without skip-worktree or assume-unchanged entries")
 		}
 	}
-	return validateIntegrationUntrackedPaths(ctx, c)
+	return nil
 }
 
 // Use a private index while index.lock excludes ordinary Git checkout writers.

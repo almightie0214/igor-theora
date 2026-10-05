@@ -257,7 +257,7 @@ func (s *LocalAPIServer) applyInvestigationItem(ctx context.Context, c flow.Inve
 	if err != nil {
 		return prior, flow.ErrInvestigation
 	}
-	if proposal.Action != "continue_work" {
+	if proposal.Action != "continue_work" && proposal.Action != "abandon" {
 		return owner.ApplyInvestigation(ctx, c)
 	}
 	scope, decision, handled, err := s.investigationContinuationScope(ctx, c, item)
@@ -339,7 +339,7 @@ func decodeInvestigationApplyProposal(item flow.InvestigationQuery) (investigati
 func (s *LocalAPIServer) investigationContinuationScope(ctx context.Context, c flow.InvestigationCommand, item flow.InvestigationQuery) (studio.ProcessDelegationScope, flow.InvestigationDecision, bool, error) {
 	var prior flow.InvestigationDecision
 	development := s.projectDevelopment(c.Project)
-	scope, err := development.taskProcessScope(ctx, item.Source.Goal, item.Source.Task)
+	scope, err := development.taskProcessScope(ctx, item.Source.Goal, item.Source.Task, item.Source.WorkUnit)
 	if err != nil {
 		return scope, prior, false, err
 	}
@@ -347,7 +347,7 @@ func (s *LocalAPIServer) investigationContinuationScope(ctx context.Context, c f
 		decision, rejectErr := s.runtime.root.flow.RejectInvestigation(ctx, c, "Current Task intent no longer matches the investigation source")
 		return scope, decision, true, rejectErr
 	}
-	if _, err = s.runtime.agents.store.ValidateTaskDelegation(ctx, string(c.Project), development.config.API.AuthorityRevision, scope); err != nil {
+	if _, err = development.investigationDelegation(ctx, scope); err != nil {
 		decision, rejectErr := s.rejectInvestigationAuthority(ctx, c, err)
 		return scope, decision, true, rejectErr
 	}
