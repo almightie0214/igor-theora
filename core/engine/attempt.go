@@ -200,7 +200,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	}
 	if kind == graph.ProviderRejected {
 		e.providerMu.Lock()
-		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage)
+		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause)
 		e.providerMu.Unlock()
 	}
 	return outcome{event: event, err: err}
