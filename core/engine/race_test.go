@@ -45,7 +45,7 @@ func moveBranchDuringGate(project, limitText string) error {
 }
 
 func TestE2EMergeRacesStayInOneRun(t *testing.T) {
-	for _, races := range []int{1, 3} {
+	for _, races := range []int{1, 3, 4} {
 		t.Run(strconv.Itoa(races), func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
@@ -64,9 +64,13 @@ func TestE2EMergeRacesStayInOneRun(t *testing.T) {
 			if err := json.Unmarshal([]byte(merges[0].Result), &result); err != nil {
 				t.Fatal(err)
 			}
-			wantHeads := min(races+1, 3)
+			wantHeads := min(races+1, 4)
 			if len(result.HeadsTried) != wantHeads || len(runsAt(f.runs("t1"), "gate")) != wantHeads+1 {
 				t.Fatalf("wrong retry/gate counts: %+v", result)
+			}
+			moves, err := os.ReadFile(filepath.Join(f.dir, ".theora", "race-count"))
+			if err != nil || len(moves) != races {
+				t.Fatalf("external head movements: %d, want %d: %v", len(moves), races, err)
 			}
 			assertRaceOutcome(t, f, races)
 		})
@@ -75,7 +79,7 @@ func TestE2EMergeRacesStayInOneRun(t *testing.T) {
 
 func assertRaceOutcome(t *testing.T, f *fixture, races int) {
 	task := f.task("t1")
-	if races < 3 {
+	if races <= 3 {
 		if task.Status != graph.Done || f.gitCmd("rev-parse", "main") != task.MergedCommit {
 			t.Fatalf("race retry did not integrate: %+v", task)
 		}

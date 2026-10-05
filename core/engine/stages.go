@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -115,12 +116,26 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path string, merged bool) error {
 	report, runErr := e.deps.Gate.Run(ctx, path, e.deps.GateCommands, gate.Options{Timeout: e.deps.Limits.GateTimeout})
-	var output strings.Builder
-	for _, command := range report.Commands {
-		fmt.Fprintf(&output, "%q: exit %d\n%s\n%s\n", command.Argv, command.ExitCode, command.Stdout, command.Stderr)
+	var output gateText
+	type commandRecord struct {
+		Argv            []string `json:"argv"`
+		ExitCode        int      `json:"exit_code"`
+		StdoutTruncated bool     `json:"stdout_truncated"`
+		StderrTruncated bool     `json:"stderr_truncated"`
+		OutputEvent     int      `json:"output_event"`
+	}
+	commands := make([]commandRecord, 0, len(report.Commands))
+	for index, command := range report.Commands {
+		output.write(fmt.Sprintf("%q: exit %d\n", command.Argv, command.ExitCode))
+		output.write(string(command.Stdout))
+		output.write("\n")
+		output.write(string(command.Stderr))
+		output.write("\n")
 		if command.StdoutTruncated || command.StderrTruncated {
-			output.WriteString("[truncated]\n")
+			output.write("[truncated]\n")
 		}
+		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
+			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1})
 		payload, err := json.Marshal(command)
 		if err != nil {
 			return err
@@ -129,12 +144,12 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path string, merged 
 			return err
 		}
 	}
-	a.gateOutput = output.String()
+	a.gateOutput = output.string()
 	a.result = struct {
-		Commands []gate.CommandResult `json:"commands"`
-		Passed   bool                 `json:"passed"`
-		Output   string               `json:"output"`
-	}{report.Commands, report.Passed, a.gateOutput}
+		Commands []commandRecord `json:"commands"`
+		Passed   bool            `json:"passed"`
+		Output   string          `json:"output"`
+	}{commands, report.Passed, a.gateOutput}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -146,6 +161,52 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path string, merged 
 		return &agent.RunError{Failure: string(kind), Cause: runErr}
 	}
 	return nil
+}
+
+const gateOutputLimit = 64 << 10
+
+type gateText struct {
+	buf   strings.Builder
+	total int
+}
+
+func (g *gateText) write(part string) {
+	g.total += len(part)
+	if room := gateOutputLimit - g.buf.Len(); room > 0 {
+		g.buf.WriteString(part[:min(room, len(part))])
+	}
+}
+
+func (g *gateText) string() string {
+	raw := g.buf.String()
+	if g.total == len(raw) && utf8.ValidString(raw) {
+		return raw
+	}
+	kept, size := 0, 0
+	for at := 0; at < len(raw); {
+		if !utf8.FullRuneInString(raw[at:]) && g.total > len(raw) {
+			break // The bounded prefix ended inside a rune.
+		}
+		r, width := utf8.DecodeRuneInString(raw[at:])
+		encoded := width
+		if r == utf8.RuneError && width == 1 {
+			encoded = utf8.RuneLen(utf8.RuneError)
+		}
+		next := at + width
+		marker := ""
+		if next < g.total && size+encoded+40 > gateOutputLimit {
+			marker = fmt.Sprintf("\n[truncated %d bytes]", g.total-next)
+		}
+		if size+encoded+len(marker) > gateOutputLimit {
+			break
+		}
+		kept, size, at = next, size+encoded, next
+	}
+	text := string([]rune(raw[:kept]))
+	if kept < g.total {
+		text += fmt.Sprintf("\n[truncated %d bytes]", g.total-kept)
+	}
+	return text
 }
 
 func (e *Engine) review(ctx context.Context, a *attemptState) error {
@@ -160,6 +221,9 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)
 	a.packet.GateSummary, a.packet.ImplementerSummary = a.gateOutput, a.submit.Summary
 	a.packet.PriorFindings, a.packet.Dispositions = a.findings, a.submit.Dispositions
+	if len(a.findings) > 0 && len(a.packet.Dispositions) == 0 {
+		a.packet.Dispositions = a.reviewDispositions
+	}
 	a.packet.OutsideTouches = nil
 	for _, file := range files {
 		if len(a.task.Touches) > 0 && !graph.TouchesOverlap([]string{file}, a.task.Touches) {

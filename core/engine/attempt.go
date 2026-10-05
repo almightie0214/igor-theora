@@ -22,6 +22,7 @@ type attemptState struct {
 	conversation                              *agent.Conversation
 	submit                                    *agent.Submit
 	findings                                  []agent.Finding
+	reviewDispositions                        []agent.Disposition
 	feedback, gateOutput, question            string
 	runID                                     int64
 	stage                                     string
@@ -85,7 +86,15 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return closeErr
 		}
 		a.round++
-		a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, a.findings)
+		if kind == graph.GateFailed {
+			if len(a.findings) > 0 && len(a.submit.Dispositions) > 0 {
+				a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
+			}
+			a.packet.PriorFindings, a.packet.Dispositions = nil, nil
+			a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
+		} else {
+			a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
+		}
 	}
 }
 

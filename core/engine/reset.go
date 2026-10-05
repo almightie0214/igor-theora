@@ -29,8 +29,8 @@ func (e *Engine) Reset(ctx context.Context) error {
 }
 
 func (e *Engine) resetTasks(ctx context.Context) error {
-	if e.deps.Store == nil || e.deps.Git == nil || e.deps.Provider == nil || e.deps.Clock == nil || e.deps.ProjectPath == "" {
-		return errors.New("store, git, provider, clock and project path are required")
+	if err := validateDeps(e.deps); err != nil {
+		return err
 	}
 	tasks, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
@@ -124,6 +124,12 @@ func (e *Engine) history(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.Run, previous *agent.PreviousAttempt) error {
+	switch run.Failure {
+	case graph.Interrupted, graph.ProviderUnavailable, graph.ProviderRejected:
+		return nil
+	case graph.NeedsInput:
+		return e.operatorAnswer(ctx, a, run.ID)
+	}
 	var value struct {
 		Summary      string          `json:"summary"`
 		Findings     []agent.Finding `json:"findings"`
@@ -141,20 +147,20 @@ func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.
 	case "review":
 		previous.Findings = value.Findings
 	case "gate":
-		previous.GateOutput = value.Output
+		var output gateText
+		output.write(value.Output)
+		previous.GateOutput = output.string()
 	}
-	if run.Failure != "" && run.Failure != graph.Interrupted {
+	if run.Failure != "" {
 		previous.Failure = string(run.Failure)
 	}
 	if value.SalvagePatch != "" {
 		patch, err := readPatch(value.SalvagePatch)
 		if err != nil {
-			return err
+			e.deps.Logger.Warn("previous salvage patch unavailable", "task", a.task.GoalID+"/"+a.task.ID,
+				"run", run.ID, "stage", run.Stage, "path", value.SalvagePatch, "error", err)
 		}
 		previous.SalvagePatch = patch
-	}
-	if run.Failure == graph.NeedsInput {
-		return e.operatorAnswer(ctx, a, run.ID)
 	}
 	return nil
 }

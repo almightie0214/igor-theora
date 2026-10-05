@@ -207,8 +207,16 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
 	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Model: "implementer"}, Reviewer: Role{Model: "reviewer"}}, GateCommands: [][]string{childArgs("pass")}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
+}
+func fixtureLimits() Limits {
+	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
+		MaxTotalTokens: 4000000, MaxInputChars: 400000, NoProgressWindow: 4,
+		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute, GateTimeout: 30 * time.Minute,
+		TickInterval: 5 * time.Second, DirtyPollInterval: 30 * time.Second, DirtyWaitLimit: 24 * time.Hour,
+		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}
 }
 func oneTask() []graph.Task { return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}} }
 func (f *fixture) write(path, body string) {
@@ -357,6 +365,8 @@ func runChild(args []string) error {
 		}
 	case "fail":
 		return fmt.Errorf("scripted gate failure")
+	case "large":
+		return runLargeGate(args[1])
 	case "absent":
 		if _, err := os.Stat(args[1]); !os.IsNotExist(err) {
 			return fmt.Errorf("gate rejects merged file %s", args[1])

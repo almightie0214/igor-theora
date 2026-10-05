@@ -14,6 +14,7 @@ type mergeResult struct {
 	HeadsTried  []string `json:"heads_tried"`
 	ExpectedOld string   `json:"expected_old"`
 	New         string   `json:"new"`
+	Reason      string   `json:"reason,omitempty"`
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
@@ -45,6 +46,9 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 		}
 		if errors.Is(err, gitops.ErrMainCheckoutDirty) {
 			if err := e.waitDirty(ctx, a, &dirtySince); err != nil {
+				if a.dirtyExpired {
+					result.Reason = "main_checkout_dirty"
+				}
 				return err
 			}
 			continue
@@ -54,7 +58,7 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 			return err
 		}
 		races++
-		if races >= 3 {
+		if races > 3 {
 			return err
 		}
 	}
@@ -96,17 +100,7 @@ func (e *Engine) advance(ctx context.Context, next, expected string) error {
 	} else {
 		err = e.deps.Git.UpdateBranch(ctx, next, expected)
 	}
-	if err != nil {
-		return err
-	}
-	actual, err := e.deps.Git.Head(ctx)
-	if err != nil {
-		return err
-	}
-	if actual != next {
-		return &gitops.ErrBranchMoved{Actual: actual}
-	}
-	return nil
+	return err
 }
 
 func (e *Engine) waitDirty(ctx context.Context, a *attemptState, since *time.Time) error {

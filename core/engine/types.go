@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"sync"
@@ -94,46 +95,44 @@ type Engine struct {
 }
 
 func New(deps Deps) *Engine {
-	deps.Limits = defaultLimits(deps.Limits)
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}
 	if deps.Logger == nil {
 		deps.Logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	if deps.Branch == "" {
-		deps.Branch = "main"
-	}
 	return &Engine{deps: deps, active: make(map[taskKey]*job)}
 }
 
-func defaultLimits(l Limits) Limits {
-	ints := []struct {
-		value    *int
-		fallback int
-	}{
-		{&l.MaxParallelTasks, 2}, {&l.MaxAttempts, 3}, {&l.MaxFixRounds, 2},
-		{&l.MaxTotalTokens, 4000000}, {&l.MaxInputChars, 400000}, {&l.NoProgressWindow, 4},
+func validateDeps(deps Deps) error {
+	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
+		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
-	for _, setting := range ints {
-		if *setting.value == 0 {
-			*setting.value = setting.fallback
+	return validateLimits(deps.Limits)
+}
+
+func validateLimits(l Limits) error {
+	settings := []struct {
+		name  string
+		value int64
+	}{
+		{"MaxParallelTasks", int64(l.MaxParallelTasks)}, {"MaxAttempts", int64(l.MaxAttempts)},
+		{"MaxFixRounds", int64(l.MaxFixRounds)}, {"MaxTotalTokens", int64(l.MaxTotalTokens)},
+		{"MaxInputChars", int64(l.MaxInputChars)}, {"NoProgressWindow", int64(l.NoProgressWindow)},
+		{"MaxRunDuration", int64(l.MaxRunDuration)}, {"RunTimeout", int64(l.RunTimeout)},
+		{"GateTimeout", int64(l.GateTimeout)}, {"TickInterval", int64(l.TickInterval)},
+		{"DirtyPollInterval", int64(l.DirtyPollInterval)}, {"DirtyWaitLimit", int64(l.DirtyWaitLimit)},
+		{"ProviderBackoffInitial", int64(l.ProviderBackoffInitial)}, {"ProviderBackoffMax", int64(l.ProviderBackoffMax)},
+	}
+	for _, setting := range settings {
+		if setting.value <= 0 {
+			return fmt.Errorf("engine limit %s must be positive", setting.name)
 		}
 	}
-	durations := []struct {
-		value    *time.Duration
-		fallback time.Duration
-	}{
-		{&l.MaxRunDuration, 2 * time.Hour}, {&l.RunTimeout, 15 * time.Minute}, {&l.GateTimeout, 30 * time.Minute},
-		{&l.TickInterval, 5 * time.Second}, {&l.DirtyPollInterval, 30 * time.Second}, {&l.DirtyWaitLimit, 24 * time.Hour},
-		{&l.ProviderBackoffInitial, time.Minute}, {&l.ProviderBackoffMax, 30 * time.Minute},
+	if l.ProviderBackoffMax < l.ProviderBackoffInitial {
+		return fmt.Errorf("engine ProviderBackoffMax must be at least ProviderBackoffInitial")
 	}
-	for _, setting := range durations {
-		if *setting.value == 0 {
-			*setting.value = setting.fallback
-		}
-	}
-	return l
+	return nil
 }
 
 func ref(task graph.Task) graph.TaskRef {

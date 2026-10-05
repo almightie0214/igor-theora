@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,6 +25,14 @@ func TestE2EDirtyWaitLimitBlocksWithoutConsumingAttempt(t *testing.T) {
 	task := f.task("t1")
 	if task.Attempt != 1 || task.BlockedReason != "main_checkout_dirty" {
 		t.Fatalf("dirty timeout consumed attempt: %+v", task)
+	}
+	merge := runsAt(f.runs("t1"), "merge")[0]
+	var result mergeResult
+	if err := json.Unmarshal([]byte(merge.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if merge.Failure != graph.InternalError || result.Reason != "main_checkout_dirty" {
+		t.Fatalf("dirty wait run lost cause: %+v %+v", merge, result)
 	}
 	if f.gitCmd("rev-parse", "main") != f.base {
 		t.Fatal("dirty timeout advanced branch")
