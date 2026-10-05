@@ -381,6 +381,8 @@ loop:
 
 모든 경로 인자는 worktree 상대 경로다. 절대 경로, `..` 포함, symlink를 거쳐 worktree 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.
 
+경로 경계 테스트는 실제 디렉터리 링크를 만든다. `os.Symlink`가 권한 부족으로 실패하는 Windows 환경에서는 junction 생성으로 같은 탈출 경계를 검사한다. 이 fixture 생성의 capability fallback만 §3.2의 플랫폼 분기 금지 예외이며, 런타임 경로 검증에는 플랫폼 분기를 추가하지 않는다.
+
 | tool | 역할 | 인자 | 동작 |
 | --- | --- | --- | --- |
 | `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 400, 최대 2000) | 줄 번호 붙여 반환. 바이너리(NUL 포함)면 거부 |
@@ -400,6 +402,8 @@ reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.m
 ### 7.4 출력 상한
 
 tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. 초과분은 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
+
+`run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다.
 
 ### 7.5 입력 상한과 축약
 
