@@ -220,6 +220,17 @@ func TestRunToolHonorsAllowlistAndLimits(t *testing.T) {
 	}
 }
 
+func TestRunToolKeepsExitLineWhenTruncated(t *testing.T) {
+	spec := Spec{Role: "implementer", Worktree: t.TempDir(), RunAllow: [][]string{{os.Args[0], "-test.run=TestToolProcess", "--"}}}
+	out, denied := invokeTool(t, spec, "run", map[string]any{"argv": append(append([]string{}, spec.RunAllow[0]...), "output")})
+	if denied || len(out) > toolOutputLimit {
+		t.Fatalf("len=%d denied=%v", len(out), denied)
+	}
+	if !strings.Contains(out, "\n[truncated ") || !strings.HasSuffix(out, "\n[exit 0]") {
+		t.Fatalf("tail=%q", out[max(0, len(out)-120):])
+	}
+}
+
 func TestToolProcess(t *testing.T) {
 	for i, arg := range os.Args {
 		if arg != "--" || i+1 >= len(os.Args) {
