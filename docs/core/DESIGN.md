@@ -292,7 +292,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_ch
 
 ## 5. 저장소 (SQLite)
 
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외 하나: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다).
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외 하나: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다).
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
@@ -427,7 +427,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 
 ### 7.6 예산과 무진전
 
-- `max_total_tokens`(기본 4,000,000, run당 Input+Output 누적)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
+- `max_total_tokens`(기본 1,000,000, run당 `Input − CachedInput + Output` 누적: 캐시에서 읽지 않은 입력과 출력. 캐시 적중이 입력의 90% 이상이라 전체 입력으로 세면 작은 Task도 끊긴다, 2026-10-06 P2 운영 관측)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
 - 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
 - 스텝 수·tool 호출 수로는 실패시키지 않는다.
 
@@ -542,7 +542,7 @@ Goal JSON:
   "gate": {"commands": [["go","build","./..."],["go","vet","./..."],["go","test","./...","-count=1"],["theora","structurecheck"]], "timeout": "30m"},
   "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
-             "max_total_tokens": 4000000, "max_run_duration": "2h", "max_input_chars": 400000,
+             "max_total_tokens": 1000000, "max_run_duration": "2h", "max_input_chars": 400000,
              "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
@@ -590,7 +590,7 @@ Goal JSON:
 ### 16.1 읽기 전용 UI (`theora ui`)
 
 - `.theora/data/core.sqlite3`를 열고 `127.0.0.1:7470`에 `http.Server`를 띄운다. 포트는 고정이다 (§8.1-2와 같은 이유로 설정 키를 늘리지 않는다). 사용 중이면 "7470 포트를 쓰는 프로세스를 종료하라"로 exit 1. `run.lock`은 잡지 않는다 (`status`·`log`와 같다). ctx 취소(Ctrl+C)에 `Shutdown`한다.
-- GET만 받는다. 다른 메서드는 405, 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
+- `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). GET만 받는다. 다른 메서드는 405, 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
   - `/` → `cmd/theora/ui.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 파일 안에 inline.
   - `/status`, `/status/<goal>` → `theora status [goal]`과 **같은 텍스트** (`text/plain; charset=utf-8`). 같은 함수 `statusOutput`를 호출한다.
   - `/log/<goal>/<task>?attempt=n&run=id` → `theora log`와 같은 텍스트 (`--raw` 없음). `logOutput`를 호출한다. 인자가 틀리면 400.
@@ -611,7 +611,7 @@ Goal JSON:
 
 **원칙.** Claude·xAI의 로그인 화면은 만들지 않는다. 각 CLI(`claude`, `grok`)가 구독 OAuth 로그인으로 저장한 자격을 `theora login --provider <p>`가 **한 번** 읽어 Theora 자체 파일로 복사하고, 이후 refresh는 Theora가 직접 한다. 이것이 §8.1 "외부 CLI나 그 설정 파일에 의존하지 않는다"의 유일한 예외이며 로그인 시점에 한정한다. 실행 중에는 외부 파일을 읽지 않는다. 값의 출처는 igor-sir `src/bootstrap/provider-auth.ts`·`src/bootstrap/auth.ts`·`src/providers/claude.ts`·`src/index.ts`(2026-10-06 관측)이며, provider가 거부하면 §8.1-7처럼 설계를 고치고 응답 원문(토큰 제외)을 PR에 적는다.
 
-**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`를 더 갖는다. `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만 필수다.
+**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`를 더 갖는다. `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만, `user_agent`는 claude에만 필수다.
 
 **가져오기 `theora login --provider claude`.**
 - 원본 `$HOME/.claude/.credentials.json` (`os.UserHomeDir`). JSON `claudeAiOauth.accessToken`, `claudeAiOauth.refreshToken`, `claudeAiOauth.expiresAt`(epoch 밀리초). 파일이나 셋 중 하나라도 없으면 실패 `claude_credentials_missing` (안내: 먼저 `claude auth login`). macOS는 Keychain에 저장하므로 파일이 없다. 지원하지 않으며 같은 오류로 끝난다.
@@ -649,7 +649,7 @@ func XAIOptions() Options               // 아래
 
 **xAI 요청.** `POST https://api.x.ai/v1/responses`. 추가 헤더 없음. 본문은 §8.2와 같되 `include`를 보내지 않고, `tools`가 비면 `tool_choice`도 보내지 않는다 (xAI는 tools 없는 `tool_choice`를 400 `A tool_choice was set on the request but no tools were specified.`로 거부한다, 2026-10-06 live 관측). 응답의 `reasoning` item은 §8.2처럼 raw로 되돌려 보낸다. 모델 기본값은 두지 않는다 (사용자가 `roles`에 적는다. 예 `grok-4.5`).
 
-**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine의 admission 재개 신호 `authTime`은 `codex-auth.json`·`claude-auth.json`·`xai-auth.json` 중 가장 최신 mtime이다 (없는 파일은 무시).
+**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine은 거부를 일으킨 요청의 provider(빈 값은 codex)를 기억하고, admission은 **그 provider의** 자격 파일 mtime이 바뀌면 재개한다 (다른 provider 파일의 refresh로 재개하지 않는다).
 
 ### 16.4 Claude provider (`core/claude`)
 
@@ -674,16 +674,16 @@ Item → `messages` 변환:
 - function_call → assistant block `{"type":"tool_use","id":<CallID>,"name":<Name>,"input":<Arguments를 JSON object로>}`. `Arguments`가 유효한 JSON object가 아니면 `{}`.
 - function_call_output → user block `{"type":"tool_result","tool_use_id":<CallID>,"content":<Output>}`.
 - reasoning → assistant block에 `Raw`를 그대로 (thinking block의 `signature` 포함 재전송).
-- 같은 role이 연속되면 content를 하나의 message로 합친다 (Messages API는 role 교대를 요구한다). 순서는 유지한다.
+- 같은 role이 연속되면 content를 하나의 message로 합친다 (Messages API는 role 교대를 요구한다). 순서는 유지하되, user message 안에서는 `tool_result` block을 text block보다 앞에 둔다 (Messages API 요구. loop의 반복 경고가 병렬 tool 결과 사이에 들어올 수 있다). 결과는 Item 목록만으로 정해지므로 이전 요청의 prefix는 바뀌지 않는다.
 - 마지막 message의 마지막 block에 `"cache_control": {"type": "ephemeral", "ttl": "1h"}`를 붙인다.
 
-**응답 SSE.** 처리 이벤트: `message_start`(`message.usage`), `content_block_start`(`content_block.type` = `text`·`tool_use{id,name}`·`thinking`·`redacted_thinking`), `content_block_delta`(`delta.type` = `text_delta.text`, `input_json_delta.partial_json` 누적, `thinking_delta.thinking`, `signature_delta.signature`), `content_block_stop`(block 확정), `message_delta`(`delta.stop_reason`, `usage.output_tokens`), `message_stop`(종료), `error`(`error.message`, 종료). 그 밖은 무시. `message_stop`·`error` 없이 스트림이 끝나면 `provider_unavailable`.
+**응답 SSE.** 처리 이벤트: `message_start`(`message.usage`), `content_block_start`(`content_block.type` = `text`·`tool_use{id,name}`·`thinking`·`redacted_thinking`), `content_block_delta`(`delta.type` = `text_delta.text`, `input_json_delta.partial_json` 누적, `thinking_delta.thinking`, `signature_delta.signature`), `content_block_stop`(block 확정), `message_delta`(`delta.stop_reason`, `usage.output_tokens`), `message_stop`(종료), `error`(`error.type`·`error.message`, 종료). 그 밖은 무시. `message_stop`·`error` 없이 스트림이 끝나면 `provider_unavailable`.
 
 Response 변환:
 - text block → `Item{Kind: "message", Role: "assistant", Text}`. 빈 text는 버린다.
 - tool_use → `Item{Kind: "function_call", CallID: id, Name, Arguments: 누적 JSON}` (비면 `{}`).
-- thinking → `Item{Kind: "reasoning", Raw: {"type":"thinking","thinking":...,"signature":...}}`, redacted_thinking → `Raw: {"type":"redacted_thinking","data":...}`.
-- Status: `end_turn`·`tool_use`·`stop_sequence` → `completed`, `max_tokens` → `incomplete`, `refusal` → `failed`(Error `refusal`), `error` 이벤트 → `failed`(Error = message).
+- thinking → `Item{Kind: "reasoning", Raw: {"type":"thinking","thinking":...,"signature":...}}`. `signature`가 빈 thinking(출력 상한으로 block 도중 끊김)은 다시 보낼 수 없으므로 버린다. redacted_thinking → `Raw: {"type":"redacted_thinking","data":...}`.
+- Status: `end_turn`·`tool_use`·`stop_sequence` → `completed`, `max_tokens` → `incomplete`, `refusal` → `failed`(Error `refusal`), `error` 이벤트 → `error.type`이 `overloaded_error`·`api_error`면 `codex.ErrProviderUnavailable`(백오프 후 재시도. 스트림 중 과부하는 흔하고, `failed`면 engine이 인증 정지로 처리한다), 그 밖은 `failed`(Error = message).
 - Usage: `Input = input_tokens + cache_read_input_tokens + cache_creation_input_tokens`, `CachedInput = cache_read_input_tokens`, `Output = output_tokens`. `message_delta`의 값이 `message_start`의 값을 덮어쓴다.
 
 HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다.

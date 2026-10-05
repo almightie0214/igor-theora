@@ -1,0 +1,49 @@
+{
+  "id": "p2-fix-6",
+  "title": "Phase 2 1차 후속: 예산 기준, UI Host 검사, 리뷰에서 나온 결함",
+  "spec": "P2 병합 뒤 리뷰와 운영 관측으로 docs/core/DESIGN.md §5·§7.6·§11·§16.1·§16.3·§16.4를 고쳤다 (git log -1 -- docs/core/DESIGN.md). 각 Task는 고친 문장과 이 spec만 근거로 삼고, 그 밖의 설계 변경·다른 Task 범위의 수정은 하지 않는다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. budget이 먼저 병합되어야 DESIGN §11과 config 기본값이 일치해 다른 Task의 gate가 통과한다. 한 run의 토큰 예산이 제한되므로 탐색을 짧게 하고 필요한 파일만 읽고, 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
+  "tasks": [
+    {
+      "id": "budget",
+      "title": "run 토큰 예산을 캐시 제외로 세고 기본값을 1,000,000으로",
+      "spec": "DESIGN §7.6·§11: max_total_tokens는 run당 Input − CachedInput + Output 누적으로 판정하고 기본값은 1,000,000이다. core/agent/loop.go의 예산 판정과 MaxTotalTokens 기본값(현재 4000000), core/config/config.go의 Default를 바꾼다. 완료 조건: TestTokenBudgetExcludesCachedInput (core/agent) — fake provider가 Usage{Input: 900, CachedInput: 800, Output: 10}을 여러 번 돌려주고 상한 500이면 캐시 제외 누적(110씩)이 500을 넘는 응답 뒤에 budget_exhausted이고 그 전에는 계속된다, TestConfigDefaultsMatchDesign 통과(1,000,000), 기존 테스트 통과, scripts/check.ps1 exit 0. 변경 허용 경로: core/agent/loop.go와 core/agent의 테스트 파일 하나, core/config/config.go·config_test.go.",
+      "deps": [],
+      "touches": ["core/agent/", "core/config/"]
+    },
+    {
+      "id": "ui-host",
+      "title": "theora ui가 Host 헤더를 검사한다",
+      "spec": "DESIGN §16.1: Host 헤더가 127.0.0.1:7470·localhost:7470이 아니면 403이고 Cache-Control: no-store가 붙는다. 다른 판정(405·404·400)보다 먼저 한다. 완료 조건: TestUIRejectsForeignHost (cmd/theora) — Host evil.example:7470·127.0.0.1:8080·빈 Host는 403과 no-store, 127.0.0.1:7470·localhost:7470은 기존과 같은 응답. 기존 TestUIServesStatusLogAndRunState가 통과하도록 테스트 요청의 Host를 맞춘다. cmd/theora ≤ 1,200, scripts/check.ps1 exit 0. 변경 허용 경로: cmd/theora/ui.go·ui_test.go.",
+      "deps": ["budget"],
+      "touches": ["cmd/theora/"]
+    },
+    {
+      "id": "claude-fixes",
+      "title": "Claude: tool_result 순서, 과부하 오류 재시도, signature 없는 thinking 버림",
+      "spec": "DESIGN §16.4의 고친 세 문장을 구현한다. (1) encode: user message 안에서 tool_result block을 text block보다 앞에 두고 각 종류 안의 순서는 유지한다 (같은 role 병합 뒤 적용, 마지막 block의 cache_control은 재배치 후의 마지막 block). (2) decode: error 이벤트의 error.type이 overloaded_error·api_error면 codex.ErrProviderUnavailable을 돌려주고(오류 문자열에 message 포함 가능, 토큰 없음), 그 밖은 지금처럼 failed. (3) decode: signature가 빈 thinking block은 Items에 넣지 않는다 (redacted_thinking은 그대로). 완료 조건: TestEncodeMessagesRequest에 [function_call a, function_call b, function_call_output a, user message, function_call_output b] → user content [tool_result a, tool_result b, text] case, TestDecodeMessagesFixtures에 testdata/overloaded.sse(errors.Is ErrProviderUnavailable)와 unsigned_thinking.sse(thinking 없음, 뒤의 text는 있음) case, scripts/check.ps1 exit 0. 변경 허용 경로: core/claude/**.",
+      "deps": ["budget"],
+      "touches": ["core/claude/"]
+    },
+    {
+      "id": "store-migration",
+      "title": "cached_input_tokens 추가가 동시 Open에서도 성공한다",
+      "spec": "DESIGN §5: 여러 프로세스가 동시에 옛 DB를 열어 ALTER TABLE이 duplicate column name으로 실패하면 성공으로 본다. core/store/store.go의 컬럼 추가 함수에서만 처리한다. 완료 조건: TestOpenConcurrentlyAddsCachedColumnOnce (core/store) — 옛 schema(컬럼 DROP) DB를 goroutine 4개가 동시에 Open하는 것을 20회 반복해 모두 성공하고 컬럼이 하나 있다, 기존 TestOpenAddsCachedColumnToOlderDatabase 통과, scripts/check.ps1 exit 0. 변경 허용 경로: core/store/store.go·store_test.go.",
+      "deps": ["budget"],
+      "touches": ["core/store/"]
+    },
+    {
+      "id": "auth-resume",
+      "title": "인증 정지는 거부된 provider의 자격 파일 변경으로만 풀린다",
+      "spec": "DESIGN §16.3 역할별 provider 문단의 고친 문장: engine은 거부(ErrProviderRejected 또는 Status failed)를 일으킨 요청의 Request.Provider(빈 값은 codex)를 기억하고, canStart는 그 provider의 <provider>-auth.json mtime이 정지 시점과 달라졌을 때만 재개한다. core/engine/provider.go에서만 바꾼다. 완료 조건: TestAuthResumeWaitsForRejectedProviderFile (core/engine) — xai 거부로 정지한 뒤 codex-auth.json mtime만 바뀌면 계속 정지, xai-auth.json mtime이 바뀌면 재개. 기존 TestE2EProviderAuthFailurePausesNewAttempts 통과, scripts/check.ps1 exit 0. 변경 허용 경로: core/engine/provider.go·provider_test.go.",
+      "deps": ["budget"],
+      "touches": ["core/engine/"]
+    },
+    {
+      "id": "codex-small",
+      "title": "claude 자격의 user_agent 필수, adopt 테스트 보강, README 문장",
+      "spec": "(1) DESIGN §16.3 자격 파일: LoadAuth는 provider claude 파일에 user_agent가 비면 거부한다 (account_id 규칙은 그대로). TestLoadAuthRequiresAccountIDOnlyForCodex에 claude user_agent 없음 거부 case를 추가하고, user_agent 없는 claude fixture를 쓰는 기존 테스트가 있으면 fixture에 user_agent를 넣는다. (2) TestAdoptCLICredentials의 grok 항목 이름을 바꿔 정렬상 오래된 유효 항목이 먼저 오게 해서, create_time 최신 선택을 실제로 검증하게 한다 (기대값은 최신 항목). (3) README.md 시작 절의 'Claude 요청 프로토콜은 P2-T04에서 지원한다.' 문장을 지운다 (Claude는 이미 동작한다). 완료 조건: 위 두 테스트, scripts/check.ps1 exit 0. 변경 허용 경로: core/codex/auth.go와 core/codex의 테스트 파일, README.md의 시작 절.",
+      "deps": ["budget"],
+      "touches": ["core/codex/", "README.md"]
+    }
+  ]
+}
