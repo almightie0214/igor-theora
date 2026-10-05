@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theora status</title>
+<style>
+body { font-family: sans-serif; }
+table { border-collapse: collapse; }
+th, td { padding: 0.25em 0.75em; text-align: left; }
+pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Theora status</h1>
+<p>Run: <span id="run">stopped</span></p>
+<p id="error" role="alert"></p>
+<table>
+<thead><tr><th>ID</th><th>STATUS</th><th>ATTEMPT</th><th>STAGE</th><th>BLOCKED_REASON</th><th>MERGED_COMMIT</th></tr></thead>
+<tbody id="tasks"></tbody>
+</table>
+<h2 id="selection">Task log</h2>
+<form id="filters">
+<label>Attempt <input id="attempt" type="number" min="1"></label>
+<label>Run <input id="run-id" type="number" min="1"></label>
+<button type="submit">Show log</button>
+</form>
+<pre id="log"></pre>
+<script>
+let selected = '';
+async function text(path) {
+  const response = await fetch(path, {cache: 'no-store'});
+  const body = await response.text();
+  if (!response.ok) throw new Error(body);
+  return body;
+}
+function logPath(id) {
+  return '/log/' + id.split('/').map(encodeURIComponent).join('/');
+}
+async function showLog() {
+  if (!selected) return;
+  const query = new URLSearchParams();
+  const attempt = document.getElementById('attempt').value;
+  const run = document.getElementById('run-id').value;
+  if (attempt) query.set('attempt', attempt);
+  if (run) query.set('run', run);
+  const view = document.getElementById('log');
+  try { view.textContent = await text(logPath(selected) + '?' + query); }
+  catch (error) { view.textContent = error.message; }
+}
+function drawStatus(body) {
+  const rows = document.createDocumentFragment();
+  for (const line of body.trimEnd().split('\n').slice(1)) {
+    const fields = line.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+("(?:\\.|[^"\\])*"|\S+)\s+(.*)$/);
+    if (!fields) continue;
+    const row = document.createElement('tr');
+    fields.slice(1).forEach((value, index) => {
+      const cell = document.createElement('td');
+      if (index === 0 && value.includes('/')) {
+        const link = document.createElement('a');
+        link.href = logPath(value);
+        link.textContent = value;
+        link.addEventListener('click', event => {
+          event.preventDefault();
+          selected = value;
+          document.getElementById('selection').textContent = 'Task log: ' + value;
+          showLog();
+        });
+        cell.append(link);
+      } else { cell.textContent = value; }
+      row.append(cell);
+    });
+    rows.append(row);
+  }
+  document.getElementById('tasks').replaceChildren(rows);
+}
+async function poll() {
+  try {
+    const [run, status] = await Promise.all([text('/run'), text('/status')]);
+    document.getElementById('run').textContent = run;
+    drawStatus(status);
+    document.getElementById('error').textContent = '';
+  } catch (error) { document.getElementById('error').textContent = error.message; }
+}
+document.getElementById('filters').addEventListener('submit', event => {
+  event.preventDefault();
+  showLog();
+});
+poll();
+setInterval(poll, 5000);
+</script>
+</body>
+</html>

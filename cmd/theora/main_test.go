@@ -34,7 +34,7 @@ func TestInitRefusesExistingConfig(t *testing.T) {
 }
 
 func TestArgumentsAndVersion(t *testing.T) {
-	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"status", "--raw"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}} {
+	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"ui", "extra"}, {"ui", "--branch", "main"}, {"ui", "--raw"}, {"ui", "--attempt", "1"}, {"ui", "--run", "1"}, {"status", "--raw"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}} {
 		code, _, stderr := invoke(t, t.TempDir(), args...)
 		if code != 2 || stderr == "" {
 			t.Fatalf("%q: %d %s", args, code, stderr)
