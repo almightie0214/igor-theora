@@ -126,7 +126,7 @@ func (out *cappedOutput) Write(data []byte) (int, error) {
 }
 
 func commandEnvironment(overrides map[string]string) []string {
-	allowed := strings.Fields("PATH HOME USERPROFILE SystemRoot TEMP TMP TMPDIR GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE")
+	allowed := strings.Fields("PATH HOME USERPROFILE SystemRoot LocalAppData TEMP TMP TMPDIR GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE")
 	env := make([]string, 0, len(allowed))
 	for _, name := range allowed {
 		value, ok := overrides[name]
