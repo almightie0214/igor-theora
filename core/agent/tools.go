@@ -61,6 +61,9 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 	if call.Name == "diff" {
 		return clipOutput(output, 512<<10), false
 	}
+	if call.Name == "search" {
+		return clipHeadTailOutput(output, toolOutputLimit, false), false
+	}
 	return clipOutput(output, toolOutputLimit), false
 }
 
@@ -163,7 +166,7 @@ func readTool(root *os.Root, path string, offset, limit int) (string, error) {
 		return "", fmt.Errorf("offset must be nonnegative; limit must be 1 through 2000")
 	}
 	if limit == 0 {
-		limit = 400
+		limit = 200
 	}
 	if offset == 0 {
 		offset = 1
@@ -172,9 +175,19 @@ func readTool(root *os.Root, path string, offset, limit int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	var lines []string
+	if len(data) > 0 {
+		lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	}
+	start := min(offset-1, len(lines))
+	end := start + min(limit, len(lines)-start)
+	first, last := start+1, end
+	if start == end {
+		first, last = 0, 0
+	}
 	var out strings.Builder
-	for i := offset - 1; i < len(lines) && i-offset+1 < limit; i++ {
+	fmt.Fprintf(&out, "%s: %d lines, showing %d-%d\n", filepath.ToSlash(path), len(lines), first, last)
+	for i := start; i < end; i++ {
 		fmt.Fprintf(&out, "%d: %s\n", i+1, lines[i])
 	}
 	return out.String(), nil
@@ -254,10 +267,7 @@ func runTool(ctx context.Context, spec Spec, argv []string) (string, bool) {
 	}
 	output := string(result.Stdout) + string(result.Stderr)
 	limit := max(0, toolOutputLimit-len(tail))
-	if result.StdoutTruncated || result.StderrTruncated {
-		return truncatedOutput(output, limit, true) + tail, false
-	}
-	return clipOutput(output, limit) + tail, false
+	return clipHeadTailOutput(output, limit, result.StdoutTruncated || result.StderrTruncated) + tail, false
 }
 
 func argvAllowed(argv []string, allowed [][]string) bool {
@@ -298,6 +308,36 @@ func truncatedOutput(text string, limit int, atLeast bool) string {
 		next := max(0, limit-len(marker))
 		if next >= kept {
 			return text[:kept] + marker
+		}
+		kept = next
+	}
+}
+
+// clipHeadTailOutput reserves the marker before dividing the retained bytes
+// between the head (one quarter) and tail (three quarters).
+func clipHeadTailOutput(text string, limit int, atLeast bool) string {
+	if len(text) <= limit && !atLeast {
+		return text
+	}
+	prefix := ""
+	if atLeast {
+		prefix = "at least "
+	}
+	kept := min(len(text), limit)
+	for {
+		head := outputBoundary(text, kept/4)
+		start := len(text) - (kept - kept/4)
+		for start < len(text) && !utf8.RuneStart(text[start]) {
+			start++
+		}
+		count := len(text) - head - (len(text) - start)
+		if atLeast {
+			count++
+		}
+		marker := fmt.Sprintf("\n[truncated %s%d bytes]\n", prefix, count)
+		next := max(0, limit-len(marker))
+		if next >= kept {
+			return text[:head] + marker + text[start:]
 		}
 		kept = next
 	}

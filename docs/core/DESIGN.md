@@ -394,7 +394,7 @@ loop:
 
 | tool | 역할 | 인자 | 동작 |
 | --- | --- | --- | --- |
-| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 400, 최대 2000) | 줄 번호 붙여 반환. 바이너리(NUL 포함)면 거부 |
+| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
 | `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
 | `search` | 둘 다 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200) | 파일:줄:내용. `.gitignore`·`.git` 제외 |
 | `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
@@ -410,7 +410,7 @@ reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.m
 
 ### 7.4 출력 상한
 
-tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. 초과분은 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
+tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. `run`·`search`는 초과 시 표시문을 제외한 보존 바이트를 머리 1/4 + 꼬리 3/4로 나누고 잘린 자리에 `[truncated N bytes]`를 넣는다. UTF-8 문자 경계를 지키므로 보존량은 소폭 줄 수 있다. `read_file`·`diff`는 지금처럼 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
 
 `run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다. `run`은 `[exit N]` 줄(과 오류 줄)을 먼저 확보하고 그 앞의 출력만 자른다.
 
@@ -562,6 +562,7 @@ Goal JSON:
 
 - `roles/implementer/agent.md`: 목표·Task spec을 읽고, 필요한 파일만 읽고, 구현하고, `run`으로 자기가 쓰거나 바꾼 테스트(바꾼 패키지의 `go test`)를 돌린 뒤 `submit`한다. 포맷·vet·전체 테스트 같은 기계적 검사는 gate가 제출 직후 돌리고 실패 출력을 다음 round로 돌려주므로 implementer는 돌리지 않는다 (중복 실행이 시간과 입력 토큰을 썼다, 2026-10-06 P2 운영 관측). 하지 말 것: 범위 밖 파일 수정, `theora.gate.json` 수정(Task spec이 요구할 때 제외), `.theora`·`.git` 접근, 테스트 삭제·skip, 설계 문서 수정(Task spec이 요구할 때 제외). fix round에서는 gate 출력·findings를 먼저 해결한다.
 - `roles/reviewer/agent.md`: diff를 읽고 Task spec·`docs/core/DESIGN.md`(대상 저장소가 Theora일 때)와 대조한다. blocking = 요구 미충족, 재현 가능한 결함, 예산·규칙 위반, 요구를 검증하지 않는 테스트, Task spec이 요구하지 않은 `theora.gate.json` 변경. minor는 verdict에 영향 없음. 실행 결과를 꾸미지 않는다. implementer의 summary는 주장이다.
+- 두 역할은 `search`로 위치를 찾고 그 주변만 읽는다. 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다. checkpoint 뒤 지워진 tool 출력은 `read_output`으로 되찾는다 (§17.4-6).
 - 두 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
 
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)

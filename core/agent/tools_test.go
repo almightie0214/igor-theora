@@ -77,7 +77,7 @@ func TestReadWriteListSearchAndDiff(t *testing.T) {
 		}
 	}
 	out, denied := invokeTool(t, spec, "read_file", map[string]any{"path": "sub/file.txt", "offset": 2, "limit": 1})
-	if out != "2: needle\n" {
+	if out != "sub/file.txt: 3 lines, showing 2-2\n2: needle\n" {
 		t.Fatalf("read: %q %v", out, denied)
 	}
 	out, denied = invokeTool(t, spec, "list_dir", map[string]any{"path": "."})
@@ -241,6 +241,9 @@ func TestToolProcess(t *testing.T) {
 			_, _ = os.Stdout.WriteString(strings.Repeat("o", 100000))
 			_, _ = os.Stderr.WriteString(strings.Repeat("e", 100000))
 			os.Exit(0)
+		case "tail":
+			_, _ = os.Stdout.WriteString("FIRST LINE\n" + strings.Repeat("h", 20000) + strings.Repeat("m", 40000) + strings.Repeat("t", 60000) + "\nLAST LINE\n")
+			os.Exit(7)
 		case "wait":
 			<-time.NewTimer(time.Hour).C
 			os.Exit(0)
