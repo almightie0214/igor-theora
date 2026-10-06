@@ -53,6 +53,22 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 	defer e.mergeMu.Unlock()
 	result := &mergeResult{}
 	a.result = result
+	if a.restartedMerge {
+		a.restartedMerge = false
+		head, err := e.deps.Git.Head(ctx)
+		if err != nil {
+			return err
+		}
+		applied, err := e.deps.Git.IsAncestor(ctx, a.candidate, head)
+		if err != nil {
+			return err
+		}
+		if applied {
+			a.merged = head
+			result.ExpectedOld, result.New = head, head
+			return nil
+		}
+	}
 	var dirtySince time.Time
 	races := 0
 	for {

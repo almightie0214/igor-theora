@@ -66,10 +66,12 @@ func checkRunLink(runs []store.Run, i int) error {
 			return fmt.Errorf("parse run %d result: %w", run.ID, err)
 		}
 	}
-	if value.ContinuedFrom != 0 {
-		valid := run.Stage == "implement" && prev.Stage == "implement" && run.Round == prev.Round && value.ContinuedFrom == prev.ID
-		if !valid {
-			return fmt.Errorf("run %d continuation link mismatch", run.ID)
+	if err := checkContinuedLink(run, prev, value.ContinuedFrom); err != nil {
+		return err
+	}
+	if prev.Stage == "implement" && run.Round < prev.Round {
+		if i < 2 || runs[i-2].Stage != run.Stage || runs[i-2].Round != run.Round {
+			return fmt.Errorf("run %d has no fix trigger", run.ID)
 		}
 	}
 	if run.Stage == "review" && prev.Stage == "capture" && !unchangedReviewFix(runs[:i]) {
@@ -95,11 +97,44 @@ func unchangedReviewFix(runs []store.Run) bool {
 	return false
 }
 
+func checkContinuedLink(run, prev store.Run, id int64) error {
+	if id == 0 {
+		return nil
+	}
+	if run.Stage != "implement" || prev.Stage != "implement" || run.Round != prev.Round || id != prev.ID {
+		return fmt.Errorf("run %d continuation link mismatch", run.ID)
+	}
+	return nil
+}
+
 func validAttemptStep(prev, run store.Run) bool {
 	if run.Stage == "implement" {
 		return validImplementStep(prev, run)
 	}
-	if run.Round != prev.Round || prev.Status != "succeeded" {
+	if (run.Stage == "gate" || run.Stage == "review") && prev.Stage == "implement" && run.Round+1 == prev.Round {
+		return prev.Status == "interrupted"
+	}
+	if run.Round != prev.Round {
+		return false
+	}
+	return validStageStep(prev, run)
+}
+
+func validStageStep(prev, run store.Run) bool {
+	if integrationGate(run) {
+		return prev.Stage == "merge" || integrationGate(prev)
+	}
+	if integrationGate(prev) {
+		return run.Stage == "merge"
+	}
+	if run.Stage == prev.Stage {
+		switch run.Stage {
+		case "capture", "gate", "review", "merge":
+			return true
+		}
+		return false
+	}
+	if prev.Status != "succeeded" {
 		return false
 	}
 	switch run.Stage {
@@ -109,6 +144,8 @@ func validAttemptStep(prev, run store.Run) bool {
 		return prev.Stage == "capture"
 	case "review":
 		return prev.Stage == "gate" || prev.Stage == "capture" && run.Round >= 2
+	case "merge":
+		return prev.Stage == "review"
 	}
 	return false
 }

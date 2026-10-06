@@ -51,7 +51,7 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 	return nil
 }
 
-func (e *Engine) restartImplement(ctx context.Context, task graph.Task) (*attemptState, error) {
+func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptState, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func (e *Engine) restartImplement(ctx context.Context, task graph.Task) (*attemp
 		return nil, fmt.Errorf("no current attempt runs")
 	}
 	last := runs[len(runs)-1]
-	if last.Stage != "implement" {
+	if last.Stage == "prepare" {
 		return nil, nil
 	}
 	path, branch := e.taskTree(task, task.Attempt)
@@ -79,8 +79,10 @@ func (e *Engine) restartImplement(ctx context.Context, task graph.Task) (*attemp
 	if err != nil {
 		return nil, err
 	}
-	if err := e.carryEarlierBudget(ctx, a, runs[:start]); err != nil {
-		return nil, err
+	if last.Stage == "implement" && found {
+		if err := e.carryEarlierBudget(ctx, a, runs[:start]); err != nil {
+			return nil, err
+		}
 	}
 	if a.base == "" {
 		return nil, fmt.Errorf("prepare base missing")
@@ -88,7 +90,9 @@ func (e *Engine) restartImplement(ctx context.Context, task graph.Task) (*attemp
 	if err := e.taskPacket(ctx, a); err != nil {
 		return nil, err
 	}
-	selectImplementEntry(a, last.ID, found)
+	if err := e.selectRestartEntry(ctx, a, runs[start:], found); err != nil {
+		return nil, err
+	}
 	return a, nil
 }
 

@@ -34,6 +34,8 @@ type attemptState struct {
 	spentDuration                             time.Duration
 	packetContext                             string
 	fromReview                                bool
+	entry, capturedHead                       string
+	restartedMerge                            bool
 }
 
 func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptState) outcome {
@@ -45,7 +47,7 @@ func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptSta
 	} else {
 		err = e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
 	}
-	if err == nil {
+	if err == nil && a.entry != "merge" {
 		err = e.rounds(ctx, a)
 	}
 	if err == nil {
@@ -74,24 +76,8 @@ func (e *Engine) taskTree(task graph.Task, attempt int) (string, string) {
 }
 
 func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
-	fromReview := a.fromReview
 	for {
-		if err := e.stage(ctx, a, "implement", func() error { return e.implement(ctx, a) }); err != nil {
-			return err
-		}
-		previous := a.candidate
-		if err := e.stage(ctx, a, "capture", func() error { return e.capture(ctx, a) }); err != nil {
-			return err
-		}
-		var err error
-		// An unchanged review fix returns directly to review; changed candidates
-		// and gate fixes must run the gate before review.
-		if !fromReview || a.candidate != previous {
-			err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, a.worktree, a.base, false) })
-		}
-		if err == nil {
-			err = e.stage(ctx, a, "review", func() error { return e.review(ctx, a) })
-		}
+		err := e.roundStages(ctx, a)
 		if err == nil {
 			return nil
 		}
@@ -104,7 +90,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		}
 		a.round++
 		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
-		fromReview = kind == graph.ReviewRejected
+		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
 			if len(a.findings) > 0 && len(a.submit.Dispositions) > 0 {
 				a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
