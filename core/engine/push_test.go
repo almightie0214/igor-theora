@@ -113,7 +113,6 @@ func TestUpstreamFailureKeepsTaskDone(t *testing.T) {
 }
 
 func assertMergeDone(t *testing.T, f *fixture) {
-	t.Helper()
 	task := f.task("t1")
 	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit == "" || f.gitCmd("rev-parse", "main") != task.MergedCommit {
 		t.Fatalf("Task was affected by publication failure: %+v", task)
