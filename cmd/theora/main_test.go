@@ -15,7 +15,13 @@ import (
 
 func invoke(t *testing.T, dir string, args ...string) (int, string, string) {
 	var out, stderr bytes.Buffer
-	code := execute(context.Background(), args, dir, &out, &stderr, testWakeAddress(t))
+	arg, _ := parseArguments(args, dir)
+	wakeAt := "127.0.0.1:0"
+	if arg.command != "run" {
+		wakeAt = testWakeAddress(t)
+	}
+	// Run binds its own temporary port; writes dial a port owned by the test.
+	code := execute(context.Background(), args, dir, &out, &stderr, wakeAt)
 	return code, out.String(), stderr.String()
 }
 
