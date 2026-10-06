@@ -163,7 +163,6 @@ func TestUnchangedRoundsRespectLimit(t *testing.T) {
 }
 
 func checkUnchangedCapture(t *testing.T, f *fixture) string {
-	t.Helper()
 	captures := runsAt(f.runs("t1"), "capture")
 	if len(captures) != 2 {
 		t.Fatalf("want two captures: %+v", captures)
@@ -194,7 +193,6 @@ func checkUnchangedCapture(t *testing.T, f *fixture) string {
 }
 
 func checkRoundStages(t *testing.T, f *fixture, want string) {
-	t.Helper()
 	var stages []string
 	for _, run := range f.runs("t1") {
 		stages = append(stages, fmt.Sprintf("%s%d", run.Stage, run.Round))
