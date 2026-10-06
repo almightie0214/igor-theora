@@ -228,7 +228,6 @@ func TestUICancellationStopsServer(t *testing.T) {
 }
 
 func waitUIReady(t *testing.T, address, pid string, done chan error) {
-	t.Helper()
 	client := &http.Client{Timeout: time.Second}
 	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
 	if err != nil {
