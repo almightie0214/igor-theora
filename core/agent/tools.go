@@ -24,6 +24,7 @@ type binaryTextError struct{}
 func (binaryTextError) Error() string { return "binary files are denied" }
 
 type toolArguments struct {
+	CallID  string   `json:"call_id"`
 	Path    string   `json:"path"`
 	Offset  int      `json:"offset"`
 	Limit   int      `json:"limit"`
@@ -52,6 +53,8 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 		output, err = diffTool(ctx, spec)
 	case "search":
 		output, err = searchTool(ctx, spec, args)
+	case "read_output":
+		output, err = readOutputTool(spec, args)
 	default:
 		output, err = fileTool(spec, args, call.Name)
 	}
@@ -118,7 +121,7 @@ func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
 
 func toolAvailable(role, name string) bool {
 	switch name {
-	case "read_file", "list_dir", "search":
+	case "read_file", "read_output", "list_dir", "search":
 		return role == "implementer" || role == "reviewer"
 	case "write_file", "edit_file", "delete_file", "run":
 		return role == "implementer"
@@ -162,6 +165,28 @@ func fileTool(spec Spec, args toolArguments, name string) (string, error) {
 }
 
 func readTool(root *os.Root, path string, offset, limit int) (string, error) {
+	data, err := readText(root, path)
+	if err != nil {
+		return "", err
+	}
+	return numberedText(filepath.ToSlash(path), string(data), offset, limit)
+}
+
+func readOutputTool(spec Spec, args toolArguments) (string, error) {
+	if args.CallID == "" {
+		return "", fmt.Errorf("call_id must not be empty")
+	}
+	if spec.ReadOutput == nil {
+		return "", fmt.Errorf("stored tool output is unavailable")
+	}
+	output, err := spec.ReadOutput(args.CallID)
+	if err != nil {
+		return "", err
+	}
+	return numberedText(args.CallID, output, args.Offset, args.Limit)
+}
+
+func numberedText(source, text string, offset, limit int) (string, error) {
 	if offset < 0 || limit < 0 || limit > 2000 {
 		return "", fmt.Errorf("offset must be nonnegative; limit must be 1 through 2000")
 	}
@@ -171,13 +196,9 @@ func readTool(root *os.Root, path string, offset, limit int) (string, error) {
 	if offset == 0 {
 		offset = 1
 	}
-	data, err := readText(root, path)
-	if err != nil {
-		return "", err
-	}
 	var lines []string
-	if len(data) > 0 {
-		lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(text) > 0 {
+		lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	}
 	start := min(offset-1, len(lines))
 	end := start + min(limit, len(lines)-start)
@@ -186,7 +207,7 @@ func readTool(root *os.Root, path string, offset, limit int) (string, error) {
 		first, last = 0, 0
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "%s: %d lines, showing %d-%d\n", filepath.ToSlash(path), len(lines), first, last)
+	fmt.Fprintf(&out, "%s: %d lines, showing %d-%d\n", source, len(lines), first, last)
 	for i := start; i < end; i++ {
 		fmt.Fprintf(&out, "%d: %s\n", i+1, lines[i])
 	}

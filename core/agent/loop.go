@@ -358,11 +358,11 @@ func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {
 		if item.Kind != "function_call_output" || strings.HasPrefix(item.Output, "[elided: ") {
 			continue
 		}
-		name := item.Name
-		if name == "" {
-			name = toolName(items, item.CallID)
+		name, head := toolLocator(items, item.CallID)
+		if item.Name != "" {
+			name = item.Name
 		}
-		replacement := fmt.Sprintf("[elided: %d bytes of %s output]", len(item.Output), name)
+		replacement := fmt.Sprintf("[elided: %d bytes of %s output; %s; read_output %q]", len(item.Output), name, head, item.CallID)
 		if len(replacement) >= len(item.Output) {
 			continue
 		}
@@ -375,13 +375,14 @@ func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {
 	return items, nil
 }
 
-func toolName(items []codex.Item, id string) string {
+func toolLocator(items []codex.Item, id string) (string, string) {
 	for _, item := range items {
 		if item.Kind == "function_call" && item.CallID == id {
-			return item.Name
+			args := []rune(item.Arguments)
+			return item.Name, string(args[:min(80, len(args))])
 		}
 	}
-	return "unknown"
+	return "unknown", ""
 }
 
 func inputChars(items []codex.Item) int {

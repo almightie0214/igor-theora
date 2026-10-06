@@ -10,6 +10,7 @@ import (
 func toolSpecs(role string) []codex.ToolSpec {
 	tools := []codex.ToolSpec{
 		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 200 (maximum 2000).", "path", map[string]any{"path": field("string"), "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("read_output", "Read stored tool output by call_id; offset is one based, limit defaults to 200 (maximum 2000).", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("list_dir", "List one directory level.", "path", map[string]any{"path": field("string")}),
 		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
 	}

@@ -52,6 +52,8 @@ type Spec struct {
 	Clock                              Clock
 	Provider                           Provider
 	Sink                               Sink
+	// ReadOutput returns the stored tool result for a call in this Task.
+	ReadOutput func(callID string) (string, error)
 }
 
 type Conversation struct{ Items []codex.Item }

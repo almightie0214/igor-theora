@@ -396,6 +396,7 @@ loop:
 | tool | 역할 | 인자 | 동작 |
 | --- | --- | --- | --- |
 | `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
+| `read_output` | 둘 다 | `call_id`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 같은 Task의 모든 run에서 `tool_result` 원문을 찾아 `read_file`처럼 머리줄과 줄 번호를 붙여 반환 (§17.4). 모르는 `call_id`는 tool 오류 |
 | `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
 | `search` | 둘 다 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200) | 파일:줄:내용. `.gitignore`·`.git` 제외 |
 | `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
@@ -417,7 +418,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. `
 
 ### 7.5 입력 상한과 축약
 
-요청 직전 `items`의 총 문자 수가 역할별 문자 상한(`context_tokens × 12 / 5`, §17.1)을 넘으면, 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 그래도 넘으면 run 실패 `budget_exhausted`. 이것이 Phase 1의 유일한 context 관리다.
+compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 `items`의 총 문자 수가 역할별 문자 상한(`context_tokens × 2.4`, §17.1)을 넘을 때만 마지막 방어선으로 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output; <args 머리 80자>; read_output "<call_id>"]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 기존 항목 변경은 compaction과 이 예외 경로뿐이다. 그래도 넘으면 run 실패 `budget_exhausted`.
 
 ### 7.6 예산과 무진전
 

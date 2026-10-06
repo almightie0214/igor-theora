@@ -83,6 +83,9 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage},
 		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: model.ContextTokens * 12 / 5,
 			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
+		ReadOutput: func(callID string) (string, error) {
+			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
+		},
 		Sink: func(kind string, payload json.RawMessage) error {
 			return e.deps.Store.AppendEvent(ctx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
