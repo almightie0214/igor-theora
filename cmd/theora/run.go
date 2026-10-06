@@ -24,6 +24,11 @@ import (
 )
 
 var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora init이 초안을 쓴다)")
+var errRunContextInvalid = errors.New("role context_tokens configuration error")
+
+func runConfigurationError(err error) bool {
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid)
+}
 
 type clock struct{}
 
@@ -104,16 +109,53 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 			return err
 		}
 	}
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	}
+	roles, err := runRoles(ctx, cfg.Roles, func() (*codex.Client, error) { return provider.client("codex") }, logger)
+	if err != nil {
+		return err
+	}
 	e := engine.New(engine.Deps{
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
-		Roles:       engine.Roles{Implementer: engine.Role{Provider: cfg.Roles.Implementer.Provider, Model: cfg.Roles.Implementer.Model, Effort: cfg.Roles.Implementer.Effort}, Reviewer: engine.Role{Provider: cfg.Roles.Reviewer.Provider, Model: cfg.Roles.Reviewer.Model, Effort: cfg.Roles.Reviewer.Effort}},
+		Roles:       roles,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	})
 	if err := e.Reset(ctx); err != nil {
 		return err
 	}
 	return e.Run(ctx)
+}
+
+func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
+	var catalog map[string]int
+	if roles.Implementer.Provider == "codex" || roles.Reviewer.Provider == "codex" {
+		c, err := client()
+		if err == nil {
+			catalog, err = c.Catalog(ctx)
+		}
+		if ctx.Err() != nil {
+			return engine.Roles{}, ctx.Err()
+		}
+		if err != nil {
+			logger.Info("codex catalog unavailable; falling back to context table", "error", err)
+		}
+	}
+	var result engine.Roles
+	for _, entry := range []struct {
+		name string
+		role config.Role
+		dest *engine.Role
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}} {
+		tokens, source, err := config.ResolveContextTokens(entry.name, entry.role, catalog)
+		if err != nil {
+			return engine.Roles{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)
+		}
+		*entry.dest = engine.Role{Provider: entry.role.Provider, Model: entry.role.Model, Effort: entry.role.Effort, ContextTokens: tokens}
+		logger.Info("role context window", "role", entry.name, "model", entry.role.Model, "context_tokens", tokens, "source", source)
+	}
+	return result, nil
 }
 
 // acquireLock replaces a lock whose recorded pid no longer runs, once. A
@@ -159,7 +201,7 @@ func engineLimits(c config.Config) engine.Limits {
 	l := c.Limits
 	return engine.Limits{
 		MaxParallelTasks: l.MaxParallelTasks, MaxAttempts: l.MaxAttempts, MaxFixRounds: l.MaxFixRounds,
-		MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: l.MaxInputChars, NoProgressWindow: l.NoProgressWindow,
+		MaxTotalTokens: l.MaxTotalTokens, NoProgressWindow: l.NoProgressWindow,
 		MaxRunDuration: time.Duration(l.MaxRunDuration), RunTimeout: time.Duration(c.Tools.RunTimeout),
 		TickInterval: time.Duration(l.TickInterval), DirtyPollInterval: time.Duration(l.DirtyPollInterval), DirtyWaitLimit: time.Duration(l.DirtyWaitLimit),
 		ProviderBackoffInitial: time.Duration(l.ProviderBackoffInitial), ProviderBackoffMax: time.Duration(l.ProviderBackoffMax),

@@ -244,14 +244,14 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	for _, role := range []string{"implementer", "reviewer"} {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
-	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
 }
 func fixtureLimits() Limits {
 	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
-		MaxTotalTokens: 4000000, MaxInputChars: 400000, NoProgressWindow: 4,
+		MaxTotalTokens: 4000000, NoProgressWindow: 4,
 		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
 		TickInterval: 5 * time.Second, DirtyPollInterval: 30 * time.Second, DirtyWaitLimit: 24 * time.Hour,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}

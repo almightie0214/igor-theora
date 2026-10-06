@@ -104,7 +104,7 @@ func TestConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"roles":{"implementer":{"provider":""}}}`, `{"roles":{"reviewer":{"provider":null}}}`,
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
-		`{"limits":{"max_input_chars":0}}`, `{"limits":{"no_progress_window":0}}`,
+		`{"roles":{"implementer":{"context_tokens":-1}}}`, `{"limits":{"no_progress_window":0}}`,
 		`{"gate":{"timeout":"never"}}`, `{"gate":{"timeout":30}}`,
 		`{"gate":{"timeout":"0s"}}`, `{"tools":{"run_timeout":"-1s"}}`,
 		`{"limits":{"max_run_duration":"0s"}}`, `{"limits":{"tick_interval":"0s"}}`,

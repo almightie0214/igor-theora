@@ -92,11 +92,11 @@ Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"
 
 재개·정산·자동 복구는 순서상 뒤로 미룬 것이다. Phase 1은 "중단되면 처음부터 다시"를 채택하고, 재작업 비용이 측정된 지점에만 Phase 2에서 재개를 설계한다. Phase 1 코드는 그 확장점을 미리 두지 않는다.
 
-### 1.3 Phase 2 이후로 미루는 것 (§16 밖의 PR에 들어오면 blocking)
+### 1.3 Phase 2 이후로 미루는 것 (§16·§17의 해당 Task 밖에 들어오면 blocking)
 
-Maestro 감시·자동 재빌드·재시작, 다중 계정, 재개(resume), compaction, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
+다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor; §17.5의 maestro 제외), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
-읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 그 밖의 항목은 여전히 뒤이며, 재개와 compaction은 §16.2의 사용량 숫자가 쌓인 뒤 설계한다.
+읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재개(resume)·compaction·Maestro 감시와 자동 재빌드·재시작은 §17.2·§17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
 
 ## 2. 저장소 배치와 의존 규칙
 
@@ -416,7 +416,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 
 ### 7.5 입력 상한과 축약
 
-요청 직전 `items`의 총 문자 수가 `max_input_chars`(기본 400,000)를 넘으면, 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 그래도 넘으면 run 실패 `budget_exhausted`. 이것이 Phase 1의 유일한 context 관리다.
+요청 직전 `items`의 총 문자 수가 역할별 문자 상한(`context_tokens × 12 / 5`, §17.1)을 넘으면, 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 그래도 넘으면 run 실패 `budget_exhausted`. 이것이 Phase 1의 유일한 context 관리다.
 
 ### 7.6 예산과 무진전
 
@@ -536,7 +536,7 @@ Goal JSON:
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
   "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
-             "max_total_tokens": 1000000, "max_run_duration": "2h", "max_input_chars": 400000,
+             "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
@@ -544,6 +544,8 @@ Goal JSON:
 ```
 
 모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
+
+`roles.<role>.context_tokens`는 선택 정수이며 0 또는 생략은 미설정, 음수는 설정 오류다. 역할 예시의 모델은 `theora run` 시작 시 설정 → Codex 카탈로그 → 모델 표 순으로 윈도우를 해석한다 (§17.1). 직접 지정할 때는 예를 들어 `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1050000}`로 쓴다. 표에 없는 모델도 설정 로드는 통과하며, 실행에 필요한 윈도우를 얻지 못할 때만 exit 2다. `limits.max_input_chars`가 있으면 "limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다"는 설정 오류다.
 
 `project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
 
@@ -559,7 +561,7 @@ Goal JSON:
 - 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드하며 읽기만 한다 (§16.1).
 - 외부 CLI 실행은 `theora login --provider claude`의 `claude --version` 한 번뿐이다 (§16.3). 실행 중에는 외부 CLI나 그 파일을 읽지 않는다.
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
-- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7).
+- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7).
 - 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
 
 ## 14. 완료 조건 (Phase 1)
@@ -575,7 +577,7 @@ Goal JSON:
 - 모델 이름·effort 값의 유효성: 사용자의 계정과 Codex의 현재 카탈로그가 결정한다.
 - OAuth 파라미터의 현재 유효성: `legacy-core`에서 2026-09-06 기준으로 관측된 값이며 provider가 바꾸면 §8.1-7에 따라 설계를 갱신한다.
 - Windows 서명·Defender 오탐(#324): Phase 1 범위 밖. 바이너리는 사용자가 로컬에서 빌드한다.
-- 운영 자동화·다중 프로젝트·재개·compaction: Phase 2 2차 이후 설계에서 다룬다. §16에 없는 확장점·interface·placeholder를 미리 두는 것은 금지다.
+- 재개·compaction·Maestro 운영 자동화는 §17.2·§17.4·§17.5의 순서로 다룬다. 다중 프로젝트와 그 밖의 운영 자동화는 여전히 범위 밖이다. §16·§17의 해당 Task가 요구하지 않는 확장점·interface·placeholder를 미리 두는 것은 금지다.
 
 ## 16. Phase 2 1차 — 읽기 전용 UI, 사용량, 두 번째 provider
 
@@ -753,6 +755,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 **변경.** 상한을 고정값이 아니라 **역할의 모델이 가진 컨텍스트 윈도우**에서 유도한다. `roles.<role>.context_tokens`(§11)가 그 윈도우(토큰)이며, 기본값은 `core/config`의 표에서 모델 이름으로 채운다: `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000 (2026-10-06 사용자 확인값. 표는 실제로 쓰는 모델이 생길 때 늘린다). 값을 정하는 시점은 **`theora run` 시작**이며(설정 로드가 아니다. `status`·`usage`·`ui`·`gate`는 이 값이 필요 없고 로드는 통과한다), 역할마다 이 순서로 처음 얻는 값을 쓴다: (1) 설정의 `roles.<role>.context_tokens`, (2) provider가 codex면 아래 카탈로그의 `max_context_window`, (3) 코드의 표, (4) 없으면 exit 2 ("모델 <m>의 context_tokens를 roles.<role>에 적어라"). 설정값이 있으면 카탈로그·표보다 우선한다. 역할의 문자 상한 = `context_tokens × 2.4` (`gpt-6.1-sol`이면 2,520,000자). 계수의 근거는 §7.5가 세는 것과 같은 기준인 **events의 `model_request.Items` 문자 수 / 응답 `Usage.Input`** 이다: 입력 5만 토큰 초과 1,099건에서 최소 2.48·p1 2.59·p10 2.78·p50 3.16 (2026-10-06. 위 관측의 1,093건은 같은 조건을 §17.1 초안 시점의 DB(agent run 108개)에서 센 것이고, 이 1,099건은 §17.4 시점의 DB(117개)에서 센 것이다). payload 길이 기준의 2.88은 instructions·JSON escape를 포함해 더 크므로 쓰지 않는다. 2.4는 관측 최소 아래라 문자 상한이 실제 윈도우를 넘기지 않는다. 상한은 문자 수로 남긴다 (요청 전에 토큰을 셀 tokenizer가 없다). `limits.max_input_chars` 키는 지운다 (있으면 "roles.<role>.context_tokens로 옮겨졌다"는 설정 오류). 축약 규칙(§7.5)은 이 절에서 바꾸지 않는다 (§17.4).
 
+- `context_tokens`는 정수이며 0은 미설정, 음수는 설정 오류다. 채택한 값과 출처(`config|catalog|table`)를 역할마다 INFO로 남긴다. Codex 역할이 있으면 시작 시 카탈로그를 한 번 읽고, 실패는 WARN 없이 INFO 한 줄 후 표로 간다.
 - §11의 설정 JSON 블록은 테스트가 파싱하므로 이 문서 변경과 `core/config`(표·검증·기본값), `core/agent`의 `Limits.MaxInputChars`를 채우는 engine 코드를 한 Task에서 바꾼다. `agent.Limits`는 그대로 문자 수를 받는다 (역할별로 engine이 계산해 넘긴다).
 - 같은 값을 §17.4의 compaction 수위(윈도우의 50%)가 쓴다. 상한과 수위가 한 숫자에서 나오므로 서로 어긋나지 않는다.
 - 이 절의 Task가 §1.3·§15의 "재개·compaction·Maestro는 뒤로 미룬다 / 확장점 금지" 문장을 §17을 가리키게 먼저 고친다 (§17.2~17.5의 PR이 그 문장과 충돌하지 않도록). 변경 허용 경로: `core/config/`, `core/engine/`(역할별 문자 상한 계산), `core/codex/`(카탈로그 읽기), `cmd/theora/run.go`, `docs/core/DESIGN.md`(§1.3, §7.5, §11, §13, §15), `docs/core/TASKS.md`.

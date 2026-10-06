@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,6 +90,82 @@ func TestRunRequiresGateFile(t *testing.T) {
 				t.Fatalf("startup check leaked lock: %v", err)
 			}
 		})
+	}
+}
+
+func TestCodexCatalogSetsContextTokens(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(strconv.FormatBool(failed), func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				if failed {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				fmtBody := `{"models":[{"slug":"gpt-6.1-sol","context_window":272000,"max_context_window":872000}]}`
+				_, _ = w.Write([]byte(fmtBody))
+			}))
+			defer server.Close()
+			auth := &codex.Auth{AccessToken: "test", AccountID: "account"}
+			client := codex.NewClient(auth, codex.Options{CatalogURL: server.URL})
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			roles := config.Default(t.TempDir(), "").Roles
+			roles.Reviewer.ContextTokens = 12345
+			got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) { return client, nil }, logger)
+			want, source := 872000, "catalog"
+			if failed {
+				want, source = 1050000, "table"
+			}
+			if err != nil || got.Implementer.ContextTokens != want || got.Reviewer.ContextTokens != 12345 || requests != 1 {
+				t.Fatalf("roles = %#v, %v; requests=%d", got, err, requests)
+			}
+			if strings.Contains(logs.String(), `"level":"WARN"`) || strings.Count(logs.String(), "codex catalog unavailable") != boolCount(failed) {
+				t.Fatalf("fallback logs: %s", logs.String())
+			}
+			if !strings.Contains(logs.String(), `"source":"`+source+`"`) || !strings.Contains(logs.String(), `"source":"config"`) {
+				t.Fatalf("adopted window source absent: %s", logs.String())
+			}
+		})
+	}
+}
+
+func boolCount(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func TestRunContextResolutionWithoutCodex(t *testing.T) {
+	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}}
+	var logs bytes.Buffer
+	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
+		t.Fatal("catalog client loaded without a codex role")
+		return nil, nil
+	}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if err != nil || got.Implementer.ContextTokens != 500000 || got.Reviewer.ContextTokens != 1000000 {
+		t.Fatalf("non-codex resolution = %#v, %v", got, err)
+	}
+}
+
+func TestRunUnknownModelExitsTwo(t *testing.T) {
+	dir := gitProject(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Roles.Implementer = config.Role{Provider: "xai", Model: "new-model"}
+	cfg.Roles.Reviewer = config.Role{Provider: "xai", Model: "grok-4.7"}
+	if err := config.Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+	code, _, stderr := invoke(t, dir, "run")
+	if code != 2 || !strings.Contains(stderr, "모델 new-model의 context_tokens를 roles.implementer에 적어라") {
+		t.Fatalf("unknown model run: %d %s", code, stderr)
 	}
 }
 
@@ -275,7 +355,8 @@ func TestRunCancellationReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "codex-auth.json"), `{"access_token":"test","refresh_token":"test","account_id":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider = "xai", "xai"
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	// With no goals, the real engine resets and waits without contacting a provider.
