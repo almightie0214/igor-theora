@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -40,9 +39,8 @@ func TestContextOverflowIsBudgetExhausted(t *testing.T) {
 			defer server.Close()
 			auth := &codex.Auth{Provider: provider, AccessToken: "access", RefreshToken: "refresh", AccountID: "acct", UserAgent: "test", ExpiresAt: f.clock.Now().Add(time.Hour)}
 			opts := codex.CodexOptions(auth)
-			if provider == "claude" {
-				opts = claude.Options(auth)
-			}
+			// Claude's HTTP 400 is classified by the shared transport before
+			// protocol decoding; this test needs no Messages protocol hooks.
 			opts.URL, opts.Now = server.URL, f.clock.Now
 			client := codex.NewClient(auth, opts)
 			f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
