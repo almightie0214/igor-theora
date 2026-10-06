@@ -239,12 +239,18 @@ func TestLogCompactsRepeatedRequests(t *testing.T) {
 	if len(lines) != 4 || lines[1] != prefix+payloads[0] || strings.Count(out, "계약 📜") != 1 || strings.Count(out, marker) != 2 {
 		t.Fatalf("instructions not compacted: %q", out)
 	}
-	for i, wantItems := range [][]codex.Item{items[1:3], items[3:]} {
-		if !strings.HasPrefix(lines[i+2], prefix+marker) {
-			t.Fatalf("missing marker: %q", lines[i+2])
+	assertRequestDeltas(t, lines[2:], prefix+marker, [][]codex.Item{items[1:3], items[3:]})
+	assertRawRequests(t, dir, s, id, payloads)
+}
+
+func assertRequestDeltas(t *testing.T, lines []string, prefix string, deltas [][]codex.Item) {
+	t.Helper()
+	for i, wantItems := range deltas {
+		if !strings.HasPrefix(lines[i], prefix) {
+			t.Fatalf("missing marker: %q", lines[i])
 		}
 		var fields map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(lines[i+2], prefix+marker)), &fields); err != nil {
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(lines[i], prefix)), &fields); err != nil {
 			t.Fatal(err)
 		}
 		want, err := json.Marshal(wantItems)
@@ -252,15 +258,19 @@ func TestLogCompactsRepeatedRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 		if string(fields["Items"]) != string(want) || fields["Instructions"] != nil || string(fields["Model"]) != `"model"` || string(fields["Effort"]) != `"high"` || fields["Tools"] == nil {
-			t.Fatalf("incorrect request delta: %s", lines[i+2])
+			t.Fatalf("incorrect request delta: %s", lines[i])
 		}
 	}
-	code, out, stderr = invoke(t, dir, "log", "g/t", "--raw")
+}
+
+func assertRawRequests(t *testing.T, dir string, s *store.Store, id int64, payloads []string) {
+	t.Helper()
+	code, out, stderr := invoke(t, dir, "log", "g/t", "--raw")
 	wantRaw := "run 1 g/t/a1/implement-r1 [running]\n" + strings.Join(payloads, "\n") + "\n"
 	if code != 0 || out != wantRaw || stderr != "" {
 		t.Fatalf("raw requests changed: %d %q %s", code, out, stderr)
 	}
-	events, err := s.Events(ctx, id)
+	events, err := s.Events(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
