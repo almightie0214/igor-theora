@@ -559,7 +559,7 @@ Goal JSON:
   "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
-             "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",
+             "no_progress_window": 4, "tick_interval": "5s",
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
 }

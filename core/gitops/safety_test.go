@@ -192,7 +192,7 @@ func removalArgument(file *ast.File, target *ast.BasicLit) bool {
 func TestFastForwardCheckoutProtectsUserChanges(t *testing.T) {
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
-	put(t, path, "candidate", "candidate\n")
+	put(t, path, "file", "candidate\n")
 	candidate := capture(t, r, path, 1)
 	if err := r.UpdateBranch(context.Background(), candidate, base); err == nil {
 		t.Fatal("CAS accepted checked-out branch")

@@ -9,15 +9,14 @@ import (
 type EventKind string
 
 const (
-	DependenciesDone  EventKind = "dependencies_done"
-	AttemptStarted    EventKind = "attempt_started"
-	AttemptFailed     EventKind = "attempt_failed"
-	AttemptMerged     EventKind = "attempt_merged"
-	Reset             EventKind = "reset"
-	Retry             EventKind = "retry"
-	Answer            EventKind = "answer"
-	DirtyWaitExceeded EventKind = "dirty_wait_exceeded"
-	Close             EventKind = "close"
+	DependenciesDone EventKind = "dependencies_done"
+	AttemptStarted   EventKind = "attempt_started"
+	AttemptFailed    EventKind = "attempt_failed"
+	AttemptMerged    EventKind = "attempt_merged"
+	Reset            EventKind = "reset"
+	Retry            EventKind = "retry"
+	Answer           EventKind = "answer"
+	Close            EventKind = "close"
 )
 
 type Event struct {
@@ -75,8 +74,6 @@ func Next(task Task, ev Event) (Transition, error) {
 		if !ev.AllDependenciesDone {
 			tr.To = Pending
 		}
-	case DirtyWaitExceeded:
-		tr.Reason = "main_checkout_dirty"
 	}
 	return tr, nil
 }
@@ -105,8 +102,6 @@ func eventStates(kind EventKind) (Status, Status) {
 		return Running, Done
 	case Retry, Answer:
 		return Blocked, ReadyStatus
-	case DirtyWaitExceeded:
-		return Running, Blocked
 	default:
 		return "", ""
 	}

@@ -36,7 +36,8 @@ type Git interface {
 	Capture(context.Context, string, gitops.Message) (string, error)
 	Salvage(context.Context, string, string, string) (int, error)
 	Merge(context.Context, string, string, string) (string, error)
-	PrimaryCheckout(context.Context) (string, bool, bool, error)
+	PrimaryCheckout(context.Context) (string, bool, error)
+	StashCheckout(context.Context, string) error
 	UpdateBranch(context.Context, string, string) error
 	FastForwardCheckout(context.Context, string, string, string) error
 	FileAt(context.Context, string, string) ([]byte, error)
@@ -62,11 +63,11 @@ type Role struct {
 type Roles struct{ Implementer, Reviewer, Maestro Role }
 
 type Limits struct {
-	MaxParallelTasks, MaxAttempts, MaxFixRounds     int
-	MaxTotalTokens, NoProgressWindow                int
-	MaxRunDuration, RunTimeout                      time.Duration
-	TickInterval, DirtyPollInterval, DirtyWaitLimit time.Duration
-	ProviderBackoffInitial, ProviderBackoffMax      time.Duration
+	MaxParallelTasks, MaxAttempts, MaxFixRounds int
+	MaxTotalTokens, NoProgressWindow            int
+	MaxRunDuration, RunTimeout                  time.Duration
+	TickInterval                                time.Duration
+	ProviderBackoffInitial, ProviderBackoffMax  time.Duration
 }
 
 type Deps struct {
@@ -160,7 +161,6 @@ func validateLimits(l Limits) error {
 		{"NoProgressWindow", int64(l.NoProgressWindow)},
 		{"MaxRunDuration", int64(l.MaxRunDuration)}, {"RunTimeout", int64(l.RunTimeout)},
 		{"TickInterval", int64(l.TickInterval)},
-		{"DirtyPollInterval", int64(l.DirtyPollInterval)}, {"DirtyWaitLimit", int64(l.DirtyWaitLimit)},
 		{"ProviderBackoffInitial", int64(l.ProviderBackoffInitial)}, {"ProviderBackoffMax", int64(l.ProviderBackoffMax)},
 	}
 	for _, setting := range settings {

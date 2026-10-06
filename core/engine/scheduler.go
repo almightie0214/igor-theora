@@ -117,6 +117,10 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if task.Status != graph.ReadyStatus {
 		return nil
 	}
+	prior, err := e.answeredMerge(ctx, task)
+	if err != nil {
+		return err
+	}
 	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
 		return err
 	}
@@ -124,7 +128,10 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
-	e.launch(ctx, task, nil)
+	if prior != nil {
+		prior.task = task
+	}
+	e.launch(ctx, task, prior)
 	return nil
 }
 

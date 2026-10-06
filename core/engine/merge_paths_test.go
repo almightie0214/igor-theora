@@ -2,46 +2,16 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func TestE2EDirtyWaitLimitBlocksWithoutConsumingAttempt(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.e.deps.Limits.DirtyWaitLimit = time.Minute
-	f.write("base.txt", "operator changes\n")
-	f.until(func() bool { return clockWaitCount(f.clock) > 0 })
-	f.clock.advance(time.Minute)
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	task := f.task("t1")
-	if task.Attempt != 1 || task.BlockedReason != "main_checkout_dirty" {
-		t.Fatalf("dirty timeout consumed attempt: %+v", task)
-	}
-	merge := runsAt(f.runs("t1"), "merge")[0]
-	var result mergeResult
-	if err := json.Unmarshal([]byte(merge.Result), &result); err != nil {
-		t.Fatal(err)
-	}
-	if merge.Failure != graph.InternalError || result.Reason != "main_checkout_dirty" {
-		t.Fatalf("dirty wait run lost cause: %+v %+v", merge, result)
-	}
-	if f.gitCmd("rev-parse", "main") != f.base {
-		t.Fatal("dirty timeout advanced branch")
-	}
-	data, err := os.ReadFile(filepath.Join(f.dir, "base.txt"))
-	if err != nil || string(data) != "operator changes\n" {
-		t.Fatalf("operator change lost: %q %v", data, err)
-	}
-}
 func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
