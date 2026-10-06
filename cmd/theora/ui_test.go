@@ -195,19 +195,8 @@ func TestUICancellationStopsServer(t *testing.T) {
 	pid := fmt.Sprint(os.Getpid())
 	writeTestFile(t, lock, pid)
 	ctx, cancel := context.WithCancel(context.Background())
-	type result struct {
-		code   int
-		stderr string
-	}
-	done := make(chan result, 1)
-	go func() {
-		err := uiAtAddress(ctx, dir, address)
-		var stderr string
-		if err != nil {
-			stderr = err.Error()
-		}
-		done <- result{resultCode(err), stderr}
-	}()
+	done := make(chan error, 1)
+	go func() { done <- uiAtAddress(ctx, dir, address) }()
 	defer cancel()
 	t.Cleanup(func() {
 		cancel()
@@ -217,41 +206,13 @@ func TestUICancellationStopsServer(t *testing.T) {
 			t.Error("UI did not stop")
 		}
 	})
-	client := &http.Client{Timeout: time.Second}
-	timer := time.NewTimer(5 * time.Second)
-	defer timer.Stop()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Host = "127.0.0.1:7470"
-		resp, err := client.Do(req)
-		if err == nil {
-			body, readErr := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if readErr != nil || string(body) != "running "+pid {
-				t.Fatalf("run state: %q %v", body, readErr)
-			}
-			break
-		}
-		select {
-		case res := <-done:
-			done <- res
-			t.Fatalf("UI exited before ready: %+v", res)
-		case <-timer.C:
-			t.Fatal("UI did not start")
-		case <-ticker.C:
-		}
-	}
+	waitUIReady(t, address, pid, done)
 	cancel()
 	select {
 	case res := <-done:
 		done <- res
-		if res.code != 0 || res.stderr != "" {
-			t.Fatalf("UI cancellation: %+v", res)
+		if res != nil {
+			t.Fatalf("UI cancellation: %v", res)
 		}
 	case <-time.After(6 * time.Second):
 		t.Fatal("UI did not return after cancellation")
@@ -263,6 +224,39 @@ func TestUICancellationStopsServer(t *testing.T) {
 	listener.Close()
 	if data, err := os.ReadFile(lock); err != nil || string(data) != pid {
 		t.Fatalf("UI modified run.lock: %q %v", data, err)
+	}
+}
+
+func waitUIReady(t *testing.T, address, pid string, done chan error) {
+	t.Helper()
+	client := &http.Client{Timeout: time.Second}
+	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "127.0.0.1:7470"
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		resp, err := client.Do(req)
+		if err == nil {
+			body, readErr := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if readErr != nil || resp.StatusCode != http.StatusOK || string(body) != "running "+pid {
+				t.Fatalf("run state: %d %q %v", resp.StatusCode, body, readErr)
+			}
+			return
+		}
+		select {
+		case err := <-done:
+			done <- err
+			t.Fatalf("UI exited before ready: %v", err)
+		case <-timer.C:
+			t.Fatal("UI did not start")
+		case <-ticker.C:
+		}
 	}
 }
 
