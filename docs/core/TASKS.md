@@ -518,4 +518,6 @@ Maestro: `main` 변경 감지→빌드→교체 · 다중 프로젝트 · 재개
 
 설계는 [`DESIGN.md`](DESIGN.md) §17이며 base는 `core/p2`다. 구현 순서는 **§17.1 → §17.2 → §17.3 → §17.4 → §17.5**다. 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 입력 상한 Goal은 [`goals/p2-input-cap.json`](goals/p2-input-cap.json)이며, §17.1은 Codex 모델 카탈로그 읽기와 live 수용 확인 테스트(`codex-catalog`) 다음에 역할별 윈도우 해석과 문자 상한(`context-tokens`)을 구현한다. 재개·UI 쓰기·compaction·Maestro는 이 Goal의 범위 밖이다.
 
+**p2-restart — 재시작 뒤 진행 중 attempt를 이어 간다 (§17.2).** `p2-input-cap` 병합 뒤 시작하며 별도 attempt 상태를 저장하지 않는다. `continued-budget`은 `agent.Spec.Continued`의 첫 응답 입력 제외, `conversation-events`는 implement events의 대화 복원을 맡는다. 이를 의존하는 `restart-implement`은 시작 시 열린 run을 닫고 현재 attempt의 implement를 같은 attempt·round에서 이어 가며 예산을 이월한다. prepare·복원 실패는 §4.6 reset, capture·gate·review·merge 재진입은 다음 Task의 범위다. model_request가 없는 round 1은 packet을 다시 채우고, round ≥ 2는 이 Task에서 implement부터 다시 시작할 수 있다. 완료 조건: `TestE2ERestartContinuesImplement`, `TestE2ERestartFallsBackToReset`, `TestRestartCarriesBudget`. 변경 허용 경로: `core/engine/**`, attempt별 조회가 꼭 필요할 때만 `core/store/runs.go`·`events.go`, DESIGN §1.1·§1.2·§1.3·§4.6·§7.6·§15, 이 문서.
+
 `context-tokens`의 완료 조건은 `TestContextTokensResolutionOrder`, `TestInputCapDerivedFromContextTokens`, `TestMaxInputCharsKeyRejected`, `TestCodexCatalogSetsContextTokens`이며 §17.1의 값 해석 순서와 기존 축약 경계를 검증한다. 공통 완료 조건은 `theora gate` exit 0, DESIGN §3 예산, 독립 리뷰 `pass`다.

@@ -39,6 +39,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	e.startContinued(ctx, running)
 	slots := e.deps.Limits.MaxParallelTasks - len(running)
 	for _, r := range graph.Startable(ready, running) {
 		if slots <= 0 || !e.canStart() {
@@ -113,14 +114,28 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
+	e.launch(ctx, task, nil)
+	return nil
+}
+
+func (e *Engine) startContinued(ctx context.Context, running []graph.Task) {
+	for _, task := range running {
+		key := taskKey{task.GoalID, task.ID}
+		if a := e.continued[key]; a != nil && e.active[key] == nil {
+			delete(e.continued, key)
+			e.launch(ctx, task, a)
+		}
+	}
+}
+
+func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptState) {
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
 	e.active[taskKey{task.GoalID, task.ID}] = j
 	go func() {
 		defer cancel()
-		j.done <- e.attempt(workCtx, task)
+		j.done <- e.attempt(workCtx, task, prior)
 	}()
-	return nil
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -132,7 +147,7 @@ func (e *Engine) collect(ctx context.Context) error {
 				return result.err
 			}
 			if e.stopping && result.event.Failure == graph.Interrupted {
-				continue // Startup reset must still discard the interrupted tree.
+				continue // Keep running state for startup continuation or reset.
 			}
 			if err := e.transition(ctx, j.task, result.event); err != nil {
 				return err
@@ -146,8 +161,9 @@ func (e *Engine) collect(ctx context.Context) error {
 	return nil
 }
 
-// Run resets once and ticks until cancelled. It waits at most 30 seconds for
-// model requests and child processes to stop; interrupted tasks reset on startup.
+// Run selects startup entries once and ticks until cancelled. It waits at most
+// 30 seconds for model requests and child processes to stop. Startup can continue
+// interrupted implement work using its existing runs, events and worktree.
 func (e *Engine) Run(ctx context.Context) error {
 	if err := e.Reset(ctx); err != nil {
 		return err

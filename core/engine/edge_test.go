@@ -70,7 +70,7 @@ func clockWaitCount(clock *testClock) int {
 	return clock.waits
 }
 
-func TestE2ERestartResetsRunningTask(t *testing.T) {
+func TestE2ERestartFallsBackToReset(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	started := make(chan struct{})
@@ -87,6 +87,9 @@ func TestE2ERestartResetsRunningTask(t *testing.T) {
 	first := runsAt(f.runs("t1"), "implement")[0]
 	f.cancel()
 	f.waitJobs()
+	if err := os.RemoveAll(first.Worktree); err != nil {
+		t.Fatal(err)
+	}
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	t.Cleanup(f.cancel)
 	f.e = New(f.deps)

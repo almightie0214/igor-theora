@@ -29,12 +29,22 @@ type attemptState struct {
 	result                                    any
 	usage                                     store.Usage
 	dirtyExpired                              bool
+	continuedFrom                             int64
+	spentTokens                               int
+	spentDuration                             time.Duration
+	packetContext                             string
+	fromReview                                bool
 }
 
-func (e *Engine) attempt(ctx context.Context, task graph.Task) outcome {
+func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptState) outcome {
 	path, branch := e.taskTree(task, task.Attempt)
 	a := &attemptState{task: task, round: 1, worktree: path, branch: branch}
-	err := e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
+	var err error
+	if prior != nil {
+		a = prior
+	} else {
+		err = e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
+	}
 	if err == nil {
 		err = e.rounds(ctx, a)
 	}
@@ -64,7 +74,7 @@ func (e *Engine) taskTree(task graph.Task, attempt int) (string, string) {
 }
 
 func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
-	fromReview := false
+	fromReview := a.fromReview
 	for {
 		if err := e.stage(ctx, a, "implement", func() error { return e.implement(ctx, a) }); err != nil {
 			return err
@@ -93,6 +103,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return closeErr
 		}
 		a.round++
+		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 		fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
 			if len(a.findings) > 0 && len(a.submit.Dispositions) > 0 {
@@ -131,6 +142,12 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	data, err := json.Marshal(a.result)
 	if err != nil {
 		return fmt.Errorf("encode stage result: %w", err)
+	}
+	if a.stage == "implement" && a.continuedFrom != 0 {
+		data, err = stageContinuation(data, a.continuedFrom)
+		if err != nil {
+			return err
+		}
 	}
 	if patch != "" {
 		var value map[string]json.RawMessage
@@ -198,7 +215,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		return outcome{err: err}
 	}
 	patch := ""
-	// Interrupted attempts are discarded by startup reset, without repair carry.
+	// Interrupted work stays available for startup continuation, without repair carry.
 	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
 	}

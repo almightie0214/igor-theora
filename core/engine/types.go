@@ -93,6 +93,7 @@ type Engine struct {
 	deps                    Deps
 	mu, mergeMu, providerMu sync.Mutex
 	active                  map[taskKey]*job
+	continued               map[taskKey]*attemptState
 	reset, stopping         bool
 	backoff                 time.Duration
 	startAfter              time.Time
@@ -109,7 +110,7 @@ func New(deps Deps) *Engine {
 	if deps.Logger == nil {
 		deps.Logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	return &Engine{deps: deps, active: make(map[taskKey]*job)}
+	return &Engine{deps: deps, active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState)}
 }
 
 func validateDeps(deps Deps) error {

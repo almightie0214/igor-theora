@@ -76,13 +76,13 @@ Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"
 - 역할은 `implementer`, `reviewer` 둘. 역할 정본은 `roles/implementer/agent.md`, `roles/reviewer/agent.md`이며 Phase 1에서 다시 쓴다.
 - Task 병렬 실행(기본 2), 통합 직렬화.
 - 실패 정책: attempt 재시도(기본 3회)와 round 상한 `max_fix_rounds`(attempt당 기본 2회. 최초 구현을 포함한 총 round 수로, 기본값은 최초 구현 1회와 수정 1회다), 초과 시 `blocked`. 사람이 `retry`한다.
-- 프로세스 재기동 시 진행 중이던 Task는 **처음부터 다시** 한다. 재개(resume)하지 않는다.
+- 프로세스 재기동 시 진행 중이던 Task는 runs·events·worktree만으로 이어 간다 (§17.2). 복원할 수 없으면 §4.6 reset으로 처음부터 다시 한다.
 
 ### 1.2 명시적 단순화 (의도된 것이며 결함이 아니다)
 
 | 기존 코어 | Phase 1 |
 | --- | --- |
-| checkpoint·resume·late settlement·receipt replay | 없음. 중단된 attempt는 폐기, worktree 삭제, Task는 `ready`로 복귀 |
+| checkpoint·resume·late settlement·receipt replay | 별도 checkpoint·정산 상태 없음. 재시작은 기존 runs·events·worktree만으로 이어 가며(§17.2), 복원 실패는 §4.6 reset |
 | Maestro conflict repair·Investigation·Conductor | 없음. merge conflict는 attempt 실패. 다음 attempt는 새 main 위에서 시작하며 이전 diff를 힌트로 받는다 |
 | Progress Lease·Context Paging·retrieval | 없음. 입력 상한 초과 시 가장 오래된 tool 출력부터 잘라낸다 (§7.5) |
 | 전역 resource reservation·quota group·rotation | 없음. 계정 하나, 동시 Task 수 하나의 숫자 |
@@ -90,13 +90,13 @@ Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"
 | 71개 테이블 | 5개 테이블 (§5) |
 | Room·Lane·Design Room·Plugin | 없음 |
 
-재개·정산·자동 복구는 순서상 뒤로 미룬 것이다. Phase 1은 "중단되면 처음부터 다시"를 채택하고, 재작업 비용이 측정된 지점에만 Phase 2에서 재개를 설계한다. Phase 1 코드는 그 확장점을 미리 두지 않는다.
+Phase 1은 "중단되면 처음부터 다시"를 채택했다. 재작업 비용이 측정된 재시작 경로는 Phase 2 §17.2에서 기존 실행 기록만으로 이어 간다. 정산·그 밖의 자동 복구나 확장점은 추가하지 않는다.
 
 ### 1.3 Phase 2 이후로 미루는 것 (§16·§17의 해당 Task 밖에 들어오면 blocking)
 
 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor; §17.5의 maestro 제외), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
-읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재개(resume)·compaction·Maestro 감시와 자동 재빌드·재시작은 §17.2·§17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
+읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재시작 뒤 이어 가기는 §17.2의 계약을 따른다. compaction·Maestro 감시와 자동 재빌드·재시작은 §17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
 
 ## 2. 저장소 배치와 의존 규칙
 
@@ -290,7 +290,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_ch
 
 ### 4.6 재기동 reset
 
-`theora run` 시작 시 단 한 번: `status=running`인 모든 Task에 대해 열린 run 전부(merge 중이면 `merge` run과 그 안의 `gate` run)를 `interrupted`로 닫고, worktree·브랜치를 삭제하고, 상태를 `ready`로 바꾼다. attempt는 증가시키지 않는다. integration worktree는 삭제하고 다시 만든다. 그 밖의 어떤 복구도 하지 않는다.
+`theora run` 시작 시 단 한 번: `status=running`인 모든 Task의 열린 run 전부(merge 중이면 `merge` run과 그 안의 `gate` run)를 먼저 `interrupted`로 닫고 §17.2의 재진입을 판정한다. 이어 가는 Task는 reset 전이 없이 `running`으로 남고 기존 worktree·브랜치를 쓴다. reset 대상은 worktree·브랜치를 삭제하고 상태를 `ready`로 바꾸며 attempt는 증가시키지 않는다. 복원 실패는 task·attempt·사유를 WARN으로 남기고 그 Task만 reset한다. integration worktree는 항상 삭제하고 다시 만든다.
 
 ## 5. 저장소 (SQLite)
 
@@ -421,6 +421,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 ### 7.6 예산과 무진전
 
 - `max_total_tokens`(기본 1,000,000, run당 `Input − CachedInput + Output` 누적: 캐시에서 읽지 않은 입력과 출력. 캐시 적중이 입력의 90% 이상이라 전체 입력으로 세면 작은 Task도 끊긴다, 2026-10-06 P2 운영 관측)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
+- 재시작 뒤 이어 가는 implement run의 한도는 같은 attempt·round의 앞선 implement run들이 쓴 토큰·시간을 뺀 값이다 (§17.2). 이어 간 run의 첫 응답 비캐시 입력은 재독 비용이므로 예산에서 제외하되 usage는 전액 기록한다. 남은 한도가 0 이하면 새 run을 즉시 `budget_exhausted`로 닫는다.
 - 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
 - 스텝 수·tool 호출 수로는 실패시키지 않는다.
 
@@ -577,7 +578,7 @@ Goal JSON:
 - 모델 이름·effort 값의 유효성: 사용자의 계정과 Codex의 현재 카탈로그가 결정한다.
 - OAuth 파라미터의 현재 유효성: `legacy-core`에서 2026-09-06 기준으로 관측된 값이며 provider가 바꾸면 §8.1-7에 따라 설계를 갱신한다.
 - Windows 서명·Defender 오탐(#324): Phase 1 범위 밖. 바이너리는 사용자가 로컬에서 빌드한다.
-- 재개·compaction·Maestro 운영 자동화는 §17.2·§17.4·§17.5의 순서로 다룬다. 다중 프로젝트와 그 밖의 운영 자동화는 여전히 범위 밖이다. §16·§17의 해당 Task가 요구하지 않는 확장점·interface·placeholder를 미리 두는 것은 금지다.
+- 재시작 뒤 이어 가기는 §17.2에서 실행 기록만으로 다룬다. compaction·Maestro 운영 자동화는 §17.4·§17.5의 순서로 다룬다. 다중 프로젝트와 그 밖의 운영 자동화는 여전히 범위 밖이다. §16·§17의 해당 Task가 요구하지 않는 확장점·interface·placeholder를 미리 두는 것은 금지다.
 
 ## 16. Phase 2 1차 — 읽기 전용 UI, 사용량, 두 번째 provider
 

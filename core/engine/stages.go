@@ -87,6 +87,20 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 		}}
 	if role == "implementer" {
 		spec.Prior, spec.RoundMessage = a.conversation, a.feedback
+		spec.Continued = a.continuedFrom != 0
+		spec.Limits.MaxTotalTokens -= a.spentTokens
+		spec.Limits.MaxRunDuration -= a.spentDuration
+	}
+	if a.packetContext != "" && role == "reviewer" {
+		// The implement request retains the original task, dependencies and
+		// history packet. Only the review-specific context is new.
+		packet := a.packet
+		packet.GoalTitle, packet.GoalSpec, packet.TaskID, packet.TaskTitle, packet.TaskSpec = "", "", "", "", ""
+		packet.Dependencies, packet.GateCommands, packet.RunAllow = nil, nil, nil
+		packet.Branch, packet.Previous, packet.Operator = "", nil, nil
+		fresh := agent.BuildPacket(packet)
+		at := strings.Index(fresh, fmt.Sprintf("\nDiff: %s..%s\n", a.base, a.candidate))
+		spec.Packet = a.packetContext + fresh[at:]
 	}
 	return spec
 }
@@ -98,6 +112,18 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
+	if a.continuedFrom != 0 {
+		data, err := stageContinuation([]byte("null"), a.continuedFrom)
+		if err != nil {
+			return err
+		}
+		if err := e.deps.Store.AppendEvent(ctx, a.runID, "note", string(data), e.deps.Clock.Now()); err != nil {
+			return err
+		}
+	}
+	if a.spentTokens >= e.deps.Limits.MaxTotalTokens || a.spentDuration >= e.deps.Limits.MaxRunDuration {
+		return &agent.RunError{Failure: string(graph.BudgetExhausted)}
+	}
 	result, err := e.agent(ctx, a, "implementer")
 	a.conversation = &result.Conversation
 	if result.Question != nil {

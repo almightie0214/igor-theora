@@ -1,0 +1,136 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func stageContinuation(data []byte, id int64) ([]byte, error) {
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		value = make(map[string]json.RawMessage)
+	}
+	value["continued_from"], _ = json.Marshal(id)
+	return json.Marshal(value)
+}
+
+func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
+	runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		data := run.Result
+		// The provenance note is written before any request, so even a process death
+		// before FinishRun retains the output-only first-response budget rule.
+		events, readErr := e.deps.Store.Events(ctx, run.ID)
+		if readErr == nil && run.Stage == "implement" {
+			if id := continuedNote(events); id != 0 {
+				encoded, err := stageContinuation([]byte("null"), id)
+				if err != nil {
+					return err
+				}
+				data = string(encoded)
+			}
+		}
+		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, data, store.Usage{}, e.deps.Clock.Now()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) restartImplement(ctx context.Context, task graph.Task) (*attemptState, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	if len(runs) == 0 {
+		return nil, fmt.Errorf("no current attempt runs")
+	}
+	last := runs[len(runs)-1]
+	if last.Stage != "implement" {
+		return nil, nil
+	}
+	path, branch := e.taskTree(task, task.Attempt)
+	a := &attemptState{task: task, worktree: path, branch: branch, round: last.Round}
+	if err := e.checkRestartTree(ctx, a); err != nil {
+		return nil, err
+	}
+	start := latestPrepareIndex(runs)
+	if err := checkImplementOrder(runs[start:]); err != nil {
+		return nil, err
+	}
+	if last.Failure != graph.Interrupted {
+		return nil, fmt.Errorf("latest implement is not interrupted")
+	}
+	if err := e.historyBefore(ctx, a, runs[start].ID); err != nil {
+		return nil, err
+	}
+	found, err := e.readAttemptRuns(ctx, a, runs[start:])
+	if err != nil {
+		return nil, err
+	}
+	if err := e.carryEarlierBudget(ctx, a, runs[:start]); err != nil {
+		return nil, err
+	}
+	if a.base == "" {
+		return nil, fmt.Errorf("prepare base missing")
+	}
+	if err := e.taskPacket(ctx, a); err != nil {
+		return nil, err
+	}
+	selectImplementEntry(a, last.ID, found)
+	return a, nil
+}
+
+func selectImplementEntry(a *attemptState, lastID int64, found bool) {
+	if found {
+		a.continuedFrom, a.feedback = lastID, restartMessage
+		if a.fromReview && len(a.findings) > 0 {
+			// Submit validation reads finding obligations from RoundMessage. Retain
+			// those obligations without opening another round or adding a Round title.
+			_, findings, _ := strings.Cut(agent.BuildRoundMessage(a.round, "", a.findings), "\n")
+			a.feedback += "\n" + findings
+		}
+	} else if a.round == 1 {
+		a.conversation, a.packetContext = nil, ""
+	} else {
+		a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
+		if a.fromReview {
+			a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
+		}
+	}
+}
+
+func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {
+	info, err := os.Stat(a.worktree)
+	if err != nil {
+		return fmt.Errorf("worktree missing: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("worktree is not a directory")
+	}
+	owner, err := os.ReadFile(a.worktree + ".owner")
+	if err != nil {
+		return fmt.Errorf("worktree owner missing: %w", err)
+	}
+	if strings.TrimSpace(string(owner)) != a.branch {
+		return fmt.Errorf("worktree owner branch mismatch")
+	}
+	if _, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch); err != nil {
+		return fmt.Errorf("task branch missing: %w", err)
+	}
+	return nil
+}

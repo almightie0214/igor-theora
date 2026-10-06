@@ -1,0 +1,68 @@
+package engine
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestRestartSpentSkipsOnlyContinuedFirstInput(t *testing.T) {
+	start := newClock().Now()
+	first, _ := json.Marshal(codex.Response{Usage: codex.Usage{Input: 100, CachedInput: 30, Output: 5}})
+	second, _ := json.Marshal(codex.Response{Usage: codex.Usage{Input: 40, CachedInput: 10, Output: 7}})
+	events := []store.Event{
+		{Kind: agent.ModelResponse, Payload: string(first), At: start.Add(time.Second)},
+		{Kind: agent.ModelResponse, Payload: string(second), At: start.Add(2 * time.Second)},
+		{Kind: "note", Payload: `{}`, At: start.Add(time.Minute)},
+	}
+	for _, continued := range []bool{false, true} {
+		tokens, duration, err := implementSpent(store.Run{StartedAt: start}, events, continued)
+		want := 112
+		if continued {
+			want = 42
+		}
+		if err != nil || tokens != want || duration != time.Minute {
+			t.Fatalf("continued=%v spent=%d duration=%v err=%v", continued, tokens, duration, err)
+		}
+	}
+}
+
+func TestRestartSpentRejectsInvalidUsage(t *testing.T) {
+	start := newClock().Now()
+	for _, payload := range []string{`{"Usage":{"Input":-1}}`, `{"Usage":{"Input":1,"CachedInput":2}}`, `{"Usage":{"Output":-1}}`, `{"Usage":"bad"}`, `{`} {
+		_, _, err := implementSpent(store.Run{StartedAt: start}, []store.Event{{Kind: agent.ModelResponse, Payload: payload, At: start}}, false)
+		if err == nil {
+			t.Fatalf("accepted %s", payload)
+		}
+	}
+	_, _, err := implementSpent(store.Run{StartedAt: start}, []store.Event{{Kind: "note", Payload: `{}`, At: start.Add(-time.Second)}}, false)
+	if err == nil {
+		t.Fatal("accepted event before run start")
+	}
+}
+
+func TestRestartChecksRunLinks(t *testing.T) {
+	runs := []store.Run{
+		{ID: 1, Stage: "prepare", Round: 1, Status: "succeeded"},
+		{ID: 2, Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted},
+		{ID: 3, Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted, Result: `{"continued_from":2}`},
+	}
+	if err := checkImplementOrder(runs); err != nil {
+		t.Fatal(err)
+	}
+	runs[2].Result = `{"continued_from":1}`
+	if err := checkImplementOrder(runs); err == nil {
+		t.Fatal("accepted non-implement continuation link")
+	}
+	runs[2] = store.Run{ID: 3, Stage: "capture", Round: 1, Status: "succeeded", Result: `{"candidate_commit":"changed"}`}
+	runs[1].Status, runs[1].Failure = "succeeded", ""
+	runs = append(runs, store.Run{ID: 4, Stage: "review", Round: 1, Status: "interrupted", Failure: graph.Interrupted})
+	if err := checkImplementOrder(runs); err == nil {
+		t.Fatal("accepted review without gate")
+	}
+}
