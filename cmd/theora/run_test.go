@@ -32,6 +32,8 @@ func gitProject(t *testing.T) string {
 	if code != 0 {
 		t.Fatalf("init: %d %s", code, stderr)
 	}
+	// init's gate draft belongs to a later task; supply the root file explicitly.
+	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["go","test","./..."]]}`)
 	return dir
 }
 

@@ -15,7 +15,6 @@ import (
 
 type Config struct {
 	Project Project `json:"project"`
-	Gate    Gate    `json:"gate"`
 	Roles   Roles   `json:"roles"`
 	Limits  Limits  `json:"limits"`
 	Tools   Tools   `json:"tools"`
@@ -87,11 +86,7 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 func Default(projectPath, roleContracts string) Config {
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts},
-		Gate: Gate{
-			Commands: [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "./...", "-count=1"}, {"theora", "structurecheck"}},
-			Timeout:  Duration(30 * time.Minute),
-		},
-		Roles: Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
+		Roles:   Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour),
@@ -113,6 +108,15 @@ func Load(path string) (Config, error) {
 	data, err := os.ReadFile(abs)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config: %w", err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+	}
+	for key := range fields {
+		if strings.EqualFold(key, "gate") {
+			return Config{}, fmt.Errorf("gate는 theora.gate.json으로 옮겨졌다")
+		}
 	}
 	if err := rejectNull(data); err != nil {
 		return Config{}, err
@@ -224,7 +228,7 @@ func (c Config) validate() error {
 		}
 	}
 	for key, value := range map[string]Duration{
-		"gate.timeout": c.Gate.Timeout, "tools.run_timeout": c.Tools.RunTimeout,
+		"tools.run_timeout":       c.Tools.RunTimeout,
 		"limits.max_run_duration": c.Limits.MaxRunDuration, "limits.tick_interval": c.Limits.TickInterval,
 		"limits.dirty_poll_interval": c.Limits.DirtyPollInterval, "limits.dirty_wait_limit": c.Limits.DirtyWaitLimit,
 		"limits.provider_backoff_initial": c.Limits.ProviderBackoffInitial, "limits.provider_backoff_max": c.Limits.ProviderBackoffMax,
@@ -235,12 +239,6 @@ func (c Config) validate() error {
 	}
 	if c.Limits.ProviderBackoffMax < c.Limits.ProviderBackoffInitial {
 		return fmt.Errorf("limits.provider_backoff_max must be at least provider_backoff_initial")
-	}
-	if len(c.Gate.Commands) == 0 {
-		return fmt.Errorf("gate.commands must contain at least one command")
-	}
-	if err := validateCommands("gate.commands", c.Gate.Commands); err != nil {
-		return err
 	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)
 }

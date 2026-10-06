@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,13 @@ func TestInitRefusesExistingConfig(t *testing.T) {
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(before, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["gate"]; ok {
+		t.Fatal("init must not put gate in theora.json")
 	}
 	code, _, stderr = invoke(t, dir, "init", "--branch", "different")
 	after, err := os.ReadFile(path)
