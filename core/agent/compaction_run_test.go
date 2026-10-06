@@ -151,6 +151,52 @@ func assertCheckpointHistory(t *testing.T, fields checkpoint, items []codex.Item
 	}
 }
 
+func TestCheckpointCommandsKeepErrorPrefixedProcessOutput(t *testing.T) {
+	s, _ := compactionSpec(t, 500000, 10000)
+	s.RunAllow = [][]string{{os.Args[0], "-test.run=^TestCheckpointCommandProcess$", "--"}}
+	for _, prefix := range []string{"tool_denied:", "tool_error:"} {
+		t.Run(prefix, func(t *testing.T) {
+			argv := append(append([]string{}, s.RunAllow[0]...), prefix)
+			arguments, _ := json.Marshal(map[string]any{"argv": argv})
+			output, denied := runTool(context.Background(), s, argv)
+			if denied || !strings.HasPrefix(output, prefix) || !strings.Contains(output, "[exit 7]") {
+				t.Fatalf("output=%q denied=%t", output, denied)
+			}
+			items := []codex.Item{{Kind: "function_call", CallID: "process", Name: "run", Arguments: string(arguments)}, {Kind: "function_call_output", CallID: "process", Output: output}}
+			fields, err := checkpointMechanical(context.Background(), s, items, []int{0, 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []checkpointCommand{{CallID: "process", Argv: argv, Exit: 7}}
+			if !reflect.DeepEqual(fields.Commands, want) {
+				t.Fatalf("commands=%+v want=%+v", fields.Commands, want)
+			}
+		})
+	}
+}
+
+func TestCheckpointCommandProcess(t *testing.T) {
+	for i, arg := range os.Args {
+		if arg == "--" && i+1 < len(os.Args) {
+			_, _ = os.Stdout.WriteString(os.Args[i+1] + " something\n[exit 0]\n")
+			os.Exit(7)
+		}
+	}
+}
+
+func TestCheckpointCommandsSkipCallsWithoutProcessExit(t *testing.T) {
+	s, _ := compactionSpec(t, 500000, 10000)
+	for _, args := range []any{map[string]any{"argv": []string{"not-allowed"}}, map[string]any{"argv": "invalid"}} {
+		arguments, _ := json.Marshal(args)
+		output, _ := invokeTool(t, s, "run", args)
+		items := []codex.Item{{Kind: "function_call", CallID: "rejected", Name: "run", Arguments: string(arguments)}, {Kind: "function_call_output", CallID: "rejected", Output: output}}
+		fields, err := checkpointMechanical(context.Background(), s, items, []int{0, 1})
+		if err != nil || len(fields.Commands) != 0 || len(fields.RetiredOutputs) != 1 {
+			t.Fatalf("fields=%+v output=%q error=%v", fields, output, err)
+		}
+	}
+}
+
 func TestCompactionCostExcludedFromBudget(t *testing.T) {
 	first := response(call("list_dir", `{"path":"."}`))
 	first.Usage = codex.Usage{Input: 250000, CachedInput: 249990, Output: 2}

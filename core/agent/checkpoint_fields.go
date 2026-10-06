@@ -42,13 +42,14 @@ func checkpointMechanical(ctx context.Context, spec Spec, items []codex.Item, re
 			}
 			args := []rune(item.Arguments)
 			result.RetiredOutputs = append(result.RetiredOutputs, checkpointOutput{CallID: item.CallID, Tool: item.Name, Args: string(args[:min(80, len(args))]), Bytes: len(output)})
-			// Rejected calls have no process exit; they remain in RetiredOutputs.
-			if item.Name == "run" && !strings.HasPrefix(output, "tool_denied:") && !strings.HasPrefix(output, "tool_error:") {
-				command, err := checkpointRun(item.CallID, item.Arguments, output)
+			if item.Name == "run" {
+				command, executed, err := checkpointRun(item.CallID, item.Arguments, output)
 				if err != nil {
 					return checkpoint{}, compactionError(err)
 				}
-				result.Commands = append(result.Commands, command)
+				if executed {
+					result.Commands = append(result.Commands, command)
+				}
 			}
 		}
 		if round, ok := checkpointRoundMessage(item); ok {
@@ -90,13 +91,7 @@ func checkpointRoundMessage(item codex.Item) (checkpointRound, bool) {
 	return result, true
 }
 
-func checkpointRun(id, arguments, output string) (checkpointCommand, error) {
-	var args struct {
-		Argv []string `json:"argv"`
-	}
-	if err := json.Unmarshal([]byte(arguments), &args); err != nil {
-		return checkpointCommand{}, err
-	}
+func checkpointRun(id, arguments, output string) (checkpointCommand, bool, error) {
 	lines := strings.Split(output, "\n")
 	for index := len(lines) - 1; index >= 0; index-- {
 		line := lines[index]
@@ -105,8 +100,19 @@ func checkpointRun(id, arguments, output string) (checkpointCommand, error) {
 		}
 		exit, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(line, "[exit "), "]"))
 		if err == nil {
-			return checkpointCommand{CallID: id, Argv: args.Argv, Exit: exit}, nil
+			var args struct {
+				Argv []string `json:"argv"`
+			}
+			if err := json.Unmarshal([]byte(arguments), &args); err != nil {
+				return checkpointCommand{}, false, err
+			}
+			return checkpointCommand{CallID: id, Argv: args.Argv, Exit: exit}, true, nil
 		}
 	}
-	return checkpointCommand{}, fmt.Errorf("run %s has no exit line", id)
+	// Only an output without an exit line can represent a rejected call.
+	// A process may print these prefixes itself, so check the exit line first.
+	if strings.HasPrefix(output, "tool_denied:") || strings.HasPrefix(output, "tool_error:") {
+		return checkpointCommand{}, false, nil
+	}
+	return checkpointCommand{}, false, fmt.Errorf("run %s has no exit line", id)
 }
