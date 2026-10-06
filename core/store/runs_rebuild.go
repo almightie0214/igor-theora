@@ -1,0 +1,138 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const runsNextSQL = `CREATE TABLE runs_next (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL, round INTEGER NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro')),
+  status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
+  failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
+  worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+  cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+  result TEXT,
+  FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id))`
+
+// Keep the foreign-key pragmas and the transaction on the same connection.
+func rebuildRuns(db *sql.DB) (err error) {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("connect for runs rebuild: %w", err)
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	present, err := runsHasMaestro(ctx, conn)
+	if err != nil || present {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
+		return fmt.Errorf("disable foreign keys for runs rebuild: %w", err)
+	}
+	defer func() {
+		_, failure := conn.ExecContext(ctx, "PRAGMA foreign_keys=ON")
+		err = errors.Join(err, failure)
+	}()
+	if err := rebuildRunsTable(ctx, conn); err != nil {
+		// A concurrent opener may have completed the change after our inspection.
+		present, readErr := runsHasMaestro(ctx, conn)
+		if readErr == nil && present {
+			return nil
+		}
+		return errors.Join(fmt.Errorf("rebuild runs: %w", err), readErr)
+	}
+	return nil
+}
+
+func runsHasMaestro(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (bool, error) {
+	var definition string
+	if err := q.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name='runs'").Scan(&definition); err != nil {
+		return false, fmt.Errorf("inspect runs definition: %w", err)
+	}
+	return strings.Contains(definition, "'maestro'"), nil
+}
+
+func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	// This first write serializes openers before reading the definition again.
+	if _, err := tx.ExecContext(ctx, runsNextSQL); err != nil {
+		return err
+	}
+	present, err := runsHasMaestro(ctx, tx)
+	if err != nil || present {
+		return err // rollback also removes runs_next if another opener finished.
+	}
+	columns, err := runsSourceColumns(ctx, tx)
+	if err != nil {
+		return err
+	}
+	indexes, err := runsIndexSQL(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var sequence int64
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM sqlite_sequence WHERE name='runs'").Scan(&sequence); err != nil {
+		return err
+	}
+	statements := []string{
+		"INSERT INTO runs_next (" + columns + ") SELECT * FROM runs",
+		"DROP TABLE runs",
+		"ALTER TABLE runs_next RENAME TO runs",
+	}
+	for _, statement := range append(statements, indexes...) {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='runs'", sequence); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Column order differs when cached_input_tokens was appended by §16.2.
+func runsSourceColumns(ctx context.Context, tx *sql.Tx) (string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info('runs') ORDER BY cid")
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return "", err
+		}
+		columns = append(columns, `"`+strings.ReplaceAll(name, `"`, `""`)+`"`)
+	}
+	return strings.Join(columns, ","), rows.Err()
+}
+
+func runsIndexSQL(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='runs' AND sql IS NOT NULL ORDER BY name")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var statements []string
+	for rows.Next() {
+		var statement string
+		if err := rows.Scan(&statement); err != nil {
+			return nil, err
+		}
+		statements = append(statements, statement)
+	}
+	return statements, rows.Err()
+}
