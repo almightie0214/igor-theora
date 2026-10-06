@@ -41,12 +41,15 @@ type Spec struct {
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string
 	Prior                                             *Conversation
-	ProviderName, Model, Effort, RunID                string
-	Limits                                            Limits
-	RunAllow                                          [][]string
-	Clock                                             Clock
-	Provider                                          Provider
-	Sink                                              Sink
+	// Continued excludes only the first response's input from the token budget.
+	// Usage and response events still include all tokens reported by the provider.
+	Continued                          bool
+	ProviderName, Model, Effort, RunID string
+	Limits                             Limits
+	RunAllow                           [][]string
+	Clock                              Clock
+	Provider                           Provider
+	Sink                               Sink
 }
 
 type Conversation struct{ Items []codex.Item }
