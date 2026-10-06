@@ -12,6 +12,7 @@ import (
 // Tick is the sole engine entry point that changes task lifecycle state.
 // Stage execution runs concurrently; completed outcomes are applied next tick.
 func (e *Engine) Tick(ctx context.Context) error {
+	defer e.tickDone()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -152,6 +153,7 @@ func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptStat
 	go func() {
 		defer cancel()
 		j.done <- e.attempt(workCtx, task, prior)
+		e.Wake()
 	}()
 }
 
@@ -189,6 +191,11 @@ func (e *Engine) collect(ctx context.Context) error {
 // 30 seconds for model requests and child processes to stop. Startup can continue
 // interrupted implement work using its existing runs, events and worktree.
 func (e *Engine) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	e.providerMu.Lock()
+	e.runCtx = ctx
+	e.providerMu.Unlock()
 	if err := e.Reset(ctx); err != nil {
 		return err
 	}
@@ -204,7 +211,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			}
 			return errors.Join(err, stopErr)
 		}
-		if err := e.deps.Clock.Wait(ctx, e.deps.Limits.TickInterval); err != nil {
+		if err := e.waitTick(ctx); err != nil {
 			return errors.Join(err, e.stop(ctx))
 		}
 	}

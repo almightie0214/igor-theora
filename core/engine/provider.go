@@ -34,6 +34,11 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 			e.backoff = e.deps.Limits.ProviderBackoffInitial
 		}
 		e.startAfter = e.deps.Clock.Now().Add(e.backoff)
+		timerCtx := e.runCtx
+		if timerCtx == nil {
+			timerCtx = ctx
+		}
+		e.wakeAfter(timerCtx, e.backoff)
 	}
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &rejected) {

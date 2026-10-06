@@ -88,6 +88,8 @@ type Deps struct {
 	// Revision and BuildCommand default to build info and the §6 executor.
 	Revision     func() string
 	BuildCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	// AfterTick observes completed ticks; it does not participate in scheduling.
+	AfterTick func()
 }
 
 type taskKey struct{ goal, task string }
@@ -103,6 +105,8 @@ type job struct {
 
 type Engine struct {
 	deps                    Deps
+	wake                    chan struct{}
+	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
 	maestro                 *maestroJob
 	active                  map[taskKey]*job
@@ -135,7 +139,7 @@ func New(deps Deps) *Engine {
 	if deps.BuildCommand == nil {
 		deps.BuildCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, wake: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
 }
 

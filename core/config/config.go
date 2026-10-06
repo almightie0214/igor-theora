@@ -94,7 +94,7 @@ func Default(projectPath, roleContracts string) Config {
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
-			TickInterval:           Duration(5 * time.Second),
+			TickInterval:           Duration(60 * time.Second),
 			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
 		},
 		Tools: Tools{RunAllow: [][]string{{"go"}, {"git", "status"}, {"git", "diff"}, {"git", "log"}}, RunTimeout: Duration(15 * time.Minute)},

@@ -77,7 +77,14 @@ func authenticate(ctx context.Context, command, provider, project string, out io
 	return err
 }
 
-func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err error) {
+func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, addresses ...string) (err error) {
+	port, err := openWakePort(wakeTarget(addresses))
+	if err != nil {
+		return err
+	}
+	// Start accepting only after the engine exists. Early setup failures close
+	// the listener directly because no serving goroutine has been started.
+	defer port.listener.Close()
 	path := filepath.Join(cfg.Project.Path, ".theora", "data", "run.lock")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -104,7 +111,11 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 			err = errors.Join(err, fmt.Errorf("close run store: %w", closeErr))
 		}
 	}()
-	return engine.New(deps).Run(ctx)
+	deps.AfterTick = port.tick
+	e := engine.New(deps)
+	go port.serve(e.Wake)
+	defer port.close()
+	return e.Run(ctx)
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {

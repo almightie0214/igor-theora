@@ -24,6 +24,7 @@ type arguments struct {
 	run                                int64
 	raw, child                         bool
 	childArgs                          []string
+	wakeAt                             string
 }
 
 func main() {
