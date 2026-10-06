@@ -31,7 +31,16 @@ func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, 
 }
 
 func validateRoles(roles Roles) error {
-	for name, role := range map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro} {
+	// Keep the first error stable, including when Maestro inherits invalid settings.
+	for _, entry := range []struct {
+		name string
+		role Role
+	}{
+		{"implementer", roles.Implementer},
+		{"reviewer", roles.Reviewer},
+		{"maestro", roles.Maestro},
+	} {
+		name, role := entry.name, entry.role
 		switch role.Provider {
 		case "codex", "claude", "xai":
 		default:

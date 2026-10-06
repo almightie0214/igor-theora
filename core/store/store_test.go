@@ -372,6 +372,10 @@ func TestSchemaMatchesDesign(t *testing.T) {
 		t.Fatal("missing SQL block")
 	}
 	sql, _, _ = strings.Cut(sql, "```")
+	// Section 5 specifies the status indexes in prose, outside the table SQL block.
+	sql += `
+CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);
+CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);`
 	data, err := os.ReadFile("schema.sql")
 	if err != nil {
 		t.Fatal(err)

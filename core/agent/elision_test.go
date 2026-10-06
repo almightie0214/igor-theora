@@ -48,18 +48,16 @@ func TestItemsAppendOnlyUntilCompaction(t *testing.T) {
 		response(call("submit", `{"summary":"done","tests_run":[]}`)),
 	)
 	s.Limits.MaxInputChars = 10000
-	var requests []codex.Request
+	var events []EventRecord
 	s.Sink = func(kind string, payload json.RawMessage) error {
-		if kind == ModelRequest {
-			var req codex.Request
-			if err := json.Unmarshal(payload, &req); err != nil {
-				return err
-			}
-			requests = append(requests, req)
-		}
+		events = append(events, EventRecord{Kind: kind, Payload: string(payload)})
 		return nil
 	}
 	if _, err := Run(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	requests, err := AssembleRequests(events)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if len(requests) != 5 {

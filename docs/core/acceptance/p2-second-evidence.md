@@ -1,4 +1,4 @@
-# Phase 2 2차 (DESIGN §17.1~17.5) 운영 증거
+# Phase 2 2차 (DESIGN §17.1~17.6) 운영 증거
 
 [OPERATOR-BRIEF](../OPERATOR-BRIEF.md)에 따라 운영 세션이 2026-10-06 16:40~21:50 (KST) Windows에서 `theora run`으로 §17.1~17.5를 Goal 다섯 개(+ 사용자 요청 Goal 하나)로 끝까지 가져간 기록이다. 토큰·계정 id는 넣지 않았다.
 
@@ -142,4 +142,105 @@ implement run만, 운영 바이너리 기간으로 나눴다 (`.theora/p2-second
 ## 사용자 몫으로 남은 것
 
 - `core/p2` → `main` PR 병합.
-- 감독 부모 코드가 바뀌면 사람이 `theora run`을 재시작한다 (§17.5). 지금 운영 중인 부모는 `14761eab`이다.
+- 감독 부모 코드가 바뀌면 사람이 `theora run`을 재시작한다 (§17.5). 지금 운영 중인 부모는 `3cce5fad`이다 (아래 후속 운영).
+
+## 후속 운영: §17.6과 운영 결함 수정 (2026-10-06 23:45 ~ 10-07 01:45 KST)
+
+PR #490(위 내용과 리뷰 수정, PASS 뒤 사용자 병합 `5691bd45`) 다음에 #491(역할 계약·Goal `p2-second-fix-1`)과 §17.6 설계(`docs/p2-request-refs`)를 core/p2에 합치고 아래 Goal을 돌렸다. 운영 바이너리는 23:45 `71af89c3`, 01:40 `3cce5fad`(감독 부모 포함 재시작). 각 시작 전 DB 백업 `.theora/backup/core.sqlite3.pre-fix1-refs-20261006`(+wal/shm), `.theora/backup/core.sqlite3.pre-compact-20261007`.
+
+| Goal | DESIGN | Task | attempt | 비고 |
+| --- | --- | --- | --- | --- |
+| [`p2-second-fix-1`](../goals/p2-second-fix-1.json) | §5, §17.5 설정 | maestro-role-default, status-indexes | 1, 1 | run-state-null은 #490 수정(`a1fb5c81`)에 이미 들어 있어 등록 전에 뺐다. status-indexes는 round 2 |
+| [`p2-second-fix-2`](../goals/p2-second-fix-2.json) | §11 | config-error-order | 1 | 아래 "드러난 문제" 6 |
+| `config-role-order` (Maestro가 등록) | §11 | role-order | 1 | 같은 flake를 events-compact의 질문에서 본 Maestro가 별도로 등록. 고정 순서 회귀 테스트를 더해 병합 (`60c43a6c`) |
+| [`p2-request-refs`](../goals/p2-request-refs.json) | §17.6 | request-assemble, run-full-output, request-refs-emit, events-compact | 1 ×4 | events-compact `needs_input` 3회 (아래) |
+| [`p2-budget-caps`](../goals/p2-budget-caps.json) | §3.1 | package-cap | 1 | 사용자 결정: 분할 대신 상한 |
+
+최종 `theora gate` (head `3cce5fad`, `.theora/gate-p2-second-close.log`):
+
+```text
+gate_exit=0
+ok  github.com/almightie0214/igor-theora/cmd/structurecheck   19.399s
+ok  github.com/almightie0214/igor-theora/cmd/theora           40.597s
+ok  github.com/almightie0214/igor-theora/core/agent           22.665s
+ok  github.com/almightie0214/igor-theora/core/claude           0.677s
+ok  github.com/almightie0214/igor-theora/core/codex            1.872s
+ok  github.com/almightie0214/igor-theora/core/config           0.928s
+ok  github.com/almightie0214/igor-theora/core/engine         129.669s
+ok  github.com/almightie0214/igor-theora/core/gate            14.476s
+ok  github.com/almightie0214/igor-theora/core/gitops          38.219s
+ok  github.com/almightie0214/igor-theora/core/graph            0.276s
+ok  github.com/almightie0214/igor-theora/core/policy           1.755s
+ok  github.com/almightie0214/igor-theora/core/store           12.610s
+ok  github.com/almightie0214/igor-theora/internal/structurecheck 0.719s
+"hard_findings":0,"blocking_findings":0
+```
+
+production logical lines (3cce5fad): cmd/theora 1,551 / 1,700, core/engine 2,990 / 3,500, core/agent 2,904 / 3,500, core 합계 10,741 / 15,000.
+
+### status (01:45 KST, 이번 Goal만)
+
+```text
+p2-budget-caps done - - - -
+p2-budget-caps/package-cap done 1 - - "3cce5fadf8a1564a2ab12c74687be335f4c6ea3a"
+p2-request-refs done - - - -
+p2-request-refs/events-compact done 1 - - "e7dd4cbfdfccbb55561e566147887be6ce56c49a"
+p2-request-refs/request-assemble done 1 - - "f9b86d5021d6b6aab0589f2a739fbde8261f1094"
+p2-request-refs/request-refs-emit done 1 - - "494ff470e19a184779c08e957abbae439305588d"
+p2-request-refs/run-full-output done 1 - - "8dba918bfa108cf2e69aad7265298568c3384925"
+p2-second-fix-1 done - - - -
+p2-second-fix-1/maestro-role-default done 1 - - "eea1f41f0e3735d5e6ae23edec04991d0f425e4f"
+p2-second-fix-1/status-indexes done 1 - - "9c8d136c9d9e9fec5e5ab9cf85bd24d3b9d45d81"
+p2-second-fix-2 done - - - -
+p2-second-fix-2/config-error-order done 1 - - "a088b9b125934047a4f5d7099c7eb27b161b1081"
+config-role-order done - - - -
+config-role-order/role-order done 1 - - "60c43a6c9341049dd5ce199371d86791d819bed3"
+MAESTRO
+binary_revision: "3cce5fadf8a1564a2ab12c74687be335f4c6ea3a"
+parent: {"restarts":0,"last_exit":0,"binary_revision":"3cce5fadf8a1564a2ab12c74687be335f4c6ea3a"}
+```
+
+`run.state`의 `last_restart`는 재시작 전 `null`이다 (위 "드러난 문제" 2 해결 확인).
+
+### 사용량
+
+```text
+p2-second-fix-1 TOTAL 17 runs 1 failed  INPUT  1067289 CACHED   931584 OUTPUT  10323
+p2-second-fix-2 TOTAL  9 runs 0 failed  INPUT   339921 CACHED   267648 OUTPUT   4141
+p2-request-refs TOTAL 56 runs 6 failed  INPUT 16655886 CACHED 15716352 OUTPUT 148627
+p2-budget-caps  TOTAL  7 runs 0 failed  INPUT   224524 CACHED   188288 OUTPUT   2340
+config-role-order TOTAL 6 runs 0 failed INPUT  321140 CACHED   245376 OUTPUT   5192
+```
+
+### `theora events compact` (§17.6-2)
+
+run을 멈추고(`run.lock` 없음) 백업 뒤 01:38에 실행 (`.theora/events-compact-20261007.log`, stderr 0줄):
+
+```text
+changed runs: 203, skipped runs: 417, failed runs: 0, file bytes: 1161003008 -> 81813504
+```
+
+1.16 GB → 81.8 MB (7.0%), 1분 47초. 다시 실행하면 `changed runs: 0, skipped runs: 620, failed runs: 0`. 변환 뒤 `theora usage`·`theora log`(restart-implement 1,268줄)가 그대로 읽히고, `theora status`는 0.35초다 (§17.5 운영 때 2.99초. status-indexes 인덱스와 DB 크기 둘 다의 효과).
+
+### 개입 기록 (KST)
+
+- 22:40 #491 병합(`1631c7b3`), `docs/p2-request-refs` 병합(`6ba8accb`, gate exit 0) → 사용자가 리뷰 수정과 PASS 뒤 #490 병합.
+- 23:45 `p2-second-fix-1`에서 이미 고쳐진 run-state-null 제거(`71af89c3`, gate exit 0) → DB 백업 → 바이너리 `71af89c3` → `p2-second-fix-1`·`p2-request-refs` 등록, `theora run` 시작.
+- 00:31 events-compact `needs_input`: cmd/theora 1,493/1,500·core/engine 2,995/3,000이라 새 명령을 넣을 수 없다 → Maestro가 "DESIGN §3 변경은 권한 밖"으로 `escalate`.
+- 00:38 gate가 core/p2 head에서 `TestServiceTierConfig/implementer/xai/priority`로 실패 (아래 6) → Goal `p2-second-fix-2` 등록 (`a1359701`).
+- 00:41 events-compact 답: cmd/theora 상한 1,700, 변환은 core/agent, 순회는 core/store, engine에는 얇은 수출 함수 (`task answer` + `goal update`). `goal update`는 touches 변경을 거부해 touches를 등록본대로 되돌렸다 (`4efacce5`).
+- 00:44~ 다른 세션의 DESIGN·TASKS 미커밋 수정으로 main checkout이 더러워 config-error-order 병합이 `main_checkout_dirty` 대기 → 사용자가 정리한 뒤 병합.
+- 00:52·01:11 events-compact가 같은 flake로 gate 실패 뒤 `needs_input` 2회 → Maestro가 답 (첫 번째에 `config-role-order` Goal을 별도로 등록). flake 수정이 base에 들어온 뒤 통과.
+- 01:15 사용자 결정 "base를 억지로 줄이거나 나누기보다 상한을 올린다" → Goal `p2-budget-caps`(core/<pkg> 3,500) 등록 (`0b01fc70`).
+- 01:36 모든 Task done → run 정지 → DB 백업 → `3cce5fad` 바이너리 → `events compact` → gate exit 0 → `theora run` 재시작 (부모·자식 `3cce5fad`).
+
+### 세션이 내린 결정
+
+- events-compact: cmd/theora 상한을 §17.5 전례대로 Task 안에서 올렸다 (1,500 → 1,700). core/<pkg>는 사용자 결정으로 별도 Goal에서 3,000 → 3,500.
+- flake는 events-compact에 허용 경로를 넓히지 않고 별도 Goal로 고쳤다 (Maestro도 같은 판단으로 별도 Goal을 등록해 둘 다 병합됐다. 결과는 같은 고정 순서다).
+
+### 드러난 제품 문제 (이어서)
+
+6. **역할 검증 순서가 비결정적이었다.** maestro-role-default가 `roles.maestro`에 implementer 값을 물려주자, `validateRoles`의 map 순회 때문에 implementer와 maestro 중 어느 오류가 먼저 나올지 바뀌어 `TestServiceTierConfig`가 약 1/6로 실패했다. 이 Task의 gate는 통과했고, 병합 뒤 다른 Task들의 gate를 확률적으로 깼다. 고정 순서로 고쳤다.
+7. **Maestro가 운영 세션이 이미 등록한 수정 Goal과 같은 Goal을 다시 등록했다.** 등록 전에 열린 Goal·최근 병합을 보지 않는다. 결과는 무해했지만 중복 비용(6 runs, 비캐시 입력 75,764)이 났다.
+8. **코드 예산이 꽉 찬 상태가 Task 중간에 드러난다.** Goal spec을 쓸 때 대상 패키지의 남은 줄 수를 보지 않으면 implementer가 `needs_input`으로 멈춘다. 패키지 구조의 전제 설계는 사용자 결정으로 뒤로 미뤘다.

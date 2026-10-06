@@ -158,7 +158,7 @@ func TestCheckpointCommandsKeepErrorPrefixedProcessOutput(t *testing.T) {
 		t.Run(prefix, func(t *testing.T) {
 			argv := append(append([]string{}, s.RunAllow[0]...), prefix)
 			arguments, _ := json.Marshal(map[string]any{"argv": argv})
-			output, denied := runTool(context.Background(), s, argv)
+			output, denied := runTool(context.Background(), s, argv, "process")
 			if denied || !strings.HasPrefix(output, prefix) || !strings.Contains(output, "[exit 7]") {
 				t.Fatalf("output=%q denied=%t", output, denied)
 			}

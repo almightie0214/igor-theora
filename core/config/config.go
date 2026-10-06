@@ -135,6 +135,19 @@ func Load(path string) (Config, error) {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return Config{}, fmt.Errorf("config must contain exactly one JSON object")
 	}
+	// Maestro inherits the decoded implementer, then applies only explicit keys.
+	cfg.Roles.Maestro = cfg.Roles.Implementer
+	if raw, ok := fields["roles"]; ok {
+		var roles map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &roles); err != nil {
+			return Config{}, fmt.Errorf("decode roles: %w", err)
+		}
+		if raw, ok := roles["maestro"]; ok {
+			if err := json.Unmarshal(raw, &cfg.Roles.Maestro); err != nil {
+				return Config{}, fmt.Errorf("decode roles.maestro: %w", err)
+			}
+		}
+	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -206,9 +219,14 @@ func Save(path string, cfg Config) error {
 }
 
 func (c Config) validate() error {
-	for key, value := range map[string]string{"project.path": c.Project.Path, "project.role_contracts": c.Project.RoleContracts} {
-		if !filepath.IsAbs(value) {
-			return fmt.Errorf("%s must be an absolute path", key)
+	for _, entry := range []struct {
+		key, value string
+	}{
+		{"project.path", c.Project.Path},
+		{"project.role_contracts", c.Project.RoleContracts},
+	} {
+		if !filepath.IsAbs(entry.value) {
+			return fmt.Errorf("%s must be an absolute path", entry.key)
 		}
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
@@ -217,23 +235,34 @@ func (c Config) validate() error {
 	if err := validateRoles(c.Roles); err != nil {
 		return err
 	}
-	for key, value := range map[string]int{
-		"max_parallel_tasks": c.Limits.MaxParallelTasks, "max_attempts": c.Limits.MaxAttempts,
-		"max_fix_rounds": c.Limits.MaxFixRounds, "max_total_tokens": c.Limits.MaxTotalTokens,
-		"no_progress_window": c.Limits.NoProgressWindow,
+	for _, entry := range []struct {
+		key   string
+		value int
+	}{
+		{"max_parallel_tasks", c.Limits.MaxParallelTasks},
+		{"max_attempts", c.Limits.MaxAttempts},
+		{"max_fix_rounds", c.Limits.MaxFixRounds},
+		{"max_total_tokens", c.Limits.MaxTotalTokens},
+		{"no_progress_window", c.Limits.NoProgressWindow},
 	} {
-		if value <= 0 {
-			return fmt.Errorf("limits.%s must be positive", key)
+		if entry.value <= 0 {
+			return fmt.Errorf("limits.%s must be positive", entry.key)
 		}
 	}
-	for key, value := range map[string]Duration{
-		"tools.run_timeout":       c.Tools.RunTimeout,
-		"limits.max_run_duration": c.Limits.MaxRunDuration, "limits.tick_interval": c.Limits.TickInterval,
-		"limits.dirty_poll_interval": c.Limits.DirtyPollInterval, "limits.dirty_wait_limit": c.Limits.DirtyWaitLimit,
-		"limits.provider_backoff_initial": c.Limits.ProviderBackoffInitial, "limits.provider_backoff_max": c.Limits.ProviderBackoffMax,
+	for _, entry := range []struct {
+		key   string
+		value Duration
+	}{
+		{"limits.max_run_duration", c.Limits.MaxRunDuration},
+		{"limits.tick_interval", c.Limits.TickInterval},
+		{"limits.dirty_poll_interval", c.Limits.DirtyPollInterval},
+		{"limits.dirty_wait_limit", c.Limits.DirtyWaitLimit},
+		{"limits.provider_backoff_initial", c.Limits.ProviderBackoffInitial},
+		{"limits.provider_backoff_max", c.Limits.ProviderBackoffMax},
+		{"tools.run_timeout", c.Tools.RunTimeout},
 	} {
-		if value <= 0 {
-			return fmt.Errorf("%s must be positive", key)
+		if entry.value <= 0 {
+			return fmt.Errorf("%s must be positive", entry.key)
 		}
 	}
 	if c.Limits.ProviderBackoffMax < c.Limits.ProviderBackoffInitial {

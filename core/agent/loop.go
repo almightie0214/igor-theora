@@ -25,6 +25,7 @@ type loop struct {
 	warned                     bool
 	lastInput                  int
 	skipInput                  bool
+	requests                   requestLog
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -144,7 +145,11 @@ func validateLimits(l Limits, continued bool) error {
 func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier,
 		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec)}
-	if err := l.emit(ModelRequest, req); err != nil {
+	data, err := l.requestPayload(req)
+	if err != nil {
+		return codex.Response{}, err
+	}
+	if err := l.emit(ModelRequest, data); err != nil {
 		return codex.Response{}, err
 	}
 	resp, err := l.spec.Provider.Complete(ctx, req)
@@ -177,6 +182,9 @@ func (l *loop) emit(kind string, value any) error {
 	data, err := json.Marshal(value)
 	if err == nil {
 		err = l.spec.Sink(kind, data)
+	}
+	if err == nil {
+		err = l.requests.record(kind, data)
 	}
 	if err != nil {
 		return &RunError{Failure: "internal_error", Cause: fmt.Errorf("record %s: %w", kind, err)}

@@ -1,19 +1,8 @@
 {
   "id": "p2-second-fix-1",
-  "title": "Phase 2 2차 운영에서 드러난 결함 셋 (run.state null, maestro 기본값, status 인덱스)",
-  "spec": "docs/core/acceptance/p2-second-evidence.md '드러난 제품 문제' 2·3·4의 수정이다. 설계는 DESIGN §5(인덱스), §17.5 '상태 표시'(`last_restart` null), §17.5 '설정'(`roles.maestro` 기본값)이며 이미 고쳐져 있다. 세 Task는 서로 독립이다. 전체 검사는 gate가 한다. 읽을 DESIGN 절: Task마다 적은 절과 §3.",
+  "title": "Phase 2 2차 운영에서 드러난 결함 둘 (maestro 기본값, status 인덱스)",
+  "spec": "docs/core/acceptance/p2-second-evidence.md '드러난 제품 문제' 3·4의 수정이다 (2의 run.state null은 PR #490 a1fb5c81에서 고쳐졌다). 설계는 DESIGN §5(인덱스), §17.5 '설정'(`roles.maestro` 기본값)이며 이미 고쳐져 있다. 두 Task는 서로 독립이다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출과 정책 밖 동시성 원시(sync.Once 등)는 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 읽을 DESIGN 절: Task마다 적은 절과 §3.",
   "tasks": [
-    {
-      "id": "run-state-null",
-      "title": "run.state의 last_restart를 첫 재시작 전까지 null로",
-      "spec": "읽을 DESIGN 절: §17.5 '상태 표시'. 현상: `theora status`의 MAESTRO 절이 재시작한 적 없는 운영에서 `last_restart: {\"at\":\"0001-01-01T00:00:00Z\",\"reason\":\"\"}`를 보인다 (core/engine/run_state.go의 `LastRestart restartState`가 값 타입이라 zero value가 JSON으로 나간다). 수정: `LastRestart`를 포인터(`*restartState`, `json:\"last_restart\"`)로 바꿔 `stateRestart`가 처음 불릴 때까지 null을 쓴다. cmd/theora/state.go의 `stateLines`는 이미 null 항목을 숨기므로 바꾸지 않는다. `MaestroOnce`가 `last_restart`에 실패 사유를 적는 경로(§17.5)는 그대로 동작해야 한다. 완료 조건 테스트: core/engine `TestRunStateRestartNullUntilFirstRestart` (엔진 시작 직후 run.state의 `last_restart`가 JSON null이고, `stateRestart` 뒤에는 at·reason이 있다). 기존 테스트(core/engine/maestro_once_test.go, rebuild_test.go, cmd/theora/state_test.go)가 값 타입을 전제하면 포인터에 맞춰 고친다. 변경 허용 경로: core/engine/run_state.go, core/engine/*_test.go, cmd/theora/*_test.go.",
-      "deps": [],
-      "touches": [
-        "core/engine/run_state.go",
-        "core/engine/",
-        "cmd/theora/state_test.go"
-      ]
-    },
     {
       "id": "maestro-role-default",
       "title": "roles.maestro가 없으면 roles.implementer 값을 쓴다",

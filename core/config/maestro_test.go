@@ -25,13 +25,74 @@ func TestMaestroRoleConfigDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := cfg.Roles.Maestro
+		want := cfg.Roles.Implementer
 		if strings.Contains(data, "low") {
 			want.Effort = "low"
 		}
 		if got.Roles.Maestro != want {
 			t.Fatalf("Load(%s) maestro=%+v want=%+v", data, got.Roles.Maestro, want)
 		}
+	}
+}
+
+func TestMaestroRoleFollowsImplementer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, tc := range []struct {
+		name string
+		data string
+		want Role
+	}{
+		{
+			name: "omitted maestro",
+			data: `{"roles":{"implementer":{"provider":"xai","model":"grok-4.7","effort":"low"}}}`,
+			want: Role{Provider: "xai", Model: "grok-4.7", Effort: "low"},
+		},
+		{
+			name: "partial maestro",
+			data: `{"roles":{"implementer":{"provider":"xai","model":"grok-4.7","effort":"low"},"maestro":{"effort":"high"}}}`,
+			want: Role{Provider: "xai", Model: "grok-4.7", Effort: "high"},
+		},
+		{
+			name: "default implementer",
+			data: `{}`,
+			want: Default("", "").Roles.Implementer,
+		},
+		{
+			name: "empty maestro",
+			data: `{"roles":{"implementer":{"provider":"xai","model":"grok-4.7","effort":"low","context_tokens":12345},"maestro":{}}}`,
+			want: Role{Provider: "xai", Model: "grok-4.7", Effort: "low", ContextTokens: 12345},
+		},
+		{
+			name: "all five fields",
+			data: `{"roles":{"implementer":{"model":"custom","effort":"low","context_tokens":12345,"service_tier":"priority"}}}`,
+			want: Role{Provider: "codex", Model: "custom", Effort: "low", ContextTokens: 12345, ServiceTier: "priority"},
+		},
+		{
+			name: "explicit zero and empty fields",
+			data: `{"roles":{"implementer":{"context_tokens":12345,"service_tier":"priority"},"maestro":{"context_tokens":0,"service_tier":""}}}`,
+			want: Default("", "").Roles.Implementer,
+		},
+		{
+			name: "explicit provider and model",
+			data: `{"roles":{"implementer":{"provider":"xai","model":"grok-4.7","effort":"low"},"maestro":{"provider":"codex","model":"custom","context_tokens":54321,"service_tier":"priority"}}}`,
+			want: Role{Provider: "codex", Model: "custom", Effort: "low", ContextTokens: 54321, ServiceTier: "priority"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Roles.Maestro != tc.want {
+				t.Fatalf("maestro=%+v want=%+v", got.Roles.Maestro, tc.want)
+			}
+			if tc.data == `{}` && got.Roles.Implementer != tc.want {
+				t.Fatalf("implementer=%+v want=%+v", got.Roles.Implementer, tc.want)
+			}
+		})
 	}
 }
 
@@ -84,6 +145,9 @@ func TestMaestroRoleConfigRejectsInvalidValues(t *testing.T) {
 		`{"roles":{"maestro":{"context_tokens":-1}}}`, `{"roles":{"maestro":{"context_tokens":1.5}}}`,
 		`{"roles":{"maestro":{"context_tokens":"1"}}}`, `{"roles":{"maestro":{"unknown":1}}}`,
 		`{"roles":{"maestro":{"provider":"xai","service_tier":"priority"}}}`,
+		`{"roles":{"implementer":{"service_tier":"priority"},"maestro":{"provider":"xai"}}}`,
+		`{"roles":{"implementer":{"provider":"xai","model":"grok-4.7"},"maestro":{"model":1}}}`,
+		`{"roles":{"implementer":{"provider":"xai","model":"grok-4.7"},"maestro":{"effort":null}}}`,
 	} {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)

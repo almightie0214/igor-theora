@@ -23,16 +23,19 @@ func compactionCause(ctx context.Context, err error) error {
 	return compactionError(err)
 }
 
-func (l *loop) compactIfNeeded(ctx context.Context) error {
+func (l *loop) needsCompaction() bool {
 	window := l.spec.ContextTokens
-	if window <= 0 {
-		return nil
-	}
-	items := l.result.Conversation.Items
 	water := float64(window) * compactionHighWater
-	if float64(l.lastInput) < water && float64(inputChars(items))/compactionCharsPerToken < water {
+	return window > 0 && (float64(l.lastInput) >= water ||
+		float64(inputChars(l.result.Conversation.Items))/compactionCharsPerToken >= water)
+}
+
+func (l *loop) compactIfNeeded(ctx context.Context) error {
+	if !l.needsCompaction() {
 		return nil
 	}
+	window := l.spec.ContextTokens
+	items := l.result.Conversation.Items
 	plan, err := planCompaction(items, window)
 	if err != nil {
 		return compactionError(err)
@@ -42,6 +45,10 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 		return compactionCause(ctx, err)
 	}
 	req := l.checkpointRequest(items, plan.Removed)
+	data, err := l.requestPayload(req)
+	if err != nil {
+		return err
+	}
 	resp, requestErr := l.spec.Provider.Complete(ctx, req)
 	if requestErr == nil {
 		l.result.Usage.Input += resp.Usage.Input
@@ -61,7 +68,7 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := l.emit(ModelRequest, req); err != nil {
+	if err := l.emit(ModelRequest, data); err != nil {
 		return err
 	}
 	if requestErr != nil {

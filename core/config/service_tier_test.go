@@ -9,7 +9,7 @@ import (
 )
 
 func TestServiceTierConfig(t *testing.T) {
-	for _, name := range []string{"implementer", "reviewer"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro"} {
 		for _, test := range []struct {
 			provider, tier string
 			wantError      bool
@@ -44,8 +44,11 @@ func TestServiceTierConfig(t *testing.T) {
 					t.Fatal(err)
 				}
 				role := got.Roles.Implementer
-				if name == "reviewer" {
+				switch name {
+				case "reviewer":
 					role = got.Roles.Reviewer
+				case "maestro":
+					role = got.Roles.Maestro
 				}
 				if role.ServiceTier != test.tier {
 					t.Fatalf("tier = %q; want %q", role.ServiceTier, test.tier)
@@ -58,7 +61,7 @@ func TestServiceTierConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Load(path)
-	if err != nil || got.Roles.Implementer.ServiceTier != "" || got.Roles.Reviewer.ServiceTier != "" {
+	if err != nil || got.Roles.Implementer.ServiceTier != "" || got.Roles.Reviewer.ServiceTier != "" || got.Roles.Maestro.ServiceTier != "" {
 		t.Fatalf("default tiers = %#v, %v", got.Roles, err)
 	}
 }

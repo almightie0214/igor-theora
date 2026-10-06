@@ -19,10 +19,8 @@ import (
 )
 
 func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
-	if err := e.history(ctx, a); err != nil {
-		return err
-	}
-	if err := e.removePriorTrees(ctx, a.task); err != nil {
+	// Stale attempt files are discarded even when reading packet history fails.
+	if err := errors.Join(e.history(ctx, a), e.removePriorTrees(ctx, a.task)); err != nil {
 		return err
 	}
 	base, err := e.deps.Git.Head(ctx)
@@ -71,20 +69,17 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
 	model := e.deps.Roles.Implementer
-	if role == "reviewer" {
-		model = e.deps.Roles.Reviewer
-	}
-	if role == "maestro" {
-		model = e.deps.Roles.Maestro
+	if selected, ok := (map[string]Role{"reviewer": e.deps.Roles.Reviewer, "maestro": e.deps.Roles.Maestro})[role]; ok {
+		model = selected
 	}
 	a.packet.Role, a.packet.Round = role, a.round
 	l := e.deps.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
 		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
-		ContextTokens: model.ContextTokens,
-		CacheKey:      fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
-		RunID:         strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
-		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage},
+		ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
+		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
+		RunID:    strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
+		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage}, Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
 		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: model.ContextTokens * 12 / 5,
 			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
 		ReadOutput: func(callID string) (string, error) {
@@ -93,6 +88,9 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 		Sink: func(kind string, payload json.RawMessage) error {
 			return e.deps.Store.AppendEvent(ctx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
+	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
+		spec.OutputDir = ""
+	}
 	if role == "implementer" {
 		spec.Prior, spec.RoundMessage = a.conversation, a.feedback
 		spec.Continued = a.continuedFrom != 0

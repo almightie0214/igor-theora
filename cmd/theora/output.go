@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -154,14 +155,15 @@ func logOutput(ctx context.Context, s *store.Store, a arguments, out io.Writer) 
 	if err != nil {
 		return 1, err
 	}
-	found := a.run == 0
 	var entries []logEntry
 	for _, run := range runs {
 		if a.run != 0 && run.ID != a.run {
 			continue
 		}
-		found = true
 		events, err := s.Events(ctx, run.ID)
+		if err == nil && !a.raw {
+			events, err = engine.RunRequestEvents(events)
+		}
 		if err != nil {
 			return 1, err
 		}
@@ -172,13 +174,11 @@ func logOutput(ctx context.Context, s *store.Store, a arguments, out io.Writer) 
 			entries = append(entries, logEntry{run: run, Event: event})
 		}
 	}
-	if !found {
+	if a.run != 0 && len(entries) == 0 {
 		return 1, fmt.Errorf("run %d not found for selected task and attempt", a.run)
 	}
-	if err := writeLog(entries, a.raw, out); err != nil {
-		return 1, err
-	}
-	return 0, nil
+	err = writeLog(entries, a.raw, out)
+	return resultCode(err), err
 }
 
 func writeLog(entries []logEntry, raw bool, out io.Writer) error {

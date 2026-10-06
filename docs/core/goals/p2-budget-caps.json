@@ -1,0 +1,17 @@
+{
+  "id": "p2-budget-caps",
+  "title": "core 패키지 하나의 logical lines 상한을 3,500으로",
+  "spec": "사용자 결정 (2026-10-07): base를 억지로 줄이거나 패키지를 나누지 않고 상한을 올린다. 패키지 구조의 전제 설계는 나중에 따로 한다. 2026-10-07 측정: core/engine 2,997/3,000, core/agent 2,767, core 합계 10,451/15,000. p2-request-refs/events-compact가 cmd/theora 상한을 1,700으로 올리는 것과 별개다 (그 변경을 지우지 않는다). 읽을 DESIGN 절: §3. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "package-cap",
+      "title": "core/<pkg> 상한 3,000 → 3,500",
+      "spec": "읽을 DESIGN 절: §3.1. 수정: (1) DESIGN §3.1 표의 `core/<pkg>` 하나의 production logical lines 행을 3,500으로 고치고 괄호로 '(Phase 1·2 1차는 3,000. 2026-10-07 사용자 결정으로 올린다)'를 단다. `core/**` 합계 15,000, 패키지 수 10, 파일·함수 상한, cmd/theora 행은 바꾸지 않는다. (2) core/policy/budget_test.go의 `checkLines`에서 패키지 상한 3000과 오류 문구를 3500으로. (3) core/policy/policy_test.go의 표 경우를 새 값에 맞춘다: `package_limit`는 3,501줄 → `logical lines > 3500`, `boundary`는 패키지당 3,500줄로 하되 합계 15,000을 넘지 않게 패키지 수를 4로 줄인다 (`total_limit`의 6×2,501은 그대로 합계 초과를 검사한다). DESIGN 다른 곳에 core 패키지 3,000을 적은 문장이 있으면 같이 고친다 (`grep -n '3,000' docs/core/DESIGN.md`로 확인). 완료 조건 테스트: core/policy `TestPolicyLineBudget` — 표에 3,500줄 패키지 통과(`boundary`)와 3,501줄 거부(`package_limit`)가 있고 실제 저장소도 통과한다. 변경 허용 경로: core/policy/budget_test.go, core/policy/policy_test.go, docs/core/DESIGN.md (§3.1과 3,000을 적은 문장만).",
+      "deps": [],
+      "touches": [
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
