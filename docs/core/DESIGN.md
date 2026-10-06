@@ -257,7 +257,7 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task
    3. 사용자의 주 checkout(`git worktree list`에서 `<branch>`를 체크아웃한 worktree)을 판정한다.
       - **체크아웃되어 있지 않음:** `git update-ref refs/heads/<branch> <new> <expected_old>` 로 CAS 갱신한다.
       - **체크아웃되어 있음:** 그 worktree에서 `git merge --ff-only <new>`를 실행한다. 실행 직전 head가 `expected_old`가 아니면 실행하지 않는다. 깨끗한지 미리 보지 않는다: git은 사용자의 수정 파일과 병합이 바꾸는 파일이 겹칠 때만 거부한다.
-      - **ff-only가 거부됐고 `status --porcelain --untracked-files=no`가 비어 있지 않음:** `main_checkout_dirty`다. 기다리지 않고 §17.7대로 사용자에게 묻는다 (`needs_input`, attempt 유지).
+      - **ff-only가 거부됐고 head가 여전히 `expected_old`임:** `main_checkout_dirty`다 (git은 추적 파일의 수정뿐 아니라 untracked 파일이 덮어써질 때도 거부한다). 기다리지 않고 §17.7대로 사용자에게 묻는다 (`needs_input`, attempt 유지). 거부됐고 head가 움직였으면 6-4다.
    4. CAS 실패 또는 ff-only 실패(그 사이 head 이동)면 6-1로 최대 3회 돌아간다. 최초 시도와 재시도 3회를 합쳐 총 4회 시도하며, 네 번째 실패 시 attempt 실패 `merge_raced`다. 갱신 성공이 `merged_commit` 적용의 확인이며, 그 뒤 사용자가 head를 전진시켜도 이미 성공한 병합을 실패로 바꾸지 않는다.
    5. 6-1부터 6-4의 반복(CAS 재시도)은 모두 **같은 `merge` run 안**이다. 한 attempt의 step 6 진입 한 번이 `merge` run 하나다. 반복마다 새로 실행하는 병합 tree gate만 6-2의 별도 `gate` run으로 기록한다.
 7. **done** — `merged_commit` 기록, Task worktree 삭제, 의존 Task들의 pending→ready 재계산. 병합 뒤 worktree 삭제가 실패해도 Task는 `done`과 적용된 `merged_commit`을 기록한다. 정리 오류는 호출자에게 반환하고 engine 실행을 종료한다. 소유 worktree가 남은 상태를 숨기거나 같은 candidate를 다시 병합하지 않으며, 사용자가 정리 오류를 해결한 뒤 engine을 다시 실행한다.
@@ -280,7 +280,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 - `budget_exhausted`: 토큰·시간·입력 상한 초과뿐 아니라 provider의 컨텍스트 초과도 포함한다. Codex의 HTTP 200 SSE `response.failed`에 `error.code`가 `context_length_exceeded`인 경우와 Claude의 HTTP 400 본문에 `prompt is too long`이 있는 경우다. attempt를 소모하며 인증 관측·admission 정지를 하지 않는다 (다른 Task는 계속).
 - `compaction_failed`: §17.4의 planner·delta schema·checkpoint 상한·축약 결과 검증 실패. 재시도나 조용한 절삭 없이 run을 실패시키고, 다른 run 실패처럼 attempt를 소모하고 salvage를 저장한다. delta 요청의 provider 오류는 `provider_unavailable`·`provider_rejected` 등 기존 요청 분류를 따른다.
 - `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 다음 attempt의 packet에 `# Operator answer`가 들어간다. attempt 카운터는 그대로다.
-  - 답은 가장 최근 `needs_input`으로 끝난 implement run에 `note` event로 append한 뒤 `Answer` 전이를 적용한다. payload는 `{"operator_answer":{"Question":"<질문>","Answer":"<답>"}}`이며 키 대소문자를 그대로 지킨다. 같은 run에 답이 여러 개면 마지막 event를 사용한다.
+  - 답은 가장 최근 `needs_input`으로 닫힌 run(implement 또는 merge, §17.7-4)에 `note` event로 append한 뒤 `Answer` 전이를 적용한다. payload는 `{"operator_answer":{"Question":"<질문>","Answer":"<답>"}}`이며 키 대소문자를 그대로 지킨다. 같은 run에 답이 여러 개면 마지막 event를 사용한다.
 - `main_checkout_dirty`: 병합 6-3에서 사용자의 주 checkout이 ff-only를 막았다. §17.7의 `needs_input`이며 attempt는 유지한다. merge run은 `needs_input`으로 닫고 result의 `reason`에 `main_checkout_dirty`를 적는다.
 
 이 경로의 P1-T07 완료 조건 테스트 이름은 `TestE2EAskUserBlocksAndAnswerContinues`다. `TASKS.md` 7d의 `TestE2EAskUserBlocksAndAnswerResumes` 표기는 §3.2의 금지 식별자 규칙과 충돌하므로 이 이름으로 정정한다. 질문·답변 전달과 attempt 유지라는 검증 내용은 같다.
@@ -795,7 +795,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 **관측 (2026-10-06, `core.sqlite3`).** 성공한 implement run 57개는 평균 3.7분·최대 9.8분, 비캐시 입력+출력 평균 528k·최대 3.6M 토큰이다. 지금까지 `interrupted` run은 2개(운영자 재빌드, 각 1.6분·약 72k)뿐이지만 §4.6은 그 attempt 전체를 처음부터 다시 했다. §17.5가 들어오면 `core/**`·`cmd/theora/**`를 바꾼 병합마다 run이 재시작되므로(2일간 merge 31회, 동시 attempt 최대 4) 재시작 비용은 "병합당 진행 중 attempt 전부"가 된다. 재개는 그 비용을 없애기 위한 것이다.
 
-**원칙.** attempt 상태를 새로 저장하지 않는다. 지금 `runs`·`events`·worktree에 있는 것만으로 복원한다. 복원할 수 없으면 §4.6대로 reset한다 (attempt 소모 없음). 재개는 **`theora run` 시작 시** 한 번이며, 그 밖의 시점에 run을 이어 붙이는 경로는 없다.
+**원칙.** attempt 상태를 새로 저장하지 않는다. 지금 `runs`·`events`·worktree에 있는 것만으로 복원한다. 복원할 수 없으면 §4.6대로 reset한다 (attempt 소모 없음). 재개는 **`theora run` 시작 시** 한 번이며, 그 밖의 시점에 run을 이어 붙이는 경로는 §17.7-4(답을 받은 `ready` Task의 merge 재진입) 하나뿐이다.
 
 **중단 시 남는 것.** Ctrl+C·§17.5의 재시작은 열린 run을 `interrupted`로 닫고(§4.5) Task는 `running`으로 둔다. 프로세스가 죽으면 run은 `running`으로 남는다. 두 경우 모두 worktree·브랜치·`.owner`는 남는다 (`fail`은 `interrupted`에서 worktree를 지우지 않는다). 시작 시 먼저 §4.6처럼 열린 run 전부를 `interrupted`로 닫은 뒤 아래 재진입을 판정한다.
 
@@ -930,8 +930,8 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 | 관측 | 주체 |
 | --- | --- |
-| `needs_input` | maestro 역할 |
-| 그 밖의 `blocked` (attempt 소진 전부, `main_checkout_dirty`. `closed: `는 제외) | maestro 역할. `main_checkout_dirty`처럼 고칠 수 없는 것은 무엇을 해야 하는지 적어 `escalate`한다 |
+| `needs_input` | maestro 역할. §17.7의 `main_checkout_dirty` 질문도 `needs_input`이며 Maestro는 답하지 않고(`stash`는 사람만, §17.7-3) 필요한 정리를 적어 `escalate`만 한다 (자동 재시도 루프 없음) |
+| 그 밖의 `blocked` (attempt 소진 전부. `closed: `는 제외) | maestro 역할. 고칠 수 없는 것은 무엇을 해야 하는지 적어 `escalate`한다 |
 | 사람의 `task tell` (아래) | maestro 역할 |
 | `provider_unavailable` backoff, `provider_rejected` 인증 대기, `push failed`, engine 종료 오류 | 규칙. 지금처럼 처리하고 `run.state`에 적어 `status`·UI에 보인다 (아래 "상태 표시") |
 | 통합 브랜치에 `core/**`·`cmd/theora/**`·`go.mod`·`go.sum` 변경이 병합됨 | 규칙: 재빌드·재시작 |
@@ -1024,10 +1024,10 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **변경.** 엔진이 멈춘 이유가 사용자의 행동이면 `needs_input`으로 사용자에게 돌려준다. `ask_user`(§4.4)와 같은 경로다.
 
-1. **6-3은 ff-only를 먼저 시도한다.** 체크아웃되어 있으면 깨끗한지 보지 않고 `git merge --ff-only <new>`를 실행한다 (head가 `expected_old`인지 확인은 그대로). 성공이면 끝이다. 거부됐고 `status --porcelain --untracked-files=no`가 비어 있지 않으면 `main_checkout_dirty`다. 비어 있으면 head 이동이므로 6-4다.
-2. **묻는다.** merge run을 `needs_input`으로 닫고 (result `reason`: `main_checkout_dirty`, `files`: `status --porcelain` 경로 목록), Task는 `blocked`, `blocked_reason`은 `needs_input: main checkout dirty: <경로 목록>. 정리한 뒤 아무 답이나, 또는 stash`다. attempt는 유지한다. 대기·폴링·WARN·`dirty_poll_interval`·`dirty_wait_limit`·`DirtyWaitExceeded` 전이는 지운다. 설정 파일에 두 키가 있으면 §17.1의 `max_input_chars`처럼 거부한다 ("limits.dirty_poll_interval·dirty_wait_limit는 지운다", exit 2). §11의 예시에서 두 키를 지우는 것은 `merge-dirty-input` Task가 코드와 함께 한다 (`TestConfigDefaultsMatchDesign`이 §11을 기본값과 비교한다).
-3. **답은 두 가지뿐이다.** `theora task answer`(UI 폼 포함, §17.3)의 답이 공백을 뗀 소문자로 `stash`면 엔진이 주 checkout에서 `git stash push --message "theora <goal>/<task> a<attempt>"`(추적 파일만, untracked 제외)를 한 뒤 6-1부터 다시 한다. stash는 그대로 둔다: 사용자가 `git stash pop`으로 되돌린다. 그 밖의 답은 "정리했다"로 보고 stash 없이 6-1부터 다시 한다. 여전히 더럽고 겹치면 2를 다시 한다 (새 질문, attempt 유지). 사용자의 변경을 지우는 명령(`reset --hard`, `checkout -- .`)과 사용자 브랜치에 커밋하는 명령은 엔진에 두지 않는다.
-4. **재개는 merge부터다.** `Answer` 전이는 attempt 번호를 유지한다 (`Retry`는 0으로 돌려 implement부터 다시 한다). 엔진은 `ready`가 된 Task를 시작할 때 현재 attempt의 마지막 run이 `needs_input`으로 닫힌 merge run이면 §17.2의 merge 재진입(`entry = "merge"`, `merge-base --is-ancestor` 확인 뒤 6-1)으로 들어간다. implement·capture·gate·review는 다시 하지 않는다. 답은 §4.4처럼 그 merge run에 `operator_answer` note로 남고, 엔진은 거기서 `stash` 여부를 읽는다.
+1. **6-3은 ff-only를 먼저 시도한다.** 체크아웃되어 있으면 깨끗한지 보지 않고 `git merge --ff-only <new>`를 실행한다 (head가 `expected_old`인지 확인은 그대로). 성공이면 끝이다. 거부됐고 head가 여전히 `expected_old`면 `main_checkout_dirty`다 (git은 추적 파일의 수정뿐 아니라 untracked 파일이 덮어써질 때도 거부하므로 `status`로 가르지 않는다). 거부됐고 head가 움직였으면 6-4다.
+2. **묻는다.** merge run을 `needs_input`으로 닫고 (result `reason`: `main_checkout_dirty`, `files`: `status --porcelain` 경로 목록, untracked 포함), Task는 `blocked`, `blocked_reason`은 `needs_input: main checkout dirty: <경로 목록>. 정리한 뒤 아무 답이나, 또는 stash`다. attempt는 유지한다. 대기·폴링·WARN·`dirty_poll_interval`·`dirty_wait_limit`·`DirtyWaitExceeded` 전이는 지운다. 설정 파일에 두 키가 있으면 §17.1의 `max_input_chars`처럼 거부한다 ("limits.dirty_poll_interval·dirty_wait_limit는 지운다", exit 2). §11의 예시에서 두 키를 지우는 것은 `merge-dirty-input` Task가 코드와 함께 한다 (`TestConfigDefaultsMatchDesign`이 §11을 기본값과 비교한다).
+3. **답은 두 가지뿐이다.** `theora task answer`(UI 폼 포함, §17.3)의 답이 공백을 뗀 소문자로 `stash`면 엔진이 주 checkout에서 `git stash push --include-untracked --message "theora <goal>/<task> a<attempt>"`를 한 뒤 6-1부터 다시 한다 (untracked도 넣는다: 추적 파일 수정이든 untracked 충돌이든 한 명령으로 풀리고 사용자 파일은 stash에 남는다). stash는 그대로 둔다: 사용자가 `git stash pop`으로 되돌린다. `stash`는 `by=human`인 답에서만 받는다: store는 `by`가 `human`이 아닌 `stash` 답을 거부한다 ("stash는 사람만 답할 수 있다"). Maestro는 이 질문에 `escalate`만 한다 (§17.5). 그 밖의 답은 "정리했다"로 보고 stash 없이 6-1부터 다시 한다. 여전히 더럽고 겹치면 2를 다시 한다 (새 질문, attempt 유지). 사용자의 변경을 지우는 명령(`reset --hard`, `checkout -- .`)과 사용자 브랜치에 커밋하는 명령은 엔진에 두지 않는다.
+4. **재개는 merge부터다.** `Answer` 전이는 attempt 번호를 유지한다 (`Retry`는 0으로 돌려 implement부터 다시 한다). 엔진은 `ready`가 된 Task를 시작할 때 현재 attempt의 마지막 run(`stage=maestro`는 제외: §17.5의 자동 Maestro run이 그 뒤에 열린다)이 `needs_input`으로 닫힌 merge run이면 §17.2의 merge 재진입(`entry = "merge"`, `merge-base --is-ancestor` 확인 뒤 6-1)으로 들어간다. implement·capture·gate·review는 다시 하지 않는다. 답은 §4.4(가장 최근 `needs_input`으로 닫힌 run)대로 그 merge run에 `operator_answer` note로 남고, 엔진은 거기서 `stash` 여부를 읽는다. 이것이 §17.2의 "시작 시 한 번" 밖에서 run을 이어 붙이는 유일한 경로다.
 
 **완료 조건.** `TestMergeFastForwardsNonOverlappingDirtyTree`(수정 파일이 겹치지 않으면 묻지 않고 병합), `TestMergeDirtyCheckoutAsksOperator`(겹치면 `needs_input`, attempt·worktree 유지, 브랜치 전진 없음, 질문에 경로 목록), `TestMergeAnswerStashThenFastForward`(`stash` 답 → stash 한 건이 남고 ff 성공, implement run이 새로 열리지 않음), `TestMergeAnswerRetriesFromMergeStage`(그 밖의 답 → 6-1부터, 다른 stage run 없음), `TestConfigRejectsDirtyWaitKeys`. 기존 `TestE2EDirtyPrimaryCheckoutWaits`·`TestE2EDirtyWaitLimitBlocksWithoutConsumingAttempt`는 지운다.
 
@@ -1037,10 +1037,10 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **변경.** 데이터 경로는 지금처럼 SQLite 하나다 (별도 메시지 버스·프로토콜·페이로드를 두지 않는다). 더하는 것은 "읽어라"는 한 비트 신호 둘이다.
 
-1. **엔진 안의 wake.** `Engine`에 버퍼 1인 `wake chan struct{}` 하나. stage job·Maestro·빌드 goroutine은 `done`에 결과를 넣은 직후, 엔진 자신의 store 쓰기(Maestro Actions)는 커밋 직후 `select { case wake <- struct{}{}: default: }`로 한 번 찌른다. `Run`의 대기는 `wake`·`tick_interval` 타이머·ctx 셋 중 먼저 오는 것이다. `Tick`의 내용은 바뀌지 않는다. `tick_interval` 기본값은 60s로 올린다: 이제 외부 git 변경을 잡는 안전망일 뿐이다. §11의 예시 값은 `engine-wake` Task가 코드와 함께 고친다.
-2. **프로세스 밖에서 오는 wake.** `theora run`의 자식이 `127.0.0.1:7471`을 연다 (포트 고정, §16.1의 7470과 같은 이유). 접속 한 건이 신호 한 건이다: 쓰기 명령(`task answer`·`retry`·`tell`, `goal add`·`update`·`close`, UI의 POST 경로)은 store 커밋 뒤 접속하고 바로 닫는다. 접속 실패(엔진 꺼짐)는 무시하고 명령은 성공이다. 엔진은 접속을 받으면 `wake`를 찌른다. 재빌드 뒤 새 자식이 같은 포트를 다시 연다. 7471이 이미 사용 중이면 `theora run`은 "7471 포트를 쓰는 프로세스를 종료하라"로 exit 1.
+1. **엔진 안의 wake.** `Engine`에 버퍼 1인 `wake chan struct{}` 하나. stage job·Maestro·빌드 goroutine은 `done`에 결과를 넣은 직후, 엔진 자신의 store 쓰기(Maestro Actions)는 커밋 직후 `select { case wake <- struct{}{}: default: }`로 한 번 찌른다. `Run`의 대기는 `wake`·`tick_interval` 타이머·ctx 셋 중 먼저 오는 것이다. `Tick`의 내용은 바뀌지 않는다. `provider_backoff`(§4.4)의 만료도 wake다: backoff를 걸 때 그 길이의 타이머를 두고 만료 시 wake를 찌른다. `tick_interval` 기본값은 60s로 올린다: 이제 외부 git 변경을 잡는 안전망일 뿐이다. §11의 예시 값은 `engine-wake` Task가 코드와 함께 고친다.
+2. **프로세스 밖에서 오는 wake.** `theora run`의 자식이 `127.0.0.1:7471`을 연다 (포트 고정, §16.1의 7470과 같은 이유). 접속 한 건이 신호 한 건이다: 쓰기 명령(`task answer`·`retry`·`tell`, `goal add`·`update`·`close`, UI의 POST 경로)은 store 커밋 뒤 접속하고 바로 닫는다. 접속 실패(엔진 꺼짐)는 무시하고 명령은 성공이다. 엔진은 접속을 받으면 `wake`를 찌른다. 재빌드 뒤 새 자식이 같은 포트를 다시 연다. 7471이 이미 사용 중이면 `theora run`은 "7471 포트를 쓰는 프로세스를 종료하라"로 exit 1 (문구는 실제로 쓰려던 포트 번호를 담는다). listen 주소는 §16.7-6처럼 `cmd/theora` 내부에서 주입한다: production은 고정 `127.0.0.1:7471`(설정 키 없음), 테스트는 `127.0.0.1:0`(또는 미리 잡은 임의 포트). 쓰기 명령·UI가 접속하는 주소도 같은 방식으로 주입하며 테스트는 production 포트를 열지 않는다.
 3. **엔진이 보내는 wake.** 접속을 닫지 않고 유지하는 클라이언트에는 엔진이 `Tick` 하나가 끝날 때마다 바이트 하나(`\n`)를 쓴다 (쓰기 실패면 그 접속을 닫는다). `theora ui`는 이 접속을 하나 유지하고 바이트를 받으면 브라우저에 SSE(`GET /events`, `text/event-stream`, 데이터 없는 `event: changed`)로 전달한다. 페이지는 `changed`를 받으면 `/run`·`/status`를 다시 가져오고, 5초 polling은 60초 fallback으로 바꾼다. 엔진이 꺼져 있으면 `theora ui`는 10초마다 재접속을 시도한다. 이 항목은 대시보드 Task와 함께 구현해도 된다; 1·2가 먼저다.
 
 **차후: Telegram.** 같은 구조의 어댑터 하나로 충분하다: 3의 접속으로 wake를 받아 새 `needs_input` Task를 봇 API `sendMessage`로 보내고, `getUpdates` long polling으로 받은 답장(질문 메시지에 대한 reply)을 `store.Answer(by="human")`로 쓴 뒤 2로 엔진을 깨운다. 라이브러리 없이 `net/http`·`encoding/json`이며, 보낸 메시지와 Task의 대응은 SQLite 표 하나다. 이 절의 1·2가 병합되기 전에는 설계하지 않는다.
 
-**완료 조건.** `TestEngineWakesOnStageCompletion`(scripted stage 완료 뒤 다음 tick이 `tick_interval` 전에 온다), `TestWakePortTriggersTick`(7471 접속 한 건이 tick을 당긴다), `TestWritesConnectWakePort`(answer·retry·tell·goal 명령과 UI POST가 커밋 뒤 접속한다; 포트가 닫혀 있어도 exit 0), `TestWakePortInUseRefusesRun`. 3은 `TestUIEventsStreamOnWake`.
+**완료 조건.** `TestEngineWakesOnStageCompletion`(scripted stage 완료 뒤 다음 tick이 `tick_interval` 전에 온다), `TestWakePortTriggersTick`(임시 포트 접속 한 건이 tick을 당긴다), `TestWritesConnectWakePort`(answer·retry·tell·goal 명령과 UI POST가 커밋 뒤 주입된 임시 포트에 접속한다; 포트가 닫혀 있어도 exit 0), `TestWakePortInUseRefusesRun`(미리 잡은 임의 포트로 검증, 오류 문구에 그 포트 번호). 셋 다 7471을 열지 않는다. 3은 `TestUIEventsStreamOnWake`.
