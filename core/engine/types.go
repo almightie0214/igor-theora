@@ -53,7 +53,7 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 
 type Role struct {
 	Provider, Model, Effort string
-	ContextTokens          int
+	ContextTokens           int
 }
 type Roles struct{ Implementer, Reviewer Role }
 
