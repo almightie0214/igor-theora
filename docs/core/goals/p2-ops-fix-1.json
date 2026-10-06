@@ -1,0 +1,16 @@
+{
+  "id": "p2-ops-fix-1",
+  "title": "gate 타임아웃 테스트의 시간 여유",
+  "spec": "p2-ops/goal-close round 2 gate가 바꾸지 않은 core/gate의 TestTimeoutAppliesToWholeList로 실패했다 (단독 10회는 통과). 부하에서 테스트 시간 여유를 넓힌다. 포맷·vet·전체 테스트는 gate가 돌리므로 implementer는 이 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "timeout-margin",
+      "title": "TestTimeoutAppliesToWholeList의 여유 확대",
+      "spec": "실패 원문 (gate run 323): `--- FAIL: TestTimeoutAppliesToWholeList (1.00s) command_test.go:96: report={Commands:[{Argv:[...gate.test.exe -test.run=TestHelperProcess -- delay 700ms] ExitCode:1 ... Duration:1.002196s}] Passed:false}, error=... context deadline exceeded`. 원인: 명령 둘(각 700ms)에 전체 timeout 1s라 첫 명령이 프로세스 시작 지연까지 300ms 안에 끝나야 한다. 수정: 첫 명령은 짧게(예: delay 50ms), 둘째는 timeout보다 훨씬 길게(예: delay 10s), 전체 timeout은 첫 명령 대비 여유가 수 초가 되게(예: 3s) 바꿔, 첫 명령은 끝나고 둘째에서 deadline이 나며 셋째(mark never)는 실행되지 않음을 그대로 확인한다. 검사 의미(전체 목록에 timeout 하나가 적용된다)는 바꾸지 않는다. production 코드는 바꾸지 않는다. 완료 조건: TestTimeoutAppliesToWholeList 통과, `go test ./core/gate -run TestTimeoutAppliesToWholeList -count=5` 통과. 변경 허용 경로: core/gate/command_test.go.",
+      "deps": [],
+      "touches": [
+        "core/gate/command_test.go"
+      ]
+    }
+  ]
+}
