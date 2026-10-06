@@ -61,6 +61,22 @@ func TestArgumentsAndVersion(t *testing.T) {
 			t.Fatalf("goal update arguments: %+v %v", a, err)
 		}
 	})
+	t.Run("goal close", func(t *testing.T) {
+		a, err := parseArguments([]string{"goal", "close", "g", "replaced by g2", "--project", "tree"}, dir)
+		if err != nil || a.command != "goal close" || a.project != filepath.Join(dir, "tree") || len(a.values) != 2 || a.values[0] != "g" || a.values[1] != "replaced by g2" {
+			t.Fatalf("goal close arguments: %+v %v", a, err)
+		}
+		for _, args := range [][]string{
+			{"goal", "close"}, {"goal", "close", "g"}, {"goal", "close", "g", "reason", "extra"},
+			{"goal", "close", "g", "reason", "--raw"}, {"goal", "close", "g", "reason", "--branch", "main"},
+			{"goal", "close", "g", "reason", "--provider", "codex"}, {"goal", "close", "g", "reason", "--attempt", "1"},
+			{"goal", "close", "g", "reason", "--run", "1"},
+		} {
+			if _, err := parseArguments(args, dir); err == nil {
+				t.Fatalf("accepted %q", args)
+			}
+		}
+	})
 	code, out, stderr := invoke(t, t.TempDir(), "version")
 	if code != 0 || !strings.HasPrefix(out, "theora ") || stderr != "" {
 		t.Fatalf("version: %d %q %q", code, out, stderr)

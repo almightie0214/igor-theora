@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,100 @@ func TestGoalUpdateCommand(t *testing.T) {
 			t.Fatalf("missing file: %d %q %s", code, out, stderr)
 		}
 	})
+}
+
+func TestGoalCloseMarksRemainingTasks(t *testing.T) {
+	dir, s := projectStore(t)
+	ctx := context.Background()
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"done","title":"done","spec":"spec"},{"id":"blocked","title":"blocked","spec":"spec"},{"id":"ready","title":"ready","spec":"spec"},{"id":"pending","title":"pending","spec":"spec","deps":["blocked"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	ref := func(id string) graph.TaskRef { return graph.TaskRef{GoalID: "g", ID: id} }
+	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.AttemptStarted})
+	t.Run("running refuses atomically", func(t *testing.T) {
+		before, err := s.Tasks(ctx, "g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out, stderr := invoke(t, dir, "goal", "close", "g", "replaced")
+		after, err := s.Tasks(ctx, "g")
+		if code != 1 || out != "" || !strings.Contains(stderr, "running task") || err != nil || !reflect.DeepEqual(before, after) {
+			t.Fatalf("running close: %d %q %s; after=%+v err=%v", code, out, stderr, after, err)
+		}
+	})
+	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.Reset})
+	before, err := s.Tasks(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "close", "g", "replaced by g2")
+	after, err := s.Tasks(ctx, "g")
+	if code != 0 || out != "Closed 3 tasks\n" || stderr != "" || err != nil || len(after) != len(before) {
+		t.Fatalf("close: %d %q %s; tasks=%+v err=%v", code, out, stderr, after, err)
+	}
+	for i, task := range before {
+		if task.Status != graph.Done {
+			task.Status, task.BlockedReason = graph.Blocked, "closed: replaced by g2"
+		}
+		if !reflect.DeepEqual(task, after[i]) {
+			t.Fatalf("task %s: %+v, want %+v", task.ID, after[i], task)
+		}
+	}
+	t.Run("status displays closed", func(t *testing.T) {
+		code, out, stderr := invoke(t, dir, "status", "g")
+		fields := strings.Fields(out)
+		if code != 0 || len(fields) < 8 || fields[6] != "g" || fields[7] != "closed" || stderr != "" {
+			t.Fatalf("closed status: %d %q %s", code, out, stderr)
+		}
+	})
+}
+
+func TestGoalCloseRejectsInvalidInput(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	for _, tc := range []struct {
+		goal, reason string
+		code         int
+	}{
+		{"missing", "replaced", 1}, {"g", "", 2}, {"g", " \t\n", 2}, {"", "replaced", 2},
+	} {
+		code, out, stderr := invoke(t, dir, "goal", "close", tc.goal, tc.reason)
+		if code != tc.code || out != "" || stderr == "" {
+			t.Fatalf("invalid close: %d %q %s", code, out, stderr)
+		}
+	}
+	task, err := s.Task(context.Background(), ref)
+	if err != nil || task.Status != graph.ReadyStatus || task.BlockedReason != "" {
+		t.Fatalf("invalid close changed task: %+v %v", task, err)
+	}
+}
+
+func TestRetryReopensClosedTask(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	if code, _, stderr := invoke(t, dir, "goal", "close", "g", "replaced"); code != 0 {
+		t.Fatalf("close: %d %s", code, stderr)
+	}
+	code, _, stderr := invoke(t, dir, "task", "retry", "g/t")
+	task, err := s.Task(context.Background(), ref)
+	if code != 0 || stderr != "" || err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 || task.BlockedReason != "" {
+		t.Fatalf("retry closed task: %d %s %+v %v", code, stderr, task, err)
+	}
+	code, out, stderr := invoke(t, dir, "status", "g")
+	fields := strings.Fields(out)
+	if code != 0 || len(fields) < 8 || fields[6] != "g" || fields[7] != "open" || stderr != "" {
+		t.Fatalf("reopened status: %d %q %s", code, out, stderr)
+	}
 }
 
 func seedTask(t *testing.T, s *store.Store) graph.TaskRef {

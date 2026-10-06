@@ -36,6 +36,16 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 			return updateGoal(ctx, s, path, out)
 		}
 		return addGoal(ctx, s, path)
+	case "goal close":
+		if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
+			return 2, errors.New("goal and close reason must not be blank")
+		}
+		count, err := s.CloseGoal(ctx, a.values[0], a.values[1])
+		if err != nil {
+			return 1, err
+		}
+		_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
+		return resultCode(err), err
 	case "task retry", "task answer":
 		return taskCommand(ctx, s, a, project)
 	case "status":

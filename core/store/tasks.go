@@ -133,17 +133,22 @@ func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph
 	if err != nil {
 		return err
 	}
-	if err = checkTransition(ctx, tx, task, tr); err != nil {
-		return err
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), ref.GoalID, ref.ID)
-	if err = affected(result, err, "apply transition"); err != nil {
+	if err = applyTransition(ctx, tx, task, tr, now); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("commit transition: %w", err)
 	}
 	return nil
+}
+
+// applyTransition is shared by single-task changes and atomic Goal closure.
+func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time) error {
+	if err := checkTransition(ctx, tx, task, tr); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
+	return affected(result, err, "apply transition")
 }
 
 func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
@@ -161,6 +166,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
 		{Kind: graph.Reset}, {Kind: graph.Retry}, {Kind: graph.Answer}, {Kind: graph.DirtyWaitExceeded},
+		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
 	limit := task.Attempt
 	if tr.To == graph.ReadyStatus {
