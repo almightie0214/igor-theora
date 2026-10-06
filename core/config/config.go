@@ -86,7 +86,7 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 func Default(projectPath, roleContracts string) Config {
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts},
-		Roles: Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
+		Roles:   Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour),
@@ -228,7 +228,7 @@ func (c Config) validate() error {
 		}
 	}
 	for key, value := range map[string]Duration{
-		"tools.run_timeout": c.Tools.RunTimeout,
+		"tools.run_timeout":       c.Tools.RunTimeout,
 		"limits.max_run_duration": c.Limits.MaxRunDuration, "limits.tick_interval": c.Limits.TickInterval,
 		"limits.dirty_poll_interval": c.Limits.DirtyPollInterval, "limits.dirty_wait_limit": c.Limits.DirtyWaitLimit,
 		"limits.provider_backoff_initial": c.Limits.ProviderBackoffInitial, "limits.provider_backoff_max": c.Limits.ProviderBackoffMax,
