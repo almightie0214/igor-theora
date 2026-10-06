@@ -36,29 +36,19 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 - **DESIGN을 먼저 고치는 경우** 그 문장을 테스트가 파싱하면(§5 schema, §11 config JSON) base가 빨개진다. 문서 변경을 그 코드를 고치는 Task의 허용 경로에 넣거나, 그 Task를 다른 Task의 `deps` 첫머리에 둔다.
 - **크기**: 한 Task는 production 250줄 안팎. 더 크면 처음부터 쪼갠다. `deps`는 진짜 순서만, `touches`는 파일 단위로 좁혀 병렬을 살린다.
 - spec에 "전체 검사는 gate가 한다"를 쓰고 implementer에게 전체 테스트를 시키지 않는다.
+- spec이 **읽을 DESIGN 절 번호**를 적는다 (예: "§17.3과 §7.3의 tool 표"). 절을 가리키지 않으면 implementer가 995줄 전체(약 10만 자)를 읽는다 (DESIGN §12).
 
 ## 3. 감시
 
-`theora status <goal>`의 변화를 1분 간격으로 본다(변화가 있을 때만 행동). 실패 원인은 `runs` 표(`.theora/data/core.sqlite3`, 읽기 전용으로 연다)의 `failure`·`result`와 gate run의 `output`에서 읽는다. `theora log`는 크므로 필요한 run만 본다. `max_run_duration`(2h) 안에는 run을 끊지 않는다.
+Maestro가 한다. 사람은 `theora status`의 `MAESTRO` 절과 UI `/run`을 본다. 진행 중 attempt는 끊지 않는다.
 
 ## 4. 상태별 행동
 
-| 관측 | 행동 |
-| --- | --- |
-| `running` | 기다린다. |
-| `blocked`, `needs_input: <질문>` | 0.4대로 답한다: `theora task answer <goal>/<task> "<답>"`. 허락 요청은 범위 안이면 "그렇게 하라"(허용 경로 확장을 goal 파일과 `goal update`에 반영), 밖이면 "범위 밖이다". 제 실수(금지어 이름, 빠진 허용 경로)면 고쳐서 답한다. |
-| `blocked`, 그 밖의 reason (attempt 소진) | 마지막 gate 출력·findings·salvage로 분류한다. **환경**: 고치고 `task retry`. **문서**: DESIGN·TASKS를 고치고 `retry`. **flake**(바꾸지 않은 패키지의 테스트가 실패, 단독 실행은 통과): 테스트 견고성 후속 Goal을 먼저 넣고 `retry`. **크기**(`budget_exhausted`이 같은 지점에서 반복): 쪼갠 후속 Goal을 등록하고 원래 Goal은 `theora goal close <goal> "<대체 goal>"`로 닫는다. 같은 Task의 `retry`는 원인을 바꾼 뒤 최대 2회. |
-| gate가 병렬 부하에서만 실패 | `max_parallel_tasks`를 하나 내리고 원인 테스트를 후속 Goal로 고친다. 고친 뒤 되돌린다. |
-| stderr `provider rejected` | `theora log`의 `provider_error`를 읽는다. 모델명 거부면 `roles.*.model`을 고치고 재시작. 인증 만료면 브라우저 로그인(사용자 몫)을 보고. 5xx·과부하면 engine이 backoff한다. |
-| `main_checkout_dirty` 대기 | 세션이 만든 문서 변경이면 커밋, 아니면 `git stash push -u -m "operator <시각>"`로 치우고 보고. 삭제하지 않는다. |
-| `push failed` 경고 | 네트워크·인증을 확인한다. merge는 이미 로컬에 있고 다음 merge가 따라잡는다. 끝까지 실패하면 마지막에 직접 `git push`. |
-| `run` 프로세스 종료 | stderr 마지막 오류를 기록하고 같은 명령으로 재시작한다. 같은 오류로 3회 연속이면 Theora 결함이므로 5절. |
-| 모든 Task `done` | 6절. |
+Maestro가 질문 답변·retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. 사람은 `MAESTRO` 절의 `escalate`·`limit reached`와 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 말한다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `부모 바이너리 revision ≠ head`면 사람이 `run` 부모를 재시작한다.
 
-## 5. 후속 Goal과 직접 구현
+## 5. 후속 Goal
 
-- **후속 Goal** id는 `<원래>-fix-<n>` 또는 내용 이름. spec에 (1) 원래 Task 참조, (2) 실패 원문(gate 출력·findings·provider 본문, 토큰 제외), (3) 더 좁은 산출물과 완료 조건 테스트 이름을 적는다. 남은 Task가 막힌 선행 때문에 시작되지 않으면 같은 spec으로 옮기고 원래 Goal은 `goal close`한다.
-- **직접 구현 (마지막 수단).** Theora 자체 결함으로 어떤 Task도 진행되지 않을 때만. `operator-<n>` 브랜치에서 최소 수정, `theora gate` exit 0, 작업 브랜치에 `--ff-only`. 보고에 diff 요약과 "독립 리뷰 없음".
+Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 지시한다. 모든 Task가 `done`이면 사람은 6절의 사용 확인과 마무리를 한다.
 
 ## 6. 사용 확인과 마무리
 

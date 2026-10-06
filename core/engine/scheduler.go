@@ -22,11 +22,14 @@ func (e *Engine) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := e.collect(ctx); err != nil {
+	if err := e.collectCompleted(ctx); err != nil {
 		return err
 	}
 	if e.stopping {
 		return nil
+	}
+	if err := e.checkRebuild(ctx); err != nil {
+		return err
 	}
 	ready, err := e.ready(ctx)
 	if err != nil {
@@ -35,10 +38,14 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if !e.canStart() {
 		return nil
 	}
+	if err := e.startMaestro(ctx); err != nil {
+		return err
+	}
 	running, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
 	}
+	e.startContinued(ctx, running)
 	slots := e.deps.Limits.MaxParallelTasks - len(running)
 	for _, r := range graph.Startable(ready, running) {
 		if slots <= 0 || !e.canStart() {
@@ -106,6 +113,10 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
+	// A Maestro action (or human command) may have changed a ready snapshot.
+	if task.Status != graph.ReadyStatus {
+		return nil
+	}
 	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
 		return err
 	}
@@ -113,14 +124,35 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
+	e.launch(ctx, task, nil)
+	return nil
+}
+
+func (e *Engine) startContinued(ctx context.Context, running []graph.Task) {
+	for _, task := range running {
+		key := taskKey{task.GoalID, task.ID}
+		if a := e.continued[key]; a != nil && e.active[key] == nil {
+			delete(e.continued, key)
+			e.launch(ctx, task, a)
+		}
+	}
+}
+
+func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptState) {
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
 	e.active[taskKey{task.GoalID, task.ID}] = j
 	go func() {
 		defer cancel()
-		j.done <- e.attempt(workCtx, task)
+		j.done <- e.attempt(workCtx, task, prior)
 	}()
-	return nil
+}
+
+func (e *Engine) collectCompleted(ctx context.Context) error {
+	if err := e.collect(ctx); err != nil {
+		return err
+	}
+	return e.collectMaestro()
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -132,7 +164,7 @@ func (e *Engine) collect(ctx context.Context) error {
 				return result.err
 			}
 			if e.stopping && result.event.Failure == graph.Interrupted {
-				continue // Startup reset must still discard the interrupted tree.
+				continue // Keep running state for startup continuation or reset.
 			}
 			if err := e.transition(ctx, j.task, result.event); err != nil {
 				return err
@@ -146,15 +178,24 @@ func (e *Engine) collect(ctx context.Context) error {
 	return nil
 }
 
-// Run resets once and ticks until cancelled. It waits at most 30 seconds for
-// model requests and child processes to stop; interrupted tasks reset on startup.
+// Run selects startup entries once and ticks until cancelled. It waits at most
+// 30 seconds for model requests and child processes to stop. Startup can continue
+// interrupted implement work using its existing runs, events and worktree.
 func (e *Engine) Run(ctx context.Context) error {
 	if err := e.Reset(ctx); err != nil {
 		return err
 	}
 	for {
 		if err := e.Tick(ctx); err != nil {
-			return errors.Join(err, e.stop(ctx))
+			stopErr := e.stop(ctx)
+			var restart *ErrRestartInto
+			if errors.As(err, &restart) {
+				if stopErr != nil {
+					return stopErr
+				}
+				e.stateRestart("rebuild: " + e.buildHead)
+			}
+			return errors.Join(err, stopErr)
 		}
 		if err := e.deps.Clock.Wait(ctx, e.deps.Limits.TickInterval); err != nil {
 			return errors.Join(err, e.stop(ctx))
@@ -167,19 +208,46 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
+	maestro := e.maestro
+	if maestro != nil {
+		maestro.cancel()
+	}
+	building := e.building
+	if building != nil {
+		building.cancel()
+	}
+	jobs := make([]*job, 0, len(e.active))
 	for _, j := range e.active {
 		j.cancel()
+		jobs = append(jobs, j)
 	}
-	for _, j := range e.active {
+	// Actions also take mu; release it before waiting so cancelled actions can
+	// observe their context and finish without a shutdown lock cycle.
+	e.mu.Unlock()
+	if building != nil {
+		select {
+		case out := <-building.done:
+			building.done <- out
+		case <-ctx.Done():
+			return fmt.Errorf("build shutdown exceeded 30s: %w", ctx.Err())
+		}
+	}
+	for _, j := range jobs {
 		select {
 		case out := <-j.done:
 			j.done <- out
 		case <-ctx.Done():
-			e.mu.Unlock()
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	e.mu.Unlock()
+	if maestro != nil {
+		select {
+		case err := <-maestro.done:
+			maestro.done <- err
+		case <-ctx.Done():
+			return fmt.Errorf("maestro shutdown exceeded 30s: %w", ctx.Err())
+		}
+	}
 	// A final tick records completed merges without admitting any new work.
 	return e.Tick(ctx)
 }

@@ -1,0 +1,79 @@
+{
+  "id": "p2-compaction",
+  "title": "축약 개선: compaction checkpoint, 되찾기, 병렬 호출, 캐시 키, 부분 읽기 (DESIGN §17.4)",
+  "spec": "docs/core/DESIGN.md §17.4를 구현한다. §17.3(p2-ui-writes)이 병합된 base에서 시작한다. 수위는 역할의 context_tokens(§17.1, engine이 역할마다 넘긴다)에서 나온다: compaction 50%, low-water 25%, checkpoint 상한 5%, 문자/토큰 환산 2.4 — 상수이며 설정 키가 아니다. 각 Task는 자기 범위만 구현한다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다 — DESIGN의 'receipt'는 식별자로 쓰지 않는다 (commands 등). 테스트의 t.Helper() 호출도 금지다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않고 production 파일은 600 logical lines를 넘지 않는다 (cmd/structurecheck). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리한다 (gofmt 위반은 structurecheck hard finding이다). cmd/structurecheck는 implementer가 go run ./cmd/structurecheck -root .으로 직접 돌려 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "provider-fields",
+      "title": "병렬 tool 호출, attempt 단위 캐시 키, Claude packet 캐시 경계, 컨텍스트 초과 분류",
+      "spec": "DESIGN §17.4의 5·7과 2의 마지막 문단(컨텍스트 초과 분류). (1) core/codex: Responses 본문 parallel_tool_calls를 true로 (Codex·xAI 둘 다). (2) 캐시 키: agent.Spec.CacheKey(string)를 두고 codex.Request에 실어, Codex 헤더 session_id와 본문 prompt_cache_key에 같은 값을 보낸다 (xAI 본문에도 prompt_cache_key. CacheKey가 비면 지금처럼 RunID). engine이 채운다: implementer는 <goal>/<task>/a<attempt>/implementer, reviewer는 <goal>/<task>/a<attempt>/reviewer — 같은 attempt·역할의 모든 round·재개 run이 같은 키. (3) core/claude: packet 메시지(items[0]의 user message)의 마지막 block에도 cache_control (system, packet, 마지막 message 셋. 상한 4 안). (4) 컨텍스트 초과: Codex는 HTTP 200 스트림의 response.failed에 error.code context_length_exceeded로 온다 (2026-10-06 실측 원문: {\"type\":\"response.failed\",\"response\":{...,\"status\":\"failed\",\"error\":{\"code\":\"context_length_exceeded\",\"message\":\"Your input exceeds the context window of this model. Please adjust your input and try again.\"},...}}). SSE 처리가 error.code도 읽어 Response에 담고, agent loop는 failed+context_length_exceeded를 provider_rejected가 아니라 run 실패 budget_exhausted로 돌린다. Claude는 HTTP 400 본문에 'prompt is too long'이 있으면 같은 분류. engine(provider.go)은 이 경우 observeAuth·admission 정지를 하지 않는다 (다른 Task는 계속). DESIGN §8.2(parallel_tool_calls, session_id·prompt_cache_key, response.failed의 error.code와 분류), §16.4(cache_control 위치, 400 분류), §4.4(budget_exhausted에 컨텍스트 초과 포함)를 고친다. 완료 조건: TestCodexBodyEnablesParallelToolCalls, TestCodexCacheKeyStablePerAttempt (core/engine — 같은 attempt의 round 1·2 implement 요청과 재시작 뒤 이어 간 run의 요청이 같은 CacheKey, reviewer는 다른 키. core/codex에서 헤더 session_id와 본문 prompt_cache_key가 그 값), TestClaudePacketCacheBreakpoint, TestContextOverflowIsBudgetExhausted (위 Codex 원문 fixture와 Claude 400 fixture → run 실패 budget_exhausted, engine admission 정지 없음). 변경 허용 경로: core/codex/**, core/claude/**, core/agent/types.go·loop.go와 테스트, core/engine/stages.go·provider.go와 테스트, docs/core/DESIGN.md (§4.4, §8.2, §16.4).",
+      "deps": [],
+      "touches": [
+        "core/codex/",
+        "core/claude/",
+        "core/agent/types.go",
+        "core/agent/loop.go",
+        "core/engine/stages.go",
+        "core/engine/provider.go",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "read-tools",
+      "title": "read_file 머리줄과 기본 200줄, run·search 출력의 머리 1/4 + 꼬리 3/4, 역할 계약",
+      "spec": "DESIGN §17.4의 6. (1) read_file 결과 첫 줄에 '<path>: <전체 줄 수> lines, showing <a>-<b>'를 붙이고 기본 limit를 400에서 200으로 (최대 2,000 그대로). (2) §7.4의 run·search 출력 잘림을 머리 1/4 + 꼬리 3/4로 바꾸고 잘린 자리에 '[truncated N bytes]'. run의 [exit N] 줄은 지금처럼 끝에 남는다. diff는 지금처럼 끝을 자른다. (3) roles/implementer/agent.md·roles/reviewer/agent.md에 DESIGN §17.4-6의 문장을 더한다 ('search로 위치를 찾고 그 주변만 읽는다. 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다. checkpoint 뒤 지워진 tool 출력은 read_output으로 되찾는다') — 역할 계약 길이 4,000~16,000자(§12)를 지킨다. DESIGN §7.3 read_file 기본값, §7.4 잘림 규칙을 고친다. 완료 조건: TestReadFileHeaderAndDefaultLimit (500줄 파일 → 머리줄 '500 lines, showing 1-200'과 200줄), TestRunOutputKeepsTail (상한을 넘는 run 출력의 끝 줄과 [exit N]이 남고 머리 1/4도 남는다. search도 같은 규칙). 변경 허용 경로: core/agent/tools.go·search.go·schema.go(tool 설명의 기본값 문구)와 테스트, roles/implementer/agent.md, roles/reviewer/agent.md, docs/core/DESIGN.md (§7.3, §7.4, §12).",
+      "deps": [],
+      "touches": [
+        "core/agent/tools.go",
+        "core/agent/search.go",
+        "core/agent/tools_test.go",
+        "roles/"
+      ]
+    },
+    {
+      "id": "compaction-plan",
+      "title": "순수 planner planCompaction과 checkpoint merge",
+      "spec": "DESIGN §17.4의 2 중 '보호'·'단위'·'범위'·'merge'·'결과'. core/agent의 새 파일에 순수 함수만 둔다 (I/O·시계·provider 호출 없음): planCompaction(items []codex.Item, window int) (plan, error) — window는 context_tokens. causal group = 응답 하나의 items(reasoning·message·function_call)와 그 function_call_output들 (group을 가르지 않는다. group 하나에 호출이 여럿일 수 있다). 보호: items[0](packet), engine이 넣은 user message 중 가장 최근 '# Round n'·'# Restart'·'# Operator answer'(더 오래된 '# Round'는 제거 대상), 결과 없는 function_call이 든 group, 가장 최근 완결 group, 이전 '# Checkpoint' 메시지(merge 재료, 새 것으로 교체). loop가 넣는 안내문은 보호하지 않는다. 보호 외에서 가장 오래된 완결 group부터 제거하며 남는 것의 chars/2.4 + checkpoint 상한(window×5%)이 low-water(window×25%) 이하가 되는 가장 작은 제거로 멈춘다. 제거할 group이 없거나 보호만으로 low-water를 넘으면 error. plan은 제거할 item 인덱스(또는 group), 유지 suffix, 이전 checkpoint를 담는다. checkpoint 타입: 기계 필드 changed_files·commands({call_id, argv, exit})·rounds({round, kind, passed|findings})·retired_outputs({call_id, tool, args 머리 80자, bytes})·generation, 모델 delta 필드 decisions·open_findings·blockers·remaining_work·notes. mergeCheckpoint(prev, delta): decisions·notes는 중복 제거 합집합, open_findings·blockers·remaining_work는 delta가 null이 아니면 교체(빈 배열은 비움), commands·rounds·retired_outputs는 이어 붙이고 상한을 넘으면 오래된 것부터 개수만 남긴다, generation+1. delta JSON 파싱: 모르는 필드와 기계 필드(changed_files 등)는 거부. 이 Task는 loop에 연결하지 않는다 (compaction-run Task). 완료 조건: TestCompactionKeepsCallPairs (function_call과 그 output이 갈라지지 않는다. 병렬 호출 group 포함), TestPlanCompactionIsPure (같은 입력 → 같은 plan, 입력 slice 불변), TestCompactionProtectsPacketAndLatestRound, TestCompactionMergesCheckpoints (합집합·교체·null·빈 배열 규칙, 기계 필드 delta 거부). 변경 허용 경로: 새 파일 core/agent/compaction.go·compaction_test.go (필요하면 core/agent/checkpoint.go).",
+      "deps": [],
+      "touches": [
+        "core/agent/compaction.go",
+        "core/agent/compaction_test.go",
+        "core/agent/checkpoint.go"
+      ]
+    },
+    {
+      "id": "stub-read-output",
+      "title": "1단계 스텁의 locator와 되찾기 tool read_output",
+      "spec": "DESIGN §17.4의 3·4와 7의 첫 항목. (1) §7.5 elision 스텁을 '[elided: N bytes of <tool> output; <args 머리 80자>; read_output \"<call_id>\"]'로 바꾼다. 스텁은 문자 상한(context_tokens×2.4)을 넘을 때만 실행되는 마지막 방어선이며 compaction 전까지 items는 append-only다 (기존 항목을 바꾸는 것은 compaction과 이 예외 경로뿐). 그래도 넘으면 budget_exhausted (지금과 같다). (2) 새 tool read_output (implementer·reviewer 둘 다): 인자 call_id, offset?, limit?(줄 단위, read_file과 같은 기본·상한). agent.Spec의 콜백 ReadOutput(callID string) (string, error)이 원문을 돌려주며 engine이 store 조회로 채운다 — 같은 Task의 모든 run의 tool_result event에서 call_id로 찾는다 (§17.2 재시작 뒤 이전 run의 것도). 모르는 call_id는 tool 오류. agent는 store를 import하지 않는다. core/store/events.go에 Task 단위 call_id 조회를 더한다. DESIGN §7.3 tool 표에 read_output, §7.5 스텁 문구를 고친다. 완료 조건: TestElisionStubKeepsHead (스텁에 tool·args 머리·call_id가 있다), TestReadOutputReturnsRetiredResult (core/engine — 이전 run의 tool_result 포함 원문 반환, 모르는 id 거부, offset·limit), TestItemsAppendOnlyUntilCompaction (상한 아래에서는 연속 model_request의 Items가 서로 prefix). 변경 허용 경로: core/agent/** (compaction.go·checkpoint.go 제외), core/engine/stages.go와 테스트, core/store/events.go와 테스트, docs/core/DESIGN.md (§7.3, §7.5).",
+      "deps": [
+        "provider-fields",
+        "read-tools"
+      ],
+      "touches": [
+        "core/agent/loop.go",
+        "core/agent/tools.go",
+        "core/agent/types.go",
+        "core/engine/stages.go",
+        "core/store/events.go",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "compaction-run",
+      "title": "compaction 트리거, checkpoint 기계 필드와 delta 요청, compaction_failed, 예산 제외",
+      "spec": "DESIGN §17.4의 1·2('checkpoint 메시지'·'실패')와 '기록과 예산'. agent loop에 연결한다: 다음 요청 전 (a) 직전 응답 Usage.Input ≥ 0.5×context_tokens 또는 (b) inputChars/2.4 ≥ 0.5×context_tokens이면 한 번 compaction (같은 관측으로 두 번 arm되지 않는다). context_tokens는 agent.Spec(또는 Limits)에 engine이 넘긴다. planCompaction(compaction-plan Task)으로 제거 범위를 정하고, 기계 필드는 agent가 직접 만든다: changed_files는 worktree의 git status --porcelain과 git diff --stat <base_commit>(§7.3 diff의 readGit), commands는 제거된 group의 run 호출의 {call_id, argv, exit}([exit N] 줄에서), rounds는 제거된 '# Round n' 메시지, retired_outputs는 제거된 모든 tool 호출. delta는 같은 provider·model·effort로 별도 요청 하나(tools 없음, instructions는 DESIGN §17.4-2의 문구를 코드 상수로, 입력은 제거되는 items를 텍스트로 직렬화한 user message 하나 — reasoning의 Raw와 이전 checkpoint 제외). merge 뒤 items = [items[0], '# Checkpoint' user message(JSON), 유지 suffix...]. 그 앞에 note {\"compaction\":{\"generation\",\"removed_items\",\"input_before\",\"chars_after\",\"checkpoint\"}}. 실패(제거할 group 없음, 보호만으로 초과, delta schema 불일치, checkpoint가 window×5%×2.4자 초과, 결과가 줄지 않음)는 run 실패 compaction_failed — core/graph failure enum과 §4.4에 더하고 attempt 소모·salvage는 다른 run 실패와 같다. 재시도 없음. delta 요청의 provider 오류는 다른 요청과 같다. 예산: delta 요청의 비캐시 입력과 compaction 뒤 첫 응답의 비캐시 입력은 §7.6 예산에 더하지 않는다 (§17.2 Continued와 같은 규칙, 출력은 더한다). 사용량 기록은 전액. DESIGN §1.2 'Context Paging' 행, §4.4, §7.5 본문, §7.6을 고친다. 완료 조건: TestCompactionTriggersAtHalfWindow (윈도우 1,050,000·500,000·1,000,000 각각 직전 Input 50% 이상 → 다음 요청 전 1회, 재arm 없음, chars 추정 경로 포함), TestCheckpointMechanicalFields (changed_files·commands·retired_outputs가 git과 tool 결과에서 나오고 모델 delta의 같은 키는 거부), TestCompactionFailureFailsRun (compaction_failed, salvage, attempt 소모), TestCompactionCostExcludedFromBudget. compaction-plan의 테스트는 계속 통과. 변경 허용 경로: core/agent/**, core/engine/** (context_tokens 전달, compaction_failed 처리), core/graph/** (failure enum), core/store/** (failure CHECK가 있으면), docs/core/DESIGN.md (§1.2, §4.4, §7.5, §7.6, §17.4), docs/core/TASKS.md.",
+      "deps": [
+        "stub-read-output",
+        "compaction-plan"
+      ],
+      "touches": [
+        "core/agent/",
+        "core/engine/",
+        "core/graph/",
+        "core/store/",
+        "docs/core/DESIGN.md",
+        "docs/core/TASKS.md"
+      ]
+    }
+  ]
+}

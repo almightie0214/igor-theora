@@ -1,0 +1,139 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+// MaestroResult records the successful terminal tool and its arguments.
+type MaestroResult struct {
+	Action string `json:"action"`
+	Text   string `json:"text,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with answer, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
+
+func maestroSchemas() []codex.ToolSpec {
+	return []codex.ToolSpec{
+		toolSchema("answer", "Answer this Task's question and end the run.", "text", map[string]any{"text": field("string")}),
+		toolSchema("retry", "Retry this Task and end the run; the engine enforces the two-retry cap.", "", map[string]any{}),
+		toolSchema("close_goal", "Close this Goal with a reason and end the run.", "reason", map[string]any{"reason": field("string")}),
+		toolSchema("reply", "Reply to the human without changing state and end the run.", "text", map[string]any{"text": field("string")}),
+		toolSchema("escalate", "Explain what the human must do without changing state and end the run.", "reason", map[string]any{"reason": field("string")}),
+		toolSchema("add_goal", "Register a Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
+		toolSchema("update_goal", "Update a registered Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
+	}
+}
+
+func specTools(s Spec) []codex.ToolSpec {
+	tools := toolSpecs(s.Role)
+	if s.Role == "maestro" && s.MaestroOnce {
+		tools = append(tools, toolSchema("restart", "Request that the parent restart its child and end the run.", "", map[string]any{}))
+	}
+	return tools
+}
+
+func (l *loop) maestroCall(call codex.Item) (bool, string, error) {
+	key, known := maestroArgument(call.Name, l.spec.MaestroOnce)
+	if !known {
+		return false, "", nil
+	}
+	value, err := parseMaestroArgument(call.Arguments, key)
+	if err != nil {
+		return false, "tool_error: " + err.Error(), nil
+	}
+	result := MaestroResult{Action: call.Name}
+	if key == "text" {
+		result.Text = value
+	}
+	if key == "reason" {
+		result.Reason = value
+	}
+	err = l.maestroAction(call.Name, value)
+	if err != nil {
+		return false, "tool_error: " + err.Error(), nil
+	}
+	if key == "goal" {
+		return false, "ok", nil
+	}
+	l.result.Kind, l.result.Maestro = call.Name, &result
+	return true, "ok", nil
+}
+
+func maestroArgument(name string, once bool) (string, bool) {
+	switch name {
+	case "answer", "reply":
+		return "text", true
+	case "close_goal", "escalate":
+		return "reason", true
+	case "retry":
+		return "", true
+	case "restart":
+		return "", once
+	case "add_goal", "update_goal":
+		return "goal", true
+	}
+	return "", false
+}
+
+func parseMaestroArgument(raw, key string) (string, error) {
+	var args map[string]json.RawMessage
+	if err := decodeArguments(raw, &args); err != nil {
+		return "", err
+	}
+	for name := range args {
+		if name != key || key == "" {
+			return "", fmt.Errorf("unknown argument %q", name)
+		}
+	}
+	if key == "" {
+		return "", nil
+	}
+	value, ok := args[key]
+	if !ok || string(value) == "null" {
+		return "", fmt.Errorf("argument %q is required and must not be null", key)
+	}
+	if key == "goal" {
+		var goal map[string]json.RawMessage
+		if err := json.Unmarshal(value, &goal); err != nil {
+			return "", fmt.Errorf("goal must be a JSON object: %w", err)
+		}
+		return string(value), nil
+	}
+	var text string
+	if err := json.Unmarshal(value, &text); err != nil {
+		return "", fmt.Errorf("argument %q must be a string: %w", key, err)
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("argument %q must not be empty", key)
+	}
+	return text, nil
+}
+
+func (l *loop) maestroAction(name, value string) error {
+	switch name {
+	case "reply", "escalate", "restart":
+		return nil
+	}
+	if l.spec.Actions == nil {
+		return errors.New("Maestro actions are unavailable")
+	}
+	switch name {
+	case "answer":
+		return l.spec.Actions.Answer(value)
+	case "retry":
+		return l.spec.Actions.Retry()
+	case "close_goal":
+		return l.spec.Actions.CloseGoal(value)
+	case "add_goal":
+		return l.spec.Actions.AddGoal([]byte(value))
+	case "update_goal":
+		return l.spec.Actions.UpdateGoal([]byte(value))
+	}
+	return fmt.Errorf("unknown Maestro action %q", name)
+}

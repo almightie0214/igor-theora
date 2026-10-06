@@ -1,0 +1,74 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+type maestroActions struct {
+	ctx    context.Context
+	engine *Engine
+	task   graph.TaskRef
+}
+
+var _ agent.Actions = maestroActions{}
+
+// Serialize store actions with tick snapshots and admission. A close cannot
+// invalidate a ready snapshot between its task read and AttemptStarted write.
+func (a maestroActions) apply(action func() error) error {
+	a.engine.mu.Lock()
+	defer a.engine.mu.Unlock()
+	if err := a.ctx.Err(); err != nil {
+		return err
+	}
+	return action()
+}
+
+func (a maestroActions) Answer(text string) error {
+	return a.apply(func() error { return a.engine.deps.Store.Answer(a.ctx, a.task, text, "maestro") })
+}
+
+func (a maestroActions) Retry() error {
+	return a.apply(func() error {
+		count, err := a.engine.deps.Store.CountMaestroRetries(a.ctx, a.task)
+		if err != nil {
+			return err
+		}
+		if count >= 2 {
+			return fmt.Errorf("maestro retry limit reached: this Task has already been retried twice")
+		}
+		return a.engine.deps.Store.Retry(a.ctx, a.task, "maestro")
+	})
+}
+
+func (a maestroActions) CloseGoal(reason string) error {
+	return a.apply(func() error {
+		_, err := a.engine.deps.Store.CloseGoal(a.ctx, a.task.GoalID, reason, "maestro")
+		return err
+	})
+}
+
+func (a maestroActions) AddGoal(data []byte) error {
+	goal, tasks, edges, err := graph.ParseGoalSpec(data)
+	if err != nil {
+		return err
+	}
+	return a.apply(func() error { return a.engine.deps.Store.AddGoal(a.ctx, goal, tasks, edges) })
+}
+
+func (a maestroActions) UpdateGoal(data []byte) error {
+	goal, _, _, err := graph.ParseGoalSpec(data)
+	if err != nil {
+		return err
+	}
+	if goal.ID != a.task.GoalID {
+		return fmt.Errorf("update_goal must target this Task's Goal %q", a.task.GoalID)
+	}
+	return a.apply(func() error {
+		_, err := a.engine.deps.Store.UpdateGoal(a.ctx, data, "maestro")
+		return err
+	})
+}

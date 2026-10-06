@@ -23,6 +23,11 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("encode Messages item %d: %w", index, err)
 		}
+		// Attach to the packet block itself, before role merging. A checkpoint
+		// can share its user message without moving this cache boundary.
+		if isPacket(index, item) {
+			block["cache_control"] = cacheControl()
+		}
 		last := len(messages) - 1
 		if last >= 0 && messages[last].Role == role {
 			messages[last].Content = append(messages[last].Content, block)
@@ -64,6 +69,10 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		return nil, fmt.Errorf("marshal Messages request: %w", err)
 	}
 	return encoded, nil
+}
+
+func isPacket(index int, item codex.Item) bool {
+	return index == 0 && item.Kind == "message" && item.Role == "user" && item.Text != ""
 }
 
 // Reorder after role merging, preserving the order within each block type.

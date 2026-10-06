@@ -79,7 +79,7 @@ func TestAttemptCountingRules(t *testing.T) {
 			t.Fatalf("%s: %+v %v", failure, got, err)
 		}
 	}
-	paid := []Failure{NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, NoProgress, ToolDenied, InternalError}
+	paid := []Failure{NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, CompactionFailed, NoProgress, ToolDenied, InternalError}
 	for _, failure := range paid {
 		for attempt := 1; attempt <= 3; attempt++ {
 			got, err := Next(Task{Status: Running, Attempt: attempt}, Event{Kind: AttemptFailed, Failure: failure, MaxAttempts: 3})

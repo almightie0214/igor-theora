@@ -513,3 +513,15 @@ git checkout -b core/p1 main && git push -u origin core/p1
 ## Phase 2 후보 (여기 적는 것은 약속이 아니다)
 
 Maestro: `main` 변경 감지→빌드→교체 · 다중 프로젝트 · 재개: 측정으로 재작업 비용이 큰 단계(긴 implement)부터 · compaction: 측정으로 컨텍스트 상한에 닿는 Task가 확인된 뒤 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.
+
+## Phase 2 2차 Task 큐
+
+설계는 [`DESIGN.md`](DESIGN.md) §17이며 base는 `core/p2`다. 구현 순서는 **§17.1 → §17.2 → §17.3 → §17.4 → §17.5**다. 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 입력 상한 Goal은 [`goals/p2-input-cap.json`](goals/p2-input-cap.json)이며, §17.1은 Codex 모델 카탈로그 읽기와 live 수용 확인 테스트(`codex-catalog`) 다음에 역할별 윈도우 해석과 문자 상한(`context-tokens`)을 구현한다. 재개·UI 쓰기·compaction·Maestro는 이 Goal의 범위 밖이다.
+
+**p2-restart — 재시작 뒤 진행 중 attempt를 이어 간다 (§17.2).** `p2-input-cap` 병합 뒤 시작하며 별도 attempt 상태를 저장하지 않는다. `continued-budget`은 `agent.Spec.Continued`의 첫 응답 입력 제외, `conversation-events`는 implement events의 대화 복원을 맡는다. 이를 의존하는 `restart-implement`은 시작 시 열린 run을 닫고 현재 attempt의 implement를 같은 attempt·round에서 이어 가며 예산을 이월한다. prepare·복원 실패는 §4.6 reset, capture·gate·review·merge 재진입은 다음 Task의 범위다. model_request가 없는 round 1은 packet을 다시 채우고, round ≥ 2는 이 Task에서 implement부터 다시 시작할 수 있다. 완료 조건: `TestE2ERestartContinuesImplement`, `TestE2ERestartFallsBackToReset`, `TestRestartCarriesBudget`. 변경 허용 경로: `core/engine/**`, attempt별 조회가 꼭 필요할 때만 `core/store/runs.go`·`events.go`, DESIGN §1.1·§1.2·§1.3·§4.6·§7.6·§15, 이 문서.
+
+**store-actions — 운영자 쓰기를 store 트랜잭션으로 내린다 (§17.3).** `p2-restart`가 병합된 base에서 `Answer`·`Retry`를 SQLite 트랜잭션 하나로 구현하며, `CloseGoal`·`UpdateGoal`에 `by`를 더한다. 답과 전이, 의존 조회와 retry, 각 동작의 operator note는 함께 커밋하거나 모두 취소한다. CLI는 `by="human"`으로 호출하고 `task.lock`을 쓰지 않는다. 완료 조건: `TestStoreAnswerIsOneTransaction`, `TestStoreCloseGoalRefusesRunning`, `TestStoreWritesRecordBy`, 기존 CLI tasks 테스트. 변경 허용 경로: `core/store/**`, `cmd/theora/tasks.go`·`tasks_test.go`·`main.go`·`main_test.go`, `core/engine/`의 `CloseGoal`·`UpdateGoal` 호출 테스트, DESIGN §10·§17.3, 이 문서. UI POST는 다음 Task의 범위다.
+
+**compaction-run — 트리거·checkpoint 실행·실패·예산 (§17.4-1·2, 기록과 예산).** `compaction-plan`과 스텁·`read_output` 병합 뒤 agent loop에서 역할의 `context_tokens` 50%를 직전 Input 또는 문자 추정으로 판정한다. 순수 planner의 제거 범위로 기계 필드와 tools 없는 delta 요청을 만들고 checkpoint를 merge한다. 실패는 `compaction_failed`로 attempt를 소모하고 salvage를 남긴다. delta와 첫 재독의 입력은 예산에서만 제외하며 usage는 전액이다. 재시작 이월·대화 복원은 delta event를 별도 요청으로 구분한다. 완료 조건: `TestCompactionTriggersAtHalfWindow`, `TestCheckpointMechanicalFields`, `TestCompactionFailureFailsRun`, `TestCompactionCostExcludedFromBudget`; planner 테스트 유지. 변경 허용 경로: `core/agent/**`, `core/engine/**`, `core/graph/**`, failure 검증이 필요한 `core/store/**`, DESIGN §1.2·§4.4·§7.5·§7.6·§17.4, 이 문서.
+
+`context-tokens`의 완료 조건은 `TestContextTokensResolutionOrder`, `TestInputCapDerivedFromContextTokens`, `TestMaxInputCharsKeyRejected`, `TestCodexCatalogSetsContextTokens`이며 §17.1의 값 해석 순서와 기존 축약 경계를 검증한다. 공통 완료 조건은 `theora gate` exit 0, DESIGN §3 예산, 독립 리뷰 `pass`다.

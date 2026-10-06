@@ -76,27 +76,27 @@ Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"
 - 역할은 `implementer`, `reviewer` 둘. 역할 정본은 `roles/implementer/agent.md`, `roles/reviewer/agent.md`이며 Phase 1에서 다시 쓴다.
 - Task 병렬 실행(기본 2), 통합 직렬화.
 - 실패 정책: attempt 재시도(기본 3회)와 round 상한 `max_fix_rounds`(attempt당 기본 2회. 최초 구현을 포함한 총 round 수로, 기본값은 최초 구현 1회와 수정 1회다), 초과 시 `blocked`. 사람이 `retry`한다.
-- 프로세스 재기동 시 진행 중이던 Task는 **처음부터 다시** 한다. 재개(resume)하지 않는다.
+- 프로세스 재기동 시 진행 중이던 Task는 runs·events·worktree만으로 이어 간다 (§17.2). 복원할 수 없으면 §4.6 reset으로 처음부터 다시 한다.
 
 ### 1.2 명시적 단순화 (의도된 것이며 결함이 아니다)
 
 | 기존 코어 | Phase 1 |
 | --- | --- |
-| checkpoint·resume·late settlement·receipt replay | 없음. 중단된 attempt는 폐기, worktree 삭제, Task는 `ready`로 복귀 |
+| checkpoint·resume·late settlement·receipt replay | 별도 checkpoint·정산 상태 없음. 재시작은 기존 runs·events·worktree만으로 이어 가며(§17.2), 복원 실패는 §4.6 reset |
 | Maestro conflict repair·Investigation·Conductor | 없음. merge conflict는 attempt 실패. 다음 attempt는 새 main 위에서 시작하며 이전 diff를 힌트로 받는다 |
-| Progress Lease·Context Paging·retrieval | 없음. 입력 상한 초과 시 가장 오래된 tool 출력부터 잘라낸다 (§7.5) |
+| Progress Lease·Context Paging·retrieval | 역할 윈도우의 50%에서 checkpoint compaction과 `read_output` 되찾기 (§17.4). 문자 하드캡의 스텁은 마지막 방어선 (§7.5) |
 | 전역 resource reservation·quota group·rotation | 없음. 계정 하나, 동시 Task 수 하나의 숫자 |
 | DPAPI 보호 저장·JWKS 서명 검증·refresh rotation fence | 없음. 토큰은 0600 파일 하나. 로그인은 PKCE로 직접 한다 (§8.1) |
 | 71개 테이블 | 5개 테이블 (§5) |
 | Room·Lane·Design Room·Plugin | 없음 |
 
-재개·정산·자동 복구는 순서상 뒤로 미룬 것이다. Phase 1은 "중단되면 처음부터 다시"를 채택하고, 재작업 비용이 측정된 지점에만 Phase 2에서 재개를 설계한다. Phase 1 코드는 그 확장점을 미리 두지 않는다.
+Phase 1은 "중단되면 처음부터 다시"를 채택했다. 재작업 비용이 측정된 재시작 경로는 Phase 2 §17.2에서 기존 실행 기록만으로 이어 간다. 정산·그 밖의 자동 복구나 확장점은 추가하지 않는다.
 
-### 1.3 Phase 2 이후로 미루는 것 (§16 밖의 PR에 들어오면 blocking)
+### 1.3 Phase 2 이후로 미루는 것 (§16·§17의 해당 Task 밖에 들어오면 blocking)
 
-Maestro 감시·자동 재빌드·재시작, 다중 계정, 재개(resume), compaction, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
+§17.5의 Maestro는 세 번째 역할 `maestro`로 허용한다. 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
-읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 그 밖의 항목은 여전히 뒤이며, 재개와 compaction은 §16.2의 사용량 숫자가 쌓인 뒤 설계한다.
+읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재시작 뒤 이어 가기는 §17.2의 계약을 따른다. compaction·Maestro 감시와 자동 재빌드·재시작은 §17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
 
 ## 2. 저장소 배치와 의존 규칙
 
@@ -114,6 +114,9 @@ core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook
 core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
 core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
 core/policy/           이 문서의 기계적 규칙을 검사하는 테스트만 둔다 (§3.4).
+roles/implementer/     구현 역할 계약 agent.md (§12).
+roles/reviewer/        독립 리뷰 역할 계약 agent.md (§12).
+roles/maestro/         읽기 전용 운영·조율 역할 계약 agent.md (§12, §17.5).
 theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `theora gate` exit 0이다.
 ```
 
@@ -152,7 +155,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
 | `core/<pkg>` 하나의 production logical lines | 3,000 |
-| `cmd/theora/**` production logical lines | 1,200 (Phase 1은 800. §16.1에서 올린다) |
+| `cmd/theora/**` production logical lines | 1,500 (Phase 1은 800, §16.1은 1,200. §17.5 감독 부모에서 올린다) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -268,12 +271,14 @@ attempt 실패 시:
 
 ### 4.4 run 실패 종류 (문자열 enum, 이 목록 밖의 값 금지)
 
-`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`.
+`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`.
 
 attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_checkout_dirty` 대기, `provider_unavailable`, `provider_rejected`, `needs_input`. provider 장애는 Task의 결함이 아니고, 질문은 실패가 아니다. 나머지는 소모한다.
 
 - `provider_unavailable`: Task는 `ready`로 돌아가고 engine은 **새 attempt 시작을 `provider_backoff`만큼 멈춘다** (초기 1m, 연속 발생마다 2배, 최대 30m; 성공한 모델 응답이 있으면 초기화). 진행 중인 다른 attempt는 계속한다.
 - `provider_rejected`(인증 실패 포함): §8.1의 로그인 안내 뒤 auth 파일이 바뀔 때까지 새 attempt를 시작하지 않는다.
+- `budget_exhausted`: 토큰·시간·입력 상한 초과뿐 아니라 provider의 컨텍스트 초과도 포함한다. Codex의 HTTP 200 SSE `response.failed`에 `error.code`가 `context_length_exceeded`인 경우와 Claude의 HTTP 400 본문에 `prompt is too long`이 있는 경우다. attempt를 소모하며 인증 관측·admission 정지를 하지 않는다 (다른 Task는 계속).
+- `compaction_failed`: §17.4의 planner·delta schema·checkpoint 상한·축약 결과 검증 실패. 재시도나 조용한 절삭 없이 run을 실패시키고, 다른 run 실패처럼 attempt를 소모하고 salvage를 저장한다. delta 요청의 provider 오류는 `provider_unavailable`·`provider_rejected` 등 기존 요청 분류를 따른다.
 - `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 다음 attempt의 packet에 `# Operator answer`가 들어간다. attempt 카운터는 그대로다.
   - 답은 가장 최근 `needs_input`으로 끝난 implement run에 `note` event로 append한 뒤 `Answer` 전이를 적용한다. payload는 `{"operator_answer":{"Question":"<질문>","Answer":"<답>"}}`이며 키 대소문자를 그대로 지킨다. 같은 run에 답이 여러 개면 마지막 event를 사용한다.
 - `main_checkout_dirty` 대기 한도 초과: Task reason은 `main_checkout_dirty`, attempt는 유지한다. 이 사유는 run failure enum에 없으므로 merge run은 `internal_error`로 닫고 result의 `reason`에 `main_checkout_dirty`를 기록해 일반 내부 오류와 구분한다.
@@ -285,16 +290,16 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_ch
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
 - `touches` 배제: Task의 `touches`(경로 접두 목록)가 `running`인 Task의 `touches`와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. `touches`가 없는 Task는 혼자만 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
-- engine은 tick(`tick_interval`, 기본 5s)마다: reset 필요 여부 → ready 계산 → 빈 슬롯만큼 attempt 시작. tick 밖에서 상태를 바꾸지 않는다.
+- engine은 tick(`tick_interval`, 기본 5s)마다: reset 필요 여부 → 완료 결과 수집 → 통합 head 확인·재빌드(§17.5, auth pause 중에도 확인) → ready 계산 → Maestro 시작 조건 확인(§17.5, attempt 슬롯 밖에서 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
 
 ### 4.6 재기동 reset
 
-`theora run` 시작 시 단 한 번: `status=running`인 모든 Task에 대해 열린 run 전부(merge 중이면 `merge` run과 그 안의 `gate` run)를 `interrupted`로 닫고, worktree·브랜치를 삭제하고, 상태를 `ready`로 바꾼다. attempt는 증가시키지 않는다. integration worktree는 삭제하고 다시 만든다. 그 밖의 어떤 복구도 하지 않는다.
+`theora run` 시작 시 단 한 번: `status=running`인 모든 Task의 열린 run 전부(merge 중이면 `merge` run과 그 안의 `gate` run)를 먼저 `interrupted`로 닫고 §17.2의 재진입을 판정한다. 이어 가는 Task는 reset 전이 없이 `running`으로 남고 기존 worktree·브랜치를 쓴다. reset 대상은 worktree·브랜치를 삭제하고 상태를 `ready`로 바꾸며 attempt는 증가시키지 않는다. 복원 실패는 task·attempt·사유를 WARN으로 남기고 그 Task만 reset한다. integration worktree는 항상 삭제하고 다시 만든다.
 
 ## 5. 저장소 (SQLite)
 
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외 하나: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다).
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외는 둘뿐이다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째이자 마지막 예외: `runs.stage` CHECK에 `maestro`를 더한다 (§17.5). open 시 `sqlite_master`의 `runs` 정의에 `'maestro'`가 없으면 `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 `'maestro'`가 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
@@ -317,7 +322,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -394,7 +399,8 @@ loop:
 
 | tool | 역할 | 인자 | 동작 |
 | --- | --- | --- | --- |
-| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 400, 최대 2000) | 줄 번호 붙여 반환. 바이너리(NUL 포함)면 거부 |
+| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
+| `read_output` | 둘 다 | `call_id`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 같은 Task의 모든 run에서 `tool_result` 원문을 찾아 `read_file`처럼 머리줄과 줄 번호를 붙여 반환 (§17.4). 모르는 `call_id`는 tool 오류 |
 | `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
 | `search` | 둘 다 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200) | 파일:줄:내용. `.gitignore`·`.git` 제외 |
 | `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
@@ -410,17 +416,21 @@ reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.m
 
 ### 7.4 출력 상한
 
-tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. 초과분은 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
+tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. `run`·`search`는 초과 시 표시문을 제외한 보존 바이트를 머리 1/4 + 꼬리 3/4로 나누고 잘린 자리에 `[truncated N bytes]`를 넣는다. UTF-8 문자 경계를 지키므로 보존량은 소폭 줄 수 있다. `read_file`·`diff`는 지금처럼 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
 
 `run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다. `run`은 `[exit N]` 줄(과 오류 줄)을 먼저 확보하고 그 앞의 출력만 자른다.
 
 ### 7.5 입력 상한과 축약
 
-요청 직전 `items`의 총 문자 수가 `max_input_chars`(기본 400,000)를 넘으면, 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 그래도 넘으면 run 실패 `budget_exhausted`. 이것이 Phase 1의 유일한 context 관리다.
+compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 응답의 `Usage.Input` 또는 `inputChars / 2.4`가 역할의 `context_tokens` 50% 이상이면 checkpoint compaction을 한 번 실행한다. 같은 응답 관측은 다시 arm하지 않으며 delta 응답의 Input은 트리거가 아니다. packet·보호 group과 유지 suffix는 그대로 두고, 제거한 group으로 만든 delta와 기계 필드를 merge한 `# Checkpoint`를 packet 바로 뒤에 넣는다. low-water 25%, checkpoint 상한 5%, 환산 2.4는 고정 상수다. compaction 실패는 `compaction_failed`이며 계속 진행하지 않는다.
+
+그 뒤 `items`의 총 문자 수가 역할별 문자 상한(`context_tokens × 2.4`, §17.1)을 넘을 때만 마지막 방어선으로 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output; <args 머리 80자>; read_output "<call_id>"]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 기존 항목 변경은 compaction과 이 예외 경로뿐이다. 그래도 넘으면 run 실패 `budget_exhausted`.
 
 ### 7.6 예산과 무진전
 
 - `max_total_tokens`(기본 1,000,000, run당 `Input − CachedInput + Output` 누적: 캐시에서 읽지 않은 입력과 출력. 캐시 적중이 입력의 90% 이상이라 전체 입력으로 세면 작은 Task도 끊긴다, 2026-10-06 P2 운영 관측)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
+- 재시작 뒤 이어 가는 implement run의 한도는 같은 attempt·round의 앞선 implement run들이 쓴 토큰·시간을 뺀 값이다 (§17.2). 이어 간 run의 첫 응답 비캐시 입력은 재독 비용이므로 예산에서 제외하되 usage는 전액 기록한다. 남은 한도가 0 이하면 새 run을 즉시 `budget_exhausted`로 닫는다.
+- compaction delta 요청과 compaction 뒤 첫 응답의 비캐시 입력도 재독 비용이므로 예산에서 제외한다 (§17.4). 출력은 모두 더하고 events·runs의 usage는 전액 기록한다. §17.2 예산 이월도 delta 요청·응답을 구분해 같은 제외를 적용한다. 대화 복원은 delta 요청을 대화 snapshot으로 사용하지 않는다 (다음 본 요청 전 중단되면 직전 본 대화를 쓴다).
 - 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
 - 스텝 수·tool 호출 수로는 실패시키지 않는다.
 
@@ -464,17 +474,23 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 ### 8.2 요청
 
 - `POST https://chatgpt.com/backend-api/codex/responses`
-- 헤더: `Authorization: Bearer <access>`, `ChatGPT-Account-ID: <account_id>`, `Content-Type: application/json`, `Accept: text/event-stream`, `OpenAI-Beta: responses=experimental`, `Originator: codex_cli_rs`, `User-Agent: codex_cli_rs`, `session_id: <run id>`.
-- 본문: `{"model","instructions","input":[items],"tools":[{"type":"function","name","description","parameters","strict":false}],"tool_choice":"auto","parallel_tool_calls":false,"reasoning":{"effort":<effort>,"summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`.
+- 헤더: `Authorization: Bearer <access>`, `ChatGPT-Account-ID: <account_id>`, `Content-Type: application/json`, `Accept: text/event-stream`, `OpenAI-Beta: responses=experimental`, `Originator: codex_cli_rs`, `User-Agent: codex_cli_rs`, `session_id: <CacheKey>` (빈 CacheKey는 run id).
+- 본문: `{"model","instructions","input":[items],"tools":[{"type":"function","name","description","parameters","strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":<CacheKey>,"reasoning":{"effort":<effort>,"summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`.
+  - `agent.Spec.CacheKey`를 `codex.Request.CacheKey`로 전달한다. engine이 `<goal>/<task>/a<attempt>/implementer` 또는 `<goal>/<task>/a<attempt>/reviewer`로 채워 같은 attempt·역할의 모든 round·재시작 뒤 이어 간 run에서 같은 값을 쓴다. 헤더 `session_id`와 본문 `prompt_cache_key`는 같은 값이며 CacheKey가 비면 둘 다 RunID다. xAI도 본문 `prompt_cache_key`와 `parallel_tool_calls:true`를 보낸다.
+  - `service_tier`는 `roles.<role>.service_tier` 설정이 있을 때만 본문에 넣는다. 빈 값이면 키 자체를 생략하며 xAI 본문에는 넣지 않는다.
   - Item 변환: message → `{"type":"message","role","content":[{"type":"input_text"|"output_text","text"}]}`, function_call → `{"type":"function_call","call_id","name","arguments"}`, function_call_output → `{"type":"function_call_output","call_id","output"}`. assistant가 돌려준 `reasoning` item은 `encrypted_content`와 함께 그대로 다음 요청에 되돌려 보낸다 (Item.Kind=`reasoning`, 원문 JSON 보존).
 - HTTP client: timeout 없음 대신 `ctx` 취소, 응답 헤더 대기 60s, idle read 120s, redirect 금지, 프록시는 환경(`http.ProxyFromEnvironment`) 사용.
-- SSE: `event:`/`data:` 줄 파싱. 처리 이벤트: `response.output_item.done`(item 수집), `response.completed`(usage: `input_tokens`, `output_tokens`, `input_tokens_details.cached_tokens`), `response.failed`(error.message), `response.incomplete`. 그 밖의 이벤트는 무시한다. `response.completed` 없이 스트림이 끝나면 `provider_unavailable`.
+- SSE: `event:`/`data:` 줄 파싱. 처리 이벤트: `response.output_item.done`(item 수집), `response.completed`(usage: `input_tokens`, `output_tokens`, `input_tokens_details.cached_tokens`), `response.failed`(error.code와 error.message를 각각 Response.ErrorCode·Error에 저장), `response.incomplete`. `event:`가 없으면 data의 `type`으로 이벤트를 판정한다. 그 밖의 이벤트는 무시한다. completed·failed·incomplete 종료 이벤트 없이 스트림이 끝나면 `provider_unavailable`. HTTP 200의 failed 응답 중 `error.code == context_length_exceeded`는 agent loop가 `budget_exhausted`로 분류하며 engine은 인증 실패로 관측하거나 admission을 멈추지 않는다. 다른 failed 응답은 `provider_rejected`다.
 - 재시도: 연결 실패·408·429·5xx는 2,4,8,16,32s 지수 백오프로 최대 5회. `Retry-After`가 있으면 그 값(최대 120s). 그 뒤 `provider_unavailable`. 400·401(refresh 뒤)·403·404는 `provider_rejected`이며 재시도하지 않는다. 429 응답의 `x-codex-*`/`x-ratelimit-*` 헤더는 INFO 로그로 남긴다.
 - 요청·응답 원문은 토큰을 제외하고 events에 저장한다.
 
 ### 8.3 모델 설정
 
 `config.roles.<role>` = `{"model":"gpt-6.1-sol","effort":"high"}` 기본값. 코드는 값을 검증하지 않고 전달한다. provider가 모델을 거부하면 `provider_rejected`이며, 상태 코드와 오류 본문(토큰 제외)을 해당 run의 `note` event(`{"provider_error":"<메시지>"}`)와 WARN 로그에 남긴다. roles는 `theora run` 시작 시 읽으므로 모델을 바꾸면 재시작한다.
+
+`roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값(미전송)이다. Codex 역할에만 쓴다. 코드는 값 자체를 검증하거나 변환하지 않고 그대로 전달하며 잘못된 값은 provider가 400으로 거부한다. **fast = priority**: Fast 등급을 쓰려면 `"service_tier":"priority"`로 설정한다 (`"fast"`를 보내는 것이 아니다).
+
+**관측 (2026-10-06 운영 세션, `gpt-6.1-sol`, effort high).** Codex 카탈로그의 해당 모델은 `service_tiers [{"id":"priority","name":"Fast","description":"2x speed, increased usage"}]`를 제공했다. Responses 본문 `"service_tier":"priority"`는 `completed`였으며 출력 약 800토큰에 14.7s·18.8s, 미지정은 24.8s·32.7s였다. `"service_tier":"fast"`는 HTTP 400 `{"detail":"Unsupported service_tier: fast"}`로 거부됐다. 응답의 `service_tier` 표시는 priority 지정과 미지정 모두 `"default"`였으므로 그 표시만으로 요청 등급의 적용 여부를 판단하지 않는다. 사용자는 Codex 구독 기간 안에 `gpt-6.1-sol` high를 Fast 등급으로 쓰기로 결정했다.
 
 ## 9. Git 규칙 (`core/gitops`)
 
@@ -498,11 +514,12 @@ theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생�
 theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude·xai는 §16.3의 CLI 자격 가져오기. 이미 로그인돼 있으면 덮어쓸지 묻지 않고 거부 (logout 먼저)
 theora logout [--provider codex|claude|xai]     그 provider의 인증 파일 삭제
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
-theora run                                      foreground. 재기동 reset 후 tick 루프
-theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit
+theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
+theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 MAESTRO 절 (§17.5)
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
+theora task tell <goal>/<task> <text>           최신 run에 사람의 operator_message note. 상태 전이 없이 Maestro에게 지시 (§17.5)
 theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec을 고친다 (§16.7)
 theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
 theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
@@ -511,9 +528,12 @@ theora gate                                     현재 tree에서 theora.gate.js
 theora version
 ```
 
-- `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
+- `theora run`의 자식이 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + 자식 pid)을 잡는다. engine·Reset·§17.2 재개는 자식의 것이며 부모는 lock을 잡지 않는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
 - 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다.
-- 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류.
+- 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류, 3 재빌드 뒤 교체 요청 (자식이 부모에게만 쓴다, §17.5).
+- `task answer`·`task retry`·`task tell`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`Tell`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
+- `task tell`은 공백뿐인 text·run이 없는 Task를 거부한다. `running`을 포함한 모든 Task 상태에서 지시를 기록하며 진행 중 attempt를 끊지 않는다. UI `POST /task/tell`은 `task`, `text` form으로 같은 동작을 하고 answer 폼의 Tell 버튼에서 보낸다 (§17.3의 Origin·형식 검사·오류 코드).
+- `status`와 UI `/status`의 `MAESTRO` 절은 `run.state`의 null 아닌 항목을 한 줄씩, 부모 revision이 통합 head와 다르면 `부모 바이너리 revision ≠ head`를 표시한다. 이어서 최신 Maestro run의 `reply`·`escalate` 답 첫 줄과, 그 run의 마지막 event보다 뒤에 기록된 `limit reached`를 표시한다 (§17.5). 표시할 항목이 없으면 절을 생략한다.
 
 Goal JSON:
 
@@ -534,9 +554,9 @@ Goal JSON:
 ```json
 {
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
-  "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
+  "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
-             "max_total_tokens": 1000000, "max_run_duration": "2h", "max_input_chars": 400000,
+             "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
@@ -545,21 +565,27 @@ Goal JSON:
 
 모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
 
+`roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값이다. 빈 값이면 본문 키를 보내지 않는다. Codex 역할에만 설정할 수 있고 claude·xai 역할에 비어 있지 않은 값이 있으면 "roles.<role>.service_tier는 codex provider에만 쓴다"는 설정 오류다. 값 자체는 검증하지 않고 전달한다 (§8.3). 예: `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}`. 역할마다 다른 값을 쓸 수 있으며 `theora run` 시작 INFO("role context window")에 함께 남긴다.
+
+`roles.<role>.context_tokens`는 선택 정수이며 0 또는 생략은 미설정, 음수는 설정 오류다. 역할 예시의 모델은 `theora run` 시작 시 설정 → Codex 카탈로그 → 모델 표 순으로 윈도우를 해석한다 (§17.1). 직접 지정할 때는 예를 들어 `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1050000}`로 쓴다. 표에 없는 모델도 설정 로드는 통과하며, 실행에 필요한 윈도우를 얻지 못할 때만 exit 2다. `limits.max_input_chars`가 있으면 "limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다"는 설정 오류다.
+
 `project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
 
 ## 12. 역할 계약 (Phase 1에서 다시 쓴다)
 
-- `roles/implementer/agent.md`: 목표·Task spec을 읽고, 필요한 파일만 읽고, 구현하고, `run`으로 자기가 쓰거나 바꾼 테스트(바꾼 패키지의 `go test`)를 돌린 뒤 `submit`한다. 포맷·vet·전체 테스트 같은 기계적 검사는 gate가 제출 직후 돌리고 실패 출력을 다음 round로 돌려주므로 implementer는 돌리지 않는다 (중복 실행이 시간과 입력 토큰을 썼다, 2026-10-06 P2 운영 관측). 하지 말 것: 범위 밖 파일 수정, `theora.gate.json` 수정(Task spec이 요구할 때 제외), `.theora`·`.git` 접근, 테스트 삭제·skip, 설계 문서 수정(Task spec이 요구할 때 제외). fix round에서는 gate 출력·findings를 먼저 해결한다.
+- `roles/implementer/agent.md`: 목표·Task spec을 읽고, 필요한 파일만 읽고, 구현하고, `run`으로 자기가 쓰거나 바꾼 테스트(바꾼 패키지의 `go test`)를 돌린 뒤 `submit`한다. 포맷·vet·전체 테스트 같은 기계적 검사는 gate가 제출 직후 돌리고 실패 출력을 다음 round로 돌려주므로 implementer는 돌리지 않는다 (중복 실행이 시간과 입력 토큰을 썼다, 2026-10-06 P2 운영 관측). 계약은 §3.2의 금지 어휘 목록과 `code-structure-policy.md`의 하드 상한(production 파일 600·테스트 파일 900 logical lines, 함수 100 logical lines, cyclomatic complexity 15, nesting depth 4)을 숫자 그대로 적고, 바꾼 패키지에 `go run ./cmd/structurecheck -root <dir>`를 돌리라고 한다 (2026-10-06 P2 운영에서 gate 실패 10건 중 9건이 `t.Helper()`의 `helper`와 복잡도 15 초과였다. [p2-ops-evidence](acceptance/p2-ops-evidence.md)). 하지 말 것: 범위 밖 파일 수정, `theora.gate.json` 수정(Task spec이 요구할 때 제외), `.theora`·`.git` 접근, 테스트 삭제·skip, 설계 문서 수정(Task spec이 요구할 때 제외). fix round에서는 gate 출력·findings를 먼저 해결한다.
 - `roles/reviewer/agent.md`: diff를 읽고 Task spec·`docs/core/DESIGN.md`(대상 저장소가 Theora일 때)와 대조한다. blocking = 요구 미충족, 재현 가능한 결함, 예산·규칙 위반, 요구를 검증하지 않는 테스트, Task spec이 요구하지 않은 `theora.gate.json` 변경. minor는 verdict에 영향 없음. 실행 결과를 꾸미지 않는다. implementer의 summary는 주장이다.
-- 두 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
+- `roles/maestro/agent.md`: §17.5의 운영 판단 역할이다. 고치는 순서는 환경 → 문서 → 후속 Goal이며 파일을 쓰거나 명령을 실행하지 않는다. 등록본 변경은 `update_goal` 뒤 `answer`, 반복 예산 소진은 쪼갠 `add_goal` 뒤 `close_goal`, flake는 견고성 Goal 뒤 `retry`로 처리한다. 사용자 결정·환경 문제는 `escalate`, DESIGN·TASKS와 충돌하는 사람 지시만 `reply`로 되묻는다. Goal에 금지어·허용 경로 체크리스트를 적용하고 토큰 값을 다루지 않는다.
+- 세 역할은 `search`로 위치를 찾고 그 주변만 읽는다. DESIGN은 Task spec이 가리키는 절과 §3만 읽고 처음부터 끝까지 읽지 않는다 (2026-10-06 관측: §17.2~17.5 Goal의 implement run 29개 중 Task 첫 attempt 12개가 995줄 전체를 읽어 run당 약 10만 자, implement run 읽기 312만 자 중 139만 자가 DESIGN이었다. reviewer run 22개는 §3과 대상 절만 읽어 run당 약 1.9만 자). Goal spec은 그래서 절 번호를 적는다 (`OPERATOR-BRIEF.md` 2절). 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다. implementer·reviewer는 checkpoint 뒤 지워진 tool 출력을 `read_output`으로 되찾는다 (§17.4-6). Maestro의 읽기 tool은 `read_file`·`list_dir`·`search`뿐이다 (§17.5).
+- 세 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
 
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
 
 - 모델이 닿을 수 있는 파일시스템은 자기 worktree뿐이다. `run`은 allowlist argv만, cwd는 worktree, 환경은 §6 목록만.
-- 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드하며 읽기만 한다 (§16.1).
+- 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드하며 CLI가 하는 answer·retry·goal close·tell 네 동작만 쓴다 (§17.3).
 - 외부 CLI 실행은 `theora login --provider claude`의 `claude --version` 한 번뿐이다 (§16.3). 실행 중에는 외부 CLI나 그 파일을 읽지 않는다.
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
-- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7).
+- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7).
 - 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
 
 ## 14. 완료 조건 (Phase 1)
@@ -575,7 +601,7 @@ Goal JSON:
 - 모델 이름·effort 값의 유효성: 사용자의 계정과 Codex의 현재 카탈로그가 결정한다.
 - OAuth 파라미터의 현재 유효성: `legacy-core`에서 2026-09-06 기준으로 관측된 값이며 provider가 바꾸면 §8.1-7에 따라 설계를 갱신한다.
 - Windows 서명·Defender 오탐(#324): Phase 1 범위 밖. 바이너리는 사용자가 로컬에서 빌드한다.
-- 운영 자동화·다중 프로젝트·재개·compaction: Phase 2 2차 이후 설계에서 다룬다. §16에 없는 확장점·interface·placeholder를 미리 두는 것은 금지다.
+- 재시작 뒤 이어 가기는 §17.2에서 실행 기록만으로 다룬다. compaction·Maestro 운영 자동화는 §17.4·§17.5의 순서로 다룬다. 다중 프로젝트와 그 밖의 운영 자동화는 여전히 범위 밖이다. §16·§17의 해당 Task가 요구하지 않는 확장점·interface·placeholder를 미리 두는 것은 금지다.
 
 ## 16. Phase 2 1차 — 읽기 전용 UI, 사용량, 두 번째 provider
 
@@ -584,14 +610,14 @@ Goal JSON:
 ### 16.1 읽기 전용 UI (`theora ui`)
 
 - `.theora/data/core.sqlite3`를 열고 `127.0.0.1:7470`에 `http.Server`를 띄운다. 포트는 고정이다 (§8.1-2와 같은 이유로 설정 키를 늘리지 않는다). 사용 중이면 "7470 포트를 쓰는 프로세스를 종료하라"로 exit 1. `run.lock`은 잡지 않는다 (`status`·`log`와 같다). ctx 취소(Ctrl+C)에 `Shutdown`한다.
-- `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). GET만 받는다. 다른 메서드는 405, 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
+- `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). §17.3·§17.5의 쓰기 경로는 POST, 그 밖은 GET만 받는다. 다른 메서드는 405(`Allow`에 허용 메서드), 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
   - `/` → `cmd/theora/ui.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 파일 안에 inline.
   - `/status`, `/status/<goal>` → `theora status [goal]`과 **같은 텍스트** (`text/plain; charset=utf-8`). 같은 함수 `statusOutput`를 호출한다.
   - `/log/<goal>/<task>?attempt=n&run=id` → `theora log`와 같은 텍스트 (`--raw` 없음). `logOutput`를 호출한다. 인자가 틀리면 400.
   - `/run` → `running <pid>` 또는 `stopped`. `run.lock`의 pid와 `processAlive`로 판정한다.
   - `/usage`, `/usage/<goal>` → `theora usage [goal]`과 같은 텍스트 (§16.2, P2-T02에서 추가).
 - 페이지는 5초마다 `/run`·`/status`를 가져와 표로 그린다. Task id는 링크이며 누르면 `/log/<goal>/<task>`를 `<pre>`에 보여 준다 (attempt·run 입력칸 둘). `/usage` 링크 하나. 꾸밈 없음.
-- 상태를 바꾸는 경로는 없다. retry·answer는 CLI다.
+- 운영자 쓰기의 네 POST 경로(answer·retry·goal close·tell)와 위조 방지·폼은 §17.3을 따른다.
 - Go 코드는 `cmd/theora` 안이다. §3.1의 `cmd/theora` 상한을 800에서 1,200으로 올리며 `core/policy`의 값을 같은 PR에서 고친다. HTML은 logical line에 세지 않는다 (structurecheck는 `.go`만 본다).
 
 ### 16.2 사용량 (`theora usage`)
@@ -669,7 +695,7 @@ Item → `messages` 변환:
 - function_call_output → user block `{"type":"tool_result","tool_use_id":<CallID>,"content":<Output>}`.
 - reasoning → assistant block에 `Raw`를 그대로 (thinking block의 `signature` 포함 재전송).
 - 같은 role이 연속되면 content를 하나의 message로 합친다 (Messages API는 role 교대를 요구한다). 순서는 유지하되, user message 안에서는 `tool_result` block을 text block보다 앞에 둔다 (Messages API 요구. loop의 반복 경고가 병렬 tool 결과 사이에 들어올 수 있다). 결과는 Item 목록만으로 정해지므로 이전 요청의 prefix는 바뀌지 않는다.
-- 마지막 message의 마지막 block에 `"cache_control": {"type": "ephemeral", "ttl": "1h"}`를 붙인다.
+- packet(`items[0]`의 user message)의 마지막 block과 마지막 message의 마지막 block에 `"cache_control": {"type": "ephemeral", "ttl": "1h"}`를 붙인다. packet 경계는 같은 role의 checkpoint 등과 합친 뒤에도 packet block 자체에 남는다. system·packet·마지막 message의 셋이며 같은 block이면 중복하지 않아 상한 4 안이다. compaction 뒤에도 instructions·packet prefix를 캐시에서 읽을 수 있다.
 
 **응답 SSE.** 처리 이벤트: `message_start`(`message.usage`), `content_block_start`(`content_block.type` = `text`·`tool_use{id,name}`·`thinking`·`redacted_thinking`), `content_block_delta`(`delta.type` = `text_delta.text`, `input_json_delta.partial_json` 누적, `thinking_delta.thinking`, `signature_delta.signature`), `content_block_stop`(block 확정), `message_delta`(`delta.stop_reason`, `usage.output_tokens`), `message_stop`(종료), `error`(`error.type`·`error.message`, 종료). 그 밖은 무시. `message_stop`·`error` 없이 스트림이 끝나면 `provider_unavailable`.
 
@@ -680,7 +706,7 @@ Response 변환:
 - Status: `end_turn`·`tool_use`·`stop_sequence` → `completed`, `max_tokens` → `incomplete`, `refusal` → `failed`(Error `refusal`), `error` 이벤트 → `error.type`이 `overloaded_error`·`api_error`면 `codex.ErrProviderUnavailable`(백오프 후 재시도. 스트림 중 과부하는 흔하고, `failed`면 engine이 인증 정지로 처리한다), 그 밖은 `failed`(Error = message).
 - Usage: `Input = input_tokens + cache_read_input_tokens + cache_creation_input_tokens`, `CachedInput = cache_read_input_tokens`, `Output = output_tokens`. `message_delta`의 값이 `message_start`의 값을 덮어쓴다.
 
-HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다.
+HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다. 예외: Claude HTTP 400 본문에 `prompt is too long`이 있으면 컨텍스트 초과로 분류하고 재시도하지 않는다. agent loop의 run 실패는 `budget_exhausted`이며 attempt를 소모하되 engine은 인증 관측·admission 정지를 하지 않는다. 다른 400은 그대로 `provider_rejected`다.
 
 ### 16.5 사용 확인 (P2-T04 뒤, main 병합 전)
 
@@ -735,9 +761,255 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 **3. `theora goal update <goal.json>`.** 등록된 Goal의 `title`·`spec`과, 파일에 있는 Task 중 이미 등록된 id의 `title`·`spec`을 고친다. Task 추가·삭제·`deps`·`touches` 변경은 거부한다 (새 Goal을 만든다). `running`인 Task의 spec은 진행 중인 attempt에 반영되지 않고 **다음 attempt의 packet부터** 쓰인다 (packet은 prepare에서 한 번 채워져 그 attempt의 모든 round·review가 재사용한다). `done` Task의 변경은 거부한다. 검증은 `goal add`와 같은 형식 규칙(§10)이다. 한 트랜잭션이며 부분 적용은 없다. 바뀐 항목 수를 출력한다.
 
-**4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 바꾸지 않는다.
+**4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 §17.6의 참조 형식으로 대체한다.
 
 **5. `theora goal close <goal> <reason>`.** 쪼개거나 대체해 더 진행하지 않을 Goal을 닫는다. 그 Goal에 `running` Task가 있으면 거부한다. `done`이 아닌 Task(pending·ready·blocked)를 모두 blocked, reason `closed: <reason>`으로 바꾼다 (schema 변경 없음). Goal 상태는 §4.2대로 `closed`로 계산되고 `status`·UI에 그렇게 보인다. 닫힌 Task는 `task retry`로 다시 열 수 있다 (blocked → ready 기존 전이. 의존이 아직 done이 아니면 pending으로 돌아간다). engine은 closed reason의 blocked Task를 다른 blocked와 같이 다루며 시작하지 않는다.
 
 **6. UI 테스트와 실제 포트.** `TestUICancellationStopsServer`·`TestUIRefusesBusyPort`가 실제 `127.0.0.1:7470`을 잡아, `theora run` 중 운영자가 `theora ui`를 띄워 두면 모든 gate가 실패했다. listen 주소를 `cmd/theora` 내부에서 주입하고(production은 고정 `127.0.0.1:7470`, 설정 키 없음) 두 테스트는 임시 포트(`127.0.0.1:0` 또는 미리 잡은 임의 포트)를 쓴다. 포트 사용 중 오류 문구는 실제로 쓰려던 포트 번호를 담는다 (production에서는 7470).
 
+## 17. Phase 2 2차
+
+> 절 순서가 설계·구현 순서다 (2026-10-06 사용자 결정). 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 각 절은 완료 조건 테스트 이름과 변경 허용 경로를 갖는다. 코드가 파싱하는 블록(§5 schema, §11 config JSON)과 §1~§16의 문장은 그 절을 구현하는 Task의 PR에서 함께 고친다.
+
+범위 밖 (§1.3에 남는다): 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영.
+
+### 17.1 입력 상한
+
+**관측 (2026-10-06, `core.sqlite3`).** `max_input_chars` 400,000자에서 요청당 입력은 최대 106,395 토큰이었다. 사용 모델의 컨텍스트 윈도우(약 1M 토큰)의 1할이다. agent run 108개 중 72개(67%)에서 §7.5 축약이 일어났고 축약된 요청은 1,922건이다. 입력 5만 토큰을 넘는 요청 1,093건에서 요청 payload 길이 / 응답 `Usage.Input`은 평균 3.51, 최소 2.88이다 (payload는 JSON escape와 instructions를 포함하므로 §7.5가 세는 문자 수보다 크다).
+
+**변경.** 상한을 고정값이 아니라 **역할의 모델이 가진 컨텍스트 윈도우**에서 유도한다. `roles.<role>.context_tokens`(§11)가 그 윈도우(토큰)이며, 기본값은 `core/config`의 표에서 모델 이름으로 채운다: `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000 (2026-10-06 사용자 확인값. 표는 실제로 쓰는 모델이 생길 때 늘린다). 값을 정하는 시점은 **`theora run` 시작**이며(설정 로드가 아니다. `status`·`usage`·`ui`·`gate`는 이 값이 필요 없고 로드는 통과한다), 역할마다 이 순서로 처음 얻는 값을 쓴다: (1) 설정의 `roles.<role>.context_tokens`, (2) provider가 codex면 아래 카탈로그의 `max_context_window`, (3) 코드의 표, (4) 없으면 exit 2 ("모델 <m>의 context_tokens를 roles.<role>에 적어라"). 설정값이 있으면 카탈로그·표보다 우선한다. 역할의 문자 상한 = `context_tokens × 2.4` (`gpt-6.1-sol`이면 2,520,000자). 계수의 근거는 §7.5가 세는 것과 같은 기준인 **events의 `model_request.Items` 문자 수 / 응답 `Usage.Input`** 이다: 입력 5만 토큰 초과 1,099건에서 최소 2.48·p1 2.59·p10 2.78·p50 3.16 (2026-10-06. 위 관측의 1,093건은 같은 조건을 §17.1 초안 시점의 DB(agent run 108개)에서 센 것이고, 이 1,099건은 §17.4 시점의 DB(117개)에서 센 것이다). payload 길이 기준의 2.88은 instructions·JSON escape를 포함해 더 크므로 쓰지 않는다. 2.4는 관측 최소 아래라 문자 상한이 실제 윈도우를 넘기지 않는다. 상한은 문자 수로 남긴다 (요청 전에 토큰을 셀 tokenizer가 없다). `limits.max_input_chars` 키는 지운다 (있으면 "roles.<role>.context_tokens로 옮겨졌다"는 설정 오류). 축약 규칙(§7.5)은 이 절에서 바꾸지 않는다 (§17.4).
+
+- `context_tokens`는 정수이며 0은 미설정, 음수는 설정 오류다. 채택한 값과 출처(`config|catalog|table`)를 역할마다 INFO로 남긴다. Codex 역할이 있으면 시작 시 카탈로그를 한 번 읽고, 실패는 WARN 없이 INFO 한 줄 후 표로 간다.
+- §11의 설정 JSON 블록은 테스트가 파싱하므로 이 문서 변경과 `core/config`(표·검증·기본값), `core/agent`의 `Limits.MaxInputChars`를 채우는 engine 코드를 한 Task에서 바꾼다. `agent.Limits`는 그대로 문자 수를 받는다 (역할별로 engine이 계산해 넘긴다).
+- 같은 값을 §17.4의 compaction 수위(윈도우의 50%)가 쓴다. 상한과 수위가 한 숫자에서 나오므로 서로 어긋나지 않는다.
+- 이 절의 Task가 §1.3·§15의 "재개·compaction·Maestro는 뒤로 미룬다 / 확장점 금지" 문장을 §17을 가리키게 먼저 고친다 (§17.2~17.5의 PR이 그 문장과 충돌하지 않도록). 변경 허용 경로: `core/config/`, `core/engine/`(역할별 문자 상한 계산), `core/codex/`(카탈로그 읽기), `cmd/theora/run.go`, `docs/core/DESIGN.md`(§1.3, §7.5, §11, §13, §15), `docs/core/TASKS.md`.
+- **카탈로그 (위 순서의 2).** `theora run` 시작 시 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(legacy-core의 `catalog_observation.go`와 같은 값. 헤더는 §8.2의 `Authorization`·`ChatGPT-Account-ID`·`Originator`·`User-Agent`. §13 허용 host, 토큰은 Bearer로만)을 한 번 읽어 역할 모델의 `max_context_window`가 있으면 그것을 쓰고 INFO로 남긴다. GET 전에 만료 60s 이내의 자격을 §8.1과 같은 규칙으로 refresh한다. 카탈로그 GET 자체는 재시도·backoff하지 않는다. 없거나 실패하면 (3)으로 간다. legacy bridge DB의 2026-09-28 관측에서 gpt-5.6-sol·gpt-6-astra 계열은 `context_window` 272,000·`max_context_window` 872,000이었고 `gpt-6.1-sol`은 아직 없었다. 2026-10-06 실측: 카탈로그에 `gpt-6.1-sol`이 있고 `context_window` 272,000·`max_context_window` 872,000이다 (gpt-6·gpt-5.6 계열도 같고 `gpt-5.5`만 272,000/272,000). 그래서 codex 역할의 `gpt-6.1-sol`은 카탈로그 값 **872,000**을 쓴다 (문자 상한 2,092,800, §17.4 수위 436,000). 표의 1,050,000은 카탈로그를 읽지 못했을 때만 쓰인다.
+- **구현 전 live 확인 (2026-10-06 실측, `gpt-6.1-sol`, effort low, 운영 세션의 scratch probe).** 단일 user message 입력에서 `Usage.Input` 321,713·645,113·919,513 토큰은 모두 `completed`였고, 약 968,000 토큰(3,212,890자)은 **HTTP 200 스트림의 `response.failed`** 로 거부됐다: `error.code` `context_length_exceeded`, `error.message` "Your input exceeds the context window of this model. Please adjust your input and try again." (400이 아니다. 같은 응답의 `truncation`은 `disabled`, `prompt_cache_key`는 `session_id` 헤더 값과 같았다). 그래서 실제 수용 상한은 919K~968K 사이이며 카탈로그의 872,000은 그 아래라 안전하다. 272K에서 막히지 않으므로 `context_window`로 내려가지 않는다. `THEORA_LIVE=1` `TestLiveCodexAdmission`은 이 확인을 재현한다: 약 300K·600K 토큰은 `completed`여야 하고, 약 900K 토큰은 결과(status, `error.code`)를 `t.Log`로 남기며 실패로 보지 않는다 (비캐시 입력 약 1.8M 토큰 1회).
+- 비용: 입력이 커지면 캐시를 놓친 요청 하나의 비캐시 입력도 커져 `max_total_tokens`(§7.6)에 빨리 닿을 수 있다. 변경 뒤 첫 Goal에서 `budget_exhausted` 수와 run당 비캐시 입력을 변경 전과 비교해 이 절에 적는다. **측정 (2026-10-06, [p2-second-evidence](acceptance/p2-second-evidence.md)).** implement run의 `budget_exhausted`는 변경 전 91개 중 10, 변경 뒤 23개 중 0이고, run당 비캐시 입력 평균은 772,753 → 95,969(§17.4 뒤 80,014)다. 변경 전 비용의 꼬리는 문맥 크기가 아니라 §7.5 축약이 앞쪽 item을 바꿔 prefix cache를 통째로 놓친 요청이었다 (restart-implement a1: 요청 8개가 비캐시 1,018,794 중 865,814).
+
+**완료 조건.** `TestContextTokensResolutionOrder`(설정 → 카탈로그 → 표 → exit 2. 표의 세 모델과 접두 일치. 표에 없는 모델은 설정 로드는 통과하고 `run` 시작에서만 거부), `TestInputCapDerivedFromContextTokens`(카탈로그 없이 표 값으로 `gpt-6.1-sol` → 2,520,000자 이하 입력은 축약되지 않고 2,520,001자는 축약된다), `TestMaxInputCharsKeyRejected`, `TestCodexCatalogSetsContextTokens`(fixture 카탈로그 → `max_context_window` 채택, 실패 시 표), `TestLiveCodexAdmission`(`THEORA_LIVE`).
+
+### 17.2 재개와 예산 이월
+
+**관측 (2026-10-06, `core.sqlite3`).** 성공한 implement run 57개는 평균 3.7분·최대 9.8분, 비캐시 입력+출력 평균 528k·최대 3.6M 토큰이다. 지금까지 `interrupted` run은 2개(운영자 재빌드, 각 1.6분·약 72k)뿐이지만 §4.6은 그 attempt 전체를 처음부터 다시 했다. §17.5가 들어오면 `core/**`·`cmd/theora/**`를 바꾼 병합마다 run이 재시작되므로(2일간 merge 31회, 동시 attempt 최대 4) 재시작 비용은 "병합당 진행 중 attempt 전부"가 된다. 재개는 그 비용을 없애기 위한 것이다.
+
+**원칙.** attempt 상태를 새로 저장하지 않는다. 지금 `runs`·`events`·worktree에 있는 것만으로 복원한다. 복원할 수 없으면 §4.6대로 reset한다 (attempt 소모 없음). 재개는 **`theora run` 시작 시** 한 번이며, 그 밖의 시점에 run을 이어 붙이는 경로는 없다.
+
+**중단 시 남는 것.** Ctrl+C·§17.5의 재시작은 열린 run을 `interrupted`로 닫고(§4.5) Task는 `running`으로 둔다. 프로세스가 죽으면 run은 `running`으로 남는다. 두 경우 모두 worktree·브랜치·`.owner`는 남는다 (`fail`은 `interrupted`에서 worktree를 지우지 않는다). 시작 시 먼저 §4.6처럼 열린 run 전부를 `interrupted`로 닫은 뒤 아래 재진입을 판정한다.
+
+**복원 재료.** 현재 attempt(`tasks.attempt`)의 run 행에서 `stage=maestro`를 제외한 뒤: `base_commit`(prepare), `candidate_commit`(마지막 capture), round(가장 최근 run의 `round`), 마지막 gate 출력·findings·dispositions(gate·review·implement run의 `result`), 질문·답(§4.4의 `note`). worktree 경로·브랜치는 attempt 번호로 결정된다 (§4.3-1). implementer 대화는 가장 최근 implement run의 events에서 복원한다:
+1. 그 run의 마지막 `model_request`의 `Items` (요청 직전의 전체 대화. §7.5 축약·§17.4 compaction이 반영된 상태).
+2. 그 뒤의 `model_response`가 있으면 그 `Items`를 붙인다.
+3. 그 뒤의 `tool_result`를 `call_id`로 짝지어 붙인다. 결과가 없는 `function_call`은 제외한다 (§7.2의 incomplete 처리와 같은 규칙. 실행되지 않은 호출을 응답 없이 되돌려 보내지 않는다. 모델은 필요하면 다시 호출한다).
+4. 끝에 user message `# Restart`를 붙인다: "프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라." 이 메시지는 §7.2의 RoundMessage 자리에 들어가며 implement 도중 중단을 이어 갈 때만 보낸다. gate·review를 다시 실행한 뒤 fix round로 들어가는 경우(아래 표)는 `# Round n`만 보낸다 (복원한 대화 위에 새 round가 열리는 것이지 중단된 round를 잇는 것이 아니다). 둘을 함께 보내는 경우는 없다. 단, review-fix를 이어 가는 `# Restart` 메시지에는 submit의 disposition 의무 검증을 위해 현재 findings 본문을 함께 붙인다 (`# Round n` 제목은 붙이지 않는다).
+`model_request`가 없는 implement run은 대화가 없는 것이다 (아래 표). `continued_from`만 있는 연속 run들도 요청이 없다면 모두 건너뛰어 이 판정을 하며, round 1은 대화와 이월 예산을 초기화하고 round ≥ 2는 그 round를 일으킨 gate·review부터 다시 실행한다.
+
+**재진입 (현재 attempt의 가장 최근 run 기준).**
+
+| 가장 최근 run | 재진입 |
+| --- | --- |
+| prepare | §4.6 reset (worktree 삭제, `ready`, attempt 유지). 복원할 것이 없다 |
+| implement, `model_request` 있음 | 같은 attempt·round의 **새 implement run**(새 `runs.id`)을 복원한 대화를 Prior로 시작한다. result에 `"continued_from": <이전 run id>` |
+| implement, `model_request` 없음, round 1 | packet을 다시 채우고(§7.7. prepare의 history와 같은 코드) implement를 처음부터 |
+| implement, `model_request` 없음, round ≥ 2 | 그 round를 일으킨 stage부터: 직전 run이 gate면 같은 candidate로 gate 재실행, review면 review 재실행 (아래 두 행) |
+| capture | worktree HEAD가 직전 `candidate_commit`(없으면 `base_commit`)과 다르면 커밋은 이미 됐다 → HEAD를 candidate로 삼고 gate로. 같으면 capture를 다시 한다 |
+| gate (attempt 안) | 같은 candidate로 gate를 다시 실행한다. 실패하면 fix round이며 implementer 대화는 가장 최근 implement run에서 복원한다 |
+| review | 새 reviewer 대화로 review를 다시 한다 (reviewer는 원래 매 round 새 대화다). packet의 `# Prior findings`는 이전 review run의 `result`와 implement run `result`의 dispositions에서 채운다 |
+| merge (안의 gate 포함) | `git merge-base --is-ancestor <candidate> <branch>`가 참이면 병합은 이미 적용됐다 → `merged_commit` = 현재 통합 브랜치 head로 `AttemptMerged`. 거짓이면 §4.3-6을 6-1부터 다시 한다 (integration worktree는 §4.6대로 다시 만든다) |
+
+복원 실패(worktree 또는 `.owner`가 없음, 브랜치가 없음, events를 읽거나 파싱할 수 없음, run 행이 §4.3 순서와 맞지 않음)는 WARN(`task`·`attempt`·사유)을 남기고 그 Task만 §4.6 reset이다. 다른 attempt 번호의 worktree는 지금처럼 prepare에서 지운다.
+
+**예산 이월.** §7.6의 예산은 run 단위다. 이어 가는 implement run은 같은 `(attempt, round)`의 앞선 implement run들이 쓴 만큼을 뺀 한도로 시작한다: `MaxTotalTokens − Σ(Input − CachedInput + Output)`, `MaxRunDuration − Σ(마지막 agent 실행 event(`model_request`·`model_response`·`tool_call`·`tool_result`)의 at − started_at)`. 합은 **`model_response` events의 `Usage`** 로 계산하되 (`runs` 컬럼은 프로세스가 죽은 run에서 0이다), 앞선 run 중 이어 간 run(`continued_from`이 있는 run)의 첫 응답 `Input − CachedInput`은 아래 규칙대로 그 run의 예산에서도 빠졌으므로 Σ에서도 뺀다 (두 번째 재시작이 첫 재독을 다시 부담하지 않는다). 단, 재시작 뒤 첫 요청은 복원한 대화 전체를 다시 읽고, 캐시가 식었으면 그 입력은 전부 비캐시다 (관측: 같은 프로세스 안에서 gate 뒤 round 2를 이어 간 첫 요청의 비캐시 입력이 p50 66k·p90 80k·최대 97k 토큰, 22건). 이 재독은 Task 탓이 아니므로 **이어 가는 run의 첫 응답은 `Output`만 예산에 더한다** (`Input − CachedInput`은 더하지 않는다. 캐시가 살아 있으면 어차피 0에 가깝다). 사용량 기록(events·`runs` 컬럼·§16.2)은 전액 그대로다. `agent.Spec`에 `Continued bool`을 두고 loop가 첫 응답에서만 이렇게 센다 (§17.4의 compaction 재독도 같은 규칙을 쓴다). 남은 한도가 0 이하면 새 run을 열고 즉시 `budget_exhausted`로 닫는다 (attempt 소모. 정직한 결과다). gate·review·merge는 이월하지 않는다 (reviewer 대화는 새로 시작하고 gate는 자기 timeout이 있다).
+
+**바뀌지 않는 것.** attempt 번호(§4.1), `interrupted`가 attempt를 소모하지 않음(§4.4), 재기동 시 integration worktree 재생성(§4.6), `history`가 `interrupted` run을 `# Previous attempt`에서 건너뜀, provider backoff·auth pause가 메모리에만 있어 재시작 시 초기화되는 것. packet은 prepare에서 한 번 채운다는 §16.7-3의 문장은 재진입 시 다시 채우는 경우(`model_request` 없는 implement, review)에 한해 예외이며, 그때는 `goal update`로 바뀐 spec이 쓰인다.
+
+**§17.5와의 계약.** 재시작하는 쪽이 할 일은 (1) 진행 중 engine을 ctx 취소로 멈추고 30s 안에 돌아오길 기다린 뒤 (2) `run.lock`을 놓고 (3) 같은 인자로 `theora run`을 다시 시작하는 것뿐이다. 재개는 새 프로세스의 시작 절차가 한다. 다른 신호·파일·명령은 없다. 이 절의 테스트에는 §17.2 안의 재시작(프로세스 교체 없이 engine을 멈추고 같은 store로 다시 `Run`)으로 충분하다.
+
+**완료 조건.** `TestE2ERestartContinuesImplement`(implement 도중 중단 → 새 run이 복원 대화와 `# Restart`로 시작, worktree 유지, 한도가 줄어 있음), `TestE2ERestartRedoesGate`, `TestE2ERestartSkipsAppliedMerge`, `TestE2ERestartFallsBackToReset`(worktree 없음 → §4.6), `TestConversationFromEventsDropsUnansweredCalls`, `TestRestartCarriesBudget`(이월 뒤 한도 0 이하 → 즉시 `budget_exhausted`), `TestContinuedRunSkipsFirstInput`(첫 응답의 비캐시 입력은 예산에 안 들고 usage에는 든다). 변경 허용 경로: `core/engine/`, `core/agent/`(`Spec.Continued`와 budget), `core/store/runs.go`·`events.go`(attempt별 run·event 조회가 필요하면), `docs/core/DESIGN.md`(§1.1 마지막 항목, §1.2 표 첫 행, §1.3, §4.6, §7.6, §15의 "재개" 문장을 이 절을 가리키게 고친다), `docs/core/TASKS.md`. 식별자에 `resume`·`recover`·`replay`·`preserved`를 쓰지 않는다 (§3.2).
+
+### 17.3 UI 쓰기 동작
+
+**구현 전 (base `core/p2` 2026-10-06).** `task answer`·`task retry`의 본체는 store가 아니라 `cmd/theora/tasks.go`다: `.theora/data/task.lock`(O_EXCL, 프로세스 간) → retry면 `store.DependenciesDone` 조회 → `graph.Next` → answer면 `note` event append → `ApplyTransition`. note와 전이는 별도 호출이며 파일 lock이 둘을 묶는다 (`2dbb082c` 기준). `goal close`(§16.7-5)는 이미 `core/store/goal_close.go`의 `CloseGoal(ctx, goal, reason) (int, error)`가 **단일 트랜잭션**으로 있고 `cmd/theora/tasks.go`가 부른다. `goal update`도 `store.UpdateGoal(ctx, data)` 한 트랜잭션이다. engine은 자기 전이에 `task.lock`을 잡지 않으며 store의 `ApplyTransition`이 트랜잭션 안에서 전이를 다시 검증하므로 다른 프로세스의 쓰기와는 이미 공존한다.
+
+**동작 계층을 store로 내린다.** answer·retry를 `core/store`의 메서드로 옮겨 각각 **SQLite 트랜잭션 하나**로 만들고, 기존 `CloseGoal`·`UpdateGoal`에는 호출자 표시 `by`를 더한다. CLI·UI·§17.5 Maestro(engine 안)가 같은 넷을 부른다. `now`는 store가 `time.Now`로 잡는다 (§3.2의 시계 주입 금지는 engine·agent에만 걸린다. 기존 `CloseGoal`과 같다).
+
+```go
+func (s *Store) Answer(ctx, ref graph.TaskRef, text, by string) error        // 새 메서드. needs_input blocked만. operator_answer note + Answer 전이를 한 트랜잭션에
+func (s *Store) Retry(ctx, ref graph.TaskRef, by string) error               // 새 메서드. blocked → ready(의존이 남았으면 pending, §4.2), attempt 0. 의존 조회도 같은 트랜잭션 안. operator_action note 포함
+func (s *Store) CloseGoal(ctx, goal, reason, by string) (int, error)         // 기존 메서드에 by를 더한다. running Task가 있으면 거부. 바꾼 Task 수
+func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // 기존 메서드에 by를 더한다 (§16.7-3)
+```
+
+검증은 지금과 같다 (`graph.Next`가 전이를, store가 트랜잭션 안에서 다시). 빈 답·빈 사유·빈 `by`는 인자 오류다. `by`는 `human` 또는 `maestro`뿐이다. `task.lock`은 트랜잭션이 대신하므로 **지운다**. `cmd/theora/tasks.go`는 인자 처리와 종료 코드만 남는다 (인자 오류 2, 전이 거부·그 밖 1. 지금과 같다).
+
+**요청.** `theora ui`는 GET에 더해 아래 세 경로와 §17.5의 `/task/tell`에 POST를 받는다. 본문은 `application/x-www-form-urlencoded`, 응답은 `text/plain`.
+
+| 경로 | 필드 | 성공 |
+| --- | --- | --- |
+| `POST /task/answer` | `task`=`<goal>/<task>`, `text` | 200 `ok` |
+| `POST /task/retry` | `task` | 200 `ok` |
+| `POST /goal/close` | `goal`, `reason` | 200 `closed <n> tasks` |
+
+오류: 인자·형식 오류 400, store가 전이를 거부(blocked가 아님, needs_input이 아님, running Task가 있음, 없는 Task) 409, 그 밖 500. 본문은 오류 문자열 한 줄이다. 쓰기 경로에 GET은 405(`Allow: POST`), 다른 경로에 POST는 지금처럼 405(`Allow: GET`).
+
+**위조 방지.** 기존 Host 검사(§16.1)에 더해, POST에 `Origin` 헤더가 있으면 `http://127.0.0.1:7470` 또는 `http://localhost:7470`이어야 한다. 아니면 403. 브라우저는 POST에 항상 `Origin`을 보내므로 다른 사이트의 form·fetch는 여기서 막힌다 (`Origin: null`도 막힌다). `Origin`이 없는 요청(curl 등 로컬 비브라우저)은 허용한다. 같은 사용자가 CLI로 할 수 있는 일이다. `Content-Type`이 위 형식이 아니면 400. 세션·토큰·쿠키는 두지 않는다. 바인드는 여전히 127.0.0.1만이다. §13의 "`theora ui`는 읽기만 한다"를 "CLI가 하는 answer·retry·goal close·tell 네 동작만 쓴다"로 고친다.
+
+**페이지.** 상태 표는 5초마다 다시 그려지므로(§16.7 관측 5) 입력 폼을 표 밖에 둔다: 표 아래 폼 하나(`task` 입력칸 — 표의 Task id를 누르면 채워진다 —, `text` textarea, `Answer`·`Retry` 버튼)와 `goal`·`reason`·`Close` 폼 하나. 동작 뒤 응답 본문을 폼 옆에 쓰고 즉시 `poll()`한다. 꾸밈 없음.
+
+**동시 `theora run`.** 바뀌는 것이 없다. engine은 tick마다 DB를 다시 읽으므로 answer·retry로 `ready`가 된 Task는 다음 tick에 시작된다. `running` Task에는 어떤 동작도 전이 표(§4.2)가 거부한다.
+
+**기록.** 사람의 지시는 `events`에 남아야 한다 (§5: events가 유일한 실행 증거다). `Answer`는 지금처럼 `operator_answer` note를 남기고(engine이 읽는다), `Retry`·`CloseGoal`·`UpdateGoal`은 영향받는 각 Task의 가장 최근 run에 `note` `{"operator_action":{"by":<by 인자>,"action":"retry"|"close_goal"|"update_goal","reason"|"changed":..}}`를 같은 트랜잭션 안에서 append한다. `Answer`의 `operator_answer` payload에도 `by`를 더한다 (engine의 `operatorAnswer`는 `Question`·`Answer`만 읽으므로 호환된다). run이 하나도 없는 Task(시작 전)는 note를 받을 곳이 없으므로 `tasks` 행의 변경 자체가 기록이다. `by`는 호출자가 준다 (CLI·UI는 `human`, §17.5 Maestro는 `maestro`). `theora log`는 이 note를 다른 note처럼 보인다. `UpdateGoal`의 `changed`는 변경된 레코드의 새 `title`·`spec`을 `goal`·`task` 객체로 담는다. Goal 레코드 변경은 그 Goal의 모든 Task에 영향을 주며, Task만 바꾸면 바뀐 Task에만 기록한다. 변경 없는 update는 note도 남기지 않는다.
+
+**완료 조건.** `TestStoreAnswerIsOneTransaction`(note 없이 전이만 남는 경우가 없다), `TestStoreCloseGoalRefusesRunning`(기존 동작 유지 + `by` note), `TestStoreWritesRecordBy`(넷 모두 note에 `by`), `TestUIAnswerRetryClosePost`(CLI와 같은 결과·같은 오류 문구), `TestUIRejectsForeignOrigin`(403), `TestUIWriteNeedsPost`(GET → 405), 기존 `TestUIServesStatusLogAndRunState`의 405 단언 유지. 변경 허용 경로: `core/store/`, `cmd/theora/tasks.go`·`ui.go`·`ui.html`·`ui_test.go`·`main.go`, `docs/core/DESIGN.md`(§10, §13, §16.1의 "상태를 바꾸는 경로는 없다"), `docs/core/TASKS.md`. `cmd/theora`는 지금 약 1,015줄이며 tasks.go가 줄고 ui.go가 늘어 1,200 안에 들어야 한다.
+
+### 17.4 축약 개선 (§7.5)
+
+**§7.5가 하는 일.** 요청 직전 대화(`items`)의 총 문자 수가 `max_input_chars`를 넘으면 가장 오래된 `function_call_output`부터 `Output`을 `[elided: N bytes of <tool> output]`로 바꾼다. Theora 자체 로직(`core/agent` `elideInput`)이며 provider 기능이 아니다. 정보를 버릴 뿐 "무엇이 있었는지"도 남기지 않으므로 모델은 지운 파일을 다시 읽는다.
+
+**관측 (2026-10-06, `core.sqlite3`, implement·review run 117개, 요청 3,215건).** 요청은 `gpt-5-codex` 1건을 빼면 전부 Codex `gpt-6.1-sol`이다. Claude·xAI는 live smoke 외에 implement·review run이 없어 아래 수치는 Codex만의 것이다. 축약된 요청 2,057건(64%). provider가 서버 쪽에서 입력을 줄인 징후는 없다: 요청 payload 길이 / 응답 `Input`이 최소 2.77·p10 2.93·p50 3.23(축약 요청), 최소 2.82·p50 3.73(무축약)으로 안정적이라 보낸 전부가 세어졌다 (서버가 잘랐다면 이 비율이 치솟는다. 이 비율은 절삭 판정용이며 상한 계수는 §17.1의 Items 기준 2.4다). §8.2 본문은 `truncation`을 보내지 않으므로 Responses 기본값 `disabled`(초과 시 400)이고, §16.4의 Claude 본문에도 절삭·compaction 옵션이 없다. 요청 단위 캐시 적중(`CachedInput / Input`)은 **무축약 0.916(1,157건, 평균 입력 29k 토큰), 축약 0.952(2,057건, 평균 51k)** 다. §17 초안의 가설(축약 지점이 밀려 prefix가 캐시를 놓친다)은 요청 단위에서도 확인되지 않았다. run당 요청 수 p50 18·p90 66·최대 91, 대화 항목 수 p50 68·p90 151·최대 196. 축약은 `max_input_chars` 400k(≈100k 토큰, 최대 입력 106,395)에서 일어났다.
+
+**출처.** 세 설계를 비교해 장치를 골랐다 (2026-10-06).
+- igor-sir `main`의 2026-07-17 원안(`src/compaction.ts` 256줄): 직전 응답 usage로 계측, 1단계 **제자리 스텁**(`[compacted 12.4KB] bash: cargo test`처럼 도구명·크기·머리 80자, 모델 호출 0), 2단계 자유 요약(fail-open). 근거는 auto-relay 실측(세션 컨텍스트 15K→349K, 150K~350K 구간의 출력 병리, 부피의 지배 성분은 오래된 tool_result).
+- igor-sir `codex/archive-rpc-current-20260803`의 2026-07-29 repeatable checkpoint(`docs/design/IG18-CONTEXT-COMPACTION.md`, 1,558줄): 완결 causal group 단위 제거, provenance로 보호, **구조화 checkpoint delta**(11개 필드, strict schema)를 이전 checkpoint와 merge(결정·제약은 합집합, 상태·blocker·남은 일은 교체), 완료 효과는 모델 텍스트가 아니라 tool receipt에서 기계 생성, **fail-closed**, append-only ledger와 복구 CLI, A/B 평가 corpus. 9월의 `astra-compaction-780k`는 872K 윈도우 모델에 high-water 780K·checkpoint 50K를 두었다 ("다음 입력·도구 결과·출력에 92K를 남긴다").
+- Theora `legacy-core`의 Context Paging(`docs/context-and-compaction.md`): 요약 없이 완결 group의 가장 오래된 prefix를 보관 manifest로 page-out하고 모델이 `source.read`로 되찾는다. 큰 tool 결과는 상시 2 KB 발췌 + exact-open 참조. 측정값은 없었다.
+
+**비용 모델 (2026-10-06 사용자 확인).** 캐시 적중 입력도 요금이 있다 (쌀 뿐이다). 줄여야 할 순서는 비캐시 입력, 캐시 포함 전체 입력(= 요청 수 × 그 시점 문맥), 출력이다. p2-ops implement는 요청 396개에 전체 입력 19.6M·비캐시 1.2M·요청당 평균 문맥 49.5k였고, 문맥을 가장 많이 차지한 것은 `read_file` 115회 943k자였다. 그래서 이 절의 장치는 셋 다 비용 지렛대다: compaction은 요청당 문맥을, 병렬 호출은 요청 수를, 되찾기는 다시 읽는 양을 줄인다. `store:true`(서버 측 대화 상태)는 청구 토큰을 줄이지 않고 events 기반 복원(§17.2)과 provider 균일성을 깨므로 쓰지 않는다 (§8.2 `store:false` 유지).
+
+**결정.** §7.5를 세 장치로 바꾼다. 요약 대신 되찾기만 두는 legacy 방식은 택하지 않는다 (Theora의 tool 결과는 worktree를 다시 읽으면 되는 것이 대부분이라 보관소가 필요 없고, 결정·열린 문제는 되찾기로 복원되지 않는다). 대신 되찾기는 tool 하나로 얻는다.
+
+**1. 계측.** 트리거는 문자 수가 아니라 **직전 응답의 `Usage.Input`**(provider가 센 서빙 컨텍스트. Codex는 `input_tokens` 전체, Claude는 §16.4대로 세 입력 합)이다. 응답마다 기록해 두고 다음 요청 전에 판정한다. 수위는 역할의 `context_tokens`(§17.1)의 **50%** 다 (`gpt-6.1-sol` 525,000, `grok-4.7` 250,000, Opus 500,000). 두 조건 중 하나면 compaction한다: (a) 직전 응답 `Input ≥ 0.5 × context_tokens`, (b) 요청 직전 `inputChars / 2.4 ≥ 0.5 × context_tokens` (b는 run의 첫 요청과, 직전 응답 뒤 tool 결과가 붙어 커진 경우를 잡는다. 보수 환산이라 실제보다 먼저 걸린다). 출력·reasoning 토큰은 세지 않는다. low-water는 윈도우의 **25%**(compaction 뒤 raw로 남는 양. `gpt-6.1-sol` 262,500), checkpoint 상한은 윈도우의 5%(토큰 환산 2.4자. `gpt-6.1-sol` 52,500). 세 비율은 상수이며 설정 키가 아니다. 90%에서 한 번보다 50%에서 두 번을 택한 이유(2026-10-06): 의도(packet)는 어느 수위든 보호되고, delta는 매번 원문에서만 만들어 기계 merge하므로 횟수가 늘어도 손실이 누적되지 않으며, 구간이 짧을수록 결정 하나당 요약 충실도가 높고, 요청당 캐시 입력은 수위에 비례해 비용도 싸다. 실제 비교는 A/B 도구(자가개선 단계)가 생기면 90/45 대 50/25로 한다. §17.1의 문자 상한(`context_tokens × 2.4`)은 그대로 마지막 하드캡이다.
+
+**2. 2단계 compaction (checkpoint).** 1의 조건이 되면 다음 요청 전에 한 번 실행한다. 같은 관측으로 두 번 arm되지 않는다. planner는 **순수 함수** `planCompaction(items, window) (plan, error)`이고 요약 요청은 주입된 함수로 받는다 (아래 A/B 평가를 나중에 붙이기 위해서다).
+- **보호.** `items[0]`(packet), 종류별 가장 최근 `# Round n`·`# Restart`·`# Operator answer` 메시지(engine이 넣은 user message. 그보다 오래된 round 메시지는 제거 대상), 결과가 없는 `function_call`이 든 group, 가장 최근 완결 group, 이전 `# Checkpoint` 메시지(merge 재료로 쓰고 새 것으로 교체). 메시지에 provenance 필드를 두지 않고 engine이 넣는 메시지의 제목(`# `로 시작)으로 가른다. loop가 넣는 안내문("submit 또는 tool을 호출하라" 등)은 보호하지 않는다.
+- **단위.** causal group = 응답 하나의 items(reasoning·message·function_call)와 그 `function_call_output`들. group을 가르지 않는다 (5의 병렬 호출로 group 하나에 호출이 여럿일 수 있다).
+- **범위.** 보호 대상을 뺀 나머지 중 **가장 오래된 완결 group부터** 제거하며, 남는 것(보호 + 유지 suffix)의 `chars/2.4 + checkpoint 상한`이 low-water 이하가 되는 가장 작은 제거로 멈춘다. 제거할 group이 없거나 보호 대상만으로 low-water를 넘으면 compaction 실패(아래).
+- **checkpoint 메시지.** `items[0]` 바로 뒤에 user message `# Checkpoint` 하나. JSON이며 두 부분이다.
+  - **기계 생성 (agent가 직접).** `changed_files`: worktree에서 `git status --porcelain`과 `git diff --stat <base_commit>`(§7.3 `diff`가 쓰는 `readGit`). `commands`: 제거된 group의 `run` 호출마다 `{call_id, argv, exit}`(`[exit N]` 줄에서). `rounds`: 제거된 `# Round n` 메시지마다 `{round, kind: gate|review, passed|findings 수}`. `retired_outputs`: 제거된 모든 tool 호출의 `{call_id, tool, args 머리 80자, bytes}` (되찾기 locator. legacy의 archive 목록에 해당). `generation`: 몇 번째 checkpoint인지.
+  - **모델 생성 (delta).** 같은 role·provider·model·effort로 **별도 요청 하나**, tools 없음, instructions는 코드 상수: "제거되는 기록에서 다음 필드의 **증분**만 JSON으로 적어라: `decisions`(내린 결정과 거절한 선택), `open_findings`(아직 안 고친 gate 실패·finding), `blockers`, `remaining_work`, `notes`(파일·심볼 경로 등 다시 찾기 어려운 사실). 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열". 입력은 제거되는 items를 텍스트로 직렬화한 user message 하나(`reasoning`의 `Raw` 제외, 이전 checkpoint 제외). 응답 text를 JSON으로 파싱하며 모르는 필드·`changed_files` 등 기계 필드는 거부한다.
+  - **merge.** 이전 checkpoint가 있으면 `decisions`·`notes`는 중복 제거 합집합, `open_findings`·`blockers`·`remaining_work`는 delta가 null이 아니면 교체. `commands`·`rounds`·`retired_outputs`는 이어 붙인다 (checkpoint의 5% 문자 상한을 넘으면 세 목록에서 오래된 항목부터 접어 생략 개수만 남긴다. 모델 필드와 changed_files만으로 상한을 넘으면 실패한다).
+- **결과.** `items = [items[0], # Checkpoint, 유지 suffix...]`. 제거된 reasoning item은 사라진다 (유지 suffix의 것은 그대로).
+- **실패 = run 실패 `compaction_failed`** (§4.4 enum에 추가. attempt 소모, salvage 저장. igor-sir 2세대의 fail-closed와 같다. 조용히 절삭해 계속 가지 않는다). 실패 사유: 제거할 group 없음, 보호 대상만으로 초과, 요약 응답이 incomplete(출력 상한 포함) 또는 schema 불일치, checkpoint가 상한 초과, 결과가 줄지 않음. 요약 요청의 provider 오류는 다른 요청과 같다 (`provider_unavailable`·`provider_rejected`). 재시도는 없다 (사용자 결정 2026-10-06: 실패면 멈춘다). 별도로, provider가 **컨텍스트 초과**를 돌려주면(Codex는 400이 아니라 HTTP 200 스트림의 `response.failed`에 `error.code` `context_length_exceeded`(§17.1 실측. 지금 §8.2의 SSE 처리는 `error.message`만 읽으므로 `error.code`도 읽어 `Response`에 담는다), Claude는 400 본문 "prompt is too long"(미실측. 문서상의 문자열)) 지금의 §8.2·§16.4는 그것을 `provider_rejected`로 보아 engine이 인증 실패처럼 admission을 멈춘다. 이것을 run 실패 `budget_exhausted`로 분류한다 (attempt 소모, 다른 Task는 계속). 이 분류는 compaction 유무와 무관한 결함 수정이며 첫 Task에 넣는다.
+
+**3. 1단계 스텁 (지금의 elision, 마지막 방어선).** compaction 뒤에도, 또는 compaction이 아직 arm되지 않았는데 `inputChars`가 §17.1의 문자 상한을 넘으면 지금처럼 가장 오래된 `function_call_output`부터 바꾸되 스텁에 "무엇이 있었는지"를 남긴다: `[elided: N bytes of <tool> output; <args 머리 80자>; read_output "<call_id>"]`. 그래도 넘으면 `budget_exhausted` (지금과 같다).
+
+**4. 되찾기 tool `read_output`.** 둘 다 역할. 인자 `call_id`, `offset?`, `limit?`(줄 단위, `read_file`과 같은 기본·상한). checkpoint의 `retired_outputs`나 1단계 스텁에 적힌 `call_id`의 **`events`에 저장된 `tool_result` 원문**(§7.4 상한이 적용된 것)을 돌려준다. 같은 Task의 모든 run에서 찾는다 (§17.2 재개 뒤 이전 run의 것도). 모르는 `call_id`는 거부. `agent.Spec`의 콜백 `ReadOutput(callID) (string, error)`을 engine이 store 조회로 채운다 (agent → store import 금지 유지). legacy의 `source.read`가 하던 일을 보관소 없이 `events`로 한다.
+
+**5. 병렬 tool 호출.** §8.2 본문의 `parallel_tool_calls`를 `false`에서 **`true`** 로 바꾼다 (xAI 본문도 같다. Claude는 원래 응답당 여러 `tool_use`를 낸다). §7.2 루프는 이미 응답의 호출을 순서대로 실행하고 종료 tool 뒤의 호출을 무시하므로 바뀌는 코드는 본문 한 필드다. 효과는 요청 수 감소이며 캐시 포함 전체 입력이 그만큼 줄고, 직전 응답의 reasoning·호출 항목이 요청마다 새로 들어가는 비캐시 몫도 호출 수만큼 나뉜다. 쓰기 호출이 섞여도 순서 실행이라 의미는 같다. §17.4의 group 정의(응답 하나 = group 하나)는 이미 다중 호출을 전제한다.
+
+**6. 부분 읽기와 출력 꼬리.** 관측(2026-10-06, implement·review run 117개): `read_file` 1,163회·8.7MB로 tool 출력의 절반이고(`run` 525회·3.7MB, `search` 262회·1.0MB), 73%가 이미 `offset`·`limit`를 쓰지만 `limit` 2000(= 사실상 전체 읽기)이 28회, 같은 파일을 한 run에서 다시 읽은 것이 139회, 상한에 잘린 tool 결과가 127건이다. 세 가지를 바꾼다.
+- `read_file` 결과 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`를 붙인다. 모델이 파일 크기를 알고 범위를 고르게 한다. 기본 `limit`를 400에서 **200**으로 내린다 (출력 p50 4.4KB ≈ 100줄). 최대 2,000은 그대로다.
+- 역할 계약(§12 두 파일): "`search`로 위치를 찾고 그 주변만 읽는다. 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다 (5의 병렬 호출. 요청 하나로 끝난다). checkpoint 뒤 지워진 tool 출력은 `read_output`으로 되찾는다". 다중 범위 인자는 두지 않는다 (병렬 호출이 같은 효과를 낸다).
+- §7.4의 `run`·`search` 잘림을 **머리 1/4 + 꼬리 3/4**로 바꾼다 (지금은 꼬리를 잘라 `[exit N]`만 남긴다. `go test`의 FAIL과 요약은 끝에 있어 모델이 실패를 못 보고 다시 돌린다). 잘린 자리에 `[truncated N bytes]`를 넣는다. `diff`는 지금처럼 끝을 자른다 (순서가 의미다).
+
+**7. prefix cache 유지 (사용자 원칙 2026-10-06).** 첫째, compaction 전까지 prefix cache는 깨지지 않는다. 둘째, compaction 뒤에도 가능한 만큼 유지한다.
+- **compaction 전까지 `items`는 append-only다.** 기존 항목을 바꾸는 것은 compaction뿐이다. 지금 허용되는 변경 중 마지막 응답 안의 제거(§7.2의 incomplete·종료 tool 뒤 호출 제거)는 꼬리라 prefix를 깨지 않으므로 그대로다. §7.5 스텁(3)은 기존 항목을 바꾸지만 compaction이 50%에서 먼저 돌므로 compaction을 못 돈 예외 경로에서만 실행된다. `instructions`·tool 목록은 run 안에서 바이트가 같다 (지금도 그렇다).
+- **캐시 키를 attempt 단위로 고정한다.** 지금 Codex 요청의 `session_id` 헤더는 `runs.id`라 round·재개마다 바뀌어 provider가 캐시를 다른 곳에서 찾을 수 있다 (round 2 첫 요청의 비캐시 입력 p50 66k·max 97k의 유력한 원인. §17.2 관측). `agent.Spec.CacheKey` = `<goal>/<task>/a<attempt>/<role>`을 두고 §8.2 헤더 `session_id`와 본문 `prompt_cache_key`에 같은 값을 보낸다 (xAI 본문도 같다. Claude는 내용 기준이라 키가 없다). 같은 attempt·같은 역할의 모든 round·재개 run이 같은 키를 쓴다. reviewer는 instructions·대화가 다른 prefix 계열이라 `/reviewer`로 갈라지고, Maestro run은 `<goal>/<task>/maestro`다.
+- **compaction 뒤 packet까지의 prefix는 그대로다.** checkpoint는 `items[0]` 뒤에 들어가므로 `instructions`·tools·packet은 바이트가 같다. Codex는 자동 prefix 일치로 그만큼 적중한다. Claude(§16.4)는 경계가 있는 prefix만 재사용하므로 **packet 메시지의 마지막 block에도 `cache_control`을 둔다** (system, packet, 마지막 message의 셋. 상한 4). compaction 뒤 첫 요청은 instructions+packet만 적중하고 나머지는 새로 쓴다 (감수하며, 그 비캐시 입력은 예산에서 뺀다. 아래).
+- 측정: round 2 첫 요청과 재개 첫 요청의 비캐시 입력(키 고정 전후), compaction 뒤 첫 요청의 `CachedInput`(packet 길이 이상이어야 한다).
+
+**기록과 예산.** 요약 요청·응답은 같은 run의 `model_request`·`model_response` event이고, 그 앞에 `note` `{"compaction":{"generation":n,"removed_items":..,"input_before":<직전 Input>,"chars_after":..,"checkpoint":<JSON>}}`를 남긴다. 직전 `model_request`에 compaction 전 items 전체가 있으므로 복구 자료는 따로 두지 않는다 (`theora log`로 본다). usage는 run에 전액 합산되나(§16.2 변경 없음), **요약 요청의 비캐시 입력과 compaction 뒤 첫 응답의 비캐시 입력은 §7.6 예산에 더하지 않는다** (§17.2의 재시작 재독과 같은 규칙. 둘 다 Task 탓이 아닌 재독이다. 출력은 더한다). Claude provider의 prefix cache는 checkpoint 지점부터 다시 쌓인다 (감수한다). 재개(§17.2)는 영향받지 않는다.
+
+**가져오지 않은 것 (지금은).** igor-sir의 **A/B 평가 corpus**는 자가개선 Analyst(§1.3) 단계에서 필요해지므로 그때 붙인다. 그래서 planner를 순수 함수로, 요약 요청을 주입으로 둔다 — corpus를 events의 `model_request`에서 만들어 두 planner를 같은 입력으로 돌릴 수 있게. 복구 CLI는 다음 attempt의 salvage가 대신한다. legacy의 보관 manifest·generation chain·park은 events와 `compaction_failed`가 대신한다. 메시지 provenance 필드는 제목으로 충분하다.
+
+**측정.** 이 절이 병합된 뒤 첫 Goal(implement run 20개 이상)의 events로 아래를 재어 이 절에 적고 수위(50%·25%·5%)를 조정한다. SQL로 구하며 CLI는 늘리지 않는다.
+- run당 compaction 횟수, 요약 요청의 토큰, `compaction_failed` 수와 사유, 1단계 스텁이 실행된 요청 수, 입력 초과 `budget_exhausted` 수.
+- 요청 수, 요청당 `CachedInput / Input`, 비캐시 입력과 캐시 포함 전체 입력의 run당 합 (compaction·병렬 호출 전후. p2-ops 기준값: 요청 396, 전체 19.6M, 비캐시 1.2M).
+- `read_file` 바이트와 호출 수의 run당 합, `limit` 2000 호출 수, 같은 파일 재독 수, 잘린 `run` 결과 수 (기준값은 위 관측).
+- `read_output` 호출 수와 그중 checkpoint 뒤에 같은 경로를 `read_file`로 다시 읽은 횟수.
+- Claude·xAI를 implement에 쓰는 첫 Goal에서 provider별로 반복한다.
+
+**완료 조건.** `TestCompactionTriggersAtHalfWindow`(직전 Input 또는 chars 추정이 50% 이상 → 다음 요청 전 1회, 재arm 없음. 윈도우별 세 값), `TestCompactionKeepsCallPairs`, `TestPlanCompactionIsPure`(같은 items·window → 같은 plan, 부작용 없음), `TestCompactionProtectsPacketAndLatestRound`, `TestCheckpointMechanicalFields`(changed_files·commands·retired_outputs가 git과 tool 결과에서 나오고 모델 delta의 같은 키는 거부), `TestCompactionMergesCheckpoints`(합집합·교체·null 규칙), `TestCompactionFailureFailsRun`(`compaction_failed`, salvage, attempt 소모), `TestCompactionCostExcludedFromBudget`, `TestElisionStubKeepsHead`, `TestReadOutputReturnsRetiredResult`(이전 run의 것 포함, 모르는 id 거부), `TestCodexBodyEnablesParallelToolCalls`, `TestContextOverflowIsBudgetExhausted`(Codex·Claude 400 본문 fixture → `budget_exhausted`, admission 정지 없음), `TestReadFileHeaderAndDefaultLimit`, `TestRunOutputKeepsTail`, `TestItemsAppendOnlyUntilCompaction`(compaction 전 요청들의 `model_request` Items가 서로 prefix), `TestCodexCacheKeyStablePerAttempt`(round·재개 run의 `session_id`·`prompt_cache_key`가 같다), `TestClaudePacketCacheBreakpoint`. 변경 허용 경로: `core/agent/`, `core/engine/`(`ReadOutput` 콜백, `compaction_failed` 처리), `core/store/events.go`(`call_id`로 `tool_result` 조회), `core/codex/`·`core/claude/`(본문 필드, 400 분류), `roles/implementer/agent.md`·`roles/reviewer/agent.md`, `core/graph/`(failure enum), `docs/core/DESIGN.md`(§4.4 enum·분류, §7.3 tool 표와 `read_file` 기본값, §7.4 잘림 규칙, §7.5 본문, §7.6 예산 제외 규칙, §8.2 `parallel_tool_calls`·`session_id`·`prompt_cache_key`와 400 분류, §16.4 cache_control 위치, §16.4 오류 분류, §1.2 표의 "Context Paging" 행), `docs/core/TASKS.md`. Task는 셋 이상으로 쪼갠다: 병렬 호출·캐시 키·400 분류·부분 읽기·출력 꼬리, 스텁·`read_output`·계측, checkpoint·merge·실패 처리.
+
+### 17.5 Maestro
+
+`OPERATOR-BRIEF.md` 3~5절(감시, 상태별 행동, 후속 Goal)과 4절의 "run 프로세스 종료 → 재시작"을 `theora run` 안으로 옮기고, 사람이 Maestro에게 말을 거는 통로를 둔다. 6절(사용 확인, 증거 파일, `main` PR·병합)과 브라우저 로그인은 사람의 몫으로 남는다. 설정 변경(`max_parallel_tasks`, `roles.*.model`)도 사람이 한다 (Maestro는 설정 파일을 쓰지 않는다).
+
+**판단 주체.** 읽고 판단해야 하는 것은 **세 번째 역할 `maestro`**(모델)이고, 그 밖은 engine·`cmd/theora`의 규칙이다. §1.3의 "역할 추가" 금지는 이 역할에 한해 푼다.
+
+| 관측 | 주체 |
+| --- | --- |
+| `needs_input` | maestro 역할 |
+| 그 밖의 `blocked` (attempt 소진 전부, `main_checkout_dirty`. `closed: `는 제외) | maestro 역할. `main_checkout_dirty`처럼 고칠 수 없는 것은 무엇을 해야 하는지 적어 `escalate`한다 |
+| 사람의 `task tell` (아래) | maestro 역할 |
+| `provider_unavailable` backoff, `provider_rejected` 인증 대기, `push failed`, engine 종료 오류 | 규칙. 지금처럼 처리하고 `run.state`에 적어 `status`·UI에 보인다 (아래 "상태 표시") |
+| 통합 브랜치에 `core/**`·`cmd/theora/**`·`go.mod`·`go.sum` 변경이 병합됨 | 규칙: 재빌드·재시작 |
+| engine 프로세스 종료(panic, 종료 오류) | 규칙: 감독 프로세스가 다시 띄운다. 10분 안에 3회 연속이면 **부모가 Maestro에게 묻는다** (아래) |
+
+**Maestro run.** Task 하나에 대한 `runs` 행이며 `stage='maestro'`, `attempt`는 Task의 현재 attempt (`retry` 뒤 0인 경우도 그대로), `round`는 그 Task의 몇 번째 Maestro run인지(1부터). §5의 `runs.stage` CHECK에 `maestro`를 더한다. CHECK는 ALTER로 바꿀 수 없으므로 open 시 `sqlite_master`의 `runs` 정의에 `'maestro'`가 없으면 한 번 재구성한다 (`PRAGMA foreign_keys=OFF` → 트랜잭션: 새 정의로 `runs_next` 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs` → `foreign_keys=ON`). `run`·`ui`가 동시에 열어 충돌하면 다시 읽어 `'maestro'`가 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 Go 문자열 상수(`core/store`)에 둔다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다. `schema.sql`의 `runs` 정의 자체는 새 CHECK로 고친다). §16.2의 컬럼 추가에 이은 두 번째이자 마지막 예외다. events는 그 run에 그대로 쌓인다 (모델 요청·응답·tool). `theora log`·`usage`·UI는 바뀌지 않고 이 run을 다른 run처럼 보인다.
+
+**시작 조건 (tick마다. Maestro run은 한 번에 하나이며 `max_parallel_tasks` 슬롯을 쓰지 않는다).** 다음 중 하나인 Task. 여럿이면 가장 오래 기다린 것부터.
+- **자동.** `blocked`이고 reason이 `closed: `로 시작하지 않으며, blocked를 일으킨 run 뒤에 **종료 tool로 끝난(`succeeded`) Maestro run이 없는** 것 (= 아직 판단하지 않은 blocked). 한 Task의 자동 Maestro run은 **5회**까지다 (상수). 시작 시 각 Maestro run의 첫 note에 `{"maestro_trigger":{"kind":"automatic"|"message"|"parent","message_seq":<seq 또는 0>}}`를 남기고 automatic만 센다. 사람의 tell과 부모 질의는 자동 횟수를 쓰지 않는다. tell 실패 상한에 도달해도 자동 조건은 별도로 평가한다. 여섯 번째 조건이 되면 blocked를 일으킨 run에 `note` `{"maestro":"limit reached"}`를 남기고 사람 몫으로 둔다. Maestro run이 `provider_unavailable`·`provider_rejected`·`interrupted`로 끝나면 §4.4대로 Task 탓이 아니므로 5회에 세지 않고 조건도 그대로 참이며, engine의 backoff·auth pause(`canStart`)가 풀리면 다음 tick에 다시 시작한다. 그 밖의 실패(`budget_exhausted`·`compaction_failed`·`no_progress`·`tool_denied`·`internal_error`)는 5회에 세고 조건은 참으로 남아 다음 tick에 다시 시작한다.
+- **사람이 말을 건 경우.** 그 Task의 가장 최근 run에 `operator_message` note(아래)가 있고 그 뒤에 **`succeeded`로 끝난 Maestro run이 없는** 것. 자동 경로와 같이 `provider_unavailable`·`provider_rejected`·`interrupted`로 끝난 Maestro run은 세지 않고 조건을 유지하며 `canStart`가 풀린 뒤 다시 시작한다. 그 밖의 실패(`budget_exhausted`·`compaction_failed`·`no_progress`·`tool_denied`·`internal_error`)는 **같은 `operator_message` note 뒤 3회**까지만 다시 시작하며, 세 번째 실패 뒤에는 그 note가 있는 run에 `note` `{"maestro":"limit reached"}`를 남기고 조건을 끈다 (사람 몫. `MAESTRO` 절에 보인다). Task 상태는 가리지 않는다 (`running`이어도 Maestro는 `update_goal`·`add_goal`·`reply`·`escalate`를 할 수 있다). 성공한 답의 횟수에는 제한이 없다 (사람이 말을 걸 때마다 답한다). 실패의 상한은 위와 같다.
+
+**사람 → Maestro.** `theora task tell <goal>/<task> <text>`와 UI `POST /task/tell`(`task`, `text`. §17.3의 형식·검사와 같다)은 그 Task의 가장 최근 run에 `note` `{"operator_message":{"by":"human","text":"<text>"}}`를 append한다 (`task answer`의 note와 같은 경로. 전이는 없다). 이것이 지시의 기록이며 `theora log`에 다른 note처럼 보이고 Maestro packet에 들어간다. run이 하나도 없는 Task는 거부한다 ("아직 시작하지 않은 Task는 `goal update`로 spec을 고친다"). Maestro의 답은 아래 `reply` tool이며 run `result`에 남고 `status`의 `MAESTRO` 절과 `theora log`에 보인다. 이것이 조율 통로다: "이 Task는 둘로 쪼개라", "이 finding은 거절해도 된다", "다음 attempt 전에 spec을 이렇게 고쳐라" 같은 지시를 사람이 적고 Maestro가 tool로 실행한다. 진행 중 attempt를 끊는 동작은 없다 (`max_run_duration`이 끝낸다).
+
+**store 조회.** `OperatorMessages(ctx, ref)`는 Task의 `operator_message` note들을 `at`, 동률이면 `events.seq` 순으로 반환한다 (`Event`의 seq·run id·시각·payload 포함). `MaestroRuns(ctx, ref)`는 Maestro run 결과 이력을 id 순으로, `LastSucceededMaestroRun(ctx, ref)`는 가장 큰 id의 succeeded Maestro run을 반환한다 (없으면 `ErrRunNotFound`). `CountMaestroRuns(ctx, ref, failures...)`는 failure 인자가 없으면 전체 Maestro run 수, 있으면 그 종류들의 합을 센다. 빈 failure 문자열은 failure 없는 run을 뜻한다. `MaestroLimitSeq(ctx, ref)`는 `{"maestro":"limit reached"}` note의 가장 큰 `events.seq`를 반환하며 없으면 0이다. `Tell(ctx, ref, text, by)`는 다른 사람 동작과 같이 빈 text(공백만인 경우 포함)와 `human`·`maestro` 밖의 by를 거부하고, Task와 최신 run 조회 및 note append를 한 트랜잭션에 둔다. Task·run 상태는 바꾸지 않는다.
+
+**읽기 대상.** 통합 브랜치 head의 detached worktree `<project>/.theora/worktrees/maestro` (run마다 만들고 끝나면 지운다. integration worktree와 같은 gitops 코드). tool은 `read_file`·`list_dir`·`search`(§7.3의 "둘 다" 열)와 아래 Maestro 전용 tool이다. `run`·쓰기 tool은 없다. 실패한 attempt의 상태는 worktree가 아니라 packet의 salvage patch로 본다.
+
+**Maestro tool.** `agent`가 정의하는 `Actions` 인터페이스를 engine이 만족시키며 본체는 §17.3의 store 메서드다. 메서드는 `Answer(text string) error`, `Retry() error`, `CloseGoal(reason string) error`, `AddGoal(data []byte) error`, `UpdateGoal(data []byte) error`다. `data`는 tool 인자 전체가 아니라 `goal` JSON object이며 engine이 Task·Goal 범위와 실행 context를 가진다. `agent.Spec.Actions`로 전달하고 `Spec.MaestroOnce`가 참인 Maestro run만 `restart` 종료 tool을 더한다. `restart`·`reply`·`escalate`는 Actions를 호출하지 않는다. 성공한 종료 결과는 `Result.Maestro`의 `action`과 `text` 또는 `reason`이며 `Result.Kind`는 tool 이름이다.
+
+| tool | 인자 | 동작 |
+| --- | --- | --- |
+| `answer` | `text` | `store.Answer`. **종료** |
+| `retry` | 없음 | `store.Retry`. 같은 Task에 Maestro가 이미 2회 retry했으면 거부하고 이유를 돌려준다 (브리프 4절 "최대 2회"). **종료** |
+| `close_goal` | `reason` | 자기 Goal을 `store.CloseGoal`. **종료** |
+| `reply` | `text` | 사람에게 보내는 답. 아무것도 바꾸지 않는다. result에 기록. **종료** |
+| `escalate` | `reason` | 사람이 해야 할 일. 아무것도 바꾸지 않는다. result에 기록. **종료** |
+| `add_goal` | `goal`(Goal JSON object, §10 형식) | `goal add`와 같은 검증·등록. 오류는 tool 결과로 돌려준다. 비종료 |
+| `update_goal` | `goal` | 자기 Goal에 대해 §16.7-3과 같다. 비종료 |
+
+종료 tool 뒤의 호출은 §7.2대로 무시한다. result는 종료 tool의 인자(`{"action":"answer","text":..}` 등)다. 예산·무진전·축약은 다른 역할과 같다 (§7.5·§7.6). 상태를 바꾸는 다섯 동작은 CLI가 하는 것과 같은 store 호출이며 engine은 다음 tick에 그 결과를 읽는다. store가 거부하면(예: `running` Task에 `retry`) 거부 이유가 tool 결과로 돌아가고 run은 계속된다.
+
+**packet (§7.7의 순서를 따른다).** `# Goal`(title, spec, 등록된 Goal JSON 전체. `update_goal`·`add_goal`의 재료), `# Task`(id, title, spec, status, attempt, blocked_reason), `# History`(이 Task의 run 목록: attempt/round/stage/status/failure, implement `submit.summary`들. 최근 3 attempt), `# Last failure`(질문+context, 또는 마지막 gate 출력 ≤64 KiB, 또는 findings와 dispositions, 또는 `budget_exhausted`의 토큰·시간. blocked가 아니면 생략), `# Salvage`(patch ≤200 KiB, 있으면), `# Usage`(이 Task의 `theora usage` 행), `# Operator messages`(이 Task의 `operator_message` note 전부, 시각순. 가장 최근 것이 이번 run의 이유면 그렇게 표시), `# Maestro so far`(이 Task의 이전 Maestro run result들), `# Finish`("정확히 하나의 종료 tool을 호출한다. 사람의 메시지에는 `reply` 또는 그 메시지가 요구한 동작으로 답한다").
+
+**역할 계약 `roles/maestro/agent.md`** (4,000~16,000자, §12). 브리프 0·4·5절을 모델에게 쓴 것이다: 고치는 순서 환경 → 문서 → 후속 Goal. 코드·문서 수정은 후속 Goal로 Theora에게 시킨다 (Maestro는 파일을 쓰지 않는다). 같은 질문을 다시 받지 않으려면 `update_goal`로 등록본을 바꾼 뒤 `answer`한다. `budget_exhausted`가 같은 지점에서 반복되면 쪼갠 Goal을 `add_goal`하고 원래 Goal을 `close_goal`한다. flake로 보이면(바꾸지 않은 패키지의 테스트 실패) 견고성 후속 Goal을 넣고 `retry`한다. 결정이 사용자의 것(DESIGN 범위 변경, 제품 선택, 비용)이거나 환경(자격, 도구, 설정, 사용자의 checkout)이면 무엇을 해야 하는지 적어 `escalate`한다. 사람의 메시지는 지시이며 DESIGN·TASKS와 충돌할 때만 `reply`로 되묻는다. 금지어(§3.2)·허용 경로 체크리스트(브리프 2절)를 Goal에 적용한다. 토큰 값을 다루지 않는다.
+
+**감독 프로세스.** `theora run`은 **부모**가 되어 같은 바이너리를 `theora run --child <같은 인자>`로 띄우고 기다린다. engine·`run.lock`(pid는 자식)·Reset·재개(§17.2)는 전부 자식의 것이다. 부모는 자식의 stderr를 pipe로 받아 자기 stderr에 그대로 쓰면서 마지막 64 KiB를 메모리에 남긴다 (아래 Maestro 질의의 재료). 부모가 하는 일은 자식의 종료 코드를 보는 것과, 아래 한 경우에 Maestro run 하나를 직접 도는 것뿐이다.
+
+| 자식 종료 | 부모 |
+| --- | --- |
+| 0 (Ctrl+C 등 정상 종료) | exit 0 |
+| 2 (인자·설정 오류) | 부모도 exit 2. 재시작·Maestro 질의 없음. 새 바이너리 교체 직후에는 아래 되돌림을 먼저 적용한다 |
+| 3 (재빌드 뒤 교체 요청) | `<project>/.theora/runtime/next`에 적힌 경로의 바이너리로 자식을 다시 띄운다. 교체 요청(exit 3)은 새 경로로 계속 교체한다. 교체한 바이너리가 10s 안에 정상 종료(0)·교체 요청(3) 이외의 코드로 죽으면 **직전 바이너리**로 되돌려 띄우고 WARN. 되돌린 바이너리가 같은 next 경로로 다시 교체를 요청하면 부모는 exit 1 (같은 실패 바이너리의 무한 재빌드 방지). next는 절대 경로이며 symlink를 해석한 실제 대상도 `.theora/runtime` 안의 파일이어야 한다 |
+| 그 밖 (panic, 종료 오류) | 10s 뒤 같은 바이너리로 다시 띄운다. 10분 안에 3회 연속이면 **부모가 Maestro run 하나를 돈다** (아래). Maestro가 `restart`하면 횟수를 0으로 하고 다시 띄우고, `escalate`하면 부모가 exit 1. 한 시간에 세 번째 질의가 되면 묻지 않고 exit 1 (상수) |
+
+부모는 자식을 §6의 실행기(새 프로세스 그룹·Job)가 아니라 **보통의 `os/exec`** 로 같은 콘솔·같은 프로세스 그룹에 띄운다. 그래서 부모가 Ctrl+C를 받으면 자식도 같은 신호를 받고, 부모는 자식이 끝나길 기다리고 다시 띄우지 않는다 (부모는 자식에게 신호를 보내지 않는다. 플랫폼 분기 없음). 자식의 stdout·stdin은 상속하고 stderr만 pipe다. 부모 코드는 바뀌는 일이 드물고 자식이 교체되어도 부모는 옛 바이너리로 남는다. 부모 코드가 바뀌면 사람이 재시작한다 (`status`의 `MAESTRO` 절에 "부모 바이너리 revision ≠ head"를 보인다). `theora run --child`는 사람이 직접 쓰지 않는다 (usage에 적지 않는다).
+
+**부모가 묻는 Maestro run.** Maestro는 보통 자식 engine 안에서 돌지만 자식이 계속 죽을 때는 자식이 없다. 그래서 engine이 `MaestroOnce(ctx, Deps, Trigger) error`를 수출하고 부모(`cmd/theora`)가 `run`과 같은 `Deps`로 그것을 부른다 (`cmd/theora → engine`은 허용 방향이다. agent를 직접 import하지 않는다). `Trigger`는 `{Task graph.TaskRef, Stderr string, Exits []int}`이며 Task는 **죽을 때 열려 있던 run의 Task**(여럿이면 가장 최근 run의 것), 없으면 가장 최근 run의 Task다 (Maestro run은 Task에 매달려야 한다, §5). packet은 보통 Maestro run과 같되 `# Last failure` 대신 `# Engine failure`(종료 코드들, stderr 마지막 64 KiB, 열려 있던 run 목록)가 들어가고, 같은 내용을 그 run의 `note` `{"engine_failure":..}`로도 남긴다. tool은 보통 Maestro tool에 **`restart`**(종료. 자식을 다시 띄운다)가 더해지고 `answer`·`retry`는 그대로다. 예상되는 판단: 특정 Task의 attempt가 engine을 죽이면 그 Goal을 `close_goal`하고 결함 수정 Goal을 `add_goal`한 뒤 `restart`, 원인을 알 수 없으면 `escalate`. 성공한 종료는 engine의 `ErrMaestroResult{Action, Text, Reason}`로 돌려주며 호출자는 `errors.As`로 실행 실패와 구분한다 (`agent` import 없이 모든 종료 tool을 알 수 있다). 이 run이 실패하면(provider 장애 등) 부모는 exit 1이다 (사람 몫). 질의 중 Ctrl+C이면 부모는 exit 0이다. CLI가 죽은 자식의 run.state 관측 snapshot을 Deps로 전달하며 MaestroOnce는 binary_revision·auth_paused·push_failed를 유지하고 변경된 관측만 갱신한다. `MaestroOnce`는 유효한 Deps로 시작한 질의의 비결정 오류를 돌려주기 전에 `run.state`의 `last_restart.at`에 시각, `last_restart.reason`에 실패 종류와 사유를 적는다. 이 종료 관측값은 재시작하지 못한 경우에도 남으며, `auth_paused`가 있으면 함께 유지한다.
+
+**재빌드·재시작 (engine 규칙).** 조건: 자식 바이너리의 빌드 revision(`debug.ReadBuildInfo`의 `vcs.revision`)이 프로젝트 저장소의 commit이고(= 운영 대상이 Theora 자신일 때만), 통합 브랜치 head가 그와 다르며, `git diff --name-only <revision> <head> -- core cmd/theora go.mod go.sum`이 비어 있지 않을 때. tick마다 head만 읽고(`rev-parse`) 바뀌었을 때 diff를 본다. 절차:
+1. detached worktree `<project>/.theora/worktrees/build`를 head로 만들고 §6의 실행기로 `go build -o <project>/.theora/runtime/theora-<head 12자><현재 실행 파일의 확장자> ./cmd/theora`(timeout 10m, §6 환경변수)를 돈다. 빌드는 engine이 추적하는 별도 작업 하나로 돌며 tick의 mutex를 잡지 않는다. 빌드 중에는 대상 head를 유지하고, 교체한 자식이 시작한 뒤 최신 head와 다시 비교한다. 빌드 중에도 완료 수집·Maestro action·admission은 계속되고, 종료 시 빌드를 취소해 다른 작업과 같은 30s 정지 한도 안에 기다린다. 실패하면 그 head에 대해 WARN 한 번과 계속 운영. 다음 head에서 다시 시도.
+2. 새 바이너리로 `version`을 한 번 실행해 exit 0을 확인한다. 실패하면 1과 같다.
+3. engine이 `Run`에서 `ErrRestartInto{Binary}`를 돌려준다. 그 전에 §4.5의 Ctrl+C와 같은 정지(진행 중 run `interrupted`, 30s)를 한다.
+4. 자식(`cmd/theora`)이 `run.lock`을 지우고 경로를 `.theora/runtime/next`에 쓴 뒤 **exit 3**한다. 부모가 새 바이너리로 자식을 띄우고 새 자식은 §17.2로 재개한다. `go build`는 §13의 "외부 CLI" 예외가 아니다 (gate·`run` tool과 같은 실행기로 도는 프로젝트 명령이다).
+`vcs.revision`이 없는 빌드(`-buildvcs=false`)나 revision이 저장소에 없는 경우 재빌드는 꺼지고 INFO 한 번을 남긴다.
+
+**상태 표시.** 두 가지를 더한다.
+- `<project>/.theora/data/run.state` (JSON, temp+rename). 자식 engine이 바뀔 때마다 쓴다: `{"binary_revision", "auth_paused": {"provider", "since"} | null, "push_failed": {"since", "count"} | null, "last_restart": {"at", "reason"} | null}` (`last_restart`는 첫 재시작 전까지 null이다. 2026-10-06 운영에서 `{"at":"0001-01-01T00:00:00Z","reason":""}`로 보였다, [p2-second-evidence](acceptance/p2-second-evidence.md) 2). 부모는 자식 재시작 횟수(`restarts`)·마지막 종료 코드(`last_exit`)·부모 빌드 revision(`binary_revision`)을 같은 파일의 `"parent"` 키에 쓴다. CLI가 이 관측 snapshot을 자식 engine의 Deps로 전달하여 자식의 상태 갱신에도 남긴다. 읽기 전용 관측값이며 engine은 이 파일을 읽지 않는다.
+- `theora status`(UI `/status`) 끝의 `MAESTRO` 절: (1) `run.state`의 null이 아닌 항목 한 줄씩, (2) 가장 최근 Maestro run이 `reply`·`escalate`로 끝난 Task를 `<goal>/<task>  <action>: <첫 줄>`로, (3) `{"maestro":"limit reached"}` note가 그 Task의 가장 최근 Maestro run의 마지막 event보다 뒤에 있는(`events.seq` 기준. note는 blocked를 일으킨 옛 run에 붙으므로 run id 순이 아니다) Task를 `<goal>/<task>  limit reached`로. 셋 다 없으면 절을 쓰지 않는다. 사람이 돌아와서 볼 곳은 이 절과 `/run`이다.
+
+**설정.** `roles.maestro`(`provider`·`model`·`effort`). 기본값은 코드의 표가 아니라 **같은 설정 파일의 `roles.implementer`** 다: `roles.maestro`가 없으면 implementer의 다섯 값(`provider`·`model`·`effort`·`context_tokens`·`service_tier`)을 그대로 쓰고, 있으면 적은 키만 덮는다 (2026-10-06 운영: xai만 쓰는 설정이 maestro 때문에 codex 자격을 요구했다, [p2-second-evidence](acceptance/p2-second-evidence.md) 3). `theora init`이 쓰는 기본 파일은 §11대로 세 역할을 다 적는다. 선택 `context_tokens`와 `service_tier`도 §11·§17.1의 다른 역할과 같은 검증·해석을 따른다. §11의 JSON 블록은 테스트가 파싱하므로 `core/config` 기본값과 같은 Task에서 바꾼다. 그 밖의 키는 늘리지 않는다 (5회·2회·3회·10s·10분은 상수).
+
+**바뀌는 문장.** §1.3(Maestro·역할 추가), §2.1(`roles/maestro`), §4.5(tick이 하는 일에 Maestro 시작·head 확인), §5(stage CHECK와 재구성 예외), §10(`run --child`는 적지 않고 `task tell`·`status` 출력을 적는다, `run.lock` pid가 자식, 종료 코드에 3 = 교체 요청(`--child`가 부모에게만 쓴다)), §11(`roles.maestro`), §12(역할 셋), §13(Maestro는 store와 Goal 등록만 쓴다. 파일·네트워크 추가 없음). `OPERATOR-BRIEF.md`는 3~5절을 "Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 지시한다"로 줄인다.
+
+**완료 조건.** `TestE2EMaestroAnswersQuestion`(needs_input → Maestro run → `answer` → 다음 attempt packet에 `# Operator answer`), `TestE2EMaestroSplitsAndCloses`(`add_goal`+`close_goal`), `TestE2EMaestroRetryCap`(3번째 retry 거부), `TestE2EMaestroRunLimit`(6번째 자동 run은 note만), `TestE2EMaestroRepliesToTell`(`running` Task에 tell → note가 log에 보임 → Maestro run → `reply` → `MAESTRO` 절), `TestTellFailureLimit`(같은 tell 뒤 실패 셋 → `limit reached` note → 조건 꺼짐), `TestMaestroOnceRecordsEngineFailure`(`MaestroOnce` → stderr note와 `restart`/`escalate` result), `TestRunsRebuildKeepsRows`(옛 CHECK의 DB를 열면 행이 그대로이고 `maestro` stage가 들어간다), `TestRebuildTriggersOnCoreChange`(head 이동 + core 변경 → `ErrRestartInto`. docs만 변경 → 없음), `TestRunParentSwitchesBinaryOnExit3`·`TestRunParentAsksMaestroAfterThreeFailures`(임시 디렉터리에 `go build`한 작은 프로그램을 자식으로, scripted provider가 `restart`·`escalate`를 답한다), `TestRunStateShowsAuthPause`. 변경 허용 경로: `core/engine/`, `core/gate/`(부모와 재빌드가 공유하는 교체 바이너리 경계 검증), `core/agent/`(`Actions`, maestro tool schema·종료 처리), `core/store/`(schema 재구성, Maestro 조회), `core/config/`, `cmd/theora/`(`run.go`·`main.go`·`output.go`·`tasks.go`·`ui.go`·`ui.html`과 테스트), `roles/maestro/agent.md`, `core/policy/`(`cmd/theora` 상한이 1,200을 넘으면 1,500으로 올리고 같은 PR에서 값을 고친다), `docs/core/DESIGN.md`, `docs/core/OPERATOR-BRIEF.md`, `docs/core/TASKS.md`. §17.2와 §17.3이 먼저 병합돼 있어야 한다. Task는 넷 이상으로 쪼갠다: schema·store, agent tool·역할 계약, engine 시작 조건·packet·`MaestroOnce`, 감독 프로세스·재빌드·`run.state`·`status`.
+
+### 17.6 요청 기록의 참조 형식과 작업 중 전체 출력
+
+**관측 (2026-10-06, `core.sqlite3` 1.11 GB).** `model_request` event 5,296건이 916 MB(82%)다. 요청마다 그 시점까지의 대화 전체(`Items`, 바이트의 92.6%)와 `Instructions`(5.9%)·`Tools`(1.5%)를 다시 저장하므로 run의 저장량이 요청 수의 제곱으로 는다 (최대 run 하나 44 MB). `Items` 바이트의 72%는 `function_call_output`, 9%는 `function_call`, 9%는 `reasoning`으로, 모두 같은 run의 `tool_result`·`model_response` event에 이미 있다. 직전 요청과 공유하지 않는 앞부분을 가진 요청은 8건뿐이다 (옛 §7.5 축약). 같은 시점 igor-sir(`codex/archive-rpc-current-20260803`)는 요청 원문을 저장하지 않고 메시지를 append-only ledger에 차분으로 한 번 + 세션 스냅샷 한 번 저장했다 (`~/.igor` 1.1 GB, 3개월·84,346 commit). 별도로 `run` tool 결과는 §7.4에서 48회 잘렸고(버린 양 p50 134 KB) 그중 33회는 바로 다음 호출이 다시 `run`이었다: 모델이 잘린 가운데를 볼 수 없어 명령을 다시 돌렸다.
+
+**1. `model_request`의 참조 형식 (모든 run).** payload는 지금의 `codex.Request` JSON에서 `Items`를 빼고 아래를 둔다. 이것이 `events`의 유일한 요청 형식이다.
+- `Keep`: 같은 run의 직전 `model_request`를 조립한 Items 중 앞에서 그대로 쓰는 개수. run의 첫 요청은 0.
+- `Append`: 그 뒤에 붙는 항목 목록. 각 항목은 셋 중 하나다: `{"response": r, "index": i}`(같은 run의 r번째(0부터) `model_response`의 `Items[i]`), `{"tool_result": "<call_id>"}`(같은 run의 그 `call_id` `tool_result`의 `function_call_output`), `{"item": <원문 item>}`(그 밖: engine·loop의 user message, §17.2로 복원한 이전 run의 항목, §7.5 스텁, `# Checkpoint`). 원문과 같은 내용이 참조 대상에 있으면 반드시 참조를 쓴다.
+- `Instructions`·`Tools`: run의 첫 요청과 값이 직전 요청과 다를 때만 넣는다. 없으면 직전 값이다.
+- 그 밖의 필드(`Model`·`Effort`·`RunID`·`CacheKey`·`ServiceTier`)는 지금처럼 매번 넣는다 (작다).
+- 조립은 `core/agent`의 순수 함수 하나다 (import 방향 §2.2: store는 codex를 모른다): 한 run의 events(kind·payload, seq 순)를 받아 n번째 요청의 `codex.Request`(Items·Instructions·Tools 포함)를 돌려준다. agent는 쓰기 전 검증에, engine은 읽기에 쓰고 `cmd/theora`는 engine이 수출하는 함수를 거친다. 옛 형식(`Items`가 있는) 행도 그대로 읽는다. 참조 대상이 없거나 `Keep`이 직전 길이를 넘으면 오류다. 전체 대화가 필요한 곳은 모두 이 함수를 쓴다: §17.2 복원(`conversationFromEvents`), §17.4 compaction 기록, `theora log`(text는 지금처럼 차분을 보이고, `--raw`는 저장된 event 그대로), UI `/log`, 이후 §17.4의 A/B corpus.
+- 직렬화 검사: agent는 요청을 보낸 뒤가 아니라 **event를 쓰기 전에** 참조 형식을 만들고, 조립 결과가 실제로 보낸 Items와 바이트 단위로 같지 않으면 원문 `{"item": ..}`으로 대신한다 (조용한 불일치 금지). `tool_call` event는 그대로 둔다.
+- §16.7-4의 "저장 형식(events)은 바꾸지 않는다"는 이 절로 대체된다. events는 지우지 않는다는 전제(§5)가 참조의 근거다.
+
+**2. 기존 행 변환 `theora events compact`.** `run.lock`이 없을 때만(있으면 exit 1) 옛 형식(`Items`가 있는) `model_request`를 run마다 한 트랜잭션으로 1의 형식으로 바꾼다. 바꾼 뒤 그 run의 모든 요청을 조립해 원래 Items·Instructions·Tools와 같은지 확인하고, 다르면 그 run을 바꾸지 않고(rollback) 오류 줄을 남긴 채 다음 run으로 간다. 끝에 `VACUUM`. 바꾼 run 수·실패 run 수·전후 파일 크기를 출력한다. 다시 실행하면 이미 바뀐 run은 건너뛴다. 실행 전 백업은 운영자가 한다 (명령은 백업하지 않는다).
+
+**3. 작업 중 `run` 전체 출력.** `run` tool은 §7.4 잘림과 별개로 전체 출력(stdout·stderr 합친 그대로, §6 실행기의 stream당 1 MiB 상한까지)을 `<project>/.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다. 잘린 경우 tool 결과의 `[truncated N bytes]` 표시에 `; full output: read_output "<call_id>"`를 덧붙인다. `read_output`(§17.4-4)은 그 call_id의 파일이 있으면 파일을, 없으면 지금처럼 events의 `tool_result`를 offset·limit(줄 단위)로 돌려준다. 디렉터리는 attempt가 끝날 때(merged·failed·blocked, `finish`·`fail` 경로) 지우며, §4.6 reset과 prepare는 남은 것을 지운다. §17.2로 이어 가는 attempt는 지우지 않는다. 경로는 agent.Spec으로 engine이 넘긴다. 파일은 events가 아니며 attempt가 끝나면 남지 않는다 (완료된 run의 기록은 1의 events다).
+
+**완료 조건.** `TestRequestRefsRoundTrip`(scripted run의 모든 요청이 참조 형식으로 저장되고 조립 결과가 보낸 요청과 같다. 병렬 호출·§7.5 스텁·compaction 뒤 `# Checkpoint`·§17.2로 이어 간 run의 첫 요청 포함), `TestRequestRefsFallBackToInline`(조립이 다르면 원문), `TestRequestRefsSmall`(요청 50개 run의 `model_request` 바이트 합이 같은 run의 옛 형식 대비 1/10 이하), `TestEventsCompactConvertsAndVerifies`(옛 형식 DB → 변환 → 조립 일치, 불일치 run은 그대로, 재실행은 건너뜀, `run.lock` 있으면 거부), `TestRunFullOutputReadable`(64 KiB를 넘는 `run` 출력의 가운데를 `read_output`으로 읽는다), `TestAttemptOutputsRemoved`(attempt가 끝나면 디렉터리가 없다, 이어 가는 attempt는 남는다), 기존 §17.2·§17.4 테스트 통과. 변경 허용 경로: `core/agent/`, `core/store/`, `core/engine/`, `cmd/theora/`(`events compact`, log), `docs/core/DESIGN.md`(§5, §7.4, §10, §16.7-4, §17.6), `docs/core/TASKS.md`.

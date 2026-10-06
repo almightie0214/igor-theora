@@ -8,7 +8,7 @@
   ],
   "messages": [
     {"role": "user", "content": [
-      {"type": "text", "text": "first"},
+      {"type": "text", "text": "first", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
       {"type": "text", "text": "second"}
     ]},
     {"role": "assistant", "content": [

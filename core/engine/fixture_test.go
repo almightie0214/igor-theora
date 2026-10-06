@@ -110,6 +110,9 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	if f != nil {
 		return f(ctx, req, n)
 	}
+	if req.Model == "maestro" {
+		return response(toolCall("escalate", map[string]any{"reason": "Ask the operator"})), nil
+	}
 	if req.Model == "reviewer" {
 		return passReview(), nil
 	}
@@ -241,17 +244,17 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 		t.Fatal(err)
 	}
 	roles := filepath.Join(dir, ".theora", "roles")
-	for _, role := range []string{"implementer", "reviewer"} {
+	for _, role := range []string{"implementer", "reviewer", "maestro"} {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
-	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}, Maestro: Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
 }
 func fixtureLimits() Limits {
 	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
-		MaxTotalTokens: 4000000, MaxInputChars: 400000, NoProgressWindow: 4,
+		MaxTotalTokens: 4000000, NoProgressWindow: 4,
 		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
 		TickInterval: 5 * time.Second, DirtyPollInterval: 30 * time.Second, DirtyWaitLimit: 24 * time.Hour,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}
@@ -337,7 +340,7 @@ func (f *fixture) waitJobs() {
 	defer tick.Stop()
 	for {
 		f.e.mu.Lock()
-		pending := false
+		pending := f.e.maestro != nil && len(f.e.maestro.done) == 0
 		for _, j := range f.e.active {
 			pending = pending || len(j.done) == 0
 		}

@@ -17,11 +17,14 @@ import (
 type loop struct {
 	spec                       Spec
 	result                     Result
+	budgetTokens, responses    int
 	started                    time.Time
 	denials, empty, incomplete int
 	lastName, lastArguments    string
 	repeatCount                int
 	warned                     bool
+	lastInput                  int
+	skipInput                  bool
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -43,6 +46,12 @@ func (l *loop) run(parent context.Context) (Result, error) {
 	ctx, cancel := l.spec.Clock.WithTimeout(parent, l.spec.Limits.MaxRunDuration)
 	defer cancel()
 	for {
+		if err := l.budget(ctx, parent); err != nil {
+			return l.result, err
+		}
+		if err := l.compactIfNeeded(ctx); err != nil {
+			return l.result, requestFailure(parent, ctx, err)
+		}
 		if err := l.budget(ctx, parent); err != nil {
 			return l.result, err
 		}
@@ -73,8 +82,8 @@ func (l *loop) run(parent context.Context) (Result, error) {
 }
 
 func prepareSpec(s Spec) (Spec, error) {
-	if s.Role != "implementer" && s.Role != "reviewer" {
-		return s, errors.New("role must be implementer or reviewer")
+	if s.Role != "implementer" && s.Role != "reviewer" && s.Role != "maestro" {
+		return s, errors.New("role must be implementer, reviewer, or maestro")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -89,40 +98,52 @@ func prepareSpec(s Spec) (Spec, error) {
 	if utf8.RuneCountInString(s.Instructions) < 4000 || len(s.Instructions) > 64<<10 {
 		return s, errors.New("role contract must contain at least 4000 characters and at most 64 KiB")
 	}
-	if s.Limits.MaxTotalTokens == 0 {
-		s.Limits.MaxTotalTokens = 1000000
-	}
-	if s.Limits.MaxInputChars == 0 {
-		s.Limits.MaxInputChars = 400000
-	}
-	if s.Limits.NoProgressWindow == 0 {
-		s.Limits.NoProgressWindow = 4
-	}
-	if s.Limits.MaxRunDuration == 0 {
-		s.Limits.MaxRunDuration = 2 * time.Hour
-	}
-	if s.Limits.RunTimeout == 0 {
-		s.Limits.RunTimeout = 15 * time.Minute
-	}
-	if err := validateLimits(s.Limits); err != nil {
+	s.Limits = limitsWithDefaults(s.Limits, s.Continued)
+	if err := validateLimits(s.Limits, s.Continued); err != nil {
 		return s, err
 	}
-	s.Instructions += "\n\n" + toolInstructions
+	if s.Role == "maestro" {
+		s.Instructions += "\n\n" + maestroToolInstructions
+	} else {
+		s.Instructions += "\n\n" + toolInstructions
+	}
 	return s, nil
 }
 
-func validateLimits(l Limits) error {
-	if l.MaxTotalTokens < 1 || l.MaxInputChars < 1 || l.NoProgressWindow < 1 {
+// Continued runs receive remaining token and duration limits from the engine;
+// a zero remaining limit must not be replaced with a fresh budget.
+func limitsWithDefaults(l Limits, continued bool) Limits {
+	if l.MaxTotalTokens == 0 && !continued {
+		l.MaxTotalTokens = 1000000
+	}
+	if l.MaxRunDuration == 0 && !continued {
+		l.MaxRunDuration = 2 * time.Hour
+	}
+	if l.MaxInputChars == 0 {
+		l.MaxInputChars = 400000
+	}
+	if l.NoProgressWindow == 0 {
+		l.NoProgressWindow = 4
+	}
+	if l.RunTimeout == 0 {
+		l.RunTimeout = 15 * time.Minute
+	}
+	return l
+}
+
+func validateLimits(l Limits, continued bool) error {
+	if (l.MaxTotalTokens < 1 && !continued) || l.MaxInputChars < 1 || l.NoProgressWindow < 1 {
 		return errors.New("token, input, and progress limits must be positive")
 	}
-	if l.MaxRunDuration < 0 || l.RunTimeout < 0 {
+	if (l.MaxRunDuration < 0 && !continued) || l.RunTimeout < 0 {
 		return errors.New("run durations must be positive")
 	}
 	return nil
 }
 
 func (l *loop) complete(ctx context.Context) (codex.Response, error) {
-	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, Instructions: l.spec.Instructions, RunID: l.spec.RunID, Items: l.result.Conversation.Items, Tools: toolSpecs(l.spec.Role)}
+	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier,
+		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec)}
 	if err := l.emit(ModelRequest, req); err != nil {
 		return codex.Response{}, err
 	}
@@ -139,6 +160,13 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	l.result.Usage.Input += resp.Usage.Input
 	l.result.Usage.Output += resp.Usage.Output
 	l.result.Usage.CachedInput += resp.Usage.CachedInput
+	l.budgetTokens += resp.Usage.Output
+	if (!l.spec.Continued || l.responses > 0) && !l.skipInput {
+		l.budgetTokens += resp.Usage.Input - resp.Usage.CachedInput
+	}
+	l.skipInput = false
+	l.lastInput = resp.Usage.Input
+	l.responses++
 	return resp, l.emit(ModelResponse, resp)
 }
 
@@ -160,10 +188,10 @@ func (l *loop) budget(ctx, parent context.Context) error {
 	if parent.Err() != nil {
 		return &RunError{Failure: "interrupted", Cause: parent.Err()}
 	}
-	if ctx.Err() != nil || l.spec.Clock.Now().Sub(l.started) > l.spec.Limits.MaxRunDuration {
+	if ctx.Err() != nil || l.spec.Limits.MaxRunDuration <= 0 || l.spec.Clock.Now().Sub(l.started) > l.spec.Limits.MaxRunDuration {
 		return &RunError{Failure: "budget_exhausted", Cause: errors.New("run duration exceeded")}
 	}
-	if l.result.Usage.Input-l.result.Usage.CachedInput+l.result.Usage.Output > l.spec.Limits.MaxTotalTokens {
+	if l.spec.Limits.MaxTotalTokens <= 0 || l.budgetTokens > l.spec.Limits.MaxTotalTokens {
 		return &RunError{Failure: "budget_exhausted", Cause: errors.New("total token limit exceeded")}
 	}
 	return nil
@@ -188,6 +216,9 @@ func requestFailure(parent, ctx context.Context, err error) error {
 	if errors.As(err, &rejected) {
 		failure = "provider_rejected"
 	}
+	if errors.Is(err, codex.ErrContextOverflow) {
+		failure = "budget_exhausted"
+	}
 	return &RunError{Failure: failure, Cause: err}
 }
 
@@ -204,7 +235,11 @@ func (l *loop) responseStatus(resp codex.Response) (bool, error) {
 		l.message("출력을 나눠서 tool을 호출하라")
 		return true, nil
 	case "failed":
-		return false, &RunError{Failure: "provider_rejected", Cause: errors.New(resp.Error)}
+		failure := "provider_rejected"
+		if resp.ErrorCode == "context_length_exceeded" {
+			failure = "budget_exhausted"
+		}
+		return false, &RunError{Failure: failure, Cause: errors.New(resp.Error)}
 	default:
 		return false, &RunError{Failure: "provider_rejected", Cause: errors.New("unknown response status")}
 	}
@@ -286,7 +321,14 @@ func (l *loop) executeCall(ctx context.Context, call codex.Item) (bool, error) {
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
-	done, out, err := l.terminal(call)
+	var done bool
+	var out string
+	var err error
+	if l.spec.Role == "maestro" {
+		done, out, err = l.maestroCall(call)
+	} else {
+		done, out, err = l.terminal(call)
+	}
 	if out == "" && !done && err == nil {
 		var denied bool
 		out, denied = executeTool(ctx, l.spec, call)
@@ -337,11 +379,11 @@ func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {
 		if item.Kind != "function_call_output" || strings.HasPrefix(item.Output, "[elided: ") {
 			continue
 		}
-		name := item.Name
-		if name == "" {
-			name = toolName(items, item.CallID)
+		name, head := toolLocator(items, item.CallID)
+		if item.Name != "" {
+			name = item.Name
 		}
-		replacement := fmt.Sprintf("[elided: %d bytes of %s output]", len(item.Output), name)
+		replacement := fmt.Sprintf("[elided: %d bytes of %s output; %s; read_output %q]", len(item.Output), name, head, item.CallID)
 		if len(replacement) >= len(item.Output) {
 			continue
 		}
@@ -354,13 +396,14 @@ func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {
 	return items, nil
 }
 
-func toolName(items []codex.Item, id string) string {
+func toolLocator(items []codex.Item, id string) (string, string) {
 	for _, item := range items {
 		if item.Kind == "function_call" && item.CallID == id {
-			return item.Name
+			args := []rune(item.Arguments)
+			return item.Name, string(args[:min(80, len(args))])
 		}
 	}
-	return "unknown"
+	return "unknown", ""
 }
 
 func inputChars(items []codex.Item) int {

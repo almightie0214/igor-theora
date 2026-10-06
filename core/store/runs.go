@@ -39,8 +39,8 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.Status != "" && run.Status != "running" {
 		return 0, fmt.Errorf("start run requires running status")
 	}
-	if run.Attempt < 1 || run.Round < 0 {
-		return 0, fmt.Errorf("start run requires positive attempt and nonnegative round")
+	if run.Attempt < 0 || (run.Attempt == 0 && run.Stage != "maestro") || run.Round < 0 {
+		return 0, fmt.Errorf("start run requires positive attempt (maestro may use zero) and nonnegative round")
 	}
 	if run.StartedAt.IsZero() {
 		return 0, fmt.Errorf("start run requires a nonzero start time")
@@ -102,7 +102,7 @@ func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 		}
 	case "failed":
 		switch failure {
-		case graph.NoSubmit, graph.EmptyCandidate, graph.GateFailed, graph.ReviewRejected, graph.MergeConflict, graph.MergedGateFailed, graph.MergeRaced, graph.BudgetExhausted, graph.NoProgress, graph.ProviderUnavailable, graph.ProviderRejected, graph.ToolDenied, graph.NeedsInput, graph.Interrupted, graph.InternalError:
+		case graph.NoSubmit, graph.EmptyCandidate, graph.GateFailed, graph.ReviewRejected, graph.MergeConflict, graph.MergedGateFailed, graph.MergeRaced, graph.BudgetExhausted, graph.CompactionFailed, graph.NoProgress, graph.ProviderUnavailable, graph.ProviderRejected, graph.ToolDenied, graph.NeedsInput, graph.Interrupted, graph.InternalError:
 		default:
 			return fmt.Errorf("unknown run failure: %q", failure)
 		}

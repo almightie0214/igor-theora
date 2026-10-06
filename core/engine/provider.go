@@ -38,7 +38,7 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &rejected) {
 		e.observeAuth(p.task, p.run, p.stage, req.Provider, err)
-	} else if resp.Status == "failed" {
+	} else if resp.Status == "failed" && resp.ErrorCode != "context_length_exceeded" {
 		e.observeAuth(p.task, p.run, p.stage, req.Provider, errors.New(resp.Error))
 	}
 	return resp, err
@@ -66,6 +66,9 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	if stage == "review" {
 		provider = e.deps.Roles.Reviewer.Provider
 	}
+	if stage == "maestro" {
+		provider = e.deps.Roles.Maestro.Provider
+	}
 	e.stopForAuth(task, run, stage, provider, cause)
 }
 
@@ -79,6 +82,7 @@ func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cau
 	e.authPaused = true
 	e.authProvider = provider
 	e.authStamp = e.authTime()
+	e.stateAuth(true, provider)
 	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
 }
 
@@ -103,6 +107,7 @@ func (e *Engine) canStart() bool {
 			return false
 		}
 		e.authPaused = false
+		e.stateAuth(false, "")
 	}
 	return !e.deps.Clock.Now().Before(e.startAfter)
 }

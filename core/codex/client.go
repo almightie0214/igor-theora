@@ -22,6 +22,8 @@ type Options struct {
 	Wait          func(context.Context, time.Duration) error
 	Logger        *slog.Logger
 	IdleTimeout   time.Duration
+
+	CatalogURL string
 }
 
 type Client struct {
@@ -73,12 +75,12 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 			return Response{}, err
 		}
 	}
-	return c.complete(ctx, req.RunID, body, refreshed)
+	return c.complete(ctx, req, body, refreshed)
 }
 
-func (c *Client) complete(ctx context.Context, run string, body []byte, refreshed bool) (Response, error) {
+func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
 	for retries := 0; ; {
-		resp, secrets, err := c.send(ctx, run, body)
+		resp, secrets, err := c.send(ctx, req.cacheID(), body)
 		if ctx.Err() != nil {
 			if resp != nil {
 				resp.Body.Close()
@@ -98,7 +100,7 @@ func (c *Client) complete(ctx context.Context, run string, body []byte, refreshe
 		}
 		delay := time.Duration(2<<retries) * time.Second
 		if resp != nil {
-			delay = c.retryDelay(resp, run, delay, secrets)
+			delay = c.retryDelay(resp, req.RunID, delay, secrets)
 			resp.Body.Close()
 		}
 		if retries == 5 {
@@ -143,7 +145,11 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		if err != nil {
 			return Response{}, fmt.Errorf("read provider rejection: %w", ErrProviderUnavailable)
 		}
-		return Response{}, &ErrProviderRejected{resp.StatusCode, safeBody(body, secrets...)}
+		message := safeBody(body, secrets...)
+		if c.auth.Provider == "claude" && resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "prompt is too long") {
+			return Response{}, fmt.Errorf("%w (HTTP 400): %s", ErrContextOverflow, message)
+		}
+		return Response{}, &ErrProviderRejected{resp.StatusCode, message}
 	}
 	result, err := c.opts.Decode(resp.Body)
 	if ctx.Err() != nil {

@@ -1,0 +1,23 @@
+{
+  "id": "p2-fast-tier",
+  "title": "역할별 Codex service_tier (fast = priority)",
+  "spec": "사용자 결정 (2026-10-06): Codex 구독 기간 안에 gpt-6.1-sol high를 fast 등급으로 쓴다. Codex 카탈로그의 gpt-6.1-sol 항목은 service_tiers [{\"id\":\"priority\",\"name\":\"Fast\",\"description\":\"2x speed, increased usage\"}]이고, 2026-10-06 운영 세션 실측에서 Responses 본문 \"service_tier\":\"priority\"는 completed(출력 약 800토큰 14.7s·18.8s, 미지정 24.8s·32.7s), \"fast\"는 HTTP 400 {\"detail\":\"Unsupported service_tier: fast\"}였다. 응답의 service_tier 표시는 둘 다 \"default\"였다. 이 Goal은 §17 순서 밖의 작은 설정 추가다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출도 금지다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "service-tier",
+      "title": "roles.<role>.service_tier를 Codex 본문 service_tier로 보낸다",
+      "spec": "(1) core/config: Role에 service_tier(선택 문자열, 기본 빈 값)를 더한다. 빈 값이면 아무것도 보내지 않는다 (지금과 같다). provider가 codex가 아닌 역할에 값이 있으면 설정 오류 'roles.<role>.service_tier는 codex provider에만 쓴다'. 값 자체는 검증하지 않고 그대로 보낸다 (§8.3의 '코드는 값을 검증하지 않고 전달한다'와 같다. 잘못된 값은 provider가 400으로 거부한다). (2) 값의 전달: config Role → engine Role → agent.Spec → codex.Request의 새 필드 → Codex Responses 본문 \"service_tier\" (비었으면 키를 넣지 않는다. xAI 본문에는 넣지 않는다). 역할마다 다른 값을 쓸 수 있다. (3) cmd/theora/run.go의 역할 시작 INFO('role context window')에 service_tier를 함께 남긴다 (비었으면 생략 가능). (4) docs/core/DESIGN.md: §8.2 본문 목록에 service_tier(설정이 있을 때만), §8.3에 위 실측과 'fast = priority'를, §11 설정 설명에 roles.<role>.service_tier를 적는다 (§11 JSON 블록을 바꾸면 config 테스트가 파싱하므로 같은 PR에서 맞춘다). 완료 조건: TestCodexBodyServiceTier (core/codex — 값이 있으면 본문에 그 값, 없으면 키 자체가 없음, xAI 본문에는 없음), TestServiceTierConfig (core/config — codex 역할은 통과, claude·xai 역할에 값이 있으면 오류, 빈 값 기본), TestServiceTierReachesRequest (core/engine — 역할별 값이 그 역할의 요청에 실린다). 변경 허용 경로: core/config/**, core/codex/types.go와 테스트, core/agent/types.go·loop.go와 테스트, core/engine/types.go·stages.go와 테스트, cmd/theora/run.go·run_test.go, docs/core/DESIGN.md (§8.2, §8.3, §11).",
+      "deps": [],
+      "touches": [
+        "core/config/",
+        "core/codex/types.go",
+        "core/agent/types.go",
+        "core/agent/loop.go",
+        "core/engine/types.go",
+        "core/engine/stages.go",
+        "cmd/theora/run.go",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}

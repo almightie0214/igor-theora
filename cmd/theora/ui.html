@@ -19,6 +19,21 @@ pre { white-space: pre-wrap; }
 <thead><tr><th>ID</th><th>STATUS</th><th>ATTEMPT</th><th>STAGE</th><th>BLOCKED_REASON</th><th>MERGED_COMMIT</th></tr></thead>
 <tbody id="tasks"></tbody>
 </table>
+<pre id="maestro"></pre>
+<form id="task-action">
+<label>Task <input id="task" name="task"></label>
+<label>Text <textarea name="text"></textarea></label>
+<button type="submit" value="answer">Answer</button>
+<button type="submit" value="tell">Tell</button>
+<button type="submit" value="retry">Retry</button>
+</form>
+<pre id="task-result" role="status"></pre>
+<form id="goal-action">
+<label>Goal <input name="goal"></label>
+<label>Reason <input name="reason"></label>
+<button type="submit">Close</button>
+</form>
+<pre id="goal-result" role="status"></pre>
 <h2 id="selection">Task log</h2>
 <form id="filters">
 <label>Attempt <input id="attempt" type="number" min="1"></label>
@@ -49,8 +64,10 @@ async function showLog() {
   catch (error) { view.textContent = error.message; }
 }
 function drawStatus(body) {
+  const [table, maestro = ''] = body.split('\nMAESTRO\n');
+  document.getElementById('maestro').textContent = maestro ? 'MAESTRO\n' + maestro : '';
   const rows = document.createDocumentFragment();
-  for (const line of body.trimEnd().split('\n').slice(1)) {
+  for (const line of table.trimEnd().split('\n').slice(1)) {
     const fields = line.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+("(?:\\.|[^"\\])*"|\S+)\s+(.*)$/);
     if (!fields) continue;
     const row = document.createElement('tr');
@@ -63,6 +80,7 @@ function drawStatus(body) {
         link.addEventListener('click', event => {
           event.preventDefault();
           selected = value;
+          document.getElementById('task').value = value;
           document.getElementById('selection').textContent = 'Task log: ' + value;
           showLog();
         });
@@ -85,6 +103,25 @@ async function poll() {
 document.getElementById('filters').addEventListener('submit', event => {
   event.preventDefault();
   showLog();
+});
+async function writeAction(path, fields, result) {
+  const view = document.getElementById(result);
+  try {
+    const response = await fetch(path, {method: 'POST', body: fields});
+    view.textContent = await response.text();
+  } catch (error) { view.textContent = error.message; }
+  poll();
+}
+document.getElementById('task-action').addEventListener('submit', event => {
+  event.preventDefault();
+  const action = event.submitter.value;
+  const fields = new URLSearchParams(new FormData(event.currentTarget));
+  if (action === 'retry') fields.delete('text');
+  writeAction('/task/' + action, fields, 'task-result');
+});
+document.getElementById('goal-action').addEventListener('submit', event => {
+  event.preventDefault();
+  writeAction('/goal/close', new URLSearchParams(new FormData(event.currentTarget)), 'goal-result');
 });
 poll();
 setInterval(poll, 5000);

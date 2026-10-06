@@ -1,7 +1,7 @@
 # AGENTS.md — Igor Theora Phase 1
 
 - 설계 정본은 [docs/core/DESIGN.md](docs/core/DESIGN.md)다. 구조 수치와 판정은 [docs/code-structure-policy.md](docs/code-structure-policy.md)를 따른다. 충돌하면 Phase 1 범위에서는 DESIGN이 우선한다.
-- 구현 전에 DESIGN 전체, [TASKS](docs/core/TASKS.md)의 해당 Task, [IMPLEMENTER-BRIEF](docs/core/IMPLEMENTER-BRIEF.md)를 순서대로 읽는다.
+- 구현 전에 DESIGN에서 Task spec이 가리키는 절과 §3(예산·규칙), [TASKS](docs/core/TASKS.md)의 해당 Task, [IMPLEMENTER-BRIEF](docs/core/IMPLEMENTER-BRIEF.md)를 순서대로 읽는다. DESIGN 전체 읽기는 설계를 쓰는 세션의 몫이다 (attempt 하나가 995줄을 다 읽으면 약 10만 자다, DESIGN §12).
 - Task 하나가 PR 하나다. 해당 Task의 변경 허용 경로만 수정하며 다음 Task를 미리 구현하지 않는다.
 - Phase 1 PR의 base는 `core/p1`, Phase 2 1차(DESIGN §16, TASKS P2-T01~T04)는 `core/p2`다. `main` 직접 push는 금지한다.
 - merge 조건은 `theora gate`(또는 `go run ./cmd/theora gate`) exit 0 — 저장소 루트의 `theora.gate.json`을 실행한다(DESIGN §16.6) — 과 최신 head에 대한 [REVIEW-PROTOCOL](docs/core/REVIEW-PROTOCOL.md)의 PASS다. 병합은 사용자가 한다. 예외: 사용자가 위임한 무인 운영에서는 [OPERATOR-BRIEF](docs/core/OPERATOR-BRIEF.md) 6절대로 운영 세션이 병합한다.

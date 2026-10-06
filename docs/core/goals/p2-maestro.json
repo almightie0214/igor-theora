@@ -1,0 +1,85 @@
+{
+  "id": "p2-maestro",
+  "title": "Maestro 역할, 감독 프로세스, 재빌드·재시작 (DESIGN §17.5)",
+  "spec": "docs/core/DESIGN.md §17.5를 구현한다. §17.4(p2-compaction)가 병합된 base에서 시작한다 (§17.2 재시작과 §17.3 store 동작이 전제다). Maestro는 세 번째 역할 maestro(모델)이고 그 밖은 engine·cmd/theora의 규칙이다. 상수(자동 Maestro run 5회, retry 2회, tell 실패 3회, 10s, 10분, 시간당 3회 질의)는 설정 키가 아니다. 각 Task는 자기 범위만 구현한다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다 — 감독 프로세스는 parent·child·supervisor로 쓰고 manager를 쓰지 않는다. 테스트의 t.Helper() 호출도 금지다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않고 production 파일은 600 logical lines를 넘지 않는다 (cmd/structurecheck). cmd/theora는 1,200 logical lines 이하이며, 넘게 되는 Task만 core/policy의 상한을 1,500으로 올리고 같은 PR에서 DESIGN의 값을 고친다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리한다 (gofmt 위반은 structurecheck hard finding이다). cmd/structurecheck는 implementer가 go run ./cmd/structurecheck -root .으로 직접 돌려 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "maestro-store",
+      "title": "runs.stage에 maestro, 한 번의 테이블 재구성, Maestro 조회와 tell note",
+      "spec": "DESIGN §17.5 'Maestro run'과 '사람 → Maestro'의 store 쪽. core/store/schema.sql의 runs.stage CHECK에 'maestro'를 더한다. 이미 있는 DB는 open 시 sqlite_master의 runs 정의에 'maestro'가 없으면 한 번 재구성한다: PRAGMA foreign_keys=OFF → 트랜잭션(새 정의로 runs_next 생성, INSERT … SELECT * FROM runs, DROP TABLE runs, ALTER TABLE runs_next RENAME TO runs, 인덱스가 있으면 다시) → foreign_keys=ON. 재구성 SQL은 schema.sql이 아니라 core/store의 Go 문자열 상수 (§3.4-3은 schema.sql의 CREATE TABLE만 센다). 동시에 열어 충돌하면 다시 읽어 'maestro'가 있으면 성공. 기존 cached_input 컬럼 추가(store.go addCachedColumn)와 같은 자리에 둔다. Maestro가 쓸 조회를 더한다: Task의 operator_message note 목록(시각순), 가장 최근 succeeded Maestro run, Task의 Maestro run 수(failure 종류별로 셀 수 있게), note {\"maestro\":\"limit reached\"} 존재와 events.seq. Tell(ctx, ref, text, by) error: 그 Task의 가장 최근 run에 note {\"operator_message\":{\"by\",\"text\"}}를 append (전이 없음). run이 없는 Task는 오류 '아직 시작하지 않은 Task는 goal update로 spec을 고친다'. 빈 text 거부. DESIGN §5에 stage CHECK와 재구성 예외(§16.2 컬럼 추가에 이은 두 번째이자 마지막)를 적는다. 완료 조건: TestRunsRebuildKeepsRows (옛 CHECK로 만든 DB 파일을 열면 행·id가 그대로이고 stage 'maestro' run을 넣을 수 있다. 두 번째 open은 재구성하지 않는다), TestStoreTellAppendsNote (run 없는 Task 거부 포함). 변경 허용 경로: core/store/**, docs/core/DESIGN.md (§5, §17.5).",
+      "deps": [],
+      "touches": [
+        "core/store/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "maestro-role",
+      "title": "roles.maestro 설정, agent의 Actions 인터페이스와 Maestro tool, 역할 계약",
+      "spec": "DESIGN §17.5 'Maestro tool'·'역할 계약'·'설정'. (1) core/config: roles.maestro(provider·model·effort, 기본값은 다른 역할과 같다, context_tokens도 §17.1과 같은 해석). §11 JSON 블록을 같은 PR에서 고친다 (config 테스트가 파싱한다). (2) core/agent: role 'maestro'. agent가 정의하는 Actions 인터페이스(Answer(text), Retry(), CloseGoal(reason), AddGoal(json), UpdateGoal(json) — engine이 만족시킨다)와 tool: answer(text, 종료), retry(종료), close_goal(reason, 종료), reply(text, 종료, 아무것도 바꾸지 않음), escalate(reason, 종료, 아무것도 바꾸지 않음), add_goal(goal object, 비종료), update_goal(goal object, 비종료). Spec에 MaestroOnce 모드 표시가 있으면 restart(종료)를 더한다. 읽기 tool은 read_file·list_dir·search(§7.3의 '둘 다' 열)만, run·쓰기 tool 없음. Actions가 오류를 돌려주면 오류 문자열이 tool 결과가 되고 run은 계속된다 (종료 tool이어도 store가 거부하면 종료하지 않는다). result는 종료 tool의 인자 ({\"action\":\"answer\",\"text\":..} 등). 종료 tool 뒤의 호출은 §7.2대로 무시. 예산·무진전·축약은 다른 역할과 같다. (3) roles/maestro/agent.md (4,000~16,000자, §12): DESIGN §17.5 '역할 계약' 문단과 OPERATOR-BRIEF 0·4·5절을 모델에게 쓴 것 — 고치는 순서 환경 → 문서 → 후속 Goal, Maestro는 파일을 쓰지 않는다, update_goal 뒤 answer, budget_exhausted 반복이면 쪼갠 add_goal + close_goal, flake면 견고성 Goal + retry, 사용자 결정·환경 문제는 escalate, 사람의 메시지는 지시이며 DESIGN·TASKS와 충돌할 때만 reply로 되묻는다, Goal 작성 시 금지어와 허용 경로 체크리스트, 토큰 값을 다루지 않는다. DESIGN §2.1(roles/maestro), §11, §12(역할 셋)를 고친다. 이 Task는 engine이 Maestro run을 시작하게 하지 않는다. 완료 조건: TestMaestroToolsCallActions (core/agent — scripted provider가 add_goal 뒤 answer를 부르면 fake Actions에 두 호출이 순서대로 가고 result는 answer. Actions가 거부하면 tool 오류 뒤 run 계속, escalate·reply는 Actions를 부르지 않는다, restart는 MaestroOnce 모드에서만 있다), TestMaestroRoleConfigDefaults (core/config). 변경 허용 경로: core/config/**, core/agent/**, roles/maestro/agent.md, docs/core/DESIGN.md (§2.1, §11, §12, §17.5).",
+      "deps": [],
+      "touches": [
+        "core/config/",
+        "core/agent/",
+        "roles/maestro/"
+      ]
+    },
+    {
+      "id": "maestro-engine",
+      "title": "engine의 Maestro run 시작 조건·packet·Actions",
+      "spec": "DESIGN §17.5 '시작 조건'(자동 경로)·'읽기 대상'·'packet'·Maestro tool의 retry 상한. engine tick마다 Maestro run을 한 번에 하나만 (max_parallel_tasks 슬롯 밖). 대상: blocked이고 reason이 'closed: '로 시작하지 않으며, blocked를 일으킨 run 뒤에 succeeded Maestro run이 없는 Task (여럿이면 가장 오래 기다린 것부터). 한 Task의 자동 Maestro run은 5회까지 — provider_unavailable·provider_rejected·interrupted로 끝난 Maestro run은 세지 않고 canStart(backoff·auth pause)가 풀린 뒤 다시, 그 밖의 실패는 센다. 여섯 번째 조건이면 blocked를 일으킨 run에 note {\"maestro\":\"limit reached\"}를 남기고 시작하지 않는다. Maestro run = runs 행 stage 'maestro', attempt = Task의 현재 attempt, round = 그 Task의 몇 번째 Maestro run. 읽기 worktree는 통합 브랜치 head의 detached worktree <project>/.theora/worktrees/maestro (run마다 만들고 끝나면 지운다. integration worktree와 같은 gitops 코드). packet은 §7.7 순서로 # Goal(등록된 Goal JSON 전체 포함), # Task, # History(최근 3 attempt), # Last failure(≤64 KiB), # Salvage(≤200 KiB), # Usage, # Operator messages, # Maestro so far, # Finish. Actions 구현: §17.3의 store.Answer·Retry·CloseGoal·UpdateGoal을 by=\"maestro\"로, AddGoal은 goal add와 같은 검증·등록. retry는 같은 Task에 Maestro가 이미 2회 retry했으면 거부 이유를 돌려준다. CacheKey는 <goal>/<task>/maestro. DESIGN §1.3(Maestro·역할 추가 허용), §4.5(tick에 Maestro 시작)를 고친다. 완료 조건 (core/engine, fixture의 scripted provider로): TestE2EMaestroAnswersQuestion (needs_input → Maestro run → answer → 다음 attempt packet에 # Operator answer), TestE2EMaestroSplitsAndCloses (add_goal + close_goal), TestE2EMaestroRetryCap (세 번째 retry 거부), TestE2EMaestroRunLimit (여섯 번째 자동 조건은 note만). 설정의 roles.maestro를 engine Roles로 넘기는 연결(cmd/theora/run.go의 역할 해석·context_tokens·service_tier와 같은 경로)도 이 Task가 한다. 변경 허용 경로: core/engine/**, cmd/theora/run.go·run_test.go, core/agent/의 packet·schema 관련 파일과 테스트, core/store/** (조회 보완만), core/gitops/** (maestro worktree가 기존 함수로 안 되면), docs/core/DESIGN.md (§1.3, §4.5, §17.5).",
+      "deps": [
+        "maestro-store",
+        "maestro-role"
+      ],
+      "touches": [
+        "core/engine/",
+        "core/agent/packet.go",
+        "core/store/",
+        "docs/core/DESIGN.md",
+        "cmd/theora/run.go"
+      ]
+    },
+    {
+      "id": "maestro-tell",
+      "title": "theora task tell, UI POST /task/tell, tell 경로 시작 조건, status MAESTRO 절",
+      "spec": "DESIGN §17.5 '사람 → Maestro'·'시작 조건'(사람이 말을 건 경우)·'상태 표시'의 MAESTRO 절 (2)(3). cmd/theora: theora task tell <goal>/<task> <text> → store.Tell(by human). UI POST /task/tell(task, text) — §17.3의 형식·Origin 검사·오류 코드와 같다, ui.html의 answer 폼에 Tell 버튼. engine: 가장 최근 run에 operator_message note가 있고 그 뒤 succeeded Maestro run이 없는 Task는 상태와 무관하게(running이어도) Maestro 대상. provider_unavailable·provider_rejected·interrupted는 세지 않고 조건 유지, 그 밖의 실패는 같은 note 뒤 3회까지만 다시 시작하고 세 번째 실패 뒤 그 note가 있는 run에 note {\"maestro\":\"limit reached\"}를 남기고 조건을 끈다. 성공한 답의 횟수 제한은 없다. packet의 # Operator messages에 이번 run의 이유인 메시지를 표시. status(UI /status)의 끝에 MAESTRO 절: (2) 가장 최근 Maestro run이 reply·escalate로 끝난 Task를 '<goal>/<task>  <action>: <첫 줄>', (3) limit reached note가 그 Task의 가장 최근 Maestro run의 마지막 event보다 뒤(events.seq)인 Task를 '<goal>/<task>  limit reached'. 없으면 절을 쓰지 않는다 ((1) run.state 항목은 maestro-parent Task). DESIGN §10(task tell, status 출력)을 고친다. 완료 조건: TestE2EMaestroRepliesToTell (running Task에 tell → note가 log에 보임 → Maestro run → reply → status MAESTRO 절에 보임), TestTellFailureLimit (실패 셋 뒤 limit reached와 조건 꺼짐). 변경 허용 경로: cmd/theora/tasks.go·ui.go·ui.html·output.go·main.go와 테스트, core/engine/**, core/store/**, docs/core/DESIGN.md (§10, §17.5).",
+      "deps": [
+        "maestro-engine"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "core/engine/",
+        "core/store/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "maestro-once-rebuild",
+      "title": "engine.MaestroOnce, 재빌드 감지와 ErrRestartInto, run.state",
+      "spec": "DESIGN §17.5 '부모가 묻는 Maestro run'의 engine 쪽·'재빌드·재시작'·'상태 표시'의 run.state 쓰기. (1) engine.MaestroOnce(ctx, Deps, Trigger) error, Trigger{Task graph.TaskRef, Stderr string, Exits []int}: 그 Task에 Maestro run 하나를 돈다. packet은 보통 Maestro run과 같되 # Last failure 대신 # Engine failure(종료 코드들, stderr 마지막 64 KiB, 열려 있던 run 목록)이고 같은 내용을 그 run에 note {\"engine_failure\":..}로 남긴다. tool에 restart(종료)가 더해진다. 결과(restart·escalate·그 밖의 종료 tool)를 호출자가 알 수 있게 돌려준다. (2) 재빌드: 자식 바이너리의 debug.ReadBuildInfo vcs.revision이 프로젝트 저장소의 commit이고, 통합 브랜치 head가 그와 다르며 git diff --name-only <revision> <head> -- core cmd/theora go.mod go.sum이 비어 있지 않을 때 (tick마다 rev-parse로 head만 읽고 바뀌었을 때만 diff). detached worktree <project>/.theora/worktrees/build에서 §6 실행기로 go build -o <project>/.theora/runtime/theora-<head 12자><현재 실행 파일 확장자> ./cmd/theora (timeout 10m), 새 바이너리 version exit 0 확인, 실패면 그 head에 WARN 한 번 후 계속. 성공하면 §4.5 Ctrl+C와 같은 정지(진행 중 run interrupted, 30s) 뒤 Run이 ErrRestartInto{Binary}를 돌려준다. revision이 없거나 저장소에 없으면 재빌드를 끄고 INFO 한 번. revision 읽기와 빌드 명령은 Deps로 주입해 테스트가 바꿀 수 있게. (3) <project>/.theora/data/run.state (JSON, temp+rename): {binary_revision, auth_paused: {provider, since}|null, push_failed: {since, count}|null, last_restart: {at, reason}} — engine 상태가 바뀔 때마다 쓴다. engine은 이 파일을 읽지 않는다. 완료 조건 (core/engine): TestMaestroOnceRecordsEngineFailure (stderr note와 restart/escalate result), TestRebuildTriggersOnCoreChange (head 이동 + core 변경 → ErrRestartInto, docs만 변경 → 없음, 빌드 실패 → WARN 후 계속), TestRunStateShowsAuthPause (auth pause가 run.state에 쓰이고 풀리면 null). 변경 허용 경로: core/engine/**, core/gitops/** (diff --name-only·detached worktree가 기존 함수로 안 되면), core/agent/** (restart tool이 maestro-role에서 빠졌으면), docs/core/DESIGN.md (§4.5, §17.5).",
+      "deps": [
+        "maestro-engine"
+      ],
+      "touches": [
+        "core/engine/",
+        "core/gitops/",
+        "core/agent/"
+      ]
+    },
+    {
+      "id": "maestro-parent",
+      "title": "theora run 감독 부모, run --child, exit 3 교체, 반복 실패 시 Maestro 질의, MAESTRO 절 (1)",
+      "spec": "DESIGN §17.5 '감독 프로세스'·'부모가 묻는 Maestro run'의 부모 쪽·'상태 표시' (1). theora run은 부모가 되어 같은 바이너리를 theora run --child <같은 인자>로 보통의 os/exec로 띄운다 (같은 콘솔·프로세스 그룹, stdout·stdin 상속, stderr만 pipe로 받아 자기 stderr에 그대로 쓰며 마지막 64 KiB를 메모리에). engine·run.lock(pid는 자식)·Reset·§17.2 재시작은 자식의 것. 자식 종료: 0 → exit 0. 3 → <project>/.theora/runtime/next에 적힌 바이너리로 자식을 다시 띄우고, 그것이 10s 안에 0이 아닌 코드로 죽으면 직전 바이너리로 되돌려 WARN. 그 밖 → 10s 뒤 같은 바이너리로 다시. 10분 안에 3회 연속이면 부모가 engine.MaestroOnce를 run과 같은 Deps로 부른다 (Task는 죽을 때 열려 있던 run의 Task, 여럿이면 가장 최근 run의 것, 없으면 가장 최근 run의 Task). restart면 횟수 0으로 다시 띄우고, escalate나 MaestroOnce 실패면 exit 1, 한 시간에 세 번째 질의가 되면 묻지 않고 exit 1. 부모는 자식에게 신호를 보내지 않는다 (Ctrl+C는 같은 그룹이라 자식도 받는다. 플랫폼 분기 없음). --child 쪽: engine이 ErrRestartInto를 돌려주면 run.lock을 지우고 경로를 .theora/runtime/next에 쓴 뒤 exit 3. 부모는 재시작 횟수·마지막 종료 코드를 run.state의 \"parent\" 키에 쓴다. --child는 usage에 적지 않는다. status MAESTRO 절 (1): run.state의 null 아닌 항목 한 줄씩과 '부모 바이너리 revision ≠ head'. DESIGN §10(run.lock pid가 자식, 종료 코드 3)과 OPERATOR-BRIEF.md 3~5절을 'Maestro가 한다. 사람은 MAESTRO 절과 /run을 보고 task tell로 지시한다'로 줄인다. 완료 조건 (cmd/theora): TestRunParentSwitchesBinaryOnExit3, TestRunParentAsksMaestroAfterThreeFailures — 둘 다 임시 디렉터리에 go build한 작은 프로그램을 자식으로 쓰고, scripted provider가 restart·escalate를 답한다 (자식 실행 파일 경로와 MaestroOnce 호출을 테스트가 주입할 수 있게). 변경 허용 경로: cmd/theora/** (테스트 포함), core/engine/** (주입점이 필요할 때만), core/policy/budget_test.go·policy_test.go (cmd/theora 상한을 1,500으로 올려야 할 때만), docs/core/DESIGN.md (§10, §17.5, cmd/theora 상한 문장), docs/core/OPERATOR-BRIEF.md, docs/core/TASKS.md.",
+      "deps": [
+        "maestro-tell",
+        "maestro-once-rebuild"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "core/policy/",
+        "docs/core/"
+      ]
+    }
+  ]
+}

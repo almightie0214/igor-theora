@@ -1,0 +1,62 @@
+{
+  "id": "p2-request-refs",
+  "title": "요청 기록의 참조 형식과 작업 중 run 전체 출력 (DESIGN §17.6)",
+  "spec": "docs/core/DESIGN.md §17.6을 구현한다. 각 Task는 자기 범위만 구현한다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. import 방향(core/policy): core/agent는 codex·gate만, core/store는 graph만, cmd/theora는 engine·config·store·graph·gitops·gate·codex·claude만 import한다 — 조립 함수는 core/agent에 두고 cmd/theora는 engine이 수출하는 함수를 거친다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출과 정책 밖 동시성 원시(sync.Once 등)는 쓰지 않는다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않고 production 파일은 600 logical lines를 넘지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "request-assemble",
+      "title": "요청 조립 순수 함수와 읽는 쪽 전환",
+      "spec": "DESIGN §17.6-1의 조립. core/agent에 순수 함수(예: AssembleRequests(events []EventRecord) ([]codex.Request, error), EventRecord는 kind·payload)를 둔다: 한 run의 events를 seq 순으로 받아 각 model_request를 조립한다. 새 형식(Keep, Append의 response·tool_result·item 참조, 생략된 Instructions·Tools는 직전 값)과 옛 형식(Items가 있는 행)을 둘 다 읽는다. 참조 대상 없음·Keep이 직전 길이 초과·알 수 없는 참조는 오류. 이 Task는 쓰는 형식을 바꾸지 않는다 (request-refs-emit Task). 읽는 쪽 전환: core/engine의 conversationFromEvents가 마지막 model_request를 이 함수로 조립해 쓰게 하고, engine에 cmd/theora용 수출 함수(예: engine.RunRequests(events []store.Event) ([]codex.Request, error))를 둔다. cmd/theora의 theora log text 출력(UI /log 포함)은 조립 결과로 지금과 같은 차분 표시를 한다 (--raw는 저장된 event 그대로). 완료 조건: TestAssembleRequestsReadsBothFormats (core/agent — 손으로 만든 새 형식 events와 같은 대화의 옛 형식 events가 같은 Requests로 조립된다. 병렬 호출 응답, 원문 item, Instructions 생략, 오류 세 경우), 기존 TestConversationFromEventsDropsUnansweredCalls·log 테스트 통과. 변경 허용 경로: 새 파일 core/agent/request_refs.go·request_refs_test.go, core/engine/conversation_events.go와 그 테스트, core/engine의 새 파일 하나(수출 함수가 필요하면), cmd/theora/output.go·output_test.go.",
+      "deps": [],
+      "touches": [
+        "core/agent/request_refs.go",
+        "core/agent/request_refs_test.go",
+        "core/engine/conversation_events.go",
+        "core/engine/conversation_events_test.go",
+        "cmd/theora/output.go",
+        "cmd/theora/output_test.go"
+      ]
+    },
+    {
+      "id": "run-full-output",
+      "title": "작업 중 run 전체 출력 파일과 read_output, attempt 종료 시 삭제",
+      "spec": "DESIGN §17.6-3. agent.Spec에 attempt 출력 디렉터리(예: OutputDir)를 두고 engine이 <project>/.theora/outputs/<goal>--<task>--a<attempt>로 채운다 (reviewer·maestro run도 같은 attempt 디렉터리를 쓴다. maestro처럼 attempt worktree가 없는 run은 비워 두면 파일을 쓰지 않는다). run tool은 §7.4 잘림과 별개로 전체 출력(§6 실행기가 준 stdout·stderr 그대로, 실행기의 stream당 1 MiB 상한까지)을 <OutputDir>/<call_id>.txt에 쓴다. 잘린 경우 tool 결과의 [truncated N bytes] 표시에 '; full output: read_output \"<call_id>\"'를 덧붙인다 (64 KiB 상한 안에서). read_output(§17.4-4)은 그 call_id 파일이 있으면 파일을, 없으면 지금처럼 events의 tool_result를 offset·limit(줄 단위, read_file과 같은 기본·상한)로 돌려준다. engine은 attempt가 끝날 때(merged·failed·blocked: finish·fail 경로) 그 디렉터리를 지우고, §4.6 reset과 prepare는 남은 디렉터리를 지운다. §17.2로 이어 가는 attempt는 지우지 않는다. 파일 쓰기 실패는 tool 결과를 바꾸지 않고 WARN 한 번 (잘린 결과만 남는다). DESIGN §7.4에 전체 출력 파일과 read_output 안내를 적는다. 완료 조건: TestRunFullOutputReadable (core/agent — 200 KiB run 출력: tool 결과는 64 KiB 이하에 read_output 안내가 있고, read_output offset으로 가운데 줄을 읽는다. OutputDir가 비면 파일 없음), TestAttemptOutputsRemoved (core/engine — merged·실패 attempt 뒤 디렉터리 없음, 재시작으로 이어 가는 attempt는 남음, reset이 남은 것을 지움). 변경 허용 경로: core/agent/tools.go·types.go·loop.go(read_output 연결만)와 테스트, core/engine/attempt.go·reset.go·stages.go와 테스트, docs/core/DESIGN.md (§7.4, §17.6).",
+      "deps": [],
+      "touches": [
+        "core/agent/tools.go",
+        "core/agent/types.go",
+        "core/engine/attempt.go",
+        "core/engine/reset.go",
+        "core/engine/stages.go",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "request-refs-emit",
+      "title": "agent가 model_request를 참조 형식으로 쓴다",
+      "spec": "DESIGN §17.6-1의 쓰기. core/agent에 순수 빌더(예: BuildRequestRefs(prev codex.Request, responses [][]item, toolResults map[call_id]item, req codex.Request) (payload, error))를 두고 loop가 model_request event를 쓸 때 쓴다: 직전 요청과 공유하는 앞부분 개수를 Keep, 나머지를 Append로 하되 같은 run의 model_response 항목·tool_result와 같은 내용이면 반드시 참조, 아니면 원문 item. Instructions·Tools는 run의 첫 요청과 바뀐 요청에만. 쓰기 전에 request-assemble Task의 조립 함수로 지금까지의 events + 이 payload를 조립해 실제로 보낸 요청과 바이트 단위로 같은지 확인하고, 다르면 Keep 0과 전부 원문 item인 payload로 대신한다 (조용한 불일치 금지). 보내는 요청 자체는 바꾸지 않는다. §17.2로 이어 간 run의 첫 요청은 이전 run의 항목이 원문 item이 된다. §17.4 compaction 뒤 요청은 Keep이 작아지고 # Checkpoint가 원문 item이 된다. DESIGN §5(model_request payload 형식), §16.7-4의 '저장 형식(events)은 바꾸지 않는다'를 §17.6을 가리키게 고친다. 완료 조건: TestRequestRefsRoundTrip (scripted run — 병렬 호출, §7.5 스텁, compaction 뒤 checkpoint, 이어 간 run의 첫 요청을 포함해 모든 요청이 참조 형식으로 저장되고 조립 결과가 보낸 요청과 같다), TestRequestRefsFallBackToInline (조립이 다르게 나오는 경우를 주입하면 원문 payload), TestRequestRefsSmall (요청 50개 scripted run의 model_request payload 바이트 합이 같은 run을 옛 형식으로 쓴 것의 1/10 이하). 기존 §17.2·§17.4 테스트 통과. 변경 허용 경로: core/agent/** (테스트 포함), core/engine/의 테스트 파일(fixture가 요청 Items를 직접 읽던 곳), docs/core/DESIGN.md (§5, §16.7-4, §17.6).",
+      "deps": [
+        "request-assemble"
+      ],
+      "touches": [
+        "core/agent/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "events-compact",
+      "title": "theora events compact — 옛 형식 model_request 변환",
+      "spec": "DESIGN §17.6-2. theora events compact [--project <path>]: <project>/.theora/data/run.lock이 있으면 exit 1 ('theora run이 실행 중이다'). 없으면 옛 형식(Items가 있는) model_request가 있는 run마다: 그 run의 events를 읽어 request-refs-emit Task의 빌더로 새 payload들을 만들고, 조립 함수로 원래 요청들과 같은지 확인한 뒤, 같으면 그 run의 model_request payload들을 한 트랜잭션으로 바꾼다 (store에 run 단위 payload 교체 메서드 — seq·kind·at은 그대로, payload만). 다르면 바꾸지 않고 'run <id>: <사유>'를 stderr에 쓴 뒤 다음 run. 이미 새 형식인 run은 건너뛴다. 끝에 VACUUM. 출력: 바꾼 run 수, 건너뛴 수, 실패 수, 전후 파일 바이트. 실패 run이 있으면 exit 1, 아니면 0. 백업은 하지 않는다 (운영자 몫, §10에 적는다). cmd/theora는 engine 수출 함수로 빌드·조립한다 (agent 직접 import 금지). DESIGN §10에 명령과 종료 코드를 적는다. 완료 조건: TestEventsCompactConvertsAndVerifies (cmd/theora — 옛 형식 run 둘을 가진 임시 DB: 변환 뒤 조립 결과가 원래와 같고 payload가 작아졌으며, 조립이 맞지 않게 만든 run 하나는 그대로이고 exit 1, 두 번째 실행은 건너뜀, run.lock이 있으면 exit 1이고 DB 불변). cmd/theora ≤ 1,500 logical lines. 변경 허용 경로: cmd/theora/** (테스트 포함), core/store/events.go와 테스트, core/engine의 수출 함수 파일과 테스트, docs/core/DESIGN.md (§10, §17.6), docs/core/TASKS.md.",
+      "deps": [
+        "request-refs-emit"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "core/store/events.go",
+        "core/engine/",
+        "docs/core/DESIGN.md",
+        "docs/core/TASKS.md"
+      ]
+    }
+  ]
+}

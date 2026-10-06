@@ -15,7 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Reset discards interrupted work exactly once per engine, before scheduling.
+// Reset selects continuation or discards interrupted work once before scheduling.
 func (e *Engine) Reset(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -32,19 +32,26 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := validateDeps(e.deps); err != nil {
 		return err
 	}
+	if err := e.resetMaestro(ctx); err != nil {
+		return err
+	}
 	tasks, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
 	}
 	for _, task := range tasks {
-		runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
-		if err != nil {
+		if err := e.interruptOpenRuns(ctx, task); err != nil {
 			return err
 		}
-		for _, run := range runs {
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", store.Usage{}, e.deps.Clock.Now()); err != nil {
-				return err
-			}
+	}
+	for _, task := range tasks {
+		a, err := e.restartAttempt(ctx, task)
+		if err != nil {
+			e.deps.Logger.Warn("restart reset", "task", task.GoalID+"/"+task.ID, "attempt", task.Attempt, "reason", err.Error())
+		}
+		if a != nil && err == nil {
+			e.continued[taskKey{task.GoalID, task.ID}] = a
+			continue
 		}
 		if err := e.removePriorTrees(ctx, task); err != nil {
 			return err
@@ -68,7 +75,7 @@ func (e *Engine) removePriorTrees(ctx context.Context, task graph.Task) error {
 	}
 	seen := make(map[int]bool)
 	for _, run := range runs {
-		if seen[run.Attempt] {
+		if run.Stage == "maestro" || seen[run.Attempt] {
 			continue
 		}
 		seen[run.Attempt] = true
@@ -104,13 +111,17 @@ func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {
 }
 
 func (e *Engine) history(ctx context.Context, a *attemptState) error {
+	return e.historyBefore(ctx, a, 0)
+}
+
+func (e *Engine) historyBefore(ctx context.Context, a *attemptState, before int64) error {
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
 	if err != nil {
 		return err
 	}
 	var previous agent.PreviousAttempt
 	for _, run := range runs {
-		if run.ID == a.runID {
+		if run.Stage == "maestro" || run.ID == a.runID || before != 0 && run.ID >= before {
 			continue
 		}
 		if err := e.readHistoryRun(ctx, a, run, &previous); err != nil {

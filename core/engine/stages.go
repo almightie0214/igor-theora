@@ -69,31 +69,69 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
+func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
 	model := e.deps.Roles.Implementer
 	if role == "reviewer" {
 		model = e.deps.Roles.Reviewer
 	}
+	if role == "maestro" {
+		model = e.deps.Roles.Maestro
+	}
 	a.packet.Role, a.packet.Round = role, a.round
 	l := e.deps.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
-		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort,
-		RunID: strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
+		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
+		ContextTokens: model.ContextTokens,
+		CacheKey:      fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
+		RunID:         strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
 		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage},
-		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: l.MaxInputChars,
+		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: model.ContextTokens * 12 / 5,
 			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
+		ReadOutput: func(callID string) (string, error) {
+			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
+		},
 		Sink: func(kind string, payload json.RawMessage) error {
 			return e.deps.Store.AppendEvent(ctx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
 	if role == "implementer" {
 		spec.Prior, spec.RoundMessage = a.conversation, a.feedback
+		spec.Continued = a.continuedFrom != 0
+		spec.Limits.MaxTotalTokens -= a.spentTokens
+		spec.Limits.MaxRunDuration -= a.spentDuration
 	}
-	result, err := agent.Run(ctx, spec)
+	if a.packetContext != "" && role == "reviewer" {
+		// The implement request retains the original task, dependencies and
+		// history packet. Only the review-specific context is new.
+		packet := a.packet
+		packet.GoalTitle, packet.GoalSpec, packet.TaskID, packet.TaskTitle, packet.TaskSpec = "", "", "", "", ""
+		packet.Dependencies, packet.GateCommands, packet.RunAllow = nil, nil, nil
+		packet.Branch, packet.Previous, packet.Operator = "", nil, nil
+		fresh := agent.BuildPacket(packet)
+		at := strings.Index(fresh, fmt.Sprintf("\nDiff: %s..%s\n", a.base, a.candidate))
+		spec.Packet = a.packetContext + fresh[at:]
+	}
+	return spec
+}
+
+func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
+	result, err := agent.Run(ctx, e.agentSpec(ctx, a, role))
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	return result, err
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
+	if a.continuedFrom != 0 {
+		data, err := stageContinuation([]byte("null"), a.continuedFrom)
+		if err != nil {
+			return err
+		}
+		if err := e.deps.Store.AppendEvent(ctx, a.runID, "note", string(data), e.deps.Clock.Now()); err != nil {
+			return err
+		}
+	}
+	if a.spentTokens >= e.deps.Limits.MaxTotalTokens || a.spentDuration >= e.deps.Limits.MaxRunDuration {
+		return &agent.RunError{Failure: string(graph.BudgetExhausted)}
+	}
 	result, err := e.agent(ctx, a, "implementer")
 	a.conversation = &result.Conversation
 	if result.Question != nil {
@@ -112,6 +150,11 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) capture(ctx context.Context, a *attemptState) error {
+	if a.capturedHead != "" {
+		a.candidate, a.capturedHead = a.capturedHead, ""
+		a.result = map[string]string{"candidate_commit": a.candidate}
+		return nil
+	}
 	commit, err := e.deps.Git.Capture(ctx, a.worktree, gitops.Message{Summary: a.submit.Summary,
 		Task: a.task.GoalID + "/" + a.task.ID, Attempt: a.task.Attempt, Round: a.round})
 	if errors.Is(err, gitops.ErrNothingToCommit) && a.round >= 2 && a.candidate != "" {

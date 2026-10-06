@@ -7,7 +7,7 @@
 
 ```text
 저장소: github.com/almightie0214/igor-theora, 브랜치 core/p1 에서 새 브랜치 p1/t<nn>-<slug> 를 만든다.
-읽을 것(이 순서로, 전부): docs/core/DESIGN.md, docs/core/TASKS.md 의 P1-T<nn> 항목, docs/core/IMPLEMENTER-BRIEF.md.
+읽을 것(이 순서로): docs/core/DESIGN.md 의 Task 가 가리키는 절과 §3, docs/core/TASKS.md 의 P1-T<nn> 항목, docs/core/IMPLEMENTER-BRIEF.md.
 할 것: P1-T<nn> 하나만 구현한다. Task 항목의 "변경 허용 경로" 밖의 파일은 건드리지 않는다.
 끝내기 전에: go run ./cmd/theora gate 를 돌려 exit 0 을 확인하고 (theora.gate.json, DESIGN §16.6),
 Task 항목의 완료 조건 테스트가 전부 존재하고 통과함을 확인한다.

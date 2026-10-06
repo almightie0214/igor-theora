@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -24,6 +25,9 @@ type Clock interface {
 
 type Git interface {
 	Head(context.Context) (string, error)
+	CommitExists(context.Context, string) (bool, error)
+	BuildChanged(context.Context, string, string) (bool, error)
+	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
 	AddWorktree(context.Context, string, string, string) error
@@ -51,12 +55,15 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 	return gate.Run(ctx, dir, commands, opts)
 }
 
-type Role struct{ Provider, Model, Effort string }
-type Roles struct{ Implementer, Reviewer Role }
+type Role struct {
+	Provider, Model, Effort, ServiceTier string
+	ContextTokens                        int
+}
+type Roles struct{ Implementer, Reviewer, Maestro Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds     int
-	MaxTotalTokens, MaxInputChars, NoProgressWindow int
+	MaxTotalTokens, NoProgressWindow                int
 	MaxRunDuration, RunTimeout                      time.Duration
 	TickInterval, DirtyPollInterval, DirtyWaitLimit time.Duration
 	ProviderBackoffInitial, ProviderBackoffMax      time.Duration
@@ -73,6 +80,13 @@ type Deps struct {
 	RunAllow                              [][]string
 	ProjectPath, Branch, RoleContractsDir string
 	Logger                                *slog.Logger
+	// ParentState is an observation snapshot supplied by the CLI, never read for decisions.
+	ParentState json.RawMessage
+	// ObservedState is the child's snapshot, used only by parent MaestroOnce writes.
+	ObservedState json.RawMessage
+	// Revision and BuildCommand default to build info and the §6 executor.
+	Revision     func() string
+	BuildCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 }
 
 type taskKey struct{ goal, task string }
@@ -89,7 +103,9 @@ type job struct {
 type Engine struct {
 	deps                    Deps
 	mu, mergeMu, providerMu sync.Mutex
+	maestro                 *maestroJob
 	active                  map[taskKey]*job
+	continued               map[taskKey]*attemptState
 	reset, stopping         bool
 	backoff                 time.Duration
 	startAfter              time.Time
@@ -97,6 +113,12 @@ type Engine struct {
 	authStamp               time.Time
 	authProvider            string
 	authNotified            map[int64]bool
+	stateMu                 sync.Mutex
+	state                   runState
+	buildChecked, buildOn   bool
+	buildHead               string
+	buildFailed             map[string]bool
+	building                *buildJob
 }
 
 func New(deps Deps) *Engine {
@@ -106,12 +128,24 @@ func New(deps Deps) *Engine {
 	if deps.Logger == nil {
 		deps.Logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	return &Engine{deps: deps, active: make(map[taskKey]*job)}
+	if deps.Revision == nil {
+		deps.Revision = BinaryRevision
+	}
+	if deps.BuildCommand == nil {
+		deps.BuildCommand = gate.RunCommand
+	}
+	return &Engine{deps: deps, active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+		state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
 }
 
 func validateDeps(deps Deps) error {
 	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
+	}
+	for name, role := range map[string]Role{"implementer": deps.Roles.Implementer, "reviewer": deps.Roles.Reviewer, "maestro": deps.Roles.Maestro} {
+		if role.ContextTokens <= 0 {
+			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
+		}
 	}
 	return validateLimits(deps.Limits)
 }
@@ -123,7 +157,7 @@ func validateLimits(l Limits) error {
 	}{
 		{"MaxParallelTasks", int64(l.MaxParallelTasks)}, {"MaxAttempts", int64(l.MaxAttempts)},
 		{"MaxFixRounds", int64(l.MaxFixRounds)}, {"MaxTotalTokens", int64(l.MaxTotalTokens)},
-		{"MaxInputChars", int64(l.MaxInputChars)}, {"NoProgressWindow", int64(l.NoProgressWindow)},
+		{"NoProgressWindow", int64(l.NoProgressWindow)},
 		{"MaxRunDuration", int64(l.MaxRunDuration)}, {"RunTimeout", int64(l.RunTimeout)},
 		{"TickInterval", int64(l.TickInterval)},
 		{"DirtyPollInterval", int64(l.DirtyPollInterval)}, {"DirtyWaitLimit", int64(l.DirtyWaitLimit)},

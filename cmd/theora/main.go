@@ -22,7 +22,8 @@ type arguments struct {
 	values                             []string
 	attempt                            int
 	run                                int64
-	raw                                bool
+	raw, child                         bool
+	childArgs                          []string
 }
 
 func main() {
@@ -43,7 +44,7 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 		logger.Error("arguments", "error", err)
 		return 2
 	}
-	code, err := dispatch(ctx, arg, cwd, out, logger)
+	code, err := dispatch(ctx, arg, cwd, out, stderr, logger)
 	if err != nil {
 		logger.Error(arg.command, "error", err)
 	}
@@ -51,7 +52,7 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 }
 
 func parseArguments(args []string, cwd string) (arguments, error) {
-	a := arguments{project: cwd, branch: "main"}
+	a := arguments{project: cwd, branch: "main", childArgs: append([]string{"--child"}, args...)}
 	fs := flag.NewFlagSet("theora", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
@@ -60,6 +61,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
+	fs.BoolVar(&a.child, "child", false, "")
 	var flags, words []string
 	for i := 0; i < len(args); i++ {
 		word := args[i]
@@ -68,12 +70,15 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 			break
 		}
 		if !strings.HasPrefix(word, "-") {
+			if len(words) == 0 {
+				a.childArgs = append(append(append([]string{}, args[:i+1]...), "--child"), args[i+1:]...)
+			}
 			words = append(words, word)
 			continue
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if name != "raw" && !strings.Contains(word, "=") && i+1 < len(args) {
+		if name != "raw" && name != "child" && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -82,7 +87,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <init|login|logout|goal add|goal update|goal close|run|status|log|task retry|task answer|usage|ui|gate|version>")
+		return a, errors.New("usage: theora <init|login|logout|goal add|goal update|goal close|run|status|log|task retry|task answer|task tell|usage|ui|gate|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	if (a.command == "goal" || a.command == "task") && len(a.values) > 0 {
@@ -103,7 +108,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "task retry": {1, 1}, "task answer": {2, 2}, "gate": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "gate": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -113,7 +118,10 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	}
 	var err error
 	fs.Visit(func(f *flag.Flag) {
-		allowed := f.Name == "project" || a.command == "init" && f.Name == "branch" || a.command == "log" && (f.Name == "attempt" || f.Name == "run" || f.Name == "raw") || (a.command == "login" || a.command == "logout") && f.Name == "provider"
+		allowed := flagAllowed(a.command, f.Name)
+		if f.Name == "child" && !a.child {
+			allowed = false
+		}
 		if !allowed {
 			err = fmt.Errorf("--%s is not valid for %s", f.Name, a.command)
 		}
@@ -124,7 +132,22 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	return err
 }
 
-func dispatch(ctx context.Context, a arguments, cwd string, out io.Writer, logger *slog.Logger) (int, error) {
+func flagAllowed(command, name string) bool {
+	switch command {
+	case "run":
+		return name == "project" || name == "child"
+	case "init":
+		return name == "project" || name == "branch"
+	case "log":
+		return name == "project" || name == "attempt" || name == "run" || name == "raw"
+	case "login", "logout":
+		return name == "project" || name == "provider"
+	default:
+		return name == "project"
+	}
+}
+
+func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	switch a.command {
 	case "version":
 		version := "devel"
@@ -151,11 +174,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out io.Writer, logge
 		return resultCode(err), err
 	}
 	if a.command == "run" {
-		err = runEngine(ctx, cfg, logger)
-		if errors.Is(err, errRunGateInvalid) {
-			return 2, err
-		}
-		return resultCode(err), err
+		return runCommand(ctx, cfg, a, out, stderr, logger)
 	}
 	if a.command == "login" || a.command == "logout" {
 		err = authenticate(ctx, a.command, a.provider, cfg.Project.Path, out)

@@ -1,0 +1,38 @@
+{
+  "id": "p2-second-fix-1",
+  "title": "Phase 2 2차 운영에서 드러난 결함 셋 (run.state null, maestro 기본값, status 인덱스)",
+  "spec": "docs/core/acceptance/p2-second-evidence.md '드러난 제품 문제' 2·3·4의 수정이다. 설계는 DESIGN §5(인덱스), §17.5 '상태 표시'(`last_restart` null), §17.5 '설정'(`roles.maestro` 기본값)이며 이미 고쳐져 있다. 세 Task는 서로 독립이다. 전체 검사는 gate가 한다. 읽을 DESIGN 절: Task마다 적은 절과 §3.",
+  "tasks": [
+    {
+      "id": "run-state-null",
+      "title": "run.state의 last_restart를 첫 재시작 전까지 null로",
+      "spec": "읽을 DESIGN 절: §17.5 '상태 표시'. 현상: `theora status`의 MAESTRO 절이 재시작한 적 없는 운영에서 `last_restart: {\"at\":\"0001-01-01T00:00:00Z\",\"reason\":\"\"}`를 보인다 (core/engine/run_state.go의 `LastRestart restartState`가 값 타입이라 zero value가 JSON으로 나간다). 수정: `LastRestart`를 포인터(`*restartState`, `json:\"last_restart\"`)로 바꿔 `stateRestart`가 처음 불릴 때까지 null을 쓴다. cmd/theora/state.go의 `stateLines`는 이미 null 항목을 숨기므로 바꾸지 않는다. `MaestroOnce`가 `last_restart`에 실패 사유를 적는 경로(§17.5)는 그대로 동작해야 한다. 완료 조건 테스트: core/engine `TestRunStateRestartNullUntilFirstRestart` (엔진 시작 직후 run.state의 `last_restart`가 JSON null이고, `stateRestart` 뒤에는 at·reason이 있다). 기존 테스트(core/engine/maestro_once_test.go, rebuild_test.go, cmd/theora/state_test.go)가 값 타입을 전제하면 포인터에 맞춰 고친다. 변경 허용 경로: core/engine/run_state.go, core/engine/*_test.go, cmd/theora/*_test.go.",
+      "deps": [],
+      "touches": [
+        "core/engine/run_state.go",
+        "core/engine/",
+        "cmd/theora/state_test.go"
+      ]
+    },
+    {
+      "id": "maestro-role-default",
+      "title": "roles.maestro가 없으면 roles.implementer 값을 쓴다",
+      "spec": "읽을 DESIGN 절: §17.5 '설정', §11. 현상: core/config의 `Default()`가 maestro를 codex·gpt-6.1-sol로 두어, 설정 파일이 implementer·reviewer만 xai로 적으면 maestro가 codex 자격을 요구한다. 수정 (§17.5 '설정'): `Load`에서 설정 파일의 `roles` object에 `maestro` 키가 없으면 `cfg.Roles.Maestro = cfg.Roles.Implementer`(decode 뒤의 값. provider·model·effort·context_tokens·service_tier 전부), 있으면 implementer 값을 바탕으로 적힌 키만 덮는다 (raw `roles.maestro`를 implementer 복사본 위에 한 번 더 decode하면 된다). `Default()`와 `Save`는 바꾸지 않는다 (§11 블록과 `TestConfigDefaultsMatchDesign`은 세 역할을 다 적는다). 검증(`validate`)은 그대로다. 완료 조건 테스트: core/config `TestMaestroRoleFollowsImplementer` — (1) `{\"roles\":{\"implementer\":{\"provider\":\"xai\",\"model\":\"grok-4.7\",\"effort\":\"low\"}}}` → maestro가 xai·grok-4.7·low, (2) 같은 파일에 `\"maestro\":{\"effort\":\"high\"}`를 더하면 provider·model은 implementer, effort만 high, (3) `{}` → maestro == implementer == Default의 implementer. 기존 `TestMaestroRoleConfigDefaults`의 기대값을 이 규칙에 맞춰 고친다. 변경 허용 경로: core/config/config.go, core/config/maestro_test.go.",
+      "deps": [],
+      "touches": [
+        "core/config/config.go",
+        "core/config/maestro_test.go"
+      ]
+    },
+    {
+      "id": "status-indexes",
+      "title": "runs·events 인덱스로 status의 Maestro 조회를 줄인다",
+      "spec": "읽을 DESIGN 절: §5. 현상: `store.MaestroNotices`(core/store/maestro_status.go)의 상관 서브쿼리가 Task마다 events(957MB, 22,893행)를 훑어 `theora status`가 2.99초, UI `/status` 첫 화면이 몇 초 빈다. 수정: core/store/schema.sql 끝에 `CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);`와 `CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);`를 더한다 (open 시 테이블과 같이 멱등 적용. §3.4-3은 CREATE TABLE만 센다. 쿼리는 바꾸지 않는다). §17.5의 runs 재구성이 '기존 인덱스 재생성'을 하므로 재구성 뒤에도 `runs_task`가 있어야 한다. 완료 조건 테스트: core/store `TestStatusIndexesExistAfterOpen` — (1) 새 DB를 열면 sqlite_master에 두 인덱스가 있다, (2) 인덱스 없는 옛 schema로 만든 DB를 다시 열어도 생긴다, (3) `EXPLAIN QUERY PLAN`으로 MaestroNotices 쿼리의 events 접근이 `SCAN events`가 아니다. 변경 허용 경로: core/store/schema.sql, core/store/*_test.go, 재구성 상수가 인덱스를 다시 만들지 못하면 그 Go 파일(core/store/runs_rebuild.go 등 재구성 상수가 있는 파일).",
+      "deps": [],
+      "touches": [
+        "core/store/schema.sql",
+        "core/store/"
+      ]
+    }
+  ]
+}

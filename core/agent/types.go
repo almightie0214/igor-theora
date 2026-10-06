@@ -9,6 +9,16 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+// Actions is consumed by Maestro tools; the engine supplies Task/Goal scope.
+// JSON arguments contain the Goal object, not the tool's enclosing arguments.
+type Actions interface {
+	Answer(text string) error
+	Retry() error
+	CloseGoal(reason string) error
+	AddGoal(data []byte) error
+	UpdateGoal(data []byte) error
+}
+
 type Provider interface {
 	Complete(context.Context, codex.Request) (codex.Response, error)
 }
@@ -37,16 +47,28 @@ const (
 
 type Spec struct {
 	Role, Worktree, BaseCommit, CandidateCommit string
+	Actions                                     Actions
+	// MaestroOnce enables the parent-only restart terminal tool.
+	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string
 	Prior                                             *Conversation
-	ProviderName, Model, Effort, RunID                string
-	Limits                                            Limits
-	RunAllow                                          [][]string
-	Clock                                             Clock
-	Provider                                          Provider
-	Sink                                              Sink
+	// ContextTokens is the role's model window supplied by the engine.
+	ContextTokens int
+	// Continued excludes only the first response's input from the token budget.
+	// Usage and response events still include all tokens reported by the provider.
+	Continued                          bool
+	ProviderName, Model, Effort, RunID string
+	CacheKey                           string
+	ServiceTier                        string
+	Limits                             Limits
+	RunAllow                           [][]string
+	Clock                              Clock
+	Provider                           Provider
+	Sink                               Sink
+	// ReadOutput returns the stored tool result for a call in this Task.
+	ReadOutput func(callID string) (string, error)
 }
 
 type Conversation struct{ Items []codex.Item }
@@ -56,6 +78,7 @@ type Result struct {
 	Submit       *Submit
 	Review       *Review
 	Question     *Question
+	Maestro      *MaestroResult
 	Conversation Conversation
 	Usage        codex.Usage
 }

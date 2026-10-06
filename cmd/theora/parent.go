@@ -1,0 +1,263 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type parentOptions struct {
+	binary         string
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	clock          engine.Clock
+	once           func(context.Context, engine.Deps, engine.Trigger) error
+	deps           func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
+	logger         *slog.Logger
+}
+
+type parentState struct {
+	Restarts int    `json:"restarts"`
+	LastExit int    `json:"last_exit"`
+	Revision string `json:"binary_revision"`
+}
+
+type parentFailures struct {
+	at      []time.Time
+	exits   []int
+	queries []time.Time
+}
+
+func runParent(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (int, error) {
+	binary, previous := opts.binary, ""
+	failed := make(map[string]bool)
+	state := parentState{Revision: engine.BinaryRevision()}
+	failures := parentFailures{}
+	tail := &childStderr{out: opts.stderr}
+	for {
+		if ctx.Err() != nil {
+			return 0, nil
+		}
+		if err := writeParentState(cfg.Project.Path, state); err != nil {
+			return 1, err
+		}
+		start := opts.clock.Now()
+		code, err := launchChild(binary, args, opts, tail)
+		state.LastExit = code
+		if writeErr := writeParentState(cfg.Project.Path, state); writeErr != nil {
+			return 1, writeErr
+		}
+		if ctx.Err() != nil || code == 0 {
+			return 0, nil
+		}
+		if code != 3 && previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
+			opts.logger.Warn("new child binary failed; returning to previous binary", "binary", binary, "exit", code, "error", err)
+			failed[binary] = true
+			binary, previous = previous, ""
+		} else if code == 2 {
+			return 2, err
+		} else if code == 3 {
+			path, readErr := nextChildBinary(cfg.Project.Path, failed)
+			if readErr != nil {
+				return 1, readErr
+			}
+			previous, binary = binary, path
+			failures.at, failures.exits = nil, nil
+		} else {
+			previous = ""
+			if err := failures.retry(ctx, cfg, opts, code, string(tail.data)); err != nil && ctx.Err() == nil {
+				return 1, err
+			}
+		}
+		state.Restarts++
+	}
+}
+
+func nextChildBinary(project string, failed map[string]bool) (string, error) {
+	data, err := os.ReadFile(filepath.Join(project, ".theora", "runtime", "next"))
+	if err != nil {
+		return "", err
+	}
+	path, err := gate.BinaryWithin(filepath.Join(project, ".theora", "runtime"), strings.TrimSpace(string(data)))
+	if err != nil {
+		return "", err
+	}
+	for binary := range failed {
+		if rel, err := filepath.Rel(binary, path); err == nil && rel == "." {
+			return "", errors.New("runtime/next binary already failed after replacement")
+		}
+	}
+	return path, nil
+}
+
+func launchChild(binary string, args []string, opts parentOptions, tail *childStderr) (int, error) {
+	// No CommandContext, process-group flags or signal forwarding: Ctrl+C reaches
+	// both processes in their existing group, and the parent waits for the child.
+	cmd := exec.Command(binary, args...)
+	cmd.Stdin, cmd.Stdout = opts.stdin, opts.stdout
+	pipe, err := cmd.StderrPipe()
+	if err != nil {
+		return 1, err
+	}
+	if err := cmd.Start(); err != nil {
+		pipe.Close()
+		return 1, err
+	}
+	_, copyErr := io.Copy(tail, pipe)
+	err = cmd.Wait()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), errors.Join(err, copyErr)
+	}
+	if err != nil || copyErr != nil {
+		return 1, errors.Join(err, copyErr)
+	}
+	return 0, nil
+}
+
+type childStderr struct {
+	out  io.Writer
+	data []byte
+}
+
+func (w *childStderr) Write(p []byte) (int, error) {
+	const size = 64 * 1024
+	w.data = append(w.data, p...)
+	if len(w.data) > size {
+		w.data = append([]byte(nil), w.data[len(w.data)-size:]...)
+	}
+	return w.out.Write(p)
+}
+
+func (f *parentFailures) add(now time.Time, code int) {
+	for len(f.at) > 0 && now.Sub(f.at[0]) > 10*time.Minute {
+		f.at, f.exits = f.at[1:], f.exits[1:]
+	}
+	f.at, f.exits = append(f.at, now), append(f.exits, code)
+}
+
+func (f *parentFailures) retry(ctx context.Context, cfg config.Config, opts parentOptions, code int, stderr string) error {
+	f.add(opts.clock.Now(), code)
+	if len(f.at) >= 3 {
+		return f.ask(ctx, cfg, opts, stderr)
+	}
+	return opts.clock.Wait(ctx, 10*time.Second)
+}
+
+func (f *parentFailures) ask(ctx context.Context, cfg config.Config, opts parentOptions, stderr string) error {
+	now := opts.clock.Now()
+	for len(f.queries) > 0 && now.Sub(f.queries[0]) >= time.Hour {
+		f.queries = f.queries[1:]
+	}
+	if len(f.queries) >= 2 {
+		return errors.New("parent Maestro hourly query limit reached")
+	}
+	deps, closeDeps, err := opts.deps(ctx, cfg, opts.logger)
+	if err != nil {
+		return err
+	}
+	state, err := readRunState(cfg.Project.Path)
+	if err != nil {
+		return errors.Join(err, closeDeps())
+	}
+	// readRunState parsed every RawMessage from valid JSON.
+	deps.ObservedState, _ = json.Marshal(state)
+	task, err := parentTask(ctx, deps.Store)
+	if err == nil {
+		f.queries = append(f.queries, opts.clock.Now())
+		err = opts.once(ctx, deps, engine.Trigger{Task: task, Stderr: stderr, Exits: append([]int(nil), f.exits...)})
+	}
+	var decision *engine.ErrMaestroResult
+	if closeErr := closeDeps(); closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	if !errors.As(err, &decision) {
+		return fmt.Errorf("parent Maestro failed: %w", err)
+	}
+	if decision.Action != "restart" {
+		return fmt.Errorf("parent Maestro %s: %s %s", decision.Action, decision.Text, decision.Reason)
+	}
+	f.at, f.exits = nil, nil
+	return nil
+}
+
+func parentTask(ctx context.Context, s *store.Store) (graph.TaskRef, error) {
+	goals, err := s.Goals(ctx)
+	if err != nil {
+		return graph.TaskRef{}, err
+	}
+	var latest, open store.Run
+	for _, goal := range goals {
+		tasks, err := s.Tasks(ctx, goal.ID)
+		if err != nil {
+			return graph.TaskRef{}, err
+		}
+		for _, task := range tasks {
+			runs, err := s.Runs(ctx, graph.TaskRef{GoalID: goal.ID, ID: task.ID}, nil)
+			if err != nil {
+				return graph.TaskRef{}, err
+			}
+			for _, run := range runs {
+				if run.ID > latest.ID {
+					latest = run
+				}
+				if run.Status == "running" && run.ID > open.ID {
+					open = run
+				}
+			}
+		}
+	}
+	if open.ID != 0 {
+		latest = open
+	}
+	if latest.ID == 0 {
+		return graph.TaskRef{}, errors.New("no Task run for parent Maestro query")
+	}
+	return graph.TaskRef{GoalID: latest.GoalID, ID: latest.TaskID}, nil
+}
+
+func runCommand(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
+	if a.child {
+		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger))
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		return 1, err
+	}
+	return runParent(ctx, cfg, a.childArgs, parentOptions{binary: binary, stdin: os.Stdin, stdout: out, stderr: stderr, clock: clock{}, once: engine.MaestroOnce, deps: runDeps, logger: logger})
+}
+
+func runChild(ctx context.Context, project string, err error) (int, error) {
+	var restart *engine.ErrRestartInto
+	if errors.As(err, &restart) {
+		path := filepath.Join(project, ".theora", "runtime", "next")
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return 1, err
+		}
+		if err := os.WriteFile(path, []byte(restart.Binary), 0600); err != nil {
+			return 1, err
+		}
+		return 3, nil
+	}
+	if runConfigurationError(err) {
+		return 2, err
+	}
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return 0, nil
+	}
+	return resultCode(err), err
+}

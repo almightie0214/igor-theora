@@ -2,9 +2,34 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+// ToolOutput finds a call's stored result across all runs of a Task.
+// If a provider reused a call ID, the most recent result takes precedence.
+func (s *Store) ToolOutput(ctx context.Context, ref graph.TaskRef, callID string) (string, error) {
+	if callID == "" {
+		return "", fmt.Errorf("call_id must not be empty")
+	}
+	var output string
+	err := s.db.QueryRowContext(ctx, `SELECT json_extract(e.payload,'$.output')
+		FROM events e JOIN runs r ON r.id=e.run_id
+		WHERE r.goal_id=? AND r.task_id=? AND e.kind='tool_result'
+		AND json_extract(e.payload,'$.call_id')=? ORDER BY e.seq DESC LIMIT 1`,
+		ref.GoalID, ref.ID, callID).Scan(&output)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("unknown call_id %q", callID)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read tool output: %w", err)
+	}
+	return output, nil
+}
 
 type Event struct {
 	Seq, RunID    int64

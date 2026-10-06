@@ -41,7 +41,7 @@ func TestGoalUpdateChangesSpecs(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := strings.NewReplacer("goal spec", "new goal spec", `"title":"goal"`, `"title":"new goal"`, "first spec", "new first spec", `"title":"first"`, `"title":"new first"`).Replace(updateOriginal)
-	count, err := s.UpdateGoal(ctx, []byte(data))
+	count, err := s.UpdateGoal(ctx, []byte(data), "human")
 	if err != nil || count != 2 {
 		t.Fatalf("update: count=%d err=%v", count, err)
 	}
@@ -64,7 +64,7 @@ func TestGoalUpdateChangesSpecs(t *testing.T) {
 		}
 	})
 	before := goalUpdateSnapshot(t, s)
-	count, err = s.UpdateGoal(ctx, []byte(data))
+	count, err = s.UpdateGoal(ctx, []byte(data), "human")
 	if err != nil || count != 0 || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("no-op update: count=%d err=%v", count, err)
 	}
@@ -97,7 +97,7 @@ func TestGoalUpdateRejectsStructureChanges(t *testing.T) {
 				}
 			}
 			before := goalUpdateSnapshot(t, s)
-			count, err := s.UpdateGoal(context.Background(), []byte(tc.data))
+			count, err := s.UpdateGoal(context.Background(), []byte(tc.data), "human")
 			var invalid *graph.SpecError
 			if !errors.As(err, &invalid) || count != 0 || before != goalUpdateSnapshot(t, s) {
 				t.Fatalf("must reject atomically: count=%d err=%v", count, err)
@@ -124,7 +124,7 @@ func TestGoalUpdateValidatesLikeAdd(t *testing.T) {
 		updateOriginal + `{}`,
 	} {
 		_, _, _, addErr := graph.ParseGoalSpec([]byte(data))
-		count, err := s.UpdateGoal(context.Background(), []byte(data))
+		count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
 		if addErr == nil || err == nil || err.Error() != addErr.Error() || count != 0 || before != goalUpdateSnapshot(t, s) {
 			t.Fatalf("validation mismatch: count=%d update=%v add=%v", count, err, addErr)
 		}
@@ -141,7 +141,7 @@ func TestGoalUpdateAllowsUnchangedDoneAndOrdering(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := strings.NewReplacer("goal spec", "new goal spec", `"core/store/","cmd/theora/"`, `"cmd/theora/","core/store/"`).Replace(updateOriginal)
-	count, err := s.UpdateGoal(context.Background(), []byte(data))
+	count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
 	if err != nil || count != 1 {
 		t.Fatalf("unchanged done task: count=%d err=%v", count, err)
 	}
@@ -159,7 +159,7 @@ func TestGoalUpdateRollsBackWriteFailure(t *testing.T) {
 	}
 	before := goalUpdateSnapshot(t, s)
 	data := strings.NewReplacer("goal spec", "new goal spec", "first spec", "new first spec", "second spec", "new second spec").Replace(updateOriginal)
-	count, err := s.UpdateGoal(context.Background(), []byte(data))
+	count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
 	if err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("write failure partially applied: count=%d err=%v", count, err)
 	}

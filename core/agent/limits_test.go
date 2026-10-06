@@ -104,7 +104,7 @@ func TestInputElisionOldestToolOutputFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(got[2].Output, "[elided: 1000 bytes of read_file output]") || got[4].Output != items[4].Output || !reflect.DeepEqual(got[0], items[0]) || len(items[2].Output) != 1000 {
+	if got[2].Output != `[elided: 1000 bytes of read_file output; {"path":"a"}; read_output "read_file"]` || got[4].Output != items[4].Output || !reflect.DeepEqual(got[0], items[0]) || len(items[2].Output) != 1000 {
 		t.Fatalf("items=%+v", got)
 	}
 	_, err = elideInput(items, 5)

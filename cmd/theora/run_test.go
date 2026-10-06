@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,7 +76,7 @@ func TestRunRequiresGateFile(t *testing.T) {
 				writeTestFile(t, path, `{"commands":[]}`)
 				wantCode = 1
 			}
-			code, _, stderr := invoke(t, dir, "run")
+			code, _, stderr := invoke(t, dir, "run", "--child")
 			if code != wantCode {
 				t.Fatalf("startup exit: %d, want %d: %s", code, wantCode, stderr)
 			}
@@ -86,6 +90,146 @@ func TestRunRequiresGateFile(t *testing.T) {
 				t.Fatalf("startup check leaked lock: %v", err)
 			}
 		})
+	}
+}
+
+func TestCodexCatalogSetsContextTokens(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(strconv.FormatBool(failed), func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				if failed {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				fmtBody := `{"models":[{"slug":"gpt-6.1-sol","context_window":272000,"max_context_window":872000}]}`
+				_, _ = w.Write([]byte(fmtBody))
+			}))
+			defer server.Close()
+			auth := &codex.Auth{AccessToken: "test", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour)}
+			client := codex.NewClient(auth, codex.Options{CatalogURL: server.URL})
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			roles := config.Default(t.TempDir(), "").Roles
+			roles.Reviewer.ContextTokens = 12345
+			got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) { return client, nil }, logger)
+			want, source := 872000, "catalog"
+			if failed {
+				want, source = 1050000, "table"
+			}
+			if err != nil || got.Implementer.ContextTokens != want || got.Reviewer.ContextTokens != 12345 || got.Maestro.ContextTokens != want || requests != 1 {
+				t.Fatalf("roles = %#v, %v; requests=%d", got, err, requests)
+			}
+			if strings.Contains(logs.String(), `"level":"WARN"`) || strings.Count(logs.String(), "codex catalog unavailable") != boolCount(failed) {
+				t.Fatalf("fallback logs: %s", logs.String())
+			}
+			if !strings.Contains(logs.String(), `"source":"`+source+`"`) || !strings.Contains(logs.String(), `"source":"config"`) {
+				t.Fatalf("adopted window source absent: %s", logs.String())
+			}
+		})
+	}
+}
+
+func TestRunRolesServiceTier(t *testing.T) {
+	roles := config.Default(t.TempDir(), "").Roles
+	roles.Implementer.ServiceTier = "priority"
+	roles.Reviewer.ServiceTier = " arbitrary value "
+	roles.Maestro.ServiceTier = "priority"
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
+		return nil, errors.New("catalog unavailable")
+	}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Implementer.ServiceTier != roles.Implementer.ServiceTier || got.Reviewer.ServiceTier != roles.Reviewer.ServiceTier || got.Maestro.ServiceTier != roles.Maestro.ServiceTier {
+		t.Fatalf("engine tiers = %#v; config = %#v", got, roles)
+	}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var record struct {
+			Level       string `json:"level"`
+			Message     string `json:"msg"`
+			Role        string `json:"role"`
+			ServiceTier string `json:"service_tier"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Message != "role context window" {
+			continue
+		}
+		want := roles.Implementer.ServiceTier
+		if record.Role == "reviewer" {
+			want = roles.Reviewer.ServiceTier
+		}
+		if record.Role == "maestro" {
+			want = roles.Maestro.ServiceTier
+		}
+		if record.Level != "INFO" || record.ServiceTier != want {
+			t.Fatalf("role log = %s; want INFO and tier %q", line, want)
+		}
+		seen[record.Role] = true
+	}
+	if !seen["implementer"] || !seen["reviewer"] || !seen["maestro"] {
+		t.Fatalf("missing role logs: %s", logs.String())
+	}
+}
+
+func TestRunMaestroContextOverride(t *testing.T) {
+	roles := config.Default(t.TempDir(), "").Roles
+	roles.Maestro.ContextTokens = 34567
+	roles.Maestro.Effort = "low"
+	var logs bytes.Buffer
+	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
+		return nil, errors.New("catalog unavailable")
+	}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Maestro.ContextTokens != 34567 || got.Maestro.Effort != "low" {
+		t.Fatalf("maestro settings = %#v", got.Maestro)
+	}
+}
+
+func boolCount(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func TestRunContextResolutionWithoutCodex(t *testing.T) {
+	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}}
+	var logs bytes.Buffer
+	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
+		t.Fatal("catalog client loaded without a codex role")
+		return nil, nil
+	}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if err != nil || got.Implementer.ContextTokens != 500000 || got.Reviewer.ContextTokens != 1000000 || got.Maestro.ContextTokens != 500000 {
+		t.Fatalf("non-codex resolution = %#v, %v", got, err)
+	}
+}
+
+func TestRunUnknownModelExitsTwo(t *testing.T) {
+	dir := gitProject(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Roles.Implementer = config.Role{Provider: "xai", Model: "new-model"}
+	cfg.Roles.Reviewer = config.Role{Provider: "xai", Model: "grok-4.7"}
+	cfg.Roles.Maestro = cfg.Roles.Reviewer
+	if err := config.Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+	code, _, stderr := invoke(t, dir, "run", "--child")
+	if code != 2 || !strings.Contains(stderr, "모델 new-model의 context_tokens를 roles.implementer에 적어라") {
+		t.Fatalf("unknown model run: %d %s", code, stderr)
 	}
 }
 
@@ -104,7 +248,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
-	code, _, stderr := invoke(t, dir, "run")
+	code, _, stderr := invoke(t, dir, "run", "--child")
 	data, err := os.ReadFile(path)
 	if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != live {
 		t.Fatalf("second instance: %d %s lock=%q %v", code, stderr, data, err)
@@ -112,7 +256,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	// An unreadable pid is refused rather than treated as stale.
 	for _, content := range []string{"", "not-a-pid\n", "0\n"} {
 		writeTestFile(t, path, content)
-		code, _, stderr := invoke(t, dir, "run")
+		code, _, stderr := invoke(t, dir, "run", "--child")
 		data, err := os.ReadFile(path)
 		if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != content {
 			t.Fatalf("unreadable pid %q: %d %s lock=%q %v", content, code, stderr, data, err)
@@ -129,7 +273,7 @@ func TestRunReplacesStaleLock(t *testing.T) {
 	}
 	path := filepath.Join(dir, ".theora", "data", "run.lock")
 	writeTestFile(t, path, strconv.Itoa(child.Process.Pid)+"\n")
-	code, _, stderr := invoke(t, dir, "run")
+	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 1 || !strings.Contains(stderr, "theora login") || strings.Contains(stderr, "run lock") {
 		t.Fatalf("stale lock not replaced: %d %s", code, stderr)
 	}
@@ -140,7 +284,7 @@ func TestRunReplacesStaleLock(t *testing.T) {
 
 func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 	dir := gitProject(t)
-	code, _, stderr := invoke(t, dir, "run")
+	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 1 || !strings.Contains(stderr, "theora login") {
 		t.Fatalf("missing auth: %d %s", code, stderr)
 	}
@@ -257,7 +401,7 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider = "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -265,6 +409,8 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 		t.Fatalf("xai-only run: %v", err)
 	}
 	cfg.Roles.Reviewer.Provider = "codex"
+	assertProviderBody(t, runEngine(context.Background(), cfg, nil), "not logged in to codex; run theora login --provider codex")
+	cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "codex"
 	assertProviderBody(t, runEngine(context.Background(), cfg, nil), "not logged in to codex; run theora login --provider codex")
 }
 
@@ -275,13 +421,14 @@ func TestRunCancellationReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "codex-auth.json"), `{"access_token":"test","refresh_token":"test","account_id":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	// With no goals, the real engine resets and waits without contacting a provider.
 	err = runEngine(ctx, cfg, nil)
-	if err == nil {
-		t.Fatal("run did not report cancellation")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("run did not report cancellation: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
 		t.Fatalf("run lock leaked: %v", err)

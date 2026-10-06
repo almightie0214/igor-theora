@@ -1,0 +1,249 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type attemptRunResult struct {
+	BaseCommit      string              `json:"base_commit"`
+	CandidateCommit string              `json:"candidate_commit"`
+	ContinuedFrom   int64               `json:"continued_from"`
+	Output          string              `json:"output"`
+	Findings        []agent.Finding     `json:"findings"`
+	Verdict         string              `json:"verdict"`
+	Summary         string              `json:"summary"`
+	Dispositions    []agent.Disposition `json:"dispositions"`
+	Question        string              `json:"question"`
+}
+
+func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
+	found := false
+	for i, run := range runs {
+		var err error
+		found, err = e.readAttemptRun(ctx, a, run)
+		if err != nil {
+			return false, err
+		}
+		if found && i+1 < len(runs) && runs[i+1].Round < run.Round {
+			return false, fmt.Errorf("run %d bypassed implement with model request", runs[i+1].ID)
+		}
+	}
+	return found, nil
+}
+
+func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.Run) (bool, error) {
+	var value attemptRunResult
+	if run.Result != "" {
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return false, fmt.Errorf("parse run %d result: %w", run.ID, err)
+		}
+	}
+	if integrationGate(run) {
+		if err := e.checkIntegrationGateMetadata(a, run); err != nil {
+			return false, err
+		}
+	} else if err := applyAttemptResult(a, run, value); err != nil {
+		return false, err
+	}
+	events, err := e.deps.Store.Events(ctx, run.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, event := range events {
+		if !json.Valid([]byte(event.Payload)) {
+			return false, fmt.Errorf("invalid event JSON in run %d", run.ID)
+		}
+	}
+	if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
+		return false, err
+	}
+	if run.Stage != "implement" {
+		return false, nil
+	}
+	found, err := readImplementConversation(a, events)
+	if err != nil {
+		return false, err
+	}
+	if run.Round == a.round {
+		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0)
+		if err != nil {
+			return false, err
+		}
+		a.spentTokens += tokens
+		a.spentDuration += duration
+	}
+	return found, nil
+}
+
+func (e *Engine) checkIntegrationGateMetadata(a *attemptState, run store.Run) error {
+	path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "integration")
+	if run.Worktree != path || run.CandidateCommit != a.candidate || run.BaseCommit != a.base {
+		return fmt.Errorf("integration gate %d metadata mismatch", run.ID)
+	}
+	return nil
+}
+
+func checkAttemptMetadata(a *attemptState, run store.Run, value attemptRunResult) error {
+	if run.Worktree != a.worktree {
+		return fmt.Errorf("run %d worktree mismatch", run.ID)
+	}
+	if run.Stage == "prepare" {
+		a.base = value.BaseCommit
+	} else if run.BaseCommit != a.base {
+		return fmt.Errorf("run %d base mismatch", run.ID)
+	}
+	if run.CandidateCommit != a.candidate {
+		return fmt.Errorf("run %d candidate mismatch", run.ID)
+	}
+	return nil
+}
+
+func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) error {
+	if err := checkAttemptMetadata(a, run, value); err != nil {
+		return err
+	}
+	switch run.Stage {
+	case "capture":
+		if value.CandidateCommit == "" {
+			if run.Status == "interrupted" {
+				return nil
+			}
+			return fmt.Errorf("capture candidate missing")
+		}
+		a.candidate = value.CandidateCommit
+	case "gate":
+		a.gateOutput, a.fromReview = value.Output, false
+		if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
+			a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
+		}
+	case "review":
+		if run.Status != "interrupted" || value.Verdict != "" {
+			a.findings, a.fromReview = value.Findings, true
+		}
+	case "implement":
+		if value.Summary != "" {
+			a.submit = &agent.Submit{Summary: value.Summary, Dispositions: value.Dispositions}
+		}
+		if value.Question != "" {
+			a.question = value.Question
+		}
+	}
+	return nil
+}
+
+func readImplementConversation(a *attemptState, events []store.Event) (bool, error) {
+	conversation, found, err := conversationFromEvents(events)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		if len(conversation.Items) == 0 {
+			return false, fmt.Errorf("implement packet missing")
+		}
+		item := conversation.Items[0]
+		at := strings.LastIndex(item.Text, "\n# Finish\n")
+		valid := item.Kind == "message" && item.Role == "user" && strings.HasPrefix(item.Text, "# Goal\n")
+		if !valid || at < 0 || !strings.Contains(item.Text, "\nbase_commit: "+a.base+"\n") {
+			return false, fmt.Errorf("invalid implement packet")
+		}
+		a.conversation, a.packetContext = conversation, item.Text[:at]
+	}
+	return found, nil
+}
+
+func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs []store.Run) error {
+	for _, run := range runs {
+		if run.Stage != "implement" || run.Round != a.round {
+			continue
+		}
+		var value attemptRunResult
+		if run.Result != "" {
+			if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+				return err
+			}
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return err
+		}
+		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0)
+		if err != nil {
+			return err
+		}
+		a.spentTokens += tokens
+		a.spentDuration += duration
+	}
+	return nil
+}
+
+func eventUsage(runID int64, payload string) (codex.Usage, error) {
+	var response codex.Response
+	if err := json.Unmarshal([]byte(payload), &response); err != nil {
+		return codex.Usage{}, fmt.Errorf("parse run %d usage: %w", runID, err)
+	}
+	usage := response.Usage
+	if usage.Input < 0 || usage.CachedInput < 0 || usage.CachedInput > usage.Input || usage.Output < 0 {
+		return codex.Usage{}, fmt.Errorf("invalid usage in run %d", runID)
+	}
+	return usage, nil
+}
+
+func implementSpent(run store.Run, events []store.Event, continued bool) (int, time.Duration, error) {
+	tokens := 0
+	first := true
+	delta, afterCompaction := false, false
+	for _, event := range events {
+		if !json.Valid([]byte(event.Payload)) {
+			return 0, 0, fmt.Errorf("invalid event JSON in run %d", run.ID)
+		}
+		if event.Kind == agent.ModelRequest {
+			var request codex.Request
+			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
+				return 0, 0, fmt.Errorf("parse run %d request: %w", run.ID, err)
+			}
+			delta = request.Instructions == agent.CheckpointInstructions
+			continue
+		}
+		if event.Kind != agent.ModelResponse {
+			continue
+		}
+		usage, err := eventUsage(run.ID, event.Payload)
+		if err != nil {
+			return 0, 0, err
+		}
+		tokens += usage.Output
+		if !delta && !afterCompaction && (!continued || !first) {
+			tokens += usage.Input - usage.CachedInput
+		}
+		if !delta {
+			first = false
+		}
+		afterCompaction = delta
+		delta = false
+	}
+	duration, err := implementDuration(run, events)
+	return tokens, duration, err
+}
+
+func implementDuration(run store.Run, events []store.Event) (time.Duration, error) {
+	for i := len(events) - 1; i >= 0; i-- {
+		switch events[i].Kind {
+		case agent.ModelRequest, agent.ModelResponse, agent.ToolCall, agent.ToolResult:
+			duration := events[i].At.Sub(run.StartedAt)
+			if duration < 0 {
+				return 0, fmt.Errorf("events precede run %d", run.ID)
+			}
+			return duration, nil
+		}
+	}
+	return 0, nil
+}

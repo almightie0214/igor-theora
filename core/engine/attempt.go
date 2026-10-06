@@ -29,13 +29,25 @@ type attemptState struct {
 	result                                    any
 	usage                                     store.Usage
 	dirtyExpired                              bool
+	continuedFrom                             int64
+	spentTokens                               int
+	spentDuration                             time.Duration
+	packetContext                             string
+	fromReview                                bool
+	entry, capturedHead                       string
+	restartedMerge                            bool
 }
 
-func (e *Engine) attempt(ctx context.Context, task graph.Task) outcome {
+func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptState) outcome {
 	path, branch := e.taskTree(task, task.Attempt)
 	a := &attemptState{task: task, round: 1, worktree: path, branch: branch}
-	err := e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
-	if err == nil {
+	var err error
+	if prior != nil {
+		a = prior
+	} else {
+		err = e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
+	}
+	if err == nil && a.entry != "merge" {
 		err = e.rounds(ctx, a)
 	}
 	if err == nil {
@@ -64,24 +76,8 @@ func (e *Engine) taskTree(task graph.Task, attempt int) (string, string) {
 }
 
 func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
-	fromReview := false
 	for {
-		if err := e.stage(ctx, a, "implement", func() error { return e.implement(ctx, a) }); err != nil {
-			return err
-		}
-		previous := a.candidate
-		if err := e.stage(ctx, a, "capture", func() error { return e.capture(ctx, a) }); err != nil {
-			return err
-		}
-		var err error
-		// An unchanged review fix returns directly to review; changed candidates
-		// and gate fixes must run the gate before review.
-		if !fromReview || a.candidate != previous {
-			err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, a.worktree, a.base, false) })
-		}
-		if err == nil {
-			err = e.stage(ctx, a, "review", func() error { return e.review(ctx, a) })
-		}
+		err := e.roundStages(ctx, a)
 		if err == nil {
 			return nil
 		}
@@ -93,7 +89,8 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return closeErr
 		}
 		a.round++
-		fromReview = kind == graph.ReviewRejected
+		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
+		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
 			if len(a.findings) > 0 && len(a.submit.Dispositions) > 0 {
 				a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
@@ -131,6 +128,12 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	data, err := json.Marshal(a.result)
 	if err != nil {
 		return fmt.Errorf("encode stage result: %w", err)
+	}
+	if a.stage == "implement" && a.continuedFrom != 0 {
+		data, err = stageContinuation(data, a.continuedFrom)
+		if err != nil {
+			return err
+		}
 	}
 	if patch != "" {
 		var value map[string]json.RawMessage
@@ -198,7 +201,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		return outcome{err: err}
 	}
 	patch := ""
-	// Interrupted attempts are discarded by startup reset, without repair carry.
+	// Interrupted work stays available for startup continuation, without repair carry.
 	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
 	}

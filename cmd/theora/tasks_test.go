@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -321,10 +320,7 @@ func TestTaskRetryResetsAttemptAndRejectsReady(t *testing.T) {
 	}
 }
 
-func TestTaskCommandsRejectHeldLock(t *testing.T) {
-	if len(os.Args) > 3 && os.Args[2] == "--" {
-		os.Exit(execute(context.Background(), os.Args[4:], os.Args[3], os.Stdout, os.Stderr))
-	}
+func TestTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 	for _, command := range []string{"answer", "retry"} {
 		t.Run(command, func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -335,63 +331,56 @@ func TestTaskCommandsRejectHeldLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
-			// Stop the first answer at the boundary between its note and transition.
 			path := filepath.Join(dir, ".theora", "data", "task.lock")
-			writeTestFile(t, path, "first operator\n")
-			if err := appendAnswer(context.Background(), s, ref, "needs_input: Choose?", "Option A"); err != nil {
-				t.Fatal(err)
+			writeTestFile(t, path, "unused\n")
+			args := []string{"task", command, "g/t"}
+			if command == "answer" {
+				args = append(args, "Option A")
 			}
-			rejectOverlappingTaskProcess(t, dir, command)
-			data, err := os.ReadFile(path)
-			if err != nil || string(data) != "first operator\n" {
-				t.Fatalf("lock owner changed: %q %v", data, err)
-			}
-			task, err := s.Task(context.Background(), ref)
-			if err != nil || task.Status != graph.Blocked || task.Attempt != 1 || task.BlockedReason != "needs_input: Choose?" {
-				t.Fatalf("overlapping task changed: %+v %v", task, err)
-			}
+			code, _, stderr := invoke(t, dir, args...)
+			t.Run("successful transition", func(t *testing.T) {
+				task, err := s.Task(context.Background(), ref)
+				if code != 0 || stderr != "" || err != nil || task.Status != graph.ReadyStatus {
+					t.Fatalf("task command: %d %s %+v %v", code, stderr, task, err)
+				}
+			})
 			events, err := s.Events(context.Background(), id)
-			if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, "Option A") {
-				t.Fatalf("overlapping answer changed: %+v %v", events, err)
+			if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) {
+				t.Fatalf("operator note: %+v %v", events, err)
 			}
-			transitionTask(t, s, ref, graph.Event{Kind: graph.Answer})
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != "unused\n" {
+				t.Fatalf("unused file changed: %q %v", data, err)
+			}
+			code, _, stderr = invoke(t, dir, args...)
+			if code != 1 || !strings.Contains(stderr, "task transition not allowed") {
+				t.Fatalf("second command: %d %s", code, stderr)
+			}
+			events, err = s.Events(context.Background(), id)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("refusal left a note: %+v %v", events, err)
 			}
 		})
 	}
 }
 
-func rejectOverlappingTaskProcess(t *testing.T, dir, command string) {
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	args := []string{"-test.run=^TestTaskCommandsRejectHeldLock$", "--", dir, "task", command, "g/t"}
-	if command == "answer" {
-		args = append(args, "Option B")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, binary, args...).CombinedOutput()
-	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(string(output), "task lock") {
-		t.Fatalf("overlapping %s: %v %s", command, err, output)
-	}
-}
-
-func TestTaskCommandErrorsReleaseLock(t *testing.T) {
-	for _, args := range [][]string{
-		{"task", "retry", "missing/t"},
-		{"task", "answer", "g/t", " "},
-		{"task", "answer", "g/t", "Option A"},
+func TestTaskCommandErrorsDoNotCreateFileLock(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		code    int
+		message string
+	}{
+		{[]string{"task", "retry", "missing/t"}, 1, "task not found"},
+		{[]string{"task", "answer", "g/t", " "}, 2, "answer must not be empty"},
+		{[]string{"task", "answer", "g/t", "Option A"}, 1, "needs_input task has no matching implement run"},
 	} {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+		t.Run(strings.Join(tc.args, "_"), func(t *testing.T) {
 			dir, s := projectStore(t)
 			ref := seedTask(t, s)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
-			code, _, stderr := invoke(t, dir, args...)
-			if code == 0 || stderr == "" {
+			code, _, stderr := invoke(t, dir, tc.args...)
+			if code != tc.code || !strings.Contains(stderr, tc.message) {
 				t.Fatalf("invalid task command succeeded: %d %s", code, stderr)
 			}
 			if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "task.lock")); !os.IsNotExist(err) {
