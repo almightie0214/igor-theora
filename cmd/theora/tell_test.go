@@ -86,12 +86,12 @@ func TestE2EMaestroRepliesToTell(t *testing.T) {
 		waitTellReply(t, ctx, s, ref, round)
 	}
 	code, status, stderr := invoke(t, dir, "status")
-	if code != 0 || !strings.Contains(status, "\nMAESTRO\ng/t  reply: Explanation\n") || strings.Contains(status, "More detail") {
+	if code != 0 || !strings.Contains(status, "g/t  reply: Explanation\n") || strings.Contains(status, "More detail") {
 		t.Fatalf("status: %d %s %s", code, status, stderr)
 	}
 	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470"))
 	defer server.Close()
-	checkUIResponse(t, server, "GET", "/status", 200, "MAESTRO\ng/t  reply: Explanation")
+	checkUIResponse(t, server, "GET", "/status", 200, "g/t  reply: Explanation")
 	task, err := s.Task(ctx, ref)
 	if err != nil || task.Status != graph.Running {
 		t.Fatalf("tell interrupted task: %+v %v", task, err)

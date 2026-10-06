@@ -21,10 +21,11 @@ type restartState struct {
 	Reason string    `json:"reason"`
 }
 type runState struct {
-	BinaryRevision string       `json:"binary_revision"`
-	AuthPaused     *authState   `json:"auth_paused"`
-	PushFailed     *pushState   `json:"push_failed"`
-	LastRestart    restartState `json:"last_restart"`
+	Parent         json.RawMessage `json:"parent,omitempty"`
+	BinaryRevision string          `json:"binary_revision"`
+	AuthPaused     *authState      `json:"auth_paused"`
+	PushFailed     *pushState      `json:"push_failed"`
+	LastRestart    restartState    `json:"last_restart"`
 }
 
 // stateMu serializes snapshots from admission, merge workers and rebuilds.

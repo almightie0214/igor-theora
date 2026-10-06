@@ -94,11 +94,11 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 5, 3000, 1200, ""},
+		{"boundary", 5, 3000, 1500, ""},
 		{"package_limit", 1, 3001, 0, "logical lines > 3000"},
 		{"total_limit", 6, 2501, 0, "logical lines > 15000"},
 		{"package_count", 11, 1, 0, "packages > 10"},
-		{"command_limit", 1, 1, 1201, "logical lines > 1200"},
+		{"command_limit", 1, 1, 1501, "logical lines > 1500"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			files := make(map[string]string)
