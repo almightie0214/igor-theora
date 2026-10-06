@@ -23,7 +23,7 @@ func TestGoalCloseRollsBackWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, err := s.CloseGoal(ctx, "g", "replaced")
+	count, err := s.CloseGoal(ctx, "g", "replaced", "human")
 	if err == nil || count != 0 {
 		t.Fatalf("write failure: count=%d err=%v", count, err)
 	}
@@ -37,11 +37,11 @@ func TestGoalCloseRejectsMissingGoalAndBlankReason(t *testing.T) {
 	s := newStore(t)
 	addTasks(t, s)
 	ctx := context.Background()
-	if count, err := s.CloseGoal(ctx, "missing", "replaced"); count != 0 || !errors.Is(err, ErrGoalNotFound) {
+	if count, err := s.CloseGoal(ctx, "missing", "replaced", "human"); count != 0 || !errors.Is(err, ErrGoalNotFound) {
 		t.Fatalf("missing goal: count=%d err=%v", count, err)
 	}
 	for _, reason := range []string{"", " \t\n"} {
-		count, err := s.CloseGoal(ctx, "g", reason)
+		count, err := s.CloseGoal(ctx, "g", reason, "human")
 		var invalid *graph.EventError
 		if count != 0 || !errors.As(err, &invalid) || invalid.Rule != "missing_close_reason" {
 			t.Fatalf("blank reason: count=%d err=%v", count, err)
@@ -70,7 +70,7 @@ func TestGoalCloseLeavesDoneGoalAndOtherGoalsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, err := s.CloseGoal(ctx, "g", "finished")
+	count, err := s.CloseGoal(ctx, "g", "finished", "human")
 	if err != nil || count != 0 {
 		t.Fatalf("done goal: count=%d err=%v", count, err)
 	}

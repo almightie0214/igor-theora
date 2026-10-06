@@ -44,7 +44,7 @@ func TestRestartReviewRefillsPacketAndPriorFindings(t *testing.T) {
 	checkStopped(t, stopped)
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	t.Cleanup(f.cancel)
-	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Changed","spec":"Changed","tasks":[{"id":"t1","title":"Changed","spec":"Changed spec","deps":[],"touches":["t1.txt"]}]}`)); err != nil {
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Changed","spec":"Changed","tasks":[{"id":"t1","title":"Changed","spec":"Changed spec","deps":[],"touches":["t1.txt"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	f.e = New(f.deps)

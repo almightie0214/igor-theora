@@ -18,7 +18,10 @@ var (
 
 // CloseGoal blocks all remaining tasks in one transaction. Reads and writes
 // share a SQLite snapshot, so a concurrent task start cannot be overwritten.
-func (s *Store) CloseGoal(ctx context.Context, goal, reason string) (count int, err error) {
+func (s *Store) CloseGoal(ctx context.Context, goal, reason, by string) (count int, err error) {
+	if err := checkBy(by); err != nil {
+		return 0, err
+	}
 	if strings.TrimSpace(reason) == "" {
 		return 0, &graph.EventError{Rule: "missing_close_reason"}
 	}
@@ -41,6 +44,9 @@ func (s *Store) CloseGoal(ctx context.Context, goal, reason string) (count int, 
 			return 0, err
 		}
 		if err := applyTransition(ctx, tx, task, tr, now); err != nil {
+			return 0, err
+		}
+		if err := appendAction(ctx, tx, graph.TaskRef{GoalID: goal, ID: task.ID}, map[string]any{"by": by, "action": "close_goal", "reason": reason}, now); err != nil {
 			return 0, err
 		}
 		count++

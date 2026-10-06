@@ -15,7 +15,10 @@ import (
 // titles and specs. The count is changed records (one Goal and/or its Tasks),
 // not changed fields. Existing attempt packets are value snapshots; subsequent
 // attempts read the new values through Goals and Task.
-func (s *Store) UpdateGoal(ctx context.Context, data []byte) (count int, err error) {
+func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
+	if err := checkBy(by); err != nil {
+		return 0, err
+	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
 		return 0, err
@@ -40,21 +43,47 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte) (count int, err err
 	if err := goalUpdateEdges(ctx, tx, goal.ID, edges); err != nil {
 		return 0, err
 	}
-	if old.Title != goal.Title || old.Spec != goal.Spec {
+	count, err = writeGoalUpdate(ctx, tx, old, goal, tasks, changed, by, time.Now())
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit goal update: %w", err)
+	}
+	return count, nil
+}
+
+func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, tasks, changed []graph.Task, by string, now time.Time) (int, error) {
+	count := len(changed)
+	goalChanged := old.Title != goal.Title || old.Spec != goal.Spec
+	if goalChanged {
 		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=? WHERE id=?", goal.Title, goal.Spec, goal.ID); err != nil {
 			return 0, fmt.Errorf("update goal: %w", err)
 		}
 		count++
 	}
-	now := timestamp(time.Now())
+	taskChanges := make(map[string]any, len(changed))
 	for _, task := range changed {
-		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, now, goal.ID, task.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, timestamp(now), goal.ID, task.ID); err != nil {
 			return 0, fmt.Errorf("update task %s: %w", task.ID, err)
 		}
-		count++
+		taskChanges[task.ID] = map[string]string{"title": task.Title, "spec": task.Spec}
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit goal update: %w", err)
+	for _, task := range tasks {
+		fields := make(map[string]any)
+		if goalChanged {
+			fields["goal"] = map[string]string{"title": goal.Title, "spec": goal.Spec}
+		}
+		if value, ok := taskChanges[task.ID]; ok {
+			fields["task"] = value
+		}
+		if len(fields) == 0 {
+			continue
+		}
+		action := map[string]any{"by": by, "action": "update_goal", "changed": fields}
+		if err := appendAction(ctx, tx, graph.TaskRef{GoalID: goal.ID, ID: task.ID}, action, now); err != nil {
+			return 0, err
+		}
 	}
 	return count, nil
 }

@@ -520,6 +520,7 @@ theora version
 - `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
 - 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다.
 - 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류.
+- `task answer`·`task retry`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
 
 Goal JSON:
 
@@ -813,7 +814,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 ### 17.3 UI 쓰기 동작
 
-**현재 (base `core/p2` 2026-10-06).** `task answer`·`task retry`의 본체는 store가 아니라 `cmd/theora/tasks.go`다: `.theora/data/task.lock`(O_EXCL, 프로세스 간) → retry면 `store.DependenciesDone` 조회 → `graph.Next` → answer면 `note` event append → `ApplyTransition`. note와 전이는 별도 호출이며 파일 lock이 둘을 묶는다 (`2dbb082c` 기준). `goal close`(§16.7-5)는 이미 `core/store/goal_close.go`의 `CloseGoal(ctx, goal, reason) (int, error)`가 **단일 트랜잭션**으로 있고 `cmd/theora/tasks.go`가 부른다. `goal update`도 `store.UpdateGoal(ctx, data)` 한 트랜잭션이다. engine은 자기 전이에 `task.lock`을 잡지 않으며 store의 `ApplyTransition`이 트랜잭션 안에서 전이를 다시 검증하므로 다른 프로세스의 쓰기와는 이미 공존한다.
+**구현 전 (base `core/p2` 2026-10-06).** `task answer`·`task retry`의 본체는 store가 아니라 `cmd/theora/tasks.go`다: `.theora/data/task.lock`(O_EXCL, 프로세스 간) → retry면 `store.DependenciesDone` 조회 → `graph.Next` → answer면 `note` event append → `ApplyTransition`. note와 전이는 별도 호출이며 파일 lock이 둘을 묶는다 (`2dbb082c` 기준). `goal close`(§16.7-5)는 이미 `core/store/goal_close.go`의 `CloseGoal(ctx, goal, reason) (int, error)`가 **단일 트랜잭션**으로 있고 `cmd/theora/tasks.go`가 부른다. `goal update`도 `store.UpdateGoal(ctx, data)` 한 트랜잭션이다. engine은 자기 전이에 `task.lock`을 잡지 않으며 store의 `ApplyTransition`이 트랜잭션 안에서 전이를 다시 검증하므로 다른 프로세스의 쓰기와는 이미 공존한다.
 
 **동작 계층을 store로 내린다.** answer·retry를 `core/store`의 메서드로 옮겨 각각 **SQLite 트랜잭션 하나**로 만들고, 기존 `CloseGoal`·`UpdateGoal`에는 호출자 표시 `by`를 더한다. CLI·UI·§17.5 Maestro(engine 안)가 같은 넷을 부른다. `now`는 store가 `time.Now`로 잡는다 (§3.2의 시계 주입 금지는 engine·agent에만 걸린다. 기존 `CloseGoal`과 같다).
 
@@ -842,7 +843,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **동시 `theora run`.** 바뀌는 것이 없다. engine은 tick마다 DB를 다시 읽으므로 answer·retry로 `ready`가 된 Task는 다음 tick에 시작된다. `running` Task에는 어떤 동작도 전이 표(§4.2)가 거부한다.
 
-**기록.** 사람의 지시는 `events`에 남아야 한다 (§5: events가 유일한 실행 증거다). `Answer`는 지금처럼 `operator_answer` note를 남기고(engine이 읽는다), `Retry`·`CloseGoal`·`UpdateGoal`은 영향받는 각 Task의 가장 최근 run에 `note` `{"operator_action":{"by":<by 인자>,"action":"retry"|"close_goal"|"update_goal","reason"|"changed":..}}`를 같은 트랜잭션 안에서 append한다. `Answer`의 `operator_answer` payload에도 `by`를 더한다 (engine의 `operatorAnswer`는 `Question`·`Answer`만 읽으므로 호환된다). run이 하나도 없는 Task(시작 전)는 note를 받을 곳이 없으므로 `tasks` 행의 변경 자체가 기록이다. `by`는 호출자가 준다 (CLI·UI는 `human`, §17.5 Maestro는 `maestro`). `theora log`는 이 note를 다른 note처럼 보인다.
+**기록.** 사람의 지시는 `events`에 남아야 한다 (§5: events가 유일한 실행 증거다). `Answer`는 지금처럼 `operator_answer` note를 남기고(engine이 읽는다), `Retry`·`CloseGoal`·`UpdateGoal`은 영향받는 각 Task의 가장 최근 run에 `note` `{"operator_action":{"by":<by 인자>,"action":"retry"|"close_goal"|"update_goal","reason"|"changed":..}}`를 같은 트랜잭션 안에서 append한다. `Answer`의 `operator_answer` payload에도 `by`를 더한다 (engine의 `operatorAnswer`는 `Question`·`Answer`만 읽으므로 호환된다). run이 하나도 없는 Task(시작 전)는 note를 받을 곳이 없으므로 `tasks` 행의 변경 자체가 기록이다. `by`는 호출자가 준다 (CLI·UI는 `human`, §17.5 Maestro는 `maestro`). `theora log`는 이 note를 다른 note처럼 보인다. `UpdateGoal`의 `changed`는 변경된 레코드의 새 `title`·`spec`을 `goal`·`task` 객체로 담는다. Goal 레코드 변경은 그 Goal의 모든 Task에 영향을 주며, Task만 바꾸면 바뀐 Task에만 기록한다. 변경 없는 update는 note도 남기지 않는다.
 
 **완료 조건.** `TestStoreAnswerIsOneTransaction`(note 없이 전이만 남는 경우가 없다), `TestStoreCloseGoalRefusesRunning`(기존 동작 유지 + `by` note), `TestStoreWritesRecordBy`(넷 모두 note에 `by`), `TestUIAnswerRetryClosePost`(CLI와 같은 결과·같은 오류 문구), `TestUIRejectsForeignOrigin`(403), `TestUIWriteNeedsPost`(GET → 405), 기존 `TestUIServesStatusLogAndRunState`의 405 단언 유지. 변경 허용 경로: `core/store/`, `cmd/theora/tasks.go`·`ui.go`·`ui.html`·`ui_test.go`·`main.go`, `docs/core/DESIGN.md`(§10, §13, §16.1의 "상태를 바꾸는 경로는 없다"), `docs/core/TASKS.md`. `cmd/theora`는 지금 약 1,015줄이며 tasks.go가 줄고 ui.go가 늘어 1,200 안에 들어야 한다.
 
