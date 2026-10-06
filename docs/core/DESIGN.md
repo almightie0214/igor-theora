@@ -154,7 +154,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | 대상 | 상한 |
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
-| `core/<pkg>` 하나의 production logical lines | 3,000 |
+| `core/<pkg>` 하나의 production logical lines | 3,500 (Phase 1·2 1차는 3,000. 2026-10-07 사용자 결정으로 올린다) |
 | `cmd/theora/**` production logical lines | 1,700 (Phase 1은 800, §16.1은 1,200, §17.5는 1,500. §17.6-2 events compact에서 올린다) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
@@ -1012,7 +1012,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **2. 기존 행 변환 `theora events compact [--project <path>]`.** `<project>/.theora/data/run.lock`이 없을 때만(있으면 `theora run이 실행 중이다`, exit 1) 옛 형식(`Items`가 있는) `model_request`를 run마다 1의 빌더로 변환한다. 새 payload로 그 run의 모든 요청을 조립해 원래 Items·Instructions·Tools와 같은지 먼저 확인하고, 같으면 run의 모든 model_request payload만 한 트랜잭션으로 바꾼다 (seq·kind·at은 그대로). 다르면 그 run을 바꾸지 않고 `run <id>: <사유>`를 stderr에 남긴 채 다음 run으로 간다. 끝에 `VACUUM`. 바꾼·건너뛴·실패 run 수와 전후 파일 바이트를 출력한다. 이미 새 형식인 run은 건너뛴다. 실패 run이 있으면 exit 1, 없으면 0이다. 실행 전 백업은 운영자가 한다 (명령은 백업하지 않는다, §10).
 
-배치 (운영 세션 결정 2026-10-07): 변환·검증은 `core/agent.CompactRequests`의 순수 함수이며 `BuildRequestRefs`와 `AssembleRequests`를 쓴다. run 순회·run 단위 payload 교체 트랜잭션·VACUUM·파일 크기는 store가 변환 함수를 인자로 받아 처리한다. engine은 store.Event를 agent.EventRecord로 바꾸는 얇은 수출 함수로 연결하고 cmd/theora는 engine·store만 부른다. engine의 3,000줄 예산을 유지하기 위해 `RunRequestEvents`의 참조 펼치기 본체도 agent로 옮기며 engine은 감싼다. cmd/theora 예산만 1,500에서 1,700으로 올린다 (§3.1); core 패키지와 합계 상한은 유지한다.
+배치 (운영 세션 결정 2026-10-07): 변환·검증은 `core/agent.CompactRequests`의 순수 함수이며 `BuildRequestRefs`와 `AssembleRequests`를 쓴다. run 순회·run 단위 payload 교체 트랜잭션·VACUUM·파일 크기는 store가 변환 함수를 인자로 받아 처리한다. engine은 store.Event를 agent.EventRecord로 바꾸는 얇은 수출 함수로 연결하고 cmd/theora는 engine·store만 부른다. engine의 3,500줄 예산을 유지하기 위해 `RunRequestEvents`의 참조 펼치기 본체도 agent로 옮기며 engine은 감싼다. cmd/theora 예산은 1,500에서 1,700으로 올린다 (§3.1); core 패키지 상한은 2026-10-07 사용자 결정으로 3,500으로 올리며 합계 상한은 유지한다.
 
 **3. 작업 중 `run` 전체 출력.** `run` tool은 §7.4 잘림과 별개로 전체 출력(stdout·stderr 합친 그대로, §6 실행기의 stream당 1 MiB 상한까지)을 `<project>/.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다. 잘린 경우 tool 결과의 `[truncated N bytes]` 표시에 `; full output: read_output "<call_id>"`를 덧붙인다. `read_output`(§17.4-4)은 그 call_id의 파일이 있으면 파일을, 없으면 지금처럼 events의 `tool_result`를 offset·limit(줄 단위)로 돌려준다. 디렉터리는 attempt가 끝날 때(merged·failed·blocked, `finish`·`fail` 경로) 지우며, §4.6 reset과 prepare는 남은 것을 지운다. §17.2로 이어 가는 attempt는 지우지 않는다. 경로는 `agent.Spec.OutputDir`로 engine이 넘기며 reviewer·maestro도 attempt worktree를 쓰는 run이면 같은 디렉터리를 받는다. attempt worktree가 없는 maestro run 등은 OutputDir를 비워 두고 파일을 쓰지 않는다. 파일 쓰기 실패는 tool 결과를 바꾸지 않고 WARN 한 번을 남긴다 (잘린 결과만 남는다). 파일은 events가 아니며 attempt가 끝나면 남지 않는다 (완료된 run의 기록은 1의 events다).
 
