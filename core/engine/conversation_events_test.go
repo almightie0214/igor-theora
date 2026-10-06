@@ -215,6 +215,32 @@ func TestRunRequestEventsLeavesStoredEventsUnchanged(t *testing.T) {
 	}
 }
 
+func TestCompactRequestsUsesRunRecords(t *testing.T) {
+	events := []store.Event{
+		{Seq: 10, RunID: 7, Kind: agent.ModelRequest, Payload: ` {"Instructions":"contract","Items":[]} `},
+		{Seq: 12, RunID: 7, Kind: agent.ModelRequest, Payload: `{"Items":[],"Instructions":"contract"}`},
+	}
+	before := append([]store.Event(nil), events...)
+	payloads, err := CompactRequests(events)
+	if err != nil || len(payloads) != 2 || !reflect.DeepEqual(events, before) {
+		t.Fatalf("payloads=%s error=%v changed=%t", payloads, err, !reflect.DeepEqual(events, before))
+	}
+	for i, payload := range payloads {
+		events[i].Payload = string(payload)
+	}
+	want, err := RunRequests(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := RunRequests(events)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("requests=%+v error=%v", got, err)
+	}
+	if payloads, err := CompactRequests(events); err != nil || payloads != nil {
+		t.Fatalf("second compact: %s, %v", payloads, err)
+	}
+}
+
 func TestRestartMessage(t *testing.T) {
 	want := "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
 	if restartMessage != want {

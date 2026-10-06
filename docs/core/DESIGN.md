@@ -155,7 +155,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
 | `core/<pkg>` 하나의 production logical lines | 3,000 |
-| `cmd/theora/**` production logical lines | 1,500 (Phase 1은 800, §16.1은 1,200. §17.5 감독 부모에서 올린다) |
+| `cmd/theora/**` production logical lines | 1,700 (Phase 1은 800, §16.1은 1,200, §17.5는 1,500. §17.6-2 events compact에서 올린다) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -517,6 +517,7 @@ theora goal add <goal.json>                     Goal과 Task를 등록 (id 중�
 theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
 theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 MAESTRO 절 (§17.5)
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
+theora events compact [--project <path>]         기존 model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§17.6-2)
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
 theora task tell <goal>/<task> <text>           최신 run에 사람의 operator_message note. 상태 전이 없이 Maestro에게 지시 (§17.5)
@@ -529,7 +530,8 @@ theora version
 ```
 
 - `theora run`의 자식이 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + 자식 pid)을 잡는다. engine·Reset·§17.2 재개는 자식의 것이며 부모는 lock을 잡지 않는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
-- 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다.
+- 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다. 예외: `events compact`는 cwd 또는 `--project`의 `.theora/data/core.sqlite3`를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다.
+- `events compact`는 `.theora/data/run.lock`이 있으면 pid의 생존 여부와 무관하게 `theora run이 실행 중이다` 오류로 exit 1이며 DB를 열지 않는다. 요청 변환·검증 실패는 `run <id>: <사유>`를 stderr에 쓰고 그 run은 그대로 둔 채 다음 run을 처리한다. 끝에 VACUUM 뒤 바꾼·건너뛴·실패 run 수와 전후 파일 바이트(각각 WAL checkpoint 뒤 main DB 파일)를 출력한다. 실패 run이나 실행 오류가 있으면 exit 1, 아니면 0, 인자 오류는 2다. 실행 전 백업은 운영자의 몫이며 명령은 백업을 만들지 않는다.
 - 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류, 3 재빌드 뒤 교체 요청 (자식이 부모에게만 쓴다, §17.5).
 - `task answer`·`task retry`·`task tell`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`Tell`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
 - `task tell`은 공백뿐인 text·run이 없는 Task를 거부한다. `running`을 포함한 모든 Task 상태에서 지시를 기록하며 진행 중 attempt를 끊지 않는다. UI `POST /task/tell`은 `task`, `text` form으로 같은 동작을 하고 answer 폼의 Tell 버튼에서 보낸다 (§17.3의 Origin·형식 검사·오류 코드).
@@ -1008,7 +1010,9 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 - 직렬화 검사: agent는 요청을 보낸 뒤가 아니라 **provider 호출과 event 기록 전에** 참조 형식을 만들고, 지금까지의 같은 run events와 새 payload를 조립하여 실제 provider 요청의 JSON(Items·Instructions·Tools 포함)과 바이트 단위로 비교한다. 조립 오류나 불일치면 `Keep: 0`·전부 원문 `{"item": ..}`인 `Append`·Instructions·Tools 전문으로 대신하고 다시 검사한다. 원문도 일치하지 않으면 기록 오류로 멈춘다 (조용한 불일치 금지). 보내는 요청 자체와 `tool_call` event는 그대로 둔다. 요약 요청도 같은 형식이며, §17.2로 이어 간 run의 첫 요청은 이전 run 항목을 원문으로 쓴다.
 - §16.7-4의 "저장 형식(events)은 바꾸지 않는다"는 이 절로 대체된다. events는 지우지 않는다는 전제(§5)가 참조의 근거다.
 
-**2. 기존 행 변환 `theora events compact`.** `run.lock`이 없을 때만(있으면 exit 1) 옛 형식(`Items`가 있는) `model_request`를 run마다 한 트랜잭션으로 1의 형식으로 바꾼다. 바꾼 뒤 그 run의 모든 요청을 조립해 원래 Items·Instructions·Tools와 같은지 확인하고, 다르면 그 run을 바꾸지 않고(rollback) 오류 줄을 남긴 채 다음 run으로 간다. 끝에 `VACUUM`. 바꾼 run 수·실패 run 수·전후 파일 크기를 출력한다. 다시 실행하면 이미 바뀐 run은 건너뛴다. 실행 전 백업은 운영자가 한다 (명령은 백업하지 않는다).
+**2. 기존 행 변환 `theora events compact [--project <path>]`.** `<project>/.theora/data/run.lock`이 없을 때만(있으면 `theora run이 실행 중이다`, exit 1) 옛 형식(`Items`가 있는) `model_request`를 run마다 1의 빌더로 변환한다. 새 payload로 그 run의 모든 요청을 조립해 원래 Items·Instructions·Tools와 같은지 먼저 확인하고, 같으면 run의 모든 model_request payload만 한 트랜잭션으로 바꾼다 (seq·kind·at은 그대로). 다르면 그 run을 바꾸지 않고 `run <id>: <사유>`를 stderr에 남긴 채 다음 run으로 간다. 끝에 `VACUUM`. 바꾼·건너뛴·실패 run 수와 전후 파일 바이트를 출력한다. 이미 새 형식인 run은 건너뛴다. 실패 run이 있으면 exit 1, 없으면 0이다. 실행 전 백업은 운영자가 한다 (명령은 백업하지 않는다, §10).
+
+배치 (운영 세션 결정 2026-10-07): 변환·검증은 `core/agent.CompactRequests`의 순수 함수이며 `BuildRequestRefs`와 `AssembleRequests`를 쓴다. run 순회·run 단위 payload 교체 트랜잭션·VACUUM·파일 크기는 store가 변환 함수를 인자로 받아 처리한다. engine은 store.Event를 agent.EventRecord로 바꾸는 얇은 수출 함수로 연결하고 cmd/theora는 engine·store만 부른다. engine의 3,000줄 예산을 유지하기 위해 `RunRequestEvents`의 참조 펼치기 본체도 agent로 옮기며 engine은 감싼다. cmd/theora 예산만 1,500에서 1,700으로 올린다 (§3.1); core 패키지와 합계 상한은 유지한다.
 
 **3. 작업 중 `run` 전체 출력.** `run` tool은 §7.4 잘림과 별개로 전체 출력(stdout·stderr 합친 그대로, §6 실행기의 stream당 1 MiB 상한까지)을 `<project>/.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다. 잘린 경우 tool 결과의 `[truncated N bytes]` 표시에 `; full output: read_output "<call_id>"`를 덧붙인다. `read_output`(§17.4-4)은 그 call_id의 파일이 있으면 파일을, 없으면 지금처럼 events의 `tool_result`를 offset·limit(줄 단위)로 돌려준다. 디렉터리는 attempt가 끝날 때(merged·failed·blocked, `finish`·`fail` 경로) 지우며, §4.6 reset과 prepare는 남은 것을 지운다. §17.2로 이어 가는 attempt는 지우지 않는다. 경로는 `agent.Spec.OutputDir`로 engine이 넘기며 reviewer·maestro도 attempt worktree를 쓰는 run이면 같은 디렉터리를 받는다. attempt worktree가 없는 maestro run 등은 OutputDir를 비워 두고 파일을 쓰지 않는다. 파일 쓰기 실패는 tool 결과를 바꾸지 않고 WARN 한 번을 남긴다 (잘린 결과만 남는다). 파일은 events가 아니며 attempt가 끝나면 남지 않는다 (완료된 run의 기록은 1의 events다).
 
