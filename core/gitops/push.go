@@ -1,0 +1,53 @@
+package gitops
+
+import (
+	"context"
+	"errors"
+	"strings"
+)
+
+// Upstream returns the configured remote for a branch with a resolvable upstream.
+// Remote names are read from Git rather than split from the tracking ref: a
+// remote name can itself contain slashes, and a local upstream uses remote ".".
+func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error) {
+	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
+		return "", false, errors.New("branch starts with an option or force marker")
+	}
+	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+		return "", false, err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "for-each-ref", "--format=%(refname) %(upstream:remotename)", "refs/heads/"+branch)
+	if err != nil {
+		return "", false, err
+	}
+	var remote string
+	for _, line := range strings.Split(string(out), "\n") {
+		ref, name, _ := strings.Cut(line, " ")
+		if ref == "refs/heads/"+branch {
+			remote = name
+		}
+	}
+	if remote == "" {
+		return "", false, nil
+	}
+	if _, err := r.run(ctx, r.path, nil, nil, "rev-parse", "--verify", "--abbrev-ref", branch+"@{upstream}"); err != nil {
+		return "", false, err
+	}
+	return remote, true, nil
+}
+
+// Push publishes the integration branch without force, using the user's Git
+// credentials and the same protected environment and disabled hooks as local Git.
+func (r *Repo) Push(ctx context.Context, remote, branch string) error {
+	if remote == "" {
+		return errors.New("remote is empty")
+	}
+	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
+		return errors.New("branch starts with an option or force marker")
+	}
+	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+		return err
+	}
+	_, err := r.run(ctx, r.path, nil, nil, "push", "--", remote, branch)
+	return err
+}
