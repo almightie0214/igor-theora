@@ -39,7 +39,7 @@ func TestStatusRunStateAndParentRevision(t *testing.T) {
 	if strings.Contains(text, "auth_paused:") {
 		t.Fatal(text)
 	}
-	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470"))
+	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)))
 	defer server.Close()
 	checkUIResponse(t, server, "GET", "/status", 200, "부모 바이너리 revision ≠ head")
 	writeTestFile(t, path, `{"auth_paused":null}`)

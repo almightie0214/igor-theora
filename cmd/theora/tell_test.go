@@ -89,7 +89,7 @@ func TestE2EMaestroRepliesToTell(t *testing.T) {
 	if code != 0 || !strings.Contains(status, "g/t  reply: Explanation\n") || strings.Contains(status, "More detail") {
 		t.Fatalf("status: %d %s %s", code, status, stderr)
 	}
-	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470"))
+	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)))
 	defer server.Close()
 	checkUIResponse(t, server, "GET", "/status", 200, "g/t  reply: Explanation")
 	task, err := s.Task(ctx, ref)
@@ -184,7 +184,7 @@ func TestTellCLIAndUI(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", tc.media)
 		resp := httptest.NewRecorder()
-		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
 		if resp.Code != tc.code {
 			t.Fatalf("tell HTTP %+v: %d %s", tc, resp.Code, resp.Body.String())
 		}

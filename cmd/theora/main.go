@@ -35,16 +35,17 @@ func main() {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("working directory", "error", err)
 		os.Exit(1)
 	}
-	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr))
+	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr, wakeAddress))
 }
 
-func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer) int {
+func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string) int {
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	arg, err := parseArguments(args, cwd)
 	if err != nil {
 		logger.Error("arguments", "error", err)
 		return 2
 	}
+	arg.wakeAt = wakeAt
 	code, err := dispatch(ctx, arg, cwd, out, stderr, logger)
 	if err != nil {
 		logger.Error(arg.command, "error", err)
@@ -176,7 +177,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return 2, err
 	}
 	if a.command == "ui" {
-		err = ui(ctx, cfg.Project.Path)
+		err = ui(ctx, cfg.Project.Path, a.wakeAt)
 		return resultCode(err), err
 	}
 	if a.command == "run" {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,19 @@ import (
 
 func invoke(t *testing.T, dir string, args ...string) (int, string, string) {
 	var out, stderr bytes.Buffer
-	code := execute(context.Background(), args, dir, &out, &stderr)
+	code := execute(context.Background(), args, dir, &out, &stderr, testWakeAddress(t))
 	return code, out.String(), stderr.String()
+}
+
+// Keep the temporary port bound for the test so another process cannot take it.
+// These tests do not need an engine; a connection can safely queue and close.
+func testWakeAddress(t *testing.T) string {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	return listener.Addr().String()
 }
 
 func TestInitRefusesExistingConfig(t *testing.T) {

@@ -251,10 +251,11 @@ func testWakeWrite(t *testing.T, command string, uiPost, closed bool) {
 			t.Fatalf("UI write: %d %s", out.Code, out.Body)
 		}
 	} else {
-		a := arguments{command: command, values: values, wakeAt: address}
-		code, err := databaseCommand(context.Background(), a, dir, dir, io.Discard)
-		if code != 0 || err != nil {
-			t.Fatalf("write: %d %v", code, err)
+		var stderr bytes.Buffer
+		args := append(strings.Fields(command), values...)
+		code := execute(context.Background(), args, dir, io.Discard, &stderr, address)
+		if code != 0 {
+			t.Fatalf("write: %d %s", code, stderr.String())
 		}
 	}
 	if !closed {
