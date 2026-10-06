@@ -31,6 +31,7 @@ func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, 
 }
 
 func validateRoles(roles Roles) error {
+	// Keep the first error stable, including when Maestro inherits invalid settings.
 	for _, entry := range []struct {
 		name string
 		role Role
