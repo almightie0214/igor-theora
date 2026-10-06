@@ -101,7 +101,7 @@ func TestFirstRoundWithoutChangesIsEmptyCandidate(t *testing.T) {
 	if task.Attempt != 1 || task.BlockedReason != string(graph.EmptyCandidate) || task.MergedCommit != "" {
 		t.Fatalf("wrong first-round failure: %+v", task)
 	}
-	checkRoundStages(t, f, "prepare1 implement1 capture1")
+	checkRoundStages(t, f, "prepare1 implement1 capture1 maestro1")
 	capture := runsAt(f.runs("t1"), "capture")[0]
 	if capture.Status != "failed" || capture.Failure != graph.EmptyCandidate || capture.CandidateCommit != "" {
 		t.Fatalf("wrong capture failure: %+v", capture)

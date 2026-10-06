@@ -222,6 +222,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 	}
 	cfg.Roles.Implementer = config.Role{Provider: "xai", Model: "new-model"}
 	cfg.Roles.Reviewer = config.Role{Provider: "xai", Model: "grok-4.7"}
+	cfg.Roles.Maestro = cfg.Roles.Reviewer
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +401,7 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider = "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -408,6 +409,8 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 		t.Fatalf("xai-only run: %v", err)
 	}
 	cfg.Roles.Reviewer.Provider = "codex"
+	assertProviderBody(t, runEngine(context.Background(), cfg, nil), "not logged in to codex; run theora login --provider codex")
+	cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "codex"
 	assertProviderBody(t, runEngine(context.Background(), cfg, nil), "not logged in to codex; run theora login --provider codex")
 }
 
@@ -418,14 +421,14 @@ func TestRunCancellationReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider = "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	// With no goals, the real engine resets and waits without contacting a provider.
 	err = runEngine(ctx, cfg, nil)
-	if err == nil {
-		t.Fatal("run did not report cancellation")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("run did not report cancellation: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
 		t.Fatalf("run lock leaked: %v", err)
