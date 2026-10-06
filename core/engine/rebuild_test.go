@@ -241,13 +241,8 @@ func TestRebuildStopsActiveRun(t *testing.T) {
 	commitBuildFile(f, "core/change.go", "change\n")
 	f.clock.advance(f.deps.Limits.TickInterval)
 	awaitSignal(t, validated)
-	f.e.mu.Lock()
-	building := f.e.building
-	f.e.mu.Unlock()
-	awaitBuild(t, building)
-	// The clock may already be waiting for the next tick after launching build.
-	awaitClockWait(t, f.clock, 2)
-	f.clock.advance(f.deps.Limits.TickInterval)
+	// Run alone consumes the build result. Its completion wake must trigger
+	// restart without another clock advance, even if cleanup is still running.
 	select {
 	case err := <-stopped:
 		var restart *ErrRestartInto
