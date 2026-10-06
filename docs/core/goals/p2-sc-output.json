@@ -1,0 +1,14 @@
+{
+  "id": "p2-sc-output",
+  "title": "structurecheck 기본 출력에서 files를 뺀다",
+  "spec": "structurecheck는 stdout에 JSON 약 209 KB를 쓰고, 그중 225 KB 가까이가 파일별 측정 원장인 files이며 findings 배열은 206,054바이트째에서 시작한다. 엔진은 round 메시지에 gate 출력을 앞 64 KiB만 넣으므로(DESIGN §4.3) structurecheck가 실패해도 implementer는 어떤 finding인지 보지 못한다 (p2-gate/gate-file run 227에서 실제로 발생). files를 읽는 곳은 cmd/structurecheck의 자기 테스트와 docs/design/M1-B0-REPOSITORY-STRUCTURE-GATE.md §8뿐이고 gate·REVIEW-PROTOCOL·evidence는 summary만 쓴다. 판정·상한·exit code는 바꾸지 않는다.",
+  "tasks": [
+    {
+      "id": "sc-omit-files",
+      "title": "files는 -files 플래그를 줄 때만 출력한다",
+      "spec": "(1) 기본 JSON 출력에서 top-level files 키를 뺀다. policy_digest·root·summary·findings·exceptions·errors는 그대로이고 순서·정렬·빈 배열 규칙도 그대로다. (2) -files 플래그를 주면 지금과 같은 files를 포함한다. 출력만 바꾸는 플래그이며 판정·상한·exit code에는 영향이 없다. (3) docs/design/M1-B0-REPOSITORY-STRUCTURE-GATE.md §8의 최소 shape에서 files를 빼고 '파일별 측정은 -files일 때만 출력한다 (gate 출력이 64 KiB 요약에 들어가도록, 2026-10-06)' 한 줄을 더한다. §3의 'threshold나 ignore rule을 바꾸는 flag는 없다' 문장과 충돌하지 않음을 그 줄에 적는다. 완료 조건: TestReportOmitsFilesByDefault (기본 출력에 files 키가 없고 findings·summary가 있으며 이 저장소 기준 크기가 16 KiB 미만), TestReportIncludesFilesWithFlag, files를 기대하던 기존 cmd/structurecheck 테스트는 -files로 호출하도록 맞춘다. 변경 허용 경로: internal/structurecheck/**, cmd/structurecheck/**, docs/design/M1-B0-REPOSITORY-STRUCTURE-GATE.md §3·§8.",
+      "deps": [],
+      "touches": ["internal/structurecheck/", "cmd/structurecheck/", "docs/design/M1-B0-REPOSITORY-STRUCTURE-GATE.md"]
+    }
+  ]
+}
