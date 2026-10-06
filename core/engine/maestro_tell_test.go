@@ -76,6 +76,47 @@ func checkTellLimit(t *testing.T, f *fixture, triggerRun int64) {
 	}
 }
 
+func TestTellCompactionFailureLimit(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	triggerRun := blockForMaestro(f, "t1")
+	r := graph.TaskRef{GoalID: "g1", ID: "t1"}
+	if err := f.db.Tell(f.ctx, r, "Please explain", "human"); err != nil {
+		t.Fatal(err)
+	}
+	// The protected initial packet exceeds low-water before any request.
+	f.deps.Roles.Maestro.ContextTokens = 100
+	f.e = New(f.deps)
+	f.until(func() bool {
+		seq, err := f.db.MaestroLimitSeq(f.ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq > 0
+	})
+	f.waitJobs()
+	for i := 0; i < 6; i++ {
+		f.tick()
+	}
+	runs := runsAt(f.runs("t1"), "maestro")
+	if len(runs) != 3 {
+		t.Fatalf("compaction runs: %+v", runs)
+	}
+	for _, run := range runs {
+		if run.Status != "failed" || run.Failure != graph.CompactionFailed {
+			t.Fatalf("compaction run: %+v", run)
+		}
+	}
+	events, err := f.db.Events(f.ctx, triggerRun)
+	if err != nil || len(events) != 2 || events[1].Payload != `{"maestro":"limit reached"}` {
+		t.Fatalf("limit notes: %+v %v", events, err)
+	}
+	f.e = New(f.deps)
+	f.tick()
+	if len(runsAt(f.runs("t1"), "maestro")) != 3 {
+		t.Fatal("restart retriggered compaction failures")
+	}
+}
+
 func TestMessageMaestroSelection(t *testing.T) {
 	message := store.Event{Seq: 2, RunID: 1}
 	runs := []store.Run{{ID: 1, Stage: "implement"}}
@@ -88,13 +129,13 @@ func TestMessageMaestroSelection(t *testing.T) {
 			t.Fatalf("%s: %+v", status, c)
 		}
 	}
-	for _, kind := range []graph.Failure{graph.BudgetExhausted, graph.NoProgress, graph.ToolDenied, graph.InternalError} {
+	for _, kind := range []graph.Failure{graph.BudgetExhausted, graph.NoProgress, graph.ToolDenied, graph.InternalError, graph.CompactionFailed} {
 		runs = append(runs, store.Run{ID: int64(len(runs) + 1), Stage: "maestro", Failure: kind})
 	}
-	if c := messageMaestro(graph.Task{}, runs, []store.Event{message}); c.counted != 4 {
+	if c := messageMaestro(graph.Task{}, runs, []store.Event{message}); c.counted != 5 {
 		t.Fatalf("failures: %+v", c)
 	}
-	runs = append(runs, store.Run{ID: 9, Stage: "maestro", Status: "succeeded"})
+	runs = append(runs, store.Run{ID: 10, Stage: "maestro", Status: "succeeded"})
 	if c := messageMaestro(graph.Task{}, runs, []store.Event{message}); c != nil {
 		t.Fatalf("answered note: %+v", c)
 	}
@@ -103,7 +144,7 @@ func TestMessageMaestroSelection(t *testing.T) {
 		t.Fatalf("older run's note selected: %+v", c)
 	}
 	// A message arriving during an existing Maestro run needs a new packet.
-	newMessage := store.Event{Seq: 30, RunID: 9}
+	newMessage := store.Event{Seq: 30, RunID: 10}
 	if c := messageMaestro(graph.Task{}, runs, []store.Event{newMessage, message}); c == nil || c.message.Seq != 30 || c.counted != 0 {
 		t.Fatalf("new note: %+v", c)
 	}

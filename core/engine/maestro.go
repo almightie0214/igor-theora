@@ -111,10 +111,6 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 		return nil
 	}
 	c := candidates[0]
-	packet, err := e.maestroPacket(ctx, c.task, c.runs, c.message.Seq)
-	if err != nil {
-		return err
-	}
 	base, err := e.deps.Git.Head(ctx)
 	if err != nil {
 		return err
@@ -125,6 +121,19 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 		Attempt: a.task.Attempt, Round: a.round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return err
+	}
+	// Register before reading the packet's message snapshot. Tell now either
+	// lands on a prior row and is included, or lands on this row and remains
+	// eligible for the next Maestro run even if it misses this snapshot.
+	packet, err := e.maestroPacket(ctx, c.task, c.runs, c.message.Seq)
+	if err != nil {
+		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		cause := err
+		if ctx.Err() != nil {
+			cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
+		}
+		return errors.Join(err, e.closeStage(writeCtx, a, cause, ""))
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
 	workCtx, cancel := context.WithCancel(ctx)

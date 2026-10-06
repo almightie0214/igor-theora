@@ -30,7 +30,7 @@ func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []stor
 // Tell attaches to the newest run at the time it is written. Later Maestro
 // rows must not hide an unanswered message, including after a process restart.
 // A tell written on an already running Maestro row requires a subsequent run:
-// its packet was built before that message arrived.
+// it may have arrived after that run's packet snapshot.
 func messageMaestro(task graph.Task, runs []store.Run, messages []store.Event) *maestroCandidate {
 	var message store.Event
 	for _, event := range messages {
@@ -60,7 +60,8 @@ func messageMaestro(task graph.Task, runs []store.Run, messages []store.Event) *
 			return nil
 		}
 		switch run.Failure {
-		case graph.BudgetExhausted, graph.NoProgress, graph.ToolDenied, graph.InternalError:
+		case "", graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
+		default:
 			c.counted++
 		}
 	}
