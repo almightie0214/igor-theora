@@ -14,7 +14,8 @@ import (
 type tellBoundaryGit struct {
 	Git
 	at               string
-	once             sync.Once
+	mu               sync.Mutex
+	paused           bool
 	entered, release chan struct{}
 }
 
@@ -22,13 +23,17 @@ func (g *tellBoundaryGit) pause(ctx context.Context, at string) {
 	if g.at != at {
 		return
 	}
-	g.once.Do(func() {
-		close(g.entered)
-		select {
-		case <-g.release:
-		case <-ctx.Done():
-		}
-	})
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.paused {
+		return
+	}
+	g.paused = true
+	close(g.entered)
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+	}
 }
 
 func (g *tellBoundaryGit) Head(ctx context.Context) (string, error) {
