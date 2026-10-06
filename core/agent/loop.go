@@ -82,8 +82,8 @@ func (l *loop) run(parent context.Context) (Result, error) {
 }
 
 func prepareSpec(s Spec) (Spec, error) {
-	if s.Role != "implementer" && s.Role != "reviewer" {
-		return s, errors.New("role must be implementer or reviewer")
+	if s.Role != "implementer" && s.Role != "reviewer" && s.Role != "maestro" {
+		return s, errors.New("role must be implementer, reviewer, or maestro")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -102,7 +102,11 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err := validateLimits(s.Limits, s.Continued); err != nil {
 		return s, err
 	}
-	s.Instructions += "\n\n" + toolInstructions
+	if s.Role == "maestro" {
+		s.Instructions += "\n\n" + maestroToolInstructions
+	} else {
+		s.Instructions += "\n\n" + toolInstructions
+	}
 	return s, nil
 }
 
@@ -139,7 +143,7 @@ func validateLimits(l Limits, continued bool) error {
 
 func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier,
-		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: toolSpecs(l.spec.Role)}
+		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec)}
 	if err := l.emit(ModelRequest, req); err != nil {
 		return codex.Response{}, err
 	}
@@ -317,7 +321,14 @@ func (l *loop) executeCall(ctx context.Context, call codex.Item) (bool, error) {
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
-	done, out, err := l.terminal(call)
+	var done bool
+	var out string
+	var err error
+	if l.spec.Role == "maestro" {
+		done, out, err = l.maestroCall(call)
+	} else {
+		done, out, err = l.terminal(call)
+	}
 	if out == "" && !done && err == nil {
 		var denied bool
 		out, denied = executeTool(ctx, l.spec, call)

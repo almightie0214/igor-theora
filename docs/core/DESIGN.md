@@ -114,6 +114,9 @@ core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook
 core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
 core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
 core/policy/           이 문서의 기계적 규칙을 검사하는 테스트만 둔다 (§3.4).
+roles/implementer/     구현 역할 계약 agent.md (§12).
+roles/reviewer/        독립 리뷰 역할 계약 agent.md (§12).
+roles/maestro/         읽기 전용 운영·조율 역할 계약 agent.md (§12, §17.5).
 theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `theora gate` exit 0이다.
 ```
 
@@ -548,7 +551,7 @@ Goal JSON:
 ```json
 {
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
-  "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
+  "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",
@@ -569,8 +572,9 @@ Goal JSON:
 
 - `roles/implementer/agent.md`: 목표·Task spec을 읽고, 필요한 파일만 읽고, 구현하고, `run`으로 자기가 쓰거나 바꾼 테스트(바꾼 패키지의 `go test`)를 돌린 뒤 `submit`한다. 포맷·vet·전체 테스트 같은 기계적 검사는 gate가 제출 직후 돌리고 실패 출력을 다음 round로 돌려주므로 implementer는 돌리지 않는다 (중복 실행이 시간과 입력 토큰을 썼다, 2026-10-06 P2 운영 관측). 하지 말 것: 범위 밖 파일 수정, `theora.gate.json` 수정(Task spec이 요구할 때 제외), `.theora`·`.git` 접근, 테스트 삭제·skip, 설계 문서 수정(Task spec이 요구할 때 제외). fix round에서는 gate 출력·findings를 먼저 해결한다.
 - `roles/reviewer/agent.md`: diff를 읽고 Task spec·`docs/core/DESIGN.md`(대상 저장소가 Theora일 때)와 대조한다. blocking = 요구 미충족, 재현 가능한 결함, 예산·규칙 위반, 요구를 검증하지 않는 테스트, Task spec이 요구하지 않은 `theora.gate.json` 변경. minor는 verdict에 영향 없음. 실행 결과를 꾸미지 않는다. implementer의 summary는 주장이다.
-- 두 역할은 `search`로 위치를 찾고 그 주변만 읽는다. 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다. checkpoint 뒤 지워진 tool 출력은 `read_output`으로 되찾는다 (§17.4-6).
-- 두 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
+- `roles/maestro/agent.md`: §17.5의 운영 판단 역할이다. 고치는 순서는 환경 → 문서 → 후속 Goal이며 파일을 쓰거나 명령을 실행하지 않는다. 등록본 변경은 `update_goal` 뒤 `answer`, 반복 예산 소진은 쪼갠 `add_goal` 뒤 `close_goal`, flake는 견고성 Goal 뒤 `retry`로 처리한다. 사용자 결정·환경 문제는 `escalate`, DESIGN·TASKS와 충돌하는 사람 지시만 `reply`로 되묻는다. Goal에 금지어·허용 경로 체크리스트를 적용하고 토큰 값을 다루지 않는다.
+- 세 역할은 `search`로 위치를 찾고 그 주변만 읽는다. 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다. implementer·reviewer는 checkpoint 뒤 지워진 tool 출력을 `read_output`으로 되찾는다 (§17.4-6). Maestro의 읽기 tool은 `read_file`·`list_dir`·`search`뿐이다 (§17.5).
+- 세 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
 
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
 
@@ -938,7 +942,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **읽기 대상.** 통합 브랜치 head의 detached worktree `<project>/.theora/worktrees/maestro` (run마다 만들고 끝나면 지운다. integration worktree와 같은 gitops 코드). tool은 `read_file`·`list_dir`·`search`(§7.3의 "둘 다" 열)와 아래 Maestro 전용 tool이다. `run`·쓰기 tool은 없다. 실패한 attempt의 상태는 worktree가 아니라 packet의 salvage patch로 본다.
 
-**Maestro tool.** `agent`가 정의하는 `Actions` 인터페이스를 engine이 만족시키며 본체는 §17.3의 store 메서드다.
+**Maestro tool.** `agent`가 정의하는 `Actions` 인터페이스를 engine이 만족시키며 본체는 §17.3의 store 메서드다. 메서드는 `Answer(text string) error`, `Retry() error`, `CloseGoal(reason string) error`, `AddGoal(data []byte) error`, `UpdateGoal(data []byte) error`다. `data`는 tool 인자 전체가 아니라 `goal` JSON object이며 engine이 Task·Goal 범위와 실행 context를 가진다. `agent.Spec.Actions`로 전달하고 `Spec.MaestroOnce`가 참인 Maestro run만 `restart` 종료 tool을 더한다. `restart`·`reply`·`escalate`는 Actions를 호출하지 않는다. 성공한 종료 결과는 `Result.Maestro`의 `action`과 `text` 또는 `reason`이며 `Result.Kind`는 tool 이름이다.
 
 | tool | 인자 | 동작 |
 | --- | --- | --- |
@@ -979,7 +983,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 - `<project>/.theora/data/run.state` (JSON, temp+rename). 자식 engine이 바뀔 때마다 쓴다: `{"binary_revision", "auth_paused": {"provider", "since"} | null, "push_failed": {"since", "count"} | null, "last_restart": {"at", "reason"}}`. 부모는 자식 재시작 횟수·마지막 종료 코드를 같은 파일의 `"parent"` 키에 쓴다. 읽기 전용 관측값이며 engine은 이 파일을 읽지 않는다.
 - `theora status`(UI `/status`) 끝의 `MAESTRO` 절: (1) `run.state`의 null이 아닌 항목 한 줄씩, (2) 가장 최근 Maestro run이 `reply`·`escalate`로 끝난 Task를 `<goal>/<task>  <action>: <첫 줄>`로, (3) `{"maestro":"limit reached"}` note가 그 Task의 가장 최근 Maestro run의 마지막 event보다 뒤에 있는(`events.seq` 기준. note는 blocked를 일으킨 옛 run에 붙으므로 run id 순이 아니다) Task를 `<goal>/<task>  limit reached`로. 셋 다 없으면 절을 쓰지 않는다. 사람이 돌아와서 볼 곳은 이 절과 `/run`이다.
 
-**설정.** `roles.maestro`(`provider`·`model`·`effort`, 기본값은 다른 역할과 같다). §11의 JSON 블록은 테스트가 파싱하므로 `core/config` 기본값과 같은 Task에서 바꾼다. 그 밖의 키는 늘리지 않는다 (5회·2회·3회·10s·10분은 상수).
+**설정.** `roles.maestro`(`provider`·`model`·`effort`, 기본값은 다른 역할과 같다). 선택 `context_tokens`와 `service_tier`도 §11·§17.1의 다른 역할과 같은 검증·해석을 따른다. §11의 JSON 블록은 테스트가 파싱하므로 `core/config` 기본값과 같은 Task에서 바꾼다. 그 밖의 키는 늘리지 않는다 (5회·2회·3회·10s·10분은 상수).
 
 **바뀌는 문장.** §1.3(Maestro·역할 추가), §2.1(`roles/maestro`), §4.5(tick이 하는 일에 Maestro 시작·head 확인), §5(stage CHECK와 재구성 예외), §10(`run --child`는 적지 않고 `task tell`·`status` 출력을 적는다, `run.lock` pid가 자식, 종료 코드에 3 = 교체 요청(`--child`가 부모에게만 쓴다)), §11(`roles.maestro`), §12(역할 셋), §13(Maestro는 store와 Goal 등록만 쓴다. 파일·네트워크 추가 없음). `OPERATOR-BRIEF.md`는 3~5절을 "Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 지시한다"로 줄인다.
 

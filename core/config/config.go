@@ -42,6 +42,7 @@ type Role struct {
 type Roles struct {
 	Implementer Role `json:"implementer"`
 	Reviewer    Role `json:"reviewer"`
+	Maestro     Role `json:"maestro"`
 }
 
 type Limits struct {
@@ -87,7 +88,11 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 func Default(projectPath, roleContracts string) Config {
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts},
-		Roles:   Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
+		Roles: Roles{
+			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
+			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
+			Maestro:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
+		},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
