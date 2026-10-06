@@ -57,36 +57,32 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 
 // RunRequests assembles one run's requests from events in sequence order.
 func RunRequests(events []store.Event) ([]codex.Request, error) {
+	return agent.AssembleRequests(requestRecords(events))
+}
+
+// CompactRequests verifies replacement payloads without changing stored events.
+func CompactRequests(events []store.Event) ([]json.RawMessage, error) {
+	return agent.CompactRequests(requestRecords(events))
+}
+
+func requestRecords(events []store.Event) []agent.EventRecord {
 	records := make([]agent.EventRecord, len(events))
 	for i, event := range events {
 		records[i] = agent.EventRecord{Kind: event.Kind, Payload: event.Payload}
 	}
-	return agent.AssembleRequests(records)
+	return records
 }
 
 // RunRequestEvents expands referenced requests for text display. Full snapshots
 // retain their original JSON formatting; the input events are never changed.
 func RunRequestEvents(events []store.Event) ([]store.Event, error) {
-	requests, err := RunRequests(events)
+	records, err := agent.RequestEvents(requestRecords(events))
 	if err != nil {
 		return nil, err
 	}
 	events = append([]store.Event(nil), events...)
-	index := 0
-	for i, event := range events {
-		if event.Kind != agent.ModelRequest {
-			continue
-		}
-		var snapshot struct{ Items json.RawMessage }
-		json.Unmarshal([]byte(event.Payload), &snapshot)
-		if snapshot.Items == nil {
-			payload, err := json.Marshal(requests[index])
-			if err != nil {
-				return nil, err
-			}
-			events[i].Payload = string(payload)
-		}
-		index++
+	for i, record := range records {
+		events[i].Payload = record.Payload
 	}
 	return events, nil
 }

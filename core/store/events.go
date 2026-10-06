@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -64,4 +65,54 @@ func (s *Store) Events(ctx context.Context, runID int64) ([]Event, error) {
 		events = append(events, event)
 	}
 	return events, rows.Err()
+}
+
+// ReplaceRequestPayloads is the sole exception to append-only events: it replaces
+// all model_request payloads in sequence order in one run-level transaction.
+// Sequence numbers, timestamps, kinds, and all other events remain untouched.
+func (s *Store) ReplaceRequestPayloads(ctx context.Context, runID int64, payloads []json.RawMessage) (err error) {
+	for i, payload := range payloads {
+		if !json.Valid(payload) {
+			return fmt.Errorf("request %d: invalid replacement JSON", i+1)
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin request replacement: %w", err)
+	}
+	defer rollback(tx, &err)
+	seqs, err := requestSequences(ctx, tx, runID)
+	if err != nil {
+		return err
+	}
+	if len(seqs) != len(payloads) || len(seqs) == 0 {
+		return fmt.Errorf("run %d: request payload count %d, want %d nonzero", runID, len(payloads), len(seqs))
+	}
+	for i, seq := range seqs {
+		result, failure := tx.ExecContext(ctx, "UPDATE events SET payload=? WHERE seq=? AND run_id=? AND kind='model_request'", string(payloads[i]), seq, runID)
+		if err := affected(result, failure, "replace request payload"); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit request replacement: %w", err)
+	}
+	return nil
+}
+
+func requestSequences(ctx context.Context, tx *sql.Tx, runID int64) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT seq FROM events WHERE run_id=? AND kind='model_request' ORDER BY seq", runID)
+	if err != nil {
+		return nil, fmt.Errorf("query request sequences: %w", err)
+	}
+	defer rows.Close()
+	var seqs []int64
+	for rows.Next() {
+		var seq int64
+		if err := rows.Scan(&seq); err != nil {
+			return nil, fmt.Errorf("read request sequence: %w", err)
+		}
+		seqs = append(seqs, seq)
+	}
+	return seqs, rows.Err()
 }
