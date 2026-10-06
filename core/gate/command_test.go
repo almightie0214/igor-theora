@@ -89,17 +89,36 @@ func TestOutputLimitOptions(t *testing.T) {
 }
 
 func TestTimeoutAppliesToWholeList(t *testing.T) {
-	dir := t.TempDir()
-	// Leave seconds of startup margin for the first command under gate load.
-	commands := [][]string{childArgs("delay", "50ms"), childArgs("delay", "10s"), childArgs("mark", "never", "bad", "0")}
-	report, err := Run(context.Background(), dir, commands, Options{Timeout: 3 * time.Second})
-	if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 {
-		t.Fatalf("report=%+v, error=%v", report, err)
-	}
-	if report.Commands[0].ExitCode != 0 || report.Commands[1].ExitCode == 0 {
-		t.Fatalf("expected first command to succeed and second to time out: %+v", report.Commands)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("command ran after timeout: %v", err)
+	for _, tc := range []struct {
+		name     string
+		delay    string
+		timeout  time.Duration
+		maxTotal time.Duration
+	}{
+		// Leave seconds of startup margin for the first command under gate load.
+		{"startup margin", "50ms", 3 * time.Second, 0},
+		// A fresh timeout per command takes at least 3s + 6s. Allow 2s
+		// of return latency beyond the shared deadline, but reject that reset.
+		{"shared deadline", "3s", 6 * time.Second, 8 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			commands := [][]string{childArgs("delay", tc.delay), childArgs("delay", "10s"), childArgs("mark", "never", "bad", "0")}
+			started := time.Now()
+			report, err := Run(context.Background(), dir, commands, Options{Timeout: tc.timeout})
+			elapsed := time.Since(started)
+			if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 {
+				t.Fatalf("report=%+v, error=%v", report, err)
+			}
+			if report.Commands[0].ExitCode != 0 || report.Commands[1].ExitCode == 0 {
+				t.Fatalf("expected first command to succeed and second to time out: %+v", report.Commands)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("command ran after timeout: %v", err)
+			}
+			if tc.maxTotal > 0 && elapsed >= tc.maxTotal {
+				t.Fatalf("command list took %v, want less than %v with a shared timeout", elapsed, tc.maxTotal)
+			}
+		})
 	}
 }
