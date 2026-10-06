@@ -42,6 +42,18 @@ func MaestroOnce(ctx context.Context, deps Deps, trigger Trigger) error {
 		return err
 	}
 	e := New(deps)
+	err := e.maestroOnce(ctx, trigger)
+	var decision *ErrMaestroResult
+	if err != nil && !errors.As(err, &decision) {
+		// The parent exits instead of restarting after a failed query. Keep
+		// that terminal reason in the existing restart observation fields.
+		e.stateRestart(fmt.Sprintf("MaestroOnce failed (%s): %v", failure(err), err))
+	}
+	return err
+}
+
+func (e *Engine) maestroOnce(ctx context.Context, trigger Trigger) error {
+	deps := e.deps
 	task, err := deps.Store.Task(ctx, trigger.Task)
 	if err != nil {
 		return err

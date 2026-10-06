@@ -47,6 +47,9 @@ func testOnceDecision(t *testing.T, action string) {
 	})
 	err = MaestroOnce(f.ctx, f.deps, trigger)
 	checkOnceDecision(t, err, action)
+	if state := readState(t, f); state.LastRestart.Reason != "" {
+		t.Fatalf("successful decision recorded as failure: %+v", state)
+	}
 	checkOnceEvidence(t, f, trigger, packet, open, action)
 	if openRuns, err := f.db.OpenRuns(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t2"}); err != nil || len(openRuns) != 1 {
 		t.Fatal("child evidence was interrupted", err)
@@ -108,9 +111,35 @@ func TestMaestroOnceFailureIsNotDecision(t *testing.T) {
 	if len(runs) != 1 || runs[0].Failure != graph.ProviderUnavailable {
 		t.Fatalf("runs: %+v", runs)
 	}
+	state := readState(t, f)
+	if !strings.Contains(state.LastRestart.Reason, "MaestroOnce failed (provider_unavailable)") || !state.LastRestart.At.Equal(f.clock.Now()) {
+		t.Fatalf("missing failure observation: %+v", state)
+	}
+	if state.AuthPaused != nil || state.PushFailed != nil {
+		t.Fatalf("outage mislabeled as auth or push failure: %+v", state)
+	}
 	err = MaestroOnce(f.ctx, f.deps, Trigger{Task: graph.TaskRef{GoalID: "g1", ID: "absent"}})
 	if err == nil || len(runsAt(f.runs("t1"), "maestro")) != 1 {
 		t.Fatal("invalid Task accepted")
+	}
+}
+
+func TestMaestroOnceRejectedProviderRecordsReason(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "Login required"}
+	})
+	err := MaestroOnce(f.ctx, f.deps, Trigger{Task: graph.TaskRef{GoalID: "g1", ID: "t1"}})
+	var decision *ErrMaestroResult
+	if err == nil || errors.As(err, &decision) {
+		t.Fatalf("rejection became a decision: %v", err)
+	}
+	state := readState(t, f)
+	if !strings.Contains(state.LastRestart.Reason, "MaestroOnce failed (provider_rejected)") || !state.LastRestart.At.Equal(f.clock.Now()) {
+		t.Fatalf("missing failure observation: %+v", state)
+	}
+	if state.AuthPaused == nil || state.AuthPaused.Provider != "codex" {
+		t.Fatalf("failure observation lost auth pause: %+v", state)
 	}
 }
 
