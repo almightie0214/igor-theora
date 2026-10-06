@@ -30,7 +30,7 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 
 	unformattedRoot := t.TempDir()
 	writeFixture(t, unformattedRoot, "unformatted.go", "package sample\nvar value=1\n")
-	unformatted := runChecker(t, binary, "-root", unformattedRoot)
+	unformatted := runChecker(t, binary, "-files", "-root", unformattedRoot)
 	if unformatted.exit != 1 {
 		t.Fatalf("unformatted exit = %d, want 1; stdout = %s", unformatted.exit, unformatted.stdout)
 	}
@@ -47,7 +47,7 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 
 	hardRoot := t.TempDir()
 	writeFixture(t, hardRoot, "hard.go", formattedFixture(t, nestedIfFixture(5)))
-	hard := runChecker(t, binary, "-root", hardRoot)
+	hard := runChecker(t, binary, "-files", "-root", hardRoot)
 	if hard.exit != 1 {
 		t.Fatalf("hard exit = %d, want 1; stderr = %q\n%s", hard.exit, hard.stderr, hard.stdout)
 	}
@@ -94,8 +94,8 @@ func TestBuiltBinaryRejectsComplexValueSpecTypeLiteral(t *testing.T) {
 	assertGoFileCompiles(t, root, "literal.go")
 	binary := buildChecker(t)
 
-	first := runChecker(t, binary, "-root", root)
-	second := runChecker(t, binary, "-root", root)
+	first := runChecker(t, binary, "-files", "-root", root)
+	second := runChecker(t, binary, "-files", "-root", root)
 	if first.exit != 1 || second.exit != 1 {
 		t.Fatalf("complex type literal exits = %d, %d, want 1; stderr = %q\n%s", first.exit, second.exit, first.stderr, first.stdout)
 	}
@@ -129,7 +129,7 @@ func TestBuiltBinaryOperationalFailureOverridesHardFinding(t *testing.T) {
 	writeFixture(t, root, "a_hard.go", formattedFixture(t, nestedIfFixture(5)))
 	writeFixture(t, root, "structure-exceptions.json", "{")
 
-	result := runChecker(t, binary, "-root", root)
+	result := runChecker(t, binary, "-files", "-root", root)
 	if result.exit != 2 {
 		t.Fatalf("exit = %d, want 2; stderr = %q\n%s", result.exit, result.stderr, result.stdout)
 	}
@@ -177,7 +177,7 @@ func TestBuiltBinaryLocalDataDiscoveryBoundaries(t *testing.T) {
 				t.Fatalf("Symlink() error = %v", err)
 			}
 
-			result := runChecker(t, binary, "-root", root)
+			result := runChecker(t, binary, "-files", "-root", root)
 			if result.exit != 2 || strings.TrimSpace(result.stderr) == "" {
 				t.Fatalf("result = %#v, want exit 2 with diagnostic", result)
 			}
@@ -259,7 +259,7 @@ func runChecker(t *testing.T, binary string, arguments ...string) commandResult 
 
 func runCheckerAt(t *testing.T, binary, directory string) commandResult {
 	t.Helper()
-	command := exec.Command(binary)
+	command := exec.Command(binary, "-files")
 	command.Dir = directory
 	return runCommand(t, command)
 }

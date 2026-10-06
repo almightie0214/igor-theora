@@ -17,16 +17,17 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("structurecheck", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	root := flags.String("root", ".", "repository root")
+	includeFiles := flags.Bool("files", false, "include per-file measurements in JSON output")
 	if err := flags.Parse(arguments); err != nil {
-		return writeInvocationFailure(stdout, stderr, "parse arguments")
+		return writeInvocationFailure(stdout, stderr, "parse arguments", *includeFiles)
 	}
 	if flags.NArg() != 0 {
 		fmt.Fprintln(stderr, "structurecheck: positional arguments are not supported")
-		return writeInvocationFailure(stdout, stderr, "validate arguments")
+		return writeInvocationFailure(stdout, stderr, "validate arguments", *includeFiles)
 	}
 
 	result := structurecheck.Check(*root)
-	output, err := structurecheck.RenderJSON(result)
+	output, err := structurecheck.RenderJSON(result, *includeFiles)
 	if err != nil {
 		fmt.Fprintln(stderr, "structurecheck: render report failed")
 		return 2
@@ -41,12 +42,12 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	return structurecheck.ExitCode(result)
 }
 
-func writeInvocationFailure(stdout, stderr io.Writer, operation string) int {
+func writeInvocationFailure(stdout, stderr io.Writer, operation string, includeFiles bool) int {
 	result := structurecheck.Result{OperationalFailures: []structurecheck.OperationalFailure{{
 		Kind: structurecheck.OperationalInvocation, Operation: operation,
 		Message: "command invocation is invalid",
 	}}}
-	output, err := structurecheck.RenderJSON(result)
+	output, err := structurecheck.RenderJSON(result, includeFiles)
 	if err != nil {
 		fmt.Fprintln(stderr, "structurecheck: render invocation error failed")
 		return 2

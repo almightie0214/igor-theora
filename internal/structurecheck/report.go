@@ -10,7 +10,7 @@ type reportDocument struct {
 	PolicyDigest string            `json:"policy_digest"`
 	Root         string            `json:"root"`
 	Summary      reportSummary     `json:"summary"`
-	Files        []reportFile      `json:"files"`
+	Files        *[]reportFile     `json:"files,omitempty"`
 	Findings     []reportFinding   `json:"findings"`
 	Exceptions   []reportException `json:"exceptions"`
 	Errors       []reportError     `json:"errors"`
@@ -83,8 +83,12 @@ type reportError struct {
 }
 
 // RenderJSON renders one deterministic, LF-terminated canonical JSON document.
-func RenderJSON(result Result) ([]byte, error) {
+// includeFiles controls only the file inventory, not the summary or verdict.
+func RenderJSON(result Result, includeFiles bool) ([]byte, error) {
 	report := newReport(result)
+	if !includeFiles {
+		report.Files = nil
+	}
 	var output bytes.Buffer
 	encoder := json.NewEncoder(&output)
 	encoder.SetEscapeHTML(false)
@@ -95,11 +99,11 @@ func RenderJSON(result Result) ([]byte, error) {
 }
 
 func newReport(result Result) reportDocument {
+	files := make([]reportFile, 0, len(result.Files))
 	report := reportDocument{
-
 		PolicyDigest: CurrentPolicyDigest(),
 		Root:         ".",
-		Files:        make([]reportFile, 0, len(result.Files)),
+		Files:        &files,
 		Findings:     make([]reportFinding, 0, len(result.MetricFindings)+len(result.Failures)),
 		Exceptions:   make([]reportException, 0, len(result.Exceptions)),
 		Errors:       make([]reportError, 0, len(result.OperationalFailures)),
@@ -115,7 +119,7 @@ func newReport(result Result) reportDocument {
 				NestingDepth: function.NestingDepth, Literal: function.Literal,
 			})
 		}
-		report.Files = append(report.Files, reportFile{
+		files = append(files, reportFile{
 			Path: file.Path, Position: reportSourcePosition(file.Position), LogicalLines: file.LogicalLines,
 			Test: file.Test, Functions: reportFunctions,
 		})
@@ -177,7 +181,8 @@ func reportSourcePosition(position Position) reportPosition {
 }
 
 func sortReport(report *reportDocument) {
-	sort.Slice(report.Files, func(i, j int) bool { return report.Files[i].Path < report.Files[j].Path })
+	files := *report.Files
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	sort.Slice(report.Findings, func(i, j int) bool {
 		left, right := report.Findings[i], report.Findings[j]
 		if left.Path != right.Path {
@@ -237,10 +242,10 @@ func sortFunctions(functions []FunctionMetric) {
 
 func summarize(report reportDocument) reportSummary {
 	summary := reportSummary{
-		Files: len(report.Files), Findings: len(report.Findings),
+		Files: len(*report.Files), Findings: len(report.Findings),
 		Exceptions: len(report.Exceptions), Complete: len(report.Errors) == 0,
 	}
-	for _, file := range report.Files {
+	for _, file := range *report.Files {
 		summary.Functions += len(file.Functions)
 	}
 	for _, finding := range report.Findings {

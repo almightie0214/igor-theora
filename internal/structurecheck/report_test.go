@@ -37,7 +37,7 @@ func canonicalReportFixture() Result {
 
 func renderForTest(t *testing.T, result Result) []byte {
 	t.Helper()
-	output, err := RenderJSON(result)
+	output, err := RenderJSON(result, true)
 	if err != nil {
 		t.Fatalf("RenderJSON() error = %v", err)
 	}
