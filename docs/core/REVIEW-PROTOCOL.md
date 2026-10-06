@@ -25,10 +25,7 @@ git diff --stat origin/core/p1...HEAD           # 변경 파일 목록
 ## 2. 기계 검사 (전부 직접 실행, 결과를 verdict에 붙인다)
 
 ```bash
-scripts/check.sh                                 # P1-T00 이후. 그 전에는 아래 네 줄
-go build ./... && go vet ./...
-go test ./... -count=1 2>&1 | tail -40
-go build -o /tmp/sc ./cmd/structurecheck && /tmp/sc -root . > /tmp/sc.json; echo "structurecheck exit $?"
+go run ./cmd/theora gate                         # theora.gate.json 전부 (DESIGN §16.6). 명령별 exit code가 출력된다
 go test ./core/policy/ -count=1 -v 2>&1 | tail -20
 ```
 
@@ -69,7 +66,7 @@ GitHub PR review로 남긴다. 형식:
 ## Verdict: PASS | CHANGES_REQUESTED
 
 ### 기계 검사
-- check.sh: exit <n>  (실패 시 원문 발췌)
+- theora gate: exit <n>  (실패 시 원문 발췌)
 - 완료 조건 테스트: <이름> PASS/FAIL ...
 - structurecheck: exit <n>, hard <n>, soft <n>
 - core/** logical lines: <n> / 15000

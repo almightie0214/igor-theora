@@ -1,7 +1,7 @@
 # Phase 1 Task 큐
 
 > 각 Task는 PR 하나다. base는 `core/p1`. 순서는 의존 관계가 허용하는 한 바꿀 수 있고, 의존이 없는 Task는 병렬로 진행할 수 있다.
-> 모든 Task에 공통인 완료 조건: `scripts/check.sh`(또는 `.ps1`) exit 0, [`DESIGN.md`](DESIGN.md) §3 예산 준수, [`REVIEW-PROTOCOL.md`](REVIEW-PROTOCOL.md)의 `PASS`.
+> 모든 Task에 공통인 완료 조건: `theora gate` exit 0 (DESIGN §16.6. 그 전에 쓴 항목의 `scripts/check.*`는 `theora gate`로 읽는다), [`DESIGN.md`](DESIGN.md) §3 예산 준수, [`REVIEW-PROTOCOL.md`](REVIEW-PROTOCOL.md)의 `PASS`.
 > "줄 수 가이드"는 production logical lines의 권장치다. 넘기면 PR에 사유를 적는다. 합계 15,000은 하드 상한이다.
 
 | Task | 내용 | 의존 | 줄 수 가이드 |
@@ -382,7 +382,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 ## Phase 2 1차 Task 큐
 
 > base는 `main`에서 분기한 **`core/p2`**. 설계는 [`DESIGN.md`](DESIGN.md) §16. 이 넷은 Theora 자신이 실행한다 ([`goals/p2-1.json`](goals/p2-1.json)). 넷 다 `cmd/theora`를 만지므로 **직렬**(T01→T02→T03→T04)이다. 운영은 [`OPERATOR-BRIEF.md`](OPERATOR-BRIEF.md)를 따른다.
-> 공통 완료 조건은 Phase 1과 같다: `scripts/check.ps1` exit 0, §3 예산, 독립 리뷰 `pass`. 구현자는 `docs/core/DESIGN.md` §16과 이 항목만 근거로 삼고, 그 밖의 설계 변경은 하지 않는다.
+> 공통 완료 조건은 Phase 1과 같다: `theora gate` exit 0 (§16.6 이전은 `scripts/check.ps1`), §3 예산, 독립 리뷰 `pass`. 구현자는 `docs/core/DESIGN.md` §16과 이 항목만 근거로 삼고, 그 밖의 설계 변경은 하지 않는다.
 
 | Task | 내용 | 의존 | 줄 수 가이드 |
 | --- | --- | --- | ---: |
