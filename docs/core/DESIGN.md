@@ -337,7 +337,7 @@ CREATE TABLE IF NOT EXISTS events (
   payload TEXT NOT NULL);
 ```
 
-- `events`는 append-only다. UPDATE·DELETE 금지. 모델 요청·응답 원문(JSON), tool 호출·결과(출력은 §7.4 상한으로 잘라서)를 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
+- `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
 - `tasks.touches`는 §4.5의 경로 접두 목록을 JSON 배열로 저장한다. 생략된 목록은 `[]`이며 Task를 다시 읽을 때도 유지한다. 이 컬럼이 없으면 등록 후 스케줄링에 필요한 `graph.Task.Touches`가 소실된다.
 - `runs`에는 `(goal_id, task_id, attempt, round, stage)` 유일 제약을 두지 않는다 (§4.1). "가장 최근 run"은 `id`가 가장 큰 행이다. 시각 문자열로 순서를 정하지 않는다 (가짜 시계에서 같은 값이 나온다).
 - `result`는 stage별 JSON: implement=`submit` 인자, review=`submit_review` 인자, gate=명령별 exit code와 출력 경로, merge=`{"heads_tried":[..],"expected_old":..,"new":..}` (6-5의 반복마다 읽은 head를 `heads_tried`에 쌓는다).
@@ -761,7 +761,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 **3. `theora goal update <goal.json>`.** 등록된 Goal의 `title`·`spec`과, 파일에 있는 Task 중 이미 등록된 id의 `title`·`spec`을 고친다. Task 추가·삭제·`deps`·`touches` 변경은 거부한다 (새 Goal을 만든다). `running`인 Task의 spec은 진행 중인 attempt에 반영되지 않고 **다음 attempt의 packet부터** 쓰인다 (packet은 prepare에서 한 번 채워져 그 attempt의 모든 round·review가 재사용한다). `done` Task의 변경은 거부한다. 검증은 `goal add`와 같은 형식 규칙(§10)이다. 한 트랜잭션이며 부분 적용은 없다. 바뀐 항목 수를 출력한다.
 
-**4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 §17.6의 참조 형식으로 대체한다.
+**4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 §17.6-1의 참조 형식으로 대체하고, 읽을 때는 같은 절의 조립 함수로 요청을 펼친다.
 
 **5. `theora goal close <goal> <reason>`.** 쪼개거나 대체해 더 진행하지 않을 Goal을 닫는다. 그 Goal에 `running` Task가 있으면 거부한다. `done`이 아닌 Task(pending·ready·blocked)를 모두 blocked, reason `closed: <reason>`으로 바꾼다 (schema 변경 없음). Goal 상태는 §4.2대로 `closed`로 계산되고 `status`·UI에 그렇게 보인다. 닫힌 Task는 `task retry`로 다시 열 수 있다 (blocked → ready 기존 전이. 의존이 아직 done이 아니면 pending으로 돌아간다). engine은 closed reason의 blocked Task를 다른 blocked와 같이 다루며 시작하지 않는다.
 
@@ -1005,7 +1005,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 - `Instructions`·`Tools`: run의 첫 요청과 값이 직전 요청과 다를 때만 넣는다. 없으면 직전 값이다.
 - 그 밖의 필드(`Model`·`Effort`·`RunID`·`CacheKey`·`ServiceTier`)는 지금처럼 매번 넣는다 (작다).
 - 조립은 `core/agent`의 순수 함수 하나다 (import 방향 §2.2: store는 codex를 모른다): 한 run의 events(kind·payload, seq 순)를 받아 n번째 요청의 `codex.Request`(Items·Instructions·Tools 포함)를 돌려준다. agent는 쓰기 전 검증에, engine은 읽기에 쓰고 `cmd/theora`는 engine이 수출하는 함수를 거친다. 옛 형식(`Items`가 있는) 행도 그대로 읽는다. 참조 대상이 없거나 `Keep`이 직전 길이를 넘으면 오류다. 전체 대화가 필요한 곳은 모두 이 함수를 쓴다: §17.2 복원(`conversationFromEvents`), §17.4 compaction 기록, `theora log`(text는 지금처럼 차분을 보이고, `--raw`는 저장된 event 그대로), UI `/log`, 이후 §17.4의 A/B corpus.
-- 직렬화 검사: agent는 요청을 보낸 뒤가 아니라 **event를 쓰기 전에** 참조 형식을 만들고, 조립 결과가 실제로 보낸 Items와 바이트 단위로 같지 않으면 원문 `{"item": ..}`으로 대신한다 (조용한 불일치 금지). `tool_call` event는 그대로 둔다.
+- 직렬화 검사: agent는 요청을 보낸 뒤가 아니라 **provider 호출과 event 기록 전에** 참조 형식을 만들고, 지금까지의 같은 run events와 새 payload를 조립하여 실제 provider 요청의 JSON(Items·Instructions·Tools 포함)과 바이트 단위로 비교한다. 조립 오류나 불일치면 `Keep: 0`·전부 원문 `{"item": ..}`인 `Append`·Instructions·Tools 전문으로 대신하고 다시 검사한다. 원문도 일치하지 않으면 기록 오류로 멈춘다 (조용한 불일치 금지). 보내는 요청 자체와 `tool_call` event는 그대로 둔다. 요약 요청도 같은 형식이며, §17.2로 이어 간 run의 첫 요청은 이전 run 항목을 원문으로 쓴다.
 - §16.7-4의 "저장 형식(events)은 바꾸지 않는다"는 이 절로 대체된다. events는 지우지 않는다는 전제(§5)가 참조의 근거다.
 
 **2. 기존 행 변환 `theora events compact`.** `run.lock`이 없을 때만(있으면 exit 1) 옛 형식(`Items`가 있는) `model_request`를 run마다 한 트랜잭션으로 1의 형식으로 바꾼다. 바꾼 뒤 그 run의 모든 요청을 조립해 원래 Items·Instructions·Tools와 같은지 확인하고, 다르면 그 run을 바꾸지 않고(rollback) 오류 줄을 남긴 채 다음 run으로 간다. 끝에 `VACUUM`. 바꾼 run 수·실패 run 수·전후 파일 크기를 출력한다. 다시 실행하면 이미 바뀐 run은 건너뛴다. 실행 전 백업은 운영자가 한다 (명령은 백업하지 않는다).
