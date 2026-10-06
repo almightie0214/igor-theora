@@ -155,6 +155,57 @@ func TestBudgetAndNoProgress(t *testing.T) {
 	})
 }
 
+func TestTokenBudgetExcludesCachedInput(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		limit   int
+		replies int
+		budget  bool
+	}{
+		{name: "below limit", limit: 500, replies: 4},
+		{name: "exceeds limit", limit: 500, replies: 5, budget: true},
+		{name: "exact limit", limit: 550, replies: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t)
+			s.Limits.MaxTotalTokens = tc.limit
+			for i := 0; i < tc.replies; i++ {
+				item := call("list_dir", fmt.Sprintf(`{"path":".%s"}`, strings.Repeat("/", i)))
+				if i == tc.replies-1 {
+					item = call("submit", `{"summary":"done","tests_run":[]}`)
+				}
+				r := response(item)
+				r.Usage = codex.Usage{Input: 900, CachedInput: 800, Output: 10}
+				p.responses = append(p.responses, r)
+			}
+			result, err := Run(context.Background(), s)
+			if tc.budget {
+				assertFailure(t, err, "budget_exhausted")
+				if result.Kind != "" {
+					t.Fatalf("over-budget submit executed: %s", result.Kind)
+				}
+			} else if err != nil || result.Kind != "submit" {
+				t.Fatalf("result=%+v error=%v", result, err)
+			}
+			if len(p.requests) != tc.replies {
+				t.Fatalf("requests=%d want=%d", len(p.requests), tc.replies)
+			}
+			want := codex.Usage{Input: 900 * tc.replies, CachedInput: 800 * tc.replies, Output: 10 * tc.replies}
+			if result.Usage != want {
+				t.Fatalf("usage=%+v want=%+v", result.Usage, want)
+			}
+		})
+	}
+}
+
+func TestDefaultTokenBudget(t *testing.T) {
+	s, _ := testSpec(t)
+	got, err := prepareSpec(s)
+	if err != nil || got.Limits.MaxTotalTokens != 1000000 {
+		t.Fatalf("default token limit=%d error=%v", got.Limits.MaxTotalTokens, err)
+	}
+}
+
 func assertFailure(t *testing.T, err error, want string) {
 	var failure *RunError
 	if !errors.As(err, &failure) || failure.Failure != want {

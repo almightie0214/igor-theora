@@ -1,0 +1,14 @@
+{
+  "id": "p2-fix-9",
+  "title": "Phase 2 1차 후속: gofmt 위반 한 파일",
+  "spec": "p2-fix-6 병합 뒤 scripts/check.ps1이 gofmt 단계에서 실패했다: core/codex/provider_auth_test.go (gate 명령에는 gofmt가 없어 통과했다). gofmt -d 기준 TestLoadAuthRequiresAccountIDOnlyForCodex의 struct 필드 정렬 공백 한 칸 차이다. 동작·설계 변경은 없다.",
+  "tasks": [
+    {
+      "id": "gofmt-codex-test",
+      "title": "core/codex/provider_auth_test.go를 gofmt한다",
+      "spec": "go fmt ./core/codex로 core/codex/provider_auth_test.go의 포맷만 고친다. 다른 변경은 하지 않는다. 완료 조건: gofmt -l 결과에 core/codex 파일이 없고 go test ./core/codex -count=1 통과 (전체 검사는 gate가 한다). 변경 허용 경로: core/codex/provider_auth_test.go.",
+      "deps": [],
+      "touches": ["core/codex/provider_auth_test.go"]
+    }
+  ]
+}

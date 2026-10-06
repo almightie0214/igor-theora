@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,13 @@ func TestInitRefusesExistingConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(before, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["gate"]; ok {
+		t.Fatal("init must not put gate in theora.json")
+	}
 	code, _, stderr = invoke(t, dir, "init", "--branch", "different")
 	after, err := os.ReadFile(path)
 	if code != 1 || !strings.Contains(stderr, "already exists") || err != nil || !bytes.Equal(before, after) {
@@ -36,11 +44,16 @@ func TestInitRefusesExistingConfig(t *testing.T) {
 }
 
 func TestArgumentsAndVersion(t *testing.T) {
-	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"ui", "extra"}, {"ui", "--branch", "main"}, {"ui", "--raw"}, {"ui", "--attempt", "1"}, {"ui", "--run", "1"}, {"status", "--raw"}, {"usage", "g", "extra"}, {"usage", "--branch", "main"}, {"usage", "--raw"}, {"usage", "--attempt", "1"}, {"usage", "--run", "1"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}} {
+	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"ui", "extra"}, {"ui", "--branch", "main"}, {"ui", "--raw"}, {"ui", "--attempt", "1"}, {"ui", "--run", "1"}, {"status", "--raw"}, {"usage", "g", "extra"}, {"usage", "--branch", "main"}, {"usage", "--raw"}, {"usage", "--attempt", "1"}, {"usage", "--run", "1"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}, {"gate", "extra"}, {"gate", "--branch", "main"}, {"gate", "--raw"}, {"gate", "--attempt", "1"}, {"gate", "--run", "1"}, {"gate", "--provider", "codex"}, {"gate", "--project"}, {"structurecheck"}} {
 		code, _, stderr := invoke(t, t.TempDir(), args...)
 		if code != 2 || stderr == "" {
 			t.Fatalf("%q: %d %s", args, code, stderr)
 		}
+	}
+	dir := t.TempDir()
+	a, err := parseArguments([]string{"gate", "--project", "tree"}, dir)
+	if err != nil || a.command != "gate" || a.project != filepath.Join(dir, "tree") {
+		t.Fatalf("gate arguments: %+v %v", a, err)
 	}
 	code, out, stderr := invoke(t, t.TempDir(), "version")
 	if code != 0 || !strings.HasPrefix(out, "theora ") || stderr != "" {

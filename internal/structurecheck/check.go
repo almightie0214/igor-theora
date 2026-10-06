@@ -1,5 +1,10 @@
 package structurecheck
 
+import (
+	"bytes"
+	"go/format"
+)
+
 // OperationalKind identifies a failure that prevents a complete policy
 // decision, as opposed to a source-policy finding.
 type OperationalKind string
@@ -55,9 +60,31 @@ func resultWithExceptions(parsed []ParsedSource, metrics MetricResult, manifest 
 	return Result{
 		Files:          exceptions.Files,
 		MetricFindings: exceptions.Findings,
-		Failures:       exceptions.Failures,
+		Failures:       append(exceptions.Failures, formatFailures(parsed)...),
 		Exceptions:     exceptions.Exceptions,
 	}
+}
+
+// Formatting is independent of metric exceptions and retains metrics for
+// unformatted files. Invalid syntax keeps its existing parse-failure handling.
+func formatFailures(sources []ParsedSource) []SourceFailure {
+	var failures []SourceFailure
+	for _, source := range sources {
+		if source.Failure != nil {
+			continue
+		}
+		formatted, err := format.Source(source.Source.Bytes)
+		if err != nil || bytes.Equal(formatted, source.Source.Bytes) {
+			continue
+		}
+		failures = append(failures, SourceFailure{
+			Kind:     FailureFormat,
+			Path:     source.Source.Path,
+			Position: Position{Line: 1, Column: 1},
+			Message:  "source is not gofmt-formatted",
+		})
+	}
+	return failures
 }
 
 func discoveryFailure(err error) OperationalFailure {

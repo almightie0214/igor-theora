@@ -55,6 +55,10 @@ func ui(ctx context.Context, project string) (err error) {
 func uiHandler(s *store.Store, project string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if r.Host != "127.0.0.1:7470" && r.Host != "localhost:7470" {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
 			http.Error(w, "GET only", http.StatusMethodNotAllowed)

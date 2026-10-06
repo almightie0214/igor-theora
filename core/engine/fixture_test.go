@@ -169,6 +169,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	f.gitCmd("config", "user.email", "fixture@local")
 	f.write(".gitignore", ".theora/\n")
 	f.write("base.txt", "base\n")
+	f.write("theora.gate.json", gateFile(childArgs("pass")))
 	f.gitCmd("add", ".")
 	f.gitCmd("commit", "-qm", "Initial fixture")
 	f.base = f.gitCmd("rev-parse", "HEAD")
@@ -206,7 +207,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	for _, role := range []string{"implementer", "reviewer"} {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
-	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}}, GateCommands: [][]string{childArgs("pass")}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
@@ -214,9 +215,19 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 func fixtureLimits() Limits {
 	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 		MaxTotalTokens: 4000000, MaxInputChars: 400000, NoProgressWindow: 4,
-		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute, GateTimeout: 30 * time.Minute,
+		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
 		TickInterval: 5 * time.Second, DirtyPollInterval: 30 * time.Second, DirtyWaitLimit: 24 * time.Hour,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}
+}
+func gateFile(commands ...[]string) string {
+	data, _ := json.Marshal(map[string]any{"commands": commands})
+	return string(data)
+}
+func (f *fixture) setGate(commands ...[]string) {
+	f.write("theora.gate.json", gateFile(commands...))
+	f.gitCmd("add", "theora.gate.json")
+	f.gitCmd("commit", "-qm", "Define fixture gate")
+	f.base = f.gitCmd("rev-parse", "HEAD")
 }
 func oneTask() []graph.Task { return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}} }
 func (f *fixture) write(path, body string) {
@@ -257,7 +268,7 @@ func (f *fixture) tick() {
 	}
 }
 func (f *fixture) until(check func() bool) {
-	deadline := time.NewTimer(25 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
@@ -283,7 +294,7 @@ func (f *fixture) done() {
 	})
 }
 func (f *fixture) waitJobs() {
-	deadline := time.NewTimer(10 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
@@ -299,8 +310,7 @@ func (f *fixture) waitJobs() {
 		}
 		select {
 		case <-deadline.C:
-			f.t.Error("attempts did not stop")
-			return
+			f.t.Fatal("attempts did not stop")
 		case <-tick.C:
 		}
 	}
@@ -334,7 +344,7 @@ func requireText(t *testing.T, s string, parts ...string) {
 func awaitSignal(t *testing.T, ch <-chan struct{}) {
 	select {
 	case <-ch:
-	case <-time.After(20 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("provider signal timeout")
 	}
 }
@@ -399,7 +409,7 @@ func waitMergedGate(marker, proceed string) error {
 	}
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(20 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	for {
 		if _, err := os.Stat(proceed); err == nil {
@@ -421,7 +431,7 @@ func writeChildHeartbeats(path string) error {
 	defer file.Close()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(20 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	for {
 		select {

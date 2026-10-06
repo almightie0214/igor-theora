@@ -11,8 +11,8 @@ import (
 
 const claudeCLIFile = `{"claudeAiOauth":{"accessToken":"claude-access","refreshToken":"claude-refresh","expiresAt":1791288000123}}`
 const xaiCLIFile = `{
-	"older":{"key":"old-access","refresh_token":"old-refresh","create_time":"2026-10-01T12:00:00Z","expires_at":"2026-10-02T12:00:00Z"},
-	"newer":{"key":"xai-access","refresh_token":"xai-refresh","create_time":"2026-10-06T12:00:00Z","expires_at":"2026-10-07T12:00:00Z"},
+	"a-older":{"key":"old-access","refresh_token":"old-refresh","create_time":"2026-10-01T12:00:00Z","expires_at":"2026-10-02T12:00:00Z"},
+	"z-newer":{"key":"xai-access","refresh_token":"xai-refresh","create_time":"2026-10-06T12:00:00Z","expires_at":"2026-10-07T12:00:00Z"},
 	"incomplete":{"key":"ignore-me","create_time":"2030-01-01T00:00:00Z"},
 	"unrelated":"metadata"
 }`

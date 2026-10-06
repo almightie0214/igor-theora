@@ -17,7 +17,7 @@ func TestConfigRoundTripAndUnknownKeyRejected(t *testing.T) {
 	want.Project.Branch = "core/p1"
 	want.Roles.Implementer = Role{Provider: "claude", Model: "future-model", Effort: "new-effort"}
 	want.Roles.Reviewer.Provider = "xai"
-	want.Gate.Timeout = Duration(7 * time.Minute)
+	want.Tools.RunTimeout = Duration(7 * time.Minute)
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,9 @@ func TestConfigDefaultsMatchDesign(t *testing.T) {
 	}
 	block, _, _ = strings.Cut(block, "```")
 	var want Config
-	if err := json.Unmarshal([]byte(block), &want); err != nil {
+	decoder := json.NewDecoder(strings.NewReader(block))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&want); err != nil {
 		t.Fatal(err)
 	}
 	if want.Roles.Implementer.Provider != "codex" || want.Roles.Reviewer.Provider != "codex" {
@@ -68,7 +70,6 @@ func TestConfigDefaultsMatchDesign(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Default = %#v; DESIGN = %#v", got, want)
 	}
-	got.Gate.Commands[0][0] = "changed"
 	got.Tools.RunAllow[0][0] = "changed"
 	if again := Default(want.Project.Path, want.Project.RoleContracts); !reflect.DeepEqual(again, want) {
 		t.Fatal("Default shares mutable command arrays")

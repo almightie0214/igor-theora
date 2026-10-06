@@ -23,6 +23,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora init이 초안을 쓴다)")
+
 type clock struct{}
 
 func (clock) Now() time.Time { return time.Now() }
@@ -93,6 +95,9 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	if err != nil {
 		return err
 	}
+	if err := requireRunGate(ctx, repo); err != nil {
+		return err
+	}
 	provider := newFileProvider(cfg.Project.Path, logger)
 	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider} {
 		if _, err := provider.client(name); err != nil {
@@ -101,7 +106,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	}
 	e := engine.New(engine.Deps{
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
-		Limits: engineLimits(cfg), GateCommands: cfg.Gate.Commands, RunAllow: cfg.Tools.RunAllow,
+		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles:       engine.Roles{Implementer: engine.Role{Provider: cfg.Roles.Implementer.Provider, Model: cfg.Roles.Implementer.Model, Effort: cfg.Roles.Implementer.Effort}, Reviewer: engine.Role{Provider: cfg.Roles.Reviewer.Provider, Model: cfg.Roles.Reviewer.Model, Effort: cfg.Roles.Reviewer.Effort}},
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	})
@@ -132,12 +137,30 @@ func acquireLock(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 }
 
+func requireRunGate(ctx context.Context, repo *gitops.Repo) error {
+	head, err := repo.Head(ctx)
+	if err != nil {
+		return err
+	}
+	data, err := repo.FileAt(ctx, head, "theora.gate.json")
+	if err == nil {
+		_, err = config.ParseGate(data)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %v", errRunGateInvalid, err)
+	}
+	return nil
+}
+
 func engineLimits(c config.Config) engine.Limits {
 	l := c.Limits
 	return engine.Limits{
 		MaxParallelTasks: l.MaxParallelTasks, MaxAttempts: l.MaxAttempts, MaxFixRounds: l.MaxFixRounds,
 		MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: l.MaxInputChars, NoProgressWindow: l.NoProgressWindow,
-		MaxRunDuration: time.Duration(l.MaxRunDuration), RunTimeout: time.Duration(c.Tools.RunTimeout), GateTimeout: time.Duration(c.Gate.Timeout),
+		MaxRunDuration: time.Duration(l.MaxRunDuration), RunTimeout: time.Duration(c.Tools.RunTimeout),
 		TickInterval: time.Duration(l.TickInterval), DirtyPollInterval: time.Duration(l.DirtyPollInterval), DirtyWaitLimit: time.Duration(l.DirtyWaitLimit),
 		ProviderBackoffInitial: time.Duration(l.ProviderBackoffInitial), ProviderBackoffMax: time.Duration(l.ProviderBackoffMax),
 	}

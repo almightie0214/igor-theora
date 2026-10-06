@@ -50,7 +50,7 @@ func TestE2EMergeRacesStayInOneRun(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.e.deps.Limits.MaxAttempts = 1
-			f.e.deps.GateCommands = [][]string{childArgs("race", f.dir, strconv.Itoa(races))}
+			f.setGate(childArgs("race", f.dir, strconv.Itoa(races)))
 			f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				f.gitCmd("commit", "--allow-empty", "-qm", "Head advanced before merge")
 				return passReview(), nil

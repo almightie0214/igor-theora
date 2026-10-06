@@ -103,30 +103,30 @@ Maestro 감시·자동 재빌드·재시작, 다중 계정, 재개(resume), comp
 ### 2.1 디렉터리
 
 ```text
-cmd/theora/            CLI와 읽기 전용 UI(§16.1). engine·config·store·graph를 사용하고 실행 조립과 인증에 gitops·codex·claude를 직접 호출한다.
+cmd/theora/            CLI와 읽기 전용 UI(§16.1). engine·config·store·graph를 사용하고 실행 조립과 인증에 gitops·codex·claude를, `theora gate`(§16.6)에 gate를 직접 호출한다.
 core/config/           설정 파일 로드·검증·기본값. 다른 core 패키지를 import하지 않는다.
 core/graph/            Goal·Task·edge 모델, DAG 검증, ready 계산, 상태 전이. 순수 함수. sqlite 금지.
 core/store/            SQLite open·schema·쿼리. graph 타입을 저장한다.
 core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI를 실행한다.
-core/gate/             검사 명령 실행(go build/vet/test, structurecheck). 출력 캡처.
+core/gate/             merge gate(§16.6) 명령 실행과 출력 캡처. 언어를 모른다.
 core/codex/            인증 파일·refresh·OAuth bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI)·CLI 자격 가져오기(§16.3). Provider 인터페이스의 구현.
 core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§16.4).
 core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
 core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
 core/policy/           이 문서의 기계적 규칙을 검사하는 테스트만 둔다 (§3.4).
-scripts/check.sh, check.ps1   merge 전 필수 검사 한 벌.
+theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `theora gate` exit 0이다.
 ```
 
 패키지 수는 `core/` 아래 **10개 이하**다. §16.4의 `core/claude`로 10개가 찬다. 새 패키지가 필요하면 이 문서를 먼저 고친다.
 
 ### 2.2 import 규칙 (policy 테스트가 강제)
 
-- `core/**`와 `cmd/theora/**`가 import할 수 있는 것: Go 표준 라이브러리, `modernc.org/sqlite`, `golang.org/x/sys`, `core/**`. `internal/structurecheck`는 import하지 않고 binary로만 실행한다 (§6).
+- `core/**`와 `cmd/theora/**`가 import할 수 있는 것: Go 표준 라이브러리, `modernc.org/sqlite`, `golang.org/x/sys`, `core/**`. `internal/structurecheck`는 import하지 않고 이 저장소의 gate가 binary(`go run ./cmd/structurecheck`)로만 실행한다 (§16.6).
 - `internal/**`, `web/**`, 그 밖의 서드파티 모듈은 금지다. 새 의존을 넣으려면 이 문서를 고친다.
 - `core/` 내부 허용 방향 (화살표 반대는 금지):
 
 ```text
-cmd/theora → engine, config, store, graph, gitops, codex, claude
+cmd/theora → engine, config, store, graph, gitops, gate, codex, claude
 engine     → graph, store, gitops, gate, codex, agent, config
 agent      → codex, gate   (gate는 `run` tool의 프로세스 실행에만 쓴다)
 claude     → codex         (타입·오류·Options·Frames만)
@@ -292,7 +292,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_ch
 
 ## 5. 저장소 (SQLite)
 
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외 하나: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다).
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외 하나: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다).
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
@@ -339,16 +339,7 @@ CREATE TABLE IF NOT EXISTS events (
 
 ## 6. Gate
 
-`config.gate.commands`: argv 배열의 배열. 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, `gate.timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 잘렸음을 표시한다. 출력은 `events`에 `tool_result`로 넣는다. 파일로 쓰지 않는다.
-
-Go 프로젝트 기본값 (`theora init`이 쓴다):
-
-```json
-["go","build","./..."], ["go","vet","./..."], ["go","test","./...","-count=1"],
-["theora","structurecheck"]
-```
-
-`theora structurecheck`는 CLI 내부 명령으로 `go build -o <tmp>/structurecheck ./cmd/structurecheck && <tmp>/structurecheck -root .`를 수행하고 exit code를 그대로 돌려준다. build 실패는 gate 실패다. 이전 binary로 fallback하지 않는다. 대상 tree에 `cmd/structurecheck`가 없으면 이 명령은 config에서 빼야 하며 있으면 실패다.
+gate 명령의 정의는 대상 프로젝트에 커밋된 `theora.gate.json`이다 (§16.6). 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, gate 파일의 `timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 잘렸음을 표시한다. 출력은 `events`에 `tool_result`로 넣는다. 파일로 쓰지 않는다.
 
 환경변수: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `LocalAppData`, `TEMP`, `TMP`, `TMPDIR`, `GOPATH`, `GOCACHE`, `GOMODCACHE`, `GOFLAGS`, `GOTOOLCHAIN`, `GOPROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`만 상속한다. 그 밖은 전달하지 않는다 (`LocalAppData`는 Windows go build cache 기본 경로 유도용). 자식은 프로세스 그룹(Unix `Setpgid`, Windows Job object 또는 `CREATE_NEW_PROCESS_GROUP`+tree kill)으로 시작하고 timeout·취소 시 그룹 전체를 종료한다.
 
@@ -427,7 +418,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 
 ### 7.6 예산과 무진전
 
-- `max_total_tokens`(기본 4,000,000, run당 Input+Output 누적)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
+- `max_total_tokens`(기본 1,000,000, run당 `Input − CachedInput + Output` 누적: 캐시에서 읽지 않은 입력과 출력. 캐시 적중이 입력의 90% 이상이라 전체 입력으로 세면 작은 Task도 끊긴다, 2026-10-06 P2 운영 관측)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
 - 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
 - 스텝 수·tool 호출 수로는 실패시키지 않는다.
 
@@ -501,7 +492,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 ## 10. CLI (`cmd/theora`)
 
 ```text
-theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생성 (있으면 거부)
+theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생성 (있으면 거부). theora.gate.json이 없으면 초안을 쓴다 (§16.6)
 theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude·xai는 §16.3의 CLI 자격 가져오기. 이미 로그인돼 있으면 덮어쓸지 묻지 않고 거부 (logout 먼저)
 theora logout [--provider codex|claude|xai]     그 provider의 인증 파일 삭제
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
@@ -512,7 +503,7 @@ theora task retry <goal>/<task>                 blocked → ready (attempt 0부�
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
 theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
 theora ui                                       127.0.0.1:7470에 읽기 전용 상태 페이지 (§16.1). Ctrl+C로 종료
-theora structurecheck                           §6의 내부 명령
+theora gate                                     현재 tree에서 theora.gate.json을 엔진과 같은 코드로 실행. exit 0 = merge 조건 통과 (§16.6)
 theora version
 ```
 
@@ -539,24 +530,23 @@ Goal JSON:
 ```json
 {
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
-  "gate": {"commands": [["go","build","./..."],["go","vet","./..."],["go","test","./...","-count=1"],["theora","structurecheck"]], "timeout": "30m"},
   "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
-             "max_total_tokens": 4000000, "max_run_duration": "2h", "max_input_chars": 400000,
+             "max_total_tokens": 1000000, "max_run_duration": "2h", "max_input_chars": 400000,
              "no_progress_window": 4, "tick_interval": "5s", "dirty_poll_interval": "30s", "dirty_wait_limit": "24h",
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
 }
 ```
 
-모르는 키는 오류다 (`DisallowUnknownFields`). 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
+모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
 
 `project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
 
 ## 12. 역할 계약 (Phase 1에서 다시 쓴다)
 
-- `roles/implementer/agent.md`: 목표·Task spec을 읽고, 필요한 파일만 읽고, 구현하고, `run`으로 `go build/test`를 직접 돌린 뒤 `submit`한다. 하지 말 것: 범위 밖 파일 수정, gate 명령 수정, `.theora`·`.git` 접근, 테스트 삭제·skip, 설계 문서 수정(Task spec이 요구할 때 제외). fix round에서는 gate 출력·findings를 먼저 해결한다.
-- `roles/reviewer/agent.md`: diff를 읽고 Task spec·`docs/core/DESIGN.md`(대상 저장소가 Theora일 때)와 대조한다. blocking = 요구 미충족, 재현 가능한 결함, 예산·규칙 위반, 요구를 검증하지 않는 테스트. minor는 verdict에 영향 없음. 실행 결과를 꾸미지 않는다. implementer의 summary는 주장이다.
+- `roles/implementer/agent.md`: 목표·Task spec을 읽고, 필요한 파일만 읽고, 구현하고, `run`으로 자기가 쓰거나 바꾼 테스트(바꾼 패키지의 `go test`)를 돌린 뒤 `submit`한다. 포맷·vet·전체 테스트 같은 기계적 검사는 gate가 제출 직후 돌리고 실패 출력을 다음 round로 돌려주므로 implementer는 돌리지 않는다 (중복 실행이 시간과 입력 토큰을 썼다, 2026-10-06 P2 운영 관측). 하지 말 것: 범위 밖 파일 수정, `theora.gate.json` 수정(Task spec이 요구할 때 제외), `.theora`·`.git` 접근, 테스트 삭제·skip, 설계 문서 수정(Task spec이 요구할 때 제외). fix round에서는 gate 출력·findings를 먼저 해결한다.
+- `roles/reviewer/agent.md`: diff를 읽고 Task spec·`docs/core/DESIGN.md`(대상 저장소가 Theora일 때)와 대조한다. blocking = 요구 미충족, 재현 가능한 결함, 예산·규칙 위반, 요구를 검증하지 않는 테스트, Task spec이 요구하지 않은 `theora.gate.json` 변경. minor는 verdict에 영향 없음. 실행 결과를 꾸미지 않는다. implementer의 summary는 주장이다.
 - 두 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
 
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
@@ -570,7 +560,7 @@ Goal JSON:
 
 ## 14. 완료 조건 (Phase 1)
 
-1. `scripts/check.sh`(Linux)와 `scripts/check.ps1`(Windows)가 `core/p1` head에서 exit 0: build, vet, `go test ./... -count=1`, structurecheck exit 0, policy 테스트.
+1. `scripts/check.sh`(Linux)와 `scripts/check.ps1`(Windows)가 `core/p1` head에서 exit 0: build, vet, `go test ./... -count=1`, structurecheck exit 0, policy 테스트 (§16.6 이후로는 `theora gate` exit 0과 `go test ./core/policy/`).
 2. `core/engine`의 오프라인 e2e 테스트가 `TASKS.md` P1-T07의 시나리오 전부를 통과한다.
 3. `THEORA_LIVE=1`로 실제 Codex 계정에서 P1-T09의 Task가 `core/p1`에 병합되고, 그 run의 `events`가 `theora log`로 조회된다. 증거(명령, `theora status` 출력, merged commit hash, 토큰 사용량)를 PR에 남긴다.
 4. `core/**` 합계가 15,000 logical lines 이하다.
@@ -590,7 +580,7 @@ Goal JSON:
 ### 16.1 읽기 전용 UI (`theora ui`)
 
 - `.theora/data/core.sqlite3`를 열고 `127.0.0.1:7470`에 `http.Server`를 띄운다. 포트는 고정이다 (§8.1-2와 같은 이유로 설정 키를 늘리지 않는다). 사용 중이면 "7470 포트를 쓰는 프로세스를 종료하라"로 exit 1. `run.lock`은 잡지 않는다 (`status`·`log`와 같다). ctx 취소(Ctrl+C)에 `Shutdown`한다.
-- GET만 받는다. 다른 메서드는 405, 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
+- `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). GET만 받는다. 다른 메서드는 405, 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
   - `/` → `cmd/theora/ui.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 파일 안에 inline.
   - `/status`, `/status/<goal>` → `theora status [goal]`과 **같은 텍스트** (`text/plain; charset=utf-8`). 같은 함수 `statusOutput`를 호출한다.
   - `/log/<goal>/<task>?attempt=n&run=id` → `theora log`와 같은 텍스트 (`--raw` 없음). `logOutput`를 호출한다. 인자가 틀리면 400.
@@ -611,7 +601,7 @@ Goal JSON:
 
 **원칙.** Claude·xAI의 로그인 화면은 만들지 않는다. 각 CLI(`claude`, `grok`)가 구독 OAuth 로그인으로 저장한 자격을 `theora login --provider <p>`가 **한 번** 읽어 Theora 자체 파일로 복사하고, 이후 refresh는 Theora가 직접 한다. 이것이 §8.1 "외부 CLI나 그 설정 파일에 의존하지 않는다"의 유일한 예외이며 로그인 시점에 한정한다. 실행 중에는 외부 파일을 읽지 않는다. 값의 출처는 igor-sir `src/bootstrap/provider-auth.ts`·`src/bootstrap/auth.ts`·`src/providers/claude.ts`·`src/index.ts`(2026-10-06 관측)이며, provider가 거부하면 §8.1-7처럼 설계를 고치고 응답 원문(토큰 제외)을 PR에 적는다.
 
-**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`를 더 갖는다. `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만 필수다.
+**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`를 더 갖는다. `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만, `user_agent`는 claude에만 필수다.
 
 **가져오기 `theora login --provider claude`.**
 - 원본 `$HOME/.claude/.credentials.json` (`os.UserHomeDir`). JSON `claudeAiOauth.accessToken`, `claudeAiOauth.refreshToken`, `claudeAiOauth.expiresAt`(epoch 밀리초). 파일이나 셋 중 하나라도 없으면 실패 `claude_credentials_missing` (안내: 먼저 `claude auth login`). macOS는 Keychain에 저장하므로 파일이 없다. 지원하지 않으며 같은 오류로 끝난다.
@@ -649,7 +639,7 @@ func XAIOptions() Options               // 아래
 
 **xAI 요청.** `POST https://api.x.ai/v1/responses`. 추가 헤더 없음. 본문은 §8.2와 같되 `include`를 보내지 않고, `tools`가 비면 `tool_choice`도 보내지 않는다 (xAI는 tools 없는 `tool_choice`를 400 `A tool_choice was set on the request but no tools were specified.`로 거부한다, 2026-10-06 live 관측). 응답의 `reasoning` item은 §8.2처럼 raw로 되돌려 보낸다. 모델 기본값은 두지 않는다 (사용자가 `roles`에 적는다. 예 `grok-4.5`).
 
-**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine의 admission 재개 신호 `authTime`은 `codex-auth.json`·`claude-auth.json`·`xai-auth.json` 중 가장 최신 mtime이다 (없는 파일은 무시).
+**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 provider마다 `{경로, mtime, *codex.Client}`를 갖고 `req.Provider`로 고른다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine은 거부를 일으킨 요청의 provider(빈 값은 codex)를 기억하고, admission은 **그 provider의** 자격 파일 mtime이 바뀌면 재개한다 (다른 provider 파일의 refresh로 재개하지 않는다).
 
 ### 16.4 Claude provider (`core/claude`)
 
@@ -674,16 +664,16 @@ Item → `messages` 변환:
 - function_call → assistant block `{"type":"tool_use","id":<CallID>,"name":<Name>,"input":<Arguments를 JSON object로>}`. `Arguments`가 유효한 JSON object가 아니면 `{}`.
 - function_call_output → user block `{"type":"tool_result","tool_use_id":<CallID>,"content":<Output>}`.
 - reasoning → assistant block에 `Raw`를 그대로 (thinking block의 `signature` 포함 재전송).
-- 같은 role이 연속되면 content를 하나의 message로 합친다 (Messages API는 role 교대를 요구한다). 순서는 유지한다.
+- 같은 role이 연속되면 content를 하나의 message로 합친다 (Messages API는 role 교대를 요구한다). 순서는 유지하되, user message 안에서는 `tool_result` block을 text block보다 앞에 둔다 (Messages API 요구. loop의 반복 경고가 병렬 tool 결과 사이에 들어올 수 있다). 결과는 Item 목록만으로 정해지므로 이전 요청의 prefix는 바뀌지 않는다.
 - 마지막 message의 마지막 block에 `"cache_control": {"type": "ephemeral", "ttl": "1h"}`를 붙인다.
 
-**응답 SSE.** 처리 이벤트: `message_start`(`message.usage`), `content_block_start`(`content_block.type` = `text`·`tool_use{id,name}`·`thinking`·`redacted_thinking`), `content_block_delta`(`delta.type` = `text_delta.text`, `input_json_delta.partial_json` 누적, `thinking_delta.thinking`, `signature_delta.signature`), `content_block_stop`(block 확정), `message_delta`(`delta.stop_reason`, `usage.output_tokens`), `message_stop`(종료), `error`(`error.message`, 종료). 그 밖은 무시. `message_stop`·`error` 없이 스트림이 끝나면 `provider_unavailable`.
+**응답 SSE.** 처리 이벤트: `message_start`(`message.usage`), `content_block_start`(`content_block.type` = `text`·`tool_use{id,name}`·`thinking`·`redacted_thinking`), `content_block_delta`(`delta.type` = `text_delta.text`, `input_json_delta.partial_json` 누적, `thinking_delta.thinking`, `signature_delta.signature`), `content_block_stop`(block 확정), `message_delta`(`delta.stop_reason`, `usage.output_tokens`), `message_stop`(종료), `error`(`error.type`·`error.message`, 종료). 그 밖은 무시. `message_stop`·`error` 없이 스트림이 끝나면 `provider_unavailable`.
 
 Response 변환:
 - text block → `Item{Kind: "message", Role: "assistant", Text}`. 빈 text는 버린다.
 - tool_use → `Item{Kind: "function_call", CallID: id, Name, Arguments: 누적 JSON}` (비면 `{}`).
-- thinking → `Item{Kind: "reasoning", Raw: {"type":"thinking","thinking":...,"signature":...}}`, redacted_thinking → `Raw: {"type":"redacted_thinking","data":...}`.
-- Status: `end_turn`·`tool_use`·`stop_sequence` → `completed`, `max_tokens` → `incomplete`, `refusal` → `failed`(Error `refusal`), `error` 이벤트 → `failed`(Error = message).
+- thinking → `Item{Kind: "reasoning", Raw: {"type":"thinking","thinking":...,"signature":...}}`. `signature`가 빈 thinking(출력 상한으로 block 도중 끊김)은 다시 보낼 수 없으므로 버린다. redacted_thinking → `Raw: {"type":"redacted_thinking","data":...}`.
+- Status: `end_turn`·`tool_use`·`stop_sequence` → `completed`, `max_tokens` → `incomplete`, `refusal` → `failed`(Error `refusal`), `error` 이벤트 → `error.type`이 `overloaded_error`·`api_error`면 `codex.ErrProviderUnavailable`(백오프 후 재시도. 스트림 중 과부하는 흔하고, `failed`면 engine이 인증 정지로 처리한다), 그 밖은 `failed`(Error = message).
 - Usage: `Input = input_tokens + cache_read_input_tokens + cache_creation_input_tokens`, `CachedInput = cache_read_input_tokens`, `Output = output_tokens`. `message_delta`의 값이 `message_start`의 값을 덮어쓴다.
 
 HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다.
@@ -692,7 +682,42 @@ HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다.
 
 `OPERATOR-BRIEF.md` 6절에 따라 운영 세션이 수행하고 `docs/core/acceptance/p2-1-evidence.md`에 남긴다. 브라우저 로그인이 필요한 항목만 사용자가 미리 해 둔다.
 
-1. `scripts/check.ps1` exit 0.
+1. `scripts/check.ps1` exit 0 (§16.6 이후로는 `theora gate`).
 2. `theora ui`를 열어 P2 Goal의 Task 넷이 `done`이고 각 Task의 log가 보인다.
 3. `theora usage p2-first`가 Task 넷의 토큰을 보여 주고 `CACHED`가 0이 아니다.
 4. 이미 있는 CLI 자격으로 `theora login --provider claude`·`--provider xai`가 성공하고, `THEORA_LIVE=1`로 `TestLiveSmokeClaude`·`TestLiveSmokeXAI`가 통과한다. CLI 자격이 없는 provider는 건너뛰고 그렇게 적는다. 거부되면 응답 원문(토큰 제외)을 적고 §16.3·§16.4를 고친 뒤 후속 Goal로 코드를 맞춘다.
+
+### 16.6 merge gate (`theora.gate.json`)
+
+P2 운영에서 gate(`config.gate.commands`)와 merge 조건(`scripts/check.ps1`)이 달라 gofmt 위반이 gate를 통과했다. 둘을 하나로 합친다. **merge 조건 = gate**이고, 정의는 대상 프로젝트에 커밋되어 버전 관리된다. Theora는 언어를 모른다. 언어별 차이는 각 프로젝트의 gate 파일이 진다.
+
+**파일.** 대상 프로젝트 루트의 `theora.gate.json` (Git에 커밋한다. `.theora/` 아래가 아니다):
+
+```json
+{"commands": [["go","build","./..."], ["go","vet","./..."], ["go","test","./...","-count=1"]], "timeout": "30m"}
+```
+
+`commands`는 argv 배열의 배열이며 1개 이상, 각 argv는 비지 않는다. `timeout`은 선택(기본 30m). 모르는 키는 오류. 이 저장소의 파일은 위 세 명령에 `["go","run","./cmd/structurecheck","-root","."]`를 더한다.
+
+**엔진이 읽는 버전.** gate는 후보 commit의 파일이 아니라 **통합 브랜치 쪽 commit의 파일**로 실행한다. 후보 worktree gate(§4.3-4)는 attempt의 `base_commit`, 병합 tree gate(§4.3-6-2)는 병합 대상인 새 head의 `theora.gate.json`을 `git show <commit>:theora.gate.json`으로 읽는다. 그래서 implementer의 diff가 gate를 약하게 바꿔도 자기 검사에는 적용되지 않는다. gate 파일 변경이 Task 범위인지는 reviewer가 판단한다 (§12). 파일이 없거나 형식이 틀리면 그 gate run은 실패하고 출력에 이유를 적는다. packet의 "Gate commands"(§7.7)도 base의 파일에서 온다.
+
+**`theora run` 시작 검사.** 통합 브랜치 head에 유효한 `theora.gate.json`이 없으면 "theora.gate.json을 정의하라 (theora init이 초안을 쓴다)"로 exit 2.
+
+**`theora gate`.** cwd 또는 `--project`의 **현재 tree**에 있는 `theora.gate.json`을 엔진 gate와 같은 `core/gate` 코드(같은 환경변수 allowlist·timeout·출력 상한)로 실행하고, 명령마다 argv·exit code·출력을 표준 출력에 쓴다. 모두 0이면 exit 0, 하나라도 실패하면 exit 1, 파일이 없거나 틀리면 exit 2. 사람이 merge 전에 돌리는 merge 조건이다. `.theora/config/theora.json`이 없어도 동작한다.
+
+**`theora init`의 초안.** `theora.gate.json`이 이미 있으면 건드리지 않는다. 없으면 프로젝트 루트의 표지 파일로 초안을 쓰고 그 내용을 출력하며 "확인 후 커밋하라"고 안내한다. 여러 표지가 있으면 표의 위쪽 하나만 쓴다:
+
+| 표지 | 초안 `commands` |
+| --- | --- |
+| `go.mod` | `go build ./...`, `go vet ./...`, `go test ./... -count=1` |
+| `Cargo.toml` | `cargo build`, `cargo test` |
+| `package.json` (`scripts.test`가 있을 때) | `npm test` |
+| `pyproject.toml` | `pytest` |
+| 해당 없음 | 쓰지 않는다. `run` 시작 검사가 안내한다 |
+
+lint·format 검사는 프로젝트마다 도구가 달라 초안에 넣지 않는다. 표는 실제로 쓰는 언어가 생길 때 늘린다.
+
+**gofmt.** `gofmt -l`은 위반이 있어도 exit 0이라 gate 명령으로 쓸 수 없다. 이 저장소는 `cmd/structurecheck`(`internal/structurecheck`)가 `go/format`으로 각 `.go` 파일을 포맷해 원문과 다르면 hard finding으로 보고한다 (`.theora`·`.relay`는 기존처럼 제외).
+
+**지우는 것.** `config.gate`(§11), `theora structurecheck` 내부 명령과 `cmd/theora/structurecheck.go`, `scripts/check.ps1`·`check.sh`. `config.gate`와 `theora structurecheck`는 `p2-gate` Goal의 Task가 지운다. `scripts/check.*` 삭제와 merge 조건 문구 교체(AGENTS.md·REVIEW-PROTOCOL·IMPLEMENTER-BRIEF·TASKS.md 머리말·OPERATOR-BRIEF)는 `gate-cli`가 병합되어 `theora gate`가 생긴 뒤 운영 세션이 문서 커밋 하나로 한다 (그 전에는 지금 문구가 유효하다).
+

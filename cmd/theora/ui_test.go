@@ -24,6 +24,7 @@ func checkUIResponse(t *testing.T, server *httptest.Server, method, path string,
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Host = "127.0.0.1:7470"
 	resp, err := server.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +144,41 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 	}
 	writeTestFile(t, lock, fmt.Sprint(child.Process.Pid))
 	check("GET", "/run", 200, "stopped")
+}
+
+func TestUIRejectsForeignHost(t *testing.T) {
+	dir, s := projectStore(t)
+	handler := uiHandler(s, dir)
+	for _, host := range []string{"evil.example:7470", "127.0.0.1:8080", "", "127.0.0.1:7470", "localhost:7470"} {
+		for _, tc := range []struct {
+			method, path string
+			code         int
+			body         string
+		}{
+			{"GET", "/", http.StatusOK, uiPage},
+			{"GET", "/run", http.StatusOK, "stopped"},
+			{"POST", "/status", http.StatusMethodNotAllowed, "GET only\n"},
+			{"GET", "/nope", http.StatusNotFound, "404 page not found\n"},
+			{"GET", "/log/g/t?attempt=0", http.StatusBadRequest, "attempt must be a positive integer\n"},
+		} {
+			t.Run(host+"/"+tc.method+tc.path, func(t *testing.T) {
+				req := httptest.NewRequest(tc.method, "http://127.0.0.1:7470"+tc.path, nil)
+				req.Host = host
+				resp := httptest.NewRecorder()
+				handler.ServeHTTP(resp, req)
+				code, body := tc.code, tc.body
+				if host != "127.0.0.1:7470" && host != "localhost:7470" {
+					code, body = http.StatusForbidden, "forbidden host\n"
+				}
+				if resp.Code != code || resp.Body.String() != body {
+					t.Fatalf("response: %d %q; want %d %q", resp.Code, resp.Body.String(), code, body)
+				}
+				if got := resp.Header().Get("Cache-Control"); got != "no-store" {
+					t.Fatalf("Cache-Control = %q; want no-store", got)
+				}
+			})
+		}
+	}
 }
 
 func TestUICancellationStopsServer(t *testing.T) {

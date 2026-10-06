@@ -1,0 +1,14 @@
+{
+  "id": "p2-fix-8",
+  "title": "Phase 2 1차 후속: 엔진 e2e until 대기가 병렬 gate 부하를 견딘다",
+  "spec": "p2-fix-7은 waitJobs만 고쳤다. 병렬 Task 두 개(implementer 둘·gate 둘)가 동시에 돌 때 core/engine e2e가 fixture until의 실시간 25초 상한을 넘어 실패했다: run 164 `--- FAIL: TestE2EMergeConflictRetriesOnNewBase (29.29s) / fixture_test.go:271: engine condition timed out`, run 166 `TestE2EDependencyOrder (30.11s)`·`TestE2EMergeConflictRetriesOnNewBase (31.61s)` 같은 줄. 해당 Task(p2-fix-6/claude-fixes)는 core/engine을 건드리지 않으므로 부하에 의한 flake다. 같은 부하에서 core/engine 패키지는 33초→90초가 걸렸다. production 코드와 DESIGN은 바꾸지 않는다. 탐색을 짧게 하고 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
+  "tasks": [
+    {
+      "id": "engine-until-wait",
+      "title": "fixture until의 실시간 상한을 60초로",
+      "spec": "core/engine/fixture_test.go의 until 실시간 상한을 25초에서 waitJobs와 같은 60초로 올린다. 같은 파일과 core/engine 테스트에 남은 다른 실시간 상한(10~30초)이 있으면 같은 값으로 맞추되, 테스트가 의도적으로 짧은 시간을 검증하는 곳은 건드리지 않는다. 완료 조건: go test ./core/engine -count=3 통과, scripts/check.ps1 exit 0, production 코드 변경 없음. 변경 허용 경로: core/engine의 _test.go 파일.",
+      "deps": [],
+      "touches": ["core/engine/"]
+    }
+  ]
+}

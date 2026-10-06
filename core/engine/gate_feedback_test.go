@@ -67,7 +67,7 @@ func TestGateTextBound(t *testing.T) {
 func TestE2ELargeGateOutputBoundedFeedback(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.deps.GateCommands = [][]string{childArgs("large", "t1.txt")}
+	f.setGate(childArgs("large", "t1.txt"))
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -138,7 +138,7 @@ func TestE2EGateFailureAfterReviewUsesGateFeedback(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxFixRounds = 3
-	f.deps.GateCommands = [][]string{childArgs("content", "t1.txt", "fixed\n")}
+	f.setGate(childArgs("content", "t1.txt", "fixed\n"))
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {

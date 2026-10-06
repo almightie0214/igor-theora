@@ -81,8 +81,49 @@ func TestEncodeMessagesRequest(t *testing.T) {
 			t.Fatalf("empty instructions request differs from golden:\n%s", got)
 		}
 	})
+	t.Run("tool results before text", testToolResultOrder)
 	if string(raw) != `{"type":"thinking","thinking":"consider this","signature":"signed","extra":9007199254740993}` || string(lastRaw) != `{"type":"redacted_thinking","data":"opaque"}` {
 		t.Fatal("encoding mutated reasoning Raw")
+	}
+}
+
+func testToolResultOrder(t *testing.T) {
+	for _, texts := range [][]string{{"warning"}, {"first warning", "second warning"}} {
+		t.Run(strings.Join(texts, ","), func(t *testing.T) {
+			items := []codex.Item{
+				{Kind: "function_call", CallID: "a", Name: "read_file", Arguments: `{}`},
+				{Kind: "function_call", CallID: "b", Name: "read_file", Arguments: `{}`},
+				{Kind: "function_call_output", CallID: "a", Output: "output a"},
+			}
+			for _, text := range texts {
+				items = append(items, codex.Item{Kind: "message", Role: "user", Text: text})
+			}
+			items = append(items, codex.Item{Kind: "function_call_output", CallID: "b", Output: "output b"})
+			got, err := Options(nil).Encode(codex.Request{Items: items})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := jsonValue(t, got).(map[string]any)
+			messages := body["messages"].([]any)
+			wantBlocks := []any{
+				map[string]any{"type": "tool_result", "tool_use_id": "a", "content": "output a"},
+				map[string]any{"type": "tool_result", "tool_use_id": "b", "content": "output b"},
+			}
+			for _, text := range texts {
+				wantBlocks = append(wantBlocks, map[string]any{"type": "text", "text": text})
+			}
+			wantBlocks[len(wantBlocks)-1].(map[string]any)["cache_control"] = map[string]any{"type": "ephemeral", "ttl": "1h"}
+			want := []any{
+				map[string]any{"role": "assistant", "content": []any{
+					map[string]any{"type": "tool_use", "id": "a", "name": "read_file", "input": map[string]any{}},
+					map[string]any{"type": "tool_use", "id": "b", "name": "read_file", "input": map[string]any{}},
+				}},
+				map[string]any{"role": "user", "content": wantBlocks},
+			}
+			if !reflect.DeepEqual(messages, want) {
+				t.Fatalf("messages = %v; want %v", messages, want)
+			}
+		})
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/almightie0214/igor-theora/internal/structurecheck"
+	"go/format"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,7 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 	binary := buildChecker(t)
 
 	cleanRoot := t.TempDir()
-	writeFixture(t, cleanRoot, "nested/clean.go", "package sample\nfunc clean() {}\n")
+	writeFixture(t, cleanRoot, "nested/clean.go", "package sample\n\nfunc clean() {}\n")
 	cleanFirst := runCheckerAt(t, binary, cleanRoot)
 	cleanSecond := runCheckerAt(t, binary, cleanRoot)
 	if cleanFirst.exit != 0 || cleanSecond.exit != 0 {
@@ -27,8 +28,17 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 	}
 	assertReport(t, cleanFirst.stdout, true, "nested/clean.go", 0)
 
+	unformattedRoot := t.TempDir()
+	writeFixture(t, unformattedRoot, "unformatted.go", "package sample\nvar value=1\n")
+	unformatted := runChecker(t, binary, "-files", "-root", unformattedRoot)
+	if unformatted.exit != 1 {
+		t.Fatalf("unformatted exit = %d, want 1; stdout = %s", unformatted.exit, unformatted.stdout)
+	}
+	assertReport(t, unformatted.stdout, true, "unformatted.go", 1)
+	assertSeverityCount(t, unformatted.stdout, "hard", 1)
+
 	softRoot := t.TempDir()
-	writeFixture(t, softRoot, "soft.go", logicalLineFixture(401))
+	writeFixture(t, softRoot, "soft.go", formattedFixture(t, logicalLineFixture(401)))
 	soft := runChecker(t, binary, "-root", softRoot)
 	if soft.exit != 0 {
 		t.Fatalf("soft-only exit = %d, want 0; stderr = %q\n%s", soft.exit, soft.stderr, soft.stdout)
@@ -36,8 +46,8 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 	assertSeverityCount(t, soft.stdout, "soft", 1)
 
 	hardRoot := t.TempDir()
-	writeFixture(t, hardRoot, "hard.go", nestedIfFixture(5))
-	hard := runChecker(t, binary, "-root", hardRoot)
+	writeFixture(t, hardRoot, "hard.go", formattedFixture(t, nestedIfFixture(5)))
+	hard := runChecker(t, binary, "-files", "-root", hardRoot)
 	if hard.exit != 1 {
 		t.Fatalf("hard exit = %d, want 1; stderr = %q\n%s", hard.exit, hard.stderr, hard.stdout)
 	}
@@ -61,7 +71,7 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 func TestBuiltBinaryReportsPhysicalPositionForLineDirectiveError(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "bad.go", "package sample\n//line C:\\outside.go:900\nfunc broken( {\n")
-	writeFixture(t, root, "good.go", "package sample\nfunc good() {}\n")
+	writeFixture(t, root, "good.go", "package sample\n\nfunc good() {}\n")
 	binary := buildChecker(t)
 
 	first := runChecker(t, binary, "-root", root)
@@ -80,19 +90,19 @@ func TestBuiltBinaryReportsPhysicalPositionForLineDirectiveError(t *testing.T) {
 
 func TestBuiltBinaryRejectsComplexValueSpecTypeLiteral(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "literal.go", valueSpecTypeLiteralFixture(15))
+	writeFixture(t, root, "literal.go", formattedFixture(t, valueSpecTypeLiteralFixture(15)))
 	assertGoFileCompiles(t, root, "literal.go")
 	binary := buildChecker(t)
 
-	first := runChecker(t, binary, "-root", root)
-	second := runChecker(t, binary, "-root", root)
+	first := runChecker(t, binary, "-files", "-root", root)
+	second := runChecker(t, binary, "-files", "-root", root)
 	if first.exit != 1 || second.exit != 1 {
 		t.Fatalf("complex type literal exits = %d, %d, want 1; stderr = %q\n%s", first.exit, second.exit, first.stderr, first.stdout)
 	}
 	if first.stdout != second.stdout {
 		t.Fatalf("complex type literal stdout is not deterministic:\n%s\n%s", first.stdout, second.stdout)
 	}
-	assertLiteralComplexityFinding(t, first.stdout, "hidden$func@2:27", 16)
+	assertLiteralComplexityFinding(t, first.stdout, "hidden$func@3:27", 16)
 }
 
 func TestBuiltBinarySanitizesInvalidManifestPaths(t *testing.T) {
@@ -116,10 +126,10 @@ func TestBuiltBinarySanitizesInvalidManifestPaths(t *testing.T) {
 func TestBuiltBinaryOperationalFailureOverridesHardFinding(t *testing.T) {
 	binary := buildChecker(t)
 	root := t.TempDir()
-	writeFixture(t, root, "a_hard.go", nestedIfFixture(5))
+	writeFixture(t, root, "a_hard.go", formattedFixture(t, nestedIfFixture(5)))
 	writeFixture(t, root, "structure-exceptions.json", "{")
 
-	result := runChecker(t, binary, "-root", root)
+	result := runChecker(t, binary, "-files", "-root", root)
 	if result.exit != 2 {
 		t.Fatalf("exit = %d, want 2; stderr = %q\n%s", result.exit, result.stderr, result.stdout)
 	}
@@ -167,7 +177,7 @@ func TestBuiltBinaryLocalDataDiscoveryBoundaries(t *testing.T) {
 				t.Fatalf("Symlink() error = %v", err)
 			}
 
-			result := runChecker(t, binary, "-root", root)
+			result := runChecker(t, binary, "-files", "-root", root)
 			if result.exit != 2 || strings.TrimSpace(result.stderr) == "" {
 				t.Fatalf("result = %#v, want exit 2 with diagnostic", result)
 			}
@@ -249,7 +259,7 @@ func runChecker(t *testing.T, binary string, arguments ...string) commandResult 
 
 func runCheckerAt(t *testing.T, binary, directory string) commandResult {
 	t.Helper()
-	command := exec.Command(binary)
+	command := exec.Command(binary, "-files")
 	command.Dir = directory
 	return runCommand(t, command)
 }
@@ -291,6 +301,15 @@ func manifestWithPath(path string) string {
 		}},
 	})
 	return string(contents)
+}
+
+func formattedFixture(t *testing.T, source string) string {
+	t.Helper()
+	formatted, err := format.Source([]byte(source))
+	if err != nil {
+		t.Fatalf("format.Source() error = %v", err)
+	}
+	return string(formatted)
 }
 
 func logicalLineFixture(lines int) string {
@@ -456,7 +475,7 @@ func assertLiteralComplexityFinding(t *testing.T, output, identity string, obser
 	if len(report.Files[0].Functions) != 1 {
 		t.Fatalf("functions = %#v, want one", report.Files[0].Functions)
 	}
-	wantPosition := literalPosition{Line: 2, Column: 27}
+	wantPosition := literalPosition{Line: 3, Column: 27}
 	wantFunction := literalReportFunction{
 		Identity: identity, Position: wantPosition,
 		CyclomaticComplexity: observed, Literal: true,

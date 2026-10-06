@@ -116,7 +116,7 @@ func TestE2EInterruptKillsChildren(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	path := filepath.Join(f.dir, ".theora", "heartbeat")
-	f.e.deps.GateCommands = [][]string{childArgs("tree", path)}
+	f.setGate(childArgs("tree", path))
 	stopped := make(chan error, 1)
 	go func() { stopped <- f.e.Run(f.ctx) }()
 	f.until(func() bool { info, err := os.Stat(path); return err == nil && info.Size() > 0 })
@@ -152,7 +152,7 @@ func TestE2EAttemptsExhaustedBlocksAndRetryUnblocks(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
-	f.e.deps.GateCommands = [][]string{childArgs("fail")}
+	f.setGate(childArgs("fail"))
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	if task := f.task("t1"); task.Attempt != 2 || task.BlockedReason != string(graph.GateFailed) {
 		t.Fatalf("attempt exhaustion result: %+v", task)
@@ -165,7 +165,7 @@ func TestE2EAttemptsExhaustedBlocksAndRetryUnblocks(t *testing.T) {
 	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 0 {
 		t.Fatalf("retry did not reset counter: %+v", task)
 	}
-	f.e.deps.GateCommands = [][]string{childArgs("pass")}
+	f.setGate(childArgs("pass"))
 	f.done()
 	if _, err := os.Stat(lastTree); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("retry left last failed tree: %v", err)

@@ -46,7 +46,7 @@ func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
-	f.e.deps.GateCommands = [][]string{childArgs("absent", "external.txt")}
+	f.setGate(childArgs("absent", "external.txt"))
 	head := ""
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.write("external.txt", "external\n")

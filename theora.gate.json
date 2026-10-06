@@ -1,0 +1,9 @@
+{
+  "commands": [
+    ["go", "build", "./..."],
+    ["go", "vet", "./..."],
+    ["go", "test", "./...", "-count=1"],
+    ["go", "run", "./cmd/structurecheck", "-root", "."]
+  ],
+  "timeout": "30m"
+}

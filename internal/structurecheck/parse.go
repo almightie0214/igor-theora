@@ -15,6 +15,7 @@ type FailureKind string
 
 const (
 	FailureParse     FailureKind = "parse"
+	FailureFormat    FailureKind = "gofmt"
 	FailureException FailureKind = "exception"
 )
 

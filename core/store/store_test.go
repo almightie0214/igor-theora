@@ -85,6 +85,62 @@ func TestOpenAddsCachedColumnToOlderDatabase(t *testing.T) {
 	}
 }
 
+func TestOpenConcurrentlyAddsCachedColumnOnce(t *testing.T) {
+	for iteration := range 20 {
+		t.Run(fmt.Sprintf("iteration-%d", iteration), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, dropErr := s.db.Exec("ALTER TABLE runs DROP COLUMN cached_input_tokens")
+			closeErr := s.Close()
+			if dropErr != nil || closeErr != nil {
+				t.Fatalf("prepare older database: drop=%v, close=%v", dropErr, closeErr)
+			}
+			type result struct {
+				store *Store
+				err   error
+			}
+			start := make(chan struct{})
+			results := make(chan result, 4)
+			for range 4 {
+				go func() {
+					<-start
+					s, err := Open(path)
+					results <- result{s, err}
+				}()
+			}
+			close(start)
+			for range 4 {
+				opened := <-results
+				if opened.err != nil {
+					t.Errorf("concurrent Open: %v", opened.err)
+					continue
+				}
+				var count int
+				err := opened.store.db.QueryRow("SELECT count(*) FROM pragma_table_info('runs') WHERE name = 'cached_input_tokens'").Scan(&count)
+				if err != nil || count != 1 {
+					t.Errorf("cached columns = %d, %v; want 1", count, err)
+				}
+				if err := opened.store.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}
+
+func TestAddCachedColumnReportsOtherAlterErrors(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.db.Exec("DROP TABLE runs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := addCachedColumn(s.db); err == nil || !strings.Contains(err.Error(), "add cached input column: ") || !strings.Contains(err.Error(), "no such table: runs") {
+		t.Fatalf("missing table error = %v", err)
+	}
+}
+
 func TestOpenPragmas(t *testing.T) {
 	s := newStore(t)
 	if s.db.Stats().MaxOpenConnections != 1 {

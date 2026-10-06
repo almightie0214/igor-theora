@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -46,7 +48,9 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	}
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec
 	a.packet.BaseCommit, a.packet.Branch = a.base, e.deps.Branch
-	a.packet.GateCommands, a.packet.RunAllow = e.deps.GateCommands, e.deps.RunAllow
+	// Invalid or missing definitions fail in the gate stage, not prepare.
+	definition, _ := e.loadGate(ctx, a.base)
+	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.deps.RunAllow
 	edges, err := e.deps.Store.Edges(ctx, a.task.GoalID)
 	if err != nil {
 		return err
@@ -114,9 +118,28 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 	return err
 }
 
-func (e *Engine) gate(ctx context.Context, a *attemptState, path string, merged bool) error {
-	report, runErr := e.deps.Gate.Run(ctx, path, e.deps.GateCommands, gate.Options{Timeout: e.deps.Limits.GateTimeout})
+func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, error) {
+	data, err := e.deps.Git.FileAt(ctx, commit, "theora.gate.json")
+	if err != nil {
+		return config.Gate{}, fmt.Errorf("read theora.gate.json at %s: %w", commit, err)
+	}
+	definition, err := config.ParseGate(data)
+	if err != nil {
+		return config.Gate{}, fmt.Errorf("parse theora.gate.json at %s: %w", commit, err)
+	}
+	return definition, nil
+}
+
+func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool) error {
+	definition, runErr := e.loadGate(ctx, commit)
+	var report gate.Report
+	if runErr == nil {
+		report, runErr = e.deps.Gate.Run(ctx, path, definition.Commands, gate.Options{Timeout: time.Duration(definition.Timeout)})
+	}
 	var output gateText
+	if runErr != nil {
+		output.write(runErr.Error() + "\n")
+	}
 	type commandRecord struct {
 		Argv            []string `json:"argv"`
 		ExitCode        int      `json:"exit_code"`

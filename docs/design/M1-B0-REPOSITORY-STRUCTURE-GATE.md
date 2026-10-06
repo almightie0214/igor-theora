@@ -229,11 +229,12 @@ JSON result의 최소 top-level shape는 다음과 같다.
   "policy_digest": "<현재 checker가 출력한 64자리 SHA-256>",
   "root": ".",
   "summary": {},
-  "files": [],
   "findings": [],
   "exceptions": []
 }
 ```
+
+파일별 측정은 `-files`일 때만 출력한다 (gate 출력이 64 KiB 요약에 들어가도록, 2026-10-06). 출력만 바꾸며 판정·상한·exit code에는 영향이 없으므로 §3의 threshold나 ignore rule을 바꾸는 flag는 없다는 규칙과 충돌하지 않는다.
 
 - timestamp, host name, absolute path, map iteration order와 wall-clock duration을 canonical stdout에 넣지 않는다.
 - `files`는 path, function record는 source position과 identity, `findings`는 path/position/metric, `exceptions`는 path/kind 순으로 안정 정렬한다.

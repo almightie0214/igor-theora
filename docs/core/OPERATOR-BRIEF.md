@@ -49,7 +49,7 @@ $env:PATH = "I:\project\igor-theora\.theora\runtime;" + $env:PATH
 ## 4. 후속 Goal과 직접 구현
 
 - **후속 Goal.** id는 `p2-fix-<n>`. Task spec에는 (1) 원래 Task 항목 참조, (2) 실패 원문(gate 출력·findings·provider 거부 본문, 토큰 제외), (3) 이번에 요구하는 더 좁은 산출물과 완료 조건 테스트 이름을 적는다. 쪼갤 때는 뒤 조각이 앞 조각에 `deps`를 건다. 원래 `p2-first`의 남은 Task(`pending`)가 `blocked`된 선행 Task 때문에 영영 시작되지 않으면, 남은 Task들도 같은 후속 Goal에 같은 spec으로 옮겨 등록한다 (원래 행은 `blocked`로 남는다. DB를 고치지 않는다).
-- **직접 구현 (마지막 수단).** Theora 자체 결함으로 어떤 Task도 진행되지 않을 때만. 브랜치 `p2/operator-<n>`을 `core/p2`에서 만들고, 최소 수정 후 `scripts\check.ps1` exit 0을 확인하고, `core/p2`에 `--ff-only`로 병합·push한다. 보고에 diff 요약과 "독립 리뷰 없음"을 명시한다.
+- **직접 구현 (마지막 수단).** Theora 자체 결함으로 어떤 Task도 진행되지 않을 때만. 브랜치 `p2/operator-<n>`을 `core/p2`에서 만들고, 최소 수정 후 `theora gate` exit 0을 확인하고, `core/p2`에 `--ff-only`로 병합·push한다. 보고에 diff 요약과 "독립 리뷰 없음"을 명시한다.
 
 ## 5. 문서 커밋 규칙
 
@@ -57,7 +57,7 @@ $env:PATH = "I:\project\igor-theora\.theora\runtime;" + $env:PATH
 
 ## 6. 사용 확인 (DESIGN §16.5) — 세션이 한다
 
-1. `scripts\check.ps1` exit 0. 원문을 증거 파일에 넣는다.
+1. `theora gate` exit 0 (§16.6 이전 기록은 `scripts\check.ps1`). 원문을 증거 파일에 넣는다.
 2. `theora ui`를 터미널 탭에서 띄우고 브라우저 도구로 `http://127.0.0.1:7470/`을 연다. Task 넷이 `done`인 표와 한 Task의 log가 보이는지 확인하고 스크린샷을 증거에 남긴다. `/usage`도 연다.
 3. `theora usage p2-first` 원문을 증거에 넣는다. `CACHED`가 전부 0이면 T02 결함 후보다: `theora log`에서 `model_response`의 `cached_tokens`가 0이 아닌데 표가 0이면 후속 Goal(4절).
 4. provider 자격 가져오기와 live 테스트. 브라우저 로그인 없이 되는 것만 한다.
