@@ -47,7 +47,7 @@ func TestE2ERetryWithUnavailableSalvagePatch(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			f.transition("t1", graph.Event{Kind: graph.Retry})
+			f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 			f.done()
 			if f.provider.count("t1/implementer") != 2 || f.task("t1").Attempt != 1 {
 				t.Fatalf("retry did not complete directly: %+v", f.task("t1"))

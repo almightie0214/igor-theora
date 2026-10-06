@@ -90,12 +90,45 @@ func TestNoForbiddenGitArguments(t *testing.T) {
 }
 
 func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool {
-	for _, arg := range []string{"reset", "clean", "push"} {
+	for _, arg := range []string{"reset", "clean"} {
 		if strings.Contains(value, arg) {
 			return true
 		}
 	}
+	if strings.Contains(value, "push") && (value != "push" || !pushArgument(file, lit)) {
+		return true
+	}
 	return strings.Contains(value, "--force") && (value != "--force" || !removalArgument(file, lit))
+}
+
+// Only the fixed, non-force publication argv is an allowed push literal.
+func pushArgument(file *ast.File, target *ast.BasicLit) bool {
+	allowed := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 8 {
+			return true
+		}
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || method.Sel.Name != "run" || call.Args[4] != target {
+			return true
+		}
+		for i, want := range []string{`"push"`, `"--"`, "remote", "branch"} {
+			var value string
+			switch arg := call.Args[i+4].(type) {
+			case *ast.BasicLit:
+				value = arg.Value
+			case *ast.Ident:
+				value = arg.Name
+			}
+			if value != want {
+				return true
+			}
+		}
+		allowed = true
+		return true
+	})
+	return allowed
 }
 
 func TestForbiddenGitArgumentVariants(t *testing.T) {

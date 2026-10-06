@@ -27,12 +27,25 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		}
 	}()
 	switch a.command {
-	case "goal add":
+	case "goal add", "goal update":
 		path := a.values[0]
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(cwd, path)
 		}
+		if a.command == "goal update" {
+			return updateGoal(ctx, s, path, out)
+		}
 		return addGoal(ctx, s, path)
+	case "goal close":
+		if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
+			return 2, errors.New("goal and close reason must not be blank")
+		}
+		count, err := s.CloseGoal(ctx, a.values[0], a.values[1])
+		if err != nil {
+			return 1, err
+		}
+		_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
+		return resultCode(err), err
 	case "task retry", "task answer":
 		return taskCommand(ctx, s, a, project)
 	case "status":
@@ -53,6 +66,23 @@ func addGoal(ctx context.Context, s *store.Store, path string) (int, error) {
 		return 2, err
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
+	return resultCode(err), err
+}
+
+func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer) (int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 1, fmt.Errorf("read goal: %w", err)
+	}
+	count, err := s.UpdateGoal(ctx, data)
+	if err != nil {
+		var invalid *graph.SpecError
+		if errors.As(err, &invalid) {
+			return 2, err
+		}
+		return 1, err
+	}
+	_, err = fmt.Fprintf(out, "Updated %d items\n", count)
 	return resultCode(err), err
 }
 
@@ -88,15 +118,17 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments, project strin
 	if err != nil {
 		return 1, err
 	}
-	kind := graph.Retry
+	event := graph.Event{Kind: graph.Retry}
 	if a.command == "task answer" {
-		kind = graph.Answer
+		event.Kind = graph.Answer
+	} else if event.AllDependenciesDone, err = s.DependenciesDone(ctx, ref); err != nil {
+		return 1, err
 	}
-	tr, err := graph.Next(task, graph.Event{Kind: kind})
+	tr, err := graph.Next(task, event)
 	if err != nil {
 		return 1, err
 	}
-	if kind == graph.Answer {
+	if event.Kind == graph.Answer {
 		if strings.TrimSpace(a.values[1]) == "" {
 			return 2, errors.New("answer must not be empty")
 		}

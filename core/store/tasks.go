@@ -121,8 +121,8 @@ func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task,
 	return tasks, rows.Err()
 }
 
-// ApplyTransition is the sole writer of an existing task. It checks the current
-// row and graph.Next in the same transaction before replacing lifecycle fields.
+// ApplyTransition is the sole writer of an existing task's lifecycle fields.
+// It checks the current row and graph.Next in the same transaction.
 func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph.Transition, now time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -133,11 +133,7 @@ func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph
 	if err != nil {
 		return err
 	}
-	if err = checkTransition(ctx, tx, task, tr); err != nil {
-		return err
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), ref.GoalID, ref.ID)
-	if err = affected(result, err, "apply transition"); err != nil {
+	if err = applyTransition(ctx, tx, task, tr, now); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -146,13 +142,41 @@ func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph
 	return nil
 }
 
+// applyTransition is shared by single-task changes and atomic Goal closure.
+func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time) error {
+	if err := checkTransition(ctx, tx, task, tr); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
+	return affected(result, err, "apply transition")
+}
+
+type rowReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func dependenciesMissing(ctx context.Context, db rowReader, goal, id string) (bool, error) {
+	var missing bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_edges e JOIN tasks t ON t.goal_id=e.goal_id AND t.id=e.from_task
+		WHERE e.goal_id=? AND e.to_task=? AND t.status<>?)`, goal, id, graph.Done).Scan(&missing)
+	if err != nil {
+		return false, fmt.Errorf("read dependencies: %w", err)
+	}
+	return missing, nil
+}
+
+// DependenciesDone reports whether every dependency of the task is done.
+func (s *Store) DependenciesDone(ctx context.Context, ref graph.TaskRef) (bool, error) {
+	missing, err := dependenciesMissing(ctx, s.db, ref.GoalID, ref.ID)
+	return !missing, err
+}
+
 func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
 	var missing bool
-	if task.Status == graph.Pending {
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_edges e JOIN tasks t ON t.goal_id=e.goal_id AND t.id=e.from_task
-			WHERE e.goal_id=? AND e.to_task=? AND t.status<>?)`, task.GoalID, task.ID, graph.Done).Scan(&missing)
-		if err != nil {
-			return fmt.Errorf("read dependencies: %w", err)
+	if task.Status == graph.Pending || task.Status == graph.Blocked {
+		var err error
+		if missing, err = dependenciesMissing(ctx, tx, task.GoalID, task.ID); err != nil {
+			return err
 		}
 	}
 	// Transition does not carry its source event. Ask graph.Next whether any
@@ -160,7 +184,8 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	events := []graph.Event{
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
-		{Kind: graph.Reset}, {Kind: graph.Retry}, {Kind: graph.Answer}, {Kind: graph.DirtyWaitExceeded},
+		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer}, {Kind: graph.DirtyWaitExceeded},
+		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
 	limit := task.Attempt
 	if tr.To == graph.ReadyStatus {

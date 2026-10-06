@@ -94,7 +94,7 @@ Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"
 
 ### 1.3 Phase 2 이후로 미루는 것 (§16 밖의 PR에 들어오면 blocking)
 
-Maestro 감시·자동 재빌드·재시작, 다중 계정, 재개(resume), compaction, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor), 외부 push, 다중 프로젝트 동시 운영.
+Maestro 감시·자동 재빌드·재시작, 다중 계정, 재개(resume), compaction, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
 읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 그 밖의 항목은 여전히 뒤이며, 재개와 compaction은 §16.2의 사용량 숫자가 쌓인 뒤 설계한다.
 
@@ -208,7 +208,7 @@ pending  의존 Task 중 done이 아닌 것이 있다
 ready    모든 의존이 done이다. 실행 대기
 running  attempt 하나가 진행 중이다 (세부 stage는 현재 run이 가진다)
 done     merged_commit이 있다
-blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌린다
+blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌린다 (의존이 아직 done이 아니면 pending)
 ```
 
 전이 표 (이 표에 없는 전이는 금지다):
@@ -220,9 +220,11 @@ blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌
 | running | done | merge 성공, `refs/heads/<branch>`가 merged_commit |
 | running | ready | attempt 실패이고 attempt < `max_attempts`, 또는 재기동 reset |
 | running | blocked | attempt 실패이고 attempt = `max_attempts`, `main_checkout_dirty`가 `dirty_wait_limit`를 넘김, 또는 `needs_input` |
-| blocked | ready | 사람이 retry (attempt 카운터는 0으로 돌아간다), 또는 `needs_input`에 answer (카운터 유지) |
+| blocked | ready | 사람이 retry이고 모든 의존이 done (attempt 카운터는 0으로 돌아간다), 또는 `needs_input`에 answer (카운터 유지) |
+| blocked | pending | 사람이 retry인데 done이 아닌 의존이 있다 (`goal close`로 닫힌 pending Task, §16.7). 카운터는 0 |
+| pending·ready·blocked | blocked | 사람이 `theora goal close` (reason `closed: <사유>`, §16.7) |
 
-Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나라도 → `blocked`, 그 외 `open`. 저장하지 않고 계산한다.
+Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task가 모두 `closed: ` reason의 blocked → `closed`(§16.7), blocked가 하나라도 → `blocked`, 그 외 `open`. 저장하지 않고 계산한다.
 
 #### 순수 graph API의 전이 입력과 결과 (P1-T01 보완)
 
@@ -241,7 +243,7 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, blocked가 하나�
 
 1. **prepare** — 통합 브랜치(`config.project.branch`, 기본 `main`)의 현재 head를 `base_commit`으로 읽는다. worktree `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`를 브랜치 `theora/<goal>/<task>/a<attempt>`로 만든다.
 2. **implement** (`role=implementer`, round 1) — §7의 루프. 모델은 `submit` tool을 호출해야 성공한다. agent가 오류 없이 반환했는데 필수 종료 결과가 없으면 방어적으로 attempt 실패 `no_submit`로 판정한다. 모델이 tool 없는 완료 응답만 연속 두 번 보내는 경우는 §7.2대로 `no_progress`이며 attempt를 소모한다. `TestE2ENoSubmitFailsAttempt`는 실제 완료 응답으로 이 실패를 검증하고, provider가 최종 실패 enum을 직접 주입하지 않는다.
-3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. 변경이 없으면 attempt 실패 `empty_candidate`. 결과가 `candidate_commit`.
+3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. round 1에서 변경이 없으면 attempt 실패 `empty_candidate`. fix round(round ≥ 2)에서 변경이 없으면 직전 `candidate_commit`을 그대로 쓰고 다음 단계로 간다 (§16.7). 결과가 `candidate_commit`.
 4. **gate** (`role=gate`) — §6을 worktree에서 실행. 실패하면 **fix round**: round+1, 같은 worktree, **같은 implementer 대화를 이어서**(이전 round의 `items` 뒤에 gate 출력을 담은 user message를 붙인다) → 2로. round가 `max_fix_rounds`를 넘으면 attempt 실패 `gate_failed`.
    - `max_fix_rounds`는 최초 구현을 포함한 총 round 상한이다. 기본값 2는 최초 구현 1회와 수정 1회다.
    - round 메시지·reviewer packet·다음 attempt의 packet에 넣는 gate 출력은 UTF-8 경계를 지키며 표시문을 포함해 64 KiB로 제한한다. 초과분은 끝을 자르고 `[truncated N bytes]`로 버린 바이트 수를 표시한다. 원본 출력(§6의 캡처 상한 적용)은 해당 gate run의 명령별 `tool_result` events에만 저장한다. run result에는 명령별 argv·exit code·출력 잘림 여부, 해당 events 참조, 통과 여부와 이 제한된 출력 요약을 기록한다. 명령별 `output_event`는 해당 run의 `tool_result`를 seq 순으로 나열한 1부터 시작하는 순번이다. §5의 "출력 경로"는 파일을 중복 생성하지 않고 이 run의 events 참조로 구현한다.
@@ -499,8 +501,10 @@ theora goal add <goal.json>                     Goal과 Task를 등록 (id 중�
 theora run                                      foreground. 재기동 reset 후 tick 루프
 theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
-theora task retry <goal>/<task>                 blocked → ready (attempt 0부터)
+theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
+theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec을 고친다 (§16.7)
+theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
 theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
 theora ui                                       127.0.0.1:7470에 읽기 전용 상태 페이지 (§16.1). Ctrl+C로 종료
 theora gate                                     현재 tree에서 theora.gate.json을 엔진과 같은 코드로 실행. exit 0 = merge 조건 통과 (§16.6)
@@ -555,7 +559,7 @@ Goal JSON:
 - 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드하며 읽기만 한다 (§16.1).
 - 외부 CLI 실행은 `theora login --provider claude`의 `claude --version` 한 번뿐이다 (§16.3). 실행 중에는 외부 CLI나 그 파일을 읽지 않는다.
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
-- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`.
+- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7).
 - 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
 
 ## 14. 완료 조건 (Phase 1)
@@ -720,4 +724,20 @@ lint·format 검사는 프로젝트마다 도구가 달라 초안에 넣지 않�
 **gofmt.** `gofmt -l`은 위반이 있어도 exit 0이라 gate 명령으로 쓸 수 없다. 이 저장소는 `cmd/structurecheck`(`internal/structurecheck`)가 `go/format`으로 각 `.go` 파일을 포맷해 원문과 다르면 hard finding으로 보고한다 (`.theora`·`.relay`는 기존처럼 제외).
 
 **지우는 것.** `config.gate`(§11), `theora structurecheck` 내부 명령과 `cmd/theora/structurecheck.go`, `scripts/check.ps1`·`check.sh`. `config.gate`와 `theora structurecheck`는 `p2-gate` Goal의 Task가 지운다. `scripts/check.*` 삭제와 merge 조건 문구 교체(AGENTS.md·REVIEW-PROTOCOL·IMPLEMENTER-BRIEF·TASKS.md 머리말·OPERATOR-BRIEF)는 `gate-cli`가 병합되어 `theora gate`가 생긴 뒤 운영 세션이 문서 커밋 하나로 한다 (그 전에는 지금 문구가 유효하다).
+
+### 16.7 운영 개선 (P2 운영 관측)
+
+P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지점이다. 각 항목은 독립이다.
+
+**1. 병합 뒤 upstream push.** merge(§4.3-6)가 `refs/heads/<branch>`를 갱신한 뒤, 통합 브랜치에 upstream이 설정돼 있으면(`git rev-parse --abbrev-ref <branch>@{upstream}` 성공) `git push <remote> <branch>`를 한다. 설정 키는 두지 않는다 (upstream이 곧 opt-in이다). push는 merge 단계(`core/engine/merge.go`) 안에서 ref 갱신이 성공한 뒤 **merge mutex를 놓고** 한다. push 결과는 merge run의 성공 여부와 Task의 done 전이에 영향이 없다: 실패하면 WARN 로그(`push failed`, remote·branch·git 종료 코드)만 남기고 다음 merge의 push가 따라잡는다. git stderr는 로그에 넣지 않는다 (scrub 대상이 아니어서 자격 정보가 섞일 수 있다). force push는 하지 않는다. 인증은 사용자의 git 설정(credential helper)을 그대로 쓴다. git 자식 환경은 기존 gitops 규칙을 따르되, push만 system gitconfig를 읽는다 (`GIT_CONFIG_NOSYSTEM` 해제 — Git for Windows의 credential manager가 거기 있다). 그래도 credential helper가 동작하지 않으면 push 실패로 남긴다.
+
+**2. 변경 없는 fix round.** fix round(round ≥ 2)에서 implementer가 아무 파일도 바꾸지 않고 submit하면 `empty_candidate`로 attempt를 버리지 않는다. 직전 `candidate_commit`을 그대로 쓰고, 그 round를 일으킨 단계로 돌아간다: gate 실패로 시작된 round면 같은 후보로 gate를 다시 실행하고(일시 실패·flake 대응), review로 시작된 round면 dispositions를 담아 review로 간다 (implementer가 모든 finding을 근거와 함께 거절한 경우). round 수는 그대로 하나 쓴다. round 1의 무변경은 지금처럼 `empty_candidate`다. capture run은 `candidate_commit`에 직전 값을 적고 result에 `"unchanged": true`를 남긴다.
+
+**3. `theora goal update <goal.json>`.** 등록된 Goal의 `title`·`spec`과, 파일에 있는 Task 중 이미 등록된 id의 `title`·`spec`을 고친다. Task 추가·삭제·`deps`·`touches` 변경은 거부한다 (새 Goal을 만든다). `running`인 Task의 spec은 진행 중인 attempt에 반영되지 않고 **다음 attempt의 packet부터** 쓰인다 (packet은 prepare에서 한 번 채워져 그 attempt의 모든 round·review가 재사용한다). `done` Task의 변경은 거부한다. 검증은 `goal add`와 같은 형식 규칙(§10)이다. 한 트랜잭션이며 부분 적용은 없다. 바뀐 항목 수를 출력한다.
+
+**4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 바꾸지 않는다.
+
+**5. `theora goal close <goal> <reason>`.** 쪼개거나 대체해 더 진행하지 않을 Goal을 닫는다. 그 Goal에 `running` Task가 있으면 거부한다. `done`이 아닌 Task(pending·ready·blocked)를 모두 blocked, reason `closed: <reason>`으로 바꾼다 (schema 변경 없음). Goal 상태는 §4.2대로 `closed`로 계산되고 `status`·UI에 그렇게 보인다. 닫힌 Task는 `task retry`로 다시 열 수 있다 (blocked → ready 기존 전이. 의존이 아직 done이 아니면 pending으로 돌아간다). engine은 closed reason의 blocked Task를 다른 blocked와 같이 다루며 시작하지 않는다.
+
+**6. UI 테스트와 실제 포트.** `TestUICancellationStopsServer`·`TestUIRefusesBusyPort`가 실제 `127.0.0.1:7470`을 잡아, `theora run` 중 운영자가 `theora ui`를 띄워 두면 모든 gate가 실패했다. listen 주소를 `cmd/theora` 내부에서 주입하고(production은 고정 `127.0.0.1:7470`, 설정 키 없음) 두 테스트는 임시 포트(`127.0.0.1:0` 또는 미리 잡은 임의 포트)를 쓴다. 포트 사용 중 오류 문구는 실제로 쓰려던 포트 번호를 담는다 (production에서는 7470).
 

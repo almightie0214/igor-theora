@@ -146,6 +146,43 @@ func rejectReview() codex.Response {
 	return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": []any{map[string]any{"severity": "blocking", "file": "t1.txt", "summary": "Check behavior", "reason": "Needs evidence"}}, "summary": "Requires correction"}))
 }
 
+// pushGit observes publication while delegating all local Git operations.
+type pushGit struct {
+	Git
+	engine               *Engine
+	mu                   sync.Mutex
+	calls                int
+	remote, branch, head string
+	locked               bool
+	pushErr, upstreamErr error
+}
+
+func (g *pushGit) Upstream(ctx context.Context, branch string) (string, bool, error) {
+	if g.upstreamErr != nil {
+		return "", false, g.upstreamErr
+	}
+	return g.Git.Upstream(ctx, branch)
+}
+
+func (g *pushGit) Push(ctx context.Context, remote, branch string) error {
+	unlocked := g.engine.mergeMu.TryLock()
+	if unlocked {
+		g.engine.mergeMu.Unlock()
+	}
+	head, err := g.Git.Head(ctx)
+	g.mu.Lock()
+	g.calls++
+	g.remote, g.branch, g.head, g.locked = remote, branch, head, !unlocked
+	g.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if g.pushErr != nil {
+		return g.pushErr
+	}
+	return g.Git.Push(ctx, remote, branch)
+}
+
 type fixture struct {
 	t         *testing.T
 	ctx       context.Context
@@ -375,6 +412,8 @@ func runChild(args []string) error {
 		}
 	case "fail":
 		return fmt.Errorf("scripted gate failure")
+	case "fail-once":
+		return runTransientGate(args[1])
 	case "large":
 		return runLargeGate(args[1])
 	case "absent":
@@ -393,6 +432,19 @@ func runChild(args []string) error {
 	default:
 		return fmt.Errorf("unknown child command")
 	}
+	return nil
+}
+
+func runTransientGate(marker string) error {
+	if _, err := os.Stat(marker); os.IsNotExist(err) {
+		if err := os.WriteFile(marker, []byte("failed"), 0600); err != nil {
+			return err
+		}
+		return fmt.Errorf("scripted transient gate failure")
+	} else if err != nil {
+		return err
+	}
+	fmt.Println("gate passed after transient failure")
 	return nil
 }
 

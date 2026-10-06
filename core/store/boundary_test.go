@@ -58,7 +58,7 @@ func TestTaskOptionalTextUsesNull(t *testing.T) {
 	if err := s.db.QueryRow("SELECT blocked_reason FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID).Scan(&reason); err != nil || reason != "gate_failed" {
 		t.Fatalf("blocked reason: %q, %v", reason, err)
 	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.Retry})
+	moveTask(t, s, ref, graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 	var cleared bool
 	if err := s.db.QueryRow("SELECT blocked_reason IS NULL AND merged_commit IS NULL FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID).Scan(&cleared); err != nil || !cleared {
 		t.Fatalf("retry null fields: %v, %v", cleared, err)

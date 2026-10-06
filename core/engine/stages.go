@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -113,9 +114,16 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 	commit, err := e.deps.Git.Capture(ctx, a.worktree, gitops.Message{Summary: a.submit.Summary,
 		Task: a.task.GoalID + "/" + a.task.ID, Attempt: a.task.Attempt, Round: a.round})
+	if errors.Is(err, gitops.ErrNothingToCommit) && a.round >= 2 && a.candidate != "" {
+		a.result = map[string]any{"candidate_commit": a.candidate, "unchanged": true}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	a.candidate = commit
 	a.result = map[string]string{"candidate_commit": commit}
-	return err
+	return nil
 }
 
 func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, error) {

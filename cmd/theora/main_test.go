@@ -44,7 +44,7 @@ func TestInitRefusesExistingConfig(t *testing.T) {
 }
 
 func TestArgumentsAndVersion(t *testing.T) {
-	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"ui", "extra"}, {"ui", "--branch", "main"}, {"ui", "--raw"}, {"ui", "--attempt", "1"}, {"ui", "--run", "1"}, {"status", "--raw"}, {"usage", "g", "extra"}, {"usage", "--branch", "main"}, {"usage", "--raw"}, {"usage", "--attempt", "1"}, {"usage", "--run", "1"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}, {"gate", "extra"}, {"gate", "--branch", "main"}, {"gate", "--raw"}, {"gate", "--attempt", "1"}, {"gate", "--run", "1"}, {"gate", "--provider", "codex"}, {"gate", "--project"}, {"structurecheck"}} {
+	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"ui", "extra"}, {"ui", "--branch", "main"}, {"ui", "--raw"}, {"ui", "--attempt", "1"}, {"ui", "--run", "1"}, {"status", "--raw"}, {"usage", "g", "extra"}, {"usage", "--branch", "main"}, {"usage", "--raw"}, {"usage", "--attempt", "1"}, {"usage", "--run", "1"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}, {"gate", "extra"}, {"gate", "--branch", "main"}, {"gate", "--raw"}, {"gate", "--attempt", "1"}, {"gate", "--run", "1"}, {"gate", "--provider", "codex"}, {"gate", "--project"}, {"structurecheck"}, {"goal", "update"}, {"goal", "update", "goal.json", "extra"}, {"goal", "update", "goal.json", "--branch", "main"}, {"goal", "update", "goal.json", "--raw"}, {"goal", "update", "goal.json", "--provider", "codex"}} {
 		code, _, stderr := invoke(t, t.TempDir(), args...)
 		if code != 2 || stderr == "" {
 			t.Fatalf("%q: %d %s", args, code, stderr)
@@ -55,6 +55,28 @@ func TestArgumentsAndVersion(t *testing.T) {
 	if err != nil || a.command != "gate" || a.project != filepath.Join(dir, "tree") {
 		t.Fatalf("gate arguments: %+v %v", a, err)
 	}
+	t.Run("goal update", func(t *testing.T) {
+		a, err := parseArguments([]string{"goal", "update", "goal.json", "--project", "tree"}, dir)
+		if err != nil || a.command != "goal update" || a.project != filepath.Join(dir, "tree") || len(a.values) != 1 || a.values[0] != "goal.json" {
+			t.Fatalf("goal update arguments: %+v %v", a, err)
+		}
+	})
+	t.Run("goal close", func(t *testing.T) {
+		a, err := parseArguments([]string{"goal", "close", "g", "replaced by g2", "--project", "tree"}, dir)
+		if err != nil || a.command != "goal close" || a.project != filepath.Join(dir, "tree") || len(a.values) != 2 || a.values[0] != "g" || a.values[1] != "replaced by g2" {
+			t.Fatalf("goal close arguments: %+v %v", a, err)
+		}
+		for _, args := range [][]string{
+			{"goal", "close"}, {"goal", "close", "g"}, {"goal", "close", "g", "reason", "extra"},
+			{"goal", "close", "g", "reason", "--raw"}, {"goal", "close", "g", "reason", "--branch", "main"},
+			{"goal", "close", "g", "reason", "--provider", "codex"}, {"goal", "close", "g", "reason", "--attempt", "1"},
+			{"goal", "close", "g", "reason", "--run", "1"},
+		} {
+			if _, err := parseArguments(args, dir); err == nil {
+				t.Fatalf("accepted %q", args)
+			}
+		}
+	})
 	code, out, stderr := invoke(t, t.TempDir(), "version")
 	if code != 0 || !strings.HasPrefix(out, "theora ") || stderr != "" {
 		t.Fatalf("version: %d %q %q", code, out, stderr)

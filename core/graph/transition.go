@@ -17,12 +17,14 @@ const (
 	Retry             EventKind = "retry"
 	Answer            EventKind = "answer"
 	DirtyWaitExceeded EventKind = "dirty_wait_exceeded"
+	Close             EventKind = "close"
 )
 
 type Event struct {
 	Kind                EventKind
 	Failure             Failure
 	Commit, Question    string
+	Reason              string
 	MaxAttempts         int
 	AllDependenciesDone bool
 }
@@ -46,6 +48,9 @@ func (e *EventError) Error() string { return "invalid task event: " + e.Rule }
 // Next is pure. Callers confirm scheduler slots and merge refs before sending
 // the corresponding events; graph owns all resulting lifecycle values.
 func Next(task Task, ev Event) (Transition, error) {
+	if ev.Kind == Close {
+		return closeTask(task, ev)
+	}
 	from, to := eventStates(ev.Kind)
 	if task.Status != from || from == "" {
 		return Transition{}, fmt.Errorf("%w: %s -> %s (%s)", ErrTransitionNotAllowed, task.Status, to, ev.Kind)
@@ -67,10 +72,25 @@ func Next(task Task, ev Event) (Transition, error) {
 		tr.Failure = Interrupted
 	case Retry:
 		tr.Attempt = 0
+		if !ev.AllDependenciesDone {
+			tr.To = Pending
+		}
 	case DirtyWaitExceeded:
 		tr.Reason = "main_checkout_dirty"
 	}
 	return tr, nil
+}
+
+func closeTask(task Task, ev Event) (Transition, error) {
+	switch task.Status {
+	case Pending, ReadyStatus, Blocked:
+		if err := validateEvent(task, ev); err != nil {
+			return Transition{}, err
+		}
+		return Transition{From: task.Status, To: Blocked, Attempt: task.Attempt, Reason: "closed: " + ev.Reason}, nil
+	default:
+		return Transition{}, fmt.Errorf("%w: %s -> %s (%s)", ErrTransitionNotAllowed, task.Status, Blocked, ev.Kind)
+	}
 }
 
 func eventStates(kind EventKind) (Status, Status) {
@@ -100,6 +120,10 @@ func validateEvent(task Task, ev Event) error {
 		return &EventError{"running_without_attempt"}
 	}
 	switch ev.Kind {
+	case Close:
+		if strings.TrimSpace(ev.Reason) == "" {
+			return &EventError{"missing_close_reason"}
+		}
 	case DependenciesDone:
 		if !ev.AllDependenciesDone {
 			return fmt.Errorf("%w: %s -> %s (dependencies incomplete)", ErrTransitionNotAllowed, task.Status, ReadyStatus)

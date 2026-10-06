@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -199,5 +201,129 @@ func TestOutputFiltersRejectMissingSelections(t *testing.T) {
 	code, _, _ = invoke(t, dir, "status", "missing")
 	if code != 1 {
 		t.Fatal("missing goal accepted")
+	}
+}
+
+func TestLogCompactsRepeatedRequests(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	items := []codex.Item{
+		{Kind: "message", Role: "user", Text: "task packet"},
+		{Kind: "function_call", CallID: "c1", Name: "read_file", Arguments: `{"path":"a.go"}`},
+		{Kind: "function_call_output", CallID: "c1", Output: "file contents"},
+		{Kind: "message", Role: "assistant", Text: "next step"},
+	}
+	var payloads []string
+	for _, count := range []int{1, 3, 4} {
+		req := codex.Request{Model: "model", Effort: "high", Instructions: "계약 📜", RunID: "1", Items: items[:count], Tools: []codex.ToolSpec{{Name: "read_file", Parameters: json.RawMessage(`{}`)}}}
+		data, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := " " + string(data) + " " // Raw output must retain even whitespace.
+		payloads = append(payloads, payload)
+		if err := s.AppendEvent(ctx, id, "model_request", payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, stderr := invoke(t, dir, "log", "g/t")
+	if code != 0 || stderr != "" {
+		t.Fatalf("log: %d %q %s", code, out, stderr)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	prefix := "2026-01-02T03:04:05Z model_request "
+	marker := "instructions: same as first request (4 chars) "
+	if len(lines) != 4 || lines[1] != prefix+payloads[0] || strings.Count(out, "계약 📜") != 1 || strings.Count(out, marker) != 2 {
+		t.Fatalf("instructions not compacted: %q", out)
+	}
+	assertRequestDeltas(t, lines[2:], prefix+marker, [][]codex.Item{items[1:3], items[3:]})
+	assertRawRequests(t, dir, s, id, payloads)
+}
+
+func assertRequestDeltas(t *testing.T, lines []string, prefix string, deltas [][]codex.Item) {
+	for i, wantItems := range deltas {
+		if !strings.HasPrefix(lines[i], prefix) {
+			t.Fatalf("missing marker: %q", lines[i])
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(lines[i], prefix)), &fields); err != nil {
+			t.Fatal(err)
+		}
+		want, err := json.Marshal(wantItems)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(fields["Items"]) != string(want) || fields["Instructions"] != nil || string(fields["Model"]) != `"model"` || string(fields["Effort"]) != `"high"` || fields["Tools"] == nil {
+			t.Fatalf("incorrect request delta: %s", lines[i])
+		}
+	}
+}
+
+func assertRawRequests(t *testing.T, dir string, s *store.Store, id int64, payloads []string) {
+	code, out, stderr := invoke(t, dir, "log", "g/t", "--raw")
+	wantRaw := "run 1 g/t/a1/implement-r1 [running]\n" + strings.Join(payloads, "\n") + "\n"
+	if code != 0 || out != wantRaw || stderr != "" {
+		t.Fatalf("raw requests changed: %d %q %s", code, out, stderr)
+	}
+	events, err := s.Events(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, event := range events {
+		if event.Payload != payloads[i] {
+			t.Fatalf("stored request changed: %q", event.Payload)
+		}
+	}
+}
+
+func TestLogCompactionTracksEachRun(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	first := `{"Instructions":"contract","Items":[{"type":"message","text":"packet"}]}`
+	second := `{"Instructions":"contract","Items":[{"type":"message","text":"packet"},{"type":"message","text":"new"}]}`
+	var entries []logEntry
+	for i, event := range []struct {
+		id      int64
+		kind    string
+		payload string
+	}{
+		{1, "model_request", first},
+		{2, "model_request", first},
+		{1, "note", `{"note":"untouched"}`},
+		{1, "model_request", second},
+		{2, "model_request", second},
+		{1, "model_request", second}, // No new items.
+	} {
+		entries = append(entries, logEntry{run: store.Run{ID: event.id}, Event: store.Event{Seq: int64(i + 1), At: at, Kind: event.kind, Payload: event.payload}})
+	}
+	var out bytes.Buffer
+	if err := writeLog(entries, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	if strings.Count(text, first) != 2 || strings.Count(text, "instructions: same as first request (8 chars)") != 3 || strings.Count(text, `"text":"new"`) != 2 || !strings.Contains(text, `"Items":[]`) || !strings.Contains(text, `note {"note":"untouched"}`) {
+		t.Fatalf("per-run compaction: %s", text)
+	}
+}
+
+func TestLogCompactionLeavesUnrecognizedRequestsUnchanged(t *testing.T) {
+	requests := make(map[int64][]json.RawMessage)
+	for _, payload := range []string{`not JSON`, `null`, `[]`, `{}`, `{"Instructions":5,"Items":[]}`, `{"Instructions":"x","Items":{}}`} {
+		if got := compactRequest(payload, 1, requests); got != payload || len(requests) != 0 {
+			t.Fatalf("unrecognized request changed: %q; state %v", got, requests)
+		}
+	}
+	first := `{"Instructions":"x","Items":[{},{}]}`
+	if got := compactRequest(first, 1, requests); got != first {
+		t.Fatalf("first request: %q", got)
+	}
+	if got := compactRequest(`{"Instructions":"x","Items":[]}`, 1, requests); !strings.Contains(got, `"Items":[]`) {
+		t.Fatalf("shorter request: %q", got)
+	}
+	compactRequest(`{"Instructions":"x","Items":[{"a":1},{"b":2}]}`, 1, requests)
+	if got := compactRequest(`{"Instructions":"x","Items":[{"a":1},{"b":3},{"c":4}]}`, 1, requests); !strings.Contains(got, `"Items":[{"b":3},{"c":4}]`) {
+		t.Fatalf("rewritten item hidden: %q", got)
 	}
 }

@@ -1,6 +1,8 @@
 // Package graph defines pure goal validation and task lifecycle decisions.
 package graph
 
+import "strings"
+
 type Goal struct {
 	ID, Title, Spec string
 }
@@ -56,15 +58,23 @@ const (
 )
 
 func GoalStatus(tasks []Task) string {
-	allDone := true
+	allDone, allClosed, hasBlocked := true, true, false
 	for _, task := range tasks {
-		if task.Status == Blocked {
-			return "blocked"
+		if task.Status == Done {
+			continue
 		}
-		allDone = allDone && task.Status == Done
+		allDone = false
+		hasBlocked = hasBlocked || task.Status == Blocked
+		allClosed = allClosed && task.Status == Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")
 	}
 	if allDone {
 		return "done"
+	}
+	if allClosed {
+		return "closed"
+	}
+	if hasBlocked {
+		return "blocked"
 	}
 	return "open"
 }

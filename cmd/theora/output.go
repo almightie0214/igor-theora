@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -150,6 +153,7 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 		return entries[i].At.Before(entries[j].At)
 	})
 	var lastRun int64
+	requests := make(map[int64][]json.RawMessage)
 	for _, event := range entries {
 		if event.run.ID != lastRun {
 			if _, err := fmt.Fprintf(out, "run %d %s [%s]\n", event.run.ID, runLabel(event.run), event.run.Status); err != nil {
@@ -162,6 +166,9 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 		}
 		line := event.Payload
 		if !raw {
+			if event.Kind == "model_request" {
+				line = compactRequest(line, event.run.ID, requests)
+			}
 			line = fmt.Sprintf("%s %s %s", event.At.UTC().Format(time.RFC3339), event.Kind, line)
 		}
 		if _, err := fmt.Fprintln(out, line); err != nil {
@@ -169,4 +176,35 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// Track items by run, not by the last printed header: events can interleave.
+func compactRequest(payload string, runID int64, requests map[int64][]json.RawMessage) string {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+		return payload
+	}
+	var instructions string
+	var items []json.RawMessage
+	if fields["Instructions"] == nil || fields["Items"] == nil {
+		return payload
+	}
+	if json.Unmarshal(fields["Instructions"], &instructions) != nil || json.Unmarshal(fields["Items"], &items) != nil {
+		return payload
+	}
+	previous, seen := requests[runID]
+	requests[runID] = items
+	if !seen {
+		return payload
+	}
+	// Only items after the shared prefix are new; a rewritten earlier item
+	// (elided tool output) is shown again from that point.
+	shared := 0
+	for shared < len(previous) && shared < len(items) && bytes.Equal(previous[shared], items[shared]) {
+		shared++
+	}
+	fields["Items"], _ = json.Marshal(items[shared:])
+	delete(fields, "Instructions")
+	data, _ := json.Marshal(fields)
+	return fmt.Sprintf("instructions: same as first request (%d chars) %s", utf8.RuneCountInString(instructions), data)
 }
