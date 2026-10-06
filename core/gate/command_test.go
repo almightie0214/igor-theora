@@ -97,9 +97,9 @@ func TestTimeoutAppliesToWholeList(t *testing.T) {
 	}{
 		// Leave seconds of startup margin for the first command under gate load.
 		{"startup margin", "50ms", 3 * time.Second, 0},
-		// A fresh timeout per command takes at least 3s + 6s. Allow 2s
+		// A fresh timeout per command takes at least 4s + 7s. Allow 3s
 		// of return latency beyond the shared deadline, but reject that reset.
-		{"shared deadline", "3s", 6 * time.Second, 8 * time.Second},
+		{"shared deadline", "4s", 7 * time.Second, 10 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

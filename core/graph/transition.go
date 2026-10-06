@@ -72,6 +72,9 @@ func Next(task Task, ev Event) (Transition, error) {
 		tr.Failure = Interrupted
 	case Retry:
 		tr.Attempt = 0
+		if !ev.AllDependenciesDone {
+			tr.To = Pending
+		}
 	case DirtyWaitExceeded:
 		tr.Reason = "main_checkout_dirty"
 	}

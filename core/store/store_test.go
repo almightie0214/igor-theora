@@ -307,7 +307,7 @@ func TestApplyTransitionIsTheOnlyWriter(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.Answer})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.DirtyWaitExceeded})
-	moveTask(t, s, ref, graph.Event{Kind: graph.Retry})
+	moveTask(t, s, ref, graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc123"})
 	moveTask(t, s, dependent, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})

@@ -36,6 +36,10 @@ func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error
 	return remote, true, nil
 }
 
+// Git for Windows installs its credential manager in the system gitconfig,
+// which the protected environment hides. Only publication reads it back.
+var pushEnvironment = []string{"GIT_CONFIG_NOSYSTEM=0"}
+
 // Push publishes the integration branch without force, using the user's Git
 // credentials and the same protected environment and disabled hooks as local Git.
 func (r *Repo) Push(ctx context.Context, remote, branch string) error {
@@ -48,6 +52,6 @@ func (r *Repo) Push(ctx context.Context, remote, branch string) error {
 	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
 		return err
 	}
-	_, err := r.run(ctx, r.path, nil, nil, "push", "--", remote, branch)
+	_, err := r.run(ctx, r.path, nil, pushEnvironment, "push", "--", remote, branch)
 	return err
 }

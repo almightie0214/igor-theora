@@ -44,6 +44,25 @@ func TestUpstreamAndPush(t *testing.T) {
 	}
 }
 
+func TestPushEnvironmentReadsSystemConfig(t *testing.T) {
+	for _, tc := range []struct {
+		extra []string
+		want  string
+	}{{nil, "GIT_CONFIG_NOSYSTEM=1"}, {pushEnvironment, "GIT_CONFIG_NOSYSTEM=0"}} {
+		cmd := exec.Command("git")
+		cmd.Env = gitEnvironment(tc.extra)
+		var got []string
+		for _, entry := range cmd.Environ() {
+			if strings.HasPrefix(entry, "GIT_CONFIG_NOSYSTEM=") {
+				got = append(got, entry)
+			}
+		}
+		if len(got) != 1 || got[0] != tc.want {
+			t.Fatalf("extra %v: %v, want %s", tc.extra, got, tc.want)
+		}
+	}
+}
+
 func TestPushRejectsNonFastForward(t *testing.T) {
 	r, dir, head := repository(t)
 	ctx := context.Background()

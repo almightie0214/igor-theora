@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -152,7 +153,7 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 		return entries[i].At.Before(entries[j].At)
 	})
 	var lastRun int64
-	requests := make(map[int64]int)
+	requests := make(map[int64][]json.RawMessage)
 	for _, event := range entries {
 		if event.run.ID != lastRun {
 			if _, err := fmt.Fprintf(out, "run %d %s [%s]\n", event.run.ID, runLabel(event.run), event.run.Status); err != nil {
@@ -177,8 +178,8 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 	return nil
 }
 
-// Track item counts by run, not by the last printed header: events can interleave.
-func compactRequest(payload string, runID int64, requests map[int64]int) string {
+// Track items by run, not by the last printed header: events can interleave.
+func compactRequest(payload string, runID int64, requests map[int64][]json.RawMessage) string {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
 		return payload
@@ -192,15 +193,17 @@ func compactRequest(payload string, runID int64, requests map[int64]int) string 
 		return payload
 	}
 	previous, seen := requests[runID]
-	requests[runID] = len(items)
+	requests[runID] = items
 	if !seen {
 		return payload
 	}
-	// Older tool outputs may have been elided; only the appended items belong here.
-	if previous > len(items) {
-		previous = len(items)
+	// Only items after the shared prefix are new; a rewritten earlier item
+	// (elided tool output) is shown again from that point.
+	shared := 0
+	for shared < len(previous) && shared < len(items) && bytes.Equal(previous[shared], items[shared]) {
+		shared++
 	}
-	fields["Items"], _ = json.Marshal(items[previous:])
+	fields["Items"], _ = json.Marshal(items[shared:])
 	delete(fields, "Instructions")
 	data, _ := json.Marshal(fields)
 	return fmt.Sprintf("instructions: same as first request (%d chars) %s", utf8.RuneCountInString(instructions), data)

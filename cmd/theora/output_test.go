@@ -309,7 +309,7 @@ func TestLogCompactionTracksEachRun(t *testing.T) {
 }
 
 func TestLogCompactionLeavesUnrecognizedRequestsUnchanged(t *testing.T) {
-	requests := make(map[int64]int)
+	requests := make(map[int64][]json.RawMessage)
 	for _, payload := range []string{`not JSON`, `null`, `[]`, `{}`, `{"Instructions":5,"Items":[]}`, `{"Instructions":"x","Items":{}}`} {
 		if got := compactRequest(payload, 1, requests); got != payload || len(requests) != 0 {
 			t.Fatalf("unrecognized request changed: %q; state %v", got, requests)
@@ -321,5 +321,9 @@ func TestLogCompactionLeavesUnrecognizedRequestsUnchanged(t *testing.T) {
 	}
 	if got := compactRequest(`{"Instructions":"x","Items":[]}`, 1, requests); !strings.Contains(got, `"Items":[]`) {
 		t.Fatalf("shorter request: %q", got)
+	}
+	compactRequest(`{"Instructions":"x","Items":[{"a":1},{"b":2}]}`, 1, requests)
+	if got := compactRequest(`{"Instructions":"x","Items":[{"a":1},{"b":3},{"c":4}]}`, 1, requests); !strings.Contains(got, `"Items":[{"b":3},{"c":4}]`) {
+		t.Fatalf("rewritten item hidden: %q", got)
 	}
 }

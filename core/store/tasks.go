@@ -151,13 +151,32 @@ func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	return affected(result, err, "apply transition")
 }
 
+type rowReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func dependenciesMissing(ctx context.Context, db rowReader, goal, id string) (bool, error) {
+	var missing bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_edges e JOIN tasks t ON t.goal_id=e.goal_id AND t.id=e.from_task
+		WHERE e.goal_id=? AND e.to_task=? AND t.status<>?)`, goal, id, graph.Done).Scan(&missing)
+	if err != nil {
+		return false, fmt.Errorf("read dependencies: %w", err)
+	}
+	return missing, nil
+}
+
+// DependenciesDone reports whether every dependency of the task is done.
+func (s *Store) DependenciesDone(ctx context.Context, ref graph.TaskRef) (bool, error) {
+	missing, err := dependenciesMissing(ctx, s.db, ref.GoalID, ref.ID)
+	return !missing, err
+}
+
 func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
 	var missing bool
-	if task.Status == graph.Pending {
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_edges e JOIN tasks t ON t.goal_id=e.goal_id AND t.id=e.from_task
-			WHERE e.goal_id=? AND e.to_task=? AND t.status<>?)`, task.GoalID, task.ID, graph.Done).Scan(&missing)
-		if err != nil {
-			return fmt.Errorf("read dependencies: %w", err)
+	if task.Status == graph.Pending || task.Status == graph.Blocked {
+		var err error
+		if missing, err = dependenciesMissing(ctx, tx, task.GoalID, task.ID); err != nil {
+			return err
 		}
 	}
 	// Transition does not carry its source event. Ask graph.Next whether any
@@ -165,7 +184,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	events := []graph.Event{
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
-		{Kind: graph.Reset}, {Kind: graph.Retry}, {Kind: graph.Answer}, {Kind: graph.DirtyWaitExceeded},
+		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer}, {Kind: graph.DirtyWaitExceeded},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
 	limit := task.Attempt

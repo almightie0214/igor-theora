@@ -23,7 +23,8 @@ func TestNextCoversTransitionTable(t *testing.T) {
 		{"reset", Task{Status: Running, Attempt: 2}, Event{Kind: Reset}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: Interrupted}},
 		{"dirty", Task{Status: Running, Attempt: 2}, Event{Kind: DirtyWaitExceeded}, Transition{From: Running, To: Blocked, Attempt: 2, Reason: "main_checkout_dirty"}},
 		{"question", Task{Status: Running, Attempt: 2}, Event{Kind: AttemptFailed, Failure: NeedsInput, Question: "which?", MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 2, Failure: NeedsInput, Reason: "needs_input: which?"}},
-		{"retry", Task{Status: Blocked, Attempt: 3, BlockedReason: "gate_failed"}, Event{Kind: Retry}, Transition{From: Blocked, To: ReadyStatus}},
+		{"retry", Task{Status: Blocked, Attempt: 3, BlockedReason: "gate_failed"}, Event{Kind: Retry, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus}},
+		{"retry waiting", Task{Status: Blocked, Attempt: 0, BlockedReason: "closed: replaced"}, Event{Kind: Retry}, Transition{From: Blocked, To: Pending}},
 		{"answer", Task{Status: Blocked, Attempt: 2, BlockedReason: "needs_input: which?"}, Event{Kind: Answer}, Transition{From: Blocked, To: ReadyStatus, Attempt: 2}},
 	}
 	for _, tc := range cases {
@@ -97,7 +98,7 @@ func TestAttemptCountingRules(t *testing.T) {
 		want  int
 	}{
 		{Task{Status: Running, Attempt: 2}, Event{Kind: Reset}, 2},
-		{Task{Status: Blocked, Attempt: 3}, Event{Kind: Retry}, 0},
+		{Task{Status: Blocked, Attempt: 3}, Event{Kind: Retry, AllDependenciesDone: true}, 0},
 		{Task{Status: Blocked, Attempt: 2, BlockedReason: "needs_input: choose"}, Event{Kind: Answer}, 2},
 		{Task{Status: ReadyStatus, Attempt: 2}, Event{Kind: AttemptStarted}, 2},
 	} {

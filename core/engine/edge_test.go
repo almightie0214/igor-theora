@@ -161,7 +161,7 @@ func TestE2EAttemptsExhaustedBlocksAndRetryUnblocks(t *testing.T) {
 	if _, err := os.Stat(lastTree); err != nil {
 		t.Fatalf("last failed tree was removed: %v", err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.Retry})
+	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 0 {
 		t.Fatalf("retry did not reset counter: %+v", task)
 	}

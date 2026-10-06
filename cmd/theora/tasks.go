@@ -118,15 +118,17 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments, project strin
 	if err != nil {
 		return 1, err
 	}
-	kind := graph.Retry
+	event := graph.Event{Kind: graph.Retry}
 	if a.command == "task answer" {
-		kind = graph.Answer
+		event.Kind = graph.Answer
+	} else if event.AllDependenciesDone, err = s.DependenciesDone(ctx, ref); err != nil {
+		return 1, err
 	}
-	tr, err := graph.Next(task, graph.Event{Kind: kind})
+	tr, err := graph.Next(task, event)
 	if err != nil {
 		return 1, err
 	}
-	if kind == graph.Answer {
+	if event.Kind == graph.Answer {
 		if strings.TrimSpace(a.values[1]) == "" {
 			return 2, errors.New("answer must not be empty")
 		}

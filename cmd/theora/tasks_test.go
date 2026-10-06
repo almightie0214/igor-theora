@@ -189,6 +189,32 @@ func TestGoalCloseRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestRetryOfClosedPendingTaskWaitsForDependencies(t *testing.T) {
+	dir, s := projectStore(t)
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"a","title":"a","spec":"spec"},{"id":"b","title":"b","spec":"spec","deps":["a"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := invoke(t, dir, "goal", "close", "g", "replaced"); code != 0 {
+		t.Fatalf("close: %d %s", code, stderr)
+	}
+	for _, tc := range []struct {
+		id   string
+		want graph.Status
+	}{{"b", graph.Pending}, {"a", graph.ReadyStatus}} {
+		if code, _, stderr := invoke(t, dir, "task", "retry", "g/"+tc.id); code != 0 {
+			t.Fatalf("retry %s: %d %s", tc.id, code, stderr)
+		}
+		task, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: tc.id})
+		if err != nil || task.Status != tc.want || task.BlockedReason != "" {
+			t.Fatalf("retry %s: %+v %v, want %s", tc.id, task, err, tc.want)
+		}
+	}
+}
+
 func TestRetryReopensClosedTask(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
