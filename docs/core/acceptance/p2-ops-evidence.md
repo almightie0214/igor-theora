@@ -34,7 +34,7 @@ gate run 21회 (merge 단계의 merged gate 포함). "동시 gate"는 그 gate�
 
 - 단독 기준 51s. 동시 gate 2개(Task 3개 병렬)에서 최대 86s, 기준의 약 1.7배. 길어지는 것은 `core/gitops`(48→55~76s)와 `core/engine`(43→48~66s) 패키지다.
 - **병렬 4는 실제로 측정되지 않았다.** 이 Goal의 `deps`·`touches` 때문에 동시에 running인 Task는 최대 3개였다 (upstream-push와 unchanged-round가 `core/engine/fixture_test.go`를 공유해 직렬화, goal-close·ui-test-port는 deps 대기).
-- flake 1건은 동시 gate 0, 동시 agent 0에서 났다. 같은 시각에 운영 세션이 `core.sqlite3`에 무거운 집계 쿼리(events 전체 상관 subquery)를 돌리고 있었다. Theora 부하보다 그 쿼리가 원인일 가능성이 높다.
+- flake 1건은 동시 gate 0, 동시 agent 0에서 났다. 원인 부하는 특정하지 못했다. 운영 세션의 `core.sqlite3` 집계 쿼리는 다시 재 보니 1s 안에 끝났고, gate run 323(13:45:50 시작) 전에 끝났으므로 원인이 아니다. 부하 없는 gate에서도 패키지 시간이 크게 흔들린다 (`core/engine` 43s(시작) ↔ 65s(최종), 둘 다 동시 실행 없음). 300ms 여유는 Windows의 자식 프로세스 시작 지연에 비해 너무 좁았다고 본다.
 - **판정:** 3개 병렬까지는 부하로 인한 실패가 없었고 gate 시간도 90s 안이다. 병렬 4를 유지해도 된다. 다만 실제 4개 동시 실행은 `touches`가 겹치지 않는 Task가 4개 이상인 Goal에서 다시 확인해야 한다. 그때 동시 gate 3에서 flake가 나오면 브리프 4절대로 3으로 내린다.
 
 ## flake와 후속 Goal
@@ -131,9 +131,10 @@ TOTAL           10    1       1069654  923520  4658
 
 1. **implementer 역할 계약에 정적 규칙이 없다.** gate 실패 10건 중 9건이 implementer가 미리 알 수 있는 규칙 위반이었다: `core/policy` 금지 식별자 `Helper`(`t.Helper()`) 5건(Task 6개 중 5개), 구조 검사 hard 상한(cyclomatic complexity 15) 4건. `roles/implementer`에는 둘 다 없다. 각 Task가 fix round 1~2개를 이것으로 썼다. 제안: 계약에 금지 식별자 목록과 구조 hard 상한을 적는다 (문서 변경).
 2. `TestTimeoutAppliesToWholeList`의 시간 여유 (fix-1로 해결).
-3. UI 첫 화면에 대체가 끝난 옛 Goal(`p2-first`·`p2-fix-1`·`p2-fix-2`)이 blocked로 남아 있다. 이제 `theora goal close`로 닫을 수 있다 (사용자 데이터라 세션은 닫지 않았다).
+3. **입력 토큰은 요청 수 × 문맥 크기로 쌓인다.** implement 요청 396개, 요청당 입력 평균 49,499 토큰(최대 79,847), 합계 19.6M (비캐시 1.2M). 응답 하나에 tool 호출이 정확히 하나다 (`parallel_tool_calls:false`, §8.2). 또 `store:false`라 요청마다 대화 전체를 다시 보낸다. 문맥에 가장 많이 쌓이는 것은 `read_file`(115회, 943k자)이다. goal-close는 `needs_input` 답 뒤 implement를 처음부터 다시 했다 (run 336: 64요청, 3.38M 입력). 재개(§17.2)가 있었다면 줄었을 몫이다. 이번 Goal의 최대 문맥은 약 80k 토큰이라 400k자 상한(§7.5)에 닿지 않았다. 상한을 올리면(§17.1 초안) 긴 run에서는 요청당 입력이 그만큼 커진다.
+4. UI 첫 화면에 대체가 끝난 옛 Goal(`p2-first`·`p2-fix-1`·`p2-fix-2`)이 blocked로 남아 있다. 이제 `theora goal close`로 닫을 수 있다 (사용자 데이터라 세션은 닫지 않았다).
 
 ## 넘긴 것
 
 - `core/p2` → `main` PR 병합 (사용자).
-- 위 1의 역할 계약 보강 여부, 위 3의 옛 Goal close 여부.
+- 위 1의 역할 계약 보강 여부, 위 4의 옛 Goal close 여부.
