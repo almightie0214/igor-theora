@@ -1,0 +1,73 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseGate(t *testing.T) {
+	for _, tc := range []struct {
+		name, data string
+		want       Gate
+	}{
+		{"explicit timeout", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]],"timeout":"7m"}`, Gate{Commands: [][]string{{"go", "build", "./..."}, {"go", "test", "./...", "-count=1"}}, Timeout: Duration(7 * time.Minute)}},
+		{"default timeout", `{"commands":[["go","test","./..."]]}`, Gate{Commands: [][]string{{"go", "test", "./..."}}, Timeout: Duration(30 * time.Minute)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGate([]byte(tc.data))
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ParseGate = %#v, %v; want %#v", got, err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, data string }{
+		{"missing commands", `{}`},
+		{"empty commands", `{"commands":[]}`},
+		{"empty argv", `{"commands":[[]]}`},
+		{"empty second argv", `{"commands":[["go"],[]]}`},
+		{"empty executable", `{"commands":[[""]]}`},
+		{"blank executable", `{"commands":[[" "]]}`},
+		{"unknown key", `{"commands":[["go"]],"unknown":1}`},
+		{"NUL argument", `{"commands":[["go","\u0000"]]}`},
+		{"null commands", `{"commands":null}`},
+		{"null argv", `{"commands":[null]}`},
+		{"null argument", `{"commands":[["go",null]]}`},
+		{"null timeout", `{"commands":[["go"]],"timeout":null}`},
+		{"invalid timeout", `{"commands":[["go"]],"timeout":"never"}`},
+		{"numeric timeout", `{"commands":[["go"]],"timeout":30}`},
+		{"zero timeout", `{"commands":[["go"]],"timeout":"0s"}`},
+		{"negative timeout", `{"commands":[["go"]],"timeout":"-1s"}`},
+		{"null object", `null`},
+		{"array", `[]`},
+		{"malformed JSON", `{"commands":`},
+		{"trailing JSON", `{"commands":[["go"]]} {}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := ParseGate([]byte(tc.data)); err == nil {
+				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
+			}
+		})
+	}
+}
+
+func TestConfigRejectsGateKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{
+		`{"gate":{"commands":[["go","test","./..."]],"timeout":"30m"}}`,
+		`{"gate":{}}`, `{"gate":null}`, `{"gate":false}`, `{"Gate":{}}`,
+	} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "gate는 theora.gate.json으로 옮겨졌다") {
+			t.Fatalf("Load(%s) error = %v", data, err)
+		}
+	}
+}

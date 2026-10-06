@@ -99,9 +99,18 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 			return err
 		}
 	}
+	// Until commit-based gate loading is wired into the engine, use the root file.
+	data, err := os.ReadFile(filepath.Join(cfg.Project.Path, "theora.gate.json"))
+	if err != nil {
+		return fmt.Errorf("read theora.gate.json: %w", err)
+	}
+	gate, err := config.ParseGate(data)
+	if err != nil {
+		return fmt.Errorf("parse theora.gate.json: %w", err)
+	}
 	e := engine.New(engine.Deps{
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
-		Limits: engineLimits(cfg), GateCommands: cfg.Gate.Commands, RunAllow: cfg.Tools.RunAllow,
+		Limits: engineLimits(cfg, gate), GateCommands: gate.Commands, RunAllow: cfg.Tools.RunAllow,
 		Roles:       engine.Roles{Implementer: engine.Role{Provider: cfg.Roles.Implementer.Provider, Model: cfg.Roles.Implementer.Model, Effort: cfg.Roles.Implementer.Effort}, Reviewer: engine.Role{Provider: cfg.Roles.Reviewer.Provider, Model: cfg.Roles.Reviewer.Model, Effort: cfg.Roles.Reviewer.Effort}},
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	})
@@ -132,12 +141,12 @@ func acquireLock(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 }
 
-func engineLimits(c config.Config) engine.Limits {
+func engineLimits(c config.Config, gate config.Gate) engine.Limits {
 	l := c.Limits
 	return engine.Limits{
 		MaxParallelTasks: l.MaxParallelTasks, MaxAttempts: l.MaxAttempts, MaxFixRounds: l.MaxFixRounds,
 		MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: l.MaxInputChars, NoProgressWindow: l.NoProgressWindow,
-		MaxRunDuration: time.Duration(l.MaxRunDuration), RunTimeout: time.Duration(c.Tools.RunTimeout), GateTimeout: time.Duration(c.Gate.Timeout),
+		MaxRunDuration: time.Duration(l.MaxRunDuration), RunTimeout: time.Duration(c.Tools.RunTimeout), GateTimeout: time.Duration(gate.Timeout),
 		TickInterval: time.Duration(l.TickInterval), DirtyPollInterval: time.Duration(l.DirtyPollInterval), DirtyWaitLimit: time.Duration(l.DirtyWaitLimit),
 		ProviderBackoffInitial: time.Duration(l.ProviderBackoffInitial), ProviderBackoffMax: time.Duration(l.ProviderBackoffMax),
 	}
