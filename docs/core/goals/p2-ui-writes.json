@@ -1,0 +1,36 @@
+{
+  "id": "p2-ui-writes",
+  "title": "운영자 쓰기 동작을 store 트랜잭션으로 내리고 UI에서 쓴다 (DESIGN §17.3)",
+  "spec": "docs/core/DESIGN.md §17.3을 구현한다. §17.2(p2-restart)가 병합된 base에서 시작한다. 각 Task는 자기 범위만 구현한다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출도 금지다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않는다 (cmd/structurecheck). cmd/theora 전체는 1,200 logical lines 이하 (core/policy). 포맷·vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "store-actions",
+      "title": "store.Answer·Retry와 CloseGoal·UpdateGoal의 by, operator_action note",
+      "spec": "DESIGN §17.3 '동작 계층을 store로 내린다'와 '기록'. core/store에 Answer(ctx, ref, text, by) error와 Retry(ctx, ref, by) error를 더한다. 각각 SQLite 트랜잭션 하나: Answer는 needs_input blocked Task만, 그 Task의 needs_input으로 끝난 가장 최근 implement run에 note {\"operator_answer\":{\"Question\",\"Answer\",\"by\"}}(engine의 operatorAnswer가 읽는 Question·Answer 키는 그대로)를 append하고 graph.Next(Answer) 전이를 같은 트랜잭션에서 적용한다. Retry는 의존 조회(DependenciesDone)와 graph.Next(Retry) 전이와 note를 같은 트랜잭션에서 한다. 기존 CloseGoal(ctx, goal, reason)과 UpdateGoal(ctx, data)에 by 인자를 더한다. Retry·CloseGoal·UpdateGoal은 영향받는 각 Task의 가장 최근 run(run이 없으면 생략)에 note {\"operator_action\":{\"by\":<by>,\"action\":\"retry\"|\"close_goal\"|\"update_goal\",\"reason\":..(close) 또는 \"changed\":..(update)}}를 같은 트랜잭션에서 append한다. 빈 text·빈 reason·by가 human|maestro가 아니면 인자 오류. now는 store가 time.Now로 잡는다 (기존 CloseGoal과 같다). cmd/theora/tasks.go: task answer·task retry·goal close·goal update는 인자 처리와 종료 코드만 남기고(인자 오류 2, 전이 거부·그 밖 1 — 지금과 같다) store 메서드를 by=\"human\"으로 부른다. .theora/data/task.lock 코드를 지운다. 오류 문구는 지금과 같게 둔다 (UI가 같은 문구를 쓴다, 다음 Task). DESIGN §10에 동작이 store 트랜잭션이라는 것과 task.lock 삭제를 적는다. 완료 조건: TestStoreAnswerIsOneTransaction (전이가 거부되면 note도 남지 않고, 성공하면 둘 다 남는다), TestStoreCloseGoalRefusesRunning (기존 동작 유지 + 바뀐 Task마다 by note), TestStoreWritesRecordBy (넷 모두 note에 by. run 없는 Task는 note 없이 tasks 행만 바뀐다), 기존 cmd/theora tasks 테스트 통과. 변경 허용 경로: core/store/**, cmd/theora/tasks.go·tasks_test.go·main.go·main_test.go, core/engine/의 테스트 파일(CloseGoal·UpdateGoal 호출부가 있으면), docs/core/DESIGN.md (§10, §17.3), docs/core/TASKS.md.",
+      "deps": [],
+      "touches": [
+        "core/store/",
+        "cmd/theora/tasks.go",
+        "cmd/theora/tasks_test.go",
+        "cmd/theora/main.go",
+        "docs/core/DESIGN.md",
+        "docs/core/TASKS.md"
+      ]
+    },
+    {
+      "id": "ui-post",
+      "title": "theora ui의 POST /task/answer·/task/retry·/goal/close",
+      "spec": "DESIGN §17.3 '요청'·'위조 방지'·'페이지'. cmd/theora/ui.go: POST /task/answer(task=<goal>/<task>, text), POST /task/retry(task), POST /goal/close(goal, reason). 본문 application/x-www-form-urlencoded만(아니면 400), 응답 text/plain: 200 'ok' 또는 'closed <n> tasks'. 오류는 한 줄 본문: 인자·형식 400, store가 전이를 거부(blocked가 아님, needs_input이 아님, running Task 있음, 없는 Task) 409, 그 밖 500 — store-actions Task의 메서드를 by=\"human\"으로 부르고 CLI와 같은 오류 문구를 쓴다. 이 세 경로에 GET은 405(Allow: POST), 다른 경로에 POST는 지금처럼 405(Allow: GET). 기존 Host 검사에 더해 POST에 Origin 헤더가 있으면 http://127.0.0.1:7470 또는 http://localhost:7470이어야 하고(listen 주소를 테스트가 주입하므로 실제 listen 포트를 기준으로 비교한다), 아니면 403 (Origin: null도 403). Origin 없는 요청은 허용. 세션·쿠키·토큰 없음. ui.html: 5초마다 다시 그리는 표 밖에 폼 둘 — task 입력칸(표의 Task id를 누르면 채워진다)·text textarea·Answer·Retry 버튼, goal·reason·Close — 동작 뒤 응답 본문을 폼 옆에 쓰고 즉시 poll(). 꾸밈 없음. DESIGN §13의 'theora ui는 읽기만 한다'를 'CLI가 하는 세 동작만 쓴다'로, §16.1의 '상태를 바꾸는 경로는 없다'를 §17.3을 가리키게 고친다. 완료 조건 (cmd/theora): TestUIAnswerRetryClosePost (세 경로가 CLI와 같은 DB 결과·같은 오류 문구, 409·400 경우 포함), TestUIRejectsForeignOrigin (403, Origin: null 포함, Origin 없음은 허용), TestUIWriteNeedsPost (세 경로 GET → 405 Allow: POST), 기존 TestUIServesStatusLogAndRunState의 405 단언 유지. cmd/theora ≤ 1,200 logical lines. 변경 허용 경로: cmd/theora/ui.go·ui.html·ui_test.go·main.go, docs/core/DESIGN.md (§13, §16.1, §17.3).",
+      "deps": [
+        "store-actions"
+      ],
+      "touches": [
+        "cmd/theora/ui.go",
+        "cmd/theora/ui.html",
+        "cmd/theora/ui_test.go",
+        "cmd/theora/main.go",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}

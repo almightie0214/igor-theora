@@ -1,0 +1,55 @@
+{
+  "id": "p2-restart",
+  "title": "재시작 뒤 진행 중 attempt를 이어 간다 (DESIGN §17.2)",
+  "spec": "docs/core/DESIGN.md §17.2를 구현한다. §17.1(p2-input-cap)이 병합된 base에서 시작한다. 원칙: attempt 상태를 새로 저장하지 않고 runs·events·worktree만으로 복원하며, 복원할 수 없으면 §4.6 reset이다. 각 Task는 자기 범위만 구현한다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다 — '재개'는 restart·continue·continued로 쓴다. 테스트의 t.Helper() 호출도 금지다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않는다 (cmd/structurecheck). 포맷·vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "continued-budget",
+      "title": "agent.Spec.Continued — 이어 가는 run의 첫 응답은 Output만 예산에 든다",
+      "spec": "DESIGN §17.2 '예산 이월'의 agent 쪽. agent.Spec에 Continued bool을 더한다. Continued이면 loop는 그 run의 첫 model 응답에 대해 §7.6 예산 합(Input − CachedInput + Output)에 Output만 더한다 (Input − CachedInput은 더하지 않는다). 두 번째 응답부터는 지금과 같다. 보고되는 사용량(result.Usage, model_response event, runs 컬럼)은 전액 그대로다 — 예산 계산용 합을 사용량과 분리한다. Limits(MaxTotalTokens·MaxRunDuration)는 engine이 이미 줄여서 넘기므로 agent는 받은 값을 그대로 쓴다. 이 Task는 engine을 바꾸지 않는다. 완료 조건: TestContinuedRunSkipsFirstInput (core/agent — scripted provider의 첫 응답 Input 900,000·CachedInput 0·Output 10, MaxTotalTokens 1,000: Continued면 첫 응답 뒤 budget_exhausted가 아니고 result.Usage.Input은 900,000이다. Continued가 아니면 budget_exhausted. 두 번째 응답의 비캐시 입력은 Continued여도 예산에 든다). 변경 허용 경로: core/agent/types.go·loop.go와 새 테스트 파일 core/agent/continued_test.go.",
+      "deps": [],
+      "touches": [
+        "core/agent/types.go",
+        "core/agent/loop.go",
+        "core/agent/continued_test.go"
+      ]
+    },
+    {
+      "id": "conversation-events",
+      "title": "implement run의 events에서 대화를 복원한다",
+      "spec": "DESIGN §17.2 '복원 재료' 1~4. core/engine에 순수 함수(예: conversationFromEvents(events []store.Event) (*agent.Conversation, bool, error))를 둔다: 그 run의 마지막 model_request의 Items, 그 뒤 model_response가 있으면 그 Items를 붙이고, 그 뒤의 tool_result를 call_id로 짝지어 function_call_output으로 붙인다. 결과가 없는 function_call은 제외한다 (§7.2 incomplete 처리와 같은 규칙. 같은 응답 안의 reasoning·message는 유지). model_request가 하나도 없으면 ok=false (대화 없음). events 파싱 실패는 error. event payload 형식은 core/agent가 쓰는 것(Sink에 넘기는 kind·JSON)을 그대로 읽는다 — 형식을 바꾸지 않는다. '# Restart' user message 문구를 상수로 둔다: \"# Restart\\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라.\" 이 Task는 재시작 절차(reset.go·attempt.go)에 연결하지 않는다 (다음 Task). 완료 조건: TestConversationFromEventsDropsUnansweredCalls (core/engine — 호출 둘 중 하나만 tool_result가 있는 events → 결과 있는 호출과 그 output만 남고 결과 없는 function_call은 빠진다. model_request 없는 events → ok=false. 깨진 payload → error). 변경 허용 경로: 새 파일 core/engine/conversation_events.go·conversation_events_test.go.",
+      "deps": [],
+      "touches": [
+        "core/engine/conversation_events.go",
+        "core/engine/conversation_events_test.go"
+      ]
+    },
+    {
+      "id": "restart-implement",
+      "title": "시작 시 implement 도중 중단된 attempt를 이어 가고 예산을 이월한다",
+      "spec": "DESIGN §17.2 '중단 시 남는 것'·'재진입' 표의 prepare 행과 implement 세 행·복원 실패·'예산 이월'. engine Reset(§4.6)을 바꾼다: 열린 run을 모두 interrupted로 닫은 뒤, running Task마다 현재 attempt(tasks.attempt)의 run 목록으로 재진입을 판정한다. 가장 최근 run이 prepare면 지금의 reset. implement이고 model_request가 있으면 같은 attempt·round의 새 implement run을 conversationFromEvents(conversation-events Task)의 대화를 Prior로, '# Restart'를 RoundMessage로, Spec.Continued=true(continued-budget Task)로 시작하고 그 run의 result에 \"continued_from\": <이전 run id>를 남긴다. implement이고 model_request가 없으면 round 1은 packet을 다시 채워 처음부터, round ≥ 2는 그 round를 일으킨 stage(직전 run이 gate면 gate, review면 review)부터 — 이 Task에서는 implement를 처음부터 시작해도 되며 gate·review 재실행은 다음 Task가 정한다. 그 밖의 stage(capture·gate·review·merge)가 가장 최근이면 이 Task에서는 지금처럼 reset한다 (다음 Task). attempt의 packet·base·candidate·round·findings·dispositions·질문과 답은 그 attempt의 run 행 result와 note에서 다시 채운다. 복원 실패(worktree·.owner 없음, 브랜치 없음, events 읽기·파싱 실패, run 순서 불일치)는 WARN(task·attempt·사유) 후 그 Task만 지금의 reset. 이어 가는 Task는 reset 전이 없이 running으로 남아 scheduler가 attempt를 중간부터 실행한다 — 이 경로를 attempt()에 입구 하나로 더하고 기존 첫 시작 경로는 바꾸지 않는다. 예산 이월: 새 implement run의 Limits는 MaxTotalTokens − Σ(같은 attempt·round 앞선 implement run들의 model_response Usage의 Input − CachedInput + Output, 단 continued_from이 있는 run의 첫 응답 Input − CachedInput은 빼고), MaxRunDuration − Σ(그 run들의 마지막 event at − started_at). 남은 한도가 0 이하면 새 run을 열고 즉시 budget_exhausted로 닫는다 (attempt 소모). DESIGN 문장: §1.1 마지막 항목, §1.2 표 첫 행, §1.3, §4.6, §7.6, §15의 '재개' 문장을 §17.2를 가리키게 고친다. docs/core/TASKS.md의 Phase 2 2차 절에 p2-restart를 적는다. 완료 조건 (core/engine, 기존 fixture의 fake provider·git으로): TestE2ERestartContinuesImplement (implement 도중 ctx 취소 → 같은 store로 새 Engine Run → 새 implement run이 복원 대화와 '# Restart'로 시작, worktree 유지, Limits가 줄어 있고, 끝까지 가서 done), TestE2ERestartFallsBackToReset (worktree를 지운 뒤 재시작 → §4.6처럼 ready·attempt 유지), TestRestartCarriesBudget (앞선 run이 한도를 다 썼으면 새 run이 즉시 budget_exhausted). 변경 허용 경로: core/engine/** (테스트 포함), core/store/runs.go·events.go (attempt별 조회가 꼭 필요할 때만), docs/core/DESIGN.md (§1.1, §1.2, §1.3, §4.6, §7.6, §15), docs/core/TASKS.md.",
+      "deps": [
+        "continued-budget",
+        "conversation-events"
+      ],
+      "touches": [
+        "core/engine/",
+        "core/store/",
+        "docs/core/DESIGN.md",
+        "docs/core/TASKS.md"
+      ]
+    },
+    {
+      "id": "restart-stages",
+      "title": "capture·gate·review·merge 도중 중단의 재진입",
+      "spec": "DESIGN §17.2 '재진입' 표의 나머지 행. restart-implement Task가 만든 재진입 입구에 더한다 (그 Task에서 reset으로 둔 경우를 바꾼다). implement·model_request 없음·round ≥ 2: 직전 run이 gate면 같은 candidate로 gate 재실행, review면 review 재실행. capture: worktree HEAD가 직전 candidate_commit(없으면 base_commit)과 다르면 HEAD를 candidate로 삼아 gate로, 같으면 capture를 다시 한다. gate(attempt 안): 같은 candidate로 gate를 다시 실행하고, 실패하면 fix round이며 implementer 대화는 가장 최근 implement run의 events에서 복원한다 (이때 RoundMessage는 '# Round n'만. '# Restart'는 보내지 않는다). review: 새 reviewer 대화로 review를 다시 하고 packet의 # Prior findings는 이전 review run result와 implement run result의 dispositions에서 채운다. merge(안의 gate 포함): git merge-base --is-ancestor <candidate> <branch>가 참이면 merged_commit = 현재 통합 브랜치 head로 AttemptMerged, 거짓이면 §4.3-6을 6-1부터 (integration worktree는 §4.6대로 다시 만든다). gate·review·merge는 예산을 이월하지 않는다. engine의 Git 인터페이스에 is-ancestor가 없으면 core/gitops와 fake에 더한다. 완료 조건: TestE2ERestartRedoesGate (gate 도중 중단 → 재시작 → 같은 candidate로 gate가 다시 돌고 done), TestE2ERestartSkipsAppliedMerge (병합 ref 갱신 뒤 run이 닫히기 전 중단 → 재시작 → merge를 다시 하지 않고 AttemptMerged, merged_commit = 통합 브랜치 head). restart-implement의 테스트는 계속 통과. 변경 허용 경로: core/engine/** (테스트 포함), core/gitops/** (is-ancestor가 필요할 때만), docs/core/DESIGN.md (§17.2 구현 메모가 필요할 때만).",
+      "deps": [
+        "restart-implement"
+      ],
+      "touches": [
+        "core/engine/",
+        "core/gitops/"
+      ]
+    }
+  ]
+}
