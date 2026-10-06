@@ -19,10 +19,20 @@ const restartMessage = "# Restart\n프로세스가 재시작됐다. 마지막 �
 // through RoundMessage when the caller continues an interrupted round.
 func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, error) {
 	var items []codex.Item
-	found := false
+	found, delta := false, false
 	for _, event := range events {
 		if !json.Valid([]byte(event.Payload)) {
 			return nil, false, fmt.Errorf("parse %s event %d: invalid JSON", event.Kind, event.Seq)
+		}
+		if event.Kind == agent.ModelRequest {
+			var request codex.Request
+			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
+				return nil, false, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
+			}
+			delta = request.Instructions == agent.CheckpointInstructions
+		}
+		if delta && (event.Kind == agent.ModelRequest || event.Kind == agent.ModelResponse) {
+			continue
 		}
 		added, err := conversationEventItems(event)
 		if err != nil {

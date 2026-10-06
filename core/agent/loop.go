@@ -23,6 +23,8 @@ type loop struct {
 	lastName, lastArguments    string
 	repeatCount                int
 	warned                     bool
+	lastInput                  int
+	skipInput                  bool
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -44,6 +46,12 @@ func (l *loop) run(parent context.Context) (Result, error) {
 	ctx, cancel := l.spec.Clock.WithTimeout(parent, l.spec.Limits.MaxRunDuration)
 	defer cancel()
 	for {
+		if err := l.budget(ctx, parent); err != nil {
+			return l.result, err
+		}
+		if err := l.compactIfNeeded(ctx); err != nil {
+			return l.result, requestFailure(parent, ctx, err)
+		}
 		if err := l.budget(ctx, parent); err != nil {
 			return l.result, err
 		}
@@ -149,9 +157,11 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	l.result.Usage.Output += resp.Usage.Output
 	l.result.Usage.CachedInput += resp.Usage.CachedInput
 	l.budgetTokens += resp.Usage.Output
-	if !l.spec.Continued || l.responses > 0 {
+	if (!l.spec.Continued || l.responses > 0) && !l.skipInput {
 		l.budgetTokens += resp.Usage.Input - resp.Usage.CachedInput
 	}
+	l.skipInput = false
+	l.lastInput = resp.Usage.Input
 	l.responses++
 	return resp, l.emit(ModelResponse, resp)
 }

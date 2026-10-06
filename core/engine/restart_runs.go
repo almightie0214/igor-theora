@@ -185,29 +185,50 @@ func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs [
 	return nil
 }
 
+func eventUsage(runID int64, payload string) (codex.Usage, error) {
+	var response codex.Response
+	if err := json.Unmarshal([]byte(payload), &response); err != nil {
+		return codex.Usage{}, fmt.Errorf("parse run %d usage: %w", runID, err)
+	}
+	usage := response.Usage
+	if usage.Input < 0 || usage.CachedInput < 0 || usage.CachedInput > usage.Input || usage.Output < 0 {
+		return codex.Usage{}, fmt.Errorf("invalid usage in run %d", runID)
+	}
+	return usage, nil
+}
+
 func implementSpent(run store.Run, events []store.Event, continued bool) (int, time.Duration, error) {
 	tokens := 0
 	first := true
+	delta, afterCompaction := false, false
 	for _, event := range events {
 		if !json.Valid([]byte(event.Payload)) {
 			return 0, 0, fmt.Errorf("invalid event JSON in run %d", run.ID)
 		}
+		if event.Kind == agent.ModelRequest {
+			var request codex.Request
+			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
+				return 0, 0, fmt.Errorf("parse run %d request: %w", run.ID, err)
+			}
+			delta = request.Instructions == agent.CheckpointInstructions
+			continue
+		}
 		if event.Kind != agent.ModelResponse {
 			continue
 		}
-		var response codex.Response
-		if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
-			return 0, 0, fmt.Errorf("parse run %d usage: %w", run.ID, err)
-		}
-		usage := response.Usage
-		if usage.Input < 0 || usage.CachedInput < 0 || usage.CachedInput > usage.Input || usage.Output < 0 {
-			return 0, 0, fmt.Errorf("invalid usage in run %d", run.ID)
+		usage, err := eventUsage(run.ID, event.Payload)
+		if err != nil {
+			return 0, 0, err
 		}
 		tokens += usage.Output
-		if !continued || !first {
+		if !delta && !afterCompaction && (!continued || !first) {
 			tokens += usage.Input - usage.CachedInput
 		}
-		first = false
+		if !delta {
+			first = false
+		}
+		afterCompaction = delta
+		delta = false
 	}
 	var duration time.Duration
 	if len(events) > 0 {

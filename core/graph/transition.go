@@ -155,7 +155,7 @@ func failedAttempt(tr Transition, ev Event) (Transition, error) {
 		}
 		tr.To, tr.Reason = Blocked, "needs_input: "+ev.Question
 		return tr, nil
-	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, NoProgress, ToolDenied, InternalError:
+	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, CompactionFailed, NoProgress, ToolDenied, InternalError:
 		if tr.Attempt >= ev.MaxAttempts {
 			tr.To, tr.Reason = Blocked, string(ev.Failure)
 		} else {

@@ -84,7 +84,7 @@ Theora 문서가 Auto-Relay 것으로 적어 온 "30초 연속 무응답 감시"
 | --- | --- |
 | checkpoint·resume·late settlement·receipt replay | 별도 checkpoint·정산 상태 없음. 재시작은 기존 runs·events·worktree만으로 이어 가며(§17.2), 복원 실패는 §4.6 reset |
 | Maestro conflict repair·Investigation·Conductor | 없음. merge conflict는 attempt 실패. 다음 attempt는 새 main 위에서 시작하며 이전 diff를 힌트로 받는다 |
-| Progress Lease·Context Paging·retrieval | 없음. 입력 상한 초과 시 가장 오래된 tool 출력부터 잘라낸다 (§7.5) |
+| Progress Lease·Context Paging·retrieval | 역할 윈도우의 50%에서 checkpoint compaction과 `read_output` 되찾기 (§17.4). 문자 하드캡의 스텁은 마지막 방어선 (§7.5) |
 | 전역 resource reservation·quota group·rotation | 없음. 계정 하나, 동시 Task 수 하나의 숫자 |
 | DPAPI 보호 저장·JWKS 서명 검증·refresh rotation fence | 없음. 토큰은 0600 파일 하나. 로그인은 PKCE로 직접 한다 (§8.1) |
 | 71개 테이블 | 5개 테이블 (§5) |
@@ -268,13 +268,14 @@ attempt 실패 시:
 
 ### 4.4 run 실패 종류 (문자열 enum, 이 목록 밖의 값 금지)
 
-`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`.
+`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`.
 
 attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_checkout_dirty` 대기, `provider_unavailable`, `provider_rejected`, `needs_input`. provider 장애는 Task의 결함이 아니고, 질문은 실패가 아니다. 나머지는 소모한다.
 
 - `provider_unavailable`: Task는 `ready`로 돌아가고 engine은 **새 attempt 시작을 `provider_backoff`만큼 멈춘다** (초기 1m, 연속 발생마다 2배, 최대 30m; 성공한 모델 응답이 있으면 초기화). 진행 중인 다른 attempt는 계속한다.
 - `provider_rejected`(인증 실패 포함): §8.1의 로그인 안내 뒤 auth 파일이 바뀔 때까지 새 attempt를 시작하지 않는다.
 - `budget_exhausted`: 토큰·시간·입력 상한 초과뿐 아니라 provider의 컨텍스트 초과도 포함한다. Codex의 HTTP 200 SSE `response.failed`에 `error.code`가 `context_length_exceeded`인 경우와 Claude의 HTTP 400 본문에 `prompt is too long`이 있는 경우다. attempt를 소모하며 인증 관측·admission 정지를 하지 않는다 (다른 Task는 계속).
+- `compaction_failed`: §17.4의 planner·delta schema·checkpoint 상한·축약 결과 검증 실패. 재시도나 조용한 절삭 없이 run을 실패시키고, 다른 run 실패처럼 attempt를 소모하고 salvage를 저장한다. delta 요청의 provider 오류는 `provider_unavailable`·`provider_rejected` 등 기존 요청 분류를 따른다.
 - `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 다음 attempt의 packet에 `# Operator answer`가 들어간다. attempt 카운터는 그대로다.
   - 답은 가장 최근 `needs_input`으로 끝난 implement run에 `note` event로 append한 뒤 `Answer` 전이를 적용한다. payload는 `{"operator_answer":{"Question":"<질문>","Answer":"<답>"}}`이며 키 대소문자를 그대로 지킨다. 같은 run에 답이 여러 개면 마지막 event를 사용한다.
 - `main_checkout_dirty` 대기 한도 초과: Task reason은 `main_checkout_dirty`, attempt는 유지한다. 이 사유는 run failure enum에 없으므로 merge run은 `internal_error`로 닫고 result의 `reason`에 `main_checkout_dirty`를 기록해 일반 내부 오류와 구분한다.
@@ -418,12 +419,15 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. `
 
 ### 7.5 입력 상한과 축약
 
-compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 `items`의 총 문자 수가 역할별 문자 상한(`context_tokens × 2.4`, §17.1)을 넘을 때만 마지막 방어선으로 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output; <args 머리 80자>; read_output "<call_id>"]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 기존 항목 변경은 compaction과 이 예외 경로뿐이다. 그래도 넘으면 run 실패 `budget_exhausted`.
+compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 응답의 `Usage.Input` 또는 `inputChars / 2.4`가 역할의 `context_tokens` 50% 이상이면 checkpoint compaction을 한 번 실행한다. 같은 응답 관측은 다시 arm하지 않으며 delta 응답의 Input은 트리거가 아니다. packet·보호 group과 유지 suffix는 그대로 두고, 제거한 group으로 만든 delta와 기계 필드를 merge한 `# Checkpoint`를 packet 바로 뒤에 넣는다. low-water 25%, checkpoint 상한 5%, 환산 2.4는 고정 상수다. compaction 실패는 `compaction_failed`이며 계속 진행하지 않는다.
+
+그 뒤 `items`의 총 문자 수가 역할별 문자 상한(`context_tokens × 2.4`, §17.1)을 넘을 때만 마지막 방어선으로 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output; <args 머리 80자>; read_output "<call_id>"]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 기존 항목 변경은 compaction과 이 예외 경로뿐이다. 그래도 넘으면 run 실패 `budget_exhausted`.
 
 ### 7.6 예산과 무진전
 
 - `max_total_tokens`(기본 1,000,000, run당 `Input − CachedInput + Output` 누적: 캐시에서 읽지 않은 입력과 출력. 캐시 적중이 입력의 90% 이상이라 전체 입력으로 세면 작은 Task도 끊긴다, 2026-10-06 P2 운영 관측)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
 - 재시작 뒤 이어 가는 implement run의 한도는 같은 attempt·round의 앞선 implement run들이 쓴 토큰·시간을 뺀 값이다 (§17.2). 이어 간 run의 첫 응답 비캐시 입력은 재독 비용이므로 예산에서 제외하되 usage는 전액 기록한다. 남은 한도가 0 이하면 새 run을 즉시 `budget_exhausted`로 닫는다.
+- compaction delta 요청과 compaction 뒤 첫 응답의 비캐시 입력도 재독 비용이므로 예산에서 제외한다 (§17.4). 출력은 모두 더하고 events·runs의 usage는 전액 기록한다. §17.2 예산 이월도 delta 요청·응답을 구분해 같은 제외를 적용한다. 대화 복원은 delta 요청을 대화 snapshot으로 사용하지 않는다 (다음 본 요청 전 중단되면 직전 본 대화를 쓴다).
 - 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
 - 스텝 수·tool 호출 수로는 실패시키지 않는다.
 
@@ -907,7 +911,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 - `read_output` 호출 수와 그중 checkpoint 뒤에 같은 경로를 `read_file`로 다시 읽은 횟수.
 - Claude·xAI를 implement에 쓰는 첫 Goal에서 provider별로 반복한다.
 
-**완료 조건.** `TestCompactionTriggersAtHalfWindow`(직전 Input 또는 chars 추정이 50% 이상 → 다음 요청 전 1회, 재arm 없음. 윈도우별 세 값), `TestCompactionKeepsCallPairs`, `TestPlanCompactionIsPure`(같은 items·window → 같은 plan, 부작용 없음), `TestCompactionProtectsPacketAndLatestRound`, `TestCheckpointMechanicalFields`(changed_files·commands·retired_outputs가 git과 receipt에서 나오고 모델 delta의 같은 키는 거부), `TestCompactionMergesCheckpoints`(합집합·교체·null 규칙), `TestCompactionFailureFailsRun`(`compaction_failed`, salvage, attempt 소모), `TestCompactionCostExcludedFromBudget`, `TestElisionStubKeepsHead`, `TestReadOutputReturnsRetiredResult`(이전 run의 것 포함, 모르는 id 거부), `TestCodexBodyEnablesParallelToolCalls`, `TestContextOverflowIsBudgetExhausted`(Codex·Claude 400 본문 fixture → `budget_exhausted`, admission 정지 없음), `TestReadFileHeaderAndDefaultLimit`, `TestRunOutputKeepsTail`, `TestItemsAppendOnlyUntilCompaction`(compaction 전 요청들의 `model_request` Items가 서로 prefix), `TestCodexCacheKeyStablePerAttempt`(round·재개 run의 `session_id`·`prompt_cache_key`가 같다), `TestClaudePacketCacheBreakpoint`. 변경 허용 경로: `core/agent/`, `core/engine/`(`ReadOutput` 콜백, `compaction_failed` 처리), `core/store/events.go`(`call_id`로 `tool_result` 조회), `core/codex/`·`core/claude/`(본문 필드, 400 분류), `roles/implementer/agent.md`·`roles/reviewer/agent.md`, `core/graph/`(failure enum), `docs/core/DESIGN.md`(§4.4 enum·분류, §7.3 tool 표와 `read_file` 기본값, §7.4 잘림 규칙, §7.5 본문, §7.6 예산 제외 규칙, §8.2 `parallel_tool_calls`·`session_id`·`prompt_cache_key`와 400 분류, §16.4 cache_control 위치, §16.4 오류 분류, §1.2 표의 "Context Paging" 행), `docs/core/TASKS.md`. Task는 셋 이상으로 쪼갠다: 병렬 호출·캐시 키·400 분류·부분 읽기·출력 꼬리, 스텁·`read_output`·계측, checkpoint·merge·실패 처리.
+**완료 조건.** `TestCompactionTriggersAtHalfWindow`(직전 Input 또는 chars 추정이 50% 이상 → 다음 요청 전 1회, 재arm 없음. 윈도우별 세 값), `TestCompactionKeepsCallPairs`, `TestPlanCompactionIsPure`(같은 items·window → 같은 plan, 부작용 없음), `TestCompactionProtectsPacketAndLatestRound`, `TestCheckpointMechanicalFields`(changed_files·commands·retired_outputs가 git과 tool 결과에서 나오고 모델 delta의 같은 키는 거부), `TestCompactionMergesCheckpoints`(합집합·교체·null 규칙), `TestCompactionFailureFailsRun`(`compaction_failed`, salvage, attempt 소모), `TestCompactionCostExcludedFromBudget`, `TestElisionStubKeepsHead`, `TestReadOutputReturnsRetiredResult`(이전 run의 것 포함, 모르는 id 거부), `TestCodexBodyEnablesParallelToolCalls`, `TestContextOverflowIsBudgetExhausted`(Codex·Claude 400 본문 fixture → `budget_exhausted`, admission 정지 없음), `TestReadFileHeaderAndDefaultLimit`, `TestRunOutputKeepsTail`, `TestItemsAppendOnlyUntilCompaction`(compaction 전 요청들의 `model_request` Items가 서로 prefix), `TestCodexCacheKeyStablePerAttempt`(round·재개 run의 `session_id`·`prompt_cache_key`가 같다), `TestClaudePacketCacheBreakpoint`. 변경 허용 경로: `core/agent/`, `core/engine/`(`ReadOutput` 콜백, `compaction_failed` 처리), `core/store/events.go`(`call_id`로 `tool_result` 조회), `core/codex/`·`core/claude/`(본문 필드, 400 분류), `roles/implementer/agent.md`·`roles/reviewer/agent.md`, `core/graph/`(failure enum), `docs/core/DESIGN.md`(§4.4 enum·분류, §7.3 tool 표와 `read_file` 기본값, §7.4 잘림 규칙, §7.5 본문, §7.6 예산 제외 규칙, §8.2 `parallel_tool_calls`·`session_id`·`prompt_cache_key`와 400 분류, §16.4 cache_control 위치, §16.4 오류 분류, §1.2 표의 "Context Paging" 행), `docs/core/TASKS.md`. Task는 셋 이상으로 쪼갠다: 병렬 호출·캐시 키·400 분류·부분 읽기·출력 꼬리, 스텁·`read_output`·계측, checkpoint·merge·실패 처리.
 
 ### 17.5 Maestro
 
