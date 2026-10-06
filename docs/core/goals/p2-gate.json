@@ -1,0 +1,56 @@
+{
+  "id": "p2-gate",
+  "title": "merge gate를 프로젝트에 커밋된 theora.gate.json으로 (DESIGN §16.6)",
+  "spec": "docs/core/DESIGN.md §16.6과 그에 맞춰 고친 §2.1·§6·§10·§11·§12를 구현한다. 각 Task는 자기 항목과 이 문장들만 근거로 삼고 다른 Task 범위를 미리 구현하지 않는다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 포맷·vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
+  "tasks": [
+    {
+      "id": "structurecheck-gofmt",
+      "title": "structurecheck가 gofmt 위반을 hard finding으로 보고한다",
+      "spec": "DESIGN §16.6 gofmt 문단: internal/structurecheck가 검사 대상 .go 파일마다 go/format.Source 결과가 원문과 다르면 hard finding(blocking)을 낸다. 기존 제외(.theora·.relay·reparse point)는 그대로. 파싱 실패 파일의 기존 처리와 충돌하지 않게 한다. 완료 조건: TestReportsUnformattedGoFile (internal/structurecheck) — 포맷된 파일은 finding 없음, 정렬 공백이 틀린 파일은 hard finding, .theora 아래의 미포맷 파일은 무시. go run ./cmd/structurecheck -root . 가 이 저장소에서 exit 0. 변경 허용 경로: internal/structurecheck/**, cmd/structurecheck/**.",
+      "deps": [],
+      "touches": [
+        "internal/structurecheck/",
+        "cmd/structurecheck/"
+      ]
+    },
+    {
+      "id": "gate-file",
+      "title": "theora.gate.json 파싱, config의 gate 키 제거, gitops FileAt",
+      "spec": "DESIGN §16.6·§11. (1) core/config: Gate{Commands [][]string; Timeout Duration}와 ParseGate(data []byte) (Gate, error) — DisallowUnknownFields, commands 1개 이상·각 argv 비지 않음, timeout 생략 시 30m. Config에서 Gate 필드와 Default의 gate를 없애고, 설정 파일에 gate 키가 있으면 'gate는 theora.gate.json으로 옮겨졌다'를 포함한 설정 오류. (2) core/gitops: FileAt(ctx, commit, path string) ([]byte, error) — git show <commit>:<path>, 파일이 없으면 errors.Is로 구분되는 오류(ErrFileNotFound). (3) 컴파일이 깨지는 호출부(cmd/theora run.go 등)는 이 Task에서 최소한으로만 맞춘다: 임시로 저장소 루트의 theora.gate.json을 os.ReadFile+ParseGate로 읽어 기존 engine 입력에 넣는다 (base commit에서 읽는 것은 다음 Task). 완료 조건: TestParseGate (core/config: 정상·timeout 기본값·빈 commands·빈 argv·모르는 키), TestConfigRejectsLegacyGateKey, TestConfigDefaultsMatchDesign 통과, TestFileAt (core/gitops: 있는 파일 내용, 없는 파일 ErrFileNotFound). docs/core/DESIGN.md §11 JSON 예시의 \"gate\" 줄과 그 아래 문장의 'p2-gate/gate-file Task가 … 지운다' 부분도 이 커밋에서 지워 TestConfigDefaultsMatchDesign과 일치시킨다. 변경 허용 경로: docs/core/DESIGN.md §11, core/config/**, core/gitops/**, cmd/theora/run.go·run_test.go·main.go·main_test.go (컴파일·init 기본값 맞춤만).",
+      "deps": [],
+      "touches": [
+        "core/config/",
+        "core/gitops/",
+        "cmd/theora/run.go",
+        "cmd/theora/main.go",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "engine-gate",
+      "title": "엔진이 통합 브랜치 쪽 commit의 gate 파일로 검사하고 run이 시작 시 확인한다",
+      "spec": "DESIGN §16.6 '엔진이 읽는 버전'·'theora run 시작 검사'. 후보 worktree gate는 attempt base_commit의, 병합 tree gate는 새 head의 theora.gate.json을 gitops.FileAt+config.ParseGate로 읽어 실행한다. 없거나 틀리면 그 gate run은 실패하고 출력에 이유를 적는다 (실패 종류는 기존 gate_failed·merged_gate_failed). packet의 Gate commands도 base의 파일에서 온다. engine 입력에서 고정 gate 명령·timeout을 없앤다. cmd/theora run: 시작 시 통합 브랜치 head에 유효한 theora.gate.json이 없으면 'theora.gate.json을 정의하라'로 exit 2 (앞 Task의 임시 os.ReadFile 제거). 완료 조건: TestGateUsesBaseCommitFile (core/engine — 후보가 theora.gate.json을 항상 성공하는 명령으로 바꿔도 base의 실패하는 gate로 검사되어 gate_failed), TestMergedGateUsesHeadFile, TestMissingGateFileFailsGate, TestRunRequiresGateFile (cmd/theora). 변경 허용 경로: core/engine/**, core/agent/packet.go·packet_test.go, cmd/theora/run.go·run_test.go.",
+      "deps": [
+        "structurecheck-gofmt",
+        "gate-file"
+      ],
+      "touches": [
+        "core/engine/",
+        "core/agent/",
+        "cmd/theora/run.go"
+      ]
+    },
+    {
+      "id": "gate-cli",
+      "title": "theora gate 명령, init 초안, theora structurecheck 제거",
+      "spec": "DESIGN §16.6 'theora gate'·'theora init의 초안'·'지우는 것', §10. (1) theora gate [--project]: 현재 tree의 theora.gate.json을 core/gate로 실행, 명령마다 argv·exit code·출력, 전부 0이면 exit 0·실패 1·파일 없음/틀림 2, .theora/config가 없어도 동작. (2) init: theora.gate.json이 없을 때만 §16.6 표대로 초안을 쓰고 출력·'확인 후 커밋하라' 안내, 해당 없으면 쓰지 않음. (3) theora structurecheck 명령·cmd/theora/structurecheck.go·structurecheck_test.go 제거, usage 문자열 갱신. (4) README.md 시작 절의 structurecheck·gate 설명을 §16.6에 맞춘다. 완료 조건: TestGateCommand (통과·실패·파일 없음 세 경우의 exit code와 출력에 argv), TestInitDraftsGateFile (go.mod·Cargo.toml·package.json(test script 유무)·pyproject.toml·없음·이미 있음), TestArgumentsAndVersion에 gate 인자 case, cmd/theora ≤ 1,200. 변경 허용 경로: cmd/theora/**, README.md 시작 절.",
+      "deps": [
+        "engine-gate"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "README.md"
+      ]
+    }
+  ]
+}
