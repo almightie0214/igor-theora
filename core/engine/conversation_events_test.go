@@ -1,0 +1,172 @@
+package engine
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestConversationFromEventsDropsUnansweredCalls(t *testing.T) {
+	packet := codex.Item{Kind: "message", Role: "user", Text: "task packet"}
+	reasoning := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque"}`)}
+	message := codex.Item{Kind: "message", Role: "assistant", Text: "Inspect the tree."}
+	unanswered := codex.Item{Kind: "function_call", CallID: "missing", Name: "git_diff", Arguments: `{}`}
+	answered := codex.Item{Kind: "function_call", CallID: "done", Name: "git_status", Arguments: `{}`}
+	output := codex.Item{Kind: "function_call_output", CallID: "done", Output: "clean"}
+	request := conversationJSONEvent(t, agent.ModelRequest, codex.Request{Items: []codex.Item{packet}})
+	response := conversationJSONEvent(t, agent.ModelResponse, codex.Response{
+		Status: "completed", Items: []codex.Item{reasoning, unanswered, message, answered},
+	})
+	result := conversationJSONEvent(t, agent.ToolResult, output)
+	tests := []struct {
+		name   string
+		events []store.Event
+		want   []codex.Item
+		ok     bool
+	}{
+		{"one answered call", []store.Event{request, response, result}, []codex.Item{packet, reasoning, message, answered, output}, true},
+		{"no request", []store.Event{response, result}, nil, false},
+		{"no events", nil, nil, false},
+		{"request only", []store.Event{request}, []codex.Item{packet}, true},
+		{"no results", []store.Event{request, response}, []codex.Item{packet, reasoning, message}, true},
+		{"incomplete response", []store.Event{request, conversationJSONEvent(t, agent.ModelResponse, codex.Response{
+			Status: "incomplete", Items: []codex.Item{reasoning, unanswered, message, answered},
+		})}, []codex.Item{packet, reasoning, message}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conversation, ok, err := conversationFromEvents(tt.events)
+			if err != nil || ok != tt.ok {
+				t.Fatalf("ok=%v err=%v, want ok=%v", ok, err, tt.ok)
+			}
+			if !ok {
+				if conversation != nil {
+					t.Fatal("absent conversation must be nil")
+				}
+				return
+			}
+			if conversation == nil || !reflect.DeepEqual(conversation.Items, tt.want) {
+				t.Fatalf("conversation=%+v, want items=%+v", conversation, tt.want)
+			}
+		})
+	}
+	t.Run("broken payload", func(t *testing.T) {
+		conversation, ok, err := conversationFromEvents([]store.Event{request, {Kind: agent.ModelResponse, Payload: `{`}})
+		if err == nil || ok || conversation != nil {
+			t.Fatalf("conversation=%v ok=%v err=%v", conversation, ok, err)
+		}
+	})
+}
+
+func TestConversationFromEventsUsesLastRequest(t *testing.T) {
+	packet := codex.Item{Kind: "message", Role: "user", Text: "task packet"}
+	call := codex.Item{Kind: "function_call", CallID: "old", Name: "read_file", Arguments: `{"path":"file.go"}`}
+	full := codex.Item{Kind: "function_call_output", CallID: "old", Output: "full old output"}
+	elided := full
+	elided.Output = "[elided: 15 bytes of read_file output]"
+	round := codex.Item{Kind: "message", Role: "user", Text: "# Round 2"}
+	last := []codex.Item{packet, call, elided, round}
+	events := []store.Event{
+		conversationJSONEvent(t, agent.ModelRequest, codex.Request{Items: []codex.Item{packet}}),
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Items: []codex.Item{call}}),
+		conversationJSONEvent(t, agent.ToolResult, full),
+		conversationJSONEvent(t, agent.ModelRequest, codex.Request{Items: last}),
+		conversationJSONEvent(t, agent.Note, map[string]string{"provider_error": "cancelled"}),
+	}
+	before := append([]store.Event(nil), events...)
+	conversation, ok, err := conversationFromEvents(events)
+	if err != nil || !ok || conversation == nil || !reflect.DeepEqual(conversation.Items, last) {
+		t.Fatalf("conversation=%+v ok=%v err=%v, want=%+v", conversation, ok, err, last)
+	}
+	if !reflect.DeepEqual(events, before) {
+		t.Fatal("input events changed")
+	}
+	conversation.Items[0].Text = "changed"
+	again, ok, err := conversationFromEvents(events)
+	if err != nil || !ok || !reflect.DeepEqual(again.Items, last) {
+		t.Fatalf("second call changed: %+v, %v", again, err)
+	}
+}
+
+func TestConversationFromEventsMatchesCallIDs(t *testing.T) {
+	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
+	a := codex.Item{Kind: "function_call", CallID: "a", Name: "read_file", Arguments: `{}`}
+	b := a
+	b.CallID = "b"
+	outA := codex.Item{Kind: "function_call_output", CallID: "a", Output: "output a"}
+	outB := codex.Item{Kind: "function_call_output", CallID: "b", Output: "output b"}
+	stray := codex.Item{Kind: "function_call_output", CallID: "unknown", Output: "not paired"}
+	events := []store.Event{
+		conversationJSONEvent(t, agent.ModelRequest, codex.Request{Items: []codex.Item{packet}}),
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Status: "completed", Items: []codex.Item{a, b}}),
+		conversationJSONEvent(t, agent.ToolCall, b),
+		conversationJSONEvent(t, agent.ToolResult, outB),
+		conversationJSONEvent(t, agent.ToolResult, stray),
+		conversationJSONEvent(t, agent.ToolResult, outA),
+	}
+	conversation, ok, err := conversationFromEvents(events)
+	want := []codex.Item{packet, a, b, outB, outA}
+	if err != nil || !ok || conversation == nil || !reflect.DeepEqual(conversation.Items, want) {
+		t.Fatalf("conversation=%+v ok=%v err=%v, want=%+v", conversation, ok, err, want)
+	}
+}
+
+func TestConversationFromEventsRejectsBrokenPayloads(t *testing.T) {
+	request := conversationJSONEvent(t, agent.ModelRequest, codex.Request{})
+	tests := []store.Event{
+		{Seq: 2, Kind: agent.ModelRequest, Payload: `{"Items":"wrong"}`},
+		{Seq: 2, Kind: agent.ModelResponse, Payload: `{"Items":[{"content":42}]}`},
+		{Seq: 2, Kind: agent.ToolResult, Payload: `{"type":"function_call_output","output":42}`},
+		{Seq: 2, Kind: agent.ToolCall, Payload: `{`},
+		{Seq: 2, Kind: agent.Note, Payload: `{`},
+	}
+	for _, event := range tests {
+		t.Run(event.Kind, func(t *testing.T) {
+			conversation, ok, err := conversationFromEvents([]store.Event{request, event})
+			if err == nil || ok || conversation != nil {
+				t.Fatalf("conversation=%+v ok=%v err=%v", conversation, ok, err)
+			}
+			if !strings.Contains(err.Error(), event.Kind+" event 2") {
+				t.Fatalf("error lacks event context: %v", err)
+			}
+		})
+	}
+}
+
+func TestConversationFromEventsKeepsThinkingBlocks(t *testing.T) {
+	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
+	thinking := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"plan","signature":"signed"}`)}
+	redacted := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"redacted_thinking","data":"opaque"}`)}
+	events := []store.Event{
+		conversationJSONEvent(t, agent.ModelRequest, codex.Request{Items: []codex.Item{packet, thinking}}),
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Items: []codex.Item{redacted}}),
+	}
+	conversation, ok, err := conversationFromEvents(events)
+	want := []codex.Item{packet, thinking, redacted}
+	if err != nil || !ok || conversation == nil || !reflect.DeepEqual(conversation.Items, want) {
+		t.Fatalf("conversation=%+v ok=%v err=%v, want=%+v", conversation, ok, err, want)
+	}
+	if _, err := json.Marshal(codex.Request{Items: conversation.Items}); err != nil {
+		t.Fatalf("restored conversation cannot be sent: %v", err)
+	}
+}
+
+func TestRestartMessage(t *testing.T) {
+	want := "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
+	if restartMessage != want {
+		t.Fatalf("restart message=%q", restartMessage)
+	}
+}
+
+func conversationJSONEvent(t *testing.T, kind string, value any) store.Event {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.Event{Kind: kind, Payload: string(payload)}
+}
