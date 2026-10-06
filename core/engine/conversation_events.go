@@ -18,30 +18,34 @@ const restartMessage = "# Restart\n프로세스가 재시작됐다. 마지막 �
 // The restart message is deliberately not part of Prior: agent.Run appends it
 // through RoundMessage when the caller continues an interrupted round.
 func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, error) {
+	requests, err := RunRequests(events)
+	if err != nil {
+		return nil, false, err
+	}
 	var items []codex.Item
 	found, delta := false, false
+	requestIndex := 0
 	for _, event := range events {
 		if !json.Valid([]byte(event.Payload)) {
 			return nil, false, fmt.Errorf("parse %s event %d: invalid JSON", event.Kind, event.Seq)
 		}
 		if event.Kind == agent.ModelRequest {
-			var request codex.Request
-			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
-				return nil, false, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
+			delta = requests[requestIndex].Instructions == agent.CheckpointInstructions
+			if !delta {
+				items = requests[requestIndex].Items
+				found = true
 			}
-			delta = request.Instructions == agent.CheckpointInstructions
-		}
-		if delta && (event.Kind == agent.ModelRequest || event.Kind == agent.ModelResponse) {
+			requestIndex++
 			continue
 		}
-		added, err := conversationEventItems(event)
-		if err != nil {
-			return nil, false, err
+		if delta && event.Kind == agent.ModelResponse {
+			continue
 		}
-		if event.Kind == agent.ModelRequest {
-			items = added
-			found = true
-		} else if found {
+		added, err := agent.EventItems(agent.EventRecord{Kind: event.Kind, Payload: event.Payload})
+		if err != nil {
+			return nil, false, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
+		}
+		if found {
 			items = append(items, added...)
 		}
 	}
@@ -51,44 +55,40 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 	return &agent.Conversation{Items: answeredConversationItems(items)}, true, nil
 }
 
-// These are the values marshaled by agent's Sink, not provider wire requests.
-func conversationEventItems(event store.Event) ([]codex.Item, error) {
-	var items []codex.Item
-	var err error
-	switch event.Kind {
-	case agent.ModelRequest, agent.ModelResponse:
-		items, err = conversationModelItems([]byte(event.Payload))
-	case agent.ToolResult:
-		var output codex.Item
-		err = json.Unmarshal([]byte(event.Payload), &output)
-		items = []codex.Item{output}
+// RunRequests assembles one run's requests from events in sequence order.
+func RunRequests(events []store.Event) ([]codex.Request, error) {
+	records := make([]agent.EventRecord, len(events))
+	for i, event := range events {
+		records[i] = agent.EventRecord{Kind: event.Kind, Payload: event.Payload}
 	}
-	if err != nil {
-		return nil, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
-	}
-	return items, nil
+	return agent.AssembleRequests(records)
 }
 
-func conversationModelItems(payload []byte) ([]codex.Item, error) {
-	var model struct{ Items []json.RawMessage }
-	if err := json.Unmarshal(payload, &model); err != nil {
+// RunRequestEvents expands referenced requests for text display. Full snapshots
+// retain their original JSON formatting; the input events are never changed.
+func RunRequestEvents(events []store.Event) ([]store.Event, error) {
+	requests, err := RunRequests(events)
+	if err != nil {
 		return nil, err
 	}
-	items := make([]codex.Item, 0, len(model.Items))
-	for _, raw := range model.Items {
-		var item codex.Item
-		if err := json.Unmarshal(raw, &item); err != nil {
-			return nil, err
+	events = append([]store.Event(nil), events...)
+	index := 0
+	for i, event := range events {
+		if event.Kind != agent.ModelRequest {
+			continue
 		}
-		// Claude reasoning is marshaled as the raw signed thinking block,
-		// whereas Codex reasoning carries type=reasoning.
-		if item.Kind == "thinking" || item.Kind == "redacted_thinking" {
-			item.Kind = "reasoning"
-			item.Raw = append(json.RawMessage(nil), raw...)
+		var snapshot struct{ Items json.RawMessage }
+		json.Unmarshal([]byte(event.Payload), &snapshot)
+		if snapshot.Items == nil {
+			payload, err := json.Marshal(requests[index])
+			if err != nil {
+				return nil, err
+			}
+			events[i].Payload = string(payload)
 		}
-		items = append(items, item)
+		index++
 	}
-	return items, nil
+	return events, nil
 }
 
 func answeredConversationItems(items []codex.Item) []codex.Item {

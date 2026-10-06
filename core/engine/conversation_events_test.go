@@ -156,6 +156,65 @@ func TestConversationFromEventsKeepsThinkingBlocks(t *testing.T) {
 	}
 }
 
+func TestConversationFromEventsReadsRequestRefs(t *testing.T) {
+	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
+	call := codex.Item{Kind: "function_call", CallID: "done", Name: "read_file", Arguments: `{}`}
+	output := codex.Item{Kind: "function_call_output", CallID: "done", Output: "output"}
+	initial := conversationJSONEvent(t, agent.ModelRequest, codex.Request{Instructions: "contract", Items: []codex.Item{packet}})
+	initial.Seq = 1
+	events := []store.Event{
+		initial,
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Items: []codex.Item{call}}),
+		conversationJSONEvent(t, agent.ToolResult, output),
+		{Kind: agent.ModelRequest, Payload: `{"Keep":1,"Append":[{"response":0,"index":0},{"tool_result":"done"}]}`},
+		conversationJSONEvent(t, agent.ModelRequest, map[string]any{"Instructions": agent.CheckpointInstructions, "Keep": 0, "Append": []any{map[string]any{"item": packet}}}),
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "checkpoint draft"}}}),
+	}
+	want := []codex.Item{packet, call, output}
+	conversation, ok, err := conversationFromEvents(events)
+	if err != nil || !ok || !reflect.DeepEqual(conversation.Items, want) {
+		t.Fatalf("conversation=%+v ok=%v err=%v", conversation, ok, err)
+	}
+	requests, err := RunRequests(events)
+	if err != nil || len(requests) != 3 || requests[1].Instructions != "contract" || !reflect.DeepEqual(requests[1].Items, want) {
+		t.Fatalf("requests=%+v err=%v", requests, err)
+	}
+	bad := append(append([]store.Event(nil), events...), store.Event{Kind: agent.ModelRequest, Payload: `{"Keep":50,"Append":[]}`})
+	if conversation, ok, err := conversationFromEvents(bad); err == nil || ok || conversation != nil {
+		t.Fatalf("bad references: conversation=%+v ok=%v err=%v", conversation, ok, err)
+	}
+}
+
+func TestRunRequestEventsLeavesStoredEventsUnchanged(t *testing.T) {
+	events := []store.Event{
+		{Seq: 1, Kind: agent.ModelRequest, Payload: ` {"Instructions":"contract","Items":[]} `},
+		{Seq: 2, Kind: agent.ModelRequest, Payload: `{"Keep":0,"Append":[{"item":{"type":"message","role":"user","content":[{"text":"new"}]}}]}`},
+	}
+	before := append([]store.Event(nil), events...)
+	expanded, err := RunRequestEvents(events)
+	if err != nil || len(expanded) != 2 {
+		t.Fatalf("expanded=%+v err=%v", expanded, err)
+	}
+	if expanded[0] != events[0] || strings.Contains(expanded[1].Payload, `"Append"`) || !strings.Contains(expanded[1].Payload, `"Items"`) {
+		t.Fatalf("incorrect projection: %+v", expanded)
+	}
+	if !reflect.DeepEqual(before, events) {
+		t.Fatal("stored events changed")
+	}
+	original, err := RunRequests(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected, err := RunRequests(expanded)
+	if err != nil || !reflect.DeepEqual(projected, original) {
+		t.Fatalf("projected=%+v original=%+v err=%v", projected, original, err)
+	}
+	_, err = RunRequestEvents([]store.Event{{Kind: agent.ModelRequest, Payload: `{"Keep":0,"Append":[{"item":{"type":"unknown"}}]}`}})
+	if err == nil {
+		t.Fatal("unsupported item serialization succeeded")
+	}
+}
+
 func TestRestartMessage(t *testing.T) {
 	want := "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
 	if restartMessage != want {

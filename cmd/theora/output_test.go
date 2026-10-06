@@ -243,6 +243,58 @@ func TestLogCompactsRepeatedRequests(t *testing.T) {
 	assertRawRequests(t, dir, s, id, payloads)
 }
 
+func TestLogAssemblesRequestRefs(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	payloads := []string{
+		`{"Model":"model","Effort":"high","Instructions":"contract","Tools":[],"Keep":0,"Append":[{"item":{"type":"message","role":"user","content":[{"type":"input_text","text":"packet"}]}}]}`,
+		`{"Items":[{"type":"function_call","call_id":"a","name":"read_file","arguments":"{}"}]}`,
+		`{"type":"function_call_output","call_id":"a","output":"full output"}`,
+		`{"Model":"model","Effort":"high","Keep":1,"Append":[{"response":0,"index":0},{"tool_result":"a"}]}`,
+	}
+	kinds := []string{"model_request", "model_response", "tool_result", "model_request"}
+	for i, payload := range payloads {
+		if err := s.AppendEvent(ctx, id, kinds[i], payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, text, stderr := invoke(t, dir, "log", "g/t")
+	if code != 0 || stderr != "" || strings.Contains(text, `"Append"`) || strings.Contains(text, `"Keep"`) {
+		t.Fatalf("assembled log: %d %q %s", code, text, stderr)
+	}
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	marker := "2026-01-02T03:04:05Z model_request instructions: same as first request (8 chars) "
+	want := []codex.Item{
+		{Kind: "function_call", CallID: "a", Name: "read_file", Arguments: `{}`},
+		{Kind: "function_call_output", CallID: "a", Output: "full output"},
+	}
+	if len(lines) != 5 || !strings.Contains(lines[1], `"Instructions":"contract"`) || !strings.Contains(lines[1], `"text":"packet"`) {
+		t.Fatalf("first request: %q", text)
+	}
+	assertRequestDeltas(t, lines[4:], marker, [][]codex.Item{want})
+	assertRawRequests(t, dir, s, id, payloads)
+}
+
+func TestLogRejectsInvalidRequestRefs(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	if err := s.AppendEvent(context.Background(), id, "model_request", `{"Keep":20,"Append":[]}`, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := invoke(t, dir, "log", "g/t")
+	if code == 0 || !strings.Contains(stderr, "Keep 20") {
+		t.Fatalf("invalid references accepted: %d %s", code, stderr)
+	}
+	code, text, stderr := invoke(t, dir, "log", "g/t", "--raw")
+	if code != 0 || stderr != "" || !strings.Contains(text, `{"Keep":20,"Append":[]}`) {
+		t.Fatalf("raw should not assemble: %d %q %s", code, text, stderr)
+	}
+}
+
 func assertRequestDeltas(t *testing.T, lines []string, prefix string, deltas [][]codex.Item) {
 	for i, wantItems := range deltas {
 		if !strings.HasPrefix(lines[i], prefix) {
