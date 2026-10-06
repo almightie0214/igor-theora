@@ -36,6 +36,7 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 - **DESIGN을 먼저 고치는 경우** 그 문장을 테스트가 파싱하면(§5 schema, §11 config JSON) base가 빨개진다. 문서 변경을 그 코드를 고치는 Task의 허용 경로에 넣거나, 그 Task를 다른 Task의 `deps` 첫머리에 둔다.
 - **크기**: 한 Task는 production 250줄 안팎. 더 크면 처음부터 쪼갠다. `deps`는 진짜 순서만, `touches`는 파일 단위로 좁혀 병렬을 살린다.
 - spec에 "전체 검사는 gate가 한다"를 쓰고 implementer에게 전체 테스트를 시키지 않는다.
+- spec이 **읽을 DESIGN 절 번호**를 적는다 (예: "§17.3과 §7.3의 tool 표"). 절을 가리키지 않으면 implementer가 995줄 전체(약 10만 자)를 읽는다 (DESIGN §12).
 
 ## 3. 감시
 
