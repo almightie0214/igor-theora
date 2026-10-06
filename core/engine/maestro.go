@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -166,6 +167,10 @@ func (e *Engine) collectMaestro() error {
 }
 
 func (e *Engine) runMaestro(ctx context.Context, a *attemptState, packet string) error {
+	return e.runMaestroMode(ctx, a, packet, false)
+}
+
+func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet string, once bool) error {
 	err := e.removeTaskTree(ctx, a.worktree, "")
 	if err == nil {
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
@@ -174,6 +179,7 @@ func (e *Engine) runMaestro(ctx context.Context, a *attemptState, packet string)
 		spec := e.agentSpec(ctx, a, "maestro")
 		spec.Packet, spec.CacheKey = packet, fmt.Sprintf("%s/%s/maestro", a.task.GoalID, a.task.ID)
 		spec.Actions = maestroActions{ctx, e, ref(a.task)}
+		spec.MaestroOnce = once
 		var result agent.Result
 		result, err = agent.Run(ctx, spec)
 		a.result = result.Maestro
@@ -193,7 +199,11 @@ func (e *Engine) runMaestro(ctx context.Context, a *attemptState, packet string)
 	if closeErr != nil {
 		return closeErr
 	}
-	return e.removeTaskTree(writeCtx, a.worktree, "")
+	cleanupErr := e.removeTaskTree(writeCtx, a.worktree, "")
+	if once {
+		return errors.Join(err, cleanupErr)
+	}
+	return cleanupErr
 }
 
 // Startup discards interrupted Maestro reads; no attempt work or budget is

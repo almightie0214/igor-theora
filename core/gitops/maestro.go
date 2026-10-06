@@ -32,8 +32,8 @@ func (r *Repo) maestroPath(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if filepath.Base(path) != "maestro" {
-		return "", errors.New("empty branch requires the maestro detached worktree")
+	if name := filepath.Base(path); name != "maestro" && name != "build" {
+		return "", errors.New("empty branch requires the maestro or build detached worktree")
 	}
 	return path, nil
 }

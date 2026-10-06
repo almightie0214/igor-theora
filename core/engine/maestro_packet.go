@@ -20,11 +20,19 @@ type goalTaskDefinition struct {
 }
 
 func (e *Engine) maestroPacket(ctx context.Context, task graph.Task, runs []store.Run) (string, error) {
+	in, err := e.maestroInput(ctx, task, runs)
+	if err != nil {
+		return "", err
+	}
+	return agent.BuildMaestroPacket(in), nil
+}
+
+func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store.Run) (agent.MaestroPacketInput, error) {
 	in := agent.MaestroPacketInput{TaskID: task.ID, TaskTitle: task.Title, TaskSpec: task.Spec,
 		Status: string(task.Status), Attempt: task.Attempt, BlockedReason: task.BlockedReason}
 	goal, err := e.maestroGoal(ctx, task.GoalID)
 	if err != nil {
-		return "", err
+		return in, err
 	}
 	in.GoalTitle, in.GoalSpec, in.GoalJSON = goal.Title, goal.Spec, goal.JSON
 	in.History, in.MaestroSoFar = maestroHistory(runs)
@@ -33,7 +41,7 @@ func (e *Engine) maestroPacket(ctx context.Context, task graph.Task, runs []stor
 	}
 	rows, err := e.deps.Store.Usage(ctx, task.GoalID)
 	if err != nil {
-		return "", err
+		return in, err
 	}
 	for _, row := range rows {
 		if row.ID == task.ID {
@@ -42,14 +50,14 @@ func (e *Engine) maestroPacket(ctx context.Context, task graph.Task, runs []stor
 	}
 	messages, err := e.deps.Store.OperatorMessages(ctx, ref(task))
 	if err != nil {
-		return "", err
+		return in, err
 	}
 	var b strings.Builder
 	for _, message := range messages {
 		fmt.Fprintf(&b, "%s %s\n", message.At.Format("2006-01-02T15:04:05Z07:00"), message.Payload)
 	}
 	in.OperatorMessages = b.String()
-	return agent.BuildMaestroPacket(in), nil
+	return in, nil
 }
 
 type registeredGoal struct{ Title, Spec, JSON string }

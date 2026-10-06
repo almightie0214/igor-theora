@@ -24,6 +24,8 @@ type Clock interface {
 
 type Git interface {
 	Head(context.Context) (string, error)
+	CommitExists(context.Context, string) (bool, error)
+	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
@@ -77,6 +79,9 @@ type Deps struct {
 	RunAllow                              [][]string
 	ProjectPath, Branch, RoleContractsDir string
 	Logger                                *slog.Logger
+	// Revision and BuildCommand default to build info and the §6 executor.
+	Revision     func() string
+	BuildCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 }
 
 type taskKey struct{ goal, task string }
@@ -103,6 +108,11 @@ type Engine struct {
 	authStamp               time.Time
 	authProvider            string
 	authNotified            map[int64]bool
+	stateMu                 sync.Mutex
+	state                   runState
+	buildChecked, buildOn   bool
+	buildHead               string
+	buildFailed             map[string]bool
 }
 
 func New(deps Deps) *Engine {
@@ -112,7 +122,14 @@ func New(deps Deps) *Engine {
 	if deps.Logger == nil {
 		deps.Logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	return &Engine{deps: deps, active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState)}
+	if deps.Revision == nil {
+		deps.Revision = binaryRevision
+	}
+	if deps.BuildCommand == nil {
+		deps.BuildCommand = gate.RunCommand
+	}
+	return &Engine{deps: deps, active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+		state: runState{BinaryRevision: deps.Revision()}}
 }
 
 func validateDeps(deps Deps) error {

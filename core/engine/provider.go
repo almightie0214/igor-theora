@@ -82,6 +82,7 @@ func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cau
 	e.authPaused = true
 	e.authProvider = provider
 	e.authStamp = e.authTime()
+	e.stateAuth(true, provider)
 	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
 }
 
@@ -106,6 +107,7 @@ func (e *Engine) canStart() bool {
 			return false
 		}
 		e.authPaused = false
+		e.stateAuth(false, "")
 	}
 	return !e.deps.Clock.Now().Before(e.startAfter)
 }

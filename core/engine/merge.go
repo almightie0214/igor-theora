@@ -37,6 +37,7 @@ func (e *Engine) pushAfterMerge(ctx context.Context, a *attemptState) {
 		err = e.deps.Git.Push(ctx, remote, e.deps.Branch)
 		message = "push failed"
 	}
+	e.statePush(err != nil)
 	if err != nil {
 		code := -1
 		var exit *exec.ExitError

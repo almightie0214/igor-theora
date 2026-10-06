@@ -22,14 +22,14 @@ func (e *Engine) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := e.collect(ctx); err != nil {
-		return err
-	}
-	if err := e.collectMaestro(); err != nil {
+	if err := e.collectCompleted(ctx); err != nil {
 		return err
 	}
 	if e.stopping {
 		return nil
+	}
+	if err := e.checkRebuild(ctx); err != nil {
+		return err
 	}
 	ready, err := e.ready(ctx)
 	if err != nil {
@@ -148,6 +148,13 @@ func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptStat
 	}()
 }
 
+func (e *Engine) collectCompleted(ctx context.Context) error {
+	if err := e.collect(ctx); err != nil {
+		return err
+	}
+	return e.collectMaestro()
+}
+
 func (e *Engine) collect(ctx context.Context) error {
 	for key, j := range e.active {
 		select {
@@ -180,7 +187,15 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	for {
 		if err := e.Tick(ctx); err != nil {
-			return errors.Join(err, e.stop(ctx))
+			stopErr := e.stop(ctx)
+			var restart *ErrRestartInto
+			if errors.As(err, &restart) {
+				if stopErr != nil {
+					return stopErr
+				}
+				e.stateRestart("rebuild: " + e.buildHead)
+			}
+			return errors.Join(err, stopErr)
 		}
 		if err := e.deps.Clock.Wait(ctx, e.deps.Limits.TickInterval); err != nil {
 			return errors.Join(err, e.stop(ctx))
