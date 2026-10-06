@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,7 +64,7 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 		if ctx.Err() != nil || code == 0 {
 			return 0, nil
 		}
-		if previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
+		if code != 3 && previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
 			opts.logger.Warn("new child binary failed; returning to previous binary", "binary", binary, "exit", code, "error", err)
 			failed[binary] = true
 			binary, previous = previous, ""
@@ -78,10 +79,7 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 			failures.at, failures.exits = nil, nil
 		} else {
 			previous = ""
-			if err := failures.retry(ctx, cfg, opts, code, string(tail.data)); err != nil {
-				if ctx.Err() != nil {
-					return 0, nil
-				}
+			if err := failures.retry(ctx, cfg, opts, code, string(tail.data)); err != nil && ctx.Err() == nil {
 				return 1, err
 			}
 		}
@@ -172,14 +170,19 @@ func (f *parentFailures) ask(ctx context.Context, cfg config.Config, opts parent
 	if err != nil {
 		return err
 	}
+	state, err := readRunState(cfg.Project.Path)
+	if err != nil {
+		return errors.Join(err, closeDeps())
+	}
+	// readRunState parsed every RawMessage from valid JSON.
+	deps.ObservedState, _ = json.Marshal(state)
 	task, err := parentTask(ctx, deps.Store)
 	if err == nil {
 		f.queries = append(f.queries, opts.clock.Now())
 		err = opts.once(ctx, deps, engine.Trigger{Task: task, Stderr: stderr, Exits: append([]int(nil), f.exits...)})
 	}
-	closeErr := closeDeps()
 	var decision *engine.ErrMaestroResult
-	if closeErr != nil {
+	if closeErr := closeDeps(); closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
 	if !errors.As(err, &decision) {

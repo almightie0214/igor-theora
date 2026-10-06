@@ -21,22 +21,25 @@ func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []stor
 			return nil, err
 		}
 	}
-	c = automaticMaestro(task, runs)
-	if c == nil {
+	if c = automaticMaestro(task, runs); c == nil {
 		return nil, nil
 	}
-	c.counted, err = e.deps.Store.CountAutomaticMaestroRuns(ctx, ref(task))
-	if err != nil {
+	if c.counted, err = e.deps.Store.CountAutomaticMaestroRuns(ctx, ref(task)); err != nil {
 		return nil, err
 	}
 	if c.counted >= 5 {
-		events, err := e.deps.Store.Events(ctx, runs[len(runs)-1].ID)
-		if err != nil {
-			return nil, err
-		}
 		var seq int64
-		if len(events) > 0 {
-			seq = events[len(events)-1].Seq
+		for i := len(runs) - 1; i >= 0; i-- {
+			if runs[i].Stage == "maestro" {
+				events, err := e.deps.Store.Events(ctx, runs[i].ID)
+				if err != nil {
+					return nil, err
+				}
+				if len(events) > 0 {
+					seq = events[len(events)-1].Seq
+				}
+				break
+			}
 		}
 		return nil, e.maestroLimit(ctx, c.blockedRun, seq)
 	}
@@ -75,9 +78,7 @@ func messageMaestro(task graph.Task, runs []store.Run, messages []store.Event) *
 		if run.Status == "succeeded" {
 			return nil
 		}
-		switch run.Failure {
-		case "", graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
-		default:
+		if run.Failure != "" && run.Failure != graph.ProviderUnavailable && run.Failure != graph.ProviderRejected && run.Failure != graph.Interrupted {
 			c.counted++
 		}
 	}

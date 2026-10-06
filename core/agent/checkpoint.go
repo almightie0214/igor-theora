@@ -288,7 +288,14 @@ func trimCheckpoint(value *checkpoint, window int) ([]byte, error) {
 		}
 		chars -= removed
 	}
-	return json.Marshal(value)
+	data, err = json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	if float64(utf8.RuneCount(data)+len("# Checkpoint\n")) > cap {
+		return nil, errors.New("checkpoint exceeds character cap after encoding")
+	}
+	return data, nil
 }
 
 func oldestCheckpointSize[T interface{ omittedCount() int }](entries []T) int {
