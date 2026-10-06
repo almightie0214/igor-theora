@@ -11,6 +11,7 @@ import (
 type Request struct {
 	Provider                           string `json:"-"`
 	Model, Effort, Instructions, RunID string
+	CacheKey                           string
 	ServiceTier                        string
 	Items                              []Item
 	Tools                              []ToolSpec
@@ -29,12 +30,22 @@ type ToolSpec struct {
 type Usage struct{ Input, Output, CachedInput int }
 
 type Response struct {
-	Items         []Item
-	Usage         Usage
-	Status, Error string
+	Items                    []Item
+	Usage                    Usage
+	Status, Error, ErrorCode string
 }
 
 var ErrProviderUnavailable = errors.New("provider_unavailable")
+
+var ErrContextOverflow = errors.New("provider context window exceeded")
+
+// cacheID defaults to the run id for callers without an attempt cache key.
+func (r Request) cacheID() string {
+	if r.CacheKey != "" {
+		return r.CacheKey
+	}
+	return r.RunID
+}
 
 type ErrProviderRejected struct {
 	Status int
@@ -108,9 +119,10 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		items = []Item{}
 	}
 	body := map[string]any{"model": req.Model, "instructions": req.Instructions,
-		"input": items, "tools": toolList, "parallel_tool_calls": false,
-		"reasoning": map[string]string{"effort": req.Effort, "summary": "auto"},
-		"store":     false, "stream": true}
+		"input": items, "tools": toolList, "parallel_tool_calls": true,
+		"prompt_cache_key": req.cacheID(),
+		"reasoning":        map[string]string{"effort": req.Effort, "summary": "auto"},
+		"store":            false, "stream": true}
 	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
 	if include || len(req.Tools) > 0 {
 		body["tool_choice"] = "auto"

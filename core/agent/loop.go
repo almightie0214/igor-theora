@@ -131,7 +131,7 @@ func validateLimits(l Limits, continued bool) error {
 
 func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier,
-		Instructions: l.spec.Instructions, RunID: l.spec.RunID, Items: l.result.Conversation.Items, Tools: toolSpecs(l.spec.Role)}
+		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: toolSpecs(l.spec.Role)}
 	if err := l.emit(ModelRequest, req); err != nil {
 		return codex.Response{}, err
 	}
@@ -202,6 +202,9 @@ func requestFailure(parent, ctx context.Context, err error) error {
 	if errors.As(err, &rejected) {
 		failure = "provider_rejected"
 	}
+	if errors.Is(err, codex.ErrContextOverflow) {
+		failure = "budget_exhausted"
+	}
 	return &RunError{Failure: failure, Cause: err}
 }
 
@@ -218,7 +221,11 @@ func (l *loop) responseStatus(resp codex.Response) (bool, error) {
 		l.message("출력을 나눠서 tool을 호출하라")
 		return true, nil
 	case "failed":
-		return false, &RunError{Failure: "provider_rejected", Cause: errors.New(resp.Error)}
+		failure := "provider_rejected"
+		if resp.ErrorCode == "context_length_exceeded" {
+			failure = "budget_exhausted"
+		}
+		return false, &RunError{Failure: failure, Cause: errors.New(resp.Error)}
 	default:
 		return false, &RunError{Failure: "provider_rejected", Cause: errors.New("unknown response status")}
 	}

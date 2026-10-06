@@ -38,7 +38,7 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &rejected) {
 		e.observeAuth(p.task, p.run, p.stage, req.Provider, err)
-	} else if resp.Status == "failed" {
+	} else if resp.Status == "failed" && resp.ErrorCode != "context_length_exceeded" {
 		e.observeAuth(p.task, p.run, p.stage, req.Provider, errors.New(resp.Error))
 	}
 	return resp, err
