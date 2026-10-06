@@ -13,7 +13,6 @@ import (
 )
 
 func attachPushGit(f *fixture, upstream bool) (*pushGit, string) {
-	f.t.Helper()
 	remote := f.t.TempDir()
 	if upstream {
 		f.gitCmd("init", "--bare", remote)

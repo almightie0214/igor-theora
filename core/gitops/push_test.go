@@ -42,10 +42,21 @@ func TestUpstreamAndPush(t *testing.T) {
 	if remote, ok, err := r.Upstream(ctx, "unpublished"); err != nil || ok || remote != "" {
 		t.Fatalf("unpublished upstream: %q %v %v", remote, ok, err)
 	}
+}
+
+func TestPushRejectsNonFastForward(t *testing.T) {
+	r, dir, head := repository(t)
+	ctx := context.Background()
+	bare := t.TempDir()
+	gitTest(t, bare, "init", "--bare")
+	gitTest(t, dir, "remote", "add", "origin", bare)
+	if err := r.Push(ctx, "origin", "main"); err != nil {
+		t.Fatal(err)
+	}
 	// Move the remote independently; publication must not overwrite its commit.
 	other := gitTest(t, bare, "commit-tree", head+"^{tree}", "-p", head, "-m", "remote change")
 	gitTest(t, bare, "update-ref", "refs/heads/main", other, head)
-	err = r.Push(ctx, remote, "main")
+	err := r.Push(ctx, "origin", "main")
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
 		t.Fatalf("expected non-fast-forward rejection: %v", err)
