@@ -65,7 +65,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedRun(t, s, "review", 1)
-	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470"))
+	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)))
 	defer server.Close()
 	check := func(method, path string, code int, want string) string {
 		return checkUIResponse(t, server, method, path, code, want)
@@ -154,7 +154,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 
 func TestUIRejectsForeignHost(t *testing.T) {
 	dir, s := projectStore(t)
-	handler := uiHandler(s, dir, "127.0.0.1:7470")
+	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
 	for _, host := range []string{"evil.example:7470", "127.0.0.1:8080", "", "127.0.0.1:7470", "localhost:7470"} {
 		for _, tc := range []struct {
 			method, path string
@@ -202,7 +202,8 @@ func TestUICancellationStopsServer(t *testing.T) {
 	writeTestFile(t, lock, pid)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- uiAtAddress(ctx, dir, address) }()
+	wakeAt := testWakeAddress(t)
+	go func() { done <- uiAtAddress(ctx, dir, address, wakeAt) }()
 	defer cancel()
 	t.Cleanup(func() {
 		cancel()
@@ -277,7 +278,7 @@ func TestUIRefusesBusyPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, _ := projectStore(t)
-	err = uiAtAddress(context.Background(), dir, address)
+	err = uiAtAddress(context.Background(), dir, address, testWakeAddress(t))
 	code := resultCode(err)
 	if code != 1 || err == nil || !strings.Contains(err.Error(), port+" 포트를 쓰는 프로세스를 종료하라") {
 		t.Fatalf("busy port: %d %v", code, err)
@@ -370,7 +371,7 @@ func checkUIPostMatchesCLI(t *testing.T, tc uiPostCase) {
 	req := httptest.NewRequest("POST", "http://127.0.0.1:7470"+path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp := httptest.NewRecorder()
-	uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+	uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
 	if resp.Code != tc.status || resp.Body.String() != want || resp.Header().Get("Content-Type") != "text/plain; charset=utf-8" || resp.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("POST result: %d %q %v; want %d %q", resp.Code, resp.Body.String(), resp.Header(), tc.status, want)
 	}
@@ -413,7 +414,7 @@ func TestUIRejectsForeignOrigin(t *testing.T) {
 				req.Header.Set("Origin", origin)
 			}
 			resp := httptest.NewRecorder()
-			uiHandler(s, dir, "127.0.0.1:18321").ServeHTTP(resp, req)
+			uiHandler(s, dir, "127.0.0.1:18321", testWakeAddress(t)).ServeHTTP(resp, req)
 			code := 403
 			if origin == "absent" || origin == "http://127.0.0.1:18321" || origin == "http://localhost:18321" {
 				code = 200 // Both local origins and requests without Origin can write.
@@ -430,7 +431,7 @@ func TestUIWriteNeedsPost(t *testing.T) {
 	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
-		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
 		if resp.Code != 405 || resp.Header().Get("Allow") != "POST" {
 			t.Fatalf("GET %s: %d %v", path, resp.Code, resp.Header())
 		}
@@ -438,7 +439,7 @@ func TestUIWriteNeedsPost(t *testing.T) {
 	for _, path := range []string{"/status", "/usage", "/nope"} {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
-		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
 		if resp.Code != 405 || resp.Header().Get("Allow") != "GET" {
 			t.Fatalf("POST %s: %d %v", path, resp.Code, resp.Header())
 		}
@@ -459,7 +460,7 @@ func TestUIPostRejectsInvalidForms(t *testing.T) {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/retry?task=g/t", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", tc.media)
 		resp := httptest.NewRecorder()
-		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
 		if resp.Code != 400 || strings.Count(resp.Body.String(), "\n") != 1 {
 			t.Fatalf("invalid form: %d %q", resp.Code, resp.Body.String())
 		}

@@ -5,64 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
-
-func TestE2EDirtyPrimaryCheckoutWaits(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.write("base.txt", "operator changes\n")
-	f.until(func() bool { return clockWaitCount(f.clock) >= 1 })
-	mergeRuns := runsAt(f.runs("t1"), "merge")
-	if len(mergeRuns) != 1 || mergeRuns[0].Status != "running" {
-		t.Fatalf("dirty checkout merge runs: %+v", mergeRuns)
-	}
-	f.clock.advance(30 * time.Second)
-	f.until(func() bool { return clockWaitCount(f.clock) >= 2 })
-	if head := f.gitCmd("rev-parse", "main"); head != f.base {
-		t.Fatalf("dirty checkout advanced from %s to %s", f.base, head)
-	}
-	if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
-		t.Fatalf("dirty wait consumed attempt: %+v", task)
-	}
-	if count := strings.Count(f.log.String(), `"level":"WARN"`); count != 1 {
-		t.Fatalf("dirty wait logged %d warnings: %s", count, f.log.String())
-	}
-	assertOneDirtyNote(t, f, mergeRuns[0].ID)
-	f.write("base.txt", "base\n")
-	f.clock.advance(30 * time.Second)
-	f.done()
-	if task := f.task("t1"); task.Attempt != 1 || f.gitCmd("rev-parse", "main") != task.MergedCommit {
-		t.Fatalf("clean checkout did not integrate original attempt: %+v", task)
-	}
-	if count := len(runsAt(f.runs("t1"), "merge")); count != 1 {
-		t.Fatalf("dirty polling opened %d merge runs", count)
-	}
-	if data, err := os.ReadFile(filepath.Join(f.dir, "t1.txt")); err != nil || string(data) != "implemented\n" {
-		t.Fatalf("primary checkout was not fast-forwarded: %q, %v", data, err)
-	}
-}
-
-func assertOneDirtyNote(t *testing.T, f *fixture, runID int64) {
-	events, err := f.db.Events(f.ctx, runID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	notes := 0
-	for _, event := range events {
-		if event.Kind == "note" {
-			notes++
-		}
-	}
-	if notes != 1 {
-		t.Fatalf("dirty wait recorded %d note events: %+v", notes, events)
-	}
-}
 
 func clockWaitCount(clock *testClock) int {
 	clock.mu.Lock()

@@ -256,7 +256,7 @@ func fixtureLimits() Limits {
 	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 		MaxTotalTokens: 4000000, NoProgressWindow: 4,
 		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
-		TickInterval: 5 * time.Second, DirtyPollInterval: 30 * time.Second, DirtyWaitLimit: 24 * time.Hour,
+		TickInterval:           5 * time.Second,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}
 }
 func gateFile(commands ...[]string) string {

@@ -142,7 +142,11 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &maestroJob{cancel: cancel, done: make(chan error, 1)}
 	e.maestro = j
-	go func() { defer cancel(); j.done <- e.runMaestroMode(workCtx, a, packet, false) }()
+	go func() {
+		defer cancel()
+		j.done <- e.runMaestroMode(workCtx, a, packet, false)
+		e.Wake()
+	}()
 	return nil
 }
 

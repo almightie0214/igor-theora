@@ -3,7 +3,6 @@ package gitops
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -77,19 +76,17 @@ func (r *Repo) abortMerge(ctx context.Context, path string, cause error) error {
 	return &ErrMergeConflict{Files: strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00")}
 }
 
-func (r *Repo) PrimaryCheckout(ctx context.Context) (path string, checkedOut, tidy bool, err error) {
+func (r *Repo) PrimaryCheckout(ctx context.Context) (path string, checkedOut bool, err error) {
 	trees, err := r.checkouts(ctx)
 	if err != nil {
-		return "", false, false, err
+		return "", false, err
 	}
 	for _, tree := range trees {
-		if tree.branch != "refs/heads/"+r.branch {
-			continue
+		if tree.branch == "refs/heads/"+r.branch {
+			return tree.path, true, nil
 		}
-		status, err := r.run(ctx, tree.path, nil, nil, "status", "--porcelain", "--untracked-files=no")
-		return tree.path, true, len(status) == 0, err
 	}
-	return "", false, false, nil
+	return "", false, nil
 }
 
 // UpdateBranch uses compare-and-swap only when the branch has no checkout.
@@ -97,7 +94,7 @@ func (r *Repo) UpdateBranch(ctx context.Context, next, expectedOld string) error
 	if err := r.requireForward(ctx, next, expectedOld); err != nil {
 		return err
 	}
-	_, checked, _, err := r.PrimaryCheckout(ctx)
+	_, checked, err := r.PrimaryCheckout(ctx)
 	if err != nil {
 		return err
 	}
@@ -139,15 +136,12 @@ func (r *Repo) FastForwardCheckout(ctx context.Context, path, commit, expectedOl
 	if err := r.requireForward(ctx, commit, expectedOld); err != nil {
 		return err
 	}
-	primary, checked, tidy, err := r.PrimaryCheckout(ctx)
+	primary, checked, err := r.PrimaryCheckout(ctx)
 	if err != nil {
 		return err
 	}
 	if !checked || !samePath(primary, path) {
 		return errors.New("path is not the integration branch checkout")
-	}
-	if !tidy {
-		return ErrMainCheckoutDirty
 	}
 	actual, err := r.Head(ctx)
 	if err != nil {
@@ -165,7 +159,11 @@ func (r *Repo) FastForwardCheckout(ctx context.Context, path, commit, expectedOl
 		if actual != expectedOld {
 			return &ErrBranchMoved{Actual: actual}
 		}
-		return fmt.Errorf("fast-forward checkout: %w", err)
+		files, statusErr := r.checkoutFiles(ctx, primary)
+		if statusErr != nil {
+			return errors.Join(err, statusErr)
+		}
+		return &ErrDirtyCheckout{Files: files}
 	}
 	return nil
 }

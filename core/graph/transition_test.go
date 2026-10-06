@@ -21,7 +21,6 @@ func TestNextCoversTransitionTable(t *testing.T) {
 		{"failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: GateFailed}},
 		{"exhausted", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: GateFailed, MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: GateFailed, Reason: "gate_failed"}},
 		{"reset", Task{Status: Running, Attempt: 2}, Event{Kind: Reset}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: Interrupted}},
-		{"dirty", Task{Status: Running, Attempt: 2}, Event{Kind: DirtyWaitExceeded}, Transition{From: Running, To: Blocked, Attempt: 2, Reason: "main_checkout_dirty"}},
 		{"question", Task{Status: Running, Attempt: 2}, Event{Kind: AttemptFailed, Failure: NeedsInput, Question: "which?", MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 2, Failure: NeedsInput, Reason: "needs_input: which?"}},
 		{"retry", Task{Status: Blocked, Attempt: 3, BlockedReason: "gate_failed"}, Event{Kind: Retry, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus}},
 		{"retry waiting", Task{Status: Blocked, Attempt: 0, BlockedReason: "closed: replaced"}, Event{Kind: Retry}, Transition{From: Blocked, To: Pending}},
@@ -45,7 +44,7 @@ func TestNextCoversTransitionTable(t *testing.T) {
 func testForbiddenTransitions(t *testing.T) {
 	allowed := map[EventKind]Status{
 		DependenciesDone: Pending, AttemptStarted: ReadyStatus, AttemptMerged: Running,
-		AttemptFailed: Running, Reset: Running, DirtyWaitExceeded: Running, Retry: Blocked, Answer: Blocked,
+		AttemptFailed: Running, Reset: Running, Retry: Blocked, Answer: Blocked,
 	}
 	count := 0
 	for kind, allowedState := range allowed {

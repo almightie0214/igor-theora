@@ -184,7 +184,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	events := []graph.Event{
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
-		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer}, {Kind: graph.DirtyWaitExceeded},
+		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
 	limit := task.Attempt

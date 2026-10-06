@@ -69,6 +69,9 @@ func rejectMovedKeys(fields map[string]json.RawMessage) error {
 			return fmt.Errorf("decode limits: %w", err)
 		}
 		for key := range limits {
+			if strings.EqualFold(key, "dirty_poll_interval") || strings.EqualFold(key, "dirty_wait_limit") {
+				return fmt.Errorf("limits.dirty_poll_interval·dirty_wait_limit는 지운다")
+			}
 			if strings.EqualFold(key, "max_input_chars") {
 				return fmt.Errorf("limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다")
 			}

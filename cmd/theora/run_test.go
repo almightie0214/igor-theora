@@ -405,13 +405,13 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	if err := runEngine(ctx, cfg, nil); !errors.Is(err, context.DeadlineExceeded) {
+	if err := runEngine(ctx, cfg, nil, "127.0.0.1:0"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("xai-only run: %v", err)
 	}
 	cfg.Roles.Reviewer.Provider = "codex"
-	assertProviderBody(t, runEngine(context.Background(), cfg, nil), "not logged in to codex; run theora login --provider codex")
+	assertProviderBody(t, runEngine(context.Background(), cfg, nil, "127.0.0.1:0"), "not logged in to codex; run theora login --provider codex")
 	cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "codex"
-	assertProviderBody(t, runEngine(context.Background(), cfg, nil), "not logged in to codex; run theora login --provider codex")
+	assertProviderBody(t, runEngine(context.Background(), cfg, nil, "127.0.0.1:0"), "not logged in to codex; run theora login --provider codex")
 }
 
 func TestRunCancellationReleasesLock(t *testing.T) {
@@ -426,7 +426,7 @@ func TestRunCancellationReleasesLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	// With no goals, the real engine resets and waits without contacting a provider.
-	err = runEngine(ctx, cfg, nil)
+	err = runEngine(ctx, cfg, nil, "127.0.0.1:0")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("run did not report cancellation: %v", err)
 	}

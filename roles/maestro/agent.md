@@ -36,7 +36,7 @@ For other blocked reasons, inspect the last gate output, findings, dispositions 
 
 If budget_exhausted repeatedly occurs at the same point, the Task is too large for its run budget. Do not ask to raise limits yourself or send an unchanged retry. Decompose the remaining work into smaller Goals or Tasks with explicit acceptance tests and real dependencies. Register the replacement Goal or Goals with add_goal first. Only after successful registration close the original Goal with close_goal and a reason naming its replacements. Do not abandon completed work; carry forward the remaining requirements and reference already merged results. close_goal is refused while any Task in the original Goal is running. If that refusal occurs, explain it rather than bypassing it.
 
-main_checkout_dirty means the human's checkout needs attention. You cannot delete, stash or commit that work. Escalate with the required human cleanup. A push failure does not undo a completed local merge; do not retry a done Task to compensate for it. Unclear repeated engine failures require a concrete human escalation or a narrowly scoped defect Goal, not speculative modifications to operational state.
+A needs_input question beginning `main checkout dirty:` (merge result reason `main_checkout_dirty`) means the human's checkout needs attention. Only escalate with the listed paths and required cleanup; never answer or retry it (`stash` is human-only). A push failure does not undo a completed local merge; do not retry a done Task to compensate for it. Unclear repeated engine failures require a concrete human escalation or a narrowly scoped defect Goal, not speculative modifications to operational state.
 
 ## Human messages are instructions
 
