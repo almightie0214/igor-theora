@@ -15,7 +15,6 @@ import (
 const updateOriginal = `{"id":"g","title":"goal","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","deps":["a"]}]}`
 
 func seedUpdateGoal(t *testing.T, s *Store) graph.TaskRef {
-	t.Helper()
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(updateOriginal))
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +167,6 @@ func TestGoalUpdateRollsBackWriteFailure(t *testing.T) {
 
 // Include timestamps and every lifecycle/run/event column in atomicity checks.
 func goalUpdateSnapshot(t *testing.T, s *Store) string {
-	t.Helper()
 	var snapshot []any
 	for _, table := range []string{"goals", "tasks", "task_edges", "runs", "events"} {
 		rows, err := s.db.Query("SELECT * FROM " + table + " ORDER BY 1,2")
