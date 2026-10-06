@@ -17,7 +17,7 @@ import (
 func TestLoadAuthRequiresAccountIDOnlyForCodex(t *testing.T) {
 	cases := []struct {
 		provider, account, userAgent string
-		invalid                     bool
+		invalid                      bool
 	}{
 		{"", "", "", true},
 		{"", "account", "", false},
