@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 
@@ -16,7 +17,7 @@ func (e *Engine) answeredMerge(ctx context.Context, task graph.Task) (*attemptSt
 		return nil, err
 	}
 	path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "integration")
-	run, ok := latestAskedMerge(runs, path)
+	_, ok := latestAskedMerge(runs, path)
 	if !ok {
 		return nil, nil
 	}
@@ -29,15 +30,40 @@ func (e *Engine) answeredMerge(ctx context.Context, task graph.Task) (*attemptSt
 		return nil, nil
 	}
 	a.entry, a.restartedMerge = "merge", true
-	// Read only the answer on this merge, not a prior implement question.
-	a.packet.Operator = nil
-	if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
-		return nil, err
-	}
-	if a.packet.Operator != nil {
-		a.stashCheckout = strings.EqualFold(strings.TrimSpace(a.packet.Operator.Answer), "stash")
-	}
+	// restartAttempt reads the accepted answer and any completed stash note.
 	return a, nil
+}
+
+// attemptNotes reconstructs the operator packet and pending merge-side action.
+func (e *Engine) attemptNotes(ctx context.Context, a *attemptState, run store.Run, events []store.Event) error {
+	if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
+		return err
+	}
+	if run.Stage != "merge" {
+		return nil
+	}
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note struct {
+			Operator *struct {
+				Answer string
+				By     string `json:"by"`
+			} `json:"operator_answer"`
+			Done bool `json:"stash_checkout_done"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			return err
+		}
+		if note.Operator != nil {
+			a.stashCheckout = note.Operator.By == "human" && strings.EqualFold(strings.TrimSpace(note.Operator.Answer), "stash")
+		}
+		if note.Done {
+			a.stashCheckout = false
+		}
+	}
+	return nil
 }
 
 func latestAskedMerge(runs []store.Run, integration string) (store.Run, bool) {

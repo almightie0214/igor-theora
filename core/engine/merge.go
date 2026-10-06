@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -153,7 +154,17 @@ func (e *Engine) stashAnswer(ctx context.Context, a *attemptState) error {
 	if !a.stashCheckout {
 		return nil
 	}
-	a.stashCheckout = false
 	message := fmt.Sprintf("theora %s/%s a%d", a.task.GoalID, a.task.ID, a.task.Attempt)
-	return e.deps.Git.StashCheckout(ctx, message)
+	if err := e.deps.Git.StashCheckout(ctx, message); err != nil {
+		return err
+	}
+	// Persist success even if cancellation arrived after Git completed. Startup
+	// must not stash later user edits just because the merge was interrupted.
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := e.deps.Store.AppendEvent(writeCtx, a.runID, "note", `{"stash_checkout_done":true}`, e.deps.Clock.Now()); err != nil {
+		return err
+	}
+	a.stashCheckout = false
+	return nil
 }

@@ -63,7 +63,7 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 			return false, fmt.Errorf("invalid event JSON in run %d", run.ID)
 		}
 	}
-	if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
+	if err := e.attemptNotes(ctx, a, run, events); err != nil {
 		return false, err
 	}
 	if run.Stage != "implement" {
