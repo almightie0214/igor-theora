@@ -53,6 +53,12 @@ func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error))
 }
 
 func applyEvent(result *Response, name, data string) (bool, error) {
+	if name == "" {
+		var envelope struct{ Type string }
+		if json.Unmarshal([]byte(data), &envelope) == nil {
+			name = envelope.Type
+		}
+	}
 	switch name {
 	case "response.output_item.done", "response.completed", "response.failed", "response.incomplete":
 	default:
@@ -61,7 +67,7 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	var event struct {
 		Item     json.RawMessage `json:"item"`
 		Response struct {
-			Error struct{ Message string } `json:"error"`
+			Error struct{ Code, Message string } `json:"error"`
 			Usage struct {
 				Input   int `json:"input_tokens"`
 				Output  int `json:"output_tokens"`
@@ -84,6 +90,7 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	}
 	result.Status = strings.TrimPrefix(name, "response.")
 	result.Error = event.Response.Error.Message
+	result.ErrorCode = event.Response.Error.Code
 	result.Usage = Usage{event.Response.Usage.Input, event.Response.Usage.Output, event.Response.Usage.Details.Cached}
 	return true, nil
 }

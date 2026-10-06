@@ -63,7 +63,7 @@ func TestXAIOptionsMatchDesign(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Error(err)
 		}
-		json.Unmarshal([]byte(`{"model":"selected-grok","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"reasoning","encrypted_content":"opaque","summary":[]},{"type":"function_call","call_id":"c","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c","output":"contents"}],"tools":[{"type":"function","name":"read","description":"read file","parameters":{"type":"object"},"strict":false}],"tool_choice":"auto","parallel_tool_calls":false,"reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true}`), &want)
+		json.Unmarshal([]byte(`{"model":"selected-grok","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"reasoning","encrypted_content":"opaque","summary":[]},{"type":"function_call","call_id":"c","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c","output":"contents"}],"tools":[{"type":"function","name":"read","description":"read file","parameters":{"type":"object"},"strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":"run-7","reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true}`), &want)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("body mismatch: %#v", got)
 		}
