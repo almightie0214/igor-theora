@@ -85,7 +85,6 @@ func TestGateCommand(t *testing.T) {
 }
 
 func assertGateCommandOutput(t *testing.T, mode, dir string, commands [][]string, wantExit int, out, stderr string) {
-	t.Helper()
 	if !strings.Contains(out, fmt.Sprintf("argv: %q", commands[0])) || !strings.Contains(out, fmt.Sprintf("exit code: %d", wantExit)) {
 		t.Fatalf("missing command result: %s", out)
 	}
@@ -114,7 +113,6 @@ func assertGateCommandOutput(t *testing.T, mode, dir string, commands [][]string
 }
 
 func assertDraftGate(t *testing.T, dir, out string, commands [][]string) {
-	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, "theora.gate.json"))
 	if commands == nil {
 		if !os.IsNotExist(err) || out != "" {
