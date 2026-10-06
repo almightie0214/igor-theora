@@ -54,7 +54,8 @@
         "cmd/theora/",
         "core/store/events.go",
         "core/engine/",
-        "docs/core/"
+        "docs/core/DESIGN.md",
+        "docs/core/TASKS.md"
       ]
     }
   ]

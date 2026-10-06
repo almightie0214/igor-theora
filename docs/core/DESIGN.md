@@ -610,7 +610,7 @@ Goal JSON:
 ### 16.1 읽기 전용 UI (`theora ui`)
 
 - `.theora/data/core.sqlite3`를 열고 `127.0.0.1:7470`에 `http.Server`를 띄운다. 포트는 고정이다 (§8.1-2와 같은 이유로 설정 키를 늘리지 않는다). 사용 중이면 "7470 포트를 쓰는 프로세스를 종료하라"로 exit 1. `run.lock`은 잡지 않는다 (`status`·`log`와 같다). ctx 취소(Ctrl+C)에 `Shutdown`한다.
-- `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). §17.3의 세 경로는 POST, 그 밖은 GET만 받는다. 다른 메서드는 405(`Allow`에 허용 메서드), 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
+- `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). §17.3·§17.5의 쓰기 경로는 POST, 그 밖은 GET만 받는다. 다른 메서드는 405(`Allow`에 허용 메서드), 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
   - `/` → `cmd/theora/ui.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 파일 안에 inline.
   - `/status`, `/status/<goal>` → `theora status [goal]`과 **같은 텍스트** (`text/plain; charset=utf-8`). 같은 함수 `statusOutput`를 호출한다.
   - `/log/<goal>/<task>?attempt=n&run=id` → `theora log`와 같은 텍스트 (`--raw` 없음). `logOutput`를 호출한다. 인자가 틀리면 400.
@@ -761,7 +761,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 **3. `theora goal update <goal.json>`.** 등록된 Goal의 `title`·`spec`과, 파일에 있는 Task 중 이미 등록된 id의 `title`·`spec`을 고친다. Task 추가·삭제·`deps`·`touches` 변경은 거부한다 (새 Goal을 만든다). `running`인 Task의 spec은 진행 중인 attempt에 반영되지 않고 **다음 attempt의 packet부터** 쓰인다 (packet은 prepare에서 한 번 채워져 그 attempt의 모든 round·review가 재사용한다). `done` Task의 변경은 거부한다. 검증은 `goal add`와 같은 형식 규칙(§10)이다. 한 트랜잭션이며 부분 적용은 없다. 바뀐 항목 수를 출력한다.
 
-**4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 바꾸지 않는다.
+**4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 §17.6의 참조 형식으로 대체한다.
 
 **5. `theora goal close <goal> <reason>`.** 쪼개거나 대체해 더 진행하지 않을 Goal을 닫는다. 그 Goal에 `running` Task가 있으면 거부한다. `done`이 아닌 Task(pending·ready·blocked)를 모두 blocked, reason `closed: <reason>`으로 바꾼다 (schema 변경 없음). Goal 상태는 §4.2대로 `closed`로 계산되고 `status`·UI에 그렇게 보인다. 닫힌 Task는 `task retry`로 다시 열 수 있다 (blocked → ready 기존 전이. 의존이 아직 done이 아니면 pending으로 돌아간다). engine은 closed reason의 blocked Task를 다른 blocked와 같이 다루며 시작하지 않는다.
 
@@ -842,7 +842,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 검증은 지금과 같다 (`graph.Next`가 전이를, store가 트랜잭션 안에서 다시). 빈 답·빈 사유·빈 `by`는 인자 오류다. `by`는 `human` 또는 `maestro`뿐이다. `task.lock`은 트랜잭션이 대신하므로 **지운다**. `cmd/theora/tasks.go`는 인자 처리와 종료 코드만 남는다 (인자 오류 2, 전이 거부·그 밖 1. 지금과 같다).
 
-**요청.** `theora ui`는 GET에 더해 아래 세 경로에 POST를 받는다. 본문은 `application/x-www-form-urlencoded`, 응답은 `text/plain`.
+**요청.** `theora ui`는 GET에 더해 아래 세 경로와 §17.5의 `/task/tell`에 POST를 받는다. 본문은 `application/x-www-form-urlencoded`, 응답은 `text/plain`.
 
 | 경로 | 필드 | 성공 |
 | --- | --- | --- |
@@ -850,7 +850,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 | `POST /task/retry` | `task` | 200 `ok` |
 | `POST /goal/close` | `goal`, `reason` | 200 `closed <n> tasks` |
 
-오류: 인자·형식 오류 400, store가 전이를 거부(blocked가 아님, needs_input이 아님, running Task가 있음, 없는 Task) 409, 그 밖 500. 본문은 오류 문자열 한 줄이다. 이 세 경로에 GET은 405(`Allow: POST`), 다른 경로에 POST는 지금처럼 405(`Allow: GET`).
+오류: 인자·형식 오류 400, store가 전이를 거부(blocked가 아님, needs_input이 아님, running Task가 있음, 없는 Task) 409, 그 밖 500. 본문은 오류 문자열 한 줄이다. 쓰기 경로에 GET은 405(`Allow: POST`), 다른 경로에 POST는 지금처럼 405(`Allow: GET`).
 
 **위조 방지.** 기존 Host 검사(§16.1)에 더해, POST에 `Origin` 헤더가 있으면 `http://127.0.0.1:7470` 또는 `http://localhost:7470`이어야 한다. 아니면 403. 브라우저는 POST에 항상 `Origin`을 보내므로 다른 사이트의 form·fetch는 여기서 막힌다 (`Origin: null`도 막힌다). `Origin`이 없는 요청(curl 등 로컬 비브라우저)은 허용한다. 같은 사용자가 CLI로 할 수 있는 일이다. `Content-Type`이 위 형식이 아니면 400. 세션·토큰·쿠키는 두지 않는다. 바인드는 여전히 127.0.0.1만이다. §13의 "`theora ui`는 읽기만 한다"를 "CLI가 하는 answer·retry·goal close·tell 네 동작만 쓴다"로 고친다.
 
@@ -971,7 +971,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 | --- | --- |
 | 0 (Ctrl+C 등 정상 종료) | exit 0 |
 | 2 (인자·설정 오류) | 부모도 exit 2. 재시작·Maestro 질의 없음. 새 바이너리 교체 직후에는 아래 되돌림을 먼저 적용한다 |
-| 3 (재빌드 뒤 교체 요청) | `<project>/.theora/runtime/next`에 적힌 경로의 바이너리로 자식을 다시 띄운다. 그 바이너리가 10s 안에 0이 아닌 코드로 죽으면 **직전 바이너리**로 되돌려 띄우고 WARN. 되돌린 바이너리가 같은 next 경로로 다시 교체를 요청하면 부모는 exit 1 (같은 실패 바이너리의 무한 재빌드 방지). next는 절대 경로이며 symlink를 해석한 실제 대상도 `.theora/runtime` 안의 파일이어야 한다 |
+| 3 (재빌드 뒤 교체 요청) | `<project>/.theora/runtime/next`에 적힌 경로의 바이너리로 자식을 다시 띄운다. 교체 요청(exit 3)은 새 경로로 계속 교체한다. 교체한 바이너리가 10s 안에 정상 종료(0)·교체 요청(3) 이외의 코드로 죽으면 **직전 바이너리**로 되돌려 띄우고 WARN. 되돌린 바이너리가 같은 next 경로로 다시 교체를 요청하면 부모는 exit 1 (같은 실패 바이너리의 무한 재빌드 방지). next는 절대 경로이며 symlink를 해석한 실제 대상도 `.theora/runtime` 안의 파일이어야 한다 |
 | 그 밖 (panic, 종료 오류) | 10s 뒤 같은 바이너리로 다시 띄운다. 10분 안에 3회 연속이면 **부모가 Maestro run 하나를 돈다** (아래). Maestro가 `restart`하면 횟수를 0으로 하고 다시 띄우고, `escalate`하면 부모가 exit 1. 한 시간에 세 번째 질의가 되면 묻지 않고 exit 1 (상수) |
 
 부모는 자식을 §6의 실행기(새 프로세스 그룹·Job)가 아니라 **보통의 `os/exec`** 로 같은 콘솔·같은 프로세스 그룹에 띄운다. 그래서 부모가 Ctrl+C를 받으면 자식도 같은 신호를 받고, 부모는 자식이 끝나길 기다리고 다시 띄우지 않는다 (부모는 자식에게 신호를 보내지 않는다. 플랫폼 분기 없음). 자식의 stdout·stdin은 상속하고 stderr만 pipe다. 부모 코드는 바뀌는 일이 드물고 자식이 교체되어도 부모는 옛 바이너리로 남는다. 부모 코드가 바뀌면 사람이 재시작한다 (`status`의 `MAESTRO` 절에 "부모 바이너리 revision ≠ head"를 보인다). `theora run --child`는 사람이 직접 쓰지 않는다 (usage에 적지 않는다).
@@ -979,7 +979,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 **부모가 묻는 Maestro run.** Maestro는 보통 자식 engine 안에서 돌지만 자식이 계속 죽을 때는 자식이 없다. 그래서 engine이 `MaestroOnce(ctx, Deps, Trigger) error`를 수출하고 부모(`cmd/theora`)가 `run`과 같은 `Deps`로 그것을 부른다 (`cmd/theora → engine`은 허용 방향이다. agent를 직접 import하지 않는다). `Trigger`는 `{Task graph.TaskRef, Stderr string, Exits []int}`이며 Task는 **죽을 때 열려 있던 run의 Task**(여럿이면 가장 최근 run의 것), 없으면 가장 최근 run의 Task다 (Maestro run은 Task에 매달려야 한다, §5). packet은 보통 Maestro run과 같되 `# Last failure` 대신 `# Engine failure`(종료 코드들, stderr 마지막 64 KiB, 열려 있던 run 목록)가 들어가고, 같은 내용을 그 run의 `note` `{"engine_failure":..}`로도 남긴다. tool은 보통 Maestro tool에 **`restart`**(종료. 자식을 다시 띄운다)가 더해지고 `answer`·`retry`는 그대로다. 예상되는 판단: 특정 Task의 attempt가 engine을 죽이면 그 Goal을 `close_goal`하고 결함 수정 Goal을 `add_goal`한 뒤 `restart`, 원인을 알 수 없으면 `escalate`. 성공한 종료는 engine의 `ErrMaestroResult{Action, Text, Reason}`로 돌려주며 호출자는 `errors.As`로 실행 실패와 구분한다 (`agent` import 없이 모든 종료 tool을 알 수 있다). 이 run이 실패하면(provider 장애 등) 부모는 exit 1이다 (사람 몫). 질의 중 Ctrl+C이면 부모는 exit 0이다. CLI가 죽은 자식의 run.state 관측 snapshot을 Deps로 전달하며 MaestroOnce는 binary_revision·auth_paused·push_failed를 유지하고 변경된 관측만 갱신한다. `MaestroOnce`는 유효한 Deps로 시작한 질의의 비결정 오류를 돌려주기 전에 `run.state`의 `last_restart.at`에 시각, `last_restart.reason`에 실패 종류와 사유를 적는다. 이 종료 관측값은 재시작하지 못한 경우에도 남으며, `auth_paused`가 있으면 함께 유지한다.
 
 **재빌드·재시작 (engine 규칙).** 조건: 자식 바이너리의 빌드 revision(`debug.ReadBuildInfo`의 `vcs.revision`)이 프로젝트 저장소의 commit이고(= 운영 대상이 Theora 자신일 때만), 통합 브랜치 head가 그와 다르며, `git diff --name-only <revision> <head> -- core cmd/theora go.mod go.sum`이 비어 있지 않을 때. tick마다 head만 읽고(`rev-parse`) 바뀌었을 때 diff를 본다. 절차:
-1. detached worktree `<project>/.theora/worktrees/build`를 head로 만들고 §6의 실행기로 `go build -o <project>/.theora/runtime/theora-<head 12자><현재 실행 파일의 확장자> ./cmd/theora`(timeout 10m, §6 환경변수)를 돈다. 빌드는 engine이 추적하는 별도 작업 하나로 돌며 tick의 mutex를 잡지 않는다. 빌드 중에도 완료 수집·Maestro action·admission은 계속되고, 종료 시 빌드를 취소해 다른 작업과 같은 30s 정지 한도 안에 기다린다. 실패하면 그 head에 대해 WARN 한 번과 계속 운영. 다음 head에서 다시 시도.
+1. detached worktree `<project>/.theora/worktrees/build`를 head로 만들고 §6의 실행기로 `go build -o <project>/.theora/runtime/theora-<head 12자><현재 실행 파일의 확장자> ./cmd/theora`(timeout 10m, §6 환경변수)를 돈다. 빌드는 engine이 추적하는 별도 작업 하나로 돌며 tick의 mutex를 잡지 않는다. 빌드 중에는 대상 head를 유지하고, 교체한 자식이 시작한 뒤 최신 head와 다시 비교한다. 빌드 중에도 완료 수집·Maestro action·admission은 계속되고, 종료 시 빌드를 취소해 다른 작업과 같은 30s 정지 한도 안에 기다린다. 실패하면 그 head에 대해 WARN 한 번과 계속 운영. 다음 head에서 다시 시도.
 2. 새 바이너리로 `version`을 한 번 실행해 exit 0을 확인한다. 실패하면 1과 같다.
 3. engine이 `Run`에서 `ErrRestartInto{Binary}`를 돌려준다. 그 전에 §4.5의 Ctrl+C와 같은 정지(진행 중 run `interrupted`, 30s)를 한다.
 4. 자식(`cmd/theora`)이 `run.lock`을 지우고 경로를 `.theora/runtime/next`에 쓴 뒤 **exit 3**한다. 부모가 새 바이너리로 자식을 띄우고 새 자식은 §17.2로 재개한다. `go build`는 §13의 "외부 CLI" 예외가 아니다 (gate·`run` tool과 같은 실행기로 도는 프로젝트 명령이다).
