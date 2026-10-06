@@ -72,9 +72,6 @@ func (e *Engine) restartImplement(ctx context.Context, task graph.Task) (*attemp
 	if err := checkImplementOrder(runs[start:]); err != nil {
 		return nil, err
 	}
-	if last.Failure != graph.Interrupted {
-		return nil, fmt.Errorf("latest implement is not interrupted")
-	}
 	if err := e.historyBefore(ctx, a, runs[start].ID); err != nil {
 		return nil, err
 	}

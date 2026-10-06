@@ -119,7 +119,9 @@ func validImplementStep(prev, run store.Run) bool {
 		case "prepare":
 			return prev.Status == "succeeded"
 		case "implement":
-			return prev.Failure == graph.Interrupted
+			// Startup selects by stage and events, not failure. A process can
+			// die after FinishRun but before capture or the task transition.
+			return prev.Status == "succeeded" || prev.Status == "interrupted" || prev.Status == "failed"
 		}
 	}
 	if run.Round != prev.Round+1 {
