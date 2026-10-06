@@ -372,7 +372,7 @@ func TestTaskCommandErrorsDoNotCreateFileLock(t *testing.T) {
 	}{
 		{[]string{"task", "retry", "missing/t"}, 1, "task not found"},
 		{[]string{"task", "answer", "g/t", " "}, 2, "answer must not be empty"},
-		{[]string{"task", "answer", "g/t", "Option A"}, 1, "needs_input task has no matching implement run"},
+		{[]string{"task", "answer", "g/t", "Option A"}, 1, "needs_input task has no matching implement or merge run"},
 	} {
 		t.Run(strings.Join(tc.args, "_"), func(t *testing.T) {
 			dir, s := projectStore(t)
