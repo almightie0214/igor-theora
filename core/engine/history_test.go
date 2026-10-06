@@ -19,7 +19,7 @@ func TestE2ERetryWithUnavailableSalvagePatch(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts, f.deps.Limits.MaxFixRounds = 1, 1
-			f.deps.GateCommands = [][]string{childArgs("content", "t1.txt", "corrected\n")}
+			f.setGate(childArgs("content", "t1.txt", "corrected\n"))
 			f.e = New(f.deps)
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {

@@ -33,6 +33,7 @@ type Git interface {
 	PrimaryCheckout(context.Context) (string, bool, bool, error)
 	UpdateBranch(context.Context, string, string) error
 	FastForwardCheckout(context.Context, string, string, string) error
+	FileAt(context.Context, string, string) ([]byte, error)
 	ChangedFiles(context.Context, string, string) ([]string, error)
 	DiffStat(context.Context, string, string) ([]byte, error)
 }
@@ -54,22 +55,22 @@ type Roles struct{ Implementer, Reviewer Role }
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds     int
 	MaxTotalTokens, MaxInputChars, NoProgressWindow int
-	MaxRunDuration, RunTimeout, GateTimeout         time.Duration
+	MaxRunDuration, RunTimeout                      time.Duration
 	TickInterval, DirtyPollInterval, DirtyWaitLimit time.Duration
 	ProviderBackoffInitial, ProviderBackoffMax      time.Duration
 }
 
 type Deps struct {
-	Store                                 *store.Store
-	Git                                   Git
-	Gate                                  Gate
-	Provider                              agent.Provider
-	Clock                                 Clock
-	Limits                                Limits
-	Roles                                 Roles
-	GateCommands, RunAllow                [][]string
+	Store                                *store.Store
+	Git                                  Git
+	Gate                                 Gate
+	Provider                             agent.Provider
+	Clock                                Clock
+	Limits                               Limits
+	Roles                                Roles
+	RunAllow                             [][]string
 	ProjectPath, Branch, RoleContractsDir string
-	Logger                                *slog.Logger
+	Logger                               *slog.Logger
 }
 
 type taskKey struct{ goal, task string }
@@ -122,7 +123,7 @@ func validateLimits(l Limits) error {
 		{"MaxFixRounds", int64(l.MaxFixRounds)}, {"MaxTotalTokens", int64(l.MaxTotalTokens)},
 		{"MaxInputChars", int64(l.MaxInputChars)}, {"NoProgressWindow", int64(l.NoProgressWindow)},
 		{"MaxRunDuration", int64(l.MaxRunDuration)}, {"RunTimeout", int64(l.RunTimeout)},
-		{"GateTimeout", int64(l.GateTimeout)}, {"TickInterval", int64(l.TickInterval)},
+		{"TickInterval", int64(l.TickInterval)},
 		{"DirtyPollInterval", int64(l.DirtyPollInterval)}, {"DirtyWaitLimit", int64(l.DirtyWaitLimit)},
 		{"ProviderBackoffInitial", int64(l.ProviderBackoffInitial)}, {"ProviderBackoffMax", int64(l.ProviderBackoffMax)},
 	}

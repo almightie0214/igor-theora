@@ -169,6 +169,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	f.gitCmd("config", "user.email", "fixture@local")
 	f.write(".gitignore", ".theora/\n")
 	f.write("base.txt", "base\n")
+	f.write("theora.gate.json", gateFile(childArgs("pass")))
 	f.gitCmd("add", ".")
 	f.gitCmd("commit", "-qm", "Initial fixture")
 	f.base = f.gitCmd("rev-parse", "HEAD")
@@ -206,7 +207,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	for _, role := range []string{"implementer", "reviewer"} {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
-	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}}, GateCommands: [][]string{childArgs("pass")}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
@@ -214,9 +215,19 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 func fixtureLimits() Limits {
 	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 		MaxTotalTokens: 4000000, MaxInputChars: 400000, NoProgressWindow: 4,
-		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute, GateTimeout: 30 * time.Minute,
+		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
 		TickInterval: 5 * time.Second, DirtyPollInterval: 30 * time.Second, DirtyWaitLimit: 24 * time.Hour,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}
+}
+func gateFile(commands ...[]string) string {
+	data, _ := json.Marshal(map[string]any{"commands": commands})
+	return string(data)
+}
+func (f *fixture) setGate(commands ...[]string) {
+	f.write("theora.gate.json", gateFile(commands...))
+	f.gitCmd("add", "theora.gate.json")
+	f.gitCmd("commit", "-qm", "Define fixture gate")
+	f.base = f.gitCmd("rev-parse", "HEAD")
 }
 func oneTask() []graph.Task { return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}} }
 func (f *fixture) write(path, body string) {

@@ -32,9 +32,61 @@ func gitProject(t *testing.T) string {
 	if code != 0 {
 		t.Fatalf("init: %d %s", code, stderr)
 	}
-	// init's gate draft belongs to a later task; supply the root file explicitly.
+	// Supply and commit a gate until init's draft is implemented.
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["go","test","./..."]]}`)
+	gitTest(t, dir, "add", "theora.gate.json")
+	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Define gate")
 	return dir
+}
+
+func TestRunRequiresGateFile(t *testing.T) {
+	for _, mode := range []string{"missing", "invalid", "valid-missing-checkout", "valid-invalid-checkout", "other-branch"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := gitProject(t)
+			path := filepath.Join(dir, "theora.gate.json")
+			valid := `{"commands":[["go","test","./..."]]}`
+			wantCode := 2
+			switch mode {
+			case "missing", "other-branch":
+				gitTest(t, dir, "rm", "theora.gate.json")
+				gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Remove gate")
+				if mode == "other-branch" {
+					gitTest(t, dir, "switch", "-c", "other")
+				}
+				writeTestFile(t, path, valid)
+				if mode == "other-branch" {
+					gitTest(t, dir, "add", "theora.gate.json")
+					gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Other branch gate")
+				}
+			case "invalid":
+				writeTestFile(t, path, `{"commands":[]}`)
+				gitTest(t, dir, "add", "theora.gate.json")
+				gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Invalid gate")
+				writeTestFile(t, path, valid)
+			case "valid-missing-checkout":
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				wantCode = 1 // Gate is valid; the next startup check requires login.
+			case "valid-invalid-checkout":
+				writeTestFile(t, path, `{"commands":[]}`)
+				wantCode = 1
+			}
+			code, _, stderr := invoke(t, dir, "run")
+			if code != wantCode {
+				t.Fatalf("startup exit: %d, want %d: %s", code, wantCode, stderr)
+			}
+			if wantCode == 2 && !strings.Contains(stderr, "theora.gate.json을 정의하라") {
+				t.Fatalf("missing gate guidance: %s", stderr)
+			}
+			if wantCode == 1 && !strings.Contains(stderr, "theora login") {
+				t.Fatalf("valid committed gate was not accepted: %s", stderr)
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
+				t.Fatalf("startup check leaked lock: %v", err)
+			}
+		})
+	}
 }
 
 func TestRunRefusesSecondInstance(t *testing.T) {

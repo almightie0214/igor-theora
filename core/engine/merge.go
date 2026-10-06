@@ -79,7 +79,7 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 	// The merge run remains open while a distinct gate row describes this tree.
 	outer := *a
 	a.worktree = path
-	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, path, true) })
+	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, path, head, true) })
 	if err != nil {
 		err = errors.Join(err, e.closeStage(context.WithoutCancel(ctx), a, err, ""))
 	}

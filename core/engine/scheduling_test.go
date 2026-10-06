@@ -56,7 +56,7 @@ func TestE2EParallelTasksSerializedMerge(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	marker := filepath.Join(f.dir, ".theora", "merged-gate-started")
 	proceed := filepath.Join(f.dir, ".theora", "merged-gate-release")
-	f.e.deps.GateCommands = [][]string{childArgs("merged", marker, proceed)}
+	f.setGate(childArgs("merged", marker, proceed))
 	entered := make(chan struct{}, 2)
 	release := make(chan struct{})
 	defer close(release)

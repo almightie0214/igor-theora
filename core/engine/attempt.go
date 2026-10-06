@@ -71,7 +71,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		if err := e.stage(ctx, a, "capture", func() error { return e.capture(ctx, a) }); err != nil {
 			return err
 		}
-		err := e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, a.worktree, false) })
+		err := e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, a.worktree, a.base, false) })
 		if err == nil {
 			err = e.stage(ctx, a, "review", func() error { return e.review(ctx, a) })
 		}

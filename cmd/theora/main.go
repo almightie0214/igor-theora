@@ -149,6 +149,9 @@ func dispatch(ctx context.Context, a arguments, cwd string, out io.Writer, logge
 	}
 	if a.command == "run" {
 		err = runEngine(ctx, cfg, logger)
+		if errors.Is(err, errRunGateInvalid) {
+			return 2, err
+		}
 		return resultCode(err), err
 	}
 	if a.command == "login" || a.command == "logout" {

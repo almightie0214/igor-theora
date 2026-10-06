@@ -14,7 +14,7 @@ import (
 func TestE2EGateFailureTriggersFixRound(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.deps.GateCommands = [][]string{childArgs("content", "t1.txt", "corrected\n")}
+	f.setGate(childArgs("content", "t1.txt", "corrected\n"))
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -80,7 +80,7 @@ func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
 			f.deps.Limits.MaxAttempts = 2
 			f.deps.Limits.MaxFixRounds = 2
 			if stage == "gate" {
-				f.deps.GateCommands = [][]string{childArgs("fail")}
+				f.setGate(childArgs("fail"))
 			}
 			f.e = New(f.deps)
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
