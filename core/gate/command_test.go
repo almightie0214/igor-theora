@@ -90,10 +90,14 @@ func TestOutputLimitOptions(t *testing.T) {
 
 func TestTimeoutAppliesToWholeList(t *testing.T) {
 	dir := t.TempDir()
-	commands := [][]string{childArgs("delay", "700ms"), childArgs("delay", "700ms"), childArgs("mark", "never", "bad", "0")}
-	report, err := Run(context.Background(), dir, commands, Options{Timeout: time.Second})
+	// Leave seconds of startup margin for the first command under gate load.
+	commands := [][]string{childArgs("delay", "50ms"), childArgs("delay", "10s"), childArgs("mark", "never", "bad", "0")}
+	report, err := Run(context.Background(), dir, commands, Options{Timeout: 3 * time.Second})
 	if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 {
 		t.Fatalf("report=%+v, error=%v", report, err)
+	}
+	if report.Commands[0].ExitCode != 0 || report.Commands[1].ExitCode == 0 {
+		t.Fatalf("expected first command to succeed and second to time out: %+v", report.Commands)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("command ran after timeout: %v", err)
