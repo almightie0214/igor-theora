@@ -85,6 +85,14 @@ TOTAL              27    4       10984971  10455168  61570
 - gate-r2의 임시 포트 충돌은 Windows의 포트 재사용 특성이다. 이미 §16.7-6(7470)에서 같은 교훈이 있었는데 §17.8-2의 문장이 "임시 포트를 쓴다"까지만 적어 "listener를 넘긴다"는 구현 방식을 못 박지 않았다.
 - `theora log` 출력이 run 하나에 600 KB를 넘는다 (tool_result 원문 포함). 사람이 실패 원인을 찾을 때 `--run` 없이 쓰기 어렵다.
 
+## 후속: PR #494 1차 리뷰 blocking (03:15~03:40 KST)
+
+`core/p2` → `main` PR #494의 새 컨텍스트 리뷰가 blocking 1건을 냈다: `engine-wake`가 들여온 테스트 경쟁. 빌드 goroutine이 `done`에 넣고 wake를 찌르는 순간 테스트의 `awaitBuild`가 `done`을 꺼냈다 되돌리는 중이면 `checkRebuild`의 비차단 select가 `default`로 빠지고 wake 토큰이 소모되며, 그 뒤 가짜 시계 advance가 `Clock.Wait` 전에 떨어지면 엔진이 영원히 대기한다 (`TestRebuildStopsActiveRun`, 1/5 재현, `main` 소스 0/10). production 결함이 아니다.
+
+- 후속 Goal [`p2-wake-fix-1`](../goals/p2-wake-fix-1.json)/`rebuild-test-wake` (다른 운영 세션이 `2e5ce502`로 등록) — attempt 1, round 1, review pass, 병합 `bd520cc2`. 테스트가 빌드 완료 wake를 기다리도록 바꿨고 production 코드는 그대로다.
+- 이 세션이 2분 뒤 같은 id의 goal 파일을 중복 커밋했다 (`50016de9`, `goal add`는 UNIQUE 제약으로 거부됨). `1a037b94`로 되돌렸다. 교훈: 후속 Goal을 넣기 전에 `theora status`와 `git log -- docs/core/goals/`를 본다 (병렬 세션).
+- head `50b4d706` `theora gate` exit 0 (`.theora/gate-p2-wake-fix1.txt`), `go test ./core/engine/ -run TestRebuildStopsActiveRun -count=10` ok 15.447s.
+
 ## 넘긴 것
 
 - §17.8-3 (엔진 → UI 신호, SSE)와 Telegram 어댑터(§17.8 "차후"): 대시보드 Task와 함께 §17.10으로.
