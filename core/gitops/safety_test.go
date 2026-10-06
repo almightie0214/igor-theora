@@ -95,7 +95,7 @@ func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool 
 			return true
 		}
 	}
-	if strings.Contains(value, "push") && (value != "push" || !pushArgument(file, lit)) {
+	if strings.Contains(value, "push") && (value != "push" || !(pushArgument(file, lit) || stashArgument(file, lit))) {
 		return true
 	}
 	return strings.Contains(value, "--force") && (value != "--force" || !removalArgument(file, lit))
@@ -129,6 +129,66 @@ func pushArgument(file *ast.File, target *ast.BasicLit) bool {
 		return true
 	})
 	return allowed
+}
+
+// Only the fixed, include-untracked stash argv may use the stash push subcommand.
+func stashArgument(file *ast.File, target *ast.BasicLit) bool {
+	allowed := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 9 || call.Args[5] != target {
+			return true
+		}
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || method.Sel.Name != "run" {
+			return true
+		}
+		for i, want := range []string{`"stash"`, `"push"`, `"--include-untracked"`, `"--message"`} {
+			arg, ok := call.Args[i+4].(*ast.BasicLit)
+			if !ok || arg.Value != want {
+				return true
+			}
+		}
+		message, ok := call.Args[8].(*ast.Ident)
+		allowed = ok && message.Name == "message"
+		return true
+	})
+	return allowed
+}
+
+func TestStashGitArgumentIsNarrowlyAllowed(t *testing.T) {
+	for _, tc := range []struct {
+		args      string
+		forbidden bool
+	}{
+		{`"stash", "push", "--include-untracked", "--message", message`, false},
+		{`"stash", "push", "--message", message`, true},
+		{`"stash", "push", "--all", "--message", message`, true},
+		{`"stash", "push", "--include-untracked", "--message", message, "--force"`, true},
+		{`"push", "--include-untracked", "--message", message`, true},
+		{`"push", "--", "--include-untracked", "--message", message`, true},
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "arguments.go", "package gitops; func probe() { r.run(ctx, path, nil, nil, "+tc.args+") }", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			value, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found = found || forbiddenGitArgument(file, lit, value)
+			return true
+		})
+		if found != tc.forbidden {
+			t.Errorf("%s: forbidden=%v, want %v", tc.args, found, tc.forbidden)
+		}
+	}
 }
 
 func TestForbiddenGitArgumentVariants(t *testing.T) {
@@ -192,7 +252,7 @@ func removalArgument(file *ast.File, target *ast.BasicLit) bool {
 func TestFastForwardCheckoutProtectsUserChanges(t *testing.T) {
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
-	put(t, path, "candidate", "candidate\n")
+	put(t, path, "file", "candidate\n")
 	candidate := capture(t, r, path, 1)
 	if err := r.UpdateBranch(context.Background(), candidate, base); err == nil {
 		t.Fatal("CAS accepted checked-out branch")

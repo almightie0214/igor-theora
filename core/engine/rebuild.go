@@ -91,6 +91,7 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 		defer cancel()
 		binary, err := e.buildBinary(workCtx, head)
 		j.done <- buildOutcome{binary: binary, err: err}
+		e.Wake()
 	}()
 	return nil
 }

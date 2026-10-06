@@ -62,7 +62,7 @@ func TestStoreAnswerRequiresQuestionRunAndBlockedState(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
 	before := goalUpdateSnapshot(t, s)
-	if err := s.Answer(ctx, ref, "yes", "human"); err == nil || err.Error() != "needs_input task has no matching implement run" || before != goalUpdateSnapshot(t, s) {
+	if err := s.Answer(ctx, ref, "yes", "human"); err == nil || err.Error() != "needs_input task has no matching implement or merge run" || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("answer without run: %v", err)
 	}
 	if err := s.Retry(ctx, ref, "human"); err != nil {

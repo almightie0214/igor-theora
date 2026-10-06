@@ -29,7 +29,7 @@ type attemptState struct {
 	stage                                     string
 	result                                    any
 	usage                                     store.Usage
-	dirtyExpired                              bool
+	stashCheckout                             bool
 	continuedFrom                             int64
 	spentTokens                               int
 	spentDuration                             time.Duration
@@ -193,9 +193,6 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	kind := failure(cause)
 	failedRun := a.runID
 	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.deps.Limits.MaxAttempts, Question: a.question}
-	if a.dirtyExpired {
-		event = graph.Event{Kind: graph.DirtyWaitExceeded}
-	}
 	tr, err := graph.Next(a.task, event)
 	if err != nil {
 		return outcome{err: err}

@@ -61,8 +61,8 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 		if writeErr := writeParentState(cfg.Project.Path, state); writeErr != nil {
 			return 1, writeErr
 		}
-		if ctx.Err() != nil || code == 0 {
-			return 0, nil
+		if exit, cause, stop := parentExit(ctx, code, tail.data, err); stop {
+			return exit, cause
 		}
 		if code != 3 && previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
 			opts.logger.Warn("new child binary failed; returning to previous binary", "binary", binary, "exit", code, "error", err)
@@ -85,6 +85,17 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 		}
 		state.Restarts++
 	}
+}
+
+// A busy wake port requires operator action, not a child restart or Maestro.
+func parentExit(ctx context.Context, code int, stderr []byte, err error) (int, error, bool) {
+	if code == 1 && strings.Contains(string(stderr), " 포트를 쓰는 프로세스를 종료하라") {
+		return 1, err, true
+	}
+	if ctx.Err() != nil || code == 0 {
+		return 0, nil, true
+	}
+	return 0, nil, false
 }
 
 func nextChildBinary(project string, failed map[string]bool) (string, error) {
@@ -232,7 +243,7 @@ func parentTask(ctx context.Context, s *store.Store) (graph.TaskRef, error) {
 
 func runCommand(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	if a.child {
-		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger))
+		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, a.wakeAt))
 	}
 	binary, err := os.Executable()
 	if err != nil {

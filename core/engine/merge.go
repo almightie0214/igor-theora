@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -16,6 +18,7 @@ type mergeResult struct {
 	ExpectedOld string   `json:"expected_old"`
 	New         string   `json:"new"`
 	Reason      string   `json:"reason,omitempty"`
+	Files       []string `json:"files"`
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
@@ -70,7 +73,9 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 			return nil
 		}
 	}
-	var dirtySince time.Time
+	if err := e.stashAnswer(ctx, a); err != nil {
+		return err
+	}
 	races := 0
 	for {
 		if err := ctx.Err(); err != nil {
@@ -92,14 +97,11 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 			a.merged = next
 			return nil
 		}
-		if errors.Is(err, gitops.ErrMainCheckoutDirty) {
-			if err := e.waitDirty(ctx, a, &dirtySince); err != nil {
-				if a.dirtyExpired {
-					result.Reason = "main_checkout_dirty"
-				}
-				return err
-			}
-			continue
+		var dirty *gitops.ErrDirtyCheckout
+		if errors.As(err, &dirty) {
+			result.Reason, result.Files = "main_checkout_dirty", dirty.Files
+			a.question = "main checkout dirty: " + strings.Join(dirty.Files, ", ") + ". 정리한 뒤 아무 답이나, 또는 stash"
+			return &agent.RunError{Failure: string(graph.NeedsInput), Cause: err}
 		}
 		var moved *gitops.ErrBranchMoved
 		if !errors.As(err, &moved) {
@@ -136,14 +138,11 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 }
 
 func (e *Engine) advance(ctx context.Context, next, expected string) error {
-	path, checked, tidy, err := e.deps.Git.PrimaryCheckout(ctx)
+	path, checked, err := e.deps.Git.PrimaryCheckout(ctx)
 	if err != nil {
 		return err
 	}
 	if checked {
-		if !tidy {
-			return gitops.ErrMainCheckoutDirty
-		}
 		err = e.deps.Git.FastForwardCheckout(ctx, path, next, expected)
 	} else {
 		err = e.deps.Git.UpdateBranch(ctx, next, expected)
@@ -151,18 +150,21 @@ func (e *Engine) advance(ctx context.Context, next, expected string) error {
 	return err
 }
 
-func (e *Engine) waitDirty(ctx context.Context, a *attemptState, since *time.Time) error {
-	if since.IsZero() {
-		*since = e.deps.Clock.Now()
-		if err := e.deps.Store.AppendEvent(ctx, a.runID, "note", `{"message":"main_checkout_dirty"}`, *since); err != nil {
-			return err
-		}
-		e.deps.Logger.Warn("main_checkout_dirty", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "merge")
+func (e *Engine) stashAnswer(ctx context.Context, a *attemptState) error {
+	if !a.stashCheckout {
+		return nil
 	}
-	remaining := e.deps.Limits.DirtyWaitLimit - e.deps.Clock.Now().Sub(*since)
-	if remaining <= 0 {
-		a.dirtyExpired = true
-		return &agent.RunError{Failure: string(graph.InternalError), Cause: gitops.ErrMainCheckoutDirty}
+	message := fmt.Sprintf("theora %s/%s a%d", a.task.GoalID, a.task.ID, a.task.Attempt)
+	if err := e.deps.Git.StashCheckout(ctx, message); err != nil {
+		return err
 	}
-	return e.deps.Clock.Wait(ctx, min(e.deps.Limits.DirtyPollInterval, remaining))
+	// Persist success even if cancellation arrived after Git completed. Startup
+	// must not stash later user edits just because the merge was interrupted.
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := e.deps.Store.AppendEvent(writeCtx, a.runID, "note", `{"stash_checkout_done":true}`, e.deps.Clock.Now()); err != nil {
+		return err
+	}
+	a.stashCheckout = false
+	return nil
 }

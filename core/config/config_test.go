@@ -144,9 +144,7 @@ func TestConfigErrorsFollowFixedOrder(t *testing.T) {
 		{"rounds before tokens", `{"limits":{"max_total_tokens":0,"max_fix_rounds":-1}}`, "limits.max_fix_rounds must be positive"},
 		{"tokens before progress", `{"limits":{"no_progress_window":0,"max_total_tokens":-1}}`, "limits.max_total_tokens must be positive"},
 		{"duration before tick", `{"limits":{"tick_interval":"0s","max_run_duration":"-1s"}}`, "limits.max_run_duration must be positive"},
-		{"tick before poll", `{"limits":{"dirty_poll_interval":"0s","tick_interval":"-1s"}}`, "limits.tick_interval must be positive"},
-		{"poll before wait", `{"limits":{"dirty_wait_limit":"0s","dirty_poll_interval":"-1s"}}`, "limits.dirty_poll_interval must be positive"},
-		{"wait before backoff", `{"limits":{"provider_backoff_initial":"0s","dirty_wait_limit":"-1s"}}`, "limits.dirty_wait_limit must be positive"},
+		{"tick before backoff", `{"limits":{"provider_backoff_initial":"0s","tick_interval":"-1s"}}`, "limits.tick_interval must be positive"},
 		{"initial before max", `{"limits":{"provider_backoff_max":"0s","provider_backoff_initial":"-1s"}}`, "limits.provider_backoff_initial must be positive"},
 		{"limits before tools", `{"tools":{"run_timeout":"0s"},"limits":{"provider_backoff_max":"-1s"}}`, "limits.provider_backoff_max must be positive"},
 	} {

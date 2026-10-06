@@ -15,6 +15,7 @@ import (
 var (
 	ErrAnswerEmpty = errors.New("answer must not be empty")
 	ErrInvalidBy   = errors.New("by must be human or maestro")
+	ErrStashBy     = errors.New("stash는 사람만 답할 수 있다")
 )
 
 func checkBy(by string) error {
@@ -32,6 +33,9 @@ func (s *Store) Answer(ctx context.Context, ref graph.TaskRef, text, by string) 
 	if err := checkBy(by); err != nil {
 		return err
 	}
+	if by != "human" && strings.EqualFold(strings.TrimSpace(text), "stash") {
+		return ErrStashBy
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin answer: %w", err)
@@ -46,9 +50,9 @@ func (s *Store) Answer(ctx context.Context, ref graph.TaskRef, text, by string) 
 		return err
 	}
 	var runID int64
-	err = tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE goal_id=? AND task_id=? AND stage='implement' AND failure=? AND status='failed' ORDER BY id DESC LIMIT 1`, ref.GoalID, ref.ID, graph.NeedsInput).Scan(&runID)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE goal_id=? AND task_id=? AND stage IN ('implement','merge') AND failure=? AND status='failed' ORDER BY id DESC LIMIT 1`, ref.GoalID, ref.ID, graph.NeedsInput).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("needs_input task has no matching implement run")
+		return errors.New("needs_input task has no matching implement or merge run")
 	}
 	if err != nil {
 		return fmt.Errorf("read answer run: %w", err)

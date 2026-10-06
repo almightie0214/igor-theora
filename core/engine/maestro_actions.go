@@ -24,7 +24,11 @@ func (a maestroActions) apply(action func() error) error {
 	if err := a.ctx.Err(); err != nil {
 		return err
 	}
-	return action()
+	if err := action(); err != nil {
+		return err
+	}
+	a.engine.Wake()
+	return nil
 }
 
 func (a maestroActions) Answer(text string) error {

@@ -223,16 +223,13 @@ func TestUpdateBranchCAS(t *testing.T) {
 	}
 }
 
-func TestPrimaryCheckoutDirtyDetection(t *testing.T) {
+func TestPrimaryCheckoutLocatesDirtyTree(t *testing.T) {
 	r, dir, _ := repository(t)
-	for _, tc := range []struct {
-		file string
-		want bool
-	}{{"untracked", true}, {"file", false}} {
-		put(t, dir, tc.file, "change\n")
-		path, checked, tidy, err := r.PrimaryCheckout(context.Background())
-		if err != nil || !checked || tidy != tc.want {
-			t.Fatalf("%s %v %v %v", path, checked, tidy, err)
+	for _, file := range []string{"untracked", "file"} {
+		put(t, dir, file, "change\n")
+		path, checked, err := r.PrimaryCheckout(context.Background())
+		if err != nil || !checked || !samePath(path, dir) {
+			t.Fatalf("%s %v %v", path, checked, err)
 		}
 	}
 }

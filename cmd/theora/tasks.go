@@ -31,9 +31,9 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 			path = filepath.Join(cwd, path)
 		}
 		if a.command == "goal update" {
-			return updateGoal(ctx, s, path, out)
+			return updateGoal(ctx, s, path, out, a.wakeAt)
 		}
-		return addGoal(ctx, s, path)
+		return addGoal(ctx, s, path, a.wakeAt)
 	case "goal close":
 		if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
 			return 2, errors.New("goal and close reason must not be blank")
@@ -42,6 +42,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		if err != nil {
 			return 1, err
 		}
+		connectWake(a.wakeAt)
 		_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
 		return resultCode(err), err
 	case "task retry", "task answer", "task tell":
@@ -54,7 +55,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 	return resultCode(err), err
 }
 
-func addGoal(ctx context.Context, s *store.Store, path string) (int, error) {
+func addGoal(ctx context.Context, s *store.Store, path string, addresses ...string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
@@ -64,10 +65,13 @@ func addGoal(ctx context.Context, s *store.Store, path string) (int, error) {
 		return 2, err
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
+	if err == nil {
+		connectWake(wakeTarget(addresses))
+	}
 	return resultCode(err), err
 }
 
-func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer) (int, error) {
+func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer, addresses ...string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
@@ -80,6 +84,7 @@ func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer)
 		}
 		return 1, err
 	}
+	connectWake(wakeTarget(addresses))
 	_, err = fmt.Fprintf(out, "Updated %d items\n", count)
 	return resultCode(err), err
 }
@@ -109,6 +114,9 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) 
 		}
 	} else {
 		err = s.Retry(ctx, ref, "human")
+	}
+	if err == nil {
+		connectWake(a.wakeAt)
 	}
 	return resultCode(err), err
 }

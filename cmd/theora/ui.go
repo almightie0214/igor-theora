@@ -23,11 +23,11 @@ import (
 //go:embed ui.html
 var uiPage string
 
-func ui(ctx context.Context, project string) error {
-	return uiAtAddress(ctx, project, "127.0.0.1:7470")
+func ui(ctx context.Context, project, wakeAt string) error {
+	return uiAtAddress(ctx, project, "127.0.0.1:7470", wakeAt)
 }
 
-func uiAtAddress(ctx context.Context, project, address string) (err error) {
+func uiAtAddress(ctx context.Context, project, address, wakeAt string) (err error) {
 	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return err
@@ -38,7 +38,7 @@ func uiAtAddress(ctx context.Context, project, address string) (err error) {
 		_, port, _ := net.SplitHostPort(address)
 		return fmt.Errorf("%s 포트를 쓰는 프로세스를 종료하라: %w", port, err)
 	}
-	server := &http.Server{Handler: uiHandler(s, project, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: uiHandler(s, project, listener.Addr().String(), wakeAt), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {
@@ -59,7 +59,7 @@ func uiAtAddress(ctx context.Context, project, address string) (err error) {
 	}
 }
 
-func uiHandler(s *store.Store, project, address string) http.Handler {
+func uiHandler(s *store.Store, project, address, wakeAt string) http.Handler {
 	_, port, _ := net.SplitHostPort(address)
 	local, named := "127.0.0.1:"+port, "localhost:"+port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +84,7 @@ func uiHandler(s *store.Store, project, address string) http.Handler {
 			return
 		}
 		if method == http.MethodPost {
-			uiWrite(w, r, s)
+			uiWrite(w, r, s, wakeAt)
 			return
 		}
 		uiRead(w, r, s, project)
@@ -121,15 +121,19 @@ func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project stri
 	_, _ = w.Write(output.Bytes())
 }
 
-func uiWrite(w http.ResponseWriter, r *http.Request, s *store.Store) {
+func uiWrite(w http.ResponseWriter, r *http.Request, s *store.Store, address string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	a, err := uiWriteArguments(r)
+	a.wakeAt = address
 	code, body := 2, "ok"
 	if err == nil {
 		if a.command == "goal close" {
 			var count int
 			count, err = s.CloseGoal(r.Context(), a.values[0], a.values[1], "human")
 			code = resultCode(err)
+			if err == nil {
+				connectWake(address)
+			}
 			body = fmt.Sprintf("closed %d tasks", count)
 		} else {
 			code, err = taskCommand(r.Context(), s, a)
