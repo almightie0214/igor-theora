@@ -69,7 +69,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
+func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
 	model := e.deps.Roles.Implementer
 	if role == "reviewer" {
 		model = e.deps.Roles.Reviewer
@@ -80,7 +80,7 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort,
 		RunID: strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
 		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage},
-		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: l.MaxInputChars,
+		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: model.ContextTokens * 12 / 5,
 			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
 		Sink: func(kind string, payload json.RawMessage) error {
 			return e.deps.Store.AppendEvent(ctx, a.runID, kind, string(payload), e.deps.Clock.Now())
@@ -88,7 +88,11 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 	if role == "implementer" {
 		spec.Prior, spec.RoundMessage = a.conversation, a.feedback
 	}
-	result, err := agent.Run(ctx, spec)
+	return spec
+}
+
+func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
+	result, err := agent.Run(ctx, e.agentSpec(ctx, a, role))
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	return result, err
 }

@@ -1,0 +1,66 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// ResolveContextTokens is run-time resolution, not configuration loading.
+// The source is config, catalog, or table for the adopted window.
+func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, string, error) {
+	if role.ContextTokens < 0 {
+		return 0, "", fmt.Errorf("roles.%s.context_tokens must not be negative", name)
+	}
+	if role.ContextTokens > 0 {
+		return role.ContextTokens, "config", nil
+	}
+	if role.Provider == "codex" && catalog[role.Model] > 0 {
+		return catalog[role.Model], "catalog", nil
+	}
+	switch role.Model {
+	case "gpt-6.1-sol":
+		return 1050000, "table", nil
+	case "grok-4.7":
+		return 500000, "table", nil
+	}
+	if strings.HasPrefix(role.Model, "claude-opus-") {
+		return 1000000, "table", nil
+	}
+	return 0, "", fmt.Errorf("모델 %s의 context_tokens를 roles.%s에 적어라", role.Model, name)
+}
+
+func validateRoles(roles Roles) error {
+	for name, role := range map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer} {
+		switch role.Provider {
+		case "codex", "claude", "xai":
+		default:
+			return fmt.Errorf("roles.%s.provider must be codex, claude, or xai", name)
+		}
+		if role.ContextTokens < 0 {
+			return fmt.Errorf("roles.%s.context_tokens must not be negative", name)
+		}
+	}
+	return nil
+}
+
+func rejectMovedKeys(fields map[string]json.RawMessage) error {
+	for key, value := range fields {
+		if strings.EqualFold(key, "gate") {
+			return fmt.Errorf("gate는 theora.gate.json으로 옮겨졌다")
+		}
+		if !strings.EqualFold(key, "limits") {
+			continue
+		}
+		var limits map[string]json.RawMessage
+		if err := json.Unmarshal(value, &limits); err != nil {
+			return fmt.Errorf("decode limits: %w", err)
+		}
+		for key := range limits {
+			if strings.EqualFold(key, "max_input_chars") {
+				return fmt.Errorf("limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다")
+			}
+		}
+	}
+	return nil
+}

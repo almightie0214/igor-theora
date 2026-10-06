@@ -513,3 +513,9 @@ git checkout -b core/p1 main && git push -u origin core/p1
 ## Phase 2 후보 (여기 적는 것은 약속이 아니다)
 
 Maestro: `main` 변경 감지→빌드→교체 · 다중 프로젝트 · 재개: 측정으로 재작업 비용이 큰 단계(긴 implement)부터 · compaction: 측정으로 컨텍스트 상한에 닿는 Task가 확인된 뒤 · conflict 시 이전 diff 자동 재적용 시도 · Reviewer에 제한된 `run`(테스트 1회) · Goal 자연어 초안.
+
+## Phase 2 2차 Task 큐
+
+설계는 [`DESIGN.md`](DESIGN.md) §17이며 base는 `core/p2`다. 구현 순서는 **§17.1 → §17.2 → §17.3 → §17.4 → §17.5**다. 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 입력 상한 Goal은 [`goals/p2-input-cap.json`](goals/p2-input-cap.json)이며, §17.1은 Codex 모델 카탈로그 읽기와 live 수용 확인 테스트(`codex-catalog`) 다음에 역할별 윈도우 해석과 문자 상한(`context-tokens`)을 구현한다. 재개·UI 쓰기·compaction·Maestro는 이 Goal의 범위 밖이다.
+
+`context-tokens`의 완료 조건은 `TestContextTokensResolutionOrder`, `TestInputCapDerivedFromContextTokens`, `TestMaxInputCharsKeyRejected`, `TestCodexCatalogSetsContextTokens`이며 §17.1의 값 해석 순서와 기존 축약 경계를 검증한다. 공통 완료 조건은 `theora gate` exit 0, DESIGN §3 예산, 독립 리뷰 `pass`다.

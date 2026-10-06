@@ -51,13 +51,16 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 	return gate.Run(ctx, dir, commands, opts)
 }
 
-type Role struct{ Provider, Model, Effort string }
+type Role struct {
+	Provider, Model, Effort string
+	ContextTokens          int
+}
 type Roles struct{ Implementer, Reviewer Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds     int
-	MaxTotalTokens, MaxInputChars, NoProgressWindow int
-	MaxRunDuration, RunTimeout                      time.Duration
+	MaxTotalTokens, NoProgressWindow               int
+	MaxRunDuration, RunTimeout                     time.Duration
 	TickInterval, DirtyPollInterval, DirtyWaitLimit time.Duration
 	ProviderBackoffInitial, ProviderBackoffMax      time.Duration
 }
@@ -113,6 +116,11 @@ func validateDeps(deps Deps) error {
 	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
+	for name, role := range map[string]Role{"implementer": deps.Roles.Implementer, "reviewer": deps.Roles.Reviewer} {
+		if role.ContextTokens <= 0 {
+			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
+		}
+	}
 	return validateLimits(deps.Limits)
 }
 
@@ -123,7 +131,7 @@ func validateLimits(l Limits) error {
 	}{
 		{"MaxParallelTasks", int64(l.MaxParallelTasks)}, {"MaxAttempts", int64(l.MaxAttempts)},
 		{"MaxFixRounds", int64(l.MaxFixRounds)}, {"MaxTotalTokens", int64(l.MaxTotalTokens)},
-		{"MaxInputChars", int64(l.MaxInputChars)}, {"NoProgressWindow", int64(l.NoProgressWindow)},
+		{"NoProgressWindow", int64(l.NoProgressWindow)},
 		{"MaxRunDuration", int64(l.MaxRunDuration)}, {"RunTimeout", int64(l.RunTimeout)},
 		{"TickInterval", int64(l.TickInterval)},
 		{"DirtyPollInterval", int64(l.DirtyPollInterval)}, {"DirtyWaitLimit", int64(l.DirtyWaitLimit)},

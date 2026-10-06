@@ -32,9 +32,10 @@ type Gate struct {
 }
 
 type Role struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Effort   string `json:"effort"`
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	Effort        string `json:"effort"`
+	ContextTokens int    `json:"context_tokens,omitempty"`
 }
 
 type Roles struct {
@@ -48,7 +49,6 @@ type Limits struct {
 	MaxFixRounds           int      `json:"max_fix_rounds"`
 	MaxTotalTokens         int      `json:"max_total_tokens"`
 	MaxRunDuration         Duration `json:"max_run_duration"`
-	MaxInputChars          int      `json:"max_input_chars"`
 	NoProgressWindow       int      `json:"no_progress_window"`
 	TickInterval           Duration `json:"tick_interval"`
 	DirtyPollInterval      Duration `json:"dirty_poll_interval"`
@@ -89,8 +89,7 @@ func Default(projectPath, roleContracts string) Config {
 		Roles:   Roles{Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, Reviewer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
-			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour),
-			MaxInputChars: 400000, NoProgressWindow: 4,
+			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
 			TickInterval: Duration(5 * time.Second), DirtyPollInterval: Duration(30 * time.Second),
 			DirtyWaitLimit:         Duration(24 * time.Hour),
 			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
@@ -113,10 +112,8 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
 	}
-	for key := range fields {
-		if strings.EqualFold(key, "gate") {
-			return Config{}, fmt.Errorf("gate는 theora.gate.json으로 옮겨졌다")
-		}
+	if err := rejectMovedKeys(fields); err != nil {
+		return Config{}, err
 	}
 	if err := rejectNull(data); err != nil {
 		return Config{}, err
@@ -211,17 +208,13 @@ func (c Config) validate() error {
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
 	}
-	for name, role := range map[string]Role{"implementer": c.Roles.Implementer, "reviewer": c.Roles.Reviewer} {
-		switch role.Provider {
-		case "codex", "claude", "xai":
-		default:
-			return fmt.Errorf("roles.%s.provider must be codex, claude, or xai", name)
-		}
+	if err := validateRoles(c.Roles); err != nil {
+		return err
 	}
 	for key, value := range map[string]int{
 		"max_parallel_tasks": c.Limits.MaxParallelTasks, "max_attempts": c.Limits.MaxAttempts,
 		"max_fix_rounds": c.Limits.MaxFixRounds, "max_total_tokens": c.Limits.MaxTotalTokens,
-		"max_input_chars": c.Limits.MaxInputChars, "no_progress_window": c.Limits.NoProgressWindow,
+		"no_progress_window": c.Limits.NoProgressWindow,
 	} {
 		if value <= 0 {
 			return fmt.Errorf("limits.%s must be positive", key)
