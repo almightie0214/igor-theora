@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -53,11 +54,8 @@ func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptSta
 	if err == nil {
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
 	}
-	if err == nil {
-		err = e.finish(ctx, a)
-	}
 	if a.merged != "" {
-		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}, err: err}
+		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}, err: errors.Join(err, e.finish(ctx, a))}
 	}
 	if err == nil {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}
@@ -70,9 +68,11 @@ func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptSta
 
 func (e *Engine) taskTree(task graph.Task, attempt int) (string, string) {
 	name := fmt.Sprintf("%s--%s--a%d", task.GoalID, task.ID, attempt)
-	path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", name)
-	branch := fmt.Sprintf("theora/%s/%s/a%d", task.GoalID, task.ID, attempt)
-	return path, branch
+	return filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", name), fmt.Sprintf("theora/%s/%s/a%d", task.GoalID, task.ID, attempt)
+}
+
+func (e *Engine) attemptOutputs(task graph.Task, attempt int) string {
+	return filepath.Join(e.deps.ProjectPath, ".theora", "outputs", fmt.Sprintf("%s--%s--a%d", task.GoalID, task.ID, attempt))
 }
 
 func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
@@ -204,6 +204,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	// Interrupted work stays available for startup continuation, without repair carry.
 	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
+		err = errors.Join(err, os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)))
 	}
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))
 	if err == nil && tr.To != graph.Blocked && kind != graph.Interrupted {
@@ -222,5 +223,5 @@ func (e *Engine) finish(ctx context.Context, a *attemptState) error {
 	// may legitimately advance it again before this task's cleanup finishes.
 	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return e.removeTaskTree(cleanup, a.worktree, a.branch)
+	return errors.Join(os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)), e.removeTaskTree(cleanup, a.worktree, a.branch))
 }

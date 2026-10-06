@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -48,7 +50,7 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 	var output string
 	switch call.Name {
 	case "run":
-		return runTool(ctx, spec, args.Argv)
+		return runTool(ctx, spec, args.Argv, call.CallID)
 	case "diff":
 		output, err = diffTool(ctx, spec)
 	case "search":
@@ -178,6 +180,19 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if args.CallID == "" {
 		return "", fmt.Errorf("call_id must not be empty")
 	}
+	if spec.OutputDir != "" {
+		name, err := outputFilename(args.CallID)
+		if err != nil {
+			return "", err
+		}
+		output, err := readFullOutput(spec.OutputDir, name)
+		if err == nil {
+			return numberedText(args.CallID, output, args.Offset, args.Limit)
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+	}
 	if spec.ReadOutput == nil {
 		return "", fmt.Errorf("stored tool output is unavailable")
 	}
@@ -273,7 +288,7 @@ func editTool(root *os.Root, path, old, replacement string) (string, error) {
 	return "ok", nil
 }
 
-func runTool(ctx context.Context, spec Spec, argv []string) (string, bool) {
+func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {
 	if !argvAllowed(argv, spec.RunAllow) {
 		return "tool_denied: argv does not match run_allow", true
 	}
@@ -289,8 +304,68 @@ func runTool(ctx context.Context, spec Spec, argv []string) (string, bool) {
 		tail += "\n" + err.Error()
 	}
 	output := string(result.Stdout) + string(result.Stderr)
+	notice := ""
+	if spec.OutputDir != "" {
+		if err := writeFullOutput(spec.OutputDir, callID, output); err != nil {
+			logger := spec.Logger
+			if logger == nil {
+				logger = slog.Default().With("run", spec.RunID)
+			}
+			logger.Warn("full run output unavailable", "call_id", callID, "error", err)
+		} else {
+			notice = fmt.Sprintf("; full output: read_output %q", callID)
+		}
+	}
 	limit := max(0, toolOutputLimit-len(tail))
-	return clipHeadTailOutput(output, limit, result.StdoutTruncated || result.StderrTruncated) + tail, false
+	return clipHeadTailNotice(output, limit, result.StdoutTruncated || result.StderrTruncated, notice) + tail, false
+}
+
+// Output files use provider call IDs, never tool-supplied paths. Root operations
+// also prevent an existing link from reaching outside the attempt directory.
+func outputFilename(callID string) (string, error) {
+	if callID == "" || callID == "." || callID == ".." || len(callID) > 200 ||
+		strings.ContainsAny(callID, "/\\:*?\"<>|\x00\r\n") {
+		return "", fmt.Errorf("call_id cannot name an output file")
+	}
+	return callID + ".txt", nil
+}
+
+func writeFullOutput(dir, callID, output string) error {
+	name, err := outputFilename(callID)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.WriteFile(name, []byte(output), 0600)
+}
+
+func readFullOutput(dir, name string) (string, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		// A non-directory OutputDir or ancestor cannot contain an output file.
+		// Other errors may conceal an existing file and must remain errors.
+		if info, statErr := os.Stat(dir); errors.Is(err, syscall.ENOTDIR) || statErr == nil && !info.IsDir() {
+			return "", os.ErrNotExist
+		}
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Stat(name)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("output must name a regular file")
+	}
+	data, err := root.ReadFile(name)
+	return string(data), err
 }
 
 func argvAllowed(argv []string, allowed [][]string) bool {
@@ -339,6 +414,10 @@ func truncatedOutput(text string, limit int, atLeast bool) string {
 // clipHeadTailOutput reserves the marker before dividing the retained bytes
 // between the head (one quarter) and tail (three quarters).
 func clipHeadTailOutput(text string, limit int, atLeast bool) string {
+	return clipHeadTailNotice(text, limit, atLeast, "")
+}
+
+func clipHeadTailNotice(text string, limit int, atLeast bool, notice string) string {
 	if len(text) <= limit && !atLeast {
 		return text
 	}
@@ -357,7 +436,7 @@ func clipHeadTailOutput(text string, limit int, atLeast bool) string {
 		if atLeast {
 			count++
 		}
-		marker := fmt.Sprintf("\n[truncated %s%d bytes]\n", prefix, count)
+		marker := fmt.Sprintf("\n[truncated %s%d bytes%s]\n", prefix, count, notice)
 		next := max(0, limit-len(marker))
 		if next >= kept {
 			return text[:head] + marker + text[start:]

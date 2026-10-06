@@ -74,13 +74,13 @@ func (e *Engine) removePriorTrees(ctx context.Context, task graph.Task) error {
 		return err
 	}
 	seen := make(map[int]bool)
-	for _, run := range runs {
+	for _, run := range append(runs, store.Run{Attempt: task.Attempt}) {
 		if run.Stage == "maestro" || seen[run.Attempt] {
 			continue
 		}
 		seen[run.Attempt] = true
 		path, branch := e.taskTree(task, run.Attempt)
-		if err := e.removeTaskTree(ctx, path, branch); err != nil {
+		if err := errors.Join(os.RemoveAll(e.attemptOutputs(task, run.Attempt)), e.removeTaskTree(ctx, path, branch)); err != nil {
 			return err
 		}
 	}

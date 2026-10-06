@@ -4,6 +4,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -67,6 +68,10 @@ type Spec struct {
 	Clock                              Clock
 	Provider                           Provider
 	Sink                               Sink
+	// OutputDir holds full run output only while this attempt is active.
+	// Empty disables file output (for runs without an attempt worktree).
+	OutputDir string
+	Logger    *slog.Logger
 	// ReadOutput returns the stored tool result for a call in this Task.
 	ReadOutput func(callID string) (string, error)
 }
