@@ -75,7 +75,7 @@ func uiHandler(s *store.Store, project, address string) http.Handler {
 			}
 		}
 		method := http.MethodGet
-		if r.URL.Path == "/task/answer" || r.URL.Path == "/task/retry" || r.URL.Path == "/goal/close" {
+		if r.URL.Path == "/task/answer" || r.URL.Path == "/task/tell" || r.URL.Path == "/task/retry" || r.URL.Path == "/goal/close" {
 			method = http.MethodPost
 		}
 		if r.Method != method {
@@ -139,7 +139,7 @@ func uiWrite(w http.ResponseWriter, r *http.Request, s *store.Store) {
 		status := http.StatusInternalServerError
 		if code == 2 {
 			status = http.StatusBadRequest
-		} else if errors.Is(err, graph.ErrTransitionNotAllowed) || errors.Is(err, store.ErrTaskNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrGoalHasRunningTask) {
+		} else if errors.Is(err, graph.ErrTransitionNotAllowed) || errors.Is(err, store.ErrTaskNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrGoalHasRunningTask) || errors.Is(err, store.ErrTellNotStarted) {
 			status = http.StatusConflict
 		}
 		http.Error(w, strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error()), status)
@@ -158,9 +158,10 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 		return a, err
 	}
 	fields := []string{"task"}
-	if a.command == "task answer" {
+	switch a.command {
+	case "task answer", "task tell":
 		fields = append(fields, "text")
-	} else if a.command == "goal close" {
+	case "goal close":
 		fields = []string{"goal", "reason"}
 	}
 	for key, values := range r.PostForm {

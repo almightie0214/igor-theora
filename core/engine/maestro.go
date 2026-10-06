@@ -25,6 +25,8 @@ type maestroCandidate struct {
 	blockedRun     store.Run
 	runs           []store.Run
 	round, counted int
+	message        store.Event
+	waitingAt      time.Time
 }
 
 func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
@@ -50,6 +52,7 @@ func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
 	if c.blockedRun.ID == 0 || succeeded > c.blockedRun.ID {
 		return nil
 	}
+	c.waitingAt = c.blockedRun.FinishedAt
 	return c
 }
 
@@ -84,37 +87,31 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	}
 	var candidates []*maestroCandidate
 	for _, task := range tasks {
-		if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
-			continue
-		}
 		runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
 		if err != nil {
 			return err
 		}
-		c := automaticMaestro(task, runs)
-		if c == nil {
-			continue
+		c, err := e.maestroTarget(ctx, task, runs)
+		if err != nil {
+			return err
 		}
-		if c.counted >= 5 {
-			if err := e.maestroLimit(ctx, c.blockedRun); err != nil {
-				return err
-			}
+		if c == nil {
 			continue
 		}
 		candidates = append(candidates, c)
 	}
 	sort.Slice(candidates, func(i, j int) bool {
-		a, b := candidates[i].blockedRun, candidates[j].blockedRun
-		if a.FinishedAt.Equal(b.FinishedAt) {
-			return a.ID < b.ID
+		a, b := candidates[i], candidates[j]
+		if a.waitingAt.Equal(b.waitingAt) {
+			return a.blockedRun.ID < b.blockedRun.ID
 		}
-		return a.FinishedAt.Before(b.FinishedAt)
+		return a.waitingAt.Before(b.waitingAt)
 	})
 	if len(candidates) == 0 {
 		return nil
 	}
 	c := candidates[0]
-	packet, err := e.maestroPacket(ctx, c.task, c.runs)
+	packet, err := e.maestroPacket(ctx, c.task, c.runs, c.message.Seq)
 	if err != nil {
 		return err
 	}
@@ -137,7 +134,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	return nil
 }
 
-func (e *Engine) maestroLimit(ctx context.Context, run store.Run) error {
+func (e *Engine) maestroLimit(ctx context.Context, run store.Run, afterSeq int64) error {
 	events, err := e.deps.Store.Events(ctx, run.ID)
 	if err != nil {
 		return err
@@ -146,7 +143,7 @@ func (e *Engine) maestroLimit(ctx context.Context, run store.Run) error {
 		var note struct {
 			Maestro string `json:"maestro"`
 		}
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Maestro == "limit reached" {
+		if event.Seq > afterSeq && event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Maestro == "limit reached" {
 			return nil
 		}
 	}

@@ -44,7 +44,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		}
 		_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
 		return resultCode(err), err
-	case "task retry", "task answer":
+	case "task retry", "task answer", "task tell":
 		return taskCommand(ctx, s, a)
 	case "status":
 		err = statusOutput(ctx, s, a.values, out)
@@ -97,7 +97,12 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) 
 	if err != nil {
 		return 2, err
 	}
-	if a.command == "task answer" {
+	if a.command == "task tell" {
+		err = s.Tell(ctx, ref, a.values[1], "human")
+		if errors.Is(err, store.ErrTellEmpty) {
+			return 2, err
+		}
+	} else if a.command == "task answer" {
 		err = s.Answer(ctx, ref, a.values[1], "human")
 		if errors.Is(err, store.ErrAnswerEmpty) {
 			return 2, err

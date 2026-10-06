@@ -346,10 +346,11 @@ func checkUIPostMatchesCLI(t *testing.T, tc uiPostCase) {
 	path, args := "/task/"+tc.action, []string{"task", tc.action, tc.target}
 	form := url.Values{"task": {tc.target}}
 	want := "ok"
-	if tc.action == "answer" {
+	switch tc.action {
+	case "answer", "tell":
 		form.Set("text", tc.text)
 		args = append(args, tc.text)
-	} else if tc.action == "close" {
+	case "close":
 		path, args = "/goal/close", []string{"goal", "close", tc.target, tc.text}
 		form = url.Values{"goal": {tc.target}, "reason": {tc.text}}
 		want = "closed 1 tasks"
@@ -426,7 +427,7 @@ func TestUIRejectsForeignOrigin(t *testing.T) {
 
 func TestUIWriteNeedsPost(t *testing.T) {
 	dir, s := projectStore(t)
-	for _, path := range []string{"/task/answer", "/task/retry", "/goal/close"} {
+	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
 		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)

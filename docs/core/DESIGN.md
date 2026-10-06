@@ -515,10 +515,11 @@ theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로�
 theora logout [--provider codex|claude|xai]     그 provider의 인증 파일 삭제
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground. 재기동 reset 후 tick 루프
-theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit
+theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 MAESTRO 절 (§17.5)
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
+theora task tell <goal>/<task> <text>           최신 run에 사람의 operator_message note. 상태 전이 없이 Maestro에게 지시 (§17.5)
 theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec을 고친다 (§16.7)
 theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
 theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
@@ -530,7 +531,9 @@ theora version
 - `theora run`은 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + pid)을 잡는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
 - 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다.
 - 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류.
-- `task answer`·`task retry`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
+- `task answer`·`task retry`·`task tell`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`Tell`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
+- `task tell`은 공백뿐인 text·run이 없는 Task를 거부한다. `running`을 포함한 모든 Task 상태에서 지시를 기록하며 진행 중 attempt를 끊지 않는다. UI `POST /task/tell`은 `task`, `text` form으로 같은 동작을 하고 answer 폼의 Tell 버튼에서 보낸다 (§17.3의 Origin·형식 검사·오류 코드).
+- `status`와 UI `/status`의 `MAESTRO` 절은 최신 Maestro run의 `reply`·`escalate` 답 첫 줄과, 그 run의 마지막 event보다 뒤에 기록된 `limit reached`를 표시한다 (§17.5). 표시할 항목이 없으면 절을 생략한다.
 
 Goal JSON:
 
@@ -989,4 +992,4 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **바뀌는 문장.** §1.3(Maestro·역할 추가), §2.1(`roles/maestro`), §4.5(tick이 하는 일에 Maestro 시작·head 확인), §5(stage CHECK와 재구성 예외), §10(`run --child`는 적지 않고 `task tell`·`status` 출력을 적는다, `run.lock` pid가 자식, 종료 코드에 3 = 교체 요청(`--child`가 부모에게만 쓴다)), §11(`roles.maestro`), §12(역할 셋), §13(Maestro는 store와 Goal 등록만 쓴다. 파일·네트워크 추가 없음). `OPERATOR-BRIEF.md`는 3~5절을 "Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 지시한다"로 줄인다.
 
-**완료 조건.** `TestE2EMaestroAnswersQuestion`(needs_input → Maestro run → `answer` → 다음 attempt packet에 `# Operator answer`), `TestE2EMaestroSplitsAndCloses`(`add_goal`+`close_goal`), `TestE2EMaestroRetryCap`(3번째 retry 거부), `TestE2EMaestroRunLimit`(6번째 자동 run은 note만), `TestE2EMaestroRepliesToTell`(`running` Task에 tell → note가 log에 보임 → Maestro run → `reply` → `MAESTRO` 절), `TestMaestroOnceRecordsEngineFailure`(`MaestroOnce` → stderr note와 `restart`/`escalate` result), `TestRunsRebuildKeepsRows`(옛 CHECK의 DB를 열면 행이 그대로이고 `maestro` stage가 들어간다), `TestRebuildTriggersOnCoreChange`(head 이동 + core 변경 → `ErrRestartInto`. docs만 변경 → 없음), `TestRunParentSwitchesBinaryOnExit3`·`TestRunParentAsksMaestroAfterThreeFailures`(임시 디렉터리에 `go build`한 작은 프로그램을 자식으로, scripted provider가 `restart`·`escalate`를 답한다), `TestRunStateShowsAuthPause`. 변경 허용 경로: `core/engine/`, `core/agent/`(`Actions`, maestro tool schema·종료 처리), `core/store/`(schema 재구성, Maestro 조회), `core/config/`, `cmd/theora/`(`run.go`·`main.go`·`output.go`·`tasks.go`·`ui.go`·`ui.html`과 테스트), `roles/maestro/agent.md`, `core/policy/`(`cmd/theora` 상한이 1,200을 넘으면 1,500으로 올리고 같은 PR에서 값을 고친다), `docs/core/DESIGN.md`, `docs/core/OPERATOR-BRIEF.md`, `docs/core/TASKS.md`. §17.2와 §17.3이 먼저 병합돼 있어야 한다. Task는 넷 이상으로 쪼갠다: schema·store, agent tool·역할 계약, engine 시작 조건·packet·`MaestroOnce`, 감독 프로세스·재빌드·`run.state`·`status`.
+**완료 조건.** `TestE2EMaestroAnswersQuestion`(needs_input → Maestro run → `answer` → 다음 attempt packet에 `# Operator answer`), `TestE2EMaestroSplitsAndCloses`(`add_goal`+`close_goal`), `TestE2EMaestroRetryCap`(3번째 retry 거부), `TestE2EMaestroRunLimit`(6번째 자동 run은 note만), `TestE2EMaestroRepliesToTell`(`running` Task에 tell → note가 log에 보임 → Maestro run → `reply` → `MAESTRO` 절), `TestTellFailureLimit`(같은 tell 뒤 실패 셋 → `limit reached` note → 조건 꺼짐), `TestMaestroOnceRecordsEngineFailure`(`MaestroOnce` → stderr note와 `restart`/`escalate` result), `TestRunsRebuildKeepsRows`(옛 CHECK의 DB를 열면 행이 그대로이고 `maestro` stage가 들어간다), `TestRebuildTriggersOnCoreChange`(head 이동 + core 변경 → `ErrRestartInto`. docs만 변경 → 없음), `TestRunParentSwitchesBinaryOnExit3`·`TestRunParentAsksMaestroAfterThreeFailures`(임시 디렉터리에 `go build`한 작은 프로그램을 자식으로, scripted provider가 `restart`·`escalate`를 답한다), `TestRunStateShowsAuthPause`. 변경 허용 경로: `core/engine/`, `core/agent/`(`Actions`, maestro tool schema·종료 처리), `core/store/`(schema 재구성, Maestro 조회), `core/config/`, `cmd/theora/`(`run.go`·`main.go`·`output.go`·`tasks.go`·`ui.go`·`ui.html`과 테스트), `roles/maestro/agent.md`, `core/policy/`(`cmd/theora` 상한이 1,200을 넘으면 1,500으로 올리고 같은 PR에서 값을 고친다), `docs/core/DESIGN.md`, `docs/core/OPERATOR-BRIEF.md`, `docs/core/TASKS.md`. §17.2와 §17.3이 먼저 병합돼 있어야 한다. Task는 넷 이상으로 쪼갠다: schema·store, agent tool·역할 계약, engine 시작 조건·packet·`MaestroOnce`, 감독 프로세스·재빌드·`run.state`·`status`.

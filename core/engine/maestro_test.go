@@ -220,7 +220,7 @@ func TestMaestroLimitUsesOuterMergeRun(t *testing.T) {
 	if c == nil || c.blockedRun.ID != runs[0].ID {
 		t.Fatalf("blocking run: %+v", c)
 	}
-	if err := f.e.maestroLimit(f.ctx, c.blockedRun); err != nil {
+	if err := f.e.maestroLimit(f.ctx, c.blockedRun, 0); err != nil {
 		t.Fatal(err)
 	}
 	events, err := f.db.Events(f.ctx, runs[0].ID)

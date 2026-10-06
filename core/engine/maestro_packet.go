@@ -19,15 +19,15 @@ type goalTaskDefinition struct {
 	Touches []string `json:"touches"`
 }
 
-func (e *Engine) maestroPacket(ctx context.Context, task graph.Task, runs []store.Run) (string, error) {
-	in, err := e.maestroInput(ctx, task, runs)
+func (e *Engine) maestroPacket(ctx context.Context, task graph.Task, runs []store.Run, messageSeq ...int64) (string, error) {
+	in, err := e.maestroInput(ctx, task, runs, messageSeq...)
 	if err != nil {
 		return "", err
 	}
 	return agent.BuildMaestroPacket(in), nil
 }
 
-func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store.Run) (agent.MaestroPacketInput, error) {
+func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store.Run, messageSeq ...int64) (agent.MaestroPacketInput, error) {
 	in := agent.MaestroPacketInput{TaskID: task.ID, TaskTitle: task.Title, TaskSpec: task.Spec,
 		Status: string(task.Status), Attempt: task.Attempt, BlockedReason: task.BlockedReason}
 	goal, err := e.maestroGoal(ctx, task.GoalID)
@@ -54,6 +54,9 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 	}
 	var b strings.Builder
 	for _, message := range messages {
+		if len(messageSeq) > 0 && message.Seq == messageSeq[0] {
+			b.WriteString("Reason for this run: ")
+		}
 		fmt.Fprintf(&b, "%s %s\n", message.At.Format("2006-01-02T15:04:05Z07:00"), message.Payload)
 	}
 	in.OperatorMessages = b.String()

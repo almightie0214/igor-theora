@@ -1,0 +1,110 @@
+package engine
+
+import (
+	"context"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestTellFailureLimit(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	triggerRun := blockForMaestro(f, "t1")
+	r := graph.TaskRef{GoalID: "g1", ID: "t1"}
+	if err := f.db.Tell(f.ctx, r, "Please explain", "human"); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return codex.Response{Status: "failed", ErrorCode: "context_length_exceeded", Error: "Too large"}, nil
+	})
+	f.until(func() bool {
+		seq, err := f.db.MaestroLimitSeq(f.ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq > 0
+	})
+	f.waitJobs()
+	for i := 0; i < 6; i++ {
+		f.tick()
+	}
+	checkTellLimit(t, f, triggerRun)
+	// A process replacement must not reset the failure count for this note.
+	f.e = New(f.deps)
+	f.tick()
+	if f.provider.count("t1/maestro") != 3 {
+		t.Fatal("restart retriggered exhausted tell")
+	}
+	f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "New message answered"})), nil
+	})
+	if err := f.db.Tell(f.ctx, r, "New message", "human"); err != nil {
+		t.Fatal(err)
+	}
+	f.until(func() bool {
+		runs := runsAt(f.runs("t1"), "maestro")
+		return len(runs) == 4 && runs[3].Status == "succeeded"
+	})
+	f.waitJobs()
+	for i := 0; i < 3; i++ {
+		f.tick()
+	}
+	if f.provider.count("t1/maestro") != 4 {
+		t.Fatal("succeeded tell retriggered")
+	}
+}
+
+func checkTellLimit(t *testing.T, f *fixture, triggerRun int64) {
+	runs := runsAt(f.runs("t1"), "maestro")
+	if len(runs) != 3 || f.provider.count("t1/maestro") != 3 {
+		t.Fatalf("tell limit: %+v", runs)
+	}
+	for _, run := range runs {
+		if run.Failure != graph.BudgetExhausted {
+			t.Fatalf("failure: %+v", run)
+		}
+	}
+	events, err := f.db.Events(f.ctx, triggerRun)
+	if err != nil || len(events) != 2 || events[1].Payload != `{"maestro":"limit reached"}` {
+		t.Fatalf("limit on trigger: %+v %v", events, err)
+	}
+	lastEvents, err := f.db.Events(f.ctx, runs[2].ID)
+	if err != nil || len(lastEvents) == 0 || events[1].Seq <= lastEvents[len(lastEvents)-1].Seq {
+		t.Fatalf("limit event order: %+v %v", lastEvents, err)
+	}
+}
+
+func TestMessageMaestroSelection(t *testing.T) {
+	message := store.Event{Seq: 2, RunID: 1}
+	runs := []store.Run{{ID: 1, Stage: "implement"}}
+	for _, kind := range []graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted} {
+		runs = append(runs, store.Run{ID: int64(len(runs) + 1), Stage: "maestro", Failure: kind})
+	}
+	for _, status := range []graph.Status{graph.Running, graph.Blocked, graph.ReadyStatus, graph.Done, graph.Pending} {
+		c := messageMaestro(graph.Task{Status: status}, runs, []store.Event{message})
+		if c == nil || c.counted != 0 || c.round != 4 {
+			t.Fatalf("%s: %+v", status, c)
+		}
+	}
+	for _, kind := range []graph.Failure{graph.BudgetExhausted, graph.NoProgress, graph.ToolDenied, graph.InternalError} {
+		runs = append(runs, store.Run{ID: int64(len(runs) + 1), Stage: "maestro", Failure: kind})
+	}
+	if c := messageMaestro(graph.Task{}, runs, []store.Event{message}); c.counted != 4 {
+		t.Fatalf("failures: %+v", c)
+	}
+	runs = append(runs, store.Run{ID: 9, Stage: "maestro", Status: "succeeded"})
+	if c := messageMaestro(graph.Task{}, runs, []store.Event{message}); c != nil {
+		t.Fatalf("answered note: %+v", c)
+	}
+	advanced := []store.Run{{ID: 1, Stage: "implement"}, {ID: 2, Stage: "review"}}
+	if c := messageMaestro(graph.Task{}, advanced, []store.Event{message}); c != nil {
+		t.Fatalf("older run's note selected: %+v", c)
+	}
+	// A message arriving during an existing Maestro run needs a new packet.
+	newMessage := store.Event{Seq: 30, RunID: 9}
+	if c := messageMaestro(graph.Task{}, runs, []store.Event{newMessage, message}); c == nil || c.message.Seq != 30 || c.counted != 0 {
+		t.Fatalf("new note: %+v", c)
+	}
+}

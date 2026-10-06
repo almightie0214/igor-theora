@@ -19,10 +19,12 @@ pre { white-space: pre-wrap; }
 <thead><tr><th>ID</th><th>STATUS</th><th>ATTEMPT</th><th>STAGE</th><th>BLOCKED_REASON</th><th>MERGED_COMMIT</th></tr></thead>
 <tbody id="tasks"></tbody>
 </table>
+<pre id="maestro"></pre>
 <form id="task-action">
 <label>Task <input id="task" name="task"></label>
 <label>Text <textarea name="text"></textarea></label>
 <button type="submit" value="answer">Answer</button>
+<button type="submit" value="tell">Tell</button>
 <button type="submit" value="retry">Retry</button>
 </form>
 <pre id="task-result" role="status"></pre>
@@ -62,8 +64,10 @@ async function showLog() {
   catch (error) { view.textContent = error.message; }
 }
 function drawStatus(body) {
+  const [table, maestro = ''] = body.split('\nMAESTRO\n');
+  document.getElementById('maestro').textContent = maestro ? 'MAESTRO\n' + maestro : '';
   const rows = document.createDocumentFragment();
-  for (const line of body.trimEnd().split('\n').slice(1)) {
+  for (const line of table.trimEnd().split('\n').slice(1)) {
     const fields = line.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+("(?:\\.|[^"\\])*"|\S+)\s+(.*)$/);
     if (!fields) continue;
     const row = document.createElement('tr');

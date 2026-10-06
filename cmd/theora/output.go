@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"text/tabwriter"
 	"time"
 	"unicode/utf8"
@@ -42,7 +43,34 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 	if !found {
 		return fmt.Errorf("goal %q not found", args[0])
 	}
-	return table.Flush()
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	return maestroOutput(ctx, s, args, out)
+}
+
+func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Writer) error {
+	goal := ""
+	if len(args) > 0 {
+		goal = args[0]
+	}
+	notices, err := s.MaestroNotices(ctx, goal)
+	if err != nil || len(notices) == 0 {
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("\nMAESTRO\n")
+	for _, notice := range notices {
+		if notice.Action != "" {
+			line := strings.SplitN(strings.ReplaceAll(notice.Text, "\r", "\n"), "\n", 2)[0]
+			fmt.Fprintf(&b, "%s/%s  %s: %s\n", notice.Task.GoalID, notice.Task.ID, notice.Action, line)
+		}
+		if notice.Limit {
+			fmt.Fprintf(&b, "%s/%s  limit reached\n", notice.Task.GoalID, notice.Task.ID)
+		}
+	}
+	_, err = io.WriteString(out, b.String())
+	return err
 }
 
 func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writer) error {
