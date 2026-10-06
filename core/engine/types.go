@@ -61,16 +61,16 @@ type Limits struct {
 }
 
 type Deps struct {
-	Store                                *store.Store
-	Git                                  Git
-	Gate                                 Gate
-	Provider                             agent.Provider
-	Clock                                Clock
-	Limits                               Limits
-	Roles                                Roles
-	RunAllow                             [][]string
+	Store                                 *store.Store
+	Git                                   Git
+	Gate                                  Gate
+	Provider                              agent.Provider
+	Clock                                 Clock
+	Limits                                Limits
+	Roles                                 Roles
+	RunAllow                              [][]string
 	ProjectPath, Branch, RoleContractsDir string
-	Logger                               *slog.Logger
+	Logger                                *slog.Logger
 }
 
 type taskKey struct{ goal, task string }
