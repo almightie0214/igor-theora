@@ -52,11 +52,10 @@
       ],
       "touches": [
         "cmd/theora/",
-        "core/store/",
-        "core/engine/conversation_events.go",
-        "core/agent/",
-        "core/policy/",
-        "docs/core/"
+        "core/store/events.go",
+        "core/engine/",
+        "docs/core/DESIGN.md",
+        "docs/core/TASKS.md"
       ]
     }
   ]
