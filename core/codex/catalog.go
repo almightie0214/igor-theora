@@ -6,16 +6,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 )
 
 const defaultCatalogURL = "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0"
 
 // Catalog reads Codex model maximum context windows using the current credentials.
-// It does not refresh credentials, retry, or wait: callers can fall back on error.
+// It refreshes expiring credentials before GET, without catalog retries or backoff.
 // Options.CatalogURL overrides the endpoint for tests, independently of Options.URL.
 func (c *Client) Catalog(ctx context.Context) (map[string]int, error) {
 	if c.auth == nil {
 		return nil, ErrNotLoggedIn
+	}
+	_, _, expires, _ := c.auth.credentials()
+	if !c.opts.Now().Add(60 * time.Second).Before(expires) {
+		if err := c.auth.Refresh(ctx, c); err != nil {
+			return nil, err
+		}
 	}
 	endpoint := c.opts.CatalogURL
 	if endpoint == "" {

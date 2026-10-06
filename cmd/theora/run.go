@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -88,7 +89,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	}
 	defer func() {
 		if removeErr := os.Remove(path); removeErr != nil {
-			err = fmt.Errorf("remove run lock after %v: %w", err, removeErr)
+			err = errors.Join(err, fmt.Errorf("remove run lock: %w", removeErr))
 		}
 	}()
 	_, writeErr := fmt.Fprintln(lock, os.Getpid())
@@ -101,14 +102,10 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	}
 	defer func() {
 		if closeErr := closeDeps(); closeErr != nil {
-			err = fmt.Errorf("close run store after %v: %w", err, closeErr)
+			err = errors.Join(err, fmt.Errorf("close run store: %w", closeErr))
 		}
 	}()
-	e := engine.New(deps)
-	if err := e.Reset(ctx); err != nil {
-		return err
-	}
-	return e.Run(ctx)
+	return engine.New(deps).Run(ctx)
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
@@ -148,10 +145,12 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
+	// readRunState parsed every RawMessage from valid JSON.
+	observed, _ := json.Marshal(state)
 	return engine.Deps{
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
-		Roles: roles, ParentState: state["parent"],
+		Roles: roles, ParentState: state["parent"], ObservedState: observed,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	}, nil
 }

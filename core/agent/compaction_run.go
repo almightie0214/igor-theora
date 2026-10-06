@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -15,6 +14,13 @@ const CheckpointInstructions = "제거되는 기록에서 다음 필드의 증�
 
 func compactionError(err error) error {
 	return &RunError{Failure: "compaction_failed", Cause: err}
+}
+
+func compactionCause(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return compactionError(err)
 }
 
 func (l *loop) compactIfNeeded(ctx context.Context) error {
@@ -33,7 +39,7 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 	}
 	mechanical, err := checkpointMechanical(ctx, l.spec, items, plan.Removed)
 	if err != nil {
-		return err
+		return compactionCause(ctx, err)
 	}
 	req := l.checkpointRequest(items, plan.Removed)
 	resp, requestErr := l.spec.Provider.Complete(ctx, req)
@@ -93,6 +99,9 @@ func (l *loop) checkpointRequest(items []codex.Item, removed []int) codex.Reques
 func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical checkpoint, resp codex.Response, window int) ([]codex.Item, checkpoint, error) {
 	if resp.Status != "completed" {
 		failure := "provider_rejected"
+		if resp.Status == "incomplete" {
+			failure = "compaction_failed"
+		}
 		if resp.ErrorCode == "context_length_exceeded" {
 			failure = "budget_exhausted"
 		}
@@ -118,12 +127,9 @@ func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical che
 		prev = *plan.Previous
 	}
 	merged := mergeCheckpoint(prev, delta)
-	data, err := json.Marshal(merged)
+	data, err := trimCheckpoint(&merged, window)
 	if err != nil {
 		return nil, checkpoint{}, compactionError(err)
-	}
-	if float64(utf8.RuneCount(data)+len("# Checkpoint\n")) > float64(window)*checkpointWater*compactionCharsPerToken {
-		return nil, checkpoint{}, compactionError(errors.New("checkpoint exceeds character cap"))
 	}
 	next := append([]codex.Item{items[0], {Kind: "message", Role: "user", Text: "# Checkpoint\n" + string(data)}}, plan.Suffix...)
 	if inputChars(next) >= inputChars(items) {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -103,6 +104,30 @@ func (s *Store) CountMaestroRuns(ctx context.Context, ref graph.TaskRef, failure
 		return 0, fmt.Errorf("count maestro runs: %w", err)
 	}
 	return count, nil
+}
+
+// CountAutomaticMaestroRuns excludes human messages, parent queries, and
+// failures that are not charged to the Task's automatic run limit.
+func (s *Store) CountAutomaticMaestroRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs r
+		WHERE r.goal_id=? AND r.task_id=? AND r.stage='maestro' AND r.status!='running'
+		AND COALESCE(r.failure,'') NOT IN ('provider_unavailable','provider_rejected','interrupted')
+		AND EXISTS (SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note'
+		AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro_trigger.kind') END='automatic')`, ref.GoalID, ref.ID).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count automatic maestro runs: %w", err)
+	}
+	return count, nil
+}
+
+// RecordMaestroTrigger keeps the admission reason with the run's evidence.
+func (s *Store) RecordMaestroTrigger(ctx context.Context, runID int64, kind string, seq int64, at time.Time) error {
+	data, err := json.Marshal(map[string]any{"maestro_trigger": map[string]any{"kind": kind, "message_seq": seq}})
+	if err != nil {
+		return err
+	}
+	return s.AppendEvent(ctx, runID, "note", string(data), at)
 }
 
 // MaestroLimitSeq returns the latest limit note's seq, or zero when absent.

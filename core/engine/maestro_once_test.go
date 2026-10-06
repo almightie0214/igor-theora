@@ -47,7 +47,7 @@ func testOnceDecision(t *testing.T, action string) {
 	})
 	err = MaestroOnce(f.ctx, f.deps, trigger)
 	checkOnceDecision(t, err, action)
-	if state := readState(t, f); state.LastRestart.Reason != "" {
+	if state := readState(t, f); state.LastRestart != nil {
 		t.Fatalf("successful decision recorded as failure: %+v", state)
 	}
 	checkOnceEvidence(t, f, trigger, packet, open, action)

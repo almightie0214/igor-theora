@@ -70,7 +70,8 @@ func checkRunLink(runs []store.Run, i int) error {
 		return err
 	}
 	if prev.Stage == "implement" && run.Round < prev.Round {
-		if i < 2 || runs[i-2].Stage != run.Stage || runs[i-2].Round != run.Round {
+		trigger, err := fixTrigger(runs[:i])
+		if err != nil || trigger.Stage != run.Stage || trigger.Round != run.Round {
 			return fmt.Errorf("run %d has no fix trigger", run.ID)
 		}
 	}

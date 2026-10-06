@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -42,7 +43,8 @@ type parentFailures struct {
 
 func runParent(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (int, error) {
 	binary, previous := opts.binary, ""
-	state := parentState{Revision: cliRevision()}
+	failed := make(map[string]bool)
+	state := parentState{Revision: engine.BinaryRevision()}
 	failures := parentFailures{}
 	tail := &childStderr{out: opts.stderr}
 	for {
@@ -61,33 +63,47 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 		if ctx.Err() != nil || code == 0 {
 			return 0, nil
 		}
-		state.Restarts++
 		if previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
 			opts.logger.Warn("new child binary failed; returning to previous binary", "binary", binary, "exit", code, "error", err)
+			failed[binary] = true
 			binary, previous = previous, ""
+		} else if code == 2 {
+			return 2, err
 		} else if code == 3 {
-			next, readErr := os.ReadFile(filepath.Join(cfg.Project.Path, ".theora", "runtime", "next"))
+			path, readErr := nextChildBinary(cfg.Project.Path, failed)
 			if readErr != nil {
 				return 1, readErr
-			}
-			path := strings.TrimSpace(string(next))
-			if path == "" {
-				return 1, errors.New("empty runtime/next binary path")
 			}
 			previous, binary = binary, path
 			failures.at, failures.exits = nil, nil
 		} else {
 			previous = ""
-			failures.add(opts.clock.Now(), code)
-			if len(failures.at) >= 3 {
-				if err := failures.ask(ctx, cfg, opts, string(tail.data)); err != nil {
-					return 1, err
+			if err := failures.retry(ctx, cfg, opts, code, string(tail.data)); err != nil {
+				if ctx.Err() != nil {
+					return 0, nil
 				}
-			} else if err := opts.clock.Wait(ctx, 10*time.Second); err != nil {
-				return 0, nil
+				return 1, err
 			}
 		}
+		state.Restarts++
 	}
+}
+
+func nextChildBinary(project string, failed map[string]bool) (string, error) {
+	data, err := os.ReadFile(filepath.Join(project, ".theora", "runtime", "next"))
+	if err != nil {
+		return "", err
+	}
+	path, err := gate.BinaryWithin(filepath.Join(project, ".theora", "runtime"), strings.TrimSpace(string(data)))
+	if err != nil {
+		return "", err
+	}
+	for binary := range failed {
+		if rel, err := filepath.Rel(binary, path); err == nil && rel == "." {
+			return "", errors.New("runtime/next binary already failed after replacement")
+		}
+	}
+	return path, nil
 }
 
 func launchChild(binary string, args []string, opts parentOptions, tail *childStderr) (int, error) {
@@ -136,6 +152,14 @@ func (f *parentFailures) add(now time.Time, code int) {
 	f.at, f.exits = append(f.at, now), append(f.exits, code)
 }
 
+func (f *parentFailures) retry(ctx context.Context, cfg config.Config, opts parentOptions, code int, stderr string) error {
+	f.add(opts.clock.Now(), code)
+	if len(f.at) >= 3 {
+		return f.ask(ctx, cfg, opts, stderr)
+	}
+	return opts.clock.Wait(ctx, 10*time.Second)
+}
+
 func (f *parentFailures) ask(ctx context.Context, cfg config.Config, opts parentOptions, stderr string) error {
 	now := opts.clock.Now()
 	for len(f.queries) > 0 && now.Sub(f.queries[0]) >= time.Hour {
@@ -144,13 +168,13 @@ func (f *parentFailures) ask(ctx context.Context, cfg config.Config, opts parent
 	if len(f.queries) >= 2 {
 		return errors.New("parent Maestro hourly query limit reached")
 	}
-	f.queries = append(f.queries, now)
 	deps, closeDeps, err := opts.deps(ctx, cfg, opts.logger)
 	if err != nil {
 		return err
 	}
 	task, err := parentTask(ctx, deps.Store)
 	if err == nil {
+		f.queries = append(f.queries, opts.clock.Now())
 		err = opts.once(ctx, deps, engine.Trigger{Task: task, Stderr: stderr, Exits: append([]int(nil), f.exits...)})
 	}
 	closeErr := closeDeps()

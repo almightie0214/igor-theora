@@ -54,11 +54,27 @@ func parentTestOptions(binary string, out, stderr io.Writer) parentOptions {
 		logger: slog.New(slog.NewTextHandler(stderr, nil))}
 }
 
+func runtimeChild(t *testing.T, project, binary string) string {
+	data, err := os.ReadFile(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(project, ".theora", "runtime", "child.exe")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestRunParentSwitchesBinaryOnExit3(t *testing.T) {
 	next := buildChild(t, `package main
 import("fmt";"io";"os")
 func main(){b,_:=io.ReadAll(os.Stdin);fmt.Printf("new %s %q",b,os.Args[1:]);fmt.Fprint(os.Stderr,"new stderr")}`)
 	dir := t.TempDir()
+	next = runtimeChild(t, dir, next)
 	path := filepath.Join(dir, ".theora", "runtime", "next")
 	first := buildChild(t, fmt.Sprintf(`package main
 import("fmt";"os";"path/filepath")
@@ -94,19 +110,24 @@ func main(){os.MkdirAll(filepath.Dir(%q),0700);os.WriteFile(%q,[]byte(%q),0600);
 }
 
 func TestRunParentReturnsToPreviousBinary(t *testing.T) {
-	next := buildChild(t, `package main
+	for _, exit := range []int{1, 2} {
+		t.Run(fmt.Sprint(exit), func(t *testing.T) {
+			next := buildChild(t, fmt.Sprintf(`package main
 import "os"
-func main(){os.Exit(1)}`)
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".theora", "runtime", "next")
-	first := buildChild(t, fmt.Sprintf(`package main
+func main(){os.Exit(%d)}`, exit))
+			dir := t.TempDir()
+			next = runtimeChild(t, dir, next)
+			path := filepath.Join(dir, ".theora", "runtime", "next")
+			first := buildChild(t, fmt.Sprintf(`package main
 import("fmt";"os";"path/filepath")
 func main(){if _,e:=os.Stat(%q);e==nil{fmt.Print("old returned");return};os.MkdirAll(filepath.Dir(%q),0700);os.WriteFile(%q,[]byte(%q),0600);os.Exit(3)}`, path, path, path, next))
-	var out, stderr bytes.Buffer
-	opts := parentTestOptions(first, &out, &stderr)
-	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
-	if code != 0 || err != nil || out.String() != "old returned" || !strings.Contains(stderr.String(), "WARN") {
-		t.Fatalf("rollback: %d %v %s %s", code, err, &out, &stderr)
+			var out, stderr bytes.Buffer
+			opts := parentTestOptions(first, &out, &stderr)
+			code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
+			if code != 0 || err != nil || out.String() != "old returned" || !strings.Contains(stderr.String(), "WARN") {
+				t.Fatalf("rollback: %d %v %s %s", code, err, &out, &stderr)
+			}
+		})
 	}
 }
 
@@ -135,7 +156,7 @@ func parentMaestroDeps(t *testing.T, dir string, script tellScript) (config.Conf
 func TestRunParentAsksMaestroAfterThreeFailures(t *testing.T) {
 	binary := buildChild(t, `package main
 import("fmt";"os";"strings")
-func main(){fmt.Fprint(os.Stderr,"discard-prefix"+strings.Repeat("x",65530)+"fatal!");os.Exit(2)}`)
+func main(){fmt.Fprint(os.Stderr,"discard-prefix"+strings.Repeat("x",65530)+"fatal!");os.Exit(1)}`)
 	dir := gitProject(t)
 	calls := 0
 	script := tellScript(func(_ context.Context, req codex.Request) (codex.Response, error) {
@@ -161,7 +182,7 @@ func main(){fmt.Fprint(os.Stderr,"discard-prefix"+strings.Repeat("x",65530)+"fat
 	queries := 0
 	opts.once = func(ctx context.Context, d engine.Deps, trigger engine.Trigger) error {
 		queries++
-		if !reflect.DeepEqual(trigger.Task, graph.TaskRef{GoalID: "g", ID: "t"}) || !reflect.DeepEqual(trigger.Exits, []int{2, 2, 2}) || len(trigger.Stderr) != 65536 {
+		if !reflect.DeepEqual(trigger.Task, graph.TaskRef{GoalID: "g", ID: "t"}) || !reflect.DeepEqual(trigger.Exits, []int{1, 1, 1}) || len(trigger.Stderr) != 65536 {
 			t.Errorf("trigger: %+v", trigger)
 		}
 		return engine.MaestroOnce(ctx, d, trigger)
@@ -178,7 +199,7 @@ func main(){fmt.Fprint(os.Stderr,"discard-prefix"+strings.Repeat("x",65530)+"fat
 		t.Fatalf("results: %+v %v", runs, err)
 	}
 	state, err := readRunState(dir)
-	if err != nil || !strings.Contains(string(state["parent"]), `"last_exit":2`) {
+	if err != nil || !strings.Contains(string(state["parent"]), `"last_exit":1`) {
 		t.Fatalf("parent observation: %v %v", state, err)
 	}
 }

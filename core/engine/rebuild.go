@@ -15,9 +15,21 @@ import (
 // ErrRestartInto requests a binary switch after Run has stopped its workers.
 type ErrRestartInto struct{ Binary string }
 
+type buildOutcome struct {
+	binary string
+	err    error
+}
+
+type buildJob struct {
+	head   string
+	cancel context.CancelFunc
+	done   chan buildOutcome
+}
+
 func (e *ErrRestartInto) Error() string { return "restart into " + e.Binary }
 
-func binaryRevision() string {
+// BinaryRevision returns the running binary's embedded VCS revision.
+func BinaryRevision() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return ""
@@ -32,6 +44,20 @@ func binaryRevision() string {
 
 // Called under mu, before admitting new work, including while auth is paused.
 func (e *Engine) checkRebuild(ctx context.Context) error {
+	if e.building != nil {
+		select {
+		case out := <-e.building.done:
+			j := e.building
+			e.building = nil
+			j.cancel()
+			if out.err != nil {
+				return e.buildWarning(ctx, j.head, out.err)
+			}
+			return &ErrRestartInto{Binary: out.binary}
+		default:
+			return nil
+		}
+	}
 	if !e.buildChecked {
 		if err := e.initRebuild(ctx); err != nil {
 			return err
@@ -58,11 +84,15 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	if !changed {
 		return nil
 	}
-	binary, err := e.buildBinary(ctx, head)
-	if err != nil {
-		return e.buildWarning(ctx, head, err)
-	}
-	return &ErrRestartInto{Binary: binary}
+	workCtx, cancel := context.WithCancel(ctx)
+	j := &buildJob{head: head, cancel: cancel, done: make(chan buildOutcome, 1)}
+	e.building = j
+	go func() {
+		defer cancel()
+		binary, err := e.buildBinary(workCtx, head)
+		j.done <- buildOutcome{binary: binary, err: err}
+	}()
+	return nil
 }
 
 func (e *Engine) initRebuild(ctx context.Context) error {
@@ -140,5 +170,5 @@ func (e *Engine) buildCommands(ctx context.Context, path, head string) (string, 
 			return "", fmt.Errorf("%s exited %d", argv[0], result.ExitCode)
 		}
 	}
-	return binary, nil
+	return gate.BinaryWithin(dir, binary)
 }

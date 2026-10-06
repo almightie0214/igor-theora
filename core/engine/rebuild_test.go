@@ -60,6 +60,8 @@ func testRebuildPath(t *testing.T, path string) {
 		}
 		return
 	}
+	f.tick()
+	awaitBuild(t, f.e.building)
 	err := f.e.Run(f.ctx)
 	var restart *ErrRestartInto
 	if !errors.As(err, &restart) {
@@ -100,6 +102,9 @@ func checkBuildCommand(t *testing.T, f *fixture, dir string, argv []string, call
 		if len(argv) != 5 || argv[0] != "go" || argv[1] != "build" || argv[2] != "-o" || argv[4] != "./cmd/theora" {
 			t.Fatalf("build argv: %v", argv)
 		}
+		if err := os.WriteFile(argv[3], []byte("built binary"), 0700); err != nil {
+			t.Fatal(err)
+		}
 	} else if len(argv) != 2 || argv[1] != "version" {
 		t.Fatalf("version argv: %v", argv)
 	}
@@ -119,9 +124,10 @@ func testRebuildFailure(t *testing.T, step string) {
 	f.e = New(f.deps)
 	f.e.startAfter = f.clock.Now().Add(time.Hour)
 	commitBuildFile(f, "core/change.go", "change\n")
-	for range 3 {
-		f.tick()
-	}
+	f.tick()
+	awaitBuild(t, f.e.building)
+	f.tick()
+	f.tick()
 	expected := 1
 	if step == "version" {
 		expected = 2
@@ -133,6 +139,8 @@ func testRebuildFailure(t *testing.T, step string) {
 		t.Fatalf("build tree not removed: %v", err)
 	}
 	commitBuildFile(f, "core/change.go", "next change\n")
+	f.tick()
+	awaitBuild(t, f.e.building)
 	f.tick()
 	if calls != 2*expected || strings.Count(f.log.String(), "automatic rebuild failed") != 2 {
 		t.Fatal("next head not tried")
@@ -171,6 +179,10 @@ func TestRebuildUsesProjectExecutor(t *testing.T) {
 	f.gitCmd("commit", "-qm", "Define build command fixture")
 	f.e = New(f.deps)
 	var restart *ErrRestartInto
+	if err := f.e.checkRebuild(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	awaitBuild(t, f.e.building)
 	if err := f.e.checkRebuild(f.ctx); !errors.As(err, &restart) {
 		t.Fatalf("project executor did not produce binary: %v; %s", err, f.log.String())
 	}
@@ -190,24 +202,29 @@ func TestRebuildCommandTimeoutNotRestart(t *testing.T) {
 	}
 	f.e = New(f.deps)
 	commitBuildFile(f, "core/change.go", "change\n")
-	finished := make(chan error, 1)
-	go func() { finished <- f.e.checkRebuild(f.ctx) }()
+	if err := f.e.checkRebuild(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 	awaitSignal(t, entered)
 	f.clock.advance(10 * time.Minute)
-	select {
-	case err := <-finished:
-		if err != nil || strings.Count(f.log.String(), "automatic rebuild failed") != 1 {
-			t.Fatalf("timeout requested restart: %v %s", err, f.log.String())
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("build timeout did not stop command")
+	awaitBuild(t, f.e.building)
+	if err := f.e.checkRebuild(f.ctx); err != nil || strings.Count(f.log.String(), "automatic rebuild failed") != 1 {
+		t.Fatalf("timeout requested restart: %v %s", err, f.log.String())
 	}
 }
 
 func TestRebuildStopsActiveRun(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
-	f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+	validated := make(chan struct{})
+	f.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		if argv[0] == "go" {
+			if err := os.WriteFile(argv[3], []byte("built binary"), 0700); err != nil {
+				return gate.CommandResult{}, err
+			}
+		} else {
+			close(validated)
+		}
 		return gate.CommandResult{ExitCode: 0}, nil
 	}
 	f.e = New(f.deps)
@@ -220,7 +237,16 @@ func TestRebuildStopsActiveRun(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() { stopped <- f.e.Run(f.ctx) }()
 	awaitSignal(t, entered)
+	awaitClockWait(t, f.clock, 1)
 	commitBuildFile(f, "core/change.go", "change\n")
+	f.clock.advance(f.deps.Limits.TickInterval)
+	awaitSignal(t, validated)
+	f.e.mu.Lock()
+	building := f.e.building
+	f.e.mu.Unlock()
+	awaitBuild(t, building)
+	// The clock may already be waiting for the next tick after launching build.
+	awaitClockWait(t, f.clock, 2)
 	f.clock.advance(f.deps.Limits.TickInterval)
 	select {
 	case err := <-stopped:

@@ -7,14 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
-)
-
-// History limits are fixed detail counts, not configuration keys. A count-only
-// oldest entry occupies one slot when older details have been folded away.
-const (
-	checkpointCommandLimit = 100
-	checkpointRoundLimit   = 100
-	checkpointOutputLimit  = 100
+	"unicode/utf8"
 )
 
 type checkpoint struct {
@@ -211,11 +204,11 @@ func mergeCheckpoint(prev, delta checkpoint) checkpoint {
 			RemainingWork: checkpointReplacement(prev.RemainingWork, delta.RemainingWork),
 		},
 	}
-	merged.Commands = boundCheckpointEntries(prev.Commands, delta.Commands, checkpointCommandLimit,
+	merged.Commands = appendCheckpointEntries(prev.Commands, delta.Commands,
 		func(count int) checkpointCommand { return checkpointCommand{Count: count} })
-	merged.Rounds = boundCheckpointEntries(prev.Rounds, delta.Rounds, checkpointRoundLimit,
+	merged.Rounds = appendCheckpointEntries(prev.Rounds, delta.Rounds,
 		func(count int) checkpointRound { return checkpointRound{Count: count} })
-	merged.RetiredOutputs = boundCheckpointEntries(prev.RetiredOutputs, delta.RetiredOutputs, checkpointOutputLimit,
+	merged.RetiredOutputs = appendCheckpointEntries(prev.RetiredOutputs, delta.RetiredOutputs,
 		func(count int) checkpointOutput { return checkpointOutput{Count: count} })
 	cloneCheckpointDetails(&merged)
 	return merged
@@ -249,7 +242,7 @@ func cloneCheckpointStrings(values []string) []string {
 	return append(make([]string, 0, len(values)), values...)
 }
 
-func boundCheckpointEntries[T interface{ omittedCount() int }](prev, delta []T, limit int, summary func(int) T) []T {
+func appendCheckpointEntries[T interface{ omittedCount() int }](prev, delta []T, summary func(int) T) []T {
 	var entries []T
 	count := 0
 	for _, list := range [][]T{prev, delta} {
@@ -261,12 +254,68 @@ func boundCheckpointEntries[T interface{ omittedCount() int }](prev, delta []T, 
 			}
 		}
 	}
-	if len(entries) <= limit && count == 0 {
+	if count == 0 {
 		return entries
 	}
-	start := max(0, len(entries)-(limit-1))
-	count += start
-	return append([]T{summary(count)}, entries[start:]...)
+	return append([]T{summary(count)}, entries...)
+}
+
+// Keep each history's newest suffix. With no shared chronology between the
+// three lists, fold the largest oldest detail first and measure the actual
+// encoded message, including count-only entries and the checkpoint heading.
+func trimCheckpoint(value *checkpoint, window int) ([]byte, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	chars := utf8.RuneCount(data) + len("# Checkpoint\n")
+	cap := float64(window) * checkpointWater * compactionCharsPerToken
+	for float64(chars) > cap {
+		commandSize := oldestCheckpointSize(value.Commands)
+		roundSize := oldestCheckpointSize(value.Rounds)
+		outputSize := oldestCheckpointSize(value.RetiredOutputs)
+		if max(commandSize, roundSize, outputSize) == 0 {
+			return nil, errors.New("checkpoint exceeds character cap")
+		}
+		var removed int
+		switch {
+		case commandSize >= roundSize && commandSize >= outputSize:
+			value.Commands, removed = foldCheckpointEntry(value.Commands, func(count int) checkpointCommand { return checkpointCommand{Count: count} })
+		case roundSize >= outputSize:
+			value.Rounds, removed = foldCheckpointEntry(value.Rounds, func(count int) checkpointRound { return checkpointRound{Count: count} })
+		default:
+			value.RetiredOutputs, removed = foldCheckpointEntry(value.RetiredOutputs, func(count int) checkpointOutput { return checkpointOutput{Count: count} })
+		}
+		chars -= removed
+	}
+	return json.Marshal(value)
+}
+
+func oldestCheckpointSize[T interface{ omittedCount() int }](entries []T) int {
+	for _, entry := range entries {
+		if entry.omittedCount() == 0 {
+			data, _ := json.Marshal(entry)
+			return utf8.RuneCount(data)
+		}
+	}
+	return 0
+}
+
+func foldCheckpointEntry[T interface{ omittedCount() int }](entries []T, summary func(int) T) ([]T, int) {
+	count, index, oldSize := 0, 0, 0
+	if entries[0].omittedCount() > 0 {
+		count, index = entries[0].omittedCount(), 1
+		data, _ := json.Marshal(entries[0])
+		oldSize = utf8.RuneCount(data) + 1 // comma between count and detail
+	}
+	data, _ := json.Marshal(entries[index])
+	oldSize += utf8.RuneCount(data)
+	entry := summary(count + 1)
+	data, _ = json.Marshal(entry)
+	// Reuse the owned merged slice without retaining the omitted detail.
+	entries = entries[index:]
+	entries[0] = entry
+	return entries, oldSize - utf8.RuneCount(data)
 }
 
 func cloneCheckpointDetails(value *checkpoint) {

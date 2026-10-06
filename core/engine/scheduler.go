@@ -212,6 +212,10 @@ func (e *Engine) stop(parent context.Context) error {
 	if maestro != nil {
 		maestro.cancel()
 	}
+	building := e.building
+	if building != nil {
+		building.cancel()
+	}
 	jobs := make([]*job, 0, len(e.active))
 	for _, j := range e.active {
 		j.cancel()
@@ -220,6 +224,14 @@ func (e *Engine) stop(parent context.Context) error {
 	// Actions also take mu; release it before waiting so cancelled actions can
 	// observe their context and finish without a shutdown lock cycle.
 	e.mu.Unlock()
+	if building != nil {
+		select {
+		case out := <-building.done:
+			building.done <- out
+		case <-ctx.Done():
+			return fmt.Errorf("build shutdown exceeded 30s: %w", ctx.Err())
+		}
+	}
 	for _, j := range jobs {
 		select {
 		case out := <-j.done:

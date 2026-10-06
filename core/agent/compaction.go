@@ -150,7 +150,8 @@ func addGroupItem(group *causalGroup, index int, items []codex.Item) {
 }
 
 func protectCompactionGroups(groups []causalGroup, items []codex.Item) {
-	latestResponse, latestInstruction := -1, -1
+	latestResponse := -1
+	latestInstructions := make(map[string]int)
 	for index, group := range groups {
 		if group.pending > 0 {
 			groups[index].protected = true
@@ -159,13 +160,18 @@ func protectCompactionGroups(groups []causalGroup, items []codex.Item) {
 			latestResponse = index
 		}
 		if !group.response && compactionInstruction(items[group.indices[0]]) {
-			latestInstruction = index
+			heading, _, _ := strings.Cut(items[group.indices[0]].Text, "\n")
+			if strings.HasPrefix(heading, "# Round ") {
+				heading = "# Round"
+			}
+			latestInstructions[heading] = index
 		}
 	}
-	for _, index := range []int{latestResponse, latestInstruction} {
-		if index >= 0 {
-			groups[index].protected = true
-		}
+	if latestResponse >= 0 {
+		groups[latestResponse].protected = true
+	}
+	for _, index := range latestInstructions {
+		groups[index].protected = true
 	}
 }
 

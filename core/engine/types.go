@@ -82,6 +82,8 @@ type Deps struct {
 	Logger                                *slog.Logger
 	// ParentState is an observation snapshot supplied by the CLI, never read for decisions.
 	ParentState json.RawMessage
+	// ObservedState is the child's snapshot, used only by parent MaestroOnce writes.
+	ObservedState json.RawMessage
 	// Revision and BuildCommand default to build info and the §6 executor.
 	Revision     func() string
 	BuildCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
@@ -116,6 +118,7 @@ type Engine struct {
 	buildChecked, buildOn   bool
 	buildHead               string
 	buildFailed             map[string]bool
+	building                *buildJob
 }
 
 func New(deps Deps) *Engine {
@@ -126,7 +129,7 @@ func New(deps Deps) *Engine {
 		deps.Logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
 	if deps.Revision == nil {
-		deps.Revision = binaryRevision
+		deps.Revision = BinaryRevision
 	}
 	if deps.BuildCommand == nil {
 		deps.BuildCommand = gate.RunCommand

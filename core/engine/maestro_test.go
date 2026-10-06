@@ -189,7 +189,7 @@ func TestAutomaticMaestroSelection(t *testing.T) {
 		t.Fatal("succeeded Maestro retriggered")
 	}
 	runs = append(runs, store.Run{ID: 6, Stage: "implement", Failure: graph.NeedsInput})
-	if c = automaticMaestro(task, runs); c == nil || c.counted != 1 || c.round != 5 {
+	if c = automaticMaestro(task, runs); c == nil || c.round != 5 {
 		t.Fatalf("new blocking run not selected: %+v", c)
 	}
 	task.BlockedReason = "closed: finished"

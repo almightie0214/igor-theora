@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -58,7 +59,7 @@ func TestCodexCatalogReadsMaxContextWindow(t *testing.T) {
 				fmt.Fprint(w, tc.body)
 			}))
 			defer s.Close()
-			auth := &Auth{AccessToken: "catalog-access", RefreshToken: "catalog-refresh", IDToken: "catalog-id", AccountID: "account"}
+			auth := &Auth{AccessToken: "catalog-access", RefreshToken: "catalog-refresh", IDToken: "catalog-id", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour)}
 			c := NewClient(auth, Options{
 				CatalogURL: s.URL + "/models?client_version=0.159.0",
 				Wait: func(context.Context, time.Duration) error {
@@ -98,7 +99,7 @@ func (f catalogTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestCodexCatalogDefaultEndpoint(t *testing.T) {
-	c := NewClient(&Auth{AccessToken: "access", AccountID: "account"}, Options{})
+	c := NewClient(&Auth{AccessToken: "access", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour)}, Options{})
 	c.http.Transport = catalogTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0" {
 			t.Errorf("unexpected default endpoint: %s", r.URL)
@@ -111,7 +112,7 @@ func TestCodexCatalogDefaultEndpoint(t *testing.T) {
 }
 
 func TestCodexCatalogRequestErrors(t *testing.T) {
-	c := NewClient(&Auth{AccessToken: "catalog-access"}, Options{CatalogURL: "http://catalog.test"})
+	c := NewClient(&Auth{AccessToken: "catalog-access", ExpiresAt: time.Now().Add(time.Hour)}, Options{CatalogURL: "http://catalog.test"})
 	calls := 0
 	c.http.Transport = catalogTransport(func(*http.Request) (*http.Response, error) {
 		calls++
@@ -134,5 +135,40 @@ func TestCodexCatalogRequestErrors(t *testing.T) {
 	}
 	if _, err := NewClient(nil, Options{}).Catalog(context.Background()); !errors.Is(err, ErrNotLoggedIn) {
 		t.Fatalf("missing auth = %v", err)
+	}
+}
+
+func TestCodexCatalogRefreshesBeforeGET(t *testing.T) {
+	for _, expiresIn := range []time.Duration{-time.Hour, 30 * time.Second, 61 * time.Second} {
+		t.Run(expiresIn.String(), func(t *testing.T) {
+			now := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
+			var calls []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.URL.Path)
+				if r.URL.Path == "/token" {
+					fmt.Fprint(w, `{"access_token":"fresh","refresh_token":"refresh","expires_in":3600}`)
+					return
+				}
+				want := "Bearer old"
+				if expiresIn <= time.Minute {
+					want = "Bearer fresh"
+				}
+				if r.Header.Get("Authorization") != want {
+					t.Errorf("catalog used wrong credentials")
+				}
+				fmt.Fprint(w, `{"models":[{"slug":"model","max_context_window":872000}]}`)
+			}))
+			defer server.Close()
+			auth := &Auth{AccessToken: "old", RefreshToken: "refresh", AccountID: "account", ExpiresAt: now.Add(expiresIn), path: filepath.Join(t.TempDir(), "auth.json")}
+			client := NewClient(auth, Options{CatalogURL: server.URL + "/models", TokenURL: server.URL + "/token", Now: func() time.Time { return now }})
+			windows, err := client.Catalog(context.Background())
+			want := []string{"/models"}
+			if expiresIn <= time.Minute {
+				want = []string{"/token", "/models"}
+			}
+			if err != nil || windows["model"] != 872000 || !reflect.DeepEqual(calls, want) {
+				t.Fatalf("windows=%v calls=%v err=%v", windows, calls, err)
+			}
+		})
 	}
 }

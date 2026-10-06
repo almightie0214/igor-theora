@@ -56,6 +56,7 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	if err != nil {
 		return nil, err
 	}
+	runs = taskAttemptRuns(runs)
 	if len(runs) == 0 {
 		return nil, fmt.Errorf("no current attempt runs")
 	}
@@ -96,6 +97,16 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	return a, nil
 }
 
+func taskAttemptRuns(runs []store.Run) []store.Run {
+	attemptRuns := runs[:0]
+	for _, run := range runs {
+		if run.Stage != "maestro" {
+			attemptRuns = append(attemptRuns, run)
+		}
+	}
+	return attemptRuns
+}
+
 func selectImplementEntry(a *attemptState, lastID int64, found bool) {
 	if found {
 		a.continuedFrom, a.feedback = lastID, restartMessage
@@ -107,6 +118,7 @@ func selectImplementEntry(a *attemptState, lastID int64, found bool) {
 		}
 	} else if a.round == 1 {
 		a.conversation, a.packetContext = nil, ""
+		a.spentTokens, a.spentDuration = 0, 0
 	} else {
 		a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
 		if a.fromReview {
@@ -118,6 +130,9 @@ func selectImplementEntry(a *attemptState, lastID int64, found bool) {
 func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {
 	info, err := os.Stat(a.worktree)
 	if err != nil {
+		if pathErr, ok := err.(*os.PathError); ok {
+			err = pathErr.Err
+		}
 		return fmt.Errorf("worktree missing: %w", err)
 	}
 	if !info.IsDir() {
@@ -125,6 +140,9 @@ func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {
 	}
 	owner, err := os.ReadFile(a.worktree + ".owner")
 	if err != nil {
+		if pathErr, ok := err.(*os.PathError); ok {
+			err = pathErr.Err
+		}
 		return fmt.Errorf("worktree owner missing: %w", err)
 	}
 	if strings.TrimSpace(string(owner)) != a.branch {

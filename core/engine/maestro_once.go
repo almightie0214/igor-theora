@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -42,6 +41,12 @@ func MaestroOnce(ctx context.Context, deps Deps, trigger Trigger) error {
 		return err
 	}
 	e := New(deps)
+	if len(deps.ObservedState) > 0 {
+		if err := json.Unmarshal(deps.ObservedState, &e.state); err != nil {
+			return fmt.Errorf("decode child run.state snapshot: %w", err)
+		}
+		e.state.Parent = deps.ParentState
+	}
 	err := e.maestroOnce(ctx, trigger)
 	var decision *ErrMaestroResult
 	if err != nil && !errors.As(err, &decision) {
@@ -87,7 +92,7 @@ func (e *Engine) maestroOnce(ctx context.Context, trigger Trigger) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(map[string]any{"engine_failure": evidence})
+	data, err := json.Marshal(map[string]any{"engine_failure": evidence, "maestro_trigger": map[string]any{"kind": "parent", "message_seq": 0}})
 	if err == nil {
 		err = deps.Store.AppendEvent(ctx, a.runID, "note", string(data), deps.Clock.Now())
 	}
@@ -134,29 +139,7 @@ func stderrTail(text string) string {
 
 // Keep the ordinary packet order and contents, replacing only Last failure.
 func engineFailurePacket(in agent.MaestroPacketInput, evidence engineFailure) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Goal\n\n%s\n\n%s\n\nRegistered Goal JSON:\n%s\n", in.GoalTitle, in.GoalSpec, in.GoalJSON)
-	fmt.Fprintf(&b, "\n# Task\n\nID: %s\nTitle: %s\n\n%s\n\nstatus: %s\nattempt: %d\nblocked_reason: %s\n", in.TaskID, in.TaskTitle, in.TaskSpec, in.Status, in.Attempt, in.BlockedReason)
-	fmt.Fprintf(&b, "\n# History\n\n%s\n", in.History)
 	data, _ := json.MarshalIndent(evidence, "", "  ")
-	fmt.Fprintf(&b, "\n# Engine failure\n\n%s\n", data)
-	if in.Salvage != "" {
-		fmt.Fprintf(&b, "\n# Salvage\n\n%s\n", packetPatch(in.Salvage))
-	}
-	fmt.Fprintf(&b, "\n# Usage\n\n%s\n\n# Operator messages\n\n%s\n\n# Maestro so far\n\n%s\n", in.Usage, in.OperatorMessages, in.MaestroSoFar)
-	b.WriteString("\n# Finish\n\n정확히 하나의 종료 tool을 호출한다. 사람의 메시지에는 `reply` 또는 그 메시지가 요구한 동작으로 답한다.\n")
-	return b.String()
-}
-
-func packetPatch(text string) string {
-	const limit = 200 * 1024
-	if len(text) <= limit {
-		return text
-	}
-	const marker = "\n[truncated]"
-	end := limit - len(marker)
-	for end > 0 && !utf8.RuneStart(text[end]) {
-		end--
-	}
-	return text[:end] + marker
+	in.EngineFailure = string(data)
+	return agent.BuildMaestroPacket(in)
 }

@@ -151,7 +151,7 @@ func TestCompactionProtectsPacketAndLatestRound(t *testing.T) {
 			for _, index := range plan.Removed {
 				gone[index] = true
 			}
-			if gone[0] || gone[latestInstruction] || !gone[1] {
+			if gone[0] || gone[latestInstruction] || gone[1] != (heading == "# Round 3") {
 				t.Fatalf("packet/latest instruction/old round protection wrong: %v", plan.Removed)
 			}
 			for index := completeStart; index < len(items); index++ {
@@ -359,23 +359,29 @@ func TestCheckpointHistoryBounds(t *testing.T) {
 		prev.RetiredOutputs = append(prev.RetiredOutputs, checkpointOutput{CallID: fmt.Sprint(index), Tool: "run"})
 	}
 	first := mergeCheckpoint(checkpoint{}, prev)
-	assertCheckpointValue(t, "command length", len(first.Commands), checkpointCommandLimit)
-	assertCheckpointValue(t, "round length", len(first.Rounds), checkpointRoundLimit)
-	assertCheckpointValue(t, "output length", len(first.RetiredOutputs), checkpointOutputLimit)
-	assertCheckpointValue(t, "command count", first.Commands[0].Count, 11)
-	assertCheckpointValue(t, "round count", first.Rounds[0].Count, 11)
-	assertCheckpointValue(t, "output count", first.RetiredOutputs[0].Count, 11)
-	assertCheckpointValue(t, "oldest detail", first.Commands[1].CallID, "11")
-	assertCheckpointValue(t, "newest detail", first.Commands[len(first.Commands)-1].CallID, "109")
-	second := mergeCheckpoint(first, checkpoint{Commands: []checkpointCommand{{CallID: "last", Exit: 0}}})
-	if second.Commands[0].Count != 12 || second.Commands[99].CallID != "last" {
-		t.Fatal("count not carried across generations")
+	if _, err := trimCheckpoint(&first, 500000); err != nil {
+		t.Fatal(err)
 	}
-	data, err := json.Marshal(second)
+	assertCheckpointValue(t, "no arbitrary command count cap", len(first.Commands), 110)
+	assertCheckpointValue(t, "no arbitrary round count cap", len(first.Rounds), 110)
+	assertCheckpointValue(t, "no arbitrary output count cap", len(first.RetiredOutputs), 110)
+	if _, err := trimCheckpoint(&first, 5000); err != nil {
+		t.Fatal(err)
+	}
+	assertCheckpointHistoryCounts(t, first, 110, 110, 110)
+	if first.Commands[0].Count == 0 || first.Rounds[0].Count == 0 || first.RetiredOutputs[0].Count == 0 {
+		t.Fatal("old history was not folded into omitted counts")
+	}
+	second := mergeCheckpoint(first, checkpoint{Commands: []checkpointCommand{{CallID: "last", Exit: 0}}})
+	data, err := trimCheckpoint(&second, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `{"count":12}`) || !strings.Contains(string(data), `"exit":0`) {
+	assertCheckpointHistoryCounts(t, second, 111, 110, 110)
+	if second.Commands[len(second.Commands)-1].CallID != "last" {
+		t.Fatal("latest command not retained")
+	}
+	if !strings.Contains(string(data), `{"count":`) || !strings.Contains(string(data), `"exit":0`) {
 		t.Fatal("count-only entries or successful exit missing from JSON")
 	}
 	parsed, err := parseCheckpoint("# Checkpoint\n" + string(data))

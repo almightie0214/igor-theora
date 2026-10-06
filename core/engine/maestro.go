@@ -43,11 +43,6 @@ func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
 		if run.Status == "succeeded" {
 			succeeded = run.ID
 		}
-		switch run.Failure {
-		case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
-		default:
-			c.counted++
-		}
 	}
 	if c.blockedRun.ID == 0 || succeeded > c.blockedRun.ID {
 		return nil
@@ -125,7 +120,15 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	// Register before reading the packet's message snapshot. Tell now either
 	// lands on a prior row and is included, or lands on this row and remains
 	// eligible for the next Maestro run even if it misses this snapshot.
-	packet, err := e.maestroPacket(ctx, c.task, c.runs, c.message.Seq)
+	kind := "automatic"
+	if c.message.Seq != 0 {
+		kind = "message"
+	}
+	err = e.deps.Store.RecordMaestroTrigger(ctx, a.runID, kind, c.message.Seq, e.deps.Clock.Now())
+	var packet string
+	if err == nil {
+		packet, err = e.maestroPacket(ctx, c.task, c.runs, c.message.Seq)
+	}
 	if err != nil {
 		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
@@ -139,7 +142,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &maestroJob{cancel: cancel, done: make(chan error, 1)}
 	e.maestro = j
-	go func() { defer cancel(); j.done <- e.runMaestro(workCtx, a, packet) }()
+	go func() { defer cancel(); j.done <- e.runMaestroMode(workCtx, a, packet, false) }()
 	return nil
 }
 
@@ -170,10 +173,6 @@ func (e *Engine) collectMaestro() error {
 	default:
 		return nil
 	}
-}
-
-func (e *Engine) runMaestro(ctx context.Context, a *attemptState, packet string) error {
-	return e.runMaestroMode(ctx, a, packet, false)
 }
 
 func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet string, once bool) error {

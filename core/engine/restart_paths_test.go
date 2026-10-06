@@ -22,9 +22,6 @@ func TestRestartBeforeFirstRequestRefillsPacket(t *testing.T) {
 	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Changed goal","spec":"Changed goal spec","tasks":[{"id":"t1","title":"Changed task","spec":"Changed task spec","deps":[],"touches":["t1.txt"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
-	// Operator notes use the store wall clock. End the fixture's activity at
-	// its injected clock so this packet test does not measure real elapsed time.
-	appendRestartEvent(t, f, a.runID, "note", map[string]string{"fixture": "end of activity"}, f.clock.Now())
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -114,10 +111,6 @@ func TestRestartReviewFixKeepsFindingsAndPacket(t *testing.T) {
 	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Changed","spec":"Changed","tasks":[{"id":"t1","title":"Changed","spec":"Changed spec","deps":[],"touches":["t1.txt"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
-	// Keep the restart duration on the injected clock, not the operator note's
-	// wall clock; this test covers findings and packet snapshots.
-	runs := runsAt(f.runs("t1"), "implement")
-	appendRestartEvent(t, f, runs[len(runs)-1].ID, "note", map[string]string{"fixture": "end of activity"}, f.clock.Now())
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)

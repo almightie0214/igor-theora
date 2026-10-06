@@ -107,7 +107,7 @@ func TestCodexCatalogSetsContextTokens(t *testing.T) {
 				_, _ = w.Write([]byte(fmtBody))
 			}))
 			defer server.Close()
-			auth := &codex.Auth{AccessToken: "test", AccountID: "account"}
+			auth := &codex.Auth{AccessToken: "test", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour)}
 			client := codex.NewClient(auth, codex.Options{CatalogURL: server.URL})
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))

@@ -48,14 +48,17 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 }
 
 func fixTrigger(runs []store.Run) (store.Run, error) {
-	if len(runs) < 2 {
-		return store.Run{}, fmt.Errorf("fix implement has no preceding stage")
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage == "implement" {
+			continue
+		}
+		if run.Stage == "gate" || run.Stage == "review" {
+			return run, nil
+		}
+		break
 	}
-	run := runs[len(runs)-2]
-	if run.Stage != "gate" && run.Stage != "review" {
-		return store.Run{}, fmt.Errorf("fix implement has no gate or review")
-	}
-	return run, nil
+	return store.Run{}, fmt.Errorf("fix implement has no gate or review")
 }
 
 func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last store.Run) error {

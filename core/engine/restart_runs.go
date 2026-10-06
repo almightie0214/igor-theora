@@ -230,12 +230,20 @@ func implementSpent(run store.Run, events []store.Event, continued bool) (int, t
 		afterCompaction = delta
 		delta = false
 	}
-	var duration time.Duration
-	if len(events) > 0 {
-		duration = events[len(events)-1].At.Sub(run.StartedAt)
+	duration, err := implementDuration(run, events)
+	return tokens, duration, err
+}
+
+func implementDuration(run store.Run, events []store.Event) (time.Duration, error) {
+	for i := len(events) - 1; i >= 0; i-- {
+		switch events[i].Kind {
+		case agent.ModelRequest, agent.ModelResponse, agent.ToolCall, agent.ToolResult:
+			duration := events[i].At.Sub(run.StartedAt)
+			if duration < 0 {
+				return 0, fmt.Errorf("events precede run %d", run.ID)
+			}
+			return duration, nil
+		}
 	}
-	if duration < 0 {
-		return 0, 0, fmt.Errorf("events precede run %d", run.ID)
-	}
-	return tokens, duration, nil
+	return 0, nil
 }

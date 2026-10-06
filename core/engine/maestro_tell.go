@@ -13,16 +13,32 @@ func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []stor
 		return nil, err
 	}
 	c := messageMaestro(task, runs, messages)
-	limit := 3
-	if c == nil {
-		c = automaticMaestro(task, runs)
-		limit = 5
+	if c != nil {
+		if c.counted < 3 {
+			return c, nil
+		}
+		if err := e.maestroLimit(ctx, c.blockedRun, c.message.Seq); err != nil {
+			return nil, err
+		}
 	}
+	c = automaticMaestro(task, runs)
 	if c == nil {
 		return nil, nil
 	}
-	if c.counted >= limit {
-		return nil, e.maestroLimit(ctx, c.blockedRun, c.message.Seq)
+	c.counted, err = e.deps.Store.CountAutomaticMaestroRuns(ctx, ref(task))
+	if err != nil {
+		return nil, err
+	}
+	if c.counted >= 5 {
+		events, err := e.deps.Store.Events(ctx, runs[len(runs)-1].ID)
+		if err != nil {
+			return nil, err
+		}
+		var seq int64
+		if len(events) > 0 {
+			seq = events[len(events)-1].Seq
+		}
+		return nil, e.maestroLimit(ctx, c.blockedRun, seq)
 	}
 	return c, nil
 }

@@ -25,7 +25,7 @@ type runState struct {
 	BinaryRevision string          `json:"binary_revision"`
 	AuthPaused     *authState      `json:"auth_paused"`
 	PushFailed     *pushState      `json:"push_failed"`
-	LastRestart    restartState    `json:"last_restart"`
+	LastRestart    *restartState   `json:"last_restart"`
 }
 
 // stateMu serializes snapshots from admission, merge workers and rebuilds.
@@ -88,6 +88,6 @@ func (e *Engine) statePush(failed bool) {
 func (e *Engine) stateRestart(reason string) {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
-	e.state.LastRestart = restartState{e.deps.Clock.Now().UTC(), reason}
+	e.state.LastRestart = &restartState{e.deps.Clock.Now().UTC(), reason}
 	e.writeStateLocked()
 }

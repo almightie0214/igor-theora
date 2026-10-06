@@ -8,24 +8,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"sort"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
-
-func cliRevision() string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, setting := range info.Settings {
-			if setting.Key == "vcs.revision" {
-				return setting.Value
-			}
-		}
-	}
-	return ""
-}
 
 func readRunState(project string) (map[string]json.RawMessage, error) {
 	state := make(map[string]json.RawMessage)
@@ -47,14 +35,8 @@ func writeParentState(project string, parent parentState) error {
 	if err != nil {
 		return err
 	}
-	state["parent"], err = json.Marshal(parent)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(state)
-	if err != nil {
-		return err
-	}
+	// parentState contains only integers and strings, so marshaling cannot fail.
+	state["parent"], _ = json.Marshal(parent)
 	dir := filepath.Join(project, ".theora", "data")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -64,7 +46,7 @@ func writeParentState(project string, parent parentState) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	_, writeErr := file.Write(data)
+	writeErr := json.NewEncoder(file).Encode(state)
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
 	}
