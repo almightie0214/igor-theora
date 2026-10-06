@@ -132,6 +132,38 @@ func TestConfigMissingKeysAndInvalidValues(t *testing.T) {
 	}
 }
 
+func TestConfigErrorsFollowFixedOrder(t *testing.T) {
+	for _, test := range []struct {
+		name, data, want string
+	}{
+		{"inherited tier", `{"roles":{"implementer":{"provider":"xai","service_tier":"priority"}}}`, "roles.implementer.service_tier는 codex provider에만 쓴다"},
+		{"reviewer before maestro", `{"roles":{"maestro":{"provider":"xai","service_tier":"priority"},"reviewer":{"provider":"xai","service_tier":"priority"}}}`, "roles.reviewer.service_tier는 codex provider에만 쓴다"},
+		{"paths", `{"project":{"role_contracts":"roles","path":"relative"}}`, "project.path must be an absolute path"},
+		{"parallel before attempts", `{"limits":{"max_attempts":-1,"max_parallel_tasks":0}}`, "limits.max_parallel_tasks must be positive"},
+		{"attempts before rounds", `{"limits":{"max_fix_rounds":0,"max_attempts":-1}}`, "limits.max_attempts must be positive"},
+		{"rounds before tokens", `{"limits":{"max_total_tokens":0,"max_fix_rounds":-1}}`, "limits.max_fix_rounds must be positive"},
+		{"tokens before progress", `{"limits":{"no_progress_window":0,"max_total_tokens":-1}}`, "limits.max_total_tokens must be positive"},
+		{"duration before tick", `{"limits":{"tick_interval":"0s","max_run_duration":"-1s"}}`, "limits.max_run_duration must be positive"},
+		{"tick before poll", `{"limits":{"dirty_poll_interval":"0s","tick_interval":"-1s"}}`, "limits.tick_interval must be positive"},
+		{"poll before wait", `{"limits":{"dirty_wait_limit":"0s","dirty_poll_interval":"-1s"}}`, "limits.dirty_poll_interval must be positive"},
+		{"wait before backoff", `{"limits":{"provider_backoff_initial":"0s","dirty_wait_limit":"-1s"}}`, "limits.dirty_wait_limit must be positive"},
+		{"initial before max", `{"limits":{"provider_backoff_max":"0s","provider_backoff_initial":"-1s"}}`, "limits.provider_backoff_initial must be positive"},
+		{"limits before tools", `{"tools":{"run_timeout":"0s"},"limits":{"provider_backoff_max":"-1s"}}`, "limits.provider_backoff_max must be positive"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "theora.json")
+			if err := os.WriteFile(path, []byte(test.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 100; i++ {
+				if _, err := Load(path); err == nil || err.Error() != test.want {
+					t.Fatalf("Load iteration %d: error = %v; want %q", i, err, test.want)
+				}
+			}
+		})
+	}
+}
+
 func TestConfigMissingRoleContractsUsesTheoraCheckout(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, ".theora", "config", "theora.json")
