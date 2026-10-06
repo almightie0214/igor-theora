@@ -728,11 +728,11 @@ lint·format 검사는 프로젝트마다 도구가 달라 초안에 넣지 않�
 
 P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지점이다. 각 항목은 독립이다.
 
-**1. 병합 뒤 upstream push.** merge(§4.3-6)가 `refs/heads/<branch>`를 갱신한 뒤, 통합 브랜치에 upstream이 설정돼 있으면(`git rev-parse --abbrev-ref <branch>@{upstream}` 성공) `git push <remote> <branch>`를 한다. 설정 키는 두지 않는다 (upstream이 곧 opt-in이다). push는 merge mutex 밖, Task가 done이 된 뒤 하며 실패해도 Task 상태·merge 결과를 바꾸지 않는다: WARN 로그(`push failed`, remote·branch·git 종료 코드, stderr는 scrub 없이 넣지 않는다)만 남기고 다음 merge의 push가 따라잡는다. force push는 하지 않는다. 인증은 사용자의 git 설정(credential helper)을 그대로 쓴다. git 자식 환경은 기존 gitops 규칙을 따르되 credential helper가 동작하지 않으면 push 실패로 남긴다.
+**1. 병합 뒤 upstream push.** merge(§4.3-6)가 `refs/heads/<branch>`를 갱신한 뒤, 통합 브랜치에 upstream이 설정돼 있으면(`git rev-parse --abbrev-ref <branch>@{upstream}` 성공) `git push <remote> <branch>`를 한다. 설정 키는 두지 않는다 (upstream이 곧 opt-in이다). push는 merge 단계(`core/engine/merge.go`) 안에서 ref 갱신이 성공한 뒤 **merge mutex를 놓고** 한다. push 결과는 merge run의 성공 여부와 Task의 done 전이에 영향이 없다: 실패하면 WARN 로그(`push failed`, remote·branch·git 종료 코드)만 남기고 다음 merge의 push가 따라잡는다. git stderr는 로그에 넣지 않는다 (scrub 대상이 아니어서 자격 정보가 섞일 수 있다). force push는 하지 않는다. 인증은 사용자의 git 설정(credential helper)을 그대로 쓴다. git 자식 환경은 기존 gitops 규칙을 따르되 credential helper가 동작하지 않으면 push 실패로 남긴다.
 
 **2. 변경 없는 fix round.** fix round(round ≥ 2)에서 implementer가 아무 파일도 바꾸지 않고 submit하면 `empty_candidate`로 attempt를 버리지 않는다. 직전 `candidate_commit`을 그대로 쓰고, 그 round를 일으킨 단계로 돌아간다: gate 실패로 시작된 round면 같은 후보로 gate를 다시 실행하고(일시 실패·flake 대응), review로 시작된 round면 dispositions를 담아 review로 간다 (implementer가 모든 finding을 근거와 함께 거절한 경우). round 수는 그대로 하나 쓴다. round 1의 무변경은 지금처럼 `empty_candidate`다. capture run은 `candidate_commit`에 직전 값을 적고 result에 `"unchanged": true`를 남긴다.
 
-**3. `theora goal update <goal.json>`.** 등록된 Goal의 `title`·`spec`과, 파일에 있는 Task 중 이미 등록된 id의 `title`·`spec`을 고친다. Task 추가·삭제·`deps`·`touches` 변경은 거부한다 (새 Goal을 만든다). `running`인 Task의 spec은 진행 중인 attempt에 반영되지 않고 다음 attempt·round packet부터 쓰인다. `done` Task의 변경은 거부한다. 검증은 `goal add`와 같은 형식 규칙(§10)이다. 한 트랜잭션이며 부분 적용은 없다. 바뀐 항목 수를 출력한다.
+**3. `theora goal update <goal.json>`.** 등록된 Goal의 `title`·`spec`과, 파일에 있는 Task 중 이미 등록된 id의 `title`·`spec`을 고친다. Task 추가·삭제·`deps`·`touches` 변경은 거부한다 (새 Goal을 만든다). `running`인 Task의 spec은 진행 중인 attempt에 반영되지 않고 **다음 attempt의 packet부터** 쓰인다 (packet은 prepare에서 한 번 채워져 그 attempt의 모든 round·review가 재사용한다). `done` Task의 변경은 거부한다. 검증은 `goal add`와 같은 형식 규칙(§10)이다. 한 트랜잭션이며 부분 적용은 없다. 바뀐 항목 수를 출력한다.
 
 **4. `theora log` 출력 크기.** text 출력(UI `/log` 포함)에서 `model_request`의 `Instructions`는 run마다 첫 요청에서만 전문을 쓰고, 이후 요청은 `instructions: same as first request (<n> chars)`로 줄인다. `Items`는 요청마다 직전 요청 뒤에 추가된 항목만 쓴다. `--raw`는 지금처럼 events 원문 그대로다. 저장 형식(events)은 바꾸지 않는다.
 
