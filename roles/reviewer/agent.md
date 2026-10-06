@@ -24,7 +24,7 @@ The diff tool returns the fixed base..candidate diff. It may truncate after 512 
 
 ## What deserves a finding
 
-A blocking finding is a concrete unmet requirement, reproducible defect, code budget or mandatory rule violation, or a required test that does not establish the promised behavior. Anchor it to the candidate, a source location where possible, and the relevant specification. Explain the trigger and consequence. Another implementer should be able to understand what fails, why it matters, and what would close the finding without reconstructing your entire review.
+A blocking finding is a concrete unmet requirement, reproducible defect, code budget or mandatory rule violation, a required test that does not establish the promised behavior, or a change to theora.gate.json that the Task does not explicitly require. Anchor it to the candidate, a source location where possible, and the relevant specification. Explain the trigger and consequence. Another implementer should be able to understand what fails, why it matters, and what would close the finding without reconstructing your entire review.
 
 Trace inputs and state through the changed code. Check error handling, invalid input, boundary values, cancellation, resource lifetimes, and determinism when those concerns are relevant to the diff. Inspect tests for those paths. Avoid speculative chains of unlikely assumptions; a report must describe conditions allowed by the actual contract. Read enough callers and surrounding code to rule out protections that already exist elsewhere before reporting a missing check.
 
