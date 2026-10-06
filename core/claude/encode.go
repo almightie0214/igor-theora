@@ -30,6 +30,11 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 			messages = append(messages, message{Role: role, Content: []map[string]any{block}})
 		}
 	}
+	for i := range messages {
+		if messages[i].Role == "user" {
+			messages[i].Content = toolResultsFirst(messages[i].Content)
+		}
+	}
 	if len(messages) > 0 {
 		blocks := messages[len(messages)-1].Content
 		blocks[len(blocks)-1]["cache_control"] = cacheControl()
@@ -59,6 +64,22 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		return nil, fmt.Errorf("marshal Messages request: %w", err)
 	}
 	return encoded, nil
+}
+
+// Reorder after role merging, preserving the order within each block type.
+func toolResultsFirst(blocks []map[string]any) []map[string]any {
+	ordered := make([]map[string]any, 0, len(blocks))
+	for _, block := range blocks {
+		if block["type"] == "tool_result" {
+			ordered = append(ordered, block)
+		}
+	}
+	for _, block := range blocks {
+		if block["type"] != "tool_result" {
+			ordered = append(ordered, block)
+		}
+	}
+	return ordered
 }
 
 func itemBlock(item codex.Item) (string, map[string]any, error) {

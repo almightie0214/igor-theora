@@ -59,6 +59,9 @@ func (b *contentBlock) item() (codex.Item, bool) {
 		}
 		return codex.Item{Kind: "function_call", CallID: b.ID, Name: b.Name, Arguments: args}, true
 	case "thinking":
+		if b.Signature == "" {
+			return codex.Item{}, false
+		}
 		raw, _ := json.Marshal(map[string]string{"type": "thinking", "thinking": b.Thinking, "signature": b.Signature})
 		return codex.Item{Kind: "reasoning", Raw: raw}, true
 	case "redacted_thinking":
@@ -84,6 +87,7 @@ type messageEvent struct {
 	} `json:"delta"`
 	Usage messageUsage `json:"usage"`
 	Error struct {
+		Type    string `json:"type"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -134,6 +138,10 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 	case "message_stop":
 		return true, nil
 	case "error":
+		if event.Error.Type == "overloaded_error" || event.Error.Type == "api_error" {
+			// Provider messages may contain credentials; return only the sentinel.
+			return true, codex.ErrProviderUnavailable
+		}
 		result.Status, result.Error = "failed", event.Error.Message
 		return true, nil
 	}

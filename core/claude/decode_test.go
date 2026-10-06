@@ -27,7 +27,13 @@ func TestDecodeMessagesFixtures(t *testing.T) {
 			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"redacted_thinking","data":"opaque-data"}`)},
 		}}, false},
 		{"max_tokens", codex.Response{Status: "incomplete", Usage: codex.Usage{Output: 64000}}, false},
-		{"error", codex.Response{Status: "failed", Error: "service overloaded"}, false},
+		{"error", codex.Response{Status: "failed", Error: "invalid request"}, false},
+		{"overloaded", codex.Response{}, true},
+		{"api_error", codex.Response{}, true},
+		{"unsigned_thinking", codex.Response{Status: "incomplete", Items: []codex.Item{
+			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"redacted_thinking","data":"opaque-data"}`)},
+			{Kind: "message", Role: "assistant", Text: "Visible answer."},
+		}}, false},
 		{"truncated", codex.Response{Status: "completed", Usage: codex.Usage{Output: 2}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "unfinished"}}}, true},
 	}
 	for _, tc := range cases {
@@ -40,6 +46,9 @@ func TestDecodeMessagesFixtures(t *testing.T) {
 			if tc.unavailable {
 				if !errors.Is(err, codex.ErrProviderUnavailable) {
 					t.Fatalf("error = %v", err)
+				}
+				if strings.Contains(err.Error(), "secret-access-token") {
+					t.Fatalf("error contains credentials: %v", err)
 				}
 			} else if err != nil {
 				t.Fatal(err)
