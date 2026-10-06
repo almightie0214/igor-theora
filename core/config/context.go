@@ -37,6 +37,9 @@ func validateRoles(roles Roles) error {
 		default:
 			return fmt.Errorf("roles.%s.provider must be codex, claude, or xai", name)
 		}
+		if role.ServiceTier != "" && role.Provider != "codex" {
+			return fmt.Errorf("roles.%s.service_tier는 codex provider에만 쓴다", name)
+		}
 		if role.ContextTokens < 0 {
 			return fmt.Errorf("roles.%s.context_tokens must not be negative", name)
 		}

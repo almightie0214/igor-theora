@@ -45,6 +45,7 @@ type Spec struct {
 	// Usage and response events still include all tokens reported by the provider.
 	Continued                          bool
 	ProviderName, Model, Effort, RunID string
+	ServiceTier                        string
 	Limits                             Limits
 	RunAllow                           [][]string
 	Clock                              Clock

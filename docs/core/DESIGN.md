@@ -467,6 +467,7 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 - `POST https://chatgpt.com/backend-api/codex/responses`
 - 헤더: `Authorization: Bearer <access>`, `ChatGPT-Account-ID: <account_id>`, `Content-Type: application/json`, `Accept: text/event-stream`, `OpenAI-Beta: responses=experimental`, `Originator: codex_cli_rs`, `User-Agent: codex_cli_rs`, `session_id: <run id>`.
 - 본문: `{"model","instructions","input":[items],"tools":[{"type":"function","name","description","parameters","strict":false}],"tool_choice":"auto","parallel_tool_calls":false,"reasoning":{"effort":<effort>,"summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`.
+  - `service_tier`는 `roles.<role>.service_tier` 설정이 있을 때만 본문에 넣는다. 빈 값이면 키 자체를 생략하며 xAI 본문에는 넣지 않는다.
   - Item 변환: message → `{"type":"message","role","content":[{"type":"input_text"|"output_text","text"}]}`, function_call → `{"type":"function_call","call_id","name","arguments"}`, function_call_output → `{"type":"function_call_output","call_id","output"}`. assistant가 돌려준 `reasoning` item은 `encrypted_content`와 함께 그대로 다음 요청에 되돌려 보낸다 (Item.Kind=`reasoning`, 원문 JSON 보존).
 - HTTP client: timeout 없음 대신 `ctx` 취소, 응답 헤더 대기 60s, idle read 120s, redirect 금지, 프록시는 환경(`http.ProxyFromEnvironment`) 사용.
 - SSE: `event:`/`data:` 줄 파싱. 처리 이벤트: `response.output_item.done`(item 수집), `response.completed`(usage: `input_tokens`, `output_tokens`, `input_tokens_details.cached_tokens`), `response.failed`(error.message), `response.incomplete`. 그 밖의 이벤트는 무시한다. `response.completed` 없이 스트림이 끝나면 `provider_unavailable`.
@@ -476,6 +477,10 @@ tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. �
 ### 8.3 모델 설정
 
 `config.roles.<role>` = `{"model":"gpt-6.1-sol","effort":"high"}` 기본값. 코드는 값을 검증하지 않고 전달한다. provider가 모델을 거부하면 `provider_rejected`이며, 상태 코드와 오류 본문(토큰 제외)을 해당 run의 `note` event(`{"provider_error":"<메시지>"}`)와 WARN 로그에 남긴다. roles는 `theora run` 시작 시 읽으므로 모델을 바꾸면 재시작한다.
+
+`roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값(미전송)이다. Codex 역할에만 쓴다. 코드는 값 자체를 검증하거나 변환하지 않고 그대로 전달하며 잘못된 값은 provider가 400으로 거부한다. **fast = priority**: Fast 등급을 쓰려면 `"service_tier":"priority"`로 설정한다 (`"fast"`를 보내는 것이 아니다).
+
+**관측 (2026-10-06 운영 세션, `gpt-6.1-sol`, effort high).** Codex 카탈로그의 해당 모델은 `service_tiers [{"id":"priority","name":"Fast","description":"2x speed, increased usage"}]`를 제공했다. Responses 본문 `"service_tier":"priority"`는 `completed`였으며 출력 약 800토큰에 14.7s·18.8s, 미지정은 24.8s·32.7s였다. `"service_tier":"fast"`는 HTTP 400 `{"detail":"Unsupported service_tier: fast"}`로 거부됐다. 응답의 `service_tier` 표시는 priority 지정과 미지정 모두 `"default"`였으므로 그 표시만으로 요청 등급의 적용 여부를 판단하지 않는다. 사용자는 Codex 구독 기간 안에 `gpt-6.1-sol` high를 Fast 등급으로 쓰기로 결정했다.
 
 ## 9. Git 규칙 (`core/gitops`)
 
@@ -545,6 +550,8 @@ Goal JSON:
 ```
 
 모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
+
+`roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값이다. 빈 값이면 본문 키를 보내지 않는다. Codex 역할에만 설정할 수 있고 claude·xai 역할에 비어 있지 않은 값이 있으면 "roles.<role>.service_tier는 codex provider에만 쓴다"는 설정 오류다. 값 자체는 검증하지 않고 전달한다 (§8.3). 예: `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}`. 역할마다 다른 값을 쓸 수 있으며 `theora run` 시작 INFO("role context window")에 함께 남긴다.
 
 `roles.<role>.context_tokens`는 선택 정수이며 0 또는 생략은 미설정, 음수는 설정 오류다. 역할 예시의 모델은 `theora run` 시작 시 설정 → Codex 카탈로그 → 모델 표 순으로 윈도우를 해석한다 (§17.1). 직접 지정할 때는 예를 들어 `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1050000}`로 쓴다. 표에 없는 모델도 설정 로드는 통과하며, 실행에 필요한 윈도우를 얻지 못할 때만 exit 2다. `limits.max_input_chars`가 있으면 "limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다"는 설정 오류다.
 

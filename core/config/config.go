@@ -35,6 +35,7 @@ type Role struct {
 	Provider      string `json:"provider"`
 	Model         string `json:"model"`
 	Effort        string `json:"effort"`
+	ServiceTier   string `json:"service_tier,omitempty"`
 	ContextTokens int    `json:"context_tokens,omitempty"`
 }
 

@@ -11,6 +11,7 @@ import (
 type Request struct {
 	Provider                           string `json:"-"`
 	Model, Effort, Instructions, RunID string
+	ServiceTier                        string
 	Items                              []Item
 	Tools                              []ToolSpec
 }
@@ -116,6 +117,9 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 	}
 	if include {
 		body["include"] = []string{"reasoning.encrypted_content"}
+		if req.ServiceTier != "" {
+			body["service_tier"] = req.ServiceTier
+		}
 	}
 	return json.Marshal(body)
 }

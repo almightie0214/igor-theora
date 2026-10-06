@@ -131,6 +131,49 @@ func TestCodexCatalogSetsContextTokens(t *testing.T) {
 	}
 }
 
+func TestRunRolesServiceTier(t *testing.T) {
+	roles := config.Default(t.TempDir(), "").Roles
+	roles.Implementer.ServiceTier = "priority"
+	roles.Reviewer.ServiceTier = " arbitrary value "
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
+		return nil, errors.New("catalog unavailable")
+	}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Implementer.ServiceTier != roles.Implementer.ServiceTier || got.Reviewer.ServiceTier != roles.Reviewer.ServiceTier {
+		t.Fatalf("engine tiers = %#v; config = %#v", got, roles)
+	}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var record struct {
+			Level       string `json:"level"`
+			Message     string `json:"msg"`
+			Role        string `json:"role"`
+			ServiceTier string `json:"service_tier"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Message != "role context window" {
+			continue
+		}
+		want := roles.Implementer.ServiceTier
+		if record.Role == "reviewer" {
+			want = roles.Reviewer.ServiceTier
+		}
+		if record.Level != "INFO" || record.ServiceTier != want {
+			t.Fatalf("role log = %s; want INFO and tier %q", line, want)
+		}
+		seen[record.Role] = true
+	}
+	if !seen["implementer"] || !seen["reviewer"] {
+		t.Fatalf("missing role logs: %s", logs.String())
+	}
+}
+
 func boolCount(value bool) int {
 	if value {
 		return 1

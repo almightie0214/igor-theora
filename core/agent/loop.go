@@ -130,7 +130,8 @@ func validateLimits(l Limits, continued bool) error {
 }
 
 func (l *loop) complete(ctx context.Context) (codex.Response, error) {
-	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, Instructions: l.spec.Instructions, RunID: l.spec.RunID, Items: l.result.Conversation.Items, Tools: toolSpecs(l.spec.Role)}
+	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier,
+		Instructions: l.spec.Instructions, RunID: l.spec.RunID, Items: l.result.Conversation.Items, Tools: toolSpecs(l.spec.Role)}
 	if err := l.emit(ModelRequest, req); err != nil {
 		return codex.Response{}, err
 	}

@@ -152,8 +152,8 @@ func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Cli
 		if err != nil {
 			return engine.Roles{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)
 		}
-		*entry.dest = engine.Role{Provider: entry.role.Provider, Model: entry.role.Model, Effort: entry.role.Effort, ContextTokens: tokens}
-		logger.Info("role context window", "role", entry.name, "model", entry.role.Model, "context_tokens", tokens, "source", source)
+		*entry.dest = engine.Role{Provider: entry.role.Provider, Model: entry.role.Model, Effort: entry.role.Effort, ServiceTier: entry.role.ServiceTier, ContextTokens: tokens}
+		logger.Info("role context window", "role", entry.name, "model", entry.role.Model, "context_tokens", tokens, "source", source, "service_tier", entry.role.ServiceTier)
 	}
 	return result, nil
 }
