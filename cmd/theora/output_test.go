@@ -244,7 +244,6 @@ func TestLogCompactsRepeatedRequests(t *testing.T) {
 }
 
 func assertRequestDeltas(t *testing.T, lines []string, prefix string, deltas [][]codex.Item) {
-	t.Helper()
 	for i, wantItems := range deltas {
 		if !strings.HasPrefix(lines[i], prefix) {
 			t.Fatalf("missing marker: %q", lines[i])
@@ -264,7 +263,6 @@ func assertRequestDeltas(t *testing.T, lines []string, prefix string, deltas [][
 }
 
 func assertRawRequests(t *testing.T, dir string, s *store.Store, id int64, payloads []string) {
-	t.Helper()
 	code, out, stderr := invoke(t, dir, "log", "g/t", "--raw")
 	wantRaw := "run 1 g/t/a1/implement-r1 [running]\n" + strings.Join(payloads, "\n") + "\n"
 	if code != 0 || out != wantRaw || stderr != "" {
