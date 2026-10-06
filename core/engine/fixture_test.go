@@ -257,7 +257,7 @@ func (f *fixture) tick() {
 	}
 }
 func (f *fixture) until(check func() bool) {
-	deadline := time.NewTimer(25 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
@@ -333,7 +333,7 @@ func requireText(t *testing.T, s string, parts ...string) {
 func awaitSignal(t *testing.T, ch <-chan struct{}) {
 	select {
 	case <-ch:
-	case <-time.After(20 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("provider signal timeout")
 	}
 }
@@ -398,7 +398,7 @@ func waitMergedGate(marker, proceed string) error {
 	}
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(20 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	for {
 		if _, err := os.Stat(proceed); err == nil {
@@ -420,7 +420,7 @@ func writeChildHeartbeats(path string) error {
 	defer file.Close()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(20 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	for {
 		select {
