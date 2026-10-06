@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -18,6 +19,36 @@ type mergeResult struct {
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
+	if err := e.mergeLocked(ctx, a); err != nil {
+		return err
+	}
+	// Network latency must not hold up another task's local integration.
+	e.pushAfterMerge(ctx, a)
+	return nil
+}
+
+func (e *Engine) pushAfterMerge(ctx context.Context, a *attemptState) {
+	remote, ok, err := e.deps.Git.Upstream(ctx, e.deps.Branch)
+	message := "upstream lookup failed"
+	if err == nil {
+		if !ok {
+			return
+		}
+		err = e.deps.Git.Push(ctx, remote, e.deps.Branch)
+		message = "push failed"
+	}
+	if err != nil {
+		code := -1
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			code = exit.ExitCode()
+		}
+		// Never log the error string: Git stderr may contain credentials.
+		e.deps.Logger.Warn(message, "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "merge", "remote", remote, "branch", e.deps.Branch, "exit_code", code)
+	}
+}
+
+func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 	e.mergeMu.Lock()
 	defer e.mergeMu.Unlock()
 	result := &mergeResult{}
