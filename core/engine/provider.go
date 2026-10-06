@@ -37,31 +37,61 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 	}
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &rejected) {
-		e.pauseAuth(p.task, p.run, p.stage, err)
+		e.observeAuth(p.task, p.run, p.stage, req.Provider, err)
 	} else if resp.Status == "failed" {
-		e.pauseAuth(p.task, p.run, p.stage, errors.New(resp.Error))
+		e.observeAuth(p.task, p.run, p.stage, req.Provider, errors.New(resp.Error))
 	}
 	return resp, err
 }
 
+// All auth state is accessed while holding providerMu.
+func (e *Engine) observeAuth(task string, run int64, stage, provider string, cause error) {
+	e.stopForAuth(task, run, stage, provider, cause)
+	if e.authNotified == nil {
+		e.authNotified = make(map[int64]bool)
+	}
+	e.authNotified[run] = true
+}
+
 func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
+	// The request already paused admission. Cleanup may arrive after the file
+	// changed and canStart lifted that pause; do not pause again for this run.
+	if e.authNotified[run] {
+		delete(e.authNotified, run)
+		return
+	}
+	// Agent-level rejections (e.g. repeated incomplete) were not observed as
+	// request failures. Each stage uses its configured provider for every call.
+	provider := e.deps.Roles.Implementer.Provider
+	if stage == "review" {
+		provider = e.deps.Roles.Reviewer.Provider
+	}
+	e.stopForAuth(task, run, stage, provider, cause)
+}
+
+func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cause error) {
 	if e.authPaused {
 		return
 	}
+	if provider == "" {
+		provider = "codex"
+	}
 	e.authPaused = true
+	e.authProvider = provider
 	e.authStamp = e.authTime()
 	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
 }
 
 func (e *Engine) authTime() time.Time {
-	var latest time.Time
-	for _, name := range []string{"codex-auth.json", "claude-auth.json", "xai-auth.json"} {
-		info, err := os.Stat(filepath.Join(e.deps.ProjectPath, ".theora", "config", name))
-		if err == nil && info.ModTime().After(latest) {
-			latest = info.ModTime()
-		}
+	provider := e.authProvider
+	if provider == "" {
+		provider = "codex"
 	}
-	return latest
+	info, err := os.Stat(filepath.Join(e.deps.ProjectPath, ".theora", "config", provider+"-auth.json"))
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 func (e *Engine) canStart() bool {

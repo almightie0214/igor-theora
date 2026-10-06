@@ -64,6 +64,7 @@ func TestE2EProviderAuthFailurePausesNewAttempts(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.deps.Limits.MaxParallelTasks = 1
+			f.deps.Roles.Implementer.Provider = provider
 			f.e = New(f.deps)
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
@@ -123,30 +124,148 @@ func TestRoleProviderReachesRequest(t *testing.T) {
 	}
 }
 
-func TestAuthTimeUsesLatestProviderFile(t *testing.T) {
-	root := t.TempDir()
-	e := New(Deps{ProjectPath: root})
-	if stamp := e.authTime(); !stamp.IsZero() {
-		t.Fatalf("absent auth files: %v", stamp)
-	}
-	dir := filepath.Join(root, ".theora", "config")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+func setAuthFileTime(t *testing.T, root, provider string, stamp time.Time) {
+	path := filepath.Join(root, ".theora", "config", provider+"-auth.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	latest := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	for i, name := range []string{"xai", "claude", "codex"} {
-		path := filepath.Join(dir, name+"-auth.json")
-		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		stamp := latest.Add(-time.Duration(i) * time.Hour)
-		if err := os.Chtimes(path, stamp, stamp); err != nil {
-			t.Fatal(err)
-		}
-		if got := e.authTime(); !got.Equal(latest) {
-			t.Fatalf("latest mtime after adding %s = %v; want %v", name, got, latest)
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAuthWaitsForRejectedProviderFile(t *testing.T) {
+	for _, provider := range []string{"xai", "claude", ""} {
+		for _, status := range []string{"error", "failed"} {
+			t.Run(provider+"/"+status, func(t *testing.T) {
+				root, clock := t.TempDir(), newClock()
+				name := provider
+				if name == "" {
+					name = "codex"
+				}
+				other := "codex"
+				if name == other {
+					other = "xai"
+				}
+				stamp := clock.Now()
+				setAuthFileTime(t, root, name, stamp)
+				setAuthFileTime(t, root, other, stamp.Add(time.Hour))
+				p := &testProvider{scripts: map[string]script{}, counts: map[string]int{}}
+				p.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+					if status == "failed" {
+						return codex.Response{Status: "failed", Error: "refusal"}, nil
+					}
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "rejected"}
+				})
+				e := New(Deps{ProjectPath: root, Clock: clock, Provider: p})
+				_, _ = (observedProvider{engine: e, task: "g1/t1", run: 1, stage: "implement"}).Complete(context.Background(), codex.Request{Provider: provider, Model: "implementer", Items: []codex.Item{{Text: "ID: t1"}}})
+				if e.authProvider != name || e.canStart() {
+					t.Fatal("rejected request did not pause its provider")
+				}
+				setAuthFileTime(t, root, other, stamp.Add(2*time.Hour))
+				if e.canStart() {
+					t.Fatal("unrelated auth file lifted pause")
+				}
+				setAuthFileTime(t, root, name, stamp.Add(-time.Hour))
+				if !e.canStart() {
+					t.Fatal("changed rejected-provider mtime did not lift pause")
+				}
+			})
 		}
 	}
+}
+
+func TestAuthMissingRejectedProviderFile(t *testing.T) {
+	root, clock := t.TempDir(), newClock()
+	e := New(Deps{ProjectPath: root, Clock: clock})
+	cause := &codex.ErrProviderRejected{Status: 401, Body: "not logged in"}
+	e.providerMu.Lock()
+	e.observeAuth("g1/t1", 1, "implement", "xai", cause)
+	e.providerMu.Unlock()
+	setAuthFileTime(t, root, "codex", clock.Now())
+	if e.canStart() {
+		t.Fatal("missing rejected-provider file did not keep admission paused")
+	}
+	setAuthFileTime(t, root, "xai", clock.Now())
+	if !e.canStart() {
+		t.Fatal("creating rejected-provider file did not lift pause")
+	}
+	e.providerMu.Lock()
+	e.pauseAuth("g1/t1", 1, "implement", cause)
+	e.observeAuth("g1/t1", 2, "implement", "xai", cause)
+	e.providerMu.Unlock()
+	if err := os.Remove(filepath.Join(root, ".theora", "config", "xai-auth.json")); err != nil {
+		t.Fatal(err)
+	}
+	if e.canStart() {
+		t.Fatal("deleting credentials lifted pause")
+	}
+}
+
+func TestAuthDelayedNotificationsDoNotPauseAgain(t *testing.T) {
+	root, clock := t.TempDir(), newClock()
+	stamp := clock.Now()
+	setAuthFileTime(t, root, "xai", stamp)
+	e := New(Deps{ProjectPath: root, Clock: clock})
+	cause := &codex.ErrProviderRejected{Status: 401, Body: "rejected"}
+	e.providerMu.Lock()
+	e.observeAuth("g1/t1", 1, "implement", "xai", cause)
+	e.observeAuth("g1/t2", 2, "implement", "codex", cause)
+	e.providerMu.Unlock()
+	setAuthFileTime(t, root, "xai", stamp.Add(time.Hour))
+	if !e.canStart() {
+		t.Fatal("auth update did not lift pause")
+	}
+	for _, run := range []int64{2, 1} {
+		e.providerMu.Lock()
+		e.pauseAuth("g1/task", run, "implement", cause)
+		e.providerMu.Unlock()
+		if !e.canStart() {
+			t.Fatalf("delayed notification for run %d paused admission again", run)
+		}
+	}
+	e.providerMu.Lock()
+	defer e.providerMu.Unlock()
+	if len(e.authNotified) != 0 {
+		t.Fatalf("consumed notifications retained: %v", e.authNotified)
+	}
+}
+
+func TestE2EAuthNewIncompleteFailurePausesAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	stamp := f.clock.Now()
+	setAuthFileTime(t, f.dir, "codex", stamp)
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "rejected"}
+		}
+		if n < 3 {
+			return codex.Response{Status: "incomplete"}, nil
+		}
+		return writeSubmit("t1.txt", "authenticated\n"), nil
+	})
+	f.until(func() bool {
+		return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/implementer") == 1
+	})
+	setAuthFileTime(t, f.dir, "codex", stamp.Add(time.Hour))
+	f.until(func() bool {
+		return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/implementer") == 3
+	})
+	for range 3 {
+		f.tick()
+	}
+	if f.e.canStart() || f.provider.count("t1/implementer") != 3 || f.task("t1").Attempt != 1 {
+		t.Fatal("new repeated incomplete failure did not pause admission")
+	}
+	if strings.Count(f.log.String(), "theora login") != 2 {
+		t.Fatalf("new failure did not produce a second pause: %s", f.log.String())
+	}
+	setAuthFileTime(t, f.dir, "codex", stamp.Add(2*time.Hour))
+	f.done()
 }
 
 func TestE2EAskUserBlocksAndAnswerContinues(t *testing.T) {

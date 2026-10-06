@@ -92,6 +92,8 @@ type Engine struct {
 	startAfter              time.Time
 	authPaused              bool
 	authStamp               time.Time
+	authProvider            string
+	authNotified            map[int64]bool
 }
 
 func New(deps Deps) *Engine {
