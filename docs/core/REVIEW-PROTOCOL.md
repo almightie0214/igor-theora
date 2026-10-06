@@ -89,7 +89,7 @@ GitHub PR review로 남긴다. 형식:
 
 ## 6. 병합
 
-병합은 OPERATOR-BRIEF 6절대로 한다: PASS 뒤 세션이 병합한다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). 조건: 최신 head에 `PASS` 리뷰가 있고, 그 리뷰 이후 커밋이 없다. 리뷰 뒤에 커밋이 추가되면 다시 리뷰한다. squash 여부는 자유이나 `--force` push로 리뷰된 head를 바꾸는 것은 리뷰 무효다.
+병합은 OPERATOR-BRIEF 6절대로 한다: PASS 뒤 세션이 병합한다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). 조건: 최신 head에 `PASS` 리뷰가 있고, 그 리뷰 이후 커밋이 없다. 리뷰 뒤에 커밋이 추가되면 다시 리뷰한다. squash 여부는 자유이나 `--force` push로 리뷰된 head를 바꾸는 것은 리뷰 무효다. 통합 브랜치 → `main` PR은 `project.release_branch`가 설정되면 DESIGN §17.9의 release가 같은 조건(head gate, reviewer run의 PASS, 리뷰한 head 뒤 커밋 없음)으로 리뷰·병합한다.
 
 ## 7. 리뷰 요청 메시지 예시 (사용자가 새 세션에 붙여 넣는다)
 
