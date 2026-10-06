@@ -22,6 +22,8 @@ type Options struct {
 	Wait          func(context.Context, time.Duration) error
 	Logger        *slog.Logger
 	IdleTimeout   time.Duration
+
+	CatalogURL string
 }
 
 type Client struct {
