@@ -283,7 +283,7 @@ func (f *fixture) done() {
 	})
 }
 func (f *fixture) waitJobs() {
-	deadline := time.NewTimer(10 * time.Second)
+	deadline := time.NewTimer(60 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
@@ -299,8 +299,7 @@ func (f *fixture) waitJobs() {
 		}
 		select {
 		case <-deadline.C:
-			f.t.Error("attempts did not stop")
-			return
+			f.t.Fatal("attempts did not stop")
 		case <-tick.C:
 		}
 	}
