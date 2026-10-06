@@ -135,6 +135,19 @@ func Load(path string) (Config, error) {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return Config{}, fmt.Errorf("config must contain exactly one JSON object")
 	}
+	// Maestro inherits the decoded implementer, then applies only explicit keys.
+	cfg.Roles.Maestro = cfg.Roles.Implementer
+	if raw, ok := fields["roles"]; ok {
+		var roles map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &roles); err != nil {
+			return Config{}, fmt.Errorf("decode roles: %w", err)
+		}
+		if raw, ok := roles["maestro"]; ok {
+			if err := json.Unmarshal(raw, &cfg.Roles.Maestro); err != nil {
+				return Config{}, fmt.Errorf("decode roles.maestro: %w", err)
+			}
+		}
+	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
