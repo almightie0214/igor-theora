@@ -66,6 +66,9 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	if stage == "review" {
 		provider = e.deps.Roles.Reviewer.Provider
 	}
+	if stage == "maestro" {
+		provider = e.deps.Roles.Maestro.Provider
+	}
 	e.stopForAuth(task, run, stage, provider, cause)
 }
 

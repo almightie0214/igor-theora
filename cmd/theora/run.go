@@ -104,7 +104,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 		return err
 	}
 	provider := newFileProvider(cfg.Project.Path, logger)
-	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider} {
+	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider} {
 		if _, err := provider.client(name); err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 
 func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
 	var catalog map[string]int
-	if roles.Implementer.Provider == "codex" || roles.Reviewer.Provider == "codex" {
+	if roles.Implementer.Provider == "codex" || roles.Reviewer.Provider == "codex" || roles.Maestro.Provider == "codex" {
 		c, err := client()
 		if err == nil {
 			catalog, err = c.Catalog(ctx)
@@ -147,7 +147,7 @@ func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Cli
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}} {
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}} {
 		tokens, source, err := config.ResolveContextTokens(entry.name, entry.role, catalog)
 		if err != nil {
 			return engine.Roles{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)

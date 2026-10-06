@@ -45,6 +45,9 @@ func (r *Repo) treePath(path string) (string, error) {
 }
 
 func (r *Repo) AddWorktree(ctx context.Context, path, branch, base string) error {
+	if branch == "" {
+		return r.addMaestroTree(ctx, path, base)
+	}
 	if !strings.HasPrefix(branch, "theora/") {
 		return errors.New("task branch must start with theora/")
 	}
@@ -156,6 +159,9 @@ func (r *Repo) treeRegistration(ctx context.Context, path, branch string) (bool,
 }
 
 func (r *Repo) RemoveWorktree(ctx context.Context, path, branch string) error {
+	if branch == "" {
+		return r.removeMaestroTree(ctx, path)
+	}
 	if !strings.HasPrefix(branch, "theora/") {
 		return errors.New("refusing to delete a non-task branch")
 	}

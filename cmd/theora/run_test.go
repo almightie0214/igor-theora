@@ -118,7 +118,7 @@ func TestCodexCatalogSetsContextTokens(t *testing.T) {
 			if failed {
 				want, source = 1050000, "table"
 			}
-			if err != nil || got.Implementer.ContextTokens != want || got.Reviewer.ContextTokens != 12345 || requests != 1 {
+			if err != nil || got.Implementer.ContextTokens != want || got.Reviewer.ContextTokens != 12345 || got.Maestro.ContextTokens != want || requests != 1 {
 				t.Fatalf("roles = %#v, %v; requests=%d", got, err, requests)
 			}
 			if strings.Contains(logs.String(), `"level":"WARN"`) || strings.Count(logs.String(), "codex catalog unavailable") != boolCount(failed) {
@@ -135,6 +135,7 @@ func TestRunRolesServiceTier(t *testing.T) {
 	roles := config.Default(t.TempDir(), "").Roles
 	roles.Implementer.ServiceTier = "priority"
 	roles.Reviewer.ServiceTier = " arbitrary value "
+	roles.Maestro.ServiceTier = "priority"
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
@@ -143,7 +144,7 @@ func TestRunRolesServiceTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Implementer.ServiceTier != roles.Implementer.ServiceTier || got.Reviewer.ServiceTier != roles.Reviewer.ServiceTier {
+	if got.Implementer.ServiceTier != roles.Implementer.ServiceTier || got.Reviewer.ServiceTier != roles.Reviewer.ServiceTier || got.Maestro.ServiceTier != roles.Maestro.ServiceTier {
 		t.Fatalf("engine tiers = %#v; config = %#v", got, roles)
 	}
 	seen := map[string]bool{}
@@ -164,13 +165,32 @@ func TestRunRolesServiceTier(t *testing.T) {
 		if record.Role == "reviewer" {
 			want = roles.Reviewer.ServiceTier
 		}
+		if record.Role == "maestro" {
+			want = roles.Maestro.ServiceTier
+		}
 		if record.Level != "INFO" || record.ServiceTier != want {
 			t.Fatalf("role log = %s; want INFO and tier %q", line, want)
 		}
 		seen[record.Role] = true
 	}
-	if !seen["implementer"] || !seen["reviewer"] {
+	if !seen["implementer"] || !seen["reviewer"] || !seen["maestro"] {
 		t.Fatalf("missing role logs: %s", logs.String())
+	}
+}
+
+func TestRunMaestroContextOverride(t *testing.T) {
+	roles := config.Default(t.TempDir(), "").Roles
+	roles.Maestro.ContextTokens = 34567
+	roles.Maestro.Effort = "low"
+	var logs bytes.Buffer
+	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
+		return nil, errors.New("catalog unavailable")
+	}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Maestro.ContextTokens != 34567 || got.Maestro.Effort != "low" {
+		t.Fatalf("maestro settings = %#v", got.Maestro)
 	}
 }
 
@@ -182,13 +202,13 @@ func boolCount(value bool) int {
 }
 
 func TestRunContextResolutionWithoutCodex(t *testing.T) {
-	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}}
+	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}}
 	var logs bytes.Buffer
 	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
 		t.Fatal("catalog client loaded without a codex role")
 		return nil, nil
 	}, slog.New(slog.NewJSONHandler(&logs, nil)))
-	if err != nil || got.Implementer.ContextTokens != 500000 || got.Reviewer.ContextTokens != 1000000 {
+	if err != nil || got.Implementer.ContextTokens != 500000 || got.Reviewer.ContextTokens != 1000000 || got.Maestro.ContextTokens != 500000 {
 		t.Fatalf("non-codex resolution = %#v, %v", got, err)
 	}
 }

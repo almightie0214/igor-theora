@@ -25,6 +25,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
+	if err := e.collectMaestro(); err != nil {
+		return err
+	}
 	if e.stopping {
 		return nil
 	}
@@ -34,6 +37,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 	}
 	if !e.canStart() {
 		return nil
+	}
+	if err := e.startMaestro(ctx); err != nil {
+		return err
 	}
 	running, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
@@ -106,6 +112,10 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	task, err := e.deps.Store.Task(ctx, r)
 	if err != nil {
 		return err
+	}
+	// A Maestro action (or human command) may have changed a ready snapshot.
+	if task.Status != graph.ReadyStatus {
+		return nil
 	}
 	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
 		return err
@@ -183,19 +193,34 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
+	maestro := e.maestro
+	if maestro != nil {
+		maestro.cancel()
+	}
+	jobs := make([]*job, 0, len(e.active))
 	for _, j := range e.active {
 		j.cancel()
+		jobs = append(jobs, j)
 	}
-	for _, j := range e.active {
+	// Actions also take mu; release it before waiting so cancelled actions can
+	// observe their context and finish without a shutdown lock cycle.
+	e.mu.Unlock()
+	for _, j := range jobs {
 		select {
 		case out := <-j.done:
 			j.done <- out
 		case <-ctx.Done():
-			e.mu.Unlock()
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	e.mu.Unlock()
+	if maestro != nil {
+		select {
+		case err := <-maestro.done:
+			maestro.done <- err
+		case <-ctx.Done():
+			return fmt.Errorf("maestro shutdown exceeded 30s: %w", ctx.Err())
+		}
+	}
 	// A final tick records completed merges without admitting any new work.
 	return e.Tick(ctx)
 }

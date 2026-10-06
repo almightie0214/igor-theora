@@ -56,7 +56,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer Role }
+type Roles struct{ Implementer, Reviewer, Maestro Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds     int
@@ -93,6 +93,7 @@ type job struct {
 type Engine struct {
 	deps                    Deps
 	mu, mergeMu, providerMu sync.Mutex
+	maestro                 *maestroJob
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool
@@ -118,7 +119,7 @@ func validateDeps(deps Deps) error {
 	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
-	for name, role := range map[string]Role{"implementer": deps.Roles.Implementer, "reviewer": deps.Roles.Reviewer} {
+	for name, role := range map[string]Role{"implementer": deps.Roles.Implementer, "reviewer": deps.Roles.Reviewer, "maestro": deps.Roles.Maestro} {
 		if role.ContextTokens <= 0 {
 			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
 		}

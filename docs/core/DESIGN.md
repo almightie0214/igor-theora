@@ -94,7 +94,7 @@ Phase 1은 "중단되면 처음부터 다시"를 채택했다. 재작업 비용�
 
 ### 1.3 Phase 2 이후로 미루는 것 (§16·§17의 해당 Task 밖에 들어오면 blocking)
 
-다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(fixer·conductor; §17.5의 maestro 제외), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
+§17.5의 Maestro는 세 번째 역할 `maestro`로 허용한다. 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
 읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재시작 뒤 이어 가기는 §17.2의 계약을 따른다. compaction·Maestro 감시와 자동 재빌드·재시작은 §17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
 
@@ -290,7 +290,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `main_ch
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
 - `touches` 배제: Task의 `touches`(경로 접두 목록)가 `running`인 Task의 `touches`와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. `touches`가 없는 Task는 혼자만 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
-- engine은 tick(`tick_interval`, 기본 5s)마다: reset 필요 여부 → ready 계산 → 빈 슬롯만큼 attempt 시작. tick 밖에서 상태를 바꾸지 않는다.
+- engine은 tick(`tick_interval`, 기본 5s)마다: reset 필요 여부 → 완료 결과 수집 → ready 계산 → Maestro 시작 조건 확인(§17.5, attempt 슬롯 밖에서 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다. 통합 head 확인·재빌드 단계는 §17.5의 재빌드 Task에서 추가한다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
 
 ### 4.6 재기동 reset

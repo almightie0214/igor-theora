@@ -74,6 +74,9 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 	if role == "reviewer" {
 		model = e.deps.Roles.Reviewer
 	}
+	if role == "maestro" {
+		model = e.deps.Roles.Maestro
+	}
 	a.packet.Role, a.packet.Round = role, a.round
 	l := e.deps.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,

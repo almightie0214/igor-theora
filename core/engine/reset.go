@@ -32,6 +32,9 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := validateDeps(e.deps); err != nil {
 		return err
 	}
+	if err := e.resetMaestro(ctx); err != nil {
+		return err
+	}
 	tasks, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
@@ -72,7 +75,7 @@ func (e *Engine) removePriorTrees(ctx context.Context, task graph.Task) error {
 	}
 	seen := make(map[int]bool)
 	for _, run := range runs {
-		if seen[run.Attempt] {
+		if run.Stage == "maestro" || seen[run.Attempt] {
 			continue
 		}
 		seen[run.Attempt] = true
@@ -118,7 +121,7 @@ func (e *Engine) historyBefore(ctx context.Context, a *attemptState, before int6
 	}
 	var previous agent.PreviousAttempt
 	for _, run := range runs {
-		if run.ID == a.runID || before != 0 && run.ID >= before {
+		if run.Stage == "maestro" || run.ID == a.runID || before != 0 && run.ID >= before {
 			continue
 		}
 		if err := e.readHistoryRun(ctx, a, run, &previous); err != nil {

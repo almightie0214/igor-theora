@@ -1,0 +1,220 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type maestroJob struct {
+	cancel context.CancelFunc
+	done   chan error
+}
+
+type maestroCandidate struct {
+	task           graph.Task
+	blockedRun     store.Run
+	runs           []store.Run
+	round, counted int
+}
+
+func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
+	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
+		return nil
+	}
+	c := &maestroCandidate{task: task, runs: runs, round: 1, blockedRun: maestroBlockingRun(runs)}
+	var succeeded int64
+	for _, run := range runs {
+		if run.Stage != "maestro" {
+			continue
+		}
+		c.round++
+		if run.Status == "succeeded" {
+			succeeded = run.ID
+		}
+		switch run.Failure {
+		case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
+		default:
+			c.counted++
+		}
+	}
+	if c.blockedRun.ID == 0 || succeeded > c.blockedRun.ID {
+		return nil
+	}
+	return c
+}
+
+// Integration gate rows are nested inside merge. The outer run, not the
+// child gate row with a later ID, is the run that blocked the Task.
+func maestroBlockingRun(runs []store.Run) store.Run {
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage == "maestro" || run.Failure == "" {
+			continue
+		}
+		if run.Stage == "gate" && run.Failure == graph.MergedGateFailed {
+			for j := i - 1; j >= 0; j-- {
+				outer := runs[j]
+				if outer.Stage == "merge" && outer.Attempt == run.Attempt && outer.Round == run.Round {
+					return outer
+				}
+			}
+		}
+		return run
+	}
+	return store.Run{}
+}
+
+func (e *Engine) startMaestro(ctx context.Context) error {
+	if e.maestro != nil || !e.canStart() {
+		return nil
+	}
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return err
+	}
+	var candidates []*maestroCandidate
+	for _, task := range tasks {
+		if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
+			continue
+		}
+		runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
+		if err != nil {
+			return err
+		}
+		c := automaticMaestro(task, runs)
+		if c == nil {
+			continue
+		}
+		if c.counted >= 5 {
+			if err := e.maestroLimit(ctx, c.blockedRun); err != nil {
+				return err
+			}
+			continue
+		}
+		candidates = append(candidates, c)
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i].blockedRun, candidates[j].blockedRun
+		if a.FinishedAt.Equal(b.FinishedAt) {
+			return a.ID < b.ID
+		}
+		return a.FinishedAt.Before(b.FinishedAt)
+	})
+	if len(candidates) == 0 {
+		return nil
+	}
+	c := candidates[0]
+	packet, err := e.maestroPacket(ctx, c.task, c.runs)
+	if err != nil {
+		return err
+	}
+	base, err := e.deps.Git.Head(ctx)
+	if err != nil {
+		return err
+	}
+	a := &attemptState{task: c.task, stage: "maestro", round: c.round, base: base,
+		worktree: filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "maestro")}
+	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID, Stage: "maestro",
+		Attempt: a.task.Attempt, Round: a.round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
+	if err != nil {
+		return err
+	}
+	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
+	workCtx, cancel := context.WithCancel(ctx)
+	j := &maestroJob{cancel: cancel, done: make(chan error, 1)}
+	e.maestro = j
+	go func() { defer cancel(); j.done <- e.runMaestro(workCtx, a, packet) }()
+	return nil
+}
+
+func (e *Engine) maestroLimit(ctx context.Context, run store.Run) error {
+	events, err := e.deps.Store.Events(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	for _, event := range events {
+		var note struct {
+			Maestro string `json:"maestro"`
+		}
+		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Maestro == "limit reached" {
+			return nil
+		}
+	}
+	return e.deps.Store.AppendEvent(ctx, run.ID, "note", `{"maestro":"limit reached"}`, e.deps.Clock.Now())
+}
+
+func (e *Engine) collectMaestro() error {
+	if e.maestro == nil {
+		return nil
+	}
+	select {
+	case err := <-e.maestro.done:
+		e.maestro = nil
+		return err
+	default:
+		return nil
+	}
+}
+
+func (e *Engine) runMaestro(ctx context.Context, a *attemptState, packet string) error {
+	err := e.removeTaskTree(ctx, a.worktree, "")
+	if err == nil {
+		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
+	}
+	if err == nil {
+		spec := e.agentSpec(ctx, a, "maestro")
+		spec.Packet, spec.CacheKey = packet, fmt.Sprintf("%s/%s/maestro", a.task.GoalID, a.task.ID)
+		spec.Actions = maestroActions{ctx, e, ref(a.task)}
+		var result agent.Result
+		result, err = agent.Run(ctx, spec)
+		a.result = result.Maestro
+		a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	}
+	if ctx.Err() != nil {
+		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
+	}
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err != nil && failure(err) == graph.ProviderRejected {
+		e.providerMu.Lock()
+		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, a.runID, "maestro", err)
+		e.providerMu.Unlock()
+	}
+	closeErr := e.closeStage(writeCtx, a, err, "")
+	if closeErr != nil {
+		return closeErr
+	}
+	return e.removeTaskTree(writeCtx, a.worktree, "")
+}
+
+// Startup discards interrupted Maestro reads; no attempt work or budget is
+// continued for this role. A blocked Task may have an open Maestro run too.
+func (e *Engine) resetMaestro(ctx context.Context) error {
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		runs, err := e.deps.Store.MaestroRuns(ctx, ref(task))
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if run.Status == "running" {
+				if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return e.removeTaskTree(ctx, filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "maestro"), "")
+}
