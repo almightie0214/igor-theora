@@ -142,6 +142,11 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) capture(ctx context.Context, a *attemptState) error {
+	if a.capturedHead != "" {
+		a.candidate, a.capturedHead = a.capturedHead, ""
+		a.result = map[string]string{"candidate_commit": a.candidate}
+		return nil
+	}
 	commit, err := e.deps.Git.Capture(ctx, a.worktree, gitops.Message{Summary: a.submit.Summary,
 		Task: a.task.GoalID + "/" + a.task.ID, Attempt: a.task.Attempt, Round: a.round})
 	if errors.Is(err, gitops.ErrNothingToCommit) && a.round >= 2 && a.candidate != "" {

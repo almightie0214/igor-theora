@@ -42,7 +42,7 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 		}
 	}
 	for _, task := range tasks {
-		a, err := e.restartImplement(ctx, task)
+		a, err := e.restartAttempt(ctx, task)
 		if err != nil {
 			e.deps.Logger.Warn("restart reset", "task", task.GoalID+"/"+task.ID, "attempt", task.Attempt, "reason", err.Error())
 		}

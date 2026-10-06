@@ -24,6 +24,7 @@ type Clock interface {
 
 type Git interface {
 	Head(context.Context) (string, error)
+	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
 	AddWorktree(context.Context, string, string, string) error

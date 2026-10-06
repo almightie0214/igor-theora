@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ type attemptRunResult struct {
 	ContinuedFrom   int64               `json:"continued_from"`
 	Output          string              `json:"output"`
 	Findings        []agent.Finding     `json:"findings"`
+	Verdict         string              `json:"verdict"`
 	Summary         string              `json:"summary"`
 	Dispositions    []agent.Disposition `json:"dispositions"`
 	Question        string              `json:"question"`
@@ -25,11 +27,14 @@ type attemptRunResult struct {
 
 func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
 	found := false
-	for _, run := range runs {
+	for i, run := range runs {
 		var err error
 		found, err = e.readAttemptRun(ctx, a, run)
 		if err != nil {
 			return false, err
+		}
+		if found && i+1 < len(runs) && runs[i+1].Round < run.Round {
+			return false, fmt.Errorf("run %d bypassed implement with model request", runs[i+1].ID)
 		}
 	}
 	return found, nil
@@ -42,7 +47,11 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 			return false, fmt.Errorf("parse run %d result: %w", run.ID, err)
 		}
 	}
-	if err := applyAttemptResult(a, run, value); err != nil {
+	if integrationGate(run) {
+		if err := e.checkIntegrationGateMetadata(a, run); err != nil {
+			return false, err
+		}
+	} else if err := applyAttemptResult(a, run, value); err != nil {
 		return false, err
 	}
 	events, err := e.deps.Store.Events(ctx, run.ID)
@@ -75,7 +84,15 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 	return found, nil
 }
 
-func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) error {
+func (e *Engine) checkIntegrationGateMetadata(a *attemptState, run store.Run) error {
+	path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "integration")
+	if run.Worktree != path || run.CandidateCommit != a.candidate || run.BaseCommit != a.base {
+		return fmt.Errorf("integration gate %d metadata mismatch", run.ID)
+	}
+	return nil
+}
+
+func checkAttemptMetadata(a *attemptState, run store.Run, value attemptRunResult) error {
 	if run.Worktree != a.worktree {
 		return fmt.Errorf("run %d worktree mismatch", run.ID)
 	}
@@ -87,9 +104,19 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 	if run.CandidateCommit != a.candidate {
 		return fmt.Errorf("run %d candidate mismatch", run.ID)
 	}
+	return nil
+}
+
+func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) error {
+	if err := checkAttemptMetadata(a, run, value); err != nil {
+		return err
+	}
 	switch run.Stage {
 	case "capture":
 		if value.CandidateCommit == "" {
+			if run.Status == "interrupted" {
+				return nil
+			}
 			return fmt.Errorf("capture candidate missing")
 		}
 		a.candidate = value.CandidateCommit
@@ -99,7 +126,9 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 			a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
 		}
 	case "review":
-		a.findings, a.fromReview = value.Findings, true
+		if run.Status != "interrupted" || value.Verdict != "" {
+			a.findings, a.fromReview = value.Findings, true
+		}
 	case "implement":
 		if value.Summary != "" {
 			a.submit = &agent.Submit{Summary: value.Summary, Dispositions: value.Dispositions}

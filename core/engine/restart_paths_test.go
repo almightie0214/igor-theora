@@ -143,17 +143,28 @@ func TestRestartEmptyFixRunUsesRoundMessage(t *testing.T) {
 				t.Fatal(err)
 			}
 			next := f.e.continued[taskKey{"g1", "t1"}]
-			if next == nil || next.round != 2 || next.continuedFrom != 0 || next.conversation == nil {
+			if next == nil || next.round != 1 || next.entry != stage || next.continuedFrom != 0 || next.conversation == nil {
 				t.Fatalf("empty fix state: %+v %s", next, f.log.String())
 			}
-			if !strings.HasPrefix(next.feedback, "# Round 2") || strings.Contains(next.feedback, "# Restart") {
-				t.Fatalf("fix message: %s", next.feedback)
+			if stage == "gate" {
+				f.e.deps.Gate = &restartGate{failAt: 1}
+			} else {
+				f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+					if n == 1 {
+						return rejectReview(), nil
+					}
+					return passReview(), nil
+				})
 			}
 			var dispositions []agent.Disposition
 			if stage == "review" {
 				dispositions = []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "already correct"}}
 			}
-			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				text := req.Items[len(req.Items)-1].Text
+				if !strings.HasPrefix(text, "# Round 2") || strings.Contains(text, "# Restart") {
+					t.Errorf("fix message: %s", text)
+				}
 				return response(toolCall("submit", map[string]any{"summary": "Fix task", "tests_run": []string{"fixture"}, "dispositions": dispositions})), nil
 			})
 			f.done()
