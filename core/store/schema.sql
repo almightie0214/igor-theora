@@ -31,3 +31,5 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
   payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);
+CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);
