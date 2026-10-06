@@ -47,7 +47,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 	case "task retry", "task answer", "task tell":
 		return taskCommand(ctx, s, a)
 	case "status":
-		err = statusOutput(ctx, s, a.values, out)
+		err = statusOutput(ctx, s, a.values, out, project)
 	case "log":
 		return logOutput(ctx, s, a, out)
 	}

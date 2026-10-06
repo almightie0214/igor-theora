@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -79,6 +80,8 @@ type Deps struct {
 	RunAllow                              [][]string
 	ProjectPath, Branch, RoleContractsDir string
 	Logger                                *slog.Logger
+	// ParentState is an observation snapshot supplied by the CLI, never read for decisions.
+	ParentState json.RawMessage
 	// Revision and BuildCommand default to build info and the §6 executor.
 	Revision     func() string
 	BuildCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
@@ -129,7 +132,7 @@ func New(deps Deps) *Engine {
 		deps.BuildCommand = gate.RunCommand
 	}
 	return &Engine{deps: deps, active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
-		state: runState{BinaryRevision: deps.Revision()}}
+		state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
 }
 
 func validateDeps(deps Deps) error {

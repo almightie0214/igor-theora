@@ -16,7 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Writer) error {
+func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return err
@@ -46,20 +46,28 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	return maestroOutput(ctx, s, args, out)
+	return maestroOutput(ctx, s, args, out, project...)
 }
 
-func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Writer) error {
+func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {
 	goal := ""
 	if len(args) > 0 {
 		goal = args[0]
 	}
 	notices, err := s.MaestroNotices(ctx, goal)
-	if err != nil || len(notices) == 0 {
+	if err != nil {
+		return err
+	}
+	lines := ""
+	if len(project) > 0 {
+		lines, err = stateLines(ctx, project[0])
+	}
+	if err != nil || len(notices) == 0 && lines == "" {
 		return err
 	}
 	var b strings.Builder
 	b.WriteString("\nMAESTRO\n")
+	b.WriteString(lines)
 	for _, notice := range notices {
 		if notice.Action != "" {
 			line := strings.SplitN(strings.ReplaceAll(notice.Text, "\r", "\n"), "\n", 2)[0]

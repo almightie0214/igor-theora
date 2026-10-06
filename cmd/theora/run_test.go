@@ -76,7 +76,7 @@ func TestRunRequiresGateFile(t *testing.T) {
 				writeTestFile(t, path, `{"commands":[]}`)
 				wantCode = 1
 			}
-			code, _, stderr := invoke(t, dir, "run")
+			code, _, stderr := invoke(t, dir, "run", "--child")
 			if code != wantCode {
 				t.Fatalf("startup exit: %d, want %d: %s", code, wantCode, stderr)
 			}
@@ -227,7 +227,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
-	code, _, stderr := invoke(t, dir, "run")
+	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 2 || !strings.Contains(stderr, "모델 new-model의 context_tokens를 roles.implementer에 적어라") {
 		t.Fatalf("unknown model run: %d %s", code, stderr)
 	}
@@ -248,7 +248,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
-	code, _, stderr := invoke(t, dir, "run")
+	code, _, stderr := invoke(t, dir, "run", "--child")
 	data, err := os.ReadFile(path)
 	if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != live {
 		t.Fatalf("second instance: %d %s lock=%q %v", code, stderr, data, err)
@@ -256,7 +256,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	// An unreadable pid is refused rather than treated as stale.
 	for _, content := range []string{"", "not-a-pid\n", "0\n"} {
 		writeTestFile(t, path, content)
-		code, _, stderr := invoke(t, dir, "run")
+		code, _, stderr := invoke(t, dir, "run", "--child")
 		data, err := os.ReadFile(path)
 		if code != 1 || !strings.Contains(stderr, "run lock") || err != nil || string(data) != content {
 			t.Fatalf("unreadable pid %q: %d %s lock=%q %v", content, code, stderr, data, err)
@@ -273,7 +273,7 @@ func TestRunReplacesStaleLock(t *testing.T) {
 	}
 	path := filepath.Join(dir, ".theora", "data", "run.lock")
 	writeTestFile(t, path, strconv.Itoa(child.Process.Pid)+"\n")
-	code, _, stderr := invoke(t, dir, "run")
+	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 1 || !strings.Contains(stderr, "theora login") || strings.Contains(stderr, "run lock") {
 		t.Fatalf("stale lock not replaced: %d %s", code, stderr)
 	}
@@ -284,7 +284,7 @@ func TestRunReplacesStaleLock(t *testing.T) {
 
 func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 	dir := gitProject(t)
-	code, _, stderr := invoke(t, dir, "run")
+	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 1 || !strings.Contains(stderr, "theora login") {
 		t.Fatalf("missing auth: %d %s", code, stderr)
 	}

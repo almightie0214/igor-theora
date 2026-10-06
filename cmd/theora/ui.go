@@ -103,7 +103,7 @@ func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project stri
 	case r.URL.Path == "/run":
 		output.WriteString(uiRunState(project))
 	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
-		err = uiTableOutput(r.Context(), s, parts, &output)
+		err = uiTableOutput(r.Context(), s, parts, &output, project)
 	case len(parts) == 3 && parts[0] == "log":
 		var a arguments
 		a, err = uiLogArguments(r)
@@ -178,11 +178,11 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 	return a, nil
 }
 
-func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer) error {
+func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer, project string) error {
 	if parts[0] == "usage" {
 		return usageOutput(ctx, s, parts[1:], out)
 	}
-	return statusOutput(ctx, s, parts[1:], out)
+	return statusOutput(ctx, s, parts[1:], out, project)
 }
 
 func uiLogArguments(r *http.Request) (arguments, error) {

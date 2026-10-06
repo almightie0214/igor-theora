@@ -86,27 +86,55 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	if err != nil {
 		return fmt.Errorf("acquire run lock (another instance may be running): %w", err)
 	}
-	defer func() { err = errors.Join(err, os.Remove(path)) }()
+	defer func() {
+		if removeErr := os.Remove(path); removeErr != nil {
+			err = fmt.Errorf("remove run lock after %v: %w", err, removeErr)
+		}
+	}()
 	_, writeErr := fmt.Fprintln(lock, os.Getpid())
 	if err := errors.Join(writeErr, lock.Close()); err != nil {
 		return err
 	}
+	deps, closeDeps, err := runDeps(ctx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := closeDeps(); closeErr != nil {
+			err = fmt.Errorf("close run store after %v: %w", err, closeErr)
+		}
+	}()
+	e := engine.New(deps)
+	if err := e.Reset(ctx); err != nil {
+		return err
+	}
+	return e.Run(ctx)
+}
+
+func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 	if err != nil {
-		return err
+		return engine.Deps{}, nil, err
 	}
-	defer func() { err = errors.Join(err, s.Close()) }()
+	deps, err := assembleRunDeps(ctx, cfg, logger, s)
+	if err != nil {
+		return engine.Deps{}, nil, errors.Join(err, s.Close())
+	}
+	return deps, s.Close, nil
+}
+
+func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store) (engine.Deps, error) {
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
 	if err != nil {
-		return err
+		return engine.Deps{}, err
 	}
 	if err := requireRunGate(ctx, repo); err != nil {
-		return err
+		return engine.Deps{}, err
 	}
 	provider := newFileProvider(cfg.Project.Path, logger)
 	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider} {
 		if _, err := provider.client(name); err != nil {
-			return err
+			return engine.Deps{}, err
 		}
 	}
 	if logger == nil {
@@ -114,18 +142,18 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger) (err
 	}
 	roles, err := runRoles(ctx, cfg.Roles, func() (*codex.Client, error) { return provider.client("codex") }, logger)
 	if err != nil {
-		return err
+		return engine.Deps{}, err
 	}
-	e := engine.New(engine.Deps{
+	state, err := readRunState(cfg.Project.Path)
+	if err != nil {
+		return engine.Deps{}, err
+	}
+	return engine.Deps{
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
-		Roles:       roles,
+		Roles: roles, ParentState: state["parent"],
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
-	})
-	if err := e.Reset(ctx); err != nil {
-		return err
-	}
-	return e.Run(ctx)
+	}, nil
 }
 
 func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
