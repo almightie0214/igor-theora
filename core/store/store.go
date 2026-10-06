@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -73,7 +74,10 @@ func addCachedColumn(db *sql.DB) error {
 	}
 	if !found {
 		if _, err := db.Exec("ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0"); err != nil {
-			return fmt.Errorf("add cached input column: %w", err)
+			// Another opener may have added the column after our inspection.
+			if !strings.Contains(err.Error(), "duplicate column name: cached_input_tokens") {
+				return fmt.Errorf("add cached input column: %w", err)
+			}
 		}
 	}
 	return nil
