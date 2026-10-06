@@ -375,6 +375,8 @@ func runChild(args []string) error {
 		}
 	case "fail":
 		return fmt.Errorf("scripted gate failure")
+	case "fail-once":
+		return runTransientGate(args[1])
 	case "large":
 		return runLargeGate(args[1])
 	case "absent":
@@ -393,6 +395,19 @@ func runChild(args []string) error {
 	default:
 		return fmt.Errorf("unknown child command")
 	}
+	return nil
+}
+
+func runTransientGate(marker string) error {
+	if _, err := os.Stat(marker); os.IsNotExist(err) {
+		if err := os.WriteFile(marker, []byte("failed"), 0600); err != nil {
+			return err
+		}
+		return fmt.Errorf("scripted transient gate failure")
+	} else if err != nil {
+		return err
+	}
+	fmt.Println("gate passed after transient failure")
 	return nil
 }
 
