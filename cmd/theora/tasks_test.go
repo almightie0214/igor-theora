@@ -68,6 +68,52 @@ func TestGoalAddIsAllOrNothing(t *testing.T) {
 	}
 }
 
+func TestGoalUpdateCommand(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	cwd := t.TempDir()
+	path := filepath.Join(cwd, "goal.json")
+	data := `{"id":"g","title":"new goal","spec":"new goal spec","tasks":[{"id":"t","title":"new task","spec":"new task spec"}]}`
+	writeTestFile(t, path, data)
+	code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
+	task, err := s.Task(context.Background(), ref)
+	if code != 0 || out != "Updated 2 items\n" || stderr != "" || err != nil || task.Spec != "new task spec" || task.Title != "new task" {
+		t.Fatalf("goal update: %d %q %s; task=%+v err=%v", code, out, stderr, task, err)
+	}
+	t.Run("no-op", func(t *testing.T) {
+		code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
+		if code != 0 || out != "Updated 0 items\n" || stderr != "" {
+			t.Fatalf("no-op: %d %q %s", code, out, stderr)
+		}
+	})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	t.Run("invalid updates", func(t *testing.T) {
+		for _, invalid := range []string{
+			strings.Replace(data, `"id":"g"`, `"id":"unknown"`, 1),
+			strings.TrimSuffix(data, "]}") + `,{"id":"added","title":"added","spec":"added"}]}`,
+			data[:strings.Index(data, `"tasks":`)] + `"tasks":[]}`,
+			strings.Replace(data, "new task spec", "changed done task", 1),
+			strings.Replace(data, `"title":"new task"`, `"title":"changed done title"`, 1),
+			strings.Replace(data, `"title":"new task"`, `"touches":["core/store/"],"title":"new task"`, 1),
+			strings.Replace(data, `"title":"new task"`, `"deps":["t"],"title":"new task"`, 1),
+			`{bad json}`,
+		} {
+			writeTestFile(t, path, invalid)
+			code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
+			if code != 2 || out != "" || stderr == "" {
+				t.Fatalf("invalid update: %d %q %s", code, out, stderr)
+			}
+		}
+	})
+	t.Run("missing file", func(t *testing.T) {
+		code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "missing.json")
+		if code != 1 || out != "" || !strings.Contains(stderr, "read goal") {
+			t.Fatalf("missing file: %d %q %s", code, out, stderr)
+		}
+	})
+}
+
 func seedTask(t *testing.T, s *store.Store) graph.TaskRef {
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec"}]}`))
 	if err != nil {

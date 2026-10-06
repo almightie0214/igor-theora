@@ -27,10 +27,13 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		}
 	}()
 	switch a.command {
-	case "goal add":
+	case "goal add", "goal update":
 		path := a.values[0]
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(cwd, path)
+		}
+		if a.command == "goal update" {
+			return updateGoal(ctx, s, path, out)
 		}
 		return addGoal(ctx, s, path)
 	case "task retry", "task answer":
@@ -53,6 +56,23 @@ func addGoal(ctx context.Context, s *store.Store, path string) (int, error) {
 		return 2, err
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
+	return resultCode(err), err
+}
+
+func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer) (int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 1, fmt.Errorf("read goal: %w", err)
+	}
+	count, err := s.UpdateGoal(ctx, data)
+	if err != nil {
+		var invalid *graph.SpecError
+		if errors.As(err, &invalid) {
+			return 2, err
+		}
+		return 1, err
+	}
+	_, err = fmt.Fprintf(out, "Updated %d items\n", count)
 	return resultCode(err), err
 }
 

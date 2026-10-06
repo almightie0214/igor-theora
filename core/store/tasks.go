@@ -121,8 +121,8 @@ func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task,
 	return tasks, rows.Err()
 }
 
-// ApplyTransition is the sole writer of an existing task. It checks the current
-// row and graph.Next in the same transaction before replacing lifecycle fields.
+// ApplyTransition is the sole writer of an existing task's lifecycle fields.
+// It checks the current row and graph.Next in the same transaction.
 func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph.Transition, now time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
