@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -36,7 +38,7 @@ func uiAtAddress(ctx context.Context, project, address string) (err error) {
 		_, port, _ := net.SplitHostPort(address)
 		return fmt.Errorf("%s 포트를 쓰는 프로세스를 종료하라: %w", port, err)
 	}
-	server := &http.Server{Handler: uiHandler(s, project), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: uiHandler(s, project, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {
@@ -57,46 +59,122 @@ func uiAtAddress(ctx context.Context, project, address string) (err error) {
 	}
 }
 
-func uiHandler(s *store.Store, project string) http.Handler {
+func uiHandler(s *store.Store, project, address string) http.Handler {
+	_, port, _ := net.SplitHostPort(address)
+	local, named := "127.0.0.1:"+port, "localhost:"+port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if r.Host != "127.0.0.1:7470" && r.Host != "localhost:7470" {
+		if r.Host != local && r.Host != named {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", "GET")
-			http.Error(w, "GET only", http.StatusMethodNotAllowed)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		var output bytes.Buffer
-		var err error
-		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
-		switch {
-		case r.URL.Path == "/":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			output.WriteString(uiPage)
-		case r.URL.Path == "/run":
-			output.WriteString(uiRunState(project))
-		case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
-			err = uiTableOutput(r.Context(), s, parts, &output)
-		case len(parts) == 3 && parts[0] == "log":
-			var a arguments
-			a, err = uiLogArguments(r)
-			if err == nil {
-				_, err = logOutput(r.Context(), s, a, &output)
+		if r.Method == http.MethodPost {
+			if origins, present := r.Header["Origin"]; present && (len(origins) != 1 || origins[0] != "http://"+local && origins[0] != "http://"+named) {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
 			}
-		default:
-			http.NotFound(w, r)
+		}
+		method := http.MethodGet
+		if r.URL.Path == "/task/answer" || r.URL.Path == "/task/retry" || r.URL.Path == "/goal/close" {
+			method = http.MethodPost
+		}
+		if r.Method != method {
+			w.Header().Set("Allow", method)
+			http.Error(w, method+" only", http.StatusMethodNotAllowed)
 			return
 		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if method == http.MethodPost {
+			uiWrite(w, r, s)
 			return
 		}
-		_, _ = w.Write(output.Bytes())
+		uiRead(w, r, s, project)
 	})
+}
+
+func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	var output bytes.Buffer
+	var err error
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	switch {
+	case r.URL.Path == "/":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		output.WriteString(uiPage)
+	case r.URL.Path == "/run":
+		output.WriteString(uiRunState(project))
+	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
+		err = uiTableOutput(r.Context(), s, parts, &output)
+	case len(parts) == 3 && parts[0] == "log":
+		var a arguments
+		a, err = uiLogArguments(r)
+		if err == nil {
+			_, err = logOutput(r.Context(), s, a, &output)
+		}
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	_, _ = w.Write(output.Bytes())
+}
+
+func uiWrite(w http.ResponseWriter, r *http.Request, s *store.Store) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	a, err := uiWriteArguments(r)
+	code, body := 2, "ok"
+	if err == nil {
+		if a.command == "goal close" {
+			var count int
+			count, err = s.CloseGoal(r.Context(), a.values[0], a.values[1], "human")
+			code = resultCode(err)
+			body = fmt.Sprintf("closed %d tasks", count)
+		} else {
+			code, err = taskCommand(r.Context(), s, a)
+		}
+	}
+	if err != nil {
+		status := http.StatusInternalServerError
+		if code == 2 {
+			status = http.StatusBadRequest
+		} else if errors.Is(err, graph.ErrTransitionNotAllowed) || errors.Is(err, store.ErrTaskNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrGoalHasRunningTask) {
+			status = http.StatusConflict
+		}
+		http.Error(w, strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error()), status)
+		return
+	}
+	_, _ = fmt.Fprint(w, body)
+}
+
+func uiWriteArguments(r *http.Request) (arguments, error) {
+	a := arguments{command: strings.ReplaceAll(strings.TrimPrefix(r.URL.Path, "/"), "/", " ")}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/x-www-form-urlencoded" {
+		return a, errors.New("expected application/x-www-form-urlencoded")
+	}
+	if err := r.ParseForm(); err != nil {
+		return a, err
+	}
+	fields := []string{"task"}
+	if a.command == "task answer" {
+		fields = append(fields, "text")
+	} else if a.command == "goal close" {
+		fields = []string{"goal", "reason"}
+	}
+	for key, values := range r.PostForm {
+		if len(values) != 1 || key != fields[0] && (len(fields) != 2 || key != fields[1]) {
+			return a, fmt.Errorf("invalid form parameter %q", key)
+		}
+	}
+	for _, field := range fields {
+		a.values = append(a.values, r.PostForm.Get(field))
+	}
+	if a.command == "goal close" && (strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "") {
+		return a, errors.New("goal and close reason must not be blank")
+	}
+	return a, nil
 }
 
 func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer) error {

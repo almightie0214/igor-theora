@@ -3,14 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +36,9 @@ func checkUIResponse(t *testing.T, server *httptest.Server, method, path string,
 	body, err := io.ReadAll(resp.Body)
 	if err != nil || resp.StatusCode != code || !strings.Contains(string(body), want) {
 		t.Fatalf("%s %s: %d %q %v", method, path, resp.StatusCode, body, err)
+	}
+	if code == http.StatusMethodNotAllowed && resp.Header.Get("Allow") != "GET" {
+		t.Fatalf("%s Allow = %q; want GET", path, resp.Header.Get("Allow"))
 	}
 	if resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("%s lacks no-store: %v", path, resp.Header)
@@ -59,7 +65,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedRun(t, s, "review", 1)
-	server := httptest.NewServer(uiHandler(s, dir))
+	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470"))
 	defer server.Close()
 	check := func(method, path string, code int, want string) string {
 		return checkUIResponse(t, server, method, path, code, want)
@@ -148,7 +154,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 
 func TestUIRejectsForeignHost(t *testing.T) {
 	dir, s := projectStore(t)
-	handler := uiHandler(s, dir)
+	handler := uiHandler(s, dir, "127.0.0.1:7470")
 	for _, host := range []string{"evil.example:7470", "127.0.0.1:8080", "", "127.0.0.1:7470", "localhost:7470"} {
 		for _, tc := range []struct {
 			method, path string
@@ -233,7 +239,7 @@ func waitUIReady(t *testing.T, address, pid string, done chan error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Host = "127.0.0.1:7470"
+	req.Host = address
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -275,6 +281,187 @@ func TestUIRefusesBusyPort(t *testing.T) {
 	code := resultCode(err)
 	if code != 1 || err == nil || !strings.Contains(err.Error(), port+" 포트를 쓰는 프로세스를 종료하라") {
 		t.Fatalf("busy port: %d %v", code, err)
+	}
+}
+
+type uiPostCase struct {
+	action, state, target, text string
+	status                      int
+}
+
+func TestUIAnswerRetryClosePost(t *testing.T) {
+	for _, tc := range []uiPostCase{
+		{"answer", "question", "g/t", "Option A", 200},
+		{"retry", "blocked", "g/t", "", 200},
+		{"close", "ready", "g", "replaced", 200},
+		{"close", "blocked", "g", "replaced", 200},
+		{"answer", "question-no-run", "g/t", "Option A", 500},
+		{"answer", "blocked", "g/t", "Option A", 409},
+		{"answer", "ready", "g/t", "Option A", 409},
+		{"retry", "ready", "g/t", "", 409},
+		{"retry", "running", "g/t", "", 409},
+		{"close", "running", "g", "replaced", 409},
+		{"answer", "ready", "g/missing", "Option A", 409},
+		{"retry", "ready", "g/missing", "", 409},
+		{"close", "ready", "missing", "replaced", 409},
+		{"answer", "question", "g/t", " \t", 400},
+		{"answer", "ready", "bad", "Option A", 400},
+		{"retry", "ready", "", "", 400},
+		{"close", "ready", "g", " \t", 400},
+		{"close", "ready", "", "replaced", 400},
+	} {
+		t.Run(tc.action+"/"+tc.state+"/"+tc.target+"/"+tc.text, func(t *testing.T) {
+			checkUIPostMatchesCLI(t, tc)
+		})
+	}
+}
+
+func uiPostStore(t *testing.T, state string) (string, *store.Store) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	stage := "implement"
+	if state == "question-no-run" {
+		stage = "review"
+	}
+	id := seedRun(t, s, stage, 1)
+	if state != "ready" {
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	}
+	if state == "blocked" || strings.HasPrefix(state, "question") {
+		failure := graph.GateFailed
+		if strings.HasPrefix(state, "question") {
+			failure = graph.NeedsInput
+		}
+		if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, Question: "Choose?", MaxAttempts: 1})
+	}
+	return dir, s
+}
+
+func checkUIPostMatchesCLI(t *testing.T, tc uiPostCase) {
+	dir, s := uiPostStore(t, tc.state)
+	cliDir, cliStore := uiPostStore(t, tc.state)
+	path, args := "/task/"+tc.action, []string{"task", tc.action, tc.target}
+	form := url.Values{"task": {tc.target}}
+	want := "ok"
+	if tc.action == "answer" {
+		form.Set("text", tc.text)
+		args = append(args, tc.text)
+	} else if tc.action == "close" {
+		path, args = "/goal/close", []string{"goal", "close", tc.target, tc.text}
+		form = url.Values{"goal": {tc.target}, "reason": {tc.text}}
+		want = "closed 1 tasks"
+	}
+	code, out, stderr := invoke(t, cliDir, args...)
+	if tc.status != 200 {
+		var entry struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(stderr), &entry); err != nil || entry.Error == "" || code == 0 {
+			t.Fatalf("CLI error: %d %q %v", code, stderr, err)
+		}
+		want = entry.Error + "\n"
+	} else if code != 0 || stderr != "" || tc.action == "close" && out != "Closed 1 tasks\n" {
+		t.Fatalf("CLI result: %d %q %q", code, out, stderr)
+	}
+	req := httptest.NewRequest("POST", "http://127.0.0.1:7470"+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp := httptest.NewRecorder()
+	uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+	if resp.Code != tc.status || resp.Body.String() != want || resp.Header().Get("Content-Type") != "text/plain; charset=utf-8" || resp.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("POST result: %d %q %v; want %d %q", resp.Code, resp.Body.String(), resp.Header(), tc.status, want)
+	}
+	checkUIWrites(t, s, cliStore)
+}
+
+func checkUIWrites(t *testing.T, s, cli *store.Store) {
+	ctx := context.Background()
+	got, err := s.Tasks(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := cli.Tasks(ctx, "g")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("tasks differ: %+v != %+v (%v)", got, want, err)
+	}
+	gotEvents, err := s.Events(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEvents, err := cli.Events(ctx, 1)
+	if err != nil || len(gotEvents) != len(wantEvents) {
+		t.Fatalf("events differ: %+v != %+v (%v)", gotEvents, wantEvents, err)
+	}
+	for i, event := range gotEvents {
+		if event.Kind != wantEvents[i].Kind || event.Payload != wantEvents[i].Payload || !strings.Contains(event.Payload, `"by":"human"`) {
+			t.Fatalf("note differs: %+v != %+v", event, wantEvents[i])
+		}
+	}
+}
+
+func TestUIRejectsForeignOrigin(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	for _, origin := range []string{"absent", "http://127.0.0.1:18321", "http://localhost:18321", "http://evil.example:18321", "null", "", "https://localhost:18321", "http://localhost:7470", "http://localhost:18321/"} {
+		t.Run(origin, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "http://localhost:18321/goal/close", strings.NewReader("goal=g&reason=local"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if origin != "absent" {
+				req.Header.Set("Origin", origin)
+			}
+			resp := httptest.NewRecorder()
+			uiHandler(s, dir, "127.0.0.1:18321").ServeHTTP(resp, req)
+			code := 403
+			if origin == "absent" || origin == "http://127.0.0.1:18321" || origin == "http://localhost:18321" {
+				code = 200 // Both local origins and requests without Origin can write.
+			}
+			if resp.Code != code {
+				t.Fatalf("Origin %q: %d %q; want %d", origin, resp.Code, resp.Body.String(), code)
+			}
+		})
+	}
+}
+
+func TestUIWriteNeedsPost(t *testing.T) {
+	dir, s := projectStore(t)
+	for _, path := range []string{"/task/answer", "/task/retry", "/goal/close"} {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
+		resp := httptest.NewRecorder()
+		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+		if resp.Code != 405 || resp.Header().Get("Allow") != "POST" {
+			t.Fatalf("GET %s: %d %v", path, resp.Code, resp.Header())
+		}
+	}
+	for _, path := range []string{"/status", "/usage", "/nope"} {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:7470"+path, nil)
+		resp := httptest.NewRecorder()
+		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+		if resp.Code != 405 || resp.Header().Get("Allow") != "GET" {
+			t.Fatalf("POST %s: %d %v", path, resp.Code, resp.Header())
+		}
+	}
+}
+
+func TestUIPostRejectsInvalidForms(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	for _, tc := range []struct{ media, body string }{
+		{"", "task=g/t"}, {"application/json", `{"task":"g/t"}`},
+		{"text/plain", "task=g/t"}, {"multipart/form-data", "task=g/t"},
+		{"application/x-www-form-urlencoded", "task=%ZZ"},
+		{"application/x-www-form-urlencoded", "task=g/t&task=g/t"},
+		{"application/x-www-form-urlencoded", "extra=bad&task=g/t"},
+		{"application/x-www-form-urlencoded", ""},
+	} {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/retry?task=g/t", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", tc.media)
+		resp := httptest.NewRecorder()
+		uiHandler(s, dir, "127.0.0.1:7470").ServeHTTP(resp, req)
+		if resp.Code != 400 || strings.Count(resp.Body.String(), "\n") != 1 {
+			t.Fatalf("invalid form: %d %q", resp.Code, resp.Body.String())
+		}
 	}
 }
 
