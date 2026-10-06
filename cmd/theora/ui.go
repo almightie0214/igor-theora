@@ -21,15 +21,20 @@ import (
 //go:embed ui.html
 var uiPage string
 
-func ui(ctx context.Context, project string) (err error) {
+func ui(ctx context.Context, project string) error {
+	return uiAtAddress(ctx, project, "127.0.0.1:7470")
+}
+
+func uiAtAddress(ctx context.Context, project, address string) (err error) {
 	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	listener, err := net.Listen("tcp", "127.0.0.1:7470")
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
-		return fmt.Errorf("7470 포트를 쓰는 프로세스를 종료하라: %w", err)
+		_, port, _ := net.SplitHostPort(address)
+		return fmt.Errorf("%s 포트를 쓰는 프로세스를 종료하라: %w", port, err)
 	}
 	server := &http.Server{Handler: uiHandler(s, project), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)

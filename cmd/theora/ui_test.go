@@ -183,6 +183,14 @@ func TestUIRejectsForeignHost(t *testing.T) {
 
 func TestUICancellationStopsServer(t *testing.T) {
 	dir, _ := projectStore(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
 	lock := filepath.Join(dir, ".theora", "data", "run.lock")
 	pid := fmt.Sprint(os.Getpid())
 	writeTestFile(t, lock, pid)
@@ -192,11 +200,13 @@ func TestUICancellationStopsServer(t *testing.T) {
 		stderr string
 	}
 	done := make(chan result, 1)
-	cwd := t.TempDir()
 	go func() {
-		var out, stderr bytes.Buffer
-		code := execute(ctx, []string{"ui", "--project", dir}, cwd, &out, &stderr)
-		done <- result{code, stderr.String()}
+		err := uiAtAddress(ctx, dir, address)
+		var stderr string
+		if err != nil {
+			stderr = err.Error()
+		}
+		done <- result{resultCode(err), stderr}
 	}()
 	defer cancel()
 	t.Cleanup(func() {
@@ -213,7 +223,12 @@ func TestUICancellationStopsServer(t *testing.T) {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		resp, err := client.Get("http://127.0.0.1:7470/run")
+		req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "127.0.0.1:7470"
+		resp, err := client.Do(req)
 		if err == nil {
 			body, readErr := io.ReadAll(resp.Body)
 			resp.Body.Close()
@@ -241,7 +256,7 @@ func TestUICancellationStopsServer(t *testing.T) {
 	case <-time.After(6 * time.Second):
 		t.Fatal("UI did not return after cancellation")
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:7470")
+	listener, err = net.Listen("tcp", address)
 	if err != nil {
 		t.Fatalf("port not released: %v", err)
 	}
@@ -252,14 +267,36 @@ func TestUICancellationStopsServer(t *testing.T) {
 }
 
 func TestUIRefusesBusyPort(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:7470")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	dir, _ := projectStore(t)
-	code, _, stderr := invoke(t, dir, "ui")
-	if code != 1 || !strings.Contains(stderr, "7470") {
-		t.Fatalf("busy port: %d %s", code, stderr)
+	address := listener.Addr().String()
+	_, port, err := net.SplitHostPort(address)
+	if err != nil {
+		t.Fatal(err)
 	}
+	dir, _ := projectStore(t)
+	err = uiAtAddress(context.Background(), dir, address)
+	code := resultCode(err)
+	if code != 1 || err == nil || !strings.Contains(err.Error(), port+" 포트를 쓰는 프로세스를 종료하라") {
+		t.Fatalf("busy port: %d %v", code, err)
+	}
+}
+
+func TestUITestsIgnoreRealPort(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:7470")
+	if err == nil {
+		defer listener.Close()
+	} else {
+		// An already running UI (or other process) also supplies the busy-port condition.
+		conn, dialErr := net.DialTimeout("tcp", "127.0.0.1:7470", time.Second)
+		if dialErr != nil {
+			t.Fatalf("cannot occupy real port: listen: %v; dial: %v", err, dialErr)
+		}
+		conn.Close()
+	}
+	t.Run("cancellation", TestUICancellationStopsServer)
+	t.Run("busy", TestUIRefusesBusyPort)
 }
