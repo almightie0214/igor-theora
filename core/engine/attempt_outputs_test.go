@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -129,6 +131,52 @@ func checkOutputRestart(t *testing.T, discard bool) {
 	})
 	f.done()
 	assertOutputAbsent(t, dir)
+}
+
+func TestAttemptOutputsRemovedAfterMergeCloseError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.deps.RunAllow = [][]string{childArgs("pass")}
+	f.e = New(f.deps)
+	// Use the real store with a failing SQL update, not an alternate store API.
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	_, err = db.Exec(`CREATE TRIGGER merge_close_error BEFORE UPDATE ON runs
+		WHEN OLD.stage = 'merge' AND NEW.status = 'succeeded'
+		BEGIN SELECT RAISE(FAIL, 'merge run close unavailable'); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("run", map[string]any{"argv": childArgs("pass")}),
+			toolCall("write_file", map[string]any{"path": "t1.txt", "content": "implemented\n"}),
+			toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"fixture gate"}})), nil
+	})
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "outputs", "g1--t1--a1", "run.txt"))
+		if err != nil || string(data) != "gate passed\n" {
+			t.Errorf("missing full output before merge: %q %v", data, err)
+			return codex.Response{}, fmt.Errorf("missing full output before merge")
+		}
+		return passReview(), nil
+	})
+	f.tick()
+	f.waitJobs()
+	if err := f.e.Tick(f.ctx); err == nil || !strings.Contains(err.Error(), "merge run close unavailable") {
+		t.Fatalf("merge close error was not returned: %v", err)
+	}
+	task := f.task("t1")
+	if task.Status != graph.Done || task.MergedCommit == f.base || task.MergedCommit != f.gitCmd("rev-parse", "main") {
+		t.Fatalf("confirmed merge not collected: %+v", task)
+	}
+	merge := runsAt(f.runs("t1"), "merge")
+	if len(merge) != 1 || merge[0].Status != "running" {
+		t.Fatalf("did not exercise failed merge run close: %+v", merge)
+	}
+	assertOutputAbsent(t, filepath.Join(f.dir, ".theora", "outputs", "g1--t1--a1"))
 }
 
 func assertOutputAbsent(t *testing.T, path string) {

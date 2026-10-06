@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -348,6 +349,11 @@ func writeFullOutput(dir, callID, output string) error {
 func readFullOutput(dir, name string) (string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
+		// A non-directory OutputDir or ancestor cannot contain an output file.
+		// Other errors may conceal an existing file and must remain errors.
+		if info, statErr := os.Stat(dir); errors.Is(err, syscall.ENOTDIR) || statErr == nil && !info.IsDir() {
+			return "", os.ErrNotExist
+		}
 		return "", err
 	}
 	defer root.Close()

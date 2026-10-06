@@ -74,18 +74,52 @@ func checkOutputDisabled(t *testing.T, s Spec) {
 }
 
 func TestFullOutputWriteFailureWarnsOnce(t *testing.T) {
+	for _, child := range []string{"", "nested"} {
+		t.Run("non-directory/"+child, func(t *testing.T) { checkOutputWriteFailure(t, child) })
+	}
+}
+
+func checkOutputWriteFailure(t *testing.T, child string) {
 	s := Spec{Role: "implementer", Worktree: t.TempDir(),
 		RunAllow: [][]string{{os.Args[0], "-test.run=^TestFullOutputProcess$", "--"}}}
 	want := invokeOutputRun(t, s, "lines")
-	s.OutputDir = filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(s.OutputDir, []byte("occupied"), 0600); err != nil {
+	blockedPath := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(blockedPath, []byte("occupied"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	s.OutputDir = filepath.Join(blockedPath, child)
 	var log bytes.Buffer
 	s.Logger = slog.New(slog.NewJSONHandler(&log, nil))
 	got := invokeOutputRun(t, s, "lines")
 	if got != want || strings.Count(log.String(), `"level":"WARN"`) != 1 {
 		t.Fatalf("output changed=%v log=%s", got != want, log.String())
+	}
+	calls := 0
+	s.ReadOutput = func(id string) (string, error) {
+		calls++
+		if id != "full-call" {
+			t.Fatalf("unexpected call_id=%q", id)
+		}
+		return got, nil
+	}
+	read, denied := invokeTool(t, s, "read_output", map[string]any{"call_id": "full-call", "limit": 1})
+	expected, err := numberedText("full-call", got, 0, 1)
+	if err != nil || denied || calls != 1 || read != expected {
+		t.Fatalf("events fallback: denied=%v calls=%d output=%q err=%v", denied, calls, read, err)
+	}
+}
+
+func TestFullOutputReadErrorDoesNotUseEvents(t *testing.T) {
+	s := Spec{Role: "implementer", OutputDir: t.TempDir(), ReadOutput: func(string) (string, error) {
+		t.Fatal("existing invalid output must not silently use events")
+		return "", nil
+	}}
+	if err := os.Mkdir(filepath.Join(s.OutputDir, "full-call.txt"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out, denied := invokeTool(t, s, "read_output", map[string]any{"call_id": "full-call"})
+	if denied || !strings.Contains(out, "tool_error: output must name a regular file") {
+		t.Fatalf("output=%q denied=%v", out, denied)
 	}
 }
 

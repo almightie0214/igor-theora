@@ -54,11 +54,8 @@ func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptSta
 	if err == nil {
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
 	}
-	if err == nil {
-		err = e.finish(ctx, a)
-	}
 	if a.merged != "" {
-		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}, err: err}
+		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}, err: errors.Join(err, e.finish(ctx, a))}
 	}
 	if err == nil {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}
