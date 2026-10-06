@@ -107,7 +107,7 @@ cmd/theora/            CLI와 읽기 전용 UI(§16.1). engine·config·store·g
 core/config/           설정 파일 로드·검증·기본값. 다른 core 패키지를 import하지 않는다.
 core/graph/            Goal·Task·edge 모델, DAG 검증, ready 계산, 상태 전이. 순수 함수. sqlite 금지.
 core/store/            SQLite open·schema·쿼리. graph 타입을 저장한다.
-core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI를 실행한다.
+core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI를 실행한다. release PR은 gh CLI로 연다 (§17.9).
 core/gate/             merge gate(§16.6) 명령 실행과 출력 캡처. 언어를 모른다.
 core/codex/            인증 파일·refresh·OAuth bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI)·CLI 자격 가져오기(§16.3). Provider 인터페이스의 구현.
 core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§16.4).
@@ -271,7 +271,7 @@ attempt 실패 시:
 
 ### 4.4 run 실패 종류 (문자열 enum, 이 목록 밖의 값 금지)
 
-`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`.
+`no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`, `release_failed`.
 
 attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provider_unavailable`, `provider_rejected`, `needs_input`. provider 장애는 Task의 결함이 아니고, 질문은 실패가 아니다. 나머지는 소모한다.
 
@@ -282,6 +282,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 - `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 다음 attempt의 packet에 `# Operator answer`가 들어간다. attempt 카운터는 그대로다.
   - 답은 가장 최근 `needs_input`으로 닫힌 run(implement 또는 merge, §17.7-4)에 `note` event로 append한 뒤 `Answer` 전이를 적용한다. payload는 `{"operator_answer":{"Question":"<질문>","Answer":"<답>"}}`이며 키 대소문자를 그대로 지킨다. 같은 run에 답이 여러 개면 마지막 event를 사용한다.
 - `main_checkout_dirty`: 병합 6-3에서 사용자의 주 checkout이 ff-only를 막았다. §17.7의 `needs_input`이며 attempt는 유지한다. merge run은 `needs_input`으로 닫고 result의 `reason`에 `main_checkout_dirty`를 적는다.
+- `release_failed`: §17.9의 release run에서 gh 호출이 실패했다 (인증 만료, 네트워크, 병합 거부). Task 상태·attempt와 무관하다 (Task는 이미 `done`이다). 재시도 루프 없이 다음 release 조건에서 다시 한다.
 
 이 경로의 P1-T07 완료 조건 테스트 이름은 `TestE2EAskUserBlocksAndAnswerContinues`다. `TASKS.md` 7d의 `TestE2EAskUserBlocksAndAnswerResumes` 표기는 §3.2의 금지 식별자 규칙과 충돌하므로 이 이름으로 정정한다. 질문·답변 전달과 attempt 유지라는 검증 내용은 같다.
 
@@ -290,7 +291,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
 - `touches` 배제: Task의 `touches`(경로 접두 목록)가 `running`인 Task의 `touches`와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. `touches`가 없는 Task는 혼자만 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
-- engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 통합 head 확인·재빌드(§17.5, auth pause 중에도 확인) → ready 계산 → Maestro 시작 조건 확인(§17.5, attempt 슬롯 밖에서 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
+- engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 통합 head 확인·재빌드(§17.5, auth pause 중에도 확인) → ready 계산 → Maestro 시작 조건 확인(§17.5, attempt 슬롯 밖에서 한 번에 하나) → release 시작 조건 확인(§17.9, 슬롯 밖에서 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
 
 ### 4.6 재기동 reset
@@ -515,7 +516,7 @@ theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로�
 theora logout [--provider codex|claude|xai]     그 provider의 인증 파일 삭제
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
-theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 MAESTRO 절 (§17.5)
+theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 RELEASE·MAESTRO 절 (§17.9·§17.5)
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
 theora events compact [--project <path>]         기존 model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§17.6-2)
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
@@ -529,13 +530,13 @@ theora gate                                     현재 tree에서 theora.gate.js
 theora version
 ```
 
-- `theora run`의 자식이 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + 자식 pid)을 잡는다. engine·Reset·§17.2 재개는 자식의 것이며 부모는 lock을 잡지 않는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1.
+- `theora run`의 자식이 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + 자식 pid)을 잡는다. engine·Reset·§17.2 재개는 자식의 것이며 부모는 lock을 잡지 않는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 인증 파일이 없으면 `theora login`을 안내하고 exit 1. `project.release_branch`가 있으면 통합 브랜치의 upstream과 `gh auth status`를 검사하고 없으면 exit 2다 (§17.9).
 - 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다. 예외: `events compact`는 cwd 또는 `--project`의 `.theora/data/core.sqlite3`를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다.
 - `events compact`는 `.theora/data/run.lock`이 있으면 pid의 생존 여부와 무관하게 `theora run이 실행 중이다` 오류로 exit 1이며 DB를 열지 않는다. 요청 변환·검증 실패는 `run <id>: <사유>`를 stderr에 쓰고 그 run은 그대로 둔 채 다음 run을 처리한다. 끝에 VACUUM 뒤 바꾼·건너뛴·실패 run 수와 전후 파일 바이트(각각 WAL checkpoint 뒤 main DB 파일)를 출력한다. 실패 run이나 실행 오류가 있으면 exit 1, 아니면 0, 인자 오류는 2다. 실행 전 백업은 운영자의 몫이며 명령은 백업을 만들지 않는다.
 - 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류, 3 재빌드 뒤 교체 요청 (자식이 부모에게만 쓴다, §17.5).
 - `task answer`·`task retry`·`task tell`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`Tell`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
 - `task tell`은 공백뿐인 text·run이 없는 Task를 거부한다. `running`을 포함한 모든 Task 상태에서 지시를 기록하며 진행 중 attempt를 끊지 않는다. UI `POST /task/tell`은 `task`, `text` form으로 같은 동작을 하고 answer 폼의 Tell 버튼에서 보낸다 (§17.3의 Origin·형식 검사·오류 코드).
-- `status`와 UI `/status`의 `MAESTRO` 절은 `run.state`의 null 아닌 항목을 한 줄씩, 부모 revision이 통합 head와 다르면 `부모 바이너리 revision ≠ head`를 표시한다. 이어서 최신 Maestro run의 `reply`·`escalate` 답 첫 줄과, 그 run의 마지막 event보다 뒤에 기록된 `limit reached`를 표시한다 (§17.5). 표시할 항목이 없으면 절을 생략한다.
+- `status`와 UI `/status`의 `MAESTRO` 절은 `run.state`의 null 아닌 항목을 한 줄씩, 부모 revision이 통합 head와 다르면 `부모 바이너리 revision ≠ head`를 표시한다. 이어서 최신 Maestro run의 `reply`·`escalate` 답 첫 줄과, 그 run의 마지막 event보다 뒤에 기록된 `limit reached`를 표시한다 (§17.5). 표시할 항목이 없으면 절을 생략한다. 그 앞의 `RELEASE` 절(§17.9)은 가장 최근 release run 한 줄과 아직 `done`이 아닌 fix Goal을 보이며 release run이 없으면 생략한다.
 
 Goal JSON:
 
@@ -585,9 +586,9 @@ Goal JSON:
 
 - 모델이 닿을 수 있는 파일시스템은 자기 worktree뿐이다. `run`은 allowlist argv만, cwd는 worktree, 환경은 §6 목록만.
 - 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드하며 CLI가 하는 answer·retry·goal close·tell 네 동작만 쓴다 (§17.3).
-- 외부 CLI 실행은 `theora login --provider claude`의 `claude --version` 한 번뿐이다 (§16.3). 실행 중에는 외부 CLI나 그 파일을 읽지 않는다.
+- 외부 CLI 실행은 둘이다: `theora login --provider claude`의 `claude --version` 한 번(§16.3)과, `project.release_branch`가 설정된 프로젝트에서 `theora run`의 release가 부르는 `gh`(auth status·pr list·create·comment·view·ready·merge, §17.9). 그 밖에 실행 중 외부 CLI나 그 파일을 읽지 않는다.
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
-- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7).
+- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7). release가 있으면 같은 remote로의 `git fetch`와 `gh`가 접속하는 GitHub(§17.9).
 - 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
 
 ## 14. 완료 조건 (Phase 1)
@@ -603,7 +604,7 @@ Goal JSON:
 - 모델 이름·effort 값의 유효성: 사용자의 계정과 Codex의 현재 카탈로그가 결정한다.
 - OAuth 파라미터의 현재 유효성: `legacy-core`에서 2026-09-06 기준으로 관측된 값이며 provider가 바꾸면 §8.1-7에 따라 설계를 갱신한다.
 - Windows 서명·Defender 오탐(#324): Phase 1 범위 밖. 바이너리는 사용자가 로컬에서 빌드한다.
-- 재시작 뒤 이어 가기는 §17.2에서 실행 기록만으로 다룬다. compaction·Maestro 운영 자동화는 §17.4·§17.5의 순서로 다룬다. 다중 프로젝트와 그 밖의 운영 자동화는 여전히 범위 밖이다. §16·§17의 해당 Task가 요구하지 않는 확장점·interface·placeholder를 미리 두는 것은 금지다.
+- 재시작 뒤 이어 가기는 §17.2에서 실행 기록만으로 다룬다. compaction·Maestro 운영 자동화는 §17.4·§17.5의 순서로, Goal 완료 뒤 release는 §17.9에서 다룬다. 다중 프로젝트와 그 밖의 운영 자동화는 여전히 범위 밖이다. §16·§17의 해당 Task가 요구하지 않는 확장점·interface·placeholder를 미리 두는 것은 금지다.
 
 ## 16. Phase 2 1차 — 읽기 전용 UI, 사용량, 두 번째 provider
 
@@ -924,7 +925,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 ### 17.5 Maestro
 
-`OPERATOR-BRIEF.md` 3~5절(감시, 상태별 행동, 후속 Goal)과 4절의 "run 프로세스 종료 → 재시작"을 `theora run` 안으로 옮기고, 사람이 Maestro에게 말을 거는 통로를 둔다. 6절(사용 확인, 증거 파일, `main` PR·병합)과 브라우저 로그인은 사람의 몫으로 남는다. 설정 변경(`max_parallel_tasks`, `roles.*.model`)도 사람이 한다 (Maestro는 설정 파일을 쓰지 않는다).
+`OPERATOR-BRIEF.md` 3~5절(감시, 상태별 행동, 후속 Goal)과 4절의 "run 프로세스 종료 → 재시작"을 `theora run` 안으로 옮기고, 사람이 Maestro에게 말을 거는 통로를 둔다. 6절 중 사용 확인·증거 파일과 브라우저 로그인은 사람의 몫으로 남고, `main` PR·리뷰·병합은 §17.9의 release가 한다. 설정 변경(`max_parallel_tasks`, `roles.*.model`)도 사람이 한다 (Maestro는 설정 파일을 쓰지 않는다).
 
 **판단 주체.** 읽고 판단해야 하는 것은 **세 번째 역할 `maestro`**(모델)이고, 그 밖은 engine·`cmd/theora`의 규칙이다. §1.3의 "역할 추가" 금지는 이 역할에 한해 푼다.
 
@@ -937,7 +938,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 | 통합 브랜치에 `core/**`·`cmd/theora/**`·`go.mod`·`go.sum` 변경이 병합됨 | 규칙: 재빌드·재시작 |
 | engine 프로세스 종료(panic, 종료 오류) | 규칙: 감독 프로세스가 다시 띄운다. 10분 안에 3회 연속이면 **부모가 Maestro에게 묻는다** (아래) |
 
-**Maestro run.** Task 하나에 대한 `runs` 행이며 `stage='maestro'`, `attempt`는 Task의 현재 attempt (`retry` 뒤 0인 경우도 그대로), `round`는 그 Task의 몇 번째 Maestro run인지(1부터). §5의 `runs.stage` CHECK에 `maestro`를 더한다. CHECK는 ALTER로 바꿀 수 없으므로 open 시 `sqlite_master`의 `runs` 정의에 `'maestro'`가 없으면 한 번 재구성한다 (`PRAGMA foreign_keys=OFF` → 트랜잭션: 새 정의로 `runs_next` 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs` → `foreign_keys=ON`). `run`·`ui`가 동시에 열어 충돌하면 다시 읽어 `'maestro'`가 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 Go 문자열 상수(`core/store`)에 둔다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다. `schema.sql`의 `runs` 정의 자체는 새 CHECK로 고친다). §16.2의 컬럼 추가에 이은 두 번째이자 마지막 예외다. events는 그 run에 그대로 쌓인다 (모델 요청·응답·tool). `theora log`·`usage`·UI는 바뀌지 않고 이 run을 다른 run처럼 보인다.
+**Maestro run.** Task 하나에 대한 `runs` 행이며 `stage='maestro'`, `attempt`는 Task의 현재 attempt (`retry` 뒤 0인 경우도 그대로), `round`는 그 Task의 몇 번째 Maestro run인지(1부터). §5의 `runs.stage` CHECK에 `maestro`를 더한다. CHECK는 ALTER로 바꿀 수 없으므로 open 시 `sqlite_master`의 `runs` 정의에 `'maestro'`가 없으면 한 번 재구성한다 (`PRAGMA foreign_keys=OFF` → 트랜잭션: 새 정의로 `runs_next` 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs` → `foreign_keys=ON`). `run`·`ui`가 동시에 열어 충돌하면 다시 읽어 `'maestro'`가 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 Go 문자열 상수(`core/store`)에 둔다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다. `schema.sql`의 `runs` 정의 자체는 새 CHECK로 고친다). §16.2의 컬럼 추가에 이은 두 번째 예외이며, §17.9가 같은 재구성으로 `release`를 더한다 (조건은 CHECK의 stage 목록 ≠ 코드의 목록). events는 그 run에 그대로 쌓인다 (모델 요청·응답·tool). `theora log`·`usage`·UI는 바뀌지 않고 이 run을 다른 run처럼 보인다.
 
 **시작 조건 (tick마다. Maestro run은 한 번에 하나이며 `max_parallel_tasks` 슬롯을 쓰지 않는다).** 다음 중 하나인 Task. 여럿이면 가장 오래 기다린 것부터.
 - **자동.** `blocked`이고 reason이 `closed: `로 시작하지 않으며, blocked를 일으킨 run 뒤에 **종료 tool로 끝난(`succeeded`) Maestro run이 없는** 것 (= 아직 판단하지 않은 blocked). 한 Task의 자동 Maestro run은 **5회**까지다 (상수). 시작 시 각 Maestro run의 첫 note에 `{"maestro_trigger":{"kind":"automatic"|"message"|"parent","message_seq":<seq 또는 0>}}`를 남기고 automatic만 센다. 사람의 tell과 부모 질의는 자동 횟수를 쓰지 않는다. tell 실패 상한에 도달해도 자동 조건은 별도로 평가한다. 여섯 번째 조건이 되면 blocked를 일으킨 run에 `note` `{"maestro":"limit reached"}`를 남기고 사람 몫으로 둔다. Maestro run이 `provider_unavailable`·`provider_rejected`·`interrupted`로 끝나면 §4.4대로 Task 탓이 아니므로 5회에 세지 않고 조건도 그대로 참이며, engine의 backoff·auth pause(`canStart`)가 풀리면 다음 tick에 다시 시작한다. 그 밖의 실패(`budget_exhausted`·`compaction_failed`·`no_progress`·`tool_denied`·`internal_error`)는 5회에 세고 조건은 참으로 남아 다음 tick에 다시 시작한다.
@@ -1044,3 +1045,40 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 **차후: Telegram.** 같은 구조의 어댑터 하나로 충분하다: 3의 접속으로 wake를 받아 새 `needs_input` Task를 봇 API `sendMessage`로 보내고, `getUpdates` long polling으로 받은 답장(질문 메시지에 대한 reply)을 `store.Answer(by="human")`로 쓴 뒤 2로 엔진을 깨운다. 라이브러리 없이 `net/http`·`encoding/json`이며, 보낸 메시지와 Task의 대응은 SQLite 표 하나다. 이 절의 1·2가 병합되기 전에는 설계하지 않는다.
 
 **완료 조건.** `TestEngineWakesOnStageCompletion`(scripted stage 완료 뒤 다음 tick이 `tick_interval` 전에 온다), `TestWakePortTriggersTick`(임시 포트 접속 한 건이 tick을 당긴다), `TestWritesConnectWakePort`(answer·retry·tell·goal 명령과 UI POST가 커밋 뒤 주입된 임시 포트에 접속한다; 포트가 닫혀 있어도 exit 0), `TestWakePortInUseRefusesRun`(미리 잡은 임의 포트로 검증, 오류 문구에 그 포트 번호). 셋 다 7471을 열지 않는다. 3은 `TestUIEventsStreamOnWake`.
+
+### 17.9 Goal 완료 뒤 release (통합 브랜치 → release 브랜치 PR)
+
+**관측 (2026-10-07, GitHub).** `core/p2` → `main` PR은 이틀 동안 여섯 건(#484·#486·#488·#490·#493·#494)이며 전부 운영 세션이 손으로 열고, 새 컨텍스트의 서브에이전트가 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)대로 리뷰하고, PASS면 세션이 병합했다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). 열어서 병합까지 각각 1~2시간이었고 그동안 세션 하나가 붙어 있었다. Goal의 마지막 Task가 `done`이 돼도 엔진은 아무것도 하지 않으며, 사람이 `status`를 보고 알아차릴 때까지 통합 브랜치는 기다린다. 이 마무리에서 판단이 필요한 단계는 리뷰 하나이고 나머지(gate, PR 열기, 코멘트, 병합, 지적 사항을 후속 Goal로 만들기)는 전부 명령이다.
+
+**변경.** Goal이 끝나면 엔진이 release를 한다: 통합 브랜치 head의 gate → PR(열려 있으면 재사용) → reviewer run → PR 코멘트 → `pass`면 병합, 아니면 findings를 담은 fix Goal 등록. Maestro는 쓰지 않는다 (판단은 reviewer 하나, 나머지는 규칙). 사람에게 남는 것은 OPERATOR-BRIEF 6-2~6-5의 UI·사용량·증거 파일이며 병합 조건이 아니다.
+
+**설정.** `project.release_branch` (선택 문자열, 기본 빈 값 = release 없음). `project.branch`와 같으면 설정 오류다. §11 예시에 `"release_branch": ""`를 더하는 것은 `release-config` Task가 코드와 함께 한다 (`TestConfigDefaultsMatchDesign`). `theora run` 시작 시 `release_branch`가 비어 있지 않으면 둘을 검사한다: (1) 통합 브랜치에 upstream이 있어야 한다 (§16.7-1. 없으면 "release에는 upstream이 필요하다: git push -u <remote> <branch>", exit 2). (2) `gh auth status`가 exit 0이어야 한다 (gh가 없거나 실패면 "gh auth login", exit 2). `status`·`usage`·`ui`·`gate`는 검사하지 않는다. 그 밖의 키는 없다 (아래 6의 3개는 상수).
+
+**시작 조건 (tick의 완료 수거 직후. release는 한 번에 하나이며 `max_parallel_tasks` 슬롯을 쓰지 않는다. 폴링 없음).**
+- **(a)** 이 tick에서 `done`·`closed`(§4.2 파생)인 Goal의 집합이 직전 tick보다 늘었고 (메모리 비교. 시작 시 첫 집합은 비교 없이 기억만 한다), 등록된 Goal이 하나 이상이며 **모두** `done`·`closed`다. Task의 merge가 그 Goal의 마지막이었을 때와 사람이 `goal close`로 남은 Goal을 닫았을 때가 여기 해당한다. 진행 중인 Goal(`open`·`blocked`)이 하나라도 있으면 release하지 않는다: PR은 통합 브랜치 전체의 diff이므로 Goal의 절반만 들어간 PR을 만들지 않고, release가 만든 fix Goal이 `done`이 될 때까지 두 번째 release가 겹치지 않는다. `blocked`는 §17.5의 Maestro가 풀거나 사람이 `retry`·`answer`·`goal close`한다.
+- **(b)** `theora run` 시작 시 가장 최근 release run이 `interrupted` 또는 `failed`면 한 번.
+- 조건이 참이면 먼저 `git fetch <remote> <release>`(remote는 통합 브랜치 upstream의 것) 뒤 `git merge-base --is-ancestor <head> <remote>/<release>`가 참이면 release할 것이 없다 (INFO 한 줄, run 없음). 아니면 release 작업 하나를 §17.5의 빌드처럼 엔진이 추적하는 별도 goroutine으로 시작한다 (tick mutex 밖, 종료 시 취소하고 30s 안에 기다린다). 끝나면 wake(§17.8). 로컬 `<release>` 브랜치 ref는 건드리지 않는다. 비교와 diff는 항상 `<remote>/<release>`다.
+- release 중에도 admission은 계속된다. 새 Goal의 병합이 head를 옮기면 아래 7에서 병합하지 않고 끝나며 다음 (a)가 다시 한다.
+
+**Release run.** `runs` 행 하나, `stage='release'`, 역할은 reviewer. Task는 **`done`인 Task 중 merge run id가 가장 큰 것**(가장 최근에 병합된 Task. Maestro run처럼 run은 Task에 매달린다, §5), `attempt`는 그 Task의 attempt, `round`는 그 Task의 몇 번째 release run인지(1부터). `worktree`는 integration worktree(§4.3-6-2. head로 다시 checkout한다), `base_commit` = `git merge-base <remote>/<release> <head>`, `candidate_commit` = head. §5의 `runs.stage` CHECK에 `release`를 더하며, §17.5의 재구성 조건 "`'maestro'`가 없으면"을 "CHECK의 stage 목록이 코드의 목록과 다르면"으로 일반화한다 (같은 재구성 SQL, 같은 동시 open 규칙. §17.5의 "마지막 예외" 문장은 이 일반화로 대체한다. §5 블록은 `release-store` Task가 고친다). gh 호출은 argv·exit code·stdout·stderr를 이 run의 `tool_call`·`tool_result` events로 남긴다 (gate run의 명령 기록과 같다. events가 유일한 증거다, §5. `gh auth status`는 run 밖의 시작 검사라 기록하지 않는다).
+
+절차 (한 run 안, 순서대로):
+1. **gate.** head에서 §4.3-6-2와 같은 별도 `gate` run을 release run 안에서 열고 닫는다 (`worktree`는 integration worktree, gate 파일은 head의 것, §16.6). 사람이 통합 브랜치에 직접 병합한 커밋(설계 PR)은 Theora의 gate를 거치지 않았으므로 head 전체를 다시 검사한다. 이것이 AGENTS.md의 merge 조건 "head에서 `theora gate` exit 0"이다. 실패면 2 뒤 5·6으로 간다 (review 없음).
+2. **PR.** `gh pr list --base <release> --head <branch> --state open --json number,url,isDraft`로 열린 PR을 찾고, 없으면 `gh pr create --base <release> --head <branch> --title <제목> --body-file <파일>`로 연다. 제목 = release run의 Task가 속한 Goal의 title. 본문 = `git rev-list <remote>/<release>..<head>`에 `merged_commit`이 들어 있는 Task들을 Goal별로 묶은 표(Goal id·title, Task id·merged_commit 12자), 그 Goal들의 `theora usage` 행(§16.2), gate 명령별 exit code, head. 이미 있는 PR의 제목·본문은 바꾸지 않는다 (5의 코멘트가 이번 round의 기록이다). draft면 7 직전에 `gh pr ready <n>`.
+3. **review.** reviewer 역할의 §7 루프를 release run 안에서 돈다. tool은 Task review와 같다 (`read_file`·`list_dir`·`search`·`diff`·`submit_review`. `diff`는 `base_commit..candidate_commit`이므로 그대로 release 브랜치 대비 three-dot diff이며 512 KiB 상한도 같다). packet(§7.7 순서): `# Release`(PR 번호·URL, release 브랜치와 `<remote>/<release>` commit, head, "이 PR이 그대로 release 브랜치에 병합된다"), `# Goals`(2의 표에 든 Goal마다 title·spec과 각 Task의 id·title·spec·merged_commit. reviewer는 Task spec 대신 이것과 대조한다. 별도 상한은 없고 §7.5가 건다), `# Repository`(diff --stat, 1의 gate 요약, 통합 브랜치), `# Prior findings`(같은 PR의 직전 release run이 `changes_requested`였으면 그 findings를 번호 그대로, 그 fix Goal의 implement `submit.summary`를 `# Implementer claims`로. "해결 여부를 먼저 판정하라"는 §7.7 문장 그대로), `# Finish`. 예산·축약·compaction은 다른 review run과 같다.
+4. **verdict.** `pass` = blocking finding 0 (minor만 허용, `submit_review` schema 그대로). `changes_requested`면 5 뒤 6으로.
+5. **코멘트.** 결과를 REVIEW-PROTOCOL §5의 형식(`## Verdict: PASS | CHANGES_REQUESTED`, 기계 검사 = gate 명령별 exit code, Blocking findings, Minor, 범위 = 포함된 Goal 목록)으로 `gh pr comment <n> --body-file`에 남긴다. 1의 gate 실패도 같은 형식으로 `CHANGES_REQUESTED`와 출력 발췌(§4.3-4의 64 KiB 제한본)를 남긴다. 사람의 리뷰와 같은 자리에 같은 모양으로 남는 것이 목적이다.
+6. **fix Goal (gate 실패 또는 `changes_requested`).** 같은 PR에 대해 release가 만든 fix Goal이 이미 **3개**면(상수) 등록하지 않고 result에 `fix_limit`, 코멘트 끝에 "fix limit reached" 한 줄을 남긴다 (사람 몫. `RELEASE` 절에 보인다). 아니면 Goal 하나를 `goal add`와 같은 검증(§10)으로 등록한다: id `<Goal id>-fix-<n>` (Goal = release run의 Task가 속한 Goal, n = 그 접두로 등록되지 않은 가장 작은 양수. 40자를 넘으면 Goal id 부분을 뒤에서 잘라 맞춘다), title `release fix <n>: PR #<번호>`, spec = PR URL, 이번 release의 head, 포함된 Goal id 목록, "findings를 통합 브랜치에서 고친다. 읽을 DESIGN 절은 finding이 가리키는 파일이 속한 절과 §3이다". Task는 하나: id `fix`, title `blocking findings를 고친다`, spec = 번호 붙인 findings(severity·file·line·summary·reason) 또는 gate 출력 발췌(spec 상한 64 KiB 안에 들도록 머리글 뒤에서 자른다), `deps`·`touches` 없음(혼자 실행, §4.5). result에 `fix_goal`. 등록의 기록은 Goal 자체와 이 result다 (`AddGoal`에는 `by`가 없다). 이 Goal이 `done`이 되면 (a)가 다시 참이 되어 같은 PR에 1~7을 다시 한다 (packet에 `# Prior findings`). fix Goal의 Task가 `blocked`가 되면 §17.5의 Maestro가 다룬다.
+7. **병합 (`pass`).** `gh pr view <n> --json headRefOid`가 head와 같을 때만 (REVIEW-PROTOCOL §6: 리뷰한 head 뒤에 커밋이 없다) `gh pr merge <n> --merge`(merge commit, 브랜치 삭제 없음. #493과 같다). `merged_commit` = `gh pr view <n> --json mergeCommit`. 다르면 병합하지 않고 result `head_moved`로 성공 종료한다 (다음 (a)가 새 head를 다시 리뷰한다). release 브랜치를 통합 브랜치에 되merge하지 않는다 (release 브랜치에만 있는 커밋은 다음 PR의 diff에 들어오지 않고 GitHub가 병합 commit에서 합친다. conflict면 아래 `release_failed`).
+
+**결과와 실패.** result는 `{"pr": n, "url", "head", "gate": "pass"|"fail", "verdict": "pass"|"changes_requested"|null, "merged_commit"|"fix_goal"|"head_moved"|"fix_limit"}`. `succeeded`는 병합·fix Goal 등록·`head_moved`·`fix_limit` 넷이다. gh 호출 실패(exit ≠ 0: 인증 만료, 네트워크, 병합 거부 — conflict·branch protection)는 새 실패 종류 **`release_failed`**(§4.4에 더한다. Task 상태·attempt와 무관하다: Task는 이미 `done`이다). reviewer 루프의 실패는 §4.4의 기존 종류 그대로(`budget_exhausted`·`no_progress`·`provider_unavailable` 등)이며 `provider_unavailable`·`provider_rejected`는 Task run처럼 backoff·auth pause를 건다. 어느 실패든 재시도 루프는 없다: 다음 (a) 또는 재시작의 (b)에서 다시 한다. Ctrl+C·재시작은 run을 `interrupted`로 닫고 (b)가 다시 한다 (PR 재사용으로 멱등. gate·review는 다시 돈다).
+
+**gh.** `core/gitops`가 git처럼 자식 프로세스로 실행한다 (실행 파일 `gh` 하나, PATH에서 찾는다. 설정·자격은 gh 자신의 것이라 프로세스 환경을 상속하되 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 더한다). cwd는 프로젝트 루트다 (gh가 remote로 저장소를 정한다). engine이 정의하는 소비자 interface `Hosting`(`OpenPR`·`CreatePR`·`CommentPR`·`PRHead`·`ReadyPR`·`MergePR`)을 gitops의 구조체가 만족시키고 (§3.2), engine 테스트는 fake로, gitops 테스트는 임시 디렉터리에 `go build`한 작은 프로그램을 `gh` 자리에 꽂아 gh 없이 돈다 (gh를 설치하지 않은 환경에서도 `go test ./...`가 통과한다). §2.1의 gitops 설명과 §13의 외부 CLI·외부 네트워크 문장을 이 절이 고친다. §13 "Theora는 사용자의 작업 tree를 수정하지 않는다"는 그대로다 (fetch는 remote-tracking ref만 갱신한다).
+
+**상태 표시.** `theora status`(UI `/status`)의 `MAESTRO` 절 앞에 `RELEASE` 절: (1) 가장 최근 release run 한 줄 `PR #<n> <url>  <merged <commit 12자> | fix goal <id> | head_moved | fix_limit | <failure>>  <finished_at>` (2) 그 run이 등록한 fix Goal이 `done`이 아니면 `fix goal <id>  <Goal 상태>`. release run이 하나도 없으면 절을 쓰지 않는다. `run.state`는 바뀌지 않는다.
+
+**예산.** `core/engine`은 2026-10-07 기준 약 3,100줄(비공백 production 줄. logical lines는 `core/policy`가 센다)이고 이 절은 약 400줄을 더한다. 3,500을 넘으면 `release-run` Task가 §3.1의 `core/<pkg>` 상한을 4,000으로 올리고 `core/policy`의 값을 같은 PR에서 고친다 (2026-10-07 사용자 결정: 상한을 올리지 쪼개지 않는다). `core/` 패키지 수 10은 그대로다 (gh는 gitops에 둔다).
+
+**바뀌는 문장.** 이 설계 PR이 고친다: §2.1(gitops), §4.4(`release_failed`), §4.5(tick 목록), §10(`run` 시작 검사, `status`의 `RELEASE` 절), §13(외부 CLI·네트워크), §15, §17.5("마지막 예외"와 6절 문장), `OPERATOR-BRIEF.md` 6절(`release_branch`가 있으면 6-1·6-6·6-7·6-8은 §17.9가 한다. 6-2~6-5는 사람의 주기 확인이며 병합 조건이 아니다), `AGENTS.md`·`REVIEW-PROTOCOL.md` 6절(통합 브랜치 → `main` 병합은 §17.9의 release가 한다). 코드가 파싱하는 §5 schema 블록과 §11 설정 블록은 각각 `release-store`·`release-config` Task가 고친다.
+
+**완료 조건.** `TestConfigReleaseBranchMustDifferFromBranch`, `TestRunRefusesReleaseWithoutUpstreamOrGh`(둘 다 exit 2, 문구에 명령), `TestRunsRebuildAddsReleaseStage`(`maestro`는 있고 `release`는 없는 옛 CHECK의 DB → 행 그대로, `release` stage 수용), `TestHostingRunsGh`(가짜 gh 프로그램으로 여섯 호출의 argv와 JSON 해석), `TestE2EReleaseMergesOnPass`(마지막 Task `done` → release run 안에 gate run → fake Hosting에 PR 생성·`Verdict: PASS` 코멘트·head로 merge → result `merged_commit`, packet에 `# Release`·`# Goals`), `TestE2EReleaseRegistersFixGoal`(`changes_requested` → `<goal>-fix-1`의 Task spec에 findings, 병합 없음 → fix Goal `done` → 두 번째 release가 같은 PR에 `# Prior findings`를 넣고 병합), `TestReleaseGateFailureRegistersFixGoal`(review 없이 gate 출력이 spec에), `TestReleaseWaitsForOpenGoals`(`open` Goal이 하나 있으면 run 없음), `TestReleaseSkipsReleasedHead`(head가 `<remote>/<release>`의 조상이면 run 없음), `TestReleaseHeadMovedSkipsMerge`, `TestReleaseFixLimit`(fix Goal 셋 뒤 네 번째는 `fix_limit`, 등록 없음), `TestReleaseRestartRedoes`(`interrupted` release run → 시작 시 새 release run), `TestReleaseGhFailureIsReleaseFailed`, `TestStatusShowsRelease`. 변경 허용 경로: `core/config/`, `core/store/`(schema·재구성·조회), `core/gitops/`(gh), `core/engine/`, `core/agent/`(release packet 제목을 agent의 packet 조립이 받는다면 그 부분만), `core/graph/`(Goal 상태 파생이 필요하면), `cmd/theora/`(`run.go`·`main.go`·`output.go`·`ui.go`·`ui.html`과 테스트), `roles/reviewer/agent.md`(release review 절. 16,000자 상한), `core/policy/`(engine 상한), `docs/core/DESIGN.md`(§3.1, §5, §11, §17.9 정정), `docs/core/TASKS.md`. §17.7·§17.8이 먼저 병합돼 있어야 한다. Task는 여섯이다: `release-config`, `release-store`, `release-hosting`, `release-review`(packet·코멘트·PR 본문·fix Goal 본문의 순수 조립과 reviewer 계약), `release-run`(시작 조건·run·절차·`Hosting` 연결), `release-status`.
