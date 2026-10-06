@@ -59,8 +59,8 @@ type Roles struct{ Implementer, Reviewer Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds     int
-	MaxTotalTokens, NoProgressWindow               int
-	MaxRunDuration, RunTimeout                     time.Duration
+	MaxTotalTokens, NoProgressWindow                int
+	MaxRunDuration, RunTimeout                      time.Duration
 	TickInterval, DirtyPollInterval, DirtyWaitLimit time.Duration
 	ProviderBackoffInitial, ProviderBackoffMax      time.Duration
 }

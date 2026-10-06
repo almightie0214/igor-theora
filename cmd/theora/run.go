@@ -26,6 +26,10 @@ import (
 var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora init이 초안을 쓴다)")
 var errRunContextInvalid = errors.New("role context_tokens configuration error")
 
+func runConfigurationError(err error) bool {
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid)
+}
+
 type clock struct{}
 
 func (clock) Now() time.Time { return time.Now() }
