@@ -1,0 +1,153 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type consoleControl struct {
+	mu            sync.Mutex
+	ctx           context.Context
+	project, wake string
+	signals       *consoleSignals
+	login         bool
+	enginePID     int
+	exit          chan string
+	executable    func() (string, error)
+	start         func(string, string, string, string) (int, func() error, error)
+	loginRun      func(context.Context, string, string, io.Writer) error
+}
+
+func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
+	return &consoleControl{ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+		return authenticate(ctx, "login", provider, project, out)
+	}}
+}
+
+func consoleWritePath(path string) bool {
+	switch path {
+	case "/settings/roles", "/provider/connect", "/provider/disconnect", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+		return true
+	}
+	return false
+}
+
+func consoleBody(r *http.Request) ([]byte, error) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		return nil, errors.New("expected application/json")
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 65537))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 65536 {
+		return nil, errors.New("JSON body exceeds 64 KiB")
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, errors.New("expected JSON object")
+	}
+	return data, nil
+}
+
+func decodeConsole(data []byte, value any) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(value); err != nil {
+		return err
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("expected one JSON object")
+	}
+	return nil
+}
+
+func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
+	data, err := consoleBody(r)
+	if err != nil {
+		consoleJSON(w, nil, err, 400)
+		return
+	}
+	value, code, err := c.action(r.Context(), r.URL.Path, data, s)
+	consoleJSON(w, value, err, code)
+	if err != nil {
+		return
+	}
+	c.signals.publish(1)
+	if r.URL.Path == "/ui/stop" || r.URL.Path == "/ui/restart" {
+		_ = http.NewResponseController(w).Flush()
+		next, _ := value["next"].(string)
+		select {
+		case c.exit <- next:
+		default:
+		}
+	}
+}
+
+func (c *consoleControl) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+	switch path {
+	case "/settings/roles":
+		return c.roles(data)
+	case "/goal/add":
+		return c.goal(ctx, data, s)
+	case "/provider/connect", "/provider/disconnect":
+		return c.provider(ctx, path, data)
+	}
+	if err := decodeConsole(data, &struct{}{}); err != nil {
+		return nil, 400, err
+	}
+	return c.lifecycle(ctx, path)
+}
+
+func (c *consoleControl) roles(data []byte) (consoleRow, int, error) {
+	var input struct {
+		Revision string       `json:"revision"`
+		Roles    config.Roles `json:"roles"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	revision, err := config.SaveRoles(filepath.Join(c.project, ".theora", "config", "theora.json"), input.Roles, input.Revision)
+	code := 200
+	if err != nil {
+		code = 400
+	}
+	if errors.Is(err, config.ErrConfigChanged) {
+		code = 409
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		code = 500
+	}
+	return consoleRow{"revision": revision}, code, err
+}
+
+func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	goal, tasks, edges, err := graph.ParseGoalSpec(data)
+	if err != nil {
+		return nil, 400, err
+	}
+	err = s.AddGoal(ctx, goal, tasks, edges)
+	if err != nil {
+		var constraint interface{ Code() int }
+		if errors.As(err, &constraint) && (constraint.Code() == 1555 || constraint.Code() == 2067) {
+			return nil, 409, err
+		}
+		return nil, 500, err
+	}
+	connectWake(c.wake)
+	return consoleRow{}, 200, nil
+}

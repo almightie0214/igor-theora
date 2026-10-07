@@ -155,7 +155,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
 | `core/<pkg>` 하나의 production logical lines | 4,500 (Phase 1·2 1차는 3,000, §17.6은 3,500. §17.9 release-run에서 사용자 결정대로 올린다) |
-| `cmd/theora/**` production logical lines | 3,000 (§17.11 console-read. Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `cmd/theora/**` production logical lines | 3,600 (§17.11 console-write: 쓰기 API·프로세스 제어·한도 조회. console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -1187,7 +1187,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **설정 (스크린샷 2·3).** 왼쪽 탭: `Provider 계정 / Role·모델 / 알림`.
 - **Provider 계정**: provider 그룹마다 계정 행(account_id 또는 "계정", 연결 상태, 토큰 만료 시각)과 `연결`·`연결 해제` 버튼. provider당 하나라 `계정 추가` 대신 연결 안 됐을 때의 `연결` 버튼이 있다.
-- **Role·모델**: 역할 카드 셋(Implementer "Task worktree에서 구현", Reviewer "독립 diff 검토", Maestro "Goal 조정"). 카드마다 provider 선택, 모델(입력칸 + 후보 목록. 후보는 Codex 카탈로그 `Client.Catalog`의 키, xAI `/v1/models`의 `id`, 지금 설정값. 가져오지 못하면 입력칸만), effort 단계 슬라이더(codex `low·medium·high·xhigh`, claude `low·medium·high`, xai `low·high`. 지금 값이 목록에 없으면 그 값을 한 단계로 더해 보인다), **fast mode 토글**(provider가 codex일 때만 켤 수 있다. 켜면 `service_tier: "priority"`, 끄면 키 없음), 접힌 "고급"에 `context_tokens`(0 = 자동, §17.1). 파일 경로 `.theora/config/theora.json`과 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용" 문구. `저장` 버튼은 바뀐 것이 있을 때만 켜진다.
+- **Role·모델**: 역할 카드 셋(Implementer "Task worktree에서 구현", Reviewer "독립 diff 검토", Maestro "Goal 조정"). 카드마다 provider 선택, 모델(입력칸 + 후보 목록. 후보는 Codex 카탈로그 `Client.Catalog`의 키, xAI `/v1/models`의 `id`, 지금 설정값. 가져오지 못하면 입력칸만), effort 단계 슬라이더(codex `low·medium·high·xhigh`, claude `low·medium·high`, xai `low·high`. 지금 값이 목록에 없으면 그 값을 한 단계로 더해 보인다), **fast mode 토글**(provider가 codex일 때만 켤 수 있다. 켜면 `service_tier: "priority"`, 끄면 키 없음. 단 Maestro는 Implementer의 priority 상속을 끊어야 할 때 빈 값을 명시한다, 17.11-6), 접힌 "고급"에 `context_tokens`(0 = 자동, §17.1). 파일 경로 `.theora/config/theora.json`과 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용" 문구. `저장` 버튼은 바뀐 것이 있을 때만 켜진다.
 - **알림**: Telegram 봇 토큰 입력과 `확인`, 연결 대기 중인 chat 표시와 `이 chat 연결`, 연결된 chat 이름, `테스트 메시지`, `연결 해제` (17.11-4).
 
 #### 17.11-3 provider 한도
@@ -1296,7 +1296,7 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 
 #### 17.11-6 설정 저장 (`roles`만)
 
-`core/config`에 `func SaveRoles(path string, roles Roles, revision string) (string, error)`와 sentinel `ErrConfigChanged`를 둔다. revision은 파일 원본 바이트의 sha256 hex다. 절차: (1) 파일을 읽어 revision을 비교한다 (다르면 `ErrConfigChanged`). (2) 최상위 object를 `map[string]json.RawMessage`로 읽어 `roles`만 `{implementer, reviewer, maestro}`(각각 `provider`·`model`·`effort`, 비어 있지 않은 `service_tier`, 0이 아닌 `context_tokens`)로 바꾼다. 원래 파일에 `roles.maestro` 키가 없고 새 maestro 값이 새 implementer 값과 같으면 maestro 키를 쓰지 않는다 (§17.5의 implementer 상속을 유지한다). 다른 키의 원문은 그대로다 (기본값을 파일에 박지 않는다. 키 순서는 Go의 map 정렬을 따른다). (3) 같은 디렉터리의 임시 파일(0600)에 쓰고 `Load`로 검증한다. 실패하면 임시 파일을 지우고 `Load`의 오류를 돌려준다 (UI는 400). (4) rename으로 바꾸고 새 revision을 돌려준다. 같은 프로세스 안의 동시 저장은 mutex로 직렬화한다. 엔진은 설정을 시작 때만 읽으므로 실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용된다 (화면 문구).
+`core/config`에 `func SaveRoles(path string, roles Roles, revision string) (string, error)`와 sentinel `ErrConfigChanged`를 둔다. revision은 파일 원본 바이트의 sha256 hex다. 절차: (1) 파일을 읽어 revision을 비교한다 (다르면 `ErrConfigChanged`). (2) 최상위 object를 `map[string]json.RawMessage`로 읽어 `roles`만 `{implementer, reviewer, maestro}`(각각 `provider`·`model`·`effort`, 비어 있지 않은 `service_tier`, 0이 아닌 `context_tokens`)로 바꾼다. 원래 파일에 `roles.maestro` 키가 없고 새 maestro 값이 새 implementer 값과 같으면 maestro 키를 쓰지 않는다 (§17.5의 implementer 상속을 유지한다). 예외: Maestro의 선택값이 Implementer와 다를 때 상속을 끊어야 하므로, Maestro의 빈 `service_tier` 또는 0 `context_tokens`는 해당 Implementer 값이 비어 있지 않거나 0이 아닌 경우에만 명시해서 쓴다 (`"service_tier": ""`, `"context_tokens": 0`). `Load`의 키별 상속은 바꾸지 않는다: 키 없음은 상속, 명시한 빈 값·0은 상속 해제다. provider 요청에는 빈 `service_tier`를 보내지 않는다. 이후 §17.13의 briefer에도 같은 규칙을 적용한다. 다른 키의 원문은 그대로다 (기본값을 파일에 박지 않는다. 키 순서는 Go의 map 정렬을 따른다). (3) 같은 디렉터리의 임시 파일(0600)에 쓰고 `Load`로 검증한다. 실패하면 임시 파일을 지우고 `Load`의 오류를 돌려준다 (UI는 400). (4) rename으로 바꾸고 새 revision을 돌려준다. 같은 프로세스 안의 동시 저장은 mutex로 직렬화한다. 엔진은 설정을 시작 때만 읽으므로 실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용된다 (화면 문구).
 
 #### 17.11-7 예산과 바뀌는 문장
 

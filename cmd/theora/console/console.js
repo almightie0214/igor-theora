@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,quota:'codex'};
+const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
 const route = location.pathname;
 const screen = route.startsWith('/settings')?'settings':({'/done':'done','/projects':'projects','/usage-view':'usage'}[route]||'tasks');
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
@@ -28,7 +28,7 @@ function header(d) {
  $('project-list').innerHTML=`<small>프로젝트</small><a href="/projects"><span class="avatar">${V.esc(d.project.name[0])}</span> ${V.esc(d.project.name)}<small>${V.esc(d.project.branch)}</small></a>`;
  $('counts').innerHTML=['blocked','running','ready','pending'].map(k=>`${k[0].toUpperCase()+k.slice(1)} ${d.counts[k]}`).join(' · ')+` · <a href="/done">완료 ${d.counts.done} →</a>`;
  const e=d.engine;
- $('engine').innerHTML=`<span title="revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit}">${e.restarting?'재시작 중':e.state} · pid ${e.pid||'—'}</span> ${V.pendingButton(e.state==='running'?'엔진 정지':'엔진 시작','UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다.')}${e.next_ready?' 새 버전 있음 '+V.pendingButton('UI 재시작'):''}`;
+ $('engine').innerHTML=`<span title="revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit}">${e.restarting?'재시작 중':e.state} · pid ${e.pid||'—'}</span> ${V.actionButton(e.state==='running'?'엔진 정지':'엔진 시작',e.state==='running'?'engine-stop':'engine-start','title="UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."')}${e.next_ready?' 새 버전 있음 '+V.actionButton('UI 재시작','ui-restart'):''}`;
  const selected=$('goal-filter').value;
  const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(g.title)} · ${V.esc(g.id)}</option>`).join('');
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
@@ -46,7 +46,7 @@ function quotas() {
  if (!q) return;
  const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
  const open=$('quota-menu')?.open;
- $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary>${V.esc(q.provider)} · ${V.esc(q.account.slice(0,10)||'계정')}<small>${top?V.esc(top.label)+' · '+top.used_percent+'%':'한도 정보 없음'}</small></summary><div id="quota-list"><h3>Provider 한도</h3>${V.pendingButton('새로고침',state.snapshot.engine.state==='stopped'?'엔진이 꺼져 있음':'다음 단계에서 연결할 쓰기 동작')}${state.quotas.map(p=>`<button data-quota="${p.provider}">${V.esc(p.provider)} 선택</button>${V.quotaDetails(p)}`).join('')}</div></details>`;
+ $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary>${V.esc(q.provider)} · ${V.esc(q.account.slice(0,10)||'계정')}<small>${top?V.esc(top.label)+' · '+top.used_percent+'%':'한도 정보 없음'}</small></summary><div id="quota-list"><h3>Provider 한도</h3>${V.actionButton(state.quotaPending?'조회 중…':'새로고침','quota',state.quotaPending?'disabled aria-busy="true"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'')}${state.quotas.map(p=>`<button data-quota="${p.provider}">${V.esc(p.provider)} 선택</button>${V.quotaDetails(p)}`).join('')}</div></details>`;
 }
 function board() {
  if (!$('board')) $('content').innerHTML='<div id="board"></div>';
@@ -88,7 +88,7 @@ async function view(serial) {
   state.settings=data;
   $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
   for (const card of document.querySelectorAll('.role')) {
-   card.querySelector('[name=provider]').onchange=()=>roleEffort(card);
+   card.querySelector('[name=provider]').onchange=()=>{roleEffort(card);rolesDirty();};
    roleEffort(card);
   }
  }
@@ -98,7 +98,7 @@ function roleEffort(card) {
  const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider];
  if (!levels.includes(range.dataset.current)) levels.push(range.dataset.current);
  range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
- range.oninput=()=>{range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;};
+ range.oninput=()=>{range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
  const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
  const list=card.querySelector('datalist');list.innerHTML=(state.settings.models[provider]||[]).map(m=>`<option value="${V.esc(m)}">`).join('');
 }
@@ -107,7 +107,7 @@ async function refresh() {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;$('notice').textContent='';header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 async function openTask(key) {
@@ -120,7 +120,7 @@ async function openTask(key) {
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
 function taskFacts(task) {
- const actions=task.status==='blocked'?V.pendingButton('재시도')+(task.blocked_reason.startsWith('needs_input:')?V.pendingButton('답변'):''):task.status==='running'?V.pendingButton('지시'):'';
+ const actions=task.status==='blocked'?V.actionButton('재시도','retry')+(task.blocked_reason.startsWith('needs_input:')?V.actionButton('답변','answer'):''):task.status==='running'?V.actionButton('지시','tell'):'';
  $('detail-facts').innerHTML=`<small>${V.esc(V.taskKey(task))}</small><h2>${V.esc(task.title)}</h2>${V.badge(task.status)} · attempt ${task.attempt}<p>${actions}</p>`;
  // Keep the same input node and its draft even when a wake changes Task status.
  $('task-message').hidden=!actions&&!$('task-message').value;
@@ -158,8 +158,78 @@ async function loadLog() {
   if(bottom)box.scrollTop=box.scrollHeight;
  }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
 }
+function quotaProgress() {
+ if (state.quotaPending && state.quotas.some(q=>[q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending))) finishQuota();
+}
+function finishQuota() {
+ clearTimeout(state.quotaTimer);state.quotaTimer=null;state.quotaPending=0;
+}
+async function refreshQuota() {
+ if(state.quotaPending)return;
+ state.quotaPending=Date.now();
+ state.quotaTimer=setTimeout(()=>{finishQuota();quotas();},30000);
+ quotas();
+ try {await post('/quota/refresh',{});await refresh();}
+ catch(error){finishQuota();quotas();fail(error);}
+}
+function readRoles() {
+ const roles={};
+ for(const card of document.querySelectorAll('.role')) {
+  const input=name=>card.querySelector(`[name=${name}]`);
+  roles[card.dataset.role]={provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'',context_tokens:Number(input('context_tokens').value)};
+ }
+ return roles;
+}
+function rolesDirty() {
+ if(!$('save-roles'))return;
+ const roles=readRoles();
+ const changed=Object.entries(roles).some(([name,role])=>Object.entries(role).some(([key,value])=>value!==(state.settings.roles[name][key]??(key==='context_tokens'?0:''))));
+ $('save-roles').disabled=state.writeBusy||!changed;
+}
+document.addEventListener('input',event=>{if(event.target.closest('.role'))rolesDirty();});
+async function post(path,data,form=false) {
+ const response=await fetch(path,{method:'POST',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
+ const text=await response.text();
+ let result;try{result=JSON.parse(text);}catch{result={message:text};}
+ if(!response.ok)throw new Error(result.error||result.message||String(response.status));
+ return result;
+}
+function goalDialog() {
+ let dialog=$('goal-dialog');
+ if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<h2>Goal 추가</h2><label>Goal JSON<textarea id="goal-json" rows="16" cols="70"></textarea></label><p id="goal-error"></p><button data-action="goal-submit">추가</button><button data-action="goal-cancel">취소</button>';document.body.append(dialog);}
+ dialog.showModal();
+}
+async function writeAction(button) {
+ const action=button.dataset.action;
+ if(action==='goal-add'){goalDialog();return;}
+ if(action==='goal-cancel'){$('goal-dialog').close();return;}
+ if(action==='quota'){await refreshQuota();return;}
+ if(state.writeBusy)return;
+ state.writeBusy=true;button.disabled=true;
+ // Open synchronously so OAuth isn't blocked as an unsolicited popup.
+ const popup=action==='provider-connect'&&button.dataset.provider==='codex'?window.open('about:blank','_blank'):null;
+ if(popup)popup.opener=null;
+ try {
+  const result=await sendAction(action,button);
+  if(result?.url){if(popup)popup.location=result.url;else{$('notice').replaceChildren();const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
+  if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
+  if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
+  if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':action==='ui-stop'?'UI 종료 요청됨':'저장되었습니다.';
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh();
+ }catch(error){if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ finally{state.writeBusy=false;button.disabled=false;rolesDirty();}
+}
+async function sendAction(action,button) {
+ if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);
+ if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
+ if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
+ if(action==='roles'){const roles=readRoles();const result=await post('/settings/roles',{revision:state.settings.revision,roles});return {...result,savedRoles:roles};}
+ if(action.startsWith('provider-'))return post('/provider/'+action.slice(9),{provider:button.dataset.provider});
+ return post('/'+action.replace('-','/'),{});
+}
 const stampTime=V.stamp;
 document.addEventListener('click',event=>{
+ const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
  const quota=event.target.closest('[data-quota]');if(quota){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;refresh();}

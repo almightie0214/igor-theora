@@ -138,12 +138,9 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, addr
 			err = errors.Join(err, fmt.Errorf("close run store: %w", closeErr))
 		}
 	}()
-	deps.Provider.(*fileProvider).wake = port.listener.Addr().String()
-	deps.AfterTick = port.tick
-	e := engine.New(deps)
-	go port.serve(e.Wake)
-	defer port.close()
-	return e.Run(ctx)
+	provider := deps.Provider.(*fileProvider)
+	provider.wake = port.listener.Addr().String()
+	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota)
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
