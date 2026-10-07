@@ -84,7 +84,7 @@ func TestRunDependenciesKeepOnlyParentState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), `{"binary_revision":"old-child","parent":{"restarts":3,"last_exit":1}}`)
 	deps, closeDeps, err := runDeps(context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))

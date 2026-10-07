@@ -83,8 +83,8 @@ func (l *loop) run(parent context.Context) (Result, error) {
 }
 
 func prepareSpec(s Spec) (Spec, error) {
-	if s.Role != "implementer" && s.Role != "reviewer" && s.Role != "maestro" {
-		return s, errors.New("role must be implementer, reviewer, or maestro")
+	if s.Role != "implementer" && s.Role != "reviewer" && s.Role != "maestro" && s.Role != "briefer" {
+		return s, errors.New("role must be implementer, reviewer, maestro, or briefer")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -105,6 +105,8 @@ func prepareSpec(s Spec) (Spec, error) {
 	}
 	if s.Role == "maestro" {
 		s.Instructions += "\n\n" + maestroToolInstructions
+	} else if s.Role == "briefer" {
+		s.Instructions += "\n\n" + briefToolInstructions
 	} else {
 		s.Instructions += "\n\n" + toolInstructions
 	}
@@ -334,6 +336,8 @@ func (l *loop) executeCall(ctx context.Context, call codex.Item) (bool, error) {
 	var err error
 	if l.spec.Role == "maestro" {
 		done, out, err = l.maestroCall(call)
+	} else if l.spec.Role == "briefer" {
+		done, out, err = l.briefCall(call)
 	} else {
 		done, out, err = l.terminal(call)
 	}

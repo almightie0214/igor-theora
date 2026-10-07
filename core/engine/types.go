@@ -76,7 +76,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
@@ -140,6 +140,7 @@ type Engine struct {
 	mu, mergeMu, providerMu sync.Mutex
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *maestroJob
+	brief                   *maestroJob
 	release                 *maestroJob
 	finishedGoals           map[string]bool
 	releasePending          bool
@@ -164,6 +165,9 @@ type Engine struct {
 }
 
 func New(deps Deps) *Engine {
+	if deps.Roles.Briefer == (Role{}) {
+		deps.Roles.Briefer = deps.Roles.Maestro
+	}
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}

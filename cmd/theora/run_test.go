@@ -141,6 +141,7 @@ func TestRunRolesServiceTier(t *testing.T) {
 	roles.Implementer.ServiceTier = "priority"
 	roles.Reviewer.ServiceTier = " arbitrary value "
 	roles.Maestro.ServiceTier = "priority"
+	roles.Briefer.ServiceTier = "default"
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
@@ -166,19 +167,13 @@ func TestRunRolesServiceTier(t *testing.T) {
 		if record.Message != "role context window" {
 			continue
 		}
-		want := roles.Implementer.ServiceTier
-		if record.Role == "reviewer" {
-			want = roles.Reviewer.ServiceTier
-		}
-		if record.Role == "maestro" {
-			want = roles.Maestro.ServiceTier
-		}
+		want := map[string]string{"implementer": roles.Implementer.ServiceTier, "reviewer": roles.Reviewer.ServiceTier, "maestro": roles.Maestro.ServiceTier, "briefer": roles.Briefer.ServiceTier}[record.Role]
 		if record.Level != "INFO" || record.ServiceTier != want {
 			t.Fatalf("role log = %s; want INFO and tier %q", line, want)
 		}
 		seen[record.Role] = true
 	}
-	if !seen["implementer"] || !seen["reviewer"] || !seen["maestro"] {
+	if !seen["implementer"] || !seen["reviewer"] || !seen["maestro"] || !seen["briefer"] {
 		t.Fatalf("missing role logs: %s", logs.String())
 	}
 }
@@ -207,7 +202,7 @@ func boolCount(value bool) int {
 }
 
 func TestRunContextResolutionWithoutCodex(t *testing.T) {
-	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}}
+	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}, Briefer: config.Role{Provider: "xai", Model: "grok-4.7"}}
 	var logs bytes.Buffer
 	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
 		t.Fatal("catalog client loaded without a codex role")
@@ -228,6 +223,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 	cfg.Roles.Implementer = config.Role{Provider: "xai", Model: "new-model"}
 	cfg.Roles.Reviewer = config.Role{Provider: "xai", Model: "grok-4.7"}
 	cfg.Roles.Maestro = cfg.Roles.Reviewer
+	cfg.Roles.Briefer = cfg.Roles.Maestro
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -673,7 +669,7 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -693,7 +689,7 @@ func TestRunCancellationReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()

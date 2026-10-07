@@ -39,6 +39,7 @@ func validateRoles(roles Roles) error {
 		{"implementer", roles.Implementer},
 		{"reviewer", roles.Reviewer},
 		{"maestro", roles.Maestro},
+		{"briefer", roles.Briefer},
 	} {
 		name, role := entry.name, entry.role
 		switch role.Provider {

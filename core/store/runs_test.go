@@ -91,7 +91,7 @@ func TestRunFinishRoundTrip(t *testing.T) {
 func TestUsageAggregatesByGoalAndTask(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	if got, err := s.Usage(ctx, ""); err != nil || len(got) != 0 {
+	if got, err := s.Usage(ctx, ""); err != nil || !reflect.DeepEqual(got, []UsageRow{{ID: BriefGoal}}) {
 		t.Fatalf("empty usage: %+v, %v", got, err)
 	}
 	// Insert in reverse order to ensure query ordering is observable. Each goal
@@ -136,6 +136,7 @@ func TestUsageAggregatesByGoalAndTask(t *testing.T) {
 	}{
 		{"", []UsageRow{
 			{ID: "a", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9},
+			{ID: BriefGoal},
 			{ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8},
 		}},
 		{"a", []UsageRow{

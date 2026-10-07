@@ -76,7 +76,7 @@ func consoleSettings(ctx context.Context, project string, models func(context.Co
 			choices[provider] = models(ctx, project, provider)
 		}
 	}
-	for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro} {
+	for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer} {
 		list := choices[role.Provider]
 		found := false
 		for _, name := range list {

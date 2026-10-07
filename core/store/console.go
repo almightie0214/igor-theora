@@ -30,7 +30,7 @@ func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
 // release are independent work and must not replace a Task's current stage.
 func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, `id IN (SELECT MAX(id) FROM runs WHERE status='running'
- AND stage NOT IN ('maestro','release') GROUP BY goal_id,task_id)`)
+ AND stage NOT IN ('maestro','release','brief') GROUP BY goal_id,task_id)`)
 }
 
 func (s *Store) StageUsage(ctx context.Context) ([]UsageRow, error) {

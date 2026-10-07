@@ -289,7 +289,7 @@ func TestTelegramReplyAnswersTask(t *testing.T) {
 	}
 	m.Reply.ID = 999
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
-	if api.sends[3]["text"] != "질문(❓) 메시지에 답장하세요" {
+	if !strings.HasPrefix(api.sends[3]["text"].(string), "엔진이 꺼져 있어 담당자가 없습니다") {
 		t.Fatal(api.sends)
 	}
 }

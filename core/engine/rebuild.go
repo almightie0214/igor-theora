@@ -67,7 +67,7 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !current || e.switching == nil || e.building != nil || e.maestro != nil || e.release != nil {
+	if !current || e.switching == nil || e.building != nil || e.maestro != nil || e.release != nil || e.brief != nil {
 		return nil
 	}
 	jobs := make([]*job, 0, len(e.active))
@@ -128,7 +128,7 @@ func (e *Engine) waitingRuns() []int64 {
 		}
 		worker.mu.Unlock()
 	}
-	for _, worker := range []*maestroJob{e.maestro, e.release} {
+	for _, worker := range []*maestroJob{e.maestro, e.release, e.brief} {
 		if worker == nil {
 			continue
 		}

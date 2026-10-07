@@ -154,14 +154,14 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | 대상 | 상한 |
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
-| `core/<pkg>` 하나의 production logical lines | 4,500 (Phase 1·2 1차는 3,000, §17.6은 3,500. §17.9 release-run에서 사용자 결정대로 올린다) |
+| `core/<pkg>` 하나의 production logical lines | 5,000 (§17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
 | `cmd/theora/**` production logical lines | 4,600 (§17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
 | 함수 cyclomatic complexity | 15 |
 | 함수 nesting depth | 4 |
-| SQLite 테이블 수 | 7 |
+| SQLite 테이블 수 | 8 |
 | 서드파티 모듈 | 2 (`modernc.org/sqlite`, `golang.org/x/sys`) |
 
 logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`의 것을 그대로 쓴다. 합계·패키지·테이블 상한은 `core/policy`가 검사한다.
@@ -191,7 +191,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 
 1. §2.2 import 허용 목록과 방향.
 2. §3.1의 합계·패키지·`cmd/theora` 줄 수 (go/scanner로 주석·공백 제외 토큰이 있는 줄을 센다).
-3. `core/store/schema.sql`의 `CREATE TABLE` 수 ≤ 7.
+3. `core/store/schema.sql`의 `CREATE TABLE` 수 ≤ 8.
 4. `core/**`에 `_windows_test.go`, `_linux_test.go`, `_darwin_test.go`가 없고, 테스트 파일에 `//go:build`가 없다.
 5. §3.2 금지 어휘가 `core/**`·`cmd/theora/**`의 식별자·파일명에 없다 (go/ast 식별자 순회, 문자열 리터럴·주석은 제외, 부분 문자열 일치, 대소문자 무시; universe scope의 builtin `recover`는 제외).
 6. `core/engine`·`core/agent`에 `time.Now(`·`time.Sleep(` 호출이 없다.
@@ -300,7 +300,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 
 ## 5. 저장소 (SQLite)
 
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외는 둘뿐이다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, `release` §17.9). open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외는 둘뿐이다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, `release` §17.9, `brief` §17.13). open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
@@ -323,7 +323,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -343,6 +343,10 @@ CREATE TABLE IF NOT EXISTS quotas (
 CREATE TABLE IF NOT EXISTS telegram_messages (
   key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
   goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS briefings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
+  text TEXT NOT NULL, created_at TEXT NOT NULL, run_id INTEGER, answer TEXT,
+  answered_at TEXT, sent_at TEXT, error TEXT NOT NULL DEFAULT '', UNIQUE (chat_id, message_id));
 ```
 
 - `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
@@ -565,7 +569,7 @@ Goal JSON:
 ```json
 {
   "project": {"path": "<절대 경로>", "branch": "main", "release_branch": "", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
-  "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
+  "roles": {"implementer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "60s",
@@ -588,7 +592,8 @@ Goal JSON:
 - `roles/reviewer/agent.md`: diff를 읽고 Task spec·`docs/core/DESIGN.md`(대상 저장소가 Theora일 때)와 대조한다. blocking = 요구 미충족, 재현 가능한 결함, 예산·규칙 위반, 요구를 검증하지 않는 테스트, Task spec이 요구하지 않은 `theora.gate.json` 변경. minor는 verdict에 영향 없음. 실행 결과를 꾸미지 않는다. implementer의 summary는 주장이다.
 - `roles/maestro/agent.md`: §17.5의 운영 판단 역할이다. 고치는 순서는 환경 → 문서 → 후속 Goal이며 파일을 쓰거나 명령을 실행하지 않는다. 등록본 변경은 `update_goal` 뒤 `answer`, 반복 예산 소진은 쪼갠 `add_goal` 뒤 `close_goal`, flake는 견고성 Goal 뒤 `retry`로 처리한다. 사용자 결정·환경 문제는 `escalate`, DESIGN·TASKS와 충돌하는 사람 지시만 `reply`로 되묻는다. Goal에 금지어·허용 경로 체크리스트를 적용하고 토큰 값을 다루지 않는다.
 - 세 역할은 `search`로 위치를 찾고 그 주변만 읽는다. DESIGN은 Task spec이 가리키는 절과 §3만 읽고 처음부터 끝까지 읽지 않는다 (2026-10-06 관측: §17.2~17.5 Goal의 implement run 29개 중 Task 첫 attempt 12개가 995줄 전체를 읽어 run당 약 10만 자, implement run 읽기 312만 자 중 139만 자가 DESIGN이었다. reviewer run 22개는 §3과 대상 절만 읽어 run당 약 1.9만 자). Goal spec은 그래서 절 번호를 적는다 (`OPERATOR-BRIEF.md` 2절). 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다. implementer·reviewer는 checkpoint 뒤 지워진 tool 출력을 `read_output`으로 되찾는다 (§17.4-6). Maestro의 읽기 tool은 `read_file`·`list_dir`·`search`뿐이다 (§17.5).
-- 세 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
+- `roles/briefer/agent.md`: §17.13의 Telegram 담당자다. 읽기와 원문 지시 전달만 하며 사실·Task id·시각을 그대로 보고하고 `reply`로 끝낸다.
+- 네 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
 
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
 
@@ -1264,9 +1269,9 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 **표 `telegram_messages`.** `(key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL)`. 연결 직후의 "기록만"은 `message_id` 0이다. 다른 chat을 연결해도 행은 지우지 않는다 (키는 사건 단위라 다시 보내지 않는다. 다시 연결하기 전 옛 chat으로 보낸 질문은 새 chat에 다시 오지 않으며 UI나 `/status`로 답한다).
 
 **받는 것.**
-- **답장.** `(chat_id, reply_to_message.message_id)`가 `input:` 키 행의 `(chat_id, message_id)`이면 `store.Answer(ref, text, "human")` 뒤 7471에 접속(wake)하고 "답변을 기록했습니다"로 답한다. 전이가 거부되면 "이미 처리됨: <오류 한 줄>". 다른 메시지에 대한 답장에는 "질문(❓) 메시지에 답장하세요".
+- **답장.** `(chat_id, reply_to_message.message_id)`가 `input:` 키 행의 `(chat_id, message_id)`이면 `store.Answer(ref, text, "human")` 뒤 7471에 접속(wake)하고 "답변을 기록했습니다"로 답한다. 전이가 거부되면 "이미 처리됨: <오류 한 줄>". 다른 메시지에 대한 답장은 §17.13의 브리핑 요청으로 받는다.
 - **`/status`.** 한 메시지로 보낸다: 엔진 `running|stopped`(+ auth_paused·push_failed가 있으면 그 줄), Running Task들(`<goal>/<task> <stage> r<round> <경과>`), 받은편지함 개수와 needs_input 목록(Task id + 질문 첫 줄), 한도(provider마다 창 라벨·%·리셋까지 남은 시간·관측 시각. `quotas` 표를 읽기만 한다), 마지막 release 한 줄. 4,000자를 넘으면 목록을 자르고 `… 외 n개`.
-- **`/help`.** 위 두 가지 설명. 그 밖의 텍스트에는 `/help` 안내.
+- **`/help`.** 위 두 가지와 브리핑 요청 설명. 그 밖의 텍스트는 §17.13의 브리핑 요청으로 받는다.
 
 #### 17.11-5 HTTP 경로
 

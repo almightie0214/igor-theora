@@ -46,7 +46,7 @@ func SaveRoles(path string, roles Roles, revision string) (string, error) {
 			return "", err
 		}
 	}
-	fields["roles"] = encodeRoles(roles, old["maestro"] != nil)
+	fields["roles"] = encodeRoles(roles, old["maestro"] != nil, old["briefer"] != nil)
 	data = rawConfig(fields)
 	file, err := os.CreateTemp(filepath.Dir(path), "roles-*.json")
 	if err != nil {
@@ -66,10 +66,10 @@ func SaveRoles(path string, roles Roles, revision string) (string, error) {
 	return rolesRevision(data), nil
 }
 
-func encodeRoles(roles Roles, hadMaestro bool) []byte {
+func encodeRoles(roles Roles, hadMaestro, hadBriefer bool) []byte {
 	// Both off values are equivalent for omission and role equality. Load keeps
 	// explicit values intact; only this writer chooses the minimal file form.
-	for _, role := range []*Role{&roles.Implementer, &roles.Reviewer, &roles.Maestro} {
+	for _, role := range []*Role{&roles.Implementer, &roles.Reviewer, &roles.Maestro, &roles.Briefer} {
 		if role.ServiceTier == "default" {
 			role.ServiceTier = ""
 		}
@@ -88,8 +88,24 @@ func encodeRoles(roles Roles, hadMaestro bool) []byte {
 		}
 		values["maestro"] = maestro
 	}
+	if hadBriefer || roles.Briefer != roles.Maestro {
+		values["briefer"] = inheritedRole(roles.Briefer, roles.Maestro)
+	}
 	data, _ := json.Marshal(values)
 	return data
+}
+
+func inheritedRole(role, parent Role) map[string]json.RawMessage {
+	data, _ := json.Marshal(role)
+	var value map[string]json.RawMessage
+	_ = json.Unmarshal(data, &value)
+	if role.ServiceTier == "" && parent.ServiceTier != "" {
+		value["service_tier"] = json.RawMessage(`"default"`)
+	}
+	if role.ContextTokens == 0 && parent.ContextTokens != 0 {
+		value["context_tokens"] = json.RawMessage(`0`)
+	}
+	return value
 }
 
 func rawConfig(fields map[string]json.RawMessage) []byte {
