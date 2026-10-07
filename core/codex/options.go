@@ -12,7 +12,7 @@ func CodexOptions(auth *Auth) Options {
 		Headers: func(run string) map[string]string {
 			account := ""
 			if auth != nil {
-				_, account, _, _ = auth.credentials()
+				account = auth.credentials().account
 			}
 			return map[string]string{
 				"ChatGPT-Account-ID": account, "OpenAI-Beta": "responses=experimental",

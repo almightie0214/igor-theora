@@ -19,14 +19,14 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 	if c.auth == nil {
 		return false, ErrNotLoggedIn
 	}
-	access, _, expires, _ := c.auth.credentials()
-	if c.opts.Now().Add(60 * time.Second).Before(expires) {
+	sent := c.auth.credentials()
+	if c.opts.Now().Add(60 * time.Second).Before(sent.expires) {
 		return false, nil
 	}
 	if c.opts.NoRefresh {
 		return false, ErrTokenExpired
 	}
-	return true, c.auth.refreshIfCurrent(ctx, c, access)
+	return c.auth.refreshIfCurrent(ctx, c, sent)
 }
 
 // query uses the same expiry and single 401 refresh rules as Complete.
@@ -37,8 +37,8 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 	}
 	var known []string
 	for {
-		resp, secrets, err := c.get(ctx, endpoint)
-		known = append(known, secrets...)
+		resp, sent, err := c.get(ctx, endpoint)
+		known = append(known, sent.secrets...)
 		if err != nil {
 			return nil, err
 		}
@@ -48,8 +48,8 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 		}
 		if resp.StatusCode == http.StatusUnauthorized && !refreshed {
 			resp.Body.Close()
-			refreshed = true
-			if err := c.auth.refreshIfCurrent(ctx, c, secrets[0]); err != nil {
+			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
+			if err != nil {
 				return nil, err
 			}
 			continue
@@ -58,25 +58,25 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 	}
 }
 
-func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, []string, error) {
+func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, authValues, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, nil, errors.New("invalid provider query endpoint")
+		return nil, authValues{}, errors.New("invalid provider query endpoint")
 	}
-	access, _, _, secrets := c.auth.credentials()
+	sent := c.auth.credentials()
 	for key, value := range c.opts.Headers("") {
 		req.Header.Set(key, value)
 	}
-	req.Header.Set("Authorization", "Bearer "+access)
+	req.Header.Set("Authorization", "Bearer "+sent.access)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
+			return nil, sent, ctx.Err()
 		}
-		return nil, nil, fmt.Errorf("provider query: %w", ErrProviderUnavailable)
+		return nil, sent, fmt.Errorf("provider query: %w", ErrProviderUnavailable)
 	}
-	return resp, secrets, nil
+	return resp, sent, nil
 }
 
 func (c *Client) readQuery(ctx context.Context, resp *http.Response, secrets []string, limit int64) ([]byte, error) {

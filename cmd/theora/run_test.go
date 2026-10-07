@@ -404,7 +404,7 @@ func newQuotaProvider(t *testing.T, name, endpoint string) *fileProvider {
 	if name == "claude" {
 		opts = claude.Options(a)
 	}
-	opts.URL, opts.TokenURL = endpoint, endpoint+"/token"
+	opts.URL, opts.TokenURL, opts.QuotaURL = endpoint, endpoint+"/token", endpoint
 	opts.Decode = func(r io.Reader) (codex.Response, error) {
 		_, err := io.Copy(io.Discard, r)
 		return codex.Response{Status: "completed"}, err
@@ -493,13 +493,17 @@ func checkQuotaWriteFailures(t *testing.T, p *fileProvider) {
 
 func TestFileProviderKeepsOneAuth(t *testing.T) {
 	for _, name := range []string{"codex", "claude"} {
-		t.Run(name, func(t *testing.T) { checkFileProviderLoginRace(t, name) })
+		t.Run(name, func(t *testing.T) {
+			t.Run("complete", func(t *testing.T) { checkFileProviderLoginRace(t, name, false) })
+			t.Run("quota", func(t *testing.T) { checkFileProviderLoginRace(t, name, true) })
+		})
 	}
 	t.Run("expiry", checkFileProviderExpiry)
 }
 
-func checkFileProviderLoginRace(t *testing.T, name string) {
+func checkFileProviderLoginRace(t *testing.T, name string, query bool) {
 	oldStarted, oldRelease := make(chan struct{}), make(chan struct{})
+	loginStarted, loginRequests := make(chan struct{}), make(chan struct{}, 1)
 	tokenStarted, tokenRelease := make(chan struct{}), make(chan struct{})
 	tokens := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -524,6 +528,13 @@ func checkFileProviderLoginRace(t *testing.T, name string) {
 			<-oldRelease
 			w.WriteHeader(401)
 		case "Bearer login-access":
+			select {
+			case loginRequests <- struct{}{}:
+				// A has retried with the new login before B starts refreshing.
+				close(loginStarted)
+				<-tokenStarted
+			default:
+			}
 			if name == "codex" && r.Header.Get("ChatGPT-Account-ID") != "login-account" {
 				t.Error("stale account")
 			}
@@ -532,6 +543,7 @@ func checkFileProviderLoginRace(t *testing.T, name string) {
 			}
 			w.WriteHeader(401)
 		case "Bearer fresh-access":
+			fmt.Fprint(w, `{"rate_limit":{"primary_window":null,"secondary_window":null},"limits":[]}`)
 		default:
 			t.Error("unexpected token")
 			w.WriteHeader(400)
@@ -544,7 +556,7 @@ func checkFileProviderLoginRace(t *testing.T, name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 2)
-	go func() { _, err := p.Complete(ctx, codex.Request{Provider: name}); done <- err }()
+	go func() { done <- fileQuotaRequest(ctx, p, name, query) }()
 	<-oldStarted
 	writeProviderLogin(t, file.path, name, "login", time.Now().Add(time.Hour), time.Now().Add(time.Hour))
 	same, err := p.client(name)
@@ -553,9 +565,10 @@ func checkFileProviderLoginRace(t *testing.T, name string) {
 		close(tokenRelease)
 		t.Fatal("new login replaced objects", err)
 	}
-	go func() { _, err := p.Complete(ctx, codex.Request{Provider: name}); done <- err }()
-	<-tokenStarted
 	close(oldRelease)
+	<-loginStarted
+	go func() { done <- fileQuotaRequest(ctx, p, name, query) }()
+	<-tokenStarted
 	close(tokenRelease)
 	for i := 0; i < 2; i++ {
 		if err := <-done; err != nil {
@@ -570,6 +583,19 @@ func checkFileProviderLoginRace(t *testing.T, name string) {
 		t.Fatal("self refresh replaced objects", err)
 	}
 	checkFileProviderReconnect(t, p, name)
+}
+
+func fileQuotaRequest(ctx context.Context, p *fileProvider, name string, query bool) error {
+	if !query {
+		_, err := p.Complete(ctx, codex.Request{Provider: name})
+		return err
+	}
+	client, err := p.client(name)
+	if err != nil {
+		return err
+	}
+	_, err = client.Quota(ctx)
+	return err
 }
 
 func checkFileProviderReconnect(t *testing.T, p *fileProvider, name string) {

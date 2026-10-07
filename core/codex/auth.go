@@ -39,6 +39,7 @@ type Auth struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 	path         string
 	mu           sync.Mutex
+	exchanges    uint64 // successful token exchanges; Reload leaves this unchanged
 }
 
 func LoadAuth(path string) (*Auth, error) {
@@ -88,10 +89,18 @@ func AccountIDFromJWT(token string) (string, error) {
 	return claims.Auth.AccountID, nil
 }
 
-func (a *Auth) credentials() (string, string, time.Time, []string) {
+type authValues struct {
+	access, account string
+	expires         time.Time
+	secrets         []string
+	exchanges       uint64
+}
+
+func (a *Auth) credentials() authValues {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.AccessToken, a.AccountID, a.ExpiresAt, []string{a.AccessToken, a.RefreshToken, a.IDToken}
+	return authValues{access: a.AccessToken, account: a.AccountID, expires: a.ExpiresAt,
+		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken}, exchanges: a.exchanges}
 }
 
 func (a *Auth) secretValues() []string {
@@ -107,14 +116,18 @@ func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	return a.refresh(ctx, client)
 }
 
-// refreshIfCurrent coalesces expiry and 401 responses using the token sent.
-func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, access string) error {
+// refreshIfCurrent reports whether this request used an exchange (its own or
+// another request's). Reload alone does not spend the request's refresh chance.
+func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authValues) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.AccessToken != access {
-		return nil
+	if a.exchanges != sent.exchanges {
+		return true, nil
 	}
-	return a.refresh(ctx, client)
+	if a.AccessToken != sent.access {
+		return false, nil
+	}
+	return true, a.refresh(ctx, client)
 }
 
 func (a *Auth) refresh(ctx context.Context, client *Client) error {
@@ -130,6 +143,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) error {
 	if err != nil {
 		return err
 	}
+	a.exchanges++
 	if token.RefreshToken == "" {
 		token.RefreshToken = next.RefreshToken
 	}

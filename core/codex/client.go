@@ -82,8 +82,8 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
 	var known []string
 	for retries := 0; ; {
-		resp, secrets, err := c.send(ctx, req.cacheID(), body)
-		known = append(known, secrets...)
+		resp, sent, err := c.send(ctx, req.cacheID(), body)
+		known = append(known, sent.secrets...)
 		if ctx.Err() != nil {
 			if resp != nil {
 				resp.Body.Close()
@@ -95,8 +95,8 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			if c.opts.NoRefresh {
 				return Response{}, ErrTokenExpired
 			}
-			refreshed = true
-			if err := c.auth.refreshIfCurrent(ctx, c, secrets[0]); err != nil {
+			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
+			if err != nil {
 				return Response{}, err
 			}
 			continue
@@ -123,21 +123,21 @@ func retryStatus(status int) bool {
 	return status == 408 || status == 429 || status >= 500
 }
 
-func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, []string, error) {
+func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, authValues, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.URL, bytes.NewReader(body))
 	if err != nil {
-		return nil, nil, fmt.Errorf("invalid model endpoint")
+		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
-	access, _, _, secrets := c.auth.credentials()
+	sent := c.auth.credentials()
 	for key, value := range c.opts.Headers(run) {
 		req.Header.Set(key, value)
 	}
 	// These transport headers are required regardless of the protocol hook.
-	req.Header.Set("Authorization", "Bearer "+access)
+	req.Header.Set("Authorization", "Bearer "+sent.access)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	response, err := c.http.Do(req)
-	return response, secrets, err
+	return response, sent, err
 }
 
 func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string) (Response, error) {

@@ -62,6 +62,54 @@ func TestRefreshAdoptsNewerLogin(t *testing.T) {
 	assertAuthFiles(t, a.path)
 }
 
+func TestSharedRefreshRetriesOnce(t *testing.T) {
+	for _, query := range []bool{false, true} {
+		t.Run(fmt.Sprint(query), func(t *testing.T) {
+			a := quotaAuth(t, "codex")
+			requests, tokens := make(chan struct{}, 8), make(chan struct{}, 8)
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					tokens <- struct{}{}
+					// A successful exchange need not change the access-token text.
+					fmt.Fprint(w, `{"access_token":"test-access","expires_in":3600}`)
+					return
+				}
+				requests <- struct{}{}
+				<-release
+				w.WriteHeader(401)
+			}))
+			defer srv.Close()
+			c := NewClient(a, Options{URL: srv.URL, QuotaURL: srv.URL, TokenURL: srv.URL + "/token"})
+			done := make(chan error, 2)
+			for range 2 {
+				go func() {
+					var err error
+					if query {
+						_, err = c.Quota(context.Background())
+					} else {
+						_, err = c.Complete(context.Background(), Request{})
+					}
+					done <- err
+				}()
+			}
+			// Both requests carry the same pre-exchange auth snapshot.
+			<-requests
+			<-requests
+			close(release)
+			for range 2 {
+				var rejected *ErrProviderRejected
+				if err := <-done; !errors.As(err, &rejected) {
+					t.Fatalf("want second 401 rejection: %v", err)
+				}
+			}
+			if len(tokens) != 1 || len(requests) != 2 {
+				t.Fatalf("exchanges=%d retries=%d", len(tokens), len(requests))
+			}
+		})
+	}
+}
+
 func TestAdoptCLIWritesGivenPath(t *testing.T) {
 	cwd, err := os.Getwd()
 	if err != nil {
