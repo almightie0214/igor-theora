@@ -1327,3 +1327,32 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 - 완료 조건: `TestClaudeLoginPKCEFlow`(가짜 authorize·token 서버: URL 파라미터의 `code=true`·scope·localhost redirect, JSON 교환 본문의 `state`·`code_verifier`, 저장된 파일의 `user_agent`), `TestClaudeLoginStateMismatch`, `TestXAIDeviceLoginFlow`(pending 두 번 뒤 성공, `slow_down`이 간격을 늘림, `id_token`의 `sub`가 account_id), `TestXAIDeviceLoginDeniedAndExpired`, `TestLatestCLIVersion`(접두어 제거, 형식이 틀린 tag 거부, 64KiB 상한), `TestLoginUsesFloorWhenGitHubFails`, `TestFileProviderUpdatesUserAgentDaily`(가짜 시계: 첫 Client 생성 때 확인, 24시간 안에는 다시 확인하지 않음, 낮은 버전은 무시, 파일의 `user_agent` 갱신), `TestClaudeOptionsReadsCurrentUserAgent`, `TestConsoleProviderConnectXAIReturnsCode`. `AdoptCLI` 테스트는 지운다. 테스트는 실제 provider·GitHub 네트워크를 쓰지 않는다 (주입한 URL과 `httptest.Server`).
 - 변경 허용 경로: `core/codex/**`, `core/claude/**`, `cmd/theora/**`, `docs/core/DESIGN.md`(§2.1·§10·§13·§16.3·§16.5·§17.11-5·§17.12만).
 - 운영 확인(Goal 뒤 운영 세션): CLI 자격 없이 `theora login --provider claude`·`--provider xai`가 성공하고 `THEORA_LIVE=1`로 `TestLiveSmokeClaude`·`TestLiveSmokeXAI`가 통과한다. 브라우저 승인은 사용자가 한다.
+
+### 17.13 Telegram 담당자 (브리핑)
+
+**사용자 결정 (2026-10-07 저녁).** Telegram과 Theora 사이에 담당자 하나를 두어 "지금 어떤 상황인지"를 자연어로 브리핑하게 한다. (1) 담당자는 **새 역할 `briefer`**다 (Maestro와 모델·effort를 따로 정한다). (2) 권한은 **읽기와 지시 전달까지**다: 상태·log·사용량·한도를 읽고, 대화로 받은 지시를 해당 Task의 `tell`(§17.5)로 남길 수 있다. answer·retry·Goal close 같은 전이는 하지 않는다 (지금처럼 ❓ 질문에 답장하거나 UI에서 한다). (3) 브리핑은 **물어볼 때만** 한다: 정해진 시각 요약이나 알림 대체는 없다.
+
+**왜 엔진 안의 run인가.** 담당자는 provider를 부르는 LLM이다. token refresh는 엔진 자식만 한다 (§17.11-3, 결정 9). 그래서 담당자는 `theora ui` 안에서 돌지 않고 Maestro run처럼 엔진 자식의 run이다. UI는 요청을 store에 넣고 wake하며, 답이 store에 생기면 Telegram으로 보낸다. 사용량·log는 다른 run과 같이 남는다.
+
+**역할 설정.** `roles.briefer`(§11 형식, 선택). 없으면 `roles.maestro`(그것도 없으면 implementer, §17.5)를 물려받는다. `config.SaveRoles`(§17.11-6)는 `briefer` 키도 같은 규칙으로 다룬다: 원래 파일에 키가 없고 새 값이 물려받을 값과 같으면 쓰지 않는다. 설정 화면 Role·모델에 네 번째 카드 "Briefer — Telegram 브리핑". 역할 계약 `roles/briefer/agent.md`(§12의 4,000~16,000자): 사실만 짧게, 숫자·Task id·시각을 그대로, 모르는 것은 모른다고, 지시는 사용자 문장을 고치지 않고 `tell`로 전달하고 전달했다고 말한다, 추측으로 원인을 단정하지 않는다.
+
+**표 `briefings`.** `(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, run_id INTEGER, answer TEXT, answered_at TEXT, sent_at TEXT, error TEXT NOT NULL DEFAULT '')`. SQLite 테이블 수 상한을 7에서 **8**로 올린다 (§3.1·§3.4·`core/policy`).
+
+**받는 것 (§17.11-4에 더함).** 연결된 chat의 메시지 중 명령(`/status`·`/help`)도 아니고 ❓ 질문에 대한 답장도 아닌 텍스트가 브리핑 요청이다. `/status`는 지금처럼 고정 텍스트(LLM 없음, 비용 없음)로 남는다.
+- 엔진이 `stopped`(§17.11-1)면 행을 만들지 않고 "엔진이 꺼져 있어 담당자가 없습니다" + `/status` 텍스트로 바로 답한다.
+- 아니면 `briefings` 행을 만들고 7471에 접속한다. 같은 chat에 답이 아직 없는 행이 이미 3개면 "앞의 질문을 처리 중입니다"로 답하고 행을 만들지 않는다.
+- 알림 판정(§17.11-4의 "바뀜"과 60초)에서 `answer`나 `error`가 있고 `sent_at`이 없는 행을 그 메시지에 대한 답장(`reply_to_message_id`)으로 보내고 `sent_at`을 쓴다 (4,000자를 넘으면 자른다). 보내기 실패면 쓰지 않고 다음 판정에서 다시 한다. 행을 만든 뒤 10분이 지나도 답이 없으면 "담당자가 답하지 못했습니다(시간 초과)"를 보내고 `error`·`sent_at`을 쓴다 (엔진이 그 뒤에 답을 써도 보내지 않는다).
+
+**briefer run (엔진).** tick마다 `answer`·`error`가 없고 만든 지 10분이 지나지 않은 가장 오래된 행이 있고 briefer 역할의 provider가 `canStart`면 run 하나를 시작한다. 한 번에 하나이며 `max_parallel_tasks` 슬롯을 쓰지 않고 Maestro run과 따로 센다. stage `brief`(§5 CHECK에 더한다. 재구성 규칙은 §17.9와 같다). run은 Task에 매달린다 (§5 외래 키): §17.9 release run처럼 **가장 최근 run의 Task**(runs id 최대)에, `attempt`는 그 Task의 현재 attempt, `round`는 그 Task의 brief run 순번이다. Task log에서는 `brief` 라벨로 구분되고 `/api/log`·Task 상세는 brief run을 숨긴다. worktree는 없다 (파일을 읽지 않는다).
+- **packet** (§7.7 순서): `# Briefing`(질문 원문, 지금 시각), `# Snapshot`(`statusOutput`과 같은 텍스트에서 done·closed 줄을 뺀 것, 받은편지함 목록, `quotas`, 마지막 release 한 줄, 엔진 상태와 `run.state`의 auth_paused·push_failed), `# Conversation`(같은 chat의 최근 24시간 `briefings` 중 답이 있는 마지막 10개의 질문·답, 각 1,000자까지), `# Finish`. 상한은 §7.5가 건다.
+- **tool** (모두 읽기이며 `tell`만 기록): `task(ref)` → Task 필드·spec 첫 2,000자·선행·후행·runs 표(§17.11-5 `/api/task`와 같은 내용). `log(ref, limit)` → 가장 최근 attempt의 event 요약 `limit`개(기본 30, 최대 100. `/api/log`의 요약 규칙). `usage(goal?)` → `theora usage [goal]` 텍스트. `tell(ref, text)` → `store.Tell(ref, text, "human")`에 note payload `via: "telegram"`을 더한다 (§17.5의 사람 → Maestro 경로 그대로. `text`는 사용자의 지시 문장이며 run이 없는 Task는 store가 거부하고 그 이유를 tool 결과로 돌려준다). 한 run의 `tell`은 3회까지. `reply(text)` → **종료**. result `{"action":"reply","text":..}`이며 엔진이 `briefings.answer`·`answered_at`·`run_id`를 쓰고 wake한다.
+- run이 `reply` 없이 끝나면(예산·무진전·그 밖의 실패) `briefings.error`에 실패 종류 한 줄을 쓰고 wake한다. `provider_unavailable`·`provider_rejected`·`interrupted`는 쓰지 않고 행을 남겨 10분 안이면 다시 시작한다 (Maestro와 같다).
+- 사용량 화면의 역할별 탭에 `brief`가 따로 보인다 (`store.StageUsage`).
+
+**바뀌지 않는 것.** 알림 다섯 종류와 키, ❓ 답장이 answer가 되는 것, `/status` 고정 텍스트, Maestro의 시작 조건 (briefer의 `tell`은 사람의 `tell`과 같으므로 Maestro가 그 Task를 맡는다).
+
+**Task (Goal `p2-briefer`. `p2-console`·`p2-login` 뒤 등록한다. 둘과 touches가 겹친다).** `briefer` 하나.
+- 범위: `roles.briefer`와 상속, `SaveRoles`의 `briefer` 키, `roles/briefer/agent.md`, `briefings` 표와 store 메서드(`AddBriefing`·`PendingBriefing`·`AnswerBriefing`·`FailBriefing`·`UnsentBriefings`·`MarkBriefingSent`·`RecentBriefings`), stage `brief`와 engine의 briefer run(packet·tool), Telegram 수신의 브리핑 요청과 답 전송, 설정 화면 네 번째 카드, 테이블 상한 8.
+- 완료 조건: `TestBrieferRoleInheritsMaestro`, `TestSaveRolesBrieferKey`(키가 없던 파일에 물려받을 값과 같으면 쓰지 않음), `TestStoreBriefingsLifecycle`(추가·대기 조회·답·실패·보낼 것·보냄 표시, 10분 지난 행은 대기에서 빠짐), `TestEngineStartsBriefRun`(대기 행 → brief run 하나, 슬롯을 쓰지 않음, Maestro run과 동시 가능, 가장 최근 run의 Task에 매달림), `TestBriefRunReplyAnswers`(scripted provider: `task`·`log` 호출 뒤 `reply` → 행에 답과 run id, wake), `TestBriefRunTellRecordsOperatorMessage`(`tell` → `operator_message` note `by: human`, `via: telegram`, 4번째 `tell`은 거부), `TestBriefRunFailureWritesError`(예산 소진 → error, provider_unavailable → 행 유지), `TestTelegramFreeTextCreatesBriefing`(엔진 running → 행 + wake, stopped → 행 없이 고정 답, 미답 3개면 거절), `TestTelegramSendsBriefingAnswer`(답장으로 한 번 전송, 실패는 sent_at 없음, 10분 시간 초과 문구), `TestConsoleLogHidesBriefRuns`. 기존 테스트의 stage 목록·표 수 단언은 같이 고친다. 테스트는 실제 provider·Telegram 네트워크와 운영 `.theora/`를 쓰지 않는다.
+- 변경 허용 경로: `core/agent/**`, `core/engine/**`, `core/store/**`, `core/config/**`, `core/policy/**`(표 수), `cmd/theora/**`, `roles/briefer/**`, `docs/core/DESIGN.md`(§3.1·§3.4·§5·§11·§12·§17.13만).
+- 운영 확인(Goal 뒤 운영 세션): 실제 봇으로 "지금 어때?"에 브리핑이 오고, "<task>는 이렇게 고쳐라"가 그 Task의 `tell`로 남아 Maestro가 받는다.

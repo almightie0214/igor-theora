@@ -1,0 +1,23 @@
+{
+  "id": "p2-briefer",
+  "title": "Telegram 담당자 브리핑 (§17.13)",
+  "spec": "설계는 DESIGN §17.13이며 Task의 범위·완료 조건·변경 허용 경로는 그 절의 'Task' 항목이 정본이다. TASKS의 p2-briefer 항목이 등록 시점을 적는다(p2-console·p2-login 뒤). 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 실제 provider·Telegram 네트워크, 실제 7470·7471 포트, 운영 .theora/config·.theora/data를 쓰지 않는다 (주입 URL·주소와 httptest.Server, 임시 디렉터리).",
+  "tasks": [
+    {
+      "id": "briefer",
+      "title": "Telegram 담당자: briefer 역할, briefings 표, brief run(읽기·tell·reply), Telegram 브리핑 요청과 답 (§17.13)",
+      "spec": "읽을 DESIGN 절: §17.13 전체, §17.11-4(Telegram 수신·알림 판정)·17.11-6(SaveRoles)·17.11-1(엔진 상태 판정), §17.5(Maestro run의 시작·tell·operator_message), §17.9의 release run 매달기, §7.5·§7.7(예산·packet), §5(runs CHECK 재구성), §11·§12, §3.1·§3.4. roles.briefer는 없으면 maestro(그것도 없으면 implementer)를 물려받고 SaveRoles는 briefer 키를 같은 규칙으로 다룬다. roles/briefer/agent.md를 4,000~16,000자로 쓴다. core/store에 briefings 표와 메서드(AddBriefing·PendingBriefing·AnswerBriefing·FailBriefing·UnsentBriefings·MarkBriefingSent·RecentBriefings)를 더하고 테이블 수 상한을 8로(§3.1·§3.4·core/policy). stage brief를 CHECK에 더하고 engine은 대기 행이 있고 briefer provider가 canStart면 brief run 하나를 슬롯 밖에서 시작해 가장 최근 run의 Task에 매단다. packet은 # Briefing·# Snapshot·# Conversation·# Finish, tool은 task·log·usage·tell(3회까지, store.Tell by human + via telegram)·reply(종료). reply 없이 끝나면 error, provider_unavailable·provider_rejected·interrupted는 행 유지. cmd/theora의 Telegram 수신은 명령도 ❓ 답장도 아닌 텍스트를 브리핑 요청으로 받고(엔진 stopped면 고정 답, 미답 3개면 거절), 알림 판정에서 답을 원 메시지에 대한 답장으로 보내며 10분 시간 초과 문구를 보낸다. 설정 화면 Role·모델에 Briefer 카드, /api/log·Task 상세는 brief run을 숨긴다. 완료 조건 테스트는 §17.13 Task 항목의 열 개다.",
+      "deps": [],
+      "touches": [
+        "core/agent/",
+        "core/engine/",
+        "core/store/",
+        "core/config/",
+        "core/policy/",
+        "cmd/theora/",
+        "roles/briefer/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
