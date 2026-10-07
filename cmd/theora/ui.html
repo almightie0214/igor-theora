@@ -19,6 +19,7 @@ pre { white-space: pre-wrap; }
 <thead><tr><th>ID</th><th>STATUS</th><th>ATTEMPT</th><th>STAGE</th><th>BLOCKED_REASON</th><th>MERGED_COMMIT</th></tr></thead>
 <tbody id="tasks"></tbody>
 </table>
+<pre id="release"></pre>
 <pre id="maestro"></pre>
 <form id="task-action">
 <label>Task <input id="task" name="task"></label>
@@ -64,7 +65,9 @@ async function showLog() {
   catch (error) { view.textContent = error.message; }
 }
 function drawStatus(body) {
-  const [table, maestro = ''] = body.split('\nMAESTRO\n');
+  const [status, maestro = ''] = body.split('\nMAESTRO\n');
+  const [table, release = ''] = status.split('\nRELEASE\n');
+  document.getElementById('release').textContent = release ? 'RELEASE\n' + release : '';
   document.getElementById('maestro').textContent = maestro ? 'MAESTRO\n' + maestro : '';
   const rows = document.createDocumentFragment();
   for (const line of table.trimEnd().split('\n').slice(1)) {

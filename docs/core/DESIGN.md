@@ -155,7 +155,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
 | `core/<pkg>` 하나의 production logical lines | 4,000 (Phase 1·2 1차는 3,000, §17.6은 3,500. §17.9 release-run에서 사용자 결정대로 올린다) |
-| `cmd/theora/**` production logical lines | 1,700 (Phase 1은 800, §16.1은 1,200, §17.5는 1,500. §17.6-2 events compact에서 올린다) |
+| `cmd/theora/**` production logical lines | 2,000 (Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2 events compact는 1,700. §17.9 release-status에서 올린다) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
