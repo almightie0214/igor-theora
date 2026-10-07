@@ -5,13 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
 const runsNextSQL = `CREATE TABLE runs_next (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -28,7 +29,7 @@ func rebuildRuns(db *sql.DB) (err error) {
 		return fmt.Errorf("connect for runs rebuild: %w", err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	present, err := runsHasMaestro(ctx, conn)
+	present, err := runsHaveStages(ctx, conn)
 	if err != nil || present {
 		return err
 	}
@@ -41,7 +42,7 @@ func rebuildRuns(db *sql.DB) (err error) {
 	}()
 	if err := rebuildRunsTable(ctx, conn); err != nil {
 		// A concurrent opener may have completed the change after our inspection.
-		present, readErr := runsHasMaestro(ctx, conn)
+		present, readErr := runsHaveStages(ctx, conn)
 		if readErr == nil && present {
 			return nil
 		}
@@ -50,14 +51,35 @@ func rebuildRuns(db *sql.DB) (err error) {
 	return nil
 }
 
-func runsHasMaestro(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) (bool, error) {
+func runsHaveStages(ctx context.Context, q rowReader) (bool, error) {
 	var definition string
 	if err := q.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name='runs'").Scan(&definition); err != nil {
 		return false, fmt.Errorf("inspect runs definition: %w", err)
 	}
-	return strings.Contains(definition, "'maestro'"), nil
+	present := stageValues(definition)
+	for _, stage := range stageValues(schema) {
+		found := false
+		for _, value := range present {
+			found = found || value == stage
+		}
+		if !found {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// Inspect only the stage IN list, not literals elsewhere in the table definition.
+func stageValues(definition string) []string {
+	match := regexp.MustCompile(`(?is)\bstage\s+IN\s*\(([^)]*)\)`).FindStringSubmatch(definition)
+	if match == nil {
+		return nil
+	}
+	values := strings.Split(match[1], ",")
+	for i := range values {
+		values[i] = strings.TrimSpace(values[i])
+	}
+	return values
 }
 
 func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
@@ -70,7 +92,7 @@ func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
 	if _, err := tx.ExecContext(ctx, runsNextSQL); err != nil {
 		return err
 	}
-	present, err := runsHasMaestro(ctx, tx)
+	present, err := runsHaveStages(ctx, tx)
 	if err != nil || present {
 		return err // rollback also removes runs_next if another opener finished.
 	}

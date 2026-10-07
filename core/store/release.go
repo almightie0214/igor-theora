@@ -1,0 +1,92 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+// AllGoalsFinished requires at least one Goal and derives each Goal's status
+// from a single snapshot of its Tasks, including Goals without Tasks.
+func (s *Store) AllGoalsFinished(ctx context.Context) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id,t.status,t.blocked_reason
+		FROM goals g LEFT JOIN tasks t ON t.goal_id=g.id ORDER BY g.id,t.id`)
+	if err != nil {
+		return false, fmt.Errorf("query release goals: %w", err)
+	}
+	defer rows.Close()
+	goals := make(map[string][]graph.Task)
+	for rows.Next() {
+		var id string
+		var status, reason sql.NullString
+		if err := rows.Scan(&id, &status, &reason); err != nil {
+			return false, fmt.Errorf("read release goal: %w", err)
+		}
+		if _, exists := goals[id]; !exists {
+			goals[id] = nil
+		}
+		if status.Valid {
+			goals[id] = append(goals[id], graph.Task{Status: graph.Status(status.String), BlockedReason: reason.String})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("read release goals: %w", err)
+	}
+	for _, tasks := range goals {
+		status := graph.GoalStatus(tasks)
+		if status != "done" && status != "closed" {
+			return false, nil
+		}
+	}
+	return len(goals) > 0, nil
+}
+
+// LatestMergedTask returns the done Task with the largest merge run ID,
+// or ErrTaskNotFound when no such Task has a merge run.
+func (s *Store) LatestMergedTask(ctx context.Context) (graph.Task, error) {
+	return scanTask(s.db.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM tasks
+		WHERE (goal_id,id)=(SELECT r.goal_id,r.task_id FROM runs r
+		JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
+		WHERE t.status='done' AND r.stage='merge' ORDER BY r.id DESC LIMIT 1)`))
+}
+
+// LatestReleaseRun includes all outcomes and returns ErrRunNotFound when absent.
+func (s *Store) LatestReleaseRun(ctx context.Context) (Run, error) {
+	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE stage='release' ORDER BY id DESC LIMIT 1"))
+}
+
+// CountReleaseRuns includes unfinished and failed runs, across all attempts.
+func (s *Store) CountReleaseRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
+	var count int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM runs WHERE goal_id=? AND task_id=? AND stage='release'", ref.GoalID, ref.ID).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count release runs: %w", err)
+	}
+	return count, nil
+}
+
+// GoalIDsWithPrefix uses a literal, case-sensitive prefix and returns IDs in
+// lexical order. An empty prefix selects every Goal.
+func (s *Store) GoalIDsWithPrefix(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM goals WHERE substr(id,1,length(?))=? ORDER BY id", prefix, prefix)
+	if err != nil {
+		return nil, fmt.Errorf("query goal prefix: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("read goal prefix: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// RunningReleaseRuns returns open release runs in ID order, including those
+// attached to done Tasks that are not selected by the Task-based reset.
+func (s *Store) RunningReleaseRuns(ctx context.Context) ([]Run, error) {
+	return s.runs(ctx, "stage='release' AND status='running'")
+}
