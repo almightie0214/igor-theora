@@ -217,6 +217,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		}
 	}
 	a.gateOutput = output.string()
+	a.gateReport = report
 	a.result = struct {
 		Commands []commandRecord `json:"commands"`
 		Passed   bool            `json:"passed"`

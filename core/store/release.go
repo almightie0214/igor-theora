@@ -57,6 +57,11 @@ func (s *Store) LatestReleaseRun(ctx context.Context) (Run, error) {
 	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE stage='release' ORDER BY id DESC LIMIT 1"))
 }
 
+// PriorReleaseRun returns the last completed release for this PR before id.
+func (s *Store) PriorReleaseRun(ctx context.Context, before int64, pr int) (Run, error) {
+	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE stage='release' AND id<? AND status!='running' AND json_valid(result) AND json_extract(result,'$.pr')=? ORDER BY id DESC LIMIT 1", before, pr))
+}
+
 // CountReleaseRuns includes unfinished and failed runs, across all attempts.
 func (s *Store) CountReleaseRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
 	var count int
@@ -83,6 +88,16 @@ func (s *Store) GoalIDsWithPrefix(ctx context.Context, prefix string) ([]string,
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+// SetReleaseBase records the comparison base computed after the run's fetch.
+// The candidate and Task identity remain the snapshot that opened the run.
+func (s *Store) SetReleaseBase(ctx context.Context, id int64, base string) error {
+	if base == "" {
+		return fmt.Errorf("release base is empty")
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE runs SET base_commit=? WHERE id=? AND stage='release' AND status='running'", base, id)
+	return affected(res, err, "set open release base")
 }
 
 // RunningReleaseRuns returns open release runs in ID order, including those

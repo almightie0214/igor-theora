@@ -68,7 +68,7 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	// Agent-level rejections (e.g. repeated incomplete) were not observed as
 	// request failures. Each stage uses its configured provider for every call.
 	provider := e.deps.Roles.Implementer.Provider
-	if stage == "review" {
+	if stage == "review" || stage == "release" {
 		provider = e.deps.Roles.Reviewer.Provider
 	}
 	if stage == "maestro" {

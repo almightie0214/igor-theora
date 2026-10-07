@@ -191,7 +191,12 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
+	var hosting engine.Hosting
+	if cfg.Project.ReleaseBranch != "" {
+		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
+	}
 	return engine.Deps{
+		Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],

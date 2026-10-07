@@ -90,6 +90,8 @@ type Deps struct {
 	Store                                 *store.Store
 	Git                                   Git
 	Gate                                  Gate
+	Hosting                               Hosting
+	ReleaseBranch                         string
 	Provider                              agent.Provider
 	Clock                                 Clock
 	Limits                                Limits
@@ -125,6 +127,12 @@ type Engine struct {
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
 	maestro                 *maestroJob
+	release                 *maestroJob
+	finishedGoals           map[string]bool
+	releasePending          bool
+	releaseChanged          bool
+	releaseStartup          bool
+	releaseRetried          int64
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool

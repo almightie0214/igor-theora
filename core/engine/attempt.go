@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -27,6 +28,7 @@ type attemptState struct {
 	feedback, gateOutput, question            string
 	runID                                     int64
 	stage                                     string
+	gateReport                                gate.Report
 	result                                    any
 	usage                                     store.Usage
 	stashCheckout                             bool

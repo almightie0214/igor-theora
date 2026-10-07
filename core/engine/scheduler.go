@@ -161,7 +161,16 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
-	return e.collectMaestro()
+	if err := e.collectMaestro(); err != nil {
+		return err
+	}
+	if err := e.collectRelease(); err != nil {
+		return err
+	}
+	if e.stopping {
+		return nil
+	}
+	return e.checkRelease(ctx)
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -222,6 +231,10 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
+	release := e.release
+	if release != nil {
+		release.cancel()
+	}
 	maestro := e.maestro
 	if maestro != nil {
 		maestro.cancel()
@@ -254,14 +267,24 @@ func (e *Engine) stop(parent context.Context) error {
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	if maestro != nil {
-		select {
-		case err := <-maestro.done:
-			maestro.done <- err
-		case <-ctx.Done():
-			return fmt.Errorf("maestro shutdown exceeded 30s: %w", ctx.Err())
-		}
+	if err := waitReads(ctx, maestro, release); err != nil {
+		return err
 	}
 	// A final tick records completed merges without admitting any new work.
 	return e.Tick(ctx)
+}
+
+func waitReads(ctx context.Context, jobs ...*maestroJob) error {
+	for _, j := range jobs {
+		if j == nil {
+			continue
+		}
+		select {
+		case err := <-j.done:
+			j.done <- err
+		case <-ctx.Done():
+			return fmt.Errorf("read job shutdown exceeded 30s: %w", ctx.Err())
+		}
+	}
+	return nil
 }
