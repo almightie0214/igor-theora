@@ -172,18 +172,3 @@ func TestReleasePRIgnoresUnrelatedOrInvalidEvents(t *testing.T) {
 		}
 	}
 }
-
-func TestUIPageSeparatesReleaseFromTaskRows(t *testing.T) {
-	for _, part := range []string{
-		`<pre id="release"></pre>`,
-		`status.split('\nRELEASE\n')`,
-		`document.getElementById('release').textContent = release ? 'RELEASE\n' + release : '';`,
-	} {
-		if !strings.Contains(uiPage, part) {
-			t.Errorf("page lacks release rendering: %s", part)
-		}
-	}
-	if strings.Index(uiPage, `<pre id="release">`) > strings.Index(uiPage, `<pre id="maestro">`) {
-		t.Fatal("RELEASE must precede MAESTRO")
-	}
-}

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"mime"
@@ -20,9 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-//go:embed ui.html
-var uiPage string
-
 func ui(ctx context.Context, project, wakeAt string) error {
 	return uiAtAddress(ctx, project, "127.0.0.1:7470", wakeAt)
 }
@@ -38,7 +34,11 @@ func uiAtAddress(ctx context.Context, project, address, wakeAt string) (err erro
 		_, port, _ := net.SplitHostPort(address)
 		return fmt.Errorf("%s 포트를 쓰는 프로세스를 종료하라: %w", port, err)
 	}
-	server := &http.Server{Handler: uiHandler(s, project, listener.Addr().String(), wakeAt), ReadHeaderTimeout: 5 * time.Second}
+	ctx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	signals := newConsoleSignals()
+	go signals.watch(ctx, wakeAt)
+	server := &http.Server{Handler: uiHandlerSignals(s, project, listener.Addr().String(), wakeAt, signals), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {
@@ -60,10 +60,15 @@ func uiAtAddress(ctx context.Context, project, address, wakeAt string) (err erro
 }
 
 func uiHandler(s *store.Store, project, address, wakeAt string) http.Handler {
+	return uiHandlerSignals(s, project, address, wakeAt, newConsoleSignals())
+}
+
+func uiHandlerSignals(s *store.Store, project, address, wakeAt string, signals *consoleSignals) http.Handler {
 	_, port, _ := net.SplitHostPort(address)
 	local, named := "127.0.0.1:"+port, "localhost:"+port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		if r.Host != local && r.Host != named {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
@@ -74,32 +79,46 @@ func uiHandler(s *store.Store, project, address, wakeAt string) http.Handler {
 				return
 			}
 		}
-		method := http.MethodGet
-		if r.URL.Path == "/task/answer" || r.URL.Path == "/task/tell" || r.URL.Path == "/task/retry" || r.URL.Path == "/goal/close" {
-			method = http.MethodPost
-		}
+		method := uiMethod(r.URL.Path)
 		if r.Method != method {
 			w.Header().Set("Allow", method)
 			http.Error(w, method+" only", http.StatusMethodNotAllowed)
+			return
+		}
+		if !uiKnownPath(r.URL.Path) {
+			http.NotFound(w, r)
 			return
 		}
 		if method == http.MethodPost {
 			uiWrite(w, r, s, wakeAt)
 			return
 		}
+		if r.URL.Path == "/events" {
+			signals.stream(w, r)
+			return
+		}
 		uiRead(w, r, s, project)
 	})
 }
 
+func uiMethod(path string) string {
+	switch path {
+	case "/task/answer", "/task/tell", "/task/retry", "/goal/close":
+		return http.MethodPost
+	default:
+		return http.MethodGet
+	}
+}
+
 func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) {
+	if consoleRead(w, r, s, project) {
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	var output bytes.Buffer
 	var err error
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	switch {
-	case r.URL.Path == "/":
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		output.WriteString(uiPage)
 	case r.URL.Path == "/run":
 		output.WriteString(uiRunState(project))
 	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):

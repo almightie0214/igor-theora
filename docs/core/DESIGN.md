@@ -155,7 +155,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
 | `core/<pkg>` 하나의 production logical lines | 4,500 (Phase 1·2 1차는 3,000, §17.6은 3,500. §17.9 release-run에서 사용자 결정대로 올린다) |
-| `cmd/theora/**` production logical lines | 2,000 (Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2 events compact는 1,700. §17.9 release-status에서 올린다) |
+| `cmd/theora/**` production logical lines | 3,000 (§17.11 console-read. Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -623,12 +623,12 @@ Goal JSON:
 
 - `.theora/data/core.sqlite3`를 열고 `127.0.0.1:7470`에 `http.Server`를 띄운다. 포트는 고정이다 (§8.1-2와 같은 이유로 설정 키를 늘리지 않는다). 사용 중이면 "7470 포트를 쓰는 프로세스를 종료하라"로 exit 1. `run.lock`은 잡지 않는다 (`status`·`log`와 같다). ctx 취소(Ctrl+C)에 `Shutdown`한다.
 - `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). §17.3·§17.5·§17.11-5의 쓰기 경로는 POST, 그 밖은 GET만 받는다. 다른 메서드는 405(`Allow`에 허용 메서드), 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
-  - `/` → `cmd/theora/ui.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 파일 안에 inline. (§17.11-2가 `/`를 운영 콘솔로 바꾸고 `ui.html`을 지운다. 아래 텍스트 경로는 남는다.)
+  - `/` → `cmd/theora/console/index.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 `/static/`에서 제공한다 (§17.11-2). 아래 텍스트 경로는 남는다.
   - `/status`, `/status/<goal>` → `theora status [goal]`과 **같은 텍스트** (`text/plain; charset=utf-8`). 같은 함수 `statusOutput`를 호출한다.
   - `/log/<goal>/<task>?attempt=n&run=id` → `theora log`와 같은 텍스트 (`--raw` 없음). `logOutput`를 호출한다. 인자가 틀리면 400.
   - `/run` → `running <pid>` 또는 `stopped`. `run.lock`의 pid와 `processAlive`로 판정한다.
   - `/usage`, `/usage/<goal>` → `theora usage [goal]`과 같은 텍스트 (§16.2, P2-T02에서 추가).
-- 페이지는 5초마다 `/run`·`/status`를 가져와 표로 그린다. Task id는 링크이며 누르면 `/log/<goal>/<task>`를 `<pre>`에 보여 준다 (attempt·run 입력칸 둘). `/usage` 링크 하나. 꾸밈 없음. (§17.11-2가 이 페이지를 대체한다.)
+- 페이지는 §17.11-2의 운영 콘솔이다. `/events`의 SSE로 `/api/snapshot`·`/api/quotas`를 갱신하며, SSE가 끊긴 동안만 60초 polling을 한다. Task 상세의 원본 토글은 `/log/<goal>/<task>` 텍스트를 보여 준다.
 - 운영자 쓰기의 네 POST 경로(answer·retry·goal close·tell)와 위조 방지·폼은 §17.3을 따른다.
 - Go 코드는 `cmd/theora` 안이다. §3.1의 `cmd/theora` 상한을 800에서 1,200으로 올리며 `core/policy`의 값을 같은 PR에서 고친다. HTML은 logical line에 세지 않는다 (structurecheck는 `.go`만 본다).
 

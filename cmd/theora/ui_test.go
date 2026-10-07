@@ -70,9 +70,11 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 	check := func(method, path string, code int, want string) string {
 		return checkUIResponse(t, server, method, path, code, want)
 	}
-	page := check("GET", "/", 200, "<title>Theora status</title>")
-	if strings.Count(page, `href="/usage"`) != 1 {
-		t.Fatal("page must have one usage link")
+	page := check("GET", "/", 200, "<title>Theora · 로컬 콘솔</title>")
+	for _, asset := range []string{"/static/console.css", "/static/console.js"} {
+		if !strings.Contains(page, asset) {
+			t.Fatalf("page lacks %s", asset)
+		}
 	}
 	for _, goal := range []string{"", "g"} {
 		t.Run("tables/"+goal, func(t *testing.T) {
@@ -161,7 +163,7 @@ func TestUIRejectsForeignHost(t *testing.T) {
 			code         int
 			body         string
 		}{
-			{"GET", "/", http.StatusOK, uiPage},
+			{"GET", "/", http.StatusOK, consoleIndex(t)},
 			{"GET", "/run", http.StatusOK, "stopped"},
 			{"POST", "/status", http.StatusMethodNotAllowed, "GET only\n"},
 			{"GET", "/nope", http.StatusNotFound, "404 page not found\n"},
