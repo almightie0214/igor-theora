@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type Request struct {
@@ -58,6 +59,21 @@ func (e *ErrProviderRejected) Unwrap() error { return e.Cause }
 
 func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
+}
+
+// ErrAccountExhausted is a 429 that will not succeed until Until.
+// A zero Until means the reset time was absent or invalid.
+// Unwrap is ErrProviderUnavailable so a caller with no other account
+// classifies the run the same way as a retry limit.
+type ErrAccountExhausted struct {
+	Until time.Time
+	Body  string
+}
+
+func (e *ErrAccountExhausted) Unwrap() error { return ErrProviderUnavailable }
+
+func (e *ErrAccountExhausted) Error() string {
+	return fmt.Sprintf("account_exhausted until %s: %s", e.Until.UTC().Format(time.RFC3339), e.Body)
 }
 
 func (i Item) MarshalJSON() ([]byte, error) {

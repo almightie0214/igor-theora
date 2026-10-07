@@ -18,6 +18,7 @@ type Options struct {
 	Encode        func(Request) ([]byte, error)
 	Decode        func(io.Reader) (Response, error)
 	Headers       func(run string) map[string]string
+	Limit         func(http.Header, []byte) error
 	Now           func() time.Time
 	Wait          func(context.Context, time.Duration) error
 	Logger        *slog.Logger
@@ -101,22 +102,53 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			}
 			continue
 		}
-		if err == nil && !retryStatus(resp.StatusCode) {
-			return c.readResponse(ctx, resp, known)
-		}
-		delay := time.Duration(2<<retries) * time.Second
-		if resp != nil {
-			delay = c.retryDelay(resp, req.RunID, delay, known)
-			resp.Body.Close()
-		}
-		if retries == 5 {
-			return Response{}, fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
-		}
-		if err := c.opts.Wait(ctx, delay); err != nil {
-			return Response{}, err
+		again, result, done := c.finishSend(ctx, req, resp, err, known, retries)
+		if !again {
+			return result, done
 		}
 		retries++
 	}
+}
+
+func closeResponse(resp *http.Response) {
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+}
+
+// finishSend applies the 429 limit hook, then the existing backoff.
+// A hook error ends the call. The sixth failure is exhausted only when that
+// failure is still a 429; 408, 5xx, and connection failures stay unavailable.
+func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string, retries int) (bool, Response, error) {
+	body, stop := c.accountLimit(ctx, resp, sendErr, known)
+	if ctx.Err() != nil {
+		closeResponse(resp)
+		return false, Response{}, ctx.Err()
+	}
+	if stop != nil {
+		if resp != nil {
+			// Record the same 429 headers as the backoff path, then stop.
+			c.retryDelay(resp, req.RunID, 0, known)
+		}
+		closeResponse(resp)
+		return false, Response{}, stop
+	}
+	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
+		result, err := c.readResponse(ctx, resp, known)
+		return false, result, err
+	}
+	delay := time.Duration(2<<retries) * time.Second
+	if resp != nil {
+		delay = c.retryDelay(resp, req.RunID, delay, known)
+		closeResponse(resp)
+	}
+	if retries == 5 {
+		return false, Response{}, retryLimitResult(resp, sendErr, body, limitSecrets(known, c.auth))
+	}
+	if err := c.opts.Wait(ctx, delay); err != nil {
+		return false, Response{}, err
+	}
+	return true, Response{}, nil
 }
 
 func retryStatus(status int) bool {

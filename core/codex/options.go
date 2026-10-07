@@ -7,6 +7,7 @@ func CodexOptions(auth *Auth) Options {
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
 		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
 		QuotaFromHeaders: codexQuotaHeaders,
+		Limit:            codexAccountLimit,
 		Encode:           requestBody,
 		Decode:           DecodeStream,
 		Headers: func(run string) map[string]string {
