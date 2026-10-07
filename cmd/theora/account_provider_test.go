@@ -33,6 +33,9 @@ func newAccountProvider(t *testing.T, name, endpoint string) *fileProvider {
 		}
 		file := p.files[key]
 		opts := codex.CodexOptions(file.auth)
+		if name == "xai" {
+			opts = codex.XAIOptions()
+		}
 		if name == "claude" {
 			opts = claude.Options(file.auth)
 		}

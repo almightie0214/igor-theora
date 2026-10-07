@@ -286,15 +286,17 @@ func engineLimits(c config.Config) engine.Limits {
 
 // Reload only the selected provider's credentials after an operator logs in.
 type fileProvider struct {
-	mu     sync.Mutex
-	files  map[string]*providerFile
-	dir    string
-	order  accountOrderCache
-	logger *slog.Logger
-	store  *store.Store
-	wake   string
-	now    func() time.Time
-	latest func(context.Context, string) (string, error)
+	mu        sync.Mutex
+	files     map[string]*providerFile
+	dir       string
+	order     accountOrderCache
+	state     accountsState
+	statePath string
+	logger    *slog.Logger
+	store     *store.Store
+	wake      string
+	now       func() time.Time
+	latest    func(context.Context, string) (string, error)
 }
 
 type providerFile struct {
@@ -307,18 +309,29 @@ type providerFile struct {
 }
 
 func newFileProvider(project string, logger *slog.Logger) *fileProvider {
+	return newFileProviderAt(project, logger, time.Now)
+}
+
+func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time) *fileProvider {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), logger: logger, wake: wakeAddress, now: time.Now,
-		latest: func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) }}
+	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), logger: logger, wake: wakeAddress, now: now,
+		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
+		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) }}
 	for _, name := range []string{"codex", "claude", "xai"} {
 		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
 	}
+	p.resetAccountState()
 	return p
 }
 
 func (p *fileProvider) client(ctx context.Context, name string) (*codex.Client, error) {
+	client, _, err := p.selectedClient(ctx, name)
+	return client, err
+}
+
+func (p *fileProvider) selectedClient(ctx context.Context, name string) (*codex.Client, string, error) {
 	if name == "" {
 		name = "codex"
 	}
@@ -336,13 +349,13 @@ func (p *fileProvider) client(ctx context.Context, name string) (*codex.Client, 
 	}
 	p.mu.Unlock()
 	if file == nil {
-		return nil, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
+		return nil, key, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
 	}
 	client, err := p.loadClient(name, file)
 	if err == nil {
 		p.updateUserAgent(ctx, name, file)
 	}
-	return client, err
+	return client, key, err
 }
 
 // The account mutex serializes initialization and Reload, which can wait for
@@ -413,11 +426,15 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
-	client, err := p.client(ctx, req.Provider)
+	client, key, err := p.selectedClient(ctx, req.Provider)
 	if err != nil {
 		return codex.Response{}, err
 	}
+	req = p.accountRequest(key, req)
 	result, err := client.Complete(ctx, req)
+	if err == nil && result.Status != "failed" {
+		p.markAccountActive(req.Provider, key)
+	}
 	if result.Quota != nil && p.store != nil {
 		p.saveQuota(ctx, req.Provider, *result.Quota)
 	}
