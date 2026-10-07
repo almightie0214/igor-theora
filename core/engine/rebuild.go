@@ -20,6 +20,13 @@ type buildOutcome struct {
 	err    error
 }
 
+const rebuildWaitCap = 30 * time.Minute
+
+type buildReady struct {
+	binary, head string
+	since        time.Time
+}
+
 type buildJob struct {
 	head   string
 	cancel context.CancelFunc
@@ -44,46 +51,124 @@ func BinaryRevision() string {
 
 // Called under mu, before admitting new work, including while auth is paused.
 func (e *Engine) checkRebuild(ctx context.Context) error {
-	if e.building != nil {
-		select {
-		case out := <-e.building.done:
-			j := e.building
-			e.building = nil
-			j.cancel()
-			if out.err != nil {
-				return e.buildWarning(ctx, j.head, out.err)
-			}
-			return &ErrRestartInto{Binary: out.binary}
-		default:
-			return nil
-		}
+	if err := e.collectBuild(ctx); err != nil {
+		return err
+	}
+	if e.switching != nil && e.deps.Clock.Now().Sub(e.switching.since) >= rebuildWaitCap {
+		e.deps.Logger.Warn("rebuild wait cap reached; switching", "head", e.switching.head)
+		return &ErrRestartInto{Binary: e.switching.binary}
 	}
 	if !e.buildChecked {
 		if err := e.initRebuild(ctx); err != nil {
 			return err
 		}
 	}
-	if !e.buildOn {
-		return nil
-	}
-	head, err := e.deps.Git.Head(ctx)
+	current, err := e.checkBuildHead(ctx)
 	if err != nil {
 		return err
 	}
-	if head == e.buildHead {
+	if !current || e.switching == nil || e.building != nil || e.maestro != nil || e.release != nil {
 		return nil
+	}
+	for _, j := range e.active {
+		safe, err := e.canSwitchAttempt(ctx, j)
+		if err != nil || !safe {
+			return err
+		}
+	}
+	return &ErrRestartInto{Binary: e.switching.binary}
+}
+
+func (e *Engine) collectBuild(ctx context.Context) error {
+	if e.building == nil {
+		return nil
+	}
+	select {
+	case out := <-e.building.done:
+		j := e.building
+		e.building = nil
+		j.cancel()
+		if out.err != nil {
+			return e.buildWarning(ctx, j.head, out.err)
+		}
+		if e.switching == nil {
+			e.switching = &buildReady{since: e.deps.Clock.Now()}
+			e.deps.Logger.Info("rebuild ready; waiting", "head", j.head, "runs", e.waitingRuns())
+		}
+		e.switching.binary, e.switching.head = out.binary, j.head
+	default:
+	}
+	return nil
+}
+
+func (e *Engine) waitingRuns() []int64 {
+	ids := make([]int64, 0, len(e.active)+2)
+	for _, worker := range e.active {
+		worker.mu.Lock()
+		if worker.last.id != 0 {
+			ids = append(ids, worker.last.id)
+		}
+		worker.mu.Unlock()
+	}
+	for _, worker := range []*maestroJob{e.maestro, e.release} {
+		if worker == nil {
+			continue
+		}
+		worker.mu.Lock()
+		if worker.runID != 0 {
+			ids = append(ids, worker.runID)
+		}
+		worker.mu.Unlock()
+	}
+	return ids
+}
+
+func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	run := j.last
+	if !run.open || run.stage != "implement" {
+		return false, nil
+	}
+	if run.round == 1 && run.continuedFrom == 0 {
+		return true, nil
+	}
+	events, err := e.deps.Store.Events(ctx, run.id)
+	if err != nil {
+		return false, err
+	}
+	for _, event := range events {
+		if event.Kind == "model_request" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
+	if !e.buildOn {
+		return true, nil
+	}
+	if e.building != nil {
+		return false, nil
+	}
+	head, err := e.deps.Git.Head(ctx)
+	if err != nil {
+		return false, err
+	}
+	if head == e.buildHead {
+		return true, nil
+	}
+	changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, head)
+	if err != nil {
+		// Keep operating, but an unknown diff cannot permit a switch.
+		return false, e.buildWarning(ctx, head, err)
 	}
 	e.buildHead = head
-	if head == e.state.BinaryRevision || e.buildFailed[head] {
-		return nil
-	}
-	changed, err := e.deps.Git.BuildChanged(ctx, e.state.BinaryRevision, head)
-	if err != nil {
-		return e.buildWarning(ctx, head, err)
-	}
 	if !changed {
-		return nil
+		return true, nil
 	}
+	e.buildTried = head
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &buildJob{head: head, cancel: cancel, done: make(chan buildOutcome, 1)}
 	e.building = j
@@ -93,7 +178,7 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 		j.done <- buildOutcome{binary: binary, err: err}
 		e.Wake()
 	}()
-	return nil
+	return false, nil
 }
 
 func (e *Engine) initRebuild(ctx context.Context) error {
@@ -107,6 +192,7 @@ func (e *Engine) initRebuild(ctx context.Context) error {
 		}
 	}
 	e.buildChecked, e.buildOn = true, exists
+	e.buildHead, e.buildTried = revision, revision
 	e.stateMu.Lock()
 	e.writeStateLocked()
 	e.stateMu.Unlock()
@@ -120,10 +206,6 @@ func (e *Engine) buildWarning(ctx context.Context, head string, err error) error
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if e.buildFailed == nil {
-		e.buildFailed = make(map[string]bool)
-	}
-	e.buildFailed[head] = true
 	e.deps.Logger.Warn("automatic rebuild failed", "head", head, "error", err)
 	return nil
 }

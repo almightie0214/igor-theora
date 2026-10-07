@@ -29,7 +29,7 @@ type releaseResult struct {
 	NothingToRelease bool            `json:"nothing_to_release,omitempty"`
 }
 
-func (e *Engine) runRelease(ctx context.Context, task graph.Task, head string) error {
+func (e *Engine) runRelease(ctx context.Context, task graph.Task, head string, j *maestroJob) error {
 	count, err := e.deps.Store.CountReleaseRuns(ctx, ref(task))
 	if err != nil {
 		return err
@@ -39,6 +39,9 @@ func (e *Engine) runRelease(ctx context.Context, task graph.Task, head string) e
 	if err != nil {
 		return err
 	}
+	j.mu.Lock()
+	j.runID = a.runID
+	j.mu.Unlock()
 	out := &releaseResult{Head: head}
 	a.result = out
 	err = e.releaseSteps(ctx, a, out)

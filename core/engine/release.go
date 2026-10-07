@@ -127,7 +127,7 @@ func (e *Engine) startRelease(ctx context.Context, last store.Run, grew bool) er
 	e.release = j
 	go func() {
 		defer cancel()
-		j.done <- e.runRelease(workCtx, task, head)
+		j.done <- e.runRelease(workCtx, task, head, j)
 		e.Wake()
 	}()
 	return nil

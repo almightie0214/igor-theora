@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -18,6 +19,8 @@ import (
 type maestroJob struct {
 	cancel context.CancelFunc
 	done   chan error
+	mu     sync.Mutex
+	runID  int64 // observation for the rebuild waiting log
 }
 
 type maestroCandidate struct {
@@ -140,7 +143,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1)}
+	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
 	e.maestro = j
 	go func() {
 		defer cancel()

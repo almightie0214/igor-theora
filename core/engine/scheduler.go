@@ -32,14 +32,24 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err := e.checkRebuild(ctx); err != nil {
 		return err
 	}
+	if e.switching != nil {
+		return nil
+	}
+	return e.admit(ctx)
+}
+
+func (e *Engine) admit(ctx context.Context) error {
 	ready, err := e.ready(ctx)
 	if err != nil {
 		return err
 	}
 	if !e.canStart() {
-		return nil
+		return e.checkRelease(ctx)
 	}
 	if err := e.startMaestro(ctx); err != nil {
+		return err
+	}
+	if err := e.checkRelease(ctx); err != nil {
 		return err
 	}
 	running, err := e.deps.Store.RunningTasks(ctx)
@@ -150,9 +160,11 @@ func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptStat
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
 	e.active[taskKey{task.GoalID, task.ID}] = j
+	a := e.newAttempt(task, prior)
+	a.job = j
 	go func() {
 		defer cancel()
-		j.done <- e.attempt(workCtx, task, prior)
+		j.done <- e.runAttempt(workCtx, a, prior == nil)
 		e.Wake()
 	}()
 }
@@ -167,10 +179,7 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collectRelease(); err != nil {
 		return err
 	}
-	if e.stopping {
-		return nil
-	}
-	return e.checkRelease(ctx)
+	return nil
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -216,7 +225,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				if stopErr != nil {
 					return stopErr
 				}
-				e.stateRestart("rebuild: " + e.buildHead)
+				e.stateRestart("rebuild: " + e.switching.head)
 			}
 			return errors.Join(err, stopErr)
 		}

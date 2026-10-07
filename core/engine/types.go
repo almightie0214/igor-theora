@@ -119,6 +119,17 @@ type job struct {
 	task   graph.Task
 	cancel context.CancelFunc
 	done   chan outcome
+	mu     sync.Mutex
+	last   attemptRun
+}
+
+// Kept after close, until the worker opens its next run.
+type attemptRun struct {
+	id            int64
+	stage         string
+	open          bool
+	round         int
+	continuedFrom int64
 }
 
 type Engine struct {
@@ -145,9 +156,9 @@ type Engine struct {
 	stateMu                 sync.Mutex
 	state                   runState
 	buildChecked, buildOn   bool
-	buildHead               string
-	buildFailed             map[string]bool
+	buildHead, buildTried   string
 	building                *buildJob
+	switching               *buildReady
 }
 
 func New(deps Deps) *Engine {
