@@ -79,14 +79,14 @@ func uiHandlerSignals(s *store.Store, project, address, wakeAt string, signals *
 				return
 			}
 		}
-		if !uiKnownPath(r.URL.Path) {
-			http.NotFound(w, r)
-			return
-		}
 		method := uiMethod(r.URL.Path)
 		if r.Method != method {
 			w.Header().Set("Allow", method)
 			http.Error(w, method+" only", http.StatusMethodNotAllowed)
+			return
+		}
+		if !uiKnownPath(r.URL.Path) {
+			http.NotFound(w, r)
 			return
 		}
 		if method == http.MethodPost {

@@ -220,6 +220,25 @@ func TestConsoleRoutesAndHeaders(t *testing.T) {
 	}
 }
 
+func TestConsoleUnknownRoutesRespectMethod(t *testing.T) {
+	dir, s := projectStore(t)
+	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	for _, path := range []string{"/nope", "/api/nope", "/static/nope.js", "/settings/nope"} {
+		for _, method := range []string{"GET", "POST", "PUT", "HEAD"} {
+			req := httptest.NewRequest(method, "http://localhost:1234"+path, nil)
+			out := httptest.NewRecorder()
+			handler.ServeHTTP(out, req)
+			code, allow := http.StatusMethodNotAllowed, "GET"
+			if method == "GET" {
+				code, allow = http.StatusNotFound, ""
+			}
+			if out.Code != code || out.Header().Get("Allow") != allow {
+				t.Fatalf("%s %s: %d Allow=%q; want %d Allow=%q", method, path, out.Code, out.Header().Get("Allow"), code, allow)
+			}
+		}
+	}
+}
+
 func TestConsoleInvalidQueries(t *testing.T) {
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
