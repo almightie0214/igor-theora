@@ -1,0 +1,62 @@
+{
+  "id": "p2-console",
+  "title": "운영 콘솔, provider 한도, Telegram (DESIGN §17.11)",
+  "spec": "설계는 DESIGN §17.11이며 Task별 범위·완료 조건·변경 허용 경로는 §17.11-8이 정본이다. TASKS의 p2-console 항목이 순서를 적는다. Task는 quota-source → console-read → console-write → telegram 순서로 하나씩 병합한다. 참고 구현 브랜치 codex/console-ui(70a290b0)의 cmd/theora/console.css·console.js·views.js는 복사해서 고쳐 써도 되며, 복사하면 출처 커밋을 PR 설명에 적는다. 그 브랜치의 Go 코드(console_settings.go의 config.Save 통째 저장 등)는 쓰지 않는다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 실제 7470·7471·1455 포트, 실제 provider·Telegram 네트워크, 운영 .theora/config·.theora/data를 쓰지 않는다 (주입 주소와 httptest.Server, 임시 디렉터리).",
+  "tasks": [
+    {
+      "id": "quota-source",
+      "title": "provider 한도 조회(Codex wham/usage, Claude oauth/usage, xAI 헤더), 프로세스 간 refresh lock, quotas·telegram_messages 표 (§17.11-3)",
+      "spec": "읽을 DESIGN 절: §17.11의 관측(provider 한도의 출처)·17.11-3·17.11-7·17.11-8의 1, §8.1(인증·refresh), §16.3(provider 라우팅·fileProvider), §5, §3.1·§3.4. core/codex에 Quota·QuotaWindow·Client.Quota·QuotaFromHeaders·Response.Quota·ErrQuotaUnsupported·ErrQuotaFormat·ErrRefreshBusy, Options의 QuotaURL·QuotaHeaders를 더하고 CodexOptions·claude.Options·XAIOptions에 값을 넣는다. Auth.Refresh와 로그인 저장·Logout은 <auth 파일>.lock을 잡는다(§17.11-3 '여러 프로세스의 refresh'). core/store에 quotas·telegram_messages 표(§17.11-3·§17.11-4의 열 그대로)와 SaveQuota·SaveQuotaError·Quotas를 더하고, §3.1·§3.4의 SQLite 테이블 수 상한을 7로, core/policy의 값을 같은 PR에서 고친다. cmd/theora/run.go의 fileProvider.Complete는 xai 응답의 Response.Quota가 비어 있지 않으면 SaveQuota한다. 완료 조건 테스트는 §17.11-8의 1에 적힌 여덟 개이며 fixture JSON은 관측 필드 이름 그대로, 실제 계정 값 없이 만든다.",
+      "deps": [],
+      "touches": [
+        "core/codex/",
+        "core/claude/",
+        "core/store/",
+        "core/policy/",
+        "cmd/theora/run.go",
+        "cmd/theora/run_test.go",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "console-read",
+      "title": "운영 콘솔 화면·SSE·GET API, ui.html 대체 (§17.11-1·2·5)",
+      "spec": "읽을 DESIGN 절: §17.11의 관측·사용자 결정·17.11-1·17.11-2·17.11-3의 '누가 언제 가져오나'와 '한도 카드'·17.11-5의 GET 행·17.11-7·17.11-8의 2, §16.1, §17.3, §17.8-2·3, §17.9의 상태 표시, §17.5의 상태 표시(MaestroNotices), §3.1. cmd/theora/console/(index.html·console.css·console.js, 필요하면 views.js)를 embed하고 `/`를 콘솔로 바꾸며 ui.html을 지운다. GET /api/snapshot·/api/done·/api/task·/api/log·/api/usage·/api/quotas·/api/settings와 GET /events(SSE, 7471 유지 접속)를 만든다. 쓰기 버튼은 화면에 자리만 두고 동작은 console-write가 붙인다. store에는 읽기 쿼리만 더한다(LatestTaskRuns·StageUsage 같은 것). §3.1의 cmd/theora 상한을 3,000으로, core/policy의 값을 같은 PR에서 고친다. 완료 조건 테스트는 §17.11-8의 2에 적힌 것과 기존 TestUIServesStatusLogAndRunState다.",
+      "deps": [
+        "quota-source"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "core/store/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "console-write",
+      "title": "콘솔 쓰기: 설정 roles 저장·fast mode, provider 연결·해제, Goal 추가, 엔진 시작·정지·UI 재시작 (§17.11-1·5·6)",
+      "spec": "읽을 DESIGN 절: §17.11-1(엔진 시작·정지·UI 재시작)·17.11-2(설정·상세 패널의 쓰기)·17.11-5의 POST 행(Telegram 제외)·17.11-6·17.11-8의 3, §17.3, §17.5(tell), §16.3(CLI 자격 가져오기), §8.1(Login), §10(goal add 검증), §4.5(Ctrl+C), §17.5의 부모 표(parentExit), §11, §13. core/config에 SaveRoles·ErrConfigChanged를 더한다(roles 키만 바꾸고 다른 키 원문 유지, 임시 파일 + Load 검증 + rename). 자식은 wake와 tick마다 .theora/runtime/stop을 보고 있으면 실행 ctx를 취소해 exit 0, 부모는 첫 자식 전에 남은 stop 파일을 지운다. 완료 조건 테스트는 §17.11-8의 3에 적힌 아홉 개다.",
+      "deps": [
+        "console-read"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "core/config/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "telegram",
+      "title": "Telegram 연결·알림·답장·/status (§17.11-4)",
+      "spec": "읽을 DESIGN 절: §17.11-4 전체·17.11-5의 /telegram 행·17.11-8의 4, §17.11-1(신호), §17.3(store.Answer), §17.9의 상태 표시, §17.5의 상태 표시(MaestroNotices), §13. telegram.json(0600)은 UI만 쓴다. getUpdates long polling·sendMessage는 cmd/theora 안에서 주입한 base URL로 부르고 테스트는 httptest.Server다. 알림 키와 메시지는 §17.11-4 표 그대로이며 telegram_messages에 기록한다. 토큰은 로그·오류·UI 응답 어디에도 없다. 완료 조건 테스트는 §17.11-8의 4에 적힌 여덟 개다.",
+      "deps": [
+        "console-write"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "core/store/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}

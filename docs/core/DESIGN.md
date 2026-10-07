@@ -94,7 +94,7 @@ Phase 1은 "중단되면 처음부터 다시"를 채택했다. 재작업 비용�
 
 ### 1.3 Phase 2 이후로 미루는 것 (§16·§17의 해당 Task 밖에 들어오면 blocking)
 
-§17.5의 Maestro는 세 번째 역할 `maestro`로 허용한다. 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
+§17.5의 Maestro는 세 번째 역할 `maestro`로 허용한다. 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. 다중 계정과 다중 프로젝트는 하기로 했지만 급하지 않아 §17.11 뒤에 설계한다 (2026-10-07 사용자 결정. §17.11의 화면은 목록 구조로 미리 만든다). (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
 읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재시작 뒤 이어 가기는 §17.2의 계약을 따른다. compaction·Maestro 감시와 자동 재빌드·재시작은 §17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
 
@@ -525,7 +525,7 @@ theora task tell <goal>/<task> <text>           최신 run에 사람의 operator
 theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec을 고친다 (§16.7)
 theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
 theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
-theora ui                                       127.0.0.1:7470에 읽기 전용 상태 페이지 (§16.1). Ctrl+C로 종료
+theora ui                                       127.0.0.1:7470에 운영 콘솔과 Telegram (§16.1·§17.11). 엔진과 별개 프로세스. Ctrl+C로 종료
 theora gate                                     현재 tree에서 theora.gate.json을 엔진과 같은 코드로 실행. exit 0 = merge 조건 통과 (§16.6)
 theora version
 ```
@@ -585,7 +585,8 @@ Goal JSON:
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
 
 - 모델이 닿을 수 있는 파일시스템은 자기 worktree뿐이다. `run`은 allowlist argv만, cwd는 worktree, 환경은 §6 목록만.
-- 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드하며 CLI가 하는 answer·retry·goal close·tell 네 동작만 쓴다 (§17.3).
+- 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드한다. UI가 쓰는 것은 CLI가 하는 answer·retry·goal close·tell(§17.3)과 §17.11의 Goal 추가·설정 `roles`·provider 연결·해제·엔진 시작·정지·Telegram 설정 파일이다. Telegram 봇 토큰은 `.theora/config/telegram.json`(0600)과 메모리에만 있고, provider 토큰과 같은 규칙을 따른다 (UI 응답에도 없다).
+- 외부로 나가는 네트워크에 §17.11이 더하는 것: 한도 조회 `GET https://chatgpt.com/backend-api/wham/usage`·`GET https://api.anthropic.com/api/oauth/usage`(기존 허용 host), 모델 후보 `GET https://api.x.ai/v1/models`, Telegram `api.telegram.org`(설정 파일이 있을 때만).
 - 외부 CLI 실행은 둘이다: `theora login --provider claude`의 `claude --version` 한 번(§16.3)과, `project.release_branch`가 설정된 프로젝트에서 `theora run`의 release가 부르는 `gh`(auth status·pr list·create·comment·view·ready·merge, §17.9). 그 밖에 실행 중 외부 CLI나 그 파일을 읽지 않는다.
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
 - 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7). release가 있으면 같은 remote로의 `git fetch`와 `gh`가 접속하는 GitHub(§17.9).
@@ -614,12 +615,12 @@ Goal JSON:
 
 - `.theora/data/core.sqlite3`를 열고 `127.0.0.1:7470`에 `http.Server`를 띄운다. 포트는 고정이다 (§8.1-2와 같은 이유로 설정 키를 늘리지 않는다). 사용 중이면 "7470 포트를 쓰는 프로세스를 종료하라"로 exit 1. `run.lock`은 잡지 않는다 (`status`·`log`와 같다). ctx 취소(Ctrl+C)에 `Shutdown`한다.
 - `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). §17.3·§17.5의 쓰기 경로는 POST, 그 밖은 GET만 받는다. 다른 메서드는 405(`Allow`에 허용 메서드), 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
-  - `/` → `cmd/theora/ui.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 파일 안에 inline.
+  - `/` → `cmd/theora/ui.html` (`embed`, `text/html; charset=utf-8`). 외부 자원 없음. JS·CSS는 파일 안에 inline. (§17.11-2가 `/`를 운영 콘솔로 바꾸고 `ui.html`을 지운다. 아래 텍스트 경로는 남는다.)
   - `/status`, `/status/<goal>` → `theora status [goal]`과 **같은 텍스트** (`text/plain; charset=utf-8`). 같은 함수 `statusOutput`를 호출한다.
   - `/log/<goal>/<task>?attempt=n&run=id` → `theora log`와 같은 텍스트 (`--raw` 없음). `logOutput`를 호출한다. 인자가 틀리면 400.
   - `/run` → `running <pid>` 또는 `stopped`. `run.lock`의 pid와 `processAlive`로 판정한다.
   - `/usage`, `/usage/<goal>` → `theora usage [goal]`과 같은 텍스트 (§16.2, P2-T02에서 추가).
-- 페이지는 5초마다 `/run`·`/status`를 가져와 표로 그린다. Task id는 링크이며 누르면 `/log/<goal>/<task>`를 `<pre>`에 보여 준다 (attempt·run 입력칸 둘). `/usage` 링크 하나. 꾸밈 없음.
+- 페이지는 5초마다 `/run`·`/status`를 가져와 표로 그린다. Task id는 링크이며 누르면 `/log/<goal>/<task>`를 `<pre>`에 보여 준다 (attempt·run 입력칸 둘). `/usage` 링크 하나. 꾸밈 없음. (§17.11-2가 이 페이지를 대체한다.)
 - 운영자 쓰기의 네 POST 경로(answer·retry·goal close·tell)와 위조 방지·폼은 §17.3을 따른다.
 - Go 코드는 `cmd/theora` 안이다. §3.1의 `cmd/theora` 상한을 800에서 1,200으로 올리며 `core/policy`의 값을 같은 PR에서 고친다. HTML은 logical line에 세지 않는다 (structurecheck는 `.go`만 본다).
 
@@ -774,7 +775,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 > 절 순서가 설계·구현 순서다 (2026-10-06 사용자 결정). 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 각 절은 완료 조건 테스트 이름과 변경 허용 경로를 갖는다. 코드가 파싱하는 블록(§5 schema, §11 config JSON)과 §1~§16의 문장은 그 절을 구현하는 Task의 PR에서 함께 고친다.
 
-범위 밖 (§1.3에 남는다): 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영.
+범위 밖 (§1.3에 남는다): 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영. 다중 계정·다중 프로젝트는 §17.11 뒤에 설계한다 (§1.3).
 
 ### 17.1 입력 상한
 
@@ -857,7 +858,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **위조 방지.** 기존 Host 검사(§16.1)에 더해, POST에 `Origin` 헤더가 있으면 `http://127.0.0.1:7470` 또는 `http://localhost:7470`이어야 한다. 아니면 403. 브라우저는 POST에 항상 `Origin`을 보내므로 다른 사이트의 form·fetch는 여기서 막힌다 (`Origin: null`도 막힌다). `Origin`이 없는 요청(curl 등 로컬 비브라우저)은 허용한다. 같은 사용자가 CLI로 할 수 있는 일이다. `Content-Type`이 위 형식이 아니면 400. 세션·토큰·쿠키는 두지 않는다. 바인드는 여전히 127.0.0.1만이다. §13의 "`theora ui`는 읽기만 한다"를 "CLI가 하는 answer·retry·goal close·tell 네 동작만 쓴다"로 고친다.
 
-**페이지.** 상태 표는 5초마다 다시 그려지므로(§16.7 관측 5) 입력 폼을 표 밖에 둔다: 표 아래 폼 하나(`task` 입력칸 — 표의 Task id를 누르면 채워진다 —, `text` textarea, `Answer`·`Retry` 버튼)와 `goal`·`reason`·`Close` 폼 하나. 동작 뒤 응답 본문을 폼 옆에 쓰고 즉시 `poll()`한다. 꾸밈 없음.
+**페이지.** 상태 표는 5초마다 다시 그려지므로(§16.7 관측 5) 입력 폼을 표 밖에 둔다: 표 아래 폼 하나(`task` 입력칸 — 표의 Task id를 누르면 채워진다 —, `text` textarea, `Answer`·`Retry` 버튼)와 `goal`·`reason`·`Close` 폼 하나. 동작 뒤 응답 본문을 폼 옆에 쓰고 즉시 `poll()`한다. 꾸밈 없음. (§17.11-2의 상세 패널이 이 폼을 대체한다. 네 POST 경로와 위조 방지는 그대로다.)
 
 **동시 `theora run`.** 바뀌는 것이 없다. engine은 tick마다 DB를 다시 읽으므로 answer·retry로 `ready`가 된 Task는 다음 tick에 시작된다 (§17.8이 쓰기 뒤 wake를 보내 그 tick을 바로 당긴다). `running` Task에는 어떤 동작도 전이 표(§4.2)가 거부한다.
 
@@ -1040,7 +1041,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 1. **엔진 안의 wake.** `Engine`에 버퍼 1인 `wake chan struct{}` 하나. stage job·Maestro·빌드·release(§17.9) goroutine은 `done`에 결과를 넣은 직후, 엔진 자신의 store 쓰기(Maestro Actions)는 커밋 직후 `select { case wake <- struct{}{}: default: }`로 한 번 찌른다. `Run`의 대기는 `wake`·`tick_interval` 타이머·ctx 셋 중 먼저 오는 것이다. `Tick`의 내용은 바뀌지 않는다. `provider_backoff`(§4.4)의 만료도 wake다: backoff를 걸 때 그 길이의 타이머를 두고 만료 시 wake를 찌른다. `tick_interval` 기본값은 60s로 올린다: 이제 외부 git 변경을 잡는 안전망일 뿐이다. §11의 예시 값은 `engine-wake` Task가 코드와 함께 고친다.
 2. **프로세스 밖에서 오는 wake.** `theora run`의 자식이 `127.0.0.1:7471`을 연다 (포트 고정, §16.1의 7470과 같은 이유). 접속 한 건이 신호 한 건이다: 쓰기 명령(`task answer`·`retry`·`tell`, `goal add`·`update`·`close`, UI의 POST 경로)은 store 커밋 뒤 접속하고 바로 닫는다. 접속 실패(엔진 꺼짐)는 무시하고 명령은 성공이다. 엔진은 접속을 받으면 `wake`를 찌른다. 재빌드 뒤 새 자식이 같은 포트를 다시 연다. 7471이 이미 사용 중이면 `theora run`은 "7471 포트를 쓰는 프로세스를 종료하라"로 exit 1 (문구는 실제로 쓰려던 포트 번호를 담는다). listen 주소는 §16.7-6처럼 `cmd/theora` 내부에서 주입한다: production은 고정 `127.0.0.1:7471`(설정 키 없음), 테스트는 `127.0.0.1:0`(또는 미리 잡은 임의 포트). 쓰기 명령·UI가 접속하는 주소도 같은 방식으로 주입하며 테스트는 production 포트를 열지 않는다.
-3. **엔진이 보내는 wake.** 접속을 닫지 않고 유지하는 클라이언트에는 엔진이 `Tick` 하나가 끝날 때마다 바이트 하나(`\n`)를 쓴다 (쓰기 실패면 그 접속을 닫는다). `theora ui`는 이 접속을 하나 유지하고 바이트를 받으면 브라우저에 SSE(`GET /events`, `text/event-stream`, 데이터 없는 `event: changed`)로 전달한다. 페이지는 `changed`를 받으면 `/run`·`/status`를 다시 가져오고, 5초 polling은 60초 fallback으로 바꾼다. 엔진이 꺼져 있으면 `theora ui`는 10초마다 재접속을 시도한다. 이 항목은 대시보드 Task와 함께 구현해도 된다; 1·2가 먼저다.
+3. **엔진이 보내는 wake.** 접속을 닫지 않고 유지하는 클라이언트에는 엔진이 `Tick` 하나가 끝날 때마다 바이트 하나(`\n`)를 쓴다 (쓰기 실패면 그 접속을 닫는다). `theora ui`는 이 접속을 하나 유지하고 바이트를 받으면 브라우저에 SSE(`GET /events`, `text/event-stream`, 데이터 없는 `event: changed`)로 전달한다. 페이지는 `changed`를 받으면 `/run`·`/status`를 다시 가져오고, 5초 polling은 60초 fallback으로 바꾼다. 엔진이 꺼져 있으면 `theora ui`는 10초마다 재접속을 시도한다. 이 항목은 대시보드 Task와 함께 구현해도 된다; 1·2가 먼저다. (엔진 쪽 바이트 쓰기는 `engine-wake`에 들어갔다. UI 쪽은 §17.11-1의 `console-read`가 구현하며, 페이지가 다시 가져오는 것은 `/api/snapshot`이다.)
 
 **차후: Telegram.** 같은 구조의 어댑터 하나로 충분하다: 3의 접속으로 wake를 받아 새 `needs_input` Task를 봇 API `sendMessage`로 보내고, `getUpdates` long polling으로 받은 답장(질문 메시지에 대한 reply)을 `store.Answer(by="human")`로 쓴 뒤 2로 엔진을 깨운다. 라이브러리 없이 `net/http`·`encoding/json`이며, 보낸 메시지와 Task의 대응은 SQLite 표 하나다. 이 절의 1·2가 병합되기 전에는 설계하지 않는다.
 
@@ -1111,3 +1112,163 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 **바뀌는 문장.** 이 설계 PR이 고친다: §4.5 tick 목록(재빌드 뒤 "교체 판정"), §17.5 절차 3(이 절을 가리킨다), §17.9 시작 조건(교체 대기 중 보류는 §17.10-2).
 
 **완료 조건.** `TestRebuildWaitsForGateBeforeSwitch`(빌드 완료 시 다른 Task의 gate run이 열려 있음 → `ErrRestartInto` 없음, gate가 끝난 다음 tick에 교체, 같은 때 열린 implement run은 `interrupted`), `TestRebuildPendingHoldsAdmission`(대기 중 ready Task·재진입 대기 attempt·Maestro 시작 조건이 참이어도 run이 열리지 않음), `TestRebuildPendingReleaseAfterSwitch`(마지막 Task의 병합이 core를 바꿈 → 빌드 중에는 release run이 그 tick에 열림; 대기 중 모든 Goal이 done이 됨 → release run 없음 → 교체 뒤 새 Engine의 시작에서 release run이 열림; 빌드 실패 → 대기 없이 지금처럼 release), `TestRebuildPendingFinishesChain`(대기 중 implement가 끝난 attempt가 capture·gate·review·merge까지 간 뒤 교체), `TestRebuildPendingRebuildsOnNewHead`(대기 중 병합이 core를 바꿈 → 새 head로 다시 빌드 → 교체 한 번, `next`의 경로는 새 head의 바이너리; docs만 바뀐 병합 → 다시 빌드하지 않음; 새 head 빌드 실패 → 들고 있던 바이너리로 교체), `TestRebuildPendingWaitsBetweenStages`(gate run이 성공으로 닫히고 review run이 열리기 전의 tick, implement run이 닫히고 capture가 열리기 전의 tick, 요청 없는 round 2 implement → 모두 교체 없음), `TestRebuildPendingCap`(30분 뒤 열린 gate run이 있어도 교체, run은 `interrupted`). 기존 `TestRebuildTriggersOnCoreChange`·`TestRebuildStopsActiveRun`·`TestRebuildUsesProjectExecutor`(열린 run이 4를 만족하거나 없으면 대기에 들어간 그 tick에 교체)는 그대로 통과한다. 변경 허용 경로: `core/engine/`, `core/policy/`(engine 상한), `docs/core/DESIGN.md`(§3.1 상한을 올릴 때만). §17.9가 먼저 병합돼 있어야 한다(`release-run`과 같은 `core/engine/` 파일을 바꾼다). Task는 하나: `rebuild-switch`.
+
+### 17.11 운영 콘솔, provider 한도, Telegram
+
+**관측 (2026-10-07).**
+- **지금 UI.** §16.1의 `/`는 `status`의 텍스트 표 전체(closed Goal의 superseded Task까지 80여 줄)와 Task id 입력 폼이다. 실행 중인 Task가 끝난 Task 사이에 묻히고, log는 `/log` 원문이 `<pre>`에 그대로 나온다. 사용자 평가: "UI나 대시보드라고 부르기도 민망한 수준".
+- **`codex/console-ui` 브랜치** (70a290b0, base 07e8d044, 17파일 +1,886). 사용자가 따로 시킨 콘솔이다. 이 절의 재료로만 쓰며 병합하지 않는다. core/p2 위에서는 충돌 4파일과 `uiHandler` 인자 수 변경으로 빌드가 실패하고, cmd/theora가 2,114줄이 된다. 설정 저장은 `config.Load` 결과를 통째로 `config.Save`해서 기본값(특히 `runtime.Caller`로 정한 `project.role_contracts` 절대경로)을 파일에 박고 maestro의 implementer 상속을 끊는다. 실제 DB로 띄우면 closed Goal의 Task 8개가 Blocked 맨 위에 오고, log 패널은 implementer 지시문 원문으로 시작한다. 실행·Goal 추가·로그인 버튼은 CLI 명령을 알려 주는 대화상자이고, 계정 카드는 늘 "한도 정보 없음"이다. 쓸 만한 것: 레이아웃·CSS(다크 테마, 접히는 사이드바, 오른쪽 상세 패널), `esc()`·`textContent`로 일관된 이스케이프, 요청 순서 번호, 입력 중 폼 보존, store의 `LatestTaskRuns`·`StageUsage` SQL.
+- **참고 화면.** 사용자가 준 스크린샷 7장(`.theora/console-ref/1~7.png`, 저장소 밖). 구현 모델은 이미지를 읽지 못하므로 아래 17.11-2가 글로 옮긴 정본이다.
+- **provider 한도의 출처 (2026-10-07 live probe, 세 provider 모두 구독 OAuth).**
+  - Codex: 응답 헤더에는 `x-codex-plan-type`·`x-codex-primary-reset-at` 등만 있고 **사용률 헤더가 없다** (legacy-core가 읽던 `x-codex-primary-used-percent`는 더 오지 않는다). `GET https://chatgpt.com/backend-api/wham/usage`(헤더 `Authorization: Bearer`, `ChatGPT-Account-ID`, `User-Agent`·`Originator`는 `codex_cli_rs`)가 200 JSON을 준다: `plan_type`, `rate_limit.{allowed,limit_reached}`, `rate_limit.primary_window`·`secondary_window`(각각 `null` 또는 `{used_percent, limit_window_seconds, reset_after_seconds, reset_at(unix 초)}`), `credits.{has_credits,unlimited,balance(문자열)}`. 관측값: primary 604800초(주간) 88%, secondary `null`. 출처: legacy-core `internal/studio/catalog_observation.go`의 `codexQuotaSource`.
+  - Claude: `GET https://api.anthropic.com/api/oauth/usage`(헤더 `Authorization: Bearer`, `anthropic-beta: oauth-2025-04-20`, `User-Agent`는 auth 파일의 `user_agent`)가 200 JSON을 준다. 쓰는 필드는 `limits[]`의 `{kind(session|weekly_all|weekly_scoped|…), percent(0~100 수), severity(normal|warning|…), resets_at(RFC3339), scope(null 또는 {model:{display_name}})}`뿐이다. 관측값: session 9%, weekly_all 49%, weekly_scoped(Fable) 82% warning. 그 밖의 필드(`five_hour`·`seven_day`·코드명 키들·`extra_usage`·`spend`)는 읽지 않는다. 응답 헤더 `anthropic-ratelimit-unified-{5h,7d}-{utilization(0~1),reset}`도 있지만 모델별 주간 한도가 없어 쓰지 않는다.
+  - xAI: 사용량 엔드포인트가 없다 (`/v1/usage`·`/v1/rate-limits`·`/v1/subscription` 404, `/v1/api-key` 401). SuperGrok의 주간 사용량 풀은 grok.com 설정 화면에서만 보인다. 응답 헤더 `x-ratelimit-{limit,remaining}-{requests,tokens}`(관측: 8,300 요청, 53,000,000 토큰, 남은 값 = 한도)만 있다. `/v1/models` 응답에는 이 헤더가 없다.
+
+**사용자 결정 (2026-10-07).**
+1. 처음에는 PC에서만 본다 (바인드는 지금처럼 127.0.0.1). 밖에서의 상황 확인은 Telegram으로 한다.
+2. `theora ui`는 엔진과 **별개 프로세스**로 남는다. 엔진의 재빌드 교체·재시작·정지 중에도 UI가 떠 있어야 하기 때문이다. Telegram도 같은 프로세스에서 돈다.
+3. 설정 편집은 UI에서 한다 ("UI로 쓰다가 설정 바꾸려고 CLI를 여는 불편한 짓은 하지 않는다"). Role·모델 편집에 fast mode(`service_tier: priority`)를 포함한다. 엔진 시작·정지, provider 연결·해제, Goal 추가도 UI에서 한다.
+4. 한도는 Codex·Claude·xAI 셋 다 보인다. 출처가 없는 값(절대 토큰 한도, 청구일, 달러 비용, xAI 주간 풀)은 만들지 않는다.
+5. Telegram은 `/status` 조회와 알림 셋: needs_input 질문(답장이 곧 answer), Task blocked·Maestro escalate, Goal 완료·release 결과. 한도 경고 알림은 넣지 않는다.
+6. 여러 프로젝트·provider당 여러 계정은 **나중에** 한다 (급하지 않다). 이번에는 프로젝트 하나·provider당 계정 하나이되, 화면은 목록 구조(사이드바 프로젝트 목록, provider별 계정 카드 목록)로 만들어 항목만 늘리면 되게 한다.
+7. `codex/console-ui`는 병합하지 않고 재료로 쓴다. Merge gate·환경·GitHub·위험 구역 설정 탭은 넣지 않는다.
+
+#### 17.11-1 프로세스와 신호
+
+- **`theora ui`가 운영 창구다.** `127.0.0.1:7470`(§16.1)의 HTTP와 Telegram long polling(17.11-4)을 한 프로세스에서 돌린다. 엔진(`theora run`)이 없어도 뜨고, 엔진이 재빌드로 자식을 바꾸거나 멈춰도 계속 산다.
+- **엔진 신호.** `theora ui`는 §17.8-3대로 `127.0.0.1:7471`(주입 주소)에 접속을 하나 유지한다. 바이트를 받거나 접속이 새로 성립하면(엔진이 막 떴다) "바뀜"으로 보고 SSE 구독자 전원과 Telegram 알림 판정에 알린다. 접속이 끊기면 "엔진 신호 없음"을 알리고 10초마다 재접속한다. 엔진 상태는 지금처럼 `run.lock`의 pid·`processAlive`와 `run.state`로 판정한다.
+- **SSE.** `GET /events`는 `text/event-stream`이다. 연결 직후와 바뀔 때마다 데이터 없는 `event: changed`를, 7471 접속이 끊기거나 이어질 때 `event: engine`을 보낸다. 30초마다 주석 줄(`: keepalive`)을 쓴다. 페이지는 두 event에 `/api/snapshot`을 다시 가져온다. polling은 SSE가 끊긴 동안의 60초 fallback뿐이다. 브라우저 `EventSource`가 스스로 재접속하므로 UI 재시작(아래) 뒤에도 페이지는 그대로다.
+- **엔진 시작.** `POST /engine/start`: `run.lock`의 pid가 살아 있으면 409. 아니면 UI 자신의 실행 파일(`os.Executable`)로 `run --project <path>`를 시작한다. stdout·stderr는 `.theora/runtime/run.log`에 append(0600)하고 stdin은 없다. 프로세스 그룹 플래그는 두지 않는다 (§3.2 플랫폼 분기 금지). 그래서 UI를 띄운 터미널의 Ctrl+C는 엔진에도 간다. 화면의 `엔진 정지` 버튼 툴팁에 이것을 한 줄로 적는다. 시작한 프로세스를 `Wait`하는 goroutine 하나가 종료 코드를 로그에 남기고 "바뀜"을 알린다. UI가 먼저 끝나도 엔진은 계속 돈다.
+- **엔진 정지.** `POST /engine/stop`: 엔진이 안 떠 있으면 409. `.theora/runtime/stop` 파일을 만들고 7471에 접속했다 닫는다. 자식은 wake를 받을 때와 tick마다 이 파일을 보고, 있으면 자기 실행 ctx를 취소한다. 이후는 Ctrl+C와 같다 (§4.5: 열린 run은 `interrupted`, implement는 §17.2로 이어 간다). 자식이 exit 0으로 끝나면 부모도 0으로 끝난다 (`parentExit`). 부모는 첫 자식을 띄우기 전에 남은 `stop` 파일을 지운다. 교체 대기(§17.10) 중의 정지도 같다.
+- **UI 재시작.** UI의 `engine.BinaryRevision()`과 `run.state`의 `binary_revision`(실행 중 자식)이 다르고 `.theora/runtime/next`가 가리키는 파일이 있으면 화면이 "새 버전 있음"과 `UI 재시작` 버튼을 보인다. `POST /ui/restart`: 응답을 보낸 뒤 listener와 Telegram polling을 닫고, `next`의 바이너리로 같은 인자의 `ui`를 시작한 뒤 exit 0. 새 UI는 production 주소 7470의 listen이 실패하면 5초 동안 200ms 간격으로 다시 시도한다 (테스트는 주입 주소를 쓴다).
+
+#### 17.11-2 화면
+
+정적 자원은 `cmd/theora/console/`의 `index.html`·`console.css`·`console.js`(필요하면 `views.js`)이며 embed한다. 외부 자원은 없고 CSP는 `default-src 'self'`(`codex/console-ui`의 헤더 그대로)다. `/`가 이 콘솔이다. 기존 `ui.html`은 지운다. §16.1의 텍스트 경로(`/status`·`/log`·`/run`·`/usage`)는 CLI와 같은 결과를 내는 경로로 남는다. `/tasks`·`/done`·`/projects`·`/usage-view`·`/settings`·`/settings/<tab>`은 같은 `index.html`을 주고 JS가 경로로 화면을 고른다. `codex/console-ui`의 `console.css`·`views.js`·`console.js`는 복사해서 고쳐 써도 된다. 복사하면 PR 설명에 출처 커밋(70a290b0)을 적는다.
+
+**공통 틀 (스크린샷 1·7).** 왼쪽 사이드바(접으면 아이콘만): 로고 "Theora / 로컬 콘솔", 탐색(프로젝트·Task 보드·완료·사용량·설정), "프로젝트" 목록(지금은 현재 프로젝트 하나: 이름 첫 글자 아바타, 이름, 통합 브랜치), 맨 아래 **한도 카드**(17.11-3)와 "로컬 사용자". 위쪽 막대: 화면 제목, 필터, 상태 카운터 `Blocked n · Running n · Ready n · Pending n · 완료 n →`, 엔진 상태와 버튼(`엔진 시작`, 실행 중이면 `엔진 정지`. 부모는 살아 있고 자식이 바뀌는 동안은 "재시작 중"), `UI 재시작`(조건부), 테마 전환, **알림 종**(받은편지함 개수 배지). 다크 테마와 좁은 화면(사이드바 자동 접힘)을 지원한다. 데이터가 없으면 빈 상태 문구다. 샘플 데이터는 넣지 않는다.
+
+**받은편지함 (알림 종).** 사람이 볼 것만 모은다: needs_input Task(질문 본문), needs_input이 아닌 blocked Task(사유), Maestro `escalate`·한도 알림(`store.MaestroNotices`), 마지막 release run이 `merged`가 아닌 결과로 끝남(§17.9 상태 표시와 같은 문구), `run.state`의 `auth_paused`·`push_failed`. 항목을 누르면 해당 Task 상세가 열린다. closed Goal의 Task는 넣지 않는다.
+
+**Task 보드 (스크린샷 1·4).**
+- 필터: Goal 선택(closed·done Goal 제외), 검색(id·제목·spec). 프로젝트 선택은 하나뿐이라 넣지 않는다.
+- 상태 그룹 순서는 `Blocked → Running → Ready → Pending`(사람이 볼 것이 위)이며 그룹은 접힌다. `done` Task와 **closed Goal의 Task는 보드에 없다** (`완료 n →`가 완료 화면으로 간다).
+- 열: Goal(제목·id) / Task id / 제목 / 상태 배지와 보조 문구 / attempt / touches / 갱신(상대 시각, `updated_at`). 보조 문구: blocked는 `!` 표시와 사유 첫 줄(needs_input이면 질문 첫 줄), running은 `<stage> · r<round>`, pending은 `대기: <미완료 선행 Task id들>`, ready는 `다음 선택 예정`.
+- 행을 누르면 오른쪽 **상세 패널**: Goal·Task id, 제목, 상태 배지, `attempt n`, 동작 버튼(blocked면 `재시도`, needs_input이면 `답변`, running이면 `지시`(§17.5 tell)), 확대·닫기. `Goal 닫기`는 개요 탭 안에 둔다. 탭 둘:
+  - **로그**: run마다 머리줄 `run <id> <goal>/<task>/a<attempt>/<stage>-r<round> [<status>]`, 그 아래 event 한 줄씩 `시각 · [kind 칩] · 요약`. 오른쪽 위 `원본` 토글은 지금의 `/log` 텍스트를 보인다. 요약 규칙은 `/api/log`(17.11-5)가 정한다. 새 event는 `changed` 때 `after`로 받아 끝에 붙이고, 맨 아래를 보고 있으면 따라 내려간다.
+  - **개요**: spec(원문, 접힘), 선행·후행 Task, touches, merged_commit, run 표(id·attempt·round·stage·status·failure·시작·종료·uncached 입력·출력), `Goal 닫기`.
+- 답변·지시·Goal 닫기 입력창은 SSE 갱신과 무관하게 보존된다 (보드는 바뀐 행만 다시 그린다).
+
+**완료.** done Task 목록(검색, 50개씩 페이지). 열: Goal / Task / 제목 / attempt / merged_commit(12자) / 완료 시각. closed Goal의 done Task도 보이며 Goal 이름 옆에 `closed` 배지를 단다.
+
+**프로젝트 (스크린샷 5).** 왼쪽 표에 프로젝트 한 행(이름, 경로, 진행 `done/전체` %, 실행 수, 대기 수). 오른쪽 상세에 Goal 표(제목·id, 상태 배지 `open|done|closed`, 진행 n/m). 위쪽 `Goal 추가` 버튼은 Goal JSON을 붙여 넣는 대화상자이며 `POST /goal/add`로 `theora goal add`와 같은 검증·저장을 한다. `새 프로젝트`는 넣지 않는다.
+
+**사용량 (스크린샷 6).** 탭 셋 `Goal별 / 역할별 / 계정별`. 위쪽 요약은 사용자의 비용 지표 순서대로 **uncached 입력**(= input − cached) · 전체 입력(캐시 포함) · 출력 · run 수다. Goal별·역할별 표의 열도 같은 순서이며 막대는 uncached 입력 기준이다. 역할별은 run의 stage별 집계(`store.StageUsage`)다. 계정별은 provider 그룹(Codex·Claude·xAI)마다 계정 한 행: 창별 막대(라벨 칩 `5h`·`1주`·`1주 · Fable` 등, 사용률 %), 리셋까지 남은 시간. 오른쪽 상세에 플랜, credits 잔액(Codex), 각 창의 리셋 시각, 관측 시각("n분 전"), 마지막 조회 오류. 절대 토큰 한도·청구일·달러는 없다. 연결 안 된 provider는 "연결 안 됨"과 설정 화면 링크. 기간 선택은 넣지 않는다 (runs 전체 누적).
+
+**설정 (스크린샷 2·3).** 왼쪽 탭: `Provider 계정 / Role·모델 / 알림`.
+- **Provider 계정**: provider 그룹마다 계정 행(account_id 또는 "계정", 연결 상태, 토큰 만료 시각)과 `연결`·`연결 해제` 버튼. provider당 하나라 `계정 추가` 대신 연결 안 됐을 때의 `연결` 버튼이 있다.
+- **Role·모델**: 역할 카드 셋(Implementer "Task worktree에서 구현", Reviewer "독립 diff 검토", Maestro "Goal 조정"). 카드마다 provider 선택, 모델(입력칸 + 후보 목록. 후보는 Codex 카탈로그 `Client.Catalog`의 키, xAI `/v1/models`의 `id`, 지금 설정값. 가져오지 못하면 입력칸만), effort 단계 슬라이더(codex `low·medium·high·xhigh`, claude `low·medium·high`, xai `low·high`. 지금 값이 목록에 없으면 그 값을 한 단계로 더해 보인다), **fast mode 토글**(provider가 codex일 때만 켤 수 있다. 켜면 `service_tier: "priority"`, 끄면 키 없음), 접힌 "고급"에 `context_tokens`(0 = 자동, §17.1). 파일 경로 `.theora/config/theora.json`과 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용" 문구. `저장` 버튼은 바뀐 것이 있을 때만 켜진다.
+- **알림**: Telegram 봇 토큰 입력과 `확인`, 연결 대기 중인 chat 표시와 `이 chat 연결`, 연결된 chat 이름, `테스트 메시지`, `연결 해제` (17.11-4).
+
+#### 17.11-3 provider 한도
+
+**표현.** `core/codex`에:
+
+```go
+type Quota struct {
+	Plan    string        // codex plan_type. 없으면 ""
+	Credits string        // codex credits.balance 원문. 없거나 unlimited면 ""
+	Windows []QuotaWindow
+}
+type QuotaWindow struct {
+	Label       string    // "5h", "1주", "1주 · Fable", "요청", "토큰"
+	UsedPercent float64   // 0~100
+	ResetsAt    time.Time // 모르면 zero
+	Severity    string    // claude의 severity. 그 밖은 ""
+}
+func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL이 비면 ErrQuotaUnsupported
+func QuotaFromHeaders(h http.Header) []QuotaWindow         // xAI 요청·토큰 창 (0~2개)
+```
+
+- **Codex** (`CodexOptions`의 `QuotaURL` = wham/usage): `primary_window`·`secondary_window` 중 null이 아닌 것마다 창 하나. 라벨은 `limit_window_seconds`로 정한다: 18000 → `5h`, 604800 → `1주`, 그 밖은 `<시간>h`. `ResetsAt`은 `reset_at`. `used_percent`가 0~100 밖이면 그 창은 버린다.
+- **Claude** (`claude.Options`의 `QuotaURL` = oauth/usage): `limits[]`마다 창 하나. 라벨은 kind로 정한다: `session` → `5h`, `weekly_all` → `1주`, `weekly_scoped` → `1주 · <scope.model.display_name>`(없으면 `1주 · 모델`), 그 밖은 kind 원문. `percent`·`resets_at`·`severity`를 옮긴다.
+- **xAI**: `QuotaURL` 없음. `x-ratelimit-limit-requests`·`x-ratelimit-remaining-requests` 짝과 `-tokens` 짝이 각각 정수이고 limit > 0이면 창 하나씩(`요청`, `토큰`, `UsedPercent = 100 × (1 − remaining/limit)`, `ResetsAt` zero). `Options.QuotaHeaders`가 참이면(xAI만) `Client`가 응답 헤더의 이 값을 `Response.Quota`에 담는다.
+- 조회 요청은 `Client`의 기존 인증 경로(만료면 refresh, 401이면 한 번 refresh 뒤 재시도, 오류 본문 scrub)를 쓴다. 응답 본문은 64KiB까지 읽는다. JSON 형식이 다르면 `ErrQuotaFormat`.
+
+**여러 프로세스의 refresh.** 지금 refresh 직렬화는 프로세스 안의 mutex뿐이다. 한도 조회·로그인을 `theora ui`도 하게 되면 엔진과 UI가 같은 `<provider>-auth.json`을 동시에 refresh해서, 회전된 refresh token으로 서로를 무효로 만들 수 있다. 그래서 `Auth.Refresh`는 `<auth 파일>.lock`(O_EXCL, 0600, 내용은 pid)을 잡은 뒤 파일을 다시 읽는다. 파일의 access token이 메모리의 것과 다르고 만료 5분 전이 아니면 그것을 받아들이고 refresh하지 않는다. lock 파일이 2분보다 오래됐으면 지우고 다시 잡는다(죽은 프로세스). 30초 안에 못 잡으면 `ErrRefreshBusy`. 로그인 저장과 `Logout`도 이 lock을 잡는다.
+
+**저장.** store 새 표 `quotas(provider TEXT PRIMARY KEY, observed_at TEXT, plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '', windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT)`. `SaveQuota(ctx, provider, q, at)`는 값과 `observed_at`을 바꾸고 오류를 비운다. `SaveQuotaError(ctx, provider, msg, at)`는 오류와 `error_at`만 바꾸고 마지막 성공 값은 남긴다. `Quotas(ctx)`는 provider 순 목록이다.
+
+**누가 언제 가져오나.**
+- Codex·Claude: `theora ui`가 `GET /api/quotas`(사용량 화면·한도 카드·Telegram `/status`)를 받을 때, 연결된 provider 중 마지막 조회(`observed_at`과 `error_at` 중 늦은 것)가 60초보다 오래된 것만 조회한다. 같은 provider의 조회는 동시에 하나(mutex)이고 제한 시간은 15초다. 엔진은 조회하지 않는다.
+- xAI: 엔진 자식의 `fileProvider.Complete`가 xai 응답의 `Response.Quota`가 비어 있지 않으면 `SaveQuota`한다. 엔진이 xAI를 쓰지 않으면 값이 오래된 채로 남고 화면은 관측 시각을 보인다. 계정 상세에 "xAI 주간 사용량은 grok.com 설정에서만 보인다" 한 줄을 둔다.
+
+**한도 카드 (사이드바 맨 아래, 스크린샷 1·7).** 접힌 상태는 선택한 provider 한 장이다: `<Provider> · <account_id 앞부분>`, 사용률이 가장 높은 창의 %와 라벨 칩. 누르면 provider별 카드 목록이 펼쳐진다: 카드마다 연결 점, 계정, 대표 창 라벨·%, 막대, 리셋까지 남은 시간, 나머지 창 줄들(`1주 49%` 등). severity가 normal이 아니거나 80% 이상이면 막대를 경고색으로 그린다. 선택은 표시 대상만 바꾸며 `localStorage`에 기억한다 (실패해도 화면은 그려진다). 접힌 사이드바에서는 같은 목록을 popover로 띄운다.
+
+#### 17.11-4 Telegram
+
+**설정 파일.** `.theora/config/telegram.json` (0600): `{"token": "<봇 토큰>", "chat_id": <정수, 0 = 미연결>, "chat_title": "<표시용>"}`. 봇 토큰은 비밀이므로 `theora.json`에 넣지 않는다 (`<provider>-auth.json`과 같은 취급, §13). 이 파일은 UI의 알림 탭(`POST /telegram/*`)만 쓴다. 파일이 없으면 Telegram은 꺼져 있다.
+
+**연결 절차.** (1) 사용자가 @BotFather에서 만든 토큰을 붙여 넣고 `확인` → UI가 `getMe`로 검증하고 파일에 저장한다(`chat_id` 0). (2) 사용자가 봇에게 아무 메시지나 보낸다. polling이 개인 chat(`chat.type == "private"`)의 메시지를 받으면 화면에 "연결 대기: <이름> (@username)"을 보인다 (메모리에만 둔다). (3) `이 chat 연결` → 파일에 `chat_id`·`chat_title`을 쓴다. 그 뒤 그 chat 말고는 어떤 update에도 응답하지 않는다. 연결 직후 알림 대상 중 지금 참인 것은 보낸 것으로 기록만 하고 보내지 않는다 (지난 사건이 한꺼번에 오지 않게).
+
+**polling.** `theora ui` 안 goroutine 하나가 `getUpdates`(`timeout=50`, `offset` = 마지막 update_id+1, `allowed_updates=["message"]`)를 돈다. offset은 메모리에만 있다. UI가 재시작하면 Telegram이 확인 안 된 update를 다시 주지만, 답장은 store 전이가 거부하므로 두 번 적용되지 않는다. 네트워크 오류는 5초부터 2배씩 최대 5분 간격으로 다시 시도한다. 401이면 멈추고 알림 탭에 "토큰 거부"를 보인다. HTTP는 `net/http`·`encoding/json`만 쓰고, 토큰이 든 URL은 로그·오류 문구에서 `<token>`으로 가린다.
+
+**알림 대상과 중복 방지.** UI가 "바뀜"을 받을 때와 60초마다 store를 읽어 아래 키를 만든다. `telegram_messages`에 없는 키만 보낸다. closed Goal의 Task는 대상이 아니다. 보내기에 실패하면 기록하지 않고 다음 판정에서 다시 시도한다.
+
+| 대상 | 키 | 메시지 |
+| --- | --- | --- |
+| needs_input Task | `input:<goal>/<task>:<마지막 run id>` | `❓ <goal>/<task> <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
+| 그 밖의 blocked Task | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ <goal>/<task> <제목>` + 사유 |
+| Maestro escalate·한도 | `maestro:<goal>/<task>:<notice의 event seq>` | `🧭 <goal>/<task>` + 문구 |
+| Goal 완료 | `goal:<goal>` (`graph.GoalStatus`가 done이고 closed 아님) | `✅ Goal <id> <제목> 완료 (<n> Tasks)` |
+| release 결과 | `release:<run id>` (닫힌 release run) | §17.9 상태 표시 한 줄 + PR URL |
+
+**표 `telegram_messages`.** `(key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL)`. 연결 직후의 "기록만"은 `message_id` 0이다. 다른 chat을 연결해도 행은 지우지 않는다 (키는 사건 단위라 다시 보내지 않는다).
+
+**받는 것.**
+- **답장.** `reply_to_message.message_id`가 `input:` 키 행의 `message_id`이면 `store.Answer(ref, text, "human")` 뒤 7471에 접속(wake)하고 "답변을 기록했습니다"로 답한다. 전이가 거부되면 "이미 처리됨: <오류 한 줄>". 다른 메시지에 대한 답장에는 "질문(❓) 메시지에 답장하세요".
+- **`/status`.** 한 메시지로 보낸다: 엔진 `running|stopped`(+ auth_paused·push_failed가 있으면 그 줄), Running Task들(`<goal>/<task> <stage> r<round> <경과>`), 받은편지함 개수와 needs_input 목록(Task id + 질문 첫 줄), 한도(provider마다 창 라벨·%·리셋까지 남은 시간. 60초 규칙대로 조회), 마지막 release 한 줄. 4,000자를 넘으면 목록을 자르고 `… 외 n개`.
+- **`/help`.** 위 두 가지 설명. 그 밖의 텍스트에는 `/help` 안내.
+
+#### 17.11-5 HTTP 경로
+
+GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대로 받는다. 새 POST의 본문은 `application/json`(64KiB 상한, 모르는 필드 거부)이고, 기존 네 경로(`/task/answer`·`/task/retry`·`/task/tell`·`/goal/close`)는 form 그대로다. 새 경로의 오류 응답은 `{"error": "<한 줄>"}`이며 상태 코드는 §17.3 규칙(인자 400, 전이 거부·상태 충돌 409, 그 밖 500)을 따른다. store를 바꾸는 쓰기는 성공 뒤 7471에 접속한다 (§17.8-2).
+
+| 경로 | 내용 |
+| --- | --- |
+| `GET /api/snapshot` | `{project:{name,path,branch,release_branch}, engine:{state,pid,revision,ui_revision,next_ready,restarts,last_exit,auth_paused,push_failed}, counts:{blocked,running,ready,pending,done}, goals:[{id,title,status,closed,done,total}], tasks:[…], inbox:[{kind,goal,task,title,text,at}], release:{…} 또는 null}`. `tasks`는 done이 아니고 closed Goal이 아닌 Task: `{goal,id,title,status,attempt,blocked_reason,touches,deps:[미완료 선행 id],stage,round,updated_at}` (`stage`·`round`는 running일 때 열린 run의 값). |
+| `GET /api/done?q=&page=` | 완료 화면 행과 전체 개수. |
+| `GET /api/task/<goal>/<task>` | Task 전체 필드, spec, 선행·후행, runs(개요 탭 열). |
+| `GET /api/log/<goal>/<task>?attempt=&run=&after=` | `[{run,header,events:[{seq,at,kind,label,text}]}]`. `after`(event seq)가 있으면 그 뒤 event만. 요약 규칙: `model_request` → label `요청`, text `items <n>개`. `model_response` → `응답`, `in <input> / cached <cached> / out <output>` + 첫 message text 200자. `tool_call` → 도구 이름, 인자 원문 160자. `tool_result` → `결과`, 첫 줄 160자 + 전체 길이. `note` → payload 최상위 키 이름(예 `needs_input`, `operator_answer`, `operator_action`)이 label이고, text는 그 값에서 사람이 읽을 부분(질문·답·사유. 없으면 JSON 160자). 자르기는 rune 경계이며 끝에 `…`. |
+| `GET /api/usage?by=goal\|stage` | 행 `{id,runs,failed,uncached,input,cached,output}`과 합계. |
+| `GET /api/quotas` | 17.11-3의 60초 규칙으로 조회한 뒤 `[{provider,connected,account,plan,credits,windows,observed_at,error,error_at}]`. |
+| `GET /api/settings` | `{roles, revision, accounts:[{provider,connected,account_id,expires_at,error}], models:{codex:[…],xai:[…]}, telegram:{configured,chat_title,pending,error}}`. 토큰은 어떤 형태로도 내보내지 않는다. |
+| `GET /events` | 17.11-1의 SSE. |
+| `POST /settings/roles` | `{revision, roles}` → 17.11-6의 `config.SaveRoles`. 성공 `{revision}`, revision 불일치 409. |
+| `POST /provider/connect` | `{provider}`. codex: `codex.Login`을 goroutine으로 시작하고(127.0.0.1:1455 callback, 기존 제한 시간) authorize URL을 `{url}`로 돌려준다. 페이지가 그 URL을 새 탭으로 연다. 로그인이 끝나면 "바뀜"을 알린다. 진행 중인 로그인이 있으면 409. claude·xai: §16.3의 CLI 자격 가져오기를 바로 하고 `{}`. 이미 연결돼 있으면 409. |
+| `POST /provider/disconnect` | `{provider}` → `codex.Logout`. |
+| `POST /goal/add` | Goal JSON 원문 → `theora goal add`와 같은 검증과 `store.AddGoal`. |
+| `POST /engine/start`, `/engine/stop`, `/ui/restart` | 17.11-1. |
+| `POST /telegram/token` | `{token}` → `getMe` 검증 뒤 저장(`chat_id` 0). |
+| `POST /telegram/bind` | `{chat_id}` → 연결 대기 chat과 같을 때만 저장. |
+| `POST /telegram/test` | 연결된 chat에 "Theora 테스트" 전송. |
+| `POST /telegram/unbind` | 파일 삭제. |
+
+#### 17.11-6 설정 저장 (`roles`만)
+
+`core/config`에 `func SaveRoles(path string, roles Roles, revision string) (string, error)`와 sentinel `ErrConfigChanged`를 둔다. revision은 파일 원본 바이트의 sha256 hex다. 절차: (1) 파일을 읽어 revision을 비교한다 (다르면 `ErrConfigChanged`). (2) 최상위 object를 `map[string]json.RawMessage`로 읽어 `roles`만 `{implementer, reviewer, maestro}`(각각 `provider`·`model`·`effort`, 비어 있지 않은 `service_tier`, 0이 아닌 `context_tokens`)로 바꾼다. 다른 키의 원문은 그대로다 (기본값을 파일에 박지 않는다. 키 순서는 Go의 map 정렬을 따른다). (3) 같은 디렉터리의 임시 파일(0600)에 쓰고 `Load`로 검증한다. 실패하면 임시 파일을 지우고 `Load`의 오류를 돌려준다 (UI는 400). (4) rename으로 바꾸고 새 revision을 돌려준다. 같은 프로세스 안의 동시 저장은 mutex로 직렬화한다. 엔진은 설정을 시작 때만 읽으므로 실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용된다 (화면 문구).
+
+#### 17.11-7 예산과 바뀌는 문장
+
+- §3.1의 `cmd/theora` 상한을 2,000에서 **3,000**으로 올린다 (지금 1,821. 콘솔 API·엔진 제어·Telegram·설정·한도 조회). SQLite 테이블 수 상한을 5에서 **7**로 올린다 (`quotas`, `telegram_messages`). `core/policy`의 표 수는 `quota-source`가, `cmd/theora` 상한은 `console-read`가 같은 PR에서 고친다. JS·CSS·HTML은 logical line에 세지 않는다 (§16.1).
+- 이 설계 PR이 고친다: §1.3의 여러 프로젝트·여러 계정 문장(이 절의 결정 6), §10 CLI 표의 `theora ui` 설명, §13(UI가 쓰는 것과 비밀 파일 `telegram.json`), §16.1의 `/` 설명과 "꾸밈 없음", §17.3의 페이지 단락(이 절이 대체), §17.8-3의 "대시보드 Task와 함께"(`console-read`가 구현).
+- 바뀌지 않는 것: 엔진의 실행 규칙, §16.1의 텍스트 경로, CLI 명령, 127.0.0.1 바인드.
+
+#### 17.11-8 Task (Goal `p2-console`, 순서대로)
+
+1. **`quota-source`** — `core/codex`의 `Quota`·`Client.Quota`·`QuotaFromHeaders`·`Response.Quota`, `CodexOptions`·`claude.Options`의 `QuotaURL`, xAI의 `QuotaHeaders`, 프로세스 간 refresh lock. `core/store`의 `quotas`·`telegram_messages` 표 생성과 quota 메서드. `fileProvider`의 xAI `SaveQuota`. 완료 조건: `TestCodexQuotaDecodesWhamUsage`(primary 주간 88%, secondary null, credits), `TestClaudeQuotaDecodesLimits`(session·weekly_all·weekly_scoped(Fable)·severity), `TestXAIQuotaFromHeaders`(요청·토큰 창, 짝이 빠지면 그 창 없음), `TestQuotaRefreshesOnce`(401 → refresh → 재시도 한 번), `TestRefreshLockAdoptsOtherProcessToken`(파일의 새 토큰을 받아들이고 token 요청 없음), `TestRefreshLockStale`(2분 넘은 lock 제거), `TestStoreQuotaKeepsLastGoodOnError`, `TestFileProviderSavesXAIQuota`. fixture JSON은 이 절의 관측 필드 이름 그대로이며 실제 계정 값(account_id·email·user_id)은 넣지 않는다. 변경 허용 경로: `core/codex/**`, `core/claude/**`, `core/store/**`, `core/policy/**`(표 수), `cmd/theora/run.go`·`run_test.go`, `docs/core/DESIGN.md`(§3.1·§3.4·§5 표 목록만).
+2. **`console-read`** — `cmd/theora/console/` 정적 자원과 17.11-2의 모든 화면(쓰기 버튼은 자리만 두고 동작은 3), 17.11-1의 SSE와 7471 유지 접속, 17.11-5의 GET 경로, `ui.html` 삭제와 `/` 교체. 완료 조건: `TestConsoleSnapshotHidesClosedAndDone`, `TestConsoleSnapshotInboxKinds`(needs_input·blocked·maestro·release·auth_paused), `TestConsoleTaskDepsAndStage`(pending의 미완료 선행, running의 stage·round), `TestConsoleLogSummaries`(kind별 요약, rune 경계 자르기, `after`), `TestConsoleUsageUncachedFirst`, `TestConsoleQuotasFetchAtMostEvery60s`(가짜 조회기, 60초 안 두 번째 요청은 조회 없음), `TestConsoleEventsStreamOnWake`(임시 wake 포트의 `\n` → `event: changed`, 접속 끊김 → `event: engine`), `TestConsoleRoutesAndHeaders`(경로 allowlist, 405, 404, CSP, Host 403), 기존 `TestUIServesStatusLogAndRunState` 유지. 변경 허용 경로: `cmd/theora/**`, `core/store/**`(읽기 쿼리만), `core/policy/**`(cmd 상한만), `docs/core/DESIGN.md`(§3.1·§16.1만).
+3. **`console-write`** — 17.11-5의 POST 경로(Telegram 제외), 17.11-6의 `config.SaveRoles`, 17.11-1의 엔진 시작·정지·UI 재시작(자식의 `stop` 파일 확인, 부모의 시작 전 삭제), 화면의 쓰기 동작(답변·재시도·지시·Goal 닫기·Goal 추가·Role·모델 저장·fast mode·provider 연결·해제). 완료 조건: `TestSaveRolesKeepsOtherKeys`(기본값을 쓰지 않고 다른 키 원문 유지, maestro 키 명시), `TestSaveRolesRevisionConflict`, `TestSaveRolesInvalidLeavesFile`(claude에 service_tier → 오류, 파일 그대로), `TestConsoleEngineStartStop`(가짜 실행기: 실행 중이면 start 409, stop은 파일 생성 + wake), `TestRunChildStopsOnStopFile`(stop 파일 + wake → 자식 exit 0, 부모 종료), `TestRunParentClearsStaleStopFile`, `TestConsoleProviderConnectConflict`, `TestConsoleGoalAddMatchesCLI`, `TestConsoleWritesRejectForeignOrigin`. 변경 허용 경로: `cmd/theora/**`, `core/config/**`, `docs/core/DESIGN.md`(§11·§13만).
+4. **`telegram`** — 17.11-4 전부와 알림 탭의 동작. Telegram API는 `cmd/theora` 안에서 주입한 base URL(production `https://api.telegram.org`)로 부르고 테스트는 `httptest.Server`를 쓴다. 완료 조건: `TestTelegramBindOnlyPendingPrivateChat`, `TestTelegramIgnoresOtherChats`, `TestTelegramSeedsWithoutSending`(연결 직후 기존 대상은 기록만), `TestTelegramNotifiesOnce`(같은 키 두 번 판정 → 한 번 전송, 실패는 기록 없음), `TestTelegramReplyAnswersTask`(답장 → `Answer(by=human)` + wake, 두 번째 답장 → "이미 처리됨"), `TestTelegramStatusMessage`(4,000자 자르기 포함), `TestTelegramTokenNeverLogged`(오류·로그에 토큰 없음), `TestTelegramBackoff`. 변경 허용 경로: `cmd/theora/**`, `core/store/**`(`telegram_messages` 메서드), `docs/core/DESIGN.md`(§13만).
+
+`console-read`·`console-write`의 브라우저 동작은 Go 테스트가 보지 못한다. Goal이 끝나면 운영 세션이 실제 DB로 `theora ui`를 띄워 화면별로 확인하고 evidence를 `.theora/`에 남긴다. 고칠 것이 있으면 `p2-console-fix-<n>` Goal로 낸다.
