@@ -177,7 +177,11 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	provider.store = s
 	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider} {
 		if _, err := provider.client(ctx, name); err != nil {
-			return engine.Deps{}, err
+			// A restored cooldown belongs to request backoff, not startup failure.
+			var exhausted *codex.ErrAccountExhausted
+			if !errors.As(err, &exhausted) {
+				return engine.Deps{}, err
+			}
 		}
 	}
 	if logger == nil {

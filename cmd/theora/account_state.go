@@ -138,7 +138,7 @@ func withoutReasoning(input []codex.Item) []codex.Item {
 func (p *fileProvider) markAccountActive(provider, key string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.state.Accounts[key].State == "active" {
+	if p.state.Accounts[key].State == "active" || p.state.Accounts[key].State == "rejected" {
 		return
 	}
 	for other, state := range p.state.Accounts {

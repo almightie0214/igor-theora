@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+func TestRunDepsWithAccountCooldown(t *testing.T) {
+	for _, number := range []int{1, 2} {
+		t.Run(accountKey("xai", number), func(t *testing.T) { checkCooldownStart(t, number) })
+	}
+}
+
+func checkCooldownStart(t *testing.T, number int) {
+	dir := gitProject(t)
+	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// xAI avoids startup CLI-version and Codex-catalog requests. Every role
+	// has a known model/context configuration from the local fixture.
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
+	now := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+	until := now.Add(time.Hour)
+	key := accountKey("xai", number)
+	authPath := filepath.Join(dir, ".theora", "config", accountFileName("xai", number, ".json"))
+	writeProviderLogin(t, authPath, "xai", "fake-account", now.Add(24*time.Hour), now)
+	statePath := filepath.Join(dir, ".theora", "data", "accounts.state")
+	saved := accountState{State: "exhausted", Until: until.Format(time.RFC3339), Reason: "limit", At: now}
+	if err := writeAccountState(statePath, accountsState{Accounts: map[string]accountState{key: saved}, CacheKeys: map[string]accountCache{}}); err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the actual dependency construction used by runEngine, not just
+	// the fileProvider constructor. Restored cooldown must not abort startup.
+	deps, closeDeps, err := runDeps(context.Background(), cfg, nil)
+	if err != nil {
+		t.Fatal("cooldown prevented dependency construction", err)
+	}
+	defer closeDeps()
+	p := deps.Provider.(*fileProvider)
+	p.now = func() time.Time { return now }
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		sendCompleted(w)
+	}))
+	defer srv.Close()
+	// Even with a ready client and injected endpoint, Complete cannot contact
+	// the exhausted account until its saved Until has elapsed.
+	if p.files[key] == nil {
+		p.files[key] = &providerFile{path: authPath}
+	}
+	if _, err := p.loadClient("xai", p.files[key]); err != nil {
+		t.Fatal(err)
+	}
+	switchClient(p, key, srv.URL, nil)
+	for i := 0; i < 2; i++ {
+		_, err := p.Complete(context.Background(), codex.Request{Provider: "xai", CacheKey: "startup"})
+		var exhausted *codex.ErrAccountExhausted
+		if !errors.As(err, &exhausted) || !exhausted.Until.Equal(until) || !errors.Is(err, codex.ErrProviderUnavailable) {
+			t.Fatal("cooldown did not reach request backoff", err)
+		}
+	}
+	if calls != 0 || readStateFile(t, statePath).Accounts[key] != saved {
+		t.Fatal("startup consumed or changed cooldown", calls)
+	}
+	if err := os.Remove(authPath); err != nil {
+		t.Fatal(err)
+	}
+	// A stale cooldown must not excuse a missing credential file at startup.
+	_, _, err = runDeps(context.Background(), cfg, nil)
+	assertProviderBody(t, err, "not logged in to xai; run theora login --provider xai")
+}

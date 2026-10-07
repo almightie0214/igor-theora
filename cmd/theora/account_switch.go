@@ -75,8 +75,14 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key string, 
 		return state
 	}
 	p.mu.Lock()
-	p.state.Accounts[key] = state
-	p.saveAccountState()
+	// Rejection lasts for the child lifetime, including overlapping requests
+	// whose success or exhaustion arrives after the rejection was recorded.
+	if prior := p.state.Accounts[key]; prior.State == "rejected" {
+		state = prior
+	} else {
+		p.state.Accounts[key] = state
+		p.saveAccountState()
+	}
 	p.mu.Unlock()
 	return state
 }
