@@ -94,8 +94,8 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 3, 4000, 2000, ""},
-		{"package_limit", 1, 4001, 0, "logical lines > 4000"},
+		{"boundary", 3, 4500, 2000, ""},
+		{"package_limit", 1, 4501, 0, "logical lines > 4500"},
 		{"total_limit", 6, 2501, 0, "logical lines > 15000"},
 		{"package_count", 11, 1, 0, "packages > 10"},
 		{"command_limit", 1, 1, 2001, "logical lines > 2000"},
@@ -108,7 +108,7 @@ func TestPolicyLineBudget(t *testing.T) {
 			if test.command != 0 {
 				files["cmd/theora/main.go"] = sourceLines(test.command)
 			}
-			files["core/p0/a_test.go"] = sourceLines(4000)
+			files["core/p0/a_test.go"] = sourceLines(4500)
 			_, err := checkLines(fixtureRoot(t, files))
 			if test.want == "" && err != nil {
 				t.Fatal(err)

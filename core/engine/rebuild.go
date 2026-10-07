@@ -70,11 +70,29 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	if !current || e.switching == nil || e.building != nil || e.maestro != nil || e.release != nil {
 		return nil
 	}
+	jobs := make([]*job, 0, len(e.active))
 	for _, j := range e.active {
+		jobs = append(jobs, j)
+	}
+	return e.switchAttempts(ctx, jobs)
+}
+
+// Hold one snapshot through cancellation. No checked implement can close or
+// open capture while another worker is checked, or in the gap before Run.stop.
+func (e *Engine) switchAttempts(ctx context.Context, jobs []*job) error {
+	e.stageMu.Lock()
+	defer e.stageMu.Unlock()
+	for _, j := range jobs {
 		safe, err := e.canSwitchAttempt(ctx, j)
 		if err != nil || !safe {
 			return err
 		}
+	}
+	for _, j := range jobs {
+		j.mu.Lock()
+		j.switching = true
+		j.mu.Unlock()
+		j.cancel()
 	}
 	return &ErrRestartInto{Binary: e.switching.binary}
 }

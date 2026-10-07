@@ -116,11 +116,12 @@ type outcome struct {
 	err   error
 }
 type job struct {
-	task   graph.Task
-	cancel context.CancelFunc
-	done   chan outcome
-	mu     sync.Mutex
-	last   attemptRun
+	task      graph.Task
+	cancel    context.CancelFunc
+	done      chan outcome
+	mu        sync.Mutex
+	last      attemptRun
+	switching bool // guarded by mu and the engine's stageMu
 }
 
 // Kept after close, until the worker opens its next run.
@@ -137,6 +138,7 @@ type Engine struct {
 	wake                    chan struct{}
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
+	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *maestroJob
 	release                 *maestroJob
 	finishedGoals           map[string]bool

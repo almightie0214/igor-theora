@@ -116,8 +116,13 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 
 func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) error {
 	if a.job != nil {
+		e.stageMu.Lock()
+		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
+		if a.job.switching {
+			return context.Canceled
+		}
 	}
 	a.stage, a.result, a.usage = stage, nil, store.Usage{}
 	id, err := e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID,
@@ -148,8 +153,13 @@ func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execu
 
 func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, patch string) error {
 	if a.job != nil {
+		e.stageMu.Lock()
+		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
+		if a.job.switching && cause == nil {
+			cause = context.Canceled
+		}
 	}
 	if a.runID == 0 {
 		return nil
