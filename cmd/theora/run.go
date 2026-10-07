@@ -30,6 +30,42 @@ func runConfigurationError(err error) bool {
 	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid)
 }
 
+func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
+	if a.child {
+		if err := requireRunRelease(ctx, cfg, checkGh); err != nil {
+			return 2, err
+		}
+	}
+	return runCommand(ctx, cfg, a, out, stderr, logger)
+}
+
+// Only the child checks release prerequisites, after config load and before
+// starting the engine. Other commands and the supervising parent do not.
+func requireRunRelease(ctx context.Context, cfg config.Config, checkGh func(context.Context, string) error) error {
+	if cfg.Project.ReleaseBranch == "" {
+		return nil
+	}
+	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
+	if err != nil {
+		return err
+	}
+	_, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
+	if err != nil || !exists {
+		return errors.New("release에는 upstream이 필요하다: git push -u <remote> <branch>")
+	}
+	if err := checkGh(ctx, cfg.Project.Path); err != nil {
+		return fmt.Errorf("release에는 gh 인증이 필요하다: gh auth login: %w", err)
+	}
+	return nil
+}
+
+func ghAuthStatus(ctx context.Context, project string) error {
+	cmd := exec.CommandContext(ctx, "gh", "auth", "status")
+	cmd.Dir = project
+	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
+	return cmd.Run()
+}
+
 type clock struct{}
 
 func (clock) Now() time.Time { return time.Now() }

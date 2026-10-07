@@ -23,6 +23,7 @@ type Config struct {
 type Project struct {
 	Path          string `json:"path"`
 	Branch        string `json:"branch"`
+	ReleaseBranch string `json:"release_branch"`
 	RoleContracts string `json:"role_contracts"`
 }
 
@@ -228,6 +229,9 @@ func (c Config) validate() error {
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
+	}
+	if c.Project.ReleaseBranch == c.Project.Branch {
+		return fmt.Errorf("project.release_branch must differ from project.branch")
 	}
 	if err := validateRoles(c.Roles); err != nil {
 		return err

@@ -38,7 +38,7 @@ func main() {
 	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr, wakeAddress))
 }
 
-func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string) int {
+func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, ghChecks ...func(context.Context, string) error) int {
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	arg, err := parseArguments(args, cwd)
 	if err != nil {
@@ -46,7 +46,11 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 		return 2
 	}
 	arg.wakeAt = wakeAt
-	code, err := dispatch(ctx, arg, cwd, out, stderr, logger)
+	checkGh := ghAuthStatus
+	if len(ghChecks) > 0 {
+		checkGh = ghChecks[0]
+	}
+	code, err := dispatch(ctx, arg, cwd, out, stderr, logger, checkGh)
 	if err != nil {
 		logger.Error(arg.command, "error", err)
 	}
@@ -152,7 +156,7 @@ func flagAllowed(command, name string) bool {
 	}
 }
 
-func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger) (int, error) {
+func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
 	switch a.command {
 	case "version":
 		version := "devel"
@@ -181,7 +185,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return resultCode(err), err
 	}
 	if a.command == "run" {
-		return runCommand(ctx, cfg, a, out, stderr, logger)
+		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
 	}
 	if a.command == "login" || a.command == "logout" {
 		err = authenticate(ctx, a.command, a.provider, cfg.Project.Path, out)
