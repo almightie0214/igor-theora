@@ -157,6 +157,9 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 	if b.cfg.ChatID == 0 || b.rejected {
 		return nil
 	}
+	if err := b.sendBriefings(ctx, s, time.Now()); err != nil {
+		return err
+	}
 	notices, err := telegramCandidates(ctx, s)
 	if err != nil {
 		return err

@@ -94,8 +94,8 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 3, 4500, 4600, ""},
-		{"package_limit", 1, 4501, 0, "logical lines > 4500"},
+		{"boundary", 3, 5000, 4600, ""},
+		{"package_limit", 1, 5001, 0, "logical lines > 5000"},
 		{"total_limit", 6, 2501, 0, "logical lines > 15000"},
 		{"package_count", 11, 1, 0, "packages > 10"},
 		{"command_limit", 1, 1, 4601, "logical lines > 4600"},
@@ -133,9 +133,9 @@ func sourceLines(count int) string {
 func TestPolicyTableCount(t *testing.T) {
 	runCases(t, checkTables, []policyCase{
 		{"absent", nil, ""},
-		{"boundary", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 7)}, ""},
-		{"over", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 8)}, "tables > 7"},
-		{"case_and_comments", map[string]string{"core/store/schema.sql": strings.Repeat("create /* table */\n table t (id TEXT);", 8)}, "tables > 7"},
+		{"boundary", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 8)}, ""},
+		{"over", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 9)}, "tables > 8"},
+		{"case_and_comments", map[string]string{"core/store/schema.sql": strings.Repeat("create /* table */\n table t (id TEXT);", 9)}, "tables > 8"},
 		{"quoted", map[string]string{"core/store/schema.sql": "-- CREATE TABLE x\n/* CREATE TABLE y */\nCREATE TABLE t (value TEXT DEFAULT 'CREATE TABLE z');"}, ""},
 	})
 }

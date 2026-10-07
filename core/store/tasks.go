@@ -201,7 +201,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 }
 
 func (s *Store) Goals(ctx context.Context) ([]graph.Goal, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,title,spec FROM goals ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT id,title,spec FROM goals WHERE id!='theora-briefer' ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("query goals: %w", err)
 	}

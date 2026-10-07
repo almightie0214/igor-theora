@@ -124,11 +124,12 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 			text = "상태 조회 실패"
 		}
 	case m.Text == "/help":
-		text = "/status: 엔진·Task·한도 상태 조회\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다"
-	case m.Reply != nil:
-		text = b.answer(ctx, s, m)
+		text = "/status: 엔진·Task·한도 상태 조회\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 텍스트는 담당자에게 브리핑을 요청합니다"
 	default:
-		text = "/help로 사용법을 확인하세요"
+		text = b.briefRequest(ctx, s, m, time.Now())
+	}
+	if text == "" {
+		return
 	}
 	if _, err := b.send(ctx, text, false); err != nil {
 		b.apiFailure(err)

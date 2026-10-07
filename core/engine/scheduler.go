@@ -46,6 +46,9 @@ func (e *Engine) admit(ctx context.Context) error {
 	if !e.canStart() {
 		return e.checkRelease(ctx)
 	}
+	if err := e.startBrief(ctx); err != nil {
+		return err
+	}
 	if err := e.startMaestro(ctx); err != nil {
 		return err
 	}
@@ -173,6 +176,9 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
+	if err := e.collectBrief(); err != nil {
+		return err
+	}
 	if err := e.collectMaestro(); err != nil {
 		return err
 	}
@@ -240,6 +246,10 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
+	brief := e.brief
+	if brief != nil {
+		brief.cancel()
+	}
 	release := e.release
 	if release != nil {
 		release.cancel()
@@ -276,7 +286,7 @@ func (e *Engine) stop(parent context.Context) error {
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	if err := waitReads(ctx, maestro, release); err != nil {
+	if err := waitReads(ctx, maestro, release, brief); err != nil {
 		return err
 	}
 	// A final tick records completed merges without admitting any new work.

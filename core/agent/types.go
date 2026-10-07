@@ -49,6 +49,7 @@ const (
 type Spec struct {
 	Role, Worktree, BaseCommit, CandidateCommit string
 	Actions                                     Actions
+	Brief                                       BriefActions
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the

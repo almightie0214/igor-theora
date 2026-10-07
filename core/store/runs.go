@@ -39,8 +39,8 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.Status != "" && run.Status != "running" {
 		return 0, fmt.Errorf("start run requires running status")
 	}
-	if run.Attempt < 0 || (run.Attempt == 0 && run.Stage != "maestro") || run.Round < 0 {
-		return 0, fmt.Errorf("start run requires positive attempt (maestro may use zero) and nonnegative round")
+	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true}[run.Stage]) || run.Round < 0 {
+		return 0, fmt.Errorf("start run requires positive attempt (maestro and brief may use zero) and nonnegative round")
 	}
 	if run.StartedAt.IsZero() {
 		return 0, fmt.Errorf("start run requires a nonzero start time")

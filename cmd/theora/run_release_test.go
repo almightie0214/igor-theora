@@ -17,7 +17,7 @@ func TestRunReleaseHostingWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	for _, branch := range []string{"", "release"} {
 		cfg.Project.ReleaseBranch = branch

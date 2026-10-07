@@ -44,6 +44,7 @@ type Roles struct {
 	Implementer Role `json:"implementer"`
 	Reviewer    Role `json:"reviewer"`
 	Maestro     Role `json:"maestro"`
+	Briefer     Role `json:"briefer"`
 }
 
 type Limits struct {
@@ -91,6 +92,7 @@ func Default(projectPath, roleContracts string) Config {
 			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Maestro:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
+			Briefer:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Limits: Limits{
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
@@ -133,18 +135,8 @@ func Load(path string) (Config, error) {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return Config{}, fmt.Errorf("config must contain exactly one JSON object")
 	}
-	// Maestro inherits the decoded implementer, then applies only explicit keys.
-	cfg.Roles.Maestro = cfg.Roles.Implementer
-	if raw, ok := fields["roles"]; ok {
-		var roles map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &roles); err != nil {
-			return Config{}, fmt.Errorf("decode roles: %w", err)
-		}
-		if raw, ok := roles["maestro"]; ok {
-			if err := json.Unmarshal(raw, &cfg.Roles.Maestro); err != nil {
-				return Config{}, fmt.Errorf("decode roles.maestro: %w", err)
-			}
-		}
+	if err := inheritRoles(&cfg.Roles, fields["roles"]); err != nil {
+		return Config{}, err
 	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
@@ -279,6 +271,28 @@ func validateCommands(key string, commands [][]string) error {
 			if strings.ContainsRune(arg, 0) {
 				return fmt.Errorf("%s[%d] must not contain NUL", key, i)
 			}
+		}
+	}
+	return nil
+}
+
+func inheritRoles(roles *Roles, raw json.RawMessage) error {
+	var fields map[string]json.RawMessage
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return err
+		}
+	}
+	roles.Maestro = roles.Implementer
+	if data, ok := fields["maestro"]; ok {
+		if err := json.Unmarshal(data, &roles.Maestro); err != nil {
+			return err
+		}
+	}
+	roles.Briefer = roles.Maestro
+	if data, ok := fields["briefer"]; ok {
+		if err := json.Unmarshal(data, &roles.Briefer); err != nil {
+			return err
 		}
 	}
 	return nil

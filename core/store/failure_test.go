@@ -67,13 +67,14 @@ func TestEdgeFailureRollsBackGoal(t *testing.T) {
 		if err == nil {
 			t.Fatal("invalid edge accepted")
 		}
-		for _, table := range []string{"goals", "tasks", "task_edges"} {
+		// The reserved briefing Goal and Task predate the rejected insert.
+		for table, want := range map[string]int{"goals": 1, "tasks": 1, "task_edges": 0} {
 			var count int
 			if err := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil {
 				t.Fatal(err)
 			}
-			if count != 0 {
-				t.Fatalf("partial %s: %d", table, count)
+			if count != want {
+				t.Fatalf("partial %s: %d; want %d", table, count, want)
 			}
 		}
 	}

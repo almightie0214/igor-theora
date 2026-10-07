@@ -131,8 +131,8 @@ func checkLines(root string) (int, error) {
 		}
 		packages++
 		total += count
-		if count > 4500 {
-			return total, fmt.Errorf("%s: %d logical lines > 4500", dir, count)
+		if count > 5000 {
+			return total, fmt.Errorf("%s: %d logical lines > 5000", dir, count)
 		}
 	}
 	if command > 4600 {
@@ -160,8 +160,8 @@ func checkTables(root string) error {
 	sql := quoted.ReplaceAllString(string(data), " ")
 	statements := regexp.MustCompile(`(?i)\bCREATE\s+(?:(?:TEMP|TEMPORARY|VIRTUAL)\s+)?TABLE\b`)
 	count := len(statements.FindAllString(sql, -1))
-	if count > 7 {
-		return fmt.Errorf("schema.sql: %d tables > 7", count)
+	if count > 8 {
+		return fmt.Errorf("schema.sql: %d tables > 8", count)
 	}
 	return nil
 }

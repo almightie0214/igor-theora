@@ -163,9 +163,16 @@ func (b *telegramBot) call(ctx context.Context, token, method string, input, res
 }
 
 func (b *telegramBot) send(ctx context.Context, text string, force bool) (int64, error) {
+	return b.sendReply(ctx, text, force, 0)
+}
+
+func (b *telegramBot) sendReply(ctx context.Context, text string, force bool, reply int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	input := consoleRow{"chat_id": b.cfg.ChatID, "text": b.clean(text)}
+	if reply != 0 {
+		input["reply_to_message_id"] = reply
+	}
 	if force {
 		input["reply_markup"] = consoleRow{"force_reply": true}
 	}
