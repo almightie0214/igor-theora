@@ -35,27 +35,29 @@
     {
       "id": "console-write",
       "title": "콘솔 쓰기: 설정 roles 저장·fast mode, provider 연결·해제, Goal 추가, 엔진 시작·정지·UI 재시작·theora ui stop (§17.11-1·5·6)",
-      "spec": "읽을 DESIGN 절: §17.11-1(엔진 시작·정지·UI 재시작)·17.11-2(설정·상세 패널의 쓰기)·17.11-5의 POST 행(Telegram 제외)·17.11-6·17.11-8의 3, §17.3, §17.5(tell), §16.3(CLI 자격 가져오기), §8.1(Login), §10(goal add 검증), §4.5(Ctrl+C), §17.5의 부모 표(parentExit), §11, §13. core/config에 SaveRoles·ErrConfigChanged를 더한다(roles 키만 바꾸고 다른 키 원문 유지, 임시 파일 + Load 검증 + rename). 부모는 run.state의 parent에 pid를 쓰고, UI는 부모·자식 pid로 엔진 상태를 판정한다(§17.11-1 '엔진 상태'). 자식은 wake와 tick마다 .theora/runtime/stop을 보고 있으면 실행 ctx를 취소해 exit 0, 부모는 모든 반환 경로에서 parent.pid를 0으로 쓰고, 첫 자식 전에 자기 시작 시각보다 오래된 stop 파일만 지우고 다음 자식을 띄우기 전마다 stop 파일이 있으면 exit 0. theora ui stop과 ui.pid는 §17.11-1 'UI 재시작' 항목대로다. SaveRoles는 원래 maestro 키가 없고 값이 implementer와 같으면 maestro 키를 쓰지 않는다. 완료 조건 테스트는 §17.11-8의 3에 적힌 열두 개다.",
+      "spec": "읽을 DESIGN 절: §17.11-1(엔진 시작·정지·UI 재시작)·17.11-2(설정·상세 패널의 쓰기)·17.11-5의 POST 행(Telegram 제외)·17.11-6·17.11-8의 3, §17.3, §17.5(tell), §16.3(CLI 자격 가져오기), §8.1(Login), §10(goal add 검증), §4.5(Ctrl+C), §17.5의 부모 표(parentExit), §11, §13. core/config에 SaveRoles·ErrConfigChanged를 더한다(roles 키만 바꾸고 다른 키 원문 유지, 임시 파일 + Load 검증 + rename). 부모는 run.state의 parent에 pid를 쓰고, UI는 부모·자식 pid로 엔진 상태를 판정한다(§17.11-1 '엔진 상태'). 자식은 wake와 tick마다 .theora/runtime/stop을 보고 있으면 실행 ctx를 취소해 exit 0, 부모는 모든 반환 경로에서 parent.pid를 0으로 쓰고, 첫 자식 전에 자기 시작 시각보다 오래된 stop 파일만 지우고 다음 자식을 띄우기 전마다 stop 파일이 있으면 exit 0. theora ui stop과 ui.pid는 §17.11-1 'UI 재시작' 항목대로다(연결 거부면 kill하지 않음). 두 번째 부모는 parent.pid가 살아 있으면 거부한다. cmd/theora 상한 3,000을 넘으면 §3.1과 core/policy를 같은 PR에서 올린다. SaveRoles는 원래 maestro 키가 없고 값이 implementer와 같으면 maestro 키를 쓰지 않는다. 완료 조건 테스트는 §17.11-8의 3에 적힌 열세 개다.",
       "deps": [
         "console-read"
       ],
       "touches": [
         "cmd/theora/",
         "core/config/",
-        "docs/core/DESIGN.md"
+        "docs/core/DESIGN.md",
+        "core/policy/"
       ]
     },
     {
       "id": "telegram",
       "title": "Telegram 연결·알림·답장·/status (§17.11-4)",
-      "spec": "읽을 DESIGN 절: §17.11-4 전체·17.11-5의 /telegram 행·17.11-8의 4, §17.11-1(신호), §17.3(store.Answer), §17.9의 상태 표시, §17.5의 상태 표시(MaestroNotices), §13. telegram.json(0600)은 UI만 쓴다. getUpdates long polling·sendMessage는 cmd/theora 안에서 주입한 base URL로 부르고 테스트는 httptest.Server다. 알림 키와 메시지는 §17.11-4 표 그대로(escalate는 maestro run id, 한도는 limit note seq)이며 연결 직후 seed는 input: 키를 빼고 telegram_messages에 기록한다. 토큰은 로그·오류·UI 응답 어디에도 없다. 완료 조건 테스트는 §17.11-8의 4에 적힌 여덟 개다.",
+      "spec": "읽을 DESIGN 절: §17.11-4 전체·17.11-5의 /telegram 행·17.11-8의 4, §17.11-1(신호), §17.3(store.Answer), §17.9의 상태 표시, §17.5의 상태 표시(MaestroNotices), §13. telegram.json(0600)은 UI만 쓴다. getUpdates long polling·sendMessage는 cmd/theora 안에서 주입한 base URL로 부르고 테스트는 httptest.Server다. 알림 키와 메시지는 §17.11-4 표 그대로(escalate는 maestro run id, 한도는 limit note seq)이며 연결 직후 seed는 input: 키를 빼고 telegram_messages에 기록한다. 답장은 (chat_id, message_id)로 찾는다. 토큰은 로그·오류·UI 응답 어디에도 없다. cmd/theora 상한을 넘으면 §3.1과 core/policy를 같은 PR에서 올린다. 완료 조건 테스트는 §17.11-8의 4에 적힌 여덟 개다.",
       "deps": [
         "console-write"
       ],
       "touches": [
         "cmd/theora/",
         "core/store/",
-        "docs/core/DESIGN.md"
+        "docs/core/DESIGN.md",
+        "core/policy/"
       ]
     }
   ]
