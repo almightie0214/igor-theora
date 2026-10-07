@@ -234,7 +234,11 @@ func TestConsoleWritesRejectForeignOrigin(t *testing.T) {
 		req = httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out = httptest.NewRecorder()
 		h.ServeHTTP(out, req)
-		if out.Code != 405 || out.Header().Get("Allow") != "POST" {
+		if path == "/settings/roles" {
+			if out.Code != 200 || !strings.Contains(out.Header().Get("Content-Type"), "text/html") || !strings.Contains(out.Body.String(), "/static/console.js") {
+				t.Fatalf("roles page: %d %s", out.Code, out.Body)
+			}
+		} else if out.Code != 405 || out.Header().Get("Allow") != "POST" {
 			t.Fatalf("%s: %d", path, out.Code)
 		}
 	}

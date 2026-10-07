@@ -63,7 +63,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			}
 		}
 		method := uiMethod(r.URL.Path)
-		if r.Method != method {
+		if !uiAllows(method, r.Method) {
 			w.Header().Set("Allow", method)
 			uiRequestError(w, r, method+" only", http.StatusMethodNotAllowed)
 			return
@@ -72,7 +72,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			http.NotFound(w, r)
 			return
 		}
-		if method == http.MethodPost {
+		if r.Method == http.MethodPost {
 			if consoleWritePath(r.URL.Path) {
 				control.write(w, r, s)
 				return
@@ -96,7 +96,19 @@ func uiRequestError(w http.ResponseWriter, r *http.Request, message string, stat
 	http.Error(w, message, status)
 }
 
+func uiAllows(allowed, method string) bool {
+	for _, candidate := range strings.Split(allowed, ", ") {
+		if method == candidate {
+			return true
+		}
+	}
+	return false
+}
+
 func uiMethod(path string) string {
+	if path == "/settings/roles" {
+		return "GET, POST"
+	}
 	if consoleWritePath(path) {
 		return http.MethodPost
 	}
