@@ -288,6 +288,8 @@ func engineLimits(c config.Config) engine.Limits {
 type fileProvider struct {
 	mu     sync.Mutex
 	files  map[string]*providerFile
+	dir    string
+	order  accountOrderCache
 	logger *slog.Logger
 	store  *store.Store
 	wake   string
@@ -296,6 +298,7 @@ type fileProvider struct {
 }
 
 type providerFile struct {
+	mu      sync.Mutex
 	path    string
 	stamp   time.Time
 	current *codex.Client
@@ -307,7 +310,7 @@ func newFileProvider(project string, logger *slog.Logger) *fileProvider {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), logger: logger, wake: wakeAddress, now: time.Now,
+	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), logger: logger, wake: wakeAddress, now: time.Now,
 		latest: func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) }}
 	for _, name := range []string{"codex", "claude", "xai"} {
 		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
@@ -316,13 +319,38 @@ func newFileProvider(project string, logger *slog.Logger) *fileProvider {
 }
 
 func (p *fileProvider) client(ctx context.Context, name string) (*codex.Client, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	missing := &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
-	file := p.files[name]
-	if file == nil {
-		return nil, missing
+	if name == "" {
+		name = "codex"
 	}
+	p.mu.Lock()
+	keys := readAccountOrderIfChanged(p.dir, name, &p.order, p.logger)
+	key := name
+	if len(keys) != 0 {
+		key = keys[0]
+	}
+	file := p.files[key]
+	if file == nil && len(keys) != 0 {
+		_, number, _ := accountNumberFromKey(name, key)
+		file = &providerFile{path: filepath.Join(p.dir, accountFileName(name, number, ".json"))}
+		p.files[key] = file
+	}
+	p.mu.Unlock()
+	if file == nil {
+		return nil, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
+	}
+	client, err := p.loadClient(name, file)
+	if err == nil {
+		p.updateUserAgent(ctx, name, file)
+	}
+	return client, err
+}
+
+// The account mutex serializes initialization and Reload, which can wait for
+// an in-flight refresh. It never holds up another account's selection.
+func (p *fileProvider) loadClient(name string, file *providerFile) (*codex.Client, error) {
+	file.mu.Lock()
+	defer file.mu.Unlock()
+	missing := &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
 	info, err := os.Stat(file.path)
 	if errors.Is(err, os.ErrNotExist) {
 		file.stamp = time.Time{}
@@ -356,7 +384,6 @@ func (p *fileProvider) client(ctx context.Context, name string) (*codex.Client, 
 		file.auth = auth
 		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()
 	}
-	p.updateUserAgent(ctx, name, file)
 	return file.current, nil
 }
 
@@ -365,13 +392,17 @@ func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *p
 		return
 	}
 	now := p.now()
+	file.mu.Lock()
 	if !file.checked.IsZero() && now.Sub(file.checked) < 24*time.Hour {
+		file.mu.Unlock()
 		return
 	}
 	file.checked = now
+	auth := file.auth
+	file.mu.Unlock()
 	version, err := p.latest(ctx, name)
 	if err == nil {
-		err = file.auth.SetUserAgent(codex.CLIUserAgent(name, version))
+		err = auth.SetUserAgent(codex.CLIUserAgent(name, version))
 	}
 	if err != nil {
 		p.logger.Info("CLI version check failed", "provider", name)

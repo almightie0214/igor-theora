@@ -37,6 +37,11 @@ func TestFileProviderUpdatesUserAgentDaily(t *testing.T) {
 	}))
 	defer srv.Close()
 	p.latest = func(ctx context.Context, name string) (string, error) {
+		if !p.mu.TryLock() {
+			t.Error("UA network request held provider mutex")
+		} else {
+			p.mu.Unlock()
+		}
 		return codex.LatestCLIVersion(ctx, name, srv.URL)
 	}
 	first, err := p.client(context.Background(), "claude")
