@@ -298,14 +298,17 @@ func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 	}
 }
 
-func TestLoginRefusesWhenAlreadyLoggedIn(t *testing.T) {
+func TestLoginAddsAccountLeavesExistingFile(t *testing.T) {
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
 	writeTestFile(t, path, "existing credentials")
-	code, out, stderr := invoke(t, dir, "login")
-	data, err := os.ReadFile(path)
-	if code != 1 || out != "" || !strings.Contains(stderr, "logout first") || err != nil || string(data) != "existing credentials" {
-		t.Fatalf("login overwrite: %d %s %q %v", code, stderr, data, err)
+	err := addAccount(context.Background(), "codex", dir, loginWriter("codex", "added", "added@example.com"))
+	data, readErr := os.ReadFile(path)
+	if err != nil || readErr != nil || string(data) != "existing credentials" {
+		t.Fatalf("existing file changed: %v %v %q", err, readErr, data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".theora", "config", "codex-auth-2.json")); err != nil {
+		t.Fatal(err)
 	}
 }
 

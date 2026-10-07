@@ -33,7 +33,7 @@ type consoleControl struct {
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
 	return &consoleControl{telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
-		return authenticate(ctx, "login", provider, project, out)
+		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 

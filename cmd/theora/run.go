@@ -84,12 +84,13 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func authenticate(ctx context.Context, command, provider, project string, out io.Writer) error {
-	path := filepath.Join(project, ".theora", "config", provider+"-auth.json")
+func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer) error {
 	if command == "logout" {
-		return codex.Logout(path)
+		return logoutAccount(project, provider, account)
 	}
-	return loginProvider(ctx, provider, path, out, codex.LoginOptions{}, codex.DeviceOptions{})
+	return addAccount(ctx, provider, project, func(ctx context.Context, path string) error {
+		return loginProvider(ctx, provider, path, out, codex.LoginOptions{}, codex.DeviceOptions{})
+	})
 }
 
 // loginProvider is shared by the CLI and console; endpoints and polling time

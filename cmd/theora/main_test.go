@@ -110,10 +110,21 @@ func TestLoginProviderFlag(t *testing.T) {
 	}
 	path := filepath.Join(configDir, "xai-auth.json")
 	writeTestFile(t, path, `{"provider":"xai","access_token":"xai-access","refresh_token":"xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
-	t.Run("refuse overwrite", func(t *testing.T) {
-		code, out, stderr := invoke(t, cwd, "login", "--project", project, "--provider=xai")
-		if code != 1 || out != "" || !strings.Contains(stderr, "logout first") {
-			t.Fatalf("login overwrite: %d %q %s", code, out, stderr)
+	t.Run("adds account", func(t *testing.T) {
+		before := readFileString(t, path)
+		if err := addAccount(context.Background(), "xai", project, loginWriter("xai", "added", "added@example.com")); err != nil {
+			t.Fatal(err)
+		}
+		if readFileString(t, path) != before {
+			t.Fatal("existing xai file changed")
+		}
+		if _, err := os.Stat(filepath.Join(configDir, "xai-auth-2.json")); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"codex", "claude"} {
+			if readFileString(t, filepath.Join(configDir, name+"-auth.json")) != name+" credentials" {
+				t.Fatalf("login changed %s", name)
+			}
 		}
 	})
 	t.Run("invalid flags", func(t *testing.T) {

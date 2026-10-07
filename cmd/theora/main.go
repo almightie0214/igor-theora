@@ -18,13 +18,13 @@ import (
 )
 
 type arguments struct {
-	command, project, branch, provider string
-	values                             []string
-	attempt                            int
-	run                                int64
-	raw, child                         bool
-	childArgs                          []string
-	wakeAt                             string
+	command, project, branch, provider, account string
+	values                                      []string
+	attempt                                     int
+	run                                         int64
+	raw, child                                  bool
+	childArgs                                   []string
+	wakeAt                                      string
 }
 
 func main() {
@@ -64,6 +64,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.branch, "branch", "main", "integration branch")
 	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
+	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
@@ -149,8 +150,10 @@ func flagAllowed(command, name string) bool {
 		return name == "project" || name == "branch"
 	case "log":
 		return name == "project" || name == "attempt" || name == "run" || name == "raw"
-	case "login", "logout":
+	case "login":
 		return name == "project" || name == "provider"
+	case "logout":
+		return name == "project" || name == "provider" || name == "account"
 	default:
 		return name == "project"
 	}
@@ -188,7 +191,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
 	}
 	if a.command == "login" || a.command == "logout" {
-		err = authenticate(ctx, a.command, a.provider, cfg.Project.Path, out)
+		err = authenticate(ctx, a.command, a.provider, a.account, cfg.Project.Path, out)
 		return resultCode(err), err
 	}
 	if a.command == "usage" {
