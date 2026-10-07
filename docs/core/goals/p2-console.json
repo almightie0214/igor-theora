@@ -6,7 +6,7 @@
     {
       "id": "quota-source",
       "title": "provider 한도 조회(Codex wham/usage, Claude oauth/usage, xAI 헤더), 프로세스 간 refresh lock, quotas·telegram_messages 표 (§17.11-3)",
-      "spec": "읽을 DESIGN 절: §17.11의 관측(provider 한도의 출처)·17.11-3·17.11-7·17.11-8의 1, §8.1(인증·refresh), §16.3(provider 라우팅·fileProvider), §5, §3.1·§3.4. core/codex에 Quota·QuotaWindow·Client.Quota·QuotaFromHeaders·Response.Quota·ErrQuotaUnsupported·ErrQuotaFormat·ErrRefreshBusy, Options의 QuotaURL·QuotaHeaders를 더하고 CodexOptions·claude.Options·XAIOptions에 값을 넣는다. Auth.Refresh와 로그인 저장·Logout은 <auth 파일>.lock을 잡는다(§17.11-3 '여러 프로세스의 refresh': 파일의 refresh token 사용, 교환 30초 제한, ErrRefreshBusy는 ErrProviderUnavailable을 감싼다). AdoptCLI는 대상 auth 경로를 인자로 받고 cmd/theora의 login은 os.Chdir을 지운다. Client.ModelIDs와 XAIOptions의 ModelsURL을 더한다. core/store에 quotas·telegram_messages 표(§17.11-3·§17.11-4의 열 그대로)와 SaveQuota·SaveQuotaError·Quotas를 더하고, §3.1·§3.4의 SQLite 테이블 수 상한을 7로, core/policy의 값을 같은 PR에서 고친다. cmd/theora/run.go의 fileProvider.Complete는 xai 응답의 Response.Quota가 비어 있지 않으면 SaveQuota한다. 완료 조건 테스트는 §17.11-8의 1에 적힌 열한 개이며 fixture JSON은 관측 필드 이름 그대로, 실제 계정 값 없이 만든다.",
+      "spec": "읽을 DESIGN 절: §17.11의 관측(provider 한도의 출처)·17.11-3·17.11-7·17.11-8의 1, §8.1(인증·refresh), §16.3(provider 라우팅·fileProvider), §5, §3.1·§3.4. core/codex에 Quota·QuotaWindow·Client.Quota·QuotaFromHeaders·Response.Quota·ErrQuotaUnsupported·ErrQuotaFormat·ErrRefreshBusy, Options의 QuotaURL·QuotaHeaders를 더하고 CodexOptions·claude.Options·XAIOptions에 값을 넣는다. Auth.Refresh와 로그인 저장·Logout은 <auth 파일>.lock을 잡는다(§17.11-3 '여러 프로세스의 refresh': 파일의 refresh token 사용, 교환 30초 제한, ErrRefreshBusy는 ErrProviderUnavailable을 감싼다, 다시 읽을 때 파일이 없으면 refresh하지 않음). AdoptCLI는 대상 auth 경로를 인자로 받고 cmd/theora의 login은 os.Chdir을 지운다. Client.ModelIDs와 XAIOptions의 ModelsURL을 더한다. core/store에 quotas·telegram_messages 표(§17.11-3·§17.11-4의 열 그대로)와 SaveQuota·SaveQuotaError·Quotas를 더하고, §3.1·§3.4의 SQLite 테이블 수 상한을 7로, core/policy의 값을 같은 PR에서 고친다. cmd/theora/run.go의 fileProvider.Complete는 xai 응답의 Response.Quota가 비어 있지 않으면 SaveQuota한다. 완료 조건 테스트는 §17.11-8의 1에 적힌 열두 개이며 fixture JSON은 관측 필드 이름 그대로, 실제 계정 값 없이 만든다.",
       "deps": [],
       "touches": [
         "core/codex/",
@@ -34,8 +34,8 @@
     },
     {
       "id": "console-write",
-      "title": "콘솔 쓰기: 설정 roles 저장·fast mode, provider 연결·해제, Goal 추가, 엔진 시작·정지·UI 재시작 (§17.11-1·5·6)",
-      "spec": "읽을 DESIGN 절: §17.11-1(엔진 시작·정지·UI 재시작)·17.11-2(설정·상세 패널의 쓰기)·17.11-5의 POST 행(Telegram 제외)·17.11-6·17.11-8의 3, §17.3, §17.5(tell), §16.3(CLI 자격 가져오기), §8.1(Login), §10(goal add 검증), §4.5(Ctrl+C), §17.5의 부모 표(parentExit), §11, §13. core/config에 SaveRoles·ErrConfigChanged를 더한다(roles 키만 바꾸고 다른 키 원문 유지, 임시 파일 + Load 검증 + rename). 부모는 run.state의 parent에 pid를 쓰고, UI는 부모·자식 pid로 엔진 상태를 판정한다(§17.11-1 '엔진 상태'). 자식은 wake와 tick마다 .theora/runtime/stop을 보고 있으면 실행 ctx를 취소해 exit 0, 부모는 첫 자식 전에 남은 stop 파일을 지우고 다음 자식을 띄우기 전마다 stop 파일이 있으면 exit 0. SaveRoles는 원래 maestro 키가 없고 값이 implementer와 같으면 maestro 키를 쓰지 않는다. 완료 조건 테스트는 §17.11-8의 3에 적힌 열 개다.",
+      "title": "콘솔 쓰기: 설정 roles 저장·fast mode, provider 연결·해제, Goal 추가, 엔진 시작·정지·UI 재시작·theora ui stop (§17.11-1·5·6)",
+      "spec": "읽을 DESIGN 절: §17.11-1(엔진 시작·정지·UI 재시작)·17.11-2(설정·상세 패널의 쓰기)·17.11-5의 POST 행(Telegram 제외)·17.11-6·17.11-8의 3, §17.3, §17.5(tell), §16.3(CLI 자격 가져오기), §8.1(Login), §10(goal add 검증), §4.5(Ctrl+C), §17.5의 부모 표(parentExit), §11, §13. core/config에 SaveRoles·ErrConfigChanged를 더한다(roles 키만 바꾸고 다른 키 원문 유지, 임시 파일 + Load 검증 + rename). 부모는 run.state의 parent에 pid를 쓰고, UI는 부모·자식 pid로 엔진 상태를 판정한다(§17.11-1 '엔진 상태'). 자식은 wake와 tick마다 .theora/runtime/stop을 보고 있으면 실행 ctx를 취소해 exit 0, 부모는 모든 반환 경로에서 parent.pid를 0으로 쓰고, 첫 자식 전에 자기 시작 시각보다 오래된 stop 파일만 지우고 다음 자식을 띄우기 전마다 stop 파일이 있으면 exit 0. theora ui stop과 ui.pid는 §17.11-1 'UI 재시작' 항목대로다. SaveRoles는 원래 maestro 키가 없고 값이 implementer와 같으면 maestro 키를 쓰지 않는다. 완료 조건 테스트는 §17.11-8의 3에 적힌 열두 개다.",
       "deps": [
         "console-read"
       ],
