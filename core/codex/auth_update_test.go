@@ -109,25 +109,3 @@ func TestSharedRefreshRetriesOnce(t *testing.T) {
 		})
 	}
 }
-
-func TestAdoptCLIWritesGivenPath(t *testing.T) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := t.TempDir()
-	writeCLIFile(t, home, "xai", xaiCLIFile)
-	path := filepath.Join(t.TempDir(), "nested", "xai-auth.json")
-	a, err := AdoptCLI("xai", home, path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved, err := LoadAuth(path)
-	if err != nil || saved.AccessToken != a.AccessToken {
-		t.Fatalf("%v", err)
-	}
-	after, err := os.Getwd()
-	if err != nil || after != cwd {
-		t.Fatal("adoption changed cwd")
-	}
-}

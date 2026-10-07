@@ -133,7 +133,7 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 	}
 	if include {
 		body["include"] = []string{"reasoning.encrypted_content"}
-		if req.ServiceTier != "" {
+		if req.ServiceTier != "" && req.ServiceTier != "default" {
 			body["service_tier"] = req.ServiceTier
 		}
 	}

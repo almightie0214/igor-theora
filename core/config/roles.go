@@ -67,6 +67,13 @@ func SaveRoles(path string, roles Roles, revision string) (string, error) {
 }
 
 func encodeRoles(roles Roles, hadMaestro bool) []byte {
+	// Both off values are equivalent for omission and role equality. Load keeps
+	// explicit values intact; only this writer chooses the minimal file form.
+	for _, role := range []*Role{&roles.Implementer, &roles.Reviewer, &roles.Maestro} {
+		if role.ServiceTier == "default" {
+			role.ServiceTier = ""
+		}
+	}
 	values := map[string]any{"implementer": roles.Implementer, "reviewer": roles.Reviewer}
 	if hadMaestro || roles.Maestro != roles.Implementer {
 		// Explicit zero values break key-wise inheritance only when necessary.
@@ -74,7 +81,7 @@ func encodeRoles(roles Roles, hadMaestro bool) []byte {
 		var maestro map[string]json.RawMessage
 		_ = json.Unmarshal(data, &maestro)
 		if roles.Maestro.ServiceTier == "" && roles.Implementer.ServiceTier != "" {
-			maestro["service_tier"] = json.RawMessage(`""`)
+			maestro["service_tier"] = json.RawMessage(`"default"`)
 		}
 		if roles.Maestro.ContextTokens == 0 && roles.Implementer.ContextTokens != 0 {
 			maestro["context_tokens"] = json.RawMessage(`0`)

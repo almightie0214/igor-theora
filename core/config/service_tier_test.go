@@ -8,12 +8,60 @@ import (
 	"testing"
 )
 
-func TestServiceTierConfig(t *testing.T) {
+func TestLoadServiceTierDefaultStopsInheritance(t *testing.T) {
+	for _, test := range []struct{ name, maestro, want string }{
+		{"default", `,"maestro":{"service_tier":"default"}`, "default"},
+		{"absent role", ``, "priority"},
+		{"absent key", `,"maestro":{"model":"custom"}`, "priority"},
+		{"empty", `,"maestro":{"service_tier":""}`, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, cfg, _ := rolesFile(t, `{"roles":{"implementer":{"service_tier":"priority"}`+test.maestro+`}}`)
+			if cfg.Roles.Maestro.ServiceTier != test.want {
+				t.Fatalf("maestro tier = %q; want %q", cfg.Roles.Maestro.ServiceTier, test.want)
+			}
+		})
+	}
+}
+
+func TestSaveRolesOmitsUnneededDefault(t *testing.T) {
+	for _, tier := range []string{"", "default"} {
+		path, cfg, revision := rolesFile(t, `{"roles":{"implementer":{"service_tier":"`+tier+`"}}}`)
+		cfg.Roles.Maestro.ServiceTier = "default"
+		cfg.Roles.Reviewer.ServiceTier = "default"
+		if _, err := SaveRoles(path, cfg.Roles, revision); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields struct {
+			Roles map[string]map[string]json.RawMessage
+		}
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := fields.Roles["maestro"]; ok {
+			t.Fatalf("unnecessary maestro: %s", data)
+		}
+		for name, role := range fields.Roles {
+			if _, ok := role["service_tier"]; ok {
+				t.Fatalf("unnecessary tier for %s: %s", name, data)
+			}
+		}
+	}
+}
+
+func TestServiceTierDefaultAllowedForAnyProvider(t *testing.T) {
 	for _, name := range []string{"implementer", "reviewer", "maestro"} {
 		for _, test := range []struct {
 			provider, tier string
 			wantError      bool
 		}{
+			{"codex", "default", false},
+			{"claude", "default", false},
+			{"xai", "default", false},
 			{"codex", "priority", false},
 			{"codex", "fast", false},
 			{"codex", " arbitrary value ", false},

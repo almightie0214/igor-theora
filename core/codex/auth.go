@@ -227,6 +227,9 @@ func (a *Auth) CurrentUserAgent() string {
 }
 
 type tokenResponse struct {
+	Account struct {
+		UUID string `json:"uuid"`
+	} `json:"account"`
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 	IDToken      string `json:"id_token"`

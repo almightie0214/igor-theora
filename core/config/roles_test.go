@@ -89,20 +89,26 @@ func TestSaveRolesInvalidLeavesFile(t *testing.T) {
 	}
 }
 
-func TestSaveRolesMaestroRoundTrip(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "xai"} {
-		t.Run(provider, func(t *testing.T) {
+func TestSaveRolesWritesDefaultForFastOff(t *testing.T) {
+	for _, test := range []struct{ provider, tier string }{
+		{"codex", ""}, {"claude", ""}, {"xai", ""},
+		{"codex", "default"}, {"claude", "default"}, {"xai", "default"},
+	} {
+		t.Run(test.provider+"/"+test.tier, func(t *testing.T) {
 			path, cfg, revision := rolesFile(t, `{}`)
 			cfg.Roles.Implementer.ServiceTier = "priority"
 			cfg.Roles.Implementer.ContextTokens = 400000
-			cfg.Roles.Maestro.Provider = provider
+			cfg.Roles.Maestro.Provider = test.provider
+			cfg.Roles.Maestro.ServiceTier = test.tier
 			next, err := SaveRoles(path, cfg.Roles, revision)
 			if err != nil {
 				t.Fatal(err)
 			}
 			got, err := Load(path)
-			if err != nil || got.Roles != cfg.Roles {
-				t.Fatalf("round trip: %+v want %+v: %v", got.Roles, cfg.Roles, err)
+			want := cfg.Roles
+			want.Maestro.ServiceTier = "default"
+			if err != nil || got.Roles != want {
+				t.Fatalf("round trip: %+v want %+v: %v", got.Roles, want, err)
 			}
 			data, _ := os.ReadFile(path)
 			var fields map[string]json.RawMessage
@@ -111,7 +117,7 @@ func TestSaveRolesMaestroRoundTrip(t *testing.T) {
 			_ = json.Unmarshal(fields["roles"], &roles)
 			var maestro map[string]json.RawMessage
 			_ = json.Unmarshal(roles["maestro"], &maestro)
-			if string(maestro["service_tier"]) != `""` || string(maestro["context_tokens"]) != "0" {
+			if string(maestro["service_tier"]) != `"default"` || string(maestro["context_tokens"]) != "0" || bytes.Contains(data, []byte(`"service_tier":""`)) {
 				t.Fatalf("missing explicit values: %s", roles["maestro"])
 			}
 			cfg.Roles.Implementer.ServiceTier = ""

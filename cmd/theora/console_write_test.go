@@ -139,6 +139,7 @@ func TestConsoleRolesSaveAndConflict(t *testing.T) {
 	roles.Implementer.ServiceTier = "priority"
 	roles.Implementer.ContextTokens = 400000
 	roles.Maestro.Provider = "claude"
+	roles.Maestro.ServiceTier = "default"
 	body, _ := json.Marshal(consoleRow{"roles": roles, "revision": settings["revision"]})
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)

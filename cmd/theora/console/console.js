@@ -183,14 +183,18 @@ function readRoles() {
  const roles={};
  for(const card of document.querySelectorAll('.role')) {
   const input=name=>card.querySelector(`[name=${name}]`);
-  roles[card.dataset.role]={provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'',context_tokens:Number(input('context_tokens').value)};
+  roles[card.dataset.role]={provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
  }
  return roles;
 }
 function rolesDirty() {
  if(!$('save-roles'))return;
  const roles=readRoles();
- const changed=Object.entries(roles).some(([name,role])=>Object.entries(role).some(([key,value])=>value!==(state.settings.roles[name][key]??(key==='context_tokens'?0:''))));
+ const changed=Object.entries(roles).some(([name,role])=>Object.entries(role).some(([key,value])=>{
+  let saved=state.settings.roles[name][key]??(key==='context_tokens'?0:'');
+  if(key==='service_tier'&&!saved)saved='default';
+  return value!==saved;
+ }));
  $('save-roles').disabled=state.writeBusy||!changed;
 }
 document.addEventListener('input',event=>{if(event.target.closest('.role'))rolesDirty();});
@@ -214,11 +218,12 @@ async function writeAction(button) {
  if(state.writeBusy)return;
  state.writeBusy=true;button.disabled=true;
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
- const popup=action==='provider-connect'&&button.dataset.provider==='codex'?window.open('about:blank','_blank'):null;
+ const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
   const result=await sendAction(action,button);
-  if(result?.url){if(popup)popup.location=result.url;else{$('notice').replaceChildren();const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
+  if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
+  if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
   if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':action==='ui-stop'?'UI 종료 요청됨':'저장되었습니다.';

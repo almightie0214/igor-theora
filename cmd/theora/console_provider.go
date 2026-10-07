@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,10 +39,6 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, 500, err
 	}
-	if name != "codex" {
-		err := c.loginRun(ctx, name, c.project, io.Discard)
-		return consoleRow{}, statusForError(err), err
-	}
 	c.login = true
 	urls, done := make(chan string, 1), make(chan error, 1)
 	go func() {
@@ -58,13 +53,28 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 	c.mu.Unlock()
 	defer c.mu.Lock()
 	select {
-	case url := <-urls:
-		return consoleRow{"url": url}, 200, nil
+	case output := <-urls:
+		return loginURLRow(name, output), 200, nil
 	case err := <-done:
-		return consoleRow{}, statusForError(err), err
+		// Even a fast completion must return the URL/code already shown.
+		select {
+		case output := <-urls:
+			return loginURLRow(name, output), 200, nil
+		default:
+			return consoleRow{}, statusForError(err), err
+		}
 	case <-ctx.Done():
 		return nil, 500, ctx.Err()
 	}
+}
+
+func loginURLRow(provider, output string) consoleRow {
+	lines := strings.SplitN(output, "\n", 2)
+	result := consoleRow{"url": lines[0]}
+	if provider == "xai" && len(lines) == 2 {
+		result["code"] = lines[1]
+	}
+	return result
 }
 
 type loginURLWriter struct{ urls chan string }

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestCodexBodyServiceTier(t *testing.T) {
+func TestServiceTierDefaultNotSent(t *testing.T) {
 	for _, test := range []struct {
 		provider, tier string
 		present        bool
@@ -17,6 +17,8 @@ func TestCodexBodyServiceTier(t *testing.T) {
 		{"codex", "fast", true},
 		{"codex", " arbitrary value ", true},
 		{"codex", "", false},
+		{"codex", "default", false},
+		{"xai", "default", false},
 		{"xai", "priority", false},
 		{"xai", "", false},
 	} {

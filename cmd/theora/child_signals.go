@@ -112,7 +112,7 @@ func storedQuota(q codex.Quota) store.Quota {
 }
 
 func (p *fileProvider) quota(ctx context.Context, name string) (codex.Quota, error) {
-	client, err := p.client(name)
+	client, err := p.client(ctx, name)
 	if err != nil {
 		return codex.Quota{}, err
 	}
