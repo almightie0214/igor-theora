@@ -188,9 +188,14 @@ func TestConsoleRoutesAndHeaders(t *testing.T) {
 				t.Fatalf("%d %s %v", out.Code, out.Body, out.Header())
 			}
 			req.Method = "POST"
+			allow := "GET"
+			if path == "/settings/roles" {
+				req.Method = "PUT"
+				allow = "GET, POST"
+			}
 			out = httptest.NewRecorder()
 			handler.ServeHTTP(out, req)
-			if out.Code != 405 || out.Header().Get("Allow") != "GET" {
+			if out.Code != 405 || out.Header().Get("Allow") != allow {
 				t.Fatal(out)
 			}
 			req.Method = "GET"

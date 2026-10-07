@@ -20,7 +20,7 @@ import (
 var consoleFiles embed.FS
 
 func uiKnownPath(path string) bool {
-	if consolePage(path) {
+	if consolePage(path) || consoleWritePath(path) {
 		return true
 	}
 	switch path {

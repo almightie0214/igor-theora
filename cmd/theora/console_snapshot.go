@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -216,15 +215,17 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 }
 
 func consoleNextReady(ctx context.Context, project, revision string) bool {
-	next, err := os.ReadFile(filepath.Join(project, ".theora", "runtime", "next"))
-	if err != nil {
+	return consoleNextReadyFrom(ctx, project, engine.BinaryRevision(), revision)
+}
+
+func consoleNextReadyFrom(ctx context.Context, project, current, revision string) bool {
+	if current == "" || revision == "" || current == revision {
 		return false
 	}
-	info, err := os.Stat(strings.TrimSpace(string(next)))
-	if err != nil || !info.Mode().IsRegular() {
+	if _, err := nextChildBinary(project, nil); err != nil {
 		return false
 	}
-	return exec.CommandContext(ctx, "git", "-C", project, "merge-base", "--is-ancestor", engine.BinaryRevision(), revision).Run() == nil
+	return exec.CommandContext(ctx, "git", "-C", project, "merge-base", "--is-ancestor", current, revision).Run() == nil
 }
 
 func consoleRelease(ctx context.Context, s *store.Store) (consoleRow, error) {

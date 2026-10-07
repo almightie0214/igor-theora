@@ -97,7 +97,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
-	case "goal", "task", "events":
+	case "goal", "task", "events", "ui":
 		if len(a.values) > 0 {
 			a.command += " " + a.values[0]
 			a.values = a.values[1:]
@@ -117,7 +117,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -180,8 +180,8 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if err != nil {
 		return 2, err
 	}
-	if a.command == "ui" {
-		err = ui(ctx, cfg.Project.Path, a.wakeAt)
+	if strings.HasPrefix(a.command, "ui") {
+		err = uiCommand(ctx, a.command, cfg.Project.Path, a.wakeAt)
 		return resultCode(err), err
 	}
 	if a.command == "run" {
