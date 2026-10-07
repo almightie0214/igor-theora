@@ -178,7 +178,8 @@ func deviceAuth(ctx context.Context, opts DeviceOptions, token tokenResponse) (*
 	if err != nil {
 		return nil, err
 	}
-	auth := &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: subject,
+	email, _ := EmailFromJWT(token.IDToken)
+	auth := &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: subject, Email: email,
 		ExpiresAt: opts.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}
 	return persistLogin(ctx, auth)
 }

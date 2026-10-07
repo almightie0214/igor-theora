@@ -26,7 +26,7 @@ func TestClaudeLoginPKCEFlow(t *testing.T) {
 			t.Error(err)
 		}
 		forms <- fields
-		fmt.Fprint(w, `{"access_token":"login-access","refresh_token":"login-refresh","expires_in":28800,"account":{"uuid":"test-account"}}`)
+		fmt.Fprint(w, `{"access_token":"login-access","refresh_token":"login-refresh","expires_in":28800,"account":{"uuid":"test-account","email_address":"claude@example.test"}}`)
 	}))
 	defer token.Close()
 	release := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"tag_name":"v2.2.0"}`) }))
@@ -66,7 +66,7 @@ func TestClaudeLoginPKCEFlow(t *testing.T) {
 	}
 	assertClaudeExchange(t, q, <-forms)
 	saved, err := LoadAuth(path)
-	if err != nil || saved.Provider != "claude" || saved.AccountID != "test-account" || saved.UserAgent != "claude-cli/2.2.0 (external, cli)" {
+	if err != nil || saved.Provider != "claude" || saved.AccountID != "test-account" || saved.Email != "claude@example.test" || saved.UserAgent != "claude-cli/2.2.0 (external, cli)" {
 		t.Fatal("wrong saved login", err)
 	}
 	if _, err := Login(context.Background(), opts); !errors.Is(err, ErrAlreadyLoggedIn) {
