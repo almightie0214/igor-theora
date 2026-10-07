@@ -114,6 +114,29 @@ func checkBriefCap(t *testing.T, s *Store, at time.Time) {
 	}
 }
 
+func TestBriefGoalQueryBoundaries(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if finished, err := s.AllGoalsFinished(ctx); err != nil || finished {
+		t.Fatal(finished, err)
+	}
+	if times, err := s.TaskTimes(ctx); err != nil || len(times) != 0 {
+		t.Fatal(times, err)
+	}
+	for _, prefix := range []string{"", "theora-", BriefGoal} {
+		if ids, err := s.GoalIDsWithPrefix(ctx, prefix); err != nil || len(ids) != 0 {
+			t.Fatal(prefix, ids, err)
+		}
+	}
+	rows, err := s.Usage(ctx, "")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	if rows[0] != (UsageRow{ID: BriefGoal}) {
+		t.Fatal(rows)
+	}
+}
+
 func briefReservedGoal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
 	for range 2 {

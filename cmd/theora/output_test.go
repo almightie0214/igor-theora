@@ -111,7 +111,7 @@ func TestUsageOutputEmpty(t *testing.T) {
 	if err := usageOutput(context.Background(), s, nil, &out); err != nil {
 		t.Fatal(err)
 	}
-	want := "ID     RUNS  FAILED  INPUT  CACHED  OUTPUT\nTOTAL  0     0       0      0       0\n"
+	want := "ID              RUNS  FAILED  INPUT  CACHED  OUTPUT\ntheora-briefer  0     0       0      0       0\nTOTAL           0     0       0      0       0\n"
 	if out.String() != want {
 		t.Fatalf("empty usage: %q; want %q", out.String(), want)
 	}

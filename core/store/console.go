@@ -7,9 +7,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// TaskTimes returns persisted timestamps without changing graph lifecycle data.
+// TaskTimes returns work Task timestamps, excluding the reserved briefing Goal.
 func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,id,updated_at FROM tasks ORDER BY goal_id,id")
+	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,id,updated_at FROM tasks WHERE goal_id!='theora-briefer' ORDER BY goal_id,id")
 	if err != nil {
 		return nil, fmt.Errorf("query task times: %w", err)
 	}

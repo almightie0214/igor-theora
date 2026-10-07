@@ -107,6 +107,8 @@ func TestSaveRolesWritesDefaultForFastOff(t *testing.T) {
 			got, err := Load(path)
 			want := cfg.Roles
 			want.Maestro.ServiceTier = "default"
+			// Briefer inherits Maestro's serialized fast-off value.
+			want.Briefer.ServiceTier = "default"
 			if err != nil || got.Roles != want {
 				t.Fatalf("round trip: %+v want %+v: %v", got.Roles, want, err)
 			}
