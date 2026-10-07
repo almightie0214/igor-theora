@@ -76,15 +76,7 @@ func (b briefActions) Log(name string, limit int) (string, error) {
 	if _, err := b.e.deps.Store.Task(b.ctx, ref); err != nil {
 		return "", err
 	}
-	runs, err := b.e.deps.Store.Runs(b.ctx, ref, nil)
-	if err != nil {
-		return "", err
-	}
-	attempt := 0
-	for _, run := range runs {
-		attempt = max(attempt, run.Attempt)
-	}
-	entries, err := b.e.deps.Store.TaskLog(b.ctx, ref, attempt, 0, 0)
+	entries, err := b.e.deps.Store.LatestTaskLog(b.ctx, ref)
 	if err != nil {
 		return "", err
 	}

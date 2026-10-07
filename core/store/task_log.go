@@ -35,6 +35,40 @@ func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, run
 	return readTaskLog(rows)
 }
 
+// LatestTaskLog selects the latest execution by run ID, not the largest attempt
+// number: Retry resets the counter and leaves earlier runs intact. Only headers
+// and retry notes are inspected to locate the boundary; old model payloads are
+// not loaded. Selection and events come from the same SQLite read snapshot.
+func (s *Store) LatestTaskLog(ctx context.Context, ref graph.TaskRef) ([]TaskLogRun, error) {
+	rows, err := s.db.QueryContext(ctx, latestTaskLogQuery, ref.GoalID, ref.ID)
+	if err != nil {
+		return nil, fmt.Errorf("query latest task log: %w", err)
+	}
+	defer rows.Close()
+	return readTaskLog(rows)
+}
+
+const latestTaskLogQuery = `WITH task_runs AS (
+ SELECT id,attempt,stage FROM runs WHERE goal_id=? AND task_id=?
+), latest AS (
+ SELECT id,attempt FROM task_runs
+ ORDER BY CASE WHEN stage IN ('maestro','release','brief') THEN 1 ELSE 0 END,id DESC LIMIT 1
+), boundary AS (
+ SELECT COALESCE(MAX(r.id),0) AS id FROM task_runs r,latest l
+ WHERE r.id<l.id AND (
+  (r.stage NOT IN ('maestro','release','brief') AND r.attempt!=l.attempt)
+  OR EXISTS (SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note'
+   AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END='retry')
+ )
+)
+SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,
+ e.seq,e.at,e.kind,e.payload FROM runs r
+ JOIN task_runs t ON t.id=r.id
+ JOIN latest l ON r.attempt=l.attempt
+ JOIN boundary b ON r.id>b.id
+ LEFT JOIN events e ON e.run_id=r.id
+ ORDER BY r.id,e.seq`
+
 func readTaskLog(rows *sql.Rows) ([]TaskLogRun, error) {
 	result := []TaskLogRun{}
 	for rows.Next() {
