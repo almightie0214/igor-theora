@@ -329,6 +329,7 @@ func TestLogoutRemovesFile(t *testing.T) {
 func TestRunRoutesByProvider(t *testing.T) {
 	dir := t.TempDir()
 	p := newFileProvider(dir, nil)
+	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Valid clients return cancellation without contacting the network.
 	for _, name := range []string{"codex", "xai", "claude"} {
@@ -396,7 +397,8 @@ func assertClaudeRoute(t *testing.T, p *fileProvider, ctx context.Context, codex
 func newQuotaProvider(t *testing.T, name, endpoint string) *fileProvider {
 	p := newFileProvider(t.TempDir(), nil)
 	writeProviderLogin(t, p.files[name].path, name, "old", time.Now().Add(time.Hour), time.Now())
-	if _, err := p.client(name); err != nil {
+	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
+	if _, err := p.client(context.Background(), name); err != nil {
 		t.Fatal(err)
 	}
 	a := p.files[name].auth
@@ -559,7 +561,7 @@ func checkFileProviderLoginRace(t *testing.T, name string, query bool) {
 	go func() { done <- fileQuotaRequest(ctx, p, name, query) }()
 	<-oldStarted
 	writeProviderLogin(t, file.path, name, "login", time.Now().Add(time.Hour), time.Now().Add(time.Hour))
-	same, err := p.client(name)
+	same, err := p.client(ctx, name)
 	if err != nil || same != first || file.auth != auth {
 		close(oldRelease)
 		close(tokenRelease)
@@ -578,7 +580,7 @@ func checkFileProviderLoginRace(t *testing.T, name string, query bool) {
 	if len(tokens) != 1 || <-tokens != "login-refresh" {
 		t.Fatal("refresh was duplicated or used old login")
 	}
-	same, err = p.client(name)
+	same, err = p.client(ctx, name)
 	if err != nil || same != first || file.auth != auth || auth.AccessToken != "fresh-access" {
 		t.Fatal("self refresh replaced objects", err)
 	}
@@ -590,7 +592,7 @@ func fileQuotaRequest(ctx context.Context, p *fileProvider, name string, query b
 		_, err := p.Complete(ctx, codex.Request{Provider: name})
 		return err
 	}
-	client, err := p.client(name)
+	client, err := p.client(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -604,11 +606,11 @@ func checkFileProviderReconnect(t *testing.T, p *fileProvider, name string) {
 	if err := codex.Logout(file.path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.client(name); err == nil {
+	if _, err := p.client(context.Background(), name); err == nil {
 		t.Fatal("logout still connected")
 	}
 	writeProviderLogin(t, file.path, name, "again", time.Now().Add(time.Hour), time.Now().Add(2*time.Hour))
-	same, err := p.client(name)
+	same, err := p.client(context.Background(), name)
 	if err != nil || same != first || file.auth != auth || auth.AccessToken != "again-access" {
 		t.Fatal("reconnect replaced objects", err)
 	}
@@ -635,7 +637,7 @@ func checkFileProviderExpiry(t *testing.T) {
 	file := p.files["codex"]
 	first, auth := file.current, file.auth
 	writeProviderLogin(t, file.path, "codex", "old", time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
-	if _, err := p.client("codex"); err != nil {
+	if _, err := p.client(context.Background(), "codex"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -652,7 +654,7 @@ func checkFileProviderExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	same, err := p.client("codex")
+	same, err := p.client(ctx, "codex")
 	if err != nil || len(tokens) != 1 || same != first || file.auth != auth {
 		t.Fatal("expiry refresh not coalesced", err)
 	}

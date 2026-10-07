@@ -109,7 +109,7 @@ core/graph/            Goal·Task·edge 모델, DAG 검증, ready 계산, 상태
 core/store/            SQLite open·schema·쿼리. graph 타입을 저장한다.
 core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI를 실행한다. release PR은 gh CLI로 연다 (§17.9).
 core/gate/             merge gate(§16.6) 명령 실행과 출력 캡처. 언어를 모른다.
-core/codex/            인증 파일·refresh·OAuth bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI)·CLI 자격 가져오기(§16.3). Provider 인터페이스의 구현.
+core/codex/            인증 파일·refresh·OAuth PKCE·device 로그인·CLI 버전 조회(§17.12)·bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI). Provider 인터페이스의 구현.
 core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§16.4).
 core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
 core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
@@ -519,7 +519,7 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
 
 ```text
 theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생성 (있으면 거부). theora.gate.json이 없으면 초안을 쓴다 (§16.6)
-theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude·xai는 §16.3의 CLI 자격 가져오기 (§17.12의 `provider-login`이 claude PKCE·xai device flow로 바꾼다). 이미 로그인돼 있으면 덮어쓸지 묻지 않고 거부 (logout 먼저)
+theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude는 PKCE, xai는 device flow 직접 로그인 (§17.12). URL을 stdout에 쓰고 xai는 코드도 쓴다. 이미 로그인돼 있으면 덮어쓸지 묻지 않고 거부 (logout 먼저)
 theora logout [--provider codex|claude|xai]     그 provider의 인증 파일 삭제
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
@@ -594,10 +594,10 @@ Goal JSON:
 
 - 모델이 닿을 수 있는 파일시스템은 자기 worktree뿐이다. `run`은 allowlist argv만, cwd는 worktree, 환경은 §6 목록만.
 - 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드한다. UI가 쓰는 것은 CLI가 하는 answer·retry·goal close·tell(§17.3)과 §17.11의 Goal 추가·설정 `roles`·provider 연결·해제·엔진 시작·정지·Telegram 설정 파일이다. Telegram 봇 토큰은 `.theora/config/telegram.json`(0600)과 메모리에만 있고, provider 토큰과 같은 규칙을 따른다 (UI 응답에도 없다).
-- 외부로 나가는 네트워크에 §17.11이 더하는 것: 한도 조회 `GET https://chatgpt.com/backend-api/wham/usage`·`GET https://api.anthropic.com/api/oauth/usage`(기존 허용 host)·`GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`(새로고침 버튼일 때만, 엔진 자식), 모델 후보 `GET https://api.x.ai/v1/models`, Telegram `api.telegram.org`(설정 파일이 있을 때만). §17.12가 더하는 것: CLI 버전 `GET https://api.github.com/repos/<repo>/releases/latest`(하루 한 번과 로그인 때), xAI device 로그인의 `auth.x.ai`(기존 host).
-- 외부 CLI 실행은 둘이다: `theora login --provider claude`(또는 UI의 Claude 연결, §17.11-5)의 `claude --version` 한 번(§16.3)과, `project.release_branch`가 설정된 프로젝트에서 `theora run`의 release가 부르는 `gh`(auth status·pr list·create·comment·view·ready·merge, §17.9). 그 밖에 실행 중 외부 CLI나 그 파일을 읽지 않는다.
+- 외부로 나가는 네트워크에 §17.11이 더하는 것: 한도 조회 `GET https://chatgpt.com/backend-api/wham/usage`·`GET https://api.anthropic.com/api/oauth/usage`(기존 허용 host)·`GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`(새로고침 버튼일 때만, 엔진 자식), 모델 후보 `GET https://api.x.ai/v1/models`, Telegram `api.telegram.org`(설정 파일이 있을 때만). §17.12가 더하는 것: CLI 버전 `GET https://api.github.com/repos/<repo>/releases/latest`(하루 한 번과 로그인 때), xAI device 로그인의 `auth.x.ai`(기존 host)와 `accounts.x.ai`(브라우저만).
+- 외부 CLI 실행은 `project.release_branch`가 설정된 프로젝트에서 `theora run`의 release가 부르는 `gh`(auth status·pr list·create·comment·view·ready·merge, §17.9)뿐이다. 로그인은 외부 CLI나 그 자격 파일을 읽지 않는다 (§17.12).
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
-- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`, xai `api.x.ai`·`auth.x.ai`. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7). release가 있으면 같은 remote로의 `git fetch`와 `gh`가 접속하는 GitHub(§17.9).
+- 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`·`claude.com`(브라우저), xai `api.x.ai`·`auth.x.ai`·`cli-chat-proxy.grok.com`(한도 조회)·`accounts.x.ai`(브라우저만). CLI 버전은 `api.github.com` release 조회(§17.12)다. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7). release가 있으면 같은 remote로의 `git fetch`와 `gh`가 접속하는 GitHub(§17.9).
 - 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
 
 ## 14. 완료 조건 (Phase 1)
@@ -639,18 +639,15 @@ Goal JSON:
 - `store.Usage(ctx, goal string) ([]UsageRow, error)`: `goal`이 비면 goal별, 있으면 그 Goal의 Task별 집계. 없는 Goal은 `status`와 같은 오류. `UsageRow{ID string; Runs, Failed, Input, Cached, Output int}`. `Runs`는 run 행 수, `Failed`는 `status='failed'` 수. `ID` 오름차순.
 - `theora usage [goal]`: 열 `ID RUNS FAILED INPUT CACHED OUTPUT`과 마지막 `TOTAL` 행. `status`와 같은 tabwriter 형식.
 
-### 16.3 provider 라우팅, CLI 자격 가져오기, xAI
+### 16.3 provider 라우팅, 직접 로그인, xAI
 
-**원칙.** (§17.12가 이 원칙과 아래 두 가져오기 항목을 Claude PKCE·xAI device flow 직접 로그인으로 대체한다. Goal `p2-login`이 병합될 때까지는 아래가 현재 동작이다.) Claude·xAI의 로그인 화면은 만들지 않는다. 각 CLI(`claude`, `grok`)가 구독 OAuth 로그인으로 저장한 자격을 `theora login --provider <p>`가 **한 번** 읽어 Theora 자체 파일로 복사하고, 이후 refresh는 Theora가 직접 한다. 이것이 §8.1 "외부 CLI나 그 설정 파일에 의존하지 않는다"의 유일한 예외이며 로그인 시점에 한정한다. 실행 중에는 외부 파일을 읽지 않는다. 값의 출처는 igor-sir `src/bootstrap/provider-auth.ts`·`src/bootstrap/auth.ts`·`src/providers/claude.ts`·`src/index.ts`(2026-10-06 관측)이며, provider가 거부하면 §8.1-7처럼 설계를 고치고 응답 원문(토큰 제외)을 PR에 적는다.
+**원칙.** 외부 CLI나 그 설정 파일에 의존하지 않는다. Codex·Claude는 PKCE, xAI는 device flow로 직접 로그인한다 (§8.1·§17.12). Theora 자체 자격 파일에 저장하고 이후 refresh도 Theora가 직접 한다. provider가 거부하면 §8.1-7처럼 설계를 고치고 응답 원문(토큰 제외)을 PR에 적는다.
 
-**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`를 더 갖는다. `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만, `user_agent`는 claude에만 필수다.
+**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`와 선택적 `account_id`를, xai는 `id_token`·`account_id`를 더 갖는다 (§17.12). `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만, `user_agent`는 claude에만 필수다. 기존 자체 자격 파일은 그대로 쓴다.
 
-**가져오기 `theora login --provider claude`.**
-- 원본 `$HOME/.claude/.credentials.json` (`os.UserHomeDir`). JSON `claudeAiOauth.accessToken`, `claudeAiOauth.refreshToken`, `claudeAiOauth.expiresAt`(epoch 밀리초). 파일이나 셋 중 하나라도 없으면 실패 `claude_credentials_missing` (안내: 먼저 `claude auth login`). macOS는 Keychain에 저장하므로 파일이 없다. 지원하지 않으며 같은 오류로 끝난다.
-- `user_agent`: `claude --version`을 한 번 실행해 출력의 첫 `\d+\.\d+\.\d+`를 취하고 `claude-cli/<v> (external, cli)`로 만든다. 실행 실패·형식 불일치는 실패 `claude_version_unknown`.
+**로그인 `theora login --provider claude`.** §17.12의 PKCE로 브라우저 승인·JSON token 교환을 한다. `account_id`는 응답의 `account.uuid`(없으면 빈 값), `user_agent`는 GitHub 최신 CLI 버전과 바닥 버전 중 큰 값이다. GitHub 실패는 로그인을 막지 않는다.
 
-**가져오기 `theora login --provider xai`.**
-- 원본 `$HOME/.grok/auth.json`. 최상위 object의 값들 중 `key`(access)와 `refresh_token`이 비지 않은 문자열인 항목을 모아 `create_time`(RFC3339)이 가장 최신인 것을 고른다. `expires_at`은 RFC3339로 파싱하고 실패하면 지금 시각으로 둔다 (첫 요청에서 refresh). 파일이 없거나 항목이 없으면 실패 `xai_credentials_missing` (안내: 먼저 `grok login --oauth`).
+**로그인 `theora login --provider xai`.** §17.12의 device flow로 URL과 코드를 표시하고 token endpoint를 polling한다. `account_id`는 `id_token` payload의 `sub`이며 서명 검증 없이 추출만 한다. CLI 설치나 기존 CLI 자격은 필요 없다.
 
 둘 다 대상 파일이 이미 있으면 거부한다 (logout 먼저). `theora logout --provider <p>`는 그 파일만 지운다. `--provider` 기본값은 `codex`이며 codex는 §8.1 그대로다.
 
@@ -727,7 +724,7 @@ HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다. �
 1. `scripts/check.ps1` exit 0 (§16.6 이후로는 `theora gate`).
 2. `theora ui`를 열어 P2 Goal의 Task 넷이 `done`이고 각 Task의 log가 보인다.
 3. `theora usage p2-first`가 Task 넷의 토큰을 보여 주고 `CACHED`가 0이 아니다.
-4. 이미 있는 CLI 자격으로 `theora login --provider claude`·`--provider xai`가 성공하고, `THEORA_LIVE=1`로 `TestLiveSmokeClaude`·`TestLiveSmokeXAI`가 통과한다. CLI 자격이 없는 provider는 건너뛰고 그렇게 적는다. 거부되면 응답 원문(토큰 제외)을 적고 §16.3·§16.4를 고친 뒤 후속 Goal로 코드를 맞춘다.
+4. CLI 자격 없이 직접 로그인으로 `theora login --provider claude`·`--provider xai`가 성공하고(§17.12, 브라우저 승인은 사용자), `THEORA_LIVE=1`로 `TestLiveSmokeClaude`·`TestLiveSmokeXAI`가 통과한다. 거부되면 응답 원문(토큰 제외)을 적고 §16.3·§16.4를 고친 뒤 후속 Goal로 코드를 맞춘다.
 
 ### 16.6 merge gate (`theora.gate.json`)
 
@@ -1287,7 +1284,7 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 | `GET /events` | 17.11-1의 SSE. |
 | `GET /`, 화면 경로, `/static/*` | 17.11-2의 경로 목록. 그 밖은 404. |
 | `POST /settings/roles` | `{revision, roles}` → 17.11-6의 `config.SaveRoles`. 성공 `{revision}`, revision 불일치 409. |
-| `POST /provider/connect` | `{provider}`. codex: `codex.Login`을 goroutine으로 시작하고(127.0.0.1:1455 callback, 기존 제한 시간) authorize URL을 `{url}`로 돌려준다. 페이지가 그 URL을 새 탭으로 연다. 로그인이 끝나면 "바뀜"을 알린다. 진행 중인 로그인이 있으면 409. claude·xai: §16.3의 CLI 자격 가져오기를 바로 하고 `{}`. 이미 연결돼 있으면 409. |
+| `POST /provider/connect` | `{provider}`. codex·claude: `codex.Login`을 goroutine으로 시작하고(codex는 127.0.0.1:1455, claude는 127.0.0.1:0 callback, 5분 제한) authorize URL을 `{url}`로 돌려준다. xai: `codex.LoginDevice`를 goroutine으로 시작해 `{url, code}`를 돌려준다 (§17.12). 페이지는 URL을 새 탭으로 열고 xai 코드를 보인다. 로그인이 끝나면 "바뀜"을 알린다. 진행 중인 로그인이 있거나 이미 연결돼 있으면 409. |
 | `POST /quota/refresh` | `{}` → 엔진이 `stopped`면 409, 아니면 `.theora/runtime/quota`를 만들고 wake (17.11-3 '새로고침'). |
 | `POST /provider/disconnect` | `{provider}` → `codex.Logout`. |
 | `POST /goal/add` | Goal JSON 원문 → `theora goal add`와 같은 검증과 `store.AddGoal`. |

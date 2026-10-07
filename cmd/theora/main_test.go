@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 func invoke(t *testing.T, dir string, args ...string) (int, string, string) {
@@ -102,36 +100,18 @@ func TestArgumentsAndVersion(t *testing.T) {
 }
 
 func TestLoginProviderFlag(t *testing.T) {
-	home, project, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	// os.UserHomeDir uses HOME on Unix and USERPROFILE on Windows.
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	project, cwd := t.TempDir(), t.TempDir()
 	if code, _, stderr := invoke(t, cwd, "init", "--project", project); code != 0 {
 		t.Fatalf("init: %d %s", code, stderr)
 	}
-	writeTestFile(t, filepath.Join(home, ".grok", "auth.json"), `{"account":{"key":"xai-access","refresh_token":"xai-refresh","create_time":"2026-10-01T00:00:00Z","expires_at":"2099-01-01T00:00:00Z"}}`)
 	configDir := filepath.Join(project, ".theora", "config")
 	for _, name := range []string{"codex", "claude"} {
 		writeTestFile(t, filepath.Join(configDir, name+"-auth.json"), name+" credentials")
 	}
 	path := filepath.Join(configDir, "xai-auth.json")
-	t.Run("adopt and refuse overwrite", func(t *testing.T) {
-		beforeCwd, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		code, out, stderr := invoke(t, cwd, "login", "--project", project, "--provider", "xai")
-		if code != 0 || out != "" || stderr != "" {
-			t.Fatalf("xai login: %d %q %s", code, out, stderr)
-		}
-		if after, err := os.Getwd(); err != nil || after != beforeCwd {
-			t.Fatalf("cwd changed: %q %v", after, err)
-		}
-		auth, err := codex.LoadAuth(path)
-		if err != nil || auth.Provider != "xai" || auth.AccessToken != "xai-access" || auth.RefreshToken != "xai-refresh" {
-			t.Fatalf("adopted credentials incorrect: %v", err)
-		}
-		code, out, stderr = invoke(t, cwd, "login", "--project", project, "--provider=xai")
+	writeTestFile(t, path, `{"provider":"xai","access_token":"xai-access","refresh_token":"xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	t.Run("refuse overwrite", func(t *testing.T) {
+		code, out, stderr := invoke(t, cwd, "login", "--project", project, "--provider=xai")
 		if code != 1 || out != "" || !strings.Contains(stderr, "logout first") {
 			t.Fatalf("login overwrite: %d %q %s", code, out, stderr)
 		}
@@ -156,13 +136,6 @@ func TestLoginProviderFlag(t *testing.T) {
 			if err != nil || string(data) != name+" credentials" {
 				t.Fatalf("logout changed %s auth: %v", name, err)
 			}
-		}
-	})
-	t.Run("missing credentials", func(t *testing.T) {
-		writeTestFile(t, filepath.Join(home, ".grok", "auth.json"), `{}`)
-		code, out, stderr := invoke(t, cwd, "login", "--project", project, "--provider", "xai")
-		if code != 1 || out != "" || !strings.Contains(stderr, "xai_credentials_missing") {
-			t.Fatalf("missing CLI credentials: %d %q %s", code, out, stderr)
 		}
 	})
 }

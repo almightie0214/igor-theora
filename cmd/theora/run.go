@@ -84,23 +84,32 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func authenticate(ctx context.Context, command, provider, project string, out io.Writer) (err error) {
+func authenticate(ctx context.Context, command, provider, project string, out io.Writer) error {
 	path := filepath.Join(project, ".theora", "config", provider+"-auth.json")
 	if command == "logout" {
 		return codex.Logout(path)
 	}
-	if provider == "codex" {
-		_, err = codex.Login(ctx, codex.LoginOptions{Path: path, Out: out})
+	return loginProvider(ctx, provider, path, out, codex.LoginOptions{}, codex.DeviceOptions{})
+}
+
+// loginProvider is shared by the CLI and console; endpoints and polling time
+// are injectable without changing project configuration.
+func loginProvider(ctx context.Context, provider, path string, out io.Writer, pkce codex.LoginOptions, device codex.DeviceOptions) error {
+	if provider == "xai" {
+		device.Path = path
+		device.Show = func(url, code string) error {
+			_, err := fmt.Fprintf(out, "%s\n%s\n", url, code)
+			return err
+		}
+		_, err := codex.LoginDevice(ctx, device)
 		return err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("locate CLI credentials home: %w", err)
+	pkce.Config = codex.CodexLoginConfig()
+	if provider == "claude" {
+		pkce.Config = codex.ClaudeLoginConfig()
 	}
-	_, err = codex.AdoptCLI(provider, home, path, func() (string, error) {
-		output, err := exec.CommandContext(ctx, "claude", "--version").Output()
-		return string(output), err
-	})
+	pkce.Path, pkce.Out = path, out
+	_, err := codex.Login(ctx, pkce)
 	return err
 }
 
@@ -166,14 +175,14 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	provider := newFileProvider(cfg.Project.Path, logger)
 	provider.store = s
 	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider} {
-		if _, err := provider.client(name); err != nil {
+		if _, err := provider.client(ctx, name); err != nil {
 			return engine.Deps{}, err
 		}
 	}
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	roles, err := runRoles(ctx, cfg.Roles, func() (*codex.Client, error) { return provider.client("codex") }, logger)
+	roles, err := runRoles(ctx, cfg.Roles, func() (*codex.Client, error) { return provider.client(ctx, "codex") }, logger)
 	if err != nil {
 		return engine.Deps{}, err
 	}
@@ -281,6 +290,8 @@ type fileProvider struct {
 	logger *slog.Logger
 	store  *store.Store
 	wake   string
+	now    func() time.Time
+	latest func(context.Context, string) (string, error)
 }
 
 type providerFile struct {
@@ -288,20 +299,22 @@ type providerFile struct {
 	stamp   time.Time
 	current *codex.Client
 	auth    *codex.Auth
+	checked time.Time
 }
 
 func newFileProvider(project string, logger *slog.Logger) *fileProvider {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), logger: logger, wake: wakeAddress}
+	p := &fileProvider{files: make(map[string]*providerFile), logger: logger, wake: wakeAddress, now: time.Now,
+		latest: func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) }}
 	for _, name := range []string{"codex", "claude", "xai"} {
 		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
 	}
 	return p
 }
 
-func (p *fileProvider) client(name string) (*codex.Client, error) {
+func (p *fileProvider) client(ctx context.Context, name string) (*codex.Client, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	missing := &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
@@ -342,14 +355,33 @@ func (p *fileProvider) client(name string) (*codex.Client, error) {
 		file.auth = auth
 		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()
 	}
+	p.updateUserAgent(ctx, name, file)
 	return file.current, nil
+}
+
+func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *providerFile) {
+	if codex.CLIUserAgent(name, "") == "" {
+		return
+	}
+	now := p.now()
+	if !file.checked.IsZero() && now.Sub(file.checked) < 24*time.Hour {
+		return
+	}
+	file.checked = now
+	version, err := p.latest(ctx, name)
+	if err == nil {
+		err = file.auth.SetUserAgent(codex.CLIUserAgent(name, version))
+	}
+	if err != nil {
+		p.logger.Info("CLI version check failed", "provider", name)
+	}
 }
 
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
-	client, err := p.client(req.Provider)
+	client, err := p.client(ctx, req.Provider)
 	if err != nil {
 		return codex.Response{}, err
 	}
