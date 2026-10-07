@@ -208,6 +208,12 @@ func TestConsoleProviderConnectClaudeAndFailure(t *testing.T) {
 				if response.Code != 500 {
 					t.Fatal(response.Code)
 				}
+				c.mu.Lock()
+				last := c.loginError
+				c.mu.Unlock()
+				if last == nil || last.Provider != "claude" || last.Message != "login failed" || last.At.IsZero() {
+					t.Fatal(last)
+				}
 				return
 			}
 			if response.Code != 200 || !strings.Contains(response.Body.String(), `"url":"https://example.invalid/authorize"`) {

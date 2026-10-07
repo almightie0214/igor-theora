@@ -155,7 +155,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
 | `core/<pkg>` 하나의 production logical lines | 5,000 (§17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
-| `cmd/theora/**` production logical lines | 5,061 (§17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `cmd/theora/**` production logical lines | 5,243 (§17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -1285,14 +1285,15 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 | `GET /api/task/<goal>/<task>` | Task 전체 필드, spec, 선행·후행, runs(개요 탭 열). |
 | `GET /api/log/<goal>/<task>?attempt=&run=&after=` | `[{run,header,events:[{seq,at,kind,label,text}]}]`. `after`(event seq)가 있으면 그 뒤 event만. 요약 규칙: `model_request` → label `요청`, text `items <n>개`. `model_response` → `응답`, `in <input> / cached <cached> / out <output>` + 첫 message text 200자. `tool_call` → 도구 이름, 인자 원문 160자. `tool_result` → `결과`, 첫 줄 160자 + 전체 길이. `note` → payload 최상위 키 이름(예 `needs_input`, `operator_answer`, `operator_action`)이 label이고, text는 그 값에서 사람이 읽을 부분(질문·답·사유. 없으면 JSON 160자). 자르기는 rune 경계이며 끝에 `…`. |
 | `GET /api/usage?by=goal\|stage` | 행 `{id,runs,failed,uncached,input,cached,output}`과 합계. |
-| `GET /api/quotas` | `quotas` 표와 auth 파일(존재와 `account_id`, token은 읽어도 내보내지 않는다)만 읽어 `[{provider,connected,account,plan,credits,windows,observed_at,error,error_at}]`. provider에 요청하지 않는다 (17.11-3). |
-| `GET /api/settings` | `{roles, revision, accounts:[{provider,connected,account_id,expires_at,error}], models:{codex:[…],xai:[…]}, telegram:{configured,chat_title,pending,error}}`. 토큰은 어떤 형태로도 내보내지 않는다. |
+| `GET /api/quotas` | `quotas` 표·auth 파일·`accounts.state`만 읽어 `[{provider,key,name,rank,state,connected,account,plan,credits,windows,observed_at,error,error_at}]`. provider는 원래 provider 이름이며 key는 계정 key다. 연결된 계정은 우선순위 순서다 (§17.14-4). token은 내보내지 않으며 provider에 요청하지 않는다 (17.11-3). |
+| `GET /api/settings` | `{roles, revision, accounts:[{provider,key,rank,name,account_id,connected,expires_at,subscription_until,state,until,reason,error}], login_error:{provider,message,at} 또는 null, models:{codex:[…],xai:[…]}, telegram:{configured,chat_title,pending,error}}`. accounts는 우선순위 순서이며 상태·구독은 §17.14-4다. login_error는 UI 프로세스의 마지막 로그인 실패다. 토큰은 어떤 형태로도 내보내지 않는다. |
 | `GET /events` | 17.11-1의 SSE. |
 | `GET /`, 화면 경로, `/static/*` | 17.11-2의 경로 목록. 그 밖은 404. |
 | `POST /settings/roles` | `{revision, roles}` → 17.11-6의 `config.SaveRoles`. 성공 `{revision}`, revision 불일치 409. |
-| `POST /provider/connect` | `{provider}`. codex·claude: `codex.Login`을 goroutine으로 시작하고(codex는 127.0.0.1:1455, claude는 127.0.0.1:0 callback, 5분 제한) authorize URL을 `{url}`로 돌려준다. xai: `codex.LoginDevice`를 goroutine으로 시작해 `{url, code}`를 돌려준다 (§17.12). 페이지는 URL을 새 탭으로 열고 xai 코드를 보인다. 로그인이 끝나면 "바뀜"을 알린다. 진행 중인 로그인이 있거나 이미 연결돼 있으면 409. |
+| `POST /provider/connect` | `{provider}`. codex·claude: `codex.Login`을 goroutine으로 시작하고(codex는 127.0.0.1:1455, claude는 127.0.0.1:0 callback, 5분 제한) authorize URL을 `{url}`로 돌려준다. xai: `codex.LoginDevice`를 goroutine으로 시작해 `{url, code}`를 돌려준다 (§17.12). 페이지는 URL을 새 탭으로 열고 xai 코드를 보인다. 로그인이 끝나면 "바뀜"을 알린다. 이미 연결돼 있어도 새 계정을 추가한다 (§17.14-1). 진행 중인 로그인이 있으면 409. 비동기 실패(중복 계정 포함)는 login_error에 남기고 changed로 알린다. |
 | `POST /quota/refresh` | `{}` → 엔진이 `stopped`면 409, 아니면 `.theora/runtime/quota`를 만들고 wake (17.11-3 '새로고침'). |
-| `POST /provider/disconnect` | `{provider}` → `codex.Logout`. |
+| `POST /provider/disconnect` | `{provider,account}`. account 필수, provider/key 검증 후 CLI와 같은 계정 삭제 경로(§17.14-1). 잘못된 계정은 400. |
+| `POST /provider/order` | `{provider,accounts:[key…]}`. 현존하는 해당 provider key 집합의 정확한 순열만 받는다. 잘못된 입력은 400과 파일 불변, 성공은 0600 `accounts.json` 쓰기와 wake (§17.14-4). |
 | `POST /goal/add` | Goal JSON 원문 → `theora goal add`와 같은 검증과 `store.AddGoal`. |
 | `POST /engine/start`, `/engine/stop`, `/ui/restart`, `/ui/stop` | 17.11-1. |
 | `POST /telegram/token` | `{token}` → `getMe` 검증 뒤 저장(`chat_id` 0). |

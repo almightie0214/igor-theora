@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -24,22 +25,25 @@ type consoleControl struct {
 	signals       *consoleSignals
 	telegram      *telegramBot
 	login         bool
+	loginError    *consoleLoginError
+	now           func() time.Time
 	enginePID     int
 	exit          chan string
 	executable    func() (string, error)
 	start         func(string, string, string, string) (int, func() error, error)
 	loginRun      func(context.Context, string, string, io.Writer) error
+	models        func(context.Context, string, string) []string
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/provider/connect", "/provider/disconnect", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -106,7 +110,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.roles(data)
 	case "/goal/add":
 		return c.goal(ctx, data, s)
-	case "/provider/connect", "/provider/disconnect":
+	case "/provider/connect", "/provider/disconnect", "/provider/order":
 		return c.provider(ctx, path, data)
 	}
 	if err := decodeConsole(data, &struct{}{}); err != nil {

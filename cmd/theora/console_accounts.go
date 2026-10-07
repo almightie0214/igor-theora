@@ -1,0 +1,96 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+// Read public metadata without constructing a client or refreshing credentials.
+func consoleAccount(project, provider, key string, rank int, state accountState) consoleRow {
+	row := consoleRow{"provider": provider, "key": key, "rank": rank, "name": key, "connected": false, "account_id": "", "expires_at": nil, "subscription_until": "", "state": state.State, "until": state.Until, "reason": state.Reason, "error": ""}
+	_, n, ok := accountNumberFromKey(provider, key)
+	if !ok {
+		return row
+	}
+	data, err := os.ReadFile(filepath.Join(project, ".theora", "config", accountFileName(provider, n, ".json")))
+	if os.IsNotExist(err) {
+		return row
+	}
+	if err != nil {
+		row["error"] = "자격 파일을 읽을 수 없음"
+		return row
+	}
+	row["connected"] = true
+	var fields struct {
+		Account string    `json:"account_id"`
+		Email   string    `json:"email"`
+		IDToken string    `json:"id_token"`
+		Expires time.Time `json:"expires_at"`
+	}
+	if json.Unmarshal(data, &fields) != nil {
+		row["error"] = "자격 파일 형식 오류"
+		return row
+	}
+	if fields.Email == "" && (provider == "codex" || provider == "xai") {
+		fields.Email, _ = codex.EmailFromJWT(fields.IDToken)
+	}
+	name := fields.Email
+	if name == "" {
+		name = fields.Account
+	}
+	if name == "" {
+		name = key
+	}
+	row["name"], row["account_id"], row["expires_at"] = name, fields.Account, fields.Expires
+	if provider == "codex" {
+		row["subscription_until"] = consoleSubscription(fields.IDToken)
+	}
+	return row
+}
+
+func consoleSubscription(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	data, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Auth struct {
+			Until string `json:"chatgpt_subscription_active_until"`
+		} `json:"https://api.openai.com/auth"`
+	}
+	if json.Unmarshal(data, &claims) != nil {
+		return ""
+	}
+	return claims.Auth.Until
+}
+
+func consoleAccountStates(project string) map[string]accountState {
+	var state accountsState
+	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "accounts.state"))
+	if err == nil {
+		_ = json.Unmarshal(data, &state)
+	}
+	return state.Accounts
+}
+
+func consoleAccounts(project string) []consoleRow {
+	rows := []consoleRow{}
+	states := consoleAccountStates(project)
+	dir := filepath.Join(project, ".theora", "config")
+	for _, provider := range []string{"codex", "claude", "xai"} {
+		for i, key := range readAccountOrder(dir, provider, nil) {
+			rows = append(rows, consoleAccount(project, provider, key, i+1, states[key]))
+		}
+	}
+	return rows
+}

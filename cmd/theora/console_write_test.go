@@ -175,24 +175,6 @@ func TestConsoleProviderConnectConflict(t *testing.T) {
 	if r := consolePost(h, "/provider/connect", `{"provider":"xai"}`); r.Code != 409 {
 		t.Fatal(r.Code, r.Body)
 	}
-	// A separate UI with an existing auth file must refuse without invoking login.
-	other := newConsoleControl(c.ctx, dir, c.wake, c.signals)
-	other.loginRun = func(context.Context, string, string, io.Writer) error {
-		t.Error("login called on connected provider")
-		return nil
-	}
-	writeTestFile(t, authPath(dir, "xai"), `{"access_token":"secret"}`)
-	_, code, err := other.provider(context.Background(), "/provider/connect", []byte(`{"provider":"xai"}`))
-	if code != 409 || err == nil {
-		t.Fatal(code, err)
-	}
-	_, code, err = other.provider(context.Background(), "/provider/disconnect", []byte(`{"provider":"xai"}`))
-	if code != 200 || err != nil {
-		t.Fatal(code, err)
-	}
-	if _, err := os.Stat(authPath(dir, "xai")); !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
 }
 
 func TestConsoleGoalAddMatchesCLI(t *testing.T) {
@@ -224,7 +206,7 @@ func TestConsoleGoalAddMatchesCLI(t *testing.T) {
 
 func TestConsoleWritesRejectForeignOrigin(t *testing.T) {
 	_, _, _, h := writeConsole(t)
-	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
+	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
 	for _, path := range paths {
 		req := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")
