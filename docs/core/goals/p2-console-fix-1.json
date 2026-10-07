@@ -1,0 +1,19 @@
+{
+  "id": "p2-console-fix-1",
+  "title": "service_tier \"default\" = fast 끔 (p2-console 후속)",
+  "spec": "사용자 결정(2026-10-07 저녁): fast mode를 끈 상태는 빈 값이 아니라 service_tier \"default\"로 명시한다. 배경: console-write의 needs_input(SaveRoles가 빈 service_tier·0 context_tokens를 생략해 Maestro가 Implementer의 priority를 다시 물려받는 문제)에 운영 세션이 '상속을 끊을 때 빈 값을 명시한다'로 답했고, 사용자가 빈 값 대신 이름 있는 값을 쓰기로 정했다. OpenAI API에서 표준 등급의 값이 \"default\"이며, Codex 백엔드가 이 값을 받는지는 확인하지 않았으므로 요청 본문에는 넣지 않는다. 이 Goal의 Task가 DESIGN 문장도 함께 고친다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다.",
+  "tasks": [
+    {
+      "id": "service-tier-default",
+      "title": "service_tier \"default\": fast 끔·상속 해제·요청 본문 생략, SaveRoles·설정 화면이 빈 값 대신 \"default\"를 쓴다",
+      "spec": "읽을 DESIGN 절: §8.2(요청 본문의 service_tier), §8.3(모델 설정의 service_tier), §11(설정 파일의 service_tier), §17.5(Maestro의 implementer 상속), §17.11-2(Role·모델의 fast mode 토글), §17.11-6(SaveRoles와 console-write가 더한 상속 해제 예외), §17.13(roles.briefer 상속). 규칙: (1) roles.<role>.service_tier가 \"default\"면 fast 끔이다. 요청 본문에 service_tier를 넣지 않는다(빈 값과 같다). (2) 상속(maestro ← implementer, 이후 briefer ← maestro)에서 \"default\"는 명시한 값이므로 물려받지 않는다. 파일에 이미 있는 명시적 빈 문자열 \"\"도 같은 뜻으로 읽는다(console-write가 쓴 파일 호환). 키가 없을 때만 물려받는다. (3) provider 제한 검사(codex에만 service_tier)는 \"\"·\"default\" 외의 값에만 건다. claude·xai 역할에 \"default\"는 허용한다. (4) config.SaveRoles는 상속을 끊어야 할 때(Maestro의 fast 끔이 Implementer의 priority와 다를 때) 빈 값 대신 \"default\"를 쓴다. 그 밖의 SaveRoles 규칙(원래 maestro 키가 없고 값이 같으면 키 생략, context_tokens 0 명시)은 그대로다. (5) 설정 화면의 fast 토글은 끔을 \"default\"로 보낸다(서버는 SaveRoles 규칙대로 필요한 경우만 파일에 쓴다). /api/settings는 \"\"를 \"default\"로 보이지 않고 저장된 값 그대로 보이되 토글은 둘 다 끔으로 그린다. (6) DESIGN §8.2·§8.3·§11·§17.11-2·§17.11-6의 service_tier 문장을 이 규칙으로 고친다. 완료 조건: TestServiceTierDefaultNotSent(codex 요청 본문에 \"default\"·\"\" 모두 service_tier 키 없음, \"priority\"는 그대로), TestLoadServiceTierDefaultStopsInheritance(implementer priority + maestro \"default\" → maestro 끔, maestro 키 없음 → priority 상속, maestro \"\" → 끔), TestServiceTierDefaultAllowedForAnyProvider(claude·xai 역할의 \"default\"는 통과, \"priority\"는 기존 오류), TestSaveRolesWritesDefaultForFastOff(Implementer priority·Maestro 끔 저장 → 파일에 \"service_tier\": \"default\", 빈 문자열 없음, 재로드 왕복 일치), TestConsoleFastToggleSendsDefault. 변경 허용 경로: core/config/**, core/codex/**(요청 본문), cmd/theora/**(설정 API·console 정적 자원), docs/core/DESIGN.md(§8.2·§8.3·§11·§17.11-2·§17.11-6만).",
+      "deps": [],
+      "touches": [
+        "core/config/",
+        "core/codex/",
+        "cmd/theora/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
