@@ -555,3 +555,5 @@ Maestro: `main` 변경 감지→빌드→교체 · 다중 프로젝트 · 재개
 **p2-accounts — provider당 여러 계정과 자동 전환 (§17.14).** Goal `docs/core/goals/p2-accounts.json`, `p2-login` 뒤·`p2-briefer` 앞에 등록한다. Task 둘: `account-failover`(계정 파일·우선순위·추가/삭제, 소진·거부 시 같은 요청을 다음 계정으로, reasoning item 빼기, `accounts.state`, 계정별 한도) → `account-console`(설정 화면의 계정 목록·순서 바꾸기·계정 추가, 계정별 한도 카드). 범위·완료 조건·변경 허용 경로는 DESIGN §17.14-5가 정본이다.
 
 **p2-briefer — Telegram 담당자 브리핑 (§17.13).** Goal `docs/core/goals/p2-briefer.json`, `p2-console`·`p2-login`·`p2-accounts` 뒤 등록한다. Task 하나 `briefer`: 새 역할 `briefer`(Maestro 설정 상속), `briefings` 표, 엔진의 brief run(읽기 tool과 `tell`, 종료 `reply`), Telegram 자유 텍스트를 브리핑 요청으로 받아 답장. 범위·완료 조건·변경 허용 경로는 DESIGN §17.13이 정본이다.
+
+**p2-model-chain — 역할별 모델 목록과 자동 전환 (§17.15).** Goal `docs/core/goals/p2-model-chain.json`, `p2-accounts`·`p2-briefer`가 끝난 뒤 등록한다. Task 둘: `model-chain`(`roles.<role>` 배열과 상속·`SaveRoles`, 목록 최솟값 context window, `Request.Fallback`·`Response`의 provider·모델·계정, `fileProvider`의 모델 순서(계정 단위 상태 그대로), 모델 전환 뒤 reasoning 빼기와 첫 재독 예산 제외, 목록 provider 전부를 보는 auth pause) → `model-chain-console`(Role·모델 카드의 항목 목록과 상태 배지, 사용량 모델별 탭, 로그의 모델 표시). 범위·완료 조건·변경 허용 경로는 DESIGN §17.15-6이 정본이다.
