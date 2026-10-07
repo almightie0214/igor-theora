@@ -69,7 +69,11 @@ func loginAuth(ctx context.Context, opts LoginOptions, token tokenResponse) (*Au
 			ua = CLIUserAgent(opts.Config.Provider, version)
 		}
 	}
-	auth := &Auth{Provider: opts.Config.Provider, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, UserAgent: ua,
+	email := token.Account.Email
+	if opts.Config.Provider == "codex" || opts.Config.Provider == "xai" {
+		email, _ = EmailFromJWT(token.IDToken)
+	}
+	auth := &Auth{Provider: opts.Config.Provider, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, Email: email, UserAgent: ua,
 		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}
 	return persistLogin(ctx, auth)
 }

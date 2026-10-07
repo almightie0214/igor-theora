@@ -36,6 +36,7 @@ type Auth struct {
 	RefreshToken string    `json:"refresh_token"`
 	IDToken      string    `json:"id_token,omitempty"`
 	AccountID    string    `json:"account_id,omitempty"`
+	Email        string    `json:"email,omitempty"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	path         string
 	mu           sync.Mutex
@@ -57,6 +58,9 @@ func LoadAuth(path string) (*Auth, error) {
 	if auth.Provider == "" {
 		auth.Provider = "codex"
 	}
+	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
+		auth.Email, _ = EmailFromJWT(auth.IDToken)
+	}
 	if auth.AccessToken == "" || auth.RefreshToken == "" || auth.ExpiresAt.IsZero() ||
 		(auth.Provider == "codex" && auth.AccountID == "") ||
 		(auth.Provider == "claude" && auth.UserAgent == "") {
@@ -66,6 +70,24 @@ func LoadAuth(path string) (*Auth, error) {
 }
 
 // AccountIDFromJWT extracts an account claim; it does not verify JWT signatures.
+func EmailFromJWT(token string) (string, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return "", errors.New("decode email JWT: expected three parts")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", errors.New("decode email JWT: invalid payload encoding")
+	}
+	var claims struct {
+		Email string `json:"email"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return "", errors.New("decode email JWT: invalid claims")
+	}
+	return claims.Email, nil
+}
+
 func AccountIDFromJWT(token string) (string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -134,7 +156,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, path: a.path}
+	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
 	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
 	if err != nil {
 		return err
@@ -216,6 +238,7 @@ func (a *Auth) adopt(next *Auth) error {
 	}
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
 	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
+	a.Email = next.Email
 	return nil
 }
 
@@ -228,7 +251,8 @@ func (a *Auth) CurrentUserAgent() string {
 
 type tokenResponse struct {
 	Account struct {
-		UUID string `json:"uuid"`
+		UUID  string `json:"uuid"`
+		Email string `json:"email_address"`
 	} `json:"account"`
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
