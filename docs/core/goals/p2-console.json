@@ -49,7 +49,7 @@
     {
       "id": "telegram",
       "title": "Telegram 연결·알림·답장·/status (§17.11-4)",
-      "spec": "읽을 DESIGN 절: §17.11-4 전체·17.11-5의 /telegram 행·17.11-8의 4, §17.11-1(신호), §17.3(store.Answer), §17.9의 상태 표시, §17.5의 상태 표시(MaestroNotices), §13. telegram.json(0600)은 UI만 쓴다. getUpdates long polling·sendMessage는 cmd/theora 안에서 주입한 base URL로 부르고 테스트는 httptest.Server다. 알림 키와 메시지는 §17.11-4 표 그대로(escalate는 maestro run id, 한도는 limit note seq)이며 연결 직후 seed는 input: 키를 빼고 telegram_messages에 기록한다. 답장은 (chat_id, message_id)로 찾는다. 토큰은 로그·오류·UI 응답 어디에도 없다. cmd/theora 상한을 넘으면 §3.1과 core/policy를 같은 PR에서 올린다. 완료 조건 테스트는 §17.11-8의 4에 적힌 여덟 개다.",
+      "spec": "읽을 DESIGN 절: §17.11 사용자 결정 12와 17.11-1의 '부모가 띄우는 UI'·'엔진 상태', §17.5의 부모, §17.11-4 전체·17.11-5의 /telegram 행·17.11-8의 4, §17.11-1(신호), §17.3(store.Answer), §17.9의 상태 표시, §17.5의 상태 표시(MaestroNotices), §13. telegram.json(0600)은 UI만 쓴다. getUpdates long polling·sendMessage는 cmd/theora 안에서 주입한 base URL로 부르고 테스트는 httptest.Server다. 알림 키와 메시지는 §17.11-4 표 그대로(escalate는 maestro run id, 한도는 limit note seq)이며 연결 직후 seed는 input: 키를 빼고 telegram_messages에 기록한다. 답장은 (chat_id, message_id)로 찾는다. 토큰은 로그·오류·UI 응답 어디에도 없다. cmd/theora 상한을 넘으면 §3.1과 core/policy를 같은 PR에서 올린다. 그리고 §17.11-1의 '부모가 띄우는 UI'(결정 12): runParent는 두 번째 부모 거부 검사 뒤 첫 자식 전에 한 번, ui.pid·pid 생존·7470 GET /run으로 UI가 없으면 첫 자식과 같은 실행 파일로 ui --project를 보통 os/exec로 띄우고(ui.log, 실패는 WARN, Wait goroutine 하나) 그 뒤로는 관여하지 않는다. 완료 조건 테스트는 §17.11-8의 4에 적힌 아홉 개다.",
       "deps": [
         "console-write"
       ],
