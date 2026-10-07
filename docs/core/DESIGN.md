@@ -155,7 +155,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | --- | ---: |
 | `core/**` production logical lines 합계 | 15,000 |
 | `core/<pkg>` 하나의 production logical lines | 5,000 (§17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
-| `cmd/theora/**` production logical lines | 4,914 (§17.14-2 accounts.state와 CacheKey별 reasoning 처리. 측정한 필요 상한; 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `cmd/theora/**` production logical lines | 5,032 (§17.14-2 같은 요청의 소진·거부 계정 전환과 관측. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -684,7 +684,7 @@ func XAIOptions() Options               // 아래
 
 **xAI 요청.** `POST https://api.x.ai/v1/responses`. 추가 헤더 없음. 본문은 §8.2와 같되 `include`를 보내지 않고, `tools`가 비면 `tool_choice`도 보내지 않는다 (xAI는 tools 없는 `tool_choice`를 400 `A tool_choice was set on the request but no tools were specified.`로 거부한다, 2026-10-06 live 관측). 응답의 `reasoning` item은 §8.2처럼 raw로 되돌려 보낸다. 모델 기본값은 두지 않는다 (사용자가 `roles`에 적는다. 예 `grok-4.5`).
 
-**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 계정 key마다 `{경로, mtime, *codex.Auth, *codex.Client}`를 자식 수명 동안 유지한다. `req.Provider`(빈 값은 codex)의 순서상 첫 auth 파일을 요청마다 고르며, `accounts.json`은 mtime 변경 때만 다시 파싱하고 파일 추가·삭제는 다음 요청에 반영한다 (§17.14-1). mtime 변경은 같은 `Auth.Reload`로 처리하며 모델·한도·UA는 같은 계정 객체를 쓴다. 시작 검사도 같은 선택을 쓰므로 첫 파일 없이 번호 계정만 있어도 시작할 수 있다. 자격 파일이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`. engine은 거부를 일으킨 요청의 provider(빈 값은 codex)를 기억하고, admission은 **그 provider의** 자격 파일 mtime이 바뀌면 재개한다 (다른 provider 파일의 refresh로 재개하지 않는다).
+**역할별 provider.** `config.roles.<role>.provider` (§11). engine `Role`에 `Provider`를 더하고 `agent.Spec.ProviderName` → `codex.Request.Provider`로 전달한다 (`Spec.Provider`는 기존 provider 인터페이스 필드라 이름을 달리한다). `cmd/theora`의 fileProvider는 계정 key마다 `{경로, mtime, *codex.Auth, *codex.Client}`를 자식 수명 동안 유지한다. `req.Provider`(빈 값은 codex)의 순서상 첫 쓸 수 있는 계정(auth 파일 존재·cooldown 경과·거부되지 않음)을 요청마다 고르며, `accounts.json`은 mtime 변경 때만 다시 파싱하고 파일 추가·삭제는 다음 요청에 반영한다 (§17.14-1). mtime 변경은 같은 `Auth.Reload`로 처리하며 모델·한도·UA는 같은 계정 객체를 쓴다. 시작 검사도 같은 선택을 쓰므로 첫 파일 없이 번호 계정만 있어도 시작할 수 있다. 소진·거부 오류와 context 초과 이외의 SSE failed 응답은 §17.14-2대로 같은 요청을 다음 계정으로 보낸다. 남은 소진 계정이 있으면 가장 이른 `Until`의 `ErrAccountExhausted`, 없으면 이번 마지막 거부 오류·failed 응답을 그대로 돌려준다. 시도할 계정이 없으면 `ErrProviderRejected{Body: "not logged in to <provider>; run theora login --provider <provider>"}`다. ctx 취소·컨텍스트 초과·모델 요청의 5xx·연결 실패·기타 오류는 전환하지 않는다. engine은 거부를 일으킨 요청의 provider(빈 값은 codex)를 기억하고, admission은 **그 provider의** 자격 파일 mtime이 바뀌면 재개한다 (다른 provider 파일의 refresh로 재개하지 않는다).
 
 ### 16.4 Claude provider (`core/claude`)
 

@@ -332,12 +332,15 @@ func TestRunRoutesByProvider(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Valid clients return cancellation without contacting the network.
 	for _, name := range []string{"codex", "xai", "claude"} {
-		_, err := p.Complete(ctx, codex.Request{Provider: name})
+		_, err := p.Complete(context.Background(), codex.Request{Provider: name})
 		assertProviderBody(t, err, "not logged in to "+name+"; run theora login --provider "+name)
 	}
 	writeTestFile(t, p.files["codex"].path, `{"access_token":"codex-access","refresh_token":"codex-refresh","account_id":"account","expires_at":"2099-01-01T00:00:00Z"}`)
 	writeTestFile(t, p.files["xai"].path, `{"provider":"xai","access_token":"xai-access","refresh_token":"xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
 	for _, name := range []string{"codex", "xai", "codex"} {
+		if _, err := p.client(ctx, name); err != nil {
+			t.Fatal(err)
+		}
 		_, err := p.Complete(ctx, codex.Request{Provider: name})
 		if !errors.Is(err, context.Canceled) || p.files[name].current == nil {
 			t.Fatalf("%s file not selected: %v", name, err)
@@ -347,9 +350,17 @@ func TestRunRoutesByProvider(t *testing.T) {
 	if codexClient == xaiClient {
 		t.Fatal("providers share a client")
 	}
+	checkXAIAuthRoute(t, p, ctx, codexClient, xaiClient)
+	assertClaudeRoute(t, p, ctx, codexClient, xaiClient)
+}
+
+func checkXAIAuthRoute(t *testing.T, p *fileProvider, ctx context.Context, codexClient, xaiClient *codex.Client) {
 	stamp := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	writeTestFile(t, p.files["xai"].path, `{"provider":"xai","access_token":"new-xai-access","refresh_token":"new-xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
 	if err := os.Chtimes(p.files["xai"].path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.client(ctx, "xai"); err != nil {
 		t.Fatal(err)
 	}
 	_, err := p.Complete(ctx, codex.Request{Provider: "xai"})
@@ -361,7 +372,7 @@ func TestRunRoutesByProvider(t *testing.T) {
 	if err := os.Chtimes(p.files["xai"].path, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
-	_, err = p.Complete(ctx, codex.Request{Provider: "xai"})
+	_, err = p.Complete(context.Background(), codex.Request{Provider: "xai"})
 	assertProviderBody(t, err, "invalid xai authentication; run theora login --provider xai")
 	_, err = p.Complete(ctx, codex.Request{Provider: "codex"})
 	if !errors.Is(err, context.Canceled) {
@@ -370,13 +381,15 @@ func TestRunRoutesByProvider(t *testing.T) {
 	if err := os.Remove(p.files["xai"].path); err != nil {
 		t.Fatal(err)
 	}
-	_, err = p.Complete(ctx, codex.Request{Provider: "xai"})
+	_, err = p.Complete(context.Background(), codex.Request{Provider: "xai"})
 	assertProviderBody(t, err, "not logged in to xai; run theora login --provider xai")
-	assertClaudeRoute(t, p, ctx, codexClient, xaiClient)
 }
 
 func assertClaudeRoute(t *testing.T, p *fileProvider, ctx context.Context, codexClient, xaiClient *codex.Client) {
 	writeTestFile(t, p.files["claude"].path, `{"provider":"claude","access_token":"claude-access","refresh_token":"claude-refresh","user_agent":"claude-cli/2.0.0 (external, cli)","expires_at":"2099-01-01T00:00:00Z"}`)
+	if _, err := p.client(ctx, "claude"); err != nil {
+		t.Fatal(err)
+	}
 	_, err := p.Complete(ctx, codex.Request{Provider: "claude"})
 	claudeClient := p.files["claude"].current
 	if !errors.Is(err, context.Canceled) || claudeClient == nil || claudeClient == codexClient || claudeClient == xaiClient {
@@ -385,6 +398,9 @@ func assertClaudeRoute(t *testing.T, p *fileProvider, ctx context.Context, codex
 	writeTestFile(t, p.files["claude"].path, `{"provider":"claude","access_token":"new-claude-access","refresh_token":"claude-refresh","user_agent":"claude-cli/2.1.0 (external, cli)","expires_at":"2099-01-01T00:00:00Z"}`)
 	stamp := time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err := os.Chtimes(p.files["claude"].path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.client(ctx, "claude"); err != nil {
 		t.Fatal(err)
 	}
 	_, err = p.Complete(ctx, codex.Request{Provider: "claude"})

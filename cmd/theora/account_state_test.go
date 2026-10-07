@@ -93,6 +93,7 @@ func TestAccountsStateFile(t *testing.T) {
 	}
 	checkStateWrites(t, p, now)
 	checkStateAtomicFailure(t, p)
+	t.Run("actual-switch", checkStateSwitch)
 }
 
 func checkStateWrites(t *testing.T, p *fileProvider, now time.Time) {

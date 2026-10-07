@@ -22,6 +22,9 @@ func TestFileProviderDropsReasoningAfterSwitch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			checkReasoningOrder(t, name)
 			checkReasoningRestart(t, name)
+			for _, reason := range []string{"exhausted", "rejected"} {
+				t.Run(reason, func(t *testing.T) { checkReasoningFailure(t, name, reason) })
+			}
 		})
 	}
 }
@@ -147,6 +150,64 @@ func checkReasoningRestart(t *testing.T, name string) {
 		if cache.Account != name || cache.Switched != want || !cache.At.Equal(now()) {
 			t.Fatalf("cache %s = %+v, want account %s switched %v", key, cache, name, want)
 		}
+	}
+}
+
+func checkReasoningFailure(t *testing.T, name, reason string) {
+	failing := false
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
+		calls = append(calls, key)
+		if failing && key == name {
+			if reason == "exhausted" {
+				w.Header().Set("anthropic-ratelimit-unified-status", "rejected")
+				w.WriteHeader(429)
+				fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
+			} else {
+				w.WriteHeader(400)
+				fmt.Fprint(w, "A rejected")
+			}
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		fmt.Fprintf(w, "%s\n%s", r.Header.Get("Authorization"), body)
+	}))
+	defer srv.Close()
+	p := newAccountProvider(t, name, srv.URL)
+	for _, key := range []string{name, name + "-2"} {
+		switchClient(p, key, srv.URL, func(r io.Reader) (codex.Response, error) {
+			data, err := io.ReadAll(r)
+			return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "text", Text: string(data)}}}, err
+		})
+	}
+	for _, key := range []string{"changed-key", "other-key"} {
+		req := reasoningRequest(name, key, "seed")
+		req.Items = []codex.Item{req.Items[0], req.Items[2]}
+		assertReasoningRequest(t, p, req, name, false)
+	}
+	failing = true
+	assertReasoningRequest(t, p, reasoningRequest(name, "changed-key", "switch"), name+"-2", name == "claude")
+	state := readStateFile(t, p.statePath)
+	if state.Accounts[name].State != reason || !state.CacheKeys["changed-key"].Switched || state.CacheKeys["other-key"].Switched {
+		t.Fatal("actual switch did not isolate cache keys", state)
+	}
+	assertReasoningRequest(t, p, reasoningRequest(name, "changed-key", "later"), name+"-2", name == "claude")
+	// When A can be used again, the changed key still omits reasoning while
+	// the independent key has never switched and must retain its input.
+	failing = false
+	if reason == "exhausted" {
+		until := p.now().Add(10 * time.Minute)
+		p.now = func() time.Time { return until }
+	} else {
+		project := filepath.Dir(filepath.Dir(p.dir))
+		p = newFileProviderAt(project, nil, p.now)
+		connectReasoningClient(t, p, name, srv.URL)
+	}
+	assertReasoningRequest(t, p, reasoningRequest(name, "changed-key", "back"), name, name == "claude")
+	assertReasoningRequest(t, p, reasoningRequest(name, "other-key", "other"), name, true)
+	if len(calls) < 6 {
+		t.Fatal("actual switch was not exercised", calls)
 	}
 }
 

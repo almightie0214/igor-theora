@@ -335,21 +335,12 @@ func (p *fileProvider) selectedClient(ctx context.Context, name string) (*codex.
 	if name == "" {
 		name = "codex"
 	}
-	p.mu.Lock()
-	keys := readAccountOrderIfChanged(p.dir, name, &p.order, p.logger)
-	key := name
-	if len(keys) != 0 {
-		key = keys[0]
-	}
-	file := p.files[key]
-	if file == nil && len(keys) != 0 {
-		_, number, _ := accountNumberFromKey(name, key)
-		file = &providerFile{path: filepath.Join(p.dir, accountFileName(name, number, ".json"))}
-		p.files[key] = file
-	}
-	p.mu.Unlock()
+	file, key, until := p.nextAccount(name, nil)
 	if file == nil {
-		return nil, key, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
+		if !until.IsZero() {
+			return nil, name, &codex.ErrAccountExhausted{Until: until}
+		}
+		return nil, name, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
 	}
 	client, err := p.loadClient(name, file)
 	if err == nil {
@@ -420,25 +411,6 @@ func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *p
 	if err != nil {
 		p.logger.Info("CLI version check failed", "provider", name)
 	}
-}
-
-func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
-	if req.Provider == "" {
-		req.Provider = "codex"
-	}
-	client, key, err := p.selectedClient(ctx, req.Provider)
-	if err != nil {
-		return codex.Response{}, err
-	}
-	req = p.accountRequest(key, req)
-	result, err := client.Complete(ctx, req)
-	if err == nil && result.Status != "failed" {
-		p.markAccountActive(req.Provider, key)
-	}
-	if result.Quota != nil && p.store != nil {
-		p.saveQuota(ctx, req.Provider, *result.Quota)
-	}
-	return result, err
 }
 
 func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Quota) {

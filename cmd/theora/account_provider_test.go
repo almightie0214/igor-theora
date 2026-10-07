@@ -22,12 +22,13 @@ import (
 
 func newAccountProvider(t *testing.T, name, endpoint string) *fileProvider {
 	p := newFileProvider(t.TempDir(), nil)
+	p.wake = "invalid-test-address"
 	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
 	p.now = func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }
 	for _, n := range []int{2, 1} {
 		key := accountKey(name, n)
 		path := filepath.Join(p.dir, accountFileName(name, n, ".json"))
-		writeProviderLogin(t, path, name, key, p.now().Add(time.Hour), p.now())
+		writeProviderLogin(t, path, name, key, p.now().Add(24*time.Hour), p.now())
 		if _, err := p.client(context.Background(), name); err != nil {
 			t.Fatal(err)
 		}
@@ -172,50 +173,42 @@ func assertAccountHeaders(t *testing.T, name, text string) {
 }
 
 func TestFileProviderAccountErrors(t *testing.T) {
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.Header.Get("Authorization") != "Bearer codex-2-access" {
-			t.Error("request switched accounts on error")
-		}
-		w.WriteHeader(http.StatusBadRequest)
-	}))
-	defer srv.Close()
-	p := newAccountProvider(t, "codex", srv.URL)
-	stamp := p.now()
-	writeProviderOrder(t, p, `{"codex":["codex-2","codex"]}`, stamp)
-	file := p.files["codex-2"]
 	for _, data := range []string{`{"access_token":`, `{"provider":"xai","access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z"}`} {
-		stamp = stamp.Add(time.Hour)
-		writeTestFile(t, file.path, data)
-		if err := os.Chtimes(file.path, stamp, stamp); err != nil {
-			t.Fatal(err)
-		}
-		_, err := p.Complete(context.Background(), codex.Request{})
-		assertProviderBody(t, err, "invalid codex authentication; run theora login --provider codex")
+		t.Run(data, func(t *testing.T) {
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Header.Get("Authorization") != "Bearer codex-2-access" {
+					t.Error("invalid account was sent to model")
+				}
+				fmt.Fprint(w, "ok")
+			}))
+			defer srv.Close()
+			p := newAccountProvider(t, "codex", srv.URL)
+			file := p.files["codex"]
+			writeTestFile(t, file.path, data)
+			stamp := p.now().Add(time.Hour)
+			if err := os.Chtimes(file.path, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 2; i++ {
+				result, err := p.Complete(context.Background(), codex.Request{})
+				if err != nil || result.Status != "completed" {
+					t.Fatal("invalid file did not switch", result, err)
+				}
+			}
+			if calls != 2 || readStateFile(t, p.statePath).Accounts["codex"].State != "rejected" {
+				t.Fatal("invalid file not rejected", calls)
+			}
+			for _, file := range p.files {
+				if err := os.Remove(file.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+			}
+			_, err := p.Complete(context.Background(), codex.Request{})
+			assertProviderBody(t, err, "not logged in to codex; run theora login --provider codex")
+		})
 	}
-	if calls != 0 {
-		t.Fatal("invalid first file fell through to another account", calls)
-	}
-	writeProviderLogin(t, file.path, "codex", "codex-2", p.now().Add(time.Hour), stamp.Add(time.Hour))
-	for i := 0; i < 2; i++ {
-		_, err := p.Complete(context.Background(), codex.Request{})
-		var rejected *codex.ErrProviderRejected
-		if !errors.As(err, &rejected) || rejected.Status != http.StatusBadRequest {
-			t.Fatal("request error type changed", err)
-		}
-	}
-	if calls != 2 {
-		t.Fatal("error triggered extra attempts", calls)
-	}
-	if err := os.Remove(file.path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(p.files["codex"].path); err != nil {
-		t.Fatal(err)
-	}
-	_, err := p.Complete(context.Background(), codex.Request{})
-	assertProviderBody(t, err, "not logged in to codex; run theora login --provider codex")
 }
 
 func TestRunWithNumberedAccountOnly(t *testing.T) {
