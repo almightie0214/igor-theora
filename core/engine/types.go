@@ -30,6 +30,9 @@ type Git interface {
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
+	Fetch(context.Context, string, string) (gitops.CommandResult, error)
+	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
+	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
 	AddWorktree(context.Context, string, string, string) error
 	RemoveWorktree(context.Context, string, string) error
 	PrepareIntegration(context.Context) (string, error)
@@ -44,6 +47,19 @@ type Git interface {
 	ChangedFiles(context.Context, string, string) ([]string, error)
 	DiffStat(context.Context, string, string) ([]byte, error)
 }
+
+// Hosting is the release consumer's contract. Records contain every invocation,
+// including both the merge and the following mergeCommit query in MergePR.
+type Hosting interface {
+	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
+	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
+	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)
+	PRHead(context.Context, int) (string, []gitops.CommandResult, error)
+	ReadyPR(context.Context, int) ([]gitops.CommandResult, error)
+	MergePR(context.Context, int) (string, []gitops.CommandResult, error)
+}
+
+var _ Hosting = gitops.GitHub{}
 
 type Gate interface {
 	Run(context.Context, string, [][]string, gate.Options) (gate.Report, error)
