@@ -552,4 +552,6 @@ Maestro: `main` 변경 감지→빌드→교체 · 다중 프로젝트 · 재개
 
 **p2-login — Claude·xAI 직접 로그인과 CLI 버전 (§17.12).** Goal `docs/core/goals/p2-login.json`, `p2-console`·`p2-console-fix-1`이 끝난 뒤 등록한다. Task 하나 `provider-login`: Claude PKCE·xAI device flow 로그인(`theora login`과 UI `/provider/connect`), CLI 자격 복사(`AdoptCLI`)와 `claude --version` 삭제, GitHub release에서 CLI 버전을 하루 한 번 가져와 User-Agent 갱신. 범위·완료 조건·변경 허용 경로는 DESIGN §17.12가 정본이다. CLI 자격 없는 로그인과 live smoke는 Goal 뒤 운영 세션이 확인한다.
 
-**p2-briefer — Telegram 담당자 브리핑 (§17.13).** Goal `docs/core/goals/p2-briefer.json`, `p2-console`·`p2-login` 뒤 등록한다. Task 하나 `briefer`: 새 역할 `briefer`(Maestro 설정 상속), `briefings` 표, 엔진의 brief run(읽기 tool과 `tell`, 종료 `reply`), Telegram 자유 텍스트를 브리핑 요청으로 받아 답장. 범위·완료 조건·변경 허용 경로는 DESIGN §17.13이 정본이다.
+**p2-accounts — provider당 여러 계정과 자동 전환 (§17.14).** Goal `docs/core/goals/p2-accounts.json`, `p2-login` 뒤·`p2-briefer` 앞에 등록한다. Task 둘: `account-failover`(계정 파일·우선순위·추가/삭제, 소진·거부 시 같은 요청을 다음 계정으로, reasoning item 빼기, `accounts.state`, 계정별 한도) → `account-console`(설정 화면의 계정 목록·순서 바꾸기·계정 추가, 계정별 한도 카드). 범위·완료 조건·변경 허용 경로는 DESIGN §17.14-5가 정본이다.
+
+**p2-briefer — Telegram 담당자 브리핑 (§17.13).** Goal `docs/core/goals/p2-briefer.json`, `p2-console`·`p2-login`·`p2-accounts` 뒤 등록한다. Task 하나 `briefer`: 새 역할 `briefer`(Maestro 설정 상속), `briefings` 표, 엔진의 brief run(읽기 tool과 `tell`, 종료 `reply`), Telegram 자유 텍스트를 브리핑 요청으로 받아 답장. 범위·완료 조건·변경 허용 경로는 DESIGN §17.13이 정본이다.

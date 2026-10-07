@@ -94,7 +94,7 @@ Phase 1은 "중단되면 처음부터 다시"를 채택했다. 재작업 비용�
 
 ### 1.3 Phase 2 이후로 미루는 것 (§16·§17의 해당 Task 밖에 들어오면 blocking)
 
-§17.5의 Maestro는 세 번째 역할 `maestro`로 허용한다. 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. 다중 계정과 다중 프로젝트는 하기로 했지만 급하지 않아 §17.11 뒤에 설계한다 (2026-10-07 사용자 결정. §17.11의 화면은 목록 구조로 미리 만든다). (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
+§17.5의 Maestro는 세 번째 역할 `maestro`로 허용한다. provider당 여러 계정과 자동 전환은 §17.14에서 설계했다. conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. 다중 프로젝트는 하기로 했지만 급하지 않아 나중에 설계한다 (2026-10-07 사용자 결정. §17.11의 화면은 목록 구조로 미리 만든다). (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
 읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재시작 뒤 이어 가기는 §17.2의 계약을 따른다. compaction·Maestro 감시와 자동 재빌드·재시작은 §17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
 
@@ -175,7 +175,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 - **플랫폼 분기는 process 종료에만.** `//go:build` 또는 `runtime.GOOS` 분기는 `core/gate/process_*.go`에서 자식 프로세스 그룹 시작·종료에만 허용한다. agent의 `run` tool도 이 코드를 쓴다. 유일한 추가 예외는 `cmd/theora/lock_unix.go`·`lock_windows.go`의 pid 생존 검사(`run.lock`, §17.11의 `parent.pid`·`ui.pid`)다(§10; 표준 라이브러리에 플랫폼 중립 생존 검사가 없다). 그 밖의 production·test 파일에서 금지다. **`_windows_test.go`·`_linux_test.go`는 금지**다. 모든 테스트는 Linux와 Windows 양쪽에서 통과해야 한다.
 - **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
 - **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지).
-- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`과 §17.11의 `telegram.json`. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
+- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`. 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
 - **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면, `runs.id` 정수)·`stage`(있으면) 속성을 붙인다.
 
 ### 3.3 테스트 규칙
@@ -519,8 +519,8 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
 
 ```text
 theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생성 (있으면 거부). theora.gate.json이 없으면 초안을 쓴다 (§16.6)
-theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude는 PKCE, xai는 device flow 직접 로그인 (§17.12). URL을 stdout에 쓰고 xai는 코드도 쓴다. 이미 로그인돼 있으면 덮어쓸지 묻지 않고 거부 (logout 먼저)
-theora logout [--provider codex|claude|xai]     그 provider의 인증 파일 삭제
+theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude는 PKCE, xai는 device flow 직접 로그인 (§17.12). URL을 stdout에 쓰고 xai는 코드도 쓴다. 이미 로그인돼 있으면 덮어쓸지 묻지 않고 거부 (logout 먼저. §17.14의 `account-failover`가 거부 대신 다음 계정 추가로 바꾼다)
+theora logout [--provider codex|claude|xai]     그 provider의 인증 파일 삭제 (§17.14의 `account-failover`가 `--account <key>`를 더한다)
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
 theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 RELEASE·MAESTRO 절 (§17.9·§17.5)
@@ -649,7 +649,7 @@ Goal JSON:
 
 **로그인 `theora login --provider xai`.** §17.12의 device flow로 URL과 코드를 표시하고 token endpoint를 polling한다. `account_id`는 `id_token` payload의 `sub`이며 서명 검증 없이 추출만 한다. CLI 설치나 기존 CLI 자격은 필요 없다.
 
-둘 다 대상 파일이 이미 있으면 거부한다 (logout 먼저). `theora logout --provider <p>`는 그 파일만 지운다. `--provider` 기본값은 `codex`이며 codex는 §8.1 그대로다.
+둘 다 대상 파일이 이미 있으면 거부한다 (logout 먼저. §17.14가 계정 추가로 바꾼다). `theora logout --provider <p>`는 그 파일만 지운다. `--provider` 기본값은 `codex`이며 codex는 §8.1 그대로다.
 
 **refresh.** 시점은 §8.1과 같다 (만료 60s 전, 401 시 1회). 본문 필드는 셋 공통으로 `grant_type=refresh_token`, `refresh_token`, `client_id`. 응답 `access_token`, `refresh_token`(없으면 기존 유지), `expires_in`(없으면 3600).
 
@@ -780,7 +780,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 > 절 순서가 설계·구현 순서다 (2026-10-06 사용자 결정). 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 각 절은 완료 조건 테스트 이름과 변경 허용 경로를 갖는다. 코드가 파싱하는 블록(§5 schema, §11 config JSON)과 §1~§16의 문장은 그 절을 구현하는 Task의 PR에서 함께 고친다.
 
-범위 밖 (§1.3에 남는다): 다중 계정, conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영. 다중 계정·다중 프로젝트는 §17.11 뒤에 설계한다 (§1.3).
+범위 밖 (§1.3에 남는다): conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영. 다중 계정은 §17.14에서 설계했다. 절 순서의 예외: §17.14(`p2-accounts`)는 §17.12(`p2-login`) 뒤, §17.13(`p2-briefer`) 앞에 구현한다 (2026-10-07 사용자 요청, 계정 만료 대응).
 
 ### 17.1 입력 상한
 
@@ -1142,7 +1142,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 3. 설정 편집은 UI에서 한다 ("UI로 쓰다가 설정 바꾸려고 CLI를 여는 불편한 짓은 하지 않는다"). Role·모델 편집에 fast mode(`service_tier: priority`)를 포함한다. 엔진 시작·정지, provider 연결·해제, Goal 추가도 UI에서 한다.
 4. 한도는 Codex·Claude·xAI 셋 다 보인다. 출처가 없는 값(절대 토큰 한도, 청구일, 달러 비용)은 만들지 않는다. (오후 결정 8로 xAI 주간 풀은 billing 조회에서 온다.)
 5. Telegram은 `/status` 조회와 알림 셋: needs_input 질문(답장이 곧 answer), Task blocked·Maestro escalate, Goal 완료·release 결과. 한도 경고 알림은 넣지 않는다.
-6. 여러 프로젝트·provider당 여러 계정은 **나중에** 한다 (급하지 않다). 이번에는 프로젝트 하나·provider당 계정 하나이되, 화면은 목록 구조(사이드바 프로젝트 목록, provider별 계정 카드 목록)로 만들어 항목만 늘리면 되게 한다.
+6. 여러 프로젝트·provider당 여러 계정은 **나중에** 한다 (급하지 않다. 여러 계정은 같은 날 저녁 §17.14로 설계했다). 이번에는 프로젝트 하나·provider당 계정 하나이되, 화면은 목록 구조(사이드바 프로젝트 목록, provider별 계정 카드 목록)로 만들어 항목만 늘리면 되게 한다.
 7. `codex/console-ui`는 병합하지 않고 재료로 쓴다. Merge gate·환경·GitHub·위험 구역 설정 탭은 넣지 않는다.
 8. (오후) 매 tick마다 provider에 사용량을 요청하지 않는다. 한도는 평소 **엔진이 받은 provider 응답 헤더**로 갱신하고, 한도 카드의 **새로고침 버튼**을 누르면 엔진이 provider마다 조회를 한 번 한다. 어느 쪽이든 엔진이 store에 쓰고 그 결과가 화면까지 와서 갱신된다. `theora ui`는 provider에 한도 요청을 보내지 않는다.
 9. (오후) token refresh는 엔진만 한다. 그래서 프로세스 간 refresh lock(`<auth>.lock`)은 두지 않는다 (quota-source attempt 1의 review가 지적한 stale lock 삭제 경합과 그것을 막으려던 guard 파일·플랫폼 예외 요청이 함께 사라진다).
@@ -1361,8 +1361,74 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 
 **바뀌지 않는 것.** 알림 다섯 종류와 키, ❓ 답장이 answer가 되는 것, `/status` 고정 텍스트, Maestro의 시작 조건 (brief run은 작업 Task에 매달리지 않는다. briefer의 `tell`은 사람의 `tell`과 같으므로 Maestro가 그 Task를 맡는다).
 
-**Task (Goal `p2-briefer`. `p2-console`·`p2-login` 뒤 등록한다. 둘과 touches가 겹친다).** `briefer` 하나.
+**Task (Goal `p2-briefer`. `p2-console`·`p2-login`·`p2-accounts`(§17.14) 뒤 등록한다. 셋과 touches가 겹친다).** `briefer` 하나.
 - 범위: `roles.briefer`와 상속, `SaveRoles`의 `briefer` 키, `roles/briefer/agent.md`, 예약 Goal `theora-briefer`와 표시 제외, 시작 시 열린 brief run 정리, `briefings` 표와 store 메서드(`AddBriefing`·`PendingBriefing`·`AnswerBriefing`·`FailBriefing`·`UnsentBriefings`·`MarkBriefingSent`·`RecentBriefings`, `TellOnce`), stage `brief`와 engine의 briefer run(packet·tool), Telegram 수신의 브리핑 요청과 답 전송, 설정 화면 네 번째 카드, 테이블 상한 8.
 - 완료 조건: `TestBrieferRoleInheritsMaestro`, `TestSaveRolesBrieferKey`(키가 없던 파일에 물려받을 값과 같으면 쓰지 않음), `TestStoreBriefingsLifecycle`(추가·같은 (chat_id, message_id) 두 번째 추가는 false·대기 조회·답·실패·보낼 것·보냄 표시, 10분 지난 행과 error 행은 미완료에서 빠짐), `TestEngineStartsBriefRun`(run이 하나도 없는 store에서도 대기 행 → brief run 하나가 `theora-briefer/briefer`에 매달림, 슬롯을 쓰지 않음, Maestro run과 동시 가능, 작업 Task의 Maestro 조건·`status` stage가 바뀌지 않음, 예약 Goal이 `status`·snapshot에 없음), `TestBriefRunReplyAnswers`(scripted provider: `task`·`log` 호출 뒤 `reply` → 행에 답과 run id, wake), `TestBriefRunTellRecordsOperatorMessage`(`tell` → `operator_message` note `by: human`, `via: telegram`, `key`. 4번째 Task의 `tell`은 거부. `tell` 뒤 provider_unavailable로 끝난 run을 같은 요청으로 다시 돌려 같은 Task에 `tell`해도 note는 하나), `TestBriefRunFailureWritesError`(예산 소진 → error, provider_unavailable → 행 유지), `TestTelegramFreeTextCreatesBriefing`(엔진 running → 행 + wake, stopped → 행 없이 고정 답, 미완료 3개면 거절, error·시간 초과 행이 있어도 새 요청은 받음, 행 저장 직후 엔진이 멈춰 wake가 실패해도 10분 뒤 시간 초과 답장, 같은 update 재수신은 행·wake·답 없음, ❓ 아닌 메시지에 대한 답장도 요청), `TestTelegramSendsBriefingAnswer`(답장으로 한 번 전송, 실패는 sent_at 없음, 10분 시간 초과 문구, 시간 초과 뒤 늦게 온 답은 보내지 않음), `TestBriefRunsClosedAtStart`(열린 brief run → 시작 시 interrupted, 미완료 행은 다시 시작). 기존 테스트의 stage 목록·표 수 단언은 같이 고친다. 테스트는 실제 provider·Telegram 네트워크와 운영 `.theora/`를 쓰지 않는다.
 - 변경 허용 경로: `core/agent/**`, `core/engine/**`, `core/store/**`, `core/config/**`, `core/policy/**`(표 수와, 패키지·cmd 상한을 넘을 때의 상한. §17.11-7과 같은 규칙), `cmd/theora/**`, `roles/briefer/**`, `docs/core/DESIGN.md`(§3.1·§3.4·§5·§11·§12·§17.11-4·§17.13만).
 - 운영 확인(Goal 뒤 운영 세션): 실제 봇으로 "지금 어때?"에 브리핑이 오고, "<task>는 이렇게 고쳐라"가 그 Task의 `tell`로 남아 Maestro가 받는다.
+
+### 17.14 provider당 여러 계정과 자동 전환
+
+**관측 (2026-10-07 저녁, 운영 세션).**
+- **Codex 구독 만료.** 운영 `codex-auth.json`의 `id_token` payload `https://api.openai.com/auth`에 `chatgpt_plan_type`(`pro`)·`chatgpt_subscription_active_until`(`2026-10-07T11:18:10+00:00`)이 있다 (`email`도 있다). 그 21초 뒤인 11:18:31Z에 implement 요청(`gpt-6-astra`)이 HTTP 400 `{"detail":"The 'gpt-6-astra' model is not supported when using Codex with a ChatGPT account."}`로 거부되어 run 783이 `provider_rejected`로 끝났고 엔진은 codex auth pause가 됐다 (attempt는 그대로). access token(`expires_at` 10-16)과 refresh는 유효했다. 그러니까 구독 만료는 401·429가 아니라 **400 모델 거부**로 온다.
+- **지금 동작.** provider당 auth 파일 하나(`<provider>-auth.json`)이며 연결돼 있으면 새 로그인을 거부한다 (§16.3, §17.11-5). 한도 소진은 429 → 5회 재시도(§8.2) → `provider_unavailable` → admission 백오프(§4.4, 최대 30분)이고, 주간 한도라면 리셋까지 같은 계정을 계속 두드린다.
+- **한도 소진의 응답 형식은 이 저장소에서 관측한 적이 없다.** Codex CLI(codex-rs)는 429 본문 `{"error":{"type":"usage_limit_reached","resets_at":<unix 초>,…}}`와 `"type":"usage_not_included"`(구독에 Codex가 없음)를 구분한다. legacy-core fixture `internal/studio/dispatch_quota_windows_test.go`도 같은 `usage_limit_reached` 본문을 쓴다. Claude는 Claude Code가 읽는 `anthropic-ratelimit-unified-status: rejected`와 `anthropic-ratelimit-unified-reset`(unix 초)을 쓴다 (§17.11 재관측의 `anthropic-ratelimit-unified-*`와 같은 계열이며 `rejected` 값은 관측하지 않았다). xAI는 알려진 형식이 없다. 이 절은 이 형식들을 쓰되, 형식이 다르더라도 17.14-3의 fallback으로 넘어가게 한다. 실제 소진 응답을 처음 만나면 운영 세션이 원문(토큰 제외)을 이 항목에 적는다.
+
+**사용자 결정 (2026-10-07 저녁).**
+1. provider마다 계정을 여러 개 등록할 수 있고, 계정에는 우선순위가 있다.
+2. 쓰던 계정이 한도 소진으로 실패하면 다음 우선순위 계정으로 **같은 작업을 이어서** 진행한다. (운영 세션 판단: 위 관측대로 구독 만료가 400 거부로 오므로 거부도 다음 계정으로 넘긴다. 모든 계정이 거부하면 지금처럼 auth pause다.)
+3. 여러 프로젝트는 이 절에 넣지 않는다 (§1.3).
+
+#### 17.14-1 계정과 파일
+
+- **계정 key.** `<provider>`(파일 `<provider>-auth.json`)와 `<provider>-<n>`(n ≥ 2, 파일 `<provider>-auth-<n>.json`). 지금의 파일이 그대로 첫 계정이다 (옮기거나 다시 로그인하지 않는다). 파일 형식은 §16.3·§17.12 그대로이며 선택 필드 `email`을 더한다: codex·xai는 `id_token` payload의 `email`, claude는 교환 응답의 `account.email_address`. 없으면 빈 값이다. 표시 이름은 `email` → `account_id` → key 순으로 처음 비어 있지 않은 것이다. `email`이 없는 기존 codex 파일은 읽을 때 `id_token`에서 꺼낸다.
+- **우선순위.** `.theora/config/accounts.json` (0600, temp+rename): `{"codex":["codex-2","codex"],"claude":["claude"]}`. provider마다 key를 우선순위 순서로 나열한다. 비밀은 아니지만 `theora.json`에 넣지 않는다: 엔진은 설정을 시작 때만 읽지만(§17.11-6) 순서는 실행 중에 바로 적용돼야 하고, 계정 추가·삭제와 함께 바뀐다 (§3.2 "설정은 한 파일"의 예외로 적는다). 읽는 규칙: 파일이 없거나 provider 키가 없으면 그 provider의 auth 파일을 n 순(`<provider>`가 1)으로 놓는다. 목록의 key 중 auth 파일이 없는 것은 건너뛰고, 목록에 없는 auth 파일은 n 순으로 뒤에 붙인다. 형식이 틀리면 WARN 한 줄을 남기고 파일이 없는 것처럼 읽는다. 쓰기는 읽고 고쳐 rename하며 lock은 없다 (§17.11 결정 9). CLI 로그인과 UI 순서 변경이 겹치면 나중 쓰기가 이기지만, 읽는 규칙이 목록에 없는 auth 파일을 뒤에 붙이므로 계정이 사라지지는 않고 순서만 되돌아갈 수 있다 (알려진 한계).
+- **key는 다시 쓰지 않는다.** 번호 n을 쓴 적이 있다는 표시로 빈 파일 `<provider>-auth.used`(n = 1)·`<provider>-auth-<n>.used`를 둔다. 로그인이 번호를 정할 때 만들고 연결 해제해도 지우지 않는다. 그래서 같은 key에 다른 계정이나 다시 한 로그인이 들어오는 일이 없고, 삭제한 계정의 메모리 상태·`accounts.state`·`quotas` 행·진행 중이던 요청의 늦은 결과는 새 계정에 붙지 않는다. 표시 파일 없이 이미 있던 `<provider>-auth.json`은 파일이 있으므로 1을 쓴 것으로 본다. 연결 해제는 auth 파일을 지우기 **전에** 그 key의 표시 파일을 만든다 (있으면 그대로). 그래서 표시 파일 없이 있던 첫 계정을 지운 뒤에도 번호 1은 다시 쓰이지 않는다.
+- **추가.** `theora login --provider <p>`와 UI `계정 추가`(`POST /provider/connect`)는 이미 연결돼 있어도 거부하지 않는다. 절차: (1) 로그인 결과를 임시 파일 `.theora/config/login-<난수>.tmp`(0600)에 저장한다 (`codex.Login`·`LoginDevice`가 받는 경로. 엔진은 `*-auth*.json`만 보므로 이 파일을 읽지 않는다). (2) 같은 provider의 다른 계정과 `account_id`(둘 다 비어 있지 않을 때)나 `email`(둘 다 비어 있지 않을 때)이 같으면 임시 파일을 지우고 `account_already_registered: <표시 이름>`으로 실패한다. (3) n = 1 + (그 provider의 auth 파일·표시 파일 번호 중 최댓값, 없으면 0)으로 정하고 그 번호의 표시 파일을 `O_CREATE|O_EXCL`로 만든다. 이미 있으면 n + 1로 다시 한다 (CLI와 UI가 동시에 로그인해도 같은 번호를 쓰지 않는다). (4) 임시 파일을 그 key의 auth 파일 이름으로 rename하고 `accounts.json`의 그 provider 목록 **맨 뒤**에 더한다 (새 계정은 예비 계정이다. 앞으로 올리는 것은 UI에서 한다). (2)와 (3) 사이에 같은 계정이 동시에 두 번 로그인되는 경우는 알려진 한계다 (두 key가 같은 한도를 쓸 뿐이며 하나를 연결 해제하면 된다). 실패한 로그인의 임시 파일은 지운다.
+- **삭제.** `theora logout --provider <p> [--account <key>]`(기본 key는 `<provider>`)와 UI `연결 해제`(`POST /provider/disconnect`의 `account`)는 그 auth 파일을 지우고 목록에서 뺀다. 표시 파일은 남긴다.
+- **순서 바꾸기**는 UI만 한다 (17.14-4). CLI는 두지 않는다.
+
+#### 17.14-2 전환 (엔진 자식의 `fileProvider`)
+
+- **계정 상태.** `fileProvider`는 계정마다 `Auth`·`Client` 하나(§17.11-3의 provider당 `Auth` 하나가 계정당 하나가 된다)와 메모리 상태 둘을 갖는다: `exhausted_until`(시각)과 `rejected`(참·거짓). 상태는 `fileProvider`의 mutex 안에서 바꾸고, 요청은 mutex 밖에서 보낸다. 시계는 주입한다. key는 다시 쓰이지 않으므로(17.14-1) 늦게 도착한 결과는 그 요청을 보낸 계정의 상태만 바꾼다.
+- **고르기.** 요청마다 `accounts.json`(mtime이 바뀌었을 때만 다시 읽는다)의 순서대로 **쓸 수 있는** 첫 계정을 고른다. 쓸 수 있다 = auth 파일이 있고, `exhausted_until`이 지났고, `rejected`가 아니다. `rejected`는 엔진 자식이 다시 시작할 때만 지워진다 (같은 key에 다시 로그인하는 경로는 없다. 다시 로그인하면 새 key다).
+- **결과.**
+  - 성공: 그 계정이 그 provider의 `active`다.
+  - `ErrAccountExhausted`(17.14-3): `exhausted_until` = 그 `Until`(zero면 지금 + 10분)로 두고 다음 쓸 수 있는 계정으로 **같은 요청**을 보낸다.
+  - `ErrProviderRejected`(모든 상태 코드, refresh 실패 — refresh의 5xx·연결 실패도 지금 이 오류다 — 파일 없음·형식 오류 포함): `rejected`로 두고 다음 계정으로 같은 요청을 보낸다. 요청 자체가 틀린 400(잘못된 모델 이름 등)이면 다음 계정도 거부하므로 결국 모든 계정이 거부가 되고 지금처럼 auth pause다. 사용자가 설정을 고치고 엔진을 다시 시작하면 메모리의 `rejected`는 사라진다 (아래 `accounts.state`는 거부를 되살리지 않는다).
+  - 오류 없이 돌아온 응답 중 `Status == "failed"`이고 `ErrorCode`가 `context_length_exceeded`가 아닌 것(SSE `response.failed`): engine이 auth pause로 관측하는 조건(§16.3, `core/engine/provider.go`)과 같으므로 계정 문제로 다룬다. `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`면 소진(`Until` zero → 지금 + 10분), 그 밖이면 거부로 두고 다음 계정으로 같은 요청을 보낸다. 다음 계정이 응답하면 engine은 그 응답만 보므로 pause하지 않는다.
+  - 그 밖의 오류(`ErrContextOverflow`, 모델 요청의 5xx·연결 실패로 끝난 `ErrProviderUnavailable`, ctx 취소)와 `context_length_exceeded` 응답: 그대로 돌려준다. 다른 계정으로 바꿔도 낫지 않는다.
+- **쓸 수 있는 계정이 없으면** 하나라도 `exhausted_until`이 남은 계정이 있을 때 가장 이른 시각을 담은 `ErrAccountExhausted`를 돌려준다 (agent loop는 `provider_unavailable`로 분류하고 §4.4의 백오프. 리셋 시각이 지나면 그 계정이 다시 쓸 수 있게 된다). 아니면 이번 `Complete`의 마지막 결과(`ErrProviderRejected` 또는 failed 응답)를 그대로 돌려주고, 이번에 아무 계정도 시도하지 못했으면 `not logged in` `ErrProviderRejected`다 (auth pause). 한 번의 `Complete`에서 같은 계정을 두 번 쓰지 않는다.
+- **auth pause 해제.** engine의 `authTime`(§16.3)은 그 provider의 auth 파일(`<provider>-auth.json`과 `<provider>-auth-*.json`) mtime 중 가장 늦은 값이다. 그래서 계정을 더하면(새 key) 풀린다.
+- **같은 run을 이어 가기.** 전환은 `fileProvider.Complete` 안에서 일어나므로 agent loop와 run은 그대로이고 그 요청만 다른 계정으로 간다 (prompt cache는 계정마다 따로이므로 전환 직후 요청은 cache miss다). Codex·xAI의 `reasoning` item(`encrypted_content`)은 그것을 만든 계정의 조직 밖에서 풀리지 않을 수 있다 (관측 아님). 그래서 `fileProvider`는 CacheKey(비면 RunID)마다 마지막으로 쓴 계정과 "전환됨" 여부를 기억하고 `accounts.state`의 `cache_keys`에 남긴다 (엔진이 다시 시작해도 §17.2로 이어 간 run은 events에서 옛 계정의 reasoning item을 되살리므로 기록이 재시작을 넘어야 한다). 같은 CacheKey의 요청이 기록과 다른 계정으로 가면 그 CacheKey를 전환됨으로 바꾼다. 기록이 없는데(이 기능 전에 시작한 run, 7일이 지나 버린 기록) codex·xai 요청에 `reasoning` item이 있으면 그 item을 만든 계정을 알 수 없으므로 보수적으로 전환됨으로 기록한다. 기록이 없고 reasoning item도 없으면(attempt의 첫 요청) 지금 계정을 기록한다. 전환된 CacheKey의 codex·xai 요청에서는 `Kind == "reasoning"` item을 모두 빼고 보낸다 (그 CacheKey의 남은 요청 동안. events에 남는 요청 원문은 agent loop의 것 그대로다). Claude의 thinking block은 마지막 assistant 메시지에서 빼면 API가 거부하므로 그대로 둔다. 다른 계정이 그것을 거부하면 위 거부 규칙대로 다음 계정으로 가거나 auth pause가 되며, 운영 세션이 원문을 이 절에 적고 고친다.
+- **기록.** 전환마다 INFO `provider account switch`(provider, from, to, reason `exhausted`·`rejected`, 거부 본문의 scrub한 첫 200자)를 남기고 `accounts.state`(아래)를 쓴 뒤 wake 주소에 접속한다 (§17.11-3의 한도 저장 뒤 wake와 같다). Telegram 알림은 없다 (§17.11 결정 5의 한도 경고 제외와 같은 이유).
+- **`accounts.state`.** `.theora/data/accounts.state` (0600, temp+rename): `{"accounts":{"<key>":{"state":"active"|"exhausted"|"rejected","until":"<RFC3339, exhausted만>","reason":"<한 줄>","at":"<RFC3339>"}},"cache_keys":{"<CacheKey>":{"account":"<key>","switched":<bool>,"at":"<RFC3339>"}}}`. `fileProvider`가 계정 상태가 바뀌거나 CacheKey 기록이 새로 생기거나 바뀔 때만 쓴다 (run마다 첫 요청에 한 번, 전환 때 한 번). 쓸 때 `at`이 7일보다 오래된 `cache_keys` 항목은 버린다. 엔진 자식이 시작할 때 이 파일을 읽어 `until`이 아직 지나지 않은 `exhausted`와 `cache_keys` 전부를 되살리고(재빌드 교체마다 소진된 계정을 다시 두드리지 않고, 이어 간 run의 전환 기록을 잃지 않게) 나머지 계정 항목은 버린 뒤 다시 쓴다. UI는 읽기만 한다. 쓰기 실패는 WARN 한 줄이며 전환에는 영향이 없다.
+
+#### 17.14-3 한도 소진 판정 (`core/codex`)
+
+- `type ErrAccountExhausted struct { Until time.Time; Body string }`. `Unwrap`은 `ErrProviderUnavailable`이다 (전환할 계정이 없을 때 agent loop의 분류가 지금과 같다). `Body`는 scrub한 응답 본문이다.
+- `Options.Limit func(h http.Header, body []byte) error`. `Client.complete`가 429를 받으면 본문을 64KiB까지 읽어 hook에 넘긴다. hook이 오류를 돌려주면 재시도 없이 그 오류로 끝난다. `nil`이면 지금처럼 백오프 재시도다.
+  - Codex(`CodexOptions`): 본문 `error.type`이 `usage_limit_reached`면 `ErrAccountExhausted{Until: error.resets_at}`(unix 초. 없거나 틀리면 `x-codex-primary-reset-at`, 그것도 없으면 zero). `usage_not_included`면 `ErrProviderRejected{Status: 429}`다 (그 계정의 구독에 Codex가 없다. 다시 로그인하기 전에는 낫지 않는다).
+  - Claude(`claude.Options`): 헤더 `anthropic-ratelimit-unified-status`가 `rejected`면 `ErrAccountExhausted{Until: anthropic-ratelimit-unified-reset}`(unix 초. 없으면 zero).
+  - xAI: hook 없음.
+- **fallback.** 429로 재시도 한도(§8.2의 5회)에 닿으면 `ErrProviderUnavailable` 대신 `ErrAccountExhausted{Until: zero}`다. 마지막 실패가 5xx·연결 실패면 지금처럼 `ErrProviderUnavailable`이다 (provider 장애는 계정을 바꿔도 낫지 않는다). 계정이 하나뿐이면 이 fallback의 10분 표시 동안 그 provider 요청은 네트워크 없이 바로 `provider_unavailable`이 된다 (지금은 1분부터의 백오프. 알려진 차이다).
+
+#### 17.14-4 한도와 화면
+
+- **한도는 계정별이다 (§17.11-3).** `quotas.provider` 열에 계정 key를 쓴다 (`codex`, `codex-2`. schema는 그대로이고 기존 행은 첫 계정의 것이다). 응답 헤더의 `MergeQuota`는 그 요청을 보낸 계정 key로, 새로고침 조회는 auth 파일이 있는 계정마다 한다.
+- **`GET /api/settings`의 `accounts`**: 우선순위 순서로 `[{provider, key, rank, name, account_id, connected, expires_at, subscription_until, state, until, reason}]`. `subscription_until`은 codex `id_token`의 `chatgpt_subscription_active_until`(없으면 빈 값). `state`·`until`·`reason`은 `accounts.state`에서 온다 (없으면 빈 값). `login_error`: UI 프로세스가 기억하는 마지막 로그인 실패 `{provider, message, at}`(중복 계정 포함. 메모리에만 있다). token은 어떤 형태로도 내보내지 않는다.
+- **`GET /api/quotas`**: 행마다 `key`·`name`·`rank`(우선순위 순번)·`state`(`accounts.state`의 값, 없으면 빈 값)를 더한다 (`provider`는 provider 이름 그대로). 사이드바는 SSE `changed`마다 이것만 다시 가져오므로 `사용 중` 계정을 여기서 안다 (`/api/settings`는 모델 후보 조회가 있어 매번 부르지 않는다).
+- **`POST /provider/connect`** `{provider}`: 연결돼 있어도 새 계정을 더한다 (17.14-1). 진행 중인 로그인이 있으면 409는 그대로다. 로그인 goroutine의 실패는 `login_error`에 남기고 "바뀜"을 알린다.
+- **`POST /provider/disconnect`** `{provider, account}`: `account`는 필수다.
+- **`POST /provider/order`** `{provider, accounts:[key…]}`: 그 provider의 지금 key 집합과 같은 원소의 순열이어야 한다 (아니면 400). `accounts.json`을 쓰고 wake한다. 엔진은 다음 요청부터 따른다.
+- **설정 → Provider 계정**: provider 그룹마다 우선순위 순서의 계정 행. 순번, 표시 이름, 상태 배지(`사용 중`, `한도 소진 · <리셋 시각>까지`, `거부됨 · <사유 첫 줄>`, 그 밖은 `대기`), token 만료 시각, codex의 `구독 만료 <시각>`(지났으면 경고색), `↑`·`↓`(order), `연결 해제`. 그룹 아래 `계정 추가`(connect). `login_error`가 있으면 그룹 아래 한 줄.
+- **한도 카드**(사이드바): 카드가 계정마다 하나다. 접힌 상태는 고른 provider의 `사용 중` 계정(없으면 첫 계정)이다. 사용량 화면의 계정별 탭도 계정마다 한 행이다.
+- **바뀌지 않는 것**: 받은편지함의 auth_paused 문구, Telegram 알림, 사용량 집계(runs에는 계정이 없다), refresh 규칙(계정마다 `Auth` 하나, §17.11-3), 역할별 provider 선택.
+
+#### 17.14-5 Task (Goal `p2-accounts`)
+
+`p2-login`이 끝난 뒤, `p2-briefer`보다 먼저 등록한다 (`cmd/theora`·`core/codex` touches가 겹친다). §1.3의 다중 계정 문장, §10의 `login`·`logout` 줄, §16.3의 "이미 있으면 거부" 문장, §17.11 결정 6은 이 설계 PR이 이 절을 가리키게 고친다.
+
+1. **`account-failover`** — 17.14-1(파일·순서·표시 파일·임시 파일로 로그인한 뒤 번호 확보·삭제, CLI `login`·`logout --account`), 17.14-2(`fileProvider`의 계정별 `Auth`·고르기·전환(오류와 SSE failed 응답)·reasoning 빼기·기록·`accounts.state`의 계정 상태와 `cache_keys`, engine `authTime`), 17.14-3, 17.14-4의 한도 계정 key. 완료 조건: `TestAccountOrderFromFileAndSlots`(파일 없음 → n 순, 없는 key 건너뜀, 빠진 파일은 뒤에, 형식 오류 → n 순), `TestLoginAddsNextAccount`(`codex-auth.json`이 있으면 `codex-auth-2.json`과 표시 파일, 목록 맨 뒤. 같은 `account_id`면 임시 파일 삭제와 `account_already_registered`. 가장 큰 번호의 계정을 연결 해제한 뒤 로그인해도 그 번호를 다시 쓰지 않음. 다른 프로세스가 먼저 만든 표시 파일이 있으면 다음 번호), `TestLogoutAccountRemovesFileAndOrder`(표시 파일 없이 있던 `codex-auth.json`을 연결 해제한 뒤 로그인하면 `codex-2`), `TestCodexUsageLimitIsExhausted`(`usage_limit_reached` → `Until`=`resets_at`, 재시도 없음. `usage_not_included` → `ErrProviderRejected` 429), `TestClaudeUnifiedRejectedIsExhausted`, `TestRateLimitRetryLimitIsExhausted`(429 여섯 번 → `ErrAccountExhausted` zero이고 `errors.Is(err, ErrProviderUnavailable)`. 503 여섯 번 → `ErrProviderUnavailable`이고 `ErrAccountExhausted` 아님), `TestFileProviderSwitchesOnExhausted`(A 소진 → 같은 요청이 B로 성공, 다음 요청은 바로 B, 가짜 시계로 `Until`이 지나면 다시 A), `TestFileProviderSwitchesOnRejected`(A 400 → B, 그 뒤 요청도 B. 새 `fileProvider`(재시작)에서는 다시 A부터), `TestFileProviderSwitchesOnFailedStream`(A의 SSE failed `usage_limit_reached` → 소진, 다른 code → 거부, 둘 다 같은 요청이 B로 가고 B의 응답이 돌아온다. `context_length_exceeded`는 전환 없음. B도 failed면 그 응답 그대로), `TestFileProviderNoUsableAccount`(소진+거부 → 가장 이른 `Until`의 `ErrAccountExhausted`, 모두 거부 → 마지막 `ErrProviderRejected`, 모델 요청의 5xx `ErrProviderUnavailable`은 전환 없음), `TestFileProviderDropsReasoningAfterSwitch`(codex: 전환된 CacheKey의 요청에 reasoning item 없음, 다른 CacheKey는 그대로. claude: 그대로. `accounts.state`의 `cache_keys`로 새 `fileProvider`가 B를 기록한 CacheKey를 A로 보내면 그 요청부터 reasoning 없음, 이미 전환됨인 CacheKey도 그대로 뺌. 기록 없는 CacheKey의 첫 요청에 reasoning item이 있으면 빼고 전환됨으로 기록, reasoning이 없으면 계정만 기록), `TestFileProviderFollowsOrderFile`(순서 파일을 바꾸면 다음 요청부터 새 첫 계정), `TestAccountsStateFile`(전환 때 쓰기와 wake 접속, 자식 시작 때 지나지 않은 `exhausted`와 `cache_keys`만 되살림, 7일 지난 `cache_keys` 항목은 쓸 때 버림), `TestAuthTimeWatchesAllAccountFiles`(engine: 새 `codex-auth-2.json`이 pause를 푼다), `TestQuotaPerAccount`(헤더 `MergeQuota`와 새로고침 조회가 계정 key로). 기존 테스트의 "이미 로그인돼 있으면 거부" 단언은 계정 추가로 바꾼다. 테스트는 실제 provider 네트워크와 운영 `.theora/`를 쓰지 않는다. 변경 허용 경로: `core/codex/**`, `core/claude/**`, `core/engine/**`(`authTime`만), `cmd/theora/**`(console 정적 자원 제외), `core/policy/**`(cmd 상한만), `docs/core/DESIGN.md`(§3.1·§3.2·§8.2·§10·§16.3·§17.11-3·§17.14만).
+2. **`account-console`** (선행 `account-failover`) — 17.14-4의 API와 화면. 완료 조건: `TestConsoleSettingsListsAccounts`(우선순위 순서, `accounts.state`의 상태, `id_token`의 `subscription_until`, token 값 없음), `TestConsoleProviderConnectAddsAccount`(연결돼 있어도 새 계정, 진행 중 로그인 409, 중복 계정 → `login_error`), `TestConsoleProviderOrder`(순열이 아니면 400이고 파일 그대로, 맞으면 파일과 wake), `TestConsoleProviderDisconnectAccount`(`account` 없음 400), `TestConsoleQuotasPerAccount`(계정 key·이름·순번·상태). 변경 허용 경로: `cmd/theora/**`, `core/policy/**`(cmd 상한만), `docs/core/DESIGN.md`(§3.1·§17.11-2·§17.11-5·§17.14만).
+- 운영 확인(Goal 뒤 운영 세션): Codex 계정 둘을 연결하고 우선순위를 바꿔 요청이 따라가는지, 첫 계정이 거부될 때 다음 계정으로 같은 run이 이어지는지 본다. 실제 소진·거부 전환을 만나면 응답 원문(토큰 제외)과 reasoning item을 뺀 요청의 결과를 17.14 관측에 적는다.
