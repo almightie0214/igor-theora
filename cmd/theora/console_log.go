@@ -47,33 +47,20 @@ func consoleLog(r *http.Request, s *store.Store) ([]consoleRow, error) {
 	if _, err := s.Task(r.Context(), ref); err != nil {
 		return nil, err
 	}
-	var attempt *int
-	if a.attempt > 0 {
-		attempt = &a.attempt
-	}
-	runs, err := s.Runs(r.Context(), ref, attempt)
+	runs, err := s.TaskLog(r.Context(), ref, a.attempt, a.run, after)
 	if err != nil {
 		return nil, err
 	}
-	result, found := []consoleRow{}, false
-	for _, run := range runs {
-		if a.run != 0 && run.ID != a.run {
-			continue
-		}
-		found = true
-		events, err := s.Events(r.Context(), run.ID)
-		if err != nil {
-			return nil, err
-		}
+	result := []consoleRow{}
+	for _, entry := range runs {
 		rows := []consoleRow{}
-		for _, event := range events {
-			if event.Seq > after {
-				rows = append(rows, consoleEvent(event))
-			}
+		for _, event := range entry.Events {
+			rows = append(rows, consoleEvent(event))
 		}
+		run := entry.Run
 		result = append(result, consoleRow{"run": run.ID, "header": fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status), "events": rows})
 	}
-	if a.run != 0 && !found {
+	if a.run != 0 && len(runs) == 0 {
 		return nil, consoleInvalid("run not found for selected task and attempt")
 	}
 	return result, nil
@@ -172,10 +159,12 @@ func consoleNote(payload string) (string, string) {
 	if json.Unmarshal(value, &text) == nil {
 		return keys[0], consoleCut(text, 160)
 	}
-	var object map[string]json.RawMessage
+	// Struct decoding accepts both the store's Question/Answer fields and
+	// lower-case model notes. An answer must take precedence over its question.
+	var object struct{ Answer, Question, Text, Reason, Message, Summary, Action json.RawMessage }
 	if json.Unmarshal(value, &object) == nil {
-		for _, key := range []string{"question", "text", "reason", "message", "summary", "action"} {
-			if json.Unmarshal(object[key], &text) == nil && text != "" {
+		for _, raw := range []json.RawMessage{object.Answer, object.Question, object.Text, object.Reason, object.Message, object.Summary, object.Action} {
+			if json.Unmarshal(raw, &text) == nil && text != "" {
 				return keys[0], consoleCut(text, 160)
 			}
 		}

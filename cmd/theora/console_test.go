@@ -65,7 +65,8 @@ func TestConsoleLogSummaries(t *testing.T) {
 		{"tool_call", `{"name":"read_file","arguments":"{\"path\":\"a.go\"}"}`, "read_file", `{"path":"a.go"}`},
 		{"tool_result", `{"output":"line one\nline two"}`, "결과", "line one · 17자"},
 		{"note", `{"needs_input":{"question":"질문?","context":"context"}}`, "needs_input", "질문?"},
-		{"note", `{"operator_answer":{"text":"답"}}`, "operator_answer", "답"},
+		{"note", `{"operator_answer":{"Question":"질문?","Answer":"답","by":"human"}}`, "operator_answer", "답"},
+		{"note", `{"operator_answer":{"question":"질문?","answer":"답","by":"human"}}`, "operator_answer", "답"},
 		{"note", `{"operator_action":{"reason":"중단"}}`, "operator_action", "중단"},
 	}
 	for _, tc := range cases {
