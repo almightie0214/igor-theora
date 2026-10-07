@@ -183,14 +183,18 @@ function readRoles() {
  const roles={};
  for(const card of document.querySelectorAll('.role')) {
   const input=name=>card.querySelector(`[name=${name}]`);
-  roles[card.dataset.role]={provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'',context_tokens:Number(input('context_tokens').value)};
+  roles[card.dataset.role]={provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
  }
  return roles;
 }
 function rolesDirty() {
  if(!$('save-roles'))return;
  const roles=readRoles();
- const changed=Object.entries(roles).some(([name,role])=>Object.entries(role).some(([key,value])=>value!==(state.settings.roles[name][key]??(key==='context_tokens'?0:''))));
+ const changed=Object.entries(roles).some(([name,role])=>Object.entries(role).some(([key,value])=>{
+  let saved=state.settings.roles[name][key]??(key==='context_tokens'?0:'');
+  if(key==='service_tier'&&!saved)saved='default';
+  return value!==saved;
+ }));
  $('save-roles').disabled=state.writeBusy||!changed;
 }
 document.addEventListener('input',event=>{if(event.target.closest('.role'))rolesDirty();});

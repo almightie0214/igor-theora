@@ -11,6 +11,55 @@ import (
 	"testing"
 )
 
+// Check the embedded browser expressions alongside the settings HTTP path.
+// Browser execution itself remains an operational console check.
+func TestConsoleFastToggleSendsDefault(t *testing.T) {
+	for path, want := range map[string]string{
+		"console/console.js": "service_tier:input('fast').checked?'priority':'default'",
+		"console/views.js":   "r.service_tier==='priority'?'checked':''",
+	} {
+		data, err := consoleFiles.ReadFile(path)
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Fatalf("%s missing %q: %v", path, want, err)
+		}
+	}
+	data, _ := consoleFiles.ReadFile("console/console.js")
+	if !strings.Contains(string(data), "if(key==='service_tier'&&!saved)saved='default';") {
+		t.Fatal("unchanged off toggle must not enable Save")
+	}
+	dir, s, _, h := writeConsole(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	for _, tier := range []string{"", "default"} {
+		writeTestFile(t, path, `{"roles":{"implementer":{"service_tier":"priority"},"maestro":{"service_tier":"`+tier+`"}}}`)
+		var settings struct {
+			Roles    map[string]map[string]any `json:"roles"`
+			Revision string                    `json:"revision"`
+		}
+		if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/settings")), &settings); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := settings.Roles["maestro"]["service_tier"].(string)
+		if got != tier {
+			t.Fatalf("settings tier = %q; want stored %q", got, tier)
+		}
+		settings.Roles["maestro"]["service_tier"] = "default"
+		body, err := json.Marshal(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := consolePost(h, "/settings/roles", string(body)); r.Code != 200 {
+			t.Fatal(r.Code, r.Body)
+		}
+		var saved struct{ Roles map[string]map[string]any }
+		if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/settings")), &saved); err != nil {
+			t.Fatal(err)
+		}
+		if saved.Roles["maestro"]["service_tier"] != "default" {
+			t.Fatal("fast off was not saved", saved.Roles)
+		}
+	}
+}
+
 func TestConsoleSettingsPublicFieldsAndRevision(t *testing.T) {
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
