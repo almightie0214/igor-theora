@@ -422,7 +422,7 @@ func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Q
 	for _, w := range q.Windows {
 		value.Windows = append(value.Windows, store.QuotaWindow{Label: w.Label, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, Severity: w.Severity})
 	}
-	changed, err := p.store.MergeQuota(ctx, provider, value, time.Now())
+	changed, err := p.store.MergeQuota(ctx, provider, value, p.now())
 	if err != nil {
 		p.logger.Warn("save provider quota", "provider", provider, "error", err)
 		return

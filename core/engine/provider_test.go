@@ -178,6 +178,71 @@ func TestAuthWaitsForRejectedProviderFile(t *testing.T) {
 	}
 }
 
+func TestAuthTimeWatchesAllAccountFiles(t *testing.T) {
+	for _, provider := range []string{"", "codex", "claude", "xai"} {
+		t.Run(provider, func(t *testing.T) {
+			root, clock := t.TempDir(), newClock()
+			name := provider
+			if name == "" {
+				name = "codex"
+			}
+			stamp := clock.Now()
+			setAccountFileTime(t, root, name+"-auth.json", stamp)
+			setAccountFileTime(t, root, name+"-auth-10.json", stamp.Add(time.Hour))
+			e := New(Deps{ProjectPath: root, Clock: clock})
+			e.stopForAuth("g1/t1", 1, "implement", provider, &codex.ErrProviderRejected{Body: "rejected"})
+			if !e.authStamp.Equal(stamp.Add(time.Hour)) || e.canStart() {
+				t.Fatal("pause did not watch maximum account mtime")
+			}
+			setAccountFileTime(t, root, name+"-auth.json", stamp.Add(30*time.Minute))
+			if e.canStart() {
+				t.Fatal("non-maximum mtime change lifted pause")
+			}
+			for _, file := range []string{
+				"other-auth.json", "other-auth-2.json", name + "-auth.used", name + "-auth-3.used",
+				"accounts.json", "login-test.tmp", name + "-auth-3.json.tmp",
+				name + "-auth-1.json", name + "-auth-02.json", name + "-auth-bad.json",
+				name + "-auth-+2.json", name + "-auth-999999999999999999999999.json",
+			} {
+				setAccountFileTime(t, root, file, stamp.Add(2*time.Hour))
+				if e.canStart() {
+					t.Fatalf("%s lifted unrelated pause", file)
+				}
+			}
+			other := "codex"
+			if name == "codex" {
+				other = "claude"
+			}
+			setAccountFileTime(t, root, other+"-auth-2.json", stamp.Add(3*time.Hour))
+			if e.canStart() {
+				t.Fatal("other provider lifted pause")
+			}
+			setAccountFileTime(t, root, name+"-auth-2.json", stamp.Add(2*time.Hour))
+			if !e.canStart() || e.authPaused {
+				t.Fatal("new numbered account did not lift pause")
+			}
+			e.stopForAuth("g1/t1", 2, "implement", provider, &codex.ErrProviderRejected{Body: "rejected"})
+			setAccountFileTime(t, root, name+"-auth.json", stamp.Add(4*time.Hour))
+			if !e.canStart() {
+				t.Fatal("new maximum base account mtime did not lift pause")
+			}
+		})
+	}
+}
+
+func setAccountFileTime(t *testing.T, root, file string, stamp time.Time) {
+	path := filepath.Join(root, ".theora", "config", file)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAuthMissingRejectedProviderFile(t *testing.T) {
 	root, clock := t.TempDir(), newClock()
 	e := New(Deps{ProjectPath: root, Clock: clock})

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -99,11 +101,33 @@ func (e *Engine) authTime() time.Time {
 	if provider == "" {
 		provider = "codex"
 	}
-	info, err := os.Stat(filepath.Join(e.deps.ProjectPath, ".theora", "config", provider+"-auth.json"))
+	dir := filepath.Join(e.deps.ProjectPath, ".theora", "config")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return time.Time{}
 	}
-	return info.ModTime()
+	var latest time.Time
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		file := entry.Name()
+		if file != provider+"-auth.json" {
+			if !strings.HasPrefix(file, provider+"-auth-") || !strings.HasSuffix(file, ".json") {
+				continue
+			}
+			digits := strings.TrimSuffix(strings.TrimPrefix(file, provider+"-auth-"), ".json")
+			n, err := strconv.Atoi(digits)
+			if err != nil || n < 2 || strconv.Itoa(n) != digits {
+				continue
+			}
+		}
+		info, err := os.Stat(filepath.Join(dir, file))
+		if err == nil && info.Mode().IsRegular() && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+	}
+	return latest
 }
 
 func (e *Engine) canStart() bool {

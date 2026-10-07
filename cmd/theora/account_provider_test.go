@@ -148,7 +148,7 @@ func checkAccountObjects(t *testing.T, name string) {
 		t.Fatal("model did not reload", result, err)
 	}
 	assertAccountHeaders(t, name, result.Items[0].Text)
-	if _, err := p.quota(context.Background(), name); err != nil {
+	if _, err := p.quota(context.Background(), name+"-2"); err != nil {
 		t.Fatal("quota failed", err)
 	}
 	if second.auth != auth || second.current != client || first.auth.AccessToken != name+"-access" {

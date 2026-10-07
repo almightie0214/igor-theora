@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -83,24 +85,28 @@ func (s *childSignals) close() {
 }
 
 func (s *childSignals) refresh() {
+	defer connectWake(s.wake)
+	dir := filepath.Join(s.project, ".theora", "config")
 	for _, name := range []string{"codex", "claude", "xai"} {
-		if s.ctx.Err() != nil {
-			break
-		}
-		if _, err := os.Stat(authPath(s.project, name)); errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
-		q, err := s.query(ctx, name)
-		cancel()
-		if err != nil {
-			message, _ := codex.Redact(err.Error()).(string)
-			_ = s.store.SaveQuotaError(s.ctx, name, strings.NewReplacer("\n", " ", "\r", " ").Replace(message), s.now())
-		} else {
-			_ = s.store.SaveQuota(s.ctx, name, storedQuota(q), s.now())
+		for _, key := range accountFiles(dir, name) {
+			if s.ctx.Err() != nil {
+				return
+			}
+			_, number, _ := accountNumberFromKey(name, key)
+			if _, err := os.Stat(filepath.Join(dir, accountFileName(name, number, ".json"))); errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
+			q, err := s.query(ctx, key)
+			cancel()
+			if err != nil {
+				message, _ := codex.Redact(err.Error()).(string)
+				_ = s.store.SaveQuotaError(s.ctx, key, strings.NewReplacer("\n", " ", "\r", " ").Replace(message), s.now())
+			} else {
+				_ = s.store.SaveQuota(s.ctx, key, storedQuota(q), s.now())
+			}
 		}
 	}
-	connectWake(s.wake)
 }
 
 func storedQuota(q codex.Quota) store.Quota {
@@ -111,10 +117,26 @@ func storedQuota(q codex.Quota) store.Quota {
 	return value
 }
 
-func (p *fileProvider) quota(ctx context.Context, name string) (codex.Quota, error) {
-	client, err := p.client(ctx, name)
+func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, error) {
+	name, _, _ := strings.Cut(key, "-")
+	_, number, ok := accountNumberFromKey(name, key)
+	if !ok || (name != "codex" && name != "claude" && name != "xai") {
+		return codex.Quota{}, fmt.Errorf("invalid quota account key %q", key)
+	}
+	if err := ctx.Err(); err != nil {
+		return codex.Quota{}, err
+	}
+	p.mu.Lock()
+	file := p.files[key]
+	if file == nil {
+		file = &providerFile{path: filepath.Join(p.dir, accountFileName(name, number, ".json"))}
+		p.files[key] = file
+	}
+	p.mu.Unlock()
+	client, err := p.loadClient(name, file)
 	if err != nil {
 		return codex.Quota{}, err
 	}
+	p.updateUserAgent(ctx, name, file)
 	return client.Quota(ctx)
 }
