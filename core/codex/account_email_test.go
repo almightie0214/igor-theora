@@ -63,6 +63,24 @@ func TestAccountEmailReload(t *testing.T) {
 	}
 }
 
+func TestAccountDisplayName(t *testing.T) {
+	cases := []struct {
+		auth *Auth
+		key  string
+		want string
+	}{
+		{&Auth{Email: "name@example.test", AccountID: "account"}, "codex-2", "name@example.test"},
+		{&Auth{AccountID: "account"}, "claude-2", "account"},
+		{&Auth{}, "claude-3", "claude-3"},
+		{nil, "claude", "claude"},
+	}
+	for _, tc := range cases {
+		if got := tc.auth.DisplayName(tc.key); got != tc.want {
+			t.Errorf("DisplayName(%q) = %q, want %q", tc.key, got, tc.want)
+		}
+	}
+}
+
 func TestEmailFromJWTInput(t *testing.T) {
 	if _, err := EmailFromJWT("bad-token"); err == nil {
 		t.Fatal("accepted invalid token")

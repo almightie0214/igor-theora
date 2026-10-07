@@ -43,6 +43,17 @@ type Auth struct {
 	exchanges    uint64 // successful token exchanges; Reload leaves this unchanged
 }
 
+// DisplayName selects the first available email, account ID, or account key.
+func (a *Auth) DisplayName(key string) string {
+	if a != nil && a.Email != "" {
+		return a.Email
+	}
+	if a != nil && a.AccountID != "" {
+		return a.AccountID
+	}
+	return key
+}
+
 func LoadAuth(path string) (*Auth, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
