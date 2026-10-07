@@ -49,7 +49,9 @@ func buildChild(t *testing.T, source string) string {
 }
 
 func parentTestOptions(binary string, out, stderr io.Writer) parentOptions {
-	return parentOptions{binary: binary, stdin: strings.NewReader("console input"), stdout: out, stderr: stderr,
+	return parentOptions{ui: &parentUIOptions{start: func(string, string, string, string) (int, func() error, error) {
+		return 0, func() error { return nil }, nil
+	}}, binary: binary, stdin: strings.NewReader("console input"), stdout: out, stderr: stderr,
 		clock: &parentClock{at: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}, once: engine.MaestroOnce,
 		logger: slog.New(slog.NewTextHandler(stderr, nil))}
 }

@@ -76,8 +76,11 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 
 func consoleMaestroInbox(d *consoleData, notices []store.MaestroNotice, closed map[string]bool) {
 	for _, n := range notices {
-		if closed[n.Task.GoalID] || n.Action != "escalate" && !n.Limit {
+		if closed[n.Task.GoalID] || n.Action != "escalate" && n.Action != "answer" && !n.Limit {
 			continue
+		}
+		if n.Action == "answer" {
+			d.Inbox = append(d.Inbox, consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID})
 		}
 		text := ""
 		if n.Action == "escalate" {
@@ -85,6 +88,9 @@ func consoleMaestroInbox(d *consoleData, notices []store.MaestroNotice, closed m
 		}
 		if n.Limit {
 			text += " limit reached"
+		}
+		if n.Action == "answer" && !n.Limit {
+			continue
 		}
 		d.Inbox = append(d.Inbox, consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "Maestro", "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq})
 	}

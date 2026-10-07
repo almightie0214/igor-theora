@@ -22,6 +22,7 @@ type consoleControl struct {
 	ctx           context.Context
 	project, wake string
 	signals       *consoleSignals
+	telegram      *telegramBot
 	login         bool
 	enginePID     int
 	exit          chan string
@@ -31,14 +32,14 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/roles", "/provider/connect", "/provider/disconnect", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/provider/connect", "/provider/disconnect", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -99,6 +100,8 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 
 func (c *consoleControl) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
 	switch path {
+	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
+		return c.telegram.action(ctx, path, data, s)
 	case "/settings/roles":
 		return c.roles(data)
 	case "/goal/add":

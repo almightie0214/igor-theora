@@ -29,6 +29,7 @@ type parentOptions struct {
 	deps           func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
 	logger         *slog.Logger
 	launch         func(string, []string, parentOptions, *childStderr) (int, error)
+	ui             *parentUIOptions
 }
 
 type parentState struct {
@@ -61,6 +62,7 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 	if opts.launch == nil {
 		opts.launch = launchChild
 	}
+	startParentUI(ctx, cfg.Project.Path, opts)
 	return superviseChildren(ctx, cfg, args, opts)
 }
 

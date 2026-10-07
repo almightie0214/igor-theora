@@ -48,7 +48,7 @@ func TestMaestroNoticesUseLatestRunAndEventOrder(t *testing.T) {
 	}
 	check("reply", "First line\nSecond line", true)
 	newRun(`{"action":"answer","text":"Use text"}`)
-	check("", "", false)
+	check("answer", "Use text", false)
 	newRun(`{"action":"escalate","reason":"Human decision\nDetails"}`)
 	check("escalate", "Human decision\nDetails", false)
 	if notices, err := s.MaestroNotices(ctx, "missing"); err != nil || len(notices) != 0 {

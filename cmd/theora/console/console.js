@@ -34,7 +34,7 @@ function header(d) {
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
  $('inbox-count').textContent=d.inbox.length;
  $('inbox').innerHTML='<h2>받은편지함</h2>'+(d.inbox.map(n=>{
-  const text=`<strong>${V.esc(n.title)}</strong> ${V.badge(n.kind)}<p>${V.esc(n.text)}</p><small>${V.relative(n.at)}</small>`;
+  const text=`<strong>${V.esc(n.title)}</strong> ${V.badge(n.kind)}${n.task?`<small>${V.esc(n.goal+'/'+n.task)}</small>`:''}<p>${V.esc(n.text)}</p><small>${V.relative(n.at)}</small>`;
   if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`;
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
@@ -81,6 +81,13 @@ async function view(serial) {
   const data=await get('/api/usage?by='+(state.usage==='account'?'goal':state.usage));
   if (serial!==state.serial) return;
   $('content').innerHTML=`<nav class="tabs">${[['goal','Goal별'],['stage','역할별'],['account','계정별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`+(state.usage==='account'?V.usageSummary(data.total)+state.quotas.map(V.quotaDetails).join(''):V.usage(data));return;
+ }
+ if (state.settings && route==='/settings/notify') {
+  const data=await get('/api/settings');
+  if(serial!==state.serial)return;
+  state.settings.telegram=data.telegram;
+  $('telegram-state').innerHTML=V.telegramState(data.telegram);
+  return;
  }
  if (!state.settings || route==='/settings' || route==='/settings/accounts') {
   const data=await get('/api/settings');
@@ -224,6 +231,8 @@ async function sendAction(action,button) {
  if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
  if(action==='roles'){const roles=readRoles();const result=await post('/settings/roles',{revision:state.settings.revision,roles});return {...result,savedRoles:roles};}
+ if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}
+ if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
  if(action.startsWith('provider-'))return post('/provider/'+action.slice(9),{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }

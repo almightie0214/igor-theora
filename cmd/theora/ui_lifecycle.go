@@ -33,6 +33,11 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 	signals := newConsoleSignals()
 	control := newConsoleControl(ctx, project, wake, signals)
 	go signals.watch(ctx, wake)
+	telegramDone := make(chan struct{})
+	go func() { defer close(telegramDone); control.telegram.poll(ctx, s, (clock{}).Wait) }()
+	noticesDone := make(chan struct{})
+	go func() { defer close(noticesDone); control.telegram.watch(ctx, s) }()
+	defer func() { cancel(); <-telegramDone; <-noticesDone }()
 	server := &http.Server{Handler: uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
@@ -54,6 +59,8 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 	if serveErr := <-done; !errors.Is(serveErr, http.ErrServerClosed) {
 		err = errors.Join(err, serveErr)
 	}
+	<-telegramDone
+	<-noticesDone
 	removeUIPID(pidPath, os.Getpid())
 	if err == nil && next != "" {
 		_, wait, startErr := control.start(next, "ui", project, "ui.log")

@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// MaestroNotice is the latest reply/escalation and any still-current limit.
+// MaestroNotice is the latest reply, decision or escalation and current limit.
 // Event order matters: a limit may be appended to a much older run.
 type MaestroNotice struct {
 	Task             graph.TaskRef
@@ -50,7 +50,7 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 		var value struct{ Action, Text, Reason string }
 		if json.Unmarshal([]byte(result), &value) == nil {
 			switch value.Action {
-			case "reply":
+			case "reply", "answer":
 				notice.Action, notice.Text = value.Action, value.Text
 			case "escalate":
 				notice.Action, notice.Text = value.Action, value.Reason

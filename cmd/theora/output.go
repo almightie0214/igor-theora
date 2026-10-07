@@ -196,6 +196,18 @@ func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Wr
 	if err != nil {
 		return err
 	}
+	// Decisions are exposed in the console inbox and Telegram; the text status
+	// contract still lists only replies, escalations and outstanding limits.
+	visible := notices[:0]
+	for _, notice := range notices {
+		if notice.Action == "answer" {
+			notice.Action = ""
+		}
+		if notice.Action != "" || notice.Limit {
+			visible = append(visible, notice)
+		}
+	}
+	notices = visible
 	lines := ""
 	if len(project) > 0 {
 		lines, err = stateLines(ctx, project[0])
