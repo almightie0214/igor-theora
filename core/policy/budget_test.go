@@ -160,8 +160,8 @@ func checkTables(root string) error {
 	sql := quoted.ReplaceAllString(string(data), " ")
 	statements := regexp.MustCompile(`(?i)\bCREATE\s+(?:(?:TEMP|TEMPORARY|VIRTUAL)\s+)?TABLE\b`)
 	count := len(statements.FindAllString(sql, -1))
-	if count > 5 {
-		return fmt.Errorf("schema.sql: %d tables > 5", count)
+	if count > 7 {
+		return fmt.Errorf("schema.sql: %d tables > 7", count)
 	}
 	return nil
 }

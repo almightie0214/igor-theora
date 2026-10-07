@@ -28,7 +28,7 @@ func testAdoptSuccess(t *testing.T) {
 		return "Claude Code 2.1.3 (build 9.9.9)\n", nil
 	}
 	for _, provider := range []string{"claude", "xai"} {
-		auth, err := AdoptCLI(provider, home, version)
+		auth, err := AdoptCLI(provider, home, filepath.Join(".theora", "config", provider+"-auth.json"), version)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +39,7 @@ func testAdoptSuccess(t *testing.T) {
 		}
 		checkAdoptedCredentials(t, provider, auth, saved)
 		data := checkAdoptedFile(t, path, provider)
-		if _, err := AdoptCLI(provider, home, version); !errors.Is(err, ErrAlreadyLoggedIn) {
+		if _, err := AdoptCLI(provider, home, path, version); !errors.Is(err, ErrAlreadyLoggedIn) {
 			t.Fatalf("existing file not rejected: %v", err)
 		}
 		after, err := os.ReadFile(path)
@@ -108,7 +108,7 @@ func testAdoptExpiryFallback(t *testing.T) {
 			home := t.TempDir()
 			writeCLIFile(t, home, "xai", `{"one":{"key":"access","refresh_token":"refresh","create_time":"2026-10-06T12:00:00Z","expires_at":`+expiry+`}}`)
 			before := time.Now()
-			auth, err := AdoptCLI("xai", home, nil)
+			auth, err := AdoptCLI("xai", home, filepath.Join(".theora", "config", "xai-auth.json"), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +138,7 @@ func TestAdoptCLICredentials(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(".theora", "config"), []byte("not a directory"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if auth, err := AdoptCLI("xai", home, nil); err == nil || auth != nil {
+		if auth, err := AdoptCLI("xai", home, filepath.Join(".theora", "config", "xai-auth.json"), nil); err == nil || auth != nil {
 			t.Fatal("accepted unwritable auth destination")
 		}
 	})
@@ -173,7 +173,7 @@ func testAdoptInvalidCredentials(t *testing.T) {
 				writeCLIFile(t, home, tc.provider, tc.body)
 			}
 			version := func() (string, error) { return tc.version, tc.versionErr }
-			auth, err := AdoptCLI(tc.provider, home, version)
+			auth, err := AdoptCLI(tc.provider, home, filepath.Join(t.TempDir(), "auth.json"), version)
 			if !errors.Is(err, tc.want) || auth != nil {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
@@ -186,13 +186,13 @@ func testAdoptInvalidCredentials(t *testing.T) {
 		t.Chdir(t.TempDir())
 		home := t.TempDir()
 		writeCLIFile(t, home, "claude", claudeCLIFile)
-		if _, err := AdoptCLI("claude", home, nil); !errors.Is(err, ErrClaudeVersionUnknown) {
+		if _, err := AdoptCLI("claude", home, filepath.Join(t.TempDir(), "auth.json"), nil); !errors.Is(err, ErrClaudeVersionUnknown) {
 			t.Fatalf("got %v", err)
 		}
 	})
 	t.Run("unsupported_provider", func(t *testing.T) {
 		t.Chdir(t.TempDir())
-		if _, err := AdoptCLI("codex", t.TempDir(), nil); err == nil {
+		if _, err := AdoptCLI("codex", t.TempDir(), filepath.Join(t.TempDir(), "auth.json"), nil); err == nil {
 			t.Fatal("accepted codex CLI adoption")
 		}
 	})

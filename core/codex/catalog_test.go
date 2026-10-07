@@ -160,6 +160,9 @@ func TestCodexCatalogRefreshesBeforeGET(t *testing.T) {
 			}))
 			defer server.Close()
 			auth := &Auth{AccessToken: "old", RefreshToken: "refresh", AccountID: "account", ExpiresAt: now.Add(expiresIn), path: filepath.Join(t.TempDir(), "auth.json")}
+			if err := saveAuth(auth); err != nil {
+				t.Fatal(err)
+			}
 			client := NewClient(auth, Options{CatalogURL: server.URL + "/models", TokenURL: server.URL + "/token", Now: func() time.Time { return now }})
 			windows, err := client.Catalog(context.Background())
 			want := []string{"/models"}

@@ -161,7 +161,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 | 함수 logical lines | 60 권장 / 100 하드 |
 | 함수 cyclomatic complexity | 15 |
 | 함수 nesting depth | 4 |
-| SQLite 테이블 수 | 5 |
+| SQLite 테이블 수 | 7 |
 | 서드파티 모듈 | 2 (`modernc.org/sqlite`, `golang.org/x/sys`) |
 
 logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`의 것을 그대로 쓴다. 합계·패키지·테이블 상한은 `core/policy`가 검사한다.
@@ -191,7 +191,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 
 1. §2.2 import 허용 목록과 방향.
 2. §3.1의 합계·패키지·`cmd/theora` 줄 수 (go/scanner로 주석·공백 제외 토큰이 있는 줄을 센다).
-3. `core/store/schema.sql`의 `CREATE TABLE` 수 ≤ 5.
+3. `core/store/schema.sql`의 `CREATE TABLE` 수 ≤ 7.
 4. `core/**`에 `_windows_test.go`, `_linux_test.go`, `_darwin_test.go`가 없고, 테스트 파일에 `//go:build`가 없다.
 5. §3.2 금지 어휘가 `core/**`·`cmd/theora/**`의 식별자·파일명에 없다 (go/ast 식별자 순회, 문자열 리터럴·주석은 제외, 부분 문자열 일치, 대소문자 무시; universe scope의 builtin `recover`는 제외).
 6. `core/engine`·`core/agent`에 `time.Now(`·`time.Sleep(` 호출이 없다.
@@ -336,6 +336,13 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
   payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS quotas (
+  provider TEXT PRIMARY KEY, observed_at TEXT,
+  plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
+  windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT);
+CREATE TABLE IF NOT EXISTS telegram_messages (
+  key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
+  goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL);
 ```
 
 - `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.

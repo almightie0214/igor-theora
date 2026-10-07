@@ -31,5 +31,12 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
   payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS quotas (
+  provider TEXT PRIMARY KEY, observed_at TEXT,
+  plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
+  windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT);
+CREATE TABLE IF NOT EXISTS telegram_messages (
+  key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
+  goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);
 CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);

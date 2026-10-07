@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,17 +97,7 @@ func authenticate(ctx context.Context, command, provider, project string, out io
 	if err != nil {
 		return fmt.Errorf("locate CLI credentials home: %w", err)
 	}
-	// AdoptCLI writes relative to cwd. Login is a standalone command; restore
-	// cwd so embedded command invocations still target the configured project.
-	cwd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	if err := os.Chdir(project); err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, os.Chdir(cwd)) }()
-	_, err = codex.AdoptCLI(provider, home, func() (string, error) {
+	_, err = codex.AdoptCLI(provider, home, path, func() (string, error) {
 		output, err := exec.CommandContext(ctx, "claude", "--version").Output()
 		return string(output), err
 	})
@@ -147,6 +138,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, addr
 			err = errors.Join(err, fmt.Errorf("close run store: %w", closeErr))
 		}
 	}()
+	deps.Provider.(*fileProvider).wake = port.listener.Addr().String()
 	deps.AfterTick = port.tick
 	e := engine.New(deps)
 	go port.serve(e.Wake)
@@ -175,6 +167,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return engine.Deps{}, err
 	}
 	provider := newFileProvider(cfg.Project.Path, logger)
+	provider.store = s
 	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider} {
 		if _, err := provider.client(name); err != nil {
 			return engine.Deps{}, err
@@ -289,16 +282,22 @@ type fileProvider struct {
 	mu     sync.Mutex
 	files  map[string]*providerFile
 	logger *slog.Logger
+	store  *store.Store
+	wake   string
 }
 
 type providerFile struct {
 	path    string
 	stamp   time.Time
 	current *codex.Client
+	auth    *codex.Auth
 }
 
 func newFileProvider(project string, logger *slog.Logger) *fileProvider {
-	p := &fileProvider{files: make(map[string]*providerFile), logger: logger}
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	}
+	p := &fileProvider{files: make(map[string]*providerFile), logger: logger, wake: wakeAddress}
 	for _, name := range []string{"codex", "claude", "xai"} {
 		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
 	}
@@ -315,12 +314,19 @@ func (p *fileProvider) client(name string) (*codex.Client, error) {
 	}
 	info, err := os.Stat(file.path)
 	if errors.Is(err, os.ErrNotExist) {
+		file.stamp = time.Time{}
 		return nil, missing
 	}
 	if err != nil {
 		return nil, &codex.ErrProviderRejected{Body: "cannot read " + name + " authentication"}
 	}
-	if file.current == nil || !info.ModTime().Equal(file.stamp) {
+	if file.current != nil && !info.ModTime().Equal(file.stamp) {
+		if err := file.auth.Reload(); err != nil {
+			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name, Cause: err}
+		}
+		file.stamp = info.ModTime()
+	}
+	if file.current == nil {
 		auth, err := codex.LoadAuth(file.path)
 		if errors.Is(err, codex.ErrNotLoggedIn) {
 			return nil, missing
@@ -336,6 +342,7 @@ func (p *fileProvider) client(name string) (*codex.Client, error) {
 			opts = claude.Options(auth)
 		}
 		opts.Logger = p.logger
+		file.auth = auth
 		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()
 	}
 	return file.current, nil
@@ -349,5 +356,30 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	if err != nil {
 		return codex.Response{}, err
 	}
-	return client.Complete(ctx, req)
+	result, err := client.Complete(ctx, req)
+	if result.Quota != nil && p.store != nil {
+		p.saveQuota(ctx, req.Provider, *result.Quota)
+	}
+	return result, err
+}
+
+func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Quota) {
+	value := store.Quota{Plan: q.Plan, Credits: q.Credits}
+	for _, w := range q.Windows {
+		value.Windows = append(value.Windows, store.QuotaWindow{Label: w.Label, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, Severity: w.Severity})
+	}
+	changed, err := p.store.MergeQuota(ctx, provider, value, time.Now())
+	if err != nil {
+		p.logger.Warn("save provider quota", "provider", provider, "error", err)
+		return
+	}
+	if !changed {
+		return
+	}
+	conn, err := net.DialTimeout("tcp", p.wake, time.Second)
+	if err != nil {
+		p.logger.Warn("wake after provider quota", "provider", provider, "error", err)
+		return
+	}
+	_ = conn.Close()
 }

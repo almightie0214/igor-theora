@@ -30,6 +30,7 @@ type ToolSpec struct {
 type Usage struct{ Input, Output, CachedInput int }
 
 type Response struct {
+	Quota                    *Quota
 	Items                    []Item
 	Usage                    Usage
 	Status, Error, ErrorCode string
@@ -50,7 +51,10 @@ func (r Request) cacheID() string {
 type ErrProviderRejected struct {
 	Status int
 	Body   string
+	Cause  error
 }
+
+func (e *ErrProviderRejected) Unwrap() error { return e.Cause }
 
 func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)

@@ -39,7 +39,6 @@ type Auth struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 	path         string
 	mu           sync.Mutex
-	refreshWait  chan struct{}
 }
 
 func LoadAuth(path string) (*Auth, error) {
@@ -103,13 +102,26 @@ func (a *Auth) secretValues() []string {
 
 // Refresh rotates and persists credentials before exposing them to callers.
 func (a *Auth) Refresh(ctx context.Context, client *Client) error {
-	if err := a.beginRefresh(ctx); err != nil {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.refresh(ctx, client)
+}
+
+// refreshIfCurrent coalesces expiry and 401 responses using the token sent.
+func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, access string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.AccessToken != access {
+		return nil
+	}
+	return a.refresh(ctx, client)
+}
+
+func (a *Auth) refresh(ctx context.Context, client *Client) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer func() { <-a.refreshWait }()
-	a.mu.Lock()
 	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, path: a.path}
-	a.mu.Unlock()
 	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
 	if err != nil {
 		return err
@@ -126,12 +138,19 @@ func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	}
 	next.AccessToken, next.RefreshToken, next.IDToken = token.AccessToken, token.RefreshToken, token.IDToken
 	next.ExpiresAt = client.opts.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
-	if err := saveAuth(next); err != nil {
-		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login"}
+	current, err := LoadAuth(a.path)
+	if err != nil {
+		return &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login", Cause: err}
 	}
-	a.mu.Lock()
-	a.AccessToken, a.RefreshToken, a.IDToken, a.ExpiresAt = next.AccessToken, next.RefreshToken, next.IDToken, next.ExpiresAt
-	a.mu.Unlock()
+	if current.RefreshToken != a.RefreshToken {
+		return a.adopt(current)
+	}
+	if err := saveAuth(next); err != nil {
+		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login", Cause: err}
+	}
+	if err := a.adopt(next); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -166,19 +185,31 @@ func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.
 	return endpoint, contentType, bytes.NewReader(body), headers, nil
 }
 
-func (a *Auth) beginRefresh(ctx context.Context) error {
+// Reload accepts a changed login file without replacing the shared Auth.
+func (a *Auth) Reload() error {
 	a.mu.Lock()
-	if a.refreshWait == nil {
-		a.refreshWait = make(chan struct{}, 1)
+	defer a.mu.Unlock()
+	next, err := LoadAuth(a.path)
+	if err != nil {
+		return err
 	}
-	gate := a.refreshWait
-	a.mu.Unlock()
-	select {
-	case gate <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	return a.adopt(next)
+}
+
+func (a *Auth) adopt(next *Auth) error {
+	if next.Provider != a.Provider && !(a.Provider == "" && next.Provider == "codex") {
+		return ErrAuthFileInvalid
 	}
+	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
+	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
+	return nil
+}
+
+// CurrentUserAgent reads the value under the same mutex as refresh and Reload.
+func (a *Auth) CurrentUserAgent() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.UserAgent
 }
 
 type tokenResponse struct {

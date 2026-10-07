@@ -17,13 +17,12 @@ var (
 	ErrClaudeVersionUnknown     = errors.New("claude_version_unknown")
 )
 
-// AdoptCLI copies CLI credentials into the current project's own auth file.
+// AdoptCLI copies CLI credentials into the given Theora authentication path.
 // version supplies the output of one claude --version invocation; xai ignores it.
-func AdoptCLI(provider, home string, version func() (string, error)) (*Auth, error) {
+func AdoptCLI(provider, home, path string, version func() (string, error)) (*Auth, error) {
 	if provider != "claude" && provider != "xai" {
 		return nil, errors.New("CLI credential adoption requires claude or xai")
 	}
-	path := filepath.Join(".theora", "config", provider+"-auth.json")
 	if err := authAbsent(path); err != nil {
 		return nil, err
 	}

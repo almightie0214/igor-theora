@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,8 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func gitTest(t *testing.T, dir string, args ...string) {
@@ -348,7 +353,7 @@ func TestRunRoutesByProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := p.Complete(ctx, codex.Request{Provider: "xai"})
-	if !errors.Is(err, context.Canceled) || p.files["xai"].current == xaiClient || !p.files["xai"].stamp.Equal(stamp) || p.files["codex"].current != codexClient {
+	if !errors.Is(err, context.Canceled) || p.files["xai"].current != xaiClient || !p.files["xai"].stamp.Equal(stamp) || p.files["codex"].current != codexClient {
 		t.Fatalf("provider-specific reload failed: %v", err)
 	}
 	writeTestFile(t, p.files["xai"].path, `{"access_token":"secret-malformed"`)
@@ -383,8 +388,247 @@ func assertClaudeRoute(t *testing.T, p *fileProvider, ctx context.Context, codex
 		t.Fatal(err)
 	}
 	_, err = p.Complete(ctx, codex.Request{Provider: "claude"})
-	if !errors.Is(err, context.Canceled) || p.files["claude"].current == claudeClient || p.files["codex"].current != codexClient {
+	if !errors.Is(err, context.Canceled) || p.files["claude"].current != claudeClient || p.files["codex"].current != codexClient {
 		t.Fatalf("claude-specific reload failed: %v", err)
+	}
+}
+
+func newQuotaProvider(t *testing.T, name, endpoint string) *fileProvider {
+	p := newFileProvider(t.TempDir(), nil)
+	writeProviderLogin(t, p.files[name].path, name, "old", time.Now().Add(time.Hour), time.Now())
+	if _, err := p.client(name); err != nil {
+		t.Fatal(err)
+	}
+	a := p.files[name].auth
+	opts := codex.CodexOptions(a)
+	if name == "claude" {
+		opts = claude.Options(a)
+	}
+	opts.URL, opts.TokenURL = endpoint, endpoint+"/token"
+	opts.Decode = func(r io.Reader) (codex.Response, error) {
+		_, err := io.Copy(io.Discard, r)
+		return codex.Response{Status: "completed"}, err
+	}
+	p.files[name].current = codex.NewClient(a, opts)
+	return p
+}
+
+func writeProviderLogin(t *testing.T, path, name, tag string, expires, stamp time.Time) {
+	data, err := json.Marshal(codex.Auth{Provider: name, AccessToken: tag + "-access", RefreshToken: tag + "-refresh", AccountID: tag + "-account", UserAgent: "claude-cli/" + tag, ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path, string(data))
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFileProviderMergesQuotaAndWakes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("x-codex-primary-used-percent", "1")
+		w.Header().Set("x-codex-primary-window-minutes", "10080")
+	}))
+	defer srv.Close()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	p := newQuotaProvider(t, "codex", srv.URL)
+	p.wake = listener.Addr().String()
+	p.store, err = store.Open(filepath.Join(t.TempDir(), "quota.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.store.Close()
+	ctx := context.Background()
+	first, err := p.Complete(ctx, codex.Request{})
+	if err != nil || first.Status != "completed" {
+		t.Fatal(first, err)
+	}
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal("quota did not wake", err)
+	}
+	conn.Close()
+	rows, err := p.store.Quotas(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Windows[0].Label != "1주" {
+		t.Fatal(rows, err)
+	}
+	if _, err := p.Complete(ctx, codex.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.TCPListener).SetDeadline(time.Now().Add(40 * time.Millisecond))
+	if conn, err := listener.Accept(); err == nil {
+		conn.Close()
+		t.Fatal("unchanged quota woke twice")
+	}
+	listener.Close()
+	checkQuotaWriteFailures(t, p)
+}
+
+// Storage and wake failures must not change the successful model response.
+func checkQuotaWriteFailures(t *testing.T, p *fileProvider) {
+	ctx := context.Background()
+	var logs bytes.Buffer
+	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	if err := p.store.SaveQuota(ctx, "codex", store.Quota{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Complete(ctx, codex.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	p.store.Close()
+	if _, err := p.Complete(ctx, codex.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(logs.String(), `"level":"WARN"`) != 2 {
+		t.Fatal(logs.String())
+	}
+}
+
+func TestFileProviderKeepsOneAuth(t *testing.T) {
+	for _, name := range []string{"codex", "claude"} {
+		t.Run(name, func(t *testing.T) { checkFileProviderLoginRace(t, name) })
+	}
+	t.Run("expiry", checkFileProviderExpiry)
+}
+
+func checkFileProviderLoginRace(t *testing.T, name string) {
+	oldStarted, oldRelease := make(chan struct{}), make(chan struct{})
+	tokenStarted, tokenRelease := make(chan struct{}), make(chan struct{})
+	tokens := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			tokens <- body["refresh_token"]
+			select {
+			case <-tokenStarted:
+			default:
+				close(tokenStarted)
+			}
+			<-tokenRelease
+			fmt.Fprint(w, `{"access_token":"fresh-access","refresh_token":"fresh-refresh","expires_in":3600}`)
+			return
+		}
+		switch r.Header.Get("Authorization") {
+		case "Bearer old-access":
+			close(oldStarted)
+			<-oldRelease
+			w.WriteHeader(401)
+		case "Bearer login-access":
+			if name == "codex" && r.Header.Get("ChatGPT-Account-ID") != "login-account" {
+				t.Error("stale account")
+			}
+			if name == "claude" && r.Header.Get("User-Agent") != "claude-cli/login" {
+				t.Error("stale user agent")
+			}
+			w.WriteHeader(401)
+		case "Bearer fresh-access":
+		default:
+			t.Error("unexpected token")
+			w.WriteHeader(400)
+		}
+	}))
+	defer srv.Close()
+	p := newQuotaProvider(t, name, srv.URL)
+	file := p.files[name]
+	first, auth := file.current, file.auth
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() { _, err := p.Complete(ctx, codex.Request{Provider: name}); done <- err }()
+	<-oldStarted
+	writeProviderLogin(t, file.path, name, "login", time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+	same, err := p.client(name)
+	if err != nil || same != first || file.auth != auth {
+		close(oldRelease)
+		close(tokenRelease)
+		t.Fatal("new login replaced objects", err)
+	}
+	go func() { _, err := p.Complete(ctx, codex.Request{Provider: name}); done <- err }()
+	<-tokenStarted
+	close(oldRelease)
+	close(tokenRelease)
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(tokens) != 1 || <-tokens != "login-refresh" {
+		t.Fatal("refresh was duplicated or used old login")
+	}
+	same, err = p.client(name)
+	if err != nil || same != first || file.auth != auth || auth.AccessToken != "fresh-access" {
+		t.Fatal("self refresh replaced objects", err)
+	}
+	checkFileProviderReconnect(t, p, name)
+}
+
+func checkFileProviderReconnect(t *testing.T, p *fileProvider, name string) {
+	file := p.files[name]
+	first, auth := file.current, file.auth
+	if err := codex.Logout(file.path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.client(name); err == nil {
+		t.Fatal("logout still connected")
+	}
+	writeProviderLogin(t, file.path, name, "again", time.Now().Add(time.Hour), time.Now().Add(2*time.Hour))
+	same, err := p.client(name)
+	if err != nil || same != first || file.auth != auth || auth.AccessToken != "again-access" {
+		t.Fatal("reconnect replaced objects", err)
+	}
+}
+
+func checkFileProviderExpiry(t *testing.T) {
+	tokens := make(chan struct{}, 4)
+	started, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/token" {
+			return
+		}
+		tokens <- struct{}{}
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-release
+		fmt.Fprint(w, `{"access_token":"fresh-access","refresh_token":"fresh-refresh","expires_in":3600}`)
+	}))
+	defer srv.Close()
+	p := newQuotaProvider(t, "codex", srv.URL)
+	file := p.files["codex"]
+	first, auth := file.current, file.auth
+	writeProviderLogin(t, file.path, "codex", "old", time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	if _, err := p.client("codex"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() { _, err := p.Complete(ctx, codex.Request{}); done <- err }()
+	<-started
+	secondStarted := make(chan struct{})
+	go func() { close(secondStarted); _, err := p.Complete(ctx, codex.Request{}); done <- err }()
+	<-secondStarted
+	close(release)
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	same, err := p.client("codex")
+	if err != nil || len(tokens) != 1 || same != first || file.auth != auth {
+		t.Fatal("expiry refresh not coalesced", err)
 	}
 }
 

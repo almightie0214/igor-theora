@@ -18,6 +18,9 @@ func TestInFlightCredentialsAreRedactedAfterConcurrentRefresh(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			auth := testAuth()
 			auth.path = filepath.Join(t.TempDir(), "auth.json")
+			if err := saveAuth(auth); err != nil {
+				t.Fatal(err)
+			}
 			started, release := make(chan struct{}), make(chan struct{})
 			var logs bytes.Buffer
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

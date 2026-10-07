@@ -5,15 +5,17 @@ import "github.com/almightie0214/igor-theora/core/codex"
 
 // Options selects the Messages endpoint, headers, and streaming protocol.
 func Options(auth *codex.Auth) codex.Options {
-	userAgent := ""
-	if auth != nil {
-		userAgent = auth.UserAgent
-	}
 	return codex.Options{
-		URL:    "https://api.anthropic.com/v1/messages",
-		Encode: encodeRequest,
-		Decode: decodeStream,
+		URL:              "https://api.anthropic.com/v1/messages",
+		Encode:           encodeRequest,
+		Decode:           decodeStream,
+		QuotaURL:         "https://api.anthropic.com/api/oauth/usage",
+		QuotaFromHeaders: quotaFromHeaders,
 		Headers: func(string) map[string]string {
+			userAgent := ""
+			if auth != nil {
+				userAgent = auth.CurrentUserAgent()
+			}
 			return map[string]string{
 				"anthropic-version": "2023-06-01",
 				"anthropic-beta":    "oauth-2025-04-20,claude-code-20250219",

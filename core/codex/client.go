@@ -23,7 +23,11 @@ type Options struct {
 	Logger        *slog.Logger
 	IdleTimeout   time.Duration
 
-	CatalogURL string
+	CatalogURL       string
+	QuotaURL         string
+	ModelsURL        string
+	QuotaFromHeaders func(http.Header) (Quota, bool)
+	NoRefresh        bool
 }
 
 type Client struct {
@@ -68,19 +72,18 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
 	}
-	_, _, expires, _ := c.auth.credentials()
-	refreshed := !c.opts.Now().Add(60 * time.Second).Before(expires)
-	if refreshed {
-		if err := c.auth.Refresh(ctx, c); err != nil {
-			return Response{}, err
-		}
+	refreshed, err := c.prepareAuth(ctx)
+	if err != nil {
+		return Response{}, err
 	}
 	return c.complete(ctx, req, body, refreshed)
 }
 
 func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
+	var known []string
 	for retries := 0; ; {
 		resp, secrets, err := c.send(ctx, req.cacheID(), body)
+		known = append(known, secrets...)
 		if ctx.Err() != nil {
 			if resp != nil {
 				resp.Body.Close()
@@ -89,18 +92,21 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		}
 		if err == nil && resp.StatusCode == http.StatusUnauthorized && !refreshed {
 			resp.Body.Close()
+			if c.opts.NoRefresh {
+				return Response{}, ErrTokenExpired
+			}
 			refreshed = true
-			if err := c.auth.Refresh(ctx, c); err != nil {
+			if err := c.auth.refreshIfCurrent(ctx, c, secrets[0]); err != nil {
 				return Response{}, err
 			}
 			continue
 		}
 		if err == nil && !retryStatus(resp.StatusCode) {
-			return c.readResponse(ctx, resp, secrets)
+			return c.readResponse(ctx, resp, known)
 		}
 		delay := time.Duration(2<<retries) * time.Second
 		if resp != nil {
-			delay = c.retryDelay(resp, req.RunID, delay, secrets)
+			delay = c.retryDelay(resp, req.RunID, delay, known)
 			resp.Body.Close()
 		}
 		if retries == 5 {
@@ -137,7 +143,7 @@ func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Respo
 func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string) (Response, error) {
 	defer resp.Body.Close()
 	secrets = append(secrets, c.auth.secretValues()...)
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if ctx.Err() != nil {
 			return Response{}, ctx.Err()
@@ -149,13 +155,18 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		if c.auth.Provider == "claude" && resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "prompt is too long") {
 			return Response{}, fmt.Errorf("%w (HTTP 400): %s", ErrContextOverflow, message)
 		}
-		return Response{}, &ErrProviderRejected{resp.StatusCode, message}
+		return Response{}, &ErrProviderRejected{Status: resp.StatusCode, Body: message}
 	}
 	result, err := c.opts.Decode(resp.Body)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}
 	result.Error = safeBody([]byte(result.Error), secrets...)
+	if c.opts.QuotaFromHeaders != nil {
+		if q, ok := c.opts.QuotaFromHeaders(resp.Header); ok {
+			result.Quota = &q
+		}
+	}
 	return result, err
 }
 

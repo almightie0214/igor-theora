@@ -66,6 +66,9 @@ func TestUnauthorizedRefreshesOnce(t *testing.T) {
 		t.Run(map[bool]string{false: "success", true: "second 401"}[always401], func(t *testing.T) {
 			auth := testAuth()
 			auth.path = filepath.Join(t.TempDir(), "auth.json")
+			if err := saveAuth(auth); err != nil {
+				t.Fatal(err)
+			}
 			calls, refreshes := 0, 0
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/token" {
@@ -106,6 +109,9 @@ func TestNoTokenInErrors(t *testing.T) {
 	var logs bytes.Buffer
 	auth := testAuth()
 	auth.path = filepath.Join(t.TempDir(), "auth.json")
+	if err := saveAuth(auth); err != nil {
+		t.Fatal(err)
+	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
 			w.Write([]byte(`{"access_token":"test-access","refresh_token":"test-refresh","expires_in":3600}`))
