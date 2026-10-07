@@ -2,11 +2,13 @@ package engine
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -250,7 +252,25 @@ func TestReleaseRestartRedoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Reopen the same database and repository through a relative project root.
+	// Unlike a symlink or Windows casing fixture, this alias works everywhere.
+	t.Chdir(f.dir)
+	if err := f.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.git, err = gitops.Open(f.ctx, ".", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deps.Store, f.deps.Git, f.deps.ProjectPath = f.db, f.git, "."
 	f.e = New(f.deps)
+	if f.e.releasePath() == path {
+		t.Fatal("project alias did not change the worktree spelling")
+	}
 	run := waitRelease(f, 2)
 	runs := releaseRuns(f)
 	if runs[0].ID != old || runs[0].Status != "interrupted" || run.Round != 2 || releaseValue(t, run).MergedCommit != head {

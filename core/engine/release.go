@@ -20,17 +20,21 @@ func (e *Engine) resetRelease(ctx context.Context) error {
 		return err
 	}
 	for _, run := range runs {
-		// A process may have died with its nested gate still open.
+		// A process may have died with its nested gate still open. Use the
+		// recorded path: the configured project root may have a new spelling.
 		children, err := e.deps.Store.Runs(ctx, graph.TaskRef{GoalID: run.GoalID, ID: run.TaskID}, nil)
 		if err != nil {
 			return err
 		}
 		for _, child := range children {
-			if child.Status == "running" && child.Worktree == e.releasePath() {
+			if child.Stage == "gate" && child.Status == "running" && child.Worktree == run.Worktree {
 				if err := e.deps.Store.FinishRun(ctx, child.ID, "interrupted", graph.Interrupted, child.Result, child.Usage, e.deps.Clock.Now()); err != nil {
 					return err
 				}
 			}
+		}
+		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {
+			return err
 		}
 	}
 	e.releaseStartup = true
