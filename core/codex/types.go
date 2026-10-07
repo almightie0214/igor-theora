@@ -14,6 +14,7 @@ type Request struct {
 	Model, Effort, Instructions, RunID string
 	CacheKey                           string
 	ServiceTier                        string
+	OutputSchema                       json.RawMessage `json:",omitempty"`
 	Items                              []Item
 	Tools                              []ToolSpec
 }
@@ -152,6 +153,12 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		if req.ServiceTier != "" && req.ServiceTier != "default" {
 			body["service_tier"] = req.ServiceTier
 		}
+	}
+	// Empty schema keeps the current body: no text key for Codex or xAI.
+	if len(req.OutputSchema) > 0 {
+		body["text"] = map[string]any{"format": map[string]any{
+			"type": "json_schema", "name": "output", "schema": req.OutputSchema, "strict": true,
+		}}
 	}
 	return json.Marshal(body)
 }
