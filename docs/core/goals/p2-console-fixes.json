@@ -1,0 +1,36 @@
+{
+  "id": "p2-console-fixes",
+  "title": "콘솔 결함: 받은편지함, 완료 Task 상세, /usage, 토큰 만료, 문구, 예약 Goal 사용량 (§17.20)",
+  "spec": "설계는 DESIGN §17.20이며 각 Task의 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: 2026-10-08 실제 DB로 콘솔을 확인했더니 받은편지함이 이미 done인 Task의 오래된 Maestro escalate·결정을 보였고(알림 5), 완료 표의 행과 /task/<goal>/<task> 주소로 끝난 Task의 로그를 열 수 없었으며, 주소창의 /usage는 평문 표였고, claude 계정 카드가 지난 시각의 토큰 만료와 연결됨을 같이 보였고, 상속 문구가 'maestro을 따름'이었으며, 사용량 Goal별에 run 없는 theora-briefer 행이 보였다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider·Telegram 네트워크를 쓰지 않는다. JS 실행 테스트(Node·브라우저)는 쓰지 않는다: httptest의 API 응답과 제공되는 정적 자원의 내용으로 단언한다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
+  "tasks": [
+    {
+      "id": "console-inbox",
+      "title": "받은편지함은 지금 사람에게 넘겨진 Maestro 행만",
+      "spec": "읽을 DESIGN 절: §17.20 관측 1과 17.20-1(정본), §17.18(넘김 정의, MaestroBlockingRun·MaestroHandedOver), §17.11-2의 받은편지함 문단, §17.13의 packet # Snapshot. 규칙: core/engine/maestro.go에 func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool, error)를 더한다 — task.Status가 blocked이고 BlockedReason이 'closed: '로 시작하지 않으며 s.MaestroHandedOver(ctx, MaestroBlockingRun(runs))(runs는 s.Runs(ctx, ref, nil))가 참이면 참. cmd/theora/telegram_notices.go의 telegramTaskNotices는 이 함수를 쓴다(동작 그대로, closed Goal 판정은 호출부). cmd/theora/console_snapshot.go의 consoleMaestroInbox: kind maestro(escalate·한도) 행은 그 Task가 TaskHandedOver일 때만, kind decision(answer) 행은 그 Task가 done이 아닐 때만 넣는다(필드·문구·순서, Task 행, closed Goal 제외, release·auth_paused·push_failed 행은 그대로). core/engine/brief_packet.go의 briefSnapshot Inbox Maestro 줄도 같은 규칙(줄 형식 그대로). store.MaestroNotices, Telegram 알림, theora status의 MAESTRO 절은 바꾸지 않는다. 완료 조건: TestTaskHandedOver, TestConsoleInboxDropsResolvedMaestro, TestBriefInboxDropsResolvedMaestro (각 내용은 §17.20-7의 1). 기존 TestConsoleSnapshotInboxKinds는 Maestro run 앞에 실패한 implement run을 두도록 고친 뒤 통과, Telegram 테스트는 그대로 통과. 변경 허용 경로: core/engine/maestro.go(TaskHandedOver 추가만), core/engine/brief_packet.go, core/engine/maestro_inbox_test.go(새 파일), core/engine/brief_packet_test.go, cmd/theora/console_snapshot.go, cmd/theora/telegram_notices.go(TaskHandedOver를 쓰는 것만), cmd/theora/console_snapshot_test.go, cmd/theora/console_inbox_test.go(새 파일), core/policy/**(상한만, 사용자 결정: 상한을 올리지 쪼개지 않는다), docs/core/DESIGN.md(§17.11-2 받은편지함 문단, §17.13 packet 줄, §17.20만).",
+      "deps": [],
+      "touches": [
+        "core/engine/maestro.go",
+        "core/engine/brief_packet.go",
+        "core/engine/maestro_inbox_test.go",
+        "core/engine/brief_packet_test.go",
+        "cmd/theora/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "console-pages",
+      "title": "완료 Task 상세·주소, /usage 콘솔, 토큰 만료·상속 문구, 예약 Goal 사용량",
+      "spec": "읽을 DESIGN 절: §17.20 관측 2~6과 17.20-2~6(정본), §16.1(텍스트 경로), §17.11-2(경로 문단, 완료 화면, 설정 Provider 계정), §17.13(theora-briefer 사용량), §17.15-5(상속 표시). 규칙: (1) cmd/theora/console/views.js doneTable 행을 <tr data-task=\"<goal>/<task>\" tabindex=\"0\" role=\"button\">로(Task id 버튼 그대로). (2) GET /task/<goal>/<task>(taskReference로 유효한 두 이름)는 index.html(consolePage·uiKnownPath), 틀린 이름·다른 마디 수는 404, GET 아니면 405 Allow GET, /task/answer 등 두 마디 POST 경로는 그대로. console.js는 /task/ 경로를 Task 보드로 고르고 첫 갱신 뒤 그 Task 상세를 연다. 상세를 열면 history.replaceState로 주소를 /task/<goal>/<task>로, 닫으면 처음 화면 경로(처음이 /task/면 /tasks)로. (3) GET /usage(goal 없음)는 Accept에 text/html이 있으면 index.html, 없으면 지금 텍스트, 둘 다 Vary: Accept. /usage/<goal>·/status·/log·/run은 텍스트 그대로. index.html 사이드바 사용량 링크는 /usage, /usage-view는 같은 화면으로 남고 console.js가 두 경로를 usage로 고른다. (4) views.js accountRow: expires_at이 지났으면(0001 시각 제외) '토큰 만료됨 · 다음 사용 때 갱신 (<시각>)'(warning 아님), 아니면 지금 줄. (5) 상속 표시는 '<물려준 역할> 설정을 따름'(views.js roleCards, console.js rolesDirty). (6) core/store/runs.go Usage(ctx, \"\")는 run 없는 theora-briefer 행을 뺀다(HAVING g.id!='theora-briefer' OR COUNT(r.id)>0), brief run이 있으면 보임, Usage(ctx, \"theora-briefer\")와 다른 Goal의 0 행은 그대로. 완료 조건: TestConsoleTaskAddress, TestUIUsageAcceptsHTML, TestConsoleAccountTokenExpiry, TestConsoleRoleInheritedText, TestUsageHidesIdleBriefGoal (각 내용은 §17.20-7의 2). 기존 테스트 중 0인 theora-briefer 행이나 '을 따름'·'토큰 만료 ${esc(stamp(a.expires_at))}' 문자열을 단언하는 것은 새 규칙에 맞춰 고친 뒤 통과. 변경 허용 경로: cmd/theora/console_api.go, cmd/theora/ui.go, cmd/theora/console/index.html·console.js·views.js, 테스트 cmd/theora/console_test.go·console_view_test.go·console_models_test.go·console_account_test.go·ui_test.go·output_test.go·console_pages_test.go(새 파일), core/store/runs.go(Usage의 Goal별 쿼리만), core/store/runs_test.go, core/store/briefings_test.go, core/policy/**(상한만), docs/core/DESIGN.md(§16.1의 /usage 줄, §17.11-2의 경로 문단, §17.13의 사용량 문장, §17.15-5의 상속 문장, §17.20만).",
+      "deps": [],
+      "touches": [
+        "cmd/theora/",
+        "core/store/runs.go",
+        "core/store/runs_test.go",
+        "core/store/briefings_test.go",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
