@@ -274,9 +274,13 @@ func (f *fixture) write(path, body string) {
 		f.t.Fatal(err)
 	}
 }
+func fixtureGitArgs(dir string, args ...string) []string {
+	hooks := filepath.Join(dir, ".theora", "hooks")
+	return append([]string{"-C", dir, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false"}, args...)
+}
+
 func (f *fixture) gitCmd(args ...string) string {
-	argv := append([]string{"-C", f.dir, "-c", "core.hooksPath=" + filepath.Join(f.dir, ".theora", "hooks"), "-c", "commit.gpgsign=false"}, args...)
-	cmd := exec.Command("git", argv...)
+	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		f.t.Fatalf("git %v: %v\n%s", args, err, data)
@@ -409,8 +413,11 @@ func prepareFixtureTemplate() error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Join(dir, ".theora", "hooks"), 0700); err != nil {
+		return err
+	}
 	git := func(args ...string) error {
-		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "commit.gpgsign=false"}, args...)...)
+		cmd := exec.Command("git", fixtureGitArgs(dir, args...)...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("git %v: %v\n%s", args, err, out)
@@ -472,6 +479,80 @@ func copyDir(src, dst string) error {
 		return os.WriteFile(target, data, 0600)
 	})
 }
+
+func TestFixtureGitArgsBlockConfiguredHooks(t *testing.T) {
+	t.Parallel()
+	hooks := t.TempDir()
+	marker := filepath.Join(hooks, "ran")
+	writeExitHook(t, hooks, "pre-commit", marker)
+	writeExitHook(t, hooks, "commit-msg", marker)
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	body := "[core]\n\thooksPath = " + filepath.ToSlash(hooks) + "\n"
+	if err := os.WriteFile(config, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	env := gitConfigEnv("GIT_CONFIG_GLOBAL="+config, "GIT_CONFIG_NOSYSTEM=1")
+	if err := runGit(env, fixtureGitArgs(dir, "init", "-b", "main")...); err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(env, fixtureGitArgs(dir, "config", "user.name", "Fixture")...); err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(env, fixtureGitArgs(dir, "config", "user.email", "fixture@local")...); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(env, fixtureGitArgs(dir, "add", "base.txt")...); err != nil {
+		t.Fatal(err)
+	}
+	plain := []string{"-C", dir, "-c", "commit.gpgsign=false", "commit", "-qm", "without override"}
+	if err := runGit(env, plain...); err == nil {
+		t.Fatal("configured hook did not fail the commit")
+	}
+	if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := runGit(env, fixtureGitArgs(dir, "commit", "-qm", "Initial fixture")...); err != nil {
+		t.Fatalf("fixture git args ran a configured hook: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("configured hook ran")
+	}
+}
+
+func writeExitHook(t *testing.T, dir, name, marker string) {
+	body := "#!/bin/sh\necho ran > '" + filepath.ToSlash(marker) + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func gitConfigEnv(extra ...string) []string {
+	var env []string
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(key) {
+		case "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM":
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, extra...)
+}
+
+func runGit(env []string, args ...string) error {
+	cmd := exec.Command("git", args...)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("git %v: %v\n%s", args, err, out)
+	}
+	return nil
+}
+
 func runChild(args []string) error {
 	switch args[0] {
 	case "pass":
