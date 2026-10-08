@@ -101,8 +101,13 @@ func TestConsoleAccountTokenExpiry(t *testing.T) {
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	row := consoleTextSection(t, servedConsoleText(t, h, "/static/views.js"), "export function accountRow", "export function accountGroups")
-	requireConsoleText(t, row, "다음 사용 때 갱신", "!tokenAt.startsWith('0001')")
-	if strings.Contains(row, "tokenPast?'warning'") || strings.Contains(row, `class="${tokenPast`) {
+	requireConsoleSequence(t, row,
+		"const tokenAt=String(a.expires_at??'')",
+		"const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now()",
+		"const tokenText=tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${esc(stamp(a.expires_at))})`:`토큰 만료 ${esc(stamp(a.expires_at))}`",
+		"<p>${tokenText}</p>",
+	)
+	if strings.Contains(row, "warning\">${tokenText}") || strings.Contains(row, "${tokenPast?'warning'") || strings.Contains(row, "tokenPast?'warning'") {
 		t.Fatal("expired token uses warning")
 	}
 }
