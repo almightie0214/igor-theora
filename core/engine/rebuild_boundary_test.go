@@ -30,6 +30,7 @@ func stagedBuild(f *fixture, stage string, round int, continued int64) *attemptS
 }
 
 func TestRebuildPendingWaitsBetweenStages(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, stage string
 		round       int
@@ -45,6 +46,7 @@ func TestRebuildPendingWaitsBetweenStages(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			a := stagedBuild(f, c.stage, c.round, c.continued)
 			if c.closed {
@@ -71,6 +73,7 @@ func TestRebuildPendingWaitsBetweenStages(t *testing.T) {
 }
 
 func TestRebuildPendingHoldsAdmission(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, []graph.Task{
 		{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}},
 		{ID: "t3", Touches: []string{"t3.txt"}}, {ID: "t4", Touches: []string{"t4.txt"}},
@@ -110,8 +113,10 @@ func TestRebuildPendingHoldsAdmission(t *testing.T) {
 }
 
 func TestRebuildPendingWaitsForReadJobs(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"maestro", "release"} {
 		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			stagedBuild(f, "implement", 1, 0)
 			j := &maestroJob{done: make(chan error, 1), cancel: func() {}}
@@ -132,9 +137,16 @@ func TestRebuildPendingWaitsForReadJobs(t *testing.T) {
 }
 
 func TestRebuildPendingRebuildsOnNewHead(t *testing.T) {
-	t.Run("merged core", pendingMergedHead)
+	t.Parallel()
+	t.Run("merged core", func(t *testing.T) {
+		t.Parallel()
+		pendingMergedHead(t)
+	})
 	for _, mode := range []string{"core", "docs", "failure", "during build"} {
-		t.Run(mode, func(t *testing.T) { pendingHead(t, mode) })
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			pendingHead(t, mode)
+		})
 	}
 }
 
@@ -212,6 +224,7 @@ func (g failingBuildDiff) BuildChanged(context.Context, string, string) (bool, e
 }
 
 func TestRebuildPendingUnknownDiffWaits(t *testing.T) {
+	t.Parallel()
 	f, finish := newWaitingBuild(t, nil)
 	commitBuildFile(f, "docs/next.md", "docs\n")
 	f.e.deps.Git = failingBuildDiff{f.git}

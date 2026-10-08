@@ -42,6 +42,7 @@ func releaseTextFindings() []agent.Finding {
 }
 
 func TestBuildReleasePacket(t *testing.T) {
+	t.Parallel()
 	in := releaseTextInput()
 	in.PriorFindings, in.ImplementerClaims = releaseTextFindings(), []string{"Changed behavior", "Added test"}
 	packet := BuildReleasePacket(in)
@@ -72,6 +73,7 @@ func TestBuildReleasePacket(t *testing.T) {
 }
 
 func TestBuildReleasePRBody(t *testing.T) {
+	t.Parallel()
 	in := releaseTextInput()
 	in.Goals[1].Goal.Title = "Goal | B\nnext"
 	body := BuildReleasePRBody(in)
@@ -90,6 +92,7 @@ func TestBuildReleasePRBody(t *testing.T) {
 }
 
 func TestBuildReleaseComment(t *testing.T) {
+	t.Parallel()
 	in := releaseTextInput()
 	pass := agent.Review{Verdict: "pass", Findings: releaseTextFindings()[:1]}
 	comment := BuildReleaseComment(in, pass, false)
@@ -115,6 +118,7 @@ func TestBuildReleaseComment(t *testing.T) {
 }
 
 func TestBuildReleaseFixGoal(t *testing.T) {
+	t.Parallel()
 	in := releaseTextInput()
 	for _, test := range []struct {
 		ids  []string
@@ -151,6 +155,7 @@ func TestBuildReleaseFixGoal(t *testing.T) {
 }
 
 func TestReleaseFixGoalOmitsDepsAndTouches(t *testing.T) {
+	t.Parallel()
 	data, err := BuildReleaseFixGoal(releaseTextInput(), releaseTextFindings(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +177,7 @@ func TestReleaseFixGoalOmitsDepsAndTouches(t *testing.T) {
 }
 
 func TestReleaseFixGoalBoundsAndInvalidInput(t *testing.T) {
+	t.Parallel()
 	in := releaseTextInput()
 	in.Gate.Passed = false
 	in.GateOutput = strings.Repeat("가", 30000)
@@ -220,6 +226,7 @@ func assertReleaseExcerpt(t *testing.T, got, original string) {
 }
 
 func TestReleaseReviewerContract(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ func checkGitRecord(t *testing.T, result CommandResult, args ...string) {
 }
 
 func TestGitFetchMergeBaseRevList(t *testing.T) {
+	t.Parallel()
 	_, remote, base := repository(t)
 	clone := t.TempDir()
 	gitTest(t, clone, "clone", remote, ".")
@@ -63,6 +64,7 @@ func TestGitFetchMergeBaseRevList(t *testing.T) {
 }
 
 func TestGitReleaseCommandsRejectInput(t *testing.T) {
+	t.Parallel()
 	r, _, _ := repository(t)
 	ctx := context.Background()
 	for _, arg := range []string{"", "--all", "+main", "main:other", "main..other", "HEAD^", "main\n"} {
@@ -84,6 +86,7 @@ func TestGitReleaseCommandsRejectInput(t *testing.T) {
 }
 
 func TestGitReleaseCommandFailures(t *testing.T) {
+	t.Parallel()
 	r, _, _ := repository(t)
 	ctx := context.Background()
 	result, err := r.Fetch(ctx, "missing-remote", "main")
@@ -104,6 +107,7 @@ func TestGitReleaseCommandFailures(t *testing.T) {
 }
 
 func TestReleaseDetachedWorktreeOwnership(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	path := filepath.Join(dir, ".theora", "worktrees", "release")

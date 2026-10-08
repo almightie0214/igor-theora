@@ -18,6 +18,7 @@ import (
 )
 
 func TestFileProviderDropsReasoningAfterSwitch(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"codex", "xai", "claude"} {
 		t.Run(name, func(t *testing.T) {
 			checkReasoningOrder(t, name)

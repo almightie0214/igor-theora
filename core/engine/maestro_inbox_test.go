@@ -8,6 +8,7 @@ import (
 )
 
 func TestTaskHandedOver(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inboxTasks(), nil)
 	checkEscalateHandover(t, f)
 	checkNotHanded(t, f)

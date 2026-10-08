@@ -76,6 +76,7 @@ func requestAppend(t *testing.T, fields map[string]json.RawMessage) []map[string
 }
 
 func TestRequestRefsRoundTrip(t *testing.T) {
+	t.Parallel()
 	t.Run("parallel calls and inline stub", func(t *testing.T) {
 		s, p := testSpec(t,
 			response(codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque"}`)}, call("read_file", `{"path":"large"}`), call("list_dir", `{"path":"."}`)),
@@ -145,6 +146,7 @@ func testRequestRefsCheckpoint(t *testing.T) {
 }
 
 func TestRequestRefsFallBackToInline(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
 	out := codex.Item{Kind: "function_call_output", CallID: "call", Output: "original"}
 	first := codex.Request{Instructions: "contract", Items: []codex.Item{packet}, Tools: []codex.ToolSpec{}}
@@ -189,6 +191,7 @@ func TestRequestRefsFallBackToInline(t *testing.T) {
 }
 
 func TestRequestRefsSmall(t *testing.T) {
+	t.Parallel()
 	var replies []codex.Response
 	for i := 1; i < 50; i++ {
 		item := call("read_file", fmt.Sprintf(`{"path":"large","limit":%d}`, i))
@@ -228,6 +231,7 @@ func TestRequestRefsSmall(t *testing.T) {
 }
 
 func TestBuildRequestRefsRejectsInvalidItems(t *testing.T) {
+	t.Parallel()
 	bad := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{`)}
 	for _, tc := range []struct {
 		previous  *codex.Request

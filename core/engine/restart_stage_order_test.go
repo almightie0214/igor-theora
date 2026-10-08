@@ -12,6 +12,7 @@ func TestRestartStageMaterialMismatchResets(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []string{"missing candidate", "nested gate without merge", "worktree", "base"} {
 		t.Run(cause, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			a := seedSubmittedAttempt(t, f)
 			if cause != "missing candidate" {

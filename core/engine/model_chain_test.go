@@ -14,6 +14,7 @@ import (
 )
 
 func TestAuthPauseWatchesListProviders(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Roles.Implementer.Fallback = []codex.Target{{Provider: "xai", Model: "fallback", Effort: "low"}}
 	e := New(f.deps)
@@ -38,6 +39,7 @@ func TestAuthPauseWatchesListProviders(t *testing.T) {
 }
 
 func TestE2EPriorTargetFixRound(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.setGate(childArgs("content", "t1.txt", "corrected\n"))
 	f.deps.Limits.MaxTotalTokens = 20
@@ -65,6 +67,7 @@ func TestE2EPriorTargetFixRound(t *testing.T) {
 }
 
 func TestRestartRetainsModelSwitchBudget(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	_, a := seedRestartAttempt(t, f)
 	first := codex.Response{Provider: "codex", Model: "first", Account: "codex", Status: "completed", Usage: codex.Usage{Input: 10, Output: 3}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "working"}}}
@@ -90,6 +93,7 @@ func TestRestartRetainsModelSwitchBudget(t *testing.T) {
 }
 
 func TestPriorTargetSwitchSkipsInputAcrossRuns(t *testing.T) {
+	t.Parallel()
 	prior := codex.TargetAccount{Provider: "codex", Model: "first", Account: "codex"}
 	second := codex.Response{Provider: "codex", Model: "second", Account: "codex", Usage: codex.Usage{Input: 1000, CachedInput: 20, Output: 5}}
 	third := second

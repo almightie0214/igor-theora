@@ -11,6 +11,7 @@ import (
 )
 
 func TestGitVersionRequiresNULWorktreeSupport(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		version string
 		accept  bool
@@ -30,6 +31,7 @@ func TestGitVersionRequiresNULWorktreeSupport(t *testing.T) {
 }
 
 func TestExecuteReportsContextError(t *testing.T) {
+	t.Parallel()
 	r, dir, _ := repository(t)
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -57,6 +59,7 @@ func TestExecuteReportsContextError(t *testing.T) {
 }
 
 func TestGitErrorsOmitPrivatePaths(t *testing.T) {
+	t.Parallel()
 	r, dir, _ := repository(t)
 	private := filepath.Join(dir, "private-missing-directory")
 	_, err := r.run(context.Background(), private, nil, nil, "rev-parse", "HEAD")

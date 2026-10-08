@@ -14,6 +14,7 @@ import (
 // Check the embedded browser expressions alongside the settings HTTP path.
 // Browser execution itself remains an operational console check.
 func TestConsoleFastToggleSendsDefault(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"console/console.js": "input('fast').checked?'priority':'default'",
 		"console/views.js":   "r.service_tier==='priority'?'checked':''",
@@ -61,6 +62,7 @@ func TestConsoleFastToggleSendsDefault(t *testing.T) {
 }
 
 func TestConsoleSettingsPublicFieldsAndRevision(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	data, err := os.ReadFile(path)

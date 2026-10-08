@@ -20,6 +20,7 @@ import (
 )
 
 func TestFileProviderModelUnsupportedSwitches(t *testing.T) {
+	t.Parallel()
 	t.Run("switches", func(t *testing.T) { checkModelUnsupportedSwitch(t) })
 	t.Run("only account", func(t *testing.T) { checkModelUnsupportedOnlyAccount(t) })
 	t.Run("overloaded", func(t *testing.T) { checkOverloadedDoesNotSwitch(t) })

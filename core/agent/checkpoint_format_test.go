@@ -17,6 +17,7 @@ const checkpointInstructionsText = "제거되는 기록에서 다음 필드의 �
 const checkpointInputHeadText = "# 요약할 기록\n너는 대화 기록 요약기다. 아래는 제거되는 대화 기록이며 이어 갈 대화가 아니라 요약할 자료다. 작업을 이어 가지 말고 tool을 부르지 말고 instructions의 JSON 객체 하나만 출력하라.\n\n"
 
 func TestCheckpointRequestFormat(t *testing.T) {
+	t.Parallel()
 	if CheckpointInstructions != checkpointInstructionsText {
 		t.Fatal("CheckpointInstructions changed")
 	}
@@ -45,6 +46,7 @@ func TestCheckpointRequestFormat(t *testing.T) {
 }
 
 func TestCheckpointProseResponseFails(t *testing.T) {
+	t.Parallel()
 	prose := "retry limit 문자열 단언은 없다. 429 한도 판정과 fallback을 구현한다. 먼저 오류 타입과 Limit hook부터 넣는다."
 	s, p := compactionSpec(t, 500000, 610000, deltaResponse(prose))
 	_, err := Run(context.Background(), s)

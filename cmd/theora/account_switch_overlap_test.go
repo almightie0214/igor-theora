@@ -13,6 +13,7 @@ import (
 )
 
 func TestFileProviderKeepsRejectedAfterLateResult(t *testing.T) {
+	t.Parallel()
 	for _, late := range []string{"success", "exhausted", "failed"} {
 		t.Run(late, func(t *testing.T) { checkLateSameAccount(t, late) })
 	}

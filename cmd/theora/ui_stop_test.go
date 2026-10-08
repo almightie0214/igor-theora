@@ -16,6 +16,7 @@ import (
 )
 
 func TestUIStopCommand(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"normal", "still alive", "no response", "wrong server", "missing", "dead", "refused"} {
 		t.Run(kind, func(t *testing.T) { testUIStop(t, kind) })
 	}
@@ -82,6 +83,7 @@ func testUIStop(t *testing.T, kind string) {
 }
 
 func TestUIStopRefusedLeavesUnrelatedChildAlive(t *testing.T) {
+	t.Parallel()
 	binary := buildChild(t, `package main
 import("os";"io")
 func main(){io.Copy(io.Discard,os.Stdin)}`)
@@ -112,6 +114,7 @@ func main(){io.Copy(io.Discard,os.Stdin)}`)
 }
 
 func TestConsoleUIStopAndPIDOwnership(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	out := consolePost(h, "/ui/stop", `{}`)
 	if out.Code != 200 || !out.Flushed {

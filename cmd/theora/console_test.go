@@ -35,6 +35,7 @@ func consoleGet(t *testing.T, s *store.Store, dir, path string) string {
 }
 
 func TestConsoleSnapshotHidesClosedAndDone(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedStatusFixGoal(t, s, "done")
@@ -54,6 +55,7 @@ func TestConsoleSnapshotHidesClosedAndDone(t *testing.T) {
 }
 
 func TestConsoleLogSummaries(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 2)
@@ -103,6 +105,7 @@ func TestConsoleLogSummaries(t *testing.T) {
 }
 
 func TestConsoleLogRuneBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"note", "tool_call", "tool_result", "model_response"} {
 		long := strings.Repeat("한😀", 120)
 		payload := map[string]string{"note": fmt.Sprintf(`{"question":%q}`, long), "tool_call": fmt.Sprintf(`{"name":"run","arguments":%q}`, long), "tool_result": fmt.Sprintf(`{"output":%q}`, long), "model_response": fmt.Sprintf(`{"Items":[{"type":"message","content":[{"text":%q}]}]}`, long)}[kind]
@@ -114,6 +117,7 @@ func TestConsoleLogRuneBoundaries(t *testing.T) {
 }
 
 func TestConsoleUsageUncachedFirst(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -148,6 +152,7 @@ func TestConsoleUsageUncachedFirst(t *testing.T) {
 }
 
 func TestConsoleQuotasReadStoreOnly(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	// Deliberately not a valid OAuth file: this route only needs existence and public metadata.
 	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
@@ -180,6 +185,7 @@ func TestConsoleQuotasReadStoreOnly(t *testing.T) {
 }
 
 func TestConsoleRoutesAndHeaders(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
@@ -231,6 +237,7 @@ func TestConsoleRoutesAndHeaders(t *testing.T) {
 }
 
 func TestConsoleUnknownRoutesRespectMethod(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	for _, path := range []string{"/nope", "/api/nope", "/static/nope.js", "/settings/nope"} {
@@ -250,6 +257,7 @@ func TestConsoleUnknownRoutesRespectMethod(t *testing.T) {
 }
 
 func TestConsoleInvalidQueries(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	for _, path := range []string{"/api/done?page=-1", "/api/done?page=no", "/api/usage?by=no", "/api/task/g/no", "/api/log/g/t?after=-1", "/api/log/g/t?after=no", "/api/log/g/t?after=1&after=2", "/api/log/g/t?attempt=0", "/api/log/g/t?run=oops", "/api/log/g/t?unknown=1"} {

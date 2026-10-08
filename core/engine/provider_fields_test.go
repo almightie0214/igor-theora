@@ -15,8 +15,10 @@ import (
 )
 
 func TestContextOverflowIsBudgetExhausted(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"codex", "claude"} {
 		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1"}}, {ID: "t2", Touches: []string{"t2"}}}, nil)
 			f.deps.Limits.MaxParallelTasks = 1
 			f.deps.Limits.MaxAttempts = 1
@@ -85,6 +87,7 @@ func checkContextResponse(t *testing.T, f *fixture, id int64) {
 }
 
 func TestCodexCacheKeyStablePerAttempt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	blocked := make(chan struct{})
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {

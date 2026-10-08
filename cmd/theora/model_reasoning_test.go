@@ -10,6 +10,7 @@ import (
 )
 
 func TestFileProviderDropsReasoningOnModelSwitch(t *testing.T) {
+	t.Parallel()
 	var p *fileProvider
 	srv := reasoningServer(t, &p)
 	defer srv.Close()

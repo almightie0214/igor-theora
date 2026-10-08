@@ -7,6 +7,7 @@ import (
 )
 
 func TestMaestroPacketOrderAndBounds(t *testing.T) {
+	t.Parallel()
 	packet := BuildMaestroPacket(MaestroPacketInput{GoalTitle: "Goal title", GoalSpec: "Goal spec", GoalJSON: `{"id":"g","tasks":[]}`,
 		TaskID: "t", TaskTitle: "Task", TaskSpec: "Task spec", Status: "blocked", Attempt: 2, BlockedReason: "budget_exhausted",
 		History: "history", LastFailure: strings.Repeat("질문", 20000), Salvage: strings.Repeat("변경", 50000), Usage: "usage", OperatorMessages: "message", MaestroSoFar: "result"})

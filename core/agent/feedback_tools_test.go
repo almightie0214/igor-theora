@@ -14,6 +14,7 @@ import (
 )
 
 func TestDirectoryLinkResolution(t *testing.T) {
+	t.Parallel()
 	base, outside := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("private"), 0600); err != nil {
 		t.Fatal(err)
@@ -47,6 +48,7 @@ func TestDirectoryLinkResolution(t *testing.T) {
 }
 
 func TestDirectoryLinkCycleReportsToolError(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	path := filepath.Join(base, "cycle")
 	toolDirectoryLink(t, path, path)
@@ -57,6 +59,7 @@ func TestDirectoryLinkCycleReportsToolError(t *testing.T) {
 }
 
 func TestMissingFilesDoNotExhaustDenials(t *testing.T) {
+	t.Parallel()
 	var replies []codex.Response
 	for i := 0; i < 10; i++ {
 		replies = append(replies, response(call("read_file", fmt.Sprintf(`{"path":"missing-%d"}`, i))))
@@ -76,6 +79,7 @@ func TestMissingFilesDoNotExhaustDenials(t *testing.T) {
 }
 
 func TestOrdinaryToolErrorsDoNotCountAsDenials(t *testing.T) {
+	t.Parallel()
 	s := Spec{Role: "implementer", Worktree: t.TempDir()}
 	// Stop Git from discovering an enclosing repository when temp files live there.
 	if err := os.WriteFile(filepath.Join(s.Worktree, ".git"), []byte("gitdir: missing-git-directory\n"), 0600); err != nil {
@@ -108,6 +112,7 @@ func TestOrdinaryToolErrorsDoNotCountAsDenials(t *testing.T) {
 }
 
 func TestRunAllowlistFailuresCountAsDenials(t *testing.T) {
+	t.Parallel()
 	var replies []codex.Response
 	for i := 0; i < 10; i++ {
 		replies = append(replies, response(call("run", fmt.Sprintf(`{"argv":["not-allowed","%d"]}`, i))))
@@ -121,6 +126,7 @@ func TestRunAllowlistFailuresCountAsDenials(t *testing.T) {
 }
 
 func TestTruncatedOutputRetainsUTF8AndByteCount(t *testing.T) {
+	t.Parallel()
 	for _, symbol := range []string{"é", "한", "🙂"} {
 		for _, limit := range []int{100, toolOutputLimit, 512 << 10} {
 			text := strings.Repeat(symbol, limit)

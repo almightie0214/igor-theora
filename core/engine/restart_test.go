@@ -200,6 +200,7 @@ func TestRestartInvalidMaterialResets(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []string{"owner", "branch", "events", "order"} {
 		t.Run(cause, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			_, a := seedRestartAttempt(t, f)
 			switch cause {

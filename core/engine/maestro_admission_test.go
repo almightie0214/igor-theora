@@ -28,8 +28,10 @@ func blockForMaestro(f *fixture, id string) int64 {
 }
 
 func TestMaestroAdmissionBackoffAndAuth(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected} {
 		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			blockForMaestro(f, "t1")
 			f.provider.set("t1/maestro", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -73,6 +75,7 @@ func TestMaestroAdmissionBackoffAndAuth(t *testing.T) {
 }
 
 func TestMaestroOneAtATimeOutsideAttemptSlots(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}, {ID: "t3", Touches: []string{"t3.txt"}}}, nil)
 	blockForMaestro(f, "t2")
 	f.clock.advance(time.Second)
@@ -112,6 +115,7 @@ func TestMaestroOneAtATimeOutsideAttemptSlots(t *testing.T) {
 }
 
 func TestMaestroReset(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	blockForMaestro(f, "t1")
 	path := filepath.Join(f.dir, ".theora", "worktrees", "maestro")
@@ -135,6 +139,7 @@ func TestMaestroReset(t *testing.T) {
 }
 
 func TestMaestroShutdown(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	blockForMaestro(f, "t1")
 	path := filepath.Join(f.dir, ".theora", "worktrees", "maestro")

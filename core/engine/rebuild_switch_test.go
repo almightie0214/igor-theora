@@ -78,6 +78,7 @@ func moveSwitchWorker(ctx context.Context, e *Engine, a *attemptState, first boo
 }
 
 func TestRebuildPendingSnapshotBlocksMixedStages(t *testing.T) {
+	t.Parallel()
 	f, states, contexts := newSwitchWorkers(t, "gate")
 	a, b := states[0], states[1]
 	b.job.mu.Lock()
@@ -120,6 +121,7 @@ func TestRebuildPendingSnapshotBlocksMixedStages(t *testing.T) {
 }
 
 func TestRebuildPendingSnapshotCancelsBeforeTransitions(t *testing.T) {
+	t.Parallel()
 	f, states, contexts := newSwitchWorkers(t, "implement")
 	a, b := states[0], states[1]
 	// Show that both cancellation calls occur inside the same protected snapshot,

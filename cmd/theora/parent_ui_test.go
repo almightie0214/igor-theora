@@ -17,6 +17,7 @@ import (
 )
 
 func TestRunParentStartsUIWhenAbsent(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"absent", "alive", "stale", "no-http", "start-fails"} {
 		t.Run(kind, func(t *testing.T) { checkParentUIStart(t, kind) })
 	}

@@ -14,6 +14,7 @@ import (
 )
 
 func TestCompactionFailureFailsRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 2
 	f.e = New(f.deps)
@@ -56,6 +57,7 @@ func TestCompactionFailureFailsRun(t *testing.T) {
 }
 
 func TestCompactionBudgetCarryAndConversation(t *testing.T) {
+	t.Parallel()
 	request := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}}
 	mainResponse := response(codex.Item{Kind: "message", Role: "assistant", Text: "work"})
 	mainResponse.Usage = codex.Usage{Input: 100, CachedInput: 10, Output: 2}

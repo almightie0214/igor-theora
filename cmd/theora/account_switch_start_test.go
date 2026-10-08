@@ -15,6 +15,7 @@ import (
 )
 
 func TestRunDepsWithAccountCooldown(t *testing.T) {
+	t.Parallel()
 	for _, number := range []int{1, 2} {
 		t.Run(accountKey("xai", number), func(t *testing.T) { checkCooldownStart(t, number) })
 	}

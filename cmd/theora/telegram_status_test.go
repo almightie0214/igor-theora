@@ -16,6 +16,7 @@ import (
 )
 
 func TestTelegramStatusIncludesEngineAndRelease(t *testing.T) {
+	t.Parallel()
 	b, s, _ := newTelegramTest(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -34,6 +35,7 @@ func TestTelegramStatusIncludesEngineAndRelease(t *testing.T) {
 }
 
 func TestTelegramDecisionLeavesTextStatusUnchanged(t *testing.T) {
+	t.Parallel()
 	_, s, _ := newTelegramTest(t)
 	ref, _ := telegramAsked(t, s)
 	id := seedRun(t, s, "maestro", 1)
@@ -54,6 +56,7 @@ func TestTelegramDecisionLeavesTextStatusUnchanged(t *testing.T) {
 }
 
 func TestTelegramStatusTrimsListsNotSummaries(t *testing.T) {
+	t.Parallel()
 	sections := []telegramSection{{title: "엔진 stopped"}, {title: "Running Tasks", items: []string{strings.Repeat("한", 3950), "짧은 항목"}}, {title: "받은편지함 2개"}, {title: "PR #7 merged"}}
 	text := telegramStatusSections(sections)
 	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 4000 || !strings.HasSuffix(text, "… 외 1개") {

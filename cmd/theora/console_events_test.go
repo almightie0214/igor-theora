@@ -12,6 +12,7 @@ import (
 )
 
 func TestConsoleEventsStreamOnWake(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	signals := newConsoleSignals()
 	wake, err := net.Listen("tcp", "127.0.0.1:0")
@@ -100,6 +101,7 @@ func awaitConsoleEvent(t *testing.T, events <-chan string, want string) {
 }
 
 func TestConsoleSignalsBroadcastAndDetach(t *testing.T) {
+	t.Parallel()
 	signals := newConsoleSignals()
 	a, takeA, removeA := signals.subscribe()
 	b, takeB, removeB := signals.subscribe()

@@ -14,6 +14,7 @@ import (
 )
 
 func TestBrieferOnlyCodexCatalog(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

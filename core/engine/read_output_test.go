@@ -15,6 +15,7 @@ import (
 )
 
 func TestReadOutputReturnsRetiredResult(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	oldID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
 	if err != nil {

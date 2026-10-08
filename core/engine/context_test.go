@@ -8,6 +8,7 @@ import (
 )
 
 func TestInputCapDerivedFromContextTokens(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	tokens, source, err := config.ResolveContextTokens("implementer", config.Role{Provider: "codex", Model: "gpt-6.1-sol"}, nil)
 	if err != nil || source != "table" {

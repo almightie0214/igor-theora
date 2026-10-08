@@ -27,6 +27,7 @@ func TestEngineTransientProviderErrorsDoNotPauseAuth(t *testing.T) {
 		{"rejected", codex.Response{}, &codex.ErrProviderRejected{Status: 400, Body: "denied"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			checkProviderAdmission(t, tc.resp, tc.err, tc.pause)
 		})
 	}

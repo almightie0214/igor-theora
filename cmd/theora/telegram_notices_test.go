@@ -16,6 +16,7 @@ import (
 )
 
 func TestTelegramNotificationKeysAndText(t *testing.T) {
+	t.Parallel()
 	ref := graph.TaskRef{GoalID: "g", ID: "t"}
 	task := graph.Task{GoalID: "g", ID: "t", Title: "Title", Attempt: 3, Status: graph.Blocked, BlockedReason: "gate_failed: details"}
 	n := telegramTaskNotice(task, nil)
@@ -42,6 +43,7 @@ func TestTelegramNotificationKeysAndText(t *testing.T) {
 }
 
 func TestTelegramReleaseUsesRecordedPRAndSkipsOpenRun(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	seedTask(t, s)
@@ -87,6 +89,7 @@ func telegramHTTP(handler http.Handler, req *http.Request) *httptest.ResponseRec
 }
 
 func TestTelegramHTTPSettingsAndGuards(t *testing.T) {
+	t.Parallel()
 	b, s, _ := newTelegramTest(t)
 	c := newConsoleControl(b.ctx, b.project, b.wake, b.signals)
 	c.telegram = b

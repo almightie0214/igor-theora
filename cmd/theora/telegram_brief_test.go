@@ -25,6 +25,7 @@ func briefEngineState(t *testing.T, b *telegramBot, running bool) {
 }
 
 func TestTelegramFreeTextCreatesBriefing(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx := context.Background()
@@ -135,6 +136,7 @@ func checkBriefAdmission(t *testing.T, b *telegramBot, s *store.Store, api *tele
 }
 
 func TestTelegramSendsBriefingAnswer(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx := context.Background()
@@ -197,6 +199,7 @@ func checkBriefTimeout(t *testing.T, b *telegramBot, s *store.Store, api *telegr
 }
 
 func TestBriefGoalHiddenFromConsole(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	taskBefore, err := s.Task(context.Background(), ref)

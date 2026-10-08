@@ -10,6 +10,7 @@ import (
 )
 
 func TestTellRepliesDoNotConsumeAutomaticMaestroLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
@@ -58,6 +59,7 @@ func TestTellRepliesDoNotConsumeAutomaticMaestroLimit(t *testing.T) {
 }
 
 func TestAutomaticMaestroLimitAfterNewBlockingRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	blockForMaestro(f, "t1")
 	r := ref(f.task("t1"))

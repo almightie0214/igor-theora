@@ -39,6 +39,7 @@ func awaitClockWait(t *testing.T, clock *testClock, count int) {
 }
 
 func TestRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -89,6 +90,7 @@ func TestRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
 }
 
 func TestRebuildWorkerShutdownCancelsAndWaits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	entered, canceled, finish := make(chan struct{}), make(chan struct{}), make(chan struct{})

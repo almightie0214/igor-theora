@@ -14,6 +14,7 @@ import (
 )
 
 func TestBrieferContract(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", "roles", "briefer", "agent.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +53,7 @@ func (b *briefRecorder) Tell(ref, text string) (string, error) {
 }
 
 func TestBrieferToolsAndTerminal(t *testing.T) {
+	t.Parallel()
 	s, p := testSpec(t, response(call("task", `{"ref":"g/t"}`), call("log", `{"ref":"g/t"}`), call("usage", `{}`), call("tell", `{"ref":"g/t","text":"unchanged"}`), call("reply", `{"text":"sent"}`), call("tell", `{"ref":"g/u","text":"ignored"}`)))
 	b := &briefRecorder{}
 	s.Role, s.Brief, s.Worktree = "briefer", b, ""
@@ -72,6 +74,7 @@ func TestBrieferToolsAndTerminal(t *testing.T) {
 }
 
 func TestBrieferRejectsInvalidTools(t *testing.T) {
+	t.Parallel()
 	b := &briefRecorder{}
 	for _, c := range []codex.Item{
 		call("task", `{}`), call("task", `{"ref":null}`), call("task", `{"ref":"g/t","text":"extra"}`),

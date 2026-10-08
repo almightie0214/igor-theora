@@ -58,6 +58,7 @@ func newDirtyMerge(t *testing.T, tracked, moved bool) *fixture {
 }
 
 func TestMergeDirtyCheckoutAsksOperator(t *testing.T) {
+	t.Parallel()
 	for _, tracked := range []bool{false, true} {
 		t.Run(map[bool]string{false: "untracked", true: "tracked"}[tracked], func(t *testing.T) {
 			t.Parallel()
@@ -96,6 +97,7 @@ func TestMergeDirtyCheckoutAsksOperator(t *testing.T) {
 }
 
 func TestMergeAnswerStashThenFastForward(t *testing.T) {
+	t.Parallel()
 	for _, tracked := range []bool{false, true} {
 		t.Run(map[bool]string{false: "untracked", true: "tracked"}[tracked], func(t *testing.T) {
 			t.Parallel()
@@ -142,6 +144,7 @@ func checkMergeOnly(t *testing.T, f *fixture, gates, merges int) {
 }
 
 func TestMergeAnswerRetriesFromMergeStage(t *testing.T) {
+	t.Parallel()
 	for _, moved := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same head", true: "advanced head"}[moved], func(t *testing.T) {
 			t.Parallel()
@@ -213,6 +216,7 @@ func TestMergeAnswerUsesHeadChangedWhileBlocked(t *testing.T) {
 }
 
 func TestMergeAnswerEntryRejectsLaterStage(t *testing.T) {
+	t.Parallel()
 	at := newClock().Now()
 	merge := store.Run{ID: 1, Stage: "merge", Status: "failed", Failure: graph.NeedsInput, StartedAt: at, FinishedAt: at}
 	for _, later := range []store.Run{

@@ -9,6 +9,7 @@ import (
 )
 
 func TestContextOverflowIsBudgetExhausted(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		resp    codex.Response
 		err     error

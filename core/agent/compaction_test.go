@@ -24,6 +24,7 @@ func compactionPacket() []codex.Item {
 }
 
 func TestCompactionKeepsCallPairs(t *testing.T) {
+	t.Parallel()
 	for _, parallel := range []bool{false, true} {
 		t.Run(fmt.Sprint(parallel), func(t *testing.T) {
 			items := compactionPacket()
@@ -86,6 +87,7 @@ func assertCompactionPairs(t *testing.T, items []codex.Item, plan compactionPlan
 }
 
 func TestPlanCompactionIsPure(t *testing.T) {
+	t.Parallel()
 	items := compactionPacket()
 	items = append(items, compactionExchange("old", 1200)...)
 	items = append(items, compactionExchange("middle", 10)...)
@@ -129,6 +131,7 @@ func copyCompactionItems(items []codex.Item) []codex.Item {
 }
 
 func TestCompactionProtectsPacketAndLatestRound(t *testing.T) {
+	t.Parallel()
 	for _, heading := range []string{"# Round 3", "# Restart", "# Operator answer"} {
 		t.Run(heading, func(t *testing.T) {
 			items := compactionPacket()
@@ -168,6 +171,7 @@ func TestCompactionProtectsPacketAndLatestRound(t *testing.T) {
 }
 
 func TestCompactionGuidanceAndCheckpoint(t *testing.T) {
+	t.Parallel()
 	previous := checkpoint{Generation: 2, checkpointDelta: checkpointDelta{Decisions: []string{"keep decision"}}}
 	data, err := json.Marshal(previous)
 	if err != nil {
@@ -190,6 +194,7 @@ func TestCompactionGuidanceAndCheckpoint(t *testing.T) {
 }
 
 func TestCompactionRejectsInvalidInput(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		items  []codex.Item
@@ -218,6 +223,7 @@ func TestCompactionRejectsInvalidInput(t *testing.T) {
 }
 
 func TestCompactionLowWaterBoundary(t *testing.T) {
+	t.Parallel()
 	latest := compactionExchange("latest", 10)
 	// The budget reserves 5% of window for a new checkpoint: raw may use
 	// exactly 480 characters at a 1000-token window, including packet.
@@ -242,6 +248,7 @@ func TestCompactionLowWaterBoundary(t *testing.T) {
 }
 
 func TestCompactionRejectsBrokenPairs(t *testing.T) {
+	t.Parallel()
 	duplicateCall := append(compactionPacket(), compactionExchange("same", 10)...)
 	duplicateCall = append(duplicateCall, compactionExchange("same", 10)...)
 	duplicateOutput := append(compactionPacket(), compactionExchange("same", 10)...)
@@ -256,6 +263,7 @@ func TestCompactionRejectsBrokenPairs(t *testing.T) {
 }
 
 func TestCompactionMergesCheckpoints(t *testing.T) {
+	t.Parallel()
 	prev := checkpoint{Generation: 4, ChangedFiles: []string{"old.go"},
 		Commands:       []checkpointCommand{{CallID: "old", Argv: []string{"go", "test"}, Exit: 0}},
 		Rounds:         []checkpointRound{{Round: 1, Kind: "gate"}},
@@ -310,6 +318,7 @@ func assertCheckpointValue(t *testing.T, field string, got, want any) {
 }
 
 func TestCheckpointDeltaRejectsInvalidJSON(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{"null", "[]", `{"notes":"text"}`, `{"notes":[1]}`, `{"notes":[null]}`, `{"notes":[]} {}`, `{"notes":[],"notes":null}`, `{"notes":`, `{"notes":[]} garbage`} {
 		if _, err := parseCheckpointDelta([]byte(text)); err == nil {
 			t.Fatalf("accepted %s", text)
@@ -325,6 +334,7 @@ func TestCheckpointDeltaRejectsInvalidJSON(t *testing.T) {
 }
 
 func TestCheckpointMergeIsPure(t *testing.T) {
+	t.Parallel()
 	passed, findings := false, 2
 	prev := checkpoint{Generation: 1, ChangedFiles: []string{"before.go"},
 		Rounds:          []checkpointRound{{Round: 1, Kind: "gate", Passed: &passed}},
@@ -352,6 +362,7 @@ func TestCheckpointMergeIsPure(t *testing.T) {
 }
 
 func TestCheckpointHistoryBounds(t *testing.T) {
+	t.Parallel()
 	var prev checkpoint
 	for index := 0; index < 110; index++ {
 		prev.Commands = append(prev.Commands, checkpointCommand{CallID: fmt.Sprint(index), Argv: []string{"go"}, Exit: 0})

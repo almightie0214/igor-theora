@@ -7,6 +7,7 @@ import (
 )
 
 func TestReadOutputArgumentsAndErrors(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"implementer", "reviewer"} {
 		s := Spec{Role: role, ReadOutput: func(id string) (string, error) {
 			if id == "empty" {

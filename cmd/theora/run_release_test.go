@@ -12,6 +12,7 @@ import (
 )
 
 func TestRunReleaseHostingWiring(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	if err != nil {

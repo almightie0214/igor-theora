@@ -15,6 +15,7 @@ import (
 )
 
 func TestAttemptOutputsRemoved(t *testing.T) {
+	t.Parallel()
 	for _, ending := range []string{"merged", "failed", "blocked"} {
 		t.Run(ending, func(t *testing.T) {
 			t.Parallel()

@@ -63,6 +63,7 @@ func TestRestartReviewRefillsPacketAndPriorFindings(t *testing.T) {
 }
 
 func TestRestartReviewKeepsCompletedResultOnInterruption(t *testing.T) {
+	t.Parallel()
 	finding := agent.Finding{Severity: "blocking", File: "t1.txt", Summary: "Completed finding", Reason: "Needs a fix"}
 	a := &attemptState{worktree: "tree", base: "base", candidate: "candidate"}
 	run := store.Run{Stage: "review", Status: "interrupted", Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate}

@@ -10,6 +10,7 @@ import (
 )
 
 func TestTellFailureLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	triggerRun := blockForMaestro(f, "t1")
 	r := graph.TaskRef{GoalID: "g1", ID: "t1"}
@@ -84,6 +85,7 @@ func checkTellLimit(t *testing.T, f *fixture, triggerRun int64) {
 }
 
 func TestTellCompactionFailureLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	triggerRun := blockForMaestro(f, "t1")
 	r := graph.TaskRef{GoalID: "g1", ID: "t1"}
@@ -128,6 +130,7 @@ func TestTellCompactionFailureLimit(t *testing.T) {
 }
 
 func TestMessageMaestroSelection(t *testing.T) {
+	t.Parallel()
 	message := store.Event{Seq: 2, RunID: 1}
 	runs := []store.Run{{ID: 1, Stage: "implement"}}
 	for _, kind := range []graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted} {
