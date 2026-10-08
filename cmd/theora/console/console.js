@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
+const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false,releaseTimer:null,releaseScrolled:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -15,6 +15,7 @@ const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);};
 $('collapse').onclick=()=>document.body.classList.toggle('collapsed');
 $('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttribute('aria-expanded',String(!$('inbox').hidden)); };
+$('release-chip').onclick=event=>{const card=document.getElementById('release');if(!card)return;event.preventDefault();card.scrollIntoView();};
 $('close-detail').onclick=()=>{state.selected='';state.detailSerial++;state.logSerial++;$('detail').hidden=true;history.replaceState(null,'',home);};
 $('expand').onclick=()=>$('detail').classList.toggle('expanded');
 $('raw').onchange=()=>{state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
@@ -27,7 +28,22 @@ async function get(path) {
  return response.json();
 }
 function fail(error) { $('notice').textContent=error.message; }
+function drawReleaseChip(d) {
+  const chip=$('release-chip');
+  const view=d&&V.releaseChip(d.release,d.project);
+  chip.hidden=!view;chip.className=view?view.tone:'';chip.textContent=view?view.text:'';chip.href=V.releaseChipHref();
+  if(d&&d.release&&d.release.state==='running'){if(!state.releaseTimer)state.releaseTimer=setInterval(()=>drawReleaseChip(state.snapshot),60000);}
+  else if(state.releaseTimer){clearInterval(state.releaseTimer);state.releaseTimer=null;}
+}
+function scrollReleaseCard() {
+  if(state.releaseScrolled||location.hash!=='#release')return;
+  const card=document.getElementById('release');
+  if(!card)return;
+  state.releaseScrolled=true;
+  card.scrollIntoView();
+}
 function header(d) {
+  drawReleaseChip(d);
  $('project-list').innerHTML=`<small>프로젝트</small><a href="/projects"><span class="avatar">${V.esc(d.project.name[0])}</span> ${V.esc(d.project.name)}<small>${V.esc(d.project.branch)}</small></a>`;
  $('counts').innerHTML=['blocked','running','ready','pending'].map(k=>`${k[0].toUpperCase()+k.slice(1)} ${d.counts[k]}`).join(' · ')+` · <a href="/done">완료 ${d.counts.done} →</a>`;
  const e=d.engine;
@@ -159,7 +175,7 @@ async function refresh(reloadSettings=false) {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;roleBadges();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;scrollReleaseCard();roleBadges();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 async function openTask(key) {

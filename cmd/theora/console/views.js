@@ -41,12 +41,58 @@ export function accountUsage(rows) {
 }
 export function projects(d) {
  const total=d.goals.reduce((n,g)=>n+g.total,0), done=d.goals.reduce((n,g)=>n+g.done,0);
- return `<div class="row"><h2>프로젝트</h2>${actionButton('Goal 추가','goal-add')}</div><div class="split"><div class="card"><table><thead><tr><th>이름 · 경로</th><th>진행</th><th>실행</th><th>대기</th></tr></thead><tbody><tr><td>${esc(d.project.name)}<small>${esc(d.project.path)}</small></td><td>${done}/${total} (${total?Math.round(done/total*100):0}%)</td><td>${d.counts.running}</td><td>${d.counts.pending+d.counts.ready}</td></tr></tbody></table></div><div class="card"><h2>Goals</h2>${d.goals.length?`<table><thead><tr><th>제목 · id</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr><td>${esc(g.title)}<small>${esc(g.id)}</small></td><td>${badge(g.status)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.')}</div></div>${releaseCard(d.release)}`;
+ return `<div class="row"><h2>프로젝트</h2>${actionButton('Goal 추가','goal-add')}</div><div class="split"><div class="card"><table><thead><tr><th>이름 · 경로</th><th>진행</th><th>실행</th><th>대기</th></tr></thead><tbody><tr><td>${esc(d.project.name)}<small>${esc(d.project.path)}</small></td><td>${done}/${total} (${total?Math.round(done/total*100):0}%)</td><td>${d.counts.running}</td><td>${d.counts.pending+d.counts.ready}</td></tr></tbody></table></div><div class="card"><h2>Goals</h2>${d.goals.length?`<table><thead><tr><th>제목 · id</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr><td>${esc(g.title)}<small>${esc(g.id)}</small></td><td>${badge(g.status)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.')}</div></div>${releaseCard(d.release, d.project)}`;
 }
-export function releaseCard(r) {
- if (!r) return '';
- const link=r.url && /^https?:\/\//i.test(r.url)?`<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.url)}</a>`:'';
- return `<section class="card"><h2>Release ${r.pr?'#'+r.pr:''}</h2>${badge(r.state)} <span>${esc(r.detail)}</span><p>${link}</p><small>${stamp(r.at)} · run ${r.run}</small></section>`;
+const releaseStepOrder = ['push', 'gate', 'pr', 'review', 'comment', 'merge'];
+const releaseStepNames = {push: '브랜치 올리는 중', gate: 'gate 검사 중', pr: 'PR 준비 중', review: '리뷰 중', comment: '리뷰 결과 기록 중', merge: '병합 중'};
+export function releaseChipHref() { return '/projects#release'; }
+function releaseShown(r, now) {
+  if (!r) return false;
+  if (r.state === 'running') return true;
+  if (r.fix_status === 'open' || r.fix_status === 'blocked') return true;
+  const finished = Date.parse(r.finished_at || '');
+  if (!Number.isFinite(finished)) return false;
+  const age = now - finished;
+  return age >= 0 && age < 24 * 60 * 60 * 1000;
+}
+function releaseElapsed(started, now) {
+  const minutes = Math.floor(Math.max(0, now - Date.parse(started || '')) / 60000);
+  if (minutes < 60) return minutes + '분';
+  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
+}
+function releaseHead(r) { return r.pr ? 'Release #' + r.pr : 'Release'; }
+function releaseStepLabel(step) { return releaseStepNames[step] || '시작 중'; }
+export function releasePhrase(r, project, now = Date.now()) {
+  const head = releaseHead(r), when = relative(r.finished_at), branch = project && project.release_branch || '';
+  if (r.state === 'running') return {tone: 'accent live', text: head + ' · ' + releaseStepLabel(r.step) + ' · ' + releaseElapsed(r.started_at, now)};
+  if (r.state === 'fix_goal' && (r.fix_status === 'open' || r.fix_status === 'blocked')) return {tone: r.fix_status === 'blocked' ? 'warning' : 'accent', text: head + ' · 수정 중 ' + (r.detail || '')};
+  if (r.state === 'fix_goal') return {tone: '', text: head + ' · 수정 끝, 다시 release 대기 · ' + when};
+  if (r.state === 'merged') return {tone: 'success', text: head + ' · ' + branch + '에 병합됨 · ' + when};
+  if (r.state === 'head_moved') return {tone: '', text: head + ' · head가 바뀌어 다음 release가 다시 리뷰 · ' + when};
+  if (r.state === 'fix_limit') return {tone: 'warning', text: head + ' · 수정 한도 — 확인 필요 · ' + when};
+  if (r.state === 'nothing_to_release') return {tone: '', text: 'Release · 보낼 변경 없음 · ' + when};
+  if (r.state === 'failed') return {tone: 'warning', text: head + ' · 실패 ' + (r.detail || '') + ' · ' + when};
+  if (r.state === 'interrupted') return {tone: '', text: head + ' · 중단됨, 엔진 재시작 때 다시 함 · ' + when};
+  return {tone: '', text: head};
+}
+export function releaseChip(r, project, now = Date.now()) { return releaseShown(r, now) ? releasePhrase(r, project, now) : null; }
+function releaseMark(name, r) {
+  const steps = r.steps || [], at = releaseStepOrder.indexOf(r.step || ''), i = releaseStepOrder.indexOf(name);
+  if (name === r.step) return r.state === 'running' ? '●' : (r.state === 'failed' || r.state === 'interrupted') ? '✕' : '✓';
+  if (steps.includes(name)) return '✓';
+  return i < at ? '—' : '○';
+}
+export function releaseCard(r, project) {
+  if (!r) return '';
+  const phrase = releasePhrase(r, project);
+  const branch = esc((project && project.branch) || '') + ' → ' + esc((project && project.release_branch) || '');
+  const lines = releaseStepOrder.map(name => '<li>' + releaseMark(name, r) + ' ' + esc(releaseStepNames[name]) + '</li>').join('');
+  const pr = r.url && /^https?:\/\//.test(r.url) ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">PR 열기</a>' : '';
+  const log = '<a href="/task/' + esc(r.goal) + '/' + esc(r.task) + '">로그 보기</a>';
+  const end = r.finished_at ? ' · ' + stamp(r.finished_at) : '';
+  const fix = r.state === 'fix_goal' ? '<p>fix goal ' + esc(r.detail) + ' ' + badge(r.fix_status) + '</p>' : '';
+  const title = r.pr ? 'Release #' + r.pr : 'Release';
+  return '<section class="card" id="release"><h2>' + esc(title) + '</h2><p>' + branch + '</p><p>' + esc(phrase.text) + '</p><ul>' + lines + '</ul><p>' + pr + ' ' + log + '</p><small>' + stamp(r.started_at) + end + '</small>' + fix + '</section>';
 }
 export function doneTable(data) {
  return `<h2>완료 ${data.total}</h2>${data.rows.length?`<div class="card"><table><thead><tr><th>Goal</th><th>Task</th><th>제목</th><th>attempt</th><th>merged_commit</th><th>완료 시각</th></tr></thead><tbody>${data.rows.map(t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td>${esc(t.goal_title)}<small>${esc(t.goal)}</small>${t.closed?badge('closed'):''}</td><td>${taskLink(t.goal,t.id)}</td><td>${esc(t.title)}</td><td>${t.attempt}</td><td>${esc(t.merged_commit.slice(0,12))}</td><td>${stamp(t.updated_at)}</td></tr>`).join('')}</tbody></table></div>`:empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${data.page} / ${Math.max(1,Math.ceil(data.total/50))}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;

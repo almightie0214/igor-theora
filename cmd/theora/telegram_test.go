@@ -243,7 +243,7 @@ func TestTelegramNotifiesOnce(t *testing.T) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
 	telegramEscalate(t, s)
 	ctx := context.Background()
-	candidates, err := telegramCandidates(ctx, s)
+	candidates, err := telegramCandidates(ctx, s, b.project)
 	if err != nil || len(candidates) != 2 {
 		t.Fatal(candidates, err)
 	}
@@ -267,7 +267,7 @@ func TestTelegramNotifiesOnce(t *testing.T) {
 	if _, err := s.CloseGoal(ctx, "g", "closed", "human"); err != nil {
 		t.Fatal(err)
 	}
-	notices, err := telegramCandidates(ctx, s)
+	notices, err := telegramCandidates(ctx, s, b.project)
 	if err != nil || len(notices) != 0 {
 		t.Fatal(notices, err)
 	}

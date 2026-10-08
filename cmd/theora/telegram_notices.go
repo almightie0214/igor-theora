@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -25,7 +24,11 @@ func telegramClip(text string, limit int) string {
 	return text
 }
 
-func telegramCandidates(ctx context.Context, s *store.Store) ([]telegramNotice, error) {
+func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]telegramNotice, error) {
+	branch, releaseBranch, err := projectBranches(project)
+	if err != nil {
+		return nil, err
+	}
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return nil, err
@@ -48,7 +51,7 @@ func telegramCandidates(ctx context.Context, s *store.Store) ([]telegramNotice, 
 			if err != nil {
 				return nil, err
 			}
-			releases, err := telegramRunNotices(ctx, s, runs)
+			releases, err := telegramRunNotices(ctx, s, runs, branch, releaseBranch)
 			if err != nil {
 				return nil, err
 			}
@@ -115,32 +118,100 @@ func telegramMaestroNotices(n store.MaestroNotice, title string) []telegramNotic
 	return result
 }
 
-func telegramRunNotices(ctx context.Context, s *store.Store, runs []store.Run) ([]telegramNotice, error) {
+func telegramRunNotices(ctx context.Context, s *store.Store, runs []store.Run, branch, releaseBranch string) ([]telegramNotice, error) {
 	result := []telegramNotice{}
 	for _, r := range runs {
-		if r.Stage != "release" || r.Status == "running" {
-			continue
-		}
-		var view releaseView
-		if err := json.Unmarshal([]byte(r.Result), &view); r.Result != "" && err != nil {
+		notice, ok, err := telegramReleaseNotice(ctx, s, r, branch, releaseBranch)
+		if err != nil {
 			return nil, err
 		}
-		if view.PR == 0 {
-			events, err := s.Events(ctx, r.ID)
-			if err != nil {
-				return nil, err
-			}
-			view.PR, view.URL = releasePRFromEvents(events)
+		if ok {
+			result = append(result, notice)
 		}
-		// "#0" is a missing pull request, not a number.
-		number := strings.TrimPrefix(fmt.Sprintf("#%d", view.PR), "#0")
-		result = append(result, telegramNotice{key: fmt.Sprintf("release:%d", r.ID), text: fmt.Sprintf("PR %s %s  %s  %s", number, view.URL, releaseOutcome(r, view), r.FinishedAt.Format(time.RFC3339))})
 	}
 	return result, nil
 }
 
+func telegramReleaseNotice(ctx context.Context, s *store.Store, run store.Run, branch, releaseBranch string) (telegramNotice, bool, error) {
+	if run.Stage != "release" {
+		return telegramNotice{}, false, nil
+	}
+	view, steps, err := releaseRunView(ctx, s, run)
+	if err != nil {
+		return telegramNotice{}, false, err
+	}
+	if run.Status == "running" {
+		if !releaseListed(steps, "gate") {
+			return telegramNotice{}, false, nil
+		}
+		return telegramNotice{key: fmt.Sprintf("release-start:%d", run.ID), text: telegramReleaseStart(branch, releaseBranch)}, true, nil
+	}
+	if run.Status == "interrupted" {
+		return telegramNotice{}, false, nil
+	}
+	text := telegramReleaseSentence(run, view, releaseBranch)
+	if view.URL != "" {
+		text += "\n" + view.URL
+	}
+	return telegramNotice{key: fmt.Sprintf("release:%d", run.ID), text: text}, true, nil
+}
+
+func telegramReleaseStart(branch, releaseBranch string) string {
+	return fmt.Sprintf("🚀 Release 시작 %s → %s\n진행은 콘솔 위쪽 막대와 프로젝트 화면에 보입니다", branch, releaseBranch)
+}
+
+func telegramReleaseSentence(run store.Run, view releaseView, releaseBranch string) string {
+	switch {
+	case run.Failure != "":
+		return telegramReleaseFailure(run, view)
+	case view.MergedCommit != "":
+		return fmt.Sprintf("✅ %s %s에 병합 (%s)", telegramReleasePR(view.PR), releaseBranch, telegramReleaseCommit(view.MergedCommit))
+	case view.FixGoal != "":
+		return fmt.Sprintf("🔧 %s 리뷰 지적 — 수정 Goal %s 등록, 끝나면 다시 release", telegramReleasePR(view.PR), view.FixGoal)
+	case view.FixLimit:
+		return fmt.Sprintf("⛔ %s 수정 한도(3) 도달 — 사람 확인 필요", telegramReleasePR(view.PR))
+	case view.HeadMoved:
+		return fmt.Sprintf("↻ %s head가 바뀌어 병합하지 않음 — 다음 release가 다시 리뷰", telegramReleasePR(view.PR))
+	case view.NothingToRelease:
+		return "Release 보낼 변경 없음"
+	default:
+		return "⚠️ Release 실패 " + run.Status
+	}
+}
+
+func telegramReleaseFailure(run store.Run, view releaseView) string {
+	text := "⚠️ Release 실패 " + string(run.Failure)
+	if view.PR > 0 {
+		text += fmt.Sprintf(" PR #%d", view.PR)
+	}
+	return text
+}
+
+func telegramReleasePR(pr int) string {
+	if pr > 0 {
+		return fmt.Sprintf("Release PR #%d", pr)
+	}
+	return "Release"
+}
+
+func telegramReleaseCommit(commit string) string {
+	if len(commit) > 12 {
+		return commit[:12]
+	}
+	return commit
+}
+
+func releaseListed(steps []string, want string) bool {
+	for _, step := range steps {
+		if step == want {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *telegramBot) seed(ctx context.Context, s *store.Store, chat int64) error {
-	notices, err := telegramCandidates(ctx, s)
+	notices, err := telegramCandidates(ctx, s, b.project)
 	if err != nil {
 		return err
 	}
@@ -164,7 +235,7 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 	if err := b.sendBriefings(ctx, s, time.Now()); err != nil {
 		return err
 	}
-	notices, err := telegramCandidates(ctx, s)
+	notices, err := telegramCandidates(ctx, s, b.project)
 	if err != nil {
 		return err
 	}
