@@ -65,7 +65,14 @@ func TestFileProviderFallsToNextModel(t *testing.T) {
 	defer srv.Close()
 	p := newChainProvider(t, srv.URL)
 	var logs bytes.Buffer
-	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	p.logger = slog.New(slog.NewJSONHandler(io.MultiWriter(&logs, accountLogSink(func(data []byte) {
+		if strings.Contains(string(data), `"msg":"provider model switch"`) {
+			cache := readStateFile(t, p.statePath).CacheKeys["same-key"]
+			if cache.Model != "second" || cache.Account != "xai" || !cache.Switched {
+				t.Error("model switch INFO preceded destination cache write", cache)
+			}
+		}
+	})), nil))
 	resp, err := p.Complete(context.Background(), chainRequest())
 	if err != nil || resp.Provider != "xai" || resp.Model != "second" || resp.Account != "xai" {
 		t.Fatal(resp, err)

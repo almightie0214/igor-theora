@@ -105,7 +105,7 @@ func checkStateWrites(t *testing.T, p *fileProvider, now time.Time) {
 	defer srv.Close()
 	writeProviderLogin(t, p.files["codex"].path, "codex", "codex", now.Add(time.Hour), now)
 	connectReasoningClient(t, p, "codex", srv.URL)
-	req := codex.Request{CacheKey: "first-request", RunID: "run"}
+	req := codex.Request{Model: "fake-model", CacheKey: "first-request", RunID: "run"}
 	result, err := p.Complete(context.Background(), req)
 	if err != nil || result.Status != "completed" {
 		t.Fatal(result, err)
@@ -114,7 +114,8 @@ func checkStateWrites(t *testing.T, p *fileProvider, now time.Time) {
 	if _, exists := state.CacheKeys["boundary"]; exists {
 		t.Fatal("write kept a cache record older than 7 days")
 	}
-	if state.CacheKeys[req.CacheKey].Account != "codex" || state.CacheKeys[req.CacheKey].Switched || state.Accounts["codex"].State != "active" {
+	cache := state.CacheKeys[req.CacheKey]
+	if cache != (accountCache{Account: "codex", Model: req.Model, At: now.Add(time.Second)}) || state.Accounts["codex"].State != "active" {
 		t.Fatal("request state was not persisted", state)
 	}
 	// Pin the file's timestamp to make even rapid redundant writes observable.

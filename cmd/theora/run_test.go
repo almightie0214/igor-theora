@@ -289,9 +289,25 @@ func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "theora login") {
 		t.Fatalf("missing auth: %d %s", code, stderr)
 	}
-	var record map[string]any
-	if err := json.Unmarshal([]byte(stderr), &record); err != nil || record["level"] != "ERROR" {
-		t.Fatalf("stderr is not slog JSON: %s %v", stderr, err)
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("want missing-provider INFO and run ERROR: %s", stderr)
+	}
+	for i, line := range lines {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("stderr is not slog JSONL: %s %v", stderr, err)
+		}
+		level := "INFO"
+		if i == len(lines)-1 {
+			level = "ERROR"
+		}
+		if record["level"] != level {
+			t.Fatalf("wrong log level: %s", line)
+		}
+		if i == 0 && (record["msg"] != "role provider unavailable at start" || record["provider"] != "codex") {
+			t.Fatalf("missing provider not logged: %s", line)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
 		t.Fatalf("run lock leaked: %v", err)

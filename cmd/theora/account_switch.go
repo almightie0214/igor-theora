@@ -40,11 +40,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		}
 		tried = appendFailed(tried, result)
 		attempted[key] = true
-		to := codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
-		if from.Account != "" && from != to {
-			p.targetSwitch(req, from, to, state)
-		}
-		result, err = p.sendAccount(ctx, sent, file, key)
+		result, err = p.sendAccount(ctx, sent, file, key, from, state)
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
@@ -103,13 +99,21 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (
 	return req, nil, "", earliest
 }
 
-func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string) (codex.Response, error) {
+func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string, from codex.TargetAccount, state accountState) (codex.Response, error) {
 	client, err := p.loadClient(req.Provider, file)
+	if err == nil {
+		p.updateUserAgent(ctx, req.Provider, file)
+		req = p.accountRequest(key, req)
+	}
+	// Publish the destination cache record before switch INFO and wake I/O.
+	to := codex.TargetAccount{Provider: req.Provider, Model: req.Model, Account: key}
+	if from.Account != "" && from != to {
+		p.targetSwitch(req, from, to, state)
+	}
 	if err != nil {
 		return codex.Response{}, err
 	}
-	p.updateUserAgent(ctx, req.Provider, file)
-	result, err := client.Complete(ctx, p.accountRequest(key, req))
+	result, err := client.Complete(ctx, req)
 	if err == nil {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
 	}
