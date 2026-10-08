@@ -2,7 +2,10 @@ import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
 const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
 const route = location.pathname;
-const screen = route.startsWith('/settings')?'settings':({'/done':'done','/projects':'projects','/usage-view':'usage'}[route]||'tasks');
+const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
+const home = route.startsWith('/task/')?'/tasks':route;
+let openedRoute = false;
+const screen = route.startsWith('/settings')?'settings':route.startsWith('/task/')?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
 $('title').textContent=titles[screen];
 $('goal-filter').hidden=screen!=='tasks';
@@ -12,7 +15,7 @@ const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);};
 $('collapse').onclick=()=>document.body.classList.toggle('collapsed');
 $('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttribute('aria-expanded',String(!$('inbox').hidden)); };
-$('close-detail').onclick=()=>{state.selected='';state.detailSerial++;state.logSerial++;$('detail').hidden=true;};
+$('close-detail').onclick=()=>{state.selected='';state.detailSerial++;state.logSerial++;$('detail').hidden=true;history.replaceState(null,'',home);};
 $('expand').onclick=()=>$('detail').classList.toggle('expanded');
 $('raw').onchange=()=>{state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
 for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{
@@ -156,10 +159,11 @@ async function refresh(reloadSettings=false) {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;roleBadges();if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;roleBadges();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 async function openTask(key) {
+ history.replaceState(null,'','/task/'+key);
  const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;$('detail').hidden=false;$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();
  try {
   const task=await get('/api/task/'+key);
@@ -248,7 +252,7 @@ function rolesDirty() {
  for(const card of document.querySelectorAll('.role')) {
   const name=card.dataset.role, inherited=state.settings.roles_inherited?.[name];
   const follows=inherited && card.dataset.edited!=='true';
-  card.querySelector('.role-inherited').textContent=follows?inherited+'을 따름':'';
+  card.querySelector('.role-inherited').textContent=follows?inherited+' 설정을 따름':'';
   if(follows) {
    card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas)).join('');
    bindRoleEntries(card);

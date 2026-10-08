@@ -104,7 +104,7 @@ func checkAccountRowAssets(t *testing.T, h http.Handler) {
 	requireConsoleText(t, views,
 		"if (tab==='accounts') body=accountGroups(data)", "data.accounts.filter(a=>a.provider===provider)",
 		"accounts.map((a,i)=>accountRow(a,i,accounts.length))", "${a.rank}. ${esc(a.name)}", "${accountBadge(a)}",
-		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "${esc(a.account_id)}", "토큰 만료 ${esc(stamp(a.expires_at))}", "${attrs} data-step=\"-1\"", "${attrs} data-step=\"1\"",
+		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "${esc(a.account_id)}", "토큰 만료 ${esc(stamp(a.expires_at))}", "다음 사용 때 갱신", "!tokenAt.startsWith('0001')", "${attrs} data-step=\"-1\"", "${attrs} data-step=\"1\"",
 		"a.provider==='codex'", "Date.parse(a.subscription_until)<=Date.now()", "${expired?'warning':''}", "구독 만료 ${esc(stamp(a.subscription_until))}",
 		"a.state==='active'?'사용 중'", "한도 소진", "stamp(a.until)", "a.state==='rejected'", "a.reason.split('\\n')[0]", "'대기'",
 		"actionButton('↑','provider-order'", "data-step=\"-1\"", "index===0?'disabled'",

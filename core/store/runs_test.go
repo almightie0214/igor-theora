@@ -91,7 +91,7 @@ func TestRunFinishRoundTrip(t *testing.T) {
 func TestUsageAggregatesByGoalAndTask(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	if got, err := s.Usage(ctx, ""); err != nil || !reflect.DeepEqual(got, []UsageRow{{ID: BriefGoal}}) {
+	if got, err := s.Usage(ctx, ""); err != nil || len(got) != 0 {
 		t.Fatalf("empty usage: %+v, %v", got, err)
 	}
 	// Insert in reverse order to ensure query ordering is observable. Each goal
@@ -136,7 +136,6 @@ func TestUsageAggregatesByGoalAndTask(t *testing.T) {
 	}{
 		{"", []UsageRow{
 			{ID: "a", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9},
-			{ID: BriefGoal},
 			{ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8},
 		}},
 		{"a", []UsageRow{
@@ -222,5 +221,31 @@ func TestRunAndEventRejections(t *testing.T) {
 	events, err := s.Events(ctx, id)
 	if err != nil || len(events) != 0 {
 		t.Fatalf("rejected events stored: %+v %v", events, err)
+	}
+}
+
+func TestUsageHidesIdleBriefGoal(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	wantUsageRows(t, s, "", nil)
+	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask}})
+	if err := s.AddGoal(ctx, graph.Goal{ID: "idle", Title: "idle", Spec: "spec"}, []graph.Task{
+		{GoalID: "idle", ID: "t", Title: "t", Spec: "spec", Status: graph.ReadyStatus},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantUsageRows(t, s, "", []UsageRow{{ID: "idle"}})
+	at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
+	if _, err := s.StartRun(ctx, Run{GoalID: BriefGoal, TaskID: BriefTask, Stage: "brief", Round: 1, StartedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	wantUsageRows(t, s, "", []UsageRow{{ID: "idle"}, {ID: BriefGoal, Runs: 1}})
+	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask, Runs: 1}})
+}
+
+func wantUsageRows(t *testing.T, s *Store, goal string, want []UsageRow) {
+	got, err := s.Usage(context.Background(), goal)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("usage(%q) = %+v, %v; want %+v", goal, got, err, want)
 	}
 }

@@ -166,11 +166,12 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 }
 
 // Usage totals all run rows, including failed and unfinished runs. An empty
-// goal selects goals; otherwise it selects tasks in that goal, including zeros.
+// goal selects goals, omitting an idle theora-briefer row; otherwise it
+// selects tasks in that goal, including zeros.
 func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 	query := `SELECT g.id,COUNT(r.id),COALESCE(SUM(r.status='failed'),0),
 		COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
-		FROM goals g LEFT JOIN runs r ON r.goal_id=g.id GROUP BY g.id ORDER BY g.id`
+		FROM goals g LEFT JOIN runs r ON r.goal_id=g.id GROUP BY g.id HAVING g.id!='theora-briefer' OR COUNT(r.id)>0 ORDER BY g.id`
 	var args []any
 	if goal != "" {
 		var exists bool

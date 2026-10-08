@@ -125,6 +125,9 @@ func uiMethod(path string) string {
 }
 
 func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) {
+	if r.URL.Path == "/usage" {
+		w.Header().Set("Vary", "Accept")
+	}
 	if consoleRead(w, r, s, project) {
 		return
 	}

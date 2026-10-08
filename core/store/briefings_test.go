@@ -129,11 +129,8 @@ func TestBriefGoalQueryBoundaries(t *testing.T) {
 		}
 	}
 	rows, err := s.Usage(ctx, "")
-	if err != nil || len(rows) != 1 {
+	if err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
-	}
-	if rows[0] != (UsageRow{ID: BriefGoal}) {
-		t.Fatal(rows)
 	}
 }
 

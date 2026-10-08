@@ -59,7 +59,7 @@ func TestUsageOutput(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"goals", nil, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "g 3 1 30 14 7", "h 1 0 5 2 1", "theora-briefer 0 0 0 0 0", "TOTAL 4 1 35 16 8"}},
+		{"goals", nil, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "g 3 1 30 14 7", "h 1 0 5 2 1", "TOTAL 4 1 35 16 8"}},
 		{"tasks", []string{"g"}, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "t 1 0 10 6 3", "z 2 1 20 8 4", "TOTAL 3 1 30 14 7"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestUsageOutputEmpty(t *testing.T) {
 	if err := usageOutput(context.Background(), s, nil, &out); err != nil {
 		t.Fatal(err)
 	}
-	want := "ID              RUNS  FAILED  INPUT  CACHED  OUTPUT\ntheora-briefer  0     0       0      0       0\nTOTAL           0     0       0      0       0\n"
+	want := "ID     RUNS  FAILED  INPUT  CACHED  OUTPUT\nTOTAL  0     0       0      0       0\n"
 	if out.String() != want {
 		t.Fatalf("empty usage: %q; want %q", out.String(), want)
 	}

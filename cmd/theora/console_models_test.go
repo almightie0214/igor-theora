@@ -112,7 +112,7 @@ func TestConsoleRolesListInvalid(t *testing.T) {
 
 func checkRoleListAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "roleEntry(name,r,i,roles[name].length", "모델 추가", "role-up", "role-down", "count>1?actionButton('삭제'", "roles_inherited", "을 따름", "models-${name}-${index}")
+	requireConsoleText(t, views, "roleEntry(name,r,i,roles[name].length", "모델 추가", "role-up", "role-down", "count>1?actionButton('삭제'", "roles_inherited", "설정을 따름", "models-${name}-${index}")
 	script := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, script, "roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map", "entries.push({...entries[entries.length-1]})", "entries.splice(index,1)", "[entries[index],entries[next]]=[entries[next],entries[index]]", "'/settings/roles'", "roleBadges()", "action==='roles'||", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map")
 }

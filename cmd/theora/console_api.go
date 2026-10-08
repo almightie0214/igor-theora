@@ -19,6 +19,32 @@ import (
 //go:embed console/*
 var consoleFiles embed.FS
 
+func taskAddress(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if len(parts) != 3 || parts[0] != "task" {
+		return false
+	}
+	_, err := taskReference(parts[1] + "/" + parts[2])
+	return err == nil
+}
+
+func consoleAcceptsHTML(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		media := strings.TrimSpace(part)
+		if cut := strings.IndexByte(media, ';'); cut >= 0 {
+			media = strings.TrimSpace(media[:cut])
+		}
+		if strings.EqualFold(media, "text/html") {
+			return true
+		}
+	}
+	return false
+}
+
+func consoleUsagePage(r *http.Request) bool {
+	return r.URL.Path == "/usage" && consoleAcceptsHTML(r.Header.Get("Accept"))
+}
+
 func uiKnownPath(path string) bool {
 	if consolePage(path) || consoleWritePath(path) {
 		return true
@@ -45,12 +71,12 @@ func consolePage(path string) bool {
 	case "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify":
 		return true
 	}
-	return false
+	return taskAddress(path)
 }
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
 	path := r.URL.Path
-	if consolePage(path) || strings.HasPrefix(path, "/static/") {
+	if consolePage(path) || consoleUsagePage(r) || strings.HasPrefix(path, "/static/") {
 		name, media := "index.html", "text/html; charset=utf-8"
 		if strings.HasPrefix(path, "/static/") {
 			name = strings.TrimPrefix(path, "/static/")
