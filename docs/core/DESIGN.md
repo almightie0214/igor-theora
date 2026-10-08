@@ -1765,7 +1765,7 @@ steps를 읽는 함수 하나를 snapshot·`theora status`·Telegram이 같이 �
 
 #### 17.22-4 바뀌는 문장과 예산
 
-이 절의 Task가 고친다: §17.9의 절차 0·2·7, "gh" 문단의 `Git` interface 목록과 `Hosting.MergePR`, "설정" 문단(`theora-release` 금지). `core/engine`·`core/gitops`의 logical lines가 §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 `core/policy`의 값을 고친다 (2026-10-07 사용자 결정: 상한을 올리지 쪼개지 않는다).
+이 절의 Task가 고친다: §17.9 시작 조건의 마지막 문장("release 중에도 admission은 계속된다…"를 "통합 브랜치가 release 도중 움직여도 7은 리뷰한 `theora-release` head를 병합하고, 그 사이의 커밋은 다음 (a)가 다시 한다"로), §17.9의 절차 0·2·7, "gh" 문단의 `Git` interface 목록과 `Hosting.MergePR`, "설정" 문단(`theora-release` 금지). `core/engine`·`core/gitops`의 logical lines가 §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 `core/policy`의 값을 고친다 (2026-10-07 사용자 결정: 상한을 올리지 쪼개지 않는다).
 
 #### 17.22-5 Task (Goal `p2-release-branch`)
 
