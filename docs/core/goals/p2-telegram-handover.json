@@ -6,13 +6,11 @@
     {
       "id": "telegram-handover",
       "title": "Telegram needs_input·blocked 알림을 Maestro escalate·한도 뒤로",
-      "spec": "읽을 DESIGN 절: §17.18(정본), §17.11-4(알림 대상과 중복 방지 표, 받는 것), §17.5(Maestro 시작 조건, escalate, 한도 note). 규칙: Task의 blocked를 일으킨 run(stage가 maestro가 아닌 가장 최근 run) 뒤에 escalate로 끝난 Maestro run이 있거나 그 run에 Maestro 한도 note가 있을 때만 needs_input(❓, input: 키)·그 밖의 blocked(⛔, blocked: 키) 알림을 보낸다. 키·본문·답장 처리, Maestro escalate·한도·결정·Goal 완료·release 알림, seed·중복 방지·closed Goal 제외, UI 받은편지함은 그대로다. 완료 조건: TestTelegramWaitsForMaestroHandover, TestTelegramSendsOnMaestroLimit (각 내용은 §17.18 Task 문단), 기존 Telegram 테스트는 Maestro escalate run을 만들고 단언하도록 고친 뒤 통과. 변경 허용 경로: cmd/theora/telegram_notices.go와 cmd/theora의 Telegram 테스트(telegram*_test.go), core/store/maestro_status.go와 그 테스트.",
+      "spec": "읽을 DESIGN 절: §17.18(정본), §17.11-4(알림 대상과 중복 방지 표, 받는 것), §17.5(Maestro 시작 조건, escalate, 한도 note). 규칙: Task의 blocked를 일으킨 run(core/engine/maestro.go의 maestroBlockingRun과 같은 정의 — merged_gate_failed면 바깥 merge run. 그 함수를 내보내 그대로 쓴다) 뒤에 escalate로 끝난 Maestro run이 있거나 그 run에 Maestro 한도 note가 있을 때만 needs_input(❓, input: 키)·그 밖의 blocked(⛔, blocked: 키) 알림을 보낸다. 키·본문·답장 처리, Maestro escalate·한도·결정·Goal 완료·release 알림, seed·중복 방지·closed Goal 제외, UI 받은편지함은 그대로다. Maestro answer는 결정 알림만, retry는 Task 알림 없음. 완료 조건: TestTelegramWaitsForMaestroHandover, TestTelegramSendsOnMaestroLimit (각 내용은 §17.18 Task 문단, merged_gate_failed의 바깥 merge note 포함), 기존 Telegram 테스트는 Maestro escalate run을 만들고 단언하도록 고친 뒤 통과. 변경 허용 경로: cmd/theora/telegram_notices.go와 cmd/theora의 Telegram 테스트(telegram*_test.go), core/engine/maestro.go(maestroBlockingRun을 내보내는 것만)와 그 호출부, core/store/maestro_status.go와 그 테스트.",
       "deps": [],
       "touches": [
-        "cmd/theora/telegram_notices.go",
-        "cmd/theora/telegram_test.go",
-        "cmd/theora/telegram_poll_test.go",
-        "cmd/theora/telegram_notices_test.go",
+        "cmd/theora/",
+        "core/engine/",
         "core/store/maestro_status.go",
         "core/store/maestro_status_test.go"
       ]
