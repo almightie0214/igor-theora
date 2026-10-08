@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -71,7 +72,19 @@ func consoleCut(text string, n int) string {
 	return text
 }
 
+func responseTargetPrefix(event store.Event) string {
+	if event.Kind != "model_response" {
+		return ""
+	}
+	var target struct{ Provider, Model, Account string }
+	if json.Unmarshal([]byte(event.Payload), &target) != nil || target.Provider == "" || target.Model == "" || target.Account == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s@%s ", target.Provider, target.Model, target.Account)
+}
+
 func consoleEvent(event store.Event) consoleRow {
 	label, text := engine.BriefEventSummary(event)
+	text = responseTargetPrefix(event) + text
 	return consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind, "label": label, "text": text}
 }

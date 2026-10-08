@@ -80,7 +80,7 @@ async function view(serial) {
  if (screen==='usage') {
   const data=await get('/api/usage?by='+(state.usage==='account'?'goal':state.usage));
   if (serial!==state.serial) return;
-  $('content').innerHTML=`<nav class="tabs">${[['goal','Goal별'],['stage','역할별'],['account','계정별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`+(state.usage==='account'?V.usageSummary(data.total)+V.accountUsage(state.quotas):V.usage(data));return;
+  $('content').innerHTML=`<nav class="tabs">${[['goal','Goal별'],['stage','역할별'],['account','계정별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`+(state.usage==='account'?V.usageSummary(data.total)+V.accountUsage(state.quotas):V.usage(data));return;
  }
  if (state.settings && route==='/settings/notify') {
   const data=await get('/api/settings');
@@ -102,8 +102,8 @@ async function view(serial) {
    state.settings=data;
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
    for (const card of document.querySelectorAll('.role')) {
-    card.querySelector('[name=provider]').onchange=()=>{roleEffort(card);rolesDirty();};
-    roleEffort(card);
+    bindRoleEntries(card);
+    
    }
    state.settingsDirty=false;
   } finally {
@@ -113,12 +113,32 @@ async function view(serial) {
   }
  }
 }
+function bindRoleEntries(card) {
+ for(const entry of card.querySelectorAll('.role-entry')) {
+  entry.querySelector('[name=provider]').onchange=()=>{card.dataset.edited='true';roleEffort(entry);roleBadges();rolesDirty();};
+  entry.querySelector('[name=fast]').onchange=()=>{card.dataset.edited='true';rolesDirty();};
+  roleEffort(entry);
+ }
+}
+function roleBadges() {
+ for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,entry.querySelector('[name=provider]').value);
+}
+function editRole(action,button) {
+ const card=button.closest('.role');card.dataset.edited='true';
+ const name=card.dataset.role, entries=readRoles()[name], index=Number(button.dataset.index);
+ if(action==='role-add')entries.push({...entries[entries.length-1]});
+ if(action==='role-delete' && entries.length>1)entries.splice(index,1);
+ const next=index+(action==='role-up'?-1:1);
+ if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
+ card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas)).join('');
+ bindRoleEntries(card);rolesDirty();
+}
 function roleEffort(card) {
  const provider=card.querySelector('[name=provider]').value, range=card.querySelector('[name=effort]');
  const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider];
  if (!levels.includes(range.dataset.current)) levels.push(range.dataset.current);
  range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
- range.oninput=()=>{range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
+ range.oninput=()=>{card.closest('.role').dataset.edited='true';range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
  const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
  const list=card.querySelector('datalist');list.innerHTML=(state.settings.models[provider]||[]).map(m=>`<option value="${V.esc(m)}">`).join('');
 }
@@ -136,7 +156,7 @@ async function refresh(reloadSettings=false) {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;roleBadges();if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 async function openTask(key) {
@@ -204,22 +224,37 @@ async function refreshQuota() {
 function readRoles() {
  const roles={};
  for(const card of document.querySelectorAll('.role')) {
-  const input=name=>card.querySelector(`[name=${name}]`);
-  roles[card.dataset.role]={provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
+  roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
+   const input=name=>entry.querySelector(`[name=${name}]`);
+   return {provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
+  });
+ }
+ for(const name of ['maestro','briefer']) {
+  const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
+  if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
  }
  return roles;
 }
 function rolesDirty() {
  if(!$('save-roles'))return;
  const roles=readRoles();
- const changed=Object.entries(roles).some(([name,role])=>Object.entries(role).some(([key,value])=>{
-  let saved=state.settings.roles[name][key]??(key==='context_tokens'?0:'');
+ const changed=Object.entries(roles).some(([name,entries])=>entries.length!==state.settings.roles[name].length || entries.some((role,index)=>Object.entries(role).some(([key,value])=>{
+  let saved=state.settings.roles[name][index][key]??(key==='context_tokens'?0:'');
   if(key==='service_tier'&&!saved)saved='default';
   return value!==saved;
- }));
+ })));
+ for(const card of document.querySelectorAll('.role')) {
+  const name=card.dataset.role, inherited=state.settings.roles_inherited?.[name];
+  const follows=inherited && card.dataset.edited!=='true';
+  card.querySelector('.role-inherited').textContent=follows?inherited+'을 따름':'';
+  if(follows) {
+   card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas)).join('');
+   bindRoleEntries(card);
+  }
+ }
  $('save-roles').disabled=state.writeBusy||!changed;
 }
-document.addEventListener('input',event=>{if(event.target.closest('.role'))rolesDirty();});
+document.addEventListener('input',event=>{const card=event.target.closest('.role');if(card){card.dataset.edited='true';rolesDirty();}});
 async function post(path,data,form=false) {
  const response=await fetch(path,{method:'POST',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
@@ -237,6 +272,7 @@ async function writeAction(button) {
  if(action==='goal-add'){goalDialog();return;}
  if(action==='goal-cancel'){$('goal-dialog').close();return;}
  if(action==='quota'){await refreshQuota();return;}
+  if(action.startsWith('role-')){editRole(action,button);return;}
  if(action==='accounts-refresh'){await refresh(true);return;}
  // A second request must not erase observation of the first login's result.
  if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}
@@ -253,7 +289,7 @@ async function writeAction(button) {
   if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':action==='ui-stop'?'UI 종료 요청됨':'저장되었습니다.';
-  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-'));
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'));
  }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=false;rolesDirty();}
 }

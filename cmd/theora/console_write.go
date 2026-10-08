@@ -121,13 +121,17 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 
 func (c *consoleControl) roles(data []byte) (consoleRow, int, error) {
 	var input struct {
-		Revision string       `json:"revision"`
-		Roles    config.Roles `json:"roles"`
+		Revision string          `json:"revision"`
+		Roles    json.RawMessage `json:"roles"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	revision, err := config.SaveRoles(filepath.Join(c.project, ".theora", "config", "theora.json"), input.Roles, input.Revision)
+	roles, err := consoleArrayRoles(input.Roles)
+	if err != nil {
+		return nil, 400, err
+	}
+	revision, err := config.SaveRoles(filepath.Join(c.project, ".theora", "config", "theora.json"), roles, input.Revision)
 	code := 200
 	if err != nil {
 		code = 400

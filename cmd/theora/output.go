@@ -354,6 +354,7 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 			if event.Kind == "model_request" {
 				line = compactRequest(line, event.run.ID, requests)
 			}
+			line = responseTargetPrefix(event.Event) + line
 			line = fmt.Sprintf("%s %s %s", event.At.UTC().Format(time.RFC3339), event.Kind, line)
 		}
 		if _, err := fmt.Fprintln(out, line); err != nil {
