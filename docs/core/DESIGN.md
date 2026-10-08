@@ -1747,13 +1747,17 @@ steps를 읽는 함수 하나를 snapshot·`theora status`·Telegram이 같이 �
 
 - **0.** 지금의 `git push <remote> <branch>` → `git fetch <remote> <release>` → 조상 검사(`nothing_to_release`면 끝) 다음에 `git push -- <remote> <head>:refs/heads/theora-release`를 더한다 (§16.7-1과 같은 환경. force 없음). 통합 브랜치는 앞으로만 자라므로 `theora-release`의 이전 tip은 새 head의 조상이고 push는 fast-forward다. GitHub가 병합 뒤 head 브랜치를 지웠으면 새로 만든다. 거부되면(사람이 `theora-release`를 고쳤거나 통합 브랜치를 force-push한 경우) `release_failed`다 (사람 몫). 기록은 다른 git push처럼 argv·exit code만이다.
 - **2.** `gh pr list --base <release> --head theora-release …`·`gh pr create --base <release> --head theora-release …`. 제목·본문 규칙은 그대로다.
-- **7.** `headRefOid` == head 검사는 그대로다 (이제 다른 것은 `theora-release`에 대한 직접 push뿐이다).
+- **7.** `headRefOid` == head 검사는 그대로다 (이제 다른 것은 `theora-release`에 대한 직접 push뿐이며 결과는 지금처럼 `head_moved`다). 그 검사와 병합 사이에 직접 push가 끼는 경쟁을 막도록 병합을 `gh pr merge <n> --merge --match-head-commit <head>`로 한다 (GitHub가 PR head가 그 SHA가 아니면 병합을 거부한다. 거부는 다른 gh 실패처럼 `release_failed`). `Hosting.MergePR`은 기대 head를 인자로 받는다: `MergePR(ctx, n int, head string)`.
 
 로컬 `theora-release` ref는 만들지 않는다 (commit을 remote ref로 바로 push한다). §17.9의 "로컬 `<release>` 브랜치 ref는 건드리지 않는다"도 그대로다.
 
-#### 17.22-2 gitops
+#### 17.22-2 gitops와 설정
 
-`func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) error`: `remote`가 비면 오류, `commit`이 40자 소문자 hex가 아니면 오류, `branch`가 `-`·`+`로 시작하거나 `git check-ref-format refs/heads/<branch>`가 실패하면 오류. 그 뒤 `git push -- <remote> <commit>:refs/heads/<branch>`를 `pushEnvironment`로 실행한다 (`Push`와 같은 구조). engine의 `Git` interface에 더한다.
+`func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) error`: `remote`가 비면 오류, `commit`이 40자 소문자 hex가 아니면 오류, `branch`가 `-`·`+`로 시작하거나 `git check-ref-format refs/heads/<branch>`가 실패하면 오류. 그 뒤 지역 변수 `refspec := commit + ":refs/heads/" + branch`로 `git push -- <remote> <refspec>`를 `pushEnvironment`로 실행한다 (`Push`와 같은 구조). engine의 `Git` interface에 더한다. `core/gitops/safety_test.go`의 `pushArgument`(허용되는 push 호출의 AST 검사)는 마지막 인자로 식별자 `branch`와 함께 `refspec`도 받는다 (force 표시는 여전히 금지. `TestNoForbiddenGitArguments` 그대로 통과).
+
+`GitHub.MergePR(ctx, n, head)`는 `gh pr merge <n> --merge --match-head-commit <head>` 뒤 지금처럼 `gh pr view <n> --json mergeCommit`이다 (`head`가 40자 소문자 hex가 아니면 gh 실행 없이 오류).
+
+**설정 검사.** `project.release_branch`가 비어 있지 않으면 `project.branch`와 `project.release_branch` 모두 `theora-release`일 수 없다 (설정 오류 "theora-release는 release PR head 전용 브랜치다"). 통합 브랜치가 그 이름이면 Task push가 PR head를 움직이고, release 브랜치가 그 이름이면 0의 push가 gate·review 전에 배포 대상을 바꾼다.
 
 #### 17.22-3 전환
 
@@ -1761,14 +1765,14 @@ steps를 읽는 함수 하나를 snapshot·`theora status`·Telegram이 같이 �
 
 #### 17.22-4 바뀌는 문장과 예산
 
-이 절의 Task가 고친다: §17.9의 절차 0·2·7과 "gh" 문단의 `Git` interface 목록. `core/engine`·`core/gitops`의 logical lines가 §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 `core/policy`의 값을 고친다 (2026-10-07 사용자 결정: 상한을 올리지 쪼개지 않는다).
+이 절의 Task가 고친다: §17.9의 절차 0·2·7, "gh" 문단의 `Git` interface 목록과 `Hosting.MergePR`, "설정" 문단(`theora-release` 금지). `core/engine`·`core/gitops`의 logical lines가 §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 `core/policy`의 값을 고친다 (2026-10-07 사용자 결정: 상한을 올리지 쪼개지 않는다).
 
 #### 17.22-5 Task (Goal `p2-release-branch`)
 
 절 순서와 무관하게 지금 등록한다 (2026-10-08 사용자 결정). Task 하나 **`release-branch`**. `p2-release-progress`의 `release-progress`와 `core/engine/release_run.go`가 겹치므로 touches로 차례로 진행한다. 테스트는 실제 gh·GitHub와 운영 `.theora/`를 쓰지 않는다.
 
-완료 조건: `TestGitPushCommitToBranch`(core/gitops, 임시 bare remote: 없는 `theora-release`에 commit push → 생성, 자식 commit push → fast-forward, 조상이 아닌 commit push → 오류, 40자 hex가 아닌 commit·`-`로 시작하는 branch·빈 remote → git 실행 없이 오류), `TestE2EReleasePRFromReleaseBranch`(core/engine fake: release 한 번에 `PushCommit(remote, head, "theora-release")`가 fetch·조상 검사 뒤 gate 전에 한 번, fake Hosting의 `OpenPR`·`CreatePR` head 인자가 `theora-release`, 조상 검사로 `nothing_to_release`면 `PushCommit` 없음, `PushCommit` 거부 → `release_failed`이고 PR·gate 없음), `TestReleaseMergesReviewedHeadAfterBranchMoves`(core/engine: reviewer 루프 도중 통합 브랜치에 다른 Task가 병합되어 head가 바뀌어도 fake `PRHead`가 리뷰한 commit을 돌려주면 result `merged_commit`이고 `head_moved` 아님. fake `PRHead`가 다른 commit이면 지금처럼 `head_moved`). 기존 release 테스트 중 PR head 인자나 push 순서를 단언하는 것은 새 절차에 맞춰 고친 뒤 통과.
+완료 조건: `TestGitPushCommitToBranch`(core/gitops, 임시 bare remote: 없는 `theora-release`에 commit push → 생성, 자식 commit push → fast-forward, 조상이 아닌 commit push → 오류, 40자 hex가 아닌 commit·`-`로 시작하는 branch·빈 remote → git 실행 없이 오류), `TestE2EReleasePRFromReleaseBranch`(core/engine fake: release 한 번에 `PushCommit(remote, head, "theora-release")`가 fetch·조상 검사 뒤 gate 전에 한 번, fake Hosting의 `OpenPR`·`CreatePR` head 인자가 `theora-release`, 조상 검사로 `nothing_to_release`면 `PushCommit` 없음, `PushCommit` 거부 → `release_failed`이고 PR·gate 없음), `TestReleaseMergesReviewedHeadAfterBranchMoves`(core/engine: reviewer 루프 도중 통합 브랜치에 다른 Task가 병합되어 head가 바뀌어도 fake `PRHead`가 리뷰한 commit을 돌려주면 result `merged_commit`이고 fake `MergePR`이 받은 head가 리뷰한 commit, `head_moved` 아님. fake `PRHead`가 다른 commit이면 지금처럼 `head_moved`이고 `MergePR` 호출 없음), `TestHostingMergeMatchesHead`(core/gitops 가짜 gh: `MergePR(ctx, 42, <sha>)`의 argv가 `pr merge 42 --merge --match-head-commit <sha>` 뒤 `pr view 42 --json mergeCommit`, hex가 아닌 head → gh 실행 없이 오류), `TestConfigRejectsReleaseHeadBranch`(core/config: release_branch가 있을 때 branch 또는 release_branch가 `theora-release`면 오류, release_branch가 비면 branch `theora-release`도 허용), `TestNoForbiddenGitArguments`(기존, `refspec` 허용 뒤 통과). 기존 release 테스트 중 PR head 인자나 push 순서를 단언하는 것은 새 절차에 맞춰 고친 뒤 통과.
 
-변경 허용 경로: `core/gitops/push.go`와 테스트 `core/gitops/push_test.go`, `core/engine/release_run.go`·`core/engine/types.go`(`Git` interface), 테스트 `core/engine/fixture_test.go`(fake Git)·`core/engine/release_fixture_test.go`·`core/engine/release_test.go`·`core/engine/release_boundary_test.go`·`core/engine/release_branch_test.go`(새 파일), `core/policy/**`(상한만), `docs/core/DESIGN.md`(17.22-4의 문장과 §17.22만).
+변경 허용 경로: `core/gitops/push.go`·`core/gitops/hosting.go`와 테스트 `core/gitops/push_test.go`·`core/gitops/hosting_test.go`·`core/gitops/safety_test.go`(`pushArgument`만), `core/config/config.go`(설정 검사만)와 테스트 `core/config/release_test.go`, `core/engine/release_run.go`·`core/engine/types.go`(`Git`·`Hosting` interface), 테스트 `core/engine/fixture_test.go`(fake Git)·`core/engine/release_fixture_test.go`·`core/engine/release_test.go`·`core/engine/release_boundary_test.go`·`core/engine/release_branch_test.go`(새 파일), `core/policy/**`(상한만), `docs/core/DESIGN.md`(17.22-4의 문장과 §17.22만).
 
 - 운영 확인(Goal 뒤 운영 세션): 다음 release가 `theora-release → <release>` PR을 열었는지, 17.22-3대로 옛 PR을 닫았는지, release 도중 Task 병합이 있었다면 그 release가 리뷰한 commit을 병합했는지(`head_moved` 아님) 본다. 근거는 `.theora/evidence/`에 남긴다.
