@@ -1,0 +1,21 @@
+{
+  "id": "p2-release-progress",
+  "title": "release 진행 표시: 단계 event, 콘솔 칩·카드, status 단계, Telegram 시작·결과 문장 (§17.21)",
+  "spec": "설계는 DESIGN §17.21이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: 2026-10-08 첫 실제 release(run 1047, PR #511 core/p2 → main)가 도는 동안 콘솔의 Task 보드는 Running 0이었고, release는 프로젝트 화면 맨 아래 카드의 running 배지 하나뿐이었으며(단계·경과·로그 링크 없음), theora status는 running 한 줄, Telegram은 끝날 때만 상태 줄 그대로 보냈다. 사용자는 GitHub에 가지 않고는 release가 도는지 알 수 없었다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 gh·provider·Telegram 네트워크를 쓰지 않는다. JS 실행 테스트(Node·브라우저)는 쓰지 않는다: httptest의 API 응답과 제공되는 정적 자원의 내용으로 단언한다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
+  "tasks": [
+    {
+      "id": "release-progress",
+      "title": "release 단계 event와 콘솔·status·Telegram 진행 표시",
+      "spec": "읽을 DESIGN 절: §17.21 전체(정본), §17.9의 절차 0~7·결과와 실패·상태 표시, §17.11-2 공통 틀·프로젝트 문단, §17.11-4 알림 표, §17.20-2(/task/<goal>/<task> 주소), §3.1(상한). 규칙: (1) core/engine/release_run.go: release run이 각 단계 직전에 같은 run에 note event {\"release_step\":\"<step>\"}를 AppendEvent한다 — push(releasePublish 직전), gate(releaseGate 직전), pr(releasePR 직전), review(releaseReview 안, gate 통과 뒤 reviewer 루프 직전), comment(releaseFinish 처음, CommentPR 직전), merge(releaseMerge 처음). 실패하면 그 오류가 release run의 오류. 절차·결과 JSON·schema는 바꾸지 않는다. (2) cmd/theora: events에서 release_step 값들을 순서대로 중복 없이 읽는 함수 하나를 consoleRelease·releaseOutput·Telegram이 같이 쓴다. consoleRelease 행에 steps, step, started_at, finished_at(running이면 null), goal, task, fix_status(fix_goal의 graph.GoalStatus, 없으면 \"\")를 더하고 run status interrupted는 state interrupted. running의 text와 theora status RELEASE 줄의 상태 칸은 'running <step>'(step 없으면 'running'). (3) 콘솔: index.html 위쪽 막대의 #engine 앞에 id=\"release\" 칩 자리, console.js header가 §17.21-3 표대로 칩을 그린다(보이는 조건: running, fix_status open·blocked, finished_at 24시간 안. 클릭은 /projects#release, PR 번호는 ^https?:// 검사한 새 탭 링크 noopener noreferrer, running이면 60초마다 다시 그리기). views.js releaseCard는 id=\"release\" 카드: 제목·<branch> → <release_branch>·상태 문구·단계 여섯 줄(✓ ● ✕ — ○ 규칙)·PR 열기·로그 보기(/task/<goal>/<task>)·시작·끝 시각·fix goal 배지. 단계 이름: push 브랜치 올리는 중, gate gate 검사 중, pr PR 준비 중, review 리뷰 중, comment 리뷰 결과 기록 중, merge 병합 중, 빈 값 시작 중. console.css에 칩 색(accent·success·warning)과 깜빡임, prefers-reduced-motion: reduce면 깜빡이지 않음. 받은편지함·Task 보드·카운터는 그대로. (4) cmd/theora/telegram_notices.go: running release run에 gate note가 있으면 키 release-start:<run id>로 '🚀 Release 시작 <branch> → <release_branch>' + 줄바꿈 + '진행은 콘솔 위쪽 막대와 프로젝트 화면에 보입니다'. 닫힌 release run(interrupted 제외)은 키 release:<run id> 그대로 §17.21-5의 결과별 문장 + 줄바꿈 + PR URL(있을 때). 연결 직후 기록만 규칙은 그대로. (5) 17.21-6의 문장(§17.9 상태 표시, §17.11-2 위쪽 막대·프로젝트, §17.11-4 알림 표)을 같은 PR에서 고친다. 상한을 넘으면 core/policy 값을 올린다(쪼개지 않는다). 완료 조건: TestReleaseRecordsSteps, TestConsoleReleaseProgress, TestConsoleReleaseChipAssets, TestStatusShowsReleaseStep, TestTelegramReleaseNotices (각 내용은 §17.21-7). 바뀐 문구를 단언하는 기존 테스트는 새 문구로 고친 뒤 통과. 변경 허용 경로는 §17.21-7 그대로.",
+      "deps": [],
+      "touches": [
+        "core/engine/release_run.go",
+        "core/engine/release_test.go",
+        "core/engine/release_step_test.go",
+        "cmd/theora/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
