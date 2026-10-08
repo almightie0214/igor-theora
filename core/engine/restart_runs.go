@@ -74,12 +74,14 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 		return false, err
 	}
 	if run.Round == a.round {
-		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0)
+		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0, &a.budgetTarget)
 		if err != nil {
 			return false, err
 		}
 		a.spentTokens += tokens
 		a.spentDuration += duration
+	} else {
+		a.budgetTarget = lastResponseTarget(events, a.budgetTarget)
 	}
 	return found, nil
 }
@@ -114,7 +116,7 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 	switch run.Stage {
 	case "capture":
 		if value.CandidateCommit == "" {
-			if run.Status == "interrupted" {
+			if sameAsInterrupted(run) {
 				return nil
 			}
 			return fmt.Errorf("capture candidate missing")
@@ -126,7 +128,7 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 			a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
 		}
 	case "review":
-		if run.Status != "interrupted" || value.Verdict != "" {
+		if !sameAsInterrupted(run) || value.Verdict != "" {
 			a.findings, a.fromReview = value.Findings, true
 		}
 	case "implement":
@@ -156,13 +158,14 @@ func readImplementConversation(a *attemptState, events []store.Event) (bool, err
 			return false, fmt.Errorf("invalid implement packet")
 		}
 		a.conversation, a.packetContext = conversation, item.Text[:at]
+		a.priorTarget = lastResponseTarget(events, a.priorTarget)
 	}
 	return found, nil
 }
 
 func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs []store.Run) error {
 	for _, run := range runs {
-		if run.Stage != "implement" || run.Round != a.round {
+		if run.Stage != "implement" {
 			continue
 		}
 		var value attemptRunResult
@@ -175,14 +178,28 @@ func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs [
 		if err != nil {
 			return err
 		}
-		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0)
+		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0, &a.budgetTarget)
 		if err != nil {
 			return err
 		}
-		a.spentTokens += tokens
-		a.spentDuration += duration
+		if run.Round == a.round {
+			a.spentTokens += tokens
+			a.spentDuration += duration
+		}
 	}
 	return nil
+}
+
+func lastResponseTarget(events []store.Event, initial codex.TargetAccount) codex.TargetAccount {
+	for _, event := range events {
+		if event.Kind == agent.ModelResponse {
+			var response codex.Response
+			if json.Unmarshal([]byte(event.Payload), &response) == nil {
+				initial = response.Target()
+			}
+		}
+	}
+	return initial
 }
 
 func eventUsage(runID int64, payload string) (codex.Usage, error) {
@@ -197,7 +214,11 @@ func eventUsage(runID int64, payload string) (codex.Usage, error) {
 	return usage, nil
 }
 
-func implementSpent(run store.Run, events []store.Event, continued bool) (int, time.Duration, error) {
+func implementSpent(run store.Run, events []store.Event, continued bool, prior ...*codex.TargetAccount) (int, time.Duration, error) {
+	var target codex.TargetAccount
+	if len(prior) > 0 {
+		target = *prior[0]
+	}
 	tokens := 0
 	first := true
 	delta, afterCompaction := false, false
@@ -220,8 +241,12 @@ func implementSpent(run store.Run, events []store.Event, continued bool) (int, t
 		if err != nil {
 			return 0, 0, err
 		}
+		var response codex.Response
+		_ = json.Unmarshal([]byte(event.Payload), &response)
+		changed := target.Changed(response.Target())
+		target = response.Target()
 		tokens += usage.Output
-		if !delta && !afterCompaction && (!continued || !first) {
+		if !delta && !afterCompaction && (!continued || !first) && !changed {
 			tokens += usage.Input - usage.CachedInput
 		}
 		if !delta {
@@ -229,6 +254,9 @@ func implementSpent(run store.Run, events []store.Event, continued bool) (int, t
 		}
 		afterCompaction = delta
 		delta = false
+	}
+	if len(prior) > 0 {
+		*prior[0] = target
 	}
 	duration, err := implementDuration(run, events)
 	return tokens, duration, err

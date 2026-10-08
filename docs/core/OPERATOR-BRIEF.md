@@ -52,6 +52,8 @@ Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 �
 
 ## 6. 사용 확인과 마무리
 
+> `project.release_branch`가 설정된 프로젝트에서는 1·6·7·8을 DESIGN §17.9의 release가 한다 (head gate → PR → reviewer run → PR 코멘트 → 병합 또는 fix Goal). 2~5는 사람의 주기 확인이며 병합 조건이 아니다. 설계·문서 PR은 여전히 7·8대로 세션이 한다.
+
 1. `theora gate` exit 0. 원문을 증거에 넣는다.
 2. `theora ui`를 터미널 탭에서 띄우고 브라우저로 `http://127.0.0.1:7470/`: Task 표·log 하나·`/usage`를 확인하고 스크린샷.
 3. `theora usage <goal>` 원문. 캐시 적중이 0이면 사용량 경로 결함 후보다.

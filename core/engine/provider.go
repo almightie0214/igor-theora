@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -68,11 +70,14 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	// Agent-level rejections (e.g. repeated incomplete) were not observed as
 	// request failures. Each stage uses its configured provider for every call.
 	provider := e.deps.Roles.Implementer.Provider
-	if stage == "review" {
+	if stage == "review" || stage == "release" {
 		provider = e.deps.Roles.Reviewer.Provider
 	}
 	if stage == "maestro" {
 		provider = e.deps.Roles.Maestro.Provider
+	}
+	if stage == "brief" {
+		provider = e.deps.Roles.Briefer.Provider
 	}
 	e.stopForAuth(task, run, stage, provider, cause)
 }
@@ -86,21 +91,67 @@ func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cau
 	}
 	e.authPaused = true
 	e.authProvider = provider
+	e.authStage = stage
 	e.authStamp = e.authTime()
 	e.stateAuth(true, provider)
 	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
 }
 
 func (e *Engine) authTime() time.Time {
-	provider := e.authProvider
+	role := e.authRole()
+	latest := e.providerAuthTime(e.authProvider)
+	for _, target := range role.Fallback {
+		if stamp := e.providerAuthTime(target.Provider); stamp.After(latest) {
+			latest = stamp
+		}
+	}
+	return latest
+}
+
+func (e *Engine) authRole() Role {
+	switch e.authStage {
+	case "review", "release":
+		return e.deps.Roles.Reviewer
+	case "maestro":
+		return e.deps.Roles.Maestro
+	case "brief":
+		return e.deps.Roles.Briefer
+	default:
+		return e.deps.Roles.Implementer
+	}
+}
+
+func (e *Engine) providerAuthTime(provider string) time.Time {
 	if provider == "" {
 		provider = "codex"
 	}
-	info, err := os.Stat(filepath.Join(e.deps.ProjectPath, ".theora", "config", provider+"-auth.json"))
+	dir := filepath.Join(e.deps.ProjectPath, ".theora", "config")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return time.Time{}
 	}
-	return info.ModTime()
+	var latest time.Time
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		file := entry.Name()
+		if file != provider+"-auth.json" {
+			if !strings.HasPrefix(file, provider+"-auth-") || !strings.HasSuffix(file, ".json") {
+				continue
+			}
+			digits := strings.TrimSuffix(strings.TrimPrefix(file, provider+"-auth-"), ".json")
+			n, err := strconv.Atoi(digits)
+			if err != nil || n < 2 || strconv.Itoa(n) != digits {
+				continue
+			}
+		}
+		info, err := os.Stat(filepath.Join(dir, file))
+		if err == nil && info.Mode().IsRegular() && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+	}
+	return latest
 }
 
 func (e *Engine) canStart() bool {

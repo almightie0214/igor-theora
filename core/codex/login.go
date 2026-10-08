@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"time"
 )
@@ -32,12 +31,14 @@ func (e *ErrProviderDenied) Error() string {
 }
 
 type LoginOptions struct {
-	Path         string
-	Listen       string
-	AuthorizeURL string
-	TokenURL     string
-	Out          io.Writer
-	Timeout      time.Duration
+	Config         PKCEConfig
+	ReleaseBaseURL string
+	Path           string
+	Listen         string
+	AuthorizeURL   string
+	TokenURL       string
+	Out            io.Writer
+	Timeout        time.Duration
 }
 
 type loginResult struct {
@@ -61,8 +62,8 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
 	verifier, state := randomPKCE(), randomPKCE()
-	redirect := "http://localhost:" + fmt.Sprint(listener.Addr().(*net.TCPAddr).Port) + "/auth/callback"
-	authURL, err := authorizationURL(opts.AuthorizeURL, redirect, verifier, state)
+	redirect := "http://localhost:" + fmt.Sprint(listener.Addr().(*net.TCPAddr).Port) + opts.Config.CallbackPath
+	authURL, err := authorizationURL(opts, redirect, verifier, state)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +74,7 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	var mutex sync.Mutex
 	done := false
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/auth/callback" {
+		if r.URL.Path != opts.Config.CallbackPath {
 			http.NotFound(w, r)
 			return
 		}
@@ -87,6 +88,8 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		auth, err := finishLogin(ctx, opts, r.URL.Query(), state, verifier, redirect)
 		if err != nil {
 			http.Error(w, "로그인 실패. 터미널을 확인하세요.", http.StatusBadRequest)
+		} else if opts.Config.SuccessURL != "" {
+			http.Redirect(w, r, opts.Config.SuccessURL, http.StatusFound)
 		} else {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintln(w, "로그인 완료, 이 창을 닫으세요")
@@ -119,14 +122,20 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 }
 
 func loginDefaults(opts LoginOptions) LoginOptions {
+	if opts.Config.Provider == "" {
+		opts.Config = CodexLoginConfig()
+	}
+	if opts.ReleaseBaseURL == "" {
+		opts.ReleaseBaseURL = "https://api.github.com"
+	}
 	if opts.Listen == "" {
-		opts.Listen = "127.0.0.1:1455"
+		opts.Listen = opts.Config.Listen
 	}
 	if opts.AuthorizeURL == "" {
-		opts.AuthorizeURL = defaultAuthorizeURL
+		opts.AuthorizeURL = opts.Config.AuthorizeURL
 	}
 	if opts.TokenURL == "" {
-		opts.TokenURL = defaultTokenURL
+		opts.TokenURL = opts.Config.TokenURL
 	}
 	if opts.Out == nil {
 		opts.Out = os.Stdout
@@ -165,18 +174,20 @@ func randomPKCE() string {
 	return base64.RawURLEncoding.EncodeToString(data)
 }
 
-func authorizationURL(endpoint, redirect, verifier, state string) (string, error) {
-	parsed, err := url.Parse(endpoint)
+func authorizationURL(opts LoginOptions, redirect, verifier, state string) (string, error) {
+	parsed, err := url.Parse(opts.AuthorizeURL)
 	if err != nil {
 		return "", errors.New("invalid authorization endpoint")
 	}
 	digest := sha256.Sum256([]byte(verifier))
-	parsed.RawQuery = url.Values{
-		"response_type": {"code"}, "client_id": {oauthClientID}, "redirect_uri": {redirect},
-		"scope":          {"openid profile email offline_access api.connectors.read api.connectors.invoke"},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(digest[:])}, "code_challenge_method": {"S256"},
-		"state": {state}, "id_token_add_organizations": {"true"}, "codex_cli_simplified_flow": {"true"}, "originator": {"codex_cli_rs"},
-	}.Encode()
+	query := url.Values{
+		"response_type": {"code"}, "client_id": {opts.Config.ClientID}, "redirect_uri": {redirect},
+		"scope": {opts.Config.Scope}, "code_challenge": {base64.RawURLEncoding.EncodeToString(digest[:])}, "code_challenge_method": {"S256"}, "state": {state},
+	}
+	for key, values := range opts.Config.Extra {
+		query[key] = values
+	}
+	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
 }
 
@@ -190,35 +201,15 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 	if query.Get("code") == "" {
 		return nil, ErrAuthorizationCodeMissing
 	}
-	form := url.Values{"grant_type": {"authorization_code"}, "code": {query.Get("code")}, "redirect_uri": {redirect}, "client_id": {oauthClientID}, "code_verifier": {verifier}}
+	opts = loginDefaults(opts)
+	contentType, body := loginExchange(opts.Config, query.Get("code"), redirect, verifier, state)
 	client := newHTTPClient(120 * time.Second)
 	defer client.CloseIdleConnections()
-	token, err := exchangeTokens(ctx, client, opts.TokenURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), nil, 0)
+	token, err := exchangeTokens(ctx, client, opts.TokenURL, contentType, body, nil, 0)
 	if err != nil {
 		return nil, err
 	}
-	if token.RefreshToken == "" {
-		return nil, &ErrProviderRejected{Body: "token response has no refresh token"}
-	}
-	jwt := token.IDToken
-	if jwt == "" {
-		jwt = token.AccessToken
-	}
-	account, err := AccountIDFromJWT(jwt)
-	if err != nil {
-		return nil, err
-	}
-	auth := &Auth{Provider: "codex", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}
-	if err := authAbsent(opts.Path); err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := saveAuth(auth); err != nil {
-		return nil, err
-	}
-	return auth, nil
+	return loginAuth(ctx, opts, token)
 }
 
 func safeDenialCode(code string) string {

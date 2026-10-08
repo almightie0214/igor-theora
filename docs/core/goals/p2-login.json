@@ -1,0 +1,19 @@
+{
+  "id": "p2-login",
+  "title": "Claude·xAI 직접 로그인과 CLI 버전 (§17.12)",
+  "spec": "설계는 DESIGN §17.12이며 Task의 범위·완료 조건·변경 허용 경로는 그 절의 'Task' 항목이 정본이다. TASKS의 p2-login 항목이 등록 시점을 적는다(p2-console이 끝난 뒤). 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 실제 provider·GitHub 네트워크, 실제 7470·7471·1455 포트, 운영 .theora/config·.theora/data를 쓰지 않는다 (주입 URL·주소와 httptest.Server, 임시 디렉터리).",
+  "tasks": [
+    {
+      "id": "provider-login",
+      "title": "Claude PKCE·xAI device flow 직접 로그인, CLI 자격 복사 삭제, GitHub release로 CLI 버전 갱신 (§17.12)",
+      "spec": "읽을 DESIGN 절: §17.12 전체, §8.1(PKCE 로그인·저장), §16.3(자격 파일·refresh 표), §17.11-3의 '표현'과 'refresh는 엔진만 한다', §17.11-5의 /provider/connect 행, §13, §10. codex.Login을 provider별 설정을 받게 일반화하고 Claude 값(claude.com/cai/oauth/authorize, code=true, 127.0.0.1:0 listen + http://localhost:<port>/callback, scope 여섯, JSON 교환의 state, 성공 URL 302, account.uuid)을 넣는다. codex 값과 동작은 §8.1 그대로다. codex.LoginDevice로 xAI device flow(authorization_pending·slow_down·access_denied·expired_token, id_token의 sub)를 만든다. theora login --provider claude는 URL을, xai는 URL과 코드를 stdout에 쓴다. UI POST /provider/connect의 claude는 {url}, xai는 {url, code}를 돌려주고 진행 중 로그인이 있으면 409다. codex.AdoptCLI와 ErrClaudeCredentialsMissing·ErrClaudeVersionUnknown·ErrXAICredentialsMissing, claude --version 실행을 지운다. core/codex의 CLI 버전 표(지금은 claude 한 행: anthropics/claude-code, 접두어 v, 바닥 2.1.292)와 LatestCLIVersion을 만들고, 로그인 때 UA 버전은 max(바닥, GitHub)이며 GitHub 실패면 바닥이다. 엔진 자식의 fileProvider는 표에 있는 provider의 Client를 처음 만들 때와 24시간마다 버전을 확인해 높을 때만 Auth.SetUserAgent로 파일의 user_agent를 바꾼다(내리지 않음, 실패는 INFO). claude.Options의 User-Agent는 요청마다 auth의 현재 값을 읽는다. §17.12의 '바뀌는 문장'을 같은 PR에서 고친다. 완료 조건 테스트는 §17.12 Task 항목의 아홉 개다.",
+      "deps": [],
+      "touches": [
+        "core/codex/",
+        "core/claude/",
+        "cmd/theora/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}

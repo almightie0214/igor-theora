@@ -134,30 +134,24 @@ func gitEnvironment(extra []string) []string {
 	return append(append(env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1"), extra...)
 }
 
-// execute is the only production Git process entry point, including version checks.
 func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) ([]byte, bool, error) {
+	result, truncated, err := r.executeCommand(ctx, dir, input, env, limit, args...)
+	return []byte(result.Stdout), truncated, err
+}
+
+// executeCommand is the only Git process entry point, including version checks.
+func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
 	hooks, err := os.MkdirTemp("", "theora-hooks-")
 	if err != nil {
-		return nil, false, fmt.Errorf("create empty hooks directory: %w", err)
+		return CommandResult{ExitCode: -1}, false, fmt.Errorf("create empty hooks directory: %w", err)
 	}
 	defer os.Remove(hooks)
 	argv := []string{"-C", dir, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"}
 	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
 	cmd.Env = gitEnvironment(env)
 	cmd.Stdin = input
-	out := &commandOutput{limit: limit}
-	cmd.Stdout = out
-	// Git diagnostics can contain arbitrary absolute paths. Keep the operation
-	// and wrapped process status without exposing those diagnostics to callers.
-	cmd.Stderr = io.Discard
-	err = cmd.Run()
-	if err != nil {
-		if ctx.Err() != nil {
-			return out.data.Bytes(), out.truncated, fmt.Errorf("git %s: %w", args[0], ctx.Err())
-		}
-		return out.data.Bytes(), out.truncated, fmt.Errorf("git %s: %w", args[0], err)
-	}
-	return out.data.Bytes(), out.truncated, nil
+	// Diagnostics stay in the returned record, never in the error message.
+	return runCommand(ctx, cmd, limit, "git "+args[0])
 }
 
 func (r *Repo) run(ctx context.Context, dir string, input io.Reader, env []string, args ...string) ([]byte, error) {

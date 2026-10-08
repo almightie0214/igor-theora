@@ -17,6 +17,7 @@ import (
 )
 
 func TestStatusRunStateAndParentRevision(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -54,6 +55,7 @@ func TestStatusRunStateAndParentRevision(t *testing.T) {
 }
 
 func TestChildEngineKeepsParentObservation(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, deps := parentMaestroDeps(t, dir, tellScript(nil))
 	parent := parentState{Restarts: 2, LastExit: 3, Revision: "parent"}

@@ -16,6 +16,7 @@ import (
 )
 
 func TestUsageOutput(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	for _, spec := range []string{
@@ -85,6 +86,7 @@ func TestUsageOutput(t *testing.T) {
 }
 
 func TestUsageOutputErrors(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedRun(t, s, "implement", 1)
@@ -106,6 +108,7 @@ func TestUsageOutputErrors(t *testing.T) {
 }
 
 func TestUsageOutputEmpty(t *testing.T) {
+	t.Parallel()
 	_, s := projectStore(t)
 	var out bytes.Buffer
 	if err := usageOutput(context.Background(), s, nil, &out); err != nil {
@@ -118,6 +121,7 @@ func TestUsageOutputEmpty(t *testing.T) {
 }
 
 func TestStatusAndLogOutputs(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -144,6 +148,7 @@ func TestStatusAndLogOutputs(t *testing.T) {
 }
 
 func TestLogInterleavesMergeAndGateEvents(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	mergeID := seedRun(t, s, "merge", 0)
@@ -177,6 +182,7 @@ func TestLogInterleavesMergeAndGateEvents(t *testing.T) {
 }
 
 func TestLogShowsRunWithoutEvents(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedRun(t, s, "prepare", 0)
@@ -187,6 +193,7 @@ func TestLogShowsRunWithoutEvents(t *testing.T) {
 }
 
 func TestOutputFiltersRejectMissingSelections(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedRun(t, s, "implement", 1)
@@ -205,6 +212,7 @@ func TestOutputFiltersRejectMissingSelections(t *testing.T) {
 }
 
 func TestLogCompactsRepeatedRequests(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -244,6 +252,7 @@ func TestLogCompactsRepeatedRequests(t *testing.T) {
 }
 
 func TestLogAssemblesRequestRefs(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -279,6 +288,7 @@ func TestLogAssemblesRequestRefs(t *testing.T) {
 }
 
 func TestLogRejectsInvalidRequestRefs(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -332,6 +342,7 @@ func assertRawRequests(t *testing.T, dir string, s *store.Store, id int64, paylo
 }
 
 func TestLogCompactionTracksEachRun(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	first := `{"Instructions":"contract","Items":[{"type":"message","text":"packet"}]}`
 	second := `{"Instructions":"contract","Items":[{"type":"message","text":"packet"},{"type":"message","text":"new"}]}`
@@ -361,6 +372,7 @@ func TestLogCompactionTracksEachRun(t *testing.T) {
 }
 
 func TestLogCompactionLeavesUnrecognizedRequestsUnchanged(t *testing.T) {
+	t.Parallel()
 	requests := make(map[int64][]json.RawMessage)
 	for _, payload := range []string{`not JSON`, `null`, `[]`, `{}`, `{"Instructions":5,"Items":[]}`, `{"Instructions":"x","Items":{}}`} {
 		if got := compactRequest(payload, 1, requests); got != payload || len(requests) != 0 {

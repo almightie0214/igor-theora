@@ -32,6 +32,12 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := validateDeps(e.deps); err != nil {
 		return err
 	}
+	if err := e.resetBrief(ctx); err != nil {
+		return err
+	}
+	if err := e.resetRelease(ctx); err != nil {
+		return err
+	}
 	if err := e.resetMaestro(ctx); err != nil {
 		return err
 	}
@@ -136,8 +142,10 @@ func (e *Engine) historyBefore(ctx context.Context, a *attemptState, before int6
 
 func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.Run, previous *agent.PreviousAttempt) error {
 	switch run.Failure {
-	case graph.Interrupted, graph.ProviderUnavailable, graph.ProviderRejected:
+	case graph.Interrupted:
 		return nil
+	case graph.ProviderUnavailable, graph.ProviderRejected:
+		return e.readProviderHistory(a, run, previous)
 	case graph.NeedsInput:
 		return e.operatorAnswer(ctx, a, run.ID)
 	}
@@ -173,6 +181,30 @@ func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.
 		}
 		previous.SalvagePatch = patch
 	}
+	return nil
+}
+
+func (e *Engine) readProviderHistory(a *attemptState, run store.Run, previous *agent.PreviousAttempt) error {
+	var value struct {
+		SalvagePatch string `json:"salvage_patch"`
+	}
+	if run.Result != "" {
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return fmt.Errorf("decode previous run: %w", err)
+		}
+	}
+	if previous.Failure == "" {
+		previous.Failure = string(run.Failure)
+	}
+	if value.SalvagePatch == "" {
+		return nil
+	}
+	patch, err := readPatch(value.SalvagePatch)
+	if err != nil {
+		e.deps.Logger.Warn("previous salvage patch unavailable", "task", a.task.GoalID+"/"+a.task.ID,
+			"run", run.ID, "stage", run.Stage, "path", value.SalvagePatch, "error", err)
+	}
+	previous.SalvagePatch = patch
 	return nil
 }
 

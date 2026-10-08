@@ -1,0 +1,257 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+//go:embed console/*
+var consoleFiles embed.FS
+
+func taskAddress(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if len(parts) != 3 || parts[0] != "task" {
+		return false
+	}
+	_, err := taskReference(parts[1] + "/" + parts[2])
+	return err == nil
+}
+
+func consoleAcceptsHTML(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		media := strings.TrimSpace(part)
+		if cut := strings.IndexByte(media, ';'); cut >= 0 {
+			media = strings.TrimSpace(media[:cut])
+		}
+		if strings.EqualFold(media, "text/html") {
+			return true
+		}
+	}
+	return false
+}
+
+func consoleUsagePage(r *http.Request) bool {
+	return r.URL.Path == "/usage" && consoleAcceptsHTML(r.Header.Get("Accept"))
+}
+
+func uiKnownPath(path string) bool {
+	if consolePage(path) || consoleWritePath(path) {
+		return true
+	}
+	switch path {
+	case "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/task/answer", "/task/retry", "/task/tell", "/goal/close":
+		return true
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if parts[0] == "api" {
+		return len(parts) == 4 && (parts[1] == "task" || parts[1] == "log")
+	}
+	if parts[0] == "log" {
+		return len(parts) == 3
+	}
+	if parts[0] == "status" || parts[0] == "usage" {
+		return len(parts) == 1 || len(parts) == 2 && parts[1] != ""
+	}
+	return false
+}
+
+func consolePage(path string) bool {
+	switch path {
+	case "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify":
+		return true
+	}
+	return taskAddress(path)
+}
+
+func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
+	path := r.URL.Path
+	if consolePage(path) || consoleUsagePage(r) || strings.HasPrefix(path, "/static/") {
+		name, media := "index.html", "text/html; charset=utf-8"
+		if strings.HasPrefix(path, "/static/") {
+			name = strings.TrimPrefix(path, "/static/")
+			switch name {
+			case "console.css":
+				media = "text/css; charset=utf-8"
+			case "console.js", "views.js":
+				media = "text/javascript; charset=utf-8"
+			default:
+				http.NotFound(w, r)
+				return true
+			}
+		}
+		data, err := consoleFiles.ReadFile("console/" + name)
+		if err != nil {
+			http.NotFound(w, r)
+			return true
+		}
+		w.Header().Set("Content-Type", media)
+		_, _ = w.Write(data)
+		return true
+	}
+	if !strings.HasPrefix(path, "/api/") {
+		return false
+	}
+	if path == "/api/settings" && r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Fetch-Site") != "none" {
+		consoleJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
+		return true
+	}
+	value, err, code := consoleAPI(r, s, project)
+	consoleJSON(w, value, err, code)
+	return true
+}
+
+func consoleJSON(w http.ResponseWriter, value any, err error, code int) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if err != nil {
+		value = consoleRow{"error": strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error())}
+	}
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
+	var value any
+	var err error
+	switch r.URL.Path {
+	case "/api/snapshot":
+		value, err = consoleSnapshot(r.Context(), s, project)
+	case "/api/quotas":
+		value, err = consoleQuotas(r.Context(), s, project)
+	case "/api/settings":
+		value, err = consoleSettings(r.Context(), project, consoleModels)
+	case "/api/usage":
+		value, err = consoleUsage(r.Context(), s, r.URL.Query().Get("by"))
+	case "/api/done":
+		value, err = consoleDone(r.Context(), s, r.URL.Query())
+	default:
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/"), "/")
+		if len(parts) != 3 || parts[0] != "task" && parts[0] != "log" {
+			return nil, errors.New("not found"), 404
+		}
+		if parts[0] == "task" {
+			value, err = consoleTask(r.Context(), s, parts[1]+"/"+parts[2])
+		} else {
+			value, err = consoleLog(r, s)
+		}
+	}
+	code := 200
+	if err != nil {
+		code = 500
+		var invalid *consoleInputError
+		if errors.As(err, &invalid) {
+			code = 400
+		}
+		if errors.Is(err, store.ErrTaskNotFound) {
+			code = 400
+		}
+	}
+	return value, err, code
+}
+
+type consoleInputError struct{ error }
+
+func consoleInvalid(text string) error { return &consoleInputError{errors.New(text)} }
+
+func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, error) {
+	ref, err := taskReference(name)
+	if err != nil {
+		return nil, consoleInvalid(err.Error())
+	}
+	if _, err := s.Task(ctx, ref); err != nil {
+		return nil, err
+	}
+	_, tasks, err := consoleTasks(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil {
+		return nil, err
+	}
+	rows := []consoleRow{}
+	for _, run := range runs {
+		rows = append(rows, consoleRow{"id": run.ID, "attempt": run.Attempt, "round": run.Round, "stage": run.Stage, "status": run.Status, "failure": run.Failure, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "uncached": run.Usage.Input - run.Usage.CachedInput, "input": run.Usage.Input, "cached": run.Usage.CachedInput, "output": run.Usage.Output})
+	}
+	for _, task := range tasks {
+		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
+			task["runs"] = rows
+			return task, nil
+		}
+	}
+	return nil, store.ErrTaskNotFound
+}
+
+func consoleDone(ctx context.Context, s *store.Store, query url.Values) (consoleRow, error) {
+	page := 1
+	if text := query.Get("page"); text != "" {
+		n, err := strconv.Atoi(text)
+		if err != nil || n < 1 {
+			return nil, consoleInvalid("page must be a positive integer")
+		}
+		page = n
+	}
+	_, tasks, err := consoleTasks(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	rows := []consoleRow{}
+	q := strings.ToLower(query.Get("q"))
+	for _, t := range tasks {
+		text := fmt.Sprint(t["goal"], " ", t["id"], " ", t["title"], " ", t["spec"])
+		if t["status"] == graph.Done && strings.Contains(strings.ToLower(text), q) {
+			rows = append(rows, t)
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["updated_at"].(string) > rows[j]["updated_at"].(string) })
+	total := len(rows)
+	start := total
+	if page <= total/50+1 {
+		start = min((page-1)*50, total)
+	}
+	return consoleRow{"rows": rows[start:min(start+50, total)], "total": total, "page": page}, nil
+}
+
+func consoleUsage(ctx context.Context, s *store.Store, by string) (consoleRow, error) {
+	if by == "model" {
+		return consoleModelUsage(ctx, s)
+	}
+	var rows []store.UsageRow
+	var err error
+	switch by {
+	case "", "goal":
+		rows, err = s.Usage(ctx, "")
+	case "stage":
+		rows, err = s.StageUsage(ctx)
+	default:
+		return nil, consoleInvalid("by must be goal, stage or model")
+	}
+	if err != nil {
+		return nil, err
+	}
+	result := []consoleRow{}
+	var total store.UsageRow
+	for _, row := range rows {
+		result = append(result, consoleUsageRow(row))
+		total.Runs += row.Runs
+		total.Failed += row.Failed
+		total.Input += row.Input
+		total.Cached += row.Cached
+		total.Output += row.Output
+	}
+	return consoleRow{"rows": result, "total": consoleUsageRow(total)}, nil
+}
+
+func consoleUsageRow(row store.UsageRow) consoleRow {
+	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output}
+}

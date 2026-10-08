@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -30,6 +31,9 @@ type Git interface {
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
+	Fetch(context.Context, string, string) (gitops.CommandResult, error)
+	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
+	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
 	AddWorktree(context.Context, string, string, string) error
 	RemoveWorktree(context.Context, string, string) error
 	PrepareIntegration(context.Context) (string, error)
@@ -45,6 +49,19 @@ type Git interface {
 	DiffStat(context.Context, string, string) ([]byte, error)
 }
 
+// Hosting is the release consumer's contract. Records contain every invocation,
+// including both the merge and the following mergeCommit query in MergePR.
+type Hosting interface {
+	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
+	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
+	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)
+	PRHead(context.Context, int) (string, []gitops.CommandResult, error)
+	ReadyPR(context.Context, int) ([]gitops.CommandResult, error)
+	MergePR(context.Context, int) (string, []gitops.CommandResult, error)
+}
+
+var _ Hosting = gitops.GitHub{}
+
 type Gate interface {
 	Run(context.Context, string, [][]string, gate.Options) (gate.Report, error)
 }
@@ -57,10 +74,11 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 }
 
 type Role struct {
+	Fallback                             []codex.Target
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
@@ -74,6 +92,8 @@ type Deps struct {
 	Store                                 *store.Store
 	Git                                   Git
 	Gate                                  Gate
+	Hosting                               Hosting
+	ReleaseBranch                         string
 	Provider                              agent.Provider
 	Clock                                 Clock
 	Limits                                Limits
@@ -98,9 +118,21 @@ type outcome struct {
 	err   error
 }
 type job struct {
-	task   graph.Task
-	cancel context.CancelFunc
-	done   chan outcome
+	task      graph.Task
+	cancel    context.CancelFunc
+	done      chan outcome
+	mu        sync.Mutex
+	last      attemptRun
+	switching bool // guarded by mu and the engine's stageMu
+}
+
+// Kept after close, until the worker opens its next run.
+type attemptRun struct {
+	id            int64
+	stage         string
+	open          bool
+	round         int
+	continuedFrom int64
 }
 
 type Engine struct {
@@ -108,7 +140,15 @@ type Engine struct {
 	wake                    chan struct{}
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
+	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *maestroJob
+	brief                   *maestroJob
+	release                 *maestroJob
+	finishedGoals           map[string]bool
+	releasePending          bool
+	releaseChanged          bool
+	releaseStartup          bool
+	releaseRetried          int64
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool
@@ -117,16 +157,20 @@ type Engine struct {
 	authPaused              bool
 	authStamp               time.Time
 	authProvider            string
+	authStage               string
 	authNotified            map[int64]bool
 	stateMu                 sync.Mutex
 	state                   runState
 	buildChecked, buildOn   bool
-	buildHead               string
-	buildFailed             map[string]bool
+	buildHead, buildTried   string
 	building                *buildJob
+	switching               *buildReady
 }
 
 func New(deps Deps) *Engine {
+	if deps.Roles.Briefer.Model == "" && len(deps.Roles.Briefer.Fallback) == 0 {
+		deps.Roles.Briefer = deps.Roles.Maestro
+	}
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}

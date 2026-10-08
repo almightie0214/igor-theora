@@ -10,17 +10,29 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// ChangedFiles contains the two Git views verbatim, including rename and stat
-// details. It is a fresh worktree snapshot, not a model-authored file list.
-func checkpointMechanical(ctx context.Context, spec Spec, items []codex.Item, removed []int) (checkpoint, error) {
+// checkpointChangedFiles is a fresh worktree snapshot, not a model-authored
+// file list. Both Git views empty yields []. Otherwise porcelain status and
+// diff stat are stored in that order, including a blank side.
+func checkpointChangedFiles(ctx context.Context, spec Spec) ([]string, error) {
 	var status, stat strings.Builder
 	if err := readGit(ctx, spec.Worktree, &status, "status", "--porcelain"); err != nil {
-		return checkpoint{}, err
+		return nil, err
 	}
 	if err := readGit(ctx, spec.Worktree, &stat, "diff", "--stat", "--no-ext-diff", "--no-textconv", "--end-of-options", spec.BaseCommit, "--"); err != nil {
+		return nil, err
+	}
+	if status.Len() == 0 && stat.Len() == 0 {
+		return []string{}, nil
+	}
+	return []string{status.String(), stat.String()}, nil
+}
+
+func checkpointMechanical(ctx context.Context, spec Spec, items []codex.Item, removed []int) (checkpoint, error) {
+	changed, err := checkpointChangedFiles(ctx, spec)
+	if err != nil {
 		return checkpoint{}, err
 	}
-	result := checkpoint{ChangedFiles: []string{status.String(), stat.String()}}
+	result := checkpoint{ChangedFiles: changed}
 	outputs := make(map[string]string)
 	for _, index := range removed {
 		item := items[index]

@@ -9,6 +9,7 @@ import (
 )
 
 func TestInputCapDerivedFromContextTokens(t *testing.T) {
+	t.Parallel()
 	const cap = 2520000
 	for _, count := range []int{cap, cap + 1} {
 		items := []codex.Item{{Kind: "message", Role: "user", Text: "packet"},

@@ -1,0 +1,338 @@
+import * as V from '/static/views.js';
+const $ = id => document.getElementById(id);
+const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
+const route = location.pathname;
+const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
+const home = route.startsWith('/task/')?'/tasks':route;
+let openedRoute = false;
+const screen = route.startsWith('/settings')?'settings':route.startsWith('/task/')?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
+$('title').textContent=titles[screen];
+$('goal-filter').hidden=screen!=='tasks';
+$('search').hidden=!['tasks','done'].includes(screen);
+try { document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'; state.quota=localStorage.getItem('quota')||'codex'; } catch {}
+const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
+$('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);};
+$('collapse').onclick=()=>document.body.classList.toggle('collapsed');
+$('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttribute('aria-expanded',String(!$('inbox').hidden)); };
+$('close-detail').onclick=()=>{state.selected='';state.detailSerial++;state.logSerial++;$('detail').hidden=true;history.replaceState(null,'',home);};
+$('expand').onclick=()=>$('detail').classList.toggle('expanded');
+$('raw').onchange=()=>{state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
+for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{
+ $('detail-log').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
+};
+async function get(path) {
+ const response=await fetch(path,{cache:'no-store'});
+ if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+ return response.json();
+}
+function fail(error) { $('notice').textContent=error.message; }
+function header(d) {
+ $('project-list').innerHTML=`<small>프로젝트</small><a href="/projects"><span class="avatar">${V.esc(d.project.name[0])}</span> ${V.esc(d.project.name)}<small>${V.esc(d.project.branch)}</small></a>`;
+ $('counts').innerHTML=['blocked','running','ready','pending'].map(k=>`${k[0].toUpperCase()+k.slice(1)} ${d.counts[k]}`).join(' · ')+` · <a href="/done">완료 ${d.counts.done} →</a>`;
+ const e=d.engine;
+ $('engine').innerHTML=`<span title="revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit}">${e.restarting?'재시작 중':e.state} · pid ${e.pid||'—'}</span> ${V.actionButton(e.state==='running'?'엔진 정지':'엔진 시작',e.state==='running'?'engine-stop':'engine-start','title="UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."')}${e.next_ready?' 새 버전 있음 '+V.actionButton('UI 재시작','ui-restart'):''}`;
+ const selected=$('goal-filter').value;
+ const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(g.title)} · ${V.esc(g.id)}</option>`).join('');
+ if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
+ $('inbox-count').textContent=d.inbox.length;
+ $('inbox').innerHTML='<h2>받은편지함</h2>'+(d.inbox.map(n=>{
+  const text=`<strong>${V.esc(n.title)}</strong> ${V.badge(n.kind)}${n.task?`<small>${V.esc(n.goal+'/'+n.task)}</small>`:''}<p>${V.esc(n.text)}</p><small>${V.relative(n.at)}</small>`;
+  if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`;
+  if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
+  if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  return `<div class="inbox-item">${text}</div>`;
+ }).join('')||V.empty('확인할 알림이 없습니다.'));
+}
+function quotas() {
+ const q=V.quotaChoice(state.quotas,state.quota);
+ if (!q) return;
+ const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
+ const open=$('quota-menu')?.open;
+ $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary>${V.esc(q.provider)} · ${V.esc(q.name || q.key)} ${V.accountBadge(q)}<small>${V.esc(q.key)}</small><small>${top?V.esc(top.label)+' · '+top.used_percent+'%':'한도 정보 없음'}</small></summary><div id="quota-list"><h3>Provider 한도</h3>${V.actionButton(state.quotaPending?'조회 중…':'새로고침','quota',state.quotaPending?'disabled aria-busy="true"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'')}${[...new Set(state.quotas.map(p=>p.provider))].map(provider=>`<button data-quota="${V.esc(provider)}">${V.esc(provider)} 선택</button>`).join('')}${state.quotas.map(V.quotaDetails).join('')}</div></details>`;
+}
+function board() {
+ if (!$('board')) $('content').innerHTML='<div id="board"></div>';
+ const q=$('search').value.toLowerCase(), goal=$('goal-filter').value;
+ const rows=state.snapshot.tasks.filter(t=>(!goal||t.goal===goal)&&`${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
+ for (const status of ['blocked','running','ready','pending']) {
+  let group=$('group-'+status);
+  if (!group) { group=document.createElement('details');group.id='group-'+status;group.className='group';group.open=true;group.innerHTML=`<summary></summary><table><thead><tr>${['Goal','Task id','제목','상태','attempt','touches','갱신'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody></tbody></table><div class="empty" hidden>Task가 없습니다.</div>`;$('board').append(group); }
+  const tasks=rows.filter(t=>t.status===status);
+  group.querySelector('summary').textContent=`${status[0].toUpperCase()+status.slice(1)} ${tasks.length}`;
+  group.querySelector('.empty').hidden=tasks.length>0;
+  const body=group.querySelector('tbody'), existing=new Map([...body.children].map(tr=>[tr.dataset.task,tr]));
+  for (const t of tasks) {
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t);
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');
+   if (row.innerHTML!==html) row.innerHTML=html;
+   body.append(row);existing.delete(key);
+  }
+  for (const row of existing.values()) row.remove();
+ }
+}
+async function view(serial) {
+ if (screen==='tasks') {board();return;}
+ if (screen==='projects') {$('content').innerHTML=V.projects(state.snapshot);return;}
+ if (screen==='done') {
+  const data=await get(`/api/done?q=${encodeURIComponent($('search').value)}&page=${state.page}`);
+  if (serial!==state.serial) return;
+  $('content').innerHTML=V.doneTable(data);
+  $('prev').onclick=()=>{state.page--;refresh();};$('next').onclick=()=>{state.page++;refresh();};return;
+ }
+ if (screen==='usage') {
+  const data=await get('/api/usage?by='+(state.usage==='account'?'goal':state.usage));
+  if (serial!==state.serial) return;
+  $('content').innerHTML=`<nav class="tabs">${[['goal','Goal별'],['stage','역할별'],['account','계정별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`+(state.usage==='account'?V.usageSummary(data.total)+V.accountUsage(state.quotas):V.usage(data));return;
+ }
+ if (state.settings && route==='/settings/notify') {
+  const data=await get('/api/settings');
+  if(serial!==state.serial)return;
+  state.settings.telegram=data.telegram;
+  $('telegram-state').innerHTML=V.telegramState(data.telegram);
+  state.settingsDirty=false;
+  return;
+ }
+ if (!state.settings || state.settingsDirty || state.loginPending) {
+  // Snapshot wakes neither cancel this read nor start another model query.
+  if(state.settingsBusy)return;
+  state.settingsBusy=true;
+  const settingsSerial=state.settingsSerial;
+  try {
+   const data=await get('/api/settings');
+   if(settingsSerial!==state.settingsSerial)return;
+   if(state.loginPending && loginDone(data))state.loginPending=null;
+   state.settings=data;
+   $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+   for (const card of document.querySelectorAll('.role')) {
+    bindRoleEntries(card);
+    
+   }
+   state.settingsDirty=false;
+  } finally {
+   state.settingsBusy=false;
+   // Keep explicit writes and a login-completion wake that arrived mid-read.
+   if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
+  }
+ }
+}
+function bindRoleEntries(card) {
+ for(const entry of card.querySelectorAll('.role-entry')) {
+  entry.querySelector('[name=provider]').onchange=()=>{card.dataset.edited='true';roleEffort(entry);roleBadges();rolesDirty();};
+  entry.querySelector('[name=fast]').onchange=()=>{card.dataset.edited='true';rolesDirty();};
+  roleEffort(entry);
+ }
+}
+function roleBadges() {
+ for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,entry.querySelector('[name=provider]').value);
+}
+function editRole(action,button) {
+ const card=button.closest('.role');card.dataset.edited='true';
+ const name=card.dataset.role, entries=readRoles()[name], index=Number(button.dataset.index);
+ if(action==='role-add')entries.push({...entries[entries.length-1]});
+ if(action==='role-delete' && entries.length>1)entries.splice(index,1);
+ const next=index+(action==='role-up'?-1:1);
+ if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
+ card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas)).join('');
+ bindRoleEntries(card);rolesDirty();
+}
+function roleEffort(card) {
+ const provider=card.querySelector('[name=provider]').value, range=card.querySelector('[name=effort]');
+ const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider];
+ if (!levels.includes(range.dataset.current)) levels.push(range.dataset.current);
+ range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
+ range.oninput=()=>{card.closest('.role').dataset.edited='true';range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
+ const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
+ const list=card.querySelector('datalist');list.innerHTML=(state.settings.models[provider]||[]).map(m=>`<option value="${V.esc(m)}">`).join('');
+}
+const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
+function loginDone(data) {
+ const pending=state.loginPending;
+ return data.accounts.some(a=>a.provider===pending.provider && !pending.keys.includes(a.key)) ||
+  (data.login_error?.provider===pending.provider && JSON.stringify(data.login_error)!==pending.error);
+}
+async function refresh(reloadSettings=false) {
+ // Carry a write's refresh obligation across newer SSE/snapshot requests.
+ // Only an applied settings response clears it, never a discarded response.
+ if(reloadSettings){state.settingsDirty=true;state.settingsSerial++;}
+ const serial=++state.serial;
+ try {
+  const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
+  if (serial!==state.serial) return;
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;roleBadges();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
+ } catch(error) {if(serial===state.serial)fail(error);}
+}
+async function openTask(key) {
+ history.replaceState(null,'','/task/'+key);
+ const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;$('detail').hidden=false;$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();
+ try {
+  const task=await get('/api/task/'+key);
+  if(serial!==state.detailSerial)return;
+  $('detail-heading').innerHTML='<div id="detail-facts"></div><textarea id="task-message" placeholder="답변 · 지시" hidden></textarea>';
+  $('detail-overview').innerHTML=V.taskOverview(task);taskFacts(task);await loadLog();
+ } catch(error) {if(serial===state.detailSerial)fail(error);}
+}
+function taskFacts(task) {
+ const actions=task.status==='blocked'?V.actionButton('재시도','retry')+(task.blocked_reason.startsWith('needs_input:')?V.actionButton('답변','answer'):''):task.status==='running'?V.actionButton('지시','tell'):'';
+ $('detail-facts').innerHTML=`<small>${V.esc(V.taskKey(task))}</small><h2>${V.esc(task.title)}</h2>${V.badge(task.status)} · attempt ${task.attempt}<p>${actions}</p>`;
+ // Keep the same input node and its draft even when a wake changes Task status.
+ $('task-message').hidden=!actions&&!$('task-message').value;
+}
+async function refreshTask(snapshotSerial) {
+ const key=state.selected, serial=state.detailSerial;
+ const task=await get('/api/task/'+key);
+ if(serial!==state.detailSerial||snapshotSerial!==state.serial||!$('detail-facts'))return;
+ taskFacts(task);
+ const data=$('overview-data'), html=V.taskOverviewData(task);
+ if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
+}
+async function loadLog() {
+ if(!state.selected)return;
+ if(state.logBusy){state.logDirty=true;return;}
+ state.logBusy=true;state.logDirty=false;
+ const serial=state.logSerial,key=state.selected,raw=$('raw').checked;
+ const box=$('detail-log'),bottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
+ try {
+  if(raw) {
+   const response=await fetch('/log/'+key,{cache:'no-store'});if(!response.ok)throw new Error(await response.text());
+   const text=await response.text();if(serial===state.logSerial&&$('raw').checked){box.textContent=text;box.classList.add('raw');}
+  } else {
+   const runs=await get('/api/log/'+key+'?after='+state.after);
+   if(serial!==state.logSerial||$('raw').checked)return;
+   box.classList.remove('raw');
+   for(const run of runs) {
+    let section=$('log-run-'+run.run);
+    if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';}
+    box.append(section);
+    section.classList.toggle('run-open',!!run.open);
+    section.firstChild.textContent=run.header;
+    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(stampTime(e.at))}">${new Date(e.at).toLocaleTimeString()}</time><span>${V.badge(e.label)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
+   }
+   if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
+  }
+  if(bottom)box.scrollTop=box.scrollHeight;
+ }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
+}
+function quotaProgress() {
+ if (state.quotaPending && state.quotas.some(q=>[q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending))) finishQuota();
+}
+function finishQuota() {
+ clearTimeout(state.quotaTimer);state.quotaTimer=null;state.quotaPending=0;
+}
+async function refreshQuota() {
+ if(state.quotaPending)return;
+ state.quotaPending=Date.now();
+ state.quotaTimer=setTimeout(()=>{finishQuota();quotas();},30000);
+ quotas();
+ try {await post('/quota/refresh',{});await refresh();}
+ catch(error){finishQuota();quotas();fail(error);}
+}
+function readRoles() {
+ const roles={};
+ for(const card of document.querySelectorAll('.role')) {
+  roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
+   const input=name=>entry.querySelector(`[name=${name}]`);
+   return {provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
+  });
+ }
+ for(const name of ['maestro','briefer']) {
+  const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
+  if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
+ }
+ return roles;
+}
+function rolesDirty() {
+ if(!$('save-roles'))return;
+ const roles=readRoles();
+ const changed=Object.entries(roles).some(([name,entries])=>entries.length!==state.settings.roles[name].length || entries.some((role,index)=>Object.entries(role).some(([key,value])=>{
+  let saved=state.settings.roles[name][index][key]??(key==='context_tokens'?0:'');
+  if(key==='service_tier'&&!saved)saved='default';
+  return value!==saved;
+ })));
+ for(const card of document.querySelectorAll('.role')) {
+  const name=card.dataset.role, inherited=state.settings.roles_inherited?.[name];
+  const follows=inherited && card.dataset.edited!=='true';
+  card.querySelector('.role-inherited').textContent=follows?inherited+' 설정을 따름':'';
+  if(follows) {
+   card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas)).join('');
+   bindRoleEntries(card);
+  }
+ }
+ $('save-roles').disabled=state.writeBusy||!changed;
+}
+document.addEventListener('input',event=>{const card=event.target.closest('.role');if(card){card.dataset.edited='true';rolesDirty();}});
+async function post(path,data,form=false) {
+ const response=await fetch(path,{method:'POST',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
+ const text=await response.text();
+ let result;try{result=JSON.parse(text);}catch{result={message:text};}
+ if(!response.ok)throw new Error(result.error||result.message||String(response.status));
+ return result;
+}
+function goalDialog() {
+ let dialog=$('goal-dialog');
+ if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<h2>Goal 추가</h2><label>Goal JSON<textarea id="goal-json" rows="16" cols="70"></textarea></label><p id="goal-error"></p><button data-action="goal-submit">추가</button><button data-action="goal-cancel">취소</button>';document.body.append(dialog);}
+ dialog.showModal();
+}
+async function writeAction(button) {
+ const action=button.dataset.action;
+ if(action==='goal-add'){goalDialog();return;}
+ if(action==='goal-cancel'){$('goal-dialog').close();return;}
+ if(action==='quota'){await refreshQuota();return;}
+  if(action.startsWith('role-')){editRole(action,button);return;}
+ if(action==='accounts-refresh'){await refresh(true);return;}
+ // A second request must not erase observation of the first login's result.
+ if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}
+ if(state.writeBusy)return;
+ state.writeBusy=true;button.disabled=true;
+ // Open synchronously so OAuth isn't blocked as an unsolicited popup.
+ const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
+ if(popup)popup.opener=null;
+ try {
+  if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
+  const result=await sendAction(action,button);
+  if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
+  if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
+  if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
+  if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
+  if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':action==='ui-stop'?'UI 종료 요청됨':'저장되었습니다.';
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'));
+ }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ finally{state.writeBusy=false;button.disabled=false;rolesDirty();}
+}
+async function sendAction(action,button) {
+ if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);
+ if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
+ if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
+ if(action==='roles'){const roles=readRoles();const result=await post('/settings/roles',{revision:state.settings.revision,roles});return {...result,savedRoles:roles};}
+ if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}
+ if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
+ if(action==='provider-order') {
+  const provider=button.dataset.provider,accounts=state.settings.accounts.filter(a=>a.provider===provider).map(a=>a.key);
+  const index=accounts.indexOf(button.dataset.account),next=index+Number(button.dataset.step);
+  if(index<0||next<0||next>=accounts.length)throw new Error('계정 순서를 새로고침하세요.');
+  [accounts[index],accounts[next]]=[accounts[next],accounts[index]];
+  return post('/provider/order',{provider,accounts});
+ }
+ if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
+ if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
+ return post('/'+action.replace('-','/'),{});
+}
+const stampTime=V.stamp;
+document.addEventListener('click',event=>{
+ const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
+ const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
+ const quota=event.target.closest('[data-quota]');if(quota){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
+ const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;refresh();}
+});
+document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);});
+$('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
+let fallback;
+const events=new EventSource('/events');
+events.onopen=()=>{clearInterval(fallback);fallback=null;};
+// Routine wakes refresh the sidebar from /api/quotas, not model candidates.
+// Account settings are fetched on entry, explicit writes/refresh, or a pending login.
+// The notification tab retains its existing Telegram status refresh.
+events.addEventListener('changed',()=>refresh());events.addEventListener('engine',()=>refresh());
+events.onerror=()=>{if(!fallback)fallback=setInterval(refresh,60000);};
+for(const link of document.querySelectorAll('#sidebar nav a'))if(link.textContent.includes(titles[screen]))link.classList.add('active');
+refresh();

@@ -169,6 +169,27 @@ func TestEncodeInvalidItems(t *testing.T) {
 	}
 }
 
+func TestClaudeBodyOmitsOutputSchema(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["notes"],"properties":{"notes":{"type":["array","null"],"items":{"type":"string"}}}}`)
+	req := codex.Request{
+		Model: "claude-opus-4-6", Effort: "high", Instructions: "Implement the task.",
+		Items:        []codex.Item{{Kind: "message", Role: "user", Text: "summarize"}},
+		OutputSchema: schema,
+	}
+	with, err := Options(nil).Encode(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.OutputSchema = nil
+	without, err := Options(nil).Encode(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(with, without) || bytes.Contains(with, []byte("json_schema")) || bytes.Contains(with, schema) {
+		t.Fatalf("OutputSchema changed Claude body: %s", with)
+	}
+}
+
 func TestEncodeEmptyRequest(t *testing.T) {
 	encoded, err := Options(nil).Encode(codex.Request{})
 	if err != nil {

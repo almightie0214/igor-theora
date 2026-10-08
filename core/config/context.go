@@ -39,19 +39,34 @@ func validateRoles(roles Roles) error {
 		{"implementer", roles.Implementer},
 		{"reviewer", roles.Reviewer},
 		{"maestro", roles.Maestro},
+		{"briefer", roles.Briefer},
 	} {
-		name, role := entry.name, entry.role
+		if err := validateRoleList(entry.name, entry.role); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRoleList(name string, list Role) error {
+	seen := make(map[string]bool)
+	for _, role := range list.Entries() {
 		switch role.Provider {
 		case "codex", "claude", "xai":
 		default:
 			return fmt.Errorf("roles.%s.provider must be codex, claude, or xai", name)
 		}
-		if role.ServiceTier != "" && role.Provider != "codex" {
+		if role.ServiceTier != "" && role.ServiceTier != "default" && role.Provider != "codex" {
 			return fmt.Errorf("roles.%s.service_tier는 codex provider에만 쓴다", name)
 		}
 		if role.ContextTokens < 0 {
 			return fmt.Errorf("roles.%s.context_tokens must not be negative", name)
 		}
+		key := role.Provider + "/" + role.Model
+		if seen[key] {
+			return fmt.Errorf("roles.%s duplicate target %s", name, key)
+		}
+		seen[key] = true
 	}
 	return nil
 }

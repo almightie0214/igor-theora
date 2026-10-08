@@ -24,8 +24,8 @@ func TestRoleValidationOrder(t *testing.T) {
 		{"negative context", Role{Provider: "codex", ContextTokens: -1}, contextError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			roles := Roles{Implementer: tc.bad, Reviewer: tc.bad, Maestro: tc.bad}
-			testRoleErrors(t, roles, [3]string{tc.message, tc.message, tc.message})
+			roles := Roles{Implementer: tc.bad, Reviewer: tc.bad, Maestro: tc.bad, Briefer: tc.bad}
+			testRoleErrors(t, roles, [4]string{tc.message, tc.message, tc.message, tc.message})
 		})
 	}
 	t.Run("role order before field order", func(t *testing.T) {
@@ -33,14 +33,16 @@ func TestRoleValidationOrder(t *testing.T) {
 			Implementer: Role{Provider: "codex", ContextTokens: -1},
 			Reviewer:    Role{Provider: "xai", ServiceTier: "priority"},
 			Maestro:     Role{Provider: "other"},
+			Briefer:     Role{Provider: "codex", ContextTokens: -1},
 		}
-		testRoleErrors(t, roles, [3]string{contextError, tierError, providerError})
+		testRoleErrors(t, roles, [4]string{contextError, tierError, providerError, contextError})
 	})
 	t.Run("valid roles", func(t *testing.T) {
 		roles := Roles{
 			Implementer: Role{Provider: "codex", ServiceTier: " arbitrary value ", ContextTokens: 123},
 			Reviewer:    Role{Provider: "claude"},
 			Maestro:     Role{Provider: "xai"},
+			Briefer:     Role{Provider: "codex"},
 		}
 		if err := validateRoles(roles); err != nil {
 			t.Fatalf("valid roles rejected: %v", err)
@@ -49,9 +51,9 @@ func TestRoleValidationOrder(t *testing.T) {
 	t.Run("omitted maestro inherits invalid tier", testInheritedTierError)
 }
 
-func testRoleErrors(t *testing.T, roles Roles, messages [3]string) {
+func testRoleErrors(t *testing.T, roles Roles, messages [4]string) {
 	valid := Role{Provider: "codex"}
-	for index, name := range []string{"implementer", "reviewer", "maestro"} {
+	for index, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
 		want := fmt.Sprintf("roles.%s.%s", name, messages[index])
 		for iteration := 0; iteration < 100; iteration++ {
 			if err := validateRoles(roles); err == nil || err.Error() != want {
@@ -65,6 +67,8 @@ func testRoleErrors(t *testing.T, roles Roles, messages [3]string) {
 			roles.Reviewer = valid
 		case "maestro":
 			roles.Maestro = valid
+		case "briefer":
+			roles.Briefer = valid
 		}
 	}
 	if err := validateRoles(roles); err != nil {

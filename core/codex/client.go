@@ -18,12 +18,17 @@ type Options struct {
 	Encode        func(Request) ([]byte, error)
 	Decode        func(io.Reader) (Response, error)
 	Headers       func(run string) map[string]string
+	Limit         func(http.Header, []byte) error
 	Now           func() time.Time
 	Wait          func(context.Context, time.Duration) error
 	Logger        *slog.Logger
 	IdleTimeout   time.Duration
 
-	CatalogURL string
+	CatalogURL       string
+	QuotaURL         string
+	ModelsURL        string
+	QuotaFromHeaders func(http.Header) (Quota, bool)
+	NoRefresh        bool
 }
 
 type Client struct {
@@ -68,19 +73,18 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
 	}
-	_, _, expires, _ := c.auth.credentials()
-	refreshed := !c.opts.Now().Add(60 * time.Second).Before(expires)
-	if refreshed {
-		if err := c.auth.Refresh(ctx, c); err != nil {
-			return Response{}, err
-		}
+	refreshed, err := c.prepareAuth(ctx)
+	if err != nil {
+		return Response{}, err
 	}
 	return c.complete(ctx, req, body, refreshed)
 }
 
 func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
+	var known []string
 	for retries := 0; ; {
-		resp, secrets, err := c.send(ctx, req.cacheID(), body)
+		resp, sent, err := c.send(ctx, req.cacheID(), body)
+		known = append(known, sent.secrets...)
 		if ctx.Err() != nil {
 			if resp != nil {
 				resp.Body.Close()
@@ -89,55 +93,123 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		}
 		if err == nil && resp.StatusCode == http.StatusUnauthorized && !refreshed {
 			resp.Body.Close()
-			refreshed = true
-			if err := c.auth.Refresh(ctx, c); err != nil {
+			if c.opts.NoRefresh {
+				return Response{}, ErrTokenExpired
+			}
+			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
+			if err != nil {
 				return Response{}, err
 			}
 			continue
 		}
-		if err == nil && !retryStatus(resp.StatusCode) {
-			return c.readResponse(ctx, resp, secrets)
-		}
-		delay := time.Duration(2<<retries) * time.Second
-		if resp != nil {
-			delay = c.retryDelay(resp, req.RunID, delay, secrets)
-			resp.Body.Close()
-		}
-		if retries == 5 {
-			return Response{}, fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
-		}
-		if err := c.opts.Wait(ctx, delay); err != nil {
-			return Response{}, err
+		again, result, done := c.finishSend(ctx, req, resp, err, known, retries)
+		if !again {
+			return result, done
 		}
 		retries++
 	}
+}
+
+func closeResponse(resp *http.Response) {
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+}
+
+// finishSend applies the 429 limit hook, then the existing backoff.
+// A hook error ends the call. The sixth failure is exhausted only when that
+// failure is still a 429; 408, 5xx, and connection failures stay unavailable.
+func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string, retries int) (bool, Response, error) {
+	body, stop := c.accountLimit(ctx, resp, sendErr, known)
+	if ctx.Err() != nil {
+		closeResponse(resp)
+		return false, Response{}, ctx.Err()
+	}
+	if stop != nil {
+		if resp != nil {
+			// Record the same 429 headers as the backoff path, then stop.
+			c.retryDelay(resp, req.RunID, 0, known)
+		}
+		closeResponse(resp)
+		return false, Response{}, stop
+	}
+	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
+		result, err := c.readResponse(ctx, resp, known)
+		// An overloaded failed stream shares the 408/5xx loop. Status, items,
+		// and usage are discarded so a later observer cannot treat them as auth.
+		if code, message, ok := overloadedFailed(result, err); ok {
+			return c.retryOverloaded(ctx, req, resp, known, retries, code, message)
+		}
+		return false, result, err
+	}
+	delay := time.Duration(2<<retries) * time.Second
+	if resp != nil {
+		delay = c.retryDelay(resp, req.RunID, delay, known)
+		closeResponse(resp)
+	}
+	if retries == 5 {
+		return false, Response{}, retryLimitResult(resp, sendErr, body, limitSecrets(known, c.auth))
+	}
+	if err := c.opts.Wait(ctx, delay); err != nil {
+		return false, Response{}, err
+	}
+	return true, Response{}, nil
 }
 
 func retryStatus(status int) bool {
 	return status == 408 || status == 429 || status >= 500
 }
 
-func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, []string, error) {
+// overloadedFailed is an SSE response.failed that is a server outage.
+// The caller retries it like a 5xx and does not keep the failed response.
+func overloadedFailed(result Response, err error) (string, string, bool) {
+	if err != nil || result.Status != "failed" {
+		return "", "", false
+	}
+	switch result.ErrorCode {
+	case "server_is_overloaded", "server_error":
+		return result.ErrorCode, result.Error, true
+	default:
+		return "", "", false
+	}
+}
+
+func (c *Client) retryOverloaded(ctx context.Context, req Request, resp *http.Response, known []string, retries int, code, message string) (bool, Response, error) {
+	delay := time.Duration(2<<retries) * time.Second
+	if resp != nil {
+		delay = c.retryDelay(resp, req.RunID, delay, known)
+		closeResponse(resp)
+	}
+	if retries == 5 {
+		return false, Response{}, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable)
+	}
+	if err := c.opts.Wait(ctx, delay); err != nil {
+		return false, Response{}, err
+	}
+	return true, Response{}, nil
+}
+
+func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, authValues, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.URL, bytes.NewReader(body))
 	if err != nil {
-		return nil, nil, fmt.Errorf("invalid model endpoint")
+		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
-	access, _, _, secrets := c.auth.credentials()
+	sent := c.auth.credentials()
 	for key, value := range c.opts.Headers(run) {
 		req.Header.Set(key, value)
 	}
 	// These transport headers are required regardless of the protocol hook.
-	req.Header.Set("Authorization", "Bearer "+access)
+	req.Header.Set("Authorization", "Bearer "+sent.access)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	response, err := c.http.Do(req)
-	return response, secrets, err
+	return response, sent, err
 }
 
 func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string) (Response, error) {
 	defer resp.Body.Close()
 	secrets = append(secrets, c.auth.secretValues()...)
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if ctx.Err() != nil {
 			return Response{}, ctx.Err()
@@ -149,13 +221,21 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		if c.auth.Provider == "claude" && resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "prompt is too long") {
 			return Response{}, fmt.Errorf("%w (HTTP 400): %s", ErrContextOverflow, message)
 		}
-		return Response{}, &ErrProviderRejected{resp.StatusCode, message}
+		if resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "model is not supported") {
+			return Response{}, &ErrModelUnsupported{Status: resp.StatusCode, Body: message}
+		}
+		return Response{}, &ErrProviderRejected{Status: resp.StatusCode, Body: message}
 	}
 	result, err := c.opts.Decode(resp.Body)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}
 	result.Error = safeBody([]byte(result.Error), secrets...)
+	if c.opts.QuotaFromHeaders != nil {
+		if q, ok := c.opts.QuotaFromHeaders(resp.Header); ok {
+			result.Quota = &q
+		}
+	}
 	return result, err
 }
 

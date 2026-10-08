@@ -18,6 +18,7 @@ import (
 )
 
 func TestEventsCompactConvertsAndVerifies(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	first := seedCompactRun(t, s, 1)
@@ -167,6 +168,7 @@ func assertCompactLock(t *testing.T, dir string) {
 }
 
 func TestEventsCompactSuccessAndArguments(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedCompactRun(t, s, 1)

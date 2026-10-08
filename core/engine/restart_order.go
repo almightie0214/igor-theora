@@ -108,12 +108,16 @@ func checkContinuedLink(run, prev store.Run, id int64) error {
 	return nil
 }
 
+func sameAsInterrupted(run store.Run) bool {
+	return run.Status == "interrupted" || providerFailure(run)
+}
+
 func validAttemptStep(prev, run store.Run) bool {
 	if run.Stage == "implement" {
 		return validImplementStep(prev, run)
 	}
 	if (run.Stage == "gate" || run.Stage == "review") && prev.Stage == "implement" && run.Round+1 == prev.Round {
-		return prev.Status == "interrupted"
+		return sameAsInterrupted(prev)
 	}
 	if run.Round != prev.Round {
 		return false

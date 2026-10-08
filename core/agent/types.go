@@ -49,11 +49,14 @@ const (
 type Spec struct {
 	Role, Worktree, BaseCommit, CandidateCommit string
 	Actions                                     Actions
+	Brief                                       BriefActions
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string
+	Fallback                                          []codex.Target
+	PriorTarget                                       codex.TargetAccount
 	Prior                                             *Conversation
 	// ContextTokens is the role's model window supplied by the engine.
 	ContextTokens int

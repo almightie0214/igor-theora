@@ -8,6 +8,7 @@ import (
 )
 
 func TestMaestroDetachedWorktreeOwnership(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	path := filepath.Join(dir, ".theora", "worktrees", "maestro")

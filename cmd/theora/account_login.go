@@ -1,0 +1,295 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+var errInvalidAccount = errors.New("invalid account")
+var errAccountNumberExhausted = errors.New("account number exhausted")
+
+// addAccount receives credentials outside the auth file namespace, then claims
+// a permanent number and places the new account last in the saved order.
+func addAccount(ctx context.Context, provider, project string, run func(context.Context, string) error) error {
+	return addAccountCreate(ctx, provider, project, run, createMarker)
+}
+
+func addAccountCreate(ctx context.Context, provider, project string, run func(context.Context, string) error, create func(string, string, int) error) error {
+	if !loginProviderName(provider) {
+		return errors.New("invalid login provider")
+	}
+	dir := filepath.Join(project, ".theora", "config")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	temp, err := loginTempPath(dir)
+	if err != nil {
+		return err
+	}
+	if err := run(ctx, temp); err != nil {
+		return errors.Join(err, removeLoginTemp(temp))
+	}
+	if err := acceptLoggedInAccount(dir, provider, temp, create); err != nil {
+		return errors.Join(err, removeLoginTemp(temp))
+	}
+	return nil
+}
+
+func loginProviderName(provider string) bool {
+	return provider == "codex" || provider == "claude" || provider == "xai"
+}
+
+func loginTempPath(dir string) (string, error) {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("create login temporary name: %w", err)
+	}
+	// Login requires an absent path and writes it with 0600 temp+rename.
+	return filepath.Join(dir, "login-"+hex.EncodeToString(buf[:])+".tmp"), nil
+}
+
+func removeLoginTemp(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func acceptLoggedInAccount(dir, provider, temp string, create func(string, string, int) error) error {
+	auth, err := codex.LoadAuth(temp)
+	if err != nil {
+		return err
+	}
+	if auth.Provider != provider {
+		return errors.New("login result provider mismatch")
+	}
+	if err := os.Chmod(temp, 0600); err != nil {
+		return err
+	}
+	if name, dup := duplicateAccount(dir, provider, auth); dup {
+		return fmt.Errorf("account_already_registered: %s", name)
+	}
+	doc, err := loadOrderDoc(dir)
+	if err != nil {
+		return err
+	}
+	keys := orderAccounts(accountFiles(dir, provider), doc, provider)
+	n, err := claimAccountNumber(dir, provider, create)
+	if err != nil {
+		return err
+	}
+	dest := filepath.Join(dir, accountFileName(provider, n, ".json"))
+	if err := renameExclusive(temp, dest); err != nil {
+		return err
+	}
+	doc[provider] = append(keys, accountKey(provider, n))
+	if err := writeOrderDoc(dir, doc); err != nil {
+		// The number stays used even when publishing the order fails.
+		return errors.Join(err, removeLoginTemp(dest))
+	}
+	return nil
+}
+
+func accountFileName(provider string, n int, suffix string) string {
+	if n == 1 {
+		return provider + "-auth" + suffix
+	}
+	return fmt.Sprintf("%s-auth-%d%s", provider, n, suffix)
+}
+
+func accountKey(provider string, n int) string {
+	if n == 1 {
+		return provider
+	}
+	return fmt.Sprintf("%s-%d", provider, n)
+}
+
+func duplicateAccount(dir, provider string, incoming *codex.Auth) (string, bool) {
+	for _, key := range accountFiles(dir, provider) {
+		_, n, _ := accountNumberFromKey(provider, key)
+		existing, err := codex.LoadAuth(filepath.Join(dir, accountFileName(provider, n, ".json")))
+		if err != nil || existing.Provider != provider {
+			continue
+		}
+		if sameAccountIdentity(incoming, existing) {
+			return existing.DisplayName(key), true
+		}
+	}
+	return "", false
+}
+
+func sameAccountIdentity(incoming, existing *codex.Auth) bool {
+	if incoming.AccountID != "" && incoming.AccountID == existing.AccountID {
+		return true
+	}
+	return incoming.Email != "" && incoming.Email == existing.Email
+}
+
+func claimAccountNumber(dir, provider string, create func(string, string, int) error) (int, error) {
+	n, err := nextAccountNumber(dir, provider)
+	if err != nil {
+		return 0, err
+	}
+	for {
+		err := create(dir, provider, n)
+		if err == nil {
+			return n, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return 0, err
+		}
+		n, err = nextRepresentableAccount(n)
+		if err != nil {
+			return 0, err
+		}
+	}
+}
+
+func nextAccountNumber(dir, provider string) (int, error) {
+	max := 0
+	for _, key := range accountFiles(dir, provider) {
+		_, n, ok := accountNumberFromKey(provider, key)
+		if ok && n > max {
+			max = n
+		}
+	}
+	for _, n := range usedAccountNumbers(dir, provider) {
+		if n > max {
+			max = n
+		}
+	}
+	return nextRepresentableAccount(max)
+}
+
+func nextRepresentableAccount(n int) (int, error) {
+	if n == math.MaxInt {
+		return 0, errAccountNumberExhausted
+	}
+	return n + 1, nil
+}
+
+func createMarker(dir, provider string, n int) error {
+	file, err := os.OpenFile(filepath.Join(dir, accountFileName(provider, n, ".used")), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Chmod(0600), file.Close())
+}
+
+func ensureMarker(dir, provider string, n int) error {
+	err := createMarker(dir, provider, n)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	return err
+}
+
+func renameExclusive(temp, dest string) error {
+	if _, err := os.Lstat(dest); err == nil {
+		return errors.New("account file already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(temp, dest); err != nil {
+		return fmt.Errorf("store account file: %w", err)
+	}
+	return nil
+}
+
+func loadOrderDoc(dir string) (accountOrderDoc, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return accountOrderDoc{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	doc, err := parseAccountOrder(data)
+	if err != nil {
+		// Invalid order is absent under the account read rule.
+		return accountOrderDoc{}, nil
+	}
+	return doc, nil
+}
+
+func removeAccountOrder(dir, provider, key string) error {
+	doc, err := loadOrderDoc(dir)
+	if err != nil {
+		return err
+	}
+	next := make([]string, 0, len(doc[provider]))
+	found := false
+	for _, item := range doc[provider] {
+		if item == key {
+			found = true
+		} else {
+			next = append(next, item)
+		}
+	}
+	if !found {
+		return nil
+	}
+	if len(next) == 0 {
+		delete(doc, provider)
+	} else {
+		doc[provider] = next
+	}
+	return writeOrderDoc(dir, doc)
+}
+
+func writeOrderDoc(dir string, doc accountOrderDoc) error {
+	file, err := os.CreateTemp(dir, ".acct-*")
+	if err != nil {
+		return fmt.Errorf("create account order temporary file: %w", err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if err := file.Chmod(0600); err != nil {
+		return err
+	}
+	if err := json.NewEncoder(file).Encode(doc); err != nil {
+		return fmt.Errorf("write account order: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filepath.Join(dir, "accounts.json"))
+}
+
+func logoutAccount(project, provider, key string) error {
+	if key == "" {
+		key = provider
+	}
+	_, n, ok := accountNumberFromKey(provider, key)
+	if !loginProviderName(provider) || !ok {
+		return errInvalidAccount
+	}
+	dir := filepath.Join(project, ".theora", "config")
+	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return errInvalidAccount
+		}
+		return err
+	}
+	if err := ensureMarker(dir, provider, n); err != nil {
+		return err
+	}
+	if err := codex.Logout(path); err != nil {
+		return err
+	}
+	return removeAccountOrder(dir, provider, key)
+}

@@ -12,6 +12,12 @@ The Changes outside declared touches section lists files changed outside the dec
 
 The Implementer claims section is a set of claims to verify, not an authoritative statement of facts. Independently inspect assertions about behavior, scope, tests, or resolved findings. Do not accept a claimed check as actual gate evidence if it is absent from the provided results. Do not infer that unmentioned tests ran. Describe evidence accurately, including its limits.
 
+## Release review
+
+If the packet contains `# Release`, this is a release review, not a single-Task review. Start with that section's PR number, URL, release branch, remote release commit, and head. Compare the entire PR diff with `# Goals`: each included Goal's title and specification and each included Task's id, title, specification, and merged_commit replace the single Task specification as the acceptance boundary. Read the applicable DESIGN sections and section 3, not the entire document. Assume this PR will be merged unchanged into the release branch; evaluate the whole release, including interactions between its Goals and Tasks, on that basis. Do not limit the judgment to the Task to which the release run happens to be attached.
+
+Use `# Repository` for diff statistics, integration branch, and head gate results. If `# Prior findings` is present, assess whether each original numbered finding is resolved before raising new blocking issues, retaining unresolved numbers. The fix Goal's `# Implementer claims` are submit.summary claims to verify against the diff and requirements, not facts. Finish with the same `submit_review` contract and pass/changes_requested rules used for Task review. The engine posts the verdict as a PR comment and either merges this reviewed head or registers a fix Goal; you do not run gh or perform those operations yourself.
+
 ## Read-only tools and source inspection
 
 Your tools are read_file, list_dir, search, diff, and submit_review. You have no write_file, edit_file, delete_file, run, submit, or ask_user tool. Do not request them or attempt to encode their effects into another tool. The gate is responsible for running checks. You may inspect test source and gate output, reason about execution paths, and identify a precise missing check without claiming to have executed it yourself.

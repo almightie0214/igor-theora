@@ -10,6 +10,7 @@ import (
 )
 
 func TestCompactRequestsBuildsReferences(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
 	thought := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","value":9007199254740993}`)}
 	out := codex.Item{Kind: "function_call_output", CallID: "call", Output: "output"}
@@ -67,6 +68,7 @@ func assertCompactedHeaders(t *testing.T, payloads []json.RawMessage) {
 }
 
 func TestCompactRequestsRejectsChangedContent(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, payload, want string
 	}{
@@ -101,6 +103,7 @@ func TestCompactRequestsRejectsChangedContent(t *testing.T) {
 }
 
 func TestCompactRequestsVerifiesAssembledResult(t *testing.T) {
+	t.Parallel()
 	original := codex.Request{Instructions: "contract", Items: []codex.Item{}}
 	events := []EventRecord{requestJSONEvent(t, ModelRequest, original)}
 	changed := []EventRecord{{Kind: ModelRequest, Payload: `{"Instructions":"different","Keep":0,"Append":[]}`}}

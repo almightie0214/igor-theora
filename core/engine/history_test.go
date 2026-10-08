@@ -17,6 +17,7 @@ func TestE2ERetryWithUnavailableSalvagePatch(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"missing", "directory"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts, f.deps.Limits.MaxFixRounds = 1, 1
 			f.setGate(childArgs("content", "t1.txt", "corrected\n"))
@@ -70,6 +71,7 @@ func TestHistoryExcludesNonConsumingFailures(t *testing.T) {
 	for _, kind := range []graph.Failure{graph.Interrupted, graph.ProviderUnavailable, graph.ProviderRejected, graph.NeedsInput} {
 		for _, prior := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/prior=%t", kind, prior), func(t *testing.T) {
+				t.Parallel()
 				f := newFixture(t, oneTask(), nil)
 				if prior {
 					addHistoryRun(t, f, "implement", graph.ToolDenied, `{"summary":"Original implementation failure"}`)
@@ -84,17 +86,33 @@ func TestHistoryExcludesNonConsumingFailures(t *testing.T) {
 				if err := f.e.history(f.ctx, a); err != nil {
 					t.Fatal(err)
 				}
-				if !prior && a.packet.Previous != nil {
-					t.Fatalf("non-consuming failure created previous attempt: %+v", a.packet.Previous)
-				}
-				if prior && (a.packet.Previous == nil || a.packet.Previous.Failure != string(graph.ToolDenied) || a.packet.Previous.Summary != "Original implementation failure") {
-					t.Fatalf("non-consuming failure replaced actual failure: %+v", a.packet.Previous)
-				}
-				if kind == graph.NeedsInput && (a.packet.Operator == nil || a.packet.Operator.Answer != "Use option A") {
-					t.Fatalf("operator answer lost: %+v", a.packet.Operator)
-				}
+				checkNonConsumingHistory(t, a, kind, prior)
 			})
 		}
+	}
+}
+
+func checkNonConsumingHistory(t *testing.T, a *attemptState, kind graph.Failure, prior bool) {
+	providerStop := kind == graph.ProviderUnavailable || kind == graph.ProviderRejected
+	if !prior && providerStop {
+		checkProviderHistory(t, a, kind)
+		return
+	}
+	if !prior && a.packet.Previous != nil {
+		t.Fatalf("non-consuming failure created previous attempt: %+v", a.packet.Previous)
+	}
+	if prior && (a.packet.Previous == nil || a.packet.Previous.Failure != string(graph.ToolDenied) || a.packet.Previous.Summary != "Original implementation failure") {
+		t.Fatalf("non-consuming failure replaced actual failure: %+v", a.packet.Previous)
+	}
+	if kind == graph.NeedsInput && (a.packet.Operator == nil || a.packet.Operator.Answer != "Use option A") {
+		t.Fatalf("operator answer lost: %+v", a.packet.Operator)
+	}
+}
+
+func checkProviderHistory(t *testing.T, a *attemptState, kind graph.Failure) {
+	previous := a.packet.Previous
+	if previous == nil || previous.Failure != string(kind) || previous.Summary != "" || len(previous.Findings) != 0 {
+		t.Fatalf("provider failure history: %+v", previous)
 	}
 }
 

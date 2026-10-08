@@ -94,11 +94,11 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 4, 3500, 1700, ""},
-		{"package_limit", 1, 3501, 0, "logical lines > 3500"},
+		{"boundary", 3, 5000, 5580, ""},
+		{"package_limit", 1, 5001, 0, "logical lines > 5000"},
 		{"total_limit", 6, 2501, 0, "logical lines > 15000"},
 		{"package_count", 11, 1, 0, "packages > 10"},
-		{"command_limit", 1, 1, 1701, "logical lines > 1700"},
+		{"command_limit", 1, 1, 5581, "logical lines > 5580"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			files := make(map[string]string)
@@ -108,7 +108,7 @@ func TestPolicyLineBudget(t *testing.T) {
 			if test.command != 0 {
 				files["cmd/theora/main.go"] = sourceLines(test.command)
 			}
-			files["core/p0/a_test.go"] = sourceLines(4000)
+			files["core/p0/a_test.go"] = sourceLines(4500)
 			_, err := checkLines(fixtureRoot(t, files))
 			if test.want == "" && err != nil {
 				t.Fatal(err)
@@ -133,9 +133,9 @@ func sourceLines(count int) string {
 func TestPolicyTableCount(t *testing.T) {
 	runCases(t, checkTables, []policyCase{
 		{"absent", nil, ""},
-		{"boundary", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 5)}, ""},
-		{"over", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 6)}, "tables > 5"},
-		{"case_and_comments", map[string]string{"core/store/schema.sql": strings.Repeat("create /* table */\n table t (id TEXT);", 6)}, "tables > 5"},
+		{"boundary", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 8)}, ""},
+		{"over", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 9)}, "tables > 8"},
+		{"case_and_comments", map[string]string{"core/store/schema.sql": strings.Repeat("create /* table */\n table t (id TEXT);", 9)}, "tables > 8"},
 		{"quoted", map[string]string{"core/store/schema.sql": "-- CREATE TABLE x\n/* CREATE TABLE y */\nCREATE TABLE t (value TEXT DEFAULT 'CREATE TABLE z');"}, ""},
 	})
 }

@@ -32,14 +32,27 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err := e.checkRebuild(ctx); err != nil {
 		return err
 	}
+	if e.switching != nil {
+		return nil
+	}
+	return e.admit(ctx)
+}
+
+func (e *Engine) admit(ctx context.Context) error {
 	ready, err := e.ready(ctx)
 	if err != nil {
 		return err
 	}
 	if !e.canStart() {
-		return nil
+		return e.checkRelease(ctx)
+	}
+	if err := e.startBrief(ctx); err != nil {
+		return err
 	}
 	if err := e.startMaestro(ctx); err != nil {
+		return err
+	}
+	if err := e.checkRelease(ctx); err != nil {
 		return err
 	}
 	running, err := e.deps.Store.RunningTasks(ctx)
@@ -122,6 +135,12 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
+	if prior == nil {
+		prior, err = e.providerEntry(ctx, task)
+		if err != nil {
+			return err
+		}
+	}
 	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
 		return err
 	}
@@ -150,9 +169,11 @@ func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptStat
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
 	e.active[taskKey{task.GoalID, task.ID}] = j
+	a := e.newAttempt(task, prior)
+	a.job = j
 	go func() {
 		defer cancel()
-		j.done <- e.attempt(workCtx, task, prior)
+		j.done <- e.runAttempt(workCtx, a, prior == nil)
 		e.Wake()
 	}()
 }
@@ -161,7 +182,16 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
-	return e.collectMaestro()
+	if err := e.collectBrief(); err != nil {
+		return err
+	}
+	if err := e.collectMaestro(); err != nil {
+		return err
+	}
+	if err := e.collectRelease(); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -207,7 +237,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				if stopErr != nil {
 					return stopErr
 				}
-				e.stateRestart("rebuild: " + e.buildHead)
+				e.stateRestart("rebuild: " + e.switching.head)
 			}
 			return errors.Join(err, stopErr)
 		}
@@ -222,6 +252,14 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
+	brief := e.brief
+	if brief != nil {
+		brief.cancel()
+	}
+	release := e.release
+	if release != nil {
+		release.cancel()
+	}
 	maestro := e.maestro
 	if maestro != nil {
 		maestro.cancel()
@@ -254,14 +292,24 @@ func (e *Engine) stop(parent context.Context) error {
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	if maestro != nil {
-		select {
-		case err := <-maestro.done:
-			maestro.done <- err
-		case <-ctx.Done():
-			return fmt.Errorf("maestro shutdown exceeded 30s: %w", ctx.Err())
-		}
+	if err := waitReads(ctx, maestro, release, brief); err != nil {
+		return err
 	}
 	// A final tick records completed merges without admitting any new work.
 	return e.Tick(ctx)
+}
+
+func waitReads(ctx context.Context, jobs ...*maestroJob) error {
+	for _, j := range jobs {
+		if j == nil {
+			continue
+		}
+		select {
+		case err := <-j.done:
+			j.done <- err
+		case <-ctx.Done():
+			return fmt.Errorf("read job shutdown exceeded 30s: %w", ctx.Err())
+		}
+	}
+	return nil
 }

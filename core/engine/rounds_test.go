@@ -76,6 +76,7 @@ func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"gate", "review"} {
 		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 2
 			f.deps.Limits.MaxFixRounds = 2

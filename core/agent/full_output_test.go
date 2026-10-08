@@ -15,6 +15,7 @@ import (
 )
 
 func TestRunFullOutputReadable(t *testing.T) {
+	t.Parallel()
 	s := Spec{Role: "implementer", Worktree: t.TempDir(), OutputDir: filepath.Join(t.TempDir(), "outputs"),
 		RunAllow: [][]string{{os.Args[0], "-test.run=^TestFullOutputProcess$", "--"}}}
 	out := invokeOutputRun(t, s, "lines")
@@ -74,6 +75,7 @@ func checkOutputDisabled(t *testing.T, s Spec) {
 }
 
 func TestFullOutputWriteFailureWarnsOnce(t *testing.T) {
+	t.Parallel()
 	for _, child := range []string{"", "nested"} {
 		t.Run("non-directory/"+child, func(t *testing.T) { checkOutputWriteFailure(t, child) })
 	}
@@ -110,6 +112,7 @@ func checkOutputWriteFailure(t *testing.T, child string) {
 }
 
 func TestFullOutputReadErrorDoesNotUseEvents(t *testing.T) {
+	t.Parallel()
 	s := Spec{Role: "implementer", OutputDir: t.TempDir(), ReadOutput: func(string) (string, error) {
 		t.Fatal("existing invalid output must not silently use events")
 		return "", nil
@@ -124,6 +127,7 @@ func TestFullOutputReadErrorDoesNotUseEvents(t *testing.T) {
 }
 
 func TestFullOutputHonorsStreamCaps(t *testing.T) {
+	t.Parallel()
 	s := Spec{Role: "implementer", Worktree: t.TempDir(), OutputDir: t.TempDir(),
 		RunAllow: [][]string{{os.Args[0], "-test.run=^TestFullOutputProcess$", "--"}}}
 	out := invokeOutputRun(t, s, "cap")
@@ -153,6 +157,7 @@ func invokeOutputRun(t *testing.T, s Spec, mode string) string {
 func fullOutputLine(i int) string { return fmt.Sprintf("%04d:%s", i, strings.Repeat("x", 94)) }
 
 func TestFullOutputProcess(t *testing.T) {
+	t.Parallel()
 	for i, arg := range os.Args {
 		if arg != "--" || i+1 >= len(os.Args) {
 			continue

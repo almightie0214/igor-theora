@@ -14,6 +14,11 @@ import (
 )
 
 func oldRunsStore(t *testing.T, path, cached string) *Store {
+	definition := strings.Replace(schema, ",'maestro','release'", "", 1)
+	return runsStoreWithDefinition(t, path, cached, definition)
+}
+
+func runsStoreWithDefinition(t *testing.T, path, cached, definition string) *Store {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +28,6 @@ func oldRunsStore(t *testing.T, path, cached string) *Store {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000"); err != nil {
 		t.Fatal(err)
 	}
-	definition := strings.Replace(schema, ",'maestro'", "", 1)
 	if cached != "native" {
 		definition = strings.Replace(definition, "  cached_input_tokens INTEGER NOT NULL DEFAULT 0,\n", "", 1)
 	}
@@ -180,7 +184,7 @@ func TestRunsRebuildFailureLeavesOriginal(t *testing.T) {
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name='runs_next'").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("failed rebuild left runs_next: %d %v", count, err)
 	}
-	present, err := runsHasMaestro(context.Background(), s.db)
+	present, err := runsHaveStages(context.Background(), s.db)
 	if err != nil || present {
 		t.Fatalf("failed rebuild changed CHECK: %v %v", present, err)
 	}
@@ -190,7 +194,7 @@ func TestRunsRebuildConcurrentOpen(t *testing.T) {
 	for iteration := range 10 {
 		t.Run(fmt.Sprint(iteration), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "core.sqlite3")
-			s := oldRunsStore(t, path, "absent")
+			s := runsStoreWithDefinition(t, path, "absent", strings.Replace(schema, ",'release'", "", 1))
 			addTasks(t, s)
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
@@ -202,9 +206,9 @@ func TestRunsRebuildConcurrentOpen(t *testing.T) {
 					<-start
 					s, err := Open(path)
 					if err == nil {
-						present, readErr := runsHasMaestro(context.Background(), s.db)
+						present, readErr := runsHaveStages(context.Background(), s.db)
 						if readErr != nil || !present {
-							err = fmt.Errorf("maestro absent: %v", readErr)
+							err = fmt.Errorf("required stage absent: %v", readErr)
 						}
 						if closeErr := s.Close(); err == nil {
 							err = closeErr

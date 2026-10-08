@@ -22,11 +22,11 @@ func TestOpenIsIdempotent(t *testing.T) {
 		}
 		var count int
 		err = s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&count)
-		if err != nil || count != 5 {
-			t.Fatalf("tables = %d, %v; want 5", count, err)
+		if closeErr := s.Close(); closeErr != nil {
+			t.Fatal(closeErr)
 		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
+		if err != nil || count != 8 {
+			t.Fatalf("tables = %d, %v; want 8", count, err)
 		}
 	}
 }

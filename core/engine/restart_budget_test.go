@@ -12,6 +12,7 @@ import (
 )
 
 func TestRestartSpentSkipsOnlyContinuedFirstInput(t *testing.T) {
+	t.Parallel()
 	start := newClock().Now()
 	first, _ := json.Marshal(codex.Response{Usage: codex.Usage{Input: 100, CachedInput: 30, Output: 5}})
 	second, _ := json.Marshal(codex.Response{Usage: codex.Usage{Input: 40, CachedInput: 10, Output: 7}})
@@ -33,6 +34,7 @@ func TestRestartSpentSkipsOnlyContinuedFirstInput(t *testing.T) {
 }
 
 func TestRestartSpentRejectsInvalidUsage(t *testing.T) {
+	t.Parallel()
 	start := newClock().Now()
 	for _, payload := range []string{`{"Usage":{"Input":-1}}`, `{"Usage":{"Input":1,"CachedInput":2}}`, `{"Usage":{"Output":-1}}`, `{"Usage":"bad"}`, `{`} {
 		_, _, err := implementSpent(store.Run{StartedAt: start}, []store.Event{{Kind: agent.ModelResponse, Payload: payload, At: start}}, false)
@@ -47,6 +49,7 @@ func TestRestartSpentRejectsInvalidUsage(t *testing.T) {
 }
 
 func TestRestartDurationUsesOnlyExecutionEvents(t *testing.T) {
+	t.Parallel()
 	start := newClock().Now()
 	for _, kind := range []string{agent.ModelRequest, agent.ModelResponse, agent.ToolCall, agent.ToolResult, "note"} {
 		events := []store.Event{
@@ -65,6 +68,7 @@ func TestRestartDurationUsesOnlyExecutionEvents(t *testing.T) {
 }
 
 func TestRestartChecksRunLinks(t *testing.T) {
+	t.Parallel()
 	runs := []store.Run{
 		{ID: 1, Stage: "prepare", Round: 1, Status: "succeeded"},
 		{ID: 2, Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted},

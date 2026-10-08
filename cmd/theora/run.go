@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,42 @@ func runConfigurationError(err error) bool {
 	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid)
 }
 
+func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
+	if a.child {
+		if err := requireRunRelease(ctx, cfg, checkGh); err != nil {
+			return 2, err
+		}
+	}
+	return runCommand(ctx, cfg, a, out, stderr, logger)
+}
+
+// Only the child checks release prerequisites, after config load and before
+// starting the engine. Other commands and the supervising parent do not.
+func requireRunRelease(ctx context.Context, cfg config.Config, checkGh func(context.Context, string) error) error {
+	if cfg.Project.ReleaseBranch == "" {
+		return nil
+	}
+	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
+	if err != nil {
+		return err
+	}
+	_, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
+	if err != nil || !exists {
+		return errors.New("release에는 upstream이 필요하다: git push -u <remote> <branch>")
+	}
+	if err := checkGh(ctx, cfg.Project.Path); err != nil {
+		return fmt.Errorf("release에는 gh 인증이 필요하다: gh auth login: %w", err)
+	}
+	return nil
+}
+
+func ghAuthStatus(ctx context.Context, project string) error {
+	cmd := exec.CommandContext(ctx, "gh", "auth", "status")
+	cmd.Dir = project
+	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
+	return cmd.Run()
+}
+
 type clock struct{}
 
 func (clock) Now() time.Time { return time.Now() }
@@ -47,33 +84,33 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func authenticate(ctx context.Context, command, provider, project string, out io.Writer) (err error) {
-	path := filepath.Join(project, ".theora", "config", provider+"-auth.json")
+func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer) error {
 	if command == "logout" {
-		return codex.Logout(path)
+		return logoutAccount(project, provider, account)
 	}
-	if provider == "codex" {
-		_, err = codex.Login(ctx, codex.LoginOptions{Path: path, Out: out})
-		return err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("locate CLI credentials home: %w", err)
-	}
-	// AdoptCLI writes relative to cwd. Login is a standalone command; restore
-	// cwd so embedded command invocations still target the configured project.
-	cwd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	if err := os.Chdir(project); err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, os.Chdir(cwd)) }()
-	_, err = codex.AdoptCLI(provider, home, func() (string, error) {
-		output, err := exec.CommandContext(ctx, "claude", "--version").Output()
-		return string(output), err
+	return addAccount(ctx, provider, project, func(ctx context.Context, path string) error {
+		return loginProvider(ctx, provider, path, out, codex.LoginOptions{}, codex.DeviceOptions{})
 	})
+}
+
+// loginProvider is shared by the CLI and console; endpoints and polling time
+// are injectable without changing project configuration.
+func loginProvider(ctx context.Context, provider, path string, out io.Writer, pkce codex.LoginOptions, device codex.DeviceOptions) error {
+	if provider == "xai" {
+		device.Path = path
+		device.Show = func(url, code string) error {
+			_, err := fmt.Fprintf(out, "%s\n%s\n", url, code)
+			return err
+		}
+		_, err := codex.LoginDevice(ctx, device)
+		return err
+	}
+	pkce.Config = codex.CodexLoginConfig()
+	if provider == "claude" {
+		pkce.Config = codex.ClaudeLoginConfig()
+	}
+	pkce.Path, pkce.Out = path, out
+	_, err := codex.Login(ctx, pkce)
 	return err
 }
 
@@ -111,11 +148,9 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, addr
 			err = errors.Join(err, fmt.Errorf("close run store: %w", closeErr))
 		}
 	}()
-	deps.AfterTick = port.tick
-	e := engine.New(deps)
-	go port.serve(e.Wake)
-	defer port.close()
-	return e.Run(ctx)
+	provider := deps.Provider.(*fileProvider)
+	provider.wake = port.listener.Addr().String()
+	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota)
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
@@ -139,15 +174,14 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return engine.Deps{}, err
 	}
 	provider := newFileProvider(cfg.Project.Path, logger)
-	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider} {
-		if _, err := provider.client(name); err != nil {
-			return engine.Deps{}, err
-		}
+	provider.store = s
+	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
+		return engine.Deps{}, err
 	}
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	roles, err := runRoles(ctx, cfg.Roles, func() (*codex.Client, error) { return provider.client("codex") }, logger)
+	roles, err := runRoles(ctx, cfg.Roles, func() (*codex.Client, error) { return provider.client(ctx, "codex") }, logger)
 	if err != nil {
 		return engine.Deps{}, err
 	}
@@ -155,7 +189,12 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
+	var hosting engine.Hosting
+	if cfg.Project.ReleaseBranch != "" {
+		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
+	}
 	return engine.Deps{
+		Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],
@@ -165,7 +204,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 
 func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
 	var catalog map[string]int
-	if roles.Implementer.Provider == "codex" || roles.Reviewer.Provider == "codex" || roles.Maestro.Provider == "codex" {
+	if rolesUseCodex(roles) {
 		c, err := client()
 		if err == nil {
 			catalog, err = c.Catalog(ctx)
@@ -182,13 +221,12 @@ func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Cli
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}} {
-		tokens, source, err := config.ResolveContextTokens(entry.name, entry.role, catalog)
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}} {
+		resolved, err := resolveRoleList(entry.name, entry.role, catalog, logger)
 		if err != nil {
-			return engine.Roles{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)
+			return engine.Roles{}, err
 		}
-		*entry.dest = engine.Role{Provider: entry.role.Provider, Model: entry.role.Model, Effort: entry.role.Effort, ServiceTier: entry.role.ServiceTier, ContextTokens: tokens}
-		logger.Info("role context window", "role", entry.name, "model", entry.role.Model, "context_tokens", tokens, "source", source, "service_tier", entry.role.ServiceTier)
+		*entry.dest = resolved
 	}
 	return result, nil
 }
@@ -245,41 +283,90 @@ func engineLimits(c config.Config) engine.Limits {
 
 // Reload only the selected provider's credentials after an operator logs in.
 type fileProvider struct {
-	mu     sync.Mutex
-	files  map[string]*providerFile
-	logger *slog.Logger
+	mu        sync.Mutex
+	files     map[string]*providerFile
+	dir       string
+	order     accountOrderCache
+	state     accountsState
+	statePath string
+	logger    *slog.Logger
+	store     *store.Store
+	wake      string
+	now       func() time.Time
+	latest    func(context.Context, string) (string, error)
 }
 
 type providerFile struct {
+	mu      sync.Mutex
 	path    string
 	stamp   time.Time
 	current *codex.Client
+	auth    *codex.Auth
+	checked time.Time
 }
 
 func newFileProvider(project string, logger *slog.Logger) *fileProvider {
-	p := &fileProvider{files: make(map[string]*providerFile), logger: logger}
+	return newFileProviderAt(project, logger, time.Now)
+}
+
+func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time) *fileProvider {
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	}
+	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), logger: logger, wake: wakeAddress, now: now,
+		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
+		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) }}
 	for _, name := range []string{"codex", "claude", "xai"} {
 		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
 	}
+	p.resetAccountState()
 	return p
 }
 
-func (p *fileProvider) client(name string) (*codex.Client, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	missing := &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
-	file := p.files[name]
-	if file == nil {
-		return nil, missing
+func (p *fileProvider) client(ctx context.Context, name string) (*codex.Client, error) {
+	client, _, err := p.selectedClient(ctx, name)
+	return client, err
+}
+
+func (p *fileProvider) selectedClient(ctx context.Context, name string) (*codex.Client, string, error) {
+	if name == "" {
+		name = "codex"
 	}
+	file, key, until := p.nextAccount(name, nil)
+	if file == nil {
+		if !until.IsZero() {
+			return nil, name, &codex.ErrAccountExhausted{Until: until}
+		}
+		return nil, name, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
+	}
+	client, err := p.loadClient(name, file)
+	if err == nil {
+		p.updateUserAgent(ctx, name, file)
+	}
+	return client, key, err
+}
+
+// The account mutex serializes initialization and Reload, which can wait for
+// an in-flight refresh. It never holds up another account's selection.
+func (p *fileProvider) loadClient(name string, file *providerFile) (*codex.Client, error) {
+	file.mu.Lock()
+	defer file.mu.Unlock()
+	missing := &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
 	info, err := os.Stat(file.path)
 	if errors.Is(err, os.ErrNotExist) {
+		file.stamp = time.Time{}
 		return nil, missing
 	}
 	if err != nil {
 		return nil, &codex.ErrProviderRejected{Body: "cannot read " + name + " authentication"}
 	}
-	if file.current == nil || !info.ModTime().Equal(file.stamp) {
+	if file.current != nil && !info.ModTime().Equal(file.stamp) {
+		if err := file.auth.Reload(); err != nil {
+			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name, Cause: err}
+		}
+		file.stamp = info.ModTime()
+	}
+	if file.current == nil {
 		auth, err := codex.LoadAuth(file.path)
 		if errors.Is(err, codex.ErrNotLoggedIn) {
 			return nil, missing
@@ -295,18 +382,51 @@ func (p *fileProvider) client(name string) (*codex.Client, error) {
 			opts = claude.Options(auth)
 		}
 		opts.Logger = p.logger
+		file.auth = auth
 		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()
 	}
 	return file.current, nil
 }
 
-func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
-	if req.Provider == "" {
-		req.Provider = "codex"
+func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *providerFile) {
+	if codex.CLIUserAgent(name, "") == "" {
+		return
 	}
-	client, err := p.client(req.Provider)
+	now := p.now()
+	file.mu.Lock()
+	if !file.checked.IsZero() && now.Sub(file.checked) < 24*time.Hour {
+		file.mu.Unlock()
+		return
+	}
+	file.checked = now
+	auth := file.auth
+	file.mu.Unlock()
+	version, err := p.latest(ctx, name)
+	if err == nil {
+		err = auth.SetUserAgent(codex.CLIUserAgent(name, version))
+	}
 	if err != nil {
-		return codex.Response{}, err
+		p.logger.Info("CLI version check failed", "provider", name)
 	}
-	return client.Complete(ctx, req)
+}
+
+func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Quota) {
+	value := store.Quota{Plan: q.Plan, Credits: q.Credits}
+	for _, w := range q.Windows {
+		value.Windows = append(value.Windows, store.QuotaWindow{Label: w.Label, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, Severity: w.Severity})
+	}
+	changed, err := p.store.MergeQuota(ctx, provider, value, p.now())
+	if err != nil {
+		p.logger.Warn("save provider quota", "provider", provider, "error", err)
+		return
+	}
+	if !changed {
+		return
+	}
+	conn, err := net.DialTimeout("tcp", p.wake, time.Second)
+	if err != nil {
+		p.logger.Warn("wake after provider quota", "provider", provider, "error", err)
+		return
+	}
+	_ = conn.Close()
 }

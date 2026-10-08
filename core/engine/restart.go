@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -81,7 +82,9 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 		return nil, err
 	}
 	if last.Stage == "implement" && found {
-		if err := e.carryEarlierBudget(ctx, a, runs[:start]); err != nil {
+		// Recount the full ordered attempt so target comparisons cross prepare runs.
+		a.spentTokens, a.spentDuration, a.budgetTarget = 0, 0, codex.TargetAccount{}
+		if err := e.carryEarlierBudget(ctx, a, runs); err != nil {
 			return nil, err
 		}
 	}
@@ -107,9 +110,9 @@ func taskAttemptRuns(runs []store.Run) []store.Run {
 	return attemptRuns
 }
 
-func selectImplementEntry(a *attemptState, lastID int64, found bool) {
+func selectImplementEntry(a *attemptState, last store.Run, found bool) {
 	if found {
-		a.continuedFrom, a.feedback = lastID, restartMessage
+		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure)
 		if a.fromReview && len(a.findings) > 0 {
 			// Submit validation reads finding obligations from RoundMessage. Retain
 			// those obligations without opening another round or adding a Round title.
@@ -125,6 +128,13 @@ func selectImplementEntry(a *attemptState, lastID int64, found bool) {
 			a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
 		}
 	}
+}
+
+func restartText(kind graph.Failure) string {
+	if kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
+		return restartMessage
+	}
+	return "# Restart\nprovider 요청이 실패해 run이 끝났다(" + string(kind) + "). 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
 }
 
 func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {

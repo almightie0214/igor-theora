@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,8 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func gitTest(t *testing.T, dir string, args ...string) {
@@ -44,6 +49,7 @@ func gitProject(t *testing.T) string {
 }
 
 func TestRunRequiresGateFile(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"missing", "invalid", "valid-missing-checkout", "valid-invalid-checkout", "other-branch"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := gitProject(t)
@@ -94,6 +100,7 @@ func TestRunRequiresGateFile(t *testing.T) {
 }
 
 func TestCodexCatalogSetsContextTokens(t *testing.T) {
+	t.Parallel()
 	for _, failed := range []bool{false, true} {
 		t.Run(strconv.FormatBool(failed), func(t *testing.T) {
 			requests := 0
@@ -132,10 +139,12 @@ func TestCodexCatalogSetsContextTokens(t *testing.T) {
 }
 
 func TestRunRolesServiceTier(t *testing.T) {
+	t.Parallel()
 	roles := config.Default(t.TempDir(), "").Roles
 	roles.Implementer.ServiceTier = "priority"
 	roles.Reviewer.ServiceTier = " arbitrary value "
 	roles.Maestro.ServiceTier = "priority"
+	roles.Briefer.ServiceTier = "default"
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
@@ -161,24 +170,19 @@ func TestRunRolesServiceTier(t *testing.T) {
 		if record.Message != "role context window" {
 			continue
 		}
-		want := roles.Implementer.ServiceTier
-		if record.Role == "reviewer" {
-			want = roles.Reviewer.ServiceTier
-		}
-		if record.Role == "maestro" {
-			want = roles.Maestro.ServiceTier
-		}
+		want := map[string]string{"implementer": roles.Implementer.ServiceTier, "reviewer": roles.Reviewer.ServiceTier, "maestro": roles.Maestro.ServiceTier, "briefer": roles.Briefer.ServiceTier}[record.Role]
 		if record.Level != "INFO" || record.ServiceTier != want {
 			t.Fatalf("role log = %s; want INFO and tier %q", line, want)
 		}
 		seen[record.Role] = true
 	}
-	if !seen["implementer"] || !seen["reviewer"] || !seen["maestro"] {
+	if !seen["implementer"] || !seen["reviewer"] || !seen["maestro"] || !seen["briefer"] {
 		t.Fatalf("missing role logs: %s", logs.String())
 	}
 }
 
 func TestRunMaestroContextOverride(t *testing.T) {
+	t.Parallel()
 	roles := config.Default(t.TempDir(), "").Roles
 	roles.Maestro.ContextTokens = 34567
 	roles.Maestro.Effort = "low"
@@ -202,7 +206,8 @@ func boolCount(value bool) int {
 }
 
 func TestRunContextResolutionWithoutCodex(t *testing.T) {
-	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}}
+	t.Parallel()
+	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}, Briefer: config.Role{Provider: "xai", Model: "grok-4.7"}}
 	var logs bytes.Buffer
 	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
 		t.Fatal("catalog client loaded without a codex role")
@@ -214,6 +219,7 @@ func TestRunContextResolutionWithoutCodex(t *testing.T) {
 }
 
 func TestRunUnknownModelExitsTwo(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	cfg, err := config.Load(path)
@@ -223,6 +229,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 	cfg.Roles.Implementer = config.Role{Provider: "xai", Model: "new-model"}
 	cfg.Roles.Reviewer = config.Role{Provider: "xai", Model: "grok-4.7"}
 	cfg.Roles.Maestro = cfg.Roles.Reviewer
+	cfg.Roles.Briefer = cfg.Roles.Maestro
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -234,6 +241,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 }
 
 func TestRunRefusesSecondInstance(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "data", "run.lock")
 	first, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -265,6 +273,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 }
 
 func TestRunReplacesStaleLock(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	// A finished child process supplies a pid that is known to be dead.
 	child := exec.Command(os.Args[0], "-test.run=^$")
@@ -283,32 +292,54 @@ func TestRunReplacesStaleLock(t *testing.T) {
 }
 
 func TestRunWithoutAuthExplainsLogin(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 1 || !strings.Contains(stderr, "theora login") {
 		t.Fatalf("missing auth: %d %s", code, stderr)
 	}
-	var record map[string]any
-	if err := json.Unmarshal([]byte(stderr), &record); err != nil || record["level"] != "ERROR" {
-		t.Fatalf("stderr is not slog JSON: %s %v", stderr, err)
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("want missing-provider INFO and run ERROR: %s", stderr)
+	}
+	for i, line := range lines {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("stderr is not slog JSONL: %s %v", stderr, err)
+		}
+		level := "INFO"
+		if i == len(lines)-1 {
+			level = "ERROR"
+		}
+		if record["level"] != level {
+			t.Fatalf("wrong log level: %s", line)
+		}
+		if i == 0 && (record["msg"] != "role provider unavailable at start" || record["provider"] != "codex") {
+			t.Fatalf("missing provider not logged: %s", line)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
 		t.Fatalf("run lock leaked: %v", err)
 	}
 }
 
-func TestLoginRefusesWhenAlreadyLoggedIn(t *testing.T) {
+func TestLoginAddsAccountLeavesExistingFile(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
 	writeTestFile(t, path, "existing credentials")
-	code, out, stderr := invoke(t, dir, "login")
-	data, err := os.ReadFile(path)
-	if code != 1 || out != "" || !strings.Contains(stderr, "logout first") || err != nil || string(data) != "existing credentials" {
-		t.Fatalf("login overwrite: %d %s %q %v", code, stderr, data, err)
+	err := addAccount(context.Background(), "codex", dir, loginWriter("codex", "added", "added@example.com"))
+	data, readErr := os.ReadFile(path)
+	if err != nil || readErr != nil || string(data) != "existing credentials" {
+		t.Fatalf("existing file changed: %v %v %q", err, readErr, data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".theora", "config", "codex-auth-2.json")); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestLogoutRemovesFile(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
 	writeTestFile(t, path, "existing credentials")
@@ -322,17 +353,22 @@ func TestLogoutRemovesFile(t *testing.T) {
 }
 
 func TestRunRoutesByProvider(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := newFileProvider(dir, nil)
+	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Valid clients return cancellation without contacting the network.
 	for _, name := range []string{"codex", "xai", "claude"} {
-		_, err := p.Complete(ctx, codex.Request{Provider: name})
+		_, err := p.Complete(context.Background(), codex.Request{Provider: name})
 		assertProviderBody(t, err, "not logged in to "+name+"; run theora login --provider "+name)
 	}
 	writeTestFile(t, p.files["codex"].path, `{"access_token":"codex-access","refresh_token":"codex-refresh","account_id":"account","expires_at":"2099-01-01T00:00:00Z"}`)
 	writeTestFile(t, p.files["xai"].path, `{"provider":"xai","access_token":"xai-access","refresh_token":"xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
 	for _, name := range []string{"codex", "xai", "codex"} {
+		if _, err := p.client(ctx, name); err != nil {
+			t.Fatal(err)
+		}
 		_, err := p.Complete(ctx, codex.Request{Provider: name})
 		if !errors.Is(err, context.Canceled) || p.files[name].current == nil {
 			t.Fatalf("%s file not selected: %v", name, err)
@@ -342,13 +378,21 @@ func TestRunRoutesByProvider(t *testing.T) {
 	if codexClient == xaiClient {
 		t.Fatal("providers share a client")
 	}
+	checkXAIAuthRoute(t, p, ctx, codexClient, xaiClient)
+	assertClaudeRoute(t, p, ctx, codexClient, xaiClient)
+}
+
+func checkXAIAuthRoute(t *testing.T, p *fileProvider, ctx context.Context, codexClient, xaiClient *codex.Client) {
 	stamp := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	writeTestFile(t, p.files["xai"].path, `{"provider":"xai","access_token":"new-xai-access","refresh_token":"new-xai-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
 	if err := os.Chtimes(p.files["xai"].path, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := p.client(ctx, "xai"); err != nil {
+		t.Fatal(err)
+	}
 	_, err := p.Complete(ctx, codex.Request{Provider: "xai"})
-	if !errors.Is(err, context.Canceled) || p.files["xai"].current == xaiClient || !p.files["xai"].stamp.Equal(stamp) || p.files["codex"].current != codexClient {
+	if !errors.Is(err, context.Canceled) || p.files["xai"].current != xaiClient || !p.files["xai"].stamp.Equal(stamp) || p.files["codex"].current != codexClient {
 		t.Fatalf("provider-specific reload failed: %v", err)
 	}
 	writeTestFile(t, p.files["xai"].path, `{"access_token":"secret-malformed"`)
@@ -356,7 +400,7 @@ func TestRunRoutesByProvider(t *testing.T) {
 	if err := os.Chtimes(p.files["xai"].path, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
-	_, err = p.Complete(ctx, codex.Request{Provider: "xai"})
+	_, err = p.Complete(context.Background(), codex.Request{Provider: "xai"})
 	assertProviderBody(t, err, "invalid xai authentication; run theora login --provider xai")
 	_, err = p.Complete(ctx, codex.Request{Provider: "codex"})
 	if !errors.Is(err, context.Canceled) {
@@ -365,13 +409,15 @@ func TestRunRoutesByProvider(t *testing.T) {
 	if err := os.Remove(p.files["xai"].path); err != nil {
 		t.Fatal(err)
 	}
-	_, err = p.Complete(ctx, codex.Request{Provider: "xai"})
+	_, err = p.Complete(context.Background(), codex.Request{Provider: "xai"})
 	assertProviderBody(t, err, "not logged in to xai; run theora login --provider xai")
-	assertClaudeRoute(t, p, ctx, codexClient, xaiClient)
 }
 
 func assertClaudeRoute(t *testing.T, p *fileProvider, ctx context.Context, codexClient, xaiClient *codex.Client) {
 	writeTestFile(t, p.files["claude"].path, `{"provider":"claude","access_token":"claude-access","refresh_token":"claude-refresh","user_agent":"claude-cli/2.0.0 (external, cli)","expires_at":"2099-01-01T00:00:00Z"}`)
+	if _, err := p.client(ctx, "claude"); err != nil {
+		t.Fatal(err)
+	}
 	_, err := p.Complete(ctx, codex.Request{Provider: "claude"})
 	claudeClient := p.files["claude"].current
 	if !errors.Is(err, context.Canceled) || claudeClient == nil || claudeClient == codexClient || claudeClient == xaiClient {
@@ -382,9 +428,280 @@ func assertClaudeRoute(t *testing.T, p *fileProvider, ctx context.Context, codex
 	if err := os.Chtimes(p.files["claude"].path, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := p.client(ctx, "claude"); err != nil {
+		t.Fatal(err)
+	}
 	_, err = p.Complete(ctx, codex.Request{Provider: "claude"})
-	if !errors.Is(err, context.Canceled) || p.files["claude"].current == claudeClient || p.files["codex"].current != codexClient {
+	if !errors.Is(err, context.Canceled) || p.files["claude"].current != claudeClient || p.files["codex"].current != codexClient {
 		t.Fatalf("claude-specific reload failed: %v", err)
+	}
+}
+
+func newQuotaProvider(t *testing.T, name, endpoint string) *fileProvider {
+	p := newFileProvider(t.TempDir(), nil)
+	writeProviderLogin(t, p.files[name].path, name, "old", time.Now().Add(time.Hour), time.Now())
+	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
+	if _, err := p.client(context.Background(), name); err != nil {
+		t.Fatal(err)
+	}
+	a := p.files[name].auth
+	opts := codex.CodexOptions(a)
+	if name == "claude" {
+		opts = claude.Options(a)
+	}
+	opts.URL, opts.TokenURL, opts.QuotaURL = endpoint, endpoint+"/token", endpoint
+	opts.Decode = func(r io.Reader) (codex.Response, error) {
+		_, err := io.Copy(io.Discard, r)
+		return codex.Response{Status: "completed"}, err
+	}
+	p.files[name].current = codex.NewClient(a, opts)
+	return p
+}
+
+func writeProviderLogin(t *testing.T, path, name, tag string, expires, stamp time.Time) {
+	data, err := json.Marshal(codex.Auth{Provider: name, AccessToken: tag + "-access", RefreshToken: tag + "-refresh", AccountID: tag + "-account", UserAgent: "claude-cli/" + tag, ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path, string(data))
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFileProviderMergesQuotaAndWakes(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("x-codex-primary-used-percent", "1")
+		w.Header().Set("x-codex-primary-window-minutes", "10080")
+	}))
+	defer srv.Close()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	p := newQuotaProvider(t, "codex", srv.URL)
+	p.wake = listener.Addr().String()
+	p.store, err = store.Open(filepath.Join(t.TempDir(), "quota.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.store.Close()
+	ctx := context.Background()
+	first, err := p.Complete(ctx, codex.Request{})
+	if err != nil || first.Status != "completed" {
+		t.Fatal(first, err)
+	}
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal("quota did not wake", err)
+	}
+	conn.Close()
+	rows, err := p.store.Quotas(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Windows[0].Label != "1주" {
+		t.Fatal(rows, err)
+	}
+	if _, err := p.Complete(ctx, codex.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.TCPListener).SetDeadline(time.Now().Add(40 * time.Millisecond))
+	if conn, err := listener.Accept(); err == nil {
+		conn.Close()
+		t.Fatal("unchanged quota woke twice")
+	}
+	listener.Close()
+	checkQuotaWriteFailures(t, p)
+}
+
+// Storage and wake failures must not change the successful model response.
+func checkQuotaWriteFailures(t *testing.T, p *fileProvider) {
+	ctx := context.Background()
+	var logs bytes.Buffer
+	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	if err := p.store.SaveQuota(ctx, "codex", store.Quota{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Complete(ctx, codex.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	p.store.Close()
+	if _, err := p.Complete(ctx, codex.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(logs.String(), `"level":"WARN"`) != 2 {
+		t.Fatal(logs.String())
+	}
+}
+
+func TestFileProviderKeepsOneAuth(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"codex", "claude"} {
+		t.Run(name, func(t *testing.T) {
+			t.Run("complete", func(t *testing.T) { checkFileProviderLoginRace(t, name, false) })
+			t.Run("quota", func(t *testing.T) { checkFileProviderLoginRace(t, name, true) })
+		})
+	}
+	t.Run("expiry", checkFileProviderExpiry)
+}
+
+func checkFileProviderLoginRace(t *testing.T, name string, query bool) {
+	oldStarted, oldRelease := make(chan struct{}), make(chan struct{})
+	loginStarted, loginRequests := make(chan struct{}), make(chan struct{}, 1)
+	tokenStarted, tokenRelease := make(chan struct{}), make(chan struct{})
+	tokens := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			tokens <- body["refresh_token"]
+			select {
+			case <-tokenStarted:
+			default:
+				close(tokenStarted)
+			}
+			<-tokenRelease
+			fmt.Fprint(w, `{"access_token":"fresh-access","refresh_token":"fresh-refresh","expires_in":3600}`)
+			return
+		}
+		switch r.Header.Get("Authorization") {
+		case "Bearer old-access":
+			close(oldStarted)
+			<-oldRelease
+			w.WriteHeader(401)
+		case "Bearer login-access":
+			select {
+			case loginRequests <- struct{}{}:
+				// A has retried with the new login before B starts refreshing.
+				close(loginStarted)
+				<-tokenStarted
+			default:
+			}
+			if name == "codex" && r.Header.Get("ChatGPT-Account-ID") != "login-account" {
+				t.Error("stale account")
+			}
+			if name == "claude" && r.Header.Get("User-Agent") != "claude-cli/login" {
+				t.Error("stale user agent")
+			}
+			w.WriteHeader(401)
+		case "Bearer fresh-access":
+			fmt.Fprint(w, `{"rate_limit":{"primary_window":null,"secondary_window":null},"limits":[]}`)
+		default:
+			t.Error("unexpected token")
+			w.WriteHeader(400)
+		}
+	}))
+	defer srv.Close()
+	p := newQuotaProvider(t, name, srv.URL)
+	file := p.files[name]
+	first, auth := file.current, file.auth
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() { done <- fileQuotaRequest(ctx, p, name, query) }()
+	<-oldStarted
+	writeProviderLogin(t, file.path, name, "login", time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+	same, err := p.client(ctx, name)
+	if err != nil || same != first || file.auth != auth {
+		close(oldRelease)
+		close(tokenRelease)
+		t.Fatal("new login replaced objects", err)
+	}
+	close(oldRelease)
+	<-loginStarted
+	go func() { done <- fileQuotaRequest(ctx, p, name, query) }()
+	<-tokenStarted
+	close(tokenRelease)
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(tokens) != 1 || <-tokens != "login-refresh" {
+		t.Fatal("refresh was duplicated or used old login")
+	}
+	same, err = p.client(ctx, name)
+	if err != nil || same != first || file.auth != auth || auth.AccessToken != "fresh-access" {
+		t.Fatal("self refresh replaced objects", err)
+	}
+	checkFileProviderReconnect(t, p, name)
+}
+
+func fileQuotaRequest(ctx context.Context, p *fileProvider, name string, query bool) error {
+	if !query {
+		_, err := p.Complete(ctx, codex.Request{Provider: name})
+		return err
+	}
+	client, err := p.client(ctx, name)
+	if err != nil {
+		return err
+	}
+	_, err = client.Quota(ctx)
+	return err
+}
+
+func checkFileProviderReconnect(t *testing.T, p *fileProvider, name string) {
+	file := p.files[name]
+	first, auth := file.current, file.auth
+	if err := codex.Logout(file.path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.client(context.Background(), name); err == nil {
+		t.Fatal("logout still connected")
+	}
+	writeProviderLogin(t, file.path, name, "again", time.Now().Add(time.Hour), time.Now().Add(2*time.Hour))
+	same, err := p.client(context.Background(), name)
+	if err != nil || same != first || file.auth != auth || auth.AccessToken != "again-access" {
+		t.Fatal("reconnect replaced objects", err)
+	}
+}
+
+func checkFileProviderExpiry(t *testing.T) {
+	tokens := make(chan struct{}, 4)
+	started, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/token" {
+			return
+		}
+		tokens <- struct{}{}
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-release
+		fmt.Fprint(w, `{"access_token":"fresh-access","refresh_token":"fresh-refresh","expires_in":3600}`)
+	}))
+	defer srv.Close()
+	p := newQuotaProvider(t, "codex", srv.URL)
+	file := p.files["codex"]
+	first, auth := file.current, file.auth
+	writeProviderLogin(t, file.path, "codex", "old", time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	if _, err := p.client(context.Background(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() { _, err := p.Complete(ctx, codex.Request{}); done <- err }()
+	<-started
+	secondStarted := make(chan struct{})
+	go func() { close(secondStarted); _, err := p.Complete(ctx, codex.Request{}); done <- err }()
+	<-secondStarted
+	close(release)
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	same, err := p.client(ctx, "codex")
+	if err != nil || len(tokens) != 1 || same != first || file.auth != auth {
+		t.Fatal("expiry refresh not coalesced", err)
 	}
 }
 
@@ -396,12 +713,13 @@ func assertProviderBody(t *testing.T, err error, body string) {
 }
 
 func TestRunWithOnlyXAIAuth(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -415,13 +733,14 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 }
 
 func TestRunCancellationReleasesLock(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()

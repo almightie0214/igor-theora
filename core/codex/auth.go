@@ -36,10 +36,22 @@ type Auth struct {
 	RefreshToken string    `json:"refresh_token"`
 	IDToken      string    `json:"id_token,omitempty"`
 	AccountID    string    `json:"account_id,omitempty"`
+	Email        string    `json:"email,omitempty"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	path         string
 	mu           sync.Mutex
-	refreshWait  chan struct{}
+	exchanges    uint64 // successful token exchanges; Reload leaves this unchanged
+}
+
+// DisplayName selects the first available email, account ID, or account key.
+func (a *Auth) DisplayName(key string) string {
+	if a != nil && a.Email != "" {
+		return a.Email
+	}
+	if a != nil && a.AccountID != "" {
+		return a.AccountID
+	}
+	return key
 }
 
 func LoadAuth(path string) (*Auth, error) {
@@ -57,6 +69,9 @@ func LoadAuth(path string) (*Auth, error) {
 	if auth.Provider == "" {
 		auth.Provider = "codex"
 	}
+	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
+		auth.Email, _ = EmailFromJWT(auth.IDToken)
+	}
 	if auth.AccessToken == "" || auth.RefreshToken == "" || auth.ExpiresAt.IsZero() ||
 		(auth.Provider == "codex" && auth.AccountID == "") ||
 		(auth.Provider == "claude" && auth.UserAgent == "") {
@@ -66,6 +81,24 @@ func LoadAuth(path string) (*Auth, error) {
 }
 
 // AccountIDFromJWT extracts an account claim; it does not verify JWT signatures.
+func EmailFromJWT(token string) (string, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return "", errors.New("decode email JWT: expected three parts")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", errors.New("decode email JWT: invalid payload encoding")
+	}
+	var claims struct {
+		Email string `json:"email"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return "", errors.New("decode email JWT: invalid claims")
+	}
+	return claims.Email, nil
+}
+
 func AccountIDFromJWT(token string) (string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -89,10 +122,18 @@ func AccountIDFromJWT(token string) (string, error) {
 	return claims.Auth.AccountID, nil
 }
 
-func (a *Auth) credentials() (string, string, time.Time, []string) {
+type authValues struct {
+	access, account string
+	expires         time.Time
+	secrets         []string
+	exchanges       uint64
+}
+
+func (a *Auth) credentials() authValues {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.AccessToken, a.AccountID, a.ExpiresAt, []string{a.AccessToken, a.RefreshToken, a.IDToken}
+	return authValues{access: a.AccessToken, account: a.AccountID, expires: a.ExpiresAt,
+		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken}, exchanges: a.exchanges}
 }
 
 func (a *Auth) secretValues() []string {
@@ -103,13 +144,30 @@ func (a *Auth) secretValues() []string {
 
 // Refresh rotates and persists credentials before exposing them to callers.
 func (a *Auth) Refresh(ctx context.Context, client *Client) error {
-	if err := a.beginRefresh(ctx); err != nil {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.refresh(ctx, client)
+}
+
+// refreshIfCurrent reports whether this request used an exchange (its own or
+// another request's). Reload alone does not spend the request's refresh chance.
+func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authValues) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.exchanges != sent.exchanges {
+		return true, nil
+	}
+	if a.AccessToken != sent.access {
+		return false, nil
+	}
+	return true, a.refresh(ctx, client)
+}
+
+func (a *Auth) refresh(ctx context.Context, client *Client) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer func() { <-a.refreshWait }()
-	a.mu.Lock()
-	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, path: a.path}
-	a.mu.Unlock()
+	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
 	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
 	if err != nil {
 		return err
@@ -118,6 +176,7 @@ func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	if err != nil {
 		return err
 	}
+	a.exchanges++
 	if token.RefreshToken == "" {
 		token.RefreshToken = next.RefreshToken
 	}
@@ -126,12 +185,19 @@ func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	}
 	next.AccessToken, next.RefreshToken, next.IDToken = token.AccessToken, token.RefreshToken, token.IDToken
 	next.ExpiresAt = client.opts.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
-	if err := saveAuth(next); err != nil {
-		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login"}
+	current, err := LoadAuth(a.path)
+	if err != nil {
+		return &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login", Cause: err}
 	}
-	a.mu.Lock()
-	a.AccessToken, a.RefreshToken, a.IDToken, a.ExpiresAt = next.AccessToken, next.RefreshToken, next.IDToken, next.ExpiresAt
-	a.mu.Unlock()
+	if current.RefreshToken != a.RefreshToken {
+		return a.adopt(current)
+	}
+	if err := saveAuth(next); err != nil {
+		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login", Cause: err}
+	}
+	if err := a.adopt(next); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -166,22 +232,39 @@ func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.
 	return endpoint, contentType, bytes.NewReader(body), headers, nil
 }
 
-func (a *Auth) beginRefresh(ctx context.Context) error {
+// Reload accepts a changed login file without replacing the shared Auth.
+func (a *Auth) Reload() error {
 	a.mu.Lock()
-	if a.refreshWait == nil {
-		a.refreshWait = make(chan struct{}, 1)
+	defer a.mu.Unlock()
+	next, err := LoadAuth(a.path)
+	if err != nil {
+		return err
 	}
-	gate := a.refreshWait
-	a.mu.Unlock()
-	select {
-	case gate <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	return a.adopt(next)
+}
+
+func (a *Auth) adopt(next *Auth) error {
+	if next.Provider != a.Provider && !(a.Provider == "" && next.Provider == "codex") {
+		return ErrAuthFileInvalid
 	}
+	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
+	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
+	a.Email = next.Email
+	return nil
+}
+
+// CurrentUserAgent reads the value under the same mutex as refresh and Reload.
+func (a *Auth) CurrentUserAgent() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.UserAgent
 }
 
 type tokenResponse struct {
+	Account struct {
+		UUID  string `json:"uuid"`
+		Email string `json:"email_address"`
+	} `json:"account"`
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 	IDToken      string `json:"id_token"`

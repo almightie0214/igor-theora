@@ -18,6 +18,7 @@ import (
 )
 
 func TestRunParentAcceptsQuickReplacementChain(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	last := runtimeChild(t, dir, buildChild(t, `package main
 import "fmt"
@@ -46,6 +47,7 @@ func main(){os.WriteFile(%q,[]byte(%q),0600);os.Exit(3)}`, next, second))
 }
 
 func TestParentQueryReadsObservedState(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedRun(t, s, "implement", 1)
@@ -79,12 +81,13 @@ func TestParentQueryReadsObservedState(t *testing.T) {
 }
 
 func TestRunDependenciesKeepOnlyParentState(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), `{"binary_revision":"old-child","parent":{"restarts":3,"last_exit":1}}`)
 	deps, closeDeps, err := runDeps(context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))

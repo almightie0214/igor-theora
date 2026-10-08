@@ -14,6 +14,7 @@ import (
 )
 
 func TestHooksAreDisabled(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	for _, name := range []string{"pre-commit", "post-merge"} {
@@ -52,6 +53,7 @@ func TestHooksAreDisabled(t *testing.T) {
 }
 
 func TestNoForbiddenGitArguments(t *testing.T) {
+	t.Parallel()
 	// The contract bans command arguments in production, not this test's vocabulary.
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
@@ -157,6 +159,7 @@ func stashArgument(file *ast.File, target *ast.BasicLit) bool {
 }
 
 func TestStashGitArgumentIsNarrowlyAllowed(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		args      string
 		forbidden bool
@@ -192,6 +195,7 @@ func TestStashGitArgumentIsNarrowlyAllowed(t *testing.T) {
 }
 
 func TestForbiddenGitArgumentVariants(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		args      string
 		forbidden bool
@@ -250,6 +254,7 @@ func removalArgument(file *ast.File, target *ast.BasicLit) bool {
 }
 
 func TestFastForwardCheckoutProtectsUserChanges(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	put(t, path, "file", "candidate\n")
@@ -283,6 +288,7 @@ func TestFastForwardCheckoutProtectsUserChanges(t *testing.T) {
 }
 
 func TestWorktreeOwnershipAndRecreation(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	if err := r.RemoveWorktree(context.Background(), dir, "main"); err == nil {
@@ -324,6 +330,7 @@ func TestWorktreeOwnershipAndRecreation(t *testing.T) {
 }
 
 func TestDiffAndLimits(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	put(t, path, "spaced file", "content\n")
@@ -355,6 +362,7 @@ func TestDiffAndLimits(t *testing.T) {
 }
 
 func TestRemoveWorktreeAfterInterruptedDeletion(t *testing.T) {
+	t.Parallel()
 	for _, branchDeleted := range []bool{false, true} {
 		t.Run(strconv.FormatBool(branchDeleted), func(t *testing.T) {
 			r, dir, base := repository(t)
@@ -384,6 +392,7 @@ func TestRemoveWorktreeAfterInterruptedDeletion(t *testing.T) {
 }
 
 func TestPrepareIntegrationAfterInterruptedDeletion(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path, err := r.PrepareIntegration(context.Background())
 	if err != nil {
@@ -407,6 +416,7 @@ func TestPrepareIntegrationAfterInterruptedDeletion(t *testing.T) {
 }
 
 func TestInterruptedDeletionRejectsReusedLocations(t *testing.T) {
+	t.Parallel()
 	for _, occupant := range []string{"directory", "checkout", "registration"} {
 		t.Run(occupant, func(t *testing.T) {
 			r, dir, base := repository(t)
@@ -444,6 +454,7 @@ func TestInterruptedDeletionRejectsReusedLocations(t *testing.T) {
 }
 
 func TestFailedWorktreeAddRetainsOwnership(t *testing.T) {
+	t.Parallel()
 	r, dir, _ := repository(t)
 	put(t, dir, ".gitattributes", "file filter=fail\n")
 	gitTest(t, dir, "add", ".gitattributes")
@@ -492,6 +503,7 @@ func TestFailedWorktreeAddRetainsOwnership(t *testing.T) {
 }
 
 func TestWorktreeAddRejectsExistingTaskRef(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	branch := "theora/g/t/a1"
 	gitTest(t, dir, "branch", branch, base)
@@ -511,6 +523,7 @@ func TestWorktreeAddRejectsExistingTaskRef(t *testing.T) {
 }
 
 func TestWorktreeAddRejectsCancelledAndInvalidInput(t *testing.T) {
+	t.Parallel()
 	for _, input := range []string{"cancelled", "invalid-path"} {
 		t.Run(input, func(t *testing.T) {
 			r, dir, base := repository(t)

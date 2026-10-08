@@ -51,7 +51,7 @@ func TestRefreshRewritesFileAtomically(t *testing.T) {
 	for _, fail := range []bool{true, false} {
 		t.Run(fmt.Sprint(fail), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "auth.json")
-			original := `{"access_token":"old-access","refresh_token":"old-refresh","id_token":"old-id","account_id":"account-1","expires_at":"2020-01-01T00:00:00Z"}`
+			original := `{"access_token":"old-access","refresh_token":"old-refresh","id_token":"old-id","account_id":"account-1","email":"account@example.test","expires_at":"2020-01-01T00:00:00Z"}`
 			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +103,7 @@ func TestRefreshRewritesFileAtomically(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if saved.AccessToken != "new-access" || saved.RefreshToken != "new-refresh" || saved.ExpiresAt.Before(time.Now()) {
+				if saved.AccessToken != "new-access" || saved.RefreshToken != "new-refresh" || saved.Email != "account@example.test" || saved.ExpiresAt.Before(time.Now()) {
 					t.Fatal("credentials not replaced")
 				}
 			}

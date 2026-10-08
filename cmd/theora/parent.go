@@ -28,12 +28,15 @@ type parentOptions struct {
 	once           func(context.Context, engine.Deps, engine.Trigger) error
 	deps           func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
 	logger         *slog.Logger
+	launch         func(string, []string, parentOptions, *childStderr) (int, error)
+	ui             *parentUIOptions
 }
 
 type parentState struct {
 	Restarts int    `json:"restarts"`
 	LastExit int    `json:"last_exit"`
 	Revision string `json:"binary_revision"`
+	PID      int    `json:"pid"`
 }
 
 type parentFailures struct {
@@ -42,26 +45,47 @@ type parentFailures struct {
 	queries []time.Time
 }
 
-func runParent(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (int, error) {
+func runParent(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
+	started := opts.clock.Now()
+	if err := checkParent(cfg.Project.Path); err != nil {
+		return 1, err
+	}
+	defer func() {
+		if clearErr := clearParentPID(cfg.Project.Path); clearErr != nil {
+			err = errors.Join(err, clearErr)
+			code = 1
+		}
+	}()
+	if err := clearOldStop(cfg.Project.Path, started); err != nil {
+		return 1, err
+	}
+	if opts.launch == nil {
+		opts.launch = launchChild
+	}
+	startParentUI(ctx, cfg.Project.Path, opts)
+	return superviseChildren(ctx, cfg, args, opts)
+}
+
+func superviseChildren(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (int, error) {
 	binary, previous := opts.binary, ""
 	failed := make(map[string]bool)
-	state := parentState{Revision: engine.BinaryRevision()}
+	state := parentState{Revision: engine.BinaryRevision(), PID: os.Getpid()}
 	failures := parentFailures{}
 	tail := &childStderr{out: opts.stderr}
 	for {
-		if ctx.Err() != nil {
-			return 0, nil
-		}
 		if err := writeParentState(cfg.Project.Path, state); err != nil {
 			return 1, err
 		}
+		if stop, err := parentHalt(ctx, cfg.Project.Path); stop {
+			return resultCode(err), err
+		}
 		start := opts.clock.Now()
-		code, err := launchChild(binary, args, opts, tail)
+		code, err := opts.launch(binary, args, opts, tail)
 		state.LastExit = code
 		if writeErr := writeParentState(cfg.Project.Path, state); writeErr != nil {
 			return 1, writeErr
 		}
-		if exit, cause, stop := parentExit(ctx, code, tail.data, err); stop {
+		if exit, cause, stop := parentExit(ctx, cfg.Project.Path, code, tail.data, err); stop {
 			return exit, cause
 		}
 		if code != 3 && previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
@@ -88,7 +112,10 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 }
 
 // A busy wake port requires operator action, not a child restart or Maestro.
-func parentExit(ctx context.Context, code int, stderr []byte, err error) (int, error, bool) {
+func parentExit(ctx context.Context, project string, code int, stderr []byte, err error) (int, error, bool) {
+	if stop, stopErr := takeStop(project); stopErr != nil || stop {
+		return resultCode(stopErr), stopErr, true
+	}
 	if code == 1 && strings.Contains(string(stderr), " 포트를 쓰는 프로세스를 종료하라") {
 		return 1, err, true
 	}

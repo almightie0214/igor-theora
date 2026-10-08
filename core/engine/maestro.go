@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -18,6 +19,8 @@ import (
 type maestroJob struct {
 	cancel context.CancelFunc
 	done   chan error
+	mu     sync.Mutex
+	runID  int64 // observation for the rebuild waiting log
 }
 
 type maestroCandidate struct {
@@ -33,7 +36,7 @@ func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
 	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
 		return nil
 	}
-	c := &maestroCandidate{task: task, runs: runs, round: 1, blockedRun: maestroBlockingRun(runs)}
+	c := &maestroCandidate{task: task, runs: runs, round: 1, blockedRun: MaestroBlockingRun(runs)}
 	var succeeded int64
 	for _, run := range runs {
 		if run.Stage != "maestro" {
@@ -51,9 +54,10 @@ func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
 	return c
 }
 
-// Integration gate rows are nested inside merge. The outer run, not the
-// child gate row with a later ID, is the run that blocked the Task.
-func maestroBlockingRun(runs []store.Run) store.Run {
+// MaestroBlockingRun is the run that blocked the Task. Integration gate
+// rows are nested inside merge, so a merged_gate_failed gate row yields the
+// outer merge of the same attempt and round rather than that later gate row.
+func MaestroBlockingRun(runs []store.Run) store.Run {
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
 		if run.Stage == "maestro" || run.Failure == "" {
@@ -70,6 +74,20 @@ func maestroBlockingRun(runs []store.Run) store.Run {
 		return run
 	}
 	return store.Run{}
+}
+
+// TaskHandedOver reports whether a blocked Task was given to a person.
+// Closed goals stay with the caller. Only GoalID, ID, Status, and
+// BlockedReason are read from task.
+func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool, error) {
+	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
+		return false, nil
+	}
+	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
+	if err != nil {
+		return false, err
+	}
+	return s.MaestroHandedOver(ctx, MaestroBlockingRun(runs))
 }
 
 func (e *Engine) startMaestro(ctx context.Context) error {
@@ -140,7 +158,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1)}
+	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
 	e.maestro = j
 	go func() {
 		defer cancel()

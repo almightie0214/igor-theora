@@ -49,7 +49,9 @@ func buildChild(t *testing.T, source string) string {
 }
 
 func parentTestOptions(binary string, out, stderr io.Writer) parentOptions {
-	return parentOptions{binary: binary, stdin: strings.NewReader("console input"), stdout: out, stderr: stderr,
+	return parentOptions{ui: &parentUIOptions{start: func(string, string, string, string) (int, func() error, error) {
+		return 0, func() error { return nil }, nil
+	}}, binary: binary, stdin: strings.NewReader("console input"), stdout: out, stderr: stderr,
 		clock: &parentClock{at: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}, once: engine.MaestroOnce,
 		logger: slog.New(slog.NewTextHandler(stderr, nil))}
 }
@@ -70,6 +72,7 @@ func runtimeChild(t *testing.T, project, binary string) string {
 }
 
 func TestRunParentSwitchesBinaryOnExit3(t *testing.T) {
+	t.Parallel()
 	next := buildChild(t, `package main
 import("fmt";"io";"os")
 func main(){b,_:=io.ReadAll(os.Stdin);fmt.Printf("new %s %q",b,os.Args[1:]);fmt.Fprint(os.Stderr,"new stderr")}`)
@@ -110,6 +113,7 @@ func main(){os.MkdirAll(filepath.Dir(%q),0700);os.WriteFile(%q,[]byte(%q),0600);
 }
 
 func TestRunParentReturnsToPreviousBinary(t *testing.T) {
+	t.Parallel()
 	for _, exit := range []int{1, 2} {
 		t.Run(fmt.Sprint(exit), func(t *testing.T) {
 			next := buildChild(t, fmt.Sprintf(`package main
@@ -154,6 +158,7 @@ func parentMaestroDeps(t *testing.T, dir string, script tellScript) (config.Conf
 }
 
 func TestRunParentAsksMaestroAfterThreeFailures(t *testing.T) {
+	t.Parallel()
 	binary := buildChild(t, `package main
 import("fmt";"os";"strings")
 func main(){fmt.Fprint(os.Stderr,"discard-prefix"+strings.Repeat("x",65530)+"fatal!");os.Exit(1)}`)
@@ -205,6 +210,7 @@ func main(){fmt.Fprint(os.Stderr,"discard-prefix"+strings.Repeat("x",65530)+"fat
 }
 
 func TestRunParentQueryLimitsAndFailure(t *testing.T) {
+	t.Parallel()
 	binary := buildChild(t, `package main
 import "os"
 func main(){os.Exit(1)}`)
@@ -251,6 +257,7 @@ func main(){os.Exit(1)}`)
 }
 
 func TestRunParentCancellationWaitsForChild(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	started, finish := filepath.Join(dir, "started"), filepath.Join(dir, "finish")
 	binary := buildChild(t, fmt.Sprintf(`package main
@@ -303,6 +310,7 @@ func main(){os.WriteFile(%q,[]byte("started"),0600);tick:=time.NewTicker(time.Mi
 }
 
 func TestRunChildWritesNextAndExit3(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "new child.exe")
 	code, err := runChild(context.Background(), dir, fmt.Errorf("engine stopped: %w", &engine.ErrRestartInto{Binary: binary}))
@@ -342,6 +350,7 @@ func TestRunChildWritesNextAndExit3(t *testing.T) {
 }
 
 func TestRunChildArguments(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"run"}, {"run", "--project", "project"}, {"--project", "run", "run"}, {"--", "run"}} {
 		cwd := t.TempDir()
 		a, err := parseArguments(args, cwd)
@@ -365,6 +374,7 @@ func TestRunChildArguments(t *testing.T) {
 }
 
 func TestParentFailureWindowAndTaskSelection(t *testing.T) {
+	t.Parallel()
 	f := parentFailures{}
 	now := time.Now()
 	f.add(now, 1)

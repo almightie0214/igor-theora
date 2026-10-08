@@ -18,13 +18,13 @@ import (
 )
 
 type arguments struct {
-	command, project, branch, provider string
-	values                             []string
-	attempt                            int
-	run                                int64
-	raw, child                         bool
-	childArgs                          []string
-	wakeAt                             string
+	command, project, branch, provider, account string
+	values                                      []string
+	attempt                                     int
+	run                                         int64
+	raw, child                                  bool
+	childArgs                                   []string
+	wakeAt                                      string
 }
 
 func main() {
@@ -38,7 +38,7 @@ func main() {
 	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr, wakeAddress))
 }
 
-func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string) int {
+func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, ghChecks ...func(context.Context, string) error) int {
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	arg, err := parseArguments(args, cwd)
 	if err != nil {
@@ -46,7 +46,11 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 		return 2
 	}
 	arg.wakeAt = wakeAt
-	code, err := dispatch(ctx, arg, cwd, out, stderr, logger)
+	checkGh := ghAuthStatus
+	if len(ghChecks) > 0 {
+		checkGh = ghChecks[0]
+	}
+	code, err := dispatch(ctx, arg, cwd, out, stderr, logger, checkGh)
 	if err != nil {
 		logger.Error(arg.command, "error", err)
 	}
@@ -60,6 +64,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.branch, "branch", "main", "integration branch")
 	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
+	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
@@ -93,7 +98,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
-	case "goal", "task", "events":
+	case "goal", "task", "events", "ui":
 		if len(a.values) > 0 {
 			a.command += " " + a.values[0]
 			a.values = a.values[1:]
@@ -113,7 +118,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -145,14 +150,16 @@ func flagAllowed(command, name string) bool {
 		return name == "project" || name == "branch"
 	case "log":
 		return name == "project" || name == "attempt" || name == "run" || name == "raw"
-	case "login", "logout":
+	case "login":
 		return name == "project" || name == "provider"
+	case "logout":
+		return name == "project" || name == "provider" || name == "account"
 	default:
 		return name == "project"
 	}
 }
 
-func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger) (int, error) {
+func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
 	switch a.command {
 	case "version":
 		version := "devel"
@@ -176,15 +183,15 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if err != nil {
 		return 2, err
 	}
-	if a.command == "ui" {
-		err = ui(ctx, cfg.Project.Path, a.wakeAt)
+	if strings.HasPrefix(a.command, "ui") {
+		err = uiCommand(ctx, a.command, cfg.Project.Path, a.wakeAt)
 		return resultCode(err), err
 	}
 	if a.command == "run" {
-		return runCommand(ctx, cfg, a, out, stderr, logger)
+		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
 	}
 	if a.command == "login" || a.command == "logout" {
-		err = authenticate(ctx, a.command, a.provider, cfg.Project.Path, out)
+		err = authenticate(ctx, a.command, a.provider, a.account, cfg.Project.Path, out)
 		return resultCode(err), err
 	}
 	if a.command == "usage" {

@@ -1,0 +1,35 @@
+package main
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+func TestBrieferOnlyCodexCatalog(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = io.WriteString(w, `{"models":[{"slug":"brief-model","context_window":272000,"max_context_window":872000}]}`)
+	}))
+	defer server.Close()
+	auth := &codex.Auth{AccessToken: "test", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour)}
+	client := codex.NewClient(auth, codex.Options{CatalogURL: server.URL})
+	role := config.Role{Provider: "xai", Model: "grok-4.7"}
+	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: config.Role{Provider: "codex", Model: "brief-model", Effort: "low", ServiceTier: "priority"}}
+	result, err := runRoles(context.Background(), roles, func() (*codex.Client, error) { return client, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || result.Briefer.ContextTokens != 872000 || result.Briefer.Effort != "low" || result.Briefer.ServiceTier != "priority" {
+		t.Fatal(result, calls)
+	}
+}

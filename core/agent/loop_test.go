@@ -70,6 +70,7 @@ func testSpec(t *testing.T, replies ...codex.Response) (Spec, *queuedProvider) {
 }
 
 func TestLoopEndsOnSubmitAndIgnoresLaterCalls(t *testing.T) {
+	t.Parallel()
 	s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":["go test"]}`), call("write_file", `{"path":"bad","content":"bad"}`)))
 	r, err := Run(context.Background(), s)
 	if err != nil || r.Kind != "submit" || r.Submit.Summary != "done" || len(p.requests) != 1 {
@@ -81,6 +82,7 @@ func TestLoopEndsOnSubmitAndIgnoresLaterCalls(t *testing.T) {
 }
 
 func TestLoopEndsOnAskUser(t *testing.T) {
+	t.Parallel()
 	s, _ := testSpec(t, response(call("ask_user", `{"question":"Which behavior?","context":"ambiguous"}`)))
 	r, err := Run(context.Background(), s)
 	var failure *RunError
@@ -90,6 +92,7 @@ func TestLoopEndsOnAskUser(t *testing.T) {
 }
 
 func TestSubmitReviewConsistency(t *testing.T) {
+	t.Parallel()
 	s, p := testSpec(t, response(call("submit_review", `{"verdict":"changes_requested","findings":[],"summary":"bad"}`)), response(call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok"}`)))
 	s.Role = "reviewer"
 	r, err := Run(context.Background(), s)
@@ -99,6 +102,7 @@ func TestSubmitReviewConsistency(t *testing.T) {
 }
 
 func TestNoStepCap(t *testing.T) {
+	t.Parallel()
 	var replies []codex.Response
 	for n := 0; n < 500; n++ {
 		replies = append(replies, response(call("list_dir", fmt.Sprintf(`{"path":".%s"}`, strings.Repeat("/", n)))))

@@ -43,6 +43,7 @@ func deltaResponse(text string) codex.Response {
 }
 
 func TestCompactionTriggersAtHalfWindow(t *testing.T) {
+	t.Parallel()
 	for _, window := range []int{1050000, 500000, 1000000} {
 		for _, chars := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d_chars_%t", window, chars), func(t *testing.T) {
@@ -107,6 +108,7 @@ func assertCheckpointRequest(t *testing.T, s Spec, req, after codex.Request) {
 }
 
 func TestCheckpointMechanicalFields(t *testing.T) {
+	t.Parallel()
 	s, _ := compactionSpec(t, 500000, 10000)
 	if err := os.WriteFile(filepath.Join(s.Worktree, "file.txt"), []byte("changed\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -152,6 +154,7 @@ func assertCheckpointHistory(t *testing.T, fields checkpoint, items []codex.Item
 }
 
 func TestCheckpointCommandsKeepErrorPrefixedProcessOutput(t *testing.T) {
+	t.Parallel()
 	s, _ := compactionSpec(t, 500000, 10000)
 	s.RunAllow = [][]string{{os.Args[0], "-test.run=^TestCheckpointCommandProcess$", "--"}}
 	for _, prefix := range []string{"tool_denied:", "tool_error:"} {
@@ -176,6 +179,7 @@ func TestCheckpointCommandsKeepErrorPrefixedProcessOutput(t *testing.T) {
 }
 
 func TestCheckpointCommandProcess(t *testing.T) {
+	t.Parallel()
 	for i, arg := range os.Args {
 		if arg == "--" && i+1 < len(os.Args) {
 			_, _ = os.Stdout.WriteString(os.Args[i+1] + " something\n[exit 0]\n")
@@ -185,6 +189,7 @@ func TestCheckpointCommandProcess(t *testing.T) {
 }
 
 func TestCheckpointCommandsSkipCallsWithoutProcessExit(t *testing.T) {
+	t.Parallel()
 	s, _ := compactionSpec(t, 500000, 10000)
 	for _, args := range []any{map[string]any{"argv": []string{"not-allowed"}}, map[string]any{"argv": "invalid"}} {
 		arguments, _ := json.Marshal(args)
@@ -198,6 +203,7 @@ func TestCheckpointCommandsSkipCallsWithoutProcessExit(t *testing.T) {
 }
 
 func TestCompactionCostExcludedFromBudget(t *testing.T) {
+	t.Parallel()
 	first := response(call("list_dir", `{"path":"."}`))
 	first.Usage = codex.Usage{Input: 250000, CachedInput: 249990, Output: 2}
 	delta := deltaResponse(`{}`)
@@ -225,6 +231,7 @@ func TestCompactionCostExcludedFromBudget(t *testing.T) {
 }
 
 func TestCompactionProviderErrorsAreRequestFailures(t *testing.T) {
+	t.Parallel()
 	for _, entry := range []struct {
 		err     error
 		failure string
@@ -244,6 +251,7 @@ func TestCompactionProviderErrorsAreRequestFailures(t *testing.T) {
 }
 
 func TestCompactionFailsWhenProtectedOrUnchanged(t *testing.T) {
+	t.Parallel()
 	for _, items := range [][]codex.Item{
 		{{Kind: "message", Role: "user", Text: "packet"}, {Kind: "message", Role: "assistant", Text: "latest"}},
 		{{Kind: "message", Role: "user", Text: strings.Repeat("x", 40000)}, {Kind: "message", Role: "assistant", Text: "latest"}},
@@ -261,6 +269,7 @@ func TestCompactionFailsWhenProtectedOrUnchanged(t *testing.T) {
 }
 
 func TestCompactionRejectsInvalidDeltaAndSize(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{`{"changed_files":[]}`, `{"notes":[3]}`, `{"notes":["` + strings.Repeat("x", 60000) + `"]}`} {
 		s, _ := compactionSpec(t, 500000, 610000, deltaResponse(text))
 		_, err := Run(context.Background(), s)
