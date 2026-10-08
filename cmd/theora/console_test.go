@@ -131,14 +131,7 @@ func TestConsoleUsageUncachedFirst(t *testing.T) {
 		if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/usage?by="+by)), &data); err != nil {
 			t.Fatal(err)
 		}
-		wantRows := 1
-		if by == "goal" {
-			wantRows = 2
-			if len(data.Rows) == 2 && data.Rows[1].ID != store.BriefGoal {
-				t.Fatal(data)
-			}
-		}
-		if len(data.Rows) != wantRows || data.Rows[0].Uncached != 20 || data.Rows[0].Input != 100 || data.Rows[0].Cached != 80 || data.Total.Uncached != 20 {
+		if len(data.Rows) != 1 || data.Rows[0].ID == store.BriefGoal || data.Rows[0].Uncached != 20 || data.Rows[0].Input != 100 || data.Rows[0].Cached != 80 || data.Total.Uncached != 20 {
 			t.Fatal(data)
 		}
 	}
