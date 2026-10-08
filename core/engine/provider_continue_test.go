@@ -348,6 +348,9 @@ func salvageStopResponse(t *testing.T, f *fixture, req codex.Request, n int, rev
 	}
 	packet := req.Items[0].Text
 	requireText(t, packet, want, unique)
+	if review {
+		requireText(t, packet, "Check behavior", "Needs evidence")
+	}
 	requireText(t, f.log.String(), "WARN", "provider entry reset", "g1/t1", "worktree missing")
 	if strings.Contains(packet, absent) {
 		t.Errorf("packet changed the wrong history field: %s", packet)
