@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
+const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
 const route = location.pathname;
 const screen = route.startsWith('/settings')?'settings':({'/done':'done','/projects':'projects','/usage-view':'usage'}[route]||'tasks');
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
@@ -42,11 +42,11 @@ function header(d) {
  }).join('')||V.empty('확인할 알림이 없습니다.'));
 }
 function quotas() {
- const q=state.quotas.find(q=>q.provider===state.quota)||state.quotas[0];
+ const q=V.quotaChoice(state.quotas,state.quota);
  if (!q) return;
  const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
  const open=$('quota-menu')?.open;
- $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary>${V.esc(q.provider)} · ${V.esc(q.account.slice(0,10)||'계정')}<small>${top?V.esc(top.label)+' · '+top.used_percent+'%':'한도 정보 없음'}</small></summary><div id="quota-list"><h3>Provider 한도</h3>${V.actionButton(state.quotaPending?'조회 중…':'새로고침','quota',state.quotaPending?'disabled aria-busy="true"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'')}${state.quotas.map(p=>`<button data-quota="${p.provider}">${V.esc(p.provider)} 선택</button>${V.quotaDetails(p)}`).join('')}</div></details>`;
+ $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary>${V.esc(q.provider)} · ${V.esc(q.name || q.key)} ${V.accountBadge(q)}<small>${V.esc(q.key)}</small><small>${top?V.esc(top.label)+' · '+top.used_percent+'%':'한도 정보 없음'}</small></summary><div id="quota-list"><h3>Provider 한도</h3>${V.actionButton(state.quotaPending?'조회 중…':'새로고침','quota',state.quotaPending?'disabled aria-busy="true"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'')}${[...new Set(state.quotas.map(p=>p.provider))].map(provider=>`<button data-quota="${V.esc(provider)}">${V.esc(provider)} 선택</button>`).join('')}${state.quotas.map(V.quotaDetails).join('')}</div></details>`;
 }
 function board() {
  if (!$('board')) $('content').innerHTML='<div id="board"></div>';
@@ -68,7 +68,7 @@ function board() {
   for (const row of existing.values()) row.remove();
  }
 }
-async function view(serial) {
+async function view(serial,reloadSettings) {
  if (screen==='tasks') {board();return;}
  if (screen==='projects') {$('content').innerHTML=V.projects(state.snapshot);return;}
  if (screen==='done') {
@@ -80,7 +80,7 @@ async function view(serial) {
  if (screen==='usage') {
   const data=await get('/api/usage?by='+(state.usage==='account'?'goal':state.usage));
   if (serial!==state.serial) return;
-  $('content').innerHTML=`<nav class="tabs">${[['goal','Goal별'],['stage','역할별'],['account','계정별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`+(state.usage==='account'?V.usageSummary(data.total)+state.quotas.map(V.quotaDetails).join(''):V.usage(data));return;
+  $('content').innerHTML=`<nav class="tabs">${[['goal','Goal별'],['stage','역할별'],['account','계정별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`+(state.usage==='account'?V.usageSummary(data.total)+V.accountUsage(state.quotas):V.usage(data));return;
  }
  if (state.settings && route==='/settings/notify') {
   const data=await get('/api/settings');
@@ -89,9 +89,10 @@ async function view(serial) {
   $('telegram-state').innerHTML=V.telegramState(data.telegram);
   return;
  }
- if (!state.settings || route==='/settings' || route==='/settings/accounts') {
+ if (!state.settings || reloadSettings || state.loginPending) {
   const data=await get('/api/settings');
   if (serial!==state.serial) return;
+  if(state.loginPending && state.loginPending!==loginMark(data))state.loginPending=null;
   state.settings=data;
   $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
   for (const card of document.querySelectorAll('.role')) {
@@ -109,12 +110,13 @@ function roleEffort(card) {
  const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
  const list=card.querySelector('datalist');list.innerHTML=(state.settings.models[provider]||[]).map(m=>`<option value="${V.esc(m)}">`).join('');
 }
-async function refresh() {
+const loginMark=data=>JSON.stringify([data.accounts.map(a=>a.key),data.login_error]);
+async function refresh(reloadSettings=false) {
  const serial=++state.serial;
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial,reloadSettings);if(serial!==state.serial)return;if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 async function openTask(key) {
@@ -215,20 +217,22 @@ async function writeAction(button) {
  if(action==='goal-add'){goalDialog();return;}
  if(action==='goal-cancel'){$('goal-dialog').close();return;}
  if(action==='quota'){await refreshQuota();return;}
+ if(action==='accounts-refresh'){await refresh(true);return;}
  if(state.writeBusy)return;
  state.writeBusy=true;button.disabled=true;
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
  const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
+  if(action==='provider-connect')state.loginPending=loginMark(state.settings);
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
   if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':action==='ui-stop'?'UI 종료 요청됨':'저장되었습니다.';
-  if(action!=='ui-stop'&&action!=='ui-restart')await refresh();
- }catch(error){if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-'));
+ }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=false;rolesDirty();}
 }
 async function sendAction(action,button) {
@@ -238,7 +242,15 @@ async function sendAction(action,button) {
  if(action==='roles'){const roles=readRoles();const result=await post('/settings/roles',{revision:state.settings.revision,roles});return {...result,savedRoles:roles};}
  if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
- if(action.startsWith('provider-'))return post('/provider/'+action.slice(9),{provider:button.dataset.provider});
+ if(action==='provider-order') {
+  const provider=button.dataset.provider,accounts=state.settings.accounts.filter(a=>a.provider===provider).map(a=>a.key);
+  const index=accounts.indexOf(button.dataset.account),next=index+Number(button.dataset.step);
+  if(index<0||next<0||next>=accounts.length)throw new Error('계정 순서를 새로고침하세요.');
+  [accounts[index],accounts[next]]=[accounts[next],accounts[index]];
+  return post('/provider/order',{provider,accounts});
+ }
+ if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
+ if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }
 const stampTime=V.stamp;
@@ -253,7 +265,10 @@ $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh()
 let fallback;
 const events=new EventSource('/events');
 events.onopen=()=>{clearInterval(fallback);fallback=null;};
-events.addEventListener('changed',refresh);events.addEventListener('engine',refresh);
+// Routine wakes refresh the sidebar from /api/quotas, not model candidates.
+// Account settings are fetched on entry, explicit writes/refresh, or a pending login.
+// The notification tab retains its existing Telegram status refresh.
+events.addEventListener('changed',()=>refresh());events.addEventListener('engine',()=>refresh());
 events.onerror=()=>{if(!fallback)fallback=setInterval(refresh,60000);};
 for(const link of document.querySelectorAll('#sidebar nav a'))if(link.textContent.includes(titles[screen]))link.classList.add('active');
 refresh();

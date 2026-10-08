@@ -25,8 +25,19 @@ export function taskRow(t) {
 export function quotaWindows(q) {
  return (q.windows||[]).map(w=>`<div class="quota-window ${w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':''}"><div class="row"><span class="badge">${esc(w.label)}</span><strong>${w.used_percent}%</strong></div><progress max="100" value="${w.used_percent}"></progress><small title="${esc(stamp(w.resets_at))}">리셋 ${relative(w.resets_at)}</small></div>`).join('') || '<small>한도 정보 없음</small>';
 }
+export function accountBadge(a) {
+ const text=a.state==='active'?'사용 중':a.state==='exhausted'?`한도 소진${a.until?' · '+stamp(a.until)+'까지':''}`:a.state==='rejected'?`거부됨${a.reason?' · '+a.reason.split('\n')[0]:''}`:'대기';
+ return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}">${esc(text)}</span>`;
+}
+export function quotaChoice(rows,provider) {
+ const accounts=rows.filter(q=>q.provider===provider);
+ return accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0];
+}
 export function quotaDetails(q) {
- return `<div class="card"><div class="row"><strong>${esc(q.provider)} · ${esc(q.account || '계정')}</strong><span>${q.connected?'● 연결됨':'○ 연결 안 됨'}</span></div>${quotaWindows(q)}<small>플랜 ${esc(q.plan||'—')}${q.provider==='codex'?' · credits '+esc(q.credits||'—'):''}</small><small>관측 ${relative(q.observed_at)}</small>${(q.windows||[]).map(w=>`<small>${esc(w.label)} 리셋 ${esc(stamp(w.resets_at))}</small>`).join('')}<p class="warning">${esc(q.error)}</p>${q.error?`<small>오류 ${stamp(q.error_at)}</small>`:''}${!q.connected?'<a href="/settings/accounts">계정 연결 설정 →</a>':''}</div>`;
+ return `<div class="card" data-account="${esc(q.key)}"><div class="row"><strong>${esc(q.provider)} · ${q.rank}. ${esc(q.name || q.key)}</strong>${accountBadge(q)}<span>${q.connected?'● 연결됨':'○ 연결 안 됨'}</span></div><small>${esc(q.key)}</small>${quotaWindows(q)}<small>플랜 ${esc(q.plan||'—')}${q.provider==='codex'?' · credits '+esc(q.credits||'—'):''}</small><small>관측 ${relative(q.observed_at)}</small>${(q.windows||[]).map(w=>`<small>${esc(w.label)} 리셋 ${esc(stamp(w.resets_at))}</small>`).join('')}<p class="warning">${esc(q.error)}</p>${q.error?`<small>오류 ${stamp(q.error_at)}</small>`:''}${!q.connected?'<a href="/settings/accounts">계정 연결 설정 →</a>':''}</div>`;
+}
+export function accountUsage(rows) {
+ return ['codex','claude','xai'].map(provider=>`<section><h2>${esc(provider)}</h2>${rows.filter(q=>q.provider===provider).map(quotaDetails).join('')}</section>`).join('');
 }
 export function projects(d) {
  const total=d.goals.reduce((n,g)=>n+g.total,0), done=d.goals.reduce((n,g)=>n+g.done,0);
@@ -62,9 +73,21 @@ export function roleCards(roles,models) {
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
 }
+export function accountRow(a,index,count) {
+ const attrs=`data-provider="${esc(a.provider)}" data-account="${esc(a.key)}"`;
+ const expired=Date.parse(a.subscription_until)<=Date.now();
+ return `<div class="card" data-account="${esc(a.key)}"><div class="row"><strong>${a.rank}. ${esc(a.name)}</strong>${accountBadge(a)}</div><small>${esc(a.key)} · ${esc(a.account_id)} · ${a.connected?'● 연결됨':'○ 연결 안 됨'}</small><p>토큰 만료 ${esc(stamp(a.expires_at))}</p>${a.provider==='codex'?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}</p>`:''}<p class="warning">${esc(a.error)}</p>${actionButton('↑','provider-order',`${attrs} data-step="-1" ${index===0?'disabled':''}`)}${actionButton('↓','provider-order',`${attrs} data-step="1" ${index===count-1?'disabled':''}`)}${actionButton('연결 해제','provider-disconnect',attrs)}</div>`;
+}
+export function accountGroups(data) {
+ return actionButton('계정 정보 새로고침','accounts-refresh')+['codex','claude','xai'].map(provider=>{
+  const accounts=data.accounts.filter(a=>a.provider===provider);
+  const error=data.login_error?.provider===provider?data.login_error:null;
+  return `<section data-provider="${provider}"><h2>${esc(provider)}</h2>${accounts.map((a,i)=>accountRow(a,i,accounts.length)).join('')||empty('연결 안 됨')}${actionButton('계정 추가','provider-connect',`data-provider="${provider}"`)}${error?`<p class="warning" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}</section>`;
+ }).join('');
+}
 export function settings(data,tab) {
  let body='';
- if (tab==='accounts') body=data.accounts.map(a=>`<div class="card"><h2>${esc(a.provider)}</h2><p>${esc(a.account_id||'계정')} · ${a.connected?'● 연결됨':'○ 연결 안 됨'}</p><p>토큰 만료 ${stamp(a.expires_at)}</p><p class="warning">${esc(a.error)}</p>${actionButton(a.connected?'연결 해제':'연결',a.connected?'provider-disconnect':'provider-connect',`data-provider="${esc(a.provider)}"`)}</div>`).join('');
+ if (tab==='accounts') body=accountGroups(data);
  if (tab==='roles') body=roleCards(data.roles,data.models);
  if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
  return `<div class="settings-layout"><nav><a href="/settings/accounts">Provider 계정</a><a href="/settings/roles">Role·모델</a><a href="/settings/notify">알림</a></nav><div>${body}<hr>${actionButton('UI 종료','ui-stop')}</div></div>`;
