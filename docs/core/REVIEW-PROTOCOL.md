@@ -46,7 +46,7 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§16.6).
 - §3.2 금지 어휘·§2.2 import 규칙 위반을 policy 테스트가 잡지 못한 곳(문자열로 만든 이름, 문서의 필수 테스트 이름)도 본다.
 - 설계 PR: 문서·역할 계약만 바뀌는가. 테스트가 파싱하는 블록(§5 schema, §11 설정)을 바꾸면 그 테스트도 통과해야 한다. 새 Goal·Task를 정의하면 [OPERATOR-BRIEF](OPERATOR-BRIEF.md) 2절 체크리스트(금지어 없는 테스트 이름, 필요한 파일을 다 담은 허용 경로, 읽을 DESIGN 절 번호)를 적용한다.
-- release: 포함된 Goal 목록과 무관한 변경이 있으면 그 출처(어느 PR·Task가 넣었는가)를 확인한다.
+- release: 포함된 Goal 목록과 무관한 변경이 있으면, 사람 리뷰어는 `git log`로 그 출처(어느 설계 PR·Task가 넣었는가)를 확인한다. reviewer run은 이력을 볼 수 없으므로(`diff`는 고정된 base..candidate) 그 변경을 DESIGN의 해당 절과 대조해 내용만 판정하고, 출처를 확인하지 못했다는 한계를 summary에 적는다. 출처를 모른다는 것만으로는 blocking이 아니다.
 
 ## 4. 적대적 읽기 (diff 전체를 한 줄씩)
 
@@ -85,6 +85,8 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 ### 범위
 - 허용 경로 밖 파일: 없음 | <목록>   (release는 포함된 Goal 목록)
 ```
+
+release 코멘트의 기계 검사는 gate 명령별 exit code이고 head는 끝줄에 적는다 (§17.9-5, `BuildReleaseComment`).
 
 - `PASS`는 "Blocking findings가 0개이고 기계 검사가 전부 통과"일 때만이다. 다른 의미는 없다.
 - `CHANGES_REQUESTED`에는 blocking finding이 1개 이상 있어야 한다. 취향·스타일·장래 아이디어는 blocking이 아니다.
