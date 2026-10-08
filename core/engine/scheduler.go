@@ -135,6 +135,12 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
+	if prior == nil {
+		prior, err = e.providerEntry(ctx, task)
+		if err != nil {
+			return err
+		}
+	}
 	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
 		return err
 	}

@@ -10,7 +10,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// answeredMerge is the one non-startup entry that continues existing stage work.
+// answeredMerge continues a ready task into merge after an operator answer.
+// providerEntry is the other non-startup continuation (§17.16).
 func (e *Engine) answeredMerge(ctx context.Context, task graph.Task) (*attemptState, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
 	if err != nil {

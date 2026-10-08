@@ -247,13 +247,16 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		return outcome{err: err}
 	}
 	patch := ""
-	// Interrupted work stays available for startup continuation, without repair carry.
+	// Interrupted and provider-failed work stays for continuation. Salvage is
+	// still written for provider failures (§17.16).
 	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
+	}
+	if !keepsTaskTree(kind) {
 		err = errors.Join(err, os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)))
 	}
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))
-	if err == nil && tr.To != graph.Blocked && kind != graph.Interrupted {
+	if err == nil && tr.To != graph.Blocked && !keepsTaskTree(kind) {
 		err = e.removeTaskTree(ctx, a.worktree, a.branch)
 	}
 	if kind == graph.ProviderRejected {
@@ -262,6 +265,15 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		e.providerMu.Unlock()
 	}
 	return outcome{event: event, err: err}
+}
+
+func keepsTaskTree(kind graph.Failure) bool {
+	switch kind {
+	case graph.Interrupted, graph.ProviderUnavailable, graph.ProviderRejected:
+		return true
+	default:
+		return false
+	}
 }
 
 func (e *Engine) finish(ctx context.Context, a *attemptState) error {

@@ -116,7 +116,7 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 	switch run.Stage {
 	case "capture":
 		if value.CandidateCommit == "" {
-			if run.Status == "interrupted" {
+			if sameAsInterrupted(run) {
 				return nil
 			}
 			return fmt.Errorf("capture candidate missing")
@@ -128,7 +128,7 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 			a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
 		}
 	case "review":
-		if run.Status != "interrupted" || value.Verdict != "" {
+		if !sameAsInterrupted(run) || value.Verdict != "" {
 			a.findings, a.fromReview = value.Findings, true
 		}
 	case "implement":

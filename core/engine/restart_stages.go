@@ -13,7 +13,7 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 	last := runs[len(runs)-1]
 	a.entry = last.Stage
 	if last.Stage == "implement" && (found || last.Round == 1) {
-		selectImplementEntry(a, last.ID, found)
+		selectImplementEntry(a, last, found)
 		return nil
 	}
 	a.spentTokens, a.spentDuration = 0, 0
