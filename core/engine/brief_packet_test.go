@@ -77,6 +77,49 @@ func TestBriefTaskAndLogViews(t *testing.T) {
 	}
 }
 
+func TestBriefInboxDropsResolvedMaestro(t *testing.T) {
+	f := newFixture(t, []graph.Task{{ID: "old", Touches: []string{"old.txt"}}, {ID: "picked", Touches: []string{"picked.txt"}}, {ID: "held", Touches: []string{"held.txt"}}}, nil)
+	inboxMarkDone(f, "old")
+	inboxMaestro(f, "old", `{"action":"escalate","reason":"stale-escalate"}`)
+	inboxMarkDone(f, "picked")
+	inboxMaestro(f, "picked", `{"action":"answer","text":"stale-answer"}`)
+	inboxBlockNeeds(f, "held", "which?")
+	inboxFailRun(f, "held", "implement", graph.NeedsInput)
+	inboxMaestro(f, "held", `{"action":"escalate","reason":"handover-reason"}`)
+	packet, err := f.e.briefPacket(f.ctx, store.Briefing{Text: "now"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox := briefInboxText(packet)
+	for _, absent := range []string{"g1/old escalate stale-escalate", "g1/picked answer stale-answer"} {
+		if strings.Contains(inbox, absent) {
+			t.Fatalf("done maestro line %q in %s", absent, inbox)
+		}
+	}
+	if !strings.Contains(inbox, "g1/held escalate handover-reason limit=false") {
+		t.Fatalf("missing handover line: %s", inbox)
+	}
+}
+
+func inboxMarkDone(f *fixture, id string) {
+	f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
+	f.transition(id, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
+}
+
+func briefInboxText(packet string) string {
+	const marker = "\nInbox\n"
+	i := strings.Index(packet, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := packet[i+len(marker):]
+	if j := strings.Index(rest, "\nEngine:"); j >= 0 {
+		return rest[:j]
+	}
+	return rest
+}
+
 func TestBriefReadRejectsUnknownTargets(t *testing.T) {
 	f := newBriefFixture(t, oneTask())
 	actions := briefActions{ctx: f.ctx, e: f.e, id: 1}

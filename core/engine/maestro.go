@@ -76,6 +76,20 @@ func MaestroBlockingRun(runs []store.Run) store.Run {
 	return store.Run{}
 }
 
+// TaskHandedOver reports whether a blocked Task was given to a person.
+// Closed goals stay with the caller. Only GoalID, ID, Status, and
+// BlockedReason are read from task.
+func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool, error) {
+	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
+		return false, nil
+	}
+	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
+	if err != nil {
+		return false, err
+	}
+	return s.MaestroHandedOver(ctx, MaestroBlockingRun(runs))
+}
+
 func (e *Engine) startMaestro(ctx context.Context) error {
 	if e.maestro != nil || !e.canStart() {
 		return nil

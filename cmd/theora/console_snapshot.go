@@ -65,7 +65,9 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err != nil {
 		return d, err
 	}
-	consoleMaestroInbox(&d, notices, closed)
+	if err := consoleMaestroInbox(ctx, s, &d, notices, closed); err != nil {
+		return d, err
+	}
 	d.Release, err = consoleRelease(ctx, s)
 	if err != nil {
 		return d, err
@@ -74,26 +76,50 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	return d, nil
 }
 
-func consoleMaestroInbox(d *consoleData, notices []store.MaestroNotice, closed map[string]bool) {
+func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, notices []store.MaestroNotice, closed map[string]bool) error {
 	for _, n := range notices {
-		if closed[n.Task.GoalID] || n.Action != "escalate" && n.Action != "answer" && !n.Limit {
-			continue
+		if err := consoleMaestroNotice(ctx, s, d, n, closed); err != nil {
+			return err
 		}
-		if n.Action == "answer" {
-			d.Inbox = append(d.Inbox, consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID})
-		}
-		text := ""
-		if n.Action == "escalate" {
-			text = n.Text
-		}
-		if n.Limit {
-			text += " limit reached"
-		}
-		if n.Action == "answer" && !n.Limit {
-			continue
-		}
-		d.Inbox = append(d.Inbox, consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "Maestro", "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq})
 	}
+	return nil
+}
+
+func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n store.MaestroNotice, closed map[string]bool) error {
+	if closed[n.Task.GoalID] || n.Action != "escalate" && n.Action != "answer" && !n.Limit {
+		return nil
+	}
+	task, err := s.Task(ctx, n.Task)
+	if err != nil {
+		return err
+	}
+	if n.Action == "answer" && task.Status != graph.Done {
+		d.Inbox = append(d.Inbox, consoleDecisionRow(n))
+	}
+	if n.Action == "answer" && !n.Limit {
+		return nil
+	}
+	handed, err := engine.TaskHandedOver(ctx, s, task)
+	if err != nil || !handed {
+		return err
+	}
+	d.Inbox = append(d.Inbox, consoleMaestroRow(n))
+	return nil
+}
+
+func consoleDecisionRow(n store.MaestroNotice) consoleRow {
+	return consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID}
+}
+
+func consoleMaestroRow(n store.MaestroNotice) consoleRow {
+	text := ""
+	if n.Action == "escalate" {
+		text = n.Text
+	}
+	if n.Limit {
+		text += " limit reached"
+	}
+	return consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "Maestro", "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq}
 }
 
 func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleRow, error) {

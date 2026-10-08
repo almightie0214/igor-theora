@@ -21,6 +21,10 @@ func TestConsoleSnapshotInboxKinds(t *testing.T) {
 			dir, s := projectStore(t)
 			ref := seedTask(t, s)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			impl := seedRun(t, s, "implement", 1)
+			if err := s.FinishRun(context.Background(), impl, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, Question: "Which branch?\nContext", MaxAttempts: 1})
 			id := seedRun(t, s, "maestro", 1)
 			if err := s.FinishRun(context.Background(), id, "succeeded", "", `{"action":"escalate","reason":"Human choice"}`, store.Usage{}, time.Now()); err != nil {

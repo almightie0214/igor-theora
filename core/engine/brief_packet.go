@@ -73,13 +73,41 @@ func (e *Engine) briefStatus(ctx context.Context, out *strings.Builder) error {
 	if err != nil {
 		return err
 	}
-	for _, n := range notices {
-		if !closed[n.Task.GoalID] && (n.Action == "answer" || n.Action == "escalate" || n.Limit) {
-			fmt.Fprintf(&inbox, "%s/%s %s %s limit=%t\n", n.Task.GoalID, n.Task.ID, n.Action, n.Text, n.Limit)
-		}
+	if err := briefMaestroInbox(ctx, e.deps.Store, &inbox, notices, closed); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "\nInbox\n%s", inbox.String())
 	return nil
+}
+
+func briefMaestroInbox(ctx context.Context, s *store.Store, inbox *strings.Builder, notices []store.MaestroNotice, closed map[string]bool) error {
+	for _, n := range notices {
+		if closed[n.Task.GoalID] || n.Action != "answer" && n.Action != "escalate" && !n.Limit {
+			continue
+		}
+		visible, err := briefMaestroVisible(ctx, s, n)
+		if err != nil {
+			return err
+		}
+		if visible {
+			fmt.Fprintf(inbox, "%s/%s %s %s limit=%t\n", n.Task.GoalID, n.Task.ID, n.Action, n.Text, n.Limit)
+		}
+	}
+	return nil
+}
+
+func briefMaestroVisible(ctx context.Context, s *store.Store, n store.MaestroNotice) (bool, error) {
+	task, err := s.Task(ctx, n.Task)
+	if err != nil {
+		return false, err
+	}
+	if n.Action == "answer" && task.Status != graph.Done {
+		return true, nil
+	}
+	if n.Action != "escalate" && !n.Limit {
+		return false, nil
+	}
+	return TaskHandedOver(ctx, s, task)
 }
 
 func (e *Engine) briefTaskRows(ctx context.Context, out, inbox *strings.Builder, tasks []graph.Task) error {

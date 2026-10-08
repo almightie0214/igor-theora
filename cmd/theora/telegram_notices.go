@@ -74,10 +74,11 @@ func telegramCandidates(ctx context.Context, s *store.Store) ([]telegramNotice, 
 }
 
 func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run, closed bool) ([]telegramNotice, error) {
-	if closed || task.Status != graph.Blocked {
+	if closed {
 		return nil, nil
 	}
-	if handed, err := s.MaestroHandedOver(ctx, engine.MaestroBlockingRun(runs)); err != nil || !handed {
+	handed, err := engine.TaskHandedOver(ctx, s, task)
+	if err != nil || !handed {
 		return nil, err
 	}
 	return []telegramNotice{telegramTaskNotice(task, runs)}, nil
