@@ -219,7 +219,7 @@ func TestConsoleLogShowsResponseModel(t *testing.T) {
 	if err := s.AppendEvent(context.Background(), id, "model_response", payload, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	if text := consoleGet(t, s, dir, "/api/log/g/t"); !strings.Contains(text, "codex/m@codex-2 in 9 / cached 0 / out 1") {
+	if text := consoleGet(t, s, dir, "/api/log/g/t"); !strings.Contains(text, "codex/m@codex-2 in 9 / cached 0 / out 1") || !strings.Contains(text, `"open":true`) {
 		t.Fatal(text)
 	}
 	var out bytes.Buffer

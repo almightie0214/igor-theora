@@ -33,12 +33,13 @@ func TestConsoleLogStoredAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			var runs []struct {
+				Open   bool `json:"open"`
 				Events []struct{ Label, Text string }
 			}
 			if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs); err != nil {
 				t.Fatal(err)
 			}
-			if len(runs) != 1 || len(runs[0].Events) != 1 {
+			if len(runs) != 1 || runs[0].Open || len(runs[0].Events) != 1 {
 				t.Fatal(runs)
 			}
 			note := runs[0].Events[0]
@@ -112,4 +113,86 @@ func checkConsoleLogPrefix(t *testing.T, runs []consoleRow, after int64) int64 {
 		}
 	}
 	return next
+}
+
+func TestConsoleLogOpenRunLast(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	implement := seedRun(t, s, "implement", 1)
+	maestro := seedRun(t, s, "maestro", 1)
+	ctx := context.Background()
+	if err := s.FinishRun(ctx, maestro, "succeeded", "", `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 8, 11, 25, 0, 0, time.UTC)
+	if err := s.AppendEvent(ctx, implement, "note", `{"message":"work"}`, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, maestro, "note", `{"message":"done"}`, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"", "?after=0", "?after=1"} {
+		mustConsoleLogOpenOrder(t, s, dir, query, []int64{maestro, implement}, implement)
+	}
+	if err := s.FinishRun(ctx, implement, "succeeded", "", `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"", "?after=0", "?after=1"} {
+		mustConsoleLogOpenOrder(t, s, dir, query, []int64{implement, maestro}, 0)
+	}
+}
+
+func mustConsoleLogOpenOrder(t *testing.T, s *store.Store, dir, query string, want []int64, openID int64) {
+	text := consoleGet(t, s, dir, "/api/log/g/t"+query)
+	var rows []struct {
+		Run    int64  `json:"run"`
+		Open   bool   `json:"open"`
+		Header string `json:"header"`
+	}
+	if err := json.Unmarshal([]byte(text), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("%s: %s", query, text)
+	}
+	for i, id := range want {
+		wantOpen := openID != 0 && id == openID
+		if rows[i].Run != id || rows[i].Open != wantOpen || !strings.Contains(rows[i].Header, fmt.Sprintf("[%s]", map[bool]string{true: "running", false: "succeeded"}[wantOpen])) {
+			t.Fatalf("%s: %+v", query, rows)
+		}
+	}
+	if !strings.Contains(text, `"open":false`) || (openID != 0) != strings.Contains(text, `"open":true`) {
+		t.Fatalf("%s: %s", query, text)
+	}
+}
+
+func TestConsoleLogOpenRunAssets(t *testing.T) {
+	dir, s := projectStore(t)
+	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	script := servedConsoleText(t, handler, "/static/console.js")
+	style := servedConsoleText(t, handler, "/static/console.css")
+	start := strings.Index(script, "let section=$('log-run-'+run.run);")
+	if start < 0 {
+		t.Fatal("log section lookup missing")
+	}
+	window := script[start:]
+	if end := strings.Index(window, "for(const e of run.events)"); end > 0 {
+		window = window[:end]
+	}
+	appendAt := strings.Index(window, "box.append(section)")
+	if appendAt < 0 || strings.Contains(window[:appendAt], "box.append") {
+		t.Fatal("section is not moved when it already exists")
+	}
+	requireConsoleText(t, window, "classList.toggle('run-open',!!run.open)", "run.open")
+	ruleAt := strings.Index(style, ".run-open")
+	if ruleAt < 0 {
+		t.Fatal("missing .run-open")
+	}
+	rule := style[ruleAt:]
+	if end := strings.Index(rule, "}"); end >= 0 {
+		rule = rule[:end]
+	}
+	if !strings.Contains(rule, "var(--accent)") || !strings.Contains(rule, "font-weight:700") || !strings.Contains(rule, "border-left") {
+		t.Fatalf("open run heading: %s", rule)
+	}
 }

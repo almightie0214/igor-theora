@@ -49,19 +49,33 @@ func consoleLog(r *http.Request, s *store.Store) ([]consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := []consoleRow{}
+	closed, open := []consoleRow{}, []consoleRow{}
 	for _, entry := range runs {
-		rows := []consoleRow{}
-		for _, event := range entry.Events {
-			rows = append(rows, consoleEvent(event))
+		row := consoleLogRow(entry)
+		if row["open"] == true {
+			open = append(open, row)
+			continue
 		}
-		run := entry.Run
-		result = append(result, consoleRow{"run": run.ID, "header": fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status), "events": rows})
+		closed = append(closed, row)
 	}
 	if a.run != 0 && len(runs) == 0 {
 		return nil, consoleInvalid("run not found for selected task and attempt")
 	}
-	return result, nil
+	return append(closed, open...), nil
+}
+
+func consoleLogRow(entry store.TaskLogRun) consoleRow {
+	events := []consoleRow{}
+	for _, event := range entry.Events {
+		events = append(events, consoleEvent(event))
+	}
+	run := entry.Run
+	return consoleRow{
+		"run":    run.ID,
+		"header": fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status),
+		"open":   run.Status == "running",
+		"events": events,
+	}
 }
 
 func consoleCut(text string, n int) string {

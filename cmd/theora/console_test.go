@@ -79,7 +79,8 @@ func TestConsoleLogSummaries(t *testing.T) {
 		}
 	}
 	var rows []struct {
-		Run    int64
+		Run    int64 `json:"run"`
+		Open   bool  `json:"open"`
 		Header string
 		Events []struct {
 			Seq         int64
@@ -89,14 +90,14 @@ func TestConsoleLogSummaries(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &rows); err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || len(rows[0].Events) != len(cases) || !strings.Contains(rows[0].Header, "implement-r2") {
+	if len(rows) != 1 || !rows[0].Open || len(rows[0].Events) != len(cases) || !strings.Contains(rows[0].Header, "implement-r2") {
 		t.Fatal(rows)
 	}
 	after := rows[0].Events[2].Seq
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, fmt.Sprintf("/api/log/g/t?after=%d&run=%d&attempt=1", after, id))), &rows); err != nil {
 		t.Fatal(err)
 	}
-	if len(rows[0].Events) != len(cases)-3 || rows[0].Events[0].Seq <= after {
+	if len(rows) != 1 || !rows[0].Open || len(rows[0].Events) != len(cases)-3 || rows[0].Events[0].Seq <= after {
 		t.Fatal(rows)
 	}
 }

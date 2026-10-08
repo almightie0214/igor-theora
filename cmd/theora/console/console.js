@@ -198,7 +198,9 @@ async function loadLog() {
    box.classList.remove('raw');
    for(const run of runs) {
     let section=$('log-run-'+run.run);
-    if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.append(section);}
+    if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';}
+    box.append(section);
+    section.classList.toggle('run-open',!!run.open);
     section.firstChild.textContent=run.header;
     for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(stampTime(e.at))}">${new Date(e.at).toLocaleTimeString()}</time><span>${V.badge(e.label)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
    }
