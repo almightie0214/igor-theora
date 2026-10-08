@@ -42,7 +42,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 					q = saved
 				}
 			}
-			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "rank": i + 1, "state": account["state"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "windows": q.Windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
+			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "windows": q.Windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
 		}
 	}
 	return rows, nil
@@ -66,7 +66,8 @@ func consoleSettings(ctx context.Context, project string, models func(context.Co
 			choices[provider] = models(ctx, project, provider)
 		}
 	}
-	for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer} {
+	roleLists := consoleRoleLists(cfg.Roles)
+	for _, role := range consoleRoleEntries(roleLists) {
 		list := choices[role.Provider]
 		found := false
 		for _, name := range list {
@@ -90,7 +91,7 @@ func consoleSettings(ctx context.Context, project string, models func(context.Co
 			telegram["error"] = "알림 파일 형식 오류"
 		}
 	}
-	return consoleRow{"roles": cfg.Roles, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "telegram": telegram}, nil
+	return consoleRow{"roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "telegram": telegram}, nil
 }
 
 func consoleModels(ctx context.Context, project, provider string) []string {

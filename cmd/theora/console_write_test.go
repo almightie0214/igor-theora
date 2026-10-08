@@ -135,19 +135,19 @@ func TestConsoleRolesSaveAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roles := settings["roles"].(config.Roles)
-	roles.Implementer.ServiceTier = "priority"
-	roles.Implementer.ContextTokens = 400000
-	roles.Maestro.Provider = "claude"
-	roles.Maestro.ServiceTier = "default"
+	roles := settings["roles"].(map[string][]config.Role)
+	roles["implementer"][0].ServiceTier = "priority"
+	roles["implementer"][0].ContextTokens = 400000
+	roles["maestro"][0].Provider = "claude"
+	roles["maestro"][0].ServiceTier = "default"
 	body, _ := json.Marshal(consoleRow{"roles": roles, "revision": settings["revision"]})
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
 	}
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	// The omitted Briefer tier inherits Maestro's explicit fast-off value.
-	roles.Briefer.ServiceTier = "default"
-	if err != nil || !reflect.DeepEqual(cfg.Roles, roles) {
+	roles["briefer"][0].ServiceTier = "default"
+	if err != nil || !reflect.DeepEqual(consoleRoleLists(cfg.Roles), roles) {
 		t.Fatalf("saved %+v want %+v: %v", cfg.Roles, roles, err)
 	}
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 409 {

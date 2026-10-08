@@ -197,6 +197,9 @@ func consoleDone(ctx context.Context, s *store.Store, query url.Values) (console
 }
 
 func consoleUsage(ctx context.Context, s *store.Store, by string) (consoleRow, error) {
+	if by == "model" {
+		return consoleModelUsage(ctx, s)
+	}
 	var rows []store.UsageRow
 	var err error
 	switch by {
@@ -205,7 +208,7 @@ func consoleUsage(ctx context.Context, s *store.Store, by string) (consoleRow, e
 	case "stage":
 		rows, err = s.StageUsage(ctx)
 	default:
-		return nil, consoleInvalid("by must be goal or stage")
+		return nil, consoleInvalid("by must be goal, stage or model")
 	}
 	if err != nil {
 		return nil, err

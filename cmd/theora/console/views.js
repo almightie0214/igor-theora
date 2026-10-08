@@ -52,13 +52,14 @@ export function doneTable(data) {
  return `<h2>완료 ${data.total}</h2>${data.rows.length?`<div class="card"><table><thead><tr><th>Goal</th><th>Task</th><th>제목</th><th>attempt</th><th>merged_commit</th><th>완료 시각</th></tr></thead><tbody>${data.rows.map(t=>`<tr><td>${esc(t.goal_title)}<small>${esc(t.goal)}</small>${t.closed?badge('closed'):''}</td><td>${taskLink(t.goal,t.id)}</td><td>${esc(t.title)}</td><td>${t.attempt}</td><td>${esc(t.merged_commit.slice(0,12))}</td><td>${stamp(t.updated_at)}</td></tr>`).join('')}</tbody></table></div>`:empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${data.page} / ${Math.max(1,Math.ceil(data.total/50))}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
- const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['runs','run 수']];
+ const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
  return `<div class="summary card">${cols.map(([key,label])=>`<div><small>${label}</small><strong>${totals[key].toLocaleString()}</strong></div>`).join('')}</div>`;
 }
 export function usage(data) {
- const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['runs','run 수']];
+ const model='responses' in data.total;
+ const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수']];
  const max=Math.max(1,...data.rows.map(r=>r.uncached));
- return `${usageSummary(data.total)}${data.rows.length?`<div class="card"><table><thead><tr><th>ID</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}<th>실패</th></tr></thead><tbody>${data.rows.map(r=>`<tr><td>${esc(r.id)}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${r.runs}</td><td>${r.failed}</td></tr>`).join('')}</tbody></table></div>`:empty('사용량이 없습니다.')}`;
+ return `${usageSummary(data.total)}${data.rows.length?`<div class="card"><table><thead><tr><th>ID</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}${model?'':'<th>실패</th>'}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${esc(r.id)}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${model?r.responses:r.runs}</td>${model?'':`<td>${r.failed}</td>`}</tr>`).join('')}</tbody></table></div>`:empty('사용량이 없습니다.')}`;
 }
 export function taskOverview(t) {
  return `<div id="overview-data">${taskOverviewData(t)}</div><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>${actionButton('Goal 닫기','goal-close')}`;
@@ -66,9 +67,23 @@ export function taskOverview(t) {
 export function taskOverviewData(t) {
  return `<details class="card"><summary>spec 원문</summary><pre>${esc(t.spec)}</pre></details><p>선행: ${t.before.map(id=>taskLink(t.goal,id)).join(' ')||'없음'}</p><p>후행: ${t.after.map(id=>taskLink(t.goal,id)).join(' ')||'없음'}</p><p>touches: ${esc((t.touches||[]).join(', '))||'없음'}</p><p>merged_commit: ${esc(t.merged_commit)||'—'}</p><div class="card"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
-export function roleCards(roles,models) {
+export function roleEntryBadge(accounts,provider,now=Date.now()) {
+ const rows=accounts.filter(a=>a.provider===provider && a.connected);
+ if(!rows.length)return '';
+ if(rows.every(a=>a.state==='rejected'))return '<span class="badge warning">거부됨</span>';
+ if(rows.every(a=>a.state==='exhausted' && Date.parse(a.until)>now)) {
+  const until=rows.reduce((first,a)=>Date.parse(a.until)<Date.parse(first)?a.until:first,rows[0].until);
+  return `<span class="badge warning">한도 소진 · ${esc(stamp(until))}까지</span>`;
+ }
+ return '';
+}
+export function roleEntry(name,r,index,count,models,accounts) {
+ const attrs=`data-index="${index}"`, list=`models-${name}-${index}`;
+ return `<div class="card role-entry" data-index="${index}"><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div><label>Provider<select name="provider">${['codex','claude','xai'].map(p=>`<option ${r.provider===p?'selected':''}>${p}</option>`).join('')}</select></label><label>모델<input name="model" list="${list}" value="${esc(r.model)}"><datalist id="${list}">${(models[r.provider]||[]).map(m=>`<option value="${esc(m)}">`).join('')}</datalist></label><label>effort <output>${esc(r.effort)}</output><input name="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><label><input name="fast" type="checkbox" ${r.service_tier==='priority'?'checked':''} ${r.provider!=='codex'?'disabled':''}> fast mode (priority)</label><details><summary>고급</summary><label>context_tokens (0 = 자동)<input name="context_tokens" type="number" min="0" value="${r.context_tokens||0}"></label></details>${actionButton('↑','role-up',`${attrs} ${index===0?'disabled':''}`)}${actionButton('↓','role-down',`${attrs} ${index===count-1?'disabled':''}`)}${count>1?actionButton('삭제','role-delete',attrs):''}</div>`;
+}
+export function roleCards(roles,models,inherited={},accounts=[]) {
  const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑'};
- return `<div class="role-grid">${['implementer','reviewer','maestro','briefer'].map(name=>[name,roles[name]]).map(([name,r])=>`<section class="card role" data-role="${name}"><h2>${name==='briefer'?'Briefer — Telegram 브리핑':esc(name)}</h2><small>${descriptions[name]}</small><label>Provider<select name="provider">${['codex','claude','xai'].map(p=>`<option ${r.provider===p?'selected':''}>${p}</option>`).join('')}</select></label><label>모델<input name="model" list="models-${name}" value="${esc(r.model)}"><datalist id="models-${name}">${(models[r.provider]||[]).map(m=>`<option value="${esc(m)}">`).join('')}</datalist></label><label>effort <output>${esc(r.effort)}</output><input name="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><label><input name="fast" type="checkbox" ${r.service_tier==='priority'?'checked':''} ${r.provider!=='codex'?'disabled':''}> fast mode (priority)</label><details><summary>고급</summary><label>context_tokens (0 = 자동)<input name="context_tokens" type="number" min="0" value="${r.context_tokens||0}"></label></details></section>`).join('')}</div><p><code>.theora/config/theora.json</code></p><p>실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용</p>${actionButton('저장','roles','id="save-roles" disabled')}`;
+ return `<div class="role-grid">${Object.keys(descriptions).map(name=>`<section class="card role" data-role="${name}"><h2>${name==='briefer'?'Briefer — Telegram 브리핑':esc(name)}</h2><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+'을 따름':''}</small><div class="role-entries">${roles[name].map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts)).join('')}</div>${actionButton('모델 추가','role-add')}</section>`).join('')}</div><p><code>.theora/config/theora.json</code></p><p>실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용</p>${actionButton('저장','roles','id="save-roles" disabled')}`;
 }
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
@@ -88,7 +103,7 @@ export function accountGroups(data) {
 export function settings(data,tab) {
  let body='';
  if (tab==='accounts') body=accountGroups(data);
- if (tab==='roles') body=roleCards(data.roles,data.models);
+ if (tab==='roles') body=roleCards(data.roles,data.models,data.roles_inherited,data.accounts);
  if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
  return `<div class="settings-layout"><nav><a href="/settings/accounts">Provider 계정</a><a href="/settings/roles">Role·모델</a><a href="/settings/notify">알림</a></nav><div>${body}<hr>${actionButton('UI 종료','ui-stop')}</div></div>`;
 }
