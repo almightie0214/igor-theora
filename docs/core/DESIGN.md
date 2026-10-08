@@ -788,7 +788,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 > 절 순서가 설계·구현 순서다 (2026-10-06 사용자 결정). 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 각 절은 완료 조건 테스트 이름과 변경 허용 경로를 갖는다. 코드가 파싱하는 블록(§5 schema, §11 config JSON)과 §1~§16의 문장은 그 절을 구현하는 Task의 PR에서 함께 고친다.
 
-범위 밖 (§1.3에 남는다): conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영. 다중 계정은 §17.14에서 설계했다. 절 순서의 예외: §17.14(`p2-accounts`)는 §17.12(`p2-login`) 뒤, §17.13(`p2-briefer`) 앞에 구현한다 (2026-10-07 사용자 요청, 계정 만료 대응). §17.15(`p2-model-chain`)는 §17.14와 §17.13이 끝난 뒤 구현한다. §17.16(`p2-provider-continue`)은 §17.15가 끝난 뒤 구현한다. §17.17(`p2-compaction-format`)은 순서와 무관하게 지금 구현한다 (2026-10-08 사용자 결정).
+범위 밖 (§1.3에 남는다): conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영. 다중 계정은 §17.14에서 설계했다. 절 순서의 예외: §17.14(`p2-accounts`)는 §17.12(`p2-login`) 뒤, §17.13(`p2-briefer`) 앞에 구현한다 (2026-10-07 사용자 요청, 계정 만료 대응). §17.15(`p2-model-chain`)는 §17.14와 §17.13이 끝난 뒤 구현한다. §17.16(`p2-provider-continue`)은 §17.15가 끝난 뒤 구현한다. §17.17(`p2-compaction-format`)·§17.18(`p2-telegram-handover`)은 순서와 무관하게 지금 구현한다 (2026-10-08 사용자 결정).
 
 ### 17.1 입력 상한
 
@@ -1149,7 +1149,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 2. `theora ui`는 엔진과 **별개 프로세스**로 남는다. 엔진의 재빌드 교체·재시작·정지 중에도 UI가 떠 있어야 하기 때문이다. Telegram도 같은 프로세스에서 돈다.
 3. 설정 편집은 UI에서 한다 ("UI로 쓰다가 설정 바꾸려고 CLI를 여는 불편한 짓은 하지 않는다"). Role·모델 편집에 fast mode(`service_tier: priority`)를 포함한다. 엔진 시작·정지, provider 연결·해제, Goal 추가도 UI에서 한다.
 4. 한도는 Codex·Claude·xAI 셋 다 보인다. 출처가 없는 값(절대 토큰 한도, 청구일, 달러 비용)은 만들지 않는다. (오후 결정 8로 xAI 주간 풀은 billing 조회에서 온다.)
-5. Telegram은 `/status` 조회와 알림 셋: needs_input 질문(답장이 곧 answer), Task blocked·Maestro escalate, Goal 완료·release 결과. 한도 경고 알림은 넣지 않는다.
+5. Telegram은 `/status` 조회와 알림 셋: needs_input 질문(답장이 곧 answer), Task blocked·Maestro escalate, Goal 완료·release 결과. needs_input·blocked는 Maestro가 사람에게 넘긴 뒤에만 보낸다 (§17.18). 한도 경고 알림은 넣지 않는다.
 6. 여러 프로젝트·provider당 여러 계정은 **나중에** 한다 (급하지 않다. 여러 계정은 같은 날 저녁 §17.14로 설계했다). 이번에는 프로젝트 하나·provider당 계정 하나이되, 화면은 목록 구조(사이드바 프로젝트 목록, provider별 계정 카드 목록)로 만들어 항목만 늘리면 되게 한다.
 7. `codex/console-ui`는 병합하지 않고 재료로 쓴다. Merge gate·환경·GitHub·위험 구역 설정 탭은 넣지 않는다.
 8. (오후) 매 tick마다 provider에 사용량을 요청하지 않는다. 한도는 평소 **엔진이 받은 provider 응답 헤더**로 갱신하고, 한도 카드의 **새로고침 버튼**을 누르면 엔진이 provider마다 조회를 한 번 한다. 어느 쪽이든 엔진이 store에 쓰고 그 결과가 화면까지 와서 갱신된다. `theora ui`는 provider에 한도 요청을 보내지 않는다.
@@ -1261,8 +1261,8 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 
 | 대상 | 키 | 메시지 |
 | --- | --- | --- |
-| needs_input Task | `input:<goal>/<task>:<마지막 run id>` | `❓ <goal>/<task> <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
-| 그 밖의 blocked Task | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ <goal>/<task> <제목>` + 사유 |
+| needs_input Task (Maestro가 넘긴 뒤, §17.18) | `input:<goal>/<task>:<마지막 run id>` | `❓ <goal>/<task> <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
+| 그 밖의 blocked Task (Maestro가 넘긴 뒤, §17.18) | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ <goal>/<task> <제목>` + 사유 |
 | Maestro escalate | `maestro:<goal>/<task>:<maestro run id>` | `🧭 <goal>/<task>` + escalate 사유 |
 | Maestro 한도 도달 | `limit:<goal>/<task>:<limit note의 event seq>` | `🧭 <goal>/<task> Maestro 한도 도달` |
 | Maestro 결정 (needs_input에 대한 `answer`, §17.5 Maestro 재량) | `decision:<goal>/<task>:<maestro run id>` | `🧭 Maestro 결정 <goal>/<task> <제목>` + 답 원문(1,500자까지) + "이의가 있으면 UI의 지시(tell)로 알려 주세요" |
@@ -1543,3 +1543,16 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 3. **바뀌지 않는 것.** compaction 트리거·planner·보호 규칙·기계 필드·merge(§17.4), 일반 요청의 본문, 예산 규칙(§17.4 기록과 예산).
 
 **Task (Goal `p2-compaction-format`, 하나 `checkpoint-format`).** §17 머리의 절 순서와 무관하게 지금 등록한다 (2026-10-08 사용자 결정: implementer `grok-4.7`의 `compaction_failed` 대응). touches가 겹치는 진행 중 Task가 끝난 뒤 engine이 시작한다. 완료 조건: `TestResponsesBodyOutputSchema`(Codex·xAI 본문: `OutputSchema`가 있으면 위 `text.format`이 그대로, 없으면 `text` 키 없음. 기존 `TestRequestBodyMatchesDesign`은 그대로 통과), `TestClaudeBodyOmitsOutputSchema`, `TestCheckpointRequestFormat`(요약 요청의 `OutputSchema`가 다섯 키 required·`additionalProperties:false`·`["array","null"]` 문자열 배열, instructions가 기존 `CheckpointInstructions` 그대로, user message가 머리로 시작), `TestCheckpointProseResponseFails`(스키마를 무시한 문장 응답 → `compaction_failed`, 지금 동작 유지). 테스트는 실제 provider 네트워크와 운영 `.theora/`를 쓰지 않는다. 변경 허용 경로: `core/codex/types.go`와 그 테스트, `core/claude/`의 테스트, `core/agent/compaction_run.go`·`core/agent/checkpoint.go`와 그 테스트.
+
+### 17.18 Telegram은 Maestro가 넘긴 것만 묻는다
+
+**관측 (2026-10-08 11:03, `p2-model-chain/model-chain-console` a2).** implementer가 needs_input("submit이 dispositions를 거절한다. 엔진이 기대하는 형식이 다른가")을 냈다. §17.11-4대로 Telegram이 질문을 바로 보냈고 같은 때 자동 Maestro run(976)이 시작했다. 사용자가 37초 뒤 답장("그건 나도 모르지")해 Task가 `ready`가 되었고, Maestro의 정답(`dispositions: []`, `core/agent/finish.go`의 `roundFindings`는 현재 round의 `# Findings`만 센다)은 `running -> ready` 전이 거부로 기록되지 않았다. 엔진 내부 형식처럼 Maestro(§17.5 Maestro 재량)가 답할 질문이 사람에게 먼저 갔다.
+
+**사용자 결정 (2026-10-08).** 문제는 Maestro가 먼저 처리한다. Maestro가 풀지 못해 사람에게 넘긴 것만 사람에게 묻는다. 운영 세션이 있으면 그것도 먼저 보수적으로 정하고 결과를 보고한다 (운영 절차, 코드 밖).
+
+**규칙.**
+1. **넘김.** Task가 사람에게 넘어간 것은 그 Task의 blocked를 일으킨 run(stage가 `maestro`가 아닌 가장 최근 run) 뒤에 `escalate`로 끝난 Maestro run이 있거나, 그 run에 Maestro 한도 note(`{"maestro":"limit reached"}`, §17.5)가 있을 때다.
+2. **Telegram 알림 표(§17.11-4)의 needs_input Task·그 밖의 blocked Task 두 행은 1이 참일 때만 보낸다.** 키와 본문 형식, ❓ 답장이 answer가 되는 것은 그대로다. Maestro escalate·한도·결정, Goal 완료, release 행은 바뀌지 않는다. Maestro가 `answer`·`retry`로 푼 Task는 사람에게 묻지 않고 지금처럼 "🧭 Maestro 결정"만 보낸다.
+3. **바뀌지 않는 것.** UI 받은편지함(§17.11)은 지금처럼 needs_input·blocked를 바로 보인다 (사람이 볼 때만 보는 화면이다). 연결 직후의 "기록만"(seed), 키 중복 방지, closed Goal 제외, `/status`, 브리핑(§17.13).
+
+**Task (Goal `p2-telegram-handover`, 하나 `telegram-handover`).** §17 머리의 절 순서와 무관하게 지금 등록한다 (2026-10-08 사용자 결정). 완료 조건: `TestTelegramWaitsForMaestroHandover`(needs_input Task: Maestro run 없음 → 보내지 않음, Maestro가 `answer`로 끝남 → ❓ 없이 결정 알림만, `escalate`로 끝남 → ❓ 질문을 보내고 그 답장이 answer가 됨. blocked Task도 같은 세 경우), `TestTelegramSendsOnMaestroLimit`(한도 note가 있으면 넘긴 것으로 본다). 기존 Telegram 테스트 중 needs_input·blocked를 바로 보낸다고 단언하는 것은 Maestro escalate run을 만들고 단언하도록 고친다. 테스트는 실제 Telegram·provider 네트워크와 운영 `.theora/`를 쓰지 않는다. 변경 허용 경로: `cmd/theora/telegram_notices.go`와 `cmd/theora`의 Telegram 테스트, `core/store/maestro_status.go`와 그 테스트(넘김 판정에 필요한 조회만).
