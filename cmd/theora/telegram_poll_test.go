@@ -19,6 +19,7 @@ import (
 )
 
 func TestTelegramBackoff(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -92,6 +93,7 @@ func TestTelegramBackoff(t *testing.T) {
 }
 
 func TestTelegramPollingStopsAndReconfigures(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -140,6 +142,7 @@ func TestTelegramPollingStopsAndReconfigures(t *testing.T) {
 }
 
 func TestTelegramStatusMessage(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	telegramAsked(t, s)
@@ -171,6 +174,7 @@ func TestTelegramStatusMessage(t *testing.T) {
 }
 
 func TestTelegramTokenNeverLogged(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	var logs bytes.Buffer
 	logger := slog.Default()

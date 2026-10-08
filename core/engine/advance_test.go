@@ -8,6 +8,7 @@ import (
 )
 
 func TestE2EAppliedCommitRemainsDoneAfterUserAdvancesBranch(t *testing.T) {
+	t.Parallel()
 	for _, checkout := range []string{"checked", "detached"} {
 		t.Run(checkout, func(t *testing.T) {
 			t.Parallel()

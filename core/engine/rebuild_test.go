@@ -25,11 +25,18 @@ func (g *countedBuildGit) BuildChanged(ctx context.Context, base, head string) (
 }
 
 func TestRebuildTriggersOnCoreChange(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"core/change.go", "cmd/theora/change.go", "go.mod", "go.sum", "docs/change.md"} {
-		t.Run(path, func(t *testing.T) { testRebuildPath(t, path) })
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			testRebuildPath(t, path)
+		})
 	}
 	for _, step := range []string{"build", "version"} {
-		t.Run(step+" failure", func(t *testing.T) { testRebuildFailure(t, step) })
+		t.Run(step+" failure", func(t *testing.T) {
+			t.Parallel()
+			testRebuildFailure(t, step)
+		})
 	}
 }
 
@@ -150,8 +157,10 @@ func testRebuildFailure(t *testing.T, step string) {
 }
 
 func TestRebuildDisabledWithoutProjectRevision(t *testing.T) {
+	t.Parallel()
 	for _, revision := range []string{"", strings.Repeat("a", 40), "not-a-commit"} {
 		t.Run(revision, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Revision = func() string { return revision }
 			f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
@@ -171,6 +180,7 @@ func TestRebuildDisabledWithoutProjectRevision(t *testing.T) {
 }
 
 func TestRebuildUsesProjectExecutor(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	f.write("go.mod", "module buildfixture\n\ngo 1.22\n")
@@ -192,6 +202,7 @@ func TestRebuildUsesProjectExecutor(t *testing.T) {
 }
 
 func TestRebuildCommandTimeoutNotRestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	entered := make(chan struct{})
@@ -214,6 +225,7 @@ func TestRebuildCommandTimeoutNotRestart(t *testing.T) {
 }
 
 func TestRebuildStopsActiveRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	validated := make(chan struct{})

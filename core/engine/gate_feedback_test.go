@@ -29,7 +29,9 @@ func runLargeGate(path string) error {
 }
 
 func TestGateTextBound(t *testing.T) {
+	t.Parallel()
 	t.Run("exact limit", func(t *testing.T) {
+		t.Parallel()
 		var output gateText
 		want := strings.Repeat("a", gateOutputLimit)
 		output.write(want)
@@ -46,6 +48,7 @@ func TestGateTextBound(t *testing.T) {
 		{"invalid bytes", strings.Repeat("\xff", 30000), utf8.RuneCountInString},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			var output gateText
 			output.write(test.input)
 			got := output.string()

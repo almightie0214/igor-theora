@@ -15,6 +15,7 @@ import (
 )
 
 func TestFileToolPathBoundary(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("private"), 0600); err != nil {
@@ -68,6 +69,7 @@ func toolGit(t *testing.T, dir string, args ...string) string {
 }
 
 func TestReadWriteListSearchAndDiff(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
 	toolGit(t, spec.Worktree, "init", "-q")
 	for path, content := range map[string]string{"sub/file.txt": "first\nneedle\nlast\n", "ignore.txt": "needle secret\n", ".gitignore": "ignore.txt\n"} {
@@ -111,6 +113,7 @@ func TestReadWriteListSearchAndDiff(t *testing.T) {
 }
 
 func TestFileToolRejectsBinaryAndBadArguments(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(spec.Worktree, "binary"), []byte{'a', 0, 'b'}, 0600); err != nil {
 		t.Fatal(err)
@@ -139,6 +142,7 @@ func TestFileToolRejectsBinaryAndBadArguments(t *testing.T) {
 }
 
 func TestToolOutputTruncationCountsBytes(t *testing.T) {
+	t.Parallel()
 	data := strings.Repeat("x", 100000)
 	out := clipOutput(data, toolOutputLimit)
 	marker := out[strings.Index(out, "\n["):]
@@ -165,6 +169,7 @@ func invokeTool(t *testing.T, spec Spec, name string, args any) (string, bool) {
 }
 
 func TestEditFileRequiresExactlyOneMatch(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
 	for _, content := range []string{"none", "old old", "old"} {
 		if err := os.WriteFile(filepath.Join(spec.Worktree, "file.txt"), []byte(content), 0600); err != nil {
@@ -189,6 +194,7 @@ func TestEditFileRequiresExactlyOneMatch(t *testing.T) {
 }
 
 func TestReviewerHasNoWriteOrRunTools(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "reviewer", Worktree: t.TempDir()}
 	for _, name := range []string{"write_file", "edit_file", "delete_file", "run"} {
 		out, _ := invokeTool(t, spec, name, map[string]any{"path": "file.txt", "content": "bad", "argv": []string{"go", "version"}})
@@ -199,6 +205,7 @@ func TestReviewerHasNoWriteOrRunTools(t *testing.T) {
 }
 
 func TestRunToolHonorsAllowlistAndLimits(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir(), RunAllow: [][]string{{"go"}}}
 	out, denied := invokeTool(t, spec, "run", map[string]any{"argv": []string{"go", "version"}})
 	if denied || !strings.Contains(out, "go version") {
@@ -221,6 +228,7 @@ func TestRunToolHonorsAllowlistAndLimits(t *testing.T) {
 }
 
 func TestRunToolKeepsExitLineWhenTruncated(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir(), RunAllow: [][]string{{os.Args[0], "-test.run=TestToolProcess", "--"}}}
 	out, denied := invokeTool(t, spec, "run", map[string]any{"argv": append(append([]string{}, spec.RunAllow[0]...), "output")})
 	if denied || len(out) > toolOutputLimit {
@@ -232,6 +240,7 @@ func TestRunToolKeepsExitLineWhenTruncated(t *testing.T) {
 }
 
 func TestToolProcess(t *testing.T) {
+	t.Parallel()
 	for i, arg := range os.Args {
 		if arg != "--" || i+1 >= len(os.Args) {
 			continue

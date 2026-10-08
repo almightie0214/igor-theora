@@ -35,6 +35,7 @@ func testWakeAddress(t *testing.T) string {
 }
 
 func TestInitRefusesExistingConfig(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	code, _, stderr := invoke(t, dir, "init")
 	if code != 0 {
@@ -60,6 +61,7 @@ func TestInitRefusesExistingConfig(t *testing.T) {
 }
 
 func TestArgumentsAndVersion(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"ui", "extra"}, {"ui", "--branch", "main"}, {"ui", "--raw"}, {"ui", "--attempt", "1"}, {"ui", "--run", "1"}, {"status", "--raw"}, {"usage", "g", "extra"}, {"usage", "--branch", "main"}, {"usage", "--raw"}, {"usage", "--attempt", "1"}, {"usage", "--run", "1"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}, {"gate", "extra"}, {"gate", "--branch", "main"}, {"gate", "--raw"}, {"gate", "--attempt", "1"}, {"gate", "--run", "1"}, {"gate", "--provider", "codex"}, {"gate", "--project"}, {"structurecheck"}, {"goal", "update"}, {"goal", "update", "goal.json", "extra"}, {"goal", "update", "goal.json", "--branch", "main"}, {"goal", "update", "goal.json", "--raw"}, {"goal", "update", "goal.json", "--provider", "codex"}} {
 		code, _, stderr := invoke(t, t.TempDir(), args...)
 		if code != 2 || stderr == "" {
@@ -100,6 +102,7 @@ func TestArgumentsAndVersion(t *testing.T) {
 }
 
 func TestLoginProviderFlag(t *testing.T) {
+	t.Parallel()
 	project, cwd := t.TempDir(), t.TempDir()
 	if code, _, stderr := invoke(t, cwd, "init", "--project", project); code != 0 {
 		t.Fatalf("init: %d %s", code, stderr)
@@ -152,6 +155,7 @@ func TestLoginProviderFlag(t *testing.T) {
 }
 
 func TestInitRejectsBlankFlags(t *testing.T) {
+	t.Parallel()
 	for _, flag := range []string{"--branch", "--project"} {
 		for _, value := range []string{"", " \t\n"} {
 			t.Run(flag+"="+value, func(t *testing.T) {

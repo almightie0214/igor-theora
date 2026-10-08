@@ -13,6 +13,7 @@ import (
 )
 
 func TestTriedUsageCounted(t *testing.T) {
+	t.Parallel()
 	for _, ending := range []string{"success", "rejected", "exhausted", "last failed"} {
 		t.Run(ending, func(t *testing.T) { checkChainTried(t, ending) })
 	}

@@ -46,6 +46,7 @@ func chainRequest() codex.Request {
 }
 
 func TestFileProviderFallsToNextModel(t *testing.T) {
+	t.Parallel()
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
@@ -84,6 +85,7 @@ func TestFileProviderFallsToNextModel(t *testing.T) {
 }
 
 func TestFileProviderFallsToCodexTier(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -107,6 +109,7 @@ func TestFileProviderFallsToCodexTier(t *testing.T) {
 }
 
 func TestFileProviderNextModelUsesAccountOrder(t *testing.T) {
+	t.Parallel()
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
@@ -133,6 +136,7 @@ func TestFileProviderNextModelUsesAccountOrder(t *testing.T) {
 }
 
 func TestFileProviderReturnsToFirstModel(t *testing.T) {
+	t.Parallel()
 	var p *fileProvider
 	var calls []string
 	attempts := 0
@@ -166,6 +170,7 @@ func TestFileProviderReturnsToFirstModel(t *testing.T) {
 }
 
 func TestFileProviderRejectedAccountSkipsLaterModels(t *testing.T) {
+	t.Parallel()
 	for _, both := range []bool{false, true} {
 		t.Run(fmt.Sprint(both), func(t *testing.T) {
 			var calls []string
@@ -205,6 +210,7 @@ func TestFileProviderRejectedAccountSkipsLaterModels(t *testing.T) {
 }
 
 func TestFileProviderRejectedFallsToNextModel(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"missing", "all missing", "outage", "context"} {
 		t.Run(mode, func(t *testing.T) {
 			calls := 0
@@ -264,6 +270,7 @@ func checkNoModelSwitchResult(t *testing.T, mode string, resp codex.Response, er
 }
 
 func TestRoleContextTokensIsListMinimum(t *testing.T) {
+	t.Parallel()
 	role := config.Role{Provider: "xai", Model: "grok-4.7", Effort: "high", Fallback: []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}}}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
@@ -286,6 +293,7 @@ func TestRoleContextTokensIsListMinimum(t *testing.T) {
 }
 
 func TestRunStartMissingProvidersLoggedOnce(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sendCompleted(w) }))
 	defer srv.Close()
 	p := newAccountProvider(t, "xai", srv.URL)
@@ -302,6 +310,7 @@ func TestRunStartMissingProvidersLoggedOnce(t *testing.T) {
 }
 
 func TestRunStartsWithSecondProviderOnly(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	if err != nil {

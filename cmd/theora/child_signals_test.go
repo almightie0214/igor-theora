@@ -18,6 +18,7 @@ import (
 )
 
 func TestRunChildStopsOnStopFile(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -68,6 +69,7 @@ func TestRunChildStopsOnStopFile(t *testing.T) {
 }
 
 func TestRunChildQuotaRefresh(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	for _, name := range []string{"codex", "claude"} {
 		writeTestFile(t, authPath(dir, name), `{}`)

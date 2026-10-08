@@ -20,6 +20,7 @@ import (
 )
 
 func TestFileProviderUpdatesUserAgentDaily(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	p := newFileProvider(t.TempDir(), slog.New(slog.NewJSONHandler(&logs, nil)))
 	file := p.files["claude"]
@@ -85,6 +86,7 @@ func assertFileUserAgent(t *testing.T, path, version string) {
 }
 
 func TestConsoleProviderConnectXAIReturnsCode(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	changed, bits, unsubscribe := c.signals.subscribe()
 	defer unsubscribe()
@@ -141,6 +143,7 @@ func (out providerLoginOutput) Write(data []byte) (int, error) {
 }
 
 func TestClaudeLoginCommandPrintsURL(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			fmt.Fprint(w, `{"access_token":"secret-access","refresh_token":"secret-refresh","expires_in":28800}`)
@@ -187,6 +190,7 @@ func TestClaudeLoginCommandPrintsURL(t *testing.T) {
 }
 
 func TestConsoleProviderConnectClaudeAndFailure(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []bool{false, true} {
 		t.Run(fmt.Sprint(failure), func(t *testing.T) {
 			_, _, c, h := writeConsole(t)

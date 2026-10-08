@@ -9,6 +9,7 @@ import (
 )
 
 func TestBuildDetachedWorktreeAndCommitCheck(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	blob := gitTest(t, dir, "rev-parse", base+":file")
@@ -37,6 +38,7 @@ func TestBuildDetachedWorktreeAndCommitCheck(t *testing.T) {
 }
 
 func TestBuildDiffRestrictedPaths(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	for _, path := range []string{"docs/note.md", "core/engine/change.go", "cmd/theora/change.go", "go.mod", "go.sum"} {

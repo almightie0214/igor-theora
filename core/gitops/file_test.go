@@ -9,6 +9,7 @@ import (
 )
 
 func TestFileAt(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	put(t, dir, "file", "uncommitted change\n")

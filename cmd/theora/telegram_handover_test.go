@@ -12,6 +12,7 @@ import (
 )
 
 func TestTelegramWaitsForMaestroHandover(t *testing.T) {
+	t.Parallel()
 	t.Run("needs_input without maestro", telegramWaitsNeedsInput)
 	t.Run("needs_input answer", telegramWaitsAnswer)
 	t.Run("needs_input escalate", telegramWaitsEscalate)
@@ -143,6 +144,7 @@ func telegramWaitsNewBlock(t *testing.T) {
 }
 
 func TestTelegramSendsOnMaestroLimit(t *testing.T) {
+	t.Parallel()
 	t.Run("note on blocking run", func(t *testing.T) {
 		b, s, api := newTelegramTest(t)
 		telegramBind(t, b, s)

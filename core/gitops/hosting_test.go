@@ -219,6 +219,7 @@ func TestHostingMergeQueryFailure(t *testing.T) {
 }
 
 func TestHostingRejectsInvalidPRNumbers(t *testing.T) {
+	t.Parallel()
 	h := GitHub{ProjectPath: t.TempDir(), Executable: "must-not-run-gh"}
 	ctx := context.Background()
 	for _, n := range []int{0, -1} {

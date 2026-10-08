@@ -26,6 +26,7 @@ func savedParent(t *testing.T, dir string) parentState {
 }
 
 func TestRunParentStopsBeforeNextChild(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	opts := parentTestOptions("unused", io.Discard, io.Discard)
 	calls := 0
@@ -49,6 +50,7 @@ func TestRunParentStopsBeforeNextChild(t *testing.T) {
 }
 
 func TestRunParentClearsPIDOnExit(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"stop", "error", "cancel"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
@@ -84,6 +86,7 @@ func TestRunParentClearsPIDOnExit(t *testing.T) {
 }
 
 func TestRunParentRefusesSecondParent(t *testing.T) {
+	t.Parallel()
 	binary := buildChild(t, `package main
 import("os";"io")
 func main(){io.Copy(io.Discard,os.Stdin)}`)
@@ -128,6 +131,7 @@ func main(){io.Copy(io.Discard,os.Stdin)}`)
 }
 
 func TestRunParentClearsStaleStopFile(t *testing.T) {
+	t.Parallel()
 	for _, age := range []time.Duration{-time.Second, time.Second, 0} {
 		t.Run(age.String(), func(t *testing.T) {
 			dir := t.TempDir()

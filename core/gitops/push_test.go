@@ -13,6 +13,7 @@ import (
 )
 
 func TestUpstreamAndPush(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	remote, ok, err := r.Upstream(ctx, "main")
@@ -45,6 +46,7 @@ func TestUpstreamAndPush(t *testing.T) {
 }
 
 func TestPushEnvironmentReadsSystemConfig(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		extra []string
 		want  string
@@ -64,6 +66,7 @@ func TestPushEnvironmentReadsSystemConfig(t *testing.T) {
 }
 
 func TestPushRejectsNonFastForward(t *testing.T) {
+	t.Parallel()
 	r, dir, head := repository(t)
 	ctx := context.Background()
 	bare := t.TempDir()
@@ -86,6 +89,7 @@ func TestPushRejectsNonFastForward(t *testing.T) {
 }
 
 func TestPushAndUpstreamRejectInvalidInput(t *testing.T) {
+	t.Parallel()
 	r, dir, _ := repository(t)
 	ctx := context.Background()
 	for _, branch := range []string{"", "main:other", "+main", "main..other"} {
@@ -120,6 +124,7 @@ func TestPushAndUpstreamRejectInvalidInput(t *testing.T) {
 }
 
 func TestPushArgumentExceptionIsNonForceOnly(t *testing.T) {
+	t.Parallel()
 	for _, args := range []string{
 		`"push", "--", remote, branch`,
 		`"push", "--force", remote, branch`,

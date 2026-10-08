@@ -10,6 +10,7 @@ import (
 )
 
 func TestContinuedRunSkipsFirstInput(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		continued bool
@@ -75,6 +76,7 @@ func TestContinuedRunSkipsFirstInput(t *testing.T) {
 }
 
 func TestContinuedRunUsesSuppliedLimits(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		tokens   int

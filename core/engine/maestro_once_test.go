@@ -16,6 +16,7 @@ import (
 )
 
 func TestMaestroOnceRecordsEngineFailure(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"restart", "escalate", "reply", "answer", "retry", "close_goal"} {
 		t.Run(action, func(t *testing.T) { testOnceDecision(t, action) })
 	}
@@ -98,6 +99,7 @@ func checkOnceEvidence(t *testing.T, f *fixture, trigger Trigger, packet string,
 }
 
 func TestMaestroOnceFailureIsNotDecision(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable
@@ -125,6 +127,7 @@ func TestMaestroOnceFailureIsNotDecision(t *testing.T) {
 }
 
 func TestMaestroOnceRejectedProviderRecordsReason(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "Login required"}
@@ -144,6 +147,7 @@ func TestMaestroOnceRejectedProviderRecordsReason(t *testing.T) {
 }
 
 func TestEngineStderrTailDoesNotSplitUTF8(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("가", 30000) + "end"
 	tail := stderrTail(text)
 	if len(tail) > 64*1024 || !strings.HasSuffix(tail, "end") || !utf8.ValidString(tail) {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestReadFileHeaderAndDefaultLimit(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
 	var data strings.Builder
 	for i := 1; i <= 500; i++ {
@@ -46,6 +47,7 @@ func TestReadFileHeaderAndDefaultLimit(t *testing.T) {
 }
 
 func TestReadFileHeaderLineCounts(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "reviewer", Worktree: t.TempDir()}
 	for _, tc := range []struct{ data, want string }{
 		{"", "file: 0 lines, showing 0-0\n"},
@@ -64,6 +66,7 @@ func TestReadFileHeaderLineCounts(t *testing.T) {
 }
 
 func TestRunOutputKeepsTail(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir(), RunAllow: [][]string{{os.Args[0], "-test.run=TestToolProcess", "--"}}}
 	out, denied := invokeTool(t, spec, "run", map[string]any{"argv": append(append([]string{}, spec.RunAllow[0]...), "tail")})
 	if denied || len(out) > toolOutputLimit || !strings.Contains(out, "\nLAST LINE\n\n[exit 7]\n") || !strings.HasSuffix(out, "exit status 7") {
@@ -74,6 +77,7 @@ func TestRunOutputKeepsTail(t *testing.T) {
 }
 
 func TestSearchOutputKeepsTail(t *testing.T) {
+	t.Parallel()
 	spec := Spec{Role: "reviewer", Worktree: t.TempDir()}
 	toolGit(t, spec.Worktree, "init", "-q")
 	var data, result strings.Builder
@@ -124,6 +128,7 @@ func assertHeadTailOutput(t *testing.T, out, original string, atLeast bool) {
 }
 
 func TestHeadTailOutputUTF8AndCounts(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{strings.Repeat("a", 1000), strings.Repeat("가😀", 1000)} {
 		for _, atLeast := range []bool{false, true} {
 			out := clipHeadTailOutput(text, 200, atLeast)

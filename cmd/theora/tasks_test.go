@@ -42,6 +42,7 @@ func writeTestFile(t *testing.T, path, content string) {
 }
 
 func TestGoalAddIsAllOrNothing(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	path := filepath.Join(dir, "goal.json")
 	for _, task := range []string{
@@ -69,6 +70,7 @@ func TestGoalAddIsAllOrNothing(t *testing.T) {
 }
 
 func TestGoalUpdateCommand(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	cwd := t.TempDir()
@@ -115,6 +117,7 @@ func TestGoalUpdateCommand(t *testing.T) {
 }
 
 func TestGoalCloseMarksRemainingTasks(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"done","title":"done","spec":"spec"},{"id":"blocked","title":"blocked","spec":"spec"},{"id":"ready","title":"ready","spec":"spec"},{"id":"pending","title":"pending","spec":"spec","deps":["blocked"]}]}`))
@@ -169,6 +172,7 @@ func TestGoalCloseMarksRemainingTasks(t *testing.T) {
 }
 
 func TestGoalCloseRejectsInvalidInput(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	for _, tc := range []struct {
@@ -189,6 +193,7 @@ func TestGoalCloseRejectsInvalidInput(t *testing.T) {
 }
 
 func TestRetryOfClosedPendingTaskWaitsForDependencies(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"a","title":"a","spec":"spec"},{"id":"b","title":"b","spec":"spec","deps":["a"]}]}`))
 	if err != nil {
@@ -215,6 +220,7 @@ func TestRetryOfClosedPendingTaskWaitsForDependencies(t *testing.T) {
 }
 
 func TestRetryReopensClosedTask(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -268,6 +274,7 @@ func seedRun(t *testing.T, s *store.Store, stage string, round int) int64 {
 }
 
 func TestTaskAnswerOnlyForNeedsInput(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []graph.Failure{graph.NeedsInput, graph.GateFailed} {
 		t.Run(string(failure), func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -305,6 +312,7 @@ func TestTaskAnswerOnlyForNeedsInput(t *testing.T) {
 }
 
 func TestTaskRetryResetsAttemptAndRejectsReady(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	code, _, _ := invoke(t, dir, "task", "retry", "g/t")
@@ -321,6 +329,7 @@ func TestTaskRetryResetsAttemptAndRejectsReady(t *testing.T) {
 }
 
 func TestTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
+	t.Parallel()
 	for _, command := range []string{"answer", "retry"} {
 		t.Run(command, func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -365,6 +374,7 @@ func TestTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 }
 
 func TestTaskCommandErrorsDoNotCreateFileLock(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		args    []string
 		code    int

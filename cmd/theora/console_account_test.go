@@ -50,6 +50,7 @@ func consoleRows(t *testing.T, h http.Handler, path string) []consoleRow {
 }
 
 func TestConsoleSettingsListsAccounts(t *testing.T) {
+	t.Parallel()
 	dir, _, _, h := writeConsole(t)
 	consoleAccountFile(t, dir, "codex", "codex", "", "first")
 	path := consoleAccountFile(t, dir, "codex", "codex-2", "", "second")
@@ -91,6 +92,7 @@ func TestConsoleSettingsListsAccounts(t *testing.T) {
 }
 
 func TestConsoleQuotasPerAccount(t *testing.T) {
+	t.Parallel()
 	dir, s, _, h := writeConsole(t)
 	consoleAccountFile(t, dir, "codex", "codex", "one@example.invalid", "one")
 	consoleAccountFile(t, dir, "codex", "codex-2", "", "two")
@@ -123,6 +125,7 @@ func TestConsoleQuotasPerAccount(t *testing.T) {
 }
 
 func TestConsoleProviderOrder(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	address, accepted := quotaListener(t)
 	c.wake = address
@@ -170,6 +173,7 @@ func TestConsoleProviderOrder(t *testing.T) {
 }
 
 func TestConsoleAccountWriteFailure(t *testing.T) {
+	t.Parallel()
 	dir, _, _, h := writeConsole(t)
 	path := consoleAccountFile(t, dir, "codex", "codex", "", "one")
 	before, _ := os.ReadFile(path)
@@ -199,6 +203,7 @@ func TestConsoleAccountWriteFailure(t *testing.T) {
 }
 
 func TestConsoleProviderDisconnectAccount(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	address, accepted := quotaListener(t)
 	c.wake = address
@@ -250,6 +255,7 @@ func TestConsoleProviderDisconnectAccount(t *testing.T) {
 }
 
 func TestConsoleProviderConnectAddsAccount(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	first := consoleAccountFile(t, dir, "codex", "codex", "first@example.invalid", "one")
 	before, _ := os.ReadFile(first)
@@ -331,6 +337,7 @@ func checkConsoleLoginResult(t *testing.T, h http.Handler, duplicate bool, at ti
 }
 
 func TestConsoleAccountReadOnly(t *testing.T) {
+	t.Parallel()
 	dir, s, c, h := writeConsole(t)
 	path := consoleAccountFile(t, dir, "codex", "codex", "", "one")
 	before, _ := os.ReadFile(path)

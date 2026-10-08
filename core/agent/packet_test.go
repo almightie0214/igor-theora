@@ -11,6 +11,7 @@ import (
 )
 
 func TestPacketLayout(t *testing.T) {
+	t.Parallel()
 	in := PacketInput{
 		Role: "implementer", GoalTitle: "goal title", GoalSpec: "goal spec",
 		TaskID: "task-6", TaskTitle: "task title", TaskSpec: "task spec",
@@ -63,6 +64,7 @@ func TestPacketLayout(t *testing.T) {
 }
 
 func TestRoleContractsLengthAndContent(t *testing.T) {
+	t.Parallel()
 	for role, words := range map[string][]string{
 		"implementer": {"submit", "ask_user", "dispositions", "Previous attempt findings are context, not findings of this round; a round without a `# Findings` section, including round 1 of every attempt, takes `dispositions: []`."},
 		"reviewer":    {"submit_review", "blocking", "Prior findings"},
@@ -83,6 +85,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 }
 
 func TestPreviousFindingsAreReference(t *testing.T) {
+	t.Parallel()
 	findings := []Finding{
 		{Severity: "blocking", File: "a.go", Line: 3, Summary: "first", Reason: "because"},
 		{Severity: "minor", File: "b.go", Summary: "second", Reason: "note"},
@@ -111,6 +114,7 @@ func TestPreviousFindingsAreReference(t *testing.T) {
 }
 
 func TestPacketSalvageLimit(t *testing.T) {
+	t.Parallel()
 	patch := strings.Repeat("한", 100000)
 	packet := BuildPacket(PacketInput{Previous: &PreviousAttempt{SalvagePatch: patch}})
 	if strings.Contains(packet, patch) || !strings.Contains(packet, "[truncated ") {

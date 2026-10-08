@@ -15,6 +15,7 @@ import (
 )
 
 func TestConsoleLogStoredAnswer(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, answer, want string }{
 		{"short", "Use the integration branch.", "Use the integration branch."},
 		{"runes", strings.Repeat("답😀", 100), strings.Repeat("답😀", 80) + "…"},
@@ -53,6 +54,7 @@ func TestConsoleLogStoredAnswer(t *testing.T) {
 // A second store connection models the engine process. Every visible global
 // cursor must cover the whole prefix, even while both Task runs are appending.
 func TestConsoleLogConcurrentRuns(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	a, b := seedRun(t, s, "implement", 1), seedRun(t, s, "maestro", 1)
@@ -116,6 +118,7 @@ func checkConsoleLogPrefix(t *testing.T, runs []consoleRow, after int64) int64 {
 }
 
 func TestConsoleLogOpenRunLast(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	implement := seedRun(t, s, "implement", 1)
@@ -167,6 +170,7 @@ func mustConsoleLogOpenOrder(t *testing.T, s *store.Store, dir, query string, wa
 }
 
 func TestConsoleLogOpenRunAssets(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	script := servedConsoleText(t, handler, "/static/console.js")

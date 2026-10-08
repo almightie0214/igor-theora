@@ -204,14 +204,9 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &fixture{t: t, ctx: ctx, cancel: cancel, dir: dir, clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}}
-	f.gitCmd("init", "-b", "main")
-	f.gitCmd("config", "user.name", "Fixture")
-	f.gitCmd("config", "user.email", "fixture@local")
-	f.write(".gitignore", ".theora/\n")
-	f.write("base.txt", "base\n")
-	f.write("theora.gate.json", gateFile(childArgs("pass")))
-	f.gitCmd("add", ".")
-	f.gitCmd("commit", "-qm", "Initial fixture")
+	if err := copyDir(fixtureTemplate, dir); err != nil {
+		t.Fatal(err)
+	}
 	f.base = f.gitCmd("rev-parse", "HEAD")
 	var err error
 	f.db, err = store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
@@ -400,7 +395,82 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if err := prepareFixtureTemplate(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	os.Exit(m.Run())
+}
+
+var fixtureTemplate string
+
+func prepareFixtureTemplate() error {
+	dir, err := os.MkdirTemp("", "theora-fixture-")
+	if err != nil {
+		return err
+	}
+	git := func(args ...string) error {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "commit.gpgsign=false"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("git %v: %v\n%s", args, err, out)
+		}
+		return nil
+	}
+	if err := git("init", "-b", "main"); err != nil {
+		return err
+	}
+	if err := git("config", "user.name", "Fixture"); err != nil {
+		return err
+	}
+	if err := git("config", "user.email", "fixture@local"); err != nil {
+		return err
+	}
+	write := func(name, body string) error {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte(body), 0600)
+	}
+	if err := write(".gitignore", ".theora/\n"); err != nil {
+		return err
+	}
+	if err := write("base.txt", "base\n"); err != nil {
+		return err
+	}
+	if err := write("theora.gate.json", gateFile(childArgs("pass"))); err != nil {
+		return err
+	}
+	if err := git("add", "."); err != nil {
+		return err
+	}
+	if err := git("commit", "-qm", "Initial fixture"); err != nil {
+		return err
+	}
+	fixtureTemplate = dir
+	return nil
+}
+
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0700)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0600)
+	})
 }
 func runChild(args []string) error {
 	switch args[0] {

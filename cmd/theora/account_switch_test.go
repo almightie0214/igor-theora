@@ -61,6 +61,7 @@ func assertAccountCalls(t *testing.T, got, want []string) {
 }
 
 func TestFileProviderSwitchesOnExhausted(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{true, false} {
 		t.Run(fmt.Sprint(explicit), func(t *testing.T) {
 			var calls []string
@@ -110,6 +111,7 @@ func TestFileProviderSwitchesOnExhausted(t *testing.T) {
 }
 
 func TestFileProviderSwitchesOnRejected(t *testing.T) {
+	t.Parallel()
 	for _, refresh := range []bool{false, true} {
 		t.Run(fmt.Sprint(refresh), func(t *testing.T) { checkRejectedSwitch(t, refresh) })
 	}
@@ -177,6 +179,7 @@ func checkRejectedSwitch(t *testing.T, refresh bool) {
 }
 
 func TestFileProviderSwitchesOnFailedStream(t *testing.T) {
+	t.Parallel()
 	for _, code := range []string{"usage_limit_reached", "rate_limit_exceeded", "insufficient_quota", "invalid_model", "context_length_exceeded"} {
 		for _, both := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%v", code, both), func(t *testing.T) { checkFailedSwitch(t, code, both) })
@@ -238,6 +241,7 @@ func assertFailedResult(t *testing.T, p *fileProvider, result codex.Response, er
 }
 
 func TestFileProviderNoUsableAccount(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"mixed", "all-exhausted", "all-rejected", "unavailable"} {
 		t.Run(mode, func(t *testing.T) { checkNoAccount(t, mode) })
 	}
@@ -310,6 +314,7 @@ func sendNoAccount(w http.ResponseWriter, mode, key string, now time.Time) {
 }
 
 func TestFileProviderKeepsOtherErrors(t *testing.T) {
+	t.Parallel()
 	arbitrary := errors.New("decode broke")
 	for _, failure := range []error{context.Canceled, context.DeadlineExceeded, codex.ErrContextOverflow, arbitrary} {
 		t.Run(failure.Error(), func(t *testing.T) {
@@ -340,6 +345,7 @@ func TestFileProviderKeepsOtherErrors(t *testing.T) {
 }
 
 func TestAccountSwitchDetailScrub(t *testing.T) {
+	t.Parallel()
 	for _, stream := range []bool{false, true} {
 		t.Run(fmt.Sprint(stream), func(t *testing.T) {
 			detail := "codex-access codex-refresh access_token=alien-token id_token=hidden-id code_verifier=hidden-verifier\nBearer foreign-token " + strings.Repeat("한", 220)

@@ -10,11 +10,13 @@ import (
 )
 
 func TestBriefLogAfterRetry(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		attempts int
 		by       string
 	}{{1, "human"}, {3, "human"}, {1, "maestro"}, {3, "maestro"}} {
 		t.Run(fmt.Sprintf("%s/%d", tc.by, tc.attempts), func(t *testing.T) {
+			t.Parallel()
 			f := newBriefFixture(t, oneTask())
 			old := briefFailedAttempts(t, f, tc.attempts)
 			if tc.by == "maestro" {

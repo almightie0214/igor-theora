@@ -35,6 +35,7 @@ func readStateFile(t *testing.T, path string) accountsState {
 }
 
 func TestAccountsStateFile(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	project := t.TempDir()
 	path := filepath.Join(project, ".theora", "data", "accounts.state")
@@ -169,6 +170,7 @@ func checkStateAtomicFailure(t *testing.T, p *fileProvider) {
 }
 
 func TestAccountStateWriteFailure(t *testing.T) {
+	t.Parallel()
 	for _, rejected := range []bool{false, true} {
 		t.Run(fmt.Sprint(rejected), func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -211,6 +213,7 @@ func TestAccountStateWriteFailure(t *testing.T) {
 }
 
 func TestAccountStateInvalidJSON(t *testing.T) {
+	t.Parallel()
 	project := t.TempDir()
 	path := filepath.Join(project, ".theora", "data", "accounts.state")
 	writeTestFile(t, path, `{"cache_keys":`)

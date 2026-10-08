@@ -36,6 +36,7 @@ func requireConsoleText(t *testing.T, text string, parts ...string) {
 }
 
 func TestConsoleAccountRows(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	c.models = func(context.Context, string, string) []string { return nil }
 	consoleAccountFile(t, dir, "codex", "codex", "same@example.invalid", "first")
@@ -153,6 +154,7 @@ func checkAccountRowWrites(t *testing.T, h http.Handler) {
 }
 
 func TestConsoleAccountQuotaCards(t *testing.T) {
+	t.Parallel()
 	dir, s, c, h := writeConsole(t)
 	modelCalls := 0
 	c.models = func(context.Context, string, string) []string { modelCalls++; return nil }
@@ -282,6 +284,7 @@ func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 // above, per the no-JavaScript-runtime test contract. They pin the lifetimes
 // that allow a newer SSE request to finish an interrupted settings refresh.
 func TestConsoleAccountRefreshState(t *testing.T) {
+	t.Parallel()
 	_, _, _, h := writeConsole(t)
 	js := servedConsoleText(t, h, "/static/console.js")
 	refresh := consoleTextSection(t, js, "async function refresh(", "async function openTask(")

@@ -62,6 +62,7 @@ func capture(t *testing.T, r *Repo, path string, round int) string {
 }
 
 func TestOpenRejectsBareLinkedAndWrongBranch(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	bare := t.TempDir()
 	gitTest(t, bare, "init", "--bare")
@@ -74,6 +75,7 @@ func TestOpenRejectsBareLinkedAndWrongBranch(t *testing.T) {
 }
 
 func TestCaptureCommitsOnlyTrackedChanges(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	put(t, path, "ignored", "omit\n")
@@ -96,6 +98,7 @@ func TestCaptureCommitsOnlyTrackedChanges(t *testing.T) {
 }
 
 func TestSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	put(t, path, "file", "staged\n")
@@ -135,6 +138,7 @@ func TestSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
 }
 
 func TestMergeFastForwardAndNoFF(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	put(t, path, "candidate", "candidate\n")
@@ -164,6 +168,7 @@ func TestMergeFastForwardAndNoFF(t *testing.T) {
 }
 
 func TestMergeConflictAbortsCleanly(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	put(t, path, "file", "candidate\n")
@@ -190,6 +195,7 @@ func TestMergeConflictAbortsCleanly(t *testing.T) {
 }
 
 func TestUpdateBranchCAS(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	put(t, path, "new", "candidate\n")
@@ -224,6 +230,7 @@ func TestUpdateBranchCAS(t *testing.T) {
 }
 
 func TestPrimaryCheckoutLocatesDirtyTree(t *testing.T) {
+	t.Parallel()
 	r, dir, _ := repository(t)
 	for _, file := range []string{"untracked", "file"} {
 		put(t, dir, file, "change\n")

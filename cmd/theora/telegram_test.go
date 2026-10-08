@@ -100,6 +100,7 @@ func telegramGateBlocked(t *testing.T, s *store.Store) (graph.TaskRef, int64) {
 }
 
 func TestTelegramBindOnlyPendingPrivateChat(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	ctx := context.Background()
 	for _, kind := range []string{"group", "supergroup", "channel"} {
@@ -125,6 +126,7 @@ func TestTelegramBindOnlyPendingPrivateChat(t *testing.T) {
 }
 
 func TestTelegramConfigurationRoundTrip(t *testing.T) {
+	t.Parallel()
 	b, s, _ := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx := context.Background()
@@ -158,6 +160,7 @@ func TestTelegramConfigurationRoundTrip(t *testing.T) {
 }
 
 func TestTelegramIgnoresOtherChats(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	for _, kind := range []string{"private", "group", "supergroup", "channel"} {
@@ -173,6 +176,7 @@ func TestTelegramIgnoresOtherChats(t *testing.T) {
 }
 
 func TestTelegramSeedsWithoutSending(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramAsked(t, s)
 	maestro := telegramEscalate(t, s)
@@ -201,6 +205,7 @@ func TestTelegramSeedsWithoutSending(t *testing.T) {
 }
 
 func TestTelegramRebindKeepsIncidentKeys(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramAsked(t, s)
 	telegramEscalate(t, s)
@@ -226,6 +231,7 @@ func TestTelegramRebindKeepsIncidentKeys(t *testing.T) {
 }
 
 func TestTelegramNotifiesOnce(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref := seedTask(t, s)
@@ -268,6 +274,7 @@ func TestTelegramNotifiesOnce(t *testing.T) {
 }
 
 func TestTelegramReplyAnswersTask(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, id := telegramAsked(t, s)
@@ -323,6 +330,7 @@ func TestTelegramReplyAnswersTask(t *testing.T) {
 }
 
 func TestTelegramNotifiesMaestroDecision(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"answer", "escalate", "retry"} {
 		t.Run(action, func(t *testing.T) {
 			b, s, api := newTelegramTest(t)

@@ -92,6 +92,7 @@ func switchBuild(t *testing.T, f *fixture) *ErrRestartInto {
 }
 
 func TestRebuildWaitsForGateBeforeSwitch(t *testing.T) {
+	t.Parallel()
 	f, finish := newWaitingBuild(t, nil)
 	f.tick()
 	if runsAt(f.runs("t1"), "gate")[0].Status != "running" {
@@ -110,6 +111,7 @@ func TestRebuildWaitsForGateBeforeSwitch(t *testing.T) {
 }
 
 func TestRebuildPendingFinishesChain(t *testing.T) {
+	t.Parallel()
 	finishImplement := make(chan struct{})
 	f, finishGate := newWaitingBuild(t, finishImplement)
 	close(finishImplement)
@@ -133,6 +135,7 @@ func TestRebuildPendingFinishesChain(t *testing.T) {
 }
 
 func TestRebuildPendingCap(t *testing.T) {
+	t.Parallel()
 	f, _ := newWaitingBuild(t, nil)
 	f.clock.advance(30*time.Minute - time.Nanosecond)
 	f.tick()
@@ -146,6 +149,7 @@ func TestRebuildPendingCap(t *testing.T) {
 }
 
 func TestRebuildPendingCtrlC(t *testing.T) {
+	t.Parallel()
 	f, _ := newWaitingBuild(t, nil)
 	f.cancel()
 	err := f.e.Run(f.ctx)

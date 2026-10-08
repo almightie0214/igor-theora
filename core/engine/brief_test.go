@@ -54,6 +54,7 @@ func finishBrief(t *testing.T, f *fixture) {
 }
 
 func TestEngineStartsBriefRun(t *testing.T) {
+	t.Parallel()
 	f := newBriefFixture(t, nil)
 	entered := make(chan struct{}, 1)
 	f.provider.set("/briefer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -92,6 +93,7 @@ func TestEngineStartsBriefRun(t *testing.T) {
 }
 
 func TestBriefRunAlongsideMaestroAndTask(t *testing.T) {
+	t.Parallel()
 	f := newBriefFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1"}}, {ID: "t2", Touches: []string{"t2"}}})
 	f.deps.Limits.MaxParallelTasks = 1
 	f.e = New(f.deps)
@@ -129,6 +131,7 @@ func TestBriefRunAlongsideMaestroAndTask(t *testing.T) {
 }
 
 func TestBriefRunReplyAnswers(t *testing.T) {
+	t.Parallel()
 	f := newBriefFixture(t, oneTask())
 	// Keep the work Task untouched by ordinary admission.
 	if _, err := f.db.CloseGoal(f.ctx, "g1", "fixture", "human"); err != nil {
@@ -160,8 +163,10 @@ func TestBriefRunReplyAnswers(t *testing.T) {
 }
 
 func TestBriefRunFailureWritesError(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []graph.Failure{graph.BudgetExhausted, graph.ProviderUnavailable, graph.ProviderRejected} {
 		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
 			f := newBriefFixture(t, nil)
 			b := queueBrief(t, f)
 			f.e.deps.Limits.MaxTotalTokens = 1
@@ -193,6 +198,7 @@ func TestBriefRunFailureWritesError(t *testing.T) {
 }
 
 func TestBriefRunsClosedAtStart(t *testing.T) {
+	t.Parallel()
 	f := newBriefFixture(t, nil)
 	queueBrief(t, f)
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.BriefGoal, TaskID: store.BriefTask, Stage: "brief", Round: 1, StartedAt: f.clock.Now()})
@@ -211,6 +217,7 @@ func TestBriefRunsClosedAtStart(t *testing.T) {
 }
 
 func TestBriefRunTellRecordsOperatorMessage(t *testing.T) {
+	t.Parallel()
 	tasks := []graph.Task{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}, {ID: "t4"}, {ID: "t5"}}
 	f := newBriefFixture(t, tasks)
 	for i := 1; i <= 4; i++ {

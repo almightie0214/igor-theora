@@ -116,6 +116,7 @@ func TestE2ETouchesPreventConcurrentStart(t *testing.T) {
 	t.Parallel()
 	for _, touches := range [][]string{{"SRC/"}, nil} {
 		t.Run(strings.Join(touches, ""), func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: touches}, {ID: "t2", Touches: []string{"src/file.txt"}}}, nil)
 			entered := make(chan struct{})
 			release := make(chan struct{})

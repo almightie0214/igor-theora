@@ -12,6 +12,7 @@ import (
 )
 
 func TestMaestroPacketIncludesFailureAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, []graph.Edge{{From: "t1", To: "t2"}})
 	id := blockForMaestro(f, "t1")
 	if err := f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "Please clarify", "human"); err != nil {
@@ -52,6 +53,7 @@ func TestMaestroPacketIncludesFailureAndHistory(t *testing.T) {
 }
 
 func TestMaestroHistoryAfterRetry(t *testing.T) {
+	t.Parallel()
 	runs := []store.Run{{Stage: "implement", Attempt: 1, Result: `{"summary":"old one"}`},
 		{Stage: "implement", Attempt: 2, Result: `{"summary":"two"}`},
 		{Stage: "implement", Attempt: 3, Result: `{"summary":"three"}`},
@@ -66,6 +68,7 @@ func TestMaestroHistoryAfterRetry(t *testing.T) {
 }
 
 func TestMaestroFailureDetails(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	cases := []struct {

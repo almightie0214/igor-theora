@@ -12,6 +12,7 @@ import (
 )
 
 func TestConsoleTaskAddress(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	index := consoleIndex(t)
@@ -49,6 +50,7 @@ func TestConsoleTaskAddress(t *testing.T) {
 }
 
 func TestUIUsageAcceptsHTML(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
@@ -98,6 +100,7 @@ func checkUsageGoalText(t *testing.T, h http.Handler, s *store.Store) {
 }
 
 func TestConsoleAccountTokenExpiry(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	row := consoleTextSection(t, servedConsoleText(t, h, "/static/views.js"), "export function accountRow", "export function accountGroups")
@@ -113,6 +116,7 @@ func TestConsoleAccountTokenExpiry(t *testing.T) {
 }
 
 func TestConsoleRoleInheritedText(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	for _, path := range []string{"/static/views.js", "/static/console.js"} {

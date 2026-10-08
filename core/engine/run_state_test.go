@@ -26,6 +26,7 @@ func readState(t *testing.T, f *fixture) runState {
 }
 
 func TestRunStateShowsAuthPause(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	f.e = New(f.deps)
@@ -63,6 +64,7 @@ func TestRunStateShowsAuthPause(t *testing.T) {
 }
 
 func TestRunStatePushFailureCountsAndClears(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.gitCmd("remote", "add", "origin", f.dir)
 	f.gitCmd("config", "branch.main.remote", "origin")
@@ -89,6 +91,7 @@ func TestRunStatePushFailureCountsAndClears(t *testing.T) {
 }
 
 func TestRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	if err := os.Mkdir(filepath.Join(f.dir, ".theora", "data", "run.state"), 0700); err != nil {
 		t.Fatal(err)
@@ -100,6 +103,7 @@ func TestRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
 }
 
 func TestRunStateRestartNullUntilFirstRestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.e.stateMu.Lock()
 	f.e.writeStateLocked()
@@ -117,6 +121,7 @@ func TestRunStateRestartNullUntilFirstRestart(t *testing.T) {
 }
 
 func TestMaestroOnceKeepsChildObservations(t *testing.T) {
+	t.Parallel()
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprint(fail), func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)

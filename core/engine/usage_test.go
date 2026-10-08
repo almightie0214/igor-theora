@@ -7,6 +7,7 @@ import (
 )
 
 func TestE2ERecordsCachedInputTokens(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	runs := runsAt(f.runs("t1"), "implement")

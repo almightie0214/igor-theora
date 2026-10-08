@@ -11,6 +11,7 @@ import (
 )
 
 func TestAccountKeySyntax(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		file, suffix, key string
 		number            int
@@ -36,6 +37,7 @@ func TestAccountKeySyntax(t *testing.T) {
 }
 
 func TestAccountOrderFromFileAndSlots(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	makeAuth(t, dir, "codex-auth.json")
 	makeAuth(t, dir, "codex-auth-2.json")

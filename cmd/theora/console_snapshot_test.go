@@ -16,6 +16,7 @@ import (
 )
 
 func TestConsoleSnapshotInboxKinds(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []graph.Failure{graph.NeedsInput, graph.GateFailed} {
 		t.Run(string(failure), func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -109,6 +110,7 @@ func checkConsoleRelease(t *testing.T, tc releaseStatusCase) {
 }
 
 func TestConsoleTaskDepsAndStage(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"spec","tasks":[{"id":"a","title":"A","spec":"spec"},{"id":"b","title":"B","spec":"spec"},{"id":"c","title":"C","spec":"spec","deps":["a","b"]}]}`))
 	if err != nil {
@@ -147,6 +149,7 @@ func TestConsoleTaskDepsAndStage(t *testing.T) {
 }
 
 func TestConsoleDonePaginationIncludesClosed(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	tasks := []graph.Task{}
 	for i := 0; i < 52; i++ {
@@ -186,6 +189,7 @@ func TestConsoleDonePaginationIncludesClosed(t *testing.T) {
 }
 
 func TestConsoleEngineObservesParentWithoutChangingTextRun(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), fmt.Sprintf(`{"parent":{"pid":%d,"restarts":3,"last_exit":1}}`, os.Getpid()))
 	d, err := consoleSnapshot(context.Background(), s, dir)

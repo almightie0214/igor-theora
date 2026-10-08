@@ -23,6 +23,7 @@ func (h waitingHosting) OpenPR(ctx context.Context, base, head string) (int, str
 }
 
 func TestReleaseTickAndStop(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	h := enableRelease(f)
@@ -58,6 +59,7 @@ func TestReleaseTickAndStop(t *testing.T) {
 }
 
 func TestReleaseFetchFailure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	h := enableRelease(f)
@@ -85,6 +87,7 @@ func TestReleaseFetchFailure(t *testing.T) {
 }
 
 func TestReleaseProviderRejectedWaitsForAuth(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	enableRelease(f)
 	f.e.deps.Roles.Reviewer.Provider = "xai"
@@ -116,6 +119,7 @@ func TestReleaseProviderRejectedWaitsForAuth(t *testing.T) {
 }
 
 func TestReleaseRequiresMergedTask(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	enableRelease(f)
 	if _, err := f.db.CloseGoal(f.ctx, "g1", "not needed", "human"); err != nil {

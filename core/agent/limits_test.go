@@ -16,6 +16,7 @@ import (
 )
 
 func TestPriorAppendsRoundMessageToPriorItems(t *testing.T) {
+	t.Parallel()
 	s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	old := []codex.Item{{Kind: "message", Role: "user", Text: "original task"}, call("list_dir", `{"path":"."}`), {Kind: "function_call_output", CallID: "list_dir", Output: "old output"}}
 	s.Prior = &Conversation{Items: old}
@@ -34,6 +35,7 @@ func TestPriorAppendsRoundMessageToPriorItems(t *testing.T) {
 }
 
 func TestSubmitInFixRoundRequiresAllDispositions(t *testing.T) {
+	t.Parallel()
 	invalid := []string{
 		`{"summary":"done","tests_run":[]}`,
 		`{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test"}]}`,
@@ -56,6 +58,7 @@ func TestSubmitInFixRoundRequiresAllDispositions(t *testing.T) {
 }
 
 func TestSubmitWithoutFindingsAcceptsEmptyDispositions(t *testing.T) {
+	t.Parallel()
 	s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[],"dispositions":[]}`)))
 	s.RoundMessage = BuildRoundMessage(2, "gate passed", nil)
 	r, err := Run(context.Background(), s)
@@ -65,6 +68,7 @@ func TestSubmitWithoutFindingsAcceptsEmptyDispositions(t *testing.T) {
 }
 
 func TestPathEscapeIsDenied(t *testing.T) {
+	t.Parallel()
 	s, _ := testSpec(t)
 	outside := t.TempDir()
 	toolDirectoryLink(t, outside, filepath.Join(s.Worktree, "outside"))
@@ -99,6 +103,7 @@ func TestPathEscapeIsDenied(t *testing.T) {
 }
 
 func TestInputElisionOldestToolOutputFirst(t *testing.T) {
+	t.Parallel()
 	items := []codex.Item{{Kind: "message", Role: "user", Text: "keep original"}, call("read_file", `{"path":"a"}`), {Kind: "function_call_output", CallID: "read_file", Output: strings.Repeat("a", 1000)}, call("search", `{"pattern":"b"}`), {Kind: "function_call_output", CallID: "search", Output: strings.Repeat("b", 1000)}}
 	got, err := elideInput(items, 1300)
 	if err != nil {
@@ -112,6 +117,7 @@ func TestInputElisionOldestToolOutputFirst(t *testing.T) {
 }
 
 func TestBudgetAndNoProgress(t *testing.T) {
+	t.Parallel()
 	t.Run("tokens", func(t *testing.T) {
 		r := response(call("submit", `{"summary":"done","tests_run":[]}`))
 		r.Usage = codex.Usage{Input: 6, Output: 5}
@@ -156,6 +162,7 @@ func TestBudgetAndNoProgress(t *testing.T) {
 }
 
 func TestTokenBudgetExcludesCachedInput(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		limit   int
@@ -199,6 +206,7 @@ func TestTokenBudgetExcludesCachedInput(t *testing.T) {
 }
 
 func TestDefaultTokenBudget(t *testing.T) {
+	t.Parallel()
 	s, _ := testSpec(t)
 	got, err := prepareSpec(s)
 	if err != nil || got.Limits.MaxTotalTokens != 1000000 {
