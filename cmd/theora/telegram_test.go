@@ -80,6 +80,25 @@ func telegramAsked(t *testing.T, s *store.Store) (graph.TaskRef, int64) {
 	return ref, id
 }
 
+func telegramEscalate(t *testing.T, s *store.Store) int64 {
+	id := seedRun(t, s, "maestro", 1)
+	if err := s.FinishRun(context.Background(), id, "succeeded", "", `{"action":"escalate","reason":"사람 선택"}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func telegramGateBlocked(t *testing.T, s *store.Store) (graph.TaskRef, int64) {
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	id := seedRun(t, s, "implement", 1)
+	if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	return ref, id
+}
+
 func TestTelegramBindOnlyPendingPrivateChat(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	ctx := context.Background()
@@ -155,7 +174,8 @@ func TestTelegramIgnoresOtherChats(t *testing.T) {
 
 func TestTelegramSeedsWithoutSending(t *testing.T) {
 	b, s, api := newTelegramTest(t)
-	_, id := telegramAsked(t, s)
+	telegramAsked(t, s)
+	maestro := telegramEscalate(t, s)
 	seedStatusFixGoal(t, s, "done")
 	telegramBind(t, b, s)
 	ctx := context.Background()
@@ -165,7 +185,7 @@ func TestTelegramSeedsWithoutSending(t *testing.T) {
 	if yes, err := s.HasTelegramMessage(ctx, "goal:fix-7-1"); err != nil || !yes {
 		t.Fatal(yes, err)
 	}
-	key := fmt.Sprintf("input:g/t:%d", id)
+	key := fmt.Sprintf("input:g/t:%d", maestro)
 	if yes, err := s.HasTelegramMessage(ctx, key); err != nil || yes {
 		t.Fatal(yes, err)
 	}
@@ -183,6 +203,7 @@ func TestTelegramSeedsWithoutSending(t *testing.T) {
 func TestTelegramRebindKeepsIncidentKeys(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	telegramAsked(t, s)
+	telegramEscalate(t, s)
 	telegramBind(t, b, s)
 	ctx := context.Background()
 	if err := b.notify(ctx, s); err != nil {
@@ -209,10 +230,15 @@ func TestTelegramNotifiesOnce(t *testing.T) {
 	telegramBind(t, b, s)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	id := seedRun(t, s, "implement", 1)
+	if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	telegramEscalate(t, s)
 	ctx := context.Background()
 	candidates, err := telegramCandidates(ctx, s)
-	if err != nil || len(candidates) != 1 {
+	if err != nil || len(candidates) != 2 {
 		t.Fatal(candidates, err)
 	}
 	api.status = 500
@@ -228,7 +254,7 @@ func TestTelegramNotifiesOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(api.sends) != 1 || !strings.HasPrefix(api.sends[0]["text"].(string), "⛔ g/t") {
+	if len(api.sends) != 2 || !strings.HasPrefix(api.sends[0]["text"].(string), "⛔ g/t") {
 		t.Fatal(api.sends)
 	}
 	// Closed goals cannot generate fresh task notifications.
@@ -245,10 +271,12 @@ func TestTelegramReplyAnswersTask(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, id := telegramAsked(t, s)
+	telegramEscalate(t, s)
 	ctx := context.Background()
 	if err := b.notify(ctx, s); err != nil {
 		t.Fatal(err)
 	}
+	sent := len(api.sends)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -276,11 +304,11 @@ func TestTelegramReplyAnswersTask(t *testing.T) {
 	if !strings.Contains(events[0].Payload, `"by":"human"`) || !strings.Contains(events[0].Payload, "A로 진행") {
 		t.Fatal(events)
 	}
-	if api.sends[1]["text"] != "답변을 기록했습니다" {
+	if api.sends[sent]["text"] != "답변을 기록했습니다" {
 		t.Fatal(api.sends)
 	}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
-	if !strings.HasPrefix(api.sends[2]["text"].(string), "이미 처리됨:") {
+	if !strings.HasPrefix(api.sends[sent+1]["text"].(string), "이미 처리됨:") {
 		t.Fatal(api.sends)
 	}
 	events, _ = s.Events(ctx, id)
@@ -289,7 +317,7 @@ func TestTelegramReplyAnswersTask(t *testing.T) {
 	}
 	m.Reply.ID = 999
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
-	if !strings.HasPrefix(api.sends[3]["text"].(string), "엔진이 꺼져 있어 담당자가 없습니다") {
+	if !strings.HasPrefix(api.sends[sent+2]["text"].(string), "엔진이 꺼져 있어 담당자가 없습니다") {
 		t.Fatal(api.sends)
 	}
 }

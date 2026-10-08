@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -18,8 +19,7 @@ type telegramNotice struct {
 }
 
 func telegramClip(text string, limit int) string {
-	r := []rune(text)
-	if len(r) > limit {
+	if r := []rune(text); len(r) > limit {
 		return string(r[:limit-1]) + "…"
 	}
 	return text
@@ -38,15 +38,13 @@ func telegramCandidates(ctx context.Context, s *store.Store) ([]telegramNotice, 
 		if err != nil {
 			return nil, err
 		}
-		status := graph.GoalStatus(tasks)
-		closed[g.ID] = status == "closed"
-		if status == "done" {
+		closed[g.ID] = graph.GoalStatus(tasks) == "closed"
+		if graph.GoalStatus(tasks) == "done" {
 			result = append(result, telegramNotice{key: "goal:" + g.ID, text: fmt.Sprintf("✅ Goal %s %s 완료 (%d Tasks)", g.ID, g.Title, len(tasks))})
 		}
 		for _, t := range tasks {
-			ref := graph.TaskRef{GoalID: g.ID, ID: t.ID}
 			titles[g.ID+"/"+t.ID] = t.Title
-			runs, err := s.Runs(ctx, ref, nil)
+			runs, err := s.Runs(ctx, graph.TaskRef{GoalID: g.ID, ID: t.ID}, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -55,9 +53,11 @@ func telegramCandidates(ctx context.Context, s *store.Store) ([]telegramNotice, 
 				return nil, err
 			}
 			result = append(result, releases...)
-			if !closed[g.ID] && t.Status == graph.Blocked {
-				result = append(result, telegramTaskNotice(t, runs))
+			taskNotices, err := telegramTaskNotices(ctx, s, t, runs, closed[g.ID])
+			if err != nil {
+				return nil, err
 			}
+			result = append(result, taskNotices...)
 		}
 	}
 	notices, err := s.MaestroNotices(ctx, "")
@@ -73,11 +73,19 @@ func telegramCandidates(ctx context.Context, s *store.Store) ([]telegramNotice, 
 	return result, nil
 }
 
+func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run, closed bool) ([]telegramNotice, error) {
+	if closed || task.Status != graph.Blocked {
+		return nil, nil
+	}
+	if handed, err := s.MaestroHandedOver(ctx, engine.MaestroBlockingRun(runs)); err != nil || !handed {
+		return nil, err
+	}
+	return []telegramNotice{telegramTaskNotice(task, runs)}, nil
+}
+
 func telegramTaskNotice(t graph.Task, runs []store.Run) telegramNotice {
-	ref := graph.TaskRef{GoalID: t.GoalID, ID: t.ID}
 	name := t.GoalID + "/" + t.ID
-	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(t.BlockedReason)))
-	n := telegramNotice{task: ref, key: fmt.Sprintf("blocked:%s:%d:%s", name, t.Attempt, digest[:12]), text: "⛔ " + name + " " + t.Title + "\n" + t.BlockedReason}
+	n := telegramNotice{task: graph.TaskRef{GoalID: t.GoalID, ID: t.ID}, key: fmt.Sprintf("blocked:%s:%d:%s", name, t.Attempt, fmt.Sprintf("%x", sha256.Sum256([]byte(t.BlockedReason)))[:12]), text: "⛔ " + name + " " + t.Title + "\n" + t.BlockedReason}
 	if strings.HasPrefix(t.BlockedReason, "needs_input: ") {
 		var last int64
 		for _, r := range runs {
@@ -113,10 +121,8 @@ func telegramRunNotices(ctx context.Context, s *store.Store, runs []store.Run) (
 			continue
 		}
 		var view releaseView
-		if r.Result != "" {
-			if err := json.Unmarshal([]byte(r.Result), &view); err != nil {
-				return nil, err
-			}
+		if err := json.Unmarshal([]byte(r.Result), &view); r.Result != "" && err != nil {
+			return nil, err
 		}
 		if view.PR == 0 {
 			events, err := s.Events(ctx, r.ID)
@@ -125,12 +131,9 @@ func telegramRunNotices(ctx context.Context, s *store.Store, runs []store.Run) (
 			}
 			view.PR, view.URL = releasePRFromEvents(events)
 		}
-		number := ""
-		if view.PR > 0 {
-			number = fmt.Sprintf("#%d", view.PR)
-		}
-		text := fmt.Sprintf("PR %s %s  %s  %s", number, view.URL, releaseOutcome(r, view), r.FinishedAt.Format(time.RFC3339))
-		result = append(result, telegramNotice{key: fmt.Sprintf("release:%d", r.ID), text: text})
+		// "#0" is a missing pull request, not a number.
+		number := strings.TrimPrefix(fmt.Sprintf("#%d", view.PR), "#0")
+		result = append(result, telegramNotice{key: fmt.Sprintf("release:%d", r.ID), text: fmt.Sprintf("PR %s %s  %s  %s", number, view.URL, releaseOutcome(r, view), r.FinishedAt.Format(time.RFC3339))})
 	}
 	return result, nil
 }
@@ -165,11 +168,10 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 		return err
 	}
 	for _, n := range notices {
-		exists, err := s.HasTelegramMessage(ctx, n.key)
-		if err != nil {
-			return err
-		}
-		if exists {
+		if exists, err := s.HasTelegramMessage(ctx, n.key); err != nil || exists {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		id, err := b.send(ctx, telegramClip(n.text, 4000), strings.HasPrefix(n.key, "input:"))

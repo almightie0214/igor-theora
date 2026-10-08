@@ -62,3 +62,24 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 	}
 	return notices, rows.Err()
 }
+
+// MaestroHandedOver reports whether blocking was given to a person.
+// A succeeded Maestro run after blocking that ended with escalate counts,
+// as does a limit note on blocking itself. MaestroNotice.RunID is the
+// escalate run, not the run that carries the limit note.
+func (s *Store) MaestroHandedOver(ctx context.Context, blocking Run) (bool, error) {
+	if blocking.ID == 0 {
+		return false, nil
+	}
+	var handed bool
+	err := s.db.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='maestro' AND id>? AND status='succeeded'
+			AND CASE WHEN json_valid(result) THEN json_extract(result,'$.action') END='escalate')
+		OR EXISTS(SELECT 1 FROM events WHERE run_id=? AND kind='note'
+			AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.maestro') END='limit reached')`,
+		blocking.GoalID, blocking.TaskID, blocking.ID, blocking.ID).Scan(&handed)
+	if err != nil {
+		return false, fmt.Errorf("read maestro handover: %w", err)
+	}
+	return handed, nil
+}

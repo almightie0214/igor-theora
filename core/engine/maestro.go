@@ -36,7 +36,7 @@ func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
 	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
 		return nil
 	}
-	c := &maestroCandidate{task: task, runs: runs, round: 1, blockedRun: maestroBlockingRun(runs)}
+	c := &maestroCandidate{task: task, runs: runs, round: 1, blockedRun: MaestroBlockingRun(runs)}
 	var succeeded int64
 	for _, run := range runs {
 		if run.Stage != "maestro" {
@@ -54,9 +54,10 @@ func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
 	return c
 }
 
-// Integration gate rows are nested inside merge. The outer run, not the
-// child gate row with a later ID, is the run that blocked the Task.
-func maestroBlockingRun(runs []store.Run) store.Run {
+// MaestroBlockingRun is the run that blocked the Task. Integration gate
+// rows are nested inside merge, so a merged_gate_failed gate row yields the
+// outer merge of the same attempt and round rather than that later gate row.
+func MaestroBlockingRun(runs []store.Run) store.Run {
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
 		if run.Stage == "maestro" || run.Failure == "" {
