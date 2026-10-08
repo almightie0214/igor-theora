@@ -179,9 +179,18 @@ func TestConsoleLogOpenRunAssets(t *testing.T) {
 	if end := strings.Index(window, "for(const e of run.events)"); end > 0 {
 		window = window[:end]
 	}
-	appendAt := strings.Index(window, "box.append(section)")
-	if appendAt < 0 || strings.Contains(window[:appendAt], "box.append") {
-		t.Fatal("section is not moved when it already exists")
+	createAt := strings.Index(window, "if(!section){")
+	if createAt < 0 {
+		t.Fatal("section create missing")
+	}
+	block := window[createAt:]
+	closeAt := strings.Index(block, "}")
+	if closeAt < 0 || strings.Contains(block[:closeAt], "box.append") {
+		t.Fatal("append is inside the create condition")
+	}
+	rest := strings.TrimLeft(block[closeAt+1:], " \t\r\n")
+	if !strings.HasPrefix(rest, "box.append(section)") {
+		t.Fatal("existing section is not moved to the end of the log")
 	}
 	requireConsoleText(t, window, "classList.toggle('run-open',!!run.open)", "run.open")
 	ruleAt := strings.Index(style, ".run-open")
