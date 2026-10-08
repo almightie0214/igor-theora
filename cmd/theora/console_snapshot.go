@@ -268,22 +268,15 @@ func consoleRelease(ctx context.Context, s *store.Store) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	var view releaseView
-	if run.Result != "" {
-		if err := json.Unmarshal([]byte(run.Result), &view); err != nil {
-			return nil, err
-		}
-	}
-	if view.PR == 0 {
-		events, err := s.Events(ctx, run.ID)
-		if err != nil {
-			return nil, err
-		}
-		view.PR, view.URL = releasePRFromEvents(events)
+	view, steps, err := releaseRunView(ctx, s, run)
+	if err != nil {
+		return nil, err
 	}
 	text := releaseOutcome(run, view)
 	state, detail := text, ""
 	switch {
+	case run.Status == "interrupted":
+		state, detail = "interrupted", ""
 	case run.Failure != "":
 		state, detail = "failed", string(run.Failure)
 	case view.MergedCommit != "":
@@ -291,13 +284,46 @@ func consoleRelease(ctx context.Context, s *store.Store) (consoleRow, error) {
 	case view.FixGoal != "":
 		state, detail = "fix_goal", view.FixGoal
 	}
+	fixStatus, err := releaseFixStatus(ctx, s, view.FixGoal)
+	if err != nil {
+		return nil, err
+	}
 	at := run.FinishedAt
 	if run.Status == "running" {
 		at = run.StartedAt
+	}
+	var finished any
+	if run.Status != "running" {
+		finished = run.FinishedAt
 	}
 	number := ""
 	if view.PR > 0 {
 		number = fmt.Sprintf("#%d", view.PR)
 	}
-	return consoleRow{"run": run.ID, "pr": view.PR, "url": view.URL, "state": state, "detail": detail, "at": at, "text": fmt.Sprintf("PR %s %s  %s", number, view.URL, text)}, nil
+	return consoleRow{
+		"run": run.ID, "pr": view.PR, "url": view.URL, "state": state, "detail": detail, "at": at,
+		"text":  fmt.Sprintf("PR %s %s  %s", number, view.URL, releaseLabel(run, view, steps)),
+		"steps": steps, "step": releaseCurrentStep(steps),
+		"started_at": run.StartedAt, "finished_at": finished,
+		"goal": run.GoalID, "task": run.TaskID, "fix_status": fixStatus,
+	}, nil
+}
+
+func releaseFixStatus(ctx context.Context, s *store.Store, goal string) (string, error) {
+	if goal == "" {
+		return "", nil
+	}
+	tasks, err := s.Tasks(ctx, goal)
+	if err != nil {
+		return "", err
+	}
+	return graph.GoalStatus(tasks), nil
+}
+
+func projectBranches(project string) (string, string, error) {
+	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return "", "", err
+	}
+	return cfg.Project.Branch, cfg.Project.ReleaseBranch, nil
 }
