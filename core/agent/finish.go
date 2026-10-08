@@ -76,6 +76,12 @@ func validateSubmit(s Submit, round string) error {
 		return errors.New("tests_run must be an array")
 	}
 	indices := roundFindings(round)
+	if len(indices) == 0 {
+		if len(s.Dispositions) != 0 {
+			return errors.New(`this round has no "# Findings" section; submit dispositions as []`)
+		}
+		return nil
+	}
 	seen := make(map[int]bool)
 	for _, d := range s.Dispositions {
 		if d.Finding < 1 || seen[d.Finding] {

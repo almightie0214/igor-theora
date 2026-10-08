@@ -453,7 +453,7 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
   1. `# Goal` title, spec
   2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
   3. `# Repository` base_commit, 통합 브랜치, gate 명령, `run_allow`
-  4. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings
+  4. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings. findings 머리줄은 `Last findings (reference only; not findings of this round. Round 1 of an attempt has no "# Findings" section, so submit.dispositions is []):`이고 목록은 `n. <json>`이다. 이것은 이번 round의 `# Findings`가 아니다
   5. `# Operator answer` (있으면) 질문과 답
   6. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
 - fix round는 새 packet이 아니라 같은 대화에 붙는 **round 메시지**다: `# Round <n>` 제목 아래 gate 출력 또는 findings(번호 붙임), 그리고 "각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라".
@@ -901,7 +901,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 - **단위.** causal group = 응답 하나의 items(reasoning·message·function_call)와 그 `function_call_output`들. group을 가르지 않는다 (5의 병렬 호출로 group 하나에 호출이 여럿일 수 있다).
 - **범위.** 보호 대상을 뺀 나머지 중 **가장 오래된 완결 group부터** 제거하며, 남는 것(보호 + 유지 suffix)의 `chars/2.4 + checkpoint 상한`이 low-water 이하가 되는 가장 작은 제거로 멈춘다. 제거할 group이 없거나 보호 대상만으로 low-water를 넘으면 compaction 실패(아래).
 - **checkpoint 메시지.** `items[0]` 바로 뒤에 user message `# Checkpoint` 하나. JSON이며 두 부분이다.
-  - **기계 생성 (agent가 직접).** `changed_files`: worktree에서 `git status --porcelain`과 `git diff --stat <base_commit>`(§7.3 `diff`가 쓰는 `readGit`). `commands`: 제거된 group의 `run` 호출마다 `{call_id, argv, exit}`(`[exit N]` 줄에서). `rounds`: 제거된 `# Round n` 메시지마다 `{round, kind: gate|review, passed|findings 수}`. `retired_outputs`: 제거된 모든 tool 호출의 `{call_id, tool, args 머리 80자, bytes}` (되찾기 locator. legacy의 archive 목록에 해당). `generation`: 몇 번째 checkpoint인지.
+  - **기계 생성 (agent가 직접).** `changed_files`: worktree에서 `git status --porcelain`과 `git diff --stat <base_commit>`(§7.3 `diff`가 쓰는 `readGit`). 둘 다 비면 빈 배열 `[]`, 하나라도 있으면 두 출력을 그 순서로 담는다(빈 쪽도 자리를 지킨다). `commands`: 제거된 group의 `run` 호출마다 `{call_id, argv, exit}`(`[exit N]` 줄에서). `rounds`: 제거된 `# Round n` 메시지마다 `{round, kind: gate|review, passed|findings 수}`. `retired_outputs`: 제거된 모든 tool 호출의 `{call_id, tool, args 머리 80자, bytes}` (되찾기 locator. legacy의 archive 목록에 해당). `generation`: 몇 번째 checkpoint인지.
   - **모델 생성 (delta).** 같은 role·provider·model·effort로 **별도 요청 하나**, tools 없음, instructions는 코드 상수: "제거되는 기록에서 다음 필드의 **증분**만 JSON으로 적어라: `decisions`(내린 결정과 거절한 선택), `open_findings`(아직 안 고친 gate 실패·finding), `blockers`, `remaining_work`, `notes`(파일·심볼 경로 등 다시 찾기 어려운 사실). 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열". 입력은 제거되는 items를 텍스트로 직렬화한 user message 하나(`reasoning`의 `Raw` 제외, 이전 checkpoint 제외). 응답 text를 JSON으로 파싱하며 모르는 필드·`changed_files` 등 기계 필드는 거부한다. 요청의 출력 스키마·입력 머리는 §17.17이다.
   - **merge.** 이전 checkpoint가 있으면 `decisions`·`notes`는 중복 제거 합집합, `open_findings`·`blockers`·`remaining_work`는 delta가 null이 아니면 교체. `commands`·`rounds`·`retired_outputs`는 이어 붙인다 (checkpoint의 5% 문자 상한을 넘으면 세 목록에서 오래된 항목부터 접어 생략 개수만 남긴다. 모델 필드와 changed_files만으로 상한을 넘으면 실패한다).
 - **결과.** `items = [items[0], # Checkpoint, 유지 suffix...]`. 제거된 reasoning item은 사라진다 (유지 suffix의 것은 그대로).

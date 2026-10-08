@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,7 +64,7 @@ func TestPacketLayout(t *testing.T) {
 
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	for role, words := range map[string][]string{
-		"implementer": {"submit", "ask_user", "dispositions"},
+		"implementer": {"submit", "ask_user", "dispositions", "Previous attempt findings are context, not findings of this round; a round without a `# Findings` section, including round 1 of every attempt, takes `dispositions: []`."},
 		"reviewer":    {"submit_review", "blocking", "Prior findings"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", role, "agent.md"))
@@ -76,6 +78,34 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			if !strings.Contains(string(data), word) {
 				t.Errorf("%s contract missing %q", role, word)
 			}
+		}
+	}
+}
+
+func TestPreviousFindingsAreReference(t *testing.T) {
+	findings := []Finding{
+		{Severity: "blocking", File: "a.go", Line: 3, Summary: "first", Reason: "because"},
+		{Severity: "minor", File: "b.go", Summary: "second", Reason: "note"},
+	}
+	packet := BuildPacket(PacketInput{Previous: &PreviousAttempt{
+		Failure: "review_rejected", Summary: "prior", Findings: findings,
+	}})
+	label := `Last findings (reference only; not findings of this round. Round 1 of an attempt has no "# Findings" section, so submit.dispositions is []):`
+	if !strings.Contains(packet, "# Previous attempt\n") || !strings.Contains(packet, label+"\n") {
+		t.Fatalf("packet missing reference label:\n%s", packet)
+	}
+	if strings.Contains(packet, "\nLast findings:\n") {
+		t.Fatal("old findings label remains")
+	}
+	section := packet[strings.Index(packet, label):]
+	for i, finding := range findings {
+		data, err := json.Marshal(finding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := fmt.Sprintf("%d. %s\n", i+1, data)
+		if !strings.Contains(section, line) {
+			t.Errorf("missing numbered finding %s", line)
 		}
 	}
 }

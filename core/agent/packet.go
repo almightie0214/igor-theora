@@ -52,7 +52,7 @@ func BuildPacket(in PacketInput) string {
 		}
 	}
 	if p := in.Previous; p != nil {
-		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n\nSalvage patch (input only; do not apply automatically):\n%s\n\nLast gate output:\n%s\n\nLast findings:\n", p.Failure, p.Summary, packetPatch(p.SalvagePatch), p.GateOutput)
+		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n\nSalvage patch (input only; do not apply automatically):\n%s\n\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. Round 1 of an attempt has no \"# Findings\" section, so submit.dispositions is []):\n", p.Failure, p.Summary, packetPatch(p.SalvagePatch), p.GateOutput)
 		writeFindings(&b, p.Findings)
 	}
 	if a := in.Operator; a != nil {
