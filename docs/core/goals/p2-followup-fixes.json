@@ -1,0 +1,45 @@
+{
+  "id": "p2-followup-fixes",
+  "title": "운영 후속 결함: 오류 분류, round 1 findings, 열린 run, changed_files (§17.19)",
+  "spec": "설계는 DESIGN §17.19이며 각 Task의 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: 2026-10-07~08 운영 중 Codex 과부하(SSE failed server_is_overloaded)와 모델 미지원 400이 auth pause로 엔진을 멈췄고, 새 attempt의 implementer가 이전 attempt findings를 disposition 대상으로 오해해 needs_input을 냈으며, 콘솔 로그에서 끝난 Maestro run이 진행 중 run 아래에 보였고, 변경 없는 worktree의 checkpoint changed_files가 [\"\",\"\"]였다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. JS 실행 테스트(Node)는 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
+  "tasks": [
+    {
+      "id": "provider-errors",
+      "title": "과부하 failed는 재시도 뒤 unavailable, 모델 미지원은 계정 소진",
+      "spec": "읽을 DESIGN 절: §17.19 관측 1·2와 17.19-1(정본), §8.2(SSE 처리 이벤트, 재시도), §4.4(provider_unavailable·provider_rejected), §17.14-2(결과 처리, accounts.state), §17.14-3, §17.15-3(결정 6의 계정 단위 상태). 규칙: core/codex Client가 SSE response.failed의 error.code server_is_overloaded·server_error를 408·5xx와 같은 재시도 루프(2,4,8,16,32s, 최대 5회)로 다시 보내고, 한도에 닿으면 ErrProviderUnavailable(failed 응답의 Items·Usage는 버림). HTTP 400 본문에 'model is not supported'가 있으면 재시도 없이 새 오류 type ErrModelUnsupported struct{ Status int; Body string }(Unwrap은 ErrProviderUnavailable, ErrProviderRejected 아님). 다른 400·401·403·404와 다른 code의 failed 응답은 지금 그대로. cmd/theora/account_switch.go의 accountOutcome은 ErrModelUnsupported를 계정 소진으로 다룬다: exhausted_until 지금+1시간, accounts.state state exhausted, reason 'model_unsupported: <본문>'(200자 규칙), WARN 'provider model unsupported'(provider, account, model, 본문 첫 200자). 과부하로 끝난 ErrProviderUnavailable은 계정을 바꾸지 않고 상태도 쓰지 않는다. engine 코드는 바꿀 필요가 없다(ErrModelUnsupported가 ErrProviderUnavailable로 풀리므로 backoff, auth pause 없음) — 이를 새 engine 테스트로 단언한다. 완료 조건: TestOverloadedFailedStreamRetries, TestModelUnsupportedIsNotRejected, TestFileProviderModelUnsupportedSwitches, TestEngineTransientProviderErrorsDoNotPauseAuth (각 내용은 §17.19-5의 1). 기존 테스트는 그대로 통과. 변경 허용 경로: core/codex/**, cmd/theora/account_switch.go와 cmd/theora의 account_*_test.go, core/engine/의 새 테스트 파일, core/policy/**(상한만, 사용자 결정: 상한을 올리지 쪼개지 않는다), docs/core/DESIGN.md(§4.4의 provider_rejected 항목, §7 loop 의사코드의 failed 줄, §8.2의 SSE·재시도 문단, §16.4의 HTTP 오류 분류 문장, §17.14-2의 거부 항목, §17.19만).",
+      "deps": [],
+      "touches": [
+        "core/codex/",
+        "cmd/theora/account_switch.go",
+        "cmd/theora/account_switch_test.go",
+        "core/engine/provider_errors_test.go",
+        "core/policy/"
+      ]
+    },
+    {
+      "id": "agent-packet",
+      "title": "이전 attempt findings는 참고용, 빈 worktree의 changed_files는 []",
+      "spec": "읽을 DESIGN 절: §17.19 관측 4·6과 17.19-2·17.19-4(정본), §7.7(packet 순서, Previous attempt), §17.4의 checkpoint 기계 생성 필드, roles/implementer/agent.md의 Previous attempt·dispositions 문단. 규칙: core/agent/packet.go의 '# Previous attempt'에서 'Last findings:' 줄을 'Last findings (reference only; not findings of this round. Round 1 of an attempt has no \"# Findings\" section, so submit.dispositions is []):'로 바꾼다(목록 형식 그대로). core/agent/finish.go validateSubmit에서 roundFindings가 빈 목록인데 dispositions가 있으면 오류 문구 'this round has no \"# Findings\" section; submit dispositions as []'(판정 규칙은 그대로). roles/implementer/agent.md의 Previous attempt 문단에 'Previous attempt findings are context, not findings of this round; a round without a `# Findings` section, including round 1 of every attempt, takes `dispositions: []`.'를 더한다. core/agent/checkpoint_fields.go checkpointMechanical은 git status --porcelain과 git diff --stat <base> 출력이 둘 다 비면 changed_files를 빈 배열 []로, 하나라도 있으면 지금처럼 두 출력을 그 순서로 담는다. 완료 조건: TestPreviousFindingsAreReference, TestSubmitWithoutRoundFindingsTakesEmptyDispositions, TestCheckpointChangedFilesEmpty (각 내용은 §17.19-5의 2), agent.md의 새 문장. 기존 테스트 중 'Last findings:' 문자열이나 이전 오류 문구를 단언하는 것은 새 문구로 고친다. 변경 허용 경로: core/agent/packet.go·core/agent/finish.go·core/agent/checkpoint_fields.go와 그 테스트, roles/implementer/agent.md, core/policy/**(상한만), docs/core/DESIGN.md(§7.7 packet 목록의 Previous attempt 줄, §17.4 기계 생성 changed_files 문장, §17.19만).",
+      "deps": [],
+      "touches": [
+        "core/agent/packet.go",
+        "core/agent/finish.go",
+        "core/agent/checkpoint_fields.go",
+        "roles/implementer/",
+        "core/policy/"
+      ]
+    },
+    {
+      "id": "console-open-run",
+      "title": "콘솔 로그에서 열린 run을 맨 뒤에 강조",
+      "spec": "읽을 DESIGN 절: §17.19 관측 5와 17.19-3(정본), §17.11-2의 상세 패널 로그 탭, §17.11-5의 GET /api/log 행. 규칙: cmd/theora/console_log.go의 /api/log run 행에 open(bool, run status가 running)을 더하고, 행 순서를 닫힌 run id 순 → 열린 run id 순으로 둔다(after·attempt·run 인자, header, event 요약, 원본 /log 텍스트, theora log는 그대로). cmd/theora/console/console.js의 로그 탭은 받은 행마다 그 run의 section을 (이미 있어도) 로그 상자 끝으로 옮겨 붙여 DOM 순서가 API 순서를 따르게 하고, open이면 section에 class run-open을 둔다(아니면 뗀다). console.css의 .run-open 머리줄은 accent 색 왼쪽 막대와 굵은 글씨. 개요 탭 run 표는 그대로. Node 등 JS 실행 테스트는 쓰지 않는다: httptest의 API 응답과 제공되는 정적 자원의 내용으로 단언한다. 완료 조건: TestConsoleLogOpenRunLast, TestConsoleLogOpenRunAssets (각 내용은 §17.19-5의 3). 기존 /api/log 테스트는 순서·필드 추가에 맞춰 고친 뒤 통과. 변경 허용 경로: cmd/theora/console_log.go와 그 테스트, cmd/theora/console/console.js·console.css, core/policy/**(상한만), docs/core/DESIGN.md(§17.11-2 로그 탭 문장, §17.11-5 /api/log 행, §17.19만).",
+      "deps": [],
+      "touches": [
+        "cmd/theora/console_log.go",
+        "cmd/theora/console_log_test.go",
+        "cmd/theora/console/",
+        "core/policy/"
+      ]
+    }
+  ]
+}
