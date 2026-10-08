@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
+const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
 const route = location.pathname;
 const screen = route.startsWith('/settings')?'settings':({'/done':'done','/projects':'projects','/usage-view':'usage'}[route]||'tasks');
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
@@ -68,7 +68,7 @@ function board() {
   for (const row of existing.values()) row.remove();
  }
 }
-async function view(serial,reloadSettings) {
+async function view(serial) {
  if (screen==='tasks') {board();return;}
  if (screen==='projects') {$('content').innerHTML=V.projects(state.snapshot);return;}
  if (screen==='done') {
@@ -87,17 +87,29 @@ async function view(serial,reloadSettings) {
   if(serial!==state.serial)return;
   state.settings.telegram=data.telegram;
   $('telegram-state').innerHTML=V.telegramState(data.telegram);
+  state.settingsDirty=false;
   return;
  }
- if (!state.settings || reloadSettings || state.loginPending) {
-  const data=await get('/api/settings');
-  if (serial!==state.serial) return;
-  if(state.loginPending && state.loginPending!==loginMark(data))state.loginPending=null;
-  state.settings=data;
-  $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
-  for (const card of document.querySelectorAll('.role')) {
-   card.querySelector('[name=provider]').onchange=()=>{roleEffort(card);rolesDirty();};
-   roleEffort(card);
+ if (!state.settings || state.settingsDirty || state.loginPending) {
+  // Snapshot wakes neither cancel this read nor start another model query.
+  if(state.settingsBusy)return;
+  state.settingsBusy=true;
+  const settingsSerial=state.settingsSerial;
+  try {
+   const data=await get('/api/settings');
+   if(settingsSerial!==state.settingsSerial)return;
+   if(state.loginPending && loginDone(data))state.loginPending=null;
+   state.settings=data;
+   $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+   for (const card of document.querySelectorAll('.role')) {
+    card.querySelector('[name=provider]').onchange=()=>{roleEffort(card);rolesDirty();};
+    roleEffort(card);
+   }
+   state.settingsDirty=false;
+  } finally {
+   state.settingsBusy=false;
+   // Keep explicit writes and a login-completion wake that arrived mid-read.
+   if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
  }
 }
@@ -110,13 +122,21 @@ function roleEffort(card) {
  const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
  const list=card.querySelector('datalist');list.innerHTML=(state.settings.models[provider]||[]).map(m=>`<option value="${V.esc(m)}">`).join('');
 }
-const loginMark=data=>JSON.stringify([data.accounts.map(a=>a.key),data.login_error]);
+const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
+function loginDone(data) {
+ const pending=state.loginPending;
+ return data.accounts.some(a=>a.provider===pending.provider && !pending.keys.includes(a.key)) ||
+  (data.login_error?.provider===pending.provider && JSON.stringify(data.login_error)!==pending.error);
+}
 async function refresh(reloadSettings=false) {
+ // Carry a write's refresh obligation across newer SSE/snapshot requests.
+ // Only an applied settings response clears it, never a discarded response.
+ if(reloadSettings){state.settingsDirty=true;state.settingsSerial++;}
  const serial=++state.serial;
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial,reloadSettings);if(serial!==state.serial)return;if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 async function openTask(key) {
@@ -218,13 +238,15 @@ async function writeAction(button) {
  if(action==='goal-cancel'){$('goal-dialog').close();return;}
  if(action==='quota'){await refreshQuota();return;}
  if(action==='accounts-refresh'){await refresh(true);return;}
+ // A second request must not erase observation of the first login's result.
+ if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}
  if(state.writeBusy)return;
  state.writeBusy=true;button.disabled=true;
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
  const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
-  if(action==='provider-connect')state.loginPending=loginMark(state.settings);
+  if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));

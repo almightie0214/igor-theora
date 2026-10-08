@@ -116,8 +116,8 @@ func checkAccountRowAssets(t *testing.T, h http.Handler) {
 		"accounts.indexOf(button.dataset.account)", "index+Number(button.dataset.step)", "next>=accounts.length",
 		"[accounts[index],accounts[next]]=[accounts[next],accounts[index]]", "post('/provider/order',{provider,accounts})",
 		"post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})",
-		"post('/provider/connect',{provider:button.dataset.provider})", "state.loginPending=loginMark(state.settings)",
-		"state.loginPending!==loginMark(data)", "action==='accounts-refresh'")
+		"post('/provider/connect',{provider:button.dataset.provider})", "state.loginPending=loginMark(state.settings,button.dataset.provider)",
+		"state.loginPending && loginDone(data)", "action==='accounts-refresh'")
 	requireConsoleText(t, servedConsoleText(t, h, "/static/console.css"), ".warning{color:var(--warn)}")
 }
 
@@ -271,10 +271,73 @@ func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 		"state.quotas.map(V.quotaDetails)", "V.usageSummary(data.total)+V.accountUsage(state.quotas)",
 		"'/api/usage?by='+(state.usage==='account'?'goal':state.usage)", "quota.dataset.quota", "remember('quota',state.quota)",
 		"new EventSource('/events')", "events.addEventListener('changed',()=>refresh())", "events.addEventListener('engine',()=>refresh())",
-		"get('/api/snapshot'),get('/api/quotas')", "await view(serial,reloadSettings)", "async function refresh(reloadSettings=false)",
-		"if (!state.settings || reloadSettings || state.loginPending)")
+		"get('/api/snapshot'),get('/api/quotas')", "await view(serial)", "async function refresh(reloadSettings=false)",
+		"if (!state.settings || state.settingsDirty || state.loginPending)")
 	if strings.Contains(js, "if (!state.settings || route==='/settings'") {
 		t.Fatal("routine change fetches model settings")
+	}
+}
+
+// Static control-flow checks are paired with the API write/completion tests
+// above, per the no-JavaScript-runtime test contract. They pin the lifetimes
+// that allow a newer SSE request to finish an interrupted settings refresh.
+func TestConsoleAccountRefreshState(t *testing.T) {
+	_, _, _, h := writeConsole(t)
+	js := servedConsoleText(t, h, "/static/console.js")
+	refresh := consoleTextSection(t, js, "async function refresh(", "async function openTask(")
+	requireConsoleSequence(t, refresh,
+		"if(reloadSettings){state.settingsDirty=true;state.settingsSerial++;}", "const serial=++state.serial;",
+		"await Promise.all", "if (serial!==state.serial) return;", "await view(serial)")
+	if strings.Contains(refresh, "state.settingsDirty=false") {
+		t.Fatal("snapshot or discarded request cleared the settings obligation")
+	}
+	view := consoleTextSection(t, js, "if (!state.settings || state.settingsDirty || state.loginPending)", "function roleEffort(")
+	requireConsoleSequence(t, view,
+		"if(state.settingsBusy)return;", "state.settingsBusy=true;", "const settingsSerial=state.settingsSerial;",
+		"await get('/api/settings')", "if(settingsSerial!==state.settingsSerial)return;", "state.settings=data;",
+		"V.settings(data,", "state.settingsDirty=false;", "finally", "state.settingsBusy=false;",
+		"if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();")
+	if strings.Contains(view, "if (serial!==state.serial) return;") {
+		t.Fatal("ordinary snapshot wake invalidated the settings response")
+	}
+	if strings.Count(view, "state.settingsDirty=false") != 1 {
+		t.Fatal("settings obligation must be cleared only after applying the latest response")
+	}
+	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
+	requireConsoleSequence(t, write,
+		"if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}",
+		"if(state.writeBusy)return;", "window.open('about:blank'", "state.loginPending=loginMark(state.settings,button.dataset.provider)",
+		"await sendAction(action,button)", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-'))")
+	// Reordering/deleting a key while the login is pending is not completion.
+	// Only a newly added key of that provider or a new failure ends observation.
+	done := consoleTextSection(t, js, "function loginDone(", "async function refresh(")
+	requireConsoleText(t, done,
+		"a.provider===pending.provider && !pending.keys.includes(a.key)",
+		"data.login_error?.provider===pending.provider && JSON.stringify(data.login_error)!==pending.error")
+	if strings.Contains(done, "loginMark(data)") {
+		t.Fatal("unrelated account order changes must not end login observation")
+	}
+}
+
+func consoleTextSection(t *testing.T, text, start, end string) string {
+	first := strings.Index(text, start)
+	if first < 0 {
+		t.Fatal("missing section", start)
+	}
+	last := strings.Index(text[first:], end)
+	if last < 0 {
+		t.Fatal("missing section end", end)
+	}
+	return text[first : first+last]
+}
+
+func requireConsoleSequence(t *testing.T, text string, parts ...string) {
+	for _, part := range parts {
+		index := strings.Index(text, part)
+		if index < 0 {
+			t.Fatalf("missing or out-of-order asset statement %q", part)
+		}
+		text = text[index+len(part):]
 	}
 }
 
