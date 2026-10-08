@@ -44,7 +44,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
-		state = p.accountResult(ctx, sent.Provider, key, result, err)
+		state = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
 		if state.State == "" {
 			result.Tried = tried
 			return result, err
@@ -132,10 +132,11 @@ func (p *fileProvider) targetSwitch(req codex.Request, from, to codex.TargetAcco
 
 // Apply observations to the account that sent the request, never to a newly
 // selected priority account. This also keeps quota ownership on the same key.
-func (p *fileProvider) accountResult(ctx context.Context, provider, key string, result codex.Response, err error) accountState {
+func (p *fileProvider) accountResult(ctx context.Context, provider, key, model string, result codex.Response, err error) accountState {
 	if result.Quota != nil && p.store != nil {
 		p.saveQuota(ctx, key, *result.Quota)
 	}
+	p.noteModelUnsupported(provider, key, model, err)
 	state := accountOutcome(result, err, p.now())
 	if state.State == "" {
 		if err == nil && result.Status != "failed" {
@@ -183,13 +184,16 @@ func (p *fileProvider) nextAccount(provider string, tried map[string]bool) (*pro
 	return nil, "", earliest
 }
 
-// Only the two account errors and non-context failed responses permit switching.
+// Exhaustion, model denial, rejection, and non-context failed responses permit switching.
 func accountOutcome(result codex.Response, err error, now time.Time) accountState {
 	state := accountState{At: now.UTC()}
+	var unsupported *codex.ErrModelUnsupported
 	var exhausted *codex.ErrAccountExhausted
 	var rejected *codex.ErrProviderRejected
 	var until time.Time
 	switch {
+	case errors.As(err, &unsupported):
+		state.State, state.Reason, until = "exhausted", "model_unsupported: "+unsupported.Body, now.Add(time.Hour)
 	case errors.As(err, &exhausted):
 		state.State, state.Reason, until = "exhausted", exhausted.Body, exhausted.Until
 	case errors.As(err, &rejected):
@@ -214,6 +218,14 @@ func accountOutcome(result codex.Response, err error, now time.Time) accountStat
 	}
 	state.Reason = accountDetail(state.Reason)
 	return state
+}
+
+func (p *fileProvider) noteModelUnsupported(provider, key, model string, err error) {
+	var unsupported *codex.ErrModelUnsupported
+	if !errors.As(err, &unsupported) {
+		return
+	}
+	p.logger.Warn("provider model unsupported", "provider", provider, "account", key, "model", model, "body", accountDetail(unsupported.Body))
 }
 
 func accountDetail(detail string) string {

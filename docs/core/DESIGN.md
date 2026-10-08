@@ -276,7 +276,7 @@ attempt 실패 시:
 attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provider_unavailable`, `provider_rejected`, `needs_input`. provider 장애는 Task의 결함이 아니고, 질문은 실패가 아니다. 나머지는 소모한다 (`release_failed`는 §17.9의 release run에만 쓰이며 attempt 개념 밖이다).
 
 - `provider_unavailable`: Task는 `ready`로 돌아가고 engine은 **새 attempt 시작을 `provider_backoff`만큼 멈춘다** (초기 1m, 연속 발생마다 2배, 최대 30m; 성공한 모델 응답이 있으면 초기화). 진행 중인 다른 attempt는 계속한다. worktree·브랜치·작업 출력은 남고, backoff가 풀리면 같은 attempt를 §17.16으로 잇는다.
-- `provider_rejected`(인증 실패 포함): §8.1의 로그인 안내 뒤 auth 파일이 바뀔 때까지 새 attempt를 시작하지 않는다. worktree·브랜치·작업 출력은 남고, 대기가 풀리면 같은 attempt를 §17.16으로 잇는다.
+- `provider_rejected`(인증 실패 포함): §8.1의 로그인 안내 뒤 auth 파일이 바뀔 때까지 새 attempt를 시작하지 않는다. worktree·브랜치·작업 출력은 남고, 대기가 풀리면 같은 attempt를 §17.16으로 잇는다. 로그인 안 됨·refresh 실패·그 밖의 400·401·403·404·다른 code의 failed 응답만 여기 남는다. SSE `server_is_overloaded`·`server_error`와 HTTP 400 `model is not supported`는 `provider_unavailable`다 (§8.2, §17.19-1).
 - `budget_exhausted`: 토큰·시간·입력 상한 초과뿐 아니라 provider의 컨텍스트 초과도 포함한다. Codex의 HTTP 200 SSE `response.failed`에 `error.code`가 `context_length_exceeded`인 경우와 Claude의 HTTP 400 본문에 `prompt is too long`이 있는 경우다. attempt를 소모하며 인증 관측·admission 정지를 하지 않는다 (다른 Task는 계속).
 - `compaction_failed`: §17.4의 planner·delta schema·checkpoint 상한·축약 결과 검증 실패. 재시도나 조용한 절삭 없이 run을 실패시키고, 다른 run 실패처럼 attempt를 소모하고 salvage를 저장한다. delta 요청의 provider 오류는 `provider_unavailable`·`provider_rejected` 등 기존 요청 분류를 따른다.
 - `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 다음 attempt의 packet에 `# Operator answer`가 들어간다. attempt 카운터는 그대로다.
@@ -390,7 +390,7 @@ loop:
   resp = provider.Complete(instructions=role agent.md + tool 설명, items, tools)
   items += resp.Items
   usage 누적, events에 기록
-  if resp.Status == failed → provider_rejected ; incomplete(길이 초과) → 마지막 assistant message를 버리고 "출력을 나눠서 tool을 호출하라"는 user message 추가, 1회만 허용 후 provider_rejected
+  if resp.Status == failed → provider_rejected (server_is_overloaded·server_error는 §8.2에서 재시도 뒤 provider_unavailable. context_length_exceeded는 budget_exhausted) ; incomplete(길이 초과) → 마지막 assistant message를 버리고 "출력을 나눠서 tool을 호출하라"는 user message 추가, 1회만 허용 후 provider_rejected
   calls = resp.Items 중 function_call
   if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
   for call in calls (순서대로, 병렬 없음):
@@ -493,8 +493,8 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
   - `Request.OutputSchema`가 비어 있지 않으면 `"text":{"format":{"type":"json_schema","name":"output","schema":<OutputSchema>,"strict":true}}`를 더한다 (xAI도 같다. §17.17).
   - Item 변환: message → `{"type":"message","role","content":[{"type":"input_text"|"output_text","text"}]}`, function_call → `{"type":"function_call","call_id","name","arguments"}`, function_call_output → `{"type":"function_call_output","call_id","output"}`. assistant가 돌려준 `reasoning` item은 `encrypted_content`와 함께 그대로 다음 요청에 되돌려 보낸다 (Item.Kind=`reasoning`, 원문 JSON 보존).
 - HTTP client: timeout 없음 대신 `ctx` 취소, 응답 헤더 대기 60s, idle read 120s, redirect 금지, 프록시는 환경(`http.ProxyFromEnvironment`) 사용.
-- SSE: `event:`/`data:` 줄 파싱. 처리 이벤트: `response.output_item.done`(item 수집), `response.completed`(usage: `input_tokens`, `output_tokens`, `input_tokens_details.cached_tokens`), `response.failed`(error.code와 error.message를 각각 Response.ErrorCode·Error에 저장), `response.incomplete`. `event:`가 없으면 data의 `type`으로 이벤트를 판정한다. 그 밖의 이벤트는 무시한다. completed·failed·incomplete 종료 이벤트 없이 스트림이 끝나면 `provider_unavailable`. HTTP 200의 failed 응답 중 `error.code == context_length_exceeded`는 agent loop가 `budget_exhausted`로 분류하며 engine은 인증 실패로 관측하거나 admission을 멈추지 않는다. 다른 failed 응답은 `provider_rejected`다.
-- 재시도: 연결 실패·408·429·5xx는 2,4,8,16,32s 지수 백오프로 최대 5회. `Retry-After`가 있으면 그 값(최대 120s). 그 뒤 마지막 실패가 429면 `ErrAccountExhausted{Until: zero}`(Unwrap은 `provider_unavailable`), 408·5xx·연결 실패면 `provider_unavailable`. 400·401(refresh 뒤)·403·404는 `provider_rejected`이며 재시도하지 않는다. 429는 본문을 64KiB까지 읽어 `Options.Limit`에 넘긴다. hook이 오류를 주면 재시도 없이 그 오류로 끝나고, hook이 없거나 nil을 주면 백오프를 유지한다(판정은 §17.14-3). 오류 본문은 기존 비밀 제거 경로를 쓴다. 429 응답의 `x-codex-*`/`x-ratelimit-*` 헤더는 INFO 로그로 남긴다.
+- SSE: `event:`/`data:` 줄 파싱. 처리 이벤트: `response.output_item.done`(item 수집), `response.completed`(usage: `input_tokens`, `output_tokens`, `input_tokens_details.cached_tokens`), `response.failed`(error.code와 error.message를 각각 Response.ErrorCode·Error에 저장), `response.incomplete`. `event:`가 없으면 data의 `type`으로 이벤트를 판정한다. 그 밖의 이벤트는 무시한다. completed·failed·incomplete 종료 이벤트 없이 스트림이 끝나면 `provider_unavailable`. HTTP 200의 failed 응답 중 `error.code == context_length_exceeded`는 agent loop가 `budget_exhausted`로 분류하며 engine은 인증 실패로 관측하거나 admission을 멈추지 않는다. `error.code`가 `server_is_overloaded` 또는 `server_error`면 아래 408·5xx와 같은 재시도 루프로 같은 본문을 다시 보내고, 한도에 닿으면 그 응답의 Status·Items·Usage를 버린 빈 `Response`와 `ErrProviderUnavailable`(문구에 code와 scrub한 message)이다. 다른 failed 응답은 `provider_rejected`다.
+- 재시도: 연결 실패·408·429·5xx와 SSE failed `server_is_overloaded`·`server_error`는 2,4,8,16,32s 지수 백오프로 최대 5회. `Retry-After`가 있으면 그 값(최대 120s). 그 뒤 마지막 실패가 429면 `ErrAccountExhausted{Until: zero}`(Unwrap은 `provider_unavailable`), 408·5xx·연결 실패·과부하 failed면 `provider_unavailable`. 400·401(refresh 뒤)·403·404는 `provider_rejected`이며 재시도하지 않는다. 예외: HTTP 400 본문에 `model is not supported`가 있으면 `ErrModelUnsupported{Status, Body}`(Body는 scrub한 본문, Unwrap은 `ErrProviderUnavailable`, `ErrProviderRejected` 아님)이며 재시도하지 않는다. 429는 본문을 64KiB까지 읽어 `Options.Limit`에 넘긴다. hook이 오류를 주면 재시도 없이 그 오류로 끝나고, hook이 없거나 nil을 주면 백오프를 유지한다(판정은 §17.14-3). 오류 본문은 기존 비밀 제거 경로를 쓴다. 429 응답의 `x-codex-*`/`x-ratelimit-*` 헤더는 INFO 로그로 남긴다.
 - 요청·응답 원문은 토큰을 제외하고 events에 저장한다.
 
 ### 8.3 모델 설정
@@ -723,7 +723,7 @@ Response 변환:
 - Status: `end_turn`·`tool_use`·`stop_sequence` → `completed`, `max_tokens` → `incomplete`, `refusal` → `failed`(Error `refusal`), `error` 이벤트 → `error.type`이 `overloaded_error`·`api_error`면 `codex.ErrProviderUnavailable`(백오프 후 재시도. 스트림 중 과부하는 흔하고, `failed`면 engine이 인증 정지로 처리한다), 그 밖은 `failed`(Error = message).
 - Usage: `Input = input_tokens + cache_read_input_tokens + cache_creation_input_tokens`, `CachedInput = cache_read_input_tokens`, `Output = output_tokens`. `message_delta`의 값이 `message_start`의 값을 덮어쓴다.
 
-HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다. 예외: Claude HTTP 400 본문에 `prompt is too long`이 있으면 컨텍스트 초과로 분류하고 재시도하지 않는다. agent loop의 run 실패는 `budget_exhausted`이며 attempt를 소모하되 engine은 인증 관측·admission 정지를 하지 않는다. 다른 400은 그대로 `provider_rejected`다.
+HTTP 오류 분류·재시도·scrub은 `codex.Client`가 §8.2대로 한다. 예외: Claude HTTP 400 본문에 `prompt is too long`이 있으면 컨텍스트 초과로 분류하고 재시도하지 않는다. agent loop의 run 실패는 `budget_exhausted`이며 attempt를 소모하되 engine은 인증 관측·admission 정지를 하지 않는다. 다른 400은 그대로 `provider_rejected`다. 본문에 `model is not supported`가 있으면 §8.2의 `ErrModelUnsupported`다.
 
 ### 16.5 사용 확인 (P2-T04 뒤, main 병합 전)
 
@@ -1404,7 +1404,7 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 - **결과.**
   - 성공: 그 계정이 그 provider의 `active`다.
   - `ErrAccountExhausted`(17.14-3): `exhausted_until` = 그 `Until`과 지금 + 1시간 중 이른 값(zero면 지금 + 10분)으로 두고 다음 쓸 수 있는 계정으로 **같은 요청**을 보낸다.
-  - `ErrProviderRejected`(모든 상태 코드, refresh 실패 — refresh의 5xx·연결 실패도 지금 이 오류다 — 파일 없음·형식 오류 포함): `rejected`로 두고 다음 계정으로 같은 요청을 보낸다. 요청 자체가 틀린 400(잘못된 모델 이름 등)이면 다음 계정도 거부하므로 결국 모든 계정이 거부가 되고 지금처럼 auth pause다. 사용자가 설정을 고치고 엔진을 다시 시작하면 메모리의 `rejected`는 사라진다 (아래 `accounts.state`는 거부를 되살리지 않는다).
+  - `ErrProviderRejected`(모든 상태 코드, refresh 실패 — refresh의 5xx·연결 실패도 지금 이 오류다 — 파일 없음·형식 오류 포함): `rejected`로 두고 다음 계정으로 같은 요청을 보낸다. `ErrModelUnsupported`(HTTP 400 본문 `model is not supported`)는 거부가 아니다. 그 계정의 소진으로 둔다: `exhausted_until` = 지금 + 1시간, `accounts.state`의 `state` `exhausted`, `reason` `model_unsupported: <본문>`(200자), WARN `provider model unsupported`(provider, account, model, 본문 첫 200자). 다음 계정·다음 항목으로 같은 요청을 보내고, 1시간 뒤 그 계정을 다시 시도한다 (§17.19-1). 그 밖의 요청 자체가 틀린 400이면 다음 계정도 거부하므로 결국 모든 계정이 거부가 되고 지금처럼 auth pause다. 사용자가 설정을 고치고 엔진을 다시 시작하면 메모리의 `rejected`는 사라진다 (아래 `accounts.state`는 거부를 되살리지 않는다).
   - 오류 없이 돌아온 응답 중 `Status == "failed"`이고 `ErrorCode`가 `context_length_exceeded`가 아닌 것(SSE `response.failed`): engine이 auth pause로 관측하는 조건(§16.3, `core/engine/provider.go`)과 같으므로 계정 문제로 다룬다. `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`면 소진(`Until` zero → 지금 + 10분), 그 밖이면 거부로 두고 다음 계정으로 같은 요청을 보낸다. 다음 계정이 응답하면 engine은 그 응답만 보므로 pause하지 않는다.
   - 그 밖의 오류(`ErrContextOverflow`, 모델 요청의 5xx·연결 실패로 끝난 `ErrProviderUnavailable`, ctx 취소)와 `context_length_exceeded` 응답: 그대로 돌려준다. 다른 계정으로 바꿔도 낫지 않는다.
 - **쓸 수 있는 계정이 없으면** 하나라도 `exhausted_until`이 남은 계정이 있을 때 가장 이른 시각을 담은 `ErrAccountExhausted`를 돌려준다 (agent loop는 `provider_unavailable`로 분류하고 §4.4의 백오프. 리셋 시각이 지나면 그 계정이 다시 쓸 수 있게 된다). 아니면 이번 `Complete`의 마지막 결과(`ErrProviderRejected` 또는 failed 응답)를 그대로 돌려주고, 이번에 아무 계정도 시도하지 못했으면 `not logged in` `ErrProviderRejected`다 (auth pause). 한 번의 `Complete`에서 같은 계정을 두 번 쓰지 않는다.

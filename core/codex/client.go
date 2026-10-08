@@ -135,6 +135,11 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 	}
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
 		result, err := c.readResponse(ctx, resp, known)
+		// An overloaded failed stream shares the 408/5xx loop. Status, items,
+		// and usage are discarded so a later observer cannot treat them as auth.
+		if code, message, ok := overloadedFailed(result, err); ok {
+			return c.retryOverloaded(ctx, req, resp, known, retries, code, message)
+		}
 		return false, result, err
 	}
 	delay := time.Duration(2<<retries) * time.Second
@@ -153,6 +158,35 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 
 func retryStatus(status int) bool {
 	return status == 408 || status == 429 || status >= 500
+}
+
+// overloadedFailed is an SSE response.failed that is a server outage.
+// The caller retries it like a 5xx and does not keep the failed response.
+func overloadedFailed(result Response, err error) (string, string, bool) {
+	if err != nil || result.Status != "failed" {
+		return "", "", false
+	}
+	switch result.ErrorCode {
+	case "server_is_overloaded", "server_error":
+		return result.ErrorCode, result.Error, true
+	default:
+		return "", "", false
+	}
+}
+
+func (c *Client) retryOverloaded(ctx context.Context, req Request, resp *http.Response, known []string, retries int, code, message string) (bool, Response, error) {
+	delay := time.Duration(2<<retries) * time.Second
+	if resp != nil {
+		delay = c.retryDelay(resp, req.RunID, delay, known)
+		closeResponse(resp)
+	}
+	if retries == 5 {
+		return false, Response{}, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable)
+	}
+	if err := c.opts.Wait(ctx, delay); err != nil {
+		return false, Response{}, err
+	}
+	return true, Response{}, nil
 }
 
 func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, authValues, error) {
@@ -186,6 +220,9 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		message := safeBody(body, secrets...)
 		if c.auth.Provider == "claude" && resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "prompt is too long") {
 			return Response{}, fmt.Errorf("%w (HTTP 400): %s", ErrContextOverflow, message)
+		}
+		if resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "model is not supported") {
+			return Response{}, &ErrModelUnsupported{Status: resp.StatusCode, Body: message}
 		}
 		return Response{}, &ErrProviderRejected{Status: resp.StatusCode, Body: message}
 	}

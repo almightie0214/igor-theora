@@ -84,6 +84,20 @@ func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
 }
 
+// ErrModelUnsupported is an HTTP 400 whose body says the model is not
+// supported. Unwrap is ErrProviderUnavailable so admission backs off
+// instead of pausing for authentication.
+type ErrModelUnsupported struct {
+	Status int
+	Body   string
+}
+
+func (e *ErrModelUnsupported) Unwrap() error { return ErrProviderUnavailable }
+
+func (e *ErrModelUnsupported) Error() string {
+	return fmt.Sprintf("model_unsupported (HTTP %d): %s", e.Status, e.Body)
+}
+
 // ErrAccountExhausted is a 429 that will not succeed until Until.
 // A zero Until means the reset time was absent or invalid.
 // Unwrap is ErrProviderUnavailable so a caller with no other account
