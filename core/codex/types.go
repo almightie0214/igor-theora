@@ -9,8 +9,28 @@ import (
 	"time"
 )
 
+type Target struct{ Provider, Model, Effort, ServiceTier string }
+
+// TargetAccount identifies a response for cache-cost comparisons.
+type TargetAccount struct{ Provider, Model, Account string }
+
+func (t TargetAccount) Changed(next TargetAccount) bool {
+	return t.Provider != "" && t.Model != "" && t.Account != "" &&
+		next.Provider != "" && next.Model != "" && next.Account != "" && t != next
+}
+
+func (r Response) Target() TargetAccount {
+	return TargetAccount{Provider: r.Provider, Model: r.Model, Account: r.Account}
+}
+
+type Tried struct {
+	Provider, Model, Account, ErrorCode string
+	Usage                               Usage
+}
+
 type Request struct {
-	Provider                           string `json:"-"`
+	Fallback                           []Target `json:"-"`
+	Provider                           string   `json:"-"`
 	Model, Effort, Instructions, RunID string
 	CacheKey                           string
 	ServiceTier                        string
@@ -32,6 +52,8 @@ type ToolSpec struct {
 type Usage struct{ Input, Output, CachedInput int }
 
 type Response struct {
+	Provider, Model, Account string
+	Tried                    []Tried
 	Quota                    *Quota
 	Items                    []Item
 	Usage                    Usage

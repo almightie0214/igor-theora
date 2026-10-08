@@ -67,39 +67,32 @@ func SaveRoles(path string, roles Roles, revision string) (string, error) {
 }
 
 func encodeRoles(roles Roles, hadMaestro, hadBriefer bool) []byte {
-	// Both off values are equivalent for omission and role equality. Load keeps
-	// explicit values intact; only this writer chooses the minimal file form.
-	for _, role := range []*Role{&roles.Implementer, &roles.Reviewer, &roles.Maestro, &roles.Briefer} {
-		if role.ServiceTier == "default" {
-			role.ServiceTier = ""
-		}
+	values := map[string]any{"implementer": savedRole(roles.Implementer, Role{}), "reviewer": savedRole(roles.Reviewer, Role{})}
+	if hadMaestro || !rolesEqual(roles.Maestro, roles.Implementer) {
+		values["maestro"] = savedRole(roles.Maestro, roles.Implementer)
 	}
-	values := map[string]any{"implementer": roles.Implementer, "reviewer": roles.Reviewer}
-	if hadMaestro || roles.Maestro != roles.Implementer {
-		// Explicit zero values break key-wise inheritance only when necessary.
-		data, _ := json.Marshal(roles.Maestro)
-		var maestro map[string]json.RawMessage
-		_ = json.Unmarshal(data, &maestro)
-		if roles.Maestro.ServiceTier == "" && roles.Implementer.ServiceTier != "" {
-			maestro["service_tier"] = json.RawMessage(`"default"`)
-		}
-		if roles.Maestro.ContextTokens == 0 && roles.Implementer.ContextTokens != 0 {
-			maestro["context_tokens"] = json.RawMessage(`0`)
-		}
-		values["maestro"] = maestro
-	}
-	if hadBriefer || roles.Briefer != roles.Maestro {
-		values["briefer"] = inheritedRole(roles.Briefer, roles.Maestro)
+	if hadBriefer || !rolesEqual(roles.Briefer, roles.Maestro) {
+		values["briefer"] = savedRole(roles.Briefer, roles.Maestro)
 	}
 	data, _ := json.Marshal(values)
 	return data
+}
+
+func savedRole(role, parent Role) any {
+	if len(role.Fallback) > 0 {
+		return role.Entries()
+	}
+	if role.ServiceTier == "default" {
+		role.ServiceTier = ""
+	}
+	return inheritedRole(role, parent)
 }
 
 func inheritedRole(role, parent Role) map[string]json.RawMessage {
 	data, _ := json.Marshal(role)
 	var value map[string]json.RawMessage
 	_ = json.Unmarshal(data, &value)
-	if role.ServiceTier == "" && parent.ServiceTier != "" {
+	if role.ServiceTier == "" && parent.ServiceTier != "" && parent.ServiceTier != "default" {
 		value["service_tier"] = json.RawMessage(`"default"`)
 	}
 	if role.ContextTokens == 0 && parent.ContextTokens != 0 {

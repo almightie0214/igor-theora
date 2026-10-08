@@ -13,7 +13,7 @@ func TestBrieferRoleInheritsMaestro(t *testing.T) {
 		`{"roles":{"implementer":{"effort":"low"},"maestro":{"model":"custom","context_tokens":1234,"service_tier":"priority"}}}`,
 	} {
 		_, cfg, _ := rolesFile(t, text)
-		if cfg.Roles.Briefer != cfg.Roles.Maestro {
+		if !rolesEqual(cfg.Roles.Briefer, cfg.Roles.Maestro) {
 			t.Fatalf("%s: %+v", text, cfg.Roles)
 		}
 	}

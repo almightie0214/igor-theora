@@ -52,7 +52,7 @@ func reasoningRequest(name, key, run string) codex.Request {
 	if name == "claude" {
 		raw = json.RawMessage(`{"type":"thinking","thinking":"opaque-test-block","signature":"fake-signature"}`)
 	}
-	return codex.Request{Provider: name, CacheKey: key, RunID: run, Items: []codex.Item{
+	return codex.Request{Provider: name, Model: "fake-model", CacheKey: key, RunID: run, Items: []codex.Item{
 		{Kind: "message", Role: "user", Text: "question"},
 		{Kind: "reasoning", Raw: raw},
 		{Kind: "message", Role: "assistant", Text: "answer"},
@@ -127,9 +127,9 @@ func checkReasoningRestart(t *testing.T, name string) {
 	// The saved account differs from the first priority account after restart.
 	p.mu.Lock()
 	p.state.CacheKeys = map[string]accountCache{
-		"mismatch":  {Account: name + "-2", At: p.now()},
-		"switched":  {Account: name, Switched: true, At: p.now()},
-		"unchanged": {Account: name, At: p.now()},
+		"mismatch":  {Account: name + "-2", Model: "fake-model", At: p.now()},
+		"switched":  {Account: name, Model: "fake-model", Switched: true, At: p.now()},
+		"unchanged": {Account: name, Model: "fake-model", At: p.now()},
 	}
 	p.saveAccountState()
 	p.mu.Unlock()
@@ -146,7 +146,7 @@ func checkReasoningRestart(t *testing.T, name string) {
 	state := readStateFile(t, p.statePath)
 	for _, key := range []string{"mismatch", "switched", "missing", "unchanged", "new-first"} {
 		cache := state.CacheKeys[key]
-		want := key == "mismatch" || key == "switched" || (key == "missing" && name != "claude")
+		want := key == "mismatch" || key == "switched" || key == "missing"
 		if cache.Account != name || cache.Switched != want || !cache.At.Equal(now()) {
 			t.Fatalf("cache %s = %+v, want account %s switched %v", key, cache, name, want)
 		}

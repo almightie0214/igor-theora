@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -81,7 +82,9 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 		return nil, err
 	}
 	if last.Stage == "implement" && found {
-		if err := e.carryEarlierBudget(ctx, a, runs[:start]); err != nil {
+		// Recount the full ordered attempt so target comparisons cross prepare runs.
+		a.spentTokens, a.spentDuration, a.budgetTarget = 0, 0, codex.TargetAccount{}
+		if err := e.carryEarlierBudget(ctx, a, runs); err != nil {
 			return nil, err
 		}
 	}

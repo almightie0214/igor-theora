@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -76,7 +77,7 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 	l := e.deps.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
 		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
-		ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
+		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
 		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
 		RunID:    strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
 		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage}, Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
@@ -86,13 +87,20 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
 		},
 		Sink: func(kind string, payload json.RawMessage) error {
+			if role == "implementer" && kind == agent.ModelResponse {
+				var resp codex.Response
+				if err := json.Unmarshal(payload, &resp); err != nil {
+					return err
+				}
+				a.priorTarget = resp.Target()
+			}
 			return e.deps.Store.AppendEvent(ctx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""
 	}
 	if role == "implementer" {
-		spec.Prior, spec.RoundMessage = a.conversation, a.feedback
+		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 		spec.Continued = a.continuedFrom != 0
 		spec.Limits.MaxTotalTokens -= a.spentTokens
 		spec.Limits.MaxRunDuration -= a.spentDuration

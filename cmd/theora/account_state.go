@@ -23,6 +23,7 @@ type accountState struct {
 }
 
 type accountCache struct {
+	Model    string    `json:"model"`
 	Account  string    `json:"account"`
 	Switched bool      `json:"switched"`
 	At       time.Time `json:"at"`
@@ -104,24 +105,36 @@ func (p *fileProvider) accountRequest(account string, req codex.Request) codex.R
 	p.mu.Lock()
 	cache, found := p.state.CacheKeys[key]
 	responses := req.Provider == "codex" || req.Provider == "xai"
-	switched := cache.Switched || (found && cache.Account != account)
-	if !found && responses {
-		for _, item := range req.Items {
-			if item.Kind == "reasoning" {
-				switched = true
-				break
-			}
-		}
+	found = found && cache.Model != ""
+	if !found {
+		cache = accountCache{}
 	}
-	if !found || cache.Account != account || cache.Switched != switched {
-		p.state.CacheKeys[key] = accountCache{Account: account, Switched: switched, At: p.now().UTC()}
+	switched := cacheChanged(cache, found, account, req)
+	if !found || cache.Account != account || cache.Model != req.Model || cache.Switched != switched {
+		p.state.CacheKeys[key] = accountCache{Account: account, Model: req.Model, Switched: switched, At: p.now().UTC()}
 		p.saveAccountState()
 	}
 	p.mu.Unlock()
 	if responses && switched {
 		req.Items = withoutReasoning(req.Items)
 	}
+	if req.Provider == "claude" {
+		req.Items = claudeReasoning(req.Items)
+	}
 	return req
+}
+
+func cacheChanged(cache accountCache, found bool, account string, req codex.Request) bool {
+	return cache.Switched || (found && (cache.Account != account || cache.Model != req.Model)) || (!found && requestHasReasoning(req.Items))
+}
+
+func requestHasReasoning(items []codex.Item) bool {
+	for _, item := range items {
+		if item.Kind == "reasoning" {
+			return true
+		}
+	}
+	return false
 }
 
 // Allocate a new slice: the agent's items and events are append-only input.
@@ -131,6 +144,23 @@ func withoutReasoning(input []codex.Item) []codex.Item {
 		if item.Kind != "reasoning" {
 			items = append(items, item)
 		}
+	}
+	return items
+}
+
+func claudeReasoning(input []codex.Item) []codex.Item {
+	items := make([]codex.Item, 0, len(input))
+	for _, item := range input {
+		if item.Kind == "reasoning" {
+			var raw struct {
+				Type string `json:"type"`
+			}
+			_ = json.Unmarshal(item.Raw, &raw)
+			if raw.Type != "thinking" && raw.Type != "redacted_thinking" {
+				continue
+			}
+		}
+		items = append(items, item)
 	}
 	return items
 }

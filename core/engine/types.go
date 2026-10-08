@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -73,6 +74,7 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 }
 
 type Role struct {
+	Fallback                             []codex.Target
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
@@ -155,6 +157,7 @@ type Engine struct {
 	authPaused              bool
 	authStamp               time.Time
 	authProvider            string
+	authStage               string
 	authNotified            map[int64]bool
 	stateMu                 sync.Mutex
 	state                   runState
@@ -165,7 +168,7 @@ type Engine struct {
 }
 
 func New(deps Deps) *Engine {
-	if deps.Roles.Briefer == (Role{}) {
+	if deps.Roles.Briefer.Model == "" && len(deps.Roles.Briefer.Fallback) == 0 {
 		deps.Roles.Briefer = deps.Roles.Maestro
 	}
 	if deps.Gate == nil {

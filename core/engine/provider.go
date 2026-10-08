@@ -91,13 +91,37 @@ func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cau
 	}
 	e.authPaused = true
 	e.authProvider = provider
+	e.authStage = stage
 	e.authStamp = e.authTime()
 	e.stateAuth(true, provider)
 	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
 }
 
 func (e *Engine) authTime() time.Time {
-	provider := e.authProvider
+	role := e.authRole()
+	latest := e.providerAuthTime(e.authProvider)
+	for _, target := range role.Fallback {
+		if stamp := e.providerAuthTime(target.Provider); stamp.After(latest) {
+			latest = stamp
+		}
+	}
+	return latest
+}
+
+func (e *Engine) authRole() Role {
+	switch e.authStage {
+	case "review", "release":
+		return e.deps.Roles.Reviewer
+	case "maestro":
+		return e.deps.Roles.Maestro
+	case "brief":
+		return e.deps.Roles.Briefer
+	default:
+		return e.deps.Roles.Implementer
+	}
+}
+
+func (e *Engine) providerAuthTime(provider string) time.Time {
 	if provider == "" {
 		provider = "codex"
 	}

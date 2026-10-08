@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -109,7 +110,7 @@ func TestSaveRolesWritesDefaultForFastOff(t *testing.T) {
 			want.Maestro.ServiceTier = "default"
 			// Briefer inherits Maestro's serialized fast-off value.
 			want.Briefer.ServiceTier = "default"
-			if err != nil || got.Roles != want {
+			if err != nil || !reflect.DeepEqual(got.Roles, want) {
 				t.Fatalf("round trip: %+v want %+v: %v", got.Roles, want, err)
 			}
 			data, _ := os.ReadFile(path)
@@ -170,7 +171,7 @@ func TestLoadMaestroExplicitZeroAndAbsent(t *testing.T) {
 			want.ServiceTier = ""
 			want.ContextTokens = 0
 		}
-		if cfg.Roles.Maestro != want {
+		if !reflect.DeepEqual(cfg.Roles.Maestro, want) {
 			t.Fatalf("maestro: %+v want %+v", cfg.Roles.Maestro, want)
 		}
 	}

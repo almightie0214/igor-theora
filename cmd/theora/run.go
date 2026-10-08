@@ -175,14 +175,8 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	}
 	provider := newFileProvider(cfg.Project.Path, logger)
 	provider.store = s
-	for _, name := range []string{cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider} {
-		if _, err := provider.client(ctx, name); err != nil {
-			// A restored cooldown belongs to request backoff, not startup failure.
-			var exhausted *codex.ErrAccountExhausted
-			if !errors.As(err, &exhausted) {
-				return engine.Deps{}, err
-			}
-		}
+	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
+		return engine.Deps{}, err
 	}
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -210,7 +204,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 
 func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
 	var catalog map[string]int
-	if roles.Implementer.Provider == "codex" || roles.Reviewer.Provider == "codex" || roles.Maestro.Provider == "codex" || roles.Briefer.Provider == "codex" {
+	if rolesUseCodex(roles) {
 		c, err := client()
 		if err == nil {
 			catalog, err = c.Catalog(ctx)
@@ -228,12 +222,11 @@ func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Cli
 		role config.Role
 		dest *engine.Role
 	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}} {
-		tokens, source, err := config.ResolveContextTokens(entry.name, entry.role, catalog)
+		resolved, err := resolveRoleList(entry.name, entry.role, catalog, logger)
 		if err != nil {
-			return engine.Roles{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)
+			return engine.Roles{}, err
 		}
-		*entry.dest = engine.Role{Provider: entry.role.Provider, Model: entry.role.Model, Effort: entry.role.Effort, ServiceTier: entry.role.ServiceTier, ContextTokens: tokens}
-		logger.Info("role context window", "role", entry.name, "model", entry.role.Model, "context_tokens", tokens, "source", source, "service_tier", entry.role.ServiceTier)
+		*entry.dest = resolved
 	}
 	return result, nil
 }

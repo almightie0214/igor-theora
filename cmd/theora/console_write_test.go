@@ -147,7 +147,7 @@ func TestConsoleRolesSaveAndConflict(t *testing.T) {
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	// The omitted Briefer tier inherits Maestro's explicit fast-off value.
 	roles.Briefer.ServiceTier = "default"
-	if err != nil || cfg.Roles != roles {
+	if err != nil || !reflect.DeepEqual(cfg.Roles, roles) {
 		t.Fatalf("saved %+v want %+v: %v", cfg.Roles, roles, err)
 	}
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 409 {

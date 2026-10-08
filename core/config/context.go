@@ -41,7 +41,16 @@ func validateRoles(roles Roles) error {
 		{"maestro", roles.Maestro},
 		{"briefer", roles.Briefer},
 	} {
-		name, role := entry.name, entry.role
+		if err := validateRoleList(entry.name, entry.role); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRoleList(name string, list Role) error {
+	seen := make(map[string]bool)
+	for _, role := range list.Entries() {
 		switch role.Provider {
 		case "codex", "claude", "xai":
 		default:
@@ -53,6 +62,11 @@ func validateRoles(roles Roles) error {
 		if role.ContextTokens < 0 {
 			return fmt.Errorf("roles.%s.context_tokens must not be negative", name)
 		}
+		key := role.Provider + "/" + role.Model
+		if seen[key] {
+			return fmt.Errorf("roles.%s duplicate target %s", name, key)
+		}
+		seen[key] = true
 	}
 	return nil
 }

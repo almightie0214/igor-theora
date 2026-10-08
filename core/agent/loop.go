@@ -25,6 +25,7 @@ type loop struct {
 	warned                     bool
 	lastInput                  int
 	skipInput                  bool
+	lastTarget                 codex.TargetAccount
 	requests                   requestLog
 }
 
@@ -34,7 +35,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	if err != nil {
 		return Result{}, &RunError{Failure: "internal_error", Cause: err}
 	}
-	l := loop{spec: spec, started: spec.Clock.Now()}
+	l := loop{spec: spec, started: spec.Clock.Now(), lastTarget: spec.PriorTarget}
 	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}
 	if spec.Prior != nil {
 		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
@@ -145,7 +146,7 @@ func validateLimits(l Limits, continued bool) error {
 }
 
 func (l *loop) complete(ctx context.Context) (codex.Response, error) {
-	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier,
+	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier, Fallback: l.spec.Fallback,
 		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec)}
 	data, err := l.requestPayload(req)
 	if err != nil {
@@ -155,6 +156,9 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 		return codex.Response{}, err
 	}
 	resp, err := l.spec.Provider.Complete(ctx, req)
+	if noteErr := l.countTried(resp, err); noteErr != nil {
+		return resp, noteErr
+	}
 	if err != nil {
 		// The rejection status and scrubbed body live only in err; keep them
 		// in the run's events. A sink failure must not mask the provider error.
@@ -164,13 +168,12 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 		return resp, err
 	}
 	l.result.Conversation.Items = append(l.result.Conversation.Items, resp.Items...)
-	l.result.Usage.Input += resp.Usage.Input
-	l.result.Usage.Output += resp.Usage.Output
-	l.result.Usage.CachedInput += resp.Usage.CachedInput
+	l.addUsage(resp.Usage)
 	l.budgetTokens += resp.Usage.Output
-	if (!l.spec.Continued || l.responses > 0) && !l.skipInput {
+	if (!l.spec.Continued || l.responses > 0) && !l.skipInput && !l.lastTarget.Changed(resp.Target()) {
 		l.budgetTokens += resp.Usage.Input - resp.Usage.CachedInput
 	}
+	l.lastTarget = resp.Target()
 	l.skipInput = false
 	l.lastInput = resp.Usage.Input
 	l.responses++

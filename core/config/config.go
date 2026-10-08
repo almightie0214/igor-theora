@@ -32,7 +32,10 @@ type Gate struct {
 	Timeout  Duration   `json:"timeout"`
 }
 
+// Role holds the first target and the remaining ordered targets.
+// Entries exposes the complete list without changing single-target callers.
 type Role struct {
+	Fallback      []Role `json:"-"`
 	Provider      string `json:"provider"`
 	Model         string `json:"model"`
 	Effort        string `json:"effort"`
@@ -284,12 +287,14 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		}
 	}
 	roles.Maestro = roles.Implementer
+	roles.Maestro.Fallback = append([]Role(nil), roles.Implementer.Fallback...)
 	if data, ok := fields["maestro"]; ok {
 		if err := json.Unmarshal(data, &roles.Maestro); err != nil {
 			return err
 		}
 	}
 	roles.Briefer = roles.Maestro
+	roles.Briefer.Fallback = append([]Role(nil), roles.Maestro.Fallback...)
 	if data, ok := fields["briefer"]; ok {
 		if err := json.Unmarshal(data, &roles.Briefer); err != nil {
 			return err

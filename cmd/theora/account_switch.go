@@ -18,47 +18,112 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
-	tried := make(map[string]bool)
+	attempted := make(map[string]bool)
 	var result codex.Response
 	var err error
-	var from, reason, detail string
+	from, state := p.previousTarget(req)
+	var tried []codex.Tried
 	for {
 		if ctx.Err() != nil {
-			return codex.Response{}, ctx.Err()
+			return triedError(tried, result, ctx.Err())
 		}
-		file, key, until := p.nextAccount(req.Provider, tried)
+		sent, file, key, until := p.nextModel(req, attempted)
 		if file == nil {
 			if !until.IsZero() {
-				return codex.Response{}, &codex.ErrAccountExhausted{Until: until}
+				return triedError(tried, result, &codex.ErrAccountExhausted{Until: until})
 			}
-			if len(tried) == 0 {
+			if len(attempted) == 0 {
 				err = &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", req.Provider, req.Provider)}
 			}
+			result.Tried = tried
 			return result, err
 		}
-		tried[key] = true
-		client, loadErr := p.loadClient(req.Provider, file)
-		result, err = codex.Response{}, loadErr
-		var sent codex.Request
-		if err == nil {
-			p.updateUserAgent(ctx, req.Provider, file)
-			sent = p.accountRequest(key, req)
+		tried = appendFailed(tried, result)
+		attempted[key] = true
+		to := codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
+		if from.Account != "" && from != to {
+			p.targetSwitch(req, from, to, state)
 		}
-		if from != "" {
-			p.accountSwitch(req.Provider, from, key, reason, detail)
-		}
-		if err == nil {
-			result, err = client.Complete(ctx, sent)
-		}
+		result, err = p.sendAccount(ctx, sent, file, key)
 		if ctx.Err() != nil {
-			return codex.Response{}, ctx.Err()
+			return triedError(tried, result, ctx.Err())
 		}
-		state := p.accountResult(ctx, req.Provider, key, result, err)
+		state = p.accountResult(ctx, sent.Provider, key, result, err)
 		if state.State == "" {
+			result.Tried = tried
 			return result, err
 		}
-		from, reason, detail = key, state.State, state.Reason
+		from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
 	}
+}
+
+func (p *fileProvider) previousTarget(req codex.Request) (codex.TargetAccount, accountState) {
+	key := req.CacheKey
+	if key == "" {
+		key = req.RunID
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cache := p.state.CacheKeys[key]
+	if cache.Model == "" {
+		return codex.TargetAccount{}, accountState{}
+	}
+	state := p.state.Accounts[cache.Account]
+	if state.State != "rejected" {
+		state.State = "exhausted"
+	}
+	return codex.TargetAccount{Provider: strings.Split(cache.Account, "-")[0], Model: cache.Model, Account: cache.Account}, state
+}
+
+func appendFailed(tried []codex.Tried, result codex.Response) []codex.Tried {
+	if result.Status == "failed" {
+		tried = append(tried, codex.Tried{Provider: result.Provider, Model: result.Model, Account: result.Account, ErrorCode: result.ErrorCode, Usage: result.Usage})
+	}
+	return tried
+}
+
+func triedError(tried []codex.Tried, result codex.Response, err error) (codex.Response, error) {
+	return codex.Response{Tried: appendFailed(tried, result)}, err
+}
+
+func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (codex.Request, *providerFile, string, time.Time) {
+	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier}}, req.Fallback...)
+	var earliest time.Time
+	for _, target := range targets {
+		file, key, until := p.nextAccount(target.Provider, attempted)
+		if file != nil {
+			req.Provider, req.Model, req.Effort, req.ServiceTier = target.Provider, target.Model, target.Effort, target.ServiceTier
+			req.Fallback = nil
+			return req, file, key, time.Time{}
+		}
+		if !until.IsZero() && (earliest.IsZero() || until.Before(earliest)) {
+			earliest = until
+		}
+	}
+	return req, nil, "", earliest
+}
+
+func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string) (codex.Response, error) {
+	client, err := p.loadClient(req.Provider, file)
+	if err != nil {
+		return codex.Response{}, err
+	}
+	p.updateUserAgent(ctx, req.Provider, file)
+	result, err := client.Complete(ctx, p.accountRequest(key, req))
+	if err == nil {
+		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
+	}
+	return result, err
+}
+
+func (p *fileProvider) targetSwitch(req codex.Request, from, to codex.TargetAccount, state accountState) {
+	if from.Provider == to.Provider && from.Model == to.Model {
+		p.accountSwitch(to.Provider, from.Account, to.Account, state.State, state.Reason)
+		return
+	}
+	p.logger.Info("provider model switch", "run", req.RunID, "cache_key", req.CacheKey,
+		"from", from.Provider+"/"+from.Model+"@"+from.Account, "to", to.Provider+"/"+to.Model+"@"+to.Account, "reason", state.State, "detail", state.Reason)
+	p.wakeAccountSwitch(to.Provider)
 }
 
 // Apply observations to the account that sent the request, never to a newly
@@ -138,6 +203,9 @@ func accountOutcome(result codex.Response, err error, now time.Time) accountStat
 		if until.IsZero() {
 			until = now.Add(10 * time.Minute)
 		}
+		if until.After(now.Add(time.Hour)) {
+			until = now.Add(time.Hour)
+		}
 		state.Until = until.UTC().Format(time.RFC3339)
 	}
 	state.Reason = accountDetail(state.Reason)
@@ -155,6 +223,10 @@ func accountDetail(detail string) string {
 
 func (p *fileProvider) accountSwitch(provider, from, to, reason, detail string) {
 	p.logger.Info("provider account switch", "provider", provider, "from", from, "to", to, "reason", reason, "detail", detail)
+	p.wakeAccountSwitch(provider)
+}
+
+func (p *fileProvider) wakeAccountSwitch(provider string) {
 	// The failed account state was written before selecting the destination.
 	conn, err := net.DialTimeout("tcp", p.wake, time.Second)
 	if err != nil {

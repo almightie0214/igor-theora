@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,7 @@ func TestMaestroRoleConfigDefaults(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, ".theora", "config", "theora.json")
 	cfg := Default(root, filepath.Join(root, "roles"))
-	if cfg.Roles.Maestro != cfg.Roles.Implementer || cfg.Roles.Maestro != cfg.Roles.Reviewer {
+	if !reflect.DeepEqual(cfg.Roles.Maestro, cfg.Roles.Implementer) || !reflect.DeepEqual(cfg.Roles.Maestro, cfg.Roles.Reviewer) {
 		t.Fatalf("defaults=%+v", cfg.Roles)
 	}
 	if err := Save(path, cfg); err != nil {
@@ -29,7 +30,7 @@ func TestMaestroRoleConfigDefaults(t *testing.T) {
 		if strings.Contains(data, "low") {
 			want.Effort = "low"
 		}
-		if got.Roles.Maestro != want {
+		if !reflect.DeepEqual(got.Roles.Maestro, want) {
 			t.Fatalf("Load(%s) maestro=%+v want=%+v", data, got.Roles.Maestro, want)
 		}
 	}
@@ -86,10 +87,10 @@ func TestMaestroRoleFollowsImplementer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Roles.Maestro != tc.want {
+			if !reflect.DeepEqual(got.Roles.Maestro, tc.want) {
 				t.Fatalf("maestro=%+v want=%+v", got.Roles.Maestro, tc.want)
 			}
-			if tc.data == `{}` && got.Roles.Implementer != tc.want {
+			if tc.data == `{}` && !reflect.DeepEqual(got.Roles.Implementer, tc.want) {
 				t.Fatalf("implementer=%+v want=%+v", got.Roles.Implementer, tc.want)
 			}
 		})
@@ -117,7 +118,7 @@ func TestMaestroContextTokensResolution(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := Load(path)
-		if err != nil || got.Roles.Maestro != tc.role {
+		if err != nil || !reflect.DeepEqual(got.Roles.Maestro, tc.role) {
 			t.Fatalf("round trip=%+v err=%v", got.Roles.Maestro, err)
 		}
 		tokens, source, err := ResolveContextTokens("maestro", got.Roles.Maestro, tc.catalog)

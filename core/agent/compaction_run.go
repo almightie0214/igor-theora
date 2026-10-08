@@ -56,10 +56,9 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 	}
 	resp, requestErr := l.spec.Provider.Complete(ctx, req)
 	if requestErr == nil {
-		l.result.Usage.Input += resp.Usage.Input
-		l.result.Usage.CachedInput += resp.Usage.CachedInput
-		l.result.Usage.Output += resp.Usage.Output
+		l.addUsage(resp.Usage)
 		l.budgetTokens += resp.Usage.Output
+		l.lastTarget = resp.Target()
 	}
 	next, merged, buildErr := buildCompactedItems(items, plan, mechanical, resp, window)
 	// Stage the events so the completed checkpoint note precedes its delta pair.
@@ -74,6 +73,9 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 		return err
 	}
 	if err := l.emit(ModelRequest, data); err != nil {
+		return err
+	}
+	if err := l.countTried(resp, requestErr); err != nil {
 		return err
 	}
 	if requestErr != nil {
@@ -104,7 +106,7 @@ func (l *loop) checkpointRequest(items []codex.Item, removed []int) codex.Reques
 	}
 	text, _ := json.Marshal(input)
 	return codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort,
-		ServiceTier: l.spec.ServiceTier, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey,
+		ServiceTier: l.spec.ServiceTier, Fallback: l.spec.Fallback, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey,
 		Instructions: CheckpointInstructions, OutputSchema: json.RawMessage(checkpointOutputSchema),
 		Items: []codex.Item{{Kind: "message", Role: "user", Text: checkpointInputHead + string(text)}}}
 }
