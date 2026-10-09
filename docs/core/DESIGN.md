@@ -1167,7 +1167,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 - **`theora ui`가 운영 창구다.** `127.0.0.1:7470`(§16.1)의 HTTP와 Telegram long polling(17.11-4)을 한 프로세스에서 돌린다. 엔진(`theora run`)이 없어도 뜨고, 엔진이 재빌드로 자식을 바꾸거나 멈춰도 계속 산다.
 - **엔진 신호.** `theora ui`는 §17.8-3대로 `127.0.0.1:7471`(주입 주소)에 접속을 하나 유지한다. 바이트를 받거나 접속이 새로 성립하면(엔진이 막 떴다) "바뀜"으로 보고 SSE 구독자 전원과 Telegram 알림 판정에 알린다. 접속이 끊기면 "엔진 신호 없음"을 알리고 10초마다 재접속한다.
 - **엔진 상태.** 부모(`theora run`)는 `run.state`의 `parent`에 자기 `pid`를 더 쓴다 (`parentState.PID`). `runParent`는 두 번째 부모 거부 검사(아래)를 통과한 뒤 defer를 걸고, 모든 반환 경로에서 파일의 `parent.pid`가 **자기 pid일 때만** 0으로 다시 쓴다 (`ui.pid`와 같은 규칙. 먼저 끝난 다른 부모가 살아 있는 부모의 pid를 지우지 않게). 강제 종료된 부모가 남긴 pid는 `run.lock`의 자식 pid와 같은 알려진 한계다 (pid 재사용 시 잘못 살아 있다고 볼 수 있다). 부모가 살아 있어도 자식이 없는 때가 있다: 교체 사이, `failures.retry`의 대기, 부모의 Maestro 질의(수 분). 그래서 상태는 둘로 판정한다: 부모 pid나 `run.lock`의 자식 pid 중 하나라도 `processAlive`면 `running`이고, 부모만 살아 있으면 화면에 "재시작 중"으로 보인다. 둘 다 죽었으면 `stopped`. §16.1의 텍스트 경로 `/run`은 CLI와 같은 결과를 위해 지금처럼 자식만 본다 (콘솔의 판정은 `/api/snapshot`의 `engine.state`).
-- **SSE.** `GET /events`는 `text/event-stream`이다. 연결 직후와 바뀔 때마다 데이터 없는 `event: changed`를, 7471 접속이 끊기거나 이어질 때 `event: engine`을 보낸다. 30초마다 주석 줄(`: keepalive`)을 쓴다. 7471 접속이 없는 동안("엔진 신호 없음")은 60초마다 `event: changed`를 보낸다: 자식 없이 부모가 도는 Maestro 질의의 store 쓰기(한도 헤더 포함)처럼 wake를 보낼 곳이 없는 쓰기도 화면에 오게 한다 (store 읽기만 일으킨다). 페이지는 두 event에 `/api/snapshot`을 다시 가져온다. polling은 SSE가 끊긴 동안의 60초 fallback뿐이다. 브라우저 `EventSource`가 스스로 재접속하므로 UI 재시작(아래) 뒤에도 페이지는 그대로다.
+- **SSE.** `GET /events`는 `text/event-stream`이다. 연결 직후와 바뀔 때마다 데이터 없는 `event: changed`를, 7471 접속이 끊기거나 이어질 때 `event: engine`을 보낸다. 30초마다 주석 줄(`: keepalive`)을 쓴다. 7471 접속이 없는 동안("엔진 신호 없음")은 60초마다 `event: changed`를 보낸다: 자식 없이 부모가 도는 Maestro 질의의 store 쓰기(한도 헤더 포함)처럼 wake를 보낼 곳이 없는 쓰기도 화면에 오게 한다 (store 읽기만 일으킨다). 페이지는 두 event에 `/api/snapshot`을 다시 가져온다. polling은 SSE가 끊긴 동안의 60초 fallback과, 엔진 시작·정지 요청이 성공한 뒤 상태가 바뀔 때까지 최대 30초 동안의 1초 다시 받기(§17.26-2)뿐이다. 브라우저 `EventSource`가 스스로 재접속하므로 UI 재시작(아래) 뒤에도 페이지는 그대로다.
 - **엔진 시작.** `POST /engine/start`: 부모 pid나 자식 pid 중 하나라도 살아 있으면 409. 아니면 UI 자신의 실행 파일(`os.Executable`)로 `run --project <path>`를 시작한다. stdout·stderr는 `.theora/runtime/run.log`에 append(0600)하고 stdin은 없다. 프로세스 그룹 플래그는 두지 않는다 (§3.2 플랫폼 분기 금지). 그래서 UI를 띄운 터미널의 Ctrl+C는 엔진에도 간다. 화면의 `엔진 정지` 버튼 툴팁에 이것을 한 줄로 적는다. 시작한 프로세스를 `Wait`하는 goroutine 하나가 종료 코드를 로그에 남기고 "바뀜"을 알린다. UI가 먼저 끝나도 엔진은 계속 돈다.
 - **엔진 정지.** `POST /engine/stop`: 부모와 자식이 모두 죽었으면 409 (부모만 살아 있어도 받는다). `.theora/runtime/stop` 파일을 만들고 7471에 접속했다 닫는다. 자식은 wake를 받을 때와 tick마다 이 파일을 보고, 있으면 자기 실행 ctx를 취소한다. 이후는 Ctrl+C와 같다 (§4.5: 열린 run은 `interrupted`, implement는 §17.2로 이어 간다). 자식이 exit 0으로 끝나면 부모도 0으로 끝난다 (`parentExit`). 부모는 다음 자식을 띄우기 전(교체·재시도·Maestro 질의 뒤)마다 `stop` 파일을 보고, 있으면 지우고 exit 0. 부모는 첫 자식을 띄우기 전에 **자기 시작 시각보다 오래된** `stop` 파일만 지운다 (파일 ModTime을 `runParent` 시작 때의 `opts.clock.Now()`와 비교한다. 테스트는 `os.Chtimes`로 mtime을 맞춘다. 시작 직후 누른 정지가 사라지지 않게, 그보다 새 파일은 첫 자식 전에 확인되어 exit 0). 부모는 시작할 때 `run.state`의 `parent.pid`가 자기가 아니고 살아 있으면 "이미 실행 중인 theora run(pid <n>). theora가 아니면 .theora/data/run.state의 parent.pid를 0으로 고친 뒤 다시 실행하라"로 exit 1 한다 (두 번째 부모가 pid·stop 파일을 덮지 않게). 교체 대기(§17.10) 중의 정지도 같다.
 - **부모가 띄우는 UI (결정 12).** `runParent`는 두 번째 부모 거부 검사를 통과한 뒤, 첫 자식을 띄우기 전에 한 번 UI가 살아 있는지 본다: `ui.pid`가 있고 그 pid가 `processAlive`이고 7470 `GET /run`이 응답하면 산 것이다. 아니면 첫 자식과 같은 실행 파일로 `ui --project <path>`를 보통 `os/exec`로 띄운다 (프로세스 그룹 플래그 없음, 같은 콘솔. stdout·stderr는 `.theora/runtime/ui.log`에 append(0600), stdin 없음). 실패하면 WARN 한 줄이고 엔진은 그대로 띄운다. 띄운 프로세스를 `Wait`하는 goroutine 하나가 종료 코드를 로그에 남긴다 (§3.2 예외). 부모는 그 뒤 UI에 관여하지 않는다: 자식 교체·재시도 때 다시 확인하지 않고, 부모가 끝나도 UI를 끄지 않는다 (같은 콘솔의 Ctrl+C는 UI에도 간다. 엔진만 끄는 것은 `엔진 정지`, 새 바이너리는 `UI 재시작`). UI가 `엔진 시작`으로 띄운 부모는 UI가 살아 있으므로 띄우지 않는다. 7470 주소·`ui.pid` 경로·실행기는 테스트에서 주입한다.
@@ -1701,7 +1701,7 @@ steps를 읽는 함수 하나를 snapshot·`theora status`·Telegram이 같이 �
 | `merged` | `Release #<n> · <release 브랜치>에 병합됨 · <시각>` | success |
 | `head_moved` | `Release #<n> · head가 바뀌어 다음 release가 다시 리뷰 · <시각>` | 보통 |
 | `fix_limit` | `Release #<n> · 수정 한도 — 확인 필요 · <시각>` | warning |
-| `nothing_to_release` | `Release · 보낼 변경 없음 · <시각>` | 보통 |
+| `nothing_to_release` | 칩 없음 (§17.26-1). 프로젝트 카드 문구는 `Release · 보낼 변경 없음 · <시각>` | 보통 |
 | `failed` | `Release #<n> · 실패 <detail> · <시각>` | warning |
 | `interrupted` | `Release #<n> · 중단됨, 엔진 재시작 때 다시 함 · <시각>` | 보통 |
 
@@ -1903,7 +1903,7 @@ Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeq
 
 - **사이드바 (펼침 240px).** 위: accent 정사각 로고 배지 `T`(28px, 둥근 8px) + `Theora` 굵게 / `로컬 콘솔` 흐린 글자, 오른쪽에 접기 아이콘 버튼. `탐색` 흐린 라벨 아래 아이콘+이름 메뉴 다섯(선택은 accent 연한 배경과 accent 글자). `프로젝트` 흐린 라벨 아래 현재 프로젝트 한 줄(이름 첫 글자 색 배지 20px + 이름, 누르면 프로젝트 화면). 아래쪽에 한도 카드(§17.11-3. 접힌 카드: 연결 점 + `<Provider> · <계정>`, 굵은 % + 창 라벨 칩. 펼치면 계정 카드 목록: 계정, 창 칩, %, 막대, 값이 있으면 `42.00M / 80.00M`, 리셋까지 남은 시간), 맨 아래 사용자 블록(원형 배지 + `로컬 사용자`).
 - **사이드바 (접힘 56px).** 로고 배지, 펼침 버튼, 아이콘 메뉴(이름은 `title`), 아래 한도 점 하나(누르면 popover로 계정 카드 목록), 사용자 배지. 폭 1100px 미만에서는 자동으로 접힌다.
-- **위쪽 막대 (높이 46px, 아래 선).** 왼쪽부터: 화면 제목 15px 굵게, (Task 보드만) Goal 선택(`select`, 항목 `G-<n> | <제목>`)과 검색, 상태 카운터(색 점 + 이름 + 굵은 수: `Blocked`·`Running`·`Ready`·`Pending`, 0도 보임) 뒤에 accent 글자 `완료 n →`. 오른쪽: release 칩(§17.21-3), 엔진 상태(점 + `running`/`stopped`/`재시작 중`), `CLI status` 테두리 버튼(`/status`를 새 탭), 테마 아이콘 버튼, 종 아이콘 버튼(받은편지함 수 배지), 엔진이 멈췄으면 accent 채움 `엔진 시작`, 돌고 있으면 테두리 `엔진 정지`. `UI 재시작`은 조건이 참일 때만 테두리 버튼. 좁아도 한 줄을 유지하고 카운터부터 줄인다 (점과 수만 남김).
+- **위쪽 막대 (높이 46px, 아래 선).** 왼쪽부터: 화면 제목 15px 굵게, (Task 보드만) Goal 선택(`select`, 항목 `G-<n> | <제목>`)과 검색, 상태 카운터(색 점 + 이름 + 굵은 수: `Blocked`·`Running`·`Ready`·`Pending`, 0도 보임) 뒤에 accent 글자 `완료 n →`. 오른쪽: release 칩(§17.21-3), 엔진 상태(점 + `stopped`/`재시작 중`. 실행 중이면 숨김, §17.26-2), `CLI status` 테두리 버튼(`/status`를 새 탭), 테마 아이콘 버튼, 종 아이콘 버튼(받은편지함 수 배지), 엔진이 멈췄으면 accent 채움 `엔진 시작`, 돌고 있으면 테두리 `엔진 정지`. `UI 재시작`은 조건이 참일 때만 테두리 버튼. 좁아도 한 줄을 유지하고 카운터부터 줄인다 (점과 수만 남김).
 - **받은편지함.** 종을 누르면 오른쪽 위 popover(폭 380px, 최대 높이 60vh 스크롤): 항목마다 종류 표시(❓ 질문·⛔ blocked·🧭 Maestro·🚀 release·⚠ 계정), 굵은 `T-<n> | <제목>`(Task 항목), 흐린 본문 첫 두 줄, 상대 시각. 빈 상태는 `볼 것이 없습니다`. 항목 동작은 §17.11-2 그대로다.
 
 #### 17.24-3 Task 보드·상세·완료
@@ -1922,7 +1922,7 @@ Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeq
   - 계정별: provider 그룹 띠(색 점 + `Codex`·`Claude`·`xAI` + 계정 수). 계정 행: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 흐린 key) / `사용량`(창마다 한 줄: 창 칩 `5h`·`1주`, 막대(80% 이상이거나 severity가 normal이 아니면 경고색), 굵은 %, 값이 있으면 흐린 `42.00M / 80.00M`) / `리셋`(창 칩 + `3h 12m 후`). 계정 없는 provider는 흐린 한 줄 `계정 없음 · theora login --provider <p>`(고정폭)과 설정 링크. 행을 누르면 오른쪽 패널: 맥락 줄 `<Provider> · <plan>`, 제목 계정 이름, 탭 하나 `분석`. 창마다 `쿼터 · <라벨>` + 오른쪽 큰 굵은 %, 막대, 흐린 값 줄. 그 아래 키-값(플랜, credits(Codex), `리셋 · <라벨>` = `3h 12m 후 · 2026-10-07 02:58`, 관측 시각, 마지막 조회 오류). 청구일은 없다.
 - **설정 (참고 화면 2·3).** 사이드바 오른쪽에 둘째 메뉴 열(폭 200px, 오른쪽 선): `Provider 계정 / Role·모델 / 알림`. 본문 머리: 탭 제목 15px 굵게, 그 아래 고정폭 흐린 설정 파일 경로와 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", 오른쪽에 `저장`(바뀐 것이 있을 때만 켜지는 accent 채움).
   - **Provider 계정.** provider 그룹 띠(점 + 이름, 오른쪽에 accent 채움 `계정 추가`). 표: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 key) / `상세`(상태 배지, 토큰 만료·구독 만료 흐린 글자, 경고색 규칙 §17.14-4) / 동작(↑·↓ 아이콘 버튼, 붉은 테두리 `연결 해제`). `login_error`는 그룹 띠 아래 붉은 글자 한 줄.
-  - **Role·모델.** 역할 카드를 세로로 쌓는다 (카드 폭 최대 560px, 테두리, 둥근 10px). 카드 머리: 역할 이름 굵게 + 흐린 설명(§17.11-2 문구), 상속이면 흐린 `<역할> 설정을 따름`. 목록 항목 한 줄씩: fast mode면 ⚡ 아이콘, 모델 이름 버튼(16px 굵게 + ` ›`, 아래 흐린 provider), effort 슬라이더(accent, 왼쪽에 현재 단계 이름 accent 글자, 예 `High`), 소진·거부 배지(§17.11-2). 모델 이름을 누르면 그 항목 아래에 편집 칸이 펼쳐진다: provider 선택, 모델 입력과 후보, fast mode 토글, 접힌 `고급`(`context_tokens`), `↑`·`↓`·`삭제`. 카드 아래 흐린 글자 버튼 `+ 모델 추가`. 동작·저장 규칙은 §17.11-2·17.11-6 그대로다.
+  - **Role·모델.** 역할 카드는 테두리·둥근 10px이며 설정 본문 900px 이상이면 두 열, 미만이면 세로 한 열(카드 폭 최대 560px)이다 (§17.26-4). 카드 머리: 역할 이름 굵게 + 흐린 설명(§17.11-2 문구), 상속이면 흐린 `<역할> 설정을 따름`. 목록 항목 한 줄씩: fast mode면 ⚡ 아이콘, 모델 이름 버튼(16px 굵게 + ` ›`, 아래 흐린 provider), effort 슬라이더(accent, 왼쪽에 현재 단계 이름 accent 글자, 예 `High`), 소진·거부 배지(§17.11-2). 모델 이름을 누르면 그 항목 아래에 편집 칸이 펼쳐진다: provider 선택, 모델 입력과 후보, fast mode 토글, 접힌 `고급`(`context_tokens`), `↑`·`↓`·`삭제`. 카드 아래 흐린 글자 버튼 `+ 모델 추가`. 동작·저장 규칙은 §17.11-2·17.11-6 그대로다.
   - **알림.** 같은 카드 생김새로 §17.11-2의 Telegram 항목.
 
 #### 17.24-5 완료 조건과 변경 허용 경로
@@ -1989,3 +1989,33 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 - **스크롤 하나.** `#detail`은 높이가 본문에 맞는 세로 flex이고 자신은 스크롤하지 않는다(`overflow: hidden`). 머리(맥락·제목·배지 줄), 입력 칸, 탭 줄은 고정이고, 보이는 탭 본문(`#detail-log` 또는 `#detail-overview`)만 `flex: 1; min-height: 0; overflow: auto`로 남은 높이를 채운다. `calc(100vh …)` 높이 계산은 없앤다. 확대·900px 미만 덮기에서도 같다. 로그의 "맨 아래면 따라가기" 규칙(§17.11-2)은 `#detail-log` 기준 그대로다.
 - **`원본`은 탭 줄 오른쪽.** `#raw` 버튼을 탭 줄(`#detail nav`) 안 오른쪽 끝으로 옮기고 따로 있던 `#log-tools` 줄은 없앤다. `로그` 탭일 때만 보이고 `개요` 탭이면 `hidden`. 동작(켜면 accent, `aria-pressed`)은 그대로다.
 - **입력 한 줄과 접기.** 답변·지시 입력은 배지 줄 아래 `<details id="task-compose">` 한 칸이다. `summary`는 `답변 · 지시`(흐린 글자, `▸`/`▾`). 펼치면 한 줄(`.compose-row`, flex): 왼쪽 `textarea#task-message`(`flex: 1`, 2줄 높이, 세로 크기 조절만), 오른쪽에 그 Task에서 쓸 수 있는 보내기 버튼 — needs_input blocked면 accent 채움 `답변`, running이면 테두리 `지시` (조건은 §17.11-2 그대로). `재시도`는 텍스트가 필요 없으므로 배지 줄 오른쪽에 남는다. 쓸 수 있는 보내기 동작이 없고 입력이 비었으면 `#task-compose`를 숨긴다. 처음 상세를 열 때 `답변`을 쓸 수 있으면 펼친 채, 아니면 직전 펼침 상태(`localStorage` `compose`, 없으면 접힘)로 연다. SSE 갱신은 `#task-compose`·`textarea` 노드와 입력 중인 글, 펼침 상태를 바꾸지 않는다 (지금 `task-message` 규칙과 같다).
+
+### 17.26 콘솔 정리 (위쪽 막대·엔진 버튼·사용량 기본 탭·Role 두 열)
+
+**사용자 요청 (2026-10-09, `p2-console-polish` 확인 뒤).** (1) release할 것이 없을 때 위쪽 막대의 `Release · 보낼 변경 없음` 칩은 필요 없다. (2) 위쪽 막대의 `● running`도 필요 없다. (3) `엔진 정지`·`엔진 시작`을 누르면 `저장되었습니다.`가 뜨고, 버튼과 상태는 페이지를 새로고침해야 바뀐다 — 문구 없이 화면이 스스로 바뀌어야 한다. (4) 사용량은 `계정별` 탭이 기본이다. (5) 설정 Role·모델은 카드를 한 열로 쌓아 오른쪽이 비므로 두 열로 놓는다.
+
+**원인 (3).** `writeAction`은 `ui-stop`·`ui-restart`가 아닌 모든 동작 뒤에 `저장되었습니다.`를 쓴다. 엔진 정지는 신호 파일을 쓰고 바로 200을 돌려주며, 시작은 자식 프로세스를 띄우자마자 200이다. 그 직후 `refresh()`의 snapshot은 아직 이전 상태이고, 엔진 상태가 실제로 바뀌는 때는 UI의 wake 연결 감시(재시도 10초·대체 60초) 뒤의 SSE `engine`에 달려 있어 바로 다시 그려지지 않는다.
+
+#### 17.26-1 release 칩
+
+- `views.js releaseChip`은 `state`가 `nothing_to_release`이면 `null`이다 (칩을 숨긴다). 다른 상태와 24시간 규칙(§17.21-3)은 그대로다. 프로젝트 화면 release 카드는 지금처럼 그린다.
+
+#### 17.26-2 엔진 상태와 버튼
+
+- 위쪽 막대 `#engine`은 엔진이 `running`이고 `restarting`이 아니면 비우고 숨긴다. `stopped`·`재시작 중`은 지금처럼 점과 글자로 보인다. 지금 상태 글자에 있던 `title`(revision·UI·restarts·last exit·pid)은 엔진 동작 버튼(`엔진 정지`/`엔진 시작`)의 `title` 앞쪽으로 옮긴다 (Ctrl+C 안내 문장은 그 뒤에 그대로).
+- `engine-start`·`engine-stop`은 성공해도 `#notice`에 아무것도 쓰지 않는다 (실패는 지금처럼 오류 문구). 다른 동작의 `저장되었습니다.`는 그대로다.
+- 요청이 성공하면 버튼을 `disabled`로 두고 글자를 `시작 중…`/`정지 중…`로 바꾼 뒤, 1초마다 `refresh()`로 snapshot을 다시 받아 엔진 상태가 목표(`engine-start`면 `state` `running`이고 `restarting` 아님, `engine-stop`이면 `stopped`)가 되면 멈추고 그 snapshot으로 버튼·상태를 그린다. 30초 안에 되지 않으면 멈추고 그때 snapshot대로 그린다 (`#notice`에 `엔진 상태가 아직 바뀌지 않았습니다`). 기다리는 중 SSE 갱신이 버튼을 다시 그려도 `시작 중…`/`정지 중…` 표시를 유지한다 (`state.enginePending`).
+
+#### 17.26-3 사용량 기본 탭
+
+- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
+
+#### 17.26-4 Role·모델 두 열
+
+- `.settings-body`를 container(`container-type: inline-size`)로 두고, 본문 폭이 900px 이상이면(`@container (width >= 900px)`) `.role-grid`는 두 열 grid(`grid-template-columns: repeat(2, minmax(0, 1fr))`, 최대 폭 1,136px, 간격 16px, 카드 위쪽 정렬), 그보다 좁으면 지금처럼 한 열(최대 560px)이다. 1440×900에서 본문은 약 950px라 두 열이 된다 (사이드바 240px·설정 메뉴 200px). 카드 순서는 `Implementer · Reviewer` / `Maestro · Briefer`. 카드 안 배치·편집 동작은 그대로다.
+
+#### 17.26-5 완료 조건과 변경 허용 경로
+
+Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결정). Goal이 끝나면 운영 세션이 새 UI로 1~5를 실제로 확인한다.
+
+1. **`console-tidy`** (17.26-1~4). 완료 조건: `TestConsoleTopBarQuiet`(`views.js releaseChip`/`releaseShown`이 `nothing_to_release`를 숨기는 분기를 가짐, `console.js header`가 running·재시작 아님일 때 `#engine`을 숨기고 revision `title`을 엔진 버튼에 둠), `TestConsoleEngineActionWaits`(`console.js`에 `enginePending`, `시작 중…`·`정지 중…`, 1초 간격 다시 받기와 30초 상한, `engine-start`·`engine-stop`에서 `저장되었습니다.`를 쓰지 않는 분기, 목표 판정 — start는 `state==='running'`이고 `!restarting`, stop은 `state==='stopped'` — 이 한 함수에 있고 도달·시간 초과 두 경우 모두 `enginePending`을 지우는 분기, `header`가 `enginePending`이 있으면 버튼을 `disabled`와 pending 글자로 그리는 분기), `TestConsoleUsageDefaultAccount`(`console.js` 처음 상태에 `usage:'account'`), `TestRoleGridTwoColumns`(`console.css`에 `.settings-body`의 `container-type:inline-size`, `@container (width >= 900px)` 안 `.role-grid`의 `repeat(2,minmax(0,1fr))` 두 열 규칙, 그 밖의 한 열 `max-width:560px` 규칙). 기존 테스트(`console_mockup_test.go`의 `.role-grid` 문자열 등)는 새 규칙에 맞춰 고친 뒤 통과. 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`.
