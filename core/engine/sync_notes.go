@@ -25,16 +25,31 @@ func (e *Engine) captureSyncEntry(ctx context.Context, a *attemptState, last sto
 	if last.Status != "interrupted" {
 		return false, nil
 	}
-	events, err := e.deps.Store.Events(ctx, last.ID)
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {
 		return false, err
 	}
-	note := readCaptureSync(events)
-	if note == nil {
-		return false, nil
+	// A replacement can die between StartRun and its first note. Only the
+	// uninterrupted chain of unfinished captures in this round shares intent;
+	// never cross a completed capture or an intervening stage.
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.ID > last.ID {
+			continue
+		}
+		if run.Stage != "capture" || run.Status != "interrupted" || run.Round != last.Round {
+			break
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return false, err
+		}
+		if note := readCaptureSync(events); note != nil {
+			a.captureSync = note
+			return true, nil
+		}
 	}
-	a.captureSync = note
-	return true, nil
+	return false, nil
 }
 
 // A requestless implement above a newly synced candidate must not fall back to

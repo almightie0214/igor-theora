@@ -147,6 +147,7 @@ func TestRestartSyncsCleanHead(t *testing.T) {
 	})
 	t.Run("before_first_request_twice", checkSyncBeforeRequest)
 	t.Run("round_one_fresh_packet", checkRoundOneSyncPacket)
+	t.Run("merged_tree_fix_before_request_twice", checkMergedFixSync)
 }
 
 func checkSyncBeforeRequest(t *testing.T) {

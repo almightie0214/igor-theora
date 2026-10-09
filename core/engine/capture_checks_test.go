@@ -8,6 +8,62 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// StartRun is durable, but no capture function (and hence no sync note) has
+// run yet. Repeated interruptions at this point must retain the older intent.
+func interruptCaptureBeforeNote(t *testing.T, f *fixture, a *attemptState, intent captureSyncNote) *attemptState {
+	for i := 0; i < 2; i++ {
+		if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+			t.Fatal(err)
+		}
+		if events := syncEvents(t, f, a.runID); len(events) != 0 {
+			t.Fatal("capture already wrote events")
+		}
+		a = restartSync(t, f)
+		if a.captureSync == nil || *a.captureSync != intent {
+			t.Fatal("replacement interruption before note lost intent")
+		}
+	}
+	return a
+}
+
+func TestCaptureSyncDoesNotCrossRunBoundary(t *testing.T) {
+	for _, boundary := range []string{"completed_capture", "stage", "round"} {
+		t.Run(boundary, func(t *testing.T) {
+			f, _ := syncFixture(t)
+			a, _ := seedCaptureSync(t, f, "before_merge")
+			if boundary == "completed_capture" {
+				if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
+				t.Fatal(err)
+			}
+			if boundary == "stage" {
+				if err := f.e.openStage(f.ctx, a, "gate"); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if boundary == "round" {
+				a.round++
+			}
+			if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
+				t.Fatal(err)
+			}
+			runs := f.runs("t1")
+			selected, err := f.e.captureSyncEntry(f.ctx, a, runs[len(runs)-1])
+			if err != nil || selected {
+				t.Fatalf("old capture intent crossed %s: selected=%v err=%v", boundary, selected, err)
+			}
+		})
+	}
+}
+
 func checkDurableCapture(t *testing.T, durable store.Run, intent captureSyncNote, clean bool) {
 	if clean {
 		var value attemptRunResult

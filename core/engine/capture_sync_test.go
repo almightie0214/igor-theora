@@ -48,11 +48,57 @@ func TestCaptureSyncSkipsMergedGate(t *testing.T) {
 
 func TestCaptureSyncConflictOpensRound(t *testing.T) {
 	t.Run("ordinary", checkCaptureConflict)
+	t.Run("unchanged_fix_before_replacement_note", checkUnchangedCaptureSync)
 	for _, point := range []string{"before_note", "before_merge", "conflict", "clean"} {
 		t.Run(point, func(t *testing.T) { checkCaptureSyncBoundary(t, point) })
 	}
 	for _, point := range []string{"before_request", "after_request"} {
 		t.Run("second_"+point, func(t *testing.T) { checkCaptureRoundRestart(t, point) })
+	}
+}
+
+func checkUnchangedCaptureSync(t *testing.T) {
+	f, _ := syncFixture(t)
+	a := seedSyncReviewFix(t, f)
+	a.result = a.submit
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	head := moveSyncHead(f, "t1.txt", "upstream\n")
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.captureCandidate(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	intent := captureSyncNote{From: a.base, To: head, Candidate: a.candidate}
+	if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"capture_sync": intent}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.git.MergeHead(f.ctx, a.worktree, head); err != nil {
+		t.Fatal(err)
+	}
+	a = interruptCaptureBeforeNote(t, f, restartSync(t, f), intent)
+	err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) })
+	if failure(err) != graph.MergeConflict {
+		t.Fatalf("wrong conflict failure: %v", err)
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	captures := runsAt(f.runs("t1"), "capture")
+	checkDurableCapture(t, captures[len(captures)-1], intent, false)
+	next := conflictContinue(captures[len(captures)-1])
+	if len(next.Commits) == 0 {
+		t.Fatal("capture conflict missing upstream commits")
+	}
+	a = restartSync(t, f)
+	if a.round != 3 || a.base != head {
+		t.Fatalf("wrong conflict round: %+v", a)
+	}
+	requireText(t, a.feedback, "# Round 3", "# Merge conflict")
+	if err := checkImplementOrder(f.runs("t1")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -126,17 +172,7 @@ func checkCaptureSyncBoundary(t *testing.T, point string) {
 		if a.captureSync == nil || *a.captureSync != intent {
 			t.Fatalf("intent not selected: %+v", a)
 		}
-		// A replacement capture can itself die before it writes its result.
-		if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"capture_sync": intent}); err != nil {
-			t.Fatal(err)
-		}
-		a = restartSync(t, f)
-		if a.captureSync == nil || *a.captureSync != intent {
-			t.Fatal("second interruption lost intent")
-		}
+		a = interruptCaptureBeforeNote(t, f, a, intent)
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, req.Items[len(req.Items)-1].Text, "# Merge conflict")

@@ -1,12 +1,59 @@
 package engine
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+func checkMergedFixSync(t *testing.T) {
+	f, g := newMergedFix(t)
+	a := seedMergedBoundary(t, f)
+	openMergedImplement(t, f, a, true)
+	before, old := a.base, a.candidate
+	head := moveSyncHead(f, "upstream.txt", "new\n")
+	a = restartSync(t, f)
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	merged := checkHeadMerge(t, f, a, before, head, old)
+	for i := 0; i < 2; i++ {
+		a = restartSync(t, f)
+		if a.base != head || a.candidate != merged || a.round != 2 || a.entry != "implement" {
+			t.Fatalf("synced merged fix rolled back: %+v", a)
+		}
+		if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+			t.Fatal(err)
+		}
+		note := readHeadSync(syncEvents(t, f, a.runID))
+		if note == nil || note.Outcome != "same" || note.From != head {
+			t.Fatalf("repeated stale sync: %+v", note)
+		}
+	}
+	syncRequest(t, f, a)
+	a = restartSync(t, f)
+	finishMergedSync(t, f, g, a, head, merged)
+}
+
+func finishMergedSync(t *testing.T, f *fixture, g *mergedCheck, a *attemptState, head, merged string) {
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) { return submitMergedFix(), nil })
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, req.Items[0].Text, "Diff: "+head+".."+merged)
+		gates := runsAt(f.runs("t1"), "gate")
+		if len(gates) != 3 || gates[2].CandidateCommit != merged || gates[2].Status != "succeeded" {
+			t.Fatal("synced merged fix skipped its Task gate")
+		}
+		return passReview(), nil
+	})
+	out := f.e.runAttempt(f.ctx, a, false)
+	if out.err != nil || out.event.Commit != merged || len(g.trees) != 1 {
+		t.Fatalf("synced merged fix completion: %+v", out)
+	}
+}
 
 func checkRoundOneSyncPacket(t *testing.T) {
 	f, _ := syncFixture(t)

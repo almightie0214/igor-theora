@@ -26,12 +26,14 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 		e.continueConflictRound(a)
 		return nil
 	}
+	// A synced implement already opened the merged-tree fix round. Retain its
+	// newer base/candidate instead of reopening the older merge continuation.
+	if selected, err := e.syncedImplementEntry(ctx, a, last, found); selected || err != nil {
+		return err
+	}
 	if mergedStartsRound(a, last, found) {
 		e.continueMergedRound(a)
 		return nil
-	}
-	if selected, err := e.syncedImplementEntry(ctx, a, last, found); selected || err != nil {
-		return err
 	}
 	if last.Stage == "implement" && (found || last.Round == 1) {
 		selectImplementEntry(a, last, found)
