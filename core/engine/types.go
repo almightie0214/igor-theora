@@ -79,7 +79,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
@@ -141,6 +141,9 @@ type Engine struct {
 	wake                    chan struct{}
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
+	watchMu                 sync.Mutex // admission and sequence, never held during agent.Run
+	watchBackoffUntil       time.Time
+	watchBackoffReason      string
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *maestroJob
 	brief                   *maestroJob

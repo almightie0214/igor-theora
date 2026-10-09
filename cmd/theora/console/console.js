@@ -246,7 +246,7 @@ function roleBadges() {
 function editRole(action,button) {
  const card=button.closest('.role');card.dataset.edited='true';
  const name=card.dataset.role, entries=readRoles()[name], index=Number(button.dataset.index);
- if(action==='role-add')entries.push({...entries[entries.length-1]});
+ if(action==='role-add')entries.push({... (entries[entries.length-1]||state.settings.roles.maestro[0])});
  if(action==='role-delete' && entries.length>1)entries.splice(index,1);
  const next=index+(action==='role-up'?-1:1);
  if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
@@ -255,7 +255,7 @@ function editRole(action,button) {
 }
 function roleEffort(card) {
  const provider=card.querySelector('[name=provider]').value, range=card.querySelector('[name=effort]');
- const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider];
+ const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider]||['low','medium','high'];
  if (!levels.includes(range.dataset.current)) levels.push(range.dataset.current);
  range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
  range.oninput=()=>{card.closest('.role').dataset.edited='true';range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
@@ -431,6 +431,7 @@ function readRoles() {
    return {provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
   });
  }
+ if(!roles.babysitter[0]?.provider)roles.babysitter=[];
  for(const name of ['maestro','briefer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
   if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));

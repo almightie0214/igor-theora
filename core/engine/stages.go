@@ -53,7 +53,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
 	model := e.deps.Roles.Implementer
-	if selected, ok := (map[string]Role{"reviewer": e.deps.Roles.Reviewer, "maestro": e.deps.Roles.Maestro, "briefer": e.deps.Roles.Briefer})[role]; ok {
+	if selected, ok := (map[string]Role{"reviewer": e.deps.Roles.Reviewer, "maestro": e.deps.Roles.Maestro, "briefer": e.deps.Roles.Briefer, "babysitter": e.deps.Roles.Babysitter})[role]; ok {
 		model = selected
 	}
 	a.packet.Role, a.packet.Round = role, a.round
@@ -83,6 +83,7 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 		spec.OutputDir = ""
 	}
 	if role == "implementer" {
+		spec.Watch = e.watchCallback(a, spec.OutputDir)
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 		spec.Continued = a.continuedFrom != 0 || a.outputOnly
 		spec.Limits.MaxTotalTokens -= a.spentTokens

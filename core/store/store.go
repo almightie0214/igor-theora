@@ -60,6 +60,9 @@ func Open(path string) (*Store, error) {
 	if err := addBriefTask(db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	if err := addWatchTask(db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	if err := fillNullSeq(db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}

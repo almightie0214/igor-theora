@@ -48,6 +48,7 @@ type Roles struct {
 	Reviewer    Role `json:"reviewer"`
 	Maestro     Role `json:"maestro"`
 	Briefer     Role `json:"briefer"`
+	Babysitter  Role `json:"babysitter,omitempty"`
 }
 
 type Limits struct {
@@ -293,6 +294,17 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 	roles.Maestro.Fallback = append([]Role(nil), roles.Implementer.Fallback...)
 	if data, ok := fields["maestro"]; ok {
 		if err := json.Unmarshal(data, &roles.Maestro); err != nil {
+			return err
+		}
+	}
+	roles.Babysitter = Role{}
+	if data, ok := fields["babysitter"]; ok {
+		roles.Babysitter = roles.Maestro
+		if err := json.Unmarshal(data, &roles.Babysitter); err != nil {
+			return err
+		}
+		// An explicit key must be valid, even when all its fields are zero.
+		if err := validateRoleList("babysitter", roles.Babysitter); err != nil {
 			return err
 		}
 	}

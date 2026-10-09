@@ -32,6 +32,9 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := validateDeps(e.deps); err != nil {
 		return err
 	}
+	if err := e.resetWatch(ctx); err != nil {
+		return err
+	}
 	if err := e.resetBrief(ctx); err != nil {
 		return err
 	}

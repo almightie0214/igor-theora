@@ -65,7 +65,7 @@ func TestGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "1:theora-briefer,2:g,3:h\n1:theora-briefer/briefer,2:g/c,3:g/a,4:g/b,5:h/e,6:h/d"
+	want := "1:theora-briefer,2:theora-babysitter,3:g,4:h\n1:theora-briefer/briefer,2:theora-babysitter/babysitter,3:g/c,4:g/a,5:g/b,6:h/e,7:h/d"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
@@ -96,8 +96,8 @@ func TestGoalSeqAssignedInOrder(t *testing.T) {
 		t.Fatal(after)
 	}
 	addSeqGoal(t, s, seqGoal("i", "t"))
-	goal, err := s.GoalBySeq(ctx, 4)
-	task, taskErr := s.TaskBySeq(ctx, 7)
+	goal, err := s.GoalBySeq(ctx, 5)
+	task, taskErr := s.TaskBySeq(ctx, 8)
 	if err != nil || taskErr != nil || goal.ID != "i" || task.GoalID != "i" {
 		t.Fatal(goal, task, err, taskErr)
 	}
@@ -127,7 +127,7 @@ func TestGoalUpdateKeepsSummary(t *testing.T) {
 	clear := strings.Replace(base, `"spec":"s"`, `"summary":"","spec":"s"`, 1)
 	count, err := s.UpdateGoal(ctx, []byte(clear), "maestro")
 	g, readErr := s.Goal(ctx, "g")
-	if err != nil || readErr != nil || count != 1 || g.Summary != "" || g.Seq != 2 {
+	if err != nil || readErr != nil || count != 1 || g.Summary != "" || g.Seq != 3 {
 		t.Fatalf("clear: %+v %d %v %v", g, count, err, readErr)
 	}
 }
@@ -160,7 +160,7 @@ func TestSeqColumnsAddedToOldDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := seqState(t, s)
-	want := "1:early,2:later,3:tie-a,4:tie-b,5:theora-briefer\n1:early/new,2:early/tie,3:later/old,4:tie-a/t,5:tie-b/t,6:theora-briefer/briefer"
+	want := "1:early,2:later,3:tie-a,4:tie-b,5:theora-briefer,6:theora-babysitter\n1:early/new,2:early/tie,3:later/old,4:tie-a/t,5:tie-b/t,6:theora-briefer/briefer,7:theora-babysitter/babysitter"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}

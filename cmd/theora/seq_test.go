@@ -27,7 +27,7 @@ func TestStatusShowsSeq(t *testing.T) {
 	seedTask(t, s)
 	code, out, stderr := invoke(t, dir, "status")
 	lines := strings.Split(out, "\n")
-	if code != 0 || stderr != "" || len(lines) < 3 || strings.Fields(lines[0])[0] != "NO" || strings.Fields(lines[1])[0] != "G-2" || strings.Fields(lines[2])[0] != "T-2" {
+	if code != 0 || stderr != "" || len(lines) < 3 || strings.Fields(lines[0])[0] != "NO" || strings.Fields(lines[1])[0] != "G-3" || strings.Fields(lines[2])[0] != "T-3" {
 		t.Fatal(code, out, stderr)
 	}
 }
@@ -38,9 +38,9 @@ func TestSeqArguments(t *testing.T) {
 	seedRun(t, s, "implement", 1)
 	for _, pair := range [][2][]string{
 		{{"status", "G-1"}, {"status", "theora-briefer"}},
-		{{"status", "g-2"}, {"status", "g"}},
-		{{"usage", "G-2"}, {"usage", "g"}},
-		{{"log", "t-2"}, {"log", "g/t"}},
+		{{"status", "g-3"}, {"status", "g"}},
+		{{"usage", "G-3"}, {"usage", "g"}},
+		{{"log", "t-3"}, {"log", "g/t"}},
 	} {
 		lc, lo, le := invoke(t, dir, pair[0]...)
 		rc, ro, re := invoke(t, dir, pair[1]...)
@@ -80,7 +80,7 @@ func seqTaskAction(t *testing.T, action string) {
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "which?", MaxAttempts: 1})
 		label := "g/u"
 		if numbered {
-			label = "t-3"
+			label = "t-4"
 		}
 		args := []string{"task", action, label}
 		if action != "retry" {
@@ -104,7 +104,8 @@ func seqTaskAction(t *testing.T, action string) {
 
 func TestSeqArgumentPrefersSlug(t *testing.T) {
 	dir, s := projectStore(t)
-	for i := 1; i <= 5; i++ {
+	// Two reserved Goals plus four fixtures put num at G-7, matching the slug.
+	for i := 1; i <= 4; i++ {
 		addSeqGoal(t, s, fmt.Sprintf(`{"id":"f%d","title":"f","spec":"s","tasks":[{"id":"t","title":"t","spec":"s"}]}`, i))
 	}
 	addSeqGoal(t, s, `{"id":"num","title":"number","spec":"s","tasks":[{"id":"t","title":"t","spec":"s"}]}`)
@@ -174,7 +175,7 @@ func TestSnapshotCarriesSeq(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/snapshot")), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.Goals) != 1 || snap.Goals[0]["seq"] != float64(2) || snap.Goals[0]["summary"] != "longer description" || len(snap.Tasks) != 2 || snap.Tasks[0]["seq"] != float64(3) {
+	if len(snap.Goals) != 1 || snap.Goals[0]["seq"] != float64(3) || snap.Goals[0]["summary"] != "longer description" || len(snap.Tasks) != 2 || snap.Tasks[0]["seq"] != float64(4) {
 		t.Fatal(snap)
 	}
 	var detail struct {
@@ -184,10 +185,10 @@ func TestSnapshotCarriesSeq(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/task/g/b")), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.Seq != 3 || len(detail.Related) != 2 {
+	if detail.Seq != 4 || len(detail.Related) != 2 {
 		t.Fatal(detail)
 	}
-	for i, want := range []consoleRow{{"goal": "g", "id": "a", "seq": float64(2), "title": "first", "status": "done"}, {"goal": "g", "id": "c", "seq": float64(4), "title": "third", "status": "pending"}} {
+	for i, want := range []consoleRow{{"goal": "g", "id": "a", "seq": float64(3), "title": "first", "status": "done"}, {"goal": "g", "id": "c", "seq": float64(5), "title": "third", "status": "pending"}} {
 		for key, value := range want {
 			if detail.Related[i][key] != value {
 				t.Fatal(detail.Related)
@@ -204,7 +205,7 @@ func assertDoneSeq(t *testing.T, s *store.Store, dir string) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/done")), &done); err != nil {
 		t.Fatal(err)
 	}
-	if len(done.Rows) != 1 || done.Rows[0]["seq"] != float64(2) || done.Rows[0]["id"] != "a" {
+	if len(done.Rows) != 1 || done.Rows[0]["seq"] != float64(3) || done.Rows[0]["id"] != "a" {
 		t.Fatal(done)
 	}
 }
