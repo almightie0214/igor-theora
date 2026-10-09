@@ -123,6 +123,9 @@ func pushArgument(file *ast.File, target *ast.BasicLit) bool {
 			case *ast.Ident:
 				value = arg.Name
 			}
+			if i == 3 && value == "refspec" {
+				continue
+			}
 			if value != want {
 				return true
 			}

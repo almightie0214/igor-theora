@@ -31,6 +31,7 @@ type Git interface {
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
+	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
 	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
@@ -57,7 +58,7 @@ type Hosting interface {
 	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)
 	PRHead(context.Context, int) (string, []gitops.CommandResult, error)
 	ReadyPR(context.Context, int) ([]gitops.CommandResult, error)
-	MergePR(context.Context, int) (string, []gitops.CommandResult, error)
+	MergePR(context.Context, int, string) (string, []gitops.CommandResult, error)
 }
 
 var _ Hosting = gitops.GitHub{}

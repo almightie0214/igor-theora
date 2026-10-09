@@ -55,3 +55,25 @@ func (r *Repo) Push(ctx context.Context, remote, branch string) error {
 	_, err := r.run(ctx, r.path, nil, pushEnvironment, "push", "--", remote, branch)
 	return err
 }
+
+// PushCommit publishes an exact commit to a remote branch without a local ref.
+func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) error {
+	if remote == "" {
+		return errors.New("remote is empty")
+	}
+	if len(commit) != 40 {
+		return errors.New("expected a 40-character commit object id")
+	}
+	if err := commitID(commit); err != nil {
+		return err
+	}
+	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
+		return errors.New("branch starts with an option or force marker")
+	}
+	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+		return err
+	}
+	refspec := commit + ":refs/heads/" + branch
+	_, err := r.run(ctx, r.path, nil, pushEnvironment, "push", "--", remote, refspec)
+	return err
+}

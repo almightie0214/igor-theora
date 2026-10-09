@@ -113,8 +113,14 @@ func (h GitHub) ReadyPR(ctx context.Context, n int) ([]CommandResult, error) {
 }
 
 // MergePR returns both command records, including a failed merge or view.
-func (h GitHub) MergePR(ctx context.Context, n int) (string, []CommandResult, error) {
-	r, err := h.run(ctx, "pr", "merge", strconv.Itoa(n), "--merge")
+func (h GitHub) MergePR(ctx context.Context, n int, head string) (string, []CommandResult, error) {
+	if len(head) != 40 {
+		return "", nil, errors.New("expected a 40-character commit object id")
+	}
+	if err := commitID(head); err != nil {
+		return "", nil, err
+	}
+	r, err := h.run(ctx, "pr", "merge", strconv.Itoa(n), "--merge", "--match-head-commit", head)
 	records := []CommandResult{r}
 	if err != nil {
 		return "", records, err
