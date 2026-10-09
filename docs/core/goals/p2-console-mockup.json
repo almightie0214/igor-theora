@@ -7,28 +7,48 @@
       "id": "console-shell",
       "title": "콘솔 공통 생김새와 틀(사이드바·위쪽 막대·받은편지함)을 참고 화면대로",
       "deps": [],
-      "touches": ["cmd/theora/console"],
+      "touches": [
+        "cmd/theora/console"
+      ],
       "spec": "읽을 DESIGN 절: §17.24 머리·17.24-1·17.24-2·17.24-5의 1(정본), §17.11-2 공통 틀·받은편지함 문단, §17.11-3 한도 카드 문단, §17.21-3(release 칩), §3.1. 규칙: (1) cmd/theora/console/console.css를 17.24-1의 토큰(:root CSS 변수와 어두운 테마의 같은 이름 재정의), 글꼴 스택(파일 없음), 배지·버튼·표·그룹 띠·분할 상세 패널 규칙으로 다시 쓴다. 상세 패널은 덮는 drawer가 아니라 표 오른쪽 분할(본문의 48%, 최소 520px), 폭 900px 미만에서만 덮는다. (2) 아이콘은 17.24-1 목록의 16px 선 SVG를 views.js나 console.js의 상수로 두고 글자 아이콘(◈ ▤ ▥ ⚙ ◐)을 지운다. 외부 URL·@import·외부 url( 금지. (3) 사이드바 펼침 240px/접힘 56px(1100px 미만 자동 접힘), 로고 배지·탐색 라벨·메뉴 다섯·프로젝트 한 줄·한도 카드·사용자 블록, 위쪽 막대 46px 한 줄(제목, 보드의 Goal 선택·검색, 색 점 카운터 Blocked·Running·Ready·Pending과 `완료 n →`, 오른쪽 release 칩·엔진 상태·`CLI status`(href=\"/status\" target=_blank)·테마·종·엔진 시작(멈췄을 때 accent 채움)/엔진 정지(테두리)·조건부 UI 재시작), 받은편지함 popover는 17.24-2대로. 기능·API·경로·이벤트 처리는 바꾸지 않는다(배치와 생김새만). 이 Task에서는 Task 표기를 지금처럼 두고 번호 표기는 console-board가 한다. (4) 완료 조건 테스트 TestConsoleAssetsOffline·TestConsoleThemeTokens·TestConsoleShellMarkup을 cmd/theora/console*_test.go에 더하고 기존 console 테스트를 통과시킨다(셀렉터가 바뀌면 같은 PR에서 맞춘다). 변경 허용 경로: cmd/theora/console/**, cmd/theora/console*_test.go."
     },
     {
       "id": "display-ids",
       "title": "Goal·Task 번호 G-n·T-n과 짧은 Goal 제목·summary (store·CLI·Telegram·snapshot)",
-      "deps": ["console-shell"],
-      "touches": ["core/graph/", "core/store/", "cmd/theora/", "roles/maestro/agent.md", "docs/core/goals/", "core/policy/", "docs/core/DESIGN.md"],
-      "spec": "읽을 DESIGN 절: §17.23 전체(정본), §5(schema 블록과 예외 문단, 특히 §16.2 cached_input_tokens의 ALTER 처리), §10(Goal JSON 검증, status 줄, 인자), §16.7(goal update·close), §17.11-4(Telegram 메시지 표), §3.1·§3.2. 규칙: (1) core/graph: Goal에 Summary·Seq, Task에 Seq. ParseGoalSpec은 summary(선택, 0-200 rune, 줄바꿈 금지)를 읽고 Goal title을 1-40 rune으로 검증(Task title은 1-200 그대로). (2) core/store: schema.sql의 goals·tasks에 seq INTEGER, goals에 summary TEXT NOT NULL DEFAULT ''. open 시 컬럼이 없으면 ALTER ADD COLUMN(duplicate column name은 성공) 뒤 쓰기 트랜잭션 하나에서 seq IS NULL 행을 Goal (created_at, rowid), Task (Goal seq, created_at, rowid) 순으로 현재 최댓값 뒤부터 채우고 CREATE UNIQUE INDEX IF NOT EXISTS goals_seq·tasks_seq. AddGoal은 INSERT … SELECT COALESCE(MAX(seq),0)+1로 Goal 번호, Task는 JSON 순서대로 같은 방식. UpdateGoal은 summary도 고친다. GoalBySeq·TaskBySeq 해석 함수. 번호는 다시 쓰지 않는다. (3) cmd/theora: status 맨 앞 NO 열(G-n·T-n), status·usage·goal close의 <goal> 인자는 G-<n>, log·task retry|answer|tell의 <goal>/<task> 인자는 T-<n>도 받는다(대소문자 무시, 없는 번호 exit 2 `unknown goal G-<n>`/`unknown task T-<n>`). Telegram 메시지의 Task 표기를 `T-<n> | <제목>`, Goal 완료를 `✅ G-<n> | <제목> 완료 (<n> Tasks)`, /status의 Running·needs_input 줄을 T-<n>으로(키는 그대로). /api/snapshot의 Goal·Task 항목에 seq, Goal에 summary. console 자산(cmd/theora/console/)은 바꾸지 않는다. (4) roles/maestro/agent.md의 Goal 작성 문단에 제목 규칙(결과를 말하는 한 구절, 나열·쌍점 목록 금지, 절 번호는 괄호로 끝에, 40자 상한, 나열은 summary). (5) docs/core/goals/*.json에서 40자 넘는 Goal title을 규칙대로 줄이고 원래 title을 summary로(40자 이하는 그대로, summary 없음). (6) §17.23-3의 완료 조건 테스트 전부. 상한을 넘으면 같은 PR에서 §3.1과 core/policy의 값을 올린다(2026-10-07 사용자 결정: 쪼개지 않는다). 변경 허용 경로는 §17.23-3."
+      "deps": [
+        "console-shell"
+      ],
+      "touches": [
+        "core/graph/",
+        "core/store/",
+        "cmd/theora/",
+        "roles/maestro/agent.md",
+        "docs/core/goals/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ],
+      "spec": "읽을 DESIGN 절: §17.23 전체(정본), §5(schema 블록과 예외 문단, 특히 §16.2 cached_input_tokens의 ALTER 처리), §10(Goal JSON 검증, status 줄, 인자), §16.7(goal update·close), §17.11-4(Telegram 메시지 표), §3.1·§3.2. 규칙: (1) core/graph: Goal에 Summary·Seq, Task에 Seq. ParseGoalSpec은 summary(선택, 0-200 rune, 줄바꿈 금지)를 읽고 Goal title을 1-40 rune으로 검증(Task title은 1-200 그대로), 새 Goal·Task id가 ^[gt]-[0-9]+$이면 거부. (2) core/store: schema.sql의 goals·tasks에 seq INTEGER, goals에 summary TEXT NOT NULL DEFAULT ''. open 시 컬럼이 없으면 ALTER ADD COLUMN(duplicate column name은 성공) 뒤, 읽기 전에 쓰기 lock을 잡은(BEGIN IMMEDIATE 등) 트랜잭션 하나에서 seq IS NULL 행을 Goal (created_at, rowid), Task (Goal seq, created_at, rowid) 순으로 현재 최댓값 뒤부터 채우고 CREATE UNIQUE INDEX IF NOT EXISTS goals_seq·tasks_seq. AddGoal은 INSERT … SELECT COALESCE(MAX(seq),0)+1로 Goal 번호, Task는 JSON 순서대로 같은 방식. UpdateGoal은 summary도 고친다(JSON에 summary 키가 없으면 저장값 유지, 빈 문자열이면 지움; Maestro update_goal도 같은 경로). 새 DB의 예약 Goal theora-briefer가 G-1·T-1을 먼저 받는다. GoalBySeq·TaskBySeq 해석 함수. 번호는 다시 쓰지 않는다. (3) cmd/theora: status 맨 앞 NO 열(G-n·T-n), status·usage·goal close의 <goal> 인자는 G-<n>, log·task retry|answer|tell의 <goal>/<task> 인자는 T-<n>도 받는다(대소문자 무시, 없는 번호 exit 2 `unknown goal G-<n>`/`unknown task T-<n>`). <goal> 인자는 기존 slug와 정확히 같으면 slug가 우선이다. Telegram 메시지의 Task 표기를 `T-<n> | <제목>`, Goal 완료를 `✅ G-<n> | <제목> 완료 (<n> Tasks)`, /status의 Running·needs_input 줄을 T-<n>으로(키는 그대로). /api/snapshot·/api/task·/api/done의 Goal·Task 항목에 seq, Goal에 summary, /api/task에 선행·후행 각각의 {goal, id, seq, title, status} 목록 related. console 자산(cmd/theora/console/)은 바꾸지 않는다. (4) roles/maestro/agent.md의 Goal 작성 문단에 제목 규칙(결과를 말하는 한 구절, 나열·쌍점 목록 금지, 절 번호는 괄호로 끝에, 40자 상한, 나열은 summary). (5) docs/core/goals/*.json에서 40자 넘는 Goal title을 규칙대로 줄이고 원래 title을 summary로(40자 이하는 그대로, summary 없음). (6) §17.23-3의 완료 조건 테스트 전부. 상한을 넘으면 같은 PR에서 §3.1과 core/policy의 값을 올린다(2026-10-07 사용자 결정: 쪼개지 않는다). 변경 허용 경로는 §17.23-3."
     },
     {
       "id": "console-board",
       "title": "Task 보드·상세·완료를 참고 화면대로, T-n·G-n 표기",
-      "deps": ["display-ids"],
-      "touches": ["cmd/theora/console"],
-      "spec": "읽을 DESIGN 절: §17.24-3·17.24-5의 3(정본), §17.24-1(표·배지·분할 패널), §17.23-1 표기, §17.11-2의 Task 보드·완료 문단과 로그 규칙, §17.20-2(/task/<goal>/<task> 주소). 규칙: (1) views.js에 taskLabel(task) → `T-<seq> | <title>`, goalLabel(goal) → `G-<seq>`(제목과 함께 쓸 때 `G-<seq> | <title>`)을 두고 보드·상세·완료·받은편지함·Goal 선택의 Task·Goal 표기를 이 둘로만 만든다. 선행·후행 slug는 같은 snapshot의 Task 항목에서 seq를 찾는다(못 찾으면 slug). (2) 보드는 하나의 table과 그룹 띠 행(tr.group, 접힘)으로, 열은 17.24-3대로 Goal(제목 + G-n)·ID(T-n)·제목·상태(배지+보조 문구, blocked는 붉은 ! 원, pending은 `대기: T-3, T-4`)·Attempt·Touches·갱신(상대 시각). 상태별 카드 마크업을 지운다. (3) 상세는 분할 패널: 표는 Goal·ID·제목·상태 열만, 머리 `● G-n · <Goal 제목>` / `T-n | 제목` / 배지 + `attempt n` 칩 / 재시도·답변·지시 버튼, 탭 로그(테두리 상자, run 머리 굵게, 열린 run accent 막대, kind 칩 색, 원본 버튼)·개요(slug 줄, 선행·후행 링크, touches, merged_commit, 접힌 spec, run 표, 붉은 테두리 Goal 닫기). 입력창 보존·바뀐 행만 다시 그리기·로그 순서 규칙은 §17.11-2 그대로. (4) 완료 화면은 같은 표 생김새와 17.24-3의 열, 페이지 버튼. (5) 완료 조건 테스트 TestConsoleLabelsUseSeq·TestDetailOverviewShowsSlug·TestBoardTableMarkup, 기존 console 테스트 통과. 변경 허용 경로: cmd/theora/console/**, cmd/theora/console*.go, cmd/theora/console*_test.go."
+      "deps": [
+        "display-ids"
+      ],
+      "touches": [
+        "cmd/theora/console"
+      ],
+      "spec": "읽을 DESIGN 절: §17.24-3·17.24-5의 3(정본), §17.24-1(표·배지·분할 패널), §17.23-1 표기, §17.11-2의 Task 보드·완료 문단과 로그 규칙, §17.20-2(/task/<goal>/<task> 주소). 규칙: (1) views.js에 taskLabel(task) → `T-<seq> | <title>`, goalLabel(goal) → `G-<seq>`(제목과 함께 쓸 때 `G-<seq> | <title>`)을 두고 보드·상세·완료·받은편지함·Goal 선택의 Task·Goal 표기를 이 둘로만 만든다. 상세의 선행·후행은 /api/task의 related(seq·제목·상태)로, 보드 pending의 `대기:`는 같은 snapshot의 Task 항목에서 seq를 찾는다(못 찾으면 slug). (2) 보드는 하나의 table과 그룹 띠 행(tr.group, 접힘)으로, 열은 17.24-3대로 Goal(제목 + G-n)·ID(T-n)·제목·상태(배지+보조 문구, blocked는 붉은 ! 원, pending은 `대기: T-3, T-4`)·Attempt·Touches·갱신(상대 시각). 상태별 카드 마크업을 지운다. (3) 상세는 분할 패널: 표는 Goal·ID·제목·상태 열만, 머리 `● G-n · <Goal 제목>` / `T-n | 제목` / 배지 + `attempt n` 칩 / 재시도·답변·지시 버튼, 탭 로그(테두리 상자, run 머리 굵게, 열린 run accent 막대, kind 칩 색, 원본 버튼)·개요(slug 줄, 선행·후행 링크, touches, merged_commit, 접힌 spec, run 표, 붉은 테두리 Goal 닫기). 입력창 보존·바뀐 행만 다시 그리기·로그 순서 규칙은 §17.11-2 그대로. (4) 완료 화면은 같은 표 생김새와 17.24-3의 열, 페이지 버튼. (5) 완료 조건 테스트 TestConsoleLabelsUseSeq·TestDetailOverviewShowsSlug·TestBoardTableMarkup, 기존 console 테스트 통과. 변경 허용 경로: cmd/theora/console/**, cmd/theora/console*.go, cmd/theora/console*_test.go."
     },
     {
       "id": "console-pages",
       "title": "프로젝트·사용량·설정 화면을 참고 화면대로",
-      "deps": ["console-board"],
-      "touches": ["cmd/theora/console"],
+      "deps": [
+        "console-board"
+      ],
+      "touches": [
+        "cmd/theora/console"
+      ],
       "spec": "읽을 DESIGN 절: §17.24-4·17.24-5의 4(정본), §17.24-1, §17.11-2의 프로젝트·사용량·설정 문단, §17.11-3(한도 표현), §17.14-4(계정 표시·경고색), §17.15-5(역할 목록·상속), §17.21-3(release 카드), §17.11-6(설정 저장). 규칙: (1) 프로젝트: 위쪽 막대 요약과 Goal 추가 테두리 버튼, 왼쪽 프로젝트 표, 첫 행 선택된 오른쪽 패널(목표 탭: Goal 표 `G-n | 제목` + summary(비었으면 slug)·상태 배지·진행, 그 아래 release 카드 id=\"release\" 유지 / 개요 탭: 경로·통합 브랜치·release 브랜치·설정 파일). (2) 사용량: 분절 버튼 네 탭, 흐린 요약 한 줄(지표 순서 §17.11-2), Goal별 첫 열 `G-n | 제목`, 계정별은 provider 그룹 띠와 계정 행(창 칩·막대·%·값·리셋), 계정 없는 provider 줄, 행 누르면 오른쪽 분석 패널(창별 큰 %·막대, 플랜·credits·리셋·관측·오류). 기간 선택·달러·청구일 없음. (3) 설정: 둘째 메뉴 열(Provider 계정 / Role·모델 / 알림), 본문 머리(제목·설정 파일 경로·적용 문구·저장 버튼), Provider 계정 표(그룹 띠의 계정 추가, ↑↓ 아이콘, 붉은 테두리 연결 해제, login_error), Role·모델 세로 카드(⚡, 모델 이름 버튼 `<model> ›`을 누르면 그 항목 편집 칸이 펼쳐짐, effort 슬라이더와 단계 이름, 소진·거부 배지, 상속 문구, `+ 모델 추가`), 알림 카드. 저장·검증·상속 동작은 바꾸지 않는다. (4) 완료 조건 테스트 TestProjectsGoalRowsShowSummary·TestUsageAccountPanelFields·TestSettingsSecondNav, 기존 설정 저장·console 테스트 통과. 변경 허용 경로: cmd/theora/console/**, cmd/theora/console*.go, cmd/theora/console*_test.go."
     }
   ]
