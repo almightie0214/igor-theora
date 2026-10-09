@@ -59,7 +59,7 @@ func TestE2EWatchRunDuringImplement(t *testing.T) {
 			f.gitCmd("add", "t1.txt")
 			f.gitCmd("commit", "-qm", "Seed tracked task file")
 			f.base = f.gitCmd("rev-parse", "HEAD")
-			f.e.deps.Limits.MaxTotalTokens = 100 // Watch usage alone exceeds this.
+			f.e.deps.Limits.MaxTotalTokens = 100 // Watch costs 98; prior implement responses cost 12.
 			entered, release := make(chan struct{}, 1), make(chan struct{})
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
@@ -90,7 +90,7 @@ func TestE2EWatchRunDuringImplement(t *testing.T) {
 					args["text"] = "Check the task's scope before proceeding."
 				}
 				resp := response(toolCall(action, args))
-				resp.Usage.Input, resp.Usage.CachedInput = 1000, 995
+				resp.Usage.Input, resp.Usage.CachedInput = 1000, 905
 				return resp, nil
 			})
 			f.tick()
