@@ -27,6 +27,7 @@ func (p *cancellationProvider) Complete(ctx context.Context, _ codex.Request) (c
 }
 
 func TestClockCancelsInFlightProvider(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []string{"duration", "parent"} {
 		t.Run(cause, func(t *testing.T) {
 			s, _ := testSpec(t)

@@ -10,6 +10,7 @@ import (
 // An aliased temporary-directory root exercises a configured project path that
 // differs from the physical path stored by Open, without platform-specific fixtures.
 func TestWorktreeThroughConfiguredProjectPath(t *testing.T) {
+	t.Parallel()
 	_, dir, base := repository(t)
 	ctx := context.Background()
 	r, err := Open(ctx, dir, "main")
@@ -40,6 +41,7 @@ func TestWorktreeThroughConfiguredProjectPath(t *testing.T) {
 }
 
 func TestWorktreeRejectsExternalProjectPath(t *testing.T) {
+	t.Parallel()
 	r, _, base := repository(t)
 	_, outside, _ := repository(t)
 	path := filepath.Join(outside, ".theora", "worktrees", "task")

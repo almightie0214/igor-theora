@@ -11,6 +11,7 @@ import (
 )
 
 func TestCheckpointChangedFilesEmpty(t *testing.T) {
+	t.Parallel()
 	s, _ := compactionSpec(t, 500000, 100)
 	clean, err := checkpointMechanical(context.Background(), s, nil, nil)
 	if err != nil {

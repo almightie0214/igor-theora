@@ -6,6 +6,7 @@ import (
 )
 
 func TestSubmitWithoutRoundFindingsTakesEmptyDispositions(t *testing.T) {
+	t.Parallel()
 	round := BuildRoundMessage(1, "gate output without findings", nil)
 	if strings.Contains(round, "# Findings") {
 		t.Fatalf("round 1 message has a findings section: %s", round)

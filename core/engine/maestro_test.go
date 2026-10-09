@@ -14,6 +14,7 @@ import (
 )
 
 func TestE2EMaestroAnswersQuestion(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -48,16 +49,17 @@ func TestE2EMaestroAnswersQuestion(t *testing.T) {
 	var next string
 	for _, req := range f.provider.requests {
 		if req.Model == "implementer" {
-			next = req.Items[0].Text
+			next = requestText(req)
 		}
 	}
-	requireText(t, next, "# Operator answer", "Question: Which format?", "Answer: Use text")
+	requireText(t, next, "# Operator answer", "Which format?", "Use text")
 	if _, err := os.Stat(runs[0].Worktree); !os.IsNotExist(err) {
 		t.Fatalf("maestro checkout not removed: %v", err)
 	}
 }
 
 func TestE2EMaestroSplitsAndCloses(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("ask_user", map[string]any{"question": "Too large"})), nil
@@ -96,6 +98,7 @@ func TestE2EMaestroSplitsAndCloses(t *testing.T) {
 }
 
 func TestE2EMaestroRetryCap(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
@@ -132,6 +135,7 @@ func TestE2EMaestroRetryCap(t *testing.T) {
 }
 
 func TestE2EMaestroRunLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("ask_user", map[string]any{"question": "Need a choice"})), nil
@@ -175,6 +179,7 @@ func TestE2EMaestroRunLimit(t *testing.T) {
 }
 
 func TestAutomaticMaestroSelection(t *testing.T) {
+	t.Parallel()
 	task := graph.Task{GoalID: "g", ID: "t", Status: graph.Blocked}
 	runs := []store.Run{{ID: 1, Stage: "implement", Failure: graph.NeedsInput}}
 	for _, kind := range []graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted} {
@@ -199,6 +204,7 @@ func TestAutomaticMaestroSelection(t *testing.T) {
 }
 
 func TestMaestroLimitUsesOuterMergeRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
@@ -234,6 +240,7 @@ func TestMaestroLimitUsesOuterMergeRun(t *testing.T) {
 }
 
 func TestMaestroActionsValidateGoal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	a := maestroActions{f.ctx, f.e, graph.TaskRef{GoalID: "g1", ID: "t1"}}
 	for _, data := range []string{`null`, `{}`, `{"id":"bad","title":"x","spec":"x","tasks":[{"id":"t","title":"x","spec":"x","deps":["missing"]}]}`} {

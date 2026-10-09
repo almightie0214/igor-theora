@@ -10,6 +10,7 @@ import (
 )
 
 func TestAssembleRequestsReadsBothFormats(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
 	a := codex.Item{Kind: "function_call", CallID: "a", Name: "read_file", Arguments: `{}`}
 	b := a
@@ -116,6 +117,7 @@ func testRequestRefErrors(t *testing.T) {
 }
 
 func TestAssembleRequestsIgnoresNonModelResults(t *testing.T) {
+	t.Parallel()
 	requests, err := AssembleRequests([]EventRecord{{Kind: ToolResult, Payload: `{"output":{"gate":"passed"}}`}})
 	if err != nil || len(requests) != 0 {
 		t.Fatalf("non-model result: requests=%+v err=%v", requests, err)

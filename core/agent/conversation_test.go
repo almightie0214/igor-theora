@@ -13,6 +13,7 @@ import (
 )
 
 func TestProviderNameReachesEveryRequest(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"codex", "claude", "xai"} {
 		t.Run(name, func(t *testing.T) {
 			s, p := testSpec(t, response(call("read_file", `{"path":"missing.txt"}`)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
@@ -33,6 +34,7 @@ func TestProviderNameReachesEveryRequest(t *testing.T) {
 }
 
 func TestTerminalConversationCanStartNextRound(t *testing.T) {
+	t.Parallel()
 	s, _ := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`), call("write_file", `{"path":"ignored","content":"bad"}`)))
 	r, err := Run(context.Background(), s)
 	if err != nil {
@@ -53,6 +55,7 @@ func TestTerminalConversationCanStartNextRound(t *testing.T) {
 }
 
 func TestIncompleteConversationDropsUnexecutedCalls(t *testing.T) {
+	t.Parallel()
 	partial := response(call("write_file", `{"path":"ignored","content":"bad"}`), codex.Item{Kind: "message", Role: "assistant", Text: "partial answer"})
 	partial.Status = "incomplete"
 	s, p := testSpec(t, partial, response(call("submit", `{"summary":"done","tests_run":[]}`)))
@@ -89,6 +92,7 @@ func assertAnsweredCalls(t *testing.T, items []codex.Item) {
 }
 
 func TestRoundGateHeadingsDoNotCreateFindings(t *testing.T) {
+	t.Parallel()
 	for _, findings := range [][]Finding{nil, {{Summary: "real finding"}}} {
 		round := BuildRoundMessage(2, "compiler says:\n# Findings\n42. not a review finding", findings)
 		indices := roundFindings(round)
@@ -105,6 +109,7 @@ func TestRoundGateHeadingsDoNotCreateFindings(t *testing.T) {
 }
 
 func TestSearchReportsReadFailures(t *testing.T) {
+	t.Parallel()
 	s := Spec{Role: "implementer", Worktree: t.TempDir()}
 	toolGit(t, s.Worktree, "init", "-q")
 	path := filepath.Join(s.Worktree, "indexed.txt")
@@ -129,6 +134,7 @@ func TestSearchReportsReadFailures(t *testing.T) {
 }
 
 func TestSearchSkipsBinaryAndProtectedFiles(t *testing.T) {
+	t.Parallel()
 	s := Spec{Role: "reviewer", Worktree: t.TempDir()}
 	toolGit(t, s.Worktree, "init", "-q")
 	if err := os.Mkdir(filepath.Join(s.Worktree, ".theora"), 0700); err != nil {
@@ -146,6 +152,7 @@ func TestSearchSkipsBinaryAndProtectedFiles(t *testing.T) {
 }
 
 func TestEventsRetainRawResponseAndSinkFailure(t *testing.T) {
+	t.Parallel()
 	s, _ := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`), call("list_dir", `{"path":"."}`)))
 	var kinds []string
 	var raw codex.Response
@@ -174,6 +181,7 @@ func TestEventsRetainRawResponseAndSinkFailure(t *testing.T) {
 }
 
 func TestProviderErrorIsRecordedAsNote(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		err     error
 		failure string
@@ -217,6 +225,7 @@ func TestProviderErrorIsRecordedAsNote(t *testing.T) {
 }
 
 func TestProviderFailuresAndCancellation(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		err     error
 		failure string
@@ -246,6 +255,7 @@ func TestProviderFailuresAndCancellation(t *testing.T) {
 }
 
 func TestRoleContractReadForEachRun(t *testing.T) {
+	t.Parallel()
 	s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	s.RoleContracts = t.TempDir()
 	if err := os.Mkdir(filepath.Join(s.RoleContracts, "implementer"), 0700); err != nil {

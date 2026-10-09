@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildRequestRefsIsPure(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
 	out := codex.Item{Kind: "function_call_output", CallID: "a", Name: "read_file", Output: "output"}
 	responseItem := codex.Item{Kind: "message", Role: "assistant", Text: "answer"}
@@ -46,6 +47,7 @@ func TestBuildRequestRefsIsPure(t *testing.T) {
 }
 
 func TestBuildRequestRefsEmptyItems(t *testing.T) {
+	t.Parallel()
 	for _, items := range [][]codex.Item{nil, {}} {
 		req := codex.Request{Items: items}
 		data, err := BuildRequestRefs(nil, nil, nil, req)
@@ -60,6 +62,7 @@ func TestBuildRequestRefsEmptyItems(t *testing.T) {
 }
 
 func TestRequestRefsStopsOnUnrepresentableInline(t *testing.T) {
+	t.Parallel()
 	s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	// Syntactically valid Raw with no type cannot round trip through the item
 	// decoder. Even the all-inline fallback must be checked, not written blindly.

@@ -10,6 +10,7 @@ func TestServiceTierReachesRequest(t *testing.T) {
 		{"", "priority"},
 	} {
 		t.Run(tiers.implementer+"/"+tiers.reviewer, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Roles.Implementer.ServiceTier = tiers.implementer
 			f.deps.Roles.Reviewer.ServiceTier = tiers.reviewer

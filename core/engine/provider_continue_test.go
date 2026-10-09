@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -356,38 +355,6 @@ func salvageStopResponse(t *testing.T, f *fixture, req codex.Request, n int, rev
 		t.Errorf("packet changed the wrong history field: %s", packet)
 	}
 	return writeSubmit("t1.txt", "fresh\n"), nil
-}
-
-func TestAttemptFailureStillRemovesTree(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.e.deps.Limits.MaxFixRounds = 1
-	f.e.deps.RunAllow = [][]string{childArgs("pass")}
-	f.setGate(childArgs("fail"))
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n > 0 {
-			return codex.Response{}, codex.ErrProviderUnavailable
-		}
-		return response(toolCall("run", map[string]any{"argv": childArgs("pass")}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "implemented\n"}), toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"fixture gate"}})), nil
-	})
-	f.until(func() bool { return f.provider.count("t1/implementer") >= 2 })
-	task := f.task("t1")
-	if task.Attempt != 2 {
-		t.Fatalf("gate failure did not open the next attempt: %+v", task)
-	}
-	path, branch := f.e.taskTree(task, 1)
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("attempt failure kept worktree: %v", err)
-	}
-	if _, err := os.Stat(path + ".owner"); !os.IsNotExist(err) {
-		t.Fatalf("attempt failure kept owner: %v", err)
-	}
-	if _, err := os.Stat(f.e.attemptOutputs(task, 1)); !os.IsNotExist(err) {
-		t.Fatalf("attempt failure kept outputs: %v", err)
-	}
-	if err := exec.Command("git", "-C", f.dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run(); err == nil {
-		t.Fatal("attempt failure kept branch")
-	}
 }
 
 func TestProviderStopKeepsReviewFindings(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestConversationFromEventsDropsUnansweredCalls(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "task packet"}
 	reasoning := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque"}`)}
 	message := codex.Item{Kind: "message", Role: "assistant", Text: "Inspect the tree."}
@@ -40,6 +41,7 @@ func TestConversationFromEventsDropsUnansweredCalls(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			conversation, ok, err := conversationFromEvents(tt.events)
 			if err != nil || ok != tt.ok {
 				t.Fatalf("ok=%v err=%v, want ok=%v", ok, err, tt.ok)
@@ -64,6 +66,7 @@ func TestConversationFromEventsDropsUnansweredCalls(t *testing.T) {
 }
 
 func TestConversationFromEventsUsesLastRequest(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "task packet"}
 	call := codex.Item{Kind: "function_call", CallID: "old", Name: "read_file", Arguments: `{"path":"file.go"}`}
 	full := codex.Item{Kind: "function_call_output", CallID: "old", Output: "full old output"}
@@ -94,6 +97,7 @@ func TestConversationFromEventsUsesLastRequest(t *testing.T) {
 }
 
 func TestConversationFromEventsMatchesCallIDs(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
 	a := codex.Item{Kind: "function_call", CallID: "a", Name: "read_file", Arguments: `{}`}
 	b := a
@@ -117,6 +121,7 @@ func TestConversationFromEventsMatchesCallIDs(t *testing.T) {
 }
 
 func TestConversationFromEventsRejectsBrokenPayloads(t *testing.T) {
+	t.Parallel()
 	request := conversationJSONEvent(t, agent.ModelRequest, codex.Request{})
 	tests := []store.Event{
 		{Seq: 2, Kind: agent.ModelRequest, Payload: `{"Items":"wrong"}`},
@@ -139,6 +144,7 @@ func TestConversationFromEventsRejectsBrokenPayloads(t *testing.T) {
 }
 
 func TestConversationFromEventsKeepsThinkingBlocks(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
 	thinking := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"plan","signature":"signed"}`)}
 	redacted := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"redacted_thinking","data":"opaque"}`)}
@@ -157,6 +163,7 @@ func TestConversationFromEventsKeepsThinkingBlocks(t *testing.T) {
 }
 
 func TestConversationFromEventsReadsRequestRefs(t *testing.T) {
+	t.Parallel()
 	packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
 	call := codex.Item{Kind: "function_call", CallID: "done", Name: "read_file", Arguments: `{}`}
 	output := codex.Item{Kind: "function_call_output", CallID: "done", Output: "output"}
@@ -186,6 +193,7 @@ func TestConversationFromEventsReadsRequestRefs(t *testing.T) {
 }
 
 func TestRunRequestEventsLeavesStoredEventsUnchanged(t *testing.T) {
+	t.Parallel()
 	events := []store.Event{
 		{Seq: 1, Kind: agent.ModelRequest, Payload: ` {"Instructions":"contract","Items":[]} `},
 		{Seq: 2, Kind: agent.ModelRequest, Payload: `{"Keep":0,"Append":[{"item":{"type":"message","role":"user","content":[{"text":"new"}]}}]}`},
@@ -216,6 +224,7 @@ func TestRunRequestEventsLeavesStoredEventsUnchanged(t *testing.T) {
 }
 
 func TestCompactRequestsUsesRunRecords(t *testing.T) {
+	t.Parallel()
 	events := []store.Event{
 		{Seq: 10, RunID: 7, Kind: agent.ModelRequest, Payload: ` {"Instructions":"contract","Items":[]} `},
 		{Seq: 12, RunID: 7, Kind: agent.ModelRequest, Payload: `{"Items":[],"Instructions":"contract"}`},
@@ -242,6 +251,7 @@ func TestCompactRequestsUsesRunRecords(t *testing.T) {
 }
 
 func TestRestartMessage(t *testing.T) {
+	t.Parallel()
 	want := "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
 	if restartMessage != want {
 		t.Fatalf("restart message=%q", restartMessage)

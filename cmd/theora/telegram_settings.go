@@ -11,7 +11,12 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
 	}
-	value, err := consoleSettings(r.Context(), c.project, c.models)
+	if r.URL.Path == "/api/settings/models" {
+		value, err := consoleSettingsModels(r.Context(), c.project, c.models)
+		consoleJSON(w, value, err, statusForError(err))
+		return
+	}
+	value, err := consoleSettings(c.project)
 	if err == nil {
 		value["telegram"] = c.telegram.public()
 		c.mu.Lock()

@@ -90,7 +90,8 @@ func TestParseGoalSpecRejectsSelfDependency(t *testing.T) {
 func TestParseGoalSpecBoundaries(t *testing.T) {
 	data := specJSON(t, func(g, a map[string]any) {
 		g["id"] = strings.Repeat("g", 40)
-		g["title"] = strings.Repeat("가", 200)
+		g["title"] = strings.Repeat("가", 40)
+		a["title"] = strings.Repeat("가", 200)
 		g["spec"] = strings.Repeat("a", 65536)
 		a["touches"] = strings.Fields(strings.Repeat("core/ ", 50))
 		g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "deps": []string{"a"}}}

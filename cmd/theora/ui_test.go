@@ -155,6 +155,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 }
 
 func TestUIRejectsForeignHost(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
 	for _, host := range []string{"evil.example:7470", "127.0.0.1:8080", "", "127.0.0.1:7470", "localhost:7470"} {
@@ -190,6 +191,7 @@ func TestUIRejectsForeignHost(t *testing.T) {
 }
 
 func TestUICancellationStopsServer(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -269,6 +271,7 @@ func waitUIReady(t *testing.T, address, pid string, done chan error) {
 }
 
 func TestUIRefusesBusyPort(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -293,6 +296,7 @@ type uiPostCase struct {
 }
 
 func TestUIAnswerRetryClosePost(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []uiPostCase{
 		{"answer", "question", "g/t", "Option A", 200},
 		{"retry", "blocked", "g/t", "", 200},
@@ -406,6 +410,7 @@ func checkUIWrites(t *testing.T, s, cli *store.Store) {
 }
 
 func TestUIRejectsForeignOrigin(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	for _, origin := range []string{"absent", "http://127.0.0.1:18321", "http://localhost:18321", "http://evil.example:18321", "null", "", "https://localhost:18321", "http://localhost:7470", "http://localhost:18321/"} {
@@ -429,6 +434,7 @@ func TestUIRejectsForeignOrigin(t *testing.T) {
 }
 
 func TestUIWriteNeedsPost(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
@@ -449,6 +455,7 @@ func TestUIWriteNeedsPost(t *testing.T) {
 }
 
 func TestUIPostRejectsInvalidForms(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	for _, tc := range []struct{ media, body string }{
@@ -470,6 +477,7 @@ func TestUIPostRejectsInvalidForms(t *testing.T) {
 }
 
 func TestUITestsIgnoreRealPort(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:7470")
 	if err == nil {
 		defer listener.Close()

@@ -19,6 +19,7 @@ import (
 )
 
 func TestQuotaPerAccount(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"codex", "claude", "xai"} {
 		t.Run(name, func(t *testing.T) { checkQuotaAccounts(t, name) })
 	}
@@ -214,6 +215,7 @@ func sendQuotaBody(w http.ResponseWriter, name string, used int) {
 }
 
 func TestQuotaSkipsAccountDeletedDuringRefresh(t *testing.T) {
+	t.Parallel()
 	project, s := projectStore(t)
 	writeTestFile(t, authPath(project, "codex"), `{}`)
 	second := filepath.Join(project, ".theora", "config", "codex-auth-2.json")
@@ -234,6 +236,7 @@ func TestQuotaSkipsAccountDeletedDuringRefresh(t *testing.T) {
 }
 
 func TestQuotaRejectsInvalidOrMissingAccount(t *testing.T) {
+	t.Parallel()
 	p := newFileProvider(t.TempDir(), nil)
 	for _, key := range []string{"", "unknown", "codex-1", "codex-02", "codex-../bad", "codex-2"} {
 		if _, err := p.quota(context.Background(), key); err == nil {

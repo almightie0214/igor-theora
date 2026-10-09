@@ -49,6 +49,7 @@ func gitProject(t *testing.T) string {
 }
 
 func TestRunRequiresGateFile(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"missing", "invalid", "valid-missing-checkout", "valid-invalid-checkout", "other-branch"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := gitProject(t)
@@ -99,6 +100,7 @@ func TestRunRequiresGateFile(t *testing.T) {
 }
 
 func TestCodexCatalogSetsContextTokens(t *testing.T) {
+	t.Parallel()
 	for _, failed := range []bool{false, true} {
 		t.Run(strconv.FormatBool(failed), func(t *testing.T) {
 			requests := 0
@@ -137,6 +139,7 @@ func TestCodexCatalogSetsContextTokens(t *testing.T) {
 }
 
 func TestRunRolesServiceTier(t *testing.T) {
+	t.Parallel()
 	roles := config.Default(t.TempDir(), "").Roles
 	roles.Implementer.ServiceTier = "priority"
 	roles.Reviewer.ServiceTier = " arbitrary value "
@@ -179,6 +182,7 @@ func TestRunRolesServiceTier(t *testing.T) {
 }
 
 func TestRunMaestroContextOverride(t *testing.T) {
+	t.Parallel()
 	roles := config.Default(t.TempDir(), "").Roles
 	roles.Maestro.ContextTokens = 34567
 	roles.Maestro.Effort = "low"
@@ -202,6 +206,7 @@ func boolCount(value bool) int {
 }
 
 func TestRunContextResolutionWithoutCodex(t *testing.T) {
+	t.Parallel()
 	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}, Briefer: config.Role{Provider: "xai", Model: "grok-4.7"}}
 	var logs bytes.Buffer
 	got, err := runRoles(context.Background(), roles, func() (*codex.Client, error) {
@@ -214,6 +219,7 @@ func TestRunContextResolutionWithoutCodex(t *testing.T) {
 }
 
 func TestRunUnknownModelExitsTwo(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	cfg, err := config.Load(path)
@@ -235,6 +241,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 }
 
 func TestRunRefusesSecondInstance(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "data", "run.lock")
 	first, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -266,6 +273,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 }
 
 func TestRunReplacesStaleLock(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	// A finished child process supplies a pid that is known to be dead.
 	child := exec.Command(os.Args[0], "-test.run=^$")
@@ -284,6 +292,7 @@ func TestRunReplacesStaleLock(t *testing.T) {
 }
 
 func TestRunWithoutAuthExplainsLogin(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 1 || !strings.Contains(stderr, "theora login") {
@@ -315,6 +324,7 @@ func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 }
 
 func TestLoginAddsAccountLeavesExistingFile(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
 	writeTestFile(t, path, "existing credentials")
@@ -329,6 +339,7 @@ func TestLoginAddsAccountLeavesExistingFile(t *testing.T) {
 }
 
 func TestLogoutRemovesFile(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
 	writeTestFile(t, path, "existing credentials")
@@ -342,6 +353,7 @@ func TestLogoutRemovesFile(t *testing.T) {
 }
 
 func TestRunRoutesByProvider(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := newFileProvider(dir, nil)
 	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
@@ -458,6 +470,7 @@ func writeProviderLogin(t *testing.T, path, name, tag string, expires, stamp tim
 }
 
 func TestFileProviderMergesQuotaAndWakes(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-codex-primary-used-percent", "1")
 		w.Header().Set("x-codex-primary-window-minutes", "10080")
@@ -525,6 +538,7 @@ func checkQuotaWriteFailures(t *testing.T, p *fileProvider) {
 }
 
 func TestFileProviderKeepsOneAuth(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"codex", "claude"} {
 		t.Run(name, func(t *testing.T) {
 			t.Run("complete", func(t *testing.T) { checkFileProviderLoginRace(t, name, false) })
@@ -699,6 +713,7 @@ func assertProviderBody(t *testing.T, err error, body string) {
 }
 
 func TestRunWithOnlyXAIAuth(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	if err != nil {
@@ -718,6 +733,7 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 }
 
 func TestRunCancellationReleasesLock(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	cfg, err := config.Load(path)

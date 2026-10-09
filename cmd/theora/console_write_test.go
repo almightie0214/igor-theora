@@ -64,6 +64,7 @@ func awaitSignal(t *testing.T, ch <-chan struct{}) {
 }
 
 func TestConsoleEngineStartStop(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	c.wake, _ = quotaListener(t)
 	waited := make(chan struct{})
@@ -108,6 +109,7 @@ func TestConsoleEngineStartStop(t *testing.T) {
 }
 
 func TestConsoleQuotaRefreshNeedsEngine(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	address, accepted := quotaListener(t)
 	c.wake = address
@@ -130,8 +132,9 @@ func TestConsoleQuotaRefreshNeedsEngine(t *testing.T) {
 }
 
 func TestConsoleRolesSaveAndConflict(t *testing.T) {
+	t.Parallel()
 	dir, _, _, h := writeConsole(t)
-	settings, err := consoleSettings(context.Background(), dir, func(context.Context, string, string) []string { return nil })
+	settings, err := consoleSettings(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +159,7 @@ func TestConsoleRolesSaveAndConflict(t *testing.T) {
 }
 
 func TestConsoleProviderConnectConflict(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	c.loginRun = func(ctx context.Context, name, project string, out io.Writer) error {
@@ -178,6 +182,7 @@ func TestConsoleProviderConnectConflict(t *testing.T) {
 }
 
 func TestConsoleGoalAddMatchesCLI(t *testing.T) {
+	t.Parallel()
 	_, s, _, h := writeConsole(t)
 	dir, cli := projectStore(t)
 	body := `{"id":"new-goal","title":"Goal","spec":"spec","tasks":[{"id":"first","title":"First","spec":"work","touches":["core/"]},{"id":"second","title":"Second","spec":"work","deps":["first"]}]}`
@@ -205,6 +210,7 @@ func TestConsoleGoalAddMatchesCLI(t *testing.T) {
 }
 
 func TestConsoleWritesRejectForeignOrigin(t *testing.T) {
+	t.Parallel()
 	_, _, _, h := writeConsole(t)
 	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
 	for _, path := range paths {

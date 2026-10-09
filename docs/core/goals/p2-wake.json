@@ -1,6 +1,7 @@
 {
   "id": "p2-wake",
-  "title": "병합 단계의 dirty checkout은 묻고, tick은 신호로 깨운다 (DESIGN §17.7·§17.8)",
+  "title": "checkout을 묻고 tick을 깨운다 (§17.7·§17.8)",
+  "summary": "병합 단계의 dirty checkout은 묻고, tick은 신호로 깨운다 (DESIGN §17.7·§17.8)",
   "spec": "설계는 DESIGN §17.7과 §17.8이며 TASKS의 `merge-dirty-input`·`engine-wake` 항목이 Task 명세다. 순서는 merge-dirty-input → engine-wake다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. §11의 설정 예시는 `TestConfigDefaultsMatchDesign`이 코드 기본값과 비교하므로 코드와 같은 Task에서 함께 고친다.",
   "tasks": [
     {

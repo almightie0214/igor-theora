@@ -117,10 +117,11 @@ func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical che
 		if resp.Status == "incomplete" {
 			failure = "compaction_failed"
 		}
+		budget := ""
 		if resp.ErrorCode == "context_length_exceeded" {
-			failure = "budget_exhausted"
+			failure, budget = "budget_exhausted", "context"
 		}
-		return nil, checkpoint{}, &RunError{Failure: failure, Cause: errors.New("checkpoint response: " + resp.Status + " " + resp.Error)}
+		return nil, checkpoint{}, &RunError{Failure: failure, Budget: budget, Cause: errors.New("checkpoint response: " + resp.Status + " " + resp.Error)}
 	}
 	var text strings.Builder
 	for _, item := range resp.Items {

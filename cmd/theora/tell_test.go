@@ -26,6 +26,7 @@ func (s tellScript) Complete(ctx context.Context, req codex.Request) (codex.Resp
 }
 
 func TestE2EMaestroRepliesToTell(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -115,6 +116,7 @@ func waitTellReply(t *testing.T, ctx context.Context, s *store.Store, ref graph.
 }
 
 func TestStatusMaestroSection(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	ctx := context.Background()
@@ -151,6 +153,7 @@ func TestStatusMaestroSection(t *testing.T) {
 }
 
 func TestTellCLIAndUI(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []uiPostCase{
 		{"tell", "running", "g/t", "hello", 200},
 		{"tell", "blocked", "g/t", "hello", 200},

@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false};
+const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,releaseTimer:null,releaseScrolled:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -8,6 +8,10 @@ let openedRoute = false;
 const screen = route.startsWith('/settings')?'settings':route.startsWith('/task/')?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
 $('title').textContent=titles[screen];
+document.body.dataset.screen=screen;
+$('counts').hidden=['projects','usage','settings'].includes(screen);
+$('page-tools').hidden=!['projects','usage'].includes(screen);
+$('page-summary').hidden=!['projects','usage'].includes(screen);
 $('goal-filter').hidden=screen!=='tasks';
 $('search').hidden=!['tasks','done'].includes(screen);
 try { document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'; state.quota=localStorage.getItem('quota')||'codex'; } catch {}
@@ -15,11 +19,18 @@ const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);};
 $('collapse').onclick=()=>document.body.classList.toggle('collapsed');
 $('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttribute('aria-expanded',String(!$('inbox').hidden)); };
-$('close-detail').onclick=()=>{state.selected='';state.detailSerial++;state.logSerial++;$('detail').hidden=true;history.replaceState(null,'',home);};
+$('release-chip').onclick=event=>{if(screen==='projects'){event.preventDefault();clearTaskDetail();state.projectTab='goals';state.projectOpen=true;paintPagePanel();$('release')?.scrollIntoView();}};
+function clearTaskDetail() {
+ state.selected='';state.detailSerial++;state.logSerial++;
+ $('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
+ history.replaceState(null,'',home);
+}
+$('close-detail').onclick=()=>{clearTaskDetail();paintPagePanel();};
 $('expand').onclick=()=>$('detail').classList.toggle('expanded');
-$('raw').onchange=()=>{state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
+$('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));raw.classList.toggle('btn-accent',raw.getAttribute('aria-pressed')==='true');state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
 for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{
- $('detail-log').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
+ $('detail-log').hidden=button.dataset.detailTab!=='log';$('raw').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
+ for (const item of document.querySelectorAll('[data-detail-tab]')) item.classList.toggle('active', item===button);
 };
 async function get(path) {
  const response=await fetch(path,{cache:'no-store'});
@@ -27,53 +38,106 @@ async function get(path) {
  return response.json();
 }
 function fail(error) { $('notice').textContent=error.message; }
+function drawReleaseChip(d) {
+  const chip=$('release-chip');
+  const view=d&&V.releaseChip(d.release,d.project);
+  chip.hidden=!view;chip.className=view?view.tone:'';chip.textContent=view?view.text:'';chip.href=V.releaseChipHref();
+  if(d&&d.release&&d.release.state==='running'){if(!state.releaseTimer)state.releaseTimer=setInterval(()=>drawReleaseChip(state.snapshot),60000);}
+  else if(state.releaseTimer){clearInterval(state.releaseTimer);state.releaseTimer=null;}
+}
+function scrollReleaseCard() {
+  if(state.releaseScrolled||location.hash!=='#release')return;
+  const card=document.getElementById('release');
+  if(!card)return;
+  state.releaseScrolled=true;
+  card.scrollIntoView();
+}
+function paintIcons(){for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=V.icons[el.dataset.icon]||'';}
+const narrowTables=window.matchMedia('(width < 640px)');
+narrowTables.addEventListener('change',()=>markSelected());
+function boardColumns(){return narrowTables.matches?3:$('detail').hidden?7:4;}
+function markSelected(){
+ for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
+ for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
+}
 function header(d) {
- $('project-list').innerHTML=`<small>프로젝트</small><a href="/projects"><span class="avatar">${V.esc(d.project.name[0])}</span> ${V.esc(d.project.name)}<small>${V.esc(d.project.branch)}</small></a>`;
- $('counts').innerHTML=['blocked','running','ready','pending'].map(k=>`${k[0].toUpperCase()+k.slice(1)} ${d.counts[k]}`).join(' · ')+` · <a href="/done">완료 ${d.counts.done} →</a>`;
+  drawReleaseChip(d);
+ $('project-list').innerHTML=`<a href="/projects" title="${V.esc(d.project.branch)}"><span class="avatar">${V.esc((d.project.name||'?')[0])}</span><span>${V.esc(d.project.name)}</span></a>`;
+ for (const key of ['blocked','running','ready','pending']) {
+  const node=document.querySelector(`#counts [data-count="${key}"] strong`);
+  if (node) node.textContent=d.counts[key];
+ }
+ $('done-count').textContent=d.counts.done;
  const e=d.engine;
- $('engine').innerHTML=`<span title="revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit}">${e.restarting?'재시작 중':e.state} · pid ${e.pid||'—'}</span> ${V.actionButton(e.state==='running'?'엔진 정지':'엔진 시작',e.state==='running'?'engine-stop':'engine-start','title="UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."')}${e.next_ready?' 새 버전 있음 '+V.actionButton('UI 재시작','ui-restart'):''}`;
+ const tip=`revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit} · pid ${e.pid||'—'}`;
+ $('engine').innerHTML=`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label" title="${tip}">${e.restarting?'재시작 중':e.state}</span>`;
+ const ctrl='title="UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."';
+ $('engine-actions').innerHTML=(e.state==='running'?V.actionButton('엔진 정지','engine-stop','class="btn" '+ctrl):V.actionButton('엔진 시작','engine-start','class="btn btn-accent" '+ctrl))+(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
  const selected=$('goal-filter').value;
- const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(g.title)} · ${V.esc(g.id)}</option>`).join('');
+ const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
+ paintInbox(d);
+}
+function paintInbox(d) {
+ const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
  $('inbox-count').textContent=d.inbox.length;
- $('inbox').innerHTML='<h2>받은편지함</h2>'+(d.inbox.map(n=>{
-  const text=`<strong>${V.esc(n.title)}</strong> ${V.badge(n.kind)}${n.task?`<small>${V.esc(n.goal+'/'+n.task)}</small>`:''}<p>${V.esc(n.text)}</p><small>${V.relative(n.at)}</small>`;
+ $('inbox').innerHTML=d.inbox.map(n=>{
+  const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
+  const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})):V.esc(n.title);
+  const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
+  const text=`<span class="inbox-kind">${kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
   if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`;
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
- }).join('')||V.empty('확인할 알림이 없습니다.'));
+ }).join('')||V.empty('볼 것이 없습니다');
 }
 function quotas() {
  const q=V.quotaChoice(state.quotas,state.quota);
  if (!q) return;
  const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
- const open=$('quota-menu')?.open;
- $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary>${V.esc(q.provider)} · ${V.esc(q.name || q.key)} ${V.accountBadge(q)}<small>${V.esc(q.key)}</small><small>${top?V.esc(top.label)+' · '+top.used_percent+'%':'한도 정보 없음'}</small></summary><div id="quota-list"><h3>Provider 한도</h3>${V.actionButton(state.quotaPending?'조회 중…':'새로고침','quota',state.quotaPending?'disabled aria-busy="true"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'')}${[...new Set(state.quotas.map(p=>p.provider))].map(provider=>`<button data-quota="${V.esc(provider)}">${V.esc(provider)} 선택</button>`).join('')}${state.quotas.map(V.quotaDetails).join('')}</div></details>`;
+ const pct=top?`<strong class="quota-pct">${top.used_percent}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
+ const refreshAttrs=state.quotaPending?'disabled aria-busy="true" title="조회 중…"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'title="한도 새로고침"';
+ const refresh=`<button data-action="quota" class="icon-btn" aria-label="한도 새로고침" ${refreshAttrs}>${V.icons.refresh}</button>`;
+ const html=`<details id="quota-menu"><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list"><div class="quota-list-head"><strong>한도</strong>${refresh}</div>${state.quotas.map(row=>V.quotaDetails(row,q.key)).join('')}</div></details>`;
+ if (html===state.quotaHTML) return;
+ const open=$('quota-menu')?.open, scrollTop=$('quota-list')?.scrollTop||0;
+ const focusKey=document.activeElement?.dataset.quota;
+ $('quota-card').innerHTML=html;state.quotaHTML=html;
+ $('quota-menu').open=!!open;
+ if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);card?.focus({preventScroll:true});}
+ $('quota-list').scrollTop=scrollTop;
 }
 function board() {
- if (!$('board')) $('content').innerHTML='<div id="board"></div>';
+ if (!$('board')) $('content').innerHTML=V.boardTable();
  const q=$('search').value.toLowerCase(), goal=$('goal-filter').value;
- const rows=state.snapshot.tasks.filter(t=>(!goal||t.goal===goal)&&`${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
+ const rows=state.snapshot.tasks.filter(t=>(!goal||t.goal===goal)&&`${V.taskLabel(t)} ${t.id} ${t.spec}`.toLowerCase().includes(q));
+ const body=$('board').querySelector('tbody'), existing=new Map([...body.querySelectorAll('tr[data-task]')].map(tr=>[tr.dataset.task,tr]));
  for (const status of ['blocked','running','ready','pending']) {
   let group=$('group-'+status);
-  if (!group) { group=document.createElement('details');group.id='group-'+status;group.className='group';group.open=true;group.innerHTML=`<summary></summary><table><thead><tr>${['Goal','Task id','제목','상태','attempt','touches','갱신'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody></tbody></table><div class="empty" hidden>Task가 없습니다.</div>`;$('board').append(group); }
-  const tasks=rows.filter(t=>t.status===status);
-  group.querySelector('summary').textContent=`${status[0].toUpperCase()+status.slice(1)} ${tasks.length}`;
-  group.querySelector('.empty').hidden=tasks.length>0;
-  const body=group.querySelector('tbody'), existing=new Map([...body.children].map(tr=>[tr.dataset.task,tr]));
+  if (!group) {group=document.createElement('tr');group.id='group-'+status;group.className='group';group.dataset.collapsed='false';}
+  const tasks=rows.filter(t=>t.status===status), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns());
+  if(group.innerHTML!==html)group.innerHTML=html;
+  group.hidden=!tasks.length;body.append(group);
   for (const t of tasks) {
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,state.snapshot.tasks);
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);
   }
-  for (const row of existing.values()) row.remove();
  }
+ for (const row of existing.values()) row.remove();
+ $('board-empty').hidden=rows.length>0;
+ markSelected();
 }
 async function view(serial) {
  if (screen==='tasks') {board();return;}
- if (screen==='projects') {$('content').innerHTML=V.projects(state.snapshot);return;}
+ if (screen==='projects') {
+  const d=state.snapshot;
+  $('page-summary').textContent=`Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
+  $('page-tools').innerHTML=V.actionButton('Goal 추가','goal-add');
+  $('content').innerHTML=V.projects(d);paintPagePanel();return;
+ }
  if (screen==='done') {
   const data=await get(`/api/done?q=${encodeURIComponent($('search').value)}&page=${state.page}`);
   if (serial!==state.serial) return;
@@ -83,7 +147,9 @@ async function view(serial) {
  if (screen==='usage') {
   const data=await get('/api/usage?by='+(state.usage==='account'?'goal':state.usage));
   if (serial!==state.serial) return;
-  $('content').innerHTML=`<nav class="tabs">${[['goal','Goal별'],['stage','역할별'],['account','계정별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`+(state.usage==='account'?V.usageSummary(data.total)+V.accountUsage(state.quotas):V.usage(data));return;
+  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['account','계정별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`;
+   $('page-summary').textContent=V.usageSummary(data.total);
+   $('content').innerHTML=state.usage==='account'?V.accountUsage(state.quotas):V.usage(data,state.snapshot.goals,state.usage);paintPagePanel();return;
  }
  if (state.settings && route==='/settings/notify') {
   const data=await get('/api/settings');
@@ -103,18 +169,39 @@ async function view(serial) {
    if(settingsSerial!==state.settingsSerial)return;
    if(state.loginPending && loginDone(data))state.loginPending=null;
    state.settings=data;
+   if(state.models)state.settings.models=state.models;
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
    for (const card of document.querySelectorAll('.role')) {
     bindRoleEntries(card);
     
    }
    state.settingsDirty=false;
+   loadSettingsModels();
   } finally {
    state.settingsBusy=false;
    // Keep explicit writes and a login-completion wake that arrived mid-read.
    if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
  }
+}
+async function loadSettingsModels() {
+ if(route!=='/settings/roles'||state.modelsRequested)return;
+ state.modelsRequested=true;
+ try {
+  const models=await get('/api/settings/models');
+  state.models=models;state.settings.models=models;
+  for(const entry of document.querySelectorAll('.role-entry'))roleModelChoices(entry);
+ } catch {}
+}
+function paintPagePanel() {
+ const q=state.quotas.find(q=>q.key===state.account && q.connected);
+ const project=screen==='projects' && state.projectOpen;
+ const account=screen==='usage' && state.usage==='account' && q;
+ $('page-detail').hidden=!!state.selected || !project && !account;
+ $('page-detail-body').innerHTML=project?V.projectPanel(state.snapshot,state.projectTab):account?V.accountPanel(q):'';
+ for(const row of document.querySelectorAll('[data-usage-account]'))row.classList.toggle('selected',row.dataset.usageAccount===state.account);
+ const row=document.querySelector('[data-project]');if(row)row.classList.toggle('selected',state.projectOpen);
+ paintIcons();
 }
 function bindRoleEntries(card) {
  for(const entry of card.querySelectorAll('.role-entry')) {
@@ -143,7 +230,11 @@ function roleEffort(card) {
  range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
  range.oninput=()=>{card.closest('.role').dataset.edited='true';range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
  const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
- const list=card.querySelector('datalist');list.innerHTML=(state.settings.models[provider]||[]).map(m=>`<option value="${V.esc(m)}">`).join('');
+ roleModelChoices(card);
+}
+function roleModelChoices(card) {
+ const provider=card.querySelector('[name=provider]').value;
+ const list=card.querySelector('datalist');list.innerHTML=[...new Set([card.querySelector('[name=model]').value,...(state.settings.models[provider]||[])])].map(m=>`<option value="${V.esc(m)}">`).join('');
 }
 const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
 function loginDone(data) {
@@ -159,24 +250,37 @@ async function refresh(reloadSettings=false) {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;roleBadges();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;scrollReleaseCard();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
+}
+function revealDetail() {
+ const panel=$('detail');
+ $('page-detail').hidden=true;
+ panel.hidden=false;
+ panel.scrollTop=0;
 }
 async function openTask(key) {
  history.replaceState(null,'','/task/'+key);
- const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;$('detail').hidden=false;$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();
+ const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();
  try {
   const task=await get('/api/task/'+key);
   if(serial!==state.detailSerial)return;
-  $('detail-heading').innerHTML='<div id="detail-facts"></div><textarea id="task-message" placeholder="답변 · 지시" hidden></textarea>';
+  $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2" placeholder="답변 · 지시"></textarea><button data-action="answer" class="btn-accent" hidden>답변</button><button data-action="tell" hidden>지시</button></div></details>';
+  const compose=$('task-compose');
+  let composeOpen=false;try{composeOpen=localStorage.getItem('compose')==='true';}catch{}
+  compose.open=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:')||composeOpen;
+  compose.addEventListener('toggle',()=>remember('compose',String(compose.open)));
   $('detail-overview').innerHTML=V.taskOverview(task);taskFacts(task);await loadLog();
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
 function taskFacts(task) {
- const actions=task.status==='blocked'?V.actionButton('재시도','retry')+(task.blocked_reason.startsWith('needs_input:')?V.actionButton('답변','answer'):''):task.status==='running'?V.actionButton('지시','tell'):'';
- $('detail-facts').innerHTML=`<small>${V.esc(V.taskKey(task))}</small><h2>${V.esc(task.title)}</h2>${V.badge(task.status)} · attempt ${task.attempt}<p>${actions}</p>`;
- // Keep the same input node and its draft even when a wake changes Task status.
- $('task-message').hidden=!actions&&!$('task-message').value;
+ const facts=$('detail-facts'), html=V.detailFacts(task);
+ if(facts.innerHTML!==html)facts.innerHTML=html;
+ // Only visibility changes on a wake: keep compose, input, draft and open state.
+ const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running';
+ compose.querySelector('[data-action="answer"]').hidden=!answer;
+ compose.querySelector('[data-action="tell"]').hidden=!tell;
+ compose.hidden=!answer&&!tell&&!$('task-message').value;
 }
 async function refreshTask(snapshotSerial) {
  const key=state.selected, serial=state.detailSerial;
@@ -190,15 +294,15 @@ async function loadLog() {
  if(!state.selected)return;
  if(state.logBusy){state.logDirty=true;return;}
  state.logBusy=true;state.logDirty=false;
- const serial=state.logSerial,key=state.selected,raw=$('raw').checked;
+ const serial=state.logSerial,key=state.selected,raw=$('raw').getAttribute('aria-pressed')==='true';
  const box=$('detail-log'),bottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
  try {
   if(raw) {
    const response=await fetch('/log/'+key,{cache:'no-store'});if(!response.ok)throw new Error(await response.text());
-   const text=await response.text();if(serial===state.logSerial&&$('raw').checked){box.textContent=text;box.classList.add('raw');}
+   const text=await response.text();if(serial===state.logSerial&&$('raw').getAttribute('aria-pressed')==='true'){box.textContent=text;box.classList.add('raw');}
   } else {
    const runs=await get('/api/log/'+key+'?after='+state.after);
-   if(serial!==state.logSerial||$('raw').checked)return;
+   if(serial!==state.logSerial||$('raw').getAttribute('aria-pressed')==='true')return;
    box.classList.remove('raw');
    for(const run of runs) {
     let section=$('log-run-'+run.run);
@@ -206,7 +310,7 @@ async function loadLog() {
     box.append(section);
     section.classList.toggle('run-open',!!run.open);
     section.firstChild.textContent=run.header;
-    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(stampTime(e.at))}">${new Date(e.at).toLocaleTimeString()}</time><span>${V.badge(e.label)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
+    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
   }
@@ -243,6 +347,12 @@ function readRoles() {
 }
 function rolesDirty() {
  if(!$('save-roles'))return;
+ if(!document.querySelector('.role')){$('save-roles').disabled=true;return;}
+ for(const entry of document.querySelectorAll('.role-entry')) {
+  entry.querySelector('.model-name strong').textContent=entry.querySelector('[name=model]').value+' ›';
+  entry.querySelector('.model-name small').textContent=entry.querySelector('[name=provider]').value;
+  entry.querySelector('.fast-mark').hidden=!entry.querySelector('[name=fast]').checked;
+ }
  const roles=readRoles();
  const changed=Object.entries(roles).some(([name,entries])=>entries.length!==state.settings.roles[name].length || entries.some((role,index)=>Object.entries(role).some(([key,value])=>{
   let saved=state.settings.roles[name][index][key]??(key==='context_tokens'?0:'');
@@ -294,7 +404,7 @@ async function writeAction(button) {
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
   if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
-  if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':action==='ui-stop'?'UI 종료 요청됨':'저장되었습니다.';
+  if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'));
  }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=false;rolesDirty();}
@@ -317,14 +427,23 @@ async function sendAction(action,button) {
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }
-const stampTime=V.stamp;
 document.addEventListener('click',event=>{
+ const toggle=event.target.closest('[data-model-toggle]');if(toggle){const edit=toggle.closest('.role-entry').querySelector('.model-edit');edit.hidden=!edit.hidden;toggle.setAttribute('aria-expanded',String(!edit.hidden));return;}
+ if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');return;}
+ if(event.target.closest('[data-page-close]')){state.projectOpen=false;state.account='';$('page-detail').classList.remove('expanded');paintPagePanel();return;}
+ const project=event.target.closest('[data-project]');if(project){clearTaskDetail();state.projectOpen=true;paintPagePanel();return;}
+ const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
+ const account=event.target.closest('[data-usage-account]');if(account){clearTaskDetail();state.account=account.dataset.usageAccount;paintPagePanel();return;}
+ const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
- const quota=event.target.closest('[data-quota]');if(quota){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
- const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;refresh();}
+ const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
+ const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;state.account='';$('page-detail').classList.remove('expanded');refresh();}
 });
-document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);});
+document.addEventListener('keydown',event=>{
+ if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
+ if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],tr[data-usage-account],[data-quota]')){event.preventDefault();event.target.click();}
+});
 $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
 let fallback;
 const events=new EventSource('/events');
@@ -334,5 +453,6 @@ events.onopen=()=>{clearInterval(fallback);fallback=null;};
 // The notification tab retains its existing Telegram status refresh.
 events.addEventListener('changed',()=>refresh());events.addEventListener('engine',()=>refresh());
 events.onerror=()=>{if(!fallback)fallback=setInterval(refresh,60000);};
+paintIcons();
 for(const link of document.querySelectorAll('#sidebar nav a'))if(link.textContent.includes(titles[screen]))link.classList.add('active');
 refresh();

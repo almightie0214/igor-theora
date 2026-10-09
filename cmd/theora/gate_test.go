@@ -15,6 +15,7 @@ import (
 
 // The same test binary supplies portable commands without a shell or network.
 func TestGateCommandProcess(t *testing.T) {
+	t.Parallel()
 	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "gate-command-child" {
 		return
 	}
@@ -133,6 +134,7 @@ func assertDraftGate(t *testing.T, dir, out string, commands [][]string) {
 }
 
 func TestInitDraftsGateFile(t *testing.T) {
+	t.Parallel()
 	goCommands := [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "./...", "-count=1"}}
 	for _, test := range []struct {
 		name     string

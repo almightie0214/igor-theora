@@ -16,11 +16,12 @@ import (
 )
 
 func TestTelegramNotificationKeysAndText(t *testing.T) {
+	t.Parallel()
 	ref := graph.TaskRef{GoalID: "g", ID: "t"}
-	task := graph.Task{GoalID: "g", ID: "t", Title: "Title", Attempt: 3, Status: graph.Blocked, BlockedReason: "gate_failed: details"}
+	task := graph.Task{GoalID: "g", ID: "t", Title: "Title", Attempt: 3, Status: graph.Blocked, BlockedReason: "gate_failed: details", Seq: 4}
 	n := telegramTaskNotice(task, nil)
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(task.BlockedReason)))
-	if n.key != "blocked:g/t:3:"+digest[:12] || n.text != "⛔ g/t Title\ngate_failed: details" {
+	if n.key != "blocked:g/t:3:"+digest[:12] || n.text != "⛔ T-4 | Title\ngate_failed: details" {
 		t.Fatal(n)
 	}
 	task.BlockedReason = "needs_input: " + strings.Repeat("질", 3600)
@@ -31,17 +32,18 @@ func TestTelegramNotificationKeysAndText(t *testing.T) {
 	if question := strings.Split(n.text, "\n")[1]; !utf8.ValidString(question) || utf8.RuneCountInString(question) != 3500 {
 		t.Fatal("question not clipped")
 	}
-	ns := telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "escalate", Text: "Why", RunID: 25, Limit: true, LimitSeq: 109}, task.Title)
+	ns := telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "escalate", Text: "Why", RunID: 25, Limit: true, LimitSeq: 109}, task)
 	if len(ns) != 2 || ns[0].key != "maestro:g/t:25" || ns[0].text != "🧭 g/t\nWhy" || ns[1].key != "limit:g/t:109" || ns[1].text != "🧭 g/t Maestro 한도 도달" {
 		t.Fatal(ns)
 	}
-	ns = telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "answer", Text: strings.Repeat("답", 1600), RunID: 26}, task.Title)
+	ns = telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "answer", Text: strings.Repeat("답", 1600), RunID: 26}, task)
 	if len(ns) != 1 || ns[0].key != "decision:g/t:26" || utf8.RuneCountInString(strings.Split(ns[0].text, "\n")[1]) != 1500 {
 		t.Fatal(ns)
 	}
 }
 
 func TestTelegramReleaseUsesRecordedPRAndSkipsOpenRun(t *testing.T) {
+	t.Parallel()
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	seedTask(t, s)
@@ -66,7 +68,7 @@ func TestTelegramReleaseUsesRecordedPRAndSkipsOpenRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), "PR #7 https://example.test/pull/7  release_failed") {
+	if len(api.sends) != 1 || api.sends[0]["text"] != "⚠️ Release 실패 release_failed PR #7\nhttps://example.test/pull/7" {
 		t.Fatal(api.sends)
 	}
 	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("release:%d", id)); err != nil || !yes {
@@ -87,6 +89,7 @@ func telegramHTTP(handler http.Handler, req *http.Request) *httptest.ResponseRec
 }
 
 func TestTelegramHTTPSettingsAndGuards(t *testing.T) {
+	t.Parallel()
 	b, s, _ := newTelegramTest(t)
 	c := newConsoleControl(b.ctx, b.project, b.wake, b.signals)
 	c.telegram = b
@@ -129,6 +132,108 @@ func TestTelegramHTTPSettingsAndGuards(t *testing.T) {
 		out := telegramHTTP(handler, httptestRequest("POST", path, `{}`))
 		if out.Code != 200 {
 			t.Fatal(out.Code, out.Body.String())
+		}
+	}
+}
+
+func TestTelegramReleaseNotices(t *testing.T) {
+	t.Parallel()
+	checkTelegramReleaseStart(t)
+	checkTelegramReleaseSentences(t)
+	checkTelegramReleaseInterrupted(t)
+}
+
+func checkTelegramReleaseStart(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	setReleaseBranch(t, b.project, "release")
+	seedTask(t, s)
+	ctx := context.Background()
+	id := seedRun(t, s, "release", 1)
+	appendReleaseStep(t, s, id, "push")
+	if err := b.notify(ctx, s); err != nil || len(api.sends) != 0 {
+		t.Fatal(err, api.sends)
+	}
+	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("release-start:%d", id)); err != nil || yes {
+		t.Fatal(yes, err)
+	}
+	appendReleaseStep(t, s, id, "gate")
+	appendReleaseStep(t, s, id, "gate")
+	for i := 0; i < 2; i++ {
+		if err := b.notify(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "🚀 Release 시작 main → release\n진행은 콘솔 위쪽 막대와 프로젝트 화면에 보입니다"
+	if len(api.sends) != 1 || api.sends[0]["text"] != want {
+		t.Fatal(api.sends)
+	}
+	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("release-start:%d", id)); err != nil || !yes {
+		t.Fatal(yes, err)
+	}
+}
+
+func checkTelegramReleaseSentences(t *testing.T) {
+	b, s, _ := newTelegramTest(t)
+	setReleaseBranch(t, b.project, "release")
+	seedTask(t, s)
+	ctx := context.Background()
+	url := "https://example.test/pull/7"
+	cases := []struct {
+		status, result, want string
+		failure              graph.Failure
+	}{
+		{"succeeded", `{"pr":7,"url":"` + url + `","merged_commit":"0123456789abcdef0123456789abcdef01234567"}`, "✅ Release PR #7 release에 병합 (0123456789ab)\n" + url, ""},
+		{"succeeded", `{"pr":7,"url":"` + url + `","fix_goal":"fix-7-1"}`, "🔧 Release PR #7 리뷰 지적 — 수정 Goal fix-7-1 등록, 끝나면 다시 release\n" + url, ""},
+		{"succeeded", `{"pr":7,"url":"` + url + `","fix_limit":true}`, "⛔ Release PR #7 수정 한도(3) 도달 — 사람 확인 필요\n" + url, ""},
+		{"succeeded", `{"pr":7,"url":"` + url + `","head_moved":true}`, "↻ Release PR #7 head가 바뀌어 병합하지 않음 — 다음 release가 다시 리뷰\n" + url, ""},
+		{"succeeded", `{"pr":7,"url":"` + url + `","nothing_to_release":true}`, "Release 보낼 변경 없음\n" + url, ""},
+		{"failed", `{"pr":7,"url":"` + url + `"}`, "⚠️ Release 실패 release_failed PR #7\n" + url, "release_failed"},
+	}
+	want := map[string]string{}
+	for _, tc := range cases {
+		id := seedRun(t, s, "release", 1)
+		if err := s.FinishRun(ctx, id, tc.status, tc.failure, tc.result, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		want[fmt.Sprintf("release:%d", id)] = tc.want
+	}
+	notices, err := telegramCandidates(ctx, s, b.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, n := range notices {
+		if strings.HasPrefix(n.key, "release") {
+			got[n.key] = n.text
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("notices: %#v", got)
+	}
+	for key, text := range want {
+		if got[key] != text {
+			t.Fatalf("%s: %q", key, got[key])
+		}
+	}
+}
+
+func checkTelegramReleaseInterrupted(t *testing.T) {
+	b, s, _ := newTelegramTest(t)
+	seedTask(t, s)
+	ctx := context.Background()
+	id := seedRun(t, s, "release", 1)
+	appendReleaseStep(t, s, id, "gate")
+	if err := s.FinishRun(ctx, id, "interrupted", graph.Interrupted, `{"pr":7,"url":"https://example.test/pull/7"}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	notices, err := telegramCandidates(ctx, s, b.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range notices {
+		if strings.HasPrefix(n.key, "release:") || strings.HasPrefix(n.key, "release-start:") {
+			t.Fatal(n)
 		}
 	}
 }

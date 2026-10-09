@@ -117,6 +117,9 @@ func (e *Engine) releaseSteps(ctx context.Context, a *attemptState, out *release
 }
 
 func (e *Engine) releaseGate(ctx context.Context, a *attemptState) (*attemptState, error) {
+	if err := e.noteReleaseStep(ctx, a.runID, "gate"); err != nil {
+		return nil, err
+	}
 	if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
 		return nil, err
 	}
@@ -147,6 +150,9 @@ func (e *Engine) releaseReview(ctx context.Context, a *attemptState, in *Release
 	if err := e.releasePrior(ctx, a.runID, in); err != nil {
 		return agent.Review{}, err
 	}
+	if err := e.noteReleaseStep(ctx, a.runID, "review"); err != nil {
+		return agent.Review{}, err
+	}
 	spec := e.agentSpec(ctx, a, "reviewer")
 	spec.Packet = BuildReleasePacket(*in)
 	result, err := agent.Run(ctx, spec)
@@ -160,7 +166,14 @@ func (e *Engine) releaseReview(ctx context.Context, a *attemptState, in *Release
 	return *result.Review, nil
 }
 
+func (e *Engine) noteReleaseStep(ctx context.Context, runID int64, step string) error {
+	return e.deps.Store.AppendEvent(ctx, runID, "note", `{"release_step":"`+step+`"}`, e.deps.Clock.Now())
+}
+
 func (e *Engine) releasePublish(ctx context.Context, a *attemptState, remote string) error {
+	if err := e.noteReleaseStep(ctx, a.runID, "push"); err != nil {
+		return err
+	}
 	err := e.deps.Git.Push(ctx, remote, e.deps.Branch)
 	code := 0
 	if err != nil {
@@ -218,6 +231,9 @@ func releaseBody(text string) (string, func(), error) {
 }
 
 func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *ReleaseInput, title string) (bool, error) {
+	if err := e.noteReleaseStep(ctx, a.runID, "pr"); err != nil {
+		return false, err
+	}
 	n, url, draft, found, records, err := e.deps.Hosting.OpenPR(ctx, e.deps.ReleaseBranch, e.deps.Branch)
 	if err := e.releaseRecords(ctx, a, records, err, false); err != nil {
 		return false, err
@@ -238,6 +254,9 @@ func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *ReleaseInpu
 }
 
 func (e *Engine) releaseFinish(ctx context.Context, a *attemptState, out *releaseResult, in ReleaseInput, review agent.Review, draft bool) error {
+	if err := e.noteReleaseStep(ctx, a.runID, "comment"); err != nil {
+		return err
+	}
 	fix := !in.Gate.Passed || review.Verdict == "changes_requested"
 	ids, err := e.deps.Store.GoalIDsWithPrefix(ctx, fmt.Sprintf("fix-%d-", in.PR))
 	if err != nil {
@@ -276,6 +295,9 @@ func (e *Engine) releaseFinish(ctx context.Context, a *attemptState, out *releas
 }
 
 func (e *Engine) releaseMerge(ctx context.Context, a *attemptState, out *releaseResult, pr int, draft bool) error {
+	if err := e.noteReleaseStep(ctx, a.runID, "merge"); err != nil {
+		return err
+	}
 	head, records, err := e.deps.Hosting.PRHead(ctx, pr)
 	if err := e.releaseRecords(ctx, a, records, err, false); err != nil {
 		return err

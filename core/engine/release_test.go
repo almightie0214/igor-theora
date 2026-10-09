@@ -14,6 +14,7 @@ import (
 )
 
 func TestE2EReleaseMergesOnPass(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	h := enableRelease(f)
 	h.draft = true
@@ -54,6 +55,7 @@ func TestE2EReleaseMergesOnPass(t *testing.T) {
 }
 
 func TestE2EReleaseRegistersFixGoal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	h := enableRelease(f)
 	f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -89,6 +91,7 @@ func TestE2EReleaseRegistersFixGoal(t *testing.T) {
 }
 
 func TestReleaseGateFailureRegistersFixGoal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	h := enableRelease(f)
@@ -115,8 +118,10 @@ func TestReleaseGateFailureRegistersFixGoal(t *testing.T) {
 }
 
 func TestReleaseWaitsForOpenGoals(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"open", "blocked"} {
 		t.Run(status, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.done()
 			enableRelease(f)
@@ -175,6 +180,7 @@ func TestReleaseWaitsForOpenGoals(t *testing.T) {
 }
 
 func TestReleaseSkipsReleasedHead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	h := enableRelease(f)
@@ -193,6 +199,7 @@ func TestReleaseSkipsReleasedHead(t *testing.T) {
 }
 
 func TestReleaseHeadMovedSkipsMerge(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	h := enableRelease(f)
 	h.moved = f.base
@@ -206,6 +213,7 @@ func TestReleaseHeadMovedSkipsMerge(t *testing.T) {
 }
 
 func TestReleaseFixLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	enableRelease(f)
 	for _, id := range []string{"fix-7-1", "fix-7-2", "fix-7-4"} {
@@ -236,6 +244,7 @@ func TestReleaseFixLimit(t *testing.T) {
 }
 
 func TestReleaseRestartRedoes(t *testing.T) {
+	// Chdir is process-wide, so this test stays outside the parallel set.
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	enableRelease(f)
@@ -284,8 +293,10 @@ func TestReleaseRestartRedoes(t *testing.T) {
 }
 
 func TestReleaseGhFailureIsReleaseFailed(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []string{"list", "create", "comment", "view", "ready", "merge"} {
 		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			h := enableRelease(f)
 			h.fail, h.draft = operation, true
@@ -308,8 +319,10 @@ func TestReleaseGhFailureIsReleaseFailed(t *testing.T) {
 }
 
 func TestReleasePushesBeforePR(t *testing.T) {
+	t.Parallel()
 	for _, reject := range []bool{false, true} {
 		t.Run(map[bool]string{false: "behind", true: "rejected"}[reject], func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.done()
 			h := enableRelease(f)
@@ -347,12 +360,15 @@ func TestReleasePushesBeforePR(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(events) < 2 {
+			if len(events) < 3 {
 				t.Fatal("push events absent")
 			}
-			requireText(t, events[0].Payload, "push", "origin", "main")
-			requireText(t, events[1].Payload, "exit_code")
-			if strings.Contains(events[1].Payload, "stderr") || strings.Contains(events[1].Payload, "stdout") {
+			if events[0].Kind != "note" || !strings.Contains(events[0].Payload, `"release_step":"push"`) {
+				t.Fatalf("push note: %+v", events[0])
+			}
+			requireText(t, events[1].Payload, "push", "origin", "main")
+			requireText(t, events[2].Payload, "exit_code")
+			if strings.Contains(events[2].Payload, "stderr") || strings.Contains(events[2].Payload, "stdout") {
 				t.Fatal("git diagnostics recorded")
 			}
 		})
@@ -360,6 +376,7 @@ func TestReleasePushesBeforePR(t *testing.T) {
 }
 
 func TestReleaseRetriesAfterProviderBackoff(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	enableRelease(f)
 	f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {

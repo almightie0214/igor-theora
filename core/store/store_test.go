@@ -177,7 +177,7 @@ func TestGraphSurvivesReopen(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	task, err := s.Task(ctx, ref)
-	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}}
+	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, Seq: 2}
 	if err != nil || !reflect.DeepEqual(task, want) {
 		t.Fatalf("task = %+v, %v", task, err)
 	}
@@ -190,7 +190,7 @@ func TestGraphSurvivesReopen(t *testing.T) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec"}}) {
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 2}}) {
 		t.Fatalf("goals: %+v %v", goals, err)
 	}
 }

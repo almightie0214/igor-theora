@@ -15,6 +15,7 @@ import (
 )
 
 func TestConsoleUIStopClosesListener(t *testing.T) {
+	t.Parallel()
 	dir, _ := projectStore(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -67,6 +68,7 @@ func TestConsoleUIStopClosesListener(t *testing.T) {
 }
 
 func TestConsoleProcessLogsExit(t *testing.T) {
+	t.Parallel()
 	binary := buildChild(t, `package main
 import "os"
 func main(){os.Exit(7)}`)
@@ -104,6 +106,7 @@ func consoleGit(t *testing.T, dir string, args ...string) string {
 }
 
 func TestConsoleUIRestartOnlyMovesForward(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	old := consoleGit(t, dir, "rev-parse", "HEAD")
 	consoleGit(t, dir, "commit", "--allow-empty", "-m", "next")

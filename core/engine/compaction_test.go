@@ -14,12 +14,13 @@ import (
 )
 
 func TestCompactionFailureFailsRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 2
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if strings.Contains(req.Items[0].Text, "# Previous attempt") && !strings.Contains(req.Items[0].Text, "+changed") {
-			t.Error("prior attempt lacks salvage")
+		if strings.Contains(req.Items[0].Text, "# Previous attempt") && !strings.Contains(req.Items[0].Text, "Inherited worktree:") {
+			t.Error("prior attempt lacks inherited worktree")
 		}
 		resp := response(toolCall("write_file", map[string]any{"path": "base.txt", "content": "changed\n"}))
 		resp.Usage.Input = f.deps.Roles.Implementer.ContextTokens/2 + 1
@@ -56,6 +57,7 @@ func TestCompactionFailureFailsRun(t *testing.T) {
 }
 
 func TestCompactionBudgetCarryAndConversation(t *testing.T) {
+	t.Parallel()
 	request := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}}
 	mainResponse := response(codex.Item{Kind: "message", Role: "assistant", Text: "work"})
 	mainResponse.Usage = codex.Usage{Input: 100, CachedInput: 10, Output: 2}

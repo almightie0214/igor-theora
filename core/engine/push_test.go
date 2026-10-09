@@ -25,6 +25,7 @@ func attachPushGit(f *fixture, upstream bool) (*pushGit, string) {
 }
 
 func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
+	t.Parallel()
 	for _, upstream := range []bool{true, false} {
 		t.Run(fmt.Sprint(upstream), func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
@@ -53,6 +54,7 @@ func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
 }
 
 func TestPushFailureKeepsTaskDone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	g, _ := attachPushGit(f, true)
 	argv := childArgs("fail")
@@ -98,6 +100,7 @@ func TestPushFailureKeepsTaskDone(t *testing.T) {
 }
 
 func TestUpstreamFailureKeepsTaskDone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	g, _ := attachPushGit(f, false)
 	g.upstreamErr = errors.New("secret-credential-in-error")

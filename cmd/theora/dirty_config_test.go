@@ -8,6 +8,7 @@ import (
 )
 
 func TestDirtyWaitConfigExitsTwo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

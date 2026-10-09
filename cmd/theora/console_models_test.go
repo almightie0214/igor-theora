@@ -23,6 +23,7 @@ type consoleRolesSnapshot struct {
 }
 
 func TestConsoleSettingsRolesList(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	c.models = func(context.Context, string, string) []string { return nil }
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
@@ -84,9 +85,10 @@ func checkConsoleRolesListSave(t *testing.T, h http.Handler, path string, settin
 }
 
 func TestConsoleRolesListInvalid(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	c.models = func(context.Context, string, string) []string { return nil }
-	settings, err := consoleSettings(context.Background(), dir, c.models)
+	settings, err := consoleSettings(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +120,7 @@ func checkRoleListAssets(t *testing.T, h http.Handler) {
 }
 
 func TestConsoleRoleEntryState(t *testing.T) {
+	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	c.models = func(context.Context, string, string) []string { return nil }
 	for _, key := range []string{"codex", "codex-2", "claude", "claude-2", "xai"} {
@@ -168,6 +171,7 @@ func checkRoleEntryRows(t *testing.T, h http.Handler, state accountsState) {
 }
 
 func TestConsoleUsageByModel(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -212,6 +216,7 @@ func TestConsoleUsageByModel(t *testing.T) {
 }
 
 func TestConsoleLogShowsResponseModel(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)

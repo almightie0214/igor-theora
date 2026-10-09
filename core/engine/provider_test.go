@@ -56,6 +56,7 @@ func TestE2EProviderAuthFailurePausesNewAttempts(t *testing.T) {
 	t.Parallel()
 	for _, provider := range []string{"codex", "claude", "xai"} {
 		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1"}}, {ID: "t2", Touches: []string{"t2"}}}, nil)
 			path := filepath.Join(f.dir, ".theora", "config", provider+"-auth.json")
 			f.write(".theora/config/"+provider+"-auth.json", "{}\n")
@@ -138,6 +139,7 @@ func setAuthFileTime(t *testing.T, root, provider string, stamp time.Time) {
 }
 
 func TestAuthWaitsForRejectedProviderFile(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"xai", "claude", ""} {
 		for _, status := range []string{"error", "failed"} {
 			t.Run(provider+"/"+status, func(t *testing.T) {
@@ -179,6 +181,7 @@ func TestAuthWaitsForRejectedProviderFile(t *testing.T) {
 }
 
 func TestAuthTimeWatchesAllAccountFiles(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"", "codex", "claude", "xai"} {
 		t.Run(provider, func(t *testing.T) {
 			root, clock := t.TempDir(), newClock()
@@ -244,6 +247,7 @@ func setAccountFileTime(t *testing.T, root, file string, stamp time.Time) {
 }
 
 func TestAuthMissingRejectedProviderFile(t *testing.T) {
+	t.Parallel()
 	root, clock := t.TempDir(), newClock()
 	e := New(Deps{ProjectPath: root, Clock: clock})
 	cause := &codex.ErrProviderRejected{Status: 401, Body: "not logged in"}
@@ -271,6 +275,7 @@ func TestAuthMissingRejectedProviderFile(t *testing.T) {
 }
 
 func TestAuthDelayedNotificationsDoNotPauseAgain(t *testing.T) {
+	t.Parallel()
 	root, clock := t.TempDir(), newClock()
 	stamp := clock.Now()
 	setAuthFileTime(t, root, "xai", stamp)
@@ -340,7 +345,7 @@ func TestE2EAskUserBlocksAndAnswerContinues(t *testing.T) {
 		if n == 0 {
 			return response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"})), nil
 		}
-		requireText(t, req.Items[0].Text, "# Operator answer", "Which behavior?", "Use option A")
+		requireText(t, requestText(req), "# Operator answer", "Which behavior?", "Use option A")
 		return writeSubmit("t1.txt", "option A\n"), nil
 	})
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })

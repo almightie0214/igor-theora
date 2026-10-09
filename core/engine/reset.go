@@ -59,9 +59,7 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 			e.continued[taskKey{task.GoalID, task.ID}] = a
 			continue
 		}
-		if err := e.removePriorTrees(ctx, task); err != nil {
-			return err
-		}
+		// A failed restart leaves the worktree for the next prepare to judge.
 		if err := e.transition(ctx, task, graph.Event{Kind: graph.Reset}); err != nil {
 			return err
 		}

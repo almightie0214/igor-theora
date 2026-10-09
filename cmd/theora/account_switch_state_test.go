@@ -83,6 +83,7 @@ func checkStateSwitch(t *testing.T) {
 }
 
 func TestAccountSwitchWriteFailure(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "Bearer codex-access" {
 			w.WriteHeader(400)
@@ -110,6 +111,7 @@ func TestAccountSwitchWriteFailure(t *testing.T) {
 }
 
 func TestFileProviderConnectionError(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -128,6 +130,7 @@ func TestFileProviderConnectionError(t *testing.T) {
 }
 
 func TestFileProviderLateResult(t *testing.T) {
+	t.Parallel()
 	var p *fileProvider
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +181,7 @@ func TestFileProviderLateResult(t *testing.T) {
 }
 
 func TestAccountSwitchDoesNotRepeat(t *testing.T) {
+	t.Parallel()
 	var p *fileProvider
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

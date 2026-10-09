@@ -44,12 +44,28 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 				}
 				data = string(encoded)
 			}
+			if outputOnlyEvent(events) {
+				encoded, err := withBoolField(normalizeResult(data), "output_only")
+				if err != nil {
+					return err
+				}
+				data = string(encoded)
+			}
 		}
 		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, data, store.Usage{}, e.deps.Clock.Now()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// normalizeResult turns a missing run result into JSON null so field updates
+// can be recorded after a process death before FinishRun.
+func normalizeResult(data string) []byte {
+	if data == "" {
+		return []byte("null")
+	}
+	return []byte(data)
 }
 
 func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptState, error) {
@@ -81,12 +97,12 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	if err != nil {
 		return nil, err
 	}
-	if last.Stage == "implement" && found {
-		// Recount the full ordered attempt so target comparisons cross prepare runs.
-		a.spentTokens, a.spentDuration, a.budgetTarget = 0, 0, codex.TargetAccount{}
-		if err := e.carryEarlierBudget(ctx, a, runs); err != nil {
-			return nil, err
-		}
+	chain, err := e.unansweredImplement(ctx, runs[start:])
+	if err != nil {
+		return nil, err
+	}
+	if err := e.recountContinued(ctx, a, runs, last, found, chain != nil); err != nil {
+		return nil, err
 	}
 	if a.base == "" {
 		return nil, fmt.Errorf("prepare base missing")
@@ -100,6 +116,15 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	return a, nil
 }
 
+func (e *Engine) recountContinued(ctx context.Context, a *attemptState, runs []store.Run, last store.Run, found, chain bool) error {
+	if last.Stage != "implement" || (!found && !chain) {
+		return nil
+	}
+	// Recount the full ordered attempt so target comparisons cross prepare runs.
+	a.spentTokens, a.spentDuration, a.budgetTarget = 0, 0, codex.TargetAccount{}
+	return e.carryEarlierBudget(ctx, a, runs)
+}
+
 func taskAttemptRuns(runs []store.Run) []store.Run {
 	attemptRuns := runs[:0]
 	for _, run := range runs {
@@ -111,6 +136,10 @@ func taskAttemptRuns(runs []store.Run) []store.Run {
 }
 
 func selectImplementEntry(a *attemptState, last store.Run, found bool) {
+	if found && last.Failure == graph.NeedsInput && a.packet.Operator != nil {
+		applyOperator(a, last.ID)
+		return
+	}
 	if found {
 		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure)
 		if a.fromReview && len(a.findings) > 0 {

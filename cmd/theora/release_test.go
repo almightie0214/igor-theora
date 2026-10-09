@@ -36,6 +36,7 @@ func releaseProject(t *testing.T, upstream bool) string {
 }
 
 func TestRunRefusesReleaseWithoutUpstreamOrGh(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, want string
 		upstream   bool
@@ -74,6 +75,7 @@ func TestRunRefusesReleaseWithoutUpstreamOrGh(t *testing.T) {
 }
 
 func TestRunReleaseDisabledSkipsChecks(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t) // No upstream and no release branch.
 	var out, stderr bytes.Buffer
 	check := func(context.Context, string) error {
@@ -87,6 +89,7 @@ func TestRunReleaseDisabledSkipsChecks(t *testing.T) {
 }
 
 func TestOtherCommandsSkipReleaseChecks(t *testing.T) {
+	t.Parallel()
 	dir := releaseProject(t, false)
 	check := func(context.Context, string) error {
 		t.Fatal("non-run command must not check gh")

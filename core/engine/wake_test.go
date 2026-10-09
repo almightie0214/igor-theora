@@ -57,6 +57,7 @@ func awaitWakeState(t *testing.T, states <-chan graph.Status, want graph.Status)
 }
 
 func TestEngineWakesOnStageCompletion(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -78,6 +79,7 @@ func TestEngineWakesOnStageCompletion(t *testing.T) {
 }
 
 func TestEngineWakesOnBackoffExpiry(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	entered := make(chan struct{})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -99,6 +101,7 @@ func TestEngineWakesOnBackoffExpiry(t *testing.T) {
 }
 
 func TestEngineWakesOnMaestroCompletion(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("ask_user", map[string]any{"question": "Choose?"})), nil
@@ -129,6 +132,7 @@ func TestEngineWakesOnMaestroCompletion(t *testing.T) {
 }
 
 func TestBuildCompletionEmitsWake(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -156,6 +160,7 @@ func TestBuildCompletionEmitsWake(t *testing.T) {
 }
 
 func TestMaestroActionsWakeOnlyAfterSuccess(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	a := maestroActions{ctx: f.ctx, engine: f.e, task: graph.TaskRef{GoalID: "g1", ID: "t1"}}
 	if err := a.Retry(); err == nil {

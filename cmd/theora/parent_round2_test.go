@@ -18,6 +18,7 @@ import (
 )
 
 func TestRunParentAcceptsQuickReplacementChain(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	last := runtimeChild(t, dir, buildChild(t, `package main
 import "fmt"
@@ -46,6 +47,7 @@ func main(){os.WriteFile(%q,[]byte(%q),0600);os.Exit(3)}`, next, second))
 }
 
 func TestParentQueryReadsObservedState(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedRun(t, s, "implement", 1)
@@ -79,6 +81,7 @@ func TestParentQueryReadsObservedState(t *testing.T) {
 }
 
 func TestRunDependenciesKeepOnlyParentState(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	if err != nil {

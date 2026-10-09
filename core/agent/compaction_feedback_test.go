@@ -14,6 +14,7 @@ import (
 )
 
 func TestCompactionProtectsLatestInstructionPerKind(t *testing.T) {
+	t.Parallel()
 	items := compactionPacket()
 	for _, heading := range []string{"# Round 1", "# Restart", "# Operator answer"} {
 		items = append(items, codex.Item{Kind: "message", Role: "user", Text: heading + "\n" + strings.Repeat("x", 1000)})
@@ -41,6 +42,7 @@ func TestCompactionProtectsLatestInstructionPerKind(t *testing.T) {
 }
 
 func TestCompactionDeltaStatusFailures(t *testing.T) {
+	t.Parallel()
 	for _, entry := range []struct {
 		status, code, failure string
 	}{
@@ -68,6 +70,7 @@ func TestCompactionDeltaStatusFailures(t *testing.T) {
 }
 
 func TestCompactionMechanicalReadFailures(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"status", "diff", "read_output", "canceled"} {
 		t.Run(kind, func(t *testing.T) {
 			s, p := compactionSpec(t, 500000, 610000)
@@ -116,6 +119,7 @@ func checkpointHistoryCount[T interface{ omittedCount() int }](entries []T) int 
 }
 
 func TestCheckpointCapFoldsLongCommandsAndTinyWindow(t *testing.T) {
+	t.Parallel()
 	for _, window := range []int{3000, 5000} {
 		t.Run(fmt.Sprint(window), func(t *testing.T) {
 			mechanical := checkpoint{Commands: []checkpointCommand{
@@ -153,6 +157,7 @@ func TestCheckpointCapFoldsLongCommandsAndTinyWindow(t *testing.T) {
 }
 
 func TestCheckpointCapStillRejectsModelAndChangedFiles(t *testing.T) {
+	t.Parallel()
 	for _, value := range []checkpoint{
 		{ChangedFiles: []string{strings.Repeat("x", 1000)}},
 		{checkpointDelta: checkpointDelta{Notes: []string{strings.Repeat("x", 1000)}}},

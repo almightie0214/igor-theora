@@ -15,6 +15,7 @@ import (
 )
 
 func TestAttemptOutputsRemoved(t *testing.T) {
+	t.Parallel()
 	for _, ending := range []string{"merged", "failed", "blocked"} {
 		t.Run(ending, func(t *testing.T) {
 			t.Parallel()
@@ -65,7 +66,13 @@ func checkOutputEnding(t *testing.T, ending string) {
 		status = graph.Blocked
 	}
 	f.until(func() bool { return f.task("t1").Status == status })
-	assertOutputAbsent(t, dir)
+	if ending == "merged" {
+		assertOutputAbsent(t, dir)
+		return
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("failure removed outputs: %v", err)
+	}
 }
 
 func checkOutputRestart(t *testing.T, discard bool) {
@@ -102,7 +109,9 @@ func checkOutputRestart(t *testing.T, discard bool) {
 		t.Fatal(err)
 	}
 	if discard {
-		assertOutputAbsent(t, dir)
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("reset removed outputs: %v", err)
+		}
 		if f.task("t1").Status != graph.ReadyStatus {
 			t.Fatal("missing worktree did not reset attempt")
 		}

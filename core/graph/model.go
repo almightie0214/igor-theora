@@ -5,6 +5,9 @@ import "strings"
 
 type Goal struct {
 	ID, Title, Spec string
+	Summary         string
+	SummarySet      bool
+	Seq             int
 }
 
 type Task struct {
@@ -13,6 +16,7 @@ type Task struct {
 	Attempt                     int
 	BlockedReason, MergedCommit string
 	Touches                     []string
+	Seq                         int
 }
 
 // Edge points from a prerequisite to its dependent task within one goal.

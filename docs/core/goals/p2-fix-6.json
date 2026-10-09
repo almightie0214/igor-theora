@@ -1,6 +1,7 @@
 {
   "id": "p2-fix-6",
-  "title": "Phase 2 1차 후속: 예산 기준, UI Host 검사, 리뷰에서 나온 결함",
+  "title": "P2 운영 결함을 고친다",
+  "summary": "Phase 2 1차 후속: 예산 기준, UI Host 검사, 리뷰에서 나온 결함",
   "spec": "P2 병합 뒤 리뷰와 운영 관측으로 docs/core/DESIGN.md §5·§7.6·§11·§16.1·§16.3·§16.4를 고쳤다 (git log -1 -- docs/core/DESIGN.md). 각 Task는 고친 문장과 이 spec만 근거로 삼고, 그 밖의 설계 변경·다른 Task 범위의 수정은 하지 않는다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. budget이 먼저 병합되어야 DESIGN §11과 config 기본값이 일치해 다른 Task의 gate가 통과한다. 한 run의 토큰 예산이 제한되므로 탐색을 짧게 하고 필요한 파일만 읽고, 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
   "tasks": [
     {

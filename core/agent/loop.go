@@ -202,10 +202,10 @@ func (l *loop) budget(ctx, parent context.Context) error {
 		return &RunError{Failure: "interrupted", Cause: parent.Err()}
 	}
 	if ctx.Err() != nil || l.spec.Limits.MaxRunDuration <= 0 || l.spec.Clock.Now().Sub(l.started) > l.spec.Limits.MaxRunDuration {
-		return &RunError{Failure: "budget_exhausted", Cause: errors.New("run duration exceeded")}
+		return &RunError{Failure: "budget_exhausted", Budget: "limit", Cause: errors.New("run duration exceeded")}
 	}
 	if l.spec.Limits.MaxTotalTokens <= 0 || l.budgetTokens > l.spec.Limits.MaxTotalTokens {
-		return &RunError{Failure: "budget_exhausted", Cause: errors.New("total token limit exceeded")}
+		return &RunError{Failure: "budget_exhausted", Budget: "limit", Cause: errors.New("total token limit exceeded")}
 	}
 	return nil
 }
@@ -215,13 +215,13 @@ func requestFailure(parent, ctx context.Context, err error) error {
 		return &RunError{Failure: "interrupted", Cause: parent.Err()}
 	}
 	if ctx.Err() != nil {
-		return &RunError{Failure: "budget_exhausted", Cause: ctx.Err()}
+		return &RunError{Failure: "budget_exhausted", Budget: "limit", Cause: ctx.Err()}
 	}
 	var runErr *RunError
 	if errors.As(err, &runErr) {
 		return err
 	}
-	failure := "internal_error"
+	failure, budget := "internal_error", ""
 	if errors.Is(err, codex.ErrProviderUnavailable) {
 		failure = "provider_unavailable"
 	}
@@ -230,9 +230,9 @@ func requestFailure(parent, ctx context.Context, err error) error {
 		failure = "provider_rejected"
 	}
 	if errors.Is(err, codex.ErrContextOverflow) {
-		failure = "budget_exhausted"
+		failure, budget = "budget_exhausted", "context"
 	}
-	return &RunError{Failure: failure, Cause: err}
+	return &RunError{Failure: failure, Budget: budget, Cause: err}
 }
 
 func (l *loop) responseStatus(resp codex.Response) (bool, error) {
@@ -249,10 +249,11 @@ func (l *loop) responseStatus(resp codex.Response) (bool, error) {
 		return true, nil
 	case "failed":
 		failure := "provider_rejected"
+		budget := ""
 		if resp.ErrorCode == "context_length_exceeded" {
-			failure = "budget_exhausted"
+			failure, budget = "budget_exhausted", "context"
 		}
-		return false, &RunError{Failure: failure, Cause: errors.New(resp.Error)}
+		return false, &RunError{Failure: failure, Budget: budget, Cause: errors.New(resp.Error)}
 	default:
 		return false, &RunError{Failure: "provider_rejected", Cause: errors.New("unknown response status")}
 	}
@@ -406,7 +407,7 @@ func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {
 		count += utf8.RuneCountInString(replacement) - utf8.RuneCountInString(item.Output)
 	}
 	if count > limit {
-		return items, &RunError{Failure: "budget_exhausted", Cause: errors.New("input characters exceed limit after tool output elision")}
+		return items, &RunError{Failure: "budget_exhausted", Budget: "context", Cause: errors.New("input characters exceed limit after tool output elision")}
 	}
 	return items, nil
 }

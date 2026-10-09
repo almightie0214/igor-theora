@@ -1,0 +1,530 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// inheritSkip means prepare should warn and create a fresh worktree.
+type inheritSkip struct{ reason string }
+
+func (e inheritSkip) Error() string { return e.reason }
+
+type moveNote struct {
+	From       int    `json:"from"`
+	To         int    `json:"to"`
+	FromBranch string `json:"from_branch"`
+	ToBranch   string `json:"to_branch"`
+	Commit     string `json:"commit"`
+	Base       string `json:"base,omitempty"`
+	JournalRun int64  `json:"journal_run"`
+}
+
+func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
+	if err := e.history(ctx, a); err != nil {
+		return err
+	}
+	adopted, err := e.adoptTree(ctx, a)
+	if err != nil {
+		return err
+	}
+	if !adopted {
+		if err := e.freshTree(ctx, a); err != nil {
+			return err
+		}
+	}
+	return e.taskPacket(ctx, a)
+}
+
+func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {
+	if err := e.removePriorTrees(ctx, a.task); err != nil {
+		return err
+	}
+	base, err := e.deps.Git.Head(ctx)
+	if err != nil {
+		return err
+	}
+	a.base = base
+	a.result = map[string]string{"base_commit": base}
+	return e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, base)
+}
+
+func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {
+	repo, err := gitops.Open(ctx, e.deps.ProjectPath, e.deps.Branch)
+	if err != nil {
+		return false, err
+	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
+	if err != nil {
+		return false, err
+	}
+	move, skipped, err := e.openMove(ctx, a, runs)
+	if err != nil {
+		return false, err
+	}
+	if move != nil {
+		if err := e.closeJournals(ctx, a, skipped, "abandoned"); err != nil {
+			return false, err
+		}
+		return e.completeMove(ctx, a, repo, runs, *move)
+	}
+	source, err := e.inheritSource(ctx, a, repo, runs)
+	if err != nil || source == nil {
+		return false, err
+	}
+	if reason := e.sourceReady(ctx, repo, *source); reason != "" {
+		e.warnInherit(a, reason)
+		return false, nil
+	}
+	if source.attempt == a.task.Attempt {
+		return e.adoptInPlace(ctx, a, repo, runs, *source)
+	}
+	note, err := e.startMove(ctx, a, *source)
+	if err != nil {
+		return false, err
+	}
+	return e.completeMove(ctx, a, repo, runs, note)
+}
+
+type treeSource struct {
+	attempt      int
+	path, branch string
+	commit, base string
+	latestRun    int64
+}
+
+func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run) (*treeSource, error) {
+	if source, ok := e.ownedSource(ctx, repo, a.task, a.task.Attempt, runs, a.runID); ok {
+		return source, nil
+	}
+	var best *treeSource
+	for attempt, seen := range attemptNumbers(runs, a.task.Attempt) {
+		if attempt == a.task.Attempt || !seen {
+			continue
+		}
+		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
+		if !ok {
+			continue
+		}
+		if best == nil || source.latestRun > best.latestRun {
+			best = source
+		}
+	}
+	if best == nil {
+		return nil, nil
+	}
+	for attempt, seen := range attemptNumbers(runs, a.task.Attempt) {
+		if !seen || attempt == best.attempt || attempt == a.task.Attempt {
+			continue
+		}
+		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
+		if !ok {
+			continue
+		}
+		if err := e.dropSource(ctx, a.task, *source); err != nil {
+			return nil, err
+		}
+	}
+	return best, nil
+}
+
+func attemptNumbers(runs []store.Run, current int) map[int]bool {
+	seen := map[int]bool{current: true}
+	for _, run := range runs {
+		if run.Stage != "maestro" && run.Attempt > 0 {
+			seen[run.Attempt] = true
+		}
+	}
+	return seen
+}
+
+func (e *Engine) ownedSource(ctx context.Context, repo *gitops.Repo, task graph.Task, attempt int, runs []store.Run, skip int64) (*treeSource, bool) {
+	path, branch := e.taskTree(task, attempt)
+	if !repo.Confirmed(ctx, path, branch) {
+		return nil, false
+	}
+	commit, base := recordedCommit(runs, attempt, skip)
+	latest := int64(0)
+	for _, run := range runs {
+		if run.Attempt == attempt && run.ID > latest {
+			latest = run.ID
+		}
+	}
+	return &treeSource{attempt: attempt, path: path, branch: branch, commit: commit, base: base, latestRun: latest}, true
+}
+
+func recordedCommit(runs []store.Run, attempt int, skip int64) (commit, base string) {
+	base = latestBase(runs, attempt, skip)
+	var best int64
+	for _, run := range runs {
+		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" || run.ID < best {
+			continue
+		}
+		found, ok := recordedOnRun(run)
+		if !ok {
+			continue
+		}
+		best, commit = run.ID, found
+	}
+	if commit == "" {
+		commit = base
+	}
+	return commit, base
+}
+
+func recordedOnRun(run store.Run) (string, bool) {
+	var value struct {
+		Base      string `json:"base_commit"`
+		Candidate string `json:"candidate_commit"`
+		Continue  struct {
+			Candidate string `json:"candidate"`
+		} `json:"continue"`
+		Inherited struct {
+			Head string `json:"head"`
+		} `json:"inherited"`
+	}
+	if json.Unmarshal([]byte(run.Result), &value) != nil {
+		return "", false
+	}
+	switch run.Stage {
+	case "capture":
+		if value.Candidate != "" {
+			return value.Candidate, true
+		}
+		if run.CandidateCommit != "" {
+			return run.CandidateCommit, true
+		}
+	case "merge":
+		if value.Continue.Candidate != "" {
+			return value.Continue.Candidate, true
+		}
+	case "prepare":
+		if value.Inherited.Head != "" {
+			return value.Inherited.Head, true
+		}
+		if value.Base != "" {
+			return value.Base, true
+		}
+		if run.BaseCommit != "" {
+			return run.BaseCommit, true
+		}
+	}
+	return "", false
+}
+
+func latestBase(runs []store.Run, attempt int, skip int64) string {
+	var best int64
+	base := ""
+	for _, run := range runs {
+		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" || integrationGate(run) {
+			continue
+		}
+		var value struct {
+			Base     string      `json:"base_commit"`
+			Continue *mergedNext `json:"continue"`
+		}
+		_ = json.Unmarshal([]byte(run.Result), &value)
+		found := value.Base
+		if mergeContinue(run) != nil {
+			found = value.Continue.Base
+		}
+		if found == "" {
+			found = run.BaseCommit
+		}
+		if found != "" && run.ID >= best {
+			best, base = run.ID, found
+		}
+	}
+	return base
+}
+
+func (e *Engine) sourceReady(ctx context.Context, repo *gitops.Repo, source treeSource) string {
+	if source.commit == "" {
+		return "recorded commit missing"
+	}
+	head, err := repo.WorktreeHead(ctx, source.path)
+	if err != nil {
+		return "worktree head unreadable"
+	}
+	ancestor, err := repo.IsAncestor(ctx, source.commit, head)
+	if err != nil || !ancestor {
+		return "recorded commit is not an ancestor of HEAD"
+	}
+	dirty, err := repo.Dirty(ctx, source.path)
+	if err != nil {
+		return "worktree status unreadable"
+	}
+	if !dirty && head == source.base {
+		return "nothing to keep"
+	}
+	return ""
+}
+
+func (e *Engine) dropSource(ctx context.Context, task graph.Task, source treeSource) error {
+	if err := e.deps.Git.RemoveWorktree(ctx, source.path, source.branch); err != nil {
+		return err
+	}
+	return os.RemoveAll(e.attemptOutputs(task, source.attempt))
+}
+
+func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, source treeSource) (bool, error) {
+	if err := carryDirty(ctx, repo, source.path, a.task.GoalID, a.task.ID, source.attempt); err != nil {
+		return false, err
+	}
+	merged, incorporated, err := e.mergeIfMoved(ctx, repo, source.path, source.base)
+	if err != nil {
+		if skip, ok := err.(inheritSkip); ok {
+			e.warnInherit(a, skip.reason)
+			return false, nil
+		}
+		return false, err
+	}
+	return e.finishAdopt(ctx, a, repo, runs, source.attempt, source.base, merged, incorporated)
+}
+
+func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, from int, oldBase string, merged bool, incorporated string) (bool, error) {
+	if incorporated == "" {
+		return false, errors.New("incorporated head missing")
+	}
+	if e.afterSelectedHead != nil {
+		e.afterSelectedHead(ctx, incorporated)
+	}
+	treeHead, err := repo.WorktreeHead(ctx, a.worktree)
+	if err != nil {
+		return false, err
+	}
+	a.base = incorporated
+	conv, continued, talkID := e.bindTalk(ctx, a, runs, from, treeHead, oldBase, merged, oldBase)
+	a.conversation = conv
+	a.outputOnly = continued
+	inherited := map[string]any{
+		"attempt":      from,
+		"head":         treeHead,
+		"conversation": talkID,
+	}
+	if packetBase := conversationBase(conv); packetBase != "" {
+		inherited["packet_base"] = packetBase
+	}
+	a.result = map[string]any{"base_commit": a.base, "inherited": inherited}
+	return true, nil
+}
+
+func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run, from int, head, oldBase string, merged bool, mergedFrom string) (*agent.Conversation, bool, int64) {
+	kind, budget := sourceFailure(runs, from)
+	if a.packet.Previous != nil && a.packet.Previous.Failure != "" {
+		kind = graph.Failure(a.packet.Previous.Failure)
+	}
+	if !keepsTalk(kind, budget) {
+		e.markInheritedPacket(a, head)
+		return nil, false, 0
+	}
+	conv, talkID, err := e.loadTalk(ctx, runs, from)
+	if err != nil {
+		e.deps.Logger.Warn("inherit conversation unavailable", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", err.Error())
+		e.markInheritedPacket(a, head)
+		return nil, false, 0
+	}
+	gate, findings := "", []agent.Finding(nil)
+	if a.packet.Previous != nil {
+		gate, findings = a.packet.Previous.GateOutput, a.packet.Previous.Findings
+	}
+	a.feedback = attemptNotice(a.task.Attempt, string(kind), head, a.base, mergedFrom, merged, gate, findings)
+	if oldBase == "" {
+		oldBase = a.base
+	}
+	return conv, true, talkID
+}
+
+func (e *Engine) markInheritedPacket(a *attemptState, head string) {
+	if a.packet.Previous == nil {
+		a.packet.Previous = &agent.PreviousAttempt{}
+	}
+	a.packet.Previous.SalvagePatch = ""
+	a.packet.Previous.InheritedWorktree = fmt.Sprintf("yes (HEAD %s, base %s)", shortID(head), shortID(a.base))
+}
+
+func keepsTalk(kind graph.Failure, budget string) bool {
+	switch kind {
+	case graph.MergedGateFailed, graph.MergeRaced:
+		return true
+	case graph.BudgetExhausted:
+		return budget == "limit"
+	default:
+		return false
+	}
+}
+
+func sourceFailure(runs []store.Run, attempt int) (graph.Failure, string) {
+	var kind graph.Failure
+	budget := ""
+	for _, run := range runs {
+		if run.Attempt != attempt || run.Stage == "maestro" || run.Failure == "" {
+			continue
+		}
+		if run.Failure == graph.Interrupted || run.Failure == graph.ProviderUnavailable || run.Failure == graph.ProviderRejected || run.Failure == graph.NeedsInput {
+			continue
+		}
+		kind = run.Failure
+		if run.Failure == graph.BudgetExhausted {
+			var value struct {
+				Budget string `json:"budget"`
+			}
+			_ = json.Unmarshal([]byte(run.Result), &value)
+			budget = value.Budget
+		}
+	}
+	return kind, budget
+}
+
+func (e *Engine) loadTalk(ctx context.Context, runs []store.Run, attempt int) (*agent.Conversation, int64, error) {
+	bases := attemptBases(runs, attempt)
+	var last error
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Attempt != attempt || run.Stage != "implement" {
+			continue
+		}
+		conversation, err := talkFromRun(ctx, e, run.ID, bases)
+		if err != nil {
+			last = err
+			continue
+		}
+		return conversation, run.ID, nil
+	}
+	if last == nil {
+		last = errors.New("implement request missing")
+	}
+	return nil, 0, last
+}
+
+func talkFromRun(ctx context.Context, e *Engine, runID int64, bases []string) (*agent.Conversation, error) {
+	events, err := e.deps.Store.Events(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	conversation, found, err := conversationFromEvents(events)
+	if err != nil {
+		return nil, err
+	}
+	if !found || conversation == nil || len(conversation.Items) == 0 {
+		return nil, errors.New("implement request missing")
+	}
+	item := conversation.Items[0]
+	valid := item.Kind == "message" && item.Role == "user" && strings.HasPrefix(item.Text, "# Goal\n")
+	if !valid || !packetNamesBase(item.Text, bases) {
+		return nil, errors.New("invalid implement packet")
+	}
+	return conversation, nil
+}
+
+func attemptBases(runs []store.Run, attempt int) []string {
+	_, base := recordedCommit(runs, attempt, 0)
+	bases := []string{base}
+	for _, run := range runs {
+		if run.Attempt != attempt {
+			continue
+		}
+		var value struct {
+			Base      string `json:"base_commit"`
+			Inherited struct {
+				PacketBase string `json:"packet_base"`
+			} `json:"inherited"`
+		}
+		if json.Unmarshal([]byte(run.Result), &value) != nil {
+			continue
+		}
+		bases = append(bases, value.Base, value.Inherited.PacketBase, run.BaseCommit)
+	}
+	return bases
+}
+
+func packetNamesBase(text string, bases []string) bool {
+	for _, base := range bases {
+		if base != "" && strings.Contains(text, "\nbase_commit: "+base+"\n") {
+			return true
+		}
+	}
+	return false
+}
+
+func conversationBase(conv *agent.Conversation) string {
+	if conv == nil || len(conv.Items) == 0 {
+		return ""
+	}
+	const key = "\nbase_commit: "
+	text := conv.Items[0].Text
+	at := strings.Index(text, key)
+	if at < 0 {
+		return ""
+	}
+	rest := text[at+len(key):]
+	end := strings.IndexByte(rest, '\n')
+	if end < 0 {
+		return strings.TrimSpace(rest)
+	}
+	return strings.TrimSpace(rest[:end])
+}
+
+func (e *Engine) warnInherit(a *attemptState, reason string) {
+	e.deps.Logger.Warn("inherit skipped", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", reason)
+}
+
+func attemptNotice(n int, failure, head, base, oldBase string, merged bool, gate string, findings []agent.Finding) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Attempt %d\n\n앞 attempt가 `%s`로 끝났다. 엔진이 그 worktree를 이어받았다 (HEAD `%s`, base `%s`). `git status`·`git diff %s`로 확인하고 계속하라.",
+		n, failure, shortID(head), shortID(base), base)
+	if merged {
+		fmt.Fprintf(&b, " 통합 브랜치가 `%s`에서 `%s`로 움직여 엔진이 그 head를 병합했다.", shortID(oldBase), shortID(base))
+	}
+	if gate != "" {
+		section := "\n\n# Gate output\n\n" + gate
+		if len(section) > gateOutputLimit {
+			section = clipRunes(section, gateOutputLimit)
+		}
+		b.WriteString(section)
+	}
+	if len(findings) > 0 {
+		b.WriteString("\n\n# Previous findings\n\n")
+		for i, finding := range findings {
+			data, _ := json.Marshal(finding)
+			fmt.Fprintf(&b, "%d. %s\n", i+1, data)
+		}
+	}
+	return b.String()
+}
+
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+func clipRunes(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + "\n[truncated]"
+}
+
+func (e *Engine) treeHead(ctx context.Context, worktree string) (string, error) {
+	repo, err := gitops.Open(ctx, e.deps.ProjectPath, e.deps.Branch)
+	if err != nil {
+		return "", err
+	}
+	return repo.WorktreeHead(ctx, worktree)
+}

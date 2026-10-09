@@ -30,6 +30,7 @@ func (wakeClock) Wait(ctx context.Context, _ time.Duration) error {
 }
 
 func TestWakePortTriggersTick(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -92,6 +93,7 @@ func readTickByte(t *testing.T, conn net.Conn) {
 }
 
 func TestWakePortInUseRefusesRun(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +192,7 @@ func wakeWriteSnapshot(s *store.Store, command string) error {
 }
 
 func TestWritesConnectWakePort(t *testing.T) {
+	t.Parallel()
 	for _, command := range []string{"task answer", "task retry", "task tell", "goal add", "goal update", "goal close"} {
 		t.Run(command, func(t *testing.T) { testWakeWrite(t, command, false, false) })
 		t.Run(command+"/engine off", func(t *testing.T) { testWakeWrite(t, command, false, true) })
@@ -274,6 +277,7 @@ func testWakeWrite(t *testing.T, command string, uiPost, closed bool) {
 }
 
 func TestWakePortDropsFailedClients(t *testing.T) {
+	t.Parallel()
 	conn, peer := net.Pipe()
 	defer peer.Close()
 	port := &wakePort{clients: map[net.Conn]bool{conn: true}}
@@ -291,6 +295,7 @@ func TestWakePortDropsFailedClients(t *testing.T) {
 }
 
 func TestFailedWritesDoNotConnectWakePort(t *testing.T) {
+	t.Parallel()
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

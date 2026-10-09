@@ -11,7 +11,9 @@ import (
 )
 
 func TestRebuildPendingReleaseAfterSwitch(t *testing.T) {
+	t.Parallel()
 	t.Run("building admits and failure keeps release", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
 		f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 			return writeSubmit("core/change.go", "change\n"), nil
@@ -47,6 +49,7 @@ func TestRebuildPendingReleaseAfterSwitch(t *testing.T) {
 		}
 	})
 	t.Run("pending defers to child startup", func(t *testing.T) {
+		t.Parallel()
 		finishImplement := make(chan struct{})
 		f, finishGate := newWaitingBuild(t, finishImplement)
 		h := enableRelease(f)

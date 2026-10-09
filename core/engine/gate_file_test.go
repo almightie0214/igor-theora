@@ -39,8 +39,10 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"fail", "missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.e.deps.Limits.MaxAttempts = 1
+			f.e.deps.Limits.MaxFixRounds = 1
 			head := ""
 			f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 				switch mode {
@@ -111,6 +113,7 @@ func TestMissingGateFileFailsGate(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			if mode == "missing" {
 				f.gitCmd("rm", "theora.gate.json")

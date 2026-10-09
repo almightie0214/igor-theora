@@ -30,6 +30,7 @@ func (a *recordedActions) AddGoal(data []byte) error     { return a.record("add_
 func (a *recordedActions) UpdateGoal(data []byte) error  { return a.record("update_goal", string(data)) }
 
 func TestMaestroToolsCallActions(t *testing.T) {
+	t.Parallel()
 	t.Run("ordered add and answer", func(t *testing.T) {
 		goal := `{"id":"next","title":"Next","spec":"Work","tasks":[]}`
 		s, p := testSpec(t, response(call("add_goal", `{"goal":`+goal+`}`), call("answer", `{"text":"Use the specified path"}`), call("retry", `{}`)))
@@ -142,6 +143,7 @@ func testMaestroRestartMode(t *testing.T) {
 }
 
 func TestMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, args string }{
 		{"answer", `{}`}, {"answer", `{"text":null}`}, {"answer", `{"text":42}`}, {"reply", `{"text":" "}`},
 		{"escalate", `{"reason":"ok","extra":true}`}, {"retry", `{"text":"bad"}`},
@@ -168,6 +170,7 @@ func TestMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 }
 
 func TestMaestroRoleContract(t *testing.T) {
+	t.Parallel()
 	contracts := filepath.Join("..", "..", "roles")
 	data, err := os.ReadFile(filepath.Join(contracts, "maestro", "agent.md"))
 	if err != nil {

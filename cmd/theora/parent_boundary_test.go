@@ -20,6 +20,7 @@ import (
 )
 
 func TestRunParentStopsOnConfigurationError(t *testing.T) {
+	t.Parallel()
 	binary := buildChild(t, `package main
 import "os"
 func main(){os.Exit(2)}`)
@@ -36,6 +37,7 @@ func main(){os.Exit(2)}`)
 }
 
 func TestRunParentStopsRepeatedFailedReplacement(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	next := runtimeChild(t, dir, buildChild(t, `package main
 import "os"
@@ -66,6 +68,7 @@ func parentDirectoryLink(t *testing.T, target, link string) {
 }
 
 func TestNextChildBinaryPathBoundary(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runtimeDir := filepath.Join(dir, ".theora", "runtime")
 	binary := filepath.Join(runtimeDir, "child.exe")
@@ -106,6 +109,7 @@ func TestNextChildBinaryPathBoundary(t *testing.T) {
 }
 
 func TestNextChildBinaryCanonicalRuntime(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "marker"), "")
 	target := t.TempDir()
@@ -127,6 +131,7 @@ func TestNextChildBinaryCanonicalRuntime(t *testing.T) {
 }
 
 func TestRunParentCancellationDuringMaestro(t *testing.T) {
+	t.Parallel()
 	binary := buildChild(t, `package main
 import "os"
 func main(){os.Exit(1)}`)
@@ -165,6 +170,7 @@ func main(){os.Exit(1)}`)
 }
 
 func TestParentFailuresOnlyCountsInvokedQueries(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, err := store.Open(filepath.Join(dir, "empty.sqlite3"))
 	if err != nil {
@@ -210,6 +216,7 @@ func TestParentFailuresOnlyCountsInvokedQueries(t *testing.T) {
 }
 
 func TestRunChildRestartJoinedWithCleanupError(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	err := errors.Join(&engine.ErrRestartInto{Binary: "next.exe"}, errors.New("remove run lock"))
 	code, err := runChild(context.Background(), dir, err)

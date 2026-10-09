@@ -21,12 +21,19 @@ import (
 )
 
 func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {
+	if len(args) > 0 {
+		id, err := resolveGoalArg(ctx, s, args[0])
+		if err != nil {
+			return err
+		}
+		args = []string{id}
+	}
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return err
 	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "ID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
+	fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
 	found := len(args) == 0
 	for _, goal := range goals {
 		if len(args) > 0 && goal.ID != args[0] {
@@ -37,7 +44,7 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(table, "%s\t%s\t-\t-\t-\t-\n", goal.ID, graph.GoalStatus(tasks))
+		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t-\t-\n", goal.Seq, goal.ID, graph.GoalStatus(tasks))
 		for _, task := range tasks {
 			if err := taskRow(ctx, s, task, table); err != nil {
 				return err
@@ -74,18 +81,9 @@ func releaseOutput(ctx context.Context, s *store.Store, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var view releaseView
-	if run.Result != "" {
-		if err := json.Unmarshal([]byte(run.Result), &view); err != nil {
-			return fmt.Errorf("read release run %d result: %w", run.ID, err)
-		}
-	}
-	if view.PR == 0 {
-		events, err := s.Events(ctx, run.ID)
-		if err != nil {
-			return err
-		}
-		view.PR, view.URL = releasePRFromEvents(events)
+	view, steps, err := releaseRunView(ctx, s, run)
+	if err != nil {
+		return err
 	}
 	number := ""
 	if view.PR > 0 {
@@ -96,7 +94,7 @@ func releaseOutput(ctx context.Context, s *store.Store, out io.Writer) error {
 		at = run.StartedAt
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nRELEASE\nPR %s %s  %s  %s\n", number, view.URL, releaseOutcome(run, view), at.Format(time.RFC3339))
+	fmt.Fprintf(&b, "\nRELEASE\nPR %s %s  %s  %s\n", number, view.URL, releaseLabel(run, view, steps), at.Format(time.RFC3339))
 	if view.FixGoal != "" {
 		tasks, err := s.Tasks(ctx, view.FixGoal)
 		if err != nil {
@@ -108,6 +106,60 @@ func releaseOutput(ctx context.Context, s *store.Store, out io.Writer) error {
 	}
 	_, err = io.WriteString(out, b.String())
 	return err
+}
+
+func releaseRunView(ctx context.Context, s *store.Store, run store.Run) (releaseView, []string, error) {
+	var view releaseView
+	if run.Result != "" {
+		if err := json.Unmarshal([]byte(run.Result), &view); err != nil {
+			return releaseView{}, nil, fmt.Errorf("read release run %d result: %w", run.ID, err)
+		}
+	}
+	events, err := s.Events(ctx, run.ID)
+	if err != nil {
+		return releaseView{}, nil, err
+	}
+	if view.PR == 0 {
+		view.PR, view.URL = releasePRFromEvents(events)
+	}
+	return view, releaseStepNotes(events), nil
+}
+
+func releaseStepNotes(events []store.Event) []string {
+	steps := []string{}
+	seen := map[string]bool{}
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note struct {
+			Step string `json:"release_step"`
+		}
+		if json.Unmarshal([]byte(event.Payload), &note) != nil || note.Step == "" || seen[note.Step] {
+			continue
+		}
+		seen[note.Step] = true
+		steps = append(steps, note.Step)
+	}
+	return steps
+}
+
+func releaseCurrentStep(steps []string) string {
+	if len(steps) == 0 {
+		return ""
+	}
+	return steps[len(steps)-1]
+}
+
+func releaseLabel(run store.Run, view releaseView, steps []string) string {
+	label := releaseOutcome(run, view)
+	if run.Status != "running" {
+		return label
+	}
+	if step := releaseCurrentStep(steps); step != "" {
+		return label + " " + step
+	}
+	return label
 }
 
 func releaseOutcome(run store.Run, view releaseView) string {
@@ -234,7 +286,11 @@ func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Wr
 func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writer) error {
 	goal := ""
 	if len(args) > 0 {
-		goal = args[0]
+		id, err := resolveGoalArg(ctx, s, args[0])
+		if err != nil {
+			return err
+		}
+		goal = id
 	}
 	rows, err := s.Usage(ctx, goal)
 	if err != nil {
@@ -264,7 +320,7 @@ func taskRow(ctx context.Context, s *store.Store, task graph.Task, out io.Writer
 	if len(runs) > 0 {
 		stage = runs[len(runs)-1].Stage
 	}
-	_, err = fmt.Fprintf(out, "%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.GoalID, task.ID, task.Status, task.Attempt, stage, displayCell(task.BlockedReason), displayCell(task.MergedCommit))
+	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, task.Status, task.Attempt, stage, displayCell(task.BlockedReason), displayCell(task.MergedCommit))
 	return err
 }
 
@@ -289,7 +345,7 @@ type logEntry struct {
 }
 
 func logOutput(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
-	ref, err := taskReference(a.values[0])
+	ref, err := resolveTaskArg(ctx, s, a.values[0])
 	if err != nil {
 		return 2, err
 	}

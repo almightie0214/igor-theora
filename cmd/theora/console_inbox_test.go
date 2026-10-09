@@ -11,6 +11,7 @@ import (
 )
 
 func TestConsoleInboxDropsResolvedMaestro(t *testing.T) {
+	t.Parallel()
 	t.Run("escalate", consoleInboxEscalateResolves)
 	t.Run("limit", consoleInboxLimitReached)
 	t.Run("decision", consoleInboxDecisionUntilDone)

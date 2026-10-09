@@ -16,6 +16,7 @@ import (
 )
 
 func TestLoginAddsNextAccount(t *testing.T) {
+	t.Parallel()
 	t.Run("append", checkLoginAppend)
 	t.Run("duplicate account id", func(t *testing.T) { checkDuplicateLogin(t, "same-id", "other@example.com") })
 	t.Run("duplicate email", func(t *testing.T) { checkDuplicateLogin(t, "different-id", "one@example.com") })
@@ -147,6 +148,7 @@ func checkLoginOtherProvider(t *testing.T) {
 }
 
 func TestLogoutAccountRemovesFileAndOrder(t *testing.T) {
+	t.Parallel()
 	project, dir := accountProject(t)
 	if code, _, stderr := invoke(t, project, "init"); code != 0 {
 		t.Fatal(stderr)
@@ -205,6 +207,7 @@ func checkLogoutNamedAccount(t *testing.T) {
 }
 
 func TestAccountLoginFailureCleanup(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		run  func(context.Context, string) error
@@ -281,6 +284,7 @@ func checkAccountOrderWriteFailure(t *testing.T) {
 }
 
 func TestLogoutRejectsInvalidAccount(t *testing.T) {
+	t.Parallel()
 	project, dir := accountProject(t)
 	if code, _, stderr := invoke(t, project, "init"); code != 0 {
 		t.Fatal(stderr)

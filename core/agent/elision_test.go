@@ -14,6 +14,7 @@ import (
 )
 
 func TestElisionStubKeepsHead(t *testing.T) {
+	t.Parallel()
 	args := `{"path":"` + strings.Repeat("글", 90) + `"}`
 	items := []codex.Item{
 		{Kind: "message", Role: "user", Text: "packet"},
@@ -40,6 +41,7 @@ func TestElisionStubKeepsHead(t *testing.T) {
 }
 
 func TestItemsAppendOnlyUntilCompaction(t *testing.T) {
+	t.Parallel()
 	s, _ := testSpec(t,
 		response(call("write_file", `{"path":"file","content":"first\nsecond\n"}`)),
 		response(call("read_file", `{"path":"file"}`), call("list_dir", `{"path":"."}`)),

@@ -158,6 +158,27 @@ func (r *Repo) treeRegistration(ctx context.Context, path, branch string) (bool,
 	return registered, nil
 }
 
+// Registration reads an in-progress move. The ownership file may still name the
+// branch from before a rename while git has the path checked out on the new branch.
+func (r *Repo) Registration(ctx context.Context, path string) (registered, owner string, err error) {
+	path, err = r.treePath(path)
+	if err != nil {
+		return "", "", err
+	}
+	data, readErr := os.ReadFile(path + ".owner")
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return "", "", fmt.Errorf("read worktree ownership: %w", readErr)
+	}
+	branch, ok, err := r.RegisteredBranch(ctx, path)
+	if err != nil {
+		return "", "", err
+	}
+	if !ok {
+		branch = ""
+	}
+	return branch, string(data), nil
+}
+
 func (r *Repo) RemoveWorktree(ctx context.Context, path, branch string) error {
 	if branch == "" {
 		return r.removeMaestroTree(ctx, path)
@@ -172,13 +193,18 @@ func (r *Repo) RemoveWorktree(ctx context.Context, path, branch string) error {
 	return r.removeTree(ctx, path, branch)
 }
 
+func (r *Repo) removeRegistered(ctx context.Context, path string) error {
+	_, err := r.run(ctx, r.path, nil, nil, "worktree", "remove", "--force", path)
+	return err
+}
+
 func (r *Repo) removeTree(ctx context.Context, path, branch string) error {
 	registered, err := r.treeRegistration(ctx, path, branch)
 	if err != nil {
 		return err
 	}
 	if registered {
-		if _, err := r.run(ctx, r.path, nil, nil, "worktree", "remove", "--force", path); err != nil {
+		if err := r.removeRegistered(ctx, path); err != nil {
 			return err
 		}
 	} else if _, err := os.Lstat(path); !os.IsNotExist(err) {

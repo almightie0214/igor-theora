@@ -1,6 +1,7 @@
 {
   "id": "p2-fix-5",
-  "title": "Phase 2 1차 후속: live smoke에서 드러난 xAI·Claude 요청 거부",
+  "title": "xAI·Claude 요청 거부를 고친다",
+  "summary": "Phase 2 1차 후속: live smoke에서 드러난 xAI·Claude 요청 거부",
   "spec": "§16.5의 live 테스트가 둘 다 provider 거부로 실패했다. (1) `THEORA_LIVE=1 go test ./core/codex -run TestLiveSmokeXAI`: `provider_rejected (HTTP 400): {\"code\":\"[redacted]\",\"error\":\"Invalid request content: A tool_choice was set on the request but no tools were specified.\"}`. (2) `THEORA_LIVE=1 go test ./core/claude -run TestLiveSmokeClaude`: `provider_rejected (HTTP 400): {\"error\":{\"message\":\"system.1: cache_control cannot be set for empty text blocks\",\"type\":\"invalid_request_error\"}}`. DESIGN §16.3(xAI 요청)·§16.4(요청 본문)를 이 본문대로 고쳤다. 코드를 그 문장에 맞춘다. 다른 설계 변경은 금지. live 테스트는 구현자가 실행하지 않는다. 한 run의 토큰 예산이 4M이므로 탐색을 짧게 하고 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
   "tasks": [
     {

@@ -20,6 +20,7 @@ type releaseStatusCase struct {
 }
 
 func TestStatusShowsRelease(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []releaseStatusCase{
 		{name: "absent"},
 		{name: "merged", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","merged_commit":"0123456789abcdef0123456789abcdef01234567"}`, want: "PR #7 https://example.test/pull/7  merged 0123456789ab  2026-01-02T03:05:06Z\n"},
@@ -126,6 +127,7 @@ func seedStatusFixGoal(t *testing.T, s *store.Store, status string) {
 }
 
 func TestReleaseOutputErrors(t *testing.T) {
+	t.Parallel()
 	_, s := projectStore(t)
 	seedTask(t, s)
 	seedRun(t, s, "release", 1)
@@ -154,6 +156,7 @@ func TestReleaseOutputErrors(t *testing.T) {
 }
 
 func TestReleasePRIgnoresUnrelatedOrInvalidEvents(t *testing.T) {
+	t.Parallel()
 	for _, payload := range []string{
 		`bad json`,
 		`{"argv":["gh","pr","create"],"exit_code":1,"stdout":"https://example.test/pull/7"}`,

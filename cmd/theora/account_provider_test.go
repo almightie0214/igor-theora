@@ -60,6 +60,7 @@ func writeProviderOrder(t *testing.T, p *fileProvider, body string, stamp time.T
 }
 
 func TestFileProviderFollowsOrderFile(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, r.Header.Get("Authorization"))
 	}))
@@ -111,6 +112,7 @@ func TestFileProviderFollowsOrderFile(t *testing.T) {
 }
 
 func TestFileProviderAccountObjects(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"codex", "claude"} {
 		t.Run(name, func(t *testing.T) { checkAccountObjects(t, name) })
 	}
@@ -173,6 +175,7 @@ func assertAccountHeaders(t *testing.T, name, text string) {
 }
 
 func TestFileProviderAccountErrors(t *testing.T) {
+	t.Parallel()
 	for _, data := range []string{`{"access_token":`, `{"provider":"xai","access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z"}`} {
 		t.Run(data, func(t *testing.T) {
 			calls := 0
@@ -212,6 +215,7 @@ func TestFileProviderAccountErrors(t *testing.T) {
 }
 
 func TestRunWithNumberedAccountOnly(t *testing.T) {
+	t.Parallel()
 	dir := gitProject(t)
 	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
 	if err != nil {

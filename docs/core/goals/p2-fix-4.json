@@ -1,6 +1,7 @@
 {
   "id": "p2-fix-4",
-  "title": "Phase 2 1차 후속: ctx 만료로 죽은 git 명령이 ctx 오류를 돌려준다",
+  "title": "취소된 git 명령이 ctx 오류를 돌려준다",
+  "summary": "Phase 2 1차 후속: ctx 만료로 죽은 git 명령이 ctx 오류를 돌려준다",
   "spec": "§16.5 사용 확인의 scripts/check.ps1이 세 번 중 두 번 실패했다: `--- FAIL: TestRunWithOnlyXAIAuth (0.80s) / run_test.go:211: xai-only run: git worktree: exit status 1`. 단독 실행은 통과한다. 원인: 테스트는 500ms deadline 뒤 runEngine이 context.DeadlineExceeded를 돌려주길 기대하지만, 부하가 있으면 deadline이 prepare의 `git worktree` 도중에 와서 exec.CommandContext가 프로세스를 죽이고, core/gitops/repo.go의 execute는 `git worktree: exit status 1`만 감싸 ctx 오류가 사라진다. 모든 git 호출이 execute를 지나므로 그곳 한 곳에서 고친다. docs/core/DESIGN.md와 TASKS를 바꾸지 않는다. 한 run의 토큰 예산이 4M이므로 탐색을 짧게 하고 검사는 끝에 한 번 돌린 뒤 바로 submit한다.",
   "tasks": [
     {

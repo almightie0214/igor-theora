@@ -12,6 +12,7 @@ import (
 )
 
 func TestModelSwitchSkipsFirstInputInBudget(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"model", "account", "provider", "none", "old event"} {
 		t.Run(change, func(t *testing.T) {
 			first := response(call("list_dir", `{"path":"."}`))
@@ -46,6 +47,7 @@ func TestModelSwitchSkipsFirstInputInBudget(t *testing.T) {
 }
 
 func TestPriorTargetSwitchSkipsInputAcrossRuns(t *testing.T) {
+	t.Parallel()
 	reply := response(call("submit", `{"summary":"done","tests_run":[]}`))
 	reply.Provider, reply.Model, reply.Account = "codex", "next", "codex"
 	reply.Usage = codex.Usage{Input: 1000, Output: 3}
@@ -71,6 +73,7 @@ func (p *triedProvider) Complete(_ context.Context, req codex.Request) (codex.Re
 }
 
 func TestTriedUsageCounted(t *testing.T) {
+	t.Parallel()
 	for _, compact := range []bool{false, true} {
 		for _, ending := range []string{"success", "rejected", "exhausted"} {
 			t.Run(fmt.Sprintf("%v/%s", compact, ending), func(t *testing.T) { checkAgentTried(t, compact, ending) })
@@ -150,6 +153,7 @@ func checkTriedEvents(t *testing.T, ending string, err error, notes, responses i
 }
 
 func TestRequestEventOmitsFallback(t *testing.T) {
+	t.Parallel()
 	reply := response(call("submit", `{"summary":"done","tests_run":[]}`))
 	reply.Provider, reply.Model, reply.Account = "codex", "chosen", "codex-2"
 	spec, p := testSpec(t, reply)

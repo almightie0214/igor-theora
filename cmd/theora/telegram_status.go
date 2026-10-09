@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -33,12 +34,16 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 		return "", err
 	}
 	for _, r := range runs {
-		running.items = append(running.items, fmt.Sprintf("%s/%s %s r%d %s", r.GoalID, r.TaskID, r.Stage, r.Round, now.Sub(r.StartedAt).Round(time.Second)))
+		task, err := s.Task(ctx, graph.TaskRef{GoalID: r.GoalID, ID: r.TaskID})
+		if err != nil {
+			return "", err
+		}
+		running.items = append(running.items, fmt.Sprintf("T-%d %s r%d %s", task.Seq, r.Stage, r.Round, now.Sub(r.StartedAt).Round(time.Second)))
 	}
 	inbox := telegramSection{title: fmt.Sprintf("받은편지함 %d개", len(snapshot.Inbox))}
 	for _, n := range snapshot.Inbox {
 		if n["kind"] == "needs_input" {
-			inbox.items = append(inbox.items, fmt.Sprintf("%s/%s %s", n["goal"], n["task"], strings.SplitN(n["text"].(string), "\n", 2)[0]))
+			inbox.items = append(inbox.items, fmt.Sprintf("T-%d %s", n["seq"], strings.SplitN(n["text"].(string), "\n", 2)[0]))
 		}
 	}
 	quota, err := telegramQuotaStatus(ctx, s, now)

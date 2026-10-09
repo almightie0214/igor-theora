@@ -1,6 +1,7 @@
 {
   "id": "p2-release",
-  "title": "Goal 완료 뒤 release: gate → PR → reviewer run → 코멘트 → 병합 또는 fix Goal (DESIGN §17.9)",
+  "title": "Goal 완료 뒤 릴리스 (§17.9)",
+  "summary": "Goal 완료 뒤 release: gate → PR → reviewer run → 코멘트 → 병합 또는 fix Goal (DESIGN §17.9)",
   "spec": "설계는 DESIGN §17.9이며 TASKS의 `release-config`·`release-store`·`release-hosting`·`release-review`·`release-run`·`release-status` 항목이 Task 명세다. 순서는 config·store·hosting(독립) → review(store 뒤) → run(넷 뒤) → status다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 실제 gh를 부르지 않는다 (gh가 없는 환경에서도 go test ./...가 통과한다). §5 schema 블록과 §11 설정 예시는 테스트가 파싱하므로 코드와 같은 Task에서 함께 고친다.",
   "tasks": [
     {

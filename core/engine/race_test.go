@@ -45,6 +45,7 @@ func moveBranchDuringGate(project, limitText string) error {
 }
 
 func TestE2EMergeRacesStayInOneRun(t *testing.T) {
+	t.Parallel()
 	for _, races := range []int{1, 3, 4} {
 		t.Run(strconv.Itoa(races), func(t *testing.T) {
 			t.Parallel()

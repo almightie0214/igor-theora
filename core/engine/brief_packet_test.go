@@ -12,6 +12,7 @@ import (
 )
 
 func TestBriefPacketConversationWindow(t *testing.T) {
+	t.Parallel()
 	f := newBriefFixture(t, oneTask())
 	now := f.clock.Now()
 	for i := 1; i <= 13; i++ {
@@ -43,6 +44,7 @@ func TestBriefPacketConversationWindow(t *testing.T) {
 }
 
 func TestBriefTaskAndLogViews(t *testing.T) {
+	t.Parallel()
 	f := newBriefFixture(t, oneTask())
 	actions := briefActions{ctx: f.ctx, e: f.e, id: 1}
 	for i := 1; i <= 2; i++ {
@@ -78,6 +80,7 @@ func TestBriefTaskAndLogViews(t *testing.T) {
 }
 
 func TestBriefInboxDropsResolvedMaestro(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "old", Touches: []string{"old.txt"}}, {ID: "picked", Touches: []string{"picked.txt"}}, {ID: "held", Touches: []string{"held.txt"}}}, nil)
 	inboxMarkDone(f, "old")
 	inboxMaestro(f, "old", `{"action":"escalate","reason":"stale-escalate"}`)
@@ -121,6 +124,7 @@ func briefInboxText(packet string) string {
 }
 
 func TestBriefReadRejectsUnknownTargets(t *testing.T) {
+	t.Parallel()
 	f := newBriefFixture(t, oneTask())
 	actions := briefActions{ctx: f.ctx, e: f.e, id: 1}
 	if _, err := actions.Log("g1/absent", 30); err == nil {
