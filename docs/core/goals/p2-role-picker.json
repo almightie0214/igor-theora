@@ -7,11 +7,12 @@
     {
       "id": "model-windows",
       "title": "세 provider 창 크기 카탈로그",
-      "spec": "읽을 DESIGN 절: §17.34-1·§17.34-4의 1(정본), §17.31-1(지금의 카탈로그 보관), §17.1(ResolveContextTokens 순서), §3.1·§3.2. 규칙: (1) core/codex의 Client.ModelIDs를 ModelWindows(ctx) (map[string]int, error)로 바꾼다: 키는 data[].id, 값은 max_input_tokens, 없으면 context_length, 둘 다 없으면 0. (2) config.ResolveContextTokens의 카탈로그 단계에서 provider == codex 조건을 없앤다. (3) cmd/theora consoleModelNames가 claude·xai도 Catalog를 채우고(0보다 큰 값만), consoleControl이 보관하는 catalog는 세 provider의 합이며 roleWindows는 보관이 없으면 역할에 쓰인 provider마다 한 번 받는다. (4) run.go runRoles의 client 인자를 func(provider string) (*codex.Client, error)로 바꾸고 역할(fallback 포함)에 쓰인 provider마다 카탈로그를 받아 합친다(codex는 Catalog, 나머지는 ModelWindows, 실패는 Info 로그 후 진행). 완료 조건 테스트 이름과 단언은 §17.34-4의 1을 따른다.",
+      "spec": "읽을 DESIGN 절: §17.34-1·§17.34-4의 1(정본), §17.31-1(지금의 카탈로그 보관), §17.1(ResolveContextTokens 순서), §3.1·§3.2. 규칙: (1) core/codex의 Client.ModelIDs를 ModelWindows(ctx) (map[string]int, error)로 바꾼다: 키는 data[].id, 값은 max_input_tokens, 없으면 context_length, 둘 다 없으면 0. 지금 호출처(console_settings.go, core/claude/models_test.go, core/codex/quota_test.go)도 고친다. (2) config.ResolveContextTokens의 카탈로그 단계에서 provider == codex 조건을 없앤다. (3) cmd/theora consoleModelNames가 claude·xai도 Catalog를 채우고(0보다 큰 값만), consoleControl이 보관하는 catalog는 세 provider의 합이며 보관은 provider마다 받았는지를 따로 적고 roleWindows는 역할에 쓰인 provider 중 아직 받지 않은 provider만 한 번씩 받는다(합친 map의 nil 검사가 아니다). (4) run.go runRoles의 client 인자를 func(provider string) (*codex.Client, error)로 바꾸고 역할(fallback 포함)에 쓰인 provider마다 카탈로그를 받아 합친다(codex는 Catalog, 나머지는 ModelWindows, 실패는 Info 로그 후 진행). 완료 조건 테스트 이름과 단언은 §17.34-4의 1을 따른다.",
       "deps": [],
       "touches": [
         "core/codex/",
         "core/config/",
+        "core/claude/models_test.go",
         "cmd/theora/",
         "core/policy/",
         "docs/core/DESIGN.md"
@@ -20,8 +21,10 @@
     {
       "id": "role-picker",
       "title": "모델 목록·fast 아이콘·사용 모델 드롭다운",
-      "spec": "읽을 DESIGN 절: §17.34-2·§17.34-3·§17.34-4의 2(정본), §17.31-2·§17.31-2b(지금의 자동 저장·드래그·보일 모델 규칙), §3.1. 규칙: (1) views.js roleEntry에서 .model-edit 영역(select·fast 체크박스·고급·↑↓·삭제)을 없애고 .model-name 아래 떠 있는 .model-menu(listbox, provider 그룹, 후보 = 사용 모델 ∪ 설정 모델, ✓, (목록에 없음), babysitter 끄기, 맨 아래 위로·아래로·삭제)를 그린다. (2) 모델 이름 왼쪽 .fast-toggle(aria-pressed, codex가 아니면 disabled)이 service_tier를 바꾸고 자동 저장한다. (3) 창을 모르는 모델이나 context_tokens>0 항목에만 줄 아래 숫자 칸(0이면 저장하지 않음). (4) + 모델 추가 위 1px 구분선. (5) '변경은 다음 theora run 시작부터 적용' 문구를 Role 카드와 설정 머리에서 없앤다. (6) 보일 모델 카드를 '사용 모델 · N개 ▾'(비면 '전부') 드롭다운 .shown-menu로 바꾼다(체크박스·상태 문구·새 모델 갱신, 설정 모델 disabled). 드래그·자동 저장·409/400 처리는 그대로다. 완료 조건 테스트 이름과 단언은 §17.34-4의 2를 따른다.",
-      "deps": ["model-windows"],
+      "spec": "읽을 DESIGN 절: §17.34-2·§17.34-3·§17.34-4의 2(정본), §17.31-2·§17.31-2b(지금의 자동 저장·드래그·보일 모델 규칙), §3.1. 규칙: (1) views.js roleEntry에서 .model-edit 영역(select·fast 체크박스·고급·↑↓·삭제)을 없애고 .model-name 아래 떠 있는 .model-menu(listbox, provider 그룹, 후보 = 사용 모델 ∪ 설정 모델, ✓, (목록에 없음), babysitter 끄기, 맨 아래 위로·아래로·삭제)를 그린다. (2) 모델 이름 왼쪽 .fast-toggle(aria-pressed, codex가 아니면 disabled)이 service_tier를 바꾸고 자동 저장한다. (3) 창을 모르는 모델이나 context_tokens>0 항목에만 줄 아래 숫자 칸(모델 창과 칸 값이 모두 0일 때만 저장하지 않음. 창을 아는 모델의 칸을 0으로 지우면 저장). (4) + 모델 추가 위 1px 구분선. (5) '변경은 다음 theora run 시작부터 적용' 문구를 Role 카드와 설정 머리에서 없앤다. (6) 보일 모델 카드를 '사용 모델 · N개 ▾'(비면 '전부') 드롭다운 .shown-menu로 바꾼다(체크박스·상태 문구·새 모델 갱신, 설정 모델 disabled, 다시 그려도 열림 상태와 포커스 유지). 드래그·자동 저장·409/400 처리는 그대로다. 완료 조건 테스트 이름과 단언은 §17.34-4의 2를 따른다.",
+      "deps": [
+        "model-windows"
+      ],
       "touches": [
         "cmd/theora/console",
         "cmd/theora/",
