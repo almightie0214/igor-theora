@@ -34,7 +34,7 @@ func TestConsoleGoalOrder(t *testing.T) {
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/snapshot")), &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"b-open", "a-open", "z-done", "c-closed"}
+	want := []string{"b-open", "a-open", "c-closed", "z-done"}
 	if ids := consoleRowIDs(snapshot.Goals); !reflect.DeepEqual(ids, want) {
 		t.Fatal(ids, want)
 	}
@@ -58,7 +58,7 @@ func TestConsoleGoalOrder(t *testing.T) {
 
 func seedConsoleOrder(t *testing.T, s *store.Store) {
 	ctx := context.Background()
-	for _, id := range []string{"a-open", "c-closed", "b-open", "z-done"} {
+	for _, id := range []string{"z-done", "a-open", "c-closed", "b-open"} {
 		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(`{"id":%q,"title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec"}]}`, id)))
 		if err != nil {
 			t.Fatal(err)
@@ -162,6 +162,28 @@ func TestConsoleSettingsSkipsModels(t *testing.T) {
 		t.Fatal(out.Code, out.Body, calls)
 	}
 	checkSettingsModelsAssets(t, h)
+}
+
+func TestConsoleSettingsModelsNoCandidates(t *testing.T) {
+	t.Parallel()
+	_, _, c, h := writeConsole(t)
+	c.models = func(context.Context, string, string) []string { return nil }
+	var settings struct{ Models map[string][]string }
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {
+		t.Fatal(err)
+	}
+	var choices map[string][]string
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings/models")), &choices); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(choices, settings.Models) || len(choices) != 3 {
+		t.Fatal("missing configured model fallback", choices, settings.Models)
+	}
+	for provider, names := range choices {
+		if names == nil {
+			t.Fatal("model list must be an array", provider)
+		}
+	}
 }
 
 func checkSettingsModelsAccess(t *testing.T, h http.Handler) {
