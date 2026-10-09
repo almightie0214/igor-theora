@@ -81,7 +81,7 @@ func TestUsageAccountPanelFields(t *testing.T) {
 	}
 	views := servedConsoleText(t, h, "/static/views.js")
 	panel := consoleTextSection(t, views, "export function accountPanel", "const projectProgress")
-	requireConsoleText(t, panel, "분석", "쿼터 ·", "q.plan", "q.credits", "q.provider==='codex'", "w.resets_at", "q.observed_at", "q.error", "q.error_at", "relative(w.resets_at)", "stamp(w.resets_at)", "w.used_percent", "quotaTone(w)")
+	requireConsoleText(t, panel, "분석", "쿼터 ·", "q.plan", "q.credits", "q.provider==='codex'", "w.resets_at", "q.observed_at", "q.error", "q.error_at", "resetText(w.resets_at)", "w.used_percent", "quotaTone(w)")
 	rows := consoleTextSection(t, views, "export function accountUsage", "export function accountPanel")
 	requireConsoleText(t, rows, "class=\"group\"", "accounts.length", "q.connected", "data-usage-account", "quota-line", "quotaValue(w)", "theora login --provider", "/settings/accounts")
 	usage := consoleTextSection(t, views, "export function usage(data,", "export function taskOverview")

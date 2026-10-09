@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false,releaseTimer:null,releaseScrolled:false};
+const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,releaseTimer:null,releaseScrolled:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -29,7 +29,7 @@ $('close-detail').onclick=()=>{clearTaskDetail();paintPagePanel();};
 $('expand').onclick=()=>$('detail').classList.toggle('expanded');
 $('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));raw.classList.toggle('btn-accent',raw.getAttribute('aria-pressed')==='true');state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
 for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{
- $('detail-log').hidden=button.dataset.detailTab!=='log';$('log-tools').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
+ $('detail-log').hidden=button.dataset.detailTab!=='log';$('raw').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
  for (const item of document.querySelectorAll('[data-detail-tab]')) item.classList.toggle('active', item===button);
 };
 async function get(path) {
@@ -53,9 +53,12 @@ function scrollReleaseCard() {
   card.scrollIntoView();
 }
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=V.icons[el.dataset.icon]||'';}
+const narrowTables=window.matchMedia('(width < 640px)');
+narrowTables.addEventListener('change',()=>markSelected());
+function boardColumns(){return narrowTables.matches?3:$('detail').hidden?7:4;}
 function markSelected(){
  for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
- for(const cell of document.querySelectorAll('tr.group td'))cell.colSpan=$('detail').hidden?7:4;
+ for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
 }
 function header(d) {
   drawReleaseChip(d);
@@ -93,11 +96,17 @@ function quotas() {
  const q=V.quotaChoice(state.quotas,state.quota);
  if (!q) return;
  const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
- const open=$('quota-menu')?.open;
  const pct=top?`<strong class="quota-pct">${top.used_percent}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
- const refreshAttrs=state.quotaPending?'disabled aria-busy="true"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'';
- const refresh=`<button data-action="quota" class="btn" ${refreshAttrs}>${V.icons.refresh}<span>${state.quotaPending?'조회 중…':'새로고침'}</span></button>`;
- $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list">${refresh}${[...new Set(state.quotas.map(p=>p.provider))].map(provider=>`<button data-quota="${V.esc(provider)}">${V.esc(provider)} 선택</button>`).join('')}${state.quotas.map(V.quotaDetails).join('')}</div></details>`;
+ const refreshAttrs=state.quotaPending?'disabled aria-busy="true" title="조회 중…"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'title="한도 새로고침"';
+ const refresh=`<button data-action="quota" class="icon-btn" aria-label="한도 새로고침" ${refreshAttrs}>${V.icons.refresh}</button>`;
+ const html=`<details id="quota-menu"><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list"><div class="quota-list-head"><strong>한도</strong>${refresh}</div>${state.quotas.map(row=>V.quotaDetails(row,q.key)).join('')}</div></details>`;
+ if (html===state.quotaHTML) return;
+ const open=$('quota-menu')?.open, scrollTop=$('quota-list')?.scrollTop||0;
+ const focusKey=document.activeElement?.dataset.quota;
+ $('quota-card').innerHTML=html;state.quotaHTML=html;
+ $('quota-menu').open=!!open;
+ if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);card?.focus({preventScroll:true});}
+ $('quota-list').scrollTop=scrollTop;
 }
 function board() {
  if (!$('board')) $('content').innerHTML=V.boardTable();
@@ -107,7 +116,7 @@ function board() {
  for (const status of ['blocked','running','ready','pending']) {
   let group=$('group-'+status);
   if (!group) {group=document.createElement('tr');group.id='group-'+status;group.className='group';group.dataset.collapsed='false';}
-  const tasks=rows.filter(t=>t.status===status), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,$('detail').hidden?7:4);
+  const tasks=rows.filter(t=>t.status===status), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns());
   if(group.innerHTML!==html)group.innerHTML=html;
   group.hidden=!tasks.length;body.append(group);
   for (const t of tasks) {
@@ -256,15 +265,22 @@ async function openTask(key) {
  try {
   const task=await get('/api/task/'+key);
   if(serial!==state.detailSerial)return;
-  $('detail-heading').innerHTML='<div id="detail-facts"></div><textarea id="task-message" placeholder="답변 · 지시" hidden></textarea>';
+  $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2" placeholder="답변 · 지시"></textarea><button data-action="answer" class="btn-accent" hidden>답변</button><button data-action="tell" hidden>지시</button></div></details>';
+  const compose=$('task-compose');
+  let composeOpen=false;try{composeOpen=localStorage.getItem('compose')==='true';}catch{}
+  compose.open=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:')||composeOpen;
+  compose.addEventListener('toggle',()=>remember('compose',String(compose.open)));
   $('detail-overview').innerHTML=V.taskOverview(task);taskFacts(task);await loadLog();
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
 function taskFacts(task) {
  const facts=$('detail-facts'), html=V.detailFacts(task);
  if(facts.innerHTML!==html)facts.innerHTML=html;
- // Keep the same input node and its draft even when a wake changes Task status.
- $('task-message').hidden=!facts.querySelector('[data-action]')&&!$('task-message').value;
+ // Only visibility changes on a wake: keep compose, input, draft and open state.
+ const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running';
+ compose.querySelector('[data-action="answer"]').hidden=!answer;
+ compose.querySelector('[data-action="tell"]').hidden=!tell;
+ compose.hidden=!answer&&!tell&&!$('task-message').value;
 }
 async function refreshTask(snapshotSerial) {
  const key=state.selected, serial=state.detailSerial;
@@ -294,7 +310,7 @@ async function loadLog() {
     box.append(section);
     section.classList.toggle('run-open',!!run.open);
     section.firstChild.textContent=run.header;
-    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(stampTime(e.at))}">${new Date(e.at).toLocaleTimeString()}</time><span>${V.eventChip(e)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
+    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
   }
@@ -388,7 +404,7 @@ async function writeAction(button) {
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
   if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
-  if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':action==='ui-stop'?'UI 종료 요청됨':'저장되었습니다.';
+  if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'));
  }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=false;rolesDirty();}
@@ -411,7 +427,6 @@ async function sendAction(action,button) {
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }
-const stampTime=V.stamp;
 document.addEventListener('click',event=>{
  const toggle=event.target.closest('[data-model-toggle]');if(toggle){const edit=toggle.closest('.role-entry').querySelector('.model-edit');edit.hidden=!edit.hidden;toggle.setAttribute('aria-expanded',String(!edit.hidden));return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');return;}
@@ -422,12 +437,12 @@ document.addEventListener('click',event=>{
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
- const quota=event.target.closest('[data-quota]');if(quota){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
+ const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;state.account='';$('page-detail').classList.remove('expanded');refresh();}
 });
 document.addEventListener('keydown',event=>{
  if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
- if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],tr[data-usage-account]')){event.preventDefault();event.target.click();}
+ if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],tr[data-usage-account],[data-quota]')){event.preventDefault();event.target.click();}
 });
 $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
 let fallback;

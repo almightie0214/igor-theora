@@ -20,9 +20,9 @@ func TestConsoleLabelsUseSeq(t *testing.T) {
 	row := consoleTextSection(t, views, "export function taskRow", "export function detailFacts")
 	requireConsoleText(t, row, "goalCell(t)", "taskLabel(t,false)", "taskLabel(dep,false):id", "d.goal===t.goal && d.id===id", "'대기: '")
 	facts := consoleTextSection(t, views, "export function detailFacts", "export function eventChip")
-	requireConsoleText(t, facts, "goalLabel({seq:task.goal_seq,id:task.goal})", "taskLabel(task)", "attempt ${task.attempt}", "'재시도'", "'답변'", "'지시'")
+	requireConsoleText(t, facts, "goalLabel({seq:task.goal_seq,id:task.goal})", "taskLabel(task)", "attempt ${task.attempt}", "'재시도'")
 	done := consoleTextSection(t, views, "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, "goalCell(t)", "taskLink(t,false)")
+	requireConsoleText(t, done, "goalCell(t)", "clipped(taskLabel(t,false))")
 	requireConsoleText(t, js, "V.goalLabel(g,true)", "V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})", "d.tasks.find(t=>t.goal===n.goal && t.id===n.task)", "V.detailFacts(task)")
 	for _, old := range []string{"${V.esc(n.goal+'/'+n.task)}</span>", "${V.esc(V.taskKey(task))}</small>", "${esc(t.goal)}</small>", "${esc(t.id)}</td>"} {
 		if strings.Contains(views+js, old) {
@@ -141,7 +141,8 @@ func TestConsoleDetailLogAndDraftMarkup(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
 	html := mustConsoleAsset(t, "index.html")
-	requireConsoleText(t, html, `id="log-tools"`, `<button id="raw" type="button" aria-pressed="false">원본</button>`)
+	requireConsoleText(t, html, `<button id="raw" type="button" aria-pressed="false">원본</button></nav>`)
+	requireConsoleText(t, js, `<details id="task-compose">`, `class="compose-row"`, `<textarea id="task-message" rows="2"`, `data-action="answer"`, `data-action="tell"`)
 	requireConsoleText(t, js, "raw.getAttribute('aria-pressed')", "raw.classList.toggle('btn-accent'", "V.eventChip(e)", "box.append(section)", "state.after=Math.max(state.after,e.seq)", "if(bottom)box.scrollTop=box.scrollHeight")
 	if strings.Contains(js, "$('raw').checked") {
 		t.Fatal("raw button still uses checkbox state")
