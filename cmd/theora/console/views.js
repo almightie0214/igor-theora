@@ -1,4 +1,18 @@
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon = (body) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+export const icons = {
+ folder: icon('<path d="M2.2 4.2h3.6l1.3 1.4h6.7v7.2H2.2z"/>'),
+ board: icon('<rect x="1.8" y="2.2" width="3.2" height="11.6" rx=".6"/><rect x="6.4" y="2.2" width="3.2" height="11.6" rx=".6"/><rect x="11" y="2.2" width="3.2" height="11.6" rx=".6"/>'),
+ check: icon('<path d="M3.2 8.3 6.4 11.4 12.8 4.6"/>'),
+ chart: icon('<path d="M2.2 12.6 5.8 8.2 8.5 10.6 13.8 4.4"/>'),
+ gear: icon('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1 3.5 12.5"/>'),
+ collapse: icon('<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="M6 2.5v11M10.2 6.2 8.2 8l2 1.8"/>'),
+ moon: icon('<path d="M9.6 2.2a5.2 5.2 0 1 0 4.2 7.6A4.2 4.2 0 0 1 9.6 2.2z"/>'),
+ bell: icon('<path d="M8 2.3a3.6 3.6 0 0 1 3.6 3.6v2.1l1.1 1.7H3.3l1.1-1.7V5.9A3.6 3.6 0 0 1 8 2.3z"/><path d="M6.6 12.2a1.4 1.4 0 0 0 2.8 0"/>'),
+ expand: icon('<path d="M9.2 2.4h4.4V6.8M6.8 13.6H2.4V9.2M13.6 2.4 9.4 6.6M2.4 13.6l4.2-4.2"/>'),
+ close: icon('<path d="M4 4l8 8M12 4 4 12"/>'),
+ refresh: icon('<path d="M13 8.2A5 5 0 1 1 11.4 4"/><path d="M13 2.4V5.6H9.8"/>'),
+};
 export const empty = text => `<div class="empty">${esc(text)}</div>`;
 export const badge = status => `<span class="badge ${esc(status)}">${esc(status)}</span>`;
 export const pendingButton = (text, title='다음 단계에서 연결할 쓰기 동작') => `<button disabled title="${esc(title)}">${esc(text)}</button>`;
@@ -6,11 +20,14 @@ export const actionButton = (text, action, attrs='') => `<button data-action="${
 export const relative = value => {
  const seconds = Math.floor((Date.now()-Date.parse(value))/1000);
  if (!Number.isFinite(seconds) || String(value).startsWith('0001')) return '관측 없음';
- if (seconds < 0) return `${Math.ceil(-seconds/60)}분 남음`;
- if (seconds < 60) return '방금';
- if (seconds < 3600) return `${Math.floor(seconds/60)}분 전`;
- if (seconds < 86400) return `${Math.floor(seconds/3600)}시간 전`;
- return `${Math.floor(seconds/86400)}일 전`;
+ const ahead = seconds < 0, abs = Math.abs(seconds), tail = ahead ? '후' : '전';
+ if (abs < 60) return ahead ? '1m 이내' : '방금';
+ if (abs < 3600) return `${Math.floor(abs/60)}m ${tail}`;
+ if (abs < 86400) {
+  const hours = Math.floor(abs/3600), minutes = Math.floor((abs%3600)/60);
+  return (minutes ? `${hours}h ${minutes}m` : `${hours}h`) + ` ${tail}`;
+ }
+ return `${Math.floor(abs/86400)}일 ${tail}`;
 };
 export const stamp = value => !value || String(value).startsWith('0001') ? '—' : new Date(value).toLocaleString();
 export const taskKey = t => `${t.goal}/${t.id}`;
