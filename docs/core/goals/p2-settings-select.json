@@ -1,0 +1,33 @@
+{
+  "id": "p2-settings-select",
+  "title": "설정의 모델은 고르기만 한다 (§17.31)",
+  "summary": "Role 카드의 모델을 세 provider 한 목록(Claude 포함)에서 고르면 provider 자동, 저장 버튼 없이 자동 저장, 두 열 높이 독립 (§17.31)",
+  "spec": "설계는 DESIGN §17.31이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경(2026-10-09 사용자 결정): 모델 이름을 손으로 치면 오타가 theora run을 세우므로 선택형만 둔다. provider 선택 칸을 없애고 모델을 고르면 provider가 정해진다. Claude 목록이 비어 있었다(GET https://api.anthropic.com/v1/models가 OAuth 토큰으로 200을 돌려주는 것을 2026-10-09 확인). 저장 버튼 대신 변경마다 자동 저장한다. Role 카드 두 열은 한쪽을 펼쳐도 다른 쪽이 움직이지 않게 독립 열로 둔다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. Node 기반 브라우저 테스트는 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다. cmd/theora 상한을 넘으면 같은 PR에서 측정값으로 올리고 core/policy를 고친다(쪼개지 않는다).",
+  "tasks": [
+    {
+      "id": "settings-models",
+      "title": "모델 목록에 Claude와 context_tokens, 저장 시 컨텍스트 창 검사",
+      "spec": "읽을 DESIGN 절: §17.31 전체(정본, 특히 17.31-1과 17.31-2의 '컨텍스트 창을 모르는 모델'·17.31-4의 1), §17.25-4(지연 조회), §17.11-3의 'xAI 모델 후보'(codex.Client.ModelIDs·Options.ModelsURL), §17.1(ResolveContextTokens 순서), §17.11-5의 /api/settings 행, §13, §3.1. 규칙: (1) core/claude/options.go의 Options에 ModelsURL \"https://api.anthropic.com/v1/models?limit=100\"을 더한다(헤더는 기존 Messages 요청과 같다). cmd/theora consoleSettingsModels가 claude도 조회한다(codex·xai와 같은 10초 상한·NoRefresh·차례 조회, 실패 시 설정값만). (2) /api/settings/models와 /api/settings의 models 항목은 {\"id\":..,\"context_tokens\":n}이다: codex는 그 조회의 카탈로그 max_context_window, 그 밖은 config.ResolveContextTokens(빈 설정·카탈로그 없음)의 표 값, 모르면 0. 설정된 역할 모델은 합치고 조회 실패 provider도 설정값 항목은 남긴다. (3) POST /settings/roles는 저장 전에 항목마다 ResolveContextTokens(설정값 → 표)가 실패하면 400 'roles.<role>[<n>]: <model>의 context_tokens가 필요하다'를 돌려주고 파일을 쓰지 않는다. (4) §13·§17.11-5·§17.25-4의 해당 문장을 같은 PR에서 고친다. 완료 조건: TestSettingsModelsIncludeClaude, TestSettingsModelsCarryContextTokens, TestRolesSaveRejectsUnknownWindow (각 내용은 §17.31-4의 1). 변경 허용 경로: cmd/theora/*.go, core/claude/options.go, core/claude/*_test.go, core/policy/**(상한만), docs/core/DESIGN.md(§13·§17.11-5·§17.25-4의 해당 문장과 §17.31만).",
+      "deps": [],
+      "touches": [
+        "cmd/theora/",
+        "core/claude/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "settings-select",
+      "title": "화면: 모델 select 하나(provider 자동), 자동 저장, 독립 두 열",
+      "spec": "읽을 DESIGN 절: §17.31 전체(정본, 특히 17.31-2와 17.31-4의 2), §17.11-2의 'Role·모델' 항목, §17.11-6(SaveRoles·revision·409), §17.26-4(지금의 두 열), §17.28-1(babysitter 끄기), §3.1. 규칙: (1) views.js roleEntry: Provider select와 모델 입력칸·datalist를 <select name=\"model\"> 하나로 바꾼다. provider별 <optgroup label=\"Codex|Claude|xAI\">, option value <provider>:<id>, 표시 id. 설정값이 목록에 없으면 그 그룹에 'id (목록에 없음)'. babysitter 첫 option은 빈 값 '끄기'. 고르면 provider 표시(<small>)·effort 단계·fast 활성이 provider에 맞게 바뀐다. (2) 자동 저장: #save-roles와 rolesDirty·settingsDirty의 저장 대기 상태를 없앤다. 모델 change·effort change(input은 표시만)·fast·context_tokens change·↑↓·삭제·모델 추가 뒤 선택에서 300ms debounce 뒤 /settings/roles에 전체 roles+revision을 보내는 함수 하나를 쓴다. 보내는 동안의 변경은 모아 응답 뒤 한 번 더. 200이면 revision 갱신과 카드 머리에 '저장됨 HH:MM:SS', 409면 /api/settings를 다시 받아 다시 그리고 알림 '설정 파일이 다른 곳에서 바뀌어 다시 불러왔다', 400이면 항목 아래 붉은 문구. 모델을 고르기 전의 빈 항목과 context_tokens 0인 창 미확인 모델은 저장하지 않고 고급을 열어 context_tokens 입력에 required 표식 class와 안내를 붙인다. 카드 머리에 '변경은 다음 theora run 시작부터 적용'. (3) console.css 900px 이상: .role-grid를 flex 행, 안에 .role-col 둘(display:flex; flex-direction:column; gap:16px; flex:1 1 0; min-width:0). views.js roleCards가 왼쪽 열에 implementer·maestro·babysitter, 오른쪽 열에 reviewer·briefer를 넣는다. 좁은 화면은 한 열이며 순서는 implementer·reviewer·maestro·briefer·babysitter(order). (4) §17.11-2·§17.11-6·§17.26-4의 해당 문장을 같은 PR에서 고친다. 완료 조건: TestConsoleRoleSelectOnly, TestConsoleRolesAutosave, TestConsoleRoleColumnsIndependent, TestConsoleUnknownWindowMarksRequired (각 내용은 §17.31-4의 2); 기존 TestConsoleSettingsBabysitterCard와 §17.25-4 지연 조회 테스트, TestConsoleEngineActionWaits는 새 화면에 맞게 고친 뒤 통과. 변경 허용 경로: cmd/theora/console/console.js·views.js·console.css, cmd/theora/*_test.go, cmd/theora/console_settings.go(응답 필드가 더 필요할 때만), core/policy/**(상한만), docs/core/DESIGN.md(§17.11-2·§17.11-6·§17.26-4의 해당 문장과 §17.31만).",
+      "deps": [
+        "settings-models"
+      ],
+      "touches": [
+        "cmd/theora/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
