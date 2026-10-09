@@ -1,0 +1,130 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// answeredImplement continues the same attempt when the latest implement run
+// closed as needs_input and an operator answer is already recorded.
+func (e *Engine) answeredImplement(ctx context.Context, task graph.Task) (*attemptState, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	runs = taskAttemptRuns(runs)
+	if len(runs) == 0 || runs[len(runs)-1].Stage != "implement" || runs[len(runs)-1].Failure != graph.NeedsInput {
+		return nil, nil
+	}
+	ok, err := e.hasOperatorAnswer(ctx, runs[len(runs)-1].ID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	continued, err := e.restartAttempt(ctx, task)
+	if err != nil {
+		e.deps.Logger.Warn("answer entry reset", "task", task.GoalID+"/"+task.ID, "attempt", task.Attempt, "reason", err.Error())
+		return nil, nil
+	}
+	return continued, nil
+}
+
+func (e *Engine) unansweredImplement(ctx context.Context, runs []store.Run) (*store.Run, error) {
+	if len(runs) == 0 || runs[len(runs)-1].Stage != "implement" {
+		return nil, nil
+	}
+	last := runs[len(runs)-1]
+	events, err := e.deps.Store.Events(ctx, last.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, event := range events {
+		if event.Kind == agent.ModelRequest {
+			return nil, nil
+		}
+	}
+	return e.answeredNeedsInput(ctx, runs, last)
+}
+
+func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start store.Run) (*store.Run, error) {
+	seen := map[int64]bool{}
+	current := start
+	for {
+		id := continuedID(current)
+		if id == 0 || seen[id] {
+			return nil, nil
+		}
+		seen[id] = true
+		next := runByID(runs, id)
+		if next == nil {
+			return nil, nil
+		}
+		if next.Stage == "implement" && next.Failure == graph.NeedsInput {
+			ok, err := e.hasOperatorAnswer(ctx, next.ID)
+			if err != nil || ok {
+				if ok {
+					return next, nil
+				}
+				return nil, err
+			}
+		}
+		current = *next
+	}
+}
+
+func continuedID(run store.Run) int64 {
+	var value struct {
+		ContinuedFrom int64 `json:"continued_from"`
+	}
+	if run.Result != "" && json.Unmarshal([]byte(run.Result), &value) == nil && value.ContinuedFrom != 0 {
+		return value.ContinuedFrom
+	}
+	return 0
+}
+
+func runByID(runs []store.Run, id int64) *store.Run {
+	for i := range runs {
+		if runs[i].ID == id {
+			return &runs[i]
+		}
+	}
+	return nil
+}
+
+func (e *Engine) hasOperatorAnswer(ctx context.Context, runID int64) (bool, error) {
+	events, err := e.deps.Store.Events(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note struct {
+			Operator *agent.OperatorAnswer `json:"operator_answer"`
+		}
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Operator != nil && strings.TrimSpace(note.Operator.Answer) != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func applyOperator(a *attemptState, sourceID int64) {
+	a.continuedFrom = sourceID
+	a.entry = "implement"
+	question, answer := "", ""
+	if a.packet.Operator != nil {
+		question, answer = a.packet.Operator.Question, a.packet.Operator.Answer
+	}
+	a.feedback = fmt.Sprintf("# Operator answer\n\n질문: %s\n답: %s\nworktree는 그대로다. 답을 반영해 계속하라.", question, answer)
+	if a.fromReview && len(a.findings) > 0 {
+		_, body, _ := strings.Cut(agent.BuildRoundMessage(a.round, "", a.findings), "\n")
+		a.feedback += "\n" + body
+	}
+}

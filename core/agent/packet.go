@@ -27,6 +27,9 @@ type PacketDependency struct{ Title, MergedCommit string }
 type PreviousAttempt struct {
 	Failure, Summary, SalvagePatch, GateOutput string
 	Findings                                   []Finding
+	// InheritedWorktree is "yes (HEAD <12>, base <12>)" when the new
+	// conversation keeps the previous worktree. The salvage body is omitted.
+	InheritedWorktree string
 }
 
 type OperatorAnswer struct{ Question, Answer string }
@@ -52,7 +55,13 @@ func BuildPacket(in PacketInput) string {
 		}
 	}
 	if p := in.Previous; p != nil {
-		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n\nSalvage patch (input only; do not apply automatically):\n%s\n\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. Round 1 of an attempt has no \"# Findings\" section, so submit.dispositions is []):\n", p.Failure, p.Summary, packetPatch(p.SalvagePatch), p.GateOutput)
+		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n", p.Failure, p.Summary)
+		if p.InheritedWorktree != "" {
+			fmt.Fprintf(&b, "\nInherited worktree: %s\n변경은 이미 worktree에 있다.\n", p.InheritedWorktree)
+		} else {
+			fmt.Fprintf(&b, "\nSalvage patch (input only; do not apply automatically):\n%s\n", packetPatch(p.SalvagePatch))
+		}
+		fmt.Fprintf(&b, "\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. Round 1 of an attempt has no \"# Findings\" section, so submit.dispositions is []):\n", p.GateOutput)
 		writeFindings(&b, p.Findings)
 	}
 	if a := in.Operator; a != nil {

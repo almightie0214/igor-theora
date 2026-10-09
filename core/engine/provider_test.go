@@ -345,7 +345,7 @@ func TestE2EAskUserBlocksAndAnswerContinues(t *testing.T) {
 		if n == 0 {
 			return response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"})), nil
 		}
-		requireText(t, req.Items[0].Text, "# Operator answer", "Which behavior?", "Use option A")
+		requireText(t, requestText(req), "# Operator answer", "Which behavior?", "Use option A")
 		return writeSubmit("t1.txt", "option A\n"), nil
 	})
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })

@@ -10,12 +10,23 @@ import (
 )
 
 func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs []store.Run, found bool) error {
+	if source, err := e.unansweredImplement(ctx, runs); err != nil || source != nil {
+		if err != nil {
+			return err
+		}
+		applyOperator(a, source.ID)
+		return nil
+	}
 	last := runs[len(runs)-1]
 	a.entry = last.Stage
 	if last.Stage == "implement" && (found || last.Round == 1) {
 		selectImplementEntry(a, last, found)
 		return nil
 	}
+	return e.selectLaterEntry(ctx, a, runs, last)
+}
+
+func (e *Engine) selectLaterEntry(ctx context.Context, a *attemptState, runs []store.Run, last store.Run) error {
 	a.spentTokens, a.spentDuration = 0, 0
 	if last.Stage == "implement" {
 		var err error

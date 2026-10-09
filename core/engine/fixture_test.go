@@ -374,6 +374,15 @@ func runsAt(runs []store.Run, stage string) []store.Run {
 	}
 	return out
 }
+func requestText(req codex.Request) string {
+	var b strings.Builder
+	for _, item := range req.Items {
+		b.WriteString(item.Text)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 func requireText(t *testing.T, s string, parts ...string) {
 	for _, part := range parts {
 		if !strings.Contains(s, part) {
@@ -553,20 +562,39 @@ func runGit(env []string, args ...string) error {
 	return nil
 }
 
+func childContent(path, want string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if string(data) != want {
+		return fmt.Errorf("gate expected corrected content, got %s", data)
+	}
+	return nil
+}
+
+func failMergedGate() error {
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if filepath.Base(dir) == "integration" {
+		return fmt.Errorf("scripted merged gate failure")
+	}
+	fmt.Println("gate passed")
+	return nil
+}
+
 func runChild(args []string) error {
 	switch args[0] {
 	case "pass":
 		fmt.Println("gate passed")
 	case "content":
-		data, err := os.ReadFile(args[1])
-		if err != nil {
-			return err
-		}
-		if string(data) != args[2] {
-			return fmt.Errorf("gate expected corrected content, got %s", data)
-		}
+		return childContent(args[1], args[2])
 	case "fail":
 		return fmt.Errorf("scripted gate failure")
+	case "fail-merged":
+		return failMergedGate()
 	case "fail-once":
 		return runTransientGate(args[1])
 	case "large":

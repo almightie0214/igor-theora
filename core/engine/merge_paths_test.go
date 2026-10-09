@@ -104,10 +104,11 @@ func TestE2EResetClosesOpenMergeAndGate(t *testing.T) {
 	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 1 {
 		t.Fatalf("reset changed attempt: %+v", task)
 	}
-	for _, absent := range []string{path, marker} {
-		if _, err = os.Stat(absent); !os.IsNotExist(err) {
-			t.Errorf("reset left old contents at %s: %v", absent, err)
-		}
+	if _, err = os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("reset left integration contents: %v", err)
+	}
+	if _, err = os.Stat(path); err != nil {
+		t.Errorf("reset removed attempt worktree: %v", err)
 	}
 	if _, err = os.Stat(integration); err != nil {
 		t.Fatalf("integration tree not recreated: %v", err)

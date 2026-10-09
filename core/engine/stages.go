@@ -19,23 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
-	// Stale attempt files are discarded even when reading packet history fails.
-	if err := errors.Join(e.history(ctx, a), e.removePriorTrees(ctx, a.task)); err != nil {
-		return err
-	}
-	base, err := e.deps.Git.Head(ctx)
-	if err != nil {
-		return err
-	}
-	a.base = base
-	a.result = map[string]string{"base_commit": base}
-	if err := e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, base); err != nil {
-		return err
-	}
-	return e.taskPacket(ctx, a)
-}
-
 func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {
@@ -101,7 +84,7 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 	}
 	if role == "implementer" {
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
-		spec.Continued = a.continuedFrom != 0
+		spec.Continued = a.continuedFrom != 0 || a.outputOnly
 		spec.Limits.MaxTotalTokens -= a.spentTokens
 		spec.Limits.MaxRunDuration -= a.spentDuration
 	}
@@ -136,7 +119,7 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 		}
 	}
 	if a.spentTokens >= e.deps.Limits.MaxTotalTokens || a.spentDuration >= e.deps.Limits.MaxRunDuration {
-		return &agent.RunError{Failure: string(graph.BudgetExhausted)}
+		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}
 	result, err := e.agent(ctx, a, "implementer")
 	a.conversation = &result.Conversation
@@ -166,6 +149,17 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 	if errors.Is(err, gitops.ErrNothingToCommit) && a.round >= 2 && a.candidate != "" {
 		a.result = map[string]any{"candidate_commit": a.candidate, "unchanged": true}
 		return nil
+	}
+	if errors.Is(err, gitops.ErrNothingToCommit) && a.round == 1 {
+		head, headErr := e.treeHead(ctx, a.worktree)
+		if headErr != nil {
+			return headErr
+		}
+		if head != a.base {
+			a.candidate = head
+			a.result = map[string]any{"candidate_commit": head, "unchanged": true}
+			return nil
+		}
 	}
 	if err != nil {
 		return err
