@@ -45,7 +45,35 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return consoleRow{"seq": event.Seq, "kind": event.Kind, "text": consoleEventDetail(event)}, nil
+	row := consoleRow{"seq": event.Seq, "kind": event.Kind, "text": consoleEventDetail(event)}
+	if diff := consoleEditDiff(event); diff != nil {
+		row["diff"] = diff
+	}
+	return row, nil
+}
+
+func consoleEditDiff(event store.Event) consoleRow {
+	if event.Kind != "tool_call" {
+		return nil
+	}
+	var call consoleCall
+	if json.Unmarshal([]byte(event.Payload), &call) != nil || call.Name != "edit_file" {
+		return nil
+	}
+	var args consoleToolArgs
+	if json.Unmarshal(consoleArguments(call.Arguments), &args) != nil {
+		return nil
+	}
+	old, next := []rune(args.Old), []rune(args.New)
+	if total := len(old) + len(next); total > 200000 {
+		note := fmt.Sprintf("… %d자 더 (원문 보기)", total-200000)
+		if len(old) >= 200000 {
+			args.Old, args.New = string(old[:200000])+note, ""
+		} else {
+			args.New = string(next[:200000-len(old)]) + note
+		}
+	}
+	return consoleRow{"path": args.Path, "old": args.Old, "new": args.New}
 }
 
 func consolePretty(raw []byte) string {

@@ -93,7 +93,13 @@ export function eventChip(e) {
  if(e.kind==='stage_start')tone='start';
  if(['model_request','model_response'].includes(e.kind))tone='model';
  if(e.kind==='note')tone='note';
- if(e.kind==='tool_result'||e.kind==='tool_call'){if(e.tone==='error')tone='error';}
+ if(e.kind==='tool_result'||e.kind==='tool_call'){
+  if(['read_file','list_dir','search'].includes(e.label))tone='read';
+  if(['edit_file','write_file','delete_file'].includes(e.label))tone='write';
+  if(e.label==='run')tone='run';
+  if(['submit','ask_user'].includes(e.label))tone='submit';
+  if(e.tone==='error')tone='error';
+ }
  else if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
  return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(e.label)}</span>`;
 }

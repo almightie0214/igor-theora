@@ -339,8 +339,10 @@ async function loadLog() {
     if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';}
     box.append(section);
     section.classList.toggle('run-open',!!run.open);
-    section.firstChild.textContent=run.header;
+    section.modelData ||= {request:null,responseModel:'',model:'',effort:'',pending:null};
+    paintRunHeading(section,run.header);
     for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
+    if(!run.open){flushModel(section,key);section.querySelector('.event-waiting')?.remove();}
     if(!run.open)for(const line of section.querySelectorAll('.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
@@ -355,33 +357,83 @@ function logPair(section,e) {
   const previous=lines.at(-1);
   if(previous?.dataset.kind==='tool_call'&&!previous.dataset.call&&!previous.dataset.paired)return previous;
  }
- if(e.kind==='model_response')return lines.reverse().find(line=>line.dataset.kind==='model_request'&&!line.dataset.paired);
  return null;
 }
+function paintRunHeading(section,header=section.modelData.header) {
+ const data=section.modelData;data.header=header;
+ section.firstChild.textContent=header;
+ if(data.model){const model=document.createElement('span');model.className='run-model';model.textContent=' · '+data.model+(data.effort?' · '+data.effort:'');section.firstChild.append(model);}
+}
+function modelRow(section,pending,key,text) {
+ const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
+ line.logData.seqs=[pending.requestSeq,pending.seq].filter(seq=>seq!=null);
+ addEventUsage(line,pending);
+}
+function flushModel(section,key) {
+ const pending=section.modelData.pending;
+ if(!pending)return;
+ modelRow(section,pending,key,'(호출 '+pending.calls+'개)');
+ section.modelData.pending=null;
+}
+function addEventUsage(line,pending) {
+ const usage=document.createElement('span');usage.className='event-usage';usage.textContent=pending.usage;usage.title=pending.usage_title||'';
+ line.querySelector('.event-content').append(usage);
+}
+function appendModelEvent(section,e,open,key) {
+ const data=section.modelData;
+ if(e.kind==='model_request') {
+  data.request={seq:e.seq,at:e.at};data.effort=e.effort||'';
+  if(!data.responseModel)data.model=e.model||'';
+  paintRunHeading(section);
+  section.querySelector('.event-waiting')?.remove();
+  if(open){const waiting=document.createElement('div');waiting.className='event-waiting';waiting.textContent='모델 응답 대기…';section.append(waiting);}
+  return;
+ }
+ flushModel(section,key);
+ section.querySelector('.event-waiting')?.remove();
+ if(data.responseModel&&data.responseModel!==e.model)drawLogRow(section,{kind:'model_response',label:'모델 전환',at:e.at,text:data.responseModel+' → '+e.model},false,key);
+ data.responseModel=e.model;data.model=e.model;paintRunHeading(section);
+ const seconds=data.request?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.request.at))/1000)):null;
+ const pending={requestSeq:data.request?.seq,seq:e.seq,at:e.at,calls:e.calls,usage:e.usage+(seconds==null?'':' · '+seconds+'초'),usage_title:e.usage_title};
+ data.request=null;
+ if(e.message||e.calls===0)modelRow(section,pending,key,e.message||'(빈 응답)');
+ else data.pending=pending;
+}
 function appendLogEvent(section,e,open,key) {
+ if(e.kind==='model_request'||e.kind==='model_response'){appendModelEvent(section,e,open,key);return;}
  const pair=logPair(section,e);
  if(pair) {
   pair.dataset.paired=String(e.seq);pair.logData.seqs.push(e.seq);
-  if(e.kind==='model_response') {
-   const seconds=Math.max(0,Math.round((Date.parse(e.at)-Date.parse(pair.dataset.at))/1000));
-   pair.querySelector('.event-text').textContent=e.text+' · '+seconds+'초';pair.querySelector('.event-result').textContent='';
-   pair.querySelector('.event-text').title=e.model||'';
-  } else pair.querySelector('.event-result').textContent=e.result;
-  pair.querySelector('.kind-chip').classList.toggle('kind-error',e.tone==='error');
+  const result=pair.querySelector('.event-result');result.textContent=e.result;result.dataset.tone=e.tone;
+  if(e.tone==='error')pair.querySelector('.kind-chip').className='kind-chip kind-error';
   if(pair.getAttribute('aria-expanded')==='true')appendEventDetail(pair,e.seq);
   return;
  }
+ const line=drawLogRow(section,e,open,key);
+ if(e.kind==='tool_call'&&section.modelData.pending){
+  const pending=section.modelData.pending;addEventUsage(line,pending);line.logData.seqs.push(pending.seq);section.modelData.pending=null;
+ }
+}
+function logEventText(e) {
+ if(e.path!=null&&e.added!=null){
+  const removed=e.removed==null?'':`<span class="diff-del">−${V.esc(e.removed)}</span> `;
+  return `${V.esc(e.path)} · ${removed}<span class="diff-add">+${V.esc(e.added)}</span>줄`;
+ }
+ return V.esc(e.text);
+}
+function drawLogRow(section,e,open,key) {
  const line=document.createElement('div');line.className='event';line.dataset.kind=e.kind;line.dataset.at=e.at;
  if(e.kind==='tool_call')line.setAttribute('data-call',e.call||'');
  line.logData={key,seqs:[e.seq],bodies:new Map(),pending:new Map()};
- const waiting=e.kind==='tool_call'?(open?'실행 중…':'—'):e.kind==='model_request'?'응답 대기…':'';
- line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${e.more?'<span class="event-arrow">▸</span>':''}${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span class="event-content"><span class="event-text" title="${V.esc(e.model||'')}">${V.esc(e.text)}</span> <span class="event-result">${V.esc(waiting)}</span></span>`;
+ const waiting=e.kind==='tool_call'?(open?'실행 중…':'—'):'';
+ line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${e.more?'<span class="event-arrow">▸</span>':''}${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span class="event-content"><span class="event-text">${logEventText(e)}</span> <span class="event-result" data-tone="${V.esc(e.tone||'')}">${V.esc(waiting)}</span></span>`;
  if(e.more) {
   line.setAttribute('role','button');line.tabIndex=0;line.setAttribute('aria-expanded','false');
   line.onclick=event=>{if(!event.target.closest('.event-detail'))toggleEventDetail(line);};
   line.onkeydown=event=>{if(event.target===line&&['Enter',' '].includes(event.key)){event.preventDefault();toggleEventDetail(line);}};
  }
- section.append(line);
+ const waitingLine=section.querySelector('.event-waiting');section.insertBefore(line,waitingLine);
+ return line;
 }
 function toggleEventDetail(line) {
  const expanded=line.getAttribute('aria-expanded')!=='true';line.setAttribute('aria-expanded',String(expanded));
@@ -397,17 +449,26 @@ async function appendEventDetail(line,seq) {
  let part=[...detail.children].find(part=>part.dataset.seq===String(seq));
  if(part&&!part.dataset.failed)return;
  if(!part){
-  if(seq!==data.seqs[0])detail.append(document.createTextNode('\n\n── 결과 ──\n\n'));
   part=document.createElement('span');part.dataset.seq=String(seq);detail.append(part);
  }
- if(data.bodies.has(seq)){part.textContent=data.bodies.get(seq);return;}
+ if(data.bodies.has(seq)){paintEventBody(part,data.bodies.get(seq),seq!==data.seqs[0]);return;}
  part.textContent='불러오는 중…';delete part.dataset.failed;
  const request=get('/api/log/'+data.key+'?event='+seq);data.pending.set(seq,request);
  try {
-  const body=await request;data.bodies.set(seq,body.text);
-  const scrollTop=detail.scrollTop;part.textContent=body.text;detail.scrollTop=scrollTop;
+  const body=await request;data.bodies.set(seq,body);
+  const scrollTop=detail.scrollTop;paintEventBody(part,body,seq!==data.seqs[0]);detail.scrollTop=scrollTop;
  } catch(error) {part.textContent='오류: '+error.message;part.dataset.failed='true';}
  finally {data.pending.delete(seq);}
+}
+function paintEventBody(part,body,joined) {
+ part.replaceChildren();
+ if(joined){const label=body.kind==='model_response'?'── 모델 응답 ──':body.kind==='tool_result'?'── 결과 ──':'';part.append(document.createTextNode('\n\n'+label+'\n\n'));}
+ if(!body.diff){part.append(document.createTextNode(body.text));return;}
+ part.append(document.createTextNode(body.diff.path+'\n\n'));
+ for(const [key,prefix,style] of [['old','- ','diff-del-line'],['new','+ ','diff-add-line']]){
+  const text=body.diff[key];if(!text)continue;
+  for(const textLine of text.replace(/\n$/,'').split('\n')){const line=document.createElement('span');line.className=style;line.textContent=prefix+textLine+'\n';part.append(line);}
+ }
 }
 function quotaProgress() {
  if (state.quotaPending && state.quotas.some(q=>[q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending))) finishQuota();

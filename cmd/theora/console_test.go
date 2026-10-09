@@ -63,7 +63,7 @@ func TestConsoleLogSummaries(t *testing.T) {
 	cases := []struct{ kind, payload, label, text string }{
 		{"model_request", `{"Items":[{},{}]}`, "모델", "대화 2개"},
 		{"model_request", `{"Keep":3,"Append":[{},{}]}`, "모델", "대화 5개"},
-		{"model_response", `{"Model":"m","Usage":{"Input":10,"CachedInput":6,"Output":3},"Items":[{"type":"message","content":[{"text":"hello"}]}]}`, "모델", "m · 입력 10 (캐시 60%) · 출력 3 · hello"},
+		{"model_response", `{"Model":"m","Usage":{"Input":10,"CachedInput":6,"Output":3},"Items":[{"type":"message","content":[{"text":"hello"}]}]}`, "모델", "hello"},
 		{"tool_call", `{"name":"read_file","arguments":"{\"path\":\"a.go\"}"}`, "read_file", "a.go"},
 		{"tool_result", `{"output":"line one\nline two"}`, "결과", "2줄 · 17자"},
 		{"note", `{"needs_input":{"question":"질문?","context":"context"}}`, "needs_input", "질문?"},
