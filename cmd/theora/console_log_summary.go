@@ -177,8 +177,8 @@ func consoleResultSummary(payload string) (string, string, string) {
 		return "결과", consoleCut(first, 120), "error"
 	}
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-	// The agent reserves the exit trailer and, at most, one following error line.
-	for i := len(lines) - 1; i >= max(0, len(lines)-2); i-- {
+	// The agent's exit trailer may be followed by a multi-line command error.
+	for i := len(lines) - 1; i >= 0; i-- {
 		line := lines[i]
 		if !strings.HasPrefix(line, "[exit ") || !strings.HasSuffix(line, "]") {
 			continue

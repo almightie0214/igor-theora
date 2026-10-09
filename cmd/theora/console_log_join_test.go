@@ -60,6 +60,8 @@ func testConsoleResults(t *testing.T) {
 		{`{"call_id":"a","output":"one\ntwo\n[exit 1]"}`, "결과", "exit 1 · 2줄", "error", "a"},
 		{`{"call_id":"a","output":"one\n[exit 0]"}`, "결과", "exit 0 · 1줄", "ok", "a"},
 		{`{"output":"one\n[exit 0]\nprocess failed"}`, "결과", "exit 0 · 1줄", "error", ""},
+		{`{"call_id":"a","output":"one\n[exit -1]\nexecute \"go\": context deadline exceeded\nsignal: killed"}`, "결과", "exit -1 · 1줄", "error", "a"},
+		{`{"output":"one\n[exit 0]\nexecute \"go\": context deadline exceeded\nsignal: killed"}`, "결과", "exit 0 · 1줄", "error", ""},
 		{`{"output":"tool_error: cannot read"}`, "결과", "tool_error: cannot read", "error", ""},
 		{`{"output":"tool_denied: forbidden"}`, "결과", "tool_denied: forbidden", "error", ""},
 		{`{"Argv":["go","test"],"ExitCode":1,"Duration":12000000000,"Stdout":"bG9uZw=="}`, "실패", "go test · exit 1 · 12s", "error", ""},
