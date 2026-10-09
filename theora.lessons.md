@@ -33,7 +33,7 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not implement follow-up behavior only on the common return path or equate an intermediate acknowledgement with completion.
 - Fix: Cover each specified outcome and ensure its required effects occur across every relevant exit path. Keep duplicate notifications distinct from new failures, and temporary conditions distinct from permanent failures.
 
-## representation_misinterpretation (11)
+## representation_misinterpretation (14)
 - When: The Task specifies how existing data must be interpreted or represented.
 - Don't: Do not substitute convenient strings, numeric maxima, normalized views, or synthetic schemas for the actual producer and consumer contract.
 - Fix: Use the actual schema and semantic source, preserving distinctions such as absent versus explicit values, null versus arrays, and main versus auxiliary requests. Verify real serialized records and prescribed ordering or fallback rules.
