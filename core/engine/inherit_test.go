@@ -659,13 +659,29 @@ func checkSameNumberConflict(t *testing.T) {
 	f.write("t1.txt", "main\n")
 	f.gitCmd("add", "t1.txt")
 	f.gitCmd("commit", "-qm", "conflict on integration")
-	adopted, err := adoptSame(t, f, task, path, base)
-	if err != nil || adopted {
-		t.Fatalf("dirty merge returned adopted=%v err=%v log=%s", adopted, err, f.log.String())
+	head := f.gitCmd("rev-parse", "HEAD")
+	_, branch := f.e.taskTree(task, 1)
+	id := openPrepare(t, f, task, path, base)
+	a := &attemptState{task: task, worktree: path, branch: branch, round: 1, runID: id, base: base}
+	adopted, err := f.e.adoptTree(f.ctx, a)
+	if err != nil || !adopted || a.base != base {
+		t.Fatalf("conflicting carry not inherited with old base: adopted=%v err=%v base=%s", adopted, err, a.base)
 	}
-	requireText(t, f.log.String(), "inherit skipped", "merge conflict")
+	note := readHeadSync(syncEvents(t, f, id))
+	if note == nil || note.Outcome != "conflict" || note.From != base || note.To != head {
+		t.Fatalf("carry sync note: %+v", note)
+	}
+	if f.git.PendingMerge(f.ctx, path) || f.gitCmd("-C", path, "status", "--porcelain") != "" {
+		t.Fatal("conflicting sync did not abort cleanly")
+	}
+	if data, err := os.ReadFile(filepath.Join(path, "t1.txt")); err != nil || string(data) != "local\n" {
+		t.Fatalf("carried edit lost: %q %v", data, err)
+	}
 	if !strings.Contains(gitOut(t, path, "log", "--format=%s"), "theora carry g1/t1 a1") {
-		t.Fatal("conflict path did not carry before merging")
+		t.Fatal("conflict path did not retain carry commit")
+	}
+	if f.gitCmd("rev-parse", "HEAD") != head {
+		t.Fatal("conflicting sync moved integration head")
 	}
 }
 
