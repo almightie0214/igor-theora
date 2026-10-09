@@ -93,7 +93,8 @@ export function eventChip(e) {
  if(e.kind==='stage_start')tone='start';
  if(['model_request','model_response'].includes(e.kind))tone='model';
  if(e.kind==='note')tone='note';
- if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
+ if(e.kind==='tool_result'||e.kind==='tool_call'){if(e.tone==='error')tone='error';}
+ else if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
  return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(e.label)}</span>`;
 }
 export function quotaWindows(q) {

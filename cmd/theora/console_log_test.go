@@ -18,7 +18,7 @@ func TestConsoleLogStoredAnswer(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, answer, want string }{
 		{"short", "Use the integration branch.", "Use the integration branch."},
-		{"runes", strings.Repeat("답😀", 100), strings.Repeat("답😀", 80) + "…"},
+		{"runes", strings.Repeat("답😀", 100), strings.Repeat("답😀", 79) + "답…"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, s := projectStore(t)

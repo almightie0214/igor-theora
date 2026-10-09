@@ -340,12 +340,74 @@ async function loadLog() {
     box.append(section);
     section.classList.toggle('run-open',!!run.open);
     section.firstChild.textContent=run.header;
-    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
+    for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
+    if(!run.open)for(const line of section.querySelectorAll('.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
   }
   if(bottom)box.scrollTop=box.scrollHeight;
  }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
+}
+function logPair(section,e) {
+ const lines=[...section.querySelectorAll('.event')];
+ if(e.kind==='tool_result') {
+  if(e.call)return lines.find(line=>line.dataset.kind==='tool_call'&&line.dataset.call===e.call&&!line.dataset.paired);
+  const previous=lines.at(-1);
+  if(previous?.dataset.kind==='tool_call'&&!previous.dataset.call&&!previous.dataset.paired)return previous;
+ }
+ if(e.kind==='model_response')return lines.reverse().find(line=>line.dataset.kind==='model_request'&&!line.dataset.paired);
+ return null;
+}
+function appendLogEvent(section,e,open,key) {
+ const pair=logPair(section,e);
+ if(pair) {
+  pair.dataset.paired=String(e.seq);pair.logData.seqs.push(e.seq);
+  if(e.kind==='model_response') {
+   const seconds=Math.max(0,Math.round((Date.parse(e.at)-Date.parse(pair.dataset.at))/1000));
+   pair.querySelector('.event-text').textContent=e.text+' · '+seconds+'초';pair.querySelector('.event-result').textContent='';
+   pair.querySelector('.event-text').title=e.model||'';
+  } else pair.querySelector('.event-result').textContent=e.result;
+  pair.querySelector('.kind-chip').classList.toggle('kind-error',e.tone==='error');
+  if(pair.getAttribute('aria-expanded')==='true')appendEventDetail(pair,e.seq);
+  return;
+ }
+ const line=document.createElement('div');line.className='event';line.dataset.kind=e.kind;line.dataset.at=e.at;
+ if(e.kind==='tool_call')line.setAttribute('data-call',e.call||'');
+ line.logData={key,seqs:[e.seq],bodies:new Map(),pending:new Map()};
+ const waiting=e.kind==='tool_call'?(open?'실행 중…':'—'):e.kind==='model_request'?'응답 대기…':'';
+ line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${e.more?'<span class="event-arrow">▸</span>':''}${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span class="event-content"><span class="event-text" title="${V.esc(e.model||'')}">${V.esc(e.text)}</span> <span class="event-result">${V.esc(waiting)}</span></span>`;
+ if(e.more) {
+  line.setAttribute('role','button');line.tabIndex=0;line.setAttribute('aria-expanded','false');
+  line.onclick=event=>{if(!event.target.closest('.event-detail'))toggleEventDetail(line);};
+  line.onkeydown=event=>{if(event.target===line&&['Enter',' '].includes(event.key)){event.preventDefault();toggleEventDetail(line);}};
+ }
+ section.append(line);
+}
+function toggleEventDetail(line) {
+ const expanded=line.getAttribute('aria-expanded')!=='true';line.setAttribute('aria-expanded',String(expanded));
+ line.querySelector('.event-arrow').textContent=expanded?'▾':'▸';
+ let detail=line.querySelector('.event-detail');
+ if(!detail){detail=document.createElement('pre');detail.className='event-detail';line.append(detail);}
+ detail.hidden=!expanded;
+ if(expanded)for(const seq of line.logData.seqs)appendEventDetail(line,seq);
+}
+async function appendEventDetail(line,seq) {
+ const data=line.logData,detail=line.querySelector('.event-detail');
+ if(data.pending.has(seq))return;
+ let part=[...detail.children].find(part=>part.dataset.seq===String(seq));
+ if(part&&!part.dataset.failed)return;
+ if(!part){
+  if(seq!==data.seqs[0])detail.append(document.createTextNode('\n\n── 결과 ──\n\n'));
+  part=document.createElement('span');part.dataset.seq=String(seq);detail.append(part);
+ }
+ if(data.bodies.has(seq)){part.textContent=data.bodies.get(seq);return;}
+ part.textContent='불러오는 중…';delete part.dataset.failed;
+ const request=get('/api/log/'+data.key+'?event='+seq);data.pending.set(seq,request);
+ try {
+  const body=await request;data.bodies.set(seq,body.text);
+  const scrollTop=detail.scrollTop;part.textContent=body.text;detail.scrollTop=scrollTop;
+ } catch(error) {part.textContent='오류: '+error.message;part.dataset.failed='true';}
+ finally {data.pending.delete(seq);}
 }
 function quotaProgress() {
  if (state.quotaPending && state.quotas.some(q=>[q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending))) finishQuota();

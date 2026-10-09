@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -78,14 +77,6 @@ func consoleLogRow(entry store.TaskLogRun) consoleRow {
 	}
 }
 
-func consoleCut(text string, n int) string {
-	chars := []rune(text)
-	if len(chars) > n {
-		return string(chars[:n]) + "…"
-	}
-	return text
-}
-
 func responseTargetPrefix(event store.Event) string {
 	if event.Kind != "model_response" {
 		return ""
@@ -97,8 +88,10 @@ func responseTargetPrefix(event store.Event) string {
 	return fmt.Sprintf("%s/%s@%s ", target.Provider, target.Model, target.Account)
 }
 
-func consoleEvent(event store.Event) consoleRow {
-	label, text := engine.BriefEventSummary(event)
-	text = responseTargetPrefix(event) + text
-	return consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind, "label": label, "text": text}
+func consoleCut(text string, n int) string {
+	chars := []rune(text)
+	if len(chars) > n {
+		return string(chars[:n-1]) + "…"
+	}
+	return text
 }
