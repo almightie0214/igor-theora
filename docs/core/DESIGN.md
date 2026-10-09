@@ -2332,3 +2332,88 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 
 1. **`log-model`** (17.33-1~3). 완료 조건: `TestConsoleLogModelFields`(`consoleEvent`가 `model_request`에 `model`·`effort`, `model_response`에 `usage` `81k (캐시 99%) · 출력 796`(입력 81,166)과 입력 9,876이면 `9,876`, `usage_title`, `calls`, `message` 첫 줄과 message가 없을 때 빈 `text`, `edit_file` 호출에 `path`·`removed`·`added`, `write_file` 호출에 `path`·`added`를 싣는다), `TestConsoleLogEventDetail`(기존 단언에 더해 `edit_file`의 `diff` old·new 전문), `TestConsoleLogRowsJoin`(새 규칙으로 고친다: `console.js`가 `model_request`로 줄을 만들지 않고 `.event-waiting`을 두는 분기, `message`가 없고 `calls`>0인 응답의 사용량·응답 seq를 다음 첫 `tool_call` 줄에만 붙이는 분기, `message`가 있거나 `calls` 0이면 모델 줄(message와 호출이 함께면 모델 줄이 사용량을 갖는 분기), 보류가 요청 seq 사본을 가지며 다음 응답 처리 전에 [보류 요청, 보류 응답] 모델 줄로 그려지는 분기, `loadLog`의 event 반복 **뒤에** 닫힌 run의 보류·대기 줄을 마무리하는 분기, `모델 전환` 줄, `.run-model`이 `run.header` 재작성 뒤에도 남는 분기, `── 모델 응답 ──` 구분, `.diff-del`·`.diff-add` 요약과 `.diff-del-line`·`.diff-add-line` 본문 그리기; `views.js`의 `kind-read`·`kind-write`·`kind-run`·`kind-submit`과 `error` 우선; `console.css`에 그 class들과 `--warn-bg`(light·dark), `.event-usage`, `.event-waiting`, 결과 칸 tone 색). 기존 `TestConsoleLogToolSummaries`의 `model_response` 단언은 새 필드에 맞춰 고친 뒤 통과하고 briefer 테스트는 고치지 않고 통과. 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*.go`, `cmd/theora/console*_test.go`, `core/policy/**`(§3.1 상한만), `docs/core/DESIGN.md`(§17.33, §3.1의 측정한 상한 변경만).
 - 운영 확인(Goal 뒤 운영 세션): UI 재시작 뒤 진행 중 Task와 끝난 Task의 로그에서 tool 줄 사이의 `모델` 줄이 17.33-2가 정한 경우(message가 있거나 호출 없는 응답, 실행되지 않은 호출의 보류 `(호출 N개)`)와 `모델 전환` 줄에만 남고, run 머리에 모델·effort가 보이며, 응답마다 토큰·시간이 한 번(그 응답의 모델 줄, 아니면 처음 실행된 동작 줄, 아니면 보류 모델 줄) 붙고, 칩이 종류별 색이며, edit 줄의 `−a`·`+b`가 빨강·초록이고 펼친 edit 본문이 빨강·초록 줄인지 light·dark 둘 다 본다. 근거는 `.theora/evidence/`에 남긴다.
+
+### 17.34 교훈과 관련 파일을 implement 컨텍스트에 넣는다 (판정 모델 Jev, curator 역할)
+
+**사용자 요청 (2026-10-10).** (1) 판정 모델(TypeSafe Jev)을 쓸 자리를 찾는다. (2) 코드만이 아니라 실행 기록(log)에서 과거 실패로부터 "하면 안 되는 것"과 해결 방법을 배워 가게 한다. (3) 교훈 파일을 만드는 모델은 설정할 수 있어야 한다. (4) graphify처럼 관계를 더하면 더 정확한가.
+
+**Jev.** TypeSafe AI의 판정 모델(2026-09-15 공개, 측정 시 `jev-1.13.0`)이다. 문장을 만들지 않고, 하나의 `state`(텍스트) 위에서 선언한 질문들에 병렬로 답한다: `noul`(예일 확률 0~1), `choice`(보기 ≤255개 중 하나와 보기별 확률), `score`(2~10단계). `POST https://api.typesafe.ai/v1/systemone`, `Authorization: Bearer <key>`. 입력 100만 토큰당 $0.042이고 출력은 무료이며, 측정한 응답 시간 중앙값은 0.2초다. state와 가장 긴 질문의 합은 32k 토큰까지다. TypeSafe가 밝힌 약점은 글자 그대로 읽기, 셈·날짜 비교, 여러 단계 추론, 크고 지저분한 state다.
+
+**측정 (2026-10-10, `core.sqlite3` 읽기 전용. 스크립트와 결과는 `.theora/evidence/jev-20261010/`).**
+- **토큰이 어디에 쓰이나.** 과금 토큰(`Input − CachedInput + Output`)의 84.7%가 implement, 13.3%가 review이고 판정 단계(maestro·watch·release)는 합쳐 2%다. 병합된 round 1 implement run 155개는 첫 쓰기 전에 과금의 **46.2%**를 쓰고, 첫 쓰기 전 tool 호출은 중앙값 20·p90 52다. 판정 단계를 다른 모델로 바꿔 아낄 몫은 작고, 탐색이 크다.
+- **넓은 판정은 안 된다.** babysitter의 네 질문을 그대로 noul로 묻고 attempt 결과(병합·실패)로 채점하면 AUROC 0.50~0.75였고, 후보 diff의 바뀐 파일 수(0.734)보다 낫지 않았다. 같은 기준(`criteria`)을 6.1-sol에게도 주고 일치도를 재면 "범위 확장"이 AUROC 0.81(kappa 0.29)이었다.
+- **좁은 판정은 된다.** 엔진이 기계적으로 뽑은 짧은 state(목표·근거·변경·다음 행동 중 둘)에 관계 하나만 물으면(529 항목, 정답은 6.1-sol): "실패 직후 호출이 실패에 나온 것을 다루는가" AUROC 0.936(kappa 0.74), "이 문장이 코드에 대한 사실을 단정하는가" 0.913, "지운 assert를 Task가 바꾸라고 하는가" 0.836.
+- **관련 파일 고르기.** attempt 84개, 테스트가 아닌 Go 파일 평균 104개, 정답은 round 1 후보가 고친 파일(평균 3.9개)이다. recall@5/@10/@20은 spec 경로 언급 0.606/0.723/0.833, 단어 겹침 0.599/0.782/0.881, nomic 임베딩 0.560/0.707/0.815, EmbeddingGemma 2 0.565/0.723/0.845, **Jev(파일마다 noul) 0.831/0.918/0.971, 경로 언급 + Jev 0.812/0.928/0.980**(상위 20에 정답 전부 0.90)이다. 임베딩 상위 30 → Jev는 0.788/0.858/0.887로, 임베딩 단계가 recall을 깎는다. 같은 패키지(+0.3)·패키지 import 관계(+0.15)를 더해도 0.926@10으로 달라지지 않았다 (Jev가 이미 경로·package·시그니처를 본다).
+- **반복되는 실수.** reviewer finding 116개(39 Task) 중, 이전 다른 Task의 finding이 있는 round 1 finding 70개 가운데 33개(47%)가 같은 종류의 실수였다 (6.1-sol 확인. Jev가 고른 가장 가까운 하나만 확인했으므로 하한이다). 같은 파일이 아니라 실패 방식이 반복된다 (늦은 결과가 상태를 덮어씀, 설계가 요구한 WARN 누락 등). Task spec으로 finding 카드를 직접 고르면 recall@5가 0.34(EmbeddingGemma 2)에 그쳤다.
+- **유형으로 좁히면.** 6.1-sol이 finding 116개를 실패 방식 12유형으로 묶었고(기타 3개), 유형마다 Don't·Fix를 쓰면 전부 6.5K자다. Jev `choice`의 finding 분류는 sol과 85% 일치했다(확신 0.7 이상인 94개는 95%). Task spec에 유형별 조건 noul을 물으면(지적받은 Task 26개 + 깨끗한 Task 71개) 합친 AUROC가 0.82이고, 0.7 기준으로 실제 finding 유형의 85%를 짚으며 Task당 4.3유형을 고른다. 12유형 전부는 1~2K 토큰이고 Task와 무관해 캐시된다. 유형 정의가 미래 finding까지 보고 만든 것이라 이 수치는 표본 안 평가다.
+- **기존 저장소.** memory-manager는 nomic 임베딩 cosine 상위 5개와 점수 간격 자르기, auto-relay는 단어 겹침 점수를 쓰고, igor-sir는 모델이 MCP로 직접 조회한다. 셋 다 재정렬 단계가 없고, memory-manager의 측정은 hit 36 대 순위 실패 51이었다. auto-relay는 "Task마다 바뀌는 메뉴는 캐시 접두를 깬다"를 교훈으로 남겼다.
+
+**사용자 결정 (2026-10-10).**
+1. 교훈은 고르지 않고 전부 넣는다: 저장소의 `theora.lessons.md`를 implementer instructions 끝에 붙인다 (17.34-1). 유형이 늘어 전부 넣기 무거워지면 그때 유형별 조건 noul로 고른다 (이 절에서는 만들지 않는다).
+2. 관련 파일은 Jev가 고른다: round 1 packet에 `# Relevant files`(경로와 시그니처, 본문 없음)를 넣는다 (17.34-2). 임베딩·관계 그래프는 쓰지 않는다.
+3. 판정 모델은 설정 `judge`로 켠다 (opt-in, 17.34-3). 키가 없거나 호출이 실패하면 그 섹션 없이 진행한다 (fail-open).
+4. 교훈 파일은 새 역할 `curator`가 갱신한다. 모델은 `roles.curator`로 정한다 (opt-in, 17.34-4). 갱신은 일반 Goal처럼 gate·review·merge를 거친다.
+5. 하지 않는 것: gate 판정, reviewer 대체, attempt 실패 예측에는 Jev를 쓰지 않는다. babysitter 앞단 거름망(좁은 판정으로 점검 run을 열지 정함)은 §17.28-4 운영 측정 뒤 따로 설계한다. EmbeddingGemma 2(llama.cpp)는 후보가 수천 개가 될 때 1차 거르기로 다시 본다. 관계 그래프는 고르기가 아니라 영향 범위 확인(바뀐 함수를 실제로 부르는 테스트가 있는가)과, 교훈의 Fix에 실제 수정 diff를 붙이는 쪽에서 나중에 본다.
+
+#### 17.34-1 교훈 파일 `theora.lessons.md`
+
+- **위치.** 대상 프로젝트 루트에 커밋된 `theora.lessons.md` (`theora.gate.json`과 같은 자리). 교훈은 그 저장소의 리뷰에서 나오므로 프로젝트에 속한다. 이 저장소의 첫 판은 이 절의 PR이 넣는다 (12유형, review run 1534까지의 finding).
+- **형식.** 첫 줄은 정확히 `<!-- theora-lessons through_run=<N> -->`(N = 반영한 마지막 review run id, 양의 정수)다. 그 뒤에 `# Lessons`, 안내 문단 하나, 그리고 유형마다 `## <id> (<count>)` 제목과 그 아래 정확히 세 줄 `- When: `·`- Don't: `·`- Fix: `가 온다. `<id>`는 snake_case, `<count>`는 그 유형으로 분류된 finding 수다. 전체 12,000자(rune) 이하, 유형 16개 이하.
+- **읽기.** engine은 implement Spec을 만들 때 `git show <attempt의 base_commit>:theora.lessons.md`로 읽는다 (worktree의 파일이 아니라 base의 것이다. 같은 base의 Task들은 같은 instructions를 받는다). 파일이 없으면 교훈 없이 진행한다. 첫 줄 형식이 틀렸거나 12,000자를 넘으면 WARN(`task`·사유) 한 줄을 남기고 교훈 없이 진행한다 (run을 실패시키지 않는다).
+- **붙이기.** `agent.Spec.Lessons`(첫 줄을 뺀 본문)가 비어 있지 않고 역할이 `implementer`이면, `prepareSpec`이 instructions 맨 끝(tool 안내 뒤)에 빈 줄과 본문을 붙인다. 계약과 tool 안내로 된 접두는 교훈이 바뀌어도 그대로라 캐시된다. reviewer·maestro·briefer·babysitter·curator에는 붙이지 않는다. 이어 가는 run(§17.2·§17.16)과 fix round도 같은 base이므로 같은 본문이다. instructions는 `model_request` 기록에 이미 남으므로 note를 따로 쓰지 않는다.
+- **안내 문단.** 교훈은 "과거 리뷰에서 반복된 실패 방식이며 계획·테스트의 점검표다. 지금 코드에 대한 사실이 아니며 저장소가 정답이다"라고 적는다. implementer 계약은 바꾸지 않는다.
+
+#### 17.34-2 관련 파일 `# Relevant files`
+
+- **언제.** `judge`(17.34-3)가 설정되었고 implement가 새 대화로 시작할 때다 (attempt의 round 1, §17.22-5의 "새 대화" 포함). 이어 가는 대화(§17.2·§17.16·§17.22-5 "이어 감")와 fix round에는 넣지 않는다. prepare run이 base에서 고르고 implement packet에 넣는다.
+- **후보.** `git ls-tree -r --name-only <base_commit>`의 파일 중 확장자가 `.go .ts .tsx .js .mjs .py .rs .java .kt .cs .rb .php .swift .c .h .cpp`인 것. 경로에 `_test.`·`.test.`·`.spec.`이 있거나, 경로 조각이 `test`·`tests`·`__tests__`·`testdata`·`vendor`·`node_modules`·`.theora`인 것은 뺀다. 후보가 0개이거나 **600개를 넘으면** 고르지 않는다 (note `{"relevant_files":{"skipped":"none"|"too_many","candidates":<n>}}`. 수천 개 규모의 1차 거르기는 나중 일이다).
+- **요약.** 파일마다 경로 한 줄과, blob에서 `^\s*(package|func|type|class|def|fn|pub fn|struct|interface|export|enum|trait|impl)\b`에 맞는 줄을 앞에서부터 최대 12줄(줄마다 120 rune)이다. 측정은 Go 파일로만 했으므로 다른 언어의 정확도는 17.34-5에서 본다.
+- **판정.** state는 `# Task\n` + Task spec 앞 6,000 rune이다. 질문은 파일마다 noul 하나다: instructions `Doing the work in this Task requires reading or changing the file below.\n<요약>`, criteria true `The Task names this file, its package, or a function/type in it, or describes behavior this file implements`, false `The Task concerns other packages or behavior; this file is unrelated`. 40문항씩 나눠 보내고 동시 요청은 4개까지다.
+- **점수와 고르기.** 점수 = noul + 경로 언급 가산이다 (Goal·Task spec에 전체 경로가 있으면 2, 파일 이름이 있으면 1, `<디렉터리>/`가 있으면 0.5). 점수 내림차순(같으면 경로 오름차순)으로 **상위 10개**를 고른다.
+- **packet.** `# Repository` 다음, `# Previous attempt` 앞에 `# Relevant files`를 둔다. 머리줄 "Candidates ranked by a classifier from the Task text. Read before relying on them; other files may matter. The repository is the source of truth." 뒤에 파일마다 `- <경로>`와 두 칸 들여쓴 요약 줄을 둔다. 본문은 넣지 않는다 (읽을지는 모델이 정한다).
+- **기록.** prepare run에 note `{"relevant_files":{"paths":[...],"scores":[...],"candidates":<n>,"requests":<n>,"input_tokens":<n>,"ms":<n>}}`를 남긴다.
+- **실패는 run을 실패시키지 않는다 (fail-open).** 키 없음·HTTP 오류·응답 형식 오류·전체 60초 초과면 WARN(`task`·사유. 키 값은 쓰지 않는다)과 note `{"relevant_files":{"error":"<사유>"}}`를 남기고 섹션 없이 진행한다. ctx 취소는 prepare의 기존 판정 그대로다.
+
+#### 17.34-3 판정 모델 설정 `judge`와 클라이언트
+
+- **설정.** 최상위 선택 키 `judge`: `{"provider": "typesafe", "model": "jev-latest"}`. **키가 없으면 꺼짐**이며 `Default()`·`init`은 이 키를 쓰지 않는다 (`roles.babysitter`와 같다). provider는 `typesafe`만 허용하고 model은 비어 있지 않은 문자열이다. 그 밖은 설정 오류(exit 2)다.
+- **키.** 환경 변수 `TYPESAFE_API_KEY`. `theora run` 시작 시 `judge`가 있는데 이 값이 비어 있으면 "judge에는 TYPESAFE_API_KEY 환경 변수가 필요하다"로 exit 2다. 키는 설정 파일·DB·log·오류 문자열에 쓰지 않는다.
+- **클라이언트 (`core/codex`).** HTTP provider 클라이언트를 모은 패키지라 여기에 둔다 (§2.1의 패키지 수 10개를 늘리지 않는다). `codex.Judge{Model, Key, URL, HTTP}`의 `Nouls(ctx, state string, qs []JudgeQuestion) (map[string]float64, JudgeUsage, error)`는 40문항씩 `POST <URL>`(기본 `https://api.typesafe.ai/v1/systemone`)을 보낸다. 본문은 `{"state","model","questions":{"<id>":{"type":"noul","instructions","criteria":{"true","false"}}}}`이고, 응답의 `answers.<id>.noul`과 `usage.input_tokens`를 읽는다. 요청마다 30초 제한이다. HTTP 2xx가 아니거나 답이 빠지면 오류다 (오류에는 응답 본문 앞 200바이트만 넣고 키는 넣지 않는다).
+- **§13.** 이 기능은 Task spec과 파일 경로·시그니처 줄을 외부(`api.typesafe.ai`)로 보낸다. 파일 본문·diff·log는 보내지 않는다. `judge`를 켜는 것이 그 동의다.
+
+#### 17.34-4 교훈 갱신: 역할 `curator`
+
+여섯 번째 역할이며, §1.3·§17 머리의 "역할 추가" 금지는 이 역할에 한해 푼다 (`maestro`·`briefer`·`babysitter`와 같은 예외).
+
+- **설정 `roles.curator`** (§11 형식, 선택). **키가 없으면 교훈 갱신은 꺼진다** (opt-in. 자동으로 Goal을 만들고 비용이 든다). 키가 있으면 object는 `roles.maestro`(그것도 없으면 implementer) 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없이 필수 값을 직접 적는다. `config.SaveRoles`는 `babysitter`와 같은 규칙으로 다룬다 (비어 있지 않으면 항상 쓰고, 빈 값이면 키를 지운다). 설정 화면 Role·모델에 카드 "Curator — 교훈 갱신"을 더한다 (§17.31의 선택형·자동 저장).
+- **언제 Goal을 만드나.** tick의 완료 수거 직후, 이 tick에서 `done`·`closed` Goal 집합이 직전 tick보다 늘었고(§17.9 (a)와 같은 메모리 비교), `roles.curator`가 있으며, id가 `theora-lessons-`로 시작하는 Goal이 하나도 열려 있지 않을 때 판정한다:
+  1. 통합 브랜치 head의 `theora.lessons.md` 첫 줄에서 `through_run`을 읽는다 (파일이 없거나 형식이 틀리면 0).
+  2. `stage='review'`, id > `through_run`, result의 `findings`가 비지 않은 run 중 Goal id가 `theora-`로 시작하지 않는 것의 finding을 run id 순으로 모은다 (release review도 포함한다. release run은 `done` Task에 매달려 있다).
+  3. 5개 미만이면 하지 않는다. 5개 이상이면 Goal 하나를 `goal add`와 같은 검증(§10)으로 등록한다: id `theora-lessons-<포함한 마지막 run id>`, title `교훈 갱신 (review run ≤ <id>)`, spec은 아래 갱신 규칙 요약과 "설계는 DESIGN §17.34-4"다. Task는 하나다: id `lessons`, title `theora.lessons.md를 갱신한다`, `touches` `["theora.lessons.md"]`, spec은 머리글("새 through_run은 <id>다") 뒤에 finding마다 `n. [<goal>/<task> run <id>] <file>: <summary>` 줄과 reason 첫 1,200 rune이다. spec이 60 KiB를 넘으면 그 앞까지만 넣고, `<id>`는 넣은 마지막 run이다 (나머지는 다음 Goal).
+  4. 등록은 run 없이 하며 INFO 한 줄(`goal`·finding 수)을 남긴다. 등록의 기록은 Goal 자체다.
+- **실행.** Goal id가 `theora-lessons-`로 시작하는 Task의 implement stage는 역할 `curator`로 돈다: 계약 `roles/curator/agent.md`, 모델 `roles.curator`, tool은 implementer와 같다. 그 Task에는 17.34-1의 교훈을 붙이지 않고 17.34-2의 관련 파일도 고르지 않는다. gate·review·merge·release는 일반 Task 그대로다. 이 Goal은 숨기지 않는다 (사람이 교훈의 변경을 본다).
+- **계약 `roles/curator/agent.md`** (4,000~16,000자). spec의 finding을 지금 `theora.lessons.md`의 유형에 하나씩 대응시키고 count를 늘린다. 맞는 유형이 없고 같은 실패 방식이 둘 이상이면 새 유형을 만든다 (하나뿐이면 기타로 두고 쓰지 않는다). 유형은 기능·파일이 아니라 실패 방식으로 묶는다. When은 Task 글만 보고 판정할 수 있는 조건 하나, Don't는 한 문장, Fix는 finding이 보여 준 해결을 한두 문장으로 쓴다. 16유형·12,000자를 넘으면 가까운 유형을 합친다. 첫 줄의 `through_run`을 spec의 값으로 바꾼다. `theora.lessons.md` 밖의 파일은 바꾸지 않는다. submit summary에 추가·수정·합친 유형을 적는다. finding 원문을 그대로 옮기지 않고, 특정 Task·파일 이름을 교훈에 쓰지 않는다.
+- **형식 검사.** 이 저장소에서는 `core/policy`의 테스트가 `theora.lessons.md`의 17.34-1 형식을 검사한다 (gate가 curator의 잘못된 출력을 막는다). 다른 프로젝트에는 engine의 읽기 규칙(형식이 틀리면 교훈 없이 진행)만 적용된다.
+- **하지 않는 것 (지금).** 새 finding을 Jev `choice`로 분류해(측정 85%) curator 입력을 줄이는 것, 유형별 When noul로 교훈을 골라 넣는 것. 둘 다 유형이 늘어 입력이나 교훈이 무거워질 때 다시 본다.
+
+#### 17.34-5 측정 (이 절이 병합된 뒤 첫 두 Goal, 운영 세션)
+
+`.theora/evidence/jev-20261010/`의 스크립트로 같은 방식으로 다시 센다: 병합된 round 1 implement run의 첫 쓰기 전 과금 비율(기준 46.2%)과 첫 쓰기 전 읽기 호출 수(기준 중앙값 20·p90 52), Task당 round 1 finding 수와 유형 분포(교훈 유형에 해당하는 finding이 줄었는가), prepare note의 관련 파일 10개가 round 1 후보의 바뀐 파일을 얼마나 담았는가(기준 recall@10 0.928), Jev 요청 수·입력 토큰·시간, fail-open 발생 수. 결과를 이 절에 적는다.
+
+#### 17.34-6 바뀌는 문장, 예산
+
+이 절의 Task가 고친다: §1.3·§17 머리(역할 추가 예외에 `curator`), §2.1(`roles/curator/`, `theora.lessons.md` 한 줄, `core/codex` 설명에 판정 클라이언트), §7.7(packet의 `# Relevant files` 자리, instructions 끝의 교훈), §11(기본값 JSON 블록은 바꾸지 않는다. 블록 뒤에 opt-in 예시 두 줄 `"judge": {"provider": "typesafe", "model": "jev-latest"}`, `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}`와 "키가 없으면 꺼짐" 문장), §12(curator 계약 한 줄, "다섯 파일" → "여섯 파일"), §13(판정 요청이 보내는 것).
+
+예산: `core/codex` 약 90줄(판정 클라이언트), `core/config` 약 40줄(`judge`·`roles.curator`), `core/agent` 약 20줄(`Spec.Lessons`, 역할 목록), `core/engine` 약 230줄(교훈 읽기, 관련 파일 고르기·packet, curator Goal 등록·역할 선택), `cmd/theora` 약 40줄(키 검사, 설정 카드). §3.1 상한을 넘으면 같은 PR에서 측정값으로 올리고 `core/policy`의 값을 고친다 (쪼개지 않는다, 2026-10-07 사용자 결정).
+
+#### 17.34-7 Task (Goal `p2-lessons`)
+
+Task 셋을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN을 고칠 수 있어 의존 사슬). 테스트는 실제 provider·TypeSafe 네트워크와 운영 `.theora/`를 쓰지 않는다 (판정은 httptest 서버나 fake).
+
+1. **`lessons-inject`** (17.34-1). 완료 조건: `TestLessonsAppendedToImplementerInstructions`(core/agent: `Spec.Lessons`가 있으면 implementer instructions가 tool 안내 뒤 빈 줄과 본문으로 끝나고, 비면 지금과 같으며, reviewer·maestro·briefer·babysitter에는 붙지 않는다), `TestLessonsReadFromBaseCommit`(core/engine: 임시 저장소에서 base의 `theora.lessons.md`와 worktree에서 바꾼 내용이 다르면 base 것을 쓰고 첫 줄을 뺀다. 파일 없음 → 빈 값. 첫 줄 형식 오류·12,000자 초과 → 빈 값과 WARN), `TestLessonsFileFormat`(core/policy: 저장소의 `theora.lessons.md`가 첫 줄·`# Lessons`·유형 제목·When/Don't/Fix 세 줄·12,000자·16유형 규칙을 지킨다).
+   - 변경 허용 경로: `core/agent/**`, `core/engine/**`, `core/gitops/**`(base 파일 읽기 함수가 없을 때만), `core/policy/**`, `theora.lessons.md`(형식 맞춤만), `docs/core/DESIGN.md`(§2.1·§7.7의 17.34-6 문장, §3.1의 측정한 상한 변경, §17.34만).
+2. **`relevant-files`** (17.34-2·17.34-3). 완료 조건: `TestJudgeConfigOptIn`(core/config: 키 없음 → 꺼짐, `Default()`·`init` 파일에 키 없음, provider가 `typesafe`가 아니거나 model이 비면 오류), `TestJudgeNoulBatches`(core/codex: httptest 서버로 95문항 → 40·40·15 세 요청, Bearer 헤더, 본문 형식, 답 합치기, usage 합. 4xx·답 누락 → 오류이고 오류 문자열에 키가 없다), `TestRelevantFilesPacketSection`(core/engine: fake 판정기로 후보 거르기(테스트·vendor·`.theora`·확장자), 경로 언급 가산, 상위 10개 순서, `# Repository` 다음 자리, 요약 12줄·120 rune, prepare note 필드), `TestRelevantFilesSkipsOnJudgeError`(판정 오류·60초 초과 → 섹션 없음, note `error`, attempt 계속), `TestRelevantFilesOnlyForNewConversation`(fix round·이어 가는 대화에는 없음), `TestRunRequiresJudgeKey`(cmd/theora: `judge`가 있고 환경 변수가 비면 exit 2).
+   - 변경 허용 경로: `core/codex/**`, `core/config/**`, `core/engine/**`, `core/agent/**`(packet 자리만), `cmd/theora/**`, `core/policy/**`(상한만), `docs/core/DESIGN.md`(§2.1·§7.7·§11·§13의 17.34-6 문장, §3.1의 측정한 상한 변경, §17.34만).
+3. **`curator`** (17.34-4). 완료 조건: `TestCuratorRoleOptIn`(core/config: 키 없음 → 꺼짐, object → maestro 첫 항목 상속 후 길이 1, 배열 그대로, `SaveRoles`는 비어 있지 않으면 쓰고 빈 값이면 키를 지운다), `TestCuratorGoalAfterGoalDone`(core/engine: Goal 완료 뒤 `through_run`보다 새 finding이 5개 이상이면 `theora-lessons-<id>` Goal과 Task `lessons`(touches `theora.lessons.md`, spec에 finding 줄과 새 through_run)를 한 번 등록한다. 4개 이하이거나, `theora-` Goal의 finding뿐이거나, 열린 `theora-lessons-` Goal이 있으면 등록하지 않는다. 60 KiB를 넘으면 앞부분만 넣고 id는 넣은 마지막 run이다), `TestCuratorStageUsesCuratorRole`(그 Task의 implement는 역할 `curator`·`roles.curator` 모델이고 교훈·관련 파일이 없으며, review는 reviewer 그대로다). 역할 계약 길이를 검사하는 기존 policy 테스트는 curator를 포함하도록 고친다.
+   - 변경 허용 경로: `core/config/**`, `core/engine/**`, `core/agent/**`(역할 목록만), `roles/curator/**`, `cmd/theora/**`, `core/policy/**`(역할 목록·상한만), `docs/core/DESIGN.md`(§1.3·§2.1·§11·§12·§17 머리의 17.34-6 문장, §3.1의 측정한 상한 변경, §17.34만), `docs/core/TASKS.md`.
+- 운영 확인(Goal 뒤 운영 세션): `.theora/config/theora.json`에 `judge`와 `roles.curator`를 넣고, 엔진 환경에 `TYPESAFE_API_KEY`를 둔 채 재빌드·재시작한다. 다음 Goal의 implement `model_request` instructions 끝에 교훈이 있는지, packet에 `# Relevant files`가 있고 prepare note가 남는지, Goal 완료 뒤 finding이 5개 이상이면 `theora-lessons-*` Goal이 생기고 그 Task가 curator 모델로 돌아 gate(형식 검사)·review·merge를 거치는지를 실제 DB로 본다. 17.34-5의 측정을 시작한다. 근거는 `.theora/evidence/`에 남긴다.
