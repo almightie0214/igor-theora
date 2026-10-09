@@ -40,6 +40,7 @@ type attemptState struct {
 	packetContext                             string
 	fromReview                                bool
 	outputOnly                                bool
+	acceptedBases                             []string
 	entry, capturedHead                       string
 	restartedMerge                            bool
 	job                                       *job
@@ -199,10 +200,28 @@ func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 			return nil, err
 		}
 	}
+	if a.stage == "implement" && a.outputOnly {
+		data, err = withBoolField(data, "output_only")
+		if err != nil {
+			return nil, err
+		}
+	}
 	if patch != "" || budget != "" {
 		data, err = mergeResultFields(data, patch, budget)
 	}
 	return data, err
+}
+
+func withBoolField(data []byte, key string) ([]byte, error) {
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		value = map[string]json.RawMessage{}
+	}
+	value[key] = []byte("true")
+	return json.Marshal(value)
 }
 
 func mergeResultFields(data []byte, patch, budget string) ([]byte, error) {

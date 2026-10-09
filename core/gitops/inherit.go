@@ -158,6 +158,28 @@ func (r *Repo) RemoveOwner(path string) error {
 	return nil
 }
 
+// RemoveRegistered removes a task worktree even when the ownership file still
+// names the branch from before a rename. It does not delete the branch.
+func (r *Repo) RemoveRegistered(ctx context.Context, path string) error {
+	path, err := r.treePath(path)
+	if err != nil {
+		return err
+	}
+	branch, ok, err := r.RegisteredBranch(ctx, path)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if !strings.HasPrefix(branch, "theora/") {
+			return errors.New("refusing to remove a non-task worktree")
+		}
+		if err := r.removeRegistered(ctx, path); err != nil {
+			return err
+		}
+	}
+	return r.RemoveOwner(path)
+}
+
 // DeleteTaskBranch deletes a task branch that is not checked out.
 func (r *Repo) DeleteTaskBranch(ctx context.Context, branch string) error {
 	if !strings.HasPrefix(branch, "theora/") {

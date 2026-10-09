@@ -78,6 +78,34 @@ func TestE2ENextAttemptInheritsTree(t *testing.T) {
 		t.Fatalf("old attempt path remained after move: %v", err)
 	}
 	assertUnchangedHead(t, f)
+	assertMoveJSON(t, f)
+}
+
+func assertMoveJSON(t *testing.T, f *fixture) {
+	for _, run := range runsAt(f.runs("t1"), "prepare") {
+		events, err := f.db.Events(f.ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if event.Kind != "note" || !strings.Contains(event.Payload, `"inherit_move"`) || strings.Contains(event.Payload, "inherit_move_done") {
+				continue
+			}
+			var wrapped struct {
+				Move map[string]any `json:"inherit_move"`
+			}
+			if err := json.Unmarshal([]byte(event.Payload), &wrapped); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"from", "to", "from_branch", "to_branch", "commit", "journal_run"} {
+				if _, ok := wrapped.Move[key]; !ok {
+					t.Fatalf("persisted move note missing %s: %s", key, event.Payload)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("inherit_move note missing")
 }
 
 func assertUnchangedHead(t *testing.T, f *fixture) {
@@ -360,6 +388,16 @@ func TestInheritFindsPreviousTree(t *testing.T) {
 
 func TestInheritMoveCompletesAfterInterrupt(t *testing.T) {
 	t.Parallel()
+	t.Run("rename", checkMoveAfterRename)
+	for _, cut := range []string{"note", "move", "owner", "outputs"} {
+		t.Run(cut, func(t *testing.T) { finishCut(t, cut) })
+	}
+	t.Run("ambiguous", checkAmbiguousRename)
+	t.Run("head", checkJournalHeadBehind)
+	t.Run("registration", checkJournalOtherBranch)
+}
+
+func checkMoveAfterRename(t *testing.T) {
 	f, task, base, toPath, toBranch, p := seedInterruptedMove(t)
 	r := openPrepare(t, f, task, toPath, base)
 	a := &attemptState{task: task, worktree: toPath, branch: toBranch, round: 1, runID: r, base: base}
@@ -418,4 +456,397 @@ func seedInterruptedMove(t *testing.T) (*fixture, graph.Task, string, string, st
 		t.Fatal(err)
 	}
 	return f, task, base, toPath, toBranch, p
+}
+
+func finishCut(t *testing.T, cut string) {
+	f, task, base, toPath, toBranch, p := seedPartialMove(t, cut)
+	r := openPrepare(t, f, task, toPath, base)
+	a := &attemptState{task: task, worktree: toPath, branch: toBranch, round: 1, runID: r, base: base}
+	adopted, err := f.e.adoptTree(f.ctx, a)
+	if err != nil || !adopted {
+		t.Fatalf("cut %s was not finished: %v, %v log=%s", cut, adopted, err, f.log.String())
+	}
+	if data, err := os.ReadFile(filepath.Join(toPath, "kept.txt")); err != nil || string(data) != "moved\n" {
+		t.Fatalf("cut %s file = %q, %v", cut, data, err)
+	}
+	if !journalClosed(t, f, r, p, "inherited") {
+		t.Fatalf("cut %s did not close the journal", cut)
+	}
+}
+
+func seedPartialMove(t *testing.T, cut string) (*fixture, graph.Task, string, string, string, int64) {
+	f := newFixture(t, oneTask(), nil)
+	task := f.task("t1")
+	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
+	fromPath, fromBranch := f.e.taskTree(task, 1)
+	if err := f.git.AddWorktree(f.ctx, fromPath, fromBranch, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fromPath, "kept.txt"), []byte("moved\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.e.attemptOutputs(task, 1), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.e.attemptOutputs(task, 1), "run.txt"), []byte("out\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	task.Attempt = 2
+	toPath, toBranch := f.e.taskTree(task, 2)
+	p := openPrepare(t, f, task, fromPath, base)
+	writeJournal(t, f, p, fromBranch, toBranch, base)
+	if err := f.db.FinishRun(f.ctx, p, "interrupted", graph.Interrupted, "null", store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	applyCut(t, f, task, cut, fromPath, toPath, fromBranch, toBranch)
+	q := openPrepare(t, f, task, fromPath, base)
+	if err := f.db.FinishRun(f.ctx, q, "interrupted", graph.Interrupted, "null", store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return f, task, base, toPath, toBranch, p
+}
+
+func applyCut(t *testing.T, f *fixture, task graph.Task, cut, fromPath, toPath, fromBranch, toBranch string) {
+	if cut == "note" {
+		return
+	}
+	if err := f.git.RenameBranch(f.ctx, fromBranch, toBranch); err != nil {
+		t.Fatal(err)
+	}
+	if cut == "rename" {
+		return
+	}
+	if err := f.git.MoveWorktree(f.ctx, fromPath, toPath); err != nil {
+		t.Fatal(err)
+	}
+	if cut == "move" {
+		return
+	}
+	if err := f.git.WriteOwner(toPath, toBranch); err != nil || f.git.RemoveOwner(fromPath) != nil {
+		t.Fatal("owner step")
+	}
+	if cut == "owner" {
+		return
+	}
+	if err := os.Rename(f.e.attemptOutputs(task, 1), f.e.attemptOutputs(task, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if cut != "outputs" {
+		t.Fatalf("unknown cut %s", cut)
+	}
+}
+
+func checkAmbiguousRename(t *testing.T) {
+	f, task, base, toPath, toBranch, p := seedPartialMove(t, "rename")
+	fromPath, fromBranch := f.e.taskTree(task, 1)
+	if out, err := exec.Command("git", "-C", f.dir, "branch", fromBranch, toBranch).CombinedOutput(); err != nil {
+		t.Fatalf("recreate source branch: %v\n%s", err, out)
+	}
+	id := openPrepare(t, f, task, toPath, base)
+	a := &attemptState{task: task, worktree: toPath, branch: toBranch, round: 1, runID: id, base: base}
+	adopted, err := f.e.adoptTree(f.ctx, a)
+	if err != nil || adopted {
+		t.Fatalf("ambiguous rename adopted=%v err=%v log=%s", adopted, err, f.log.String())
+	}
+	if _, err := os.Stat(fromPath); !os.IsNotExist(err) {
+		t.Fatalf("ambiguous checkout remained: %v", err)
+	}
+	for _, branch := range []string{fromBranch, toBranch} {
+		if err := exec.Command("git", "-C", f.dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run(); err == nil {
+			t.Fatalf("branch %s remained after abandon", branch)
+		}
+	}
+	if !journalClosed(t, f, id, p, "abandoned") {
+		t.Fatal("ambiguous journal was not abandoned")
+	}
+}
+
+func checkJournalHeadBehind(t *testing.T) {
+	f, task, path, base, child := seedChildCommit(t)
+	if out, err := exec.Command("git", "-C", path, "reset", "--hard", base).CombinedOutput(); err != nil {
+		t.Fatalf("reset source: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(path, "notes.txt"), []byte("dirty\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, toPath := f.e.taskTree(task, 2)
+	id := openPrepare(t, f, task, toPath, base)
+	a := &attemptState{task: task, worktree: toPath, branch: taskBranch(f, task, 2), round: 1, runID: id, base: base}
+	adopted, err := f.e.adoptTree(f.ctx, a)
+	if err != nil || adopted {
+		t.Fatalf("journal behind HEAD adopted=%v err=%v log=%s", adopted, err, f.log.String())
+	}
+	requireText(t, f.log.String(), "recorded commit is not an ancestor of HEAD")
+	if _, err := os.Stat(toPath); !os.IsNotExist(err) {
+		t.Fatalf("rejected journal moved the path: %v", err)
+	}
+	if child == base {
+		t.Fatal("child commit was not distinct")
+	}
+}
+
+func checkJournalOtherBranch(t *testing.T) {
+	f, task, base, _, _, _ := seedPartialMove(t, "note")
+	fromPath, _ := f.e.taskTree(task, 1)
+	toPath, toBranch := f.e.taskTree(task, 2)
+	if out, err := exec.Command("git", "-C", fromPath, "checkout", "-b", "theora/other").CombinedOutput(); err != nil {
+		t.Fatalf("switch branch: %v\n%s", err, out)
+	}
+	id := openPrepare(t, f, task, toPath, base)
+	a := &attemptState{task: task, worktree: toPath, branch: toBranch, round: 1, runID: id, base: base}
+	adopted, err := f.e.adoptTree(f.ctx, a)
+	if err != nil || adopted {
+		t.Fatalf("foreign registration adopted=%v err=%v log=%s", adopted, err, f.log.String())
+	}
+	requireText(t, f.log.String(), "worktree registration does not match journal")
+	if _, err := os.Stat(toPath); !os.IsNotExist(err) {
+		t.Fatalf("foreign registration created the destination: %v", err)
+	}
+	if _, err := os.Stat(fromPath); err != nil {
+		t.Fatalf("foreign checkout was removed: %v", err)
+	}
+}
+
+func taskBranch(f *fixture, task graph.Task, attempt int) string {
+	_, branch := f.e.taskTree(task, attempt)
+	return branch
+}
+
+func seedChildCommit(t *testing.T) (*fixture, graph.Task, string, string, string) {
+	f := newFixture(t, oneTask(), nil)
+	task := f.task("t1")
+	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
+	path, branch := f.e.taskTree(task, 1)
+	if err := f.git.AddWorktree(f.ctx, path, branch, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "kept.txt"), []byte("kept\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	commitInTree(t, path, "kept.txt")
+	child := strings.TrimSpace(gitOut(t, path, "rev-parse", "HEAD"))
+	task.Attempt = 2
+	_, toBranch := f.e.taskTree(task, 2)
+	p := openPrepare(t, f, task, path, base)
+	writeJournal(t, f, p, branch, toBranch, child)
+	if err := f.db.FinishRun(f.ctx, p, "interrupted", graph.Interrupted, "null", store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return f, task, path, base, child
+}
+
+func commitInTree(t *testing.T, path, name string) {
+	if out, err := exec.Command("git", "-C", path, "add", name).CombinedOutput(); err != nil {
+		t.Fatalf("add %s: %v\n%s", name, err, out)
+	}
+	if out, err := exec.Command("git", "-C", path, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "-qm", "record "+name).CombinedOutput(); err != nil {
+		t.Fatalf("commit %s: %v\n%s", name, err, out)
+	}
+}
+
+func gitOut(t *testing.T, dir string, args ...string) string {
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func TestInheritCarriesSameNumber(t *testing.T) {
+	t.Parallel()
+	t.Run("merge", checkSameNumberCarry)
+	t.Run("conflict", checkSameNumberConflict)
+}
+
+func checkSameNumberCarry(t *testing.T) {
+	f, task, path, base := seedDirtyTree(t, "notes.txt", "local\n")
+	f.write("other.txt", "moved\n")
+	f.gitCmd("add", "other.txt")
+	f.gitCmd("commit", "-qm", "move integration head")
+	if adopted, err := adoptSame(t, f, task, path, base); err != nil || !adopted {
+		t.Fatalf("same-number carry did not inherit: %v, %v log=%s", adopted, err, f.log.String())
+	}
+	if !strings.Contains(gitOut(t, path, "log", "--format=%s"), "theora carry g1/t1 a1") {
+		t.Fatal("same-number inherit skipped the carry commit")
+	}
+	if data, err := os.ReadFile(filepath.Join(path, "other.txt")); err != nil || string(data) != "moved\n" {
+		t.Fatalf("merged file = %q, %v", data, err)
+	}
+}
+
+func checkSameNumberConflict(t *testing.T) {
+	f, task, path, base := seedDirtyTree(t, "t1.txt", "local\n")
+	f.write("t1.txt", "main\n")
+	f.gitCmd("add", "t1.txt")
+	f.gitCmd("commit", "-qm", "conflict on integration")
+	adopted, err := adoptSame(t, f, task, path, base)
+	if err != nil || adopted {
+		t.Fatalf("dirty merge returned adopted=%v err=%v log=%s", adopted, err, f.log.String())
+	}
+	requireText(t, f.log.String(), "inherit skipped", "merge conflict")
+	if !strings.Contains(gitOut(t, path, "log", "--format=%s"), "theora carry g1/t1 a1") {
+		t.Fatal("conflict path did not carry before merging")
+	}
+}
+
+func seedDirtyTree(t *testing.T, name, body string) (*fixture, graph.Task, string, string) {
+	f := newFixture(t, oneTask(), nil)
+	task := f.task("t1")
+	task.Attempt = 1
+	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
+	path, branch := f.e.taskTree(task, 1)
+	if err := f.git.AddWorktree(f.ctx, path, branch, base); err != nil {
+		t.Fatal(err)
+	}
+	seedOwnedRun(t, f, 1, path, base)
+	if err := os.WriteFile(filepath.Join(path, name), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return f, task, path, base
+}
+
+func adoptSame(t *testing.T, f *fixture, task graph.Task, path, base string) (bool, error) {
+	_, branch := f.e.taskTree(task, 1)
+	id := openPrepare(t, f, task, path, base)
+	a := &attemptState{task: task, worktree: path, branch: branch, round: 1, runID: id, base: base}
+	return f.e.adoptTree(f.ctx, a)
+}
+
+func TestInheritRejectsInheritedHead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	task := f.task("t1")
+	task.Attempt = 1
+	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
+	path, branch := f.e.taskTree(task, 1)
+	if err := f.git.AddWorktree(f.ctx, path, branch, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "kept.txt"), []byte("kept\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	commitInTree(t, path, "kept.txt")
+	head := strings.TrimSpace(gitOut(t, path, "rev-parse", "HEAD"))
+	result, err := json.Marshal(map[string]any{
+		"base_commit": base,
+		"inherited":   map[string]any{"attempt": 1, "head": head, "conversation": 0},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "prepare", Worktree: path, BaseCommit: base, StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", string(result), store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", path, "reset", "--hard", base).CombinedOutput(); err != nil {
+		t.Fatalf("reset inherited head: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(path, "notes.txt"), []byte("dirty\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	adopted, err := adoptSame(t, f, task, path, base)
+	if err != nil || adopted {
+		t.Fatalf("inherited head behind HEAD adopted=%v err=%v log=%s", adopted, err, f.log.String())
+	}
+	requireText(t, f.log.String(), "recorded commit is not an ancestor of HEAD")
+}
+
+func TestInheritMovedHeadKeepsTalk(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 3
+	f.e.deps.Limits.MaxTotalTokens = 20
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		text := requestText(req)
+		if n == 0 {
+			f.write("other.txt", "moved\n")
+			f.gitCmd("add", "other.txt")
+			f.gitCmd("commit", "-qm", "move integration head")
+			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "kept.txt"), "kept\n")
+			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
+			resp.Usage = codex.Usage{Output: 30}
+			return resp, nil
+		}
+		if n == 1 {
+			requireText(t, text, "# Attempt 2")
+			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a2", "again.txt"), "again\n")
+			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
+			resp.Usage = codex.Usage{Output: 30}
+			return resp, nil
+		}
+		requireText(t, text, "# Attempt 3", "# Attempt 2")
+		return writeSubmit("t1.txt", "kept\n"), nil
+	})
+	f.until(func() bool { return f.provider.count("t1/implementer") >= 3 })
+	if strings.Contains(f.log.String(), "inherit conversation unavailable") {
+		t.Fatal("moved-head conversation was rejected")
+	}
+}
+
+func TestInheritOutputOnlySurvivesRestart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 2
+	f.e.deps.Limits.MaxTotalTokens = 40
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			f.write("other.txt", "moved\n")
+			f.gitCmd("add", "other.txt")
+			f.gitCmd("commit", "-qm", "move integration head")
+			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "kept.txt"), "kept\n")
+			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
+			resp.Usage = codex.Usage{Output: 50}
+			return resp, nil
+		}
+		if n == 1 {
+			requireText(t, requestText(req), "# Attempt 2")
+			resp := response(toolCall("read_file", map[string]any{"path": "README.md"}))
+			resp.Usage = codex.Usage{Input: 100, Output: 1}
+			return resp, nil
+		}
+		if n == 2 {
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		}
+		requireText(t, requestText(req), "# Attempt 2", "# Restart")
+		return writeSubmit("t1.txt", "kept\n"), nil
+	})
+	f.until(func() bool { return f.provider.count("t1/implementer") >= 3 })
+	f.cancel()
+	f.waitJobs()
+	f.ctx, f.cancel = context.WithCancel(context.Background())
+	t.Cleanup(f.cancel)
+	if !outputOnlyNoted(t, f) {
+		t.Fatal("inherited run did not persist output-only accounting")
+	}
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.done()
+	if strings.Contains(f.log.String(), "invalid implement packet") {
+		t.Fatal("restart rejected the inherited conversation")
+	}
+	if f.provider.count("t1/implementer") < 4 {
+		t.Fatal("restart charged the inherited first input and did not continue")
+	}
+}
+
+func outputOnlyNoted(t *testing.T, f *fixture) bool {
+	for _, run := range runsAt(f.runs("t1"), "implement") {
+		if run.Attempt != 2 {
+			continue
+		}
+		events, err := f.db.Events(f.ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if outputOnlyEvent(events) || strings.Contains(run.Result, `"output_only":true`) {
+			return true
+		}
+	}
+	return false
 }

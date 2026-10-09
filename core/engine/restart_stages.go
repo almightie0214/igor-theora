@@ -15,6 +15,9 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 			return err
 		}
 		applyOperator(a, source.ID)
+		if last := runs[len(runs)-1]; last.Stage == "implement" {
+			a.continuedFrom = last.ID
+		}
 		return nil
 	}
 	last := runs[len(runs)-1]

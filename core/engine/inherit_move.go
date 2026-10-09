@@ -116,6 +116,9 @@ func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo *gitops
 func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo *gitops.Repo, note moveNote) (bool, string, error) {
 	fromPath, _ := e.taskTree(a.task, note.From)
 	toPath, _ := e.taskTree(a.task, note.To)
+	if err := journalReady(ctx, repo, note, fromPath, toPath); err != nil {
+		return false, "", err
+	}
 	branchDone, pathDone, err := moveProgress(ctx, repo, fromPath, toPath, note.FromBranch, note.ToBranch)
 	if err != nil {
 		return false, "", err
@@ -189,16 +192,53 @@ func judgePair(from, to bool) (done, ok bool) {
 	}
 }
 
+func journalReady(ctx context.Context, repo *gitops.Repo, note moveNote, fromPath, toPath string) error {
+	branchDone, pathDone, err := moveProgress(ctx, repo, fromPath, toPath, note.FromBranch, note.ToBranch)
+	if err != nil {
+		return err
+	}
+	path, branch := fromPath, note.FromBranch
+	if pathDone {
+		path = toPath
+	}
+	if branchDone {
+		branch = note.ToBranch
+	}
+	registered, ok, err := repo.RegisteredBranch(ctx, path)
+	if err != nil {
+		return err
+	}
+	if !ok || registered != branch {
+		return inheritSkip{"worktree registration does not match journal"}
+	}
+	if note.Commit == "" {
+		return inheritSkip{"recorded commit missing"}
+	}
+	head, err := repo.WorktreeHead(ctx, path)
+	if err != nil {
+		return inheritSkip{"worktree head unreadable"}
+	}
+	ancestor, err := repo.IsAncestor(ctx, note.Commit, head)
+	if err != nil || !ancestor {
+		return inheritSkip{"recorded commit is not an ancestor of HEAD"}
+	}
+	return nil
+}
+
 func (e *Engine) carryLocated(ctx context.Context, repo *gitops.Repo, a *attemptState, note moveNote, fromPath, toPath string, pathDone bool) error {
 	path := fromPath
 	if pathDone {
 		path = toPath
 	}
+	return carryDirty(ctx, repo, path, a.task.GoalID, a.task.ID, note.From)
+}
+
+func carryDirty(ctx context.Context, repo *gitops.Repo, path, goal, task string, attempt int) error {
 	dirty, err := repo.Dirty(ctx, path)
 	if err != nil || !dirty {
 		return err
 	}
-	_, err = repo.Carry(ctx, path, a.task.GoalID, a.task.ID, note.From)
+	_, err = repo.Carry(ctx, path, goal, task, attempt)
 	if errors.Is(err, gitops.ErrNothingToCommit) {
 		return nil
 	}
@@ -247,15 +287,12 @@ func (e *Engine) mergeIfMoved(ctx context.Context, repo *gitops.Repo, worktree, 
 }
 
 func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo *gitops.Repo, note moveNote) error {
-	pairs := []struct{ path, branch string }{
-		{treePathOf(e, a, note.From), note.FromBranch},
-		{treePathOf(e, a, note.To), note.ToBranch},
-	}
-	for _, pair := range pairs {
-		if pair.path == "" || pair.branch == "" || !repo.Confirmed(ctx, pair.path, pair.branch) {
+	for _, attempt := range []int{note.From, note.To} {
+		path := treePathOf(e, a, attempt)
+		if path == "" {
 			continue
 		}
-		if err := e.deps.Git.RemoveWorktree(ctx, pair.path, pair.branch); err != nil {
+		if err := dropJournalPath(ctx, repo, path, note); err != nil {
 			return err
 		}
 	}
@@ -268,6 +305,17 @@ func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo *gitops.
 		}
 	}
 	return nil
+}
+
+func dropJournalPath(ctx context.Context, repo *gitops.Repo, path string, note moveNote) error {
+	branch, ok, err := repo.RegisteredBranch(ctx, path)
+	if err != nil {
+		return err
+	}
+	if ok && (branch == note.FromBranch || branch == note.ToBranch) {
+		return repo.RemoveRegistered(ctx, path)
+	}
+	return repo.RemoveOwner(path)
 }
 
 func treePathOf(e *Engine, a *attemptState, attempt int) string {

@@ -44,6 +44,13 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 				}
 				data = string(encoded)
 			}
+			if outputOnlyEvent(events) {
+				encoded, err := withBoolField([]byte(data), "output_only")
+				if err != nil {
+					return err
+				}
+				data = string(encoded)
+			}
 		}
 		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, data, store.Usage{}, e.deps.Clock.Now()); err != nil {
 			return err

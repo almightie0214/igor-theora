@@ -118,6 +118,11 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 			return err
 		}
 	}
+	if a.outputOnly {
+		if err := e.writeNote(ctx, a.runID, map[string]bool{"output_only": true}); err != nil {
+			return err
+		}
+	}
 	if a.spentTokens >= e.deps.Limits.MaxTotalTokens || a.spentDuration >= e.deps.Limits.MaxRunDuration {
 		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}

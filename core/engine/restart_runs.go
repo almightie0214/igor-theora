@@ -14,15 +14,18 @@ import (
 )
 
 type attemptRunResult struct {
-	BaseCommit      string              `json:"base_commit"`
-	CandidateCommit string              `json:"candidate_commit"`
-	ContinuedFrom   int64               `json:"continued_from"`
-	Output          string              `json:"output"`
-	Findings        []agent.Finding     `json:"findings"`
-	Verdict         string              `json:"verdict"`
-	Summary         string              `json:"summary"`
-	Dispositions    []agent.Disposition `json:"dispositions"`
-	Question        string              `json:"question"`
+	BaseCommit      string          `json:"base_commit"`
+	CandidateCommit string          `json:"candidate_commit"`
+	ContinuedFrom   int64           `json:"continued_from"`
+	Output          string          `json:"output"`
+	Findings        []agent.Finding `json:"findings"`
+	Inherited       struct {
+		PacketBase string `json:"packet_base"`
+	} `json:"inherited"`
+	Verdict      string              `json:"verdict"`
+	Summary      string              `json:"summary"`
+	Dispositions []agent.Disposition `json:"dispositions"`
+	Question     string              `json:"question"`
 }
 
 func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
@@ -74,7 +77,7 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 		return false, err
 	}
 	if run.Round == a.round {
-		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0, &a.budgetTarget)
+		tokens, duration, err := implementSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
 		if err != nil {
 			return false, err
 		}
@@ -100,6 +103,9 @@ func checkAttemptMetadata(a *attemptState, run store.Run, value attemptRunResult
 	}
 	if run.Stage == "prepare" {
 		a.base = value.BaseCommit
+		if value.Inherited.PacketBase != "" {
+			a.acceptedBases = append(a.acceptedBases, value.Inherited.PacketBase)
+		}
 	} else if run.BaseCommit != a.base {
 		return fmt.Errorf("run %d base mismatch", run.ID)
 	}
@@ -154,7 +160,7 @@ func readImplementConversation(a *attemptState, events []store.Event) (bool, err
 		item := conversation.Items[0]
 		at := strings.LastIndex(item.Text, "\n# Finish\n")
 		valid := item.Kind == "message" && item.Role == "user" && strings.HasPrefix(item.Text, "# Goal\n")
-		if !valid || at < 0 || !strings.Contains(item.Text, "\nbase_commit: "+a.base+"\n") {
+		if !valid || at < 0 || !packetNamesBase(item.Text, append([]string{a.base}, a.acceptedBases...)) {
 			return false, fmt.Errorf("invalid implement packet")
 		}
 		a.conversation, a.packetContext = conversation, item.Text[:at]
@@ -178,7 +184,7 @@ func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs [
 		if err != nil {
 			return err
 		}
-		tokens, duration, err := implementSpent(run, events, value.ContinuedFrom != 0, &a.budgetTarget)
+		tokens, duration, err := implementSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
 		if err != nil {
 			return err
 		}
@@ -212,6 +218,34 @@ func eventUsage(runID int64, payload string) (codex.Usage, error) {
 		return codex.Usage{}, fmt.Errorf("invalid usage in run %d", runID)
 	}
 	return usage, nil
+}
+
+func skipsFirstInput(run store.Run, events []store.Event) bool {
+	if continuedID(run) != 0 {
+		return true
+	}
+	var value struct {
+		OutputOnly bool `json:"output_only"`
+	}
+	if json.Unmarshal([]byte(run.Result), &value) == nil && value.OutputOnly {
+		return true
+	}
+	return outputOnlyEvent(events)
+}
+
+func outputOnlyEvent(events []store.Event) bool {
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note struct {
+			OutputOnly bool `json:"output_only"`
+		}
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && note.OutputOnly {
+			return true
+		}
+	}
+	return false
 }
 
 func implementSpent(run store.Run, events []store.Event, continued bool, prior ...*codex.TargetAccount) (int, time.Duration, error) {

@@ -21,10 +21,13 @@ type inheritSkip struct{ reason string }
 func (e inheritSkip) Error() string { return e.reason }
 
 type moveNote struct {
-	From, To             int
-	FromBranch, ToBranch string
-	Commit, Base         string
-	JournalRun           int64
+	From       int    `json:"from"`
+	To         int    `json:"to"`
+	FromBranch string `json:"from_branch"`
+	ToBranch   string `json:"to_branch"`
+	Commit     string `json:"commit"`
+	Base       string `json:"base,omitempty"`
+	JournalRun int64  `json:"journal_run"`
 }
 
 func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
@@ -101,7 +104,7 @@ type treeSource struct {
 }
 
 func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run) (*treeSource, error) {
-	if source, ok := e.ownedSource(ctx, repo, a.task, a.task.Attempt, runs); ok {
+	if source, ok := e.ownedSource(ctx, repo, a.task, a.task.Attempt, runs, a.runID); ok {
 		return source, nil
 	}
 	var best *treeSource
@@ -109,7 +112,7 @@ func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo *gitop
 		if attempt == a.task.Attempt || !seen {
 			continue
 		}
-		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs)
+		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
 		if !ok {
 			continue
 		}
@@ -124,7 +127,7 @@ func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo *gitop
 		if !seen || attempt == best.attempt || attempt == a.task.Attempt {
 			continue
 		}
-		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs)
+		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
 		if !ok {
 			continue
 		}
@@ -145,12 +148,12 @@ func attemptNumbers(runs []store.Run, current int) map[int]bool {
 	return seen
 }
 
-func (e *Engine) ownedSource(ctx context.Context, repo *gitops.Repo, task graph.Task, attempt int, runs []store.Run) (*treeSource, bool) {
+func (e *Engine) ownedSource(ctx context.Context, repo *gitops.Repo, task graph.Task, attempt int, runs []store.Run, skip int64) (*treeSource, bool) {
 	path, branch := e.taskTree(task, attempt)
 	if !repo.Confirmed(ctx, path, branch) {
 		return nil, false
 	}
-	commit, base := recordedCommit(runs, attempt)
+	commit, base := recordedCommit(runs, attempt, skip)
 	latest := int64(0)
 	for _, run := range runs {
 		if run.Attempt == attempt && run.ID > latest {
@@ -160,36 +163,85 @@ func (e *Engine) ownedSource(ctx context.Context, repo *gitops.Repo, task graph.
 	return &treeSource{attempt: attempt, path: path, branch: branch, commit: commit, base: base, latestRun: latest}, true
 }
 
-func recordedCommit(runs []store.Run, attempt int) (commit, base string) {
+func recordedCommit(runs []store.Run, attempt int, skip int64) (commit, base string) {
+	base = latestBase(runs, attempt, skip)
+	var best int64
 	for _, run := range runs {
-		if run.Attempt != attempt || run.Stage == "maestro" {
+		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" || run.ID < best {
 			continue
 		}
-		// Later stages copy the base and candidate into the run columns.
-		// Prepare and capture themselves only put them in the result.
-		if run.BaseCommit != "" {
-			base = run.BaseCommit
+		found, ok := recordedOnRun(run)
+		if !ok {
+			continue
 		}
-		if run.CandidateCommit != "" {
-			commit = run.CandidateCommit
-		}
-		var value struct {
-			Base      string `json:"base_commit"`
-			Candidate string `json:"candidate_commit"`
-		}
-		if json.Unmarshal([]byte(run.Result), &value) == nil {
-			if value.Base != "" {
-				base = value.Base
-			}
-			if value.Candidate != "" {
-				commit = value.Candidate
-			}
-		}
+		best, commit = run.ID, found
 	}
 	if commit == "" {
 		commit = base
 	}
 	return commit, base
+}
+
+func recordedOnRun(run store.Run) (string, bool) {
+	var value struct {
+		Base      string `json:"base_commit"`
+		Candidate string `json:"candidate_commit"`
+		Continue  struct {
+			Candidate string `json:"candidate"`
+		} `json:"continue"`
+		Inherited struct {
+			Head string `json:"head"`
+		} `json:"inherited"`
+	}
+	if json.Unmarshal([]byte(run.Result), &value) != nil {
+		return "", false
+	}
+	switch run.Stage {
+	case "capture":
+		if value.Candidate != "" {
+			return value.Candidate, true
+		}
+		if run.CandidateCommit != "" {
+			return run.CandidateCommit, true
+		}
+	case "merge":
+		if value.Continue.Candidate != "" {
+			return value.Continue.Candidate, true
+		}
+	case "prepare":
+		if value.Inherited.Head != "" {
+			return value.Inherited.Head, true
+		}
+		if value.Base != "" {
+			return value.Base, true
+		}
+		if run.BaseCommit != "" {
+			return run.BaseCommit, true
+		}
+	}
+	return "", false
+}
+
+func latestBase(runs []store.Run, attempt int, skip int64) string {
+	var best int64
+	base := ""
+	for _, run := range runs {
+		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" {
+			continue
+		}
+		var value struct {
+			Base string `json:"base_commit"`
+		}
+		_ = json.Unmarshal([]byte(run.Result), &value)
+		found := value.Base
+		if found == "" {
+			found = run.BaseCommit
+		}
+		if found != "" && run.ID >= best {
+			best, base = run.ID, found
+		}
+	}
+	return base
 }
 
 func (e *Engine) sourceReady(ctx context.Context, repo *gitops.Repo, source treeSource) string {
@@ -222,6 +274,9 @@ func (e *Engine) dropSource(ctx context.Context, task graph.Task, source treeSou
 }
 
 func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, source treeSource) (bool, error) {
+	if err := carryDirty(ctx, repo, source.path, a.task.GoalID, a.task.ID, source.attempt); err != nil {
+		return false, err
+	}
 	merged, oldBase, err := e.mergeIfMoved(ctx, repo, source.path, source.base)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
@@ -246,14 +301,15 @@ func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo *gitops.
 	conv, continued, talkID := e.bindTalk(ctx, a, runs, from, treeHead, oldBase, merged, mergedFrom)
 	a.conversation = conv
 	a.outputOnly = continued
-	a.result = map[string]any{
-		"base_commit": a.base,
-		"inherited": map[string]any{
-			"attempt":      from,
-			"head":         treeHead,
-			"conversation": talkID,
-		},
+	inherited := map[string]any{
+		"attempt":      from,
+		"head":         treeHead,
+		"conversation": talkID,
 	}
+	if packetBase := conversationBase(conv); packetBase != "" {
+		inherited["packet_base"] = packetBase
+	}
+	a.result = map[string]any{"base_commit": a.base, "inherited": inherited}
 	return true, nil
 }
 
@@ -325,14 +381,14 @@ func sourceFailure(runs []store.Run, attempt int) (graph.Failure, string) {
 }
 
 func (e *Engine) loadTalk(ctx context.Context, runs []store.Run, attempt int) (*agent.Conversation, int64, error) {
-	base := recordedBase(runs, attempt)
+	bases := attemptBases(runs, attempt)
 	var last error
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
 		if run.Attempt != attempt || run.Stage != "implement" {
 			continue
 		}
-		conversation, err := talkFromRun(ctx, e, run.ID, base)
+		conversation, err := talkFromRun(ctx, e, run.ID, bases)
 		if err != nil {
 			last = err
 			continue
@@ -345,7 +401,7 @@ func (e *Engine) loadTalk(ctx context.Context, runs []store.Run, attempt int) (*
 	return nil, 0, last
 }
 
-func talkFromRun(ctx context.Context, e *Engine, runID int64, base string) (*agent.Conversation, error) {
+func talkFromRun(ctx context.Context, e *Engine, runID int64, bases []string) (*agent.Conversation, error) {
 	events, err := e.deps.Store.Events(ctx, runID)
 	if err != nil {
 		return nil, err
@@ -359,15 +415,58 @@ func talkFromRun(ctx context.Context, e *Engine, runID int64, base string) (*age
 	}
 	item := conversation.Items[0]
 	valid := item.Kind == "message" && item.Role == "user" && strings.HasPrefix(item.Text, "# Goal\n")
-	if !valid || !strings.Contains(item.Text, "\nbase_commit: "+base+"\n") {
+	if !valid || !packetNamesBase(item.Text, bases) {
 		return nil, errors.New("invalid implement packet")
 	}
 	return conversation, nil
 }
 
-func recordedBase(runs []store.Run, attempt int) string {
-	_, base := recordedCommit(runs, attempt)
-	return base
+func attemptBases(runs []store.Run, attempt int) []string {
+	_, base := recordedCommit(runs, attempt, 0)
+	bases := []string{base}
+	for _, run := range runs {
+		if run.Attempt != attempt {
+			continue
+		}
+		var value struct {
+			Base      string `json:"base_commit"`
+			Inherited struct {
+				PacketBase string `json:"packet_base"`
+			} `json:"inherited"`
+		}
+		if json.Unmarshal([]byte(run.Result), &value) != nil {
+			continue
+		}
+		bases = append(bases, value.Base, value.Inherited.PacketBase, run.BaseCommit)
+	}
+	return bases
+}
+
+func packetNamesBase(text string, bases []string) bool {
+	for _, base := range bases {
+		if base != "" && strings.Contains(text, "\nbase_commit: "+base+"\n") {
+			return true
+		}
+	}
+	return false
+}
+
+func conversationBase(conv *agent.Conversation) string {
+	if conv == nil || len(conv.Items) == 0 {
+		return ""
+	}
+	const key = "\nbase_commit: "
+	text := conv.Items[0].Text
+	at := strings.Index(text, key)
+	if at < 0 {
+		return ""
+	}
+	rest := text[at+len(key):]
+	end := strings.IndexByte(rest, '\n')
+	if end < 0 {
+		return strings.TrimSpace(rest)
+	}
+	return strings.TrimSpace(rest[:end])
 }
 
 func (e *Engine) warnInherit(a *attemptState, reason string) {
