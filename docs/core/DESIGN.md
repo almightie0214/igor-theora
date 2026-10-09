@@ -1851,3 +1851,82 @@ prepare(§4.3-1)는 history(§7.7)를 읽은 뒤, 새 worktree를 만들기 전�
    - **첫 요청 전에 끊긴 경우.** 이렇게 연 implement run이 본 요청(`model_request`) 없이 끝나면(재시작 `interrupted`, 첫 요청 전 provider 실패, 프로세스 종료) 그 run과 `continued_from`으로 이어진 같은 round의 요청 없는 implement run들을 거슬러 답을 받은 `needs_input` implement run을 찾고, 2를 그대로 다시 한다 (같은 대화·같은 `# Operator answer` 메시지·현재 findings·이월 예산). §17.2 표의 "`model_request` 없음, round ≥ 2" 행(그 round를 일으킨 gate·review 재실행)과 §17.16의 같은 행은 이 경우에 쓰지 않는다. 그 run에 본 요청이 있으면 답은 이미 대화에 있으므로 §17.2의 implement 행(`# Restart`)대로 잇는다.
 3. **잇지 못하면.** 복원 실패(§17.2의 사유)는 WARN(`task`·`attempt`·사유)을 남기고 같은 attempt의 prepare부터 한다. prepare는 남은 worktree를 17.22-4의 (b)로 판정해 이어받을 수 있으면 그대로 쓰고(새 대화) 아니면 지운다. packet의 `# Operator answer`는 지금처럼 들어간다.
 4. **바뀌지 않는 것.** `Retry`(카운터 0, implement부터), Maestro의 `answer`·`escalate` 경로, `stash` 답(§17.7-3), store의 `Answer` 전이. 이 재진입은 answer가 `by`가 누구든(human·maestro) 같다.
+
+### 17.23 Goal·Task 표시 번호와 짧은 Goal 제목
+
+**관측 (2026-10-09).** Goal·Task는 slug(`p2-attempt-continue`, `engine-test-flakes`)와 긴 제목으로만 보인다. Goal 제목은 범위 나열이 붙어 한 줄을 넘는다 (예: "attempt 실패 뒤 worktree를 확인하고 잇는다: engine flake 수정, 병합 tree gate 재실행·같은 attempt fix round, 다음 attempt의 worktree 이어받기 (§17.22)"). `docs/core/goals/` 41개 중 8개가 60자를 넘고 중앙값은 44자다. 사람이 Task를 가리킬 짧은 이름이 없다.
+
+사용자 결정 (2026-10-09): Goal은 `G-<n>`, Task는 `T-<n>` 번호를 앞에 붙이고 `T-45 | <제목>`처럼 번호와 제목을 함께 보인다. Task 번호는 Goal마다 다시 세지 않고 전체에서 하나의 번호열이다. Goal 제목은 결과를 말하는 짧은 한 구절로 하고 범위 나열은 설명(`summary`)으로 뺀다. 기존 Goal 제목도 줄인다. 절 순서와 무관하게 §17.24와 함께 지금 등록한다.
+
+#### 17.23-1 번호
+
+- **저장.** `goals.seq`, `tasks.seq` (정수, 1부터, 각 표 안에서 유일). slug `id`는 그대로 키다. 브랜치·worktree 경로·goal 파일·Telegram 키·`/task/<goal>/<task>` 주소·로그 머리줄(§4.1 표시 라벨)은 바꾸지 않는다.
+- **부여.** `store.AddGoal`의 트랜잭션 안에서 Goal INSERT가 번호 `COALESCE(MAX(seq),0)+1`을 같은 문장(`INSERT … SELECT`)으로 정한다. 트랜잭션의 첫 쓰기 문장이 쓰기 lock을 잡으므로 `ui`의 `POST /goal/add`와 엔진의 Maestro `add_goal`이 겹쳐도 같은 번호가 나오지 않는다. Task는 Goal JSON의 `tasks` 순서대로 같은 방식으로 하나씩 받는다. 번호는 다시 쓰지 않는다 (Goal close·Task retry·`goal update`에도 그대로). Maestro `add_goal`, release fix Goal(§17.9), 예약 Goal `theora-briefer`(§17.13)도 같은 경로라 번호를 받는다.
+- **schema 예외 (§5의 셋째).** open 시 `PRAGMA table_info(goals)`·`table_info(tasks)`에 `seq`가 없으면 `ALTER TABLE … ADD COLUMN seq INTEGER`를 한다 (§16.2처럼 `duplicate column name`은 성공). 이어서 쓰기 트랜잭션 하나에서 `seq IS NULL`인 행만 채운다: Goal은 `(created_at, rowid)` 순, Task는 (그 Goal의 `seq`, `created_at`, `rowid`) 순으로, 각 표의 현재 최댓값 뒤부터. 그 뒤 `CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq)`와 `tasks_seq ON tasks(seq)`. 두 프로세스가 동시에 열어도 두 번째는 채울 행이 없다. `goals.summary`(17.23-2)도 같은 방식으로 `TEXT NOT NULL DEFAULT ''` 컬럼을 더한다. `schema.sql`의 `CREATE TABLE`에도 두 컬럼을 적어 새 DB는 처음부터 갖는다. 테이블 수는 그대로다.
+- **표기.** `G-<n>`, `T-<n>` (대문자, 0 채움 없음). 번호와 제목을 한 줄에 함께 쓸 때는 `T-45 | <제목>`. 표에서는 번호 열과 제목 열을 따로 둔다.
+- **CLI.** `status`의 표는 맨 앞에 `NO` 열(`G-19`·`T-45`)을 두고 기존 `ID`(slug) 열은 그대로 둔다. `<goal>`을 받는 인자(`status`, `usage`, `goal close`)는 `G-<n>`도, `<goal>/<task>`를 받는 인자(`log`, `task retry|answer|tell`)는 `T-<n>`도 받는다 (대소문자 무시). 없는 번호는 `unknown goal G-<n>`·`unknown task T-<n>`으로 exit 2. 해석은 store의 `GoalBySeq`·`TaskBySeq` 한 곳이다.
+- **Telegram (§17.11-4).** 메시지의 `<goal>/<task> <제목>`을 `T-<n> | <제목>`으로, Goal 완료를 `✅ G-<n> | <제목> 완료 (<n> Tasks)`로, `/status`의 Running·needs_input 줄의 Task 표기를 `T-<n>`으로 바꾼다. 키는 그대로다 (다시 보내지 않는다). 브리핑(§17.13) packet은 이번에 바꾸지 않는다.
+- **콘솔.** `/api/snapshot`의 Goal·Task 항목에 `seq`, Goal에 `summary`를 더한다. 선행·후행 목록(`deps`·`before`·`after`)은 slug 그대로이며 화면이 같은 snapshot의 Task 항목으로 번호를 찾는다. 화면 표기는 §17.24가 정한다.
+
+#### 17.23-2 짧은 Goal 제목과 설명
+
+- Goal JSON(§10)에 선택 필드 `summary`(0–200자, 줄바꿈 없음)를 더한다. Goal `title`은 1–40자(rune)로 줄인다. Task `title`은 1–200자 그대로다. 검증은 `graph.ParseGoalSpec` 한 곳이므로 `goal add`·`POST /goal/add`·Maestro `add_goal`·`update_goal`·`goal update`가 모두 따른다. 이미 저장된 긴 제목은 읽을 때 다시 검증하지 않는다.
+- `goal update`는 `summary`도 고친다 (파일에 없으면 빈 문자열로).
+- **제목 규칙.** 결과를 말하는 한 구절. 범위 나열과 쌍점 뒤 목록은 쓰지 않고, 절 번호는 괄호로 끝에 둔다 (예: `attempt 실패 후 작업 이어하기 (§17.22)`). 나열은 `summary`로. `roles/maestro/agent.md`의 Goal 작성 문단에 이 규칙과 40자 상한을 적는다. release fix Goal 제목 `release fix <n>: PR #<pr>`은 이미 맞다.
+- **기존 Goal.** 구현 Task가 `docs/core/goals/*.json`의 40자 넘는 Goal 제목을 이 규칙대로 줄이고 원래 제목을 `summary`로 옮긴다 (40자 이하인 제목은 그대로 두고 `summary`도 넣지 않는다). 병합 뒤 운영 세션이 등록된 Goal마다 `theora goal update <파일>`로 DB에 반영한다 (파일이 없는 Goal은 그대로 둔다).
+
+#### 17.23-3 완료 조건과 변경 허용 경로
+
+Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeqAssignedInOrder`(Goal 둘·Task 다섯 등록 → `G-1`·`G-2`, Task는 JSON 순서대로 `T-1`~`T-5`, close·retry·update 뒤에도 번호 그대로), `TestSeqColumnsAddedToOldDB`(seq·summary 없는 옛 schema DB를 열면 컬럼이 생기고 `(created_at, rowid)` 순으로 채워지며 두 번째 open은 바꾸지 않음, 같은 DB를 두 store가 동시에 열어도 번호가 겹치지 않음), `TestGoalTitleLimit`(41자 제목 거부, 40자 통과, `summary` 201자 거부·줄바꿈 거부), `TestStatusShowsSeq`(`status` 첫 열 `G-n`·`T-n`), `TestSeqArguments`(`status G-1`·`log T-2`·`task retry T-3`이 slug 인자와 같은 결과, 없는 번호 exit 2), `TestTelegramUsesSeq`(needs_input·Goal 완료 메시지 문구, 키는 그대로), `TestSnapshotCarriesSeq`(`/api/snapshot`의 Goal·Task `seq`, Goal `summary`). `goal update` 기존 테스트는 summary를 포함해 통과. 변경 허용 경로: `core/graph/**`, `core/store/**`, `cmd/theora/*.go`, `roles/maestro/agent.md`, `docs/core/goals/*.json`(제목·summary만), `core/policy/**`(상한만), `docs/core/DESIGN.md`(§3.1 상한, §5 schema 블록과 예외 문단, §10 Goal JSON·`status` 줄, §17.11-4 메시지 표, §17.23). console 자산(`cmd/theora/console/`)은 바꾸지 않는다.
+
+### 17.24 콘솔을 참고 화면에 맞춘다
+
+**관측 (2026-10-08, 운영 세션).** §17.11-2의 기능은 다 있지만 생김새가 참고 화면(`.theora/console-ref/1~7.png`, 1440×900)과 많이 다르다: 상태마다 따로인 카드와 큰 여백, 글자 아이콘(◈ ▤ ✓), 작은 회색 카운터, 덮는 drawer식 상세, 4열 그리드의 큰 역할 폼. 차이 목록과 지금 화면 캡처는 `.theora/evidence/console-mockup-gap/`에 있다.
+
+사용자 결정 (2026-10-09): 지금 데이터로 그릴 수 있는 것만 참고 화면대로 맞춘다. 여러 프로젝트 목록·전환, `새 프로젝트`, GitHub 계정·Merge gate·환경·위험 구역 설정, 기간 선택, 달러 비용·청구일, 샘플 데이터는 넣지 않는다. 구현 모델은 이미지를 읽지 못하므로 아래 글이 정본이다. 기능·경로·API는 §17.11-2·§17.20·§17.21 그대로이며 이 절은 배치와 생김새만 바꾼다 (§17.23의 번호 표기를 더한다).
+
+#### 17.24-1 공통 생김새
+
+- **토큰.** `:root`에 CSS 변수로 둔다. 밝은 테마: 배경 `#ffffff`, 보조 배경(사이드바·그룹 띠·표 머리) `#f7f7f8`, 선 `#e6e6ea`, 글자 `#1c1c1f`, 흐린 글자 `#8b8d98`, accent `#5b5bd6`(선택 행 배경 `#eeeefc`). 상태 색(배지 배경 / 점·글자): pending `#f1f1f3`/`#8b8d98`, ready `#e8f0fe`/`#3b7cf0`, running `#efedfd`/`#6e56cf`, blocked `#fdeced`/`#e5484d`, done·성공 `#e8f6ee`/`#2f9e5e`, 경고(한도 80% 이상) `#f5a524`. 어두운 테마는 같은 이름의 변수를 바꾼다 (배경 `#111113`, 보조 `#18181b`, 선 `#2a2a30`, 글자 `#ededef`, 흐린 글자 `#8b8d98`, accent `#7c7cf0`, 상태 배지 배경은 같은 색의 어두운 반투명). 테마 선택은 지금처럼 기억한다.
+- **글꼴.** 본문 `"Pretendard", "Inter", "Segoe UI", "Malgun Gothic", system-ui, sans-serif` 13px, 표 머리 12px 흐린 글자. 번호·slug·경로·touches·commit·로그는 고정폭 `"JetBrains Mono", "Cascadia Mono", Consolas, monospace` 12px. 글꼴 파일을 받거나 넣지 않는다 (설치된 것만).
+- **아이콘.** 선 아이콘 16px(`stroke: currentColor`, 두께 1.5)을 인라인 SVG로 JS에 둔다: 폴더(프로젝트), 세로 칸 셋(Task 보드), 체크(완료), 꺾은선(사용량), 톱니(설정), 사이드바 접기, 달(테마), 종(알림), 확대, 닫기, 새로고침. 외부 URL(글꼴·아이콘·스크립트)은 자산 어디에도 없다.
+- **배지.** 둥근 알약(높이 20px, 좌우 8px, 12px 글자)에 앞 점 6px. 상태 문자열은 영어 그대로 (`pending`, `blocked` …).
+- **버튼.** 기본은 테두리 버튼(배경색 바탕, 선 색 테두리, 높이 30px, 둥근 6px), 화면의 주 동작 하나만 accent 채움 버튼. 아이콘 버튼은 30×30 테두리 버튼.
+- **표.** 행 높이 46px, 행 사이 선 하나, 머리는 보조 배경 12px 흐린 글자. 그룹 띠(보조 배경, `▾`/`▸`, 점, 그룹 이름 굵게, 개수 흐린 글자)가 같은 표 안에서 행 묶음을 접는다. 넘치는 칸은 말줄임(`…`)과 `title` 속성. 선택 행은 accent 연한 배경.
+- **상대 시각.** `23m 전`, `1h 9m 전`, `2일 전`. 절대 시각은 `title`에.
+- **오른쪽 상세 패널.** 표 오른쪽에 붙는 분할 패널(폭은 본문의 48%, 최소 520px, 왼쪽 경계선). 표는 좁아지며 덮이지 않는다. 패널 머리: 위 줄에 맥락(점 + 이름 + 고정폭 번호), 그 아래 제목 16px 굵게, 그 아래 배지 줄. 오른쪽 위에 확대(패널이 본문 전체)·닫기 아이콘 버튼. 탭은 밑줄형(선택 탭은 accent 2px 밑줄과 굵은 글자). 폭 900px 미만에서는 패널이 본문을 덮는다.
+
+#### 17.24-2 틀 (사이드바·위쪽 막대)
+
+- **사이드바 (펼침 240px).** 위: accent 정사각 로고 배지 `T`(28px, 둥근 8px) + `Theora` 굵게 / `로컬 콘솔` 흐린 글자, 오른쪽에 접기 아이콘 버튼. `탐색` 흐린 라벨 아래 아이콘+이름 메뉴 다섯(선택은 accent 연한 배경과 accent 글자). `프로젝트` 흐린 라벨 아래 현재 프로젝트 한 줄(이름 첫 글자 색 배지 20px + 이름, 누르면 프로젝트 화면). 아래쪽에 한도 카드(§17.11-3. 접힌 카드: 연결 점 + `<Provider> · <계정>`, 굵은 % + 창 라벨 칩. 펼치면 계정 카드 목록: 계정, 창 칩, %, 막대, 값이 있으면 `42.00M / 80.00M`, 리셋까지 남은 시간), 맨 아래 사용자 블록(원형 배지 + `로컬 사용자`).
+- **사이드바 (접힘 56px).** 로고 배지, 펼침 버튼, 아이콘 메뉴(이름은 `title`), 아래 한도 점 하나(누르면 popover로 계정 카드 목록), 사용자 배지. 폭 1100px 미만에서는 자동으로 접힌다.
+- **위쪽 막대 (높이 46px, 아래 선).** 왼쪽부터: 화면 제목 15px 굵게, (Task 보드만) Goal 선택(`select`, 항목 `G-<n> | <제목>`)과 검색, 상태 카운터(색 점 + 이름 + 굵은 수: `Blocked`·`Running`·`Ready`·`Pending`, 0도 보임) 뒤에 accent 글자 `완료 n →`. 오른쪽: release 칩(§17.21-3), 엔진 상태(점 + `running`/`stopped`/`재시작 중`), `CLI status` 테두리 버튼(`/status`를 새 탭), 테마 아이콘 버튼, 종 아이콘 버튼(받은편지함 수 배지), 엔진이 멈췄으면 accent 채움 `엔진 시작`, 돌고 있으면 테두리 `엔진 정지`. `UI 재시작`은 조건이 참일 때만 테두리 버튼. 좁아도 한 줄을 유지하고 카운터부터 줄인다 (점과 수만 남김).
+- **받은편지함.** 종을 누르면 오른쪽 위 popover(폭 380px, 최대 높이 60vh 스크롤): 항목마다 종류 표시(❓ 질문·⛔ blocked·🧭 Maestro·🚀 release·⚠ 계정), 굵은 `T-<n> | <제목>`(Task 항목), 흐린 본문 첫 두 줄, 상대 시각. 빈 상태는 `볼 것이 없습니다`. 항목 동작은 §17.11-2 그대로다.
+
+#### 17.24-3 Task 보드·상세·완료
+
+- **보드 표 (참고 화면 1).** 하나의 표, 그룹 띠 `Blocked → Running → Ready → Pending`(§17.11-2 순서, 빈 그룹은 숨김). 열: `Goal`(첫 줄 Goal 제목, 둘째 줄 고정폭 흐린 `G-<n>`; 폭 180px) / `ID`(고정폭 `T-<n>`, 64px) / `제목`(굵게) / `상태`(배지 + 흐린 보조 문구 §17.11-2. blocked는 배지 앞 붉은 `!` 원) / `Attempt` / `Touches`(고정폭 흐린, 쉼표로 이어 말줄임) / `갱신`(상대 시각). pending 보조 문구의 선행 Task는 `대기: T-3, T-4`.
+- **상세 (참고 화면 4).** 행을 누르면 17.24-1의 분할 패널. 표는 `Goal`·`ID`·`제목`·`상태` 열만 남긴다. 머리: 맥락 줄 `● G-<n> · <Goal 제목>`, 제목 `T-<n> | <제목>`, 배지 줄(상태 배지 + 고정폭 `attempt 3` 칩), 오른쪽에 동작 버튼(`재시도` 테두리, `답변` accent 채움, `지시` 테두리 — 조건은 §17.11-2 그대로). 탭 `로그 / 개요`.
+  - **로그.** 선 테두리 상자(보조 배경, 둥근 8px) 안 고정폭 12px. run 머리줄은 굵게(§17.11-2 형식, 열린 run은 accent 왼쪽 막대). event 줄은 `시각(흐림) [kind 칩] 요약`. kind 칩은 연한 배경 고정폭 11px: `stage_start` 파랑, `model_request`·`model_response` accent, `tool_call`·`tool_result` 회색, `note` 청록, `needs_input`·실패 빨강. 상자 위 오른쪽에 `원본` 테두리 작은 버튼(켜면 accent).
+  - **개요.** 키-값 줄(흐린 키 120px): `Task` slug(`<goal>/<task>` 고정폭, 브랜치·worktree 이름의 근거), 선행·후행(`T-<n> | <제목>`, 누르면 그 Task 상세), touches, merged_commit, spec(접힘, 펼치면 원문 고정폭). 그 아래 run 표(§17.11-2 열). 맨 아래 `Goal 닫기`는 붉은 테두리 버튼.
+- **완료.** 같은 표 생김새. 열: `Goal`(제목 + `G-<n>`, closed면 `closed` 배지) / `ID` / `제목` / `Attempt` / `Commit`(고정폭 12자) / `완료`(상대 시각). 검색과 50개씩 페이지(아래 `이전`·`다음` 테두리 버튼과 `1–50 / 120`). 행을 누르면 보드와 같은 상세 패널.
+
+#### 17.24-4 프로젝트·사용량·설정
+
+- **프로젝트 (참고 화면 5).** 위쪽 막대 제목 옆에 흐린 요약 `Goal n · 실행 n · 대기 n`, 오른쪽 `Goal 추가` 테두리 버튼(새 프로젝트 버튼 없음). 왼쪽 표: `프로젝트`(색 점 + 이름) / `경로`(고정폭) / `진행`(`9/14` + 흐린 `64%`) / `실행` / `대기`. 첫 행이 선택된 채로 오른쪽 패널이 열려 있다: 맥락 줄(점 + 이름), 제목(이름), 배지 줄(엔진 상태 배지 + `9/14` 칩), 탭 `목표 / 개요`. 목표 탭: Goal 표 `Goal`(첫 줄 `G-<n> | <제목>` 굵게, 둘째 줄 흐린 `summary`, 비었으면 slug) / `상태`(`open` accent·`done` 초록·`closed` 회색 배지) / `진행`(`4/7`), 그 아래 release 카드(§17.21-3, `id="release"`, 테두리 카드). 개요 탭: 키-값(경로, 통합 브랜치, release 브랜치, 설정 파일 경로).
+- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
+  - Goal별·역할별·모델별: 같은 표 생김새. Goal별 첫 열은 `G-<n> | <제목>`. 막대는 행 안 얇은 accent 막대(높이 6px).
+  - 계정별: provider 그룹 띠(색 점 + `Codex`·`Claude`·`xAI` + 계정 수). 계정 행: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 흐린 key) / `사용량`(창마다 한 줄: 창 칩 `5h`·`1주`, 막대(80% 이상이거나 severity가 normal이 아니면 경고색), 굵은 %, 값이 있으면 흐린 `42.00M / 80.00M`) / `리셋`(창 칩 + `3h 12m 후`). 계정 없는 provider는 흐린 한 줄 `계정 없음 · theora login --provider <p>`(고정폭)과 설정 링크. 행을 누르면 오른쪽 패널: 맥락 줄 `<Provider> · <plan>`, 제목 계정 이름, 탭 하나 `분석`. 창마다 `쿼터 · <라벨>` + 오른쪽 큰 굵은 %, 막대, 흐린 값 줄. 그 아래 키-값(플랜, credits(Codex), `리셋 · <라벨>` = `3h 12m 후 · 2026-10-07 02:58`, 관측 시각, 마지막 조회 오류). 청구일은 없다.
+- **설정 (참고 화면 2·3).** 사이드바 오른쪽에 둘째 메뉴 열(폭 200px, 오른쪽 선): `Provider 계정 / Role·모델 / 알림`. 본문 머리: 탭 제목 15px 굵게, 그 아래 고정폭 흐린 설정 파일 경로와 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", 오른쪽에 `저장`(바뀐 것이 있을 때만 켜지는 accent 채움).
+  - **Provider 계정.** provider 그룹 띠(점 + 이름, 오른쪽에 accent 채움 `계정 추가`). 표: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 key) / `상세`(상태 배지, 토큰 만료·구독 만료 흐린 글자, 경고색 규칙 §17.14-4) / 동작(↑·↓ 아이콘 버튼, 붉은 테두리 `연결 해제`). `login_error`는 그룹 띠 아래 붉은 글자 한 줄.
+  - **Role·모델.** 역할 카드를 세로로 쌓는다 (카드 폭 최대 560px, 테두리, 둥근 10px). 카드 머리: 역할 이름 굵게 + 흐린 설명(§17.11-2 문구), 상속이면 흐린 `<역할> 설정을 따름`. 목록 항목 한 줄씩: fast mode면 ⚡ 아이콘, 모델 이름 버튼(16px 굵게 + ` ›`, 아래 흐린 provider), effort 슬라이더(accent, 왼쪽에 현재 단계 이름 accent 글자, 예 `High`), 소진·거부 배지(§17.11-2). 모델 이름을 누르면 그 항목 아래에 편집 칸이 펼쳐진다: provider 선택, 모델 입력과 후보, fast mode 토글, 접힌 `고급`(`context_tokens`), `↑`·`↓`·`삭제`. 카드 아래 흐린 글자 버튼 `+ 모델 추가`. 동작·저장 규칙은 §17.11-2·17.11-6 그대로다.
+  - **알림.** 같은 카드 생김새로 §17.11-2의 Telegram 항목.
+
+#### 17.24-5 완료 조건과 변경 허용 경로
+
+Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결정). 각 Task는 Go `httptest`로 API·HTML 구조와 정적 자산 문자열을 검사한다. Goal이 끝나면 운영 세션이 실제 DB로 1440×900 밝은·어두운 테마와 좁은 화면(390px)을 참고 화면과 비교해 `.theora/evidence/console-mockup-20261009/`에 캡처를 남기고, 어긋난 것은 후속으로 고친다.
+
+1. **`console-shell`** (17.24-1·2). 완료 조건: `TestConsoleAssetsOffline`(console 자산에 `http://`·`https://`·`@import`·외부 `url(` 참조 없음), `TestConsoleThemeTokens`(console.css `:root`에 17.24-1의 변수들이 있고 어두운 테마 블록이 같은 이름을 다시 정의), `TestConsoleShellMarkup`(index.html·views.js에 메뉴 다섯·접기 버튼·한도 카드·카운터 넷·`href="/status"`의 `CLI status`·종 버튼이 있고, 글자 아이콘 ◈ ▤ ▥ ⚙가 자산에 없음). 기존 console 테스트는 그대로 통과 (셀렉터가 바뀌면 같은 PR에서 테스트를 맞춘다). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`.
+2. **`display-ids`** (§17.23, 의존 1). 17.23-3.
+3. **`console-board`** (17.24-3, 의존 2). 완료 조건: `TestConsoleLabelsUseSeq`(views.js에 `taskLabel`·`goalLabel` 함수가 있고 보드·상세·완료·받은편지함·Goal 선택이 Task·Goal 표기를 이 둘로만 만든다 — 자산 문자열 검사: `<goal>/<task> ` 형태의 표기 조립이 없음), `TestDetailOverviewShowsSlug`(개요 탭이 slug 줄을 그린다 — 자산 문자열과 `/api/snapshot` Task 항목의 `goal`·`id`), `TestBoardTableMarkup`(보드가 하나의 `table`과 그룹 띠 행 `tr.group`으로 그려지고 상태별 카드 클래스가 자산에 없음). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*.go`, `cmd/theora/console*_test.go`.
+4. **`console-pages`** (17.24-4, 의존 3). 완료 조건: `TestProjectsGoalRowsShowSummary`(프로젝트 Goal 표가 `summary`를 쓰고 비었으면 slug — 자산 문자열과 API), `TestUsageAccountPanelFields`(계정 패널이 `/api/quotas`의 플랜·credits·리셋·관측·오류를 그리고 `청구일` 문자열이 자산에 없음), `TestSettingsSecondNav`(설정 둘째 메뉴 셋이 있고 `GitHub 계정`·`Merge gate`·`위험 구역` 문자열이 자산에 없음). 기존 설정 저장 테스트는 그대로 통과. 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*.go`, `cmd/theora/console*_test.go`.
