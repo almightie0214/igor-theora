@@ -651,7 +651,7 @@ async function flushSettings() {
   if(result.status===200) {
    state.settings.revision=result.revision;
    if(kind==='roles')state.settings.roles=payload.roles;
-   for(const node of document.querySelectorAll(kind==='roles'?'.role .save-status':'#shown-models .save-status'))node.textContent='저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour12:false});
+   for(const node of document.querySelectorAll(kind==='roles'?'.role .save-status':'#shown-models .save-status'))node.textContent='저장됨 '+V.clock(new Date().toISOString());
    for(const node of document.querySelectorAll(kind==='roles'?'.role .model-error':'#shown-models .model-error'))node.textContent='';
   } else if(result.status===409) {
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();

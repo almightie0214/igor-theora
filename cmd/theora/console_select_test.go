@@ -44,7 +44,7 @@ func TestConsoleRolesAutosave(t *testing.T) {
 	send := consoleTextSection(t, js, "async function flushSettings(", "function settingsError(")
 	requireConsoleSequence(t, send, "if(state.dragging || state.saveBusy || !state.saveQueue.size)return", "state.saveQueue.delete(kind)", "if(kind==='roles'&&!validRoles())", "roles:readRoles()", "state.saveBusy=true", "await post('/settings/'+kind,{revision:state.settings.revision,...payload})")
 	success := consoleTextSection(t, send, "if(result.status===200)", "else if(result.status===409)")
-	requireConsoleSequence(t, success, "state.settings.revision=result.revision", "state.settings.roles=payload.roles", "node.textContent='저장됨 '")
+	requireConsoleSequence(t, success, "state.settings.revision=result.revision", "state.settings.roles=payload.roles", "node.textContent='저장됨 '+V.clock(new Date().toISOString())")
 	if strings.Contains(success, "refresh(") {
 		t.Fatal("successful save reloads the editor")
 	}

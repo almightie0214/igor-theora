@@ -24,8 +24,10 @@ func TestConsoleFastToggleSendsDefault(t *testing.T) {
 		}
 	}
 	data, _ := consoleFiles.ReadFile("console/console.js")
-	if !strings.Contains(string(data), "if(key==='service_tier'&&!saved)saved='default';") {
-		t.Fatal("unchanged off toggle must not enable Save")
+	bind := consoleTextSection(t, string(data), "function bindRoleEntries(", "function roleBadges(")
+	requireConsoleSequence(t, bind, "for(const name of ['fast','context_tokens'])", ".onchange=()=>roleChanged(card)", "roleEffort(entry);markWindow(entry);")
+	if strings.Contains(bind, "autosave(") {
+		t.Fatal("initializing the off toggle must not enqueue a save")
 	}
 	dir, s, _, h := writeConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
