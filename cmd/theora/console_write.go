@@ -19,23 +19,24 @@ import (
 )
 
 type consoleControl struct {
-	mu            sync.Mutex
-	ctx           context.Context
-	project, wake string
-	signals       *consoleSignals
-	telegram      *telegramBot
-	login         bool
-	loginError    *consoleLoginError
-	now           func() time.Time
-	enginePID     int
-	exit          chan string
-	executable    func() (string, error)
-	start         func(string, string, string, string) (int, func() error, error)
-	loginRun      func(context.Context, string, string, io.Writer) error
-	models        func(context.Context, string, string) (consoleModelList, error)
-	modelMu       sync.Mutex
-	catalog       map[string]int
-	listed        map[string][]string
+	mu                sync.Mutex
+	ctx               context.Context
+	project, wake     string
+	signals           *consoleSignals
+	telegram          *telegramBot
+	login             bool
+	loginError        *consoleLoginError
+	now               func() time.Time
+	enginePID         int
+	exit              chan string
+	executable        func() (string, error)
+	start             func(string, string, string, string) (int, func() error, error)
+	loginRun          func(context.Context, string, string, io.Writer) error
+	models            func(context.Context, string, string) (consoleModelList, error)
+	modelMu           sync.Mutex
+	catalog           map[string]int
+	catalogByProvider map[string]map[string]int
+	listed            map[string][]string
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {

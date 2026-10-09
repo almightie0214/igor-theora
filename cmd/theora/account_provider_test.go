@@ -225,7 +225,7 @@ func TestRunWithNumberedAccountOnly(t *testing.T) {
 	writeProviderLogin(t, filepath.Join(dir, ".theora", "config", "xai-auth-2.json"), "xai", "numbered", time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	if err := runEngine(ctx, cfg, nil, "127.0.0.1:0"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := runEngine(ctx, cfg, nil, localDeps(t), "127.0.0.1:0"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("numbered-only run: %v", err)
 	}
 }

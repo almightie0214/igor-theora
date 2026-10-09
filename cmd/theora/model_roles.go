@@ -11,15 +11,36 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-func rolesUseCodex(roles config.Roles) bool {
-	for _, role := range []config.Role{roles.Implementer, roles.Reviewer, roles.Maestro, roles.Briefer, roles.Babysitter} {
-		for _, entry := range role.Entries() {
-			if entry.Provider == "codex" {
-				return true
+func runRoleCatalog(ctx context.Context, roles config.Roles, client func(string) (*codex.Client, error), logger *slog.Logger) (map[string]int, error) {
+	catalog := map[string]int{}
+	seen := map[string]bool{}
+	for _, entry := range consoleRoleEntries(consoleRoleLists(roles)) {
+		provider := entry.Provider
+		if provider == "" || seen[provider] {
+			continue
+		}
+		seen[provider] = true
+		c, err := client(provider)
+		var windows map[string]int
+		if err == nil {
+			if provider == "codex" {
+				windows, err = c.Catalog(ctx)
+			} else {
+				windows, err = c.ModelWindows(ctx)
 			}
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			logger.Info(provider+" catalog unavailable; falling back to context table", "error", err)
+			continue
+		}
+		for model, window := range windows {
+			catalog[model] = window
+		}
 	}
-	return false
+	return catalog, nil
 }
 
 func resolveRoleList(name string, role config.Role, catalog map[string]int, logger *slog.Logger) (engine.Role, error) {

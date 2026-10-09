@@ -52,9 +52,9 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 			if r.Header.Get("anthropic-version") != "2023-06-01" || !strings.Contains(r.Header.Get("anthropic-beta"), "oauth-2025-04-20") || r.Header.Get("User-Agent") != "claude-cli/test" {
 				t.Error("missing Claude headers", r.Header)
 			}
-			w.Write([]byte(`{"data":[{"id":"claude-opus-5-5"},{"id":"claude-sonnet-5-5"}]}`))
+			w.Write([]byte(`{"data":[{"id":"claude-opus-5-5","max_input_tokens":200000},{"id":"claude-sonnet-5-5","max_input_tokens":1000000},{"id":"claude-fable-5-1","max_input_tokens":1000000},{"id":"claude-no-window"}]}`))
 		case "/xai":
-			w.Write([]byte(`{"data":[{"id":"grok-4.7"},{"id":"grok-unknown"}]}`))
+			w.Write([]byte(`{"data":[{"id":"grok-4.7","context_length":600000},{"id":"grok-unknown"}]}`))
 		default:
 			t.Error("unexpected endpoint", r.URL)
 			http.Error(w, "unexpected", 500)
@@ -98,7 +98,7 @@ func TestConsoleModelItemsReadID(t *testing.T) {
 func TestSettingsModelsIncludeClaude(t *testing.T) {
 	_, _, h := modelConsole(t)
 	got := readModelResponse(t, h)
-	want := []consoleModelItem{{ID: "claude-opus-5-5", ContextTokens: 1000000, Listed: true}, {ID: "claude-sonnet-5-5", Listed: true}}
+	want := []consoleModelItem{{ID: "claude-fable-5-1", ContextTokens: 1000000, Listed: true}, {ID: "claude-no-window", Listed: true}, {ID: "claude-opus-5-5", ContextTokens: 200000, Listed: true}, {ID: "claude-sonnet-5-5", ContextTokens: 1000000, Listed: true}}
 	if !reflect.DeepEqual(got.Claude, want) || !got.Status["claude"].OK {
 		t.Fatal(got)
 	}
@@ -122,7 +122,7 @@ func TestSettingsModelsCarryContextTokens(t *testing.T) {
 	if !reflect.DeepEqual(got.Codex, []consoleModelItem{{ID: "gpt-6-astra", ContextTokens: 872000, Listed: true}, {ID: "gpt-6.1-sol", ContextTokens: 872000, Listed: true}}) {
 		t.Fatal(got.Codex)
 	}
-	if got.Claude[0].ContextTokens != 1000000 || got.Claude[1].ContextTokens != 0 || got.XAI[0].ContextTokens != 500000 || got.XAI[1].ContextTokens != 0 {
+	if got.Claude[0].ContextTokens != 1000000 || got.Claude[1].ContextTokens != 0 || got.Claude[2].ContextTokens != 200000 || got.Claude[3].ContextTokens != 1000000 || got.XAI[0].ContextTokens != 600000 || got.XAI[1].ContextTokens != 0 {
 		t.Fatal(got)
 	}
 	var after struct {
@@ -141,7 +141,7 @@ func TestSettingsModelsListedFlag(t *testing.T) {
 	dir, c, h := modelConsole(t)
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"reviewer":{"provider":"claude","model":"claude-opus-gone","effort":"high"}}}`)
 	got := readModelResponse(t, h)
-	want := []consoleModelItem{{ID: "claude-opus-5-5", ContextTokens: 1000000, Listed: true}, {ID: "claude-opus-gone", ContextTokens: 1000000}, {ID: "claude-sonnet-5-5", Listed: true}}
+	want := []consoleModelItem{{ID: "claude-fable-5-1", ContextTokens: 1000000, Listed: true}, {ID: "claude-no-window", Listed: true}, {ID: "claude-opus-5-5", ContextTokens: 200000, Listed: true}, {ID: "claude-opus-gone", ContextTokens: 1000000}, {ID: "claude-sonnet-5-5", ContextTokens: 1000000, Listed: true}}
 	if !reflect.DeepEqual(got.Claude, want) {
 		t.Fatal(got.Claude)
 	}

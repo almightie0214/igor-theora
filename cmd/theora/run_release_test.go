@@ -22,7 +22,7 @@ func TestRunReleaseHostingWiring(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	for _, branch := range []string{"", "release"} {
 		cfg.Project.ReleaseBranch = branch
-		deps, closeDeps, err := runDeps(context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		deps, closeDeps, err := localRunDeps(t, context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		if err != nil {
 			t.Fatal(err)
 		}

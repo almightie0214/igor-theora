@@ -15,7 +15,7 @@ func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, 
 	if role.ContextTokens > 0 {
 		return role.ContextTokens, "config", nil
 	}
-	if role.Provider == "codex" && catalog[role.Model] > 0 {
+	if catalog[role.Model] > 0 {
 		return catalog[role.Model], "catalog", nil
 	}
 	switch role.Model {

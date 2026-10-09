@@ -283,7 +283,12 @@ func TestRoleContextTokensIsListMinimum(t *testing.T) {
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	client := codex.NewClient(&codex.Auth{AccessToken: "test", AccountID: "test-account", ExpiresAt: now.Add(time.Hour)}, codex.Options{CatalogURL: srv.URL, Now: func() time.Time { return now }})
 	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}
-	result, err := runRoles(context.Background(), roles, func() (*codex.Client, error) { return client, nil }, logger)
+	result, err := runRoles(context.Background(), roles, func(provider string) (*codex.Client, error) {
+		if provider != "codex" {
+			return nil, codex.ErrNotLoggedIn
+		}
+		return client, nil
+	}, logger)
 	if err != nil || result.Implementer.ContextTokens != 500000 || len(result.Implementer.Fallback) != 1 || requests != 1 {
 		t.Fatal(result, err, requests)
 	}
@@ -322,7 +327,7 @@ func TestRunStartsWithSecondProviderOnly(t *testing.T) {
 	path := filepath.Join(dir, ".theora", "config", "xai-auth.json")
 	writeProviderLogin(t, path, "xai", "fake-account", now.Add(24*time.Hour), now)
 	// Real assembly must pass with no Codex credentials, without calling its catalog.
-	deps, closeDeps, err := runDeps(context.Background(), cfg, nil)
+	deps, closeDeps, err := localRunDeps(t, context.Background(), cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

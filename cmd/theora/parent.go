@@ -270,7 +270,7 @@ func parentTask(ctx context.Context, s *store.Store) (graph.TaskRef, error) {
 
 func runCommand(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	if a.child {
-		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, a.wakeAt))
+		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, runDeps, a.wakeAt))
 	}
 	binary, err := os.Executable()
 	if err != nil {

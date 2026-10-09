@@ -114,7 +114,7 @@ func loginProvider(ctx context.Context, provider, path string, out io.Writer, pk
 	return err
 }
 
-func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, addresses ...string) (err error) {
+func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buildDeps func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error), addresses ...string) (err error) {
 	port, err := openWakePort(wakeTarget(addresses))
 	if err != nil {
 		return err
@@ -139,7 +139,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, addr
 	if err := errors.Join(writeErr, lock.Close()); err != nil {
 		return err
 	}
-	deps, closeDeps, err := runDeps(ctx, cfg, logger)
+	deps, closeDeps, err := buildDeps(ctx, cfg, logger)
 	if err != nil {
 		return err
 	}
@@ -158,14 +158,14 @@ func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engin
 	if err != nil {
 		return engine.Deps{}, nil, err
 	}
-	deps, err := assembleRunDeps(ctx, cfg, logger, s)
+	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return newFileProvider(cfg.Project.Path, logger) })
 	if err != nil {
 		return engine.Deps{}, nil, errors.Join(err, s.Close())
 	}
 	return deps, s.Close, nil
 }
 
-func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store) (engine.Deps, error) {
+func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider) (engine.Deps, error) {
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
 	if err != nil {
 		return engine.Deps{}, err
@@ -173,7 +173,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err := requireRunGate(ctx, repo); err != nil {
 		return engine.Deps{}, err
 	}
-	provider := newFileProvider(cfg.Project.Path, logger)
+	provider := newProvider()
 	provider.store = s
 	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
 		return engine.Deps{}, err
@@ -181,7 +181,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	roles, err := runRoles(ctx, cfg.Roles, func() (*codex.Client, error) { return provider.client(ctx, "codex") }, logger)
+	roles, err := runRoles(ctx, cfg.Roles, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }, logger)
 	if err != nil {
 		return engine.Deps{}, err
 	}
@@ -202,19 +202,10 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	}, nil
 }
 
-func runRoles(ctx context.Context, roles config.Roles, client func() (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
-	var catalog map[string]int
-	if rolesUseCodex(roles) {
-		c, err := client()
-		if err == nil {
-			catalog, err = c.Catalog(ctx)
-		}
-		if ctx.Err() != nil {
-			return engine.Roles{}, ctx.Err()
-		}
-		if err != nil {
-			logger.Info("codex catalog unavailable; falling back to context table", "error", err)
-		}
+func runRoles(ctx context.Context, roles config.Roles, client func(string) (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
+	catalog, err := runRoleCatalog(ctx, roles, client, logger)
+	if err != nil {
+		return engine.Roles{}, err
 	}
 	var result engine.Roles
 	for _, entry := range []struct {

@@ -95,7 +95,7 @@ func (c *Client) readQuery(ctx context.Context, resp *http.Response, secrets []s
 	return data, nil
 }
 
-func (c *Client) ModelIDs(ctx context.Context) ([]string, error) {
+func (c *Client) ModelWindows(ctx context.Context) (map[string]int, error) {
 	if c.opts.ModelsURL == "" {
 		return nil, errors.New("model list unsupported")
 	}
@@ -105,17 +105,24 @@ func (c *Client) ModelIDs(ctx context.Context) ([]string, error) {
 	}
 	var body struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID             string `json:"id"`
+			MaxInputTokens *int   `json:"max_input_tokens"`
+			ContextLength  int    `json:"context_length"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(data, &body) != nil || body.Data == nil {
 		return nil, errors.New("invalid model list JSON")
 	}
-	ids := make([]string, 0, len(body.Data))
+	windows := make(map[string]int, len(body.Data))
 	for _, model := range body.Data {
-		if model.ID != "" {
-			ids = append(ids, model.ID)
+		if model.ID == "" {
+			continue
 		}
+		window := model.ContextLength
+		if model.MaxInputTokens != nil {
+			window = *model.MaxInputTokens
+		}
+		windows[model.ID] = window
 	}
-	return ids, nil
+	return windows, nil
 }

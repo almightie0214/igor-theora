@@ -25,7 +25,12 @@ func TestBrieferOnlyCodexCatalog(t *testing.T) {
 	client := codex.NewClient(auth, codex.Options{CatalogURL: server.URL})
 	role := config.Role{Provider: "xai", Model: "grok-4.7"}
 	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: config.Role{Provider: "codex", Model: "brief-model", Effort: "low", ServiceTier: "priority"}}
-	result, err := runRoles(context.Background(), roles, func() (*codex.Client, error) { return client, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	result, err := runRoles(context.Background(), roles, func(provider string) (*codex.Client, error) {
+		if provider != "codex" {
+			return nil, codex.ErrNotLoggedIn
+		}
+		return client, nil
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,12 +17,12 @@ func TestContextTokensResolutionOrder(t *testing.T) {
 		{"catalog", "codex", "gpt-6.1-sol", 0, 872000, 872000, "catalog"},
 		{"catalog-unknown", "codex", "new-model", 0, 456, 456, "catalog"},
 		{"gpt", "codex", "gpt-6.1-sol", 0, 0, 1050000, "table"},
-		{"grok", "xai", "grok-4.7", 0, 456, 500000, "table"},
-		{"opus", "claude", "claude-opus-4-6", 0, 456, 1000000, "table"},
+		{"grok", "xai", "grok-4.7", 0, 0, 500000, "table"},
+		{"opus", "claude", "claude-opus-4-6", 0, 0, 1000000, "table"},
 		{"opus-prefix", "claude", "claude-opus-future", 0, 0, 1000000, "table"},
 		{"negative-catalog", "codex", "gpt-6.1-sol", 0, -1, 1050000, "table"},
 		{"unknown", "codex", "new-model", 0, 0, 0, ""},
-		{"catalog-ignored", "xai", "new-model", 0, 456, 0, ""},
+		{"catalog-xai", "xai", "new-model", 0, 456, 456, "catalog"},
 		{"not-prefix", "claude", "not-claude-opus-4-6", 0, 0, 0, ""},
 		{"not-exact", "codex", "gpt-6.1-sol-extra", 0, 0, 0, ""},
 		{"negative-config", "codex", "gpt-6.1-sol", -1, 872000, 0, ""},
@@ -56,6 +56,28 @@ func TestContextTokensResolutionOrder(t *testing.T) {
 	got, err := Load(path)
 	if err != nil || got.Roles.Reviewer.ContextTokens != 1000 {
 		t.Fatalf("context_tokens round trip: %#v, %v", got, err)
+	}
+}
+
+func TestResolveContextTokensAnyProviderCatalog(t *testing.T) {
+	for _, role := range []Role{{Provider: "claude", Model: "claude-opus-4-5"}, {Provider: "xai", Model: "grok-4.7"}} {
+		for _, tc := range []struct {
+			configured int
+			catalog    map[string]int
+			want       int
+			source     string
+		}{
+			{123, map[string]int{role.Model: 200000}, 123, "config"},
+			{0, map[string]int{role.Model: 200000}, 200000, "catalog"},
+			{0, map[string]int{"other": 200000}, map[string]int{"claude": 1000000, "xai": 500000}[role.Provider], "table"},
+			{0, map[string]int{role.Model: 0}, map[string]int{"claude": 1000000, "xai": 500000}[role.Provider], "table"},
+		} {
+			role.ContextTokens = tc.configured
+			got, source, err := ResolveContextTokens("reviewer", role, tc.catalog)
+			if err != nil || got != tc.want || source != tc.source {
+				t.Fatal(role, got, source, err)
+			}
+		}
 	}
 }
 
