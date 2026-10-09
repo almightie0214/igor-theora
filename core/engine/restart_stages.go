@@ -22,7 +22,16 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 	}
 	last := runs[len(runs)-1]
 	a.entry = last.Stage
-	if a.mergedTree != nil && ((last.Stage == "merge" || integrationGate(last)) && last.Round == a.mergedTree.Round || last.Stage == "implement" && !found && last.Round == a.mergedTree.Round+1) {
+	if conflictStartsRound(a, last, found) {
+		e.continueConflictRound(a)
+		return nil
+	}
+	// A synced implement already opened the merged-tree fix round. Retain its
+	// newer base/candidate instead of reopening the older merge continuation.
+	if selected, err := e.syncedImplementEntry(ctx, a, last, found); selected || err != nil {
+		return err
+	}
+	if mergedStartsRound(a, last, found) {
 		e.continueMergedRound(a)
 		return nil
 	}
@@ -83,6 +92,9 @@ func fixTrigger(runs []store.Run) (store.Run, error) {
 }
 
 func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last store.Run) error {
+	if selected, err := e.captureSyncEntry(ctx, a, last); selected || err != nil {
+		return err
+	}
 	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
 	if err != nil {
 		return err
@@ -97,10 +109,22 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 	}
 	// Compare with the candidate before this capture, even if its result was
 	// written just before process death.
-	if head != previous {
-		if head == a.candidate {
-			// The capture result already records this HEAD. Do not insert another
-			// capture row whose input candidate would be this same commit.
+	committed := head != previous
+	if a.conflictTree != nil && a.round == a.conflictTree.Round+1 {
+		committed, err = repo.IsAncestor(ctx, a.conflictTree.Next.Base, head)
+		if err != nil {
+			return err
+		}
+		dirty, readErr := repo.Dirty(ctx, a.worktree)
+		if readErr != nil {
+			return readErr
+		}
+		committed = committed && !repo.PendingMerge(ctx, a.worktree) && !dirty
+	}
+	if committed {
+		if head == a.candidate && last.Status == "succeeded" {
+			// Only a completed capture has finalized head sync. An interrupted
+			// result can record C before sync; adopt C and finish the same round.
 			a.entry = "gate"
 		} else {
 			a.capturedHead = head

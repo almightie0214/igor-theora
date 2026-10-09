@@ -217,23 +217,48 @@ func consoleModelName(response codex.Response) string {
 	return fmt.Sprintf("%s/%s@%s", response.Provider, response.Model, response.Account)
 }
 
-func consoleModelSummary(payload string) (string, string) {
+func consoleModelFields(row consoleRow, payload string) string {
 	var response codex.Response
-	if json.Unmarshal([]byte(payload), &response) != nil {
-		return "", payload
-	}
+	_ = json.Unmarshal([]byte(payload), &response)
 	percent := 0
 	if response.Usage.Input > 0 {
 		percent = int(math.Round(float64(response.Usage.CachedInput) * 100 / float64(response.Usage.Input)))
 	}
-	text := fmt.Sprintf("%s · 입력 %s (캐시 %d%%) · 출력 %s", response.Model, consoleNumber(response.Usage.Input), percent, consoleNumber(response.Usage.Output))
+	input := consoleNumber(response.Usage.Input)
+	if response.Usage.Input >= 10000 {
+		input = strconv.Itoa(int(math.Round(float64(response.Usage.Input)/1000))) + "k"
+	}
+	row["model"] = consoleModelName(response)
+	row["usage"] = fmt.Sprintf("%s (캐시 %d%%) · 출력 %s", input, percent, consoleNumber(response.Usage.Output))
+	row["usage_title"] = fmt.Sprintf("입력 %s · 캐시 %s · 출력 %s", consoleNumber(response.Usage.Input), consoleNumber(response.Usage.CachedInput), consoleNumber(response.Usage.Output))
+	calls, message := 0, ""
 	for _, item := range response.Items {
-		if item.Kind == "message" && item.Text != "" {
-			text += " · " + strings.SplitN(item.Text, "\n", 2)[0]
-			break
+		if item.Kind == "function_call" {
+			calls++
+		}
+		if item.Kind == "message" && item.Text != "" && message == "" {
+			message = consoleCut(strings.SplitN(item.Text, "\n", 2)[0], 160)
 		}
 	}
-	return consoleModelName(response), text
+	row["calls"], row["message"] = calls, message
+	return message
+}
+
+func consoleCallFields(row consoleRow, payload string) {
+	var call consoleCall
+	if json.Unmarshal([]byte(payload), &call) != nil {
+		return
+	}
+	var args consoleToolArgs
+	if json.Unmarshal(consoleArguments(call.Arguments), &args) != nil {
+		return
+	}
+	switch call.Name {
+	case "edit_file":
+		row["path"], row["removed"], row["added"] = args.Path, consoleLines(args.Old), consoleLines(args.New)
+	case "write_file":
+		row["path"], row["added"] = args.Path, consoleLines(args.Content)
+	}
 }
 
 func consoleEvent(event store.Event) consoleRow {
@@ -242,6 +267,7 @@ func consoleEvent(event store.Event) consoleRow {
 	switch event.Kind {
 	case "tool_call":
 		label, text = consoleCallSummary(event.Payload)
+		consoleCallFields(row, event.Payload)
 	case "tool_result":
 		var tone string
 		label, text, tone = consoleResultSummary(event.Payload)
@@ -250,11 +276,13 @@ func consoleEvent(event store.Event) consoleRow {
 		var request consoleRequest
 		if json.Unmarshal([]byte(event.Payload), &request) == nil {
 			label, text = "모델", fmt.Sprintf("대화 %d개", len(request.Items)+request.Keep+len(request.Append))
+			row["model"] = request.Model
+			if request.Effort != "" {
+				row["effort"] = request.Effort
+			}
 		}
 	case "model_response":
-		var model string
-		model, text = consoleModelSummary(event.Payload)
-		row["model"], label = model, "모델"
+		text, label = consoleModelFields(row, event.Payload), "모델"
 	}
 	if event.Kind == "tool_call" || event.Kind == "tool_result" {
 		var call consoleCall

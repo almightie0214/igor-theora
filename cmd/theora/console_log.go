@@ -69,9 +69,16 @@ func consoleLogRow(entry store.TaskLogRun) consoleRow {
 		events = append(events, consoleEvent(event))
 	}
 	run := entry.Run
+	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status)
+	var result struct {
+		Continue json.RawMessage `json:"continue"`
+	}
+	if run.Failure == "merge_conflict" && json.Unmarshal([]byte(run.Result), &result) == nil && len(result.Continue) > 0 && string(result.Continue) != "null" {
+		header += " (round로 이어감)"
+	}
 	return consoleRow{
 		"run":    run.ID,
-		"header": fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status),
+		"header": header,
 		"open":   run.Status == "running",
 		"events": events,
 	}

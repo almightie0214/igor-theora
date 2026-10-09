@@ -113,6 +113,7 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	if err := e.selectRestartEntry(ctx, a, runs[start:], found); err != nil {
 		return nil, err
 	}
+	a.syncHead = true
 	return a, nil
 }
 

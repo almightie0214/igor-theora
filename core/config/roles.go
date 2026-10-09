@@ -56,8 +56,11 @@ func SaveRoles(path string, roles Roles, revision string) (string, error) {
 		}
 	}
 	fields["roles"] = encodeRoles(roles, old["maestro"] != nil, old["briefer"] != nil)
-	data = rawConfig(fields)
-	file, err := os.CreateTemp(filepath.Dir(path), "roles-*.json")
+	return writeConfig(path, rawConfig(fields))
+}
+
+func writeConfig(path string, data []byte) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(path), "config-*.json")
 	if err != nil {
 		return "", err
 	}

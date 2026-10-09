@@ -131,7 +131,7 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 	case "/api/settings":
 		value, err = consoleSettings(project)
 	case "/api/settings/models":
-		value, err = consoleSettingsModels(r.Context(), project, consoleModels)
+		value, err = (&consoleControl{project: project, models: consoleModels}).settingsModels(r.Context())
 	case "/api/usage":
 		value, err = consoleUsage(r.Context(), s, r.URL.Query().Get("by"))
 	case "/api/done":

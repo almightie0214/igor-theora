@@ -100,12 +100,12 @@ func TestSettingsSecondNav(t *testing.T) {
 	_, _, _, h := writeConsole(t)
 	views := servedConsoleText(t, h, "/static/views.js")
 	settings := consoleTextSection(t, views, "export function settings", "\n}")
-	requireConsoleText(t, settings, "['accounts','Provider 계정']", "['roles','Role·모델']", "['notify','알림']", "class=\"settings-nav\"", "href=\"/settings/${key}\"", "settings-heading", ".theora/config/theora.json", "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", "id=\"save-roles\"", "disabled")
-	requireConsoleText(t, views, "provider-band", "data.login_error?.provider===provider", "error-text\" role=\"alert\"", "class=\"btn-accent\"", "btn-danger", "data-model-toggle", "model-edit\" hidden", "⚡", "${esc(r.model)} ›", "effort-control", "+ 모델 추가", "role-inherited", "설정을 따름", "telegram-token")
+	requireConsoleText(t, settings, "['accounts','Provider 계정']", "['roles','Role·모델']", "['notify','알림']", "class=\"settings-nav\"", "href=\"/settings/${key}\"", "settings-heading", ".theora/config/theora.json", "변경은 다음 theora run 시작부터 적용", "shownModelsCard(data.models", "roleCards(data.roles")
+	requireConsoleText(t, views, "provider-band", "data.login_error?.provider===provider", "error-text\" role=\"alert\"", "class=\"btn-accent\"", "btn-danger", "data-model-toggle", "model-edit\" hidden", "⚡", "${esc(r.model)||'모델 선택'} ›", "effort-control", "+ 모델 추가", "role-inherited", "설정을 따름", "telegram-token")
 	css := servedConsoleText(t, h, "/static/console.css")
-	requireConsoleText(t, css, "grid-template-columns:200px minmax(0,1fr)", ".role-grid{display:flex;flex-direction:column;max-width:560px}", "@container (width >= 900px){.role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1136px;gap:16px;align-items:start}", "border-radius:10px", ".error-text", "text-transform:capitalize")
+	requireConsoleText(t, css, "grid-template-columns:200px minmax(0,1fr)", ".role-grid{display:grid;grid-template-columns:1fr;max-width:560px;gap:16px}", "@container (width >= 900px){.role-grid{display:flex;flex-direction:row;max-width:1136px;gap:16px;align-items:flex-start}", "border-radius:10px", ".error-text", "text-transform:capitalize")
 	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "[data-model-toggle]", "edit.hidden=!edit.hidden", "toggle.setAttribute('aria-expanded'", "$('save-roles').disabled=state.writeBusy||!changed")
+	requireConsoleText(t, js, "[data-model-toggle]", "edit.hidden=!edit.hidden", "toggle.setAttribute('aria-expanded'", "function autosave(kind)", "state.saveTimer=setTimeout(")
 	for _, file := range []string{"index.html", "views.js", "console.js", "console.css"} {
 		text := mustConsoleAsset(t, file)
 		for _, excluded := range []string{"GitHub 계정", "Merge gate", "위험 구역"} {

@@ -13,6 +13,7 @@ import (
 func Options(auth *codex.Auth) codex.Options {
 	return codex.Options{
 		URL:              "https://api.anthropic.com/v1/messages",
+		ModelsURL:        "https://api.anthropic.com/v1/models?limit=100",
 		Encode:           encodeRequest,
 		Decode:           decodeStream,
 		QuotaURL:         "https://api.anthropic.com/api/oauth/usage",

@@ -38,7 +38,7 @@ func requireConsoleText(t *testing.T, text string, parts ...string) {
 func TestConsoleAccountRows(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
-	c.models = func(context.Context, string, string) []string { return nil }
+	c.models = emptyConsoleModels
 	consoleAccountFile(t, dir, "codex", "codex", "same@example.invalid", "first")
 	path := consoleAccountFile(t, dir, "codex", "codex-2", "same@example.invalid", "second")
 	consoleAccountFile(t, dir, "codex", "codex-3", "third@example.invalid", "third")
@@ -157,7 +157,10 @@ func TestConsoleAccountQuotaCards(t *testing.T) {
 	t.Parallel()
 	dir, s, c, h := writeConsole(t)
 	modelCalls := 0
-	c.models = func(context.Context, string, string) []string { modelCalls++; return nil }
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		modelCalls++
+		return consoleModelList{}, nil
+	}
 	consoleAccountFile(t, dir, "codex", "codex", "same@example.invalid", "one")
 	consoleAccountFile(t, dir, "codex", "codex-2", "same@example.invalid", "two")
 	consoleAccountFile(t, dir, "claude", "claude", "other@example.invalid", "three")
@@ -315,7 +318,7 @@ func TestConsoleAccountRefreshState(t *testing.T) {
 	requireConsoleSequence(t, write,
 		"if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}",
 		"if(state.writeBusy)return;", "window.open('about:blank'", "state.loginPending=loginMark(state.settings,button.dataset.provider)",
-		"await sendAction(action,button)", "await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'))")
+		"await sendAction(action,button)", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-'))")
 	// Reordering/deleting a key while the login is pending is not completion.
 	// Only a newly added key of that provider or a new failure ends observation.
 	done := consoleTextSection(t, js, "function loginDone(", "async function refresh(")
@@ -365,7 +368,10 @@ func checkQuotaChangedPath(t *testing.T, h http.Handler, c *consoleControl) {
 		t.Fatal("changed stream", out.Code, out.Body)
 	}
 	modelCalls := 0
-	c.models = func(context.Context, string, string) []string { modelCalls++; return nil }
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		modelCalls++
+		return consoleModelList{}, nil
+	}
 	consoleRows(t, h, "/api/quotas")
 	if modelCalls != 0 {
 		t.Fatal("changed quota read called settings models")
@@ -375,7 +381,7 @@ func checkQuotaChangedPath(t *testing.T, h http.Handler, c *consoleControl) {
 		t.Fatal("settings read queried models")
 	}
 	servedConsoleText(t, h, "/api/settings/models")
-	if modelCalls != 2 {
+	if modelCalls != 3 {
 		t.Fatal("model counter does not observe model candidates", modelCalls)
 	}
 }

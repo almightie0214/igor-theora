@@ -32,7 +32,10 @@ type consoleControl struct {
 	executable    func() (string, error)
 	start         func(string, string, string, string) (int, func() error, error)
 	loginRun      func(context.Context, string, string, io.Writer) error
-	models        func(context.Context, string, string) []string
+	models        func(context.Context, string, string) (consoleModelList, error)
+	modelMu       sync.Mutex
+	catalog       map[string]int
+	listed        map[string][]string
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
@@ -43,7 +46,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/provider/connect", "/provider/disconnect", "/provider/order", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -81,6 +84,13 @@ func decodeConsole(data []byte, value any) error {
 }
 
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
+	if r.URL.Path == "/settings/roles" || r.URL.Path == "/settings/models" {
+		site := r.Header.Get("Sec-Fetch-Site")
+		if site != "" && site != "same-origin" && site != "none" {
+			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
+			return
+		}
+	}
 	data, err := consoleBody(r)
 	if err != nil {
 		consoleJSON(w, nil, err, 400)
@@ -107,7 +117,9 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
 	case "/settings/roles":
-		return c.roles(data)
+		return c.roles(ctx, data)
+	case "/settings/models":
+		return c.shownModels(data)
 	case "/goal/add":
 		return c.goal(ctx, data, s)
 	case "/provider/connect", "/provider/disconnect", "/provider/order":
@@ -119,7 +131,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 	return c.lifecycle(ctx, path)
 }
 
-func (c *consoleControl) roles(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Revision string          `json:"revision"`
 		Roles    json.RawMessage `json:"roles"`
@@ -129,6 +141,9 @@ func (c *consoleControl) roles(data []byte) (consoleRow, int, error) {
 	}
 	roles, err := consoleArrayRoles(input.Roles)
 	if err != nil {
+		return nil, 400, err
+	}
+	if err := c.roleWindows(ctx, roles); err != nil {
 		return nil, 400, err
 	}
 	revision, err := config.SaveRoles(filepath.Join(c.project, ".theora", "config", "theora.json"), roles, input.Revision)

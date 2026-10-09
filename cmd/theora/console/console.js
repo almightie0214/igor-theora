@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'account',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false};
+const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'account',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -214,14 +214,29 @@ async function view(serial) {
   }
  }
 }
-async function loadSettingsModels() {
- if(route!=='/settings/roles'||state.modelsRequested)return;
- state.modelsRequested=true;
+async function loadSettingsModels(force=false) {
+ if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
+ const previous=new Set(['codex','claude','xai'].flatMap(p=>(state.models?.[p]||[]).map(m=>p+':'+m.id)));
+ state.modelsRequested=true;state.modelsBusy=true;
+ if(force)state.models=null;
+ paintShownModels();
  try {
   const models=await get('/api/settings/models');
+  state.newModels=force?new Set(['codex','claude','xai'].flatMap(p=>(models[p]||[]).map(m=>p+':'+m.id)).filter(key=>!previous.has(key))):new Set();
   state.models=models;state.settings.models=models;
-  for(const entry of document.querySelectorAll('.role-entry'))roleModelChoices(entry);
- } catch {}
+  fillModelChoices();
+ } catch(error) {fail(error);}
+ finally {state.modelsBusy=false;paintShownModels();}
+}
+function paintShownModels() {
+ if(state.dragging){state.modelsPaint=true;return;}
+ const card=$('shown-models');
+ if(card)card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),state.newModels,state.modelsBusy);
+}
+function fillModelChoices() {
+ if(state.dragging){state.modelsPaint=true;return;}
+ for(const entry of document.querySelectorAll('.role-entry')){roleModelChoices(entry);markWindow(entry);}
+ paintShownModels();
 }
 function paintPagePanel() {
  const q=state.quotas.find(q=>q.key===state.account && q.connected);
@@ -233,39 +248,162 @@ function paintPagePanel() {
  const row=document.querySelector('[data-project]');if(row)row.classList.toggle('selected',state.projectOpen);
  paintIcons();
 }
+function selectedModel(entry) {
+ const value=entry.querySelector('[name=model]').value, colon=value.indexOf(':');
+ return value?{provider:value.slice(0,colon),model:value.slice(colon+1)}:{provider:'',model:''};
+}
 function bindRoleEntries(card) {
  for(const entry of card.querySelectorAll('.role-entry')) {
-  entry.querySelector('[name=provider]').onchange=()=>{card.dataset.edited='true';roleEffort(entry);roleBadges();rolesDirty();};
-  entry.querySelector('[name=fast]').onchange=()=>{card.dataset.edited='true';rolesDirty();};
-  roleEffort(entry);
+  const select=entry.querySelector('[name=model]');
+  if(!select.value && card.dataset.off!=='true')select.selectedIndex=-1;
+  select.onchange=()=>{
+   if(card.dataset.role==='babysitter' && !select.value){offBabysitter(card);return;}
+   card.dataset.off='false';
+   entry.querySelector('[name=context_tokens]').value=0;roleEffort(entry);roleChanged(card);
+  };
+  for(const name of ['fast','context_tokens'])entry.querySelector(`[name=${name}]`).onchange=()=>roleChanged(card);
+  roleEffort(entry);markWindow(entry);
  }
 }
+function offBabysitter(card) {
+ if(state.dragging)finishRoleDrag(true);
+ card.dataset.off='true';
+ card.querySelector('.role-entries').innerHTML=V.roleEntry('babysitter',{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
+ bindRoleEntries(card);roleChanged(card);
+}
 function roleBadges() {
- for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,entry.querySelector('[name=provider]').value);
+ for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(entry).provider);
 }
 function editRole(action,button) {
+ if(state.dragging)return;
  const card=button.closest('.role');card.dataset.edited='true';
  const name=card.dataset.role, entries=readRoles()[name], index=Number(button.dataset.index);
- if(action==='role-add')entries.push({... (entries[entries.length-1]||state.settings.roles.maestro[0])});
+ if(action==='role-add'){card.dataset.off='false';entries.push({provider:'',model:'',effort:'high'});}
  if(action==='role-delete' && entries.length>1)entries.splice(index,1);
  const next=index+(action==='role-up'?-1:1);
  if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
- card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas)).join('');
- bindRoleEntries(card);rolesDirty();
+ card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(readRoles()))).join('');
+ bindRoleEntries(card);
+ if(action==='role-add'){const entry=card.querySelector('.role-entry:last-child');entry.querySelector('.model-edit').hidden=false;entry.querySelector('[data-model-toggle]').setAttribute('aria-expanded','true');return;}
+ roleChanged(card);
 }
-function roleEffort(card) {
- const provider=card.querySelector('[name=provider]').value, range=card.querySelector('[name=effort]');
+function roleEffort(entry) {
+ const provider=selectedModel(entry).provider, range=entry.querySelector('[name=effort]');
  const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider]||['low','medium','high'];
  if (!levels.includes(range.dataset.current)) levels.push(range.dataset.current);
  range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
- range.oninput=()=>{card.closest('.role').dataset.edited='true';range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
- const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
- roleModelChoices(card);
+ range.oninput=()=>{range.dataset.current=levels[range.value];entry.querySelector('output').textContent=range.dataset.current;};
+ range.onchange=()=>roleChanged(entry.closest('.role'));
+ const fast=entry.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
 }
-function roleModelChoices(card) {
- const provider=card.querySelector('[name=provider]').value;
- const list=card.querySelector('datalist');list.innerHTML=[...new Set([card.querySelector('[name=model]').value,...(state.settings.models[provider]||[])])].map(m=>`<option value="${V.esc(m)}">`).join('');
+function roleModelChoices(entry) {
+ const select=entry.querySelector('[name=model]'), unselected=select.selectedIndex<0;
+ select.innerHTML=V.modelOptions(entry.closest('.role').dataset.role,select.value,state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()));
+ if(unselected)select.selectedIndex=-1;
 }
+function markWindow(entry) {
+ const select=entry.querySelector('[name=model]'), input=entry.querySelector('[name=context_tokens]');
+ const unknown=!!select.value && Number(select.selectedOptions[0]?.dataset.window||0)===0 && Number(input.value)===0;
+ input.classList.toggle('required',unknown);input.required=unknown;
+ entry.querySelector('.window-note').hidden=!unknown;
+ if(unknown){entry.querySelector('details').open=true;entry.querySelector('.model-edit').hidden=false;entry.querySelector('[data-model-toggle]').setAttribute('aria-expanded','true');}
+ return !unknown && (input.validity.valid || !select.value);
+}
+function roleChanged(card) {
+ card.dataset.edited='true';
+ if(state.dragging){autosave('roles');return;}
+ syncRoleCards();fillModelChoices();autosave('roles');
+}
+function syncRoleCards() {
+ const roles=readRoles();
+ for(const card of document.querySelectorAll('.role')) {
+  const name=card.dataset.role, parent=state.settings.roles_inherited?.[name];
+  const follows=parent && card.dataset.edited!=='true';
+  card.querySelector('.role-inherited').textContent=follows?parent+' 설정을 따름':'';
+  if(follows){card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');bindRoleEntries(card);}
+  for(const entry of card.querySelectorAll('.role-entry')) {
+   const r=selectedModel(entry);
+   entry.querySelector('.model-name strong').textContent=(r.model||'모델 선택')+' ›';
+   entry.querySelector('.model-name small').textContent=r.provider;
+   entry.querySelector('.fast-mark').hidden=!entry.querySelector('[name=fast]').checked;
+  }
+ }
+ roleBadges();
+}
+let rolePointer=null;
+document.addEventListener('pointerdown',event=>{
+ const line=event.target.closest('.model-line');
+ if(!line || event.button!==0 || state.dragging || event.target.closest('.model-edit,.effort-control,[name=effort]'))return;
+ const entry=line.closest('.role-entry'), card=entry.closest('.role');
+ rolePointer={id:event.pointerId,line,entry,card,x:event.clientX,y:event.clientY,order:[...card.querySelectorAll('.role-entry')]};
+});
+document.addEventListener('pointermove',event=>{
+ const d=rolePointer;
+ if(!d || d.id!==event.pointerId)return;
+ if(event.clientX<0 || event.clientY<0 || event.clientX>window.innerWidth || event.clientY>window.innerHeight){finishRoleDrag(true);return;}
+ if(!state.dragging) {
+  if(Math.hypot(event.clientX-d.x,event.clientY-d.y)<6)return;
+  const rect=d.entry.getBoundingClientRect();
+  d.offsetX=d.x-rect.left;d.offsetY=d.y-rect.top;
+  d.ghost=d.entry.cloneNode(true);d.ghost.className='role-ghost';d.ghost.setAttribute('aria-hidden','true');
+  Object.assign(d.ghost.style,{position:'fixed',pointerEvents:'none',left:'0',top:'0',width:rect.width+'px'});
+  document.body.append(d.ghost);
+  d.entry.style.height=rect.height+'px';d.entry.classList.add('role-placeholder');
+  state.dragging=d;d.line.setPointerCapture(event.pointerId);
+ }
+ event.preventDefault();
+ d.ghost.style.transform=`translate(${event.clientX-d.offsetX}px, ${event.clientY-d.offsetY}px)`;
+ moveRolePlaceholder(d,event.clientX,event.clientY);
+});
+function moveRolePlaceholder(d,x,y) {
+ const list=d.card.querySelector('.role-entries'), rect=list.getBoundingClientRect();
+ if(x<rect.left || x>rect.right || y<rect.top || y>rect.bottom)return;
+ const items=[...list.children], others=items.filter(item=>item!==d.entry);
+ const next=others.find(item=>{const r=item.getBoundingClientRect();return y<r.top+r.height/2;})||null;
+ if(d.entry.nextElementSibling===next)return;
+ const before=new Map(items.map(item=>[item,item.getBoundingClientRect().top]));
+ for(const item of items){item.style.transition='none';item.style.transform='';}
+ list.insertBefore(d.entry,next);
+ for(const item of others) {
+  const delta=before.get(item)-item.getBoundingClientRect().top;
+  item.style.transform=`translateY(${delta}px)`;
+  item.getBoundingClientRect();
+  requestAnimationFrame(()=>{item.style.transition='transform .12s';item.style.transform='';});
+ }
+}
+function numberRoleEntries(card) {
+ const entries=[...card.querySelectorAll('.role-entry')];
+ entries.forEach((entry,index)=>{
+  entry.dataset.index=String(index);
+  for(const button of entry.querySelectorAll('[data-index]'))button.dataset.index=String(index);
+  entry.querySelector('[data-action=role-up]').disabled=index===0;
+  entry.querySelector('[data-action=role-down]').disabled=index===entries.length-1;
+ });
+}
+function finishRoleDrag(cancel=false,discard=false) {
+ const d=rolePointer;rolePointer=null;
+ if(!d || !state.dragging)return;
+ state.dragged=!cancel;
+ const list=d.card.querySelector('.role-entries');
+ if(cancel)for(const entry of d.order)list.append(entry);
+ d.ghost.remove();d.entry.classList.remove('role-placeholder');d.entry.style.height='';
+ for(const entry of d.order){entry.style.transform='';entry.style.transition='';}
+ if(d.line.hasPointerCapture(d.id))d.line.releasePointerCapture(d.id);
+ state.dragging=null;
+ const changed=!cancel && d.order.some((entry,index)=>list.children[index]!==entry);
+ if(changed) {
+  d.card.dataset.edited='true';
+  numberRoleEntries(d.card);
+  roleChanged(d.card);
+ }
+ if(discard)return;
+ if(state.modelsPaint){state.modelsPaint=false;fillModelChoices();}
+ if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=null;syncRoleCards();flushSettings();}
+}
+document.addEventListener('pointerup',event=>{if(rolePointer?.id===event.pointerId)finishRoleDrag();});
+document.addEventListener('pointercancel',event=>{if(rolePointer?.id===event.pointerId)finishRoleDrag(true);});
+document.addEventListener('pointerout',event=>{if(!event.relatedTarget)finishRoleDrag(true);});
+window.addEventListener('blur',()=>finishRoleDrag(true));
 const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
 function loginDone(data) {
  const pending=state.loginPending;
@@ -339,8 +477,10 @@ async function loadLog() {
     if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';}
     box.append(section);
     section.classList.toggle('run-open',!!run.open);
-    section.firstChild.textContent=run.header;
+    section.modelData ||= {request:null,responseModel:'',model:'',effort:'',pending:null};
+    paintRunHeading(section,run.header);
     for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
+    if(!run.open){flushModel(section,key);section.querySelector('.event-waiting')?.remove();}
     if(!run.open)for(const line of section.querySelectorAll('.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
@@ -355,33 +495,83 @@ function logPair(section,e) {
   const previous=lines.at(-1);
   if(previous?.dataset.kind==='tool_call'&&!previous.dataset.call&&!previous.dataset.paired)return previous;
  }
- if(e.kind==='model_response')return lines.reverse().find(line=>line.dataset.kind==='model_request'&&!line.dataset.paired);
  return null;
 }
+function paintRunHeading(section,header=section.modelData.header) {
+ const data=section.modelData;data.header=header;
+ section.firstChild.textContent=header;
+ if(data.model){const model=document.createElement('span');model.className='run-model';model.textContent=' · '+data.model+(data.effort?' · '+data.effort:'');section.firstChild.append(model);}
+}
+function modelRow(section,pending,key,text) {
+ const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
+ line.logData.seqs=[pending.requestSeq,pending.seq].filter(seq=>seq!=null);
+ addEventUsage(line,pending);
+}
+function flushModel(section,key) {
+ const pending=section.modelData.pending;
+ if(!pending)return;
+ modelRow(section,pending,key,'(호출 '+pending.calls+'개)');
+ section.modelData.pending=null;
+}
+function addEventUsage(line,pending) {
+ const usage=document.createElement('span');usage.className='event-usage';usage.textContent=pending.usage;usage.title=pending.usage_title||'';
+ line.querySelector('.event-content').append(usage);
+}
+function appendModelEvent(section,e,open,key) {
+ const data=section.modelData;
+ if(e.kind==='model_request') {
+  data.request={seq:e.seq,at:e.at};data.effort=e.effort||'';
+  if(!data.responseModel)data.model=e.model||'';
+  paintRunHeading(section);
+  section.querySelector('.event-waiting')?.remove();
+  if(open){const waiting=document.createElement('div');waiting.className='event-waiting';waiting.textContent='모델 응답 대기…';section.append(waiting);}
+  return;
+ }
+ flushModel(section,key);
+ section.querySelector('.event-waiting')?.remove();
+ if(data.responseModel&&data.responseModel!==e.model)drawLogRow(section,{kind:'model_response',label:'모델 전환',at:e.at,text:data.responseModel+' → '+e.model},false,key);
+ data.responseModel=e.model;data.model=e.model;paintRunHeading(section);
+ const seconds=data.request?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.request.at))/1000)):null;
+ const pending={requestSeq:data.request?.seq,seq:e.seq,at:e.at,calls:e.calls,usage:e.usage+(seconds==null?'':' · '+seconds+'초'),usage_title:e.usage_title};
+ data.request=null;
+ if(e.message||e.calls===0)modelRow(section,pending,key,e.message||'(빈 응답)');
+ else data.pending=pending;
+}
 function appendLogEvent(section,e,open,key) {
+ if(e.kind==='model_request'||e.kind==='model_response'){appendModelEvent(section,e,open,key);return;}
  const pair=logPair(section,e);
  if(pair) {
   pair.dataset.paired=String(e.seq);pair.logData.seqs.push(e.seq);
-  if(e.kind==='model_response') {
-   const seconds=Math.max(0,Math.round((Date.parse(e.at)-Date.parse(pair.dataset.at))/1000));
-   pair.querySelector('.event-text').textContent=e.text+' · '+seconds+'초';pair.querySelector('.event-result').textContent='';
-   pair.querySelector('.event-text').title=e.model||'';
-  } else pair.querySelector('.event-result').textContent=e.result;
-  pair.querySelector('.kind-chip').classList.toggle('kind-error',e.tone==='error');
+  const result=pair.querySelector('.event-result');result.textContent=e.result;result.dataset.tone=e.tone;
+  if(e.tone==='error')pair.querySelector('.kind-chip').className='kind-chip kind-error';
   if(pair.getAttribute('aria-expanded')==='true')appendEventDetail(pair,e.seq);
   return;
  }
+ const line=drawLogRow(section,e,open,key);
+ if(e.kind==='tool_call'&&section.modelData.pending){
+  const pending=section.modelData.pending;addEventUsage(line,pending);line.logData.seqs.push(pending.seq);section.modelData.pending=null;
+ }
+}
+function logEventText(e) {
+ if(e.path!=null&&e.added!=null){
+  const removed=e.removed==null?'':`<span class="diff-del">−${V.esc(e.removed)}</span> `;
+  return `${V.esc(e.path)} · ${removed}<span class="diff-add">+${V.esc(e.added)}</span>줄`;
+ }
+ return V.esc(e.text);
+}
+function drawLogRow(section,e,open,key) {
  const line=document.createElement('div');line.className='event';line.dataset.kind=e.kind;line.dataset.at=e.at;
  if(e.kind==='tool_call')line.setAttribute('data-call',e.call||'');
  line.logData={key,seqs:[e.seq],bodies:new Map(),pending:new Map()};
- const waiting=e.kind==='tool_call'?(open?'실행 중…':'—'):e.kind==='model_request'?'응답 대기…':'';
- line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${e.more?'<span class="event-arrow">▸</span>':''}${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span class="event-content"><span class="event-text" title="${V.esc(e.model||'')}">${V.esc(e.text)}</span> <span class="event-result">${V.esc(waiting)}</span></span>`;
+ const waiting=e.kind==='tool_call'?(open?'실행 중…':'—'):'';
+ line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${e.more?'<span class="event-arrow">▸</span>':''}${V.clock(e.at)}</time><span>${V.eventChip(e)}</span><span class="event-content"><span class="event-text">${logEventText(e)}</span> <span class="event-result" data-tone="${V.esc(e.tone||'')}">${V.esc(waiting)}</span></span>`;
  if(e.more) {
   line.setAttribute('role','button');line.tabIndex=0;line.setAttribute('aria-expanded','false');
   line.onclick=event=>{if(!event.target.closest('.event-detail'))toggleEventDetail(line);};
   line.onkeydown=event=>{if(event.target===line&&['Enter',' '].includes(event.key)){event.preventDefault();toggleEventDetail(line);}};
  }
- section.append(line);
+ const waitingLine=section.querySelector('.event-waiting');section.insertBefore(line,waitingLine);
+ return line;
 }
 function toggleEventDetail(line) {
  const expanded=line.getAttribute('aria-expanded')!=='true';line.setAttribute('aria-expanded',String(expanded));
@@ -397,17 +587,26 @@ async function appendEventDetail(line,seq) {
  let part=[...detail.children].find(part=>part.dataset.seq===String(seq));
  if(part&&!part.dataset.failed)return;
  if(!part){
-  if(seq!==data.seqs[0])detail.append(document.createTextNode('\n\n── 결과 ──\n\n'));
   part=document.createElement('span');part.dataset.seq=String(seq);detail.append(part);
  }
- if(data.bodies.has(seq)){part.textContent=data.bodies.get(seq);return;}
+ if(data.bodies.has(seq)){paintEventBody(part,data.bodies.get(seq),seq!==data.seqs[0]);return;}
  part.textContent='불러오는 중…';delete part.dataset.failed;
  const request=get('/api/log/'+data.key+'?event='+seq);data.pending.set(seq,request);
  try {
-  const body=await request;data.bodies.set(seq,body.text);
-  const scrollTop=detail.scrollTop;part.textContent=body.text;detail.scrollTop=scrollTop;
+  const body=await request;data.bodies.set(seq,body);
+  const scrollTop=detail.scrollTop;paintEventBody(part,body,seq!==data.seqs[0]);detail.scrollTop=scrollTop;
  } catch(error) {part.textContent='오류: '+error.message;part.dataset.failed='true';}
  finally {data.pending.delete(seq);}
+}
+function paintEventBody(part,body,joined) {
+ part.replaceChildren();
+ if(joined){const label=body.kind==='model_response'?'── 모델 응답 ──':body.kind==='tool_result'?'── 결과 ──':'';part.append(document.createTextNode('\n\n'+label+'\n\n'));}
+ if(!body.diff){part.append(document.createTextNode(body.text));return;}
+ part.append(document.createTextNode(body.diff.path+'\n\n'));
+ for(const [key,prefix,style] of [['old','- ','diff-del-line'],['new','+ ','diff-add-line']]){
+  const text=body.diff[key];if(!text)continue;
+  for(const textLine of text.replace(/\n$/,'').split('\n')){const line=document.createElement('span');line.className=style;line.textContent=prefix+textLine+'\n';part.append(line);}
+ }
 }
 function quotaProgress() {
  if (state.quotaPending && state.quotas.some(q=>[q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending))) finishQuota();
@@ -428,48 +627,81 @@ function readRoles() {
  for(const card of document.querySelectorAll('.role')) {
   roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
    const input=name=>entry.querySelector(`[name=${name}]`);
-   return {provider:input('provider').value,model:input('model').value,effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
+   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
   });
  }
- if(!roles.babysitter[0]?.provider)roles.babysitter=[];
+ if(document.querySelector('[data-role=babysitter]').dataset.off==='true')roles.babysitter=[];
  for(const name of ['maestro','briefer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
   if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
  }
  return roles;
 }
-function rolesDirty() {
- if(!$('save-roles'))return;
- if(!document.querySelector('.role')){$('save-roles').disabled=true;return;}
- for(const entry of document.querySelectorAll('.role-entry')) {
-  entry.querySelector('.model-name strong').textContent=entry.querySelector('[name=model]').value+' ›';
-  entry.querySelector('.model-name small').textContent=entry.querySelector('[name=provider]').value;
-  entry.querySelector('.fast-mark').hidden=!entry.querySelector('[name=fast]').checked;
- }
- const roles=readRoles();
- const changed=Object.entries(roles).some(([name,entries])=>entries.length!==state.settings.roles[name].length || entries.some((role,index)=>Object.entries(role).some(([key,value])=>{
-  let saved=state.settings.roles[name][index][key]??(key==='context_tokens'?0:'');
-  if(key==='service_tier'&&!saved)saved='default';
-  return value!==saved;
- })));
- for(const card of document.querySelectorAll('.role')) {
-  const name=card.dataset.role, inherited=state.settings.roles_inherited?.[name];
-  const follows=inherited && card.dataset.edited!=='true';
-  card.querySelector('.role-inherited').textContent=follows?inherited+' 설정을 따름':'';
-  if(follows) {
-   card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas)).join('');
-   bindRoleEntries(card);
-  }
- }
- $('save-roles').disabled=state.writeBusy||!changed;
+function autosave(kind) {
+ state.saveQueue.add(kind);
+ clearTimeout(state.saveTimer);state.saveTimer=null;
+ if(state.dragging)return;
+ state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},300);
 }
-document.addEventListener('input',event=>{const card=event.target.closest('.role');if(card){card.dataset.edited='true';rolesDirty();}});
+function validRoles() {
+ let valid=true;
+ for(const entry of document.querySelectorAll('.role-entry')) {
+  const card=entry.closest('.role'), empty=!entry.querySelector('[name=model]').value;
+  const off=card.dataset.role==='babysitter' && card.dataset.off==='true';
+  if((empty&&!off)||!markWindow(entry))valid=false;
+ }
+ return valid;
+}
+async function flushSettings() {
+ if(state.dragging || state.saveBusy || !state.saveQueue.size)return;
+ const kind=state.saveQueue.values().next().value;
+ state.saveQueue.delete(kind);
+ if(kind==='roles'&&!validRoles()){if(state.saveQueue.size)flushSettings();return;}
+ const payload=kind==='roles'?{roles:readRoles()}:{shown:[...(state.settings.models_shown||[])]};
+ state.saveBusy=true;
+ try {
+  const result=await post('/settings/'+kind,{revision:state.settings.revision,...payload});
+  if(result.status===200) {
+   state.settings.revision=result.revision;
+   if(kind==='roles')state.settings.roles=payload.roles;
+   for(const node of document.querySelectorAll(kind==='roles'?'.role .save-status':'#shown-models .save-status'))node.textContent='저장됨 '+V.clock(new Date().toISOString());
+   for(const node of document.querySelectorAll(kind==='roles'?'.role .model-error':'#shown-models .model-error'))node.textContent='';
+  } else if(result.status===409) {
+   clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
+   finishRoleDrag(true,true);
+   state.settingsSerial++;
+   const data=await get('/api/settings');
+   finishRoleDrag(true,true);
+   clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
+   state.settings=data;
+   if(state.models)data.models={...data.models,status:state.models.status};
+   $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+   for(const card of document.querySelectorAll('.role'))bindRoleEntries(card);
+   $('notice').textContent='설정 파일이 다른 곳에서 바뀌어 다시 불러왔다';
+  } else if(result.status===400)settingsError(kind,result.error||result.message);
+  else throw new Error(result.error||result.message||String(result.status));
+ } catch(error) {fail(error);}
+ finally {
+  state.saveBusy=false;
+  if(state.saveQueue.size && !state.saveTimer && !state.dragging)flushSettings();
+ }
+}
+function settingsError(kind,message) {
+ const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
+ const node=match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#shown-models .model-error':'.role-entry .model-error');
+ if(node)node.textContent=message;
+}
+document.addEventListener('change',event=>{
+ if(!event.target.matches('[data-shown]'))return;
+ state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
+ fillModelChoices();autosave('models');
+});
 async function post(path,data,form=false) {
- const response=await fetch(path,{method:'POST',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
+ const response=await fetch(path,{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
- if(!response.ok)throw new Error(result.error||result.message||String(response.status));
- return result;
+ if(!response.ok && !path.startsWith('/settings/'))throw new Error(result.error||result.message||String(response.status));
+ return {...result,status:response.status};
 }
 function goalDialog() {
  let dialog=$('goal-dialog');
@@ -484,6 +716,7 @@ async function writeAction(button) {
  if(action==='goal-cancel'){$('goal-dialog').close();return;}
  if(action==='quota'){await refreshQuota();return;}
   if(action.startsWith('role-')){editRole(action,button);return;}
+ if(action==='models-refresh'){await loadSettingsModels(true);return;}
  if(action==='accounts-refresh'){await refresh(true);return;}
  // A second request must not erase observation of the first login's result.
  if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}
@@ -497,19 +730,17 @@ async function writeAction(button) {
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
-  if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction)waitEngine(action);
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
-  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'));
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-'));
  }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
- finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;rolesDirty();}
+ finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
  if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);
  if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
- if(action==='roles'){const roles=readRoles();const result=await post('/settings/roles',{revision:state.settings.revision,roles});return {...result,savedRoles:roles};}
  if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
  if(action==='provider-order') {
@@ -524,6 +755,7 @@ async function sendAction(action,button) {
  return post('/'+action.replace('-','/'),{});
 }
 document.addEventListener('click',event=>{
+ if(state.dragged){state.dragged=false;event.preventDefault();return;}
  const toggle=event.target.closest('[data-model-toggle]');if(toggle){const edit=toggle.closest('.role-entry').querySelector('.model-edit');edit.hidden=!edit.hidden;toggle.setAttribute('aria-expanded',String(!edit.hidden));return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');return;}
  if(event.target.closest('[data-page-close]')){state.projectOpen=false;state.account='';$('page-detail').classList.remove('expanded');paintPagePanel();return;}

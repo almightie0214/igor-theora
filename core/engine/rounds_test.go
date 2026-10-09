@@ -165,7 +165,7 @@ func TestE2ENoProgress(t *testing.T) {
 		t.Errorf("expected warning then repeated window, calls %d", f.provider.count("t1/implementer"))
 	}
 }
-func TestE2EMergeConflictRetriesOnNewBase(t *testing.T) {
+func TestE2EMergeConflictKeepsAttempt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	external := ""
@@ -173,7 +173,7 @@ func TestE2EMergeConflictRetriesOnNewBase(t *testing.T) {
 		if n == 0 {
 			return writeSubmit("base.txt", "candidate\n"), nil
 		}
-		requireText(t, req.Items[0].Text, "# Previous attempt", "merge_conflict", "+candidate", external)
+		requireText(t, req.Items[len(req.Items)-1].Text, "# Merge conflict", "# Conflict files", external)
 		return writeSubmit("base.txt", "combined\n"), nil
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -187,14 +187,12 @@ func TestE2EMergeConflictRetriesOnNewBase(t *testing.T) {
 	})
 	f.done()
 	task := f.task("t1")
-	if task.Attempt != 2 {
-		t.Fatalf("no retry: %+v", task)
+	if task.Attempt != 1 {
+		t.Fatalf("conflict consumed attempt: %+v", task)
 	}
-	patch, err := os.ReadFile(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1.patch"))
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1.patch")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected salvage: %v", err)
 	}
-	requireText(t, string(patch), "+candidate")
 	prepares := runsAt(f.runs("t1"), "implement")
 	if prepares[1].BaseCommit != external {
 		t.Errorf("attempt not rebased: %+v", prepares)

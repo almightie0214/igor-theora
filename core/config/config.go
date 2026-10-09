@@ -18,6 +18,7 @@ type Config struct {
 	Roles   Roles   `json:"roles"`
 	Limits  Limits  `json:"limits"`
 	Tools   Tools   `json:"tools"`
+	Models  Models  `json:"models"`
 }
 
 type Project struct {
@@ -92,6 +93,7 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 func Default(projectPath, roleContracts string) Config {
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts},
+		Models:  Models{Shown: []string{}},
 		Roles: Roles{
 			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
@@ -265,6 +267,9 @@ func (c Config) validate() error {
 	}
 	if c.Limits.ProviderBackoffMax < c.Limits.ProviderBackoffInitial {
 		return fmt.Errorf("limits.provider_backoff_max must be at least provider_backoff_initial")
+	}
+	if err := validateShownModels(c.Models.Shown); err != nil {
+		return err
 	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)
 }

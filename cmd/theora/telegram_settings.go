@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"net/http"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request) {
@@ -12,12 +14,15 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/settings/models" {
-		value, err := consoleSettingsModels(r.Context(), c.project, c.models)
+		value, err := c.settingsModels(r.Context())
 		consoleJSON(w, value, err, statusForError(err))
 		return
 	}
 	value, err := consoleSettings(c.project)
 	if err == nil {
+		c.mu.Lock()
+		value["models"] = consoleModelChoices(value["roles"].(map[string][]config.Role), c.listed, c.catalog)
+		c.mu.Unlock()
 		value["telegram"] = c.telegram.public()
 		c.mu.Lock()
 		value["login_error"] = c.loginError

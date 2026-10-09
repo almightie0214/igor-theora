@@ -49,6 +49,7 @@ const (
 	GateFailed          Failure = "gate_failed"
 	ReviewRejected      Failure = "review_rejected"
 	MergeConflict       Failure = "merge_conflict"
+	ConflictUnresolved  Failure = "conflict_unresolved"
 	MergedGateFailed    Failure = "merged_gate_failed"
 	MergeRaced          Failure = "merge_raced"
 	BudgetExhausted     Failure = "budget_exhausted"

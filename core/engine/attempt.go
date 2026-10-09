@@ -44,8 +44,21 @@ type attemptState struct {
 	entry, capturedHead                       string
 	restartedMerge                            bool
 	mergedTree                                *mergedTree
+	conflictTree                              *mergedTree
+	afterAbort                                *mergedNext
+	headSyncedRound                           int
+	syncHead                                  bool
+	headNote                                  *headSyncNote
+	captureSync                               *captureSyncNote
 	packetBase                                string
 	job                                       *job
+}
+
+// Non-review rounds submit no dispositions; retain the last finding response.
+func (a *attemptState) keepReviewDispositions() {
+	if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
+		a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
+	}
 }
 
 func (e *Engine) newAttempt(task graph.Task, prior *attemptState) *attemptState {
@@ -74,14 +87,18 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 		}
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
 		result, ok := a.result.(*mergeResult)
-		if !ok || result.Continue == nil || failure(err) != graph.MergedGateFailed || ctx.Err() != nil {
+		if !ok || result.Continue == nil || (failure(err) != graph.MergedGateFailed && failure(err) != graph.MergeConflict) || ctx.Err() != nil {
 			break
 		}
 		if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
 			err = closeErr
 			break
 		}
-		e.continueMergedRound(a)
+		if result.Continue.Kind == "conflict" {
+			e.continueConflictRound(a)
+		} else {
+			e.continueMergedRound(a)
+		}
 		err = nil
 	}
 	if a.merged != "" {
@@ -112,7 +129,18 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return nil
 		}
 		kind := failure(err)
-		if (kind != graph.GateFailed && kind != graph.ReviewRejected) || a.round >= e.deps.Limits.MaxFixRounds {
+		if continuedCaptureConflict(kind, a.result) {
+			if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
+				return closeErr
+			}
+			e.continueConflictRound(a)
+			continue
+		}
+		ordinary, _, countErr := e.attemptRoundCounts(ctx, a)
+		if countErr != nil {
+			return countErr
+		}
+		if (kind != graph.GateFailed && kind != graph.ReviewRejected) || ordinary >= e.deps.Limits.MaxFixRounds {
 			return err
 		}
 		if closeErr := e.closeStage(ctx, a, err, ""); closeErr != nil {
@@ -122,9 +150,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
-			if len(a.findings) > 0 && len(a.submit.Dispositions) > 0 {
-				a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-			}
+			a.keepReviewDispositions()
 			a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 			a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
 		} else {
@@ -134,6 +160,11 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) error {
+	if stage == "implement" && a.syncHead {
+		if err := e.syncOpeningImplement(ctx, a); err != nil {
+			return err
+		}
+	}
 	if a.job != nil {
 		e.stageMu.Lock()
 		defer e.stageMu.Unlock()
@@ -155,6 +186,11 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		a.job.last = attemptRun{id: id, stage: stage, open: true, round: a.round, continuedFrom: a.continuedFrom}
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", id, "stage", stage)
+	if stage == "implement" && a.headNote != nil {
+		note := a.headNote
+		a.headNote = nil
+		return e.writeNote(ctx, id, map[string]any{"head_sync": note})
+	}
 	return nil
 }
 
@@ -223,6 +259,19 @@ func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 	}
 	if patch != "" || budget != "" {
 		data, err = mergeResultFields(data, patch, budget)
+	}
+	if err == nil && a.afterAbort != nil {
+		var value map[string]json.RawMessage
+		if err = json.Unmarshal(data, &value); err != nil {
+			return nil, err
+		}
+		if value == nil {
+			value = map[string]json.RawMessage{}
+		}
+		value["after_abort"], err = json.Marshal(a.afterAbort)
+		if err == nil {
+			data, err = json.Marshal(value)
+		}
 	}
 	return data, err
 }
@@ -303,6 +352,11 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		return outcome{err: err}
 	}
 	patch := ""
+	if kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
+		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
+			return outcome{err: abortErr}
+		}
+	}
 	// Interrupted and provider-failed work stays for continuation. Salvage is
 	// still written for provider failures (§17.16).
 	if kind != graph.Interrupted {

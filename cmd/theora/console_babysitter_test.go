@@ -15,6 +15,8 @@ import (
 
 func TestConsoleSettingsBabysitterCard(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
+	views := servedConsoleText(t, h, "/static/views.js")
+	requireConsoleText(t, views, "name==='babysitter'?'끄기':'모델 선택'", `<option value=""`, "babysitter:'방향 감독", "['implementer','maestro','babysitter']")
 	c.models = nil
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	var settings consoleRolesSnapshot
@@ -24,7 +26,7 @@ func TestConsoleSettingsBabysitterCard(t *testing.T) {
 	if entries, ok := settings.Roles["babysitter"]; !ok || len(entries) != 0 {
 		t.Fatal(settings.Roles)
 	}
-	settings.Roles["babysitter"] = settings.Roles["maestro"]
+	settings.Roles["babysitter"] = append(settings.Roles["maestro"], config.Role{Provider: "xai", Model: "grok-4.7", Effort: "high"})
 	body, _ := json.Marshal(consoleRow{"revision": settings.Revision, "roles": settings.Roles})
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
@@ -36,7 +38,7 @@ func TestConsoleSettingsBabysitterCard(t *testing.T) {
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {
 		t.Fatal(err)
 	}
-	if len(settings.Roles["babysitter"]) != 1 {
+	if len(settings.Roles["babysitter"]) != 2 {
 		t.Fatal(settings.Roles)
 	}
 	settings.Roles["babysitter"] = []config.Role{}
@@ -121,12 +123,20 @@ func TestConsoleBabysitterAssets(t *testing.T) {
 	_, _, _, h := writeConsole(t)
 	js := servedConsoleText(t, h, "/static/console.js")
 	views := servedConsoleText(t, h, "/static/views.js")
-	for _, text := range []string{"roles.babysitter[0]?.provider", "roles.babysitter=[]", "[provider]||['low','medium','high']", "entries[entries.length-1]||state.settings.roles.maestro[0]"} {
+	for _, text := range []string{"document.querySelector('[data-role=babysitter]').dataset.off==='true'", "roles.babysitter=[]", "[provider]||['low','medium','high']", "entries.push({provider:'',model:'',effort:'high'})"} {
 		if !strings.Contains(js, text) {
 			t.Fatal(text)
 		}
 	}
-	for _, text := range []string{"babysitter:'방향 감독", "name==='babysitter'?['','codex'", "[{provider:'',model:'',effort:'high'}]"} {
+	bind := consoleTextSection(t, js, "function bindRoleEntries(", "function offBabysitter(")
+	requireConsoleText(t, bind, "if(card.dataset.role==='babysitter' && !select.value){offBabysitter(card);return;}", "if(!select.value && card.dataset.off!=='true')select.selectedIndex=-1")
+	off := consoleTextSection(t, js, "function offBabysitter(", "function roleBadges(")
+	requireConsoleSequence(t, off, "card.dataset.off='true'", "card.querySelector('.role-entries').innerHTML=V.roleEntry('babysitter'", "0,1,state.settings.models", "bindRoleEntries(card);roleChanged(card)")
+	if strings.Contains(bind+off, ".length") {
+		t.Fatal("explicit off must clear the entire list regardless of its length")
+	}
+	requireConsoleText(t, views, `data-off="${name==='babysitter'&&!roles[name].length}"`)
+	for _, text := range []string{"babysitter:'방향 감독", "name==='babysitter'?'끄기':'모델 선택'", "[{provider:'',model:'',effort:'high'}]"} {
 		if !strings.Contains(views, text) {
 			t.Fatal(text)
 		}

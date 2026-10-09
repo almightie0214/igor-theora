@@ -98,7 +98,7 @@ func checkRunLink(runs []store.Run, i int) error {
 func unchangedReviewFix(runs []store.Run) bool {
 	capture := runs[len(runs)-1]
 	var value attemptRunResult
-	if json.Unmarshal([]byte(capture.Result), &value) != nil || value.CandidateCommit != capture.CandidateCommit {
+	if json.Unmarshal([]byte(capture.Result), &value) != nil || value.CandidateCommit != capture.CandidateCommit || !succeededCandidate(runs, value.CandidateCommit) {
 		return false
 	}
 	for i := len(runs) - 2; i >= 0; i-- {
@@ -182,6 +182,9 @@ func validImplementStep(prev, run store.Run) bool {
 	}
 	if run.Round != prev.Round+1 {
 		return false
+	}
+	if conflictContinue(prev) != nil {
+		return true
 	}
 	switch prev.Stage {
 	case "gate":

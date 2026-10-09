@@ -27,6 +27,8 @@ type attemptRunResult struct {
 	Dispositions []agent.Disposition `json:"dispositions"`
 	Question     string              `json:"question"`
 	Continue     *mergedNext         `json:"continue"`
+	AfterAbort   *mergedNext         `json:"after_abort"`
+	Synced       *syncedTree         `json:"synced"`
 }
 
 func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
@@ -71,15 +73,18 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 			return false, fmt.Errorf("parse run %d result: %w", run.ID, err)
 		}
 	}
+	events, err := e.deps.Store.Events(ctx, run.ID)
+	if err != nil {
+		return false, err
+	}
+	if err := e.applyHeadSync(ctx, a, run, events); err != nil {
+		return false, err
+	}
 	if integrationGate(run) {
 		if err := e.checkIntegrationGateMetadata(a, run); err != nil {
 			return false, err
 		}
 	} else if err := applyAttemptResult(a, run, value); err != nil {
-		return false, err
-	}
-	events, err := e.deps.Store.Events(ctx, run.ID)
-	if err != nil {
 		return false, err
 	}
 	for _, event := range events {
@@ -141,20 +146,17 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 	if err := checkAttemptMetadata(a, run, value); err != nil {
 		return err
 	}
+	if value.AfterAbort != nil {
+		a.base, a.candidate = value.AfterAbort.Base, value.AfterAbort.Candidate
+		a.afterAbort = value.AfterAbort
+		return nil
+	}
 	switch run.Stage {
 	case "capture":
-		if value.CandidateCommit == "" {
-			if sameAsInterrupted(run) {
-				return nil
-			}
-			return fmt.Errorf("capture candidate missing")
-		}
-		a.candidate = value.CandidateCommit
+		return applyCaptureResult(a, run, value)
 	case "gate":
 		a.gateOutput, a.fromReview = value.Output, false
-		if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
-			a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-		}
+		a.keepReviewDispositions()
 	case "review":
 		if !sameAsInterrupted(run) || value.Verdict != "" {
 			a.findings, a.fromReview = value.Findings, true

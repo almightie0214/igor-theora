@@ -59,7 +59,7 @@ func TestRunFinishRoundTrip(t *testing.T) {
 		status  string
 		failure graph.Failure
 	}{
-		{"succeeded", ""}, {"interrupted", graph.Interrupted}, {"failed", graph.ProviderUnavailable}, {"failed", graph.CompactionFailed},
+		{"succeeded", ""}, {"interrupted", graph.Interrupted}, {"failed", graph.ProviderUnavailable}, {"failed", graph.CompactionFailed}, {"failed", graph.ConflictUnresolved},
 	} {
 		want := Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: "gate", StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
 		id, err := s.StartRun(ctx, want)
@@ -198,7 +198,7 @@ func TestRunAndEventRejections(t *testing.T) {
 		failure graph.Failure
 		usage   Usage
 	}{
-		{"running", "", Usage{}}, {"failed", "unknown", Usage{}}, {"succeeded", graph.GateFailed, Usage{}},
+		{"running", "", Usage{}}, {"failed", "unknown", Usage{}}, {"succeeded", graph.GateFailed, Usage{}}, {"succeeded", graph.ConflictUnresolved, Usage{}},
 		{"interrupted", "", Usage{}}, {"succeeded", "", Usage{Input: -1}},
 		{"succeeded", "", Usage{CachedInput: -1}},
 	} {
