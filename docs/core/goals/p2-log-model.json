@@ -1,7 +1,7 @@
 {
   "id": "p2-log-model",
   "title": "로그: 모델은 머리, 토큰은 줄, 색 (§17.33)",
-  "summary": "콘솔 Task 로그에서 동작마다 끼던 모델 줄을 글로 답한 응답에만 남기고 모델은 run 머리에, 토큰·시간은 응답마다 첫 동작 줄에 붙이며, tool 칩과 edit −/+를 색으로 구분한다 (§17.33)",
+  "summary": "콘솔 Task 로그에서 동작마다 끼던 모델 줄을 §17.33-2가 정한 경우(글로 답한·호출 없는 응답, 실행되지 않은 호출의 보류, 모델 전환)에만 남기고, 모델은 run 머리에, 토큰·시간은 응답마다 한 번 그 응답의 모델 줄 또는 처음 실행된 동작 줄에 붙이며, tool 칩과 edit −/+를 색으로 구분한다 (§17.33)",
   "spec": "설계는 DESIGN §17.33이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: agent loop가 모델 응답과 tool 실행을 번갈아 하므로 §17.29의 모델 줄이 tool 줄 사이마다 끼어 (호출 하나인 응답이면 1:1로) 줄 수가 늘고 같은 모델 이름이 반복되며, tool 칩·edit 요약·펼친 edit 본문이 한 색이다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. JS 실행 테스트(Node·브라우저)는 쓰지 않는다: httptest의 API 응답과 제공되는 정적 자원의 내용으로 단언한다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다. §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 core/policy의 값을 고친다(쪼개지 않는다).",
   "tasks": [
     {
