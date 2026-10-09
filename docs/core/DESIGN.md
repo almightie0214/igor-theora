@@ -796,7 +796,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 > 절 순서가 설계·구현 순서다 (2026-10-06 사용자 결정). 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 각 절은 완료 조건 테스트 이름과 변경 허용 경로를 갖는다. 코드가 파싱하는 블록(§5 schema, §11 config JSON)과 §1~§16의 문장은 그 절을 구현하는 Task의 PR에서 함께 고친다.
 
-범위 밖 (§1.3에 남는다): conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro`, §17.13의 `briefer`, §17.28의 `babysitter` 제외), 다중 프로젝트 동시 운영. 다중 계정은 §17.14에서 설계했다. 절 순서의 예외: §17.14(`p2-accounts`)는 §17.12(`p2-login`) 뒤, §17.13(`p2-briefer`) 앞에 구현한다 (2026-10-07 사용자 요청, 계정 만료 대응). §17.15(`p2-model-chain`)는 §17.14와 §17.13이 끝난 뒤 구현한다. §17.16(`p2-provider-continue`)은 §17.15가 끝난 뒤 구현한다. §17.17(`p2-compaction-format`)·§17.18(`p2-telegram-handover`)·§17.19(`p2-followup-fixes`)·§17.20(`p2-console-fixes`)·§17.21(`p2-release-progress`)·§17.22(`p2-attempt-continue`)·§17.27(`p2-release-branch`)는 순서와 무관하게 지금 구현한다 (2026-10-08 사용자 결정). §17.28(`p2-babysitter`)·§17.29(`p2-log-view`)도 같다 (2026-10-09 사용자 결정).
+범위 밖 (§1.3에 남는다): conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro`, §17.13의 `briefer`, §17.28의 `babysitter` 제외), 다중 프로젝트 동시 운영. 다중 계정은 §17.14에서 설계했다. 절 순서의 예외: §17.14(`p2-accounts`)는 §17.12(`p2-login`) 뒤, §17.13(`p2-briefer`) 앞에 구현한다 (2026-10-07 사용자 요청, 계정 만료 대응). §17.15(`p2-model-chain`)는 §17.14와 §17.13이 끝난 뒤 구현한다. §17.16(`p2-provider-continue`)은 §17.15가 끝난 뒤 구현한다. §17.17(`p2-compaction-format`)·§17.18(`p2-telegram-handover`)·§17.19(`p2-followup-fixes`)·§17.20(`p2-console-fixes`)·§17.21(`p2-release-progress`)·§17.22(`p2-attempt-continue`)·§17.27(`p2-release-branch`)는 순서와 무관하게 지금 구현한다 (2026-10-08 사용자 결정). §17.28(`p2-babysitter`)·§17.29(`p2-log-view`)·§17.30(`p2-stream-retry`)도 같다 (2026-10-09 사용자 결정).
 
 ### 17.1 입력 상한
 
@@ -2155,3 +2155,27 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 
 1. **`log-view`** (17.29-1~2). 완료 조건: `TestConsoleLogToolSummaries`(`consoleEvent`가 `tool_call` `edit_file`에 `call`과 `경로 · −a +b줄`, `read_file`·`search`·`run`·`write_file` 요약, `tool_result`에 `call`·`result`·`tone` — agent `run` 출력(`…
 [exit 1]`)은 `exit 1 · K줄`·`error`이고 `[exit 0]`은 `ok`, `tool_error:`·`tool_denied:` 출력은 `error`, gate 명령 결과(`Argv`·`ExitCode` 1)는 `call` 없이 `실패`·argv·`error`이고 `ExitCode` 0은 `결과`·`ok`, release 명령 결과(`{"argv":["git","push"],"exit_code":1}`)는 `exit 1`·`error`이고 `exit_code` 0은 `ok`, 한 줄 출력은 그 줄, 여러 줄은 `N줄 · M자`, `call_id`가 빈 event는 `call` 없음 — 을 싣고, `model_response`가 `입력 53,066 (캐시 97%) · 출력 163` 형식과 `model`을 싣는다), `TestConsoleLogEventDetail`(`?event=`가 `edit_file` old·new 전문과 160자를 넘는 `tool_result` 전문을 `…` 없이 돌려주고, release 명령 결과의 argv·exit·stdout·stderr, `model_request`의 `Append` 세 형식(`{item}` message text 전문, `{response,index}`·`{tool_result}` 한 줄 참조)과 `Items` 형식을 본문에 그리며, 다른 Task의 seq는 404, `after`와 함께면 400, 정수가 아니면 400), `TestConsoleLogRowsJoin`(`console.js`가 `data-call`로 결과 칸을 채우는 분기, `call` 없는 결과를 바로 앞 `call` 없는 호출 줄에 붙이는 분기와 짝 없을 때 단독 줄(색은 `tone`만으로), 모델 줄 짝짓기와 걸린 시간, `aria-expanded` 토글·Enter/Space·`?event=` 받기·seq별 본문 재사용과 열린 줄에 짝이 붙으면 그 seq만 받아 덧붙이는 분기, `console.css`에 `.event-detail`의 `max-height:480px`). 기존 `TestConsoleLogSummaries`·`TestConsoleLogRuneBoundaries`는 새 요약에 맞춰 고친 뒤 통과하고 briefer 테스트는 고치지 않고 통과. 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*.go`, `cmd/theora/console*_test.go`, `core/store/**`(event 한 개 읽기), `core/policy/**`(§3.1 상한만), `docs/core/DESIGN.md`(§17.29, §3.1의 측정한 상한 변경만). §3.1 상한(`cmd/theora`·`core` 생산 줄 수)을 넘으면 쪼개지 않고 같은 PR에서 측정값으로 상한을 올린다.
+
+### 17.30 끊긴 응답 스트림은 같은 요청을 다시 보낸다
+
+**관측 (2026-10-09 20:26:21 KST, `p2-babysitter/babysit-engine` run 1426).** implement r1이 테스트를 전부 통과하고 submit 직전에 §17.4 compaction 요약 요청을 보냈다. HTTP 200으로 열린 SSE 스트림이 종료 이벤트 전에 끊겨 `core/codex/stream.go`의 `Frames`가 `read stream frame: provider_unavailable`을 돌려줬고, run은 그 자리에서 `provider_unavailable`로 닫혔다. §8.2의 재시도는 연결 실패·408·429·5xx·SSE failed `server_is_overloaded`·`server_error`만 다루고, **일단 열린 스트림이 도중에 끊기는 경우**(`read stream frame`, `stream ended without a terminal event`)는 `finishSend`가 `readResponse`의 오류를 그대로 돌려준다 (`client.go`). 그래서 몇 초짜리 네트워크 끊김 하나가 run 실패 → engine backoff(1분부터) → §17.16 복원 → compaction 재시도로 이어진다. 이번에는 touches가 겹치는 다른 Task(`p2-log-view`)가 그 사이에 들어와 T-131이 더 오래 기다렸다. 사용자 결정 (2026-10-09): 이런 짧은 오류는 run을 끊지 말고 몇 번 다시 보낸다.
+
+**규칙 (`core/codex` `Client`).**
+1. `Frames`는 두 경우에 **`ErrStreamBroken`**(sentinel, `Unwrap`은 `ErrProviderUnavailable`)을 돌려준다: 읽기 오류(`read stream frame: <scan 오류 문구>: %w`. 지금 버리는 `scan.Err()`의 문구를 함께 적어 데드라인 초과와 연결 리셋을 구분할 수 있게 한다. net 오류 문구에는 비밀이 없다), 종료 이벤트 없는 EOF(`stream ended without a terminal event: %w`). `DecodeStream`은 그대로 전달한다.
+2. `finishSend`는 `readResponse`의 오류가 `errors.Is(err, ErrStreamBroken)`이면 §8.2의 overloaded failed와 **같은 재시도 루프**로 같은 본문을 다시 보낸다 (`retryOverloaded`와 같은 2,4,8,16,32s·최대 5회·`Retry-After` 없음·`Wait`는 ctx를 따른다). 끊긴 시도에서 받은 부분 items·usage는 버린다 (`store:false`라 같은 본문을 다시 보내는 것이 안전하다. 종료 이벤트가 없었으므로 usage도 없다). 한도에 닿으면 빈 `Response{}`와 `model request retry limit (stream broken): <마지막 문구>: ErrProviderUnavailable`이다 (`ErrProviderRejected` 아님. engine `observedProvider`는 지금처럼 backoff만 건다).
+3. ctx 취소(§4.5 Ctrl+C·교체·`max_run_duration`)는 재시도 없이 ctx 오류다 (`readResponse`가 이미 그렇게 한다).
+4. 바뀌지 않는 것: 종료 이벤트가 온 응답(`completed`·`failed`·`incomplete`)의 처리, 408·429·5xx·연결 실패의 루프와 한도 판정, `context_length_exceeded`(§4.4), `ErrModelUnsupported`, `fileProvider`의 계정·모델 전환(§17.14-2·§17.15-3: 이 오류는 "그 밖의 오류"이며 Client 안에서 재시도가 끝난 뒤에만 보인다), agent loop·engine (오류 종류가 같으므로 코드가 바뀌지 않는다). Claude provider(`core/claude`)의 스트림은 이 절의 범위 밖이며 같은 현상이 관측되면 그때 같은 규칙을 적는다. xAI는 같은 `Client`·`DecodeStream`을 쓰므로 함께 바뀐다.
+
+**바뀌는 문장.** 이 절의 Task가 고친다: §8.2 "재시도" 문단(끊긴 스트림을 재시도 목록에 더하고 `ErrStreamBroken`을 적는다), §8.2 SSE 문단의 "종료 이벤트 없이 스트림이 끝나면 `provider_unavailable`"(재시도 뒤에), §17.19-1의 1(같은 루프를 공유하는 세 번째 경우).
+
+**예산.** `core/codex` 약 25줄. §3.1 상한 안이다 (넘으면 같은 PR에서 올리고 `core/policy`를 고친다).
+
+#### 17.30-1 Task (Goal `p2-stream-retry`)
+
+절 순서와 무관하게 지금 등록한다 (2026-10-09 사용자 결정). Task 하나 **`stream-retry`**. 테스트는 실제 provider 네트워크를 쓰지 않는다 (`httptest` 서버가 본문을 중간에 닫는다).
+
+완료 조건: `TestBrokenStreamRetries`(core/codex, httptest: 첫 응답이 200으로 `response.output_item.done` 하나를 보낸 뒤 종료 이벤트 없이 본문을 닫음 → 같은 본문이 다시 전송되고 두 번째 응답의 `completed`가 그대로 돌아오며 첫 시도의 item은 결과에 없음; 여섯 번 모두 끊기면 빈 `Response`와 `errors.Is(err, ErrProviderUnavailable)`이고 `ErrProviderRejected`·`ErrStreamBroken` 문구에 `stream broken`; 가짜 `Wait`가 2,4,8,16,32s를 받음; 대기 중 ctx 취소면 ctx 오류와 추가 전송 없음), `TestStreamErrorKeepsCause`(`Frames`에 읽기 오류를 내는 reader → 오류 문구에 그 reader의 오류 문구가 있고 `errors.Is(err, ErrStreamBroken)`·`errors.Is(err, ErrProviderUnavailable)`; 종료 이벤트 없는 EOF도 `ErrStreamBroken`), `TestTerminalFailedStreamIsNotRetried`(`response.failed` `code: insufficient_quota` 같은 비일시 code는 지금처럼 재시도 없이 `provider_rejected` 경로). 기존 `TestStreamWithoutCompletedIsUnavailable`(종료 이벤트 없는 스트림이 곧바로 unavailable임을 단언)과 `TestStreamIdleTimeoutAndCancellation`은 새 규칙(재시도 뒤 unavailable, ctx 취소는 즉시)에 맞게 고친 뒤 통과하고, `TestOverloadedFailedStreamRetries`는 그대로 통과한다.
+
+변경 허용 경로: `core/codex/**`, `core/policy/**`(상한만), `docs/core/DESIGN.md`(§8.2·§17.19-1의 위 문장과 §17.30만).
+
+- 운영 확인(Goal 뒤 운영 세션): 다음에 같은 `read stream frame`이 로그에 보이면 run이 끊기지 않고 INFO 재시도 뒤 응답이 이어지는지 본다. 끊긴 원인 문구(데드라인·리셋)를 §17.19 관측에 적는다.

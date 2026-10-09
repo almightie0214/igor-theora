@@ -1,0 +1,19 @@
+{
+  "id": "p2-stream-retry",
+  "title": "끊긴 응답 스트림 재시도 (§17.30)",
+  "summary": "HTTP 200으로 열린 SSE 스트림이 종료 이벤트 전에 끊기면 같은 본문을 §8.2 루프로 최대 5회 다시 보내고, 그 뒤에만 provider_unavailable (§17.30)",
+  "spec": "설계는 DESIGN §17.30이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: 2026-10-09 run 1426의 compaction 요약 요청 스트림이 도중에 끊겨 read stream frame: provider_unavailable로 run이 닫혔다. §8.2 재시도는 연결 실패·408·429·5xx·overloaded failed만 다루고 열린 스트림의 끊김은 다루지 않아, 몇 초짜리 네트워크 오류가 run 실패·engine backoff·§17.16 복원으로 이어졌다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
+  "tasks": [
+    {
+      "id": "stream-retry",
+      "title": "Client: ErrStreamBroken과 끊긴 스트림의 같은 본문 재전송",
+      "spec": "읽을 DESIGN 절: §17.30 전체(정본), §8.2의 SSE·재시도 문단, §17.19-1의 1, §3.1·§3.2. 규칙: (1) core/codex/stream.go: sentinel ErrStreamBroken(Unwrap은 ErrProviderUnavailable). Frames는 읽기 오류를 fmt.Errorf(\"read stream frame: %v: %w\", scan.Err(), ErrStreamBroken)로, 종료 이벤트 없는 EOF를 fmt.Errorf(\"stream ended without a terminal event: %w\", ErrStreamBroken)로 돌려준다. (2) core/codex/client.go finishSend: readResponse의 오류가 errors.Is(err, ErrStreamBroken)이면 retryOverloaded와 같은 루프(2,4,8,16,32s, 최대 5회, Wait는 ctx)로 같은 본문을 다시 보낸다. 부분 items·usage는 버린다. 한도에 닿으면 빈 Response{}와 fmt.Errorf(\"model request retry limit (stream broken): %v: %w\", lastErr, ErrProviderUnavailable). ctx 취소는 재시도 없이 ctx 오류. (3) 종료 이벤트가 온 응답, 408·429·5xx·연결 실패 루프, context_length_exceeded, ErrModelUnsupported, fileProvider, agent, engine, core/claude는 바꾸지 않는다. (4) §8.2 재시도 문단과 SSE 문단의 해당 문장, §17.19-1의 1을 같은 PR에서 고친다. 완료 조건: TestBrokenStreamRetries, TestStreamErrorKeepsCause, TestTerminalFailedStreamIsNotRetried (각 내용은 §17.30-1); 기존 TestStreamWithoutCompletedIsUnavailable·TestStreamIdleTimeoutAndCancellation은 새 규칙에 맞게 고친 뒤 통과, TestOverloadedFailedStreamRetries는 그대로 통과. 변경 허용 경로: core/codex/**, core/policy/**(상한만), docs/core/DESIGN.md(§8.2·§17.19-1의 해당 문장과 §17.30만).",
+      "deps": [],
+      "touches": [
+        "core/codex/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
