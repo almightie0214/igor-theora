@@ -14,6 +14,70 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestInheritAmbiguousMovedTreePreparesFresh(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"none", "source", "destination"} {
+		t.Run(cut, func(t *testing.T) {
+			checkAmbiguousMovedTree(t, cut)
+		})
+	}
+}
+
+func checkAmbiguousMovedTree(t *testing.T, cut string) {
+	f, task, base, toPath, toBranch, journal := seedPartialMove(t, "move")
+	fromPath, fromBranch := f.e.taskTree(task, 1)
+	f.gitCmd("branch", fromBranch, toBranch)
+	note := moveNote{From: 1, To: 2, FromBranch: fromBranch, ToBranch: toBranch, Commit: base, JournalRun: journal}
+	interruptMoveDrop(t, f, note, fromPath, toPath, cut)
+	id := openPrepare(t, f, task, toPath, base)
+	a := &attemptState{task: task, worktree: toPath, branch: toBranch, round: 1, runID: id}
+	if err := f.e.prepare(f.ctx, a); err != nil {
+		t.Fatalf("fresh prepare after ambiguous move: %v log=%s", err, f.log.String())
+	}
+	if !f.git.Confirmed(f.ctx, toPath, toBranch) {
+		t.Fatal("prepare did not create an owned fresh tree")
+	}
+	head, err := f.git.WorktreeHead(f.ctx, toPath)
+	if err != nil || head != base || a.base != base {
+		t.Fatalf("fresh tree head=%s base=%s err=%v", head, a.base, err)
+	}
+	if _, err := os.Stat(filepath.Join(toPath, "kept.txt")); !os.IsNotExist(err) {
+		t.Fatalf("ambiguous tree changes survived in fresh tree: %v", err)
+	}
+	if _, err := os.Stat(fromPath + ".owner"); !os.IsNotExist(err) {
+		t.Fatalf("old owner remained after cleanup: %v", err)
+	}
+	if exists, err := f.git.BranchExists(f.ctx, fromBranch); err != nil || exists {
+		t.Fatalf("old branch remained: exists=%v err=%v", exists, err)
+	}
+	if !journalClosed(t, f, id, journal, "abandoned") {
+		t.Fatal("ambiguous journal was not abandoned")
+	}
+}
+
+func interruptMoveDrop(t *testing.T, f *fixture, note moveNote, fromPath, toPath, cut string) {
+	if cut == "none" {
+		return
+	}
+	if err := dropJournalPath(f.ctx, f.git, fromPath, note, fromPath, toPath); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := os.ReadFile(fromPath + ".owner")
+	if err != nil || string(owner) != note.FromBranch {
+		t.Fatalf("source cleanup discarded ownership evidence: %q %v", owner, err)
+	}
+	if cut == "destination" {
+		if err := dropJournalPath(f.ctx, f.git, toPath, note, fromPath, toPath); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(toPath); !os.IsNotExist(err) {
+			t.Fatalf("destination cleanup left checkout: %v", err)
+		}
+	}
+	// A new engine and prepare must finish cleanup using only disk and journal state.
+	f.e = New(f.deps)
+}
+
 func TestInheritRejectsBrokenOwner(t *testing.T) {
 	t.Parallel()
 	t.Run("missing", func(t *testing.T) {

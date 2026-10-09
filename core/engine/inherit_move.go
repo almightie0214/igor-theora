@@ -341,6 +341,15 @@ func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo *gitops.
 			return err
 		}
 	}
+	// Keep both markers until every registered checkout has been judged and removed.
+	// A moved checkout may still be owned only by the marker beside the old path.
+	for _, path := range []string{fromPath, toPath} {
+		if path != "" {
+			if err := repo.RemoveOwner(path); err != nil {
+				return err
+			}
+		}
+	}
 	return deleteFreeBranches(ctx, repo, note, fromPath, toPath)
 }
 
@@ -385,7 +394,7 @@ func dropJournalPath(ctx context.Context, repo *gitops.Repo, path string, note m
 		return err
 	}
 	if !ok || (branch != note.FromBranch && branch != note.ToBranch) {
-		return repo.RemoveOwner(path)
+		return nil
 	}
 	owned, err := journalOwned(ctx, repo, note, path, fromPath, toPath)
 	if err != nil || !owned {

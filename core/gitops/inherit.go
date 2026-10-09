@@ -159,7 +159,8 @@ func (r *Repo) RemoveOwner(path string) error {
 }
 
 // RemoveRegistered removes a task worktree even when the ownership file still
-// names the branch from before a rename. It does not delete the branch.
+// names the branch from before a rename. It leaves the branch and ownership file
+// for the caller to remove after judging all checkouts in an interrupted move.
 func (r *Repo) RemoveRegistered(ctx context.Context, path string) error {
 	path, err := r.treePath(path)
 	if err != nil {
@@ -177,7 +178,7 @@ func (r *Repo) RemoveRegistered(ctx context.Context, path string) error {
 			return err
 		}
 	}
-	return r.RemoveOwner(path)
+	return nil
 }
 
 // DeleteTaskBranch deletes a task branch that is not checked out.
