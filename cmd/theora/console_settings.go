@@ -280,6 +280,14 @@ func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) er
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	lists := consoleRoleLists(roles)
+	// Validate the whole request before any provider lookup can read credentials.
+	for _, role := range consoleRoleEntries(lists) {
+		switch role.Provider {
+		case "codex", "claude", "xai":
+		default:
+			return errors.New("role provider must be codex, claude, or xai")
+		}
+	}
 	attempted := map[string]bool{}
 	for _, role := range consoleRoleEntries(lists) {
 		c.mu.Lock()

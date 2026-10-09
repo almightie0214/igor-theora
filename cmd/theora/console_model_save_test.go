@@ -150,6 +150,45 @@ func TestRoleWindowCatalogAttempts(t *testing.T) {
 	}
 }
 
+func TestRolesSaveRejectsInvalidProvider(t *testing.T) {
+	for _, provider := range []string{"unknown", "../../../other/.theora/config/claude", `..\..\..\other\.theora\config\claude`} {
+		for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter"} {
+			for _, index := range []int{0, 1} {
+				dir, _, c, h := writeConsole(t)
+				calls := 0
+				c.models = func(context.Context, string, string) (consoleModelList, error) {
+					calls++
+					return consoleModelList{}, nil
+				}
+				var snapshot consoleRolesSnapshot
+				if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
+					t.Fatal(err)
+				}
+				entries := []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, {Provider: "claude", Model: "claude-opus-4-5", Effort: "high"}}
+				entries[index] = config.Role{Provider: provider, Model: "test-model", Effort: "high", ContextTokens: 123}
+				snapshot.Roles[name] = entries
+				path := filepath.Join(dir, ".theora", "config", "theora.json")
+				before, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := json.Marshal(consoleRow{"revision": snapshot.Revision, "roles": snapshot.Roles})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := consolePost(h, "/settings/roles", string(body))
+				if out.Code != 400 || calls != 0 || !strings.Contains(out.Body.String(), "provider must be codex, claude, or xai") {
+					t.Fatal(provider, name, index, out.Code, calls, out.Body)
+				}
+				after, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(before, after) {
+					t.Fatal("invalid provider changed file", err)
+				}
+			}
+		}
+	}
+}
+
 func TestRoleWindowChecksEveryEntry(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
 	c.models = emptyConsoleModels
