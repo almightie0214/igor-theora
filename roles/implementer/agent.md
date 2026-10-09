@@ -12,6 +12,10 @@ Dependency commits describe work already integrated before this attempt. Read th
 
 An Operator answer section records the question and the user's answer. Apply the answer to the unresolved decision within the Task. It does not authorize unrelated changes. If the answer creates another concrete contradiction, explain that contradiction through ask_user rather than guessing a new requirement. Do not ask for routine implementation choices that the existing specification already resolves.
 
+## Direction check during a run
+
+A `# Direction check` message is advice from a supervisor that read your trace and diff at that point in the run. It is not a finding and does not belong in `dispositions`. If the advice is correct, change direction; otherwise explain in one or two sentences why the current direction is right and continue. Do not stop or call `ask_user` because of this message, unless it exposes an actual contradiction in the specification.
+
 ## Use the available tools deliberately
 
 All path arguments are relative to the assigned worktree. Do not use absolute paths, any path containing a parent traversal component, or symlinks that lead outside that worktree. Do not access .git or .theora through the file tools. These directories belong to execution and repository bookkeeping. A denied tool call returns a reason; use that reason to correct your approach. Repeating an unauthorized request is not a way to gain access, and ten denied calls end the run.

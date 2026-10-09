@@ -12,7 +12,7 @@ import (
 // from a single snapshot of its Tasks, including Goals without Tasks.
 func (s *Store) AllGoalsFinished(ctx context.Context) (bool, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT g.id,t.status,t.blocked_reason
-		FROM goals g LEFT JOIN tasks t ON t.goal_id=g.id WHERE g.id!='theora-briefer' ORDER BY g.id,t.id`)
+		FROM goals g LEFT JOIN tasks t ON t.goal_id=g.id WHERE g.id NOT IN ('theora-briefer','theora-babysitter') ORDER BY g.id,t.id`)
 	if err != nil {
 		return false, fmt.Errorf("query release goals: %w", err)
 	}
@@ -72,9 +72,9 @@ func (s *Store) CountReleaseRuns(ctx context.Context, ref graph.TaskRef) (int, e
 }
 
 // GoalIDsWithPrefix uses a literal, case-sensitive prefix and returns IDs in
-// lexical order. An empty prefix selects every work Goal; the briefing Goal is hidden.
+// lexical order. An empty prefix selects every work Goal; reserved Goals are hidden.
 func (s *Store) GoalIDsWithPrefix(ctx context.Context, prefix string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM goals WHERE id!='theora-briefer' AND substr(id,1,length(?))=? ORDER BY id", prefix, prefix)
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM goals WHERE id NOT IN ('theora-briefer','theora-babysitter') AND substr(id,1,length(?))=? ORDER BY id", prefix, prefix)
 	if err != nil {
 		return nil, fmt.Errorf("query goal prefix: %w", err)
 	}

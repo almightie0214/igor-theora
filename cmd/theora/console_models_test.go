@@ -116,7 +116,7 @@ func checkRoleListAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "roleEntry(name,r,i,roles[name].length", "모델 추가", "role-up", "role-down", "count>1?actionButton('삭제'", "roles_inherited", "설정을 따름", "models-${name}-${index}")
 	script := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, script, "roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map", "entries.push({...entries[entries.length-1]})", "entries.splice(index,1)", "[entries[index],entries[next]]=[entries[next],entries[index]]", "'/settings/roles'", "roleBadges()", "action==='roles'||", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map")
+	requireConsoleText(t, script, "roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map", "entries.push({... (entries[entries.length-1]||state.settings.roles.maestro[0])})", "entries.splice(index,1)", "[entries[index],entries[next]]=[entries[next],entries[index]]", "'/settings/roles'", "roleBadges()", "action==='roles'||", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map")
 }
 
 func TestConsoleRoleEntryState(t *testing.T) {
@@ -224,7 +224,7 @@ func TestConsoleLogShowsResponseModel(t *testing.T) {
 	if err := s.AppendEvent(context.Background(), id, "model_response", payload, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	if text := consoleGet(t, s, dir, "/api/log/g/t"); !strings.Contains(text, "codex/m@codex-2 in 9 / cached 0 / out 1") || !strings.Contains(text, `"open":true`) {
+	if text := consoleGet(t, s, dir, "/api/log/g/t"); !strings.Contains(text, `"model":"codex/m@codex-2"`) || !strings.Contains(text, "m · 입력 9 (캐시 0%) · 출력 1") || !strings.Contains(text, `"open":true`) {
 		t.Fatal(text)
 	}
 	var out bytes.Buffer

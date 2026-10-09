@@ -25,12 +25,17 @@ func TestStreamIdleTimeoutAndCancellation(t *testing.T) {
 			}))
 			defer s.Close()
 			start := time.Now()
-			_, err := NewClient(testAuth(), Options{URL: s.URL, IdleTimeout: 20 * time.Millisecond}).Complete(ctx, Request{})
+			waits := 0
+			_, err := NewClient(testAuth(), Options{URL: s.URL, IdleTimeout: 20 * time.Millisecond, Wait: func(context.Context, time.Duration) error { waits++; return nil }}).Complete(ctx, Request{})
 			want := ErrProviderUnavailable
 			if mode == "cancel" {
 				want = context.Canceled
 			}
-			if !errors.Is(err, want) {
+			wantWaits := 5
+			if mode == "cancel" {
+				wantWaits = 0
+			}
+			if !errors.Is(err, want) || waits != wantWaits {
 				t.Fatalf("got %v want %v", err, want)
 			}
 			if time.Since(start) > 2*time.Second {

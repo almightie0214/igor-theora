@@ -1,0 +1,191 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, consoleInvalid(err.Error())
+	}
+	for _, key := range []string{"after", "attempt", "run"} {
+		if _, ok := query[key]; ok {
+			return nil, consoleInvalid("event cannot be combined with " + key)
+		}
+	}
+	values := query["event"]
+	if len(values) != 1 {
+		return nil, consoleInvalid("event must be an integer")
+	}
+	seq, err := strconv.ParseInt(values[0], 10, 64)
+	if err != nil {
+		return nil, consoleInvalid("event must be an integer")
+	}
+	query.Del("event")
+	copyURL := *r.URL
+	copyURL.RawQuery = query.Encode()
+	copyRequest := *r
+	copyRequest.URL = &copyURL
+	a, _, err := consoleLogArguments(&copyRequest)
+	if err != nil {
+		return nil, err
+	}
+	ref, _ := taskReference(a.values[0])
+	event, err := s.TaskEvent(r.Context(), ref, seq)
+	if err != nil {
+		return nil, err
+	}
+	return consoleRow{"seq": event.Seq, "kind": event.Kind, "text": consoleEventDetail(event)}, nil
+}
+
+func consolePretty(raw []byte) string {
+	var out bytes.Buffer
+	if json.Indent(&out, raw, "", "  ") != nil {
+		return string(raw)
+	}
+	return out.String()
+}
+
+func consoleCallDetail(payload string) string {
+	var call consoleCall
+	if json.Unmarshal([]byte(payload), &call) != nil {
+		return consolePretty([]byte(payload))
+	}
+	if call.Name == "" {
+		return strings.Join(call.Argv, " ")
+	}
+	raw := consoleArguments(call.Arguments)
+	var args consoleToolArgs
+	if json.Unmarshal(raw, &args) != nil {
+		return consolePretty(raw)
+	}
+	switch call.Name {
+	case "edit_file":
+		return args.Path + "\n\n--- old\n" + args.Old + "\n+++ new\n" + args.New
+	case "write_file":
+		return args.Path + "\n\n" + args.Content
+	case "run":
+		return strings.Join(args.Argv, " ")
+	default:
+		return consolePretty(raw)
+	}
+}
+
+func consoleResultDetail(payload string) string {
+	command, ok := consoleCommandPayload(payload)
+	if !ok {
+		return consoleToolOutput(payload)
+	}
+	text := command.text()
+	if command.Stdout != "" {
+		text += "\n\nstdout:\n" + command.Stdout
+	}
+	if command.Stderr != "" {
+		text += "\n\nstderr:\n" + command.Stderr
+	}
+	return text
+}
+
+func consoleItemDetail(raw json.RawMessage) string {
+	var item codex.Item
+	if json.Unmarshal(raw, &item) != nil {
+		return consolePretty(raw)
+	}
+	if item.Kind == "message" {
+		return item.Role + ":\n" + item.Text
+	}
+	return item.Kind
+}
+
+func consoleAppendDetail(raw json.RawMessage) string {
+	var entry struct {
+		Item       json.RawMessage `json:"item"`
+		Response   *int64          `json:"response"`
+		Index      int             `json:"index"`
+		ToolResult string          `json:"tool_result"`
+	}
+	if json.Unmarshal(raw, &entry) != nil {
+		return consolePretty(raw)
+	}
+	if len(entry.Item) > 0 {
+		return consoleItemDetail(entry.Item)
+	}
+	if entry.Response != nil {
+		return fmt.Sprintf("[응답 #%d item %d]", *entry.Response, entry.Index)
+	}
+	if entry.ToolResult != "" {
+		return "[tool_result " + entry.ToolResult + "]"
+	}
+	return consoleItemDetail(raw)
+}
+
+func consoleRequestDetail(payload string) string {
+	var request consoleRequest
+	if json.Unmarshal([]byte(payload), &request) != nil {
+		return consolePretty([]byte(payload))
+	}
+	added := len(request.Items) + len(request.Append)
+	text := fmt.Sprintf("Model %s · Effort %s · CacheKey %s\n대화 %d개 (유지 %d · 추가 %d)", request.Model, request.Effort, request.CacheKey, request.Keep+added, request.Keep, added)
+	for _, raw := range request.Items {
+		text += "\n\n" + consoleItemDetail(raw)
+	}
+	for _, raw := range request.Append {
+		text += "\n\n" + consoleAppendDetail(raw)
+	}
+	return text
+}
+
+func consoleResponseDetail(payload string) string {
+	var response codex.Response
+	if json.Unmarshal([]byte(payload), &response) != nil {
+		return consolePretty([]byte(payload))
+	}
+	tried, _ := json.MarshalIndent(response.Tried, "", "  ")
+	text := fmt.Sprintf("%s\nTried: %s\nUsage: Input %d · CachedInput %d · Output %d", consoleModelName(response), tried, response.Usage.Input, response.Usage.CachedInput, response.Usage.Output)
+	names := []string{}
+	for _, item := range response.Items {
+		switch item.Kind {
+		case "message":
+			text += "\n\n" + item.Text
+		case "function_call":
+			names = append(names, item.Name)
+		}
+	}
+	if len(names) > 0 {
+		text += "\n\nfunction_call: " + strings.Join(names, ", ")
+	}
+	return text
+}
+
+// consoleEventDetail is deliberately limited to this event's payload. Request
+// references remain references rather than loading another event or run.
+func consoleEventDetail(event store.Event) string {
+	var text string
+	switch event.Kind {
+	case "tool_call":
+		text = consoleCallDetail(event.Payload)
+	case "tool_result":
+		text = consoleResultDetail(event.Payload)
+	case "model_request":
+		text = consoleRequestDetail(event.Payload)
+	case "model_response":
+		text = consoleResponseDetail(event.Payload)
+	default:
+		text = consolePretty([]byte(event.Payload))
+	}
+	chars := []rune(text)
+	if len(chars) > 200000 {
+		return string(chars[:200000]) + fmt.Sprintf("… %d자 더 (원문 보기)", len(chars)-200000)
+	}
+	return text
+}

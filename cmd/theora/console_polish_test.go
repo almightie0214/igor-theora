@@ -28,7 +28,7 @@ func TestConsoleClockFormat(t *testing.T) {
 	}
 	formats := consoleTextSection(t, a["views.js"], "const pad", "export const taskKey")
 	requireConsoleText(t, formats, "padStart(2,'0')", "getHours()", "getMinutes()", "getSeconds()", "getFullYear()", "getMonth()+1", "getDate()", "padStart(4,'0')", "startsWith('0001')", "Number.isFinite(date.getTime())", "export function clock(at)", "export function stamp(at)", "hourMinute(date)", "'—'")
-	requireConsoleText(t, a["console.js"], `<time title="${V.esc(V.stamp(e.at))}">${V.clock(e.at)}</time>`)
+	requireConsoleText(t, a["console.js"], `<time title="${V.esc(V.stamp(e.at))}">${e.more?'<span class="event-arrow">▸</span>':''}${V.clock(e.at)}</time>`)
 	timeRule := consoleTextSection(t, a["console.css"], ".event time{", "}")
 	requireConsoleText(t, timeRule, "white-space:nowrap", "monospace", "tabular-nums")
 	requireConsoleText(t, a["views.js"], "totals[key].toLocaleString()")

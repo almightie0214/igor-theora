@@ -61,11 +61,11 @@ func TestConsoleLogSummaries(t *testing.T) {
 	id := seedRun(t, s, "implement", 2)
 	ctx := context.Background()
 	cases := []struct{ kind, payload, label, text string }{
-		{"model_request", `{"Items":[{},{}]}`, "요청", "items 2개"},
-		{"model_request", `{"Keep":3,"Append":[{},{}]}`, "요청", "items 5개"},
-		{"model_response", `{"Usage":{"Input":10,"CachedInput":6,"Output":3},"Items":[{"type":"message","content":[{"text":"hello"}]}]}`, "응답", "in 10 / cached 6 / out 3 · hello"},
-		{"tool_call", `{"name":"read_file","arguments":"{\"path\":\"a.go\"}"}`, "read_file", `{"path":"a.go"}`},
-		{"tool_result", `{"output":"line one\nline two"}`, "결과", "line one · 17자"},
+		{"model_request", `{"Items":[{},{}]}`, "모델", "대화 2개"},
+		{"model_request", `{"Keep":3,"Append":[{},{}]}`, "모델", "대화 5개"},
+		{"model_response", `{"Model":"m","Usage":{"Input":10,"CachedInput":6,"Output":3},"Items":[{"type":"message","content":[{"text":"hello"}]}]}`, "모델", "m · 입력 10 (캐시 60%) · 출력 3 · hello"},
+		{"tool_call", `{"name":"read_file","arguments":"{\"path\":\"a.go\"}"}`, "read_file", "a.go"},
+		{"tool_result", `{"output":"line one\nline two"}`, "결과", "2줄 · 17자"},
 		{"note", `{"needs_input":{"question":"질문?","context":"context"}}`, "needs_input", "질문?"},
 		{"note", `{"operator_answer":{"Question":"질문?","Answer":"답","by":"human"}}`, "operator_answer", "답"},
 		{"note", `{"operator_answer":{"question":"질문?","answer":"답","by":"human"}}`, "operator_answer", "답"},
@@ -110,7 +110,14 @@ func TestConsoleLogRuneBoundaries(t *testing.T) {
 		long := strings.Repeat("한😀", 120)
 		payload := map[string]string{"note": fmt.Sprintf(`{"question":%q}`, long), "tool_call": fmt.Sprintf(`{"name":"run","arguments":%q}`, long), "tool_result": fmt.Sprintf(`{"output":%q}`, long), "model_response": fmt.Sprintf(`{"Items":[{"type":"message","content":[{"text":%q}]}]}`, long)}[kind]
 		text := consoleEvent(store.Event{Kind: kind, Payload: payload})["text"].(string)
-		if !utf8.ValidString(text) || !strings.Contains(text, "…") || strings.Contains(text, long) {
+		if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 160 || strings.Contains(text, long) {
+			t.Fatal(text)
+		}
+		row := consoleEvent(store.Event{Kind: kind, Payload: payload})
+		if row["more"] != true {
+			t.Fatal(row)
+		}
+		if kind != "tool_result" && !strings.HasSuffix(text, "…") {
 			t.Fatal(text)
 		}
 	}

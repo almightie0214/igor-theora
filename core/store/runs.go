@@ -39,8 +39,8 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.Status != "" && run.Status != "running" {
 		return 0, fmt.Errorf("start run requires running status")
 	}
-	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true}[run.Stage]) || run.Round < 0 {
-		return 0, fmt.Errorf("start run requires positive attempt (maestro and brief may use zero) and nonnegative round")
+	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true}[run.Stage]) || run.Round < 0 {
+		return 0, fmt.Errorf("start run requires positive attempt (maestro, brief and watch may use zero) and nonnegative round")
 	}
 	if run.StartedAt.IsZero() {
 		return 0, fmt.Errorf("start run requires a nonzero start time")
@@ -166,12 +166,12 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 }
 
 // Usage totals all run rows, including failed and unfinished runs. An empty
-// goal selects goals, omitting an idle theora-briefer row; otherwise it
+// goal selects goals, omitting idle reserved Goals; otherwise it
 // selects tasks in that goal, including zeros.
 func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 	query := `SELECT g.id,COUNT(r.id),COALESCE(SUM(r.status='failed'),0),
 		COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
-		FROM goals g LEFT JOIN runs r ON r.goal_id=g.id GROUP BY g.id HAVING g.id!='theora-briefer' OR COUNT(r.id)>0 ORDER BY g.id`
+		FROM goals g LEFT JOIN runs r ON r.goal_id=g.id GROUP BY g.id HAVING g.id NOT IN ('theora-briefer','theora-babysitter') OR COUNT(r.id)>0 ORDER BY g.id`
 	var args []any
 	if goal != "" {
 		var exists bool

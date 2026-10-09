@@ -12,7 +12,7 @@ import (
 )
 
 func rolesUseCodex(roles config.Roles) bool {
-	for _, role := range []config.Role{roles.Implementer, roles.Reviewer, roles.Maestro, roles.Briefer} {
+	for _, role := range []config.Role{roles.Implementer, roles.Reviewer, roles.Maestro, roles.Briefer, roles.Babysitter} {
 		for _, entry := range role.Entries() {
 			if entry.Provider == "codex" {
 				return true

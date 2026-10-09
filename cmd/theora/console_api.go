@@ -143,22 +143,27 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 		}
 		if parts[0] == "task" {
 			value, err = consoleTask(r.Context(), s, parts[1]+"/"+parts[2])
+		} else if _, detail := r.URL.Query()["event"]; detail {
+			value, err = consoleLogDetail(r, s)
 		} else {
 			value, err = consoleLog(r, s)
 		}
 	}
-	code := 200
-	if err != nil {
-		code = 500
-		var invalid *consoleInputError
-		if errors.As(err, &invalid) {
-			code = 400
-		}
-		if errors.Is(err, store.ErrTaskNotFound) {
-			code = 400
-		}
+	return value, err, consoleErrorCode(err)
+}
+
+func consoleErrorCode(err error) int {
+	if err == nil {
+		return 200
 	}
-	return value, err, code
+	var invalid *consoleInputError
+	if errors.As(err, &invalid) || errors.Is(err, store.ErrTaskNotFound) {
+		return 400
+	}
+	if errors.Is(err, store.ErrEventNotFound) {
+		return 404
+	}
+	return 500
 }
 
 type consoleInputError struct{ error }

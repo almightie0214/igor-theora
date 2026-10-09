@@ -17,6 +17,15 @@ var ErrConfigChanged = errors.New("configuration changed; reload before saving")
 // Serialize role writes in this process; external editors are detected by revision.
 var rolesMu sync.Mutex
 
+// MarshalJSON leaves the optional role out of Default and init output.
+func (roles Roles) MarshalJSON() ([]byte, error) {
+	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer}
+	if !rolesEqual(roles.Babysitter, Role{}) {
+		values["babysitter"] = roles.Babysitter
+	}
+	return json.Marshal(values)
+}
+
 func rolesRevision(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -73,6 +82,9 @@ func encodeRoles(roles Roles, hadMaestro, hadBriefer bool) []byte {
 	}
 	if hadBriefer || !rolesEqual(roles.Briefer, roles.Maestro) {
 		values["briefer"] = savedRole(roles.Briefer, roles.Maestro)
+	}
+	if !rolesEqual(roles.Babysitter, Role{}) {
+		values["babysitter"] = savedRole(roles.Babysitter, roles.Maestro)
 	}
 	data, _ := json.Marshal(values)
 	return data

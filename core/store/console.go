@@ -7,9 +7,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// TaskTimes returns work Task timestamps, excluding the reserved briefing Goal.
+// TaskTimes returns work Task timestamps, excluding the reserved briefing and watch Goals.
 func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,id,updated_at FROM tasks WHERE goal_id!='theora-briefer' ORDER BY goal_id,id")
+	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,id,updated_at FROM tasks WHERE goal_id NOT IN ('theora-briefer','theora-babysitter') ORDER BY goal_id,id")
 	if err != nil {
 		return nil, fmt.Errorf("query task times: %w", err)
 	}
@@ -30,7 +30,7 @@ func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
 // release are independent work and must not replace a Task's current stage.
 func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, `id IN (SELECT MAX(id) FROM runs WHERE status='running'
- AND stage NOT IN ('maestro','release','brief') GROUP BY goal_id,task_id)`)
+ AND stage NOT IN ('maestro','release','brief','watch') GROUP BY goal_id,task_id)`)
 }
 
 func (s *Store) StageUsage(ctx context.Context) ([]UsageRow, error) {

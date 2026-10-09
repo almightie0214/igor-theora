@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -135,6 +136,9 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 	}
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
 		result, err := c.readResponse(ctx, resp, known)
+		if errors.Is(err, ErrStreamBroken) {
+			return c.retryBroken(ctx, req, retries, err)
+		}
 		// An overloaded failed stream shares the 408/5xx loop. Status, items,
 		// and usage are discarded so a later observer cannot treat them as auth.
 		if code, message, ok := overloadedFailed(result, err); ok {
@@ -189,6 +193,21 @@ func (c *Client) retryOverloaded(ctx context.Context, req Request, resp *http.Re
 	return true, Response{}, nil
 }
 
+func (c *Client) retryBroken(ctx context.Context, req Request, retries int, lastErr error) (bool, Response, error) {
+	if ctx.Err() != nil {
+		return false, Response{}, ctx.Err()
+	}
+	if retries == 5 {
+		return false, Response{}, fmt.Errorf("model request retry limit (stream broken): %v: %w", lastErr, ErrProviderUnavailable)
+	}
+	delay := time.Duration(2<<retries) * time.Second
+	c.opts.Logger.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "delay", delay, "cause", lastErr.Error())
+	if err := c.opts.Wait(ctx, delay); err != nil {
+		return false, Response{}, err
+	}
+	return true, Response{}, nil
+}
+
 func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, authValues, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.URL, bytes.NewReader(body))
 	if err != nil {
@@ -231,6 +250,9 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		return Response{}, ctx.Err()
 	}
 	result.Error = safeBody([]byte(result.Error), secrets...)
+	if errors.Is(err, ErrStreamBroken) {
+		err = fmt.Errorf("%s: %w", scrub(err.Error(), secrets...), ErrStreamBroken)
+	}
 	if c.opts.QuotaFromHeaders != nil {
 		if q, ok := c.opts.QuotaFromHeaders(resp.Header); ok {
 			result.Quota = &q

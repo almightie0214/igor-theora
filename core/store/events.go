@@ -38,6 +38,29 @@ type Event struct {
 	Kind, Payload string
 }
 
+// TaskEvent reads one event only if its run belongs to the selected Task.
+func (s *Store) TaskEvent(ctx context.Context, ref graph.TaskRef, seq int64) (Event, error) {
+	var event Event
+	var at string
+	err := s.db.QueryRowContext(ctx, `SELECT e.seq,e.run_id,e.at,e.kind,e.payload
+  FROM events e JOIN runs r ON r.id=e.run_id
+  WHERE e.seq=? AND r.goal_id=? AND r.task_id=?`, seq, ref.GoalID, ref.ID).
+		Scan(&event.Seq, &event.RunID, &at, &event.Kind, &event.Payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return event, ErrEventNotFound
+	}
+	if err != nil {
+		return event, fmt.Errorf("read task event: %w", err)
+	}
+	event.At, err = time.Parse(time.RFC3339, at)
+	if err != nil {
+		return event, fmt.Errorf("read task event time: %w", err)
+	}
+	return event, nil
+}
+
+var ErrEventNotFound = errors.New("event not found for task")
+
 func (s *Store) AppendEvent(ctx context.Context, runID int64, kind, payload string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,?,?)", runID, timestamp(at), kind, payload)
 	if err != nil {

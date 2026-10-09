@@ -1,0 +1,269 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type consoleCall struct {
+	Name      string
+	CallID    string `json:"call_id"`
+	Arguments json.RawMessage
+	Argv      []string
+}
+
+type consoleToolArgs struct {
+	Path, Pattern, Old, New, Content, Summary, Question string
+	Offset, Limit                                       int
+	Argv                                                []string
+}
+
+func consoleArguments(raw json.RawMessage) json.RawMessage {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return json.RawMessage(text)
+	}
+	return raw
+}
+
+func consoleLines(text string) int {
+	if text == "" {
+		return 0
+	}
+	return strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
+}
+
+func consoleCallSummary(payload string) (string, string) {
+	var call consoleCall
+	if json.Unmarshal([]byte(payload), &call) != nil {
+		return "tool_call", payload
+	}
+	if call.Name == "" {
+		return "run", strings.Join(call.Argv, " ")
+	}
+	raw := consoleArguments(call.Arguments)
+	var args consoleToolArgs
+	if json.Unmarshal(raw, &args) != nil {
+		return call.Name, string(raw)
+	}
+	return call.Name, consoleArgsSummary(call.Name, args, string(raw))
+}
+
+func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
+	switch name {
+	case "read_file":
+		text = args.Path
+		if args.Offset != 0 || args.Limit != 0 {
+			start, count := args.Offset, args.Limit
+			if start == 0 {
+				start = 1
+			}
+			if count == 0 {
+				count = 200
+			}
+			text += fmt.Sprintf(":%d-%d", start, start+count-1)
+		}
+	case "list_dir", "delete_file":
+		text = args.Path
+	case "search":
+		text = args.Pattern
+		if args.Path != "" {
+			text += " · " + args.Path
+		}
+	case "write_file":
+		text = fmt.Sprintf("%s · %d줄", args.Path, consoleLines(args.Content))
+	case "edit_file":
+		text = fmt.Sprintf("%s · −%d +%d줄", args.Path, consoleLines(args.Old), consoleLines(args.New))
+	case "run":
+		text = strings.Join(args.Argv, " ")
+	case "submit":
+		text = strings.SplitN(args.Summary, "\n", 2)[0]
+	case "ask_user":
+		text = args.Question
+	}
+	return text
+}
+
+type consoleCommand struct {
+	Argv           []string
+	Exit           int
+	Duration       time.Duration
+	Stdout, Stderr string
+	Gate           bool
+}
+
+func consoleCommandPayload(payload string) (consoleCommand, bool) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(payload), &fields) != nil {
+		return consoleCommand{}, false
+	}
+	command := consoleCommand{}
+	argvKey, exitKey := "argv", "exit_code"
+	if _, ok := fields["Argv"]; ok {
+		command.Gate = true
+		argvKey, exitKey = "Argv", "ExitCode"
+	}
+	var exit *int
+	if json.Unmarshal(fields[argvKey], &command.Argv) != nil || command.Argv == nil || json.Unmarshal(fields[exitKey], &exit) != nil || exit == nil {
+		return command, false
+	}
+	command.Exit = *exit
+	if command.Gate {
+		_ = json.Unmarshal(fields["Duration"], &command.Duration)
+		var stdout, stderr []byte
+		_ = json.Unmarshal(fields["Stdout"], &stdout)
+		_ = json.Unmarshal(fields["Stderr"], &stderr)
+		command.Stdout, command.Stderr = string(stdout), string(stderr)
+	} else {
+		_ = json.Unmarshal(fields["stdout"], &command.Stdout)
+		_ = json.Unmarshal(fields["stderr"], &command.Stderr)
+	}
+	return command, true
+}
+
+func (command consoleCommand) text() string {
+	text := fmt.Sprintf("%s · exit %d", strings.Join(command.Argv, " "), command.Exit)
+	if command.Duration > 0 {
+		text += " · " + command.Duration.Round(time.Second).String()
+	}
+	return text
+}
+
+func consoleToolOutput(payload string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(payload), &fields) != nil {
+		return payload
+	}
+	parts := []string{}
+	for _, key := range []string{"output", "stdout", "stderr"} {
+		if raw, ok := fields[key]; ok {
+			var text string
+			if json.Unmarshal(raw, &text) != nil {
+				text = string(raw)
+			}
+			parts = append(parts, text)
+		}
+	}
+	if len(parts) == 0 {
+		return payload
+	}
+	return strings.Join(parts, "")
+}
+
+func consoleResultSummary(payload string) (string, string, string) {
+	if command, ok := consoleCommandPayload(payload); ok {
+		label, tone := "결과", "ok"
+		if command.Exit != 0 {
+			label, tone = "실패", "error"
+		}
+		text := fmt.Sprintf("exit %d", command.Exit)
+		if command.Gate {
+			text = command.text()
+		}
+		return label, text, tone
+	}
+	output := consoleToolOutput(payload)
+	first := strings.SplitN(output, "\n", 2)[0]
+	if strings.HasPrefix(output, "tool_error:") || strings.HasPrefix(output, "tool_denied:") {
+		return "결과", consoleCut(first, 120), "error"
+	}
+	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
+	// The agent's exit trailer may be followed by a multi-line command error.
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if !strings.HasPrefix(line, "[exit ") || !strings.HasSuffix(line, "]") {
+			continue
+		}
+		exit, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(line, "[exit "), "]"))
+		if err != nil {
+			continue
+		}
+		tone := "ok"
+		if exit != 0 || i < len(lines)-1 {
+			tone = "error"
+		}
+		return "결과", fmt.Sprintf("exit %d · %d줄", exit, consoleLines(strings.Join(lines[:i], "\n"))), tone
+	}
+	if consoleLines(output) <= 1 && utf8.RuneCountInString(output) <= 60 {
+		return "결과", strings.TrimSuffix(output, "\n"), "ok"
+	}
+	return "결과", fmt.Sprintf("%d줄 · %d자", consoleLines(output), utf8.RuneCountInString(output)), "ok"
+}
+
+type consoleRequest struct {
+	Model, Effort, CacheKey string
+	Keep                    int
+	Items, Append           []json.RawMessage
+}
+
+func consoleNumber(n int) string {
+	text := strconv.Itoa(n)
+	for i := len(text) - 3; i > 0; i -= 3 {
+		text = text[:i] + "," + text[i:]
+	}
+	return text
+}
+
+func consoleModelName(response codex.Response) string {
+	return fmt.Sprintf("%s/%s@%s", response.Provider, response.Model, response.Account)
+}
+
+func consoleModelSummary(payload string) (string, string) {
+	var response codex.Response
+	if json.Unmarshal([]byte(payload), &response) != nil {
+		return "", payload
+	}
+	percent := 0
+	if response.Usage.Input > 0 {
+		percent = int(math.Round(float64(response.Usage.CachedInput) * 100 / float64(response.Usage.Input)))
+	}
+	text := fmt.Sprintf("%s · 입력 %s (캐시 %d%%) · 출력 %s", response.Model, consoleNumber(response.Usage.Input), percent, consoleNumber(response.Usage.Output))
+	for _, item := range response.Items {
+		if item.Kind == "message" && item.Text != "" {
+			text += " · " + strings.SplitN(item.Text, "\n", 2)[0]
+			break
+		}
+	}
+	return consoleModelName(response), text
+}
+
+func consoleEvent(event store.Event) consoleRow {
+	label, text := engine.BriefEventSummary(event)
+	row := consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind}
+	switch event.Kind {
+	case "tool_call":
+		label, text = consoleCallSummary(event.Payload)
+	case "tool_result":
+		var tone string
+		label, text, tone = consoleResultSummary(event.Payload)
+		row["result"], row["tone"] = consoleCut(text, 160), tone
+	case "model_request":
+		var request consoleRequest
+		if json.Unmarshal([]byte(event.Payload), &request) == nil {
+			label, text = "모델", fmt.Sprintf("대화 %d개", len(request.Items)+request.Keep+len(request.Append))
+		}
+	case "model_response":
+		var model string
+		model, text = consoleModelSummary(event.Payload)
+		row["model"], label = model, "모델"
+	}
+	if event.Kind == "tool_call" || event.Kind == "tool_result" {
+		var call consoleCall
+		_ = json.Unmarshal([]byte(event.Payload), &call)
+		if call.CallID != "" {
+			row["call"] = call.CallID
+		}
+	}
+	row["more"] = strings.HasSuffix(text, "…") || utf8.RuneCountInString(text) > 160 || event.Kind == "tool_call" || event.Kind == "tool_result" || event.Kind == "model_request" || event.Kind == "model_response"
+	row["label"], row["text"] = label, consoleCut(text, 160)
+	return row
+}

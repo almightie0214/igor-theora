@@ -27,6 +27,8 @@ type loop struct {
 	skipInput                  bool
 	lastTarget                 codex.TargetAccount
 	requests                   requestLog
+	watch                      watchState
+	directionHeld              bool
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -48,6 +50,16 @@ func (l *loop) run(parent context.Context) (Result, error) {
 	ctx, cancel := l.spec.Clock.WithTimeout(parent, l.spec.Limits.MaxRunDuration)
 	defer cancel()
 	for {
+		if err := l.budget(ctx, parent); err != nil {
+			return l.result, err
+		}
+		text, err := l.checkDirection(ctx)
+		if err != nil {
+			return l.result, requestFailure(parent, ctx, err)
+		}
+		if text != "" {
+			l.message("# Direction check\n\n" + text)
+		}
 		if err := l.budget(ctx, parent); err != nil {
 			return l.result, err
 		}
@@ -84,8 +96,10 @@ func (l *loop) run(parent context.Context) (Result, error) {
 }
 
 func prepareSpec(s Spec) (Spec, error) {
-	if s.Role != "implementer" && s.Role != "reviewer" && s.Role != "maestro" && s.Role != "briefer" {
-		return s, errors.New("role must be implementer, reviewer, maestro, or briefer")
+	switch s.Role {
+	case "implementer", "reviewer", "maestro", "briefer", "babysitter":
+	default:
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, or babysitter")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -104,11 +118,14 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err := validateLimits(s.Limits, s.Continued); err != nil {
 		return s, err
 	}
-	if s.Role == "maestro" {
+	switch s.Role {
+	case "maestro":
 		s.Instructions += "\n\n" + maestroToolInstructions
-	} else if s.Role == "briefer" {
+	case "briefer":
 		s.Instructions += "\n\n" + briefToolInstructions
-	} else {
+	case "babysitter":
+		s.Instructions += "\n\n" + watchToolInstructions
+	default:
 		s.Instructions += "\n\n" + toolInstructions
 	}
 	return s, nil
@@ -290,12 +307,17 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 			continue
 		}
 		count++
+		// A tool call breaks the empty-response streak, even if advice holds its terminal result.
+		l.empty = 0
 		if err := l.budget(ctx, parent); err != nil {
 			return false, err
 		}
-		done, err := l.executeCall(ctx, call)
-		if done || err != nil {
+		done, err := l.executeCall(ctx, parent, call)
+		if done || err != nil || l.directionHeld {
 			l.dropCalls(start+index+1, start+len(items))
+			if err == nil {
+				err = l.budget(ctx, parent)
+			}
 			return done, err
 		}
 		if l.denials >= 10 {
@@ -306,7 +328,6 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		}
 	}
 	if count > 0 {
-		l.empty = 0
 		return false, nil
 	}
 	l.empty++
@@ -331,25 +352,19 @@ func (l *loop) dropCalls(start, end int) {
 	l.result.Conversation.Items = kept
 }
 
-func (l *loop) executeCall(ctx context.Context, call codex.Item) (bool, error) {
+func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, error) {
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
-	var done bool
-	var out string
-	var err error
-	if l.spec.Role == "maestro" {
-		done, out, err = l.maestroCall(call)
-	} else if l.spec.Role == "briefer" {
-		done, out, err = l.briefCall(call)
-	} else {
-		done, out, err = l.terminal(call)
-	}
+	done, out, text, err := l.acceptTerminal(ctx, parent, call)
 	if out == "" && !done && err == nil {
 		var denied bool
 		out, denied = executeTool(ctx, l.spec, call)
 		if denied {
 			l.denials++
+		}
+		if l.spec.Role == "implementer" && isWrite(call.Name) && !denied && !strings.HasPrefix(out, "tool_error:") {
+			l.watch.written = true
 		}
 	}
 	limit := 64 << 10
@@ -361,7 +376,48 @@ func (l *loop) executeCall(ctx context.Context, call codex.Item) (bool, error) {
 	if sinkErr := l.emit(ToolResult, item); sinkErr != nil {
 		return false, sinkErr
 	}
+	if text != "" {
+		l.message("# Direction check\n\n" + text)
+	}
 	return done, err
+}
+
+// acceptTerminal checks pending direction before any terminal result is accepted.
+// The caller records the call output before appending the returned advice.
+func (l *loop) acceptTerminal(ctx, parent context.Context, call codex.Item) (bool, string, string, error) {
+	l.directionHeld = false
+	if l.spec.Role == "implementer" && (call.Name == "submit" || call.Name == "ask_user") {
+		text, err := l.checkDirection(ctx)
+		if err != nil {
+			return false, "", "", requestFailure(parent, ctx, err)
+		}
+		if err := l.budget(ctx, parent); err != nil {
+			return false, "", "", err
+		}
+		if text != "" {
+			l.directionHeld = true
+			return false, directionPending, text, nil
+		}
+	}
+	done, out, err := l.dispatchTerminal(call)
+	return done, out, "", err
+}
+
+func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
+	switch l.spec.Role {
+	case "maestro":
+		return l.maestroCall(call)
+	case "briefer":
+		return l.briefCall(call)
+	case "babysitter":
+		return l.watchTerminal(call)
+	default:
+		return l.terminal(call)
+	}
+}
+
+func isWrite(name string) bool {
+	return name == "write_file" || name == "edit_file" || name == "delete_file"
 }
 
 func (l *loop) progress(call codex.Item) error {
