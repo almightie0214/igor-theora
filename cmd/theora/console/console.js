@@ -264,7 +264,7 @@ function roleEffort(card) {
 }
 function roleModelChoices(card) {
  const provider=card.querySelector('[name=provider]').value;
- const list=card.querySelector('datalist');list.innerHTML=[...new Set([card.querySelector('[name=model]').value,...(state.settings.models[provider]||[])])].map(m=>`<option value="${V.esc(m)}">`).join('');
+ const list=card.querySelector('datalist');list.innerHTML=[...new Set([card.querySelector('[name=model]').value,...(state.settings.models[provider]||[]).map(m=>m.id)])].map(m=>`<option value="${V.esc(m)}">`).join('');
 }
 const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
 function loginDone(data) {

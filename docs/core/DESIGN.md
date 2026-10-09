@@ -154,9 +154,9 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 17,100 (§17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/**` production logical lines 합계 | 17,160 (§17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
 | `core/<pkg>` 하나의 production logical lines | 6,500 (§17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
-| `cmd/theora/**` production logical lines | 6,360 (§17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `cmd/theora/**` production logical lines | 6,483 (§17.31-4 settings-models. 측정 6,483. 이전 상한 6,360. §17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -579,6 +579,7 @@ Goal JSON:
 {
   "project": {"path": "<절대 경로>", "branch": "main", "release_branch": "", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
+  "models": {"shown": []},
   "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "60s",
@@ -588,6 +589,8 @@ Goal JSON:
 ```
 
 opt-in 예: `"babysitter": {"provider": "codex", "model": "gpt-6-astra", "effort": "high"}`. `roles.babysitter` 키가 없으면 꺼짐이며 `Default()`·`init`은 이 키를 쓰지 않는다. object는 Maestro 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없음이다 (§17.28).
+
+`models.shown`은 콘솔에 보일 `<provider>:<id>` 배열이며 키 없음·빈 배열은 전부 보임이다 (§17.31). 모르는 provider 접두·빈 id는 설정 오류이며 `Default()`·`init`은 빈 배열을 쓴다. 실행 모델 선택에는 영향이 없다.
 
 `roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다 (§17.15-1). 배열 순서는 우선순위이고 항목의 provider·model·effort는 필수이며 상속하지 않는다. 같은 (provider, model) 중복, 빈 배열, 배열 항목의 빈 필수 값은 exit 2다. Maestro ← Implementer, Briefer ← Maestro에서 키 없음은 목록 전체 상속, object는 부모 첫 항목의 키별 상속(길이 1), 배열은 상속 없음이다. service_tier·context_tokens 검증은 항목마다 적용하고 실행 시 윈도우는 항목별 해석의 최솟값이다.
 
@@ -612,8 +615,8 @@ opt-in 예: `"babysitter": {"provider": "codex", "model": "gpt-6-astra", "effort
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
 
 - 모델이 닿을 수 있는 파일시스템은 자기 worktree뿐이다. `run`은 allowlist argv만, cwd는 worktree, 환경은 §6 목록만.
-- 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드한다. UI가 쓰는 것은 CLI가 하는 answer·retry·goal close·tell(§17.3)과 §17.11의 Goal 추가·설정 `roles`·provider 연결·해제·엔진 시작·정지·Telegram 설정 파일이다. Telegram 봇 토큰은 `.theora/config/telegram.json`(0600)과 메모리에만 있고, provider 토큰과 같은 규칙을 따른다 (UI 응답에도 없다).
-- 외부로 나가는 네트워크에 §17.11이 더하는 것: 한도 조회 `GET https://chatgpt.com/backend-api/wham/usage`·`GET https://api.anthropic.com/api/oauth/usage`(기존 허용 host)·`GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`(새로고침 버튼일 때만, 엔진 자식), 모델 후보 `GET https://api.x.ai/v1/models`, Telegram `api.telegram.org`(설정 파일이 있을 때만). §17.12가 더하는 것: CLI 버전 `GET https://api.github.com/repos/<repo>/releases/latest`(하루 한 번과 로그인 때), xAI device 로그인의 `auth.x.ai`(기존 host)와 `accounts.x.ai`(브라우저만).
+- 토큰은 자체 파일(`<provider>-auth.json`, 0600)과 메모리에만 있다. 로그·DB·오류 메시지·stdout에 없다. 로그인 callback 리스너는 127.0.0.1에만 바인드하고 로그인 동안만 산다. `theora ui`도 127.0.0.1에만 바인드한다. UI가 쓰는 것은 CLI가 하는 answer·retry·goal close·tell(§17.3)과 §17.11의 Goal 추가·설정 `roles`·`models.shown`·provider 연결·해제·엔진 시작·정지·Telegram 설정 파일이다. Telegram 봇 토큰은 `.theora/config/telegram.json`(0600)과 메모리에만 있고, provider 토큰과 같은 규칙을 따른다 (UI 응답에도 없다).
+- 외부로 나가는 네트워크에 §17.11이 더하는 것: 한도 조회 `GET https://chatgpt.com/backend-api/wham/usage`·`GET https://api.anthropic.com/api/oauth/usage`(기존 허용 host)·`GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`(새로고침 버튼일 때만, 엔진 자식), 모델 후보 `GET https://api.x.ai/v1/models`·`GET https://api.anthropic.com/v1/models?limit=100`(§17.31, 기존 허용 host), Telegram `api.telegram.org`(설정 파일이 있을 때만). §17.12가 더하는 것: CLI 버전 `GET https://api.github.com/repos/<repo>/releases/latest`(하루 한 번과 로그인 때), xAI device 로그인의 `auth.x.ai`(기존 host)와 `accounts.x.ai`(브라우저만).
 - 외부 CLI 실행은 `project.release_branch`가 설정된 프로젝트에서 `theora run`의 release가 부르는 `gh`(auth status·pr list·create·comment·view·ready·merge, §17.9)뿐이다. 로그인은 외부 CLI나 그 자격 파일을 읽지 않는다 (§17.12).
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
 - 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`·`claude.com`(브라우저), xai `api.x.ai`·`auth.x.ai`·`cli-chat-proxy.grok.com`(한도 조회)·`accounts.x.ai`(브라우저만). CLI 버전은 `api.github.com` release 조회(§17.12)다. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7). release가 있으면 같은 remote로의 `git fetch`와 `gh`가 접속하는 GitHub(§17.9).
@@ -1290,7 +1293,7 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 
 #### 17.11-5 HTTP 경로
 
-GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대로 받는다. 외부 요청을 일으킬 수 있는 GET(`/api/settings`의 모델 후보)은 `Sec-Fetch-Site` 헤더가 있으면 `same-origin`·`none`이어야 한다 (아니면 403. 다른 사이트의 `<img>`가 조회를 일으키지 못하게). 새 POST의 본문은 `application/json`(64KiB 상한, 모르는 필드 거부)이고, 기존 네 경로(`/task/answer`·`/task/retry`·`/task/tell`·`/goal/close`)는 form 그대로다. 새 경로의 오류 응답은 `{"error": "<한 줄>"}`이며 상태 코드는 §17.3 규칙(인자 400, 전이 거부·상태 충돌 409, 그 밖 500)을 따른다. store를 바꾸는 쓰기는 성공 뒤 7471에 접속한다 (§17.8-2).
+GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대로 받는다. 외부 요청을 일으킬 수 있는 GET(`/api/settings/models`의 모델 후보)은 `Sec-Fetch-Site` 헤더가 있으면 `same-origin`·`none`이어야 한다 (아니면 403. 다른 사이트의 `<img>`가 조회를 일으키지 못하게). 새 POST의 본문은 `application/json`(64KiB 상한, 모르는 필드 거부)이고, 기존 네 경로(`/task/answer`·`/task/retry`·`/task/tell`·`/goal/close`)는 form 그대로다. 새 경로의 오류 응답은 `{"error": "<한 줄>"}`이며 상태 코드는 §17.3 규칙(인자 400, 전이 거부·상태 충돌 409, 그 밖 500)을 따른다. store를 바꾸는 쓰기는 성공 뒤 7471에 접속한다 (§17.8-2).
 
 | 경로 | 내용 |
 | --- | --- |
@@ -1300,10 +1303,12 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 | `GET /api/log/<goal>/<task>?attempt=&run=&after=` | `[{run,header,open,events:[{seq,at,kind,label,text}]}]`. `open`은 run status가 `running`이면 true다. 행은 닫힌 run을 id 순으로 두고 그 뒤 열린 run을 id 순으로 둔다 (§17.19-3). `after`·`attempt`·`run`, header, event 요약은 그대로다. `after`(event seq)가 있으면 그 뒤 event만. 요약 규칙: `model_request` → label `요청`, text `items <n>개`. `model_response` → `응답`, `<provider>/<model>@<account key> in <input> / cached <cached> / out <output>` + 첫 message text 200자. provider·model·account 중 빠진 값이 있는 이전 event에는 접두어를 붙이지 않는다. `theora log`도 비원본 응답 줄의 payload 앞에 같은 접두어를 붙이며 원본은 그대로다. `tool_call` → 도구 이름, 인자 원문 160자. `tool_result` → `결과`, 첫 줄 160자 + 전체 길이. `note` → payload 최상위 키 이름(예 `needs_input`, `operator_answer`, `operator_action`)이 label이고, text는 그 값에서 사람이 읽을 부분(질문·답·사유. 없으면 JSON 160자). 자르기는 rune 경계이며 끝에 `…`. |
 | `GET /api/usage?by=goal\|stage\|model` | goal·stage 행 `{id,runs,failed,uncached,input,cached,output}`과 합계. model은 `{id: "<provider>/<model>" 또는 "기록 전",responses,uncached,input,cached,output}`과 합계이며 event·Tried 사용량과 응답 수를 합한다. Tried가 배열이 아니면 항목이 없다 (§17.15-5). |
 | `GET /api/quotas` | `quotas` 표·auth 파일·`accounts.state`만 읽어 `[{provider,key,name,rank,state,until,connected,account,plan,credits,windows,observed_at,error,error_at}]`. provider는 원래 provider 이름이며 key는 계정 key다. 연결된 계정은 우선순위 순서다 (§17.14-4). token은 내보내지 않으며 provider에 요청하지 않는다 (17.11-3). |
-| `GET /api/settings` | `{roles, roles_inherited, revision, accounts:[{provider,key,rank,name,account_id,connected,expires_at,subscription_until,state,until,reason,error}], login_error:{provider,message,at} 또는 null, models:{codex:[…],xai:[…]}, telegram:{configured,chat_title,pending,error}}`. roles의 각 역할은 상속을 적용한 배열이며 roles_inherited는 파일에 키가 없는 역할만 `{역할: 물려준 역할}`로 알린다 (같은 목록을 명시한 역할은 제외). accounts는 우선순위 순서이며 상태·구독은 §17.14-4다. login_error는 UI 프로세스의 마지막 로그인 실패다. 토큰은 어떤 형태로도 내보내지 않는다. |
+| `GET /api/settings` | `{roles, roles_inherited, revision, accounts:[{provider,key,rank,name,account_id,connected,expires_at,subscription_until,state,until,reason,error}], login_error:{provider,message,at} 또는 null, models:{codex:[{id,context_tokens,listed}],claude:[…],xai:[…]}, models_shown:[…], telegram:{configured,chat_title,pending,error}}`. roles의 각 역할은 상속을 적용한 배열이며 roles_inherited는 파일에 키가 없는 역할만 `{역할: 물려준 역할}`로 알린다 (같은 목록을 명시한 역할은 제외). accounts는 우선순위 순서이며 상태·구독은 §17.14-4다. login_error는 UI 프로세스의 마지막 로그인 실패다. models는 네트워크 없이 보관 목록·설정값을 합치며 창은 표·보관 카탈로그로 채운다. 조회 전 listed는 모두 false이고 status는 없다. models_shown은 설정 배열 그대로다 (§17.31). 토큰은 어떤 형태로도 내보내지 않는다. |
+| `GET /api/settings/models` | `{codex:[{id,context_tokens,listed}],claude:[…],xai:[…],status:{codex:{ok,error?},claude:{ok,error?},xai:{ok,error?}}`. 세 provider를 차례로 조회(각 10초·NoRefresh)하고 설정 모델을 합친다. 실패는 설정값만·listed false와 scrub한 한 줄 사유. 성공한 빈 목록도 ok true. 마지막 Codex 카탈로그와 목록은 프로세스 메모리에 보관한다 (§17.31). |
 | `GET /events` | 17.11-1의 SSE. |
 | `GET /`, 화면 경로, `/static/*` | 17.11-2의 경로 목록. 그 밖은 404. |
-| `POST /settings/roles` | `{revision, roles}` (네 역할 각각 비어 있지 않은 배열) → 17.11-6·17.15-1의 `config.SaveRoles` (길이 1 object, 2 이상 배열; 키 없는 상속 역할은 부모 목록과 같으면 키 생략). 잘못된 배열은 400과 파일 불변. 성공 `{revision}`, revision 불일치 409. |
+| `POST /settings/roles` | `{revision, roles}` (네 역할 각각 비어 있지 않은 배열) → 17.11-6·17.15-1의 `config.SaveRoles` (길이 1 object, 2 이상 배열; 키 없는 상속 역할은 부모 목록과 같으면 키 생략). 잘못된 배열이나 항목의 컨텍스트 창 해석 실패는 400과 파일 불변. 창은 설정값 → 보관 Codex 카탈로그(없으면 각 10초 상한으로 한 번 조회, 실패는 nil) → 표 순이며 오류는 `roles.<role>[<n>]: <model>의 context_tokens가 필요하다` (§17.31). 성공 `{revision}`, revision 불일치 409. |
+| `POST /settings/models` | `{revision, shown:["<provider>:<id>",…]}` → `config.SaveShownModels`, 성공 `{revision}`, revision 불일치 409, 잘못된 항목 400과 파일 불변. Host·Origin·Sec-Fetch-Site 검사는 `/settings/roles`와 같다 (§17.31). |
 | `POST /provider/connect` | `{provider}`. codex·claude: `codex.Login`을 goroutine으로 시작하고(codex는 127.0.0.1:1455, claude는 127.0.0.1:0 callback, 5분 제한) authorize URL을 `{url}`로 돌려준다. xai: `codex.LoginDevice`를 goroutine으로 시작해 `{url, code}`를 돌려준다 (§17.12). 페이지는 URL을 새 탭으로 열고 xai 코드를 보인다. 로그인이 끝나면 "바뀜"을 알린다. 이미 연결돼 있어도 새 계정을 추가한다 (§17.14-1). 진행 중인 로그인이 있으면 409. 비동기 실패(중복 계정 포함)는 login_error에 남기고 changed로 알린다. |
 | `POST /quota/refresh` | `{}` → 엔진이 `stopped`면 409, 아니면 `.theora/runtime/quota`를 만들고 wake (17.11-3 '새로고침'). |
 | `POST /provider/disconnect` | `{provider,account}`. account 필수, provider/key 검증 후 CLI와 같은 계정 삭제 경로(§17.14-1). 잘못된 계정은 400. |
@@ -1315,9 +1320,11 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 | `POST /telegram/test` | 연결된 chat에 "Theora 테스트" 전송. |
 | `POST /telegram/unbind` | 파일 삭제. |
 
-#### 17.11-6 설정 저장 (`roles`만)
+#### 17.11-6 설정 저장 (`roles`·`models`)
 
 `core/config`에 `func SaveRoles(path string, roles Roles, revision string) (string, error)`와 sentinel `ErrConfigChanged`를 둔다. revision은 파일 원본 바이트의 sha256 hex다. 절차: (1) 파일을 읽어 revision을 비교한다 (다르면 `ErrConfigChanged`). (2) 최상위 object를 `map[string]json.RawMessage`로 읽어 `roles`만 `{implementer, reviewer, maestro, briefer, babysitter}`로 바꾼다. `babysitter`는 opt-in이므로 빈 값이면 키를 지우고, 비어 있지 않으면 Maestro와 같아도 항상 쓴다 (§17.28). 길이 1은 object, 2 이상은 배열이다 (§17.15-1). 배열 항목은 받은 값을 그대로 쓰고 빈 `service_tier`·0 `context_tokens`는 생략한다. object는 `provider`·`model`·`effort`, 빈 값·`"default"` 이외의 `service_tier`, 0이 아닌 `context_tokens`를 쓴다. 원래 파일에 `roles.maestro` 키가 없고 새 maestro 목록이 새 implementer 목록과 같으면 maestro 키를 쓰지 않는다 (§17.5의 implementer 상속을 유지한다). 이 저장 비교에서 `service_tier`의 빈 값·`"default"`는 같은 fast 끔이다. 예외: Maestro의 선택값이 Implementer와 다를 때 상속을 끊어야 하므로, Maestro의 fast 끔은 Implementer의 `service_tier`가 빈 값·`"default"` 이외일 때만 `"service_tier": "default"`로 명시해서 쓴다 (빈 문자열을 새로 쓰지 않는다). Maestro의 0 `context_tokens`는 Implementer 값이 0이 아닌 경우에만 `"context_tokens": 0`으로 명시한다. object의 선택값 명시는 부모의 첫 항목과 비교한다. `Load`는 키 없는 역할에 목록 전체, object에 첫 항목의 빠진 키만 상속하고 배열에는 상속하지 않는다. object의 명시한 `"default"`·빈 값·0은 상속 해제다. provider 요청에는 빈 값·`"default"`인 `service_tier`를 보내지 않는다. 이후 §17.13의 briefer에도 같은 규칙을 적용한다. 다른 키의 원문은 그대로다 (기본값을 파일에 박지 않는다. 키 순서는 Go의 map 정렬을 따른다). (3) 같은 디렉터리의 임시 파일(0600)에 쓰고 `Load`로 검증한다. 실패하면 임시 파일을 지우고 `Load`의 오류를 돌려준다 (UI는 400). (4) rename으로 바꾸고 새 revision을 돌려준다. 같은 프로세스 안의 동시 저장은 mutex로 직렬화한다. 엔진은 설정을 시작 때만 읽으므로 실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용된다 (화면 문구).
+
+`SaveShownModels(path string, shown []string, revision string) (string, error)`도 같은 mutex·revision 비교(`ErrConfigChanged`)·최상위 RawMessage 치환·임시 파일 검증·rename을 쓰며 `models` 키만 바꾼다 (§17.31). 다른 키 원문과 배열 순서는 그대로다.
 
 #### 17.11-7 예산과 바뀌는 문장
 
@@ -1964,9 +1971,9 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 
 #### 17.25-4 설정의 모델 후보는 나중에 채운다
 
-- `/api/settings`는 네트워크를 쓰지 않는다: `models`는 provider마다 지금 설정된 역할 모델 이름만(중복 없음, 정렬). `c.models`를 부르지 않는다.
-- 새 `GET /api/settings/models`(GET 허용 경로·`Sec-Fetch-Site` 검사는 `/api/settings`와 같고, `ui.go`에서 `/api/settings`처럼 `control`의 handler로 보내 주입된 `c.models`를 쓴다): `{"codex":[…],"claude":[…],"xai":[…]}`. codex·xai 후보 조회(`c.models`)는 지금처럼 차례로 하고(goroutine을 더하지 않는다, §3.2) 각 10초 상한은 그대로, 결과에 설정된 역할 모델을 합쳐 정렬한다. claude는 설정된 역할 모델만. 화면은 이 응답을 기다리지 않으므로 느려도 빈 화면이 되지 않는다.
-- `console.js`: 설정은 `/api/settings`만 받아 바로 그린다. Role·모델 탭이면 그린 뒤 `/api/settings/models`를 페이지당 한 번 받아 `state.settings.models`에 넣고 각 항목의 `datalist`만 다시 채운다 (입력값·편집 중인 카드·저장 버튼 상태는 건드리지 않는다). 실패하면 조용히 설정된 모델만 남긴다. Provider 계정·알림 탭은 후보를 받지 않는다.
+- `/api/settings`는 네트워크를 쓰지 않는다: `models`는 provider마다 보관 목록과 지금 설정된 역할 모델을 합쳐(중복 없음, 정렬) `{id,context_tokens,listed}`로 돌려준다. 창은 표와 보관 Codex 카탈로그이며 조회 전 listed는 전부 false다. `c.models`를 부르지 않고 `status`도 없다. `models_shown`은 설정 배열 그대로다 (§17.31).
+- 새 `GET /api/settings/models`(GET 허용 경로·`Sec-Fetch-Site` 검사는 `/api/settings`와 같고, `ui.go`에서 `/api/settings`처럼 `control`의 handler로 보내 주입된 `c.models`를 쓴다): `{"codex":[{id,context_tokens,listed}],"claude":[…],"xai":[…],"status":{codex:{ok,error?},claude:{ok,error?},xai:{ok,error?}}`. codex·claude·xai 후보 조회(`c.models`)는 차례로 하고(goroutine을 더하지 않는다, §3.2) 각 10초 상한·NoRefresh는 그대로, 결과에 설정된 역할 모델을 합쳐 정렬한다. 실패는 설정값만 남기고 listed false와 scrub한 한 줄 사유를 보낸다. 성공한 빈 목록은 ok true다. Codex 카탈로그와 목록은 프로세스 메모리에 마지막 것만 보관한다 (§17.31). 화면은 이 응답을 기다리지 않으므로 느려도 빈 화면이 되지 않는다.
+- `console.js`: 설정은 `/api/settings`만 받아 바로 그린다. Role·모델 탭이면 그린 뒤 `/api/settings/models`를 페이지당 한 번 받아 `state.settings.models`에 넣고 각 항목의 `datalist`만 후보의 `.id`로 다시 채운다 (입력값·편집 중인 카드·저장 버튼 상태는 건드리지 않는다). §17.31의 선택형 화면에서는 `새 모델 갱신` 버튼으로 이 페이지당 한 번 규칙을 명시적으로 다시 실행한다. 실패하면 조용히 설정된 모델만 남긴다. Provider 계정·알림 탭은 후보를 받지 않는다.
 
 #### 17.25-5 좁은 화면과 작은 결함
 
