@@ -25,7 +25,7 @@ type consoleRolesSnapshot struct {
 func TestConsoleSettingsRolesList(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
-	c.models = func(context.Context, string, string) []string { return nil }
+	c.models = emptyConsoleModels
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	entry := `{"provider":"xai","model":"grok-4.7","effort":"high"}`
 	writeTestFile(t, path, `{"roles":{"implementer":[`+entry+`],"reviewer":`+entry+`,"briefer":[`+entry+`]}}`)
@@ -60,7 +60,7 @@ func TestConsoleSettingsRolesList(t *testing.T) {
 }
 
 func checkConsoleRolesListSave(t *testing.T, h http.Handler, path string, settings consoleRolesSnapshot) {
-	settings.Roles["implementer"] = append(settings.Roles["implementer"], config.Role{Provider: "codex", Model: "gpt-6-luna", Effort: "high", ServiceTier: "default"})
+	settings.Roles["implementer"] = append(settings.Roles["implementer"], config.Role{Provider: "codex", Model: "gpt-6-luna", Effort: "high", ServiceTier: "default", ContextTokens: 872000})
 	settings.Roles["maestro"] = settings.Roles["implementer"]
 	body, _ := json.Marshal(consoleRow{"revision": settings.Revision, "roles": settings.Roles})
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 200 {
@@ -87,7 +87,7 @@ func checkConsoleRolesListSave(t *testing.T, h http.Handler, path string, settin
 func TestConsoleRolesListInvalid(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
-	c.models = func(context.Context, string, string) []string { return nil }
+	c.models = emptyConsoleModels
 	settings, err := consoleSettings(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func checkRoleListAssets(t *testing.T, h http.Handler) {
 func TestConsoleRoleEntryState(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
-	c.models = func(context.Context, string, string) []string { return nil }
+	c.models = emptyConsoleModels
 	for _, key := range []string{"codex", "codex-2", "claude", "claude-2", "xai"} {
 		provider := strings.Split(key, "-")[0]
 		_, n, ok := accountNumberFromKey(provider, key)

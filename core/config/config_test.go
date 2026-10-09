@@ -68,6 +68,9 @@ func TestConfigDefaultsMatchDesign(t *testing.T) {
 		t.Fatal("DESIGN role providers must default to codex")
 	}
 	got := Default(want.Project.Path, want.Project.RoleContracts)
+	if want.Models.Shown == nil || got.Models.Shown == nil {
+		t.Fatal("DESIGN and Default must write models.shown as an empty array")
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Default = %#v; DESIGN = %#v", got, want)
 	}

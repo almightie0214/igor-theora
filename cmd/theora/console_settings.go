@@ -5,11 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -61,7 +65,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	digest := sha256.Sum256(data)
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
-	choices := consoleModelChoices(roleLists, nil)
+	choices := consoleModelChoices(roleLists, nil, nil)
 	telegram := consoleRow{"configured": false, "chat_title": "", "pending": nil, "error": ""}
 	// Only public fields are decoded: a bot token must never reach a response.
 	if raw, err := os.ReadFile(filepath.Join(project, ".theora", "config", "telegram.json")); err == nil {
@@ -74,71 +78,160 @@ func consoleSettings(project string) (consoleRow, error) {
 			telegram["error"] = "알림 파일 형식 오류"
 		}
 	}
-	return consoleRow{"roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "telegram": telegram}, nil
+	return consoleRow{"roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram}, nil
 }
 
-func consoleSettingsModels(ctx context.Context, project string, models func(context.Context, string, string) []string) (map[string][]string, error) {
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+type consoleModelItem struct {
+	ID            string `json:"id"`
+	ContextTokens int    `json:"context_tokens"`
+	Listed        bool   `json:"listed"`
+}
+
+type consoleModelList struct {
+	IDs     []string
+	Catalog map[string]int
+}
+
+type consoleModelStatus struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error) {
+	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return nil, err
 	}
-	choices := map[string][]string{}
-	for _, provider := range []string{"codex", "xai"} {
-		choices[provider] = models(ctx, project, provider)
+	c.modelMu.Lock()
+	defer c.modelMu.Unlock()
+	status := map[string]consoleModelStatus{}
+	var catalog map[string]int
+	for _, provider := range []string{"codex", "claude", "xai"} {
+		list, err := c.queryModels(ctx, provider)
+		if provider == "codex" && err == nil {
+			catalog = list.Catalog
+		}
+		state := consoleModelStatus{OK: err == nil}
+		if err != nil {
+			state.Error = strings.Join(strings.Fields(err.Error()), " ")
+		}
+		status[provider] = state
 	}
-	return consoleModelChoices(consoleRoleLists(cfg.Roles), choices), nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	value := consoleRow{}
+	for provider, items := range consoleModelChoices(consoleRoleLists(cfg.Roles), c.listed, catalog) {
+		value[provider] = items
+	}
+	value["status"] = status
+	return value, nil
 }
 
-func consoleModelChoices(roles map[string][]config.Role, choices map[string][]string) map[string][]string {
-	if choices == nil {
-		choices = map[string][]string{}
+// queryModels is called with modelMu held, so a save and a list request share one catalog.
+func (c *consoleControl) queryModels(ctx context.Context, provider string) (consoleModelList, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	list := consoleModelList{}
+	err := errors.New("model lookup unavailable")
+	if c.models != nil {
+		list, err = c.models(ctx, c.project, provider)
 	}
-	for _, role := range consoleRoleEntries(roles) {
-		choices[role.Provider] = append(choices[role.Provider], role.Model)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.listed == nil {
+		c.listed = map[string][]string{}
 	}
+	c.listed[provider] = nil
+	if err == nil {
+		c.listed[provider] = list.IDs
+		if provider == "codex" {
+			c.catalog = list.Catalog
+		}
+	}
+	return list, err
+}
+
+func consoleModelChoices(roles map[string][]config.Role, listed map[string][]string, catalog map[string]int) map[string][]consoleModelItem {
+	choices := map[string][]consoleModelItem{}
 	for _, provider := range []string{"codex", "claude", "xai"} {
-		list := []string{}
-		for _, name := range choices[provider] {
-			if !containsAccount(list, name) {
-				list = append(list, name)
+		names := append([]string{}, listed[provider]...)
+		for _, role := range consoleRoleEntries(roles) {
+			if role.Provider == provider && !containsAccount(names, role.Model) {
+				names = append(names, role.Model)
 			}
 		}
-		sort.Strings(list)
-		choices[provider] = list
+		sort.Strings(names)
+		items := []consoleModelItem{}
+		for _, name := range names {
+			if len(items) > 0 && items[len(items)-1].ID == name {
+				continue
+			}
+			window, _, _ := config.ResolveContextTokens("", config.Role{Provider: provider, Model: name}, catalog)
+			items = append(items, consoleModelItem{ID: name, ContextTokens: window, Listed: containsAccount(listed[provider], name)})
+		}
+		choices[provider] = items
 	}
 	return choices
 }
 
-func consoleModels(ctx context.Context, project, provider string) []string {
-	names := []string{}
+func consoleModels(ctx context.Context, project, provider string) (consoleModelList, error) {
 	auth, err := codex.LoadAuth(filepath.Join(project, ".theora", "config", provider+"-auth.json"))
 	if err != nil {
-		return names
+		return consoleModelList{}, err
 	}
 	opts := codex.CodexOptions(auth)
-	if provider == "xai" {
+	switch provider {
+	case "xai":
 		opts = codex.XAIOptions()
+	case "claude":
+		opts = claude.Options(auth)
 	}
 	return consoleModelNames(ctx, provider, auth, opts)
 }
 
-func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, opts codex.Options) []string {
-	names := []string{}
+func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, opts codex.Options) (consoleModelList, error) {
 	opts.NoRefresh = true
 	client := codex.NewClient(auth, opts)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if provider == "xai" {
-		if ids, err := client.ModelIDs(ctx); err == nil {
-			names = append(names, ids...)
-		}
+	list := consoleModelList{IDs: []string{}}
+	var err error
+	if provider != "codex" {
+		list.IDs, err = client.ModelIDs(ctx)
 	} else {
-		if catalog, err := client.Catalog(ctx); err == nil {
-			for name := range catalog {
-				names = append(names, name)
+		list.Catalog, err = client.Catalog(ctx)
+		for name := range list.Catalog {
+			list.IDs = append(list.IDs, name)
+		}
+	}
+	sort.Strings(list.IDs)
+	return list, err
+}
+
+func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) error {
+	c.modelMu.Lock()
+	defer c.modelMu.Unlock()
+	lists := consoleRoleLists(roles)
+	c.mu.Lock()
+	catalog := c.catalog
+	c.mu.Unlock()
+	if catalog == nil {
+		for _, role := range consoleRoleEntries(lists) {
+			if role.Provider == "codex" {
+				list, err := c.queryModels(ctx, "codex")
+				if err == nil {
+					catalog = list.Catalog
+				}
+				break
 			}
 		}
 	}
-	sort.Strings(names)
-	return names
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter"} {
+		for i, role := range lists[name] {
+			if _, _, err := config.ResolveContextTokens(name, role, catalog); err != nil {
+				return fmt.Errorf("roles.%s[%d]: %s의 context_tokens가 필요하다", name, i, role.Model)
+			}
+		}
+	}
+	return nil
 }
