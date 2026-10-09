@@ -122,9 +122,9 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 		committed = committed && !repo.PendingMerge(ctx, a.worktree) && !dirty
 	}
 	if committed {
-		if head == a.candidate {
-			// The capture result already records this HEAD. Do not insert another
-			// capture row whose input candidate would be this same commit.
+		if head == a.candidate && last.Status == "succeeded" {
+			// Only a completed capture has finalized head sync. An interrupted
+			// result can record C before sync; adopt C and finish the same round.
 			a.entry = "gate"
 		} else {
 			a.capturedHead = head

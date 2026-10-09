@@ -107,7 +107,11 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	status := map[string]consoleModelStatus{}
 	var catalog map[string]int
 	for _, provider := range []string{"codex", "claude", "xai"} {
+		before := c.savedToken(provider)
 		list, err := c.queryModels(ctx, provider)
+		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
+			list, err = c.queryModels(ctx, provider)
+		}
 		if provider == "codex" && err == nil {
 			catalog = list.Catalog
 		}
@@ -125,6 +129,53 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	}
 	value["status"] = status
 	return value, nil
+}
+
+// savedToken is the provider's saved access token, or "" when unreadable.
+func (c *consoleControl) savedToken(provider string) string {
+	auth, err := codex.LoadAuth(filepath.Join(c.project, ".theora", "config", provider+"-auth.json"))
+	if err != nil {
+		return ""
+	}
+	return auth.AccessToken
+}
+
+// engineRefreshed reports whether a token other than before, valid for another
+// minute, is saved for a retry. Expiry alone is not enough: a 401 also ends a
+// NoRefresh query. If none is saved and the engine runs, it sends the
+// "계정 정보 새로고침" quota pass, which refreshes rejected and expired tokens,
+// and waits up to 10s. The UI itself still never refreshes (§17.11-3).
+func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before string) bool {
+	path := filepath.Join(c.project, ".theora", "config", provider+"-auth.json")
+	fresh := func() bool {
+		auth, err := codex.LoadAuth(path)
+		return err == nil && auth.AccessToken != before && time.Now().Add(time.Minute).Before(auth.ExpiresAt)
+	}
+	// A quota pass may already have refreshed it after the failed query read the file.
+	if fresh() {
+		return true
+	}
+	c.mu.Lock()
+	state, err := consoleEngine(ctx, c.project)
+	running := err == nil && (state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID))
+	c.mu.Unlock()
+	if !running || writeRuntimeSignal(c.project, "quota") != nil {
+		return false
+	}
+	connectWake(c.wake)
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timeout:
+			return false
+		case <-time.After(200 * time.Millisecond):
+		}
+		if fresh() {
+			return true
+		}
+	}
 }
 
 // queryModels is called with modelMu held, so a save and a list request share one catalog.

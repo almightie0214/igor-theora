@@ -44,9 +44,7 @@ func mergeContinue(run store.Run) *mergedNext {
 
 func (e *Engine) continueMergedRound(a *attemptState) {
 	tree := a.mergedTree
-	if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
-		a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-	}
+	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, tree.Next.Candidate, tree.Round+1
 	a.entry, a.restartedMerge, a.fromReview = "implement", false, false
 	a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
@@ -97,9 +95,7 @@ func applyMergedNext(a *attemptState, run store.Run, gates []store.Run) error {
 	if err := json.Unmarshal([]byte(gateRun.Result), &value); err != nil {
 		return err
 	}
-	if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
-		a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-	}
+	a.keepReviewDispositions()
 	a.mergedTree = &mergedTree{Next: *next, PreviousBase: a.base, PreviousCandidate: a.candidate, Output: value.Output, Round: run.Round}
 	a.base, a.candidate = next.Base, next.Candidate
 	a.gateOutput, a.fromReview = value.Output, false
