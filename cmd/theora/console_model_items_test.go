@@ -255,3 +255,37 @@ func checkModelErrors(t *testing.T, dir string, c *consoleControl, h http.Handle
 		}
 	}
 }
+
+func TestSettingsModelsRetryAfterEngineRefresh(t *testing.T) {
+	dir, _, c, h := writeConsole(t)
+	auth := filepath.Join(dir, ".theora", "config", "claude-auth.json")
+	writeTestFile(t, auth, `{}`)
+	if err := writeParentState(dir, parentState{PID: os.Getpid()}); err != nil {
+		t.Fatal(err)
+	}
+	address, accepted := quotaListener(t)
+	c.wake = address
+	go func() {
+		<-accepted // the engine's quota pass saves the refreshed token
+		later := time.Now().Add(time.Minute)
+		os.Chtimes(auth, later, later)
+	}()
+	calls := 0
+	c.models = func(_ context.Context, _ string, provider string) (consoleModelList, error) {
+		if provider != "claude" {
+			return consoleModelList{}, nil
+		}
+		calls++
+		if calls == 1 {
+			return consoleModelList{}, codex.ErrTokenExpired
+		}
+		return consoleModelList{IDs: []string{"claude-opus-5-5"}}, nil
+	}
+	got := readModelResponse(t, h)
+	if !got.Status["claude"].OK || calls != 2 || len(got.Claude) != 1 {
+		t.Fatal(calls, got)
+	}
+	if _, err := os.Stat(runtimePath(dir, "quota")); err != nil {
+		t.Fatal(err)
+	}
+}

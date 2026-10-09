@@ -108,6 +108,9 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	var catalog map[string]int
 	for _, provider := range []string{"codex", "claude", "xai"} {
 		list, err := c.queryModels(ctx, provider)
+		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider) {
+			list, err = c.queryModels(ctx, provider)
+		}
 		if provider == "codex" && err == nil {
 			catalog = list.Catalog
 		}
@@ -125,6 +128,38 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	}
 	value["status"] = status
 	return value, nil
+}
+
+// engineRefreshed asks a running engine for the "계정 정보 새로고침" quota pass,
+// which refreshes expired tokens, and waits up to 10s for the provider's auth
+// file to change. The UI itself still never refreshes (§17.11-3).
+func (c *consoleControl) engineRefreshed(ctx context.Context, provider string) bool {
+	path := filepath.Join(c.project, ".theora", "config", provider+"-auth.json")
+	before, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	c.mu.Lock()
+	state, err := consoleEngine(ctx, c.project)
+	running := err == nil && (state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID))
+	c.mu.Unlock()
+	if !running || writeRuntimeSignal(c.project, "quota") != nil {
+		return false
+	}
+	connectWake(c.wake)
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timeout:
+			return false
+		case <-time.After(200 * time.Millisecond):
+		}
+		if info, err := os.Stat(path); err == nil && !info.ModTime().Equal(before.ModTime()) {
+			return true
+		}
+	}
 }
 
 // queryModels is called with modelMu held, so a save and a list request share one catalog.
