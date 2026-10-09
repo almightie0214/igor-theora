@@ -43,7 +43,7 @@ func TestClaudeBrokenStreamRetries(t *testing.T) {
 	var waits []time.Duration
 	opts.Wait = func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil }
 	got, err := codex.NewClient(auth, opts).Complete(context.Background(), codex.Request{Provider: "claude", Model: "configured-model", Items: []codex.Item{{Kind: "message", Role: "user", Text: "Hello"}}})
-	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "Hello world" || got.Usage != (codex.Usage{60, 7, 20}) {
+	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "Hello world" || got.Usage != (codex.Usage{Input: 60, Output: 7, CachedInput: 20}) {
 		t.Fatalf("response %+v error %v", got, err)
 	}
 	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
