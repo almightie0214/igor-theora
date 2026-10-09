@@ -1701,7 +1701,7 @@ steps를 읽는 함수 하나를 snapshot·`theora status`·Telegram이 같이 �
 | `merged` | `Release #<n> · <release 브랜치>에 병합됨 · <시각>` | success |
 | `head_moved` | `Release #<n> · head가 바뀌어 다음 release가 다시 리뷰 · <시각>` | 보통 |
 | `fix_limit` | `Release #<n> · 수정 한도 — 확인 필요 · <시각>` | warning |
-| `nothing_to_release` | `Release · 보낼 변경 없음 · <시각>` | 보통 |
+| `nothing_to_release` | 칩 없음 (§17.26-1). 프로젝트 카드 문구는 `Release · 보낼 변경 없음 · <시각>` | 보통 |
 | `failed` | `Release #<n> · 실패 <detail> · <시각>` | warning |
 | `interrupted` | `Release #<n> · 중단됨, 엔진 재시작 때 다시 함 · <시각>` | 보통 |
 
@@ -1903,7 +1903,7 @@ Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeq
 
 - **사이드바 (펼침 240px).** 위: accent 정사각 로고 배지 `T`(28px, 둥근 8px) + `Theora` 굵게 / `로컬 콘솔` 흐린 글자, 오른쪽에 접기 아이콘 버튼. `탐색` 흐린 라벨 아래 아이콘+이름 메뉴 다섯(선택은 accent 연한 배경과 accent 글자). `프로젝트` 흐린 라벨 아래 현재 프로젝트 한 줄(이름 첫 글자 색 배지 20px + 이름, 누르면 프로젝트 화면). 아래쪽에 한도 카드(§17.11-3. 접힌 카드: 연결 점 + `<Provider> · <계정>`, 굵은 % + 창 라벨 칩. 펼치면 계정 카드 목록: 계정, 창 칩, %, 막대, 값이 있으면 `42.00M / 80.00M`, 리셋까지 남은 시간), 맨 아래 사용자 블록(원형 배지 + `로컬 사용자`).
 - **사이드바 (접힘 56px).** 로고 배지, 펼침 버튼, 아이콘 메뉴(이름은 `title`), 아래 한도 점 하나(누르면 popover로 계정 카드 목록), 사용자 배지. 폭 1100px 미만에서는 자동으로 접힌다.
-- **위쪽 막대 (높이 46px, 아래 선).** 왼쪽부터: 화면 제목 15px 굵게, (Task 보드만) Goal 선택(`select`, 항목 `G-<n> | <제목>`)과 검색, 상태 카운터(색 점 + 이름 + 굵은 수: `Blocked`·`Running`·`Ready`·`Pending`, 0도 보임) 뒤에 accent 글자 `완료 n →`. 오른쪽: release 칩(§17.21-3), 엔진 상태(점 + `running`/`stopped`/`재시작 중`), `CLI status` 테두리 버튼(`/status`를 새 탭), 테마 아이콘 버튼, 종 아이콘 버튼(받은편지함 수 배지), 엔진이 멈췄으면 accent 채움 `엔진 시작`, 돌고 있으면 테두리 `엔진 정지`. `UI 재시작`은 조건이 참일 때만 테두리 버튼. 좁아도 한 줄을 유지하고 카운터부터 줄인다 (점과 수만 남김).
+- **위쪽 막대 (높이 46px, 아래 선).** 왼쪽부터: 화면 제목 15px 굵게, (Task 보드만) Goal 선택(`select`, 항목 `G-<n> | <제목>`)과 검색, 상태 카운터(색 점 + 이름 + 굵은 수: `Blocked`·`Running`·`Ready`·`Pending`, 0도 보임) 뒤에 accent 글자 `완료 n →`. 오른쪽: release 칩(§17.21-3), 엔진 상태(점 + `stopped`/`재시작 중`. 실행 중이면 숨김, §17.26-2), `CLI status` 테두리 버튼(`/status`를 새 탭), 테마 아이콘 버튼, 종 아이콘 버튼(받은편지함 수 배지), 엔진이 멈췄으면 accent 채움 `엔진 시작`, 돌고 있으면 테두리 `엔진 정지`. `UI 재시작`은 조건이 참일 때만 테두리 버튼. 좁아도 한 줄을 유지하고 카운터부터 줄인다 (점과 수만 남김).
 - **받은편지함.** 종을 누르면 오른쪽 위 popover(폭 380px, 최대 높이 60vh 스크롤): 항목마다 종류 표시(❓ 질문·⛔ blocked·🧭 Maestro·🚀 release·⚠ 계정), 굵은 `T-<n> | <제목>`(Task 항목), 흐린 본문 첫 두 줄, 상대 시각. 빈 상태는 `볼 것이 없습니다`. 항목 동작은 §17.11-2 그대로다.
 
 #### 17.24-3 Task 보드·상세·완료
@@ -1989,3 +1989,33 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 - **스크롤 하나.** `#detail`은 높이가 본문에 맞는 세로 flex이고 자신은 스크롤하지 않는다(`overflow: hidden`). 머리(맥락·제목·배지 줄), 입력 칸, 탭 줄은 고정이고, 보이는 탭 본문(`#detail-log` 또는 `#detail-overview`)만 `flex: 1; min-height: 0; overflow: auto`로 남은 높이를 채운다. `calc(100vh …)` 높이 계산은 없앤다. 확대·900px 미만 덮기에서도 같다. 로그의 "맨 아래면 따라가기" 규칙(§17.11-2)은 `#detail-log` 기준 그대로다.
 - **`원본`은 탭 줄 오른쪽.** `#raw` 버튼을 탭 줄(`#detail nav`) 안 오른쪽 끝으로 옮기고 따로 있던 `#log-tools` 줄은 없앤다. `로그` 탭일 때만 보이고 `개요` 탭이면 `hidden`. 동작(켜면 accent, `aria-pressed`)은 그대로다.
 - **입력 한 줄과 접기.** 답변·지시 입력은 배지 줄 아래 `<details id="task-compose">` 한 칸이다. `summary`는 `답변 · 지시`(흐린 글자, `▸`/`▾`). 펼치면 한 줄(`.compose-row`, flex): 왼쪽 `textarea#task-message`(`flex: 1`, 2줄 높이, 세로 크기 조절만), 오른쪽에 그 Task에서 쓸 수 있는 보내기 버튼 — needs_input blocked면 accent 채움 `답변`, running이면 테두리 `지시` (조건은 §17.11-2 그대로). `재시도`는 텍스트가 필요 없으므로 배지 줄 오른쪽에 남는다. 쓸 수 있는 보내기 동작이 없고 입력이 비었으면 `#task-compose`를 숨긴다. 처음 상세를 열 때 `답변`을 쓸 수 있으면 펼친 채, 아니면 직전 펼침 상태(`localStorage` `compose`, 없으면 접힘)로 연다. SSE 갱신은 `#task-compose`·`textarea` 노드와 입력 중인 글, 펼침 상태를 바꾸지 않는다 (지금 `task-message` 규칙과 같다).
+
+### 17.26 콘솔 정리 (위쪽 막대·엔진 버튼·사용량 기본 탭·Role 두 열)
+
+**사용자 요청 (2026-10-09, `p2-console-polish` 확인 뒤).** (1) release할 것이 없을 때 위쪽 막대의 `Release · 보낼 변경 없음` 칩은 필요 없다. (2) 위쪽 막대의 `● running`도 필요 없다. (3) `엔진 정지`·`엔진 시작`을 누르면 `저장되었습니다.`가 뜨고, 버튼과 상태는 페이지를 새로고침해야 바뀐다 — 문구 없이 화면이 스스로 바뀌어야 한다. (4) 사용량은 `계정별` 탭이 기본이다. (5) 설정 Role·모델은 카드를 한 열로 쌓아 오른쪽이 비므로 두 열로 놓는다.
+
+**원인 (3).** `writeAction`은 `ui-stop`·`ui-restart`가 아닌 모든 동작 뒤에 `저장되었습니다.`를 쓴다. 엔진 정지는 신호 파일을 쓰고 바로 200을 돌려주며, 시작은 자식 프로세스를 띄우자마자 200이다. 그 직후 `refresh()`의 snapshot은 아직 이전 상태이고, 엔진 상태가 실제로 바뀌는 때는 UI의 wake 연결 감시(재시도 10초·대체 60초) 뒤의 SSE `engine`에 달려 있어 바로 다시 그려지지 않는다.
+
+#### 17.26-1 release 칩
+
+- `views.js releaseChip`은 `state`가 `nothing_to_release`이면 `null`이다 (칩을 숨긴다). 다른 상태와 24시간 규칙(§17.21-3)은 그대로다. 프로젝트 화면 release 카드는 지금처럼 그린다.
+
+#### 17.26-2 엔진 상태와 버튼
+
+- 위쪽 막대 `#engine`은 엔진이 `running`이고 `restarting`이 아니면 비우고 숨긴다. `stopped`·`재시작 중`은 지금처럼 점과 글자로 보인다. 지금 상태 글자에 있던 `title`(revision·UI·restarts·last exit·pid)은 엔진 동작 버튼(`엔진 정지`/`엔진 시작`)의 `title` 앞쪽으로 옮긴다 (Ctrl+C 안내 문장은 그 뒤에 그대로).
+- `engine-start`·`engine-stop`은 성공해도 `#notice`에 아무것도 쓰지 않는다 (실패는 지금처럼 오류 문구). 다른 동작의 `저장되었습니다.`는 그대로다.
+- 요청이 성공하면 버튼을 `disabled`로 두고 글자를 `시작 중…`/`정지 중…`로 바꾼 뒤, 1초마다 `refresh()`로 snapshot을 다시 받아 엔진 상태가 목표(`engine-start`면 `state` `running`이고 `restarting` 아님, `engine-stop`이면 `stopped`)가 되면 멈추고 그 snapshot으로 버튼·상태를 그린다. 30초 안에 되지 않으면 멈추고 그때 snapshot대로 그린다 (`#notice`에 `엔진 상태가 아직 바뀌지 않았습니다`). 기다리는 중 SSE 갱신이 버튼을 다시 그려도 `시작 중…`/`정지 중…` 표시를 유지한다 (`state.enginePending`).
+
+#### 17.26-3 사용량 기본 탭
+
+- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
+
+#### 17.26-4 Role·모델 두 열
+
+- `.settings-body`를 container(`container-type: inline-size`)로 두고, 본문 폭이 900px 이상이면(`@container (width >= 900px)`) `.role-grid`는 두 열 grid(`grid-template-columns: repeat(2, minmax(0, 1fr))`, 최대 폭 1,136px, 간격 16px, 카드 위쪽 정렬), 그보다 좁으면 지금처럼 한 열(최대 560px)이다. 1440×900에서 본문은 약 950px라 두 열이 된다 (사이드바 240px·설정 메뉴 200px). 카드 순서는 `Implementer · Reviewer` / `Maestro · Briefer`. 카드 안 배치·편집 동작은 그대로다.
+
+#### 17.26-5 완료 조건과 변경 허용 경로
+
+Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결정). Goal이 끝나면 운영 세션이 새 UI로 1~5를 실제로 확인한다.
+
+1. **`console-tidy`** (17.26-1~4). 완료 조건: `TestConsoleTopBarQuiet`(`views.js releaseChip`/`releaseShown`이 `nothing_to_release`를 숨기는 분기를 가짐, `console.js header`가 running·재시작 아님일 때 `#engine`을 숨기고 revision `title`을 엔진 버튼에 둠), `TestConsoleEngineActionWaits`(`console.js`에 `enginePending`, `시작 중…`·`정지 중…`, 1초 간격 다시 받기와 30초 상한, `engine-start`·`engine-stop`에서 `저장되었습니다.`를 쓰지 않는 분기), `TestConsoleUsageDefaultAccount`(`console.js` 처음 상태에 `usage:'account'`), `TestRoleGridTwoColumns`(`console.css`에 `.settings-body`의 `container-type:inline-size`, `@container (width >= 900px)` 안 `.role-grid`의 `repeat(2,minmax(0,1fr))` 두 열 규칙, 그 밖의 한 열 `max-width:560px` 규칙). 기존 테스트(`console_mockup_test.go`의 `.role-grid` 문자열 등)는 새 규칙에 맞춰 고친 뒤 통과. 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`.
