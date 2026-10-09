@@ -15,8 +15,8 @@ import (
 func TestConsoleFastToggleSendsDefault(t *testing.T) {
 	t.Parallel()
 	for path, want := range map[string]string{
-		"console/console.js": "input('fast').checked?'priority':'default'",
-		"console/views.js":   "r.service_tier==='priority'?'checked':''",
+		"console/console.js": "entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default'",
+		"console/views.js":   "aria-pressed=\"${codex&&r.service_tier==='priority'}\"",
 	} {
 		data, err := consoleFiles.ReadFile(path)
 		if err != nil || !strings.Contains(string(data), want) {
@@ -24,8 +24,8 @@ func TestConsoleFastToggleSendsDefault(t *testing.T) {
 		}
 	}
 	data, _ := consoleFiles.ReadFile("console/console.js")
-	bind := consoleTextSection(t, string(data), "function bindRoleEntries(", "function roleBadges(")
-	requireConsoleSequence(t, bind, "for(const name of ['fast','context_tokens'])", ".onchange=()=>roleChanged(card)", "roleEffort(entry);markWindow(entry);")
+	bind := consoleTextSection(t, string(data), "function bindRoleEntries(", "function pickModel(")
+	requireConsoleSequence(t, bind, "[name=context_tokens]').onchange=()=>roleChanged(card)", "roleEffort(entry);markWindow(entry);")
 	if strings.Contains(bind, "autosave(") {
 		t.Fatal("initializing the off toggle must not enqueue a save")
 	}
