@@ -309,7 +309,7 @@ func assertDetailStaysInView(t *testing.T, css, js string) {
 	if strings.Contains(detail, "position:fixed") || strings.Contains(detail, "position:absolute") || !strings.Contains(detail, "width:48%") || !strings.Contains(detail, "min-width:520px") {
 		t.Fatal("desktop detail is not a split panel")
 	}
-	narrow := cssDeclBlock(t, css, "@media (width < 900px){#detail{")
+	narrow := cssDeclBlock(t, css, "@media (width < 900px){#detail,#page-detail{")
 	if !strings.Contains(narrow, "position:absolute") || !strings.Contains(narrow, "min-width:0") {
 		t.Fatal("narrow detail does not cover the body")
 	}
