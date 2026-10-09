@@ -88,7 +88,7 @@ func TestConsoleRolesListInvalid(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	c.models = func(context.Context, string, string) []string { return nil }
-	settings, err := consoleSettings(context.Background(), dir, c.models)
+	settings, err := consoleSettings(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

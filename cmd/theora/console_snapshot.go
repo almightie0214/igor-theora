@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -165,7 +166,19 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 		}
 		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks)})
 	}
+	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
 	return gs, ts, nil
+}
+
+func consoleGoalLess(a, b consoleRow) bool {
+	open := func(g consoleRow) bool { return g["status"] != "done" && g["status"] != "closed" }
+	if open(a) != open(b) {
+		return open(a)
+	}
+	if a["seq"] != b["seq"] {
+		return a["seq"].(int) > b["seq"].(int)
+	}
+	return a["id"].(string) < b["id"].(string)
 }
 
 func consoleTaskRow(t graph.Task, edges []graph.Edge, tasks []graph.Task) consoleRow {

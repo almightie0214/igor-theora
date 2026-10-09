@@ -185,8 +185,8 @@ func TestConsoleAccountQuotaCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := consoleRows(t, h, "/api/quotas")
-	if quotaRowChoice(rows, "codex") != "codex-2" || rows[0]["rank"] != float64(1) {
-		t.Fatal("fallback did not follow priority", rows)
+	if quotaRowChoice(rows, "codex") != "codex" || rows[0]["rank"] != float64(1) {
+		t.Fatal("exact key selection or priority incorrect", rows)
 	}
 	if quotaRowChoice(nil, "codex") != "" {
 		t.Fatal("empty quota selection")
@@ -208,7 +208,7 @@ func TestConsoleAccountQuotaCards(t *testing.T) {
 
 func checkQuotaSelections(t *testing.T, h http.Handler, statePath string) {
 	for _, tc := range []struct{ active, provider, want string }{
-		{"codex-2", "codex", "codex-2"}, {"", "codex", "codex"}, {"codex-2", "claude", "claude"}, {"", "missing", "codex"},
+		{"codex-2", "codex", "codex"}, {"", "codex-2", "codex-2"}, {"", "codex", "codex"}, {"codex-2", "claude", "claude"}, {"", "missing", "codex"},
 	} {
 		state := accountsState{Accounts: map[string]accountState{}}
 		if tc.active != "" {
@@ -242,6 +242,11 @@ func assertQuotaObservations(t *testing.T, rows []consoleRow) {
 
 // Assert the selection contract using real API rows; served JS is checked below.
 func quotaRowChoice(rows []consoleRow, provider string) string {
+	for _, row := range rows {
+		if row["key"] == provider {
+			return row["key"].(string)
+		}
+	}
 	var first consoleRow
 	for _, row := range rows {
 		if row["provider"] != provider {
@@ -265,12 +270,12 @@ func quotaRowChoice(rows []consoleRow, provider string) string {
 
 func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "rows.filter(q=>q.provider===provider)", "accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]",
-		"data-account=\"${esc(q.key)}\"", "${q.rank}. ${esc(q.name || q.key)}", "${accountBadge(q)}", "quotaWindows(q)", "esc(q.plan", "esc(q.credits", "relative(q.observed_at)", "esc(q.error)",
+	requireConsoleText(t, views, "rows.filter(q=>q.provider===choice)", "exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]",
+		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(q.name || q.key)}", "${accountBadge(q)}", "quotaWindows(q)", "esc(q.plan", "esc(q.credits", "relative(q.observed_at)", "esc(q.error)",
 		"rows.filter(q=>q.provider===provider && q.connected)", "data-usage-account", "accountPanel(q)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.esc(q.name || q.key)", "V.esc(q.key)",
-		"state.quotas.map(V.quotaDetails)", "$('page-summary').textContent=V.usageSummary(data.total)", "V.accountUsage(state.quotas)",
+		"state.quotas.map(row=>V.quotaDetails(row,q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "V.accountUsage(state.quotas)",
 		"'/api/usage?by='+(state.usage==='account'?'goal':state.usage)", "quota.dataset.quota", "remember('quota',state.quota)",
 		"new EventSource('/events')", "events.addEventListener('changed',()=>refresh())", "events.addEventListener('engine',()=>refresh())",
 		"get('/api/snapshot'),get('/api/quotas')", "await view(serial)", "async function refresh(reloadSettings=false)",
@@ -366,7 +371,11 @@ func checkQuotaChangedPath(t *testing.T, h http.Handler, c *consoleControl) {
 		t.Fatal("changed quota read called settings models")
 	}
 	consoleRows(t, h, "/api/settings")
-	if modelCalls == 0 {
-		t.Fatal("model counter does not observe settings")
+	if modelCalls != 0 {
+		t.Fatal("settings read queried models")
+	}
+	servedConsoleText(t, h, "/api/settings/models")
+	if modelCalls != 2 {
+		t.Fatal("model counter does not observe model candidates", modelCalls)
 	}
 }

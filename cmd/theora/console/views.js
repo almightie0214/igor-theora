@@ -29,7 +29,34 @@ export const relative = value => {
  }
  return `${Math.floor(abs/86400)}일 ${tail}`;
 };
-export const stamp = value => !value || String(value).startsWith('0001') ? '—' : new Date(value).toLocaleString();
+const pad = value => String(value).padStart(2,'0');
+function dateAt(at) {
+ if (!at || String(at).startsWith('0001')) return null;
+ const date=new Date(at);
+ return Number.isFinite(date.getTime())?date:null;
+}
+const hourMinute = date => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+export function clock(at) {
+ const date=dateAt(at);
+ return date?`${hourMinute(date)}:${pad(date.getSeconds())}`:'—';
+}
+export function stamp(at) {
+ const date=dateAt(at);
+ return date?`${String(date.getFullYear()).padStart(4,'0')}-${pad(date.getMonth()+1)}-${pad(date.getDate())} ${hourMinute(date)}`:'—';
+}
+export function resetText(at) {
+ const date=dateAt(at);
+ if (!date) return '—';
+ const absolute=`${pad(date.getMonth()+1)}/${pad(date.getDate())} ${hourMinute(date)}`;
+ const seconds=(date.getTime()-Date.now())/1000;
+ if (seconds<=0) return `리셋 지남 · ${absolute}`;
+ const days=Math.floor(seconds/86400), hours=Math.floor(seconds%86400/3600), minutes=Math.floor(seconds%3600/60);
+ let left='1분 이내';
+ if (days) left=`${days}일`+(hours?` ${hours}시간`:'');
+ else if (hours) left=`${hours}시간`+(minutes?` ${minutes}분`:'');
+ else if (minutes) left=`${minutes}분`;
+ return `${left} 후 · ${absolute}`;
+}
 export const taskKey = t => `${t.goal}/${t.id}`;
 export function taskLabel(task, withTitle=true) {
  const number = task.seq ? `T-${task.seq}` : task.id;
@@ -45,7 +72,7 @@ function goalCell(t) {
  return `${clipped(t.goal_title)}<small class="goal-number"><span class="mono clip" title="${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}">${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}</span>${t.closed?badge('closed'):''}</small>`;
 }
 export function boardTable() {
- return `<table id="board" class="task-table"><thead><tr>${['Goal','ID','제목','상태','Attempt','Touches','갱신'].map((x,i)=>`<th class="${i>3?'col-extra':''}">${x}</th>`).join('')}</tr></thead><tbody></tbody></table><div id="board-empty" class="empty" hidden>Task가 없습니다.</div>`;
+ return `<table id="board" class="task-table"><thead><tr>${['Goal','ID','제목','상태','Attempt','Touches','갱신'].map((x,i)=>`<th class="${i===0||i>3?'narrow-hide ':''}${i>3?'col-extra':''}${i===2?' title-col':''}">${x}</th>`).join('')}</tr></thead><tbody></tbody></table><div id="board-empty" class="empty" hidden>Task가 없습니다.</div>`;
 }
 export function groupRow(status,count,collapsed,columns) {
  return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}"><span>${collapsed?'▸':'▾'}</span><i class="dot ${status}"></i><strong>${status[0].toUpperCase()+status.slice(1)}</strong><span class="count">${count}</span></button></td>`;
@@ -55,10 +82,10 @@ export function taskRow(t, tasks) {
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
  if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{const dep=tasks.find(d=>d.goal===t.goal && d.id===id);return dep?taskLabel(dep,false):id;}).join(', ');
- return `<td>${goalCell(t)}</td><td class="mono">${clipped(taskLabel(t,false))}</td><td class="task-title">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra mono">${t.attempt}</td><td class="col-extra mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+ return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
 }
 export function detailFacts(task) {
- const actions=task.status==='blocked'?actionButton('재시도','retry')+((task.blocked_reason||'').startsWith('needs_input:')?actionButton('답변','answer','class="btn-accent"'):''):task.status==='running'?actionButton('지시','tell'):'';
+ const actions=task.status==='blocked'?actionButton('재시도','retry'):'';
  return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i><span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
 }
 export function eventChip(e) {
@@ -66,22 +93,23 @@ export function eventChip(e) {
  if(e.kind==='stage_start')tone='start';
  if(['model_request','model_response'].includes(e.kind))tone='model';
  if(e.kind==='note')tone='note';
- if(e.kind==='needs_input'||e.label==='needs_input'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
+ if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
  return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(e.label)}</span>`;
 }
 export function quotaWindows(q) {
- return (q.windows||[]).map(w=>`<div class="quota-window ${w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':''}"><div class="row"><span class="badge">${esc(w.label)}</span><strong>${w.used_percent}%</strong></div><progress max="100" value="${w.used_percent}"></progress><small title="${esc(stamp(w.resets_at))}">리셋 ${relative(w.resets_at)}</small></div>`).join('') || '<small>한도 정보 없음</small>';
+ return (q.windows||[]).map(w=>`<div class="quota-window ${w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':''}"><div class="row"><span class="badge">${esc(w.label)}</span><strong>${w.used_percent}%</strong></div><progress max="100" value="${w.used_percent}"></progress><small title="${esc(stamp(w.resets_at))}">${esc(resetText(w.resets_at))}</small></div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
  const text=a.state==='active'?'사용 중':a.state==='exhausted'?`한도 소진${a.until?' · '+stamp(a.until)+'까지':''}`:a.state==='rejected'?`거부됨${a.reason?' · '+a.reason.split('\n')[0]:''}`:'대기';
  return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}">${esc(text)}</span>`;
 }
-export function quotaChoice(rows,provider) {
- const accounts=rows.filter(q=>q.provider===provider);
- return accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0];
+export function quotaChoice(rows,choice) {
+ const exact=rows.find(q=>q.key===choice);
+ const accounts=rows.filter(q=>q.provider===choice);
+ return exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0];
 }
-export function quotaDetails(q) {
- return `<div class="card" data-account="${esc(q.key)}"><div class="row"><strong>${esc(q.provider)} · ${q.rank}. ${esc(q.name || q.key)}</strong>${accountBadge(q)}<span>${q.connected?'● 연결됨':'○ 연결 안 됨'}</span></div><small>${esc(q.key)}</small>${quotaWindows(q)}<small>플랜 ${esc(q.plan||'—')}${q.provider==='codex'?' · credits '+esc(q.credits||'—'):''}</small><small>관측 ${relative(q.observed_at)}</small>${(q.windows||[]).map(w=>`<small>${esc(w.label)} 리셋 ${esc(stamp(w.resets_at))}</small>`).join('')}<p class="warning">${esc(q.error)}</p>${q.error?`<small>오류 ${stamp(q.error_at)}</small>`:''}${!q.connected?'<a href="/settings/accounts">계정 연결 설정 →</a>':''}</div>`;
+export function quotaDetails(q,selected) {
+ return `<div class="card ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button"><div class="row"><strong>${esc(q.provider)} · ${q.rank}. ${esc(q.name || q.key)}</strong>${accountBadge(q)}<span>${q.connected?'● 연결됨':'○ 연결 안 됨'}</span></div><small>${esc(q.key)}</small>${quotaWindows(q)}<small>플랜 ${esc(q.plan||'—')}${q.provider==='codex'?' · credits '+esc(q.credits||'—'):''}</small><small>관측 ${relative(q.observed_at)}</small><p class="warning">${esc(q.error)}</p>${q.error?`<small>오류 ${stamp(q.error_at)}</small>`:''}${!q.connected?'<a href="/settings/accounts">계정 연결 설정 →</a>':''}</div>`;
 }
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
@@ -89,11 +117,11 @@ const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${
 export function accountUsage(rows) {
  return `<table class="account-usage"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th></tr></thead><tbody>${['codex','claude','xai'].map(provider=>{
   const accounts=rows.filter(q=>q.provider===provider && q.connected);
-  return `<tr class="group"><td colspan="3"><i class="dot provider-${provider}"></i> ${providerName(provider)} <span class="count">${accounts.length}</span></td></tr>`+(accounts.length?accounts.map(q=>`<tr data-usage-account="${esc(q.key)}" tabindex="0" role="button"><td><strong>${esc(q.name||q.key)}</strong><small class="mono clip" title="${esc(q.key)}">${esc(q.key)}</small></td><td>${(q.windows||[]).map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${w.used_percent}%</strong><small>${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>'}</td><td>${(q.windows||[]).map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${relative(w.resets_at)}</div>`).join('')||'—'}</td></tr>`).join(''):`<tr><td colspan="3" class="muted"><code>계정 없음 · theora login --provider ${provider}</code> <a href="/settings/accounts">설정 →</a></td></tr>`);
+  return `<tr class="group"><td colspan="3"><i class="dot provider-${provider}"></i> ${providerName(provider)} <span class="count">${accounts.length}</span></td></tr>`+(accounts.length?accounts.map(q=>`<tr data-usage-account="${esc(q.key)}" tabindex="0" role="button"><td><strong>${esc(q.name||q.key)}</strong><small class="mono clip" title="${esc(q.key)}">${esc(q.key)}</small></td><td>${(q.windows||[]).map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${w.used_percent}%</strong><small>${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>'}</td><td>${(q.windows||[]).map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'}</td></tr>`).join(''):`<tr><td colspan="3" class="muted"><code>계정 없음 · theora login --provider ${provider}</code> <a href="/settings/accounts">설정 →</a></td></tr>`);
  }).join('')}</tbody></table>`;
 }
 export function accountPanel(q) {
- return `<div class="detail-context">${providerName(q.provider)} · ${esc(q.plan||'—')}</div><h2>${esc(q.name||q.key)}</h2><nav class="panel-tabs"><button class="active">분석</button></nav>${(q.windows||[]).map(w=>`<section class="quota-analysis ${quotaTone(w)}"><div class="row"><span>쿼터 · ${esc(w.label)}</span><strong>${w.used_percent}%</strong></div><progress max="100" value="${w.used_percent}"></progress><small>${quotaValue(w)}</small></section>`).join('')||empty('한도 정보 없음')}<dl class="overview-values"><dt>플랜</dt><dd>${esc(q.plan||'—')}</dd>${q.provider==='codex'?`<dt>credits</dt><dd>${esc(q.credits||'—')}</dd>`:''}${(q.windows||[]).map(w=>`<dt>리셋 · ${esc(w.label)}</dt><dd>${relative(w.resets_at)} · ${esc(stamp(w.resets_at))}</dd>`).join('')}<dt>관측 시각</dt><dd title="${esc(stamp(q.observed_at))}">${relative(q.observed_at)}</dd><dt>마지막 조회 오류</dt><dd class="error-text">${esc(q.error)||'—'}${q.error?`<small title="${esc(stamp(q.error_at))}">${relative(q.error_at)}</small>`:''}</dd></dl>`;
+ return `<div class="detail-context">${providerName(q.provider)} · ${esc(q.plan||'—')}</div><h2>${esc(q.name||q.key)}</h2><nav class="panel-tabs"><button class="active">분석</button></nav>${(q.windows||[]).map(w=>`<section class="quota-analysis ${quotaTone(w)}"><div class="row"><span>쿼터 · ${esc(w.label)}</span><strong>${w.used_percent}%</strong></div><progress max="100" value="${w.used_percent}"></progress><small>${quotaValue(w)}</small></section>`).join('')||empty('한도 정보 없음')}<dl class="overview-values"><dt>플랜</dt><dd>${esc(q.plan||'—')}</dd>${q.provider==='codex'?`<dt>credits</dt><dd>${esc(q.credits||'—')}</dd>`:''}${(q.windows||[]).map(w=>`<dt>리셋 · ${esc(w.label)}</dt><dd>${esc(resetText(w.resets_at))}</dd>`).join('')}<dt>관측 시각</dt><dd title="${esc(stamp(q.observed_at))}">${relative(q.observed_at)}</dd><dt>마지막 조회 오류</dt><dd class="error-text">${esc(q.error)||'—'}${q.error?`<small title="${esc(stamp(q.error_at))}">${relative(q.error_at)}</small>`:''}</dd></dl>`;
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
@@ -158,7 +186,7 @@ export function releaseCard(r, project) {
 }
 export function doneTable(data) {
  const start=data.rows.length?(data.page-1)*50+1:0, end=data.rows.length?start+data.rows.length-1:0;
- return `${data.rows.length?`<table class="task-table done-table"><thead><tr><th>Goal</th><th>ID</th><th>제목</th><th class="detail-only">상태</th><th class="col-extra">Attempt</th><th class="col-extra">Commit</th><th class="col-extra">완료</th></tr></thead><tbody>${data.rows.map(t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td>${goalCell(t)}</td><td class="mono">${taskLink(t,false)}</td><td class="task-title">${clipped(t.title)}</td><td class="detail-only">${badge(t.status)}</td><td class="col-extra mono">${t.attempt}</td><td class="col-extra mono" title="${esc(t.merged_commit)}">${esc(t.merged_commit.slice(0,12))}</td><td class="col-extra muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td></tr>`).join('')}</tbody></table>`:empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
+ return `${data.rows.length?`<table class="task-table done-table"><thead><tr><th class="narrow-hide">Goal</th><th>ID</th><th class="title-col">제목</th><th class="detail-only narrow-hide">상태</th><th class="col-extra narrow-hide">Attempt</th><th class="col-extra narrow-hide">Commit</th><th class="col-extra completed">완료</th></tr></thead><tbody>${data.rows.map(t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td class="detail-only narrow-hide">${badge(t.status)}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono" title="${esc(t.merged_commit)}">${esc(t.merged_commit.slice(0,12))}</td><td class="col-extra completed muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td></tr>`).join('')}</tbody></table>`:empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
@@ -220,5 +248,5 @@ export function settings(data,tab) {
  if (tab==='roles') body=roleCards(data.roles,data.models,data.roles_inherited,data.accounts);
  if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
  const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['notify','알림']];
- return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small><small>실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용</small></div>${actionButton('저장','roles',`id="save-roles" class="btn-accent" disabled`)}</div>${body}<hr>${actionButton('UI 종료','ui-stop')}</div></div>`;
+ return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small><small>실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용</small></div>${actionButton('저장','roles',`id="save-roles" class="btn-accent" disabled`)}</div>${body}</div></div>`;
 }
