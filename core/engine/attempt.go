@@ -54,6 +54,13 @@ type attemptState struct {
 	job                                       *job
 }
 
+// Non-review rounds submit no dispositions; retain the last finding response.
+func (a *attemptState) keepReviewDispositions() {
+	if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
+		a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
+	}
+}
+
 func (e *Engine) newAttempt(task graph.Task, prior *attemptState) *attemptState {
 	if prior != nil {
 		return prior
@@ -143,9 +150,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
-			if len(a.findings) > 0 && len(a.submit.Dispositions) > 0 {
-				a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-			}
+			a.keepReviewDispositions()
 			a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 			a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
 		} else {

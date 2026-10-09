@@ -115,6 +115,7 @@ func (e *Engine) openConflict(ctx context.Context, a *attemptState, head string,
 
 func (e *Engine) continueConflictRound(a *attemptState) {
 	tree := a.conflictTree
+	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
 	a.entry, a.restartedMerge, a.fromReview = "implement", false, false
 	a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
@@ -179,6 +180,7 @@ func applyConflictNext(a *attemptState, run store.Run) error {
 	if len(next.Base) != 40 || len(next.PreviousBase) != 40 || len(next.PreviousCandidate) != 40 || next.Candidate != "" {
 		return fmt.Errorf("run %d invalid conflict continue", run.ID)
 	}
+	a.keepReviewDispositions()
 	a.conflictTree = &mergedTree{Next: *next, Round: run.Round}
 	a.mergedTree = nil
 	a.base, a.candidate, a.fromReview = next.Base, "", false

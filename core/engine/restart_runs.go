@@ -156,9 +156,7 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 		return applyCaptureResult(a, run, value)
 	case "gate":
 		a.gateOutput, a.fromReview = value.Output, false
-		if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
-			a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-		}
+		a.keepReviewDispositions()
 	case "review":
 		if !sameAsInterrupted(run) || value.Verdict != "" {
 			a.findings, a.fromReview = value.Findings, true
