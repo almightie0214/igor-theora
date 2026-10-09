@@ -79,8 +79,11 @@ func TestConsoleLogConcurrentRuns(t *testing.T) {
 		done <- nil
 	}()
 	defer func() {
+		// Seeing the last event does not mean AppendEvent has returned from
+		// its commit. Join the writer before cancelling its context.
+		err := <-done
 		cancel()
-		if err := <-done; err != nil {
+		if err != nil {
 			t.Error(err)
 		}
 	}()
