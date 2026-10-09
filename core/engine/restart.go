@@ -45,7 +45,7 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 				data = string(encoded)
 			}
 			if outputOnlyEvent(events) {
-				encoded, err := withBoolField([]byte(data), "output_only")
+				encoded, err := withBoolField(normalizeResult(data), "output_only")
 				if err != nil {
 					return err
 				}
@@ -57,6 +57,15 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 		}
 	}
 	return nil
+}
+
+// normalizeResult turns a missing run result into JSON null so field updates
+// can be recorded after a process death before FinishRun.
+func normalizeResult(data string) []byte {
+	if data == "" {
+		return []byte("null")
+	}
+	return []byte(data)
 }
 
 func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptState, error) {

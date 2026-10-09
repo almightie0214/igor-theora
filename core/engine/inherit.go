@@ -277,7 +277,7 @@ func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo *gitops
 	if err := carryDirty(ctx, repo, source.path, a.task.GoalID, a.task.ID, source.attempt); err != nil {
 		return false, err
 	}
-	merged, oldBase, err := e.mergeIfMoved(ctx, repo, source.path, source.base)
+	merged, incorporated, err := e.mergeIfMoved(ctx, repo, source.path, source.base)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
 			e.warnInherit(a, skip.reason)
@@ -285,20 +285,22 @@ func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo *gitops
 		}
 		return false, err
 	}
-	return e.finishAdopt(ctx, a, repo, runs, source.attempt, source.base, merged, oldBase)
+	return e.finishAdopt(ctx, a, repo, runs, source.attempt, source.base, merged, incorporated)
 }
 
-func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, from int, oldBase string, merged bool, mergedFrom string) (bool, error) {
-	head, err := repo.Head(ctx)
-	if err != nil {
-		return false, err
+func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, from int, oldBase string, merged bool, incorporated string) (bool, error) {
+	if incorporated == "" {
+		return false, errors.New("incorporated head missing")
+	}
+	if e.afterSelectedHead != nil {
+		e.afterSelectedHead(ctx, incorporated)
 	}
 	treeHead, err := repo.WorktreeHead(ctx, a.worktree)
 	if err != nil {
 		return false, err
 	}
-	a.base = head
-	conv, continued, talkID := e.bindTalk(ctx, a, runs, from, treeHead, oldBase, merged, mergedFrom)
+	a.base = incorporated
+	conv, continued, talkID := e.bindTalk(ctx, a, runs, from, treeHead, oldBase, merged, oldBase)
 	a.conversation = conv
 	a.outputOnly = continued
 	inherited := map[string]any{

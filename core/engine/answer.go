@@ -43,12 +43,34 @@ func (e *Engine) unansweredImplement(ctx context.Context, runs []store.Run) (*st
 	if err != nil {
 		return nil, err
 	}
-	for _, event := range events {
-		if event.Kind == agent.ModelRequest {
-			return nil, nil
-		}
+	main, err := hasMainRequest(events)
+	if err != nil || main {
+		return nil, err
 	}
 	return e.answeredNeedsInput(ctx, runs, last)
+}
+
+// hasMainRequest reports a conversation request. A compaction delta uses the
+// same event kind but is not a main implementation request (§17.16).
+func hasMainRequest(events []store.Event) (bool, error) {
+	requests, err := RunRequests(events)
+	if err != nil {
+		return false, err
+	}
+	index := 0
+	for _, event := range events {
+		if event.Kind != agent.ModelRequest {
+			continue
+		}
+		if index >= len(requests) {
+			return false, fmt.Errorf("request assembly length mismatch")
+		}
+		if requests[index].Instructions != agent.CheckpointInstructions {
+			return true, nil
+		}
+		index++
+	}
+	return false, nil
 }
 
 func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start store.Run) (*store.Run, error) {

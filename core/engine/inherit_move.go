@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -93,7 +94,7 @@ func (e *Engine) startMove(ctx context.Context, a *attemptState, source treeSour
 }
 
 func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, note moveNote) (bool, error) {
-	merged, oldBase, err := e.finishMoveSteps(ctx, a, repo, note)
+	merged, incorporated, err := e.finishMoveSteps(ctx, a, repo, note)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
 			e.warnInherit(a, skip.reason)
@@ -110,7 +111,7 @@ func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo *gitops
 	if err := e.writeMoveDone(ctx, a, note.JournalRun, "inherited"); err != nil {
 		return false, err
 	}
-	return e.finishAdopt(ctx, a, repo, runs, note.From, note.Base, merged, oldBase)
+	return e.finishAdopt(ctx, a, repo, runs, note.From, note.Base, merged, incorporated)
 }
 
 func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo *gitops.Repo, note moveNote) (bool, string, error) {
@@ -211,6 +212,9 @@ func journalReady(ctx context.Context, repo *gitops.Repo, note moveNote, fromPat
 	if !ok || registered != branch {
 		return inheritSkip{"worktree registration does not match journal"}
 	}
+	if err := journalOwner(ctx, repo, note, fromPath, toPath, pathDone, branchDone); err != nil {
+		return err
+	}
 	if note.Commit == "" {
 		return inheritSkip{"recorded commit missing"}
 	}
@@ -274,30 +278,82 @@ func (e *Engine) mergeIfMoved(ctx context.Context, repo *gitops.Repo, worktree, 
 		return false, "", err
 	}
 	if recordedBase == "" || head == recordedBase {
-		return false, recordedBase, nil
+		return false, head, nil
 	}
 	if err := repo.MergeHead(ctx, worktree, head); err != nil {
 		var conflict *gitops.ErrMergeConflict
 		if errors.As(err, &conflict) {
-			return false, recordedBase, inheritSkip{"merge conflict"}
+			return false, "", inheritSkip{"merge conflict"}
 		}
-		return false, recordedBase, err
+		return false, "", err
 	}
-	return true, recordedBase, nil
+	return true, head, nil
+}
+
+// journalOwner requires an ownership marker that belongs to this move.
+// Rename leaves the source marker naming the old branch. A move leaves that
+// marker beside the old path until the destination marker is written.
+func journalOwner(ctx context.Context, repo *gitops.Repo, note moveNote, fromPath, toPath string, pathDone, branchDone bool) error {
+	path := fromPath
+	if pathDone {
+		path = toPath
+	}
+	_, owner, err := repo.Registration(ctx, path)
+	if err != nil {
+		return err
+	}
+	if ownerAcceptable(owner, note, pathDone, branchDone) {
+		return nil
+	}
+	if pathDone && strings.TrimSpace(owner) == "" {
+		_, previous, err := repo.Registration(ctx, fromPath)
+		if err != nil {
+			return err
+		}
+		if previous == note.FromBranch {
+			return nil
+		}
+	}
+	return inheritSkip{"worktree ownership does not match journal"}
+}
+
+func ownerAcceptable(owner string, note moveNote, pathDone, branchDone bool) bool {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return false
+	}
+	if !pathDone && !branchDone {
+		return owner == note.FromBranch
+	}
+	if pathDone {
+		return owner == note.ToBranch
+	}
+	return owner == note.FromBranch || owner == note.ToBranch
 }
 
 func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo *gitops.Repo, note moveNote) error {
-	for _, attempt := range []int{note.From, note.To} {
-		path := treePathOf(e, a, attempt)
+	fromPath, toPath := treePathOf(e, a, note.From), treePathOf(e, a, note.To)
+	for _, path := range []string{fromPath, toPath} {
 		if path == "" {
 			continue
 		}
-		if err := dropJournalPath(ctx, repo, path, note); err != nil {
+		if err := dropJournalPath(ctx, repo, path, note, fromPath, toPath); err != nil {
 			return err
 		}
 	}
+	return deleteFreeBranches(ctx, repo, note, fromPath, toPath)
+}
+
+func deleteFreeBranches(ctx context.Context, repo *gitops.Repo, note moveNote, fromPath, toPath string) error {
 	for _, branch := range []string{note.FromBranch, note.ToBranch} {
 		if branch == "" {
+			continue
+		}
+		checked, err := branchCheckedOut(ctx, repo, branch, fromPath, toPath)
+		if err != nil {
+			return err
+		}
+		if checked {
 			continue
 		}
 		if err := repo.DeleteTaskBranch(ctx, branch); err != nil {
@@ -307,15 +363,62 @@ func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo *gitops.
 	return nil
 }
 
-func dropJournalPath(ctx context.Context, repo *gitops.Repo, path string, note moveNote) error {
+func branchCheckedOut(ctx context.Context, repo *gitops.Repo, branch, fromPath, toPath string) (bool, error) {
+	for _, path := range []string{fromPath, toPath} {
+		if path == "" {
+			continue
+		}
+		registered, ok, err := repo.RegisteredBranch(ctx, path)
+		if err != nil {
+			return false, err
+		}
+		if ok && registered == branch {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func dropJournalPath(ctx context.Context, repo *gitops.Repo, path string, note moveNote, fromPath, toPath string) error {
 	branch, ok, err := repo.RegisteredBranch(ctx, path)
 	if err != nil {
 		return err
 	}
-	if ok && (branch == note.FromBranch || branch == note.ToBranch) {
-		return repo.RemoveRegistered(ctx, path)
+	if !ok || (branch != note.FromBranch && branch != note.ToBranch) {
+		return repo.RemoveOwner(path)
 	}
-	return repo.RemoveOwner(path)
+	owned, err := journalOwned(ctx, repo, note, path, fromPath, toPath)
+	if err != nil || !owned {
+		return err
+	}
+	return repo.RemoveRegistered(ctx, path)
+}
+
+func journalOwned(ctx context.Context, repo *gitops.Repo, note moveNote, path, fromPath, toPath string) (bool, error) {
+	_, owner, err := repo.Registration(ctx, path)
+	if err != nil {
+		return false, err
+	}
+	if ownedByJournal(owner, note) {
+		return true, nil
+	}
+	if strings.TrimSpace(owner) != "" {
+		return false, nil
+	}
+	other := toPath
+	if path == toPath {
+		other = fromPath
+	}
+	_, previous, err := repo.Registration(ctx, other)
+	if err != nil {
+		return false, err
+	}
+	return ownedByJournal(previous, note), nil
+}
+
+func ownedByJournal(owner string, note moveNote) bool {
+	owner = strings.TrimSpace(owner)
+	return owner == note.FromBranch || owner == note.ToBranch
 }
 
 func treePathOf(e *Engine, a *attemptState, attempt int) string {
