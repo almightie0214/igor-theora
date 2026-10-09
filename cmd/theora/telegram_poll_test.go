@@ -153,7 +153,7 @@ func TestTelegramStatusMessage(t *testing.T) {
 	}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 42}, Text: "/status"}})
 	text := api.sends[0]["text"].(string)
-	for _, part := range []string{"엔진 stopped", "받은편지함 1개", "g/t 어느 쪽?", "codex 1주 88.0%", "리셋", "관측"} {
+	for _, part := range []string{"엔진 stopped", "받은편지함 1개", "T-2 어느 쪽?", "codex 1주 88.0%", "리셋", "관측"} {
 		if !strings.Contains(text, part) {
 			t.Fatal(part, text)
 		}

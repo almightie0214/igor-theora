@@ -1,6 +1,7 @@
 {
   "id": "p2-gate",
-  "title": "merge gate를 프로젝트에 커밋된 theora.gate.json으로 (DESIGN §16.6)",
+  "title": "프로젝트 파일로 병합 게이트 실행 (§16.6)",
+  "summary": "merge gate를 프로젝트에 커밋된 theora.gate.json으로 (DESIGN §16.6)",
   "spec": "docs/core/DESIGN.md §16.6과 그에 맞춰 고친 §2.1·§6·§10·§11·§12를 구현한다. 각 Task는 자기 항목과 이 문장들만 근거로 삼고 다른 Task 범위를 미리 구현하지 않는다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 포맷·vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
   "tasks": [
     {

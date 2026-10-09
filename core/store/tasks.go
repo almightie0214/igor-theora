@@ -21,7 +21,7 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 	}
 	defer rollback(tx, &err)
 	now := timestamp(time.Now())
-	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,created_at) VALUES(?,?,?,?)", goal.ID, goal.Title, goal.Spec, now); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,summary,seq,created_at) SELECT ?,?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals", goal.ID, goal.Title, goal.Spec, goal.Summary, now); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
 	for _, task := range tasks {
@@ -39,8 +39,8 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 		if err != nil {
 			return fmt.Errorf("encode touches: %w", err)
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,status,attempt,blocked_reason,merged_commit,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?)`, task.GoalID, task.ID, task.Title, task.Spec, string(data), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,status,attempt,blocked_reason,merged_commit,seq,created_at,updated_at)
+			SELECT ?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
 		if err != nil {
 			return fmt.Errorf("insert task %s: %w", task.ID, err)
 		}
@@ -75,12 +75,13 @@ func checkNewTask(task graph.Task) error {
 	return nil
 }
 
-const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches"
+const goalColumns = "id,title,spec,summary,seq"
+const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
 	var touches string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches); err != nil {
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}
@@ -201,16 +202,16 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 }
 
 func (s *Store) Goals(ctx context.Context) ([]graph.Goal, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,title,spec FROM goals WHERE id!='theora-briefer' ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE id!='theora-briefer' ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("query goals: %w", err)
 	}
 	defer rows.Close()
 	var goals []graph.Goal
 	for rows.Next() {
-		var goal graph.Goal
-		if err := rows.Scan(&goal.ID, &goal.Title, &goal.Spec); err != nil {
-			return nil, fmt.Errorf("read goal: %w", err)
+		goal, err := scanGoal(rows)
+		if err != nil {
+			return nil, err
 		}
 		goals = append(goals, goal)
 	}

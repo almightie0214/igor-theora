@@ -37,6 +37,20 @@ func latestPrepareIndex(runs []store.Run) int {
 }
 
 func checkImplementOrder(runs []store.Run) error {
+	ordered := make([]store.Run, 0, len(runs))
+	for i, run := range runs {
+		if integrationGate(run) {
+			if i == 0 || run.Round != runs[i-1].Round || (runs[i-1].Stage != "merge" && !integrationGate(runs[i-1])) {
+				return fmt.Errorf("integration gate %d outside merge", run.ID)
+			}
+			continue
+		}
+		ordered = append(ordered, run)
+	}
+	return checkOrderedRuns(ordered)
+}
+
+func checkOrderedRuns(runs []store.Run) error {
 	for i, run := range runs {
 		if run.Round < 1 {
 			return fmt.Errorf("invalid round in run %d", run.ID)
@@ -174,6 +188,8 @@ func validImplementStep(prev, run store.Run) bool {
 		return prev.Failure == graph.GateFailed
 	case "review":
 		return prev.Failure == graph.ReviewRejected
+	case "merge":
+		return mergeContinue(prev) != nil
 	}
 	return false
 }

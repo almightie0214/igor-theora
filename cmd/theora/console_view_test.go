@@ -104,13 +104,13 @@ func checkAccountRowAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views,
 		"if (tab==='accounts') body=accountGroups(data)", "data.accounts.filter(a=>a.provider===provider)",
-		"accounts.map((a,i)=>accountRow(a,i,accounts.length))", "${a.rank}. ${esc(a.name)}", "${accountBadge(a)}",
+		"accounts.map((a,i)=>accountRow(a,i,accounts.length))", "${a.rank}. ${esc(a.name||a.key)}", "${accountBadge(a)}",
 		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "${esc(a.account_id)}", "토큰 만료 ${esc(stamp(a.expires_at))}", "다음 사용 때 갱신", "!tokenAt.startsWith('0001')", "${attrs} data-step=\"-1\"", "${attrs} data-step=\"1\"",
 		"a.provider==='codex'", "Date.parse(a.subscription_until)<=Date.now()", "${expired?'warning':''}", "구독 만료 ${esc(stamp(a.subscription_until))}",
 		"a.state==='active'?'사용 중'", "한도 소진", "stamp(a.until)", "a.state==='rejected'", "a.reason.split('\\n')[0]", "'대기'",
 		"actionButton('↑','provider-order'", "data-step=\"-1\"", "index===0?'disabled'",
 		"actionButton('↓','provider-order'", "data-step=\"1\"", "index===count-1?'disabled'",
-		"actionButton('연결 해제','provider-disconnect',attrs)", "actionButton('계정 추가','provider-connect'",
+		"actionButton('연결 해제','provider-disconnect',attrs+' class=\"btn-danger\"')", "actionButton('계정 추가','provider-connect'",
 		"data.login_error?.provider===provider", "role=\"alert\"", "esc(error.message)", "stamp(error.at)", "esc(a.error)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "JSON.stringify(data)", "action==='provider-order'", "state.settings.accounts.filter(a=>a.provider===provider).map(a=>a.key)",
@@ -267,10 +267,10 @@ func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "rows.filter(q=>q.provider===provider)", "accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]",
 		"data-account=\"${esc(q.key)}\"", "${q.rank}. ${esc(q.name || q.key)}", "${accountBadge(q)}", "quotaWindows(q)", "esc(q.plan", "esc(q.credits", "relative(q.observed_at)", "esc(q.error)",
-		"rows.filter(q=>q.provider===provider).map(quotaDetails)")
+		"rows.filter(q=>q.provider===provider && q.connected)", "data-usage-account", "accountPanel(q)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.esc(q.name || q.key)", "V.esc(q.key)",
-		"state.quotas.map(V.quotaDetails)", "V.usageSummary(data.total)+V.accountUsage(state.quotas)",
+		"state.quotas.map(V.quotaDetails)", "$('page-summary').textContent=V.usageSummary(data.total)", "V.accountUsage(state.quotas)",
 		"'/api/usage?by='+(state.usage==='account'?'goal':state.usage)", "quota.dataset.quota", "remember('quota',state.quota)",
 		"new EventSource('/events')", "events.addEventListener('changed',()=>refresh())", "events.addEventListener('engine',()=>refresh())",
 		"get('/api/snapshot'),get('/api/quotas')", "await view(serial)", "async function refresh(reloadSettings=false)",

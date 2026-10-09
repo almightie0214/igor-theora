@@ -21,12 +21,19 @@ import (
 )
 
 func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {
+	if len(args) > 0 {
+		id, err := resolveGoalArg(ctx, s, args[0])
+		if err != nil {
+			return err
+		}
+		args = []string{id}
+	}
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return err
 	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "ID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
+	fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
 	found := len(args) == 0
 	for _, goal := range goals {
 		if len(args) > 0 && goal.ID != args[0] {
@@ -37,7 +44,7 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(table, "%s\t%s\t-\t-\t-\t-\n", goal.ID, graph.GoalStatus(tasks))
+		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t-\t-\n", goal.Seq, goal.ID, graph.GoalStatus(tasks))
 		for _, task := range tasks {
 			if err := taskRow(ctx, s, task, table); err != nil {
 				return err
@@ -279,7 +286,11 @@ func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Wr
 func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writer) error {
 	goal := ""
 	if len(args) > 0 {
-		goal = args[0]
+		id, err := resolveGoalArg(ctx, s, args[0])
+		if err != nil {
+			return err
+		}
+		goal = id
 	}
 	rows, err := s.Usage(ctx, goal)
 	if err != nil {
@@ -309,7 +320,7 @@ func taskRow(ctx context.Context, s *store.Store, task graph.Task, out io.Writer
 	if len(runs) > 0 {
 		stage = runs[len(runs)-1].Stage
 	}
-	_, err = fmt.Fprintf(out, "%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.GoalID, task.ID, task.Status, task.Attempt, stage, displayCell(task.BlockedReason), displayCell(task.MergedCommit))
+	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, task.Status, task.Attempt, stage, displayCell(task.BlockedReason), displayCell(task.MergedCommit))
 	return err
 }
 
@@ -334,7 +345,7 @@ type logEntry struct {
 }
 
 func logOutput(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
-	ref, err := taskReference(a.values[0])
+	ref, err := resolveTaskArg(ctx, s, a.values[0])
 	if err != nil {
 		return 2, err
 	}

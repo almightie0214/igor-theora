@@ -136,6 +136,12 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 		return err
 	}
 	if prior == nil {
+		prior, err = e.answeredImplement(ctx, task)
+		if err != nil {
+			return err
+		}
+	}
+	if prior == nil {
 		prior, err = e.providerEntry(ctx, task)
 		if err != nil {
 			return err

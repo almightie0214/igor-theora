@@ -12,7 +12,7 @@ import (
 )
 
 // UpdateGoal validates the same JSON as goal add, then atomically changes only
-// titles and specs. The count is changed records (one Goal and/or its Tasks),
+// titles, summary and specs. The count is changed records (one Goal and/or its Tasks),
 // not changed fields. Existing attempt packets are value snapshots; subsequent
 // attempts read the new values through Goals and Task.
 func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
@@ -29,12 +29,15 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 	}
 	defer rollback(tx, &err)
 	var old graph.Goal
-	err = tx.QueryRowContext(ctx, "SELECT id,title,spec FROM goals WHERE id=?", goal.ID).Scan(&old.ID, &old.Title, &old.Spec)
+	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary FROM goals WHERE id=?", goal.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, &graph.SpecError{Rule: "goal_unregistered", Path: "$.id", Detail: "goal is not registered"}
 	}
 	if err != nil {
 		return 0, fmt.Errorf("read goal for update: %w", err)
+	}
+	if !goal.SummarySet {
+		goal.Summary = old.Summary
 	}
 	changed, err := goalUpdateTasks(ctx, tx, goal.ID, tasks)
 	if err != nil {
@@ -55,9 +58,9 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 
 func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, tasks, changed []graph.Task, by string, now time.Time) (int, error) {
 	count := len(changed)
-	goalChanged := old.Title != goal.Title || old.Spec != goal.Spec
+	goalChanged := old.Title != goal.Title || old.Spec != goal.Spec || old.Summary != goal.Summary
 	if goalChanged {
-		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=? WHERE id=?", goal.Title, goal.Spec, goal.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=?,summary=? WHERE id=?", goal.Title, goal.Spec, goal.Summary, goal.ID); err != nil {
 			return 0, fmt.Errorf("update goal: %w", err)
 		}
 		count++
@@ -73,6 +76,9 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, task
 		fields := make(map[string]any)
 		if goalChanged {
 			fields["goal"] = map[string]string{"title": goal.Title, "spec": goal.Spec}
+			if old.Summary != goal.Summary {
+				fields["goal"].(map[string]string)["summary"] = goal.Summary
+			}
 		}
 		if value, ok := taskChanges[task.ID]; ok {
 			fields["task"] = value

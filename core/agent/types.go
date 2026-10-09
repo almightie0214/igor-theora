@@ -125,7 +125,10 @@ type Question struct {
 
 type RunError struct {
 	Failure string
-	Cause   error
+	// Budget is "limit" for a time or token ceiling and "context" for an
+	// input-size ceiling. Empty means the run did not record a cause.
+	Budget string
+	Cause  error
 }
 
 func (e *RunError) Error() string {

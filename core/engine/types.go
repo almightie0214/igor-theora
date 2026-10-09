@@ -165,6 +165,9 @@ type Engine struct {
 	buildHead, buildTried   string
 	building                *buildJob
 	switching               *buildReady
+	// afterSelectedHead runs after an inherit merge selects the incorporated
+	// integration head and before that head is recorded as the prepare base.
+	afterSelectedHead func(ctx context.Context, head string)
 }
 
 func New(deps Deps) *Engine {

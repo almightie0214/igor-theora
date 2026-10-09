@@ -1,5 +1,7 @@
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  seq INTEGER,
   created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tasks (
   goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL,
@@ -8,6 +10,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked')),
   attempt INTEGER NOT NULL DEFAULT 0,
   blocked_reason TEXT, merged_commit TEXT,
+  seq INTEGER,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (goal_id, id));
 CREATE TABLE IF NOT EXISTS task_edges (

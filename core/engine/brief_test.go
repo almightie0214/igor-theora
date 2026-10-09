@@ -258,6 +258,12 @@ func TestBriefRunTellRecordsOperatorMessage(t *testing.T) {
 	f.clock.advance(time.Minute)
 	f.tick()
 	finishBrief(t, f)
+	// Tell can admit a Maestro read on either tick. Wait for its Git checkout
+	// and cleanup before fixture cancellation can interrupt worktree creation.
+	f.waitJobs()
+	if err := f.e.collectMaestro(); err != nil {
+		t.Fatal(err)
+	}
 	checkBriefNotes(t, f, b.ID)
 }
 

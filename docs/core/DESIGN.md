@@ -153,9 +153,9 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 15,000 |
-| `core/<pkg>` 하나의 production logical lines | 5,000 (§17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
-| `cmd/theora/**` production logical lines | 5,710 (§17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `core/**` production logical lines 합계 | 16,700 (§17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/<pkg>` 하나의 production logical lines | 6,300 (§17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
+| `cmd/theora/**` production logical lines | 5,848 (§17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -246,14 +246,14 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task
 
 1. **prepare** — 통합 브랜치(`config.project.branch`, 기본 `main`)의 현재 head를 `base_commit`으로 읽는다. worktree `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`를 브랜치 `theora/<goal>/<task>/a<attempt>`로 만든다.
 2. **implement** (`role=implementer`, round 1) — §7의 루프. 모델은 `submit` tool을 호출해야 성공한다. agent가 오류 없이 반환했는데 필수 종료 결과가 없으면 방어적으로 attempt 실패 `no_submit`로 판정한다. 모델이 tool 없는 완료 응답만 연속 두 번 보내는 경우는 §7.2대로 `no_progress`이며 attempt를 소모한다. `TestE2ENoSubmitFailsAttempt`는 실제 완료 응답으로 이 실패를 검증하고, provider가 최종 실패 enum을 직접 주입하지 않는다.
-3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. round 1에서 변경이 없으면 attempt 실패 `empty_candidate`. fix round(round ≥ 2)에서 변경이 없으면 직전 `candidate_commit`을 그대로 쓰고 다음 단계로 간다 (§16.7). 결과가 `candidate_commit`.
+3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. round 1에서 변경이 없으면 attempt 실패 `empty_candidate`. 이어받은 attempt의 round 1은 예외다: 변경이 없고 worktree HEAD가 base와 다르면 그 HEAD가 candidate다 (§17.22-4). 같으면 `empty_candidate`다. fix round(round ≥ 2)에서 변경이 없으면 직전 `candidate_commit`을 그대로 쓰고 다음 단계로 간다 (§16.7). 결과가 `candidate_commit`.
 4. **gate** (`role=gate`) — §6을 worktree에서 실행. 실패하면 **fix round**: round+1, 같은 worktree, **같은 implementer 대화를 이어서**(이전 round의 `items` 뒤에 gate 출력을 담은 user message를 붙인다) → 2로. round가 `max_fix_rounds`를 넘으면 attempt 실패 `gate_failed`.
    - `max_fix_rounds`는 최초 구현을 포함한 총 round 상한이다. 기본값 2는 최초 구현 1회와 수정 1회다.
    - round 메시지·reviewer packet·다음 attempt의 packet에 넣는 gate 출력은 UTF-8 경계를 지키며 표시문을 포함해 64 KiB로 제한한다. 초과분은 끝을 자르고 `[truncated N bytes]`로 버린 바이트 수를 표시한다. 원본 출력(§6의 캡처 상한 적용)은 해당 gate run의 명령별 `tool_result` events에만 저장한다. run result에는 명령별 argv·exit code·출력 잘림 여부, 해당 events 참조, 통과 여부와 이 제한된 출력 요약을 기록한다. 명령별 `output_event`는 해당 run의 `tool_result`를 seq 순으로 나열한 1부터 시작하는 순번이다. §5의 "출력 경로"는 파일을 중복 생성하지 않고 이 run의 events 참조로 구현한다.
 5. **review** (`role=reviewer`) — §7의 루프, read-only tool, 입력에 `base_commit..candidate_commit` diff. `submit_review`로 끝난다. `changes_requested`면 fix round: 같은 implementer 대화에 findings를 붙여 이어 간다. implementer는 각 finding을 고치거나 **근거를 적어 거절**하고 `submit.dispositions`로 보고한다 → 2로. 다음 review는 새 reviewer 대화이되 packet에 이전 findings와 dispositions가 들어가며, 그 해결 여부를 먼저 판정한다. round 초과 시 attempt 실패 `review_rejected`. `pass`면 6으로.
 6. **merge** — engine 전역 merge mutex 안에서:
    1. 통합 브랜치 head를 다시 읽는다. `base_commit`과 같으면 fast-forward 후보다.
-   2. 다르면 integration worktree(`<project>/.theora/worktrees/integration`, detached)를 새 head로 checkout하고 `git merge --no-ff --no-commit <candidate>` 를 시도한다. conflict면 `git merge --abort`, attempt 실패 `merge_conflict`. 깨끗하면 commit하고 **gate를 병합 tree에서 다시 실행**한다 (review는 다시 하지 않는다). 이 gate는 `merge` run이 열린 채로 그 안에서 열고 닫는 **별도의 `gate` run**이며 `worktree`에 integration worktree 경로를 적는다. gate 실패면 attempt 실패 `merged_gate_failed`.
+   2. 다르면 integration worktree(`<project>/.theora/worktrees/integration`, detached)를 새 head로 checkout하고 `git merge --no-ff --no-commit <candidate>` 를 시도한다. conflict면 `git merge --abort`, attempt 실패 `merge_conflict`. 깨끗하면 commit하고 **gate를 병합 tree에서 다시 실행**한다 (review는 다시 하지 않는다). 이 gate는 `merge` run이 열린 채로 그 안에서 열고 닫는 **별도의 `gate` run**이며 `worktree`에 integration worktree 경로를 적는다. gate가 실패하면 §17.22-1의 조건(실패 패키지가 모두 후보 diff 밖)에서 같은 merge run 안에서 한 번 다시 실행하고, 그래도 실패하면 round가 `max_fix_rounds`보다 작을 때 attempt를 소모하지 않고 Task worktree를 병합 tree로 옮겨 같은 attempt의 fix round로 간다 (§17.22-2). round 상한이면 attempt 실패 `merged_gate_failed`.
    3. 사용자의 주 checkout(`git worktree list`에서 `<branch>`를 체크아웃한 worktree)을 판정한다.
       - **체크아웃되어 있지 않음:** `git update-ref refs/heads/<branch> <new> <expected_old>` 로 CAS 갱신한다.
       - **체크아웃되어 있음:** 그 worktree에서 `git merge --ff-only <new>`를 실행한다. 실행 직전 head가 `expected_old`가 아니면 실행하지 않는다. 깨끗한지 미리 보지 않는다: git은 사용자의 수정 파일과 병합이 바꾸는 파일이 겹칠 때만 거부한다.
@@ -263,8 +263,8 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task
 7. **done** — `merged_commit` 기록, Task worktree 삭제, 의존 Task들의 pending→ready 재계산. 병합 뒤 worktree 삭제가 실패해도 Task는 `done`과 적용된 `merged_commit`을 기록한다. 정리 오류는 호출자에게 반환하고 engine 실행을 종료한다. 소유 worktree가 남은 상태를 숨기거나 같은 candidate를 다시 병합하지 않으며, 사용자가 정리 오류를 해결한 뒤 engine을 다시 실행한다.
 
 attempt 실패 시:
-1. salvage: worktree의 `base_commit` 대비 diff(untracked 포함, §9)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓴다.
-2. worktree와 브랜치를 삭제한다. `blocked`로 가는 마지막 attempt의 worktree는 남긴다. `provider_unavailable`·`provider_rejected`는 attempt 실패가 아니며, 그 `fail`은 worktree·브랜치·작업 출력을 지우지 않는다 (§17.16).
+1. salvage: worktree의 `base_commit` 대비 diff(untracked 포함, §9)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓴다. salvage는 보조 자료다.
+2. worktree·브랜치·작업 출력을 지우지 않는다 (§17.22-3). 다음 attempt의 prepare가 이어받을 수 있는지 먼저 판정하고, 이어받지 않을 때만 지운다 (§17.22-4). `provider_unavailable`·`provider_rejected`는 attempt 실패가 아니며 같은 attempt를 잇는다 (§17.16).
 3. `tasks.attempt+1`, 상태 `ready`.
 4. 다음 attempt의 `# Previous attempt`(§7.7)에 실패 종류, 마지막 `submit.summary`, salvage patch(최대 200 KiB), `gate_failed`면 마지막 gate 출력, `review_rejected`면 마지막 findings를 넣는다. patch는 입력일 뿐 자동 적용하지 않는다.
    - salvage patch가 없거나 읽을 수 없으면 `task`·원본 `run`·`stage` 속성이 있는 WARN을 남기고 patch만 빈 값으로 전달한다. 이 선택적 힌트의 부재는 prepare 실패나 attempt 소모 사유가 아니다.
@@ -273,13 +273,13 @@ attempt 실패 시:
 
 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`, `release_failed`.
 
-attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provider_unavailable`, `provider_rejected`, `needs_input`. provider 장애는 Task의 결함이 아니고, 질문은 실패가 아니다. 나머지는 소모한다 (`release_failed`는 §17.9의 release run에만 쓰이며 attempt 개념 밖이다).
+attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provider_unavailable`, `provider_rejected`, `needs_input`, 그리고 round가 `max_fix_rounds`보다 작을 때의 `merged_gate_failed`(같은 attempt의 fix round, §17.22-2). provider 장애는 Task의 결함이 아니고, 질문은 실패가 아니다. 나머지는 소모한다 (`release_failed`는 §17.9의 release run에만 쓰이며 attempt 개념 밖이다). 소모해도 worktree는 지우지 않고 다음 attempt가 이어받을지 판정한다 (§17.22-3·4).
 
 - `provider_unavailable`: Task는 `ready`로 돌아가고 engine은 **새 attempt 시작을 `provider_backoff`만큼 멈춘다** (초기 1m, 연속 발생마다 2배, 최대 30m; 성공한 모델 응답이 있으면 초기화). 진행 중인 다른 attempt는 계속한다. worktree·브랜치·작업 출력은 남고, backoff가 풀리면 같은 attempt를 §17.16으로 잇는다.
 - `provider_rejected`(인증 실패 포함): §8.1의 로그인 안내 뒤 auth 파일이 바뀔 때까지 새 attempt를 시작하지 않는다. worktree·브랜치·작업 출력은 남고, 대기가 풀리면 같은 attempt를 §17.16으로 잇는다. 로그인 안 됨·refresh 실패·그 밖의 400·401·403·404·다른 code의 failed 응답만 여기 남는다. SSE `server_is_overloaded`·`server_error`와 HTTP 400 `model is not supported`는 `provider_unavailable`다 (§8.2, §17.19-1).
 - `budget_exhausted`: 토큰·시간·입력 상한 초과뿐 아니라 provider의 컨텍스트 초과도 포함한다. Codex의 HTTP 200 SSE `response.failed`에 `error.code`가 `context_length_exceeded`인 경우와 Claude의 HTTP 400 본문에 `prompt is too long`이 있는 경우다. attempt를 소모하며 인증 관측·admission 정지를 하지 않는다 (다른 Task는 계속).
 - `compaction_failed`: §17.4의 planner·delta schema·checkpoint 상한·축약 결과 검증 실패. 재시도나 조용한 절삭 없이 run을 실패시키고, 다른 run 실패처럼 attempt를 소모하고 salvage를 저장한다. delta 요청의 provider 오류는 `provider_unavailable`·`provider_rejected` 등 기존 요청 분류를 따른다.
-- `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 다음 attempt의 packet에 `# Operator answer`가 들어간다. attempt 카운터는 그대로다.
+- `needs_input`: implementer가 `ask_user`를 호출했다. Task는 `blocked`, `blocked_reason`은 `needs_input: <질문>`. 사용자가 `theora task answer <goal>/<task> <답>`을 주면 `ready`가 되고 attempt 카운터는 그대로다. implement의 `needs_input`은 worktree·브랜치·작업 출력을 지우지 않고, 답을 받은 뒤 같은 attempt·round의 implement를 §17.2 복원으로 잇는다 (답이 RoundMessage다, §17.22-9). 잇지 못하면 prepare(§17.22-4의 이어받기 판정)부터 하고 packet에 `# Operator answer`가 들어간다.
   - 답은 가장 최근 `needs_input`으로 닫힌 run(implement 또는 merge, §17.7-4)에 `note` event로 append한 뒤 `Answer` 전이를 적용한다. payload는 `{"operator_answer":{"Question":"<질문>","Answer":"<답>"}}`이며 키 대소문자를 그대로 지킨다. 같은 run에 답이 여러 개면 마지막 event를 사용한다.
 - `main_checkout_dirty`: 병합 6-3에서 사용자의 주 checkout이 ff-only를 막았다. §17.7의 `needs_input`이며 attempt는 유지한다. merge run은 `needs_input`으로 닫고 result의 `reason`에 `main_checkout_dirty`를 적는다.
 - `release_failed`: §17.9의 release run에서 gh 호출 또는 0단계의 git push·fetch가 실패했다 (인증 만료, 네트워크, remote 직접 push, 병합 거부). Task 상태·attempt와 무관하다 (Task는 이미 `done`이다). 재시도 루프 없이 다음 release 조건에서 다시 한다.
@@ -296,15 +296,17 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 
 ### 4.6 재기동 reset
 
-`theora run` 시작 시 단 한 번: `status=running`인 모든 Task의 열린 run 전부(merge 중이면 `merge` run과 그 안의 `gate` run)를 먼저 `interrupted`로 닫고 §17.2의 재진입을 판정한다. 이어 가는 Task는 reset 전이 없이 `running`으로 남고 기존 worktree·브랜치를 쓴다. reset 대상은 worktree·브랜치를 삭제하고 상태를 `ready`로 바꾸며 attempt는 증가시키지 않는다. 복원 실패는 task·attempt·사유를 WARN으로 남기고 그 Task만 reset한다. integration worktree는 항상 삭제하고 다시 만든다.
+`theora run` 시작 시 단 한 번: `status=running`인 모든 Task의 열린 run 전부(merge 중이면 `merge` run과 그 안의 `gate` run)를 먼저 `interrupted`로 닫고 §17.2의 재진입을 판정한다. 이어 가는 Task는 reset 전이 없이 `running`으로 남고 기존 worktree·브랜치를 쓴다. reset 대상은 상태를 `ready`로 바꾸며 attempt는 증가시키지 않는다. worktree·브랜치는 지우지 않고 다음 prepare의 이어받기 판정에 맡긴다 (§17.22-3·4). 복원 실패는 task·attempt·사유를 WARN으로 남기고 그 Task만 reset한다. integration worktree는 항상 삭제하고 다시 만든다.
 
 ## 5. 저장소 (SQLite)
 
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외는 둘뿐이다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, `release` §17.9, `brief` §17.13). open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외는 셋이다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, `release` §17.9, `brief` §17.13). open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 셋째는 `goals.summary`·`goals.seq`·`tasks.seq` (§17.23)다. open 시 `PRAGMA table_info`에 없으면 `ALTER TABLE goals ADD COLUMN summary TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN seq INTEGER`, `ALTER TABLE tasks ADD COLUMN seq INTEGER`를 실행하며 `duplicate column name`은 성공으로 본다. 다른 읽기 전에 쓰기 lock을 잡은 `BEGIN IMMEDIATE` 트랜잭션 하나에서 `seq IS NULL` 행을 현재 최댓값 뒤부터 Goal은 `(created_at, rowid)`, Task는 `(Goal seq, created_at, rowid)` 순으로 채우고 `CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq)`·`tasks_seq ON tasks(seq)`를 만든다 (채움과 이 인덱스는 `schema.sql` 밖). 번호는 지우거나 다시 쓰지 않는다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  seq INTEGER,
   created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tasks (
   goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL,
@@ -313,6 +315,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked')),
   attempt INTEGER NOT NULL DEFAULT 0,
   blocked_reason TEXT, merged_commit TEXT,
+  seq INTEGER,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (goal_id, id));
 CREATE TABLE IF NOT EXISTS task_edges (
@@ -453,7 +456,7 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
   1. `# Goal` title, spec
   2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
   3. `# Repository` base_commit, 통합 브랜치, gate 명령, `run_allow`
-  4. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings. findings 머리줄은 `Last findings (reference only; not findings of this round. Round 1 of an attempt has no "# Findings" section, so submit.dispositions is []):`이고 목록은 `n. <json>`이다. 이것은 이번 round의 `# Findings`가 아니다
+  4. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings. 이어받은 worktree의 새 대화(§17.22-5)는 salvage 본문 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 넣는다. findings 머리줄은 `Last findings (reference only; not findings of this round. Round 1 of an attempt has no "# Findings" section, so submit.dispositions is []):`이고 목록은 `n. <json>`이다. 이것은 이번 round의 `# Findings`가 아니다
   5. `# Operator answer` (있으면) 질문과 답
   6. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
 - fix round는 새 packet이 아니라 같은 대화에 붙는 **round 메시지**다: `# Round <n>` 제목 아래 gate 출력 또는 findings(번호 붙임), 그리고 "각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라".
@@ -515,6 +518,7 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
 - 생성 전에 `.theora/worktrees/<name>.owner`를 배타적으로 만들고 task 브랜치명(detached integration은 빈 문자열)을 기록한다. Git 생성 실패 시에도 남겨 재기동 정리에 사용하며, 정리는 이 기록과 Git 등록의 일치(또는 등록·경로 부재)를 확인한 뒤 수행한다. worktree와 소유 브랜치를 모두 제거한 뒤 기록을 지운다.
 - capture: `git add -A` → `git -c user.name="Theora Implementer" -c user.email="theora@local" commit -q -F -` 메시지 = `<submit.summary 첫 줄, 72자 초과면 자르고 …>` + 빈 줄 + `Task: <goal>/<task>` + `Attempt: <n>` + `Round: <r>`. 커밋 전 `git status --porcelain`이 비어 있으면 `empty_candidate`. fix round의 capture는 같은 브랜치에 새 커밋을 쌓는다(amend 금지). candidate_commit은 마지막 커밋이다.
 - salvage: 실패한 worktree에서 임시 index(`GIT_INDEX_FILE`)에 `add -A` 한 뒤 `diff --cached <base_commit>`을 patch 파일로 쓴다. worktree의 실제 index는 건드리지 않는다.
+- 소유 Task worktree에서만 (§17.22): `git merge --ff-only <M>`(병합 tree로 옮기기), carry commit(capture와 같은 신원, 메시지 `theora carry <goal>/<task> a<n>`), `git merge --no-ff --no-edit <head>`와 conflict 시 `git merge --abort`(이어받기의 통합 head 병합), `git branch -m <theora/…> <theora/…>`, `git worktree move <소유 경로> <소유 경로>`(`--force` 없이). `reset --hard`는 여전히 없다.
 - 통합 브랜치 갱신은 §4.3-6의 순서만 허용된다. `update-ref`에는 항상 `<expected_old>`를 준다.
 - `FastForwardCheckout(ctx, path, commit, expectedOld)`는 §4.3-6-3의 실행 직전 head 비교를 위해 `expectedOld`를 필수로 받는다. Task 목록의 세 인자 표기는 이 비교 입력을 누락했으므로 이 계약을 따른다. 불일치는 `ErrBranchMoved{Actual}`로 반환한다.
 - 사용자 주 checkout 판정: `git worktree list --porcelain -z`에서 `branch refs/heads/<branch>`인 worktree. 깨끗함 = `git status --porcelain --untracked-files=no`가 빈 출력.
@@ -528,7 +532,7 @@ theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로�
 theora logout [--provider codex|claude|xai] [--account <key>]  그 계정의 인증 파일을 지우고 목록에서 뺀다. --account 기본값은 <provider>. 표시 파일은 남긴다 (§17.14-1)
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
-theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 RELEASE·MAESTRO 절 (§17.9·§17.5)
+theora status [goal]                            Goal/Task 표: NO(G-n·T-n), id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 RELEASE·MAESTRO 절 (§17.9·§17.5)
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
 theora events compact [--project <path>]         기존 model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§17.6-2)
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
@@ -555,7 +559,7 @@ Goal JSON:
 
 ```json
 {
-  "id": "g1", "title": "...", "spec": "markdown 본문",
+  "id": "g1", "title": "...", "summary": "제목 밖의 설명", "spec": "markdown 본문",
   "tasks": [
     {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"]},
     {"id": "t2", "title": "...", "spec": "...", "deps": ["t1"]}
@@ -563,7 +567,7 @@ Goal JSON:
 }
 ```
 
-검증: id 형식, 중복 없음, deps는 같은 Goal의 Task, DAG(사이클 금지), title 1–200자, spec 1–64 KiB, `touches`는 선택이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지, 최대 50개).
+검증: id 형식, 중복 없음, deps는 같은 Goal의 Task, DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 선택이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지, 최대 50개).
 
 ## 11. 설정 파일 `.theora/config/theora.json`
 
@@ -788,7 +792,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 > 절 순서가 설계·구현 순서다 (2026-10-06 사용자 결정). 앞 절이 병합되기 전에 뒤 절을 구현하지 않는다. 각 절은 완료 조건 테스트 이름과 변경 허용 경로를 갖는다. 코드가 파싱하는 블록(§5 schema, §11 config JSON)과 §1~§16의 문장은 그 절을 구현하는 Task의 PR에서 함께 고친다.
 
-범위 밖 (§1.3에 남는다): conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영. 다중 계정은 §17.14에서 설계했다. 절 순서의 예외: §17.14(`p2-accounts`)는 §17.12(`p2-login`) 뒤, §17.13(`p2-briefer`) 앞에 구현한다 (2026-10-07 사용자 요청, 계정 만료 대응). §17.15(`p2-model-chain`)는 §17.14와 §17.13이 끝난 뒤 구현한다. §17.16(`p2-provider-continue`)은 §17.15가 끝난 뒤 구현한다. §17.17(`p2-compaction-format`)·§17.18(`p2-telegram-handover`)·§17.19(`p2-followup-fixes`)·§17.20(`p2-console-fixes`)·§17.21(`p2-release-progress`)는 순서와 무관하게 지금 구현한다 (2026-10-08 사용자 결정).
+범위 밖 (§1.3에 남는다): conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 역할 추가(§17.5의 `maestro` 제외), 다중 프로젝트 동시 운영. 다중 계정은 §17.14에서 설계했다. 절 순서의 예외: §17.14(`p2-accounts`)는 §17.12(`p2-login`) 뒤, §17.13(`p2-briefer`) 앞에 구현한다 (2026-10-07 사용자 요청, 계정 만료 대응). §17.15(`p2-model-chain`)는 §17.14와 §17.13이 끝난 뒤 구현한다. §17.16(`p2-provider-continue`)은 §17.15가 끝난 뒤 구현한다. §17.17(`p2-compaction-format`)·§17.18(`p2-telegram-handover`)·§17.19(`p2-followup-fixes`)·§17.20(`p2-console-fixes`)·§17.21(`p2-release-progress`)·§17.22(`p2-attempt-continue`)는 순서와 무관하게 지금 구현한다 (2026-10-08 사용자 결정).
 
 ### 17.1 입력 상한
 
@@ -810,11 +814,11 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 **관측 (2026-10-06, `core.sqlite3`).** 성공한 implement run 57개는 평균 3.7분·최대 9.8분, 비캐시 입력+출력 평균 528k·최대 3.6M 토큰이다. 지금까지 `interrupted` run은 2개(운영자 재빌드, 각 1.6분·약 72k)뿐이지만 §4.6은 그 attempt 전체를 처음부터 다시 했다. §17.5가 들어오면 `core/**`·`cmd/theora/**`를 바꾼 병합마다 run이 재시작되므로(2일간 merge 31회, 동시 attempt 최대 4) 재시작 비용은 "병합당 진행 중 attempt 전부"가 된다. 재개는 그 비용을 없애기 위한 것이다.
 
-**원칙.** attempt 상태를 새로 저장하지 않는다. 지금 `runs`·`events`·worktree에 있는 것만으로 복원한다. 복원할 수 없으면 §4.6대로 reset한다 (attempt 소모 없음). 재개는 **`theora run` 시작 시** 한 번이며, 그 밖의 시점에 run을 이어 붙이는 경로는 §17.7-4(답을 받은 `ready` Task의 merge 재진입)와 §17.16(provider 실패 뒤 같은 attempt 재진입) 둘이다.
+**원칙.** attempt 상태를 새로 저장하지 않는다. 지금 `runs`·`events`·worktree에 있는 것만으로 복원한다. 복원할 수 없으면 §4.6대로 reset한다 (attempt 소모 없음). 재개는 **`theora run` 시작 시** 한 번이며, 그 밖의 시점에 run을 이어 붙이는 경로는 §17.7-4(답을 받은 `ready` Task의 merge 재진입), §17.16(provider 실패 뒤 같은 attempt 재진입), §17.22-9(답을 받은 `ready` Task의 implement 재진입) 셋이다.
 
 **중단 시 남는 것.** Ctrl+C·§17.5의 재시작은 열린 run을 `interrupted`로 닫고(§4.5) Task는 `running`으로 둔다. 프로세스가 죽으면 run은 `running`으로 남는다. 두 경우 모두 worktree·브랜치·`.owner`는 남는다 (`fail`은 `interrupted`에서 worktree를 지우지 않는다). 시작 시 먼저 §4.6처럼 열린 run 전부를 `interrupted`로 닫은 뒤 아래 재진입을 판정한다.
 
-**복원 재료.** 현재 attempt(`tasks.attempt`)의 run 행에서 `stage=maestro`를 제외한 뒤: `base_commit`(prepare), `candidate_commit`(마지막 capture), round(가장 최근 run의 `round`), 마지막 gate 출력·findings·dispositions(gate·review·implement run의 `result`), 질문·답(§4.4의 `note`). worktree 경로·브랜치는 attempt 번호로 결정된다 (§4.3-1). implementer 대화는 가장 최근 implement run의 events에서 복원한다:
+**복원 재료.** 현재 attempt(`tasks.attempt`)의 run 행에서 `stage=maestro`를 제외한 뒤: `base_commit`(prepare, §17.22-2의 merge `continue`가 있으면 그 base), `candidate_commit`(마지막 capture 또는 §17.22-2의 merge `continue` candidate — merge 결과는 중첩 gate 검사 뒤 적용), round(가장 최근 run의 `round`; 마지막 merge에 `continue`가 있으면 round+1), 마지막 gate 출력·findings·dispositions(gate·review·implement run의 `result`), 질문·답(§4.4의 `note`). worktree 경로·브랜치는 attempt 번호로 결정된다 (§4.3-1). implementer 대화는 가장 최근 implement run의 events에서 복원한다:
 1. 그 run의 마지막 `model_request`의 `Items` (요청 직전의 전체 대화. §7.5 축약·§17.4 compaction이 반영된 상태).
 2. 그 뒤의 `model_response`가 있으면 그 `Items`를 붙인다.
 3. 그 뒤의 `tool_result`를 `call_id`로 짝지어 붙인다. 결과가 없는 `function_call`은 제외한다 (§7.2의 incomplete 처리와 같은 규칙. 실행되지 않은 호출을 응답 없이 되돌려 보내지 않는다. 모델은 필요하면 다시 호출한다).
@@ -825,7 +829,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 
 | 가장 최근 run | 재진입 |
 | --- | --- |
-| prepare | §4.6 reset (worktree 삭제, `ready`, attempt 유지). 복원할 것이 없다 |
+| prepare | §4.6 reset (`ready`, attempt 유지). worktree는 지우지 않고 다음 prepare가 §17.22-4로 판정한다 (이어받기 도중 중단이면 그 완결 포함) |
 | implement, `model_request` 있음 | 같은 attempt·round의 **새 implement run**(새 `runs.id`)을 복원한 대화를 Prior로 시작한다. result에 `"continued_from": <이전 run id>` |
 | implement, `model_request` 없음, round 1 | packet을 다시 채우고(§7.7. prepare의 history와 같은 코드) implement를 처음부터 |
 | implement, `model_request` 없음, round ≥ 2 | 그 round를 일으킨 stage부터: 직전 run이 gate면 같은 candidate로 gate 재실행, review면 review 재실행 (아래 두 행) |
@@ -834,7 +838,7 @@ P2 무인 운영에서 운영자가 손으로 메우거나 attempt를 버린 지
 | review | 새 reviewer 대화로 review를 다시 한다 (reviewer는 원래 매 round 새 대화다). packet의 `# Prior findings`는 이전 review run의 `result`와 implement run `result`의 dispositions에서 채운다 |
 | merge (안의 gate 포함) | `git merge-base --is-ancestor <candidate> <branch>`가 참이면 병합은 이미 적용됐다 → `merged_commit` = 현재 통합 브랜치 head로 `AttemptMerged`. 거짓이면 §4.3-6을 6-1부터 다시 한다 (integration worktree는 §4.6대로 다시 만든다) |
 
-복원 실패(worktree 또는 `.owner`가 없음, 브랜치가 없음, events를 읽거나 파싱할 수 없음, run 행이 §4.3 순서와 맞지 않음)는 WARN(`task`·`attempt`·사유)을 남기고 그 Task만 §4.6 reset이다. 다른 attempt 번호의 worktree는 지금처럼 prepare에서 지운다. §17.16의 복원 실패는 reset이 아니라 같은 attempt의 prepare다.
+복원 실패(worktree 또는 `.owner`가 없음, 브랜치가 없음, events를 읽거나 파싱할 수 없음, run 행이 §4.3 순서와 맞지 않음)는 WARN(`task`·`attempt`·사유)을 남기고 그 Task만 §4.6 reset이다. 다른 attempt 번호의 worktree는 prepare가 이어받을지 판정하고 이어받지 않을 때만 지운다 (§17.22-4). §17.16의 복원 실패는 reset이 아니라 같은 attempt의 prepare다.
 
 **예산 이월.** §7.6의 예산은 run 단위다. 이어 가는 implement run은 같은 `(attempt, round)`의 앞선 implement run들이 쓴 만큼을 뺀 한도로 시작한다: `MaxTotalTokens − Σ(Input − CachedInput + Output)`, `MaxRunDuration − Σ(마지막 agent 실행 event(`model_request`·`model_response`·`tool_call`·`tool_result`)의 at − started_at)`. 합은 **`model_response` events의 `Usage`** 로 계산하되 provider·모델·계정이 직전 응답(앞 run의 마지막 응답 포함)과 다르면 비캐시 입력을 Σ에서 뺀다 (§17.15-4). 세 값이 없는 이전 event는 비교하지 않고, `Tried`와 `provider_tried` note는 usage 전용이라 Σ에 넣지 않는다. 이어 가는 run의 `PriorTarget`은 Prior를 만든 run의 마지막 응답의 세 값이다 (재시작·fix round 모두). `runs` 컬럼은 프로세스가 죽은 run에서 0이다. 기존 규칙에 따라 앞선 run 중 이어 간 run(`continued_from`이 있는 run)의 첫 응답 `Input − CachedInput`은 아래 규칙대로 그 run의 예산에서도 빠졌으므로 Σ에서도 뺀다 (두 번째 재시작이 첫 재독을 다시 부담하지 않는다). 단, 재시작 뒤 첫 요청은 복원한 대화 전체를 다시 읽고, 캐시가 식었으면 그 입력은 전부 비캐시다 (관측: 같은 프로세스 안에서 gate 뒤 round 2를 이어 간 첫 요청의 비캐시 입력이 p50 66k·p90 80k·최대 97k 토큰, 22건). 이 재독은 Task 탓이 아니므로 **이어 가는 run의 첫 응답은 `Output`만 예산에 더한다** (`Input − CachedInput`은 더하지 않는다. 캐시가 살아 있으면 어차피 0에 가깝다). 사용량 기록(events·`runs` 컬럼·§16.2)은 전액 그대로다. `agent.Spec`에 `Continued bool`을 두고 loop가 첫 응답에서만 이렇게 센다 (§17.4의 compaction 재독도 같은 규칙을 쓴다). 남은 한도가 0 이하면 새 run을 열고 즉시 `budget_exhausted`로 닫는다 (attempt 소모. 정직한 결과다). gate·review·merge는 이월하지 않는다 (reviewer 대화는 새로 시작하고 gate는 자기 timeout이 있다).
 
@@ -1031,7 +1035,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 배치 (운영 세션 결정 2026-10-07): 변환·검증은 `core/agent.CompactRequests`의 순수 함수이며 `BuildRequestRefs`와 `AssembleRequests`를 쓴다. run 순회·run 단위 payload 교체 트랜잭션·VACUUM·파일 크기는 store가 변환 함수를 인자로 받아 처리한다. engine은 store.Event를 agent.EventRecord로 바꾸는 얇은 수출 함수로 연결하고 cmd/theora는 engine·store만 부른다. engine의 3,500줄 예산을 유지하기 위해 `RunRequestEvents`의 참조 펼치기 본체도 agent로 옮기며 engine은 감싼다. cmd/theora 예산은 1,500에서 1,700으로 올린다 (§3.1); core 패키지 상한은 2026-10-07 사용자 결정으로 3,500으로 올리며 합계 상한은 유지한다.
 
-**3. 작업 중 `run` 전체 출력.** `run` tool은 §7.4 잘림과 별개로 전체 출력(stdout·stderr 합친 그대로, §6 실행기의 stream당 1 MiB 상한까지)을 `<project>/.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다. 잘린 경우 tool 결과의 `[truncated N bytes]` 표시에 `; full output: read_output "<call_id>"`를 덧붙인다. `read_output`(§17.4-4)은 그 call_id의 파일이 있으면 파일을, 없으면 지금처럼 events의 `tool_result`를 offset·limit(줄 단위)로 돌려준다. 디렉터리는 attempt가 끝날 때(merged·failed·blocked, `finish`·`fail` 경로) 지우며, §4.6 reset과 prepare는 남은 것을 지운다. `interrupted`와 `provider_unavailable`·`provider_rejected`의 `fail`은 지우지 않는다 (§17.2·§17.16). §17.2·§17.16으로 이어 가는 attempt는 지우지 않는다. 경로는 `agent.Spec.OutputDir`로 engine이 넘기며 reviewer·maestro도 attempt worktree를 쓰는 run이면 같은 디렉터리를 받는다. attempt worktree가 없는 maestro run 등은 OutputDir를 비워 두고 파일을 쓰지 않는다. 파일 쓰기 실패는 tool 결과를 바꾸지 않고 WARN 한 번을 남긴다 (잘린 결과만 남는다). 파일은 events가 아니며 attempt가 끝나면 남지 않는다 (완료된 run의 기록은 1의 events다).
+**3. 작업 중 `run` 전체 출력.** `run` tool은 §7.4 잘림과 별개로 전체 출력(stdout·stderr 합친 그대로, §6 실행기의 stream당 1 MiB 상한까지)을 `<project>/.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다. 잘린 경우 tool 결과의 `[truncated N bytes]` 표시에 `; full output: read_output "<call_id>"`를 덧붙인다. `read_output`(§17.4-4)은 그 call_id의 파일이 있으면 파일을, 없으면 지금처럼 events의 `tool_result`를 offset·limit(줄 단위)로 돌려준다. 디렉터리는 병합이 확인된 뒤 `finish`에서만 지운다. `fail`과 §4.6 reset은 지우지 않는다 (§17.22-3·9). prepare는 이어받지 않을 때만 이전 디렉터리를 지우고, 이어받으면 새 attempt 번호로 옮긴다. §17.2·§17.16으로 이어 가는 attempt는 지우지 않는다. 경로는 `agent.Spec.OutputDir`로 engine이 넘기며 reviewer·maestro도 attempt worktree를 쓰는 run이면 같은 디렉터리를 받는다. attempt worktree가 없는 maestro run 등은 OutputDir를 비워 두고 파일을 쓰지 않는다. 파일 쓰기 실패는 tool 결과를 바꾸지 않고 WARN 한 번을 남긴다 (잘린 결과만 남는다). 파일은 events가 아니며 attempt가 끝나면 남지 않는다 (완료된 run의 기록은 1의 events다).
 
 **완료 조건.** `TestRequestRefsRoundTrip`(scripted run의 모든 요청이 참조 형식으로 저장되고 조립 결과가 보낸 요청과 같다. 병렬 호출·§7.5 스텁·compaction 뒤 `# Checkpoint`·§17.2로 이어 간 run의 첫 요청 포함), `TestRequestRefsFallBackToInline`(조립이 다르면 원문), `TestRequestRefsSmall`(요청 50개 run의 `model_request` 바이트 합이 같은 run의 옛 형식 대비 1/10 이하), `TestEventsCompactConvertsAndVerifies`(옛 형식 DB → 변환 → 조립 일치, 불일치 run은 그대로, 재실행은 건너뜀, `run.lock` 있으면 거부), `TestRunFullOutputReadable`(64 KiB를 넘는 `run` 출력의 가운데를 `read_output`으로 읽는다), `TestAttemptOutputsRemoved`(attempt가 끝나면 디렉터리가 없다, 이어 가는 attempt는 남는다), 기존 §17.2·§17.4 테스트 통과. 변경 허용 경로: `core/agent/`, `core/store/`, `core/engine/`, `cmd/theora/`(`events compact`, log), `docs/core/DESIGN.md`(§5, §7.4, §10, §16.7-4, §17.6), `docs/core/TASKS.md`.
 
@@ -1044,7 +1048,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 1. **6-3은 ff-only를 먼저 시도한다.** 체크아웃되어 있으면 깨끗한지 보지 않고 `git merge --ff-only <new>`를 실행한다 (head가 `expected_old`인지 확인은 그대로). 성공이면 끝이다. 거부됐고 head가 여전히 `expected_old`면 `main_checkout_dirty`다 (git은 추적 파일의 수정뿐 아니라 untracked 파일이 덮어써질 때도 거부하므로 `status`로 가르지 않는다). 거부됐고 head가 움직였으면 6-4다.
 2. **묻는다.** merge run을 `needs_input`으로 닫고 (result `reason`: `main_checkout_dirty`, `files`: `status --porcelain` 경로 목록, untracked 포함), Task는 `blocked`, `blocked_reason`은 `needs_input: main checkout dirty: <경로 목록>. 정리한 뒤 아무 답이나, 또는 stash`다. attempt는 유지한다. 대기·폴링·WARN·`dirty_poll_interval`·`dirty_wait_limit`·`DirtyWaitExceeded` 전이는 지운다. 설정 파일에 두 키가 있으면 §17.1의 `max_input_chars`처럼 거부한다 ("limits.dirty_poll_interval·dirty_wait_limit는 지운다", exit 2). §11의 예시에서 두 키를 지우는 것은 `merge-dirty-input` Task가 코드와 함께 한다 (`TestConfigDefaultsMatchDesign`이 §11을 기본값과 비교한다).
 3. **답은 두 가지뿐이다.** `theora task answer`(UI 폼 포함, §17.3)의 답이 공백을 뗀 소문자로 `stash`면 엔진이 주 checkout에서 `git stash push --include-untracked --message "theora <goal>/<task> a<attempt>"`를 한 뒤 6-1부터 다시 한다 (untracked도 넣는다: 추적 파일 수정이든 untracked 충돌이든 한 명령으로 풀리고 사용자 파일은 stash에 남는다). stash는 그대로 둔다: 사용자가 `git stash pop`으로 되돌린다. `stash`는 `by=human`인 답에서만 받는다: store는 `by`가 `human`이 아닌 `stash` 답을 거부한다 ("stash는 사람만 답할 수 있다"). Maestro는 이 질문에 `escalate`만 한다 (§17.5). 그 밖의 답은 "정리했다"로 보고 stash 없이 6-1부터 다시 한다. 여전히 더럽고 겹치면 2를 다시 한다 (새 질문, attempt 유지). 사용자의 변경을 지우는 명령(`reset --hard`, `checkout -- .`)과 사용자 브랜치에 커밋하는 명령은 엔진에 두지 않는다.
-4. **재개는 merge부터다.** `Answer` 전이는 attempt 번호를 유지한다 (`Retry`는 0으로 돌려 implement부터 다시 한다). 엔진은 `ready`가 된 Task를 시작할 때 현재 attempt의 가장 최근 **merge** run이 `needs_input`으로 닫혔고, 그 뒤에 `stage=maestro`(§17.5의 자동 Maestro run이 그 뒤에 열린다)와 그 merge run 안에서 연 §4.3-6-2의 `gate` run(worktree가 integration worktree) 말고 다른 run이 없으면 §17.2의 merge 재진입(`entry = "merge"`, `merge-base --is-ancestor` 확인 뒤 6-1)으로 들어간다. implement·capture·gate·review는 다시 하지 않는다. 답은 §4.4(가장 최근 `needs_input`으로 닫힌 run)대로 그 merge run에 `operator_answer` note로 남고, 엔진은 거기서 `stash` 여부를 읽는다. 이것이 §17.2의 "시작 시 한 번" 밖에서 run을 이어 붙이는 경로이며, §17.16이 두 번째다.
+4. **재개는 merge부터다.** `Answer` 전이는 attempt 번호를 유지한다 (`Retry`는 0으로 돌려 implement부터 다시 한다). 엔진은 `ready`가 된 Task를 시작할 때 현재 attempt의 가장 최근 **merge** run이 `needs_input`으로 닫혔고, 그 뒤에 `stage=maestro`(§17.5의 자동 Maestro run이 그 뒤에 열린다)와 그 merge run 안에서 연 §4.3-6-2의 `gate` run(worktree가 integration worktree) 말고 다른 run이 없으면 §17.2의 merge 재진입(`entry = "merge"`, `merge-base --is-ancestor` 확인 뒤 6-1)으로 들어간다. implement·capture·gate·review는 다시 하지 않는다. 답은 §4.4(가장 최근 `needs_input`으로 닫힌 run)대로 그 merge run에 `operator_answer` note로 남고, 엔진은 거기서 `stash` 여부를 읽는다. 이것이 §17.2의 "시작 시 한 번" 밖에서 run을 이어 붙이는 경로이며, §17.16이 두 번째, §17.22-9가 세 번째다.
 
 **완료 조건.** `TestMergeFastForwardsNonOverlappingDirtyTree`(수정 파일이 겹치지 않으면 묻지 않고 병합), `TestMergeDirtyCheckoutAsksOperator`(겹치면 `needs_input`, attempt·worktree 유지, 브랜치 전진 없음, 질문에 경로 목록), `TestMergeAnswerStashThenFastForward`(`stash` 답 → stash 한 건이 남고 ff 성공, implement run이 새로 열리지 않음), `TestMergeAnswerRetriesFromMergeStage`(그 밖의 답 → 6-1부터, 다른 stage run 없음; 통합 head가 움직여 6-2 gate run이 merge run 안에 있는 경우를 포함), `TestConfigRejectsDirtyWaitKeys`. 기존 `TestE2EDirtyPrimaryCheckoutWaits`·`TestE2EDirtyWaitLimitBlocksWithoutConsumingAttempt`는 지운다.
 
@@ -1261,12 +1265,12 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 
 | 대상 | 키 | 메시지 |
 | --- | --- | --- |
-| needs_input Task (Maestro가 넘긴 뒤, §17.18) | `input:<goal>/<task>:<마지막 run id>` | `❓ <goal>/<task> <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
-| 그 밖의 blocked Task (Maestro가 넘긴 뒤, §17.18) | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ <goal>/<task> <제목>` + 사유 |
+| needs_input Task (Maestro가 넘긴 뒤, §17.18) | `input:<goal>/<task>:<마지막 run id>` | `❓ T-<n> | <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
+| 그 밖의 blocked Task (Maestro가 넘긴 뒤, §17.18) | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ T-<n> | <제목>` + 사유 |
 | Maestro escalate | `maestro:<goal>/<task>:<maestro run id>` | `🧭 <goal>/<task>` + escalate 사유 |
 | Maestro 한도 도달 | `limit:<goal>/<task>:<limit note의 event seq>` | `🧭 <goal>/<task> Maestro 한도 도달` |
-| Maestro 결정 (needs_input에 대한 `answer`, §17.5 Maestro 재량) | `decision:<goal>/<task>:<maestro run id>` | `🧭 Maestro 결정 <goal>/<task> <제목>` + 답 원문(1,500자까지) + "이의가 있으면 UI의 지시(tell)로 알려 주세요" |
-| Goal 완료 | `goal:<goal>` (`graph.GoalStatus`가 done이고 closed 아님) | `✅ Goal <id> <제목> 완료 (<n> Tasks)` |
+| Maestro 결정 (needs_input에 대한 `answer`, §17.5 Maestro 재량) | `decision:<goal>/<task>:<maestro run id>` | `🧭 Maestro 결정 T-<n> | <제목>` + 답 원문(1,500자까지) + "이의가 있으면 UI의 지시(tell)로 알려 주세요" |
+| Goal 완료 | `goal:<goal>` (`graph.GoalStatus`가 done이고 closed 아님) | `✅ G-<n> | <제목> 완료 (<n> Tasks)` |
 | release 시작 | `release-start:<run id>` (running release run에 `gate` note가 있음) | `🚀 Release 시작 <통합 브랜치> → <release 브랜치>` + 줄바꿈 + `진행은 콘솔 위쪽 막대와 프로젝트 화면에 보입니다` |
 | release 결과 | `release:<run id>` (닫힌 release run. `interrupted`는 보내지 않는다) | §17.21-5의 결과별 문장 + 줄바꿈 + PR URL(있을 때) |
 
@@ -1524,8 +1528,8 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 **규칙.**
 1. **남긴다.** `provider_unavailable`·`provider_rejected`로 끝난 run의 `fail`은 `interrupted`처럼 Task worktree·브랜치·`.owner`와 attempt 작업 출력(§17.6-3)을 지우지 않는다. salvage patch는 지금처럼 쓴다 (아래 3의 fallback 입력). Task 상태(`ready`)·attempt·backoff·auth pause는 §4.4 그대로다.
 2. **잇는다.** `ready` Task를 시작할 때(`start`, `canStart`가 참일 때만) 현재 attempt의 가장 최근 run(`stage=maestro` 제외)이 `provider_unavailable`·`provider_rejected`면 prepare 대신 §17.2의 복원과 재진입 표를 그대로 쓴다: 같은 attempt·round, implement면 복원한 대화로 새 implement run(`continued_from`, §17.2 예산 이월과 첫 응답 `Output`만 규칙), review면 review 재실행, capture·gate는 표대로. §17.7-4(`answeredMerge`)에 이은 두 번째 비시작 시점 재진입이다. implement를 이을 때 RoundMessage 자리의 `# Restart` 본문은 "provider 요청이 실패해 run이 끝났다(<failure>). 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."이다 (review-fix면 §17.2처럼 현재 findings 본문을 붙인다). §17.2의 순서 검사(`checkImplementOrder`)와 결과 읽기(`applyAttemptResult`)는 provider 실패로 닫힌 run을 `interrupted`로 닫힌 run과 같이 받는다: 판정 없이 끝난 review run은 앞 review의 findings와 implement의 dispositions를 바꾸지 않으므로, 다시 하는 review의 `# Prior findings`는 실패 전과 같다. 본 요청(`model_request`)이 하나도 없는 implement run(첫 요청 전 실패. §17.4의 delta 요청은 대화가 아니다)은 §17.2 표의 `model_request` 없음 행을 그대로 따른다: round 1은 packet을 다시 채워 처음부터, round ≥ 2는 그 round를 일으킨 gate·review를 다시 하고 이월 예산 없이 같은 round 번호로 implement를 연다. 잃는 것은 대화가 없는 run뿐이므로 이 경우만 "같은 대화"의 예외이며 새 규칙을 두지 않는다.
-3. **잇지 못하면.** 복원 실패(§17.2의 사유)는 WARN(`task`·`attempt`·사유)을 남기고 지금처럼 같은 attempt의 prepare부터 한다 (prepare가 남은 worktree를 지운다). 이때 `history`는 provider 실패 run의 salvage patch를 쓴다: `interrupted`·`provider_unavailable`·`provider_rejected` run은 failure 종류·summary·gate 출력·findings를 바꾸지 않고, provider 실패 run의 `salvage_patch`만 그 앞의 값을 대신한다. 앞선 실패가 없으면 `# Previous attempt`의 Failure는 그 provider 실패 종류다 (salvage만 넘기기 위해서다. 다음 attempt로 세지 않는다).
-4. **바뀌지 않는 것.** Maestro·release·brief run의 provider 실패 처리(§17.5·§17.9·§17.13), attempt를 소모하는 실패의 worktree 삭제(§4.3), 시작 시 재개(§17.2. `running` Task만 본다). `ready`로 worktree를 남긴 Task의 Goal이 닫히면 그 worktree는 `blocked` Task의 마지막 worktree(§4.3-2)처럼 남는다 (정리는 운영자 몫, 지금과 같다).
+3. **잇지 못하면.** 복원 실패(§17.2의 사유)는 WARN(`task`·`attempt`·사유)을 남기고 같은 attempt의 prepare부터 한다. prepare는 남은 worktree를 §17.22-4대로 판정해 이어받을 수 있으면 그대로 쓰고(같은 번호라 옮기지 않는다. 대화는 새로 시작한다) 아니면 지운다. 이때 `history`는 provider 실패 run의 salvage patch를 쓴다: `interrupted`·`provider_unavailable`·`provider_rejected` run은 failure 종류·summary·gate 출력·findings를 바꾸지 않고, provider 실패 run의 `salvage_patch`만 그 앞의 값을 대신한다. 앞선 실패가 없으면 `# Previous attempt`의 Failure는 그 provider 실패 종류다 (salvage만 넘기기 위해서다. 다음 attempt로 세지 않는다).
+4. **바뀌지 않는 것.** Maestro·release·brief run의 provider 실패 처리(§17.5·§17.9·§17.13), 시작 시 재개(§17.2. `running` Task만 본다). attempt를 소모하는 실패의 worktree는 §17.22-3부터 지우지 않고 다음 attempt가 이어받을지 판정한다 (병합 tree gate 실패는 §17.22-2로 같은 attempt를 잇는다). 이 절의 이어하기와 §17.22는 같은 복원 코드(§17.2)를 쓴다. `ready`로 worktree를 남긴 Task의 Goal이 닫히면 그 worktree는 `blocked` Task의 마지막 worktree(§4.3-2)처럼 남는다 (정리는 운영자 몫, 지금과 같다).
 
 **Task (Goal `p2-provider-continue`, 하나 `provider-continue`).** §17.15(`p2-model-chain`)가 끝난 뒤 등록한다 (같은 `core/engine/`). 완료 조건: `TestE2EProviderFailureContinuesImplement`(implement r2 도중 scripted provider가 `provider_unavailable` → worktree·출력 유지, backoff 동안 run 없음, 뒤의 새 implement run이 같은 attempt·round 2·`continued_from`·복원 대화와 provider `# Restart` 본문·현재 findings로 시작하고 한도가 이월됨), `TestE2EProviderRejectedContinuesAfterAuth`(`provider_rejected` → auth 파일이 바뀐 뒤 같은 attempt를 잇는다), `TestProviderFailureInReviewRedoesReview`(r1 `changes_requested` → r2 implement → r2 review의 provider 실패 → 같은 candidate로 review만 다시, 그 packet의 `# Prior findings`가 r1 findings와 r2 dispositions)`, `TestProviderFailureBeforeFirstRequestFollowsTable`(round 2 implement가 첫 본 요청 전에 provider 실패 → 그 round를 일으킨 review를 다시 하고 round 2 implement를 이월 예산 없이 연다; round 1이면 packet을 다시 채워 처음부터), `TestProviderFailureFallbackCarriesSalvage`(worktree가 없어 복원 실패 → prepare, packet의 Failure·findings는 앞선 `review_rejected`의 것이고 salvage는 provider 실패 run의 것; 앞선 실패가 없으면 Failure가 `provider_unavailable`), `TestAttemptFailureStillRemovesTree`(`gate_failed`는 지금처럼 worktree·출력 삭제). 기존 restart 테스트는 그대로 통과해야 한다. 테스트는 실제 provider 네트워크와 운영 `.theora/`를 쓰지 않는다. 변경 허용 경로: `core/engine/**`, `core/policy/**`(engine 상한을 넘을 때의 상한만. 사용자 결정: 상한을 올리지 쪼개지 않는다), `docs/core/DESIGN.md`(§3.1, §4.3 attempt 실패 2, §4.4의 `provider_unavailable`·`provider_rejected` 항목, §7.6 예산 이월 문장, §17.2 원칙·재진입 표 아래 문장·바뀌지 않는 것, §17.6-3 출력 디렉터리 삭제 시점, §17.7-4(비시작 재진입이 merge 하나라는 전제가 있는 문장), §17.16만).
 
@@ -1735,3 +1739,197 @@ steps를 읽는 함수 하나를 snapshot·`theora status`·Telegram이 같이 �
 변경 허용 경로: `core/engine/release_run.go`와 테스트 `core/engine/release_test.go`·`core/engine/release_step_test.go`(새 파일)·`core/engine/release_boundary_test.go`(`TestReleaseFetchFailure`만), `cmd/theora/console_snapshot.go`·`cmd/theora/output.go`·`cmd/theora/telegram_notices.go`, `cmd/theora/console/index.html`·`console.js`·`views.js`·`console.css`, 테스트 `cmd/theora/release_status_test.go`·`cmd/theora/release_test.go`·`cmd/theora/console_snapshot_test.go`·`cmd/theora/console_view_test.go`·`cmd/theora/telegram_notices_test.go`·`cmd/theora/telegram_status_test.go`·`cmd/theora/telegram_test.go`·`cmd/theora/console_release_test.go`(새 파일), `core/policy/**`(상한만), `docs/core/DESIGN.md`(17.21-6의 문장과 §17.21만).
 
 - 운영 확인(Goal 뒤 운영 세션): 이 Goal이 끝나면 §17.9 (a)가 release를 시작하므로, 그 release가 도는 동안 Task 보드 위쪽 막대의 칩이 단계와 경과를 보이는지, 칩 → 프로젝트 화면 카드의 단계 표와 `로그 보기`가 release run 로그를 여는지, Telegram에 시작·결과 메시지가 오는지 본다. 근거는 `.theora/evidence/`에 남긴다.
+
+### 17.22 attempt 실패 뒤 worktree를 확인하고 잇는다 (병합 tree gate 포함)
+
+**관측 (2026-10-08, `p2-release-progress/release-progress`).** a1의 implement(run 1077) → gate r1(1079) 통과 → review r1(1080) `pass` → merge(1081). 통합 head가 base `64c1f289`에서 `5fcad134`(PR #514 병합)로 움직여 §4.3-6-2의 병합 tree gate(run 1082)가 돌았고 `go test ./... -count=1`이 exit 1로 끝났다. 실패는 `core/engine`의 `TestRebuildPendingRebuildsOnNewHead/merged_core` 하나(62.63s, `fixture_test.go:388: provider signal timeout`, 패키지 163.6s)였고 나머지 패키지는 모두 `ok`였다. 후보(17파일)는 `core/engine/release_run.go`와 release 테스트를 바꿨지만 rebuild 경로와는 무관했다. 그런데 `merged_gate_failed`는 attempt를 소모하므로 `fail`이 salvage patch를 쓰고 worktree·브랜치·작업 출력을 지웠고, a2(run 1083 prepare)가 새 base에서 처음부터 다시 시작했다 (리뷰까지 통과한 작업과 implementer 대화를 버렸다). 같은 종류의 `core/engine` 테스트 flake가 하나 더 있다: `TestBriefRunTellRecordsOperatorMessage`의 `git worktree: exit status 128`(테스트 setup, 2026-10-08 한 번). PR #511 리뷰의 비차단 지적대로 `core/engine` 테스트는 실행마다 `theora-fixture-*` 임시 저장소를 남긴다 (2026-10-08 개발 PC에 29개).
+
+사용자 결정 (2026-10-08): "이어하기". 병합 tree gate 실패는 attempt를 소모하지 않고 같은 attempt를 잇는다. 그리고 문제의 뿌리는 `merged_gate_failed` 하나가 아니라 attempt가 실패하면 확인 없이 worktree를 지우는 것이다 (사용자: "확인된 게 없는데 worktree를 지우는 것부터가 잘못됐다. 거기서 가져올 수 있는 게 있는지 확인부터 하고 지워야 한다."). salvage patch는 보조 자료로 남기고, 다음 attempt가 이전 worktree를 이어받을 수 있는지 먼저 판정한다.
+
+#### 17.22-1 병합 tree gate의 무관한 실패는 한 번 다시 돌린다
+
+병합 tree gate(§4.3-6-2)가 실패하고 아래 셋을 모두 만족하면, 같은 `merge` run 안에서 같은 integration worktree·같은 병합 commit으로 gate를 한 번 더 실행한다. 재실행은 새 `gate` run이다 (§4.3-6-2의 병합 tree gate run과 같은 모양). merge run 하나에 한 번뿐이다: 6-4의 CAS 재시도로 head가 바뀌어 6-2를 다시 해도 합쳐 한 번이다.
+
+1. 실패한 명령(§6: 첫 exit≠0에서 멈추므로 하나)의 argv가 `go`, `test`로 시작하고 stdout·stderr가 잘리지 않았다.
+2. 그 명령의 stdout·stderr 전체 어디에도 `[build failed]`·`[setup failed]`가 없고, `FAIL<TAB>`로 시작하는 줄이 하나 이상이며 그 모두가 정확히 `FAIL<TAB><import path><TAB><시간>` 형식이다 (`go test`의 패키지 실패 요약. build·setup 실패는 `FAIL<TAB><pkg> [build failed]`처럼 공백으로 붙으므로 이 형식이 아니다). 형식이 다른 `FAIL<TAB>` 줄이 하나라도 있으면 해석하지 못한 실패로 보고 재실행하지 않는다. 단독 `FAIL` 줄과 `--- FAIL:` 줄은 판정에 쓰지 않는다.
+3. 병합 tree의 `go.mod` 첫 `module` 줄로 모든 실패 import path를 저장소 상대 디렉터리로 바꿀 수 있고(접두가 다르면 재실행하지 않는다), 어느 실패 패키지 디렉터리도 후보 diff(`git diff --name-only <base_commit> <candidate_commit>`, attempt의 현재 base·candidate)의 파일을 담지 않는다. 담는다는 것은 파일 경로가 그 디렉터리 아래(하위 디렉터리 포함)라는 뜻이다. 모듈 루트 패키지는 루트 디렉터리의 파일이 하나라도 바뀌었으면 건드린 것이다. 후보 diff에 `go.mod`·`go.sum`·`theora.gate.json`이 있으면 재실행하지 않는다.
+
+재실행 전에 merge run에 `note` `{"merged_gate_rerun":{"gate_run":<실패한 gate run id>,"packages":["<저장소 상대 디렉터리>", …]}}`를 남긴다. 재실행이 통과하면 그 병합 commit으로 6-3을 한다. 재실행도 실패하면 재실행의 출력으로 17.22-2를 한다. 판정은 문자열·경로 검사이며 모델을 쓰지 않는다. gate 명령이 Go가 아닌 대상 프로젝트는 1에서 걸러져 재실행하지 않는다.
+
+위 관측은 후보가 `core/engine`(`release_run.go`)을 바꿨으므로 재실행 대상이 아니다. 이 경우는 17.22-2가 받는다: implementer가 무관함을 근거와 함께 보고하고 그대로 submit하면 gate·review를 다시 거쳐 병합한다.
+
+#### 17.22-2 병합 tree gate 실패는 같은 attempt의 fix round다
+
+17.22-1 뒤에도 병합 tree gate가 실패했고 merge run의 round가 `max_fix_rounds`보다 작으면 attempt를 소모하지 않고 같은 attempt의 fix round로 간다. round가 상한이면 지금처럼 attempt 실패 `merged_gate_failed`이며 17.22-3 이하를 따른다.
+
+1. **기록한다 (merge run 안, worktree는 건드리지 않는다).** 실패한(재실행했으면 재실행한) 병합 tree의 병합 commit을 `M`, 그때의 통합 head를 `H`라 한다 (`M`의 부모는 `H`와 candidate). merge run result에 `"continue":{"base":"<H>","candidate":"<M>","gate_run":<그 병합 tree gate run id>}`를 적는다. result는 run을 닫을 때 쓰이므로 `continue`가 있으면 그 merge run은 닫힌 것이다. 중단돼 `continue` 없이 `interrupted`로 닫힌 merge run은 §17.2 표의 merge 행대로 6-1부터 다시 한다 (worktree를 건드리지 않았으므로 그대로 안전하다).
+   - **Task worktree를 `M`으로 옮긴다 (round+1 implement run 안, 첫 요청 전).** worktree HEAD의 조상에 `M`이 있으면(같음 포함) 그대로 둔다 (이미 옮겼거나 implementer가 그 위에 커밋했다). HEAD가 이전 candidate면 `git merge --ff-only M` (`M`이 candidate를 부모로 가지므로 항상 fast-forward이며 잃는 것이 없다. `reset --hard`는 쓰지 않는다, §9). 그 밖이면 그 implement run은 `internal_error`로 실패한다.
+2. **merge run은 `merged_gate_failed`로 닫는다** (안의 gate run도 지금처럼). Task는 `running`, attempt는 그대로이고 Task 전이는 없다. attempt 상태는 `base_commit` = `H`, `candidate_commit` = `M`, round+1이며 그 뒤 run 행의 `base_commit`·`candidate_commit` 열은 새 값이다. implementer 대화는 같은 대화를 이어 간다 (§4.3-4의 gate fix round와 같다. 새 round라 예산 이월은 없다).
+3. **RoundMessage.** `# Round <n>` 다음에 `# Merged tree` 절: "통합 브랜치가 `<이전 base 12자>`에서 `<H 12자>`로 움직였고 엔진이 그 head를 이 worktree에 병합했다 (HEAD `<M 12자>`). 병합한 tree의 gate가 실패했다(아래 출력). 후보가 원인이면 고친다. 후보가 건드리지 않은 곳의 실패(flake 등)면 고치지 말고 `submit.summary`에 근거(실패한 테스트·패키지, 후보 diff와 무관한 이유)를 적어 그대로 submit한다. 이제 diff의 기준 `base_commit`은 `<H>`다." 그 뒤 `# Gate output`(병합 tree gate 출력, §4.3-4의 64 KiB 제한). findings·dispositions는 gate fix round와 같다 (packet의 Prior findings 없음, 앞 dispositions 유지).
+4. **그 뒤는 보통 round다.** implement → capture(변경이 없으면 `M`이 candidate. §4.3-3의 fix round 규칙) → gate(Task worktree, 즉 병합된 tree) → review(`H..candidate`, 새 reviewer 대화. reviewer packet의 `base_commit`은 `H`) → merge(head가 여전히 `H`면 fast-forward 후보, 움직였으면 다시 6-2와 17.22-1·2).
+5. **복원 (§17.2·§17.7-4·§17.16).** 현재 attempt의 run을 차례로 읽을 때 `continue`가 있는 `merged_gate_failed` merge run의 결과는 그 안의 gate run 검사 뒤에 적용해 base·candidate를 `H`·`M`으로 바꾼다. 순서 검사는 그런 merge run 다음의 round+1 implement를 받는다 (gate·review 실패 뒤 implement와 같은 자리). 복원한 대화의 첫 user message(packet)의 `base_commit`은 그 대화를 만든 attempt의 prepare 값으로 검사한다 (대화는 고쳐 쓰지 않는다). 재진입: (a) 가장 최근 run(중첩 gate run 제외)이 `continue`가 있는 merge run이면 merge를 다시 하지 않고 round+1 implement를 연다: 1의 worktree 옮기기를 하고, 대화는 가장 최근 implement run에서 복원하며, RoundMessage는 3의 `# Merged tree`를 그 merge run의 `continue`와 `gate_run` result의 출력으로 다시 만든다. (b) 그 round+1 implement run에 본 요청(`model_request`)이 없으면(§17.2 표의 "model_request 없음, round ≥ 2" 행. §17.16의 첫 요청 전 provider 실패 포함) 그 round를 일으킨 stage가 이 merge run이므로 (a)와 같이 한다. merge·gate·review를 다시 하지 않으며, 다시 병합 tree를 검사 없이 fast-forward하는 경로는 없다 (다음 merge는 그 round의 gate·review를 지난 candidate로만 열린다). (c) `model_request`가 있으면 §17.2의 implement 행대로 잇는다 (1의 worktree 옮기기가 HEAD를 확인한다).
+
+#### 17.22-3 attempt를 소모하는 실패도 worktree를 지우지 않는다
+
+`provider_*`·`interrupted`·`needs_input`(§17.22-9) 밖의 실패(§4.4의 attempt 소모 실패 전부. `merged_gate_failed`는 17.22-2의 round 상한일 때만 여기 온다)에서 `fail`은 salvage patch를 지금처럼 쓰고 run을 닫은 뒤 Task worktree·브랜치·`.owner`·attempt 작업 출력(§17.6-3)을 **남긴다**. Task 전이(`ready` + attempt+1, 마지막이면 `blocked`)·salvage·`# Previous attempt`의 재료는 지금 그대로다. implementer 대화는 events에 이미 있다 (지우지 않는다).
+
+지우는 때는 셋뿐이다: Task `done`(§4.3-7, 지금과 같다), 17.22-4의 판정이 "이어받지 않음"으로 끝난 뒤(그 prepare가 지운다), 사람이 지울 때(`goal close`로 닫힌 Task의 worktree는 §4.3-2·§17.16-4처럼 남고 정리는 운영자 몫이다. 엔진이 Goal close에 지우지는 않는다). §4.6 reset도 worktree를 지우지 않고 다음 prepare의 판정에 맡긴다. 한 Task의 worktree는 언제나 많아야 하나다 (이어받기는 옮기는 것이다).
+
+#### 17.22-4 다음 attempt의 prepare는 먼저 이어받을 수 있는지 판정한다
+
+prepare(§4.3-1)는 history(§7.7)를 읽은 뒤, 새 worktree를 만들기 전에 이 Task의 이전 worktree를 찾는다. 지금 열린 prepare run 자신은 보지 않는다. 찾는 순서:
+- (a) 현재 attempt 번호의 앞선 prepare run 전부(지금 prepare 제외)에서 `inherit_move` note를 모으고, 같은 `journal_run`의 `inherit_move_done` note가 이 attempt의 어느 run에도 없는 것을 **종결되지 않은 이동**으로 본다. 그중 `journal_run`이 가장 큰 것 하나를 골라(나머지는 그것보다 앞선 시도라 고르지 않는다) 그 note의 출발·도착으로 아래 "중단된 이동의 완결"을 한다. 완결하던 prepare가 note를 남기기 전에 또 중단돼도 원래 journal은 종결되지 않았으므로 다음 prepare가 찾는다.
+- (b) 현재 attempt 번호의 경로에 소유 worktree(`.owner`)가 있으면 그것이다 (같은 번호. §17.16-3의 복원 실패 뒤, `task retry` 뒤 같은 번호, §4.6 reset 뒤). 옮기지 않는다.
+- (c) 이 Task의 run 행(`stage=maestro` 제외)에 나온 attempt 번호 중 현재 번호가 아닌 것으로 §4.3-1 경로를 계산해 소유 worktree가 디스크에 남은 것. 하나면 그것, 둘 이상이면(17.22-3 이전에 남은 `blocked` worktree 등) 가장 큰 run id를 가진 번호를 쓰고 나머지는 지운다 (WARN). `task retry`로 카운터가 0으로 돌아간 뒤의 attempt 1도 이렇게 앞 번호를 찾는다.
+
+찾은 worktree의 "기록한 마지막 commit"은 그 번호의 run 중 가장 큰 run id부터 거슬러 처음 나오는 기록이다: capture의 candidate, 17.22-2의 `continue` candidate, prepare의 `inherited.head`, prepare의 base 순. (a)는 note의 `commit`이다. 아래를 모두 만족하면 **이어받는다**:
+
+1. worktree·`.owner`가 있고 git에 그 경로가 그 브랜치로 등록되어 있다 (기존 소유 검사).
+2. 기록한 마지막 commit이 worktree HEAD의 조상이다 (같음 포함).
+3. 남길 것이 있다: `git status --porcelain`(untracked 포함)이 비어 있지 않거나 HEAD가 그 attempt의 base와 다르다.
+
+이어받는 절차 (prepare run 안, 순서대로. 한 단계라도 실패하면 이어받지 않는다):
+0. 번호가 다르면 옮기기 전에 그 prepare run에 `note` `{"inherit_move":{"from":<이전 attempt>,"to":<새 attempt>,"from_branch":"…","to_branch":"…","commit":"<기록한 마지막 commit>","journal_run":<처음 이 note를 쓴 prepare run id>}}`를 남긴다 (중단 뒤 완결의 근거). 이동을 끝내든(이어받음) 포기하든(이어받지 않음) prepare는 끝에 `{"inherit_move_done":{"journal_run":<id>,"outcome":"inherited"|"abandoned"}}` note를 자기 run에 남긴다. (a)로 앞 run의 이동을 완결하는 prepare도 끝에 그 `journal_run`으로 `inherit_move_done`을 자기 run에 남긴다. 종결된 journal은 다시 고르지 않는다 (닫힌 run의 result는 고쳐 쓰지 않으므로 종결은 note로만 기록한다).
+1. 남은 변경을 커밋한다: 그 worktree에서 capture와 같은 신원으로 `git add -A && git commit`(`.gitignore` 존중), 메시지 `theora carry <goal>/<task> a<이전 attempt>`. 변경이 없으면 건너뛴다.
+2. 옮긴다 (번호가 다를 때만, 이 순서로): `git branch -m <이전 브랜치> <새 브랜치>`(worktree의 HEAD도 새 이름을 따른다) → `git worktree move <이전 경로> <새 경로>`(`--force` 없이) → 새 `.owner`(내용: 새 브랜치)를 쓰고 이전 `.owner`를 지운다 → attempt 작업 출력 디렉터리를 새 번호로 옮긴다.
+
+**중단된 이동의 완결.** (a)에서는 각 단계를 상태로 판정해 이미 된 것은 건너뛰고 남은 것만 한다: 브랜치는 `from_branch`만 있으면 rename, `to_branch`만 있으면 됨. worktree 등록은 이전 경로면 move, 새 경로면 됨. `.owner`는 새 것이 없으면 쓰고 이전 것이 있으면 지운다 (등록·브랜치가 새 것과 일치할 때만). 출력 디렉터리는 이전 것만 있으면 옮기고 둘 다 있으면 이전 것을 지운다. 브랜치가 둘 다 있거나 둘 다 없음, 경로가 둘 다 등록되었거나 어디에도 없음처럼 판정할 수 없으면 이어받지 않고, 소유가 확인되는 이름(`theora/` 브랜치, 등록과 일치하는 경로)만 지운다. gitops의 소유 검사(`treeRegistration`)는 이 이동 중간 상태를 읽어 판정할 수 있어야 한다.
+3. 통합 head를 맞춘다: 통합 브랜치 head가 이전 attempt의 base(17.22-2를 거쳤으면 `H`)와 같으면 base는 그대로다. 다르면 worktree에서 `git merge --no-ff --no-edit <head>`. 깨끗하면 base는 그 head다. conflict면 `git merge --abort` 뒤 이어받지 않는다.
+4. prepare run result에 `base_commit`(위의 base), `"inherited":{"attempt":<이전 attempt>,"head":"<worktree HEAD>","conversation":<이어 가는 implement run id, 새 대화면 0>}`을 적는다. `inherited`가 있는 result가 이동 완료의 기록이다.
+
+이어받지 않으면(조건이나 절차 실패) 그 이유를 WARN(`task`·`attempt`·사유)으로 남기고 지금처럼 이전 worktree·브랜치·출력을 지운 뒤 새 base에서 새 worktree를 만든다. 이때 `# Previous attempt`의 salvage patch가 fallback이다 (지금 방식). `empty_candidate`로 끝난 attempt는 3에서 걸러진다.
+
+**round 1 capture.** 이어받은 attempt의 round 1 capture에서 새 변경이 없으면 worktree HEAD가 base와 다를 때 그 HEAD가 candidate다 (fix round의 "직전 candidate 그대로"와 같다). 같으면 `empty_candidate`다.
+
+#### 17.22-5 대화를 이을지는 실패 종류가 정한다
+
+이어받은 attempt의 round 1 implement는 아래 표를 따른다. "이어 감"은 이전 attempt의 가장 최근 `model_request`가 있는 implement run에서 §17.2의 방법(같은 코드)으로 대화를 복원해 Prior로 쓰는 것이다 (새 attempt라 예산은 새로 시작하고, 첫 응답은 §17.2처럼 `Output`만 예산에 든다). 복원할 implement run이 없거나 복원이 실패하면 "새 대화"로 한다 (WARN. 이어받은 worktree는 그대로 쓴다).
+
+| 이전 attempt의 실패 | 대화 |
+| --- | --- |
+| `merged_gate_failed`(round 상한), `merge_raced` | 이어 감 |
+| `budget_exhausted` (토큰·시간 상한) | 이어 감 |
+| `budget_exhausted` (provider 컨텍스트 초과 또는 입력 상한, §4.4·§17.1) | 새 대화 |
+| `gate_failed`(round 상한), `review_rejected`, `no_progress`, `no_submit`, `compaction_failed`, `tool_denied`, `merge_conflict`, `internal_error` | 새 대화 |
+
+`budget_exhausted`의 두 행을 가르려고 run result에 `"budget":"limit"` 또는 `"budget":"context"`를 적는다 (`core/agent`의 `RunError`가 원인을 구분해 준다. 지금은 컨텍스트 초과·입력 상한·토큰·시간 상한이 모두 같은 failure다). 값이 없는 옛 run은 "새 대화"다.
+
+- **이어 갈 때** RoundMessage 자리의 메시지는 `# Attempt <n>`: "앞 attempt가 `<failure>`로 끝났다. 엔진이 그 worktree를 이어받았다 (HEAD `<12자>`, base `<12자>`). `git status`·`git diff <base>`로 확인하고 계속하라." (통합 head를 병합했으면 그 사실을 한 문장 더한다.) 뒤에 실패의 근거를 붙인다: gate·병합 tree gate 출력은 `# Gate output`(§4.3-4의 64 KiB 제한), 앞 attempt의 마지막 findings는 `# Previous findings`(참고 자료. `# Findings` 제목이 아니므로 dispositions 의무가 없고 submit dispositions는 `[]`다. round 1의 규칙과 같다). 이 attempt의 round 번호는 1부터다.
+- **새 대화일 때** packet은 지금처럼 prepare에서 채우고, `# Previous attempt`(§7.7)에 `Inherited worktree: yes (HEAD <12자>, base <12자>)` 줄을 더하며 salvage patch 본문은 넣지 않는다 ("변경은 이미 worktree에 있다"). Failure·summary·gate 출력·findings는 지금 그대로다.
+
+#### 17.22-6 engine 테스트 flake와 임시 저장소
+
+테스트의 단언은 약화하지 않는다. 대기 상한을 늘리는 것만으로 끝내지 않고 원인을 재현해 고친다.
+
+1. **`provider signal timeout`·`engine condition timed out`.** fixture의 대기는 실제 wall-clock 상한이다: `awaitSignal`(가짜 provider·gate가 닫는 채널), `until`(`engine condition timed out`), `waitMergedGate`는 p2-fix-8(`engine-until-wait`, 2026-10-06)에서 20~25s → 60s로 올렸다. 운영 세션의 부하 재현(2026-10-08, `5fcad134`에서 `go test ./core/engine/ -count=1` 두 개를 동시에 3회): 5회 통과(191~229s), 1회 `TestE2EMergeRacesStayInOneRun/3`·`/4`가 63.6s·65.3s에 `fixture_test.go:321: engine condition timed out`. prepare~review는 8s였고, 그 뒤 병합 tree gate run마다 테스트 바이너리를 `TestHelperProcess` 자식으로 띄우는 데 11~14s가 걸려 네 번째 gate 도중 60s가 다 됐다 (신호 유실이 아니라 부하에 따른 지연. Windows에서 큰 테스트 바이너리의 자식 기동이 느리다). 원래 실패한 `TestRebuildPendingRebuildsOnNewHead/merged_core`는 그 6회와 이 PR 작성 중 단독 반복(`-count=40`, 10분 동안 실패 없음)에서 재현되지 않았다. 그러나 `newWaitingBuild`(`rebuild_pending_test.go`)는 한 tick 뒤 "t2 implement 진입"과 "t1 gate 진입"(gate 경로가 `g1--t1--a1`일 때만 닫힌다)을 기다리므로, t1 attempt 1이 어떤 이유로든 실패하면 신호가 영영 오지 않는 구조적 위험도 있다. 고칠 것 (단언은 그대로):
+   - 대기 판정을 전체 wall-clock 예산이 아니라 **진행이 멈춘 시간**으로 한다: fixture의 run 행·events·Task 상태가 마지막으로 바뀐 뒤 일정 시간(예: 60s) 변화가 없을 때만 실패한다. 전체 상한은 `go test`의 `-timeout`에 맡긴다.
+   - 반복되는 gate·병합 tree gate처럼 결과만 필요한 곳은 자식 프로세스 대신 in-process 가짜 gate를 쓴다 (자식 프로세스 gate를 검증하는 테스트는 그대로 둔다).
+   - attempt 번호에 묶인 신호 조건(`g1--t1--a1`)을 없애거나, attempt가 실패해 신호가 올 수 없게 되면 즉시 실패하고 그 run의 failure를 보인다 (지연과 구분한다).
+   - 무거운 e2e의 `t.Parallel` 동시 실행 수를 제한할 필요가 있으면 제한한다 (부하 재현으로 판단).
+   - 대기 함수(`awaitSignal`·`awaitAttempt`·`awaitBuild`·`awaitClockWait`·`until`·`waitJobs`·`waitMergedGate` 등)는 실패할 때 어느 대기인지(이름·호출 위치. `t.Helper` 금지라 호출 위치가 안 보인다), 그 fixture의 run 행(stage·status·failure)과 엔진 로그(`f.log`)를 메시지에 남긴다.
+   부하 재현(`go test ./core/engine -count=1`을 두 개 동시에 여러 번, 또는 `go test ./... -count=1`과 동시에)으로 고치기 전 실패와 고친 뒤 통과를 확인한다.
+2. **`git worktree: exit status 128`.** brief·Maestro·release·build는 고정된 detached 경로(`gitops.maestroPath`)를 지운 직후 다시 만들 수 있고, `TestBriefRunTellRecordsOperatorMessage`는 brief run 두 번을 연달아 돌린다. 재현으로 원인(같은 경로 재생성, 남은 `.git/worktrees/<name>` 등록, Windows 삭제 지연 등)을 확인하고 고친다. 진단을 위해 gitops는 `worktree` 하위 명령의 실패에 한해 오류 문자열에 stderr 첫 줄(최대 200 bytes)을 붙인다 (`worktree`는 remote를 쓰지 않아 자격 정보가 없다. 다른 git 명령은 지금처럼 stderr를 오류에 넣지 않는다).
+3. **임시 저장소 정리.** `core/engine`의 `TestMain`은 template을 만들고 지우는 함수 하나를 거친다: `m.Run()` 뒤 template 디렉터리를 지우고 그 exit code로 끝나며, template 초기화가 중간에 실패하면 만든 디렉터리를 지운 뒤 실패를 보고한다.
+4. **`cmd/theora`의 `TestE2EMaestroRepliesToTell`.** 이 설계 PR의 gate(stress 실행과 동시)에서 `tell_test.go:112: no reply`·`tell_test.go:70: context deadline exceeded`(33.78s)로 한 번 실패했고 단독 실행(`-count=3`)은 통과했다. `context.WithTimeout(…, 30*time.Second)` 하나가 테스트 전체를 묶는 같은 부하 의존이다. 1과 같은 방식(진행이 멈춘 시간, 실패 시 상태 출력)으로 고친다.
+
+#### 17.22-7 바뀌는 문장과 예산
+
+이 설계 PR이 고친 문장: §4.3-6-2의 `merged_gate_failed` 문장, §4.3 "attempt 실패 시" 1·2, §4.4의 attempt 소모 문단, §4.6 reset, §9의 소유 Task worktree 명령, §17.2 재진입 표의 prepare 행과 복원 실패 문단의 마지막 문장, §17.16의 3·4, §17 머리의 절 순서 예외, §4.4의 `needs_input` 항목, §17.2 원칙의 비시작 재진입 목록, §17.7-4의 마지막 문장(17.22-9). 구현 Task는 이 절과 어긋나는 나머지 문장(§4.3-3 round 1 capture, §7.7 `# Previous attempt`, §17.6-3 출력 삭제 시점)을 같은 PR에서 고친다. `core/engine`·`core/gitops`·`core/agent`의 logical lines가 §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 `core/policy`의 값을 고친다 (2026-10-07 사용자 결정: 상한을 올리지 쪼개지 않는다).
+
+#### 17.22-8 Task (Goal `p2-worktree-keep`, 처음 등록은 `p2-attempt-continue`)
+
+**재구성 (2026-10-09 사용자 결정).** 처음에는 Goal `p2-attempt-continue`로 네 Task를 `engine-test-flakes → merged-gate-rerun → merged-gate-continue → attempt-inherit` 사슬로 등록했다 (2026-10-08). 그런데 flake 재현·원인 규명(17.22-6)은 이 절의 목적(확인 없이 worktree를 지우지 않고 잇는다)과 다른 일이고, 사슬 맨 앞에서 두 번의 attempt 순환(a1 review 상한, a2 gate 상한, a3 review 거부 → Maestro retry) 동안 뒤 Task를 막았다. 리뷰가 끝이 열린 "원인 규명"을 `core/gitops`의 경로 동일성 판정까지 넓혔고, attempt가 실패할 때마다 worktree가 지워져 salvage patch로 다시 시작했다. 그래서 `p2-attempt-continue`는 닫고(`goal close`), 아래 세 Task를 새 Goal `p2-worktree-keep`으로 `attempt-inherit → merged-gate-rerun → merged-gate-continue` 순서로 다시 등록한다 (worktree를 남기고 잇는 것이 먼저 들어가야 뒤 Task와 나중의 flake Goal이 attempt 실패에도 작업을 잃지 않는다). `engine-test-flakes`(17.22-6)는 등록하지 않고 미룬다: 다른 Goal이 끝난 뒤 관측된 flake 셋(fixture provider signal timeout, `git worktree` exit 128, fixture 임시 저장소 누수)만, "고친 뒤 재현 명령이 통과"를 완료 조건으로 하는 좁은 Goal로 따로 설계한다. 세 Task가 모두 `core/engine`을 바꾸므로 의존 사슬이다. 테스트는 실제 provider·gh 네트워크와 운영 `.theora/`를 쓰지 않는다.
+
+- (미룸) **`engine-test-flakes`** (17.22-6, 위 재구성 문단). 이 항목의 완료 조건은 처음 등록 때의 것이며 나중 flake Goal의 재료다. 완료 조건: 17.22-6-1·2·4의 원인과 재현 근거(명령과 출력 원문)를 submit summary에 적고, 고친 뒤 같은 재현 명령이 실패 없이 끝난 출력을 남긴다. `TestFixtureTemplateRemoved`(17.22-6-3의 함수가 run 뒤와 초기화 실패 뒤에 디렉터리를 남기지 않음), `TestWorktreeErrorNamesStderr`(core/gitops: 이미 등록된 경로에 `worktree add`가 실패하면 오류에 stderr 첫 줄이 들어가고, 다른 git 명령의 오류에는 stderr가 없다). 기존 테스트의 단언은 그대로 통과. 변경 허용 경로: `core/engine/*_test.go`, `core/engine/**`(17.22-6-1·2의 원인이 production이면 그 수정만), `core/gitops/**`, `cmd/theora/tell_test.go`, `core/policy/**`(상한만), `docs/core/DESIGN.md`(§3.1 상한, §17.22-6만).
+1. **`attempt-inherit`** (17.22-3~5·9, 첫 Task). 17.22-2가 아직 없으므로 이 Task 시점의 `merged_gate_failed`는 지금처럼 곧바로 attempt 소모 실패로 오며 17.22-3·5의 같은 처리(worktree 유지, 대화는 이어 감)를 받는다. 17.22-4의 "17.22-2의 H"는 continue 기록이 없으면 이전 attempt의 base다. 뒤의 `merged-gate-continue`가 이 동작과 테스트를 깨지 않아야 한다. 완료 조건: `TestAttemptFailureKeepsTree`(`gate_failed` 상한 → worktree·브랜치·출력이 남고 salvage도 있음), `TestE2ENextAttemptInheritsTree`(`review_rejected` 상한 → a2 prepare가 a1 worktree를 a2로 옮기고 남은 변경을 carry commit, 새 대화 packet에 `Inherited worktree`가 있고 salvage 본문은 없음, 변경 없는 submit은 HEAD를 candidate로 써서 이어짐), `TestInheritMergesMovedHead`(통합 head가 움직였으면 병합하고 base가 새 head. conflict면 이어받지 않고 지운 뒤 새 worktree와 WARN), `TestInheritContinuesConversation`(`budget_exhausted` limit → a2 implement가 a1 대화를 Prior로 `# Attempt 2` 메시지와 시작. context → 새 대화), `TestInheritRejectsMismatchedHead`(기록한 commit이 HEAD의 조상이 아니면 이어받지 않음), `TestRetryInheritsBlockedTree`(`blocked` 뒤 `task retry` → attempt 1이 마지막 worktree를 이어받음), `TestResetKeepsTreeForPrepare`(§4.6 reset 뒤 worktree가 남고 다음 prepare가 판정), `TestInheritFindsPreviousTree`(지금 열린 prepare 자신과 앞서 중단된 같은 번호 prepare를 이전 worktree로 착각하지 않음, 남은 worktree가 둘이면 가장 최근 것을 쓰고 나머지를 지움), `TestInheritMoveCompletesAfterInterrupt`(note 뒤, branch rename 뒤, worktree move 뒤, `.owner` 교체 뒤, 출력 이동 뒤 각각 중단 → 다음 prepare가 완결해 이어받음. 판정할 수 없는 상태 → 이어받지 않고 소유 이름만 지움. 완결이나 포기 뒤 다시 prepare에 들어가도(예: 새 worktree를 만든 뒤 §17.16-3 복원 실패) 종결된 과거 journal을 고르지 않고 지금 worktree를 (b)로 판정함. P의 이동 중단 → Q가 run을 연 직후 note 전에 중단 → R이 P의 journal로 완결. 완결 도중 다시 중단 → 그다음 prepare가 이어서 완결), `TestInheritReviewFixAfterBudget`(review-fix round에서 `budget_exhausted` limit → 다음 attempt가 대화를 잇고 `# Previous findings`가 있으며 dispositions `[]` submit이 받아짐), `TestAnswerContinuesAttempt`(round 2 implement가 `ask_user` → worktree·출력이 남음 → answer 뒤 prepare 없이 같은 attempt·round 2의 새 implement run이 `continued_from`·복원 대화·`# Operator answer` 메시지·현재 findings로 시작하고 한도가 이월됨. round 1이면 dispositions `[]` submit이 받아짐), `TestAnswerFallbackInheritsTree`(복원 실패 → prepare가 같은 번호 worktree를 이어받고 packet에 `# Operator answer`), `TestAnswerSurvivesInterruptBeforeRequest`(answer로 연 round 2 implement가 첫 요청 전 재시작 또는 provider 실패로 끝남 → 다음 implement run이 다시 `# Operator answer`·현재 findings·이월 예산으로 시작하고 gate·review를 다시 하지 않음). §17.16의 `TestAttemptFailureStillRemovesTree`는 이 절에 맞게 고치거나 지운다. 변경 허용 경로: `core/engine/**`, `core/gitops/**`, `core/agent/**`(`budget` 원인 구분과 packet 줄), `core/policy/**`(상한만), `docs/core/DESIGN.md`(§3.1 상한, §4.3-3, §7.7, §17.6-3, §17.22-3~5·9).
+2. **`merged-gate-rerun`** (17.22-1, 의존 1). 완료 조건: `TestMergedGateRerunsUntouchedPackage`(실패 패키지가 후보 diff 밖 → 같은 merge run 안에 gate run 둘과 `merged_gate_rerun` note, 재실행 통과면 병합), `TestMergedGateNoRerunForTouchedPackage`(후보가 그 패키지 디렉터리 아래 파일을 바꿈 → 재실행 없음), `TestMergedGateNoRerunForBuildFailure`(`[build failed]`, 테스트 실패와 `[build failed]`가 섞인 출력, 형식이 다른 `FAIL<TAB>` 줄, Go가 아닌 명령, 잘린 출력, `go.mod` 변경 각각 재실행 없음), `TestMergedGateRerunOncePerMerge`(CAS 재시도로 6-2를 두 번 해도 재실행은 한 번). 변경 허용 경로: `core/engine/**`, `core/gitops/**`(필요한 읽기만), `core/policy/**`(상한만), `docs/core/DESIGN.md`(§3.1 상한, §17.22-1만).
+3. **`merged-gate-continue`** (17.22-2, 의존 2). 완료 조건: `TestE2EMergedGateFailureContinuesAttempt`(review pass 뒤 통합 head가 움직이고 병합 tree gate 실패 → merge run `merged_gate_failed`와 `continue`, attempt 1 그대로, Task worktree HEAD가 `M`, 같은 대화로 implement r2가 `# Merged tree`·새 base·gate 출력으로 시작, 변경 없이 submit하면 candidate `M`으로 gate·review(base `H`)·merge가 이어져 done), `TestMergedGateFailureAtRoundCapConsumesAttempt`(round = `max_fix_rounds`면 attempt 실패 `merged_gate_failed`), `TestRestartAfterMergedGateContinue`(implement r2 도중 재시작 → base `H`·candidate `M`으로 복원해 이어 감. `continue`를 쓴 merge run 직후 재시작과 r2 implement의 첫 요청 전 중단 → merge를 다시 하지 않고 r2 implement가 `# Merged tree`로 열리며, worktree가 `M`으로 옮겨지고, 그 뒤 gate·review를 거쳐서만 병합된다. `continue` 없이 중단된 merge run → 6-1부터), `TestProviderFailureAfterMergedGateContinue`(r2 implement의 provider 실패 → §17.16 재진입이 같은 base·candidate로 잇는다. 첫 요청 전 provider 실패면 r2 implement를 다시 열고 gate·review를 건너뛰지 않는다). 변경 허용 경로: `core/engine/**`, `core/gitops/**`(Task worktree를 commit으로 옮기는 함수), `core/agent/packet.go`(RoundMessage 절이 필요하면), `core/policy/**`(상한만), `docs/core/DESIGN.md`(§3.1 상한, §17.22-2, §17.2의 복원 재료 문장).
+
+#### 17.22-9 답을 받은 implement는 같은 attempt·round를 잇는다
+
+**관측 (2026-10-09 00:15, 운영 세션).** `p2-attempt-continue/engine-test-flakes` a2가 round 2 implement 중 `ask_user`(`needs_input`) → Maestro escalate → 운영자 answer → run 1112 prepare r1, 1113 implement r1로 새 worktree에서 다시 시작했다. a2 round 1~2의 작업은 salvage patch로만 넘어갔다. 지금 `fail`은 `needs_input`에서 작업 출력(§17.6-3)을 지우고 worktree·브랜치는 `blocked` Task의 마지막 worktree로 남기지만, answer 뒤 시작은 prepare부터이고 prepare(`removePriorTrees`)가 그 worktree를 지운다. 답은 packet의 `# Operator answer`로만 간다. 질문은 실패가 아니다(§4.4). 사용자 원칙(17.22 머리)대로 잇는다.
+
+1. **남긴다.** implement run이 `needs_input`으로 끝나면 `fail`은 `interrupted`·provider 실패처럼 Task worktree·브랜치·`.owner`·attempt 작업 출력을 지우지 않는다 (salvage patch는 지금처럼 쓴다). Task 전이(`blocked`, `needs_input: <질문>`, attempt 유지)는 그대로다. merge의 `needs_input`(§17.7)은 지금도 worktree를 남기며 바뀌지 않는다.
+2. **잇는다.** `ready` Task를 시작할 때(`start`, `canStart`가 참일 때만) 현재 attempt의 가장 최근 run(`stage=maestro` 제외)이 `needs_input`으로 닫힌 **implement** run이고 그 run에 `operator_answer` note(§4.4)가 있으면, prepare 대신 §17.2의 복원으로 같은 attempt·round의 새 implement run(`continued_from`, §17.2 예산 이월과 첫 응답 `Output`만 규칙)을 연다. 복원한 대화의 `ask_user` 호출과 그 결과(`core/agent`가 기록하는 `operator answer required` tool result)는 정상 쌍이라 그대로 두고, 실제로 결과가 없는 호출만 §17.2-3대로 뺀다. RoundMessage 자리의 메시지는 `# Operator answer`: "질문: <질문>\n답: <답>\nworktree는 그대로다. 답을 반영해 계속하라." (§17.2처럼 review-fix round면 현재 findings 본문을 붙여 disposition 의무를 유지한다. round 1이면 findings가 없으므로 dispositions는 `[]`다.) 답 note가 여러 개면 마지막 것(§4.4). §17.7-4(merge 재진입)·§17.16(provider 재진입)과 판정 순서가 겹치지 않는다: 가장 최근 run의 stage·failure가 다르다.
+   - **첫 요청 전에 끊긴 경우.** 이렇게 연 implement run이 본 요청(`model_request`) 없이 끝나면(재시작 `interrupted`, 첫 요청 전 provider 실패, 프로세스 종료) 그 run과 `continued_from`으로 이어진 같은 round의 요청 없는 implement run들을 거슬러 답을 받은 `needs_input` implement run을 찾고, 2를 그대로 다시 한다 (같은 대화·같은 `# Operator answer` 메시지·현재 findings·이월 예산). §17.2 표의 "`model_request` 없음, round ≥ 2" 행(그 round를 일으킨 gate·review 재실행)과 §17.16의 같은 행은 이 경우에 쓰지 않는다. 그 run에 본 요청이 있으면 답은 이미 대화에 있으므로 §17.2의 implement 행(`# Restart`)대로 잇는다.
+3. **잇지 못하면.** 복원 실패(§17.2의 사유)는 WARN(`task`·`attempt`·사유)을 남기고 같은 attempt의 prepare부터 한다. prepare는 남은 worktree를 17.22-4의 (b)로 판정해 이어받을 수 있으면 그대로 쓰고(새 대화) 아니면 지운다. packet의 `# Operator answer`는 지금처럼 들어간다.
+4. **바뀌지 않는 것.** `Retry`(카운터 0, implement부터), Maestro의 `answer`·`escalate` 경로, `stash` 답(§17.7-3), store의 `Answer` 전이. 이 재진입은 answer가 `by`가 누구든(human·maestro) 같다.
+
+### 17.23 Goal·Task 표시 번호와 짧은 Goal 제목
+
+**관측 (2026-10-09).** Goal·Task는 slug(`p2-attempt-continue`, `engine-test-flakes`)와 긴 제목으로만 보인다. Goal 제목은 범위 나열이 붙어 한 줄을 넘는다 (예: "attempt 실패 뒤 worktree를 확인하고 잇는다: engine flake 수정, 병합 tree gate 재실행·같은 attempt fix round, 다음 attempt의 worktree 이어받기 (§17.22)"). `docs/core/goals/` 41개 중 8개가 60자를 넘고 중앙값은 44자다. 사람이 Task를 가리킬 짧은 이름이 없다.
+
+사용자 결정 (2026-10-09): Goal은 `G-<n>`, Task는 `T-<n>` 번호를 앞에 붙이고 `T-45 | <제목>`처럼 번호와 제목을 함께 보인다. Task 번호는 Goal마다 다시 세지 않고 전체에서 하나의 번호열이다. Goal 제목은 결과를 말하는 짧은 한 구절로 하고 범위 나열은 설명(`summary`)으로 뺀다. 기존 Goal 제목도 줄인다. 절 순서와 무관하게 §17.24와 함께 지금 등록한다.
+
+#### 17.23-1 번호
+
+- **저장.** `goals.seq`, `tasks.seq` (정수, 1부터, 각 표 안에서 유일). DB가 프로젝트마다 하나이므로(§5) 번호도 프로젝트마다 따로 센다. 다중 프로젝트 화면(§1.3, 나중 설계)에서 프로젝트를 구분하는 표기는 그때 정한다. slug `id`는 그대로 키다. 브랜치·worktree 경로·goal 파일·Telegram 키·`/task/<goal>/<task>` 주소·로그 머리줄(§4.1 표시 라벨)은 바꾸지 않는다.
+- **부여.** `store.AddGoal`의 트랜잭션 안에서 Goal INSERT가 번호 `COALESCE(MAX(seq),0)+1`을 같은 문장(`INSERT … SELECT`)으로 정한다. 트랜잭션의 첫 쓰기 문장이 쓰기 lock을 잡으므로 `ui`의 `POST /goal/add`와 엔진의 Maestro `add_goal`이 겹쳐도 같은 번호가 나오지 않는다. Task는 Goal JSON의 `tasks` 순서대로 같은 방식으로 하나씩 받는다. 번호는 다시 쓰지 않는다 (Goal close·Task retry·`goal update`에도 그대로). Maestro `add_goal`, release fix Goal(§17.9), 예약 Goal `theora-briefer`(§17.13)도 같은 경로라 번호를 받는다. 새 DB에서는 `Open`이 만드는 예약 Goal이 `G-1`·`T-1`을 먼저 받으므로 사람이 등록한 첫 Goal은 `G-2`부터다 (예약 Goal은 지금처럼 화면에 보이지 않는다).
+- **schema 예외 (§5의 셋째).** open 시 `PRAGMA table_info(goals)`·`table_info(tasks)`에 `seq`가 없으면 `ALTER TABLE … ADD COLUMN seq INTEGER`를 한다 (§16.2처럼 `duplicate column name`은 성공). 이어서 쓰기 트랜잭션 하나에서 `seq IS NULL`인 행만 채운다 (최댓값·대상 행을 읽기 전에 쓰기 lock을 먼저 잡는다. 예: `BEGIN IMMEDIATE`. 읽은 뒤 쓰기로 바꾸면 동시 opener의 전환이 실패할 수 있다): Goal은 `(created_at, rowid)` 순, Task는 (그 Goal의 `seq`, `created_at`, `rowid`) 순으로, 각 표의 현재 최댓값 뒤부터. 그 뒤 `CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq)`와 `tasks_seq ON tasks(seq)`. 두 프로세스가 동시에 열어도 두 번째는 채울 행이 없다. `goals.summary`(17.23-2)도 같은 방식으로 `TEXT NOT NULL DEFAULT ''` 컬럼을 더한다. `schema.sql`의 `CREATE TABLE`에도 두 컬럼을 적어 새 DB는 처음부터 갖는다. 테이블 수는 그대로다.
+- **표기.** `G-<n>`, `T-<n>` (대문자, 0 채움 없음). 번호와 제목을 한 줄에 함께 쓸 때는 `T-45 | <제목>`. 표에서는 번호 열과 제목 열을 따로 둔다.
+- **CLI.** `status`의 표는 맨 앞에 `NO` 열(`G-19`·`T-45`)을 두고 기존 `ID`(slug) 열은 그대로 둔다. `<goal>`을 받는 인자(`status`, `usage`, `goal close`)는 `G-<n>`도, `<goal>/<task>`를 받는 인자(`log`, `task retry|answer|tell`)는 `T-<n>`도 받는다 (대소문자 무시). 없는 번호는 `unknown goal G-<n>`·`unknown task T-<n>`으로 exit 2. 해석은 store의 `GoalBySeq`·`TaskBySeq` 한 곳이다. **우선순위:** `<goal>` 인자가 기존 Goal slug와 정확히 같으면 slug다 (예전 slug `g-7`이 있을 수 있다). 아니고 `G-<n>` 형식(대소문자 무시)이면 번호다. `T-<n>`은 `/`가 없으므로 `<goal>/<task>`와 겹치지 않는다. slug 우선 규칙만 두고 `g-<n>` 모양의 id를 금지하지는 않는다 (기존 Goal의 `goal update`·`update_goal`이 같은 파서를 거친다).
+- **Telegram (§17.11-4).** 메시지의 `<goal>/<task> <제목>`을 `T-<n> | <제목>`으로, Goal 완료를 `✅ G-<n> | <제목> 완료 (<n> Tasks)`로, `/status`의 Running·needs_input 줄의 Task 표기를 `T-<n>`으로 바꾼다. 키는 그대로다 (다시 보내지 않는다). 브리핑(§17.13) packet은 이번에 바꾸지 않는다.
+- **콘솔.** `/api/snapshot`·`/api/task`·`/api/done`의 Goal·Task 항목에 `seq`, Goal에 `summary`를 더한다. 선행·후행 목록(`deps`·`before`·`after`)은 slug 그대로 두고, `/api/task`는 그 Task의 선행·후행 각각을 `{goal, id, seq, title, status}`로 담은 `related` 목록을 더한다 (snapshot은 done·closed Task를 빼므로 완료된 선행도 번호와 제목으로 보이게). 화면 표기는 §17.24가 정한다.
+
+#### 17.23-2 짧은 Goal 제목과 설명
+
+- Goal JSON(§10)에 선택 필드 `summary`(0–200자, 줄바꿈 없음)를 더한다. Goal `title`은 1–40자(rune)로 줄인다. Task `title`은 1–200자 그대로다. 검증은 `graph.ParseGoalSpec` 한 곳이므로 `goal add`·`POST /goal/add`·Maestro `add_goal`·`update_goal`·`goal update`가 모두 따른다. 이미 저장된 긴 제목은 읽을 때 다시 검증하지 않는다.
+- `goal update`·Maestro `update_goal`은 `summary`도 고친다. JSON에 `summary` 키가 없으면 저장된 값을 그대로 두고, 빈 문자열이면 지운다 (Maestro packet의 등록 Goal JSON에는 summary가 없으므로 Task spec만 고친 `update_goal`이 설명을 지우지 않는다).
+- **제목 규칙.** 결과를 말하는 한 구절. 범위 나열과 쌍점 뒤 목록은 쓰지 않고, 절 번호는 괄호로 끝에 둔다 (예: `attempt 실패 후 작업 이어하기 (§17.22)`). 나열은 `summary`로. `roles/maestro/agent.md`의 Goal 작성 문단에 이 규칙과 40자 상한을 적는다. release fix Goal 제목 `release fix <n>: PR #<pr>`은 이미 맞다.
+- **기존 Goal.** 구현 Task가 `docs/core/goals/*.json`의 40자 넘는 Goal 제목을 이 규칙대로 줄이고 원래 제목을 `summary`로 옮긴다 (40자 이하인 제목은 그대로 두고 `summary`도 넣지 않는다). 병합 뒤 운영 세션이 등록된 Goal마다 `theora goal update <파일>`로 DB에 반영한다 (파일이 없는 Goal은 그대로 둔다).
+
+#### 17.23-3 완료 조건과 변경 허용 경로
+
+Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeqAssignedInOrder`(새 DB에서 예약 Goal이 `G-1`·`T-1`, 이어서 Goal 둘·Task 다섯 등록 → `G-2`·`G-3`, Task는 JSON 순서대로 `T-2`~`T-6`, 다시 open·close·retry·update 뒤에도 번호 그대로), `TestSeqArgumentPrefersSlug`(slug `g-7`인 옛 Goal과 seq 7인 다른 Goal이 함께 있을 때 `goal close g-7`·`status g-7`은 slug Goal, `G-7`이 아닌 번호 인자는 번호 Goal.), `TestSeqColumnsAddedToOldDB`(seq·summary 없는 옛 schema DB를 열면 컬럼이 생기고 `(created_at, rowid)` 순으로 채워지며 두 번째 open은 바꾸지 않음, 같은 DB를 두 store가 동시에 열면 두 Open이 모두 성공하고 번호가 겹치지 않음), `TestGoalTitleLimit`(41자 제목 거부, 40자 통과, `summary` 201자 거부·줄바꿈 거부), `TestGoalUpdateKeepsSummary`(`summary` 키 없는 update는 저장된 값 유지, 빈 문자열은 지움), `TestStatusShowsSeq`(`status` 첫 열 `G-n`·`T-n`), `TestSeqArguments`(`status G-1`·`log T-2`·`task retry T-3`이 slug 인자와 같은 결과, 없는 번호 exit 2), `TestTelegramUsesSeq`(needs_input·Goal 완료 메시지 문구, 키는 그대로), `TestSnapshotCarriesSeq`(`/api/snapshot`·`/api/task`·`/api/done`의 `seq`, Goal `summary`, `/api/task`의 `related`에 done 선행 Task의 seq·제목). `goal update` 기존 테스트는 summary를 포함해 통과. 변경 허용 경로: `core/graph/**`, `core/store/**`, `cmd/theora/*.go`, `roles/maestro/agent.md`, `docs/core/goals/*.json`(제목·summary만), `core/policy/**`(상한만), `docs/core/DESIGN.md`(§3.1 상한, §5 schema 블록과 예외 문단, §10 Goal JSON·`status` 줄, §17.11-4 메시지 표, §17.23). console 자산(`cmd/theora/console/`)은 바꾸지 않는다.
+
+### 17.24 콘솔을 참고 화면에 맞춘다
+
+**관측 (2026-10-08, 운영 세션).** §17.11-2의 기능은 다 있지만 생김새가 참고 화면(`.theora/console-ref/1~7.png`, 1440×900)과 많이 다르다: 상태마다 따로인 카드와 큰 여백, 글자 아이콘(◈ ▤ ✓), 작은 회색 카운터, 덮는 drawer식 상세, 4열 그리드의 큰 역할 폼. 차이 목록과 지금 화면 캡처는 `.theora/evidence/console-mockup-gap/`에 있다.
+
+사용자 결정 (2026-10-09): 지금 데이터로 그릴 수 있는 것만 참고 화면대로 맞춘다. 여러 프로젝트 목록·전환, `새 프로젝트`, GitHub 계정·Merge gate·환경·위험 구역 설정, 기간 선택, 달러 비용·청구일, 샘플 데이터는 넣지 않는다. 구현 모델은 이미지를 읽지 못하므로 아래 글이 정본이다. 기능·경로·API는 §17.11-2·§17.20·§17.21 그대로이며 이 절은 배치와 생김새만 바꾼다 (§17.23의 번호 표기를 더한다).
+
+#### 17.24-1 공통 생김새
+
+- **토큰.** `:root`에 CSS 변수로 둔다. 밝은 테마: 배경 `#ffffff`, 보조 배경(사이드바·그룹 띠·표 머리) `#f7f7f8`, 선 `#e6e6ea`, 글자 `#1c1c1f`, 흐린 글자 `#8b8d98`, accent `#5b5bd6`(선택 행 배경 `#eeeefc`). 상태 색(배지 배경 / 점·글자): pending `#f1f1f3`/`#8b8d98`, ready `#e8f0fe`/`#3b7cf0`, running `#efedfd`/`#6e56cf`, blocked `#fdeced`/`#e5484d`, done·성공 `#e8f6ee`/`#2f9e5e`, 경고(한도 80% 이상) `#f5a524`. 어두운 테마는 같은 이름의 변수를 바꾼다 (배경 `#111113`, 보조 `#18181b`, 선 `#2a2a30`, 글자 `#ededef`, 흐린 글자 `#8b8d98`, accent `#7c7cf0`, 상태 배지 배경은 같은 색의 어두운 반투명). 테마 선택은 지금처럼 기억한다.
+- **글꼴.** 본문 `"Pretendard", "Inter", "Segoe UI", "Malgun Gothic", system-ui, sans-serif` 13px, 표 머리 12px 흐린 글자. 번호·slug·경로·touches·commit·로그는 고정폭 `"JetBrains Mono", "Cascadia Mono", Consolas, monospace` 12px. 글꼴 파일을 받거나 넣지 않는다 (설치된 것만).
+- **아이콘.** 선 아이콘 16px(`stroke: currentColor`, 두께 1.5)을 인라인 SVG로 JS에 둔다: 폴더(프로젝트), 세로 칸 셋(Task 보드), 체크(완료), 꺾은선(사용량), 톱니(설정), 사이드바 접기, 달(테마), 종(알림), 확대, 닫기, 새로고침. 외부 URL(글꼴·아이콘·스크립트)은 자산 어디에도 없다.
+- **배지.** 둥근 알약(높이 20px, 좌우 8px, 12px 글자)에 앞 점 6px. 상태 문자열은 영어 그대로 (`pending`, `blocked` …).
+- **버튼.** 기본은 테두리 버튼(배경색 바탕, 선 색 테두리, 높이 30px, 둥근 6px), 화면의 주 동작 하나만 accent 채움 버튼. 아이콘 버튼은 30×30 테두리 버튼.
+- **표.** 행 높이 46px, 행 사이 선 하나, 머리는 보조 배경 12px 흐린 글자. 그룹 띠(보조 배경, `▾`/`▸`, 점, 그룹 이름 굵게, 개수 흐린 글자)가 같은 표 안에서 행 묶음을 접는다. 넘치는 칸은 말줄임(`…`)과 `title` 속성. 선택 행은 accent 연한 배경.
+- **상대 시각.** `23m 전`, `1h 9m 전`, `2일 전`. 절대 시각은 `title`에.
+- **오른쪽 상세 패널.** 표 오른쪽에 붙는 분할 패널(폭은 본문의 48%, 최소 520px, 왼쪽 경계선). 표는 좁아지며 덮이지 않는다. 패널 머리: 위 줄에 맥락(점 + 이름 + 고정폭 번호), 그 아래 제목 16px 굵게, 그 아래 배지 줄. 오른쪽 위에 확대(패널이 본문 전체)·닫기 아이콘 버튼. 탭은 밑줄형(선택 탭은 accent 2px 밑줄과 굵은 글자). 폭 900px 미만에서는 패널이 본문을 덮는다.
+
+#### 17.24-2 틀 (사이드바·위쪽 막대)
+
+- **사이드바 (펼침 240px).** 위: accent 정사각 로고 배지 `T`(28px, 둥근 8px) + `Theora` 굵게 / `로컬 콘솔` 흐린 글자, 오른쪽에 접기 아이콘 버튼. `탐색` 흐린 라벨 아래 아이콘+이름 메뉴 다섯(선택은 accent 연한 배경과 accent 글자). `프로젝트` 흐린 라벨 아래 현재 프로젝트 한 줄(이름 첫 글자 색 배지 20px + 이름, 누르면 프로젝트 화면). 아래쪽에 한도 카드(§17.11-3. 접힌 카드: 연결 점 + `<Provider> · <계정>`, 굵은 % + 창 라벨 칩. 펼치면 계정 카드 목록: 계정, 창 칩, %, 막대, 값이 있으면 `42.00M / 80.00M`, 리셋까지 남은 시간), 맨 아래 사용자 블록(원형 배지 + `로컬 사용자`).
+- **사이드바 (접힘 56px).** 로고 배지, 펼침 버튼, 아이콘 메뉴(이름은 `title`), 아래 한도 점 하나(누르면 popover로 계정 카드 목록), 사용자 배지. 폭 1100px 미만에서는 자동으로 접힌다.
+- **위쪽 막대 (높이 46px, 아래 선).** 왼쪽부터: 화면 제목 15px 굵게, (Task 보드만) Goal 선택(`select`, 항목 `G-<n> | <제목>`)과 검색, 상태 카운터(색 점 + 이름 + 굵은 수: `Blocked`·`Running`·`Ready`·`Pending`, 0도 보임) 뒤에 accent 글자 `완료 n →`. 오른쪽: release 칩(§17.21-3), 엔진 상태(점 + `running`/`stopped`/`재시작 중`), `CLI status` 테두리 버튼(`/status`를 새 탭), 테마 아이콘 버튼, 종 아이콘 버튼(받은편지함 수 배지), 엔진이 멈췄으면 accent 채움 `엔진 시작`, 돌고 있으면 테두리 `엔진 정지`. `UI 재시작`은 조건이 참일 때만 테두리 버튼. 좁아도 한 줄을 유지하고 카운터부터 줄인다 (점과 수만 남김).
+- **받은편지함.** 종을 누르면 오른쪽 위 popover(폭 380px, 최대 높이 60vh 스크롤): 항목마다 종류 표시(❓ 질문·⛔ blocked·🧭 Maestro·🚀 release·⚠ 계정), 굵은 `T-<n> | <제목>`(Task 항목), 흐린 본문 첫 두 줄, 상대 시각. 빈 상태는 `볼 것이 없습니다`. 항목 동작은 §17.11-2 그대로다.
+
+#### 17.24-3 Task 보드·상세·완료
+
+- **보드 표 (참고 화면 1).** 하나의 표, 그룹 띠 `Blocked → Running → Ready → Pending`(§17.11-2 순서, 빈 그룹은 숨김). 열: `Goal`(첫 줄 Goal 제목, 둘째 줄 고정폭 흐린 `G-<n>`; 폭 180px) / `ID`(고정폭 `T-<n>`, 64px) / `제목`(굵게) / `상태`(배지 + 흐린 보조 문구 §17.11-2. blocked는 배지 앞 붉은 `!` 원) / `Attempt` / `Touches`(고정폭 흐린, 쉼표로 이어 말줄임) / `갱신`(상대 시각). pending 보조 문구의 선행 Task는 `대기: T-3, T-4`.
+- **상세 (참고 화면 4).** 행을 누르면 17.24-1의 분할 패널. 표는 `Goal`·`ID`·`제목`·`상태` 열만 남긴다. 머리: 맥락 줄 `● G-<n> · <Goal 제목>`, 제목 `T-<n> | <제목>`, 배지 줄(상태 배지 + 고정폭 `attempt 3` 칩), 오른쪽에 동작 버튼(`재시도` 테두리, `답변` accent 채움, `지시` 테두리 — 조건은 §17.11-2 그대로). 탭 `로그 / 개요`.
+  - **로그.** 선 테두리 상자(보조 배경, 둥근 8px) 안 고정폭 12px. run 머리줄은 굵게(§17.11-2 형식, 열린 run은 accent 왼쪽 막대). event 줄은 `시각(흐림) [kind 칩] 요약`. kind 칩은 연한 배경 고정폭 11px: `stage_start` 파랑, `model_request`·`model_response` accent, `tool_call`·`tool_result` 회색, `note` 청록, `needs_input`·실패 빨강. 상자 위 오른쪽에 `원본` 테두리 작은 버튼(켜면 accent).
+  - **개요.** 키-값 줄(흐린 키 120px): `Task` slug(`<goal>/<task>` 고정폭, 브랜치·worktree 이름의 근거), 선행·후행(`T-<n> | <제목>`, 누르면 그 Task 상세), touches, merged_commit, spec(접힘, 펼치면 원문 고정폭). 그 아래 run 표(§17.11-2 열). 맨 아래 `Goal 닫기`는 붉은 테두리 버튼.
+- **완료.** 같은 표 생김새. 열: `Goal`(제목 + `G-<n>`, closed면 `closed` 배지) / `ID` / `제목` / `Attempt` / `Commit`(고정폭 12자) / `완료`(상대 시각). 검색과 50개씩 페이지(아래 `이전`·`다음` 테두리 버튼과 `1–50 / 120`). 행을 누르면 보드와 같은 상세 패널.
+
+#### 17.24-4 프로젝트·사용량·설정
+
+- **프로젝트 (참고 화면 5).** 위쪽 막대 제목 옆에 흐린 요약 `Goal n · 실행 n · 대기 n`, 오른쪽 `Goal 추가` 테두리 버튼(새 프로젝트 버튼 없음). 왼쪽 표: `프로젝트`(색 점 + 이름) / `경로`(고정폭) / `진행`(`9/14` + 흐린 `64%`) / `실행` / `대기`. 첫 행이 선택된 채로 오른쪽 패널이 열려 있다: 맥락 줄(점 + 이름), 제목(이름), 배지 줄(엔진 상태 배지 + `9/14` 칩), 탭 `목표 / 개요`. 목표 탭: Goal 표 `Goal`(첫 줄 `G-<n> | <제목>` 굵게, 둘째 줄 흐린 `summary`, 비었으면 slug) / `상태`(`open` accent·`done` 초록·`closed` 회색 배지) / `진행`(`4/7`), 그 아래 release 카드(§17.21-3, `id="release"`, 테두리 카드). 개요 탭: 키-값(경로, 통합 브랜치, release 브랜치, 설정 파일 경로).
+- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
+  - Goal별·역할별·모델별: 같은 표 생김새. Goal별 첫 열은 `G-<n> | <제목>`. 막대는 행 안 얇은 accent 막대(높이 6px).
+  - 계정별: provider 그룹 띠(색 점 + `Codex`·`Claude`·`xAI` + 계정 수). 계정 행: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 흐린 key) / `사용량`(창마다 한 줄: 창 칩 `5h`·`1주`, 막대(80% 이상이거나 severity가 normal이 아니면 경고색), 굵은 %, 값이 있으면 흐린 `42.00M / 80.00M`) / `리셋`(창 칩 + `3h 12m 후`). 계정 없는 provider는 흐린 한 줄 `계정 없음 · theora login --provider <p>`(고정폭)과 설정 링크. 행을 누르면 오른쪽 패널: 맥락 줄 `<Provider> · <plan>`, 제목 계정 이름, 탭 하나 `분석`. 창마다 `쿼터 · <라벨>` + 오른쪽 큰 굵은 %, 막대, 흐린 값 줄. 그 아래 키-값(플랜, credits(Codex), `리셋 · <라벨>` = `3h 12m 후 · 2026-10-07 02:58`, 관측 시각, 마지막 조회 오류). 청구일은 없다.
+- **설정 (참고 화면 2·3).** 사이드바 오른쪽에 둘째 메뉴 열(폭 200px, 오른쪽 선): `Provider 계정 / Role·모델 / 알림`. 본문 머리: 탭 제목 15px 굵게, 그 아래 고정폭 흐린 설정 파일 경로와 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", 오른쪽에 `저장`(바뀐 것이 있을 때만 켜지는 accent 채움).
+  - **Provider 계정.** provider 그룹 띠(점 + 이름, 오른쪽에 accent 채움 `계정 추가`). 표: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 key) / `상세`(상태 배지, 토큰 만료·구독 만료 흐린 글자, 경고색 규칙 §17.14-4) / 동작(↑·↓ 아이콘 버튼, 붉은 테두리 `연결 해제`). `login_error`는 그룹 띠 아래 붉은 글자 한 줄.
+  - **Role·모델.** 역할 카드를 세로로 쌓는다 (카드 폭 최대 560px, 테두리, 둥근 10px). 카드 머리: 역할 이름 굵게 + 흐린 설명(§17.11-2 문구), 상속이면 흐린 `<역할> 설정을 따름`. 목록 항목 한 줄씩: fast mode면 ⚡ 아이콘, 모델 이름 버튼(16px 굵게 + ` ›`, 아래 흐린 provider), effort 슬라이더(accent, 왼쪽에 현재 단계 이름 accent 글자, 예 `High`), 소진·거부 배지(§17.11-2). 모델 이름을 누르면 그 항목 아래에 편집 칸이 펼쳐진다: provider 선택, 모델 입력과 후보, fast mode 토글, 접힌 `고급`(`context_tokens`), `↑`·`↓`·`삭제`. 카드 아래 흐린 글자 버튼 `+ 모델 추가`. 동작·저장 규칙은 §17.11-2·17.11-6 그대로다.
+  - **알림.** 같은 카드 생김새로 §17.11-2의 Telegram 항목.
+
+#### 17.24-5 완료 조건과 변경 허용 경로
+
+Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결정). 각 Task는 Go `httptest`로 API·HTML 구조와 정적 자산 문자열을 검사한다. Goal이 끝나면 운영 세션이 실제 DB로 1440×900 밝은·어두운 테마와 좁은 화면(390px)을 참고 화면과 비교해 `.theora/evidence/console-mockup-20261009/`에 캡처를 남기고, 어긋난 것은 후속으로 고친다.
+
+1. **`console-shell`** (17.24-1·2). 완료 조건: `TestConsoleAssetsOffline`(console 자산에 `http://`·`https://`·`@import`·외부 `url(` 참조 없음), `TestConsoleThemeTokens`(console.css `:root`에 17.24-1의 변수들이 있고 어두운 테마 블록이 같은 이름을 다시 정의), `TestConsoleShellMarkup`(index.html·views.js에 메뉴 다섯·접기 버튼·한도 카드·카운터 넷·`href="/status"`의 `CLI status`·종 버튼이 있고, 글자 아이콘 ◈ ▤ ▥ ⚙가 자산에 없음). 기존 console 테스트는 그대로 통과 (셀렉터가 바뀌면 같은 PR에서 테스트를 맞춘다). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`.
+2. **`display-ids`** (§17.23, 의존 1). 17.23-3.
+3. **`console-board`** (17.24-3, 의존 2). 완료 조건: `TestConsoleLabelsUseSeq`(views.js에 `taskLabel`·`goalLabel` 함수가 있고 보드·상세·완료·받은편지함·Goal 선택이 Task·Goal 표기를 이 둘로만 만든다 — 자산 문자열 검사: `<goal>/<task> ` 형태의 표기 조립이 없음), `TestDetailOverviewShowsSlug`(개요 탭이 slug 줄을 그린다 — 자산 문자열과 `/api/snapshot` Task 항목의 `goal`·`id`), `TestBoardTableMarkup`(보드가 하나의 `table`과 그룹 띠 행 `tr.group`으로 그려지고 상태별 카드 클래스가 자산에 없음). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*.go`, `cmd/theora/console*_test.go`.
+4. **`console-pages`** (17.24-4, 의존 3). 완료 조건: `TestProjectsGoalRowsShowSummary`(프로젝트 Goal 표가 `summary`를 쓰고 비었으면 slug — 자산 문자열과 API), `TestUsageAccountPanelFields`(계정 패널이 `/api/quotas`의 플랜·credits·리셋·관측·오류를 그리고 `청구일` 문자열이 자산에 없음), `TestSettingsSecondNav`(설정 둘째 메뉴 셋이 있고 `GitHub 계정`·`Merge gate`·`위험 구역` 문자열이 자산에 없음). 기존 설정 저장 테스트는 그대로 통과. 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*.go`, `cmd/theora/console*_test.go`.

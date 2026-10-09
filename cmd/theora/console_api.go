@@ -186,6 +186,11 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	for _, task := range tasks {
 		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
 			task["runs"] = rows
+			related, err := consoleRelated(ctx, s, ref)
+			if err != nil {
+				return nil, err
+			}
+			task["related"] = related
 			return task, nil
 		}
 	}

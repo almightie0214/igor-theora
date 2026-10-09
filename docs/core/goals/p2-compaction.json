@@ -1,6 +1,7 @@
 {
   "id": "p2-compaction",
-  "title": "축약 개선: compaction checkpoint, 되찾기, 병렬 호출, 캐시 키, 부분 읽기 (DESIGN §17.4)",
+  "title": "문맥 축약 개선 (§17.4)",
+  "summary": "축약 개선: compaction checkpoint, 되찾기, 병렬 호출, 캐시 키, 부분 읽기 (DESIGN §17.4)",
   "spec": "docs/core/DESIGN.md §17.4를 구현한다. §17.3(p2-ui-writes)이 병합된 base에서 시작한다. 수위는 역할의 context_tokens(§17.1, engine이 역할마다 넘긴다)에서 나온다: compaction 50%, low-water 25%, checkpoint 상한 5%, 문자/토큰 환산 2.4 — 상수이며 설정 키가 아니다. 각 Task는 자기 범위만 구현한다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다 — DESIGN의 'receipt'는 식별자로 쓰지 않는다 (commands 등). 테스트의 t.Helper() 호출도 금지다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않고 production 파일은 600 logical lines를 넘지 않는다 (cmd/structurecheck). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리한다 (gofmt 위반은 structurecheck hard finding이다). cmd/structurecheck는 implementer가 go run ./cmd/structurecheck -root .으로 직접 돌려 hard finding이 없는지 확인한다. 그 밖의 vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
   "tasks": [
     {

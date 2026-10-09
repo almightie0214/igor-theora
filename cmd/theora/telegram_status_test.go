@@ -27,7 +27,7 @@ func TestTelegramStatusIncludesEngineAndRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "g/t implement r1", "PR #7 https://example.test/pull/7  fix goal fix-7-1"} {
+	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "T-2 implement r1", "PR #7 https://example.test/pull/7  fix goal fix-7-1"} {
 		if !strings.Contains(text, part) {
 			t.Fatal(part, text)
 		}

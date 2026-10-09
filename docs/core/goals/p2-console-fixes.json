@@ -1,6 +1,7 @@
 {
   "id": "p2-console-fixes",
-  "title": "콘솔 결함: 받은편지함, 완료 Task 상세, /usage, 토큰 만료, 문구, 예약 Goal 사용량 (§17.20)",
+  "title": "콘솔 운영 결함을 고친다 (§17.20)",
+  "summary": "콘솔 결함: 받은편지함, 완료 Task 상세, /usage, 토큰 만료, 문구, 예약 Goal 사용량 (§17.20)",
   "spec": "설계는 DESIGN §17.20이며 각 Task의 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: 2026-10-08 실제 DB로 콘솔을 확인했더니 받은편지함이 이미 done인 Task의 오래된 Maestro escalate·결정을 보였고(알림 5), 완료 표의 행과 /task/<goal>/<task> 주소로 끝난 Task의 로그를 열 수 없었으며, 주소창의 /usage는 평문 표였고, claude 계정 카드가 지난 시각의 토큰 만료와 연결됨을 같이 보였고, 상속 문구가 'maestro을 따름'이었으며, 사용량 Goal별에 run 없는 theora-briefer 행이 보였다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider·Telegram 네트워크를 쓰지 않는다. JS 실행 테스트(Node·브라우저)는 쓰지 않는다: httptest의 API 응답과 제공되는 정적 자원의 내용으로 단언한다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
   "tasks": [
     {

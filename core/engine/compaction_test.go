@@ -19,8 +19,8 @@ func TestCompactionFailureFailsRun(t *testing.T) {
 	f.deps.Limits.MaxAttempts = 2
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if strings.Contains(req.Items[0].Text, "# Previous attempt") && !strings.Contains(req.Items[0].Text, "+changed") {
-			t.Error("prior attempt lacks salvage")
+		if strings.Contains(req.Items[0].Text, "# Previous attempt") && !strings.Contains(req.Items[0].Text, "Inherited worktree:") {
+			t.Error("prior attempt lacks inherited worktree")
 		}
 		resp := response(toolCall("write_file", map[string]any{"path": "base.txt", "content": "changed\n"}))
 		resp.Usage.Input = f.deps.Roles.Implementer.ContextTokens/2 + 1

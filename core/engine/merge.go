@@ -14,11 +14,12 @@ import (
 )
 
 type mergeResult struct {
-	HeadsTried  []string `json:"heads_tried"`
-	ExpectedOld string   `json:"expected_old"`
-	New         string   `json:"new"`
-	Reason      string   `json:"reason,omitempty"`
-	Files       []string `json:"files"`
+	HeadsTried  []string    `json:"heads_tried"`
+	ExpectedOld string      `json:"expected_old"`
+	New         string      `json:"new"`
+	Reason      string      `json:"reason,omitempty"`
+	Files       []string    `json:"files"`
+	Continue    *mergedNext `json:"continue,omitempty"`
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
@@ -26,7 +27,9 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	// Network latency must not hold up another task's local integration.
-	e.pushAfterMerge(ctx, a)
+	if a.merged != "" {
+		e.pushAfterMerge(ctx, a)
+	}
 	return nil
 }
 
@@ -77,6 +80,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	races := 0
+	gateRerun := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -87,7 +91,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 		}
 		result.HeadsTried = append(result.HeadsTried, head)
 		result.ExpectedOld = head
-		next, err := e.integrationCandidate(ctx, a, head)
+		next, err := e.integrationCandidate(ctx, a, head, &gateRerun)
 		if err != nil {
 			return err
 		}
@@ -114,7 +118,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 	}
 }
 
-func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string) (string, error) {
+func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string, gateRerun *bool) (string, error) {
 	if head == a.base {
 		return a.candidate, nil
 	}
@@ -126,15 +130,7 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 	if err != nil {
 		return "", err
 	}
-	// The merge run remains open while a distinct gate row describes this tree.
-	outer := *a
-	a.worktree = path
-	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, path, head, true) })
-	if err != nil {
-		err = errors.Join(err, e.closeStage(context.WithoutCancel(ctx), a, err, ""))
-	}
-	*a = outer
-	return commit, err
+	return commit, e.mergedGate(ctx, a, path, head, commit, gateRerun)
 }
 
 func (e *Engine) advance(ctx context.Context, next, expected string) error {

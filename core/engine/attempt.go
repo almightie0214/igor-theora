@@ -39,8 +39,12 @@ type attemptState struct {
 	spentDuration                             time.Duration
 	packetContext                             string
 	fromReview                                bool
+	outputOnly                                bool
+	acceptedBases                             []string
 	entry, capturedHead                       string
 	restartedMerge                            bool
+	mergedTree                                *mergedTree
+	packetBase                                string
 	job                                       *job
 }
 
@@ -61,11 +65,24 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 	if prepare {
 		err = e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
 	}
-	if err == nil && a.entry != "merge" {
-		err = e.rounds(ctx, a)
-	}
-	if err == nil {
+	for err == nil {
+		if a.entry != "merge" {
+			err = e.rounds(ctx, a)
+		}
+		if err != nil {
+			break
+		}
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
+		result, ok := a.result.(*mergeResult)
+		if !ok || result.Continue == nil || failure(err) != graph.MergedGateFailed || ctx.Err() != nil {
+			break
+		}
+		if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
+			err = closeErr
+			break
+		}
+		e.continueMergedRound(a)
+		err = nil
 	}
 	if a.merged != "" {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}, err: errors.Join(err, e.finish(ctx, a))}
@@ -166,7 +183,7 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	if a.runID == 0 {
 		return nil
 	}
-	data, err := stageResult(a, patch)
+	data, err := stageResult(a, patch, budgetCause(cause))
 	if err != nil {
 		return err
 	}
@@ -187,7 +204,7 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	return nil
 }
 
-func stageResult(a *attemptState, patch string) ([]byte, error) {
+func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 	data, err := json.Marshal(a.result)
 	if err != nil {
 		return nil, fmt.Errorf("encode stage result: %w", err)
@@ -198,21 +215,60 @@ func stageResult(a *attemptState, patch string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if patch != "" {
-		var value map[string]json.RawMessage
-		if err := json.Unmarshal(data, &value); err != nil {
+	if a.stage == "implement" && a.outputOnly {
+		data, err = withBoolField(data, "output_only")
+		if err != nil {
 			return nil, err
 		}
-		if value == nil {
-			value = make(map[string]json.RawMessage)
-		}
+	}
+	if patch != "" || budget != "" {
+		data, err = mergeResultFields(data, patch, budget)
+	}
+	return data, err
+}
+
+func withBoolField(data []byte, key string) ([]byte, error) {
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		value = map[string]json.RawMessage{}
+	}
+	value[key] = []byte("true")
+	return json.Marshal(value)
+}
+
+func mergeResultFields(data []byte, patch, budget string) ([]byte, error) {
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		value = make(map[string]json.RawMessage)
+	}
+	var err error
+	if patch != "" {
 		value["salvage_patch"], err = json.Marshal(patch)
 		if err != nil {
 			return nil, err
 		}
-		data, err = json.Marshal(value)
 	}
-	return data, err
+	if budget != "" {
+		value["budget"], err = json.Marshal(budget)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(value)
+}
+
+func budgetCause(cause error) string {
+	var run *agent.RunError
+	if errors.As(cause, &run) {
+		return run.Budget
+	}
+	return ""
 }
 
 // failure is the single translation from component errors to graph failure enums.
@@ -242,8 +298,8 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	kind := failure(cause)
 	failedRun := a.runID
 	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.deps.Limits.MaxAttempts, Question: a.question}
-	tr, err := graph.Next(a.task, event)
-	if err != nil {
+	var err error
+	if _, err = graph.Next(a.task, event); err != nil {
 		return outcome{err: err}
 	}
 	patch := ""
@@ -252,28 +308,13 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
 	}
-	if !keepsTaskTree(kind) {
-		err = errors.Join(err, os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)))
-	}
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))
-	if err == nil && tr.To != graph.Blocked && !keepsTaskTree(kind) {
-		err = e.removeTaskTree(ctx, a.worktree, a.branch)
-	}
 	if kind == graph.ProviderRejected {
 		e.providerMu.Lock()
 		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause)
 		e.providerMu.Unlock()
 	}
 	return outcome{event: event, err: err}
-}
-
-func keepsTaskTree(kind graph.Failure) bool {
-	switch kind {
-	case graph.Interrupted, graph.ProviderUnavailable, graph.ProviderRejected:
-		return true
-	default:
-		return false
-	}
 }
 
 func (e *Engine) finish(ctx context.Context, a *attemptState) error {

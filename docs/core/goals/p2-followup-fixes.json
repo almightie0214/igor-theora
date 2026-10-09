@@ -1,6 +1,7 @@
 {
   "id": "p2-followup-fixes",
-  "title": "운영 후속 결함: 오류 분류, round 1 findings, 열린 run, changed_files (§17.19)",
+  "title": "운영 후속 결함을 고친다 (§17.19)",
+  "summary": "운영 후속 결함: 오류 분류, round 1 findings, 열린 run, changed_files (§17.19)",
   "spec": "설계는 DESIGN §17.19이며 각 Task의 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: 2026-10-07~08 운영 중 Codex 과부하(SSE failed server_is_overloaded)와 모델 미지원 400이 auth pause로 엔진을 멈췄고, 새 attempt의 implementer가 이전 attempt findings를 disposition 대상으로 오해해 needs_input을 냈으며, 콘솔 로그에서 끝난 Maestro run이 진행 중 run 아래에 보였고, 변경 없는 worktree의 checkpoint changed_files가 [\"\",\"\"]였다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. JS 실행 테스트(Node)는 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
   "tasks": [
     {

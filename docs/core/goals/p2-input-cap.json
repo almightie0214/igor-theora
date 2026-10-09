@@ -1,6 +1,7 @@
 {
   "id": "p2-input-cap",
-  "title": "역할별 입력 상한을 모델 컨텍스트 윈도우에서 유도한다 (DESIGN §17.1)",
+  "title": "모델 윈도우로 역할별 입력 상한 설정 (§17.1)",
+  "summary": "역할별 입력 상한을 모델 컨텍스트 윈도우에서 유도한다 (DESIGN §17.1)",
   "spec": "docs/core/DESIGN.md §17.1을 구현한다. §17의 첫 절이며 §17.2~17.5는 이 Goal이 병합된 뒤 시작한다. 각 Task는 자기 범위만 구현하고 다른 Task의 범위를 미리 구현하지 않는다. 완료 조건에 이름이 적힌 테스트는 그 이름으로 존재해야 한다. 식별자·파일 이름에 core/policy 금지어(recover, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다 — 테스트의 t.Helper() 호출도 금지다. 함수는 100 logical lines·cyclomatic 15·nesting 4를 넘지 않는다 (cmd/structurecheck). 포맷·vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다.",
   "tasks": [
     {

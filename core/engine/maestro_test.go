@@ -49,10 +49,10 @@ func TestE2EMaestroAnswersQuestion(t *testing.T) {
 	var next string
 	for _, req := range f.provider.requests {
 		if req.Model == "implementer" {
-			next = req.Items[0].Text
+			next = requestText(req)
 		}
 	}
-	requireText(t, next, "# Operator answer", "Question: Which format?", "Answer: Use text")
+	requireText(t, next, "# Operator answer", "Which format?", "Use text")
 	if _, err := os.Stat(runs[0].Worktree); !os.IsNotExist(err) {
 		t.Fatalf("maestro checkout not removed: %v", err)
 	}

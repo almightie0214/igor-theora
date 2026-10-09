@@ -45,6 +45,9 @@ func TestRunsRebuildStageSubset(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "core.sqlite3")
 			s := runsStoreWithDefinition(t, path, "native", tc.definition)
 			ref := addTasks(t, s)
+			if _, err := s.db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq); CREATE UNIQUE INDEX IF NOT EXISTS tasks_seq ON tasks(seq)"); err != nil {
+				t.Fatal(err)
+			}
 			var before int
 			if err := s.db.QueryRow("PRAGMA schema_version").Scan(&before); err != nil {
 				t.Fatal(err)
