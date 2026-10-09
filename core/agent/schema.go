@@ -17,6 +17,9 @@ func toolSpecs(role string) []codex.ToolSpec {
 		toolSchema("list_dir", "List one directory level.", "path", map[string]any{"path": field("string")}),
 		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
 	}
+	if role == "babysitter" {
+		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, watchSchemas()...)
+	}
 	if role == "maestro" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, maestroSchemas()...)
 	}

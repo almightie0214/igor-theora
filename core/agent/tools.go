@@ -127,7 +127,7 @@ func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
 func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
-		return role == "implementer" || role == "reviewer" || role == "maestro"
+		return role == "implementer" || role == "reviewer" || role == "maestro" || role == "babysitter"
 	case "read_output":
 		return role == "implementer" || role == "reviewer"
 	case "write_file", "edit_file", "delete_file", "run":

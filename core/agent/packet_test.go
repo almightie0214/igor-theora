@@ -66,8 +66,9 @@ func TestPacketLayout(t *testing.T) {
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
-		"implementer": {"submit", "ask_user", "dispositions", "Previous attempt findings are context, not findings of this round; a round without a `# Findings` section, including round 1 of every attempt, takes `dispositions: []`."},
+		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round without a `# Findings` section, including round 1 of every attempt, takes `dispositions: []`."},
 		"reviewer":    {"submit_review", "blocking", "Prior findings"},
+		"babysitter":  {"Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", role, "agent.md"))
 		if err != nil {

@@ -153,7 +153,7 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 16,700 (§17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/**` production logical lines 합계 | 16,900 (§17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
 | `core/<pkg>` 하나의 production logical lines | 6,400 (§17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
 | `cmd/theora/**` production logical lines | 6,000 (§17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
@@ -390,6 +390,7 @@ type Usage struct { Input, Output, CachedInput int }
 items = prior가 있으면 그 items + [this round 메시지], 없으면 [task packet(user message)]
 loop:
   if 예산 초과(§7.6) → run 실패 budget_exhausted
+  implement run의 미결 방향 점검(§17.28-2)을 동기로 실행; nudge는 # Direction check user message 추가 (compaction 전)
   resp = provider.Complete(instructions=role agent.md + tool 설명, items, tools)
   items += resp.Items
   usage 누적, events에 기록
@@ -397,7 +398,8 @@ loop:
   calls = resp.Items 중 function_call
   if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
   for call in calls (순서대로, 병렬 없음):
-     if call.Name == submit/submit_review/ask_user → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
+     if call.Name == submit/ask_user → 미결 방향 점검(§17.28-2); nudge면 tool_error 출력과 # Direction check를 붙이고 다음 요청 (뒤의 call 무시)
+     if call.Name == submit/submit_review/ask_user/ok/nudge → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
      out = tool 실행 (§7.3) ; items += function_call_output(out)
   무진전 검사(§7.6)
 ```
@@ -460,6 +462,7 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
   5. `# Operator answer` (있으면) 질문과 답
   6. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
 - fix round는 새 packet이 아니라 같은 대화에 붙는 **round 메시지**다: `# Round <n>` 제목 아래 gate 출력 또는 findings(번호 붙임), 그리고 "각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라".
+- implement run의 방향 점검(§17.28-2)이 text를 돌려주면 다음 요청 전에 user message `# Direction check` + 빈 줄 + text를 붙인다. finding이 아니며 `dispositions`에 넣지 않고 무진전 판정을 초기화하지 않는다.
 - reviewer packet의 `# Repository`에는 `base..candidate` diff 통계(`git diff --stat`), gate 결과 요약, 그리고 `touches` 밖에서 바뀐 파일 목록(있으면 `# Changes outside declared touches`)이 추가된다. implementer의 `submit` summary는 **`# Implementer claims`** 제목으로 넣되 "검증 대상이지 사실이 아니다"를 명시한다. round≥2에는 `# Prior findings` 아래 이전 findings와 dispositions를 번호 그대로 넣고 "해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다"를 붙인다.
 
 ## 8. Codex 클라이언트
@@ -600,7 +603,8 @@ Goal JSON:
 - `roles/maestro/agent.md`: §17.5의 운영 판단 역할이다. 고치는 순서는 환경 → 문서 → 후속 Goal이며 파일을 쓰거나 명령을 실행하지 않는다. 등록본 변경은 `update_goal` 뒤 `answer`, 반복 예산 소진은 진행 중이면 예산 증액 `escalate`, 같은 지점에서 맴돌 때만 쪼갠 `add_goal` 뒤 `close_goal`, flake는 견고성 Goal 뒤 `retry`로 처리한다. 사용자 결정·환경 문제는 `escalate`, DESIGN·TASKS와 충돌하는 사람 지시만 `reply`로 되묻는다. Goal에 금지어·허용 경로 체크리스트를 적용하고 토큰 값을 다루지 않는다.
 - 세 역할은 `search`로 위치를 찾고 그 주변만 읽는다. DESIGN은 Task spec이 가리키는 절과 §3만 읽고 처음부터 끝까지 읽지 않는다 (2026-10-06 관측: §17.2~17.5 Goal의 implement run 29개 중 Task 첫 attempt 12개가 995줄 전체를 읽어 run당 약 10만 자, implement run 읽기 312만 자 중 139만 자가 DESIGN이었다. reviewer run 22개는 §3과 대상 절만 읽어 run당 약 1.9만 자). Goal spec은 그래서 절 번호를 적는다 (`OPERATOR-BRIEF.md` 2절). 전체 읽기는 200줄 이하 파일만. 이미 읽은 범위를 다시 읽지 않는다. 서로 의존하지 않는 읽기·검색은 한 응답에 여러 호출로 낸다. implementer·reviewer는 checkpoint 뒤 지워진 tool 출력을 `read_output`으로 되찾는다 (§17.4-6). Maestro의 읽기 tool은 `read_file`·`list_dir`·`search`뿐이다 (§17.5).
 - `roles/briefer/agent.md`: §17.13의 Telegram 담당자다. 읽기와 원문 지시 전달만 하며 사실·Task id·시각을 그대로 보고하고 `reply`로 끝낸다.
-- 네 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
+- `roles/babysitter/agent.md`: §17.28-1의 네 질문(전제의 근거·Task에 필요한 범위·반례 뒤 같은 접근·완료 기준 변질)과 세 원칙(크기만으로 지적하지 않음·주장과 관측 구분·근거 없으면 ok)으로 방향만 조언한다. 읽기 tool 뒤 `ok` 또는 2,000자 이하 `nudge`로 끝낸다. implementer 계약에는 §17.28-2의 `# Direction check` 대응 단락을 둔다.
+- 다섯 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
 
 ## 13. 보안 경계 (Phase 1에서 지키는 것만)
 
@@ -901,7 +905,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 **1. 계측.** 트리거는 문자 수가 아니라 **직전 응답의 `Usage.Input`**(provider가 센 서빙 컨텍스트. Codex는 `input_tokens` 전체, Claude는 §16.4대로 세 입력 합)이다. 응답마다 기록해 두고 다음 요청 전에 판정한다. 수위는 역할의 `context_tokens`(§17.1)의 **50%** 다 (`gpt-6.1-sol` 525,000, `grok-4.7` 250,000, Opus 500,000). 두 조건 중 하나면 compaction한다: (a) 직전 응답 `Input ≥ 0.5 × context_tokens`, (b) 요청 직전 `inputChars / 2.4 ≥ 0.5 × context_tokens` (b는 run의 첫 요청과, 직전 응답 뒤 tool 결과가 붙어 커진 경우를 잡는다. 보수 환산이라 실제보다 먼저 걸린다). 출력·reasoning 토큰은 세지 않는다. low-water는 윈도우의 **25%**(compaction 뒤 raw로 남는 양. `gpt-6.1-sol` 262,500), checkpoint 상한은 윈도우의 5%(토큰 환산 2.4자. `gpt-6.1-sol` 52,500). 세 비율은 상수이며 설정 키가 아니다. 90%에서 한 번보다 50%에서 두 번을 택한 이유(2026-10-06): 의도(packet)는 어느 수위든 보호되고, delta는 매번 원문에서만 만들어 기계 merge하므로 횟수가 늘어도 손실이 누적되지 않으며, 구간이 짧을수록 결정 하나당 요약 충실도가 높고, 요청당 캐시 입력은 수위에 비례해 비용도 싸다. 실제 비교는 A/B 도구(자가개선 단계)가 생기면 90/45 대 50/25로 한다. §17.1의 문자 상한(`context_tokens × 2.4`)은 그대로 마지막 하드캡이다.
 
 **2. 2단계 compaction (checkpoint).** 1의 조건이 되면 다음 요청 전에 한 번 실행한다. 같은 관측으로 두 번 arm되지 않는다. planner는 **순수 함수** `planCompaction(items, window) (plan, error)`이고 요약 요청은 주입된 함수로 받는다 (아래 A/B 평가를 나중에 붙이기 위해서다).
-- **보호.** `items[0]`(packet), 종류별 가장 최근 `# Round n`·`# Restart`·`# Operator answer` 메시지(engine이 넣은 user message. 그보다 오래된 round 메시지는 제거 대상), 결과가 없는 `function_call`이 든 group, 가장 최근 완결 group, 이전 `# Checkpoint` 메시지(merge 재료로 쓰고 새 것으로 교체). 메시지에 provenance 필드를 두지 않고 engine이 넣는 메시지의 제목(`# `로 시작)으로 가른다. loop가 넣는 안내문("submit 또는 tool을 호출하라" 등)은 보호하지 않는다.
+- **보호.** `items[0]`(packet), 종류별 가장 최근 `# Round n`·`# Restart`·`# Operator answer`·`# Direction check` 메시지(engine이 넣은 user message. 그보다 오래된 round 메시지는 제거 대상), 결과가 없는 `function_call`이 든 group, 가장 최근 완결 group, 이전 `# Checkpoint` 메시지(merge 재료로 쓰고 새 것으로 교체). 메시지에 provenance 필드를 두지 않고 engine이 넣는 메시지의 제목(`# `로 시작)으로 가른다. loop가 넣는 안내문("submit 또는 tool을 호출하라" 등)은 보호하지 않는다.
 - **단위.** causal group = 응답 하나의 items(reasoning·message·function_call)와 그 `function_call_output`들. group을 가르지 않는다 (5의 병렬 호출로 group 하나에 호출이 여럿일 수 있다).
 - **범위.** 보호 대상을 뺀 나머지 중 **가장 오래된 완결 group부터** 제거하며, 남는 것(보호 + 유지 suffix)의 `chars/2.4 + checkpoint 상한`이 low-water 이하가 되는 가장 작은 제거로 멈춘다. 제거할 group이 없거나 보호 대상만으로 low-water를 넘으면 compaction 실패(아래).
 - **checkpoint 메시지.** `items[0]` 바로 뒤에 user message `# Checkpoint` 하나. JSON이며 두 부분이다.

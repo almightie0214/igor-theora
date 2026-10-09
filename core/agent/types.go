@@ -77,6 +77,8 @@ type Spec struct {
 	Logger    *slog.Logger
 	// ReadOutput returns the stored tool result for a call in this Task.
 	ReadOutput func(callID string) (string, error)
+	// Watch synchronously checks implementer direction at run-local milestones.
+	Watch func(ctx context.Context, trigger, trace string) (string, error)
 }
 
 type Conversation struct{ Items []codex.Item }
@@ -87,6 +89,7 @@ type Result struct {
 	Review       *Review
 	Question     *Question
 	Maestro      *MaestroResult
+	Watch        *WatchResult
 	Conversation Conversation
 	Usage        codex.Usage
 }
