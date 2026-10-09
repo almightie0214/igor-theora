@@ -1,0 +1,38 @@
+{
+  "id": "p2-babysitter",
+  "title": "방향 감독 babysitter (§17.28)",
+  "summary": "implement run의 첫 쓰기·예산 33%·66%에 babysitter가 흔적과 diff를 읽고 ok 또는 nudge로 한 마디 (§17.28)",
+  "spec": "설계는 DESIGN §17.28이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: reviewer는 submit 뒤에, Maestro는 blocked·tell에만 보므로 run 도중 spec 밖 확장·근거 없는 전제·반례 무시·완료 기준 변질을 아무도 돌려세우지 않는다 (Issue #405). 다섯 번째 역할 babysitter가 implement run당 최대 3회(첫 쓰기, 예산 1/3, 2/3) 흔적(tool 호출 줄·engine 메시지·message text, reasoning 제외)과 worktree diff를 읽고 ok 또는 nudge(≤2,000자)로 끝낸다. nudge는 implementer의 다음 요청 전에 user message '# Direction check'로 붙는다. implementer는 점검 동안 기다린다(동기). 점검 실패는 run을 실패시키지 않는다(fail-open). 점검 run은 stage watch이며 예약 Goal theora-babysitter에 매달린다(§17.13의 theora-briefer와 같은 규칙). roles.babysitter 키가 없으면 꺼진다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다. §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 core/policy의 값을 고친다(쪼개지 않는다).",
+  "tasks": [
+    {
+      "id": "babysit-agent",
+      "title": "agent: 점검 시점·흔적·# Direction check, 역할 babysitter의 tool과 계약",
+      "spec": "읽을 DESIGN 절: §17.28 전체(정본, 특히 17.28-1·17.28-2·17.28-5의 1), §7.2(루프)·§7.3(tool 표·경로 경계)·§7.6(예산 누적)·§7.7(engine이 넣는 메시지), §17.4(보호 목록·checkpoint 기계 필드의 readGit), §12(역할 계약 글자 수), §3.1·§3.2. 규칙: (1) core/agent에 Spec.Watch func(ctx context.Context, trigger, trace string) (string, error)를 두고 implement run(Role implementer, Watch != nil)에서만 §7.2 루프 각 반복 머리(budget 검사 다음·compaction 전)에 run당 각 한 번인 세 조건 first_write(이 run에서 write_file·edit_file·delete_file이 처음 실행된 뒤. 거부된 호출 제외. 복원한 대화의 호출은 세지 않음)·budget_33·budget_66(§7.6 누적이 MaxTotalTokens의 1/3·2/3 이상)을 판정한다. 같은 반복에 둘 이상이면 한 번이고 trigger는 쉼표로 잇는다. 종료 tool(submit·ask_user)에 닿았을 때 미결 조건이 참이면 받아들이기 전에 점검한다: ok·실패면 그대로 받아들이고, nudge면 그 function_call에 function_call_output 'tool_error: direction check pending; read the # Direction check message, then adjust or submit again'을 붙이고 # Direction check를 붙여 다음 요청으로 간다(그 trigger는 소진). (2) trace는 packet을 뺀 대화를 순서대로: tool 호출 '<n>. <tool>(<인자 머리 120자>) → <결과 머리 80자 또는 [N bytes]>', engine user message(# Round·# Checkpoint(8 KiB까지)·# Operator answer·# Restart·# Direction check)는 제목과 본문, assistant message text는 항목당 2,000자까지, reasoning 제외. 64 KiB 초과면 오래된 줄부터 접고 첫 줄 '[N earlier lines omitted]'. 끝에 '# Changes' 제목으로 git status --porcelain·git diff --stat <base>·git diff <base>(64 KiB, 끝 절단 '[truncated N bytes]')를 붙인다(checkpoint의 readGit 재사용). (3) 돌려받은 text가 비어 있지 않으면 대화 끝에 user message '# Direction check' + 빈 줄 + text를 붙인다. 어느 쪽이든 note {\"watch\":{\"trigger\":..,\"nudged\":bool}}. 오류는 WARN과 note {\"watch\":{\"trigger\":..,\"error\":..}}를 남기고 계속한다(부모 ctx 취소는 §7.2 기존 판정). (4) compaction 보호 목록에 종류별 가장 최근 '# Direction check'를 더한다. '# Direction check'는 무진전 판정을 초기화하지 않는다. (5) 역할 babysitter를 prepareSpec에 허용하고 tool은 read_file·list_dir·search와 종료 tool ok(인자 없음)·nudge(text ≤2,000자)뿐이다(run·쓰기·read_output 없음). result는 {\"action\":\"ok\"} 또는 {\"action\":\"nudge\",\"text\":..}이며 Result에 Watch *WatchResult 같은 필드로 돌려준다. tool 안내 상수는 babysitter용으로 따로 둔다. (6) roles/babysitter/agent.md(4,000~16,000자)를 17.28-1의 네 질문·세 원칙으로 쓰고, roles/implementer/agent.md에 17.28-2의 '# Direction check' 단락을 더한다(16,000자 안). 완료 조건: TestWatchTriggersOnFirstWriteAndBudgetThirds(같은 응답의 write_file+submit 경우 포함), TestWatchNudgeAppendsDirectionCheck, TestWatchFailureDoesNotFailRun, TestWatchTraceOmitsReasoningAndFoldsOldest, TestCompactionProtectsLatestDirectionCheck, TestBabysitterEndsWithOkOrNudge (각 내용은 §17.28-5의 1). §17.28-4의 §7.2·§7.7·§12·§17.4 문장을 같은 PR에서 고친다. 변경 허용 경로: core/agent/**, roles/babysitter/**, roles/implementer/agent.md, core/policy/**(상한만), docs/core/DESIGN.md(§7.2·§7.7·§12·§17.4의 해당 문장, §3.1의 측정한 상한 변경, §17.28만).",
+      "deps": [],
+      "touches": [
+        "core/agent/",
+        "roles/babysitter/",
+        "roles/implementer/agent.md",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "babysit-engine",
+      "title": "engine: roles.babysitter, 예약 Goal theora-babysitter의 watch run, packet, 설정 카드",
+      "spec": "읽을 DESIGN 절: §17.28 전체(정본, 특히 17.28-1의 설정·17.28-3·17.28-5의 2), §17.13(theora-briefer 예약 Goal·brief run·역할 상속·설정 카드의 선례), §17.5(agentSpec·pauseAuth·Maestro run 조립), §17.11-6(SaveRoles), §17.14-2·§17.15-3(canStart), §17.20-6(예약 Goal 사용량), §5(stage CHECK 재구성), §3.1. 규칙: (1) core/config: Roles.Babysitter(선택). 키가 없으면 비어 있고 감독은 꺼진다. object는 roles.maestro(없으면 implementer) 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없음(§17.15-1). SaveRoles는 babysitter 키를 다르게 다룬다: 비어 있지 않은 값은 maestro와 같아도 항상 쓰고, 빈 값이면 키를 지운다. §11의 기본값 JSON 블록(Default()·init)은 바꾸지 않고 블록 뒤에 opt-in 예시 한 줄과 '없으면 꺼짐' 문장을 더한다. (2) core/store: stage CHECK에 watch(재구성 규칙 §17.9), 예약 Goal theora-babysitter/Task babysitter를 theora-briefer와 같은 멱등 생성·'closed: reserved for watch runs'·표시 제외 규칙으로 두고, StageUsage에 watch, Goal별 사용량은 run이 있을 때만 theora-babysitter 행. (3) core/engine: implement run의 agent.Spec.Watch를 채운다(roles.babysitter가 없으면 nil). 호출은 attempt goroutine 안에서 동기이며 tick mutex를 잡지 않는다. Spec.Provider는 observedProvider가 아니라 Deps.Provider 그대로이며 pauseAuth·stopForAuth를 부르지 않는다. 점검 run이 provider_unavailable·provider_rejected로 끝나면 engine 메모리의 watch backoff(30분 상수, 재시작하면 사라짐)를 세우고 WARN 한 줄을 남긴다. backoff 중이면 run 없이 ('', nil)과 implement run note {\"watch\":{\"trigger\":..,\"skipped\":\"<failure>\"}}. 아니면 theora-babysitter/babysitter에 stage watch run(attempt 0, round는 순번, worktree는 implementer worktree 경로(만들거나 지우지 않음), base는 implement run의 base)을 열고 첫 note {\"watch_of\":{\"run\":<implement run id>,\"task\":\"<goal>/<task>\",\"trigger\":..}}를 남긴 뒤 역할 babysitter·CacheKey <goal>/<task>/a<attempt>/babysitter·MaxRunDuration 10분(상수)·Actions 없음으로 agent.Run한다. packet은 순수 함수 watchPacket: # Goal(title, spec), # Task(id, title, spec, touches, attempt, round), # Trigger(trigger와 run당 최대 3회 중 몇 번째), # Trace(받은 trace 그대로. # Changes 포함), # Finish. ok → ('', nil), nudge → (text, nil), 종료 tool 없는 실패는 그 failure로 닫고 ('', err), provider 실패는 위 watch backoff만, ctx 취소는 interrupted. (4) 엔진 자식 시작 시 running인 watch run을 interrupted로 닫는다(resetBrief와 같은 자리). (5) cmd/theora: 설정 화면 Role·모델 카드 다섯째 babysitter(provider를 비우면 끄기 = 키 삭제), 설정 snapshot·SaveRoles 경로, 사용량 역할 탭의 watch. 완료 조건: TestBabysitterRoleOptIn, TestSaveRolesBabysitterKey, TestRunsRebuildAddsWatchStage, TestE2EWatchRunDuringImplement, TestWatchProviderFailureIsScoped, TestWatchRunDurationCap, TestResetClosesOpenWatchRun, TestConsoleSettingsBabysitterCard, TestUsageShowsWatchStage (각 내용은 §17.28-5의 2). §17.28-4의 §1.3·§2.1·§5·§11·§17 머리·§17.11-6·§17.13·§17.20-6 문장을 같은 PR에서 고친다. 변경 허용 경로: core/engine/**, core/config/**, core/store/**, cmd/theora/**, core/policy/**(표 수·상한), docs/core/DESIGN.md(해당 문장, §3.1의 측정한 상한 변경, §17.28만), docs/core/TASKS.md.",
+      "deps": [
+        "babysit-agent"
+      ],
+      "touches": [
+        "core/engine/",
+        "core/config/",
+        "core/store/",
+        "cmd/theora/",
+        "core/policy/",
+        "docs/core/DESIGN.md",
+        "docs/core/TASKS.md"
+      ]
+    }
+  ]
+}
