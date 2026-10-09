@@ -18,9 +18,9 @@ $('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttri
 $('release-chip').onclick=event=>{const card=document.getElementById('release');if(!card)return;event.preventDefault();card.scrollIntoView();};
 $('close-detail').onclick=()=>{state.selected='';state.detailSerial++;state.logSerial++;$('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();history.replaceState(null,'',home);};
 $('expand').onclick=()=>$('detail').classList.toggle('expanded');
-$('raw').onchange=()=>{state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
+$('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));raw.classList.toggle('btn-accent',raw.getAttribute('aria-pressed')==='true');state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
 for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{
- $('detail-log').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
+ $('detail-log').hidden=button.dataset.detailTab!=='log';$('log-tools').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
  for (const item of document.querySelectorAll('[data-detail-tab]')) item.classList.toggle('active', item===button);
 };
 async function get(path) {
@@ -44,7 +44,10 @@ function scrollReleaseCard() {
   card.scrollIntoView();
 }
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=V.icons[el.dataset.icon]||'';}
-function markSelected(){for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);}
+function markSelected(){
+ for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
+ for(const cell of document.querySelectorAll('tr.group td'))cell.colSpan=$('detail').hidden?7:4;
+}
 function header(d) {
   drawReleaseChip(d);
  $('project-list').innerHTML=`<a href="/projects" title="${V.esc(d.project.branch)}"><span class="avatar">${V.esc((d.project.name||'?')[0])}</span><span>${V.esc(d.project.name)}</span></a>`;
@@ -59,7 +62,7 @@ function header(d) {
  const ctrl='title="UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."';
  $('engine-actions').innerHTML=(e.state==='running'?V.actionButton('엔진 정지','engine-stop','class="btn" '+ctrl):V.actionButton('엔진 시작','engine-start','class="btn btn-accent" '+ctrl))+(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
  const selected=$('goal-filter').value;
- const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(g.title)} · ${V.esc(g.id)}</option>`).join('');
+ const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
  paintInbox(d);
 }
@@ -67,7 +70,8 @@ function paintInbox(d) {
  const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
  $('inbox-count').textContent=d.inbox.length;
  $('inbox').innerHTML=d.inbox.map(n=>{
-  const title=n.task?`<span class="mono">${V.esc(n.goal+'/'+n.task)}</span> | ${V.esc(n.title)}`:V.esc(n.title);
+  const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
+  const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})):V.esc(n.title);
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
   const text=`<span class="inbox-kind">${kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
   if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`;
@@ -87,24 +91,25 @@ function quotas() {
  $('quota-card').innerHTML=`<details id="quota-menu" ${open?'open':''}><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list">${refresh}${[...new Set(state.quotas.map(p=>p.provider))].map(provider=>`<button data-quota="${V.esc(provider)}">${V.esc(provider)} 선택</button>`).join('')}${state.quotas.map(V.quotaDetails).join('')}</div></details>`;
 }
 function board() {
- if (!$('board')) $('content').innerHTML='<div id="board"></div>';
+ if (!$('board')) $('content').innerHTML=V.boardTable();
  const q=$('search').value.toLowerCase(), goal=$('goal-filter').value;
- const rows=state.snapshot.tasks.filter(t=>(!goal||t.goal===goal)&&`${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
+ const rows=state.snapshot.tasks.filter(t=>(!goal||t.goal===goal)&&`${V.taskLabel(t)} ${t.id} ${t.spec}`.toLowerCase().includes(q));
+ const body=$('board').querySelector('tbody'), existing=new Map([...body.querySelectorAll('tr[data-task]')].map(tr=>[tr.dataset.task,tr]));
  for (const status of ['blocked','running','ready','pending']) {
   let group=$('group-'+status);
-  if (!group) { group=document.createElement('details');group.id='group-'+status;group.className='group';group.open=true;group.innerHTML=`<summary></summary><table><thead><tr>${['Goal','Task id','제목','상태','attempt','touches','갱신'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody></tbody></table><div class="empty" hidden>Task가 없습니다.</div>`;$('board').append(group); }
-  const tasks=rows.filter(t=>t.status===status);
-  group.querySelector('summary').innerHTML=`${status[0].toUpperCase()+status.slice(1)}<span class="count">${tasks.length}</span>`;
-  group.querySelector('.empty').hidden=tasks.length>0;
-  const body=group.querySelector('tbody'), existing=new Map([...body.children].map(tr=>[tr.dataset.task,tr]));
+  if (!group) {group=document.createElement('tr');group.id='group-'+status;group.className='group';group.dataset.collapsed='false';}
+  const tasks=rows.filter(t=>t.status===status), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,$('detail').hidden?7:4);
+  if(group.innerHTML!==html)group.innerHTML=html;
+  group.hidden=!tasks.length;body.append(group);
   for (const t of tasks) {
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,state.snapshot.tasks);
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);
   }
-  for (const row of existing.values()) row.remove();
  }
+ for (const row of existing.values()) row.remove();
+ $('board-empty').hidden=rows.length>0;
  markSelected();
 }
 async function view(serial) {
@@ -205,7 +210,7 @@ function revealDetail() {
 }
 async function openTask(key) {
  history.replaceState(null,'','/task/'+key);
- const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;markSelected();revealDetail();$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();
+ const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();
  try {
   const task=await get('/api/task/'+key);
   if(serial!==state.detailSerial)return;
@@ -214,10 +219,10 @@ async function openTask(key) {
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
 function taskFacts(task) {
- const actions=task.status==='blocked'?V.actionButton('재시도','retry')+(task.blocked_reason.startsWith('needs_input:')?V.actionButton('답변','answer'):''):task.status==='running'?V.actionButton('지시','tell'):'';
- $('detail-facts').innerHTML=`<small>${V.esc(V.taskKey(task))}</small><h2>${V.esc(task.title)}</h2>${V.badge(task.status)} · attempt ${task.attempt}<p>${actions}</p>`;
+ const facts=$('detail-facts'), html=V.detailFacts(task);
+ if(facts.innerHTML!==html)facts.innerHTML=html;
  // Keep the same input node and its draft even when a wake changes Task status.
- $('task-message').hidden=!actions&&!$('task-message').value;
+ $('task-message').hidden=!facts.querySelector('[data-action]')&&!$('task-message').value;
 }
 async function refreshTask(snapshotSerial) {
  const key=state.selected, serial=state.detailSerial;
@@ -231,15 +236,15 @@ async function loadLog() {
  if(!state.selected)return;
  if(state.logBusy){state.logDirty=true;return;}
  state.logBusy=true;state.logDirty=false;
- const serial=state.logSerial,key=state.selected,raw=$('raw').checked;
+ const serial=state.logSerial,key=state.selected,raw=$('raw').getAttribute('aria-pressed')==='true';
  const box=$('detail-log'),bottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
  try {
   if(raw) {
    const response=await fetch('/log/'+key,{cache:'no-store'});if(!response.ok)throw new Error(await response.text());
-   const text=await response.text();if(serial===state.logSerial&&$('raw').checked){box.textContent=text;box.classList.add('raw');}
+   const text=await response.text();if(serial===state.logSerial&&$('raw').getAttribute('aria-pressed')==='true'){box.textContent=text;box.classList.add('raw');}
   } else {
    const runs=await get('/api/log/'+key+'?after='+state.after);
-   if(serial!==state.logSerial||$('raw').checked)return;
+   if(serial!==state.logSerial||$('raw').getAttribute('aria-pressed')==='true')return;
    box.classList.remove('raw');
    for(const run of runs) {
     let section=$('log-run-'+run.run);
@@ -247,7 +252,7 @@ async function loadLog() {
     box.append(section);
     section.classList.toggle('run-open',!!run.open);
     section.firstChild.textContent=run.header;
-    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(stampTime(e.at))}">${new Date(e.at).toLocaleTimeString()}</time><span>${V.badge(e.label)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
+    for(const e of run.events){const line=document.createElement('div');line.className='event';line.innerHTML=`<time title="${V.esc(stampTime(e.at))}">${new Date(e.at).toLocaleTimeString()}</time><span>${V.eventChip(e)}</span><span>${V.esc(e.text)}</span>`;section.append(line);state.after=Math.max(state.after,e.seq);}
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
   }
@@ -360,6 +365,7 @@ async function sendAction(action,button) {
 }
 const stampTime=V.stamp;
 document.addEventListener('click',event=>{
+ const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
  const quota=event.target.closest('[data-quota]');if(quota){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}

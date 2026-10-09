@@ -94,7 +94,7 @@ func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n
 		return err
 	}
 	if n.Action == "answer" && task.Status != graph.Done {
-		d.Inbox = append(d.Inbox, consoleDecisionRow(n))
+		d.Inbox = append(d.Inbox, consoleDecisionRow(n, task))
 	}
 	if n.Action == "answer" && !n.Limit {
 		return nil
@@ -103,15 +103,15 @@ func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n
 	if err != nil || !handed {
 		return err
 	}
-	d.Inbox = append(d.Inbox, consoleMaestroRow(n))
+	d.Inbox = append(d.Inbox, consoleMaestroRow(n, task))
 	return nil
 }
 
-func consoleDecisionRow(n store.MaestroNotice) consoleRow {
-	return consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID}
+func consoleDecisionRow(n store.MaestroNotice, task graph.Task) consoleRow {
+	return consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID}
 }
 
-func consoleMaestroRow(n store.MaestroNotice) consoleRow {
+func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {
 	text := ""
 	if n.Action == "escalate" {
 		text = n.Text
@@ -119,7 +119,7 @@ func consoleMaestroRow(n store.MaestroNotice) consoleRow {
 	if n.Limit {
 		text += " limit reached"
 	}
-	return consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "title": "Maestro", "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq}
+	return consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": "Maestro", "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq}
 }
 
 func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleRow, error) {
@@ -156,7 +156,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 				done++
 			}
 			row := consoleTaskRow(t, edges, tasks)
-			row["goal_title"], row["closed"] = g.Title, status == "closed"
+			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
 			row["updated_at"] = times[g.ID+"/"+t.ID]
 			if run, ok := active[g.ID+"/"+t.ID]; ok && t.Status == graph.Running {
 				row["stage"], row["round"] = run.Stage, run.Round

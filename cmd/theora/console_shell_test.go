@@ -154,8 +154,8 @@ func TestConsoleShellMarkup(t *testing.T) {
 	assertShellChrome(t, html)
 	assertShellIcons(t, html+views+css+js, views)
 	assertShellMeasures(t, css, js)
-	if !strings.Contains(js, `n.goal+'/'+n.task`) || !strings.Contains(js, `${V.esc(g.title)} · ${V.esc(g.id)}`) {
-		t.Fatal("shell changed task or goal notation")
+	if !strings.Contains(js, `n.goal+'/'+n.task`) || !strings.Contains(js, `V.goalLabel(g,true)`) {
+		t.Fatal("shell task address or goal label missing")
 	}
 }
 
