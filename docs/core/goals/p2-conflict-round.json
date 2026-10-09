@@ -1,6 +1,6 @@
 {
   "id": "p2-conflict-round",
-  "title": "merge conflict는 같은 attempt의 round로 (§17.32)",
+  "title": "merge conflict는 round로 푼다 (§17.32)",
   "summary": "텍스트 충돌을 attempt 실패 대신 같은 worktree·같은 대화의 round로 풀고, 재개·capture 때 head를 먼저 병합해 충돌을 일찍 드러낸다 (§17.32)",
   "spec": "설계는 DESIGN §17.32이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경(2026-10-09 run 1452): review까지 통과한 후보가 merge에서 merge_conflict로 attempt를 잃고 다음 attempt가 salvage patch로 13분간 재구현했다. 충돌은 옛 base로 재개된 순간 이미 확정돼 있었다. 사용자 결정: patch 재구현은 시간이 아깝다. 충돌을 그 자리에서 같은 attempt의 round로 풀고(표식을 남긴 worktree, 같은 대화, # Merge conflict round message, 표식 검사, 충돌 round는 max_fix_rounds에 세지 않고 attempt당 2회), 재개·capture 때 head를 먼저 병합한다(깨끗하면 base 갱신, 충돌이면 재개 때는 두고 capture 때는 바로 round). 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않고 임시 저장소(§17.22-6)와 scripted provider만 쓴다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다. core/engine·core/** 상한을 넘으면 같은 PR에서 측정값으로 올리고 core/policy와 §3.1 표를 고친다(쪼개지 않는다).",
   "tasks": [
