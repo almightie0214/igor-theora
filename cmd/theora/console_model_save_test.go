@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -39,6 +40,153 @@ func TestRolesSaveRejectsUnknownWindow(t *testing.T) {
 	snapshot.Roles["implementer"] = []config.Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
 	saveModelRoles(t, h, &snapshot)
 	checkCatalogModelSave(t)
+}
+
+func TestRolesSaveAcceptsListedWindow(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		dir, c, h := modelConsole(t)
+		lookup := c.models
+		calls := map[string]int{}
+		c.models = func(ctx context.Context, project, provider string) (consoleModelList, error) {
+			calls[provider]++
+			return lookup(ctx, project, provider)
+		}
+		if cached {
+			readModelResponse(t, h)
+		}
+		var snapshot consoleRolesSnapshot
+		if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
+			snapshot.Roles[name] = []config.Role{{Provider: "codex", Model: "gpt-6-astra", Effort: "high"}}
+		}
+		saveModelRoles(t, h, &snapshot)
+		if calls["codex"] != 1 || !cached && calls["claude"] != 0 {
+			t.Fatal(cached, calls)
+		}
+		snapshot.Roles["reviewer"] = []config.Role{{Provider: "claude", Model: "claude-fable-5-1", Effort: "high"}}
+		saveModelRoles(t, h, &snapshot)
+		snapshot.Roles["briefer"] = []config.Role{{Provider: "xai", Model: "grok-4.7", Effort: "high"}}
+		saveModelRoles(t, h, &snapshot)
+		saveModelRoles(t, h, &snapshot)
+		if !reflect.DeepEqual(calls, map[string]int{"codex": 1, "claude": 1, "xai": 1}) {
+			t.Fatal(cached, calls)
+		}
+		cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+		if err != nil || cfg.Roles.Reviewer.ContextTokens != 0 || cfg.Roles.Reviewer.Model != "claude-fable-5-1" {
+			t.Fatal(cfg.Roles, err)
+		}
+		before, _ := os.ReadFile(filepath.Join(dir, ".theora", "config", "theora.json"))
+		snapshot.Roles["reviewer"][0].Model = "claude-no-window"
+		body, _ := json.Marshal(consoleRow{"revision": snapshot.Revision, "roles": snapshot.Roles})
+		out := consolePost(h, "/settings/roles", string(body))
+		after, _ := os.ReadFile(filepath.Join(dir, ".theora", "config", "theora.json"))
+		if out.Code != 400 || !strings.Contains(out.Body.String(), "roles.reviewer[0]: claude-no-window") || !bytes.Equal(before, after) {
+			t.Fatal(out.Code, out.Body)
+		}
+	}
+}
+
+func TestConsoleCatalogRefresh(t *testing.T) {
+	_, c, h := modelConsole(t)
+	readModelResponse(t, h)
+	want := map[string]int{"gpt-6-astra": 872000, "gpt-6.1-sol": 872000, "claude-fable-5-1": 1000000, "claude-opus-5-5": 200000, "claude-sonnet-5-5": 1000000, "grok-4.7": 600000}
+	if !reflect.DeepEqual(c.catalog, want) {
+		t.Fatal(c.catalog)
+	}
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		return consoleModelList{}, errors.New("model list unavailable")
+	}
+	readModelResponse(t, h)
+	if !reflect.DeepEqual(c.catalog, want) {
+		t.Fatal("failed refresh lost windows", c.catalog)
+	}
+	c.models = func(_ context.Context, _ string, provider string) (consoleModelList, error) {
+		if provider == "claude" {
+			return consoleModelList{}, nil
+		}
+		return consoleModelList{}, errors.New("model list unavailable")
+	}
+	readModelResponse(t, h)
+	delete(want, "claude-fable-5-1")
+	delete(want, "claude-opus-5-5")
+	delete(want, "claude-sonnet-5-5")
+	if !reflect.DeepEqual(c.catalog, want) {
+		t.Fatal("refresh did not replace just its provider", c.catalog)
+	}
+}
+
+func TestRoleWindowCatalogAttempts(t *testing.T) {
+	_, _, c, h := writeConsole(t)
+	calls := 0
+	failed := true
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		calls++
+		if failed {
+			return consoleModelList{}, errors.New("model list unavailable")
+		}
+		return consoleModelList{}, nil
+	}
+	var snapshot consoleRolesSnapshot
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
+		snapshot.Roles[name] = []config.Role{{Provider: "claude", Model: "claude-opus-4-5", Effort: "high"}}
+	}
+	saveModelRoles(t, h, &snapshot)
+	if calls != 1 {
+		t.Fatal("failed provider queried more than once in a save", calls)
+	}
+	failed = false
+	saveModelRoles(t, h, &snapshot)
+	if calls != 2 {
+		t.Fatal("never-received provider was not queried", calls)
+	}
+	saveModelRoles(t, h, &snapshot)
+	if calls != 2 {
+		t.Fatal("successful empty catalog was queried again", calls)
+	}
+}
+
+func TestRolesSaveRejectsInvalidProvider(t *testing.T) {
+	for _, provider := range []string{"unknown", "../../../other/.theora/config/claude", `..\..\..\other\.theora\config\claude`} {
+		for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter"} {
+			for _, index := range []int{0, 1} {
+				dir, _, c, h := writeConsole(t)
+				calls := 0
+				c.models = func(context.Context, string, string) (consoleModelList, error) {
+					calls++
+					return consoleModelList{}, nil
+				}
+				var snapshot consoleRolesSnapshot
+				if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
+					t.Fatal(err)
+				}
+				entries := []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, {Provider: "claude", Model: "claude-opus-4-5", Effort: "high"}}
+				entries[index] = config.Role{Provider: provider, Model: "test-model", Effort: "high", ContextTokens: 123}
+				snapshot.Roles[name] = entries
+				path := filepath.Join(dir, ".theora", "config", "theora.json")
+				before, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := json.Marshal(consoleRow{"revision": snapshot.Revision, "roles": snapshot.Roles})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := consolePost(h, "/settings/roles", string(body))
+				if out.Code != 400 || calls != 0 || !strings.Contains(out.Body.String(), "provider must be codex, claude, or xai") {
+					t.Fatal(provider, name, index, out.Code, calls, out.Body)
+				}
+				after, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(before, after) {
+					t.Fatal("invalid provider changed file", err)
+				}
+			}
+		}
+	}
 }
 
 func TestRoleWindowChecksEveryEntry(t *testing.T) {

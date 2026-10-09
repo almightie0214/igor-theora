@@ -27,8 +27,8 @@ func checkCooldownStart(t *testing.T, number int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// xAI avoids startup CLI-version and Codex-catalog requests. Every role
-	// has a known model/context configuration from the local fixture.
+	// xAI avoids startup CLI-version requests. Catalog requests are injected
+	// locally; every role has a known model/context configuration.
 	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
 	now := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 	until := now.Add(time.Hour)
@@ -42,7 +42,7 @@ func checkCooldownStart(t *testing.T, number int) {
 	}
 	// Exercise the actual dependency construction used by runEngine, not just
 	// the fileProvider constructor. Restored cooldown must not abort startup.
-	deps, closeDeps, err := runDeps(context.Background(), cfg, nil)
+	deps, closeDeps, err := localRunDeps(t, context.Background(), cfg, nil)
 	if err != nil {
 		t.Fatal("cooldown prevented dependency construction", err)
 	}

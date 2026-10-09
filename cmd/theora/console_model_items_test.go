@@ -52,9 +52,9 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 			if r.Header.Get("anthropic-version") != "2023-06-01" || !strings.Contains(r.Header.Get("anthropic-beta"), "oauth-2025-04-20") || r.Header.Get("User-Agent") != "claude-cli/test" {
 				t.Error("missing Claude headers", r.Header)
 			}
-			w.Write([]byte(`{"data":[{"id":"claude-opus-5-5"},{"id":"claude-sonnet-5-5"}]}`))
+			w.Write([]byte(`{"data":[{"id":"claude-opus-5-5","max_input_tokens":200000},{"id":"claude-sonnet-5-5","max_input_tokens":1000000},{"id":"claude-fable-5-1","max_input_tokens":1000000},{"id":"claude-no-window"}]}`))
 		case "/xai":
-			w.Write([]byte(`{"data":[{"id":"grok-4.7"},{"id":"grok-unknown"}]}`))
+			w.Write([]byte(`{"data":[{"id":"grok-4.7","context_length":600000},{"id":"grok-unknown"}]}`))
 		default:
 			t.Error("unexpected endpoint", r.URL)
 			http.Error(w, "unexpected", 500)
@@ -87,7 +87,7 @@ func TestConsoleModelItemsReadID(t *testing.T) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, views, "(models[provider]||[]).map(m=>[m.id,m])", "esc(m.id)")
-	requireConsoleText(t, js, "V.modelOptions(", "state.settings.models")
+	requireConsoleText(t, js, "V.modelMenu(", "state.settings.models")
 	for _, text := range []string{views, js} {
 		if strings.Contains(text, "...(models[r.provider]||[])]") || strings.Contains(text, "...(state.settings.models[provider]||[])]") {
 			t.Fatal("object used as an option")
@@ -98,7 +98,7 @@ func TestConsoleModelItemsReadID(t *testing.T) {
 func TestSettingsModelsIncludeClaude(t *testing.T) {
 	_, _, h := modelConsole(t)
 	got := readModelResponse(t, h)
-	want := []consoleModelItem{{ID: "claude-opus-5-5", ContextTokens: 1000000, Listed: true}, {ID: "claude-sonnet-5-5", Listed: true}}
+	want := []consoleModelItem{{ID: "claude-fable-5-1", ContextTokens: 1000000, Listed: true}, {ID: "claude-no-window", Listed: true}, {ID: "claude-opus-5-5", ContextTokens: 200000, Listed: true}, {ID: "claude-sonnet-5-5", ContextTokens: 1000000, Listed: true}}
 	if !reflect.DeepEqual(got.Claude, want) || !got.Status["claude"].OK {
 		t.Fatal(got)
 	}
@@ -122,7 +122,7 @@ func TestSettingsModelsCarryContextTokens(t *testing.T) {
 	if !reflect.DeepEqual(got.Codex, []consoleModelItem{{ID: "gpt-6-astra", ContextTokens: 872000, Listed: true}, {ID: "gpt-6.1-sol", ContextTokens: 872000, Listed: true}}) {
 		t.Fatal(got.Codex)
 	}
-	if got.Claude[0].ContextTokens != 1000000 || got.Claude[1].ContextTokens != 0 || got.XAI[0].ContextTokens != 500000 || got.XAI[1].ContextTokens != 0 {
+	if got.Claude[0].ContextTokens != 1000000 || got.Claude[1].ContextTokens != 0 || got.Claude[2].ContextTokens != 200000 || got.Claude[3].ContextTokens != 1000000 || got.XAI[0].ContextTokens != 600000 || got.XAI[1].ContextTokens != 0 {
 		t.Fatal(got)
 	}
 	var after struct {
@@ -141,7 +141,7 @@ func TestSettingsModelsListedFlag(t *testing.T) {
 	dir, c, h := modelConsole(t)
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"reviewer":{"provider":"claude","model":"claude-opus-gone","effort":"high"}}}`)
 	got := readModelResponse(t, h)
-	want := []consoleModelItem{{ID: "claude-opus-5-5", ContextTokens: 1000000, Listed: true}, {ID: "claude-opus-gone", ContextTokens: 1000000}, {ID: "claude-sonnet-5-5", Listed: true}}
+	want := []consoleModelItem{{ID: "claude-fable-5-1", ContextTokens: 1000000, Listed: true}, {ID: "claude-no-window", Listed: true}, {ID: "claude-opus-5-5", ContextTokens: 200000, Listed: true}, {ID: "claude-opus-gone", ContextTokens: 1000000}, {ID: "claude-sonnet-5-5", ContextTokens: 1000000, Listed: true}}
 	if !reflect.DeepEqual(got.Claude, want) {
 		t.Fatal(got.Claude)
 	}
@@ -253,5 +253,81 @@ func checkModelErrors(t *testing.T, dir string, c *consoleControl, h http.Handle
 		if requests != wantRequests || !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-sonnet-5-5"}}) {
 			t.Fatal(requests, got)
 		}
+	}
+}
+
+func TestSettingsModelsRetryAfterEngineRefresh(t *testing.T) {
+	for _, tc := range []struct{ name, expires string }{
+		{"expired", "2000-01-01T00:00:00Z"},
+		{"rejected before expiry", "2099-01-01T00:00:00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, _, c, h := writeConsole(t)
+			auth := filepath.Join(dir, ".theora", "config", "claude-auth.json")
+			saved := func(token, agent, expires string) {
+				writeTestFile(t, auth, `{"provider":"claude","access_token":"`+token+`","refresh_token":"r","user_agent":"`+agent+`","expires_at":"`+expires+`"}`)
+			}
+			saved("old", "claude-cli/1", tc.expires)
+			if err := writeParentState(dir, parentState{PID: os.Getpid()}); err != nil {
+				t.Fatal(err)
+			}
+			address, accepted := quotaListener(t)
+			c.wake = address
+			go func() {
+				select {
+				case <-accepted:
+				case <-time.After(15 * time.Second):
+					return
+				}
+				// The quota pass first saves a newer User-Agent with the old token, then the refresh.
+				saved("old", "claude-cli/2", tc.expires)
+				time.Sleep(500 * time.Millisecond)
+				saved("new", "claude-cli/2", "2099-01-01T00:00:00Z")
+			}()
+			calls := 0
+			c.models = func(_ context.Context, _ string, provider string) (consoleModelList, error) {
+				if provider != "claude" {
+					return consoleModelList{}, nil
+				}
+				calls++
+				if a, err := codex.LoadAuth(auth); err != nil || a.AccessToken != "new" {
+					return consoleModelList{}, codex.ErrTokenExpired
+				}
+				return consoleModelList{IDs: []string{"claude-opus-5-5"}}, nil
+			}
+			got := readModelResponse(t, h)
+			if !got.Status["claude"].OK || calls != 2 || len(got.Claude) != 1 {
+				t.Fatal(calls, got)
+			}
+			if _, err := os.Stat(runtimePath(dir, "quota")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSettingsModelsRetryWhenAlreadyRefreshed(t *testing.T) {
+	dir, _, c, h := writeConsole(t)
+	auth := filepath.Join(dir, ".theora", "config", "xai-auth.json")
+	writeTestFile(t, auth, `{"provider":"xai","access_token":"old","refresh_token":"r","expires_at":"2000-01-01T00:00:00Z"}`)
+	calls := 0
+	c.models = func(_ context.Context, _ string, provider string) (consoleModelList, error) {
+		if provider != "xai" {
+			return consoleModelList{}, nil
+		}
+		calls++
+		if calls == 1 {
+			// A quota pass refreshes the file after this query read it; the engine is not running.
+			writeTestFile(t, auth, `{"provider":"xai","access_token":"new","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z"}`)
+			return consoleModelList{}, codex.ErrTokenExpired
+		}
+		return consoleModelList{IDs: []string{"grok-4.7"}}, nil
+	}
+	got := readModelResponse(t, h)
+	if !got.Status["xai"].OK || calls != 2 {
+		t.Fatal(calls, got)
+	}
+	if _, err := os.Stat(runtimePath(dir, "quota")); !os.IsNotExist(err) {
+		t.Fatal("no quota signal without a running engine", err)
 	}
 }

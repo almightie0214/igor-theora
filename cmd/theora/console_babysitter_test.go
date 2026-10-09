@@ -16,7 +16,7 @@ import (
 func TestConsoleSettingsBabysitterCard(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "name==='babysitter'?'끄기':'모델 선택'", `<option value=""`, "babysitter:'방향 감독", "['implementer','maestro','babysitter']")
+	requireConsoleText(t, views, "name==='babysitter'?option('','끄기'):''", `data-pick="${esc(key)}"`, "babysitter:'방향 감독", "['implementer','maestro','babysitter']")
 	c.models = nil
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	var settings consoleRolesSnapshot
@@ -128,15 +128,15 @@ func TestConsoleBabysitterAssets(t *testing.T) {
 			t.Fatal(text)
 		}
 	}
-	bind := consoleTextSection(t, js, "function bindRoleEntries(", "function offBabysitter(")
-	requireConsoleText(t, bind, "if(card.dataset.role==='babysitter' && !select.value){offBabysitter(card);return;}", "if(!select.value && card.dataset.off!=='true')select.selectedIndex=-1")
+	bind := consoleTextSection(t, js, "function pickModel(", "function toggleFast(")
+	requireConsoleText(t, bind, "if(card.dataset.role==='babysitter' && !value){offBabysitter(card);return;}", "card.dataset.off='false';entry.dataset.model=value")
 	off := consoleTextSection(t, js, "function offBabysitter(", "function roleBadges(")
 	requireConsoleSequence(t, off, "card.dataset.off='true'", "card.querySelector('.role-entries').innerHTML=V.roleEntry('babysitter'", "0,1,state.settings.models", "bindRoleEntries(card);roleChanged(card)")
 	if strings.Contains(bind+off, ".length") {
 		t.Fatal("explicit off must clear the entire list regardless of its length")
 	}
 	requireConsoleText(t, views, `data-off="${name==='babysitter'&&!roles[name].length}"`)
-	for _, text := range []string{"babysitter:'방향 감독", "name==='babysitter'?'끄기':'모델 선택'", "[{provider:'',model:'',effort:'high'}]"} {
+	for _, text := range []string{"babysitter:'방향 감독", "name==='babysitter'?option('','끄기'):''", "[{provider:'',model:'',effort:'high'}]"} {
 		if !strings.Contains(views, text) {
 			t.Fatal(text)
 		}

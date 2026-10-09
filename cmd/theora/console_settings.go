@@ -105,11 +105,11 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	status := map[string]consoleModelStatus{}
-	var catalog map[string]int
 	for _, provider := range []string{"codex", "claude", "xai"} {
-		list, err := c.queryModels(ctx, provider)
-		if provider == "codex" && err == nil {
-			catalog = list.Catalog
+		before := c.savedToken(provider)
+		_, err := c.queryModels(ctx, provider)
+		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
+			_, err = c.queryModels(ctx, provider)
 		}
 		state := consoleModelStatus{OK: err == nil}
 		if err != nil {
@@ -120,11 +120,58 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	value := consoleRow{}
-	for provider, items := range consoleModelChoices(consoleRoleLists(cfg.Roles), c.listed, catalog) {
+	for provider, items := range consoleModelChoices(consoleRoleLists(cfg.Roles), c.listed, c.catalog) {
 		value[provider] = items
 	}
 	value["status"] = status
 	return value, nil
+}
+
+// savedToken is the provider's saved access token, or "" when unreadable.
+func (c *consoleControl) savedToken(provider string) string {
+	auth, err := codex.LoadAuth(filepath.Join(c.project, ".theora", "config", provider+"-auth.json"))
+	if err != nil {
+		return ""
+	}
+	return auth.AccessToken
+}
+
+// engineRefreshed reports whether a token other than before, valid for another
+// minute, is saved for a retry. Expiry alone is not enough: a 401 also ends a
+// NoRefresh query. If none is saved and the engine runs, it sends the
+// "계정 정보 새로고침" quota pass, which refreshes rejected and expired tokens,
+// and waits up to 10s. The UI itself still never refreshes (§17.11-3).
+func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before string) bool {
+	path := filepath.Join(c.project, ".theora", "config", provider+"-auth.json")
+	fresh := func() bool {
+		auth, err := codex.LoadAuth(path)
+		return err == nil && auth.AccessToken != before && time.Now().Add(time.Minute).Before(auth.ExpiresAt)
+	}
+	// A quota pass may already have refreshed it after the failed query read the file.
+	if fresh() {
+		return true
+	}
+	c.mu.Lock()
+	state, err := consoleEngine(ctx, c.project)
+	running := err == nil && (state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID))
+	c.mu.Unlock()
+	if !running || writeRuntimeSignal(c.project, "quota") != nil {
+		return false
+	}
+	connectWake(c.wake)
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timeout:
+			return false
+		case <-time.After(200 * time.Millisecond):
+		}
+		if fresh() {
+			return true
+		}
+	}
 }
 
 // queryModels is called with modelMu held, so a save and a list request share one catalog.
@@ -142,10 +189,19 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 		c.listed = map[string][]string{}
 	}
 	c.listed[provider] = nil
+	if c.catalogByProvider == nil {
+		c.catalogByProvider = map[string]map[string]int{}
+	}
+	// A successful empty catalog still counts as received. Failures keep the
+	// last good windows and leave a never-received provider eligible for lookup.
 	if err == nil {
 		c.listed[provider] = list.IDs
-		if provider == "codex" {
-			c.catalog = list.Catalog
+		c.catalogByProvider[provider] = list.Catalog
+		c.catalog = map[string]int{}
+		for _, windows := range c.catalogByProvider {
+			for model, window := range windows {
+				c.catalog[model] = window
+			}
 		}
 	}
 	return list, err
@@ -201,7 +257,15 @@ func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, o
 	list := consoleModelList{IDs: []string{}}
 	var err error
 	if provider != "codex" {
-		list.IDs, err = client.ModelIDs(ctx)
+		var windows map[string]int
+		windows, err = client.ModelWindows(ctx)
+		list.Catalog = map[string]int{}
+		for model, window := range windows {
+			list.IDs = append(list.IDs, model)
+			if window > 0 {
+				list.Catalog[model] = window
+			}
+		}
 	} else {
 		list.Catalog, err = client.Catalog(ctx)
 		for name := range list.Catalog {
@@ -216,20 +280,27 @@ func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) er
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	lists := consoleRoleLists(roles)
+	// Validate the whole request before any provider lookup can read credentials.
+	for _, role := range consoleRoleEntries(lists) {
+		switch role.Provider {
+		case "codex", "claude", "xai":
+		default:
+			return errors.New("role provider must be codex, claude, or xai")
+		}
+	}
+	attempted := map[string]bool{}
+	for _, role := range consoleRoleEntries(lists) {
+		c.mu.Lock()
+		_, fetched := c.catalogByProvider[role.Provider]
+		c.mu.Unlock()
+		if !fetched && !attempted[role.Provider] {
+			attempted[role.Provider] = true
+			_, _ = c.queryModels(ctx, role.Provider)
+		}
+	}
 	c.mu.Lock()
 	catalog := c.catalog
 	c.mu.Unlock()
-	if catalog == nil {
-		for _, role := range consoleRoleEntries(lists) {
-			if role.Provider == "codex" {
-				list, err := c.queryModels(ctx, "codex")
-				if err == nil {
-					catalog = list.Catalog
-				}
-				break
-			}
-		}
-	}
 	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter"} {
 		for i, role := range lists[name] {
 			if _, _, err := config.ResolveContextTokens(name, role, catalog); err != nil {

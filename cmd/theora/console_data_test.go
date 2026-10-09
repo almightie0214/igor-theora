@@ -207,7 +207,7 @@ func checkSettingsModelsAssets(t *testing.T, h http.Handler) {
 	load := consoleTextSection(t, js, "async function loadSettingsModels(", "function paintShownModels()")
 	requireConsoleSequence(t, load, "route!=='/settings/roles'", "(!force&&state.modelsRequested)", "state.modelsRequested=true;", "await get('/api/settings/models')", "state.settings.models=models;", "fillModelChoices();")
 	fill := consoleTextSection(t, js, "function roleModelChoices(", "function markWindow(")
-	requireConsoleText(t, fill, "[name=model]", "select.innerHTML=V.modelOptions", "select.value,state.settings.models")
+	requireConsoleText(t, fill, "entry.dataset.model||''", "menu.innerHTML=V.modelMenu", "state.settings.models")
 	for _, part := range []string{"autosave(", "roleEffort(", ".value=", "content", "role-entries"} {
 		if strings.Contains(load+fill, part) {
 			t.Fatal("candidate load changes editor", part)

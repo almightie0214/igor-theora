@@ -226,33 +226,42 @@ export function roleEntryBadge(accounts,provider,now=Date.now()) {
 export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
 }
-export function modelOptions(name,value,models,shown=[],configured=new Set()) {
- const empty=name==='babysitter'?'끄기':'모델 선택';
- return `<option value="" ${!value?'selected':''}>${empty}</option>`+['codex','claude','xai'].map(provider=>{
+export function modelWindow(models,value) {
+ const colon=value.indexOf(':'), provider=value.slice(0,colon), id=value.slice(colon+1);
+ return value?Number((models[provider]||[]).find(m=>m.id===id)?.context_tokens||0):0;
+}
+export function modelMenu(name,value,models,shown=[],configured=new Set(),index=0,count=1) {
+ const option=(key,label)=>`<button type="button" role="option" data-pick="${esc(key)}" aria-selected="${value===key}">${value===key?'✓ ':''}${label}</button>`;
+ const groups=['codex','claude','xai'].map(provider=>{
   const items=new Map((models[provider]||[]).map(m=>[m.id,m]));
   for(const key of [...configured,value])if(key.startsWith(provider+':') && !items.has(key.slice(provider.length+1)))items.set(key.slice(provider.length+1),{id:key.slice(provider.length+1),listed:false,context_tokens:0});
-  return `<optgroup label="${providerName(provider)}">${[...items.values()].sort((a,b)=>a.id.localeCompare(b.id)).filter(m=>!shown.length || shown.includes(provider+':'+m.id) || configured.has(provider+':'+m.id) || value===provider+':'+m.id).map(m=>`<option value="${esc(provider+':'+m.id)}" data-window="${m.context_tokens||0}" ${value===provider+':'+m.id?'selected':''}>${esc(m.id)}${m.listed?'':' (목록에 없음)'}</option>`).join('')}</optgroup>`;
+  const list=[...items.values()].sort((a,b)=>a.id.localeCompare(b.id)).filter(m=>!shown.length || shown.includes(provider+':'+m.id) || configured.has(provider+':'+m.id) || value===provider+':'+m.id);
+  return list.length?`<div role="group" aria-label="${providerName(provider)}"><div class="menu-head">${providerName(provider)}</div>${list.map(m=>option(provider+':'+m.id,esc(m.id)+(m.listed?'':' (목록에 없음)'))).join('')}</div>`:'';
  }).join('');
+ const move=(label,step,off)=>`<button type="button" role="option" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
+ return (name==='babysitter'?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?move('삭제','delete',false):''}</div>`;
 }
 export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
- return `<section class="card shown-models" id="shown-models"><div class="row"><h2>보일 모델</h2><small class="save-status"></small>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div><p class="model-error"></p>${['codex','claude','xai'].map(provider=>{
+ const groups=['codex','claude','xai'].map(provider=>{
   const items=models[provider]||[], status=models.status?.[provider];
   const note=!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음':'';
   return `<div class="shown-group"><strong>${providerName(provider)}</strong> <small title="${esc(status?.error||'')}">${note}</small><div>${items.map(m=>{
    const key=provider+':'+m.id, used=configured.has(key);
    return `<label title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${!shown.length||shown.includes(key)||used?'checked':''} ${used?'disabled':''}>${esc(m.id)}${newModels.has(key)?'<span class="badge">새 모델</span>':''}</label>`;
   }).join('')}</div></div>`;
- }).join('')}</section>`;
+ }).join('');
+ return `<section class="shown-models" id="shown-models"><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length?shown.length+'개':'전부'} ▾</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden>${groups}<div class="menu-actions">${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div></div></div><small class="save-status"></small></div><p class="model-error"></p></section>`;
 }
 export function roleEntry(name,r,index,count,models,accounts,shown=[],configured=new Set()) {
- const attrs=`data-index="${index}"`, value=r.provider?r.provider+':'+r.model:'';
- return `<div class="role-entry" data-index="${index}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><span class="fast-mark" ${r.service_tier==='priority'?'':'hidden'}>⚡</span><button class="model-name" data-model-toggle aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ›</strong><small>${esc(r.provider)}</small></button><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><div class="model-edit" hidden><label>모델<select name="model">${modelOptions(name,value,models,shown,configured)}</select></label><label><input name="fast" type="checkbox" ${r.service_tier==='priority'?'checked':''} ${r.provider!=='codex'?'disabled':''}> fast mode (priority)</label><details><summary>고급</summary><label>context_tokens (0 = 자동)<input name="context_tokens" type="number" min="0" value="${r.context_tokens||0}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small></details>${actionButton('↑','role-up',`${attrs} class="icon-btn" ${index===0?'disabled':''}`)}${actionButton('↓','role-down',`${attrs} class="icon-btn" ${index===count-1?'disabled':''}`)}${count>1?actionButton('삭제','role-delete',attrs):''}</div><p class="model-error"></p></div>`;
+ const value=r.provider?r.provider+':'+r.model:'', codex=r.provider==='codex', tokens=Number(r.context_tokens||0);
+ const field=!!value && (modelWindow(models,value)===0 || tokens>0);
+ return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}" aria-label="fast mode" title="${codex?'fast mode':'fast는 Codex만'}" ${codex?'':'disabled'}>⚡</button><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ▾</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
 }
 export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
  const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기'};
  const configured=configuredModels(roles);
- const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${name==='babysitter'&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>변경은 다음 theora run 시작부터 적용</small><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn"')}</section>`;
+ const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${name==='babysitter'&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
  return `<div class="role-grid">${[['implementer','maestro','babysitter'],['reviewer','briefer']].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;
 }
 export function telegramState(t) {
@@ -279,5 +288,5 @@ export function settings(data,tab) {
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles)+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
  if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
  const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['notify','알림']];
- return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small><small>변경은 다음 theora run 시작부터 적용</small></div></div>${body}</div></div>`;
+ return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small></div></div>${body}</div></div>`;
 }

@@ -134,7 +134,7 @@ func TestNoRefreshClientReturnsTokenExpired(t *testing.T) {
 				case "catalog":
 					_, err = c.Catalog(context.Background())
 				case "models":
-					_, err = c.ModelIDs(context.Background())
+					_, err = c.ModelWindows(context.Background())
 				case "complete":
 					_, err = c.Complete(context.Background(), Request{})
 				}
@@ -150,7 +150,7 @@ func TestNoRefreshClientReturnsTokenExpired(t *testing.T) {
 	}
 }
 
-func TestXAIModelIDs(t *testing.T) {
+func TestXAIModelWindows(t *testing.T) {
 	a := quotaAuth(t, "xai")
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +158,7 @@ func TestXAIModelIDs(t *testing.T) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer test-access" {
 			t.Error("bad model request")
 		}
-		fmt.Fprint(w, `{"data":[{"id":"grok-test"},{"id":"grok-other"}]}`)
+		fmt.Fprint(w, `{"data":[{"id":"grok-test","context_length":500000},{"id":"grok-other"}]}`)
 	}))
 	defer srv.Close()
 	opts := XAIOptions()
@@ -166,9 +166,9 @@ func TestXAIModelIDs(t *testing.T) {
 		t.Fatal(opts.ModelsURL)
 	}
 	opts.ModelsURL = srv.URL
-	ids, err := NewClient(a, opts).ModelIDs(context.Background())
-	if err != nil || strings.Join(ids, ",") != "grok-test,grok-other" || calls != 1 {
-		t.Fatalf("%v %v", ids, err)
+	windows, err := NewClient(a, opts).ModelWindows(context.Background())
+	if err != nil || len(windows) != 2 || windows["grok-test"] != 500000 || windows["grok-other"] != 0 || calls != 1 {
+		t.Fatalf("%v %v", windows, err)
 	}
 }
 

@@ -231,7 +231,16 @@ async function loadSettingsModels(force=false) {
 function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
  const card=$('shown-models');
- if(card)card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),state.newModels,state.modelsBusy);
+ if(!card)return;
+ // Keep the open panel and its focused control across a repaint.
+ const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
+ const selector=card.contains(focus)?(focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
+ card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),state.newModels,state.modelsBusy);
+ const next=$('shown-models');
+ if(open)openMenu(next.querySelector('.shown-toggle'),false);
+ const target=selector?next.querySelector(selector):null;
+ state.shownFocus=target&&target.disabled?selector:'';
+ if(target&&!target.disabled)target.focus();
 }
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}
@@ -249,21 +258,54 @@ function paintPagePanel() {
  paintIcons();
 }
 function selectedModel(entry) {
- const value=entry.querySelector('[name=model]').value, colon=value.indexOf(':');
+ const value=entry.dataset.model||'', colon=value.indexOf(':');
  return value?{provider:value.slice(0,colon),model:value.slice(colon+1)}:{provider:'',model:''};
 }
 function bindRoleEntries(card) {
  for(const entry of card.querySelectorAll('.role-entry')) {
-  const select=entry.querySelector('[name=model]');
-  if(!select.value && card.dataset.off!=='true')select.selectedIndex=-1;
-  select.onchange=()=>{
-   if(card.dataset.role==='babysitter' && !select.value){offBabysitter(card);return;}
-   card.dataset.off='false';
-   entry.querySelector('[name=context_tokens]').value=0;roleEffort(entry);roleChanged(card);
-  };
-  for(const name of ['fast','context_tokens'])entry.querySelector(`[name=${name}]`).onchange=()=>roleChanged(card);
+  entry.querySelector('[name=context_tokens]').onchange=()=>roleChanged(card);
   roleEffort(entry);markWindow(entry);
  }
+}
+function pickModel(option) {
+ const entry=option.closest('.role-entry'), card=entry.closest('.role'), value=option.dataset.pick;
+ closeMenus();entry.querySelector('.model-name').focus();
+ if(state.dragging)return;
+ if(card.dataset.role==='babysitter' && !value){offBabysitter(card);return;}
+ card.dataset.off='false';entry.dataset.model=value;
+ entry.querySelector('[name=context_tokens]').value=0;entry.querySelector('.window-field').hidden=true;
+ roleEffort(entry);roleChanged(card);
+}
+function toggleFast(button) {
+ if(state.dragging || button.disabled)return;
+ button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+ roleChanged(button.closest('.role'));
+}
+function closeMenus(except=null) {
+ for(const menu of document.querySelectorAll('.model-menu,.shown-menu'))if(menu!==except && !menu.hidden){menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');}
+}
+function openMenu(button,focus=true) {
+ const menu=button.nextElementSibling;
+ closeMenus(menu);
+ menu.hidden=false;button.setAttribute('aria-expanded','true');
+ if(focus)(menu.querySelector('[aria-selected=true]')||menuItems(menu)[0])?.focus();
+}
+function toggleMenu(button) {
+ if(button.nextElementSibling.hidden)openMenu(button);else closeMenus();
+}
+const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')];
+function moveMenuFocus(menu,step) {
+ const items=menuItems(menu), at=items.indexOf(document.activeElement);
+ items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length]?.focus();
+}
+function menuKey(event) {
+ const open=document.querySelector('.model-menu:not([hidden]),.shown-menu:not([hidden])');
+ if(event.key==='Escape' && open){closeMenus();open.previousElementSibling.focus();return;}
+ if(event.key==='ArrowDown' && event.target.matches('.model-name,.shown-toggle')){event.preventDefault();openMenu(event.target);return;}
+ const menu=event.target.closest('.model-menu,.shown-menu');
+ if(!menu)return;
+ if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();moveMenuFocus(menu,event.key==='ArrowDown'?1:-1);}
+ if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
 function offBabysitter(card) {
  if(state.dragging)finishRoleDrag(true);
@@ -276,15 +318,16 @@ function roleBadges() {
 }
 function editRole(action,button) {
  if(state.dragging)return;
+ closeMenus();
  const card=button.closest('.role');card.dataset.edited='true';
- const name=card.dataset.role, entries=readRoles()[name], index=Number(button.dataset.index);
+ const name=card.dataset.role, entries=readRoles()[name], index=Number(button.closest('.role-entry')?.dataset.index||0);
  if(action==='role-add'){card.dataset.off='false';entries.push({provider:'',model:'',effort:'high'});}
  if(action==='role-delete' && entries.length>1)entries.splice(index,1);
  const next=index+(action==='role-up'?-1:1);
  if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
  card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(readRoles()))).join('');
  bindRoleEntries(card);
- if(action==='role-add'){const entry=card.querySelector('.role-entry:last-child');entry.querySelector('.model-edit').hidden=false;entry.querySelector('[data-model-toggle]').setAttribute('aria-expanded','true');return;}
+ if(action==='role-add'){openMenu(card.querySelector('.role-entry:last-child .model-name'));return;}
  roleChanged(card);
 }
 function roleEffort(entry) {
@@ -294,20 +337,24 @@ function roleEffort(entry) {
  range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
  range.oninput=()=>{range.dataset.current=levels[range.value];entry.querySelector('output').textContent=range.dataset.current;};
  range.onchange=()=>roleChanged(entry.closest('.role'));
- const fast=entry.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
+ const fast=entry.querySelector('.fast-toggle');fast.disabled=provider!=='codex';
+ if(fast.disabled)fast.setAttribute('aria-pressed','false');
+ fast.title=fast.disabled?'fast는 Codex만':'fast mode';
 }
 function roleModelChoices(entry) {
- const select=entry.querySelector('[name=model]'), unselected=select.selectedIndex<0;
- select.innerHTML=V.modelOptions(entry.closest('.role').dataset.role,select.value,state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()));
- if(unselected)select.selectedIndex=-1;
+ const card=entry.closest('.role'), menu=entry.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
+ menu.innerHTML=V.modelMenu(card.dataset.role,entry.dataset.model||'',state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()),Number(entry.dataset.index),card.querySelectorAll('.role-entry').length);
+ if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
 }
 function markWindow(entry) {
- const select=entry.querySelector('[name=model]'), input=entry.querySelector('[name=context_tokens]');
- const unknown=!!select.value && Number(select.selectedOptions[0]?.dataset.window||0)===0 && Number(input.value)===0;
+ const value=entry.dataset.model||'', input=entry.querySelector('[name=context_tokens]');
+ const known=V.modelWindow(state.settings.models,value)>0, tokens=Number(input.value);
+ // Only a model whose window and field are both zero blocks a save.
+ const unknown=!!value && !known && tokens===0;
+ entry.querySelector('.window-field').hidden=!value || (known && tokens===0 && document.activeElement!==input);
  input.classList.toggle('required',unknown);input.required=unknown;
  entry.querySelector('.window-note').hidden=!unknown;
- if(unknown){entry.querySelector('details').open=true;entry.querySelector('.model-edit').hidden=false;entry.querySelector('[data-model-toggle]').setAttribute('aria-expanded','true');}
- return !unknown && (input.validity.valid || !select.value);
+ return !unknown && (input.validity.valid || !value);
 }
 function roleChanged(card) {
  card.dataset.edited='true';
@@ -323,9 +370,8 @@ function syncRoleCards() {
   if(follows){card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');bindRoleEntries(card);}
   for(const entry of card.querySelectorAll('.role-entry')) {
    const r=selectedModel(entry);
-   entry.querySelector('.model-name strong').textContent=(r.model||'모델 선택')+' ›';
+   entry.querySelector('.model-name strong').textContent=(r.model||'모델 선택')+' ▾';
    entry.querySelector('.model-name small').textContent=r.provider;
-   entry.querySelector('.fast-mark').hidden=!entry.querySelector('[name=fast]').checked;
   }
  }
  roleBadges();
@@ -333,7 +379,7 @@ function syncRoleCards() {
 let rolePointer=null;
 document.addEventListener('pointerdown',event=>{
  const line=event.target.closest('.model-line');
- if(!line || event.button!==0 || state.dragging || event.target.closest('.model-edit,.effort-control,[name=effort]'))return;
+ if(!line || event.button!==0 || state.dragging || event.target.closest('.model-menu,.effort-control,[name=effort]'))return;
  const entry=line.closest('.role-entry'), card=entry.closest('.role');
  rolePointer={id:event.pointerId,line,entry,card,x:event.clientX,y:event.clientY,order:[...card.querySelectorAll('.role-entry')]};
 });
@@ -343,6 +389,7 @@ document.addEventListener('pointermove',event=>{
  if(event.clientX<0 || event.clientY<0 || event.clientX>window.innerWidth || event.clientY>window.innerHeight){finishRoleDrag(true);return;}
  if(!state.dragging) {
   if(Math.hypot(event.clientX-d.x,event.clientY-d.y)<6)return;
+  closeMenus();
   const rect=d.entry.getBoundingClientRect();
   d.offsetX=d.x-rect.left;d.offsetY=d.y-rect.top;
   d.ghost=d.entry.cloneNode(true);d.ghost.className='role-ghost';d.ghost.setAttribute('aria-hidden','true');
@@ -375,9 +422,8 @@ function numberRoleEntries(card) {
  const entries=[...card.querySelectorAll('.role-entry')];
  entries.forEach((entry,index)=>{
   entry.dataset.index=String(index);
-  for(const button of entry.querySelectorAll('[data-index]'))button.dataset.index=String(index);
-  entry.querySelector('[data-action=role-up]').disabled=index===0;
-  entry.querySelector('[data-action=role-down]').disabled=index===entries.length-1;
+  entry.querySelector('[data-move=up]').disabled=index===0;
+  entry.querySelector('[data-move=down]').disabled=index===entries.length-1;
  });
 }
 function finishRoleDrag(cancel=false,discard=false) {
@@ -627,7 +673,7 @@ function readRoles() {
  for(const card of document.querySelectorAll('.role')) {
   roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
    const input=name=>entry.querySelector(`[name=${name}]`);
-   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
+   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default',context_tokens:Number(input('context_tokens').value)};
   });
  }
  if(document.querySelector('[data-role=babysitter]').dataset.off==='true')roles.babysitter=[];
@@ -646,7 +692,7 @@ function autosave(kind) {
 function validRoles() {
  let valid=true;
  for(const entry of document.querySelectorAll('.role-entry')) {
-  const card=entry.closest('.role'), empty=!entry.querySelector('[name=model]').value;
+  const card=entry.closest('.role'), empty=!entry.dataset.model;
   const off=card.dataset.role==='babysitter' && card.dataset.off==='true';
   if((empty&&!off)||!markWindow(entry))valid=false;
  }
@@ -756,7 +802,11 @@ async function sendAction(action,button) {
 }
 document.addEventListener('click',event=>{
  if(state.dragged){state.dragged=false;event.preventDefault();return;}
- const toggle=event.target.closest('[data-model-toggle]');if(toggle){const edit=toggle.closest('.role-entry').querySelector('.model-edit');edit.hidden=!edit.hidden;toggle.setAttribute('aria-expanded',String(!edit.hidden));return;}
+ if(!event.target.closest('.model-pick,.shown-pick'))closeMenus();
+ const pick=event.target.closest('[data-pick]');if(pick){pickModel(pick);return;}
+ const move=event.target.closest('[data-move]');if(move){if(!move.disabled)editRole('role-'+move.dataset.move,move);return;}
+ const menuButton=event.target.closest('.model-name,.shown-toggle');if(menuButton){toggleMenu(menuButton);return;}
+ const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');return;}
  if(event.target.closest('[data-page-close]')){state.projectOpen=false;state.account='';$('page-detail').classList.remove('expanded');paintPagePanel();return;}
  const project=event.target.closest('[data-project]');if(project){clearTaskDetail();state.projectOpen=true;paintPagePanel();return;}
@@ -769,6 +819,7 @@ document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;state.account='';$('page-detail').classList.remove('expanded');refresh();}
 });
 document.addEventListener('keydown',event=>{
+ menuKey(event);
  if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],tr[data-usage-account],[data-quota]')){event.preventDefault();event.target.click();}
 });
