@@ -366,7 +366,11 @@ func checkQuotaChangedPath(t *testing.T, h http.Handler, c *consoleControl) {
 		t.Fatal("changed quota read called settings models")
 	}
 	consoleRows(t, h, "/api/settings")
-	if modelCalls == 0 {
-		t.Fatal("model counter does not observe settings")
+	if modelCalls != 0 {
+		t.Fatal("settings read queried models")
+	}
+	servedConsoleText(t, h, "/api/settings/models")
+	if modelCalls != 2 {
+		t.Fatal("model counter does not observe model candidates", modelCalls)
 	}
 }

@@ -84,7 +84,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			signals.stream(w, r)
 			return
 		}
-		if r.URL.Path == "/api/settings" {
+		if r.URL.Path == "/api/settings" || r.URL.Path == "/api/settings/models" {
 			control.settings(w, r)
 			return
 		}

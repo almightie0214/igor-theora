@@ -50,7 +50,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/task/answer", "/task/retry", "/task/tell", "/goal/close":
+	case "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/task/answer", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
@@ -102,7 +102,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 	if !strings.HasPrefix(path, "/api/") {
 		return false
 	}
-	if path == "/api/settings" && r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Fetch-Site") != "none" {
+	if (path == "/api/settings" || path == "/api/settings/models") && r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Fetch-Site") != "none" {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
 		return true
 	}
@@ -129,7 +129,9 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 	case "/api/quotas":
 		value, err = consoleQuotas(r.Context(), s, project)
 	case "/api/settings":
-		value, err = consoleSettings(r.Context(), project, consoleModels)
+		value, err = consoleSettings(project)
+	case "/api/settings/models":
+		value, err = consoleSettingsModels(r.Context(), project, consoleModels)
 	case "/api/usage":
 		value, err = consoleUsage(r.Context(), s, r.URL.Query().Get("by"))
 	case "/api/done":
@@ -243,6 +245,26 @@ func consoleUsage(ctx context.Context, s *store.Store, by string) (consoleRow, e
 	}
 	if err != nil {
 		return nil, err
+	}
+	if by == "" || by == "goal" {
+		goals, _, err := consoleTasks(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		rank := map[string]int{}
+		for i, goal := range goals {
+			rank[goal["id"].(string)] = i + 1
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			a, b := rank[rows[i].ID], rank[rows[j].ID]
+			if a == 0 || b == 0 {
+				if a != b {
+					return b == 0
+				}
+				return rows[i].ID < rows[j].ID
+			}
+			return a < b
+		})
 	}
 	result := []consoleRow{}
 	var total store.UsageRow

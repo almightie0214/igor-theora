@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false,releaseTimer:null,releaseScrolled:false};
+const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,loginPending:null,quota:'codex',quotaPending:0,quotaTimer:null,writeBusy:false,releaseTimer:null,releaseScrolled:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -160,18 +160,29 @@ async function view(serial) {
    if(settingsSerial!==state.settingsSerial)return;
    if(state.loginPending && loginDone(data))state.loginPending=null;
    state.settings=data;
+   if(state.models)state.settings.models=state.models;
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
    for (const card of document.querySelectorAll('.role')) {
     bindRoleEntries(card);
     
    }
    state.settingsDirty=false;
+   loadSettingsModels();
   } finally {
    state.settingsBusy=false;
    // Keep explicit writes and a login-completion wake that arrived mid-read.
    if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
  }
+}
+async function loadSettingsModels() {
+ if(route!=='/settings/roles'||state.modelsRequested)return;
+ state.modelsRequested=true;
+ try {
+  const models=await get('/api/settings/models');
+  state.models=models;state.settings.models=models;
+  for(const entry of document.querySelectorAll('.role-entry'))roleModelChoices(entry);
+ } catch {}
 }
 function paintPagePanel() {
  const q=state.quotas.find(q=>q.key===state.account && q.connected);
@@ -210,6 +221,10 @@ function roleEffort(card) {
  range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
  range.oninput=()=>{card.closest('.role').dataset.edited='true';range.dataset.current=levels[range.value];card.querySelector('output').textContent=range.dataset.current;rolesDirty();};
  const fast=card.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
+ roleModelChoices(card);
+}
+function roleModelChoices(card) {
+ const provider=card.querySelector('[name=provider]').value;
  const list=card.querySelector('datalist');list.innerHTML=[...new Set([card.querySelector('[name=model]').value,...(state.settings.models[provider]||[])])].map(m=>`<option value="${V.esc(m)}">`).join('');
 }
 const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});

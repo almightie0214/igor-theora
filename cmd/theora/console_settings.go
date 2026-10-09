@@ -48,7 +48,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 	return rows, nil
 }
 
-func consoleSettings(ctx context.Context, project string, models func(context.Context, string, string) []string) (consoleRow, error) {
+func consoleSettings(project string) (consoleRow, error) {
 	path := filepath.Join(project, ".theora", "config", "theora.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -60,25 +60,8 @@ func consoleSettings(ctx context.Context, project string, models func(context.Co
 	}
 	digest := sha256.Sum256(data)
 	accounts := consoleAccounts(project)
-	choices := map[string][]string{}
-	for _, provider := range []string{"codex", "claude", "xai"} {
-		if provider != "claude" {
-			choices[provider] = models(ctx, project, provider)
-		}
-	}
 	roleLists := consoleRoleLists(cfg.Roles)
-	for _, role := range consoleRoleEntries(roleLists) {
-		list := choices[role.Provider]
-		found := false
-		for _, name := range list {
-			if name == role.Model {
-				found = true
-			}
-		}
-		if !found {
-			choices[role.Provider] = append(list, role.Model)
-		}
-	}
+	choices := consoleModelChoices(roleLists, nil)
 	telegram := consoleRow{"configured": false, "chat_title": "", "pending": nil, "error": ""}
 	// Only public fields are decoded: a bot token must never reach a response.
 	if raw, err := os.ReadFile(filepath.Join(project, ".theora", "config", "telegram.json")); err == nil {
@@ -92,6 +75,38 @@ func consoleSettings(ctx context.Context, project string, models func(context.Co
 		}
 	}
 	return consoleRow{"roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "telegram": telegram}, nil
+}
+
+func consoleSettingsModels(ctx context.Context, project string, models func(context.Context, string, string) []string) (map[string][]string, error) {
+	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return nil, err
+	}
+	choices := map[string][]string{}
+	for _, provider := range []string{"codex", "xai"} {
+		choices[provider] = models(ctx, project, provider)
+	}
+	return consoleModelChoices(consoleRoleLists(cfg.Roles), choices), nil
+}
+
+func consoleModelChoices(roles map[string][]config.Role, choices map[string][]string) map[string][]string {
+	if choices == nil {
+		choices = map[string][]string{}
+	}
+	for _, role := range consoleRoleEntries(roles) {
+		choices[role.Provider] = append(choices[role.Provider], role.Model)
+	}
+	for _, provider := range []string{"codex", "claude", "xai"} {
+		list := []string{}
+		for _, name := range choices[provider] {
+			if !containsAccount(list, name) {
+				list = append(list, name)
+			}
+		}
+		sort.Strings(list)
+		choices[provider] = list
+	}
+	return choices
 }
 
 func consoleModels(ctx context.Context, project, provider string) []string {
