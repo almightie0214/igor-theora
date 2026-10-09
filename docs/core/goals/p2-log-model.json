@@ -1,0 +1,19 @@
+{
+  "id": "p2-log-model",
+  "title": "로그: 모델은 머리, 토큰은 줄, 색 (§17.33)",
+  "summary": "콘솔 Task 로그에서 동작마다 끼던 모델 줄을 없애 모델은 run 머리에, 토큰·시간은 각 동작 줄에 붙이고, tool 칩과 edit −/+를 색으로 구분한다 (§17.33)",
+  "spec": "설계는 DESIGN §17.33이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: agent loop가 모델 응답과 tool 실행을 번갈아 하므로 §17.29의 모델 줄이 tool 줄과 1:1로 끼어 줄 수가 두 배가 되고 같은 모델 이름이 반복되며, tool 칩·edit 요약·펼친 edit 본문이 한 색이다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. JS 실행 테스트(Node·브라우저)는 쓰지 않는다: httptest의 API 응답과 제공되는 정적 자원의 내용으로 단언한다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다. §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 core/policy의 값을 고친다(쪼개지 않는다).",
+  "tasks": [
+    {
+      "id": "log-model",
+      "title": "모델 머리·동작 줄 토큰·칩·diff 색",
+      "spec": "읽을 DESIGN 절: §17.33 전체(정본), §17.29(지금의 줄 합치기·펼치기 규칙. §17.33이 대신하는 문장 표시가 있다), §3.1·§3.2. 규칙: (1) cmd/theora/console_log_summary.go consoleEvent가 17.33-1~3의 필드(model_request의 model·effort, model_response의 usage·usage_title·calls·message와 text=message, edit_file 호출의 path·removed·added, write_file 호출의 path·added)를 싣는다. (2) ?event= 본문은 edit_file 호출에 diff{path,old,new}를 더 싣고 text는 그대로다. (3) console.js는 model_request로 줄을 만들지 않고 구역에 기억하며 열린 run이면 .event-waiting을 두고, model_response는 message가 있거나 calls 0이면 모델 줄, 아니면 사용량·응답 seq를 다음 첫 tool_call 줄에 붙이며, 보류가 남은 채 다음 응답·run 닫힘이면 모델 줄로 그리고, 모델이 바뀌면 '모델 전환' 줄, .run-heading 뒤에 .run-model(model · effort)을 run.header 재작성 뒤에도 유지한다. 펼친 본문 구분 줄은 tool_result '── 결과 ──', model_response '── 모델 응답 ──'. (4) views.js eventChip은 kind-read·kind-write·kind-run·kind-submit으로 나누고 error가 이긴다. edit·write 요약은 .diff-del·.diff-add span, 펼친 edit 본문은 .diff-del-line·.diff-add-line 줄. (5) console.css에 새 class, --warn-bg(light·dark 둘 다), .event-content flex wrap, .event-usage, .event-waiting, 결과 칸 tone 색. briefer log tool 출력과 engine.BriefEventSummary는 바꾸지 않는다. 완료 조건 테스트 이름과 단언은 §17.33-4를 따른다.",
+      "deps": [],
+      "touches": [
+        "cmd/theora/console",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
