@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -191,6 +192,32 @@ func TestSettingsModelsStatus(t *testing.T) {
 		}
 	}
 	checkModelErrors(t, dir, c, h)
+}
+
+func TestSettingsModelsStatusAuthReadError(t *testing.T) {
+	dir, _, c, h := writeConsole(t)
+	c.models = consoleModels
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"reviewer":{"provider":"claude","model":"claude-sonnet-5-5","effort":"high"}}}`)
+	for _, provider := range []string{"codex", "claude", "xai"} {
+		path := filepath.Join(dir, ".theora", "config", provider+"-auth.json")
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := readModelResponse(t, h)
+	for _, provider := range []string{"codex", "claude", "xai"} {
+		state := got.Status[provider]
+		const prefix = "read authentication file: "
+		if state.OK || !strings.HasPrefix(state.Error, prefix) || len(state.Error) <= len(prefix) {
+			t.Fatal("missing file read failure cause", provider, state)
+		}
+		if strings.Contains(state.Error, dir) || strings.Contains(state.Error, provider+"-auth.json") || strings.ContainsAny(state.Error, "\r\n") {
+			t.Fatal("file read failure leaked path or was not one line", provider, state)
+		}
+	}
+	if !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-sonnet-5-5"}}) {
+		t.Fatal("file read failure did not retain configured model", got.Claude)
+	}
 }
 
 func checkModelErrors(t *testing.T, dir string, c *consoleControl, h http.Handler) {

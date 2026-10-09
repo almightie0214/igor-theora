@@ -177,6 +177,10 @@ func consoleModelChoices(roles map[string][]config.Role, listed map[string][]str
 func consoleModels(ctx context.Context, project, provider string) (consoleModelList, error) {
 	auth, err := codex.LoadAuth(filepath.Join(project, ".theora", "config", provider+"-auth.json"))
 	if err != nil {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			err = fmt.Errorf("read authentication file: %v", pathErr.Err)
+		}
 		return consoleModelList{}, err
 	}
 	opts := codex.CodexOptions(auth)
