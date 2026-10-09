@@ -15,12 +15,20 @@ import (
 
 // The merge row stays open while each check has its own gate row. The retry
 // allowance belongs to that merge invocation, including all CAS iterations.
-func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool) error {
+func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool) (err error) {
 	outer := *a
-	defer func() { *a = outer }()
+	var failedID int64
+	defer func() {
+		if err != nil && a.runID == 0 && ctx.Err() == nil && failure(err) == graph.MergedGateFailed && outer.round < e.deps.Limits.MaxFixRounds {
+			next := &mergedNext{Base: head, Candidate: commit, GateRun: failedID}
+			outer.result.(*mergeResult).Continue = next
+			outer.mergedTree = &mergedTree{Next: *next, PreviousBase: outer.base, PreviousCandidate: outer.candidate, Output: a.gateOutput, Round: outer.round}
+		}
+		*a = outer
+	}()
 	a.worktree = tree
-	err := e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true) })
-	failedID := a.runID
+	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true) })
+	failedID = a.runID
 	if err == nil {
 		return nil
 	}
@@ -41,6 +49,7 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 	}
 	*rerun = true
 	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true) })
+	failedID = a.runID
 	if err != nil {
 		err = errors.Join(err, e.closeStage(context.WithoutCancel(ctx), a, err, ""))
 	}

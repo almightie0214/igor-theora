@@ -22,6 +22,10 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 	}
 	last := runs[len(runs)-1]
 	a.entry = last.Stage
+	if a.mergedTree != nil && ((last.Stage == "merge" || integrationGate(last)) && last.Round == a.mergedTree.Round || last.Stage == "implement" && !found && last.Round == a.mergedTree.Round+1) {
+		e.continueMergedRound(a)
+		return nil
+	}
 	if last.Stage == "implement" && (found || last.Round == 1) {
 		selectImplementEntry(a, last, found)
 		return nil
@@ -67,7 +71,10 @@ func fixTrigger(runs []store.Run) (store.Run, error) {
 		if run.Stage == "implement" {
 			continue
 		}
-		if run.Stage == "gate" || run.Stage == "review" {
+		if integrationGate(run) {
+			continue
+		}
+		if run.Stage == "gate" || run.Stage == "review" || mergeContinue(run) != nil {
 			return run, nil
 		}
 		break
