@@ -254,10 +254,22 @@ function selectedModel(entry) {
 }
 function bindRoleEntries(card) {
  for(const entry of card.querySelectorAll('.role-entry')) {
-  entry.querySelector('[name=model]').onchange=()=>{entry.querySelector('[name=context_tokens]').value=0;roleEffort(entry);roleChanged(card);};
+  const select=entry.querySelector('[name=model]');
+  if(!select.value && card.dataset.off!=='true')select.selectedIndex=-1;
+  select.onchange=()=>{
+   if(card.dataset.role==='babysitter' && !select.value){offBabysitter(card);return;}
+   card.dataset.off='false';
+   entry.querySelector('[name=context_tokens]').value=0;roleEffort(entry);roleChanged(card);
+  };
   for(const name of ['fast','context_tokens'])entry.querySelector(`[name=${name}]`).onchange=()=>roleChanged(card);
   roleEffort(entry);markWindow(entry);
  }
+}
+function offBabysitter(card) {
+ if(state.dragging)finishRoleDrag(true);
+ card.dataset.off='true';
+ card.querySelector('.role-entries').innerHTML=V.roleEntry('babysitter',{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
+ bindRoleEntries(card);roleChanged(card);
 }
 function roleBadges() {
  for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(entry).provider);
@@ -266,7 +278,7 @@ function editRole(action,button) {
  if(state.dragging)return;
  const card=button.closest('.role');card.dataset.edited='true';
  const name=card.dataset.role, entries=readRoles()[name], index=Number(button.dataset.index);
- if(action==='role-add')entries.push({provider:'',model:'',effort:'high'});
+ if(action==='role-add'){card.dataset.off='false';entries.push({provider:'',model:'',effort:'high'});}
  if(action==='role-delete' && entries.length>1)entries.splice(index,1);
  const next=index+(action==='role-up'?-1:1);
  if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
@@ -285,8 +297,9 @@ function roleEffort(entry) {
  const fast=entry.querySelector('[name=fast]');fast.disabled=provider!=='codex';if(fast.disabled)fast.checked=false;
 }
 function roleModelChoices(entry) {
- const select=entry.querySelector('[name=model]');
+ const select=entry.querySelector('[name=model]'), unselected=select.selectedIndex<0;
  select.innerHTML=V.modelOptions(entry.closest('.role').dataset.role,select.value,state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()));
+ if(unselected)select.selectedIndex=-1;
 }
 function markWindow(entry) {
  const select=entry.querySelector('[name=model]'), input=entry.querySelector('[name=context_tokens]');
@@ -617,7 +630,7 @@ function readRoles() {
    return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:input('fast').checked?'priority':'default',context_tokens:Number(input('context_tokens').value)};
   });
  }
- if(roles.babysitter.length===1 && !roles.babysitter[0].provider)roles.babysitter=[];
+ if(document.querySelector('[data-role=babysitter]').dataset.off==='true')roles.babysitter=[];
  for(const name of ['maestro','briefer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
   if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
@@ -634,7 +647,7 @@ function validRoles() {
  let valid=true;
  for(const entry of document.querySelectorAll('.role-entry')) {
   const card=entry.closest('.role'), empty=!entry.querySelector('[name=model]').value;
-  const off=card.dataset.role==='babysitter' && card.querySelectorAll('.role-entry').length===1;
+  const off=card.dataset.role==='babysitter' && card.dataset.off==='true';
   if((empty&&!off)||!markWindow(entry))valid=false;
  }
  return valid;

@@ -30,7 +30,7 @@ func TestConsoleRoleSelectOnly(t *testing.T) {
 func TestConsoleRolesAutosave(t *testing.T) {
 	_, js, _ := selectAssets(t)
 	bind := consoleTextSection(t, js, "function bindRoleEntries(", "function roleBadges(")
-	requireConsoleText(t, bind, "[name=model]').onchange=", "['fast','context_tokens']", ".onchange=()=>roleChanged(card)")
+	requireConsoleText(t, bind, "select.onchange=", "if(card.dataset.role==='babysitter' && !select.value){offBabysitter(card);return;}", "['fast','context_tokens']", ".onchange=()=>roleChanged(card)")
 	effort := consoleTextSection(t, js, "function roleEffort(", "function roleModelChoices(")
 	requireConsoleText(t, effort, "range.onchange=()=>roleChanged(entry.closest('.role'))")
 	input := consoleTextSection(t, effort, "range.oninput=", "range.onchange=")
@@ -51,7 +51,13 @@ func TestConsoleRolesAutosave(t *testing.T) {
 	requireConsoleSequence(t, send, "result.status===409", "clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();", "finishRoleDrag(true,true)", "await get('/api/settings')", "V.settings(data,", "설정 파일이 다른 곳에서 바뀌어 다시 불러왔다", "result.status===400", "settingsError(kind", "state.saveBusy=false", "if(state.saveQueue.size && !state.saveTimer && !state.dragging)flushSettings()")
 	requireConsoleText(t, js, "keepalive:path.startsWith('/settings/')", "return {...result,status:response.status}", "match(/roles\\.(\\w+)\\[(\\d+)\\]/)", ".model-error`", "node.textContent=message", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-'))")
 	valid := consoleTextSection(t, js, "function validRoles(", "async function flushSettings(")
-	requireConsoleText(t, valid, "empty=!entry.querySelector('[name=model]').value", "card.dataset.role==='babysitter'", "if((empty&&!off)||!markWindow(entry))valid=false")
+	requireConsoleText(t, valid, "empty=!entry.querySelector('[name=model]').value", "card.dataset.role==='babysitter'", "card.dataset.off==='true'", "if((empty&&!off)||!markWindow(entry))valid=false")
+	if strings.Contains(valid, ".length") {
+		t.Fatal("explicit babysitter off must not depend on the list length")
+	}
+	requireConsoleText(t, edit, "if(action==='role-add'){card.dataset.off='false';entries.push({provider:'',model:'',effort:'high'})")
+	choices := consoleTextSection(t, js, "function roleModelChoices(", "function markWindow(")
+	requireConsoleSequence(t, choices, "unselected=select.selectedIndex<0", "select.innerHTML=V.modelOptions", "if(unselected)select.selectedIndex=-1")
 }
 
 func TestConsoleUnknownWindowMarksRequired(t *testing.T) {
