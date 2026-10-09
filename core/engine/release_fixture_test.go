@@ -15,14 +15,15 @@ import (
 )
 
 type testHosting struct {
-	mu          sync.Mutex
-	f           *fixture
-	remote      string
-	open, draft bool
-	moved, fail string
-	calls       []string
-	bodies      []string
-	title       string
+	mu                              sync.Mutex
+	f                               *fixture
+	remote                          string
+	open, draft                     bool
+	moved, fail                     string
+	calls                           []string
+	bodies                          []string
+	title                           string
+	openHead, createHead, mergeHead string
 }
 
 func (h *testHosting) record(name string, path string) ([]gitops.CommandResult, error) {
@@ -44,21 +45,23 @@ func (h *testHosting) record(name string, path string) ([]gitops.CommandResult, 
 	return []gitops.CommandResult{r}, nil
 }
 func (h *testHosting) OpenPR(ctx context.Context, base, head string) (int, string, bool, bool, []gitops.CommandResult, error) {
-	// PR discovery must see the published integration head, not just local HEAD.
-	published := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/main")
-	local, err := h.f.git.Head(ctx)
-	if err != nil || published != local {
+	// PR discovery must see the dedicated remote head, not the integration tip.
+	published := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/"+head)
+	integration := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/main")
+	contains, err := h.f.git.IsAncestor(ctx, published, integration)
+	if err != nil || !contains {
 		return 0, "", false, false, nil, errors.New("not published before PR")
 	}
 	r, err := h.record("list", "")
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.openHead = head
 	return 7, "https://example.test/pull/7", h.draft, h.open, r, err
 }
 func (h *testHosting) CreatePR(ctx context.Context, base, head, title, path string) (int, string, []gitops.CommandResult, error) {
 	r, err := h.record("create", path)
 	h.mu.Lock()
-	h.open, h.title = true, title
+	h.open, h.title, h.createHead = true, title, head
 	h.mu.Unlock()
 	return 7, "https://example.test/pull/7", r, err
 }
@@ -70,22 +73,26 @@ func (h *testHosting) PRHead(ctx context.Context, n int) (string, []gitops.Comma
 	if h.moved != "" {
 		return h.moved, r, err
 	}
-	head, headErr := h.f.git.Head(ctx)
-	return head, r, errors.Join(err, headErr)
+	head := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/theora-release")
+	return head, r, err
 }
 func (h *testHosting) ReadyPR(ctx context.Context, n int) ([]gitops.CommandResult, error) {
 	return h.record("ready", "")
 }
-func (h *testHosting) MergePR(ctx context.Context, n int) (string, []gitops.CommandResult, error) {
+func (h *testHosting) MergePR(ctx context.Context, n int, head string) (string, []gitops.CommandResult, error) {
+	h.mu.Lock()
+	h.mergeHead = head
+	h.mu.Unlock()
 	r, err := h.record("merge", "")
 	if err != nil {
 		return "", r, err
 	}
-	head, err := h.f.git.Head(ctx)
-	if err == nil {
-		h.f.gitCmd("push", "origin", head+":release")
+	published := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/theora-release")
+	if published != head {
+		return "", r, errors.New("PR head differs from expected commit")
 	}
-	return head, r, err
+	h.f.gitCmd("push", "origin", head+":release")
+	return head, r, nil
 }
 func (h *testHosting) snapshot() (string, string) {
 	h.mu.Lock()

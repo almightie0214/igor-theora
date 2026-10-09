@@ -123,10 +123,61 @@ func TestPushAndUpstreamRejectInvalidInput(t *testing.T) {
 	}
 }
 
+func TestGitPushCommitToBranch(t *testing.T) {
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	bare := t.TempDir()
+	gitTest(t, bare, "init", "--bare")
+	gitTest(t, dir, "remote", "add", "origin", bare)
+	if err := r.PushCommit(ctx, "origin", base, "theora-release"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitTest(t, bare, "rev-parse", "refs/heads/theora-release"); got != base {
+		t.Fatalf("created head=%s, want %s", got, base)
+	}
+	child := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "child")
+	if err := r.PushCommit(ctx, "origin", child, "theora-release"); err != nil {
+		t.Fatal(err)
+	}
+	other := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "other")
+	if err := r.PushCommit(ctx, "origin", other, "theora-release"); err == nil {
+		t.Fatal("accepted non-fast-forward commit")
+	}
+	if got := gitTest(t, bare, "rev-parse", "refs/heads/theora-release"); got != child {
+		t.Fatalf("remote head=%s, want %s", got, child)
+	}
+	if got := gitTest(t, dir, "for-each-ref", "refs/heads/theora-release"); got != "" {
+		t.Fatalf("created local ref: %s", got)
+	}
+	for _, branch := range []string{"", "main:other", "main..other"} {
+		if err := r.PushCommit(ctx, "origin", child, branch); err == nil {
+			t.Fatalf("accepted invalid branch %q", branch)
+		}
+	}
+	t.Run("invalid input without git", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		for _, tc := range []struct{ remote, commit, branch string }{
+			{"", base, "theora-release"},
+			{"origin", "HEAD", "theora-release"},
+			{"origin", strings.Repeat("A", 40), "theora-release"},
+			{"origin", strings.Repeat("g", 40), "theora-release"},
+			{"origin", strings.Repeat("a", 64), "theora-release"},
+			{"origin", base, "-main"},
+			{"origin", base, "+main"},
+		} {
+			err := r.PushCommit(ctx, tc.remote, tc.commit, tc.branch)
+			if err == nil || errors.Is(err, exec.ErrNotFound) {
+				t.Fatalf("validation invoked git or accepted %+v: %v", tc, err)
+			}
+		}
+	})
+}
+
 func TestPushArgumentExceptionIsNonForceOnly(t *testing.T) {
 	t.Parallel()
 	for _, args := range []string{
 		`"push", "--", remote, branch`,
+		`"push", "--", remote, refspec`,
 		`"push", "--force", remote, branch`,
 		`"push", "--force-with-lease", remote, branch`,
 		`"push", "--", remote, "+main"`,
@@ -146,7 +197,7 @@ func TestPushArgumentExceptionIsNonForceOnly(t *testing.T) {
 			}
 			return true
 		})
-		want := !strings.HasPrefix(args, `"push", "--", remote, branch`)
+		want := args != `"push", "--", remote, branch` && args != `"push", "--", remote, refspec`
 		if forbidden != want {
 			t.Errorf("%s: forbidden=%v, want %v", args, forbidden, want)
 		}

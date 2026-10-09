@@ -158,6 +158,23 @@ type pushGit struct {
 	remote, branch, head string
 	locked               bool
 	pushErr, upstreamErr error
+	commitCalls          []commitPush
+	commitErr            error
+}
+
+type commitPush struct {
+	remote, commit, branch string
+}
+
+func (g *pushGit) PushCommit(ctx context.Context, remote, commit, branch string) error {
+	g.mu.Lock()
+	g.commitCalls = append(g.commitCalls, commitPush{remote, commit, branch})
+	err := g.commitErr
+	g.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return g.Git.PushCommit(ctx, remote, commit, branch)
 }
 
 func (g *pushGit) Upstream(ctx context.Context, branch string) (string, bool, error) {
