@@ -21,7 +21,13 @@ func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 		}
 		entry = "gate"
 		if a.fromReview && !adopted && a.candidate == previous {
-			entry = "review"
+			passed, err := e.candidatePassed(ctx, a)
+			if err != nil {
+				return err
+			}
+			if passed {
+				entry = "review"
+			}
 		}
 	}
 	if entry == "gate" {

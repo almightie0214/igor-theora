@@ -32,8 +32,24 @@ func (r *Repo) MergeHead(ctx context.Context, worktree, commit string) ([]string
 	if !r.PendingMerge(ctx, path) {
 		return nil, errors.Join(ErrMergeRefused, err)
 	}
+	return r.ConflictFiles(ctx, path)
+}
+
+func (r *Repo) ConflictFiles(ctx context.Context, worktree string) ([]string, error) {
+	path, err := r.taskTree(ctx, worktree)
+	if err != nil {
+		return nil, err
+	}
 	out, err := r.run(ctx, path, nil, nil, "diff", "--name-only", "--diff-filter=U", "-z")
 	return nulNames(out), err
+}
+
+func (r *Repo) CommitParents(ctx context.Context, commit string) ([]string, error) {
+	if err := commitID(commit); err != nil {
+		return nil, err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "show", "-s", "--format=%P", commit)
+	return strings.Fields(string(out)), err
 }
 
 func (r *Repo) PendingMerge(ctx context.Context, worktree string) bool {

@@ -34,6 +34,12 @@ func applyCaptureResult(a *attemptState, run store.Run, value attemptRunResult) 
 		return fmt.Errorf("capture candidate missing")
 	}
 	a.candidate = value.CandidateCommit
+	if value.Synced != nil {
+		if value.Synced.Candidate != a.candidate || len(value.Synced.Base) != 40 {
+			return fmt.Errorf("capture synced result invalid")
+		}
+		a.base = value.Synced.Base
+	}
 	return nil
 }
 

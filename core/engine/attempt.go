@@ -46,6 +46,10 @@ type attemptState struct {
 	mergedTree                                *mergedTree
 	conflictTree                              *mergedTree
 	afterAbort                                *mergedNext
+	headSyncedRound                           int
+	syncHead                                  bool
+	headNote                                  *headSyncNote
+	captureSync                               *captureSyncNote
 	packetBase                                string
 	job                                       *job
 }
@@ -118,7 +122,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return nil
 		}
 		kind := failure(err)
-		if kind == graph.ConflictUnresolved {
+		if continuedCaptureConflict(kind, a.result) {
 			if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
 				return closeErr
 			}
@@ -151,6 +155,11 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) error {
+	if stage == "implement" && a.syncHead {
+		if err := e.syncOpeningImplement(ctx, a); err != nil {
+			return err
+		}
+	}
 	if a.job != nil {
 		e.stageMu.Lock()
 		defer e.stageMu.Unlock()
@@ -172,6 +181,11 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		a.job.last = attemptRun{id: id, stage: stage, open: true, round: a.round, continuedFrom: a.continuedFrom}
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", id, "stage", stage)
+	if stage == "implement" && a.headNote != nil {
+		note := a.headNote
+		a.headNote = nil
+		return e.writeNote(ctx, id, map[string]any{"head_sync": note})
+	}
 	return nil
 }
 

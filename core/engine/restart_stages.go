@@ -30,6 +30,9 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 		e.continueMergedRound(a)
 		return nil
 	}
+	if selected, err := e.syncedImplementEntry(ctx, a, last, found); selected || err != nil {
+		return err
+	}
 	if last.Stage == "implement" && (found || last.Round == 1) {
 		selectImplementEntry(a, last, found)
 		return nil
@@ -87,6 +90,9 @@ func fixTrigger(runs []store.Run) (store.Run, error) {
 }
 
 func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last store.Run) error {
+	if selected, err := e.captureSyncEntry(ctx, a, last); selected || err != nil {
+		return err
+	}
 	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
 	if err != nil {
 		return err

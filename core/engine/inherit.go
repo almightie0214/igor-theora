@@ -211,6 +211,8 @@ func recordedOnRun(run store.Run) (string, bool) {
 		if run.CandidateCommit != "" {
 			return run.CandidateCommit, true
 		}
+	case "implement":
+		return run.CandidateCommit, run.CandidateCommit != ""
 	case "merge":
 		if value.Continue.Candidate != "" {
 			return value.Continue.Candidate, true
@@ -240,9 +242,13 @@ func latestBase(runs []store.Run, attempt int, skip int64) string {
 			Base       string      `json:"base_commit"`
 			Continue   *mergedNext `json:"continue"`
 			AfterAbort *mergedNext `json:"after_abort"`
+			Synced     *syncedTree `json:"synced"`
 		}
 		_ = json.Unmarshal([]byte(run.Result), &value)
 		found := value.Base
+		if value.Synced != nil {
+			found = value.Synced.Base
+		}
 		if mergeContinue(run) != nil || conflictContinue(run) != nil {
 			found = value.Continue.Base
 		}
@@ -292,7 +298,7 @@ func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo *gitops
 	if err := carryDirty(ctx, repo, source.path, a.task.GoalID, a.task.ID, source.attempt); err != nil {
 		return false, err
 	}
-	merged, incorporated, err := e.mergeIfMoved(ctx, repo, source.path, source.base)
+	merged, incorporated, err := e.mergeIfMoved(ctx, repo, a, source.path, source.base)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
 			e.warnInherit(a, skip.reason)
@@ -495,7 +501,7 @@ func attemptNotice(n int, failure, head, base, oldBase string, merged bool, gate
 	fmt.Fprintf(&b, "# Attempt %d\n\n앞 attempt가 `%s`로 끝났다. 엔진이 그 worktree를 이어받았다 (HEAD `%s`, base `%s`). `git status`·`git diff %s`로 확인하고 계속하라.",
 		n, failure, shortID(head), shortID(base), base)
 	if merged {
-		fmt.Fprintf(&b, " 통합 브랜치가 `%s`에서 `%s`로 움직여 엔진이 그 head를 병합했다.", shortID(oldBase), shortID(base))
+		b.WriteString(" " + headSyncText(headSyncNote{From: oldBase, To: base, Candidate: head}))
 	}
 	if gate != "" {
 		section := "\n\n# Gate output\n\n" + gate

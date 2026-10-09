@@ -159,7 +159,7 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) capture(ctx context.Context, a *attemptState) error {
+func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) error {
 	if a.capturedHead != "" {
 		a.candidate, a.capturedHead = a.capturedHead, ""
 		a.result = map[string]string{"candidate_commit": a.candidate}

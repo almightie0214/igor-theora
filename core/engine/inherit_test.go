@@ -120,7 +120,7 @@ func assertUnchangedHead(t *testing.T, f *fixture) {
 func TestInheritMergesMovedHead(t *testing.T) {
 	t.Parallel()
 	t.Run("merge", checkInheritMerge)
-	t.Run("conflict", checkInheritConflict)
+	t.Run("conflict", TestInheritKeepsWorktreeOnConflict)
 }
 
 func checkInheritMerge(t *testing.T) {
@@ -149,31 +149,6 @@ func checkInheritMerge(t *testing.T) {
 	if len(prepares) < 2 || !strings.Contains(prepares[1].Result, `"base_commit":"`+moved+`"`) {
 		t.Fatalf("prepare base = %s, want %s", prepares[1].Result, moved)
 	}
-}
-
-func checkInheritConflict(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
-	f.e.deps.Limits.MaxAttempts = 2
-	f.e.deps.Limits.MaxFixRounds = 1
-	f.setGate(childArgs("fail"))
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			f.write("t1.txt", "main side\n")
-			f.gitCmd("add", "t1.txt")
-			f.gitCmd("commit", "-qm", "conflict on integration")
-			return writeSubmit("t1.txt", "task side\n"), nil
-		}
-		if strings.Contains(req.Items[0].Text, "Inherited worktree:") {
-			t.Error("conflict was inherited")
-		}
-		data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a2", "t1.txt"))
-		if err != nil || string(data) == "task side\n" {
-			t.Errorf("fresh tree kept the conflicting side: %q %v", data, err)
-		}
-		return writeSubmit("t1.txt", "fresh\n"), nil
-	})
-	f.until(func() bool { return f.provider.count("t1/implementer") >= 2 })
-	requireText(t, f.log.String(), "inherit skipped", "merge conflict")
 }
 
 func TestInheritContinuesConversation(t *testing.T) {

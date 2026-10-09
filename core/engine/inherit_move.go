@@ -156,7 +156,7 @@ func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo *git
 	if err := moveOutputs(e.attemptOutputs(a.task, note.From), e.attemptOutputs(a.task, note.To)); err != nil {
 		return false, "", err
 	}
-	return e.mergeIfMoved(ctx, repo, toPath, note.Base)
+	return e.mergeIfMoved(ctx, repo, a, toPath, note.Base)
 }
 
 func moveProgress(ctx context.Context, repo *gitops.Repo, fromPath, toPath, fromBranch, toBranch string) (bool, bool, error) {
@@ -285,25 +285,18 @@ func moveOutputs(from, to string) error {
 	}
 }
 
-func (e *Engine) mergeIfMoved(ctx context.Context, repo *gitops.Repo, worktree, recordedBase string) (bool, string, error) {
-	head, err := repo.Head(ctx)
+func (e *Engine) mergeIfMoved(ctx context.Context, repo *gitops.Repo, a *attemptState, worktree, recordedBase string) (bool, string, error) {
+	note, err := e.inspectHead(ctx, repo, worktree, recordedBase)
 	if err != nil {
 		return false, "", err
 	}
-	if recordedBase == "" || head == recordedBase {
-		return false, head, nil
-	}
-	files, err := repo.MergeHead(ctx, worktree, head)
-	if err != nil {
+	if err := e.writeNote(ctx, a.runID, map[string]any{"head_sync": note}); err != nil {
 		return false, "", err
 	}
-	if len(files) != 0 {
-		if err := repo.AbortMerge(ctx, worktree); err != nil {
-			return false, "", err
-		}
-		return false, "", inheritSkip{"merge conflict"}
+	if note.Outcome == "merged" {
+		return true, note.To, nil
 	}
-	return true, head, nil
+	return false, recordedBase, nil
 }
 
 // journalOwner requires an ownership marker that belongs to this move.
