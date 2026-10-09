@@ -103,7 +103,7 @@ func TestSettingsSecondNav(t *testing.T) {
 	requireConsoleText(t, settings, "['accounts','Provider 계정']", "['roles','Role·모델']", "['notify','알림']", "class=\"settings-nav\"", "href=\"/settings/${key}\"", "settings-heading", ".theora/config/theora.json", "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", "id=\"save-roles\"", "disabled")
 	requireConsoleText(t, views, "provider-band", "data.login_error?.provider===provider", "error-text\" role=\"alert\"", "class=\"btn-accent\"", "btn-danger", "data-model-toggle", "model-edit\" hidden", "⚡", "${esc(r.model)} ›", "effort-control", "+ 모델 추가", "role-inherited", "설정을 따름", "telegram-token")
 	css := servedConsoleText(t, h, "/static/console.css")
-	requireConsoleText(t, css, "grid-template-columns:200px minmax(0,1fr)", ".role-grid{display:flex;flex-direction:column;max-width:560px}", "border-radius:10px", ".error-text", "text-transform:capitalize")
+	requireConsoleText(t, css, "grid-template-columns:200px minmax(0,1fr)", ".role-grid{display:flex;flex-direction:column;max-width:560px}", "@container (width >= 900px){.role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1136px;gap:16px;align-items:start}", "border-radius:10px", ".error-text", "text-transform:capitalize")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "[data-model-toggle]", "edit.hidden=!edit.hidden", "toggle.setAttribute('aria-expanded'", "$('save-roles').disabled=state.writeBusy||!changed")
 	for _, file := range []string{"index.html", "views.js", "console.js", "console.css"} {

@@ -121,15 +121,41 @@ func TestHostingRunsGh(t *testing.T) {
 		checkGh(t, h, path, records, "pr", "ready", "42")
 	})
 	t.Run("MergePR", func(t *testing.T) {
-		merged, records, err := h.MergePR(ctx, 42)
+		merged, records, err := h.MergePR(ctx, 42, strings.Repeat("a", 40))
 		if err != nil || merged != strings.Repeat("b", 40) || len(records) != 2 {
 			t.Fatal(merged, err, records)
 		}
-		if !reflect.DeepEqual(records[0].Argv, []string{h.Executable, "pr", "merge", "42", "--merge"}) || records[0].ExitCode != 0 || records[0].Stderr != "diagnostic" {
+		if !reflect.DeepEqual(records[0].Argv, []string{h.Executable, "pr", "merge", "42", "--merge", "--match-head-commit", strings.Repeat("a", 40)}) || records[0].ExitCode != 0 || records[0].Stderr != "diagnostic" {
 			t.Fatal(records)
 		}
 		checkGh(t, h, path, records, "pr", "view", "42", "--json", "mergeCommit")
 	})
+}
+
+func TestHostingMergeMatchesHead(t *testing.T) {
+	h, path := fakeHosting(t)
+	ctx := context.Background()
+	head := strings.Repeat("a", 40)
+	merged, records, err := h.MergePR(ctx, 42, head)
+	if err != nil || merged != strings.Repeat("b", 40) || len(records) != 2 {
+		t.Fatal(merged, records, err)
+	}
+	want := []string{h.Executable, "pr", "merge", "42", "--merge", "--match-head-commit", head}
+	if !reflect.DeepEqual(records[0].Argv, want) || records[0].ExitCode != 0 {
+		t.Fatal(records)
+	}
+	checkGh(t, h, path, records, "pr", "view", "42", "--json", "mergeCommit")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, head := range []string{"HEAD", "", strings.Repeat("A", 40), strings.Repeat("g", 40), strings.Repeat("a", 64)} {
+		if _, records, err := h.MergePR(ctx, 42, head); err == nil || len(records) != 0 {
+			t.Fatalf("accepted %q: %v %v", head, records, err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("gh ran for invalid head %q: %v", head, err)
+		}
+	}
 }
 
 func TestHostingEmptyAndInvalidOutput(t *testing.T) {
@@ -157,7 +183,7 @@ func TestHostingEmptyAndInvalidOutput(t *testing.T) {
 		if _, records, err := h.PRHead(ctx, 42); err == nil || len(records) != 1 {
 			t.Fatal(output, records, err)
 		}
-		if _, records, err := h.MergePR(ctx, 42); err == nil || len(records) != 2 {
+		if _, records, err := h.MergePR(ctx, 42, strings.Repeat("a", 40)); err == nil || len(records) != 2 {
 			t.Fatal(output, records, err)
 		}
 	}
@@ -172,7 +198,7 @@ func TestHostingCommandFailures(t *testing.T) {
 	if found || !errors.As(err, &exit) || records[0].ExitCode != 7 || records[0].Stderr != "diagnostic" || records[0].Stdout == "" {
 		t.Fatal(found, records, err)
 	}
-	_, records, err = h.MergePR(ctx, 42)
+	_, records, err = h.MergePR(ctx, 42, strings.Repeat("a", 40))
 	if err == nil || len(records) != 1 || records[0].ExitCode != 7 {
 		t.Fatal(records, err)
 	}
@@ -209,7 +235,7 @@ func TestHostingMergeQueryFailure(t *testing.T) {
 	h, _ := fakeHosting(t)
 	t.Setenv("GH_TEST_EXIT", "7")
 	t.Setenv("GH_TEST_FAIL_VERB", "view")
-	merged, records, err := h.MergePR(context.Background(), 42)
+	merged, records, err := h.MergePR(context.Background(), 42, strings.Repeat("a", 40))
 	if err == nil || merged != "" || len(records) != 2 {
 		t.Fatal(merged, records, err)
 	}
@@ -242,7 +268,7 @@ func TestHostingRejectsInvalidPRNumbers(t *testing.T) {
 			}
 		})
 		t.Run("Merge", func(t *testing.T) {
-			_, r, err := h.MergePR(ctx, n)
+			_, r, err := h.MergePR(ctx, n, strings.Repeat("a", 40))
 			if err == nil || r[0].Argv != nil {
 				t.Fatal(r, err)
 			}

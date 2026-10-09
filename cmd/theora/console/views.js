@@ -137,7 +137,7 @@ const releaseStepOrder = ['push', 'gate', 'pr', 'review', 'comment', 'merge'];
 const releaseStepNames = {push: '브랜치 올리는 중', gate: 'gate 검사 중', pr: 'PR 준비 중', review: '리뷰 중', comment: '리뷰 결과 기록 중', merge: '병합 중'};
 export function releaseChipHref() { return '/projects#release'; }
 function releaseShown(r, now) {
-  if (!r) return false;
+  if (!r || r.state === 'nothing_to_release') return false;
   if (r.state === 'running') return true;
   if (r.fix_status === 'open' || r.fix_status === 'blocked') return true;
   const finished = Date.parse(r.finished_at || '');

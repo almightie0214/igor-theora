@@ -225,6 +225,9 @@ func (c Config) validate() error {
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
 	}
+	if c.Project.ReleaseBranch != "" && (c.Project.Branch == "theora-release" || c.Project.ReleaseBranch == "theora-release") {
+		return fmt.Errorf("theora-release는 release PR head 전용 브랜치다")
+	}
 	if c.Project.ReleaseBranch == c.Project.Branch {
 		return fmt.Errorf("project.release_branch must differ from project.branch")
 	}

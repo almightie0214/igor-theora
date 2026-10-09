@@ -15,6 +15,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+const releaseHeadBranch = "theora-release"
+
 type releaseResult struct {
 	PR               int             `json:"pr"`
 	URL              string          `json:"url"`
@@ -68,25 +70,16 @@ func (e *Engine) releaseSteps(ctx context.Context, a *attemptState, out *release
 	if err := e.releasePublish(ctx, a, remote); err != nil {
 		return err
 	}
-	target := remote + "/" + e.deps.ReleaseBranch
-	remoteCommit, _, err := e.deps.Git.MergeBase(ctx, target, target)
+	released, err := e.releaseBase(ctx, a, remote)
 	if err != nil {
-		return err
-	}
-	released, err := e.deps.Git.IsAncestor(ctx, a.candidate, remoteCommit)
-	if err != nil {
-		return err
-	}
-	a.base, _, err = e.deps.Git.MergeBase(ctx, target, a.candidate)
-	if err != nil {
-		return err
-	}
-	if err := e.deps.Store.SetReleaseBase(ctx, a.runID, a.base); err != nil {
 		return err
 	}
 	if released {
 		out.NothingToRelease = true
 		return nil
+	}
+	if err := e.releasePushCommit(ctx, a, remote); err != nil {
+		return err
 	}
 	child, err := e.releaseGate(ctx, a)
 	if err != nil {
@@ -114,6 +107,23 @@ func (e *Engine) releaseSteps(ctx context.Context, a *attemptState, out *release
 		out.Verdict, out.Findings = &review.Verdict, review.Findings
 	}
 	return e.releaseFinish(ctx, a, out, in, review, draft)
+}
+
+func (e *Engine) releaseBase(ctx context.Context, a *attemptState, remote string) (bool, error) {
+	target := remote + "/" + e.deps.ReleaseBranch
+	remoteCommit, _, err := e.deps.Git.MergeBase(ctx, target, target)
+	if err != nil {
+		return false, err
+	}
+	released, err := e.deps.Git.IsAncestor(ctx, a.candidate, remoteCommit)
+	if err != nil {
+		return false, err
+	}
+	a.base, _, err = e.deps.Git.MergeBase(ctx, target, a.candidate)
+	if err != nil {
+		return false, err
+	}
+	return released, e.deps.Store.SetReleaseBase(ctx, a.runID, a.base)
 }
 
 func (e *Engine) releaseGate(ctx context.Context, a *attemptState) (*attemptState, error) {
@@ -192,6 +202,20 @@ func (e *Engine) releasePublish(ctx context.Context, a *attemptState, remote str
 	return e.releaseRecords(ctx, a, []gitops.CommandResult{fetched}, err, true)
 }
 
+func (e *Engine) releasePushCommit(ctx context.Context, a *attemptState, remote string) error {
+	err := e.deps.Git.PushCommit(ctx, remote, a.candidate, releaseHeadBranch)
+	code := 0
+	if err != nil {
+		code = -1
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			code = exit.ExitCode()
+		}
+	}
+	record := gitops.CommandResult{Argv: []string{"git", "push", "--", remote, a.candidate + ":refs/heads/" + releaseHeadBranch}, ExitCode: code}
+	return e.releaseRecords(ctx, a, []gitops.CommandResult{record}, err, true)
+}
+
 func (e *Engine) releaseRecords(ctx context.Context, a *attemptState, records []gitops.CommandResult, cause error, git bool) error {
 	for _, record := range records {
 		call, _ := json.Marshal(map[string]any{"argv": record.Argv})
@@ -234,7 +258,7 @@ func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *ReleaseInpu
 	if err := e.noteReleaseStep(ctx, a.runID, "pr"); err != nil {
 		return false, err
 	}
-	n, url, draft, found, records, err := e.deps.Hosting.OpenPR(ctx, e.deps.ReleaseBranch, e.deps.Branch)
+	n, url, draft, found, records, err := e.deps.Hosting.OpenPR(ctx, e.deps.ReleaseBranch, releaseHeadBranch)
 	if err := e.releaseRecords(ctx, a, records, err, false); err != nil {
 		return false, err
 	}
@@ -244,7 +268,7 @@ func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *ReleaseInpu
 			return false, err
 		}
 		defer remove()
-		n, url, records, err = e.deps.Hosting.CreatePR(ctx, e.deps.ReleaseBranch, e.deps.Branch, title, path)
+		n, url, records, err = e.deps.Hosting.CreatePR(ctx, e.deps.ReleaseBranch, releaseHeadBranch, title, path)
 		if err := e.releaseRecords(ctx, a, records, err, false); err != nil {
 			return false, err
 		}
@@ -312,7 +336,7 @@ func (e *Engine) releaseMerge(ctx context.Context, a *attemptState, out *release
 			return err
 		}
 	}
-	commit, records, err := e.deps.Hosting.MergePR(ctx, pr)
+	commit, records, err := e.deps.Hosting.MergePR(ctx, pr, a.candidate)
 	if err := e.releaseRecords(ctx, a, records, err, false); err != nil {
 		return err
 	}
