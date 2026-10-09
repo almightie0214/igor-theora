@@ -16,6 +16,8 @@ func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
+	// Exercise the consuming failure; earlier rounds now continue the attempt.
+	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("absent", "external.txt"))
 	head := ""
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {

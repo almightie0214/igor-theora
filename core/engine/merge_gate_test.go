@@ -52,6 +52,8 @@ func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g
 	f.e.deps.Limits.MaxAttempts = 1
+	// These checks isolate rerun decisions and the consuming round-cap path.
+	f.e.deps.Limits.MaxFixRounds = 1
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		body := "candidate\n"
 		if changed == "go.mod" {

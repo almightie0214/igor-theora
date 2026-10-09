@@ -226,14 +226,18 @@ func latestBase(runs []store.Run, attempt int, skip int64) string {
 	var best int64
 	base := ""
 	for _, run := range runs {
-		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" {
+		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" || integrationGate(run) {
 			continue
 		}
 		var value struct {
-			Base string `json:"base_commit"`
+			Base     string      `json:"base_commit"`
+			Continue *mergedNext `json:"continue"`
 		}
 		_ = json.Unmarshal([]byte(run.Result), &value)
 		found := value.Base
+		if mergeContinue(run) != nil {
+			found = value.Continue.Base
+		}
 		if found == "" {
 			found = run.BaseCommit
 		}

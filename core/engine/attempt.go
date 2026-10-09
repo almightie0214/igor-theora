@@ -43,6 +43,8 @@ type attemptState struct {
 	acceptedBases                             []string
 	entry, capturedHead                       string
 	restartedMerge                            bool
+	mergedTree                                *mergedTree
+	packetBase                                string
 	job                                       *job
 }
 
@@ -63,11 +65,24 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 	if prepare {
 		err = e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
 	}
-	if err == nil && a.entry != "merge" {
-		err = e.rounds(ctx, a)
-	}
-	if err == nil {
+	for err == nil {
+		if a.entry != "merge" {
+			err = e.rounds(ctx, a)
+		}
+		if err != nil {
+			break
+		}
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
+		result, ok := a.result.(*mergeResult)
+		if !ok || result.Continue == nil || failure(err) != graph.MergedGateFailed || ctx.Err() != nil {
+			break
+		}
+		if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
+			err = closeErr
+			break
+		}
+		e.continueMergedRound(a)
+		err = nil
 	}
 	if a.merged != "" {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}, err: errors.Join(err, e.finish(ctx, a))}

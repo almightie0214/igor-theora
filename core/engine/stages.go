@@ -88,7 +88,7 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 		spec.Limits.MaxTotalTokens -= a.spentTokens
 		spec.Limits.MaxRunDuration -= a.spentDuration
 	}
-	if a.packetContext != "" && role == "reviewer" {
+	if a.packetContext != "" && role == "reviewer" && packetNamesBase(a.packetContext, []string{a.base}) {
 		// The implement request retains the original task, dependencies and
 		// history packet. Only the review-specific context is new.
 		packet := a.packet
@@ -109,6 +109,9 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
+	if err := e.moveMergedTree(ctx, a); err != nil {
+		return err
+	}
 	if a.continuedFrom != 0 {
 		data, err := stageContinuation([]byte("null"), a.continuedFrom)
 		if err != nil {

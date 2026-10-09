@@ -14,11 +14,12 @@ import (
 )
 
 type mergeResult struct {
-	HeadsTried  []string `json:"heads_tried"`
-	ExpectedOld string   `json:"expected_old"`
-	New         string   `json:"new"`
-	Reason      string   `json:"reason,omitempty"`
-	Files       []string `json:"files"`
+	HeadsTried  []string    `json:"heads_tried"`
+	ExpectedOld string      `json:"expected_old"`
+	New         string      `json:"new"`
+	Reason      string      `json:"reason,omitempty"`
+	Files       []string    `json:"files"`
+	Continue    *mergedNext `json:"continue,omitempty"`
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
@@ -26,7 +27,9 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	// Network latency must not hold up another task's local integration.
-	e.pushAfterMerge(ctx, a)
+	if a.merged != "" {
+		e.pushAfterMerge(ctx, a)
+	}
 	return nil
 }
 

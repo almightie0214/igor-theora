@@ -186,6 +186,8 @@ func checkInheritTalk(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxTotalTokens = 20
+	// Inheritance exercises the consuming merged-gate failure at the round cap.
+	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail-merged"))
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

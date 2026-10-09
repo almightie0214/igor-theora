@@ -26,11 +26,27 @@ type attemptRunResult struct {
 	Summary      string              `json:"summary"`
 	Dispositions []agent.Disposition `json:"dispositions"`
 	Question     string              `json:"question"`
+	Continue     *mergedNext         `json:"continue"`
 }
 
 func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
 	found := false
+	var pending *store.Run
+	var gates []store.Run
 	for i, run := range runs {
+		if pending != nil && !integrationGate(run) {
+			if err := applyMergedNext(a, *pending, gates); err != nil {
+				return false, err
+			}
+			pending, gates = nil, nil
+		}
+		if run.Stage == "merge" {
+			copy := run
+			pending = &copy
+		}
+		if integrationGate(run) {
+			gates = append(gates, run)
+		}
 		var err error
 		found, err = e.readAttemptRun(ctx, a, run)
 		if err != nil {
@@ -38,6 +54,11 @@ func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []st
 		}
 		if found && i+1 < len(runs) && runs[i+1].Round < run.Round {
 			return false, fmt.Errorf("run %d bypassed implement with model request", runs[i+1].ID)
+		}
+	}
+	if pending != nil {
+		if err := applyMergedNext(a, *pending, gates); err != nil {
+			return false, err
 		}
 	}
 	return found, nil
@@ -103,6 +124,7 @@ func checkAttemptMetadata(a *attemptState, run store.Run, value attemptRunResult
 	}
 	if run.Stage == "prepare" {
 		a.base = value.BaseCommit
+		a.packetBase = a.base
 		if value.Inherited.PacketBase != "" {
 			a.acceptedBases = append(a.acceptedBases, value.Inherited.PacketBase)
 		}
@@ -160,7 +182,7 @@ func readImplementConversation(a *attemptState, events []store.Event) (bool, err
 		item := conversation.Items[0]
 		at := strings.LastIndex(item.Text, "\n# Finish\n")
 		valid := item.Kind == "message" && item.Role == "user" && strings.HasPrefix(item.Text, "# Goal\n")
-		if !valid || at < 0 || !packetNamesBase(item.Text, append([]string{a.base}, a.acceptedBases...)) {
+		if !valid || at < 0 || !packetNamesBase(item.Text, append([]string{a.packetBase}, a.acceptedBases...)) {
 			return false, fmt.Errorf("invalid implement packet")
 		}
 		a.conversation, a.packetContext = conversation, item.Text[:at]
