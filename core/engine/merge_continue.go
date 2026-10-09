@@ -12,9 +12,15 @@ import (
 )
 
 type mergedNext struct {
-	Base      string `json:"base"`
-	Candidate string `json:"candidate"`
-	GateRun   int64  `json:"gate_run"`
+	Base              string           `json:"base"`
+	Candidate         string           `json:"candidate"`
+	GateRun           int64            `json:"gate_run,omitempty"`
+	Kind              string           `json:"kind,omitempty"`
+	PreviousBase      string           `json:"previous_base,omitempty"`
+	PreviousCandidate string           `json:"previous_candidate,omitempty"`
+	Files             []string         `json:"files,omitempty"`
+	Commits           []string         `json:"commits,omitempty"`
+	Markers           []conflictMarker `json:"markers,omitempty"`
 }
 
 type mergedTree struct {
@@ -73,6 +79,9 @@ func (e *Engine) moveMergedTree(ctx context.Context, a *attemptState) error {
 // The outer merge row precedes its nested gate rows in id order. Apply its
 // continuation only after those rows have been checked against the old inputs.
 func applyMergedNext(a *attemptState, run store.Run, gates []store.Run) error {
+	if err := applyConflictNext(a, run); err != nil {
+		return err
+	}
 	next := mergeContinue(run)
 	if next == nil {
 		return nil

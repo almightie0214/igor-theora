@@ -22,7 +22,11 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 	}
 	last := runs[len(runs)-1]
 	a.entry = last.Stage
-	if a.mergedTree != nil && ((last.Stage == "merge" || integrationGate(last)) && last.Round == a.mergedTree.Round || last.Stage == "implement" && !found && last.Round == a.mergedTree.Round+1) {
+	if conflictStartsRound(a, last, found) {
+		e.continueConflictRound(a)
+		return nil
+	}
+	if mergedStartsRound(a, last, found) {
 		e.continueMergedRound(a)
 		return nil
 	}
@@ -97,7 +101,19 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 	}
 	// Compare with the candidate before this capture, even if its result was
 	// written just before process death.
-	if head != previous {
+	committed := head != previous
+	if a.conflictTree != nil && a.round == a.conflictTree.Round+1 {
+		committed, err = repo.IsAncestor(ctx, a.conflictTree.Next.Base, head)
+		if err != nil {
+			return err
+		}
+		dirty, readErr := repo.Dirty(ctx, a.worktree)
+		if readErr != nil {
+			return readErr
+		}
+		committed = committed && !repo.PendingMerge(ctx, a.worktree) && !dirty
+	}
+	if committed {
 		if head == a.candidate {
 			// The capture result already records this HEAD. Do not insert another
 			// capture row whose input candidate would be this same commit.

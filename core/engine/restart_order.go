@@ -183,6 +183,9 @@ func validImplementStep(prev, run store.Run) bool {
 	if run.Round != prev.Round+1 {
 		return false
 	}
+	if conflictContinue(prev) != nil {
+		return true
+	}
 	switch prev.Stage {
 	case "gate":
 		return prev.Failure == graph.GateFailed

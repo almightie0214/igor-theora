@@ -293,12 +293,15 @@ func (e *Engine) mergeIfMoved(ctx context.Context, repo *gitops.Repo, worktree, 
 	if recordedBase == "" || head == recordedBase {
 		return false, head, nil
 	}
-	if err := repo.MergeHead(ctx, worktree, head); err != nil {
-		var conflict *gitops.ErrMergeConflict
-		if errors.As(err, &conflict) {
-			return false, "", inheritSkip{"merge conflict"}
-		}
+	files, err := repo.MergeHead(ctx, worktree, head)
+	if err != nil {
 		return false, "", err
+	}
+	if len(files) != 0 {
+		if err := repo.AbortMerge(ctx, worktree); err != nil {
+			return false, "", err
+		}
+		return false, "", inheritSkip{"merge conflict"}
 	}
 	return true, head, nil
 }

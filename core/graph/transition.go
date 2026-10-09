@@ -142,7 +142,7 @@ func validateEvent(task Task, ev Event) error {
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
 	switch ev.Failure {
-	case Interrupted, ProviderUnavailable, ProviderRejected:
+	case Interrupted, ProviderUnavailable, ProviderRejected, ConflictUnresolved:
 		return tr, nil
 	case NeedsInput:
 		if strings.TrimSpace(ev.Question) == "" {

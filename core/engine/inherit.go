@@ -183,6 +183,13 @@ func recordedCommit(runs []store.Run, attempt int, skip int64) (commit, base str
 }
 
 func recordedOnRun(run store.Run) (string, bool) {
+	var result attemptRunResult
+	if json.Unmarshal([]byte(run.Result), &result) == nil && result.AfterAbort != nil {
+		return result.AfterAbort.Candidate, true
+	}
+	if next := conflictContinue(run); next != nil {
+		return next.PreviousCandidate, true
+	}
 	var value struct {
 		Base      string `json:"base_commit"`
 		Candidate string `json:"candidate_commit"`
@@ -230,13 +237,17 @@ func latestBase(runs []store.Run, attempt int, skip int64) string {
 			continue
 		}
 		var value struct {
-			Base     string      `json:"base_commit"`
-			Continue *mergedNext `json:"continue"`
+			Base       string      `json:"base_commit"`
+			Continue   *mergedNext `json:"continue"`
+			AfterAbort *mergedNext `json:"after_abort"`
 		}
 		_ = json.Unmarshal([]byte(run.Result), &value)
 		found := value.Base
-		if mergeContinue(run) != nil {
+		if mergeContinue(run) != nil || conflictContinue(run) != nil {
 			found = value.Continue.Base
+		}
+		if value.AfterAbort != nil {
+			found = value.AfterAbort.Base
 		}
 		if found == "" {
 			found = run.BaseCommit

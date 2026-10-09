@@ -128,6 +128,10 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 	}
 	commit, err := e.deps.Git.Merge(ctx, path, head, a.candidate)
 	if err != nil {
+		var conflict *gitops.ErrMergeConflict
+		if errors.As(err, &conflict) {
+			return "", e.openConflict(ctx, a, head, conflict.Files, nil)
+		}
 		return "", err
 	}
 	return commit, e.mergedGate(ctx, a, path, head, commit, gateRerun)

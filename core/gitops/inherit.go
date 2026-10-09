@@ -188,25 +188,3 @@ func (r *Repo) DeleteTaskBranch(ctx context.Context, branch string) error {
 	}
 	return r.removeTaskBranch(ctx, branch)
 }
-
-// MergeHead merges head into the worktree with a non-fast-forward commit.
-// A conflict is aborted and returned as ErrMergeConflict.
-func (r *Repo) MergeHead(ctx context.Context, worktree, head string) error {
-	if err := commitID(head); err != nil {
-		return err
-	}
-	path, err := r.treePath(worktree)
-	if err != nil {
-		return err
-	}
-	_, err = r.run(ctx, path, nil, nil, "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "merge", "--no-ff", "--no-edit", head)
-	if err == nil {
-		return nil
-	}
-	aborted := r.abortMerge(ctx, path, err)
-	var conflict *ErrMergeConflict
-	if errors.As(aborted, &conflict) {
-		return aborted
-	}
-	return aborted
-}

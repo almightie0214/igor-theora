@@ -100,6 +100,12 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 		at := strings.Index(fresh, fmt.Sprintf("\nDiff: %s..%s\n", a.base, a.candidate))
 		spec.Packet = a.packetContext + fresh[at:]
 	}
+	if role == "reviewer" && a.conflictTree != nil && a.conflictTree.Next.PreviousBase != a.conflictTree.Next.Base {
+		next := a.conflictTree.Next
+		note := fmt.Sprintf("이 후보는 통합 head `%s`를 병합한 뒤의 것이며 round %d은 충돌 해소였다", next.Base, a.conflictTree.Round+1)
+		spec.Packet = strings.Replace(spec.Packet, "# Repository\n", "# Repository\n"+note+"\n", 1)
+		spec.Packet += "\n# Conflict files\n" + strings.Join(next.Files, "\n")
+	}
 	return spec
 }
 
@@ -110,6 +116,12 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
+	if err := e.moveConflictTree(ctx, a); err != nil {
+		return err
+	}
+	if a.capturedHead != "" {
+		return nil
+	}
 	if err := e.moveMergedTree(ctx, a); err != nil {
 		return err
 	}
@@ -153,8 +165,14 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 		a.result = map[string]string{"candidate_commit": a.candidate}
 		return nil
 	}
+	if err := e.checkConflictMarkers(ctx, a); err != nil {
+		return err
+	}
 	commit, err := e.deps.Git.Capture(ctx, a.worktree, gitops.Message{Summary: a.submit.Summary,
 		Task: a.task.GoalID + "/" + a.task.ID, Attempt: a.task.Attempt, Round: a.round})
+	if adopted, adoptErr := e.captureConflictHead(ctx, a, err); adopted || adoptErr != nil {
+		return adoptErr
+	}
 	if errors.Is(err, gitops.ErrNothingToCommit) && a.round >= 2 && a.candidate != "" {
 		a.result = map[string]any{"candidate_commit": a.candidate, "unchanged": true}
 		return nil

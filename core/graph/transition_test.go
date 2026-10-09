@@ -67,7 +67,7 @@ func testForbiddenTransitions(t *testing.T) {
 }
 
 func TestAttemptCountingRules(t *testing.T) {
-	free := []Failure{Interrupted, ProviderUnavailable, ProviderRejected, NeedsInput}
+	free := []Failure{Interrupted, ProviderUnavailable, ProviderRejected, NeedsInput, ConflictUnresolved}
 	for _, failure := range free {
 		got, err := Next(Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: failure, MaxAttempts: 3, Question: "choose"})
 		want := ReadyStatus

@@ -47,7 +47,7 @@ func (r *Repo) Capture(ctx context.Context, worktree string, message Message) (s
 	if err != nil {
 		return "", err
 	}
-	if len(status) == 0 {
+	if len(status) == 0 && !r.PendingMerge(ctx, path) {
 		return "", ErrNothingToCommit
 	}
 	if _, err := r.run(ctx, path, strings.NewReader(text), nil, "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "commit", "-q", "-F", "-"); err != nil {

@@ -44,6 +44,8 @@ type attemptState struct {
 	entry, capturedHead                       string
 	restartedMerge                            bool
 	mergedTree                                *mergedTree
+	conflictTree                              *mergedTree
+	afterAbort                                *mergedNext
 	packetBase                                string
 	job                                       *job
 }
@@ -74,14 +76,18 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 		}
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
 		result, ok := a.result.(*mergeResult)
-		if !ok || result.Continue == nil || failure(err) != graph.MergedGateFailed || ctx.Err() != nil {
+		if !ok || result.Continue == nil || (failure(err) != graph.MergedGateFailed && failure(err) != graph.MergeConflict) || ctx.Err() != nil {
 			break
 		}
 		if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
 			err = closeErr
 			break
 		}
-		e.continueMergedRound(a)
+		if result.Continue.Kind == "conflict" {
+			e.continueConflictRound(a)
+		} else {
+			e.continueMergedRound(a)
+		}
 		err = nil
 	}
 	if a.merged != "" {
@@ -112,7 +118,18 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return nil
 		}
 		kind := failure(err)
-		if (kind != graph.GateFailed && kind != graph.ReviewRejected) || a.round >= e.deps.Limits.MaxFixRounds {
+		if kind == graph.ConflictUnresolved {
+			if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
+				return closeErr
+			}
+			e.continueConflictRound(a)
+			continue
+		}
+		ordinary, _, countErr := e.attemptRoundCounts(ctx, a)
+		if countErr != nil {
+			return countErr
+		}
+		if (kind != graph.GateFailed && kind != graph.ReviewRejected) || ordinary >= e.deps.Limits.MaxFixRounds {
 			return err
 		}
 		if closeErr := e.closeStage(ctx, a, err, ""); closeErr != nil {
@@ -224,6 +241,19 @@ func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 	if patch != "" || budget != "" {
 		data, err = mergeResultFields(data, patch, budget)
 	}
+	if err == nil && a.afterAbort != nil {
+		var value map[string]json.RawMessage
+		if err = json.Unmarshal(data, &value); err != nil {
+			return nil, err
+		}
+		if value == nil {
+			value = map[string]json.RawMessage{}
+		}
+		value["after_abort"], err = json.Marshal(a.afterAbort)
+		if err == nil {
+			data, err = json.Marshal(value)
+		}
+	}
 	return data, err
 }
 
@@ -303,6 +333,11 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		return outcome{err: err}
 	}
 	patch := ""
+	if kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
+		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
+			return outcome{err: abortErr}
+		}
+	}
 	// Interrupted and provider-failed work stays for continuation. Salvage is
 	// still written for provider failures (§17.16).
 	if kind != graph.Interrupted {
