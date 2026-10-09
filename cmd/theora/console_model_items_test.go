@@ -257,51 +257,59 @@ func checkModelErrors(t *testing.T, dir string, c *consoleControl, h http.Handle
 }
 
 func TestSettingsModelsRetryAfterEngineRefresh(t *testing.T) {
-	dir, _, c, h := writeConsole(t)
-	auth := filepath.Join(dir, ".theora", "config", "claude-auth.json")
-	saved := func(agent, expires string) {
-		writeTestFile(t, auth, `{"provider":"claude","access_token":"a","refresh_token":"r","user_agent":"`+agent+`","expires_at":"`+expires+`"}`)
-	}
-	saved("claude-cli/1", "2000-01-01T00:00:00Z")
-	if err := writeParentState(dir, parentState{PID: os.Getpid()}); err != nil {
-		t.Fatal(err)
-	}
-	address, accepted := quotaListener(t)
-	c.wake = address
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		<-accepted
-		// The quota pass first saves a newer User-Agent with the expired token, then the refresh.
-		saved("claude-cli/2", "2000-01-01T00:00:00Z")
-		time.Sleep(500 * time.Millisecond)
-		saved("claude-cli/2", "2099-01-01T00:00:00Z")
-	}()
-	calls := 0
-	c.models = func(_ context.Context, _ string, provider string) (consoleModelList, error) {
-		if provider != "claude" {
-			return consoleModelList{}, nil
-		}
-		calls++
-		if a, err := codex.LoadAuth(auth); err != nil || a.ExpiresAt.Year() != 2099 {
-			return consoleModelList{}, codex.ErrTokenExpired
-		}
-		return consoleModelList{IDs: []string{"claude-opus-5-5"}}, nil
-	}
-	got := readModelResponse(t, h)
-	<-done
-	if !got.Status["claude"].OK || calls != 2 || len(got.Claude) != 1 {
-		t.Fatal(calls, got)
-	}
-	if _, err := os.Stat(runtimePath(dir, "quota")); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct{ name, expires string }{
+		{"expired", "2000-01-01T00:00:00Z"},
+		{"rejected before expiry", "2099-01-01T00:00:00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, _, c, h := writeConsole(t)
+			auth := filepath.Join(dir, ".theora", "config", "claude-auth.json")
+			saved := func(token, agent, expires string) {
+				writeTestFile(t, auth, `{"provider":"claude","access_token":"`+token+`","refresh_token":"r","user_agent":"`+agent+`","expires_at":"`+expires+`"}`)
+			}
+			saved("old", "claude-cli/1", tc.expires)
+			if err := writeParentState(dir, parentState{PID: os.Getpid()}); err != nil {
+				t.Fatal(err)
+			}
+			address, accepted := quotaListener(t)
+			c.wake = address
+			go func() {
+				select {
+				case <-accepted:
+				case <-time.After(15 * time.Second):
+					return
+				}
+				// The quota pass first saves a newer User-Agent with the old token, then the refresh.
+				saved("old", "claude-cli/2", tc.expires)
+				time.Sleep(500 * time.Millisecond)
+				saved("new", "claude-cli/2", "2099-01-01T00:00:00Z")
+			}()
+			calls := 0
+			c.models = func(_ context.Context, _ string, provider string) (consoleModelList, error) {
+				if provider != "claude" {
+					return consoleModelList{}, nil
+				}
+				calls++
+				if a, err := codex.LoadAuth(auth); err != nil || a.AccessToken != "new" {
+					return consoleModelList{}, codex.ErrTokenExpired
+				}
+				return consoleModelList{IDs: []string{"claude-opus-5-5"}}, nil
+			}
+			got := readModelResponse(t, h)
+			if !got.Status["claude"].OK || calls != 2 || len(got.Claude) != 1 {
+				t.Fatal(calls, got)
+			}
+			if _, err := os.Stat(runtimePath(dir, "quota")); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
 func TestSettingsModelsRetryWhenAlreadyRefreshed(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
-	// A quota pass refreshed the file after the first query read it; the engine is not running.
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z"}`)
+	auth := filepath.Join(dir, ".theora", "config", "xai-auth.json")
+	writeTestFile(t, auth, `{"provider":"xai","access_token":"old","refresh_token":"r","expires_at":"2000-01-01T00:00:00Z"}`)
 	calls := 0
 	c.models = func(_ context.Context, _ string, provider string) (consoleModelList, error) {
 		if provider != "xai" {
@@ -309,6 +317,8 @@ func TestSettingsModelsRetryWhenAlreadyRefreshed(t *testing.T) {
 		}
 		calls++
 		if calls == 1 {
+			// A quota pass refreshes the file after this query read it; the engine is not running.
+			writeTestFile(t, auth, `{"provider":"xai","access_token":"new","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z"}`)
 			return consoleModelList{}, codex.ErrTokenExpired
 		}
 		return consoleModelList{IDs: []string{"grok-4.7"}}, nil

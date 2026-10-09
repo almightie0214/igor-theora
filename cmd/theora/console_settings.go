@@ -107,8 +107,9 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	status := map[string]consoleModelStatus{}
 	var catalog map[string]int
 	for _, provider := range []string{"codex", "claude", "xai"} {
+		before := c.savedToken(provider)
 		list, err := c.queryModels(ctx, provider)
-		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider) {
+		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
 			list, err = c.queryModels(ctx, provider)
 		}
 		if provider == "codex" && err == nil {
@@ -130,15 +131,25 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	return value, nil
 }
 
-// engineRefreshed reports whether the provider's saved token is usable for a
-// retry. If not and the engine runs, it sends the "계정 정보 새로고침" quota
-// pass, which refreshes expired tokens, and waits up to 10s for a token that
-// is valid for another minute. The UI itself still never refreshes (§17.11-3).
-func (c *consoleControl) engineRefreshed(ctx context.Context, provider string) bool {
+// savedToken is the provider's saved access token, or "" when unreadable.
+func (c *consoleControl) savedToken(provider string) string {
+	auth, err := codex.LoadAuth(filepath.Join(c.project, ".theora", "config", provider+"-auth.json"))
+	if err != nil {
+		return ""
+	}
+	return auth.AccessToken
+}
+
+// engineRefreshed reports whether a token other than before, valid for another
+// minute, is saved for a retry. Expiry alone is not enough: a 401 also ends a
+// NoRefresh query. If none is saved and the engine runs, it sends the
+// "계정 정보 새로고침" quota pass, which refreshes rejected and expired tokens,
+// and waits up to 10s. The UI itself still never refreshes (§17.11-3).
+func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before string) bool {
 	path := filepath.Join(c.project, ".theora", "config", provider+"-auth.json")
 	fresh := func() bool {
 		auth, err := codex.LoadAuth(path)
-		return err == nil && time.Now().Add(time.Minute).Before(auth.ExpiresAt)
+		return err == nil && auth.AccessToken != before && time.Now().Add(time.Minute).Before(auth.ExpiresAt)
 	}
 	// A quota pass may already have refreshed it after the failed query read the file.
 	if fresh() {
