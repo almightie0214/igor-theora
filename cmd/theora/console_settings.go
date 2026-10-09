@@ -130,14 +130,19 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	return value, nil
 }
 
-// engineRefreshed asks a running engine for the "계정 정보 새로고침" quota pass,
-// which refreshes expired tokens, and waits up to 10s for the provider's auth
-// file to change. The UI itself still never refreshes (§17.11-3).
+// engineRefreshed reports whether the provider's saved token is usable for a
+// retry. If not and the engine runs, it sends the "계정 정보 새로고침" quota
+// pass, which refreshes expired tokens, and waits up to 10s for a token that
+// is valid for another minute. The UI itself still never refreshes (§17.11-3).
 func (c *consoleControl) engineRefreshed(ctx context.Context, provider string) bool {
 	path := filepath.Join(c.project, ".theora", "config", provider+"-auth.json")
-	before, err := os.Stat(path)
-	if err != nil {
-		return false
+	fresh := func() bool {
+		auth, err := codex.LoadAuth(path)
+		return err == nil && time.Now().Add(time.Minute).Before(auth.ExpiresAt)
+	}
+	// A quota pass may already have refreshed it after the failed query read the file.
+	if fresh() {
+		return true
 	}
 	c.mu.Lock()
 	state, err := consoleEngine(ctx, c.project)
@@ -156,7 +161,7 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider string) b
 			return false
 		case <-time.After(200 * time.Millisecond):
 		}
-		if info, err := os.Stat(path); err == nil && !info.ModTime().Equal(before.ModTime()) {
+		if fresh() {
 			return true
 		}
 	}
