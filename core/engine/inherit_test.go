@@ -416,12 +416,15 @@ func checkMoveAfterRename(t *testing.T) {
 	if !journalClosed(t, f, r, p, "inherited") {
 		t.Fatal("R did not close P's journal")
 	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
 	again := openPrepare(t, f, task, toPath, base)
 	b := &attemptState{task: task, worktree: toPath, branch: toBranch, round: 1, runID: again, base: base}
 	if adopted, err = f.e.adoptTree(f.ctx, b); err != nil || !adopted {
 		t.Fatalf("closed journal was selected again: %v, %v", adopted, err)
 	}
-	if !journalClosed(t, f, again, p, "inherited") && strings.Contains(f.log.String(), "cannot judge") {
+	if journalClosed(t, f, again, p, "inherited") {
 		t.Fatal("closed journal was reopened")
 	}
 }

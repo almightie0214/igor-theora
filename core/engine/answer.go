@@ -77,7 +77,10 @@ func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start
 	seen := map[int64]bool{}
 	current := start
 	for {
-		id := continuedID(current)
+		id, err := e.answerLink(ctx, runs, current)
+		if err != nil {
+			return nil, err
+		}
 		if id == 0 || seen[id] {
 			return nil, nil
 		}
@@ -97,6 +100,37 @@ func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start
 		}
 		current = *next
 	}
+}
+
+// A process can stop after StartRun but before the continuation note. Only
+// adjacent, same-round interrupted implements without a main request may use
+// the prior implement as their missing link; gate/review boundaries stop it.
+func (e *Engine) answerLink(ctx context.Context, runs []store.Run, current store.Run) (int64, error) {
+	if id := continuedID(current); id != 0 {
+		return id, nil
+	}
+	if current.Stage != "implement" || !sameAsInterrupted(current) {
+		return 0, nil
+	}
+	events, err := e.deps.Store.Events(ctx, current.ID)
+	if err != nil {
+		return 0, err
+	}
+	main, err := hasMainRequest(events)
+	if err != nil || main {
+		return 0, err
+	}
+	for i := 1; i < len(runs); i++ {
+		if runs[i].ID != current.ID {
+			continue
+		}
+		prev := runs[i-1]
+		if prev.Stage == "implement" && prev.Round == current.Round && prev.Attempt == current.Attempt && (prev.Failure == graph.NeedsInput || sameAsInterrupted(prev)) {
+			return prev.ID, nil
+		}
+		break
+	}
+	return 0, nil
 }
 
 func continuedID(run store.Run) int64 {

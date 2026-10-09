@@ -26,7 +26,7 @@ func (e *Engine) openMove(ctx context.Context, a *attemptState, runs []store.Run
 			if event.Kind != "note" {
 				continue
 			}
-			if id, ok := doneJournal(event.Payload); ok {
+			if id, ok := doneJournal(event.Payload, run.Result); ok {
 				closed[id] = true
 			}
 			note, ok := parseMove(event.Payload)
@@ -67,7 +67,7 @@ func parseMove(payload string) (moveNote, bool) {
 	return *wrap.Move, true
 }
 
-func doneJournal(payload string) (int64, bool) {
+func doneJournal(payload, result string) (int64, bool) {
 	var wrap struct {
 		Done *struct {
 			JournalRun int64  `json:"journal_run"`
@@ -76,6 +76,19 @@ func doneJournal(payload string) (int64, bool) {
 	}
 	if json.Unmarshal([]byte(payload), &wrap) != nil || wrap.Done == nil || wrap.Done.JournalRun == 0 {
 		return 0, false
+	}
+	if wrap.Done.Outcome == "inherited" {
+		// The note precedes FinishRun. Until the adopted HEAD and base are
+		// durable, the journal is still needed to finish a stopped prepare.
+		var adopted struct {
+			Base      string `json:"base_commit"`
+			Inherited struct {
+				Head string `json:"head"`
+			} `json:"inherited"`
+		}
+		if json.Unmarshal([]byte(result), &adopted) != nil || adopted.Base == "" || adopted.Inherited.Head == "" {
+			return 0, false
+		}
 	}
 	return wrap.Done.JournalRun, true
 }
