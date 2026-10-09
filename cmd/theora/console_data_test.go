@@ -202,13 +202,13 @@ func checkSettingsModelsAccess(t *testing.T, h http.Handler) {
 
 func checkSettingsModelsAssets(t *testing.T, h http.Handler) {
 	js := servedConsoleText(t, h, "/static/console.js")
-	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadSettingsModels()")
+	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadSettingsModels(")
 	requireConsoleSequence(t, view, "await get('/api/settings')", "V.settings(data,", "bindRoleEntries(card)", "state.settingsDirty=false;", "loadSettingsModels();")
-	load := consoleTextSection(t, js, "async function loadSettingsModels()", "function paintPagePanel()")
-	requireConsoleSequence(t, load, "if(route!=='/settings/roles'||state.modelsRequested)return;", "state.modelsRequested=true;", "await get('/api/settings/models')", "state.settings.models=models;", "document.querySelectorAll('.role-entry')", "roleModelChoices(entry)", "catch {}")
-	fill := consoleTextSection(t, js, "function roleModelChoices(", "const loginMark=")
-	requireConsoleText(t, fill, "[name=provider]", "[name=model]", "state.settings.models[provider]", "list.innerHTML=")
-	for _, part := range []string{"rolesDirty(", "roleEffort(", ".value=", "content", "role-entries"} {
+	load := consoleTextSection(t, js, "async function loadSettingsModels(", "function paintShownModels()")
+	requireConsoleSequence(t, load, "route!=='/settings/roles'", "(!force&&state.modelsRequested)", "state.modelsRequested=true;", "await get('/api/settings/models')", "state.settings.models=models;", "fillModelChoices();")
+	fill := consoleTextSection(t, js, "function roleModelChoices(", "function markWindow(")
+	requireConsoleText(t, fill, "[name=model]", "select.innerHTML=V.modelOptions", "select.value,state.settings.models")
+	for _, part := range []string{"autosave(", "roleEffort(", ".value=", "content", "role-entries"} {
 		if strings.Contains(load+fill, part) {
 			t.Fatal("candidate load changes editor", part)
 		}

@@ -71,7 +71,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"if(engineAction && state.enginePending)return;", "await sendAction(action,button)",
 		"if(engineAction)waitEngine(action);",
 		"else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';",
-		"await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'))",
+		"await refresh(action.startsWith('provider-')||action.startsWith('telegram-'))",
 		"catch(error)", "fail(error)", "button.disabled=engineAction && !!state.enginePending")
 	refresh := consoleTextSection(t, js, "async function refresh(", "function revealDetail(")
 	requireConsoleSequence(t, refresh, "get('/api/snapshot')", "if (serial!==state.serial) return;", "state.snapshot=snapshot", "header(snapshot)")
@@ -97,10 +97,10 @@ func TestRoleGridTwoColumns(t *testing.T) {
 	body := consoleTextSection(t, css, ".settings-body{", "}")
 	requireConsoleText(t, body, "container-type:inline-size")
 	base := consoleTextSection(t, css, ".role-grid{", "}")
-	requireConsoleText(t, base, "display:flex", "flex-direction:column", "max-width:560px")
-	wide := consoleTextSection(t, css, "@container (width >= 900px){", "\n@media")
-	requireConsoleText(t, wide, ".role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1136px;gap:16px;align-items:start}", ".role-grid .role{margin:0}")
+	requireConsoleText(t, base, "display:grid", "grid-template-columns:1fr", "max-width:560px")
+	wide := consoleTextSection(t, css, "@container (width >= 900px){", "\n@container (width < 900px)")
+	requireConsoleText(t, wide, ".role-grid{display:flex;flex-direction:row;max-width:1136px;gap:16px;align-items:flex-start}", ".role-col{display:flex;flex-direction:column;gap:16px;flex:1 1 0;min-width:0}")
 	views := servedConsoleText(t, h, "/static/views.js")
-	roles := consoleTextSection(t, views, "export function roleCards(", "export function settings(")
-	requireConsoleSequence(t, roles, "implementer:'", "reviewer:'", "maestro:'", "briefer:'", "Object.keys(descriptions).map(name=>")
+	roles := consoleTextSection(t, views, "export function roleCards(", "export function telegramState(")
+	requireConsoleText(t, roles, "[['implementer','maestro','babysitter'],['reviewer','briefer']]", "column.map(card)")
 }

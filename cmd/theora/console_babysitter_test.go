@@ -15,6 +15,8 @@ import (
 
 func TestConsoleSettingsBabysitterCard(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
+	views := servedConsoleText(t, h, "/static/views.js")
+	requireConsoleText(t, views, "name==='babysitter'?'끄기':'모델 선택'", `<option value=""`, "babysitter:'방향 감독", "['implementer','maestro','babysitter']")
 	c.models = nil
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	var settings consoleRolesSnapshot
@@ -121,12 +123,12 @@ func TestConsoleBabysitterAssets(t *testing.T) {
 	_, _, _, h := writeConsole(t)
 	js := servedConsoleText(t, h, "/static/console.js")
 	views := servedConsoleText(t, h, "/static/views.js")
-	for _, text := range []string{"roles.babysitter[0]?.provider", "roles.babysitter=[]", "[provider]||['low','medium','high']", "entries[entries.length-1]||state.settings.roles.maestro[0]"} {
+	for _, text := range []string{"roles.babysitter.length===1 && !roles.babysitter[0].provider", "roles.babysitter=[]", "[provider]||['low','medium','high']", "entries.push({provider:'',model:'',effort:'high'})"} {
 		if !strings.Contains(js, text) {
 			t.Fatal(text)
 		}
 	}
-	for _, text := range []string{"babysitter:'방향 감독", "name==='babysitter'?['','codex'", "[{provider:'',model:'',effort:'high'}]"} {
+	for _, text := range []string{"babysitter:'방향 감독", "name==='babysitter'?'끄기':'모델 선택'", "[{provider:'',model:'',effort:'high'}]"} {
 		if !strings.Contains(views, text) {
 			t.Fatal(text)
 		}
