@@ -356,10 +356,10 @@ func TestConsoleAccountReadOnly(t *testing.T) {
 	opts.QuotaURL = server.URL + "/quota"
 	opts.TokenURL = server.URL + "/refresh"
 	modelCalls := 0
-	c.models = func(ctx context.Context, project, provider string) []string {
+	c.models = func(ctx context.Context, project, provider string) (consoleModelList, error) {
 		modelCalls++
 		if provider != "codex" {
-			return nil
+			return consoleModelList{}, nil
 		}
 		return consoleModelNames(ctx, provider, auth, opts)
 	}

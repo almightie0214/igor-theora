@@ -122,43 +122,41 @@ func TestConsoleSettingsSkipsModels(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	writeTestFile(t, path, `{"roles":{"implementer":[{"provider":"codex","model":"z-config","effort":"high"},{"provider":"codex","model":"a-config","effort":"high"}],"reviewer":{"provider":"claude","model":"claude-config","effort":"high"},"briefer":{"provider":"xai","model":"xai-config","effort":"high"}}}`)
-	c.models = func(context.Context, string, string) []string {
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		t.Fatal("settings must not query models")
-		return nil
+		return consoleModelList{}, nil
 	}
-	var settings struct{ Models map[string][]string }
+	var settings struct{ Models map[string][]consoleModelItem }
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string][]string{"codex": {"a-config", "z-config"}, "claude": {"claude-config"}, "xai": {"xai-config"}}
+	want := map[string][]consoleModelItem{"codex": {{ID: "a-config"}, {ID: "z-config"}}, "claude": {{ID: "claude-config"}}, "xai": {{ID: "xai-config"}}}
 	if !reflect.DeepEqual(settings.Models, want) {
 		t.Fatal(settings.Models)
 	}
 	calls := []string{}
-	c.models = func(_ context.Context, project, provider string) []string {
+	c.models = func(_ context.Context, project, provider string) (consoleModelList, error) {
 		if project != dir {
 			t.Fatal(project)
 		}
 		calls = append(calls, provider)
-		return []string{"z-candidate", "a-config", "z-candidate"}
+		return consoleModelList{IDs: []string{"z-candidate", "a-config", "z-candidate"}}, nil
 	}
-	var choices map[string][]string
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings/models")), &choices); err != nil {
-		t.Fatal(err)
-	}
-	want["codex"] = []string{"a-config", "z-candidate", "z-config"}
-	want["xai"] = []string{"a-config", "xai-config", "z-candidate"}
-	if !reflect.DeepEqual(choices, want) || strings.Join(calls, ",") != "codex,xai" {
+	choices := readModelResponse(t, h)
+	want["codex"] = []consoleModelItem{{ID: "a-config", Listed: true}, {ID: "z-candidate", Listed: true}, {ID: "z-config"}}
+	want["xai"] = []consoleModelItem{{ID: "a-config", Listed: true}, {ID: "xai-config"}, {ID: "z-candidate", Listed: true}}
+	want["claude"] = []consoleModelItem{{ID: "a-config", Listed: true}, {ID: "claude-config"}, {ID: "z-candidate", Listed: true}}
+	if !reflect.DeepEqual(choices.lists(), want) || strings.Join(calls, ",") != "codex,claude,xai" {
 		t.Fatal(choices, calls)
 	}
 	checkSettingsModelsAccess(t, h)
-	if len(calls) != 6 {
+	if len(calls) != 9 {
 		t.Fatal("rejected requests queried models", calls)
 	}
 	writeTestFile(t, path, `{`)
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/settings/models", nil))
-	if out.Code != 500 || len(calls) != 6 {
+	if out.Code != 500 || len(calls) != 9 {
 		t.Fatal(out.Code, out.Body, calls)
 	}
 	checkSettingsModelsAssets(t, h)
@@ -167,15 +165,12 @@ func TestConsoleSettingsSkipsModels(t *testing.T) {
 func TestConsoleSettingsModelsNoCandidates(t *testing.T) {
 	t.Parallel()
 	_, _, c, h := writeConsole(t)
-	c.models = func(context.Context, string, string) []string { return nil }
-	var settings struct{ Models map[string][]string }
+	c.models = emptyConsoleModels
+	var settings struct{ Models map[string][]consoleModelItem }
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {
 		t.Fatal(err)
 	}
-	var choices map[string][]string
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings/models")), &choices); err != nil {
-		t.Fatal(err)
-	}
+	choices := readModelResponse(t, h).lists()
 	if !reflect.DeepEqual(choices, settings.Models) || len(choices) != 3 {
 		t.Fatal("missing configured model fallback", choices, settings.Models)
 	}
