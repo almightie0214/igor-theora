@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,releaseTimer:null,releaseScrolled:false};
+const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'account',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -60,6 +60,30 @@ function markSelected(){
  for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
  for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
 }
+function engineReached(action, engine) {
+ return action==='engine-start'?engine.state==='running' && !engine.restarting:engine.state==='stopped';
+}
+function engineProgress(engine) {
+ const pending=state.enginePending;
+ if(!pending)return;
+ const reached=engineReached(pending.action,engine);
+ if(!reached && Date.now()<pending.until)return;
+ clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;
+ if(!reached)$('notice').textContent='엔진 상태가 아직 바뀌지 않았습니다';
+}
+function waitEngine(action) {
+ state.enginePending={action,until:Date.now()+30000};
+ let busy=false;
+ state.engineTimer=setInterval(async()=>{
+  if(!state.enginePending)return;
+  if(Date.now()>=state.enginePending.until){header(state.snapshot);return;}
+  // Do not discard a slow snapshot by starting another polling request.
+  if(busy)return;
+  busy=true;
+  try{await refresh();}finally{busy=false;}
+ },1000);
+ header(state.snapshot);
+}
 function header(d) {
   drawReleaseChip(d);
  $('project-list').innerHTML=`<a href="/projects" title="${V.esc(d.project.branch)}"><span class="avatar">${V.esc((d.project.name||'?')[0])}</span><span>${V.esc(d.project.name)}</span></a>`;
@@ -69,10 +93,16 @@ function header(d) {
  }
  $('done-count').textContent=d.counts.done;
  const e=d.engine;
+ engineProgress(e);
  const tip=`revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit} · pid ${e.pid||'—'}`;
- $('engine').innerHTML=`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label" title="${tip}">${e.restarting?'재시작 중':e.state}</span>`;
- const ctrl='title="UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."';
- $('engine-actions').innerHTML=(e.state==='running'?V.actionButton('엔진 정지','engine-stop','class="btn" '+ctrl):V.actionButton('엔진 시작','engine-start','class="btn btn-accent" '+ctrl))+(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
+ $('engine').hidden=e.state==='running' && !e.restarting;
+ $('engine').innerHTML=$('engine').hidden?'':`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label">${e.restarting?'재시작 중':e.state}</span>`;
+ const ctrl=`title="${tip} · UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."`;
+ const pending=state.enginePending;
+ const action=pending?pending.action:e.state==='running'?'engine-stop':'engine-start';
+ const label=pending?(action==='engine-start'?'시작 중…':'정지 중…'):(action==='engine-start'?'엔진 시작':'엔진 정지');
+ const attrs=(action==='engine-start'?'class="btn btn-accent" ':'class="btn" ')+ctrl+(pending?' disabled aria-busy="true"':'');
+ $('engine-actions').innerHTML=V.actionButton(label,action,attrs)+(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
  const selected=$('goal-filter').value;
  const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
@@ -385,6 +415,8 @@ function goalDialog() {
 }
 async function writeAction(button) {
  const action=button.dataset.action;
+ const engineAction=action==='engine-start'||action==='engine-stop';
+ if(engineAction && state.enginePending)return;
  if(action==='goal-add'){goalDialog();return;}
  if(action==='goal-cancel'){$('goal-dialog').close();return;}
  if(action==='quota'){await refreshQuota();return;}
@@ -404,10 +436,11 @@ async function writeAction(button) {
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
   if(action==='roles'){state.settings.roles=result.savedRoles;state.settings.revision=result.revision;}
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
-  if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
+  if(engineAction)waitEngine(action);
+  else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'));
  }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
- finally{state.writeBusy=false;button.disabled=false;rolesDirty();}
+ finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;rolesDirty();}
 }
 async function sendAction(action,button) {
  if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);

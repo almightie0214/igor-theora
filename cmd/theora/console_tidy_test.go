@@ -1,0 +1,106 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+// These checks inspect the embedded assets served by the console, not JS execution.
+func TestConsoleTopBarQuiet(t *testing.T) {
+	t.Parallel()
+	_, _, _, h := writeConsole(t)
+	views := servedConsoleText(t, h, "/static/views.js")
+	shown := consoleTextSection(t, views, "function releaseShown(", "function releaseElapsed(")
+	requireConsoleSequence(t, shown,
+		"if (!r || r.state === 'nothing_to_release') return false;",
+		"if (r.state === 'running') return true;",
+		"r.fix_status === 'open' || r.fix_status === 'blocked'",
+		"age >= 0 && age < 24 * 60 * 60 * 1000")
+	chip := consoleTextSection(t, views, "export function releaseChip(", "function releaseMark(")
+	requireConsoleText(t, chip, "releaseShown(r, now) ? releasePhrase(r, project, now) : null")
+	phrase := consoleTextSection(t, views, "export function releasePhrase(", "export function releaseChip(")
+	requireConsoleText(t, phrase, "r.state === 'nothing_to_release'", "Release · 보낼 변경 없음 ·")
+	card := consoleTextSection(t, views, "export function releaseCard(", "export function doneTable(")
+	requireConsoleText(t, card, "const phrase = releasePhrase(r, project)", "esc(phrase.text)")
+	if strings.Contains(card, "releaseShown") {
+		t.Fatal("project release card must not use the top bar visibility rule")
+	}
+	js := servedConsoleText(t, h, "/static/console.js")
+	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
+	requireConsoleSequence(t, header,
+		"$('engine').hidden=e.state==='running' && !e.restarting;",
+		"$('engine').innerHTML=$('engine').hidden?'':",
+		"const ctrl=`title=\"${tip} · UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다.\"`",
+		"V.actionButton(label,action,attrs)")
+	requireConsoleText(t, header, "revision ${V.esc(e.revision)}", "UI ${V.esc(e.ui_revision)}", "restarts ${e.restarts}", "last exit ${e.last_exit}", "pid ${e.pid||'—'}", "e.restarting?'재시작 중':e.state", "+ctrl+")
+	if strings.Contains(header, "eng-label\" title=") {
+		t.Fatal("revision title remains on the status label")
+	}
+}
+
+func TestConsoleEngineActionWaits(t *testing.T) {
+	t.Parallel()
+	_, _, _, h := writeConsole(t)
+	js := servedConsoleText(t, h, "/static/console.js")
+	target := consoleTextSection(t, js, "function engineReached(", "function engineProgress(")
+	requireConsoleText(t, target, "action==='engine-start'?engine.state==='running' && !engine.restarting:engine.state==='stopped'")
+	if strings.Count(js, "engine.state==='running' && !engine.restarting") != 1 {
+		t.Fatal("engine target decision must have one definition")
+	}
+	progress := consoleTextSection(t, js, "function engineProgress(", "function waitEngine(")
+	// Both reaching the target and expiring pass the same cleanup; neither may
+	// leave the pending button or the one-second polling active.
+	requireConsoleSequence(t, progress,
+		"const pending=state.enginePending", "if(!pending)return;",
+		"const reached=engineReached(pending.action,engine)",
+		"if(!reached && Date.now()<pending.until)return;",
+		"clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;",
+		"if(!reached)$('notice').textContent='엔진 상태가 아직 바뀌지 않았습니다'")
+	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
+	requireConsoleSequence(t, wait,
+		"state.enginePending={action,until:Date.now()+30000}",
+		"let busy=false;", "state.engineTimer=setInterval(async()=>{", "if(!state.enginePending)return;",
+		"if(Date.now()>=state.enginePending.until){header(state.snapshot);return;}",
+		"if(busy)return;", "busy=true;", "try{await refresh();}finally{busy=false;}", "},1000)", "header(state.snapshot)")
+	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
+	requireConsoleSequence(t, header, "engineProgress(e)", "const pending=state.enginePending", "const action=pending?pending.action", "const label=pending?", "pending?' disabled aria-busy=\"true\"':'", "V.actionButton(label,action,attrs)")
+	requireConsoleText(t, header, "action==='engine-start'?'시작 중…':'정지 중…'")
+	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
+	requireConsoleSequence(t, write,
+		"const engineAction=action==='engine-start'||action==='engine-stop'",
+		"if(engineAction && state.enginePending)return;", "await sendAction(action,button)",
+		"if(engineAction)waitEngine(action);",
+		"else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';",
+		"await refresh(action==='roles'||action.startsWith('provider-')||action.startsWith('telegram-'))",
+		"catch(error)", "fail(error)", "button.disabled=engineAction && !!state.enginePending")
+	refresh := consoleTextSection(t, js, "async function refresh(", "function revealDetail(")
+	requireConsoleSequence(t, refresh, "get('/api/snapshot')", "if (serial!==state.serial) return;", "state.snapshot=snapshot", "header(snapshot)")
+	requireConsoleText(t, js, "events.addEventListener('engine',()=>refresh())", "events.addEventListener('changed',()=>refresh())")
+}
+
+func TestConsoleUsageDefaultAccount(t *testing.T) {
+	t.Parallel()
+	_, _, _, h := writeConsole(t)
+	js := servedConsoleText(t, h, "/static/console.js")
+	initial := consoleTextSection(t, js, "const state =", "const route =")
+	requireConsoleText(t, initial, "usage:'account'")
+	if strings.Contains(initial, "usage:'goal'") {
+		t.Fatal("usage still defaults to Goal")
+	}
+	requireConsoleText(t, js, "'/usage':'usage'", "'/usage-view':'usage'", "state.usage=tab.dataset.usage", "state.usage==='account'", "V.accountUsage(state.quotas)", "V.usageSummary(data.total)")
+}
+
+func TestRoleGridTwoColumns(t *testing.T) {
+	t.Parallel()
+	_, _, _, h := writeConsole(t)
+	css := servedConsoleText(t, h, "/static/console.css")
+	body := consoleTextSection(t, css, ".settings-body{", "}")
+	requireConsoleText(t, body, "container-type:inline-size")
+	base := consoleTextSection(t, css, ".role-grid{", "}")
+	requireConsoleText(t, base, "display:flex", "flex-direction:column", "max-width:560px")
+	wide := consoleTextSection(t, css, "@container (width >= 900px){", "\n@media")
+	requireConsoleText(t, wide, ".role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1136px;gap:16px;align-items:start}", ".role-grid .role{margin:0}")
+	views := servedConsoleText(t, h, "/static/views.js")
+	roles := consoleTextSection(t, views, "export function roleCards(", "export function settings(")
+	requireConsoleSequence(t, roles, "implementer:'", "reviewer:'", "maestro:'", "briefer:'", "Object.keys(descriptions).map(name=>")
+}
