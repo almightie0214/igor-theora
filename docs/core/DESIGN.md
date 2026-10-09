@@ -153,9 +153,9 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 16,100 (§17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/**` production logical lines 합계 | 16,205 (§17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
 | `core/<pkg>` 하나의 production logical lines | 6,000 (§17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
-| `cmd/theora/**` production logical lines | 5,710 (§17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `cmd/theora/**` production logical lines | 5,848 (§17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -300,11 +300,13 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 
 ## 5. 저장소 (SQLite)
 
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외는 둘뿐이다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, `release` §17.9, `brief` §17.13). open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 예외는 셋이다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, `release` §17.9, `brief` §17.13). open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 셋째는 `goals.summary`·`goals.seq`·`tasks.seq` (§17.23)다. open 시 `PRAGMA table_info`에 없으면 `ALTER TABLE goals ADD COLUMN summary TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN seq INTEGER`, `ALTER TABLE tasks ADD COLUMN seq INTEGER`를 실행하며 `duplicate column name`은 성공으로 본다. 다른 읽기 전에 쓰기 lock을 잡은 `BEGIN IMMEDIATE` 트랜잭션 하나에서 `seq IS NULL` 행을 현재 최댓값 뒤부터 Goal은 `(created_at, rowid)`, Task는 `(Goal seq, created_at, rowid)` 순으로 채우고 `CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq)`·`tasks_seq ON tasks(seq)`를 만든다 (채움과 이 인덱스는 `schema.sql` 밖). 번호는 지우거나 다시 쓰지 않는다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  seq INTEGER,
   created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tasks (
   goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL,
@@ -313,6 +315,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked')),
   attempt INTEGER NOT NULL DEFAULT 0,
   blocked_reason TEXT, merged_commit TEXT,
+  seq INTEGER,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (goal_id, id));
 CREATE TABLE IF NOT EXISTS task_edges (
@@ -529,7 +532,7 @@ theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로�
 theora logout [--provider codex|claude|xai] [--account <key>]  그 계정의 인증 파일을 지우고 목록에서 뺀다. --account 기본값은 <provider>. 표시 파일은 남긴다 (§17.14-1)
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
 theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
-theora status [goal]                            Goal/Task 표: id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 RELEASE·MAESTRO 절 (§17.9·§17.5)
+theora status [goal]                            Goal/Task 표: NO(G-n·T-n), id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 RELEASE·MAESTRO 절 (§17.9·§17.5)
 theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
 theora events compact [--project <path>]         기존 model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§17.6-2)
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
@@ -556,7 +559,7 @@ Goal JSON:
 
 ```json
 {
-  "id": "g1", "title": "...", "spec": "markdown 본문",
+  "id": "g1", "title": "...", "summary": "제목 밖의 설명", "spec": "markdown 본문",
   "tasks": [
     {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"]},
     {"id": "t2", "title": "...", "spec": "...", "deps": ["t1"]}
@@ -564,7 +567,7 @@ Goal JSON:
 }
 ```
 
-검증: id 형식, 중복 없음, deps는 같은 Goal의 Task, DAG(사이클 금지), title 1–200자, spec 1–64 KiB, `touches`는 선택이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지, 최대 50개).
+검증: id 형식, 중복 없음, deps는 같은 Goal의 Task, DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 선택이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지, 최대 50개).
 
 ## 11. 설정 파일 `.theora/config/theora.json`
 
@@ -1262,12 +1265,12 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 
 | 대상 | 키 | 메시지 |
 | --- | --- | --- |
-| needs_input Task (Maestro가 넘긴 뒤, §17.18) | `input:<goal>/<task>:<마지막 run id>` | `❓ <goal>/<task> <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
-| 그 밖의 blocked Task (Maestro가 넘긴 뒤, §17.18) | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ <goal>/<task> <제목>` + 사유 |
+| needs_input Task (Maestro가 넘긴 뒤, §17.18) | `input:<goal>/<task>:<마지막 run id>` | `❓ T-<n> | <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
+| 그 밖의 blocked Task (Maestro가 넘긴 뒤, §17.18) | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ T-<n> | <제목>` + 사유 |
 | Maestro escalate | `maestro:<goal>/<task>:<maestro run id>` | `🧭 <goal>/<task>` + escalate 사유 |
 | Maestro 한도 도달 | `limit:<goal>/<task>:<limit note의 event seq>` | `🧭 <goal>/<task> Maestro 한도 도달` |
-| Maestro 결정 (needs_input에 대한 `answer`, §17.5 Maestro 재량) | `decision:<goal>/<task>:<maestro run id>` | `🧭 Maestro 결정 <goal>/<task> <제목>` + 답 원문(1,500자까지) + "이의가 있으면 UI의 지시(tell)로 알려 주세요" |
-| Goal 완료 | `goal:<goal>` (`graph.GoalStatus`가 done이고 closed 아님) | `✅ Goal <id> <제목> 완료 (<n> Tasks)` |
+| Maestro 결정 (needs_input에 대한 `answer`, §17.5 Maestro 재량) | `decision:<goal>/<task>:<maestro run id>` | `🧭 Maestro 결정 T-<n> | <제목>` + 답 원문(1,500자까지) + "이의가 있으면 UI의 지시(tell)로 알려 주세요" |
+| Goal 완료 | `goal:<goal>` (`graph.GoalStatus`가 done이고 closed 아님) | `✅ G-<n> | <제목> 완료 (<n> Tasks)` |
 | release 시작 | `release-start:<run id>` (running release run에 `gate` note가 있음) | `🚀 Release 시작 <통합 브랜치> → <release 브랜치>` + 줄바꿈 + `진행은 콘솔 위쪽 막대와 프로젝트 화면에 보입니다` |
 | release 결과 | `release:<run id>` (닫힌 release run. `interrupted`는 보내지 않는다) | §17.21-5의 결과별 문장 + 줄바꿈 + PR URL(있을 때) |
 

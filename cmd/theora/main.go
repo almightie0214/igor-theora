@@ -201,7 +201,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		}
 		err = usageOutput(ctx, s, a.values, out)
 		err = errors.Join(err, s.Close())
-		return resultCode(err), err
+		return commandCode(err), err
 	}
 	return databaseCommand(ctx, a, cfg.Project.Path, cwd, out)
 }

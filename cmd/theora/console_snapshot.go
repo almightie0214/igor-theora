@@ -163,7 +163,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "status": status, "closed": status == "closed", "done": done, "total": len(tasks)})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks)})
 	}
 	return gs, ts, nil
 }
@@ -185,7 +185,7 @@ func consoleTaskRow(t graph.Task, edges []graph.Edge, tasks []graph.Task) consol
 			after = append(after, edge.To)
 		}
 	}
-	return consoleRow{"goal": t.GoalID, "id": t.ID, "title": t.Title, "spec": t.Spec, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}
+	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "spec": t.Spec, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}
 }
 
 func consoleTaskNotice(t consoleRow) consoleRow {
@@ -193,7 +193,7 @@ func consoleTaskNotice(t consoleRow) consoleRow {
 	if strings.HasPrefix(text, "needs_input: ") {
 		kind, text = "needs_input", strings.TrimPrefix(text, "needs_input: ")
 	}
-	return consoleRow{"kind": kind, "goal": t["goal"], "task": t["id"], "title": t["title"], "text": text, "at": t["updated_at"], "url": ""}
+	return consoleRow{"kind": kind, "goal": t["goal"], "task": t["id"], "seq": t["seq"], "title": t["title"], "text": text, "at": t["updated_at"], "url": ""}
 }
 
 func consoleSystemInbox(d *consoleData) {

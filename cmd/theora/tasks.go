@@ -38,7 +38,11 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
 			return 2, errors.New("goal and close reason must not be blank")
 		}
-		count, err := s.CloseGoal(ctx, a.values[0], a.values[1], "human")
+		id, err := resolveGoalArg(ctx, s, a.values[0])
+		if err != nil {
+			return commandCode(err), err
+		}
+		count, err := s.CloseGoal(ctx, id, a.values[1], "human")
 		if err != nil {
 			return 1, err
 		}
@@ -52,7 +56,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 	case "log":
 		return logOutput(ctx, s, a, out)
 	}
-	return resultCode(err), err
+	return commandCode(err), err
 }
 
 func addGoal(ctx context.Context, s *store.Store, path string, addresses ...string) (int, error) {
@@ -98,7 +102,7 @@ func taskReference(text string) (graph.TaskRef, error) {
 }
 
 func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) {
-	ref, err := taskReference(a.values[0])
+	ref, err := resolveTaskArg(ctx, s, a.values[0])
 	if err != nil {
 		return 2, err
 	}

@@ -18,10 +18,10 @@ import (
 func TestTelegramNotificationKeysAndText(t *testing.T) {
 	t.Parallel()
 	ref := graph.TaskRef{GoalID: "g", ID: "t"}
-	task := graph.Task{GoalID: "g", ID: "t", Title: "Title", Attempt: 3, Status: graph.Blocked, BlockedReason: "gate_failed: details"}
+	task := graph.Task{GoalID: "g", ID: "t", Title: "Title", Attempt: 3, Status: graph.Blocked, BlockedReason: "gate_failed: details", Seq: 4}
 	n := telegramTaskNotice(task, nil)
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(task.BlockedReason)))
-	if n.key != "blocked:g/t:3:"+digest[:12] || n.text != "⛔ g/t Title\ngate_failed: details" {
+	if n.key != "blocked:g/t:3:"+digest[:12] || n.text != "⛔ T-4 | Title\ngate_failed: details" {
 		t.Fatal(n)
 	}
 	task.BlockedReason = "needs_input: " + strings.Repeat("질", 3600)
@@ -32,11 +32,11 @@ func TestTelegramNotificationKeysAndText(t *testing.T) {
 	if question := strings.Split(n.text, "\n")[1]; !utf8.ValidString(question) || utf8.RuneCountInString(question) != 3500 {
 		t.Fatal("question not clipped")
 	}
-	ns := telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "escalate", Text: "Why", RunID: 25, Limit: true, LimitSeq: 109}, task.Title)
+	ns := telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "escalate", Text: "Why", RunID: 25, Limit: true, LimitSeq: 109}, task)
 	if len(ns) != 2 || ns[0].key != "maestro:g/t:25" || ns[0].text != "🧭 g/t\nWhy" || ns[1].key != "limit:g/t:109" || ns[1].text != "🧭 g/t Maestro 한도 도달" {
 		t.Fatal(ns)
 	}
-	ns = telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "answer", Text: strings.Repeat("답", 1600), RunID: 26}, task.Title)
+	ns = telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "answer", Text: strings.Repeat("답", 1600), RunID: 26}, task)
 	if len(ns) != 1 || ns[0].key != "decision:g/t:26" || utf8.RuneCountInString(strings.Split(ns[0].text, "\n")[1]) != 1500 {
 		t.Fatal(ns)
 	}

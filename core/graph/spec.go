@@ -21,13 +21,22 @@ func (e *SpecError) Error() string {
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "tasks"})
+	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "tasks"})
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
-	goal, err := parseIdentity(fields, "$")
+	goal, err := parseIdentity(fields, "$", 40)
 	if err != nil {
 		return Goal{}, nil, nil, err
+	}
+	if _, ok := fields["summary"]; ok {
+		goal.SummarySet = true
+		if err = decodeField(fields, "summary", "$", &goal.Summary); err != nil {
+			return Goal{}, nil, nil, err
+		}
+		if strings.ContainsAny(goal.Summary, "\r\n") || utf8.RuneCountInString(goal.Summary) > 200 {
+			return Goal{}, nil, nil, &SpecError{"summary", "$.summary", "expected 0-200 characters without line breaks"}
+		}
 	}
 	var entries []json.RawMessage
 	if err = decodeField(fields, "tasks", "$", &entries); err != nil {
@@ -101,7 +110,7 @@ func decodeField(fields map[string]json.RawMessage, key, path string, target any
 	return nil
 }
 
-func parseIdentity(fields map[string]json.RawMessage, path string) (Goal, error) {
+func parseIdentity(fields map[string]json.RawMessage, path string, titleMax int) (Goal, error) {
 	var g Goal
 	for _, field := range []struct {
 		key   string
@@ -114,8 +123,8 @@ func parseIdentity(fields map[string]json.RawMessage, path string) (Goal, error)
 	if !validID(g.ID) {
 		return Goal{}, &SpecError{"id", path + ".id", "expected lowercase slug of 1-40 characters"}
 	}
-	if n := utf8.RuneCountInString(g.Title); n < 1 || n > 200 {
-		return Goal{}, &SpecError{"title", path + ".title", "expected 1-200 characters"}
+	if n := utf8.RuneCountInString(g.Title); n < 1 || n > titleMax {
+		return Goal{}, &SpecError{"title", path + ".title", fmt.Sprintf("expected 1-%d characters", titleMax)}
 	}
 	if len(g.Spec) < 1 || len(g.Spec) > 64*1024 {
 		return Goal{}, &SpecError{"spec", path + ".spec", "expected 1-65536 bytes"}
@@ -161,7 +170,7 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 	if err != nil {
 		return Task{}, nil, err
 	}
-	identity, err := parseIdentity(fields, path)
+	identity, err := parseIdentity(fields, path, 200)
 	if err != nil {
 		return Task{}, nil, err
 	}

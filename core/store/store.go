@@ -45,7 +45,7 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if err := retryLocked(func() error { _, err := db.Exec(schema); return err }); err != nil {
 		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), db.Close())
 	}
 	if err := addCachedColumn(db); err != nil {
@@ -54,7 +54,13 @@ func Open(path string) (*Store, error) {
 	if err := rebuildRuns(db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	if err := ensureDisplayColumns(db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	if err := addBriefTask(db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if err := fillNullSeq(db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return &Store{db: db}, nil

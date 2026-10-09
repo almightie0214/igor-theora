@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-const updateOriginal = `{"id":"g","title":"goal","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","deps":["a"]}]}`
+const updateOriginal = `{"id":"g","title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","deps":["a"]}]}`
 
 func seedUpdateGoal(t *testing.T, s *Store) graph.TaskRef {
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(updateOriginal))
@@ -40,7 +40,7 @@ func TestGoalUpdateChangesSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := strings.NewReplacer("goal spec", "new goal spec", `"title":"goal"`, `"title":"new goal"`, "first spec", "new first spec", `"title":"first"`, `"title":"new first"`).Replace(updateOriginal)
+	data := strings.NewReplacer("goal spec", "new goal spec", "original summary", "new summary", `"title":"goal"`, `"title":"new goal"`, "first spec", "new first spec", `"title":"first"`, `"title":"new first"`).Replace(updateOriginal)
 	count, err := s.UpdateGoal(ctx, []byte(data), "human")
 	if err != nil || count != 2 {
 		t.Fatalf("update: count=%d err=%v", count, err)
@@ -54,7 +54,7 @@ func TestGoalUpdateChangesSpecs(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("packet source snapshots", func(t *testing.T) {
-		if currentTask.Spec != "first spec" || currentGoals[0].Spec != "goal spec" || nextTask.Spec != "new first spec" || nextGoals[0].Spec != "new goal spec" || nextTask.Title != "new first" || nextGoals[0].Title != "new goal" {
+		if currentTask.Spec != "first spec" || currentGoals[0].Spec != "goal spec" || nextTask.Spec != "new first spec" || nextGoals[0].Spec != "new goal spec" || nextTask.Title != "new first" || nextGoals[0].Title != "new goal" || currentGoals[0].Summary != "original summary" || nextGoals[0].Summary != "new summary" {
 			t.Fatalf("packet source values: current=%+v %+v next=%+v %+v", currentTask, currentGoals, nextTask, nextGoals)
 		}
 		wantTask := currentTask
