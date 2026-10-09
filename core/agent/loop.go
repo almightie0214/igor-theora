@@ -307,6 +307,8 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 			continue
 		}
 		count++
+		// A tool call breaks the empty-response streak, even if advice holds its terminal result.
+		l.empty = 0
 		if err := l.budget(ctx, parent); err != nil {
 			return false, err
 		}
@@ -326,7 +328,6 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		}
 	}
 	if count > 0 {
-		l.empty = 0
 		return false, nil
 	}
 	l.empty++

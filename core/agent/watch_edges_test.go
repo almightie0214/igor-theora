@@ -109,3 +109,35 @@ func TestWatchRunsBeforeCompaction(t *testing.T) {
 		t.Fatal("compaction lost the direction check")
 	}
 }
+
+func TestWatchHeldTerminalClearsEmptyResponseCount(t *testing.T) {
+	for _, terminal := range []string{"submit", "ask_user"} {
+		t.Run(terminal, func(t *testing.T) {
+			end := watchSubmit()
+			if terminal == "ask_user" {
+				end = call("ask_user", `{"question":"Which behavior?"}`)
+			}
+			s, p := watchSpec(t,
+				response(codex.Item{Kind: "message", Role: "assistant", Text: "I will inspect the scope."}),
+				response(call("write_file", `{"path":"file.txt","content":"changed"}`), end),
+				response(codex.Item{Kind: "message", Role: "assistant", Text: "The advice is correct; I adjusted direction."}),
+				response(watchSubmit()))
+			checks := 0
+			s.Watch = func(_ context.Context, trigger, _ string) (string, error) {
+				checks++
+				if trigger != "first_write" || len(p.requests) != 2 {
+					t.Fatalf("trigger=%s requests=%d", trigger, len(p.requests))
+				}
+				return "Check the declared scope.", nil
+			}
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Kind != "submit" || checks != 1 || len(p.requests) != 4 {
+				t.Fatalf("kind=%s checks=%d requests=%d err=%v", r.Kind, checks, len(p.requests), err)
+			}
+			items := p.requests[2].Items
+			if items[len(items)-2].Output != directionPending || items[len(items)-1].Text != "# Direction check\n\nCheck the declared scope." {
+				t.Fatalf("held terminal conversation=%+v", items)
+			}
+		})
+	}
+}
