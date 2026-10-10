@@ -24,6 +24,7 @@ func judgeNote(t *testing.T, f *fixture, a *attemptState) *relevantNote {
 }
 
 func TestJudgeMonthlyCap(t *testing.T) {
+	t.Parallel()
 	f, j := relevantFixture(t)
 	// $0.001 at the default $0.042 per million input tokens is 23,810 tokens.
 	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", MonthlyUSDCap: .001}
@@ -103,6 +104,7 @@ func (s *judgeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *judgeServer) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.requests }
 
 func TestJudgeStopsAfterUnauthorized(t *testing.T) {
+	t.Parallel()
 	f, _ := relevantFixture(t)
 	server := &judgeServer{statuses: []int{429, 529, 200, 401}}
 	h := httptest.NewServer(server)
