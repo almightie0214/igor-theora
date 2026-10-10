@@ -134,7 +134,7 @@ func TestConsoleQuotaRefreshNeedsEngine(t *testing.T) {
 func TestConsoleRolesSaveAndConflict(t *testing.T) {
 	t.Parallel()
 	dir, _, _, h := writeConsole(t)
-	settings, err := consoleSettings(dir)
+	settings, err := consoleSettings(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

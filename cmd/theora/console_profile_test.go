@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,11 +42,11 @@ func TestAccountProfileRefresh(t *testing.T) {
 	urls := profileURLs{claude: srv.URL + "/claude", xai: srv.URL + "/xai"}
 	consoleAccountFile(t, dir, "claude", "claude", "", "")
 	xaiPath := consoleAccountFile(t, dir, "xai", "xai", "", "")
-	refreshProfiles(dir, urls)
+	refreshProfiles(context.Background(), dir, urls)
 	if calls.Load() != 2 {
 		t.Fatal("calls", calls.Load())
 	}
-	refreshProfiles(dir, urls)
+	refreshProfiles(context.Background(), dir, urls)
 	if calls.Load() != 2 {
 		t.Fatal("unchanged credentials asked again", calls.Load())
 	}
@@ -52,10 +54,34 @@ func TestAccountProfileRefresh(t *testing.T) {
 	if err := os.Chtimes(xaiPath, later, later); err != nil {
 		t.Fatal(err)
 	}
-	refreshProfiles(dir, urls)
+	refreshProfiles(context.Background(), dir, urls)
 	if calls.Load() != 3 {
 		t.Fatal("changed credential not asked again", calls.Load())
 	}
+	// A failed answer is not asked again until the credential changes, even after a day.
+	profiles := readProfiles(dir)
+	failed := profiles["xai"]
+	failed.Error, failed.At = "조회 실패", time.Now().Add(2*profileMaxAge)
+	profiles["xai"] = failed
+	data, _ := json.Marshal(profiles)
+	writeTestFile(t, profilesPath(dir), string(data))
+	refreshProfiles(context.Background(), dir, urls)
+	if calls.Load() != 3 {
+		t.Fatal("failed profile asked again without a credential change", calls.Load())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := os.Chtimes(xaiPath, failed.At.Add(time.Minute), failed.At.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	refreshProfiles(ctx, dir, urls)
+	if calls.Load() != 3 {
+		t.Fatal("cancelled refresh still asked", calls.Load())
+	}
+	failed.Error = ""
+	profiles["xai"] = failed
+	data, _ = json.Marshal(profiles)
+	writeTestFile(t, profilesPath(dir), string(data))
 	rows := consoleRows(t, h, "/api/settings")
 	want := map[string]consoleRow{
 		"claude": {"name": "c@example.invalid", "plan": "Max 5x", "subscription_status": "active", "subscription_until": monthlyRenewal("2026-01-31T07:23:12.6Z", time.Now())},
@@ -79,7 +105,7 @@ func TestAccountProfileFailureKeepsFields(t *testing.T) {
 	path := filepath.Join(dir, "claude-auth.json")
 	writeTestFile(t, path, `{"access_token":"a"}`)
 	old := accountProfile{Email: "keep@example.invalid", Plan: "Pro"}
-	got := askProfile("claude", path, profileURLs{claude: "http://127.0.0.1:1/x"}, old)
+	got := askProfile(context.Background(), "claude", path, profileURLs{claude: "http://127.0.0.1:1/x"}, old)
 	if got.Email != old.Email || got.Plan != old.Plan || got.Error == "" || got.At.IsZero() {
 		t.Fatal(got)
 	}

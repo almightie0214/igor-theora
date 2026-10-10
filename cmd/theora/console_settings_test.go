@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -73,7 +74,7 @@ func TestConsoleSettingsPublicFieldsAndRevision(t *testing.T) {
 	sum := sha256.Sum256(data)
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "codex-auth.json"), `{"account_id":"account","access_token":"secret-access","refresh_token":"secret-refresh","expires_at":"2026-10-10T00:00:00Z"}`)
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "telegram.json"), `{"token":"secret-bot","chat_title":"Test chat"}`)
-	result, err := consoleSettings(dir)
+	result, err := consoleSettings(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

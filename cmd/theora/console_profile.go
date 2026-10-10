@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +22,9 @@ var accountProfileURLs = profileURLs{
 }
 
 var profileClient = &http.Client{Timeout: 10 * time.Second}
+
+// One refresh at a time: concurrent settings reads would ask twice and race on the cache file.
+var profileMu sync.Mutex
 
 const profileMaxAge = 24 * time.Hour
 
@@ -45,9 +50,12 @@ func readProfiles(project string) map[string]accountProfile {
 }
 
 // refreshProfiles asks again only when the credential file is newer than the last answer
-// (login, or the engine's token refresh) or the answer is a day old. A failed ask keeps the old
-// fields and waits for the next change, so a settings read never retries a dead endpoint.
-func refreshProfiles(project string, urls profileURLs) {
+// (login, or the engine's token refresh) or a good answer is a day old. A failed ask keeps the old
+// fields and waits for the next credential change, so a settings read never retries a dead endpoint.
+// ctx is the settings request's, so a UI restart cancels an ask in flight.
+func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
+	profileMu.Lock()
+	defer profileMu.Unlock()
 	profiles := readProfiles(project)
 	dir := filepath.Join(project, ".theora", "config")
 	changed := false
@@ -57,24 +65,28 @@ func refreshProfiles(project string, urls profileURLs) {
 			path := filepath.Join(dir, accountFileName(provider, n, ".json"))
 			info, err := os.Stat(path)
 			old := profiles[key]
-			if !ok || err != nil || old.At.After(info.ModTime()) && time.Since(old.At) < profileMaxAge {
+			if !ok || err != nil || old.At.After(info.ModTime()) && (old.Error != "" || time.Since(old.At) < profileMaxAge) {
 				continue
 			}
-			profiles[key] = askProfile(provider, path, urls, old)
+			if ctx.Err() != nil {
+				break
+			}
+			profiles[key] = askProfile(ctx, provider, path, urls, old)
 			changed = true
 		}
 	}
 	if !changed {
 		return
 	}
+	// The cache is only a cache: a failed write leaves the old file whole and the next read asks again.
 	data, _ := json.Marshal(profiles)
 	temp := profilesPath(project) + ".tmp"
-	if os.MkdirAll(filepath.Dir(temp), 0o700) == nil && os.WriteFile(temp, data, 0o600) == nil {
-		_ = os.Rename(temp, profilesPath(project))
+	if os.MkdirAll(filepath.Dir(temp), 0o700) != nil || os.WriteFile(temp, data, 0o600) != nil || os.Rename(temp, profilesPath(project)) != nil {
+		_ = os.Remove(temp)
 	}
 }
 
-func askProfile(provider, path string, urls profileURLs, old accountProfile) accountProfile {
+func askProfile(ctx context.Context, provider, path string, urls profileURLs, old accountProfile) accountProfile {
 	old.At, old.Error = time.Now(), "조회 실패"
 	var auth struct {
 		Access string `json:"access_token"`
@@ -84,7 +96,7 @@ func askProfile(provider, path string, urls profileURLs, old accountProfile) acc
 	if err != nil || json.Unmarshal(data, &auth) != nil {
 		return old
 	}
-	req, err := http.NewRequest("GET", map[string]string{"claude": urls.claude, "xai": urls.xai}[provider], nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", map[string]string{"claude": urls.claude, "xai": urls.xai}[provider], nil)
 	if err != nil {
 		return old
 	}

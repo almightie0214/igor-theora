@@ -130,7 +130,7 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 	case "/api/quotas":
 		value, err = consoleQuotas(r.Context(), s, project)
 	case "/api/settings":
-		value, err = consoleSettings(project)
+		value, err = consoleSettings(r.Context(), project)
 	case "/api/settings/models":
 		value, err = (&consoleControl{project: project, models: consoleModels}).settingsModels(r.Context())
 	case "/api/usage":

@@ -52,7 +52,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 	return rows, nil
 }
 
-func consoleSettings(project string) (consoleRow, error) {
+func consoleSettings(ctx context.Context, project string) (consoleRow, error) {
 	path := filepath.Join(project, ".theora", "config", "theora.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -63,7 +63,7 @@ func consoleSettings(project string) (consoleRow, error) {
 		return nil, err
 	}
 	digest := sha256.Sum256(data)
-	refreshProfiles(project, accountProfileURLs)
+	refreshProfiles(ctx, project, accountProfileURLs)
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleModelChoices(roleLists, nil, nil)
