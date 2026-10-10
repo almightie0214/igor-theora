@@ -66,7 +66,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
-	return nil
+	return e.landTaskInput(ctx, a)
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
@@ -153,7 +153,7 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
-	if err := e.moveConflictTree(ctx, a); err != nil {
+	if err := e.enterTaskTree(ctx, a); err != nil {
 		return err
 	}
 	if a.capturedHead != "" {
@@ -323,6 +323,9 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 		if len(a.task.Touches) > 0 && !graph.TouchesOverlap([]string{file}, a.task.Touches) {
 			a.packet.OutsideTouches = append(a.packet.OutsideTouches, file)
 		}
+	}
+	if err := e.landTaskReview(ctx, a); err != nil {
+		return err
 	}
 	result, err := e.agent(ctx, a, "reviewer")
 	a.result = result.Review

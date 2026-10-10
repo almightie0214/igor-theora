@@ -117,6 +117,12 @@ func (h releaseHost) Review(ctx context.Context, r *release.Run, packet string) 
 
 func (h releaseHost) Finish(ctx context.Context, r *release.Run, cause error) error {
 	e := h.e
+	// Ready Tasks and their land result link become visible to admission together.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if cause == nil && r.Result.Needs != "" {
+		cause = h.addTask(ctx, r, r.GateOutput)
+	}
 	a := &attemptState{task: r.Task, stage: "land", round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree, runID: r.RunID, result: r.Result, usage: r.Usage}
 	if failure(cause) == graph.ProviderRejected {
 		e.providerMu.Lock()

@@ -41,6 +41,8 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}
 	if spec.Prior != nil {
 		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
+	}
+	if spec.RoundMessage != "" {
 		l.message(spec.RoundMessage)
 	}
 	return l.run(ctx)

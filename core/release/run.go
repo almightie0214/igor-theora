@@ -22,6 +22,7 @@ type Run struct {
 	Worktree, Base, Candidate string
 	Result                    *Result
 	Usage                     store.Usage
+	GateOutput                string
 }
 type Result struct {
 	// Historical release views still decode these until land-console replaces them.
@@ -41,6 +42,8 @@ type Result struct {
 	AddedTask        string          `json:"added_task"`
 	MergedCommit     string          `json:"merged_commit"`
 	Needs            string          `json:"needs,omitempty"`
+	Files            []string        `json:"files,omitempty"`
+	ReviewedHead     string          `json:"reviewed_head,omitempty"`
 }
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
@@ -128,7 +131,7 @@ func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, a
 	if err != nil {
 		return in, agent.Review{}, err
 	}
-	in.Gate, in.GateOutput = report, output
+	in.Gate, in.GateOutput, r.GateOutput = report, output, output
 	r.Result.Gate = "fail"
 	if !report.Passed {
 		r.Result.Needs = "fix"
@@ -139,7 +142,7 @@ func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, a
 	if err != nil {
 		return in, agent.Review{}, err
 	}
-	review, err := rn.review(ctx, r, &in)
+	review, err := rn.goalReview(ctx, r, &in)
 	if err != nil {
 		return in, review, err
 	}
@@ -182,7 +185,7 @@ func (rn *Runner) sync(ctx context.Context, r *Run, remote string) error {
 		head, err := rn.Host.Sync(ctx, r.Task.GoalID, r.Candidate, main)
 		var conflict *gitops.ErrMergeConflict
 		if errors.As(err, &conflict) {
-			r.Result.Needs = "sync"
+			r.Result.Needs, r.Result.Files = "sync", conflict.Files
 			return nil
 		}
 		if err != nil {

@@ -3,9 +3,9 @@ package release
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
-	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func (rn *Runner) input(ctx context.Context, r *Run, remote string) (Input, string, error) {
@@ -35,17 +35,41 @@ func (rn *Runner) input(ctx context.Context, r *Run, remote string) (Input, stri
 	return in, goal.Title, gitFailure(err)
 }
 func (rn *Runner) prior(ctx context.Context, current int64, in *Input) error {
-	run, err := rn.Store.PriorLandRun(ctx, current, in.Goals[0].Goal.ID)
-	if errors.Is(err, store.ErrRunNotFound) {
-		return nil
-	}
+	values, err := rn.landHistory(ctx, in.Goals[0].Goal.ID, current)
 	if err != nil {
 		return err
 	}
-	var prior Result
-	if err := json.Unmarshal([]byte(run.Result), &prior); err != nil {
-		return err
+	for _, prior := range values {
+		if len(prior.Findings) == 0 {
+			continue
+		}
+		in.PriorFindings = prior.Findings
+		if prior.AddedTask == "" {
+			return nil
+		}
+		task, err := rn.Store.Task(ctx, graph.TaskRef{GoalID: in.Goals[0].Goal.ID, ID: prior.AddedTask})
+		if err != nil {
+			return err
+		}
+		runs, err := rn.Store.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, &task.Attempt)
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if run.Stage != "implement" || run.Status != "succeeded" {
+				continue
+			}
+			var claim agent.Submit
+			if err := json.Unmarshal([]byte(run.Result), &claim); err != nil {
+				return err
+			}
+			data, err := json.Marshal(claim.Dispositions)
+			if err != nil {
+				return err
+			}
+			in.ImplementerClaims = append(in.ImplementerClaims, claim.Summary+"\nDispositions: "+string(data))
+		}
+		return nil
 	}
-	in.PriorFindings = prior.Findings
 	return nil
 }

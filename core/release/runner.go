@@ -151,6 +151,10 @@ func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time
 	if err != nil || !exists {
 		return Target{}, time.Time{}, err
 	}
+	limited, err := rn.atFixLimit(ctx, goal.ID, head)
+	if err != nil || limited {
+		return Target{}, time.Time{}, err
+	}
 	task, at, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID, rn.Git.IsAncestor)
 	return Target{Task: task, Head: head}, at, err
 }

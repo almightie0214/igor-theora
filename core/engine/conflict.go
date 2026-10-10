@@ -99,6 +99,7 @@ func (e *Engine) openConflict(ctx context.Context, a *attemptState, head string,
 	if len(markers) != 0 {
 		kind, next.Kind = graph.ConflictUnresolved, "conflict_unresolved"
 		if a.conflictTree != nil {
+			next.Base = a.conflictTree.Next.Base
 			next.PreviousBase = a.conflictTree.Next.PreviousBase
 			next.Files, next.Commits = a.conflictTree.Next.Files, a.conflictTree.Next.Commits
 		}
