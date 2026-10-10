@@ -21,7 +21,7 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 	}
 	defer rollback(tx, &err)
 	now := timestamp(time.Now())
-	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,summary,seq,created_at) SELECT ?,?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals", goal.ID, goal.Title, goal.Spec, goal.Summary, now); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,summary,design,seq,created_at) SELECT ?,?,?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals", goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, now); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
 	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
@@ -103,7 +103,7 @@ func checkNewTask(task graph.Task) error {
 	return nil
 }
 
-const goalColumns = "id,title,spec,summary,seq"
+const goalColumns = "id,title,spec,summary,seq,design,issue,pr,landed_commit"
 const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {

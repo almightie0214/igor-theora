@@ -7,6 +7,11 @@ type Goal struct {
 	ID, Title, Spec string
 	Summary         string
 	SummarySet      bool
+	Design          string
+	DesignSet       bool
+	Issue           int
+	PR              int
+	LandedCommit    string
 	Seq             int
 }
 
