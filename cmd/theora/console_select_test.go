@@ -71,7 +71,7 @@ func TestConsoleUnknownWindowMarksRequired(t *testing.T) {
 func TestConsoleRoleColumnsIndependent(t *testing.T) {
 	views, _, css := selectAssets(t)
 	roles := consoleTextSection(t, views, "export function roleCards(", "export function telegramState(")
-	requireConsoleText(t, roles, `class="card role role-${name}" data-role="${name}"`, "[['implementer','maestro','babysitter'],['reviewer','briefer']]", `<div class="role-col">${column.map(card).join('')}</div>`)
+	requireConsoleText(t, roles, `class="card role role-${name}" data-role="${name}"`, "(height(left)<=height(right)?left:right).push('babysitter')", "[left,right].map(", `<div class="role-col">${column.map(card).join('')}</div>`)
 	wide := consoleTextSection(t, css, "@container (width >= 900px)", "@container (width < 900px)")
 	requireConsoleText(t, wide, "display:flex;flex-direction:row", "max-width:1136px", ".role-col{display:flex;flex-direction:column;gap:16px;flex:1 1 0;min-width:0}")
 	if strings.Contains(css, "grid-template-columns:repeat(2") {

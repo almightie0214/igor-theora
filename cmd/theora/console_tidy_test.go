@@ -102,5 +102,5 @@ func TestRoleGridTwoColumns(t *testing.T) {
 	requireConsoleText(t, wide, ".role-grid{display:flex;flex-direction:row;max-width:1136px;gap:16px;align-items:flex-start}", ".role-col{display:flex;flex-direction:column;gap:16px;flex:1 1 0;min-width:0}")
 	views := servedConsoleText(t, h, "/static/views.js")
 	roles := consoleTextSection(t, views, "export function roleCards(", "export function telegramState(")
-	requireConsoleText(t, roles, "[['implementer','maestro','babysitter'],['reviewer','briefer']]", "column.map(card)")
+	requireConsoleText(t, roles, "(height(left)<=height(right)?left:right).push('babysitter')", "column.map(card)")
 }
