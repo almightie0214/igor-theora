@@ -43,12 +43,6 @@ func TestCodexQuotaDecodesWhamUsage(t *testing.T) {
 	if err != nil || q.Plan != "pro" || q.Credits != "123.4500" || len(q.Windows) != 1 || q.CreditState != "usable" {
 		t.Fatalf("%+v %v", q, err)
 	}
-	for body, want := range map[string]string{`"has_credits":true,"unlimited":false`: "usable", `"has_credits":false,"unlimited":true`: "usable", `"has_credits":false,"unlimited":false`: "none", `"unlimited":false`: ""} {
-		q, err := codexQuota([]byte(strings.Replace(string(data), `"has_credits":true,"unlimited":false`, body, 1)))
-		if err != nil || q.CreditState != want {
-			t.Fatalf("%s: %+v %v", body, q, err)
-		}
-	}
 	if q.Windows[0].Label != "1주" || q.Windows[0].UsedPercent != 88 || q.Windows[0].ResetsAt.Unix() != 1791374400 {
 		t.Fatal(q)
 	}
@@ -56,6 +50,21 @@ func TestCodexQuotaDecodesWhamUsage(t *testing.T) {
 		q, err := codexQuota([]byte(strings.Replace(string(data), "88", used, 1)))
 		if err != nil || len(q.Windows) != 0 {
 			t.Fatalf("invalid percentage: %+v %v", q, err)
+		}
+	}
+}
+
+// The wham/usage credits fields set CreditState; a missing field leaves it
+// unknown so the stored value survives (§17.39-2).
+func TestCodexQuotaCreditState(t *testing.T) {
+	data, err := os.ReadFile("testdata/wham.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string]string{`"has_credits":true,"unlimited":false`: "usable", `"has_credits":false,"unlimited":true`: "usable", `"has_credits":false,"unlimited":false`: "none", `"unlimited":false`: ""} {
+		q, err := codexQuota([]byte(strings.Replace(string(data), `"has_credits":true,"unlimited":false`, body, 1)))
+		if err != nil || q.CreditState != want {
+			t.Fatalf("%s: %+v %v", body, q, err)
 		}
 	}
 }
@@ -80,6 +89,20 @@ func TestXAIQuotaDecodesBilling(t *testing.T) {
 	if w.Label != "1주" || w.UsedPercent != 1 || w.ResetsAt.Format(time.RFC3339) != "2026-10-08T12:00:00Z" || q.Plan != "" || q.Credits != "" || q.CreditState != "none" {
 		t.Fatal(q)
 	}
+	for _, bad := range []string{`{}`, `null`, `{"config":{}}`, `{"config":{"creditUsagePercent":"1"}}`, `[]`} {
+		if _, err := xaiQuota([]byte(bad)); !errors.Is(err, ErrQuotaFormat) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
+// Billing prepaid balance or on-demand headroom makes credits usable; missing
+// billing fields leave the state unknown (§17.39-2).
+func TestXAIQuotaCreditState(t *testing.T) {
+	data, err := os.ReadFile("testdata/billing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ from, to, want string }{
 		{`"prepaidBalance":{"val":0}`, `"prepaidBalance":{"val":"12.5"}`, "usable"},
 		{`"onDemandCap":{"val":0}`, `"onDemandCap":{"val":5}`, "usable"},
@@ -92,11 +115,6 @@ func TestXAIQuotaDecodesBilling(t *testing.T) {
 	}
 	if q, err := xaiQuota([]byte(`{"config":{"creditUsagePercent":5,"currentPeriod":{"type":"T","end":"2026-10-08T12:00:00Z"}}}`)); err != nil || q.CreditState != "" {
 		t.Fatalf("missing billing fields: %+v %v", q, err)
-	}
-	for _, bad := range []string{`{}`, `null`, `{"config":{}}`, `{"config":{"creditUsagePercent":"1"}}`, `[]`} {
-		if _, err := xaiQuota([]byte(bad)); !errors.Is(err, ErrQuotaFormat) {
-			t.Fatalf("%s: %v", bad, err)
-		}
 	}
 }
 

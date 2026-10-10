@@ -46,14 +46,7 @@ func checkCooldownStart(t *testing.T, number int, usage bool) {
 	authPath := filepath.Join(dir, ".theora", "config", accountFileName("xai", number, ".json"))
 	writeProviderLogin(t, authPath, "xai", "fake-account", now.Add(24*time.Hour), now)
 	statePath := filepath.Join(dir, ".theora", "data", "accounts.state")
-	saved := accountState{State: "exhausted", Until: until.Format(time.RFC3339), Reason: "model_unsupported: m", At: now}
-	if usage {
-		saved.Reason = "limit"
-		saveStartQuota(t, dir, key, codex.QuotaWindow{Label: "1주", UsedPercent: 100, ResetsAt: until})
-	}
-	if err := writeAccountState(statePath, accountsState{Accounts: map[string]accountState{key: saved}, CacheKeys: map[string]accountCache{}}); err != nil {
-		t.Fatal(err)
-	}
+	saved := writeStartCooldown(t, dir, key, now, usage)
 	// Exercise the actual dependency construction used by runEngine, not just
 	// the fileProvider constructor. Restored cooldown must not abort startup.
 	deps, closeDeps, err := localRunDeps(t, context.Background(), cfg, nil)
@@ -95,6 +88,23 @@ func checkCooldownStart(t *testing.T, number int, usage bool) {
 	// A stale cooldown must not excuse a missing credential file at startup.
 	_, _, err = runDeps(context.Background(), cfg, nil)
 	assertProviderBody(t, err, "not logged in to xai; run theora login --provider xai")
+}
+
+// writeStartCooldown records an exhausted entry for key that ends an hour
+// after now. A usage entry (old reason "limit") also stores a 100% window in
+// the quotas table, which is what blocks the account after the restart.
+func writeStartCooldown(t *testing.T, dir, key string, now time.Time, usage bool) accountState {
+	until := now.Add(time.Hour)
+	saved := accountState{State: "exhausted", Until: until.Format(time.RFC3339), Reason: "model_unsupported: m", At: now}
+	if usage {
+		saved.Reason = "limit"
+		saveStartQuota(t, dir, key, codex.QuotaWindow{Label: "1주", UsedPercent: 100, ResetsAt: until})
+	}
+	statePath := filepath.Join(dir, ".theora", "data", "accounts.state")
+	if err := writeAccountState(statePath, accountsState{Accounts: map[string]accountState{key: saved}, CacheKeys: map[string]accountCache{}}); err != nil {
+		t.Fatal(err)
+	}
+	return saved
 }
 
 func saveStartQuota(t *testing.T, dir, key string, w codex.QuotaWindow) {

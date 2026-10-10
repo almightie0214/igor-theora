@@ -220,6 +220,11 @@ func checkBlockedResult(t *testing.T, mode string) {
 		seedQuota(p, "codex", "", codex.QuotaWindow{Label: "5h", UsedPercent: 100, ResetsAt: reset})
 	}
 	result, err := p.Complete(context.Background(), quotaRequest("codex", "fake-model"))
+	checkBlockedOutcome(t, mode, result, err, reset, targets.calls)
+}
+
+// checkBlockedOutcome asserts the Complete result for one blocked-target mode.
+func checkBlockedOutcome(t *testing.T, mode string, result codex.Response, err error, reset time.Time, calls []string) {
 	var exhausted *codex.ErrAccountExhausted
 	var rejected *codex.ErrProviderRejected
 	switch mode {
@@ -227,22 +232,32 @@ func checkBlockedResult(t *testing.T, mode string) {
 		if !errors.As(err, &exhausted) || !exhausted.Until.Equal(reset) {
 			t.Fatal("usage reset lost behind a rejection", err)
 		}
-		assertAccountCalls(t, targets.calls, []string{"codex-2/fake-model"})
+		assertAccountCalls(t, calls, []string{"codex-2/fake-model"})
 	case "rejected":
 		if !errors.As(err, &rejected) || rejected.Body != "codex-2 rejected" {
 			t.Fatal("last rejection lost", err)
 		}
+	default:
+		checkFailedOutcome(t, mode, result, err, calls)
+	}
+}
+
+// checkFailedOutcome asserts the SSE failed modes: a usage failure is not
+// returned as failed, a context failure is returned unchanged.
+func checkFailedOutcome(t *testing.T, mode string, result codex.Response, err error, calls []string) {
+	var exhausted *codex.ErrAccountExhausted
+	switch mode {
 	case "failed":
 		// Both usage stops queried once (503) and stayed transient.
 		if !errors.As(err, &exhausted) || !exhausted.Until.IsZero() || result.Status == "failed" || len(result.Tried) != 2 {
 			t.Fatal("usage failed response returned as failed", result, err)
 		}
-		assertAccountCalls(t, targets.calls, []string{"codex/fake-model", "codex/quota", "codex-2/fake-model", "codex-2/quota"})
+		assertAccountCalls(t, calls, []string{"codex/fake-model", "codex/quota", "codex-2/fake-model", "codex-2/quota"})
 	case "context":
 		if err != nil || result.Status != "failed" || result.ErrorCode != "context_length_exceeded" {
 			t.Fatal("context failure changed", result, err)
 		}
-		assertAccountCalls(t, targets.calls, []string{"codex/fake-model"})
+		assertAccountCalls(t, calls, []string{"codex/fake-model"})
 	}
 }
 

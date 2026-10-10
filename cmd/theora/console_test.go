@@ -166,11 +166,11 @@ func TestConsoleQuotasReadStoreOnly(t *testing.T) {
 	raw := `{"account_id":"test-account","access_token":"secret-access","refresh_token":"secret-refresh","expires_at":"2020-01-01T00:00:00Z"}`
 	writeTestFile(t, path, raw)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := s.SaveQuota(context.Background(), "codex", store.Quota{Plan: "pro", Credits: "12", Windows: []store.QuotaWindow{{Label: "1주", UsedPercent: 88}}}, at); err != nil {
+	if err := s.SaveQuota(context.Background(), "codex", store.Quota{Plan: "pro", Credits: "12", CreditState: "usable", Windows: []store.QuotaWindow{{Label: "1주", UsedPercent: 88}}}, at); err != nil {
 		t.Fatal(err)
 	}
 	text := consoleGet(t, s, dir, "/api/quotas")
-	for _, part := range []string{`"connected":true`, `"account":"test-account"`, `"used_percent":88`, `"plan":"pro"`, `"provider":"claude"`, `"provider":"xai"`} {
+	for _, part := range []string{`"connected":true`, `"account":"test-account"`, `"used_percent":88`, `"plan":"pro"`, `"credit_state":"usable"`, `"provider":"claude"`, `"provider":"xai"`} {
 		if !strings.Contains(text, part) {
 			t.Fatal(text)
 		}
