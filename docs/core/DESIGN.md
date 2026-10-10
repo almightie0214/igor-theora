@@ -2747,9 +2747,9 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 
 | 묶음 | 물리 줄 | 밖으로 | 안으로 | 비고 |
 | --- | ---: | ---: | ---: | --- |
-| release (`release.go`·`release_input.go`·`release_run.go`) | 597 | 65 | 3 (`resetRelease`·`checkRelease`·`collectRelease`) | 밖으로 65 중 37은 `Deps` 필드와 `Git`·`Hosting`·`Clock` 메서드, `attemptState` 필드다 |
+| release (`release.go`·`release_input.go`·`release_run.go`) | 597 | 82 | 3 (`resetRelease`·`checkRelease`·`collectRelease`) | 밖으로 82 중 22는 1단계가 `core/release`로 옮기는 `release_text.go`의 것이라 1단계 뒤에는 패키지 import가 된다. 나머지 60 중 37은 `Deps` 필드와 `Git`·`Hosting`·`Clock` 메서드, `attemptState` 필드다 |
 | maestro (`maestro*.go` 5개) | 749 | 43 | 9 | `maestroJob`을 `brief.go`·`curator.go`·`rebuild.go`·`release*.go`·`scheduler.go`·`types.go`가 쓴다 |
-| restart·inherit (`restart*.go`·`inherit*.go`·`conversation_events.go`) | 1,975 | 87 | 20 | `attemptState` 필드 30개 이상을 쓰고, `writeNote`·`restartAttempt`·`treeHead`를 engine 전역이 쓴다 |
+| restart·inherit (`restart*.go`·`inherit*.go`·`conversation_events.go`) | 1,994 | 87 | 20 | `attemptState` 필드 30개 이상을 쓰고, `writeNote`·`restartAttempt`·`treeHead`를 engine 전역이 쓴다 |
 
 release가 가장 느슨하다. 그래도 `runRelease`·`releaseSteps`·`releaseGate`·`releaseReview`는 `attemptState`·`stage`·`closeStage`·`agentSpec`·`gate`·`pauseAuth`·`providerMu`·`removeTaskTree`를 쓰고, `release.go`는 `Engine`의 release 필드 다섯과 `canStart`·`maestroJob`·`Wake`를 쓴다. 이 둘을 옮기려면 engine을 interface로 만들어 역방향으로 넘겨야 하는데, 그것은 §17.43이 `brief.go`를 engine에 남긴 것과 같은 이유로 하지 않는다 (run 수명은 engine의 것이다). 나머지 — PR·코멘트·push·fetch·입력 수집·기록 — 는 `Store`·`Git`·`Hosting`·시각·run id·commit만 쓰므로 interface 없이 옮길 수 있다.
 
@@ -2770,7 +2770,7 @@ release가 가장 느슨하다. 그래도 `runRelease`·`releaseSteps`·`release
 5. **예산 (§3.1).** 패키지 수 12 그대로. `core/<pkg>` 상한은 옮긴 뒤 engine 측정값으로 내리고(§17.43-4와 같은 이유), `core/**` 합계는 측정값으로 고친다 (interface 둘·`Run` 정의·파일 머리만큼 늘 수 있다. §17.43 뒤 합계 +40을 넘으면 잘못 옮긴 것이다). 예상: engine 약 7,640 → 약 7,370.
 
 **완료 조건.**
-- `core/release/run_test.go`: `TestInputCollectsMergedTasks`(`t.TempDir()`의 `store.Open`에 Goal 둘·Task 셋을 넣고 둘만 `MergedCommit`이 있게 한 뒤, `RevList`가 그 둘 중 하나만 돌려주고 `MergeBase`·`DiffStat`이 고정 값을 내는 가짜 `Git`으로 `Input`을 부르면 `Goals`에 그 Task 하나를 가진 Goal 하나만 있고 `RemoteCommit`·`DiffStat`·제목이 고정 값이다), `TestFinishFixGoalLimit`(가짜 `Hosting`이 코멘트 경로를 기록하고, `fix-<pr>-` Goal이 셋 있는 store에서 `Finish`는 `FixLimit`이 참·`AddGoal` 없음·코멘트 한 번이고, 둘 있는 store에서는 `FixGoal`이 새 Goal id이며 그 Goal이 store에 있고, 두 경우 모두 그 run의 event가 `note`(`{"release_step":"comment"}`)·`tool_call`·`tool_result` 순서다). 두 테스트의 `Now`는 고정 시각이고 가짜 `Git`·`Hosting`은 테스트 파일 안에 둔다 (§3.3의 "git을 mock하지 않는다"는 git 명령을 검증하는 테스트의 규칙이고 여기서는 입력 수집·기록만 검증한다. 실제 git·`gh` 경로는 engine의 기존 e2e 테스트가 그대로 돈다).
+- `core/release/run_test.go`: `TestInputCollectsMergedTasks`(`t.TempDir()`의 `store.Open`에 Goal 둘·Task 셋을 넣고 둘만 `MergedCommit`이 있게 한 뒤, `RevList`가 그 둘 중 하나만 돌려주고 `MergeBase`·`DiffStat`이 고정 값을 내는 가짜 `Git`으로 `Input`을 부르면 `Goals`에 그 Task 하나를 가진 Goal 하나만 있고 `RemoteCommit`·`DiffStat`·제목이 고정 값이다), `TestFinishFixGoalLimit`(가짜 `Hosting`이 코멘트 경로를 기록하고, `fix-<pr>-` Goal이 셋 있는 store에서 `Finish`는 `FixLimit`이 참·`AddGoal` 없음·코멘트 한 번이고, 둘 있는 store에서는 `FixGoal`이 새 Goal id이며 그 Goal이 store에 있고, 두 경우 모두 그 run의 event가 `note`(`{"release_step":"comment"}`)·`tool_call`·`tool_result` 순서다). 두 테스트의 `Now`는 고정 시각이고 가짜 `Git`·`Hosting`은 테스트 파일 안에 둔다 (§3.3의 "git을 mock하지 않는다"는 git 명령을 검증하는 테스트의 규칙이고 여기서는 입력 수집·기록만 검증한다. git 명령은 engine의 기존 e2e 테스트가, `gh` 호출은 `core/gitops/hosting_test.go`가 그대로 검증한다).
 - engine의 `release_test.go`·`release_boundary_test.go`·`release_branch_test.go`·`release_step_test.go`는 바뀌지 않고 통과한다. `release_fixture_test.go`는 `releaseValue`의 `releaseResult`를 `release.Result`로 바꾸는 것뿐이다.
 - `TestPolicyImports`에 `release_gitops`(허용) 사례. `go run ./cmd/structurecheck -root .`에 hard finding이 없고 `theora gate` exit 0.
 
