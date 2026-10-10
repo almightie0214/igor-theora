@@ -73,7 +73,7 @@ func (rn *Runner) steps(ctx context.Context, r *Run, out *Result) error {
 		return &agent.RunError{Failure: "release_failed"}
 	}
 	if r.Align {
-		rn.alignRelease(ctx, r)
+		rn.alignAtStart(ctx, r)
 	}
 	if err := rn.publish(ctx, r, remote); err != nil {
 		return err
@@ -334,6 +334,18 @@ func (rn *Runner) merge(ctx context.Context, r *Run, out *Result, pr int, draft 
 	return nil
 }
 
+func (rn *Runner) alignAtStart(ctx context.Context, r *Run) {
+	remote, ok, err := rn.Git.Upstream(ctx, rn.ReleaseBranch)
+	if err != nil {
+		rn.warnAdvance(err, -1)
+		return
+	}
+	if !ok {
+		return
+	}
+	rn.alignFrom(ctx, r, remote)
+}
+
 func (rn *Runner) alignRelease(ctx context.Context, r *Run) {
 	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
 	if err != nil || !ok {
@@ -343,6 +355,10 @@ func (rn *Runner) alignRelease(ctx context.Context, r *Run) {
 		rn.warnAdvance(err, -1)
 		return
 	}
+	rn.alignFrom(ctx, r, remote)
+}
+
+func (rn *Runner) alignFrom(ctx context.Context, r *Run, remote string) {
 	fetched, err := rn.Git.Fetch(ctx, remote, rn.ReleaseBranch)
 	if recErr := rn.noteGit(ctx, r, fetched); recErr != nil {
 		rn.warnAdvance(recErr, -1)

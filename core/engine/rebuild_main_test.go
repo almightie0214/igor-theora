@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +137,7 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 		f.done()
 		enableRelease(f)
 		f.gitCmd("branch", "release", f.base)
+		f.gitCmd("branch", "--set-upstream-to=origin/release", "release")
 		f.gitCmd("checkout", "-b", "ahead", "release")
 		ahead := commitOnMain(f, "docs/ahead.md", "ahead\n")
 		f.gitCmd("push", "origin", "HEAD:refs/heads/release")
@@ -159,6 +159,38 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestE2EReleaseStartupLeavesReleaseWithoutUpstream(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.done()
+	enableRelease(f)
+	f.gitCmd("branch", "release", f.base)
+	f.gitCmd("checkout", "-b", "ahead", "release")
+	commitOnMain(f, "docs/ahead.md", "ahead\n")
+	f.gitCmd("push", "origin", "HEAD:refs/heads/release")
+	f.gitCmd("checkout", "main")
+	before := f.gitCmd("rev-parse", "refs/heads/release")
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	f.deps.Gate = holdGate{entered, release}
+	f.e = New(f.deps)
+	f.tick()
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("release did not reach the gate")
+	}
+	if got := f.gitCmd("rev-parse", "refs/heads/release"); got != before {
+		t.Fatalf("startup without upstream moved local release from %s to %s", before, got)
+	}
+	if strings.Contains(f.log.String(), "release branch not advanced") {
+		t.Fatal(f.log.String())
+	}
+	close(release)
+	if err := f.e.stop(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func finishReleaseAtBase(t *testing.T) (*fixture, store.Run) {
@@ -387,9 +419,9 @@ func TestBinaryRevisionIgnoresStaleRevisionFile(t *testing.T) {
 }
 
 func runtimeBinary(f *fixture, head string) string {
-	ext := ""
-	if runtime.GOOS == "windows" {
-		ext = ".exe"
+	executable, err := os.Executable()
+	if err != nil {
+		f.t.Fatal(err)
 	}
-	return filepath.Join(f.deps.ProjectPath, ".theora", "runtime", "theora-"+head[:12]+ext)
+	return filepath.Join(f.deps.ProjectPath, ".theora", "runtime", "theora-"+head[:12]+filepath.Ext(executable))
 }
