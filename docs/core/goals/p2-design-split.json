@@ -64,15 +64,17 @@
         "shared-paths"
       ],
       "touches": [
+        "core/engine/land_tasks",
         "core/release/",
         "core/engine/release.go",
         "core/engine/maestro_actions",
+        "core/engine/maestro_packet.go",
         "core/engine/touches_rule_test.go",
         "core/graph/spec",
         "cmd/theora/tasks",
         "cmd/theora/console_write"
       ],
-      "spec": "(deps `shared-paths`, 약 80줄) — 4-4·4-6. 엔진이 더하는 fix·sync Task의 touches 규칙(지적 파일, 충돌 파일, gate 실패는 Goal이 바꾼 파일의 디렉터리), 빈 결과의 land run 실패와 Maestro 받은편지함, 등록 거부 메시지의 경로 후보. 완료 조건 테스트: `TestGateFixTouchesAreChangedDirs`(바꾼 파일 `a/b/x.go`·`a/c.go`·`README.md` → `a/b/`·`a/`·`README.md`), `TestE2ELandEmptyTouchesEscalates`, `TestGoalAddSuggestsTouchesFromSpec`(spec에 적힌 실제 경로만, 10개 상한, 없으면 거부만), `TestMaestroAddGoalSuggestsTouches`. 변경 허용 경로: `core/release/`(fix·sync Task를 더하는 곳)와 테스트, `core/engine/release.go`(착륙 adapter)·`maestro_actions.go`와 테스트, `core/graph/spec.go`(후보 문구를 거부 오류에 싣는 방식)와 테스트, `cmd/theora/tasks.go`·`console_write.go`(거부 메시지)와 테스트. touches: `core/release/`, `core/engine/release.go`, `core/engine/maestro_actions`, `core/engine/touches_rule_test.go`, `core/graph/spec`, `cmd/theora/tasks`, `cmd/theora/console_write`.\n\n규칙: 설계 정본은 docs/design/p2-design-split.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §2.2·§3·§4.5다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(deps `shared-paths`, 약 80줄) — 4-4·4-6. 엔진이 더하는 fix·sync Task의 touches 규칙(지적 파일, 충돌 파일, gate 실패는 Goal이 바꾼 파일의 디렉터리), 빈 결과의 land run 실패와 Maestro 받은편지함, 등록 거부 메시지의 경로 후보. 완료 조건 테스트: `TestGateFixTouchesAreChangedDirs`(바꾼 파일 `a/b/x.go`·`a/c.go`·`README.md` → `a/b/`·`a/`·`README.md`), `TestE2ELandEmptyTouchesEscalates`, `TestGoalAddSuggestsTouchesFromSpec`(spec에 적힌 실제 경로만, 10개 상한, 없으면 거부만), `TestMaestroAddGoalSuggestsTouches`. 변경 허용 경로: 전환 뒤 구조(6절 전제) 기준으로 fix·sync Task를 만드는 곳 — `core/engine/land_tasks.go`(p2-goal-branch `land-tasks`가 만든 파일)와 테스트, `core/release/`와 테스트, `core/engine/release.go`(착륙 adapter)·`maestro_actions.go`와 테스트, `core/engine/maestro_packet.go`(빈 결과를 받은편지함 항목으로 싣는 부분만), `core/graph/spec.go`(후보 문구를 거부 오류에 싣는 방식)와 테스트, `cmd/theora/tasks.go`·`console_write.go`(거부 메시지)와 테스트. touches: `core/engine/land_tasks`, `core/release/`, `core/engine/release.go`, `core/engine/maestro_actions`, `core/engine/maestro_packet.go`, `core/engine/touches_rule_test.go`, `core/graph/spec`, `cmd/theora/tasks`, `cmd/theora/console_write`.\n\n규칙: 설계 정본은 docs/design/p2-design-split.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §2.2·§3·§4.5다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
       "id": "design-split",
