@@ -48,7 +48,7 @@ func TestConsoleRolesAutosave(t *testing.T) {
 	if strings.Contains(success, "refresh(") {
 		t.Fatal("successful save reloads the editor")
 	}
-	requireConsoleSequence(t, send, "result.status===409", "clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();", "finishRoleDrag(true,true)", "await get('/api/settings')", "V.settings(data,", "설정 파일이 다른 곳에서 바뀌어 다시 불러왔다", "result.status===400", "settingsError(kind", "state.saveBusy=false", "if(state.saveQueue.size && !state.saveTimer && !state.dragging)flushSettings()")
+	requireConsoleSequence(t, send, "result.status===409", "clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();", "finishDrag(true,true)", "await get('/api/settings')", "V.settings(data,", "설정 파일이 다른 곳에서 바뀌어 다시 불러왔다", "result.status===400", "settingsError(kind", "state.saveBusy=false", "if(state.saveQueue.size && !state.saveTimer && !state.dragging)flushSettings()")
 	requireConsoleText(t, js, "keepalive:path.startsWith('/settings/')", "return {...result,status:response.status}", "match(/roles\\.(\\w+)\\[(\\d+)\\]/)", ".model-error`", "node.textContent=message", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-'))")
 	valid := consoleTextSection(t, js, "function validRoles(", "async function flushSettings(")
 	requireConsoleText(t, valid, "empty=!entry.dataset.model", "V.offRoles.includes(card.dataset.role)", "card.dataset.off==='true'", "if((empty&&!off)||!markWindow(entry))valid=false")
@@ -89,16 +89,16 @@ func TestConsoleRoleDragReorder(t *testing.T) {
 		}
 	}
 	requireConsoleText(t, views, `aria-roledescription="드래그로 순서 변경"`, "move('위로','up',index===0)", "move('아래로','down',index===count-1)")
-	drag := consoleTextSection(t, js, "let rolePointer=", "const loginMark=")
-	requireConsoleText(t, drag, "'pointerdown'", "'pointermove'", "'pointerup'", "'pointercancel'", "'pointerout'", "window.addEventListener('blur'", "event.target.closest('.model-menu,.effort-control,[name=effort]')", "event.target.closest('.model-line')", "Math.hypot(event.clientX-d.x,event.clientY-d.y)<6", "setPointerCapture(event.pointerId)")
-	requireConsoleSequence(t, drag, "closeMenus();", "d.entry.cloneNode(true)", "position:'fixed',pointerEvents:'none'", "document.body.append(d.ghost)", "d.entry.classList.add('role-placeholder')", "state.dragging=d", "d.ghost.style.transform=`translate(")
-	requireConsoleText(t, drag, "const list=d.card.querySelector('.role-entries')", "x<rect.left || x>rect.right || y<rect.top || y>rect.bottom", "y<r.top+r.height/2", "list.insertBefore(d.entry,next)", "translateY(${delta}px)", "requestAnimationFrame(")
-	finish := consoleTextSection(t, drag, "function finishRoleDrag(", "document.addEventListener('pointerup'")
-	requireConsoleSequence(t, finish, "if(cancel)for(const entry of d.order)list.append(entry)", "d.ghost.remove()", "state.dragging=null", "const changed=!cancel", "if(changed)", "d.card.dataset.edited='true'", "numberRoleEntries(d.card)", "roleChanged(d.card)", "if(state.saveQueue.size)", "flushSettings()")
-	requireConsoleText(t, drag, "entry.dataset.index=String(index)", "[data-move=up]').disabled=index===0", "[data-move=down]').disabled=index===entries.length-1", "finishRoleDrag(true)")
+	drag := consoleTextSection(t, js, "const dragKinds=[", "const loginMark=")
+	requireConsoleText(t, drag, "'pointerdown'", "'pointermove'", "'pointerup'", "'pointercancel'", "'pointerout'", "window.addEventListener('blur'", "{handle:'.model-line',skip:'.model-menu,.effort-control,[name=effort]',item:'.role-entry',list:'.role-entries',drop:roleDropped}", "event.target.closest(kind.skip)", "Math.hypot(event.clientX-d.x,event.clientY-d.y)<6", "setPointerCapture(event.pointerId)")
+	requireConsoleSequence(t, drag, "closeMenus();", "d.ghost=dragGhost(d.entry)", "position:'fixed',pointerEvents:'none'", "document.body.append(d.ghost)", "d.entry.classList.add('drag-placeholder')", "state.dragging=d", "d.ghost.style.transform=`translate(")
+	requireConsoleText(t, drag, "const list=d.list, rect=list.getBoundingClientRect()", "x<rect.left || x>rect.right || y<rect.top || y>rect.bottom", "y<r.top+r.height/2", "list.insertBefore(d.entry,next)", "translateY(${delta}px)", "requestAnimationFrame(")
+	finish := consoleTextSection(t, drag, "function finishDrag(", "// The new row order")
+	requireConsoleSequence(t, finish, "if(cancel)for(const entry of d.order)list.append(entry)", "d.ghost.remove()", "state.dragging=null", "const changed=!cancel", "d.kind.drop(d,changed,discard)", "function roleDropped(d,changed,discard)", "if(changed)", "card.dataset.edited='true'", "numberRoleEntries(card)", "roleChanged(card)", "if(state.saveQueue.size)", "flushSettings()")
+	requireConsoleText(t, drag, "entry.dataset.index=String(index)", "[data-move=up]').disabled=index===0", "[data-move=down]').disabled=index===entries.length-1", "finishDrag(true)")
 	click := consoleTextSection(t, js, "document.addEventListener('click'", "document.addEventListener('keydown'")
 	requireConsoleSequence(t, click, "if(state.dragged){state.dragged=false;event.preventDefault();return;}", "if(menuButton){toggleMenu(menuButton);return;}")
-	requireConsoleText(t, css, "touch-action:none", ".role-ghost{", ".role-placeholder{", ".role-placeholder>*{visibility:hidden}", ".role-entry{transition:transform .12s}")
+	requireConsoleText(t, css, "touch-action:none", ".drag-ghost{", ".drag-placeholder{", ".drag-placeholder>*{visibility:hidden}", ".role-entry{transition:transform .12s}")
 }
 
 func TestConsoleShownModelsCard(t *testing.T) {

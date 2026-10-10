@@ -18,7 +18,7 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request) {
 		consoleJSON(w, value, err, statusForError(err))
 		return
 	}
-	value, err := consoleSettings(c.project)
+	value, err := consoleSettings(r.Context(), c.project)
 	if err == nil {
 		c.mu.Lock()
 		value["models"] = consoleModelChoices(value["roles"].(map[string][]config.Role), c.listed, c.catalog)

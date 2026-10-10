@@ -46,13 +46,13 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 					q = saved
 				}
 			}
-			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "windows": q.Windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
+			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "credit_state": q.CreditState, "windows": q.Windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
 		}
 	}
 	return rows, nil
 }
 
-func consoleSettings(project string) (consoleRow, error) {
+func consoleSettings(ctx context.Context, project string) (consoleRow, error) {
 	path := filepath.Join(project, ".theora", "config", "theora.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -63,6 +63,7 @@ func consoleSettings(project string) (consoleRow, error) {
 		return nil, err
 	}
 	digest := sha256.Sum256(data)
+	refreshProfiles(ctx, project, accountProfileURLs)
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleModelChoices(roleLists, nil, nil)

@@ -28,7 +28,7 @@ type Options struct {
 	CatalogURL       string
 	QuotaURL         string
 	ModelsURL        string
-	QuotaFromHeaders func(http.Header) (Quota, bool)
+	QuotaFromHeaders func(http.Header, string) (Quota, bool)
 	NoRefresh        bool
 }
 
@@ -81,8 +81,11 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	return c.complete(ctx, req, body, refreshed)
 }
 
+// complete accumulates the quota headers of every 2xx and 429 in this call;
+// the final result, success or error, carries the accumulated value.
 func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
 	var known []string
+	var seen *Quota
 	for retries := 0; ; {
 		resp, sent, err := c.send(ctx, req.cacheID(), body)
 		known = append(known, sent.secrets...)
@@ -103,8 +106,17 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			}
 			continue
 		}
-		again, result, done := c.finishSend(ctx, req, resp, err, known, retries)
+		q := c.headerQuota(resp, err, req.Model)
+		if q != nil {
+			seen = MergeQuota(seen, *q)
+		}
+		again, result, done := c.finishSend(ctx, req, resp, err, known, retries, q)
 		if !again {
+			if seen != nil {
+				total := *seen
+				total.Windows = append([]QuotaWindow(nil), seen.Windows...)
+				result.Quota = &total
+			}
 			return result, done
 		}
 		retries++
@@ -117,11 +129,11 @@ func closeResponse(resp *http.Response) {
 	}
 }
 
-// finishSend applies the 429 limit hook, then the existing backoff.
-// A hook error ends the call. The sixth failure is exhausted only when that
-// failure is still a 429; 408, 5xx, and connection failures stay unavailable.
-func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string, retries int) (bool, Response, error) {
-	body, stop := c.accountLimit(ctx, resp, sendErr, known)
+// finishSend ends a 429 caused by usage, then applies the existing backoff.
+// A 429 that reaches the retry limit is unavailable like 408, 5xx, and
+// connection failures.
+func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string, retries int, q *Quota) (bool, Response, error) {
+	stop := c.quotaLimit(ctx, resp, sendErr, known, q)
 	if ctx.Err() != nil {
 		closeResponse(resp)
 		return false, Response{}, ctx.Err()
@@ -152,7 +164,7 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		closeResponse(resp)
 	}
 	if retries == 5 {
-		return false, Response{}, retryLimitResult(resp, sendErr, body, limitSecrets(known, c.auth))
+		return false, Response{}, retryLimitResult()
 	}
 	if err := c.opts.Wait(ctx, delay); err != nil {
 		return false, Response{}, err
@@ -252,11 +264,6 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 	result.Error = safeBody([]byte(result.Error), secrets...)
 	if errors.Is(err, ErrStreamBroken) {
 		err = fmt.Errorf("%s: %w", scrub(err.Error(), secrets...), ErrStreamBroken)
-	}
-	if c.opts.QuotaFromHeaders != nil {
-		if q, ok := c.opts.QuotaFromHeaders(resp.Header); ok {
-			result.Quota = &q
-		}
 	}
 	return result, err
 }

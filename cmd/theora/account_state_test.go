@@ -42,8 +42,10 @@ func TestAccountsStateFile(t *testing.T) {
 	saved := accountsState{
 		Accounts: map[string]accountState{
 			"codex":   {State: "active", At: now},
-			"codex-2": {State: "exhausted", Until: now.Add(time.Hour).Format(time.RFC3339), Reason: "limit", At: now},
+			"codex-2": {State: "exhausted", Until: now.Add(time.Hour).Format(time.RFC3339), Reason: "model_unsupported: m", At: now},
 			"codex-3": {State: "rejected", Reason: "bad request", At: now},
+			// Usage exhaustion from before §17.39 is judged from quotas now.
+			"codex-4": {State: "exhausted", Until: now.Add(time.Hour).Format(time.RFC3339), Reason: "limit", At: now},
 			"xai":     {State: "exhausted", Until: now.Add(-time.Second).Format(time.RFC3339), At: now},
 			"xai-2":   {State: "exhausted", Until: now.Format(time.RFC3339), At: now},
 			"claude":  {State: "exhausted", Until: "invalid", At: now},

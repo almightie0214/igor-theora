@@ -16,45 +16,47 @@ import (
 
 var claudeBackoff = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}
 
-func TestClaudeUnifiedRejectedIsExhausted(t *testing.T) {
-	t.Run("reset", assertClaudeRejectedReset)
-	t.Run("missing reset", assertClaudeMissingReset)
-	t.Run("invalid reset", assertClaudeInvalidReset)
-}
-
-func assertClaudeRejectedReset(t *testing.T) {
-	header := http.Header{}
-	header.Set("Anthropic-Ratelimit-Unified-Status", "rejected")
-	header.Set("Anthropic-Ratelimit-Unified-Reset", "1700000000")
-	header.Set("Retry-After", "30")
-	body := []byte(`{"error":{"message":"later test-id"},"access_token":"test-access"}`)
-	calls, waits, err := runProviderLimit(t, Options(claudeAuth()), header, body, 3)
-	assertClaudeExhausted(t, err, time.Unix(1700000000, 0).UTC(), calls, 1, waits)
-	if strings.Contains(exposedClaude(err), "test-access") || strings.Contains(exposedClaude(err), "test-id") || !strings.Contains(err.Error(), "[redacted]") {
-		t.Fatal("secret not removed")
+// fableRejected is the 2026-10-10 Fable 429 header set (§17.39 observation).
+func fableRejected() http.Header {
+	h := http.Header{}
+	for key, value := range map[string]string{
+		"unified-status": "rejected", "unified-representative-claim": "seven_day_overage_included",
+		"unified-7d_oi-utilization": "1.0", "unified-7d_oi-status": "rejected", "unified-7d_oi-reset": "1791374400", "unified-7d_oi-surpassed-threshold": "1.0",
+		"unified-7d-utilization": "0.77", "unified-7d-status": "allowed_warning", "unified-7d-reset": "1791374400",
+		"unified-5h-utilization": "0.09", "unified-5h-status": "allowed", "unified-5h-reset": "1791000000",
+		"unified-overage-status": "rejected", "unified-overage-disabled-reason": "out_of_credits",
+	} {
+		h.Set("anthropic-ratelimit-"+key, value)
 	}
+	h.Set("Retry-After", "8417")
+	return h
 }
 
-func assertClaudeMissingReset(t *testing.T) {
-	header := http.Header{}
-	header.Set("Anthropic-Ratelimit-Unified-Status", "rejected")
-	calls, waits, err := runProviderLimit(t, Options(claudeAuth()), header, []byte(`{"access_token":"test-access","message":"test-id"}`), 3)
-	assertClaudeExhausted(t, err, time.Time{}, calls, 1, waits)
-	if strings.Contains(exposedClaude(err), "test-access") || strings.Contains(exposedClaude(err), "test-id") {
-		t.Fatal("secret not removed")
+func TestClaudeRejectedHeadersMergeQuota(t *testing.T) {
+	body := []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit. Please try again later. test-access"}}`)
+	result, calls, waits, err := runProviderLimit(t, Options(claudeAuth()), fableRejected(), body, 3)
+	var reached *codex.ErrQuotaReached
+	if !errors.As(err, &reached) || !errors.Is(err, codex.ErrProviderUnavailable) || calls != 1 || len(waits) != 0 {
+		t.Fatalf("calls %d waits %v err %T %v", calls, waits, err, err)
 	}
-}
-
-func assertClaudeInvalidReset(t *testing.T) {
-	header := http.Header{}
-	header.Set("Anthropic-Ratelimit-Unified-Status", "rejected")
-	header.Set("Anthropic-Ratelimit-Unified-Reset", "soon")
-	calls, waits, err := runProviderLimit(t, Options(claudeAuth()), header, nil, 3)
-	assertClaudeExhausted(t, err, time.Time{}, calls, 1, waits)
+	if strings.Contains(reached.Body, "test-access") || !strings.Contains(reached.Body, "rate_limit_error") {
+		t.Fatal("body not scrubbed", reached.Body)
+	}
+	want := map[string]float64{"5h": 9, "1주": 77, "1주 · Fable": 100}
+	for name, q := range map[string]*codex.Quota{"error": &reached.Quota, "response": result.Quota} {
+		if q == nil || q.CreditState != "none" || len(q.Windows) != 3 {
+			t.Fatalf("%s quota %+v", name, q)
+		}
+		for _, w := range q.Windows {
+			if want[w.Label] != w.UsedPercent || w.ResetsAt.IsZero() {
+				t.Fatalf("%s window %+v", name, w)
+			}
+		}
+	}
 }
 
 func TestLimitKeepsOtherStatus(t *testing.T) {
-	for _, status := range []string{"allowed", "allowed_warning", ""} {
+	for _, status := range []string{"allowed", "allowed_warning", "rejected", ""} {
 		name := status
 		if name == "" {
 			name = "absent"
@@ -66,20 +68,18 @@ func TestLimitKeepsOtherStatus(t *testing.T) {
 	t.Run("xai succeeds", assertXAISucceeds)
 }
 
+// Without a window at 100%, even unified-status rejected keeps the backoff.
 func assertClaudeStatusBackoffs(t *testing.T, status string) {
 	header := http.Header{}
+	header.Set("Anthropic-Ratelimit-Unified-5h-Utilization", "0.77")
 	if status != "" {
 		header.Set("Anthropic-Ratelimit-Unified-Status", status)
 		header.Set("Anthropic-Ratelimit-Unified-Reset", "1700000000")
 	}
-	calls, waits, err := runProviderLimit(t, Options(claudeAuth()), header, []byte("slow"), 6)
-	assertClaudeExhausted(t, err, time.Time{}, calls, 6, waits)
-	if !reflect.DeepEqual(waits, claudeBackoff) {
-		t.Fatalf("waits %v", waits)
-	}
-	var rejected *codex.ErrProviderRejected
-	if errors.As(err, &rejected) {
-		t.Fatal("non-rejected status must keep backoff")
+	result, calls, waits, err := runProviderLimit(t, Options(claudeAuth()), header, []byte("slow"), 6)
+	assertClaudeUnavailable(t, err, calls, waits)
+	if result.Quota == nil || len(result.Quota.Windows) != 1 || result.Quota.Windows[0].UsedPercent != 77 {
+		t.Fatalf("retry limit lost the 429 quota: %+v", result.Quota)
 	}
 }
 
@@ -91,12 +91,9 @@ func assertXAIBackoffs(t *testing.T) {
 	header := http.Header{}
 	header.Set("Anthropic-Ratelimit-Unified-Status", "rejected")
 	header.Set("Anthropic-Ratelimit-Unified-Reset", "1700000000")
-	calls, waits, err := runProviderLimit(t, opts, header, []byte("slow test-access"), 6)
-	assertClaudeExhausted(t, err, time.Time{}, calls, 6, waits)
-	if !reflect.DeepEqual(waits, claudeBackoff) {
-		t.Fatalf("waits %v", waits)
-	}
-	if strings.Contains(exposedClaude(err), "test-access") {
+	_, calls, waits, err := runProviderLimit(t, opts, header, []byte("slow test-access"), 6)
+	assertClaudeUnavailable(t, err, calls, waits)
+	if strings.Contains(err.Error(), "test-access") {
 		t.Fatal("leaked token")
 	}
 }
@@ -105,14 +102,14 @@ func assertAllowedSucceeds(t *testing.T) {
 	header := http.Header{}
 	header.Set("Anthropic-Ratelimit-Unified-Status", "allowed")
 	header.Set("Anthropic-Ratelimit-Unified-Reset", "1700000000")
-	calls, waits, err := runProviderLimit(t, Options(claudeAuth()), header, []byte("slow"), 2)
+	_, calls, waits, err := runProviderLimit(t, Options(claudeAuth()), header, []byte("slow"), 2)
 	if err != nil || calls != 3 || !reflect.DeepEqual(waits, claudeBackoff[:2]) {
 		t.Fatalf("calls %d waits %v err %v", calls, waits, err)
 	}
 }
 
 func assertXAISucceeds(t *testing.T) {
-	calls, waits, err := runProviderLimit(t, codex.XAIOptions(), nil, []byte("slow"), 1)
+	_, calls, waits, err := runProviderLimit(t, codex.XAIOptions(), nil, []byte("slow"), 1)
 	if err != nil || calls != 2 || !reflect.DeepEqual(waits, claudeBackoff[:1]) {
 		t.Fatalf("calls %d waits %v err %v", calls, waits, err)
 	}
@@ -125,7 +122,7 @@ func claudeAuth() *codex.Auth {
 	}
 }
 
-func runProviderLimit(t *testing.T, opts codex.Options, header http.Header, body []byte, failures int) (int, []time.Duration, error) {
+func runProviderLimit(t *testing.T, opts codex.Options, header http.Header, body []byte, failures int) (codex.Response, int, []time.Duration, error) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -145,8 +142,8 @@ func runProviderLimit(t *testing.T, opts codex.Options, header http.Header, body
 		waits = append(waits, d)
 		return nil
 	}
-	_, err := codex.NewClient(claudeAuth(), opts).Complete(context.Background(), codex.Request{})
-	return calls, waits, err
+	result, err := codex.NewClient(claudeAuth(), opts).Complete(context.Background(), codex.Request{Model: "claude-fable-5-1"})
+	return result, calls, waits, err
 }
 
 func writeClaudeLimit(w http.ResponseWriter, header http.Header, body []byte) {
@@ -159,33 +156,13 @@ func writeClaudeLimit(w http.ResponseWriter, header http.Header, body []byte) {
 	w.Write(body)
 }
 
-func assertClaudeExhausted(t *testing.T, err error, until time.Time, calls, wantCalls int, waits []time.Duration) {
+func assertClaudeUnavailable(t *testing.T, err error, calls int, waits []time.Duration) {
+	var reached *codex.ErrQuotaReached
 	var exhausted *codex.ErrAccountExhausted
-	if !errors.As(err, &exhausted) {
+	if errors.As(err, &reached) || errors.As(err, &exhausted) || !errors.Is(err, codex.ErrProviderUnavailable) {
 		t.Fatalf("type %T: %v", err, err)
 	}
-	if !exhausted.Until.Equal(until) {
-		t.Fatalf("until %s want %s", exhausted.Until, until)
+	if calls != 6 || !reflect.DeepEqual(waits, claudeBackoff) {
+		t.Fatalf("calls %d waits %v", calls, waits)
 	}
-	if !errors.Is(err, codex.ErrProviderUnavailable) {
-		t.Fatal("exhausted must unwrap to provider unavailable")
-	}
-	if calls != wantCalls {
-		t.Fatalf("calls %d want %d", calls, wantCalls)
-	}
-	if wantCalls == 1 && len(waits) != 0 {
-		t.Fatalf("retried: %v", waits)
-	}
-}
-
-func exposedClaude(err error) string {
-	text := ""
-	if err != nil {
-		text = err.Error()
-	}
-	var exhausted *codex.ErrAccountExhausted
-	if errors.As(err, &exhausted) {
-		text += "\n" + exhausted.Body
-	}
-	return text
 }

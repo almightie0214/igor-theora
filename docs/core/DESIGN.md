@@ -156,9 +156,9 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 19,494 (§17.35 curator. `roles.curator`·`Choice`·curator Goal 수집·spec·tick 밖 등록·역할 선택 포함 측정 19,494. 이전 상한 18,932. §17.35 judge-usage. 다음 자식 시작 시 `judge_unauthorized` 지우기 포함 측정 18,932. 이전 상한 18,918. §17.35 judge-usage. `judge_usage` 기록·합계, 월 상한·401 정지, 상태 코드 구분 포함 측정 18,918. 이전 상한 18,729. §17.35 relevant-files. 판정 클라이언트·base tree 목록·선언 요약·prepare 선택·capture 사용 기록 포함 측정 18,729. 이전 상한 18,146. §17.35 lessons-inject. 교훈 읽기·붙이기 포함 측정 18,146. 이전 상한 18,089. §17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/**` production logical lines 합계 | 19,614 (§17.35 curator. `roles.curator`·`Choice`·curator Goal 수집·spec·tick 밖 등록·역할 선택 포함, quota-skip 병합 뒤 측정 19,614. 이전 상한 19,052. §17.39 quota-skip. `ErrQuotaReached`·429 헤더 누적·`CreditState`·Claude 모르는 창 포함 측정 19,052. 이전 상한 18,932. §17.35 judge-usage. 다음 자식 시작 시 `judge_unauthorized` 지우기 포함 측정 18,932. 이전 상한 18,918. §17.35 judge-usage. `judge_usage` 기록·합계, 월 상한·401 정지, 상태 코드 구분 포함 측정 18,918. 이전 상한 18,729. §17.35 relevant-files. 판정 클라이언트·base tree 목록·선언 요약·prepare 선택·capture 사용 기록 포함 측정 18,729. 이전 상한 18,146. §17.35 lessons-inject. 교훈 읽기·붙이기 포함 측정 18,146. 이전 상한 18,089. §17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
 | `core/<pkg>` 하나의 production logical lines | 8,261 (§17.35 curator. finding 수집·spec 조립·후보 유형 판정·tick 밖 등록·curator 역할 선택 포함 engine 측정 8,261. 이전 상한 7,769. §17.35 judge-usage. 다음 자식 시작 시 `judge_unauthorized` 지우기 포함 engine 측정 7,769. 이전 상한 7,755. §17.35 judge-usage. 판정 사용량 기록·월 상한·401 정지 포함 engine 측정 7,755. 이전 상한 7,660. §17.35 relevant-files. 관련 파일 선택·packet 재조립·tool 사용 기록 포함 engine 측정 7,660. 이전 상한 7,277. §17.35 lessons-inject. 교훈 읽기 포함 engine 측정 7,277. 이전 상한 7,225. §17.32-5 head-sync. 반복 중단 복원 포함 engine 측정 7,225. 이전 상한 6,896. §17.32-5 conflict-round. engine 측정 6,896. 이전 상한 6,500. §17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
-| `cmd/theora/**` production logical lines | 6,766 (§17.35 curator. 실행 역할 해석과 설정 Curator 카드 포함 측정 6,766. 이전 상한 6,761. §17.35 judge-usage. `theora usage`·콘솔 사용량의 Jev 행·열, 사이드바 Jev 줄 포함 측정 6,761. 이전 상한 6,656. §17.35 relevant-files. judge 키 시작 검사·자격 파일 읽기·클라이언트 전달 포함 측정 6,656. 이전 상한 6,616. §17.34-1 model-windows. 세 provider 카탈로그 보관·병합·조회 전 provider 검증 포함 측정 6,616. 이전 상한 6,586. 설정 모델 목록의 토큰 만료 재조회. 측정 6,586. 이전 상한 6,544. §17.32-5 head-sync. 콘솔 충돌 run 머리줄 포함 측정 6,544. 이전 상한 6,537. §17.33 log-model. 측정 6,537. 이전 상한 6,483. §17.31-4 settings-models. 측정 6,483. 이전 상한 6,360. §17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `cmd/theora/**` production logical lines | 7,128 (§17.35 curator. 실행 역할 해석과 설정 Curator 카드 포함 측정 7,128. 이전 상한 7,123. §17.39 quota-skip. 사용량 창 건너뛰기·`credits.json` 읽기·즉시 조회·(계정, 모델) 시도 단위·메모리 사본 포함 측정 7,123. 이전 상한 6,940. §17.40 account-profile. Claude·xAI 프로필 조회·캐시·직렬화·취소·월 갱신일 계산 포함 측정 6,940. 이전 상한 6,791. §17.38 merge-gate-view. 병합 tree gate를 merge 행의 `gates`에 접기·카드 단계 merge 포함 측정 6,791. 이전 상한 6,761. §17.35 judge-usage. `theora usage`·콘솔 사용량의 Jev 행·열, 사이드바 Jev 줄 포함 측정 6,761. 이전 상한 6,656. §17.35 relevant-files. judge 키 시작 검사·자격 파일 읽기·클라이언트 전달 포함 측정 6,656. 이전 상한 6,616. §17.34-1 model-windows. 세 provider 카탈로그 보관·병합·조회 전 provider 검증 포함 측정 6,616. 이전 상한 6,586. 설정 모델 목록의 토큰 만료 재조회. 측정 6,586. 이전 상한 6,544. §17.32-5 head-sync. 콘솔 충돌 run 머리줄 포함 측정 6,544. 이전 상한 6,537. §17.33 log-model. 측정 6,537. 이전 상한 6,483. §17.31-4 settings-models. 측정 6,483. 이전 상한 6,360. §17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -178,7 +178,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 - **플랫폼 분기는 process 종료에만.** `//go:build` 또는 `runtime.GOOS` 분기는 `core/gate/process_*.go`에서 자식 프로세스 그룹 시작·종료에만 허용한다. agent의 `run` tool도 이 코드를 쓴다. 유일한 추가 예외는 `cmd/theora/lock_unix.go`·`lock_windows.go`의 pid 생존 검사(`run.lock`, §17.11의 `parent.pid`·`ui.pid`)다(§10; 표준 라이브러리에 플랫폼 중립 생존 검사가 없다). 그 밖의 production·test 파일에서 금지다. **`_windows_test.go`·`_linux_test.go`는 금지**다. 모든 테스트는 Linux와 Windows 양쪽에서 통과해야 한다.
 - **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
 - **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지).
-- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`·§17.35-3의 `typesafe-auth.json`. 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
+- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`·§17.35-3의 `typesafe-auth.json`. 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 같은 이유로 §17.39-2의 provider별 크레딧 사용 설정 `credits.json`도 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
 - **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면, `runs.id` 정수)·`stage`(있으면) 속성을 붙인다.
 
 ### 3.3 테스트 규칙
@@ -346,7 +346,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS quotas (
   provider TEXT PRIMARY KEY, observed_at TEXT,
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
-  windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT);
+  windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT,
+  credit_state TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS telegram_messages (
   key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
   goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL);
@@ -1238,9 +1239,10 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 ```go
 type Quota struct {
-	Plan    string        // codex plan_type. 없으면 ""
-	Credits string        // codex credits.balance 원문. 없거나 unlimited면 ""
-	Windows []QuotaWindow
+	Plan        string        // codex plan_type. 없으면 ""
+	Credits     string        // codex credits.balance 원문. 없거나 unlimited면 ""
+	CreditState string        // "usable"|"none"|""(모름). §17.39-2
+	Windows     []QuotaWindow
 }
 type QuotaWindow struct {
 	Label       string    // "5h", "1주", "1주 · Fable", "요청", "토큰"
@@ -1251,11 +1253,11 @@ type QuotaWindow struct {
 func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL이 비면 ErrQuotaUnsupported
 ```
 
-`Options`에 `QuotaURL`(조회 주소)과 `QuotaFromHeaders func(http.Header) (Quota, bool)`(응답 헤더 해석. nil이면 하지 않는다)를 더한다. `Client.Complete`는 2xx 응답에서 hook이 `true`를 돌려주면 그 값을 `Response.Quota`(`*Quota`)에 담는다. hook은 헤더에 실제로 든 창만 돌려주고 없는 창을 만들지 않는다. 헤더가 빠진 응답은 "변화 없음"이다 (재관측의 Codex처럼 서버가 헤더를 넣다 뺄 수 있다).
+`Options`에 `QuotaURL`(조회 주소)과 `QuotaFromHeaders func(http.Header, string) (Quota, bool)`(응답 헤더 해석. 두 번째 인자는 요청 모델 id. nil이면 하지 않는다)를 더한다. `Client.Complete`는 2xx와 429 응답마다 hook을 부르고, 이번 호출에서 읽은 값을 창 라벨·필드별로 누적해(같은 라벨·필드는 나중 관측이 이기고 다른 라벨은 남는다, `MergeQuota`와 같은 규칙) 최종 결과(성공 또는 오류와 함께 돌려주는 `Response`)의 `Response.Quota`(`*Quota`)에 담는다. 429의 처리는 §17.39-3이다. hook은 헤더에 실제로 든 창만 돌려주고 없는 창을 만들지 않는다. 헤더가 빠진 응답은 "변화 없음"이다 (재관측의 Codex처럼 서버가 헤더를 넣다 뺄 수 있다).
 
 **응답 헤더 (평소 갱신, 결정 8).** 2026-10-07 오후 재관측의 이름 그대로다.
-- Codex (`CodexOptions`): `primary`·`secondary`마다, `x-codex-<p>-used-percent`가 0~100 수이고 `x-codex-<p>-window-minutes`가 0보다 큰 정수일 때만 창 하나. 라벨은 분으로 정한다: 300 → `5h`, 10080 → `1주`, 그 밖은 `<시간>h`. `ResetsAt`은 `x-codex-<p>-reset-at`(unix 초. 비었거나 틀리면 zero). `Plan`은 `x-codex-plan-type`, `Credits`는 `x-codex-credits-unlimited`가 `True`가 아니면 `x-codex-credits-balance` 원문. 창이 하나도 없으면 `false`.
-- Claude (`claude.Options`): `anthropic-ratelimit-unified-<k>-utilization`(0~1 수)이 있는 `k`마다 창 하나. `5h` → `5h`, `7d` → `1주`, `7d_oi` → `1주 · Fable`(Fable 요청에만 오며 `oauth/usage`의 `weekly_scoped` Fable 창과 같은 값이다. 헤더 이름에 모델 이름이 없으므로 라벨은 이 표가 정한다), 그 밖의 `k`는 버린다. `UsedPercent` = utilization × 100, `ResetsAt` = `-reset`(unix 초), `Severity` = `-status`가 `allowed`면 `normal`, `allowed_warning`이면 `warning`, 그 밖은 원문.
+- Codex (`CodexOptions`): `primary`·`secondary`마다, `x-codex-<p>-used-percent`가 0~100 수이고 `x-codex-<p>-window-minutes`가 0보다 큰 정수일 때만 창 하나. 라벨은 분으로 정한다: 300 → `5h`, 10080 → `1주`, 그 밖은 `<시간>h`. `ResetsAt`은 `x-codex-<p>-reset-at`(unix 초. 비었거나 틀리면 zero). `Plan`은 `x-codex-plan-type`, `Credits`는 `x-codex-credits-unlimited`가 `True`가 아니면 `x-codex-credits-balance` 원문. `CreditState`는 §17.39-2. 창이 하나도 없고 `CreditState`도 없으면 `false`.
+- Claude (`claude.Options`): `anthropic-ratelimit-unified-<k>-utilization`(0~1 수)이 있는 `k`마다 창 하나. `5h` → `5h`, `7d` → `1주`, `7d_oi` → `1주 · Fable`(Fable 요청에만 오며 `oauth/usage`의 `weekly_scoped` Fable 창과 같은 값이다. 헤더 이름에 모델 이름이 없으므로 라벨은 이 표가 정한다), 그 밖의 `k`는 그 요청 모델 전용 창 `<k> · <요청 모델 id>`(§17.39-1). `UsedPercent` = utilization × 100, `ResetsAt` = `-reset`(unix 초), `Severity` = `-status`가 `allowed`면 `normal`, `allowed_warning`이면 `warning`, 그 밖은 원문. `CreditState`는 `-overage-status`(§17.39-2).
 - xAI (`XAIOptions`): `x-ratelimit-limit-requests`·`x-ratelimit-remaining-requests` 짝과 `-tokens` 짝이 각각 정수이고 limit > 0이면 창 하나씩(`요청`, `토큰`, `UsedPercent = 100 × (1 − remaining/limit)`, `ResetsAt` zero).
 
 **조회 (새로고침 버튼, 결정 8).** `Client.Quota`:
@@ -1264,15 +1266,15 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 - xAI (`QuotaURL` = `https://cli-chat-proxy.grok.com/v1/billing?format=credits`): `config.creditUsagePercent`가 0~100 수면 창 하나. 라벨은 `config.currentPeriod.type`이 `USAGE_PERIOD_TYPE_WEEKLY`면 `1주`, 그 밖은 type 원문. `ResetsAt` = `config.currentPeriod.end`(RFC3339). `Plan`·`Credits`는 "". 요청·토큰 창은 헤더에서만 온다.
 - 조회 요청은 `Client`의 기존 인증 경로(만료면 refresh, 401이면 한 번 refresh 뒤 재시도, 오류 본문 scrub)를 쓴다. 응답 본문은 64KiB까지 읽는다. JSON 형식이 다르면 `ErrQuotaFormat`.
 
-**저장.** store 새 표 `quotas(provider TEXT PRIMARY KEY, observed_at TEXT, plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '', windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT)`. §17.14에서는 아래 API의 `provider` 인자와 이 열에 실제 계정 key(`codex`, `codex-2` 등)를 쓴다. 기존 행은 첫 계정의 값이며 schema는 바꾸지 않는다.
-- `SaveQuota(ctx, provider, q, at)` (조회 결과): plan·credits·windows를 통째로 바꾸고 `observed_at`을 쓰고 오류를 비운다.
-- `MergeQuota(ctx, provider, q, at) (bool, error)` (헤더): q의 창마다 같은 라벨의 창을 바꾸거나 더하고 다른 라벨의 창은 남긴다 (xAI의 `1주`는 조회에서, `요청`·`토큰`은 헤더에서 온다. Claude의 `1주 · Fable`은 Fable이 아닌 요청 동안 마지막 값으로 남는다). plan·credits는 비어 있지 않을 때만 바꾼다. 오류는 건드리지 않는다. 창(라벨·UsedPercent·ResetsAt·Severity)·plan·credits 중 하나라도 바뀌었으면 `observed_at`을 쓰고 `true`, 아니면 아무것도 쓰지 않고 `false` (매 응답마다 쓰지 않는다. 헤더로 갱신된 provider의 관측 시각은 "마지막으로 값이 바뀐 때"다).
+**저장.** store 새 표 `quotas(provider TEXT PRIMARY KEY, observed_at TEXT, plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '', windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT)`, §17.39-2가 `credit_state TEXT NOT NULL DEFAULT ''`를 더했다 (기존 DB는 열 때 더한다). §17.14에서는 아래 API의 `provider` 인자와 이 열에 실제 계정 key(`codex`, `codex-2` 등)를 쓴다. 기존 행은 첫 계정의 값이다.
+- `SaveQuota(ctx, provider, q, at)` (조회 결과): plan·credits·windows를 통째로 바꾸고 `observed_at`을 쓰고 오류를 비운다. `credit_state`는 비어 있지 않을 때만 바꾼다.
+- `MergeQuota(ctx, provider, q, at) (bool, error)` (헤더): q의 창마다 같은 라벨의 창을 바꾸거나 더하고 다른 라벨의 창은 남긴다 (xAI의 `1주`는 조회에서, `요청`·`토큰`은 헤더에서 온다. Claude의 `1주 · Fable`은 Fable이 아닌 요청 동안 마지막 값으로 남는다). plan·credits·`credit_state`는 비어 있지 않을 때만 바꾼다. 오류는 건드리지 않는다. 창(라벨·UsedPercent·ResetsAt·Severity)·plan·credits·`credit_state` 중 하나라도 바뀌었으면 `observed_at`을 쓰고 `true`, 아니면 아무것도 쓰지 않고 `false` (매 응답마다 쓰지 않는다. 헤더로 갱신된 provider의 관측 시각은 "마지막으로 값이 바뀐 때"다).
 - `SaveQuotaError(ctx, provider, msg, at)`: 오류와 `error_at`만 바꾸고 마지막 값은 남긴다. `Quotas(ctx)`는 provider 순 목록이다.
 
 **누가 언제 쓰나.** 셋 다 엔진 자식(`theora run --child`)이 쓴다. `theora ui`는 `quotas`를 읽기만 하고 provider에 한도 요청을 보내지 않는다.
 - **헤더.** `fileProvider.Complete`가 `Response.Quota`가 nil이 아니면 그 요청을 보낸 계정 key로 `MergeQuota`하고, `true`면 주입된 wake 주소(§17.8-2. production은 자기 자신의 7471)에 접속하고 닫는다. 엔진이 그 wake로 tick을 하나 돌고 끝에 `\n`을 쓰므로(§17.8-3) UI가 SSE `changed`를 보내고 페이지가 다시 읽는다. 저장·접속 실패는 WARN 한 줄이며 요청 결과에는 영향이 없다. 부모의 Maestro 질의(자식 없음)도 같은 코드를 지나며 접속 실패는 무시된다.
 - **새로고침.** UI `POST /quota/refresh`(본문 `{}`): 엔진이 `stopped`(17.11-1의 판정)면 409 `{"error":"엔진이 꺼져 있다"}`. 아니면 `.theora/runtime/quota`(빈 파일, 0600)를 만들고 7471에 접속한 뒤 `{}`. 자식은 `stop` 파일을 보는 자리(wake를 받을 때와 tick마다, 17.11-1)에서 이 파일도 보고, 있으면 지운 뒤 조회 작업이 돌고 있지 않을 때만 goroutine 하나로 시작한다 (돌고 있으면 그 작업이 요청을 덮는다). 작업은 auth 파일이 있는 계정마다 차례로 그 계정의 기존 `Client.Quota`(계정당 15초 ctx)를 부른다. 모델 요청용 계정 선택(cooldown·거부 상태)과 무관하며 삭제된 계정은 건너뛴다. 성공은 해당 key로 `SaveQuota`, 실패는 같은 key로 `SaveQuotaError`(scrub한 오류 한 줄, 마지막 성공 값 유지)를 쓴 뒤 끝에 wake 주소에 한 번 접속한다. 자식의 실행 ctx(정지·교체)가 취소되면 함께 멈추며, 엔진의 종료 대기는 이 goroutine도 기다린다. 부모가 자식을 바꾸는 동안 만든 파일은 새 자식이 처음 볼 때 처리된다.
-- 주기 조회는 없다. 엔진이 어떤 provider를 쓰지 않는 동안 그 값은 마지막 관측 시각과 함께 남는다.
+- 주기 조회는 §17.39-4가 정한다 (건너뛰는 창이 있는 계정만 10분마다). 그 밖에 엔진이 어떤 provider를 쓰지 않는 동안 그 값은 마지막 관측 시각과 함께 남는다.
 
 **refresh는 엔진만 한다 (결정 9).** token refresh(만료 60초 전, 401 시 한 번. §8.1)는 `Client`로 요청하는 엔진 자식만 한다 (부모의 Maestro 질의는 자식이 없을 때만 돈다, §17.5). `theora ui`가 auth 파일로 하는 일은 읽기(연결 상태·만료 시각), 아래 모델 후보 조회(refresh 없음), 로그인 저장·`Logout`뿐이다. 그래서 프로세스 간 lock은 없다. 프로세스 안에서는 **계정 key당 `Auth` 객체가 엔진 자식의 수명 동안 하나**이고 refresh·파일 다시 읽기·§17.12의 UA 갱신이 모두 그 `Auth`의 mutex 하나로 직렬화된다: `fileProvider`는 계정마다 `Auth`·`Client`를 처음 한 번만 만든다. 계정 객체 생성·Reload는 계정별 mutex로 직렬화하고, provider mutex는 순서 캐시와 계정 객체 목록에만 쓴다. 모델·한도·UA의 요청 I/O는 provider mutex 밖에서 한다. auth 파일의 mtime이 바뀌면(자기 refresh 저장, UI의 새 로그인) 새 객체를 만들지 않고 `Auth.Reload`가 mutex 안에서 파일 값을 받아들인다 (진행 중인 refresh가 있으면 그것이 끝난 뒤. 그 refresh의 저장은 아래 저장 직전 확인이 버린다). 파일이 없으면 `client`는 지금처럼 not logged in이며 객체는 남는다 (다시 연결되면 `Reload`). `Options`가 auth에서 만든 값(codex의 account id 헤더, claude의 User-Agent)은 요청마다 `Auth`의 현재 값을 읽는다. 모델 요청·새로고침 조회·UA 갱신은 모두 이 `Client`를 쓴다. 남는 경합은 UI의 로그인·연결 해제와 엔진의 refresh가 겹치는 경우 하나이며 저장 직전 확인으로 줄인다: `Auth.Refresh`는 새 token을 저장하기 직전 파일을 다시 읽어, 파일이 없으면(연결 해제) 저장하지 않고 `ErrNotLoggedIn`을 감싼 `ErrProviderRejected`로 끝내고(`ErrProviderRejected`에 원인 필드와 `Unwrap`을 더한다. 해제한 파일을 refresh가 다시 만들지 않게), 파일의 `refresh_token`이 이번 교환에 쓴 값과 다르면(그 사이 새 로그인) 저장하지 않고 파일의 값을 메모리에 받아들인다. 확인과 rename 사이의 짧은 틈은 알려진 한계다 (사람의 연결 동작과 겹칠 때만이며 다시 연결하면 풀린다).
 
@@ -1440,27 +1442,26 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 #### 17.14-2 전환 (엔진 자식의 `fileProvider`)
 
 - **계정 상태.** `fileProvider`는 계정마다 `Auth`·`Client` 하나(§17.11-3의 provider당 `Auth` 하나가 계정당 하나가 된다)와 메모리 상태 둘을 갖는다: `exhausted_until`(시각)과 `rejected`(참·거짓). 상태는 `fileProvider`의 mutex 안에서 바꾸고, 요청은 mutex 밖에서 보낸다. 시계는 주입한다. key는 다시 쓰이지 않으므로(17.14-1) 늦게 도착한 결과는 그 요청을 보낸 계정의 상태만 바꾼다.
-- **고르기.** 요청마다 `accounts.json`(mtime이 바뀌었을 때만 다시 읽는다)의 순서대로 **쓸 수 있는** 첫 계정을 고른다. 쓸 수 있다 = auth 파일이 있고, `exhausted_until`이 지났고, `rejected`가 아니다. `rejected`는 엔진 자식이 다시 시작할 때만 지워진다 (같은 key에 다시 로그인하는 경로는 없다. 다시 로그인하면 새 key다).
+- **고르기.** 요청마다 `accounts.json`(mtime이 바뀌었을 때만 다시 읽는다)의 순서대로 **쓸 수 있는** 첫 계정을 고른다. 쓸 수 있다 = auth 파일이 있고, `exhausted_until`이 지났고, `rejected`가 아니고, 사용량 창이 그 모델을 막지 않는다(§17.39-3). `rejected`는 엔진 자식이 다시 시작할 때만 지워진다 (같은 key에 다시 로그인하는 경로는 없다. 다시 로그인하면 새 key다).
 - **결과.**
   - 성공: 그 계정이 그 provider의 `active`다.
-  - `ErrAccountExhausted`(17.14-3): `exhausted_until` = 그 `Until`과 지금 + 1시간 중 이른 값(zero면 지금 + 10분)으로 두고 다음 쓸 수 있는 계정으로 **같은 요청**을 보낸다.
+  - 사용량 때문에 끝난 시도(`ErrQuotaReached`, 아래 사용량 SSE failed): §17.39-3. `accounts.state`를 바꾸지 않고 그 (계정, 모델) 또는 일시적 거절이면 이번 `Complete`의 그 계정만 시도한 것으로 둔 채 다음 계정·항목으로 **같은 요청**을 보낸다.
   - `ErrProviderRejected`(모든 상태 코드, refresh 실패 — refresh의 5xx·연결 실패도 지금 이 오류다 — 파일 없음·형식 오류 포함): `rejected`로 두고 다음 계정으로 같은 요청을 보낸다. `ErrModelUnsupported`(HTTP 400 본문 `model is not supported`)는 거부가 아니다. 그 계정의 소진으로 둔다: `exhausted_until` = 지금 + 1시간, `accounts.state`의 `state` `exhausted`, `reason` `model_unsupported: <본문>`(200자), WARN `provider model unsupported`(provider, account, model, 본문 첫 200자). 다음 계정·다음 항목으로 같은 요청을 보내고, 1시간 뒤 그 계정을 다시 시도한다 (§17.19-1). 그 밖의 요청 자체가 틀린 400이면 다음 계정도 거부하므로 결국 모든 계정이 거부가 되고 지금처럼 auth pause다. 사용자가 설정을 고치고 엔진을 다시 시작하면 메모리의 `rejected`는 사라진다 (아래 `accounts.state`는 거부를 되살리지 않는다).
-  - 오류 없이 돌아온 응답 중 `Status == "failed"`이고 `ErrorCode`가 `context_length_exceeded`가 아닌 것(SSE `response.failed`): engine이 auth pause로 관측하는 조건(§16.3, `core/engine/provider.go`)과 같으므로 계정 문제로 다룬다. `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`면 소진(`Until` zero → 지금 + 10분), 그 밖이면 거부로 두고 다음 계정으로 같은 요청을 보낸다. 다음 계정이 응답하면 engine은 그 응답만 보므로 pause하지 않는다.
+  - 오류 없이 돌아온 응답 중 `Status == "failed"`이고 `ErrorCode`가 `context_length_exceeded`가 아닌 것(SSE `response.failed`): engine이 auth pause로 관측하는 조건(§16.3, `core/engine/provider.go`)과 같으므로 계정 문제로 다룬다. `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`면 사용량 정지(§17.39-3. 조회 후 판단하며 `failed`인 채로 돌려주지 않는다), 그 밖이면 거부로 두고 다음 계정으로 같은 요청을 보낸다. 다음 계정이 응답하면 engine은 그 응답만 보므로 pause하지 않는다.
   - 그 밖의 오류(`ErrContextOverflow`, 모델 요청의 5xx·연결 실패로 끝난 `ErrProviderUnavailable`, ctx 취소)와 `context_length_exceeded` 응답: 그대로 돌려준다. 다른 계정으로 바꿔도 낫지 않는다.
-- **쓸 수 있는 계정이 없으면** 하나라도 `exhausted_until`이 남은 계정이 있을 때 가장 이른 시각을 담은 `ErrAccountExhausted`를 돌려준다 (agent loop는 `provider_unavailable`로 분류하고 §4.4의 백오프. 리셋 시각이 지나면 그 계정이 다시 쓸 수 있게 된다). 아니면 이번 `Complete`의 마지막 결과(`ErrProviderRejected` 또는 failed 응답)를 그대로 돌려주고, 이번에 아무 계정도 시도하지 못했으면 `not logged in` `ErrProviderRejected`다 (auth pause). 한 번의 `Complete`에서 같은 계정을 두 번 쓰지 않는다.
+- **쓸 수 있는 계정이 없으면** 하나라도 사용량(§17.39-3) 또는 모델 미지원으로 막힌 대상이 있을 때 아는 가장 이른 시각(건너뛰게 한 창의 리셋과 `exhausted_until` 중. 일시적 거절만이면 zero)을 담은 `ErrAccountExhausted`를 돌려준다 (agent loop는 `provider_unavailable`로 분류하고 §4.4의 백오프). 아니면 이번 `Complete`의 마지막 결과(`ErrProviderRejected` 또는 failed 응답)를 그대로 돌려주고, 이번에 아무 계정도 시도하지 못했으면 `not logged in` `ErrProviderRejected`다 (auth pause). 한 번의 `Complete`에서 같은 계정을 두 번 쓰지 않는다. 단 사용량으로 끝난 시도는 그 (계정, 모델)만 시도한 것으로 두어 같은 계정을 목록의 다른 모델에 다시 쓸 수 있다 (§17.39-3).
 - **auth pause 해제.** engine의 `authTime`(§16.3)은 역할 목록의 모든 provider의 auth 파일(`<provider>-auth.json`과 `<provider>-auth-*.json`) mtime 중 가장 늦은 값이다 (§17.15-3). 그래서 계정을 더하면(새 key) 풀린다.
 - **같은 run을 이어 가기.** 전환은 `fileProvider.Complete` 안에서 일어나므로 agent loop와 run은 그대로이고 그 요청만 다른 계정으로 간다 (prompt cache는 계정마다 따로이므로 전환 직후 요청은 cache miss다). Codex·xAI의 `reasoning` item(`encrypted_content`)은 그것을 만든 계정의 조직 밖에서 풀리지 않을 수 있다 (관측 아님). 그래서 `fileProvider`는 CacheKey(비면 RunID)마다 마지막으로 쓴 계정과 "전환됨" 여부를 기억하고 `accounts.state`의 `cache_keys`에 남긴다 (엔진이 다시 시작해도 §17.2로 이어 간 run은 events에서 옛 계정의 reasoning item을 되살리므로 기록이 재시작을 넘어야 한다). 같은 CacheKey의 요청이 기록과 다른 계정 또는 다른 모델로 가면 그 CacheKey를 전환됨으로 바꾼다. `cache_keys`에는 `model`도 쓰고, model이 없는 기존 기록은 기록 없음으로 본다 (§17.15-4). 기록이 없는데(이 기능 전에 시작한 run, 7일이 지나 버린 기록) 요청에 `reasoning` item이 있으면 그 item을 만든 계정을 알 수 없으므로 보수적으로 전환됨으로 기록한다. 기록이 없고 reasoning item도 없으면(attempt의 첫 요청) 지금 계정을 기록한다. 전환된 CacheKey의 codex·xai 요청에서는 `Kind == "reasoning"` item을 모두 빼고 보낸다 (그 CacheKey의 남은 요청 동안. events에 남는 요청 원문은 agent loop의 것 그대로다). Claude 대상은 전환 여부와 관계없이 다른 provider의 reasoning만 빼고, Raw.type이 `thinking`·`redacted_thinking`인 자기 block은 그대로 둔다 (§17.15 관측). 다른 계정이 그것을 거부하면 위 거부 규칙대로 다음 계정으로 가거나 auth pause가 되며, 운영 세션이 원문을 이 절에 적고 고친다.
-- **기록.** 전환마다 INFO `provider account switch`(provider, from, to, reason `exhausted`·`rejected`, 거부 본문의 scrub한 첫 200자)를 남기고 `accounts.state`(아래)를 쓴 뒤 wake 주소에 접속한다 (§17.11-3의 한도 저장 뒤 wake와 같다). Telegram 알림은 없다 (§17.11 결정 5의 한도 경고 제외와 같은 이유).
-- **`accounts.state`.** `.theora/data/accounts.state` (0600, temp+rename): `{"accounts":{"<key>":{"state":"active"|"exhausted"|"rejected","until":"<RFC3339, exhausted만>","reason":"<한 줄>","at":"<RFC3339>"}},"cache_keys":{"<CacheKey>":{"account":"<key>","model":"<model>","switched":<bool>,"at":"<RFC3339>"}}}`. `fileProvider`가 계정 상태가 바뀌거나 CacheKey 기록이 새로 생기거나 바뀔 때만 쓴다 (run마다 첫 요청에 한 번, 전환 때 한 번). 쓸 때 `at`이 7일보다 오래된 `cache_keys` 항목은 버린다. 엔진 자식이 시작할 때 이 파일을 읽어 `until`이 아직 지나지 않은 `exhausted`와 `cache_keys` 전부를 되살리고(재빌드 교체마다 소진된 계정을 다시 두드리지 않고, 이어 간 run의 전환 기록을 잃지 않게) 나머지 계정 항목은 버린 뒤 다시 쓴다. UI는 읽기만 한다. 쓰기 실패는 WARN 한 줄이며 전환에는 영향이 없다.
+- **기록.** 전환마다 INFO `provider account switch`(provider, from, to, reason `exhausted`·`rejected`·`quota`(§17.39-3), 거부 본문의 scrub한 첫 200자)를 남기고 `accounts.state`(아래)를 쓴 뒤 wake 주소에 접속한다 (§17.11-3의 한도 저장 뒤 wake와 같다). Telegram 알림은 없다 (§17.11 결정 5의 한도 경고 제외와 같은 이유).
+- **`accounts.state`.** `.theora/data/accounts.state` (0600, temp+rename): `{"accounts":{"<key>":{"state":"active"|"exhausted"|"rejected","until":"<RFC3339, exhausted만>","reason":"<한 줄>","at":"<RFC3339>"}},"cache_keys":{"<CacheKey>":{"account":"<key>","model":"<model>","switched":<bool>,"at":"<RFC3339>"}}}`. `fileProvider`가 계정 상태가 바뀌거나 CacheKey 기록이 새로 생기거나 바뀔 때만 쓴다 (run마다 첫 요청에 한 번, 전환 때 한 번). 쓸 때 `at`이 7일보다 오래된 `cache_keys` 항목은 버린다. 엔진 자식이 시작할 때 이 파일을 읽어 `until`이 아직 지나지 않은 `exhausted` 중 `reason`이 `model_unsupported: `로 시작하는 것(§17.39-3. 사용량은 `quotas` 표가 재시작을 넘는다)과 `cache_keys` 전부를 되살리고(재빌드 교체마다 막힌 계정을 다시 두드리지 않고, 이어 간 run의 전환 기록을 잃지 않게) 나머지 계정 항목은 버린 뒤 다시 쓴다. UI는 읽기만 한다. 쓰기 실패는 WARN 한 줄이며 전환에는 영향이 없다.
 
 #### 17.14-3 한도 소진 판정 (`core/codex`)
 
-- `type ErrAccountExhausted struct { Until time.Time; Body string }`. `Unwrap`은 `ErrProviderUnavailable`이다 (전환할 계정이 없을 때 agent loop의 분류가 지금과 같다). `Body`는 scrub한 응답 본문이다.
-- `Options.Limit func(h http.Header, body []byte) error`. `Client.complete`가 429를 받으면 본문을 64KiB까지 읽어 hook에 넘긴다. hook이 오류를 돌려주면 재시도 없이 그 오류로 끝난다. `nil`이면 지금처럼 백오프 재시도다.
-  - Codex(`CodexOptions`): 본문 `error.type`이 `usage_limit_reached`면 `ErrAccountExhausted{Until: error.resets_at}`(unix 초. 없거나 틀리면 `x-codex-primary-reset-at`, 그것도 없으면 zero). `usage_not_included`면 `ErrProviderRejected{Status: 429}`다 (그 계정의 구독에 Codex가 없다. 다시 로그인하기 전에는 낫지 않는다).
-  - Claude(`claude.Options`): 헤더 `anthropic-ratelimit-unified-status`가 `rejected`면 `ErrAccountExhausted{Until: anthropic-ratelimit-unified-reset}`(unix 초. 없으면 zero).
-  - xAI: hook 없음.
-- **fallback.** 429로 재시도 한도(§8.2의 5회)에 닿으면 `ErrProviderUnavailable` 대신 `ErrAccountExhausted{Until: zero}`다. 마지막 실패가 5xx·연결 실패면 지금처럼 `ErrProviderUnavailable`이다 (provider 장애는 계정을 바꿔도 낫지 않는다). 계정이 하나뿐이면 이 fallback의 10분 표시 동안 그 provider 요청은 네트워크 없이 바로 `provider_unavailable`이 된다 (지금은 1분부터의 백오프. 알려진 차이다).
+- `type ErrAccountExhausted struct { Until time.Time; Body string }`. `Unwrap`은 `ErrProviderUnavailable`이다 (전환할 계정이 없을 때 agent loop의 분류가 지금과 같다). `Body`는 scrub한 응답 본문이다. §17.39-3 뒤로는 `fileProvider`가 쓸 수 있는 대상이 없을 때만 만든다. 429의 사용량 정지는 `ErrQuotaReached{Quota, Body}`(`Unwrap`은 `ErrProviderUnavailable`)다.
+- `Options.Limit func(h http.Header, body []byte) error`. `Client.complete`가 429를 받으면 본문을 64KiB까지 읽어 hook에 넘긴다. hook이 오류를 돌려주거나 그 429의 헤더 창 중 `UsedPercent` ≥ 100인 것이 있으면 재시도 없이 끝난다 (§17.39-3). 아니면 지금처럼 백오프 재시도다.
+  - Codex(`CodexOptions`): 본문 `error.type`이 `usage_limit_reached`면 `ErrQuotaReached`(창은 그 429의 헤더). `usage_not_included`면 `ErrProviderRejected{Status: 429}`다 (그 계정의 구독에 Codex가 없다. 다시 로그인하기 전에는 낫지 않는다).
+  - Claude·xAI: hook 없음. 헤더 창의 100%가 사용량 정지다 (§17.39 관측의 Fable 429는 `unified-status: rejected`이지만 판단은 창으로 한다).
+- 429로 재시도 한도(§8.2의 5회)에 닿으면 다른 실패와 같이 `ErrProviderUnavailable`이다 (`ErrAccountExhausted{Until: zero}` fallback은 §17.39-3이 없앴다). 오류와 함께 돌려주는 `Response.Quota`는 그동안의 429 헤더 누적값이다.
 
 #### 17.14-4 한도와 화면
 
@@ -1496,9 +1497,9 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 1. 역할마다 모델 목록(provider·모델·effort·service_tier)을 우선순위 순서로 둔다. 앞 모델을 쓸 수 없으면 다음 모델로 **같은 요청**을 보내고, 앞 모델을 다시 쓸 수 있게 되면 앞 모델로 돌아온다. implementer의 목록은 xAI `grok-4.7` high → Codex `gpt-6-luna` high → Codex `gpt-6.1-sol` high이며 Codex는 `service_tier` `"default"`(fast 끔)다. grok과 luna가 둘 다 괜찮으면 grok을 먼저 쓰고 grok 사용량이 다 되면 luna로 넘긴다 (luna가 더 싸다). 둘 다 품질이 낮으면 sol이 implementer를 맡는다. 이 품질 판단은 사람·운영 세션이 설정으로 바꾼다.
 2. 계정과 모델: 계정 aId1 → aId2는 사용량 fallback(§17.14), 모델 aModel1 → bModel1은 모델 fallback이다. bModel1을 쓰는 계정은 b provider 계정(bId1, bId2)의 우선순위로 고른다. 그래서 한 모델의 provider 계정을 우선순위대로 다 쓴 뒤 다음 모델로 간다.
 3. 소진뿐 아니라 거부(구독 만료의 400 모델 거부, 로그인 안 됨, refresh 실패)도 다음 모델로 넘긴다. 모든 모델이 거부하면 지금처럼 auth pause다.
-4. 소진은 오류를 받고 판정한다 (§17.14-3). 한도 헤더·조회 값(§17.11-3)으로 미리 건너뛰지 않는다. 리셋 시각은 바뀔 수 있다.
+4. 소진은 오류를 받고 판정한다 (§17.14-3). 한도 헤더·조회 값(§17.11-3)으로 미리 건너뛰지 않는다. 리셋 시각은 바뀔 수 있다. 사용량 판단은 §17.39가 바꿨다.
 5. 설정은 역할 값을 목록으로 쓴다. 기존 object는 길이 1 목록으로 읽는다.
-6. 소진·거부 상태는 §17.14대로 **계정 단위**다. 한 계정이 어느 모델에서 소진·거부되면 그 계정을 목록의 다른 모델에도 쓰지 않고 바로 다음 계정으로 간다. 2026-10-07의 400 모델 거부(§17.14 관측)는 플랜이 pro에서 free로 바뀌어 그 계정이 모델 접근 권한을 잃은 것이며, 이런 일은 드물다. 그래서 같은 계정으로 다른 모델을 하나씩 시도하기보다 다음 계정으로 넘기는 편이 낫다.
+6. 소진·거부 상태는 §17.14대로 **계정 단위**다. 한 계정이 어느 모델에서 소진·거부되면 그 계정을 목록의 다른 모델에도 쓰지 않고 바로 다음 계정으로 간다. 2026-10-07의 400 모델 거부(§17.14 관측)는 플랜이 pro에서 free로 바뀌어 그 계정이 모델 접근 권한을 잃은 것이며, 이런 일은 드물다. 그래서 같은 계정으로 다른 모델을 하나씩 시도하기보다 다음 계정으로 넘기는 편이 낫다. 사용량 판단은 §17.39가 바꿨다.
 
 #### 17.15-1 설정
 
@@ -1525,10 +1526,10 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 #### 17.15-3 고르기 (엔진 자식의 `fileProvider`)
 
 §17.14-2를 다음처럼 넓힌다.
-- 한 `Complete` 안에서 목록 항목을 순서대로 본다. 항목마다 그 provider의 계정을 `accounts.json` 순서로 보고, **쓸 수 있는** 첫 계정에 그 항목의 모델·effort·service_tier로 요청을 보낸다. 결과 처리(성공, `ErrAccountExhausted`, `ErrProviderRejected`, SSE failed 응답, 그 밖의 오류)는 §17.14-2와 같다. 소진·거부면 같은 항목의 다음 계정으로 같은 요청을 보내고, 그 항목에 쓸 수 있는 계정이 더 없으면 **다음 항목**으로 넘어간다. 그 밖의 오류(`ErrContextOverflow`, 모델 요청의 5xx·연결 실패, ctx 취소)와 `context_length_exceeded` 응답은 다음 항목으로 넘기지 않고 그대로 돌려준다.
-- **상태는 계정마다 둔다 (결정 6).** §17.14-2의 `exhausted_until`·`rejected`는 계정 key 단위 그대로다. 앞 항목에서 소진·거부로 표시된 계정은 뒤 항목에서도 쓸 수 없다 (예: `gpt-6-luna@codex`가 거부되면 같은 요청은 `gpt-6-luna@codex-2`로 간다. `codex-2`도 거부되면 codex 계정이 모두 막혔으므로 `gpt-6.1-sol`은 시도하지 않고 목록이 끝난다).
-- **앞 모델로 돌아오기.** 요청마다 목록 첫 항목부터 보므로, 앞 항목 provider의 계정이 `exhausted_until`을 지나면 다음 요청은 다시 앞 항목으로 간다. 리셋 시각은 바뀔 수 있으므로(결정 4) `exhausted_until`은 오류의 `Until`과 지금 + 1시간 중 이른 값으로 둔다 (zero면 §17.14-2대로 지금 + 10분). 다시 보낸 요청이 또 소진이면 다시 표시하고 다음으로 넘어간다. `rejected`는 §17.14-2대로 엔진 자식이 다시 시작할 때만 지워진다.
-- **쓸 수 있는 것이 없으면** §17.14-2의 규칙을 목록 전체에 적용한다. `exhausted_until`이 남은 계정이 하나라도 있으면 가장 이른 시각을 담은 `ErrAccountExhausted`를 돌려준다 (`provider_unavailable` 백오프). 없으면 이번 `Complete`의 마지막 결과(거부 또는 failed 응답 → auth pause)를 돌려준다. 아무것도 시도하지 못했으면 첫 항목 provider의 `not logged in` `ErrProviderRejected`다. 한 `Complete`에서 같은 계정을 두 번 쓰지 않는다.
+- 한 `Complete` 안에서 목록 항목을 순서대로 본다. 항목마다 그 provider의 계정을 `accounts.json` 순서로 보고, **쓸 수 있는** 첫 계정에 그 항목의 모델·effort·service_tier로 요청을 보낸다. 결과 처리(성공, `ErrQuotaReached`·사용량 SSE failed(§17.39-3), `ErrProviderRejected`, 그 밖의 SSE failed 응답, 그 밖의 오류)는 §17.14-2와 같다. 사용량·모델 미지원·거부면 같은 항목의 다음 계정으로 같은 요청을 보내고, 그 항목에 쓸 수 있는 계정이 더 없으면 **다음 항목**으로 넘어간다. 그 밖의 오류(`ErrContextOverflow`, 모델 요청의 5xx·연결 실패, ctx 취소)와 `context_length_exceeded` 응답은 다음 항목으로 넘기지 않고 그대로 돌려준다.
+- **상태는 계정마다 둔다 (결정 6).** §17.14-2의 `exhausted_until`(모델 미지원)·`rejected`는 계정 key 단위 그대로다. 앞 항목에서 모델 미지원·거부로 표시된 계정은 뒤 항목에서도 쓸 수 없다 (예: `gpt-6-luna@codex`가 거부되면 같은 요청은 `gpt-6-luna@codex-2`로 간다. `codex-2`도 거부되면 codex 계정이 모두 막혔으므로 `gpt-6.1-sol`은 시도하지 않고 목록이 끝난다). 사용량은 계정 상태가 아니다: 창이 적용되는 (계정, 모델)만 건너뛰고, 사용량으로 끝난 시도는 그 (계정, 모델)만 시도한 것으로 둔다 (§17.39-3).
+- **앞 모델로 돌아오기.** 요청마다 목록 첫 항목부터 보므로, 앞 항목을 막던 것이 풀리면 다음 요청은 다시 앞 항목으로 간다. 사용량은 창의 `ResetsAt`이 지나거나 새 응답·조회가 100% 미만을 주면 풀린다 (§17.39-3). 모델 미지원의 `exhausted_until`은 지금 + 1시간이다 (§17.19-1). `rejected`는 §17.14-2대로 엔진 자식이 다시 시작할 때만 지워진다.
+- **쓸 수 있는 것이 없으면** §17.14-2의 규칙을 목록 전체에 적용한다. 대상 중 하나라도 사용량 또는 모델 미지원으로 막혔으면 아는 가장 이른 시각(없으면 zero)을 담은 `ErrAccountExhausted`를 돌려준다 (`provider_unavailable` 백오프). 없으면 이번 `Complete`의 마지막 결과(거부 또는 failed 응답 → auth pause)를 돌려준다. 아무것도 시도하지 못했으면 첫 항목 provider의 `not logged in` `ErrProviderRejected`다. 한 `Complete`에서 같은 계정을 두 번 쓰지 않는다 (사용량으로 끝난 시도는 같은 (계정, 모델)을 두 번 쓰지 않는다).
 - **auth pause 해제.** engine의 auth pause(§16.3·§17.14-2)는 그 역할 목록에 든 **모든 provider**의 auth 파일 mtime 중 가장 늦은 값을 본다.
 - **시작 검사.** 지금 `theora run`(`assembleRunDeps`)은 역할 provider마다 `fileProvider.client`를 만들어 보고 자격 파일이 없으면 시작하지 않는다. 이를 역할마다 "목록의 provider 중 하나라도 `client`를 만들 수 있으면 통과"로 바꾼다 (첫 항목 provider의 자격이 없어도 둘째 항목으로 일한다. 셋 다 없으면 지금과 같은 오류). 빠진 provider는 INFO 한 줄로 남긴다. Codex 카탈로그(§17.1)는 codex 자격이 있을 때만 읽고 없으면 표로 간다 (지금 규칙 그대로).
 
@@ -1542,7 +1543,7 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 
 #### 17.15-5 기록과 화면
 
-- **log.** 모델이 바뀔 때마다 INFO `provider model switch`(run, cache_key, from·to `<provider>/<model>@<account key>`, reason `exhausted`·`rejected`, 거부 본문을 scrub한 첫 200자)를 남긴다. 계정만 바뀐 경우는 §17.14-2의 `provider account switch`다. 둘 다 `accounts.state`를 쓰고 wake한다.
+- **log.** 모델이 바뀔 때마다 INFO `provider model switch`(run, cache_key, from·to `<provider>/<model>@<account key>`, reason `exhausted`·`rejected`·`quota`(§17.39-3), 거부 본문을 scrub한 첫 200자)를 남긴다. 계정만 바뀐 경우는 §17.14-2의 `provider account switch`다. 둘 다 `accounts.state`를 쓰고 wake한다.
 - **`accounts.state`.** 계정 상태의 형식과 규칙은 §17.14-2 그대로이며, `cache_keys` 항목에 `model`만 더한다 (17.15-4).
 - **`theora log`와 콘솔 로그.** `model_response` 요약 앞에 `<provider>/<model>@<account key>`를 붙인다 (§17.11-5의 요약 규칙. 세 값이 없는 이전 event에는 붙이지 않는다).
 - **사용량.** 사용량 화면에 네 번째 탭 `모델별`을 더한다. `model_response` event의 `Provider`·`Model`별, 그리고 그 event와 `provider_tried` note의 `Tried` 배열 항목별로 (`Tried`가 JSON null이거나 배열이 아니면 항목이 없다) uncached 입력·전체 입력·출력·응답 수를 합해 보이며(`store.ModelUsage`), `Model`이 없는 이전 event는 `기록 전` 한 행이다. `runs`와 `theora usage` CLI는 바꾸지 않는다.
@@ -1611,7 +1612,7 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 
 1. **일시적 failed 응답은 5xx와 같다.** `Client`가 받은 SSE `response.failed`의 `error.code`가 `server_is_overloaded`(관측) 또는 `server_error`(Responses API의 서버 오류 code)면, §8.2의 408·5xx와 같은 재시도 루프로 같은 본문을 다시 보낸다 (2,4,8,16,32s, 최대 5회). 열린 스트림의 끊김 `ErrStreamBroken`도 이 루프를 공유하는 세 번째 경우이며, 부분 items·usage를 버리고 재시도 뒤에만 빈 `Response{}`와 `ErrProviderUnavailable`로 끝낸다 (§17.30). 한도에 닿으면 빈 `Response{}`와 `ErrProviderUnavailable`(오류 문구에 code와 scrub한 message)이다. 그 failed 응답은 `Status`·`Items`·`Usage` 모두 버린다 (관측 Usage 0. `Status`가 `failed`로 남으면 engine `observedProvider`가 오류와 별개로 auth pause를 건다). 그래서 agent loop는 `provider_unavailable`(§4.4 backoff, §17.16으로 같은 attempt를 잇는다)로 끝내고, engine은 auth pause를 걸지 않으며, `fileProvider`는 §17.14-2의 "그 밖의 오류"로 계정을 바꾸지 않고 상태도 쓰지 않은 채 그대로 돌려준다 (provider 장애는 계정을 바꿔도 낫지 않는다). 다른 code의 failed 응답은 지금 규칙 그대로다 (§8.2·§17.14-2).
 2. **모델 미지원은 인증 실패가 아니다.** `codex`에 `type ErrModelUnsupported struct{ Status int; Body string }`를 두고 `Unwrap`은 `ErrProviderUnavailable`이다 (`ErrProviderRejected`가 아니다). `Client`의 HTTP 400 응답 본문에 `model is not supported`가 있으면 재시도 없이 이 오류다 (Body는 scrub한 본문. Claude의 `prompt is too long` 판정과 같은 자리). 다른 400·401·403·404는 지금처럼 `ErrProviderRejected`다.
-3. **`fileProvider`.** `accountOutcome`은 `ErrModelUnsupported`를 그 계정의 **소진**으로 다룬다: `exhausted_until` = 지금 + 1시간(§17.14-2의 상한), `accounts.state`의 `state` `exhausted`, `reason` `model_unsupported: <본문>`(§17.14-2의 200자 규칙). 상태가 계정 단위인 것(§17.15 결정 6: 플랜이 바뀌어 모델 권한을 잃은 계정은 다음 계정으로 넘긴다), 같은 요청을 다음 계정·다음 항목으로 보내는 것, 쓸 수 있는 계정이 없으면 가장 이른 `Until`의 `ErrAccountExhausted`(`provider_unavailable` backoff)인 것, 1시간 뒤 그 계정을 다시 시도하는 것은 소진과 같다. 표시할 때마다 WARN `provider model unsupported`(provider, account, model, 본문 첫 200자) 한 줄을 남긴다. 설정 화면 배지는 `한도 소진 · <until>까지`로 보인다 (알려진 차이. 사유는 `accounts.state`의 `reason`에 있다).
+3. **`fileProvider`.** `accountOutcome`은 `ErrModelUnsupported`를 그 계정의 **소진**으로 다룬다: `exhausted_until` = 지금 + 1시간(§17.14-2. §17.39-3 뒤로 `exhausted`는 모델 미지원에만 남는다), `accounts.state`의 `state` `exhausted`, `reason` `model_unsupported: <본문>`(§17.14-2의 200자 규칙). 상태가 계정 단위인 것(§17.15 결정 6: 플랜이 바뀌어 모델 권한을 잃은 계정은 다음 계정으로 넘긴다), 같은 요청을 다음 계정·다음 항목으로 보내는 것, 쓸 수 있는 계정이 없으면 가장 이른 `Until`의 `ErrAccountExhausted`(`provider_unavailable` backoff)인 것, 1시간 뒤 그 계정을 다시 시도하는 것은 §17.14-2·§17.15-3의 규칙이다. 표시할 때마다 WARN `provider model unsupported`(provider, account, model, 본문 첫 200자) 한 줄을 남긴다. 설정 화면 배지는 `한도 소진 · <until>까지`로 보인다 (알려진 차이. 사유는 `accounts.state`의 `reason`에 있다).
 4. **결과.** auth pause(§4.4 `provider_rejected`)는 로그인 안 됨·refresh 실패·그 밖의 400·401·403·404·다른 code의 failed 응답에만 남는다. 모델 이름 오타처럼 설정이 틀린 경우도 이제 auth pause가 아니라 1시간 간격의 재시도·backoff와 WARN이 된다 (설정을 고치고 엔진을 다시 시작하는 것은 같다).
 
 #### 17.19-2 round 1 findings (`core/agent`, `roles/implementer`)
@@ -2503,9 +2504,132 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 
 **사용자 요청 (2026-10-10).** 사용량 › 계정별과 설정 › Provider 계정을 두 곳에서 나눠 볼 필요가 없다. Provider 계정의 상세는 그대로 두고 사용량·리셋 열만 더한다. 클릭 없이 보인다.
 
-- **Provider 계정 표.** 열은 `계정 / 상세 / 사용량 / 리셋 / 동작`이다. 열 머리는 새로고침 버튼 아래 한 번(`.provider-head`)이고 그 아래에 Codex·Claude·xAI 묶음이 온다 (묶음별 thead는 열 폭·스크린리더용으로 남기고 시각적으로 숨긴다). `사용량`·`리셋` 칸은 `views.js quotaCells(q)`가 그린다: 연결된 계정의 창마다 `quota-line`(창 칩, 막대, 굵은 %, 값)과 `reset-line`(창 칩 + `resetText`), 창이 없거나 연결 안 됨이면 `한도 정보 없음` / `—`. 상세 칸(사용 중 배지, account id, 토큰·구독 만료, 오류)은 바뀌지 않는다.
+- **Provider 계정 표.** 열은 `계정 / 사용량 / 리셋 / 상세 / 동작`이다 (사용자 결정 2026-10-10 2차: 상세보다 한도를 먼저 본다). 열 머리는 새로고침 버튼 아래 한 번(`.provider-head`)이고 그 아래에 Codex·Claude·xAI 묶음이 온다 (묶음별 thead는 열 폭·스크린리더용으로 남기고 시각적으로 숨긴다). `사용량`·`리셋` 칸은 `views.js quotaCells(q)`가 그린다: 연결된 계정의 창마다 `quota-line`(창 칩, 막대, 굵은 %, 값)과 `reset-line`(창 칩 + `resetText`), 창이 없거나 연결 안 됨이면 `한도 정보 없음` / `—`. 상세 칸(사용 중 배지, account id, 토큰·구독 만료, 오류)은 바뀌지 않는다.
 - **갱신.** 계정 행은 설정을 읽을 때만 다시 그리므로, `console.js accountQuotas()`가 설정 표를 그린 직후(겹친 refresh로 그 refresh의 serial이 낡아도 칸이 비지 않게), 매 `refresh()`의 `/api/quotas` 읽기 뒤, 409 재적재 뒤에 `tr[data-account]`의 `.quota-use`·`.quota-reset`만 다시 채운다.
 - **사용량 화면.** 분절 버튼은 `Goal별 / 역할별 / 모델별`이고 처음 값은 `goal`이다. 계정별 표(`accountUsage`)와 그 오른쪽 분석 패널(`accountPanel`, `data-usage-account`, `state.account`)은 없앤다. 플랜·credits·관측 시각은 사이드바 한도 카드(§17.11-2)에 그대로 있다.
-- 열 폭: 첫 열 20%, 리셋 190px, 동작 200px. 머리 표와 묶음들은 `.provider-scroll`(`overflow-x:auto`) 하나에 싸고 각 표 최소 폭 920px라 좁은 화면에서는 함께 가로 스크롤한다. 사용량 칸의 %는 정수로 반올림하고(Claude utilization 소수 표시 방지), 값(`42.00M / 80.00M`)은 칸이 모자라면 말줄임하고 `title`에 전체를 둔다. 리셋 줄은 칸 안에서 줄바꿈한다(`.provider-table .reset-line{white-space:normal}`).
+- 열 폭: 첫 열 20%, 리셋 250px(가장 긴 `1주 · Fable` 칩 + `6일 23시간 후 · 10/17 10:17`이 실측 226px라 줄바꿈하지 않는다), 동작 110px(`연결 해제` 하나). 머리 표와 묶음들은 `.provider-scroll`(`overflow-x:auto`) 하나에 싸고 각 표 최소 폭 880px라 1440×900의 본문(약 950px)에서는 스크롤이 없고 더 좁으면 함께 가로 스크롤한다. 사용량 칸의 %는 정수로 반올림하고(Claude utilization 소수 표시 방지), 값(`42.00M / 80.00M`)은 칸이 모자라면 말줄임하고 `title`에 전체를 둔다.
 
-완료 조건: `TestConsoleAccountQuotaColumns`(state 처음 값 `usage:'goal'`, `/api/usage?by='+state.usage`, `accountQuotas()`가 `V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account))`로 칸을 채우고 `refresh`에서 `accountQuotas();scrollReleaseCard();` 순서, 머리 다섯 열·`quota-use`/`quota-reset` 칸·`colspan="5"`, 자산에 `계정별`·`accountUsage`·`accountPanel`·`data-usage-account`·`state.account` 없음), `TestQuotaResetText`(`quotaCells`가 `resetText(w.resets_at)`을 씀). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`, `docs/core/DESIGN.md`.
+- **순서는 드래그로 바꾼다 (사용자 결정 2026-10-10 2차).** 동작 칸의 ↑·↓ 버튼(`provider-order` 동작, `data-step`)을 없앤다. 계정 행(`tr[data-account]`, `data-provider`·`tabindex="0"`·`aria-roledescription="드래그로 순서 변경 · Alt+↑↓"`)을 잡아 같은 provider 묶음 안에서 끈다. 드래그 코드는 §17.31-2의 Role 모델 드래그와 **하나**다: `console.js dragKinds`가 종류마다 `{handle, skip, item, list, drop}`을 주고 (`.model-line`/`.role-entry`/`.role-entries`/`roleDropped`, `.provider-table tr[data-account]`/`tr[data-account]`/`tbody`/`accountDropped`, 두 종류 모두 버튼·메뉴 위에서는 시작하지 않음), 시작(6px)·ghost·placeholder·FLIP 재배치·취소·클릭 억제는 공통 `pointerdown`·`pointermove`·`finishDrag`가 한다. 표의 행은 표 밖에서 그려지지 않으므로 ghost는 원래 칸 폭을 복사한 한 행짜리 `table.provider-table.drag-ghost`다. 클래스는 `.drag-ghost`·`.drag-placeholder`로 이름을 바꾼다. 놓아서 순서가 바뀌면 `accountDropped`가 묶음의 새 key 순서를 `POST /provider/order`(§17.14, 서버가 순열만 받음)로 보내고 `refresh(true)`로 다시 읽는다. 저장은 한 번에 하나만 보내고(`accountOrderBusy`), 보내는 동안 바뀐 순서는 provider마다 마지막 것만 모아(`accountOrders`) 이어서 보낸다 — 빠른 두 번째 이동이 앞선 요청에 덮이지 않는다. 드래그 중에는 설정 표를 다시 그리지 않는다(`view`가 읽기 전과 `/api/settings` 응답 뒤 두 번 `state.dragging`을 보고, 드래그 중이면 `settingsDirty`를 켠 채 표를 그리지 않고 돌아가며, 순서가 바뀌지 않은 drop·취소 뒤 `finishDrag`가 `refresh()`). 키보드는 계정 행에서 `Alt+↑`/`Alt+↓`가 한 칸 옮기고 같은 저장을 한다.
+
+완료 조건: `TestConsoleAccountDragOnly`(자산에 `provider-order`·`data-step`·`rolePointer`·`finishRoleDrag`·`role-ghost`·`role-placeholder` 없음, 행 ghost가 `provider-table drag-ghost` 표이고 칸 폭을 복사, 행 CSS `cursor:grab;touch-action:none;user-select:none`, 리셋 열 250px, `.reset-line`이 `nowrap`), `TestConsoleRoleDragReorder`(공통 `dragKinds`·`finishDrag`·`roleDropped`로 기존 Role 드래그 조건 유지), `TestConsoleAccountQuotaColumns`(state 처음 값 `usage:'goal'`, `/api/usage?by='+state.usage`, `accountQuotas()`가 `V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account))`로 칸을 채우고 `refresh`에서 `accountQuotas();scrollReleaseCard();` 순서, 머리 다섯 열(`계정 / 사용량 / 리셋 / 상세 / 동작`)·`quota-use`/`quota-reset` 칸·`colspan="5"`, 자산에 `계정별`·`accountUsage`·`accountPanel`·`data-usage-account`·`state.account` 없음), `TestQuotaResetText`(`quotaCells`가 `resetText(w.resets_at)`을 씀). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`, `docs/core/DESIGN.md`.
+
+### 17.38 Task 로그: 병합 tree gate는 merge run 안에 접는다
+
+**사용자 질문 (2026-10-10, 콘솔 Task 로그 run 1619·1620 화면).** `merge-r1 [running]`과 `gate-r1 [running]`이 나란히 보여 merge와 gate가 동시에 도는 것처럼 읽힌다. 사용자 결정: 화면에서는 merge 하나로 보인다 ("merge 중으로 퉁친다"). 저장소의 run 행은 그대로 둔다 (병합 tree gate run은 실패 출력을 갖고 §17.22·§17.32·Maestro가 그 행을 읽는다).
+
+**지금 (`1a2ba433`).** 병합 tree gate(§4.3-6-2, §17.22-1의 재실행 포함)는 열린 `merge` run 안에서 따로 `gate` run을 연다. 그래서 run 1619 merge(01:25:53~01:32:17)와 run 1620 gate(01:25:54~01:32:15, worktree `.theora/worktrees/integration`)가 겹친다. 이 merge run은 event가 없고 gate run은 명령 결과 `tool_result`만 갖는다 (merge run에도 §17.22-1 재실행 note `merged_gate_rerun`이나 stash note가 붙을 수 있다). `consoleLog`는 run마다 구역 하나를 만들고 닫힌 run을 열린 run 앞에 두므로, gate가 먼저 끝나면 gate 구역이 merge 구역 위로 올라간다. Task 카드의 단계(`console_snapshot.go`, `LatestTaskRuns`의 가장 큰 running run)는 그동안 `gate · r1`이다. 엔진은 병합 tree gate를 `stage`가 `gate`이고 worktree 이름이 `integration`인 run으로 가린다 (`core/engine/restart_stages.go integrationGate`). `TaskLog`의 run 머리는 worktree를 읽지 않는다.
+
+#### 17.38-1 로그 API
+
+- `store.TaskLog`·`LatestTaskLog`는 run 머리에 `worktree`(NULL이면 빈 값)를 더 읽는다.
+- `consoleLog`는 응답의 run 목록에서 병합 tree gate run(`stage` `gate`, `filepath.Base(worktree)` `integration`)의 부모를 찾는다: 그 run보다 id가 작은 `merge` run 가운데 id가 가장 큰 것이고, attempt·round가 같아야 한다. 부모가 응답에 있으면 gate run은 최상위 행이 되지 않고 부모 행의 `gates` 배열에 id 순서로 들어간다 (모든 행은 `gates`를 갖고 없으면 빈 배열). 부모가 응답에 없으면(`run=` 필터) 지금처럼 단독 행이다. `TaskLog`는 `after` 뒤 event가 없는 run도 머리를 돌려주므로 증분 받기에서도 부모는 응답에 있다.
+- 접힌 gate 행의 `header`는 `병합 tree gate · run 1620 [succeeded]`이고 `run`·`open`·`events`는 지금 행과 같다. 부모 merge 행의 `header` 뒤에는 열린 접힌 gate가 있으면 ` · 병합 tree gate 중`을 붙인다.
+- 닫힌 행을 열린 행 앞에 두는 정렬은 최상위 행에만 적용한다. 접힌 gate의 열림 여부는 부모의 자리를 바꾸지 않는다.
+
+#### 17.38-2 화면
+
+- `console.js loadLog`는 run 하나를 그리는 부분을 함수로 떼어 최상위 행과 `gates`의 행에 같이 쓴다. `gates`의 행은 부모 구역 안 끝의 `.run-nested` 구역(`id` `log-run-<gate run>`)에 그린다. 머리는 `.run-heading`이 아닌 `.run-nested-heading`(틀고정 없음, muted 글자, 왼쪽 경계선)이고, 줄 그리기·짝짓기·펼치기·닫힌 run 마무리는 지금 run 구역과 같다. 부모 merge 자신의 event(note 등)는 지금처럼 부모 구역에 그리고, 증분 받기에서 새로 온 부모 event도 `.run-nested` 구역들 위(부모 구역의 첫 `.run-nested` 앞)에 넣는다. 증분 받기에서 이미 있는 `.run-nested`는 다시 만들지 않는다.
+- Task 카드: `consoleSnapshot`은 Task의 열린 run이 병합 tree gate면 `stage`를 `merge`로 싣는다 (round는 그대로). 카드는 `merge · r1`이다.
+- 바뀌지 않는 것: run 행·event·엔진, Task 개요의 run 표(모든 run을 그대로 보인다), `theora log`(CLI) 출력, briefer log tool.
+
+#### 17.38-3 예산과 Task (Goal `p2-merge-gate-view`)
+
+- 예산: §3.1 상한을 넘으면 쪼개지 않고 같은 PR에서 측정값으로 상한을 올린다.
+- Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결정). httptest 응답과 제공되는 정적 자원 내용으로 단언한다.
+
+1. **`merge-gate-view`** (17.38-1~2). 완료 조건: `TestTaskLogReadsWorktree`(`TaskLog`·`LatestTaskLog`의 run 머리에 worktree, NULL은 빈 값), `TestConsoleLogFoldsMergedGate`(merge run 하나와 병합 tree gate 두 개(재실행)가 merge 행의 `gates`에 id 순서로 들어가고 최상위 행에 없다, 접힌 gate의 `header` `병합 tree gate · run N [status]`, 열린 접힌 gate가 있으면 merge `header` 끝 ` · 병합 tree gate 중`, gate가 닫히고 merge가 열려 있어도 gate가 최상위로 merge 앞에 오지 않는다, `after` 증분 받기에서도 `gates`에 들어간다, 같은 attempt·round에서 `merge M1 → gate G1 → merge M2 → gate G2`(재기동)면 G1은 M1, G2는 M2의 `gates`에 들어간다(`after` 응답 포함), 후보 worktree의 gate는 단독 행, attempt나 round가 다른 merge는 부모가 아니다, `run=<gate id>`면 단독 행), `TestConsoleSnapshotMergedGateStage`(열린 병합 tree gate의 Task 카드 `stage`는 `merge`, 후보 worktree gate는 `gate`), `TestConsoleLogNestedSections`(`console.js`가 `gates`를 부모 구역 안 `.run-nested`에 같은 그리기 함수로 그리는 분기와 `.run-nested-heading`, 이미 있는 `.run-nested`를 다시 만들지 않는 분기, 부모의 새 event를 첫 `.run-nested` 앞에 넣는 분기, `console.css`의 `.run-nested`·`.run-nested-heading`). 기존 `TestConsoleLogRowsJoin`·`TestConsoleLogToolSummaries`·`task_log` 테스트는 새 필드에 맞춰 고친 뒤 통과한다. 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*.go`, `cmd/theora/console*_test.go`, `core/store/task_log.go`, `core/store/task_log*_test.go`, `core/policy/**`(§3.1 상한만), `docs/core/DESIGN.md`(§17.38, §3.1의 측정한 상한 변경만).
+- 운영 확인(Goal 뒤 운영 세션): UI 재시작 뒤 병합 tree gate가 도는 Task의 로그에서 gate가 merge 구역 안에 접혀 보이고, merge 머리에 ` · 병합 tree gate 중`, 카드에 `merge · rN`이 보이는지 light·dark 둘 다 본다. 근거는 `.theora/evidence/`에 남긴다.
+
+### 17.39 한도는 사용량으로 판단한다 (계정 잠금 없앰, 크레딧 허용 설정, 10분 조회)
+
+**관측 (2026-10-10, 운영 세션).**
+- 09:40 KST reviewer(`roles.reviewer` = `claude-fable-5-1`, run 1600)가 Anthropic 429 `rate_limit_error`를 받았다. 이번 주 Fable 전용 주간 한도가 100%였다. §17.14-3대로 `anthropic-ratelimit-unified-status: rejected`이므로 `ErrAccountExhausted{Until: unified-reset}`가 되었고, reset이 주간 리셋(3시간 뒤)이라 §17.14-2의 상한으로 `exhausted_until` = 지금 + 1시간이 됐다. 상태가 계정 단위(§17.15 결정 6)라 같은 계정의 `claude-opus-5-5`도 10:40까지 쓰지 못했다. implementer는 codex로 넘어갔고, reviewer를 Opus로 바꾼 뒤의 run 1613~1615는 요청 없이 `account_exhausted`로 실패했다. 같은 시각 `oauth/usage`는 5h 5%, 주간 전체 77%, `weekly_scoped`(Fable) 100%였고 Opus 요청은 200이었다. 운영 세션이 엔진을 멈추고 `accounts.state`의 claude 항목을 지운 뒤 다시 켰다.
+- **Fable 거절 응답 원문 (같은 날, 운영 자격으로 한 번 보냄).** HTTP 429, 본문 `{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit. Please try again later."},…}`. 헤더: `anthropic-ratelimit-unified-status: rejected`, `-representative-claim: seven_day_overage_included`, `-7d_oi-utilization: 1.0`, `-7d_oi-status: rejected`, `-7d_oi-reset`, `-7d_oi-surpassed-threshold: 1.0`, `-7d-utilization: 0.77`, `-7d-status: allowed_warning`, `-5h-utilization: 0.09`, `-5h-status: allowed`, `-overage-status: rejected`, `-overage-disabled-reason: out_of_credits`, `retry-after: 8417`(리셋까지 초). **거절 응답에도 창마다 사용률이 온다.** `unified-status`는 계정 전체 값처럼 보이지만 Fable 창 하나로 `rejected`가 됐다. 같은 계정의 Opus 200 응답에는 `7d_oi` 헤더가 없다 (§17.11 재관측과 같다).
+- 같은 날 xAI billing(`?format=credits`): `creditUsagePercent` 72, `onDemandCap.val` 0, `onDemandUsed.val` 0, `prepaidBalance.val` 0. Codex 응답 헤더: `x-codex-credits-has-credits: True`, `-balance: 62400.65…`, `-unlimited: False`.
+- 지금의 잠금은 "방금 거절됐으니 당분간 묻지 않는다"는 기억이다. 요청마다 목록 첫 항목부터 보므로(§17.15-3) 기억이 없으면 매 턴 429를 받는다. 그런데 기억이 리셋 시각(최대 1시간)까지 가므로, 리셋권·크레딧 충전으로 풀려도 엔진은 계속 피하고, 모델 전용 한도 하나가 같은 계정의 다른 모델까지 막는다.
+
+**사용자 결정 (2026-10-10).**
+1. 시각으로 잠그지 않는다. 사용량을 알고 있으므로 **해당 창이 100%면 그 대상을 건너뛰고** 목록의 다음으로 간다.
+2. 429를 받으면 그 응답 헤더의 사용률로 사용량을 갱신한다 (거절 응답에 값이 있다. 값을 지어내는 대비책은 두지 않는다).
+3. 크레딧(한도 뒤 과금) 사용 여부는 provider마다 설정에서 정한다.
+4. Codex·xAI에도 같은 규칙을 쓴다.
+5. 건너뛰는 대상이 있는 동안 그 계정의 사용량을 10분마다 조회한다.
+
+이 결정은 §17.15 결정 4("미리 건너뛰지 않는다")와 결정 6의 소진 부분(계정 단위)을 바꾼다. 거부(`rejected`)와 모델 미지원(§17.19-1)은 이 절이 바꾸지 않는다.
+
+#### 17.39-1 창과 모델
+
+- **창의 적용 범위.** 라벨이 `<기간> · <이름>` 꼴인 창(지금은 Claude의 `1주 · Fable`)은 **모델 전용**이며, 모델 id를 소문자로 바꾼 값에 `<이름>`의 소문자가 들어 있는 모델에만 적용된다 (`1주 · Fable` → `claude-fable-5-1`). 그 밖의 창은 그 계정의 모든 모델에 적용된다 (Claude `5h`·`1주`, Codex `5h`·`1주`·`<시간>h`, xAI `1주`).
+- **판단에 쓰지 않는 창.** `ResetsAt`이 zero인 창(xAI 헤더의 `요청`·`토큰`)과 `ResetsAt`이 지난 창. 리셋이 지난 창은 값이 낡았으므로 다음 응답·조회가 새 값을 줄 때까지 100%로 보지 않는다.
+- **Claude 헤더의 모르는 창.** §17.11-3은 `5h`·`7d`·`7d_oi` 밖의 `k`를 버린다. 이를 바꿔, 모르는 `k`는 그 요청의 모델 전용 창으로 둔다: 라벨 `<k> · <요청 모델 id>`. 이런 헤더는 그 모델 응답에만 온다고 본다 (`7d_oi`가 Fable 요청에만 오는 것과 같다). 그래서 `QuotaFromHeaders`는 요청 모델 id를 인자로 받는다. `7d_oi` → `1주 · Fable` 표는 그대로다 (`oauth/usage`의 `weekly_scoped` 라벨과 같아야 두 출처가 같은 창을 갱신한다).
+
+#### 17.39-2 크레딧
+
+- **설정.** `.theora/config/credits.json` (0600, temp+rename): `{"claude":true,"codex":false}`. provider 키가 없거나 파일이 없으면 `false`(크레딧을 쓰지 않는다). `accounts.json`과 같은 이유로 `theora.json`에 넣지 않으며 같은 규칙으로 읽는다: `fileProvider`가 mtime이 바뀌었을 때만 다시 읽고, 형식이 틀리면 WARN 한 줄과 함께 파일이 없는 것처럼 읽는다 (§17.14-1).
+- **쓸 수 있는 크레딧 (계정마다, `Quota.CreditState` `"usable"`·`"none"`·`""`(모름)).** 응답 헤더와 조회가 모두 갱신한다. 규칙은 하나다: 출처가 아래 필드를 주면 그 값으로 바꾸고, 그 필드가 없으면(헤더가 빠진 응답, 형식에 필드가 없는 조회) 이전 값을 남긴다. `""`는 아직 어느 출처도 값을 주지 않은 계정뿐이다. 아래 필드는 모두 `usable`·`none` 중 하나를 정하므로, 충전·활성화 뒤의 조회(17.39-4)는 `none`을 `usable`로 바꾼다.
+  - Claude: 헤더 `anthropic-ratelimit-unified-overage-status`가 `allowed`·`allowed_warning`이면 `usable`, `rejected`면 `none`. 조회는 `extra_usage.is_enabled`가 참이면 `usable`, 거짓이면 `none`.
+  - Codex: 헤더 `x-codex-credits-unlimited`가 `True`이거나 `x-codex-credits-has-credits`가 `True`면 `usable`, `has-credits`가 `False`면 `none`. 조회는 `credits.unlimited`·`credits.has_credits`로 같게 정한다.
+  - xAI: 조회의 `prepaidBalance.val` > 0이거나 `onDemandUsed.val` < `onDemandCap.val`이면 `usable`, 아니면 `none` (필드 이름대로의 해석이며 0이 아닌 값은 관측하지 않았다. 처음 관측하면 운영 세션이 이 항목에 적는다). 헤더는 갱신하지 않는다.
+- **store.** `quotas`에 열 `credit_state TEXT NOT NULL DEFAULT ''`를 더한다. `SaveQuota`·`MergeQuota` 모두 값이 비어 있지 않을 때만 바꾼다 (위 규칙). `MergeQuota`는 바뀌면 `true`다. `GET /api/quotas` 행에 `credit_state`를 더한다.
+
+#### 17.39-3 고르기 (`fileProvider`)
+
+- **건너뛰기.** §17.15-3에서 항목의 계정이 "쓸 수 있다"의 조건에 하나를 더한다: 그 계정의 창 중 그 항목 모델에 적용되고(17.39-1) 판단에 쓰는 창이 `UsedPercent` ≥ 100이면 쓸 수 없다. 단 `credits.json`의 그 provider가 `true`이고 그 계정의 `CreditState`가 `usable` 또는 `""`이면 쓸 수 있다 (모르면 보내고 provider가 판단하게 한다. 거절되면 그 응답 헤더가 `none`을 준다). 판단은 요청마다 메모리 사본으로 한다: 엔진 자식이 시작할 때 `quotas` 표를 읽고, `MergeQuota`·`SaveQuota`를 부를 때 같은 값으로 바꾼다. 재시작을 넘는 기억은 `quotas` 표이며 따로 두지 않는다.
+- **시도 단위.** 한 `Complete`에서 같은 (계정, 모델)을 두 번 쓰지 않는다. 사용량 때문에 끝난 시도(`ErrQuotaReached`, 아래 SSE failed)는 그 (계정, 모델)만 시도한 것으로 두고, 같은 계정은 목록의 다른 모델에 다시 쓸 수 있다 (예: Fable 429 → 같은 claude 계정의 Opus). 거부·모델 미지원은 §17.14-2·§17.15-3대로 계정 단위다.
+- **429 (`Client`).** 429 응답에도 `QuotaFromHeaders`를 부른다. 돌려받은 창 중 `UsedPercent` ≥ 100인 것이 있거나, Codex 본문 `error.type`이 `usage_limit_reached`면 재시도 없이 `ErrQuotaReached{Quota, Body}`로 끝낸다 (`Quota`는 헤더에서 읽은 창. 없으면 빈 값. `Unwrap`은 `ErrProviderUnavailable`. Body는 scrub한 본문). Codex `usage_not_included`는 지금처럼 거부다. 그 밖의 429는 지금처럼 백오프 재시도(§8.2)이며, 재시도 한도에 닿으면 `ErrProviderUnavailable`이다. 백오프한 429의 헤더도 버리지 않는다: `Client`는 이번 호출에서 읽은 헤더(429들과 최종 응답)를 창 라벨·필드별로 누적한다. 같은 라벨의 창과 같은 필드(plan·credits·`CreditState`)는 나중 관측이 이기고, 다른 라벨의 창은 남는다 (§17.11-3 `MergeQuota`와 같은 규칙). 최종 결과(성공 응답 또는 재시도 한도 오류와 함께 돌려주는 `Response`)의 `Quota`는 이 누적값이다. `fileProvider`는 지금처럼 오류와 관계없이 `Response.Quota`가 있으면 병합한다.
+- **`ErrQuotaReached` (`fileProvider`).** 그 계정 key로 `Quota`를 병합한 뒤 위 판단을 다시 한다. 그 대상이 이제 쓸 수 없으면 같은 요청을 다음 계정·항목으로 보낸다. 쓸 수 있다고 나오면(헤더에 그 모델의 100% 창이 없음: Codex 본문만 있던 경우, xAI의 `요청`·`토큰`) 그 계정의 `Client.Quota` 조회를 곧바로 한 번 하고 (15초 ctx, 계정마다 1분에 한 번까지. 성공은 `SaveQuota`, 실패는 `SaveQuotaError`. §17.11-3 새로고침과 같은 코드) 다시 판단한다. 그래도 쓸 수 있으면 일시적 거절로 보고 이번 `Complete`에서만 그 계정을 시도한 것으로 둔 채 다음 계정·항목으로 같은 요청을 보낸다. 어느 경우에도 `accounts.state`의 계정 상태는 바꾸지 않는다.
+- **SSE failed 응답.** `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`인 응답(§17.14-2)은 빈 `Quota`의 `ErrQuotaReached`와 같이 처리한다 (조회 후 판단). 이 응답은 `Status` `failed`인 채로 돌려주지 않는다 (engine `observedProvider`가 auth pause로 보지 않게). `context_length_exceeded`는 지금처럼 전환 없이 그대로 돌려주고, `server_is_overloaded`·`server_error`는 지금처럼 `Client`가 재시도한다 (§17.19-1). 그 밖의 code는 지금처럼 거부다.
+- **쓸 수 있는 것이 없으면.** 목록의 대상 중 하나라도 사용량(건너뛰기·`ErrQuotaReached`·위 SSE failed) 또는 모델 미지원(§17.19-1)으로 막혔으면 `Response{Tried}`(failed 응답은 담지 않는다)와 `ErrAccountExhausted`를 돌려준다. `Until`은 건너뛰게 한 창의 `ResetsAt`과 모델 미지원 `exhausted_until` 중 가장 이른 값이고, 일시적 거절만 있어 아는 시각이 없으면 zero다. agent loop는 지금처럼 `provider_unavailable`·§4.4 백오프다. 막힌 이유가 거부뿐이면 지금처럼 이번 `Complete`의 마지막 결과(거부 또는 failed 응답 → auth pause)다. 아무것도 시도하지 못했으면 지금처럼 `not logged in`이다.
+- **없애는 것.** 사용량 때문에 `accounts.state`에 `exhausted`를 쓰는 것, 그 `until`의 1시간 상한과 zero면 10분 규칙(§17.14-2·§17.15-3), Codex·Claude `Limit` hook의 `ErrAccountExhausted`(§17.14-3. 위 `Client` 규칙이 대신한다), 429 재시도 한도 뒤의 `ErrAccountExhausted{Until: zero}` fallback(§17.14-3). `exhausted`는 모델 미지원(§17.19-1)에만 남는다. §17.15-3의 `exhausted_until` 규칙은 모델 미지원에만 남는다. 엔진 자식이 시작할 때 `accounts.state`의 `exhausted` 중 `reason`이 `model_unsupported: `로 시작하지 않는 것은 되살리지 않는다.
+- **기록.** 대상을 건너뛸 때마다 INFO를 남기지 않는다 (요청마다 나온다). 계정·모델별 건너뛰기 판단이 바뀔 때(시작·끝) INFO `provider quota skip`(account, model, 창 라벨, used_percent, resets_at, credits 설정·상태) 한 줄을 남기고 wake 주소에 접속한다. 전환 로그 `provider model switch`·`provider account switch`의 reason은 `quota`다.
+
+#### 17.39-4 10분 조회 (엔진 자식)
+
+- 엔진 자식은 tick마다 메모리 사본을 보고, **지금 건너뛰는 창이 하나라도 있는 계정** 중 마지막 조회(성공·실패 모두, 17.39-3의 즉시 조회 포함)가 10분보다 오래된 계정을 §17.11-3 새로고침 작업과 같은 goroutine으로 조회한다 (돌고 있으면 그 작업이 덮는다). 건너뛰는 계정이 없으면 조회하지 않는다. 리셋권을 쓰거나 크레딧을 충전하면 늦어도 10분 뒤 조회가 100% 미만이나 `usable`을 주고 다음 요청부터 그 대상으로 돌아온다. 새로고침 버튼은 바로 반영한다.
+- 마지막 조회 시각은 메모리에만 둔다 (재시작 직후 건너뛰는 계정은 곧바로 한 번 조회된다).
+
+#### 17.39-5 화면
+
+- **설정 → Provider 계정.** provider 묶음 머리마다 체크박스 `한도 뒤 크레딧 사용`(처음 값은 `credits.json`). 바꾸면 `POST /provider/credits` `{provider, allow}`(provider는 `codex`·`claude`·`xai`, allow는 bool. 아니면 400)가 `credits.json`을 쓰고 wake한다. 엔진이 꺼져 있어도 쓴다. `GET /api/settings`에 `credits:{"codex":bool,"claude":bool,"xai":bool}`.
+- **사용량 칸.** `quotaCells`(§17.37)의 창 줄에서, 판단에 쓰는 창이 100% 이상이면 `건너뜀` 칩을 붙인다 (그 provider가 크레딧 허용이고 `credit_state`가 `none`이 아니면 대신 `크레딧` 칩). 계정 배지 `한도 소진 · <until>까지`는 모델 미지원에만 남는다.
+
+#### 17.39-6 구현 순서와 범위
+
+이 절의 Task가 고친다: §3.2 "설정은 한 파일"의 예외에 `credits.json`(17.39-2), §17.11-3(429 응답의 헤더 hook, `QuotaFromHeaders`의 모델 인자, Claude 모르는 `k`, `credit_state`, "주기 조회는 없다" → 17.39-4), §17.14-2·§17.14-3·§17.15-3(위 "없애는 것"과 시도 단위), §17.15 결정 4·6 끝에 "사용량 판단은 §17.39가 바꿨다" 한 줄, §17.15-5의 전환 reason에 `quota`, §17.19-1-3의 "§17.14-2의 상한" 참조.
+
+1. **`quota-skip`** — 17.39-1, 17.39-2(설정 읽기·`CreditState`·store), 17.39-3. 완료 조건:
+   - `TestClaudeRejectedHeadersMergeQuota`: 위 관측의 Fable 429 헤더 → 재시도 없이 `ErrQuotaReached`, 창 `1주 · Fable` 100·`1주` 77·`5h` 9, `CreditState` `none`.
+   - `TestScopedWindowSkipsOnlyThatModel`: 같은 claude 계정에서 `1주 · Fable` 100 → 목록 `[fable, opus]`의 요청이 opus로 가고 `accounts.state`의 claude 계정이 `exhausted`·`until`을 갖지 않음 (성공의 `active` 기록은 지금 그대로).
+   - `TestFableQuotaThenOpusSameAccount`: 미리 아는 사용량 없이 Fable 요청이 위 관측의 429를 받음 → 같은 `Complete`에서 같은 claude 계정의 Opus로 보내 성공, 다음 `Complete`는 Fable을 건너뜀.
+   - `TestBackoff429HeadersReachQuota`: 100% 창이 없는 429(`5h` 77) 뒤 헤더 없는 200 → `Response.Quota`에 77이 담겨 병합됨. 429 `5h` 77 뒤 200 `1주` 20 → 둘 다 담김. 429 `5h` 77 뒤 429 `1주` 20 뒤 헤더 없는 200 → 둘 다 담김. 429 `5h` 77 뒤 429 `5h` 80 → 80. 재시도 한도까지 429면 오류와 함께 누적값.
+   - `TestBlockedTargetsResult`: (사용량 건너뛰기 + 거부) → `ErrAccountExhausted`(사용량 창의 리셋), (거부만) → 마지막 거부, (사용량 SSE failed만) → 돌려준 `Response.Status`가 `failed`가 아님, `context_length_exceeded` 응답은 전환 없이 그대로.
+   - `TestAccountWindowSkipsAllModels`: `5h` 100 → 그 계정의 모든 모델을 건너뛰고 다음 계정으로.
+   - `TestWindowPastResetIsIgnored`, `TestZeroResetWindowIsIgnored`(xAI `요청` 100).
+   - `TestCreditsSettingKeepsTarget`: (허용, `usable`)·(허용, `""`) → 보냄, (허용, `none`)·(금지, `usable`) → 건너뜀. `credits.json` mtime이 바뀌면 다음 요청부터 적용.
+   - `TestTransientQuotaTriesNextTarget`: xAI `토큰` 100(리셋 zero)의 429 → 조회가 100 미만 → 이번 요청만 다음 대상, 다음 `Complete`는 다시 첫 대상.
+   - `TestCodexLimitBodyQueriesQuota`: Codex 429 `usage_limit_reached`(사용률 헤더 없음) → 재시도 없이 `wham/usage` 조회 한 번 → 100이면 건너뜀, 99면 이번 요청만 다음 대상. 1분 안의 두 번째는 조회하지 않음.
+   - `TestPlain429KeepsBackoff`: 100% 창도 Codex 한도 본문도 없는 429 → 지금의 백오프 재시도, 한도에 닿으면 `ErrProviderUnavailable`.
+   - `TestAllTargetsSkippedReturnsEarliestReset`(모델 미지원 cooldown이 섞이면 둘 중 이른 값), `TestClaudeUnknownWindowIsModelScoped`(`7d_xx` → `7d_xx · <모델 id>`).
+   - 기존 `TestFileProviderSwitchesOnExhausted`·`TestFileProviderNoUsableAccount`·`TestRunDepsWithAccountCooldown`은 사용량 경로에 맞게 고치고, 모델 미지원 경로는 그대로 통과한다.
+2. **`quota-poll-credits`** (선행 `quota-skip`) — 17.39-4, 17.39-5. 완료 조건: `TestSkippedAccountPolledEveryTenMinutes`(건너뛰는 계정은 10분 뒤 조회, 그 전과 건너뛰는 계정이 없을 때는 조회 없음, 조회가 99를 주면 다음 요청이 그 대상으로 감), `TestConsoleProviderCredits`(POST 검증·파일 쓰기·`/api/settings`의 `credits`·체크박스와 `건너뜀`·`크레딧` 칩 자산).
+
+두 Task 모두 gate exit 0. 변경 허용 경로: `core/codex/**`, `core/claude/**`, `core/store/**`, `cmd/theora/**`, `core/policy/**`(§3.1 상한을 측정값으로 올릴 때만), `docs/core/DESIGN.md`(위에 적은 절과 §3.1 측정값, §17.39. §3.2는 `credits.json` 예외 문장만).
+
+- 운영 확인(Goal 뒤 운영 세션): Fable 주간이 100%인 동안 reviewer 목록을 `[fable, opus]`로 두고 opus로 가는지, `provider quota skip` INFO와 10분 조회를 본다. Codex·xAI의 실제 한도 429를 처음 만나면 원문(토큰 제외)을 이 절의 관측에 적는다.
+
+### 17.40 계정 이메일·플랜·구독 만료를 세 provider 모두 보인다
+
+**사용자 요청 (2026-10-10).** Provider 계정 상세는 Codex만 정보가 많다 (Codex id_token에는 이메일·플랜·구독 기간이 있고 Claude·xAI 자격 파일에는 없다). Claude·xAI의 구독 정보도 찾아 보이고, 만료일은 시작일로부터 매월(30~31일)로 계산한다.
+
+**출처 (2026-10-10, 운영 자격으로 읽기 GET 한 번씩).**
+- Claude: `GET https://api.anthropic.com/api/oauth/profile` (Bearer, `anthropic-beta: oauth-2025-04-20`, 자격 파일의 claude-cli `User-Agent`) → `account.email`, `organization.{organization_type: claude_max, rate_limit_tier: default_claude_max_5x, subscription_status: active, subscription_created_at}`. 만료·갱신일 필드는 없다 (`/api/oauth/account/settings`·`/api/claude_cli/bootstrap`에도 없음).
+- xAI: `GET https://cli-chat-proxy.grok.com/v1/user?include=subscription` (Bearer; grok CLI `subscription_check`가 쓰는 경로) → `email`, `subscriptionTier: GrokPro`. 시작·만료일이 없다. `/v1/billing`의 `billingPeriodStart/End`는 주간 한도·월 종량 청구 기간이라 구독 기간이 아니다.
+- Codex: 지금처럼 id_token의 `chatgpt_plan_type`·`chatgpt_subscription_active_until`.
+
+**동작 (`cmd/theora/console_profile.go`).**
+- `refreshProfiles`는 설정 읽기(`consoleSettings`)에서만 돈다. Claude·xAI 계정마다 자격 파일 mtime이 마지막 답보다 새롭거나(로그인, 엔진의 토큰 갱신) 답이 24시간보다 오래됐을 때만 위 주소를 한 번 묻는다 (timeout 10초). 답은 `.theora/data/account-profiles.json`(0600, temp+rename)에 key별로 둔다. 실패하면 이전 필드를 두고 `error`·시각만 바꿔, 24시간이 지나도 다음 자격 변경까지 다시 묻지 않는다. 새로고침은 프로세스 안에서 한 번에 하나(`profileMu`)이고 조회는 설정 요청의 context를 따라 취소된다 (UI 재시작의 5초 종료 안에 끝나도록). 캐시 쓰기가 실패하면 임시 파일을 지우고 이전 파일을 그대로 둔다. 콘솔은 토큰을 갱신하지 않는다 (결정 9).
+- `consoleAccount`는 캐시만 읽는다 (한도 목록 등 다른 경로는 네트워크를 타지 않는다). 행에 `plan`·`subscription_status`를 더하고, 이름은 자격 파일 이메일이 없으면 프로필 이메일이다. Claude `plan`은 `rate_limit_tier`에서 `default_claude_`를 뗀 말(`Max 5x`), 없으면 `organization_type`에서 `claude_`를 뗀 말이다. `subscription_until`은 Codex는 id_token 값, Claude는 `monthlyRenewal(subscription_created_at, now)` — 시작일의 다음 매월 같은 날(그 달에 그 날짜가 없으면 말일) 중 지금 뒤의 첫 날이다. xAI는 비운다.
+- 화면: 상세 칸에 `플랜 <plan> · <status>` 줄, `구독 만료` 줄은 값이 있는 계정 모두 (Codex 외에는 ` (시작일 기준 매월)`을 붙인다). account id가 비면 앞의 ` · `를 그리지 않는다.
+- 예산: §3.1 `cmd/theora` 상한을 측정값 6,940으로 올린다.
+
+완료 조건: `TestAccountProfileRefresh`(httptest: Claude 요청의 Bearer·beta·User-Agent, 두 provider 한 번씩, 자격 파일이 그대로면 다시 묻지 않고 mtime이 바뀌면 다시 묻는다, 실패한 답은 하루가 지나도 다시 묻지 않는다, 취소된 context는 묻지 않는다, `/api/settings` 행의 이름·`plan`·`subscription_status`·`subscription_until`, 캐시 파일 생성), `TestAccountProfileFailureKeepsFields`, `TestMonthlyRenewal`(23일 시작, 말일 시작의 2월·3월, 잘못된 날짜), `TestMain`이 테스트의 조회 주소를 닫힌 포트로 바꾼다, `checkAccountRowAssets`의 새 문자열. 변경 허용 경로: `cmd/theora/console_profile*.go`, `cmd/theora/console_accounts.go`, `cmd/theora/console_settings.go`, `cmd/theora/console_api.go`·`cmd/theora/telegram_settings.go`(`consoleSettings`에 요청 context를 넘기는 호출부만 — 조회 취소용), `cmd/theora/console/views.js`, `cmd/theora/console*_test.go`, `core/policy/*_test.go`(상한만), `docs/core/DESIGN.md`.

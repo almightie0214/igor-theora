@@ -104,18 +104,16 @@ func checkAccountRowAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views,
 		"if (tab==='accounts') body=accountGroups(data)", "data.accounts.filter(a=>a.provider===provider)",
-		"accounts.map((a,i)=>accountRow(a,i,accounts.length))", "${a.rank}. ${esc(a.name||a.key)}", "${accountBadge(a)}",
-		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "${esc(a.account_id)}", "토큰 만료 ${esc(stamp(a.expires_at))}", "다음 사용 때 갱신", "!tokenAt.startsWith('0001')", "${attrs} data-step=\"-1\"", "${attrs} data-step=\"1\"",
-		"a.provider==='codex'", "Date.parse(a.subscription_until)<=Date.now()", "${expired?'warning':''}", "구독 만료 ${esc(stamp(a.subscription_until))}",
+		"accounts.map(accountRow)", "${a.rank}. ${esc(a.name||a.key)}", "${accountBadge(a)}",
+		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "${a.account_id?esc(a.account_id)+' · ':''}", "${a.plan?`<p>플랜 ${esc(a.plan)}", "${a.subscription_status?' · '+esc(a.subscription_status):''}", "토큰 만료 ${esc(stamp(a.expires_at))}", "다음 사용 때 갱신", "!tokenAt.startsWith('0001')", "<tr ${attrs} tabindex=\"0\" aria-roledescription=\"드래그로 순서 변경 · Alt+↑↓\">",
+		"${a.subscription_until?`<p class=", "(시작일 기준 매월)", "Date.parse(a.subscription_until)<=Date.now()", "${expired?'warning':''}", "구독 만료 ${esc(stamp(a.subscription_until))}",
 		"a.state==='active'?'사용 중'", "한도 소진", "stamp(a.until)", "a.state==='rejected'", "a.reason.split('\\n')[0]", "'대기'",
-		"actionButton('↑','provider-order'", "data-step=\"-1\"", "index===0?'disabled'",
-		"actionButton('↓','provider-order'", "data-step=\"1\"", "index===count-1?'disabled'",
 		"actionButton('연결 해제','provider-disconnect',attrs+' class=\"btn-danger\"')", "actionButton('계정 추가','provider-connect'",
 		"data.login_error?.provider===provider", "role=\"alert\"", "esc(error.message)", "stamp(error.at)", "esc(a.error)")
 	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "JSON.stringify(data)", "action==='provider-order'", "state.settings.accounts.filter(a=>a.provider===provider).map(a=>a.key)",
-		"accounts.indexOf(button.dataset.account)", "index+Number(button.dataset.step)", "next>=accounts.length",
-		"[accounts[index],accounts[next]]=[accounts[next],accounts[index]]", "post('/provider/order',{provider,accounts})",
+	requireConsoleText(t, js, "JSON.stringify(data)", "{handle:'.provider-table tr[data-account]',skip:'button,a',item:'tr[data-account]',list:'tbody',drop:accountDropped}",
+		"[...d.list.querySelectorAll('tr[data-account]')].map(row=>row.dataset.account)", "post('/provider/order',{provider,accounts})", "await refresh(true)",
+		"event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)", "accountDropped({entry:row,list:row.parentElement},true)",
 		"post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})",
 		"post('/provider/connect',{provider:button.dataset.provider})", "state.loginPending=loginMark(state.settings,button.dataset.provider)",
 		"state.loginPending && loginDone(data)", "action==='accounts-refresh'")
@@ -303,7 +301,7 @@ func TestConsoleAccountRefreshState(t *testing.T) {
 	}
 	view := consoleTextSection(t, js, "if (!state.settings || state.settingsDirty || state.loginPending)", "function roleEffort(")
 	requireConsoleSequence(t, view,
-		"if(state.settingsBusy)return;", "state.settingsBusy=true;", "const settingsSerial=state.settingsSerial;",
+		"if(state.settingsBusy || state.dragging)return;", "state.settingsBusy=true;", "const settingsSerial=state.settingsSerial;",
 		"await get('/api/settings')", "if(settingsSerial!==state.settingsSerial)return;", "state.settings=data;",
 		"V.settings(data,", "state.settingsDirty=false;", "finally", "state.settingsBusy=false;",
 		"if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();")
