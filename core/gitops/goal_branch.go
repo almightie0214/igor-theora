@@ -123,9 +123,6 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 	if _, err := GoalBranch(goal); err != nil {
 		return "", err
 	}
-	if body == "" {
-		return "", errors.New("empty design")
-	}
 	path, err := r.integrationDesignTree(ctx, worktree)
 	if err != nil {
 		return "", err

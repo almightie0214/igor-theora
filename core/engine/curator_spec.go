@@ -60,8 +60,8 @@ func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text strin
 	return replaceDigest(e.lessonsDir(), batch.digest, text)
 }
 
-// Stage the complete output before moving the old edition. Keep the archived
-// edition byte-for-byte; if publication fails, put it back as the current one.
+// Archive without removing the current edition, then replace it in one rename.
+// A stopped process leaves either edition current, never a missing digest.
 func replaceDigest(dir, before, text string) (err error) {
 	file, err := os.CreateTemp(dir, "digest-*.tmp")
 	if err != nil {
@@ -77,22 +77,34 @@ func replaceDigest(dir, before, text string) (err error) {
 		return err
 	}
 	current := filepath.Join(dir, "digest.md")
-	archive := ""
-	if before != "" {
-		through, err := digestThrough(before)
+	if err := archiveDigest(dir, before); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), current)
+}
+
+// A hard link publishes the complete old edition atomically and keeps it
+// readable as digest.md. Retrying after an interruption may find that archive.
+func archiveDigest(dir, before string) error {
+	if before == "" {
+		return nil
+	}
+	through, err := digestThrough(before)
+	if err != nil {
+		return err
+	}
+	archive := filepath.Join(dir, fmt.Sprintf("digest-%d.md", through))
+	if err := os.Link(filepath.Join(dir, "digest.md"), archive); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		data, err := os.ReadFile(archive)
 		if err != nil {
 			return err
 		}
-		archive = filepath.Join(dir, fmt.Sprintf("digest-%d.md", through))
-		if err := os.Rename(current, archive); err != nil {
-			return err
+		if string(data) != before {
+			return fmt.Errorf("digest archive %d differs from current edition", through)
 		}
-	}
-	if err := os.Rename(file.Name(), current); err != nil {
-		if archive != "" {
-			err = errors.Join(err, os.Rename(archive, current))
-		}
-		return err
 	}
 	return nil
 }

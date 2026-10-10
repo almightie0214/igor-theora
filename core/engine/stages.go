@@ -26,6 +26,9 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	for _, goal := range goals {
 		if goal.ID == a.task.GoalID {
 			a.packet.GoalTitle, a.packet.GoalSpec = goal.Title, goal.Spec
+			if goal.Design != "" {
+				a.packet.GoalDesign = "docs/design/" + goal.ID + ".md"
+			}
 		}
 	}
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec

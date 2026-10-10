@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -116,6 +117,96 @@ func (e *Engine) commitGoalDesign(ctx context.Context, goal, start string) (stri
 		return "", err
 	}
 	return e.deps.Git.CommitGoalDesign(ctx, tree, goal, card.Design)
+}
+
+// Reconcile the local Goal cards before admitting work or selecting a landing.
+// This also covers updates made while no Tasks remain ready, and process stops
+// after UpdateGoal but before the next tick. No network push holds mergeMu.
+func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
+	pending, err := e.goalDesignPending(ctx)
+	if err != nil || !pending {
+		return !pending, err
+	}
+	// A merged-tree gate can hold this mutex for a long time. Do not hold the
+	// admission tick behind it; leave the DB/Git difference for the next tick.
+	if !e.mergeMu.TryLock() {
+		return false, nil
+	}
+	defer e.mergeMu.Unlock()
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, card := range goals {
+		if card.LandedCommit != "" {
+			continue
+		}
+		name, err := goalRef(card.ID)
+		if err != nil {
+			return false, err
+		}
+		head, exists, err := e.deps.Git.BranchHead(ctx, name)
+		if err != nil {
+			return false, err
+		}
+		if !exists {
+			continue
+		}
+		if err := e.syncGoalDesign(ctx, card, name, head); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (e *Engine) goalDesignPending(ctx context.Context) (bool, error) {
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, card := range goals {
+		if card.LandedCommit != "" {
+			continue
+		}
+		name, err := goalRef(card.ID)
+		if err != nil {
+			return false, err
+		}
+		head, exists, err := e.deps.Git.BranchHead(ctx, name)
+		if err != nil {
+			return false, err
+		}
+		if !exists {
+			continue
+		}
+		data, err := e.deps.Git.FileAt(ctx, head, "docs/design/"+card.ID+".md")
+		if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
+			return false, err
+		}
+		if string(data) != card.Design {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (e *Engine) syncGoalDesign(ctx context.Context, card graph.Goal, name, head string) error {
+	data, err := e.deps.Git.FileAt(ctx, head, "docs/design/"+card.ID+".md")
+	if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
+		return err
+	}
+	if string(data) == card.Design {
+		return nil
+	}
+	tree, err := e.deps.Git.PrepareGoalDesign(ctx, head)
+	if err != nil {
+		return err
+	}
+	next, err := e.deps.Git.CommitGoalDesign(ctx, tree, card.ID, card.Design)
+	if err != nil {
+		return err
+	}
+	return e.deps.Git.CasBranch(ctx, name, next, head)
 }
 
 func (e *Engine) goalRepo(ctx context.Context, goal string) (*gitops.Repo, error) {

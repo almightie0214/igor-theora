@@ -20,6 +20,11 @@ func (e *Engine) resetRelease(ctx context.Context) error {
 }
 
 func (e *Engine) checkRelease(ctx context.Context) error {
+	if e.release == nil {
+		if done, err := e.syncGoalDesigns(ctx); err != nil || !done {
+			return err
+		}
+	}
 	rn := e.releaser()
 	t, ok, err := rn.Next(ctx, e.release != nil)
 	if err != nil || !ok {

@@ -63,6 +63,19 @@ func TestPacketLayout(t *testing.T) {
 	}
 }
 
+func TestPacketPointsToGoalDesign(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"implementer", "reviewer"} {
+		packet := BuildPacket(PacketInput{Role: role, GoalSpec: "Goal objective", GoalDesign: "docs/design/g.md", TaskID: "t"})
+		if !strings.Contains(packet, "Goal objective\n\nDesign: docs/design/g.md\n\n# Task") {
+			t.Fatal("Goal design path is missing or out of order", packet)
+		}
+	}
+	if packet := BuildPacket(PacketInput{GoalSpec: "No design"}); strings.Contains(packet, "Design:") {
+		t.Fatal("empty Goal design advertised a file", packet)
+	}
+}
+
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{

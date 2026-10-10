@@ -23,7 +23,7 @@ func releaseTextInput() Input {
 			{Argv: []string{"go", "test", "./..."}, ExitCode: 0},
 		}}, GateOutput: "gate passed",
 		Goals: []Goal{
-			{Goal: graph.Goal{ID: "g-a", Title: "Goal A", Spec: "Goal A requirements"},
+			{Goal: graph.Goal{ID: "g-a", Title: "Goal A", Spec: "Goal A requirements", Design: "# Design A\nDetailed Goal A contract"},
 				Tasks: []graph.Task{{ID: "t-a", Title: "Task A", Spec: "Task A requirements", MergedCommit: "0123456789abcdef"}},
 				Usage: store.UsageRow{Runs: 3, Failed: 1, Input: 100, Cached: 20, Output: 40}},
 			{Goal: graph.Goal{ID: "g-b", Title: "Goal B", Spec: "Goal B requirements"},
@@ -57,6 +57,7 @@ func TestBuildReleasePacket(t *testing.T) {
 		"PR #42 https://example.test/pull/42", "Main branch: main", "origin/main commit: remote-sha", "head: head-sha",
 		"검증한 head를 main에 fast-forward push한다", "Goal g-a: Goal A", "Goal A requirements", "Goal B requirements",
 		"Task t-a: Task A", "Task A requirements", "Task B requirements", "merged_commit: 0123456789abcdef",
+		"Design: docs/design/g-a.md", "# Design A\nDetailed Goal A contract",
 		"core/a.go | 2 ++", "Integration branch: core/p2", "gate passed", "1. [minor] core/a.go:3", "2. [blocking] core/b.go:9",
 		"해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다.",
 		"검증 대상이지 사실이 아니다", "submit.summary: Changed behavior", "submit.summary: Added test", "`submit_review`",

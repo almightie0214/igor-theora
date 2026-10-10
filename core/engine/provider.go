@@ -72,7 +72,7 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	// request failures. Each stage uses its configured provider for every call.
 	roles := e.settings().Roles
 	provider := roles.Implementer.Provider
-	if stage == "review" || stage == "release" {
+	if stage == "review" || stage == "release" || stage == "land" {
 		provider = roles.Reviewer.Provider
 	}
 	if stage == "maestro" {
@@ -116,7 +116,7 @@ func (e *Engine) authTime() time.Time {
 func (e *Engine) authRole() Role {
 	roles := e.settings().Roles
 	switch e.authStage {
-	case "review", "release":
+	case "review", "release", "land":
 		return roles.Reviewer
 	case "maestro":
 		return roles.Maestro

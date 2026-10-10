@@ -84,6 +84,9 @@ func (rn *Runner) steps(ctx context.Context, r *Run) error {
 	if err != nil || !ok {
 		return &agent.RunError{Failure: "release_failed", Cause: err}
 	}
+	if done, err := rn.finishPushed(ctx, r, remote); err != nil || done {
+		return err
+	}
 	for tries := 0; tries < 4; tries++ {
 		r.Result.Gate, r.Result.Verdict, r.Result.Findings = "", nil, nil
 		if err := rn.sync(ctx, r, remote); err != nil {
@@ -98,6 +101,11 @@ func (rn *Runner) steps(ctx context.Context, r *Run) error {
 		}
 		if r.Result.Needs != "" {
 			return nil
+		}
+		// Persist the exact gate/review-approved head before the remote mutation.
+		// The process may stop after the server accepts it but before landed_commit.
+		if err := rn.noteValidated(ctx, r); err != nil {
+			return err
 		}
 		err = rn.Git.PushCommit(ctx, remote, r.Candidate, rn.Branch)
 		record := gitops.CommandResult{Argv: []string{"git", "push", "--", remote, r.Candidate + ":refs/heads/" + rn.Branch}, ExitCode: commandExit(err)}

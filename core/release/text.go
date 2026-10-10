@@ -36,6 +36,9 @@ func Packet(in Input) string {
 	fmt.Fprintf(&b, "# Landing\n\nPR #%d %s\nMain branch: %s\n%s/%s commit: %s\nhead: %s\n검증한 head를 main에 fast-forward push한다.\n\n# Goal\n", in.PR, in.URL, in.ReleaseBranch, in.Remote, in.ReleaseBranch, in.RemoteCommit, in.Head)
 	for _, g := range in.Goals {
 		fmt.Fprintf(&b, "\nGoal %s: %s\n\n%s\n", g.Goal.ID, g.Goal.Title, g.Goal.Spec)
+		if g.Goal.Design != "" {
+			fmt.Fprintf(&b, "\nDesign: docs/design/%s.md\n\n%s\n", g.Goal.ID, g.Goal.Design)
+		}
 		for _, task := range g.Tasks {
 			fmt.Fprintf(&b, "\nTask %s: %s\n\n%s\nmerged_commit: %s\n", task.ID, task.Title, task.Spec, task.MergedCommit)
 		}

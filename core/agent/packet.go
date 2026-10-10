@@ -10,6 +10,7 @@ import (
 // PacketInput contains the run's task context. All fields are supplied by the caller.
 type PacketInput struct {
 	Role, GoalTitle, GoalSpec, TaskID, TaskTitle, TaskSpec string
+	GoalDesign                                             string
 	BaseCommit, Branch, CandidateCommit                    string
 	DiffStat, GateSummary, ImplementerSummary              string
 	Dependencies                                           []PacketDependency
@@ -39,7 +40,11 @@ type OperatorAnswer struct{ Question, Answer string }
 // BuildPacket builds the first user message in the order prescribed by DESIGN §7.7.
 func BuildPacket(in PacketInput) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Goal\n\n%s\n\n%s\n\n# Task\n\nID: %s\nTitle: %s\n\n%s\n", in.GoalTitle, in.GoalSpec, in.TaskID, in.TaskTitle, in.TaskSpec)
+	fmt.Fprintf(&b, "# Goal\n\n%s\n\n%s\n", in.GoalTitle, in.GoalSpec)
+	if in.GoalDesign != "" {
+		fmt.Fprintf(&b, "\nDesign: %s\n", in.GoalDesign)
+	}
+	fmt.Fprintf(&b, "\n# Task\n\nID: %s\nTitle: %s\n\n%s\n", in.TaskID, in.TaskTitle, in.TaskSpec)
 	for _, dep := range in.Dependencies {
 		fmt.Fprintf(&b, "\nDependency: %s; merged_commit: %s\n", dep.Title, dep.MergedCommit)
 	}
