@@ -184,7 +184,7 @@ func TestSnapshotCrossGoalDeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"id.includes('/')?id.split('/'):[t.goal,id]", "d.goal===goal && d.id===taskID", "r.goal===goal && r.id===taskID", "dep?taskLabel(dep,id.includes('/')):id"} {
+	for _, text := range []string{"id.includes('/')?id.split('/'):[t.goal,id]", "d.goal===goal && d.id===taskID", "r.goal===goal && r.id===taskID", "if(id.includes('/')){const [goal,taskID]=id.split('/');", "dep?taskLabel(dep):id", "d.goal===t.goal && d.id===id", "taskLabel(dep,false):id"} {
 		if !strings.Contains(string(views), text) {
 			t.Fatalf("cross-goal view lookup missing: %s", text)
 		}

@@ -81,7 +81,7 @@ export function taskRow(t, tasks) {
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
- if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const dep=tasks.find(d=>d.goal===goal && d.id===taskID);return dep?taskLabel(dep,id.includes('/')):id;}).join(', ');
+ if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{if(id.includes('/')){const [goal,taskID]=id.split('/');const dep=tasks.find(d=>d.goal===goal && d.id===taskID);return dep?taskLabel(dep):id;}const dep=tasks.find(d=>d.goal===t.goal && d.id===id);return dep?taskLabel(dep,false):id;}).join(', ');
  return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
 }
 export function detailFacts(task) {
