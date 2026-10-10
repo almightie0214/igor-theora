@@ -119,6 +119,7 @@ roles/reviewer/        독립 리뷰 역할 계약 agent.md (§12).
 roles/maestro/         읽기 전용 운영·조율 역할 계약 agent.md (§12, §17.5).
 roles/babysitter/      implement run 방향 감독 역할 계약 agent.md (§12, §17.28).
 theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `theora gate` exit 0이다.
+theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. implementer instructions 끝에 붙는다 (§17.35-1).
 ```
 
 패키지 수는 `core/` 아래 **10개 이하**다. §16.4의 `core/claude`로 10개가 찬다. 새 패키지가 필요하면 이 문서를 먼저 고친다.
@@ -154,8 +155,8 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 18,089 (§17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
-| `core/<pkg>` 하나의 production logical lines | 7,225 (§17.32-5 head-sync. 반복 중단 복원 포함 engine 측정 7,225. 이전 상한 6,896. §17.32-5 conflict-round. engine 측정 6,896. 이전 상한 6,500. §17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
+| `core/**` production logical lines 합계 | 18,146 (§17.35 lessons-inject. 교훈 읽기·붙이기 포함 측정 18,146. 이전 상한 18,089. §17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/<pkg>` 하나의 production logical lines | 7,277 (§17.35 lessons-inject. 교훈 읽기 포함 engine 측정 7,277. 이전 상한 7,225. §17.32-5 head-sync. 반복 중단 복원 포함 engine 측정 7,225. 이전 상한 6,896. §17.32-5 conflict-round. engine 측정 6,896. 이전 상한 6,500. §17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
 | `cmd/theora/**` production logical lines | 6,616 (§17.34-1 model-windows. 세 provider 카탈로그 보관·병합·조회 전 provider 검증 포함 측정 6,616. 이전 상한 6,586. 설정 모델 목록의 토큰 만료 재조회. 측정 6,586. 이전 상한 6,544. §17.32-5 head-sync. 콘솔 충돌 run 머리줄 포함 측정 6,544. 이전 상한 6,537. §17.33 log-model. 측정 6,537. 이전 상한 6,483. §17.31-4 settings-models. 측정 6,483. 이전 상한 6,360. §17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
@@ -455,7 +456,7 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
 
 ### 7.7 프롬프트 조립
 
-- `instructions` = `roles/<role>/agent.md` 전문 + 고정 tool 사용 안내(코드에 상수). agent.md는 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 미만이면 거부(계약 파일 손상 방지), 64 KiB 초과면 거부.
+- `instructions` = `roles/<role>/agent.md` 전문 + 고정 tool 사용 안내(코드에 상수). implementer는 그 뒤에 빈 줄과 attempt의 prepare base에 커밋된 `theora.lessons.md`의 첫 줄을 뺀 본문을 붙인다 (있고 형식이 맞을 때, §17.35-1). agent.md는 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 미만이면 거부(계약 파일 손상 방지), 64 KiB 초과면 거부.
 - 첫 user message(task packet), 이 순서와 제목으로:
   1. `# Goal` title, spec
   2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit

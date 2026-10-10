@@ -43,6 +43,8 @@ func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
 			return err
 		}
 	}
+	// Lessons for every round of this attempt come from this base.
+	a.packetBase = a.base
 	return e.taskPacket(ctx, a)
 }
 
