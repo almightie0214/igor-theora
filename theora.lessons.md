@@ -1,4 +1,4 @@
-<!-- theora-lessons through=1706.1 -->
+<!-- theora-lessons through=1733.0 -->
 # Lessons
 
 Recurring mistakes found by past reviews of this repository, grouped by failure mode. Use them as a checklist while planning and testing. They are not facts about the current code; the repository is the source of truth.
@@ -28,10 +28,10 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not treat polling or no-op completion as progress, leave skipped work immediately eligible for a self-waking retry, omit event-only progress, or serialize batches whose cumulative latency consumes the overall deadline.
 - Fix: Track real state changes, give skipped or unqueryable work a cooldown or terminal disposition, and wake only for actionable progress; use permitted bounded concurrency to fit the total time budget. Observe premature completion and preserve reads after cancellation; test actual waiters with controlled signals and timers, including no-op retries, batch latency, failure identity, and fixture diagnostics rather than short real-time scheduling windows.
 
-## incomplete_outcome_transitions (14)
-- When: The Task specifies follow-up behavior for distinct operation outcomes.
-- Don't: Do not cover only common returns, equate an acknowledgement with completion, retain lifecycle-scoped errors into a new lifecycle, repeat unchanged-failure warnings on every evaluation, or promote a request-local failure into a batch-wide stop.
-- Fix: Cover every relevant exit and lifecycle boundary, explicitly clearing scoped status when its owner restarts and deduplicating warnings by failure identity or change rather than only on successful reads. Distinguish temporary from permanent failures and request-local from shared fatal conditions, allowing later independent work to proceed or retry as specified.
+## incomplete_outcome_transitions (15)
+- When: The Task specifies follow-up behavior for distinct operation outcomes or setup that acquires resources.
+- Don't: Do not cover only common returns, abandon acquired resources when partial setup fails before ownership handoff, equate an acknowledgement with completion, retain lifecycle-scoped errors into a new lifecycle, repeat unchanged-failure warnings, or promote a request-local failure into a batch-wide stop.
+- Fix: Cover every exit and lifecycle boundary: establish cleanup as soon as a resource is acquired, retain it until ownership transfers successfully, clear scoped status on restart, and deduplicate warnings by failure identity or change. Distinguish temporary from permanent failures and request-local from shared fatal conditions, allowing later independent work to proceed or retry as specified.
 
 ## representation_misinterpretation (19)
 - When: The Task specifies how existing data must be interpreted or represented in validation, diagnostics, views, or documentation.
