@@ -181,6 +181,7 @@ func TestE2EMergeConflictKeepsAttempt(t *testing.T) {
 			f.write("base.txt", "external\n")
 			f.gitCmd("add", "base.txt")
 			f.gitCmd("commit", "-qm", "External concurrent change")
+			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 			external = f.gitCmd("rev-parse", "HEAD")
 		}
 		return passReview(), nil

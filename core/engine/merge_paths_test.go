@@ -24,6 +24,7 @@ func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 		f.write("external.txt", "external\n")
 		f.gitCmd("add", "external.txt")
 		f.gitCmd("commit", "-qm", "Concurrent independent change")
+		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		head = f.gitCmd("rev-parse", "HEAD")
 		return passReview(), nil
 	})
@@ -31,7 +32,7 @@ func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 	if task := f.task("t1"); task.BlockedReason != "merged_gate_failed" {
 		t.Fatalf("wrong merged gate failure: %+v", task)
 	}
-	if f.gitCmd("rev-parse", "main") != head {
+	if f.gitCmd("rev-parse", "refs/heads/goal/g1") != head {
 		t.Fatal("failed merged tree advanced branch")
 	}
 	runs := f.runs("t1")

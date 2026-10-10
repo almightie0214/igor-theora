@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/url"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +14,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	_ "modernc.org/sqlite"
 )
+
+func (f *fixture) gitOK(args ...string) bool {
+	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
+	return cmd.Run() == nil
+}
 
 func TestE2ETasksMergeIntoGoalBranch(t *testing.T) {
 	t.Parallel()
@@ -151,6 +157,58 @@ func TestE2EGoalBranchHeadSync(t *testing.T) {
 	note := readCaptureSync(syncEvents(t, f, run.ID))
 	if note == nil || note.To != merged || f.gitCmd("rev-parse", "main") != f.base {
 		t.Fatalf("capture sync %+v main moved=%v", note, f.gitCmd("rev-parse", "main") != f.base)
+	}
+}
+
+func TestE2EGoalBranchIgnoresMain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.gitCmd("branch", "goal/g2", f.base)
+	mainHead := ""
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		f.write("main-only.txt", "operator change\n")
+		f.gitCmd("add", "main-only.txt")
+		f.gitCmd("commit", "-qm", "Advance only main")
+		mainHead = f.gitCmd("rev-parse", "main")
+		for _, ref := range []string{"goal/g1", "goal/g2"} {
+			if f.gitCmd("rev-parse", ref) != f.base {
+				t.Fatalf("main commit moved %s", ref)
+			}
+		}
+		return writeSubmit("t1.txt", "candidate\n"), nil
+	})
+	f.done()
+	if f.gitCmd("rev-parse", "main") != mainHead || f.gitCmd("rev-parse", "goal/g2") != f.base {
+		t.Fatal("merge changed main or the unrelated Goal")
+	}
+	merged := f.task("t1").MergedCommit
+	if f.gitOK("merge-base", "--is-ancestor", mainHead, merged) {
+		t.Fatal("Task incorporated main instead of its Goal head")
+	}
+	capture := runsAt(f.runs("t1"), "capture")[0]
+	if readCaptureSync(syncEvents(t, f, capture.ID)) != nil {
+		t.Fatal("main advancement triggered capture sync")
+	}
+}
+
+func TestE2EGoalBranchRestartIgnoresMain(t *testing.T) {
+	t.Parallel()
+	f, _ := syncFixture(t)
+	first := seedSyncReviewFix(t, f)
+	base, candidate := first.base, first.candidate
+	f.write("main-only.txt", "operator change\n")
+	f.gitCmd("add", "main-only.txt")
+	f.gitCmd("commit", "-qm", "Advance main before restart")
+	a := restartSync(t, f)
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	note := readHeadSync(syncEvents(t, f, a.runID))
+	if note == nil || note.Outcome != "same" || note.To != base || a.base != base || a.candidate != candidate {
+		t.Fatalf("restart followed main: note=%+v base=%s candidate=%s", note, a.base, a.candidate)
+	}
+	if f.gitCmd("rev-parse", "goal/g1") != base {
+		t.Fatal("restart moved Goal ref")
 	}
 }
 

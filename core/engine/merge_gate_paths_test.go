@@ -16,6 +16,7 @@ func TestMergedGateUsesMergedModule(t *testing.T) {
 		f.write("go.mod", "module example.org/new\n\ngo 1.26\n")
 		f.gitCmd("add", "go.mod")
 		f.gitCmd("commit", "-qm", "Change module in integration")
+		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		return passReview(), nil
 	})
 	f.done()

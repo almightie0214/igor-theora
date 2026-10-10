@@ -27,6 +27,7 @@ func moveSyncHead(f *fixture, path, content string) string {
 	f.write(path, content)
 	f.gitCmd("add", path)
 	f.gitCmd("commit", "-qm", "Advance sync head")
+	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 	return f.gitCmd("rev-parse", "HEAD")
 }
 

@@ -117,6 +117,7 @@ func TestE2EAttemptsExhaustedBlocksAndRetryUnblocks(t *testing.T) {
 		t.Fatalf("retry did not reset counter: %+v", task)
 	}
 	f.setGate(childArgs("pass"))
+	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 	f.done()
 	if _, err := os.Stat(lastTree); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("retry left last failed tree: %v", err)

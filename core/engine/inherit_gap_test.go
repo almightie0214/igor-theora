@@ -53,6 +53,7 @@ func seedDoneBeforeResult(t *testing.T, moved bool) (*fixture, *attemptState, st
 		f.write("other.txt", "moved\n")
 		f.gitCmd("add", "other.txt")
 		f.gitCmd("commit", "-qm", "advance integration")
+		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 	}
 	selected := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 	if _, _, err := f.e.finishMoveSteps(f.ctx, a, f.git, note); err != nil {
@@ -296,11 +297,13 @@ func TestInheritRecordsSelectedHead(t *testing.T) {
 	f.write("other.txt", "moved\n")
 	f.gitCmd("add", "other.txt")
 	f.gitCmd("commit", "-qm", "move integration head")
+	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 	selected := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 	f.e.afterSelectedHead = func(context.Context, string) {
 		f.write("later.txt", "later\n")
 		f.gitCmd("add", "later.txt")
 		f.gitCmd("commit", "-qm", "advance integration after selection")
+		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 	}
 	task.Attempt = 2
 	toPath, toBranch := f.e.taskTree(task, 2)

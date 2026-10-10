@@ -305,42 +305,12 @@ func fixtureGitArgs(dir string, args ...string) []string {
 }
 
 func (f *fixture) gitCmd(args ...string) string {
-	out := f.gitOutput(args...)
-	if len(args) > 0 && args[0] == "commit" {
-		f.followGoalRefs()
-	}
-	return out
-}
-
-// followGoalRefs keeps Goal branches that still descend into the checkout on that
-// commit. Tests that advance the old integration checkout are advancing the ref
-// the task path now reads.
-func (f *fixture) followGoalRefs() {
-	head := f.gitOutput("rev-parse", "HEAD")
-	refs := f.gitOutput("for-each-ref", "--format=%(refname)", "refs/heads/goal")
-	for _, ref := range strings.Fields(refs) {
-		if !strings.HasPrefix(ref, "refs/heads/goal/") {
-			continue
-		}
-		if !f.gitOK("merge-base", "--is-ancestor", ref, head) {
-			continue
-		}
-		f.gitOutput("update-ref", ref, head)
-	}
-}
-
-func (f *fixture) gitOutput(args ...string) string {
 	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		f.t.Fatalf("git %v: %v\n%s", args, err, data)
 	}
 	return strings.TrimSpace(string(data))
-}
-
-func (f *fixture) gitOK(args ...string) bool {
-	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
-	return cmd.Run() == nil
 }
 
 // readingGit reports a Goal branch tip from Head when that tip contains the

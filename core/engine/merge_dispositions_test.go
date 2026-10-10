@@ -37,6 +37,7 @@ func scriptMergedReviewFix(t *testing.T, f *fixture) {
 			f.write("external.txt", "new head\n")
 			f.gitCmd("add", "external.txt")
 			f.gitCmd("commit", "-qm", "Advance after review fix")
+			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 			return response(toolCall("submit_review", map[string]any{
 				"verdict": "pass", "findings": []agent.Finding{{Severity: "minor", File: "t1.txt", Summary: "Check behavior", Reason: "Nonblocking note"}}, "summary": "Accept implementation with a minor note",
 			})), nil
