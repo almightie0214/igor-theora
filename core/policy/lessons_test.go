@@ -22,13 +22,14 @@ func checkLessons(root string) error {
 	if err != nil {
 		return err
 	}
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text := string(data)
 	if !utf8.ValidString(text) {
 		return fmt.Errorf("lessons file is not valid UTF-8")
 	}
 	if n := utf8.RuneCountInString(text); n > 12000 {
 		return fmt.Errorf("lessons file has %d runes; limit 12000", n)
 	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	if !lessonsFirstLine.MatchString(lines[0]) {
 		return fmt.Errorf("first line %q is not <!-- theora-lessons through=<run>.<index> -->", lines[0])
@@ -125,8 +126,14 @@ func TestLessonsFileFormat(t *testing.T) {
 	for i := 0; i < 17; i++ {
 		many = append(many, lessonType(fmt.Sprintf("type_%d", i), 1, ""))
 	}
+	// The raw CRLF file is at the limit, while its LF form is smaller.
+	boundary := lessonsText(lessonType("a", 1, ""), lessonType("b", 1, ""), lessonType("c", 1, ""))
+	boundary = strings.ReplaceAll(boundary, "\n", "\r\n")
+	boundary = strings.Replace(boundary, "Guidance paragraph.", "Guidance paragraph."+strings.Repeat("가", 12000-utf8.RuneCountInString(boundary)), 1)
 	file := func(text string) map[string]string { return map[string]string{"theora.lessons.md": text} }
 	cases := []policyCase{
+		{"CRLF at limit", file(boundary), ""},
+		{"CRLF over limit", file(strings.Replace(boundary, "Guidance", "가Guidance", 1)), "limit 12000"},
 		{"valid", file(lessonsText(lessonType("first_type", 3, "old_name, older_name"), lessonType("second", 1, ""))), ""},
 		{"missing", map[string]string{}, "theora.lessons.md"},
 		{"first line", file(strings.Replace(lessonsText(lessonType("a", 1, "")), "through=1534.1", "through=1534", 1)), "first line"},
