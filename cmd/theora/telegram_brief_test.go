@@ -242,7 +242,7 @@ func checkBriefUsage(t *testing.T, s *store.Store, id int64) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := usageOutput(ctx, s, nil, &out); err != nil {
+	if err := usageOutput(ctx, s, nil, &out, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), store.BriefGoal) {

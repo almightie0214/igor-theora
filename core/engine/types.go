@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -91,12 +92,14 @@ type Limits struct {
 }
 
 type Deps struct {
-	Store                                 *store.Store
-	Git                                   Git
-	Gate                                  Gate
-	Hosting                               Hosting
-	ReleaseBranch                         string
-	Judge                                 Judge
+	Store         *store.Store
+	Git           Git
+	Gate          Gate
+	Hosting       Hosting
+	ReleaseBranch string
+	Judge         Judge
+	// JudgeSettings prices, caps and names judge rows; nil uses the default price without a cap.
+	JudgeSettings                         *config.Judge
 	Provider                              agent.Provider
 	Clock                                 Clock
 	Limits                                Limits
@@ -165,6 +168,9 @@ type Engine struct {
 	authProvider            string
 	authStage               string
 	authNotified            map[int64]bool
+	judgeMu                 sync.Mutex
+	judgeStopped            bool   // a 401 stops judging for this engine's lifetime
+	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState
 	buildChecked, buildOn   bool

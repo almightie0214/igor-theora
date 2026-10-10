@@ -26,6 +26,8 @@ type runState struct {
 	AuthPaused     *authState      `json:"auth_paused"`
 	PushFailed     *pushState      `json:"push_failed"`
 	LastRestart    *restartState   `json:"last_restart"`
+	// JudgeUnauthorized is set by a judge 401 and lives until this child ends.
+	JudgeUnauthorized *time.Time `json:"judge_unauthorized,omitempty"`
 }
 
 // stateMu serializes snapshots from admission, merge workers and rebuilds.

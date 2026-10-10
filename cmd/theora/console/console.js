@@ -129,7 +129,7 @@ function quotas() {
  const pct=top?`<strong class="quota-pct">${top.used_percent}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
  const refreshAttrs=state.quotaPending?'disabled aria-busy="true" title="조회 중…"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'title="한도 새로고침"';
  const refresh=`<button data-action="quota" class="icon-btn" aria-label="한도 새로고침" ${refreshAttrs}>${V.icons.refresh}</button>`;
- const html=`<details id="quota-menu"><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list"><div class="quota-list-head"><strong>한도</strong>${refresh}</div>${state.quotas.map(row=>V.quotaDetails(row,q.key)).join('')}</div></details>`;
+ const html=`<details id="quota-menu"><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list"><div class="quota-list-head"><strong>한도</strong>${refresh}</div>${state.quotas.map(row=>V.quotaDetails(row,q.key)).join('')}${V.judgeLine(state.snapshot.judge)}</div></details>`;
  if (html===state.quotaHTML) return;
  const open=$('quota-menu')?.open, scrollTop=$('quota-list')?.scrollTop||0;
  const focusKey=document.activeElement?.dataset.quota;
@@ -179,7 +179,7 @@ async function view(serial) {
   if (serial!==state.serial) return;
   $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['account','계정별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`;
    $('page-summary').textContent=V.usageSummary(data.total);
-   $('content').innerHTML=state.usage==='account'?V.accountUsage(state.quotas):V.usage(data,state.snapshot.goals,state.usage);paintPagePanel();return;
+   $('content').innerHTML=(state.usage==='account'?V.accountUsage(state.quotas):V.usage(data,state.snapshot.goals,state.usage))+V.judgeUsage(data.judge);paintPagePanel();return;
  }
  if (state.settings && route==='/settings/notify') {
   const data=await get('/api/settings');

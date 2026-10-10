@@ -94,7 +94,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 				t.Fatalf("status differs: %q != %q", got, want.String())
 			}
 			want.Reset()
-			if err := usageOutput(context.Background(), s, args, &want); err != nil {
+			if err := usageOutput(context.Background(), s, args, &want, ""); err != nil {
 				t.Fatal(err)
 			}
 			path = "/usage"

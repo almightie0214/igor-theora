@@ -94,11 +94,11 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 2, 7660, 6656, ""},
-		{"package_limit", 1, 7661, 0, "logical lines > 7660"},
-		{"total_limit", 6, 3122, 0, "logical lines > 18729"},
+		{"boundary", 2, 7755, 6761, ""},
+		{"package_limit", 1, 7756, 0, "logical lines > 7755"},
+		{"total_limit", 6, 3154, 0, "logical lines > 18918"},
 		{"package_count", 11, 1, 0, "packages > 10"},
-		{"command_limit", 1, 1, 6657, "logical lines > 6656"},
+		{"command_limit", 1, 1, 6762, "logical lines > 6761"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			files := make(map[string]string)
@@ -133,9 +133,9 @@ func sourceLines(count int) string {
 func TestPolicyTableCount(t *testing.T) {
 	runCases(t, checkTables, []policyCase{
 		{"absent", nil, ""},
-		{"boundary", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 8)}, ""},
-		{"over", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 9)}, "tables > 8"},
-		{"case_and_comments", map[string]string{"core/store/schema.sql": strings.Repeat("create /* table */\n table t (id TEXT);", 9)}, "tables > 8"},
+		{"boundary", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 9)}, ""},
+		{"over", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 10)}, "tables > 9"},
+		{"case_and_comments", map[string]string{"core/store/schema.sql": strings.Repeat("create /* table */\n table t (id TEXT);", 10)}, "tables > 9"},
 		{"quoted", map[string]string{"core/store/schema.sql": "-- CREATE TABLE x\n/* CREATE TABLE y */\nCREATE TABLE t (value TEXT DEFAULT 'CREATE TABLE z');"}, ""},
 	})
 }

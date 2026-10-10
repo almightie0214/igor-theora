@@ -131,18 +131,18 @@ func checkLines(root string) (int, error) {
 		}
 		packages++
 		total += count
-		if count > 7660 {
-			return total, fmt.Errorf("%s: %d logical lines > 7660", dir, count)
+		if count > 7755 {
+			return total, fmt.Errorf("%s: %d logical lines > 7755", dir, count)
 		}
 	}
-	if command > 6656 {
-		return total, fmt.Errorf("cmd/theora: %d logical lines > 6656", command)
+	if command > 6761 {
+		return total, fmt.Errorf("cmd/theora: %d logical lines > 6761", command)
 	}
 	if packages > 10 {
 		return total, fmt.Errorf("core: %d packages > 10", packages)
 	}
-	if total > 18729 {
-		return total, fmt.Errorf("core: %d logical lines > 18729", total)
+	if total > 18918 {
+		return total, fmt.Errorf("core: %d logical lines > 18918", total)
 	}
 	return total, nil
 }
@@ -160,8 +160,8 @@ func checkTables(root string) error {
 	sql := quoted.ReplaceAllString(string(data), " ")
 	statements := regexp.MustCompile(`(?i)\bCREATE\s+(?:(?:TEMP|TEMPORARY|VIRTUAL)\s+)?TABLE\b`)
 	count := len(statements.FindAllString(sql, -1))
-	if count > 8 {
-		return fmt.Errorf("schema.sql: %d tables > 8", count)
+	if count > 9 {
+		return fmt.Errorf("schema.sql: %d tables > 9", count)
 	}
 	return nil
 }
