@@ -36,8 +36,9 @@ func TestRebuildPendingReleaseAfterSwitch(t *testing.T) {
 				return gate.CommandResult{}, ctx.Err()
 			}
 		}
-		f.done()
-		// The merge-collection tick must start release even though it starts a build.
+		prepareRelease(f)
+		f.tick()
+		// The tick after preparing project.branch admits release while a build runs.
 		if f.e.building == nil || f.e.release == nil {
 			t.Fatal("build held release trigger")
 		}
@@ -71,6 +72,7 @@ func TestRebuildPendingReleaseAfterSwitch(t *testing.T) {
 		if len(releaseRuns(f)) != 0 || f.e.release != nil {
 			t.Fatal("release started before switch")
 		}
+		f.gitCmd("merge", "--no-edit", "goal/g1")
 		head := f.gitCmd("rev-parse", "HEAD")
 		f.deps.Revision = func() string { return head }
 		entered := make(chan struct{})

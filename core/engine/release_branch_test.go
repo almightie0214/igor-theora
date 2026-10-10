@@ -56,9 +56,9 @@ func TestE2EReleasePRFromReleaseBranch(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
-			f.done()
+			prepareRelease(f)
 			h := enableRelease(f)
-			g := &releaseBranchGit{pushGit: &pushGit{Git: readingGit{Git: f.git}}}
+			g := &releaseBranchGit{pushGit: &pushGit{Git: f.git}}
 			if mode == "nothing" {
 				f.gitCmd("push", "origin", "refs/heads/goal/g1:release")
 			}
@@ -165,6 +165,7 @@ func TestReleaseMergesReviewedHeadAfterBranchMoves(t *testing.T) {
 		t.Run(map[bool]string{false: "integration moves", true: "PR moves"}[moved], func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
+			prepareRelease(f)
 			h := enableRelease(f)
 			entered, finish := make(chan struct{}), make(chan struct{})
 			f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -231,5 +232,6 @@ func mergeDuringRelease(t *testing.T, f *fixture) string {
 	if remote := f.gitCmd("--git-dir="+f.e.deps.Hosting.(*testHosting).remote, "rev-parse", "refs/heads/goal/g1"); remote != got.MergedCommit {
 		t.Fatalf("other Task was not pushed: %s, want %s", remote, got.MergedCommit)
 	}
-	return got.MergedCommit
+	f.gitCmd("merge", "--no-edit", got.MergedCommit)
+	return f.gitCmd("rev-parse", "main")
 }

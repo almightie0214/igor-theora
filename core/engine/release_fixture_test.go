@@ -103,6 +103,16 @@ func (h *testHosting) snapshot() (string, string) {
 	return strings.Join(h.calls, ","), strings.Join(h.bodies, "\n")
 }
 
+// The release runner still consumes project.branch until land-flow replaces it.
+// Release tests explicitly bring completed Goal commits into that input branch.
+func prepareRelease(f *fixture) {
+	hosting := f.e.deps.Hosting
+	f.e.deps.Hosting = nil
+	f.done()
+	f.gitCmd("merge", "--no-edit", "goal/g1")
+	f.e.deps.Hosting = hosting
+}
+
 func enableRelease(f *fixture) *testHosting {
 	remote := f.t.TempDir()
 	f.gitCmd("init", "--bare", remote)

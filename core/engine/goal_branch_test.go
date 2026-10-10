@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	_ "modernc.org/sqlite"
@@ -43,6 +44,44 @@ func TestE2ETasksMergeIntoGoalBranch(t *testing.T) {
 	}
 	if a.MergedCommit == b.MergedCommit || f.gitOK("merge-base", "--is-ancestor", a.MergedCommit, "refs/heads/goal/g2") {
 		t.Fatal("goals were not merged separately")
+	}
+}
+
+func TestE2EGoalBranchAfterUnlandedGoal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.done()
+	first := f.task("t1").MergedCommit
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Later", Spec: "Separate Goal"}, []graph.Task{{GoalID: "g2", ID: "t2", Title: "t2", Spec: "Implement t2", Status: graph.Pending, Touches: []string{"t2.txt"}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.until(func() bool { return goalTask(t, f, "g2", "t2").Status == graph.Done })
+	second := goalTask(t, f, "g2", "t2").MergedCommit
+	base := runsAt(goalAttemptRuns(t, f, "g2", "t2"), "implement")[0].BaseCommit
+	head, err := f.e.deps.Git.Head(f.ctx)
+	if err != nil || head != f.base || base != f.base || f.gitOK("merge-base", "--is-ancestor", first, second) {
+		t.Fatalf("later Goal inherited unlanded commit: head=%s base=%s error=%v", head, base, err)
+	}
+}
+
+func TestE2EGoalBranchDoesNotRebuild(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("core/change.go", "package change\n"), nil
+	})
+	enableBuild(f)
+	f.e.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+		t.Error("Goal merge invoked a rebuild command")
+		return gate.CommandResult{}, nil
+	}
+	f.done()
+	f.tick()
+	if !f.e.buildOn || f.e.buildHead != f.base || f.e.building != nil || f.e.switching != nil {
+		t.Fatal("Goal merge changed rebuild state")
+	}
+	if merged := f.task("t1").MergedCommit; merged == "" || merged == f.base || f.gitCmd("rev-parse", "main") != f.base {
+		t.Fatal("fixture did not merge code exclusively into the Goal")
 	}
 }
 

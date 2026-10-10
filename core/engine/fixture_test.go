@@ -267,7 +267,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	for _, role := range []string{"implementer", "reviewer", "maestro"} {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
-	f.deps = Deps{Store: f.db, Git: readingGit{Git: f.git}, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}, Maestro: Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}, Maestro: Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
@@ -313,27 +313,6 @@ func (f *fixture) gitCmd(args ...string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// readingGit reports a Goal branch tip from Head when that tip contains the
-// project branch. Release and rebuild still call Head; task paths use BranchHead.
-type readingGit struct{ Git }
-
-func (g readingGit) Head(ctx context.Context) (string, error) {
-	local, err := g.Git.Head(ctx)
-	if err != nil {
-		return "", err
-	}
-	for _, name := range []string{"goal/g1", "goal/g2", "goal/old"} {
-		head, ok, err := g.BranchHead(ctx, name)
-		if err != nil || !ok || head == local {
-			continue
-		}
-		contains, err := g.IsAncestor(ctx, local, head)
-		if err == nil && contains {
-			return head, nil
-		}
-	}
-	return local, nil
-}
 func (f *fixture) task(id string) graph.Task {
 	task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: id})
 	if err != nil {

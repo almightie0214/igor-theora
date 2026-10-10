@@ -65,7 +65,7 @@ func TestE2ERebuildWatchesReleaseBranch(t *testing.T) {
 	h := enableRelease(f)
 	hold := make(chan struct{})
 	f.e.deps.Hosting = holdMerge{h, hold}
-	f.done()
+	prepareRelease(f)
 	f.tick()
 	if f.e.building != nil {
 		t.Fatal("integration merge started a rebuild")
@@ -100,7 +100,7 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 		f.gitCmd("branch", "release", f.base)
 		path := filepath.Join(t.TempDir(), "checkout")
 		f.gitCmd("worktree", "add", path, "release")
-		f.done()
+		prepareRelease(f)
 		run := waitRelease(f, 1)
 		assertReleaseAdvanced(t, f, run, true)
 		if got := f.gitCmd("-C", path, "rev-parse", "HEAD"); got != f.gitCmd("rev-parse", "origin/release") {
@@ -118,7 +118,7 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := f.gitCmd("rev-parse", "refs/heads/release")
-		f.done()
+		prepareRelease(f)
 		run := waitRelease(f, 1)
 		if got := f.gitCmd("rev-parse", "refs/heads/release"); got != before {
 			t.Fatalf("failed advance moved %s to %s", before, got)
@@ -134,7 +134,7 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 	t.Run("startup", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
-		f.done()
+		prepareRelease(f)
 		enableRelease(f)
 		f.gitCmd("branch", "release", f.base)
 		f.gitCmd("branch", "--set-upstream-to=origin/release", "release")
@@ -164,7 +164,7 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 func TestE2EReleaseStartupLeavesReleaseWithoutUpstream(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.done()
+	prepareRelease(f)
 	enableRelease(f)
 	f.gitCmd("branch", "release", f.base)
 	f.gitCmd("checkout", "-b", "ahead", "release")
@@ -197,7 +197,7 @@ func finishReleaseAtBase(t *testing.T) (*fixture, store.Run) {
 	f := newFixture(t, oneTask(), nil)
 	enableRelease(f)
 	f.gitCmd("branch", "release", f.base)
-	f.done()
+	prepareRelease(f)
 	return f, waitRelease(f, 1)
 }
 

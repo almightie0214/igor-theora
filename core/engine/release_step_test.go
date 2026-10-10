@@ -15,13 +15,14 @@ func TestReleaseRecordsSteps(t *testing.T) {
 	t.Run("pass", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
+		prepareRelease(f)
 		enableRelease(f)
-		f.done()
 		assertReleaseSteps(t, f, waitRelease(f, 1), "push", "gate", "pr", "review", "comment", "merge")
 	})
 	t.Run("changes_requested", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
+		prepareRelease(f)
 		enableRelease(f)
 		f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 			return rejectReview(), nil

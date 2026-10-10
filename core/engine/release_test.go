@@ -16,6 +16,7 @@ import (
 func TestE2EReleaseMergesOnPass(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareRelease(f)
 	h := enableRelease(f)
 	h.draft = true
 	f.done()
@@ -57,6 +58,7 @@ func TestE2EReleaseMergesOnPass(t *testing.T) {
 func TestE2EReleaseRegistersFixGoal(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareRelease(f)
 	h := enableRelease(f)
 	f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -75,6 +77,14 @@ func TestE2EReleaseRegistersFixGoal(t *testing.T) {
 		t.Fatalf("fix tasks: %+v %v", tasks, err)
 	}
 	requireText(t, tasks[0].Spec, "1. [blocking]", "Check behavior", "Needs evidence")
+	assertReleaseTreeGone(t, f)
+	f.e.deps.Hosting = nil // Do not release the old project head before the fix is brought in.
+	f.until(func() bool {
+		fixed, err := f.db.Tasks(f.ctx, value.FixGoal)
+		return err == nil && len(fixed) == 1 && fixed[0].Status == graph.Done
+	})
+	f.gitCmd("merge", "--no-edit", "goal/"+value.FixGoal)
+	f.e = New(f.deps)
 	f.until(func() bool {
 		run, err := f.db.LatestReleaseRun(f.ctx)
 		return err == nil && run.ID > first.ID && run.Status == "succeeded" && releaseValue(t, run).MergedCommit != ""
@@ -93,7 +103,7 @@ func TestE2EReleaseRegistersFixGoal(t *testing.T) {
 func TestReleaseGateFailureRegistersFixGoal(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.done()
+	prepareRelease(f)
 	h := enableRelease(f)
 	f.setGate(childArgs("fail"))
 	f.e = New(f.deps)
@@ -123,7 +133,7 @@ func TestReleaseWaitsForOpenGoals(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
-			f.done()
+			prepareRelease(f)
 			enableRelease(f)
 			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "other", Title: "Other", Spec: "Other"}, []graph.Task{{GoalID: "other", ID: "wait", Title: "wait", Spec: "wait", Status: graph.Pending}}, nil); err != nil {
 				t.Fatal(err)
@@ -182,7 +192,7 @@ func TestReleaseWaitsForOpenGoals(t *testing.T) {
 func TestReleaseSkipsReleasedHead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.done()
+	prepareRelease(f)
 	h := enableRelease(f)
 	f.gitCmd("push", "origin", "refs/heads/goal/g1:release")
 	f.e = New(f.deps)
@@ -201,6 +211,7 @@ func TestReleaseSkipsReleasedHead(t *testing.T) {
 func TestReleaseHeadMovedSkipsMerge(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareRelease(f)
 	h := enableRelease(f)
 	h.moved = f.base
 	run := waitRelease(f, 1)
@@ -215,6 +226,7 @@ func TestReleaseHeadMovedSkipsMerge(t *testing.T) {
 func TestReleaseFixLimit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareRelease(f)
 	enableRelease(f)
 	for _, id := range []string{"fix-7-1", "fix-7-2", "fix-7-4"} {
 		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: id, Spec: id}, []graph.Task{{GoalID: id, ID: "fix", Title: "fix", Spec: "fix", Status: graph.Pending}}, nil); err != nil {
@@ -246,7 +258,7 @@ func TestReleaseFixLimit(t *testing.T) {
 func TestReleaseRestartRedoes(t *testing.T) {
 	// Chdir is process-wide, so this test stays outside the parallel set.
 	f := newFixture(t, oneTask(), nil)
-	f.done()
+	prepareRelease(f)
 	enableRelease(f)
 	head := f.task("t1").MergedCommit
 	path := f.e.releaser().Path()
@@ -275,7 +287,7 @@ func TestReleaseRestartRedoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.deps.Store, f.deps.Git, f.deps.ProjectPath = f.db, readingGit{Git: f.git}, "."
+	f.deps.Store, f.deps.Git, f.deps.ProjectPath = f.db, f.git, "."
 	f.e = New(f.deps)
 	if f.e.releaser().Path() == path {
 		t.Fatal("project alias did not change the worktree spelling")
@@ -298,6 +310,7 @@ func TestReleaseGhFailureIsReleaseFailed(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
+			prepareRelease(f)
 			h := enableRelease(f)
 			h.fail, h.draft = operation, true
 			run := waitRelease(f, 1)
@@ -324,7 +337,7 @@ func TestReleasePushesBeforePR(t *testing.T) {
 		t.Run(map[bool]string{false: "behind", true: "rejected"}[reject], func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
-			f.done()
+			prepareRelease(f)
 			h := enableRelease(f)
 			f.gitCmd("--git-dir="+h.remote, "update-ref", "refs/heads/main", f.base)
 			if reject {
@@ -382,6 +395,7 @@ func TestReleasePushesBeforePR(t *testing.T) {
 func TestReleaseRetriesAfterProviderBackoff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareRelease(f)
 	enableRelease(f)
 	f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

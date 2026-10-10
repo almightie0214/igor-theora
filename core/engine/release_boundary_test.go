@@ -25,7 +25,7 @@ func (h waitingHosting) OpenPR(ctx context.Context, base, head string) (int, str
 func TestReleaseTickAndStop(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.done()
+	prepareRelease(f)
 	h := enableRelease(f)
 	entered := make(chan struct{})
 	f.deps.Hosting = waitingHosting{h, entered}
@@ -98,6 +98,7 @@ func TestReleaseFetchFailure(t *testing.T) {
 func TestReleaseProviderRejectedWaitsForAuth(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareRelease(f)
 	enableRelease(f)
 	f.e.deps.Roles.Reviewer.Provider = "xai"
 	f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {

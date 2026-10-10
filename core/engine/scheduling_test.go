@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -51,12 +52,34 @@ func TestE2EDependencyOrder(t *testing.T) {
 		t.Fatalf("dependent base %s != prerequisite merge %s", runs[0].BaseCommit, f.task("t1").MergedCommit)
 	}
 }
+
+// Block both candidate gates so capture sync cannot consume the first merge
+// before the other Task reaches its own merge stage.
+type pairedGate struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g pairedGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	if filepath.Base(path) != "integration" {
+		g.entered <- struct{}{}
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return gate.Report{}, ctx.Err()
+		}
+	}
+	return CommandGate{}.Run(ctx, path, commands, opts)
+}
+
 func TestE2EParallelTasksSerializedMerge(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	marker := filepath.Join(f.dir, ".theora", "merged-gate-started")
 	proceed := filepath.Join(f.dir, ".theora", "merged-gate-release")
 	f.setGate(childArgs("merged", marker, proceed))
+	gatesReady := pairedGate{make(chan struct{}, 2), make(chan struct{})}
+	f.e.deps.Gate = gatesReady
 	entered := make(chan struct{}, 2)
 	release := make(chan struct{})
 	defer close(release)
@@ -79,6 +102,15 @@ func TestE2EParallelTasksSerializedMerge(t *testing.T) {
 	}
 	release <- struct{}{}
 	release <- struct{}{}
+	awaitSignal(t, gatesReady.entered)
+	awaitSignal(t, gatesReady.entered)
+	for _, id := range []string{"t1", "t2"} {
+		capture := runsAt(f.runs(id), "capture")[0]
+		if capture.BaseCommit != f.base || readCaptureSync(syncEvents(t, f, capture.ID)) != nil {
+			t.Fatal("candidate did not reach gate on the original Goal base")
+		}
+	}
+	close(gatesReady.release)
 	f.until(func() bool { _, err := os.Stat(marker); return err == nil })
 	second := ""
 	for _, id := range []string{"t1", "t2"} {

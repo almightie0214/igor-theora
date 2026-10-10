@@ -33,6 +33,7 @@ func newLessonsMerge(t *testing.T) (*fixture, *mergedCheck) {
 			head := strings.Replace(lessonsAtPrepare, "prepare base marker", "integration head marker", 1)
 			head = strings.Replace(head, "through=10.0", "through=11.0", 1)
 			commitLessons(f, head, "Advance lessons before merge")
+			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		}
 		return passReview(), nil
 	})
