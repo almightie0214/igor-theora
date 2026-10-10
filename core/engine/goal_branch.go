@@ -39,14 +39,13 @@ func (e *Engine) openGoalBranch(ctx context.Context, goal, name string) (string,
 	if err := e.landedReady(ctx, goal, start); err != nil {
 		return "", err
 	}
-	repo, err := e.repo(ctx, e.deps.Branch)
+	head, err = e.commitGoalDesign(ctx, goal, start)
 	if err != nil {
 		return "", err
 	}
-	if _, err := repo.CreateGoalBranch(ctx, name, start); err != nil {
-		return "", err
-	}
-	return e.commitGoalDesign(ctx, name, goal, start)
+	// Publish only the completed initial head. Failed or interrupted design work
+	// leaves no Goal ref for another Task or a later process to consume.
+	return e.deps.Git.CreateGoalBranch(ctx, name, head)
 }
 
 // goalStart is the remote-tracking project.branch head. Without an upstream it is the local head.
@@ -102,7 +101,7 @@ func (e *Engine) landedEdge(ctx context.Context, goal, head string, edge graph.E
 	return nil
 }
 
-func (e *Engine) commitGoalDesign(ctx context.Context, name, goal, start string) (string, error) {
+func (e *Engine) commitGoalDesign(ctx context.Context, goal, start string) (string, error) {
 	card, err := e.deps.Store.Goal(ctx, goal)
 	if err != nil {
 		return "", err
@@ -110,29 +109,11 @@ func (e *Engine) commitGoalDesign(ctx context.Context, name, goal, start string)
 	if card.Design == "" {
 		return start, nil
 	}
-	repo, err := e.repo(ctx, e.deps.Branch)
+	tree, err := e.deps.Git.PrepareGoalDesign(ctx, start)
 	if err != nil {
 		return "", err
 	}
-	repo, err = repo.WithBranch(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	tree, err := repo.PrepareIntegration(ctx)
-	if err != nil {
-		return "", err
-	}
-	commit, err := repo.CommitGoalDesign(ctx, tree, goal, card.Design)
-	if err != nil {
-		return "", err
-	}
-	if commit == start {
-		return start, nil
-	}
-	if err := e.deps.Git.CasBranch(ctx, name, commit, start); err != nil {
-		return "", err
-	}
-	return commit, nil
+	return e.deps.Git.CommitGoalDesign(ctx, tree, goal, card.Design)
 }
 
 func (e *Engine) goalRepo(ctx context.Context, goal string) (*gitops.Repo, error) {

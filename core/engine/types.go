@@ -39,6 +39,9 @@ type Git interface {
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	RemoteHead(context.Context, string, string) (string, error)
 	CasBranch(context.Context, string, string, string) error
+	CreateGoalBranch(context.Context, string, string) (string, error)
+	PrepareGoalDesign(context.Context, string) (string, error)
+	CommitGoalDesign(context.Context, string, string, string) (string, error)
 	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
 	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
 	AddWorktree(context.Context, string, string, string) error

@@ -98,6 +98,26 @@ func (r *Repo) CasBranch(ctx context.Context, branch, next, expected string) err
 	return err
 }
 
+// PrepareGoalDesign builds an unpublished initial head from the selected commit.
+func (r *Repo) PrepareGoalDesign(ctx context.Context, start string) (string, error) {
+	if err := commitID(start); err != nil {
+		return "", err
+	}
+	path, err := r.treePath(filepath.Join(r.path, ".theora", "worktrees", "integration"))
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(path + ".owner"); err == nil {
+		if err := r.removeTree(ctx, path, ""); err != nil {
+			return "", err
+		}
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	err = r.createTree(ctx, path, "", "worktree", "add", "--detach", path, start)
+	return path, err
+}
+
 // CommitGoalDesign writes docs/design/<goal>.md in the integration worktree and commits it.
 func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string) (string, error) {
 	if _, err := GoalBranch(goal); err != nil {
@@ -111,11 +131,7 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 		return "", err
 	}
 	rel := "docs/design/" + goal + ".md"
-	full := filepath.Join(path, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(full, []byte(body), 0600); err != nil {
+	if err := writeGoalDesign(path, rel, body); err != nil {
 		return "", err
 	}
 	if _, err := r.run(ctx, path, nil, nil, "add", "--", rel); err != nil {
@@ -134,6 +150,45 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 	}
 	out, err := r.run(ctx, path, nil, nil, "rev-parse", "HEAD")
 	return strings.TrimSpace(string(out)), err
+}
+
+// Root confines operations even if a path changes after inspection. Replacing
+// the file also avoids truncating an existing hard link or a swapped symlink.
+func writeGoalDesign(path, rel, body string) error {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, dir := range []string{"docs", "docs/design"} {
+		info, err := root.Lstat(dir)
+		if os.IsNotExist(err) {
+			err = root.Mkdir(dir, 0700)
+		} else if err == nil && !info.IsDir() {
+			return errors.New("design parent must be a directory without links")
+		}
+		if err != nil {
+			return err
+		}
+	}
+	info, err := root.Lstat(rel)
+	if err == nil && !info.Mode().IsRegular() {
+		return errors.New("design file must be regular without links")
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	const draft = "docs/design/.goal-design-new"
+	file, err := root.OpenFile(draft, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(draft)
+	_, writeErr := file.WriteString(body)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	return root.Rename(draft, rel)
 }
 
 func (r *Repo) integrationDesignTree(ctx context.Context, worktree string) (string, error) {
