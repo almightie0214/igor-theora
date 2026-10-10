@@ -1,4 +1,4 @@
-<!-- theora-lessons through=1733.0 -->
+<!-- theora-lessons through=1757.0 -->
 # Lessons
 
 Recurring mistakes found by past reviews of this repository, grouped by failure mode. Use them as a checklist while planning and testing. They are not facts about the current code; the repository is the source of truth.
@@ -48,10 +48,10 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not invent an undocumented limit, restrict an explicit disabling value to singleton collections, accept partially matching syntax, or perform unchecked arithmetic at the representation boundary.
 - Fix: Validate the complete specified syntax and distinguish omitted configuration, incomplete input, explicit disablement, and explicitly invalid configuration. Support the full specified domain regardless of collection size while checking representability before arithmetic and preserving existing state on exhaustion.
 
-## explicit_constraint_violation (3)
+## explicit_constraint_violation (4)
 - When: The Task states explicit restrictions on editable paths or implementation and testing mechanisms.
-- Don't: Do not treat passing checks or functional necessity as permission to override an explicit restriction.
-- Fix: Use permitted mechanisms while preserving the required behavior and assertions. If an essential change falls outside the authorized scope, obtain an explicit scope amendment.
+- Don't: Do not treat passing checks or functional necessity as permission to override an explicit restriction, including bans on mutable global state or unapproved concurrency primitives.
+- Fix: Audit the implementation against explicit restrictions even when automated checks do not enforce them; use permitted mechanisms and keep synchronization state on its owning instance, shared across derived instances as needed rather than stored globally. Preserve the required behavior and assertions, and obtain an explicit scope amendment if an essential change falls outside the authorized scope.
 
 ## external_boundary_leakage (3)
 - When: The Task introduces or refactors a boundary between test or public-facing code and host-environment operations.
