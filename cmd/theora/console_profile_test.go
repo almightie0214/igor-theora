@@ -61,10 +61,13 @@ func TestAccountProfileRefresh(t *testing.T) {
 	// A failed answer is not asked again until the credential changes, even after a day.
 	profiles := readProfiles(dir)
 	failed := profiles["xai"]
-	failed.Error, failed.At = "조회 실패", time.Now().Add(2*profileMaxAge)
+	failed.Error, failed.At = "조회 실패", time.Now().Add(-2*profileMaxAge)
 	profiles["xai"] = failed
 	data, _ := json.Marshal(profiles)
 	writeTestFile(t, profilesPath(dir), string(data))
+	if err := os.Chtimes(xaiPath, failed.At.Add(-time.Minute), failed.At.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	refreshProfiles(context.Background(), dir, urls)
 	if calls.Load() != 3 {
 		t.Fatal("failed profile asked again without a credential change", calls.Load())
