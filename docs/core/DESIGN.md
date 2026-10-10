@@ -2594,7 +2594,7 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
    - `TestClaudeRejectedHeadersMergeQuota`: 위 관측의 Fable 429 헤더 → 재시도 없이 `ErrQuotaReached`, 창 `1주 · Fable` 100·`1주` 77·`5h` 9, `CreditState` `none`.
    - `TestScopedWindowSkipsOnlyThatModel`: 같은 claude 계정에서 `1주 · Fable` 100 → 목록 `[fable, opus]`의 요청이 opus로 가고 `accounts.state`의 claude 계정이 `exhausted`·`until`을 갖지 않음 (성공의 `active` 기록은 지금 그대로).
    - `TestFableQuotaThenOpusSameAccount`: 미리 아는 사용량 없이 Fable 요청이 위 관측의 429를 받음 → 같은 `Complete`에서 같은 claude 계정의 Opus로 보내 성공, 다음 `Complete`는 Fable을 건너뜀.
-   - `TestBackoff429HeadersReachQuota`: 100% 창이 없는 429(`5h` 77) 뒤 헤더 없는 200 → `Response.Quota`에 77이 담겨 병합됨. 429 `5h` 77 뒤 200 `1주` 20 → 둘 다 담김. 429 `5h` 77 뒤 429 `5h` 80 → 80. 재시도 한도까지 429면 오류와 함께 누적값.
+   - `TestBackoff429HeadersReachQuota`: 100% 창이 없는 429(`5h` 77) 뒤 헤더 없는 200 → `Response.Quota`에 77이 담겨 병합됨. 429 `5h` 77 뒤 200 `1주` 20 → 둘 다 담김. 429 `5h` 77 뒤 429 `1주` 20 뒤 헤더 없는 200 → 둘 다 담김. 429 `5h` 77 뒤 429 `5h` 80 → 80. 재시도 한도까지 429면 오류와 함께 누적값.
    - `TestBlockedTargetsResult`: (사용량 건너뛰기 + 거부) → `ErrAccountExhausted`(사용량 창의 리셋), (거부만) → 마지막 거부, (사용량 SSE failed만) → 돌려준 `Response.Status`가 `failed`가 아님, `context_length_exceeded` 응답은 전환 없이 그대로.
    - `TestAccountWindowSkipsAllModels`: `5h` 100 → 그 계정의 모든 모델을 건너뛰고 다음 계정으로.
    - `TestWindowPastResetIsIgnored`, `TestZeroResetWindowIsIgnored`(xAI `요청` 100).
