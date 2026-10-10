@@ -41,7 +41,7 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 
 ## 3. 범위 검사
 
-- `diff --stat`의 모든 파일이 spec의 **변경 허용 경로** 안에 있는가. Goal의 `touches`는 스케줄 선언이지 허용 경로가 아니다. 밖의 파일이 있으면 blocking이다. 예외: spec이 문서 동기화를 허용한 `docs/core/DESIGN.md`·`TASKS.md`의 수정. 그 수정이 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 PR 설명에 이유가 있어야 한다.
+- `diff --stat`의 모든 파일이 spec의 **변경 허용 경로** 안에 있는가. Goal의 `touches`는 스케줄 선언이지 허용 경로가 아니다. 밖의 파일이 있으면 blocking이다. 예외: spec이 문서 동기화를 허용한 `docs/core/DESIGN.md`·`TASKS.md`의 수정. 그 수정이 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 PR 설명에 이유가 있어야 한다. 또 하나의 예외: DESIGN §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 implementer summary(packet의 `# Implementer claims`)의 `adjacent 1|2a|2b: <근거>`가 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·재시도·fallback 등)에 걸리면 blocking이다.
 - spec의 **범위 밖**, 다음 Task의 선구현, DESIGN §1.3에서 미룬 것이 들어왔는가. 들어왔으면 blocking. "미리 해 두면 편해서"는 이유가 아니다.
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§16.6).
 - §3.2 금지 어휘·§2.2 import 규칙 위반을 policy 테스트가 잡지 못한 곳(문자열로 만든 이름, 문서의 필수 테스트 이름)도 본다.
