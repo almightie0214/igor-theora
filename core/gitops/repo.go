@@ -180,8 +180,22 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 	return []byte(result.Stdout), truncated, err
 }
 
+// treeLocks holds one mutex per repository path, so worktree and branch
+// commands run one at a time per repository. git worktree add creates
+// .git/worktrees/<name> before it writes the files in that entry, and another
+// Git process that reads the worktree list in that window exits 128 ("failed
+// to read .git/worktrees/<name>/commondir"). worktree commands change or read
+// that list, and branch commands read it to find checked-out branches. Keying
+// by path also covers Repo values opened separately on the same project.
+var treeLocks sync.Map
+
 // executeCommand is the only Git process entry point, including version checks.
 func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
+	if args[0] == "worktree" || args[0] == "branch" {
+		mu, _ := treeLocks.LoadOrStore(r.path, new(sync.Mutex))
+		mu.(*sync.Mutex).Lock()
+		defer mu.(*sync.Mutex).Unlock()
+	}
 	hooks, err := os.MkdirTemp("", "theora-hooks-")
 	if err != nil {
 		return CommandResult{ExitCode: -1}, false, fmt.Errorf("create empty hooks directory: %w", err)

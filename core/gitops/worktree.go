@@ -1,11 +1,13 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -64,17 +66,17 @@ func (r *Repo) AddWorktree(ctx context.Context, path, branch, base string) error
 	if filepath.Base(path) == "integration" {
 		return errors.New("integration path is reserved for detached work")
 	}
-	ref := "refs/heads/" + branch
-	out, err := r.run(ctx, r.path, nil, nil, "for-each-ref", "--format=%(refname)", ref)
-	if err != nil {
-		return err
-	}
-	for _, name := range strings.Fields(string(out)) {
-		if name == ref {
-			return errors.New("task branch already exists")
-		}
+	if exists, err := r.taskBranchExists(ctx, branch); err != nil || exists {
+		return cmp.Or(err, errors.New("task branch already exists"))
 	}
 	return r.createTree(ctx, path, branch, "worktree", "add", "-b", branch, path, base)
+}
+
+// taskBranchExists reports whether refs/heads/<branch> exists.
+func (r *Repo) taskBranchExists(ctx context.Context, branch string) (bool, error) {
+	ref := "refs/heads/" + branch
+	out, err := r.run(ctx, r.path, nil, nil, "for-each-ref", "--format=%(refname)", ref)
+	return slices.Contains(strings.Fields(string(out)), ref), err
 }
 
 // An exclusive ownership record survives reopening Repo for startup cleanup.
@@ -222,18 +224,12 @@ func (r *Repo) removeTree(ctx context.Context, path, branch string) error {
 }
 
 func (r *Repo) removeTaskBranch(ctx context.Context, branch string) error {
-	ref := "refs/heads/" + branch
-	out, err := r.run(ctx, r.path, nil, nil, "for-each-ref", "--format=%(refname)", ref)
-	if err != nil {
+	exists, err := r.taskBranchExists(ctx, branch)
+	if err != nil || !exists {
 		return err
 	}
-	for _, name := range strings.Fields(string(out)) {
-		if name == ref {
-			_, err := r.run(ctx, r.path, nil, nil, "branch", "-D", branch)
-			return err
-		}
-	}
-	return nil
+	_, err = r.run(ctx, r.path, nil, nil, "branch", "-D", branch)
+	return err
 }
 
 // PrepareIntegration recreates the owned detached worktree at the current branch head.
