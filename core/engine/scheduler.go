@@ -232,6 +232,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	e.providerMu.Lock()
 	e.runCtx = ctx
 	e.providerMu.Unlock()
+	e.stateJudgeReset()
 	if err := e.Reset(ctx); err != nil {
 		return err
 	}

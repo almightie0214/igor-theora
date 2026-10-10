@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -136,6 +138,29 @@ func TestJudgeStopsAfterUnauthorized(t *testing.T) {
 	f.e = New(f.deps)
 	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 5 || a.packet.RelevantFiles == "" {
 		t.Fatalf("new engine did not judge: %v requests=%d", err, server.count())
+	}
+	checkJudgeStateReset(t, f)
+}
+
+// checkJudgeStateReset starts a new child's Run over a 401 left in run.state:
+// the key is dropped and the parent's keys stay.
+func checkJudgeStateReset(t *testing.T, f *fixture) {
+	path := filepath.Join(f.dir, ".theora", "data", "run.state")
+	old := `{"parent":{"pid":7},"last_restart":{"at":"2026-10-01T00:00:00Z","reason":"rebuild: x"},"judge_unauthorized":"2026-10-01T00:00:00Z"}`
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	f.e = New(f.deps)
+	_ = f.e.Run(ctx)
+	data, err := os.ReadFile(path)
+	var state map[string]json.RawMessage
+	if err != nil || json.Unmarshal(data, &state) != nil {
+		t.Fatalf("run.state: %s %v", data, err)
+	}
+	if _, ok := state["judge_unauthorized"]; ok || string(state["parent"]) != `{"pid":7}` || state["last_restart"] == nil {
+		t.Fatalf("new child kept judge 401 or lost keys: %s", data)
 	}
 }
 
