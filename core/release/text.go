@@ -1,4 +1,4 @@
-package engine
+package release
 
 import (
 	"encoding/json"
@@ -11,28 +11,28 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// ReleaseGoal contains only the Tasks included in the release, plus whole-Goal usage.
+// Goal contains only the Tasks included in the release, plus whole-Goal usage.
 // The caller selects Tasks by merged_commit membership in the release's rev-list.
-type ReleaseGoal struct {
+type Goal struct {
 	Goal  graph.Goal
 	Tasks []graph.Task
 	Usage store.UsageRow
 }
 
-// ReleaseInput is a snapshot supplied by the release run. PriorFindings must be
+// Input is a snapshot supplied by the release run. PriorFindings must be
 // the complete ordered findings from the same PR's last changes_requested run;
 // their one-based positions are their numbers, as in agent.Review.
-type ReleaseInput struct {
+type Input struct {
 	PR                                                               int
 	URL, ReleaseBranch, Remote, RemoteCommit, Head, Branch, DiffStat string
-	Goals                                                            []ReleaseGoal
+	Goals                                                            []Goal
 	Gate                                                             gate.Report
 	GateOutput                                                       string
 	PriorFindings                                                    []agent.Finding
 	ImplementerClaims                                                []string
 }
 
-func BuildReleasePacket(in ReleaseInput) string {
+func Packet(in Input) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Release\n\nPR #%d %s\nRelease branch: %s\n%s/%s commit: %s\nhead: %s\n이 PR이 그대로 release 브랜치에 병합된다.\n\n# Goals\n", in.PR, in.URL, in.ReleaseBranch, in.Remote, in.ReleaseBranch, in.RemoteCommit, in.Head)
 	for _, g := range in.Goals {
@@ -56,7 +56,7 @@ func BuildReleasePacket(in ReleaseInput) string {
 	return b.String()
 }
 
-func BuildReleasePRBody(in ReleaseInput) string {
+func PRBody(in Input) string {
 	var b strings.Builder
 	b.WriteString("## Goals\n\n| Goal id | Goal title | Task id | merged_commit |\n| --- | --- | --- | --- |\n")
 	for _, g := range in.Goals {
@@ -75,7 +75,7 @@ func BuildReleasePRBody(in ReleaseInput) string {
 	return b.String()
 }
 
-func BuildReleaseComment(in ReleaseInput, review agent.Review, fixLimit bool) string {
+func Comment(in Input, review agent.Review, fixLimit bool) string {
 	var b strings.Builder
 	verdict := "PASS"
 	if !in.Gate.Passed || review.Verdict != "pass" || releaseHasBlocking(review.Findings) {
@@ -102,9 +102,9 @@ func BuildReleaseComment(in ReleaseInput, review agent.Review, fixLimit bool) st
 	return b.String()
 }
 
-// BuildReleaseFixGoal returns goal-add JSON; registration and the three-Goal
+// FixGoal returns goal-add JSON; registration and the three-Goal
 // limit belong to the caller. Registered IDs may include unrelated prefixes.
-func BuildReleaseFixGoal(in ReleaseInput, findings []agent.Finding, registeredIDs []string) ([]byte, error) {
+func FixGoal(in Input, findings []agent.Finding, registeredIDs []string) ([]byte, error) {
 	if in.PR <= 0 {
 		return nil, fmt.Errorf("release fix requires a positive PR number")
 	}
@@ -147,9 +147,9 @@ func BuildReleaseFixGoal(in ReleaseInput, findings []agent.Finding, registeredID
 }
 
 func releaseExcerpt(text string) string {
-	var out gateText
-	out.write(text)
-	return out.string()
+	var out gate.Text
+	out.Add(text)
+	return out.String()
 }
 
 func writeReleaseGate(b *strings.Builder, report gate.Report) {

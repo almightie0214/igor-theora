@@ -6,12 +6,13 @@ import (
 	"errors"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/release"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (e *Engine) releaseInput(ctx context.Context, a *attemptState, remote string) (ReleaseInput, string, error) {
+func (e *Engine) releaseInput(ctx context.Context, a *attemptState, remote string) (release.Input, string, error) {
 	target := remote + "/" + e.deps.ReleaseBranch
-	in := ReleaseInput{Head: a.candidate, ReleaseBranch: e.deps.ReleaseBranch, Remote: remote, Branch: e.deps.Branch}
+	in := release.Input{Head: a.candidate, ReleaseBranch: e.deps.ReleaseBranch, Remote: remote, Branch: e.deps.Branch}
 	// merge-base(target,target) resolves the remote-tracking ref without touching
 	// a local release branch or assuming its tip equals the comparison base.
 	var err error
@@ -44,7 +45,7 @@ func (e *Engine) releaseInput(ctx context.Context, a *attemptState, remote strin
 		if err != nil {
 			return in, "", err
 		}
-		part := ReleaseGoal{Goal: goal}
+		part := release.Goal{Goal: goal}
 		for _, task := range tasks {
 			if included[task.MergedCommit] {
 				part.Tasks = append(part.Tasks, task)
@@ -66,7 +67,7 @@ func (e *Engine) releaseInput(ctx context.Context, a *attemptState, remote strin
 	return in, title, err
 }
 
-func (e *Engine) releasePrior(ctx context.Context, current int64, in *ReleaseInput) error {
+func (e *Engine) releasePrior(ctx context.Context, current int64, in *release.Input) error {
 	run, err := e.deps.Store.PriorReleaseRun(ctx, current, in.PR)
 	if errors.Is(err, store.ErrRunNotFound) {
 		return nil

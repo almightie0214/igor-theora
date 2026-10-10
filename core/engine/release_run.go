@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/release"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -153,7 +154,7 @@ func (e *Engine) releaseGate(ctx context.Context, a *attemptState) (*attemptStat
 	return &child, nil
 }
 
-func (e *Engine) releaseReview(ctx context.Context, a *attemptState, in *ReleaseInput) (agent.Review, error) {
+func (e *Engine) releaseReview(ctx context.Context, a *attemptState, in *release.Input) (agent.Review, error) {
 	if !in.Gate.Passed {
 		return agent.Review{Verdict: "changes_requested"}, nil
 	}
@@ -164,7 +165,7 @@ func (e *Engine) releaseReview(ctx context.Context, a *attemptState, in *Release
 		return agent.Review{}, err
 	}
 	spec := e.agentSpec(ctx, a, "reviewer")
-	spec.Packet = BuildReleasePacket(*in)
+	spec.Packet = release.Packet(*in)
 	result, err := agent.Run(ctx, spec)
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	if err != nil {
@@ -254,7 +255,7 @@ func releaseBody(text string) (string, func(), error) {
 	return file.Name(), remove, nil
 }
 
-func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *ReleaseInput, title string) (bool, error) {
+func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *release.Input, title string) (bool, error) {
 	if err := e.noteReleaseStep(ctx, a.runID, "pr"); err != nil {
 		return false, err
 	}
@@ -263,7 +264,7 @@ func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *ReleaseInpu
 		return false, err
 	}
 	if !found {
-		path, remove, err := releaseBody(BuildReleasePRBody(*in))
+		path, remove, err := releaseBody(release.PRBody(*in))
 		if err != nil {
 			return false, err
 		}
@@ -277,7 +278,7 @@ func (e *Engine) releasePR(ctx context.Context, a *attemptState, in *ReleaseInpu
 	return draft, nil
 }
 
-func (e *Engine) releaseFinish(ctx context.Context, a *attemptState, out *releaseResult, in ReleaseInput, review agent.Review, draft bool) error {
+func (e *Engine) releaseFinish(ctx context.Context, a *attemptState, out *releaseResult, in release.Input, review agent.Review, draft bool) error {
 	if err := e.noteReleaseStep(ctx, a.runID, "comment"); err != nil {
 		return err
 	}
@@ -287,7 +288,7 @@ func (e *Engine) releaseFinish(ctx context.Context, a *attemptState, out *releas
 		return err
 	}
 	limit := fix && len(ids) >= 3
-	path, remove, err := releaseBody(BuildReleaseComment(in, review, limit))
+	path, remove, err := releaseBody(release.Comment(in, review, limit))
 	if err != nil {
 		return err
 	}
@@ -301,7 +302,7 @@ func (e *Engine) releaseFinish(ctx context.Context, a *attemptState, out *releas
 		return nil
 	}
 	if fix {
-		data, err := BuildReleaseFixGoal(in, review.Findings, ids)
+		data, err := release.FixGoal(in, review.Findings, ids)
 		if err != nil {
 			return err
 		}

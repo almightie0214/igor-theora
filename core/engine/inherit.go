@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -501,17 +502,17 @@ func (e *Engine) warnInherit(a *attemptState, reason string) {
 	e.deps.Logger.Warn("inherit skipped", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", reason)
 }
 
-func attemptNotice(n int, failure, head, base, oldBase string, merged bool, gate string, findings []agent.Finding) string {
+func attemptNotice(n int, failure, head, base, oldBase string, merged bool, gateOutput string, findings []agent.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Attempt %d\n\n앞 attempt가 `%s`로 끝났다. 엔진이 그 worktree를 이어받았다 (HEAD `%s`, base `%s`). `git status`·`git diff %s`로 확인하고 계속하라.",
 		n, failure, shortID(head), shortID(base), base)
 	if merged {
 		b.WriteString(" " + headSyncText(headSyncNote{From: oldBase, To: base, Candidate: head}))
 	}
-	if gate != "" {
-		section := "\n\n# Gate output\n\n" + gate
-		if len(section) > gateOutputLimit {
-			section = clipRunes(section, gateOutputLimit)
+	if gateOutput != "" {
+		section := "\n\n# Gate output\n\n" + gateOutput
+		if len(section) > gate.TextLimit {
+			section = clipRunes(section, gate.TextLimit)
 		}
 		b.WriteString(section)
 	}

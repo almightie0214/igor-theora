@@ -93,8 +93,9 @@ func allowedImport(module, from, target string) bool {
 		directions := map[string][]string{
 			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer"},
 			"core/claude":  {"codex"},
-			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer"},
+			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer", "release"},
 			"core/briefer": {"codex", "gate", "graph", "store"},
+			"core/release": {"agent", "gate", "graph", "store"},
 			"core/agent":   {"codex", "gate"},
 			"core/store":   {"graph"},
 		}
@@ -217,7 +218,7 @@ func checkClock(root string) error {
 	}
 	for path, file := range files {
 		dir := filepath.ToSlash(filepath.Dir(path))
-		if dir != "core/engine" && dir != "core/agent" && dir != "core/briefer" {
+		if dir != "core/engine" && dir != "core/agent" && dir != "core/briefer" && dir != "core/release" {
 			continue
 		}
 		for _, spec := range file.Imports {
