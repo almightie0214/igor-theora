@@ -42,18 +42,20 @@ func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool
 	if err != nil || value == nil {
 		return false, err
 	}
-	if value.Head != r.Candidate {
-		// Do not adopt the old approval for a new head. Normal sync, gate and
-		// review follow; sync requires remote main to be in that new head.
+	r.Base = prior.BaseCommit
+	in, _, err := rn.input(ctx, r, remote)
+	if err != nil {
+		return false, err
+	}
+	if value.Head != r.Candidate || value.Design != in.Goals[0].Goal.Design {
+		// A new head or original card snapshot needs normal gate and review,
+		// even when only line endings changed and Git retained the same head.
 		r.PastHead = value.Head
 		return false, nil
 	}
-	r.Base, r.Result = prior.BaseCommit, value
+	r.Result = value
+	in.RemoteCommit = value.Main
 	if err := rn.Store.SetLandCommits(ctx, r.RunID, r.Base, r.Candidate); err != nil {
-		return false, err
-	}
-	in, _, err := rn.input(ctx, r, remote)
-	if err != nil {
 		return false, err
 	}
 	if err := rn.noteStep(ctx, r.RunID, "merge"); err != nil {

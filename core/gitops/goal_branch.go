@@ -131,7 +131,7 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 	if err := r.designIndex(ctx, path, rel); err != nil {
 		return "", err
 	}
-	if err := writeGoalDesign(path, rel, body); err != nil {
+	if err := writeGoalDesign(path, rel, strings.ReplaceAll(body, "\r\n", "\n")); err != nil {
 		return "", err
 	}
 	if _, err := r.run(ctx, path, nil, nil, "add", "--", rel); err != nil {

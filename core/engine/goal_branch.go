@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -150,7 +151,7 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
 		if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
 			return false, err
 		}
-		if string(data) == card.Design {
+		if strings.ReplaceAll(string(data), "\r\n", "\n") == strings.ReplaceAll(card.Design, "\r\n", "\n") {
 			continue
 		}
 		// Only a real design change takes the merge mutex. A busy merged-tree
@@ -174,9 +175,6 @@ func (e *Engine) goalRepo(ctx context.Context, goal string) (*gitops.Repo, error
 	if _, err := e.goalHead(ctx, goal); err != nil {
 		return nil, err
 	}
-	name, err := goalRef(goal)
-	if err != nil {
-		return nil, err
-	}
-	return e.repo(ctx, name)
+	// goalHead has already validated the Goal id and opened its ref.
+	return e.repo(ctx, "goal/"+goal)
 }
