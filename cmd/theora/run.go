@@ -28,15 +28,10 @@ var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora ini
 var errRunContextInvalid = errors.New("role context_tokens configuration error")
 
 func runConfigurationError(err error) bool {
-	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunJudgeKey)
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid)
 }
 
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
-	if !a.child {
-		if _, err := runJudge(cfg); err != nil {
-			return 2, err
-		}
-	}
 	if a.child {
 		if err := requireRunRelease(ctx, cfg, checkGh); err != nil {
 			return 2, err
@@ -159,10 +154,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-	judge, err := runJudge(cfg)
-	if err != nil {
-		return engine.Deps{}, nil, err
-	}
+	judge := runJudge(cfg)
 	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return engine.Deps{}, nil, err
@@ -203,7 +195,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
 	}
 	return engine.Deps{
-		Judge: judge, JudgeSettings: cfg.Judge, Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
+		Judge: judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],

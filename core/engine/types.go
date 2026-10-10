@@ -172,7 +172,8 @@ type Engine struct {
 	authStage               string
 	authNotified            map[int64]bool
 	judgeMu                 sync.Mutex
-	judgeStopped            bool   // a 401 stops judging for this engine's lifetime
+	judgeStopped            bool   // a 401 stops judging until the key changes
+	judgeStoppedKey         string // judgeRevision at the 401
 	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState

@@ -315,7 +315,7 @@ func TestConsoleAccountRefreshState(t *testing.T) {
 	requireConsoleSequence(t, write,
 		"if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}",
 		"if(state.writeBusy)return;", "window.open('about:blank'", "state.loginPending=loginMark(state.settings,button.dataset.provider)",
-		"await sendAction(action,button)", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action==='judge-key')")
+		"await sendAction(action,button)", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'))")
 	// Reordering/deleting a key while the login is pending is not completion.
 	// Only a newly added key of that provider or a new failure ends observation.
 	done := consoleTextSection(t, js, "function loginDone(", "async function refresh(")
