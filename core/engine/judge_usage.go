@@ -124,11 +124,12 @@ func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (stri
 }
 
 // judgeStop stops judging after a 401 for the key the request was sent with;
-// a 401 that arrives after the key changed is ignored.
+// a 401 that arrives after the key changed is ignored, and a 401 for the
+// current key replaces a stop left by an earlier key.
 func (e *Engine) judgeStop(task string, runID int64, key string) {
 	e.judgeMu.Lock()
 	defer e.judgeMu.Unlock()
-	if e.judgeStopped || key != e.judgeRevision() {
+	if key != e.judgeRevision() || e.judgeStopped && e.judgeStoppedKey == key {
 		return
 	}
 	e.judgeStopped, e.judgeStoppedKey = true, key

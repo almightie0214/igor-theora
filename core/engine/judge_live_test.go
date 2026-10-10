@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -133,5 +134,21 @@ func checkJudgeKeySavedBeforeRequest(t *testing.T, f *fixture, a *attemptState, 
 	}
 	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 3 {
 		t.Fatalf("stopped key was sent again: %v requests=%d", err, server.count())
+	}
+}
+
+// TestJudgeStopMovesToCurrentKey: with judging stopped for key a, a 401 for the
+// current key b moves the stop to b, so admission keeps refusing b.
+func TestJudgeStopMovesToCurrentKey(t *testing.T) {
+	t.Parallel()
+	f, _ := relevantFixture(t)
+	judge := &keyedJudge{ready: true, rev: "a"}
+	f.deps.Judge = judge
+	f.e = New(f.deps)
+	f.e.judgeStop("g1/t1", 0, "a")
+	judge.rev = "b"
+	f.e.judgeStop("g1/t1", 0, "b")
+	if _, err := f.e.judgeAdmit(f.ctx, "g1/t1", 0); !errors.Is(err, errJudgeUnauthorized) || readState(t, f).JudgeUnauthorized == nil {
+		t.Fatalf("401 for the current key was dropped: %v", err)
 	}
 }
