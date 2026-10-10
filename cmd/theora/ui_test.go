@@ -229,7 +229,7 @@ func TestUICancellationStopsServer(t *testing.T) {
 	}
 }
 
-func waitUIReady(t *testing.T, address, pid string, done chan error) error {
+func waitUIReady(t *testing.T, project, address, pid string, done chan error) error {
 	client := &http.Client{Timeout: time.Second}
 	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
 	if err != nil {
@@ -243,34 +243,61 @@ func waitUIReady(t *testing.T, address, pid string, done chan error) error {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		resp, err := client.Do(req)
-		if err == nil {
-			body, readErr := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if readErr != nil || resp.StatusCode != http.StatusOK || string(body) != "running "+pid {
-				t.Fatalf("run state: %d %q %v", resp.StatusCode, body, readErr)
-			}
+		if err, exited := uiTestDone(done); exited {
+			return uiTestEarlyExit(t, err)
+		}
+		if uiTestRunReady(t, client, req, project, pid) {
 			return nil
 		}
 		select {
-		case err := <-done:
-			if err == nil {
-				t.Fatalf("UI exited before ready: %v", err)
-			}
-			return err
 		case <-timer.C:
-			select {
-			case err := <-done:
-				if err == nil {
-					t.Fatalf("UI exited before ready: %v", err)
-				}
-				return err
-			default:
-				t.Fatal("UI did not start")
+			if err, exited := uiTestDone(done); exited {
+				return uiTestEarlyExit(t, err)
 			}
+			t.Fatal("UI did not start")
 		case <-ticker.C:
 		}
 	}
+}
+
+func uiTestDone(done chan error) (error, bool) {
+	select {
+	case err := <-done:
+		return err, true
+	default:
+		return nil, false
+	}
+}
+
+func uiTestEarlyExit(t *testing.T, err error) error {
+	if err == nil {
+		t.Fatalf("UI exited before ready: %v", err)
+	}
+	return err
+}
+
+// uiTestRunReady reports whether this attempt's console is serving /run.
+// A response before that console has bound belongs to whoever holds the port
+// and is not this attempt's result.
+func uiTestRunReady(t *testing.T, client *http.Client, req *http.Request, project, pid string) bool {
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr == nil && resp.StatusCode == http.StatusOK && string(body) == "running "+pid && uiTestBound(project, pid) {
+		return true
+	}
+	if uiTestBound(project, pid) {
+		t.Fatalf("run state: %d %q %v", resp.StatusCode, body, readErr)
+	}
+	return false
+}
+
+func uiTestBound(project, pid string) bool {
+	data, err := os.ReadFile(runtimePath(project, "ui.pid"))
+	return err == nil && pid != "" && strings.TrimSpace(string(data)) == pid
 }
 
 // uiTestStart starts the console and waits until /run reports this process.
@@ -284,7 +311,7 @@ func uiTestStart(t *testing.T, ctx context.Context, project, wakeAt string, port
 		go func(address string, done chan error) {
 			done <- uiAtAddress(ctx, project, address, wakeAt)
 		}(address, done)
-		return waitUIReady(t, address, pid, done)
+		return waitUIReady(t, project, address, pid, done)
 	})
 	if err != nil {
 		t.Fatalf("UI exited before ready: %v", err)
@@ -567,7 +594,16 @@ func TestUITestStartRetriesBusyPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer held.Close()
+	answered := make(chan struct{}, 1)
+	occupier := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case answered <- struct{}{}:
+		default:
+		}
+		http.NotFound(w, r)
+	})}
+	go func() { _ = occupier.Serve(held) }()
+	t.Cleanup(func() { _ = occupier.Close() })
 	dir, _ := projectStore(t)
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -593,6 +629,11 @@ func TestUITestStartRetriesBusyPort(t *testing.T) {
 			t.Error("UI did not stop")
 		}
 	})
+	select {
+	case <-answered:
+	default:
+		t.Fatal("occupier did not answer")
+	}
 	readyLater := false
 	for i, item := range tried {
 		if i > 0 && item == address {
