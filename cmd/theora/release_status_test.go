@@ -64,13 +64,20 @@ func checkReleaseStatus(t *testing.T, tc releaseStatusCase) {
 		if code != 0 || stderr != "" {
 			t.Fatalf("status: %d %s", code, stderr)
 		}
-		want := "\nMAESTRO\ng/t  reply: hello\n"
-		if tc.want != "" {
-			want = "\nRELEASE\n" + tc.want + want
-		} else if strings.Contains(text, "RELEASE") {
-			t.Fatalf("unexpected RELEASE section: %s", text)
+		// Old release rows remain readable, but status no longer presents RELEASE.
+		var historical bytes.Buffer
+		if err := releaseOutput(context.Background(), s, &historical); err != nil {
+			t.Fatal(err)
 		}
-		if !strings.HasSuffix(text, want) || strings.Count(text, "\nRELEASE\n") > 1 {
+		oldWant := ""
+		if tc.want != "" {
+			oldWant = "\nRELEASE\n" + tc.want
+		}
+		if historical.String() != oldWant {
+			t.Fatalf("historical release: %q want %q", historical.String(), oldWant)
+		}
+		want := "\nMAESTRO\ng/t  reply: hello\n"
+		if !strings.HasSuffix(text, want) || strings.Contains(text, "\nRELEASE\n") {
 			t.Fatalf("status suffix: %q; want %q", text, want)
 		}
 		if got := checkUIResponse(t, server, "GET", path, 200, ""); got != text {

@@ -21,13 +21,13 @@ func TestTelegramStatusIncludesEngineAndRelease(t *testing.T) {
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	seedRun(t, s, "implement", 1)
-	seedStatusRelease(t, s, releaseStatusCase{name: "fix", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`})
+	seedLandingGoal(t, s, "waiting", false)
 	writeTestFile(t, filepath.Join(b.project, ".theora", "data", "run.state"), fmt.Sprintf(`{"parent":{"pid":%d},"auth_paused":{"provider":"claude","since":"2026-01-01T00:00:00Z"},"push_failed":{"count":2}}`, os.Getpid()))
 	text, err := telegramStatus(context.Background(), s, b.project, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "T-3 implement r1", "PR #7 https://example.test/pull/7  fix goal fix-7-1"} {
+	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "T-3 implement r1", "LANDING", "G-4 Goal  착륙 대기"} {
 		if !strings.Contains(text, part) {
 			t.Fatal(part, text)
 		}

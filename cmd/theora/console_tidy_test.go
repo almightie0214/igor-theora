@@ -10,21 +10,11 @@ func TestConsoleTopBarQuiet(t *testing.T) {
 	t.Parallel()
 	_, _, _, h := writeConsole(t)
 	views := servedConsoleText(t, h, "/static/views.js")
-	shown := consoleTextSection(t, views, "function releaseShown(", "function releaseElapsed(")
-	requireConsoleSequence(t, shown,
-		"if (!r || r.state === 'nothing_to_release') return false;",
-		"if (r.state === 'running') return true;",
-		"r.fix_status === 'open' || r.fix_status === 'blocked'",
-		"age >= 0 && age < 24 * 60 * 60 * 1000")
-	chip := consoleTextSection(t, views, "export function releaseChip(", "function releaseMark(")
-	requireConsoleText(t, chip, "releaseShown(r, now) ? releasePhrase(r, project, now) : null")
-	phrase := consoleTextSection(t, views, "export function releasePhrase(", "export function releaseChip(")
-	requireConsoleText(t, phrase, "r.state === 'nothing_to_release'", "Release · 보낼 변경 없음 ·")
-	card := consoleTextSection(t, views, "export function releaseCard(", "export function doneTable(")
-	requireConsoleText(t, card, "const phrase = releasePhrase(r, project)", "esc(phrase.text)")
-	if strings.Contains(card, "releaseShown") {
-		t.Fatal("project release card must not use the top bar visibility rule")
+	if strings.Contains(servedConsoleText(t, h, "/"), "release-chip") || strings.Contains(views, "function releaseChip") {
+		t.Fatal("release chip remains")
 	}
+	card := consoleTextSection(t, views, "export function goalLandingCard(", "export function doneTable(")
+	requireConsoleText(t, card, "g.status==='landing'", "g.status==='landed'", "esc(text)", "r.run?")
 	js := servedConsoleText(t, h, "/static/console.js")
 	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
 	requireConsoleSequence(t, header,
@@ -85,7 +75,7 @@ func TestConsoleAccountQuotaColumns(t *testing.T) {
 	initial := consoleTextSection(t, js, "const state =", "const route =")
 	requireConsoleText(t, initial, "usage:'goal'")
 	requireConsoleText(t, js, "'/usage':'usage'", "'/usage-view':'usage'", "state.usage=tab.dataset.usage", "get('/api/usage?by='+state.usage)", "V.usageSummary(data.total)",
-		"V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account),state.settings?.credits)", "row.querySelector('.quota-use').innerHTML=use", "accountQuotas();scrollReleaseCard();")
+		"V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account),state.settings?.credits)", "row.querySelector('.quota-use').innerHTML=use", "accountQuotas();roleBadges();")
 	requireConsoleSequence(t, js, "if(state.models)state.settings.models=state.models;", "$('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');", "accountQuotas();")
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "<th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th>", `</td><td class="quota-use"></td><td class="quota-reset"></td><td>${accountBadge(a)}`, `colspan="5"`, `<div class="provider-scroll">`, "}).join('')+'</div>';")

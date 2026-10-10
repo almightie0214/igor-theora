@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false,uiRestart:null};
+const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -19,7 +19,6 @@ const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);};
 $('collapse').onclick=()=>document.body.classList.toggle('collapsed');
 $('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttribute('aria-expanded',String(!$('inbox').hidden)); };
-$('release-chip').onclick=event=>{if(screen==='projects'){event.preventDefault();clearTaskDetail();state.projectTab='goals';state.projectOpen=true;paintPagePanel();$('release')?.scrollIntoView();}};
 function clearTaskDetail() {
  state.selected='';state.detailSerial++;state.logSerial++;
  $('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
@@ -39,20 +38,6 @@ async function get(path) {
 }
 // The old UI drops requests while restarting; keep the restart notice until reload.
 function fail(error) { if(state.uiRestart===null)$('notice').textContent=error.message; }
-function drawReleaseChip(d) {
-  const chip=$('release-chip');
-  const view=d&&V.releaseChip(d.release,d.project);
-  chip.hidden=!view;chip.className=view?view.tone:'';chip.textContent=view?view.text:'';chip.href=V.releaseChipHref();
-  if(d&&d.release&&d.release.state==='running'){if(!state.releaseTimer)state.releaseTimer=setInterval(()=>drawReleaseChip(state.snapshot),60000);}
-  else if(state.releaseTimer){clearInterval(state.releaseTimer);state.releaseTimer=null;}
-}
-function scrollReleaseCard() {
-  if(state.releaseScrolled||location.hash!=='#release')return;
-  const card=document.getElementById('release');
-  if(!card)return;
-  state.releaseScrolled=true;
-  card.scrollIntoView();
-}
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=V.icons[el.dataset.icon]||'';}
 const narrowTables=window.matchMedia('(width < 640px)');
 narrowTables.addEventListener('change',()=>markSelected());
@@ -86,7 +71,6 @@ function waitEngine(action) {
  header(state.snapshot);
 }
 function header(d) {
-  drawReleaseChip(d);
  $('project-list').innerHTML=`<a href="/projects" title="${V.esc(d.project.branch)}"><span class="avatar">${V.esc((d.project.name||'?')[0])}</span><span>${V.esc(d.project.name)}</span></a>`;
  for (const key of ['blocked','running','ready','pending']) {
   const node=document.querySelector(`#counts [data-count="${key}"] strong`);
@@ -105,7 +89,7 @@ function header(d) {
  const attrs=(action==='engine-start'?'class="btn btn-accent" ':'class="btn" ')+ctrl+(pending?' disabled aria-busy="true"':'');
  $('engine-actions').innerHTML=V.actionButton(label,action,attrs)+(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
  const selected=$('goal-filter').value;
- const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
+ const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','landed'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
  paintInbox(d);
 }
@@ -512,7 +496,7 @@ async function refresh(reloadSettings=false) {
   if (serial!==state.serial) return;
   // The restart button shows only for a newer revision, so a changed ui_revision is the new UI.
   if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();scrollReleaseCard();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 function revealDetail() {
@@ -822,7 +806,7 @@ async function post(path,data,form=false) {
 }
 function goalDialog() {
  let dialog=$('goal-dialog');
- if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<h2>Goal 추가</h2><label>Goal JSON<textarea id="goal-json" rows="16" cols="70"></textarea></label><p id="goal-error"></p><button data-action="goal-submit">추가</button><button data-action="goal-cancel">취소</button>';document.body.append(dialog);}
+ if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<h2>Goal 추가</h2><label>Goal JSON (선택 design: Markdown, 최대 256 KiB)<textarea id="goal-json" rows="16" cols="70"></textarea></label><p id="goal-error"></p><button data-action="goal-submit">추가</button><button data-action="goal-cancel">취소</button>';document.body.append(dialog);}
  dialog.showModal();
 }
 async function writeAction(button) {

@@ -190,10 +190,8 @@ func assertShellChrome(t *testing.T, html string) {
 	if !strings.Contains(html, `id="bell"`) || !strings.Contains(html, "받은편지함") {
 		t.Fatal("bell")
 	}
-	chip := strings.Index(html, `id="release-chip"`)
-	engine := strings.Index(html, `id="engine"`)
-	if chip < 0 || engine < chip {
-		t.Fatal("release chip is not before the engine")
+	if strings.Contains(html, `id="release-chip"`) || !strings.Contains(html, `id="engine"`) {
+		t.Fatal("release chip remains or engine is missing")
 	}
 }
 

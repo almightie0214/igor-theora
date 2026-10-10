@@ -123,6 +123,9 @@ func telegramRunNotices(ctx context.Context, s *store.Store, runs []store.Run, b
 	result := []telegramNotice{}
 	for _, r := range runs {
 		notice, ok, err := telegramReleaseNotice(ctx, s, r, branch, releaseBranch)
+		if r.Stage == "land" {
+			notice, ok, err = telegramLandingNotice(ctx, s, r, branch)
+		}
 		if err != nil {
 			return nil, err
 		}

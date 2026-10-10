@@ -135,59 +135,17 @@ export function projects(d) {
 }
 export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
- const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
- return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals+releaseCard(d.release,p):`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>통합 브랜치</dt><dd class="mono">${esc(p.branch)}</dd><dt>release 브랜치</dt><dd class="mono">${esc(p.release_branch)||'—'}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
+ const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalLandingCard(g)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
+ return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>착륙 브랜치</dt><dd class="mono">${esc(p.branch)}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
-const releaseStepOrder = ['push', 'gate', 'pr', 'review', 'comment', 'merge'];
-const releaseStepNames = {push: '브랜치 올리는 중', gate: 'gate 검사 중', pr: 'PR 준비 중', review: '리뷰 중', comment: '리뷰 결과 기록 중', merge: '병합 중'};
-export function releaseChipHref() { return '/projects#release'; }
-function releaseShown(r, now) {
-  if (!r || r.state === 'nothing_to_release') return false;
-  if (r.state === 'running') return true;
-  if (r.fix_status === 'open' || r.fix_status === 'blocked') return true;
-  const finished = Date.parse(r.finished_at || '');
-  if (!Number.isFinite(finished)) return false;
-  const age = now - finished;
-  return age >= 0 && age < 24 * 60 * 60 * 1000;
-}
-function releaseElapsed(started, now) {
-  const minutes = Math.floor(Math.max(0, now - Date.parse(started || '')) / 60000);
-  if (minutes < 60) return minutes + '분';
-  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
-}
-function releaseHead(r) { return r.pr ? 'Release #' + r.pr : 'Release'; }
-function releaseStepLabel(step) { return releaseStepNames[step] || '시작 중'; }
-export function releasePhrase(r, project, now = Date.now()) {
-  const head = releaseHead(r), when = relative(r.finished_at), branch = project && project.release_branch || '';
-  if (r.state === 'running') return {tone: 'accent live', text: head + ' · ' + releaseStepLabel(r.step) + ' · ' + releaseElapsed(r.started_at, now)};
-  if (r.state === 'fix_goal' && (r.fix_status === 'open' || r.fix_status === 'blocked')) return {tone: r.fix_status === 'blocked' ? 'warning' : 'accent', text: head + ' · 수정 중 ' + (r.detail || '')};
-  if (r.state === 'fix_goal') return {tone: '', text: head + ' · 수정 끝, 다시 release 대기 · ' + when};
-  if (r.state === 'merged') return {tone: 'success', text: head + ' · ' + branch + '에 병합됨 · ' + when};
-  if (r.state === 'head_moved') return {tone: '', text: head + ' · head가 바뀌어 다음 release가 다시 리뷰 · ' + when};
-  if (r.state === 'fix_limit') return {tone: 'warning', text: head + ' · 수정 한도 — 확인 필요 · ' + when};
-  if (r.state === 'nothing_to_release') return {tone: '', text: 'Release · 보낼 변경 없음 · ' + when};
-  if (r.state === 'failed') return {tone: 'warning', text: head + ' · 실패 ' + (r.detail || '') + ' · ' + when};
-  if (r.state === 'interrupted') return {tone: '', text: head + ' · 중단됨, 엔진 재시작 때 다시 함 · ' + when};
-  return {tone: '', text: head};
-}
-export function releaseChip(r, project, now = Date.now()) { return releaseShown(r, now) ? releasePhrase(r, project, now) : null; }
-function releaseMark(name, r) {
-  const steps = r.steps || [], at = releaseStepOrder.indexOf(r.step || ''), i = releaseStepOrder.indexOf(name);
-  if (name === r.step) return r.state === 'running' ? '●' : (r.state === 'failed' || r.state === 'interrupted') ? '✕' : '✓';
-  if (steps.includes(name)) return '✓';
-  return i < at ? '—' : '○';
-}
-export function releaseCard(r, project) {
-  if (!r) return '';
-  const phrase = releasePhrase(r, project);
-  const branch = esc((project && project.branch) || '') + ' → ' + esc((project && project.release_branch) || '');
-  const lines = releaseStepOrder.map(name => '<li>' + releaseMark(name, r) + ' ' + esc(releaseStepNames[name]) + '</li>').join('');
-  const pr = r.url && /^https?:\/\//.test(r.url) ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">PR 열기</a>' : '';
-  const log = '<a href="/task/' + esc(r.goal) + '/' + esc(r.task) + '">로그 보기</a>';
-  const end = r.finished_at ? ' · ' + stamp(r.finished_at) : '';
-  const fix = r.state === 'fix_goal' ? '<p>fix goal ' + esc(r.detail) + ' ' + badge(r.fix_status) + '</p>' : '';
-  const title = r.pr ? 'Release #' + r.pr : 'Release';
-  return '<section class="card" id="release"><h2>' + esc(title) + '</h2><p>' + branch + '</p><p>' + esc(phrase.text) + '</p><ul>' + lines + '</ul><p>' + pr + ' ' + log + '</p><small>' + stamp(r.started_at) + end + '</small>' + fix + '</section>';
+export function goalLandingCard(g) {
+ const r=g.landing||{}, names={sync:'main 동기화',gate:'gate 검사',review:'Goal 리뷰',merge:'main 착륙'};
+ const links=['pr','issue'].map(kind=>{const link=g[kind+'_url'];return link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${kind==='pr'?'PR':'issue'} #${esc(g[kind])}</a>`:g[kind]?`${kind==='pr'?'PR':'issue'} #${esc(g[kind])}`:'';}).filter(Boolean).join(' · ');
+ const cycle=(r.steps||[]).slice(Math.max(0,(r.steps||[]).lastIndexOf('sync')));
+ const steps=r.run?Object.keys(names).map(step=>`<span class="chip">${step===r.step?(r.state==='running'?'●':['failed','interrupted'].includes(r.state)?'✕':'✓'):cycle.includes(step)?'✓':'○'} ${esc(step)} · ${esc(names[step])}</span>`).join(' '):'';
+ const text=g.status==='landed'?'착륙 완료':g.status==='landing'||r.run?r.text||'착륙 대기':'';
+ const log=r.task?`<a href="/task/${esc(g.id)}/${esc(r.task)}">로그 보기</a>`:'';
+ return `<div class="goal-landing"><small>${esc(text)}</small><div class="row">${steps}</div><small>${links} ${log}</small></div>`;
 }
 export function doneTable(data) {
  const start=data.rows.length?(data.page-1)*50+1:0, end=data.rows.length?start+data.rows.length-1:0;

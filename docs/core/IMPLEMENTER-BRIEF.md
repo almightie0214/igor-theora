@@ -6,17 +6,16 @@
 ## 1. 붙여 넣는 메시지
 
 ```text
-저장소: github.com/almightie0214/igor-theora, 브랜치 core/p1 에서 새 브랜치 p1/t<nn>-<slug> 를 만든다.
-읽을 것(이 순서로): docs/core/DESIGN.md 의 Task 가 가리키는 절과 §3, docs/core/TASKS.md 의 P1-T<nn> 항목, docs/core/IMPLEMENTER-BRIEF.md.
-할 것: P1-T<nn> 하나만 구현한다. Task 항목의 "변경 허용 경로" 밖의 파일은 건드리지 않는다.
-끝내기 전에: go run ./cmd/theora gate 를 돌려 exit 0 을 확인하고 (theora.gate.json, DESIGN §16.6),
-Task 항목의 완료 조건 테스트가 전부 존재하고 통과함을 확인한다.
-PR: base core/p1, 제목 "P1-T<nn>: <Task 제목>", 본문은 IMPLEMENTER-BRIEF.md §3 형식. Draft 로 연다.
+저장소: github.com/almightie0214/igor-theora. 엔진이 제공한 Task worktree theora/<goal>/<task>/a<n>에서 작업한다 (base goal/<goal>).
+읽을 것(이 순서로): docs/design/<goal>.md의 해당 Task와 지정 절(설계 파일이 있을 때), docs/core/DESIGN.md의 지정 절과 §3, 해당 Task 항목, docs/core/IMPLEMENTER-BRIEF.md.
+할 것: 지정된 Task 하나만 구현한다. 변경 허용 경로와 DESIGN §3.5의 딸린 변경 규칙을 따른다.
+끝내기 전에: 바꾼 Go 파일을 gofmt -w로 정리하고 structurecheck와 지정된 완료 조건 테스트를 실행한다. 전체 gate는 엔진이 한다.
+끝내기: 실제 검증 결과를 submit으로 보고한다. 후보 commit·Task 병합·Goal PR·main 착륙은 엔진이 한다 (직접 commit·push·병합하지 않는다).
 ```
 
 ## 2. 작업 규칙
 
-1. **설계가 정본이다.** DESIGN.md와 코드가 다르면 코드를 고친다. 설계가 틀렸다고 판단되면 구현을 멈추고 PR 본문 "설계 질문"에 적은 뒤 설계를 고치는 커밋을 **별도로** 올린다. 설계를 조용히 우회하는 구현은 리뷰에서 반려된다.
+1. **설계가 정본이다.** 새 Goal의 정본은 `docs/design/<goal-id>.md`이고 기존 규칙은 DESIGN.md다. 설계는 사용자 승인 뒤 Goal의 `design`으로 등록하며 Goal 브랜치에 commit되어 구현과 같은 PR로 main에 들어간다 (별도 설계 PR 없음). 설계가 틀렸다고 판단되면 `ask_user`로 멈춘다. Task는 Goal 브랜치에 gate·독립 리뷰 뒤 병합되며, 모든 Task가 done이면 엔진이 main 동기화·head gate·필요한 Goal 리뷰 뒤 착륙시킨다. main 직접 push는 금지하고 이 착륙 worker의 검증된 head에 대한 force 없는 ff push만 예외다.
 2. **범위는 Task 항목이 정한다.** 다음 Task를 미리 하지 않는다. "확장을 위한 interface", "나중에 쓸 설정 키", "혹시 몰라 넣은 분기"는 전부 반려 사유다. 필요가 생기면 그때 그 Task에서 넣는다.
 3. **예산은 하드 상한이다.** DESIGN §3.1. Task 항목에 적힌 줄 수 가이드를 넘기면 왜 넘겼는지 PR에 적는다. 줄 수를 맞추려고 파일만 쪼개는 것은 금지다.
 4. **테스트를 먼저 돌려 본다.** 완료 조건에 적힌 테스트 이름을 그대로 쓴다. 실패하는 입력(거부·충돌·사이클)을 반드시 테스트한다. `t.Skip`은 `THEORA_LIVE` 미설정의 live 테스트에만 쓴다. Windows 전용 테스트 파일은 만들지 않는다.
@@ -24,8 +23,8 @@ PR: base core/p1, 제목 "P1-T<nn>: <Task 제목>", 본문은 IMPLEMENTER-BRIEF.
 6. **오류는 원인별로.** DESIGN §3.2. 하나의 `ErrX`를 여러 원인에 쓰지 않는다.
 7. **금지 어휘**(DESIGN §3.2)를 식별자에 쓰지 않는다. `policy` 테스트가 잡지만 잡히기 전에 쓰지 않는다.
 8. **네트워크·실계정은 테스트에서 쓰지 않는다.** Codex는 `httptest`와 fixture로, git은 임시 저장소로 테스트한다.
-9. **커밋은 작게, 메시지는 사실만.** "fix", "update" 금지. 무엇을 왜 바꿨는지 한 줄.
-10. **모르면 묻는다.** PR 본문의 "설계 질문"에 적고 Draft로 둔다. 추측으로 메우지 않는다.
+9. **Task 결과는 사실만.** submit summary에 무엇을 왜 바꿨는지 적는다. 후보 commit·병합·push는 엔진 몫이다.
+10. **모르면 묻는다.** 설계 모순과 사용자 판단은 `ask_user`로 묻는다. 추측으로 메우지 않는다.
 
 ## 3. PR 본문 형식
 
