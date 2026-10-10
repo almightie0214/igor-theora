@@ -88,9 +88,9 @@ func TestConsoleAccountQuotaColumns(t *testing.T) {
 		"V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account))", "row.querySelector('.quota-use').innerHTML=use", "accountQuotas();scrollReleaseCard();")
 	requireConsoleSequence(t, js, "if(state.models)state.settings.models=state.models;", "$('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');", "accountQuotas();")
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "<th>계정</th><th>상세</th><th>사용량</th><th>리셋</th><th>동작</th>", `<td class="quota-use"></td><td class="quota-reset"></td><td class="account-actions">`, `colspan="5"`, `<div class="provider-scroll">`, "}).join('')+'</div>';")
+	requireConsoleText(t, views, "<th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th>", `</td><td class="quota-use"></td><td class="quota-reset"></td><td>${accountBadge(a)}`, `colspan="5"`, `<div class="provider-scroll">`, "}).join('')+'</div>';")
 	css := servedConsoleText(t, h, "/static/console.css")
-	requireConsoleText(t, css, ".provider-scroll{overflow-x:auto}", ".provider-scroll>*{min-width:920px}", ".provider-table .quota-line small{min-width:0;overflow:hidden;text-overflow:ellipsis}", ".provider-table .reset-line{white-space:normal}")
+	requireConsoleText(t, css, ".provider-scroll{overflow-x:auto}", ".provider-scroll>*{min-width:880px}", ".provider-table .quota-line small{min-width:0;overflow:hidden;text-overflow:ellipsis}")
 	requireConsoleText(t, views, "<strong>${Math.round(w.used_percent)}%</strong>")
 	for _, gone := range []string{"계정별", "accountUsage", "accountPanel", "data-usage-account", "state.account"} {
 		if strings.Contains(js+views, gone) {
@@ -112,4 +112,19 @@ func TestRoleGridTwoColumns(t *testing.T) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	roles := consoleTextSection(t, views, "export function roleCards(", "export function telegramState(")
 	requireConsoleText(t, roles, "(height(left)<=height(right)?left:right).push('babysitter')", "column.map(card)")
+}
+
+func TestConsoleAccountDragOnly(t *testing.T) {
+	t.Parallel()
+	_, _, _, h := writeConsole(t)
+	views := servedConsoleText(t, h, "/static/views.js")
+	js := servedConsoleText(t, h, "/static/console.js")
+	css := servedConsoleText(t, h, "/static/console.css")
+	for _, gone := range []string{"provider-order", "data-step", "rolePointer", "finishRoleDrag", "role-ghost", "role-placeholder"} {
+		if strings.Contains(views+js+css, gone) {
+			t.Fatal("old reorder path remains:", gone)
+		}
+	}
+	requireConsoleText(t, js, "table.className='provider-table drag-ghost'", "cell.style.width=entry.children[i].getBoundingClientRect().width+'px'")
+	requireConsoleText(t, css, ".provider-table tr[data-account]{cursor:grab;touch-action:none;user-select:none}", ".provider-table th:nth-child(3){width:250px}", ".reset-line{white-space:nowrap")
 }

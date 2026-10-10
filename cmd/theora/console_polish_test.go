@@ -63,7 +63,7 @@ func TestConsoleSmallFixes(t *testing.T) {
 	if strings.Contains(done, "taskLink(") {
 		t.Fatal("done ID must not be a button")
 	}
-	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:20%}", ".provider-table th:last-child{width:200px}")
+	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:20%}", ".provider-table th:last-child{width:110px}")
 	for name, text := range a {
 		if strings.Contains(text, "UI 종료") || strings.Contains(text, "<hr>") {
 			t.Fatal("obsolete settings control in", name)
