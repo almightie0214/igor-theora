@@ -2794,3 +2794,59 @@ release가 가장 느슨하고 engine이 쓰는 입구가 셋뿐이라 2단계�
 **변경 허용 경로.** 새 `core/release/host.go`·`runner.go`·`run.go`·`input.go`·`runner_test.go`, `core/engine/release.go`(위 4항의 내용으로 교체), 지우는 `core/engine/release_input.go`·`release_run.go`, `core/engine/types.go`(필드 다섯 → `releaseState` 하나), `core/engine/release_fixture_test.go`·`release_test.go`(위 참조 교체만), `core/policy/*_test.go`(방향·상한과 사례), `docs/core/DESIGN.md`(§2.1의 `core/release` 설명 한 줄과 패키지 수 문장, §2.2 방향 블록, §3.1 측정한 상한, §3.2의 `Host` 문장, 이 절에 측정값 기록만).
 
 **나중 (별도 설계).** maestro는 같은 틀로 간다: `maestroJob` 슬롯과 goroutine은 engine, 판정·packet·run은 `core/maestro`, maestro가 engine에서 필요로 하는 것(`agentSpec`·`closeStage`·`readPatch`·`stateRestart`·`e.mu` 아래의 Task 조작)은 maestro가 정의하는 `Host`다. 2단계 측정 뒤 설계한다. restart·inherit는 `attemptState` 자체를 수출 타입으로 바꾸지 않는 한 패키지로 떨어지지 않으며, 그것은 분할이 아니라 engine 재구성이라 §17.43의 3단계(테스트 분할)보다 뒤다.
+
+### 17.46 설정 저장은 실행 중인 엔진의 다음 run부터 쓴다 (재시작 없음)
+
+**사용자 요청 (2026-10-10).** "설정 변경은 엔진 재시작 없이 핫로드 가능하게." 지금 `theora run` 자식은 `theora.json`을 시작할 때 한 번 읽는다 (`cmd/theora/main.go`의 `config.Load` → `assembleRunDeps`의 `runRoles`·`engineLimits`). 콘솔 Role·모델 탭의 저장(§17.11-6 `SaveRoles`)은 파일만 바꾸므로 엔진을 정지·시작해야 적용되고, 정지는 열린 run을 `interrupted`로 닫아 gate·review를 처음부터 다시 돌린다 (§17.10 관측). §8의 "roles는 `theora run` 시작 시 읽으므로 모델을 바꾸면 재시작한다"와 인증 멈춤 WARN의 `then restart theora run`이 지금 상태다.
+
+**결정 (Task `settings-reload` 하나).** 자식이 tick마다 `theora.json`이 바뀌었는지 보고, 바뀌었으면 검증한 값을 바꿔 든다. **열린 run은 시작할 때 고른 값을 끝까지 쓰고, 그 뒤에 여는 run부터 새 값이다.** 자식 재시작·교체(§17.10)는 일어나지 않는다.
+
+1. **바꿔 드는 키와 적용 시점.**
+
+   | 키 | 적용 시점 |
+   | --- | --- |
+   | `roles.*` (`babysitter`·`curator` 켜기·끄기 포함) | 다음에 여는 run(`agentSpec`)부터. 열린 run의 모델·fallback 목록은 그대로다. 이어 가는 run(§17.2·§17.16·§17.22)도 새 run이라 새 모델이며, 다른 모델로 대화를 잇는 것은 §17.15 자동 전환과 같다 (입력 상한은 새 모델의 `ContextTokens`, 넘으면 §7.5 축약) |
+   | `limits.max_parallel_tasks` | 다음 admission (바꿔 든 그 tick 포함). 낮춰도 도는 Task는 멈추지 않는다 |
+   | `limits.max_attempts`·`max_fix_rounds` | 그 판정을 하는 때 (진행 중 attempt의 다음 실패·fix round 판정부터) |
+   | `limits.max_total_tokens`·`max_run_duration`·`no_progress_window`, `tools.run_timeout` | 다음에 여는 run의 `agent.Limits`, 그리고 implement를 다시 열기 전의 이월 확인(§17.2). 열린 run의 예산은 그대로다 |
+   | `limits.tick_interval`·`provider_backoff_initial`·`provider_backoff_max` | 다음 대기·다음 backoff 계산 |
+   | `tools.run_allow` | 다음에 여는 run의 packet·spec |
+   | `models.shown` | 콘솔만 읽는다 (§17.31. 지금도 실행에 영향이 없다) |
+
+   **바꿔 들지 않는 키: `project.*`, `judge`.** 저장소 경로·브랜치·release 브랜치·역할 계약 경로는 `run.lock`·wake·저장소 검증(§17.41)·release 선행 검사와 묶여 있고, `judge`의 url·model은 시작 때 만든 `liveJudge`의 것이다 (켜기·끄기와 키는 이미 호출마다 읽는다, §17.44). 이 키가 시작 때와 다르면 WARN 한 줄(`settings change needs restart`, 키 이름)을 남기고 나머지는 바꿔 든다. 같은 파일로는 한 번만 남긴다 (2-a).
+
+2. **감지 (`cmd/theora`).** `assembleRunDeps`가 `engine.Deps.Reload func(context.Context) (*engine.Settings, error)`를 채운다. 닫힌 상태는 마지막으로 읽은 파일 바이트의 sha256(§17.11-6 revision과 같은 값. 시작 때 읽은 바이트로 초기화)과 시작 때의 `project`·`judge` 값이다. 호출마다:
+   - (a) 파일을 읽는다. 읽지 못하면 오류 (sha256은 적지 않으므로 다음 tick에 다시 본다). sha256이 마지막과 같으면 `nil, nil`. 다르면 **먼저** 새 sha256을 마지막 값으로 적는다 — 같은 잘못된 파일로는 오류를 한 번만 돌려준다.
+   - (b) `config.Load` 실패 → 오류.
+   - (c) `project`·`judge`가 시작 때와 다르면 1의 WARN.
+   - (d) `checkRoleClients` (시작 검사와 같은 함수) 실패 → 오류.
+   - (e) `runRoles` (catalog 조회와 `ContextTokens` 해석, 시작과 같은 함수) 실패 → 오류.
+   - (f) `&engine.Settings{Roles: roles, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}`.
+
+3. **바꿔 들기 (`core/engine`).**
+   - `type Settings struct { Roles Roles; Limits Limits; RunAllow [][]string }`와 `Deps.Reload` (nil이면 감지하지 않는다. 테스트 기본값).
+   - `Engine.settingsMu sync.Mutex`가 `New` 뒤의 `e.deps.Roles`·`e.deps.Limits`·`e.deps.RunAllow`를 지킨다. 읽기는 `func (e *Engine) settings() Settings` (mutex 아래 복사) 하나로 하고, production 코드의 이 세 필드 직접 읽기를 모두 바꾼다 (2026-10-10 측정 25곳, `types.go`의 `New`·`validateDeps` 제외). 한 판정·한 spec 안에서는 한 번 읽은 값을 쓴다. 바꿔 들 때 slice는 통째로 바꾸고 제자리에서 고치지 않는다. 테스트가 `New` 뒤 run 전에 `f.e.deps.Limits`·`Roles`를 고치는 것(52곳)은 그대로 둔다 — `settings()`가 `e.deps`를 읽기 때문이다.
+   - `Tick` 첫머리, `e.mu`를 잡기 **전에** `Reload`를 부른다 (catalog 조회가 네트워크라 완료 수집·병합을 붙잡지 않는다. `Tick`은 `Run`에서 직렬로 불린다). 오류 → WARN `settings reload rejected`(error), 지금 값 유지. 값이 오면 Briefer 빈 값을 `New`처럼 Maestro로 채운 뒤(같은 함수로 뺀다) `validateLimits`와 `validateDeps`의 `ContextTokens` 검사를 통과해야 한다 (실패 → 같은 WARN, 지금 값 유지). 통과하면 mutex 아래 세 필드를 바꾸고 INFO `settings reloaded`(바뀐 묶음 `roles`·`limits`·`run_allow`)를 남긴다. 바뀐 묶음이 없으면(공백·`models.shown`·`project`만 바뀜) 로그도 없다.
+   - **인증 멈춤 풀기.** 바꿔 든 값에서 `roles`가 바뀌었고 `authPaused`이면 `providerMu` 아래 멈춤을 풀고 `stateAuth(false, "")`한다. 모델 거부(§17.19 `provider_rejected`)로 멈춘 엔진을 모델을 바꿔 다시 움직이는 경로이며, 자격 파일이 바뀌면 푸는 `canStart`와 같은 효과다. `limits`·`run_allow`만 바뀌면 멈춤은 그대로다. `stopForAuth` WARN 문구의 `, then restart theora run`은 지운다.
+
+4. **콘솔.** `POST /settings/roles`가 저장에 성공하면 `connectWake`로 자식을 깨운다 (`/goal/add`와 같다. `tick_interval`을 기다리지 않는다). 409·400·500이면 깨우지 않는다. Role·모델 탭 머리 설명에 한 줄: `저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.` 거부(2의 오류)는 엔진 로그 WARN만 남긴다: 콘솔의 저장은 이미 같은 검사(창 크기 §17.34, 목록 선택 §17.31)를 하므로 거부는 손으로 고친 파일이나 로그아웃한 provider에서만 생긴다.
+
+**바뀌는 문장.** 이 Task가 고친다: §8의 "roles는 `theora run` 시작 시 읽으므로 모델을 바꾸면 재시작한다" → "roles·limits·tools는 실행 중에도 다시 읽어 다음 run부터 쓴다 (§17.46)". §11의 `context_tokens` 문단 "`theora run` 시작 시" 뒤에 "(§17.46으로 다시 읽을 때도)"를 넣는다. §11 끝에 "`project`·`judge` 밖의 키는 저장하면 실행 중인 자식이 다음 tick에 바꿔 든다 (§17.46)." 한 줄.
+
+**예산.** `core/engine` 약 +50 (`Settings`·mutex·읽기 함수·`Tick` 머리·검증·인증 멈춤 풀기), `cmd/theora` 약 +45 (감지 closure·wake·문구). §3.1 상한에 막히면 측정값으로 올리고 `core/policy`를 같은 PR에서 고친다 (사용자 규칙). §17.45 뒤 engine 상한은 내려간 측정값이 기준이다.
+
+**순서.** engine을 건드리므로 열린 engine Goal(G-71 `p2-engine-split-1`, 그 뒤 `p2-engine-split-2`)이 끝난 뒤 등록한다. §17.45 뒤 release 흐름은 `core/release`의 `Runner`가 호출마다 `e.deps`에서 만드는데, 거기서 읽는 `ReleaseBranch` 등은 바꿔 들지 않는 값이고 reviewer 모델은 `Host.Review` → `agentSpec`이 `settings()`로 고른다.
+
+**완료 조건.**
+- `core/engine/settings_reload_test.go` (fixture, scripted provider):
+  - `TestSettingsReloadNextRun`: `MaxParallelTasks` 1, implementer 모델 A로 Task 1의 implement run이 열려 provider 응답을 기다리는 동안 `Reload`가 implementer 모델 B와 `MaxParallelTasks` 2를 돌려주면, 그 tick에 Task 2가 시작되고 Task 2의 첫 `model_request`는 B, Task 1의 열린 run의 다음 `model_request`는 A다. INFO `settings reloaded`의 묶음은 `roles`·`limits`다. 다음 tick의 `Reload`가 `nil, nil`이면 로그가 없다.
+  - `TestSettingsReloadRejected`: `Reload` 오류 → WARN `settings reload rejected`, `settings()` 그대로; `TickInterval` 0인 값 → WARN, 그대로; implementer `ContextTokens` 0인 값 → WARN, 그대로.
+  - `TestSettingsReloadLiftsAuthPause`: implementer가 `provider_rejected`로 인증 멈춤 → `Reload`가 다른 implementer 모델을 주면 같은 tick에 멈춤이 풀리고 (`run.state`에 `auth_paused` 없음) 다음 run이 새 모델로 열린다. roles가 같고 `limits`만 바뀐 값이면 멈춤은 그대로다.
+  - 기존 engine 테스트는 단언을 바꾸지 않고 통과한다.
+- `cmd/theora/settings_reload_test.go` (네트워크 없음, fake provider·`httptest`): 시작 때와 같은 파일 → `nil, nil`; `roles.implementer` 모델 변경 → 새 `Settings` (catalog 없는 fixture에서 context table로 `ContextTokens`); 잘못된 JSON → 오류 한 번, 같은 파일로 다시 부르면 `nil, nil`, 고친 파일 → `Settings`; `project.branch` 변경 → WARN 한 줄과 나머지 적용, 같은 파일로 다시 부르면 WARN 없음; 로그인하지 않은 provider만 있는 역할 → 오류.
+- `TestConsoleRolesSaveWakes` (`cmd/theora/console_write_test.go`): `POST /settings/roles` 성공 → wake 리스너가 접속 하나를 받는다; revision 불일치 409 → 접속 없음.
+- `go run ./cmd/structurecheck -root .`에 hard finding이 없고 `theora gate` exit 0.
+
+**변경 허용 경로.** `core/engine/*.go` 중 production 파일(세 필드 읽기 교체, `Tick` 머리, 인증 멈춤 풀기)과 새 `core/engine/settings.go`·`settings_reload_test.go`, `cmd/theora/run.go`·`model_roles.go`·`console_write.go`·`console_write_test.go`·새 `cmd/theora/settings_reload.go`·`settings_reload_test.go`, `cmd/theora/console/views.js`(문구 한 줄), `core/policy/*_test.go`(상한), `docs/core/DESIGN.md`(§3.1 측정값, 위 바뀌는 문장, 이 절에 측정값 기록만).
+
+**운영 확인 (Goal 뒤 운영 세션).** 교체 뒤 콘솔에서 implementer 모델을 바꾸고 엔진 로그에 `settings reloaded`가 뜨는지, 이미 열린 implement run은 원래 모델로, 그 뒤 run은 새 모델로 `model_request`가 남는지 실제 DB로 본다. 근거는 `.theora/evidence/`에 남긴다.
