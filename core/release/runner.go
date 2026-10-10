@@ -44,9 +44,20 @@ func (rn *Runner) Reset(ctx context.Context) error {
 				}
 			}
 		}
-		if err := rn.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, rn.Clock.Now()); err != nil {
+		addition, err := rn.taskAddition(ctx, run)
+		if err != nil {
 			return err
 		}
+		if addition != nil {
+			if err := rn.publishTask(ctx, run, addition); err != nil {
+				return err
+			}
+		} else if err := rn.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, rn.Clock.Now()); err != nil {
+			return err
+		}
+	}
+	if err := rn.completeTasks(ctx); err != nil {
+		return err
 	}
 	if err := rn.markPast(ctx); err != nil {
 		return err
@@ -107,6 +118,9 @@ func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
 	if busy || rn.Hosting == nil {
 		return Target{}, false, nil
 	}
+	if err := rn.completeTasks(ctx); err != nil {
+		return Target{}, false, err
+	}
 	// Local main can lag after a successful push, even while provider admission
 	// is paused. Use this worker rather than making network work block the tick.
 	behind, err := rn.localBehind(ctx)
@@ -149,6 +163,10 @@ func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time
 	}
 	head, exists, err := rn.Git.BranchHead(ctx, "goal/"+goal.ID)
 	if err != nil || !exists {
+		return Target{}, time.Time{}, err
+	}
+	limited, err := rn.atFixLimit(ctx, goal.ID, head)
+	if err != nil || limited {
 		return Target{}, time.Time{}, err
 	}
 	task, at, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID, rn.Git.IsAncestor)

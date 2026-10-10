@@ -21,6 +21,7 @@ type PacketInput struct {
 	Dispositions                                           []Disposition
 	OutsideTouches                                         []string
 	RelevantFiles                                          string
+	SyncReview                                             string
 }
 
 type PacketDependency struct{ Title, MergedCommit string }
@@ -48,6 +49,9 @@ func BuildPacket(in PacketInput) string {
 	writeCommands(&b, in.RunAllow)
 	if in.Role == "reviewer" {
 		fmt.Fprintf(&b, "\nDiff: %s..%s\nDiff statistics:\n%s\n\nGate results:\n%s\n", in.BaseCommit, in.CandidateCommit, in.DiffStat, in.GateSummary)
+		if in.SyncReview != "" {
+			fmt.Fprintf(&b, "\n# Main synchronization review\n\n%s\n", in.SyncReview)
+		}
 		if len(in.OutsideTouches) > 0 {
 			b.WriteString("\n# Changes outside declared touches\n\n")
 			for _, path := range in.OutsideTouches {
@@ -65,7 +69,7 @@ func BuildPacket(in PacketInput) string {
 		} else {
 			fmt.Fprintf(&b, "\nSalvage patch (input only; do not apply automatically):\n%s\n", packetPatch(p.SalvagePatch))
 		}
-		fmt.Fprintf(&b, "\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. Round 1 of an attempt has no \"# Findings\" section, so submit.dispositions is []):\n", p.GateOutput)
+		fmt.Fprintf(&b, "\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. If this round's RoundMessage has no \"# Findings\" section, submit.dispositions is []):\n", p.GateOutput)
 		writeFindings(&b, p.Findings)
 	}
 	if a := in.Operator; a != nil {
@@ -108,7 +112,7 @@ func writeFindings(b *strings.Builder, findings []Finding) {
 
 func writeReviewContext(b *strings.Builder, in PacketInput) {
 	fmt.Fprintf(b, "\n# Implementer claims\n\n다음 설명은 검증 대상이지 사실이 아니다. diff와 요구 사항, gate 결과에 대조하라.\n\n%s\n", in.ImplementerSummary)
-	if in.Round < 2 {
+	if in.Round < 2 && len(in.PriorFindings) == 0 {
 		return
 	}
 	b.WriteString("\n# Prior findings\n\n")

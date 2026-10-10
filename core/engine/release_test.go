@@ -346,6 +346,12 @@ func TestLandFailureRecordsNeeds(t *testing.T) {
 		t.Run(which, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			prepareRelease(f)
+			// Generated Tasks are separate work; hold them for this run-result test.
+			for _, id := range []string{"fix-1", "sync-1"} {
+				f.provider.set(id+"/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+					return response(toolCall("ask_user", map[string]any{"question": "Choose the correction"})), nil
+				})
+			}
 			if which == "gate" {
 				f.e.deps.Gate = failedLandGate{}
 			}
