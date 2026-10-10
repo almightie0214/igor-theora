@@ -2670,7 +2670,7 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 - **적용 시점.** §17.44: 엔진이 판정 호출마다 키를 읽으므로 저장한 키는 실행 중인 엔진의 다음 판정부터 쓴다.
 - 예산: §3.1 `cmd/theora` 상한을 측정값 7,296로 올린다.
 
-완료 조건: `TestConsoleJudgeKey`(httptest: 설정 전 `key`·`enabled` 거짓, 형식 오류 본문 다섯이 400이고 요청을 보내지 않음, 틀린 키는 400 `HTTP 401`, 302 응답은 따라가지 않고 400 `HTTP 302`이며 둘 다 파일 없음, 맞는 키는 200과 0600 파일·`readJudgeKey` 값·`key` 참, 연결 실패 502, 응답·설정에 키 없음, views.js·console.js의 카드·동작 문자열), 기존 `runJudge` 테스트. 변경 허용 경로: `cmd/theora/console_judge*.go`, `cmd/theora/console*_test.go`(설정 다시 읽기 줄을 고정한 기존 문자열만), `cmd/theora/judge.go`, `cmd/theora/console_write.go`, `cmd/theora/console_settings.go`, `cmd/theora/console/views.js`, `cmd/theora/console/console.js`, `core/policy/*_test.go`(상한만), `docs/core/DESIGN.md`.
+완료 조건: `TestConsoleJudgeKey`(httptest: 설정 전 `key` 거짓(`enabled`는 §17.44부터 기본 참), 형식 오류 본문 다섯이 400이고 요청을 보내지 않음, 틀린 키는 400 `HTTP 401`, 302 응답은 따라가지 않고 400 `HTTP 302`이며 둘 다 파일 없음, 맞는 키는 200과 0600 파일·`readJudgeKey` 값·`key` 참, 연결 실패 502, 응답·설정에 키 없음, views.js·console.js의 카드·동작 문자열), 기존 `runJudge` 테스트. 변경 허용 경로: `cmd/theora/console_judge*.go`, `cmd/theora/console*_test.go`(설정 다시 읽기 줄을 고정한 기존 문자열만), `cmd/theora/judge.go`, `cmd/theora/console_write.go`, `cmd/theora/console_settings.go`, `cmd/theora/console/views.js`, `cmd/theora/console/console.js`, `core/policy/*_test.go`(상한만), `docs/core/DESIGN.md`.
 
 ### 17.43 engine 분할 1단계: briefer와 release 문안을 패키지로 뺀다
 
@@ -2723,8 +2723,6 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 - Task 2: 새 `core/release/**`, 새 `core/gate/text.go`·`core/gate/text_test.go`, `core/engine/stages.go`·`reset.go`(`gateText` 제거·교체만), `core/engine/inherit.go`(`gateOutputLimit` 참조·import 교체와 `attemptNotice` 매개변수 이름만), `core/engine/release.go`·`release_input.go`·`release_run.go`(이름 교체만), 지우는 `core/engine/release_text.go`·`release_text_test.go`, `core/engine/gate_feedback_test.go`(`TestGateTextBound` 제거와 참조 교체만)·`history_test.go`(참조 교체만), `core/policy/*_test.go`, `docs/core/DESIGN.md`(Task 1과 같은 곳).
 
 **나중 (별도 설계).** 2단계: scheduler가 부르는 묶음 — release run(`release.go`·`release_input.go`·`release_run.go`, 약 560줄), maestro(`maestro*.go`, 약 680줄), restart·inherit(`restart*.go`·`inherit*.go`와 `conversation_events.go`, 약 1,840줄) — 을 패키지로 옮긴다. 이들은 `attemptState`·`closeStage`·`deps`·`providerMu` 등 engine 내부를 쓰므로 새 경계에서 engine이 쓰는 쪽(소비자)이 interface를 정의해야 하며, 1단계 측정 뒤 따로 설계한다. 3단계(선택): fixture 기반 engine 테스트를 영역별 패키지로 나누려면 수출하는 테스트 fixture 패키지가 필요하고 그것도 패키지 한 칸을 쓴다.
-
-완료 조건: `TestConsoleJudgeKey`(httptest: 설정 전 `key` 거짓(`enabled`는 §17.44부터 기본 참), 형식 오류 본문 다섯이 400이고 요청을 보내지 않음, 틀린 키는 400 `HTTP 401`, 302 응답은 따라가지 않고 400 `HTTP 302`이며 둘 다 파일 없음, 맞는 키는 200과 0600 파일·`readJudgeKey` 값·`key` 참, 연결 실패 502, 응답·설정에 키 없음, views.js·console.js의 카드·동작 문자열), 기존 `runJudge` 테스트. 변경 허용 경로: `cmd/theora/console_judge*.go`, `cmd/theora/console*_test.go`(설정 다시 읽기 줄을 고정한 기존 문자열만), `cmd/theora/judge.go`, `cmd/theora/console_write.go`, `cmd/theora/console_settings.go`, `cmd/theora/console/views.js`, `cmd/theora/console/console.js`, `core/policy/*_test.go`(상한만), `docs/core/DESIGN.md`.
 
 ### 17.44 Jev는 기본으로 켜고, 설정 화면에서 끄고 키를 지운다 (fail-open)
 
