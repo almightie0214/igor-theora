@@ -28,6 +28,7 @@ func commitLessons(f *fixture, text, message string) string {
 func newLessonsMerge(t *testing.T) (*fixture, *mergedCheck) {
 	f, g := newMergedFix(t)
 	f.base = commitLessons(f, lessonsAtPrepare, "Add lessons")
+	f.gitCmd("push", "fixture", "main")
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			head := strings.Replace(lessonsAtPrepare, "prepare base marker", "integration head marker", 1)

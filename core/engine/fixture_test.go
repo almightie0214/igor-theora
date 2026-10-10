@@ -178,8 +178,11 @@ func (g *pushGit) PushCommit(ctx context.Context, remote, commit, branch string)
 }
 
 func (g *pushGit) Upstream(ctx context.Context, branch string) (string, bool, error) {
-	if g.upstreamErr != nil {
-		return "", false, g.upstreamErr
+	g.mu.Lock()
+	err := g.upstreamErr
+	g.mu.Unlock()
+	if err != nil {
+		return "", false, err
 	}
 	return g.Git.Upstream(ctx, branch)
 }
@@ -212,17 +215,18 @@ func (g *pushGit) observePush(ctx context.Context, remote, branch string, push f
 }
 
 type fixture struct {
-	t         *testing.T
-	ctx       context.Context
-	cancel    context.CancelFunc
-	dir, base string
-	db        *store.Store
-	git       *gitops.Repo
-	clock     *testClock
-	provider  *testProvider
-	log       *testLog
-	deps      Deps
-	e         *Engine
+	t             *testing.T
+	ctx           context.Context
+	cancel        context.CancelFunc
+	dir, base     string
+	fixtureRemote string
+	db            *store.Store
+	git           *gitops.Repo
+	clock         *testClock
+	provider      *testProvider
+	log           *testLog
+	deps          Deps
+	e             *Engine
 }
 
 func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
@@ -233,6 +237,10 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 		t.Fatal(err)
 	}
 	f.base = f.gitCmd("rev-parse", "HEAD")
+	f.fixtureRemote = t.TempDir()
+	f.gitCmd("init", "--bare", f.fixtureRemote)
+	f.gitCmd("remote", "add", "fixture", f.fixtureRemote)
+	f.gitCmd("push", "-u", "fixture", "main")
 	var err error
 	f.db, err = store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -284,10 +292,16 @@ func gateFile(commands ...[]string) string {
 	return string(data)
 }
 func (f *fixture) setGate(commands ...[]string) {
+	old := f.base
+	local := f.gitCmd("rev-parse", "HEAD")
 	f.write("theora.gate.json", gateFile(commands...))
 	f.gitCmd("add", "theora.gate.json")
 	f.gitCmd("commit", "-qm", "Define fixture gate")
 	f.base = f.gitCmd("rev-parse", "HEAD")
+	remote, ok, err := f.git.Upstream(f.ctx, "main")
+	if err == nil && ok && remote == "fixture" && local == old && f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "refs/heads/main") == old {
+		f.gitCmd("push", "fixture", "main")
+	}
 }
 func oneTask() []graph.Task { return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}} }
 func (f *fixture) write(path, body string) {

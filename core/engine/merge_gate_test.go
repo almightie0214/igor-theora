@@ -48,6 +48,8 @@ func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*
 	f.write("go.mod", "module example.org/project\n\ngo 1.26\n")
 	f.gitCmd("add", "go.mod")
 	f.gitCmd("commit", "-qm", "Set module path")
+	f.gitCmd("push", "fixture", "main")
+	f.base = f.gitCmd("rev-parse", "HEAD")
 	f.setGate(command.Argv)
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g

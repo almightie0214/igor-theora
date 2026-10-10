@@ -48,12 +48,14 @@ func (e *Engine) openGoalBranch(ctx context.Context, goal, name string) (string,
 	return e.deps.Git.CreateGoalBranch(ctx, name, head)
 }
 
-// goalStart is the remote-tracking project.branch head. Without an upstream it is the local head.
+// goalStart requires the fetched remote-tracking project.branch head.
 func (e *Engine) goalStart(ctx context.Context) (string, error) {
 	remote, ok, err := e.deps.Git.Upstream(ctx, e.deps.Branch)
-	// A lookup failure is the same non-fatal condition as push: the task still starts.
-	if err != nil || !ok {
-		return e.deps.Git.Head(ctx)
+	if err != nil {
+		return "", fmt.Errorf("Goal base upstream lookup: %w", err)
+	}
+	if !ok {
+		return "", fmt.Errorf("Goal base requires an upstream for %s", e.deps.Branch)
 	}
 	if _, err := e.deps.Git.Fetch(ctx, remote, e.deps.Branch); err != nil {
 		return "", err

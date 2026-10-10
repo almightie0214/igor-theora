@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -30,6 +32,13 @@ func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
 		t.Run(fmt.Sprint(upstream), func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			g, remote := attachPushGit(f, upstream)
+			if !upstream {
+				f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+					// Initial prepare used the remote. Only publication has no upstream.
+					f.gitCmd("branch", "--unset-upstream", "main")
+					return writeSubmit("t1.txt", "candidate\n"), nil
+				})
+			}
 			f.done()
 			task := f.task("t1")
 			g.mu.Lock()
@@ -105,8 +114,14 @@ func TestPushFailureKeepsTaskDone(t *testing.T) {
 func TestUpstreamFailureKeepsTaskDone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	g, _ := attachPushGit(f, false)
-	g.upstreamErr = errors.New("secret-credential-in-error")
+	g, _ := attachPushGit(f, true)
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		// The lookup fault starts after prepare has fetched and created the Goal.
+		g.mu.Lock()
+		g.upstreamErr = errors.New("secret-credential-in-error")
+		g.mu.Unlock()
+		return writeSubmit("t1.txt", "candidate\n"), nil
+	})
 	f.done()
 	assertMergeDone(t, f)
 	g.mu.Lock()

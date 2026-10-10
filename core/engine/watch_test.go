@@ -61,6 +61,7 @@ func TestE2EWatchRunDuringImplement(t *testing.T) {
 			f.write("t1.txt", "before\n")
 			f.gitCmd("add", "t1.txt")
 			f.gitCmd("commit", "-qm", "Seed tracked task file")
+			f.gitCmd("push", "fixture", "main")
 			f.base = f.gitCmd("rev-parse", "HEAD")
 			f.e.deps.Limits.MaxTotalTokens = 100 // Watch costs 98; prior implement responses cost 12.
 			entered, release := make(chan struct{}, 1), make(chan struct{})

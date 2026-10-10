@@ -54,6 +54,7 @@ func relevantFixture(t *testing.T) (*fixture, *testJudge) {
 	f.write("src/f00.go", "package src\n"+long+"\n"+strings.Repeat("type T struct { Secret string }\n", 20))
 	f.gitCmd("add", "-f", "src", "test", "tests", "__tests__", "testdata", "vendor", "node_modules", ".theora/a.go", "notes.md")
 	f.gitCmd("commit", "-qm", "Add classifier fixtures")
+	f.gitCmd("push", "fixture", "main")
 	f.base = f.gitCmd("rev-parse", "HEAD")
 	j := &testJudge{}
 	f.deps.Judge = j
@@ -279,6 +280,7 @@ func TestRelevantFilesSkipCandidateCounts(t *testing.T) {
 		if count > 0 {
 			f.gitCmd("add", "src")
 			f.gitCmd("commit", "-qm", "Add many sources")
+			f.gitCmd("push", "fixture", "main")
 		}
 		j := &testJudge{}
 		f.deps.Judge = j
