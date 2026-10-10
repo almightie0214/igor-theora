@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'account',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false};
+const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -175,11 +175,11 @@ async function view(serial) {
   $('prev').onclick=()=>{state.page--;refresh();};$('next').onclick=()=>{state.page++;refresh();};return;
  }
  if (screen==='usage') {
-  const data=await get('/api/usage?by='+(state.usage==='account'?'goal':state.usage));
+  const data=await get('/api/usage?by='+state.usage);
   if (serial!==state.serial) return;
-  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['account','계정별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`;
+  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`;
    $('page-summary').textContent=V.usageSummary(data.total);
-   $('content').innerHTML=state.usage==='account'?V.accountUsage(state.quotas):V.usage(data,state.snapshot.goals,state.usage);paintPagePanel();return;
+   $('content').innerHTML=V.usage(data,state.snapshot.goals,state.usage);paintPagePanel();return;
  }
  if (state.settings && route==='/settings/notify') {
   const data=await get('/api/settings');
@@ -201,6 +201,7 @@ async function view(serial) {
    state.settings=data;
    if(state.models)state.settings.models=state.models;
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+   accountQuotas();
    for (const card of document.querySelectorAll('.role')) {
     bindRoleEntries(card);
     
@@ -248,14 +249,15 @@ function fillModelChoices() {
  paintShownModels();
 }
 function paintPagePanel() {
- const q=state.quotas.find(q=>q.key===state.account && q.connected);
  const project=screen==='projects' && state.projectOpen;
- const account=screen==='usage' && state.usage==='account' && q;
- $('page-detail').hidden=!!state.selected || !project && !account;
- $('page-detail-body').innerHTML=project?V.projectPanel(state.snapshot,state.projectTab):account?V.accountPanel(q):'';
- for(const row of document.querySelectorAll('[data-usage-account]'))row.classList.toggle('selected',row.dataset.usageAccount===state.account);
+ $('page-detail').hidden=!!state.selected || !project;
+ $('page-detail-body').innerHTML=project?V.projectPanel(state.snapshot,state.projectTab):'';
  const row=document.querySelector('[data-project]');if(row)row.classList.toggle('selected',state.projectOpen);
  paintIcons();
+}
+// Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
+function accountQuotas() {
+ for(const row of document.querySelectorAll('.provider-table tr[data-account]')){const [use,reset]=V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account));row.querySelector('.quota-use').innerHTML=use;row.querySelector('.quota-reset').innerHTML=reset;}
 }
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
@@ -464,7 +466,7 @@ async function refresh(reloadSettings=false) {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;scrollReleaseCard();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();scrollReleaseCard();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 function revealDetail() {
@@ -723,6 +725,7 @@ async function flushSettings() {
    if(state.models)data.models={...data.models,status:state.models.status};
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
    for(const card of document.querySelectorAll('.role'))bindRoleEntries(card);
+   accountQuotas();
    $('notice').textContent='설정 파일이 다른 곳에서 바뀌어 다시 불러왔다';
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
@@ -808,20 +811,20 @@ document.addEventListener('click',event=>{
  const menuButton=event.target.closest('.model-name,.shown-toggle');if(menuButton){toggleMenu(menuButton);return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');return;}
- if(event.target.closest('[data-page-close]')){state.projectOpen=false;state.account='';$('page-detail').classList.remove('expanded');paintPagePanel();return;}
+ if(event.target.closest('[data-page-close]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();return;}
  const project=event.target.closest('[data-project]');if(project){clearTaskDetail();state.projectOpen=true;paintPagePanel();return;}
  const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
- const account=event.target.closest('[data-usage-account]');if(account){clearTaskDetail();state.account=account.dataset.usageAccount;paintPagePanel();return;}
+ 
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
- const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;state.account='';$('page-detail').classList.remove('expanded');refresh();}
+ const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
 });
 document.addEventListener('keydown',event=>{
  menuKey(event);
  if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
- if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],tr[data-usage-account],[data-quota]')){event.preventDefault();event.target.click();}
+ if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota]')){event.preventDefault();event.target.click();}
 });
 $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
 let fallback;
