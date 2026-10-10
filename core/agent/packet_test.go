@@ -69,7 +69,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
 		"reviewer":    {"submit_review", "blocking", "Prior findings"},
 		"babysitter":  {"Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
-		"curator":     {"theora.lessons.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "`n → <type id>`", "through", "Recurrence", "submit", "dispositions"},
+		"curator":     {"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", role, "agent.md"))
 		if err != nil {

@@ -164,9 +164,7 @@ type Engine struct {
 	maestro                 *maestroJob
 	brief                   *maestroJob
 	release                 *maestroJob
-	curator                 *maestroJob     // registers one lessons Goal outside the tick
-	curatorGoals            map[string]bool // done or closed Goals at the last tick
-	curatorPending          bool
+	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool

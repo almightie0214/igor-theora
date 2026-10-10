@@ -127,6 +127,8 @@ func prepareSpec(s Spec) (Spec, error) {
 		s.Instructions += "\n\n" + briefToolInstructions
 	case "babysitter":
 		s.Instructions += "\n\n" + watchToolInstructions
+	case "curator":
+		s.Instructions += "\n\nReturn the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
 		s.Instructions += "\n\n" + toolInstructions
 	}
@@ -416,6 +418,8 @@ func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
 		return l.briefCall(call)
 	case "babysitter":
 		return l.watchTerminal(call)
+	case "curator":
+		return l.digestCall(call)
 	default:
 		return l.terminal(call)
 	}
@@ -425,11 +429,21 @@ func isWrite(name string) bool {
 	return name == "write_file" || name == "edit_file" || name == "delete_file"
 }
 
-// writerRole lists the roles that edit a worktree and end with submit; the
-// curator has the implementer's tools (DESIGN 17.35-4).
-func writerRole(role string) bool {
-	return role == "implementer" || role == "curator"
+func (l *loop) digestCall(call codex.Item) (bool, string, error) {
+	if call.Name != "submit_digest" {
+		l.denials++
+		return false, "tool_denied: curator only has submit_digest", nil
+	}
+	var value Digest
+	if err := decodeArguments(call.Arguments, &value); err != nil {
+		return false, "submit_digest rejected: " + err.Error(), nil
+	}
+	l.result.Kind, l.result.Digest = "submit_digest", &value
+	return true, "digest submitted", nil
 }
+
+// Only implementers edit a worktree and end with submit.
+func writerRole(role string) bool { return role == "implementer" }
 
 func (l *loop) progress(call codex.Item) error {
 	if l.lastName != call.Name || l.lastArguments != call.Arguments {

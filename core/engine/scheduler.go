@@ -214,8 +214,7 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collectRelease(); err != nil {
 		return err
 	}
-	e.collectCurator()
-	return nil
+	return e.collectCurator()
 }
 
 func (e *Engine) collect(ctx context.Context) error {

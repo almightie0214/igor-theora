@@ -2476,6 +2476,8 @@ p2-goal-branch 7절로 대체됨.
 
 #### 17.35-4 교훈 갱신: 역할 `curator`
 
+p2-goal-branch 7절로 대체됨.
+
 여섯 번째 역할이며, §1.3·§17 머리의 "역할 추가" 금지는 이 역할에 한해 푼다 (`maestro`·`briefer`·`babysitter`와 같은 예외).
 
 - **설정 `roles.curator`** (§11 형식, 선택). **키가 없으면 교훈 갱신은 꺼진다** (opt-in. 자동으로 Goal을 만들고 비용이 든다). 키가 있으면 object는 `roles.maestro`(그것도 없으면 implementer) 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없이 필수 값을 직접 적는다. `config.SaveRoles`는 `babysitter`와 같은 규칙으로 다룬다 (비어 있지 않으면 항상 쓰고, 빈 값이면 키를 지운다). 설정 화면 Role·모델에 카드 "Curator — 교훈 갱신"을 더한다 (§17.31의 자동 저장과 §17.34-2의 눌러서 고르는 모델 목록·fast 아이콘. 다른 Role 카드와 같은 모양).

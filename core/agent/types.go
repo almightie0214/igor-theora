@@ -55,7 +55,7 @@ type Spec struct {
 	// Instructions is the role contract text. RoleContracts, when set, is the
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string
-	// Lessons is the body of theora.lessons.md without its first line. It is
+	// Lessons contains the local digest body and selected accepted pairs. It is
 	// appended after the tool instructions for the implementer role only.
 	Lessons     string
 	Fallback    []codex.Target
@@ -93,8 +93,14 @@ type Result struct {
 	Question     *Question
 	Maestro      *MaestroResult
 	Watch        *WatchResult
+	Digest       *Digest
 	Conversation Conversation
 	Usage        codex.Usage
+}
+
+// Digest is the complete local lessons edition returned by submit_digest.
+type Digest struct {
+	Content string `json:"content"`
 }
 
 type Submit struct {

@@ -8,6 +8,9 @@ import (
 )
 
 func toolSpecs(role string) []codex.ToolSpec {
+	if role == "curator" {
+		return []codex.ToolSpec{toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through and at most 12000 characters.", "content", map[string]any{"content": field("string")})}
+	}
 	if role == "briefer" {
 		return briefSchemas()
 	}

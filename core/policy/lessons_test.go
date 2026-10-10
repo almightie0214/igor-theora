@@ -11,14 +11,14 @@ import (
 )
 
 var (
-	lessonsFirstLine = regexp.MustCompile(`^<!-- theora-lessons through=[0-9]+\.[0-9]+ -->$`)
+	lessonsFirstLine = regexp.MustCompile(`^<!-- theora-lessons through=[0-9]+ -->$`)
 	lessonsHeading   = regexp.MustCompile(`^## ([a-z][a-z0-9]*(?:_[a-z0-9]+)*) \(([1-9][0-9]*)\)$`)
 	lessonsTypeID    = regexp.MustCompile(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$`)
 )
 
-// checkLessons applies the theora.lessons.md format of DESIGN 17.35-1.
+// checkLessons checks a temporary local digest, never operational lessons.
 func checkLessons(root string) error {
-	data, err := os.ReadFile(filepath.Join(root, "theora.lessons.md"))
+	data, err := os.ReadFile(filepath.Join(root, ".theora", "lessons", "digest.md"))
 	if err != nil {
 		return err
 	}
@@ -32,7 +32,7 @@ func checkLessons(root string) error {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	if !lessonsFirstLine.MatchString(lines[0]) {
-		return fmt.Errorf("first line %q is not <!-- theora-lessons through=<run>.<index> -->", lines[0])
+		return fmt.Errorf("first line %q is not <!-- theora-lessons through=<log line number> -->", lines[0])
 	}
 	if len(lines) < 4 || lines[1] != "# Lessons" || lines[2] != "" || !introLine(lines[3]) {
 		return fmt.Errorf("lessons file must continue with # Lessons, a blank line and a guidance paragraph")
@@ -110,7 +110,7 @@ func mergedIDs(line string) ([]string, error) {
 }
 
 func lessonsText(types ...string) string {
-	return "<!-- theora-lessons through=1534.1 -->\n# Lessons\n\nGuidance paragraph.\n" + strings.Join(types, "")
+	return "<!-- theora-lessons through=1534 -->\n# Lessons\n\nGuidance paragraph.\n" + strings.Join(types, "")
 }
 
 func lessonType(id string, count int, merged string) string {
@@ -130,13 +130,13 @@ func TestLessonsFileFormat(t *testing.T) {
 	boundary := lessonsText(lessonType("a", 1, ""), lessonType("b", 1, ""), lessonType("c", 1, ""))
 	boundary = strings.ReplaceAll(boundary, "\n", "\r\n")
 	boundary = strings.Replace(boundary, "Guidance paragraph.", "Guidance paragraph."+strings.Repeat("가", 12000-utf8.RuneCountInString(boundary)), 1)
-	file := func(text string) map[string]string { return map[string]string{"theora.lessons.md": text} }
+	file := func(text string) map[string]string { return map[string]string{".theora/lessons/digest.md": text} }
 	cases := []policyCase{
 		{"CRLF at limit", file(boundary), ""},
 		{"CRLF over limit", file(strings.Replace(boundary, "Guidance", "가Guidance", 1)), "limit 12000"},
 		{"valid", file(lessonsText(lessonType("first_type", 3, "old_name, older_name"), lessonType("second", 1, ""))), ""},
-		{"missing", map[string]string{}, "theora.lessons.md"},
-		{"first line", file(strings.Replace(lessonsText(lessonType("a", 1, "")), "through=1534.1", "through=1534", 1)), "first line"},
+		{"missing", map[string]string{}, "digest.md"},
+		{"first line", file(strings.Replace(lessonsText(lessonType("a", 1, "")), "through=1534", "through=1534.1", 1)), "first line"},
 		{"title", file(strings.Replace(lessonsText(lessonType("a", 1, "")), "# Lessons", "# Lesson", 1)), "# Lessons"},
 		{"heading id", file(lessonsText(lessonType("Bad-Id", 1, ""))), "heading"},
 		{"heading count", file(lessonsText(strings.Replace(lessonType("a", 1, ""), "(1)", "(x)", 1))), "heading"},
@@ -151,5 +151,16 @@ func TestLessonsFileFormat(t *testing.T) {
 		{"types", file(lessonsText(many...)), "limit 16"},
 		{"runes", file(lessonsText(lessonType("a", 1, "")) + strings.Repeat("가", 12000)), "limit 12000"},
 	}
-	runCases(t, checkLessons, cases)
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			err := checkLessons(fixtureRoot(t, test.files))
+			if test.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got %v; want error containing %q", err, test.want)
+			}
+		})
+	}
 }
