@@ -1,4 +1,4 @@
-<!-- theora-lessons through=1911.0 -->
+<!-- theora-lessons through=1951.0 -->
 # Lessons
 
 Recurring mistakes found by past reviews of this repository, grouped by failure mode. Use them as a checklist while planning and testing. They are not facts about the current code; the repository is the source of truth.
@@ -13,10 +13,10 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not replace required command records with prose claims, package timings, ordinary gate passes, historical incidents, or an unapproved substitute baseline.
 - Fix: Provide the required commands, tested revisions and platform, exit codes, raw output, and whole-process elapsed times in the review-visible submission. Attribute reused evidence accurately and distinguish constructed reproductions from unexplained historical failures.
 
-## unverified_resource_ownership (15)
+## unverified_resource_ownership (16)
 - When: The Task manipulates filesystem resources within an explicitly owned or confined boundary.
-- Don't: Do not authorize access or deletion from a pathname resemblance, newly created marker, guessed administrative name, unchecked link target, or unvalidated input used as a path component.
-- Fix: Validate allowed resource selectors and existing ownership evidence against the actual resource and registration before any read or mutation, retaining that evidence until cleanup is complete. Resolve filesystem identity conservatively, constrain access to verified targets, and inspect candidate objects without following external links; later save validation cannot undo an earlier unauthorized read.
+- Don't: Do not authorize access or deletion from a pathname resemblance, newly created marker, guessed administrative name, unchecked link target, unvalidated path component, or root ownership alone while parent directories or the final file can redirect access.
+- Fix: Validate allowed resource selectors and existing ownership evidence against the actual resource and registration before any read or mutation, retaining that evidence until cleanup is complete. Inspect every parent component and final target without following escaping links and use safe access that preserves confinement through the operation; test both parent and final-file links with unchanged external targets, since later validation or staging failure cannot undo an unauthorized read or write.
 
 ## recovery_provenance_loss (14)
 - When: The Task specifies restart or continuation behavior for previously recorded execution state.
@@ -38,20 +38,20 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not substitute normalized data for raw-input limits, unfinished enrichment for confirmed absence, generic errors for known causes, zeroed failure records for collected usage, current configuration for an earlier operation's identity, or stale descriptions, pre-rename references, and unamended stored specifications for the current contract.
 - Fix: Use the actual producer and consumer schema and semantic source, enforcing raw limits before normalization and distinguishing not-yet-loaded, absent, explicit, null, array, and main versus auxiliary values; capture operation identity at start and use it in later diagnostics even after configuration changes. Preserve usage and safe failure causes, distinguish cancellation from an expired deadline, and verify records, views, ordering, fallbacks, documentation, and reusable specifications against the authoritative contract; trace references after interface changes and approved amendments, update those in scope, and report out-of-scope corrections for authorized follow-up.
 
-## non_atomic_async_state (11)
+## non_atomic_async_state (12)
 - When: The Task requires coordinating concurrent operations that read or update shared state.
-- Don't: Do not assume that serialized writes, individually locked reads, or request completion order make a multi-step decision consistent, or replace shared state with a query result without checking updates received in flight.
-- Fix: Make the snapshot, decision, and resulting update consistent through atomic boundaries, ownership tokens, generations, or explicit result precedence, merging or rejecting stale query results in both memory and durable storage. Verify the interleaving where a concurrent incremental update arrives after the query starts but before its result is applied.
+- Don't: Do not assume serialized writes, individually locked reads, or request completion order make a multi-step decision consistent, publish usable state before required initialization finishes, or replace shared state with a query result without checking updates received in flight.
+- Fix: Make the snapshot, decision, and resulting update consistent through atomic boundaries, ownership tokens, generations, or explicit result precedence, merging or rejecting stale query results in both memory and durable storage. Complete required initialization before publishing a usable reference, or make all readers and restart paths recognize and finish incomplete state; test interruption and failure between initialization steps, concurrent readers during publication, and incremental updates arriving before query results are applied.
 
 ## invalid_domain_assumptions (5)
 - When: The Task defines valid values for an input or generated identifier.
 - Don't: Do not invent an undocumented limit, restrict an explicit disabling value to singleton collections, accept partially matching syntax, or perform unchecked arithmetic at the representation boundary.
 - Fix: Validate the complete specified syntax and distinguish omitted configuration, incomplete input, explicit disablement, and explicitly invalid configuration. Support the full specified domain regardless of collection size while checking representability before arithmetic and preserving existing state on exhaustion.
 
-## explicit_constraint_violation (10)
+## explicit_constraint_violation (12)
 - When: The Task states explicit restrictions on editable paths or content, quantitative acceptance limits, implementation and testing mechanisms, or prerequisites for mutation.
-- Don't: Do not treat passing checks, functional necessity, harmless measurement-only logging, merge-conflict resolution, or a changed baseline as permission to exceed authorized edits, reorder unchanged content, rewrite acceptance rules, introduce forbidden platform branches in tests, or bypass phase-specific prerequisites by checking a related resource instead of the mutation target.
-- Fix: Audit every final diff hunk against authorized purposes, paths, limits, and mechanisms even when checks pass: remove unrequested diagnostics, preserve required assertions and surrounding ordering, use platform-neutral runtime evidence rather than prohibited platform branches in production or tests, and keep synchronization state on its owning instance, shared across derived instances as needed. Check each mutation prerequisite on the actual target before acting, distinguish startup eligibility from post-success behavior, and test that a missing prerequisite leaves the target unchanged; keep measurements separate from normative rules and obtain explicit authorization before relaxing limits or scope.
+- Don't: Do not treat passing checks or implementation convenience as permission to exceed authorized edits, reorder unchanged content, rewrite acceptance rules, use forbidden test skips or platform branches, or bypass phase-specific prerequisites with related-resource checks or an unapproved fallback when required lookup fails or returns no result.
+- Fix: Audit every final diff hunk against authorized purposes, paths, limits, and mechanisms even when checks pass: preserve required assertions and ordering, remove unrequested diagnostics, use permitted platform-neutral evidence, and keep synchronization state on its owning instance, shared across derived instances as needed; required tests must execute, with fixture setup failure reported as failure rather than a forbidden skip. Verify mutation prerequisites on the actual target, fail before publication if a required authoritative source is absent or unresolvable, and test lookup failure separately at startup and after success, allowing warning-and-continue only in the authorized phase; keep measurements and documentation consistent with normative rules and obtain authorization before relaxing them.
 
 ## external_boundary_leakage (3)
 - When: The Task introduces or refactors a boundary between test or public-facing code and host-environment operations.
