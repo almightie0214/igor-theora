@@ -86,7 +86,7 @@ func assertBranchRelease(t *testing.T, f *fixture, h *testHosting, g *releaseBra
 		}
 	} else {
 		want := []commitPush{{"origin", run.CandidateCommit, "theora-release"}}
-		if !reflect.DeepEqual(calls, want) || !strings.HasPrefix(order, "fetch,fetch,ancestor,commit") {
+		if !reflect.DeepEqual(calls, want) || !strings.HasPrefix(order, "fetch,ancestor,commit") {
 			t.Fatalf("push calls=%+v order=%s", calls, order)
 		}
 		assertCommitPushRecord(t, f, run, mode == "rejected")
@@ -95,8 +95,13 @@ func assertBranchRelease(t *testing.T, f *fixture, h *testHosting, g *releaseBra
 		assertBranchReleaseSkipped(t, f, h, run, mode)
 		return
 	}
-	if order != "fetch,fetch,ancestor,commit,gate,fetch,ancestor" || run.Status != "succeeded" || value.MergedCommit != run.CandidateCommit {
+	if order != "fetch,ancestor,commit,gate,fetch" || run.Status != "succeeded" || value.MergedCommit != run.CandidateCommit {
 		t.Fatalf("release: order=%s run=%+v", order, run)
+	}
+	local := f.gitCmd("rev-parse", "refs/heads/release")
+	remote := f.gitCmd("rev-parse", "origin/release")
+	if local != remote || local != value.MergedCommit {
+		t.Fatalf("post-merge local %s remote %s merged %s", local, remote, value.MergedCommit)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
