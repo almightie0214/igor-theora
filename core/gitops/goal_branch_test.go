@@ -25,7 +25,7 @@ func TestGoalDesignRejectsLinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := os.Symlink(target, link); err != nil {
-				t.Skipf("symlink creation unavailable: %v", err)
+				t.Fatalf("required symlink fixture could not be created: %v", err)
 			}
 			gitTest(t, dir, "config", "core.symlinks", "true")
 			gitTest(t, dir, "add", "--", name)
@@ -76,7 +76,7 @@ func TestGoalDesignReplacesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Link(filepath.Join(outside, "g1.md"), full); err != nil {
-		t.Skipf("hard link creation unavailable: %v", err)
+		t.Fatalf("required hard link fixture could not be created: %v", err)
 	}
 	head, err := r.CommitGoalDesign(ctx, tree, "g1", "new design\n")
 	if err != nil || head == base {
