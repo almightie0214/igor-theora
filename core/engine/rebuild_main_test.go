@@ -247,6 +247,14 @@ func TestE2ERebuildFollowsIntegrationWithoutRelease(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.gitCmd("branch", "release", f.base)
 	enableBuild(f)
+	// The general fixture waits for Task workers, not this rebuild worker.
+	// Finish its worktree cleanup before TempDir removes the repository.
+	t.Cleanup(func() {
+		if job := f.e.building; job != nil {
+			job.cancel()
+			awaitBuild(t, job)
+		}
+	})
 	head := commitOnMain(f, "core/change.go", "package change\n")
 	f.tick()
 	if f.e.building == nil || f.e.building.head != head {
