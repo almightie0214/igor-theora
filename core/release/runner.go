@@ -2,52 +2,37 @@ package release
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type Runner struct {
-	Store                              *store.Store
-	Git                                Git
-	Hosting                            Hosting
-	Clock                              Clock
-	Logger                             *slog.Logger
-	Host                               Host
-	ProjectPath, Branch, ReleaseBranch string
-	State                              *State
-	Wake                               func()
+	Store               *store.Store
+	Git                 Git
+	Hosting             Hosting
+	Clock               Clock
+	Logger              *slog.Logger
+	Host                Host
+	ProjectPath, Branch string
+	Wake                func()
 }
-
-type State struct {
-	finishedGoals             map[string]bool
-	pending, changed, startup bool
-	align                     bool
-	retried                   int64
-}
-
 type Target struct {
-	Task  graph.Task
-	Head  string
-	Align bool
+	Task graph.Task
+	Head string
 }
 
-func (rn *Runner) Path() string {
-	return filepath.Join(rn.ProjectPath, ".theora", "worktrees", "release")
-}
-
+func (rn *Runner) Path() string { return filepath.Join(rn.ProjectPath, ".theora", "worktrees", "land") }
 func (rn *Runner) Reset(ctx context.Context) error {
 	runs, err := rn.Store.RunningReleaseRuns(ctx)
 	if err != nil {
 		return err
 	}
 	for _, run := range runs {
-		// A process may have died with its nested gate still open. Use the
-		// recorded path: the configured project root may have a new spelling.
 		children, err := rn.Store.Runs(ctx, graph.TaskRef{GoalID: run.GoalID, ID: run.TaskID}, nil)
 		if err != nil {
 			return err
@@ -63,95 +48,134 @@ func (rn *Runner) Reset(ctx context.Context) error {
 			return err
 		}
 	}
-	rn.State.startup = true
+	if err := rn.markPast(ctx); err != nil {
+		return err
+	}
 	return rn.Host.RemoveTree(ctx, rn.Path())
 }
-
-// Observe every tick, including paused admission, rather than comparing only
-// ticks that can start work. Pending triggers survive backoff and an active run.
-func (rn *Runner) observeReleaseGoals(ctx context.Context) (bool, bool, error) {
+func (rn *Runner) markPast(ctx context.Context) error {
+	main, ok, err := rn.Git.BranchHead(ctx, rn.Branch)
+	if err != nil || !ok {
+		return err
+	}
 	goals, err := rn.Store.Goals(ctx)
 	if err != nil {
-		return false, false, err
+		return err
 	}
-	finished := make(map[string]bool)
-	all, grew := len(goals) > 0, false
 	for _, goal := range goals {
-		tasks, err := rn.Store.Tasks(ctx, goal.ID)
-		if err != nil {
-			return false, false, err
-		}
-		status := graph.GoalStatus(tasks)
-		if status != "done" && status != "closed" {
-			all = false
+		if goal.LandedCommit != "" {
 			continue
 		}
-		finished[goal.ID] = true
-		if rn.State.finishedGoals != nil && !rn.State.finishedGoals[goal.ID] {
-			grew = true
+		if err := rn.markPastGoal(ctx, goal, main); err != nil {
+			return err
 		}
 	}
-	rn.State.finishedGoals = finished
-	startup := rn.State.startup
-	rn.State.startup = false
-	if all && (grew || startup) {
-		rn.State.pending = true
+	return nil
+}
+func (rn *Runner) markPastGoal(ctx context.Context, goal graph.Goal, main string) error {
+	_, exists, err := rn.Git.BranchHead(ctx, "goal/"+goal.ID)
+	if err != nil || exists {
+		return err
 	}
-	if all && startup {
-		rn.State.align = true
+	tasks, err := rn.Store.Tasks(ctx, goal.ID)
+	if err != nil {
+		return err
 	}
-	rn.State.changed = rn.State.changed || grew
-	if !all {
-		rn.State.pending, rn.State.changed, rn.State.align = false, false, false
+	status := graph.GoalStatus(tasks)
+	if status != "done" && status != "closed" {
+		return nil
 	}
-	return all, grew, nil
+	task, _, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID)
+	if errors.Is(err, store.ErrTaskNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ancestor, err := rn.Git.IsAncestor(ctx, task.MergedCommit, main)
+	if err != nil {
+		return err
+	}
+	if !ancestor {
+		rn.Logger.Warn("past Goal is not on main", "goal", goal.ID)
+		return nil
+	}
+	return rn.Store.MarkGoalLanded(ctx, goal.ID, task.MergedCommit)
 }
 
 func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
-	if rn.Hosting == nil || rn.ReleaseBranch == "" {
+	if busy || rn.Hosting == nil {
 		return Target{}, false, nil
 	}
-	all, _, err := rn.observeReleaseGoals(ctx)
+	// Local main can lag after a successful push, even while provider admission
+	// is paused. Use this worker rather than making network work block the tick.
+	behind, err := rn.localBehind(ctx)
 	if err != nil {
 		return Target{}, false, err
 	}
-	if !all || busy || !rn.Host.CanStart() {
+	if behind {
+		return Target{}, true, nil
+	}
+	if !rn.Host.CanStart() {
 		return Target{}, false, nil
 	}
-	last, err := rn.Store.LatestReleaseRun(ctx)
-	if err != nil && !errors.Is(err, store.ErrRunNotFound) {
+	goals, err := rn.Store.Goals(ctx)
+	if err != nil {
 		return Target{}, false, err
 	}
-	retry := (last.Failure == graph.ProviderUnavailable || last.Failure == graph.ProviderRejected) && last.ID != rn.State.retried
-	if !rn.State.pending && !retry {
-		return Target{}, false, nil
+	var selected Target
+	var earliest time.Time
+	for _, goal := range goals {
+		t, at, err := rn.goalTarget(ctx, goal)
+		if err != nil {
+			return Target{}, false, err
+		}
+		if t.Head == "" {
+			continue
+		}
+		if selected.Head == "" || at.Before(earliest) {
+			selected, earliest = t, at
+		}
 	}
-	return rn.next(ctx, last, rn.State.changed)
+	return selected, selected.Head != "", nil
 }
-
-func (rn *Runner) next(ctx context.Context, last store.Run, grew bool) (Target, bool, error) {
-	task, err := rn.Store.LatestMergedTask(ctx)
-	if errors.Is(err, store.ErrTaskNotFound) {
-		rn.State.pending, rn.State.changed = false, false
-		rn.State.retried = last.ID
-		rn.Logger.Info("release skipped: no merged Task", "stage", "release")
-		return Target{}, false, nil
+func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time.Time, error) {
+	if goal.LandedCommit != "" {
+		return Target{}, time.Time{}, nil
 	}
+	tasks, err := rn.Store.Tasks(ctx, goal.ID)
 	if err != nil {
-		return Target{}, false, err
+		return Target{}, time.Time{}, err
 	}
-	head, err := rn.Git.Head(ctx)
+	if len(tasks) == 0 || graph.GoalStatus(tasks) != "done" {
+		return Target{}, time.Time{}, nil
+	}
+	head, exists, err := rn.Git.BranchHead(ctx, "goal/"+goal.ID)
+	if err != nil || !exists {
+		return Target{}, time.Time{}, err
+	}
+	task, at, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID)
+	return Target{Task: task, Head: head}, at, err
+}
+func (rn *Runner) localBehind(ctx context.Context) (bool, error) {
+	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
+	if err != nil || !ok {
+		return false, err
+	}
+	target := remote + "/" + rn.Branch
+	head, _, err := rn.Git.MergeBase(ctx, target, target)
 	if err != nil {
-		return Target{}, false, err
+		return false, err
 	}
-	var prior Result
-	_ = json.Unmarshal([]byte(last.Result), &prior)
-	rn.State.pending, rn.State.changed = false, false
-	if !grew && prior.Head == head && prior.FixLimit {
-		return Target{}, false, nil
+	local, exists, err := rn.Git.BranchHead(ctx, rn.Branch)
+	if err != nil {
+		return false, err
 	}
-	rn.State.retried = last.ID
-	align := rn.State.align
-	rn.State.align = false
-	return Target{Task: task, Head: head, Align: align}, true, nil
+	if !exists {
+		return true, nil
+	}
+	if local == head {
+		return false, nil
+	}
+	return rn.Git.IsAncestor(ctx, local, head)
 }

@@ -4,9 +4,49 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+func (s *Store) MarkGoalLanded(ctx context.Context, goal, commit string) error {
+	if commit == "" {
+		return fmt.Errorf("landed commit is empty")
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE goals SET landed_commit=? WHERE id=?", commit, goal)
+	return affected(res, err, "mark Goal landed")
+}
+
+func (s *Store) LatestGoalMergedTask(ctx context.Context, goal string) (graph.Task, time.Time, error) {
+	var id, at string
+	err := s.db.QueryRowContext(ctx, `SELECT id,updated_at FROM tasks
+ WHERE goal_id=? AND merged_commit IS NOT NULL ORDER BY updated_at DESC,seq DESC LIMIT 1`, goal).Scan(&id, &at)
+	if err == sql.ErrNoRows {
+		return graph.Task{}, time.Time{}, ErrTaskNotFound
+	}
+	if err != nil {
+		return graph.Task{}, time.Time{}, err
+	}
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: goal, ID: id})
+	stamp, parseErr := time.Parse(time.RFC3339Nano, at)
+	if parseErr != nil {
+		return graph.Task{}, time.Time{}, parseErr
+	}
+	return task, stamp, err
+}
+
+func (s *Store) CountLandRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM runs WHERE goal_id=? AND task_id=? AND stage='land'", ref.GoalID, ref.ID).Scan(&count)
+	return count, err
+}
+func (s *Store) PriorLandRun(ctx context.Context, before int64, goal string) (Run, error) {
+	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE stage='land' AND goal_id=? AND id<? AND status!='running' ORDER BY id DESC LIMIT 1", goal, before))
+}
+func (s *Store) SetLandCommits(ctx context.Context, id int64, base, head string) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE runs SET base_commit=?,candidate_commit=? WHERE id=? AND stage='land' AND status='running'", base, head, id)
+	return affected(res, err, "set open land commits")
+}
 
 // AllGoalsFinished requires at least one work Goal and derives each Goal's status
 // from a single snapshot of its Tasks, including Goals without Tasks.
@@ -103,5 +143,5 @@ func (s *Store) SetReleaseBase(ctx context.Context, id int64, base string) error
 // RunningReleaseRuns returns open release runs in ID order, including those
 // attached to done Tasks that are not selected by the Task-based reset.
 func (s *Store) RunningReleaseRuns(ctx context.Context) ([]Run, error) {
-	return s.runs(ctx, "stage='release' AND status='running'")
+	return s.runs(ctx, "stage IN ('release','land') AND status='running'")
 }

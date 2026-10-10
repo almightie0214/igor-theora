@@ -25,7 +25,8 @@ func setReleaseBranch(t *testing.T, dir, branch string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Project.ReleaseBranch = branch
+	// Historical release rows remain viewable without a release setting.
+	_ = branch
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}

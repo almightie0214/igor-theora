@@ -131,12 +131,12 @@ func TestCuratorGoalAfterGoalDone(t *testing.T) {
 		if first.GoalID != wantID || first.ID != "lessons" || len(first.Touches) != 1 || first.Touches[0] != lessonsFile || !strings.Contains(first.Spec, "새 through는 `"+fmt.Sprint(reviews[0].ID)+".0`") {
 			t.Fatalf("registered task: %+v", first)
 		}
-		release := curatorRun(t, f, first.GoalID, "lessons", "release", "", []agent.Finding{batchFinding}, false)
+		release := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding}, false)
 		closeCuratorGoal(t, f, first.GoalID)
 		checkCurator(t, f)
 		waitCurator(t, f)
 		tasks = curatorTasks(t, f)
-		if len(tasks) != 2 || tasks[1].GoalID != fmt.Sprintf("theora-lessons-%d-0", release) || !strings.Contains(tasks[1].Spec, first.GoalID+"/lessons run") {
+		if len(tasks) != 2 || tasks[1].GoalID != fmt.Sprintf("theora-lessons-%d-0", release) || !strings.Contains(tasks[1].Spec, "g1/t1 run") {
 			t.Fatalf("release batch: %+v", tasks)
 		}
 		checkCurator(t, f)
@@ -181,7 +181,7 @@ func TestCuratorGoalAfterGoalDone(t *testing.T) {
 
 func TestCuratorWaitsForRunningReview(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"review", "release"} {
+	for _, stage := range []string{"review"} {
 		t.Run(stage, func(t *testing.T) {
 			f := newCurator(t)
 			early := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding}, false)
@@ -258,8 +258,8 @@ func TestCuratorSpecMarksReceivedLessons(t *testing.T) {
 	base := commitLessons(f, lessonsAtPrepare, "Prepare lessons")
 	curatorRun(t, f, "g1", "t1", "prepare", base, nil, false)
 	review := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding}, false)
-	release := curatorRun(t, f, "g1", "t1", "release", "", []agent.Finding{batchFinding}, false)
 	curatorGoal(t, f, "g2")
+	release := curatorRun(t, f, "g2", "lessons", "review", "", []agent.Finding{batchFinding}, false)
 	curatorRun(t, f, "g2", "lessons", "prepare", absent, nil, false)
 	missing := curatorRun(t, f, "g2", "lessons", "review", "", []agent.Finding{batchFinding}, false)
 	commitLessons(f, strings.Replace(strings.Replace(lessonsAtPrepare, "first_type", "renamed_type", 1), "10.0", "0.0", 1), "Rename on head")

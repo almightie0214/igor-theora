@@ -15,7 +15,6 @@ func TestConfigRoundTripAndUnknownKeyRejected(t *testing.T) {
 	path := filepath.Join(root, ".theora", "config", "theora.json")
 	want := Default(root, filepath.Join(root, "roles"))
 	want.Project.Branch = "core/p1"
-	want.Project.ReleaseBranch = "main"
 	want.Roles.Implementer = Role{Provider: "claude", Model: "future-model", Effort: "new-effort"}
 	want.Roles.Reviewer.Provider = "xai"
 	want.Tools.RunTimeout = Duration(7 * time.Minute)

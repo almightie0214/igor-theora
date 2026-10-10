@@ -235,7 +235,7 @@ func runFindings(runs []store.Run, start findingPos) ([]curatorFinding, int64) {
 	var found []curatorFinding
 	running := int64(math.MaxInt64)
 	for _, run := range runs {
-		if run.Stage != "review" && run.Stage != "release" {
+		if run.Stage != "review" {
 			continue
 		}
 		if run.Status == "running" {

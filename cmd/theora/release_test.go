@@ -19,7 +19,6 @@ func releaseProject(t *testing.T, upstream bool) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Project.ReleaseBranch = "release"
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +75,11 @@ func TestRunRefusesReleaseWithoutUpstreamOrGh(t *testing.T) {
 
 func TestRunReleaseDisabledSkipsChecks(t *testing.T) {
 	t.Parallel()
-	dir := gitProject(t) // No upstream and no release branch.
+	dir := gitProject(t)
 	var out, stderr bytes.Buffer
-	check := func(context.Context, string) error {
-		t.Fatal("gh must not run when release is disabled")
-		return nil
-	}
+	check := func(context.Context, string) error { t.Fatal("gh must follow upstream check"); return nil }
 	code := execute(context.Background(), []string{"run", "--child"}, dir, &out, &stderr, "127.0.0.1:0", check)
-	if code != 1 || !strings.Contains(stderr.String(), "theora login") {
+	if code != 2 || !strings.Contains(stderr.String(), "upstream") {
 		t.Fatalf("exit=%d stderr=%s", code, &stderr)
 	}
 }

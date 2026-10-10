@@ -12,7 +12,7 @@ import (
 )
 
 func (e *Engine) releaser() *release.Runner {
-	return &release.Runner{Store: e.deps.Store, Git: e.deps.Git, Hosting: e.deps.Hosting, Clock: e.deps.Clock, Logger: e.deps.Logger, Host: releaseHost{e}, ProjectPath: e.deps.ProjectPath, Branch: e.deps.Branch, ReleaseBranch: e.deps.ReleaseBranch, State: &e.releaseState, Wake: e.Wake}
+	return &release.Runner{Store: e.deps.Store, Git: e.deps.Git, Hosting: e.deps.Hosting, Clock: e.deps.Clock, Logger: e.deps.Logger, Host: releaseHost{e}, ProjectPath: e.deps.ProjectPath, Branch: e.deps.Branch, Wake: e.Wake}
 }
 
 func (e *Engine) resetRelease(ctx context.Context) error {
@@ -57,6 +57,31 @@ type releaseHost struct{ e *Engine }
 
 func (h releaseHost) CanStart() bool { return h.e.canStart() }
 
+func (h releaseHost) Sync(ctx context.Context, goal, head, main string) (string, error) {
+	e := h.e
+	e.mergeMu.Lock()
+	defer e.mergeMu.Unlock()
+	path, err := e.deps.Git.PrepareIntegration(ctx)
+	if err != nil {
+		return "", err
+	}
+	next, err := e.deps.Git.Merge(ctx, path, head, main)
+	if err != nil {
+		return "", err
+	}
+	if err := e.deps.Git.CasBranch(ctx, "goal/"+goal, next, head); err != nil {
+		return "", err
+	}
+	return next, nil
+}
+func (h releaseHost) DeleteBranch(ctx context.Context, remote, goal, head string) error {
+	repo, err := h.e.repo(ctx, h.e.deps.Branch)
+	if err != nil {
+		return err
+	}
+	return repo.DeleteGoalBranch(ctx, remote, goal, head)
+}
+
 func (h releaseHost) Gate(ctx context.Context, r *release.Run) (gate.Report, string, error) {
 	e := h.e
 	child := &attemptState{task: r.Task, round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree}
@@ -76,7 +101,7 @@ func (h releaseHost) Gate(ctx context.Context, r *release.Run) (gate.Report, str
 }
 
 func (h releaseHost) Review(ctx context.Context, r *release.Run, packet string) (agent.Review, store.Usage, error) {
-	a := &attemptState{task: r.Task, stage: "release", round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree, runID: r.RunID}
+	a := &attemptState{task: r.Task, stage: "land", round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree, runID: r.RunID}
 	spec := h.e.agentSpec(ctx, a, "reviewer")
 	spec.Packet = packet
 	result, err := agent.Run(ctx, spec)
@@ -92,10 +117,10 @@ func (h releaseHost) Review(ctx context.Context, r *release.Run, packet string) 
 
 func (h releaseHost) Finish(ctx context.Context, r *release.Run, cause error) error {
 	e := h.e
-	a := &attemptState{task: r.Task, stage: "release", round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree, runID: r.RunID, result: r.Result, usage: r.Usage}
+	a := &attemptState{task: r.Task, stage: "land", round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree, runID: r.RunID, result: r.Result, usage: r.Usage}
 	if failure(cause) == graph.ProviderRejected {
 		e.providerMu.Lock()
-		e.pauseAuth(r.Task.GoalID+"/"+r.Task.ID, r.RunID, "release", cause)
+		e.pauseAuth(r.Task.GoalID+"/"+r.Task.ID, r.RunID, "land", cause)
 		e.providerMu.Unlock()
 	}
 	return e.closeStage(ctx, a, cause, "")
