@@ -23,7 +23,7 @@ func (r *Repo) Fetch(ctx context.Context, remote, branch string) (CommandResult,
 	if err := revisionArgument(branch); err != nil {
 		return CommandResult{ExitCode: -1}, err
 	}
-	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+	if err := r.checkRef(ctx, branch); err != nil {
 		return CommandResult{ExitCode: -1}, err
 	}
 	return r.releaseCommand(ctx, "fetch", "--", remote, branch)

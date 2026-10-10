@@ -176,6 +176,8 @@ type Engine struct {
 	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState
+	repoMu                  sync.Mutex   // guards opened only, separate from mu
+	opened                  *gitops.Repo // the project repository validated once by e.repo
 	buildChecked, buildOn   bool
 	buildHead, buildTried   string
 	building                *buildJob

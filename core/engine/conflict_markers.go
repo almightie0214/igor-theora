@@ -55,7 +55,7 @@ func (e *Engine) dropConflictMarkers(ctx context.Context, repo *gitops.Repo, wor
 }
 
 func (e *Engine) checkConflictMarkers(ctx context.Context, a *attemptState) error {
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
+	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -188,7 +187,7 @@ func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {
 	if strings.TrimSpace(string(owner)) != a.branch {
 		return fmt.Errorf("worktree owner branch mismatch")
 	}
-	if _, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch); err != nil {
+	if _, err := e.repo(ctx, a.branch); err != nil {
 		return fmt.Errorf("task branch missing: %w", err)
 	}
 	return nil

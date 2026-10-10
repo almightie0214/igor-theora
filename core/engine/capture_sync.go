@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -60,7 +59,7 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 	if err := e.writeNote(ctx, a.runID, map[string]any{"capture_sync": note}); err != nil {
 		return err
 	}
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
+	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
 	}
