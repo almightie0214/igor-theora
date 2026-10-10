@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/briefer"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -262,7 +262,7 @@ func consoleCallFields(row consoleRow, payload string) {
 }
 
 func consoleEvent(event store.Event) consoleRow {
-	label, text := engine.BriefEventSummary(event)
+	label, text := briefer.EventSummary(event)
 	row := consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind}
 	switch event.Kind {
 	case "tool_call":

@@ -18,7 +18,7 @@ func Ready(tasks []Task, edges []Edge) []TaskRef {
 	for _, edge := range edges {
 		key := taskKey{edge.GoalID, edge.To}
 		counts[key]++
-		if states[taskKey{edge.GoalID, edge.From}] != Done {
+		if states[taskKey{edge.SourceGoal(), edge.From}] != Done {
 			waiting[key] = true
 		}
 	}

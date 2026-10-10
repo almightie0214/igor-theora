@@ -69,6 +69,7 @@ func TestUsageShowsJudgeRow(t *testing.T) {
 		t.Fatal("sidebar Jev line while off and unused")
 	}
 	setProjectJudge(t, dir, &config.Judge{Provider: "typesafe", Model: "jev-test", MonthlyUSDCap: .05})
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "typesafe-auth.json"), `{"api_key":"test-key"}`)
 	addJudgeRow(t, s, "g", 1000000, 40)
 	var out bytes.Buffer
 	if err := usageOutput(context.Background(), s, nil, &out, dir); err != nil {
@@ -124,6 +125,16 @@ func checkJudgeLine(t *testing.T, s *store.Store, dir string) {
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), `{"parent":{"pid":7}}`)
 	if line = snapshotJudge(t, s, dir); line["status"] != "한도 도달" {
 		t.Fatalf("after child reset: %+v", line)
+	}
+	// Off or keyless Jev keeps its used rows visible with that status (§17.44).
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "judge.json"), `{"enabled":false}`)
+	if line = snapshotJudge(t, s, dir); line["status"] != "꺼짐" {
+		t.Fatalf("off: %+v", line)
+	}
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "judge.json"), `{"enabled":true}`)
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "typesafe-auth.json"), `{}`)
+	if line = snapshotJudge(t, s, dir); line["status"] != "키 없음" {
+		t.Fatalf("keyless: %+v", line)
 	}
 	views, js := mustConsoleAsset(t, "views.js"), mustConsoleAsset(t, "console.js")
 	requireConsoleText(t, consoleTextSection(t, views, "export function judgeLine", "export function taskOverview"), "<strong>Jev</strong>", "j.status", "j.month.cost", "(추정)", "j.cap", "j.percent", "href=\"${esc(j.url)}\"", "TypeSafe 콘솔")

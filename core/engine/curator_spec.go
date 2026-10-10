@@ -25,7 +25,7 @@ func (e *Engine) runCurator(ctx context.Context, batch curatorBatch) {
 	spec, last, count := e.buildCuratorSpec(ctx, batch.findings, judge)
 	if judge.used {
 		goal := fmt.Sprintf("%s%d-%d", curatorPrefix, last.run, last.index)
-		e.judgeRecord(ctx, "curator", goal, "lessons", 0, judge.usage, judge.err)
+		e.judgeRecord(ctx, "curator", goal, "lessons", 0, judge.key, judge.usage, judge.err)
 	}
 	if ctx.Err() != nil || count == 0 {
 		return
@@ -135,16 +135,16 @@ type curatorJudge struct {
 	usage   codex.JudgeUsage
 	err     error
 	used    bool
+	key     string // judge key revision the batch was admitted with
 }
 
 func (e *Engine) newCuratorJudge(ctx context.Context, types []lessonType) *curatorJudge {
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, curatorJudgeLimit)
 	j := &curatorJudge{e: e, ctx: bounded, cancel: cancel}
-	if e.deps.Judge == nil {
-		return j
-	}
-	if err := e.judgeAdmit(ctx, curatorPrefix, 0); err != nil {
-		if !errors.Is(err, errJudgeCap) {
+	key, err := e.judgeAdmit(ctx, curatorPrefix, 0)
+	j.key = key
+	if err != nil {
+		if !errors.Is(err, errJudgeCap) && !errors.Is(err, ErrJudgeOff) {
 			e.deps.Logger.Warn("curator candidate types skipped", "goal", curatorPrefix, "reason", err.Error())
 		}
 		return j
@@ -166,13 +166,22 @@ func (j *curatorJudge) line(f curatorFinding) string {
 	var p float64
 	var usage codex.JudgeUsage
 	err := j.ctx.Err()
-	if err == nil {
+	if err == nil && !j.e.judgeReady() {
+		err = ErrJudgeOff
+	}
+	called := err == nil
+	if called {
 		choice, p, usage, err = j.e.deps.Judge.Choice(j.ctx, state, q)
-		j.used = true
 		if j.ctx.Err() != nil {
 			err = j.ctx.Err()
 		}
 	}
+	// Switched off or keyless mid-batch: the rest goes without candidates, silently (§17.44).
+	if errors.Is(err, ErrJudgeOff) {
+		j.options = nil
+		return ""
+	}
+	j.used = j.used || called
 	j.usage.Requests += usage.Requests
 	j.usage.InputTokens += usage.InputTokens
 	if err != nil {

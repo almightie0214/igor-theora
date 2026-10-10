@@ -156,13 +156,17 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 		if err != nil {
 			return nil, nil, err
 		}
+		sources, err := consoleEdgeSources(ctx, s, g.ID, edges)
+		if err != nil {
+			return nil, nil, err
+		}
 		status := graph.GoalStatus(tasks)
 		done := 0
 		for _, t := range tasks {
 			if t.Status == graph.Done {
 				done++
 			}
-			row := consoleTaskRow(t, edges, tasks)
+			row := consoleTaskRow(t, edges, append(sources, tasks...))
 			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
 			row["updated_at"] = times[g.ID+"/"+t.ID]
 			if run, ok := active[g.ID+"/"+t.ID]; ok && t.Status == graph.Running {
@@ -177,6 +181,24 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	}
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
 	return gs, ts, nil
+}
+
+func consoleEdgeSources(ctx context.Context, s *store.Store, goal string, edges []graph.Edge) ([]graph.Task, error) {
+	var tasks []graph.Task
+	seen := map[string]bool{}
+	for _, edge := range edges {
+		key := edge.SourceGoal() + "/" + edge.From
+		if edge.GoalID != goal || edge.SourceGoal() == goal || seen[key] {
+			continue
+		}
+		task, err := s.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})
+		if err != nil {
+			return nil, err
+		}
+		seen[key] = true
+		tasks = append(tasks, task)
+	}
+	return tasks, nil
 }
 
 func consoleGoalLess(a, b consoleRow) bool {
@@ -194,17 +216,24 @@ func consoleTaskRow(t graph.Task, edges []graph.Edge, tasks []graph.Task) consol
 	deps, before, after := []string{}, []string{}, []string{}
 	done := map[string]bool{}
 	for _, task := range tasks {
-		done[task.ID] = task.Status == graph.Done
+		done[task.GoalID+"/"+task.ID] = task.Status == graph.Done
 	}
 	for _, edge := range edges {
-		if edge.To == t.ID {
-			before = append(before, edge.From)
-			if !done[edge.From] {
-				deps = append(deps, edge.From)
+		from, to := edge.From, edge.To
+		if edge.SourceGoal() != t.GoalID {
+			from = edge.SourceGoal() + "/" + from
+		}
+		if edge.GoalID != t.GoalID {
+			to = edge.GoalID + "/" + to
+		}
+		if edge.GoalID == t.GoalID && edge.To == t.ID {
+			before = append(before, from)
+			if !done[edge.SourceGoal()+"/"+edge.From] {
+				deps = append(deps, from)
 			}
 		}
-		if edge.From == t.ID {
-			after = append(after, edge.To)
+		if edge.SourceGoal() == t.GoalID && edge.From == t.ID {
+			after = append(after, to)
 		}
 	}
 	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "spec": t.Spec, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}

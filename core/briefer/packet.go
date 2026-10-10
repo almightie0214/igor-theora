@@ -1,4 +1,4 @@
-package engine
+package briefer
 
 import (
 	"context"
@@ -11,30 +11,34 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (e *Engine) briefPacket(ctx context.Context, b store.Briefing) (string, error) {
+type PacketInput struct {
+	Briefing   store.Briefing
+	Now        time.Time
+	State      string
+	HandedOver func(context.Context, graph.Task) (bool, error)
+}
+
+func Packet(ctx context.Context, s *store.Store, in PacketInput) (string, error) {
 	var out strings.Builder
-	now := e.deps.Clock.Now()
+	b, now := in.Briefing, in.Now
 	fmt.Fprintf(&out, "# Briefing\n%s\nNow: %s\n\n# Snapshot\n", b.Text, now.UTC().Format(time.RFC3339))
-	if err := e.briefStatus(ctx, &out); err != nil {
+	if err := briefStatus(ctx, s, &out, in.HandedOver); err != nil {
 		return "", err
 	}
-	e.stateMu.Lock()
-	state := briefJSON(e.state)
-	e.stateMu.Unlock()
-	fmt.Fprintf(&out, "\nEngine: running\nrun.state: %s\n", state)
-	quotas, err := e.deps.Store.Quotas(ctx)
+	fmt.Fprintf(&out, "\nEngine: running\nrun.state: %s\n", in.State)
+	quotas, err := s.Quotas(ctx)
 	if err != nil {
 		return "", err
 	}
 	fmt.Fprintf(&out, "quotas: %s\n", briefJSON(quotas))
-	release, err := e.deps.Store.LatestReleaseRun(ctx)
+	release, err := s.LatestReleaseRun(ctx)
 	if err != nil && !errors.Is(err, store.ErrRunNotFound) {
 		return "", err
 	}
 	if err == nil {
 		fmt.Fprintf(&out, "Last release: run %d %s %s %s %s\n", release.ID, release.Status, release.Failure, release.FinishedAt.Format(time.RFC3339), release.Result)
 	}
-	history, err := e.deps.Store.RecentBriefings(ctx, b.ChatID, now)
+	history, err := s.RecentBriefings(ctx, b.ChatID, now)
 	if err != nil {
 		return "", err
 	}
@@ -46,8 +50,8 @@ func (e *Engine) briefPacket(ctx context.Context, b store.Briefing) (string, err
 	return out.String(), nil
 }
 
-func (e *Engine) briefStatus(ctx context.Context, out *strings.Builder) error {
-	goals, err := e.deps.Store.Goals(ctx)
+func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, handedOver func(context.Context, graph.Task) (bool, error)) error {
+	goals, err := s.Goals(ctx)
 	if err != nil {
 		return err
 	}
@@ -55,7 +59,7 @@ func (e *Engine) briefStatus(ctx context.Context, out *strings.Builder) error {
 	closed := map[string]bool{}
 	var inbox strings.Builder
 	for _, goal := range goals {
-		tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
+		tasks, err := s.Tasks(ctx, goal.ID)
 		if err != nil {
 			return err
 		}
@@ -65,27 +69,27 @@ func (e *Engine) briefStatus(ctx context.Context, out *strings.Builder) error {
 			continue
 		}
 		fmt.Fprintf(out, "%s\t%s\t-\t-\t-\t-\n", goal.ID, status)
-		if err := e.briefTaskRows(ctx, out, &inbox, tasks); err != nil {
+		if err := briefTaskRows(ctx, s, out, &inbox, tasks); err != nil {
 			return err
 		}
 	}
-	notices, err := e.deps.Store.MaestroNotices(ctx, "")
+	notices, err := s.MaestroNotices(ctx, "")
 	if err != nil {
 		return err
 	}
-	if err := briefMaestroInbox(ctx, e.deps.Store, &inbox, notices, closed); err != nil {
+	if err := briefMaestroInbox(ctx, s, &inbox, notices, closed, handedOver); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "\nInbox\n%s", inbox.String())
 	return nil
 }
 
-func briefMaestroInbox(ctx context.Context, s *store.Store, inbox *strings.Builder, notices []store.MaestroNotice, closed map[string]bool) error {
+func briefMaestroInbox(ctx context.Context, s *store.Store, inbox *strings.Builder, notices []store.MaestroNotice, closed map[string]bool, handedOver func(context.Context, graph.Task) (bool, error)) error {
 	for _, n := range notices {
 		if closed[n.Task.GoalID] || n.Action != "answer" && n.Action != "escalate" && !n.Limit {
 			continue
 		}
-		visible, err := briefMaestroVisible(ctx, s, n)
+		visible, err := briefMaestroVisible(ctx, s, n, handedOver)
 		if err != nil {
 			return err
 		}
@@ -96,7 +100,7 @@ func briefMaestroInbox(ctx context.Context, s *store.Store, inbox *strings.Build
 	return nil
 }
 
-func briefMaestroVisible(ctx context.Context, s *store.Store, n store.MaestroNotice) (bool, error) {
+func briefMaestroVisible(ctx context.Context, s *store.Store, n store.MaestroNotice, handedOver func(context.Context, graph.Task) (bool, error)) (bool, error) {
 	task, err := s.Task(ctx, n.Task)
 	if err != nil {
 		return false, err
@@ -107,15 +111,15 @@ func briefMaestroVisible(ctx context.Context, s *store.Store, n store.MaestroNot
 	if n.Action != "escalate" && !n.Limit {
 		return false, nil
 	}
-	return TaskHandedOver(ctx, s, task)
+	return handedOver(ctx, task)
 }
 
-func (e *Engine) briefTaskRows(ctx context.Context, out, inbox *strings.Builder, tasks []graph.Task) error {
+func briefTaskRows(ctx context.Context, s *store.Store, out, inbox *strings.Builder, tasks []graph.Task) error {
 	for _, task := range tasks {
 		if task.Status == graph.Done || strings.HasPrefix(task.BlockedReason, "closed: ") {
 			continue
 		}
-		runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
+		runs, err := s.OpenRuns(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: task.Touches})
 		if err != nil {
 			return err
 		}

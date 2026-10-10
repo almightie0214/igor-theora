@@ -10,7 +10,7 @@ import (
 
 func TestValidateReportsCyclePath(t *testing.T) {
 	tasks := []Task{{GoalID: "g", ID: "a"}, {GoalID: "g", ID: "b"}, {GoalID: "g", ID: "c"}}
-	edges := []Edge{{"g", "a", "b"}, {"g", "b", "c"}, {"g", "c", "a"}}
+	edges := []Edge{{"g", "g", "a", "b"}, {"g", "g", "b", "c"}, {"g", "g", "c", "a"}}
 	err := Validate(tasks, edges)
 	var se *SpecError
 	if !errors.As(err, &se) || se.Rule != "cycle" || !strings.Contains(err.Error(), "g/a -> g/b -> g/c -> g/a") {
@@ -26,11 +26,11 @@ func TestValidateRejectsBrokenGraphs(t *testing.T) {
 		edges      []Edge
 	}{
 		{"duplicate", "duplicate_task", []Task{a, a}, nil},
-		{"from", "missing_dependency", []Task{a}, []Edge{{"g", "b", "a"}}},
-		{"to", "missing_dependency", []Task{a}, []Edge{{"g", "a", "b"}}},
-		{"cross goal", "missing_dependency", []Task{a, {GoalID: "h", ID: "b"}}, []Edge{{"g", "a", "b"}}},
-		{"self", "self_dependency", []Task{a}, []Edge{{"g", "a", "a"}}},
-		{"edge duplicate", "duplicate_edge", []Task{a, {GoalID: "g", ID: "b"}}, []Edge{{"g", "a", "b"}, {"g", "a", "b"}}},
+		{"from", "missing_dependency", []Task{a}, []Edge{{"g", "g", "b", "a"}}},
+		{"to", "missing_dependency", []Task{a}, []Edge{{"g", "g", "a", "b"}}},
+		{"cross goal", "missing_dependency", []Task{a, {GoalID: "h", ID: "b"}}, []Edge{{"g", "g", "a", "b"}}},
+		{"self", "self_dependency", []Task{a}, []Edge{{"g", "g", "a", "a"}}},
+		{"edge duplicate", "duplicate_edge", []Task{a, {GoalID: "g", ID: "b"}}, []Edge{{"g", "g", "a", "b"}, {"g", "g", "a", "b"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var se *SpecError
@@ -52,7 +52,7 @@ func TestReadyOrderIsDeterministic(t *testing.T) {
 		{GoalID: "g", ID: "blocked", Status: Blocked}, {GoalID: "g", ID: "running", Status: Running},
 		{GoalID: "h", ID: "z", Status: Pending},
 	}
-	edges := []Edge{{"g", "d", "a"}, {"g", "e", "a"}, {"g", "d", "b"}, {"g", "blocked", "waiting"}}
+	edges := []Edge{{"g", "g", "d", "a"}, {"g", "g", "e", "a"}, {"g", "g", "d", "b"}, {"g", "g", "blocked", "waiting"}}
 	want := []TaskRef{{GoalID: "g", ID: "z"}, {GoalID: "h", ID: "z"}, {GoalID: "g", ID: "b"}, {GoalID: "g", ID: "a"}}
 	rng := rand.New(rand.NewSource(42))
 	for range 50 {

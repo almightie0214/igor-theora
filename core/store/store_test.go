@@ -186,7 +186,7 @@ func TestGraphSurvivesReopen(t *testing.T) {
 		t.Fatalf("tasks: %+v %v", tasks, err)
 	}
 	edges, err := s.Edges(ctx, "g")
-	if err != nil || !reflect.DeepEqual(edges, []graph.Edge{{GoalID: "g", From: "a", To: "b"}}) {
+	if err != nil || !reflect.DeepEqual(edges, []graph.Edge{{GoalID: "g", FromGoal: "g", From: "a", To: "b"}}) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)

@@ -14,9 +14,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (goal_id, id));
 CREATE TABLE IF NOT EXISTS task_edges (
-  goal_id TEXT NOT NULL, from_task TEXT NOT NULL, to_task TEXT NOT NULL,
-  PRIMARY KEY (goal_id, from_task, to_task),
-  FOREIGN KEY (goal_id, from_task) REFERENCES tasks(goal_id, id),
+  goal_id TEXT NOT NULL, from_goal TEXT NOT NULL, from_task TEXT NOT NULL, to_task TEXT NOT NULL,
+  PRIMARY KEY (goal_id, from_goal, from_task, to_task),
+  FOREIGN KEY (from_goal, from_task) REFERENCES tasks(goal_id, id),
   FOREIGN KEY (goal_id, to_task) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,

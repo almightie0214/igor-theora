@@ -2,16 +2,30 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/briefer"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func briefRef() graph.TaskRef { return graph.TaskRef{GoalID: store.BriefGoal, ID: store.BriefTask} }
+
+func (e *Engine) briefPacket(ctx context.Context, b store.Briefing) (string, error) {
+	in := briefer.PacketInput{Briefing: b, Now: e.deps.Clock.Now()}
+	e.stateMu.Lock()
+	state, _ := json.Marshal(e.state)
+	e.stateMu.Unlock()
+	in.State = string(state)
+	in.HandedOver = func(ctx context.Context, task graph.Task) (bool, error) {
+		return TaskHandedOver(ctx, e.deps.Store, task)
+	}
+	return briefer.Packet(ctx, e.deps.Store, in)
+}
 
 func (e *Engine) startBrief(ctx context.Context) error {
 	if e.brief != nil || !e.canStart() {
@@ -70,7 +84,7 @@ func (e *Engine) runBrief(ctx context.Context, a *attemptState, b store.Briefing
 		spec := e.agentSpec(ctx, a, "briefer")
 		spec.Packet = packet
 		spec.CacheKey = fmt.Sprintf("briefing:%d", b.ID)
-		spec.Brief = briefActions{ctx: ctx, e: e, id: b.ID}
+		spec.Brief = briefer.Actions{Ctx: ctx, Store: e.deps.Store, ID: b.ID, Wake: e.Wake}
 		var result agent.Result
 		result, err = agent.Run(ctx, spec)
 		a.result = result.Maestro

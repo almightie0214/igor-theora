@@ -158,8 +158,16 @@ func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[str
 		paths[fmt.Sprintf("tasks[%d].id", i)] = path + ".id"
 		tasks = append(tasks, task)
 		for j, dep := range deps {
-			paths[fmt.Sprintf("edges[%d]", len(edges))] = fmt.Sprintf("%s.deps[%d]", path, j)
-			edges = append(edges, Edge{goal, dep, task.ID})
+			depPath := fmt.Sprintf("%s.deps[%d]", path, j)
+			fromGoal, from, cross := strings.Cut(dep, "/")
+			if !cross {
+				fromGoal, from = goal, dep
+			}
+			if !validID(fromGoal) || !validID(from) || cross && fromGoal == goal {
+				return nil, nil, nil, &SpecError{"deps_format", depPath, "expected task id or other-goal/task"}
+			}
+			paths[fmt.Sprintf("edges[%d]", len(edges))] = depPath
+			edges = append(edges, Edge{goal, fromGoal, from, task.ID})
 		}
 	}
 	return tasks, edges, paths, nil

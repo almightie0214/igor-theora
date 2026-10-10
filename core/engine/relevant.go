@@ -31,7 +31,7 @@ type relevantNote struct {
 
 func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	a.packet.RelevantFiles = ""
-	if e.deps.Judge == nil || a.round != 1 || a.conversation != nil || curatorTask(a.task.GoalID) {
+	if !e.judgeReady() || a.round != 1 || a.conversation != nil || curatorTask(a.task.GoalID) {
 		return nil
 	}
 	start := e.deps.Clock.Now()
@@ -44,6 +44,9 @@ func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, ErrJudgeOff) {
+		return nil
 	}
 	if err != nil {
 		note = relevantNote{Error: err.Error()}

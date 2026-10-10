@@ -28,45 +28,6 @@ func runLargeGate(path string) error {
 	return nil
 }
 
-func TestGateTextBound(t *testing.T) {
-	t.Parallel()
-	t.Run("exact limit", func(t *testing.T) {
-		t.Parallel()
-		var output gateText
-		want := strings.Repeat("a", gateOutputLimit)
-		output.write(want)
-		if got := output.string(); got != want {
-			t.Fatalf("exact-limit output changed: got %d bytes", len(got))
-		}
-	})
-	for _, test := range []struct {
-		name, input string
-		rawKept     func(string) int
-	}{
-		{"multibyte", strings.Repeat("界", 140000), func(s string) int { return len(s) }},
-		{"rune boundary", strings.Repeat("a", gateOutputLimit-25) + "界" + strings.Repeat("b", 100), func(s string) int { return len(s) }},
-		{"invalid bytes", strings.Repeat("\xff", 30000), utf8.RuneCountInString},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			var output gateText
-			output.write(test.input)
-			got := output.string()
-			if len(got) > gateOutputLimit || !utf8.ValidString(got) {
-				t.Fatalf("invalid bounded output: %d bytes", len(got))
-			}
-			cut := strings.Index(got, "\n[truncated ")
-			if cut < 0 {
-				t.Fatal("missing truncation marker")
-			}
-			marker := fmt.Sprintf("\n[truncated %d bytes]", output.total-test.rawKept(got[:cut]))
-			if got[cut:] != marker {
-				t.Fatalf("incorrect omitted byte count: %q", got[cut:])
-			}
-		})
-	}
-}
-
 func TestE2ELargeGateOutputBoundedFeedback(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
@@ -77,7 +38,7 @@ func TestE2ELargeGateOutputBoundedFeedback(t *testing.T) {
 			return writeSubmit("t1.txt", "broken\n"), nil
 		}
 		feedback := req.Items[len(req.Items)-1].Text
-		if len(feedback) > gateOutputLimit+200 || !utf8.ValidString(feedback) {
+		if len(feedback) > gate.TextLimit+200 || !utf8.ValidString(feedback) {
 			t.Errorf("unbounded or invalid round message: %d bytes", len(feedback))
 		}
 		requireText(t, feedback, "# Gate output", "[truncated ")
@@ -85,7 +46,7 @@ func TestE2ELargeGateOutputBoundedFeedback(t *testing.T) {
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		packet := req.Items[0].Text
-		if len(packet) > gateOutputLimit+5000 || !utf8.ValidString(packet) {
+		if len(packet) > gate.TextLimit+5000 || !utf8.ValidString(packet) {
 			t.Errorf("unbounded or invalid reviewer packet: %d bytes", len(packet))
 		}
 		requireText(t, packet, "Gate results:", "[truncated ")
@@ -112,7 +73,7 @@ func assertGateOutputStored(t *testing.T, f *fixture, run store.Run) {
 	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Output) > gateOutputLimit || !utf8.ValidString(result.Output) || len(result.Commands) != 1 {
+	if len(result.Output) > gate.TextLimit || !utf8.ValidString(result.Output) || len(result.Commands) != 1 {
 		t.Fatalf("unbounded run result: %d bytes", len(result.Output))
 	}
 	var metadata map[string]any

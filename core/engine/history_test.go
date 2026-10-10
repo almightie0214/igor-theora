@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -139,7 +140,7 @@ func TestHistoryBoundsGateOutput(t *testing.T) {
 	if err := f.e.history(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	if a.packet.Previous == nil || len(a.packet.Previous.GateOutput) > gateOutputLimit {
+	if a.packet.Previous == nil || len(a.packet.Previous.GateOutput) > gate.TextLimit {
 		t.Fatal("old gate result bypassed packet output bound")
 	}
 	requireText(t, a.packet.Previous.GateOutput, "[truncated ")

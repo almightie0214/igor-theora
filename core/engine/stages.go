@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -50,14 +49,18 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	for _, edge := range edges {
-		if edge.To != a.task.ID {
+		if edge.GoalID != a.task.GoalID || edge.To != a.task.ID {
 			continue
 		}
-		task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: edge.GoalID, ID: edge.From})
+		task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})
 		if err != nil {
 			return err
 		}
-		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: task.Title, MergedCommit: task.MergedCommit})
+		title := task.Title
+		if task.GoalID != a.task.GoalID {
+			title = task.GoalID + "/" + task.ID + ": " + title
+		}
+		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
 	return nil
 }
@@ -233,9 +236,9 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	if runErr == nil {
 		report, runErr = e.deps.Gate.Run(ctx, path, definition.Commands, gate.Options{Timeout: time.Duration(definition.Timeout)})
 	}
-	var output gateText
+	var output gate.Text
 	if runErr != nil {
-		output.write(runErr.Error() + "\n")
+		output.Add(runErr.Error() + "\n")
 	}
 	type commandRecord struct {
 		Argv            []string `json:"argv"`
@@ -246,13 +249,13 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	}
 	commands := make([]commandRecord, 0, len(report.Commands))
 	for index, command := range report.Commands {
-		output.write(fmt.Sprintf("%q: exit %d\n", command.Argv, command.ExitCode))
-		output.write(string(command.Stdout))
-		output.write("\n")
-		output.write(string(command.Stderr))
-		output.write("\n")
+		output.Add(fmt.Sprintf("%q: exit %d\n", command.Argv, command.ExitCode))
+		output.Add(string(command.Stdout))
+		output.Add("\n")
+		output.Add(string(command.Stderr))
+		output.Add("\n")
 		if command.StdoutTruncated || command.StderrTruncated {
-			output.write("[truncated]\n")
+			output.Add("[truncated]\n")
 		}
 		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
 			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1})
@@ -264,7 +267,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 			return err
 		}
 	}
-	a.gateOutput = output.string()
+	a.gateOutput = output.String()
 	a.gateReport = report
 	a.result = struct {
 		Commands []commandRecord `json:"commands"`
@@ -282,52 +285,6 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		return &agent.RunError{Failure: string(kind), Cause: runErr}
 	}
 	return nil
-}
-
-const gateOutputLimit = 64 << 10
-
-type gateText struct {
-	buf   strings.Builder
-	total int
-}
-
-func (g *gateText) write(part string) {
-	g.total += len(part)
-	if room := gateOutputLimit - g.buf.Len(); room > 0 {
-		g.buf.WriteString(part[:min(room, len(part))])
-	}
-}
-
-func (g *gateText) string() string {
-	raw := g.buf.String()
-	if g.total == len(raw) && utf8.ValidString(raw) {
-		return raw
-	}
-	kept, size := 0, 0
-	for at := 0; at < len(raw); {
-		if !utf8.FullRuneInString(raw[at:]) && g.total > len(raw) {
-			break // The bounded prefix ended inside a rune.
-		}
-		r, width := utf8.DecodeRuneInString(raw[at:])
-		encoded := width
-		if r == utf8.RuneError && width == 1 {
-			encoded = utf8.RuneLen(utf8.RuneError)
-		}
-		next := at + width
-		marker := ""
-		if next < g.total && size+encoded+40 > gateOutputLimit {
-			marker = fmt.Sprintf("\n[truncated %d bytes]", g.total-next)
-		}
-		if size+encoded+len(marker) > gateOutputLimit {
-			break
-		}
-		kept, size, at = next, size+encoded, next
-	}
-	text := string([]rune(raw[:kept]))
-	if kept < g.total {
-		text += fmt.Sprintf("\n[truncated %d bytes]", g.total-kept)
-	}
-	return text
 }
 
 func (e *Engine) review(ctx context.Context, a *attemptState) error {

@@ -81,7 +81,7 @@ export function taskRow(t, tasks) {
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
- if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{const dep=tasks.find(d=>d.goal===t.goal && d.id===id);return dep?taskLabel(dep,false):id;}).join(', ');
+ if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{if(id.includes('/')){const [goal,taskID]=id.split('/');const dep=tasks.find(d=>d.goal===goal && d.id===taskID);return dep?taskLabel(dep):id;}const dep=tasks.find(d=>d.goal===t.goal && d.id===id);return dep?taskLabel(dep,false):id;}).join(', ');
  return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
 }
 export function detailFacts(task) {
@@ -221,7 +221,7 @@ export function taskOverview(t) {
  return `<div id="overview-data">${taskOverviewData(t)}</div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>${actionButton('Goal 닫기','goal-close','class="btn-danger"')}</div>`;
 }
 export function taskOverviewData(t) {
- const links=ids=>ids.map(id=>{const task=(t.related||[]).find(r=>r.goal===t.goal && r.id===id);return task?taskLink(task):esc(id);}).join(' ')||'없음';
+ const links=ids=>ids.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const task=(t.related||[]).find(r=>r.goal===goal && r.id===taskID);return task?taskLink(task):esc(id);}).join(' ')||'없음';
  return `<dl class="overview-values"><dt>Task</dt><dd class="mono task-slug">${esc(taskKey(t))}</dd><dt>선행</dt><dd>${links(t.before)}</dd><dt>후행</dt><dd>${links(t.after)}</dd><dt>touches</dt><dd class="mono">${esc((t.touches||[]).join(', '))||'없음'}</dd><dt>merged_commit</dt><dd class="mono">${esc(t.merged_commit)||'—'}</dd><dt>spec</dt><dd><details><summary>spec 원문</summary><pre>${esc(t.spec)}</pre></details></dd></dl><div class="run-table"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 export function roleEntryBadge(accounts,provider,now=Date.now()) {
@@ -299,9 +299,10 @@ export function accountGroups(data) {
   return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
  }).join('')+'</div>';
 }
-// judgeKeyCard stores the Jev key like the Telegram bot token (§17.42); only presence is shown.
+// judgeKeyCard stores the Jev key like the Telegram bot token (§17.42) and holds
+// the on/off toggle and key delete (§17.44); only key presence is shown.
 export function judgeKeyCard(j) {
- return `<div class="card" id="judge-key"><h2>Jev (TypeSafe)</h2><p>TypeSafe 콘솔에서 만든 API 키를 확인한 뒤 저장합니다. 엔진은 다음 시작부터 씁니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}<p>키 ${j?.key?'저장됨':'없음'} · 판정 ${j?.enabled?'켜짐':'꺼짐 (theora.json의 judge)'}</p></div>`;
+ return `<div class="card" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><label class="credit-toggle"><input type="checkbox" data-judge-enabled ${j?.enabled?'checked':''}> 사용</label></div><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'저장됨':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></p></div>`;
 }
 export function settings(data,tab) {
  let body='';

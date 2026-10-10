@@ -806,6 +806,13 @@ document.addEventListener('change',async event=>{
  try{await post('/provider/credits',{provider,allow});state.settings.credits={...state.settings.credits,[provider]:allow};accountQuotas();}
  catch(error){input.checked=!allow;$('notice').textContent=error.message;}
 });
+document.addEventListener('change',async event=>{
+ const input=event.target;
+ if(!input.matches('[data-judge-enabled]'))return;
+ const enabled=input.checked;
+ try{await post('/judge/enabled',{enabled});state.settings.judge={...state.settings.judge,enabled};}
+ catch(error){input.checked=!enabled;$('notice').textContent=error.message;}
+});
 async function post(path,data,form=false) {
  const response=await fetch(path,{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
@@ -845,7 +852,7 @@ async function writeAction(button) {
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction)waitEngine(action);
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
-  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action==='judge-key');
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
  }catch(error){if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }

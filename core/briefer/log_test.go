@@ -1,4 +1,4 @@
-package engine
+package briefer
 
 import (
 	"encoding/base64"
@@ -34,7 +34,7 @@ func TestBriefEventSummaryCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		label, text := BriefEventSummary(store.Event{Kind: "tool_result", Payload: string(payload)})
+		label, text := EventSummary(store.Event{Kind: "tool_result", Payload: string(payload)})
 		if label != tc.label || text != tc.text {
 			t.Fatalf("%s: %q %q; want %q %q", payload, label, text, tc.label, tc.text)
 		}
@@ -59,7 +59,7 @@ func TestBriefEventSummaryCommandInputs(t *testing.T) {
 		{`{"Argv":["go"],"ExitCode":0,"Duration":"slow"}`, "결과", "go · exit 0"},
 	}
 	for _, tc := range cases {
-		label, text := BriefEventSummary(store.Event{Kind: "tool_result", Payload: tc.payload})
+		label, text := EventSummary(store.Event{Kind: "tool_result", Payload: tc.payload})
 		if label != tc.label || text != tc.text {
 			t.Fatalf("%s: %q %q; want %q %q", tc.payload, label, text, tc.label, tc.text)
 		}
@@ -71,7 +71,7 @@ func TestBriefEventSummaryCommandInputs(t *testing.T) {
 		`{"Argv":["go"],"ExitCode":null}`, `{"Argv":["go"],"ExitCode":"0"}`,
 		`{"Argv":["go"],"ExitCode":0.5}`, `{"result":{"Argv":["go"],"ExitCode":0}}`,
 	} {
-		label, text := BriefEventSummary(store.Event{Kind: "tool_result", Payload: payload})
+		label, text := EventSummary(store.Event{Kind: "tool_result", Payload: payload})
 		old := briefToolText(payload)
 		if label != "결과" || text != briefCut(strings.SplitN(old, "\n", 2)[0], 160)+" · "+strconv.Itoa(utf8.RuneCountInString(old))+"자" {
 			t.Fatalf("non-command changed: %s: %q %q", payload, label, text)
@@ -81,7 +81,7 @@ func TestBriefEventSummaryCommandInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	label, text := BriefEventSummary(store.Event{Kind: "tool_result", Payload: string(payload)})
+	label, text := EventSummary(store.Event{Kind: "tool_result", Payload: string(payload)})
 	if label != "실패" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 160 || !strings.HasSuffix(text, "…") {
 		t.Fatal(label, text)
 	}

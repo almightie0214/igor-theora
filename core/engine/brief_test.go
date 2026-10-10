@@ -13,6 +13,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func briefJSON(value any) string { data, _ := json.Marshal(value); return string(data) }
+
 func newBriefFixture(t *testing.T, tasks []graph.Task) *fixture {
 	f := newFixture(t, tasks, nil)
 	f.write(".theora/roles/briefer/agent.md", strings.Repeat("Report facts and forward instructions unchanged. ", 100))

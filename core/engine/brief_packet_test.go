@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/briefer"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -46,7 +47,7 @@ func TestBriefPacketConversationWindow(t *testing.T) {
 func TestBriefTaskAndLogViews(t *testing.T) {
 	t.Parallel()
 	f := newBriefFixture(t, oneTask())
-	actions := briefActions{ctx: f.ctx, e: f.e, id: 1}
+	actions := briefer.Actions{Ctx: f.ctx, Store: f.db, ID: 1, Wake: f.e.Wake}
 	for i := 1; i <= 2; i++ {
 		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: i, StartedAt: f.clock.Now()})
 		if err != nil {
@@ -126,7 +127,7 @@ func briefInboxText(packet string) string {
 func TestBriefReadRejectsUnknownTargets(t *testing.T) {
 	t.Parallel()
 	f := newBriefFixture(t, oneTask())
-	actions := briefActions{ctx: f.ctx, e: f.e, id: 1}
+	actions := briefer.Actions{Ctx: f.ctx, Store: f.db, ID: 1, Wake: f.e.Wake}
 	if _, err := actions.Log("g1/absent", 30); err == nil {
 		t.Fatal("unknown Task accepted")
 	}
