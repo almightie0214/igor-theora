@@ -2524,20 +2524,21 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 #### 17.39-2 크레딧
 
 - **설정.** `.theora/config/credits.json` (0600, temp+rename): `{"claude":true,"codex":false}`. provider 키가 없거나 파일이 없으면 `false`(크레딧을 쓰지 않는다). `accounts.json`과 같은 이유로 `theora.json`에 넣지 않으며 같은 규칙으로 읽는다: `fileProvider`가 mtime이 바뀌었을 때만 다시 읽고, 형식이 틀리면 WARN 한 줄과 함께 파일이 없는 것처럼 읽는다 (§17.14-1).
-- **쓸 수 있는 크레딧 (계정마다, `Quota.CreditState` `"usable"`·`"none"`·`""`(모름)).** 응답 헤더와 조회가 모두 갱신한다. 값을 얻지 못한 출처는 이전 값을 남긴다.
-  - Claude: 헤더 `anthropic-ratelimit-unified-overage-status`가 `allowed`·`allowed_warning`이면 `usable`, `rejected`면 `none`. 조회는 `extra_usage.is_enabled`가 거짓이면 `none`, 참이면 바꾸지 않는다.
+- **쓸 수 있는 크레딧 (계정마다, `Quota.CreditState` `"usable"`·`"none"`·`""`(모름)).** 응답 헤더와 조회가 모두 갱신한다. 규칙은 하나다: 출처가 아래 필드를 주면 그 값으로 바꾸고, 그 필드가 없으면(헤더가 빠진 응답, 형식에 필드가 없는 조회) 이전 값을 남긴다. `""`는 아직 어느 출처도 값을 주지 않은 계정뿐이다. 아래 필드는 모두 `usable`·`none` 중 하나를 정하므로, 충전·활성화 뒤의 조회(17.39-4)는 `none`을 `usable`로 바꾼다.
+  - Claude: 헤더 `anthropic-ratelimit-unified-overage-status`가 `allowed`·`allowed_warning`이면 `usable`, `rejected`면 `none`. 조회는 `extra_usage.is_enabled`가 참이면 `usable`, 거짓이면 `none`.
   - Codex: 헤더 `x-codex-credits-unlimited`가 `True`이거나 `x-codex-credits-has-credits`가 `True`면 `usable`, `has-credits`가 `False`면 `none`. 조회는 `credits.unlimited`·`credits.has_credits`로 같게 정한다.
   - xAI: 조회의 `prepaidBalance.val` > 0이거나 `onDemandUsed.val` < `onDemandCap.val`이면 `usable`, 아니면 `none` (필드 이름대로의 해석이며 0이 아닌 값은 관측하지 않았다. 처음 관측하면 운영 세션이 이 항목에 적는다). 헤더는 갱신하지 않는다.
-- **store.** `quotas`에 열 `credit_state TEXT NOT NULL DEFAULT ''`를 더한다. `SaveQuota`는 조회 값으로 바꾸고, `MergeQuota`는 헤더 값이 비어 있지 않을 때만 바꾸며 바뀌면 `true`다. `GET /api/quotas` 행에 `credit_state`를 더한다.
+- **store.** `quotas`에 열 `credit_state TEXT NOT NULL DEFAULT ''`를 더한다. `SaveQuota`·`MergeQuota` 모두 값이 비어 있지 않을 때만 바꾼다 (위 규칙). `MergeQuota`는 바뀌면 `true`다. `GET /api/quotas` 행에 `credit_state`를 더한다.
 
 #### 17.39-3 고르기 (`fileProvider`)
 
 - **건너뛰기.** §17.15-2에서 항목의 계정이 "쓸 수 있다"의 조건에 하나를 더한다: 그 계정의 창 중 그 항목 모델에 적용되고(17.39-1) 판단에 쓰는 창이 `UsedPercent` ≥ 100이면 쓸 수 없다. 단 `credits.json`의 그 provider가 `true`이고 그 계정의 `CreditState`가 `usable` 또는 `""`이면 쓸 수 있다 (모르면 보내고 provider가 판단하게 한다. 거절되면 그 응답 헤더가 `none`을 준다). 판단은 요청마다 메모리 사본으로 한다: 엔진 자식이 시작할 때 `quotas` 표를 읽고, `MergeQuota`·`SaveQuota`를 부를 때 같은 값으로 바꾼다. 재시작을 넘는 기억은 `quotas` 표이며 따로 두지 않는다.
-- **429 (`Client`).** 429 응답에도 `QuotaFromHeaders`를 부른다. 돌려받은 창 중 `UsedPercent` ≥ 100인 것이 있거나, Codex 본문 `error.type`이 `usage_limit_reached`면 재시도 없이 `ErrQuotaReached{Quota, Body}`로 끝낸다 (`Quota`는 헤더에서 읽은 창. 없으면 빈 값. `Unwrap`은 `ErrProviderUnavailable`. Body는 scrub한 본문). Codex `usage_not_included`는 지금처럼 거부다. 그 밖의 429는 지금처럼 백오프 재시도(§8.2)이며, 재시도 한도에 닿으면 `ErrProviderUnavailable`이다.
+- **시도 단위.** 한 `Complete`에서 같은 (계정, 모델)을 두 번 쓰지 않는다. 사용량 때문에 끝난 시도(`ErrQuotaReached`, 아래 SSE failed)는 그 (계정, 모델)만 시도한 것으로 두고, 같은 계정은 목록의 다른 모델에 다시 쓸 수 있다 (예: Fable 429 → 같은 claude 계정의 Opus). 거부·모델 미지원은 §17.14-2·§17.15-3대로 계정 단위다.
+- **429 (`Client`).** 429 응답에도 `QuotaFromHeaders`를 부른다. 돌려받은 창 중 `UsedPercent` ≥ 100인 것이 있거나, Codex 본문 `error.type`이 `usage_limit_reached`면 재시도 없이 `ErrQuotaReached{Quota, Body}`로 끝낸다 (`Quota`는 헤더에서 읽은 창. 없으면 빈 값. `Unwrap`은 `ErrProviderUnavailable`. Body는 scrub한 본문). Codex `usage_not_included`는 지금처럼 거부다. 그 밖의 429는 지금처럼 백오프 재시도(§8.2)이며, 재시도 한도에 닿으면 `ErrProviderUnavailable`이다. 백오프한 429의 헤더도 버리지 않는다: `Client`는 이번 호출에서 마지막으로 읽은 429 헤더 값을 기억하고, 최종 결과(성공 응답 또는 재시도 한도 오류와 함께 돌려주는 `Response`)의 `Quota`가 비어 있으면 그 값을 넣는다. `fileProvider`는 지금처럼 오류와 관계없이 `Response.Quota`가 있으면 병합한다.
 - **`ErrQuotaReached` (`fileProvider`).** 그 계정 key로 `Quota`를 병합한 뒤 위 판단을 다시 한다. 그 대상이 이제 쓸 수 없으면 같은 요청을 다음 계정·항목으로 보낸다. 쓸 수 있다고 나오면(헤더에 그 모델의 100% 창이 없음: Codex 본문만 있던 경우, xAI의 `요청`·`토큰`) 그 계정의 `Client.Quota` 조회를 곧바로 한 번 하고 (15초 ctx, 계정마다 1분에 한 번까지. 성공은 `SaveQuota`, 실패는 `SaveQuotaError`. §17.11-3 새로고침과 같은 코드) 다시 판단한다. 그래도 쓸 수 있으면 일시적 거절로 보고 이번 `Complete`에서만 그 계정을 시도한 것으로 둔 채 다음 계정·항목으로 같은 요청을 보낸다. 어느 경우에도 `accounts.state`의 계정 상태는 바꾸지 않는다.
-- **SSE failed 응답.** `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`인 응답(§17.14-2)은 빈 `Quota`의 `ErrQuotaReached`와 같이 처리한다 (조회 후 판단). 그 밖의 code는 지금처럼 거부다.
-- **쓸 수 있는 것이 없으면.** 목록 전체가 사용량 때문에 건너뛰어졌으면 그 창들의 `ResetsAt` 중 가장 이른 값을 담은 `ErrAccountExhausted`를 돌려준다 (agent loop는 지금처럼 `provider_unavailable`·§4.4 백오프). 거부만 남았으면 지금처럼 auth pause다.
-- **없애는 것.** 사용량 때문에 `accounts.state`에 `exhausted`를 쓰는 것, 그 `until`의 1시간 상한과 zero면 10분 규칙(§17.14-2·§17.15-2), Codex·Claude `Limit` hook의 `ErrAccountExhausted`(§17.14-3. 위 `Client` 규칙이 대신한다), 429 재시도 한도 뒤의 `ErrAccountExhausted{Until: zero}` fallback(§17.14-3). `exhausted`는 모델 미지원(§17.19-1)에만 남는다. 엔진 자식이 시작할 때 `accounts.state`의 `exhausted` 중 `reason`이 `model_unsupported: `로 시작하지 않는 것은 되살리지 않는다.
+- **SSE failed 응답.** `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`인 응답(§17.14-2)은 빈 `Quota`의 `ErrQuotaReached`와 같이 처리한다 (조회 후 판단). 이 응답은 `Status` `failed`인 채로 돌려주지 않는다 (engine `observedProvider`가 auth pause로 보지 않게). `context_length_exceeded`는 지금처럼 전환 없이 그대로 돌려주고, `server_is_overloaded`·`server_error`는 지금처럼 `Client`가 재시도한다 (§17.19-1). 그 밖의 code는 지금처럼 거부다.
+- **쓸 수 있는 것이 없으면.** 목록의 대상 중 하나라도 사용량(건너뛰기·`ErrQuotaReached`·위 SSE failed) 또는 모델 미지원(§17.19-1)으로 막혔으면 `Response{Tried}`(failed 응답은 담지 않는다)와 `ErrAccountExhausted`를 돌려준다. `Until`은 건너뛰게 한 창의 `ResetsAt`과 모델 미지원 `exhausted_until` 중 가장 이른 값이고, 일시적 거절만 있어 아는 시각이 없으면 zero다. agent loop는 지금처럼 `provider_unavailable`·§4.4 백오프다. 막힌 이유가 거부뿐이면 지금처럼 이번 `Complete`의 마지막 결과(거부 또는 failed 응답 → auth pause)다. 아무것도 시도하지 못했으면 지금처럼 `not logged in`이다.
+- **없애는 것.** 사용량 때문에 `accounts.state`에 `exhausted`를 쓰는 것, 그 `until`의 1시간 상한과 zero면 10분 규칙(§17.14-2·§17.15-3), Codex·Claude `Limit` hook의 `ErrAccountExhausted`(§17.14-3. 위 `Client` 규칙이 대신한다), 429 재시도 한도 뒤의 `ErrAccountExhausted{Until: zero}` fallback(§17.14-3). `exhausted`는 모델 미지원(§17.19-1)에만 남는다. §17.15-3의 `exhausted_until` 규칙은 모델 미지원에만 남는다. 엔진 자식이 시작할 때 `accounts.state`의 `exhausted` 중 `reason`이 `model_unsupported: `로 시작하지 않는 것은 되살리지 않는다.
 - **기록.** 대상을 건너뛸 때마다 INFO를 남기지 않는다 (요청마다 나온다). 계정·모델별 건너뛰기 판단이 바뀔 때(시작·끝) INFO `provider quota skip`(account, model, 창 라벨, used_percent, resets_at, credits 설정·상태) 한 줄을 남기고 wake 주소에 접속한다. 전환 로그 `provider model switch`·`provider account switch`의 reason은 `quota`다.
 
 #### 17.39-4 10분 조회 (엔진 자식)
@@ -2552,21 +2553,24 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 
 #### 17.39-6 구현 순서와 범위
 
-이 절의 Task가 고친다: §17.11-3(429 응답의 헤더 hook, `QuotaFromHeaders`의 모델 인자, Claude 모르는 `k`, `credit_state`), §17.14-2·§17.14-3·§17.15-2(위 "없애는 것"), §17.15 결정 4·6 끝에 "사용량 판단은 §17.39가 바꿨다" 한 줄, §17.19-1-3의 "§17.14-2의 상한" 참조.
+이 절의 Task가 고친다: §3.2 "설정은 한 파일"의 예외에 `credits.json`(17.39-2), §17.11-3(429 응답의 헤더 hook, `QuotaFromHeaders`의 모델 인자, Claude 모르는 `k`, `credit_state`, "주기 조회는 없다" → 17.39-4), §17.14-2·§17.14-3·§17.15-3(위 "없애는 것"과 시도 단위), §17.15 결정 4·6 끝에 "사용량 판단은 §17.39가 바꿨다" 한 줄, §17.15-5의 전환 reason에 `quota`, §17.19-1-3의 "§17.14-2의 상한" 참조.
 
 1. **`quota-skip`** — 17.39-1, 17.39-2(설정 읽기·`CreditState`·store), 17.39-3. 완료 조건:
    - `TestClaudeRejectedHeadersMergeQuota`: 위 관측의 Fable 429 헤더 → 재시도 없이 `ErrQuotaReached`, 창 `1주 · Fable` 100·`1주` 77·`5h` 9, `CreditState` `none`.
-   - `TestScopedWindowSkipsOnlyThatModel`: 같은 claude 계정에서 `1주 · Fable` 100 → 목록 `[fable, opus]`의 요청이 opus로 가고 `accounts.state`에 claude 계정 상태가 생기지 않음.
+   - `TestScopedWindowSkipsOnlyThatModel`: 같은 claude 계정에서 `1주 · Fable` 100 → 목록 `[fable, opus]`의 요청이 opus로 가고 `accounts.state`의 claude 계정이 `exhausted`·`until`을 갖지 않음 (성공의 `active` 기록은 지금 그대로).
+   - `TestFableQuotaThenOpusSameAccount`: 미리 아는 사용량 없이 Fable 요청이 위 관측의 429를 받음 → 같은 `Complete`에서 같은 claude 계정의 Opus로 보내 성공, 다음 `Complete`는 Fable을 건너뜀.
+   - `TestBackoff429HeadersReachQuota`: 100% 창이 없는 429(`5h` 77) 뒤 헤더 없는 200 → `Response.Quota`에 77이 담겨 병합됨. 재시도 한도까지 429면 오류와 함께 같은 값.
+   - `TestBlockedTargetsResult`: (사용량 건너뛰기 + 거부) → `ErrAccountExhausted`(사용량 창의 리셋), (거부만) → 마지막 거부, (사용량 SSE failed만) → 돌려준 `Response.Status`가 `failed`가 아님, `context_length_exceeded` 응답은 전환 없이 그대로.
    - `TestAccountWindowSkipsAllModels`: `5h` 100 → 그 계정의 모든 모델을 건너뛰고 다음 계정으로.
    - `TestWindowPastResetIsIgnored`, `TestZeroResetWindowIsIgnored`(xAI `요청` 100).
    - `TestCreditsSettingKeepsTarget`: (허용, `usable`)·(허용, `""`) → 보냄, (허용, `none`)·(금지, `usable`) → 건너뜀. `credits.json` mtime이 바뀌면 다음 요청부터 적용.
    - `TestTransientQuotaTriesNextTarget`: xAI `토큰` 100(리셋 zero)의 429 → 조회가 100 미만 → 이번 요청만 다음 대상, 다음 `Complete`는 다시 첫 대상.
    - `TestCodexLimitBodyQueriesQuota`: Codex 429 `usage_limit_reached`(사용률 헤더 없음) → 재시도 없이 `wham/usage` 조회 한 번 → 100이면 건너뜀, 99면 이번 요청만 다음 대상. 1분 안의 두 번째는 조회하지 않음.
    - `TestPlain429KeepsBackoff`: 100% 창도 Codex 한도 본문도 없는 429 → 지금의 백오프 재시도, 한도에 닿으면 `ErrProviderUnavailable`.
-   - `TestAllTargetsSkippedReturnsEarliestReset`, `TestClaudeUnknownWindowIsModelScoped`(`7d_xx` → `7d_xx · <모델 id>`).
+   - `TestAllTargetsSkippedReturnsEarliestReset`(모델 미지원 cooldown이 섞이면 둘 중 이른 값), `TestClaudeUnknownWindowIsModelScoped`(`7d_xx` → `7d_xx · <모델 id>`).
    - 기존 `TestFileProviderSwitchesOnExhausted`·`TestFileProviderNoUsableAccount`·`TestRunDepsWithAccountCooldown`은 사용량 경로에 맞게 고치고, 모델 미지원 경로는 그대로 통과한다.
 2. **`quota-poll-credits`** (선행 `quota-skip`) — 17.39-4, 17.39-5. 완료 조건: `TestSkippedAccountPolledEveryTenMinutes`(건너뛰는 계정은 10분 뒤 조회, 그 전과 건너뛰는 계정이 없을 때는 조회 없음, 조회가 99를 주면 다음 요청이 그 대상으로 감), `TestConsoleProviderCredits`(POST 검증·파일 쓰기·`/api/settings`의 `credits`·체크박스와 `건너뜀`·`크레딧` 칩 자산).
 
-두 Task 모두 gate exit 0. 변경 허용 경로: `core/codex/**`, `core/claude/**`, `core/store/**`, `cmd/theora/**`, `core/policy/**`(§3.1 상한을 측정값으로 올릴 때만), `docs/core/DESIGN.md`(위에 적은 절과 §3.1 측정값, §17.39).
+두 Task 모두 gate exit 0. 변경 허용 경로: `core/codex/**`, `core/claude/**`, `core/store/**`, `cmd/theora/**`, `core/policy/**`(§3.1 상한을 측정값으로 올릴 때만), `docs/core/DESIGN.md`(위에 적은 절과 §3.1 측정값, §17.39. §3.2는 `credits.json` 예외 문장만).
 
 - 운영 확인(Goal 뒤 운영 세션): Fable 주간이 100%인 동안 reviewer 목록을 `[fable, opus]`로 두고 opus로 가는지, `provider quota skip` INFO와 10분 조회를 본다. Codex·xAI의 실제 한도 429를 처음 만나면 원문(토큰 제외)을 이 절의 관측에 적는다.
