@@ -102,13 +102,19 @@ func checkCandidateSpec(t *testing.T, f *fixture, j *choiceJudge, mode, spec str
 		t.Fatal("no failure WARN")
 	}
 	if mode == "success" {
-		q := j.choices[0]
-		if len(q.Options) != 3 || q.Options["first_type"] != "prepare base marker a" || q.Options["none"] != "None of the listed failure modes fits this finding" || q.Instructions != "Which failure mode does this review finding show?" {
-			t.Fatalf("choice question: %+v", q)
-		}
-		if j.states[0] != "# Review finding\nsrc/a.go\nCheck behavior\n"+strings.Repeat("文", 1200) {
-			t.Fatalf("wrong transmission: %s", j.states[0])
-		}
+		checkChoiceQuestion(t, j)
+	}
+}
+
+// checkChoiceQuestion verifies the options and the transmitted state of the
+// first choice request.
+func checkChoiceQuestion(t *testing.T, j *choiceJudge) {
+	q := j.choices[0]
+	if len(q.Options) != 3 || q.Options["first_type"] != "prepare base marker a" || q.Options["none"] != "None of the listed failure modes fits this finding" || q.Instructions != "Which failure mode does this review finding show?" {
+		t.Fatalf("choice question: %+v", q)
+	}
+	if j.states[0] != "# Review finding\nsrc/a.go\nCheck behavior\n"+strings.Repeat("文", 1200) {
+		t.Fatalf("wrong transmission: %s", j.states[0])
 	}
 }
 

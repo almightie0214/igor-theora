@@ -115,11 +115,9 @@ func TestCuratorGoalAfterGoalDone(t *testing.T) {
 		f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 			return writeSubmit("t1.txt", fmt.Sprintf("implemented %d\n", n)), nil
 		})
-		f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-			if n == 0 {
-				return rejectReview(), nil
-			}
-			return passReview(), nil
+		f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+			// A passing review still records a nonblocking finding for the curator.
+			return response(toolCall("submit_review", map[string]any{"verdict": "pass", "findings": []agent.Finding{{Severity: "minor", File: "t1.txt", Summary: "Check behavior", Reason: "Nonblocking note"}}, "summary": "Accept with a note"})), nil
 		})
 		f.done()
 		f.waitJobs()
