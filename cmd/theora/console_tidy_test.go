@@ -71,7 +71,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"if(engineAction && state.enginePending)return;", "await sendAction(action,button)",
 		"if(engineAction)waitEngine(action);",
 		"else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';",
-		"await refresh(action.startsWith('provider-')||action.startsWith('telegram-'))",
+		"await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action==='judge-key')",
 		"catch(error)", "fail(error)", "button.disabled=engineAction && !!state.enginePending")
 	refresh := consoleTextSection(t, js, "async function refresh(", "function revealDetail(")
 	requireConsoleSequence(t, refresh, "get('/api/snapshot')", "if (serial!==state.serial) return;", "state.snapshot=snapshot", "header(snapshot)")
