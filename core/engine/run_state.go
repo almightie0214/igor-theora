@@ -26,6 +26,8 @@ type runState struct {
 	AuthPaused     *authState      `json:"auth_paused"`
 	PushFailed     *pushState      `json:"push_failed"`
 	LastRestart    *restartState   `json:"last_restart"`
+	// JudgeUnauthorized is set by a judge 401 and lives until this child ends.
+	JudgeUnauthorized *time.Time `json:"judge_unauthorized,omitempty"`
 }
 
 // stateMu serializes snapshots from admission, merge workers and rebuilds.
@@ -36,7 +38,23 @@ func (e *Engine) writeStateLocked() {
 	}
 }
 
-func writeRunState(project string, state runState) error {
+// stateJudgeReset drops a judge 401 that an earlier child left in run.state, so
+// the stop and its status last only for that child (§17.35-3). Other keys stay.
+func (e *Engine) stateJudgeReset() {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	data, err := os.ReadFile(filepath.Join(e.deps.ProjectPath, ".theora", "data", "run.state"))
+	state := map[string]json.RawMessage{}
+	if err != nil || json.Unmarshal(data, &state) != nil || state["judge_unauthorized"] == nil {
+		return
+	}
+	delete(state, "judge_unauthorized")
+	if err := writeRunState(e.deps.ProjectPath, state); err != nil {
+		e.deps.Logger.Warn("run.state write failed", "error", err)
+	}
+}
+
+func writeRunState(project string, state any) error {
 	data, err := json.Marshal(state)
 	if err != nil {
 		return fmt.Errorf("encode run.state: %w", err)

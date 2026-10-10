@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -54,6 +55,11 @@ func TestJudgeNoulBatches(t *testing.T) {
 			t.Fatal(value)
 		}
 	}
+	checkJudgeErrors(t, j, key, qs)
+}
+
+// checkJudgeErrors covers non-2xx statuses, which keep their code, and bad answers.
+func checkJudgeErrors(t *testing.T, j Judge, key string, qs []JudgeQuestion) {
 	for _, tc := range []struct {
 		status int
 		body   string
@@ -69,6 +75,10 @@ func TestJudgeNoulBatches(t *testing.T) {
 		bad.Close()
 		if err == nil || strings.Contains(err.Error(), key) || len(err.Error()) > 260 {
 			t.Fatalf("unsafe/missing error: %v", err)
+		}
+		var status *JudgeStatusError
+		if errors.As(err, &status) != (tc.status != 200) || tc.status != 200 && status.Status != tc.status {
+			t.Fatalf("status of %d: %v", tc.status, err)
 		}
 	}
 }

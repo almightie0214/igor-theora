@@ -76,6 +76,7 @@ func relevantEvents(t *testing.T, f *fixture, run store.Run) []store.Event {
 }
 
 func TestRelevantFilesPacketSection(t *testing.T) {
+	t.Parallel()
 	f, j := relevantFixture(t)
 	task := f.task("t1")
 	task.Attempt = 1
@@ -160,6 +161,7 @@ func TestDeclarationHeadsDropBodies(t *testing.T) {
 }
 
 func TestRelevantFilesSkipsOnJudgeError(t *testing.T) {
+	t.Parallel()
 	for _, timeout := range []bool{false, true} {
 		t.Run(fmt.Sprint(timeout), func(t *testing.T) {
 			f, j := relevantFixture(t)
@@ -186,6 +188,7 @@ func TestRelevantFilesSkipsOnJudgeError(t *testing.T) {
 }
 
 func TestRelevantFilesOnlyForNewConversation(t *testing.T) {
+	t.Parallel()
 	t.Run("inherited limit", func(t *testing.T) { checkRelevantInheritance(t, true) })
 	t.Run("inherited gate failure", func(t *testing.T) { checkRelevantInheritance(t, false) })
 	f, j := relevantFixture(t)
@@ -262,6 +265,7 @@ func checkRelevantInheritance(t *testing.T, continued bool) {
 }
 
 func TestRelevantFilesSkipCandidateCounts(t *testing.T) {
+	t.Parallel()
 	for _, count := range []int{0, 601} {
 		f := newFixture(t, oneTask(), nil)
 		for i := 0; i < count; i++ {
@@ -287,6 +291,7 @@ func TestRelevantFilesSkipCandidateCounts(t *testing.T) {
 }
 
 func TestRelevantFilesUsageNote(t *testing.T) {
+	t.Parallel()
 	f, _ := relevantFixture(t)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return response(

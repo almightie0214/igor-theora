@@ -196,10 +196,23 @@ export function usageSummary(totals) {
 }
 export function usage(data,goals=[],by='goal') {
  const model='responses' in data.total;
+ const jev=by==='goal' && 'jev' in data.total;
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수']];
  const max=Math.max(1,...data.rows.map(r=>r.uncached));
  const label=r=>by==='goal'?goalLabel(goals.find(g=>g.id===r.id)||{id:r.id,title:r.id},true):r.id;
- return data.rows.length?`<table class="usage-table"><thead><tr><th>${by==='goal'?'Goal':by==='stage'?'역할':'모델'}</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}${model?'':'<th>실패</th>'}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${clipped(label(r))}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${model?r.responses:r.runs}</td>${model?'':`<td>${r.failed}</td>`}</tr>`).join('')}</tbody></table>`:empty('사용량이 없습니다.');
+ return data.rows.length?`<table class="usage-table"><thead><tr><th>${by==='goal'?'Goal':by==='stage'?'역할':'모델'}</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}${model?'':'<th>실패</th>'}${jev?'<th>Jev (추정)</th>':''}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${clipped(label(r))}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${model?r.responses:r.runs}</td>${model?'':`<td>${r.failed}</td>`}${jev?`<td>${esc(r.jev)}</td>`:''}</tr>`).join('')}</tbody></table>`:empty('사용량이 없습니다.');
+}
+// judgeUsage is the Jev (TypeSafe) table, apart from provider rows. No balance API exists.
+export function judgeUsage(j) {
+ if(!j)return '';
+ const rows=[['today','오늘 (UTC)'],['month','이번 달 (UTC)'],['all','전체']].map(([k,label])=>`<tr><td>${label}</td><td>${j[k].requests.toLocaleString()}</td><td>${j[k].input.toLocaleString()}</td><td>${j[k].output.toLocaleString()}</td><td>${esc(j[k].cost)}</td></tr>`).join('');
+ return `<section class="judge-usage" id="judge-usage"><h3>${esc(j.name)}</h3><table class="usage-table"><thead><tr><th>기간</th><th>요청</th><th>입력</th><th>출력</th><th>비용 (추정)</th></tr></thead><tbody>${rows}</tbody></table><small>${j.cap?`월 상한 ${esc(j.cap)} · ${j.percent}% · `:''}${esc(j.status)} · 잔액은 <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>에서 확인</small></section>`;
+}
+// judgeLine is the sidebar Jev line: this month's estimate, cap, status and console link.
+export function judgeLine(j) {
+ if(!j)return '';
+ const cap=j.cap?` / ${esc(j.cap)} · ${j.percent}%`:'';
+ return `<div class="card" id="judge-line"><div class="row"><strong>Jev</strong><span class="badge ${j.status==='정상'?'':'warning'}">${esc(j.status)}</span></div><small>이번 달 ${esc(j.month.cost)} (추정)${cap}</small><a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></div>`;
 }
 export function taskOverview(t) {
  return `<div id="overview-data">${taskOverviewData(t)}</div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>${actionButton('Goal 닫기','goal-close','class="btn-danger"')}</div>`;

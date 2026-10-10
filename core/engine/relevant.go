@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -45,7 +46,10 @@ func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	}
 	if err != nil {
 		note = relevantNote{Error: err.Error()}
-		e.deps.Logger.Warn("relevant files skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "reason", note.Error)
+		// The cap WARN is logged once per month by judgeAdmit.
+		if !errors.Is(err, errJudgeCap) {
+			e.deps.Logger.Warn("relevant files skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "reason", note.Error)
+		}
 	} else {
 		a.packet.RelevantFiles = section
 	}
@@ -94,8 +98,14 @@ func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNot
 			False:        "The Task concerns other packages or behavior; this file is unrelated"})
 	}
 	text := []rune(a.task.Spec)
-	answers, usage, err := e.deps.Judge.Nouls(ctx, "# Task\n"+string(text[:min(6000, len(text))]), questions)
-	note.Requests, note.InputTokens = usage.Requests, usage.InputTokens
+	var answers map[string]float64
+	err = e.judgeCall(ctx, "relevant_files", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context) (codex.JudgeUsage, error) {
+		var usage codex.JudgeUsage
+		var err error
+		answers, usage, err = e.deps.Judge.Nouls(ctx, "# Task\n"+string(text[:min(6000, len(text))]), questions)
+		note.Requests, note.InputTokens = usage.Requests, usage.InputTokens
+		return usage, err
+	})
 	if err != nil {
 		return note, "", err
 	}
