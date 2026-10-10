@@ -137,14 +137,14 @@ func goalUpdateEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph
 	for _, edge := range edges {
 		wanted[edge] = true
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT goal_id,from_task,to_task FROM task_edges WHERE goal_id=?", goal)
+	rows, err := tx.QueryContext(ctx, "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id=?", goal)
 	if err != nil {
 		return fmt.Errorf("read edges for update: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var edge graph.Edge
-		if err := rows.Scan(&edge.GoalID, &edge.From, &edge.To); err != nil {
+		if err := rows.Scan(&edge.GoalID, &edge.FromGoal, &edge.From, &edge.To); err != nil {
 			return fmt.Errorf("read edge for update: %w", err)
 		}
 		if !wanted[edge] {

@@ -12,25 +12,21 @@ func consoleRelated(ctx context.Context, s *store.Store, ref graph.TaskRef) ([]c
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := s.Tasks(ctx, ref.GoalID)
-	if err != nil {
-		return nil, err
-	}
-	byID := map[string]graph.Task{}
-	for _, task := range tasks {
-		byID[task.ID] = task
-	}
 	rows := []consoleRow{}
 	for _, edge := range edges {
-		id := ""
-		if edge.To == ref.ID {
-			id = edge.From
-		} else if edge.From == ref.ID {
-			id = edge.To
+		var related graph.TaskRef
+		if edge.GoalID == ref.GoalID && edge.To == ref.ID {
+			related = graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From}
+		} else if edge.SourceGoal() == ref.GoalID && edge.From == ref.ID {
+			related = graph.TaskRef{GoalID: edge.GoalID, ID: edge.To}
+		} else {
+			continue
 		}
-		if task, ok := byID[id]; ok {
-			rows = append(rows, consoleRow{"goal": task.GoalID, "id": task.ID, "seq": task.Seq, "title": task.Title, "status": task.Status})
+		task, err := s.Task(ctx, related)
+		if err != nil {
+			return nil, err
 		}
+		rows = append(rows, consoleRow{"goal": task.GoalID, "id": task.ID, "seq": task.Seq, "title": task.Title, "status": task.Status})
 	}
 	return rows, nil
 }

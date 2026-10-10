@@ -112,7 +112,12 @@ func (e *Engine) graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) 
 		if err != nil {
 			return nil, nil, err
 		}
-		tasks, edges = append(tasks, part...), append(edges, links...)
+		tasks = append(tasks, part...)
+		for _, edge := range links {
+			if edge.GoalID == goal.ID {
+				edges = append(edges, edge)
+			}
+		}
 	}
 	return tasks, edges, nil
 }

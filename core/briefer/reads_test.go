@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -40,6 +41,64 @@ func TestActionsTellWakesOnce(t *testing.T) {
 		t.Fatalf("empty tell: %v, wakes=%d", err, wakes)
 	}
 	checkTellMessage(t, ctx, s, id)
+}
+
+func TestTaskWaitsForOtherGoal(t *testing.T) {
+	t.Parallel()
+	s := newTaskStore(t)
+	ctx := context.Background()
+	task := graph.Task{GoalID: "g2", ID: "t1", Title: "Second", Spec: "Second", Status: graph.Pending}
+	if err := s.AddGoal(ctx, graph.Goal{ID: "g2", Title: "Second", Spec: "Second"}, []graph.Task{task}, []graph.Edge{{GoalID: "g2", FromGoal: "g1", From: "t1", To: "t1"}}); err != nil {
+		t.Fatal(err)
+	}
+	actions := Actions{Ctx: ctx, Store: s}
+	for _, done := range []bool{false, true} {
+		if done {
+			finishSource(t, s, graph.TaskRef{GoalID: "g1", ID: "t1"})
+		}
+		text, err := actions.Task("g2/t1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var view struct{ Before, After, Deps []string }
+		if err := json.Unmarshal([]byte(text), &view); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"g1/t1"}
+		if done {
+			want = []string{}
+		}
+		if !reflect.DeepEqual(view.Before, []string{"g1/t1"}) || !reflect.DeepEqual(view.Deps, want) || len(view.After) != 0 {
+			t.Fatalf("done=%v view=%+v", done, view)
+		}
+		text, err = actions.Task("g1/t1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(text), &view); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(view.After, []string{"g2/t1"}) || len(view.Before) != 0 || len(view.Deps) != 0 {
+			t.Fatalf("source: %+v", view)
+		}
+	}
+}
+
+func finishSource(t *testing.T, s *store.Store, ref graph.TaskRef) {
+	ctx := context.Background()
+	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: "merged"}} {
+		source, err := s.Task(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr, err := graph.Next(source, event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ApplyTransition(ctx, ref, tr, time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func checkTellMessage(t *testing.T, ctx context.Context, s *store.Store, id int64) {

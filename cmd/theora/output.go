@@ -339,8 +339,43 @@ func taskRow(ctx context.Context, s *store.Store, task graph.Task, out io.Writer
 	if len(runs) > 0 {
 		stage = runs[len(runs)-1].Stage
 	}
-	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, task.Status, task.Attempt, stage, displayCell(task.BlockedReason), displayCell(task.MergedCommit))
+	reason := task.BlockedReason
+	if task.Status == graph.Pending {
+		reason, err = taskWaits(ctx, s, task)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, task.Status, task.Attempt, stage, displayCell(reason), displayCell(task.MergedCommit))
 	return err
+}
+
+func taskWaits(ctx context.Context, s *store.Store, task graph.Task) (string, error) {
+	edges, err := s.Edges(ctx, task.GoalID)
+	if err != nil {
+		return "", err
+	}
+	var waiting []string
+	for _, edge := range edges {
+		if edge.GoalID != task.GoalID || edge.To != task.ID {
+			continue
+		}
+		dep, err := s.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})
+		if err != nil {
+			return "", err
+		}
+		if dep.Status != graph.Done {
+			name := dep.ID
+			if dep.GoalID != task.GoalID {
+				name = dep.GoalID + "/" + name
+			}
+			waiting = append(waiting, name)
+		}
+	}
+	if len(waiting) == 0 {
+		return "", nil
+	}
+	return "waits " + strings.Join(waiting, ", "), nil
 }
 
 func displayCell(value string) string {

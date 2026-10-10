@@ -50,14 +50,18 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	for _, edge := range edges {
-		if edge.To != a.task.ID {
+		if edge.GoalID != a.task.GoalID || edge.To != a.task.ID {
 			continue
 		}
-		task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: edge.GoalID, ID: edge.From})
+		task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})
 		if err != nil {
 			return err
 		}
-		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: task.Title, MergedCommit: task.MergedCommit})
+		title := task.Title
+		if task.GoalID != a.task.GoalID {
+			title = task.GoalID + "/" + task.ID + ": " + title
+		}
+		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
 	return nil
 }

@@ -20,8 +20,9 @@ func Validate(tasks []Task, edges []Edge) error {
 	seen := make(map[Edge]bool)
 	for i, edge := range edges {
 		path := fmt.Sprintf("edges[%d]", i)
-		from, to := taskKey{edge.GoalID, edge.From}, taskKey{edge.GoalID, edge.To}
-		if !nodes[from] || !nodes[to] {
+		edge.FromGoal = edge.SourceGoal()
+		from, to := taskKey{edge.FromGoal, edge.From}, taskKey{edge.GoalID, edge.To}
+		if !nodes[to] || edge.FromGoal == edge.GoalID && !nodes[from] {
 			return &SpecError{"missing_dependency", path, edge.GoalID + ": " + edge.From + " -> " + edge.To}
 		}
 		if from == to {
@@ -31,7 +32,9 @@ func Validate(tasks []Task, edges []Edge) error {
 			return &SpecError{"duplicate_edge", path, edge.From + " -> " + edge.To}
 		}
 		seen[edge] = true
-		adj[from] = append(adj[from], to)
+		if edge.FromGoal == edge.GoalID {
+			adj[from] = append(adj[from], to)
+		}
 	}
 	return detectCycle(tasks, adj)
 }

@@ -81,7 +81,7 @@ export function taskRow(t, tasks) {
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
- if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{const dep=tasks.find(d=>d.goal===t.goal && d.id===id);return dep?taskLabel(dep,false):id;}).join(', ');
+ if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const dep=tasks.find(d=>d.goal===goal && d.id===taskID);return dep?taskLabel(dep,id.includes('/')):id;}).join(', ');
  return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
 }
 export function detailFacts(task) {
@@ -221,7 +221,7 @@ export function taskOverview(t) {
  return `<div id="overview-data">${taskOverviewData(t)}</div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>${actionButton('Goal 닫기','goal-close','class="btn-danger"')}</div>`;
 }
 export function taskOverviewData(t) {
- const links=ids=>ids.map(id=>{const task=(t.related||[]).find(r=>r.goal===t.goal && r.id===id);return task?taskLink(task):esc(id);}).join(' ')||'없음';
+ const links=ids=>ids.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const task=(t.related||[]).find(r=>r.goal===goal && r.id===taskID);return task?taskLink(task):esc(id);}).join(' ')||'없음';
  return `<dl class="overview-values"><dt>Task</dt><dd class="mono task-slug">${esc(taskKey(t))}</dd><dt>선행</dt><dd>${links(t.before)}</dd><dt>후행</dt><dd>${links(t.after)}</dd><dt>touches</dt><dd class="mono">${esc((t.touches||[]).join(', '))||'없음'}</dd><dt>merged_commit</dt><dd class="mono">${esc(t.merged_commit)||'—'}</dd><dt>spec</dt><dd><details><summary>spec 원문</summary><pre>${esc(t.spec)}</pre></details></dd></dl><div class="run-table"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 export function roleEntryBadge(accounts,provider,now=Date.now()) {

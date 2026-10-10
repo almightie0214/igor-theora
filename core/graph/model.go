@@ -19,9 +19,17 @@ type Task struct {
 	Seq                         int
 }
 
-// Edge points from a prerequisite to its dependent task within one goal.
+// Edge points from a prerequisite to its dependent task.
 type Edge struct {
-	GoalID, From, To string
+	GoalID, FromGoal, From, To string
+}
+
+// SourceGoal interprets an omitted source as a dependency within the same Goal.
+func (e Edge) SourceGoal() string {
+	if e.FromGoal == "" {
+		return e.GoalID
+	}
+	return e.FromGoal
 }
 
 type TaskRef struct {

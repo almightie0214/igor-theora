@@ -69,6 +69,10 @@ func addGoal(ctx context.Context, s *store.Store, path string, addresses ...stri
 		return 2, err
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
+	var invalid *graph.SpecError
+	if errors.As(err, &invalid) {
+		return 2, err
+	}
 	if err == nil {
 		connectWake(wakeTarget(addresses))
 	}

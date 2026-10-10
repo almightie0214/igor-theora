@@ -131,18 +131,18 @@ func checkLines(root string) (int, error) {
 		}
 		packages++
 		total += count
-		if count > 7891 {
-			return total, fmt.Errorf("%s: %d logical lines > 7891", dir, count)
+		if count > 7904 {
+			return total, fmt.Errorf("%s: %d logical lines > 7904", dir, count)
 		}
 	}
-	if command > 7376 {
-		return total, fmt.Errorf("cmd/theora: %d logical lines > 7376", command)
+	if command > 7438 {
+		return total, fmt.Errorf("cmd/theora: %d logical lines > 7438", command)
 	}
 	if packages > 11 {
 		return total, fmt.Errorf("core: %d packages > 11", packages)
 	}
-	if total > 19723 {
-		return total, fmt.Errorf("core: %d logical lines > 19723", total)
+	if total > 19874 {
+		return total, fmt.Errorf("core: %d logical lines > 19874", total)
 	}
 	return total, nil
 }

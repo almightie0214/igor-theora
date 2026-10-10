@@ -91,8 +91,12 @@ func (e *Engine) maestroGoal(ctx context.Context, id string) (registeredGoal, er
 			def.Touches = []string{}
 		}
 		for _, edge := range edges {
-			if edge.To == task.ID {
-				def.Deps = append(def.Deps, edge.From)
+			if edge.GoalID == task.GoalID && edge.To == task.ID {
+				dep := edge.From
+				if edge.SourceGoal() != task.GoalID {
+					dep = edge.SourceGoal() + "/" + dep
+				}
+				def.Deps = append(def.Deps, dep)
 			}
 		}
 		definitions = append(definitions, def)

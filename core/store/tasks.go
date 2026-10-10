@@ -24,6 +24,9 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,summary,seq,created_at) SELECT ?,?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals", goal.ID, goal.Title, goal.Spec, goal.Summary, now); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
+	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
+		return err
+	}
 	for _, task := range tasks {
 		if task.GoalID != goal.ID {
 			return fmt.Errorf("task %s belongs to a different goal", task.ID)
@@ -49,12 +52,37 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 		if edge.GoalID != goal.ID {
 			return fmt.Errorf("edge belongs to a different goal")
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO task_edges(goal_id,from_task,to_task) VALUES(?,?,?)", edge.GoalID, edge.From, edge.To); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES(?,?,?,?)", edge.GoalID, edge.SourceGoal(), edge.From, edge.To); err != nil {
 			return fmt.Errorf("insert edge: %w", err)
 		}
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("commit goal: %w", err)
+	}
+	return nil
+}
+
+func checkGoalDependencies(ctx context.Context, tx *sql.Tx, tasks []graph.Task, edges []graph.Edge) error {
+	indices := make(map[string]int, len(tasks))
+	for i, task := range tasks {
+		indices[task.ID] = i
+	}
+	positions := make(map[string]int)
+	for _, edge := range edges {
+		j := positions[edge.To]
+		positions[edge.To]++
+		if edge.SourceGoal() == edge.GoalID {
+			continue
+		}
+		var exists bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks t JOIN goals g ON g.id=t.goal_id
+			WHERE t.goal_id=? AND t.id=? AND g.id NOT IN ('theora-briefer','theora-babysitter'))`, edge.SourceGoal(), edge.From).Scan(&exists)
+		if err != nil {
+			return fmt.Errorf("check registered dependency: %w", err)
+		}
+		if !exists {
+			return &graph.SpecError{Rule: "missing_dependency", Path: fmt.Sprintf("$.tasks[%d].deps[%d]", indices[edge.To], j), Detail: edge.SourceGoal() + "/" + edge.From + " is not registered"}
+		}
 	}
 	return nil
 }
@@ -158,7 +186,7 @@ type rowReader interface {
 
 func dependenciesMissing(ctx context.Context, db rowReader, goal, id string) (bool, error) {
 	var missing bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_edges e JOIN tasks t ON t.goal_id=e.goal_id AND t.id=e.from_task
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_edges e JOIN tasks t ON t.goal_id=e.from_goal AND t.id=e.from_task
 		WHERE e.goal_id=? AND e.to_task=? AND t.status<>?)`, goal, id, graph.Done).Scan(&missing)
 	if err != nil {
 		return false, fmt.Errorf("read dependencies: %w", err)
@@ -219,7 +247,7 @@ func (s *Store) Goals(ctx context.Context) ([]graph.Goal, error) {
 }
 
 func (s *Store) Edges(ctx context.Context, goalID string) ([]graph.Edge, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,from_task,to_task FROM task_edges WHERE goal_id=? ORDER BY from_task,to_task", goalID)
+	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id=? OR from_goal=? ORDER BY goal_id,from_goal,from_task,to_task", goalID, goalID)
 	if err != nil {
 		return nil, fmt.Errorf("query edges: %w", err)
 	}
@@ -227,7 +255,7 @@ func (s *Store) Edges(ctx context.Context, goalID string) ([]graph.Edge, error) 
 	var edges []graph.Edge
 	for rows.Next() {
 		var edge graph.Edge
-		if err := rows.Scan(&edge.GoalID, &edge.From, &edge.To); err != nil {
+		if err := rows.Scan(&edge.GoalID, &edge.FromGoal, &edge.From, &edge.To); err != nil {
 			return nil, fmt.Errorf("read edge: %w", err)
 		}
 		edges = append(edges, edge)

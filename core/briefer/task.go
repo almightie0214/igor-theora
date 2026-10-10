@@ -1,9 +1,29 @@
 package briefer
 
 import (
+	"strings"
+
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func (b Actions) taskDeps(before []string, done map[string]bool) ([]string, error) {
+	deps := []string{}
+	for _, id := range before {
+		finished := done[id]
+		if goal, taskID, cross := strings.Cut(id, "/"); cross {
+			source, err := b.Store.Task(b.Ctx, graph.TaskRef{GoalID: goal, ID: taskID})
+			if err != nil {
+				return nil, err
+			}
+			finished = source.Status == graph.Done
+		}
+		if !finished {
+			deps = append(deps, id)
+		}
+	}
+	return deps, nil
+}
 
 func briefExcerpt(text string, n int) string {
 	r := []rune(text)
@@ -34,11 +54,9 @@ func (b Actions) taskView(task graph.Task, before, after []string, runs []store.
 	for _, t := range tasks {
 		done[t.ID] = t.Status == graph.Done
 	}
-	deps := []string{}
-	for _, id := range before {
-		if !done[id] {
-			deps = append(deps, id)
-		}
+	deps, err := b.taskDeps(before, done)
+	if err != nil {
+		return "", err
 	}
 	stage, round := "", 0
 	rows := []map[string]any{}

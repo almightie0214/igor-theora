@@ -106,7 +106,7 @@ func TestParseGoalSpecBoundaries(t *testing.T) {
 	if tasks[0].GoalID != g.ID || tasks[0].Attempt != 0 || len(tasks[0].Touches) != 50 {
 		t.Fatalf("task: %+v", tasks[0])
 	}
-	if !reflect.DeepEqual(edges, []Edge{{GoalID: g.ID, From: "a", To: "b"}}) {
+	if !reflect.DeepEqual(edges, []Edge{{GoalID: g.ID, FromGoal: g.ID, From: "a", To: "b"}}) {
 		t.Fatalf("edges: %+v", edges)
 	}
 }

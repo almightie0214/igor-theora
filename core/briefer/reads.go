@@ -55,11 +55,18 @@ func (b Actions) Task(name string) (string, error) {
 	}
 	before, after := []string{}, []string{}
 	for _, edge := range edges {
-		if edge.To == ref.ID {
-			before = append(before, edge.From)
+		from, to := edge.From, edge.To
+		if edge.SourceGoal() != ref.GoalID {
+			from = edge.SourceGoal() + "/" + from
 		}
-		if edge.From == ref.ID {
-			after = append(after, edge.To)
+		if edge.GoalID != ref.GoalID {
+			to = edge.GoalID + "/" + to
+		}
+		if edge.GoalID == ref.GoalID && edge.To == ref.ID {
+			before = append(before, from)
+		}
+		if edge.SourceGoal() == ref.GoalID && edge.From == ref.ID {
+			after = append(after, to)
 		}
 	}
 	runs, err := b.Store.Runs(b.Ctx, ref, nil)
