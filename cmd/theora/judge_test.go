@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,11 +44,11 @@ func TestRunJudgeFailsOpen(t *testing.T) {
 	}
 	writeTestFile(t, name, `{"api_key":"test-key"}`)
 	first := judge.Revision()
-	if !judge.Ready() || judge.client().Key != "test-key" || strings.Contains(first, "test-key") {
+	if !judge.Ready() || judgeClient(judge).Key != "test-key" || strings.Contains(first, "test-key") {
 		t.Fatalf("key: %v %q", judge.Ready(), first)
 	}
 	writeTestFile(t, name, `{"api_key":"other-key"}`)
-	if judge.Revision() == first || judge.client().Key != "other-key" {
+	if judge.Revision() == first || judgeClient(judge).Key != "other-key" {
 		t.Fatal("key change not read live")
 	}
 	checkJudgeToggle(t, cfg, judge, name)
@@ -71,7 +73,7 @@ func checkJudgeToggle(t *testing.T, cfg config.Config, judge liveJudge, name str
 	}
 	cfg.Judge = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: "http://127.0.0.1:8080/systemone"}
 	local := runJudge(cfg).(liveJudge)
-	if !local.Ready() || local.client().Key != "" || local.client().Model != "jev-test" {
+	if !local.Ready() || judgeClient(local).Key != "" || judgeClient(local).Model != "jev-test" {
 		t.Fatal("local server without key")
 	}
 }
@@ -107,5 +109,27 @@ func TestInitOmitsJudge(t *testing.T) {
 	data, err := os.ReadFile(name)
 	if err != nil || strings.Contains(string(data), `"judge"`) {
 		t.Fatalf("init config: %s, %v", data, err)
+	}
+}
+
+func judgeClient(j liveJudge) codex.Judge {
+	c, _ := j.client()
+	return c
+}
+
+// TestJudgeErrorCarriesKeyRevision: a failed request names the key it was sent
+// with (not the key text), and the HTTP status stays readable.
+func TestJudgeErrorCarriesKeyRevision(t *testing.T) {
+	root := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer server.Close()
+	cfg := config.Default(root, filepath.Join(root, "roles"))
+	cfg.Judge = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: server.URL}
+	writeTestFile(t, filepath.Join(root, ".theora", "config", "typesafe-auth.json"), `{"api_key":"sent-key"}`)
+	_, _, err := runJudge(cfg).Nouls(context.Background(), "s", []codex.JudgeQuestion{{ID: "q", Instructions: "q"}})
+	var keyed interface{ KeyRevision() string }
+	var status *codex.JudgeStatusError
+	if !errors.As(err, &keyed) || keyed.KeyRevision() != keyRevision("sent-key") || !errors.As(err, &status) || status.Status != http.StatusUnauthorized || strings.Contains(err.Error(), "sent-key") {
+		t.Fatalf("judge error: %v", err)
 	}
 }

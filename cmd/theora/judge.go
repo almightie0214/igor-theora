@@ -34,31 +34,60 @@ type liveJudge struct {
 	settings *config.Judge
 }
 
-func (j liveJudge) client() codex.Judge {
-	return codex.Judge{Model: j.settings.Model, URL: j.settings.URL, Key: readJudgeKey(j.project)}
+// client reads the key once; ok is false when Jev is off or keyless, so the
+// check and the request use the same key snapshot.
+func (j liveJudge) client() (codex.Judge, bool) {
+	key := readJudgeKey(j.project)
+	ok := judgeEnabled(j.project) && (key != "" || j.settings.URL != "")
+	return codex.Judge{Model: j.settings.Model, URL: j.settings.URL, Key: key}, ok
 }
 
-func (j liveJudge) Ready() bool { return judgeActive(j.project, j.settings) }
+func (j liveJudge) Ready() bool { _, ok := j.client(); return ok }
 
-func (j liveJudge) Revision() string {
-	sum := sha256.Sum256([]byte(readJudgeKey(j.project)))
+func (j liveJudge) Revision() string { return keyRevision(readJudgeKey(j.project)) }
+
+// keyRevision names a key without exposing it.
+func keyRevision(key string) string {
+	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])
+}
+
+// keyedJudgeError carries the revision of the key a failed request was sent
+// with, so a 401 stops that key and not one saved meanwhile (§17.43).
+type keyedJudgeError struct {
+	err      error
+	revision string
+}
+
+func (e keyedJudgeError) Error() string       { return e.err.Error() }
+func (e keyedJudgeError) Unwrap() error       { return e.err }
+func (e keyedJudgeError) KeyRevision() string { return e.revision }
+
+func keyedErr(c codex.Judge, err error) error {
+	if err == nil {
+		return nil
+	}
+	return keyedJudgeError{err: err, revision: keyRevision(c.Key)}
 }
 
 // Nouls and Choice check the toggle and key again at the call, so a switch
 // between the engine's check and the request still sends nothing.
 func (j liveJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
-	if !j.Ready() {
+	c, ok := j.client()
+	if !ok {
 		return nil, codex.JudgeUsage{}, engine.ErrJudgeOff
 	}
-	return j.client().Nouls(ctx, state, qs)
+	answers, usage, err := c.Nouls(ctx, state, qs)
+	return answers, usage, keyedErr(c, err)
 }
 
 func (j liveJudge) Choice(ctx context.Context, state string, q codex.JudgeChoice) (string, float64, codex.JudgeUsage, error) {
-	if !j.Ready() {
+	c, ok := j.client()
+	if !ok {
 		return "", 0, codex.JudgeUsage{}, engine.ErrJudgeOff
 	}
-	return j.client().Choice(ctx, state, q)
+	choice, p, usage, err := c.Choice(ctx, state, q)
+	return choice, p, usage, keyedErr(c, err)
 }
 
 // judgeActive is the toggle on and a key, or a judge.url server that may need none.

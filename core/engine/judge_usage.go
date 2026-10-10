@@ -48,6 +48,11 @@ func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, ru
 	if werr := e.deps.Store.AddJudgeUsage(context.WithoutCancel(ctx), row); werr != nil {
 		e.deps.Logger.Warn("judge usage write failed", "task", goal+"/"+task, "run", runID, "reason", werr.Error())
 	}
+	// The request's own key revision, when the judge reports it, wins over the admitted one.
+	var keyed interface{ KeyRevision() string }
+	if errors.As(err, &keyed) {
+		key = keyed.KeyRevision()
+	}
 	var status *codex.JudgeStatusError
 	if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
 		e.judgeStop(goal+"/"+task, runID, key)

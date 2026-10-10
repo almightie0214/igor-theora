@@ -12,23 +12,40 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-// keyedJudge reports readiness and key revision like cmd/theora's live judge;
-// during runs inside a call, before the request, to switch either mid-call.
+// keyedJudge reports readiness and key revision like cmd/theora's live judge
+// and tags a failed request with the revision it was sent with. before runs
+// inside a call ahead of the request, after once the response is in.
 type keyedJudge struct {
 	codex.Judge
-	ready  bool
-	rev    string
-	during func()
+	ready         bool
+	rev           string
+	before, after func()
 }
 
+type revisionError struct {
+	error
+	rev string
+}
+
+func (e revisionError) Unwrap() error       { return e.error }
+func (e revisionError) KeyRevision() string { return e.rev }
+
 func (j *keyedJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
-	if j.during != nil {
-		j.during()
+	if j.before != nil {
+		j.before()
 	}
 	if !j.ready {
 		return nil, codex.JudgeUsage{}, ErrJudgeOff
 	}
-	return j.Judge.Nouls(ctx, state, qs)
+	sent := j.rev
+	answers, usage, err := j.Judge.Nouls(ctx, state, qs)
+	if j.after != nil {
+		j.after()
+	}
+	if err != nil {
+		err = revisionError{err, sent}
+	}
+	return answers, usage, err
 }
 
 func (j *keyedJudge) Ready() bool      { return j.ready }
@@ -71,15 +88,16 @@ func TestJudgeRestartsAfterKeyChange(t *testing.T) {
 }
 
 // A 401 for a key replaced while the request was in flight does not stop the
-// new key, and a judge switched off mid-call sends nothing and writes no row.
+// new key, a judge switched off mid-call sends nothing and writes no row, and
+// a 401 for a key saved between admission and the request stops that key.
 func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
 	t.Parallel()
 	f, _ := relevantFixture(t)
-	server := &judgeServer{statuses: []int{401, 200}}
+	server := &judgeServer{statuses: []int{401, 200, 401}}
 	h := httptest.NewServer(server)
 	defer h.Close()
 	judge := &keyedJudge{Judge: codex.Judge{Model: "jev-test", Key: "k", URL: h.URL, HTTP: h.Client()}, ready: true, rev: "a"}
-	judge.during = func() { judge.rev, judge.during = "b", nil }
+	judge.after = func() { judge.rev, judge.after = "b", nil }
 	f.deps.Judge = judge
 	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: h.URL}
 	f.e = New(f.deps)
@@ -97,12 +115,23 @@ func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	judge.during = func() { judge.ready = false }
+	judge.before = func() { judge.ready = false }
 	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
 		t.Fatalf("judge off mid-call: %v requests=%d", err, server.count())
 	}
 	after, err := f.db.JudgeUsageBy(f.ctx, "")
 	if err != nil || after["g1"].Requests != rows["g1"].Requests || strings.Contains(f.log.String(), "judge_off") {
 		t.Fatalf("off call left a row or WARN: %+v %+v", rows, after)
+	}
+	checkJudgeKeySavedBeforeRequest(t, f, a, judge, server)
+}
+
+func checkJudgeKeySavedBeforeRequest(t *testing.T, f *fixture, a *attemptState, judge *keyedJudge, server *judgeServer) {
+	judge.ready, judge.before = true, func() { judge.rev, judge.before = "c", nil }
+	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 3 || readState(t, f).JudgeUnauthorized == nil {
+		t.Fatalf("401 of the key sent was not a stop: %v requests=%d", err, server.count())
+	}
+	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 3 {
+		t.Fatalf("stopped key was sent again: %v requests=%d", err, server.count())
 	}
 }
