@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false,uiRestarting:false};
+const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false,uiRestart:null};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -38,7 +38,7 @@ async function get(path) {
  return response.json();
 }
 // The old UI drops requests while restarting; keep the restart notice until reload.
-function fail(error) { if(!state.uiRestarting)$('notice').textContent=error.message; }
+function fail(error) { if(state.uiRestart===null)$('notice').textContent=error.message; }
 function drawReleaseChip(d) {
   const chip=$('release-chip');
   const view=d&&V.releaseChip(d.release,d.project);
@@ -771,13 +771,14 @@ async function writeAction(button) {
  // A second request must not erase observation of the first login's result.
  if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}
  if(state.writeBusy)return;
+ if(state.uiRestart!==null)return;
  state.writeBusy=true;button.disabled=true;
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
  const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
-  if(action==='ui-restart')state.uiRestarting=true;
+  if(action==='ui-restart')state.uiRestart=state.snapshot?.engine?.ui_revision??'';
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
@@ -785,7 +786,7 @@ async function writeAction(button) {
   if(engineAction)waitEngine(action);
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-'));
- }catch(error){if(action==='ui-restart')state.uiRestarting=false;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ }catch(error){if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
@@ -831,8 +832,12 @@ document.addEventListener('keydown',event=>{
 $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
 let fallback;
 const events=new EventSource('/events');
-// Reconnecting after a UI restart means the new binary serves new assets.
-events.onopen=()=>{if(state.uiRestarting){location.reload();return;}clearInterval(fallback);fallback=null;};
+// SSE may reopen on the old UI before it exits; reload only once the new binary answers.
+async function reloadNewUI() {
+ const old=state.uiRestart;
+ try{const e=(await get('/api/snapshot')).engine;if(state.uiRestart===old&&(e.ui_revision!==old||!e.next_ready))location.reload();}catch{}
+}
+events.onopen=()=>{clearInterval(fallback);fallback=null;if(state.uiRestart!==null)reloadNewUI();};
 // Routine wakes refresh the sidebar from /api/quotas, not model candidates.
 // Account settings are fetched on entry, explicit writes/refresh, or a pending login.
 // The notification tab retains its existing Telegram status refresh.
