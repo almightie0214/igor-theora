@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/release"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -120,8 +121,8 @@ func waitRelease(f *fixture, count int) store.Run {
 	})
 	return releaseRuns(f)[count-1]
 }
-func releaseValue(t *testing.T, run store.Run) releaseResult {
-	var result releaseResult
+func releaseValue(t *testing.T, run store.Run) release.Result {
+	var result release.Result
 	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 		t.Fatal(err)
 	}

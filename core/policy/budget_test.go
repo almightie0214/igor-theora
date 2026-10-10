@@ -131,8 +131,8 @@ func checkLines(root string) (int, error) {
 		}
 		packages++
 		total += count
-		if count > 7705 {
-			return total, fmt.Errorf("%s: %d logical lines > 7705", dir, count)
+		if count > 7235 {
+			return total, fmt.Errorf("%s: %d logical lines > 7235", dir, count)
 		}
 	}
 	if command > 7438 {
@@ -141,8 +141,8 @@ func checkLines(root string) (int, error) {
 	if packages > 12 {
 		return total, fmt.Errorf("core: %d packages > 12", packages)
 	}
-	if total > 19883 {
-		return total, fmt.Errorf("core: %d logical lines > 19883", total)
+	if total > 20000 {
+		return total, fmt.Errorf("core: %d logical lines > 20000", total)
 	}
 	return total, nil
 }

@@ -1,4 +1,4 @@
-package engine
+package release
 
 import (
 	"context"
@@ -6,21 +6,21 @@ import (
 	"errors"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/release"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (e *Engine) releaseInput(ctx context.Context, a *attemptState, remote string) (release.Input, string, error) {
-	target := remote + "/" + e.deps.ReleaseBranch
-	in := release.Input{Head: a.candidate, ReleaseBranch: e.deps.ReleaseBranch, Remote: remote, Branch: e.deps.Branch}
+func (rn *Runner) input(ctx context.Context, r *Run, remote string) (Input, string, error) {
+	target := remote + "/" + rn.ReleaseBranch
+	in := Input{Head: r.Candidate, ReleaseBranch: rn.ReleaseBranch, Remote: remote, Branch: rn.Branch}
 	// merge-base(target,target) resolves the remote-tracking ref without touching
 	// a local release branch or assuming its tip equals the comparison base.
 	var err error
-	in.RemoteCommit, _, err = e.deps.Git.MergeBase(ctx, target, target)
+	in.RemoteCommit, _, err = rn.Git.MergeBase(ctx, target, target)
 	if err != nil {
 		return in, "", err
 	}
-	commits, _, err := e.deps.Git.RevList(ctx, target, a.candidate)
+	commits, _, err := rn.Git.RevList(ctx, target, r.Candidate)
 	if err != nil {
 		return in, "", err
 	}
@@ -28,24 +28,24 @@ func (e *Engine) releaseInput(ctx context.Context, a *attemptState, remote strin
 	for _, commit := range commits {
 		included[commit] = true
 	}
-	goals, err := e.deps.Store.Goals(ctx)
+	goals, err := rn.Store.Goals(ctx)
 	if err != nil {
 		return in, "", err
 	}
-	usage, err := e.deps.Store.Usage(ctx, "")
+	usage, err := rn.Store.Usage(ctx, "")
 	if err != nil {
 		return in, "", err
 	}
 	title := ""
 	for _, goal := range goals {
-		if goal.ID == a.task.GoalID {
+		if goal.ID == r.Task.GoalID {
 			title = goal.Title
 		}
-		tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
+		tasks, err := rn.Store.Tasks(ctx, goal.ID)
 		if err != nil {
 			return in, "", err
 		}
-		part := release.Goal{Goal: goal}
+		part := Goal{Goal: goal}
 		for _, task := range tasks {
 			if included[task.MergedCommit] {
 				part.Tasks = append(part.Tasks, task)
@@ -62,20 +62,20 @@ func (e *Engine) releaseInput(ctx context.Context, a *attemptState, remote strin
 		}
 		in.Goals = append(in.Goals, part)
 	}
-	stat, err := e.deps.Git.DiffStat(ctx, a.base, a.candidate)
+	stat, err := rn.Git.DiffStat(ctx, r.Base, r.Candidate)
 	in.DiffStat = string(stat)
 	return in, title, err
 }
 
-func (e *Engine) releasePrior(ctx context.Context, current int64, in *release.Input) error {
-	run, err := e.deps.Store.PriorReleaseRun(ctx, current, in.PR)
+func (rn *Runner) prior(ctx context.Context, current int64, in *Input) error {
+	run, err := rn.Store.PriorReleaseRun(ctx, current, in.PR)
 	if errors.Is(err, store.ErrRunNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	var prior releaseResult
+	var prior Result
 	if err := json.Unmarshal([]byte(run.Result), &prior); err != nil {
 		return err
 	}
@@ -86,12 +86,12 @@ func (e *Engine) releasePrior(ctx context.Context, current int64, in *release.In
 	if prior.FixGoal == "" {
 		return nil
 	}
-	tasks, err := e.deps.Store.Tasks(ctx, prior.FixGoal)
+	tasks, err := rn.Store.Tasks(ctx, prior.FixGoal)
 	if err != nil {
 		return err
 	}
 	for _, task := range tasks {
-		runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
+		runs, err := rn.Store.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
 		if err != nil {
 			return err
 		}

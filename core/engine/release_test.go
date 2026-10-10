@@ -249,7 +249,7 @@ func TestReleaseRestartRedoes(t *testing.T) {
 	f.done()
 	enableRelease(f)
 	head := f.task("t1").MergedCommit
-	path := f.e.releasePath()
+	path := f.e.releaser().Path()
 	if err := f.git.AddWorktree(f.ctx, path, "", head); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestReleaseRestartRedoes(t *testing.T) {
 	}
 	f.deps.Store, f.deps.Git, f.deps.ProjectPath = f.db, f.git, "."
 	f.e = New(f.deps)
-	if f.e.releasePath() == path {
+	if f.e.releaser().Path() == path {
 		t.Fatal("project alias did not change the worktree spelling")
 	}
 	run := waitRelease(f, 2)

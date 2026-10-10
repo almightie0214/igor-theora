@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/release"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -156,11 +157,7 @@ type Engine struct {
 	curator                 *maestroJob     // registers one lessons Goal outside the tick
 	curatorGoals            map[string]bool // done or closed Goals at the last tick
 	curatorPending          bool
-	finishedGoals           map[string]bool
-	releasePending          bool
-	releaseChanged          bool
-	releaseStartup          bool
-	releaseRetried          int64
+	releaseState            release.State
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool

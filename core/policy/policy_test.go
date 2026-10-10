@@ -69,6 +69,7 @@ func TestPolicyImports(t *testing.T) {
 		{"briefer_codex", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/codex\""}, ""},
 		{"briefer_engine", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/engine\""}, "forbidden import"},
 		{"engine_release", map[string]string{"core/engine/a.go": "package engine\nimport _ \"example.org/project/core/release\""}, ""},
+		{"release_gitops", map[string]string{"core/release/a.go": "package release\nimport _ \"example.org/project/core/gitops\""}, ""},
 		{"release_engine", map[string]string{"core/release/a.go": "package release\nimport _ \"example.org/project/core/engine\""}, "forbidden import"},
 		{"command_release", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/release\""}, "forbidden import"},
 		{"codex_claude", map[string]string{"core/codex/a.go": "package codex\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
@@ -95,15 +96,20 @@ func TestPolicyLineBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("core/** logical lines: %d", total)
+		totals, err := lineTotals(filepath.Join("..", ".."))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("core/engine: %d; core/release: %d", totals["core/engine"], totals["core/release"])
 	})
 	for _, test := range []struct {
 		name                     string
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 2, 7705, 7438, ""},
-		{"package_limit", 1, 7706, 0, "logical lines > 7705"},
-		{"total_limit", 6, 3314, 0, "logical lines > 19883"},
+		{"boundary", 2, 7235, 7438, ""},
+		{"package_limit", 1, 7236, 0, "logical lines > 7235"},
+		{"total_limit", 6, 3334, 0, "logical lines > 20000"},
 		{"package_count", 13, 1, 0, "packages > 12"},
 		{"command_limit", 1, 1, 7439, "logical lines > 7438"},
 	} {
