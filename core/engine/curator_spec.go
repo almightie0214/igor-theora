@@ -176,7 +176,7 @@ func (j *curatorJudge) line(f curatorFinding) string {
 			err = j.ctx.Err()
 		}
 	}
-	// Switched off or keyless mid-batch: the rest goes without candidates, silently (§17.43).
+	// Switched off or keyless mid-batch: the rest goes without candidates, silently (§17.44).
 	if errors.Is(err, ErrJudgeOff) {
 		j.options = nil
 		return ""

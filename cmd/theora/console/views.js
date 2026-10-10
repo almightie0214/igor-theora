@@ -300,7 +300,7 @@ export function accountGroups(data) {
  }).join('')+'</div>';
 }
 // judgeKeyCard stores the Jev key like the Telegram bot token (§17.42) and holds
-// the on/off toggle and key delete (§17.43); only key presence is shown.
+// the on/off toggle and key delete (§17.44); only key presence is shown.
 export function judgeKeyCard(j) {
  return `<div class="card" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><label class="credit-toggle"><input type="checkbox" data-judge-enabled ${j?.enabled?'checked':''}> 사용</label></div><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'저장됨':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></p></div>`;
 }

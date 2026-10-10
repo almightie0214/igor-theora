@@ -254,7 +254,7 @@ func TestCuratorStageUsesCuratorRole(t *testing.T) {
 }
 
 // TestCuratorJudgeOffMidBatch: Jev switched off after the first finding leaves
-// the rest without candidates and logs no WARN (§17.43).
+// the rest without candidates and logs no WARN (§17.44).
 func TestCuratorJudgeOffMidBatch(t *testing.T) {
 	t.Parallel()
 	f := newCurator(t)

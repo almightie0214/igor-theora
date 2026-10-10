@@ -51,7 +51,7 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 	return consoleRow{}, 200, nil
 }
 
-// judgeSet deletes the key or writes the judge.json toggle (§17.43); the
+// judgeSet deletes the key or writes the judge.json toggle (§17.44); the
 // running engine reads both on its next judge call.
 func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, error) {
 	var input struct {

@@ -14,7 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-// judgeSettings is the theora.json judge, or Jev by default when the key is absent (§17.43).
+// judgeSettings is the theora.json judge, or Jev by default when the key is absent (§17.44).
 func judgeSettings(j *config.Judge) *config.Judge {
 	if j == nil {
 		return &config.Judge{Provider: "typesafe", Model: "jev-latest"}
@@ -28,7 +28,7 @@ func runJudge(cfg config.Config) engine.Judge {
 }
 
 // liveJudge reads the console toggle and key on every call, so a change in the
-// settings screen applies to the running engine (§17.43).
+// settings screen applies to the running engine (§17.44).
 type liveJudge struct {
 	project  string
 	settings *config.Judge
@@ -53,7 +53,7 @@ func keyRevision(key string) string {
 }
 
 // keyedJudgeError carries the revision of the key a failed request was sent
-// with, so a 401 stops that key and not one saved meanwhile (§17.43).
+// with, so a 401 stops that key and not one saved meanwhile (§17.44).
 type keyedJudgeError struct {
 	err      error
 	revision string

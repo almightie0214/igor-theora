@@ -126,7 +126,7 @@ func checkJudgeLine(t *testing.T, s *store.Store, dir string) {
 	if line = snapshotJudge(t, s, dir); line["status"] != "한도 도달" {
 		t.Fatalf("after child reset: %+v", line)
 	}
-	// Off or keyless Jev keeps its used rows visible with that status (§17.43).
+	// Off or keyless Jev keeps its used rows visible with that status (§17.44).
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "judge.json"), `{"enabled":false}`)
 	if line = snapshotJudge(t, s, dir); line["status"] != "꺼짐" {
 		t.Fatalf("off: %+v", line)
