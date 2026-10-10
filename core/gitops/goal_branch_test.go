@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -20,27 +21,24 @@ func TestGoalDesignRejectsLinks(t *testing.T) {
 			if name == "docs/design/g1.md" {
 				target = filepath.Join(outside, "g1.md")
 			}
-			link := filepath.Join(dir, filepath.FromSlash(name))
-			if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
+			// Store a real Git link without requiring OS symlink privileges.
+			// core.symlinks=false also exercises checkouts that materialize links
+			// as ordinary files; filesystem type checks alone miss that case.
+			gitTest(t, dir, "config", "core.symlinks", "false")
+			put(t, dir, name, target)
+			oid, err := r.run(context.Background(), dir, strings.NewReader(target), nil, "hash-object", "-w", "--stdin")
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink(target, link); err != nil {
-				t.Fatalf("required symlink fixture could not be created: %v", err)
-			}
-			gitTest(t, dir, "config", "core.symlinks", "true")
-			gitTest(t, dir, "add", "--", name)
+			gitTest(t, dir, "update-index", "--add", "--cacheinfo", "120000", strings.TrimSpace(string(oid)), name)
 			gitTest(t, dir, "commit", "-m", "linked design path")
 			start := gitTest(t, dir, "rev-parse", "HEAD")
 			tree, err := r.PrepareGoalDesign(context.Background(), start)
 			if err != nil {
 				t.Fatal(err)
 			}
-			info, err := os.Lstat(filepath.Join(tree, filepath.FromSlash(name)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if info.Mode()&os.ModeSymlink == 0 {
-				t.Fatal("checkout did not materialize a symlink")
+			if entry := gitTest(t, tree, "ls-files", "--stage", "--", name); !strings.HasPrefix(entry, "120000 ") {
+				t.Fatalf("checkout lost Git link entry: %s", entry)
 			}
 			if _, err := r.CommitGoalDesign(context.Background(), tree, "g1", "new design"); err == nil {
 				t.Fatal("accepted linked design path")
@@ -54,8 +52,11 @@ func TestGoalDesignRejectsLinks(t *testing.T) {
 			if gitTest(t, tree, "rev-parse", "HEAD") != start || gitTest(t, dir, "rev-parse", "main") != start {
 				t.Fatal("rejected design changed a commit")
 			}
-			if got, err := os.Readlink(link); err != nil || got != target {
-				t.Fatal("primary checkout link changed")
+			for _, path := range []string{dir, tree} {
+				data, err := os.ReadFile(filepath.Join(path, filepath.FromSlash(name)))
+				if err != nil || string(data) != target {
+					t.Fatalf("link placeholder changed: %q %v", data, err)
+				}
 			}
 		})
 	}

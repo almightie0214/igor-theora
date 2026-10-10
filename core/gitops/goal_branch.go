@@ -131,6 +131,9 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 		return "", err
 	}
 	rel := "docs/design/" + goal + ".md"
+	if err := r.designIndex(ctx, path, rel); err != nil {
+		return "", err
+	}
 	if err := writeGoalDesign(path, rel, body); err != nil {
 		return "", err
 	}
@@ -150,6 +153,26 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 	}
 	out, err := r.run(ctx, path, nil, nil, "rev-parse", "HEAD")
 	return strings.TrimSpace(string(out)), err
+}
+
+// designIndex rejects tracked links even on checkouts with core.symlinks=false.
+// Such entries look like ordinary files to the filesystem, but are still links
+// in the design's source tree and must not be replaced with design contents.
+func (r *Repo) designIndex(ctx context.Context, path, rel string) error {
+	out, err := r.run(ctx, path, nil, nil, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", "docs", "docs/design", rel)
+	if err != nil {
+		return err
+	}
+	for _, entry := range nulNames(out) {
+		header, name, _ := strings.Cut(entry, "\t")
+		if name != "docs" && name != "docs/design" && name != rel {
+			continue
+		}
+		if strings.HasPrefix(header, "120000 ") {
+			return errors.New("design path must not contain tracked links")
+		}
+	}
+	return nil
 }
 
 // Root confines operations even if a path changes after inspection. Replacing
