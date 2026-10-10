@@ -203,7 +203,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
 	}
 	return engine.Deps{
-		Judge: judge, Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
+		Judge: judge, JudgeSettings: cfg.Judge, Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],

@@ -199,7 +199,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		if err != nil {
 			return 1, err
 		}
-		err = usageOutput(ctx, s, a.values, out)
+		err = usageOutput(ctx, s, a.values, out, cfg.Project.Path)
 		err = errors.Join(err, s.Close())
 		return commandCode(err), err
 	}

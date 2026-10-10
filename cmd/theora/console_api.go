@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -133,7 +134,7 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 	case "/api/settings/models":
 		value, err = (&consoleControl{project: project, models: consoleModels}).settingsModels(r.Context())
 	case "/api/usage":
-		value, err = consoleUsage(r.Context(), s, r.URL.Query().Get("by"))
+		value, err = consoleUsage(r.Context(), s, project, r.URL.Query().Get("by"))
 	case "/api/done":
 		value, err = consoleDone(r.Context(), s, r.URL.Query())
 	default:
@@ -234,7 +235,32 @@ func consoleDone(ctx context.Context, s *store.Store, query url.Values) (console
 	return consoleRow{"rows": rows[start:min(start+50, total)], "total": total, "page": page}, nil
 }
 
-func consoleUsage(ctx context.Context, s *store.Store, by string) (consoleRow, error) {
+func consoleUsage(ctx context.Context, s *store.Store, project, by string) (consoleRow, error) {
+	result, err := consoleUsageRows(ctx, s, by)
+	if err != nil {
+		return nil, err
+	}
+	judge := projectJudge(project)
+	view, err := judgeView(ctx, s, judge, project, time.Now())
+	result["judge"] = view
+	if err != nil || view == nil || by != "" && by != "goal" {
+		return result, err
+	}
+	// Goal rows carry their Jev estimate; other tabs show only the Jev table.
+	jev, err := s.JudgeUsageBy(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var all int64
+	for _, row := range result["rows"].([]consoleRow) {
+		input := jev[row["id"].(string)].InputTokens
+		row["jev"], all = judgeCostText(judge.Cost(input)), all+input
+	}
+	result["total"].(consoleRow)["jev"] = judgeCostText(judge.Cost(all))
+	return result, nil
+}
+
+func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRow, error) {
 	if by == "model" {
 		return consoleModelUsage(ctx, s)
 	}

@@ -38,6 +38,9 @@ func TestJudgeConfigOptIn(t *testing.T) {
 		{`{"provider":"typesafe","model":"jev","url":"ftp://host/systemone"}`, false},
 		{`{"provider":"typesafe","model":"jev","url":"https:///path"}`, false},
 		{`{"provider":"typesafe","model":"jev","unknown":true}`, false},
+		{`{"provider":"typesafe","model":"jev","usd_per_million_input":0,"monthly_usd_cap":5}`, true},
+		{`{"provider":"typesafe","model":"jev","usd_per_million_input":-0.1}`, false},
+		{`{"provider":"typesafe","model":"jev","monthly_usd_cap":-1}`, false},
 		{`null`, false},
 	}
 	for _, tc := range cases {

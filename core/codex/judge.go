@@ -28,6 +28,15 @@ type JudgeUsage struct {
 	InputTokens int `json:"input_tokens"`
 }
 
+// JudgeStatusError is a non-2xx judge response. Callers stop judging on 401;
+// 429 and 529 fail only that request. The text holds no key.
+type JudgeStatusError struct {
+	Status int
+	text   string
+}
+
+func (e *JudgeStatusError) Error() string { return e.text }
+
 type noulQuestion struct {
 	Type         string            `json:"type"`
 	Instructions string            `json:"instructions"`
@@ -128,7 +137,7 @@ func (j Judge) post(ctx context.Context, body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("read judge response failed")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, j.responseError(fmt.Sprintf("HTTP %d", resp.StatusCode), data)
+		return nil, &JudgeStatusError{Status: resp.StatusCode, text: j.responseError(fmt.Sprintf("HTTP %d", resp.StatusCode), data).Error()}
 	}
 	if len(data) > 2*1024*1024 {
 		return nil, j.responseError("response too large", data)
