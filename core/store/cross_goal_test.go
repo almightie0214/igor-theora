@@ -217,7 +217,7 @@ func seedOldEdges(t *testing.T, path string) {
 
 func assertEdgesRebuilt(t *testing.T, s *Store) {
 	edges, err := s.Edges(context.Background(), "g")
-	if err != nil || !reflect.DeepEqual(edges, []graph.Edge{{"g", "g", "a", "b"}, {"g", "g", "b", "c"}}) {
+	if err != nil || !reflect.DeepEqual(edges, []graph.Edge{{GoalID: "g", FromGoal: "g", From: "a", To: "b"}, {GoalID: "g", FromGoal: "g", From: "b", To: "c"}}) {
 		t.Fatalf("edges=%+v err=%v", edges, err)
 	}
 	var foreignKeys, sourceKeys, primaryKeys int
