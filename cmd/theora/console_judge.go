@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 )
@@ -48,4 +49,28 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 		return nil, 500, errors.New("TypeSafe 키 저장 실패")
 	}
 	return consoleRow{}, 200, nil
+}
+
+// judgeSet deletes the key or writes the judge.json toggle (§17.43); the
+// running engine reads both on its next judge call.
+func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, error) {
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if decodeConsole(data, &input) != nil || (path == "/judge/enabled") != (input.Enabled != nil) {
+		return nil, 400, errors.New("Jev 요청 형식 오류")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	dir := filepath.Join(c.project, ".theora", "config")
+	if path == "/judge/delete" {
+		if err := os.Remove(filepath.Join(dir, "typesafe-auth.json")); err != nil && !os.IsNotExist(err) {
+			return nil, 500, errors.New("TypeSafe 키 삭제 실패")
+		}
+		return consoleRow{}, 200, nil
+	}
+	if writeConfigJSON(dir, "judge.json", map[string]bool{"enabled": *input.Enabled}) != nil {
+		return nil, 500, errors.New("Jev 설정 저장 실패")
+	}
+	return consoleRow{"enabled": *input.Enabled}, 200, nil
 }

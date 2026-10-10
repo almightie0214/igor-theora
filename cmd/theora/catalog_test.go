@@ -38,10 +38,7 @@ func localRunDeps(t *testing.T, ctx context.Context, cfg config.Config, logger *
 			file.current = codex.NewClient(file.auth, codex.Options{ModelsURL: server.URL, CatalogURL: server.URL})
 		}
 	}
-	judge, err := runJudge(cfg)
-	if err != nil {
-		return engine.Deps{}, nil, err
-	}
+	judge := runJudge(cfg)
 	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return engine.Deps{}, nil, err

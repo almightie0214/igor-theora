@@ -48,12 +48,40 @@ func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, ru
 	}
 }
 
+// judgeReady reports whether a judge is set and, when it reads its toggle and
+// key live (§17.43), whether it is on with a key; otherwise calls fail open.
+func (e *Engine) judgeReady() bool {
+	if e.deps.Judge == nil {
+		return false
+	}
+	live, ok := e.deps.Judge.(interface{ Ready() bool })
+	return !ok || live.Ready()
+}
+
+// judgeRevision identifies the current key without exposing it; "" when the
+// judge does not read its key live.
+func (e *Engine) judgeRevision() string {
+	if live, ok := e.deps.Judge.(interface{ Revision() string }); ok {
+		return live.Revision()
+	}
+	return ""
+}
+
 func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) error {
 	e.judgeMu.Lock()
-	stopped := e.judgeStopped
+	stopped := e.judgeStopped && e.judgeStoppedKey == e.judgeRevision()
+	rekeyed := e.judgeStopped && !stopped
+	e.judgeStopped = stopped
 	e.judgeMu.Unlock()
 	if stopped {
 		return errJudgeUnauthorized
+	}
+	if rekeyed {
+		e.deps.Logger.Info("judge restarted after key change", "task", task, "run", runID)
+		e.stateMu.Lock()
+		e.state.JudgeUnauthorized = nil
+		e.writeStateLocked()
+		e.stateMu.Unlock()
 	}
 	settings := e.deps.JudgeSettings
 	if settings == nil || settings.MonthlyUSDCap <= 0 {
@@ -82,12 +110,12 @@ func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) error
 func (e *Engine) judgeStop(task string, runID int64) {
 	e.judgeMu.Lock()
 	already := e.judgeStopped
-	e.judgeStopped = true
+	e.judgeStopped, e.judgeStoppedKey = true, e.judgeRevision()
 	e.judgeMu.Unlock()
 	if already {
 		return
 	}
-	e.deps.Logger.Warn("judge stopped until engine exit", "task", task, "run", runID, "reason", "HTTP 401")
+	e.deps.Logger.Warn("judge stopped until the key changes", "task", task, "run", runID, "reason", "HTTP 401")
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
 	at := e.deps.Clock.Now().UTC()

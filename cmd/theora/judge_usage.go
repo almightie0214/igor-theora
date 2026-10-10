@@ -17,6 +17,9 @@ import (
 // The TypeSafe balance has no API (§17.35-3); only its console is linked.
 const judgeConsoleURL = "https://console.typesafe.ai/usage"
 
+// judgeConsoleHome is the settings card link; offline assets carry no URLs.
+const judgeConsoleHome = "https://console.typesafe.ai"
+
 func judgeCostText(usd float64) string { return fmt.Sprintf("$%.4f", usd) }
 
 // projectJudge reads judge pricing for displays; an unreadable config prices by default.
@@ -28,10 +31,11 @@ func projectJudge(project string) *config.Judge {
 	return cfg.Judge
 }
 
-// judgeView is the Jev (TypeSafe) row: nil when judge is neither configured nor used.
+// judgeView is the Jev (TypeSafe) row: nil when Jev is neither active nor used.
 func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project string, now time.Time) (consoleRow, error) {
+	judge = judgeSettings(judge)
 	totals, err := s.JudgeTotals(ctx, now)
-	if err != nil || judge == nil && totals.All.Requests == 0 {
+	if err != nil || !judgeActive(project, judge) && totals.All.Requests == 0 {
 		return nil, err
 	}
 	period := func(t store.JudgeTotal) consoleRow {
@@ -39,16 +43,21 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	}
 	row := consoleRow{"name": "Jev (TypeSafe)", "today": period(totals.Today), "month": period(totals.Month), "all": period(totals.All),
 		"cap": "", "percent": nil, "status": "정상", "url": judgeConsoleURL}
-	if judge != nil && judge.MonthlyUSDCap > 0 {
+	if judge.MonthlyUSDCap > 0 {
 		row["cap"] = "$" + strconv.FormatFloat(judge.MonthlyUSDCap, 'f', -1, 64)
 		row["percent"] = int(math.Round(100 * judge.Cost(totals.Month.InputTokens) / judge.MonthlyUSDCap))
 	}
 	if judge.Capped(totals.Month.InputTokens) {
 		row["status"] = "한도 도달"
 	}
-	// A 401 stops judging until the engine child exits; the child records it in run.state.
+	// A 401 stops judging until the key changes; the child records it in run.state.
 	if state, err := readRunState(project); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
 		row["status"] = "인증 오류 (HTTP 401)"
+	}
+	if !judgeEnabled(project) {
+		row["status"] = "꺼짐"
+	} else if !judgeActive(project, judge) {
+		row["status"] = "키 없음"
 	}
 	return row, nil
 }

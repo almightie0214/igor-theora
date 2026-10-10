@@ -140,7 +140,7 @@ type curatorJudge struct {
 func (e *Engine) newCuratorJudge(ctx context.Context, types []lessonType) *curatorJudge {
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, curatorJudgeLimit)
 	j := &curatorJudge{e: e, ctx: bounded, cancel: cancel}
-	if e.deps.Judge == nil {
+	if !e.judgeReady() {
 		return j
 	}
 	if err := e.judgeAdmit(ctx, curatorPrefix, 0); err != nil {
