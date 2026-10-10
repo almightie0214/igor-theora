@@ -1,4 +1,4 @@
-<!-- theora-lessons through=1804.1 -->
+<!-- theora-lessons through=1828.0 -->
 # Lessons
 
 Recurring mistakes found by past reviews of this repository, grouped by failure mode. Use them as a checklist while planning and testing. They are not facts about the current code; the repository is the source of truth.
@@ -48,10 +48,10 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not invent an undocumented limit, restrict an explicit disabling value to singleton collections, accept partially matching syntax, or perform unchecked arithmetic at the representation boundary.
 - Fix: Validate the complete specified syntax and distinguish omitted configuration, incomplete input, explicit disablement, and explicitly invalid configuration. Support the full specified domain regardless of collection size while checking representability before arithmetic and preserving existing state on exhaustion.
 
-## explicit_constraint_violation (5)
-- When: The Task states explicit restrictions on editable paths, quantitative acceptance limits, or implementation and testing mechanisms.
-- Don't: Do not treat passing checks, functional necessity, or a changed baseline as permission to override a restriction or rewrite its acceptance rule to make an out-of-bounds result pass.
-- Fix: Audit against the original limits and authorized edits even when automated checks pass; use permitted mechanisms and keep synchronization state on its owning instance, shared across derived instances as needed rather than stored globally. Keep measurement-only edits factual and separate from normative rules; report overruns or required out-of-scope changes and obtain explicit authorization before relaxing limits or scope, preserving required behavior and assertions.
+## explicit_constraint_violation (6)
+- When: The Task states explicit restrictions on editable paths or content, quantitative acceptance limits, or implementation and testing mechanisms.
+- Don't: Do not treat passing checks, functional necessity, merge-conflict resolution, or a changed baseline as permission to exceed authorized edits, reorder otherwise unchanged content, or rewrite acceptance rules to make an out-of-bounds result pass.
+- Fix: Audit the final diff against the original limits and authorized edits even when automated checks pass, preserving surrounding content and ordering when only values may change; use permitted mechanisms and keep synchronization state on its owning instance, shared across derived instances as needed rather than stored globally. Keep measurement-only edits factual and separate from normative rules; report overruns or required out-of-scope changes and obtain explicit authorization before relaxing limits or scope, preserving required behavior and assertions.
 
 ## external_boundary_leakage (3)
 - When: The Task introduces or refactors a boundary between test or public-facing code and host-environment operations.
