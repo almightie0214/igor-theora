@@ -1,0 +1,20 @@
+{
+  "id": "p2-engine-split-2",
+  "title": "engine 분할 2단계 (§17.45)",
+  "summary": "core/engine의 release 흐름(시작 판정·reset·run 단계)을 core/release의 Runner로 옮긴다. release가 정의하는 Host interface를 engine이 어댑터로 만족하고, goroutine·job 슬롯은 engine에 남으며 동작은 바뀌지 않는다 (§17.45)",
+  "spec": "설계는 DESIGN §17.45이며 범위·수출 이름·완료 조건·변경 허용 경로는 그 절이 정본이다. 목적은 engine의 구조와 agent 읽기 비용(§12)이고 동작 변경이 아니다: 같은 입력에서 run 행, run 결과 JSON, note·tool_call·tool_result event payload와 순서, PR 제목·본문·코멘트·fix Goal, run.state의 push_failed·auth_paused, release 시작·건너뜀·재시도 판정은 지금과 같아야 한다. 옮기는 코드는 고치지 않고 옮기며, 절이 정한 이름·구조 교체 밖의 리팩터링·정리·다음 단계(maestro, restart·inherit 이동)를 하지 않는다. interface는 소비자(core/release)가 정의하고(Host·Git·Hosting·Clock) engine의 Hosting은 지우지 않는다(§3.2, §17.45-1). 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않고 core/release에서 time.Now를 부르지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 core/release·core/policy의 go test와 engine의 release·rebuild 테스트(-run 'Release|Rebuild')만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
+  "tasks": [
+    {
+      "id": "release-flow-package",
+      "title": "release 흐름을 core/release로 옮기기",
+      "spec": "읽을 DESIGN 절: §17.45 전체(정본), §17.43-2·3(1단계에서 만든 core/release와 이름), §2.2, §3.1·§3.2·§3.4. 규칙: (1) core/release/host.go에 Host(CanStart·Gate·Review·Finish·RemoveTree·PushState)·Git(10)·Hosting(6)·Clock(2) interface를 §17.45-1대로 정의하고 var _ Hosting = gitops.GitHub{}를 둔다. (2) core/release/runner.go: Runner{Store, Git, Hosting, Clock, Logger, Host, ProjectPath, Branch, ReleaseBranch, State}, State(수출하지 않는 필드 finishedGoals·pending·changed·startup·retried), Path·Reset·Next(ctx, busy) (Target, bool, error)·Release(ctx, Target, started)를 §17.45-2대로 쓴다. 몸체는 지금의 release.go·runRelease에서 goroutine 시작만 뺀 것이다. (3) core/release/run.go·input.go: Run{Task, Round, RunID, Worktree, Base, Candidate, Result, Usage}, Result, HeadBranch와 §17.45-3의 수출하지 않는 Runner 메서드들. releaseGate는 note·RemoveTree·AddWorktree 뒤 Host.Gate, releaseReview는 Prior·note 뒤 Host.Review(usage를 err 확인 앞에 r.Usage에 쓴다), 끝은 errors.Join(Host.Finish, Host.RemoveTree)다. (4) core/engine/release.go만 남긴다: releaser()(호출마다 e.deps로 Runner를 만들고 State는 &e.releaseState), resetRelease·checkRelease(Next 뒤 지금의 goroutine·maestroJob 코드 그대로, started는 j.mu 아래 j.runID 쓰기)·collectRelease, releaseHost{e}의 CanStart·Gate·Review·Finish·RemoveTree·PushState를 §17.45-4대로 쓴다. release_input.go·release_run.go는 지운다. types.go는 release 상태 필드 다섯을 releaseState release.State 하나로 바꾸고 release *maestroJob은 그대로 둔다. (5) 테스트: core/release/runner_test.go에 TestNextObservesEveryTick·TestRunPassesAndMerges·TestRunGateFailOpensFixGoal·TestRunProviderRejectedReachesFinish를 §17.45 완료 조건대로 쓴다(가짜 Host·Git·Hosting·Clock은 파일 안, store는 실제). engine 테스트는 release_fixture_test.go의 releaseValue 타입 이름과 release_test.go의 f.e.releasePath() 두 곳만 f.e.releaser().Path()로 바꾸고 나머지는 바꾸지 않는다. (6) core/policy: allowedImport의 core/release에 gitops를 더하고 TestPolicyImports에 release_gitops(허용) 사례를 더한다. 패키지 수 12 그대로, 패키지 상한은 옮긴 뒤 engine 측정값으로 내리고 합계 상한은 측정값으로 고친다(§17.43 뒤 합계 +120 이하). (7) DESIGN: §2.1의 core/release 설명 한 줄과 패키지 수 문장(§17.45-6의 문장으로), §2.2 방향 블록(release → agent, gate, gitops, graph, store), §3.1의 측정한 상한(이전 값 기록), §3.2의 Host 문장, §17.45에 측정값만 적는다.",
+      "deps": [],
+      "touches": [
+        "core/release/",
+        "core/engine/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
