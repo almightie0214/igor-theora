@@ -68,6 +68,8 @@ func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
 func TestPushFailureKeepsTaskDone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	// Isolate publication warnings from the optional local digest read.
+	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\n")
 	g, _ := attachPushGit(f, true)
 	argv := childArgs("fail")
 	err := exec.Command(argv[0], argv[1:]...).Run()
