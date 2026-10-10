@@ -1,12 +1,12 @@
-<!-- theora-lessons through=1843.0 -->
+<!-- theora-lessons through=1858.1 -->
 # Lessons
 
 Recurring mistakes found by past reviews of this repository, grouped by failure mode. Use them as a checklist while planning and testing. They are not facts about the current code; the repository is the source of truth.
 
-## non_discriminating_tests (16)
+## non_discriminating_tests (17)
 - When: The Task requires a regression test for a specific behavior or invariant.
-- Don't: Do not count a test as coverage when it checks only a helper, response, nearby string, reconciled view, or scenario that bypasses the required failure or persistence path.
-- Fix: Exercise the actual required path with fixtures that force the relevant boundary, and assert every specified downstream result, including both memory and durable storage when propagation is required. Confirm that removing the protected behavior would fail the test; static checks must connect the full required condition to its effect.
+- Don't: Do not count a test as coverage when it checks only a helper, freshly rebuilt inputs instead of inputs actually consumed, a response, nearby string, reconciled view, or scenario that bypasses the required failure or persistence path.
+- Fix: Exercise the actual required path with fixtures that force the relevant boundary, and assert every specified downstream result, including both memory and durable storage when propagation is required; for configuration changes, capture the inputs used by the actual operation rather than rebuilding expected inputs during its callback. Confirm that removing the protected behavior or reusing stale inputs would fail the test; static checks must connect the full required condition to its effect.
 
 ## unsupported_verification_claims (15)
 - When: The Task explicitly requires measured results or raw execution evidence for named verification commands.
@@ -33,10 +33,10 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not cover only common returns, abandon acquired resources when partial setup fails before ownership handoff, equate an acknowledgement with completion, retain lifecycle-scoped errors into a new lifecycle, repeat unchanged-failure warnings, or promote a request-local failure into a batch-wide stop.
 - Fix: Cover every exit and lifecycle boundary: establish cleanup as soon as a resource is acquired, retain it until ownership transfers successfully, clear scoped status on restart, and deduplicate warnings by failure identity or change. Distinguish temporary from permanent failures and request-local from shared fatal conditions, allowing later independent work to proceed or retry as specified.
 
-## representation_misinterpretation (22)
+## representation_misinterpretation (23)
 - When: The Task specifies interpretation or representation of data in validation, diagnostics, views, or documentation, or changes a contract recorded there.
-- Don't: Do not substitute normalized data for raw-input limits, unfinished enrichment for confirmed absence, generic errors for known causes, zeroed failure records for collected usage, or stale descriptions, pre-rename references, and unamended stored specifications for the current contract.
-- Fix: Use the actual producer and consumer schema and semantic source, enforcing raw limits before normalization and distinguishing not-yet-loaded, absent, explicit, null, array, and main versus auxiliary values. Preserve usage and safe failure causes, distinguish cancellation from an expired deadline, and verify records, views, ordering, fallbacks, documentation, and reusable specifications against the authoritative contract; trace references after interface changes and approved amendments, update those in scope, and report out-of-scope corrections for authorized follow-up.
+- Don't: Do not substitute normalized data for raw-input limits, unfinished enrichment for confirmed absence, generic errors for known causes, zeroed failure records for collected usage, current configuration for an earlier operation's identity, or stale descriptions, pre-rename references, and unamended stored specifications for the current contract.
+- Fix: Use the actual producer and consumer schema and semantic source, enforcing raw limits before normalization and distinguishing not-yet-loaded, absent, explicit, null, array, and main versus auxiliary values; capture operation identity at start and use it in later diagnostics even after configuration changes. Preserve usage and safe failure causes, distinguish cancellation from an expired deadline, and verify records, views, ordering, fallbacks, documentation, and reusable specifications against the authoritative contract; trace references after interface changes and approved amendments, update those in scope, and report out-of-scope corrections for authorized follow-up.
 
 ## non_atomic_async_state (11)
 - When: The Task requires coordinating concurrent operations that read or update shared state.
