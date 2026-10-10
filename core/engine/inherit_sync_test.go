@@ -12,6 +12,7 @@ import (
 )
 
 func TestInheritKeepsWorktreeOnConflict(t *testing.T) {
+	t.Parallel()
 	f, _ := syncFixture(t)
 	f.e.deps.Limits.MaxAttempts = 2
 	a, intent := seedCaptureSync(t, f, "before_merge")

@@ -13,6 +13,7 @@ import (
 )
 
 func TestCaptureSyncSkipsMergedGate(t *testing.T) {
+	t.Parallel()
 	f, g := syncFixture(t)
 	var head string
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -47,17 +48,19 @@ func TestCaptureSyncSkipsMergedGate(t *testing.T) {
 }
 
 func TestCaptureSyncConflictOpensRound(t *testing.T) {
+	t.Parallel()
 	t.Run("ordinary", checkCaptureConflict)
 	t.Run("unchanged_fix_before_replacement_note", checkUnchangedCaptureSync)
 	for _, point := range []string{"before_note", "before_merge", "conflict", "clean"} {
-		t.Run(point, func(t *testing.T) { checkCaptureSyncBoundary(t, point) })
+		t.Run(point, func(t *testing.T) { t.Parallel(); checkCaptureSyncBoundary(t, point) })
 	}
 	for _, point := range []string{"before_request", "after_request"} {
-		t.Run("second_"+point, func(t *testing.T) { checkCaptureRoundRestart(t, point) })
+		t.Run("second_"+point, func(t *testing.T) { t.Parallel(); checkCaptureRoundRestart(t, point) })
 	}
 }
 
 func checkUnchangedCaptureSync(t *testing.T) {
+	t.Parallel()
 	f, _ := syncFixture(t)
 	a := seedSyncReviewFix(t, f)
 	a.result = a.submit
@@ -103,6 +106,7 @@ func checkUnchangedCaptureSync(t *testing.T) {
 }
 
 func checkCaptureConflict(t *testing.T) {
+	t.Parallel()
 	f, g := syncFixture(t)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

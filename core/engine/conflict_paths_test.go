@@ -14,6 +14,7 @@ import (
 )
 
 func TestConflictRoundCountsExcludeFutureEmptyFix(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []graph.Failure{graph.GateFailed, graph.ReviewRejected, graph.MergedGateFailed} {
 		trigger := store.Run{Stage: "gate", Round: 1, Status: "failed", Failure: kind}
 		if kind == graph.ReviewRejected {
@@ -35,8 +36,10 @@ func TestConflictRoundCountsExcludeFutureEmptyFix(t *testing.T) {
 }
 
 func TestAbortDropsMovedConflictMarkersBeforeSalvageAndCarry(t *testing.T) {
+	t.Parallel()
 	for _, move := range []bool{false, true} {
 		t.Run(map[bool]string{false: "copied", true: "moved"}[move], func(t *testing.T) {
+			t.Parallel()
 			f, _ := newConflictFixture(t)
 			f.write("tracked.md", "before\n")
 			f.gitCmd("add", "tracked.md")
@@ -94,8 +97,10 @@ func TestAbortDropsMovedConflictMarkersBeforeSalvageAndCarry(t *testing.T) {
 }
 
 func TestConflictImplementCommitKeepsEditsAfterRestart(t *testing.T) {
+	t.Parallel()
 	for _, markers := range []bool{false, true} {
 		t.Run(map[bool]string{false: "edited", true: "markers"}[markers], func(t *testing.T) {
+			t.Parallel()
 			f, _ := newConflictFixture(t)
 			a := seedConflictBoundary(t, f)
 			seedConflictStop(t, f, a, "after_request")

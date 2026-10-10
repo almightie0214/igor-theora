@@ -137,6 +137,7 @@ func checkRelevantRanking(t *testing.T, f *fixture, a *attemptState) {
 }
 
 func TestDeclarationHeadsDropBodies(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, line, want string }{
 		{"a.go", `func value() string { return "x" }`, "func value() string"},
 		{"a.go", `type T = "secret" // comment`, "type T"},
