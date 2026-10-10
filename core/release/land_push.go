@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -53,6 +56,11 @@ func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool
 		r.PastHead = value.Head
 		return false, nil
 	}
+	in.Gate, in.GateOutput, err = rn.validatedGate(ctx, prior, r.RunID, value.Head)
+	if err != nil {
+		return false, err
+	}
+	r.GateOutput = in.GateOutput
 	r.Result = value
 	in.RemoteCommit = value.Main
 	if err := rn.Store.SetLandCommits(ctx, r.RunID, r.Base, r.Candidate); err != nil {
@@ -63,6 +71,44 @@ func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool
 	}
 	review := agent.Review{Verdict: "pass", Findings: value.Findings, Summary: "Validated head is already on remote main"}
 	return true, rn.landed(ctx, r, remote, in, review)
+}
+
+// validatedGate reads the gate evidence from the selected land run, not from a
+// later attempt or a Task gate that happened to check the same commit.
+func (rn *Runner) validatedGate(ctx context.Context, prior store.Run, before int64, head string) (gate.Report, string, error) {
+	runs, err := rn.Store.Runs(ctx, graph.TaskRef{GoalID: prior.GoalID, ID: prior.TaskID}, &prior.Attempt)
+	if err != nil {
+		return gate.Report{}, "", err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.ID <= prior.ID || run.ID >= before || run.Stage != "gate" || run.Round != prior.Round || run.Worktree != prior.Worktree || run.CandidateCommit != head {
+			continue
+		}
+		var value struct {
+			Passed   bool   `json:"passed"`
+			Output   string `json:"output"`
+			Commands []struct {
+				Argv     []string `json:"argv"`
+				ExitCode int      `json:"exit_code"`
+			} `json:"commands"`
+		}
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return gate.Report{}, "", fmt.Errorf("read validated gate run %d: %w", run.ID, err)
+		}
+		if run.Status != "succeeded" || !value.Passed {
+			return gate.Report{}, "", fmt.Errorf("validated gate run %d did not pass", run.ID)
+		}
+		report := gate.Report{Passed: value.Passed}
+		for _, command := range value.Commands {
+			if command.ExitCode != 0 {
+				return gate.Report{}, "", fmt.Errorf("validated gate run %d has a failed command", run.ID)
+			}
+			report.Commands = append(report.Commands, gate.CommandResult{Argv: command.Argv, ExitCode: command.ExitCode})
+		}
+		return report, value.Output, nil
+	}
+	return gate.Report{}, "", fmt.Errorf("gate evidence missing for validated land run %d", prior.ID)
 }
 
 func validatedFor(v *Result, r *Run, head string) bool {

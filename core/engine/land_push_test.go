@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -56,11 +57,27 @@ func TestLandDoesNotCompleteUnvalidatedRemoteHead(t *testing.T) {
 	}
 }
 
+func checkAcceptedPushComment(t *testing.T, h *testHosting) {
+	calls, comment := h.snapshot()
+	if !strings.Contains(calls, "comment") {
+		t.Fatal("landing result was not posted", calls)
+	}
+	for _, want := range []string{"## Verdict: PASS", `- ["go" "version"]: exit 0`, `- ["go" "env" "GOVERSION"]: exit 0`} {
+		if !strings.Contains(comment, want) {
+			t.Fatalf("landing comment missing %q:\n%s", want, comment)
+		}
+	}
+	if strings.Contains(comment, "CHANGES_REQUESTED") || strings.Contains(comment, "gate 실패") {
+		t.Fatal("validated landing comment reports a failure", comment)
+	}
+}
+
 func TestLandRestartAfterAcceptedPushAndMergedPR(t *testing.T) {
 	t.Parallel()
 	for _, openRun := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancelled", true: "open run"}[openRun], func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
+			f.setGate([]string{"go", "version"}, []string{"go", "env", "GOVERSION"})
 			prepareRelease(f)
 			head := f.gitCmd("rev-parse", "goal/g1")
 			h := enableRelease(f)
@@ -100,6 +117,7 @@ func TestLandRestartAfterAcceptedPushAndMergedPR(t *testing.T) {
 			if len(runsAt(f.runs("t1"), "gate")) != gates || f.provider.count("/reviewer") != 1 {
 				t.Fatal("validated landing was unnecessarily gated or reviewed again")
 			}
+			checkAcceptedPushComment(t, h)
 		})
 	}
 }
