@@ -3,7 +3,10 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -18,12 +21,65 @@ type publishHosting struct {
 	failTitle         string
 	state             string
 	base, head, title string
+	sent              map[string]string
+	issueBranches     map[string]string
+	invalid           func(error)
+}
+
+// Send a fixed commit, not a branch that may advance during the push.
+// Only completed successful pushes supply mutation expectations.
+type publicationGit struct {
+	Git
+	mu     sync.Mutex
+	h      *publishHosting
+	before func()
+}
+
+func (g *publicationGit) Push(ctx context.Context, remote, branch string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	head, exists, err := g.Git.BranchHead(ctx, branch)
+	if err == nil && !exists {
+		err = errors.New("publication branch is absent")
+	}
+	if err == nil {
+		if g.before != nil {
+			g.before()
+		}
+		err = g.Git.PushCommit(ctx, remote, head, branch)
+	}
+	g.h.mu.Lock()
+	if err == nil {
+		g.h.sent[branch] = head
+	} else {
+		delete(g.h.sent, branch)
+	}
+	g.h.mu.Unlock()
+	return err
+}
+
+func (h *publishHosting) checkPublication(ctx context.Context, branch string) error {
+	h.mu.Lock()
+	head := h.sent[branch]
+	h.mu.Unlock()
+	if head == "" {
+		return errors.New("mutation before successful publication push")
+	}
+	actual := h.f.gitCmd("--git-dir="+h.f.fixtureRemote, "rev-parse", branch)
+	ok, err := h.f.git.IsAncestor(ctx, head, actual)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("remote does not contain publication commit %s", head)
+	}
+	return nil
 }
 
 func (h *publishHosting) CreateIssue(ctx context.Context, title, path string) (int, string, []gitops.CommandResult, error) {
-	// The remote must already contain this Goal before any GitHub mutation.
-	if got := h.f.gitCmd("--git-dir="+h.f.fixtureRemote, "rev-parse", h.head); got != h.f.gitCmd("rev-parse", h.head) {
-		h.f.t.Error("issue created before push")
+	if err := h.checkPublication(ctx, h.issueBranches[title]); err != nil {
+		h.invalid(err)
+		return 0, "", nil, err
 	}
 	n, link, rec, err := h.testHosting.CreateIssue(ctx, title, path)
 	if h.fail == "issue" && (h.failTitle == "" || h.failTitle == title) {
@@ -32,6 +88,10 @@ func (h *publishHosting) CreateIssue(ctx context.Context, title, path string) (i
 	return n, link, rec, err
 }
 func (h *publishHosting) CreatePR(ctx context.Context, base, head, title, path string) (int, string, []gitops.CommandResult, error) {
+	if err := h.checkPublication(ctx, head); err != nil {
+		h.invalid(err)
+		return 0, "", nil, err
+	}
 	h.mu.Lock()
 	h.base, h.head, h.title = base, head, title
 	h.mu.Unlock()
@@ -65,9 +125,150 @@ func (h *publishHosting) PRState(ctx context.Context, n int) (string, []gitops.C
 	return state, rec, err
 }
 func newPublishHosting(f *fixture, goal string) *publishHosting {
-	h := &publishHosting{testHosting: &testHosting{f: f, draft: true}, head: "goal/" + goal}
+	h := &publishHosting{testHosting: &testHosting{f: f, draft: true}, head: "goal/" + goal, sent: make(map[string]string), invalid: func(err error) { f.t.Error(err) }}
+	// CreateIssue has no branch argument. Bind the fixture's Goal titles to
+	// their refs instead of checking whichever Goal happened to push last.
+	h.issueBranches = make(map[string]string)
+	goals, err := f.db.Goals(f.ctx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, item := range goals {
+		if _, exists := h.issueBranches[item.Title]; exists {
+			f.t.Fatal("publication fixture requires distinct Goal titles")
+		}
+		h.issueBranches[item.Title] = "goal/" + item.ID
+	}
+	f.e.deps.Git = &publicationGit{Git: f.e.deps.Git, h: h}
 	f.e.deps.Hosting = h
 	return h
+}
+
+func advancePublicationHead(f *fixture) string {
+	f.gitCmd("checkout", "goal/g1")
+	f.write("later.txt", "Task advanced locally\n")
+	f.gitCmd("add", "later.txt")
+	f.gitCmd("commit", "-m", "Later Task")
+	head := f.gitCmd("rev-parse", "goal/g1")
+	f.gitCmd("checkout", "main")
+	return head
+}
+
+func TestPublicationPushKeepsSentHead(t *testing.T) {
+	t.Parallel()
+	for _, advanceRemote := range []bool{false, true} {
+		t.Run(fmt.Sprint(advanceRemote), func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			f.gitCmd("branch", "goal/g1", f.base)
+			h := newPublishHosting(f, "g1")
+			g := f.e.deps.Git.(*publicationGit)
+			var next string
+			g.before = func() { next = advancePublicationHead(f) }
+			if err := g.Push(f.ctx, "fixture", "goal/g1"); err != nil {
+				t.Fatal(err)
+			}
+			if next == f.base || h.sent["goal/g1"] != f.base {
+				t.Fatal("push did not retain its input head")
+			}
+			if got := f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "goal/g1"); got != f.base {
+				t.Fatalf("push sent moving head %s", got)
+			}
+			if advanceRemote {
+				// A later push must not become the expected publication input.
+				if err := f.git.PushCommit(f.ctx, "fixture", next, "goal/g1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.write("card.md", "Publication card")
+			path := filepath.Join(f.dir, "card.md")
+			if n, _, _, err := h.CreateIssue(f.ctx, "Fixture", path); err != nil || n != 9 {
+				t.Fatalf("issue after valid push: %d %v", n, err)
+			}
+			if n, _, _, err := h.CreatePR(f.ctx, "main", "goal/g1", "Goal", path); err != nil || n != 7 {
+				t.Fatalf("PR after valid push: %d %v", n, err)
+			}
+			if h.sent["goal/g1"] != f.base {
+				t.Fatal("mutation replaced the expected head")
+			}
+		})
+	}
+}
+
+func TestPublicationRejectsPushOrderViolations(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"missing", "failed", "early", "remote-loss"} {
+		for _, mutation := range []string{"issue", "pr"} {
+			t.Run(mode+"/"+mutation, func(t *testing.T) {
+				f := newFixture(t, oneTask(), nil)
+				f.gitCmd("branch", "goal/g1", f.base)
+				// Even an already matching remote must not substitute for a push.
+				if err := f.git.PushCommit(f.ctx, "fixture", f.base, "goal/g1"); err != nil {
+					t.Fatal(err)
+				}
+				h := newPublishHosting(f, "g1")
+				g := f.e.deps.Git.(*publicationGit)
+				f.write("card.md", "Publication card")
+				var invalid []error
+				h.invalid = func(err error) { invalid = append(invalid, err) }
+				attempt := func() {
+					n, err := publicationMutation(f, h, mutation)
+					if n != 0 || err == nil {
+						t.Fatalf("%s allowed %s mutation: %d %v", mode, mutation, n, err)
+					}
+				}
+				arrangePublicationViolation(t, f, g, mode, attempt)
+				if mode != "early" {
+					attempt()
+				}
+				calls, _ := h.snapshot()
+				if len(invalid) != 1 || calls != "" {
+					t.Fatalf("invalid mutation was not rejected before hosting: errors=%v calls=%s", invalid, calls)
+				}
+			})
+		}
+	}
+}
+
+func publicationMutation(f *fixture, h *publishHosting, mutation string) (int, error) {
+	path := filepath.Join(f.dir, "card.md")
+	if mutation == "issue" {
+		n, _, _, err := h.CreateIssue(f.ctx, "Fixture", path)
+		return n, err
+	}
+	n, _, _, err := h.CreatePR(f.ctx, "main", "goal/g1", "Goal", path)
+	return n, err
+}
+
+func arrangePublicationViolation(t *testing.T, f *fixture, g *publicationGit, mode string, attempt func()) {
+	switch mode {
+	case "missing":
+		// Another Goal's successful push cannot authorize this mutation.
+		f.gitCmd("branch", "goal/other", f.base)
+		if err := g.Push(f.ctx, "fixture", "goal/other"); err != nil {
+			t.Fatal(err)
+		}
+		return
+	case "failed":
+		if err := g.Push(f.ctx, "fixture", "goal/g1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.Push(f.ctx, "absent-remote", "goal/g1"); err == nil {
+			t.Fatal("push unexpectedly succeeded")
+		}
+	case "early":
+		g.before = attempt
+		if err := g.Push(f.ctx, "fixture", "goal/g1"); err != nil {
+			t.Fatal(err)
+		}
+	case "remote-loss":
+		advancePublicationHead(f)
+		if err := g.Push(f.ctx, "fixture", "goal/g1"); err != nil {
+			t.Fatal(err)
+		}
+		f.gitCmd("--git-dir="+f.fixtureRemote, "update-ref", "refs/heads/goal/g1", f.base)
+	default:
+		t.Fatal("unknown violation")
+	}
 }
 
 func TestE2EPublishOpensIssueAndDraftPR(t *testing.T) {
@@ -144,7 +345,7 @@ func TestE2EPublishFailureDoesNotBlockTasks(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			h := newPublishHosting(f, "g1")
 			h.fail = which
-			g := &pushGit{Git: f.git, engine: f.e}
+			g := &pushGit{Git: f.e.deps.Git, engine: f.e}
 			if which == "push" {
 				g.pushErr = errors.New("push fixture failure")
 				f.e.deps.Git = g
