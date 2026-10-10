@@ -1,7 +1,7 @@
 {
   "id": "p2-rebuild-main",
   "title": "재빌드는 main을 따른다",
-  "summary": "release_branch가 있으면 재빌드 판정 head를 로컬 release 브랜치로 바꾸고, release 병합 뒤 로컬 main을 앞으로 옮긴다. 앞으로만 재빌드한다",
+  "summary": "release_branch가 있으면 재빌드 판정 head를 로컬 release 브랜치로 바꾸고, release 병합 뒤 로컬 main을 앞으로 옮긴다. 앞으로만 재빌드하고 산출물 revision은 엔진이 적는다",
   "spec": "설계는 docs/design/p2-rebuild-main.md이며 규칙·완료 조건·변경 허용 경로는 그 파일이 정본이다. 목적은 재빌드가 main(release 브랜치)에 병합될 때만 일어나게 해, 엔진 동작을 바꾸는 여러 Task짜리 Goal이 자기 중간 상태로 돌지 않게 하는 것이다. 그 밖의 재빌드 규칙(§17.5·§17.10)과 release 절차(§17.9·§17.27·§17.45)는 바꾸지 않는다. interface는 소비자가 정의하고 패키지 간 interface를 수출하지 않는다(§3.2, core/release의 Host·Git·Hosting은 §17.45의 정의를 따른다). 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 core/release와 engine의 새 테스트(-run 'Rebuild|ReleaseAdvances')만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider·GitHub 네트워크를 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
   "tasks": [
     {
@@ -9,17 +9,16 @@
       "title": "재빌드 head를 release 브랜치로, 병합 뒤 로컬 전진",
       "deps": [],
       "touches": [
-        "core/engine/rebuild.go",
-        "core/engine/release.go",
+        "core/engine/rebuild",
+        "core/engine/release",
         "core/engine/types.go",
         "core/engine/fixture_test.go",
-        "core/engine/rebuild_main_test.go",
         "core/release/",
-        "core/gitops/integration.go",
+        "core/gitops/",
         "core/policy/",
         "docs/core/DESIGN.md"
       ],
-      "spec": "읽을 곳: docs/design/p2-rebuild-main.md 전체(정본), DESIGN §17.5·§17.10(재빌드·교체), §17.9 절차 7과 시작 조건 (b), §4.3-6-3(주 checkout ff-only와 CAS), §17.45(core/release Runner·Host), §3.1·§3.2. 새 E2E 테스트는 core/engine/rebuild_main_test.go에 둔다.\n\nTask 하나 **`rebuild-main`**. 예상 production 변경 약 120줄. §3.1 상한에 막히면 측정값으로 올리고 `core/policy`의 값과 DESIGN §3.1 기록을 고친다. 테스트는 실제 gh·GitHub·운영 `.theora/`를 쓰지 않는다 (fake Hosting, 임시 저장소와 bare remote).\n\n완료 조건 테스트:\n- `TestE2ERebuildWatchesReleaseBranch`: release_branch가 있으면 core/p2 병합으로는 빌드하지 않고, release 병합 뒤 로컬 release 브랜치가 전진하면 빌드한다.\n- `TestE2EReleaseAdvancesLocalReleaseBranch`: 병합 성공 뒤 fetch·전진. 체크아웃돼 있으면 ff-only, 없으면 CAS. 실패는 WARN이고 run 결과(`merged_commit`)는 그대로.\n- `TestE2ERebuildSkipsOlderHead`: 판정 head가 바이너리 revision의 자손이 아니면 빌드하지 않고 WARN은 한 번.\n- `TestE2ERebuildFollowsIntegrationWithoutRelease`: release_branch가 비면 지금 동작 그대로.\n- `go run ./cmd/structurecheck -root .`에 hard finding이 없고 `theora gate` exit 0.\n\n변경 허용 경로: `core/engine/rebuild.go`·`release.go`(adapter)·`types.go`(`Git` interface), `core/release/run.go`·`runner.go`·`host.go`, `core/gitops/integration.go`(다른 브랜치의 체크아웃 판정·CAS가 필요하면), 테스트 `core/engine/rebuild_*_test.go`·`release_*_test.go`·`fixture_test.go`(fake Git만)·`core/release/runner_test.go`·`core/gitops/*_test.go`, `core/policy/*_test.go`(상한 값만), `docs/core/DESIGN.md`(§3.1 상한 기록과 §17.10 머리의 안내 한 줄만).\n\n운영 확인(Goal 뒤 운영 세션): release 병합 뒤 로컬 main이 `origin/main`과 같아졌는지, core/p2 병합으로 재빌드가 일어나지 않는지, 주 checkout을 main으로 옮긴 뒤 다음 release 병합이 재빌드·교체까지 가는지(바이너리 revision == main head) 본다. 근거는 `.theora/evidence/`에 남긴다.\n"
+      "spec": "읽을 곳: docs/design/p2-rebuild-main.md 전체(정본), DESIGN §17.5·§17.10(재빌드·교체), §17.9 절차 7과 시작 조건 (b), §4.3-6-3(주 checkout ff-only와 CAS), §17.45(core/release Runner·Host), §3.1·§3.2. 새 E2E 테스트는 core/engine/rebuild_main_test.go에 둔다 (touches의 core/engine/rebuild 접두가 덮는다).\n\nTask 하나 **`rebuild-main`**. 예상 production 변경 약 150줄. §3.1 상한에 막히면 측정값으로 올리고 `core/policy`의 값과 DESIGN §3.1 기록을 고친다. 테스트는 실제 gh·GitHub·운영 `.theora/`를 쓰지 않는다 (fake Hosting, 임시 저장소와 bare remote).\n\n완료 조건 테스트:\n- `TestE2ERebuildWatchesReleaseBranch`: release_branch가 있으면 core/p2 병합으로는 빌드하지 않고, release 병합 뒤 로컬 release 브랜치가 전진하면 빌드한다.\n- `TestE2EReleaseAdvancesLocalReleaseBranch`: 병합 성공 뒤 fetch·전진. 체크아웃돼 있으면 ff-only, 없으면 CAS. 실패는 WARN이고 run 결과(`merged_commit`)는 그대로.\n- `TestE2ERebuildSkipsOlderHead`: 판정 head가 바이너리 revision의 자손이 아니면 빌드하지 않고 WARN은 한 번.\n- `TestE2ERebuildFollowsIntegrationWithoutRelease`: release_branch가 비면 지금 동작 그대로.\n- `TestRebuildWritesRevisionFile`: 빌드 성공 뒤 `<바이너리>.revision`이 빌드한 head이고, 쓰기 실패면 교체하지 않는다.\n- `TestBinaryRevisionPrefersRevisionFile`: 실행 파일 옆 revision 파일이 있으면 그 값, 없으면 VCS 표시.\n- `go run ./cmd/structurecheck -root .`에 hard finding이 없고 `theora gate` exit 0.\n\n변경 허용 경로: `core/engine/rebuild.go`(`buildCommands`·`BinaryRevision` 포함)·`release.go`(adapter)·`types.go`(`Git` interface), `core/release/run.go`·`runner.go`·`host.go`, `core/gitops/integration.go`(다른 브랜치의 체크아웃 판정·CAS가 필요하면), 테스트 `core/engine/rebuild_*_test.go`·`release_*_test.go`·`fixture_test.go`(fake Git만)·`core/release/runner_test.go`·`core/gitops/*_test.go`, `core/policy/*_test.go`(상한 값만), `docs/core/DESIGN.md`(§3.1 상한 기록과 §17.10 머리의 안내 한 줄만).\n\n운영 확인(Goal 뒤 운영 세션): release 병합 뒤 로컬 main이 `origin/main`과 같아졌는지, core/p2 병합으로 재빌드가 일어나지 않는지, 다음 release 병합이 재빌드·교체까지 가는지(`theora status`·콘솔의 바이너리 revision == main head, `.revision` 파일) 본다. 근거는 `.theora/evidence/`에 남긴다.\n"
     }
   ]
 }
