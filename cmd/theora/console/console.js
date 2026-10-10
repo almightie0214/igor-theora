@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false};
+const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false,uiRestarting:false};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -37,7 +37,8 @@ async function get(path) {
  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
  return response.json();
 }
-function fail(error) { $('notice').textContent=error.message; }
+// The old UI drops requests while restarting; keep the restart notice until reload.
+function fail(error) { if(!state.uiRestarting)$('notice').textContent=error.message; }
 function drawReleaseChip(d) {
   const chip=$('release-chip');
   const view=d&&V.releaseChip(d.release,d.project);
@@ -776,6 +777,7 @@ async function writeAction(button) {
  if(popup)popup.opener=null;
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
+  if(action==='ui-restart')state.uiRestarting=true;
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
@@ -783,7 +785,7 @@ async function writeAction(button) {
   if(engineAction)waitEngine(action);
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-'));
- }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ }catch(error){if(action==='ui-restart')state.uiRestarting=false;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
@@ -829,7 +831,8 @@ document.addEventListener('keydown',event=>{
 $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
 let fallback;
 const events=new EventSource('/events');
-events.onopen=()=>{clearInterval(fallback);fallback=null;};
+// Reconnecting after a UI restart means the new binary serves new assets.
+events.onopen=()=>{if(state.uiRestarting){location.reload();return;}clearInterval(fallback);fallback=null;};
 // Routine wakes refresh the sidebar from /api/quotas, not model candidates.
 // Account settings are fetched on entry, explicit writes/refresh, or a pending login.
 // The notification tab retains its existing Telegram status refresh.

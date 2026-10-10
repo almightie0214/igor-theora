@@ -140,3 +140,9 @@ func TestDetailPanelLayout(t *testing.T) {
 		t.Fatal("separate raw toolbar remains")
 	}
 }
+
+func TestUIRestartKeepsNoticeAndReloads(t *testing.T) {
+	t.Parallel()
+	js := polishAssets(t)["console.js"]
+	requireConsoleText(t, js, "function fail(error) { if(!state.uiRestarting)", "if(action==='ui-restart')state.uiRestarting=true;", "if(action==='ui-restart')state.uiRestarting=false;", "events.onopen=()=>{if(state.uiRestarting){location.reload();return;}")
+}
