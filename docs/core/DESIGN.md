@@ -186,7 +186,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 - Git 테스트는 임시 디렉터리에 `git init`한 실제 저장소를 쓴다. git을 mock하지 않는다.
 - Codex 테스트는 `httptest.Server`와 `core/codex/testdata/*.sse` 고정 fixture를 쓴다.
 - engine 테스트는 scripted fake provider로 §4의 **모든 경로**를 end-to-end로 돈다 (목록은 `TASKS.md` P1-T07).
-- 전체 `go test ./...`는 Linux에서 **3분**, Windows에서 **5분** 안에 끝나야 한다 (`-count=1`, 캐시 없이).
+- 전체 `go test ./...`는 `-count=1`(캐시 없이)로 패키지마다 **25분** 안에 끝나야 한다 (`theora.gate.json`의 `-timeout=25m`, §16.6). 이전 목표(Linux 3분, Windows 5분)는 Windows에서 `core/engine` 하나가 단독 641초(2026-10-10, 병렬 테스트 320개, 테스트 합 2,531초)로 넘었고, 상한에 막히면 상한을 올린다는 사용자 규칙에 따라 측정값으로 올린다. 테스트를 빠르게 하는 일은 별도 주제다.
 - `t.Skip`은 `THEORA_LIVE` 미설정 때의 live 테스트에서만 허용한다.
 
 ### 3.4 `core/policy` 가 기계적으로 검사하는 것
@@ -764,7 +764,7 @@ P2 운영에서 gate(`config.gate.commands`)와 merge 조건(`scripts/check.ps1`
 {"commands": [["go","build","./..."], ["go","vet","./..."], ["go","test","./...","-count=1"]], "timeout": "30m"}
 ```
 
-`commands`는 argv 배열의 배열이며 1개 이상, 각 argv는 비지 않는다. `timeout`은 선택(기본 30m). 모르는 키는 오류. 이 저장소의 파일은 위 세 명령에 `["go","run","./cmd/structurecheck","-root","."]`를 더한다.
+`commands`는 argv 배열의 배열이며 1개 이상, 각 argv는 비지 않는다. `timeout`은 선택(기본 30m). 모르는 키는 오류. 이 저장소의 파일은 위 세 명령에 `["go","run","./cmd/structurecheck","-root","."]`를 더한다. 그리고 `go test`에 `-timeout=25m`을 준다: `go test`의 패키지별 기본 제한 10분을 `core/engine`(병렬 테스트 320개, 2026-10-10 단독 측정 641초)이 넘어 엔진 gate run 1630이 실패했다. 전체 상한은 파일의 `timeout` 30m 그대로다.
 
 **엔진이 읽는 버전.** gate는 후보 commit의 파일이 아니라 **통합 브랜치 쪽 commit의 파일**로 실행한다. 후보 worktree gate(§4.3-4)는 attempt의 `base_commit`, 병합 tree gate(§4.3-6-2)는 병합 대상인 새 head의 `theora.gate.json`을 `git show <commit>:theora.gate.json`으로 읽는다. 그래서 implementer의 diff가 gate를 약하게 바꿔도 자기 검사에는 적용되지 않는다. gate 파일 변경이 Task 범위인지는 reviewer가 판단한다 (§12). 파일이 없거나 형식이 틀리면 그 gate run은 실패하고 출력에 이유를 적는다. packet의 "Gate commands"(§7.7)도 base의 파일에서 온다.
 
@@ -1940,7 +1940,7 @@ Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeq
 #### 17.24-4 프로젝트·사용량·설정
 
 - **프로젝트 (참고 화면 5).** 위쪽 막대 제목 옆에 흐린 요약 `Goal n · 실행 n · 대기 n`, 오른쪽 `Goal 추가` 테두리 버튼(새 프로젝트 버튼 없음). 왼쪽 표: `프로젝트`(색 점 + 이름) / `경로`(고정폭) / `진행`(`9/14` + 흐린 `64%`) / `실행` / `대기`. 첫 행이 선택된 채로 오른쪽 패널이 열려 있다: 맥락 줄(점 + 이름), 제목(이름), 배지 줄(엔진 상태 배지 + `9/14` 칩), 탭 `목표 / 개요`. 목표 탭: Goal 표 `Goal`(첫 줄 `G-<n> | <제목>` 굵게, 둘째 줄 흐린 `summary`, 비었으면 slug) / `상태`(`open` accent·`done` 초록·`closed` 회색 배지) / `진행`(`4/7`), 그 아래 release 카드(§17.21-3, `id="release"`, 테두리 카드). 개요 탭: 키-값(경로, 통합 브랜치, release 브랜치, 설정 파일 경로).
-- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
+- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`. 계정별은 §17.37에서 설정 Provider 계정 표로 옮겼다, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
   - Goal별·역할별·모델별: 같은 표 생김새. Goal별 첫 열은 `G-<n> | <제목>`. 막대는 행 안 얇은 accent 막대(높이 6px).
   - 계정별: provider 그룹 띠(색 점 + `Codex`·`Claude`·`xAI` + 계정 수). 계정 행: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 흐린 key) / `사용량`(창마다 한 줄: 창 칩 `5h`·`1주`, 막대(80% 이상이거나 severity가 normal이 아니면 경고색), 굵은 %, 값이 있으면 흐린 `42.00M / 80.00M`) / `리셋`(창 칩 + `3h 12m 후`). 계정 없는 provider는 흐린 한 줄 `계정 없음 · theora login --provider <p>`(고정폭)과 설정 링크. 행을 누르면 오른쪽 패널: 맥락 줄 `<Provider> · <plan>`, 제목 계정 이름, 탭 하나 `분석`. 창마다 `쿼터 · <라벨>` + 오른쪽 큰 굵은 %, 막대, 흐린 값 줄. 그 아래 키-값(플랜, credits(Codex), `리셋 · <라벨>` = `3h 12m 후 · 2026-10-07 02:58`, 관측 시각, 마지막 조회 오류). 청구일은 없다.
 - **설정 (참고 화면 2·3).** 사이드바 오른쪽에 둘째 메뉴 열(폭 200px, 오른쪽 선): `Provider 계정 / Role·모델 / 알림`. 본문 머리: 탭 제목 15px 굵게, 그 아래 고정폭 흐린 설정 파일 경로와 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", 오른쪽에 `저장`(바뀐 것이 있을 때만 켜지는 accent 채움).
@@ -2031,7 +2031,7 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 
 #### 17.26-3 사용량 기본 탭
 
-- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
+- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`. §17.37에서 계정별 탭을 없애 처음 값은 `goal`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
 
 #### 17.26-4 Role·모델 두 열
 
@@ -2486,6 +2486,17 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 **측정.** 운영 세션이 `.theora/evidence/batch-calls-20261010/calls_per_response.py`(읽기 전용)로 센다. 집단은 run의 `model_request`에 이 문장이 있는 implement run(`batch`)과 나머지(`before`)이고, 모델은 각 응답의 `Model`이다. 모델별 호출 하나뿐인 응답 비율, 응답당 호출 수, run당 요청 수, 평균 입력과 캐시 적중 비율을 출력한다. `batch` 집단이 implement run 30개 이상이 되면 위 관측과 같은 모델끼리 비교해 이 절에 적는다. 줄지 않으면 문장을 뺀다. 지연은 이 스크립트가 세지 않는다 (events `at`의 요청·응답 간격으로 따로 본다).
 
 **구현 순서와 범위.** 상수 한 문장이고 §17.35의 Task와 겹치는 코드가 없으므로 §17.35 Goal 진행 중에 이 절의 PR이 함께 고친다 (절 순서의 예외). 문장 자체를 고정하는 테스트는 두지 않는다 (문장 수정만 막는다). 완료 조건(기존 테스트가 그대로 통과): `TestLoopEndsOnSubmitAndIgnoresLaterCalls`(한 응답의 여러 호출을 순서대로 실행하고 종료 tool 뒤는 무시), `TestLessonsAppendedToImplementerInstructions`(implementer·reviewer instructions가 `toolInstructions`로 끝나고 교훈은 그 뒤), `TestCodexBodyEnablesParallelToolCalls`(요청 본문의 `parallel_tool_calls: true`), 그리고 gate exit 0. 변경 허용 경로: `core/agent/loop.go`(`toolInstructions`만), `docs/core/DESIGN.md`(§17.36만).
+
+### 17.37 계정 한도는 Provider 계정 표에서 본다 (사용량 계정별 탭 없앰)
+
+**사용자 요청 (2026-10-10).** 사용량 › 계정별과 설정 › Provider 계정을 두 곳에서 나눠 볼 필요가 없다. Provider 계정의 상세는 그대로 두고 사용량·리셋 열만 더한다. 클릭 없이 보인다.
+
+- **Provider 계정 표.** 열은 `계정 / 상세 / 사용량 / 리셋 / 동작`이다. 열 머리는 새로고침 버튼 아래 한 번(`.provider-head`)이고 그 아래에 Codex·Claude·xAI 묶음이 온다 (묶음별 thead는 열 폭·스크린리더용으로 남기고 시각적으로 숨긴다). `사용량`·`리셋` 칸은 `views.js quotaCells(q)`가 그린다: 연결된 계정의 창마다 `quota-line`(창 칩, 막대, 굵은 %, 값)과 `reset-line`(창 칩 + `resetText`), 창이 없거나 연결 안 됨이면 `한도 정보 없음` / `—`. 상세 칸(사용 중 배지, account id, 토큰·구독 만료, 오류)은 바뀌지 않는다.
+- **갱신.** 계정 행은 설정을 읽을 때만 다시 그리므로, `console.js accountQuotas()`가 설정 표를 그린 직후(겹친 refresh로 그 refresh의 serial이 낡아도 칸이 비지 않게), 매 `refresh()`의 `/api/quotas` 읽기 뒤, 409 재적재 뒤에 `tr[data-account]`의 `.quota-use`·`.quota-reset`만 다시 채운다.
+- **사용량 화면.** 분절 버튼은 `Goal별 / 역할별 / 모델별`이고 처음 값은 `goal`이다. 계정별 표(`accountUsage`)와 그 오른쪽 분석 패널(`accountPanel`, `data-usage-account`, `state.account`)은 없앤다. 플랜·credits·관측 시각은 사이드바 한도 카드(§17.11-2)에 그대로 있다.
+- 열 폭: 첫 열 20%, 리셋 190px, 동작 200px. 머리 표와 묶음들은 `.provider-scroll`(`overflow-x:auto`) 하나에 싸고 각 표 최소 폭 920px라 좁은 화면에서는 함께 가로 스크롤한다. 사용량 칸의 %는 정수로 반올림하고(Claude utilization 소수 표시 방지), 값(`42.00M / 80.00M`)은 칸이 모자라면 말줄임하고 `title`에 전체를 둔다. 리셋 줄은 칸 안에서 줄바꿈한다(`.provider-table .reset-line{white-space:normal}`).
+
+완료 조건: `TestConsoleAccountQuotaColumns`(state 처음 값 `usage:'goal'`, `/api/usage?by='+state.usage`, `accountQuotas()`가 `V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account))`로 칸을 채우고 `refresh`에서 `accountQuotas();scrollReleaseCard();` 순서, 머리 다섯 열·`quota-use`/`quota-reset` 칸·`colspan="5"`, 자산에 `계정별`·`accountUsage`·`accountPanel`·`data-usage-account`·`state.account` 없음), `TestQuotaResetText`(`quotaCells`가 `resetText(w.resets_at)`을 씀). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`, `docs/core/DESIGN.md`.
 
 ### 17.38 Task 로그: 병합 tree gate는 merge run 안에 접는다
 
