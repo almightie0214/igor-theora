@@ -123,7 +123,7 @@ const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal'
 const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${esc(w.limit)}` : '';
 export function quotaCells(q) {
  const windows=q?.connected?q.windows||[]:[];
- return [windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${w.used_percent}%</strong><small>${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>',windows.map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'];
+ return [windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small title="${quotaValue(w)}">${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>',windows.map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'];
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
