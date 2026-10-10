@@ -18,18 +18,22 @@ func runJudge(cfg config.Config) (engine.Judge, error) {
 	if cfg.Judge == nil {
 		return nil, nil
 	}
-	data, err := os.ReadFile(filepath.Join(cfg.Project.Path, ".theora", "config", "typesafe-auth.json"))
+	key := readJudgeKey(cfg.Project.Path)
+	if key == "" && cfg.Judge.URL == "" {
+		return nil, errRunJudgeKey
+	}
+	return codex.Judge{Model: cfg.Judge.Model, URL: cfg.Judge.URL, Key: key}, nil
+}
+
+// readJudgeKey returns the api_key of typesafe-auth.json, or "" when the file
+// is missing, malformed, or blank.
+func readJudgeKey(project string) string {
+	data, err := os.ReadFile(filepath.Join(project, ".theora", "config", "typesafe-auth.json"))
 	var auth struct {
 		Key string `json:"api_key"`
 	}
-	if err == nil {
-		err = json.Unmarshal(data, &auth)
+	if err != nil || json.Unmarshal(data, &auth) != nil || strings.TrimSpace(auth.Key) == "" {
+		return ""
 	}
-	if err != nil || strings.TrimSpace(auth.Key) == "" {
-		if cfg.Judge.URL == "" {
-			return nil, errRunJudgeKey
-		}
-		auth.Key = ""
-	}
-	return codex.Judge{Model: cfg.Judge.Model, URL: cfg.Judge.URL, Key: auth.Key}, nil
+	return auth.Key
 }

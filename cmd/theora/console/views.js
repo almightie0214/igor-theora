@@ -299,9 +299,13 @@ export function accountGroups(data) {
   return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
  }).join('')+'</div>';
 }
+// judgeKeyCard stores the Jev key like the Telegram bot token (§17.42); only presence is shown.
+export function judgeKeyCard(j) {
+ return `<div class="card" id="judge-key"><h2>Jev (TypeSafe)</h2><p>TypeSafe 콘솔에서 만든 API 키를 확인한 뒤 저장합니다. 엔진은 다음 시작부터 씁니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}<p>키 ${j?.key?'저장됨':'없음'} · 판정 ${j?.enabled?'켜짐':'꺼짐 (theora.json의 judge)'}</p></div>`;
+}
 export function settings(data,tab) {
  let body='';
- if (tab==='accounts') body=accountGroups(data);
+ if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles)+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
  if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
  const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['notify','알림']];

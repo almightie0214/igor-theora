@@ -37,17 +37,18 @@ type consoleControl struct {
 	catalog           map[string]int
 	catalogByProvider map[string]map[string]int
 	listed            map[string][]string
+	judgeModels       string
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -127,6 +128,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.provider(ctx, path, data)
 	case "/provider/credits":
 		return c.credits(data)
+	case "/judge/key":
+		return c.judgeKey(ctx, data)
 	}
 	if err := decodeConsole(data, &struct{}{}); err != nil {
 		return nil, 400, err
