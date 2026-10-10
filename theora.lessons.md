@@ -1,52 +1,52 @@
-<!-- theora-lessons through=1534.1 -->
+<!-- theora-lessons through=1706.1 -->
 # Lessons
 
 Recurring mistakes found by past reviews of this repository, grouped by failure mode. Use them as a checklist while planning and testing. They are not facts about the current code; the repository is the source of truth.
 
-## non_discriminating_tests (15)
+## non_discriminating_tests (16)
 - When: The Task requires a regression test for a specific behavior or invariant.
-- Don't: Do not count a test as coverage when it checks a helper, nearby string, reconciled view, or scenario that bypasses the required failure path.
-- Fix: Exercise the actual required path with fixtures that force the relevant boundary, and assert the specified persisted or observable result. Confirm that removing the protected behavior would fail the test; static checks must connect the full required condition to its effect.
+- Don't: Do not count a test as coverage when it checks only a helper, response, nearby string, reconciled view, or scenario that bypasses the required failure or persistence path.
+- Fix: Exercise the actual required path with fixtures that force the relevant boundary, and assert every specified downstream result, including both memory and durable storage when propagation is required. Confirm that removing the protected behavior would fail the test; static checks must connect the full required condition to its effect.
 
 ## unsupported_verification_claims (15)
 - When: The Task explicitly requires measured results or raw execution evidence for named verification commands.
 - Don't: Do not replace required command records with prose claims, package timings, ordinary gate passes, historical incidents, or an unapproved substitute baseline.
 - Fix: Provide the required commands, tested revisions and platform, exit codes, raw output, and whole-process elapsed times in the review-visible submission. Attribute reused evidence accurately and distinguish constructed reproductions from unexplained historical failures.
 
-## unverified_resource_ownership (14)
+## unverified_resource_ownership (15)
 - When: The Task manipulates filesystem resources within an explicitly owned or confined boundary.
-- Don't: Do not authorize access or deletion from a pathname resemblance, newly created marker, guessed administrative name, or unchecked link target.
-- Fix: Validate existing ownership evidence against the actual resource and registration before mutation, and retain it until cleanup is complete. Resolve filesystem identity conservatively, constrain cleanup to verified targets, and inspect candidate objects without following external links.
+- Don't: Do not authorize access or deletion from a pathname resemblance, newly created marker, guessed administrative name, unchecked link target, or unvalidated input used as a path component.
+- Fix: Validate allowed resource selectors and existing ownership evidence against the actual resource and registration before any read or mutation, retaining that evidence until cleanup is complete. Resolve filesystem identity conservatively, constrain access to verified targets, and inspect candidate objects without following external links; later save validation cannot undo an earlier unauthorized read.
 
-## recovery_provenance_loss (12)
+## recovery_provenance_loss (14)
 - When: The Task specifies restart or continuation behavior for previously recorded execution state.
-- Don't: Do not reconstruct progress from a single status field or assume interruption happens only after all related records have been written.
-- Fix: Persist or reconstruct the state needed to distinguish legitimate cutpoints, completed effects, and continuation predecessors. Exercise repeated interruptions before and after each relevant recording or mutation boundary.
+- Don't: Do not reconstruct progress from a single status field, treat a recorded artifact as completed finalization, or let an intervening round erase evidence needed by its successor.
+- Fix: Persist or reconstruct the state needed to distinguish legitimate cutpoints, completed effects, unfinished finalization, and continuation predecessors, preserving prior review evidence across intervening rounds. Exercise repeated interruptions before and after each relevant recording or mutation boundary, including interrupted records that already contain a result.
 
-## broken_progress_waits (12)
-- When: The Task requires bounded asynchronous waits based on observable progress and diagnostic failure.
-- Don't: Do not treat polling as progress, omit event-only progress, wait for an impossible signal, or rely on short real-time scheduling windows.
-- Fix: Track the specified state changes, observe premature completion, and use bounded reads that remain available after cancellation. Test the actual waiter with controlled signals and timers, bounded synchronization, and assertions covering failure identity and fixture diagnostics.
+## broken_progress_waits (14)
+- When: The Task requires bounded asynchronous processing or waits based on observable progress.
+- Don't: Do not treat polling or no-op completion as progress, leave skipped work immediately eligible for a self-waking retry, omit event-only progress, or serialize batches whose cumulative latency consumes the overall deadline.
+- Fix: Track real state changes, give skipped or unqueryable work a cooldown or terminal disposition, and wake only for actionable progress; use permitted bounded concurrency to fit the total time budget. Observe premature completion and preserve reads after cancellation; test actual waiters with controlled signals and timers, including no-op retries, batch latency, failure identity, and fixture diagnostics rather than short real-time scheduling windows.
 
-## incomplete_outcome_transitions (11)
+## incomplete_outcome_transitions (14)
 - When: The Task specifies follow-up behavior for distinct operation outcomes.
-- Don't: Do not implement follow-up behavior only on the common return path or equate an intermediate acknowledgement with completion.
-- Fix: Cover each specified outcome and ensure its required effects occur across every relevant exit path. Keep duplicate notifications distinct from new failures, and temporary conditions distinct from permanent failures.
+- Don't: Do not cover only common returns, equate an acknowledgement with completion, retain lifecycle-scoped errors into a new lifecycle, repeat unchanged-failure warnings on every evaluation, or promote a request-local failure into a batch-wide stop.
+- Fix: Cover every relevant exit and lifecycle boundary, explicitly clearing scoped status when its owner restarts and deduplicating warnings by failure identity or change rather than only on successful reads. Distinguish temporary from permanent failures and request-local from shared fatal conditions, allowing later independent work to proceed or retry as specified.
 
-## representation_misinterpretation (14)
-- When: The Task specifies how existing data must be interpreted or represented.
-- Don't: Do not substitute convenient strings, numeric maxima, normalized views, or synthetic schemas for the actual producer and consumer contract.
-- Fix: Use the actual schema and semantic source, preserving distinctions such as absent versus explicit values, null versus arrays, and main versus auxiliary requests. Verify real serialized records and prescribed ordering or fallback rules.
+## representation_misinterpretation (19)
+- When: The Task specifies how existing data must be interpreted or represented in validation, diagnostics, views, or documentation.
+- Don't: Do not substitute normalized data for raw-input limits, unfinished enrichment for confirmed absence, generic errors for known causes, zeroed failure records for collected usage, or stale descriptions for the current contract.
+- Fix: Use the actual producer and consumer schema and semantic source, enforcing raw limits before normalization and distinguishing not-yet-loaded, absent, explicit, null, array, and main versus auxiliary values. Preserve collected usage and safe failure causes, distinguish cancellation from an expired deadline, and verify serialized records, initial and final views, ordering, fallback rules, and documentation against the same contract.
 
-## non_atomic_async_state (10)
+## non_atomic_async_state (11)
 - When: The Task requires coordinating concurrent operations that read or update shared state.
-- Don't: Do not assume that serialized writes, individually locked reads, or request completion order make a multi-step decision consistent.
-- Fix: Make the snapshot, decision, and resulting update consistent through atomic boundaries, ownership tokens, generations, or explicit result precedence. Verify the interleaving where state changes between observation and action.
+- Don't: Do not assume that serialized writes, individually locked reads, or request completion order make a multi-step decision consistent, or replace shared state with a query result without checking updates received in flight.
+- Fix: Make the snapshot, decision, and resulting update consistent through atomic boundaries, ownership tokens, generations, or explicit result precedence, merging or rejecting stale query results in both memory and durable storage. Verify the interleaving where a concurrent incremental update arrives after the query starts but before its result is applied.
 
-## invalid_domain_assumptions (4)
+## invalid_domain_assumptions (5)
 - When: The Task defines valid values for an input or generated identifier.
-- Don't: Do not invent an undocumented limit, accept partially matching syntax, or perform unchecked arithmetic at the representation boundary.
-- Fix: Validate the complete specified syntax and distinguish omitted configuration from explicitly invalid configuration. Support the specified domain while checking representability before arithmetic and preserving existing state on exhaustion.
+- Don't: Do not invent an undocumented limit, restrict an explicit disabling value to singleton collections, accept partially matching syntax, or perform unchecked arithmetic at the representation boundary.
+- Fix: Validate the complete specified syntax and distinguish omitted configuration, incomplete input, explicit disablement, and explicitly invalid configuration. Support the full specified domain regardless of collection size while checking representability before arithmetic and preserving existing state on exhaustion.
 
 ## explicit_constraint_violation (3)
 - When: The Task states explicit restrictions on editable paths or implementation and testing mechanisms.
@@ -58,7 +58,12 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not let tests inherit production endpoints or user hooks, or expose host filesystem details through public error responses.
 - Fix: Inject isolated endpoints and override ambient subprocess configuration across all affected call paths. Convert public errors to useful sanitized reasons and verify isolation under hostile host configuration.
 
-## responsive_function_loss (3)
-- When: The Task changes responsive layout while requiring existing controls and interactions to remain usable.
-- Don't: Do not achieve visual fit by hiding required inputs or placing action controls outside the user's reachable viewport.
-- Fix: Budget shrinking and overflow explicitly, preserving access to controls and constraining the appropriate scroll regions. Verify narrow layouts and interactions originating from lower rows in long content.
+## responsive_function_loss (4)
+- When: The Task changes layout or input interactions while requiring existing controls to remain usable.
+- Don't: Do not achieve visual fit by hiding required inputs, placing controls outside the reachable viewport, or disabling touch scrolling through a drag container's gesture restrictions.
+- Fix: Budget shrinking and overflow explicitly, preserving access to controls and constraining the appropriate scroll regions; separate drag gestures from scrollable descendants with compatible touch policies throughout the ancestor chain. Verify narrow layouts, long-content interactions from lower rows, and touch panning as well as mouse and keyboard use.
+
+## work_before_capacity_admission (1)
+- When: The Task constructs size-bounded batches whose entries require external work and generated metadata.
+- Don't: Do not perform costly external work after checking only the base entry size and then discard its result when added metadata exceeds the batch limit.
+- Fix: Reserve space for an upper bound on the complete entry, including generated metadata, before issuing the request. If deferral is still possible, retain and reuse the computed result rather than paying for the same work in the next batch.
