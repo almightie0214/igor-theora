@@ -21,7 +21,9 @@ func newCurator(t *testing.T) *fixture {
 	f.deps.Roles.Curator = Role{Provider: "codex", Model: "curator", ContextTokens: 166667}
 	f.e = New(f.deps)
 	f.e.reset = true
-	f.e.authPaused = true // isolate digest admission from ordinary Task admission
+	// A closed Task is not admitted as an attempt, while its logged pairs
+	// remain eligible for a digest. Do not bypass provider admission.
+	f.transition("t1", graph.Event{Kind: graph.Close, Reason: "digest fixture"})
 	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		line := packetValue(req.Items[0].Text, "New through: ")
 		n, _, _ := strings.Cut(line, " ")
@@ -173,6 +175,7 @@ func TestE2ECurateRejectsBadThrough(t *testing.T) {
 func TestE2ENoLessonsGoalCreated(t *testing.T) {
 	t.Parallel()
 	f := newCurator(t)
+	before := f.task("t1")
 	seedCurator(f, 20)
 	checkCurator(t, f)
 	waitCurator(t, f)
@@ -185,7 +188,7 @@ func TestE2ENoLessonsGoalCreated(t *testing.T) {
 		t.Fatalf("no digest run: %+v", runs)
 	}
 	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
-	if err != nil || task.Attempt != 0 || task.Status != graph.ReadyStatus {
+	if err != nil || task.Attempt != before.Attempt || task.Status != before.Status || task.BlockedReason != before.BlockedReason {
 		t.Fatalf("changed target lifecycle: %+v %v", task, err)
 	}
 	if f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 0 {

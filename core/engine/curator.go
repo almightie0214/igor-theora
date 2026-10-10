@@ -30,7 +30,7 @@ type curatorBatch struct {
 // the log: pairs appended while the model runs belong to the next digest.
 func (e *Engine) checkCurator(ctx context.Context) error {
 	s := e.settings()
-	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || e.curator != nil {
+	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || e.curator != nil || !e.canStart() {
 		return nil
 	}
 	// A merged-tree gate may hold this mutex for minutes. Do not hold up
@@ -129,6 +129,30 @@ func digestThrough(text string) (int, error) {
 		return 0, fmt.Errorf("invalid digest through: %w", err)
 	}
 	return n, nil
+}
+
+// A curate row belongs to a Task but not to its attempt lifecycle. Close
+// rows left by a stopped process even when their Task is already done.
+func (e *Engine) resetCurator(ctx context.Context) error {
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if run.Stage != "curate" {
+				continue
+			}
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (e *Engine) collectCurator() error {

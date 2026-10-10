@@ -52,11 +52,11 @@ const latestTaskLogQuery = `WITH task_runs AS (
  SELECT id,attempt,stage FROM runs WHERE goal_id=? AND task_id=?
 ), latest AS (
  SELECT id,attempt FROM task_runs
- ORDER BY CASE WHEN stage IN ('maestro','release','brief') THEN 1 ELSE 0 END,id DESC LIMIT 1
+ ORDER BY CASE WHEN stage IN ('maestro','release','brief','curate','land') THEN 1 ELSE 0 END,id DESC LIMIT 1
 ), boundary AS (
  SELECT COALESCE(MAX(r.id),0) AS id FROM task_runs r,latest l
  WHERE r.id<l.id AND (
-  (r.stage NOT IN ('maestro','release','brief') AND r.attempt!=l.attempt)
+  (r.stage NOT IN ('maestro','release','brief','curate','land') AND r.attempt!=l.attempt)
   OR EXISTS (SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note'
    AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END='retry')
  )

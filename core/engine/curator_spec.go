@@ -34,6 +34,11 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 		a.result = map[string]any{"digest": result.Digest, "reason": err.Error()}
 		e.deps.Logger.Warn("curator failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "curate", "reason", err.Error())
 	}
+	if failure(err) == graph.ProviderRejected {
+		e.providerMu.Lock()
+		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, a.runID, "curate", err)
+		e.providerMu.Unlock()
+	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return e.closeStage(writeCtx, a, err, "")

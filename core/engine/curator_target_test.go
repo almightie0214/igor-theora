@@ -16,6 +16,13 @@ func TestCuratorTargetsLastRecordedTask(t *testing.T) {
 	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Second", Spec: "Second"}, []graph.Task{{GoalID: "g2", ID: "t2", Title: "Target", Spec: "Target", Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
+	target, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "g2", ID: "t2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.transition(f.ctx, target, graph.Event{Kind: graph.Close, Reason: "digest fixture"}); err != nil {
+		t.Fatal(err)
+	}
 	seedCurator(f, 20)
 	pairs := lessonFile(t, f, "g1.pairs.md")
 	at := strings.LastIndex(pairs, "- task: g1/t1 attempt 1")

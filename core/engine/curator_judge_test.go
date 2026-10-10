@@ -76,10 +76,7 @@ func TestCuratorJudgeOutsideTick(t *testing.T) {
 			f.e.mu.Lock()
 			original := f.e.curator
 			f.e.mu.Unlock()
-			f.e.providerMu.Lock()
-			f.e.startAfter = time.Time{}
-			f.e.authPaused = false
-			f.e.providerMu.Unlock()
+			f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 			f.done()
 			f.e.mu.Lock()
 			same := f.e.curator == original

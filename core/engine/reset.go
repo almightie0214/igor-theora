@@ -33,16 +33,7 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := validateDeps(e.deps); err != nil {
 		return err
 	}
-	if err := e.resetWatch(ctx); err != nil {
-		return err
-	}
-	if err := e.resetBrief(ctx); err != nil {
-		return err
-	}
-	if err := e.resetRelease(ctx); err != nil {
-		return err
-	}
-	if err := e.resetMaestro(ctx); err != nil {
+	if err := e.resetSideRuns(ctx); err != nil {
 		return err
 	}
 	tasks, err := e.deps.Store.RunningTasks(ctx)
@@ -72,6 +63,16 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 		return err
 	}
 	e.reset = true
+	return nil
+}
+
+// Slot-free runs need initialization independently of running Task attempts.
+func (e *Engine) resetSideRuns(ctx context.Context) error {
+	for _, reset := range []func(context.Context) error{e.resetWatch, e.resetBrief, e.resetRelease, e.resetMaestro, e.resetCurator} {
+		if err := reset(ctx); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
