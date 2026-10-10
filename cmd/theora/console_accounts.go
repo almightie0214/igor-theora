@@ -13,7 +13,7 @@ import (
 
 // Read public metadata without constructing a client or refreshing credentials.
 func consoleAccount(project, provider, key string, rank int, state accountState) consoleRow {
-	row := consoleRow{"provider": provider, "key": key, "rank": rank, "name": key, "connected": false, "account_id": "", "expires_at": nil, "subscription_until": "", "state": state.State, "until": state.Until, "reason": state.Reason, "error": ""}
+	row := consoleRow{"provider": provider, "key": key, "rank": rank, "name": key, "connected": false, "account_id": "", "expires_at": nil, "plan": "", "subscription_status": "", "subscription_until": "", "state": state.State, "until": state.Until, "reason": state.Reason, "error": ""}
 	_, n, ok := accountNumberFromKey(provider, key)
 	if !ok {
 		return row
@@ -40,6 +40,10 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	if fields.Email == "" && (provider == "codex" || provider == "xai") {
 		fields.Email, _ = codex.EmailFromJWT(fields.IDToken)
 	}
+	profile := readProfiles(project)[key]
+	if fields.Email == "" {
+		fields.Email = profile.Email
+	}
 	name := fields.Email
 	if name == "" {
 		name = fields.Account
@@ -49,29 +53,32 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	}
 	row["name"], row["account_id"], row["expires_at"] = name, fields.Account, fields.Expires
 	if provider == "codex" {
-		row["subscription_until"] = consoleSubscription(fields.IDToken)
+		row["subscription_until"], row["plan"] = consoleSubscription(fields.IDToken)
+	} else {
+		row["plan"], row["subscription_status"], row["subscription_until"] = profile.Plan, profile.Status, monthlyRenewal(profile.Start, time.Now())
 	}
 	return row
 }
 
-func consoleSubscription(token string) string {
+func consoleSubscription(token string) (string, string) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return ""
+		return "", ""
 	}
 	data, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	var claims struct {
 		Auth struct {
 			Until string `json:"chatgpt_subscription_active_until"`
+			Plan  string `json:"chatgpt_plan_type"`
 		} `json:"https://api.openai.com/auth"`
 	}
 	if json.Unmarshal(data, &claims) != nil {
-		return ""
+		return "", ""
 	}
-	return claims.Auth.Until
+	return claims.Auth.Until, planWords(claims.Auth.Plan)
 }
 
 func consoleAccountStates(project string) map[string]accountState {

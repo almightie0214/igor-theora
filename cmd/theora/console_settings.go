@@ -63,6 +63,7 @@ func consoleSettings(project string) (consoleRow, error) {
 		return nil, err
 	}
 	digest := sha256.Sum256(data)
+	refreshProfiles(project, accountProfileURLs)
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleModelChoices(roleLists, nil, nil)
