@@ -4,7 +4,28 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+func TestEmptyRoundMessageIsNotAppended(t *testing.T) {
+	t.Parallel()
+	for _, withPrior := range []bool{false, true} {
+		s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[],"dispositions":[]}`)))
+		first := s.Packet
+		if withPrior {
+			first = "existing conversation"
+			s.Prior = &Conversation{Items: []codex.Item{{Kind: "message", Role: "user", Text: first}}}
+		}
+		_, err := Run(context.Background(), s)
+		if err != nil || len(p.requests) != 1 {
+			t.Fatalf("prior=%v error=%v requests=%d", withPrior, err, len(p.requests))
+		}
+		if got := p.requests[0].Items; len(got) != 1 || got[0].Text != first {
+			t.Fatalf("empty round appended with prior=%v: %+v", withPrior, got)
+		}
+	}
+}
 
 func TestRoundMessageWithoutPriorIsSentAndEnforced(t *testing.T) {
 	t.Parallel()
