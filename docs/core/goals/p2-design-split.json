@@ -58,21 +58,21 @@
       "spec": "(deps `budget-file`, 약 80줄) — 4절. `limits.shared_paths` 설정(기본값·검증·§17.46 다음 admission 적용), `ParseGoalSpec`의 `touches_required`, `graph.Startable`의 shared 인자(저장된 빈 touches 행만 늘 겹침), engine admission이 설정값을 넘김, `core/engine/settings.go`의 설정 변경 감지(`Limits`에 목록이 생겨 구조체 `!=` 비교가 안 되므로 목록은 내용으로 비교). 완료 조건 테스트: `TestStartableIgnoresSharedPaths`(코드 경로가 다르고 문서만 겹치는 두 Task가 함께 시작), `TestStartableAllSharedNeverBlocks`, `TestGoalSpecRequiresTouches`(없음·빈 배열 거부, path `$.tasks[i].touches`), `TestStartableStoredEmptyTouchesAlone`(저장된 빈 touches 행은 전부 shared인 Task와도 겹친다: 실행 중·후보 두 순서와 같은 admission 묶음), `TestConfigSharedPathsDefault`, `TestSettingsReloadSharedPaths`(같은 목록을 다시 읽으면 변경 없음, 목록이 바뀌면 다음 admission부터). 변경 허용 경로: `core/graph/ready.go`·`spec.go`와 테스트, `core/store/goal_land.go`(`AddTask`의 같은 검사)와 테스트(`graph_test.go`의 기존 `Startable` 호출과 touches 없는 Goal JSON을 쓰는 기존 테스트 fixture에 touches를 더하는 것 포함), `core/engine/scheduler.go`·`types.go`(Limits)·`settings.go`(변경 감지)와 테스트, `core/config/config.go`와 새 `shared_test.go`, `cmd/theora/run.go`·`settings_reload.go`(값 전달·다시 읽기)와 테스트, `docs/core/DESIGN.md`(§4.5 문장, §10 touches 검증 문장, §11 설정 예시와 키 설명, §17.46 표 한 줄), 그리고 touches 없는 Goal JSON을 쓰는 다른 패키지의 기존 테스트(`core/store`·`core/engine`·`cmd/theora`의 `_test.go`, Goal JSON에 touches를 더하는 것만). touches: `core/graph/ready`, `core/graph/spec`, `core/graph/graph_test.go`, `core/engine/scheduler.go`, `core/engine/types.go`, `core/engine/settings`, `core/engine/shared_paths_test.go`, `core/config/config.go`, `core/config/shared_test.go`, `cmd/theora/run.go`, `cmd/theora/settings_reload`, `docs/core/DESIGN.md`.\n\n규칙: 설계 정본은 docs/design/p2-design-split.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §2.2·§3·§4.5다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
-      "id": "touches-pick",
-      "title": "Jev로 touches 후보를 고른다",
+      "id": "touches-rule",
+      "title": "엔진이 더하는 Task의 touches 규칙",
       "deps": [
         "shared-paths"
       ],
       "touches": [
-        "core/engine/relevant",
-        "core/engine/touches_pick",
+        "core/release/",
         "core/engine/release.go",
         "core/engine/maestro_actions",
-        "core/release/",
+        "core/engine/touches_rule_test.go",
+        "core/graph/spec",
         "cmd/theora/tasks",
         "cmd/theora/console_write"
       ],
-      "spec": "(deps `shared-paths`, 약 220줄) — 4-4~4-7. gate 실패 fix Task의 후보 (a)(b)(c)·state·요약·문항·점수·고르기·함정 처리(2·3), `limits.touches_pick_threshold`(기본 0 = 후보 전부), fail-open, 빈 후보는 land run 실패와 Maestro 받은편지함, `touches_pick` note, 등록 거부 메시지의 후보. 완료 조건 테스트: `TestGateFailureCandidates`(출력의 `<파일>:<줄>:`·`--- FAIL: TestX`·`FAIL\\t<pkg>`에서 (b)(c)를 찾고 200개 상한 순서), `TestGateFailureState`(뽑은 줄·발췌·Goal changes 형식), `TestE2ELandGateFixTouchesPicked`(fake Judge 점수와 가산·문턱·이름 댄 파일 포함·15개 상한), `TestE2ELandGateFixTouchesThresholdOff`(문턱 0이면 Judge를 부르지 않고 후보 전부), `TestE2ELandGateFixUnchangedPackageFailure`(함정 2), `TestE2ELandGateFixBudgetOnly`(함정 3), `TestE2ELandGateFixTouchesJudgeOff`(Jev 꺼짐·실패면 후보 전부), `TestE2ELandEmptyCandidatesEscalates`, `TestGoalAddSuggestsTouches`(CLI 거부 메시지에 후보, Jev 꺼짐이면 후보 없음), `TestMaestroAddGoalSuggestsTouches`. 변경 허용 경로: `core/engine/relevant.go`(문항·state를 받는 판정 함수로 나누기)와 새 `touches_pick.go`, `core/engine/release.go`(착륙 adapter)·`maestro_actions.go`, `core/release/`(fix Task를 더하는 곳), `cmd/theora/tasks.go`·`console_write.go`(거부 메시지), `core/config/config.go`(`touches_pick_threshold`)·`cmd/theora/settings_reload.go`·`core/engine/settings.go`(다시 읽기), DESIGN의 §11 설정 예시, 그 테스트들. touches: `core/engine/relevant`, `core/engine/touches_pick`, `core/engine/release.go`, `core/engine/maestro_actions`, `core/release/`, `cmd/theora/tasks`, `cmd/theora/console_write`.\n\n규칙: 설계 정본은 docs/design/p2-design-split.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §2.2·§3·§4.5다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(deps `shared-paths`, 약 80줄) — 4-4·4-6. 엔진이 더하는 fix·sync Task의 touches 규칙(지적 파일, 충돌 파일, gate 실패는 Goal이 바꾼 파일의 디렉터리), 빈 결과의 land run 실패와 Maestro 받은편지함, 등록 거부 메시지의 경로 후보. 완료 조건 테스트: `TestGateFixTouchesAreChangedDirs`(바꾼 파일 `a/b/x.go`·`a/c.go`·`README.md` → `a/b/`·`a/`·`README.md`), `TestE2ELandEmptyTouchesEscalates`, `TestGoalAddSuggestsTouchesFromSpec`(spec에 적힌 실제 경로만, 10개 상한, 없으면 거부만), `TestMaestroAddGoalSuggestsTouches`. 변경 허용 경로: `core/release/`(fix·sync Task를 더하는 곳)와 테스트, `core/engine/release.go`(착륙 adapter)·`maestro_actions.go`와 테스트, `core/graph/spec.go`(후보 문구를 거부 오류에 싣는 방식)와 테스트, `cmd/theora/tasks.go`·`console_write.go`(거부 메시지)와 테스트. touches: `core/release/`, `core/engine/release.go`, `core/engine/maestro_actions`, `core/engine/touches_rule_test.go`, `core/graph/spec`, `cmd/theora/tasks`, `cmd/theora/console_write`.\n\n규칙: 설계 정본은 docs/design/p2-design-split.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §2.2·§3·§4.5다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
       "id": "design-split",
