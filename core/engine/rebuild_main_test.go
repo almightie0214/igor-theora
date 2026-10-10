@@ -50,6 +50,7 @@ func TestE2ERebuildWatchesReleaseBranch(t *testing.T) {
 	entered, finish := make(chan struct{}, 1), make(chan struct{})
 	f.e.deps.Gate = holdGate{entered, finish}
 	enableRelease(f)
+	f.e.releaser().Publish(f.ctx) // Prepare publication before the single landing tick.
 	f.tick()
 	awaitSignal(t, entered)
 	if f.e.building != nil {
@@ -152,6 +153,7 @@ func TestE2EReleaseStartupLeavesReleaseWithoutUpstream(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
 	enableRelease(f)
+	f.e.releaser().Publish(f.ctx) // Startup assertions begin with an already published Goal.
 	f.gitCmd("branch", "release", f.base)
 	f.gitCmd("checkout", "-b", "ahead", "release")
 	commitOnMain(f, "docs/ahead.md", "ahead\n")
