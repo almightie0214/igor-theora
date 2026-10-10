@@ -845,7 +845,7 @@ async function writeAction(button) {
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction)waitEngine(action);
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
-  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-'));
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action==='judge-key');
  }catch(error){if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
@@ -854,6 +854,7 @@ async function sendAction(action,button) {
  if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
  if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}
+ if(action==='judge-key'){const key=$('judge-key-input').value;$('judge-key-input').value='';return post('/judge/key',{key});}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
  if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});

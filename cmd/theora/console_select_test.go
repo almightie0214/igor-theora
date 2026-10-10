@@ -49,7 +49,7 @@ func TestConsoleRolesAutosave(t *testing.T) {
 		t.Fatal("successful save reloads the editor")
 	}
 	requireConsoleSequence(t, send, "result.status===409", "clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();", "finishDrag(true,true)", "await get('/api/settings')", "V.settings(data,", "설정 파일이 다른 곳에서 바뀌어 다시 불러왔다", "result.status===400", "settingsError(kind", "state.saveBusy=false", "if(state.saveQueue.size && !state.saveTimer && !state.dragging)flushSettings()")
-	requireConsoleText(t, js, "keepalive:path.startsWith('/settings/')", "return {...result,status:response.status}", "match(/roles\\.(\\w+)\\[(\\d+)\\]/)", ".model-error`", "node.textContent=message", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-'))")
+	requireConsoleText(t, js, "keepalive:path.startsWith('/settings/')", "return {...result,status:response.status}", "match(/roles\\.(\\w+)\\[(\\d+)\\]/)", ".model-error`", "node.textContent=message", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action==='judge-key')")
 	valid := consoleTextSection(t, js, "function validRoles(", "async function flushSettings(")
 	requireConsoleText(t, valid, "empty=!entry.dataset.model", "V.offRoles.includes(card.dataset.role)", "card.dataset.off==='true'", "if((empty&&!off)||!markWindow(entry))valid=false")
 	if strings.Contains(valid, ".length") {
