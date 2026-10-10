@@ -91,17 +91,11 @@ func checkConsoleRelease(t *testing.T, tc releaseStatusCase) {
 	if d.Release == nil || len(d.Tasks) != 0 || d.Counts["done"] != 1 {
 		t.Fatalf("release in task rows: %+v", d)
 	}
-	want := 1
-	if map[string]bool{"merged": true, "nothing_to_release": true, "running": true}[tc.name] {
-		want = 0
-	}
-	if len(d.Inbox) != want {
+	// Historical release outcomes do not populate today's landing inbox.
+	if len(d.Inbox) != 0 {
 		t.Fatal(d.Inbox)
 	}
-	if want == 1 && d.Inbox[0]["kind"] != "release" {
-		t.Fatal(d.Inbox)
-	}
-	if tc.name == "fix" && (d.Release["detail"] != "fix-7-1" || d.Inbox[0]["url"] != "https://example.test/pull/7") {
+	if tc.name == "fix" && (d.Release["detail"] != "fix-7-1" || d.Release["url"] != "https://example.test/pull/7") {
 		t.Fatal(d)
 	}
 	if tc.name == "merged" && d.Release["detail"] != "0123456789ab" {

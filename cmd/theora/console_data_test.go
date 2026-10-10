@@ -73,6 +73,9 @@ func seedConsoleOrder(t *testing.T, s *store.Store) {
 		if id == "z-done" {
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
+			if err := s.MarkGoalLanded(ctx, id, "done"); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

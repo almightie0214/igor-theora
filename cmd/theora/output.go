@@ -44,7 +44,7 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t-\t-\n", goal.Seq, goal.ID, graph.GoalStatus(tasks))
+		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t-\t-\n", goal.Seq, goal.ID, graph.GoalDisplay(tasks, goal.LandedCommit != ""))
 		for _, task := range tasks {
 			if err := taskRow(ctx, s, task, table); err != nil {
 				return err
@@ -57,7 +57,7 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	if err := releaseOutput(ctx, s, out); err != nil {
+	if err := landingOutput(ctx, s, args, out); err != nil {
 		return err
 	}
 	return maestroOutput(ctx, s, args, out, project...)

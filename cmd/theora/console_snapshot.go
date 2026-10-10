@@ -26,7 +26,8 @@ type consoleData struct {
 	Goals   []consoleRow   `json:"goals"`
 	Tasks   []consoleRow   `json:"tasks"`
 	Inbox   []consoleRow   `json:"inbox"`
-	Release consoleRow     `json:"release"`
+	// Release is historical data; current progress is on each Goal's landing row.
+	Release consoleRow `json:"release"`
 	// Judge is the sidebar Jev line; null when judge is neither configured nor used.
 	Judge consoleRow `json:"judge"`
 }
@@ -46,6 +47,11 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err != nil {
 		return d, err
 	}
+	repo, err := consoleRepoURL(ctx, project, cfg.Project.Branch)
+	if err != nil {
+		return d, err
+	}
+	consoleLandingLinks(goals, repo)
 	d.Goals = goals
 	closed := map[string]bool{}
 	for _, g := range goals {
@@ -160,7 +166,11 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 		if err != nil {
 			return nil, nil, err
 		}
-		status := graph.GoalStatus(tasks)
+		status := graph.GoalDisplay(tasks, g.LandedCommit != "")
+		landing, err := goalLanding(ctx, s, g, tasks)
+		if err != nil {
+			return nil, nil, err
+		}
 		done := 0
 		for _, t := range tasks {
 			if t.Status == graph.Done {
@@ -177,7 +187,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks)})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "pr": g.PR, "issue": g.Issue, "landed_commit": g.LandedCommit, "landing": landing})
 	}
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
 	return gs, ts, nil
@@ -202,7 +212,9 @@ func consoleEdgeSources(ctx context.Context, s *store.Store, goal string, edges 
 }
 
 func consoleGoalLess(a, b consoleRow) bool {
-	open := func(g consoleRow) bool { return g["status"] != "done" && g["status"] != "closed" }
+	open := func(g consoleRow) bool {
+		return g["status"] != "done" && g["status"] != "closed" && g["status"] != "landed"
+	}
 	if open(a) != open(b) {
 		return open(a)
 	}
@@ -248,12 +260,6 @@ func consoleTaskNotice(t consoleRow) consoleRow {
 }
 
 func consoleSystemInbox(d *consoleData) {
-	if r := d.Release; r != nil {
-		switch r["state"] {
-		case "fix_goal", "head_moved", "fix_limit", "failed":
-			d.Inbox = append(d.Inbox, consoleRow{"kind": "release", "goal": "", "task": "", "title": "Release", "text": r["text"], "at": r["at"], "url": r["url"]})
-		}
-	}
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if value := d.Engine[key]; value != nil {
 			text, _ := json.Marshal(value)
