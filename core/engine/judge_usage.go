@@ -14,22 +14,28 @@ import (
 var (
 	errJudgeCap          = errors.New("judge_cap")
 	errJudgeUnauthorized = errors.New("judge_unauthorized")
+	// ErrJudgeOff is a judge that is switched off or has no key (§17.43): the
+	// call is skipped silently, with no row and no WARN.
+	ErrJudgeOff = errors.New("judge_off")
 )
 
-// judgeCall sends one judge invocation unless a 401 stopped judging or the
-// monthly cap is reached, then records one judge_usage row, including failures.
+// judgeCall sends one judge invocation unless judging is off, a 401 stopped it
+// or the monthly cap is reached, then records one judge_usage row, including failures.
 func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context) (codex.JudgeUsage, error)) error {
-	if err := e.judgeAdmit(ctx, goal+"/"+task, runID); err != nil {
+	key, err := e.judgeAdmit(ctx, goal+"/"+task, runID)
+	if err != nil {
 		return err
 	}
 	usage, err := call(ctx)
-	e.judgeRecord(ctx, purpose, goal, task, runID, usage, err)
+	if !errors.Is(err, ErrJudgeOff) {
+		e.judgeRecord(ctx, purpose, goal, task, runID, key, usage, err)
+	}
 	return err
 }
 
 // judgeRecord writes one judge_usage row, including failures, and stops
-// judging after a 401.
-func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, runID int64, usage codex.JudgeUsage, err error) {
+// judging with the key revision the request was admitted with after a 401.
+func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, err error) {
 	row := store.JudgeUsage{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
 		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens)}
 	if e.deps.JudgeSettings != nil {
@@ -44,7 +50,7 @@ func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, ru
 	}
 	var status *codex.JudgeStatusError
 	if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
-		e.judgeStop(goal+"/"+task, runID)
+		e.judgeStop(goal+"/"+task, runID, key)
 	}
 }
 
@@ -67,33 +73,38 @@ func (e *Engine) judgeRevision() string {
 	return ""
 }
 
-func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) error {
-	e.judgeMu.Lock()
-	stopped := e.judgeStopped && e.judgeStoppedKey == e.judgeRevision()
-	rekeyed := e.judgeStopped && !stopped
-	e.judgeStopped = stopped
-	e.judgeMu.Unlock()
-	if stopped {
-		return errJudgeUnauthorized
+// judgeAdmit returns the key revision a request is sent with. judgeMu is held
+// across the run.state write so a stop and a key change cannot reorder.
+func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (string, error) {
+	if !e.judgeReady() {
+		return "", ErrJudgeOff
 	}
-	if rekeyed {
+	e.judgeMu.Lock()
+	key := e.judgeRevision()
+	if e.judgeStopped && e.judgeStoppedKey == key {
+		e.judgeMu.Unlock()
+		return key, errJudgeUnauthorized
+	}
+	if e.judgeStopped {
+		e.judgeStopped = false
 		e.deps.Logger.Info("judge restarted after key change", "task", task, "run", runID)
 		e.stateMu.Lock()
 		e.state.JudgeUnauthorized = nil
 		e.writeStateLocked()
 		e.stateMu.Unlock()
 	}
+	e.judgeMu.Unlock()
 	settings := e.deps.JudgeSettings
 	if settings == nil || settings.MonthlyUSDCap <= 0 {
-		return nil
+		return key, nil
 	}
 	now := e.deps.Clock.Now().UTC()
 	totals, err := e.deps.Store.JudgeTotals(ctx, now)
 	if err != nil {
-		return fmt.Errorf("read judge cost: %w", err)
+		return key, fmt.Errorf("read judge cost: %w", err)
 	}
 	if !settings.Capped(totals.Month.InputTokens) {
-		return nil
+		return key, nil
 	}
 	month := now.Format("2006-01")
 	e.judgeMu.Lock()
@@ -104,17 +115,18 @@ func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) error
 		e.deps.Logger.Warn("judge monthly cap reached", "task", task, "run", runID, "reason", errJudgeCap.Error(), "month", month,
 			"estimated_usd", settings.Cost(totals.Month.InputTokens), "cap_usd", settings.MonthlyUSDCap)
 	}
-	return errJudgeCap
+	return key, errJudgeCap
 }
 
-func (e *Engine) judgeStop(task string, runID int64) {
+// judgeStop stops judging after a 401 for the key the request was sent with;
+// a 401 that arrives after the key changed is ignored.
+func (e *Engine) judgeStop(task string, runID int64, key string) {
 	e.judgeMu.Lock()
-	already := e.judgeStopped
-	e.judgeStopped, e.judgeStoppedKey = true, e.judgeRevision()
-	e.judgeMu.Unlock()
-	if already {
+	defer e.judgeMu.Unlock()
+	if e.judgeStopped || key != e.judgeRevision() {
 		return
 	}
+	e.judgeStopped, e.judgeStoppedKey = true, key
 	e.deps.Logger.Warn("judge stopped until the key changes", "task", task, "run", runID, "reason", "HTTP 401")
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()

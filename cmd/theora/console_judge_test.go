@@ -71,10 +71,13 @@ func TestConsoleJudgeKey(t *testing.T) {
 // checkJudgeToggleDelete turns Jev off and on through judge.json and deletes
 // the key; deleting twice is not an error.
 func checkJudgeToggleDelete(t *testing.T, h http.Handler, path string) {
-	for _, req := range [][2]string{{"/judge/enabled", `{}`}, {"/judge/enabled", `{"enabled":"no"}`}, {"/judge/delete", `{"enabled":true}`}} {
+	for _, req := range [][2]string{{"/judge/enabled", `{}`}, {"/judge/enabled", `{"enabled":"no"}`}, {"/judge/enabled", `{"enabled":null}`}, {"/judge/delete", `{"enabled":true}`}, {"/judge/delete", `{"enabled":null}`}} {
 		if r := consolePost(h, req[0], req[1]); r.Code != 400 {
 			t.Fatal(req, r.Code, r.Body)
 		}
+	}
+	if readJudgeKey(filepath.Dir(filepath.Dir(filepath.Dir(path)))) == "" {
+		t.Fatal("a rejected delete removed the key")
 	}
 	for _, enabled := range []bool{false, true} {
 		body, _ := json.Marshal(map[string]bool{"enabled": enabled})

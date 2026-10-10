@@ -252,3 +252,34 @@ func TestCuratorStageUsesCuratorRole(t *testing.T) {
 		}
 	}
 }
+
+// TestCuratorJudgeOffMidBatch: Jev switched off after the first finding leaves
+// the rest without candidates and logs no WARN (§17.43).
+func TestCuratorJudgeOffMidBatch(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	commitLessons(f, strings.Replace(lessonsAtPrepare, "10.0", "0.0", 1), "Candidate types")
+	calls := 0
+	j := &choiceJudge{choose: func(context.Context) (string, float64, error) {
+		calls++
+		if calls > 1 {
+			return "", 0, ErrJudgeOff
+		}
+		return "first_type", .91, nil
+	}}
+	f.e.deps.Judge = j
+	f.e.deps.JudgeSettings = &config.Judge{Model: "test-jev"}
+	run := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding, batchFinding}, false)
+	checkCurator(t, f)
+	closeCuratorGoal(t, f, "g1")
+	checkCurator(t, f)
+	waitCurator(t, f)
+	tasks := curatorTasks(t, f)
+	if len(tasks) != 1 || strings.Count(tasks[0].Spec, "후보 유형:") != 1 || strings.Contains(f.log.String(), "curator candidate types stopped") {
+		t.Fatalf("tasks=%+v logs=%s", tasks, f.log.String())
+	}
+	totals, err := f.db.JudgeUsageBy(f.ctx, fmt.Sprintf("theora-lessons-%d-1", run))
+	if err != nil || totals["lessons"].Requests != 1 {
+		t.Fatalf("usage=%+v %v", totals, err)
+	}
+}

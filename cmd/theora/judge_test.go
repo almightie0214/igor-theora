@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 )
 
 func TestRunJudgeFailsOpen(t *testing.T) {
@@ -30,6 +33,12 @@ func TestRunJudgeFailsOpen(t *testing.T) {
 		if judge.Ready() {
 			t.Fatalf("ready without a key: %q", body)
 		}
+	}
+	if _, _, err := judge.Nouls(context.Background(), "s", nil); !errors.Is(err, engine.ErrJudgeOff) {
+		t.Fatal("keyless Nouls", err)
+	}
+	if _, _, _, err := judge.Choice(context.Background(), "s", codex.JudgeChoice{}); !errors.Is(err, engine.ErrJudgeOff) {
+		t.Fatal("keyless Choice", err)
 	}
 	writeTestFile(t, name, `{"api_key":"test-key"}`)
 	first := judge.Revision()

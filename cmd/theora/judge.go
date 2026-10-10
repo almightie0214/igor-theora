@@ -45,11 +45,19 @@ func (j liveJudge) Revision() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Nouls and Choice check the toggle and key again at the call, so a switch
+// between the engine's check and the request still sends nothing.
 func (j liveJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
+	if !j.Ready() {
+		return nil, codex.JudgeUsage{}, engine.ErrJudgeOff
+	}
 	return j.client().Nouls(ctx, state, qs)
 }
 
 func (j liveJudge) Choice(ctx context.Context, state string, q codex.JudgeChoice) (string, float64, codex.JudgeUsage, error) {
+	if !j.Ready() {
+		return "", 0, codex.JudgeUsage{}, engine.ErrJudgeOff
+	}
 	return j.client().Choice(ctx, state, q)
 }
 

@@ -45,6 +45,9 @@ func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if errors.Is(err, ErrJudgeOff) {
+		return nil
+	}
 	if err != nil {
 		note = relevantNote{Error: err.Error()}
 		// The cap WARN is logged once per month by judgeAdmit.

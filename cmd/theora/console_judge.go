@@ -57,7 +57,8 @@ func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, er
 	var input struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if decodeConsole(data, &input) != nil || (path == "/judge/enabled") != (input.Enabled != nil) {
+	// Delete takes only {}; the toggle needs a bool.
+	if path == "/judge/delete" && decodeConsole(data, &struct{}{}) != nil || path == "/judge/enabled" && (decodeConsole(data, &input) != nil || input.Enabled == nil) {
 		return nil, 400, errors.New("Jev 요청 형식 오류")
 	}
 	c.mu.Lock()

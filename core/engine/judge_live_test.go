@@ -1,7 +1,10 @@
 package engine
 
 import (
+	"context"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,11 +12,23 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-// keyedJudge reports readiness and key revision like cmd/theora's live judge.
+// keyedJudge reports readiness and key revision like cmd/theora's live judge;
+// during runs inside a call, before the request, to switch either mid-call.
 type keyedJudge struct {
 	codex.Judge
-	ready bool
-	rev   string
+	ready  bool
+	rev    string
+	during func()
+}
+
+func (j *keyedJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
+	if j.during != nil {
+		j.during()
+	}
+	if !j.ready {
+		return nil, codex.JudgeUsage{}, ErrJudgeOff
+	}
+	return j.Judge.Nouls(ctx, state, qs)
 }
 
 func (j *keyedJudge) Ready() bool      { return j.ready }
@@ -52,5 +67,42 @@ func TestJudgeRestartsAfterKeyChange(t *testing.T) {
 	judge.ready = false
 	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
 		t.Fatalf("not-ready judge was called: %v requests=%d", err, server.count())
+	}
+}
+
+// A 401 for a key replaced while the request was in flight does not stop the
+// new key, and a judge switched off mid-call sends nothing and writes no row.
+func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
+	t.Parallel()
+	f, _ := relevantFixture(t)
+	server := &judgeServer{statuses: []int{401, 200}}
+	h := httptest.NewServer(server)
+	defer h.Close()
+	judge := &keyedJudge{Judge: codex.Judge{Model: "jev-test", Key: "k", URL: h.URL, HTTP: h.Client()}, ready: true, rev: "a"}
+	judge.during = func() { judge.rev, judge.during = "b", nil }
+	f.deps.Judge = judge
+	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: h.URL}
+	f.e = New(f.deps)
+	a := prepareRelevant(t, f)
+	if note := judgeNote(t, f, a); note == nil || !strings.Contains(note.Error, "HTTP 401") {
+		t.Fatalf("first selection: %+v", note)
+	}
+	if data, _ := os.ReadFile(filepath.Join(f.dir, ".theora", "data", "run.state")); strings.Contains(string(data), "judge_unauthorized") {
+		t.Fatal("a stale key's 401 stopped the new key")
+	}
+	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles == "" {
+		t.Fatalf("new key was not judged: %v requests=%d", err, server.count())
+	}
+	rows, err := f.db.JudgeUsageBy(f.ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	judge.during = func() { judge.ready = false }
+	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
+		t.Fatalf("judge off mid-call: %v requests=%d", err, server.count())
+	}
+	after, err := f.db.JudgeUsageBy(f.ctx, "")
+	if err != nil || after["g1"].Requests != rows["g1"].Requests || strings.Contains(f.log.String(), "judge_off") {
+		t.Fatalf("off call left a row or WARN: %+v %+v", rows, after)
 	}
 }
