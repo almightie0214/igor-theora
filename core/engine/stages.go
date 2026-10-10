@@ -39,6 +39,9 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		base = a.base
 	}
 	a.lessons = e.readLessons(ctx, a, base)
+	if a.stage != "prepare" {
+		e.fillRelevant(ctx, a)
+	}
 	edges, err := e.deps.Store.Edges(ctx, a.task.GoalID)
 	if err != nil {
 		return err

@@ -37,6 +37,7 @@ func readCaptureSync(events []store.Event) *captureSyncNote {
 }
 
 func (e *Engine) capture(ctx context.Context, a *attemptState) error {
+	e.recordRelevantUsed(ctx, a)
 	if a.captureSync != nil {
 		return e.finishCaptureSync(ctx, a, *a.captureSync)
 	}

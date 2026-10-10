@@ -19,6 +19,7 @@ type Config struct {
 	Limits  Limits  `json:"limits"`
 	Tools   Tools   `json:"tools"`
 	Models  Models  `json:"models"`
+	Judge   *Judge  `json:"judge,omitempty"`
 }
 
 type Project struct {
@@ -268,7 +269,7 @@ func (c Config) validate() error {
 	if c.Limits.ProviderBackoffMax < c.Limits.ProviderBackoffInitial {
 		return fmt.Errorf("limits.provider_backoff_max must be at least provider_backoff_initial")
 	}
-	if err := validateShownModels(c.Models.Shown); err != nil {
+	if err := validateModelSettings(c); err != nil {
 		return err
 	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)
