@@ -111,7 +111,7 @@ func (rn *Runner) markPastGoal(ctx context.Context, goal graph.Goal, main string
 		rn.Logger.Warn("past Goal is not on main", "goal", goal.ID)
 		return nil
 	}
-	return rn.Store.MarkGoalLanded(ctx, goal.ID, task.MergedCommit)
+	return rn.Store.MarkGoalLanded(ctx, goal.ID, task.MergedCommit, goal.Design)
 }
 
 func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {

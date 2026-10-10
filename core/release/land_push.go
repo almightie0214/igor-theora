@@ -11,6 +11,13 @@ import (
 )
 
 func (rn *Runner) noteValidated(ctx context.Context, r *Run) error {
+	card, err := rn.Store.Goal(ctx, r.Task.GoalID)
+	if err != nil {
+		return err
+	}
+	if err := rn.designInput(ctx, r, card.Design); err != nil {
+		return err
+	}
 	data, err := json.Marshal(map[string]any{"land_validated": r.Result})
 	if err != nil {
 		return err
@@ -22,10 +29,6 @@ func (rn *Runner) noteValidated(ctx context.Context, r *Run) error {
 // process. An open PR is not required: GitHub may already have marked it merged.
 // Only the exact durably validated Goal head can take this path.
 func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool, error) {
-	prior, value, err := rn.pushedHead(ctx, r)
-	if err != nil || value == nil {
-		return false, err
-	}
 	fetched, err := rn.Git.Fetch(ctx, remote, rn.Branch)
 	if err := rn.records(ctx, r, []gitops.CommandResult{fetched}, err, true); err != nil {
 		return false, err
@@ -35,9 +38,15 @@ func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool
 	if err != nil {
 		return false, gitFailure(err)
 	}
-	included, err := rn.Git.IsAncestor(ctx, value.Head, main)
-	if err != nil || !included {
-		return false, gitFailure(err)
+	prior, value, err := rn.pushedHead(ctx, r, main)
+	if err != nil || value == nil {
+		return false, err
+	}
+	if value.Head != r.Candidate {
+		// Do not adopt the old approval for a new head. Normal sync, gate and
+		// review follow; sync requires remote main to be in that new head.
+		r.PastHead = value.Head
+		return false, nil
 	}
 	r.Base, r.Result = prior.BaseCommit, value
 	if err := rn.Store.SetLandCommits(ctx, r.RunID, r.Base, r.Candidate); err != nil {
@@ -54,11 +63,11 @@ func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool
 	return true, rn.landed(ctx, r, remote, in, review)
 }
 
-func validatedFor(v *Result, r *Run) bool {
-	return v != nil && v.Goal == r.Task.GoalID && v.PR == r.Result.PR && v.Head == r.Candidate && v.Gate == "pass" && v.Verdict != nil && *v.Verdict == "pass" && v.Needs == "" && !releaseHasBlocking(v.Findings)
+func validatedFor(v *Result, r *Run, head string) bool {
+	return v != nil && v.Goal == r.Task.GoalID && v.PR == r.Result.PR && v.PR > 0 && v.Head == head && head != "" && v.Gate == "pass" && v.Verdict != nil && *v.Verdict == "pass" && v.Needs == "" && !releaseHasBlocking(v.Findings)
 }
 
-func (rn *Runner) pushedHead(ctx context.Context, r *Run) (store.Run, *Result, error) {
+func (rn *Runner) pushedHead(ctx context.Context, r *Run, main string) (store.Run, *Result, error) {
 	before := r.RunID
 	for {
 		prior, err := rn.Store.PriorLandRun(ctx, before, r.Task.GoalID)
@@ -84,7 +93,14 @@ func (rn *Runner) pushedHead(ctx context.Context, r *Run) (store.Run, *Result, e
 				return store.Run{}, nil, err
 			}
 			v := note.Validated
-			if validatedFor(v, r) {
+			if v == nil || !validatedFor(v, r, v.Head) {
+				continue
+			}
+			included, err := rn.Git.IsAncestor(ctx, v.Head, main)
+			if err != nil {
+				return store.Run{}, nil, gitFailure(err)
+			}
+			if included {
 				return prior, v, nil
 			}
 		}

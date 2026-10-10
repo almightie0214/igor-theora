@@ -37,7 +37,7 @@ func seedLandingGoal(t *testing.T, s *store.Store, id string, landed bool) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "task-commit"})
 	if landed {
-		if err = s.MarkGoalLanded(ctx, id, "main-commit"); err != nil {
+		if err = s.MarkGoalLanded(ctx, id, "main-commit", g.Design); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -109,7 +109,7 @@ func TestSnapshotGoalLanding(t *testing.T) {
 	if r["step"] != "gate" || r["state"] != "running" || r["run"] != id || r["finished_at"] != nil || len(r["steps"].([]string)) != 5 {
 		t.Fatal(r)
 	}
-	if err = s.MarkGoalLanded(context.Background(), "g", "main-head"); err != nil {
+	if err = s.MarkGoalLanded(context.Background(), "g", "main-head", ""); err != nil {
 		t.Fatal(err)
 	}
 	d, err = consoleSnapshot(context.Background(), s, dir)

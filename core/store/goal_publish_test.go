@@ -50,7 +50,7 @@ func TestGoalPublicationNumbersPersist(t *testing.T) {
 		t.Fatalf("goal=%+v err=%v", goal, err)
 	}
 	t.Run("landed Goal rejects changes", func(t *testing.T) {
-		if err := s.MarkGoalLanded(ctx, "g", "head"); err != nil {
+		if err := s.MarkGoalLanded(ctx, "g", "head", goal.Design); err != nil {
 			t.Fatal(err)
 		}
 		for _, set := range []func(context.Context, string, int) error{s.SetGoalIssue, s.SetGoalPR} {

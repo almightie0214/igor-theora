@@ -16,13 +16,13 @@ import (
 )
 
 type Run struct {
-	Task                      graph.Task
-	Round                     int
-	RunID                     int64
-	Worktree, Base, Candidate string
-	Result                    *Result
-	Usage                     store.Usage
-	GateOutput                string
+	Task                                graph.Task
+	Round                               int
+	RunID                               int64
+	Worktree, Base, Candidate, PastHead string
+	Result                              *Result
+	Usage                               store.Usage
+	GateOutput                          string
 }
 type Result struct {
 	// Historical release views still decode these until land-console replaces them.
@@ -32,6 +32,7 @@ type Result struct {
 	FixLimit         bool            `json:"fix_limit,omitempty"`
 	NothingToRelease bool            `json:"nothing_to_release,omitempty"`
 	Goal             string          `json:"goal"`
+	Design           string          `json:"design"`
 	PR               int             `json:"pr"`
 	Main             string          `json:"main"`
 	Head             string          `json:"head"`
@@ -137,6 +138,9 @@ func (rn *Runner) mainChanged(ctx context.Context, r *Run, remote string) (bool,
 func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, agent.Review, error) {
 	in, _, err := rn.input(ctx, r, remote)
 	if err != nil {
+		return in, agent.Review{}, err
+	}
+	if err := rn.designInput(ctx, r, in.Goals[0].Goal.Design); err != nil {
 		return in, agent.Review{}, err
 	}
 	report, output, err := rn.gate(ctx, r)
@@ -259,6 +263,13 @@ func (rn *Runner) pr(ctx context.Context, r *Run, in *Input) (bool, error) {
 	if err := rn.records(ctx, r, records, err, false); err != nil {
 		return false, err
 	}
+	if !found && r.PastHead != "" {
+		state, records, err := rn.Hosting.PRState(ctx, goal.PR)
+		if err := rn.records(ctx, r, records, err, false); err != nil {
+			return false, err
+		}
+		n, found = goal.PR, state == "MERGED"
+	}
 	if !found || n != goal.PR {
 		return false, &agent.RunError{Failure: "release_failed"}
 	}
@@ -266,10 +277,10 @@ func (rn *Runner) pr(ctx context.Context, r *Run, in *Input) (bool, error) {
 	return draft, nil
 }
 func (rn *Runner) landed(ctx context.Context, r *Run, remote string, in Input, review agent.Review) error {
-	r.Result.MergedCommit = r.Candidate
-	if err := rn.Store.MarkGoalLanded(ctx, r.Task.GoalID, r.Candidate); err != nil {
-		return err
+	if err := rn.Store.MarkGoalLanded(ctx, r.Task.GoalID, r.Candidate, r.Result.Design); err != nil {
+		return errors.Join(designChanged(), err)
 	}
+	r.Result.MergedCommit = r.Candidate
 	if r.Result.PR != 0 {
 		if err := rn.checkPRState(ctx, r); err != nil {
 			return err

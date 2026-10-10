@@ -9,11 +9,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func (s *Store) MarkGoalLanded(ctx context.Context, goal, commit string) error {
+// MarkGoalLanded orders accepted design updates and landing atomically.
+// A newer design leaves the Goal unlanded for another validation.
+func (s *Store) MarkGoalLanded(ctx context.Context, goal, commit, design string) error {
 	if commit == "" {
 		return fmt.Errorf("landed commit is empty")
 	}
-	res, err := s.db.ExecContext(ctx, "UPDATE goals SET landed_commit=? WHERE id=?", commit, goal)
+	res, err := s.db.ExecContext(ctx, "UPDATE goals SET landed_commit=? WHERE id=? AND design=? AND landed_commit=''", commit, goal, design)
 	return affected(res, err, "mark Goal landed")
 }
 

@@ -112,11 +112,15 @@ func (e *Engine) commitGoalDesign(ctx context.Context, goal, start string) (stri
 	if card.Design == "" {
 		return start, nil
 	}
+	return e.writeGoalDesign(ctx, goal, start, card.Design)
+}
+
+func (e *Engine) writeGoalDesign(ctx context.Context, goal, start, design string) (string, error) {
 	tree, err := e.deps.Git.PrepareGoalDesign(ctx, start)
 	if err != nil {
 		return "", err
 	}
-	return e.deps.Git.CommitGoalDesign(ctx, tree, goal, card.Design)
+	return e.deps.Git.CommitGoalDesign(ctx, tree, goal, design)
 }
 
 // Reconcile the local Goal cards before admitting work or selecting a landing.
@@ -126,16 +130,6 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
 	// Git may report only a command exit when cancellation stops its process.
 	// Retain that cause while exposing cancellation to the engine shutdown path.
 	defer func() { err = errors.Join(err, ctx.Err()) }()
-	pending, err := e.goalDesignPending(ctx)
-	if err != nil || !pending {
-		return !pending, err
-	}
-	// A merged-tree gate can hold this mutex for a long time. Do not hold the
-	// admission tick behind it; leave the DB/Git difference for the next tick.
-	if !e.mergeMu.TryLock() {
-		return false, nil
-	}
-	defer e.mergeMu.Unlock()
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {
 		return false, err
@@ -144,37 +138,7 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
 		if card.LandedCommit != "" {
 			continue
 		}
-		name, err := goalRef(card.ID)
-		if err != nil {
-			return false, err
-		}
-		head, exists, err := e.deps.Git.BranchHead(ctx, name)
-		if err != nil {
-			return false, err
-		}
-		if !exists {
-			continue
-		}
-		if err := e.syncGoalDesign(ctx, card, name, head); err != nil {
-			return false, err
-		}
-	}
-	return true, nil
-}
-
-func (e *Engine) goalDesignPending(ctx context.Context) (bool, error) {
-	goals, err := e.deps.Store.Goals(ctx)
-	if err != nil {
-		return false, err
-	}
-	for _, card := range goals {
-		if card.LandedCommit != "" {
-			continue
-		}
-		name, err := goalRef(card.ID)
-		if err != nil {
-			return false, err
-		}
+		name := "goal/" + card.ID
 		head, exists, err := e.deps.Git.BranchHead(ctx, name)
 		if err != nil {
 			return false, err
@@ -186,30 +150,24 @@ func (e *Engine) goalDesignPending(ctx context.Context) (bool, error) {
 		if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
 			return false, err
 		}
-		if string(data) != card.Design {
-			return true, nil
+		if string(data) == card.Design {
+			continue
+		}
+		// Only a real design change takes the merge mutex. A busy merged-tree
+		// gate leaves it pending, while CAS protects the head read above.
+		if !e.mergeMu.TryLock() {
+			return false, nil
+		}
+		next, err := e.writeGoalDesign(ctx, card.ID, head, card.Design)
+		if err == nil {
+			err = e.deps.Git.CasBranch(ctx, name, next, head)
+		}
+		e.mergeMu.Unlock()
+		if err != nil {
+			return false, err
 		}
 	}
-	return false, nil
-}
-
-func (e *Engine) syncGoalDesign(ctx context.Context, card graph.Goal, name, head string) error {
-	data, err := e.deps.Git.FileAt(ctx, head, "docs/design/"+card.ID+".md")
-	if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
-		return err
-	}
-	if string(data) == card.Design {
-		return nil
-	}
-	tree, err := e.deps.Git.PrepareGoalDesign(ctx, head)
-	if err != nil {
-		return err
-	}
-	next, err := e.deps.Git.CommitGoalDesign(ctx, tree, card.ID, card.Design)
-	if err != nil {
-		return err
-	}
-	return e.deps.Git.CasBranch(ctx, name, next, head)
+	return true, nil
 }
 
 func (e *Engine) goalRepo(ctx context.Context, goal string) (*gitops.Repo, error) {

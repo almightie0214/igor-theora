@@ -39,6 +39,7 @@ func (rn *Runner) goalReview(ctx context.Context, r *Run, in *Input) (agent.Revi
 	}
 	syncTasks := map[string]bool{}
 	reviewed := r.Result.ReviewedHead
+	reviewedDesign := r.Result.Design
 	for _, value := range values {
 		if value.Needs == "sync" && value.AddedTask != "" {
 			syncTasks[value.AddedTask] = true
@@ -48,13 +49,14 @@ func (rn *Runner) goalReview(ctx context.Context, r *Run, in *Input) (agent.Revi
 			if reviewed == "" && value.Verdict != nil && *value.Verdict == "pass" {
 				reviewed = value.Head
 			}
+			reviewedDesign = value.Design
 		}
 	}
 	needed, err := rn.needsReview(ctx, in.Goals[0].Tasks, syncTasks, reviewed)
 	if err != nil {
 		return agent.Review{}, err
 	}
-	if !needed {
+	if !needed && reviewedDesign == r.Result.Design {
 		return agent.Review{Verdict: "pass", Findings: []agent.Finding{}, Summary: "Only main synchronization since Goal review pass"}, nil
 	}
 	review, err := rn.review(ctx, r, in)

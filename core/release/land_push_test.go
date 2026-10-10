@@ -12,7 +12,7 @@ func TestValidatedLandingRequiresExactGoalHead(t *testing.T) {
 	pass := "pass"
 	r := Run{Task: graph.Task{GoalID: "g"}, Candidate: "head", Result: &Result{PR: 7}}
 	valid := Result{Goal: "g", PR: 7, Head: "head", Gate: "pass", Verdict: &pass}
-	if !validatedFor(&valid, &r) || validatedFor(nil, &r) {
+	if !validatedFor(&valid, &r, r.Candidate) || validatedFor(nil, &r, r.Candidate) {
 		t.Fatal("validated head identity")
 	}
 	for _, change := range []func(*Result){
@@ -27,7 +27,7 @@ func TestValidatedLandingRequiresExactGoalHead(t *testing.T) {
 	} {
 		value := valid
 		change(&value)
-		if validatedFor(&value, &r) {
+		if validatedFor(&value, &r, r.Candidate) {
 			t.Fatal("accepted unrelated or unvalidated landing", value)
 		}
 	}
