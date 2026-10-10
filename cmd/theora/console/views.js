@@ -262,7 +262,11 @@ export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
  const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기'};
  const configured=configuredModels(roles);
  const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${name==='babysitter'&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
- return `<div class="role-grid">${[['implementer','maestro','babysitter'],['reviewer','briefer']].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;
+ const size=name=>2+Math.max(1,roles[name].length), height=column=>column.reduce((n,name)=>n+size(name),0);
+ const left=['implementer','maestro'], right=['reviewer','briefer'];
+ // ponytail: only Babysitter floats, by estimated height (2 rows of title/add + model rows); measure the DOM if estimates miss.
+ (height(left)<=height(right)?left:right).push('babysitter');
+ return `<div class="role-grid">${[left,right].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;
 }
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
@@ -276,7 +280,7 @@ export function accountRow(a,index,count) {
  return `<tr data-account="${esc(a.key)}"><td><strong>${a.rank}. ${esc(a.name||a.key)}</strong><small class="mono">${esc(a.key)}</small></td><td>${accountBadge(a)}<small>${esc(a.account_id)} · ${a.connected?'● 연결됨':'○ 연결 안 됨'}</small><p>${tokenText}</p>${a.provider==='codex'?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}</p>`:''}<p class="error-text">${esc(a.error)}</p></td><td class="account-actions">${actionButton('↑','provider-order',`${attrs} data-step="-1" class="icon-btn" ${index===0?'disabled':''}`)}${actionButton('↓','provider-order',`${attrs} data-step="1" class="icon-btn" ${index===count-1?'disabled':''}`)}${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
 }
 export function accountGroups(data) {
- return actionButton('계정 정보 새로고침','accounts-refresh')+['codex','claude','xai'].map(provider=>{
+ return actionButton('계정 정보 새로고침','accounts-refresh')+'<table class="provider-table provider-head"><thead><tr><th>계정</th><th>상세</th><th>동작</th></tr></thead></table>'+['codex','claude','xai'].map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
   return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map((a,i)=>accountRow(a,i,accounts.length)).join('')||'<tr><td colspan="3" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
