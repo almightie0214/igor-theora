@@ -1,0 +1,53 @@
+# 리뷰 증거·판정·범위를 기계가 읽게 한다 (p2-review-protocol)
+
+이 파일이 이 Goal의 설계 정본이다.
+
+## 0. 관측 (2026-10-10)
+
+- **gate 증거가 head에 묶이지 않는다.** 이날 설계 PR 리뷰 여덟 번(#563 4회, #566 3회, #569 1회)의 판정이 모두 "로그 자체에는 head SHA가 없다"고 적었다. REVIEW-PROTOCOL §2는 "verdict에 출처와 head를 적는다"를 요구하지만 `theora gate`(`cmd/theora/gate.go` `gateCommand`)의 출력에는 revision이 없다.
+- **이전 지적의 해결 여부가 구조로 남지 않는다.** §5는 "이전 finding의 해결 여부를 원래 번호로 먼저 판정"하라고 하고 reviewer packet도 "같은 번호로 다시 올려라"라고 쓴다(`core/agent/packet.go` `writeReviewContext`). 그러나 `submit_review`의 finding(`agent.Finding`: severity·file·line·summary·reason)에는 번호도 해결 여부도 없다. 그래서 "닫혔다"는 summary 문장으로만 알 수 있고, p2-goal-branch 7-1의 교훈 쌍은 닫힘 대신 "Task 병합 시점"으로 우회했다.
+- **범위 검사가 사람 손이다.** 허용 경로는 spec의 산문이고 touches는 별도 목록이다. 이날 설계 리뷰 지적 17건 중 4건이 "허용 경로와 touches가 맞지 않는다"였고, Task 리뷰의 §3 범위 검사도 reviewer가 산문을 읽어 판정한다.
+- **설계 리뷰가 여러 round를 돈다.** #563은 blocking 8 → 5 → 2 → 0. 큰 지적은 모두 같은 종류였다: 엔진 밖 행위자와의 경합(main 병합), 자기 자신을 바꾸는 엔진(반쯤 지어진 엔진, 재빌드 활성화), 지금 상태에서의 전환(과거 Goal, 옛 설정), 진행 중인 다른 Goal과의 상호작용. §4의 "설계 PR" 항목은 세 줄이고 이 넷을 묻지 않는다.
+- **REVIEW-PROTOCOL이 흐름과 어긋난다.** release 리뷰·`gh pr merge`·"Goal 파일 `docs/core/goals/<goal>.json`"·"DESIGN 전체는 1,700줄"은 p2-goal-branch(G-82)·p2-design-split 뒤에는 맞지 않는다.
+
+## 1. gate 출력의 head (`theora gate`)
+
+`gateCommand`는 명령을 돌리기 전에 첫 줄로 `revision: <HEAD 40자> <clean|dirty>`를 쓴다 (`git rev-parse HEAD`, `git status --porcelain`이 비었으면 clean. git 저장소가 아니면 `revision: none`). 그리고 마지막 줄로 같은 형식의 줄을 한 번 더 쓴다 (실행 중 worktree가 바뀌었으면 두 줄이 다르다). 엔진의 gate run은 이미 candidate commit을 run에 적으므로 바꾸지 않는다. REVIEW-PROTOCOL §2: 사람 쪽 gate 증거는 첫 줄과 끝줄의 revision이 리뷰하는 head와 같고 둘 다 clean일 때만 증거다.
+
+## 2. 판정의 구조화 (`submit_review`)
+
+1. **`prior`.** packet에 `# Prior findings`가 있으면 `submit_review`는 `prior` 배열을 반드시 낸다: 이전 finding 번호마다 정확히 한 항목 `{"finding": n, "resolved": true|false, "reason": "..."}`. `validateReview`가 개수·번호·reason을 검사한다 (dispositions 검사와 같은 방식). `# Prior findings`가 없으면 `prior`는 빈 배열이다.
+2. **`reraises`.** 새 finding이 해결되지 않은 이전 finding을 다시 올리는 것이면 `reraises: n`(그 번호)을 단다. `prior`에서 `resolved:false`인 번호는 정확히 한 새 finding의 `reraises`여야 한다 (해결 안 됐다고 하면서 다시 올리지 않거나, 해결됐다는 번호를 다시 올리는 것은 거부).
+3. **저장.** review run result에 `prior`와 각 finding의 `reraises`가 그대로 남는다. 엔진·콘솔·교훈은 이 값으로 "닫힘"을 안다. p2-goal-branch의 교훈 쌍(7-1)은 이 Goal 뒤에도 "Task 병합 때 fixed 쌍" 규칙을 유지한다 (닫힘 기반으로 바꾸는 것은 p2-retro 이후 측정해서 정한다).
+4. **packet 문구.** `writeReviewContext`의 마지막 줄을 "각 이전 finding의 해결 여부를 `prior`에 적는다. 해결되지 않았으면 새 finding에 `reraises`로 다시 올린다. 새 finding은 blocking만 올린다"로 바꾼다. reviewer 역할 계약(`roles/reviewer/agent.md`)도 같은 문장으로 맞춘다.
+
+## 3. 허용 경로의 구조화 (`allowed`)
+
+1. **형식.** Goal JSON의 Task에 선택 필드 `allowed`(경로 접두 목록, touches와 같은 검증, 최대 100개)를 더한다. `tasks`에 컬럼 `allowed TEXT NOT NULL DEFAULT '[]'`(`ALTER TABLE ADD COLUMN`). 빈 목록은 "산문 spec으로만 판정"(지금과 같다)이다.
+2. **등록 검사.** `allowed`가 비어 있지 않으면 `touches`의 모든 항목이 `allowed`의 어떤 접두 안에 있어야 한다 (`graph.TouchesOverlap`과 같은 정규화). 아니면 `ParseGoalSpec`이 `touches_outside_allowed`(path `$.tasks[i].touches[j]`)로 거부한다.
+3. **리뷰 packet.** `allowed`가 비어 있지 않으면 엔진은 base..candidate 변경 파일 중 `allowed` 밖의 것을 `# Changes outside allowed paths`로 packet에 넣고 "이 목록의 파일은 §3에 따라 blocking이다(spec이 명시적으로 허용한 경우만 예외)"를 붙인다. 지금의 `# Changes outside declared touches`는 그대로 둔다 (스케줄 선언과의 차이는 정보일 뿐이다).
+4. **엔진이 더하는 Task.** p2-goal-branch의 fix·sync Task와 교훈 쪽은 `allowed`를 두지 않는다 (산문 판정).
+5. **Goal 작성.** OPERATOR-BRIEF §2에 "허용 경로는 `allowed`에 목록으로 적는다. 설계 파일의 Task 단락이 같은 목록을 적는다"를 더한다.
+
+## 4. REVIEW-PROTOCOL 개정
+
+이 Goal의 마지막 Task가 `docs/core/REVIEW-PROTOCOL.md`와 `roles/reviewer/agent.md`를 다음에 맞게 고친다 (p2-goal-branch·p2-design-split이 병합된 뒤의 흐름 기준):
+
+1. **§0 리뷰 종류.** Task 리뷰(base = Goal 브랜치 `goal/<goal>`, 입력 = Goal 카드와 Task spec·`allowed`), sync Task 리뷰(충돌 파일별 두 부모 diff, p2-goal-branch 4-5), Goal 리뷰(착륙 때 `merge-base(main, head)..head`, 이전 착륙의 `prior`), 설계 리뷰(Goal별 설계 파일과 Goal 카드). release 리뷰 행은 지운다.
+2. **§1.** "DESIGN 전체는 1,700줄" 문장을 "DESIGN.md는 목차다. 필요한 절의 파일만 읽는다"로. Goal 카드의 출처를 `docs/core/goals/` 대신 packet(엔진)·`.theora/goals/` 또는 store(사람 쪽)로.
+3. **§2.** 1절의 revision 줄 규칙.
+4. **§3.** `allowed`가 있으면 `# Changes outside allowed paths`가 범위 판정이고, 없으면 지금처럼 산문.
+5. **§4 설계 리뷰 체크리스트.** 다음 넷을 반드시 묻는다: (a) 엔진 밖 행위자(사람의 push, GitHub, 다른 세션)와의 경합에서 보장이 서버·저장소 수준에서 성립하는가, (b) 엔진이 자기 자신을 바꾸는 경우 중간 상태의 엔진이 실행되지 않는가(재빌드 시점, 활성화 확인), (c) 지금 운영 상태(진행 중 run, 과거 Goal, 옛 설정·파일)에서 새 규칙으로 넘어가는 절차가 있는가, (d) 진행 중이거나 등록된 다른 Goal의 spec·허용 경로·touches와 충돌하지 않는가.
+6. **§5.** `prior`·`reraises`를 verdict 형식에 넣는다 (사람 쪽 판정도 "이전 finding 해결 여부" 표를 번호로 쓴다).
+7. **§6.** 병합은 착륙(ff push, p2-goal-branch 4-3)이며 사람 쪽 설계 리뷰의 PASS 뒤 등록은 설계 담당자가 한다.
+
+## 5. Task (Goal `p2-review-protocol`)
+
+테스트는 운영 `.theora/`와 네트워크를 쓰지 않는다. §3.1 상한에 막히면 측정값으로 올린다 (p2-design-split 뒤에는 `theora.budget.json`, 그 전에는 `core/policy`의 상수와 DESIGN §3.1).
+
+1. **`gate-revision`** (약 30줄) — 1절. 완료 조건 테스트: `TestGateCommandPrintsRevision`(첫 줄·끝줄 형식, dirty 판정, git 밖이면 `none`). 변경 허용 경로: `cmd/theora/gate.go`·`gate_test.go`. allowed·touches: `cmd/theora/gate.go`, `cmd/theora/gate_test.go`.
+2. **`review-prior`** (약 120줄) — 2절. `agent.Review`에 `Prior`, `agent.Finding`에 `Reraises`(JSON `reraises`, 0이면 생략), `submit_review` schema, `validateReview`의 검사, packet 문구, review run result 저장, 역할 계약 문장. 완료 조건 테스트: `TestValidateReviewRequiresPrior`(prior finding이 있으면 번호마다 정확히 한 항목), `TestValidateReviewReraisesUnresolved`(unresolved는 정확히 한 reraises, resolved는 reraises 금지), `TestE2EReviewPriorStoredInRun`. 변경 허용 경로: `core/agent/types.go`·`schema.go`·`finish.go`·`packet.go`와 테스트, `core/engine/stages.go`(result 저장이 그곳이면)와 테스트, `roles/reviewer/agent.md`(prior 문장만). allowed·touches: `core/agent/types.go`, `core/agent/schema.go`, `core/agent/finish`, `core/agent/packet`, `core/engine/stages.go`, `core/engine/review_prior_test.go`, `roles/reviewer/agent.md`.
+3. **`task-allowed`** (약 120줄) — 3절. `allowed` 형식·검증·저장, `touches_outside_allowed`, reviewer packet의 `# Changes outside allowed paths`. 완료 조건 테스트: `TestGoalSpecAllowedCoversTouches`, `TestStoreTaskAllowedRoundTrip`, `TestTaskAllowedColumnAddedOnOldDB`, `TestE2EReviewPacketListsOutsideAllowed`. 변경 허용 경로: `core/graph/spec.go`·`model.go`와 테스트, `core/store/schema.sql`·`store.go`·`tasks.go`와 테스트, `core/engine/stages.go`와 테스트, `core/agent/packet.go`, DESIGN(§5 schema 블록, §10 Goal JSON 형식 — p2-design-split 뒤에는 그 절의 파일). allowed·touches: `core/graph/spec`, `core/graph/model.go`, `core/store/schema.sql`, `core/store/store.go`, `core/store/tasks`, `core/engine/stages.go`, `core/engine/task_allowed_test.go`, `core/agent/packet.go`, `docs/core/`.
+4. **`protocol-doc`** (deps `gate-revision`, `review-prior`, `task-allowed`, `p2-goal-branch/land-console`, `p2-design-split/design-split`. 문서만) — 4절 전체와 OPERATOR-BRIEF §2의 `allowed` 문장. 완료 조건: 4절 1~7이 REVIEW-PROTOCOL에 있고 `roles/reviewer/agent.md`가 그것과 모순되지 않는다. 변경 허용 경로: `docs/core/REVIEW-PROTOCOL.md`, `docs/core/OPERATOR-BRIEF.md`, `roles/reviewer/agent.md`. allowed·touches: 같은 목록.
+
+1~3은 서로 의존하지 않는다 (2와 3은 `core/agent/packet.go`·`core/engine/stages.go`가 겹쳐 차례로 돈다).
