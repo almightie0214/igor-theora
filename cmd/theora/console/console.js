@@ -467,6 +467,8 @@ async function refresh(reloadSettings=false) {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
+  // The restart button shows only for a newer revision, so a changed ui_revision is the new UI.
+  if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}
   state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();scrollReleaseCard();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
@@ -778,7 +780,7 @@ async function writeAction(button) {
  if(popup)popup.opener=null;
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
-  if(action==='ui-restart')state.uiRestart=state.snapshot?.engine?.ui_revision??'';
+  if(action==='ui-restart')state.uiRestart=state.snapshot.engine.ui_revision;
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
@@ -832,12 +834,8 @@ document.addEventListener('keydown',event=>{
 $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
 let fallback;
 const events=new EventSource('/events');
-// SSE may reopen on the old UI before it exits; reload only once the new binary answers.
-async function reloadNewUI() {
- const old=state.uiRestart;
- try{const e=(await get('/api/snapshot')).engine;if(state.uiRestart===old&&(e.ui_revision!==old||!e.next_ready))location.reload();}catch{}
-}
-events.onopen=()=>{clearInterval(fallback);fallback=null;if(state.uiRestart!==null)reloadNewUI();};
+// While restarting, keep the fallback poll so a failed check is retried; refresh reloads on the new UI.
+events.onopen=()=>{if(state.uiRestart!==null){refresh();return;}clearInterval(fallback);fallback=null;};
 // Routine wakes refresh the sidebar from /api/quotas, not model candidates.
 // Account settings are fetched on entry, explicit writes/refresh, or a pending login.
 // The notification tab retains its existing Telegram status refresh.
