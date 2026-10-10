@@ -250,7 +250,7 @@ func TestInheritRejectsMismatchedHead(t *testing.T) {
 	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 	f.done()
 	requireText(t, f.log.String(), "inherit skipped", "recorded commit is not an ancestor of HEAD")
-	if f.gitCmd("show", "main:t1.txt") != "fresh" {
+	if f.gitCmd("show", "refs/heads/goal/g1:t1.txt") != "fresh" {
 		t.Fatal("fallback did not create a new candidate")
 	}
 }

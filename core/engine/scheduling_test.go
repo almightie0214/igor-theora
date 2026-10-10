@@ -16,7 +16,7 @@ func TestE2EHappyPathSingleTask(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	task := f.task("t1")
-	if task.Attempt != 1 || task.MergedCommit == f.base || f.gitCmd("rev-parse", "HEAD") != task.MergedCommit {
+	if task.Attempt != 1 || task.MergedCommit == f.base || f.gitCmd("rev-parse", "refs/heads/goal/g1") != task.MergedCommit {
 		t.Fatalf("unexpected result %+v", task)
 	}
 	runs := f.runs("t1")

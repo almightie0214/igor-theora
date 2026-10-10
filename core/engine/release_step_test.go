@@ -43,7 +43,7 @@ func TestReleaseRecordsSteps(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		f.done()
 		enableRelease(f)
-		f.gitCmd("push", "origin", "main:release")
+		f.gitCmd("push", "origin", "refs/heads/goal/g1:release")
 		f.e = New(f.deps)
 		run := waitRelease(f, 1)
 		if !releaseValue(t, run).NothingToRelease {

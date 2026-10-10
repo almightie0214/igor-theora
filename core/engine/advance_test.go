@@ -26,26 +26,22 @@ func TestE2EAppliedCommitRemainsDoneAfterUserAdvancesBranch(t *testing.T) {
 			if err := json.Unmarshal([]byte(merges[0].Result), &result); err != nil {
 				t.Fatal(err)
 			}
-			if f.gitCmd("rev-parse", "main") != result.New {
+			if f.gitCmd("rev-parse", "refs/heads/goal/g1") != result.New || f.gitCmd("rev-parse", "main") == result.New {
 				t.Fatal("successful merge did not apply its commit")
 			}
 			// A real user commit arrives after application, before Tick records Done.
-			tree := f.gitCmd("rev-parse", "main^{tree}")
+			tree := f.gitCmd("rev-parse", "refs/heads/goal/g1^{tree}")
 			next := f.gitCmd("commit-tree", tree, "-p", result.New, "-m", "User work after engine merge")
-			if checkout == "checked" {
-				f.gitCmd("merge", "--ff-only", next)
-			} else {
-				f.gitCmd("update-ref", "refs/heads/main", next, result.New)
-			}
+			f.gitCmd("update-ref", "refs/heads/goal/g1", next, result.New)
 			f.tick()
 			task := f.task("t1")
 			if task.Status != graph.Done || task.MergedCommit != result.New || task.Attempt != 1 {
 				t.Fatalf("later user advancement invalidated applied commit: %+v", task)
 			}
-			if f.gitCmd("rev-parse", "main") != next {
+			if f.gitCmd("rev-parse", "refs/heads/goal/g1") != next {
 				t.Fatal("engine overwrote subsequent user work")
 			}
-			f.gitCmd("merge-base", "--is-ancestor", task.MergedCommit, "main")
+			f.gitCmd("merge-base", "--is-ancestor", task.MergedCommit, "refs/heads/goal/g1")
 		})
 	}
 }

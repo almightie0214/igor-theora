@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -53,7 +51,8 @@ func newDirtyMerge(t *testing.T, tracked, moved bool) *fixture {
 			return passReview(), nil
 		})
 	}
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	// A dirty project checkout does not block a Goal branch update.
+	f.until(func() bool { return f.task("t1").Status == graph.Done })
 	return f
 }
 
@@ -68,25 +67,11 @@ func TestMergeDirtyCheckoutAsksOperator(t *testing.T) {
 				path = "base.txt"
 			}
 			task := f.task("t1")
-			if task.Attempt != 1 || !strings.HasPrefix(task.BlockedReason, "needs_input: main checkout dirty: ") || !strings.Contains(task.BlockedReason, path) {
-				t.Fatalf("task: %+v", task)
+			if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit == f.base {
+				t.Fatalf("dirty checkout blocked goal merge: %+v", task)
 			}
-			merges := runsAt(f.runs("t1"), "merge")
-			var result mergeResult
-			if len(merges) != 1 {
-				t.Fatal(merges)
-			}
-			if err := json.Unmarshal([]byte(merges[0].Result), &result); err != nil {
-				t.Fatal(err)
-			}
-			if merges[0].Failure != graph.NeedsInput || result.Reason != "main_checkout_dirty" || !reflect.DeepEqual(result.Files, []string{path}) {
-				t.Fatalf("run: %+v result: %+v", merges[0], result)
-			}
-			if f.gitCmd("rev-parse", "main") != f.base {
-				t.Fatal("branch advanced")
-			}
-			if _, err := os.Stat(merges[0].Worktree); err != nil {
-				t.Fatal(err)
+			if f.gitCmd("rev-parse", "main") != f.base || f.gitCmd("rev-parse", "refs/heads/goal/g1") != task.MergedCommit {
+				t.Fatal("project branch moved or goal branch missed the merge")
 			}
 			data, err := os.ReadFile(filepath.Join(f.dir, path))
 			if err != nil || string(data) != "operator changes\n" {
@@ -102,25 +87,18 @@ func TestMergeAnswerStashThenFastForward(t *testing.T) {
 		t.Run(map[bool]string{false: "untracked", true: "tracked"}[tracked], func(t *testing.T) {
 			t.Parallel()
 			f := newDirtyMerge(t, tracked, false)
-			answerMerge(t, f, " StAsH ")
-			f.done()
-			if f.task("t1").Attempt != 1 {
-				t.Fatal("attempt changed")
+			if f.task("t1").Attempt != 1 || f.gitCmd("stash", "list") != "" {
+				t.Fatal("dirty project checkout was stashed")
 			}
-			if got := f.gitCmd("stash", "list"); strings.Count(got, "stash@{") != 1 || !strings.Contains(got, "theora g1/t1 a1") {
-				t.Fatal(got)
-			}
-			if f.gitCmd("status", "--porcelain") != "" {
-				t.Fatal("stash did not clear user checkout")
-			}
-			path, commit := "t1.txt", "stash@{0}^3"
+			path := "t1.txt"
 			if tracked {
-				path, commit = "base.txt", "stash@{0}"
+				path = "base.txt"
 			}
-			if got := f.gitCmd("show", commit+":"+path); got != "operator changes" {
-				t.Fatal(got)
+			data, err := os.ReadFile(filepath.Join(f.dir, path))
+			if err != nil || string(data) != "operator changes\n" {
+				t.Fatalf("user file: %q %v", data, err)
 			}
-			checkMergeOnly(t, f, 1, 2)
+			checkMergeOnly(t, f, 1, 1)
 		})
 	}
 }
@@ -149,44 +127,15 @@ func TestMergeAnswerRetriesFromMergeStage(t *testing.T) {
 		t.Run(map[bool]string{false: "same head", true: "advanced head"}[moved], func(t *testing.T) {
 			t.Parallel()
 			f := newDirtyMerge(t, false, moved)
-			// Maestro runs may follow the closed merge before a human answers.
-			f.until(func() bool { return len(runsAt(f.runs("t1"), "maestro")) > 0 })
-			f.waitJobs()
-			originalHead := f.gitCmd("rev-parse", "main")
-			answerMerge(t, f, "try again")
-			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-			if f.gitCmd("rev-parse", "main") != originalHead || f.task("t1").Attempt != 1 {
-				t.Fatal("failed retry moved head or attempt")
+			if f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
+				t.Fatalf("dirty checkout blocked: %+v", f.task("t1"))
 			}
-			if err := os.Remove(filepath.Join(f.dir, "t1.txt")); err != nil {
-				t.Fatal(err)
+			data, err := os.ReadFile(filepath.Join(f.dir, "t1.txt"))
+			if err != nil || string(data) != "operator changes\n" {
+				t.Fatalf("user file: %q %v", data, err)
 			}
-			answerMerge(t, f, "cleaned")
-			f.done()
-			gates := 1
-			if moved {
-				gates = 4
-			}
-			checkMergeOnly(t, f, gates, 3)
-			if f.task("t1").Attempt != 1 {
-				t.Fatal("attempt changed")
-			}
-			if moved {
-				runs := f.runs("t1")
-				for _, gate := range runsAt(runs, "gate")[1:] {
-					if filepath.Base(gate.Worktree) != "integration" {
-						t.Fatal(gate)
-					}
-					inside := false
-					for _, merge := range runsAt(runs, "merge") {
-						if gate.ID > merge.ID && !gate.StartedAt.Before(merge.StartedAt) && !gate.FinishedAt.After(merge.FinishedAt) {
-							inside = true
-						}
-					}
-					if !inside {
-						t.Fatalf("gate outside merge: %+v", gate)
-					}
-				}
+			if f.gitCmd("rev-parse", "refs/heads/goal/g1") != f.task("t1").MergedCommit {
+				t.Fatal("goal branch missed the merge")
 			}
 		})
 	}
@@ -195,22 +144,14 @@ func TestMergeAnswerRetriesFromMergeStage(t *testing.T) {
 func TestMergeAnswerUsesHeadChangedWhileBlocked(t *testing.T) {
 	t.Parallel()
 	f := newDirtyMerge(t, false, false)
+	merged := f.task("t1").MergedCommit
 	f.write("external.txt", "human commit while blocked\n")
 	f.gitCmd("add", "external.txt")
-	f.gitCmd("commit", "-qm", "Human advancement while waiting for answer")
-	head := f.gitCmd("rev-parse", "main")
-	answerMerge(t, f, "stash")
-	f.done()
-	checkMergeOnly(t, f, 2, 2)
-	merges := runsAt(f.runs("t1"), "merge")
-	var result mergeResult
-	if err := json.Unmarshal([]byte(merges[1].Result), &result); err != nil {
-		t.Fatal(err)
+	f.gitCmd("commit", "-qm", "Human advancement after goal merge")
+	if f.gitCmd("rev-parse", "refs/heads/goal/g1") != merged {
+		t.Fatal("later project commit rewrote the goal branch")
 	}
-	if result.ExpectedOld != head || f.task("t1").Attempt != 1 {
-		t.Fatalf("wrong merge starting head: %+v", result)
-	}
-	if got := f.gitCmd("show", "main:external.txt"); got != "human commit while blocked" {
+	if got := f.gitCmd("show", "HEAD:external.txt"); got != "human commit while blocked" {
 		t.Fatal(got)
 	}
 }

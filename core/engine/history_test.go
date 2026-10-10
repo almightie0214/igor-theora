@@ -60,7 +60,7 @@ func TestE2ERetryWithUnavailableSalvagePatch(t *testing.T) {
 				}
 			}
 			requireText(t, f.log.String(), `"level":"WARN"`, `"task":"g1/t1"`, fmt.Sprintf(`"run":%d`, failed.ID), `"stage":"gate"`, "previous salvage patch unavailable")
-			if f.gitCmd("show", "main:t1.txt") != "corrected" {
+			if f.gitCmd("show", "refs/heads/goal/g1:t1.txt") != "corrected" {
 				t.Error("retry did not merge the corrected candidate")
 			}
 		})

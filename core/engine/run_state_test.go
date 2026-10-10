@@ -82,7 +82,8 @@ func TestRunStatePushFailureCountsAndClears(t *testing.T) {
 		t.Fatalf("push state: %+v", state)
 	}
 	g.upstreamErr = nil
-	// This is a real Git push into the same repository; there is nothing to send.
+	// The successful push publishes the Goal branch into this same repository.
+	f.gitCmd("branch", "goal/g1", f.base)
 	g.engine = f.e
 	f.e.pushAfterMerge(f.ctx, a)
 	if readState(t, f).PushFailed != nil {

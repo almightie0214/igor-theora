@@ -56,6 +56,21 @@ func (r *Repo) Push(ctx context.Context, remote, branch string) error {
 	return err
 }
 
+// PushSetUpstream publishes branch and records it as the upstream of that remote.
+func (r *Repo) PushSetUpstream(ctx context.Context, remote, branch string) error {
+	if remote == "" {
+		return errors.New("remote is empty")
+	}
+	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
+		return errors.New("branch starts with an option or force marker")
+	}
+	if err := r.checkRef(ctx, branch); err != nil {
+		return err
+	}
+	_, err := r.run(ctx, r.path, nil, pushEnvironment, "push", "-u", "--", remote, branch)
+	return err
+}
+
 // PushCommit publishes an exact commit to a remote branch without a local ref.
 func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) error {
 	if remote == "" {

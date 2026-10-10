@@ -29,7 +29,11 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 	}
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec
-	a.packet.BaseCommit, a.packet.Branch = a.base, e.deps.Branch
+	branch, err := goalRef(a.task.GoalID)
+	if err != nil {
+		return err
+	}
+	a.packet.BaseCommit, a.packet.Branch = a.base, branch
 	// Invalid or missing definitions fail in the gate stage, not prepare.
 	definition, _ := e.loadGate(ctx, a.base)
 	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.settings().RunAllow

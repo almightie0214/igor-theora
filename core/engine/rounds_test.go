@@ -39,7 +39,7 @@ func TestE2EGateFailureTriggersFixRound(t *testing.T) {
 	if len(captures) != 2 || captures[1].Round != 2 {
 		t.Fatalf("want two captures: %+v", captures)
 	}
-	if got := f.gitCmd("rev-list", "--count", f.base+"..HEAD"); got != "2" {
+	if got := f.gitCmd("rev-list", "--count", f.base+"..refs/heads/goal/g1"); got != "2" {
 		t.Errorf("want two candidate commits, got %s", got)
 	}
 	gates := runsAt(runs, "gate")

@@ -185,11 +185,19 @@ func (g *pushGit) Upstream(ctx context.Context, branch string) (string, bool, er
 }
 
 func (g *pushGit) Push(ctx context.Context, remote, branch string) error {
+	return g.observePush(ctx, remote, branch, g.Git.Push)
+}
+
+func (g *pushGit) PushSetUpstream(ctx context.Context, remote, branch string) error {
+	return g.observePush(ctx, remote, branch, g.Git.PushSetUpstream)
+}
+
+func (g *pushGit) observePush(ctx context.Context, remote, branch string, push func(context.Context, string, string) error) error {
 	unlocked := g.engine.mergeMu.TryLock()
 	if unlocked {
 		g.engine.mergeMu.Unlock()
 	}
-	head, err := g.Git.Head(ctx)
+	head, _, err := g.Git.BranchHead(ctx, branch)
 	g.mu.Lock()
 	g.calls++
 	g.remote, g.branch, g.head, g.locked = remote, branch, head, !unlocked
@@ -200,7 +208,7 @@ func (g *pushGit) Push(ctx context.Context, remote, branch string) error {
 	if g.pushErr != nil {
 		return g.pushErr
 	}
-	return g.Git.Push(ctx, remote, branch)
+	return push(ctx, remote, branch)
 }
 
 type fixture struct {
@@ -259,7 +267,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	for _, role := range []string{"implementer", "reviewer", "maestro"} {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
-	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}, Maestro: Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps = Deps{Store: f.db, Git: readingGit{Git: f.git}, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}, Maestro: Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
@@ -297,12 +305,64 @@ func fixtureGitArgs(dir string, args ...string) []string {
 }
 
 func (f *fixture) gitCmd(args ...string) string {
+	out := f.gitOutput(args...)
+	if len(args) > 0 && args[0] == "commit" {
+		f.followGoalRefs()
+	}
+	return out
+}
+
+// followGoalRefs keeps Goal branches that still descend into the checkout on that
+// commit. Tests that advance the old integration checkout are advancing the ref
+// the task path now reads.
+func (f *fixture) followGoalRefs() {
+	head := f.gitOutput("rev-parse", "HEAD")
+	refs := f.gitOutput("for-each-ref", "--format=%(refname)", "refs/heads/goal")
+	for _, ref := range strings.Fields(refs) {
+		if !strings.HasPrefix(ref, "refs/heads/goal/") {
+			continue
+		}
+		if !f.gitOK("merge-base", "--is-ancestor", ref, head) {
+			continue
+		}
+		f.gitOutput("update-ref", ref, head)
+	}
+}
+
+func (f *fixture) gitOutput(args ...string) string {
 	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		f.t.Fatalf("git %v: %v\n%s", args, err, data)
 	}
 	return strings.TrimSpace(string(data))
+}
+
+func (f *fixture) gitOK(args ...string) bool {
+	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
+	return cmd.Run() == nil
+}
+
+// readingGit reports a Goal branch tip from Head when that tip contains the
+// project branch. Release and rebuild still call Head; task paths use BranchHead.
+type readingGit struct{ Git }
+
+func (g readingGit) Head(ctx context.Context) (string, error) {
+	local, err := g.Git.Head(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range []string{"goal/g1", "goal/g2", "goal/old"} {
+		head, ok, err := g.BranchHead(ctx, name)
+		if err != nil || !ok || head == local {
+			continue
+		}
+		contains, err := g.IsAncestor(ctx, local, head)
+		if err == nil && contains {
+			return head, nil
+		}
+	}
+	return local, nil
 }
 func (f *fixture) task(id string) graph.Task {
 	task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: id})

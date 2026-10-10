@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -16,13 +17,16 @@ type captureStopGit struct {
 	cancel context.CancelFunc
 }
 
-func (g captureStopGit) Head(ctx context.Context) (string, error) {
-	head, err := g.Git.Head(ctx)
-	g.cancel()
-	if err != nil {
-		return head, err
+func (g captureStopGit) BranchHead(ctx context.Context, branch string) (string, bool, error) {
+	head, ok, err := g.Git.BranchHead(ctx, branch)
+	if strings.HasPrefix(branch, "goal/") {
+		g.cancel()
+		if err != nil {
+			return head, ok, err
+		}
+		return head, ok, ctx.Err()
 	}
-	return head, ctx.Err()
+	return head, ok, err
 }
 
 func stopCaptureBeforeSync(t *testing.T, f *fixture, a *attemptState, head string) captureSyncNote {

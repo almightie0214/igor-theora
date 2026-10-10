@@ -186,7 +186,7 @@ func checkUnchangedCapture(t *testing.T, f *fixture) string {
 	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit != first.Candidate {
 		t.Fatalf("unchanged fix did not finish the original attempt: %+v", task)
 	}
-	if got := f.gitCmd("rev-list", "--count", f.base+"..HEAD"); got != "1" {
+	if got := f.gitCmd("rev-list", "--count", f.base+"..refs/heads/goal/g1"); got != "1" {
 		t.Fatalf("unchanged fix created extra commits: %s", got)
 	}
 	return first.Candidate

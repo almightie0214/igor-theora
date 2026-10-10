@@ -184,7 +184,7 @@ func TestReleaseSkipsReleasedHead(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	h := enableRelease(f)
-	f.gitCmd("push", "origin", "main:release")
+	f.gitCmd("push", "origin", "refs/heads/goal/g1:release")
 	f.e = New(f.deps)
 	run := waitRelease(f, 1)
 	if run.Status != "succeeded" || !releaseValue(t, run).NothingToRelease {
@@ -275,7 +275,7 @@ func TestReleaseRestartRedoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.deps.Store, f.deps.Git, f.deps.ProjectPath = f.db, f.git, "."
+	f.deps.Store, f.deps.Git, f.deps.ProjectPath = f.db, readingGit{Git: f.git}, "."
 	f.e = New(f.deps)
 	if f.e.releaser().Path() == path {
 		t.Fatal("project alias did not change the worktree spelling")

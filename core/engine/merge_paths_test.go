@@ -47,7 +47,7 @@ func TestE2EDetachedPrimaryUpdatesBranchWithCAS(t *testing.T) {
 	f.gitCmd("switch", "--detach", f.base)
 	f.done()
 	task := f.task("t1")
-	if f.gitCmd("rev-parse", "main") != task.MergedCommit || task.MergedCommit == f.base {
+	if f.gitCmd("rev-parse", "refs/heads/goal/g1") != task.MergedCommit || task.MergedCommit == f.base || f.gitCmd("rev-parse", "main") == task.MergedCommit {
 		t.Fatalf("branch did not advance: %+v", task)
 	}
 	if f.gitCmd("rev-parse", "HEAD") != f.base {
@@ -69,7 +69,7 @@ func TestE2ECompletedAttemptBecomesDoneDuringCancellation(t *testing.T) {
 	if err := f.e.Run(f.ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled Run returned %v", err)
 	}
-	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != f.gitCmd("rev-parse", "main") {
+	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != f.gitCmd("rev-parse", "refs/heads/goal/g1") {
 		t.Fatalf("completed attempt lost during shutdown: %+v", task)
 	}
 	if len(f.runs("t2")) != 0 {

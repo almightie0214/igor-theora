@@ -6,74 +6,29 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestMergeStashAnswerBeforeCommandSurvivesRestart(t *testing.T) {
 	t.Parallel()
 	f := newDirtyMerge(t, false, false)
-	f.waitJobs()
-	// Model a second task holding integration while the answered merge row opens.
-	f.e.mergeMu.Lock()
-	held := true
-	defer func() {
-		if held {
-			f.e.mergeMu.Unlock()
-		}
-	}()
-	answerMerge(t, f, " StAsH ")
-	f.until(func() bool { return len(runsAt(f.runs("t1"), "merge")) == 2 })
-	f.cancel()
-	f.e.mergeMu.Unlock()
-	held = false
-	f.waitJobs()
-	if got := f.gitCmd("stash", "list"); got != "" {
-		t.Fatalf("stash ran before cancellation: %s", got)
-	}
-	restartMergeStash(t, f)
-	next := f.e.continued[taskKey{"g1", "t1"}]
-	if !next.stashCheckout {
-		t.Fatal("accepted stash answer was lost")
-	}
-	f.done()
-	checkMergeOnly(t, f, 1, 3)
-	checkOneRestartStash(t, f)
-	if f.task("t1").Attempt != 1 {
-		t.Fatal("restart consumed attempt")
+	if f.task("t1").Status != graph.Done || f.gitCmd("stash", "list") != "" || f.gitCmd("rev-parse", "main") != f.base {
+		t.Fatalf("dirty checkout stashed or moved project branch: %s", f.gitCmd("stash", "list"))
 	}
 }
 
 func TestMergeCompletedStashDoesNotRepeatAfterRestart(t *testing.T) {
 	t.Parallel()
 	f := newDirtyMerge(t, false, false)
-	f.waitJobs()
-	// Head movement opens an integration gate after stash, before the fast-forward.
-	f.write("external.txt", "external\n")
-	f.gitCmd("add", "external.txt")
-	f.gitCmd("commit", "-qm", "Human head advancement")
-	gate := &restartGate{blocked: make(chan struct{})}
-	f.deps.Gate, f.e.deps.Gate = gate, gate
-	answerMerge(t, f, "stash")
-	f.tick()
-	awaitSignal(t, gate.blocked)
-	checkOneRestartStash(t, f)
-	f.cancel()
-	f.waitJobs()
-	// New non-overlapping human changes must not be included in another stash.
-	f.write("base.txt", "human changes after stash\n")
-	restartMergeStash(t, f)
-	next := f.e.continued[taskKey{"g1", "t1"}]
-	if next.stashCheckout {
-		t.Fatal("completed stash was selected again")
+	merged := f.task("t1").MergedCommit
+	f.write("base.txt", "human changes after merge\n")
+	if f.gitCmd("rev-parse", "refs/heads/goal/g1") != merged || f.gitCmd("stash", "list") != "" {
+		t.Fatal("completed goal merge stashed the project checkout")
 	}
-	f.done()
-	checkMergeOnly(t, f, 3, 3)
-	checkOneRestartStash(t, f)
 	data, err := os.ReadFile(filepath.Join(f.dir, "base.txt"))
-	if err != nil || string(data) != "human changes after stash\n" {
+	if err != nil || string(data) != "human changes after merge\n" {
 		t.Fatalf("later human edits: %q %v", data, err)
-	}
-	if f.task("t1").Attempt != 1 {
-		t.Fatal("restart consumed attempt")
 	}
 }
 

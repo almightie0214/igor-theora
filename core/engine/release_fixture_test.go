@@ -49,7 +49,9 @@ func (h *testHosting) OpenPR(ctx context.Context, base, head string) (int, strin
 	// PR discovery must see the dedicated remote head, not the integration tip.
 	published := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/"+head)
 	integration := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/main")
-	contains, err := h.f.git.IsAncestor(ctx, published, integration)
+	// The dedicated head is published before the PR. It contains the last pushed
+	// project branch; task commits now live on a Goal branch, not on that ref.
+	contains, err := h.f.git.IsAncestor(ctx, integration, published)
 	if err != nil || !contains {
 		return 0, "", false, false, nil, errors.New("not published before PR")
 	}

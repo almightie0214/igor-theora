@@ -58,9 +58,9 @@ func TestE2EReleasePRFromReleaseBranch(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.done()
 			h := enableRelease(f)
-			g := &releaseBranchGit{pushGit: &pushGit{Git: f.git}}
+			g := &releaseBranchGit{pushGit: &pushGit{Git: readingGit{Git: f.git}}}
 			if mode == "nothing" {
-				f.gitCmd("push", "origin", "main:release")
+				f.gitCmd("push", "origin", "refs/heads/goal/g1:release")
 			}
 			if mode == "rejected" {
 				g.commitErr = errors.New("push refused with secret diagnostic")
@@ -216,21 +216,20 @@ func TestReleaseMergesReviewedHeadAfterBranchMoves(t *testing.T) {
 }
 
 func mergeDuringRelease(t *testing.T, f *fixture) string {
-	goal := graph.Goal{ID: "other", Title: "Other", Spec: "Other task during release"}
-	tasks := []graph.Task{{GoalID: "other", ID: "t2", Title: "Other", Spec: "Other", Status: graph.Pending}}
-	if err := f.db.AddGoal(f.ctx, goal, tasks, nil); err != nil {
+	task := graph.Task{GoalID: "g1", ID: "t2", Title: "Other", Spec: "Other", Status: graph.Pending, Touches: []string{"t2.txt"}}
+	if err := f.db.AddTask(f.ctx, "g1", task); err != nil {
 		t.Fatal(err)
 	}
 	f.until(func() bool {
-		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "other", ID: "t2"})
-		return err == nil && task.Status == graph.Done
+		got, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t2"})
+		return err == nil && got.Status == graph.Done
 	})
-	head, err := f.git.Head(f.ctx)
+	got, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t2"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.gitCmd("--git-dir="+f.e.deps.Hosting.(*testHosting).remote, "rev-parse", "refs/heads/main"); got != head {
-		t.Fatalf("other Task was not pushed: %s, want %s", got, head)
+	if remote := f.gitCmd("--git-dir="+f.e.deps.Hosting.(*testHosting).remote, "rev-parse", "refs/heads/goal/g1"); remote != got.MergedCommit {
+		t.Fatalf("other Task was not pushed: %s, want %s", remote, got.MergedCommit)
 	}
-	return head
+	return got.MergedCommit
 }

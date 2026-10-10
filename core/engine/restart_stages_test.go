@@ -82,8 +82,8 @@ type appliedGit struct {
 	blocked chan struct{}
 }
 
-func (g *appliedGit) FastForwardCheckout(ctx context.Context, path, next, old string) error {
-	if err := g.Git.FastForwardCheckout(ctx, path, next, old); err != nil {
+func (g *appliedGit) CasBranch(ctx context.Context, branch, next, old string) error {
+	if err := g.Git.CasBranch(ctx, branch, next, old); err != nil {
 		return err
 	}
 	close(g.blocked)
@@ -105,10 +105,12 @@ func TestE2ERestartSkipsAppliedMerge(t *testing.T) {
 	checkStopped(t, stopped)
 	// The integration ref can advance after application. The recorded commit
 	// must be this current head, not the original candidate or merge result.
+	f.gitCmd("checkout", "--detach", "goal/g1")
 	f.write("after.txt", "after merge\n")
 	f.gitCmd("add", "after.txt")
 	f.gitCmd("commit", "-qm", "Advance integration")
 	head := f.gitCmd("rev-parse", "HEAD")
+	f.gitCmd("update-ref", "refs/heads/goal/g1", head)
 	if head == candidate {
 		t.Fatal("fixture did not advance")
 	}

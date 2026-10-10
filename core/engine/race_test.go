@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -41,7 +42,33 @@ func moveBranchDuringGate(project, limitText string) error {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("external commit: %w: %s", err, output)
 	}
+	if err := followGoalRefs(project); err != nil {
+		return err
+	}
 	return os.WriteFile(marker, append(data, 'x'), 0600)
+}
+
+func followGoalRefs(project string) error {
+	head, err := exec.Command("git", "-C", project, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return err
+	}
+	refs, err := exec.Command("git", "-C", project, "for-each-ref", "--format=%(refname)", "refs/heads/goal").Output()
+	if err != nil {
+		return err
+	}
+	for _, ref := range strings.Fields(string(refs)) {
+		if !strings.HasPrefix(ref, "refs/heads/goal/") {
+			continue
+		}
+		if exec.Command("git", "-C", project, "merge-base", "--is-ancestor", ref, strings.TrimSpace(string(head))).Run() != nil {
+			continue
+		}
+		if output, err := exec.Command("git", "-C", project, "update-ref", ref, strings.TrimSpace(string(head))).CombinedOutput(); err != nil {
+			return fmt.Errorf("move %s: %w: %s", ref, err, output)
+		}
+	}
+	return nil
 }
 
 func TestE2EMergeRacesStayInOneRun(t *testing.T) {
@@ -81,7 +108,7 @@ func TestE2EMergeRacesStayInOneRun(t *testing.T) {
 func assertRaceOutcome(t *testing.T, f *fixture, races int) {
 	task := f.task("t1")
 	if races <= 3 {
-		if task.Status != graph.Done || f.gitCmd("rev-parse", "main") != task.MergedCommit {
+		if task.Status != graph.Done || f.gitCmd("rev-parse", "refs/heads/goal/g1") != task.MergedCommit {
 			t.Fatalf("race retry did not integrate: %+v", task)
 		}
 		return
