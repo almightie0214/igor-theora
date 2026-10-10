@@ -121,9 +121,12 @@ export function quotaDetails(q,selected) {
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
 const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${esc(w.limit)}` : '';
-export function quotaCells(q) {
+// quotaSkipChip marks a judged window at 100% or more (§17.39-5): skipped, or
+// kept by credits when the provider allows them and credits are not known absent.
+const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.provider] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
+export function quotaCells(q,credits) {
  const windows=q?.connected?q.windows||[]:[];
- return [windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small title="${quotaValue(w)}">${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>',windows.map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'];
+ return [windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span>${quotaSkipChip(q,w,credits)}<progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small title="${quotaValue(w)}">${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>',windows.map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'];
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
@@ -293,7 +296,7 @@ export function accountGroups(data) {
  return actionButton('계정 정보 새로고침','accounts-refresh')+'<div class="provider-scroll"><table class="provider-table provider-head"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead></table>'+['codex','claude','xai'].map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
-  return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
+  return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
  }).join('')+'</div>';
 }
 export function settings(data,tab) {

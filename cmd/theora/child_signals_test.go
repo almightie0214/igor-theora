@@ -40,7 +40,7 @@ func TestRunChildStopsOnStopFile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- serveChild(ctx, dir, deps, port, nil) }()
+	go func() { done <- serveChild(ctx, dir, deps, port, nil, nil) }()
 	awaitSignal(t, ticks)
 	if err := writeRuntimeSignal(dir, "stop"); err != nil {
 		t.Fatal(err)

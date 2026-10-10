@@ -1,9 +1,51 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 )
+
+// consoleCredits reads credits.json under the fileProvider rule (§17.39-2):
+// a missing file, provider, or invalid file is false.
+func consoleCredits(dir string) map[string]bool {
+	saved := map[string]bool{}
+	data, err := os.ReadFile(filepath.Join(dir, "credits.json"))
+	if err != nil || json.Unmarshal(data, &saved) != nil {
+		saved = map[string]bool{}
+	}
+	allow := map[string]bool{}
+	for _, provider := range []string{"codex", "claude", "xai"} {
+		allow[provider] = saved[provider]
+	}
+	return allow
+}
+
+// credits is POST /provider/credits {provider, allow}. It writes credits.json
+// whether or not the engine runs, then wakes it (§17.39-5).
+func (c *consoleControl) credits(data []byte) (consoleRow, int, error) {
+	var input struct {
+		Provider string `json:"provider"`
+		Allow    *bool  `json:"allow"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if !loginProviderName(input.Provider) || input.Allow == nil {
+		return nil, 400, errors.New("provider must be codex, claude, or xai and allow a bool")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	dir := filepath.Join(c.project, ".theora", "config")
+	allow := consoleCredits(dir)
+	allow[input.Provider] = *input.Allow
+	if err := writeConfigJSON(dir, "credits.json", allow); err != nil {
+		return nil, 500, err
+	}
+	connectWake(c.wake)
+	return consoleRow{"credits": allow}, 200, nil
+}
 
 func containsAccount(keys []string, key string) bool {
 	for _, item := range keys {

@@ -272,7 +272,7 @@ func quotaRowChoice(rows []consoleRow, provider string) string {
 func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "rows.filter(q=>q.provider===choice)", "exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]",
-		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(q.name || q.key)}", "${accountBadge(q)}", "quotaWindows(q)", "esc(q.plan", "esc(q.credits", "relative(q.observed_at)", "esc(q.error)", "quotaCells(q)")
+		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(q.name || q.key)}", "${accountBadge(q)}", "quotaWindows(q)", "esc(q.plan", "esc(q.credits", "relative(q.observed_at)", "esc(q.error)", "quotaCells(q,credits)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.esc(q.name || q.key)", "V.esc(q.key)",
 		"state.quotas.map(row=>V.quotaDetails(row,q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "accountQuotas()",

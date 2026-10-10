@@ -79,7 +79,7 @@ func consoleSettings(ctx context.Context, project string) (consoleRow, error) {
 			telegram["error"] = "알림 파일 형식 오류"
 		}
 	}
-	return consoleRow{"roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram}, nil
+	return consoleRow{"roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(filepath.Dir(path))}, nil
 }
 
 type consoleModelItem struct {

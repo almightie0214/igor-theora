@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -75,11 +76,17 @@ func windowApplies(label, model string) bool {
 // keep the target when allowed and not known to be absent.
 // Caller holds the provider mutex.
 func (p *fileProvider) quotaSkip(provider, key, model string, now time.Time) (codex.QuotaWindow, bool) {
+	return p.skipWindow(provider, key, now, func(label string) bool { return windowApplies(label, model) })
+}
+
+// skipWindow is quotaSkip over the windows that applies accepts.
+// Caller holds the provider mutex.
+func (p *fileProvider) skipWindow(provider, key string, now time.Time, applies func(string) bool) (codex.QuotaWindow, bool) {
 	q := p.quotas[key]
 	var full codex.QuotaWindow
 	found := false
 	for _, w := range q.Windows {
-		if w.UsedPercent < 100 || w.ResetsAt.IsZero() || !w.ResetsAt.After(now) || !windowApplies(w.Label, model) {
+		if w.UsedPercent < 100 || w.ResetsAt.IsZero() || !w.ResetsAt.After(now) || !applies(w.Label) {
 			continue
 		}
 		if !found || w.ResetsAt.After(full.ResetsAt) {
@@ -90,6 +97,26 @@ func (p *fileProvider) quotaSkip(provider, key, model string, now time.Time) (co
 		return codex.QuotaWindow{}, false
 	}
 	return full, true
+}
+
+// pollDue lists, in key order, the accounts with a window skipped now whose
+// last query (success or failure) is at least ten minutes old (§17.39-4).
+func (p *fileProvider) pollDue() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	keys := []string{}
+	for key := range p.quotas {
+		provider, _, _ := strings.Cut(key, "-")
+		if last := p.queried[key]; !last.IsZero() && now.Before(last.Add(10*time.Minute)) {
+			continue
+		}
+		if _, skip := p.skipWindow(provider, key, now, func(string) bool { return true }); skip {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // noteSkip logs a changed skip decision for (key, model) once.

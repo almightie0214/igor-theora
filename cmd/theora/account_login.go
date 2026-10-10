@@ -248,17 +248,22 @@ func removeAccountOrder(dir, provider, key string) error {
 }
 
 func writeOrderDoc(dir string, doc accountOrderDoc) error {
+	return writeConfigJSON(dir, "accounts.json", doc)
+}
+
+// writeConfigJSON replaces one owner-only JSON file in dir (temp+rename).
+func writeConfigJSON(dir, name string, value any) error {
 	file, err := os.CreateTemp(dir, ".acct-*")
 	if err != nil {
-		return fmt.Errorf("create account order temporary file: %w", err)
+		return fmt.Errorf("create %s temporary file: %w", name, err)
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
 	if err := file.Chmod(0600); err != nil {
 		return err
 	}
-	if err := json.NewEncoder(file).Encode(doc); err != nil {
-		return fmt.Errorf("write account order: %w", err)
+	if err := json.NewEncoder(file).Encode(value); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	if err := file.Sync(); err != nil {
 		return err
@@ -266,7 +271,7 @@ func writeOrderDoc(dir string, doc accountOrderDoc) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(dir, "accounts.json"))
+	return os.Rename(file.Name(), filepath.Join(dir, name))
 }
 
 func logoutAccount(project, provider, key string) error {

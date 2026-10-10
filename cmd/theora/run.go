@@ -155,7 +155,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 	}()
 	provider := deps.Provider.(*fileProvider)
 	provider.wake = port.listener.Addr().String()
-	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota)
+	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota, provider.pollDue)
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {

@@ -261,7 +261,7 @@ function paintPagePanel() {
 }
 // Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
 function accountQuotas() {
- for(const row of document.querySelectorAll('.provider-table tr[data-account]')){const [use,reset]=V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account));row.querySelector('.quota-use').innerHTML=use;row.querySelector('.quota-reset').innerHTML=reset;}
+ for(const row of document.querySelectorAll('.provider-table tr[data-account]')){const [use,reset]=V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account),state.settings?.credits);row.querySelector('.quota-use').innerHTML=use;row.querySelector('.quota-reset').innerHTML=reset;}
 }
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
@@ -798,6 +798,13 @@ document.addEventListener('change',event=>{
  if(!event.target.matches('[data-shown]'))return;
  state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
  fillModelChoices();autosave('models');
+});
+document.addEventListener('change',async event=>{
+ const input=event.target;
+ if(!input.matches('[data-credits]'))return;
+ const provider=input.dataset.credits, allow=input.checked;
+ try{await post('/provider/credits',{provider,allow});state.settings.credits={...state.settings.credits,[provider]:allow};accountQuotas();}
+ catch(error){input.checked=!allow;$('notice').textContent=error.message;}
 });
 async function post(path,data,form=false) {
  const response=await fetch(path,{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});

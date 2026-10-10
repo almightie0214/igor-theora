@@ -15,13 +15,14 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error)) error {
+func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error), due func() []string) error {
 	ctx, cancel := context.WithCancel(ctx)
-	signals := &childSignals{project: project, wake: port.listener.Addr().String(), ctx: ctx, cancel: cancel, store: deps.Store, query: query, now: time.Now}
+	signals := &childSignals{project: project, wake: port.listener.Addr().String(), ctx: ctx, cancel: cancel, store: deps.Store, query: query, due: due, now: time.Now}
 	defer signals.close()
 	after := deps.AfterTick
 	deps.AfterTick = func() {
 		signals.check()
+		signals.poll()
 		port.tick()
 		if after != nil {
 			after()
@@ -38,7 +39,8 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 	return err
 }
 
-// Both wake and tick call check. One quota job shares the child's auth objects.
+// Both wake and tick call check; tick also calls poll. One quota job (a
+// refresh or the ten-minute query) shares the child's auth objects.
 type childSignals struct {
 	mu            sync.Mutex
 	project, wake string
@@ -46,7 +48,9 @@ type childSignals struct {
 	cancel        context.CancelFunc
 	store         *store.Store
 	query         func(context.Context, string) (codex.Quota, error)
+	due           func() []string
 	done          chan struct{}
+	polling       bool
 	now           func() time.Time
 }
 
@@ -60,18 +64,61 @@ func (s *childSignals) check() {
 	if s.ctx.Err() != nil {
 		return
 	}
+	// A running ten-minute query leaves the refresh request for a later check.
+	if s.busy() && s.polling {
+		return
+	}
 	if err := os.Remove(runtimePath(s.project, "quota")); err != nil {
 		return
 	}
-	if s.done != nil {
-		select {
-		case <-s.done:
-		default:
-			return
-		}
+	if s.busy() {
+		return
 	}
-	s.done = make(chan struct{})
+	s.done, s.polling = make(chan struct{}), false
 	go func(done chan struct{}) { defer close(done); s.refresh() }(s.done)
+}
+
+// busy reports a running quota job. Caller holds the mutex.
+func (s *childSignals) busy() bool {
+	if s.done == nil {
+		return false
+	}
+	select {
+	case <-s.done:
+		return false
+	default:
+		return true
+	}
+}
+
+// poll starts the ten-minute query of skipped accounts on a tick (§17.39-4).
+// A running job covers it. The wake follows the job's end so that a refresh
+// request left by check starts on the next check.
+func (s *childSignals) poll() {
+	if s.due == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil || s.busy() {
+		return
+	}
+	keys := s.due()
+	if len(keys) == 0 {
+		return
+	}
+	s.done, s.polling = make(chan struct{}), true
+	go func(done chan struct{}) {
+		dir := filepath.Join(s.project, ".theora", "config")
+		for _, key := range keys {
+			name, _, _ := strings.Cut(key, "-")
+			if !s.queryAccount(dir, name, key) {
+				break
+			}
+		}
+		close(done)
+		connectWake(s.wake)
+	}(s.done)
 }
 
 func (s *childSignals) close() {
@@ -89,19 +136,31 @@ func (s *childSignals) refresh() {
 	dir := filepath.Join(s.project, ".theora", "config")
 	for _, name := range []string{"codex", "claude", "xai"} {
 		for _, key := range accountFiles(dir, name) {
-			if s.ctx.Err() != nil {
+			if !s.queryAccount(dir, name, key) {
 				return
 			}
-			_, number, _ := accountNumberFromKey(name, key)
-			if _, err := os.Stat(filepath.Join(dir, accountFileName(name, number, ".json"))); errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
-			q, err := s.query(ctx, key)
-			cancel()
-			saveQueried(s.ctx, s.store, key, q, err, s.now())
 		}
 	}
+}
+
+// queryAccount queries and saves one account whose auth file exists. It
+// returns false once the child is canceled.
+func (s *childSignals) queryAccount(dir, name, key string) bool {
+	if s.ctx.Err() != nil {
+		return false
+	}
+	_, number, ok := accountNumberFromKey(name, key)
+	if !ok {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(dir, accountFileName(name, number, ".json"))); errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
+	q, err := s.query(ctx, key)
+	cancel()
+	saveQueried(s.ctx, s.store, key, q, err, s.now())
+	return true
 }
 
 func storedQuota(q codex.Quota) store.Quota {

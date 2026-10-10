@@ -85,7 +85,7 @@ func TestConsoleAccountQuotaColumns(t *testing.T) {
 	initial := consoleTextSection(t, js, "const state =", "const route =")
 	requireConsoleText(t, initial, "usage:'goal'")
 	requireConsoleText(t, js, "'/usage':'usage'", "'/usage-view':'usage'", "state.usage=tab.dataset.usage", "get('/api/usage?by='+state.usage)", "V.usageSummary(data.total)",
-		"V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account))", "row.querySelector('.quota-use').innerHTML=use", "accountQuotas();scrollReleaseCard();")
+		"V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account),state.settings?.credits)", "row.querySelector('.quota-use').innerHTML=use", "accountQuotas();scrollReleaseCard();")
 	requireConsoleSequence(t, js, "if(state.models)state.settings.models=state.models;", "$('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');", "accountQuotas();")
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "<th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th>", `</td><td class="quota-use"></td><td class="quota-reset"></td><td>${accountBadge(a)}`, `colspan="5"`, `<div class="provider-scroll">`, "}).join('')+'</div>';")

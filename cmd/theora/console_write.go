@@ -47,7 +47,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/provider/connect", "/provider/disconnect", "/provider/order", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -125,6 +125,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.goal(ctx, data, s)
 	case "/provider/connect", "/provider/disconnect", "/provider/order":
 		return c.provider(ctx, path, data)
+	case "/provider/credits":
+		return c.credits(data)
 	}
 	if err := decodeConsole(data, &struct{}{}); err != nil {
 		return nil, 400, err
