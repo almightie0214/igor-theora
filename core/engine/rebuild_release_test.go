@@ -15,6 +15,11 @@ func TestRebuildPendingReleaseAfterSwitch(t *testing.T) {
 	t.Run("building admits and failure keeps release", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
+		f.gitCmd("checkout", "-b", "release")
+		f.write("core/ahead.go", "package ahead\n")
+		f.gitCmd("add", "core/ahead.go")
+		f.gitCmd("commit", "-qm", "release core")
+		f.gitCmd("checkout", "main")
 		f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 			return writeSubmit("core/change.go", "change\n"), nil
 		})
@@ -53,6 +58,7 @@ func TestRebuildPendingReleaseAfterSwitch(t *testing.T) {
 		finishImplement := make(chan struct{})
 		f, finishGate := newWaitingBuild(t, finishImplement)
 		h := enableRelease(f)
+		f.gitCmd("branch", "release", "HEAD")
 		close(finishImplement)
 		awaitAttempt(t, f.e.active[taskKey{"g1", "t2"}])
 		f.tick()

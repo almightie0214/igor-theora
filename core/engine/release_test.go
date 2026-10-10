@@ -360,15 +360,19 @@ func TestReleasePushesBeforePR(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(events) < 3 {
-				t.Fatal("push events absent")
+			push := -1
+			for i, event := range events {
+				if event.Kind == "note" && strings.Contains(event.Payload, `"release_step":"push"`) {
+					push = i
+					break
+				}
 			}
-			if events[0].Kind != "note" || !strings.Contains(events[0].Payload, `"release_step":"push"`) {
-				t.Fatalf("push note: %+v", events[0])
+			if push < 0 || push+2 >= len(events) {
+				t.Fatalf("push events absent: %+v", events)
 			}
-			requireText(t, events[1].Payload, "push", "origin", "main")
-			requireText(t, events[2].Payload, "exit_code")
-			if strings.Contains(events[2].Payload, "stderr") || strings.Contains(events[2].Payload, "stdout") {
+			requireText(t, events[push+1].Payload, "push", "origin", "main")
+			requireText(t, events[push+2].Payload, "exit_code")
+			if strings.Contains(events[push+2].Payload, "stderr") || strings.Contains(events[push+2].Payload, "stdout") {
 				t.Fatal("git diagnostics recorded")
 			}
 		})

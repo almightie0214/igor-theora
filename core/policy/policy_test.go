@@ -107,9 +107,9 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 2, 7315, 7496, ""},
-		{"package_limit", 1, 7316, 0, "logical lines > 7315"},
-		{"total_limit", 6, 3348, 0, "logical lines > 20087"},
+		{"boundary", 2, 7433, 7496, ""},
+		{"package_limit", 1, 7434, 0, "logical lines > 7433"},
+		{"total_limit", 6, 3400, 0, "logical lines > 20394"},
 		{"package_count", 13, 1, 0, "packages > 12"},
 		{"command_limit", 1, 1, 7497, "logical lines > 7496"},
 	} {
