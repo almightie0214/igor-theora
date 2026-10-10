@@ -1,4 +1,4 @@
-<!-- theora-lessons through=1858.1 -->
+<!-- theora-lessons through=1876.1 -->
 # Lessons
 
 Recurring mistakes found by past reviews of this repository, grouped by failure mode. Use them as a checklist while planning and testing. They are not facts about the current code; the repository is the source of truth.
@@ -33,7 +33,7 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not cover only common returns, abandon acquired resources when partial setup fails before ownership handoff, equate an acknowledgement with completion, retain lifecycle-scoped errors into a new lifecycle, repeat unchanged-failure warnings, or promote a request-local failure into a batch-wide stop.
 - Fix: Cover every exit and lifecycle boundary: establish cleanup as soon as a resource is acquired, retain it until ownership transfers successfully, clear scoped status on restart, and deduplicate warnings by failure identity or change. Distinguish temporary from permanent failures and request-local from shared fatal conditions, allowing later independent work to proceed or retry as specified.
 
-## representation_misinterpretation (23)
+## representation_misinterpretation (24)
 - When: The Task specifies interpretation or representation of data in validation, diagnostics, views, or documentation, or changes a contract recorded there.
 - Don't: Do not substitute normalized data for raw-input limits, unfinished enrichment for confirmed absence, generic errors for known causes, zeroed failure records for collected usage, current configuration for an earlier operation's identity, or stale descriptions, pre-rename references, and unamended stored specifications for the current contract.
 - Fix: Use the actual producer and consumer schema and semantic source, enforcing raw limits before normalization and distinguishing not-yet-loaded, absent, explicit, null, array, and main versus auxiliary values; capture operation identity at start and use it in later diagnostics even after configuration changes. Preserve usage and safe failure causes, distinguish cancellation from an expired deadline, and verify records, views, ordering, fallbacks, documentation, and reusable specifications against the authoritative contract; trace references after interface changes and approved amendments, update those in scope, and report out-of-scope corrections for authorized follow-up.
@@ -48,10 +48,10 @@ Recurring mistakes found by past reviews of this repository, grouped by failure 
 - Don't: Do not invent an undocumented limit, restrict an explicit disabling value to singleton collections, accept partially matching syntax, or perform unchecked arithmetic at the representation boundary.
 - Fix: Validate the complete specified syntax and distinguish omitted configuration, incomplete input, explicit disablement, and explicitly invalid configuration. Support the full specified domain regardless of collection size while checking representability before arithmetic and preserving existing state on exhaustion.
 
-## explicit_constraint_violation (7)
-- When: The Task states explicit restrictions on editable paths or content, quantitative acceptance limits, or implementation and testing mechanisms.
-- Don't: Do not treat passing checks, functional necessity, harmless measurement-only logging, merge-conflict resolution, or a changed baseline as permission to exceed authorized edits, reorder otherwise unchanged content, or rewrite acceptance rules to make an out-of-bounds result pass.
-- Fix: Audit every final diff hunk against the authorized purposes as well as paths and limits even when automated checks pass, removing unrequested diagnostic or measurement-only changes and preserving surrounding content and ordering when only values may change; use permitted mechanisms and keep synchronization state on its owning instance, shared across derived instances as needed rather than stored globally. Keep authorized measurements factual and separate from normative rules; report overruns or required out-of-scope changes and obtain explicit authorization before relaxing limits or scope, preserving required behavior and assertions.
+## explicit_constraint_violation (10)
+- When: The Task states explicit restrictions on editable paths or content, quantitative acceptance limits, implementation and testing mechanisms, or prerequisites for mutation.
+- Don't: Do not treat passing checks, functional necessity, harmless measurement-only logging, merge-conflict resolution, or a changed baseline as permission to exceed authorized edits, reorder unchanged content, rewrite acceptance rules, introduce forbidden platform branches in tests, or bypass phase-specific prerequisites by checking a related resource instead of the mutation target.
+- Fix: Audit every final diff hunk against authorized purposes, paths, limits, and mechanisms even when checks pass: remove unrequested diagnostics, preserve required assertions and surrounding ordering, use platform-neutral runtime evidence rather than prohibited platform branches in production or tests, and keep synchronization state on its owning instance, shared across derived instances as needed. Check each mutation prerequisite on the actual target before acting, distinguish startup eligibility from post-success behavior, and test that a missing prerequisite leaves the target unchanged; keep measurements separate from normative rules and obtain explicit authorization before relaxing limits or scope.
 
 ## external_boundary_leakage (3)
 - When: The Task introduces or refactors a boundary between test or public-facing code and host-environment operations.
