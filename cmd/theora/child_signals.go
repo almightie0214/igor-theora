@@ -110,14 +110,19 @@ func (s *childSignals) poll() {
 	s.done, s.polling = make(chan struct{}), true
 	go func(done chan struct{}) {
 		dir := filepath.Join(s.project, ".theora", "config")
+		queried := false
 		for _, key := range keys {
 			name, _, _ := strings.Cut(key, "-")
-			if !s.queryAccount(dir, name, key) {
+			if s.ctx.Err() != nil {
 				break
 			}
+			queried = s.queryAccount(dir, name, key) || queried
 		}
 		close(done)
-		connectWake(s.wake)
+		// No query, no change: a wake would only start the next tick's poll.
+		if queried {
+			connectWake(s.wake)
+		}
 	}(s.done)
 }
 
@@ -136,31 +141,36 @@ func (s *childSignals) refresh() {
 	dir := filepath.Join(s.project, ".theora", "config")
 	for _, name := range []string{"codex", "claude", "xai"} {
 		for _, key := range accountFiles(dir, name) {
-			if !s.queryAccount(dir, name, key) {
+			if s.ctx.Err() != nil {
 				return
 			}
+			s.queryAccount(dir, name, key)
 		}
 	}
 }
 
-// queryAccount queries and saves one account whose auth file exists. It
-// returns false once the child is canceled.
+// queryAccount queries and saves one account whose auth file exists and
+// reports whether it queried.
 func (s *childSignals) queryAccount(dir, name, key string) bool {
-	if s.ctx.Err() != nil {
+	if !accountFileExists(dir, name, key) {
 		return false
-	}
-	_, number, ok := accountNumberFromKey(name, key)
-	if !ok {
-		return true
-	}
-	if _, err := os.Stat(filepath.Join(dir, accountFileName(name, number, ".json"))); errors.Is(err, os.ErrNotExist) {
-		return true
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 	q, err := s.query(ctx, key)
 	cancel()
 	saveQueried(s.ctx, s.store, key, q, err, s.now())
 	return true
+}
+
+// accountFileExists reports whether key names an account of provider name
+// whose auth file is present. A logged-out account keeps its quota row only.
+func accountFileExists(dir, name, key string) bool {
+	_, number, ok := accountNumberFromKey(name, key)
+	if !ok {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, accountFileName(name, number, ".json")))
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 func storedQuota(q codex.Quota) store.Quota {

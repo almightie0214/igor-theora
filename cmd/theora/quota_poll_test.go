@@ -95,6 +95,45 @@ func TestSkippedAccountPolledEveryTenMinutes(t *testing.T) {
 	}
 }
 
+func TestPollSkipsLoggedOutAccount(t *testing.T) {
+	t.Parallel()
+	var targets quotaTargets
+	srv := targets.server(t, func(w http.ResponseWriter, key, model string) { sendCompleted(w) }, func(w http.ResponseWriter, key string) {
+		w.WriteHeader(503)
+	})
+	p := newQuotaSkipProvider(t, "codex", srv.URL, false, nil)
+	signals := pollSignals(t, p)
+	wake, accepted := quotaListener(t)
+	signals.wake = wake
+	if err := os.Remove(p.files["codex-2"].path); err != nil {
+		t.Fatal(err)
+	}
+	full := codex.QuotaWindow{Label: "1주", UsedPercent: 100, ResetsAt: p.now().Add(7 * 24 * time.Hour)}
+	// Logged out (codex-2) or never present (codex-3, a stored row only).
+	seedQuota(p, "codex-2", "", full)
+	seedQuota(p, "codex-3", "", full)
+	for i := 0; i < 3; i++ {
+		if pollOnce(t, signals) {
+			t.Fatal("polled an account without an auth file", targets.calls)
+		}
+	}
+	select {
+	case <-accepted:
+		t.Fatal("poll without a query sent a wake")
+	default:
+	}
+	// A logged-in skipped account is still queried, and only it.
+	seedQuota(p, "codex", "", full)
+	if !pollOnce(t, signals) {
+		t.Fatal("logged-in skipped account was not queried")
+	}
+	awaitSignal(t, accepted)
+	if pollOnce(t, signals) {
+		t.Fatal("polled again inside ten minutes", targets.calls)
+	}
+	assertAccountCalls(t, targets.calls, []string{"codex/quota"})
+}
+
 func TestPollLeavesRefreshRequest(t *testing.T) {
 	t.Parallel()
 	var targets quotaTargets
