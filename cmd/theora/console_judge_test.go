@@ -31,7 +31,11 @@ func TestConsoleJudgeKey(t *testing.T) {
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer good-key" {
+		switch {
+		case r.URL.Path == "/login":
+		case r.Header.Get("Authorization") == "Bearer moved-key":
+			http.Redirect(w, r, "/login", http.StatusFound)
+		case r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer good-key":
 			w.WriteHeader(http.StatusUnauthorized)
 		}
 	}))
@@ -60,8 +64,8 @@ func TestConsoleJudgeKey(t *testing.T) {
 	checkJudgeKeyAssets(t, h)
 }
 
-// checkJudgeKeyRejected posts malformed bodies (no request sent) and a key
-// TypeSafe refuses (no file written, key not echoed).
+// checkJudgeKeyRejected posts malformed bodies (no request sent), a refused
+// key and a redirected one (no file written, key not echoed, no redirect followed).
 func checkJudgeKeyRejected(t *testing.T, h http.Handler, hits *atomic.Int32, path string) {
 	for _, body := range []string{`{"key":""}`, `{"key":"a b"}`, `{"key":"키"}`, `{"key":"good-key","extra":1}`, `{"key":"` + strings.Repeat("k", 1025) + `"}`} {
 		if r := consolePost(h, "/judge/key", body); r.Code != 400 {
@@ -71,9 +75,14 @@ func checkJudgeKeyRejected(t *testing.T, h http.Handler, hits *atomic.Int32, pat
 	if hits.Load() != 0 {
 		t.Fatal("invalid input reached TypeSafe", hits.Load())
 	}
-	r := consolePost(h, "/judge/key", `{"key":"bad-key"}`)
-	if r.Code != 400 || !strings.Contains(r.Body.String(), "HTTP 401") || strings.Contains(r.Body.String(), "bad-key") {
-		t.Fatal(r.Code, r.Body)
+	for key, status := range map[string]string{"bad-key": "HTTP 401", "moved-key": "HTTP 302"} {
+		r := consolePost(h, "/judge/key", `{"key":"`+key+`"}`)
+		if r.Code != 400 || !strings.Contains(r.Body.String(), status) || strings.Contains(r.Body.String(), key) {
+			t.Fatal(key, r.Code, r.Body)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatal("a redirect was followed", hits.Load())
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("rejected key was saved", err)

@@ -32,7 +32,9 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 		return nil, 500, errors.New("TypeSafe 키 확인 실패")
 	}
 	req.Header.Set("Authorization", "Bearer "+input.Key)
-	resp, err := http.DefaultClient.Do(req)
+	// A redirect is not a key check: its 3xx is the answer, not the landing page.
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 502, errors.New("TypeSafe 연결 실패")
 	}
