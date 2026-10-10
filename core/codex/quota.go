@@ -44,7 +44,10 @@ func MergeQuota(into *Quota, q Quota) *Quota {
 			into.Windows = append(into.Windows, next)
 		}
 	}
-	for _, field := range []struct{ to *string; from string }{{&into.Plan, q.Plan}, {&into.Credits, q.Credits}, {&into.CreditState, q.CreditState}} {
+	for _, field := range []struct {
+		to   *string
+		from string
+	}{{&into.Plan, q.Plan}, {&into.Credits, q.Credits}, {&into.CreditState, q.CreditState}} {
 		if field.from != "" {
 			*field.to = field.from
 		}

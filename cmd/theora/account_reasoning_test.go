@@ -23,7 +23,7 @@ func TestFileProviderDropsReasoningAfterSwitch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			checkReasoningOrder(t, name)
 			checkReasoningRestart(t, name)
-			for _, reason := range []string{"exhausted", "rejected"} {
+			for _, reason := range []string{"quota", "rejected"} {
 				t.Run(reason, func(t *testing.T) { checkReasoningFailure(t, name, reason) })
 			}
 		})
@@ -157,12 +157,13 @@ func checkReasoningRestart(t *testing.T, name string) {
 func checkReasoningFailure(t *testing.T, name, reason string) {
 	failing := false
 	var calls []string
+	var p *fileProvider
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
 		calls = append(calls, key)
 		if failing && key == name {
-			if reason == "exhausted" {
-				w.Header().Set("anthropic-ratelimit-unified-status", "rejected")
+			if reason == "quota" {
+				writeFullWindow(w, name, p.now().Add(10*time.Minute))
 				w.WriteHeader(429)
 				fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
 			} else {
@@ -175,7 +176,7 @@ func checkReasoningFailure(t *testing.T, name, reason string) {
 		fmt.Fprintf(w, "%s\n%s", r.Header.Get("Authorization"), body)
 	}))
 	defer srv.Close()
-	p := newAccountProvider(t, name, srv.URL)
+	p = newAccountProvider(t, name, srv.URL)
 	for _, key := range []string{name, name + "-2"} {
 		switchClient(p, key, srv.URL, func(r io.Reader) (codex.Response, error) {
 			data, err := io.ReadAll(r)
@@ -190,14 +191,15 @@ func checkReasoningFailure(t *testing.T, name, reason string) {
 	failing = true
 	assertReasoningRequest(t, p, reasoningRequest(name, "changed-key", "switch"), name+"-2", name == "claude")
 	state := readStateFile(t, p.statePath)
-	if state.Accounts[name].State != reason || !state.CacheKeys["changed-key"].Switched || state.CacheKeys["other-key"].Switched {
+	// A usage stop never writes accounts.state (§17.39-3).
+	if wantState := map[string]string{"quota": "", "rejected": "rejected"}[reason]; state.Accounts[name].State != wantState || !state.CacheKeys["changed-key"].Switched || state.CacheKeys["other-key"].Switched {
 		t.Fatal("actual switch did not isolate cache keys", state)
 	}
 	assertReasoningRequest(t, p, reasoningRequest(name, "changed-key", "later"), name+"-2", name == "claude")
 	// When A can be used again, the changed key still omits reasoning while
 	// the independent key has never switched and must retain its input.
 	failing = false
-	if reason == "exhausted" {
+	if reason == "quota" {
 		until := p.now().Add(10 * time.Minute)
 		p.now = func() time.Time { return until }
 	} else {
@@ -225,10 +227,24 @@ func connectReasoningClient(t *testing.T, p *fileProvider, name, endpoint string
 	case "claude":
 		opts = claude.Options(file.auth)
 	}
-	opts.URL, opts.Now = endpoint+"/model", p.now
+	opts.URL, opts.Now, opts.QuotaURL = endpoint+"/model", p.now, ""
 	opts.Decode = func(r io.Reader) (codex.Response, error) {
 		data, err := io.ReadAll(r)
 		return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "text", Text: string(data)}}}, err
 	}
 	file.current = codex.NewClient(file.auth, opts)
+}
+
+// writeFullWindow sets one provider window at 100% on a response. xAI headers
+// carry no reset, so its window is never judged and the stop is transient.
+func writeFullWindow(w http.ResponseWriter, name string, reset time.Time) {
+	stamp := fmt.Sprint(reset.Unix())
+	header := map[string]map[string]string{
+		"codex":  {"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300", "x-codex-primary-reset-at": stamp},
+		"claude": {"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": stamp},
+		"xai":    {"x-ratelimit-limit-tokens": "100", "x-ratelimit-remaining-tokens": "0"},
+	}[strings.Split(name, "-")[0]]
+	for key, value := range header {
+		w.Header().Set(key, value)
+	}
 }

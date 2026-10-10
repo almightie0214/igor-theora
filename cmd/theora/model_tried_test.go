@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -31,6 +32,8 @@ func checkChainTried(t *testing.T, ending string) {
 			w.WriteHeader(400)
 			fmt.Fprint(w, "xai rejected")
 		case "exhausted":
+			// A usage stop now needs a window at 100%; a bare 429 backs off.
+			writeFullWindow(w, "xai", time.Time{})
 			w.WriteHeader(429)
 		default:
 			sendCompleted(w)

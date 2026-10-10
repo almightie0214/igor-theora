@@ -143,10 +143,11 @@ func TestFileProviderReturnsToFirstModel(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
 		calls = append(calls, key)
-		if strings.HasPrefix(key, "codex") && attempts < 4 {
+		if strings.HasPrefix(key, "codex") && attempts < 2 {
 			attempts++
+			writeFullWindow(w, "codex", p.now().Add(2*time.Hour))
 			w.WriteHeader(429)
-			fmt.Fprintf(w, `{"error":{"type":"usage_limit_reached","resets_at":%d}}`, p.now().Add(2*time.Hour).Unix())
+			fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
 			return
 		}
 		sendCompleted(w)
@@ -154,6 +155,8 @@ func TestFileProviderReturnsToFirstModel(t *testing.T) {
 	defer srv.Close()
 	p = newChainProvider(t, srv.URL)
 	start := p.now()
+	// The 100% windows skip both codex accounts until their reset; the old
+	// one-hour cap on a usage cooldown no longer exists (§17.39-3).
 	for _, delay := range []time.Duration{0, 59 * time.Minute, time.Hour, 2 * time.Hour} {
 		now := start.Add(delay)
 		p.now = func() time.Time { return now }
@@ -166,7 +169,7 @@ func TestFileProviderReturnsToFirstModel(t *testing.T) {
 			t.Fatal(delay, resp, err)
 		}
 	}
-	assertAccountCalls(t, calls, []string{"codex", "codex-2", "xai", "xai", "codex", "codex-2", "xai", "codex"})
+	assertAccountCalls(t, calls, []string{"codex", "codex-2", "xai", "xai", "xai", "codex"})
 }
 
 func TestFileProviderRejectedAccountSkipsLaterModels(t *testing.T) {
