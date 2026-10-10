@@ -275,11 +275,11 @@ export function accountRow(a,index,count) {
  return `<tr data-account="${esc(a.key)}"><td><strong>${a.rank}. ${esc(a.name||a.key)}</strong><small class="mono">${esc(a.key)}</small></td><td>${accountBadge(a)}<small>${esc(a.account_id)} · ${a.connected?'● 연결됨':'○ 연결 안 됨'}</small><p>${tokenText}</p>${a.provider==='codex'?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}</p>`:''}<p class="error-text">${esc(a.error)}</p></td><td class="quota-use"></td><td class="quota-reset"></td><td class="account-actions">${actionButton('↑','provider-order',`${attrs} data-step="-1" class="icon-btn" ${index===0?'disabled':''}`)}${actionButton('↓','provider-order',`${attrs} data-step="1" class="icon-btn" ${index===count-1?'disabled':''}`)}${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
 }
 export function accountGroups(data) {
- return actionButton('계정 정보 새로고침','accounts-refresh')+'<table class="provider-table provider-head"><thead><tr><th>계정</th><th>상세</th><th>사용량</th><th>리셋</th><th>동작</th></tr></thead></table>'+['codex','claude','xai'].map(provider=>{
+ return actionButton('계정 정보 새로고침','accounts-refresh')+'<div class="provider-scroll"><table class="provider-table provider-head"><thead><tr><th>계정</th><th>상세</th><th>사용량</th><th>리셋</th><th>동작</th></tr></thead></table>'+['codex','claude','xai'].map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
   return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>상세</th><th>사용량</th><th>리셋</th><th>동작</th></tr></thead><tbody>${accounts.map((a,i)=>accountRow(a,i,accounts.length)).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
- }).join('');
+ }).join('')+'</div>';
 }
 export function settings(data,tab) {
  let body='';

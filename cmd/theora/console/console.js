@@ -201,6 +201,7 @@ async function view(serial) {
    state.settings=data;
    if(state.models)state.settings.models=state.models;
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+   accountQuotas();
    for (const card of document.querySelectorAll('.role')) {
     bindRoleEntries(card);
     
