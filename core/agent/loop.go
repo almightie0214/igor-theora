@@ -128,6 +128,9 @@ func prepareSpec(s Spec) (Spec, error) {
 	default:
 		s.Instructions += "\n\n" + toolInstructions
 	}
+	if s.Role == "implementer" && s.Lessons != "" {
+		s.Instructions += "\n\n" + s.Lessons
+	}
 	return s, nil
 }
 
