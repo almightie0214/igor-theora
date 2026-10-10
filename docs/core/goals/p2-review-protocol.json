@@ -12,22 +12,24 @@
         "cmd/theora/gate.go",
         "cmd/theora/gate_test.go"
       ],
-      "spec": "(약 30줄) — 1절. 완료 조건 테스트: `TestGateCommandPrintsRevision`(첫 줄·끝줄 형식, dirty 판정, git 밖이면 `none`). 변경 허용 경로: `cmd/theora/gate.go`·`gate_test.go`. allowed·touches: `cmd/theora/gate.go`, `cmd/theora/gate_test.go`.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(약 30줄) — 1절. 완료 조건 테스트: `TestGateCommandPrintsRevision`(첫 줄·끝줄 형식, 미추적 파일과 `status.showUntrackedFiles=no` 설정에서도 dirty, git 밖이면 `none`, status 실패면 `unknown`). 변경 허용 경로: `cmd/theora/gate.go`·`gate_test.go`. touches: `cmd/theora/gate.go`, `cmd/theora/gate_test.go`.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
       "id": "review-prior",
       "title": "submit_review의 prior·reraises",
       "deps": [],
       "touches": [
-        "core/agent/types.go",
-        "core/agent/schema.go",
-        "core/agent/finish",
-        "core/agent/packet",
+        "core/agent/",
         "core/engine/stages.go",
+        "core/engine/fixture_test.go",
+        "core/engine/rounds_test.go",
+        "core/engine/restart_review_test.go",
         "core/engine/review_prior_test.go",
+        "core/release/run",
+        "core/release/text",
         "roles/reviewer/agent.md"
       ],
-      "spec": "(약 120줄) — 2절. `agent.Review`에 `Prior`, `agent.Finding`에 `Reraises`(JSON `reraises`, 0이면 생략), `submit_review` schema, `validateReview`의 검사, packet 문구, review run result 저장, 역할 계약 문장. 완료 조건 테스트: `TestValidateReviewRequiresPrior`(prior finding이 있으면 번호마다 정확히 한 항목), `TestValidateReviewReraisesUnresolved`(unresolved는 정확히 한 reraises, resolved는 reraises 금지), `TestE2EReviewPriorStoredInRun`. 변경 허용 경로: `core/agent/types.go`·`schema.go`·`finish.go`·`packet.go`와 테스트, `core/engine/stages.go`(result 저장이 그곳이면)와 테스트, `roles/reviewer/agent.md`(prior 문장만). allowed·touches: `core/agent/types.go`, `core/agent/schema.go`, `core/agent/finish`, `core/agent/packet`, `core/engine/stages.go`, `core/engine/review_prior_test.go`, `roles/reviewer/agent.md`.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(약 160줄) — 2절. `agent.Review`에 `Prior`, `agent.Finding`에 `Reraises`(JSON `reraises`, 0이면 생략), `submit_review` schema, `validateReview`의 검사, packet 문구, review run result 저장, 역할 계약 문장. 완료 조건 테스트: `TestValidateReviewRequiresPrior`(prior finding이 있으면 번호마다 정확히 한 항목), `TestValidateReviewReraisesUnresolved`(unresolved는 정확히 한 reraises, resolved는 reraises 금지), `TestE2EReviewPriorStoredInRun`, `TestE2ELandReviewPriorStored`(착륙 리뷰 packet의 개수 전달과 land result의 prior·reraises). 변경 허용 경로: `core/agent/types.go`·`schema.go`·`finish.go`·`packet.go`·`loop.go`(이전 findings 개수 전달)와 테스트, `core/engine/stages.go`와 테스트, 기존 engine 테스트의 리뷰 응답(`core/engine/fixture_test.go`의 `passReview` 등, `rounds_test.go`·`restart_review_test.go`처럼 이전 findings 뒤의 리뷰를 쓰는 테스트 — 응답에 `prior`를 더하는 것만), `core/release/run.go`·`text.go`(착륙 리뷰 packet·result)와 테스트, `roles/reviewer/agent.md`(prior 문장만). touches: `core/agent/`, `core/engine/stages.go`, `core/engine/fixture_test.go`, `core/engine/rounds_test.go`, `core/engine/restart_review_test.go`, `core/engine/review_prior_test.go`, `core/release/run`, `core/release/text`, `roles/reviewer/agent.md`.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
       "id": "task-allowed",
@@ -39,12 +41,13 @@
         "core/store/schema.sql",
         "core/store/store.go",
         "core/store/tasks",
+        "core/store/goal_update",
         "core/engine/stages.go",
+        "core/engine/maestro_packet",
         "core/engine/task_allowed_test.go",
-        "core/agent/packet.go",
-        "docs/core/"
+        "core/agent/packet.go"
       ],
-      "spec": "(약 120줄) — 3절. `allowed` 형식·검증·저장, `touches_outside_allowed`, reviewer packet의 `# Changes outside allowed paths`. 완료 조건 테스트: `TestGoalSpecAllowedCoversTouches`, `TestStoreTaskAllowedRoundTrip`, `TestTaskAllowedColumnAddedOnOldDB`, `TestE2EReviewPacketListsOutsideAllowed`. 변경 허용 경로: `core/graph/spec.go`·`model.go`와 테스트, `core/store/schema.sql`·`store.go`·`tasks.go`와 테스트, `core/engine/stages.go`와 테스트, `core/agent/packet.go`, DESIGN(§5 schema 블록, §10 Goal JSON 형식 — p2-design-split 뒤에는 그 절의 파일). allowed·touches: `core/graph/spec`, `core/graph/model.go`, `core/store/schema.sql`, `core/store/store.go`, `core/store/tasks`, `core/engine/stages.go`, `core/engine/task_allowed_test.go`, `core/agent/packet.go`, `docs/core/`.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(약 150줄) — 3절. `allowed` 형식·검증·저장, `touches_outside_allowed`, reviewer packet의 `# Changes outside allowed paths`. 완료 조건 테스트: `TestGoalSpecAllowedCoversTouches`, `TestStoreTaskAllowedRoundTrip`, `TestTaskAllowedColumnAddedOnOldDB`, `TestE2EReviewPacketListsOutsideAllowed`, `TestGoalUpdateAllowed`(키 없음 유지·빈 배열 지움·touches 밖이면 거부), `TestMaestroPacketIncludesAllowed`. 변경 허용 경로: `core/graph/spec.go`·`model.go`와 테스트, `core/store/schema.sql`·`store.go`·`tasks.go`·`goal_update.go`와 테스트, `core/engine/stages.go`·`maestro_packet.go`와 테스트, `core/agent/packet.go`, DESIGN의 §5 schema 블록과 §10 Goal JSON·`goal update` 문장 (p2-design-split 뒤이므로 `docs/core/design/`의 §5·§10 파일). touches: `core/graph/spec`, `core/graph/model.go`, `core/store/schema.sql`, `core/store/store.go`, `core/store/tasks`, `core/store/goal_update`, `core/engine/stages.go`, `core/engine/maestro_packet`, `core/engine/task_allowed_test.go`, `core/agent/packet.go` (문서는 `limits.shared_paths`의 `docs/`라 넣지 않는다).\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
       "id": "protocol-doc",
@@ -57,11 +60,9 @@
         "p2-design-split/design-split"
       ],
       "touches": [
-        "docs/core/REVIEW-PROTOCOL.md",
-        "docs/core/OPERATOR-BRIEF.md",
         "roles/reviewer/agent.md"
       ],
-      "spec": "(deps `gate-revision`, `review-prior`, `task-allowed`, `p2-goal-branch/land-console`, `p2-design-split/design-split`. 문서만) — 4절 전체와 OPERATOR-BRIEF §2의 `allowed` 문장. 완료 조건: 4절 1~7이 REVIEW-PROTOCOL에 있고 `roles/reviewer/agent.md`가 그것과 모순되지 않는다. 변경 허용 경로: `docs/core/REVIEW-PROTOCOL.md`, `docs/core/OPERATOR-BRIEF.md`, `roles/reviewer/agent.md`. allowed·touches: 같은 목록.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(deps `gate-revision`, `review-prior`, `task-allowed`, `p2-goal-branch/land-console`, `p2-design-split/design-split`. 문서만) — 4절 전체와 OPERATOR-BRIEF §2의 `allowed` 문장. 완료 조건: 4절 1~7이 REVIEW-PROTOCOL에 있고 `roles/reviewer/agent.md`가 그것과 모순되지 않는다. 변경 허용 경로: `docs/core/REVIEW-PROTOCOL.md`, `docs/core/OPERATOR-BRIEF.md`, `roles/reviewer/agent.md`. touches: `roles/reviewer/agent.md` (문서는 shared 경로).\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     }
   ]
 }
