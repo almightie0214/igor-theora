@@ -15,6 +15,7 @@ import (
 // Judge is the engine's classifier boundary; a nil dependency disables selection.
 type Judge interface {
 	Nouls(context.Context, string, []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error)
+	Choice(context.Context, string, codex.JudgeChoice) (string, float64, codex.JudgeUsage, error)
 }
 
 type relevantNote struct {
@@ -30,7 +31,7 @@ type relevantNote struct {
 
 func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	a.packet.RelevantFiles = ""
-	if e.deps.Judge == nil || a.round != 1 || a.conversation != nil {
+	if e.deps.Judge == nil || a.round != 1 || a.conversation != nil || curatorTask(a.task.GoalID) {
 		return nil
 	}
 	start := e.deps.Clock.Now()

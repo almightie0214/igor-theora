@@ -358,6 +358,7 @@ func (f *fixture) waitJobs() {
 		f.e.mu.Lock()
 		pending := f.e.maestro != nil && len(f.e.maestro.done) == 0
 		pending = pending || (f.e.release != nil && len(f.e.release.done) == 0)
+		pending = pending || (f.e.curator != nil && len(f.e.curator.done) == 0)
 		for _, j := range f.e.active {
 			pending = pending || len(j.done) == 0
 		}

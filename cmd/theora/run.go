@@ -221,8 +221,8 @@ func runRoles(ctx context.Context, roles config.Roles, client func(string) (*cod
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"babysitter", roles.Babysitter, &result.Babysitter}} {
-		if entry.name == "babysitter" && entry.role.Provider == "" {
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"babysitter", roles.Babysitter, &result.Babysitter}, {"curator", roles.Curator, &result.Curator}} {
+		if (entry.name == "babysitter" || entry.name == "curator") && entry.role.Provider == "" {
 			continue
 		}
 		resolved, err := resolveRoleList(entry.name, entry.role, catalog, logger)

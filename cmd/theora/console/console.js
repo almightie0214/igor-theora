@@ -274,7 +274,7 @@ function pickModel(option) {
  const entry=option.closest('.role-entry'), card=entry.closest('.role'), value=option.dataset.pick;
  closeMenus();entry.querySelector('.model-name').focus();
  if(state.dragging)return;
- if(card.dataset.role==='babysitter' && !value){offBabysitter(card);return;}
+ if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}
  card.dataset.off='false';entry.dataset.model=value;
  entry.querySelector('[name=context_tokens]').value=0;entry.querySelector('.window-field').hidden=true;
  roleEffort(entry);roleChanged(card);
@@ -310,10 +310,10 @@ function menuKey(event) {
  if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();moveMenuFocus(menu,event.key==='ArrowDown'?1:-1);}
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
-function offBabysitter(card) {
+function offRole(card) {
  if(state.dragging)finishRoleDrag(true);
  card.dataset.off='true';
- card.querySelector('.role-entries').innerHTML=V.roleEntry('babysitter',{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
+ card.querySelector('.role-entries').innerHTML=V.roleEntry(card.dataset.role,{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
  bindRoleEntries(card);roleChanged(card);
 }
 function roleBadges() {
@@ -681,7 +681,7 @@ function readRoles() {
    return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default',context_tokens:Number(input('context_tokens').value)};
   });
  }
- if(document.querySelector('[data-role=babysitter]').dataset.off==='true')roles.babysitter=[];
+ for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
  for(const name of ['maestro','briefer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
   if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
@@ -698,7 +698,7 @@ function validRoles() {
  let valid=true;
  for(const entry of document.querySelectorAll('.role-entry')) {
   const card=entry.closest('.role'), empty=!entry.dataset.model;
-  const off=card.dataset.role==='babysitter' && card.dataset.off==='true';
+  const off=V.offRoles.includes(card.dataset.role) && card.dataset.off==='true';
   if((empty&&!off)||!markWindow(entry))valid=false;
  }
  return valid;

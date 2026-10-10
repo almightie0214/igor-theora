@@ -231,6 +231,8 @@ export function roleEntryBadge(accounts,provider,now=Date.now()) {
  }
  return '';
 }
+// Optional roles: an empty list turns them off (DESIGN 17.28-1, 17.35-4).
+export const offRoles=['babysitter','curator'];
 export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
 }
@@ -247,7 +249,7 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
   return list.length?`<div role="group" aria-label="${providerName(provider)}"><div class="menu-head">${providerName(provider)}</div>${list.map(m=>option(provider+':'+m.id,esc(m.id)+(m.listed?'':' (목록에 없음)'))).join('')}</div>`:'';
  }).join('');
  const move=(label,step,off)=>`<button type="button" role="option" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
- return (name==='babysitter'?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?move('삭제','delete',false):''}</div>`;
+ return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?move('삭제','delete',false):''}</div>`;
 }
 export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
@@ -267,13 +269,13 @@ export function roleEntry(name,r,index,count,models,accounts,shown=[],configured
  return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}" aria-label="fast mode" title="${codex?'fast mode':'fast는 Codex만'}" ${codex?'':'disabled'}>⚡</button><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ▾</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
 }
 export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
- const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기'};
+ const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기'};
  const configured=configuredModels(roles);
- const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${name==='babysitter'&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
+ const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${offRoles.includes(name)&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
  const size=name=>2+Math.max(1,roles[name].length), height=column=>column.reduce((n,name)=>n+size(name),0);
  const left=['implementer','maestro'], right=['reviewer','briefer'];
- // ponytail: only Babysitter floats, by estimated height (2 rows of title/add + model rows); measure the DOM if estimates miss.
- (height(left)<=height(right)?left:right).push('babysitter');
+ // ponytail: only the optional roles float, by estimated height (2 rows of title/add + model rows); measure the DOM if estimates miss.
+ for(const name of offRoles)(height(left)<=height(right)?left:right).push(name);
  return `<div class="role-grid">${[left,right].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;
 }
 export function telegramState(t) {

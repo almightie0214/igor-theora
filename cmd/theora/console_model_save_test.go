@@ -152,7 +152,7 @@ func TestRoleWindowCatalogAttempts(t *testing.T) {
 
 func TestRolesSaveRejectsInvalidProvider(t *testing.T) {
 	for _, provider := range []string{"unknown", "../../../other/.theora/config/claude", `..\..\..\other\.theora\config\claude`} {
-		for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter"} {
+		for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter", "curator"} {
 			for _, index := range []int{0, 1} {
 				dir, _, c, h := writeConsole(t)
 				calls := 0
@@ -194,7 +194,7 @@ func TestRoleWindowChecksEveryEntry(t *testing.T) {
 	c.models = emptyConsoleModels
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	before, _ := os.ReadFile(path)
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter", "curator"} {
 		var snapshot consoleRolesSnapshot
 		if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
 			t.Fatal(err)

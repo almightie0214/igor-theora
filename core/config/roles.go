@@ -23,6 +23,9 @@ func (roles Roles) MarshalJSON() ([]byte, error) {
 	if !rolesEqual(roles.Babysitter, Role{}) {
 		values["babysitter"] = roles.Babysitter
 	}
+	if !rolesEqual(roles.Curator, Role{}) {
+		values["curator"] = roles.Curator
+	}
 	return json.Marshal(values)
 }
 
@@ -88,6 +91,9 @@ func encodeRoles(roles Roles, hadMaestro, hadBriefer bool) []byte {
 	}
 	if !rolesEqual(roles.Babysitter, Role{}) {
 		values["babysitter"] = savedRole(roles.Babysitter, roles.Maestro)
+	}
+	if !rolesEqual(roles.Curator, Role{}) {
+		values["curator"] = savedRole(roles.Curator, roles.Maestro)
 	}
 	data, _ := json.Marshal(values)
 	return data

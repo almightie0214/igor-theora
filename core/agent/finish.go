@@ -14,7 +14,7 @@ import (
 
 func (l *loop) terminal(call codex.Item) (bool, string, error) {
 	switch {
-	case call.Name == "submit" && l.spec.Role == "implementer":
+	case call.Name == "submit" && writerRole(l.spec.Role):
 		var value Submit
 		err := decodeArguments(call.Arguments, &value)
 		if err == nil {
@@ -36,7 +36,7 @@ func (l *loop) terminal(call codex.Item) (bool, string, error) {
 		}
 		l.result.Kind, l.result.Review = "submit_review", &value
 		return true, "review submitted", nil
-	case call.Name == "ask_user" && l.spec.Role == "implementer":
+	case call.Name == "ask_user" && writerRole(l.spec.Role):
 		var value Question
 		err := decodeArguments(call.Arguments, &value)
 		if err == nil && (strings.TrimSpace(value.Question) == "" || utf8.RuneCountInString(value.Question) > 2000) {

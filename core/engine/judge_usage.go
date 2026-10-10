@@ -23,6 +23,13 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 		return err
 	}
 	usage, err := call(ctx)
+	e.judgeRecord(ctx, purpose, goal, task, runID, usage, err)
+	return err
+}
+
+// judgeRecord writes one judge_usage row, including failures, and stops
+// judging after a 401.
+func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, runID int64, usage codex.JudgeUsage, err error) {
 	row := store.JudgeUsage{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
 		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens)}
 	if e.deps.JudgeSettings != nil {
@@ -39,7 +46,6 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 	if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
 		e.judgeStop(goal+"/"+task, runID)
 	}
-	return err
 }
 
 func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) error {

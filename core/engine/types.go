@@ -81,7 +81,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter, Curator Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
@@ -153,6 +153,9 @@ type Engine struct {
 	maestro                 *maestroJob
 	brief                   *maestroJob
 	release                 *maestroJob
+	curator                 *maestroJob     // registers one lessons Goal outside the tick
+	curatorGoals            map[string]bool // done or closed Goals at the last tick
+	curatorPending          bool
 	finishedGoals           map[string]bool
 	releasePending          bool
 	releaseChanged          bool

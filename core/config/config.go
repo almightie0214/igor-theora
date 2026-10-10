@@ -51,6 +51,7 @@ type Roles struct {
 	Maestro     Role `json:"maestro"`
 	Briefer     Role `json:"briefer"`
 	Babysitter  Role `json:"babysitter,omitempty"`
+	Curator     Role `json:"curator,omitempty"`
 }
 
 type Limits struct {
@@ -303,16 +304,11 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 			return err
 		}
 	}
-	roles.Babysitter = Role{}
-	if data, ok := fields["babysitter"]; ok {
-		roles.Babysitter = roles.Maestro
-		if err := json.Unmarshal(data, &roles.Babysitter); err != nil {
-			return err
-		}
-		// An explicit key must be valid, even when all its fields are zero.
-		if err := validateRoleList("babysitter", roles.Babysitter); err != nil {
-			return err
-		}
+	if err := optionalRole(&roles.Babysitter, "babysitter", fields, roles.Maestro); err != nil {
+		return err
+	}
+	if err := optionalRole(&roles.Curator, "curator", fields, roles.Maestro); err != nil {
+		return err
 	}
 	roles.Briefer = roles.Maestro
 	roles.Briefer.Fallback = append([]Role(nil), roles.Maestro.Fallback...)
@@ -322,4 +318,20 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+// optionalRole leaves an absent key off. An object inherits the parent's first
+// entry key by key; an array stands alone (DESIGN 17.28-1, 17.35-4).
+func optionalRole(role *Role, name string, fields map[string]json.RawMessage, parent Role) error {
+	*role = Role{}
+	data, ok := fields[name]
+	if !ok {
+		return nil
+	}
+	*role = parent
+	if err := json.Unmarshal(data, role); err != nil {
+		return err
+	}
+	// An explicit key must be valid, even when all its fields are zero.
+	return validateRoleList(name, *role)
 }

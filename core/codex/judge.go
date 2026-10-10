@@ -108,6 +108,59 @@ func (j Judge) noulBatch(ctx context.Context, state string, qs []JudgeQuestion) 
 	return answers, response.Usage.InputTokens, nil
 }
 
+// JudgeChoice is one choice question; Options maps each option id to its
+// description and becomes the question criteria.
+type JudgeChoice struct {
+	ID           string
+	Instructions string
+	Options      map[string]string
+}
+
+// Choice asks one choice question and returns the chosen option and its
+// probability. A chosen value outside the options or a missing answer is an error.
+func (j Judge) Choice(ctx context.Context, state string, q JudgeChoice) (string, float64, JudgeUsage, error) {
+	usage := JudgeUsage{}
+	if q.ID == "" || len(q.Options) == 0 {
+		return "", 0, usage, fmt.Errorf("judge choice needs an id and options")
+	}
+	body, err := json.Marshal(struct {
+		State     string                  `json:"state"`
+		Model     string                  `json:"model"`
+		Questions map[string]noulQuestion `json:"questions"`
+	}{state, j.Model, map[string]noulQuestion{q.ID: {"choice", q.Instructions, q.Options}}})
+	if err != nil {
+		return "", 0, usage, fmt.Errorf("encode judge request")
+	}
+	usage.Requests = 1
+	data, err := j.post(ctx, body)
+	if err != nil {
+		return "", 0, usage, err
+	}
+	var response struct {
+		Answers map[string]struct {
+			Choice        *string            `json:"choice"`
+			Probabilities map[string]float64 `json:"probabilities"`
+		} `json:"answers"`
+		Usage struct {
+			InputTokens int `json:"input_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(data, &response) != nil {
+		return "", 0, usage, j.responseError("invalid JSON", data)
+	}
+	usage.InputTokens = response.Usage.InputTokens
+	answer := response.Answers[q.ID]
+	if answer.Choice == nil {
+		return "", 0, usage, j.responseError("missing choice", data)
+	}
+	choice := *answer.Choice
+	p, ok := answer.Probabilities[choice]
+	if _, known := q.Options[choice]; !known || !ok || math.IsNaN(p) || p < 0 || p > 1 {
+		return "", 0, usage, j.responseError("invalid choice", data)
+	}
+	return choice, p, usage, nil
+}
+
 func (j Judge) post(ctx context.Context, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

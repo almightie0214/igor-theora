@@ -97,9 +97,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "babysitter":
+	case "implementer", "reviewer", "maestro", "briefer", "babysitter", "curator":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, or babysitter")
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, babysitter, or curator")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -366,7 +366,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		if denied {
 			l.denials++
 		}
-		if l.spec.Role == "implementer" && isWrite(call.Name) && !denied && !strings.HasPrefix(out, "tool_error:") {
+		if writerRole(l.spec.Role) && isWrite(call.Name) && !denied && !strings.HasPrefix(out, "tool_error:") {
 			l.watch.written = true
 		}
 	}
@@ -421,6 +421,12 @@ func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
 
 func isWrite(name string) bool {
 	return name == "write_file" || name == "edit_file" || name == "delete_file"
+}
+
+// writerRole lists the roles that edit a worktree and end with submit; the
+// curator has the implementer's tools (DESIGN 17.35-4).
+func writerRole(role string) bool {
+	return role == "implementer" || role == "curator"
 }
 
 func (l *loop) progress(call codex.Item) error {
