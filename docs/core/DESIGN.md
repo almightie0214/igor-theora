@@ -1146,6 +1146,8 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 ### 17.10 재빌드와 교체 시점 분리
 
+> **바뀜 (2026-10-10):** `project.release_branch`가 있으면 재빌드 판정 head는 로컬 release 브랜치다 — [docs/design/p2-rebuild-main.md](../design/p2-rebuild-main.md)가 정본이다.
+
 **관측 (2026-10-07, p2-release 운영 로그).** §17.5의 재빌드는 빌드가 끝난 tick에 바로 `ErrRestartInto`를 돌려주고, 그때 열려 있던 run을 전부 `interrupted`로 닫는다. 09:26:24에 `release-hosting`이 병합되자 head `ff9ca971`의 빌드가 09:28:25에 끝났다. 그 순간 다른 Task(`release-store`)의 gate run 674(09:27:34 시작)가 끊겼고, 새 자식이 run 675로 같은 gate를 처음부터 다시 돌렸다(1분 48초). §17.2의 재진입 표는 gate·review를 이어 가지 않고 다시 실행한다(성공으로 닫힌 직후에 끊겨도 그렇다). 그래서 이 단계들을 끊으면 그만큼을 통째로 잃는다. 반면 implement는 대화를 복원해 이어 가므로 끊어도 잃는 것은 재독 한 번이다. 재빌드할지는 병합 diff가 정한다(`core`·`cmd/theora`·`go.mod`·`go.sum`). 이 Goal의 Task 여섯 개는 `touches`가 전부 이 경로에 걸려서, 시작 전 예측(`touches`)으로는 고를 것이 없다. 실제로 고를 수 있는 것은 빌드 시점이 아니라 **교체 시점**이다.
 
 **변경.** 빌드는 지금처럼 head가 바뀌자마자 한다. 끝난 바이너리로의 **교체**는 다시 실행해야 하는 stage가 하나도 열려 있지 않을 때 한다. 교체 대기 동안의 규칙(§17.5 절차 3을 대체한다):
