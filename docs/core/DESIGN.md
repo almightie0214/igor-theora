@@ -1221,7 +1221,7 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **프로젝트 (스크린샷 5).** 왼쪽 표에 프로젝트 한 행(이름, 경로, 진행 `done/전체` %, 실행 수, 대기 수). 오른쪽 상세에 Goal 표(제목·id, 상태 배지 `open|done|closed`, 진행 n/m). 위쪽 `Goal 추가` 버튼은 Goal JSON을 붙여 넣는 대화상자이며 `POST /goal/add`로 `theora goal add`와 같은 검증·저장을 한다. `새 프로젝트`는 넣지 않는다. 맨 아래 release 카드(`id="release"`, §17.21-3)는 제목·`<통합 브랜치> → <release 브랜치>`·상태 문구·단계 여섯 줄·`PR 열기`·`로그 보기`를 보인다. release가 없으면 카드를 그리지 않는다.
 
-**사용량 (스크린샷 6).** 탭 넷 `Goal별 / 역할별 / 계정별 / 모델별`. 위쪽 요약은 사용자의 비용 지표 순서대로 **uncached 입력**(= input − cached) · 전체 입력(캐시 포함) · 출력 · run 수다. Goal별·역할별 표의 열도 같은 순서이며 막대는 uncached 입력 기준이다. 역할별은 run의 stage별 집계(`store.StageUsage`)다. 계정별은 provider 그룹(Codex·Claude·xAI)마다 계정 한 행: 창별 막대(라벨 칩 `5h`·`1주`·`1주 · Fable` 등, 사용률 %), 리셋까지 남은 시간. 오른쪽 상세에 플랜, credits 잔액(Codex), 각 창의 리셋 시각, 관측 시각("n분 전"), 마지막 조회 오류. 절대 토큰 한도·청구일·달러는 없다. 연결 안 된 provider는 "연결 안 됨"과 설정 화면 링크. 모델별은 `store.ModelUsage`로 `model_response`의 Provider·Model별 사용량과 해당 event의 `Tried`, `provider_tried` note의 시도를 합한다. `Tried`가 배열이 아니면(JSON null 포함) 항목이 없다. 모델이 없는 이전 응답은 `기록 전`이며 응답 수에는 넣지 않는다. 모델별 표·요약은 uncached 입력 · 전체 입력 · 출력 · 응답 수(모델이 있는 응답 event와 Tried 항목 수)이고 run 수·실패 열은 없다 (§17.15-5). 기간 선택은 넣지 않는다 (전체 누적). `judge`가 설정되었거나 사용 기록이 있으면(§17.35-3) 네 탭 모두 표 아래에 `Jev (TypeSafe)` 표(오늘·이번 달(UTC)·전체의 요청·입력·출력·추정 비용, 상한·상태, 잔액 대신 TypeSafe 콘솔 링크)를 두고 Goal별 표에 `Jev (추정)` 열을 더한다 (`/api/usage`의 `judge`와 행의 `jev`). 사이드바 한도 목록의 계정 카드 뒤에 `Jev` 줄(`/api/snapshot`의 `judge`: 이번 달 추정 비용, 상한이 있으면 `/ $<cap>`과 비율, 상태 `정상`·`한도 도달`·`인증 오류 (HTTP 401)`, 콘솔 링크)을 둔다. 인증 오류는 엔진 자식이 `run.state`의 `judge_unauthorized`에 적고 다음 자식이 시작하며 지운다.
+**사용량 (스크린샷 6).** 탭 넷 `Goal별 / 역할별 / 계정별 / 모델별`. 위쪽 요약은 사용자의 비용 지표 순서대로 **uncached 입력**(= input − cached) · 전체 입력(캐시 포함) · 출력 · run 수다. Goal별·역할별 표의 열도 같은 순서이며 막대는 uncached 입력 기준이다. 역할별은 run의 stage별 집계(`store.StageUsage`)다. 계정별은 provider 그룹(Codex·Claude·xAI)마다 계정 한 행: 창별 막대(라벨 칩 `5h`·`1주`·`1주 · Fable` 등, 사용률 %), 리셋까지 남은 시간. 오른쪽 상세에 플랜, credits 잔액(Codex), 각 창의 리셋 시각, 관측 시각("n분 전"), 마지막 조회 오류. 절대 토큰 한도·청구일·달러는 없다. 연결 안 된 provider는 "연결 안 됨"과 설정 화면 링크. 모델별은 `store.ModelUsage`로 `model_response`의 Provider·Model별 사용량과 해당 event의 `Tried`, `provider_tried` note의 시도를 합한다. `Tried`가 배열이 아니면(JSON null 포함) 항목이 없다. 모델이 없는 이전 응답은 `기록 전`이며 응답 수에는 넣지 않는다. 모델별 표·요약은 uncached 입력 · 전체 입력 · 출력 · 응답 수(모델이 있는 응답 event와 Tried 항목 수)이고 run 수·실패 열은 없다 (§17.15-5). 기간 선택은 넣지 않는다 (전체 누적). `judge`가 설정되었거나 사용 기록이 있으면(§17.35-3) 모든 탭의 표 아래에 `Jev (TypeSafe)` 표(오늘·이번 달(UTC)·전체의 요청·입력·출력·추정 비용, 상한·상태, 잔액 대신 TypeSafe 콘솔 링크)를 두고 Goal별 표에 `Jev (추정)` 열을 더한다 (`/api/usage`의 `judge`와 행의 `jev`). 사이드바 한도 목록의 계정 카드 뒤에 `Jev` 줄(`/api/snapshot`의 `judge`: 이번 달 추정 비용, 상한이 있으면 `/ $<cap>`과 비율, 상태 `정상`·`한도 도달`·`인증 오류 (HTTP 401)`, 콘솔 링크)을 둔다. 인증 오류는 엔진 자식이 `run.state`의 `judge_unauthorized`에 적고 다음 자식이 시작하며 지운다.
 
 **설정 (스크린샷 2·3).** 왼쪽 탭: `Provider 계정 / Role·모델 / 알림`.
 - **Provider 계정**: §17.14-4대로 provider 그룹마다 우선순위 계정 행(순번·표시 이름·key·상태 배지·토큰 만료, codex 구독 만료와 경고색), `↑`·`↓`·해당 계정 `연결 해제`, 그룹 아래 `계정 추가`와 `login_error`를 보인다.
@@ -1948,7 +1948,7 @@ Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeq
 #### 17.24-4 프로젝트·사용량·설정
 
 - **프로젝트 (참고 화면 5).** 위쪽 막대 제목 옆에 흐린 요약 `Goal n · 실행 n · 대기 n`, 오른쪽 `Goal 추가` 테두리 버튼(새 프로젝트 버튼 없음). 왼쪽 표: `프로젝트`(색 점 + 이름) / `경로`(고정폭) / `진행`(`9/14` + 흐린 `64%`) / `실행` / `대기`. 첫 행이 선택된 채로 오른쪽 패널이 열려 있다: 맥락 줄(점 + 이름), 제목(이름), 배지 줄(엔진 상태 배지 + `9/14` 칩), 탭 `목표 / 개요`. 목표 탭: Goal 표 `Goal`(첫 줄 `G-<n> | <제목>` 굵게, 둘째 줄 흐린 `summary`, 비었으면 slug) / `상태`(`open` accent·`done` 초록·`closed` 회색 배지) / `진행`(`4/7`), 그 아래 release 카드(§17.21-3, `id="release"`, 테두리 카드). 개요 탭: 키-값(경로, 통합 브랜치, release 브랜치, 설정 파일 경로).
-- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
+- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`. 계정별은 §17.37에서 설정 Provider 계정 표로 옮겼다, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
   - Goal별·역할별·모델별: 같은 표 생김새. Goal별 첫 열은 `G-<n> | <제목>`. 막대는 행 안 얇은 accent 막대(높이 6px).
   - 계정별: provider 그룹 띠(색 점 + `Codex`·`Claude`·`xAI` + 계정 수). 계정 행: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 흐린 key) / `사용량`(창마다 한 줄: 창 칩 `5h`·`1주`, 막대(80% 이상이거나 severity가 normal이 아니면 경고색), 굵은 %, 값이 있으면 흐린 `42.00M / 80.00M`) / `리셋`(창 칩 + `3h 12m 후`). 계정 없는 provider는 흐린 한 줄 `계정 없음 · theora login --provider <p>`(고정폭)과 설정 링크. 행을 누르면 오른쪽 패널: 맥락 줄 `<Provider> · <plan>`, 제목 계정 이름, 탭 하나 `분석`. 창마다 `쿼터 · <라벨>` + 오른쪽 큰 굵은 %, 막대, 흐린 값 줄. 그 아래 키-값(플랜, credits(Codex), `리셋 · <라벨>` = `3h 12m 후 · 2026-10-07 02:58`, 관측 시각, 마지막 조회 오류). 청구일은 없다.
 - **설정 (참고 화면 2·3).** 사이드바 오른쪽에 둘째 메뉴 열(폭 200px, 오른쪽 선): `Provider 계정 / Role·모델 / 알림`. 본문 머리: 탭 제목 15px 굵게, 그 아래 고정폭 흐린 설정 파일 경로와 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", 오른쪽에 `저장`(바뀐 것이 있을 때만 켜지는 accent 채움).
@@ -2039,7 +2039,7 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 
 #### 17.26-3 사용량 기본 탭
 
-- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
+- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`. §17.37에서 계정별 탭을 없애 처음 값은 `goal`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
 
 #### 17.26-4 Role·모델 두 열
 
@@ -2494,3 +2494,14 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 **측정.** 운영 세션이 `.theora/evidence/batch-calls-20261010/calls_per_response.py`(읽기 전용)로 센다. 집단은 run의 `model_request`에 이 문장이 있는 implement run(`batch`)과 나머지(`before`)이고, 모델은 각 응답의 `Model`이다. 모델별 호출 하나뿐인 응답 비율, 응답당 호출 수, run당 요청 수, 평균 입력과 캐시 적중 비율을 출력한다. `batch` 집단이 implement run 30개 이상이 되면 위 관측과 같은 모델끼리 비교해 이 절에 적는다. 줄지 않으면 문장을 뺀다. 지연은 이 스크립트가 세지 않는다 (events `at`의 요청·응답 간격으로 따로 본다).
 
 **구현 순서와 범위.** 상수 한 문장이고 §17.35의 Task와 겹치는 코드가 없으므로 §17.35 Goal 진행 중에 이 절의 PR이 함께 고친다 (절 순서의 예외). 문장 자체를 고정하는 테스트는 두지 않는다 (문장 수정만 막는다). 완료 조건(기존 테스트가 그대로 통과): `TestLoopEndsOnSubmitAndIgnoresLaterCalls`(한 응답의 여러 호출을 순서대로 실행하고 종료 tool 뒤는 무시), `TestLessonsAppendedToImplementerInstructions`(implementer·reviewer instructions가 `toolInstructions`로 끝나고 교훈은 그 뒤), `TestCodexBodyEnablesParallelToolCalls`(요청 본문의 `parallel_tool_calls: true`), 그리고 gate exit 0. 변경 허용 경로: `core/agent/loop.go`(`toolInstructions`만), `docs/core/DESIGN.md`(§17.36만).
+
+### 17.37 계정 한도는 Provider 계정 표에서 본다 (사용량 계정별 탭 없앰)
+
+**사용자 요청 (2026-10-10).** 사용량 › 계정별과 설정 › Provider 계정을 두 곳에서 나눠 볼 필요가 없다. Provider 계정의 상세는 그대로 두고 사용량·리셋 열만 더한다. 클릭 없이 보인다.
+
+- **Provider 계정 표.** 열은 `계정 / 상세 / 사용량 / 리셋 / 동작`이다. 열 머리는 새로고침 버튼 아래 한 번(`.provider-head`)이고 그 아래에 Codex·Claude·xAI 묶음이 온다 (묶음별 thead는 열 폭·스크린리더용으로 남기고 시각적으로 숨긴다). `사용량`·`리셋` 칸은 `views.js quotaCells(q)`가 그린다: 연결된 계정의 창마다 `quota-line`(창 칩, 막대, 굵은 %, 값)과 `reset-line`(창 칩 + `resetText`), 창이 없거나 연결 안 됨이면 `한도 정보 없음` / `—`. 상세 칸(사용 중 배지, account id, 토큰·구독 만료, 오류)은 바뀌지 않는다.
+- **갱신.** 계정 행은 설정을 읽을 때만 다시 그리므로, `console.js accountQuotas()`가 설정 표를 그린 직후(겹친 refresh로 그 refresh의 serial이 낡아도 칸이 비지 않게), 매 `refresh()`의 `/api/quotas` 읽기 뒤, 409 재적재 뒤에 `tr[data-account]`의 `.quota-use`·`.quota-reset`만 다시 채운다.
+- **사용량 화면.** 분절 버튼은 `Goal별 / 역할별 / 모델별`이고 처음 값은 `goal`이다. 계정별 표(`accountUsage`)와 그 오른쪽 분석 패널(`accountPanel`, `data-usage-account`, `state.account`)은 없앤다. 플랜·credits·관측 시각은 사이드바 한도 카드(§17.11-2)에 그대로 있다.
+- 열 폭: 첫 열 20%, 리셋 190px, 동작 200px. 머리 표와 묶음들은 `.provider-scroll`(`overflow-x:auto`) 하나에 싸고 각 표 최소 폭 920px라 좁은 화면에서는 함께 가로 스크롤한다. 사용량 칸의 %는 정수로 반올림하고(Claude utilization 소수 표시 방지), 값(`42.00M / 80.00M`)은 칸이 모자라면 말줄임하고 `title`에 전체를 둔다. 리셋 줄은 칸 안에서 줄바꿈한다(`.provider-table .reset-line{white-space:normal}`).
+
+완료 조건: `TestConsoleAccountQuotaColumns`(state 처음 값 `usage:'goal'`, `/api/usage?by='+state.usage`, `accountQuotas()`가 `V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account))`로 칸을 채우고 `refresh`에서 `accountQuotas();scrollReleaseCard();` 순서, 머리 다섯 열·`quota-use`/`quota-reset` 칸·`colspan="5"`, 자산에 `계정별`·`accountUsage`·`accountPanel`·`data-usage-account`·`state.account` 없음), `TestQuotaResetText`(`quotaCells`가 `resetText(w.resets_at)`을 씀). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`, `docs/core/DESIGN.md`.
