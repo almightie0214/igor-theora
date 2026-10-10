@@ -17,19 +17,10 @@ import (
 func TestConsoleUIStopClosesListener(t *testing.T) {
 	t.Parallel()
 	dir, _ := projectStore(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	listener.Close()
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	done := make(chan error, 1)
-	wake := testWakeAddress(t)
-	go func() { done <- uiAtAddress(ctx, dir, address, wake) }()
-	waitUIReady(t, address, fmt.Sprint(os.Getpid()), done)
+	address, done := uiTestStart(t, ctx, dir, testWakeAddress(t), nil)
 	if readUIPID(runtimePath(dir, "ui.pid")) != os.Getpid() {
 		t.Fatal("UI pid missing")
 	}
@@ -57,7 +48,7 @@ func TestConsoleUIStopClosesListener(t *testing.T) {
 	if _, err := os.Stat(runtimePath(dir, "ui.pid")); !os.IsNotExist(err) {
 		t.Fatal("UI pid remained", err)
 	}
-	listener, err = net.Listen("tcp", address)
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal("UI listener remained", err)
 	}
