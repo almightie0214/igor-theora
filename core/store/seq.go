@@ -16,6 +16,7 @@ func ensureDisplayColumns(db *sql.DB) error {
 		{"goals", "summary", "TEXT NOT NULL DEFAULT ''"},
 		{"goals", "seq", "INTEGER"},
 		{"tasks", "seq", "INTEGER"},
+		{"quotas", "credit_state", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		found, err := columnExists(db, column.table, column.name)
 		if err != nil {

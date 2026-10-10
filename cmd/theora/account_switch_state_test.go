@@ -37,9 +37,10 @@ func checkStateSwitch(t *testing.T) {
 	var p *fileProvider
 	logged, woke := false, false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Model denial is the exhaustion that still writes accounts.state.
 		if r.Header.Get("Authorization") == "Bearer codex-access" {
-			w.WriteHeader(429)
-			fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"detail":"The 'm' model is not supported when using Codex with a ChatGPT account."}`)
 			return
 		}
 		conn, err := listener.Accept()
@@ -60,7 +61,7 @@ func checkStateSwitch(t *testing.T) {
 	p.logger = slog.New(slog.NewJSONHandler(accountLogSink(func(data []byte) {
 		if strings.Contains(string(data), `"msg":"provider account switch"`) {
 			state := readStateFile(t, p.statePath)
-			if state.Accounts["codex"].State != "exhausted" || state.Accounts["codex"].Until != p.now().Add(10*time.Minute).Format(time.RFC3339) || !state.CacheKeys["same-key"].Switched || state.CacheKeys["same-key"].Account != "codex-2" {
+			if state.Accounts["codex"].State != "exhausted" || state.Accounts["codex"].Until != p.now().Add(time.Hour).Format(time.RFC3339) || !state.CacheKeys["same-key"].Switched || state.CacheKeys["same-key"].Account != "codex-2" {
 				t.Error("switch log preceded state write", state)
 			}
 			logged = true
@@ -148,6 +149,9 @@ func TestFileProviderLateResult(t *testing.T) {
 			fmt.Fprint(w, "late A rejection")
 			return
 		}
+		w.Header().Set("x-codex-primary-used-percent", "100")
+		w.Header().Set("x-codex-primary-window-minutes", "300")
+		w.Header().Set("x-codex-primary-reset-at", fmt.Sprint(p.now().Add(time.Hour).Unix()))
 		w.WriteHeader(429)
 		fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
 	}))
@@ -160,7 +164,7 @@ func TestFileProviderLateResult(t *testing.T) {
 	// request, before any network I/O occurs.
 	file := p.files["codex"]
 	opts := codex.CodexOptions(file.auth)
-	opts.URL, opts.Now = srv.URL+"/model", p.now
+	opts.URL, opts.Now, opts.QuotaURL = srv.URL+"/model", p.now, ""
 	opts.Encode = func(req codex.Request) ([]byte, error) {
 		p.mu.Lock()
 		p.state.Accounts["codex"] = accountState{State: "exhausted", Until: p.now().Add(time.Hour).Format(time.RFC3339)}
@@ -169,12 +173,14 @@ func TestFileProviderLateResult(t *testing.T) {
 	}
 	file.current = codex.NewClient(file.auth, opts)
 	_, err := p.Complete(context.Background(), switchRequest())
+	// B's 100% window from the nested request is shared memory: the outer
+	// request skips B without sending and reports that window's reset.
 	var exhausted *codex.ErrAccountExhausted
-	if !errors.As(err, &exhausted) || !exhausted.Until.Equal(p.now().Add(10*time.Minute)) {
-		t.Fatal("late A result replaced B exhaustion", err)
+	if !errors.As(err, &exhausted) || !exhausted.Until.Equal(p.now().Add(time.Hour)) {
+		t.Fatal("late A result replaced B usage block", err)
 	}
 	state := readStateFile(t, p.statePath)
-	if state.Accounts["codex"].State != "rejected" || state.Accounts["codex-2"].State != "exhausted" {
+	if _, written := state.Accounts["codex-2"]; state.Accounts["codex"].State != "rejected" || written {
 		t.Fatal("late result attached to wrong account", state)
 	}
 	assertAccountCalls(t, calls, []string{"codex", "codex-2"})
@@ -202,9 +208,10 @@ func TestAccountSwitchDoesNotRepeat(t *testing.T) {
 		switchClient(p, key, srv.URL, nil)
 	}
 	_, err := p.Complete(context.Background(), switchRequest())
-	var rejected *codex.ErrProviderRejected
-	if !errors.As(err, &rejected) || rejected.Body != "B rejected" {
-		t.Fatal("last result lost", err)
+	// A's usage stop is transient (no window), so the block has no known time.
+	var exhausted *codex.ErrAccountExhausted
+	if !errors.As(err, &exhausted) || !exhausted.Until.IsZero() {
+		t.Fatal("usage block lost behind the last rejection", err)
 	}
 	assertAccountCalls(t, calls, []string{"codex", "codex-2"})
 }

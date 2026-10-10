@@ -13,15 +13,14 @@ import (
 	"time"
 )
 
-const resetUnix = 1700000000
-
 var backoff = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}
 
-func TestCodexUsageLimitIsExhausted(t *testing.T) {
+func TestCodexUsageLimitIsQuotaReached(t *testing.T) {
 	t.Run("usage_limit_reached", assertUsageLimitReached)
-	t.Run("body wins over header", assertUsageLimitBodyWins)
+	t.Run("headers kept", assertUsageLimitKeepsHeaders)
 	t.Run("usage_not_included", assertUsageNotIncluded)
 	t.Run("other type retries", assertOtherCodexTypeRetries)
+	t.Run("invalid json retries", assertInvalidJSONRetries)
 }
 
 func assertUsageLimitReached(t *testing.T) {
@@ -31,33 +30,38 @@ func assertUsageLimitReached(t *testing.T) {
 	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":1700000000,"message":"test-id","access_token":"test-access","refresh_token":"test-refresh","code":"secret-code"}}`)
 	opts := CodexOptions(testAuth())
 	opts.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	calls, waits, err := runLimit(t, opts, http.StatusTooManyRequests, header, body, 3)
-	assertExhausted(t, err, time.Unix(resetUnix, 0).UTC(), calls, 1, waits)
+	_, calls, waits, err := runLimit(t, opts, http.StatusTooManyRequests, header, body, 3)
+	reached := assertQuotaReached(t, err, calls, waits)
+	if len(reached.Quota.Windows) != 0 {
+		t.Fatalf("body-only limit invented windows: %+v", reached.Quota)
+	}
 	assertNoSecrets(t, err)
 	if !strings.Contains(logs.String(), "provider rate limit") || strings.Contains(logs.String(), "test-access") {
 		t.Fatal(logs.String())
 	}
 }
 
-func assertUsageLimitBodyWins(t *testing.T) {
-	header := http.Header{}
-	header.Set("X-Codex-Primary-Reset-At", "1600000000")
-	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":1700000000}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
-	assertExhausted(t, err, time.Unix(resetUnix, 0).UTC(), calls, 1, waits)
+func assertUsageLimitKeepsHeaders(t *testing.T) {
+	header := quotaHeader("primary", "50", "300")
+	body := []byte(`{"error":{"type":"usage_limit_reached"}}`)
+	result, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
+	reached := assertQuotaReached(t, err, calls, waits)
+	if len(reached.Quota.Windows) != 1 || reached.Quota.Windows[0].UsedPercent != 50 || result.Quota == nil || len(result.Quota.Windows) != 1 {
+		t.Fatalf("429 windows lost: %+v %+v", reached.Quota, result.Quota)
+	}
 }
 
 func assertUsageNotIncluded(t *testing.T) {
 	header := http.Header{}
 	header.Set("Retry-After", "30")
 	body := []byte(`{"error":{"type":"usage_not_included","message":"test-id","access_token":"test-access","refresh_token":"test-refresh","code":"secret-code"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
 	var rejected *ErrProviderRejected
 	if !errors.As(err, &rejected) || rejected.Status != http.StatusTooManyRequests {
 		t.Fatalf("rejected: %v", err)
 	}
-	var exhausted *ErrAccountExhausted
-	if errors.As(err, &exhausted) || errors.Is(err, ErrProviderUnavailable) {
+	var reached *ErrQuotaReached
+	if errors.As(err, &reached) || errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("not included must stay rejected: %v", err)
 	}
 	if calls != 1 || len(waits) != 0 {
@@ -70,50 +74,63 @@ func assertOtherCodexTypeRetries(t *testing.T) {
 	header := http.Header{}
 	header.Set("Retry-After", "7")
 	body := []byte(`{"error":{"type":"rate_limit_exceeded"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 1)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 1)
 	if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{7 * time.Second}) {
 		t.Fatalf("calls %d waits %v err %v", calls, waits, err)
 	}
 }
 
-func TestRateLimitRetryLimitIsExhausted(t *testing.T) {
-	t.Run("429", assertSixRateLimitsExhausted)
-	t.Run("unrecognized", assertUnrecognizedStillExhausted)
+func assertInvalidJSONRetries(t *testing.T) {
+	body := []byte(`{"error": not-json, "access_token":"test-access"}`)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, body, 1)
+	if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
+		t.Fatalf("calls %d waits %v err %v", calls, waits, err)
+	}
+}
+
+func TestPlain429KeepsBackoff(t *testing.T) {
+	t.Run("429", assertSixRateLimitsUnavailable)
+	t.Run("window below 100", assertBelowFullUnavailable)
 	t.Run("503", func(t *testing.T) { assertUnavailableStatus(t, http.StatusServiceUnavailable) })
 	t.Run("408", func(t *testing.T) { assertUnavailableStatus(t, http.StatusRequestTimeout) })
 	t.Run("connection", assertConnectionStaysUnavailable)
+	t.Run("full window stops", assertFullWindowStops)
 }
 
-func assertSixRateLimitsExhausted(t *testing.T) {
+func assertSixRateLimitsUnavailable(t *testing.T) {
 	body := []byte(`{"message":"slow test-access test-id"}`)
-	calls, waits, err := runLimit(t, Options{}, http.StatusTooManyRequests, nil, body, 6)
-	assertExhausted(t, err, time.Time{}, calls, 6, waits)
-	assertBackoff(t, waits)
-	assertNoSecrets(t, err)
+	_, calls, waits, err := runLimit(t, Options{}, http.StatusTooManyRequests, nil, body, 6)
+	assertRetryLimit(t, err, calls, waits)
 }
 
-func assertUnrecognizedStillExhausted(t *testing.T) {
+func assertBelowFullUnavailable(t *testing.T) {
 	body := []byte(`{"error":{"type":"rate_limit_exceeded","message":"test-access"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, body, 6)
-	assertExhausted(t, err, time.Time{}, calls, 6, waits)
-	assertBackoff(t, waits)
-	assertNoSecrets(t, err)
+	result, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, quotaHeader("primary", "99.5", "300"), body, 6)
+	assertRetryLimit(t, err, calls, waits)
+	if strings.Contains(err.Error(), "test-access") {
+		t.Fatal("leaked token")
+	}
+	if result.Quota == nil || len(result.Quota.Windows) != 1 || result.Quota.Windows[0].UsedPercent != 99.5 {
+		t.Fatalf("retry limit dropped 429 headers: %+v", result.Quota)
+	}
 }
 
-func assertUnavailableStatus(t *testing.T, status int) {
-	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":1700000000}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), status, nil, body, 6)
+func assertRetryLimit(t *testing.T, err error, calls int, waits []time.Duration) {
+	var reached *ErrQuotaReached
 	var exhausted *ErrAccountExhausted
-	if errors.As(err, &exhausted) || !errors.Is(err, ErrProviderUnavailable) {
-		t.Fatalf("status %d: %v", status, err)
+	if errors.As(err, &reached) || errors.As(err, &exhausted) || !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "model request retry limit") {
+		t.Fatalf("type %T: %v", err, err)
 	}
 	if calls != 6 {
 		t.Fatalf("calls %d", calls)
 	}
 	assertBackoff(t, waits)
-	if !strings.Contains(err.Error(), "model request retry limit") {
-		t.Fatalf("status %d changed retry limit: %v", status, err)
-	}
+}
+
+func assertUnavailableStatus(t *testing.T, status int) {
+	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":1700000000}}`)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), status, quotaHeader("primary", "100", "300"), body, 6)
+	assertRetryLimit(t, err, calls, waits)
 }
 
 func assertConnectionStaysUnavailable(t *testing.T) {
@@ -125,105 +142,48 @@ func assertConnectionStaysUnavailable(t *testing.T) {
 		waits = append(waits, d)
 		return nil
 	}}).Complete(context.Background(), Request{})
-	var exhausted *ErrAccountExhausted
-	if errors.As(err, &exhausted) || !errors.Is(err, ErrProviderUnavailable) {
+	var reached *ErrQuotaReached
+	if errors.As(err, &reached) || !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatal(err)
 	}
 	assertBackoff(t, waits)
 }
 
-func TestLimitInvalidResetAndBody(t *testing.T) {
-	t.Run("invalid json", assertInvalidJSONRetries)
-	t.Run("invalid reset uses header", assertInvalidResetUsesHeader)
-	t.Run("negative reset uses header", assertNegativeResetUsesHeader)
-	t.Run("invalid reset missing header", assertInvalidResetZero)
-	t.Run("missing reset missing header", assertMissingResetZero)
-	t.Run("null reset missing header", assertNullResetZero)
-	t.Run("invalid header", assertInvalidHeaderZero)
-	t.Run("64KiB", assertLimitBodyCap)
-	t.Run("hook sees 64KiB", assertHookBodyCap)
-}
-
-func assertInvalidJSONRetries(t *testing.T) {
-	body := []byte(`{"error": not-json, "access_token":"test-access"}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, body, 1)
-	if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
-		t.Fatalf("calls %d waits %v err %v", calls, waits, err)
+func assertFullWindowStops(t *testing.T) {
+	for _, opts := range []Options{CodexOptions(testAuth()), XAIOptions()} {
+		header := quotaHeader("secondary", "100", "10080")
+		header.Set("x-ratelimit-limit-tokens", "100")
+		header.Set("x-ratelimit-remaining-tokens", "0")
+		_, calls, waits, err := runLimit(t, opts, http.StatusTooManyRequests, header, []byte(`{"error":{"type":"other"}}`), 3)
+		reached := assertQuotaReached(t, err, calls, waits)
+		if len(reached.Quota.Windows) != 1 || reached.Quota.Windows[0].UsedPercent != 100 {
+			t.Fatalf("%+v", reached.Quota)
+		}
 	}
 }
 
-func assertInvalidResetUsesHeader(t *testing.T) {
-	header := http.Header{}
-	header.Set("X-Codex-Primary-Reset-At", "1700000000")
-	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":"bad","message":"test-id","access_token":"test-access"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
-	assertExhausted(t, err, time.Unix(resetUnix, 0).UTC(), calls, 1, waits)
-	assertNoSecrets(t, err)
-}
-
-func assertNegativeResetUsesHeader(t *testing.T) {
-	header := http.Header{}
-	header.Set("X-Codex-Primary-Reset-At", "1700000000")
-	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":-1}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
-	assertExhausted(t, err, time.Unix(resetUnix, 0).UTC(), calls, 1, waits)
-}
-
-func assertInvalidResetZero(t *testing.T) {
-	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":"bad","message":"test-id","access_token":"test-access"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, body, 3)
-	assertExhausted(t, err, time.Time{}, calls, 1, waits)
-	assertNoSecrets(t, err)
-}
-
-func assertMissingResetZero(t *testing.T) {
-	body := []byte(`{"error":{"type":"usage_limit_reached","message":"test-id","access_token":"test-access"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, body, 3)
-	assertExhausted(t, err, time.Time{}, calls, 1, waits)
-	assertNoSecrets(t, err)
-}
-
-func assertNullResetZero(t *testing.T) {
-	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":null,"access_token":"test-access"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, body, 3)
-	assertExhausted(t, err, time.Time{}, calls, 1, waits)
-	assertNoSecrets(t, err)
-}
-
-func assertInvalidHeaderZero(t *testing.T) {
-	header := http.Header{}
-	header.Set("X-Codex-Primary-Reset-At", "soon")
-	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":1.5,"message":"test-id","access_token":"test-access"}}`)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
-	assertExhausted(t, err, time.Time{}, calls, 1, waits)
-	assertNoSecrets(t, err)
-}
-
-func assertLimitBodyCap(t *testing.T) {
+func TestLimitBodyCap(t *testing.T) {
 	exact := sizedUsageLimit(t, limitBodyCap)
-	calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, exact, 1)
-	assertExhausted(t, err, time.Time{}, calls, 1, waits)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, exact, 1)
+	assertQuotaReached(t, err, calls, waits)
 	assertNoSecrets(t, err)
 	extra := append(append([]byte{}, exact...), []byte("PAST-LIMIT-SECRET")...)
-	calls, waits, err = runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, extra, 1)
-	assertExhausted(t, err, time.Time{}, calls, 1, waits)
+	_, calls, waits, err = runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, extra, 1)
+	assertQuotaReached(t, err, calls, waits)
 	if strings.Contains(err.Error(), "PAST-LIMIT-SECRET") || strings.Contains(exposedText(err), "test-access") || strings.Contains(exposedText(err), "secret-code") {
 		t.Fatal("body past 64KiB or secret leaked")
 	}
-}
-
-func assertHookBodyCap(t *testing.T) {
-	for _, extra := range []int{0, 1} {
+	for _, more := range []int{0, 1} {
 		got := -1
-		body := append(sizedUsageLimit(t, limitBodyCap), bytes.Repeat([]byte("Z"), extra)...)
+		body := append(sizedUsageLimit(t, limitBodyCap), bytes.Repeat([]byte("Z"), more)...)
 		opts := Options{Limit: func(_ http.Header, raw []byte) error {
 			got = len(raw)
-			return &ErrAccountExhausted{}
+			return &ErrQuotaReached{}
 		}}
-		calls, _, err := runLimit(t, opts, http.StatusTooManyRequests, nil, body, 1)
-		var exhausted *ErrAccountExhausted
-		if calls != 1 || got != limitBodyCap || !errors.As(err, &exhausted) || !errors.Is(err, ErrProviderUnavailable) {
-			t.Fatalf("extra %d calls %d len %d err %v", extra, calls, got, err)
+		_, calls, _, err := runLimit(t, opts, http.StatusTooManyRequests, nil, body, 1)
+		var reached *ErrQuotaReached
+		if calls != 1 || got != limitBodyCap || !errors.As(err, &reached) || !errors.Is(err, ErrProviderUnavailable) {
+			t.Fatalf("extra %d calls %d len %d err %v", more, calls, got, err)
 		}
 	}
 }
@@ -245,7 +205,15 @@ func sizedUsageLimit(t *testing.T, n int) []byte {
 	return out
 }
 
-func runLimit(t *testing.T, opts Options, status int, header http.Header, body []byte, failures int) (int, []time.Duration, error) {
+func quotaHeader(name, used, minutes string) http.Header {
+	h := http.Header{}
+	h.Set("x-codex-"+name+"-used-percent", used)
+	h.Set("x-codex-"+name+"-window-minutes", minutes)
+	h.Set("x-codex-"+name+"-reset-at", "1791374400")
+	return h
+}
+
+func runLimit(t *testing.T, opts Options, status int, header http.Header, body []byte, failures int) (Response, int, []time.Duration, error) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -262,8 +230,8 @@ func runLimit(t *testing.T, opts Options, status int, header http.Header, body [
 		waits = append(waits, d)
 		return nil
 	}
-	_, err := NewClient(testAuth(), opts).Complete(context.Background(), Request{})
-	return calls, waits, err
+	result, err := NewClient(testAuth(), opts).Complete(context.Background(), Request{})
+	return result, calls, waits, err
 }
 
 func writeLimit(w http.ResponseWriter, header http.Header, status int, body []byte) {
@@ -276,23 +244,18 @@ func writeLimit(w http.ResponseWriter, header http.Header, status int, body []by
 	w.Write(body)
 }
 
-func assertExhausted(t *testing.T, err error, until time.Time, calls, wantCalls int, waits []time.Duration) {
-	var exhausted *ErrAccountExhausted
-	if !errors.As(err, &exhausted) {
+func assertQuotaReached(t *testing.T, err error, calls int, waits []time.Duration) *ErrQuotaReached {
+	var reached *ErrQuotaReached
+	if !errors.As(err, &reached) {
 		t.Fatalf("type %T: %v", err, err)
 	}
-	if !exhausted.Until.Equal(until) {
-		t.Fatalf("until %s want %s", exhausted.Until, until)
-	}
 	if !errors.Is(err, ErrProviderUnavailable) {
-		t.Fatal("exhausted must unwrap to provider unavailable")
+		t.Fatal("quota reached must unwrap to provider unavailable")
 	}
-	if calls != wantCalls {
-		t.Fatalf("calls %d want %d", calls, wantCalls)
+	if calls != 1 || len(waits) != 0 {
+		t.Fatalf("calls %d waits %v", calls, waits)
 	}
-	if wantCalls == 1 && len(waits) != 0 {
-		t.Fatalf("retried: %v", waits)
-	}
+	return reached
 }
 
 func assertBackoff(t *testing.T, waits []time.Duration) {
@@ -315,9 +278,9 @@ func assertNoSecrets(t *testing.T, err error) {
 
 func exposedText(err error) string {
 	text := err.Error()
-	var exhausted *ErrAccountExhausted
-	if errors.As(err, &exhausted) {
-		text += "\n" + exhausted.Body
+	var reached *ErrQuotaReached
+	if errors.As(err, &reached) {
+		text += "\n" + reached.Body
 	}
 	var rejected *ErrProviderRejected
 	if errors.As(err, &rejected) {

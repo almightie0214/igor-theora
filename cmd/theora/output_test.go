@@ -65,7 +65,7 @@ func TestUsageOutput(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := usageOutput(ctx, s, tc.args, &out); err != nil {
+			if err := usageOutput(ctx, s, tc.args, &out, ""); err != nil {
 				t.Fatal(err)
 			}
 			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
@@ -92,7 +92,7 @@ func TestUsageOutputErrors(t *testing.T) {
 	seedRun(t, s, "implement", 1)
 	ctx := context.Background()
 	var out bytes.Buffer
-	if err := usageOutput(ctx, s, []string{"missing"}, &out); err == nil || err.Error() != `goal "missing" not found` || out.Len() != 0 {
+	if err := usageOutput(ctx, s, []string{"missing"}, &out, ""); err == nil || err.Error() != `goal "missing" not found` || out.Len() != 0 {
 		t.Fatalf("missing goal: %v %q", err, out.String())
 	}
 	code, text, stderr := invoke(t, dir, "usage", "missing")
@@ -102,7 +102,7 @@ func TestUsageOutputErrors(t *testing.T) {
 	reader, writer := io.Pipe()
 	reader.Close()
 	defer writer.Close()
-	if err := usageOutput(ctx, s, nil, writer); !errors.Is(err, io.ErrClosedPipe) {
+	if err := usageOutput(ctx, s, nil, writer, ""); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("write error: %v", err)
 	}
 }
@@ -111,7 +111,7 @@ func TestUsageOutputEmpty(t *testing.T) {
 	t.Parallel()
 	_, s := projectStore(t)
 	var out bytes.Buffer
-	if err := usageOutput(context.Background(), s, nil, &out); err != nil {
+	if err := usageOutput(context.Background(), s, nil, &out, ""); err != nil {
 		t.Fatal(err)
 	}
 	want := "ID     RUNS  FAILED  INPUT  CACHED  OUTPUT\nTOTAL  0     0       0      0       0\n"

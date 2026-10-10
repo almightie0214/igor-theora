@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,account:'',snapshot:null,quotas:[],page:1,usage:'account',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false};
+const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,releaseTimer:null,releaseScrolled:false,uiRestart:null};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -37,7 +37,8 @@ async function get(path) {
  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
  return response.json();
 }
-function fail(error) { $('notice').textContent=error.message; }
+// The old UI drops requests while restarting; keep the restart notice until reload.
+function fail(error) { if(state.uiRestart===null)$('notice').textContent=error.message; }
 function drawReleaseChip(d) {
   const chip=$('release-chip');
   const view=d&&V.releaseChip(d.release,d.project);
@@ -129,7 +130,7 @@ function quotas() {
  const pct=top?`<strong class="quota-pct">${top.used_percent}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
  const refreshAttrs=state.quotaPending?'disabled aria-busy="true" title="조회 중…"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'title="한도 새로고침"';
  const refresh=`<button data-action="quota" class="icon-btn" aria-label="한도 새로고침" ${refreshAttrs}>${V.icons.refresh}</button>`;
- const html=`<details id="quota-menu"><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list"><div class="quota-list-head"><strong>한도</strong>${refresh}</div>${state.quotas.map(row=>V.quotaDetails(row,q.key)).join('')}</div></details>`;
+ const html=`<details id="quota-menu"><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list"><div class="quota-list-head"><strong>한도</strong>${refresh}</div>${state.quotas.map(row=>V.quotaDetails(row,q.key)).join('')}${V.judgeLine(state.snapshot.judge)}</div></details>`;
  if (html===state.quotaHTML) return;
  const open=$('quota-menu')?.open, scrollTop=$('quota-list')?.scrollTop||0;
  const focusKey=document.activeElement?.dataset.quota;
@@ -175,11 +176,11 @@ async function view(serial) {
   $('prev').onclick=()=>{state.page--;refresh();};$('next').onclick=()=>{state.page++;refresh();};return;
  }
  if (screen==='usage') {
-  const data=await get('/api/usage?by='+(state.usage==='account'?'goal':state.usage));
+  const data=await get('/api/usage?by='+state.usage);
   if (serial!==state.serial) return;
-  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['account','계정별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`;
+  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`;
    $('page-summary').textContent=V.usageSummary(data.total);
-   $('content').innerHTML=state.usage==='account'?V.accountUsage(state.quotas):V.usage(data,state.snapshot.goals,state.usage);paintPagePanel();return;
+   $('content').innerHTML=V.usage(data,state.snapshot.goals,state.usage)+V.judgeUsage(data.judge);paintPagePanel();return;
  }
  if (state.settings && route==='/settings/notify') {
   const data=await get('/api/settings');
@@ -191,16 +192,20 @@ async function view(serial) {
  }
  if (!state.settings || state.settingsDirty || state.loginPending) {
   // Snapshot wakes neither cancel this read nor start another model query.
-  if(state.settingsBusy)return;
+  // Never replace the rows under a drag; settingsDirty stays set and finishDrag re-reads.
+  if(state.settingsBusy || state.dragging)return;
   state.settingsBusy=true;
   const settingsSerial=state.settingsSerial;
   try {
    const data=await get('/api/settings');
    if(settingsSerial!==state.settingsSerial)return;
+   // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
+   if(state.dragging){state.settingsDirty=true;return;}
    if(state.loginPending && loginDone(data))state.loginPending=null;
    state.settings=data;
    if(state.models)state.settings.models=state.models;
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+   accountQuotas();
    for (const card of document.querySelectorAll('.role')) {
     bindRoleEntries(card);
     
@@ -248,14 +253,15 @@ function fillModelChoices() {
  paintShownModels();
 }
 function paintPagePanel() {
- const q=state.quotas.find(q=>q.key===state.account && q.connected);
  const project=screen==='projects' && state.projectOpen;
- const account=screen==='usage' && state.usage==='account' && q;
- $('page-detail').hidden=!!state.selected || !project && !account;
- $('page-detail-body').innerHTML=project?V.projectPanel(state.snapshot,state.projectTab):account?V.accountPanel(q):'';
- for(const row of document.querySelectorAll('[data-usage-account]'))row.classList.toggle('selected',row.dataset.usageAccount===state.account);
+ $('page-detail').hidden=!!state.selected || !project;
+ $('page-detail-body').innerHTML=project?V.projectPanel(state.snapshot,state.projectTab):'';
  const row=document.querySelector('[data-project]');if(row)row.classList.toggle('selected',state.projectOpen);
  paintIcons();
+}
+// Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
+function accountQuotas() {
+ for(const row of document.querySelectorAll('.provider-table tr[data-account]')){const [use,reset]=V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account),state.settings?.credits);row.querySelector('.quota-use').innerHTML=use;row.querySelector('.quota-reset').innerHTML=reset;}
 }
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
@@ -271,7 +277,7 @@ function pickModel(option) {
  const entry=option.closest('.role-entry'), card=entry.closest('.role'), value=option.dataset.pick;
  closeMenus();entry.querySelector('.model-name').focus();
  if(state.dragging)return;
- if(card.dataset.role==='babysitter' && !value){offBabysitter(card);return;}
+ if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}
  card.dataset.off='false';entry.dataset.model=value;
  entry.querySelector('[name=context_tokens]').value=0;entry.querySelector('.window-field').hidden=true;
  roleEffort(entry);roleChanged(card);
@@ -307,10 +313,10 @@ function menuKey(event) {
  if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();moveMenuFocus(menu,event.key==='ArrowDown'?1:-1);}
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
-function offBabysitter(card) {
- if(state.dragging)finishRoleDrag(true);
+function offRole(card) {
+ if(state.dragging)finishDrag(true);
  card.dataset.off='true';
- card.querySelector('.role-entries').innerHTML=V.roleEntry('babysitter',{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
+ card.querySelector('.role-entries').innerHTML=V.roleEntry(card.dataset.role,{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
  bindRoleEntries(card);roleChanged(card);
 }
 function roleBadges() {
@@ -376,34 +382,48 @@ function syncRoleCards() {
  }
  roleBadges();
 }
-let rolePointer=null;
+// One pointer drag for every reorderable list: the ghost follows the pointer and the list reflows under it.
+// handle starts it (skip excepted), item is what moves, list holds the items, drop gets (d,changed,discard).
+const dragKinds=[
+ {handle:'.model-line',skip:'.model-menu,.effort-control,[name=effort]',item:'.role-entry',list:'.role-entries',drop:roleDropped},
+ {handle:'.provider-table tr[data-account]',skip:'button,a',item:'tr[data-account]',list:'tbody',drop:accountDropped},
+];
+let dragPointer=null;
 document.addEventListener('pointerdown',event=>{
- const line=event.target.closest('.model-line');
- if(!line || event.button!==0 || state.dragging || event.target.closest('.model-menu,.effort-control,[name=effort]'))return;
- const entry=line.closest('.role-entry'), card=entry.closest('.role');
- rolePointer={id:event.pointerId,line,entry,card,x:event.clientX,y:event.clientY,order:[...card.querySelectorAll('.role-entry')]};
+ const kind=dragKinds.find(kind=>event.target.closest(kind.handle));
+ if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
+ const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
+ dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
 document.addEventListener('pointermove',event=>{
- const d=rolePointer;
+ const d=dragPointer;
  if(!d || d.id!==event.pointerId)return;
- if(event.clientX<0 || event.clientY<0 || event.clientX>window.innerWidth || event.clientY>window.innerHeight){finishRoleDrag(true);return;}
+ if(event.clientX<0 || event.clientY<0 || event.clientX>window.innerWidth || event.clientY>window.innerHeight){finishDrag(true);return;}
  if(!state.dragging) {
   if(Math.hypot(event.clientX-d.x,event.clientY-d.y)<6)return;
   closeMenus();
   const rect=d.entry.getBoundingClientRect();
   d.offsetX=d.x-rect.left;d.offsetY=d.y-rect.top;
-  d.ghost=d.entry.cloneNode(true);d.ghost.className='role-ghost';d.ghost.setAttribute('aria-hidden','true');
+  d.ghost=dragGhost(d.entry);d.ghost.setAttribute('aria-hidden','true');
   Object.assign(d.ghost.style,{position:'fixed',pointerEvents:'none',left:'0',top:'0',width:rect.width+'px'});
   document.body.append(d.ghost);
-  d.entry.style.height=rect.height+'px';d.entry.classList.add('role-placeholder');
+  d.entry.style.height=rect.height+'px';d.entry.classList.add('drag-placeholder');
   state.dragging=d;d.line.setPointerCapture(event.pointerId);
  }
  event.preventDefault();
  d.ghost.style.transform=`translate(${event.clientX-d.offsetX}px, ${event.clientY-d.offsetY}px)`;
- moveRolePlaceholder(d,event.clientX,event.clientY);
+ moveDragPlaceholder(d,event.clientX,event.clientY);
 });
-function moveRolePlaceholder(d,x,y) {
- const list=d.card.querySelector('.role-entries'), rect=list.getBoundingClientRect();
+// A table row only renders inside a table, so its ghost is a one-row table with the source cell widths.
+function dragGhost(entry) {
+ const ghost=entry.cloneNode(true);
+ if(entry.tagName!=='TR'){ghost.className='drag-ghost';return ghost;}
+ [...ghost.children].forEach((cell,i)=>{cell.style.width=entry.children[i].getBoundingClientRect().width+'px';});
+ const table=document.createElement('table');table.className='provider-table drag-ghost';table.append(ghost);
+ return table;
+}
+function moveDragPlaceholder(d,x,y) {
+ const list=d.list, rect=list.getBoundingClientRect();
  if(x<rect.left || x>rect.right || y<rect.top || y>rect.bottom)return;
  const items=[...list.children], others=items.filter(item=>item!==d.entry);
  const next=others.find(item=>{const r=item.getBoundingClientRect();return y<r.top+r.height/2;})||null;
@@ -426,30 +446,56 @@ function numberRoleEntries(card) {
   entry.querySelector('[data-move=down]').disabled=index===entries.length-1;
  });
 }
-function finishRoleDrag(cancel=false,discard=false) {
- const d=rolePointer;rolePointer=null;
+function finishDrag(cancel=false,discard=false) {
+ const d=dragPointer;dragPointer=null;
  if(!d || !state.dragging)return;
  state.dragged=!cancel;
- const list=d.card.querySelector('.role-entries');
+ const list=d.list;
  if(cancel)for(const entry of d.order)list.append(entry);
- d.ghost.remove();d.entry.classList.remove('role-placeholder');d.entry.style.height='';
+ d.ghost.remove();d.entry.classList.remove('drag-placeholder');d.entry.style.height='';
  for(const entry of d.order){entry.style.transform='';entry.style.transition='';}
  if(d.line.hasPointerCapture(d.id))d.line.releasePointerCapture(d.id);
  state.dragging=null;
  const changed=!cancel && d.order.some((entry,index)=>list.children[index]!==entry);
+ d.kind.drop(d,changed,discard);
+ // A settings read that arrived mid-drag was deferred (view keeps settingsDirty); apply it now.
+ if(!changed && !discard && state.settingsDirty)refresh();
+}
+function roleDropped(d,changed,discard) {
+ const card=d.list.closest('.role');
  if(changed) {
-  d.card.dataset.edited='true';
-  numberRoleEntries(d.card);
-  roleChanged(d.card);
+  card.dataset.edited='true';
+  numberRoleEntries(card);
+  roleChanged(card);
  }
  if(discard)return;
  if(state.modelsPaint){state.modelsPaint=false;fillModelChoices();}
  if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=null;syncRoleCards();flushSettings();}
 }
-document.addEventListener('pointerup',event=>{if(rolePointer?.id===event.pointerId)finishRoleDrag();});
-document.addEventListener('pointercancel',event=>{if(rolePointer?.id===event.pointerId)finishRoleDrag(true);});
-document.addEventListener('pointerout',event=>{if(!event.relatedTarget)finishRoleDrag(true);});
-window.addEventListener('blur',()=>finishRoleDrag(true));
+// The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
+// Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
+const accountOrders=new Map();
+let accountOrderBusy=false;
+async function accountDropped(d,changed) {
+ if(!changed)return;
+ accountOrders.set(d.entry.dataset.provider,[...d.list.querySelectorAll('tr[data-account]')].map(row=>row.dataset.account));
+ if(accountOrderBusy)return;
+ accountOrderBusy=true;
+ try {
+  while(accountOrders.size) {
+   const [provider,accounts]=accountOrders.entries().next().value;
+   accountOrders.delete(provider);
+   await post('/provider/order',{provider,accounts});
+  }
+  $('notice').textContent='저장되었습니다.';
+ } catch(error){accountOrders.clear();fail(error);}
+ finally{accountOrderBusy=false;}
+ await refresh(true);
+}
+document.addEventListener('pointerup',event=>{if(dragPointer?.id===event.pointerId)finishDrag();});
+document.addEventListener('pointercancel',event=>{if(dragPointer?.id===event.pointerId)finishDrag(true);});
+document.addEventListener('pointerout',event=>{if(!event.relatedTarget)finishDrag(true);});
+window.addEventListener('blur',()=>finishDrag(true));
 const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
 function loginDone(data) {
  const pending=state.loginPending;
@@ -464,7 +510,9 @@ async function refresh(reloadSettings=false) {
  try {
   const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
   if (serial!==state.serial) return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;scrollReleaseCard();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
+  // The restart button shows only for a newer revision, so a changed ui_revision is the new UI.
+  if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();scrollReleaseCard();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 function revealDetail() {
@@ -522,20 +570,28 @@ async function loadLog() {
     let section=$('log-run-'+run.run);
     if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';}
     box.append(section);
-    section.classList.toggle('run-open',!!run.open);
-    section.modelData ||= {request:null,responseModel:'',model:'',effort:'',pending:null};
-    paintRunHeading(section,run.header);
-    for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
-    if(!run.open){flushModel(section,key);section.querySelector('.event-waiting')?.remove();}
-    if(!run.open)for(const line of section.querySelectorAll('.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
+    drawLogRun(section,run,key);
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
   }
   if(bottom)box.scrollTop=box.scrollHeight;
  }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
 }
+function drawLogRun(section,run,key) {
+ section.classList.toggle('run-open',!!run.open);
+ section.modelData ||= {request:null,responseModel:'',model:'',effort:'',pending:null};
+ paintRunHeading(section,run.header);
+ for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
+ if(!run.open){flushModel(section,key);section.querySelector(':scope>.event-waiting')?.remove();}
+ if(!run.open)for(const line of section.querySelectorAll(':scope>.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
+ for(const gate of run.gates||[]) {
+  let nested=$('log-run-'+gate.run);
+  if(!nested){nested=document.createElement('section');nested.className='run-nested';nested.id='log-run-'+gate.run;nested.innerHTML='<div class="run-nested-heading"></div>';section.append(nested);}
+  drawLogRun(nested,gate,key);
+ }
+}
 function logPair(section,e) {
- const lines=[...section.querySelectorAll('.event')];
+ const lines=[...section.querySelectorAll(':scope>.event')];
  if(e.kind==='tool_result') {
   if(e.call)return lines.find(line=>line.dataset.kind==='tool_call'&&line.dataset.call===e.call&&!line.dataset.paired);
   const previous=lines.at(-1);
@@ -569,12 +625,12 @@ function appendModelEvent(section,e,open,key) {
   data.request={seq:e.seq,at:e.at};data.effort=e.effort||'';
   if(!data.responseModel)data.model=e.model||'';
   paintRunHeading(section);
-  section.querySelector('.event-waiting')?.remove();
-  if(open){const waiting=document.createElement('div');waiting.className='event-waiting';waiting.textContent='모델 응답 대기…';section.append(waiting);}
+  section.querySelector(':scope>.event-waiting')?.remove();
+  if(open){const waiting=document.createElement('div');waiting.className='event-waiting';waiting.textContent='모델 응답 대기…';section.insertBefore(waiting,section.querySelector(':scope>.run-nested'));}
   return;
  }
  flushModel(section,key);
- section.querySelector('.event-waiting')?.remove();
+ section.querySelector(':scope>.event-waiting')?.remove();
  if(data.responseModel&&data.responseModel!==e.model)drawLogRow(section,{kind:'model_response',label:'모델 전환',at:e.at,text:data.responseModel+' → '+e.model},false,key);
  data.responseModel=e.model;data.model=e.model;paintRunHeading(section);
  const seconds=data.request?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.request.at))/1000)):null;
@@ -616,7 +672,7 @@ function drawLogRow(section,e,open,key) {
   line.onclick=event=>{if(!event.target.closest('.event-detail'))toggleEventDetail(line);};
   line.onkeydown=event=>{if(event.target===line&&['Enter',' '].includes(event.key)){event.preventDefault();toggleEventDetail(line);}};
  }
- const waitingLine=section.querySelector('.event-waiting');section.insertBefore(line,waitingLine);
+ const next=section.querySelector(':scope>.event-waiting')||section.querySelector(':scope>.run-nested');section.insertBefore(line,next);
  return line;
 }
 function toggleEventDetail(line) {
@@ -676,7 +732,7 @@ function readRoles() {
    return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default',context_tokens:Number(input('context_tokens').value)};
   });
  }
- if(document.querySelector('[data-role=babysitter]').dataset.off==='true')roles.babysitter=[];
+ for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
  for(const name of ['maestro','briefer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
   if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
@@ -693,7 +749,7 @@ function validRoles() {
  let valid=true;
  for(const entry of document.querySelectorAll('.role-entry')) {
   const card=entry.closest('.role'), empty=!entry.dataset.model;
-  const off=card.dataset.role==='babysitter' && card.dataset.off==='true';
+  const off=V.offRoles.includes(card.dataset.role) && card.dataset.off==='true';
   if((empty&&!off)||!markWindow(entry))valid=false;
  }
  return valid;
@@ -714,15 +770,16 @@ async function flushSettings() {
    for(const node of document.querySelectorAll(kind==='roles'?'.role .model-error':'#shown-models .model-error'))node.textContent='';
   } else if(result.status===409) {
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
-   finishRoleDrag(true,true);
+   finishDrag(true,true);
    state.settingsSerial++;
    const data=await get('/api/settings');
-   finishRoleDrag(true,true);
+   finishDrag(true,true);
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    state.settings=data;
    if(state.models)data.models={...data.models,status:state.models.status};
    $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
    for(const card of document.querySelectorAll('.role'))bindRoleEntries(card);
+   accountQuotas();
    $('notice').textContent='설정 파일이 다른 곳에서 바뀌어 다시 불러왔다';
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
@@ -741,6 +798,13 @@ document.addEventListener('change',event=>{
  if(!event.target.matches('[data-shown]'))return;
  state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
  fillModelChoices();autosave('models');
+});
+document.addEventListener('change',async event=>{
+ const input=event.target;
+ if(!input.matches('[data-credits]'))return;
+ const provider=input.dataset.credits, allow=input.checked;
+ try{await post('/provider/credits',{provider,allow});state.settings.credits={...state.settings.credits,[provider]:allow};accountQuotas();}
+ catch(error){input.checked=!allow;$('notice').textContent=error.message;}
 });
 async function post(path,data,form=false) {
  const response=await fetch(path,{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
@@ -767,12 +831,14 @@ async function writeAction(button) {
  // A second request must not erase observation of the first login's result.
  if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}
  if(state.writeBusy)return;
+ if(state.uiRestart!==null)return;
  state.writeBusy=true;button.disabled=true;
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
  const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
+  if(action==='ui-restart')state.uiRestart=state.snapshot.engine.ui_revision;
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
@@ -780,7 +846,7 @@ async function writeAction(button) {
   if(engineAction)waitEngine(action);
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-'));
- }catch(error){if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ }catch(error){if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
@@ -789,13 +855,6 @@ async function sendAction(action,button) {
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
  if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
- if(action==='provider-order') {
-  const provider=button.dataset.provider,accounts=state.settings.accounts.filter(a=>a.provider===provider).map(a=>a.key);
-  const index=accounts.indexOf(button.dataset.account),next=index+Number(button.dataset.step);
-  if(index<0||next<0||next>=accounts.length)throw new Error('계정 순서를 새로고침하세요.');
-  [accounts[index],accounts[next]]=[accounts[next],accounts[index]];
-  return post('/provider/order',{provider,accounts});
- }
  if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
@@ -808,25 +867,33 @@ document.addEventListener('click',event=>{
  const menuButton=event.target.closest('.model-name,.shown-toggle');if(menuButton){toggleMenu(menuButton);return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');return;}
- if(event.target.closest('[data-page-close]')){state.projectOpen=false;state.account='';$('page-detail').classList.remove('expanded');paintPagePanel();return;}
+ if(event.target.closest('[data-page-close]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();return;}
  const project=event.target.closest('[data-project]');if(project){clearTaskDetail();state.projectOpen=true;paintPagePanel();return;}
  const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
- const account=event.target.closest('[data-usage-account]');if(account){clearTaskDetail();state.account=account.dataset.usageAccount;paintPagePanel();return;}
+ 
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
- const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;state.account='';$('page-detail').classList.remove('expanded');refresh();}
+ const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
 });
 document.addEventListener('keydown',event=>{
  menuKey(event);
  if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
- if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],tr[data-usage-account],[data-quota]')){event.preventDefault();event.target.click();}
+ if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota]')){event.preventDefault();event.target.click();}
+ // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.
+ const row=event.target.closest?.('.provider-table tr[data-account]');
+ if(row && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
+  event.preventDefault();
+  const up=event.key==='ArrowUp', other=up?row.previousElementSibling:row.nextElementSibling;
+  if(other){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
+ }
 });
 $('search').oninput=()=>{state.page=1;if(screen==='tasks')board();else refresh();};$('goal-filter').onchange=board;
 let fallback;
 const events=new EventSource('/events');
-events.onopen=()=>{clearInterval(fallback);fallback=null;};
+// While restarting, keep the fallback poll so a failed check is retried; refresh reloads on the new UI.
+events.onopen=()=>{if(state.uiRestart!==null){refresh();return;}clearInterval(fallback);fallback=null;};
 // Routine wakes refresh the sidebar from /api/quotas, not model candidates.
 // Account settings are fetched on entry, explicit writes/refresh, or a pending login.
 // The notification tab retains its existing Telegram status refresh.

@@ -6,40 +6,53 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
-	"time"
 )
 
 const limitBodyCap = 64 << 10
 
-// accountLimit reads at most 64KiB of a 429 and asks Options.Limit.
-// A nil hook, a nil result, or a non-429 keeps the caller on the backoff path.
-// The returned body is the capped bytes, used if this 429 is the retry limit.
-func (c *Client) accountLimit(ctx context.Context, resp *http.Response, sendErr error, known []string) ([]byte, error) {
+// quotaLimit reads at most 64KiB of a 429 and decides whether it ends the
+// call: an Options.Limit error, or a header window at 100% or more.
+// A nil result, or a non-429, keeps the caller on the backoff path.
+func (c *Client) quotaLimit(ctx context.Context, resp *http.Response, sendErr error, known []string, q *Quota) error {
 	if sendErr != nil || resp == nil || resp.Body == nil || resp.StatusCode != http.StatusTooManyRequests {
-		return nil, nil
+		return nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limitBodyCap))
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 	if err != nil {
-		return nil, nil
+		return nil
 	}
-	if c.opts.Limit == nil {
-		return raw, nil
+	var stop error
+	if c.opts.Limit != nil {
+		stop = c.opts.Limit(resp.Header, raw)
 	}
-	stop := c.opts.Limit(resp.Header, raw)
+	if stop == nil && q != nil && quotaFull(*q) {
+		stop = &ErrQuotaReached{}
+	}
+	if reached, ok := stop.(*ErrQuotaReached); ok && q != nil {
+		reached.Quota = *q
+	}
 	if stop == nil {
-		return raw, nil
+		return nil
 	}
-	return raw, withLimitBody(stop, raw, limitSecrets(known, c.auth))
+	return withLimitBody(stop, raw, limitSecrets(known, c.auth))
+}
+
+func quotaFull(q Quota) bool {
+	for _, w := range q.Windows {
+		if w.UsedPercent >= 100 {
+			return true
+		}
+	}
+	return false
 }
 
 func withLimitBody(err error, raw []byte, secrets []string) error {
 	body := safeBody(raw, secrets...)
 	switch e := err.(type) {
-	case *ErrAccountExhausted:
+	case *ErrQuotaReached:
 		out := *e
 		out.Body = body
 		return &out
@@ -52,11 +65,22 @@ func withLimitBody(err error, raw []byte, secrets []string) error {
 	}
 }
 
-func retryLimitResult(resp *http.Response, sendErr error, body []byte, secrets []string) error {
-	if sendErr == nil && resp != nil && resp.StatusCode == http.StatusTooManyRequests {
-		return &ErrAccountExhausted{Body: safeBody(body, secrets...)}
-	}
+func retryLimitResult() error {
 	return fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
+}
+
+// headerQuota reads quota headers of a 2xx or 429 response for model.
+func (c *Client) headerQuota(resp *http.Response, sendErr error, model string) *Quota {
+	if sendErr != nil || resp == nil || c.opts.QuotaFromHeaders == nil {
+		return nil
+	}
+	if resp.StatusCode != http.StatusTooManyRequests && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
+		return nil
+	}
+	if q, ok := c.opts.QuotaFromHeaders(resp.Header, model); ok {
+		return &q
+	}
+	return nil
 }
 
 func limitSecrets(known []string, auth *Auth) []string {
@@ -67,53 +91,23 @@ func limitSecrets(known []string, auth *Auth) []string {
 	return secrets
 }
 
-func codexAccountLimit(h http.Header, body []byte) error {
-	kind, resets, ok := codexLimitFields(body)
-	if !ok {
+// codexAccountLimit reads the Codex 429 body. usage_limit_reached is a usage
+// stop whose windows come from the headers; usage_not_included is a rejection.
+func codexAccountLimit(_ http.Header, body []byte) error {
+	var payload struct {
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
 		return nil
 	}
-	switch kind {
+	switch payload.Error.Type {
 	case "usage_limit_reached":
-		until, valid := jsonUnix(resets)
-		if !valid {
-			until, _ = headerUnix(h.Get("x-codex-primary-reset-at"))
-		}
-		return &ErrAccountExhausted{Until: until}
+		return &ErrQuotaReached{}
 	case "usage_not_included":
 		return &ErrProviderRejected{Status: http.StatusTooManyRequests}
 	default:
 		return nil
 	}
-}
-
-func codexLimitFields(body []byte) (string, json.RawMessage, bool) {
-	var payload struct {
-		Error struct {
-			Type     string          `json:"type"`
-			ResetsAt json.RawMessage `json:"resets_at"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(body, &payload) != nil || payload.Error.Type == "" {
-		return "", nil, false
-	}
-	return payload.Error.Type, payload.Error.ResetsAt, true
-}
-
-func jsonUnix(raw json.RawMessage) (time.Time, bool) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return time.Time{}, false
-	}
-	var n int64
-	if json.Unmarshal(raw, &n) != nil || n < 0 {
-		return time.Time{}, false
-	}
-	return time.Unix(n, 0).UTC(), true
-}
-
-func headerUnix(value string) (time.Time, bool) {
-	n, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || n < 0 {
-		return time.Time{}, false
-	}
-	return time.Unix(n, 0).UTC(), true
 }

@@ -29,6 +29,8 @@ func switchClient(p *fileProvider, key, endpoint string, decode func(io.Reader) 
 		opts = claude.Options(file.auth)
 	}
 	opts.URL, opts.TokenURL = endpoint+"/model", endpoint+"/token"
+	// No real quota endpoint; a usage stop query fails as unsupported here.
+	opts.QuotaURL = ""
 	opts.Now = func() time.Time { return p.now() }
 	opts.Wait = func(context.Context, time.Duration) error { return nil }
 	opts.Decode, opts.Logger = decode, p.logger
@@ -60,6 +62,9 @@ func assertAccountCalls(t *testing.T, got, want []string) {
 	}
 }
 
+// A usage 429 switches within the same request. A 100% header window keeps
+// the account skipped until its reset; a body without windows is transient
+// and only this request avoids the account. Neither writes accounts.state.
 func TestFileProviderSwitchesOnExhausted(t *testing.T) {
 	t.Parallel()
 	for _, explicit := range []bool{true, false} {
@@ -76,12 +81,11 @@ func TestFileProviderSwitchesOnExhausted(t *testing.T) {
 				}
 				if key == "codex" && first {
 					first = false
-					w.WriteHeader(429)
 					if explicit {
-						fmt.Fprintf(w, `{"error":{"type":"usage_limit_reached","resets_at":%d}}`, p.now().Add(time.Hour).Unix())
-					} else {
-						fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
+						writeFullWindow(w, "codex", p.now().Add(time.Hour))
 					}
+					w.WriteHeader(429)
+					fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
 					return
 				}
 				sendCompleted(w)
@@ -93,17 +97,20 @@ func TestFileProviderSwitchesOnExhausted(t *testing.T) {
 			}
 			assertSwitchSuccess(t, p)
 			assertSwitchSuccess(t, p)
-			assertAccountCalls(t, calls, []string{"codex", "codex-2", "codex-2"})
-			delay := 10 * time.Minute
-			if explicit {
-				delay = time.Hour
+			want := []string{"codex", "codex-2", "codex-2"}
+			if !explicit {
+				want[2] = "codex"
 			}
-			until := p.now().Add(delay)
+			assertAccountCalls(t, calls, want)
 			state := readStateFile(t, p.statePath)
-			if state.Accounts["codex"].Until != until.Format(time.RFC3339) || state.Accounts["codex-2"].State != "active" {
-				t.Fatal("cooldown or active state missing", state)
+			if state.Accounts["codex"].State == "exhausted" || state.Accounts["codex"].Until != "" || state.Accounts[want[2]].State != "active" {
+				t.Fatal("usage stop wrote a cooldown or lost the active state", state)
 			}
-			p.now = func() time.Time { return until }
+			if !explicit {
+				return
+			}
+			reset := p.now().Add(time.Hour)
+			p.now = func() time.Time { return reset }
 			assertSwitchSuccess(t, p)
 			assertAccountCalls(t, calls, []string{"codex", "codex-2", "codex-2", "codex"})
 		})
@@ -215,25 +222,27 @@ func checkFailedSwitch(t *testing.T, code string, both bool) {
 	}
 	assertAccountCalls(t, calls, []string{"codex", "codex-2"})
 	state := readStateFile(t, p.statePath)
-	want := "exhausted"
+	// A usage failed response is a quota stop and never writes accounts.state.
+	want := ""
 	if code == "invalid_model" {
 		want = "rejected"
 	}
 	if state.Accounts["codex"].State != want {
 		t.Fatal("failed response not classified", state)
 	}
-	assertFailedResult(t, p, result, err, both, want)
+	assertFailedResult(t, result, err, both, want)
 }
 
-func assertFailedResult(t *testing.T, p *fileProvider, result codex.Response, err error, both bool, want string) {
+func assertFailedResult(t *testing.T, result codex.Response, err error, both bool, want string) {
 	if !both {
 		if err != nil || result.Status != "completed" {
 			t.Fatal("B response missing", result, err)
 		}
-	} else if want == "exhausted" {
+	} else if want == "" {
+		// The query is unsupported in this fixture, so no reset is known.
 		var exhausted *codex.ErrAccountExhausted
-		if !errors.As(err, &exhausted) || !exhausted.Until.Equal(p.now().Add(10*time.Minute)) {
-			t.Fatal("remaining exhaustion lost", result, err)
+		if !errors.As(err, &exhausted) || !exhausted.Until.IsZero() || result.Status == "failed" {
+			t.Fatal("remaining usage block lost", result, err)
 		}
 	} else if err != nil || result.ErrorCode != "B_error" || result.Error != "B failed" {
 		t.Fatal("last failed response lost", result, err)
@@ -301,12 +310,13 @@ func sendNoAccount(w http.ResponseWriter, mode, key string, now time.Time) {
 	case mode == "unavailable":
 		w.WriteHeader(503)
 	case mode == "all-exhausted" || (mode == "mixed" && key == "codex"):
-		w.WriteHeader(429)
 		delay := time.Hour
 		if key == "codex-2" {
 			delay = 20 * time.Minute
 		}
-		fmt.Fprintf(w, `{"error":{"type":"usage_limit_reached","resets_at":%d}}`, now.Add(delay).Unix())
+		writeFullWindow(w, "codex", now.Add(delay))
+		w.WriteHeader(429)
+		fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
 	default:
 		w.WriteHeader(400)
 		fmt.Fprint(w, key+" rejected")

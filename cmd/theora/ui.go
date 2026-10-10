@@ -220,7 +220,7 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 
 func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer, project string) error {
 	if parts[0] == "usage" {
-		return usageOutput(ctx, s, parts[1:], out)
+		return usageOutput(ctx, s, parts[1:], out, project)
 	}
 	return statusOutput(ctx, s, parts[1:], out, project)
 }

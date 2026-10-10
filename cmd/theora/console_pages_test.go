@@ -77,7 +77,7 @@ func checkUsageHTML(t *testing.T, h http.Handler, index string) {
 
 func checkUsageText(t *testing.T, h http.Handler, s *store.Store) {
 	var want bytes.Buffer
-	if err := usageOutput(context.Background(), s, nil, &want); err != nil {
+	if err := usageOutput(context.Background(), s, nil, &want, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, accept := range []string{"", "*/*"} {
@@ -90,7 +90,7 @@ func checkUsageText(t *testing.T, h http.Handler, s *store.Store) {
 
 func checkUsageGoalText(t *testing.T, h http.Handler, s *store.Store) {
 	var goal bytes.Buffer
-	if err := usageOutput(context.Background(), s, []string{"g"}, &goal); err != nil {
+	if err := usageOutput(context.Background(), s, []string{"g"}, &goal, ""); err != nil {
 		t.Fatal(err)
 	}
 	scoped := consoleStatus(t, h, "GET", "/usage/g", "text/html,application/xhtml+xml")

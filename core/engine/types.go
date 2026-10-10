@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -45,6 +46,7 @@ type Git interface {
 	StashCheckout(context.Context, string) error
 	UpdateBranch(context.Context, string, string) error
 	FastForwardCheckout(context.Context, string, string, string) error
+	BaseTreeFiles(context.Context, string) ([]string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
 	ChangedFiles(context.Context, string, string) ([]string, error)
 	DiffStat(context.Context, string, string) ([]byte, error)
@@ -79,7 +81,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter, Curator Role }
 
 type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
@@ -90,11 +92,14 @@ type Limits struct {
 }
 
 type Deps struct {
-	Store                                 *store.Store
-	Git                                   Git
-	Gate                                  Gate
-	Hosting                               Hosting
-	ReleaseBranch                         string
+	Store         *store.Store
+	Git           Git
+	Gate          Gate
+	Hosting       Hosting
+	ReleaseBranch string
+	Judge         Judge
+	// JudgeSettings prices, caps and names judge rows; nil uses the default price without a cap.
+	JudgeSettings                         *config.Judge
 	Provider                              agent.Provider
 	Clock                                 Clock
 	Limits                                Limits
@@ -148,6 +153,9 @@ type Engine struct {
 	maestro                 *maestroJob
 	brief                   *maestroJob
 	release                 *maestroJob
+	curator                 *maestroJob     // registers one lessons Goal outside the tick
+	curatorGoals            map[string]bool // done or closed Goals at the last tick
+	curatorPending          bool
 	finishedGoals           map[string]bool
 	releasePending          bool
 	releaseChanged          bool
@@ -163,6 +171,9 @@ type Engine struct {
 	authProvider            string
 	authStage               string
 	authNotified            map[int64]bool
+	judgeMu                 sync.Mutex
+	judgeStopped            bool   // a 401 stops judging for this engine's lifetime
+	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState
 	buildChecked, buildOn   bool

@@ -43,7 +43,12 @@ func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
 			return err
 		}
 	}
-	return e.taskPacket(ctx, a)
+	// Lessons for every round of this attempt come from this base.
+	a.packetBase = a.base
+	if err := e.taskPacket(ctx, a); err != nil {
+		return err
+	}
+	return e.selectRelevant(ctx, a)
 }
 
 func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {

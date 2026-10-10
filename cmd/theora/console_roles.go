@@ -17,6 +17,7 @@ func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 		"maestro":     roles.Maestro.Entries(),
 		"briefer":     roles.Briefer.Entries(),
 		"babysitter":  consoleWatchEntries(roles.Babysitter),
+		"curator":     consoleWatchEntries(roles.Curator),
 	}
 }
 
@@ -29,7 +30,7 @@ func consoleWatchEntries(role config.Role) []config.Role {
 
 func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 	var entries []config.Role
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter", "curator"} {
 		entries = append(entries, lists[name]...)
 	}
 	return entries
@@ -61,17 +62,21 @@ func consoleArrayRoles(data json.RawMessage) (config.Roles, error) {
 		}
 	}
 	// The settings UI represents off as an empty optional array.
-	if raw, ok := fields["babysitter"]; ok {
+	for _, name := range []string{"babysitter", "curator"} {
+		raw, ok := fields[name]
+		if !ok {
+			continue
+		}
 		raw = bytes.TrimSpace(raw)
 		if len(raw) == 0 || raw[0] != '[' {
-			return config.Roles{}, fmt.Errorf("roles.babysitter must be an array")
+			return config.Roles{}, fmt.Errorf("roles.%s must be an array", name)
 		}
 		var entries []config.Role
 		if err := json.Unmarshal(raw, &entries); err != nil {
 			return config.Roles{}, err
 		}
 		if len(entries) == 0 {
-			delete(fields, "babysitter")
+			delete(fields, name)
 		}
 	}
 	data, _ = json.Marshal(fields)

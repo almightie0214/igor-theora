@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -26,6 +27,8 @@ type consoleData struct {
 	Tasks   []consoleRow   `json:"tasks"`
 	Inbox   []consoleRow   `json:"inbox"`
 	Release consoleRow     `json:"release"`
+	// Judge is the sidebar Jev line; null when judge is neither configured nor used.
+	Judge consoleRow `json:"judge"`
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
@@ -71,6 +74,9 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	}
 	d.Release, err = consoleRelease(ctx, s)
 	if err != nil {
+		return d, err
+	}
+	if d.Judge, err = judgeView(ctx, s, cfg.Judge, project, time.Now()); err != nil {
 		return d, err
 	}
 	consoleSystemInbox(&d)
@@ -161,6 +167,9 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			row["updated_at"] = times[g.ID+"/"+t.ID]
 			if run, ok := active[g.ID+"/"+t.ID]; ok && t.Status == graph.Running {
 				row["stage"], row["round"] = run.Stage, run.Round
+				if mergedTreeGate(run) {
+					row["stage"] = "merge"
+				}
 			}
 			ts = append(ts, row)
 		}

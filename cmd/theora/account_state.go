@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -29,8 +30,9 @@ type accountCache struct {
 	At       time.Time `json:"at"`
 }
 
-// Only future exhaustion survives a child restart. The cache records must
-// outlive the child because agent events still contain the original items.
+// Only future model-denial cooldowns survive a child restart; usage is judged
+// from the quota table (§17.39-3). The cache records must outlive the child
+// because agent events still contain the original items.
 func (p *fileProvider) resetAccountState() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -49,7 +51,7 @@ func (p *fileProvider) resetAccountState() {
 	}
 	for key, state := range saved.Accounts {
 		until, err := time.Parse(time.RFC3339, state.Until)
-		if state.State == "exhausted" && err == nil && until.After(p.now()) {
+		if state.State == "exhausted" && err == nil && until.After(p.now()) && strings.HasPrefix(state.Reason, "model_unsupported: ") {
 			p.state.Accounts[key] = state
 		}
 	}

@@ -67,7 +67,7 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !current || e.switching == nil || e.building != nil || e.maestro != nil || e.release != nil || e.brief != nil {
+	if !current || e.switching == nil || e.building != nil || e.maestro != nil || e.release != nil || e.brief != nil || e.curator != nil {
 		return nil
 	}
 	jobs := make([]*job, 0, len(e.active))

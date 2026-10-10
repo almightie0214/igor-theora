@@ -96,3 +96,48 @@ func TestStoreQuotaKeepsLastGoodOnError(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestStoreQuotaCreditState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quota.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A database from before credit_state gains the column on open.
+	if _, err := s.db.Exec("ALTER TABLE quotas DROP COLUMN credit_state"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	at := time.Date(2026, 10, 10, 9, 40, 0, 0, time.UTC)
+	steps := []struct {
+		merge   bool
+		state   string
+		changed bool
+		want    string
+	}{
+		{false, "", false, ""}, {true, "none", true, "none"}, {true, "none", false, "none"}, {true, "", false, "none"},
+		{false, "", false, "none"}, {false, "usable", false, "usable"}, {true, "none", true, "none"},
+	}
+	for i, step := range steps {
+		q := Quota{CreditState: step.state, Windows: []QuotaWindow{{Label: "5h", UsedPercent: 9}}}
+		if step.merge {
+			changed, err := s.MergeQuota(ctx, "claude", q, at)
+			if err != nil || changed != step.changed {
+				t.Fatalf("step %d: changed %v err %v", i, changed, err)
+			}
+		} else if err := s.SaveQuota(ctx, "claude", q, at); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := s.Quotas(ctx)
+		if err != nil || len(rows) != 1 || rows[0].CreditState != step.want {
+			t.Fatalf("step %d: %+v %v", i, rows, err)
+		}
+	}
+}

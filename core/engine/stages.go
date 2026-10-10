@@ -34,6 +34,17 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	// Invalid or missing definitions fail in the gate stage, not prepare.
 	definition, _ := e.loadGate(ctx, a.base)
 	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.deps.RunAllow
+	base := a.packetBase
+	if base == "" {
+		base = a.base
+	}
+	a.lessons = ""
+	if !curatorTask(a.task.GoalID) {
+		a.lessons = e.readLessons(ctx, a, base)
+		if a.stage != "prepare" {
+			e.fillRelevant(ctx, a)
+		}
+	}
 	edges, err := e.deps.Store.Edges(ctx, a.task.GoalID)
 	if err != nil {
 		return err
@@ -53,8 +64,13 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
 	model := e.deps.Roles.Implementer
-	if selected, ok := (map[string]Role{"reviewer": e.deps.Roles.Reviewer, "maestro": e.deps.Roles.Maestro, "briefer": e.deps.Roles.Briefer, "babysitter": e.deps.Roles.Babysitter})[role]; ok {
+	if selected, ok := (map[string]Role{"reviewer": e.deps.Roles.Reviewer, "maestro": e.deps.Roles.Maestro, "briefer": e.deps.Roles.Briefer, "babysitter": e.deps.Roles.Babysitter, "curator": e.deps.Roles.Curator})[role]; ok {
 		model = selected
+	}
+	writer := role == "implementer" || role == "curator"
+	if role == "curator" && model.Provider == "" {
+		// roles.curator was removed after the lessons Goal was registered.
+		model = e.deps.Roles.Implementer
 	}
 	a.packet.Role, a.packet.Round = role, a.round
 	l := e.deps.Limits
@@ -70,7 +86,7 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
 		},
 		Sink: func(kind string, payload json.RawMessage) error {
-			if role == "implementer" && kind == agent.ModelResponse {
+			if writer && kind == agent.ModelResponse {
 				var resp codex.Response
 				if err := json.Unmarshal(payload, &resp); err != nil {
 					return err
@@ -82,8 +98,11 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""
 	}
-	if role == "implementer" {
-		spec.Watch = e.watchCallback(a, spec.OutputDir)
+	if writer {
+		if role == "implementer" {
+			spec.Watch = e.watchCallback(a, spec.OutputDir)
+			spec.Lessons = a.lessons
+		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 		spec.Continued = a.continuedFrom != 0 || a.outputOnly
 		spec.Limits.MaxTotalTokens -= a.spentTokens
@@ -142,7 +161,7 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if a.spentTokens >= e.deps.Limits.MaxTotalTokens || a.spentDuration >= e.deps.Limits.MaxRunDuration {
 		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}
-	result, err := e.agent(ctx, a, "implementer")
+	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
 	a.conversation = &result.Conversation
 	if result.Question != nil {
 		a.question = result.Question.Question

@@ -80,14 +80,12 @@ func TestUsageAccountPanelFields(t *testing.T) {
 		t.Fatal(window)
 	}
 	views := servedConsoleText(t, h, "/static/views.js")
-	panel := consoleTextSection(t, views, "export function accountPanel", "const projectProgress")
-	requireConsoleText(t, panel, "분석", "쿼터 ·", "q.plan", "q.credits", "q.provider==='codex'", "w.resets_at", "q.observed_at", "q.error", "q.error_at", "resetText(w.resets_at)", "w.used_percent", "quotaTone(w)")
-	rows := consoleTextSection(t, views, "export function accountUsage", "export function accountPanel")
-	requireConsoleText(t, rows, "class=\"group\"", "accounts.length", "q.connected", "data-usage-account", "quota-line", "quotaValue(w)", "theora login --provider", "/settings/accounts")
+	cells := consoleTextSection(t, views, "export function quotaCells", "const projectProgress")
+	requireConsoleText(t, cells, "q?.connected", "quota-line", "quotaValue(w)", "quotaTone(w)", "w.used_percent", "resetText(w.resets_at)", "한도 정보 없음")
 	usage := consoleTextSection(t, views, "export function usage(data,", "export function taskOverview")
 	requireConsoleText(t, usage, "goalLabel(goals.find(g=>g.id===r.id)", "by==='goal'", "r.uncached", "<progress")
 	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "state.account=account.dataset.usageAccount", "q.key===state.account && q.connected", "V.accountPanel(q)", "$('page-summary').textContent=V.usageSummary(data.total)", "class=\"segments\"", "V.usage(data,state.snapshot.goals,state.usage)")
+	requireConsoleText(t, js, "$('page-summary').textContent=V.usageSummary(data.total)", "class=\"segments\"", "V.usage(data,state.snapshot.goals,state.usage)")
 	for _, file := range []string{"index.html", "views.js", "console.js", "console.css"} {
 		if strings.Contains(mustConsoleAsset(t, file), "청구일") {
 			t.Fatal("unexpected field in", file)

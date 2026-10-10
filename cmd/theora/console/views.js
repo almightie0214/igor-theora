@@ -121,14 +121,12 @@ export function quotaDetails(q,selected) {
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
 const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${esc(w.limit)}` : '';
-export function accountUsage(rows) {
- return `<table class="account-usage"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th></tr></thead><tbody>${['codex','claude','xai'].map(provider=>{
-  const accounts=rows.filter(q=>q.provider===provider && q.connected);
-  return `<tr class="group"><td colspan="3"><i class="dot provider-${provider}"></i> ${providerName(provider)} <span class="count">${accounts.length}</span></td></tr>`+(accounts.length?accounts.map(q=>`<tr data-usage-account="${esc(q.key)}" tabindex="0" role="button"><td><strong>${esc(q.name||q.key)}</strong><small class="mono clip" title="${esc(q.key)}">${esc(q.key)}</small></td><td>${(q.windows||[]).map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${w.used_percent}%</strong><small>${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>'}</td><td>${(q.windows||[]).map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'}</td></tr>`).join(''):`<tr><td colspan="3" class="muted"><code>계정 없음 · theora login --provider ${provider}</code> <a href="/settings/accounts">설정 →</a></td></tr>`);
- }).join('')}</tbody></table>`;
-}
-export function accountPanel(q) {
- return `<div class="detail-context">${providerName(q.provider)} · ${esc(q.plan||'—')}</div><h2>${esc(q.name||q.key)}</h2><nav class="panel-tabs"><button class="active">분석</button></nav>${(q.windows||[]).map(w=>`<section class="quota-analysis ${quotaTone(w)}"><div class="row"><span>쿼터 · ${esc(w.label)}</span><strong>${w.used_percent}%</strong></div><progress max="100" value="${w.used_percent}"></progress><small>${quotaValue(w)}</small></section>`).join('')||empty('한도 정보 없음')}<dl class="overview-values"><dt>플랜</dt><dd>${esc(q.plan||'—')}</dd>${q.provider==='codex'?`<dt>credits</dt><dd>${esc(q.credits||'—')}</dd>`:''}${(q.windows||[]).map(w=>`<dt>리셋 · ${esc(w.label)}</dt><dd>${esc(resetText(w.resets_at))}</dd>`).join('')}<dt>관측 시각</dt><dd title="${esc(stamp(q.observed_at))}">${relative(q.observed_at)}</dd><dt>마지막 조회 오류</dt><dd class="error-text">${esc(q.error)||'—'}${q.error?`<small title="${esc(stamp(q.error_at))}">${relative(q.error_at)}</small>`:''}</dd></dl>`;
+// quotaSkipChip marks a judged window at 100% or more (§17.39-5): skipped, or
+// kept by credits when the provider allows them and credits are not known absent.
+const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.provider] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
+export function quotaCells(q,credits) {
+ const windows=q?.connected?q.windows||[]:[];
+ return [windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span>${quotaSkipChip(q,w,credits)}<progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small title="${quotaValue(w)}">${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>',windows.map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'];
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
@@ -201,10 +199,23 @@ export function usageSummary(totals) {
 }
 export function usage(data,goals=[],by='goal') {
  const model='responses' in data.total;
+ const jev=by==='goal' && 'jev' in data.total;
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수']];
  const max=Math.max(1,...data.rows.map(r=>r.uncached));
  const label=r=>by==='goal'?goalLabel(goals.find(g=>g.id===r.id)||{id:r.id,title:r.id},true):r.id;
- return data.rows.length?`<table class="usage-table"><thead><tr><th>${by==='goal'?'Goal':by==='stage'?'역할':'모델'}</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}${model?'':'<th>실패</th>'}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${clipped(label(r))}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${model?r.responses:r.runs}</td>${model?'':`<td>${r.failed}</td>`}</tr>`).join('')}</tbody></table>`:empty('사용량이 없습니다.');
+ return data.rows.length?`<table class="usage-table"><thead><tr><th>${by==='goal'?'Goal':by==='stage'?'역할':'모델'}</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}${model?'':'<th>실패</th>'}${jev?'<th>Jev (추정)</th>':''}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${clipped(label(r))}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${model?r.responses:r.runs}</td>${model?'':`<td>${r.failed}</td>`}${jev?`<td>${esc(r.jev)}</td>`:''}</tr>`).join('')}</tbody></table>`:empty('사용량이 없습니다.');
+}
+// judgeUsage is the Jev (TypeSafe) table, apart from provider rows. No balance API exists.
+export function judgeUsage(j) {
+ if(!j)return '';
+ const rows=[['today','오늘 (UTC)'],['month','이번 달 (UTC)'],['all','전체']].map(([k,label])=>`<tr><td>${label}</td><td>${j[k].requests.toLocaleString()}</td><td>${j[k].input.toLocaleString()}</td><td>${j[k].output.toLocaleString()}</td><td>${esc(j[k].cost)}</td></tr>`).join('');
+ return `<section class="judge-usage" id="judge-usage"><h3>${esc(j.name)}</h3><table class="usage-table"><thead><tr><th>기간</th><th>요청</th><th>입력</th><th>출력</th><th>비용 (추정)</th></tr></thead><tbody>${rows}</tbody></table><small>${j.cap?`월 상한 ${esc(j.cap)} · ${j.percent}% · `:''}${esc(j.status)} · 잔액은 <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>에서 확인</small></section>`;
+}
+// judgeLine is the sidebar Jev line: this month's estimate, cap, status and console link.
+export function judgeLine(j) {
+ if(!j)return '';
+ const cap=j.cap?` / ${esc(j.cap)} · ${j.percent}%`:'';
+ return `<div class="card" id="judge-line"><div class="row"><strong>Jev</strong><span class="badge ${j.status==='정상'?'':'warning'}">${esc(j.status)}</span></div><small>이번 달 ${esc(j.month.cost)} (추정)${cap}</small><a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></div>`;
 }
 export function taskOverview(t) {
  return `<div id="overview-data">${taskOverviewData(t)}</div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>${actionButton('Goal 닫기','goal-close','class="btn-danger"')}</div>`;
@@ -223,6 +234,8 @@ export function roleEntryBadge(accounts,provider,now=Date.now()) {
  }
  return '';
 }
+// Optional roles: an empty list turns them off (DESIGN 17.28-1, 17.35-4).
+export const offRoles=['babysitter','curator'];
 export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
 }
@@ -239,7 +252,7 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
   return list.length?`<div role="group" aria-label="${providerName(provider)}"><div class="menu-head">${providerName(provider)}</div>${list.map(m=>option(provider+':'+m.id,esc(m.id)+(m.listed?'':' (목록에 없음)'))).join('')}</div>`:'';
  }).join('');
  const move=(label,step,off)=>`<button type="button" role="option" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
- return (name==='babysitter'?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?move('삭제','delete',false):''}</div>`;
+ return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?move('삭제','delete',false):''}</div>`;
 }
 export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
@@ -259,28 +272,32 @@ export function roleEntry(name,r,index,count,models,accounts,shown=[],configured
  return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}" aria-label="fast mode" title="${codex?'fast mode':'fast는 Codex만'}" ${codex?'':'disabled'}>⚡</button><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ▾</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
 }
 export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
- const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기'};
+ const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기'};
  const configured=configuredModels(roles);
- const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${name==='babysitter'&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
- return `<div class="role-grid">${[['implementer','maestro','babysitter'],['reviewer','briefer']].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;
+ const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${offRoles.includes(name)&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
+ const size=name=>2+Math.max(1,roles[name].length), height=column=>column.reduce((n,name)=>n+size(name),0);
+ const left=['implementer','maestro'], right=['reviewer','briefer'];
+ // ponytail: only the optional roles float, by estimated height (2 rows of title/add + model rows); measure the DOM if estimates miss.
+ for(const name of offRoles)(height(left)<=height(right)?left:right).push(name);
+ return `<div class="role-grid">${[left,right].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;
 }
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
 }
-export function accountRow(a,index,count) {
+export function accountRow(a) {
  const attrs=`data-provider="${esc(a.provider)}" data-account="${esc(a.key)}"`;
  const expired=Date.parse(a.subscription_until)<=Date.now();
  const tokenAt=String(a.expires_at??'');
  const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now();
  const tokenText=tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${esc(stamp(a.expires_at))})`:`토큰 만료 ${esc(stamp(a.expires_at))}`;
- return `<tr data-account="${esc(a.key)}"><td><strong>${a.rank}. ${esc(a.name||a.key)}</strong><small class="mono">${esc(a.key)}</small></td><td>${accountBadge(a)}<small>${esc(a.account_id)} · ${a.connected?'● 연결됨':'○ 연결 안 됨'}</small><p>${tokenText}</p>${a.provider==='codex'?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}</p>`:''}<p class="error-text">${esc(a.error)}</p></td><td class="account-actions">${actionButton('↑','provider-order',`${attrs} data-step="-1" class="icon-btn" ${index===0?'disabled':''}`)}${actionButton('↓','provider-order',`${attrs} data-step="1" class="icon-btn" ${index===count-1?'disabled':''}`)}${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
+ return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+↑↓"><td><strong>${a.rank}. ${esc(a.name||a.key)}</strong><small class="mono">${esc(a.key)}</small></td><td class="quota-use"></td><td class="quota-reset"></td><td>${accountBadge(a)}<small>${a.account_id?esc(a.account_id)+' · ':''}${a.connected?'● 연결됨':'○ 연결 안 됨'}</small>${a.plan?`<p>플랜 ${esc(a.plan)}${a.subscription_status?' · '+esc(a.subscription_status):''}</p>`:''}<p>${tokenText}</p>${a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}${a.provider==='codex'?'':' (시작일 기준 매월)'}</p>`:''}<p class="error-text">${esc(a.error)}</p></td><td class="account-actions">${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
 }
 export function accountGroups(data) {
- return actionButton('계정 정보 새로고침','accounts-refresh')+['codex','claude','xai'].map(provider=>{
+ return actionButton('계정 정보 새로고침','accounts-refresh')+'<div class="provider-scroll"><table class="provider-table provider-head"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead></table>'+['codex','claude','xai'].map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
-  return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map((a,i)=>accountRow(a,i,accounts.length)).join('')||'<tr><td colspan="3" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
- }).join('');
+  return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
+ }).join('')+'</div>';
 }
 export function settings(data,tab) {
  let body='';

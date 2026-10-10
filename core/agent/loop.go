@@ -97,9 +97,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "babysitter":
+	case "implementer", "reviewer", "maestro", "briefer", "babysitter", "curator":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, or babysitter")
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, babysitter, or curator")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -127,6 +127,9 @@ func prepareSpec(s Spec) (Spec, error) {
 		s.Instructions += "\n\n" + watchToolInstructions
 	default:
 		s.Instructions += "\n\n" + toolInstructions
+	}
+	if s.Role == "implementer" && s.Lessons != "" {
+		s.Instructions += "\n\n" + s.Lessons
 	}
 	return s, nil
 }
@@ -363,7 +366,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		if denied {
 			l.denials++
 		}
-		if l.spec.Role == "implementer" && isWrite(call.Name) && !denied && !strings.HasPrefix(out, "tool_error:") {
+		if writerRole(l.spec.Role) && isWrite(call.Name) && !denied && !strings.HasPrefix(out, "tool_error:") {
 			l.watch.written = true
 		}
 	}
@@ -420,6 +423,12 @@ func isWrite(name string) bool {
 	return name == "write_file" || name == "edit_file" || name == "delete_file"
 }
 
+// writerRole lists the roles that edit a worktree and end with submit; the
+// curator has the implementer's tools (DESIGN 17.35-4).
+func writerRole(role string) bool {
+	return role == "implementer" || role == "curator"
+}
+
 func (l *loop) progress(call codex.Item) error {
 	if l.lastName != call.Name || l.lastArguments != call.Arguments {
 		l.repeatCount = 0
@@ -438,7 +447,7 @@ func (l *loop) progress(call codex.Item) error {
 	return l.emit(Note, map[string]string{"message": "repeated identical tool calls"})
 }
 
-const toolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Tool denials are returned as results. End with submit (implementer) or submit_review (reviewer); ask_user ends an implementer run when an operator decision is needed. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason."
+const toolInstructions = "Use the provided JSON tools. Put independent calls (several reads, searches or edits) in one response; they run in order. Paths are relative to your worktree; never access .git or .theora. Tool denials are returned as results. End with submit (implementer) or submit_review (reviewer); ask_user ends an implementer run when an operator decision is needed. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason."
 
 // elideInput copies the slice so the caller's prior conversation is not mutated.
 func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {

@@ -9,14 +9,16 @@ import (
 )
 
 // Quota is a provider observation, independent of the network client package.
+// CreditState is "usable", "none", or "" before any source stated it.
 type Quota struct {
-	Provider   string        `json:"provider"`
-	Plan       string        `json:"plan"`
-	Credits    string        `json:"credits"`
-	Windows    []QuotaWindow `json:"windows"`
-	ObservedAt time.Time     `json:"observed_at"`
-	Error      string        `json:"error"`
-	ErrorAt    time.Time     `json:"error_at"`
+	Provider    string        `json:"provider"`
+	Plan        string        `json:"plan"`
+	Credits     string        `json:"credits"`
+	CreditState string        `json:"credit_state"`
+	Windows     []QuotaWindow `json:"windows"`
+	ObservedAt  time.Time     `json:"observed_at"`
+	Error       string        `json:"error"`
+	ErrorAt     time.Time     `json:"error_at"`
 }
 
 type QuotaWindow struct {
@@ -33,14 +35,18 @@ func quotaJSON(q Quota) ([]byte, error) {
 	return json.Marshal(q.Windows)
 }
 
+// SaveQuota replaces plan, credits, and windows. An empty credit state keeps
+// the stored one: a source without the field says nothing about credits.
 func (s *Store) SaveQuota(ctx context.Context, provider string, q Quota, at time.Time) error {
 	windows, err := quotaJSON(q)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO quotas(provider,observed_at,plan,credits,windows) VALUES(?,?,?,?,?)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO quotas(provider,observed_at,plan,credits,windows,credit_state) VALUES(?,?,?,?,?,?)
  ON CONFLICT(provider) DO UPDATE SET observed_at=excluded.observed_at,plan=excluded.plan,
- credits=excluded.credits,windows=excluded.windows,error='',error_at=NULL`, provider, timestamp(at), q.Plan, q.Credits, string(windows))
+ credits=excluded.credits,windows=excluded.windows,error='',error_at=NULL,
+ credit_state=CASE WHEN excluded.credit_state='' THEN quotas.credit_state ELSE excluded.credit_state END`,
+		provider, timestamp(at), q.Plan, q.Credits, string(windows), q.CreditState)
 	return err
 }
 
@@ -82,7 +88,7 @@ func (s *Store) MergeQuota(ctx context.Context, provider string, q Quota, at tim
 	defer rollback(tx, &err)
 	var old Quota
 	var windows string
-	err = tx.QueryRowContext(ctx, "SELECT plan,credits,windows FROM quotas WHERE provider=?", provider).Scan(&old.Plan, &old.Credits, &windows)
+	err = tx.QueryRowContext(ctx, "SELECT plan,credits,windows,credit_state FROM quotas WHERE provider=?", provider).Scan(&old.Plan, &old.Credits, &windows, &old.CreditState)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
@@ -92,13 +98,14 @@ func (s *Store) MergeQuota(ctx context.Context, provider string, q Quota, at tim
 		}
 	}
 	old.Windows, changed = mergeWindows(old.Windows, q.Windows)
-	if q.Plan != "" && q.Plan != old.Plan {
-		old.Plan = q.Plan
-		changed = true
-	}
-	if q.Credits != "" && q.Credits != old.Credits {
-		old.Credits = q.Credits
-		changed = true
+	for _, field := range []struct {
+		to   *string
+		from string
+	}{{&old.Plan, q.Plan}, {&old.Credits, q.Credits}, {&old.CreditState, q.CreditState}} {
+		if field.from != "" && field.from != *field.to {
+			*field.to = field.from
+			changed = true
+		}
 	}
 	if !changed {
 		return false, nil
@@ -107,9 +114,9 @@ func (s *Store) MergeQuota(ctx context.Context, provider string, q Quota, at tim
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO quotas(provider,observed_at,plan,credits,windows) VALUES(?,?,?,?,?)
+	_, err = tx.ExecContext(ctx, `INSERT INTO quotas(provider,observed_at,plan,credits,windows,credit_state) VALUES(?,?,?,?,?,?)
  ON CONFLICT(provider) DO UPDATE SET observed_at=excluded.observed_at,plan=excluded.plan,
- credits=excluded.credits,windows=excluded.windows`, provider, timestamp(at), old.Plan, old.Credits, string(data))
+ credits=excluded.credits,windows=excluded.windows,credit_state=excluded.credit_state`, provider, timestamp(at), old.Plan, old.Credits, string(data), old.CreditState)
 	if err != nil {
 		return false, err
 	}
@@ -118,7 +125,7 @@ func (s *Store) MergeQuota(ctx context.Context, provider string, q Quota, at tim
 }
 
 func (s *Store) Quotas(ctx context.Context) ([]Quota, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT provider,observed_at,plan,credits,windows,error,error_at FROM quotas ORDER BY provider")
+	rows, err := s.db.QueryContext(ctx, "SELECT provider,observed_at,plan,credits,windows,error,error_at,credit_state FROM quotas ORDER BY provider")
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +135,7 @@ func (s *Store) Quotas(ctx context.Context) ([]Quota, error) {
 		var q Quota
 		var observed, failed sql.NullString
 		var windows string
-		if err := rows.Scan(&q.Provider, &observed, &q.Plan, &q.Credits, &windows, &q.Error, &failed); err != nil {
+		if err := rows.Scan(&q.Provider, &observed, &q.Plan, &q.Credits, &windows, &q.Error, &failed, &q.CreditState); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(windows), &q.Windows); err != nil {
