@@ -63,9 +63,9 @@ func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, hand
 		if err != nil {
 			return err
 		}
-		status := graph.GoalStatus(tasks)
+		status := graph.GoalDisplay(tasks, goal.LandedCommit != "")
 		closed[goal.ID] = status == "closed"
-		if status == "closed" || status == "done" {
+		if status == "closed" || status == "landed" {
 			continue
 		}
 		fmt.Fprintf(out, "%s\t%s\t-\t-\t-\t-\n", goal.ID, status)

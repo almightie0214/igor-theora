@@ -82,7 +82,15 @@ func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	ready := graph.Ready(tasks, edges)
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	landed := make(map[string]bool, len(goals))
+	for _, goal := range goals {
+		landed[goal.ID] = goal.LandedCommit != ""
+	}
+	ready := graph.Ready(tasks, edges, landed)
 	for _, r := range ready {
 		task, err := e.deps.Store.Task(ctx, r)
 		if err != nil {

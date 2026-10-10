@@ -7,15 +7,21 @@ import (
 	"strings"
 )
 
-// Ready expects a validated graph. Returned slices do not alias the input.
-func Ready(tasks []Task, edges []Edge) []TaskRef {
+// Ready expects a validated graph and Goal landing flags. A cross-Goal
+// dependency holds the entire dependent Goal until its source Goal has landed.
+// Returned slices do not alias the input.
+func Ready(tasks []Task, edges []Edge, landed map[string]bool) []TaskRef {
 	states := make(map[taskKey]Status, len(tasks))
 	for _, task := range tasks {
 		states[taskKey{task.GoalID, task.ID}] = task.Status
 	}
 	counts := make(map[taskKey]int)
 	waiting := make(map[taskKey]bool)
+	waitingGoals := make(map[string]bool)
 	for _, edge := range edges {
+		if source := edge.SourceGoal(); source != edge.GoalID && !landed[source] {
+			waitingGoals[edge.GoalID] = true
+		}
 		key := taskKey{edge.GoalID, edge.To}
 		counts[key]++
 		if states[taskKey{edge.SourceGoal(), edge.From}] != Done {
@@ -24,6 +30,9 @@ func Ready(tasks []Task, edges []Edge) []TaskRef {
 	}
 	var result []TaskRef
 	for _, task := range tasks {
+		if waitingGoals[task.GoalID] {
+			continue
+		}
 		if (task.Status == Pending || task.Status == ReadyStatus) && !waiting[taskKey{task.GoalID, task.ID}] {
 			result = append(result, TaskRef{task.GoalID, task.ID, slices.Clone(task.Touches)})
 		}
