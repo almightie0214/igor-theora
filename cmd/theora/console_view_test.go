@@ -112,7 +112,7 @@ func checkAccountRowAssets(t *testing.T, h http.Handler) {
 		"data.login_error?.provider===provider", "role=\"alert\"", "esc(error.message)", "stamp(error.at)", "esc(a.error)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "JSON.stringify(data)", "{handle:'.provider-table tr[data-account]',skip:'button,a',item:'tr[data-account]',list:'tbody',drop:accountDropped}",
-		"post('/provider/order',{provider:d.entry.dataset.provider,accounts:[...d.list.querySelectorAll('tr[data-account]')].map(row=>row.dataset.account)})", "await refresh(true)",
+		"[...d.list.querySelectorAll('tr[data-account]')].map(row=>row.dataset.account)", "post('/provider/order',{provider,accounts})", "await refresh(true)",
 		"event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)", "accountDropped({entry:row,list:row.parentElement},true)",
 		"post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})",
 		"post('/provider/connect',{provider:button.dataset.provider})", "state.loginPending=loginMark(state.settings,button.dataset.provider)",
@@ -301,7 +301,7 @@ func TestConsoleAccountRefreshState(t *testing.T) {
 	}
 	view := consoleTextSection(t, js, "if (!state.settings || state.settingsDirty || state.loginPending)", "function roleEffort(")
 	requireConsoleSequence(t, view,
-		"if(state.settingsBusy)return;", "state.settingsBusy=true;", "const settingsSerial=state.settingsSerial;",
+		"if(state.settingsBusy || state.dragging)return;", "state.settingsBusy=true;", "const settingsSerial=state.settingsSerial;",
 		"await get('/api/settings')", "if(settingsSerial!==state.settingsSerial)return;", "state.settings=data;",
 		"V.settings(data,", "state.settingsDirty=false;", "finally", "state.settingsBusy=false;",
 		"if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();")

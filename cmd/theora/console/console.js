@@ -191,7 +191,8 @@ async function view(serial) {
  }
  if (!state.settings || state.settingsDirty || state.loginPending) {
   // Snapshot wakes neither cancel this read nor start another model query.
-  if(state.settingsBusy)return;
+  // Never replace the rows under a drag; settingsDirty stays set and finishDrag re-reads.
+  if(state.settingsBusy || state.dragging)return;
   state.settingsBusy=true;
   const settingsSerial=state.settingsSerial;
   try {
@@ -454,6 +455,8 @@ function finishDrag(cancel=false,discard=false) {
  state.dragging=null;
  const changed=!cancel && d.order.some((entry,index)=>list.children[index]!==entry);
  d.kind.drop(d,changed,discard);
+ // A settings read that arrived mid-drag was deferred (view keeps settingsDirty); apply it now.
+ if(!changed && !discard && state.settingsDirty)refresh();
 }
 function roleDropped(d,changed,discard) {
  const card=d.list.closest('.role');
@@ -467,12 +470,23 @@ function roleDropped(d,changed,discard) {
  if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=null;syncRoleCards();flushSettings();}
 }
 // The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
+// Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
+const accountOrders=new Map();
+let accountOrderBusy=false;
 async function accountDropped(d,changed) {
  if(!changed)return;
+ accountOrders.set(d.entry.dataset.provider,[...d.list.querySelectorAll('tr[data-account]')].map(row=>row.dataset.account));
+ if(accountOrderBusy)return;
+ accountOrderBusy=true;
  try {
-  await post('/provider/order',{provider:d.entry.dataset.provider,accounts:[...d.list.querySelectorAll('tr[data-account]')].map(row=>row.dataset.account)});
+  while(accountOrders.size) {
+   const [provider,accounts]=accountOrders.entries().next().value;
+   accountOrders.delete(provider);
+   await post('/provider/order',{provider,accounts});
+  }
   $('notice').textContent='저장되었습니다.';
- } catch(error){fail(error);}
+ } catch(error){accountOrders.clear();fail(error);}
+ finally{accountOrderBusy=false;}
  await refresh(true);
 }
 document.addEventListener('pointerup',event=>{if(dragPointer?.id===event.pointerId)finishDrag();});
