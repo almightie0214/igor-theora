@@ -21,15 +21,17 @@
       "touches": [
         "core/agent/",
         "core/engine/stages.go",
+        "core/engine/release.go",
         "core/engine/fixture_test.go",
         "core/engine/rounds_test.go",
         "core/engine/restart_review_test.go",
         "core/engine/review_prior_test.go",
         "core/release/run",
         "core/release/text",
+        "core/release/host.go",
         "roles/reviewer/agent.md"
       ],
-      "spec": "(약 160줄) — 2절. `agent.Review`에 `Prior`, `agent.Finding`에 `Reraises`(JSON `reraises`, 0이면 생략), `submit_review` schema, `validateReview`의 검사, packet 문구, review run result 저장, 역할 계약 문장. 완료 조건 테스트: `TestValidateReviewRequiresPrior`(prior finding이 있으면 번호마다 정확히 한 항목), `TestValidateReviewReraisesUnresolved`(unresolved는 정확히 한 reraises, resolved는 reraises 금지), `TestE2EReviewPriorStoredInRun`, `TestE2ELandReviewPriorStored`(착륙 리뷰 packet의 개수 전달과 land result의 prior·reraises). 변경 허용 경로: `core/agent/types.go`·`schema.go`·`finish.go`·`packet.go`·`loop.go`(이전 findings 개수 전달)와 테스트, `core/engine/stages.go`와 테스트, 기존 engine 테스트의 리뷰 응답(`core/engine/fixture_test.go`의 `passReview` 등, `rounds_test.go`·`restart_review_test.go`처럼 이전 findings 뒤의 리뷰를 쓰는 테스트 — 응답에 `prior`를 더하는 것만), `core/release/run.go`·`text.go`(착륙 리뷰 packet·result)와 테스트, `roles/reviewer/agent.md`(prior 문장만). touches: `core/agent/`, `core/engine/stages.go`, `core/engine/fixture_test.go`, `core/engine/rounds_test.go`, `core/engine/restart_review_test.go`, `core/engine/review_prior_test.go`, `core/release/run`, `core/release/text`, `roles/reviewer/agent.md`.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(약 160줄) — 2절. `agent.Review`에 `Prior`, `agent.Finding`에 `Reraises`(JSON `reraises`, 0이면 생략), `submit_review` schema, `validateReview`의 검사, packet 문구, review run result 저장, 역할 계약 문장. 완료 조건 테스트: `TestValidateReviewRequiresPrior`(prior finding이 있으면 번호마다 정확히 한 항목), `TestValidateReviewReraisesUnresolved`(unresolved는 정확히 한 reraises, resolved는 reraises 금지), `TestE2EReviewPriorStoredInRun`, `TestE2ELandReviewPriorStored`(engine adapter를 거친 착륙 재리뷰에서 Spec의 이전 findings 개수가 맞고, prior 없는 제출은 거부되며, land result에 prior·reraises가 남는다). 변경 허용 경로: `core/agent/types.go`·`schema.go`·`finish.go`·`packet.go`·`loop.go`(이전 findings 개수 전달)와 테스트, `core/engine/stages.go`와 테스트, 기존 engine 테스트의 리뷰 응답(`core/engine/fixture_test.go`의 `passReview` 등, `rounds_test.go`·`restart_review_test.go`처럼 이전 findings 뒤의 리뷰를 쓰는 테스트 — 응답에 `prior`를 더하는 것만), `core/release/run.go`·`text.go`·`host.go`(착륙 리뷰 packet·result·개수)와 테스트, `core/engine/release.go`(adapter가 개수를 Spec에 넣음)와 테스트, `roles/reviewer/agent.md`(prior 문장만). touches: `core/agent/`, `core/engine/stages.go`, `core/engine/release.go`, `core/engine/fixture_test.go`, `core/engine/rounds_test.go`, `core/engine/restart_review_test.go`, `core/engine/review_prior_test.go`, `core/release/run`, `core/release/text`, `core/release/host.go`, `roles/reviewer/agent.md`.\n\n규칙: 설계 정본은 docs/design/p2-review-protocol.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3·§4.3-5·§7.7·§10이다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
       "id": "task-allowed",
