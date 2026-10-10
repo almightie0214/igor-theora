@@ -1,0 +1,51 @@
+# 상한은 설정 파일로, DESIGN은 절별 파일로 (p2-design-split)
+
+이 파일이 이 Goal의 설계 정본이다.
+
+## 0. 관측 (2026-10-10)
+
+- **거의 모든 Task가 같은 두 경로를 잡는다.** 2026-10-08 이후 등록된 Task 59개(예약·fix Goal 제외) 중 51개가 touches에 `docs/core/DESIGN.md`를, 50개가 `core/policy/`를 넣었다. §4.5의 touches 배제 때문에 이 Task들은 서로 동시에 돌지 못한다. 같은 날 `p2-ui-port-flake`(T-177)만 이 두 경로가 없어 G-82와 함께 돌았다.
+- **DESIGN.md 수정의 대부분은 상한 기록이다.** 같은 기간 implementer가 DESIGN.md를 고친 commit 50개 중 39개가 §3.1 표 칸에 "측정 … 이전 상한 …" 이력을 덧붙였다. 동작 문장을 바꾼 commit은 26개다.
+- **상한이 두 곳에 있고 이미 어긋났다.** gate가 실제로 검사하는 값은 `core/policy/budget_test.go`의 `checkLines`·`checkTables`에 상수로 있다 (core 합계 20,535, `core/<pkg>` 7,433, `cmd/theora` 7,496, 패키지 12, 테이블 9). DESIGN §3.1 표는 core 합계 19,732 등 다른 값을 적고 있다.
+- **병렬 수는 이미 설정이다.** `.theora/config/theora.json`의 `limits.max_parallel_tasks`(지금 4)이고 §17.46로 재시작 없이 다음 admission부터 적용된다. 다만 콘솔 설정 화면에서 바꿀 수 없다.
+
+**결정 (사용자, 2026-10-10).** 상한과 병렬 수를 설정으로 둔다. 상한은 현재 상황을 알 수 있게 하려고 두는 것이며, 막히면 측정값으로 올리는 규칙(2026-10-07)은 그대로다. 병렬 수는 상황에 따라 늘리거나 줄여 본다. DESIGN.md는 나눠서 Task들이 한 파일을 함께 잡지 않게 한다.
+
+## 1. 상한 파일 `theora.budget.json`
+
+1. **위치와 형식.** 저장소 루트의 `theora.budget.json` (`theora.gate.json`과 같은 자리, 커밋한다). 운영 설정(`.theora/config`)이 아닌 이유: gate는 어느 worktree에서 돌든 같은 값을 검사해야 하고, 테스트는 운영 설정을 읽지 않는다 (§3.3). 형식은 키 다섯 개의 객체이고 모르는 키·빠진 키·0 이하는 오류다:
+   ```json
+   {"core_lines": 20535, "core_package_lines": 7433, "cmd_theora_lines": 7496, "core_packages": 12, "sqlite_tables": 9}
+   ```
+   첫 판의 값은 지금 `core/policy/budget_test.go`의 상수 그대로다 (DESIGN §3.1 표의 값이 아니다).
+2. **읽기와 측정 (`core/gate`의 production 코드).** `gate.ReadBudget(root) (Budget, error)`는 위 파일을 엄격하게 읽는다. `gate.MeasureBudget(root) (Measured, error)`는 지금 `core/policy`의 `lineTotals`·`logicalLines`·`checkTables`와 같은 규칙(go/scanner로 주석·공백을 뺀 토큰 줄, `_test.go` 제외, `cmd/theora/**` 따로, `core/` 아래 패키지 수, `core/store/schema.sql`의 `CREATE TABLE` 수)으로 다섯 값을 잰다. `core/gate`를 고르는 이유: `cmd/theora`가 이미 import하고(§2.2), core 내부 import가 없으며, 저장소의 검사(gate)를 맡는 패키지다. 패키지 수가 늘지 않는다.
+3. **검사 (`core/policy`).** `checkLines`·`checkTables`는 상수 대신 `ReadBudget`의 값과 `MeasureBudget`의 측정을 비교한다. 오류 문구는 지금 형식(`<대상>: <측정> <단위> > <상한>`)을 유지한다. 파일·함수 상한(400/600, 60/100, 복잡도 15, 중첩 4)은 `cmd/structurecheck`의 것이며 이 파일에 넣지 않는다.
+4. **올리는 규칙.** 그대로다: 막히면 그 Task가 `theora.budget.json`의 해당 값을 측정값으로 올린다. 이력은 git log가 남긴다 (DESIGN에 적지 않는다). **이 파일은 touches에 넣지 않는다** — 거의 모든 Task에 생길 수 있는 부수 변경이라 넣으면 다시 모두가 한 줄로 선다. 두 Task가 같은 줄을 올리면 §17.32의 충돌 round가 푼다 (숫자 한 줄, 큰 쪽을 남긴다).
+5. **DESIGN §3.1.** 표의 숫자와 이력을 지우고 규칙만 남긴다: "상한의 정본은 `theora.budget.json`이며 `core/policy`가 gate에서 검사한다. 막히면 그 Task가 측정값으로 올린다. 현재 값과 측정은 콘솔 설정의 코드 예산 카드에서 본다." 파일·함수 상한 줄과 서드파티 모듈 줄은 그대로 둔다.
+
+## 2. 콘솔: 코드 예산 카드와 병렬 수
+
+1. **코드 예산 카드 (보기 전용).** 콘솔 설정 화면에 카드 "코드 예산"을 더한다. 항목 다섯 개마다 상한, 지금 측정값, 사용률(%)을 보이고 90% 이상은 경고 색이다. 값은 `/api/settings`의 `budget`(`{"limits":{…},"measured":{…},"root":"<측정한 checkout>","error":""}`)에서 오며, 콘솔이 그 응답을 만들 때 `ReadBudget`·`MeasureBudget`을 프로젝트 루트(사용자 주 checkout)에서 한 번 부른다 (약 550개 Go 파일, 1초 안). 읽기나 측정이 실패하면 `error`에 사유를 넣고 카드에 보인다 (설정 응답 전체를 실패시키지 않는다). 콘솔에서 상한을 고치는 길은 없다 (상한은 저장소 파일이며 Goal을 거쳐 바뀐다).
+2. **병렬 수.** 같은 화면에 `max_parallel_tasks` 입력(1~16 정수)을 더하고 저장은 새 쓰기 경로 `POST /settings/limits` `{"max_parallel_tasks": n}`이다. `core/config`에 `SaveLimits(path, maxParallel int) error`를 두어 `theora.json`의 그 키만 바꾼다 (`SaveRoles`처럼 나머지 내용은 보존, 범위 밖이면 400). 적용은 §17.46 그대로 다음 admission부터이며 낮춰도 도는 Task는 멈추지 않는다. 그 밖의 `limits` 키는 이 화면에 넣지 않는다.
+
+## 3. DESIGN.md를 절별 파일로 나눈다
+
+1. **나누는 방법.** `docs/core/DESIGN.md`의 내용을 `docs/core/design/` 아래로 옮긴다: §0~§16은 최상위 절마다 한 파일(`00-decisions.md`, `01-scope.md`, …, `16-phase2-first.md`), §17은 머리말과 하위 절마다 한 파일(`17-00-intro.md`, `17-01-input-cap.md`, …, `17-48-goal-branch.md`). 파일 안의 제목과 § 번호는 그대로이고 문장은 바꾸지 않는다 (옮기기만. 상대 링크는 고친다). 파일 이름의 영어 slug는 Task가 정하되 숫자 접두로 정렬된다.
+2. **DESIGN.md는 목차가 된다.** 첫머리의 정본 선언 한 문단과 "§ 번호 → 파일" 표 하나만 남긴다. 그래서 `DESIGN §4.3`이라는 지금의 모든 참조(Goal spec, 역할 계약, 브리프, 코드 주석)는 목차를 거쳐 그대로 찾아진다. 새 Goal 설계는 지금처럼 `docs/design/<goal-id>.md`다 (`docs/core/design/`은 엔진의 기본 규칙, `docs/design/`은 Goal별 설계).
+3. **DESIGN을 파싱하는 테스트.** `core/store` `TestSchemaMatchesDesign`은 `docs/core/design/05-*.md`(§5), `core/config` `TestConfigDefaultsMatchDesign`은 `docs/core/design/11-*.md`(§11)를 읽는다 (glob 하나가 정확히 한 파일이어야 한다). 판정 내용은 그대로다.
+4. **링크.** `AGENTS.md`, `docs/core/OPERATOR-BRIEF.md`·`IMPLEMENTER-BRIEF.md`·`REVIEW-PROTOCOL.md`·`TASKS.md`, `roles/*/agent.md`, `docs/design/*.md`의 `DESIGN.md#앵커` 링크를 옮긴 파일의 앵커로 고친다. `docs/core/goals/*.json`(등록이 끝난 기록)과 `docs/core/acceptance/`는 고치지 않는다 (목차로 찾아진다).
+5. **이미 등록된 Goal의 허용 경로.** 열린 Goal의 spec이 "`docs/core/DESIGN.md`의 §N 문장"을 허용 경로로 적었으면, 분할 뒤에는 §N을 담은 `docs/core/design/` 파일을 뜻한다. 그 Goal의 touches(`docs/core/DESIGN.md`)는 새 파일을 덮지 않지만 touches는 스케줄링에만 쓰이므로 동작은 같다 (§4.5). REVIEW-PROTOCOL에 이 대응을 한 줄 적어 reviewer가 범위 위반으로 보지 않게 한다. "§3.1 상한 기록"을 요구하는 열린 spec은 1-4의 `theora.budget.json` 갱신으로 읽는다 (같은 줄을 REVIEW-PROTOCOL에).
+
+## 4. Goal 작성 규칙 (OPERATOR-BRIEF §2)
+
+체크리스트에 더한다: touches에는 그 Task가 **확실히** 바꾸는 파일·디렉터리만 넣는다. 상한 갱신(`theora.budget.json`), 설계 문서의 대응 문장처럼 부수적으로 생길 수 있는 변경은 허용 경로에는 적되 touches에 넣지 않는다. 같은 파일을 동시에 고치게 되면 §17.32의 충돌 round가 푼다. 그리고 "DESIGN §3.1 상한 기록"을 허용 경로에 적지 않는다.
+
+## 5. Task (Goal `p2-design-split`)
+
+테스트는 운영 `.theora/`와 네트워크를 쓰지 않는다. 모든 Task는 막히면 `theora.budget.json`(Task 1 뒤) 또는 `core/policy`의 상수(Task 1 전)를 측정값으로 올릴 수 있다.
+
+1. **`budget-file`** (약 120줄) — 1절. `theora.budget.json` 첫 판, `core/gate`의 `ReadBudget`·`MeasureBudget`, `core/policy`가 그것을 쓰도록, DESIGN §3.1을 규칙만으로(1-5). 완료 조건 테스트: `TestReadBudgetStrict`(모르는 키·빠진 키·0 이하 거부), `TestMeasureBudgetMatchesPolicyCount`(같은 저장소에서 `core/policy`의 옛 계산과 같은 값), `TestPolicyUsesBudgetFile`(임시 루트의 파일 값을 낮추면 policy 검사가 그 값으로 실패). 변경 허용 경로: `theora.budget.json`(새), `core/gate/` 새 `budget.go`와 테스트, `core/policy/budget_test.go`, `docs/core/DESIGN.md`(§3.1 표와 §3.4-2·3 문장). touches: `theora.budget.json`, `core/gate/budget`, `core/policy/budget_test.go`, `docs/core/DESIGN.md`.
+2. **`console-budget`** (deps `budget-file`, 약 150줄) — 2절. `/api/settings`의 `budget`, 코드 예산 카드, `max_parallel_tasks` 입력과 `POST /settings/limits`, `config.SaveLimits`. 완료 조건 테스트: `TestSettingsBudgetCard`(상한·측정·사용률, 측정 실패 시 `error`만), `TestSaveLimitsKeepsOtherKeys`, `TestSettingsLimitsRejectsOutOfRange`, `TestSettingsLimitsAppliesNextAdmission`(§17.46의 settings 감지와 함께). 콘솔 화면 확인은 Goal 뒤 운영 세션이 한다. 변경 허용 경로: `cmd/theora/console_settings.go`·`console_write.go`·`console_api.go`·`console/views.js`·`console/console.js`·`console/console.css`, `core/config/config.go`. touches: 그 파일들과 테스트(`cmd/theora/console_settings`, `cmd/theora/console_write`, `cmd/theora/console_api.go`, `cmd/theora/console/`, `core/config/config.go`, `core/config/limits_test.go`).
+3. **`design-split`** (deps `budget-file`, production 0줄, 문서 이동) — 3절·4절. `docs/core/design/` 파일들, 목차 DESIGN.md, 두 파싱 테스트의 경로, 링크, REVIEW-PROTOCOL의 대응 두 줄, OPERATOR-BRIEF §2의 touches 규칙. 완료 조건: `TestSchemaMatchesDesign`·`TestConfigDefaultsMatchDesign`이 새 파일로 통과, 옮긴 파일들을 이어 붙인 본문이 옮기기 전 DESIGN.md 본문과 링크 수정 말고는 같다는 확인(명령과 결과를 submit에 남긴다: 예를 들어 앵커를 정규화한 두 텍스트의 diff가 링크 줄뿐), `go run ./cmd/structurecheck -root .` hard finding 없음. 변경 허용 경로: `docs/core/DESIGN.md`, `docs/core/design/`(새), `core/store/store_test.go`, `core/config/config_test.go`, `AGENTS.md`, `docs/core/OPERATOR-BRIEF.md`·`IMPLEMENTER-BRIEF.md`·`REVIEW-PROTOCOL.md`·`TASKS.md`, `roles/`, `docs/design/`. touches: 같은 목록.
+
+의존: 2·3은 1에 의존한다 (3이 §3.1을 옮기기 전에 1이 그 문장을 바꾼다). 2와 3은 touches가 겹치지 않아 함께 돈다.
