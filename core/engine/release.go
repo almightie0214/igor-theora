@@ -120,8 +120,9 @@ func (h releaseHost) Finish(ctx context.Context, r *release.Run, cause error) er
 	// Ready Tasks and their land result link become visible to admission together.
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var task *graph.Task
 	if cause == nil && r.Result.Needs != "" {
-		cause = h.addTask(ctx, r, r.GateOutput)
+		task, cause = h.planTask(ctx, r, r.GateOutput)
 	}
 	a := &attemptState{task: r.Task, stage: "land", round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree, runID: r.RunID, result: r.Result, usage: r.Usage}
 	if failure(cause) == graph.ProviderRejected {
@@ -129,7 +130,14 @@ func (h releaseHost) Finish(ctx context.Context, r *release.Run, cause error) er
 		e.pauseAuth(r.Task.GoalID+"/"+r.Task.ID, r.RunID, "land", cause)
 		e.providerMu.Unlock()
 	}
-	return e.closeStage(ctx, a, cause, "")
+	if err := e.closeStage(ctx, a, cause, ""); err != nil {
+		return err
+	}
+	// A ready Task is never published before its durable source result.
+	if task != nil {
+		return e.deps.Store.AddTask(ctx, task.GoalID, *task)
+	}
+	return nil
 }
 
 func (h releaseHost) RemoveTree(ctx context.Context, path string) error {

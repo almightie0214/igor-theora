@@ -40,35 +40,35 @@ func (e *Engine) taskLand(ctx context.Context, task graph.Task) (*release.Result
 	}
 }
 
-func (h releaseHost) addTask(ctx context.Context, r *release.Run, output string) error {
+func (h releaseHost) planTask(ctx context.Context, r *release.Run, output string) (*graph.Task, error) {
 	e := h.e
 	tasks, err := e.deps.Store.Tasks(ctx, r.Task.GoalID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	kind := r.Result.Needs
 	id := landTaskID(tasks, kind)
 	count, err := e.landFixCount(ctx, tasks)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if kind == "fix" && count >= 3 {
 		r.Result.FixLimit = true
 		data, err := json.Marshal(map[string]any{"maestro": "limit reached", "operator_message": map[string]string{"by": "maestro", "text": "Goal landing fix_limit: three fix Tasks already exist. Human decision required."}})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return e.deps.Store.AppendEvent(ctx, r.RunID, "note", string(data), e.deps.Clock.Now())
+		return nil, e.deps.Store.AppendEvent(ctx, r.RunID, "note", string(data), e.deps.Clock.Now())
 	}
 	repo, err := e.repo(ctx, e.deps.Branch)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	task := graph.Task{GoalID: r.Task.GoalID, ID: id, Title: "Landing " + kind, Touches: r.Result.Files}
 	if kind == "sync" {
 		commits, err := repo.UpstreamLog(ctx, r.Result.Head, r.Result.Main)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		task.Spec = fmt.Sprintf("Goal 브랜치에 main(`%s`)을 병합한다. 각 충돌 파일에서 양쪽 변경의 의도를 모두 지켜라.\n\n충돌 파일:\n%s\n\n그 사이 main에 들어온 commit:\n%s", shortID(r.Result.Main), strings.Join(task.Touches, "\n"), strings.Join(commits, "\n"))
 	} else if len(r.Result.Findings) > 0 {
@@ -80,13 +80,27 @@ func (h releaseHost) addTask(ctx context.Context, r *release.Run, output string)
 	} else {
 		files, err := repo.ChangedFiles(ctx, r.Base, r.Candidate)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		task.Touches = landTouches(files)
 		task.Spec = "Goal 착륙 gate 실패를 고친다.\n" + agent.BuildRoundMessage(1, output, nil)
 	}
 	task.Touches = sortedPaths(task.Touches)
-	if err := e.deps.Store.AddTask(ctx, task.GoalID, task); err != nil {
+	if err := e.recordLandTask(ctx, r, task); err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
+// Record the full addition before either result publication or Task insertion.
+func (e *Engine) recordLandTask(ctx context.Context, r *release.Run, task graph.Task) error {
+	value := *r.Result
+	value.AddedTask = task.ID
+	data, err := json.Marshal(map[string]any{"land_addition": map[string]any{"task": task, "result": value, "usage": r.Usage}})
+	if err != nil {
+		return err
+	}
+	if err := e.deps.Store.AppendEvent(ctx, r.RunID, "note", string(data), e.deps.Clock.Now()); err != nil {
 		return err
 	}
 	r.Result.AddedTask = task.ID
@@ -194,7 +208,14 @@ func (e *Engine) enterTaskTree(ctx context.Context, a *attemptState) error {
 	if err := e.landTaskInput(ctx, a); err != nil {
 		return err
 	}
-	return e.moveConflictTree(ctx, a)
+	if err := e.moveConflictTree(ctx, a); err != nil {
+		return err
+	}
+	// Round zero is sync preparation, not a submitted conflict fix round.
+	if a.conflictTree != nil && a.conflictTree.Round == 0 && (a.submit == nil || a.round > 1) {
+		a.capturedHead = ""
+	}
+	return nil
 }
 
 func (e *Engine) landTaskReview(ctx context.Context, a *attemptState) error {
