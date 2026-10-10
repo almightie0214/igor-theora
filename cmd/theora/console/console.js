@@ -198,6 +198,8 @@ async function view(serial) {
   try {
    const data=await get('/api/settings');
    if(settingsSerial!==state.settingsSerial)return;
+   // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
+   if(state.dragging){state.settingsDirty=true;return;}
    if(state.loginPending && loginDone(data))state.loginPending=null;
    state.settings=data;
    if(state.models)state.settings.models=state.models;
