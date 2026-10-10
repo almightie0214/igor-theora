@@ -73,8 +73,10 @@ func checkConflictRequest(t *testing.T, f *fixture, req codex.Request) {
 }
 
 func TestE2EMergeConflictOpensRound(t *testing.T) {
+	t.Parallel()
 	for _, tree := range []string{"combined\n", "candidate\n"} {
 		t.Run(strings.TrimSpace(tree), func(t *testing.T) {
+			t.Parallel()
 			f, g := newConflictFixture(t)
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
@@ -108,8 +110,10 @@ func TestE2EMergeConflictOpensRound(t *testing.T) {
 }
 
 func TestCaptureRejectsLeftConflictMarkers(t *testing.T) {
+	t.Parallel()
 	for _, moved := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same_path", true: "moved_path"}[moved], func(t *testing.T) {
+			t.Parallel()
 			f, _ := newConflictFixture(t)
 			path := "base.txt"
 			if moved {
@@ -146,6 +150,7 @@ func TestCaptureRejectsLeftConflictMarkers(t *testing.T) {
 		})
 	}
 	t.Run("marker_without_merge", func(t *testing.T) {
+		t.Parallel()
 		f, _ := newConflictFixture(t)
 		f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
 		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -224,8 +229,10 @@ func seedConflictStop(t *testing.T, f *fixture, a *attemptState, point string) {
 }
 
 func TestConflictRoundRestoresAfterRestart(t *testing.T) {
+	t.Parallel()
 	for _, point := range []string{"before_merge", "before_request", "after_request", "before_capture"} {
 		t.Run(point, func(t *testing.T) {
+			t.Parallel()
 			f, g := newConflictFixture(t)
 			a := seedConflictBoundary(t, f)
 			seedConflictStop(t, f, a, point)
@@ -268,7 +275,9 @@ func mustRestartConflict(t *testing.T, f *fixture, task graph.Task) *attemptStat
 }
 
 func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
+	t.Parallel()
 	t.Run("review_cap", func(t *testing.T) {
+		t.Parallel()
 		f, _ := newConflictFixture(t)
 		original := f.provider.scripts["t1/reviewer"]
 		f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -310,6 +319,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	})
 	t.Run("third_conflict_abort", testThirdConflictAbort)
 	t.Run("pending_failure_abort", func(t *testing.T) {
+		t.Parallel()
 		f, _ := newConflictFixture(t)
 		a := seedConflictBoundary(t, f)
 		first := a.conflictTree.Next
@@ -323,6 +333,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 }
 
 func testThirdConflictAbort(t *testing.T) {
+	t.Parallel()
 	f, _ := newConflictFixture(t)
 	a := seedConflictBoundary(t, f)
 	first := a.conflictTree.Next

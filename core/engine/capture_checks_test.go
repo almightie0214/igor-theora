@@ -27,8 +27,10 @@ func interruptCaptureBeforeNote(t *testing.T, f *fixture, a *attemptState, inten
 }
 
 func TestCaptureSyncDoesNotCrossRunBoundary(t *testing.T) {
+	t.Parallel()
 	for _, boundary := range []string{"completed_capture", "stage", "round"} {
 		t.Run(boundary, func(t *testing.T) {
+			t.Parallel()
 			f, _ := syncFixture(t)
 			a, _ := seedCaptureSync(t, f, "before_merge")
 			if boundary == "completed_capture" {
