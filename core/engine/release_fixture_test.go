@@ -40,8 +40,17 @@ func (h *testHosting) OpenPR(context.Context, string, string) (int, string, bool
 	rec, err := h.record("list", "")
 	return 7, "https://example.test/pull/7", h.draft, true, rec, err
 }
-func (h *testHosting) CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error) {
-	panic("land-flow does not create PRs")
+func (h *testHosting) CreatePR(_ context.Context, _, _, _ string, path string) (int, string, []gitops.CommandResult, error) {
+	rec, err := h.record("create", path)
+	return 7, "https://example.test/pull/7", rec, err
+}
+func (h *testHosting) CreateIssue(_ context.Context, _ string, path string) (int, string, []gitops.CommandResult, error) {
+	rec, err := h.record("issue", path)
+	return 9, "https://example.test/issues/9", rec, err
+}
+func (h *testHosting) PRState(context.Context, int) (string, []gitops.CommandResult, error) {
+	rec, err := h.record("state", "")
+	return "MERGED", rec, err
 }
 func (h *testHosting) CommentPR(_ context.Context, _ int, path string) ([]gitops.CommandResult, error) {
 	return h.record("comment", path)

@@ -52,6 +52,10 @@ func TestLandFinishWriteFailuresKeepTaskSource(t *testing.T) {
 		t.Run(which, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			prepareRelease(f)
+			// This fixture tests landing admission, not pending publication.
+			rn := f.e.releaser()
+			rn.Hosting = &testHosting{f: f}
+			rn.Publish(f.ctx)
 			r := landRunForTask(t, f, "review")
 			db := stopLandWrite(t, f, r.RunID, which)
 			if err := (releaseHost{f.e}).Finish(f.ctx, r, nil); err == nil {

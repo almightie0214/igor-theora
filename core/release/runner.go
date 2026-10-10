@@ -127,19 +127,28 @@ func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
 	if err != nil {
 		return Target{}, false, err
 	}
-	if !rn.Host.CanStart() {
-		return Target{}, behind, nil
-	}
 	goals, err := rn.Store.Goals(ctx)
 	if err != nil {
 		return Target{}, false, err
 	}
+	pending, err := rn.publicationPending(ctx, goals)
+	if err != nil {
+		return Target{}, false, err
+	}
+	if !rn.Host.CanStart() {
+		return Target{}, behind || pending, nil
+	}
+	selected, err := rn.selectGoal(ctx, goals)
+	return selected, selected.Head != "" || behind || pending, err
+}
+
+func (rn *Runner) selectGoal(ctx context.Context, goals []graph.Goal) (Target, error) {
 	var selected Target
 	var earliest time.Time
 	for _, goal := range goals {
 		t, at, err := rn.goalTarget(ctx, goal)
 		if err != nil {
-			return Target{}, false, err
+			return Target{}, err
 		}
 		if t.Head == "" {
 			continue
@@ -148,10 +157,10 @@ func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
 			selected, earliest = t, at
 		}
 	}
-	return selected, selected.Head != "" || behind, nil
+	return selected, nil
 }
 func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time.Time, error) {
-	if goal.LandedCommit != "" {
+	if goal.LandedCommit != "" || goal.PR == 0 {
 		return Target{}, time.Time{}, nil
 	}
 	tasks, err := rn.Store.Tasks(ctx, goal.ID)

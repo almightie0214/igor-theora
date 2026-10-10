@@ -37,6 +37,8 @@ type Git interface {
 }
 
 type Hosting interface {
+	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
+	PRState(context.Context, int) (string, []gitops.CommandResult, error)
 	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
 	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
 	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)

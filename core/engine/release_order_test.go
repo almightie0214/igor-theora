@@ -39,6 +39,9 @@ func TestE2ELandSelectsFinalMergedCommit(t *testing.T) {
 	}
 	f.gitCmd("branch", "goal/g2", later)
 	f.e.deps.Hosting = &testHosting{f: f}
+	if err := f.db.SetGoalPR(f.ctx, "g2", 7); err != nil {
+		t.Fatal(err)
+	}
 	target, ready, err := f.e.releaser().Next(f.ctx, false)
 	if err != nil || !ready || target.Task.ID != "a-late" {
 		t.Fatalf("land target %+v %v %v", target, ready, err)

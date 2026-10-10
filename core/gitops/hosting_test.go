@@ -97,7 +97,7 @@ func TestHostingRunsGh(t *testing.T) {
 		if err != nil || n != 42 || link != "https://github.com/org/repo/pull/42" || len(records) != 1 {
 			t.Fatalf("CreatePR: %d %q %v", n, link, err)
 		}
-		checkGh(t, h, path, records, "pr", "create", "--base", "main", "--head", "core/p2", "--title", "Goal title", "--body-file", body)
+		checkGh(t, h, path, records, "pr", "create", "--draft", "--base", "main", "--head", "core/p2", "--title", "Goal title", "--body-file", body)
 	})
 	t.Run("CommentPR", func(t *testing.T) {
 		records, err := h.CommentPR(ctx, 42, body)

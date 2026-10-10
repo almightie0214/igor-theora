@@ -62,6 +62,8 @@ type Git interface {
 // Hosting is the release consumer's contract. Records contain every invocation,
 // including both the merge and the following mergeCommit query in MergePR.
 type Hosting interface {
+	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
+	PRState(context.Context, int) (string, []gitops.CommandResult, error)
 	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
 	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
 	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)

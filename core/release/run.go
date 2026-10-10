@@ -47,6 +47,7 @@ type Result struct {
 }
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
+	rn.Publish(ctx)
 	// A failed local advance must not hold up remote Goal landings.
 	rn.advanceLocal(ctx)
 	if t.Head == "" {
@@ -60,6 +61,9 @@ func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) er
 	if err != nil {
 		return err
 	}
+	if goal.PR == 0 {
+		return nil
+	} // Retry publication on the next worker tick.
 	r := &Run{Task: t.Task, Round: count + 1, Candidate: t.Head, Worktree: rn.Path(), Result: &Result{Goal: t.Task.GoalID, PR: goal.PR, Head: t.Head}}
 	r.RunID, err = rn.Store.StartRun(ctx, store.Run{GoalID: t.Task.GoalID, TaskID: t.Task.ID, Attempt: t.Task.Attempt, Round: r.Round, Stage: "land", CandidateCommit: t.Head, Worktree: r.Worktree, StartedAt: rn.Clock.Now()})
 	if err != nil {
@@ -257,6 +261,11 @@ func (rn *Runner) landed(ctx context.Context, r *Run, remote string, in Input, r
 	r.Result.MergedCommit = r.Candidate
 	if err := rn.Store.MarkGoalLanded(ctx, r.Task.GoalID, r.Candidate); err != nil {
 		return err
+	}
+	if r.Result.PR != 0 {
+		if err := rn.checkPRState(ctx, r); err != nil {
+			return err
+		}
 	}
 	rn.advanceLocal(ctx)
 	if err := rn.Host.DeleteBranch(ctx, remote, r.Task.GoalID, r.Candidate); err != nil {
