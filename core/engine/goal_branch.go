@@ -122,7 +122,10 @@ func (e *Engine) commitGoalDesign(ctx context.Context, goal, start string) (stri
 // Reconcile the local Goal cards before admitting work or selecting a landing.
 // This also covers updates made while no Tasks remain ready, and process stops
 // after UpdateGoal but before the next tick. No network push holds mergeMu.
-func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
+func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
+	// Git may report only a command exit when cancellation stops its process.
+	// Retain that cause while exposing cancellation to the engine shutdown path.
+	defer func() { err = errors.Join(err, ctx.Err()) }()
 	pending, err := e.goalDesignPending(ctx)
 	if err != nil || !pending {
 		return !pending, err

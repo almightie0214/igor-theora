@@ -66,6 +66,31 @@ func TestE2EGoalUpdateCommitsDesignOnExistingBranch(t *testing.T) {
 	}
 }
 
+type cancelledDesignGit struct {
+	Git
+	cancel context.CancelFunc
+	cause  error
+}
+
+func (g cancelledDesignGit) FileAt(context.Context, string, string) ([]byte, error) {
+	g.cancel()
+	return nil, g.cause
+}
+
+func TestGoalDesignReadCancellationRetainsShutdownCause(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	prepareRelease(f)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	cause := errors.New("read file at commit: git show: exit status 128")
+	f.e.deps.Git = cancelledDesignGit{Git: f.git, cancel: cancel, cause: cause}
+	err := f.e.Tick(ctx)
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
+		t.Fatal("cancelled design read lost shutdown or command cause", err)
+	}
+}
+
 type deniedDesignGit struct{ Git }
 
 func (g deniedDesignGit) CasBranch(context.Context, string, string, string) error {
