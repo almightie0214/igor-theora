@@ -1,0 +1,60 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"reflect"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+)
+
+// Tick calls reload serially. The hash records even rejected file versions.
+type settingsReader struct {
+	path      string
+	last      string
+	project   config.Project
+	judge     *config.Judge
+	logger    *slog.Logger
+	client    func(context.Context, string) (*codex.Client, error)
+	afterRead func() // test hook: a save between reading and parsing
+}
+
+func newSettingsReader(cfg config.Config, logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
+	return &settingsReader{path: filepath.Join(cfg.Project.Path, ".theora", "config", "theora.json"), project: cfg.Project, judge: cfg.Judge, logger: logger, client: client}
+}
+
+func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
+	data, err := os.ReadFile(r.path)
+	if err != nil {
+		return nil, fmt.Errorf("read settings: %w", err)
+	}
+	if r.afterRead != nil {
+		r.afterRead()
+	}
+	hash := fmt.Sprintf("%x", sha256.Sum256(data))
+	if hash == r.last {
+		return nil, nil
+	}
+	r.last = hash
+	cfg, err := config.Parse(r.path, data)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Project != r.project {
+		r.logger.Warn("settings change needs restart", "key", "project")
+	}
+	if !reflect.DeepEqual(cfg.Judge, r.judge) {
+		r.logger.Warn("settings change needs restart", "key", "judge")
+	}
+	roles, err := runRoles(ctx, cfg.Roles, func(name string) (*codex.Client, error) { return r.client(ctx, name) }, r.logger)
+	if err != nil {
+		return nil, err
+	}
+	return &engine.Settings{Roles: roles, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}, nil
+}

@@ -17,17 +17,21 @@ const watchDuration = 10 * time.Minute
 func watchRef() graph.TaskRef { return graph.TaskRef{GoalID: store.WatchGoal, ID: store.WatchTask} }
 
 func (e *Engine) watchCallback(a *attemptState, outputDir string) func(context.Context, string, string) (string, error) {
-	if e.deps.Roles.Babysitter.Provider == "" {
-		return nil
-	}
 	number := 0
 	return func(ctx context.Context, trigger, trace string) (string, error) {
+		s := e.settings()
+		if s.Roles.Babysitter.Provider == "" {
+			return "", nil
+		}
+		if e.afterWatchCheck != nil {
+			e.afterWatchCheck()
+		}
 		number++
 		w, err := e.openWatch(ctx, a, trigger)
 		if err != nil || w == nil {
 			return "", err
 		}
-		spec := e.agentSpec(ctx, w, "babysitter")
+		spec := e.agentSpecWith(ctx, w, "babysitter", s)
 		spec.Provider = e.deps.Provider
 		spec.Packet = watchPacket(a, trigger, trace, number)
 		spec.CacheKey = fmt.Sprintf("%s/%s/a%d/babysitter", a.task.GoalID, a.task.ID, a.task.Attempt)
@@ -105,7 +109,7 @@ func (e *Engine) watchFailure(w *attemptState, err error) {
 	defer e.watchMu.Unlock()
 	e.watchBackoffUntil = e.deps.Clock.Now().Add(watchDelay)
 	e.watchBackoffReason = string(kind)
-	e.deps.Logger.Warn("watch provider failed; direction checks paused", "task", store.WatchGoal+"/"+store.WatchTask, "run", w.runID, "stage", "watch", "provider", e.deps.Roles.Babysitter.Provider, "failure", kind, "until", e.watchBackoffUntil)
+	e.deps.Logger.Warn("watch provider failed; direction checks paused", "task", store.WatchGoal+"/"+store.WatchTask, "run", w.runID, "stage", "watch", "provider", e.settings().Roles.Babysitter.Provider, "failure", kind, "until", e.watchBackoffUntil)
 }
 
 func watchPacket(a *attemptState, trigger, trace string, number int) string {

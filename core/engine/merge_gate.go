@@ -23,7 +23,7 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 	outer := *a
 	var failedID int64
 	defer func() {
-		if err != nil && a.runID == 0 && ctx.Err() == nil && failure(err) == graph.MergedGateFailed && ordinary < e.deps.Limits.MaxFixRounds {
+		if err != nil && a.runID == 0 && ctx.Err() == nil && failure(err) == graph.MergedGateFailed && ordinary < e.settings().Limits.MaxFixRounds {
 			next := &mergedNext{Base: head, Candidate: commit, GateRun: failedID}
 			outer.result.(*mergeResult).Continue = next
 			outer.mergedTree = &mergedTree{Next: *next, PreviousBase: outer.base, PreviousCandidate: outer.candidate, Output: a.gateOutput, Round: outer.round}

@@ -32,7 +32,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	a.packet.BaseCommit, a.packet.Branch = a.base, e.deps.Branch
 	// Invalid or missing definitions fail in the gate stage, not prepare.
 	definition, _ := e.loadGate(ctx, a.base)
-	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.deps.RunAllow
+	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.settings().RunAllow
 	base := a.packetBase
 	if base == "" {
 		base = a.base
@@ -66,22 +66,19 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
-	model := e.deps.Roles.Implementer
-	if selected, ok := (map[string]Role{"reviewer": e.deps.Roles.Reviewer, "maestro": e.deps.Roles.Maestro, "briefer": e.deps.Roles.Briefer, "babysitter": e.deps.Roles.Babysitter, "curator": e.deps.Roles.Curator})[role]; ok {
-		model = selected
-	}
+	return e.agentSpecWith(ctx, a, role, e.settings())
+}
+
+func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
+	model := agentModel(s, role)
 	writer := role == "implementer" || role == "curator"
-	if role == "curator" && model.Provider == "" {
-		// roles.curator was removed after the lessons Goal was registered.
-		model = e.deps.Roles.Implementer
-	}
 	a.packet.Role, a.packet.Round = role, a.round
-	l := e.deps.Limits
+	l := s.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
 		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
 		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
 		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
-		RunID:    strconv.FormatInt(a.runID, 10), RunAllow: e.deps.RunAllow, Clock: e.deps.Clock,
+		RunID:    strconv.FormatInt(a.runID, 10), RunAllow: s.RunAllow, Clock: e.deps.Clock,
 		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage}, Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
 		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: model.ContextTokens * 12 / 5,
 			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
@@ -103,7 +100,9 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 	}
 	if writer {
 		if role == "implementer" {
-			spec.Watch = e.watchCallback(a, spec.OutputDir)
+			if s.Roles.Babysitter.Provider != "" {
+				spec.Watch = e.watchCallback(a, spec.OutputDir)
+			}
 			spec.Lessons = a.lessons
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
@@ -129,6 +128,18 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 		spec.Packet += "\n# Conflict files\n" + strings.Join(next.Files, "\n")
 	}
 	return spec
+}
+
+func agentModel(s Settings, role string) Role {
+	model := s.Roles.Implementer
+	if selected, ok := (map[string]Role{"reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "babysitter": s.Roles.Babysitter, "curator": s.Roles.Curator})[role]; ok {
+		model = selected
+	}
+	if role == "curator" && model.Provider == "" {
+		// roles.curator was removed after the lessons Goal was registered.
+		model = s.Roles.Implementer
+	}
+	return model
 }
 
 func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
@@ -161,7 +172,8 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 			return err
 		}
 	}
-	if a.spentTokens >= e.deps.Limits.MaxTotalTokens || a.spentDuration >= e.deps.Limits.MaxRunDuration {
+	l := e.settings().Limits
+	if a.spentTokens >= l.MaxTotalTokens || a.spentDuration >= l.MaxRunDuration {
 		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))

@@ -95,7 +95,7 @@ func allowedImport(module, from, target string) bool {
 			"core/claude":  {"codex"},
 			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer", "release"},
 			"core/briefer": {"codex", "gate", "graph", "store"},
-			"core/release": {"agent", "gate", "graph", "store"},
+			"core/release": {"agent", "gate", "gitops", "graph", "store"},
 			"core/agent":   {"codex", "gate"},
 			"core/store":   {"graph"},
 		}

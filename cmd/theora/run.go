@@ -199,6 +199,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],
+		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	}, nil
 }
