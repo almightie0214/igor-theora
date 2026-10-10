@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -77,7 +76,7 @@ func (e *Engine) openConflict(ctx context.Context, a *attemptState, head string,
 	if count >= maxConflictRounds {
 		return &agent.RunError{Failure: string(graph.MergeConflict)}
 	}
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
+	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
 	}
@@ -141,7 +140,7 @@ func (e *Engine) moveConflictTree(ctx context.Context, a *attemptState) error {
 	if a.conflictTree == nil || a.round != a.conflictTree.Round+1 {
 		return nil
 	}
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
+	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
 	}
@@ -188,7 +187,7 @@ func applyConflictNext(a *attemptState, run store.Run) error {
 }
 
 func (e *Engine) abortConflict(ctx context.Context, a *attemptState) error {
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, e.deps.Branch)
+	repo, err := e.repo(ctx, e.deps.Branch)
 	if err != nil {
 		return err
 	}

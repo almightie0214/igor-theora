@@ -65,7 +65,7 @@ func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, e.deps.Branch)
+	repo, err := e.repo(ctx, e.deps.Branch)
 	if err != nil {
 		return false, err
 	}
@@ -544,7 +544,7 @@ func clipRunes(text string, limit int) string {
 }
 
 func (e *Engine) treeHead(ctx context.Context, worktree string) (string, error) {
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, e.deps.Branch)
+	repo, err := e.repo(ctx, e.deps.Branch)
 	if err != nil {
 		return "", err
 	}

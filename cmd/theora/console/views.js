@@ -299,7 +299,7 @@ export function accountGroups(data) {
   return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
  }).join('')+'</div>';
 }
-// judgeKeyCard stores the Jev key like the Telegram bot token (§17.41); only presence is shown.
+// judgeKeyCard stores the Jev key like the Telegram bot token (§17.42); only presence is shown.
 export function judgeKeyCard(j) {
  return `<div class="card" id="judge-key"><h2>Jev (TypeSafe)</h2><p>TypeSafe 콘솔에서 만든 API 키를 확인한 뒤 저장합니다. 엔진은 다음 시작부터 씁니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}<p>키 ${j?.key?'저장됨':'없음'} · 판정 ${j?.enabled?'켜짐':'꺼짐 (theora.json의 judge)'}</p></div>`;
 }

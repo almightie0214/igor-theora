@@ -12,7 +12,7 @@ import (
 const judgeModelsURL = "https://api.typesafe.ai/v1/models"
 
 // judgeKey checks a TypeSafe API key with GET /v1/models and stores it in
-// typesafe-auth.json (§17.41). The key never reaches a response or an error.
+// typesafe-auth.json (§17.42). The key never reaches a response or an error.
 func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Key string `json:"key"`

@@ -64,7 +64,7 @@ func (e *Engine) syncOpeningImplement(ctx context.Context, a *attemptState) erro
 	if err := e.moveMergedTree(ctx, a); err != nil {
 		return err
 	}
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, e.deps.Branch)
+	repo, err := e.repo(ctx, e.deps.Branch)
 	if err != nil {
 		return err
 	}

@@ -51,7 +51,7 @@ func (r *Repo) AddWorktree(ctx context.Context, path, branch, base string) error
 	if !strings.HasPrefix(branch, "theora/") {
 		return errors.New("task branch must start with theora/")
 	}
-	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+	if err := r.checkRef(ctx, branch); err != nil {
 		return err
 	}
 	if err := commitID(base); err != nil {
