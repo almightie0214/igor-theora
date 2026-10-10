@@ -1,0 +1,36 @@
+{
+  "id": "p2-engine-split-1",
+  "title": "engine 분할 1단계 (§17.43)",
+  "summary": "core/engine(8,277줄, 상한과 같음)에서 briefer 파일을 core/briefer로, release 문안을 core/release로(gateText는 core/gate로) 옮긴다. 동작은 바뀌지 않고, 패키지 수 상한을 12로 올리며 패키지 상한은 측정값으로 내린다 (§17.43)",
+  "spec": "설계는 DESIGN §17.43이며 범위·수출 이름·완료 조건·변경 허용 경로는 그 절이 정본이다. 목적은 engine의 구조와 agent 읽기 비용(§12)이고 동작 변경이 아니다: 같은 입력에서 packet·도구 응답·PR 본문·코멘트·fix Goal 문자열은 바이트 단위로 지금과 같아야 한다. 옮기는 코드는 고치지 않고 옮기며, 절이 정한 이름 교체 밖의 리팩터링·정리·다음 단계(release run, maestro, restart·inherit 이동)를 하지 않는다. interface는 소비자가 정의하고 패키지 간 interface를 수출하지 않는다(§3.2). 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 새 패키지·core/policy의 go test와 자기가 바꾼 engine 테스트(-run으로 그 이름만)만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다.",
+  "tasks": [
+    {
+      "id": "briefer-package",
+      "title": "briefer를 core/briefer로 옮기기",
+      "spec": "읽을 DESIGN 절: §17.43 전체(정본, 특히 결정 1·3·4와 완료 조건 Task 1), §2.2, §3.1·§3.2·§3.4. 규칙: (1) core/engine의 brief_log.go·brief_reads.go·brief_task.go·brief_packet.go 내용을 새 core/briefer/log.go·reads.go·task.go·packet.go로 옮기고 원본을 지운다. 수출은 EventSummary, Actions{Ctx, Store, ID, Wake}와 Task·Log·Usage·Tell, PacketInput{Briefing, Now, State, HandedOver}, Packet(ctx, s, in)뿐이다. Tell은 새로 기록했을 때만 Wake를 부른다. Packet은 time.Now를 부르지 않고 in.Now를 쓴다. (2) core/engine/brief.go: 같은 서명의 briefPacket(ctx, b)가 Clock.Now, stateMu를 쥔 채 만든 e.state JSON, TaskHandedOver(ctx, e.deps.Store, task)를 쓰는 HandedOver로 briefer.Packet을 부르고, runBrief는 spec.Brief = briefer.Actions{Ctx: ctx, Store: e.deps.Store, ID: b.ID, Wake: e.Wake}다. TaskHandedOver·MaestroBlockingRun은 maestro.go에 그대로 둔다. (3) cmd/theora/console_log_summary.go는 briefer.EventSummary를 쓴다. (4) 테스트: brief_log_test.go를 core/briefer/log_test.go로 옮기고(함수 이름 그대로), 새 TestPacketWithoutEngine·TestActionsTellWakesOnce를 §17.43 완료 조건대로 쓴다. engine의 brief_packet_test.go·brief_retry_test.go·brief_test.go는 briefActions 리터럴과 briefJSON 참조만 §17.43대로 바꾸고 단언은 바꾸지 않는다. (5) core/policy: allowedImport에 cmd/theora→briefer, core/engine→briefer, core/briefer→graph·store를 더하고 checkClock 대상에 core/briefer를 더하며, TestPolicyImports에 engine_briefer·command_briefer(허용)·briefer_engine(금지) 사례를 더한다. 패키지 수 상한 11, 패키지 상한은 분할 뒤 engine 측정값으로 내리고 합계 상한은 측정값으로 고친다(19,663+60 이하). (6) DESIGN: §2.2 방향 블록, §3.1의 패키지 수·측정한 상한(이전 값 기록), §3.2·§3.4-6의 시계 대상에 core/briefer, §17.43에 측정값만 적는다.",
+      "deps": [],
+      "touches": [
+        "core/briefer/",
+        "core/engine/",
+        "cmd/theora/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    },
+    {
+      "id": "release-text-package",
+      "title": "release 문안을 core/release로 옮기기",
+      "spec": "읽을 DESIGN 절: §17.43 전체(정본, 특히 결정 2·3·4와 완료 조건 Task 2), §2.2, §3.1·§3.2·§3.4. 규칙: (1) core/engine/stages.go의 gateOutputLimit·gateText와 메서드를 새 core/gate/text.go의 TextLimit·Text·(*Text).Add·(*Text).String으로 옮긴다(자르는 위치와 truncated 표식 같음). stages.go·reset.go는 gate.Text를 쓴다. (2) core/engine/release_text.go를 새 core/release/text.go로 옮기고 원본을 지운다. 이름은 Goal·Input·Packet·PRBody·Comment·FixGoal로 바꾸고 수출하지 않던 함수는 수출하지 않는다. excerpt는 gate.Text를 쓴다. engine의 release.go·release_input.go·release_run.go는 release. 이름만 쓰도록 바꾼다(패키지 이름을 가리는 지역 변수 release가 있으면 그 이름만 바꾼다). (3) 테스트: release_text_test.go를 core/release/text_test.go로, gate_feedback_test.go의 TestGateTextBound를 core/gate/text_test.go로 옮긴다(함수 이름 그대로, 식별자만 교체). gate_feedback_test.go·history_test.go의 나머지는 gateOutputLimit→gate.TextLimit 참조만 바꾸고 단언은 바꾸지 않는다. (4) core/policy: allowedImport에 core/engine→release, core/release→agent·gate·graph·store를 더하고(cmd/theora→release는 넣지 않는다) checkClock 대상에 core/release를 더하며, TestPolicyImports에 engine_release(허용)·release_engine·command_release(금지) 사례를 더한다. 패키지 수 상한 12, 패키지 상한은 분할 뒤 engine 측정값으로 내리고 합계 상한은 측정값으로 고친다(19,663+60 이하). (5) DESIGN: §2.2 방향 블록, §3.1의 패키지 수·측정한 상한(이전 값 기록), §3.2·§3.4-6의 시계 대상에 core/release, §17.43에 측정값만 적는다.",
+      "deps": [
+        "briefer-package"
+      ],
+      "touches": [
+        "core/release/",
+        "core/gate/",
+        "core/engine/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}
