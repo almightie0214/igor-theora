@@ -33,6 +33,9 @@ type Repo struct {
 // the worktree list in that window exits 128 ("failed to read
 // .git/worktrees/<name>/commondir"). worktree commands change or read that
 // list, and branch commands read it to find checked-out branches.
+// rev-parse reads repository configuration and the worktree registry, so it
+// also waits for branch and worktree commands. Network publication stays outside
+// this lock and does not write upstream configuration.
 type refNames struct {
 	mu    sync.Mutex
 	valid map[string]bool
@@ -190,7 +193,7 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 
 // executeCommand is the only Git process entry point, including version checks.
 func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
-	if args[0] == "worktree" || args[0] == "branch" {
+	if args[0] == "worktree" || args[0] == "branch" || args[0] == "rev-parse" {
 		r.refs.trees.Lock()
 		defer r.refs.trees.Unlock()
 	}

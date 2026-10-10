@@ -188,14 +188,6 @@ func (g *pushGit) Upstream(ctx context.Context, branch string) (string, bool, er
 }
 
 func (g *pushGit) Push(ctx context.Context, remote, branch string) error {
-	return g.observePush(ctx, remote, branch, g.Git.Push)
-}
-
-func (g *pushGit) PushSetUpstream(ctx context.Context, remote, branch string) error {
-	return g.observePush(ctx, remote, branch, g.Git.PushSetUpstream)
-}
-
-func (g *pushGit) observePush(ctx context.Context, remote, branch string, push func(context.Context, string, string) error) error {
 	unlocked := g.engine.mergeMu.TryLock()
 	if unlocked {
 		g.engine.mergeMu.Unlock()
@@ -211,7 +203,7 @@ func (g *pushGit) observePush(ctx context.Context, remote, branch string, push f
 	if g.pushErr != nil {
 		return g.pushErr
 	}
-	return push(ctx, remote, branch)
+	return g.Git.Push(ctx, remote, branch)
 }
 
 type fixture struct {

@@ -43,7 +43,7 @@ func (e *Engine) pushAfterMerge(ctx context.Context, a *attemptState) {
 		}
 		branch, err = goalRef(a.task.GoalID)
 		if err == nil {
-			err = e.deps.Git.PushSetUpstream(ctx, remote, branch)
+			err = e.deps.Git.Push(ctx, remote, branch)
 			message = "push failed"
 		}
 	}

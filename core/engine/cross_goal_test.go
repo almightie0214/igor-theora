@@ -68,10 +68,8 @@ func TestSchedulerStartsAfterOtherGoalLanding(t *testing.T) {
 	if err != nil || len(prepares) != 1 || prepares[0].Status != "succeeded" {
 		t.Fatalf("dependent Goal prepare: %+v %v", prepares, err)
 	}
-	var result struct {
-		Base string `json:"base_commit"`
-	}
-	if err := json.Unmarshal([]byte(prepares[0].Result), &result); err != nil || result.Base != a.MergedCommit || f.gitCmd("rev-parse", "goal/b") != a.MergedCommit {
+	var result attemptRunResult
+	if err := json.Unmarshal([]byte(prepares[0].Result), &result); err != nil || result.BaseCommit != a.MergedCommit || f.gitCmd("rev-parse", "goal/b") != a.MergedCommit {
 		t.Fatalf("dependent Goal did not start from landed remote main: %s %v", prepares[0].Result, err)
 	}
 }

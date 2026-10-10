@@ -263,8 +263,11 @@ func TestE2EGoalBranchPushed(t *testing.T) {
 	if got := f.gitCmd("--git-dir="+remote, "rev-parse", "refs/heads/goal/g1"); got != task.MergedCommit {
 		t.Fatalf("remote %s merged %s", got, task.MergedCommit)
 	}
-	if up := f.gitCmd("rev-parse", "--abbrev-ref", "goal/g1@{upstream}"); up != "origin/goal/g1" {
-		t.Fatalf("upstream %s", up)
+	if settings := f.gitCmd("config", "--local", "--list"); strings.Contains(settings, "branch.goal/g1.") {
+		t.Fatalf("Goal publication created upstream configuration: %s", settings)
+	}
+	if up := f.gitCmd("rev-parse", "--abbrev-ref", "main@{upstream}"); up != "origin/main" {
+		t.Fatalf("publication changed main upstream: %s", up)
 	}
 }
 

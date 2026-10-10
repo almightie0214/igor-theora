@@ -104,46 +104,36 @@ func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool 
 }
 
 // Only the fixed, non-force publication argv is an allowed push literal.
-// push -u is the Goal branch publication; it is still not a force push.
 func pushArgument(file *ast.File, target *ast.BasicLit) bool {
 	allowed := false
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
-		if !ok {
+		if !ok || len(call.Args) != 8 {
 			return true
 		}
 		method, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || method.Sel.Name != "run" || len(call.Args) < 5 || call.Args[4] != target {
+		if !ok || method.Sel.Name != "run" || call.Args[4] != target {
 			return true
 		}
-		if pushShape(call, []string{`"push"`, `"--"`, "remote", "branch"}) || pushShape(call, []string{`"push"`, `"-u"`, `"--"`, "remote", "branch"}) {
-			allowed = true
+		for i, want := range []string{`"push"`, `"--"`, "remote", "branch"} {
+			var value string
+			switch arg := call.Args[i+4].(type) {
+			case *ast.BasicLit:
+				value = arg.Value
+			case *ast.Ident:
+				value = arg.Name
+			}
+			if i == 3 && value == "refspec" {
+				continue
+			}
+			if value != want {
+				return true
+			}
 		}
+		allowed = true
 		return true
 	})
 	return allowed
-}
-
-func pushShape(call *ast.CallExpr, want []string) bool {
-	if len(call.Args) != len(want)+4 {
-		return false
-	}
-	for i, name := range want {
-		var value string
-		switch arg := call.Args[i+4].(type) {
-		case *ast.BasicLit:
-			value = arg.Value
-		case *ast.Ident:
-			value = arg.Name
-		}
-		if i == len(want)-1 && (value == "refspec" || value == "branch") && name == "branch" {
-			continue
-		}
-		if value != name {
-			return false
-		}
-	}
-	return true
 }
 
 // Only the fixed, include-untracked stash argv may use the stash push subcommand.
