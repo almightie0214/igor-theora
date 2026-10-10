@@ -167,6 +167,9 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			row["updated_at"] = times[g.ID+"/"+t.ID]
 			if run, ok := active[g.ID+"/"+t.ID]; ok && t.Status == graph.Running {
 				row["stage"], row["round"] = run.Stage, run.Round
+				if mergedTreeGate(run) {
+					row["stage"] = "merge"
+				}
 			}
 			ts = append(ts, row)
 		}

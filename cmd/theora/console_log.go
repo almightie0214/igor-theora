@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -48,20 +49,53 @@ func consoleLog(r *http.Request, s *store.Store) ([]consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.run != 0 && len(runs) == 0 {
+		return nil, consoleInvalid("run not found for selected task and attempt")
+	}
 	closed, open := []consoleRow{}, []consoleRow{}
-	for _, entry := range runs {
-		row := consoleLogRow(entry)
+	for _, row := range consoleLogRows(runs) {
 		if row["open"] == true {
 			open = append(open, row)
 			continue
 		}
 		closed = append(closed, row)
 	}
-	if a.run != 0 && len(runs) == 0 {
-		return nil, consoleInvalid("run not found for selected task and attempt")
-	}
 	return append(closed, open...), nil
 }
+
+// mergedTreeGate reports the merged tree gate (§4.3-6-2) the engine opens
+// inside a merge run, using the same rule as core/engine integrationGate.
+func mergedTreeGate(run store.Run) bool {
+	return run.Stage == "gate" && filepath.Base(run.Worktree) == "integration"
+}
+
+// consoleLogRows returns top-level rows in run ID order. A merged tree gate
+// whose parent merge run (largest smaller ID with the same attempt and round)
+// is in the response is folded into the parent's gates instead.
+func consoleLogRows(runs []store.TaskLogRun) []consoleRow {
+	top := []consoleRow{}
+	latestMerge := map[[2]int]consoleRow{}
+	for _, entry := range runs {
+		run, row := entry.Run, consoleLogRow(entry)
+		key := [2]int{run.Attempt, run.Round}
+		parent, ok := latestMerge[key]
+		switch {
+		case run.Stage == "merge":
+			latestMerge[key] = row
+		case ok && mergedTreeGate(run):
+			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status)
+			parent["gates"] = append(parent["gates"].([]consoleRow), row)
+			if run.Status == "running" && !strings.HasSuffix(parent["header"].(string), mergedGateRunning) {
+				parent["header"] = parent["header"].(string) + mergedGateRunning
+			}
+			continue
+		}
+		top = append(top, row)
+	}
+	return top
+}
+
+const mergedGateRunning = " · 병합 tree gate 중"
 
 func consoleLogRow(entry store.TaskLogRun) consoleRow {
 	events := []consoleRow{}
@@ -81,6 +115,7 @@ func consoleLogRow(entry store.TaskLogRun) consoleRow {
 		"header": header,
 		"open":   run.Status == "running",
 		"events": events,
+		"gates":  []consoleRow{},
 	}
 }
 

@@ -16,7 +16,7 @@ type TaskLogRun struct {
 	Events []Event
 }
 
-const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,
+const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.worktree,''),
  e.seq,e.at,e.kind,e.payload FROM runs r
  LEFT JOIN events e ON e.run_id=r.id AND e.seq>?
  WHERE r.goal_id=? AND r.task_id=? AND (?=0 OR r.attempt=?) AND (?=0 OR r.id=?)
@@ -61,7 +61,7 @@ const latestTaskLogQuery = `WITH task_runs AS (
    AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END='retry')
  )
 )
-SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,
+SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.worktree,''),
  e.seq,e.at,e.kind,e.payload FROM runs r
  JOIN task_runs t ON t.id=r.id
  JOIN latest l ON r.attempt=l.attempt
@@ -90,7 +90,7 @@ func scanTaskLogRow(row interface{ Scan(...any) error }) (Run, *Event, error) {
 	var run Run
 	var seq sql.NullInt64
 	var at, kind, payload sql.NullString
-	if err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &seq, &at, &kind, &payload); err != nil {
+	if err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &seq, &at, &kind, &payload); err != nil {
 		return run, nil, fmt.Errorf("read task log: %w", err)
 	}
 	if !seq.Valid {

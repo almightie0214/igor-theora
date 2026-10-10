@@ -131,6 +131,38 @@ func taskLogSequences(runs []TaskLogRun) []int64 {
 	return seqs
 }
 
+func TestTaskLogReadsWorktree(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	want := map[int64]string{}
+	for _, worktree := range []string{"", ".theora/worktrees/integration", ""} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "gate", Worktree: worktree, StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[id] = worktree
+	}
+	full, err := s.TaskLog(ctx, ref, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s.LatestTaskLog(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, runs := range map[string][]TaskLogRun{"TaskLog": full, "LatestTaskLog": latest} {
+		got := map[int64]string{}
+		for _, run := range runs {
+			got[run.Run.ID] = run.Run.Worktree
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s worktrees: %v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestTaskLogFiltersAndEmptyHeaders(t *testing.T) {
 	reader, writer, ref, a, b := newTaskLogPair(t)
 	newRun := appendTaskLogDuringRead(t, writer, ref, a, b)

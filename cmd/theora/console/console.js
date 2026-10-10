@@ -570,20 +570,28 @@ async function loadLog() {
     let section=$('log-run-'+run.run);
     if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';}
     box.append(section);
-    section.classList.toggle('run-open',!!run.open);
-    section.modelData ||= {request:null,responseModel:'',model:'',effort:'',pending:null};
-    paintRunHeading(section,run.header);
-    for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
-    if(!run.open){flushModel(section,key);section.querySelector('.event-waiting')?.remove();}
-    if(!run.open)for(const line of section.querySelectorAll('.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
+    drawLogRun(section,run,key);
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
   }
   if(bottom)box.scrollTop=box.scrollHeight;
  }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
 }
+function drawLogRun(section,run,key) {
+ section.classList.toggle('run-open',!!run.open);
+ section.modelData ||= {request:null,responseModel:'',model:'',effort:'',pending:null};
+ paintRunHeading(section,run.header);
+ for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
+ if(!run.open){flushModel(section,key);section.querySelector(':scope>.event-waiting')?.remove();}
+ if(!run.open)for(const line of section.querySelectorAll(':scope>.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
+ for(const gate of run.gates||[]) {
+  let nested=$('log-run-'+gate.run);
+  if(!nested){nested=document.createElement('section');nested.className='run-nested';nested.id='log-run-'+gate.run;nested.innerHTML='<div class="run-nested-heading"></div>';section.append(nested);}
+  drawLogRun(nested,gate,key);
+ }
+}
 function logPair(section,e) {
- const lines=[...section.querySelectorAll('.event')];
+ const lines=[...section.querySelectorAll(':scope>.event')];
  if(e.kind==='tool_result') {
   if(e.call)return lines.find(line=>line.dataset.kind==='tool_call'&&line.dataset.call===e.call&&!line.dataset.paired);
   const previous=lines.at(-1);
@@ -617,12 +625,12 @@ function appendModelEvent(section,e,open,key) {
   data.request={seq:e.seq,at:e.at};data.effort=e.effort||'';
   if(!data.responseModel)data.model=e.model||'';
   paintRunHeading(section);
-  section.querySelector('.event-waiting')?.remove();
-  if(open){const waiting=document.createElement('div');waiting.className='event-waiting';waiting.textContent='모델 응답 대기…';section.append(waiting);}
+  section.querySelector(':scope>.event-waiting')?.remove();
+  if(open){const waiting=document.createElement('div');waiting.className='event-waiting';waiting.textContent='모델 응답 대기…';section.insertBefore(waiting,section.querySelector(':scope>.run-nested'));}
   return;
  }
  flushModel(section,key);
- section.querySelector('.event-waiting')?.remove();
+ section.querySelector(':scope>.event-waiting')?.remove();
  if(data.responseModel&&data.responseModel!==e.model)drawLogRow(section,{kind:'model_response',label:'모델 전환',at:e.at,text:data.responseModel+' → '+e.model},false,key);
  data.responseModel=e.model;data.model=e.model;paintRunHeading(section);
  const seconds=data.request?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.request.at))/1000)):null;
@@ -664,7 +672,7 @@ function drawLogRow(section,e,open,key) {
   line.onclick=event=>{if(!event.target.closest('.event-detail'))toggleEventDetail(line);};
   line.onkeydown=event=>{if(event.target===line&&['Enter',' '].includes(event.key)){event.preventDefault();toggleEventDetail(line);}};
  }
- const waitingLine=section.querySelector('.event-waiting');section.insertBefore(line,waitingLine);
+ const next=section.querySelector(':scope>.event-waiting')||section.querySelector(':scope>.run-nested');section.insertBefore(line,next);
  return line;
 }
 function toggleEventDetail(line) {
