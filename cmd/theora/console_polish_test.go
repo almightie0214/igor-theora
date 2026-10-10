@@ -63,7 +63,7 @@ func TestConsoleSmallFixes(t *testing.T) {
 	if strings.Contains(done, "taskLink(") {
 		t.Fatal("done ID must not be a button")
 	}
-	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:34%}", ".provider-table th:last-child{width:200px}")
+	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:20%}", ".provider-table th:last-child{width:200px}")
 	for name, text := range a {
 		if strings.Contains(text, "UI 종료") || strings.Contains(text, "<hr>") {
 			t.Fatal("obsolete settings control in", name)
@@ -81,7 +81,7 @@ func TestQuotaListControls(t *testing.T) {
 	views := a["views.js"]
 	choice := consoleTextSection(t, views, "export function quotaChoice", "export const providerName")
 	requireConsoleText(t, choice, "rows.find(q=>q.key===choice)", "rows.filter(q=>q.provider===choice)", "exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]", `data-quota="${esc(q.key)}" tabindex="0" role="button"`, "q.key===selected?'selected'", `href="/settings/accounts"`)
-	requireConsoleText(t, js, "quota&&!event.target.closest('a')", "state.quota=quota.dataset.quota", "remember('quota',state.quota)", "['Enter',' '].includes(event.key)", "tr[data-usage-account],[data-quota]", "event.preventDefault();event.target.click()")
+	requireConsoleText(t, js, "quota&&!event.target.closest('a')", "state.quota=quota.dataset.quota", "remember('quota',state.quota)", "['Enter',' '].includes(event.key)", "tr[data-project],[data-quota]", "event.preventDefault();event.target.click()")
 	requireConsoleText(t, a["console.css"], ".icon-btn{width:30px;height:30px", "justify-content:space-between", ".card.selected{border-color:var(--accent)}", "[aria-busy=\"true\"] svg{animation:quota-spin", "@media (prefers-reduced-motion:reduce)", "svg{animation:none}")
 	if strings.Contains(views+js, " 선택</button>") {
 		t.Fatal("provider select buttons remain")
@@ -94,7 +94,7 @@ func TestQuotaResetText(t *testing.T) {
 	views := a["views.js"]
 	reset := consoleTextSection(t, views, "export function resetText", "export const taskKey")
 	requireConsoleText(t, reset, "if (!date) return '—'", "seconds<=0", "리셋 지남 · ${absolute}", "seconds/86400", "seconds%86400/3600", "seconds%3600/60", "1분 이내", "${days}일", "${hours}시간", "${minutes}분", "`${left} 후 · ${absolute}`", "getMonth()+1", "getDate()", "hourMinute(date)")
-	for _, section := range [][2]string{{"export function quotaWindows", "export function accountBadge"}, {"export function accountUsage", "export function accountPanel"}, {"export function accountPanel", "const projectProgress"}} {
+	for _, section := range [][2]string{{"export function quotaWindows", "export function accountBadge"}, {"export function quotaCells", "const projectProgress"}} {
 		requireConsoleText(t, consoleTextSection(t, views, section[0], section[1]), "resetText(w.resets_at)")
 	}
 	details := consoleTextSection(t, views, "export function quotaDetails", "export const providerName")

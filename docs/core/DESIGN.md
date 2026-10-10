@@ -1935,7 +1935,7 @@ Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeq
 #### 17.24-4 프로젝트·사용량·설정
 
 - **프로젝트 (참고 화면 5).** 위쪽 막대 제목 옆에 흐린 요약 `Goal n · 실행 n · 대기 n`, 오른쪽 `Goal 추가` 테두리 버튼(새 프로젝트 버튼 없음). 왼쪽 표: `프로젝트`(색 점 + 이름) / `경로`(고정폭) / `진행`(`9/14` + 흐린 `64%`) / `실행` / `대기`. 첫 행이 선택된 채로 오른쪽 패널이 열려 있다: 맥락 줄(점 + 이름), 제목(이름), 배지 줄(엔진 상태 배지 + `9/14` 칩), 탭 `목표 / 개요`. 목표 탭: Goal 표 `Goal`(첫 줄 `G-<n> | <제목>` 굵게, 둘째 줄 흐린 `summary`, 비었으면 slug) / `상태`(`open` accent·`done` 초록·`closed` 회색 배지) / `진행`(`4/7`), 그 아래 release 카드(§17.21-3, `id="release"`, 테두리 카드). 개요 탭: 키-값(경로, 통합 브랜치, release 브랜치, 설정 파일 경로).
-- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
+- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`. 계정별은 §17.36에서 설정 Provider 계정 표로 옮겼다, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
   - Goal별·역할별·모델별: 같은 표 생김새. Goal별 첫 열은 `G-<n> | <제목>`. 막대는 행 안 얇은 accent 막대(높이 6px).
   - 계정별: provider 그룹 띠(색 점 + `Codex`·`Claude`·`xAI` + 계정 수). 계정 행: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 흐린 key) / `사용량`(창마다 한 줄: 창 칩 `5h`·`1주`, 막대(80% 이상이거나 severity가 normal이 아니면 경고색), 굵은 %, 값이 있으면 흐린 `42.00M / 80.00M`) / `리셋`(창 칩 + `3h 12m 후`). 계정 없는 provider는 흐린 한 줄 `계정 없음 · theora login --provider <p>`(고정폭)과 설정 링크. 행을 누르면 오른쪽 패널: 맥락 줄 `<Provider> · <plan>`, 제목 계정 이름, 탭 하나 `분석`. 창마다 `쿼터 · <라벨>` + 오른쪽 큰 굵은 %, 막대, 흐린 값 줄. 그 아래 키-값(플랜, credits(Codex), `리셋 · <라벨>` = `3h 12m 후 · 2026-10-07 02:58`, 관측 시각, 마지막 조회 오류). 청구일은 없다.
 - **설정 (참고 화면 2·3).** 사이드바 오른쪽에 둘째 메뉴 열(폭 200px, 오른쪽 선): `Provider 계정 / Role·모델 / 알림`. 본문 머리: 탭 제목 15px 굵게, 그 아래 고정폭 흐린 설정 파일 경로와 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", 오른쪽에 `저장`(바뀐 것이 있을 때만 켜지는 accent 채움).
@@ -2026,7 +2026,7 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 
 #### 17.26-3 사용량 기본 탭
 
-- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
+- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`. §17.36에서 계정별 탭을 없애 처음 값은 `goal`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
 
 #### 17.26-4 Role·모델 두 열
 
@@ -2471,3 +2471,14 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 4. **`curator`** (17.35-4). 완료 조건: `TestCuratorRoleOptIn`(core/config: 키 없음 → 꺼짐, object → maestro 첫 항목 상속 후 길이 1, 배열 그대로, `SaveRoles`는 비어 있지 않으면 쓰고 빈 값이면 키를 지운다), `TestCuratorGoalAfterGoalDone`(core/engine: Goal 완료 뒤 `through`보다 뒤의 finding이 1개 이상이면 `theora-lessons-<run>-<index>` Goal과 Task `lessons`(touches `theora.lessons.md`, spec에 finding 항목과 새 through)를 한 번 등록한다. review run과 release run의 finding을 모두 모으고, `theora-lessons-` Task에 매달린 release run의 finding도 모은다. 새 finding이 없거나, `theora-` Goal의 finding뿐이거나, 열린 `theora-lessons-` Goal이 있으면 등록하지 않는다), `TestCuratorWaitsForRunningReview`(running review run 1600과 끝난 1610이 있으면 1600보다 작은 run만 모으고, 1600이 끝난 뒤의 판정에서 1600·1610을 모은다), `TestCuratorSpecCutsAtFindingLimit`(file·summary·reason을 rune 상한에서 자르고, 64개 finding·긴 summary의 run 하나도 60 KiB 앞에서 run 중간에 멈추며 id는 넣은 마지막 finding의 위치다. 다음 판정은 그 다음 finding부터 모은다), `TestJudgeChoiceAnswer`(core/codex: httptest 서버의 choice 응답에서 고른 보기와 그 확률을 읽고, 보기 밖 값·누락은 오류), `TestCuratorSpecMarksReceivedLessons`(finding마다 그 attempt의 prepare base `theora.lessons.md`의 유형 id를 `받은 교훈`으로 적고, 파일이 없던 attempt와 release finding은 `없음`이며, 머리글에 수용 기준 (e)가 있다), `TestCuratorSpecShowsCandidateTypes`(fake 판정기: finding마다 `후보 유형: <id> (p=…)` 줄이 있고 보기는 head 교훈 파일의 유형과 `none`이며, 판정 오류면 후보 줄 없이 WARN, `judge`가 없으면 후보 줄이 없다. spec 머리글에 수용 기준 (a)~(d)가 있다), `TestCuratorStartsAfterFinishedBatches`(`closed`·`done`인 `theora-lessons-<run>-<index>` Goal의 끝 위치가 파일의 `through`보다 뒤면 그 뒤부터 모으고, 크기 상한에 걸린 배치를 닫아도 다음 배치가 그 뒤 finding으로 등록되며, 같은 id가 다시 나오지 않는다), `TestCuratorJudgeOutsideTick`(fake 판정기가 응답을 막고 있어도 다음 tick이 다른 Task의 완료 수거·시작을 하고, curator 판정은 하나만 돌며, 응답이 오면 Goal을 등록한다. 120초 제한을 넘으면 후보 줄 없이 등록하고, 엔진 종료로 취소되면 등록하지 않는다), `TestCuratorStageUsesCuratorRole`(그 Task의 implement는 역할 `curator`·`roles.curator` 모델이고 교훈·관련 파일이 없으며, review는 reviewer 그대로다). 역할 계약 길이·내용을 검사하는 `core/agent/packet_test.go`의 `TestRoleContractsLengthAndContent`는 curator를 포함하도록 고친다. curator의 tool은 implementer와 같다 (`submit`으로 끝난다).
    - 변경 허용 경로: `core/config/**`, `core/codex/**`(판정 클라이언트의 `Choice`와 그 테스트만), `core/engine/**`, `core/agent/**`(역할 목록과 `TestRoleContractsLengthAndContent`만), `roles/curator/**`, `cmd/theora/**`, `core/policy/**`(역할 목록·상한만), `docs/core/DESIGN.md`(§1.3·§2.1·§11·§12·§13·§17 머리의 17.35-6 문장, §3.1의 측정한 상한 변경, §17.35만), `docs/core/TASKS.md`.
 - 운영 확인(Goal 뒤 운영 세션): `.theora/config/theora.json`에 `judge`와 `roles.curator`를 넣고 `.theora/config/typesafe-auth.json`을 사람이 쓴 뒤 재빌드·재시작한다. 다음 Goal의 implement `model_request` instructions 끝에 교훈이 있는지, packet에 `# Relevant files`가 있고 prepare note가 남는지, Goal 완료 뒤 finding이 5개 이상이면 `theora-lessons-*` Goal이 생기고 그 Task가 curator 모델로 돌아 gate(형식 검사)·review·merge를 거치는지를 실제 DB로 본다. 17.35-5의 측정을 시작한다. 근거는 `.theora/evidence/`에 남긴다.
+
+### 17.36 계정 한도는 Provider 계정 표에서 본다 (사용량 계정별 탭 없앰)
+
+**사용자 요청 (2026-10-10).** 사용량 › 계정별과 설정 › Provider 계정을 두 곳에서 나눠 볼 필요가 없다. Provider 계정의 상세는 그대로 두고 사용량·리셋 열만 더한다. 클릭 없이 보인다.
+
+- **Provider 계정 표.** 열은 `계정 / 상세 / 사용량 / 리셋 / 동작`이다. 열 머리는 새로고침 버튼 아래 한 번(`.provider-head`)이고 그 아래에 Codex·Claude·xAI 묶음이 온다 (묶음별 thead는 열 폭·스크린리더용으로 남기고 시각적으로 숨긴다). `사용량`·`리셋` 칸은 `views.js quotaCells(q)`가 그린다: 연결된 계정의 창마다 `quota-line`(창 칩, 막대, 굵은 %, 값)과 `reset-line`(창 칩 + `resetText`), 창이 없거나 연결 안 됨이면 `한도 정보 없음` / `—`. 상세 칸(사용 중 배지, account id, 토큰·구독 만료, 오류)은 바뀌지 않는다.
+- **갱신.** 계정 행은 설정을 읽을 때만 다시 그리므로, `console.js accountQuotas()`가 매 `refresh()`의 `/api/quotas` 읽기 뒤(그리고 409 재적재 뒤) `tr[data-account]`의 `.quota-use`·`.quota-reset`만 다시 채운다.
+- **사용량 화면.** 분절 버튼은 `Goal별 / 역할별 / 모델별`이고 처음 값은 `goal`이다. 계정별 표(`accountUsage`)와 그 오른쪽 분석 패널(`accountPanel`, `data-usage-account`, `state.account`)은 없앤다. 플랜·credits·관측 시각은 사이드바 한도 카드(§17.11-2)에 그대로 있다.
+- 열 폭: 첫 열 20%, 리셋 190px, 동작 200px.
+
+완료 조건: `TestConsoleAccountQuotaColumns`(state 처음 값 `usage:'goal'`, `/api/usage?by='+state.usage`, `accountQuotas()`가 `V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account))`로 칸을 채우고 `refresh`에서 `accountQuotas();scrollReleaseCard();` 순서, 머리 다섯 열·`quota-use`/`quota-reset` 칸·`colspan="5"`, 자산에 `계정별`·`accountUsage`·`accountPanel`·`data-usage-account`·`state.account` 없음), `TestQuotaResetText`(`quotaCells`가 `resetText(w.resets_at)`을 씀). 변경 허용 경로: `cmd/theora/console/**`, `cmd/theora/console*_test.go`, `docs/core/DESIGN.md`.
