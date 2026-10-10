@@ -35,7 +35,8 @@ func (r *Repo) DeleteGoalBranch(ctx context.Context, remote, goal, commit string
 	if !yes {
 		return errors.New("landed commit is not on main")
 	}
-	_, remoteErr := r.run(ctx, r.path, nil, pushEnvironment, "push", "--delete", "--", remote, branch)
+	refspec := ":refs/heads/" + branch
+	_, remoteErr := r.run(ctx, r.path, nil, pushEnvironment, "push", "--", remote, refspec)
 	// Check again before local deletion; never discard a Goal that moved.
 	head, exists, err := r.BranchHead(ctx, branch)
 	if err != nil {
