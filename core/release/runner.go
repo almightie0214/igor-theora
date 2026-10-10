@@ -85,7 +85,7 @@ func (rn *Runner) markPastGoal(ctx context.Context, goal graph.Goal, main string
 	if status != "done" && status != "closed" {
 		return nil
 	}
-	task, _, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID)
+	task, _, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID, rn.Git.IsAncestor)
 	if errors.Is(err, store.ErrTaskNotFound) {
 		return nil
 	}
@@ -113,11 +113,8 @@ func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
 	if err != nil {
 		return Target{}, false, err
 	}
-	if behind {
-		return Target{}, true, nil
-	}
 	if !rn.Host.CanStart() {
-		return Target{}, false, nil
+		return Target{}, behind, nil
 	}
 	goals, err := rn.Store.Goals(ctx)
 	if err != nil {
@@ -137,7 +134,7 @@ func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
 			selected, earliest = t, at
 		}
 	}
-	return selected, selected.Head != "", nil
+	return selected, selected.Head != "" || behind, nil
 }
 func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time.Time, error) {
 	if goal.LandedCommit != "" {
@@ -154,7 +151,7 @@ func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time
 	if err != nil || !exists {
 		return Target{}, time.Time{}, err
 	}
-	task, at, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID)
+	task, at, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID, rn.Git.IsAncestor)
 	return Target{Task: task, Head: head}, at, err
 }
 func (rn *Runner) localBehind(ctx context.Context) (bool, error) {

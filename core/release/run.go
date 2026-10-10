@@ -44,8 +44,9 @@ type Result struct {
 }
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
+	// A failed local advance must not hold up remote Goal landings.
+	rn.advanceLocal(ctx)
 	if t.Head == "" {
-		rn.advanceLocal(ctx)
 		return nil
 	}
 	count, err := rn.Store.CountLandRuns(ctx, graph.TaskRef{GoalID: t.Task.GoalID, ID: t.Task.ID})

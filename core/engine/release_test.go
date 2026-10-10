@@ -162,10 +162,29 @@ func TestE2ELocalMainAdvanceRetried(t *testing.T) {
 	if f.gitCmd("rev-parse", "main") != f.base || releaseValue(t, run).MergedCommit == "" {
 		t.Fatalf("failed advance %s", run.Result)
 	}
+	// Keep the user's file in place while an independent Goal lands remotely.
+	addLandGoal(t, f)
+	var second graph.Goal
+	f.until(func() bool {
+		var err error
+		second, err = f.db.Goal(f.ctx, "g2")
+		return err == nil && second.LandedCommit != ""
+	})
+	f.waitJobs()
+	if got := f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main"); got != second.LandedCommit {
+		t.Fatalf("second Goal did not land remotely: %s want %s", got, second.LandedCommit)
+	}
+	if f.gitCmd("rev-parse", "main") != f.base {
+		t.Fatal("dirty local main advanced")
+	}
+	data, err := os.ReadFile(filepath.Join(f.dir, "t1.txt"))
+	if err != nil || string(data) != "user untracked content\n" {
+		t.Fatalf("user content changed: %q %v", data, err)
+	}
 	if err := os.Remove(filepath.Join(f.dir, "t1.txt")); err != nil {
 		t.Fatal(err)
 	}
-	f.until(func() bool { return f.gitCmd("rev-parse", "main") == releaseValue(t, run).MergedCommit })
+	f.until(func() bool { return f.gitCmd("rev-parse", "main") == second.LandedCommit })
 	if len(releaseRuns(f)) != 1 {
 		t.Fatal("local retry opened another land run")
 	}

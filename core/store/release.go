@@ -17,22 +17,44 @@ func (s *Store) MarkGoalLanded(ctx context.Context, goal, commit string) error {
 	return affected(res, err, "mark Goal landed")
 }
 
-func (s *Store) LatestGoalMergedTask(ctx context.Context, goal string) (graph.Task, time.Time, error) {
-	var id, at string
-	err := s.db.QueryRowContext(ctx, `SELECT id,updated_at FROM tasks
- WHERE goal_id=? AND merged_commit IS NOT NULL ORDER BY updated_at DESC,seq DESC LIMIT 1`, goal).Scan(&id, &at)
-	if err == sql.ErrNoRows {
-		return graph.Task{}, time.Time{}, ErrTaskNotFound
-	}
+// LatestGoalMergedTask selects by the recorded commits' ancestry, not Task
+// registration, run start order or second-resolution timestamps. The caller
+// supplies the ancestry operation; store does not own repository access.
+func (s *Store) LatestGoalMergedTask(ctx context.Context, goal string, precedes func(context.Context, string, string) (bool, error)) (graph.Task, time.Time, error) {
+	tasks, err := s.tasks(ctx, "goal_id=? AND merged_commit IS NOT NULL", goal)
 	if err != nil {
 		return graph.Task{}, time.Time{}, err
 	}
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: goal, ID: id})
-	stamp, parseErr := time.Parse(time.RFC3339Nano, at)
-	if parseErr != nil {
-		return graph.Task{}, time.Time{}, parseErr
+	if len(tasks) == 0 {
+		return graph.Task{}, time.Time{}, ErrTaskNotFound
 	}
-	return task, stamp, err
+	latest := tasks[0]
+	for _, task := range tasks[1:] {
+		if task.MergedCommit == latest.MergedCommit {
+			continue
+		}
+		before, err := precedes(ctx, latest.MergedCommit, task.MergedCommit)
+		if err != nil {
+			return graph.Task{}, time.Time{}, err
+		}
+		if before {
+			latest = task
+			continue
+		}
+		before, err = precedes(ctx, task.MergedCommit, latest.MergedCommit)
+		if err != nil {
+			return graph.Task{}, time.Time{}, err
+		}
+		if !before {
+			return graph.Task{}, time.Time{}, fmt.Errorf("Goal %s merged commits have divergent histories", goal)
+		}
+	}
+	var at string
+	if err := s.db.QueryRowContext(ctx, "SELECT updated_at FROM tasks WHERE goal_id=? AND id=?", goal, latest.ID).Scan(&at); err != nil {
+		return graph.Task{}, time.Time{}, err
+	}
+	stamp, err := time.Parse(time.RFC3339Nano, at)
+	return latest, stamp, err
 }
 
 func (s *Store) CountLandRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
