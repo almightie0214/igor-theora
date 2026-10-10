@@ -48,20 +48,21 @@ func TestReadyWaitsForOtherGoal(t *testing.T) {
 	if err := Validate(tasks, edges); err != nil {
 		t.Fatal(err)
 	}
+	landed := map[string]bool{"a": true}
 	want := []TaskRef{{GoalID: "a", ID: "t1"}, {GoalID: "b", ID: "zero"}, {GoalID: "b", ID: "z"}}
-	if got := Ready(tasks, edges); !reflect.DeepEqual(got, want) {
+	if got := Ready(tasks, edges, landed); !reflect.DeepEqual(got, want) {
 		t.Fatalf("before: %+v", got)
 	}
 	tasks[0].Status = Done
 	want = []TaskRef{{GoalID: "b", ID: "zero"}, {GoalID: "b", ID: "a"}, {GoalID: "b", ID: "z"}}
-	if got := Ready(tasks, edges); !reflect.DeepEqual(got, want) {
+	if got := Ready(tasks, edges, landed); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after: %+v", got)
 	}
 	if err := Validate(tasks[1:], edges); err != nil {
 		t.Fatal(err)
 	}
 	want = []TaskRef{{GoalID: "b", ID: "zero"}, {GoalID: "b", ID: "z"}}
-	if got := Ready(tasks[1:], edges); !reflect.DeepEqual(got, want) {
+	if got := Ready(tasks[1:], edges, landed); !reflect.DeepEqual(got, want) {
 		t.Fatalf("absent: %+v", got)
 	}
 	duplicate := []Edge{{"b", "", "t1", "z"}, {"b", "b", "t1", "z"}}
