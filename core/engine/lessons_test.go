@@ -22,17 +22,19 @@ func commitLessons(f *fixture, text, message string) string {
 	return f.gitCmd("rev-parse", "HEAD")
 }
 
-// newLessonsMerge commits lessons at the prepare base, changes them in the
-// worktree during round 1 and on the integration head during review, so the
-// merged tree gate round runs on a base with different lessons.
+// newLessonsMerge seeds a local digest at prepare and changes it during review.
+// The committed file and merged base also change, but neither can replace the
+// prepare selection in the merged tree gate round or after reset.
 func newLessonsMerge(t *testing.T) (*fixture, *mergedCheck) {
 	f, g := newMergedFix(t)
+	f.write(".theora/lessons/digest.md", strings.Replace(lessonsAtPrepare, "10.0", "10", 1))
 	f.base = commitLessons(f, lessonsAtPrepare, "Add lessons")
 	f.gitCmd("push", "fixture", "main")
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			head := strings.Replace(lessonsAtPrepare, "prepare base marker", "integration head marker", 1)
 			head = strings.Replace(head, "through=10.0", "through=11.0", 1)
+			f.write(".theora/lessons/digest.md", strings.Replace(head, "11.0", "11", 1))
 			commitLessons(f, head, "Advance lessons before merge")
 			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		}
@@ -96,15 +98,15 @@ func TestLessonsReadFromBaseCommit(t *testing.T) {
 	t.Run("invalid or missing files", checkLessonsFiles)
 }
 
-// checkLessonsFiles reads lessons from commits of a temporary repository.
+// checkLessonsFiles reads local digest files in a temporary project.
 func checkLessonsFiles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{task: f.task("t1")}
-	header := "<!-- theora-lessons through=1.2 -->\n"
+	header := "<!-- theora-lessons through=12 -->\n"
 	cases := []struct{ name, text, reason string }{
-		{"missing", "", ""},
-		{"first line", "<!-- theora-lessons through=10 -->\n# Lessons\n", "first line"},
+		{"missing", "", "digest read failed"},
+		{"first line", "<!-- theora-lessons through=10.0 -->\n# Lessons\n", "first line"},
 		{"no header", "# Lessons\n", "first line"},
 		{"too long", header + strings.Repeat("가", lessonsMaxRunes-len(header)+1), "12000"},
 		{"limit", header + strings.Repeat("가", lessonsMaxRunes-len(header)), ""},
@@ -112,7 +114,7 @@ func checkLessonsFiles(t *testing.T) {
 	for _, tc := range cases {
 		commit := f.base
 		if tc.name != "missing" {
-			commit = commitLessons(f, tc.text, tc.name)
+			f.write(".theora/lessons/digest.md", tc.text)
 		}
 		before := len(f.log.String())
 		got := f.e.readLessons(f.ctx, a, commit)

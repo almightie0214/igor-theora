@@ -62,6 +62,11 @@ func (e *Engine) pushAfterMerge(ctx context.Context, a *attemptState) {
 func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 	e.mergeMu.Lock()
 	defer e.mergeMu.Unlock()
+	defer func() {
+		if a.merged != "" {
+			e.recordLessons(context.WithoutCancel(ctx), a)
+		}
+	}()
 	result := &mergeResult{}
 	a.result = result
 	if a.restartedMerge {
