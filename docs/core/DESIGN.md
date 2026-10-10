@@ -2904,3 +2904,7 @@ release가 가장 느슨하고 engine이 쓰는 입구가 셋뿐이라 2단계�
 - `go run ./cmd/structurecheck -root .`에 hard finding이 없고 `theora gate` exit 0.
 
 **변경 허용 경로.** `core/graph/model.go`·`spec.go`·`dag.go`·`ready.go`와 테스트, `core/store/schema.sql`·`tasks.go`·`goal_update.go`·`store.go`와 새 `edges_rebuild.go`, 테스트, `core/engine/scheduler.go`·`stages.go`·`maestro_packet.go`와 그 테스트(새 `cross_goal_test.go`), `core/briefer/reads.go`·`task.go`(taskView의 deps 계산만)와 그 테스트 (1단계 이동 뒤 경로 보완 — Maestro 결정), `cmd/theora/tasks.go`·`output.go`·`console_snapshot.go`·`console_related.go`·`console/views.js`와 테스트, `core/policy/*_test.go`(상한만), `docs/core/DESIGN.md`(§3.1 측정한 상한, §5 schema 블록의 `task_edges`, 이 절의 측정값 기록만. §4.2·§5 예외 문단·§10은 이 설계 PR이 고쳤다).
+
+### 17.48 Goal 브랜치와 main 착륙 → `docs/design/p2-goal-branch.md`
+
+설계는 [docs/design/p2-goal-branch.md](../design/p2-goal-branch.md)가 정본이다 (Goal `p2-goal-branch`). 요지: 통합 브랜치와 release run을 없애고, Goal마다 `main`에서 갈라진 `goal/<goal-id>` 브랜치에서 Task를 병합한 뒤 착륙 worker가 한 번에 하나씩 main과 동기화·gate·Goal review를 거쳐 Goal당 PR 하나로 병합한다. 교훈은 저장소 밖 `.theora/lessons/`로 옮긴다. **이 절부터 새 Goal의 설계는 DESIGN.md에 절을 더하지 않고 `docs/design/<goal-id>.md`에 쓴다** (절 번호 충돌과 이 파일의 크기 때문. 기존 규칙을 바꾸면 그 Goal이 해당 문장을 고친다).
