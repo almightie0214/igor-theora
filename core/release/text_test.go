@@ -1,4 +1,4 @@
-package engine
+package release
 
 import (
 	"encoding/json"
@@ -15,15 +15,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func releaseTextInput() ReleaseInput {
-	return ReleaseInput{
+func releaseTextInput() Input {
+	return Input{
 		PR: 42, URL: "https://example.test/pull/42", ReleaseBranch: "main", Remote: "origin",
 		RemoteCommit: "remote-sha", Head: "head-sha", Branch: "core/p2", DiffStat: "core/a.go | 2 ++",
 		Gate: gate.Report{Passed: true, Commands: []gate.CommandResult{
 			{Argv: []string{"go", "build", "./..."}, ExitCode: 0},
 			{Argv: []string{"go", "test", "./..."}, ExitCode: 0},
 		}}, GateOutput: "gate passed",
-		Goals: []ReleaseGoal{
+		Goals: []Goal{
 			{Goal: graph.Goal{ID: "g-a", Title: "Goal A", Spec: "Goal A requirements"},
 				Tasks: []graph.Task{{ID: "t-a", Title: "Task A", Spec: "Task A requirements", MergedCommit: "0123456789abcdef"}},
 				Usage: store.UsageRow{Runs: 3, Failed: 1, Input: 100, Cached: 20, Output: 40}},
@@ -45,7 +45,7 @@ func TestBuildReleasePacket(t *testing.T) {
 	t.Parallel()
 	in := releaseTextInput()
 	in.PriorFindings, in.ImplementerClaims = releaseTextFindings(), []string{"Changed behavior", "Added test"}
-	packet := BuildReleasePacket(in)
+	packet := Packet(in)
 	last := -1
 	for _, heading := range []string{"# Release\n", "# Goals\n", "# Repository\n", "# Prior findings\n", "# Implementer claims\n", "# Finish\n"} {
 		at := strings.Index(packet, heading)
@@ -67,7 +67,7 @@ func TestBuildReleasePacket(t *testing.T) {
 		}
 	}
 	in.PriorFindings = nil
-	if got := BuildReleasePacket(in); strings.Contains(got, "# Prior findings") || strings.Contains(got, "# Implementer claims") {
+	if got := Packet(in); strings.Contains(got, "# Prior findings") || strings.Contains(got, "# Implementer claims") {
 		t.Fatal("first release includes prior context")
 	}
 }
@@ -76,7 +76,7 @@ func TestBuildReleasePRBody(t *testing.T) {
 	t.Parallel()
 	in := releaseTextInput()
 	in.Goals[1].Goal.Title = "Goal | B\nnext"
-	body := BuildReleasePRBody(in)
+	body := PRBody(in)
 	for _, want := range []string{
 		"| g-a | Goal A | t-a | 0123456789ab |", "| g-b | Goal \\| B<br>next | t-b | short |",
 		"goal runs failed input cached output", "g-a 3 1 100 20 40", "g-b 2 0 70 0 10",
@@ -95,20 +95,20 @@ func TestBuildReleaseComment(t *testing.T) {
 	t.Parallel()
 	in := releaseTextInput()
 	pass := agent.Review{Verdict: "pass", Findings: releaseTextFindings()[:1]}
-	comment := BuildReleaseComment(in, pass, false)
+	comment := Comment(in, pass, false)
 	for _, want := range []string{"## Verdict: PASS", "### 기계 검사", "exit 0", "### Blocking findings", "### Minor (verdict에 영향 없음)", "1. [minor]", "### 범위", "- g-a: Goal A", "- g-b: Goal B"} {
 		if !strings.Contains(comment, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	review := agent.Review{Verdict: "changes_requested", Findings: releaseTextFindings()}
-	comment = BuildReleaseComment(in, review, true)
+	comment = Comment(in, review, true)
 	if !strings.Contains(comment, "## Verdict: CHANGES_REQUESTED") || !strings.Contains(comment, "2. [blocking] core/b.go:9 — Missing requirement\n   Blocking reason") || !strings.HasSuffix(comment, "fix limit reached\n") {
 		t.Fatalf("unexpected review comment: %s", comment)
 	}
 	in.Gate.Passed, in.Gate.Commands[1].ExitCode = false, 1
 	in.GateOutput = strings.Repeat("가", 30000)
-	comment = BuildReleaseComment(in, pass, false)
+	comment = Comment(in, pass, false)
 	if !strings.Contains(comment, "## Verdict: CHANGES_REQUESTED") || !strings.Contains(comment, "exit 1") || !strings.Contains(comment, "1. gate 실패") {
 		t.Fatal("gate failure did not override passing review")
 	}
@@ -128,7 +128,7 @@ func TestBuildReleaseFixGoal(t *testing.T) {
 		{[]string{"fix-42-3", "fix-43-2", "fix-42-1", "fix-42-note"}, "fix-42-2"},
 		{[]string{"fix-42-1", "fix-42-2"}, "fix-42-3"},
 	} {
-		data, err := BuildReleaseFixGoal(in, releaseTextFindings(), test.ids)
+		data, err := FixGoal(in, releaseTextFindings(), test.ids)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func TestBuildReleaseFixGoal(t *testing.T) {
 
 func TestReleaseFixGoalOmitsDepsAndTouches(t *testing.T) {
 	t.Parallel()
-	data, err := BuildReleaseFixGoal(releaseTextInput(), releaseTextFindings(), nil)
+	data, err := FixGoal(releaseTextInput(), releaseTextFindings(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestReleaseFixGoalBoundsAndInvalidInput(t *testing.T) {
 	in := releaseTextInput()
 	in.Gate.Passed = false
 	in.GateOutput = strings.Repeat("가", 30000)
-	data, err := BuildReleaseFixGoal(in, nil, nil)
+	data, err := FixGoal(in, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestReleaseFixGoalBoundsAndInvalidInput(t *testing.T) {
 	in.Gate.Passed = true
 	findings := releaseTextFindings()
 	findings[1].Reason = strings.Repeat("나", 30000)
-	data, err = BuildReleaseFixGoal(in, findings, nil)
+	data, err = FixGoal(in, findings, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,16 +201,16 @@ func TestReleaseFixGoalBoundsAndInvalidInput(t *testing.T) {
 	if err != nil || len(tasks[0].Spec) > 64*1024 || !utf8.ValidString(tasks[0].Spec) || !strings.Contains(tasks[0].Spec, "[truncated ") {
 		t.Fatalf("findings were not bounded: %v", err)
 	}
-	if _, err := BuildReleaseFixGoal(in, nil, nil); err == nil {
+	if _, err := FixGoal(in, nil, nil); err == nil {
 		t.Fatal("accepted missing findings")
 	}
 	in.PR = 0
-	if _, err := BuildReleaseFixGoal(in, findings, nil); err == nil {
+	if _, err := FixGoal(in, findings, nil); err == nil {
 		t.Fatal("accepted invalid PR")
 	}
 	in = releaseTextInput()
 	in.Goals[0].Goal.ID = strings.Repeat("x", 64*1024)
-	if _, err := BuildReleaseFixGoal(in, findings, nil); err == nil {
+	if _, err := FixGoal(in, findings, nil); err == nil {
 		t.Fatal("accepted oversized Goal spec")
 	}
 }

@@ -114,6 +114,7 @@ core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook
 core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
 core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
 core/briefer/          briefer의 읽기 tool·packet·로그 요약 (§17.43).
+core/release/          release의 packet·PR 본문·코멘트·fix Goal 문안 (§17.43).
 core/policy/           이 문서의 기계적 규칙을 검사하는 테스트만 둔다 (§3.4).
 roles/implementer/     구현 역할 계약 agent.md (§12).
 roles/reviewer/        독립 리뷰 역할 계약 agent.md (§12).
@@ -124,7 +125,7 @@ theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `th
 theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. implementer instructions 끝에 붙는다 (§17.35-1).
 ```
 
-패키지 수는 `core/` 아래 **11개 이하**다. §17.43 Task 1의 `core/briefer`로 11개가 찬다 (이전 10개). 새 패키지가 필요하면 이 문서를 먼저 고친다.
+패키지 수는 `core/` 아래 **12개 이하**다. §17.43 Task 2의 `core/release`로 12개가 찬다 (이전 11개). 새 패키지가 필요하면 이 문서를 먼저 고친다.
 
 ### 2.2 import 규칙 (policy 테스트가 강제)
 
@@ -134,8 +135,9 @@ theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. im
 
 ```text
 cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, briefer
-engine     → graph, store, gitops, gate, codex, agent, config, briefer
+engine     → graph, store, gitops, gate, codex, agent, config, briefer, release
 briefer    → codex, gate, graph, store
+release    → agent, gate, graph, store
 agent      → codex, gate   (gate는 `run` tool의 프로세스 실행에만 쓴다)
 claude     → codex         (타입·오류·Options·Frames만)
 store      → graph
@@ -158,10 +160,10 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 19,874 (§17.47 교차 Goal 의존 포함 측정 19,874. 이전 상한 19,723. §17.43 Task 1 briefer 분할 뒤 측정 19,723. 이전 상한 19,707. §17.44 judge-toggle. 판정 준비 확인·키 변경 시 401 정지 해제 포함 측정 19,707. 이전 상한 19,663. §17.41 repo-reuse. ref 이름 기억·`WithBranch`·engine 저장소 한 번 열기 포함 측정 19,663. 이전 상한 19,614. §17.35 curator. `roles.curator`·`Choice`·curator Goal 수집·spec·tick 밖 등록·역할 선택 포함, quota-skip 병합 뒤 측정 19,614. 이전 상한 19,052. §17.39 quota-skip. `ErrQuotaReached`·429 헤더 누적·`CreditState`·Claude 모르는 창 포함 측정 19,052. 이전 상한 18,932. §17.35 judge-usage. 다음 자식 시작 시 `judge_unauthorized` 지우기 포함 측정 18,932. 이전 상한 18,918. §17.35 judge-usage. `judge_usage` 기록·합계, 월 상한·401 정지, 상태 코드 구분 포함 측정 18,918. 이전 상한 18,729. §17.35 relevant-files. 판정 클라이언트·base tree 목록·선언 요약·prepare 선택·capture 사용 기록 포함 측정 18,729. 이전 상한 18,146. §17.35 lessons-inject. 교훈 읽기·붙이기 포함 측정 18,146. 이전 상한 18,089. §17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
-| `core/<pkg>` 하나의 production logical lines | 7,904 (§17.47 교차 Goal 의존 포함 engine 측정 7,904. 이전 상한 7,891. §17.43 Task 1 briefer 분할 뒤 engine 측정 7,891. 이전 상한 8,321. §17.44 judge-toggle. engine 측정 8,321. 이전 상한 8,277. §17.41 repo-reuse. engine 저장소 한 번 열기(`e.repo`) 포함 engine 측정 8,277. 이전 상한 8,261. §17.35 curator. finding 수집·spec 조립·후보 유형 판정·tick 밖 등록·curator 역할 선택 포함 engine 측정 8,261. 이전 상한 7,769. §17.35 judge-usage. 다음 자식 시작 시 `judge_unauthorized` 지우기 포함 engine 측정 7,769. 이전 상한 7,755. §17.35 judge-usage. 판정 사용량 기록·월 상한·401 정지 포함 engine 측정 7,755. 이전 상한 7,660. §17.35 relevant-files. 관련 파일 선택·packet 재조립·tool 사용 기록 포함 engine 측정 7,660. 이전 상한 7,277. §17.35 lessons-inject. 교훈 읽기 포함 engine 측정 7,277. 이전 상한 7,225. §17.32-5 head-sync. 반복 중단 복원 포함 engine 측정 7,225. 이전 상한 6,896. §17.32-5 conflict-round. engine 측정 6,896. 이전 상한 6,500. §17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
 | `cmd/theora/**` production logical lines | 7,438 (§17.47 교차 Goal 의존 포함 측정 7,438. 이전 상한 7,376. §17.44 judge-toggle. 호출마다 토글·키를 읽는 판정, `judge.json`·키 삭제 쓰기, 꺼짐·키 없음 상태 포함 측정 7,376. 이전 상한 7,296. §17.42 judge-key. 설정 화면의 Jev 키 확인·저장(`POST /judge/key`)과 `/api/settings`의 `judge` 포함 측정 7,296. 이전 상한 7,247. §17.39 quota-poll-credits. tick마다 건너뛰는 계정 10분 조회(자격 파일 있는 계정만, 조회 없으면 wake 없음)·`POST /provider/credits`·`/api/settings`의 `credits`·설정 JSON 쓰기 공유 포함 측정 7,247. 이전 상한 7,128. §17.35 curator. 실행 역할 해석과 설정 Curator 카드 포함 측정 7,128. 이전 상한 7,123. §17.39 quota-skip. 사용량 창 건너뛰기·`credits.json` 읽기·즉시 조회·(계정, 모델) 시도 단위·메모리 사본 포함 측정 7,123. 이전 상한 6,940. §17.40 account-profile. Claude·xAI 프로필 조회·캐시·직렬화·취소·월 갱신일 계산 포함 측정 6,940. 이전 상한 6,791. §17.38 merge-gate-view. 병합 tree gate를 merge 행의 `gates`에 접기·카드 단계 merge 포함 측정 6,791. 이전 상한 6,761. §17.35 judge-usage. `theora usage`·콘솔 사용량의 Jev 행·열, 사이드바 Jev 줄 포함 측정 6,761. 이전 상한 6,656. §17.35 relevant-files. judge 키 시작 검사·자격 파일 읽기·클라이언트 전달 포함 측정 6,656. 이전 상한 6,616. §17.34-1 model-windows. 세 provider 카탈로그 보관·병합·조회 전 provider 검증 포함 측정 6,616. 이전 상한 6,586. 설정 모델 목록의 토큰 만료 재조회. 측정 6,586. 이전 상한 6,544. §17.32-5 head-sync. 콘솔 충돌 run 머리줄 포함 측정 6,544. 이전 상한 6,537. §17.33 log-model. 측정 6,537. 이전 상한 6,483. §17.31-4 settings-models. 측정 6,483. 이전 상한 6,360. §17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
-| `core/` 아래 패키지 수 | 11 (§17.43 Task 1. 이전 상한 10) |
+| `core/**` production logical lines 합계 | 19,883 (§17.47 교차 Goal 의존과 §17.43 Task 2 병합 뒤 측정 19,883. 이전 통합 상한 19,732; Task 2 병합 전 교차 의존 측정 19,874. §17.43 Task 2 release 문안·gate Text 분할 뒤 측정 19,732. 이전 상한 19,723. §17.43 Task 1 briefer 분할 뒤 측정 19,723. 이전 상한 19,707. §17.44 judge-toggle. 판정 준비 확인·키 변경 시 401 정지 해제 포함 측정 19,707. 이전 상한 19,663. §17.41 repo-reuse. ref 이름 기억·`WithBranch`·engine 저장소 한 번 열기 포함 측정 19,663. 이전 상한 19,614. §17.35 curator. `roles.curator`·`Choice`·curator Goal 수집·spec·tick 밖 등록·역할 선택 포함, quota-skip 병합 뒤 측정 19,614. 이전 상한 19,052. §17.39 quota-skip. `ErrQuotaReached`·429 헤더 누적·`CreditState`·Claude 모르는 창 포함 측정 19,052. 이전 상한 18,932. §17.35 judge-usage. 다음 자식 시작 시 `judge_unauthorized` 지우기 포함 측정 18,932. 이전 상한 18,918. §17.35 judge-usage. `judge_usage` 기록·합계, 월 상한·401 정지, 상태 코드 구분 포함 측정 18,918. 이전 상한 18,729. §17.35 relevant-files. 판정 클라이언트·base tree 목록·선언 요약·prepare 선택·capture 사용 기록 포함 측정 18,729. 이전 상한 18,146. §17.35 lessons-inject. 교훈 읽기·붙이기 포함 측정 18,146. 이전 상한 18,089. §17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/<pkg>` 하나의 production logical lines | 7,705 (§17.47 교차 Goal 의존과 §17.43 Task 2 병합 뒤 engine 측정 7,705. 이전 통합 상한 7,692; Task 2 병합 전 교차 의존 측정 7,904. §17.43 Task 2 release 문안·gate Text 분할 뒤 engine 측정 7,692. 이전 상한 7,891. §17.43 Task 1 briefer 분할 뒤 engine 측정 7,891. 이전 상한 8,321. §17.44 judge-toggle. engine 측정 8,321. 이전 상한 8,277. §17.41 repo-reuse. engine 저장소 한 번 열기(`e.repo`) 포함 engine 측정 8,277. 이전 상한 8,261. §17.35 curator. finding 수집·spec 조립·후보 유형 판정·tick 밖 등록·curator 역할 선택 포함 engine 측정 8,261. 이전 상한 7,769. §17.35 judge-usage. 다음 자식 시작 시 `judge_unauthorized` 지우기 포함 engine 측정 7,769. 이전 상한 7,755. §17.35 judge-usage. 판정 사용량 기록·월 상한·401 정지 포함 engine 측정 7,755. 이전 상한 7,660. §17.35 relevant-files. 관련 파일 선택·packet 재조립·tool 사용 기록 포함 engine 측정 7,660. 이전 상한 7,277. §17.35 lessons-inject. 교훈 읽기 포함 engine 측정 7,277. 이전 상한 7,225. §17.32-5 head-sync. 반복 중단 복원 포함 engine 측정 7,225. 이전 상한 6,896. §17.32-5 conflict-round. engine 측정 6,896. 이전 상한 6,500. §17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
+| `core/` 아래 패키지 수 | 12 (§17.43 Task 2. 이전 상한 11. §17.43 Task 1. 이전 상한 10) |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
 | 함수 cyclomatic complexity | 15 |
@@ -176,7 +178,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 - **오류는 원인별로 구분한다.** 한 sentinel error를 서로 다른 원인 3곳 이상에서 반환하는 것은 금지다. 호출자가 분기해야 하는 원인은 각각 sentinel 또는 타입을 가지며, 그 밖의 오류는 `fmt.Errorf("<무엇을 하다가>: %w", err)`로 맥락을 붙인다. `ErrConflict`, `ErrUnavailable`, `ErrInternal` 같은 범용 이름은 금지다.
 - **상태 전이는 한 곳에서.** Task 상태를 바꾸는 코드는 `core/graph`의 순수 전이 함수와 그것을 적용하는 `core/store`의 한 메서드뿐이다. engine은 전이 함수를 호출할 뿐 상태 문자열을 직접 쓰지 않는다.
 - **동시성 원시는 셋뿐.** `sync.Mutex`, `context`, 채널. 전역 변수 상태 금지. goroutine은 engine과 process 출력 drain에서만 만든다. 예외: `theora ui`(§17.11)의 HTTP 서버·SSE·wake 접속 유지·Telegram polling·Telegram 알림 판정·로그인·시작한 엔진의 `Wait`, `theora run` 자식의 한도 새로고침 조회 하나(§17.11-3), `theora run` 부모가 띄운 UI의 `Wait` 하나(§17.11-1).
-- **시간은 주입한다.** `time.Now`·`time.Sleep` 직접 호출은 `core/engine`·`core/agent`·`core/briefer`에서 금지이며 `Clock` 인터페이스를 받는다. 테스트는 가짜 시계를 쓴다.
+- **시간은 주입한다.** `time.Now`·`time.Sleep` 직접 호출은 `core/engine`·`core/agent`·`core/briefer`·`core/release`에서 금지이며 `Clock` 인터페이스를 받는다. 테스트는 가짜 시계를 쓴다.
 - **플랫폼 분기는 process 종료에만.** `//go:build` 또는 `runtime.GOOS` 분기는 `core/gate/process_*.go`에서 자식 프로세스 그룹 시작·종료에만 허용한다. agent의 `run` tool도 이 코드를 쓴다. 유일한 추가 예외는 `cmd/theora/lock_unix.go`·`lock_windows.go`의 pid 생존 검사(`run.lock`, §17.11의 `parent.pid`·`ui.pid`)다(§10; 표준 라이브러리에 플랫폼 중립 생존 검사가 없다). 그 밖의 production·test 파일에서 금지다. **`_windows_test.go`·`_linux_test.go`는 금지**다. 모든 테스트는 Linux와 Windows 양쪽에서 통과해야 한다.
 - **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
 - **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지).
@@ -199,7 +201,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 3. `core/store/schema.sql`의 `CREATE TABLE` 수 ≤ 8.
 4. `core/**`에 `_windows_test.go`, `_linux_test.go`, `_darwin_test.go`가 없고, 테스트 파일에 `//go:build`가 없다.
 5. §3.2 금지 어휘가 `core/**`·`cmd/theora/**`의 식별자·파일명에 없다 (go/ast 식별자 순회, 문자열 리터럴·주석은 제외, 부분 문자열 일치, 대소문자 무시; universe scope의 builtin `recover`는 제외).
-6. `core/engine`·`core/agent`·`core/briefer`에 `time.Now(`·`time.Sleep(` 호출이 없다.
+6. `core/engine`·`core/agent`·`core/briefer`·`core/release`에 `time.Now(`·`time.Sleep(` 호출이 없다.
 7. `go.mod`의 직접 의존이 `modernc.org/sqlite`, `golang.org/x/sys`의 부분집합이다.
 
 ## 4. 실행 모델
@@ -2713,9 +2715,11 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
 
 3. **import 방향 (§2.2, `core/policy`).** Task 1 뒤 `cmd/theora → … , briefer`, `engine → … , briefer`, `briefer → codex, gate, graph, store` (`codex`는 `EventSummary`의 `codex.Response`, `gate`는 옮기는 `log_test.go`의 `gate.CommandResult`. policy는 테스트 파일의 import도 검사한다). Task 2 뒤 `engine → … , release`, `release → agent, gate, graph, store`. 역방향(`briefer`·`release` → `engine`)과 `cmd/theora → release`는 금지다. §3.2의 `time.Now`·`time.Sleep` 금지와 §3.4-6 검사는 `core/briefer`·`core/release`에도 적용한다 (engine에서 옮긴 코드다).
 
-4. **예산 (§3.1, `core/policy`).** 패키지 수는 Task 1에서 11, Task 2에서 12. 각 Task는 `core/<pkg>` 하나의 상한을 분할 뒤 가장 큰 패키지(engine)의 측정값으로 **내리고**(분할로 줄인 몫이 다음 기능에 말없이 다시 쓰이지 않게. 다음 기능은 지금처럼 측정값으로 올린다), `core/**` 합계 상한은 측정값으로 고친다 (파일 머리·import 줄만큼 늘 수 있으며 19,663+60을 넘으면 그 Task가 잘못 옮긴 것이다). 예상: engine Task 1 뒤 약 7,840, Task 2 뒤 약 7,640.
+4. **예산 (§3.1, `core/policy`).** 패키지 수는 Task 1에서 11, Task 2에서 12. 각 Task는 `core/<pkg>` 하나의 상한을 분할 뒤 가장 큰 패키지(engine)의 측정값으로 **내리고**(분할로 줄인 몫이 다음 기능에 말없이 다시 쓰이지 않게. 다음 기능은 지금처럼 측정값으로 올린다), `core/**` 합계 상한은 측정값으로 고친다 (파일 머리·import 줄만큼 늘 수 있으며 Task 시작 시점 base 측정값+60을 넘으면 그 Task가 잘못 옮긴 것이다). 예상: engine Task 1 뒤 약 7,840, Task 2 뒤 약 7,640.
 
 **Task 1 분할 뒤 측정.** `core/engine` production 7,891 logical lines, `core/briefer` 447, `core/**` 합계 19,723, 패키지 수 11. 이전 상한: 패키지 8,321, 합계 19,707, 패키지 수 10 (§17.44 포함 base).
+
+**Task 2 분할 뒤 측정.** `core/engine` production 7,692 logical lines, `core/release` 160, `core/gate` 326, `core/**` 합계 19,732, 패키지 수 12. 이전 상한: 패키지 7,891, 합계 19,723, 패키지 수 11. Task 시작 시점 base 합계 19,723 대비 +9 (허용 증가 기준 19,723+60=19,783 이하).
 
 **완료 조건.**
 - Task 1: `TestPacketWithoutEngine`(`core/briefer`: `t.TempDir()`의 `store.Open`에 Goal 하나·Task 하나를 넣고 고정 `Now`·`State` `{"x":1}`·호출 수를 세는 `HandedOver`로 `Packet`을 부르면 `# Briefing`·`Now: <Now의 RFC3339 UTC>`·`run.state: {"x":1}`·그 Task 행·`# Finish`가 있다), `TestActionsTellWakesOnce`(같은 store에서 `StartRun`으로 run이 하나 있는 Task에 같은 `ID`로 `Tell` 두 번: 첫 응답 `전달했습니다`·두 번째 `이미 전달됨`, `Wake`는 한 번, 예약 briefing Task를 가리키는 ref는 오류이고 `Wake`를 부르지 않는다), `brief_log_test.go`를 옮긴 `core/briefer/log_test.go`(테스트 함수 이름 그대로), `TestPolicyImports`에 추가한 사례(`engine_briefer`·`command_briefer`·`briefer_codex` 허용, `briefer_engine` 금지).
@@ -2888,7 +2892,7 @@ release가 가장 느슨하고 engine이 쓰는 입구가 셋뿐이라 2단계�
    - **`goal close`**(§16.7-5)는 바뀌지 않는다: 닫은 Goal의 Task를 선행으로 둔 다른 Goal의 Task는 pending으로 남고 `waits`에 보인다. 그 Task를 진행시키려면 선행을 `task retry`로 다시 열거나, 뒤 Goal을 닫고 **새 Goal id로** `deps` 없이 다시 등록한다 (`CloseGoal`은 행을 지우지 않으므로 같은 id는 거부된다). Goal 상태(§4.2 파생값)와 release의 `finishedGoals` 판정(§17.9)은 바뀌지 않는다.
    - **Telegram·`theora log`**: 변경 없음.
 
-4. **예산 (§3.1).** 새 패키지·테이블 없음. `core/**`·`cmd/theora/**` 상한은 구현 Task가 측정값으로 고친다 (예상: graph +25, store +70(재구성 40), engine +15, cmd/theora +50). **측정:** `core/**` 19,874 (이전 19,723), `core/engine` 7,904 (이전 7,891), `cmd/theora/**` 7,438 (이전 7,376).
+4. **예산 (§3.1).** 새 패키지·테이블 없음. `core/**`·`cmd/theora/**` 상한은 구현 Task가 측정값으로 고친다 (예상: graph +25, store +70(재구성 40), engine +15, cmd/theora +50). **측정:** §17.43 Task 2 병합 뒤 `core/**` 19,883 (이전 통합 상한 19,732; 병합 전 측정 19,874), `core/engine` 7,705 (이전 통합 상한 7,692; 병합 전 측정 7,904), `cmd/theora/**` 7,438 (이전 7,376).
 
 **완료 조건.**
 - `core/graph`: `TestParseGoalSpecCrossGoalDeps`(`"other/t1"`은 `Edge{g, "other", "t1", "t2"}`, `"g/t1"`·`"a/b/c"`·`"/t1"`·`"other/"`는 `deps_format`에 path `$.tasks[i].deps[j]`, 같은 `other/t1` 둘은 `duplicate_edge`), `TestReadyWaitsForOtherGoal`(Goal B의 Task가 A/t1에 의존: A/t1이 ready면 B의 Task는 결과에 없고, done이면 있으며, 의존 수 정렬에 교차 edge가 센다 — 교차 선행 하나인 B/a와 같은 Goal 선행 하나인 B/z가 모두 만족되면 a가 앞이다. 선행이 `tasks`에 없으면 결과에 없다. 빈 `FromGoal`은 `GoalID`로 본다).
