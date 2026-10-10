@@ -11,6 +11,7 @@ import (
 )
 
 func checkMergedFixSync(t *testing.T) {
+	t.Parallel()
 	f, g := newMergedFix(t)
 	a := seedMergedBoundary(t, f)
 	openMergedImplement(t, f, a, true)
@@ -56,6 +57,7 @@ func finishMergedSync(t *testing.T, f *fixture, g *mergedCheck, a *attemptState,
 }
 
 func checkRoundOneSyncPacket(t *testing.T) {
+	t.Parallel()
 	f, _ := syncFixture(t)
 	seedRestartAttempt(t, f)
 	head := moveSyncHead(f, "upstream.txt", "new\n")

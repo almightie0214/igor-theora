@@ -124,6 +124,7 @@ func TestInheritMergesMovedHead(t *testing.T) {
 }
 
 func checkInheritMerge(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
@@ -367,7 +368,7 @@ func TestInheritMoveCompletesAfterInterrupt(t *testing.T) {
 	t.Parallel()
 	t.Run("rename", checkMoveAfterRename)
 	for _, cut := range []string{"note", "move", "owner", "outputs"} {
-		t.Run(cut, func(t *testing.T) { finishCut(t, cut) })
+		t.Run(cut, func(t *testing.T) { t.Parallel(); finishCut(t, cut) })
 	}
 	t.Run("ambiguous", checkAmbiguousRename)
 	t.Run("head", checkJournalHeadBehind)
@@ -375,6 +376,7 @@ func TestInheritMoveCompletesAfterInterrupt(t *testing.T) {
 }
 
 func checkMoveAfterRename(t *testing.T) {
+	t.Parallel()
 	f, task, base, toPath, toBranch, p := seedInterruptedMove(t)
 	r := openPrepare(t, f, task, toPath, base)
 	a := &attemptState{task: task, worktree: toPath, branch: toBranch, round: 1, runID: r, base: base}
@@ -517,6 +519,7 @@ func applyCut(t *testing.T, f *fixture, task graph.Task, cut, fromPath, toPath, 
 }
 
 func checkAmbiguousRename(t *testing.T) {
+	t.Parallel()
 	f, task, base, toPath, toBranch, p := seedPartialMove(t, "rename")
 	fromPath, fromBranch := f.e.taskTree(task, 1)
 	if out, err := exec.Command("git", "-C", f.dir, "branch", fromBranch, toBranch).CombinedOutput(); err != nil {
@@ -542,6 +545,7 @@ func checkAmbiguousRename(t *testing.T) {
 }
 
 func checkJournalHeadBehind(t *testing.T) {
+	t.Parallel()
 	f, task, path, base, child := seedChildCommit(t)
 	if out, err := exec.Command("git", "-C", path, "reset", "--hard", base).CombinedOutput(); err != nil {
 		t.Fatalf("reset source: %v\n%s", err, out)
@@ -566,6 +570,7 @@ func checkJournalHeadBehind(t *testing.T) {
 }
 
 func checkJournalOtherBranch(t *testing.T) {
+	t.Parallel()
 	f, task, base, _, _, _ := seedPartialMove(t, "note")
 	fromPath, _ := f.e.taskTree(task, 1)
 	toPath, toBranch := f.e.taskTree(task, 2)

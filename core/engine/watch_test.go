@@ -35,6 +35,7 @@ func watchRows(t *testing.T, f *fixture) []store.Run {
 }
 
 func TestBabysitterRoleOptIn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{task: f.task("t1"), worktree: f.dir, round: 1}
 	if f.e.agentSpec(f.ctx, a, "implementer").Watch != nil {
@@ -52,8 +53,10 @@ func TestBabysitterRoleOptIn(t *testing.T) {
 }
 
 func TestE2EWatchRunDuringImplement(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"ok", "nudge"} {
 		t.Run(action, func(t *testing.T) {
+			t.Parallel()
 			f := newWatchFixture(t, oneTask())
 			f.write("t1.txt", "before\n")
 			f.gitCmd("add", "t1.txt")
@@ -185,8 +188,10 @@ func watchAttempt(t *testing.T, f *fixture) *attemptState {
 }
 
 func TestWatchProviderFailureIsScoped(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []graph.Failure{graph.ProviderRejected, graph.ProviderUnavailable} {
 		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
 			f := newWatchFixture(t, oneTask())
 			a := watchAttempt(t, f)
 			f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -252,6 +257,7 @@ func assertWatchBackoff(t *testing.T, f *fixture, a *attemptState, watch func(co
 }
 
 func TestWatchRunDurationCap(t *testing.T) {
+	t.Parallel()
 	f := newWatchFixture(t, oneTask())
 	entered := make(chan struct{}, 1)
 	f.provider.set("t1/babysitter", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -276,6 +282,7 @@ func TestWatchRunDurationCap(t *testing.T) {
 }
 
 func TestResetClosesOpenWatchRun(t *testing.T) {
+	t.Parallel()
 	f := newWatchFixture(t, oneTask())
 	_, a := seedRestartAttempt(t, f)
 	appendRestartEvent(t, f, a.runID, agent.ModelResponse, response(codex.Item{Kind: "message", Role: "assistant", Text: "Inspecting task"}), f.clock.Now())
@@ -306,6 +313,7 @@ func TestResetClosesOpenWatchRun(t *testing.T) {
 }
 
 func TestWatchNoProgressClosesRun(t *testing.T) {
+	t.Parallel()
 	f := newWatchFixture(t, oneTask())
 	a := watchAttempt(t, f)
 	f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) { return response(), nil })
@@ -325,6 +333,7 @@ func TestWatchNoProgressClosesRun(t *testing.T) {
 }
 
 func TestWatchCancellationClosesRun(t *testing.T) {
+	t.Parallel()
 	f := newWatchFixture(t, oneTask())
 	a := watchAttempt(t, f)
 	ctx, cancel := context.WithCancel(f.ctx)

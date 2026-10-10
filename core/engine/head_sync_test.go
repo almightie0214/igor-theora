@@ -88,8 +88,10 @@ func seedSyncReviewFix(t *testing.T, f *fixture) *attemptState {
 }
 
 func TestRestartSyncsCleanHead(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []graph.Failure{graph.Interrupted, graph.ProviderUnavailable} {
 		t.Run(string(cause), func(t *testing.T) {
+			t.Parallel()
 			f, g := syncFixture(t)
 			first := seedSyncReviewFix(t, f)
 			before, old := first.base, first.candidate
@@ -134,6 +136,7 @@ func TestRestartSyncsCleanHead(t *testing.T) {
 		})
 	}
 	t.Run("same", func(t *testing.T) {
+		t.Parallel()
 		f, _ := syncFixture(t)
 		_, first := seedRestartAttempt(t, f)
 		a := restartSync(t, f)
@@ -151,6 +154,7 @@ func TestRestartSyncsCleanHead(t *testing.T) {
 }
 
 func checkSyncBeforeRequest(t *testing.T) {
+	t.Parallel()
 	f, _ := syncFixture(t)
 	seedSyncReviewFix(t, f)
 	head := moveSyncHead(f, "upstream.txt", "new\n")
@@ -171,8 +175,10 @@ func checkSyncBeforeRequest(t *testing.T) {
 }
 
 func TestRestartSyncConflictLeavesWorktree(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"conflict", "dirty", "pending_merge"} {
 		t.Run(state, func(t *testing.T) {
+			t.Parallel()
 			f, _ := syncFixture(t)
 			_, first := seedRestartAttempt(t, f)
 			path := filepath.Join(first.worktree, "base.txt")
