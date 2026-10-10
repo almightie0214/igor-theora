@@ -22,28 +22,28 @@ func codexHeaders() http.Header {
 
 func TestCodexQuotaFromHeaders(t *testing.T) {
 	hook := CodexOptions(nil).QuotaFromHeaders
-	q, ok := hook(codexHeaders())
-	if !ok || len(q.Windows) != 1 || q.Plan != "pro" || q.Credits != "123.4500" {
+	q, ok := hook(codexHeaders(), "")
+	if !ok || len(q.Windows) != 1 || q.Plan != "pro" || q.Credits != "123.4500" || q.CreditState != "usable" {
 		t.Fatal(q, ok)
 	}
 	w := q.Windows[0]
 	if w.Label != "1주" || w.UsedPercent != 1 || w.ResetsAt.Unix() != 1791374400 {
 		t.Fatal(w)
 	}
-	if _, ok := hook(http.Header{}); ok {
+	if _, ok := hook(http.Header{}, ""); ok {
 		t.Fatal("empty header changed quota")
 	}
 	for _, bad := range []string{"NaN", "Inf", "-1", "101", "bad"} {
 		h := codexHeaders()
 		h.Set("x-codex-primary-used-percent", bad)
-		if _, ok := hook(h); ok {
+		if q, _ := hook(h, ""); len(q.Windows) != 0 {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
 	h := codexHeaders()
 	h.Set("x-codex-credits-unlimited", "True")
 	h.Set("x-codex-primary-reset-at", "bad")
-	q, _ = hook(h)
+	q, _ = hook(h, "")
 	if q.Credits != "" || !q.Windows[0].ResetsAt.IsZero() {
 		t.Fatal(q)
 	}
@@ -56,17 +56,17 @@ func TestXAIQuotaFromHeaders(t *testing.T) {
 	h.Set("x-ratelimit-limit-tokens", "53000000")
 	h.Set("x-ratelimit-remaining-tokens", "53000000")
 	hook := XAIOptions().QuotaFromHeaders
-	q, ok := hook(h)
+	q, ok := hook(h, "")
 	if !ok || len(q.Windows) != 2 || q.Windows[0].Label != "요청" || q.Windows[0].UsedPercent != 50 || q.Windows[1].Label != "토큰" || q.Windows[1].UsedPercent != 0 || !q.Windows[0].ResetsAt.IsZero() {
 		t.Fatal(q)
 	}
 	h.Del("x-ratelimit-remaining-requests")
-	q, ok = hook(h)
+	q, ok = hook(h, "")
 	if !ok || len(q.Windows) != 1 || q.Windows[0].Label != "토큰" {
 		t.Fatal(q)
 	}
 	h.Set("x-ratelimit-limit-tokens", "0")
-	if _, ok := hook(h); ok {
+	if _, ok := hook(h, ""); ok {
 		t.Fatal("zero limit accepted")
 	}
 }

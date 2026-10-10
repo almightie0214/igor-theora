@@ -183,7 +183,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return engine.Deps{}, err
 	}
 	provider := newProvider()
-	provider.store = s
+	provider.useStore(ctx, s)
 	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
 		return engine.Deps{}, err
 	}
@@ -297,6 +297,12 @@ type fileProvider struct {
 	wake      string
 	now       func() time.Time
 	latest    func(context.Context, string) (string, error)
+	// Usage judgment (§17.39-3): the quota table's memory copy, credits.json,
+	// the current skip decisions per (account, model), and last query times.
+	quotas   map[string]codex.Quota
+	credits  creditsCache
+	skipping map[string]codex.QuotaWindow
+	queried  map[string]time.Time
 }
 
 type providerFile struct {
@@ -318,7 +324,8 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 	}
 	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), logger: logger, wake: wakeAddress, now: now,
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
-		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) }}
+		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
+		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
 	for _, name := range []string{"codex", "claude", "xai"} {
 		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
 	}
@@ -335,10 +342,10 @@ func (p *fileProvider) selectedClient(ctx context.Context, name string) (*codex.
 	if name == "" {
 		name = "codex"
 	}
-	file, key, until := p.nextAccount(name, nil)
+	file, key, blocked := p.nextAccount(name, "", nil)
 	if file == nil {
-		if !until.IsZero() {
-			return nil, name, &codex.ErrAccountExhausted{Until: until}
+		if blocked.usage {
+			return nil, name, &codex.ErrAccountExhausted{Until: blocked.until}
 		}
 		return nil, name, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
 	}
@@ -413,12 +420,18 @@ func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *p
 	}
 }
 
+// saveQuota merges response headers into the memory copy and, when changed,
+// into the store, then wakes the console.
 func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Quota) {
-	value := store.Quota{Plan: q.Plan, Credits: q.Credits}
-	for _, w := range q.Windows {
-		value.Windows = append(value.Windows, store.QuotaWindow{Label: w.Label, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, Severity: w.Severity})
+	p.mu.Lock()
+	current := p.quotas[provider]
+	current.Windows = append([]codex.QuotaWindow(nil), current.Windows...)
+	p.quotas[provider] = *codex.MergeQuota(&current, q)
+	p.mu.Unlock()
+	if p.store == nil {
+		return
 	}
-	changed, err := p.store.MergeQuota(ctx, provider, value, p.now())
+	changed, err := p.store.MergeQuota(ctx, provider, storedQuota(q), p.now())
 	if err != nil {
 		p.logger.Warn("save provider quota", "provider", provider, "error", err)
 		return

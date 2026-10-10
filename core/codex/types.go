@@ -113,6 +113,19 @@ func (e *ErrAccountExhausted) Error() string {
 	return fmt.Sprintf("account_exhausted until %s: %s", e.Until.UTC().Format(time.RFC3339), e.Body)
 }
 
+// ErrQuotaReached is a 429 caused by usage: a header window at 100% or a
+// Codex usage_limit_reached body. Quota holds the windows that 429 reported.
+type ErrQuotaReached struct {
+	Quota Quota
+	Body  string
+}
+
+func (e *ErrQuotaReached) Unwrap() error { return ErrProviderUnavailable }
+
+func (e *ErrQuotaReached) Error() string {
+	return fmt.Sprintf("quota_reached: %s", e.Body)
+}
+
 func (i Item) MarshalJSON() ([]byte, error) {
 	switch i.Kind {
 	case "reasoning":

@@ -12,13 +12,16 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Selection and state changes hold the provider mutex; model and refresh I/O
-// never do. The tried set belongs to this request, even if a reset time passes.
+// Selection and state changes hold the provider mutex; model, query, and
+// refresh I/O never do. The attempted set belongs to this request: an account
+// key after a rejection or model denial, an (account, model) pair after a
+// usage stop (§17.39-3), even if a reset time passes meanwhile.
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
 	attempted := make(map[string]bool)
+	var blocked blockedTargets
 	var result codex.Response
 	var err error
 	from, state := p.previousTarget(req)
@@ -27,30 +30,39 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
-		sent, file, key, until := p.nextModel(req, attempted)
+		sent, file, key := p.nextModel(req, attempted, &blocked)
 		if file == nil {
-			if !until.IsZero() {
-				return triedError(tried, result, &codex.ErrAccountExhausted{Until: until})
-			}
-			if len(attempted) == 0 {
-				err = &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", req.Provider, req.Provider)}
-			}
-			result.Tried = tried
-			return result, err
+			return noTarget(req, len(attempted) > 0, blocked, tried, result, err)
 		}
 		tried = appendFailed(tried, result)
-		attempted[key] = true
 		result, err = p.sendAccount(ctx, sent, file, key, from, state)
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
-		state = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
-		if state.State == "" {
+		var scope string
+		state, scope = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
+		if scope == "" {
 			result.Tried = tried
 			return result, err
 		}
+		blocked.usage = blocked.usage || state.State == "quota"
+		attempted[scope] = true
 		from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
 	}
+}
+
+// noTarget ends a Complete with no usable target left. Usage or model support
+// blocks win with the earliest known reset; otherwise the last rejection or
+// failed response stands, or not logged in when nothing was tried.
+func noTarget(req codex.Request, attempted bool, blocked blockedTargets, tried []codex.Tried, result codex.Response, err error) (codex.Response, error) {
+	if blocked.usage {
+		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until})
+	}
+	if !attempted {
+		err = &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", req.Provider, req.Provider)}
+	}
+	result.Tried = tried
+	return result, err
 }
 
 func (p *fileProvider) previousTarget(req codex.Request) (codex.TargetAccount, accountState) {
@@ -65,8 +77,8 @@ func (p *fileProvider) previousTarget(req codex.Request) (codex.TargetAccount, a
 		return codex.TargetAccount{}, accountState{}
 	}
 	state := p.state.Accounts[cache.Account]
-	if state.State != "rejected" {
-		state.State = "exhausted"
+	if state.State != "rejected" && state.State != "exhausted" {
+		state.State = "quota"
 	}
 	return codex.TargetAccount{Provider: strings.Split(cache.Account, "-")[0], Model: cache.Model, Account: cache.Account}, state
 }
@@ -82,21 +94,28 @@ func triedError(tried []codex.Tried, result codex.Response, err error) (codex.Re
 	return codex.Response{Tried: appendFailed(tried, result)}, err
 }
 
-func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (codex.Request, *providerFile, string, time.Time) {
+func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, blocked *blockedTargets) (codex.Request, *providerFile, string) {
 	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier}}, req.Fallback...)
-	var earliest time.Time
+	defer func() {
+		// A changed skip decision was logged under the mutex; wake outside it.
+		if blocked.changed {
+			blocked.changed = false
+			connectWake(p.wake)
+		}
+	}()
 	for _, target := range targets {
-		file, key, until := p.nextAccount(target.Provider, attempted)
+		file, key, seen := p.nextAccount(target.Provider, target.Model, attempted)
+		if seen.usage {
+			blocked.add(seen.until)
+		}
+		blocked.changed = blocked.changed || seen.changed
 		if file != nil {
 			req.Provider, req.Model, req.Effort, req.ServiceTier = target.Provider, target.Model, target.Effort, target.ServiceTier
 			req.Fallback = nil
-			return req, file, key, time.Time{}
-		}
-		if !until.IsZero() && (earliest.IsZero() || until.Before(earliest)) {
-			earliest = until
+			return req, file, key
 		}
 	}
-	return req, nil, "", earliest
+	return req, nil, ""
 }
 
 func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string, from codex.TargetAccount, state accountState) (codex.Response, error) {
@@ -132,21 +151,34 @@ func (p *fileProvider) targetSwitch(req codex.Request, from, to codex.TargetAcco
 
 // Apply observations to the account that sent the request, never to a newly
 // selected priority account. This also keeps quota ownership on the same key.
-func (p *fileProvider) accountResult(ctx context.Context, provider, key, model string, result codex.Response, err error) accountState {
-	if result.Quota != nil && p.store != nil {
+// The returned scope is "" when the result goes back to the caller, otherwise
+// the attempted key: the account, or "<account>\x00<model>" after a usage stop
+// that left only this target unusable. A usage stop never writes accounts.state.
+func (p *fileProvider) accountResult(ctx context.Context, provider, key, model string, result codex.Response, err error) (accountState, string) {
+	if result.Quota != nil {
 		p.saveQuota(ctx, key, *result.Quota)
 	}
 	p.noteModelUnsupported(provider, key, model, err)
 	state := accountOutcome(result, err, p.now())
-	if state.State == "" {
+	switch state.State {
+	case "":
 		if err == nil && result.Status != "failed" {
 			p.markAccountActive(provider, key)
 		}
-		return state
+		return state, ""
+	case "quota":
+		var reached *codex.ErrQuotaReached
+		if errors.As(err, &reached) && (len(reached.Quota.Windows) > 0 || reached.Quota.CreditState != "") {
+			p.saveQuota(ctx, key, reached.Quota)
+		}
+		if p.quotaRecheck(ctx, provider, key, model) {
+			return state, key
+		}
+		return state, key + "\x00" + model
 	}
 	p.mu.Lock()
 	// Rejection lasts for the child lifetime, including overlapping requests
-	// whose success or exhaustion arrives after the rejection was recorded.
+	// whose success or model denial arrives after the rejection was recorded.
 	if prior := p.state.Accounts[key]; prior.State == "rejected" {
 		state = prior
 	} else {
@@ -154,23 +186,36 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		p.saveAccountState()
 	}
 	p.mu.Unlock()
-	return state
+	return state, key
 }
 
-func (p *fileProvider) nextAccount(provider string, tried map[string]bool) (*providerFile, string, time.Time) {
+// nextAccount picks the first usable account of provider for model. Model
+// denial cooldowns and usage skips are reported with their reset; with no
+// model (start checks) usage is not judged.
+func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool) (*providerFile, string, blockedTargets) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var earliest time.Time
+	var blocked blockedTargets
+	now := p.now()
 	for _, key := range readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger) {
 		state := p.state.Accounts[key]
 		until, _ := time.Parse(time.RFC3339, state.Until)
-		if state.State == "exhausted" && until.After(p.now()) {
-			if earliest.IsZero() || until.Before(earliest) {
-				earliest = until
-			}
+		if state.State == "exhausted" && until.After(now) {
+			blocked.add(until)
 			continue
 		}
 		if state.State == "rejected" || tried[key] {
+			continue
+		}
+		if model != "" {
+			w, skip := p.quotaSkip(provider, key, model, now)
+			blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
+			if skip {
+				blocked.add(w.ResetsAt)
+				continue
+			}
+		}
+		if tried[key+"\x00"+model] {
 			continue
 		}
 		file := p.files[key]
@@ -179,42 +224,34 @@ func (p *fileProvider) nextAccount(provider string, tried map[string]bool) (*pro
 			file = &providerFile{path: filepath.Join(p.dir, accountFileName(provider, number, ".json"))}
 			p.files[key] = file
 		}
-		return file, key, time.Time{}
+		return file, key, blocked
 	}
-	return nil, "", earliest
+	return nil, "", blocked
 }
 
-// Exhaustion, model denial, rejection, and non-context failed responses permit switching.
+// accountOutcome classifies a result. Model denial is the only exhaustion
+// left (§17.39-3); usage stops are "quota" and never become account state.
 func accountOutcome(result codex.Response, err error, now time.Time) accountState {
 	state := accountState{At: now.UTC()}
 	var unsupported *codex.ErrModelUnsupported
-	var exhausted *codex.ErrAccountExhausted
+	var reached *codex.ErrQuotaReached
 	var rejected *codex.ErrProviderRejected
-	var until time.Time
 	switch {
 	case errors.As(err, &unsupported):
-		state.State, state.Reason, until = "exhausted", "model_unsupported: "+unsupported.Body, now.Add(time.Hour)
-	case errors.As(err, &exhausted):
-		state.State, state.Reason, until = "exhausted", exhausted.Body, exhausted.Until
+		state.State, state.Reason = "exhausted", "model_unsupported: "+unsupported.Body
+		state.Until = now.Add(time.Hour).UTC().Format(time.RFC3339)
+	case errors.As(err, &reached):
+		state.State, state.Reason = "quota", reached.Body
 	case errors.As(err, &rejected):
 		state.State, state.Reason = "rejected", rejected.Body
 	case err == nil && result.Status == "failed" && result.ErrorCode != "context_length_exceeded":
 		state.State, state.Reason = "rejected", result.Error
 		switch result.ErrorCode {
 		case "usage_limit_reached", "rate_limit_exceeded", "insufficient_quota":
-			state.State = "exhausted"
+			state.State = "quota"
 		}
 	default:
 		return accountState{}
-	}
-	if state.State == "exhausted" {
-		if until.IsZero() {
-			until = now.Add(10 * time.Minute)
-		}
-		if until.After(now.Add(time.Hour)) {
-			until = now.Add(time.Hour)
-		}
-		state.Until = until.UTC().Format(time.RFC3339)
 	}
 	state.Reason = accountDetail(state.Reason)
 	return state

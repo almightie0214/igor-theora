@@ -99,24 +99,21 @@ func (s *childSignals) refresh() {
 			ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 			q, err := s.query(ctx, key)
 			cancel()
-			if err != nil {
-				message, _ := codex.Redact(err.Error()).(string)
-				_ = s.store.SaveQuotaError(s.ctx, key, strings.NewReplacer("\n", " ", "\r", " ").Replace(message), s.now())
-			} else {
-				_ = s.store.SaveQuota(s.ctx, key, storedQuota(q), s.now())
-			}
+			saveQueried(s.ctx, s.store, key, q, err, s.now())
 		}
 	}
 }
 
 func storedQuota(q codex.Quota) store.Quota {
-	value := store.Quota{Plan: q.Plan, Credits: q.Credits}
+	value := store.Quota{Plan: q.Plan, Credits: q.Credits, CreditState: q.CreditState}
 	for _, w := range q.Windows {
 		value.Windows = append(value.Windows, store.QuotaWindow{Label: w.Label, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, Severity: w.Severity})
 	}
 	return value
 }
 
+// quota queries one account. Success and failure both count as its last query
+// (§17.39-3), and success replaces the memory copy as SaveQuota does.
 func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, error) {
 	name, _, _ := strings.Cut(key, "-")
 	_, number, ok := accountNumberFromKey(name, key)
@@ -127,6 +124,7 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 		return codex.Quota{}, err
 	}
 	p.mu.Lock()
+	p.queried[key] = p.now()
 	file := p.files[key]
 	if file == nil {
 		file = &providerFile{path: filepath.Join(p.dir, accountFileName(name, number, ".json"))}
@@ -138,5 +136,9 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 		return codex.Quota{}, err
 	}
 	p.updateUserAgent(ctx, name, file)
-	return client.Quota(ctx)
+	q, err := client.Quota(ctx)
+	if err == nil {
+		p.keepQueried(key, q)
+	}
+	return q, err
 }
