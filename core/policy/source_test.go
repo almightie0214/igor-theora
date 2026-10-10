@@ -91,11 +91,12 @@ func allowedImport(module, from, target string) bool {
 	if strings.HasPrefix(target, module+"/core/") {
 		to := strings.TrimPrefix(target, module+"/")
 		directions := map[string][]string{
-			"cmd/theora":  {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude"},
-			"core/claude": {"codex"},
-			"core/engine": {"graph", "store", "gitops", "gate", "codex", "agent", "config"},
-			"core/agent":  {"codex", "gate"},
-			"core/store":  {"graph"},
+			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer"},
+			"core/claude":  {"codex"},
+			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer"},
+			"core/briefer": {"codex", "gate", "graph", "store"},
+			"core/agent":   {"codex", "gate"},
+			"core/store":   {"graph"},
 		}
 		// External tests may import the package they test.
 		if from == to {
@@ -216,7 +217,7 @@ func checkClock(root string) error {
 	}
 	for path, file := range files {
 		dir := filepath.ToSlash(filepath.Dir(path))
-		if dir != "core/engine" && dir != "core/agent" {
+		if dir != "core/engine" && dir != "core/agent" && dir != "core/briefer" {
 			continue
 		}
 		for _, spec := range file.Imports {

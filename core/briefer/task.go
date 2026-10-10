@@ -1,4 +1,4 @@
-package engine
+package briefer
 
 import (
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -10,17 +10,17 @@ func briefExcerpt(text string, n int) string {
 	return string(r[:min(n, len(r))])
 }
 
-func (b briefActions) taskView(task graph.Task, before, after []string, runs []store.Run) (string, error) {
-	s := b.e.deps.Store
-	tasks, err := s.Tasks(b.ctx, task.GoalID)
+func (b Actions) taskView(task graph.Task, before, after []string, runs []store.Run) (string, error) {
+	s := b.Store
+	tasks, err := s.Tasks(b.Ctx, task.GoalID)
 	if err != nil {
 		return "", err
 	}
-	times, err := s.TaskTimes(b.ctx)
+	times, err := s.TaskTimes(b.Ctx)
 	if err != nil {
 		return "", err
 	}
-	goals, err := s.Goals(b.ctx)
+	goals, err := s.Goals(b.Ctx)
 	if err != nil {
 		return "", err
 	}

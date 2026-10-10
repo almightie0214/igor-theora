@@ -64,6 +64,10 @@ func TestPolicyImports(t *testing.T) {
 		{"command", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/engine\""}, ""},
 		{"claude_codex", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/codex\""}, ""},
 		{"command_claude", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/claude\""}, ""},
+		{"engine_briefer", map[string]string{"core/engine/a.go": "package engine\nimport _ \"example.org/project/core/briefer\""}, ""},
+		{"command_briefer", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/briefer\""}, ""},
+		{"briefer_codex", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/codex\""}, ""},
+		{"briefer_engine", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/engine\""}, "forbidden import"},
 		{"codex_claude", map[string]string{"core/codex/a.go": "package codex\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
 		{"claude_agent", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"agent_claude", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
@@ -94,10 +98,10 @@ func TestPolicyLineBudget(t *testing.T) {
 		packages, lines, command int
 		want                     string
 	}{
-		{"boundary", 2, 8321, 7376, ""},
-		{"package_limit", 1, 8322, 0, "logical lines > 8321"},
-		{"total_limit", 6, 3285, 0, "logical lines > 19707"},
-		{"package_count", 11, 1, 0, "packages > 10"},
+		{"boundary", 2, 7891, 7376, ""},
+		{"package_limit", 1, 7892, 0, "logical lines > 7891"},
+		{"total_limit", 6, 3288, 0, "logical lines > 19723"},
+		{"package_count", 12, 1, 0, "packages > 11"},
 		{"command_limit", 1, 1, 7377, "logical lines > 7376"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -179,6 +183,8 @@ func TestPolicyNoDirectClock(t *testing.T) {
 		{"injected", map[string]string{"core/engine/a.go": "package engine\nfunc f(clock interface { Now() int }) int { return clock.Now() }"}, ""},
 		{"text", map[string]string{"core/agent/a.go": "package agent\nconst Text = \"time.Now()\""}, ""},
 		{"now", map[string]string{"core/engine/a.go": "package engine\nimport \"time\"\nvar At = time.Now()"}, "direct time call"},
+		{"briefer_now", map[string]string{"core/briefer/a.go": "package briefer\nimport \"time\"\nvar At = time.Now()"}, "direct time call"},
+		{"briefer_sleep", map[string]string{"core/briefer/a.go": "package briefer\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"sleep", map[string]string{"core/agent/a.go": "package agent\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"alias", map[string]string{"core/engine/a.go": "package engine\nimport clock \"time\"\nvar At = (clock.Now)()"}, "direct time call"},
 		{"dot", map[string]string{"core/agent/a.go": "package agent\nimport . \"time\"\nfunc f() { Sleep(1) }"}, "direct time call"},

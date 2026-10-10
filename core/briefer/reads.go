@@ -1,4 +1,4 @@
-package engine
+package briefer
 
 import (
 	"context"
@@ -12,10 +12,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-type briefActions struct {
-	ctx context.Context
-	e   *Engine
-	id  int64
+type Actions struct {
+	Ctx   context.Context
+	Store *store.Store
+	ID    int64
+	Wake  func()
 }
 
 func briefTaskRef(name string) (graph.TaskRef, error) {
@@ -38,17 +39,17 @@ func briefCut(text string, n int) string {
 	return text
 }
 
-func (b briefActions) Task(name string) (string, error) {
+func (b Actions) Task(name string) (string, error) {
 	ref, err := briefTaskRef(name)
 	if err != nil {
 		return "", err
 	}
-	task, err := b.e.deps.Store.Task(b.ctx, ref)
+	task, err := b.Store.Task(b.Ctx, ref)
 	if err != nil {
 		return "", err
 	}
 	task.Spec = briefExcerpt(task.Spec, 2000)
-	edges, err := b.e.deps.Store.Edges(b.ctx, ref.GoalID)
+	edges, err := b.Store.Edges(b.Ctx, ref.GoalID)
 	if err != nil {
 		return "", err
 	}
@@ -61,22 +62,22 @@ func (b briefActions) Task(name string) (string, error) {
 			after = append(after, edge.To)
 		}
 	}
-	runs, err := b.e.deps.Store.Runs(b.ctx, ref, nil)
+	runs, err := b.Store.Runs(b.Ctx, ref, nil)
 	if err != nil {
 		return "", err
 	}
 	return b.taskView(task, before, after, runs)
 }
 
-func (b briefActions) Log(name string, limit int) (string, error) {
+func (b Actions) Log(name string, limit int) (string, error) {
 	ref, err := briefTaskRef(name)
 	if err != nil {
 		return "", err
 	}
-	if _, err := b.e.deps.Store.Task(b.ctx, ref); err != nil {
+	if _, err := b.Store.Task(b.Ctx, ref); err != nil {
 		return "", err
 	}
-	entries, err := b.e.deps.Store.LatestTaskLog(b.ctx, ref)
+	entries, err := b.Store.LatestTaskLog(b.Ctx, ref)
 	if err != nil {
 		return "", err
 	}
@@ -90,14 +91,14 @@ func (b briefActions) Log(name string, limit int) (string, error) {
 	sort.Slice(events, func(i, j int) bool { return events[i].Seq < events[j].Seq })
 	var out strings.Builder
 	for _, event := range events[max(0, len(events)-limit):] {
-		label, text := BriefEventSummary(event)
+		label, text := EventSummary(event)
 		fmt.Fprintf(&out, "%d %s %s %s\n", event.Seq, event.At.Format("2006-01-02T15:04:05Z07:00"), label, text)
 	}
 	return out.String(), nil
 }
 
-func (b briefActions) Usage(goal string) (string, error) {
-	rows, err := b.e.deps.Store.Usage(b.ctx, goal)
+func (b Actions) Usage(goal string) (string, error) {
+	rows, err := b.Store.Usage(b.Ctx, goal)
 	if err != nil {
 		return "", err
 	}
@@ -120,18 +121,18 @@ func (b briefActions) Usage(goal string) (string, error) {
 	return out.String(), nil
 }
 
-func (b briefActions) Tell(name, text string) (string, error) {
+func (b Actions) Tell(name, text string) (string, error) {
 	ref, err := briefTaskRef(name)
 	if err != nil {
 		return "", err
 	}
-	added, err := b.e.deps.Store.TellOnce(b.ctx, ref, text, "human", fmt.Sprintf("briefing:%d", b.id))
+	added, err := b.Store.TellOnce(b.Ctx, ref, text, "human", fmt.Sprintf("briefing:%d", b.ID))
 	if err != nil {
 		return "", err
 	}
 	if !added {
 		return "이미 전달됨", nil
 	}
-	b.e.Wake()
+	b.Wake()
 	return "전달했습니다", nil
 }

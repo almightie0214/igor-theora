@@ -1,4 +1,4 @@
-package engine
+package briefer
 
 import (
 	"encoding/json"
@@ -12,8 +12,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// BriefEventSummary is shared by the console and the briefer's log tool.
-func BriefEventSummary(event store.Event) (string, string) {
+// EventSummary is shared by the console and the briefer's log tool.
+func EventSummary(event store.Event) (string, string) {
 	label, text := event.Kind, briefCut(event.Payload, 160)
 	switch event.Kind {
 	case "model_request":

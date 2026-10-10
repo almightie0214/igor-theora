@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/briefer"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -47,7 +48,7 @@ func TestBriefLogAfterRetry(t *testing.T) {
 			if err := f.db.AppendEvent(f.ctx, old, "note", `{"text":"old late note"}`, f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
-			actions := briefActions{ctx: f.ctx, e: f.e, id: 1}
+			actions := briefer.Actions{Ctx: f.ctx, Store: f.db, ID: 1, Wake: f.e.Wake}
 			text, err := actions.Log("g1/t1", 100)
 			if err != nil {
 				t.Fatal(err)
