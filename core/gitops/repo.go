@@ -12,13 +12,54 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const outputLimit = 1 << 20
 
 // Repo refers to a primary, non-bare repository and its integration branch.
 // The engine serializes integration operations.
-type Repo struct{ path, branch string }
+type Repo struct {
+	path, branch string
+	refs         *refNames
+}
+
+// refNames remembers branch names that passed check-ref-format. Copies of a
+// Repo share it; a failed name is never stored and is checked again.
+type refNames struct {
+	mu    sync.Mutex
+	valid map[string]bool
+}
+
+// checkRef validates refs/heads/<branch>, asking Git only for a new name.
+func (r *Repo) checkRef(ctx context.Context, branch string) error {
+	r.refs.mu.Lock()
+	known := r.refs.valid[branch]
+	r.refs.mu.Unlock()
+	if known {
+		return nil
+	}
+	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+		return err
+	}
+	r.refs.mu.Lock()
+	r.refs.valid[branch] = true
+	r.refs.mu.Unlock()
+	return nil
+}
+
+// WithBranch returns a Repo for the same validated repository on another
+// branch. Only the branch name and its commit are checked; r is unchanged.
+func (r *Repo) WithBranch(ctx context.Context, branch string) (*Repo, error) {
+	next := &Repo{path: r.path, branch: branch, refs: r.refs}
+	if err := next.checkRef(ctx, branch); err != nil {
+		return nil, err
+	}
+	if _, err := next.Head(ctx); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
 
 // Open validates the repository without changing its refs or working files.
 func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
@@ -30,7 +71,7 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("physical project path: %w", err)
 	}
-	r := &Repo{path: path, branch: branch}
+	r := &Repo{path: path, branch: branch, refs: &refNames{valid: map[string]bool{}}}
 	version, err := r.run(ctx, path, nil, nil, "--version")
 	if err != nil {
 		return nil, err
@@ -59,7 +100,7 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 	if !info.IsDir() {
 		return nil, errors.New("linked worktree cannot be a project root")
 	}
-	if _, err := r.run(ctx, path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+	if err := r.checkRef(ctx, branch); err != nil {
 		return nil, err
 	}
 	if _, err := r.Head(ctx); err != nil {

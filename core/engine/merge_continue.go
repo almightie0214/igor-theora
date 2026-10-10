@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -64,7 +63,7 @@ func (e *Engine) moveMergedTree(ctx context.Context, a *attemptState) error {
 	if a.mergedTree == nil {
 		return nil
 	}
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
+	repo, err := e.repo(ctx, a.branch)
 	if err == nil {
 		err = repo.FastForwardTask(ctx, a.worktree, a.mergedTree.Next.Candidate, a.mergedTree.PreviousCandidate)
 	}

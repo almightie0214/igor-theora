@@ -1,0 +1,20 @@
+{
+  "id": "p2-git-spawns",
+  "title": "git 프로세스 줄이기 (§17.41)",
+  "summary": "engine이 단계마다 gitops.Open으로 git을 다섯 번 띄우던 것을, 한 번 연 저장소를 branch만 바꿔 다시 쓰고 통과한 ref 이름을 기억해 한 번으로 줄인다. engine 테스트와 운영 engine 모두의 git 수를 줄인다 (§17.41)",
+  "spec": "설계는 DESIGN §17.41이며 범위·완료 조건·변경 허용 경로는 그 절이 정본이다. 배경: engine 테스트 패키지가 git을 28,204번 띄우고 그중 gitops.Open이 1,846번(한 번에 git 다섯)이며, Windows에서는 프로세스 생성과 Defender 검사로 CPU가 포화된다. 식별자·파일 이름에 core/policy 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 쓰지 않는다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다. vet·전체 테스트는 gate가 돌리므로 implementer는 자기가 쓰거나 바꾼 테스트와 go test ./core/gitops만 돌린다. 테스트는 운영 .theora/config·.theora/data와 실제 provider 네트워크를 쓰지 않는다. round 1(새 attempt 포함)의 submit dispositions는 빈 배열 []이다. §3.1 상한을 넘으면 같은 PR에서 상한을 올리고 core/policy의 값을 고친다(쪼개지 않는다).",
+  "tasks": [
+    {
+      "id": "repo-reuse",
+      "title": "검증한 저장소를 branch만 바꿔 다시 쓰기",
+      "spec": "읽을 DESIGN 절: §17.41 전체(정본), §3.1·§3.2, §9(gitops 규칙). 규칙: (1) core/gitops: Repo에 refs *refNames(sync.Mutex와 map[string]bool)를 두고 Open이 만든다. 새 (*Repo).checkRef(ctx, branch)가 check-ref-format refs/heads/<branch>를 통과한 이름만 기억하고, Open·AddWorktree·Upstream·Push·PushCommit·Fetch의 check-ref-format 호출을 모두 이것으로 바꾼다. 실패는 기억하지 않는다. (2) 새 (*Repo).WithBranch(ctx, branch) (*Repo, error): 같은 path·refs에 branch만 바꾼 새 Repo를 돌려주고 checkRef와 Head만 검사한다. 원본은 바꾸지 않는다. (3) core/engine: Engine에 opened *gitops.Repo와 repoMu sync.Mutex(e.mu와 따로)를 두고 새 repo.go의 e.repo(ctx, branch)가 처음 부를 때 gitops.Open(ctx, e.deps.ProjectPath, e.deps.Branch)을 한 번 해 두고(실패하면 두지 않는다) opened.WithBranch(ctx, branch)를 돌려준다. capture_sync.go·conflict.go(셋)·conflict_entry.go·conflict_markers.go·head_sync.go·inherit.go(둘)·merge_continue.go·restart.go·restart_stages.go의 gitops.Open(ctx, e.deps.ProjectPath, <branch>) 12곳을 e.repo(ctx, <branch>)로 바꾸고 쓰지 않게 된 gitops import만 정리한다. Deps.Git·cmd/theora는 바꾸지 않는다. 완료 조건 테스트 이름과 단언은 §17.41을 따른다.",
+      "deps": [],
+      "touches": [
+        "core/gitops/",
+        "core/engine/",
+        "core/policy/",
+        "docs/core/DESIGN.md"
+      ]
+    }
+  ]
+}

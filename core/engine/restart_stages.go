@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -95,7 +94,7 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 	if selected, err := e.captureSyncEntry(ctx, a, last); selected || err != nil {
 		return err
 	}
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
+	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
 	}

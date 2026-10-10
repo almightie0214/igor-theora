@@ -49,7 +49,7 @@ func (e *Engine) captureConflictHead(ctx context.Context, a *attemptState, cause
 	if !errors.Is(cause, gitops.ErrNothingToCommit) || a.conflictTree == nil {
 		return false, nil
 	}
-	repo, err := gitops.Open(ctx, e.deps.ProjectPath, a.branch)
+	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return false, err
 	}

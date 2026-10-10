@@ -13,7 +13,7 @@ func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error
 	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
 		return "", false, errors.New("branch starts with an option or force marker")
 	}
-	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+	if err := r.checkRef(ctx, branch); err != nil {
 		return "", false, err
 	}
 	out, err := r.run(ctx, r.path, nil, nil, "for-each-ref", "--format=%(refname) %(upstream:remotename)", "refs/heads/"+branch)
@@ -49,7 +49,7 @@ func (r *Repo) Push(ctx context.Context, remote, branch string) error {
 	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
 		return errors.New("branch starts with an option or force marker")
 	}
-	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+	if err := r.checkRef(ctx, branch); err != nil {
 		return err
 	}
 	_, err := r.run(ctx, r.path, nil, pushEnvironment, "push", "--", remote, branch)
@@ -70,7 +70,7 @@ func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) er
 	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
 		return errors.New("branch starts with an option or force marker")
 	}
-	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+	if err := r.checkRef(ctx, branch); err != nil {
 		return err
 	}
 	refspec := commit + ":refs/heads/" + branch
