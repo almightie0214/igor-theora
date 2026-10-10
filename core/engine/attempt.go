@@ -51,6 +51,7 @@ type attemptState struct {
 	headNote                                  *headSyncNote
 	captureSync                               *captureSyncNote
 	packetBase                                string
+	lessons                                   string
 	job                                       *job
 }
 

@@ -45,6 +45,7 @@ type Git interface {
 	StashCheckout(context.Context, string) error
 	UpdateBranch(context.Context, string, string) error
 	FastForwardCheckout(context.Context, string, string, string) error
+	BaseTreeFiles(context.Context, string) ([]string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
 	ChangedFiles(context.Context, string, string) ([]string, error)
 	DiffStat(context.Context, string, string) ([]byte, error)
@@ -95,6 +96,7 @@ type Deps struct {
 	Gate                                  Gate
 	Hosting                               Hosting
 	ReleaseBranch                         string
+	Judge                                 Judge
 	Provider                              agent.Provider
 	Clock                                 Clock
 	Limits                                Limits

@@ -34,6 +34,14 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	// Invalid or missing definitions fail in the gate stage, not prepare.
 	definition, _ := e.loadGate(ctx, a.base)
 	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.deps.RunAllow
+	base := a.packetBase
+	if base == "" {
+		base = a.base
+	}
+	a.lessons = e.readLessons(ctx, a, base)
+	if a.stage != "prepare" {
+		e.fillRelevant(ctx, a)
+	}
 	edges, err := e.deps.Store.Edges(ctx, a.task.GoalID)
 	if err != nil {
 		return err
@@ -85,6 +93,7 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 	if role == "implementer" {
 		spec.Watch = e.watchCallback(a, spec.OutputDir)
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
+		spec.Lessons = a.lessons
 		spec.Continued = a.continuedFrom != 0 || a.outputOnly
 		spec.Limits.MaxTotalTokens -= a.spentTokens
 		spec.Limits.MaxRunDuration -= a.spentDuration

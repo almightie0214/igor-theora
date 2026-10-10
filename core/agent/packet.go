@@ -20,6 +20,7 @@ type PacketInput struct {
 	PriorFindings                                          []Finding
 	Dispositions                                           []Disposition
 	OutsideTouches                                         []string
+	RelevantFiles                                          string
 }
 
 type PacketDependency struct{ Title, MergedCommit string }
@@ -53,6 +54,9 @@ func BuildPacket(in PacketInput) string {
 				fmt.Fprintf(&b, "- %s\n", path)
 			}
 		}
+	}
+	if in.Role == "implementer" && in.Round <= 1 && in.RelevantFiles != "" {
+		fmt.Fprintf(&b, "\n# Relevant files\n\n%s\n", in.RelevantFiles)
 	}
 	if p := in.Previous; p != nil {
 		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n", p.Failure, p.Summary)

@@ -128,6 +128,9 @@ func prepareSpec(s Spec) (Spec, error) {
 	default:
 		s.Instructions += "\n\n" + toolInstructions
 	}
+	if s.Role == "implementer" && s.Lessons != "" {
+		s.Instructions += "\n\n" + s.Lessons
+	}
 	return s, nil
 }
 
@@ -438,7 +441,7 @@ func (l *loop) progress(call codex.Item) error {
 	return l.emit(Note, map[string]string{"message": "repeated identical tool calls"})
 }
 
-const toolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Tool denials are returned as results. End with submit (implementer) or submit_review (reviewer); ask_user ends an implementer run when an operator decision is needed. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason."
+const toolInstructions = "Use the provided JSON tools. Put independent calls (several reads, searches or edits) in one response; they run in order. Paths are relative to your worktree; never access .git or .theora. Tool denials are returned as results. End with submit (implementer) or submit_review (reviewer); ask_user ends an implementer run when an operator decision is needed. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason."
 
 // elideInput copies the slice so the caller's prior conversation is not mutated.
 func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {

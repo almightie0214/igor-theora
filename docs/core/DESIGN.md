@@ -109,7 +109,7 @@ core/graph/            Goal·Task·edge 모델, DAG 검증, ready 계산, 상태
 core/store/            SQLite open·schema·쿼리. graph 타입을 저장한다.
 core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI를 실행한다. release PR은 gh CLI로 연다 (§17.9).
 core/gate/             merge gate(§16.6) 명령 실행과 출력 캡처. 언어를 모른다.
-core/codex/            인증 파일·refresh·OAuth PKCE·device 로그인·CLI 버전 조회(§17.12)·bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI). Provider 인터페이스의 구현.
+core/codex/            인증 파일·refresh·OAuth PKCE·device 로그인·CLI 버전 조회(§17.12)·bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI)·System One 판정 클라이언트(§17.35-3). Provider 인터페이스의 구현.
 core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§16.4).
 core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
 core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
@@ -119,6 +119,7 @@ roles/reviewer/        독립 리뷰 역할 계약 agent.md (§12).
 roles/maestro/         읽기 전용 운영·조율 역할 계약 agent.md (§12, §17.5).
 roles/babysitter/      implement run 방향 감독 역할 계약 agent.md (§12, §17.28).
 theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `theora gate` exit 0이다.
+theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. implementer instructions 끝에 붙는다 (§17.35-1).
 ```
 
 패키지 수는 `core/` 아래 **10개 이하**다. §16.4의 `core/claude`로 10개가 찬다. 새 패키지가 필요하면 이 문서를 먼저 고친다.
@@ -154,9 +155,9 @@ config, graph, gitops, gate, codex → (core 내부 import 없음)
 
 | 대상 | 상한 |
 | --- | ---: |
-| `core/**` production logical lines 합계 | 18,089 (§17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
-| `core/<pkg>` 하나의 production logical lines | 7,225 (§17.32-5 head-sync. 반복 중단 복원 포함 engine 측정 7,225. 이전 상한 6,896. §17.32-5 conflict-round. engine 측정 6,896. 이전 상한 6,500. §17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
-| `cmd/theora/**` production logical lines | 6,616 (§17.34-1 model-windows. 세 provider 카탈로그 보관·병합·조회 전 provider 검증 포함 측정 6,616. 이전 상한 6,586. 설정 모델 목록의 토큰 만료 재조회. 측정 6,586. 이전 상한 6,544. §17.32-5 head-sync. 콘솔 충돌 run 머리줄 포함 측정 6,544. 이전 상한 6,537. §17.33 log-model. 측정 6,537. 이전 상한 6,483. §17.31-4 settings-models. 측정 6,483. 이전 상한 6,360. §17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
+| `core/**` production logical lines 합계 | 18,729 (§17.35 relevant-files. 판정 클라이언트·base tree 목록·선언 요약·prepare 선택·capture 사용 기록 포함 측정 18,729. 이전 상한 18,146. §17.35 lessons-inject. 교훈 읽기·붙이기 포함 측정 18,146. 이전 상한 18,089. §17.34-1 model-windows. 세 provider 창 파싱 포함 측정 18,089. 이전 상한 18,083. §17.32-5 head-sync. 반복 중단 복원 포함 측정 18,083. 이전 상한 17,740. §17.32-5 conflict-round. staged blob 검사·abort 뒤 표식 제거 포함 측정 17,740. 이전 상한 17,160. §17.31-4 settings-models. 측정 17,160. 이전 상한 17,100. §17.28-5 babysit-engine. 측정 17,098. 이전 상한 16,923. §17.30 끊긴 응답 스트림 재시도. 측정 16,923. 이전 상한 16,901. §17.29 Task별 event 한 개 읽기. 측정 16,901. 이전 상한 16,900. §17.28-5 babysit-agent. 측정 16,881. 이전 상한 16,700. §17.22-2 병합 tree fix round·복원. 측정 16,556. 이전 상한 16,400. §17.22-1 병합 gate 재실행. 측정 16,356. 이전 상한 16,205. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 16,100. §17.22 attempt 이어받기. 측정 16,035. 이전 상한 16,000) |
+| `core/<pkg>` 하나의 production logical lines | 7,660 (§17.35 relevant-files. 관련 파일 선택·packet 재조립·tool 사용 기록 포함 engine 측정 7,660. 이전 상한 7,277. §17.35 lessons-inject. 교훈 읽기 포함 engine 측정 7,277. 이전 상한 7,225. §17.32-5 head-sync. 반복 중단 복원 포함 engine 측정 7,225. 이전 상한 6,896. §17.32-5 conflict-round. engine 측정 6,896. 이전 상한 6,500. §17.28-5 babysit-engine. engine 측정 6,452. 이전 상한 6,400. §17.25-2 명령 결과 요약. engine 측정 6,269, console-data 구현 6,304. 이전 상한 6,300. §17.22-2 병합 tree fix round·복원. engine 측정 6,228. 이전 상한 6,100. §17.22-1 병합 gate 재실행. 이전 상한 6,000. §17.22 attempt 이어받기. 측정 5,907. 이전 상한 5,800. §17.13 briefer의 읽기 tool·packet·run을 포함한다. 이전 상한 4,500. Phase 1·2 1차는 3,000, §17.6은 3,500) |
+| `cmd/theora/**` production logical lines | 6,656 (§17.35 relevant-files. judge 키 시작 검사·자격 파일 읽기·클라이언트 전달 포함 측정 6,656. 이전 상한 6,616. §17.34-1 model-windows. 세 provider 카탈로그 보관·병합·조회 전 provider 검증 포함 측정 6,616. 이전 상한 6,586. 설정 모델 목록의 토큰 만료 재조회. 측정 6,586. 이전 상한 6,544. §17.32-5 head-sync. 콘솔 충돌 run 머리줄 포함 측정 6,544. 이전 상한 6,537. §17.33 log-model. 측정 6,537. 이전 상한 6,483. §17.31-4 settings-models. 측정 6,483. 이전 상한 6,360. §17.28-5 babysit-engine. 측정 6,344. 이전 상한 6,320. §17.29 Task 로그 요약·단일 event 본문. 측정 6,320. 이전 상한 6,000. §17.25 Goal 순서·설정 모델 후보 경로. 측정 5,842. 이전 상한 5,848. §17.23 표시 번호와 summary. 측정한 필요 상한; 이전 상한 5,710. §17.21 release 진행 표시의 단계 note·칩·status·Telegram. 측정한 필요 상한; 이전 상한 5,580. §17.15-5 이후 console·provider 페이지의 측정 합계. 이전 상한 5,506. §17.15-5 모델 목록 설정·상속 API, 모델별 event 사용량과 로그 표시. 측정한 필요 상한; 이전 상한 5,412. §17.15-1~5 목록별 context window·시작 검사, 모델 전환·Tried 사용량·reasoning 처리와 관측. 측정한 필요 상한; 이전 상한 5,243. §17.14-4 계정별 설정·한도 API, 로그인 오류 관측과 계정 순서·삭제 쓰기. 측정한 필요 상한; 이전 상한 5,061. §17.14 계정별 한도 새로고침의 직접 계정 조회·파일별 순회. 측정한 필요 상한; 이전 상한 5,039. §17.14-2 같은 요청의 소진·거부 계정 전환과 관측, 늦은 결과의 거부 유지와 cooldown 중 시작. 측정한 필요 상한; 이전 상한 4,914. accounts.state와 CacheKey별 reasoning 처리의 이전 상한 4,762. 계정별 Auth·Client와 요청 순서 선택의 이전 상한 4,734. §17.14-1 계정 로그인·로그아웃. 이전 상한 4,600. §17.11 telegram: 연결·polling·알림·답장·상태와 부모의 UI 시작. console-write는 3,600, console-read는 3,000, Phase 1은 800, §16.1은 1,200, §17.5는 1,500, §17.6-2는 1,700, §17.9는 2,000) |
 | `core/` 아래 패키지 수 | 10 |
 | 파일 logical lines | 400 권장 / 600 하드 |
 | 함수 logical lines | 60 권장 / 100 하드 |
@@ -176,7 +177,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 - **플랫폼 분기는 process 종료에만.** `//go:build` 또는 `runtime.GOOS` 분기는 `core/gate/process_*.go`에서 자식 프로세스 그룹 시작·종료에만 허용한다. agent의 `run` tool도 이 코드를 쓴다. 유일한 추가 예외는 `cmd/theora/lock_unix.go`·`lock_windows.go`의 pid 생존 검사(`run.lock`, §17.11의 `parent.pid`·`ui.pid`)다(§10; 표준 라이브러리에 플랫폼 중립 생존 검사가 없다). 그 밖의 production·test 파일에서 금지다. **`_windows_test.go`·`_linux_test.go`는 금지**다. 모든 테스트는 Linux와 Windows 양쪽에서 통과해야 한다.
 - **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
 - **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지).
-- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`. 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
+- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`·§17.35-3의 `typesafe-auth.json`. 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
 - **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면, `runs.id` 정수)·`stage`(있으면) 속성을 붙인다.
 
 ### 3.3 테스트 규칙
@@ -455,14 +456,15 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
 
 ### 7.7 프롬프트 조립
 
-- `instructions` = `roles/<role>/agent.md` 전문 + 고정 tool 사용 안내(코드에 상수). agent.md는 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 미만이면 거부(계약 파일 손상 방지), 64 KiB 초과면 거부.
+- `instructions` = `roles/<role>/agent.md` 전문 + 고정 tool 사용 안내(코드에 상수). implementer는 그 뒤에 빈 줄과 attempt의 prepare base에 커밋된 `theora.lessons.md`의 첫 줄을 뺀 본문을 붙인다 (있고 형식이 맞을 때, §17.35-1). agent.md는 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 미만이면 거부(계약 파일 손상 방지), 64 KiB 초과면 거부.
 - 첫 user message(task packet), 이 순서와 제목으로:
   1. `# Goal` title, spec
   2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
   3. `# Repository` base_commit, 통합 브랜치, gate 명령, `run_allow`
-  4. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings. 이어받은 worktree의 새 대화(§17.22-5)는 salvage 본문 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 넣는다. findings 머리줄은 `Last findings (reference only; not findings of this round. Round 1 of an attempt has no "# Findings" section, so submit.dispositions is []):`이고 목록은 `n. <json>`이다. 이것은 이번 round의 `# Findings`가 아니다
-  5. `# Operator answer` (있으면) 질문과 답
-  6. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
+  4. `# Relevant files` (judge가 켜진 새 implement 대화의 round 1만, §17.35-2) 후보 상위 10개의 경로와 선언 머리. 본문 없이 prepare base에서 고른다.
+  5. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings. 이어받은 worktree의 새 대화(§17.22-5)는 salvage 본문 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 넣는다. findings 머리줄은 `Last findings (reference only; not findings of this round. Round 1 of an attempt has no "# Findings" section, so submit.dispositions is []):`이고 목록은 `n. <json>`이다. 이것은 이번 round의 `# Findings`가 아니다
+  6. `# Operator answer` (있으면) 질문과 답
+  7. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
 - fix round는 새 packet이 아니라 같은 대화에 붙는 **round 메시지**다: `# Round <n>` 제목 아래 gate 출력 또는 findings(번호 붙임), 그리고 "각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라".
 - implement run의 방향 점검(§17.28-2)이 text를 돌려주면 다음 요청 전에 user message `# Direction check` + 빈 줄 + text를 붙인다. finding이 아니며 `dispositions`에 넣지 않고 무진전 판정을 초기화하지 않는다.
 - reviewer packet의 `# Repository`에는 `base..candidate` diff 통계(`git diff --stat`), gate 결과 요약, 그리고 `touches` 밖에서 바뀐 파일 목록(있으면 `# Changes outside declared touches`)이 추가된다. implementer의 `submit` summary는 **`# Implementer claims`** 제목으로 넣되 "검증 대상이지 사실이 아니다"를 명시한다. round≥2에는 `# Prior findings` 아래 이전 findings와 dispositions를 번호 그대로 넣고 "해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다"를 붙인다.
@@ -591,11 +593,13 @@ Goal JSON:
 
 opt-in 예: `"babysitter": {"provider": "codex", "model": "gpt-6-astra", "effort": "high"}`. `roles.babysitter` 키가 없으면 꺼짐이며 `Default()`·`init`은 이 키를 쓰지 않는다. object는 Maestro 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없음이다 (§17.28).
 
+opt-in 예: 최상위 `"judge": {"provider": "typesafe", "model": "jev-latest"}`. `judge` 키가 없으면 꺼짐이며 `Default()`·`init`은 쓰지 않는다. 선택 `url`은 같은 System One 프로토콜의 다른 절대 http·https URL이다. 자격 파일과 시작 검사는 §17.35-3을 따른다.
+
 `models.shown`은 콘솔에 보일 `<provider>:<id>` 배열이며 키 없음·빈 배열은 전부 보임이다 (§17.31). 모르는 provider 접두·빈 id는 설정 오류이며 `Default()`·`init`은 빈 배열을 쓴다. 실행 모델 선택에는 영향이 없다.
 
 `roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다 (§17.15-1). 배열 순서는 우선순위이고 항목의 provider·model·effort는 필수이며 상속하지 않는다. 같은 (provider, model) 중복, 빈 배열, 배열 항목의 빈 필수 값은 exit 2다. Maestro ← Implementer, Briefer ← Maestro에서 키 없음은 목록 전체 상속, object는 부모 첫 항목의 키별 상속(길이 1), 배열은 상속 없음이다. service_tier·context_tokens 검증은 항목마다 적용하고 실행 시 윈도우는 항목별 해석의 최솟값이다.
 
-모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. `roles.babysitter`를 제외한 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
+모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. `roles.babysitter`·`judge`를 제외한 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
 
 `roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값이다. `"default"`는 fast 끔이며 빈 값과 마찬가지로 요청 본문 키를 보내지 않는다. claude·xai 역할에도 빈 값·`"default"`는 허용한다. 그 밖의 값은 Codex 역할에만 설정할 수 있고 claude·xai 역할에 있으면 "roles.<role>.service_tier는 codex provider에만 쓴다"는 설정 오류다. 그 밖의 값 자체는 검증하지 않고 전달한다 (§8.3). 예: `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}`. Maestro ← Implementer(§17.5), 이후 Briefer ← Maestro(§17.13)의 키별 상속에서 `"default"`와 기존 파일의 명시적 빈 문자열 `""`는 모두 상속 해제다. 키가 없을 때만 물려받으며 로드는 빈 문자열을 `"default"`로 바꾸지 않는다. 역할마다 다른 값을 쓸 수 있으며 `theora run` 시작 INFO("role context window")에 함께 남긴다.
 
@@ -621,6 +625,7 @@ opt-in 예: `"babysitter": {"provider": "codex", "model": "gpt-6-astra", "effort
 - 외부 CLI 실행은 `project.release_branch`가 설정된 프로젝트에서 `theora run`의 release가 부르는 `gh`(auth status·pr list·create·comment·view·ready·merge, §17.9)뿐이다. 로그인은 외부 CLI나 그 자격 파일을 읽지 않는다 (§17.12).
 - Theora는 사용자의 작업 tree를 수정하지 않는다 (§4.3-6-4의 `--ff-only` 제외).
 - 외부로 나가는 네트워크는 provider별로 다음뿐이다: codex `chatgpt.com`·`auth.openai.com`, claude `api.anthropic.com`·`platform.claude.com`·`claude.com`(브라우저), xai `api.x.ai`·`auth.x.ai`·`cli-chat-proxy.grok.com`(한도 조회)·`accounts.x.ai`(브라우저만). CLI 버전은 `api.github.com` release 조회(§17.12)다. Codex 모델 카탈로그 `GET https://chatgpt.com/backend-api/codex/models?client_version=0.159.0`(§17.1)도 기존 허용 host인 `chatgpt.com`을 쓴다. 그리고 통합 브랜치에 upstream이 설정돼 있을 때 그 remote로의 `git push`(§16.7). release가 있으면 같은 remote로의 `git fetch`와 `gh`가 접속하는 GitHub(§17.9).
+- `judge`를 켜면 관련 파일 선택을 위해 `api.typesafe.ai`(또는 설정의 `judge.url`)로 Task spec 첫 6,000 rune과 base tree 후보의 경로·선언 머리만 보낸다 (§17.35-2·3). 본문·초기값·literal·diff·log·worktree 내용은 보내지 않는다. 켜는 것이 이 전송의 동의이며, 키는 `typesafe-auth.json`과 메모리에만 둔다.
 - 이 경계 밖(샌드박스, 계정 분리, 권한 승인 UI)은 Phase 2다.
 
 ## 14. 완료 조건 (Phase 1)
@@ -1935,7 +1940,7 @@ Task `display-ids` (§17.24의 `console-shell` 뒤). 완료 조건: `TestGoalSeq
 #### 17.24-4 프로젝트·사용량·설정
 
 - **프로젝트 (참고 화면 5).** 위쪽 막대 제목 옆에 흐린 요약 `Goal n · 실행 n · 대기 n`, 오른쪽 `Goal 추가` 테두리 버튼(새 프로젝트 버튼 없음). 왼쪽 표: `프로젝트`(색 점 + 이름) / `경로`(고정폭) / `진행`(`9/14` + 흐린 `64%`) / `실행` / `대기`. 첫 행이 선택된 채로 오른쪽 패널이 열려 있다: 맥락 줄(점 + 이름), 제목(이름), 배지 줄(엔진 상태 배지 + `9/14` 칩), 탭 `목표 / 개요`. 목표 탭: Goal 표 `Goal`(첫 줄 `G-<n> | <제목>` 굵게, 둘째 줄 흐린 `summary`, 비었으면 slug) / `상태`(`open` accent·`done` 초록·`closed` 회색 배지) / `진행`(`4/7`), 그 아래 release 카드(§17.21-3, `id="release"`, 테두리 카드). 개요 탭: 키-값(경로, 통합 브랜치, release 브랜치, 설정 파일 경로).
-- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`. 계정별은 §17.36에서 설정 Provider 계정 표로 옮겼다, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
+- **사용량 (참고 화면 6).** 위쪽 막대: 제목, 분절 버튼(`Goal별 / 역할별 / 계정별 / 모델별`. 계정별은 §17.37에서 설정 Provider 계정 표로 옮겼다, 회색 틀 안 선택 칸 배경색), 흐린 요약 한 줄(§17.11-2 지표 순서 `uncached 입력 · 전체 입력 · 출력 · run n`, 모델별은 `응답 n`). 기간 선택·달러 없음.
   - Goal별·역할별·모델별: 같은 표 생김새. Goal별 첫 열은 `G-<n> | <제목>`. 막대는 행 안 얇은 accent 막대(높이 6px).
   - 계정별: provider 그룹 띠(색 점 + `Codex`·`Claude`·`xAI` + 계정 수). 계정 행: `계정`(첫 줄 표시 이름, 둘째 줄 고정폭 흐린 key) / `사용량`(창마다 한 줄: 창 칩 `5h`·`1주`, 막대(80% 이상이거나 severity가 normal이 아니면 경고색), 굵은 %, 값이 있으면 흐린 `42.00M / 80.00M`) / `리셋`(창 칩 + `3h 12m 후`). 계정 없는 provider는 흐린 한 줄 `계정 없음 · theora login --provider <p>`(고정폭)과 설정 링크. 행을 누르면 오른쪽 패널: 맥락 줄 `<Provider> · <plan>`, 제목 계정 이름, 탭 하나 `분석`. 창마다 `쿼터 · <라벨>` + 오른쪽 큰 굵은 %, 막대, 흐린 값 줄. 그 아래 키-값(플랜, credits(Codex), `리셋 · <라벨>` = `3h 12m 후 · 2026-10-07 02:58`, 관측 시각, 마지막 조회 오류). 청구일은 없다.
 - **설정 (참고 화면 2·3).** 사이드바 오른쪽에 둘째 메뉴 열(폭 200px, 오른쪽 선): `Provider 계정 / Role·모델 / 알림`. 본문 머리: 탭 제목 15px 굵게, 그 아래 고정폭 흐린 설정 파일 경로와 "실행 중인 엔진에는 다음 시작이나 재빌드 교체 때 적용", 오른쪽에 `저장`(바뀐 것이 있을 때만 켜지는 accent 채움).
@@ -2026,7 +2031,7 @@ Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결
 
 #### 17.26-3 사용량 기본 탭
 
-- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`. §17.36에서 계정별 탭을 없애 처음 값은 `goal`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
+- `/usage` 첫 화면은 `계정별` 탭이다 (`state.usage` 처음 값 `account`. §17.37에서 계정별 탭을 없애 처음 값은 `goal`). 다른 탭으로 바꾸는 동작과 위쪽 요약(`/api/usage?by=goal`의 합계)은 그대로다.
 
 #### 17.26-4 Role·모델 두 열
 
@@ -2472,7 +2477,17 @@ Task 넷을 차례로 진행한다 (모두 `core/engine`·`core/policy`·DESIGN�
    - 변경 허용 경로: `core/config/**`, `core/codex/**`(판정 클라이언트의 `Choice`와 그 테스트만), `core/engine/**`, `core/agent/**`(역할 목록과 `TestRoleContractsLengthAndContent`만), `roles/curator/**`, `cmd/theora/**`, `core/policy/**`(역할 목록·상한만), `docs/core/DESIGN.md`(§1.3·§2.1·§11·§12·§13·§17 머리의 17.35-6 문장, §3.1의 측정한 상한 변경, §17.35만), `docs/core/TASKS.md`.
 - 운영 확인(Goal 뒤 운영 세션): `.theora/config/theora.json`에 `judge`와 `roles.curator`를 넣고 `.theora/config/typesafe-auth.json`을 사람이 쓴 뒤 재빌드·재시작한다. 다음 Goal의 implement `model_request` instructions 끝에 교훈이 있는지, packet에 `# Relevant files`가 있고 prepare note가 남는지, Goal 완료 뒤 finding이 5개 이상이면 `theora-lessons-*` Goal이 생기고 그 Task가 curator 모델로 돌아 gate(형식 검사)·review·merge를 거치는지를 실제 DB로 본다. 17.35-5의 측정을 시작한다. 근거는 `.theora/evidence/`에 남긴다.
 
-### 17.36 계정 한도는 Provider 계정 표에서 본다 (사용량 계정별 탭 없앰)
+### 17.36 독립된 tool 호출은 한 응답에 묶는다
+
+**관측 (2026-10-10, `core.sqlite3`, implement 응답 중 function_call이 있는 것).** 요청은 이미 `parallel_tool_calls: true`(§8)지만 호출 하나뿐인 응답이 많다. 응답의 `Model` 기준으로 호출 하나뿐인 응답 비율·응답당 호출 수·run당 요청 수는 grok-4.7 49%·2.04·56.2 (run 51, 응답 2,868), gpt-6.1-sol 49%·3.10·20.5 (60, 1,232), gpt-6-luna 85%·1.41·50.8 (13, 661)이고, `Model`을 기록하기 전의 응답 7,233개는 84%·1.57이다. 왕복마다 대화 전체(평균 입력 67k~102k, 캐시 적중 95~98%)를 다시 보내고 2~7초가 든다. §7.6 예산은 캐시 입력을 세지 않으므로 이 비용은 예산에 거의 보이지 않지만 지연·캐시 입력 과금·provider 한도는 쓴다. 예: run 1596(p2-lessons `lessons-inject`)에서 `search` 1개 → `edit_file` 1개 → `edit_file` 5개 → `search` 1개 → `search` 1개 → `read_file` 1개가 각각 별도 응답이었다.
+
+**결정.** 고정 tool 안내 `toolInstructions`(§7.7, implementer·reviewer 공통)에 `Put independent calls (several reads, searches or edits) in one response; they run in order.`를 넣는다. 실행 순서(§7.2의 순서대로·병렬 없음)와 종료 tool 뒤 호출을 무시하는 규칙은 그대로다. maestro·briefer·babysitter 안내는 바꾸지 않는다.
+
+**측정.** 운영 세션이 `.theora/evidence/batch-calls-20261010/calls_per_response.py`(읽기 전용)로 센다. 집단은 run의 `model_request`에 이 문장이 있는 implement run(`batch`)과 나머지(`before`)이고, 모델은 각 응답의 `Model`이다. 모델별 호출 하나뿐인 응답 비율, 응답당 호출 수, run당 요청 수, 평균 입력과 캐시 적중 비율을 출력한다. `batch` 집단이 implement run 30개 이상이 되면 위 관측과 같은 모델끼리 비교해 이 절에 적는다. 줄지 않으면 문장을 뺀다. 지연은 이 스크립트가 세지 않는다 (events `at`의 요청·응답 간격으로 따로 본다).
+
+**구현 순서와 범위.** 상수 한 문장이고 §17.35의 Task와 겹치는 코드가 없으므로 §17.35 Goal 진행 중에 이 절의 PR이 함께 고친다 (절 순서의 예외). 문장 자체를 고정하는 테스트는 두지 않는다 (문장 수정만 막는다). 완료 조건(기존 테스트가 그대로 통과): `TestLoopEndsOnSubmitAndIgnoresLaterCalls`(한 응답의 여러 호출을 순서대로 실행하고 종료 tool 뒤는 무시), `TestLessonsAppendedToImplementerInstructions`(implementer·reviewer instructions가 `toolInstructions`로 끝나고 교훈은 그 뒤), `TestCodexBodyEnablesParallelToolCalls`(요청 본문의 `parallel_tool_calls: true`), 그리고 gate exit 0. 변경 허용 경로: `core/agent/loop.go`(`toolInstructions`만), `docs/core/DESIGN.md`(§17.36만).
+
+### 17.37 계정 한도는 Provider 계정 표에서 본다 (사용량 계정별 탭 없앰)
 
 **사용자 요청 (2026-10-10).** 사용량 › 계정별과 설정 › Provider 계정을 두 곳에서 나눠 볼 필요가 없다. Provider 계정의 상세는 그대로 두고 사용량·리셋 열만 더한다. 클릭 없이 보인다.
 

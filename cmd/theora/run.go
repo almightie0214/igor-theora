@@ -28,10 +28,15 @@ var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora ini
 var errRunContextInvalid = errors.New("role context_tokens configuration error")
 
 func runConfigurationError(err error) bool {
-	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid)
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunJudgeKey)
 }
 
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
+	if !a.child {
+		if _, err := runJudge(cfg); err != nil {
+			return 2, err
+		}
+	}
 	if a.child {
 		if err := requireRunRelease(ctx, cfg, checkGh); err != nil {
 			return 2, err
@@ -154,18 +159,22 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+	judge, err := runJudge(cfg)
+	if err != nil {
+		return engine.Deps{}, nil, err
+	}
 	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return engine.Deps{}, nil, err
 	}
-	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return newFileProvider(cfg.Project.Path, logger) })
+	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return newFileProvider(cfg.Project.Path, logger) }, judge)
 	if err != nil {
 		return engine.Deps{}, nil, errors.Join(err, s.Close())
 	}
 	return deps, s.Close, nil
 }
 
-func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider) (engine.Deps, error) {
+func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge) (engine.Deps, error) {
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
 	if err != nil {
 		return engine.Deps{}, err
@@ -194,7 +203,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
 	}
 	return engine.Deps{
-		Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
+		Judge: judge, Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],
