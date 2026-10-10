@@ -31,9 +31,10 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 		e.startAfter = time.Time{}
 	}
 	if errors.Is(err, codex.ErrProviderUnavailable) {
-		e.backoff = min(e.backoff*2, e.deps.Limits.ProviderBackoffMax)
+		l := e.settings().Limits
+		e.backoff = min(e.backoff*2, l.ProviderBackoffMax)
 		if e.backoff == 0 {
-			e.backoff = e.deps.Limits.ProviderBackoffInitial
+			e.backoff = l.ProviderBackoffInitial
 		}
 		e.startAfter = e.deps.Clock.Now().Add(e.backoff)
 		timerCtx := e.runCtx
@@ -69,15 +70,16 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	}
 	// Agent-level rejections (e.g. repeated incomplete) were not observed as
 	// request failures. Each stage uses its configured provider for every call.
-	provider := e.deps.Roles.Implementer.Provider
+	roles := e.settings().Roles
+	provider := roles.Implementer.Provider
 	if stage == "review" || stage == "release" {
-		provider = e.deps.Roles.Reviewer.Provider
+		provider = roles.Reviewer.Provider
 	}
 	if stage == "maestro" {
-		provider = e.deps.Roles.Maestro.Provider
+		provider = roles.Maestro.Provider
 	}
 	if stage == "brief" {
-		provider = e.deps.Roles.Briefer.Provider
+		provider = roles.Briefer.Provider
 	}
 	e.stopForAuth(task, run, stage, provider, cause)
 }
@@ -109,15 +111,16 @@ func (e *Engine) authTime() time.Time {
 }
 
 func (e *Engine) authRole() Role {
+	roles := e.settings().Roles
 	switch e.authStage {
 	case "review", "release":
-		return e.deps.Roles.Reviewer
+		return roles.Reviewer
 	case "maestro":
-		return e.deps.Roles.Maestro
+		return roles.Maestro
 	case "brief":
-		return e.deps.Roles.Briefer
+		return roles.Briefer
 	default:
-		return e.deps.Roles.Implementer
+		return roles.Implementer
 	}
 }
 

@@ -166,6 +166,9 @@ func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, in
 	if errors.As(err, &pathErr) {
 		code = 500
 	}
+	if code == 200 {
+		connectWake(c.wake)
+	}
 	return consoleRow{"revision": revision}, code, err
 }
 

@@ -158,6 +158,48 @@ func TestConsoleRolesSaveAndConflict(t *testing.T) {
 	}
 }
 
+func TestConsoleRolesSaveWakes(t *testing.T) {
+	t.Parallel()
+	dir, _, c, h := writeConsole(t)
+	address, accepted := quotaListener(t)
+	c.wake = address
+	settings, err := consoleSettings(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := settings["roles"].(map[string][]config.Role)
+	roles["implementer"][0].ServiceTier = "priority"
+	body, err := json.Marshal(consoleRow{"roles": roles, "revision": settings["revision"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	awaitSignal(t, accepted)
+	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 409 {
+		t.Fatal(r.Code, r.Body)
+	}
+	if r := consolePost(h, "/settings/roles", `{}`); r.Code != 400 {
+		t.Fatal(r.Code, r.Body)
+	}
+	if err := os.Remove(filepath.Join(dir, ".theora", "config", "theora.json")); err != nil {
+		t.Fatal(err)
+	}
+	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 500 {
+		t.Fatal(r.Code, r.Body)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("failed save woke engine")
+	case <-time.After(100 * time.Millisecond):
+	}
+	asset := servedConsoleText(t, h, "/static/views.js")
+	if !strings.Contains(asset, "저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.") {
+		t.Fatal("settings explanation missing")
+	}
+}
+
 func TestConsoleProviderConnectConflict(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)

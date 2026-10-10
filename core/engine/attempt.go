@@ -141,7 +141,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		if countErr != nil {
 			return countErr
 		}
-		if (kind != graph.GateFailed && kind != graph.ReviewRejected) || ordinary >= e.deps.Limits.MaxFixRounds {
+		if (kind != graph.GateFailed && kind != graph.ReviewRejected) || ordinary >= e.settings().Limits.MaxFixRounds {
 			return err
 		}
 		if closeErr := e.closeStage(ctx, a, err, ""); closeErr != nil {
@@ -347,7 +347,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	defer cancel()
 	kind := failure(cause)
 	failedRun := a.runID
-	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.deps.Limits.MaxAttempts, Question: a.question}
+	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts, Question: a.question}
 	var err error
 	if _, err = graph.Next(a.task, event); err != nil {
 		return outcome{err: err}

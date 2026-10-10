@@ -65,7 +65,7 @@ type curatorBatch struct {
 // checkCurator runs right after completion collection. It reads the store and
 // the head lessons file, then hands a copy to one tracked goroutine.
 func (e *Engine) checkCurator(ctx context.Context) error {
-	role := e.deps.Roles.Curator
+	role := e.settings().Roles.Curator
 	if role.Provider == "" && len(role.Fallback) == 0 {
 		return nil
 	}

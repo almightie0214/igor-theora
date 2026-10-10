@@ -106,6 +106,7 @@ type Deps struct {
 	Limits                                Limits
 	Roles                                 Roles
 	RunAllow                              [][]string
+	Reload                                func(context.Context) (*Settings, error)
 	ProjectPath, Branch, RoleContractsDir string
 	Logger                                *slog.Logger
 	// ParentState is an observation snapshot supplied by the CLI, never read for decisions.
@@ -147,6 +148,7 @@ type Engine struct {
 	wake                    chan struct{}
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
+	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
 	watchMu                 sync.Mutex // admission and sequence, never held during agent.Run
 	watchBackoffUntil       time.Time
 	watchBackoffReason      string
@@ -183,12 +185,12 @@ type Engine struct {
 	// afterSelectedHead runs after an inherit merge selects the incorporated
 	// integration head and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
+	// afterWatchCheck is a test hook between watch admission and spec construction.
+	afterWatchCheck func()
 }
 
 func New(deps Deps) *Engine {
-	if deps.Roles.Briefer.Model == "" && len(deps.Roles.Briefer.Fallback) == 0 {
-		deps.Roles.Briefer = deps.Roles.Maestro
-	}
+	deps.Roles = fillBriefer(deps.Roles)
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}
@@ -209,12 +211,7 @@ func validateDeps(deps Deps) error {
 	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
-	for name, role := range map[string]Role{"implementer": deps.Roles.Implementer, "reviewer": deps.Roles.Reviewer, "maestro": deps.Roles.Maestro} {
-		if role.ContextTokens <= 0 {
-			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
-		}
-	}
-	return validateLimits(deps.Limits)
+	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunAllow: deps.RunAllow})
 }
 
 func validateLimits(l Limits) error {

@@ -13,6 +13,7 @@ import (
 // Stage execution runs concurrently; completed outcomes are applied next tick.
 func (e *Engine) Tick(ctx context.Context) error {
 	defer e.tickDone()
+	e.reloadSettings(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -63,7 +64,7 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	e.startContinued(ctx, running)
-	slots := e.deps.Limits.MaxParallelTasks - len(running)
+	slots := e.settings().Limits.MaxParallelTasks - len(running)
 	for _, r := range graph.Startable(ready, running) {
 		if slots <= 0 || !e.canStart() {
 			break
