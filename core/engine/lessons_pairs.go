@@ -118,7 +118,7 @@ func (e *Engine) appendFixedLessons(a *attemptState, run store.Run, source int64
 		}
 		text := lessonText(id, a, run, findings[index], disposition)
 		if _, ok := pairs[id]; !ok {
-			if err := appendLessonFile(filepath.Join(e.lessonsDir(), a.task.GoalID+".md"), text); err != nil {
+			if err := appendLessonFile(filepath.Join(e.lessonsDir(), a.task.GoalID+".pairs.md"), text); err != nil {
 				return err
 			}
 		}

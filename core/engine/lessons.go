@@ -167,7 +167,7 @@ func (e *Engine) lessonPairs() (map[string]lessonPair, error) {
 		return pairs, err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || regexp.MustCompile(`^digest(-[0-9]+)?\.md$`).MatchString(entry.Name()) {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".pairs.md") {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(e.lessonsDir(), entry.Name()))

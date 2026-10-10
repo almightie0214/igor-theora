@@ -65,7 +65,7 @@ func TestE2EFixedFindingBecomesLessonOnMerge(t *testing.T) {
 	if got := lessonFile(t, f, "log"); got != wantLog {
 		t.Fatalf("log = %q", got)
 	}
-	text := lessonFile(t, f, "g1.md")
+	text := lessonFile(t, f, "g1.pairs.md")
 	requireText(t, text, "## "+id, "- task: g1/t1 attempt 2", "- file: t1.txt:7", "- finding: Accepted correction", "- why: Actual failing behavior", "- fix: Changed behavior and added a test", fmt.Sprintf("- fixed_in: run %d", implements[3].ID))
 	if strings.Contains(text, "Rejected correction") || strings.Contains(text, fmt.Sprintf("L%d.", reviews[0].ID)) || strings.Count(text, "## L") != 2 {
 		t.Fatal(text)
@@ -74,7 +74,7 @@ func TestE2EFixedFindingBecomesLessonOnMerge(t *testing.T) {
 	// An interrupted merge may re-enter the already-applied branch path.
 	a := &attemptState{task: f.task("t1")}
 	f.e.recordLessons(f.ctx, a)
-	if lessonFile(t, f, "log") != wantLog || lessonFile(t, f, "g1.md") != text {
+	if lessonFile(t, f, "log") != wantLog || lessonFile(t, f, "g1.pairs.md") != text {
 		t.Fatal("duplicate lesson")
 	}
 }
@@ -104,7 +104,7 @@ func TestE2ELandFixFindingBecomesLesson(t *testing.T) {
 	if lessonFile(t, f, "log") != id+"\n" {
 		t.Fatal("land lesson missing from log")
 	}
-	text := lessonFile(t, f, "g1.md")
+	text := lessonFile(t, f, "g1.pairs.md")
 	implement := runsAt(f.runs("fix-1"), "implement")[0]
 	requireText(t, text, "## "+id, "- task: g1/fix-1 attempt 1", "- file: t1.txt:3", "- finding: Landing failure", "- why: Goal behavior needs correction", "- fix: Corrected goal behavior", fmt.Sprintf("- fixed_in: run %d", implement.ID))
 	if strings.Contains(text, "Bad landing finding") || strings.Count(text, "## L") != 1 {
@@ -122,8 +122,8 @@ func TestE2ELessonsGivenByTouches(t *testing.T) {
 		return fmt.Sprintf("## %s\n- task: earlier/task attempt 1\n- file: %s:1\n- finding: %s\n- why: %s\n- fix: %s\n- fixed_in: run 1\n\n", id, file, strings.Repeat("가", 300), strings.Repeat("나", 1200), strings.Repeat("다", 1200))
 	}
 	// Recording order, not run IDs, determines recency. Include another Goal.
-	f.write(".theora/lessons/earlier.md", block("L999.0", "core/engine/t1.go")+block("L8.0", "core/engine/t2.go"))
-	f.write(".theora/lessons/another.md", block("L1.0", "CORE/engine/t3.go")+block("L2.0", "core/agent/t4.go"))
+	f.write(".theora/lessons/earlier.pairs.md", block("L999.0", "core/engine/t1.go")+block("L8.0", "core/engine/t2.go"))
+	f.write(".theora/lessons/another.pairs.md", block("L1.0", "CORE/engine/t3.go")+block("L2.0", "core/agent/t4.go"))
 	f.write(".theora/lessons/log", "L999.0\nL8.0\nL1.0\nL2.0\n")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requireText(t, req.Instructions, "# Lessons\nLocal digest marker", "# Lessons from the same files", "## L1.0", "## L8.0")
@@ -183,7 +183,7 @@ func TestE2ELessonsGivenByTouches(t *testing.T) {
 func TestLessonWriteFailureDoesNotUndoMerge(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	if err := os.MkdirAll(filepath.Join(f.dir, ".theora", "lessons", "g1.md"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.dir, ".theora", "lessons", "g1.pairs.md"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
