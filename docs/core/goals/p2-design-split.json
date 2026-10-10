@@ -40,8 +40,10 @@
       ],
       "touches": [
         "core/graph/ready",
+        "core/graph/graph_test.go",
         "core/engine/scheduler.go",
         "core/engine/types.go",
+        "core/engine/settings",
         "core/engine/shared_paths_test.go",
         "core/config/config.go",
         "core/config/shared_test.go",
@@ -49,7 +51,7 @@
         "cmd/theora/settings_reload",
         "docs/core/DESIGN.md"
       ],
-      "spec": "(deps `budget-file`, 약 60줄) — 4절. `limits.shared_paths` 설정(기본값·검증·§17.46 다음 admission 적용), `graph.Startable`의 shared 인자와 두 경우의 구별, engine admission이 설정값을 넘김. 완료 조건 테스트: `TestStartableIgnoresSharedPaths`(코드 경로가 다르고 문서만 겹치는 두 Task가 함께 시작), `TestStartableAllSharedNeverBlocks`, `TestStartableEmptyTouchesStillAlone`, `TestConfigSharedPathsDefault`, `TestSettingsReloadSharedPaths`. 변경 허용 경로: `core/graph/ready.go`와 테스트, `core/engine/scheduler.go`·`types.go`(Limits)와 테스트, `core/config/config.go`와 새 `shared_test.go`, `cmd/theora/run.go`·`settings_reload.go`(값 전달·다시 읽기)와 테스트, `docs/core/DESIGN.md`(§4.5 문장, §11 설정 예시와 키 설명, §17.46 표 한 줄). touches: `core/graph/ready`, `core/engine/scheduler.go`, `core/engine/types.go`, `core/engine/shared_paths_test.go`, `core/config/config.go`, `core/config/shared_test.go`, `cmd/theora/run.go`, `cmd/theora/settings_reload`, `docs/core/DESIGN.md`.\n\n규칙: 설계 정본은 docs/design/p2-design-split.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §2.2·§3·§4.5다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
+      "spec": "(deps `budget-file`, 약 60줄) — 4절. `limits.shared_paths` 설정(기본값·검증·§17.46 다음 admission 적용), `graph.Startable`의 shared 인자와 두 경우의 구별(원래 빈 touches 우선), engine admission이 설정값을 넘김, `core/engine/settings.go`의 설정 변경 감지(`Limits`에 목록이 생겨 구조체 `!=` 비교가 안 되므로 목록은 내용으로 비교). 완료 조건 테스트: `TestStartableIgnoresSharedPaths`(코드 경로가 다르고 문서만 겹치는 두 Task가 함께 시작), `TestStartableAllSharedNeverBlocks`, `TestStartableEmptyTouchesStillAlone`(원래 빈 touches의 Task와 전부 shared인 Task를 실행 중·후보 두 순서와 같은 admission 묶음에서 모두 검사), `TestConfigSharedPathsDefault`, `TestSettingsReloadSharedPaths`(같은 목록을 다시 읽으면 변경 없음, 목록이 바뀌면 다음 admission부터). 변경 허용 경로: `core/graph/ready.go`와 테스트(`graph_test.go`의 기존 `Startable` 호출 포함), `core/engine/scheduler.go`·`types.go`(Limits)·`settings.go`(변경 감지)와 테스트, `core/config/config.go`와 새 `shared_test.go`, `cmd/theora/run.go`·`settings_reload.go`(값 전달·다시 읽기)와 테스트, `docs/core/DESIGN.md`(§4.5 문장, §11 설정 예시와 키 설명, §17.46 표 한 줄). touches: `core/graph/ready`, `core/graph/graph_test.go`, `core/engine/scheduler.go`, `core/engine/types.go`, `core/engine/settings`, `core/engine/shared_paths_test.go`, `core/config/config.go`, `core/config/shared_test.go`, `cmd/theora/run.go`, `cmd/theora/settings_reload`, `docs/core/DESIGN.md`.\n\n규칙: 설계 정본은 docs/design/p2-design-split.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로·touches이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §2.2·§3·§4.5다. 테스트의 t.Helper() 호출은 쓰지 않는다. 패키지 전역 변수 상태를 만들지 않는다(§3.2). 바꾼 Go 파일은 submit 전에 gofmt -w로 정리하고 go run ./cmd/structurecheck -root .으로 hard finding이 없는지 확인한다."
     },
     {
       "id": "design-split",
