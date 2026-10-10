@@ -65,7 +65,7 @@
         "core/policy/",
         "docs/core/DESIGN.md"
       ],
-      "spec": "(deps `goal-branch`) — 4-1~4-3, 8절의 release 제거. `core/release`에 착륙 Runner와 소비자 정의 Host(§17.45의 모양), engine의 adapter·worker(`e.release` 자리), `runs.stage` CHECK에 `land`·`curate`(기존 `release` 유지), `project.release_branch` 설정 오류, 시작 검사 이전, release run·`theora-release` 경로와 release fix Goal 생성 제거. 이 Task에서 4-3의 1(gate 실패)·2(changes_requested)·0의 충돌은 run 결과에 `\"needs\":\"fix\"|\"sync\"`만 적고 끝낸다 (Task 추가는 4번 Task). 완료 조건 테스트: `TestE2ELandMergesGoalAfterReview`, `TestE2ELandSyncsMainBeforeGate`, `TestE2ELandOneAtATime`, `TestE2ELandMainMovedBeforeMerge`, `TestE2ELandDeletesGoalBranch`, `TestConfigRejectsReleaseBranch`, `TestStageCheckAddsLandAndCurate`. 변경 허용 경로: `core/release/`(새 파일), `core/engine/release.go`·`release_input.go`·`release_run.go`(지우거나 착륙으로 바꾼다)·`scheduler.go`·`rebuild.go`·`types.go`·`curator.go`(release finding 수집 제거만), `core/gitops/hosting.go`·`release.go`, `core/config/config.go`, `core/store/schema.sql`·`runs_rebuild.go`·`runs.go`·`release.go`, `cmd/theora/run.go`, 테스트 `core/engine/release_*_test.go`·`rebuild_release_test.go`(지우거나 착륙 테스트로 바꾼다), DESIGN §17.9·§17.21·§17.27 머리의 \"p2-goal-branch로 대체됨\" 한 줄.\n\n규칙: 설계 정본은 docs/design/p2-goal-branch.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3(예산·규칙)·§4.3·§4.5다. 모든 Task 공통으로 그 Task의 테스트 파일, core/policy/*_test.go(상한 값만), docs/core/DESIGN.md(§3.1 상한 기록·§5 schema 블록·단락이 적은 대체 표시만)를 고칠 수 있다."
+      "spec": "(deps `goal-branch`) — 4-1~4-3, 8절의 release 제거. `core/release`에 착륙 Runner와 소비자 정의 Host(§17.45의 모양), engine의 adapter·worker(`e.release` 자리), `runs.stage` CHECK에 `land`·`curate`(기존 `release` 유지), `project.release_branch` 설정 오류, 시작 검사 이전, release run·`theora-release` 경로와 release fix Goal 생성 제거. 이 Task에서 4-3의 1(gate 실패)·2(changes_requested)·0의 충돌은 run 결과에 `\"needs\":\"fix\"|\"sync\"`만 적고 끝낸다 (Task 추가는 4번 Task). 완료 조건 테스트: `TestE2ELandMergesGoalAfterReview`, `TestE2ELandSyncsMainBeforeGate`, `TestE2ELandOneAtATime`, `TestE2ELandMainMovedBeforeMerge`, `TestE2ELandDeletesGoalBranch`, `TestConfigRejectsReleaseBranch`, `TestStageCheckAddsLandAndCurate`. 변경 허용 경로: `core/release/`(`runner.go`·`run.go`·`input.go`·`host.go`를 착륙으로 바꾸고 새 파일), `core/engine/release.go`(adapter·worker)·`scheduler.go`·`rebuild.go`·`types.go`·`curator.go`(release finding 수집 제거만), `core/gitops/hosting.go`·`release.go`, `core/config/config.go`, `core/store/schema.sql`·`runs_rebuild.go`·`runs.go`·`release.go`, `cmd/theora/run.go`, 테스트 `core/release/runner_test.go`·`core/engine/release_*_test.go`·`rebuild_release_test.go`(지우거나 착륙 테스트로 바꾼다), DESIGN §17.9·§17.21·§17.27 머리의 \"p2-goal-branch로 대체됨\" 한 줄.\n\n규칙: 설계 정본은 docs/design/p2-goal-branch.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3(예산·규칙)·§4.3·§4.5다. 모든 Task 공통으로 그 Task의 테스트 파일, core/policy/*_test.go(상한 값만), docs/core/DESIGN.md(§3.1 상한 기록·§5 schema 블록·단락이 적은 대체 표시만)를 고칠 수 있다."
     },
     {
       "id": "land-tasks",
@@ -92,13 +92,14 @@
         "core/release/",
         "core/gitops/hosting.go",
         "core/gitops/hosting_test.go",
+        "core/engine/release.go",
         "core/engine/land_publish.go",
         "core/engine/land_publish_test.go",
         "core/engine/types.go",
         "core/policy/",
         "docs/core/DESIGN.md"
       ],
-      "spec": "(deps `land-flow`) — 3-3·3-4. publish(push, issue 사본, draft PR, `Closes #`), Task review 코멘트, 예약 Goal 제외, 실패 WARN. 완료 조건 테스트: `TestE2EPublishOpensIssueAndDraftPR`, `TestE2EPublishSkipsReservedGoals`, `TestE2EPublishFailureDoesNotBlockTasks`, `TestE2ETaskReviewCommentedOnGoalPR`, `TestGitHubCreateIssue`(core/gitops, fake gh). 변경 허용 경로: `core/release/`, `core/gitops/hosting.go`, `core/engine/` 아래 새 `land_publish.go`와 `types.go`(Hosting interface).\n\n규칙: 설계 정본은 docs/design/p2-goal-branch.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3(예산·규칙)·§4.3·§4.5다. 모든 Task 공통으로 그 Task의 테스트 파일, core/policy/*_test.go(상한 값만), docs/core/DESIGN.md(§3.1 상한 기록·§5 schema 블록·단락이 적은 대체 표시만)를 고칠 수 있다."
+      "spec": "(deps `land-flow`) — 3-3·3-4. publish(push, issue 사본, draft PR, `Closes #`), Task review 코멘트, 예약 Goal 제외, 실패 WARN. 완료 조건 테스트: `TestE2EPublishOpensIssueAndDraftPR`, `TestE2EPublishSkipsReservedGoals`, `TestE2EPublishFailureDoesNotBlockTasks`, `TestE2ETaskReviewCommentedOnGoalPR`, `TestGitHubCreateIssue`(core/gitops, fake gh). 변경 허용 경로: `core/release/`(`host.go`의 `Hosting` 포함), `core/gitops/hosting.go`, `core/engine/release.go`(adapter)와 새 `land_publish.go`, `types.go`.\n\n규칙: 설계 정본은 docs/design/p2-goal-branch.md다. 이 Task 단락이 범위·완료 조건·변경 허용 경로이고, 읽을 곳은 단락이 가리키는 그 파일의 절과 DESIGN §3(예산·규칙)·§4.3·§4.5다. 모든 Task 공통으로 그 Task의 테스트 파일, core/policy/*_test.go(상한 값만), docs/core/DESIGN.md(§3.1 상한 기록·§5 schema 블록·단락이 적은 대체 표시만)를 고칠 수 있다."
     },
     {
       "id": "landed-deps",
