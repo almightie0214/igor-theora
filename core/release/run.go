@@ -25,6 +25,7 @@ type Run struct {
 	Worktree, Base, Candidate string
 	Result                    *Result
 	Usage                     store.Usage
+	Align                     bool
 }
 
 type Result struct {
@@ -47,7 +48,7 @@ func (rn *Runner) Release(ctx context.Context, t Target, started func(runID int6
 	if err != nil {
 		return err
 	}
-	r := &Run{Task: task, Round: count + 1, Candidate: head, Worktree: rn.Path()}
+	r := &Run{Task: task, Round: count + 1, Candidate: head, Worktree: rn.Path(), Align: t.Align}
 	r.RunID, err = rn.Store.StartRun(ctx, store.Run{GoalID: task.GoalID, TaskID: task.ID, Attempt: task.Attempt, Round: r.Round, Stage: "release", CandidateCommit: head, Worktree: r.Worktree, StartedAt: rn.Clock.Now()})
 	if err != nil {
 		return err
@@ -70,6 +71,9 @@ func (rn *Runner) steps(ctx context.Context, r *Run, out *Result) error {
 	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
 	if err != nil || !ok {
 		return &agent.RunError{Failure: "release_failed"}
+	}
+	if r.Align {
+		rn.alignAtStart(ctx, r)
 	}
 	if err := rn.publish(ctx, r, remote); err != nil {
 		return err
@@ -326,5 +330,106 @@ func (rn *Runner) merge(ctx context.Context, r *Run, out *Result, pr int, draft 
 		return err
 	}
 	out.MergedCommit = commit
+	rn.alignRelease(ctx, r)
 	return nil
+}
+
+func (rn *Runner) alignAtStart(ctx context.Context, r *Run) {
+	remote, ok, err := rn.Git.Upstream(ctx, rn.ReleaseBranch)
+	if err != nil {
+		rn.warnAdvance(err, -1)
+		return
+	}
+	if !ok {
+		return
+	}
+	rn.alignFrom(ctx, r, remote)
+}
+
+func (rn *Runner) alignRelease(ctx context.Context, r *Run) {
+	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
+	if err != nil || !ok {
+		if err == nil {
+			err = errors.New("no upstream")
+		}
+		rn.warnAdvance(err, -1)
+		return
+	}
+	rn.alignFrom(ctx, r, remote)
+}
+
+func (rn *Runner) alignFrom(ctx context.Context, r *Run, remote string) {
+	fetched, err := rn.Git.Fetch(ctx, remote, rn.ReleaseBranch)
+	if recErr := rn.noteGit(ctx, r, fetched); recErr != nil {
+		rn.warnAdvance(recErr, -1)
+		return
+	}
+	if err != nil {
+		rn.warnAdvance(err, exitOf(fetched, err))
+		return
+	}
+	rn.moveRelease(ctx, r, remote)
+}
+
+func (rn *Runner) moveRelease(ctx context.Context, r *Run, remote string) {
+	target := remote + "/" + rn.ReleaseBranch
+	remoteHead, _, err := rn.Git.MergeBase(ctx, target, target)
+	if err != nil {
+		rn.warnAdvance(err, -1)
+		return
+	}
+	local, ok, err := rn.Git.BranchHead(ctx, rn.ReleaseBranch)
+	if err != nil {
+		rn.warnAdvance(err, -1)
+		return
+	}
+	old := ""
+	if ok {
+		if local == remoteHead {
+			return
+		}
+		forward, err := rn.Git.IsAncestor(ctx, local, remoteHead)
+		if err != nil {
+			rn.warnAdvance(err, -1)
+			return
+		}
+		if !forward {
+			rn.warnAdvance(errors.New("not a descendant"), 1)
+			return
+		}
+		old = local
+	}
+	result, err := rn.Git.AdvanceBranch(ctx, rn.ReleaseBranch, remoteHead, old)
+	if recErr := rn.noteGit(ctx, r, result); recErr != nil {
+		rn.warnAdvance(recErr, -1)
+	}
+	if err != nil {
+		rn.warnAdvance(err, exitOf(result, err))
+		return
+	}
+	if rn.Wake != nil {
+		rn.Wake()
+	}
+}
+
+func (rn *Runner) noteGit(ctx context.Context, r *Run, result gitops.CommandResult) error {
+	if len(result.Argv) == 0 {
+		return nil
+	}
+	return rn.records(ctx, r, []gitops.CommandResult{result}, nil, true)
+}
+
+func (rn *Runner) warnAdvance(err error, code int) {
+	rn.Logger.Warn("release branch not advanced", "reason", err.Error(), "exit_code", code)
+}
+
+func exitOf(result gitops.CommandResult, err error) int {
+	if result.ExitCode != 0 {
+		return result.ExitCode
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode()
+	}
+	return -1
 }

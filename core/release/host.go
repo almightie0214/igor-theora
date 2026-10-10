@@ -21,6 +21,7 @@ type Host interface {
 
 type Git interface {
 	Head(context.Context) (string, error)
+	BranchHead(context.Context, string) (string, bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
 	PushCommit(context.Context, string, string, string) error
@@ -30,6 +31,7 @@ type Git interface {
 	IsAncestor(context.Context, string, string) (bool, error)
 	AddWorktree(context.Context, string, string, string) error
 	DiffStat(context.Context, string, string) ([]byte, error)
+	AdvanceBranch(context.Context, string, string, string) (gitops.CommandResult, error)
 }
 
 type Hosting interface {

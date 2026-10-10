@@ -77,12 +77,21 @@ func TestReleaseFetchFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 5 || events[0].Kind != "note" || !strings.Contains(events[0].Payload, `"release_step":"push"`) {
-		t.Fatalf("push/fetch events: %+v", events)
+	sawPush, sawFetch := false, false
+	for _, event := range events {
+		if event.Kind == "note" && strings.Contains(event.Payload, `"release_step":"push"`) {
+			sawPush = true
+		}
+		if !strings.Contains(event.Payload, "fetch") || !strings.Contains(event.Payload, "release") {
+			continue
+		}
+		sawFetch = true
+		if strings.Contains(event.Payload, "stderr") || strings.Contains(event.Payload, "stdout") {
+			t.Fatal("fetch leaked diagnostics")
+		}
 	}
-	requireText(t, events[3].Payload, "fetch", "release")
-	if strings.Contains(events[4].Payload, "stderr") || strings.Contains(events[4].Payload, "stdout") {
-		t.Fatal("fetch leaked diagnostics")
+	if !sawPush || !sawFetch {
+		t.Fatalf("push/fetch events: %+v", events)
 	}
 }
 

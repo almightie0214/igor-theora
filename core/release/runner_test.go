@@ -105,6 +105,10 @@ func (g *testGit) AddWorktree(_ context.Context, path, branch, head string) erro
 func (*testGit) DiffStat(context.Context, string, string) ([]byte, error) {
 	return []byte("diff stat\n"), nil
 }
+func (*testGit) BranchHead(context.Context, string) (string, bool, error) { return "", false, nil }
+func (*testGit) AdvanceBranch(context.Context, string, string, string) (gitops.CommandResult, error) {
+	return gitops.CommandResult{Argv: []string{"git", "update-ref", "refs/heads/release"}, ExitCode: 0}, nil
+}
 
 type testHosting struct {
 	calls   []string
@@ -389,6 +393,8 @@ func assertPassEvents(t *testing.T, rn *Runner, runID int64) {
 	note("merge")
 	record([]string{"gh", "pr", "view"}, "view")
 	record([]string{"gh", "pr", "merge"}, "merge")
+	record([]string{"git", "fetch", "--", "origin", "release"}, "")
+	record([]string{"git", "update-ref", "refs/heads/release"}, "")
 	events, err := rn.Store.Events(context.Background(), runID)
 	if err != nil {
 		t.Fatal(err)

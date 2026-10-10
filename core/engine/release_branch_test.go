@@ -95,8 +95,13 @@ func assertBranchRelease(t *testing.T, f *fixture, h *testHosting, g *releaseBra
 		assertBranchReleaseSkipped(t, f, h, run, mode)
 		return
 	}
-	if order != "fetch,ancestor,commit,gate" || run.Status != "succeeded" || value.MergedCommit != run.CandidateCommit {
+	if order != "fetch,ancestor,commit,gate,fetch" || run.Status != "succeeded" || value.MergedCommit != run.CandidateCommit {
 		t.Fatalf("release: order=%s run=%+v", order, run)
+	}
+	local := f.gitCmd("rev-parse", "refs/heads/release")
+	remote := f.gitCmd("rev-parse", "origin/release")
+	if local != remote || local != value.MergedCommit {
+		t.Fatalf("post-merge local %s remote %s merged %s", local, remote, value.MergedCommit)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

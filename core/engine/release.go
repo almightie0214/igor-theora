@@ -12,7 +12,7 @@ import (
 )
 
 func (e *Engine) releaser() *release.Runner {
-	return &release.Runner{Store: e.deps.Store, Git: e.deps.Git, Hosting: e.deps.Hosting, Clock: e.deps.Clock, Logger: e.deps.Logger, Host: releaseHost{e}, ProjectPath: e.deps.ProjectPath, Branch: e.deps.Branch, ReleaseBranch: e.deps.ReleaseBranch, State: &e.releaseState}
+	return &release.Runner{Store: e.deps.Store, Git: e.deps.Git, Hosting: e.deps.Hosting, Clock: e.deps.Clock, Logger: e.deps.Logger, Host: releaseHost{e}, ProjectPath: e.deps.ProjectPath, Branch: e.deps.Branch, ReleaseBranch: e.deps.ReleaseBranch, State: &e.releaseState, Wake: e.Wake}
 }
 
 func (e *Engine) resetRelease(ctx context.Context) error {

@@ -20,17 +20,20 @@ type Runner struct {
 	Host                               Host
 	ProjectPath, Branch, ReleaseBranch string
 	State                              *State
+	Wake                               func()
 }
 
 type State struct {
 	finishedGoals             map[string]bool
 	pending, changed, startup bool
+	align                     bool
 	retried                   int64
 }
 
 type Target struct {
-	Task graph.Task
-	Head string
+	Task  graph.Task
+	Head  string
+	Align bool
 }
 
 func (rn *Runner) Path() string {
@@ -94,9 +97,12 @@ func (rn *Runner) observeReleaseGoals(ctx context.Context) (bool, bool, error) {
 	if all && (grew || startup) {
 		rn.State.pending = true
 	}
+	if all && startup {
+		rn.State.align = true
+	}
 	rn.State.changed = rn.State.changed || grew
 	if !all {
-		rn.State.pending, rn.State.changed = false, false
+		rn.State.pending, rn.State.changed, rn.State.align = false, false, false
 	}
 	return all, grew, nil
 }
@@ -145,5 +151,7 @@ func (rn *Runner) next(ctx context.Context, last store.Run, grew bool) (Target, 
 		return Target{}, false, nil
 	}
 	rn.State.retried = last.ID
-	return Target{Task: task, Head: head}, true, nil
+	align := rn.State.align
+	rn.State.align = false
+	return Target{Task: task, Head: head, Align: align}, true, nil
 }

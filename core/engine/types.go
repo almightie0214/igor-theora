@@ -28,6 +28,7 @@ type Clock interface {
 
 type Git interface {
 	Head(context.Context) (string, error)
+	BranchHead(context.Context, string) (string, bool, error)
 	CommitExists(context.Context, string) (bool, error)
 	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
@@ -47,6 +48,7 @@ type Git interface {
 	StashCheckout(context.Context, string) error
 	UpdateBranch(context.Context, string, string) error
 	FastForwardCheckout(context.Context, string, string, string) error
+	AdvanceBranch(context.Context, string, string, string) (gitops.CommandResult, error)
 	BaseTreeFiles(context.Context, string) ([]string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
 	ChangedFiles(context.Context, string, string) ([]string, error)
@@ -180,6 +182,7 @@ type Engine struct {
 	opened                  *gitops.Repo // the project repository validated once by e.repo
 	buildChecked, buildOn   bool
 	buildHead, buildTried   string
+	skippedHead             string
 	building                *buildJob
 	switching               *buildReady
 	// afterSelectedHead runs after an inherit merge selects the incorporated

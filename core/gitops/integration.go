@@ -3,6 +3,7 @@ package gitops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -166,4 +167,111 @@ func (r *Repo) FastForwardCheckout(ctx context.Context, path, commit, expectedOl
 		return &ErrDirtyCheckout{Files: files}
 	}
 	return nil
+}
+
+// BranchHead returns the commit of refs/heads/branch. The bool is false when
+// that ref does not exist.
+func (r *Repo) BranchHead(ctx context.Context, branch string) (string, bool, error) {
+	if err := r.checkRef(ctx, branch); err != nil {
+		return "", false, err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	id := strings.TrimSpace(string(out))
+	if err := commitID(id); err != nil {
+		return "", false, err
+	}
+	return id, true, nil
+}
+
+// AdvanceBranch moves refs/heads/branch to commit when commit descends from
+// expectedOld. A checkout uses merge --ff-only only if its HEAD is still
+// expectedOld; otherwise the ref moves by compare-and-swap. An empty
+// expectedOld creates the ref.
+func (r *Repo) AdvanceBranch(ctx context.Context, branch, commit, expectedOld string) (CommandResult, error) {
+	if err := r.checkRef(ctx, branch); err != nil {
+		return refusedCommand(err)
+	}
+	if err := commitID(commit); err != nil {
+		return refusedCommand(err)
+	}
+	if expectedOld != "" {
+		if err := commitID(expectedOld); err != nil {
+			return refusedCommand(err)
+		}
+	}
+	forward, err := r.descends(ctx, expectedOld, commit)
+	if err != nil {
+		return refusedCommand(err)
+	}
+	if !forward {
+		return CommandResult{ExitCode: 1}, errors.New("not a descendant")
+	}
+	path, checked, err := r.branchCheckout(ctx, branch)
+	if err != nil {
+		return refusedCommand(err)
+	}
+	if checked {
+		return r.mergeForward(ctx, path, commit, expectedOld)
+	}
+	return r.casRef(ctx, branch, commit, expectedOld)
+}
+
+func refusedCommand(err error) (CommandResult, error) {
+	return CommandResult{ExitCode: -1}, err
+}
+
+func (r *Repo) descends(ctx context.Context, old, next string) (bool, error) {
+	if old == "" || old == next {
+		return true, nil
+	}
+	return r.IsAncestor(ctx, old, next)
+}
+
+func (r *Repo) branchCheckout(ctx context.Context, branch string) (string, bool, error) {
+	trees, err := r.checkouts(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	name := "refs/heads/" + branch
+	for _, tree := range trees {
+		if tree.branch == name {
+			return tree.path, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (r *Repo) mergeForward(ctx context.Context, path, commit, expectedOld string) (CommandResult, error) {
+	out, err := r.run(ctx, path, nil, nil, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return refusedCommand(err)
+	}
+	actual := strings.TrimSpace(string(out))
+	if expectedOld == "" || actual != expectedOld {
+		return refusedCommand(fmt.Errorf("branch head is %s, not %s", actual, expectedOld))
+	}
+	return r.commandIn(ctx, path, "merge", "--ff-only", commit)
+}
+
+func (r *Repo) casRef(ctx context.Context, branch, commit, expectedOld string) (CommandResult, error) {
+	old := expectedOld
+	if old == "" {
+		old = strings.Repeat("0", len(commit))
+	}
+	return r.commandIn(ctx, r.path, "update-ref", "refs/heads/"+branch, commit, old)
+}
+
+func (r *Repo) commandIn(ctx context.Context, dir string, args ...string) (CommandResult, error) {
+	result, truncated, err := r.executeCommand(ctx, dir, nil, nil, outputLimit/2, args...)
+	if err == nil && truncated {
+		err = errors.New("git output exceeded capture limit")
+	}
+	return result, err
 }

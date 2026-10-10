@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -35,8 +36,17 @@ type buildJob struct {
 
 func (e *ErrRestartInto) Error() string { return "restart into " + e.Binary }
 
-// BinaryRevision returns the running binary's embedded VCS revision.
+// BinaryRevision returns the running binary's revision. A sibling
+// <executable>.revision file wins when its recorded size and mtime match the
+// executable; otherwise the embedded VCS revision is used.
 func BinaryRevision() string {
+	if head, ok := revisionBesideExecutable(); ok {
+		return head
+	}
+	return embeddedRevision()
+}
+
+func embeddedRevision() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return ""
@@ -47,6 +57,34 @@ func BinaryRevision() string {
 		}
 	}
 	return ""
+}
+
+func revisionBesideExecutable() (string, bool) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", false
+	}
+	data, err := os.ReadFile(path + ".revision")
+	if err != nil {
+		return "", false
+	}
+	return revisionMatch(data, info)
+}
+
+func revisionMatch(data []byte, info os.FileInfo) (string, bool) {
+	head, rest, ok := strings.Cut(string(data), "\n")
+	if !ok || !fullObjectID(head) {
+		return "", false
+	}
+	stamp, _, _ := strings.Cut(rest, "\n")
+	if stamp != fmt.Sprintf("%d %d", info.Size(), info.ModTime().UnixNano()) {
+		return "", false
+	}
+	return head, true
 }
 
 // Called under mu, before admitting new work, including while auth is paused.
@@ -170,13 +208,45 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 	if e.building != nil {
 		return false, nil
 	}
-	head, err := e.deps.Git.Head(ctx)
-	if err != nil {
+	head, ok, err := e.judgmentHead(ctx)
+	if err != nil || !ok {
 		return false, err
 	}
 	if head == e.buildHead {
 		return true, nil
 	}
+	older, err := e.rejectOlderHead(ctx, head)
+	if err != nil || older {
+		return false, err
+	}
+	return e.startBuild(ctx, head)
+}
+
+func (e *Engine) judgmentHead(ctx context.Context) (string, bool, error) {
+	if e.deps.ReleaseBranch == "" {
+		head, err := e.deps.Git.Head(ctx)
+		return head, err == nil, err
+	}
+	return e.deps.Git.BranchHead(ctx, e.deps.ReleaseBranch)
+}
+
+func (e *Engine) rejectOlderHead(ctx context.Context, head string) (bool, error) {
+	if head == e.skippedHead {
+		return true, nil
+	}
+	ok, err := e.deps.Git.IsAncestor(ctx, e.buildTried, head)
+	if err != nil {
+		return true, e.buildWarning(ctx, head, err)
+	}
+	if ok {
+		return false, nil
+	}
+	e.skippedHead = head
+	e.deps.Logger.Warn("rebuild skipped: head is not a descendant", "head", head, "revision", e.buildTried)
+	return true, nil
+}
+
+func (e *Engine) startBuild(ctx context.Context, head string) (bool, error) {
 	changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, head)
 	if err != nil {
 		// Keep operating, but an unknown diff cannot permit a switch.
@@ -259,6 +329,9 @@ func (e *Engine) buildCommands(ctx context.Context, path, head string) (string, 
 		return "", err
 	}
 	binary := filepath.Join(dir, "theora-"+head[:12]+filepath.Ext(executable))
+	if err := removeRevisionFile(binary); err != nil {
+		return "", err
+	}
 	buildCtx, cancel := e.deps.Clock.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	opts := gate.Options{Timeout: 10 * time.Minute}
@@ -271,5 +344,58 @@ func (e *Engine) buildCommands(ctx context.Context, path, head string) (string, 
 			return "", fmt.Errorf("%s exited %d", argv[0], result.ExitCode)
 		}
 	}
-	return gate.BinaryWithin(dir, binary)
+	resolved, err := gate.BinaryWithin(dir, binary)
+	if err != nil {
+		return "", err
+	}
+	if err := writeRevisionFile(resolved, head); err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
+func removeRevisionFile(binary string) error {
+	err := os.Remove(binary + ".revision")
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func writeRevisionFile(binary, head string) error {
+	if !fullObjectID(head) {
+		return errors.New("build head is not a 40-character object id")
+	}
+	info, err := os.Stat(binary)
+	if err != nil {
+		return err
+	}
+	body := fmt.Sprintf("%s\n%d %d\n", head, info.Size(), info.ModTime().UnixNano())
+	path := binary + ".revision"
+	temp, err := os.CreateTemp(filepath.Dir(path), ".revision-*")
+	if err != nil {
+		return err
+	}
+	name := temp.Name()
+	_, err = temp.WriteString(body)
+	err = errors.Join(err, temp.Close())
+	if err != nil {
+		return errors.Join(err, os.Remove(name))
+	}
+	if err := os.Rename(name, path); err != nil {
+		return errors.Join(err, os.Remove(name))
+	}
+	return nil
+}
+
+func fullObjectID(value string) bool {
+	if len(value) != 40 {
+		return false
+	}
+	for _, c := range value {
+		if c < '0' || (c > '9' && c < 'a') || c > 'f' {
+			return false
+		}
+	}
+	return true
 }
