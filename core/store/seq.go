@@ -14,6 +14,10 @@ import (
 func ensureDisplayColumns(db *sql.DB) error {
 	for _, column := range []struct{ table, name, definition string }{
 		{"goals", "summary", "TEXT NOT NULL DEFAULT ''"},
+		{"goals", "design", "TEXT NOT NULL DEFAULT ''"},
+		{"goals", "issue", "INTEGER NOT NULL DEFAULT 0"},
+		{"goals", "pr", "INTEGER NOT NULL DEFAULT 0"},
+		{"goals", "landed_commit", "TEXT NOT NULL DEFAULT ''"},
 		{"goals", "seq", "INTEGER"},
 		{"tasks", "seq", "INTEGER"},
 		{"quotas", "credit_state", "TEXT NOT NULL DEFAULT ''"},
@@ -139,7 +143,7 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
-	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq)
+	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq, &goal.Design, &goal.Issue, &goal.PR, &goal.LandedCommit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", ErrGoalNotFound)
 	}
