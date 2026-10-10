@@ -90,7 +90,7 @@ func TestConsoleAccountQuotaColumns(t *testing.T) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "<th>계정</th><th>상세</th><th>사용량</th><th>리셋</th><th>동작</th>", `<td class="quota-use"></td><td class="quota-reset"></td><td class="account-actions">`, `colspan="5"`, `<div class="provider-scroll">`, "}).join('')+'</div>';")
 	css := servedConsoleText(t, h, "/static/console.css")
-	requireConsoleText(t, css, ".provider-scroll{overflow-x:auto}", ".provider-scroll>*{min-width:920px}", ".provider-table .quota-line small{min-width:0;overflow:hidden;text-overflow:ellipsis}")
+	requireConsoleText(t, css, ".provider-scroll{overflow-x:auto}", ".provider-scroll>*{min-width:920px}", ".provider-table .quota-line small{min-width:0;overflow:hidden;text-overflow:ellipsis}", ".provider-table .reset-line{white-space:normal}")
 	requireConsoleText(t, views, "<strong>${Math.round(w.used_percent)}%</strong>")
 	for _, gone := range []string{"계정별", "accountUsage", "accountPanel", "data-usage-account", "state.account"} {
 		if strings.Contains(js+views, gone) {
