@@ -91,6 +91,14 @@ func landingRunView(ctx context.Context, s *store.Store, run store.Run) (landing
 	if err != nil {
 		return view, nil, err
 	}
+	// Landing keeps the PR number in its result, but the hosting query's URL
+	// is recorded in command events rather than the result JSON.
+	if view.URL == "" {
+		n, link := releasePRFromEvents(events)
+		if view.PR == 0 || view.PR == n {
+			view.PR, view.URL = n, link
+		}
+	}
 	steps := []string{}
 	for _, event := range events {
 		var note struct {
