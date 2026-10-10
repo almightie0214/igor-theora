@@ -26,9 +26,17 @@ type Repo struct {
 
 // refNames remembers branch names that passed check-ref-format. Copies of a
 // Repo share it; a failed name is never stored and is checked again.
+//
+// trees runs worktree and branch commands one at a time for this repository
+// and every WithBranch copy. git worktree add creates .git/worktrees/<name>
+// before it writes the files in that entry, and another Git process that reads
+// the worktree list in that window exits 128 ("failed to read
+// .git/worktrees/<name>/commondir"). worktree commands change or read that
+// list, and branch commands read it to find checked-out branches.
 type refNames struct {
 	mu    sync.Mutex
 	valid map[string]bool
+	trees sync.Mutex
 }
 
 // checkRef validates refs/heads/<branch>, asking Git only for a new name.
@@ -180,21 +188,11 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 	return []byte(result.Stdout), truncated, err
 }
 
-// treeLocks holds one mutex per repository path, so worktree and branch
-// commands run one at a time per repository. git worktree add creates
-// .git/worktrees/<name> before it writes the files in that entry, and another
-// Git process that reads the worktree list in that window exits 128 ("failed
-// to read .git/worktrees/<name>/commondir"). worktree commands change or read
-// that list, and branch commands read it to find checked-out branches. Keying
-// by path also covers Repo values opened separately on the same project.
-var treeLocks sync.Map
-
 // executeCommand is the only Git process entry point, including version checks.
 func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
 	if args[0] == "worktree" || args[0] == "branch" {
-		mu, _ := treeLocks.LoadOrStore(r.path, new(sync.Mutex))
-		mu.(*sync.Mutex).Lock()
-		defer mu.(*sync.Mutex).Unlock()
+		r.refs.trees.Lock()
+		defer r.refs.trees.Unlock()
 	}
 	hooks, err := os.MkdirTemp("", "theora-hooks-")
 	if err != nil {

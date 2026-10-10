@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 )
@@ -36,23 +35,23 @@ func TestWorktreeAddFailsOnHalfEntry(t *testing.T) {
 }
 
 // While another worktree command holds the registry of a repository (here:
-// the test, with a half-written entry on disk), AddWorktree through a Repo
-// opened separately on the same path waits, and then succeeds.
+// the test, with a half-written entry on disk), AddWorktree through a
+// WithBranch copy of that Repo waits, and then succeeds.
 func TestWorktreeAddWaitsForRegistry(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
-	other, err := Open(context.Background(), dir, "main")
+	gitTest(t, dir, "branch", "other")
+	copied, err := r.WithBranch(context.Background(), "other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, _ := treeLocks.LoadOrStore(r.path, new(sync.Mutex))
-	held.(*sync.Mutex).Lock()
-	unlock := held.(*sync.Mutex).Unlock
+	r.refs.trees.Lock()
+	unlock := r.refs.trees.Unlock
 	entry := halfEntry(t, dir)
 	done := make(chan error, 1)
 	go func() {
 		path := filepath.Join(dir, ".theora", "worktrees", "g--t--a1")
-		done <- other.AddWorktree(context.Background(), path, "theora/g/t/a1", base)
+		done <- copied.AddWorktree(context.Background(), path, "theora/g/t/a1", base)
 	}()
 	select {
 	case err := <-done:
