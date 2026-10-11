@@ -39,7 +39,7 @@ func TestE2ELandSkipsGoalReviewAfterSyncOnly(t *testing.T) {
 }
 
 func TestE2ELandFixLimit(t *testing.T) {
-	t.Parallel()
+	// Three fix-and-land cycles share one wait; run without parallel Git load.
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
 	f.e.deps.Gate = oneLandFailure{}
