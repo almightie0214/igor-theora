@@ -347,7 +347,7 @@ func repoFromGit(g Git) *gitops.Repo {
 	return g.(RepoSource).GitRepo()
 }
 
-func (g pushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
+func (g *pushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
 
 func (f *fixture) task(id string) graph.Task {
 	task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: id})

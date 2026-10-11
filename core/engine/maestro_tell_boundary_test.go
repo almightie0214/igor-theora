@@ -135,4 +135,4 @@ func TestTellAfterMaestroSnapshotGetsNextPacket(t *testing.T) {
 	}
 }
 
-func (g tellBoundaryGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
+func (g *tellBoundaryGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

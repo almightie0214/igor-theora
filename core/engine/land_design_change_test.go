@@ -134,4 +134,4 @@ func TestE2EGoalDesignUpdateDuringAcceptedLandingPush(t *testing.T) {
 	checkUpdatedLanding(t, f, head)
 }
 
-func (g changedDesignPushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
+func (g *changedDesignPushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
