@@ -850,7 +850,13 @@ async function sendSettings() {
   const result=await post('/settings/'+kind,{revision:state.settings.revision,...payload});
   if(result.status===200) {
    state.settings.revision=result.revision;
-   if(kind==='roles')state.settings.roles=payload.roles;
+   if(kind==='roles') {
+    state.settings.roles=payload.roles;
+    // readRoles produces equally shaped records. SaveRoles makes a formerly
+    // omitted role explicit only when its accepted list differs from its parent.
+    for(const [name,parent] of Object.entries(state.settings.roles_inherited||{}))
+     if(JSON.stringify(payload.roles[name])!==JSON.stringify(payload.roles[parent]))delete state.settings.roles_inherited[name];
+   }
    for(const node of document.querySelectorAll(kind==='roles'?'.role .save-status':'#shown-models .save-status'))node.textContent='저장됨 '+V.clock(new Date().toISOString());
    for(const node of document.querySelectorAll(kind==='roles'?'.role .model-error':'#shown-models .model-error'))node.textContent='';
   } else if(result.status===409) {
