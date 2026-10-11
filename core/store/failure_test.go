@@ -133,6 +133,8 @@ func TestEventsStayWithTheirRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
+		// Notes must pass the usage trigger's JSON parsing; this fixture tests
+		// event/run isolation, not malformed payloads.
 		if err := s.AppendEvent(ctx, id, "note", `{"text":"payload"}`, at); err != nil {
 			t.Fatal(err)
 		}

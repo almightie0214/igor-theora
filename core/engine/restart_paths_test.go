@@ -224,6 +224,8 @@ func TestRestartFallbackDoesNotResetOtherTask(t *testing.T) {
 	_, second := seedTaskImplementRun(t, f, "t2")
 	spec := f.e.agentSpec(f.ctx, second, "implementer")
 	appendRestartEvent(t, f, second.runID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}}, f.clock.Now())
+	// A malformed note fails in the usage trigger before Reset. A request still
+	// fails Reset's event validation, leaving the second task's valid run intact.
 	if err := f.db.AppendEvent(f.ctx, first.runID, "model_request", "{", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
