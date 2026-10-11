@@ -35,6 +35,9 @@ func TestSettingsBudgetCard(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/settings")), &result); err != nil {
 		t.Fatal(err)
 	}
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/settings/budget")), &result.Budget); err != nil {
+		t.Fatal(err)
+	}
 	if result.Budget.Root != dir || result.Budget.Error != "" || result.Limits["max_parallel_tasks"] != 2 {
 		t.Fatal(result)
 	}
@@ -88,7 +91,7 @@ func settingsBudgetFailure(t *testing.T, s *store.Store, dir string) {
 			t.Fatal(err)
 		}
 		var budget map[string]any
-		if err := json.Unmarshal(failed["budget"], &budget); err != nil {
+		if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/settings/budget")), &budget); err != nil {
 			t.Fatal(err)
 		}
 		if len(budget) != 1 || budget["error"] == "" || budget["error"] == nil || failed["roles"] == nil {

@@ -192,12 +192,11 @@ func TestConsoleLogOpenRunAssets(t *testing.T) {
 	}
 	block := window[createAt:]
 	closeAt := strings.Index(block, "}")
-	if closeAt < 0 || strings.Contains(block[:closeAt], "box.append") {
-		t.Fatal("append is inside the create condition")
+	if closeAt < 0 || !strings.Contains(block[:closeAt], "box.append(section)") {
+		t.Fatal("new section is not appended inside the create condition")
 	}
-	rest := strings.TrimLeft(block[closeAt+1:], " \t\r\n")
-	if !strings.HasPrefix(rest, "box.append(section)") {
-		t.Fatal("existing section is not moved to the end of the log")
+	if strings.Contains(block[closeAt+1:], "box.append(section)") {
+		t.Fatal("existing section is moved during refresh")
 	}
 	requireConsoleText(t, window, "classList.toggle('run-open',!!run.open)", "run.open")
 	ruleAt := strings.Index(style, ".run-open")

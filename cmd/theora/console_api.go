@@ -51,7 +51,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/task/answer", "/task/retry", "/task/tell", "/goal/close":
+	case "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
@@ -103,7 +103,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 	if !strings.HasPrefix(path, "/api/") {
 		return false
 	}
-	if (path == "/api/settings" || path == "/api/settings/models") && r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Fetch-Site") != "none" {
+	if (path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget") && r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Fetch-Site") != "none" {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
 		return true
 	}
@@ -131,6 +131,8 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 		value, err = consoleQuotas(r.Context(), s, project)
 	case "/api/settings":
 		value, err = consoleSettings(r.Context(), project)
+	case "/api/settings/budget":
+		value = consoleBudget(project)
 	case "/api/settings/models":
 		value, err = (&consoleControl{project: project, models: consoleModels}).settingsModels(r.Context())
 	case "/api/usage":
@@ -138,21 +140,28 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 	case "/api/done":
 		value, err = consoleDone(r.Context(), s, r.URL.Query())
 	default:
-		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/"), "/")
-		if len(parts) == 2 && parts[0] == "goal" && parts[1] != "" {
-			value, err = consoleGoal(r.Context(), s, parts[1])
-			return value, err, consoleErrorCode(err)
-		}
-		if len(parts) != 3 || parts[0] != "task" && parts[0] != "log" {
-			return nil, errors.New("not found"), 404
-		}
-		if parts[0] == "task" {
-			value, err = consoleTask(r.Context(), s, parts[1]+"/"+parts[2])
-		} else if _, detail := r.URL.Query()["event"]; detail {
-			value, err = consoleLogDetail(r, s)
-		} else {
-			value, err = consoleLog(r, s)
-		}
+		return consoleResourceAPI(r, s)
+	}
+	return value, err, consoleErrorCode(err)
+}
+
+func consoleResourceAPI(r *http.Request, s *store.Store) (any, error, int) {
+	var value any
+	var err error
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/"), "/")
+	if len(parts) == 2 && parts[0] == "goal" && parts[1] != "" {
+		value, err = consoleGoal(r.Context(), s, parts[1])
+		return value, err, consoleErrorCode(err)
+	}
+	if len(parts) != 3 || parts[0] != "task" && parts[0] != "log" {
+		return nil, errors.New("not found"), 404
+	}
+	if parts[0] == "task" {
+		value, err = consoleTask(r.Context(), s, parts[1]+"/"+parts[2])
+	} else if _, detail := r.URL.Query()["event"]; detail {
+		value, err = consoleLogDetail(r, s)
+	} else {
+		value, err = consoleLog(r, s)
 	}
 	return value, err, consoleErrorCode(err)
 }

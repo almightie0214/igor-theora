@@ -303,7 +303,7 @@ func TestConsoleAccountRefreshState(t *testing.T) {
 	requireConsoleSequence(t, view,
 		"if(state.settingsBusy || state.dragging)return;", "state.settingsBusy=true;", "const settingsSerial=state.settingsSerial;",
 		"await get('/api/settings')", "if(settingsSerial!==state.settingsSerial)return;", "state.settings=data;",
-		"V.settings(data,", "state.settingsDirty=false;", "finally", "state.settingsBusy=false;",
+		"if(screen==='settings')paintSettings(data);", "state.settingsDirty=false;", "finally", "state.settingsBusy=false;",
 		"if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();")
 	if strings.Contains(view, "if (serial!==state.serial) return;") {
 		t.Fatal("ordinary snapshot wake invalidated the settings response")
