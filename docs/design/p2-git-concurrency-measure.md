@@ -158,3 +158,60 @@ ok  	github.com/almightie0214/igor-theora/cmd/theora	6.992s
 ```
 
 Go 소스 변경은 없다. gate 설정·설계 정본·운영 상태도 변경하지 않았다.
+
+## 제출 뒤 gate 관측 (Round 2)
+
+이 절은 엔진이 제공한 gate 결과와 추가 단독 조사이다. 위 head의 10회 측정에 포함하지 않는다. 추가 단독 실행 head는 `ca9f3c6b63ff4a5fcc6be815b2752dcc428cac01` (`git 동시성 Windows 10회 측정과 별도 timeout 관측 기록`)이며 측정 문서만 추가된 후보이다.
+
+### 엔진이 제공한 결과
+
+implementer가 실행한 전체 gate가 아니다. 제공된 명령별 결과:
+
+- `go build ./...`: exit 0.
+- `go vet ./...`: exit 0.
+- `go test ./... -count=1 -timeout=25m`: exit 1. cmd/theora는 통과 (59.287초), core/gitops는 통과 (271.494초). core/engine과 core/gate에서 아래 실패가 보고됐다. 제공된 출력에는 git `exit status 128`이나 `cause:` 오류가 없다.
+
+실패 진단 원문 발췌 (긴 tasks·logs·실행 경로 등은 생략):
+
+```text
+--- FAIL: TestE2ELandFixLimit (77.79s)
+```
+
+`fixture_test.go:383`의 `engine condition timed out`이다. 마지막 로그에서 `g1/fix-3`의 merge stage까지 진행했지만 착륙 종료를 기다리는 조건을 만족하지 못했다. `land_tasks_paths_test.go:53–60`이 이 조건을 기다리고, `fixture_test.go:371–385`의 `until`은 60초 타이머를 사용한다. 제공된 core/engine 패키지 결과는 실패, 630.146초이다.
+
+```text
+--- FAIL: TestTimeoutAppliesToWholeList (10.27s)
+    --- FAIL: TestTimeoutAppliesToWholeList/shared_deadline (7.25s)
+```
+
+제공된 `command_test.go:111`의 report에는 첫 명령만 기록됐고 `ExitCode:-1`, `Duration:7.2478704s`였다. error에는 `context deadline exceeded`와 아래 원문이 함께 있었다:
+
+```text
+find suspended child thread: There are no more files.
+TerminateProcess: Access is denied.
+exit status 1
+```
+
+`command_test.go:98–114`의 shared deadline 입력은 첫 자식 delay 2초, 둘째 delay 6초, 전체 timeout 7초이며, 첫 명령 성공 후 둘째 명령 timeout을 검증한다. 이 gate 실행은 첫 명령의 시작 단계부터 그 기대를 만족하지 못했다. 제공된 core/gate 패키지 결과는 실패, 15.438초이다. 이를 git 저장소 경합 오류로 분류하지 않는다.
+
+### 추가 단독 실행
+
+두 명령을 서로 겹치지 않게 실행했다. 전체 gate를 재실행하거나 테스트 timeout·입력·단언을 변경하지 않았다. 아래는 각 호출의 전체 출력이다.
+
+명령: `go test ./core/gate -run '^TestTimeoutAppliesToWholeList$' -count=1 -timeout=14m`.
+
+```text
+ok  	github.com/almightie0214/igor-theora/core/gate	10.017s
+
+[exit 0]
+```
+
+명령: `go test ./core/engine -run '^TestE2ELandFixLimit$' -count=1 -timeout=14m`.
+
+```text
+ok  	github.com/almightie0214/igor-theora/core/engine	14.725s
+
+[exit 0]
+```
+
+두 단독 실행은 통과했지만 gate 전체의 통과나 원인 수정을 증명하지 않는다. 엔진이 제공한 gate는 실패 상태로 기록한다. 이 문서 변경이 실행 계약을 바꾸지는 않았으며, 현재 증거로 수정할 production 원인이 확인되지 않았다. 운영자의 ‘측정 문서만 제출, 원인 조사는 엔진 테스트 경량화 백로그’ 결정에 따라 추가 관측을 기록하고 실행 코드·테스트는 변경하지 않는다.
