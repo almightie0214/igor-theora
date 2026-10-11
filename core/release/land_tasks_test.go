@@ -92,7 +92,7 @@ func TestLandReviewPriorStopsAtEmptyPass(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			check := func(want int) {
+			check := func(want int, summary string) {
 				id, err := rn.Store.StartRun(ctx, row)
 				if err != nil {
 					t.Fatal(err)
@@ -102,7 +102,7 @@ func TestLandReviewPriorStopsAtEmptyPass(t *testing.T) {
 				if _, err := rn.review(ctx, r, &in); err != nil {
 					t.Fatal(err)
 				}
-				if host.count != want || len(in.PriorFindings) != want || strings.Contains(host.packet, "# Prior findings") != (want > 0) {
+				if host.count != want || len(in.PriorFindings) != want || strings.Contains(host.packet, "# Prior findings") != (want > 0) || !strings.Contains(host.packet, summary) {
 					t.Fatalf("prior count=%d want=%d input=%+v packet=%s", host.count, want, in, host.packet)
 				}
 				if want == 0 && (strings.Contains(host.packet, "old finding") || strings.Contains(host.packet, "# Implementer claims") || len(in.ImplementerClaims) != 0) {
@@ -113,19 +113,16 @@ func TestLandReviewPriorStopsAtEmptyPass(t *testing.T) {
 				}
 			}
 			save(`{"needs":"sync","added_task":"sync-1"}`, graph.Interrupted)
-			check(1)
+			check(1, "old finding")
 			// The review completed, but push failed or the process stopped afterward.
 			save(`{"gate":"pass","verdict":"pass","findings":[],"prior":[{"finding":1,"resolved":true,"reason":"fixed"}]}`, graph.Failure("release_failed"))
 			for _, result := range []string{`{"needs":"sync"}`, `{"gate":"fail","needs":"fix"}`, ""} {
 				save(result, graph.Interrupted)
 			}
-			check(0)
+			check(0, "")
 			// A subsequent rejection, not the older rejection, becomes the next prior.
 			save(strings.ReplaceAll(rejection, "old finding", "new finding"), graph.Interrupted)
-			check(1)
-			if !strings.Contains(host.packet, "new finding") || strings.Contains(host.packet, "old finding") {
-				t.Fatal("wrong review supplied as prior", host.packet)
-			}
+			check(1, "new finding")
 		})
 	}
 }
