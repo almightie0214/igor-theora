@@ -195,7 +195,7 @@ func (c *consoleControl) limits(data []byte) (consoleRow, int, error) {
 func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
-		return nil, 400, err
+		return nil, 400, goalSpecError(ctx, c.project, data, err)
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
 	if err != nil {

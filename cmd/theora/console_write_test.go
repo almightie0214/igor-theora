@@ -454,7 +454,7 @@ func TestConsoleGoalAddMatchesCLI(t *testing.T) {
 	body := `{"id":"new-goal","title":"Goal","spec":"spec","tasks":[{"id":"first","title":"First","spec":"work","touches":["core/"]},{"id":"second","title":"Second","spec":"work","touches":["cmd/"],"deps":["first"]}]}`
 	path := filepath.Join(dir, "goal.json")
 	writeTestFile(t, path, body)
-	if code, err := addGoal(context.Background(), cli, path, "127.0.0.1:1"); code != 0 || err != nil {
+	if code, err := addGoal(context.Background(), cli, path, dir, "127.0.0.1:1"); code != 0 || err != nil {
 		t.Fatal(code, err)
 	}
 	if r := consolePost(h, "/goal/add", body); r.Code != 200 {

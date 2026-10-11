@@ -3,10 +3,14 @@ package graph
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
+	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -18,6 +22,89 @@ type SpecError struct {
 
 func (e *SpecError) Error() string {
 	return fmt.Sprintf("%s at %s: %s", e.Rule, e.Path, e.Detail)
+}
+
+// SuggestTouches annotates a refusal without changing the submitted graph.
+// files must come from the repository head, not the working directory.
+func SuggestTouches(err error, data []byte, files []string) error {
+	var invalid *SpecError
+	if !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
+		return err
+	}
+	var input struct {
+		Spec  string `json:"spec"`
+		Tasks []struct {
+			Spec string `json:"spec"`
+		} `json:"tasks"`
+	}
+	if json.Unmarshal(data, &input) != nil {
+		return err
+	}
+	var index int
+	if _, scanErr := fmt.Sscanf(invalid.Path, "$.tasks[%d].touches", &index); scanErr != nil || index < 0 || index >= len(input.Tasks) {
+		return err
+	}
+	paths := map[string]bool{}
+	for _, file := range files {
+		paths[file] = true
+		for dir := path.Dir(file); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			paths[dir+"/"] = true
+		}
+	}
+	var candidates []string
+	seen := map[string]bool{}
+	for _, spec := range []string{input.Tasks[index].Spec, input.Spec} {
+		for _, candidate := range specPaths(spec, paths) {
+			if !seen[candidate] && len(candidates) < 10 {
+				seen[candidate] = true
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return err
+	}
+	return &SpecError{Rule: invalid.Rule, Path: invalid.Path, Detail: invalid.Detail + "; 후보: " + strings.Join(candidates, ", ")}
+}
+
+func specPaths(spec string, paths map[string]bool) []string {
+	type match struct {
+		at   int
+		name string
+	}
+	var matches []match
+	for name := range paths {
+		for start := 0; start < len(spec); {
+			at := strings.Index(spec[start:], name)
+			if at < 0 || name == "" {
+				break
+			}
+			at += start
+			end := at + len(name)
+			left, _ := utf8.DecodeLastRuneInString(spec[:at])
+			right, _ := utf8.DecodeRuneInString(spec[end:])
+			if !specPathRune(left) && !specPathRune(right) {
+				matches = append(matches, match{at, name})
+				break
+			}
+			start = end
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].at == matches[j].at {
+			return matches[i].name < matches[j].name
+		}
+		return matches[i].at < matches[j].at
+	})
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		out = append(out, m.name)
+	}
+	return out
+}
+
+func specPathRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(`/\._-`, r)
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {

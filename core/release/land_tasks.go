@@ -93,5 +93,5 @@ func (rn *Runner) atFixLimit(ctx context.Context, goal, head string) (bool, erro
 	if len(values) == 0 {
 		return false, nil
 	}
-	return values[0].FixLimit && values[0].Head == head, nil
+	return (values[0].FixLimit || values[0].EmptyTouches) && values[0].Head == head, nil
 }

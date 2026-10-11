@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -58,9 +59,29 @@ func (a maestroActions) CloseGoal(reason string) error {
 func (a maestroActions) AddGoal(data []byte) error {
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
-		return err
+		return a.goalSpecError(data, err)
 	}
 	return a.apply(func() error { return a.engine.deps.Store.AddGoal(a.ctx, goal, tasks, edges) })
+}
+
+func (a maestroActions) goalSpecError(data []byte, err error) error {
+	var invalid *graph.SpecError
+	if !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
+		return err
+	}
+	repo, listErr := a.engine.repo(a.ctx, a.engine.deps.Branch)
+	if listErr != nil {
+		return fmt.Errorf("%w (cannot open repository for touches candidates)", err)
+	}
+	head, listErr := repo.Head(a.ctx)
+	if listErr != nil {
+		return fmt.Errorf("%w (cannot read repository head for touches candidates)", err)
+	}
+	files, listErr := repo.BaseTreeFiles(a.ctx, head)
+	if listErr != nil {
+		return fmt.Errorf("%w (cannot list repository head for touches candidates)", err)
+	}
+	return graph.SuggestTouches(err, data, files)
 }
 
 func (a maestroActions) UpdateGoal(data []byte) error {
