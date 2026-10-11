@@ -251,6 +251,79 @@ func TestBudgetMessageFailureLeavesConflict(t *testing.T) {
 	}
 }
 
+// Exercise Merge's error handler, not the public worktree resolver: create the
+// same pending integration merge, then inject I/O failure before auto-resolution.
+func TestMergeBudgetIOFailureKeepsCause(t *testing.T) {
+	t.Parallel()
+	for _, point := range []string{"message_read", "budget_write"} {
+		t.Run(point, func(t *testing.T) {
+			r, dir, path, head, target, cause := budgetIOFailure(t, point)
+			ctx := context.Background()
+			note, err := r.mergeBudgetNote(ctx, path, cause)
+			var conflict *ErrMergeConflict
+			if err == nil || note != "" || errors.As(err, &conflict) || !errors.Is(err, cause) {
+				t.Fatalf("I/O failure became ordinary conflict: %q %v", note, err)
+			}
+			if point == "message_read" {
+				var readErr *os.PathError
+				if !errors.As(err, &readErr) || readErr.Path != target || !errors.Is(readErr, os.ErrNotExist) {
+					t.Fatalf("lost message read cause: %v", err)
+				}
+			} else {
+				var writeErr *os.LinkError
+				if !errors.As(err, &writeErr) || writeErr.Op != "rename" || writeErr.New != target {
+					t.Fatalf("lost budget write cause: %v", err)
+				}
+			}
+			checkBudgetAbort(t, r, dir, path, head)
+		})
+	}
+}
+
+func budgetIOFailure(t *testing.T, point string) (*Repo, string, string, string, string, error) {
+	r, dir, _, head, candidate := budgetBranches(t, budgetText(120, 50, 30), budgetText(150, 70, 30), true)
+	path := budgetIntegration(t, r)
+	ctx := context.Background()
+	gitTest(t, path, "checkout", "--detach", head)
+	_, cause := r.run(ctx, path, nil, nil, "-c", "user.name=Test", "-c", "user.email=test@local", "merge", "--no-ff", "--no-commit", candidate)
+	if cause == nil {
+		t.Fatal("expected pending merge conflict")
+	}
+	files, err := r.run(ctx, path, nil, nil, "diff", "--name-only", "--diff-filter=U", "-z")
+	if err != nil || !reflect.DeepEqual(nulNames(files), []string{"file", "theora.budget.json"}) {
+		t.Fatalf("pending conflicts: %q %v", files, err)
+	}
+	target, _, err := r.readMergeMessage(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if point == "budget_write" {
+		target = filepath.Join(path, "theora.budget.json")
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if point == "budget_write" {
+		// Rename cannot replace a directory, independent of permissions.
+		if err := os.Mkdir(target, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r, dir, path, head, target, cause
+}
+
+func checkBudgetAbort(t *testing.T, r *Repo, dir, path, head string) {
+	if gitTest(t, path, "status", "--porcelain") != "" || gitTest(t, path, "rev-parse", "HEAD") != head {
+		t.Fatal("merge did not abort cleanly")
+	}
+	if _, err := r.run(context.Background(), path, nil, nil, "rev-parse", "--verify", "MERGE_HEAD"); err == nil {
+		t.Fatal("merge still pending")
+	}
+	if gitTest(t, dir, "rev-parse", "HEAD") != head {
+		t.Fatal("integration branch advanced after I/O failure")
+	}
+}
+
 func TestAbortedBudgetMessageDoesNotReachCapture(t *testing.T) {
 	t.Parallel()
 	r, _, tree, head, _ := budgetBranches(t, budgetText(120, 50, 30), budgetText(100, 70, 30), false)

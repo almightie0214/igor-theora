@@ -209,14 +209,21 @@ func (r *Repo) writeMergeData(ctx context.Context, path, target string, data []b
 func (r *Repo) mergeBudgetNote(ctx context.Context, path string, cause error) (string, error) {
 	note, err := r.resolveBudgetConflict(ctx, path)
 	if err != nil {
-		return "", r.abortMerge(ctx, path, errors.Join(cause, err))
+		// Resolution failures are not ordinary conflicts, even if unmerged
+		// files remain. Abort without abortMerge's conflict classification.
+		_, abortErr := r.run(ctx, path, nil, nil, "merge", "--abort")
+		return "", errors.Join(cause, fmt.Errorf("resolve budget conflict: %w", err), abortErr)
 	}
 	if note == "" {
 		return "", r.abortMerge(ctx, path, cause)
 	}
 	files, err := r.run(ctx, path, nil, nil, "diff", "--name-only", "--diff-filter=U", "-z")
-	if err != nil || len(files) != 0 {
-		return "", r.abortMerge(ctx, path, errors.Join(cause, err))
+	if err != nil {
+		_, abortErr := r.run(ctx, path, nil, nil, "merge", "--abort")
+		return "", errors.Join(cause, fmt.Errorf("read conflicts after budget resolution: %w", err), abortErr)
+	}
+	if len(files) != 0 {
+		return "", r.abortMerge(ctx, path, cause)
 	}
 	return note, nil
 }
