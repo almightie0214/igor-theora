@@ -55,10 +55,6 @@ git은 공유 메타데이터(`.git/config`, `HEAD`·`refs/`·`packed-refs`, `.g
 
 의존: `git-rwlock` → `git-callers` → `git-measure`; `land-fix-unchanged`는 독립이다.
 
-### git-callers 범위 밖 승인 (Round 3 Operator answer)
-
-설계 담당은 `core/gitops/git_identity_test.go`의 테스트 준비 수정만 승인했다. 같은 Goal의 `git-rwlock`이 만든 `TestGitIdentityOptionsCommit`에서 reader 시작을 기다리지 않는 경합이 `go test ./core/gitops -run '^TestGitIdentityOptionsCommit$' -count=20 -timeout=3m`으로 6/20회 재현됐다. 승인 범위는 `holdGit`의 `started`를 받고 기존 `defer release()` 다음에 `waitStarted(t, started)` 한 줄을 넣는 것뿐이다. 단언·기대값·50 ms timeout은 바꾸지 않는다. 이는 `git-callers` 계약 변경으로 깨진 테스트에 대한 §3.5(1)의 자동 예외가 아니라, 해당 파일에 대한 명시적 범위 밖 승인이다. Operator answer는 summary에 `adjacent 1` 근거를 적도록 지정했다. 이 기록은 DESIGN §3.5(5)에 따라 승인 근거를 설계 정본에 남긴다.
-
 ## 5. 미룬 것 (2026-10-11, 원래 목적과 대조한 뒤)
 
 9차 리뷰에서 PASS를 받은 판(브랜치 `design/git-concurrency` 911a6a27)은 아래 셋을 더 담고 있었다. 측정된 실패(§0)와 연결되지 않고 비용이 커서 이 Goal에서 뺐다. 원인 이름(2-5)으로 해당 실패가 보이면 그 판의 문장으로 바로 좁은 Goal을 만든다.
