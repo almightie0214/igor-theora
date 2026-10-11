@@ -102,11 +102,11 @@ func TestE2EFixTaskDoesNotBlockOtherGoals(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
-	f.provider.set("/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passPacketReview(req), nil
 	})
 	holding := make(chan struct{})
 	entered := make(chan struct{})
@@ -158,7 +158,7 @@ func TestSyncReviewIncludesEditsOutsideConflictFiles(t *testing.T) {
 			return rejectReview(), nil
 		}
 		requireText(t, req.Items[0].Text, "## Changes outside conflict files\noutside.txt", "+added in fix round", "# Changes outside declared touches")
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	enableRelease(f)
 	landOnce(f)

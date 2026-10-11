@@ -49,7 +49,7 @@ func Packet(in Input) string {
 	if len(in.PriorFindings) > 0 {
 		b.WriteString("\n# Prior findings\n\n")
 		writeReleaseFindings(&b, in.PriorFindings, "")
-		b.WriteString("\n해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다.\n\n# Implementer claims\n\n다음 설명은 검증 대상이지 사실이 아니다. diff와 요구 사항, gate 결과에 대조하라.\n")
+		b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. 해결되지 않았으면 새 finding에 `reraises`로 다시 올린다. 새 finding은 blocking만 올린다.\n\n# Implementer claims\n\n다음 설명은 검증 대상이지 사실이 아니다. diff와 요구 사항, gate 결과에 대조하라.\n")
 		for _, claim := range in.ImplementerClaims {
 			fmt.Fprintf(&b, "\nsubmit.summary: %s\n", claim)
 		}

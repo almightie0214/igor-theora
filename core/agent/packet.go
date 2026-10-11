@@ -203,7 +203,7 @@ func writeReviewContext(b *strings.Builder, in PacketInput) {
 	for _, disposition := range in.Dispositions {
 		fmt.Fprintf(b, "%d. %s: %s\n", disposition.Finding, disposition.Action, disposition.Reason)
 	}
-	b.WriteString("\n해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다.\n")
+	b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. 해결되지 않았으면 새 finding에 `reraises`로 다시 올린다. 새 finding은 blocking만 올린다.\n")
 }
 
 // BuildRoundMessage appends feedback to an implementer conversation, not a new packet.

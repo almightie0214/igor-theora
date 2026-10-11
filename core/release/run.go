@@ -23,29 +23,31 @@ type Run struct {
 	Result                              *Result
 	Usage                               store.Usage
 	GateOutput                          string
+	PriorFindings                       int
 }
 type Result struct {
 	// Historical release views still decode these until land-console replaces them.
-	URL              string          `json:"url,omitempty"`
-	FixGoal          string          `json:"fix_goal,omitempty"`
-	HeadMoved        bool            `json:"head_moved,omitempty"`
-	FixLimit         bool            `json:"fix_limit,omitempty"`
-	EmptyTouches     bool            `json:"empty_touches,omitempty"`
-	NothingToRelease bool            `json:"nothing_to_release,omitempty"`
-	Goal             string          `json:"goal"`
-	Design           string          `json:"design"`
-	PR               int             `json:"pr"`
-	Main             string          `json:"main"`
-	Head             string          `json:"head"`
-	Synced           bool            `json:"synced"`
-	Gate             string          `json:"gate"`
-	Verdict          *string         `json:"verdict"`
-	Findings         []agent.Finding `json:"findings"`
-	AddedTask        string          `json:"added_task"`
-	MergedCommit     string          `json:"merged_commit"`
-	Needs            string          `json:"needs,omitempty"`
-	Files            []string        `json:"files,omitempty"`
-	ReviewedHead     string          `json:"reviewed_head,omitempty"`
+	URL              string               `json:"url,omitempty"`
+	FixGoal          string               `json:"fix_goal,omitempty"`
+	HeadMoved        bool                 `json:"head_moved,omitempty"`
+	FixLimit         bool                 `json:"fix_limit,omitempty"`
+	EmptyTouches     bool                 `json:"empty_touches,omitempty"`
+	NothingToRelease bool                 `json:"nothing_to_release,omitempty"`
+	Goal             string               `json:"goal"`
+	Design           string               `json:"design"`
+	PR               int                  `json:"pr"`
+	Main             string               `json:"main"`
+	Head             string               `json:"head"`
+	Synced           bool                 `json:"synced"`
+	Gate             string               `json:"gate"`
+	Verdict          *string              `json:"verdict"`
+	Findings         []agent.Finding      `json:"findings"`
+	Prior            []agent.PriorFinding `json:"prior"`
+	AddedTask        string               `json:"added_task"`
+	MergedCommit     string               `json:"merged_commit"`
+	Needs            string               `json:"needs,omitempty"`
+	Files            []string             `json:"files,omitempty"`
+	ReviewedHead     string               `json:"reviewed_head,omitempty"`
 }
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
@@ -90,7 +92,7 @@ func (rn *Runner) steps(ctx context.Context, r *Run) error {
 		return err
 	}
 	for tries := 0; tries < 4; tries++ {
-		r.Result.Gate, r.Result.Verdict, r.Result.Findings = "", nil, nil
+		r.Result.Gate, r.Result.Verdict, r.Result.Findings, r.Result.Prior = "", nil, nil, nil
 		if err := rn.sync(ctx, r, remote); err != nil {
 			return err
 		}
@@ -163,7 +165,7 @@ func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, a
 	if err != nil {
 		return in, review, err
 	}
-	r.Result.Verdict, r.Result.Findings = &review.Verdict, review.Findings
+	r.Result.Verdict, r.Result.Findings, r.Result.Prior = &review.Verdict, review.Findings, review.Prior
 	if review.Verdict != "pass" || releaseHasBlocking(review.Findings) {
 		r.Result.Needs = "fix"
 		return in, review, nil
@@ -242,6 +244,7 @@ func (rn *Runner) review(ctx context.Context, r *Run, in *Input) (agent.Review, 
 	if err := rn.noteStep(ctx, r.RunID, "review"); err != nil {
 		return agent.Review{}, err
 	}
+	r.PriorFindings = len(in.PriorFindings)
 	review, usage, err := rn.Host.Review(ctx, r, Packet(*in))
 	r.Usage.Input += usage.Input
 	r.Usage.Output += usage.Output

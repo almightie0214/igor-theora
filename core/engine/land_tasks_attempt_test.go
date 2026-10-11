@@ -86,7 +86,7 @@ func runSyncSecondSubmit(t *testing.T, stage string, maxRounds int) {
 			return rejectReview(), nil
 		}
 		requireText(t, req.Items[0].Text, "Sync second submit", "## Conflict file t1.txt: "+head+"..", "## Conflict file t1.txt: "+main+"..", "+second submit")
-		return passReview(), nil
+		return passPacketReview(req), nil
 	})
 	enableRelease(f)
 	landOnce(f)

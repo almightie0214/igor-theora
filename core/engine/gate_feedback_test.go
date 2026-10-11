@@ -127,7 +127,7 @@ func TestE2EGateFailureAfterReviewUsesGateFeedback(t *testing.T) {
 			return rejectReview(), nil
 		}
 		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "Changed implementation")
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.done()
 	if f.provider.count("t1/implementer") != 3 || f.provider.count("t1/reviewer") != 2 {
