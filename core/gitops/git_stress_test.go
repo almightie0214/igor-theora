@@ -37,12 +37,14 @@ func TestGitConcurrentReadersAndWriters(t *testing.T) {
 	if head, err := r.Head(ctx); err != nil || head == base {
 		t.Fatal("commits did not reach main", head, err)
 	}
-	t.Log("880 concurrent local Git commands completed with zero errors")
 	for worker := 0; worker < 4; worker++ {
 		out, err := r.Local(ctx, dir, "config", "--get", fmt.Sprintf("stress.key%d", worker))
 		if err != nil || out != fmt.Sprintf("value%d\n", 36+worker) {
 			t.Fatal("config writes lost", out, err)
 		}
+	}
+	if !t.Failed() {
+		t.Log("880 concurrent local Git commands completed with zero errors")
 	}
 }
 
