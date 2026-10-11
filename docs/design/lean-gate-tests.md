@@ -48,13 +48,75 @@
 
 ## 3. 엔진 테스트: 순차 케이스를 나누고 fixture의 remote는 쓰는 테스트만 만든다 (`engine-sequential-cases`)
 
-1. 케이스가 서로 독립인 테스트의 `t.Run` 안에 `t.Parallel()`을 넣는다 (fixture는 subtest마다 새로 만든다). 대상은 20 s 이상인 순차 테스트 54개(목록은 `.theora/drafts/gate-test-audit-2026-10-11.md` 3절)다. `for` 루프로 케이스를 도는 테스트(`TestE2ELandFixLimit`·`TestE2ELandReviewFindingsAddFixTask`·`TestLandFixLimitUsesTaskOriginNotName` 등)는 케이스를 `t.Run`으로 바꾼다. 케이스가 앞 케이스의 상태에 의존하면 그대로 두고 그 이유를 주석 한 줄로 적는다. 2절이 맡은 파일은 건드리지 않는다.
+1. 케이스가 서로 독립인 테스트의 `t.Run` 안에 `t.Parallel()`을 넣는다 (fixture는 subtest마다 새로 만든다). 대상은 이 절 부록 표의 테스트다. `for` 루프로 케이스를 도는 테스트(`TestE2ELandFixLimit`·`TestE2ELandReviewFindingsAddFixTask`·`TestLandFixLimitUsesTaskOriginNotName` 등)는 케이스를 `t.Run`으로 바꾼다. 케이스가 앞 케이스의 상태에 의존하면 그대로 두고 그 이유를 주석 한 줄로 적는다. 2절이 맡은 파일은 건드리지 않는다.
 2. `TestLandTaskAdditionSurvivesResetAtEachWrite`(9케이스, 431 s): 9개 subtest를 병렬로 돌린다. 각 케이스의 lifecycle 두 번은 그대로다 (잘린 쓰기 뒤의 재착륙까지가 검증 대상이다).
-3. `newFixture`는 bare remote(`init --bare`, `remote add`, `push -u`)를 항상 만든다. 이것을 `f.remote()`로 옮겨 처음 부를 때 만들고, remote·push·upstream·`moveRemoteMain`·`prepareRelease`·`enableRelease`를 쓰는 테스트(파일 38개)만 부르게 한다. `setGate`의 push 조건은 `f.fixtureRemote != ""`로 바꾼다. 나머지 56개 파일의 테스트는 remote 없이 돈다. 테스트 코드 변경만이고 엔진은 바뀌지 않는다.
+3. (철회, 2026-10-11 implementer 지적) `newFixture`의 bare remote를 쓰는 테스트만 만들게 하려던 항목은 뺀다. Goal 브랜치는 `goalStart`가 `Fetch`→`RemoteHead`로 remote head에서 만들므로(`docs/design/p2-goal-branch.md` 2-2, `04-execution.md` §4.3-1) prepare를 한 번이라도 하는 모든 lifecycle 테스트에 remote가 필요하다. 생략 가능한 것은 prepare를 안 하는 소수뿐이라 얻는 것이 없다. `newFixture`는 그대로 둔다.
 
-기대: engine 패키지 wall −35~40% (16코어에서 병렬 상한은 `-parallel`=16 그대로이므로 동시 프로세스 피크는 늘지 않는다), git −약 1,000번.
+기대: engine 패키지 wall −35~40% (16코어에서 병렬 상한은 `-parallel`=16 그대로이므로 동시 프로세스 피크는 늘지 않는다). git 수는 이 Task로 줄지 않는다.
 
-**완료 조건.** 2절 뒤 남은 테스트 중 20 s 넘는 순차 subtest 테스트가 10개 이하 (측정 표 기준). `TestLandTaskAdditionSurvivesResetAtEachWrite`의 subtest가 `t.Parallel`. `newFixture` 본문에 `init --bare`가 없고 `f.remote()`가 있다. 기존 테스트는 (병렬 표시와 remote 호출 추가 외) 고치지 않고 통과. 변경 허용 경로: `core/engine/fixture_test.go`, `core/engine/release_fixture_test.go`, 그리고 측정 표의 순차 테스트가 든 파일 중 2절·4절 8항의 파일을 뺀 다음 36개: `core/engine/compaction_test.go`, `core/engine/curator_judge_test.go`, `core/engine/design_eol_test.go`, `core/engine/gate_affected_test.go`, `core/engine/goal_design_test.go`, `core/engine/inherit_answer_test.go`, `core/engine/inherit_gap_test.go`, `core/engine/inherit_sync_test.go`, `core/engine/inherit_test.go`, `core/engine/judge_usage_test.go`, `core/engine/land_fix_unchanged_test.go`, `core/engine/land_publish_test.go`, `core/engine/land_push_test.go`, `core/engine/land_tasks_attempt_test.go`, `core/engine/land_tasks_durable_test.go`, `core/engine/land_tasks_paths_test.go`, `core/engine/land_tasks_reset_test.go`, `core/engine/land_tasks_review_test.go`, `core/engine/land_tasks_test.go`, `core/engine/land_tasks_writes_test.go`, `core/engine/lessons_pairs_test.go`, `core/engine/maestro_admission_test.go`, `core/engine/maestro_once_test.go`, `core/engine/maestro_tell_test.go`, `core/engine/maestro_test.go`, `core/engine/provider_test.go`, `core/engine/push_test.go`, `core/engine/rebuild_pending_test.go`, `core/engine/release_test.go`, `core/engine/relevant_test.go`, `core/engine/restart_stages_test.go`, `core/engine/restart_test.go`, `core/engine/scheduling_test.go`, `core/engine/shared_paths_test.go`, `core/engine/touches_rule_test.go`, `core/engine/unchanged_round_test.go`. touches: `core/engine/fixture_test.go`, `core/engine/release_fixture_test.go`, `core/engine/land_tasks_durable_test.go`, `core/engine/land_tasks_attempt_test.go`, `core/engine/land_publish_test.go`, `core/engine/land_tasks_test.go`, `core/engine/land_tasks_paths_test.go`, `core/engine/land_fix_unchanged_test.go`, `core/engine/release_test.go`.
+**완료 조건.** 아래 부록 표의 테스트(이 Task 제외 표시가 없는 것) 중, 케이스가 앞 케이스 상태에 의존해 그대로 둔 것(주석으로 이유를 적은 것)을 뺀 나머지 전부가 subtest에 `t.Parallel`을 가진다. `TestLandTaskAdditionSurvivesResetAtEachWrite`의 subtest가 `t.Parallel`. 기존 테스트는 (병렬 표시와 케이스의 `t.Run` 전환 외) 고치지 않고 통과. 변경 허용 경로: `core/engine/fixture_test.go`, `core/engine/release_fixture_test.go`, 그리고 측정 표의 순차 테스트가 든 파일 중 2절·4절 8항의 파일을 뺀 다음 36개: `core/engine/compaction_test.go`, `core/engine/curator_judge_test.go`, `core/engine/design_eol_test.go`, `core/engine/gate_affected_test.go`, `core/engine/goal_design_test.go`, `core/engine/inherit_answer_test.go`, `core/engine/inherit_gap_test.go`, `core/engine/inherit_sync_test.go`, `core/engine/inherit_test.go`, `core/engine/judge_usage_test.go`, `core/engine/land_fix_unchanged_test.go`, `core/engine/land_publish_test.go`, `core/engine/land_push_test.go`, `core/engine/land_tasks_attempt_test.go`, `core/engine/land_tasks_durable_test.go`, `core/engine/land_tasks_paths_test.go`, `core/engine/land_tasks_reset_test.go`, `core/engine/land_tasks_review_test.go`, `core/engine/land_tasks_test.go`, `core/engine/land_tasks_writes_test.go`, `core/engine/lessons_pairs_test.go`, `core/engine/maestro_admission_test.go`, `core/engine/maestro_once_test.go`, `core/engine/maestro_tell_test.go`, `core/engine/maestro_test.go`, `core/engine/provider_test.go`, `core/engine/push_test.go`, `core/engine/rebuild_pending_test.go`, `core/engine/release_test.go`, `core/engine/relevant_test.go`, `core/engine/restart_stages_test.go`, `core/engine/restart_test.go`, `core/engine/scheduling_test.go`, `core/engine/shared_paths_test.go`, `core/engine/touches_rule_test.go`, `core/engine/unchanged_round_test.go`. touches: `core/engine/fixture_test.go`, `core/engine/release_fixture_test.go`, `core/engine/land_tasks_durable_test.go`, `core/engine/land_tasks_attempt_test.go`, `core/engine/land_publish_test.go`, `core/engine/land_tasks_test.go`, `core/engine/land_tasks_paths_test.go`, `core/engine/land_fix_unchanged_test.go`, `core/engine/release_test.go`.
+
+### 3절 부록: 순차 케이스 테스트 (2026-10-11 측정, 20 s 이상, 내부 t.Parallel 없음, 55개)
+
+측정은 `go test ./... -count=1 -json`의 테스트별 elapsed이며 운영 엔진이 동시에 돌던 상태라 절대값은 부풀려졌다. 이 Task의 대상은 "이 Task 제외" 표시가 없는 51개다.
+
+| s | 파일 | 테스트 |
+|---|---|---|
+| 431 | `land_tasks_durable_test.go` | `TestLandTaskAdditionSurvivesResetAtEachWrite` |
+| 126 | `land_tasks_attempt_test.go` | `TestSyncTaskNewAttemptRunsImplementer` |
+| 112 | `merge_gate_paths_test.go` | `TestFailedGoPackagesRejectsAmbiguousPaths` | (2절/4절 8항 파일, 이 Task 제외)
+| 107 | `land_publish_test.go` | `TestE2EPublishFailureDoesNotBlockTasks` |
+| 103 | `land_tasks_test.go` | `TestSyncReviewReadsBothSidesWithTool` |
+| 97 | `land_tasks_attempt_test.go` | `TestSyncTaskFixRoundRunsImplementer` |
+| 86 | `land_push_test.go` | `TestLandRestartAfterAcceptedPushAndMergedPR` |
+| 82 | `release_test.go` | `TestLandFailureRecordsNeeds` |
+| 70 | `land_publish_test.go` | `TestE2ELandedPRStateWarning` |
+| 69 | `land_tasks_paths_test.go` | `TestE2ELandFixLimit` |
+| 68 | `land_fix_unchanged_test.go` | `TestE2ELandFixUnchangedAffectedFailureBlocked` |
+| 68 | `land_fix_unchanged_test.go` | `TestE2ELandReviewFixUnchangedNeedsRejected` |
+| 64 | `land_tasks_writes_test.go` | `TestLandFinishWriteFailuresKeepTaskSource` |
+| 62 | `design_eol_test.go` | `TestE2ECRLFDesignRegistrationAndUpdateLand` |
+| 59 | `curator_judge_test.go` | `TestCuratorJudgeOutsideTick` |
+| 55 | `land_tasks_test.go` | `TestE2ELandReviewFindingsAddFixTask` |
+| 50 | `land_tasks_test.go` | `TestE2ELandConflictAddsSyncTask` |
+| 50 | `inherit_test.go` | `TestInheritContinuesConversation` |
+| 44 | `release_test.go` | `TestE2ELandOneAtATime` |
+| 44 | `restart_paths_test.go` | `TestRestartEmptyFixRunUsesRoundMessage` | (2절/4절 8항 파일, 이 Task 제외)
+| 42 | `land_tasks_reset_test.go` | `TestLandFixLimitUsesTaskOriginNotName` |
+| 41 | `touches_rule_test.go` | `TestLandEmptyReviewAndSyncTouches` |
+| 41 | `relevant_test.go` | `TestRelevantFilesOnlyForNewConversation` |
+| 40 | `lessons_pairs_test.go` | `TestE2EFixedFindingBecomesLessonOnMerge` |
+| 38 | `touches_rule_test.go` | `TestE2ELandEmptyTouchesEscalates` |
+| 37 | `inherit_sync_test.go` | `TestInheritKeepsWorktreeOnConflict` |
+| 36 | `maestro_test.go` | `TestE2EMaestroRetryCap` |
+| 36 | `unchanged_round_test.go` | `TestUnchangedRoundsRespectLimit` |
+| 35 | `inherit_answer_test.go` | `TestAnswerSurvivesInterruptBeforeRequest` |
+| 35 | `land_publish_test.go` | `TestPublicationRejectsPushOrderViolations` |
+| 34 | `scheduling_test.go` | `TestE2EMaxParallelIsRespected` |
+| 34 | `restart_empty_test.go` | `TestRestartEmptyFixChainRedoesTrigger` | (2절/4절 8항 파일, 이 Task 제외)
+| 34 | `inherit_answer_test.go` | `TestAnswerContinuesAttempt` |
+| 33 | `inherit_gap_test.go` | `TestInheritAmbiguousMovedTreePreparesFresh` |
+| 31 | `inherit_gap_test.go` | `TestInheritDoneBeforePrepareResult` |
+| 30 | `provider_test.go` | `TestE2EProviderUnavailableBacksOffWithoutConsumingAttempt` |
+| 30 | `maestro_test.go` | `TestE2EMaestroSplitsAndCloses` |
+| 30 | `restart_stages_test.go` | `TestRestartCaptureUsesWorktreeHead` |
+| 29 | `goal_design_test.go` | `TestGoalWithoutDesignKeepsRepoFile` |
+| 29 | `shared_paths_test.go` | `TestSettingsReloadSharedPaths` |
+| 28 | `push_test.go` | `TestPushAfterMergeWhenUpstreamSet` |
+| 27 | `compaction_test.go` | `TestCompactionFailureFailsRun` |
+| 27 | `land_tasks_review_test.go` | `TestSyncReviewLargeConflictDiffStartsReview` |
+| 26 | `restart_test.go` | `TestRestartCarriesBudget` |
+| 25 | `gate_affected_test.go` | `TestEngineAffectedEmptyAndFailureRecorded` |
+| 24 | `rebuild_pending_test.go` | `TestRebuildPendingFinishesChain` |
+| 23 | `provider_test.go` | `TestE2EAuthNewIncompleteFailurePausesAgain` |
+| 21 | `maestro_tell_test.go` | `TestTellFailureLimit` |
+| 21 | `maestro_once_test.go` | `TestMaestroOnceRecordsEngineFailure` |
+| 21 | `judge_usage_test.go` | `TestJudgeStopsAfterUnauthorized` |
+| 21 | `maestro_admission_test.go` | `TestMaestroOneAtATimeOutsideAttemptSlots` |
+| 20 | `relevant_test.go` | `TestRelevantFilesSkipsOnJudgeError` |
+| 20 | `maestro_test.go` | `TestE2EMaestroAnswersQuestion` |
+| 20 | `scheduling_test.go` | `TestE2EParallelTasksSerializedMerge` |
+| 20 | `rounds_test.go` | `TestE2EGateFailureTriggersFixRound` | (2절/4절 8항 파일, 이 Task 제외)
 
 ## 4. 다른 패키지: 빌드는 한 번, 실제 git은 필요한 곳만 (`git-free-elsewhere`)
 
@@ -69,7 +131,7 @@
 
 기대: gate 한 번당 `go build`/`go list` 프로세스 −36(컴파일러 자식 포함 수백), 패키지 wall `cmd/structurecheck` 47 → 약 8 s, `cmd/affected` 37 → 약 5 s, `core/gate` 16 → 약 7 s.
 
-**완료 조건.** `cmd/structurecheck`에 `exec.Command("go", "build"` 호출이 한 곳. `TestReportOmitsFilesByDefault`가 `repositoryRoot`를 부르지 않는다. `cmd/affected` 테스트 중 실제 `go list`를 띄우는 것이 없다 (`TestAffectedLoaderParsesGoList` 하나가 고정 출력으로 파싱을 검사). 기존 테스트는 (합치기 외) 고치지 않고 통과. 변경 허용 경로: `cmd/structurecheck/*_test.go`, `cmd/theora/parent_test.go`(`buildChild`만)·`tasks_touches_test.go`·`console_landing_test.go`·`babysitter_role_test.go`·`briefer_role_test.go`(8항 쌍), `cmd/affected/packages.go`·`cmd/affected/*_test.go`, `core/gate/command_test.go`, `core/gitops/git_stress_test.go`·`safety_test.go`(8항 쌍), `core/release/design_test.go`(6항), `core/store/brief_rebuild_test.go`·`land_test.go`(8항 쌍), `core/engine/rounds_test.go`·`restart_empty_test.go`·`restart_paths_test.go`(8항 쌍), `internal/structurecheck/exceptions_test.go`·`source_test.go`(8항 쌍). touches: `cmd/structurecheck/main_test.go`, `cmd/structurecheck/report_test.go`, `cmd/theora/parent_test.go`, `cmd/theora/tasks_touches_test.go`, `cmd/theora/console_landing_test.go`, `cmd/theora/babysitter_role_test.go`, `cmd/affected/packages.go`, `cmd/affected/main_test.go`, `core/gate/command_test.go`, `core/gitops/git_stress_test.go`, `core/gitops/safety_test.go`, `core/release/design_test.go`, `core/store/brief_rebuild_test.go`, `core/engine/rounds_test.go`, `internal/structurecheck/exceptions_test.go`.
+**완료 조건.** `cmd/structurecheck`에 `exec.Command("go", "build"` 호출이 한 곳. `TestReportOmitsFilesByDefault`가 `repositoryRoot`를 부르지 않는다. `cmd/affected` 테스트 중 실제 `go list`를 띄우는 것이 없다 (`TestAffectedLoaderParsesGoList` 하나가 고정 출력으로 파싱을 검사). 기존 테스트는 (합치기 외) 고치지 않고 통과. 변경 허용 경로: `cmd/structurecheck/*_test.go`, `cmd/theora/parent_test.go`(`buildChild`만)·`tasks_touches_test.go`·`console_landing_test.go`·`babysitter_role_test.go`·`briefer_role_test.go`(8항 쌍), `cmd/affected/packages.go`·`cmd/affected/main.go`(loader 인자를 `run`까지 넘기는 시그니처 변경)·`cmd/affected/*_test.go`, `core/gate/command_test.go`, `core/gitops/git_stress_test.go`·`safety_test.go`(8항 쌍), `core/release/design_test.go`(6항), `core/store/brief_rebuild_test.go`·`watch_test.go`·`release_rebuild_test.go`·`land_test.go`(8항 쌍: 합친 뒤 원래 파일의 함수와 남는 import만 지운다), `cmd/theora/console_profile_test.go`(기존 `TestMain`에 `buildChild` 캐시 디렉터리 정리 호출만), `core/engine/rounds_test.go`·`restart_empty_test.go`·`restart_paths_test.go`(8항 쌍), `internal/structurecheck/exceptions_test.go`·`source_test.go`(8항 쌍). touches: `cmd/structurecheck/main_test.go`, `cmd/structurecheck/report_test.go`, `cmd/theora/parent_test.go`, `cmd/theora/tasks_touches_test.go`, `cmd/theora/console_landing_test.go`, `cmd/theora/babysitter_role_test.go`, `cmd/affected/packages.go`, `cmd/affected/main_test.go`, `core/gate/command_test.go`, `core/gitops/git_stress_test.go`, `core/gitops/safety_test.go`, `core/release/design_test.go`, `core/store/brief_rebuild_test.go`, `core/engine/rounds_test.go`, `internal/structurecheck/exceptions_test.go`.
 
 ## 5. 기대와 측정
 
