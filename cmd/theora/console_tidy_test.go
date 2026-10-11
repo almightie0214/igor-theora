@@ -72,7 +72,7 @@ func TestConsoleAccountQuotaColumns(t *testing.T) {
 	t.Parallel()
 	_, _, _, h := writeConsole(t)
 	js := servedConsoleText(t, h, "/static/console.js")
-	initial := consoleTextSection(t, js, "const state =", "const route =")
+	initial := consoleTextSection(t, js, "const state =", "let route, routeTask, home, screen;")
 	requireConsoleText(t, initial, "usage:'goal'")
 	requireConsoleText(t, js, "'/usage':'usage'", "'/usage-view':'usage'", "state.usage=tab.dataset.usage", "get('/api/usage?by='+state.usage)", "V.usageSummary(data.total)",
 		"V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account),state.settings?.credits)", "row.querySelector('.quota-use').innerHTML=use", "accountQuotas();roleBadges();")

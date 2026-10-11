@@ -49,13 +49,19 @@ func assertConsoleAssetOffline(t *testing.T, name, text string) {
 			t.Fatalf("%s contains %s", name, banned)
 		}
 	}
-	if externalURLRef(lower) {
+	if externalURLRef(name, text) {
 		t.Fatalf("%s contains external url(", name)
 	}
 }
 
-func externalURLRef(text string) bool {
-	rest := text
+func externalURLRef(name, text string) bool {
+	rest := strings.ToLower(text)
+	// A script's URL constructor parses addresses; it is not a CSS resource
+	// reference. Keep checking every other url( occurrence, including CSS
+	// strings in scripts and URL( in stylesheets or HTML.
+	if strings.HasSuffix(name, ".js") {
+		rest = strings.ReplaceAll(rest, "new url(", "new url (")
+	}
 	for {
 		at := strings.Index(rest, "url(")
 		if at < 0 {
@@ -66,6 +72,25 @@ func externalURLRef(text string) bool {
 			return true
 		}
 		rest = rest[at+4:]
+	}
+}
+
+func TestConsoleAssetURLReferences(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, text string
+		external   bool
+	}{
+		{"console.js", "const address=new URL(link.href,location.href);", false},
+		{"console.js", "const address=new URL(link.href,location.href); const css='url(//example.test/font)';", true},
+		{"console.css", "background:URL(//example.test/image)", true},
+		{"console.css", "background:new URL(//example.test/image)", true},
+		{"index.html", "<style>body{background:url(//example.test/image)}</style>", true},
+		{"console.css", "fill:url(#icon)", false},
+	} {
+		if got := externalURLRef(tc.name, tc.text); got != tc.external {
+			t.Fatalf("%s %q: external=%t, want %t", tc.name, tc.text, got, tc.external)
+		}
 	}
 }
 
