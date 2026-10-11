@@ -104,7 +104,7 @@ func TestE2EGoalBranchFromRemoteMain(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
 		side := danglingCommit(f)
-		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "old", Title: "Old", Spec: "Predecessor"}, []graph.Task{{GoalID: "old", ID: "t1", Title: "t1", Spec: "Done first", Status: graph.Pending}}, nil); err != nil {
+		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "old", Title: "Old", Spec: "Predecessor", Issue: 9}, []graph.Task{{GoalID: "old", ID: "t1", Title: "t1", Spec: "Done first", Status: graph.Pending}}, nil); err != nil {
 			t.Fatal(err)
 		}
 		execGoal(t, f, "INSERT INTO task_edges (goal_id,from_goal,from_task,to_task) VALUES ('g1','old','t1','t1')")

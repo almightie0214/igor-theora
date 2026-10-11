@@ -57,7 +57,6 @@ func setIssueHost(f *fixture) *issueHost {
 }
 
 func TestE2EMergeUpdatesIssueChecklist(t *testing.T) {
-	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	h := setIssueHost(f)
 	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Current title","summary":"Current summary","spec":"Current spec","design":"Current design","tasks":[{"id":"t1","title":"Task one","spec":"Implement t1","touches":["t1.txt"]}]}`), "human"); err != nil {
@@ -82,7 +81,6 @@ func TestE2EMergeUpdatesIssueChecklist(t *testing.T) {
 }
 
 func TestE2EParallelMergesKeepChecklist(t *testing.T) {
-	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	h := setIssueHost(f)
 	entered := make(chan struct{}, 2)
@@ -114,7 +112,6 @@ func TestE2EParallelMergesKeepChecklist(t *testing.T) {
 }
 
 func TestE2EGoalWithoutIssueWaits(t *testing.T) {
-	t.Parallel()
 	f := newIssueFixture(t, []graph.Task{{ID: "t0", Touches: []string{"t0.txt"}}, {ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, []graph.Edge{{From: "t0", To: "t2"}}, 0)
 	f.transition("t0", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
@@ -153,7 +150,6 @@ func TestE2EGoalWithoutIssueWaits(t *testing.T) {
 }
 
 func TestE2EMergeCommentsTaskReviews(t *testing.T) {
-	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	h := setIssueHost(f)
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -182,7 +178,6 @@ func TestE2EMergeCommentsTaskReviews(t *testing.T) {
 }
 
 func TestE2EIssueFailureDoesNotBlockMerge(t *testing.T) {
-	t.Parallel()
 	for _, op := range []string{"edit", "comment"} {
 		t.Run(op, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
