@@ -133,7 +133,7 @@ func TestEventsStayWithTheirRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
-		if err := s.AppendEvent(ctx, id, "note", "payload", at); err != nil {
+		if err := s.AppendEvent(ctx, id, "note", `{"text":"payload"}`, at); err != nil {
 			t.Fatal(err)
 		}
 	}
