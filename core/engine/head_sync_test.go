@@ -131,7 +131,7 @@ func TestRestartSyncsCleanHead(t *testing.T) {
 				if len(gates) != 2 || gates[1].CandidateCommit != merged || gates[1].Status != "succeeded" {
 					t.Fatalf("M not gated: %+v", gates)
 				}
-				return passReview(), nil
+				return passReview(1), nil
 			})
 			checkSyncedCompletion(t, f, g, a, merged)
 		})

@@ -67,7 +67,7 @@ func TestRestartEmptyFixChainRedoesTrigger(t *testing.T) {
 					if n == 1 {
 						return rejectReview(), nil
 					}
-					return passReview(), nil
+					return passReview(1), nil
 				})
 			}
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

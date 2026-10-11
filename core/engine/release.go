@@ -108,7 +108,7 @@ func (h releaseHost) Gate(ctx context.Context, r *release.Run) (gate.Report, str
 func (h releaseHost) Review(ctx context.Context, r *release.Run, packet string) (agent.Review, store.Usage, error) {
 	a := &attemptState{task: r.Task, stage: "land", round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree, runID: r.RunID}
 	spec := h.e.agentSpec(ctx, a, "reviewer")
-	spec.Packet = packet
+	spec.Packet, spec.PriorFindings = packet, r.PriorFindings
 	result, err := agent.Run(ctx, spec)
 	usage := store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	if err != nil {

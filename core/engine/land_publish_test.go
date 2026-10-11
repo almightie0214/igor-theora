@@ -404,7 +404,7 @@ func TestE2ETaskReviewCommentedOnGoalPR(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

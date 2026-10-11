@@ -61,6 +61,8 @@ type Spec struct {
 	Fallback    []codex.Target
 	PriorTarget codex.TargetAccount
 	Prior       *Conversation
+	// PriorFindings is the number of findings in the immediately prior review.
+	PriorFindings int
 	// ContextTokens is the role's model window supplied by the engine.
 	ContextTokens int
 	// Continued excludes only the first response's input from the token budget.
@@ -116,7 +118,14 @@ type Disposition struct {
 	Reason  string `json:"reason"`
 }
 
+type PriorFinding struct {
+	Finding  int    `json:"finding"`
+	Resolved bool   `json:"resolved"`
+	Reason   string `json:"reason"`
+}
+
 type Finding struct {
+	Reraises int    `json:"reraises,omitempty"`
 	Severity string `json:"severity"`
 	File     string `json:"file"`
 	Line     int    `json:"line,omitempty"`
@@ -125,9 +134,10 @@ type Finding struct {
 }
 
 type Review struct {
-	Verdict  string    `json:"verdict"`
-	Findings []Finding `json:"findings"`
-	Summary  string    `json:"summary"`
+	Prior    []PriorFinding `json:"prior"`
+	Verdict  string         `json:"verdict"`
+	Findings []Finding      `json:"findings"`
+	Summary  string         `json:"summary"`
 }
 
 type Question struct {

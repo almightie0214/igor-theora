@@ -45,8 +45,9 @@ func submitSchema() codex.ToolSpec {
 }
 
 func reviewSchema() codex.ToolSpec {
-	f := object("severity file summary reason", map[string]any{"severity": map[string]any{"type": "string", "enum": []string{"blocking", "minor"}}, "file": field("string"), "line": field("integer"), "summary": field("string"), "reason": field("string")})
-	return toolSchema("submit_review", "Finish review. changes_requested requires blocking findings; pass permits only minor findings.", "verdict findings summary", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string")})
+	f := object("severity file summary reason", map[string]any{"severity": map[string]any{"type": "string", "enum": []string{"blocking", "minor"}}, "file": field("string"), "line": field("integer"), "summary": field("string"), "reason": field("string"), "reraises": field("integer")})
+	p := object("finding resolved reason", map[string]any{"finding": field("integer"), "resolved": field("boolean"), "reason": field("string")})
+	return toolSchema("submit_review", "Finish review. Judge every prior finding exactly once; each unresolved finding must be reraised exactly once. changes_requested requires blocking findings; pass permits only minor findings.", "verdict findings summary prior", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string"), "prior": array(p)})
 }
 
 func field(kind string) map[string]any         { return map[string]any{"type": kind} }

@@ -29,7 +29,7 @@ func (l *loop) terminal(call codex.Item) (bool, string, error) {
 		var value Review
 		err := decodeArguments(call.Arguments, &value)
 		if err == nil {
-			err = validateReview(value)
+			err = validateReview(value, l.spec.PriorFindings)
 		}
 		if err != nil {
 			return false, "submit_review rejected: " + err.Error(), nil
@@ -131,7 +131,62 @@ func roundFindings(round string) []int {
 	return indices
 }
 
-func validateReview(r Review) error {
+func (p *PriorFinding) UnmarshalJSON(data []byte) error {
+	var fields struct {
+		Finding  int    `json:"finding"`
+		Resolved *bool  `json:"resolved"`
+		Reason   string `json:"reason"`
+	}
+	if err := decodeArguments(string(data), &fields); err != nil {
+		return err
+	}
+	if fields.Resolved == nil {
+		return errors.New("prior resolved must be a boolean")
+	}
+	p.Finding, p.Resolved, p.Reason = fields.Finding, *fields.Resolved, fields.Reason
+	return nil
+}
+
+// The count comes from the packet producer, never from numbered packet text.
+func validatePrior(r Review, count int) error {
+	if r.Prior == nil || len(r.Prior) != count {
+		return errors.New("prior must cover every previous finding exactly once")
+	}
+	seen := make(map[int]bool, count)
+	for _, p := range r.Prior {
+		if p.Finding < 1 || p.Finding > count || seen[p.Finding] {
+			return errors.New("prior requires unique finding numbers in 1..N")
+		}
+		if strings.TrimSpace(p.Reason) == "" {
+			return errors.New("prior reason is required")
+		}
+		seen[p.Finding] = true
+	}
+	raised := make(map[int]int)
+	for _, f := range r.Findings {
+		if f.Reraises < 0 || f.Reraises > count {
+			return errors.New("reraises must be a previous finding number")
+		}
+		if f.Reraises != 0 {
+			raised[f.Reraises]++
+		}
+	}
+	for _, p := range r.Prior {
+		want := 1
+		if p.Resolved {
+			want = 0
+		}
+		if raised[p.Finding] != want {
+			return errors.New("unresolved prior requires exactly one reraises; resolved prior forbids reraises")
+		}
+	}
+	return nil
+}
+
+func validateReview(r Review, count int) error {
+	if err := validatePrior(r, count); err != nil {
+		return err
+	}
 	if strings.TrimSpace(r.Summary) == "" || r.Findings == nil {
 		return errors.New("summary and findings array are required")
 	}
@@ -147,7 +202,11 @@ func validateReview(r Review) error {
 			blocking++
 		}
 	}
-	switch r.Verdict {
+	return validateVerdict(r.Verdict, blocking)
+}
+
+func validateVerdict(verdict string, blocking int) error {
+	switch verdict {
 	case "pass":
 		if blocking > 0 {
 			return errors.New("pass cannot contain blocking findings")
