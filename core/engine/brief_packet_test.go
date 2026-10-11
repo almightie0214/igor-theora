@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -14,25 +15,26 @@ import (
 
 func TestBriefPacketConversationWindow(t *testing.T) {
 	t.Parallel()
-	f := newBriefFixture(t, oneTask())
-	now := f.clock.Now()
+	deps := newPacketDeps(t, oneTask())
+	ctx := context.Background()
+	now := deps.Clock.Now()
 	for i := 1; i <= 13; i++ {
 		at := now.Add(-time.Duration(14-i) * time.Hour)
 		if i == 1 {
 			at = now.Add(-25 * time.Hour)
 		}
-		if _, err := f.db.AddBriefing(f.ctx, 42, int64(i), fmt.Sprintf("question-%02d ", i)+strings.Repeat("가", 1200), at); err != nil {
+		if _, err := deps.Store.AddBriefing(ctx, 42, int64(i), fmt.Sprintf("question-%02d ", i)+strings.Repeat("가", 1200), at); err != nil {
 			t.Fatal(err)
 		}
-		row, err := f.db.PendingBriefing(f.ctx, at)
+		row, err := deps.Store.PendingBriefing(ctx, at)
 		if err != nil || row == nil {
 			t.Fatal(row, err)
 		}
-		if err := f.db.AnswerBriefing(f.ctx, row.ID, 99, fmt.Sprintf("answer-%02d ", i)+strings.Repeat("나", 1200), at); err != nil {
+		if err := deps.Store.AnswerBriefing(ctx, row.ID, 99, fmt.Sprintf("answer-%02d ", i)+strings.Repeat("나", 1200), at); err != nil {
 			t.Fatal(err)
 		}
 	}
-	packet, err := f.e.briefPacket(f.ctx, store.Briefing{ChatID: 42, Text: "current"})
+	packet, err := New(deps).briefPacket(ctx, store.Briefing{ChatID: 42, Text: "current"})
 	if err != nil {
 		t.Fatal(err)
 	}

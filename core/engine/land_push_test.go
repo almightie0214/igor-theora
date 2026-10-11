@@ -69,6 +69,8 @@ func TestLandRestartAfterAcceptedPushWithoutPR(t *testing.T) {
 	t.Parallel()
 	for _, openRun := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancelled", true: "open run"}[openRun], func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			f.setGate([]string{"go", "version"}, []string{"go", "env", "GOVERSION"})
 			prepareRelease(f)

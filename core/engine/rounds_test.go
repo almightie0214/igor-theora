@@ -110,19 +110,6 @@ func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
 		})
 	}
 }
-func TestE2EEmptyCandidateFailsAttempt(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxAttempts = 1
-	f.e = New(f.deps)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		return response(toolCall("submit", map[string]any{"summary": "No changes", "tests_run": []string{}})), nil
-	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	if f.task("t1").BlockedReason != "empty_candidate" {
-		t.Fatalf("wrong failure: %+v", f.task("t1"))
-	}
-}
 func TestE2ENoSubmitFailsAttempt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
@@ -155,19 +142,33 @@ func TestE2EBudgetExhaustedCountsAsAttempt(t *testing.T) {
 }
 func TestE2ENoProgress(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxAttempts = 1
-	f.deps.Limits.NoProgressWindow = 2
-	f.e = New(f.deps)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		return response(toolCall("read_file", map[string]any{"path": "base.txt"})), nil
-	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	if task := f.task("t1"); task.BlockedReason != "no_progress" {
-		t.Fatalf("wrong no-progress failure: %+v", task)
-	}
-	if f.provider.count("t1/implementer") != 4 {
-		t.Errorf("expected warning then repeated window, calls %d", f.provider.count("t1/implementer"))
+	for _, tc := range []struct {
+		name, reason, tool string
+		args               map[string]any
+		calls              int
+	}{
+		{"empty candidate", "empty_candidate", "submit", map[string]any{"summary": "No changes", "tests_run": []string{}}, 0},
+		{"no progress", "no_progress", "read_file", map[string]any{"path": "base.txt"}, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			f.deps.Limits.MaxAttempts = 1
+			if tc.reason == "no_progress" {
+				f.deps.Limits.NoProgressWindow = 2
+			}
+			f.e = New(f.deps)
+			f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				return response(toolCall(tc.tool, tc.args)), nil
+			})
+			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+			if task := f.task("t1"); task.BlockedReason != tc.reason {
+				t.Fatalf("wrong failure: %+v", task)
+			}
+			if tc.calls != 0 && f.provider.count("t1/implementer") != tc.calls {
+				t.Errorf("expected warning then repeated window, calls %d", f.provider.count("t1/implementer"))
+			}
+		})
 	}
 }
 func TestE2EMergeConflictKeepsAttempt(t *testing.T) {

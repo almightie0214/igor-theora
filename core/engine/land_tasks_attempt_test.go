@@ -31,13 +31,19 @@ func (g *syncAttemptGate) Run(_ context.Context, dir string, _ [][]string, _ gat
 func TestSyncTaskNewAttemptRunsImplementer(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"review", "gate"} {
-		t.Run(stage, func(t *testing.T) { runSyncSecondSubmit(t, stage, 1) })
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			runSyncSecondSubmit(t, stage, 1)
+		})
 	}
 }
 func TestSyncTaskFixRoundRunsImplementer(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"review", "gate"} {
-		t.Run(stage, func(t *testing.T) { runSyncSecondSubmit(t, stage, 2) })
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			runSyncSecondSubmit(t, stage, 2)
+		})
 	}
 }
 

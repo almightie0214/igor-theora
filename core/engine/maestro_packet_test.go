@@ -69,18 +69,19 @@ func TestMaestroHistoryAfterRetry(t *testing.T) {
 
 func TestMaestroFailureDetails(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	task := f.task("t1")
+	deps := newPacketDeps(t, oneTask())
+	e := New(deps)
+	task := graph.Task{GoalID: "g1", ID: "t1"}
 	cases := []struct {
 		runs []store.Run
 		want []string
 	}{
 		{[]store.Run{{Stage: "implement", Failure: graph.NeedsInput, Result: `{"question":"Which?","context":"Choose one"}`}}, []string{"Question: Which?", "Context: Choose one"}},
 		{[]store.Run{{Stage: "implement", Result: `{"dispositions":[{"finding":1,"action":"fixed","reason":"tested"}]}`}, {Stage: "review", Failure: graph.ReviewRejected, Result: `{"findings":[{"summary":"Still broken"}]}`}}, []string{"Still broken", "tested", "dispositions"}},
-		{[]store.Run{{Stage: "implement", Failure: graph.BudgetExhausted, Usage: store.Usage{Input: 40, CachedInput: 10, Output: 20}, StartedAt: f.clock.Now(), FinishedAt: f.clock.Now().Add(time.Minute), Result: "null"}}, []string{"budget_exhausted", "input=40", "cached=10", "output=20", "duration=1m0s"}},
+		{[]store.Run{{Stage: "implement", Failure: graph.BudgetExhausted, Usage: store.Usage{Input: 40, CachedInput: 10, Output: 20}, StartedAt: deps.Clock.Now(), FinishedAt: deps.Clock.Now().Add(time.Minute), Result: "null"}}, []string{"budget_exhausted", "input=40", "cached=10", "output=20", "duration=1m0s"}},
 	}
 	for _, c := range cases {
-		text, _ := f.e.maestroFailure(task, c.runs)
+		text, _ := e.maestroFailure(task, c.runs)
 		requireText(t, text, c.want...)
 	}
 }

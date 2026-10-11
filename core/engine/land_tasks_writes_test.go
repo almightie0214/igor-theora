@@ -50,6 +50,8 @@ func TestLandFinishWriteFailuresKeepTaskSource(t *testing.T) {
 	t.Parallel()
 	for _, which := range []string{"result", "task"} {
 		t.Run(which, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			prepareRelease(f)
 			r := landRunForTask(t, f, "review")

@@ -135,6 +135,8 @@ func assertAffectedGateRun(t *testing.T, f *fixture, run store.Run) {
 func TestEngineAffectedEmptyAndFailureRecorded(t *testing.T) {
 	for _, mode := range []string{"empty", "fail"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			setAffectedGate(t, f, mode)
 			f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1

@@ -121,6 +121,8 @@ func TestUnchangedRoundsRespectLimit(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"gate", "review"} {
 		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 1
 			if stage == "gate" {

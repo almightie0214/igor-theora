@@ -217,21 +217,32 @@ func assertIncompleteDiscoveryReport(t *testing.T, output, preservedPath string)
 	}
 }
 
-func buildChecker(t *testing.T) string {
-	t.Helper()
-	root := repositoryRoot(t)
-	name := "structurecheck"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	binary := filepath.Join(t.TempDir(), name)
-	command := exec.Command("go", "build", "-o", binary, "./cmd/structurecheck")
-	command.Dir = root
-	output, err := command.CombinedOutput()
+var checkerBinary string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "structurecheck-tests-")
 	if err != nil {
-		t.Fatalf("go build error = %v\n%s", err, output)
+		println(err.Error())
+		os.Exit(1)
 	}
-	return binary
+	checkerBinary = filepath.Join(dir, "structurecheck.exe")
+	command := exec.Command("go", "build", "-o", checkerBinary, ".")
+	output, err := command.CombinedOutput()
+	code := 1
+	if err != nil {
+		println("go build: " + err.Error() + "\n" + string(output))
+	} else {
+		code = m.Run()
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		println(err.Error())
+		code = 1
+	}
+	os.Exit(code)
+}
+
+func buildChecker(t *testing.T) string {
+	return checkerBinary
 }
 
 func repositoryRoot(t *testing.T) string {

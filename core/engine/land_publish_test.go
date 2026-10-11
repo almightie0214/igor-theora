@@ -159,6 +159,8 @@ func TestE2EMainMergeCommentsOnIssue(t *testing.T) {
 	t.Parallel()
 	for _, reject := range []bool{false, true} {
 		t.Run(fmt.Sprint(reject), func(t *testing.T) {
+			t.Parallel()
+
 			f, h := mainIssueFixture(t, false)
 			if reject {
 				f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return rejectReview(), nil })

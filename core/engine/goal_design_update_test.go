@@ -82,6 +82,7 @@ func TestGoalDesignReadCancellationRetainsShutdownCause(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
+	f.e = New(f.deps)
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	cause := errors.New("read file at commit: git show: exit status 128")

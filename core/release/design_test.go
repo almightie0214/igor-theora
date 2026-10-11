@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -46,15 +47,22 @@ func changeDesignRepo(t *testing.T, dir, body string, present bool, subject stri
 	designGit(t, dir, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject)
 }
 
-func designGit(t *testing.T, dir string, args ...string) {
+func designGit(t *testing.T, dir string, args ...string) string {
 	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
+	return string(out)
 }
 
 func TestDesignInputDistinguishesOmittedAndCleared(t *testing.T) {
 	t.Parallel()
+	repo, absent, dir := designRepo(t, false)
+	changeDesignRepo(t, dir, "Repository design\n", true, "Design g")
+	present, err := repo.Head(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, design, candidate, subject       string
 		baseFound, found, managed, interrupted bool
@@ -70,14 +78,18 @@ func TestDesignInputDistinguishesOmittedAndCleared(t *testing.T) {
 		{name: "clear absent not restored", baseFound: true, managed: true, interrupted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkDesignInput(t, tc.design, tc.candidate, tc.subject, tc.baseFound, tc.found, tc.managed, tc.interrupted)
+			main := absent
+			if tc.baseFound {
+				main = present
+			}
+			// Cases share object storage but start from independent branch histories.
+			designGit(t, dir, "checkout", "-b", "case/"+strings.ReplaceAll(tc.name, " ", "-"), main)
+			checkDesignInput(t, repo, main, dir, tc.design, tc.candidate, tc.subject, tc.found, tc.managed, tc.interrupted)
 		})
 	}
 }
 
-func checkDesignInput(t *testing.T, design, candidate, subject string, baseFound, found, managed, interrupted bool) {
-	repo, main, dir := designRepo(t, baseFound)
-	designGit(t, dir, "checkout", "-b", "goal/g")
+func checkDesignInput(t *testing.T, repo *gitops.Repo, main, dir, design, candidate, subject string, found, managed, interrupted bool) {
 	if managed {
 		changeDesignRepo(t, dir, "Goal design\n", true, "Design g")
 	}
@@ -85,17 +97,10 @@ func checkDesignInput(t *testing.T, design, candidate, subject string, baseFound
 		subject = "Task change"
 	}
 	changeDesignRepo(t, dir, candidate, found, subject)
-	branch, err := repo.WithBranch(context.Background(), "goal/g")
-	if err != nil {
-		t.Fatal(err)
-	}
-	head, err := branch.Head(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	head := strings.TrimSpace(designGit(t, dir, "rev-parse", "HEAD"))
 	rn := Runner{Git: repo}
 	r := Run{Task: graph.Task{GoalID: "g", ID: "later-fix"}, Candidate: head, Result: &Result{Main: main, Design: "snapshot"}}
-	err = rn.designInput(context.Background(), &r, design)
+	err := rn.designInput(context.Background(), &r, design)
 	if interrupted {
 		var runErr *agent.RunError
 		if !errors.As(err, &runErr) || runErr.Failure != string(graph.Interrupted) || r.Result.Design != "snapshot" {
