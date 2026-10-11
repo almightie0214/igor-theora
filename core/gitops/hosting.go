@@ -65,23 +65,37 @@ func (h GitHub) OpenPR(ctx context.Context, base, head string) (int, string, boo
 }
 
 func (h GitHub) CreatePR(ctx context.Context, base, head, title, bodyFile string) (int, string, []CommandResult, error) {
-	r, err := h.run(ctx, "pr", "create", "--base", base, "--head", head, "--title", title, "--body-file", bodyFile)
+	r, err := h.run(ctx, "pr", "create", "--draft", "--base", base, "--head", head, "--title", title, "--body-file", bodyFile)
 	records := []CommandResult{r}
 	if err != nil {
 		return 0, "", records, err
 	}
-	// pr create prints the URL, not JSON (it has no --json option).
-	link := strings.TrimSpace(r.Stdout)
+	n, link, err := createdNumber(r.Stdout, "pull")
+	return n, link, records, err
+}
+
+func (h GitHub) CreateIssue(ctx context.Context, title, bodyFile string) (int, string, []CommandResult, error) {
+	r, err := h.run(ctx, "issue", "create", "--title", title, "--body-file", bodyFile)
+	records := []CommandResult{r}
+	if err != nil {
+		return 0, "", records, err
+	}
+	n, link, err := createdNumber(r.Stdout, "issues")
+	return n, link, records, err
+}
+
+func createdNumber(output, kind string) (int, string, error) {
+	link := strings.TrimSpace(output)
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return 0, "", records, errors.New("gh pr create returned an invalid URL")
+		return 0, "", fmt.Errorf("gh create %s returned an invalid URL", kind)
 	}
 	parts := strings.Split(strings.TrimRight(u.Path, "/"), "/")
 	n, err := strconv.Atoi(parts[len(parts)-1])
-	if err != nil || n <= 0 || len(parts) < 3 || parts[len(parts)-2] != "pull" {
-		return 0, "", records, errors.New("gh pr create URL lacks a PR number")
+	if err != nil || n <= 0 || len(parts) < 4 || parts[len(parts)-2] != kind {
+		return 0, "", fmt.Errorf("gh create URL lacks a %s number", kind)
 	}
-	return n, link, records, nil
+	return n, link, nil
 }
 
 func (h GitHub) CommentPR(ctx context.Context, n int, bodyFile string) ([]CommandResult, error) {
@@ -105,6 +119,26 @@ func (h GitHub) PRHead(ctx context.Context, n int) (string, []CommandResult, err
 		return "", records, fmt.Errorf("gh PR head: %w", err)
 	}
 	return pr.Head, records, nil
+}
+
+func (h GitHub) PRState(ctx context.Context, n int) (string, []CommandResult, error) {
+	r, err := h.run(ctx, "pr", "view", strconv.Itoa(n), "--json", "state")
+	records := []CommandResult{r}
+	if err != nil {
+		return "", records, err
+	}
+	var pr struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal([]byte(r.Stdout), &pr); err != nil {
+		return "", records, fmt.Errorf("decode gh PR state: %w", err)
+	}
+	switch pr.State {
+	case "OPEN", "CLOSED", "MERGED":
+		return pr.State, records, nil
+	default:
+		return "", records, errors.New("gh PR state is invalid")
+	}
 }
 
 func (h GitHub) ReadyPR(ctx context.Context, n int) ([]CommandResult, error) {

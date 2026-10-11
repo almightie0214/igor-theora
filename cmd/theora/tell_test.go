@@ -28,6 +28,10 @@ func (s tellScript) Complete(ctx context.Context, req codex.Request) (codex.Resp
 func TestE2EMaestroRepliesToTell(t *testing.T) {
 	t.Parallel()
 	dir := gitProject(t)
+	remote := t.TempDir()
+	gitTest(t, remote, "init", "--bare")
+	gitTest(t, dir, "remote", "add", "fixture", remote)
+	gitTest(t, dir, "push", "-u", "fixture", "main")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))

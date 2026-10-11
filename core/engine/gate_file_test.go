@@ -56,7 +56,8 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 					f.gitCmd("add", "theora.gate.json")
 					f.gitCmd("commit", "-qm", "Invalid gate at new head")
 				}
-				head = f.gitCmd("rev-parse", "HEAD")
+				f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+				head = f.gitCmd("rev-parse", "refs/heads/goal/g1")
 				return passReview(), nil
 			})
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
@@ -88,6 +89,7 @@ func TestMergedGateIgnoresCandidateFile(t *testing.T) {
 	f.write("theora.gate.json", definition("pass", "30m"))
 	f.gitCmd("add", "theora.gate.json")
 	f.gitCmd("commit", "-qm", "Separate command and timeout changes")
+	f.gitCmd("push", "fixture", "main")
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("theora.gate.json", definition("fail", "30m")), nil
 	})
@@ -95,6 +97,7 @@ func TestMergedGateIgnoresCandidateFile(t *testing.T) {
 		f.write("theora.gate.json", definition("pass", "1m"))
 		f.gitCmd("add", "theora.gate.json")
 		f.gitCmd("commit", "-qm", "New head timeout")
+		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		return passReview(), nil
 	})
 	f.done()
@@ -122,6 +125,7 @@ func TestMissingGateFileFailsGate(t *testing.T) {
 				f.gitCmd("add", "theora.gate.json")
 			}
 			f.gitCmd("commit", "-qm", "Unusable base gate")
+			f.gitCmd("push", "fixture", "main")
 			base := f.gitCmd("rev-parse", "HEAD")
 			f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 			f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -152,6 +156,7 @@ func TestGateFileTimeout(t *testing.T) {
 	f.write("theora.gate.json", `{"commands":[`+gateFileCommand(childArgs("tree", "heartbeat"))+`],"timeout":"50ms"}`)
 	f.gitCmd("add", "theora.gate.json")
 	f.gitCmd("commit", "-qm", "Short gate timeout")
+	f.gitCmd("push", "fixture", "main")
 	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	gates := runsAt(f.runs("t1"), "gate")

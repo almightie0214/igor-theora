@@ -47,7 +47,7 @@ func TestInheritKeepsWorktreeOnConflict(t *testing.T) {
 	if count != 1 {
 		t.Fatal("first capture did not open fresh conflict round")
 	}
-	if f.gitCmd("rev-parse", "HEAD") != out.event.Commit {
+	if f.gitCmd("rev-parse", "refs/heads/goal/g1") != out.event.Commit {
 		t.Fatal("not integrated")
 	}
 }

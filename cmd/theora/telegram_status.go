@@ -51,8 +51,15 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 		return "", err
 	}
 	sections := []telegramSection{{title: engine}, running, inbox, quota}
-	if r := snapshot.Release; r != nil {
-		sections = append(sections, telegramSection{title: fmt.Sprintf("%s  %s", r["text"], r["at"].(time.Time).Format(time.RFC3339))})
+	landing := telegramSection{title: "LANDING"}
+	for _, g := range snapshot.Goals {
+		if g["status"] == "landing" {
+			r := g["landing"].(consoleRow)
+			landing.items = append(landing.items, fmt.Sprintf("G-%d %s  %s  %s", g["seq"], g["title"], r["text"], r["step"]))
+		}
+	}
+	if len(landing.items) > 0 {
+		sections = append(sections, landing)
 	}
 	return telegramStatusSections(sections), nil
 }

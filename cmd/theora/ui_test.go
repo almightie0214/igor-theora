@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -193,22 +195,12 @@ func TestUIRejectsForeignHost(t *testing.T) {
 func TestUICancellationStopsServer(t *testing.T) {
 	t.Parallel()
 	dir, _ := projectStore(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
 	lock := filepath.Join(dir, ".theora", "data", "run.lock")
 	pid := fmt.Sprint(os.Getpid())
 	writeTestFile(t, lock, pid)
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	wakeAt := testWakeAddress(t)
-	go func() { done <- uiAtAddress(ctx, dir, address, wakeAt) }()
 	defer cancel()
+	address, done := uiTestStart(t, ctx, dir, testWakeAddress(t), nil)
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -217,7 +209,6 @@ func TestUICancellationStopsServer(t *testing.T) {
 			t.Error("UI did not stop")
 		}
 	})
-	waitUIReady(t, address, pid, done)
 	cancel()
 	select {
 	case res := <-done:
@@ -228,7 +219,7 @@ func TestUICancellationStopsServer(t *testing.T) {
 	case <-time.After(6 * time.Second):
 		t.Fatal("UI did not return after cancellation")
 	}
-	listener, err = net.Listen("tcp", address)
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatalf("port not released: %v", err)
 	}
@@ -238,36 +229,140 @@ func TestUICancellationStopsServer(t *testing.T) {
 	}
 }
 
-func waitUIReady(t *testing.T, address, pid string, done chan error) {
+func waitUIReady(t *testing.T, project, address, pid string, done chan error) error {
 	client := &http.Client{Timeout: time.Second}
 	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Host = address
-	timer := time.NewTimer(5 * time.Second)
+	// Outlasts listenConsole's five-second give-up plus one client timeout, so a
+	// busy bind is an exit error rather than a start timeout.
+	timer := time.NewTimer(8 * time.Second)
 	defer timer.Stop()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		resp, err := client.Do(req)
-		if err == nil {
-			body, readErr := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if readErr != nil || resp.StatusCode != http.StatusOK || string(body) != "running "+pid {
-				t.Fatalf("run state: %d %q %v", resp.StatusCode, body, readErr)
-			}
-			return
+		if err, exited := uiTestDone(done); exited {
+			return uiTestEarlyExit(t, err)
+		}
+		if uiTestRunReady(t, client, req, project, pid) {
+			return nil
 		}
 		select {
-		case err := <-done:
-			done <- err
-			t.Fatalf("UI exited before ready: %v", err)
 		case <-timer.C:
+			if err, exited := uiTestDone(done); exited {
+				return uiTestEarlyExit(t, err)
+			}
 			t.Fatal("UI did not start")
 		case <-ticker.C:
 		}
 	}
+}
+
+func uiTestDone(done chan error) (error, bool) {
+	select {
+	case err := <-done:
+		return err, true
+	default:
+		return nil, false
+	}
+}
+
+func uiTestEarlyExit(t *testing.T, err error) error {
+	if err == nil {
+		t.Fatalf("UI exited before ready: %v", err)
+	}
+	return err
+}
+
+// uiTestRunReady reports whether this attempt's console is serving /run.
+// A response before that console has bound belongs to whoever holds the port
+// and is not this attempt's result.
+func uiTestRunReady(t *testing.T, client *http.Client, req *http.Request, project, pid string) bool {
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr == nil && resp.StatusCode == http.StatusOK && string(body) == "running "+pid && uiTestBound(project, pid) {
+		return true
+	}
+	if uiTestBound(project, pid) {
+		t.Fatalf("run state: %d %q %v", resp.StatusCode, body, readErr)
+	}
+	return false
+}
+
+func uiTestBound(project, pid string) bool {
+	data, err := os.ReadFile(runtimePath(project, "ui.pid"))
+	return err == nil && pid != "" && strings.TrimSpace(string(data)) == pid
+}
+
+// uiTestStart starts the console and waits until /run reports this process.
+// A bind failure before ready picks another loopback port, at most five times.
+// ports, when non-nil, supplies each attempt; otherwise a free port is chosen.
+func uiTestStart(t *testing.T, ctx context.Context, project, wakeAt string, ports func() (string, error)) (string, chan error) {
+	pid := fmt.Sprint(os.Getpid())
+	var done chan error
+	address, err := startOnTestPort(ports, func(address string) error {
+		done = make(chan error, 1)
+		go func(address string, done chan error) {
+			done <- uiAtAddress(ctx, project, address, wakeAt)
+		}(address, done)
+		return waitUIReady(t, project, address, pid, done)
+	})
+	if err != nil {
+		t.Fatalf("UI exited before ready: %v", err)
+	}
+	return address, done
+}
+
+// startOnTestPort runs start on a loopback port. If start returns before the
+// server is ready because the address is in use, it picks another port and
+// tries again, at most five times. Other errors are returned for the caller
+// to fail as before. ports, when non-nil, supplies each attempt.
+func startOnTestPort(ports func() (string, error), start func(address string) error) (string, error) {
+	var last error
+	for try := 0; try < 5; try++ {
+		var address string
+		var err error
+		if ports != nil {
+			address, err = ports()
+		} else {
+			address, err = listenUITestPort()
+		}
+		if err != nil {
+			return "", err
+		}
+		if err = start(address); err == nil {
+			return address, nil
+		}
+		last = err
+		if !uiListenBusy(err) {
+			return "", err
+		}
+	}
+	return "", last
+}
+
+func listenUITestPort() (string, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	address := listener.Addr().String()
+	err = listener.Close()
+	return address, err
+}
+
+func uiListenBusy(err error) bool {
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return true
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "listen"
 }
 
 func TestUIRefusesBusyPort(t *testing.T) {
@@ -491,4 +586,80 @@ func TestUITestsIgnoreRealPort(t *testing.T) {
 	}
 	t.Run("cancellation", TestUICancellationStopsServer)
 	t.Run("busy", TestUIRefusesBusyPort)
+}
+
+func TestUITestStartRetriesBusyPort(t *testing.T) {
+	t.Parallel()
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answered := make(chan struct{}, 1)
+	occupier := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case answered <- struct{}{}:
+		default:
+		}
+		http.NotFound(w, r)
+	})}
+	go func() { _ = occupier.Serve(held) }()
+	t.Cleanup(func() { _ = occupier.Close() })
+	dir, _ := projectStore(t)
+	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var tried []string
+	address, done := uiTestStart(t, ctx, dir, testWakeAddress(t), func() (string, error) {
+		if len(tried) == 0 {
+			tried = append(tried, held.Addr().String())
+			return held.Addr().String(), nil
+		}
+		next, err := listenUITestPort()
+		if err != nil {
+			return "", err
+		}
+		tried = append(tried, next)
+		return next, nil
+	})
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(6 * time.Second):
+			t.Error("UI did not stop")
+		}
+	})
+	select {
+	case <-answered:
+	default:
+		t.Fatal("occupier did not answer")
+	}
+	readyLater := false
+	for i, item := range tried {
+		if i > 0 && item == address {
+			readyLater = true
+		}
+	}
+	if len(tried) < 2 || tried[0] != held.Addr().String() || !readyLater {
+		t.Fatalf("ready %s, tried %v", address, tried)
+	}
+	if taken, err := net.Listen("tcp", held.Addr().String()); err == nil {
+		taken.Close()
+		t.Fatal("first port was not held")
+	}
+	client := &http.Client{Timeout: time.Second}
+	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = address
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr != nil || resp.StatusCode != http.StatusOK || string(body) != "running "+fmt.Sprint(os.Getpid()) {
+		t.Fatalf("second port not ready: %d %q %v", resp.StatusCode, body, readErr)
+	}
 }

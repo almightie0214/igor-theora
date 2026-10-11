@@ -1,7 +1,6 @@
 package release
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,7 +23,7 @@ func releaseTextInput() Input {
 			{Argv: []string{"go", "test", "./..."}, ExitCode: 0},
 		}}, GateOutput: "gate passed",
 		Goals: []Goal{
-			{Goal: graph.Goal{ID: "g-a", Title: "Goal A", Spec: "Goal A requirements"},
+			{Goal: graph.Goal{ID: "g-a", Title: "Goal A", Spec: "Goal A requirements", Design: "# Design A\nDetailed Goal A contract"},
 				Tasks: []graph.Task{{ID: "t-a", Title: "Task A", Spec: "Task A requirements", MergedCommit: "0123456789abcdef"}},
 				Usage: store.UsageRow{Runs: 3, Failed: 1, Input: 100, Cached: 20, Output: 40}},
 			{Goal: graph.Goal{ID: "g-b", Title: "Goal B", Spec: "Goal B requirements"},
@@ -47,7 +46,7 @@ func TestBuildReleasePacket(t *testing.T) {
 	in.PriorFindings, in.ImplementerClaims = releaseTextFindings(), []string{"Changed behavior", "Added test"}
 	packet := Packet(in)
 	last := -1
-	for _, heading := range []string{"# Release\n", "# Goals\n", "# Repository\n", "# Prior findings\n", "# Implementer claims\n", "# Finish\n"} {
+	for _, heading := range []string{"# Landing\n", "# Goal\n", "# Repository\n", "# Prior findings\n", "# Implementer claims\n", "# Finish\n"} {
 		at := strings.Index(packet, heading)
 		if at <= last {
 			t.Fatalf("heading %q missing or out of order", heading)
@@ -55,9 +54,10 @@ func TestBuildReleasePacket(t *testing.T) {
 		last = at
 	}
 	for _, want := range []string{
-		"PR #42 https://example.test/pull/42", "Release branch: main", "origin/main commit: remote-sha", "head: head-sha",
-		"이 PR이 그대로 release 브랜치에 병합된다", "Goal g-a: Goal A", "Goal A requirements", "Goal B requirements",
+		"PR #42 https://example.test/pull/42", "Main branch: main", "origin/main commit: remote-sha", "head: head-sha",
+		"검증한 head를 main에 fast-forward push한다", "Goal g-a: Goal A", "Goal A requirements", "Goal B requirements",
 		"Task t-a: Task A", "Task A requirements", "Task B requirements", "merged_commit: 0123456789abcdef",
+		"Design: docs/design/g-a.md", "# Design A\nDetailed Goal A contract",
 		"core/a.go | 2 ++", "Integration branch: core/p2", "gate passed", "1. [minor] core/a.go:3", "2. [blocking] core/b.go:9",
 		"해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다.",
 		"검증 대상이지 사실이 아니다", "submit.summary: Changed behavior", "submit.summary: Added test", "`submit_review`",
@@ -115,104 +115,6 @@ func TestBuildReleaseComment(t *testing.T) {
 	start := strings.Index(comment, "Gate output excerpt:\n") + len("Gate output excerpt:\n")
 	end := strings.Index(comment[start:], "\n\n### Minor") + start
 	assertReleaseExcerpt(t, comment[start:end], in.GateOutput)
-}
-
-func TestBuildReleaseFixGoal(t *testing.T) {
-	t.Parallel()
-	in := releaseTextInput()
-	for _, test := range []struct {
-		ids  []string
-		want string
-	}{
-		{nil, "fix-42-1"},
-		{[]string{"fix-42-3", "fix-43-2", "fix-42-1", "fix-42-note"}, "fix-42-2"},
-		{[]string{"fix-42-1", "fix-42-2"}, "fix-42-3"},
-	} {
-		data, err := FixGoal(in, releaseTextFindings(), test.ids)
-		if err != nil {
-			t.Fatal(err)
-		}
-		goal, tasks, edges, err := graph.ParseGoalSpec(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if goal.ID != test.want || len(tasks) != 1 || tasks[0].ID != "fix" || tasks[0].Title != "blocking findings를 고친다" || len(tasks[0].Touches) != 0 || len(edges) != 0 {
-			t.Fatalf("wrong fix definition: %s", data)
-		}
-		n := strings.TrimPrefix(test.want, "fix-42-")
-		if goal.Title != "release fix "+n+": PR #42" {
-			t.Fatal(goal.Title)
-		}
-		for _, want := range []string{in.URL, in.Head, "g-a, g-b", "findings를 통합 브랜치에서 고친다", "§3"} {
-			if !strings.Contains(goal.Spec, want) {
-				t.Errorf("missing Goal spec %q", want)
-			}
-		}
-		if !strings.Contains(tasks[0].Spec, "2. [blocking] core/b.go:9 — Missing requirement\n   Blocking reason") {
-			t.Fatal(tasks[0].Spec)
-		}
-	}
-}
-
-func TestReleaseFixGoalOmitsDepsAndTouches(t *testing.T) {
-	t.Parallel()
-	data, err := FixGoal(releaseTextInput(), releaseTextFindings(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	var entries []map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(fields["tasks"], &entries); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := entries[0]["deps"]; ok {
-		t.Fatal("deps must be absent")
-	}
-	if _, ok := entries[0]["touches"]; ok {
-		t.Fatal("touches must be absent")
-	}
-}
-
-func TestReleaseFixGoalBoundsAndInvalidInput(t *testing.T) {
-	t.Parallel()
-	in := releaseTextInput()
-	in.Gate.Passed = false
-	in.GateOutput = strings.Repeat("가", 30000)
-	data, err := FixGoal(in, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, tasks, _, err := graph.ParseGoalSpec(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseExcerpt(t, tasks[0].Spec, "# Gate output\n\n"+in.GateOutput)
-	in.Gate.Passed = true
-	findings := releaseTextFindings()
-	findings[1].Reason = strings.Repeat("나", 30000)
-	data, err = FixGoal(in, findings, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, tasks, _, err = graph.ParseGoalSpec(data)
-	if err != nil || len(tasks[0].Spec) > 64*1024 || !utf8.ValidString(tasks[0].Spec) || !strings.Contains(tasks[0].Spec, "[truncated ") {
-		t.Fatalf("findings were not bounded: %v", err)
-	}
-	if _, err := FixGoal(in, nil, nil); err == nil {
-		t.Fatal("accepted missing findings")
-	}
-	in.PR = 0
-	if _, err := FixGoal(in, findings, nil); err == nil {
-		t.Fatal("accepted invalid PR")
-	}
-	in = releaseTextInput()
-	in.Goals[0].Goal.ID = strings.Repeat("x", 64*1024)
-	if _, err := FixGoal(in, findings, nil); err == nil {
-		t.Fatal("accepted oversized Goal spec")
-	}
 }
 
 func assertReleaseExcerpt(t *testing.T, got, original string) {

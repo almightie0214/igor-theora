@@ -223,11 +223,7 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 }
 
 func (e *Engine) judgmentHead(ctx context.Context) (string, bool, error) {
-	if e.deps.ReleaseBranch == "" {
-		head, err := e.deps.Git.Head(ctx)
-		return head, err == nil, err
-	}
-	return e.deps.Git.BranchHead(ctx, e.deps.ReleaseBranch)
+	return e.deps.Git.BranchHead(ctx, e.deps.Branch)
 }
 
 func (e *Engine) rejectOlderHead(ctx context.Context, head string) (bool, error) {

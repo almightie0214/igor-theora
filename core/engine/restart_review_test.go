@@ -96,6 +96,7 @@ func seedNestedMergeGate(t *testing.T, f *fixture) (*attemptState, string) {
 	f.write("other.txt", "other branch change\n")
 	f.gitCmd("add", "other.txt")
 	f.gitCmd("commit", "-qm", "Advance main")
+	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 	head, err := f.git.Head(f.ctx)
 	if err != nil {
 		t.Fatal(err)

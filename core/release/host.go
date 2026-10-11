@@ -12,6 +12,8 @@ import (
 
 type Host interface {
 	CanStart() bool
+	Sync(context.Context, string, string, string) (string, error)
+	DeleteBranch(context.Context, string, string, string) error
 	Gate(context.Context, *Run) (gate.Report, string, error)
 	Review(context.Context, *Run, string) (agent.Review, store.Usage, error)
 	Finish(context.Context, *Run, error) error
@@ -21,6 +23,8 @@ type Host interface {
 
 type Git interface {
 	Head(context.Context) (string, error)
+	FileAt(context.Context, string, string) ([]byte, error)
+	GoalDesignBase(context.Context, string, string, string) (string, bool, error)
 	BranchHead(context.Context, string) (string, bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
@@ -35,6 +39,8 @@ type Git interface {
 }
 
 type Hosting interface {
+	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
+	PRState(context.Context, int) (string, []gitops.CommandResult, error)
 	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
 	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
 	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)

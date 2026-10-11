@@ -41,6 +41,10 @@ func moveBranchDuringGate(project, limitText string) error {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("external commit: %w: %s", err, output)
 	}
+	cmd = exec.Command("git", "-C", project, "update-ref", "refs/heads/goal/g1", "HEAD")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("move goal head: %w: %s", err, output)
+	}
 	return os.WriteFile(marker, append(data, 'x'), 0600)
 }
 
@@ -54,6 +58,7 @@ func TestE2EMergeRacesStayInOneRun(t *testing.T) {
 			f.setGate(childArgs("race", f.dir, strconv.Itoa(races)))
 			f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				f.gitCmd("commit", "--allow-empty", "-qm", "Head advanced before merge")
+				f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 				return passReview(), nil
 			})
 			f.until(func() bool { s := f.task("t1").Status; return s == graph.Done || s == graph.Blocked })
@@ -81,7 +86,7 @@ func TestE2EMergeRacesStayInOneRun(t *testing.T) {
 func assertRaceOutcome(t *testing.T, f *fixture, races int) {
 	task := f.task("t1")
 	if races <= 3 {
-		if task.Status != graph.Done || f.gitCmd("rev-parse", "main") != task.MergedCommit {
+		if task.Status != graph.Done || f.gitCmd("rev-parse", "refs/heads/goal/g1") != task.MergedCommit {
 			t.Fatalf("race retry did not integrate: %+v", task)
 		}
 		return

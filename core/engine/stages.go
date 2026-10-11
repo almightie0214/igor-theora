@@ -26,10 +26,17 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	for _, goal := range goals {
 		if goal.ID == a.task.GoalID {
 			a.packet.GoalTitle, a.packet.GoalSpec = goal.Title, goal.Spec
+			if goal.Design != "" {
+				a.packet.GoalDesign = "docs/design/" + goal.ID + ".md"
+			}
 		}
 	}
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec
-	a.packet.BaseCommit, a.packet.Branch = a.base, e.deps.Branch
+	branch, err := goalRef(a.task.GoalID)
+	if err != nil {
+		return err
+	}
+	a.packet.BaseCommit, a.packet.Branch = a.base, branch
 	// Invalid or missing definitions fail in the gate stage, not prepare.
 	definition, _ := e.loadGate(ctx, a.base)
 	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.settings().RunAllow
@@ -62,7 +69,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
-	return nil
+	return e.landTaskInput(ctx, a)
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
@@ -149,7 +156,7 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
-	if err := e.moveConflictTree(ctx, a); err != nil {
+	if err := e.enterTaskTree(ctx, a); err != nil {
 		return err
 	}
 	if a.capturedHead != "" {
@@ -319,6 +326,9 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 		if len(a.task.Touches) > 0 && !graph.TouchesOverlap([]string{file}, a.task.Touches) {
 			a.packet.OutsideTouches = append(a.packet.OutsideTouches, file)
 		}
+	}
+	if err := e.landTaskReview(ctx, a); err != nil {
+		return err
 	}
 	result, err := e.agent(ctx, a, "reviewer")
 	a.result = result.Review

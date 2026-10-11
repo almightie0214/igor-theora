@@ -178,7 +178,7 @@ func TestAttemptOutputsRemovedAfterMergeCloseError(t *testing.T) {
 		t.Fatalf("merge close error was not returned: %v", err)
 	}
 	task := f.task("t1")
-	if task.Status != graph.Done || task.MergedCommit == f.base || task.MergedCommit != f.gitCmd("rev-parse", "main") {
+	if task.Status != graph.Done || task.MergedCommit == f.base || task.MergedCommit != f.gitCmd("rev-parse", "refs/heads/goal/g1") {
 		t.Fatalf("confirmed merge not collected: %+v", task)
 	}
 	merge := runsAt(f.runs("t1"), "merge")

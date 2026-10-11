@@ -90,23 +90,23 @@ func TestOutputLimitOptions(t *testing.T) {
 
 func TestTimeoutAppliesToWholeList(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		delay    string
-		timeout  time.Duration
-		maxTotal time.Duration
+		name        string
+		delay       string
+		secondDelay string
+		timeout     time.Duration
 	}{
 		// Leave seconds of startup margin for the first command under gate load.
-		{"startup margin", "50ms", 3 * time.Second, 0},
-		// A fresh timeout per command takes at least 4s + 7s. Allow 3s
-		// of return latency beyond the shared deadline, but reject that reset.
-		{"shared deadline", "4s", 7 * time.Second, 10 * time.Second},
+		{"startup margin", "50ms", "10s", 3 * time.Second},
+		// Leave 5s of startup margin for the first command. A shared 7s
+		// deadline cuts off the second command (2s + 6s > 7s). With a
+		// fresh timeout per command, 6s < 7s lets it finish and the third
+		// command creates never, so the result assertions below must fail.
+		{"shared deadline", "2s", "6s", 7 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			commands := [][]string{childArgs("delay", tc.delay), childArgs("delay", "10s"), childArgs("mark", "never", "bad", "0")}
-			started := time.Now()
+			commands := [][]string{childArgs("delay", tc.delay), childArgs("delay", tc.secondDelay), childArgs("mark", "never", "bad", "0")}
 			report, err := Run(context.Background(), dir, commands, Options{Timeout: tc.timeout})
-			elapsed := time.Since(started)
 			if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 {
 				t.Fatalf("report=%+v, error=%v", report, err)
 			}
@@ -115,9 +115,6 @@ func TestTimeoutAppliesToWholeList(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("command ran after timeout: %v", err)
-			}
-			if tc.maxTotal > 0 && elapsed >= tc.maxTotal {
-				t.Fatalf("command list took %v, want less than %v with a shared timeout", elapsed, tc.maxTotal)
 			}
 		})
 	}

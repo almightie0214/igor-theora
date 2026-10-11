@@ -48,11 +48,23 @@ func gitProject(t *testing.T) string {
 	return dir
 }
 
+// readyRunProject satisfies landing prerequisites without contacting a remote.
+func readyRunProject(t *testing.T) string {
+	dir := gitProject(t)
+	gitTest(t, dir, "remote", "add", "fixture", t.TempDir())
+	gitTest(t, dir, "update-ref", "refs/remotes/fixture/main", "main")
+	gitTest(t, dir, "branch", "--set-upstream-to=fixture/main", "main")
+	if err := os.MkdirAll(filepath.Join(dir, ".theora", "data"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestRunRequiresGateFile(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"missing", "invalid", "valid-missing-checkout", "valid-invalid-checkout", "other-branch"} {
 		t.Run(mode, func(t *testing.T) {
-			dir := gitProject(t)
+			dir := readyRunProject(t)
 			path := filepath.Join(dir, "theora.gate.json")
 			valid := `{"commands":[["go","test","./..."]]}`
 			wantCode := 2
@@ -245,7 +257,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 
 func TestRunRefusesSecondInstance(t *testing.T) {
 	t.Parallel()
-	dir, _ := projectStore(t)
+	dir := readyRunProject(t)
 	path := filepath.Join(dir, ".theora", "data", "run.lock")
 	first, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -277,7 +289,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 
 func TestRunReplacesStaleLock(t *testing.T) {
 	t.Parallel()
-	dir := gitProject(t)
+	dir := readyRunProject(t)
 	// A finished child process supplies a pid that is known to be dead.
 	child := exec.Command(os.Args[0], "-test.run=^$")
 	if err := child.Run(); err != nil {
@@ -296,7 +308,7 @@ func TestRunReplacesStaleLock(t *testing.T) {
 
 func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 	t.Parallel()
-	dir := gitProject(t)
+	dir := readyRunProject(t)
 	code, _, stderr := invoke(t, dir, "run", "--child")
 	if code != 1 || !strings.Contains(stderr, "theora login") {
 		t.Fatalf("missing auth: %d %s", code, stderr)

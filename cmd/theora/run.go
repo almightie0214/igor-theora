@@ -40,12 +40,9 @@ func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr i
 	return runCommand(ctx, cfg, a, out, stderr, logger)
 }
 
-// Only the child checks release prerequisites, after config load and before
+// Only the child checks landing prerequisites, after config load and before
 // starting the engine. Other commands and the supervising parent do not.
 func requireRunRelease(ctx context.Context, cfg config.Config, checkGh func(context.Context, string) error) error {
-	if cfg.Project.ReleaseBranch == "" {
-		return nil
-	}
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
 	if err != nil {
 		return err
@@ -190,12 +187,9 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
-	var hosting engine.Hosting
-	if cfg.Project.ReleaseBranch != "" {
-		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
-	}
+	hosting := gitops.GitHub{ProjectPath: cfg.Project.Path}
 	return engine.Deps{
-		Judge: judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting, ReleaseBranch: cfg.Project.ReleaseBranch,
+		Judge: judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: repo, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],

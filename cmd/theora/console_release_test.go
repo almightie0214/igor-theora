@@ -25,7 +25,8 @@ func setReleaseBranch(t *testing.T, dir, branch string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Project.ReleaseBranch = branch
+	// Historical release rows remain viewable without a release setting.
+	_ = branch
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -102,16 +103,15 @@ func TestConsoleReleaseChipAssets(t *testing.T) {
 	t.Parallel()
 	_, _, _, h := writeConsole(t)
 	html := servedConsoleText(t, h, "/")
-	chip := strings.Index(html, `id="release-chip"`)
-	engine := strings.Index(html, `id="engine"`)
-	stripped := strings.ReplaceAll(html, `id="release-chip"`, "")
-	if chip < 0 || engine < chip || strings.Contains(stripped, `id="release"`) {
-		t.Fatal("chip placement")
+	if strings.Contains(html, `id="release-chip"`) || !strings.Contains(html, `id="engine"`) {
+		t.Fatal("release chip remains or engine missing")
 	}
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "function releaseCard", `id="release"`, "브랜치 올리는 중", "gate 검사 중", "PR 준비 중", "리뷰 중", "리뷰 결과 기록 중", "병합 중", "수정 중", "병합됨", "로그 보기", "/task/", "/projects#release", "noopener", "noreferrer", `^https?:\/\/`)
+	requireConsoleText(t, views, "function goalLandingCard", "goalLandingCard(g)", "main 동기화", "gate 검사", "Goal 리뷰", "main 착륙", "착륙 대기", "착륙 완료", "로그 보기", "/task/", "kind+'_url'", "['pr','issue']", "noopener", "noreferrer", "lastIndexOf('sync')", "cycle.includes(step)")
 	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "60000", "scrollIntoView", "#release")
+	if strings.Contains(js, "release-chip") || strings.Contains(js, "scrollReleaseCard") {
+		t.Fatal("release chip wiring remains")
+	}
 	css := servedConsoleText(t, h, "/static/console.css")
 	requireConsoleText(t, css, "prefers-reduced-motion")
 }
@@ -119,18 +119,18 @@ func TestConsoleReleaseChipAssets(t *testing.T) {
 func TestStatusShowsReleaseStep(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
-	seedTask(t, s)
-	id := seedRun(t, s, "release", 1)
-	appendReleaseStep(t, s, id, "review")
+	seedLandingGoal(t, s, "g", false)
+	id := seedRun(t, s, "land", 1)
+	appendLandStep(t, s, id, "review")
 	code, text, stderr := invoke(t, dir, "status")
-	if code != 0 || stderr != "" || !strings.Contains(text, "PR    running review  2026-01-02T03:04:05Z") {
+	if code != 0 || stderr != "" || !strings.Contains(text, "g  착륙 중  review  PR #7") {
 		t.Fatalf("status step: %d %q %s", code, text, stderr)
 	}
 	dir, s = projectStore(t)
-	seedTask(t, s)
-	seedRun(t, s, "release", 1)
+	seedLandingGoal(t, s, "g", false)
+	seedRun(t, s, "land", 1)
 	code, text, stderr = invoke(t, dir, "status")
-	if code != 0 || stderr != "" || !strings.Contains(text, "PR    running  2026-01-02T03:04:05Z") || strings.Contains(text, "running review") {
+	if code != 0 || stderr != "" || !strings.Contains(text, "g  착륙 중    PR #7") || strings.Contains(text, "착륙 중  review") {
 		t.Fatalf("status plain: %d %q %s", code, text, stderr)
 	}
 }

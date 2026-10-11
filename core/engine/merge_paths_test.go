@@ -24,6 +24,7 @@ func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 		f.write("external.txt", "external\n")
 		f.gitCmd("add", "external.txt")
 		f.gitCmd("commit", "-qm", "Concurrent independent change")
+		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		head = f.gitCmd("rev-parse", "HEAD")
 		return passReview(), nil
 	})
@@ -31,7 +32,7 @@ func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 	if task := f.task("t1"); task.BlockedReason != "merged_gate_failed" {
 		t.Fatalf("wrong merged gate failure: %+v", task)
 	}
-	if f.gitCmd("rev-parse", "main") != head {
+	if f.gitCmd("rev-parse", "refs/heads/goal/g1") != head {
 		t.Fatal("failed merged tree advanced branch")
 	}
 	runs := f.runs("t1")
@@ -47,7 +48,7 @@ func TestE2EDetachedPrimaryUpdatesBranchWithCAS(t *testing.T) {
 	f.gitCmd("switch", "--detach", f.base)
 	f.done()
 	task := f.task("t1")
-	if f.gitCmd("rev-parse", "main") != task.MergedCommit || task.MergedCommit == f.base {
+	if f.gitCmd("rev-parse", "refs/heads/goal/g1") != task.MergedCommit || task.MergedCommit == f.base || f.gitCmd("rev-parse", "main") == task.MergedCommit {
 		t.Fatalf("branch did not advance: %+v", task)
 	}
 	if f.gitCmd("rev-parse", "HEAD") != f.base {
@@ -69,7 +70,7 @@ func TestE2ECompletedAttemptBecomesDoneDuringCancellation(t *testing.T) {
 	if err := f.e.Run(f.ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled Run returned %v", err)
 	}
-	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != f.gitCmd("rev-parse", "main") {
+	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != f.gitCmd("rev-parse", "refs/heads/goal/g1") {
 		t.Fatalf("completed attempt lost during shutdown: %+v", task)
 	}
 	if len(f.runs("t2")) != 0 {

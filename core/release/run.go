@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"time"
@@ -16,122 +15,211 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const HeadBranch = "theora-release"
-
 type Run struct {
-	Task                      graph.Task
-	Round                     int
-	RunID                     int64
-	Worktree, Base, Candidate string
-	Result                    *Result
-	Usage                     store.Usage
-	Align                     bool
+	Task                                graph.Task
+	Round                               int
+	RunID                               int64
+	Worktree, Base, Candidate, PastHead string
+	Result                              *Result
+	Usage                               store.Usage
+	GateOutput                          string
 }
-
 type Result struct {
-	PR               int             `json:"pr"`
-	URL              string          `json:"url"`
-	Head             string          `json:"head"`
-	Gate             string          `json:"gate,omitempty"`
-	Verdict          *string         `json:"verdict"`
-	Findings         []agent.Finding `json:"findings,omitempty"`
-	MergedCommit     string          `json:"merged_commit,omitempty"`
+	// Historical release views still decode these until land-console replaces them.
+	URL              string          `json:"url,omitempty"`
 	FixGoal          string          `json:"fix_goal,omitempty"`
 	HeadMoved        bool            `json:"head_moved,omitempty"`
 	FixLimit         bool            `json:"fix_limit,omitempty"`
 	NothingToRelease bool            `json:"nothing_to_release,omitempty"`
+	Goal             string          `json:"goal"`
+	Design           string          `json:"design"`
+	PR               int             `json:"pr"`
+	Main             string          `json:"main"`
+	Head             string          `json:"head"`
+	Synced           bool            `json:"synced"`
+	Gate             string          `json:"gate"`
+	Verdict          *string         `json:"verdict"`
+	Findings         []agent.Finding `json:"findings"`
+	AddedTask        string          `json:"added_task"`
+	MergedCommit     string          `json:"merged_commit"`
+	Needs            string          `json:"needs,omitempty"`
+	Files            []string        `json:"files,omitempty"`
+	ReviewedHead     string          `json:"reviewed_head,omitempty"`
 }
 
-func (rn *Runner) Release(ctx context.Context, t Target, started func(runID int64)) error {
-	task, head := t.Task, t.Head
-	count, err := rn.Store.CountReleaseRuns(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
+	rn.Publish(ctx)
+	// A failed local advance must not hold up remote Goal landings.
+	rn.advanceLocal(ctx)
+	if t.Head == "" {
+		return nil
+	}
+	count, err := rn.Store.CountLandRuns(ctx, graph.TaskRef{GoalID: t.Task.GoalID, ID: t.Task.ID})
 	if err != nil {
 		return err
 	}
-	r := &Run{Task: task, Round: count + 1, Candidate: head, Worktree: rn.Path(), Align: t.Align}
-	r.RunID, err = rn.Store.StartRun(ctx, store.Run{GoalID: task.GoalID, TaskID: task.ID, Attempt: task.Attempt, Round: r.Round, Stage: "release", CandidateCommit: head, Worktree: r.Worktree, StartedAt: rn.Clock.Now()})
+	goal, err := rn.Store.Goal(ctx, t.Task.GoalID)
+	if err != nil {
+		return err
+	}
+	if goal.PR == 0 {
+		return nil
+	} // Retry publication on the next worker tick.
+	r := &Run{Task: t.Task, Round: count + 1, Candidate: t.Head, Worktree: rn.Path(), Result: &Result{Goal: t.Task.GoalID, PR: goal.PR, Head: t.Head}}
+	r.RunID, err = rn.Store.StartRun(ctx, store.Run{GoalID: t.Task.GoalID, TaskID: t.Task.ID, Attempt: t.Task.Attempt, Round: r.Round, Stage: "land", CandidateCommit: t.Head, Worktree: r.Worktree, StartedAt: rn.Clock.Now()})
 	if err != nil {
 		return err
 	}
 	started(r.RunID)
-	out := &Result{Head: head}
-	r.Result = out
-	err = rn.steps(ctx, r, out)
+	err = rn.steps(ctx, r)
 	if ctx.Err() != nil {
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 	}
 	writeCtx, cancel := rn.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	// Stage failures are stored, not returned as engine failures. Storage and
-	// ownership cleanup errors remain fatal, as for Maestro.
 	return errors.Join(rn.Host.Finish(writeCtx, r, err), rn.Host.RemoveTree(writeCtx, r.Worktree))
 }
 
-func (rn *Runner) steps(ctx context.Context, r *Run, out *Result) error {
+func (rn *Runner) steps(ctx context.Context, r *Run) error {
 	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
 	if err != nil || !ok {
-		return &agent.RunError{Failure: "release_failed"}
+		return &agent.RunError{Failure: "release_failed", Cause: err}
 	}
-	if r.Align {
-		rn.alignAtStart(ctx, r)
-	}
-	if err := rn.publish(ctx, r, remote); err != nil {
+	if done, err := rn.finishPushed(ctx, r, remote); err != nil || done {
 		return err
 	}
-	released, err := rn.base(ctx, r, remote)
+	for tries := 0; tries < 4; tries++ {
+		r.Result.Gate, r.Result.Verdict, r.Result.Findings = "", nil, nil
+		if err := rn.sync(ctx, r, remote); err != nil {
+			return err
+		}
+		if r.Result.Needs != "" {
+			return nil
+		}
+		in, review, err := rn.validate(ctx, r, remote)
+		if err != nil {
+			return err
+		}
+		if r.Result.Needs != "" {
+			return nil
+		}
+		// Persist the exact gate/review-approved head before the remote mutation.
+		// The process may stop after the server accepts it but before landed_commit.
+		if err := rn.noteValidated(ctx, r); err != nil {
+			return err
+		}
+		err = rn.Git.PushCommit(ctx, remote, r.Candidate, rn.Branch)
+		record := gitops.CommandResult{Argv: []string{"git", "push", "--", remote, r.Candidate + ":refs/heads/" + rn.Branch}, ExitCode: commandExit(err)}
+		if recErr := rn.records(ctx, r, []gitops.CommandResult{record}, nil, true); recErr != nil {
+			return recErr
+		}
+		if err == nil {
+			return rn.landed(ctx, r, remote, in, review)
+		}
+		changed, checkErr := rn.mainChanged(ctx, r, remote)
+		if checkErr != nil {
+			return checkErr
+		}
+		if !changed {
+			return &agent.RunError{Failure: "release_failed", Cause: err}
+		}
+	}
+	return &agent.RunError{Failure: "release_failed"}
+}
+func (rn *Runner) mainChanged(ctx context.Context, r *Run, remote string) (bool, error) {
+	fetched, err := rn.Git.Fetch(ctx, remote, rn.Branch)
+	if err := rn.records(ctx, r, []gitops.CommandResult{fetched}, err, true); err != nil {
+		return false, err
+	}
+	target := remote + "/" + rn.Branch
+	main, _, err := rn.Git.MergeBase(ctx, target, target)
+	return main != r.Result.Main, gitFailure(err)
+}
+func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, agent.Review, error) {
+	in, _, err := rn.input(ctx, r, remote)
 	if err != nil {
-		return err
+		return in, agent.Review{}, err
 	}
-	if released {
-		out.NothingToRelease = true
-		return nil
-	}
-	if err := rn.pushCommit(ctx, r, remote); err != nil {
-		return err
+	if err := rn.designInput(ctx, r, in.Goals[0].Goal.Design); err != nil {
+		return in, agent.Review{}, err
 	}
 	report, output, err := rn.gate(ctx, r)
 	if err != nil {
-		return err
+		return in, agent.Review{}, err
 	}
-	out.Gate = "fail"
-	if report.Passed {
-		out.Gate = "pass"
+	in.Gate, in.GateOutput, r.GateOutput = report, output, output
+	r.Result.Gate = "fail"
+	if !report.Passed {
+		r.Result.Needs = "fix"
+		return in, agent.Review{}, nil
 	}
-	in, title, err := rn.input(ctx, r, remote)
+	r.Result.Gate = "pass"
+	draft, err := rn.pr(ctx, r, &in)
 	if err != nil {
-		return err
+		return in, agent.Review{}, err
 	}
-	in.Gate, in.GateOutput = report, output
-	draft, err := rn.pr(ctx, r, &in, title)
-	out.PR, out.URL = in.PR, in.URL
+	review, err := rn.goalReview(ctx, r, &in)
 	if err != nil {
-		return err
+		return in, review, err
 	}
-	review, err := rn.review(ctx, r, &in)
-	if err != nil {
-		return err
+	r.Result.Verdict, r.Result.Findings = &review.Verdict, review.Findings
+	if review.Verdict != "pass" || releaseHasBlocking(review.Findings) {
+		r.Result.Needs = "fix"
+		return in, review, nil
 	}
-	if in.Gate.Passed {
-		out.Verdict, out.Findings = &review.Verdict, review.Findings
+	if err := rn.noteStep(ctx, r.RunID, "merge"); err != nil {
+		return in, review, err
 	}
-	return rn.finish(ctx, r, out, in, review, draft)
+	if draft {
+		records, err := rn.Hosting.ReadyPR(ctx, in.PR)
+		if err := rn.records(ctx, r, records, err, false); err != nil {
+			return in, review, err
+		}
+	}
+	return in, review, nil
 }
 
-func (rn *Runner) base(ctx context.Context, r *Run, remote string) (bool, error) {
-	target := remote + "/" + rn.ReleaseBranch
-	remoteCommit, _, err := rn.Git.MergeBase(ctx, target, target)
-	if err != nil {
-		return false, err
+func (rn *Runner) sync(ctx context.Context, r *Run, remote string) error {
+	if err := rn.noteStep(ctx, r.RunID, "sync"); err != nil {
+		return err
 	}
-	released, err := rn.Git.IsAncestor(ctx, r.Candidate, remoteCommit)
-	if err != nil {
-		return false, err
+	fetched, err := rn.Git.Fetch(ctx, remote, rn.Branch)
+	if err := rn.records(ctx, r, []gitops.CommandResult{fetched}, err, true); err != nil {
+		return err
 	}
-	r.Base, _, err = rn.Git.MergeBase(ctx, target, r.Candidate)
+	target := remote + "/" + rn.Branch
+	main, _, err := rn.Git.MergeBase(ctx, target, target)
 	if err != nil {
-		return false, err
+		return gitFailure(err)
 	}
-	return released, rn.Store.SetReleaseBase(ctx, r.RunID, r.Base)
+	r.Result.Main = main
+	contains, err := rn.Git.IsAncestor(ctx, main, r.Candidate)
+	if err != nil {
+		return gitFailure(err)
+	}
+	if !contains {
+		head, err := rn.Host.Sync(ctx, r.Task.GoalID, r.Candidate, main)
+		var conflict *gitops.ErrMergeConflict
+		if errors.As(err, &conflict) {
+			r.Result.Needs, r.Result.Files = "sync", conflict.Files
+			return nil
+		}
+		if err != nil {
+			return gitFailure(err)
+		}
+		r.Candidate, r.Result.Head, r.Result.Synced = head, head, true
+		err = rn.Git.Push(ctx, remote, "goal/"+r.Task.GoalID)
+		rn.Host.PushState(err != nil)
+		record := gitops.CommandResult{Argv: []string{"git", "push", "--", remote, "goal/" + r.Task.GoalID}, ExitCode: commandExit(err)}
+		if err := rn.records(ctx, r, []gitops.CommandResult{record}, err, true); err != nil {
+			return err
+		}
+	}
+	r.Base, _, err = rn.Git.MergeBase(ctx, main, r.Candidate)
+	if err != nil {
+		return gitFailure(err)
+	}
+	return rn.Store.SetLandCommits(ctx, r.RunID, r.Base, r.Candidate)
 }
 
 func (rn *Runner) gate(ctx context.Context, r *Run) (gate.Report, string, error) {
@@ -139,18 +227,14 @@ func (rn *Runner) gate(ctx context.Context, r *Run) (gate.Report, string, error)
 		return gate.Report{}, "", err
 	}
 	if err := rn.Host.RemoveTree(ctx, r.Worktree); err != nil {
-		return gate.Report{}, "", err
+		return gate.Report{}, "", gitFailure(err)
 	}
 	if err := rn.Git.AddWorktree(ctx, r.Worktree, "", r.Candidate); err != nil {
-		return gate.Report{}, "", err
+		return gate.Report{}, "", gitFailure(err)
 	}
 	return rn.Host.Gate(ctx, r)
 }
-
 func (rn *Runner) review(ctx context.Context, r *Run, in *Input) (agent.Review, error) {
-	if !in.Gate.Passed {
-		return agent.Review{Verdict: "changes_requested"}, nil
-	}
 	if err := rn.prior(ctx, r.RunID, in); err != nil {
 		return agent.Review{}, err
 	}
@@ -158,51 +242,106 @@ func (rn *Runner) review(ctx context.Context, r *Run, in *Input) (agent.Review, 
 		return agent.Review{}, err
 	}
 	review, usage, err := rn.Host.Review(ctx, r, Packet(*in))
-	r.Usage = usage
-	if err != nil {
-		return agent.Review{}, err
-	}
-	return review, nil
+	r.Usage.Input += usage.Input
+	r.Usage.Output += usage.Output
+	r.Usage.CachedInput += usage.CachedInput
+	return review, err
 }
-
-func (rn *Runner) noteStep(ctx context.Context, runID int64, step string) error {
-	return rn.Store.AppendEvent(ctx, runID, "note", `{"release_step":"`+step+`"}`, rn.Clock.Now())
+func (rn *Runner) noteStep(ctx context.Context, id int64, step string) error {
+	return rn.Store.AppendEvent(ctx, id, "note", `{"land_step":"`+step+`"}`, rn.Clock.Now())
 }
-
-func (rn *Runner) publish(ctx context.Context, r *Run, remote string) error {
-	if err := rn.noteStep(ctx, r.RunID, "push"); err != nil {
-		return err
-	}
-	err := rn.Git.Push(ctx, remote, rn.Branch)
-	code := 0
+func (rn *Runner) pr(ctx context.Context, r *Run, in *Input) (bool, error) {
+	goal, err := rn.Store.Goal(ctx, r.Task.GoalID)
 	if err != nil {
-		code = -1
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			code = exit.ExitCode()
+		return false, err
+	}
+	in.PR, r.Result.PR = goal.PR, goal.PR
+	if goal.PR == 0 {
+		return false, nil
+	} // Publication is owned by land-publish.
+	n, url, draft, found, records, err := rn.Hosting.OpenPR(ctx, rn.Branch, "goal/"+goal.ID)
+	if err := rn.records(ctx, r, records, err, false); err != nil {
+		return false, err
+	}
+	if !found && r.PastHead != "" {
+		state, records, err := rn.Hosting.PRState(ctx, goal.PR)
+		if err := rn.records(ctx, r, records, err, false); err != nil {
+			return false, err
+		}
+		n, found = goal.PR, state == "MERGED"
+	}
+	if !found || n != goal.PR {
+		return false, &agent.RunError{Failure: "release_failed"}
+	}
+	in.URL = url
+	return draft, nil
+}
+func (rn *Runner) landed(ctx context.Context, r *Run, remote string, in Input, review agent.Review) error {
+	if err := rn.Store.MarkGoalLanded(ctx, r.Task.GoalID, r.Candidate, r.Result.Design); err != nil {
+		return errors.Join(designChanged(), err)
+	}
+	r.Result.MergedCommit = r.Candidate
+	if r.Result.PR != 0 {
+		if err := rn.checkPRState(ctx, r); err != nil {
+			return err
 		}
 	}
-	record := gitops.CommandResult{Argv: []string{"git", "push", "--", remote, rn.Branch}, ExitCode: code}
-	rn.Host.PushState(err != nil)
-	if err := rn.records(ctx, r, []gitops.CommandResult{record}, err, true); err != nil {
-		return err
+	rn.advanceLocal(ctx)
+	if err := rn.Host.DeleteBranch(ctx, remote, r.Task.GoalID, r.Candidate); err != nil {
+		rn.Logger.Warn("Goal branch not deleted", "goal", r.Task.GoalID, "reason", err.Error())
 	}
-	fetched, err := rn.Git.Fetch(ctx, remote, rn.ReleaseBranch)
-	return rn.records(ctx, r, []gitops.CommandResult{fetched}, err, true)
-}
-
-func (rn *Runner) pushCommit(ctx context.Context, r *Run, remote string) error {
-	err := rn.Git.PushCommit(ctx, remote, r.Candidate, HeadBranch)
-	code := 0
-	if err != nil {
-		code = -1
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			code = exit.ExitCode()
+	if in.PR != 0 {
+		path, remove, err := body(Comment(in, review, false))
+		if err != nil {
+			return err
+		}
+		defer remove()
+		records, err := rn.Hosting.CommentPR(ctx, in.PR, path)
+		if recErr := rn.records(ctx, r, records, nil, false); recErr != nil {
+			return recErr
+		}
+		if err != nil {
+			rn.Logger.Warn("landing comment failed", "goal", r.Task.GoalID)
 		}
 	}
-	record := gitops.CommandResult{Argv: []string{"git", "push", "--", remote, r.Candidate + ":refs/heads/" + HeadBranch}, ExitCode: code}
-	return rn.records(ctx, r, []gitops.CommandResult{record}, err, true)
+	return nil
+}
+
+func (rn *Runner) advanceLocal(ctx context.Context) {
+	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
+	if err != nil || !ok {
+		rn.Logger.Warn("main upstream unavailable")
+		return
+	}
+	target := remote + "/" + rn.Branch
+	head, _, err := rn.Git.MergeBase(ctx, target, target)
+	if err != nil {
+		rn.Logger.Warn("main tracking head unavailable")
+		return
+	}
+	local, exists, err := rn.Git.BranchHead(ctx, rn.Branch)
+	if err != nil {
+		rn.Logger.Warn("local main unavailable")
+		return
+	}
+	if local == head {
+		return
+	}
+	if exists {
+		forward, err := rn.Git.IsAncestor(ctx, local, head)
+		if err != nil || !forward {
+			rn.Logger.Warn("local main is not behind tracking head")
+			return
+		}
+	}
+	_, err = rn.Git.AdvanceBranch(ctx, rn.Branch, head, local)
+	if err != nil {
+		rn.Logger.Warn("local main not advanced", "reason", err.Error())
+		return
+	}
+	if rn.Wake != nil {
+		rn.Wake()
+	}
 }
 
 func (rn *Runner) records(ctx context.Context, r *Run, records []gitops.CommandResult, cause error, git bool) error {
@@ -223,13 +362,28 @@ func (rn *Runner) records(ctx context.Context, r *Run, records []gitops.CommandR
 		}
 	}
 	if cause != nil {
-		return &agent.RunError{Failure: "release_failed"}
+		return &agent.RunError{Failure: "release_failed", Cause: cause}
 	}
 	return nil
 }
-
+func gitFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &agent.RunError{Failure: "release_failed", Cause: err}
+}
+func commandExit(err error) int {
+	if err == nil {
+		return 0
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode()
+	}
+	return -1
+}
 func body(text string) (string, func(), error) {
-	file, err := os.CreateTemp("", "theora-release-*.md")
+	file, err := os.CreateTemp("", "theora-land-*.md")
 	if err != nil {
 		return "", nil, err
 	}
@@ -241,195 +395,4 @@ func body(text string) (string, func(), error) {
 		return "", nil, err
 	}
 	return file.Name(), remove, nil
-}
-
-func (rn *Runner) pr(ctx context.Context, r *Run, in *Input, title string) (bool, error) {
-	if err := rn.noteStep(ctx, r.RunID, "pr"); err != nil {
-		return false, err
-	}
-	n, url, draft, found, records, err := rn.Hosting.OpenPR(ctx, rn.ReleaseBranch, HeadBranch)
-	if err := rn.records(ctx, r, records, err, false); err != nil {
-		return false, err
-	}
-	if !found {
-		path, remove, err := body(PRBody(*in))
-		if err != nil {
-			return false, err
-		}
-		defer remove()
-		n, url, records, err = rn.Hosting.CreatePR(ctx, rn.ReleaseBranch, HeadBranch, title, path)
-		if err := rn.records(ctx, r, records, err, false); err != nil {
-			return false, err
-		}
-	}
-	in.PR, in.URL = n, url
-	return draft, nil
-}
-
-func (rn *Runner) finish(ctx context.Context, r *Run, out *Result, in Input, review agent.Review, draft bool) error {
-	if err := rn.noteStep(ctx, r.RunID, "comment"); err != nil {
-		return err
-	}
-	fix := !in.Gate.Passed || review.Verdict == "changes_requested"
-	ids, err := rn.Store.GoalIDsWithPrefix(ctx, fmt.Sprintf("fix-%d-", in.PR))
-	if err != nil {
-		return err
-	}
-	limit := fix && len(ids) >= 3
-	path, remove, err := body(Comment(in, review, limit))
-	if err != nil {
-		return err
-	}
-	defer remove()
-	records, err := rn.Hosting.CommentPR(ctx, in.PR, path)
-	if err := rn.records(ctx, r, records, err, false); err != nil {
-		return err
-	}
-	if limit {
-		out.FixLimit = true
-		return nil
-	}
-	if fix {
-		data, err := FixGoal(in, review.Findings, ids)
-		if err != nil {
-			return err
-		}
-		goal, tasks, edges, err := graph.ParseGoalSpec(data)
-		if err != nil {
-			return err
-		}
-		if err := rn.Store.AddGoal(ctx, goal, tasks, edges); err != nil {
-			return err
-		}
-		out.FixGoal = goal.ID
-		return nil
-	}
-	return rn.merge(ctx, r, out, in.PR, draft)
-}
-
-func (rn *Runner) merge(ctx context.Context, r *Run, out *Result, pr int, draft bool) error {
-	if err := rn.noteStep(ctx, r.RunID, "merge"); err != nil {
-		return err
-	}
-	head, records, err := rn.Hosting.PRHead(ctx, pr)
-	if err := rn.records(ctx, r, records, err, false); err != nil {
-		return err
-	}
-	if head != r.Candidate {
-		out.HeadMoved = true
-		return nil
-	}
-	if draft {
-		records, err := rn.Hosting.ReadyPR(ctx, pr)
-		if err := rn.records(ctx, r, records, err, false); err != nil {
-			return err
-		}
-	}
-	commit, records, err := rn.Hosting.MergePR(ctx, pr, r.Candidate)
-	if err := rn.records(ctx, r, records, err, false); err != nil {
-		return err
-	}
-	out.MergedCommit = commit
-	rn.alignRelease(ctx, r)
-	return nil
-}
-
-func (rn *Runner) alignAtStart(ctx context.Context, r *Run) {
-	remote, ok, err := rn.Git.Upstream(ctx, rn.ReleaseBranch)
-	if err != nil {
-		rn.warnAdvance(err, -1)
-		return
-	}
-	if !ok {
-		return
-	}
-	rn.alignFrom(ctx, r, remote)
-}
-
-func (rn *Runner) alignRelease(ctx context.Context, r *Run) {
-	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
-	if err != nil || !ok {
-		if err == nil {
-			err = errors.New("no upstream")
-		}
-		rn.warnAdvance(err, -1)
-		return
-	}
-	rn.alignFrom(ctx, r, remote)
-}
-
-func (rn *Runner) alignFrom(ctx context.Context, r *Run, remote string) {
-	fetched, err := rn.Git.Fetch(ctx, remote, rn.ReleaseBranch)
-	if recErr := rn.noteGit(ctx, r, fetched); recErr != nil {
-		rn.warnAdvance(recErr, -1)
-		return
-	}
-	if err != nil {
-		rn.warnAdvance(err, exitOf(fetched, err))
-		return
-	}
-	rn.moveRelease(ctx, r, remote)
-}
-
-func (rn *Runner) moveRelease(ctx context.Context, r *Run, remote string) {
-	target := remote + "/" + rn.ReleaseBranch
-	remoteHead, _, err := rn.Git.MergeBase(ctx, target, target)
-	if err != nil {
-		rn.warnAdvance(err, -1)
-		return
-	}
-	local, ok, err := rn.Git.BranchHead(ctx, rn.ReleaseBranch)
-	if err != nil {
-		rn.warnAdvance(err, -1)
-		return
-	}
-	old := ""
-	if ok {
-		if local == remoteHead {
-			return
-		}
-		forward, err := rn.Git.IsAncestor(ctx, local, remoteHead)
-		if err != nil {
-			rn.warnAdvance(err, -1)
-			return
-		}
-		if !forward {
-			rn.warnAdvance(errors.New("not a descendant"), 1)
-			return
-		}
-		old = local
-	}
-	result, err := rn.Git.AdvanceBranch(ctx, rn.ReleaseBranch, remoteHead, old)
-	if recErr := rn.noteGit(ctx, r, result); recErr != nil {
-		rn.warnAdvance(recErr, -1)
-	}
-	if err != nil {
-		rn.warnAdvance(err, exitOf(result, err))
-		return
-	}
-	if rn.Wake != nil {
-		rn.Wake()
-	}
-}
-
-func (rn *Runner) noteGit(ctx context.Context, r *Run, result gitops.CommandResult) error {
-	if len(result.Argv) == 0 {
-		return nil
-	}
-	return rn.records(ctx, r, []gitops.CommandResult{result}, nil, true)
-}
-
-func (rn *Runner) warnAdvance(err error, code int) {
-	rn.Logger.Warn("release branch not advanced", "reason", err.Error(), "exit_code", code)
-}
-
-func exitOf(result gitops.CommandResult, err error) int {
-	if result.ExitCode != 0 {
-		return result.ExitCode
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return exit.ExitCode()
-	}
-	return -1
 }

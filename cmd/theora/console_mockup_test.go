@@ -41,8 +41,8 @@ func TestProjectsGoalRowsShowSummary(t *testing.T) {
 		t.Fatal(snapshot.Goals)
 	}
 	views := servedConsoleText(t, h, "/static/views.js")
-	panel := consoleTextSection(t, views, "export function projectPanel", "const releaseStepOrder")
-	requireConsoleText(t, panel, "goalLabel(g,true)", "g.summary || g.id", "badge(g.status)", "${g.done}/${g.total}", "data-project-tab=\"goals\"", "목표", "개요", "releaseCard(d.release,p)", "p.path", "p.branch", "p.release_branch", "/.theora/config/theora.json")
+	panel := consoleTextSection(t, views, "export function projectPanel", "export function goalLandingCard")
+	requireConsoleText(t, panel, "goalLabel(g,true)", "g.summary || g.id", "badge(g.status)", "${g.done}/${g.total}", "data-project-tab=\"goals\"", "목표", "개요", "goalLandingCard(g)", "p.path", "p.branch", "/.theora/config/theora.json")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "projectOpen:true", "Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기", "V.actionButton('Goal 추가','goal-add')", "V.projectPanel(state.snapshot,state.projectTab)", "state.projectTab=projectTab.dataset.projectTab")
 }

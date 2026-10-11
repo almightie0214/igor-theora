@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,18 +15,15 @@ import (
 )
 
 type testHosting struct {
-	mu                              sync.Mutex
-	f                               *fixture
-	remote                          string
-	open, draft                     bool
-	moved, fail                     string
-	calls                           []string
-	bodies                          []string
-	title                           string
-	openHead, createHead, mergeHead string
+	mu     sync.Mutex
+	f      *fixture
+	calls  []string
+	bodies []string
+	draft  bool
+	before func()
 }
 
-func (h *testHosting) record(name string, path string) ([]gitops.CommandResult, error) {
+func (h *testHosting) record(name, path string) ([]gitops.CommandResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.calls = append(h.calls, name)
@@ -38,62 +34,35 @@ func (h *testHosting) record(name string, path string) ([]gitops.CommandResult, 
 		}
 		h.bodies = append(h.bodies, string(data))
 	}
-	r := gitops.CommandResult{Argv: []string{"gh", "pr", name}, Stdout: "fixture stdout", Stderr: "fixture stderr"}
-	if h.fail == name {
-		r.ExitCode = 1
-		return []gitops.CommandResult{r}, errors.New("gh failed")
-	}
-	return []gitops.CommandResult{r}, nil
+	return []gitops.CommandResult{{Argv: []string{"gh", "pr", name}, Stdout: "fixture stdout", Stderr: "fixture stderr"}}, nil
 }
-func (h *testHosting) OpenPR(ctx context.Context, base, head string) (int, string, bool, bool, []gitops.CommandResult, error) {
-	// PR discovery must see the dedicated remote head, not the integration tip.
-	published := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/"+head)
-	integration := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/main")
-	contains, err := h.f.git.IsAncestor(ctx, published, integration)
-	if err != nil || !contains {
-		return 0, "", false, false, nil, errors.New("not published before PR")
-	}
-	r, err := h.record("list", "")
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.openHead = head
-	return 7, "https://example.test/pull/7", h.draft, h.open, r, err
+func (h *testHosting) OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error) {
+	rec, err := h.record("list", "")
+	return 7, "https://example.test/pull/7", h.draft, true, rec, err
 }
-func (h *testHosting) CreatePR(ctx context.Context, base, head, title, path string) (int, string, []gitops.CommandResult, error) {
-	r, err := h.record("create", path)
-	h.mu.Lock()
-	h.open, h.title, h.createHead = true, title, head
-	h.mu.Unlock()
-	return 7, "https://example.test/pull/7", r, err
+func (h *testHosting) CreatePR(_ context.Context, _, _, _ string, path string) (int, string, []gitops.CommandResult, error) {
+	rec, err := h.record("create", path)
+	return 7, "https://example.test/pull/7", rec, err
 }
-func (h *testHosting) CommentPR(ctx context.Context, n int, path string) ([]gitops.CommandResult, error) {
+func (h *testHosting) CreateIssue(_ context.Context, _ string, path string) (int, string, []gitops.CommandResult, error) {
+	rec, err := h.record("issue", path)
+	return 9, "https://example.test/issues/9", rec, err
+}
+func (h *testHosting) PRState(context.Context, int) (string, []gitops.CommandResult, error) {
+	rec, err := h.record("state", "")
+	return "MERGED", rec, err
+}
+func (h *testHosting) CommentPR(_ context.Context, _ int, path string) ([]gitops.CommandResult, error) {
 	return h.record("comment", path)
 }
-func (h *testHosting) PRHead(ctx context.Context, n int) (string, []gitops.CommandResult, error) {
-	r, err := h.record("view", "")
-	if h.moved != "" {
-		return h.moved, r, err
-	}
-	head := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/theora-release")
-	return head, r, err
+func (h *testHosting) PRHead(context.Context, int) (string, []gitops.CommandResult, error) {
+	return "", nil, nil
 }
-func (h *testHosting) ReadyPR(ctx context.Context, n int) ([]gitops.CommandResult, error) {
+func (h *testHosting) ReadyPR(context.Context, int) ([]gitops.CommandResult, error) {
 	return h.record("ready", "")
 }
-func (h *testHosting) MergePR(ctx context.Context, n int, head string) (string, []gitops.CommandResult, error) {
-	h.mu.Lock()
-	h.mergeHead = head
-	h.mu.Unlock()
-	r, err := h.record("merge", "")
-	if err != nil {
-		return "", r, err
-	}
-	published := h.f.gitCmd("--git-dir="+h.remote, "rev-parse", "refs/heads/theora-release")
-	if published != head {
-		return "", r, errors.New("PR head differs from expected commit")
-	}
-	h.f.gitCmd("push", "origin", head+":release")
-	return head, r, nil
+func (h *testHosting) MergePR(context.Context, int, string) (string, []gitops.CommandResult, error) {
+	panic("landing must use ff push")
 }
 func (h *testHosting) snapshot() (string, string) {
 	h.mu.Lock()
@@ -101,36 +70,34 @@ func (h *testHosting) snapshot() (string, string) {
 	return strings.Join(h.calls, ","), strings.Join(h.bodies, "\n")
 }
 
+func prepareRelease(f *fixture) { f.done(); f.until(func() bool { return len(f.e.active) == 0 }) }
 func enableRelease(f *fixture) *testHosting {
-	remote := f.t.TempDir()
-	f.gitCmd("init", "--bare", remote)
-	f.gitCmd("remote", "add", "origin", remote)
-	f.gitCmd("push", "origin", f.base+":refs/heads/release")
-	f.gitCmd("push", "-u", "origin", "main")
-	h := &testHosting{f: f, remote: remote}
-	f.e.deps.Hosting, f.e.deps.ReleaseBranch = h, "release"
-	f.deps.Hosting, f.deps.ReleaseBranch = h, "release"
+	h := &testHosting{f: f}
+	f.e.deps.Hosting = h
+	f.deps.Hosting = h
 	return h
 }
-
-func releaseRuns(f *fixture) []store.Run { return runsAt(f.runs("t1"), "release") }
+func releaseRuns(f *fixture) []store.Run { return runsAt(f.runs("t1"), "land") }
 func waitRelease(f *fixture, count int) store.Run {
-	f.until(func() bool {
-		runs := releaseRuns(f)
-		return len(runs) >= count && runs[count-1].Status != "running"
-	})
+	f.until(func() bool { runs := releaseRuns(f); return len(runs) >= count && runs[count-1].Status != "running" })
+	f.waitJobs()
+	f.e.mu.Lock()
+	err := f.e.collectRelease()
+	f.e.mu.Unlock()
+	if err != nil {
+		f.t.Fatal(err)
+	}
 	return releaseRuns(f)[count-1]
 }
 func releaseValue(t *testing.T, run store.Run) release.Result {
-	var result release.Result
-	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+	var value release.Result
+	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
 		t.Fatal(err)
 	}
-	return result
+	return value
 }
 func assertReleaseTreeGone(t *testing.T, f *fixture) {
-	f.until(func() bool { return f.e.release == nil })
-	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "release")); !os.IsNotExist(err) {
-		t.Fatalf("release tree remains: %v", err)
+	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "land")); !os.IsNotExist(err) {
+		t.Fatalf("land tree remains: %v", err)
 	}
 }

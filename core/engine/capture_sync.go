@@ -43,7 +43,7 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 	if err := e.captureCandidate(ctx, a); err != nil {
 		return err
 	}
-	head, err := e.deps.Git.Head(ctx)
+	head, err := e.goalHead(ctx, a.task.GoalID)
 	if err != nil {
 		return err
 	}

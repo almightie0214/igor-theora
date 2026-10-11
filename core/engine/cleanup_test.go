@@ -27,7 +27,7 @@ func TestE2ECleanupFailureKeepsMergedTaskDone(t *testing.T) {
 		t.Fatal("cleanup error was hidden")
 	}
 	task := f.task("t1")
-	if task.Status != graph.Done || task.MergedCommit != f.gitCmd("rev-parse", "main") {
+	if task.Status != graph.Done || task.MergedCommit != f.gitCmd("rev-parse", "refs/heads/goal/g1") {
 		t.Fatalf("applied commit lost on cleanup failure: %+v", task)
 	}
 	if len(f.runs("t2")) != 0 {

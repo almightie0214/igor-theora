@@ -36,12 +36,16 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 func (e *Engine) pushAfterMerge(ctx context.Context, a *attemptState) {
 	remote, ok, err := e.deps.Git.Upstream(ctx, e.deps.Branch)
 	message := "upstream lookup failed"
+	branch := e.deps.Branch
 	if err == nil {
 		if !ok {
 			return
 		}
-		err = e.deps.Git.Push(ctx, remote, e.deps.Branch)
-		message = "push failed"
+		branch, err = goalRef(a.task.GoalID)
+		if err == nil {
+			err = e.deps.Git.Push(ctx, remote, branch)
+			message = "push failed"
+		}
 	}
 	e.statePush(err != nil)
 	if err != nil {
@@ -51,18 +55,23 @@ func (e *Engine) pushAfterMerge(ctx context.Context, a *attemptState) {
 			code = exit.ExitCode()
 		}
 		// Never log the error string: Git stderr may contain credentials.
-		e.deps.Logger.Warn(message, "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "merge", "remote", remote, "branch", e.deps.Branch, "exit_code", code)
+		e.deps.Logger.Warn(message, "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "merge", "remote", remote, "branch", branch, "exit_code", code)
 	}
 }
 
 func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 	e.mergeMu.Lock()
 	defer e.mergeMu.Unlock()
+	defer func() {
+		if a.merged != "" {
+			e.recordLessons(context.WithoutCancel(ctx), a)
+		}
+	}()
 	result := &mergeResult{}
 	a.result = result
 	if a.restartedMerge {
 		a.restartedMerge = false
-		head, err := e.deps.Git.Head(ctx)
+		head, err := e.goalHead(ctx, a.task.GoalID)
 		if err != nil {
 			return err
 		}
@@ -85,7 +94,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		head, err := e.deps.Git.Head(ctx)
+		head, err := e.goalHead(ctx, a.task.GoalID)
 		if err != nil {
 			return err
 		}
@@ -96,7 +105,11 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 			return err
 		}
 		result.New = next
-		err = e.advance(ctx, next, head)
+		name, err := goalRef(a.task.GoalID)
+		if err != nil {
+			return err
+		}
+		err = e.advance(ctx, name, next, head)
 		if err == nil {
 			a.merged = next
 			return nil
@@ -122,11 +135,15 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 	if head == a.base {
 		return a.candidate, nil
 	}
-	path, err := e.deps.Git.PrepareIntegration(ctx)
+	repo, err := e.goalRepo(ctx, a.task.GoalID)
 	if err != nil {
 		return "", err
 	}
-	commit, err := e.deps.Git.Merge(ctx, path, head, a.candidate)
+	path, err := repo.PrepareIntegration(ctx)
+	if err != nil {
+		return "", err
+	}
+	commit, err := repo.Merge(ctx, path, head, a.candidate)
 	if err != nil {
 		var conflict *gitops.ErrMergeConflict
 		if errors.As(err, &conflict) {
@@ -137,7 +154,12 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 	return commit, e.mergedGate(ctx, a, path, head, commit, gateRerun)
 }
 
-func (e *Engine) advance(ctx context.Context, next, expected string) error {
+// advance moves a Goal branch with compare-and-swap. The primary checkout
+// judgment applies only to project.branch, which a user may have checked out.
+func (e *Engine) advance(ctx context.Context, branch, next, expected string) error {
+	if branch != e.deps.Branch {
+		return e.deps.Git.CasBranch(ctx, branch, next, expected)
+	}
 	path, checked, err := e.deps.Git.PrimaryCheckout(ctx)
 	if err != nil {
 		return err

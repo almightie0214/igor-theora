@@ -2,15 +2,15 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sort"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
-	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -20,51 +20,40 @@ func newCurator(t *testing.T) *fixture {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Roles.Curator = Role{Provider: "codex", Model: "curator", ContextTokens: 166667}
 	f.e = New(f.deps)
-	f.provider.set("lessons/curator", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		return response(toolCall("ask_user", map[string]any{"question": "Test batch waiting for operator"})), nil
+	f.e.reset = true
+	// A closed Task is not admitted as an attempt, while its logged pairs
+	// remain eligible for a digest. Do not bypass provider admission.
+	f.transition("t1", graph.Event{Kind: graph.Close, Reason: "digest fixture"})
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		line := packetValue(req.Items[0].Text, "New through: ")
+		n, _, _ := strings.Cut(line, " ")
+		return digestReply(digestText(n, "New digest")), nil
 	})
-	f.write(".theora/roles/curator/agent.md", strings.Repeat("Update the lessons file only. ", 180))
+	f.write(".theora/roles/curator/agent.md", strings.Repeat("Summarize accepted pairs into the local digest. ", 100))
 	return f
 }
 
-func curatorRun(t *testing.T, f *fixture, goal, task, stage, base string, findings []agent.Finding, running bool) int64 {
-	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: goal, TaskID: task, Attempt: 1, Round: 1, Stage: stage, BaseCommit: base, StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !running {
-		finishCuratorRun(t, f, id, base, findings)
-	}
-	return id
+func digestText(through, body string) string {
+	return "<!-- theora-lessons through=" + through + " -->\n# Lessons\n" + body + "\n"
 }
 
-func finishCuratorRun(t *testing.T, f *fixture, id int64, base string, findings []agent.Finding) {
-	data, _ := json.Marshal(map[string]any{"base_commit": base, "findings": findings})
-	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", string(data), store.Usage{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+func digestReply(text string) codex.Response {
+	return response(toolCall("submit_digest", map[string]any{"content": text}))
 }
 
-func curatorGoal(t *testing.T, f *fixture, id string) {
-	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "Fixture", Spec: "Fixture"}, []graph.Task{{GoalID: id, ID: "lessons", Title: "Fixture", Spec: "Fixture", Status: graph.ReadyStatus}}, nil); err != nil {
-		t.Fatal(err)
+func seedCurator(f *fixture, count int) {
+	var log, pairs strings.Builder
+	for i := 1; i <= count; i++ {
+		// Descending run ids deliberately differ from recording order.
+		id := fmt.Sprintf("L%d.0", 1000-i)
+		fmt.Fprintln(&log, id)
+		fmt.Fprintf(&pairs, "## %s\n- task: g1/t1 attempt 1\n- file: t1.txt:1\n- finding: finding %d\n- why: missed boundary %d\n- fix: accepted fix %d\n- fixed_in: run %d\n\n", id, i, i, i, 2000+i)
 	}
+	f.write(".theora/lessons/g1.pairs.md", pairs.String())
+	f.write(".theora/lessons/log", log.String())
 }
 
-func closeCuratorGoal(t *testing.T, f *fixture, id string) {
-	if _, err := f.db.CloseGoal(f.ctx, id, "Closed in test", "human"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func checkCurator(t *testing.T, f *fixture) {
-	f.e.mu.Lock()
-	defer f.e.mu.Unlock()
-	f.e.collectCurator()
-	if err := f.e.checkCurator(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-}
+func checkCurator(t *testing.T, f *fixture) { f.tick() }
 
 func waitCurator(t *testing.T, f *fixture) {
 	f.e.mu.Lock()
@@ -86,233 +75,227 @@ func waitCurator(t *testing.T, f *fixture) {
 	f.e.mu.Unlock()
 }
 
-func curatorTasks(t *testing.T, f *fixture) []graph.Task {
-	goals, err := f.db.Goals(f.ctx)
+func curateRuns(t *testing.T, f *fixture) []store.Run {
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var result []graph.Task
-	for _, g := range goals {
-		if !curatorTask(g.ID) {
-			continue
-		}
-		tasks, err := f.db.Tasks(f.ctx, g.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		result = append(result, tasks...)
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Seq < result[j].Seq })
-	return result
+	return runsAt(runs, "curate")
 }
 
-var batchFinding = agent.Finding{File: "src/a.go", Summary: "Check behavior", Reason: "Missing boundary check"}
-
-func TestCuratorGoalAfterGoalDone(t *testing.T) {
+func TestE2ECurateWritesDigest(t *testing.T) {
 	t.Parallel()
-	t.Run("done and release", func(t *testing.T) {
-		f := newCurator(t)
-		f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-			return writeSubmit("t1.txt", fmt.Sprintf("implemented %d\n", n)), nil
-		})
-		f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
-			// A passing review still records a nonblocking finding for the curator.
-			return response(toolCall("submit_review", map[string]any{"verdict": "pass", "findings": []agent.Finding{{Severity: "minor", File: "t1.txt", Summary: "Check behavior", Reason: "Nonblocking note"}}, "summary": "Accept with a note"})), nil
-		})
-		f.done()
-		f.waitJobs()
-		tasks := curatorTasks(t, f)
-		if len(tasks) != 1 {
-			t.Fatalf("tasks=%+v logs=%s", tasks, f.log.String())
+	f := newCurator(t)
+	before := digestText("5", "Old digest marker")
+	f.write(".theora/lessons/digest.md", before)
+	seedCurator(f, 25)
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		packet := req.Items[0].Text
+		requireText(t, packet, "New through: 25", before, "## L994.0", "## L975.0", "accepted fix 25")
+		if strings.Contains(packet, "## L995.0") {
+			t.Error("included already summarized pair")
 		}
-		first := tasks[0]
-		reviews := runsAt(f.runs("t1"), "review")
-		wantID := fmt.Sprintf("theora-lessons-%d-0", reviews[0].ID)
-		if first.GoalID != wantID || first.ID != "lessons" || len(first.Touches) != 1 || first.Touches[0] != lessonsFile || !strings.Contains(first.Spec, "새 through는 `"+fmt.Sprint(reviews[0].ID)+".0`") {
-			t.Fatalf("registered task: %+v", first)
-		}
-		release := curatorRun(t, f, first.GoalID, "lessons", "release", "", []agent.Finding{batchFinding}, false)
-		closeCuratorGoal(t, f, first.GoalID)
-		checkCurator(t, f)
-		waitCurator(t, f)
-		tasks = curatorTasks(t, f)
-		if len(tasks) != 2 || tasks[1].GoalID != fmt.Sprintf("theora-lessons-%d-0", release) || !strings.Contains(tasks[1].Spec, first.GoalID+"/lessons run") {
-			t.Fatalf("release batch: %+v", tasks)
-		}
-		checkCurator(t, f)
-		waitCurator(t, f)
-		if len(curatorTasks(t, f)) != 2 {
-			t.Fatal("duplicate batch")
-		}
+		return digestReply(digestText("25", "Revised digest")), nil
 	})
-	for _, mode := range []string{"no findings", "reserved review", "open batch", "through"} {
+	checkCurator(t, f)
+	waitCurator(t, f)
+	if lessonFile(t, f, "digest.md") != digestText("25", "Revised digest") || lessonFile(t, f, "digest-5.md") != before {
+		t.Fatal("digest replacement or archive differs")
+	}
+	runs := curateRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "succeeded" || runs[0].Attempt != 0 || runs[0].GoalID != "g1" || runs[0].TaskID != "t1" || runs[0].Usage.Input != 5 {
+		t.Fatalf("curate row: %+v", runs)
+	}
+	checkCurator(t, f)
+	waitCurator(t, f)
+	if len(curateRuns(t, f)) != 1 {
+		t.Fatal("repeated summarized batch")
+	}
+}
+
+func badDigest(mode string) string {
+	switch mode {
+	case "old":
+		return digestText("5", "Output")
+	case "future":
+		return digestText("26", "Output")
+	case "run.index":
+		return digestText("25.0", "Output")
+	case "overflow":
+		return digestText(strings.Repeat("9", 100), "Output")
+	case "too long":
+		return digestText("25", strings.Repeat("가", 12000))
+	case "raw CRLF over":
+		text := strings.ReplaceAll(digestText("25", "Output"), "\n", "\r\n")
+		return text + strings.Repeat("가", 12001-utf8.RuneCountInString(text))
+	default:
+		return digestText("25", "Output") + "\xff"
+	}
+}
+
+func TestE2ECurateRejectsBadThrough(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"old", "future", "run.index", "overflow", "too long", "raw CRLF over", "invalid UTF-8"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newCurator(t)
-			goal, task := "g1", "t1"
-			findings := []agent.Finding{batchFinding}
-			if mode == "reserved review" {
-				goal, task = "theora-test", "lessons"
-				curatorGoal(t, f, goal)
+			before := digestText("5", "Current")
+			f.write(".theora/lessons/digest.md", before)
+			seedCurator(f, 25)
+			text := badDigest(mode)
+			if mode == "invalid UTF-8" {
+				// The provider protocol itself replaces invalid bytes in JSON;
+				// exercise the publication validator directly for that boundary.
+				if err := f.e.writeDigest(f.ctx, curatorBatch{digest: before, through: 25}, text); err == nil {
+					t.Fatal("accepted invalid bytes")
+				}
+				return
 			}
-			if mode == "no findings" {
-				findings = nil
+			f.provider.set("t1/curator", func(context.Context, codex.Request, int) (codex.Response, error) { return digestReply(text), nil })
+			checkCurator(t, f)
+			waitCurator(t, f)
+			runs := curateRuns(t, f)
+			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.InternalError || runs[0].Usage.Input != 5 {
+				t.Fatalf("bad output row: %+v", runs)
 			}
-			if mode == "open batch" {
-				curatorGoal(t, f, "theora-lessons-1-0")
+			if lessonFile(t, f, "digest.md") != before {
+				t.Fatal("invalid output replaced digest")
 			}
-			id := curatorRun(t, f, goal, task, "review", "", findings, false)
-			if mode == "through" {
-				commitLessons(f, strings.Replace(lessonsAtPrepare, "10.0", fmt.Sprintf("%d.0", id), 1), "Set through")
+			if _, err := os.Stat(filepath.Join(f.e.lessonsDir(), "digest-5.md")); !os.IsNotExist(err) {
+				t.Fatalf("invalid output archived digest: %v", err)
 			}
 			checkCurator(t, f)
-			closeCuratorGoal(t, f, "g1")
+			waitCurator(t, f)
+			if len(curateRuns(t, f)) != 2 {
+				t.Fatal("failed batch did not remain eligible")
+			}
+		})
+	}
+}
+
+func TestE2ENoLessonsGoalCreated(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	before := f.task("t1")
+	seedCurator(f, 20)
+	checkCurator(t, f)
+	waitCurator(t, f)
+	goals, err := f.db.Goals(f.ctx)
+	if err != nil || len(goals) != 1 || goals[0].ID != "g1" {
+		t.Fatalf("created a Goal: %+v %v", goals, err)
+	}
+	runs := curateRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "succeeded" {
+		t.Fatalf("no digest run: %+v", runs)
+	}
+	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	if err != nil || task.Attempt != before.Attempt || task.Status != before.Status || task.BlockedReason != before.BlockedReason {
+		t.Fatalf("changed target lifecycle: %+v %v", task, err)
+	}
+	if f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 0 {
+		t.Fatal("digest entered attempt pipeline")
+	}
+}
+
+// The old Goal-completion trigger is replaced by the 20-pair log threshold.
+func TestCuratorGoalAfterGoalDone(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{0, 19, 20, 21} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			f := newCurator(t)
+			seedCurator(f, n)
 			checkCurator(t, f)
 			waitCurator(t, f)
 			want := 0
-			if mode == "open batch" {
+			if n >= 20 {
 				want = 1
 			}
-			if len(curatorTasks(t, f)) != want {
-				t.Fatalf("unexpected batch: %+v", curatorTasks(t, f))
+			if len(curateRuns(t, f)) != want {
+				t.Fatalf("threshold %d", n)
 			}
 		})
 	}
+	t.Run("role off", func(t *testing.T) {
+		f := newCurator(t)
+		seedCurator(f, 20)
+		f.e.deps.Roles.Curator = Role{}
+		checkCurator(t, f)
+		waitCurator(t, f)
+		if len(curateRuns(t, f)) != 0 {
+			t.Fatal("ran without curator configuration")
+		}
+	})
 }
 
 func TestCuratorWaitsForRunningReview(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"review", "release"} {
-		t.Run(stage, func(t *testing.T) {
-			f := newCurator(t)
-			early := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding}, false)
-			slow := curatorRun(t, f, "g1", "t1", stage, "", nil, true)
-			late := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding}, false)
-			checkCurator(t, f)
-			closeCuratorGoal(t, f, "g1")
-			checkCurator(t, f)
-			waitCurator(t, f)
-			tasks := curatorTasks(t, f)
-			if len(tasks) != 1 || tasks[0].GoalID != fmt.Sprintf("theora-lessons-%d-0", early) {
-				t.Fatalf("crossed running boundary: %+v", tasks)
-			}
-			finishCuratorRun(t, f, slow, "", []agent.Finding{batchFinding})
-			closeCuratorGoal(t, f, tasks[0].GoalID)
-			checkCurator(t, f)
-			waitCurator(t, f)
-			tasks = curatorTasks(t, f)
-			if len(tasks) != 2 || tasks[1].GoalID != fmt.Sprintf("theora-lessons-%d-0", late) || !strings.Contains(tasks[1].Spec, fmt.Sprintf("run %d #0", slow)) || strings.Contains(tasks[1].Spec, fmt.Sprintf("run %d #0", early)) {
-				t.Fatalf("lost out-of-order review: %+v", tasks)
-			}
-		})
+	f := newCurator(t)
+	seedCurator(f, 20)
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "review", StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCurator(t, f)
+	waitCurator(t, f)
+	if len(curateRuns(t, f)) != 1 {
+		t.Fatal("accepted pairs waited on unrelated running review")
+	}
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", `{"findings":[]}`, store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestCuratorSpecCutsAtFindingLimit(t *testing.T) {
 	t.Parallel()
 	f := newCurator(t)
-	findings := make([]agent.Finding, 64)
-	for i := range findings {
-		findings[i] = agent.Finding{File: strings.Repeat("文", 201), Summary: strings.Repeat("長", 301), Reason: strings.Repeat("界", 1201)}
-	}
-	run := curatorRun(t, f, "g1", "t1", "review", "", findings, false)
-	checkCurator(t, f)
-	closeCuratorGoal(t, f, "g1")
-	checkCurator(t, f)
-	waitCurator(t, f)
-	tasks := curatorTasks(t, f)
-	if len(tasks) != 1 {
-		t.Fatalf("tasks=%+v", tasks)
-	}
-	pos, ok := curatorGoalPos(tasks[0].GoalID)
-	if !ok || pos.run != run || pos.index < 1 || pos.index >= 63 || len(tasks[0].Spec) > 60<<10 || !utf8.ValidString(tasks[0].Spec) {
-		t.Fatalf("limit/position: %v bytes=%d", pos, len(tasks[0].Spec))
-	}
-	checkCuratorRuneLimits(t, tasks[0].Spec)
-	if !strings.Contains(tasks[0].Spec, fmt.Sprintf("run %d #%d", run, pos.index)) || strings.Contains(tasks[0].Spec, fmt.Sprintf("run %d #%d]", run, pos.index+1)) {
-		t.Fatal("id is not last included finding")
-	}
-	closeCuratorGoal(t, f, tasks[0].GoalID)
-	checkCurator(t, f)
-	waitCurator(t, f)
-	tasks = curatorTasks(t, f)
-	if len(tasks) != 2 || !strings.Contains(tasks[1].Spec, fmt.Sprintf("1. [g1/t1 run %d #%d]", run, pos.index+1)) {
-		t.Fatal("next batch did not start at next index")
-	}
-}
-
-func checkCuratorRuneLimits(t *testing.T, spec string) {
-	for _, field := range []struct {
-		char string
-		n    int
-	}{{"文", 200}, {"長", 300}, {"界", 1200}} {
-		if !strings.Contains(spec, strings.Repeat(field.char, field.n)) || strings.Contains(spec, strings.Repeat(field.char, field.n+1)) {
-			t.Errorf("rune limit %s", field.char)
+	seedCurator(f, 64)
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		packet := req.Items[0].Text
+		if strings.Count(packet, "- fixed_in:") != 64 {
+			t.Error("dropped input pairs")
 		}
+		requireText(t, packet, "New through: 64", "## L936.0")
+		text := digestText("64", "")
+		text += strings.Repeat("가", 12000-utf8.RuneCountInString(text))
+		return digestReply(text), nil
+	})
+	checkCurator(t, f)
+	waitCurator(t, f)
+	if utf8.RuneCountInString(lessonFile(t, f, "digest.md")) != 12000 || curateRuns(t, f)[0].Status != "succeeded" {
+		t.Fatal("rejected rune boundary")
 	}
 }
 
 func TestCuratorSpecMarksReceivedLessons(t *testing.T) {
 	t.Parallel()
 	f := newCurator(t)
-	absent := f.base
-	base := commitLessons(f, lessonsAtPrepare, "Prepare lessons")
-	curatorRun(t, f, "g1", "t1", "prepare", base, nil, false)
-	review := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding}, false)
-	release := curatorRun(t, f, "g1", "t1", "release", "", []agent.Finding{batchFinding}, false)
-	curatorGoal(t, f, "g2")
-	curatorRun(t, f, "g2", "lessons", "prepare", absent, nil, false)
-	missing := curatorRun(t, f, "g2", "lessons", "review", "", []agent.Finding{batchFinding}, false)
-	commitLessons(f, strings.Replace(strings.Replace(lessonsAtPrepare, "first_type", "renamed_type", 1), "10.0", "0.0", 1), "Rename on head")
-	checkCurator(t, f)
-	closeCuratorGoal(t, f, "g1")
+	seedCurator(f, 20)
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, req.Items[0].Text, "- why: missed boundary 1", "- fix: accepted fix 1", "- fixed_in: run 2020")
+		if strings.Contains(req.Items[0].Text, "받은 교훈:") {
+			t.Error("old finding enrichment remains")
+		}
+		return digestReply(digestText("20", "Output")), nil
+	})
 	checkCurator(t, f)
 	waitCurator(t, f)
-	tasks := curatorTasks(t, f)
-	if len(tasks) != 1 {
-		t.Fatalf("tasks=%+v", tasks)
-	}
-	spec := tasks[0].Spec
-	for _, want := range []string{fmt.Sprintf("run %d #0] src/a.go: Check behavior\n   받은 교훈: first_type, second_type", review), fmt.Sprintf("run %d #0] src/a.go: Check behavior\n   받은 교훈: 없음", release), fmt.Sprintf("run %d #0] src/a.go: Check behavior\n   받은 교훈: 없음", missing), "(e)", "Merged 목록의 id", "Don't·Fix", "재발 목록"} {
-		if !strings.Contains(spec, want) {
-			t.Errorf("missing %q in %s", want, spec)
-		}
-	}
 }
 
 func TestCuratorStartsAfterFinishedBatches(t *testing.T) {
 	t.Parallel()
-	for _, status := range []string{"closed", "done"} {
-		t.Run(status, func(t *testing.T) {
-			f := newCurator(t)
-			run := curatorRun(t, f, "g1", "t1", "review", "", []agent.Finding{batchFinding, batchFinding, batchFinding}, false)
-			commitLessons(f, strings.Replace(lessonsAtPrepare, "10.0", fmt.Sprintf("%d.0", run), 1), "Old through")
-			id := fmt.Sprintf("theora-lessons-%d-1", run)
-			curatorGoal(t, f, id)
-			if status == "closed" {
-				closeCuratorGoal(t, f, id)
-			} else {
-				task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: id, ID: "lessons"})
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: f.base}} {
-					if err := f.e.transition(f.ctx, task, event); err != nil {
-						t.Fatal(err)
-					}
-					task, err = f.db.Task(f.ctx, ref(task))
-					if err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			checkCurator(t, f)
-			closeCuratorGoal(t, f, "g1")
-			checkCurator(t, f)
-			waitCurator(t, f)
-			tasks := curatorTasks(t, f)
-			if len(tasks) != 2 || tasks[1].GoalID != fmt.Sprintf("theora-lessons-%d-2", run) || !strings.Contains(tasks[1].Spec, fmt.Sprintf("1. [g1/t1 run %d #2]", run)) || strings.Contains(tasks[1].Spec, fmt.Sprintf("run %d #1]", run)) {
-				t.Fatalf("batch start: %+v", tasks)
-			}
-		})
+	f := newCurator(t)
+	seedCurator(f, 20)
+	checkCurator(t, f)
+	waitCurator(t, f)
+	seedCurator(f, 39)
+	checkCurator(t, f)
+	waitCurator(t, f)
+	if len(curateRuns(t, f)) != 1 {
+		t.Fatal("ran with only 19 new pairs")
+	}
+	seedCurator(f, 40)
+	checkCurator(t, f)
+	waitCurator(t, f)
+	if len(curateRuns(t, f)) != 2 || lessonFile(t, f, "digest-20.md") != digestText("20", "New digest") {
+		t.Fatal("next edition did not retain previous one")
 	}
 }

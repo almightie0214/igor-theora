@@ -16,7 +16,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/release"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -36,6 +35,13 @@ type Git interface {
 	Push(context.Context, string, string) error
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
+	RemoteHead(context.Context, string, string) (string, error)
+	CasBranch(context.Context, string, string, string) error
+	CreateGoalBranch(context.Context, string, string) (string, error)
+	PrepareGoalDesign(context.Context, string) (string, error)
+	CommitGoalDesign(context.Context, string, string, string) (string, error)
+	ResetGoalDesign(context.Context, string, string, string) (string, error)
+	GoalDesignBase(context.Context, string, string, string) (string, bool, error)
 	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
 	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
 	AddWorktree(context.Context, string, string, string) error
@@ -58,6 +64,8 @@ type Git interface {
 // Hosting is the release consumer's contract. Records contain every invocation,
 // including both the merge and the following mergeCommit query in MergePR.
 type Hosting interface {
+	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
+	PRState(context.Context, int) (string, []gitops.CommandResult, error)
 	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
 	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
 	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)
@@ -158,10 +166,7 @@ type Engine struct {
 	maestro                 *maestroJob
 	brief                   *maestroJob
 	release                 *maestroJob
-	curator                 *maestroJob     // registers one lessons Goal outside the tick
-	curatorGoals            map[string]bool // done or closed Goals at the last tick
-	curatorPending          bool
-	releaseState            release.State
+	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool

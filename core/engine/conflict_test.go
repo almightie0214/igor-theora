@@ -27,6 +27,7 @@ func newConflictFixture(t *testing.T) (*fixture, *mergedCheck) {
 			f.write("base.txt", "upstream\n")
 			f.gitCmd("add", "base.txt")
 			f.gitCmd("commit", "-qm", "Concurrent upstream change")
+			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		} else {
 			requireText(t, req.Items[0].Text, "통합 head", "충돌 해소였다", "# Conflict files", "base.txt")
 		}

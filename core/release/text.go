@@ -1,7 +1,6 @@
 package release
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -34,9 +33,12 @@ type Input struct {
 
 func Packet(in Input) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Release\n\nPR #%d %s\nRelease branch: %s\n%s/%s commit: %s\nhead: %s\n이 PR이 그대로 release 브랜치에 병합된다.\n\n# Goals\n", in.PR, in.URL, in.ReleaseBranch, in.Remote, in.ReleaseBranch, in.RemoteCommit, in.Head)
+	fmt.Fprintf(&b, "# Landing\n\nPR #%d %s\nMain branch: %s\n%s/%s commit: %s\nhead: %s\n검증한 head를 main에 fast-forward push한다.\n\n# Goal\n", in.PR, in.URL, in.ReleaseBranch, in.Remote, in.ReleaseBranch, in.RemoteCommit, in.Head)
 	for _, g := range in.Goals {
 		fmt.Fprintf(&b, "\nGoal %s: %s\n\n%s\n", g.Goal.ID, g.Goal.Title, g.Goal.Spec)
+		if g.Goal.Design != "" {
+			fmt.Fprintf(&b, "\nDesign: docs/design/%s.md\n\n%s\n", g.Goal.ID, g.Goal.Design)
+		}
 		for _, task := range g.Tasks {
 			fmt.Fprintf(&b, "\nTask %s: %s\n\n%s\nmerged_commit: %s\n", task.ID, task.Title, task.Spec, task.MergedCommit)
 		}
@@ -100,50 +102,6 @@ func Comment(in Input, review agent.Review, fixLimit bool) string {
 		b.WriteString("\nfix limit reached\n")
 	}
 	return b.String()
-}
-
-// FixGoal returns goal-add JSON; registration and the three-Goal
-// limit belong to the caller. Registered IDs may include unrelated prefixes.
-func FixGoal(in Input, findings []agent.Finding, registeredIDs []string) ([]byte, error) {
-	if in.PR <= 0 {
-		return nil, fmt.Errorf("release fix requires a positive PR number")
-	}
-	used := make(map[string]bool, len(registeredIDs))
-	for _, id := range registeredIDs {
-		used[id] = true
-	}
-	n := 1
-	for used[fmt.Sprintf("fix-%d-%d", in.PR, n)] {
-		n++
-	}
-	ids := make([]string, 0, len(in.Goals))
-	for _, g := range in.Goals {
-		ids = append(ids, g.Goal.ID)
-	}
-	var taskSpec strings.Builder
-	if !in.Gate.Passed {
-		taskSpec.WriteString("# Gate output\n\n")
-		taskSpec.WriteString(in.GateOutput)
-	} else {
-		if len(findings) == 0 {
-			return nil, fmt.Errorf("release fix requires findings after a passed gate")
-		}
-		taskSpec.WriteString("# Findings\n\n")
-		writeReleaseFindings(&taskSpec, findings, "")
-	}
-	data, err := json.Marshal(map[string]any{
-		"id":    fmt.Sprintf("fix-%d-%d", in.PR, n),
-		"title": fmt.Sprintf("release fix %d: PR #%d", n, in.PR),
-		"spec":  fmt.Sprintf("PR: %s\nhead: %s\nGoals: %s\nfindings를 통합 브랜치에서 고친다. 읽을 DESIGN 절은 finding이 가리키는 파일이 속한 절과 §3이다", in.URL, in.Head, strings.Join(ids, ", ")),
-		"tasks": []map[string]string{{"id": "fix", "title": "blocking findings를 고친다", "spec": releaseExcerpt(taskSpec.String())}},
-	})
-	if err != nil {
-		return nil, err
-	}
-	if _, _, _, err := graph.ParseGoalSpec(data); err != nil {
-		return nil, fmt.Errorf("release fix Goal: %w", err)
-	}
-	return data, nil
 }
 
 func releaseExcerpt(text string) string {

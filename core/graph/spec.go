@@ -21,12 +21,15 @@ func (e *SpecError) Error() string {
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "tasks"})
+	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "design", "tasks"})
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
 	goal, err := parseIdentity(fields, "$", 40)
 	if err != nil {
+		return Goal{}, nil, nil, err
+	}
+	if err = applyDesign(fields, &goal); err != nil {
 		return Goal{}, nil, nil, err
 	}
 	if _, ok := fields["summary"]; ok {
@@ -54,6 +57,20 @@ func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
 		return Goal{}, nil, nil, se
 	}
 	return goal, tasks, edges, nil
+}
+
+func applyDesign(fields map[string]json.RawMessage, goal *Goal) error {
+	if _, ok := fields["design"]; !ok {
+		return nil
+	}
+	goal.DesignSet = true
+	if err := decodeField(fields, "design", "$", &goal.Design); err != nil {
+		return err
+	}
+	if len(goal.Design) > 256*1024 {
+		return &SpecError{Rule: "design", Path: "$.design", Detail: "expected at most 262144 bytes"}
+	}
+	return nil
 }
 
 func objectFields(data []byte, path string, allowed []string) (map[string]json.RawMessage, error) {

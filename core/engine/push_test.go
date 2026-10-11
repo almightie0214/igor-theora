@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -30,6 +32,13 @@ func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
 		t.Run(fmt.Sprint(upstream), func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			g, remote := attachPushGit(f, upstream)
+			if !upstream {
+				f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+					// Initial prepare used the remote. Only publication has no upstream.
+					f.gitCmd("branch", "--unset-upstream", "main")
+					return writeSubmit("t1.txt", "candidate\n"), nil
+				})
+			}
 			f.done()
 			task := f.task("t1")
 			g.mu.Lock()
@@ -42,11 +51,14 @@ func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
 				t.Fatalf("Push calls=%d, want %d", g.calls, want)
 			}
 			if upstream {
-				if g.locked || g.head != task.MergedCommit || g.head == f.base || g.remote != "origin" || g.branch != "main" {
+				if g.locked || g.head != task.MergedCommit || g.head == f.base || g.remote != "origin" || g.branch != "goal/g1" {
 					t.Fatalf("Push was not after unlocked ref update: %+v", g)
 				}
-				if got := f.gitCmd("--git-dir="+filepath.Clean(remote), "rev-parse", "refs/heads/main"); got != task.MergedCommit {
+				if got := f.gitCmd("--git-dir="+filepath.Clean(remote), "rev-parse", "refs/heads/goal/g1"); got != task.MergedCommit {
 					t.Fatalf("remote head=%s, merged=%s", got, task.MergedCommit)
+				}
+				if f.gitCmd("rev-parse", "main") != f.base {
+					t.Fatal("project branch moved")
 				}
 			}
 		})
@@ -56,6 +68,8 @@ func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
 func TestPushFailureKeepsTaskDone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	// Isolate publication warnings from the optional local digest read.
+	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\n")
 	g, _ := attachPushGit(f, true)
 	argv := childArgs("fail")
 	err := exec.Command(argv[0], argv[1:]...).Run()
@@ -88,7 +102,7 @@ func TestPushFailureKeepsTaskDone(t *testing.T) {
 	if warnings != 1 {
 		t.Fatalf("expected one warning, got %d: %s", warnings, f.log.String())
 	}
-	for key, want := range map[string]any{"level": "WARN", "msg": "push failed", "remote": "origin", "branch": "main", "exit_code": float64(1), "task": "g1/t1", "stage": "merge"} {
+	for key, want := range map[string]any{"level": "WARN", "msg": "push failed", "remote": "origin", "branch": "goal/g1", "exit_code": float64(1), "task": "g1/t1", "stage": "merge"} {
 		if warning[key] != want {
 			t.Errorf("log %s=%v, want %v", key, warning[key], want)
 		}
@@ -102,8 +116,14 @@ func TestPushFailureKeepsTaskDone(t *testing.T) {
 func TestUpstreamFailureKeepsTaskDone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	g, _ := attachPushGit(f, false)
-	g.upstreamErr = errors.New("secret-credential-in-error")
+	g, _ := attachPushGit(f, true)
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		// The lookup fault starts after prepare has fetched and created the Goal.
+		g.mu.Lock()
+		g.upstreamErr = errors.New("secret-credential-in-error")
+		g.mu.Unlock()
+		return writeSubmit("t1.txt", "candidate\n"), nil
+	})
 	f.done()
 	assertMergeDone(t, f)
 	g.mu.Lock()
@@ -117,7 +137,7 @@ func TestUpstreamFailureKeepsTaskDone(t *testing.T) {
 
 func assertMergeDone(t *testing.T, f *fixture) {
 	task := f.task("t1")
-	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit == "" || f.gitCmd("rev-parse", "main") != task.MergedCommit {
+	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit == "" || f.gitCmd("rev-parse", "refs/heads/goal/g1") != task.MergedCommit || f.gitCmd("rev-parse", "main") == task.MergedCommit {
 		t.Fatalf("Task was affected by publication failure: %+v", task)
 	}
 	merges := runsAt(f.runs("t1"), "merge")

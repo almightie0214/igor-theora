@@ -56,6 +56,7 @@ func TestCompactionDeltaStatusFailures(t *testing.T) {
 			delta := deltaResponse(`{}`)
 			delta.Status, delta.ErrorCode = entry.status, entry.code
 			s, p := compactionSpec(t, 500000, 610000, delta)
+			s.RoundMessage = "# Round 2\n\nContinue the Task."
 			r, err := Run(context.Background(), s)
 			var runErr *RunError
 			if !errors.As(err, &runErr) || runErr.Failure != entry.failure || len(p.requests) != 1 {

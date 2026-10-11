@@ -157,9 +157,16 @@ func pendingMergedHead(t *testing.T) {
 	close(finishImplement)
 	awaitAttempt(t, f.e.active[taskKey{"g1", "t2"}])
 	f.tick()
-	head := f.task("t2").MergedCommit
+	goalHead := f.task("t2").MergedCommit
+	if goalHead == "" || f.e.building != nil || f.e.switching.binary != first {
+		t.Fatal("Goal merge triggered rebuild or failed to finish")
+	}
+	// Only bringing the Goal into project.branch makes its code buildable.
+	f.gitCmd("merge", "--no-edit", goalHead)
+	head := f.gitCmd("rev-parse", "main")
+	f.tick()
 	if f.e.building == nil || f.e.building.head != head {
-		t.Fatal("merged core did not rebuild")
+		t.Fatal("landed core did not rebuild")
 	}
 	awaitBuild(t, f.e.building)
 	f.tick()

@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func TestSchedulerStartsAfterOtherGoalDone(t *testing.T) {
+func TestSchedulerStartsAfterOtherGoalLanding(t *testing.T) {
 	t.Parallel()
 	f := newOtherGoalFixture(t)
 	entered := make(chan struct{})
@@ -44,11 +46,85 @@ func TestSchedulerStartsAfterOtherGoalDone(t *testing.T) {
 	assertOtherGoalMerge(t, f)
 	f.tick()
 	a := otherGoalTask(t, f, "a", graph.Done)
+	otherGoalTask(t, f, "b", graph.Pending)
+	if f.provider.count("t1/implementer") != 1 {
+		t.Fatal("dependent provider started before source landed")
+	}
+	if f.gitCmd("rev-parse", "main") != f.base || f.gitCmd("rev-parse", "goal/a") != a.MergedCommit {
+		t.Fatal("Task merge did not stay on its Goal branch")
+	}
+	// Complete landing in the test remote before recording its durable result.
+	f.gitCmd("merge", "--ff-only", a.MergedCommit)
+	f.gitCmd("push", "fixture", "main")
+	markOtherGoalLanded(t, f, a.MergedCommit)
+	f.tick()
 	b := otherGoalTask(t, f, "b", graph.Running)
 	if a.MergedCommit == "" || b.Attempt != 1 {
 		t.Fatalf("A=%+v B=%+v", a, b)
 	}
 	assertOtherGoalPacket(t, f, packets, a.MergedCommit)
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "b", ID: "t1"}, nil)
+	prepares := runsAt(runs, "prepare")
+	if err != nil || len(prepares) != 1 || prepares[0].Status != "succeeded" {
+		t.Fatalf("dependent Goal prepare: %+v %v", prepares, err)
+	}
+	var result attemptRunResult
+	if err := json.Unmarshal([]byte(prepares[0].Result), &result); err != nil || result.BaseCommit != a.MergedCommit || f.gitCmd("rev-parse", "goal/b") != a.MergedCommit {
+		t.Fatalf("dependent Goal did not start from landed remote main: %s %v", prepares[0].Result, err)
+	}
+}
+
+// Landing is outside this task's scope; record its durable completion here.
+func markOtherGoalLanded(t *testing.T, f *fixture, commit string) {
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(f.ctx, "UPDATE goals SET landed_commit=? WHERE id='a'", commit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchedulerHoldsWholeGoalUntilLanding(t *testing.T) {
+	t.Parallel()
+	f := newOtherGoalFixture(t)
+	independent := graph.Task{ID: "t2", Title: "Independent", Spec: "Independent", Touches: []string{"b2.txt"}}
+	if err := f.db.AddTask(f.ctx, "b", independent); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := f.e.ready(f.ctx)
+	if err != nil || len(ready) != 1 || ready[0].GoalID != "a" {
+		t.Fatalf("before source done: ready=%+v err=%v", ready, err)
+	}
+	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: "merged"}} {
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "a", ID: "t1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.e.transition(f.ctx, task, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready, err = f.e.ready(f.ctx)
+	if err != nil || len(ready) != 0 {
+		t.Fatalf("source done but not landed: ready=%+v err=%v", ready, err)
+	}
+	otherGoalTask(t, f, "b", graph.Pending)
+	markOtherGoalLanded(t, f, "merged")
+	ready, err = f.e.ready(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ready) != 2 {
+		t.Fatalf("source landed: ready=%+v", ready)
+	}
+	for i, id := range []string{"t2", "t1"} {
+		if ready[i].GoalID != "b" || ready[i].ID != id {
+			t.Fatalf("source landed: ready=%+v", ready)
+		}
+	}
+	otherGoalTask(t, f, "b", graph.ReadyStatus)
 }
 
 func newOtherGoalFixture(t *testing.T) *fixture {

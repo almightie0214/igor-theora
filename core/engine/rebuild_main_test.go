@@ -11,23 +11,8 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-type holdMerge struct {
-	*testHosting
-	hold chan struct{}
-}
-
-func (h holdMerge) MergePR(ctx context.Context, n int, head string) (string, []gitops.CommandResult, error) {
-	select {
-	case <-h.hold:
-	case <-ctx.Done():
-		return "", nil, ctx.Err()
-	}
-	return h.testHosting.MergePR(ctx, n, head)
-}
 
 type holdGate struct {
 	entered chan struct{}
@@ -57,20 +42,21 @@ func commitOnMain(f *fixture, path, body string) string {
 func TestE2ERebuildWatchesReleaseBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.gitCmd("branch", "release", f.base)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("core/change.go", "package change\n"), nil
 	})
+	prepareRelease(f)
 	enableBuild(f)
-	h := enableRelease(f)
-	hold := make(chan struct{})
-	f.e.deps.Hosting = holdMerge{h, hold}
-	f.done()
+	entered, finish := make(chan struct{}, 1), make(chan struct{})
+	f.e.deps.Gate = holdGate{entered, finish}
+	enableRelease(f)
+	f.e.releaser().Publish(f.ctx) // Prepare publication before the single landing tick.
 	f.tick()
+	awaitSignal(t, entered)
 	if f.e.building != nil {
-		t.Fatal("integration merge started a rebuild")
+		t.Fatal("Goal merge started rebuild before landing")
 	}
-	close(hold)
+	close(finish)
 	var built string
 	f.until(func() bool {
 		if f.e.building == nil {
@@ -79,13 +65,12 @@ func TestE2ERebuildWatchesReleaseBranch(t *testing.T) {
 		built = f.e.building.head
 		return true
 	})
-	local := f.gitCmd("rev-parse", "refs/heads/release")
-	remote := f.gitCmd("rev-parse", "origin/release")
+	local := f.gitCmd("rev-parse", "main")
+	remote := f.gitCmd("rev-parse", "fixture/main")
 	if built != local || built != remote || built == f.base {
-		t.Fatalf("built %s local %s remote %s base %s", built, local, remote, f.base)
+		t.Fatalf("built %s local %s remote %s", built, local, remote)
 	}
 }
-
 func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 	t.Parallel()
 	t.Run("cas", func(t *testing.T) {
@@ -96,34 +81,34 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 	t.Run("checkout", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
-		enableRelease(f)
-		f.gitCmd("branch", "release", f.base)
+		f.gitCmd("checkout", "--detach")
 		path := filepath.Join(t.TempDir(), "checkout")
-		f.gitCmd("worktree", "add", path, "release")
-		f.done()
+		f.gitCmd("worktree", "add", path, "main")
+		prepareRelease(f)
+		enableRelease(f)
 		run := waitRelease(f, 1)
 		assertReleaseAdvanced(t, f, run, true)
-		if got := f.gitCmd("-C", path, "rev-parse", "HEAD"); got != f.gitCmd("rev-parse", "origin/release") {
+		if got := f.gitCmd("-C", path, "rev-parse", "HEAD"); got != f.gitCmd("rev-parse", "fixture/main") {
 			t.Fatalf("checkout %s did not follow", got)
 		}
 	})
 	t.Run("failure", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
-		enableRelease(f)
-		f.gitCmd("branch", "release", f.base)
+		f.gitCmd("checkout", "--detach")
 		path := filepath.Join(t.TempDir(), "checkout")
-		f.gitCmd("worktree", "add", path, "release")
+		f.gitCmd("worktree", "add", path, "main")
 		if err := os.WriteFile(filepath.Join(path, "t1.txt"), []byte("local edit\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		before := f.gitCmd("rev-parse", "refs/heads/release")
-		f.done()
+		before := f.gitCmd("rev-parse", "refs/heads/main")
+		prepareRelease(f)
+		enableRelease(f)
 		run := waitRelease(f, 1)
-		if got := f.gitCmd("rev-parse", "refs/heads/release"); got != before {
+		if got := f.gitCmd("rev-parse", "refs/heads/main"); got != before {
 			t.Fatalf("failed advance moved %s to %s", before, got)
 		}
-		if !strings.Contains(f.log.String(), "release branch not advanced") {
+		if !strings.Contains(f.log.String(), "local main not advanced") {
 			t.Fatal(f.log.String())
 		}
 		value := releaseValue(t, run)
@@ -134,80 +119,81 @@ func TestE2EReleaseAdvancesLocalReleaseBranch(t *testing.T) {
 	t.Run("startup", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
-		f.done()
+		prepareRelease(f)
 		enableRelease(f)
-		f.gitCmd("branch", "release", f.base)
-		f.gitCmd("branch", "--set-upstream-to=origin/release", "release")
-		f.gitCmd("checkout", "-b", "ahead", "release")
-		ahead := commitOnMain(f, "docs/ahead.md", "ahead\n")
-		f.gitCmd("push", "origin", "HEAD:refs/heads/release")
-		f.gitCmd("checkout", "main")
-		entered, release := make(chan struct{}, 1), make(chan struct{})
-		f.deps.Gate = holdGate{entered, release}
+		ahead := moveRemoteMain(f, "docs/ahead.md")
+		entered, finish := make(chan struct{}, 1), make(chan struct{})
+		f.deps.Gate = holdGate{entered, finish}
 		f.e = New(f.deps)
-		f.tick()
+		f.until(func() bool {
+			j := f.e.release
+			if j == nil {
+				return false
+			}
+			j.mu.Lock()
+			defer j.mu.Unlock()
+			return j.runID > 0
+		})
 		select {
 		case <-entered:
 		case <-time.After(30 * time.Second):
-			t.Fatal("release did not reach the gate")
+			t.Fatal("landing did not reach the gate")
 		}
-		if got := f.gitCmd("rev-parse", "refs/heads/release"); got != ahead {
-			t.Fatalf("startup left local release at %s, want %s", got, ahead)
+		if got := f.gitCmd("rev-parse", "refs/heads/main"); got != ahead {
+			t.Fatalf("startup left local main at %s, want %s", got, ahead)
 		}
-		close(release)
+		close(finish)
 		if err := f.e.stop(f.ctx); err != nil {
 			t.Fatal(err)
 		}
 	})
 }
-
 func TestE2EReleaseStartupLeavesReleaseWithoutUpstream(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.done()
+	prepareRelease(f)
 	enableRelease(f)
+	f.e.releaser().Publish(f.ctx) // Startup assertions begin with an already published Goal.
 	f.gitCmd("branch", "release", f.base)
 	f.gitCmd("checkout", "-b", "ahead", "release")
 	commitOnMain(f, "docs/ahead.md", "ahead\n")
-	f.gitCmd("push", "origin", "HEAD:refs/heads/release")
+	f.gitCmd("push", "fixture", "HEAD:refs/heads/release")
 	f.gitCmd("checkout", "main")
 	before := f.gitCmd("rev-parse", "refs/heads/release")
-	entered, release := make(chan struct{}, 1), make(chan struct{})
-	f.deps.Gate = holdGate{entered, release}
+	entered, finish := make(chan struct{}, 1), make(chan struct{})
+	f.deps.Gate = holdGate{entered, finish}
 	f.e = New(f.deps)
 	f.tick()
 	select {
 	case <-entered:
 	case <-time.After(30 * time.Second):
-		t.Fatal("release did not reach the gate")
+		t.Fatal("landing did not reach the gate")
 	}
 	if got := f.gitCmd("rev-parse", "refs/heads/release"); got != before {
 		t.Fatalf("startup without upstream moved local release from %s to %s", before, got)
 	}
-	if strings.Contains(f.log.String(), "release branch not advanced") {
+	if strings.Contains(f.log.String(), "local main not advanced") {
 		t.Fatal(f.log.String())
 	}
-	close(release)
+	close(finish)
 	if err := f.e.stop(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 }
-
 func finishReleaseAtBase(t *testing.T) (*fixture, store.Run) {
 	f := newFixture(t, oneTask(), nil)
+	f.gitCmd("checkout", "--detach")
+	prepareRelease(f)
 	enableRelease(f)
-	f.gitCmd("branch", "release", f.base)
-	f.done()
 	return f, waitRelease(f, 1)
 }
-
 func assertReleaseAdvanced(t *testing.T, f *fixture, run store.Run, checkout bool) {
-	local := f.gitCmd("rev-parse", "refs/heads/release")
-	remote := f.gitCmd("rev-parse", "origin/release")
+	local := f.gitCmd("rev-parse", "refs/heads/main")
+	remote := f.gitCmd("rev-parse", "fixture/main")
 	if local != remote || local == f.base {
 		t.Fatalf("local %s remote %s base %s", local, remote, f.base)
 	}
-	msg := f.gitCmd("reflog", "show", "-1", "--format=%gs", "refs/heads/release")
+	msg := f.gitCmd("reflog", "show", "-1", "--format=%gs", "refs/heads/main")
 	if checkout != strings.Contains(msg, "Fast-forward") {
 		t.Fatalf("checkout=%v reflog %q", checkout, msg)
 	}
@@ -225,7 +211,7 @@ func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 		newer := commitOnMain(f, "docs/note.md", "note\n")
 		f.gitCmd("branch", "release", f.base)
 		f.deps.Revision = func() string { return newer }
-		f.deps.ReleaseBranch = "release"
+		f.gitCmd("reset", "--hard", f.base)
 		f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 			t.Error("older head was built")
 			return gate.CommandResult{}, nil
@@ -263,6 +249,14 @@ func TestE2ERebuildFollowsIntegrationWithoutRelease(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.gitCmd("branch", "release", f.base)
 	enableBuild(f)
+	// The general fixture waits for Task workers, not this rebuild worker.
+	// Finish its worktree cleanup before TempDir removes the repository.
+	t.Cleanup(func() {
+		if job := f.e.building; job != nil {
+			job.cancel()
+			awaitBuild(t, job)
+		}
+	})
 	head := commitOnMain(f, "core/change.go", "package change\n")
 	f.tick()
 	if f.e.building == nil || f.e.building.head != head {

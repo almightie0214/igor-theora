@@ -44,6 +44,7 @@ func TestAbortDropsMovedConflictMarkersBeforeSalvageAndCarry(t *testing.T) {
 			f.write("tracked.md", "before\n")
 			f.gitCmd("add", "tracked.md")
 			f.gitCmd("commit", "-qm", "Tracked document")
+			f.gitCmd("push", "fixture", "main")
 			a := seedConflictBoundary(t, f)
 			first := a.conflictTree.Next
 			seedConflictStop(t, f, a, "after_request")

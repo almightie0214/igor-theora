@@ -25,7 +25,7 @@ type Config struct {
 type Project struct {
 	Path          string `json:"path"`
 	Branch        string `json:"branch"`
-	ReleaseBranch string `json:"release_branch"`
+	ReleaseBranch string `json:"-"`
 	RoleContracts string `json:"role_contracts"`
 }
 
@@ -135,6 +135,13 @@ func Parse(path string, data []byte) (Config, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
 	}
+	var project map[string]json.RawMessage
+	if err := json.Unmarshal(fields["project"], &project); len(fields["project"]) > 0 && err != nil {
+		return Config{}, err
+	}
+	if _, exists := project["release_branch"]; exists {
+		return Config{}, fmt.Errorf("release_branch는 Goal 착륙(p2-goal-branch)으로 대체됐다: project.branch를 main으로 바꾸고 release_branch를 지운다")
+	}
 	if err := rejectMovedKeys(fields); err != nil {
 		return Config{}, err
 	}
@@ -239,11 +246,8 @@ func (c Config) validate() error {
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
 	}
-	if c.Project.ReleaseBranch != "" && (c.Project.Branch == "theora-release" || c.Project.ReleaseBranch == "theora-release") {
-		return fmt.Errorf("theora-release는 release PR head 전용 브랜치다")
-	}
-	if c.Project.ReleaseBranch == c.Project.Branch {
-		return fmt.Errorf("project.release_branch must differ from project.branch")
+	if c.Project.ReleaseBranch != "" {
+		return fmt.Errorf("release_branch는 Goal 착륙(p2-goal-branch)으로 대체됐다: project.branch를 main으로 바꾸고 release_branch를 지운다")
 	}
 	if err := validateRoles(c.Roles); err != nil {
 		return err

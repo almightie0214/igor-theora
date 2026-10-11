@@ -39,7 +39,7 @@ func TestE2EGateFailureTriggersFixRound(t *testing.T) {
 	if len(captures) != 2 || captures[1].Round != 2 {
 		t.Fatalf("want two captures: %+v", captures)
 	}
-	if got := f.gitCmd("rev-list", "--count", f.base+"..HEAD"); got != "2" {
+	if got := f.gitCmd("rev-list", "--count", f.base+"..refs/heads/goal/g1"); got != "2" {
 		t.Errorf("want two candidate commits, got %s", got)
 	}
 	gates := runsAt(runs, "gate")
@@ -181,6 +181,7 @@ func TestE2EMergeConflictKeepsAttempt(t *testing.T) {
 			f.write("base.txt", "external\n")
 			f.gitCmd("add", "base.txt")
 			f.gitCmd("commit", "-qm", "External concurrent change")
+			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 			external = f.gitCmd("rev-parse", "HEAD")
 		}
 		return passReview(), nil

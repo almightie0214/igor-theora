@@ -36,6 +36,17 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 	}
 	in.GoalTitle, in.GoalSpec, in.GoalJSON = goal.Title, goal.Spec, goal.JSON
 	in.History, in.MaestroSoFar = maestroHistory(runs)
+	for _, run := range runs {
+		if run.Stage != "land" {
+			continue
+		}
+		var value struct {
+			FixLimit bool `json:"fix_limit"`
+		}
+		if json.Unmarshal([]byte(run.Result), &value) == nil && value.FixLimit {
+			in.LastFailure = "Goal landing fix_limit: three fix Tasks already exist. Human decision required.\n" + run.Result
+		}
+	}
 	if task.Status == graph.Blocked {
 		in.LastFailure, in.Salvage = e.maestroFailure(task, runs)
 	}

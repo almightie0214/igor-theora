@@ -63,13 +63,26 @@ func TestPacketLayout(t *testing.T) {
 	}
 }
 
+func TestPacketPointsToGoalDesign(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"implementer", "reviewer"} {
+		packet := BuildPacket(PacketInput{Role: role, GoalSpec: "Goal objective", GoalDesign: "docs/design/g.md", TaskID: "t"})
+		if !strings.Contains(packet, "Goal objective\n\nDesign: docs/design/g.md\n\n# Task") {
+			t.Fatal("Goal design path is missing or out of order", packet)
+		}
+	}
+	if packet := BuildPacket(PacketInput{GoalSpec: "No design"}); strings.Contains(packet, "Design:") {
+		t.Fatal("empty Goal design advertised a file", packet)
+	}
+}
+
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
-		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round without a `# Findings` section, including round 1 of every attempt, takes `dispositions: []`."},
+		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
 		"reviewer":    {"submit_review", "blocking", "Prior findings"},
 		"babysitter":  {"Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
-		"curator":     {"theora.lessons.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "`n → <type id>`", "through", "Recurrence", "submit", "dispositions"},
+		"curator":     {"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", role, "agent.md"))
 		if err != nil {
@@ -95,7 +108,7 @@ func TestPreviousFindingsAreReference(t *testing.T) {
 	packet := BuildPacket(PacketInput{Previous: &PreviousAttempt{
 		Failure: "review_rejected", Summary: "prior", Findings: findings,
 	}})
-	label := `Last findings (reference only; not findings of this round. Round 1 of an attempt has no "# Findings" section, so submit.dispositions is []):`
+	label := `Last findings (reference only; not findings of this round. If this round's RoundMessage has no "# Findings" section, submit.dispositions is []):`
 	if !strings.Contains(packet, "# Previous attempt\n") || !strings.Contains(packet, label+"\n") {
 		t.Fatalf("packet missing reference label:\n%s", packet)
 	}

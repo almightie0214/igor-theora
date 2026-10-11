@@ -12,9 +12,11 @@ import (
 )
 
 // UpdateGoal validates the same JSON as goal add, then atomically changes only
-// titles, summary and specs. The count is changed records (one Goal and/or its Tasks),
-// not changed fields. Existing attempt packets are value snapshots; subsequent
-// attempts read the new values through Goals and Task.
+// titles, summary, design and specs. A missing design key keeps the stored
+// value; an empty design clears it. A landed goal is rejected. The count is
+// changed records (one Goal and/or its Tasks), not changed fields. Existing
+// attempt packets are value snapshots; subsequent attempts read the new values
+// through Goals and Task.
 func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
 	if err := checkBy(by); err != nil {
 		return 0, err
@@ -29,15 +31,22 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 	}
 	defer rollback(tx, &err)
 	var old graph.Goal
-	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary FROM goals WHERE id=?", goal.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary)
+	var landed string
+	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary,design,landed_commit FROM goals WHERE id=?", goal.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary, &old.Design, &landed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, &graph.SpecError{Rule: "goal_unregistered", Path: "$.id", Detail: "goal is not registered"}
 	}
 	if err != nil {
 		return 0, fmt.Errorf("read goal for update: %w", err)
 	}
+	if err = landedGoalError(landed); err != nil {
+		return 0, err
+	}
 	if !goal.SummarySet {
 		goal.Summary = old.Summary
+	}
+	if !goal.DesignSet {
+		goal.Design = old.Design
 	}
 	changed, err := goalUpdateTasks(ctx, tx, goal.ID, tasks)
 	if err != nil {
@@ -58,9 +67,9 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 
 func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, tasks, changed []graph.Task, by string, now time.Time) (int, error) {
 	count := len(changed)
-	goalChanged := old.Title != goal.Title || old.Spec != goal.Spec || old.Summary != goal.Summary
-	if goalChanged {
-		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=?,summary=? WHERE id=?", goal.Title, goal.Spec, goal.Summary, goal.ID); err != nil {
+	card := goalUpdateFields(old, goal)
+	if card != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=?,summary=?,design=? WHERE id=?", goal.Title, goal.Spec, goal.Summary, goal.Design, goal.ID); err != nil {
 			return 0, fmt.Errorf("update goal: %w", err)
 		}
 		count++
@@ -74,11 +83,8 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, task
 	}
 	for _, task := range tasks {
 		fields := make(map[string]any)
-		if goalChanged {
-			fields["goal"] = map[string]string{"title": goal.Title, "spec": goal.Spec}
-			if old.Summary != goal.Summary {
-				fields["goal"].(map[string]string)["summary"] = goal.Summary
-			}
+		if card != nil {
+			fields["goal"] = card
 		}
 		if value, ok := taskChanges[task.ID]; ok {
 			fields["task"] = value
@@ -92,6 +98,20 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, task
 		}
 	}
 	return count, nil
+}
+
+func goalUpdateFields(old, goal graph.Goal) map[string]string {
+	if old.Title == goal.Title && old.Spec == goal.Spec && old.Summary == goal.Summary && old.Design == goal.Design {
+		return nil
+	}
+	fields := map[string]string{"title": goal.Title, "spec": goal.Spec}
+	if old.Summary != goal.Summary {
+		fields["summary"] = goal.Summary
+	}
+	if old.Design != goal.Design {
+		fields["design"] = goal.Design
+	}
+	return fields
 }
 
 func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph.Task) ([]graph.Task, error) {

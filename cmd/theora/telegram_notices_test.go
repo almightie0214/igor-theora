@@ -164,7 +164,8 @@ func checkTelegramReleaseStart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := "🚀 Release 시작 main → release\n진행은 콘솔 위쪽 막대와 프로젝트 화면에 보입니다"
+	// release_branch is removed; historical notices have no configured target.
+	want := "🚀 Release 시작 main → \n진행은 콘솔 위쪽 막대와 프로젝트 화면에 보입니다"
 	if len(api.sends) != 1 || api.sends[0]["text"] != want {
 		t.Fatal(api.sends)
 	}
@@ -183,7 +184,7 @@ func checkTelegramReleaseSentences(t *testing.T) {
 		status, result, want string
 		failure              graph.Failure
 	}{
-		{"succeeded", `{"pr":7,"url":"` + url + `","merged_commit":"0123456789abcdef0123456789abcdef01234567"}`, "✅ Release PR #7 release에 병합 (0123456789ab)\n" + url, ""},
+		{"succeeded", `{"pr":7,"url":"` + url + `","merged_commit":"0123456789abcdef0123456789abcdef01234567"}`, "✅ Release PR #7 에 병합 (0123456789ab)\n" + url, ""},
 		{"succeeded", `{"pr":7,"url":"` + url + `","fix_goal":"fix-7-1"}`, "🔧 Release PR #7 리뷰 지적 — 수정 Goal fix-7-1 등록, 끝나면 다시 release\n" + url, ""},
 		{"succeeded", `{"pr":7,"url":"` + url + `","fix_limit":true}`, "⛔ Release PR #7 수정 한도(3) 도달 — 사람 확인 필요\n" + url, ""},
 		{"succeeded", `{"pr":7,"url":"` + url + `","head_moved":true}`, "↻ Release PR #7 head가 바뀌어 병합하지 않음 — 다음 release가 다시 리뷰\n" + url, ""},

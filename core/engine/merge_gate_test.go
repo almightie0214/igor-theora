@@ -48,6 +48,8 @@ func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*
 	f.write("go.mod", "module example.org/project\n\ngo 1.26\n")
 	f.gitCmd("add", "go.mod")
 	f.gitCmd("commit", "-qm", "Set module path")
+	f.gitCmd("push", "fixture", "main")
+	f.base = f.gitCmd("rev-parse", "HEAD")
 	f.setGate(command.Argv)
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g
@@ -68,6 +70,7 @@ func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*
 		f.write("external.txt", "new head\n")
 		f.gitCmd("add", "external.txt")
 		f.gitCmd("commit", "-qm", "Advance integration before merge")
+		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		return passReview(), nil
 	})
 	return f, g
@@ -222,6 +225,7 @@ func TestMergedGateRerunOncePerMerge(t *testing.T) {
 	g.after = func(n int) {
 		if n == 2 {
 			f.gitCmd("commit", "--allow-empty", "-qm", "Move head after rerun")
+			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
 		}
 	}
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })

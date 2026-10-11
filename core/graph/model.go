@@ -7,6 +7,11 @@ type Goal struct {
 	ID, Title, Spec string
 	Summary         string
 	SummarySet      bool
+	Design          string
+	DesignSet       bool
+	Issue           int
+	PR              int
+	LandedCommit    string
 	Seq             int
 }
 
@@ -70,6 +75,18 @@ const (
 	Interrupted         Failure = "interrupted"
 	InternalError       Failure = "internal_error"
 )
+
+// GoalDisplay distinguishes completed Task work from landing on main.
+func GoalDisplay(tasks []Task, landed bool) string {
+	status := GoalStatus(tasks)
+	if status != "done" {
+		return status
+	}
+	if landed {
+		return "landed"
+	}
+	return "landing"
+}
 
 func GoalStatus(tasks []Task) string {
 	allDone, allClosed, hasBlocked := true, true, false

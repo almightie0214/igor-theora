@@ -106,13 +106,29 @@ func TestWakePortInUseRefusesRun(t *testing.T) {
 		t.Fatalf("busy port: exit %d, %v", code, err)
 	}
 	listener.Close()
-	port, err := openWakePort(address)
+	first := address
+	var port *wakePort
+	served, err := startOnTestPort(func() (string, error) {
+		if first != "" {
+			next := first
+			first = ""
+			return next, nil
+		}
+		return listenUITestPort()
+	}, func(next string) error {
+		opened, err := openWakePort(next)
+		if err != nil {
+			return err
+		}
+		port = opened
+		return nil
+	})
 	if err != nil {
 		t.Fatal("port was not reusable:", err)
 	}
 	go port.serve(func() {})
 	port.close()
-	port, err = openWakePort(address)
+	port, err = openWakePort(served)
 	if err != nil {
 		t.Fatal("child shutdown did not free port:", err)
 	}

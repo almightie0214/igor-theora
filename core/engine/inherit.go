@@ -56,7 +56,7 @@ func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {
 	if err := e.removePriorTrees(ctx, a.task); err != nil {
 		return err
 	}
-	base, err := e.deps.Git.Head(ctx)
+	base, err := e.goalHead(ctx, a.task.GoalID)
 	if err != nil {
 		return err
 	}
