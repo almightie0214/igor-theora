@@ -30,6 +30,7 @@ type Result struct {
 	FixGoal          string          `json:"fix_goal,omitempty"`
 	HeadMoved        bool            `json:"head_moved,omitempty"`
 	FixLimit         bool            `json:"fix_limit,omitempty"`
+	EmptyTouches     bool            `json:"empty_touches,omitempty"`
 	NothingToRelease bool            `json:"nothing_to_release,omitempty"`
 	Goal             string          `json:"goal"`
 	Design           string          `json:"design"`

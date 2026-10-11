@@ -1,0 +1,57 @@
+## 3. 예산 (하드 상한, 초과 시 merge 금지)
+
+### 3.1 코드 규모
+
+상한의 정본은 `theora.budget.json`이며 `core/policy`가 gate에서 검사한다. 막히면 그 Task가 측정값으로 올린다. 현재 값과 측정은 콘솔 설정의 코드 예산 카드에서 본다. 이력은 git log에 남기고 DESIGN에는 적지 않는다. `theora.budget.json`은 touches에 넣지 않는다. 상한 충돌이나 병합 tree gate 초과는 병합된 tree를 다시 측정한 값으로 갱신한다 (§17.32·§17.22).
+
+| 대상 | 상한 |
+| --- | ---: |
+| 파일 logical lines | 400 권장 / 600 하드 |
+| 함수 logical lines | 60 권장 / 100 하드 |
+| 함수 cyclomatic complexity | 15 |
+| 함수 nesting depth | 4 |
+| 서드파티 모듈 | 2 (`modernc.org/sqlite`, `golang.org/x/sys`) |
+
+logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`의 것을 그대로 쓴다.
+
+### 3.2 코드 규칙
+
+- **오류는 원인별로 구분한다.** 한 sentinel error를 서로 다른 원인 3곳 이상에서 반환하는 것은 금지다. 호출자가 분기해야 하는 원인은 각각 sentinel 또는 타입을 가지며, 그 밖의 오류는 `fmt.Errorf("<무엇을 하다가>: %w", err)`로 맥락을 붙인다. `ErrConflict`, `ErrUnavailable`, `ErrInternal` 같은 범용 이름은 금지다.
+- **상태 전이는 한 곳에서.** Task 상태를 바꾸는 코드는 `core/graph`의 순수 전이 함수와 그것을 적용하는 `core/store`의 한 메서드뿐이다. engine은 전이 함수를 호출할 뿐 상태 문자열을 직접 쓰지 않는다.
+- **동시성 원시는 셋뿐.** `sync.Mutex`, `context`, 채널. 전역 변수 상태 금지. goroutine은 engine과 process 출력 drain에서만 만든다. 예외: `theora ui`(§17.11)의 HTTP 서버·SSE·wake 접속 유지·Telegram polling·Telegram 알림 판정·로그인·시작한 엔진의 `Wait`, `theora run` 자식의 한도 새로고침 조회 하나(§17.11-3), `theora run` 부모가 띄운 UI의 `Wait` 하나(§17.11-1).
+- **시간은 주입한다.** `time.Now`·`time.Sleep` 직접 호출은 `core/engine`·`core/agent`·`core/briefer`·`core/release`에서 금지이며 `Clock` 인터페이스를 받는다. 테스트는 가짜 시계를 쓴다.
+- **플랫폼 분기는 process 종료에만.** `//go:build` 또는 `runtime.GOOS` 분기는 `core/gate/process_*.go`에서 자식 프로세스 그룹 시작·종료에만 허용한다. agent의 `run` tool도 이 코드를 쓴다. 유일한 추가 예외는 `cmd/theora/lock_unix.go`·`lock_windows.go`의 pid 생존 검사(`run.lock`, §17.11의 `parent.pid`·`ui.pid`)다(§10; 표준 라이브러리에 플랫폼 중립 생존 검사가 없다). 그 밖의 production·test 파일에서 금지다. **`_windows_test.go`·`_linux_test.go`는 금지**다. 모든 테스트는 Linux와 Windows 양쪽에서 통과해야 한다.
+- **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
+- **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지). 분할한 흐름 패키지(`core/release`, 뒤의 maestro)가 engine에서 필요로 하는 `Host`는 그 패키지가 정의하고 engine이 어댑터로 만족한다. import는 `engine → <패키지>` 한 방향이다.
+- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`·§17.35-3의 `typesafe-auth.json`. 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 같은 이유로 §17.39-2의 provider별 크레딧 사용 설정 `credits.json`과 §17.44의 Jev 켜기·끄기 `judge.json`도 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
+- **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면, `runs.id` 정수)·`stage`(있으면) 속성을 붙인다.
+
+### 3.3 테스트 규칙
+
+- 패키지마다 테스트가 있다. `core/codex`·`core/gitops`·`core/gate`·`core/agent`·`core/engine`은 **network 없이** 돈다. 네트워크는 `THEORA_LIVE=1`일 때만, `core/codex`의 live smoke 테스트 하나에서만 쓴다.
+- Git 테스트는 임시 디렉터리에 `git init`한 실제 저장소를 쓴다. git을 mock하지 않는다.
+- Codex 테스트는 `httptest.Server`와 `core/codex/testdata/*.sse` 고정 fixture를 쓴다.
+- engine 테스트는 scripted fake provider로 §4의 **모든 경로**를 end-to-end로 돈다 (목록은 `TASKS.md` P1-T07).
+- 전체 `go test ./...`는 `-count=1`(캐시 없이)로 패키지마다 **25분** 안에 끝나야 한다 (`theora.gate.json`의 `-timeout=25m`, §16.6). 이전 목표(Linux 3분, Windows 5분)는 Windows에서 `core/engine` 하나가 단독 641초(2026-10-10, 병렬 테스트 320개, 테스트 합 2,531초)로 넘었고, 상한에 막히면 상한을 올린다는 사용자 규칙에 따라 측정값으로 올린다. 테스트를 빠르게 하는 일은 별도 주제다.
+- `t.Skip`은 `THEORA_LIVE` 미설정 때의 live 테스트에서만 허용한다.
+
+### 3.4 `core/policy` 가 기계적으로 검사하는 것
+
+1. §2.2 import 허용 목록과 방향.
+2. `theora.budget.json`의 합계·패키지·`cmd/theora` 줄 수 상한 (go/scanner로 주석·공백 제외 토큰이 있는 줄을 센다).
+3. `core/store/schema.sql`의 `CREATE TABLE` 수 ≤ `theora.budget.json`의 `sqlite_tables`.
+4. `core/**`에 `_windows_test.go`, `_linux_test.go`, `_darwin_test.go`가 없고, 테스트 파일에 `//go:build`가 없다.
+5. §3.2 금지 어휘가 `core/**`·`cmd/theora/**`의 식별자·파일명에 없다 (go/ast 식별자 순회, 문자열 리터럴·주석은 제외, 부분 문자열 일치, 대소문자 무시; universe scope의 builtin `recover`는 제외).
+6. `core/engine`·`core/agent`·`core/briefer`·`core/release`에 `time.Now(`·`time.Sleep(` 호출이 없다.
+7. `go.mod`의 직접 의존이 `modernc.org/sqlite`, `golang.org/x/sys`의 부분집합이다.
+
+### 3.5 딸린 변경 (사용자 결정 2026-10-11)
+
+Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 중에 드러나는 다음 두 종류는 묻지 않고 고친다. 이전에는 매번 needs_input → Maestro escalate → 운영자 승인을 거쳤다 (2026-10-11까지 implement run의 needs_input 35건 중 약 16건이 이 두 종류였다. G-82 `goal-branch` 한 Task에서만 네 번).
+
+1. **테스트 준비.** 이 Task의 의도된 계약 변경 때문에 실패하는 기존 `_test.go`는 패키지와 관계없이 준비 부분(fixture·setup·테스트 입력·fake 응답)만 고친다. 단언·기대값·timeout은 spec이 그 동작을 바꾸는 경우가 아니면 바꾸지 않고, 테스트를 지우거나 건너뛰지 않는다.
+2. **같은 패키지의 production.** 변경 허용 경로에 있는 production 파일과 같은 디렉터리의 production 파일은 다음 때만 고친다. (a) 이 Task의 gate 실패나 review finding의 원인이 그 파일에 있다고 확인했고, 수정이 없으면 실패하는 회귀 테스트를 함께 넣는다. (b) 허용된 변경에 기계적으로 딸린 선언이다 (타입 필드, enum·검증 값, schema 설명 문자열).
+3. **제한.** 이 규칙으로 새 공개 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback을 넣지 않는다 (§3.2는 그대로다). 다른 패키지의 production, 설계 계약을 바꾸는 변경, 운영 데이터는 지금처럼 묻는다.
+4. **기록과 판정.** implementer는 submit `summary`의 본문(첫 줄 뒤)에 파일마다 `adjacent 1|2a|2b: <근거>`를 적는다 (reviewer packet의 `# Implementer claims`에는 summary만 실린다. `notes`는 reviewer에게 가지 않는다). reviewer는 허용 경로 밖 파일이 이 근거와 1~3에 맞으면 범위 위반으로 보지 않고, 근거가 없거나 규칙 밖이면 blocking으로 올린다. Maestro는 이 두 종류의 needs_input을 escalate하지 않고 규칙대로 진행하라고 answer한다.
+5. **정본.** 규칙 안의 사례는 설계 파일에 따로 적지 않는다. 규칙 밖의 승인만 그 Goal의 설계 파일에 적는다 (Goal 브랜치 뒤에는 `goal update`의 `design`으로, p2-goal-branch 3-1).
+

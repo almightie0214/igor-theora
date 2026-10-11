@@ -106,7 +106,7 @@ func checkConsoleRelease(t *testing.T, tc releaseStatusCase) {
 func TestConsoleTaskDepsAndStage(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"spec","tasks":[{"id":"a","title":"A","spec":"spec"},{"id":"b","title":"B","spec":"spec"},{"id":"c","title":"C","spec":"spec","deps":["a","b"]}]}`))
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"spec","tasks":[{"id":"a","title":"A","spec":"spec","touches":["a.txt"]},{"id":"b","title":"B","spec":"spec","touches":["b.txt"]},{"id":"c","title":"C","spec":"spec","touches":["c.txt"],"deps":["a","b"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func TestStatusShowsSeq(t *testing.T) {
 
 func TestSeqArguments(t *testing.T) {
 	dir, s := projectStore(t)
-	addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s"},{"id":"u","title":"second","spec":"s"}]}`)
+	addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["t.txt"]},{"id":"u","title":"second","spec":"s","touches":["u.txt"]}]}`)
 	seedRun(t, s, "implement", 1)
 	for _, pair := range [][2][]string{
 		{{"status", "G-1"}, {"status", "theora-briefer"}},
@@ -67,7 +67,7 @@ func seqTaskAction(t *testing.T, action string) {
 	var states []string
 	for _, numbered := range []bool{true, false} {
 		dir, s := projectStore(t)
-		addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s"},{"id":"u","title":"second","spec":"s"}]}`)
+		addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["t.txt"]},{"id":"u","title":"second","spec":"s","touches":["u.txt"]}]}`)
 		ref := graph.TaskRef{GoalID: "g", ID: "u"}
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 		id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: "u", Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
@@ -106,10 +106,10 @@ func TestSeqArgumentPrefersSlug(t *testing.T) {
 	dir, s := projectStore(t)
 	// Two reserved Goals plus four fixtures put num at G-7, matching the slug.
 	for i := 1; i <= 4; i++ {
-		addSeqGoal(t, s, fmt.Sprintf(`{"id":"f%d","title":"f","spec":"s","tasks":[{"id":"t","title":"t","spec":"s"}]}`, i))
+		addSeqGoal(t, s, fmt.Sprintf(`{"id":"f%d","title":"f","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`, i))
 	}
-	addSeqGoal(t, s, `{"id":"num","title":"number","spec":"s","tasks":[{"id":"t","title":"t","spec":"s"}]}`)
-	addSeqGoal(t, s, `{"id":"g-7","title":"slug","spec":"s","tasks":[{"id":"t","title":"t","spec":"s"}]}`)
+	addSeqGoal(t, s, `{"id":"num","title":"number","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`)
+	addSeqGoal(t, s, `{"id":"g-7","title":"slug","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`)
 	for _, test := range []struct{ arg, want string }{{"g-7", "g-7"}, {"G-7", "num"}} {
 		code, out, stderr := invoke(t, dir, "status", test.arg)
 		if code != 0 || stderr != "" || strings.Fields(strings.Split(out, "\n")[1])[1] != test.want {
@@ -164,7 +164,7 @@ func TestTelegramUsesSeq(t *testing.T) {
 
 func TestSnapshotCarriesSeq(t *testing.T) {
 	dir, s := projectStore(t)
-	addSeqGoal(t, s, `{"id":"g","title":"short","summary":"longer description","spec":"s","tasks":[{"id":"a","title":"first","spec":"s"},{"id":"b","title":"second","spec":"s","deps":["a"]},{"id":"c","title":"third","spec":"s","deps":["b"]}]}`)
+	addSeqGoal(t, s, `{"id":"g","title":"short","summary":"longer description","spec":"s","tasks":[{"id":"a","title":"first","spec":"s","touches":["a.txt"]},{"id":"b","title":"second","spec":"s","touches":["b.txt"],"deps":["a"]},{"id":"c","title":"third","spec":"s","touches":["c.txt"],"deps":["b"]}]}`)
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})

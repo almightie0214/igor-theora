@@ -64,8 +64,9 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	e.startContinued(ctx, running)
-	slots := e.settings().Limits.MaxParallelTasks - len(running)
-	for _, r := range graph.Startable(ready, running) {
+	limits := e.settings().Limits
+	slots := limits.MaxParallelTasks - len(running)
+	for _, r := range graph.Startable(ready, running, limits.SharedPaths) {
 		if slots <= 0 || !e.canStart() {
 			break
 		}

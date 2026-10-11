@@ -1,0 +1,40 @@
+## 11. 설정 파일 `.theora/config/theora.json`
+
+```json
+{
+  "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
+  "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
+  "models": {"shown": []},
+  "limits": {"land_gate": true, "shared_paths": ["docs/", "theora.budget.json"],
+             "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
+             "max_total_tokens": 1000000, "max_run_duration": "2h",
+             "no_progress_window": 4, "tick_interval": "60s",
+             "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
+  "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
+}
+```
+
+opt-in 예: `"babysitter": {"provider": "codex", "model": "gpt-6-astra", "effort": "high"}`. `roles.babysitter` 키가 없으면 꺼짐이며 `Default()`·`init`은 이 키를 쓰지 않는다. object는 Maestro 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없음이다 (§17.28).
+
+opt-in 예: 최상위 `"judge": {"provider": "typesafe", "model": "jev-latest"}`. `judge` 키가 없으면 이 기본값으로 켜져 있으며(§17.44) `Default()`·`init`은 쓰지 않는다. 끄기는 설정 화면 토글(`judge.json`)이다. 선택 `url`은 같은 System One 프로토콜의 다른 절대 http·https URL이다. 자격 파일과 시작 검사는 §17.35-3을 따른다.
+
+opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}`. `roles.curator` 키가 없으면 꺼짐(교훈 갱신 Goal을 만들지 않음)이며 `Default()`·`init`은 이 키를 쓰지 않는다. object는 Maestro 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없음이다 (§17.35-4).
+
+`models.shown`은 콘솔에 보일 `<provider>:<id>` 배열이며 키 없음·빈 배열은 전부 보임이다 (§17.31). 모르는 provider 접두·빈 id는 설정 오류이며 `Default()`·`init`은 빈 배열을 쓴다. 실행 모델 선택에는 영향이 없다.
+
+`roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다 (§17.15-1). 배열 순서는 우선순위이고 항목의 provider·model·effort는 필수이며 상속하지 않는다. 같은 (provider, model) 중복, 빈 배열, 배열 항목의 빈 필수 값은 exit 2다. Maestro ← Implementer, Briefer ← Maestro에서 키 없음은 목록 전체 상속, object는 부모 첫 항목의 키별 상속(길이 1), 배열은 상속 없음이다. service_tier·context_tokens 검증은 항목마다 적용하고 실행 시 윈도우는 항목별 해석의 최솟값이다.
+
+모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. `roles.babysitter`·`roles.curator`·`judge`를 제외한 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
+
+`roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값이다. `"default"`는 fast 끔이며 빈 값과 마찬가지로 요청 본문 키를 보내지 않는다. claude·xai 역할에도 빈 값·`"default"`는 허용한다. 그 밖의 값은 Codex 역할에만 설정할 수 있고 claude·xai 역할에 있으면 "roles.<role>.service_tier는 codex provider에만 쓴다"는 설정 오류다. 그 밖의 값 자체는 검증하지 않고 전달한다 (§8.3). 예: `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}`. Maestro ← Implementer(§17.5), 이후 Briefer ← Maestro(§17.13)의 키별 상속에서 `"default"`와 기존 파일의 명시적 빈 문자열 `""`는 모두 상속 해제다. 키가 없을 때만 물려받으며 로드는 빈 문자열을 `"default"`로 바꾸지 않는다. 역할마다 다른 값을 쓸 수 있으며 `theora run` 시작 INFO("role context window")에 함께 남긴다.
+
+`roles.<role>.context_tokens`는 선택 정수이며 0 또는 생략은 미설정, 음수는 설정 오류다. 역할 예시의 모델은 `theora run` 시작 시(§17.46으로 다시 읽을 때도) 설정 → Codex 카탈로그 → 모델 표 순으로 윈도우를 해석한다 (§17.1). 직접 지정할 때는 예를 들어 `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1050000}`로 쓴다. 표에 없는 모델도 설정 로드는 통과하며, 실행에 필요한 윈도우를 얻지 못할 때만 exit 2다. `limits.max_input_chars`가 있으면 "limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다"는 설정 오류다.
+
+`limits.shared_paths`는 병렬 판정에서 제외할 경로 접두 목록이며 기본값은 `["docs/", "theora.budget.json"]`이다. touches와 같은 상대 경로 접두 검증(절대 경로·`..` 금지)을 적용하며 최대 50개다. 빈 배열은 공유 경로가 없음을 뜻한다. 다음 admission부터 적용한다 (§4.5·§17.46).
+
+`project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
+
+`limits.land_gate`는 bool이며 기본값은 `true`다. `false`면 다음 land run부터 착륙 gate 명령 실행을 건너뛰고 result의 `gate`를 `"skipped"`로 기록한다. 착륙 worktree는 Goal review가 읽을 정확한 candidate로 지금처럼 만든다. sync·Goal review·ff push와 Task gate는 그대로다 ([p2-land-gate-switch](../../design/p2-land-gate-switch.md)).
+
+`project`·`judge` 밖의 키는 저장하면 실행 중인 자식이 다음 tick에 바꿔 든다 (§17.46).
+

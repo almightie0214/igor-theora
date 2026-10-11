@@ -264,6 +264,7 @@ func engineLimits(c config.Config) engine.Limits {
 	l := c.Limits
 	return engine.Limits{
 		LandGate:         l.LandGate,
+		SharedPaths:      l.SharedPaths,
 		MaxParallelTasks: l.MaxParallelTasks, MaxAttempts: l.MaxAttempts, MaxFixRounds: l.MaxFixRounds,
 		MaxTotalTokens: l.MaxTotalTokens, NoProgressWindow: l.NoProgressWindow,
 		MaxRunDuration: time.Duration(l.MaxRunDuration), RunTimeout: time.Duration(c.Tools.RunTimeout),

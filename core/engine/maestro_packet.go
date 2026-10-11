@@ -41,10 +41,15 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 			continue
 		}
 		var value struct {
-			FixLimit bool `json:"fix_limit"`
+			FixLimit     bool `json:"fix_limit"`
+			EmptyTouches bool `json:"empty_touches"`
 		}
-		if json.Unmarshal([]byte(run.Result), &value) == nil && value.FixLimit {
-			in.LastFailure = "Goal landing fix_limit: three fix Tasks already exist. Human decision required.\n" + run.Result
+		if json.Unmarshal([]byte(run.Result), &value) == nil {
+			if value.EmptyTouches {
+				in.LastFailure = "Goal landing empty_touches: no paths for generated Task. Human decision required.\n" + run.Result
+			} else if value.FixLimit {
+				in.LastFailure = "Goal landing fix_limit: three fix Tasks already exist. Human decision required.\n" + run.Result
+			}
 		}
 	}
 	if task.Status == graph.Blocked {

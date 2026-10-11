@@ -20,8 +20,8 @@ func TestUsageOutput(t *testing.T) {
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	for _, spec := range []string{
-		`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec"},{"id":"z","title":"task","spec":"spec"}]}`,
-		`{"id":"h","title":"goal","spec":"spec","tasks":[{"id":"u","title":"task","spec":"spec"}]}`,
+		`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]},{"id":"z","title":"task","spec":"spec","touches":["z.txt"]}]}`,
+		`{"id":"h","title":"goal","spec":"spec","tasks":[{"id":"u","title":"task","spec":"spec","touches":["u.txt"]}]}`,
 	} {
 		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(spec))
 		if err != nil {

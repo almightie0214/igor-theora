@@ -51,14 +51,14 @@ func Ready(tasks []Task, edges []Edge, landed map[string]bool) []TaskRef {
 
 // Startable greedily selects a mutually non-overlapping subset in input order.
 // Slot limits belong to the caller; running contains only active tasks.
-func Startable(ready []TaskRef, running []Task) []TaskRef {
+func Startable(ready []TaskRef, running []Task, shared []string) []TaskRef {
 	active := make([]TaskRef, 0, len(running)+len(ready))
 	for _, task := range running {
 		active = append(active, TaskRef{task.GoalID, task.ID, task.Touches})
 	}
 	var result []TaskRef
 	for _, task := range ready {
-		if blockedBy(task, active) {
+		if blockedBy(task, active, shared) {
 			continue
 		}
 		task.Touches = slices.Clone(task.Touches)
@@ -68,16 +68,33 @@ func Startable(ready []TaskRef, running []Task) []TaskRef {
 	return result
 }
 
-func blockedBy(task TaskRef, active []TaskRef) bool {
+func blockedBy(task TaskRef, active []TaskRef, shared []string) bool {
 	for _, other := range active {
 		if task.GoalID == other.GoalID && task.ID == other.ID {
 			return true
 		}
-		if TouchesOverlap(task.Touches, other.Touches) {
+		// Only stored empty declarations are exclusive with every task.
+		if len(task.Touches) == 0 || len(other.Touches) == 0 {
+			return true
+		}
+		a, b := exclusiveTouches(task.Touches, shared), exclusiveTouches(other.Touches, shared)
+		if len(a) > 0 && len(b) > 0 && TouchesOverlap(a, b) {
 			return true
 		}
 	}
 	return false
+}
+
+func exclusiveTouches(touches, shared []string) []string {
+	var result []string
+	for _, touch := range touches {
+		if !slices.ContainsFunc(shared, func(prefix string) bool {
+			return strings.HasPrefix(normalizedPrefix(touch), normalizedPrefix(prefix))
+		}) {
+			result = append(result, touch)
+		}
+	}
+	return result
 }
 
 func TouchesOverlap(a, b []string) bool {

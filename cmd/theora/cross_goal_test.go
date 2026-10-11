@@ -19,7 +19,7 @@ func TestGoalAddUnregisteredDependencyExit2(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
 	path := filepath.Join(dir, "goal.json")
-	writeTestFile(t, path, `{"id":"b","title":"B","spec":"B","tasks":[{"id":"t1","title":"T1","spec":"T1","deps":["a/t1"]}]}`)
+	writeTestFile(t, path, `{"id":"b","title":"B","spec":"B","tasks":[{"id":"t1","title":"T1","spec":"T1","touches":["t1.txt"],"deps":["a/t1"]}]}`)
 	code, err := databaseCommand(context.Background(), arguments{command: "goal add", values: []string{path}, wakeAt: "127.0.0.1:1"}, dir, dir, &bytes.Buffer{})
 	var se *graph.SpecError
 	if code != 2 || !errors.As(err, &se) || se.Rule != "missing_dependency" || se.Path != "$.tasks[0].deps[0]" {
@@ -33,8 +33,8 @@ func TestGoalAddUnregisteredDependencyExit2(t *testing.T) {
 
 func seedWaits(t *testing.T, s *store.Store) {
 	for _, data := range []string{
-		`{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"First","spec":"First"},{"id":"d","title":"Done","spec":"Done"}]}`,
-		`{"id":"b","title":"B","spec":"B","tasks":[{"id":"t1","title":"Second","spec":"Second","deps":["a/t1","a/d"]},{"id":"local","title":"Local","spec":"Local"},{"id":"t2","title":"Same","spec":"Same","deps":["local"]},{"id":"mix","title":"Mix","spec":"Mix","deps":["a/t1","local","a/d"]}]}`,
+		`{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"First","spec":"First","touches":["t1.txt"]},{"id":"d","title":"Done","spec":"Done","touches":["d.txt"]}]}`,
+		`{"id":"b","title":"B","spec":"B","tasks":[{"id":"t1","title":"Second","spec":"Second","touches":["t1.txt"],"deps":["a/t1","a/d"]},{"id":"local","title":"Local","spec":"Local","touches":["local.txt"]},{"id":"t2","title":"Same","spec":"Same","touches":["t2.txt"],"deps":["local"]},{"id":"mix","title":"Mix","spec":"Mix","touches":["mix.txt"],"deps":["a/t1","local","a/d"]}]}`,
 	} {
 		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
 		if err != nil {

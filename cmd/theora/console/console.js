@@ -841,6 +841,15 @@ async function writeAction(button) {
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
+ if(action==='settings-limits'){
+  const input=$('max-parallel-tasks');
+  if(!input.reportValidity())throw new Error('병렬 수는 1~16 정수입니다.');
+  const result=await post('/settings/limits',{max_parallel_tasks:Number(input.value)});
+  if(result.status!==200)throw new Error(result.error||'병렬 수 저장 실패');
+  state.settings.limits={max_parallel_tasks:result.max_parallel_tasks};
+  state.settingsDirty=true;state.settingsSerial++;
+  return result;
+ }
  if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);
  if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));

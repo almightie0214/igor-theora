@@ -76,7 +76,7 @@ func consoleInboxDecisionUntilDone(t *testing.T) {
 
 func consoleInboxDoneDropsBoth(t *testing.T) {
 	dir, s := projectStore(t)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"esc","title":"esc","spec":"spec"},{"id":"ans","title":"ans","spec":"spec"}]}`))
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"esc","title":"esc","spec":"spec","touches":["esc.txt"]},{"id":"ans","title":"ans","spec":"spec","touches":["ans.txt"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,17 +38,18 @@ type consoleControl struct {
 	catalogByProvider map[string]map[string]int
 	listed            map[string][]string
 	judgeModels       string
+	wakeSettings      func(string)
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{wakeSettings: connectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleProcess, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -86,7 +87,7 @@ func decodeConsole(data []byte, value any) error {
 }
 
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
-	if r.URL.Path == "/settings/roles" || r.URL.Path == "/settings/models" {
+	if r.URL.Path == "/settings/roles" || r.URL.Path == "/settings/models" || r.URL.Path == "/settings/limits" {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
 			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
@@ -122,6 +123,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.roles(ctx, data)
 	case "/settings/models":
 		return c.shownModels(data)
+	case "/settings/limits":
+		return c.limits(data)
 	case "/goal/add":
 		return c.goal(ctx, data, s)
 	case "/provider/connect", "/provider/disconnect", "/provider/order":
@@ -172,10 +175,27 @@ func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, in
 	return consoleRow{"revision": revision}, code, err
 }
 
+func (c *consoleControl) limits(data []byte) (consoleRow, int, error) {
+	var input struct {
+		MaxParallel int `json:"max_parallel_tasks"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.MaxParallel < 1 || input.MaxParallel > 16 {
+		return nil, 400, errors.New("max_parallel_tasks must be an integer from 1 to 16")
+	}
+	if err := config.SaveLimits(filepath.Join(c.project, ".theora", "config", "theora.json"), input.MaxParallel); err != nil {
+		return nil, 500, err
+	}
+	c.wakeSettings(c.wake)
+	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
+}
+
 func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
-		return nil, 400, err
+		return nil, 400, goalSpecError(ctx, c.project, data, err)
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
 	if err != nil {

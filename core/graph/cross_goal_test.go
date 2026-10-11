@@ -20,7 +20,7 @@ func TestParseGoalSpecCrossGoalDeps(t *testing.T) {
 		{`"other/t1","other/t1"`, "duplicate_edge", "$.tasks[0].deps[1]"},
 	} {
 		t.Run(tc.deps, func(t *testing.T) {
-			data := fmt.Sprintf(`{"id":"g","title":"G","spec":"G","tasks":[{"id":"t2","title":"T","spec":"T","deps":[%s]}]}`, tc.deps)
+			data := fmt.Sprintf(`{"id":"g","title":"G","spec":"G","tasks":[{"id":"t2","title":"T","spec":"T","touches":["core/"],"deps":[%s]}]}`, tc.deps)
 			_, _, edges, err := ParseGoalSpec([]byte(data))
 			if tc.rule == "" {
 				if err != nil || !reflect.DeepEqual(edges, []Edge{{"g", "other", "t1", "t2"}}) {

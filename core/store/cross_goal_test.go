@@ -28,8 +28,8 @@ func TestAddGoalRejectsUnregisteredDependency(t *testing.T) {
 	for _, dep := range []string{"absent/t1", "a/absent", "theora-briefer/brief", "theora-briefer/briefer", "theora-babysitter/babysitter"} {
 		t.Run(dep, func(t *testing.T) {
 			s := newStore(t)
-			addGoalText(t, s, `{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"T1","spec":"T1"}]}`)
-			data := fmt.Sprintf(`{"id":"b","title":"B","spec":"B","tasks":[{"id":"t2","title":"T2","spec":"T2","deps":[%q]}]}`, dep)
+			addGoalText(t, s, `{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"T1","spec":"T1","touches":["core/store/"]}]}`)
+			data := fmt.Sprintf(`{"id":"b","title":"B","spec":"B","tasks":[{"id":"t2","title":"T2","spec":"T2","touches":["core/store/"],"deps":[%q]}]}`, dep)
 			goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
 			if err != nil {
 				t.Fatal(err)
@@ -61,8 +61,8 @@ func TestCrossGoalEdgeRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 	ctx := context.Background()
-	addGoalText(t, s, `{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"First","spec":"First"}]}`)
-	data := `{"id":"b","title":"B","spec":"B","tasks":[{"id":"t2","title":"Second","spec":"Second","deps":["a/t1"]}]}`
+	addGoalText(t, s, `{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"First","spec":"First","touches":["core/store/"]}]}`)
+	data := `{"id":"b","title":"B","spec":"B","tasks":[{"id":"t2","title":"Second","spec":"Second","touches":["core/store/"],"deps":["a/t1"]}]}`
 	addGoalText(t, s, data)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestCrossGoalEdgeRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An incoming edge must not count as a change to A's own dependencies.
-	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"First","spec":"First"}]}`), "human"); err != nil {
+	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"First","spec":"First","touches":["core/store/"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	for _, goal := range []string{"a", "b"} {

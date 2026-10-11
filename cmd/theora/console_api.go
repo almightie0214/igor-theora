@@ -69,7 +69,7 @@ func uiKnownPath(path string) bool {
 
 func consolePage(path string) bool {
 	switch path {
-	case "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify":
+	case "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/budget":
 		return true
 	}
 	return taskAddress(path)
