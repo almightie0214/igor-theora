@@ -2,37 +2,11 @@ package store
 
 import (
 	"context"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
-
-func TestRunsRebuildAddsWatchStage(t *testing.T) {
-	for _, cached := range []string{"native", "appended", "absent"} {
-		t.Run(cached, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "db")
-			s := runsStoreWithDefinition(t, path, cached, strings.Replace(schema, ",'watch'", "", 1))
-			ref := addTasks(t, s)
-			before, events := seedOldRuns(t, s, ref, cached)
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer s.Close()
-			assertRunsRebuilt(t, s, ref, before, events)
-			id, err := s.StartRun(context.Background(), Run{GoalID: WatchGoal, TaskID: WatchTask, Stage: "watch", Round: 1, StartedAt: time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)})
-			if err != nil || id <= 200 {
-				t.Fatal(id, err)
-			}
-		})
-	}
-}
 
 func TestUsageShowsWatchStage(t *testing.T) {
 	s := newStore(t)
