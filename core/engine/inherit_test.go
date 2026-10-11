@@ -312,7 +312,9 @@ func TestResetKeepsTreeForPrepare(t *testing.T) {
 	f.waitJobs()
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	run := runsAt(f.runs("t1"), "implement")[0]
-	if err := f.db.AppendEvent(f.ctx, run.ID, "note", "{", f.clock.Now()); err != nil {
+	// The usage trigger parses notes at INSERT; a request lets malformed JSON
+	// reach Reset's event validation so this still tests retention of the tree.
+	if err := f.db.AppendEvent(f.ctx, run.ID, "model_request", "{", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.cancel)
