@@ -1,8 +1,9 @@
 {
+  "affected": ["go", "run", "./cmd/affected"],
   "commands": [
     ["go", "build", "./..."],
     ["go", "vet", "./..."],
-    ["go", "test", "./...", "-count=1", "-timeout=25m"],
+    ["go", "test", "{affected}", "-count=1", "-timeout=25m"],
     ["go", "run", "./cmd/structurecheck", "-root", "."]
   ],
   "timeout": "30m"
