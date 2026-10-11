@@ -73,6 +73,7 @@ func (g pairedGate) Run(ctx context.Context, path string, commands [][]string, o
 }
 
 func TestE2EParallelTasksSerializedMerge(t *testing.T) {
+	// Sequential: Both Tasks share a Goal and barriers to verify the second merge's nested gate.
 	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	marker := filepath.Join(f.dir, ".theora", "merged-gate-started")
@@ -174,6 +175,7 @@ func TestE2ETouchesPreventConcurrentStart(t *testing.T) {
 	}
 }
 func TestE2EMaxParallelIsRespected(t *testing.T) {
+	// Sequential: Tasks share admission slots and barriers so later admission depends on earlier completion.
 	t.Parallel()
 	tasks := []graph.Task{{ID: "t1", Touches: []string{"t1"}}, {ID: "t2", Touches: []string{"t2"}}, {ID: "t3", Touches: []string{"t3"}}}
 	f := newFixture(t, tasks, nil)

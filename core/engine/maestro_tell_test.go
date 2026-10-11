@@ -10,6 +10,7 @@ import (
 )
 
 func TestTellFailureLimit(t *testing.T) {
+	// Sequential: Failures and restart share the original tell note; only a new note resets its limit.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	triggerRun := blockForMaestro(f, "t1")

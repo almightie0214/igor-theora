@@ -11,6 +11,7 @@ import (
 )
 
 func TestSettingsReloadSharedPaths(t *testing.T) {
+	// Sequential: Later admissions must use the shared-path settings changed while the first Task is running.
 	t.Parallel()
 	f := newFixture(t, []graph.Task{
 		{ID: "t1", Touches: []string{"t1.txt", "docs/core/DESIGN.md"}},

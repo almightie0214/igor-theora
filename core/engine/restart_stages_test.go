@@ -224,6 +224,8 @@ func TestRestartCaptureUsesWorktreeHead(t *testing.T) {
 	t.Parallel()
 	for _, committed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "before commit", true: "after commit"}[committed], func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			a := seedSubmittedAttempt(t, f)
 			startStageRow(t, f, a, "capture")
