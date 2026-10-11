@@ -140,7 +140,7 @@ func TestReleaseReviewerContract(t *testing.T) {
 	if n := utf8.RuneCount(data); n < 4000 || n > 16000 {
 		t.Fatalf("contract length=%d", n)
 	}
-	for _, want := range []string{"## Release review", "`# Release`", "`# Goals`", "merged unchanged into the release branch", "assess whether each original numbered finding is resolved"} {
+	for _, want := range []string{"## Goal landing review", "`# Landing`", "`# Goal`", "`merge-base(main, head)..head`", "fast-forward pushed unchanged to main", "Assess whether each original numbered finding is resolved", "`prior` and `reraises`", "## Sync Task review", "against both Goal head and main commit", "`# Changes outside allowed paths`", "DESIGN.md is an index", "revision: <reviewed 40-character HEAD> clean", "Design review must ask protocol §4's four questions", "the design author registers, not merges, the Goal"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("missing contract %q", want)
 		}
