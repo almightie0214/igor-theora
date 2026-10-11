@@ -19,22 +19,21 @@ type Goal struct {
 }
 
 // Input is a snapshot supplied by the release run. PriorFindings must be
-// the complete ordered findings from the same PR's last changes_requested run;
+// the complete ordered findings from the same Goal's last changes_requested run;
 // their one-based positions are their numbers, as in agent.Review.
 type Input struct {
-	PR                                                               int
-	URL, ReleaseBranch, Remote, RemoteCommit, Head, Branch, DiffStat string
-	Goals                                                            []Goal
-	Gate                                                             gate.Report
-	GateSkipped                                                      bool
-	GateOutput                                                       string
-	PriorFindings                                                    []agent.Finding
-	ImplementerClaims                                                []string
+	ReleaseBranch, Remote, RemoteCommit, Head, Branch, DiffStat string
+	Goals                                                       []Goal
+	Gate                                                        gate.Report
+	GateSkipped                                                 bool
+	GateOutput                                                  string
+	PriorFindings                                               []agent.Finding
+	ImplementerClaims                                           []string
 }
 
 func Packet(in Input) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Landing\n\nPR #%d %s\nMain branch: %s\n%s/%s commit: %s\nhead: %s\n검증한 head를 main에 fast-forward push한다.\n\n# Goal\n", in.PR, in.URL, in.ReleaseBranch, in.Remote, in.ReleaseBranch, in.RemoteCommit, in.Head)
+	fmt.Fprintf(&b, "# Landing\n\nMain branch: %s\n%s/%s commit: %s\nhead: %s\n검증한 head를 main에 fast-forward push한다.\n\n# Goal\n", in.ReleaseBranch, in.Remote, in.ReleaseBranch, in.RemoteCommit, in.Head)
 	for _, g := range in.Goals {
 		fmt.Fprintf(&b, "\nGoal %s: %s\n\n%s\n", g.Goal.ID, g.Goal.Title, g.Goal.Spec)
 		if g.Goal.Design != "" {
@@ -56,25 +55,6 @@ func Packet(in Input) string {
 		}
 	}
 	b.WriteString("\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n")
-	return b.String()
-}
-
-func PRBody(in Input) string {
-	var b strings.Builder
-	b.WriteString("## Goals\n\n| Goal id | Goal title | Task id | merged_commit |\n| --- | --- | --- | --- |\n")
-	for _, g := range in.Goals {
-		for _, task := range g.Tasks {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", releaseCell(g.Goal.ID), releaseCell(g.Goal.Title), releaseCell(task.ID), releaseCell(task.MergedCommit[:min(12, len(task.MergedCommit))]))
-		}
-	}
-	b.WriteString("\n## Usage\n\n```text\ngoal runs failed input cached output\n")
-	for _, g := range in.Goals {
-		u := g.Usage
-		fmt.Fprintf(&b, "%s %d %d %d %d %d\n", g.Goal.ID, u.Runs, u.Failed, u.Input, u.Cached, u.Output)
-	}
-	b.WriteString("```\n\n## Gate\n\n")
-	writeReleaseGate(&b, in)
-	fmt.Fprintf(&b, "\nhead: %s\n", in.Head)
 	return b.String()
 }
 
@@ -136,8 +116,4 @@ func releaseHasBlocking(findings []agent.Finding) bool {
 		}
 	}
 	return false
-}
-
-func releaseCell(text string) string {
-	return strings.NewReplacer("|", "\\|", "\r", "", "\n", "<br>").Replace(text)
 }

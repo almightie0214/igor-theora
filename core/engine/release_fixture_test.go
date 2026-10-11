@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +20,6 @@ type testHosting struct {
 	f      *fixture
 	calls  []string
 	bodies []string
-	draft  bool
-	before func()
 }
 
 func (h *testHosting) record(name, path string) ([]gitops.CommandResult, error) {
@@ -34,36 +33,29 @@ func (h *testHosting) record(name, path string) ([]gitops.CommandResult, error) 
 		}
 		h.bodies = append(h.bodies, string(data))
 	}
-	return []gitops.CommandResult{{Argv: []string{"gh", "pr", name}, Stdout: "fixture stdout", Stderr: "fixture stderr"}}, nil
+	return []gitops.CommandResult{{Argv: []string{"gh", "issue", name}, Stdout: "fixture stdout", Stderr: "fixture stderr"}}, nil
 }
-func (h *testHosting) OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error) {
-	rec, err := h.record("list", "")
-	return 7, "https://example.test/pull/7", h.draft, true, rec, err
-}
-func (h *testHosting) CreatePR(_ context.Context, _, _, _ string, path string) (int, string, []gitops.CommandResult, error) {
-	rec, err := h.record("create", path)
-	return 7, "https://example.test/pull/7", rec, err
-}
+
 func (h *testHosting) CreateIssue(_ context.Context, _ string, path string) (int, string, []gitops.CommandResult, error) {
 	rec, err := h.record("issue", path)
 	return 9, "https://example.test/issues/9", rec, err
 }
-func (h *testHosting) PRState(context.Context, int) (string, []gitops.CommandResult, error) {
-	rec, err := h.record("state", "")
-	return "MERGED", rec, err
+func (h *testHosting) EditIssue(_ context.Context, _ int, path string) ([]gitops.CommandResult, error) {
+	return nil, nil
 }
-func (h *testHosting) CommentPR(_ context.Context, _ int, path string) ([]gitops.CommandResult, error) {
-	return h.record("comment", path)
+func (h *testHosting) CommentIssue(_ context.Context, n int, path string) ([]gitops.CommandResult, error) {
+	records, err := h.record("comment", path)
+	if err == nil {
+		records[0].Argv = []string{"gh", "issue", "comment", fmt.Sprint(n), "--body-file", path}
+	}
+	return records, err
 }
-func (h *testHosting) PRHead(context.Context, int) (string, []gitops.CommandResult, error) {
-	return "", nil, nil
+func (h *testHosting) CloseIssue(_ context.Context, n int, comment string) ([]gitops.CommandResult, error) {
+	records, err := h.record("close", "")
+	records[0].Argv = []string{"gh", "issue", "close", fmt.Sprint(n), "--comment", comment}
+	return records, err
 }
-func (h *testHosting) ReadyPR(context.Context, int) ([]gitops.CommandResult, error) {
-	return h.record("ready", "")
-}
-func (h *testHosting) MergePR(context.Context, int, string) (string, []gitops.CommandResult, error) {
-	panic("landing must use ff push")
-}
+
 func (h *testHosting) snapshot() (string, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

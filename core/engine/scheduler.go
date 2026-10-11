@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -88,11 +89,17 @@ func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {
 		return nil, err
 	}
 	landed := make(map[string]bool, len(goals))
+	waiting := make(map[string]bool, len(goals))
 	for _, goal := range goals {
 		landed[goal.ID] = goal.LandedCommit != ""
+		waiting[goal.ID] = goal.Issue == 0 && !strings.HasPrefix(goal.ID, "theora-")
 	}
-	ready := graph.Ready(tasks, edges, landed)
-	for _, r := range ready {
+	var ready []graph.TaskRef
+	for _, r := range graph.Ready(tasks, edges, landed) {
+		if waiting[r.GoalID] {
+			continue
+		}
+		ready = append(ready, r)
 		task, err := e.deps.Store.Task(ctx, r)
 		if err != nil {
 			return nil, err
@@ -232,6 +239,7 @@ func (e *Engine) collect(ctx context.Context) error {
 			if err := e.transition(ctx, j.task, result.event); err != nil {
 				return err
 			}
+			e.mergedIssue(ctx, j.task, result.event)
 			if result.err != nil {
 				return result.err
 			}

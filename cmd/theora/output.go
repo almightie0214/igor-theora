@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -44,7 +42,11 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t-\t-\n", goal.Seq, goal.ID, graph.GoalDisplay(tasks, goal.LandedCommit != ""))
+		note := "-"
+		if goalIssueWait(goal) {
+			note = "issue 없음 — 대기"
+		}
+		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t%s\t-\n", goal.Seq, goal.ID, graph.GoalDisplay(tasks, goal.LandedCommit != ""), note)
 		for _, task := range tasks {
 			if err := taskRow(ctx, s, task, table); err != nil {
 				return err
@@ -64,8 +66,6 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 }
 
 type releaseView struct {
-	PR               int    `json:"pr"`
-	URL              string `json:"url"`
 	MergedCommit     string `json:"merged_commit"`
 	FixGoal          string `json:"fix_goal"`
 	HeadMoved        bool   `json:"head_moved"`
@@ -85,16 +85,12 @@ func releaseOutput(ctx context.Context, s *store.Store, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	number := ""
-	if view.PR > 0 {
-		number = "#" + strconv.Itoa(view.PR)
-	}
 	at := run.FinishedAt
 	if run.Status == "running" {
 		at = run.StartedAt
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nRELEASE\nPR %s %s  %s  %s\n", number, view.URL, releaseLabel(run, view, steps), at.Format(time.RFC3339))
+	fmt.Fprintf(&b, "\nRELEASE\n%s  %s\n", releaseLabel(run, view, steps), at.Format(time.RFC3339))
 	if view.FixGoal != "" {
 		tasks, err := s.Tasks(ctx, view.FixGoal)
 		if err != nil {
@@ -118,9 +114,6 @@ func releaseRunView(ctx context.Context, s *store.Store, run store.Run) (release
 	events, err := s.Events(ctx, run.ID)
 	if err != nil {
 		return releaseView{}, nil, err
-	}
-	if view.PR == 0 {
-		view.PR, view.URL = releasePRFromEvents(events)
 	}
 	return view, releaseStepNotes(events), nil
 }
@@ -185,58 +178,6 @@ func releaseOutcome(run store.Run, view releaseView) string {
 	default:
 		return run.Status
 	}
-}
-
-// PR identity is in command events before the engine closes the release run.
-func releasePRFromEvents(events []store.Event) (int, string) {
-	for _, event := range events {
-		if event.Kind != "tool_result" {
-			continue
-		}
-		var command struct {
-			Argv     []string `json:"argv"`
-			ExitCode int      `json:"exit_code"`
-			Stdout   string   `json:"stdout"`
-		}
-		if json.Unmarshal([]byte(event.Payload), &command) != nil || command.ExitCode != 0 || len(command.Argv) < 3 {
-			continue
-		}
-		if command.Argv[1] != "pr" {
-			continue
-		}
-		n, link := releasePRIdentity(command.Argv[2], command.Stdout)
-		if n > 0 && link != "" {
-			return n, link
-		}
-	}
-	return 0, ""
-}
-
-func releasePRIdentity(action, text string) (int, string) {
-	switch action {
-	case "list":
-		var prs []struct {
-			Number int    `json:"number"`
-			URL    string `json:"url"`
-		}
-		if json.Unmarshal([]byte(text), &prs) == nil && len(prs) > 0 {
-			return prs[0].Number, prs[0].URL
-		}
-	case "create":
-		link := strings.TrimSpace(text)
-		u, err := url.Parse(link)
-		if err != nil || u.Scheme != "https" || u.Host == "" {
-			return 0, ""
-		}
-		parts := strings.Split(strings.TrimRight(u.Path, "/"), "/")
-		if len(parts) >= 3 && parts[len(parts)-2] == "pull" {
-			n, err := strconv.Atoi(parts[len(parts)-1])
-			if err == nil {
-				return n, link
-			}
-		}
-	}
-	return 0, ""
 }
 
 func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {

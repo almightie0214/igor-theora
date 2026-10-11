@@ -132,15 +132,11 @@ func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
 	if err != nil {
 		return Target{}, false, err
 	}
-	pending, err := rn.publicationPending(ctx, goals)
-	if err != nil {
-		return Target{}, false, err
-	}
 	if !rn.Host.CanStart() {
-		return Target{}, behind || pending, nil
+		return Target{}, behind, nil
 	}
 	selected, err := rn.selectGoal(ctx, goals)
-	return selected, selected.Head != "" || behind || pending, err
+	return selected, selected.Head != "" || behind, err
 }
 
 func (rn *Runner) selectGoal(ctx context.Context, goals []graph.Goal) (Target, error) {
@@ -161,7 +157,7 @@ func (rn *Runner) selectGoal(ctx context.Context, goals []graph.Goal) (Target, e
 	return selected, nil
 }
 func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time.Time, error) {
-	if goal.LandedCommit != "" || goal.PR == 0 {
+	if goal.LandedCommit != "" {
 		return Target{}, time.Time{}, nil
 	}
 	tasks, err := rn.Store.Tasks(ctx, goal.ID)

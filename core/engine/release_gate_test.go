@@ -140,7 +140,7 @@ func TestLandRestartAfterPushWithSkippedGate(t *testing.T) {
 	gates := len(runsAt(f.runs("t1"), "gate"))
 	// Current settings now enable gate; completion must use the prior run value.
 	f.deps.Limits.LandGate = true
-	f.deps.Hosting = mergedHosting{h}
+	f.deps.Hosting = h
 	reopenLand(t, f)
 	f.e.deps.Gate = inspectLandGate{t: t, check: func(string) { t.Error("restarted landing called gate") }}
 	run := waitRelease(f, 2)

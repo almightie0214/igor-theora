@@ -19,7 +19,7 @@ func invoke(t *testing.T, dir string, args ...string) (int, string, string) {
 		wakeAt = testWakeAddress(t)
 	}
 	// Run binds its own temporary port; writes dial a port owned by the test.
-	code := execute(context.Background(), args, dir, &out, &stderr, wakeAt, func(context.Context, string) error { return nil })
+	code := executeWithIssues(context.Background(), args, dir, &out, &stderr, wakeAt, testIssues(), func(context.Context, string) error { return nil })
 	return code, out.String(), stderr.String()
 }
 

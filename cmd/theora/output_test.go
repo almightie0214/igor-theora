@@ -124,6 +124,9 @@ func TestStatusAndLogOutputs(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
+	if err := s.SetGoalIssue(context.Background(), ref.GoalID, 9); err != nil {
+		t.Fatal(err)
+	}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	id := seedRun(t, s, "implement", 1)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

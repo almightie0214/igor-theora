@@ -36,6 +36,7 @@ func checkLessonGoalName(t *testing.T, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	goal.Issue = 9
 	if err := f.db.AddGoal(f.ctx, goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}

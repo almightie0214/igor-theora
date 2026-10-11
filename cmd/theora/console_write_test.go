@@ -38,6 +38,7 @@ func writeConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Han
 	t.Cleanup(cancel)
 	signals := newConsoleSignals()
 	c := newConsoleControl(ctx, dir, "127.0.0.1:1", signals)
+	c.issues = testIssues()
 	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", c.wake, signals, c)
 }
 
@@ -179,7 +180,8 @@ func TestSettingsLimitsRejectsOutOfRange(t *testing.T) {
 }
 
 func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
-	t.Parallel()
+	// Keep real-Git attempt preparation out of the package's parallel test burst;
+	// provider-entry signals must still arrive within the existing five seconds.
 	dir, s, c, h := limitsConsole(t)
 	gitTest(t, dir, "init", "-b", "main")
 	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n*.sqlite3*\n")
@@ -243,6 +245,7 @@ func limitsAdmissionEngine(t *testing.T, ctx context.Context, dir string, s *sto
 	if err != nil {
 		t.Fatal(err)
 	}
+	goal.Issue = 9
 	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +457,7 @@ func TestConsoleGoalAddMatchesCLI(t *testing.T) {
 	body := `{"id":"new-goal","title":"Goal","spec":"spec","tasks":[{"id":"first","title":"First","spec":"work","touches":["core/"]},{"id":"second","title":"Second","spec":"work","touches":["cmd/"],"deps":["first"]}]}`
 	path := filepath.Join(dir, "goal.json")
 	writeTestFile(t, path, body)
-	if code, err := addGoal(context.Background(), cli, path, dir, "127.0.0.1:1"); code != 0 || err != nil {
+	if code, err := addGoal(context.Background(), cli, path, dir, testIssues(), io.Discard, "127.0.0.1:1"); code != 0 || err != nil {
 		t.Fatal(code, err)
 	}
 	if r := consolePost(h, "/goal/add", body); r.Code != 200 {

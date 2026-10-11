@@ -187,10 +187,14 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "pr": g.PR, "issue": g.Issue, "landed_commit": g.LandedCommit, "landing": landing})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "landed_commit": g.LandedCommit, "landing": landing})
 	}
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
 	return gs, ts, nil
+}
+
+func goalIssueWait(g graph.Goal) bool {
+	return g.Issue == 0 && !strings.HasPrefix(g.ID, "theora-")
 }
 
 func consoleEdgeSources(ctx context.Context, s *store.Store, goal string, edges []graph.Edge) ([]graph.Task, error) {
@@ -353,13 +357,9 @@ func consoleRelease(ctx context.Context, s *store.Store) (consoleRow, error) {
 	if run.Status != "running" {
 		finished = run.FinishedAt
 	}
-	number := ""
-	if view.PR > 0 {
-		number = fmt.Sprintf("#%d", view.PR)
-	}
 	return consoleRow{
-		"run": run.ID, "pr": view.PR, "url": view.URL, "state": state, "detail": detail, "at": at,
-		"text":  fmt.Sprintf("PR %s %s  %s", number, view.URL, releaseLabel(run, view, steps)),
+		"run": run.ID, "state": state, "detail": detail, "at": at,
+		"text":  releaseLabel(run, view, steps),
 		"steps": steps, "step": releaseCurrentStep(steps),
 		"started_at": run.StartedAt, "finished_at": finished,
 		"goal": run.GoalID, "task": run.TaskID, "fix_status": fixStatus,

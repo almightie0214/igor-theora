@@ -67,17 +67,11 @@ type RepoSource interface {
 	GitRepo() *gitops.Repo
 }
 
-// Hosting is the release consumer's contract. Records contain every invocation,
-// including both the merge and the following mergeCommit query in MergePR.
+// Hosting is the issue consumer's contract. Records contain every invocation.
 type Hosting interface {
-	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
-	PRState(context.Context, int) (string, []gitops.CommandResult, error)
-	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
-	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
-	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)
-	PRHead(context.Context, int) (string, []gitops.CommandResult, error)
-	ReadyPR(context.Context, int) ([]gitops.CommandResult, error)
-	MergePR(context.Context, int, string) (string, []gitops.CommandResult, error)
+	EditIssue(context.Context, int, string) ([]gitops.CommandResult, error)
+	CommentIssue(context.Context, int, string) ([]gitops.CommandResult, error)
+	CloseIssue(context.Context, int, string) ([]gitops.CommandResult, error)
 }
 
 var _ Hosting = gitops.GitHub{}
@@ -163,6 +157,8 @@ type attemptRun struct {
 
 type Engine struct {
 	deps                    Deps
+	issueMu                 sync.Mutex // guards the Goal lock map
+	issueLocks              map[string]*sync.Mutex
 	wake                    chan struct{}
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex

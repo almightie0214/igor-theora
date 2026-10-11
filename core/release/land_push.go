@@ -29,7 +29,7 @@ func (rn *Runner) noteValidated(ctx context.Context, r *Run) error {
 }
 
 // finishPushed completes a verified landing whose remote mutation outlived its
-// process. An open PR is not required: GitHub may already have marked it merged.
+// process.
 // Only the exact durably validated Goal head can take this path.
 func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool, error) {
 	fetched, err := rn.Git.Fetch(ctx, remote, rn.Branch)
@@ -115,7 +115,7 @@ func (rn *Runner) validatedGate(ctx context.Context, prior store.Run, before int
 }
 
 func validatedFor(v *Result, r *Run, head string) bool {
-	return v != nil && v.Goal == r.Task.GoalID && v.PR == r.Result.PR && v.PR > 0 && v.Head == head && head != "" && (v.Gate == "pass" || v.Gate == "skipped") && v.Verdict != nil && *v.Verdict == "pass" && v.Needs == "" && !releaseHasBlocking(v.Findings)
+	return v != nil && v.Goal == r.Task.GoalID && v.Head == head && head != "" && (v.Gate == "pass" || v.Gate == "skipped") && v.Verdict != nil && *v.Verdict == "pass" && v.Needs == "" && !releaseHasBlocking(v.Findings)
 }
 
 func (rn *Runner) pushedHead(ctx context.Context, r *Run, main string) (store.Run, *Result, error) {

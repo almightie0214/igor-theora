@@ -23,13 +23,6 @@ func (g stoppedPushGit) PushCommit(ctx context.Context, remote, head, branch str
 	return err
 }
 
-type mergedHosting struct{ *testHosting }
-
-func (h mergedHosting) OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error) {
-	records, err := h.record("list-merged", "")
-	return 0, "", false, false, records, err
-}
-
 func checkPushBoundary(t *testing.T, f *fixture, head string) {
 	goal, err := f.db.Goal(f.ctx, "g1")
 	if err != nil || goal.LandedCommit != "" || f.gitCmd("rev-parse", "goal/g1") != head || f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != head {
@@ -37,7 +30,7 @@ func checkPushBoundary(t *testing.T, f *fixture, head string) {
 	}
 }
 
-func TestLandDoesNotCompleteUnvalidatedRemoteHead(t *testing.T) {
+func TestLandValidatesUnrecordedRemoteHead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
@@ -46,14 +39,14 @@ func TestLandDoesNotCompleteUnvalidatedRemoteHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := enableRelease(f)
-	f.e.deps.Hosting = mergedHosting{h}
+	f.e.deps.Hosting = h
 	rn := f.e.releaser()
 	if err := rn.Release(f.ctx, release.Target{Task: f.task("t1"), Head: head}, func(int64) {}); err != nil {
 		t.Fatal(err)
 	}
 	goal, err := f.db.Goal(f.ctx, "g1")
-	if err != nil || goal.LandedCommit != "" || releaseRuns(f)[0].Status != "failed" {
-		t.Fatal("unvalidated remote head was marked landed", goal, err)
+	if err != nil || goal.LandedCommit != head || releaseRuns(f)[0].Status != "succeeded" || f.provider.count("/reviewer") != 1 {
+		t.Fatal("remote head was not independently validated", goal, err)
 	}
 }
 
@@ -72,7 +65,7 @@ func checkAcceptedPushComment(t *testing.T, h *testHosting) {
 	}
 }
 
-func TestLandRestartAfterAcceptedPushAndMergedPR(t *testing.T) {
+func TestLandRestartAfterAcceptedPushWithoutPR(t *testing.T) {
 	t.Parallel()
 	for _, openRun := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancelled", true: "open run"}[openRun], func(t *testing.T) {
@@ -106,7 +99,7 @@ func TestLandRestartAfterAcceptedPushAndMergedPR(t *testing.T) {
 			}
 			checkPushBoundary(t, f, head)
 			gates := len(runsAt(f.runs("t1"), "gate"))
-			f.deps.Hosting = mergedHosting{h}
+			f.deps.Hosting = h
 			reopenLand(t, f)
 			run := waitRelease(f, 2)
 			goal, err := f.db.Goal(f.ctx, "g1")

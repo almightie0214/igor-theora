@@ -154,9 +154,6 @@ func telegramReleaseNotice(ctx context.Context, s *store.Store, run store.Run, b
 		return telegramNotice{}, false, nil
 	}
 	text := telegramReleaseSentence(run, view, releaseBranch)
-	if view.URL != "" {
-		text += "\n" + view.URL
-	}
 	return telegramNotice{key: fmt.Sprintf("release:%d", run.ID), text: text}, true, nil
 }
 
@@ -167,15 +164,15 @@ func telegramReleaseStart(branch, releaseBranch string) string {
 func telegramReleaseSentence(run store.Run, view releaseView, releaseBranch string) string {
 	switch {
 	case run.Failure != "":
-		return telegramReleaseFailure(run, view)
+		return telegramReleaseFailure(run)
 	case view.MergedCommit != "":
-		return fmt.Sprintf("✅ %s %s에 병합 (%s)", telegramReleasePR(view.PR), releaseBranch, telegramReleaseCommit(view.MergedCommit))
+		return fmt.Sprintf("✅ Release %s에 병합 (%s)", releaseBranch, telegramReleaseCommit(view.MergedCommit))
 	case view.FixGoal != "":
-		return fmt.Sprintf("🔧 %s 리뷰 지적 — 수정 Goal %s 등록, 끝나면 다시 release", telegramReleasePR(view.PR), view.FixGoal)
+		return fmt.Sprintf("🔧 Release 리뷰 지적 — 수정 Goal %s 등록, 끝나면 다시 release", view.FixGoal)
 	case view.FixLimit:
-		return fmt.Sprintf("⛔ %s 수정 한도(3) 도달 — 사람 확인 필요", telegramReleasePR(view.PR))
+		return "⛔ Release 수정 한도(3) 도달 — 사람 확인 필요"
 	case view.HeadMoved:
-		return fmt.Sprintf("↻ %s head가 바뀌어 병합하지 않음 — 다음 release가 다시 리뷰", telegramReleasePR(view.PR))
+		return "↻ Release head가 바뀌어 병합하지 않음 — 다음 release가 다시 리뷰"
 	case view.NothingToRelease:
 		return "Release 보낼 변경 없음"
 	default:
@@ -183,19 +180,8 @@ func telegramReleaseSentence(run store.Run, view releaseView, releaseBranch stri
 	}
 }
 
-func telegramReleaseFailure(run store.Run, view releaseView) string {
-	text := "⚠️ Release 실패 " + string(run.Failure)
-	if view.PR > 0 {
-		text += fmt.Sprintf(" PR #%d", view.PR)
-	}
-	return text
-}
-
-func telegramReleasePR(pr int) string {
-	if pr > 0 {
-		return fmt.Sprintf("Release PR #%d", pr)
-	}
-	return "Release"
+func telegramReleaseFailure(run store.Run) string {
+	return "⚠️ Release 실패 " + string(run.Failure)
 }
 
 func telegramReleaseCommit(commit string) string {

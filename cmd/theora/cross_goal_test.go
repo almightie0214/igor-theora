@@ -20,7 +20,7 @@ func TestGoalAddUnregisteredDependencyExit2(t *testing.T) {
 	dir, s := projectStore(t)
 	path := filepath.Join(dir, "goal.json")
 	writeTestFile(t, path, `{"id":"b","title":"B","spec":"B","tasks":[{"id":"t1","title":"T1","spec":"T1","touches":["t1.txt"],"deps":["a/t1"]}]}`)
-	code, err := databaseCommand(context.Background(), arguments{command: "goal add", values: []string{path}, wakeAt: "127.0.0.1:1"}, dir, dir, &bytes.Buffer{})
+	code, err := databaseCommand(context.Background(), arguments{command: "goal add", values: []string{path}, wakeAt: "127.0.0.1:1", issues: testIssues()}, dir, dir, &bytes.Buffer{})
 	var se *graph.SpecError
 	if code != 2 || !errors.As(err, &se) || se.Rule != "missing_dependency" || se.Path != "$.tasks[0].deps[0]" {
 		t.Fatalf("code=%d err=%v", code, err)

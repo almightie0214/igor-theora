@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,6 +40,7 @@ type consoleControl struct {
 	listed            map[string][]string
 	judgeModels       string
 	wakeSettings      func(string)
+	issues            *goalIssues
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
@@ -197,8 +199,16 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) 
 	if err != nil {
 		return nil, 400, goalSpecError(ctx, c.project, data, err)
 	}
-	err = s.AddGoal(ctx, goal, tasks, edges)
+	var warning bytes.Buffer
+	err = issueService(c.project, c.issues).register(ctx, s, goal, tasks, edges, &warning)
 	if err != nil {
+		if warning.Len() != 0 {
+			err = errors.Join(err, errors.New(strings.TrimSpace(warning.String())))
+		}
+		var exists *goalExistsError
+		if errors.As(err, &exists) {
+			return nil, 409, err
+		}
 		var constraint interface{ Code() int }
 		if errors.As(err, &constraint) && (constraint.Code() == 1555 || constraint.Code() == 2067) {
 			return nil, 409, err
@@ -206,5 +216,5 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) 
 		return nil, 500, err
 	}
 	connectWake(c.wake)
-	return consoleRow{}, 200, nil
+	return consoleRow{"warning": strings.TrimSpace(warning.String())}, 200, nil
 }

@@ -91,7 +91,7 @@ func TestGoalAddTouchesUsesProjectHead(t *testing.T) {
 			var err error
 			wantCode := 2
 			if entry == "cli" {
-				code, err = addGoal(ctx, s, specFile, project)
+				code, err = addGoal(ctx, s, specFile, project, nil, nil)
 			} else {
 				c := newConsoleControl(ctx, project, "", newConsoleSignals())
 				_, code, err = c.goal(ctx, data, s)
@@ -128,7 +128,7 @@ func TestGoalAddTouchesHeadUnavailable(t *testing.T) {
 			project := t.TempDir()
 			gitTest(t, project, "init", "-b", "main")
 			// Parsing must refuse before any store access, even if HEAD cannot be read.
-			code, err := addGoal(tc.ctx, nil, specFile, project)
+			code, err := addGoal(tc.ctx, nil, specFile, project, nil, nil)
 			if code != 2 || err == nil || !strings.Contains(err.Error(), "touches_required at $.tasks[0].touches") {
 				t.Fatalf("refusal: %d %v", code, err)
 			}

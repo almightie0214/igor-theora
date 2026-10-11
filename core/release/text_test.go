@@ -16,7 +16,7 @@ import (
 
 func releaseTextInput() Input {
 	return Input{
-		PR: 42, URL: "https://example.test/pull/42", ReleaseBranch: "main", Remote: "origin",
+		ReleaseBranch: "main", Remote: "origin",
 		RemoteCommit: "remote-sha", Head: "head-sha", Branch: "core/p2", DiffStat: "core/a.go | 2 ++",
 		Gate: gate.Report{Passed: true, Commands: []gate.CommandResult{
 			{Argv: []string{"go", "build", "./..."}, ExitCode: 0},
@@ -54,7 +54,7 @@ func TestBuildReleasePacket(t *testing.T) {
 		last = at
 	}
 	for _, want := range []string{
-		"PR #42 https://example.test/pull/42", "Main branch: main", "origin/main commit: remote-sha", "head: head-sha",
+		"Main branch: main", "origin/main commit: remote-sha", "head: head-sha",
 		"검증한 head를 main에 fast-forward push한다", "Goal g-a: Goal A", "Goal A requirements", "Goal B requirements",
 		"Task t-a: Task A", "Task A requirements", "Task B requirements", "merged_commit: 0123456789abcdef",
 		"Design: docs/design/g-a.md", "# Design A\nDetailed Goal A contract",
@@ -69,25 +69,6 @@ func TestBuildReleasePacket(t *testing.T) {
 	in.PriorFindings = nil
 	if got := Packet(in); strings.Contains(got, "# Prior findings") || strings.Contains(got, "# Implementer claims") {
 		t.Fatal("first release includes prior context")
-	}
-}
-
-func TestBuildReleasePRBody(t *testing.T) {
-	t.Parallel()
-	in := releaseTextInput()
-	in.Goals[1].Goal.Title = "Goal | B\nnext"
-	body := PRBody(in)
-	for _, want := range []string{
-		"| g-a | Goal A | t-a | 0123456789ab |", "| g-b | Goal \\| B<br>next | t-b | short |",
-		"goal runs failed input cached output", "g-a 3 1 100 20 40", "g-b 2 0 70 0 10",
-		`["go" "build" "./..."]: exit 0`, `["go" "test" "./..."]: exit 0`, "head: head-sha",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("missing %q in body", want)
-		}
-	}
-	if strings.Contains(body, "0123456789abcdef") {
-		t.Fatal("merged_commit was not shortened")
 	}
 }
 
@@ -132,7 +113,7 @@ func TestBuildReleaseSkippedGate(t *testing.T) {
 	in := releaseTextInput()
 	in.Gate, in.GateOutput, in.GateSkipped = gate.Report{}, "", true
 	pass := agent.Review{Verdict: "pass"}
-	for _, text := range []string{Packet(in), PRBody(in), Comment(in, pass, false)} {
+	for _, text := range []string{Packet(in), Comment(in, pass, false)} {
 		if !strings.Contains(text, "착륙 gate 꺼짐(limits.land_gate=false), Task gate 결과만 있다") || strings.Contains(text, "exit 0") || strings.Contains(text, "gate 실패") {
 			t.Fatal("skipped gate misrepresented", text)
 		}

@@ -25,29 +25,3 @@ func TestGitHubCreateIssue(t *testing.T) {
 		t.Fatalf("failure %v %v", records, err)
 	}
 }
-
-func TestGitHubPRState(t *testing.T) {
-	h, path := fakeHosting(t)
-	ctx := context.Background()
-	for _, want := range []string{"OPEN", "CLOSED", "MERGED"} {
-		t.Setenv("GH_TEST_OUTPUT", `{"state":"`+want+`"}`)
-		state, records, err := h.PRState(ctx, 42)
-		if err != nil || state != want {
-			t.Fatalf("state=%q err=%v", state, err)
-		}
-		checkGh(t, h, path, records, "pr", "view", "42", "--json", "state")
-	}
-	for _, out := range []string{"not json", "{}", `{"state":"unknown"}`} {
-		t.Setenv("GH_TEST_OUTPUT", out)
-		if _, records, err := h.PRState(ctx, 42); err == nil || len(records) != 1 {
-			t.Fatalf("accepted %q: %v %v", out, records, err)
-		}
-	}
-	if _, _, err := h.PRState(ctx, 0); err == nil {
-		t.Fatal("accepted zero PR")
-	}
-	t.Setenv("GH_TEST_EXIT", "8")
-	if _, records, err := h.PRState(ctx, 42); err == nil || records[0].ExitCode != 8 {
-		t.Fatalf("command failure %v %v", records, err)
-	}
-}

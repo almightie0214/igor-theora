@@ -99,18 +99,6 @@ func (g *changedDesignPushGit) PushCommit(ctx context.Context, remote, head, bra
 	return err
 }
 
-type closedDesignHosting struct {
-	*testHosting
-	head string
-}
-
-func (h closedDesignHosting) OpenPR(ctx context.Context, base, branch string) (int, string, bool, bool, []gitops.CommandResult, error) {
-	if h.f.gitCmd("--git-dir="+h.f.fixtureRemote, "rev-parse", "main") == h.head {
-		return 0, "", false, false, nil, nil
-	}
-	return h.testHosting.OpenPR(ctx, base, branch)
-}
-
 func TestE2EGoalDesignUpdateDuringAcceptedLandingPush(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
@@ -125,7 +113,7 @@ func TestE2EGoalDesignUpdateDuringAcceptedLandingPush(t *testing.T) {
 		return passReview(), nil
 	})
 	h := enableRelease(f)
-	f.e.deps.Hosting = closedDesignHosting{testHosting: h, head: head}
+	f.e.deps.Hosting = h
 	f.e.deps.Git = &changedDesignPushGit{Git: f.git, change: func() { updateDesign(t, f, "Design B\n") }}
 	first := waitRelease(f, 1)
 	if first.Status != "interrupted" || releaseValue(t, first).MergedCommit != "" {
