@@ -20,6 +20,7 @@ type Runner struct {
 	Host                Host
 	ProjectPath, Branch string
 	Wake                func()
+	SkipGate            bool
 }
 type Target struct {
 	Task graph.Task

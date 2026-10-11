@@ -262,11 +262,21 @@ export function accountGroups(data) {
 export function judgeKeyCard(j) {
  return `<div class="card" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><label class="credit-toggle"><input type="checkbox" data-judge-enabled ${j?.enabled?'checked':''}> 사용</label></div><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'저장됨':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></p></div>`;
 }
+export function budgetCard(budget) {
+ if (!budget || budget.error) return `<div class="card budget-card"><h2>코드 예산</h2><p class="error-text">${esc(budget?.error||'예산 정보를 읽지 못했습니다.')}</p></div>`;
+ const items=[['core_lines','core 합계 줄'],['core_package_lines','최대 core 패키지 줄'],['cmd_theora_lines','cmd/theora 줄'],['core_packages','core 패키지 수'],['sqlite_tables','SQLite 테이블 수']];
+ const rows=items.map(([key,title])=>{const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit;return `<tr class="${rate>=90?'warning':''}"><td>${title}</td><td>${esc(limit)}</td><td>${esc(measured)}</td><td>${rate.toFixed(1)}%</td></tr>`;}).join('');
+ return `<div class="card budget-card"><h2>코드 예산</h2><p class="mono">${esc(budget.root)}</p><div class="budget-table"><table><thead><tr><th>항목</th><th>상한</th><th>측정</th><th>사용률</th></tr></thead><tbody>${rows}</tbody></table></div><small>보기 전용 · 상한은 저장소의 theora.budget.json에서 Goal을 거쳐 바뀝니다.</small></div>`;
+}
+export function limitsCard(limits) {
+ return `<div class="card"><h2>병렬 수</h2><p>저장하면 다음 admission부터 적용됩니다. 낮춰도 진행 중인 Task는 멈추지 않습니다.</p><div class="row"><label for="max-parallel-tasks">max_parallel_tasks</label><input id="max-parallel-tasks" type="number" min="1" max="16" step="1" required value="${esc(limits?.max_parallel_tasks)}">${actionButton('저장','settings-limits')}</div></div>`;
+}
 export function settings(data,tab) {
  let body='';
  if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles)+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
  if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
- const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['notify','알림']];
+ if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget);
+ const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['notify','알림']];
  return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small>${tab==='roles'?'<p>저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.</p>':''}</div></div>${body}</div></div>`;
 }

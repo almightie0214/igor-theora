@@ -25,7 +25,7 @@ func addSeqGoal(t *testing.T, s *Store, data string) {
 func seqGoal(id string, ids ...string) string {
 	parts := []string{}
 	for _, id := range ids {
-		parts = append(parts, fmt.Sprintf(`{"id":%q,"title":%q,"spec":"s"}`, id, id))
+		parts = append(parts, fmt.Sprintf(`{"id":%q,"title":%q,"spec":"s","touches":["core/store/"]}`, id, id))
 	}
 	return fmt.Sprintf(`{"id":%q,"title":"short","spec":"s","tasks":[%s]}`, id, strings.Join(parts, ","))
 }

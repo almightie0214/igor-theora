@@ -55,6 +55,8 @@ type Roles struct {
 }
 
 type Limits struct {
+	LandGate               bool     `json:"land_gate"`
+	SharedPaths            []string `json:"shared_paths"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
 	MaxAttempts            int      `json:"max_attempts"`
 	MaxFixRounds           int      `json:"max_fix_rounds"`
@@ -103,6 +105,8 @@ func Default(projectPath, roleContracts string) Config {
 			Briefer:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Limits: Limits{
+			LandGate:         true,
+			SharedPaths:      []string{"docs/", "theora.budget.json"},
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
 			TickInterval:           Duration(60 * time.Second),
@@ -283,10 +287,31 @@ func (c Config) validate() error {
 	if c.Limits.ProviderBackoffMax < c.Limits.ProviderBackoffInitial {
 		return fmt.Errorf("limits.provider_backoff_max must be at least provider_backoff_initial")
 	}
+	if err := validateSharedPaths(c.Limits.SharedPaths); err != nil {
+		return err
+	}
 	if err := validateModelSettings(c); err != nil {
 		return err
 	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)
+}
+
+func validateSharedPaths(paths []string) error {
+	if len(paths) > 50 {
+		return fmt.Errorf("limits.shared_paths: maximum 50 paths")
+	}
+	for i, value := range paths {
+		value = strings.ReplaceAll(value, `\`, "/")
+		if value == "" || strings.HasPrefix(value, "/") || strings.ContainsAny(value, ":\x00") {
+			return fmt.Errorf("limits.shared_paths[%d]: expected relative path without ..", i)
+		}
+		for _, part := range strings.Split(value, "/") {
+			if part == ".." {
+				return fmt.Errorf("limits.shared_paths[%d]: expected relative path without ..", i)
+			}
+		}
+	}
+	return nil
 }
 
 func validateCommands(key string, commands [][]string) error {

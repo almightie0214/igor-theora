@@ -243,7 +243,7 @@ func TestMaestroActionsValidateGoal(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	a := maestroActions{f.ctx, f.e, graph.TaskRef{GoalID: "g1", ID: "t1"}}
-	for _, data := range []string{`null`, `{}`, `{"id":"bad","title":"x","spec":"x","tasks":[{"id":"t","title":"x","spec":"x","deps":["missing"]}]}`} {
+	for _, data := range []string{`null`, `{}`, `{"id":"bad","title":"x","spec":"x","tasks":[{"id":"t","title":"x","spec":"x","touches":["core/"],"deps":["missing"]}]}`} {
 		if err := a.AddGoal([]byte(data)); err == nil {
 			t.Fatalf("invalid goal accepted: %s", data)
 		}

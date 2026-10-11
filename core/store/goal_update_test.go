@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-const updateOriginal = `{"id":"g","title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","deps":["a"]}]}`
+const updateOriginal = `{"id":"g","title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","touches":["core/store/"],"deps":["a"]}]}`
 
 func seedUpdateGoal(t *testing.T, s *Store) graph.TaskRef {
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(updateOriginal))
@@ -73,7 +73,7 @@ func TestGoalUpdateChangesSpecs(t *testing.T) {
 func TestGoalUpdateRejectsStructureChanges(t *testing.T) {
 	base := strings.Replace(updateOriginal, "goal spec", "changed goal spec", 1)
 	cases := []struct{ name, data string }{
-		{"addition", strings.TrimSuffix(base, "]}") + `,{"id":"c","title":"added","spec":"added"}]}`},
+		{"addition", strings.TrimSuffix(base, "]}") + `,{"id":"c","title":"added","spec":"added","touches":["core/store/"]}]}`},
 		{"deletion", base[:strings.Index(base, `,{"id":"b"`)] + `]}`},
 		{"replacement", strings.Replace(base, `"id":"b"`, `"id":"c"`, 1)},
 		{"deps removal", strings.Replace(base, `,"deps":["a"]`, "", 1)},

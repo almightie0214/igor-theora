@@ -54,11 +54,7 @@ func (h releaseHost) planTask(ctx context.Context, r *release.Run, output string
 	}
 	if kind == "fix" && count >= 3 {
 		r.Result.FixLimit = true
-		data, err := json.Marshal(map[string]any{"maestro": "limit reached", "operator_message": map[string]string{"by": "maestro", "text": "Goal landing fix_limit: three fix Tasks already exist. Human decision required."}})
-		if err != nil {
-			return nil, err
-		}
-		return nil, e.deps.Store.AppendEvent(ctx, r.RunID, "note", string(data), e.deps.Clock.Now())
+		return nil, e.landTaskStop(ctx, r, "Goal landing fix_limit: three fix Tasks already exist. Human decision required.")
 	}
 	repo, err := e.repo(ctx, e.deps.Branch)
 	if err != nil {
@@ -71,7 +67,7 @@ func (h releaseHost) planTask(ctx context.Context, r *release.Run, output string
 			return nil, err
 		}
 		task.Spec = fmt.Sprintf("Goal 브랜치에 main(`%s`)을 병합한다. 각 충돌 파일에서 양쪽 변경의 의도를 모두 지켜라.\n\n충돌 파일:\n%s\n\n그 사이 main에 들어온 commit:\n%s", shortID(r.Result.Main), strings.Join(task.Touches, "\n"), strings.Join(commits, "\n"))
-	} else if len(r.Result.Findings) > 0 {
+	} else if r.Result.Verdict != nil || len(r.Result.Findings) > 0 {
 		task.Touches = nil
 		for _, f := range r.Result.Findings {
 			task.Touches = append(task.Touches, f.File)
@@ -86,10 +82,26 @@ func (h releaseHost) planTask(ctx context.Context, r *release.Run, output string
 		task.Spec = "Goal 착륙 gate 실패를 고친다.\n" + agent.BuildRoundMessage(1, output, nil)
 	}
 	task.Touches = sortedPaths(task.Touches)
+	if len(task.Touches) == 0 {
+		r.Result.EmptyTouches = true
+		text := "Goal landing empty_touches: no paths for " + kind + " Task. Human decision required."
+		if err := e.landTaskStop(ctx, r, text); err != nil {
+			return nil, err
+		}
+		return nil, &agent.RunError{Failure: string(graph.InternalError), Cause: errors.New(text)}
+	}
 	if err := e.recordLandTask(ctx, r, task); err != nil {
 		return nil, err
 	}
 	return &task, nil
+}
+
+func (e *Engine) landTaskStop(ctx context.Context, r *release.Run, text string) error {
+	data, err := json.Marshal(map[string]any{"maestro": "limit reached", "operator_message": map[string]string{"by": "maestro", "text": text}})
+	if err != nil {
+		return err
+	}
+	return e.deps.Store.AppendEvent(ctx, r.RunID, "note", string(data), e.deps.Clock.Now())
 }
 
 // Record the full addition before either result publication or Task insertion.
@@ -137,6 +149,9 @@ func landTaskID(tasks []graph.Task, kind string) string {
 func sortedPaths(files []string) []string {
 	set := map[string]bool{}
 	for _, file := range files {
+		if file == "" {
+			continue
+		}
 		set[file] = true
 	}
 	out := make([]string, 0, len(set))
@@ -147,9 +162,17 @@ func sortedPaths(files []string) []string {
 	return out
 }
 
-// Collapse the deepest directories first; never drop a changed path.
+// Gate fixes declare changed directories; root files stay exact paths.
+// Collapse the deepest directories only when needed for the 50-entry limit.
 func landTouches(files []string) []string {
-	files = sortedPaths(files)
+	dirs := make([]string, 0, len(files))
+	for _, file := range files {
+		if dir := path.Dir(file); dir != "." {
+			file = dir + "/"
+		}
+		dirs = append(dirs, file)
+	}
+	files = sortedPaths(dirs)
 	for len(files) > 50 {
 		deepest := files[0]
 		for _, file := range files {

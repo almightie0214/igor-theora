@@ -41,6 +41,9 @@ func prepareAddedTask(goal string, task *graph.Task) error {
 	if task.GoalID != "" && task.GoalID != goal {
 		return fmt.Errorf("task %s belongs to a different goal", task.ID)
 	}
+	if len(task.Touches) == 0 {
+		return &graph.SpecError{Rule: "touches_required", Path: "$.touches", Detail: "at least one path is required"}
+	}
 	task.GoalID = goal
 	task.Status = graph.ReadyStatus
 	task.Attempt = 0

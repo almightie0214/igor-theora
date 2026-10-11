@@ -44,7 +44,14 @@ func TestConfigRoundTripAndUnknownKeyRejected(t *testing.T) {
 }
 
 func TestConfigDefaultsMatchDesign(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "core", "DESIGN.md"))
+	paths, err := filepath.Glob(filepath.Join("..", "..", "docs", "core", "design", "11-*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 {
+		t.Fatalf("DESIGN section 11: want one file, got %v", paths)
+	}
+	data, err := os.ReadFile(paths[0])
 	if err != nil {
 		t.Fatal(err)
 	}

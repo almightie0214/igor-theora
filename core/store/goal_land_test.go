@@ -43,6 +43,22 @@ func TestStoreGoalDesignRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStoreAddTaskRequiresTouches(t *testing.T) {
+	s := newStore(t)
+	addDesignGoal(t, s, "g", "design", true)
+	before := goalUpdateSnapshot(t, s)
+	for _, touches := range [][]string{nil, {}} {
+		err := s.AddTask(context.Background(), "g", graph.Task{ID: "fix", Title: "fix", Spec: "fix", Touches: touches})
+		var se *graph.SpecError
+		if !errors.As(err, &se) || se.Rule != "touches_required" || se.Path != "$.touches" {
+			t.Fatal(err)
+		}
+		if before != goalUpdateSnapshot(t, s) {
+			t.Fatal("rejected task changed storage")
+		}
+	}
+}
+
 func TestStoreAddTaskRejectsLandedGoal(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
@@ -70,7 +86,7 @@ func TestStoreAddTaskRejectsLandedGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := goalUpdateSnapshot(t, s)
-	err = s.AddTask(ctx, "g", graph.Task{ID: "fix-2", Title: "later", Spec: "later"})
+	err = s.AddTask(ctx, "g", graph.Task{ID: "fix-2", Title: "later", Spec: "later", Touches: []string{"core/store/"}})
 	assertLandedRejected(t, err)
 	tasks := mustGoalTasks(t, s, "g")
 	if len(tasks) != 2 || snapshot != goalUpdateSnapshot(t, s) {
@@ -231,7 +247,7 @@ func addDesignGoal(t *testing.T, s *Store, id, design string, set bool) {
 func designGoalJSON(t *testing.T, id, design string, set bool) []byte {
 	body := map[string]any{
 		"id": id, "title": "goal", "spec": "spec",
-		"tasks": []any{map[string]any{"id": "t", "title": "task", "spec": "spec"}},
+		"tasks": []any{map[string]any{"id": "t", "title": "task", "spec": "spec", "touches": []string{"core/store/"}}},
 	}
 	if set {
 		body["design"] = design

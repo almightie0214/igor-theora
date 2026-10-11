@@ -33,7 +33,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		if a.command == "goal update" {
 			return updateGoal(ctx, s, path, out, a.wakeAt)
 		}
-		return addGoal(ctx, s, path, a.wakeAt)
+		return addGoal(ctx, s, path, project, a.wakeAt)
 	case "goal close":
 		if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
 			return 2, errors.New("goal and close reason must not be blank")
@@ -59,14 +59,14 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 	return commandCode(err), err
 }
 
-func addGoal(ctx context.Context, s *store.Store, path string, addresses ...string) (int, error) {
+func addGoal(ctx context.Context, s *store.Store, path, project string, addresses ...string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
-		return 2, err
+		return 2, goalSpecError(ctx, project, data, err)
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
 	var invalid *graph.SpecError
@@ -77,6 +77,25 @@ func addGoal(ctx context.Context, s *store.Store, path string, addresses ...stri
 		connectWake(wakeTarget(addresses))
 	}
 	return resultCode(err), err
+}
+
+func goalSpecError(ctx context.Context, project string, data []byte, err error) error {
+	var invalid *graph.SpecError
+	if !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
+		return err
+	}
+	hooks, listErr := os.MkdirTemp("", "theora-hooks-")
+	if listErr != nil {
+		return fmt.Errorf("%w (cannot create empty hooks directory for touches candidates)", err)
+	}
+	files, listErr := consoleGitMetadata(ctx, project,
+		"-C", ".", "-c", "core.hooksPath="+hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false",
+		"ls-tree", "-r", "--name-only", "-z", "HEAD")
+	listErr = errors.Join(listErr, os.Remove(hooks))
+	if listErr != nil {
+		return fmt.Errorf("%w (cannot list repository head for touches candidates)", err)
+	}
+	return graph.SuggestTouches(err, data, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
 }
 
 func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer, addresses ...string) (int, error) {

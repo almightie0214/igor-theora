@@ -13,8 +13,8 @@ import (
 func TestProjectsGoalRowsShowSummary(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
-	addSeqGoal(t, s, `{"id":"with-summary","title":"Short title","summary":"Longer explanation","spec":"s","tasks":[{"id":"a","title":"A","spec":"s"}]}`)
-	addSeqGoal(t, s, `{"id":"without-summary","title":"Other title","spec":"s","tasks":[{"id":"b","title":"B","spec":"s"}]}`)
+	addSeqGoal(t, s, `{"id":"with-summary","title":"Short title","summary":"Longer explanation","spec":"s","tasks":[{"id":"a","title":"A","spec":"s","touches":["a.txt"]}]}`)
+	addSeqGoal(t, s, `{"id":"without-summary","title":"Other title","spec":"s","tasks":[{"id":"b","title":"B","spec":"s","touches":["b.txt"]}]}`)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	var snapshot struct {
 		Goals []consoleRow `json:"goals"`

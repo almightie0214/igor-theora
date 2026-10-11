@@ -9,7 +9,7 @@ import (
 )
 
 func specJSON(t *testing.T, change func(map[string]any, map[string]any)) []byte {
-	task := map[string]any{"id": "a", "title": "A", "spec": "task"}
+	task := map[string]any{"id": "a", "title": "A", "spec": "task", "touches": []string{"core/"}}
 	goal := map[string]any{"id": "g", "title": "G", "spec": "goal", "tasks": []any{task}}
 	change(goal, task)
 	data, err := json.Marshal(goal)
@@ -31,11 +31,11 @@ func TestParseGoalSpecRejectsEachRule(t *testing.T) {
 		{"missing dep", "missing_dependency", "$.tasks[0].deps[0]", func(_, a map[string]any) { a["deps"] = []string{"absent"} }},
 		{"self dep", "self_dependency", "$.tasks[0].deps[0]", func(_, a map[string]any) { a["deps"] = []string{"a"} }},
 		{"duplicate dep", "duplicate_edge", "$.tasks[1].deps[1]", func(g, a map[string]any) {
-			g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "deps": []string{"a", "a"}}}
+			g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "touches": []string{"core/"}, "deps": []string{"a", "a"}}}
 		}},
 		{"cycle", "cycle", "$.tasks", func(g, a map[string]any) {
 			a["deps"] = []string{"c"}
-			g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "deps": []string{"a"}}, map[string]any{"id": "c", "title": "C", "spec": "c", "deps": []string{"b"}}}
+			g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "touches": []string{"core/"}, "deps": []string{"a"}}, map[string]any{"id": "c", "title": "C", "spec": "c", "touches": []string{"core/"}, "deps": []string{"b"}}}
 		}},
 		{"empty title", "title", "$.title", func(g, _ map[string]any) { g["title"] = "" }},
 		{"long title", "title", "$.tasks[0].title", func(_, a map[string]any) { a["title"] = strings.Repeat("가", 201) }},
@@ -94,7 +94,7 @@ func TestParseGoalSpecBoundaries(t *testing.T) {
 		a["title"] = strings.Repeat("가", 200)
 		g["spec"] = strings.Repeat("a", 65536)
 		a["touches"] = strings.Fields(strings.Repeat("core/ ", 50))
-		g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "deps": []string{"a"}}}
+		g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "touches": []string{"core/"}, "deps": []string{"a"}}}
 	})
 	g, tasks, edges, err := ParseGoalSpec(data)
 	if err != nil {

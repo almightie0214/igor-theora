@@ -17,6 +17,7 @@ type policyCase struct {
 func fixtureRoot(t *testing.T, files map[string]string) string {
 	root := t.TempDir()
 	writeFixture(t, root, "go.mod", "module example.org/project\n\ngo 1.26\n")
+	writeFixture(t, root, "theora.budget.json", `{"core_lines":22267,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`)
 	for path, content := range files {
 		writeFixture(t, root, path, content)
 	}
@@ -126,6 +127,8 @@ func TestPolicyLineBudget(t *testing.T) {
 				files["core/p0/end.go"] = sourceLines(3)
 			}
 			files["core/p0/a_test.go"] = sourceLines(4500)
+			// Keep the Goal's boundary cases while using the file-based limit.
+			files["theora.budget.json"] = `{"core_lines":22593,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`
 			_, err := checkLines(fixtureRoot(t, files))
 			if test.want == "" && err != nil {
 				t.Fatal(err)

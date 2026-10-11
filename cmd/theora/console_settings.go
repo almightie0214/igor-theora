@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/policy"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -79,7 +80,19 @@ func consoleSettings(ctx context.Context, project string) (consoleRow, error) {
 			telegram["error"] = "알림 파일 형식 오류"
 		}
 	}
-	return consoleRow{"roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(filepath.Dir(path)), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
+	return consoleRow{"budget": consoleBudget(project), "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks}, "roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(filepath.Dir(path)), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
+}
+
+func consoleBudget(root string) consoleRow {
+	limits, err := policy.ReadBudget(root)
+	if err != nil {
+		return consoleRow{"error": err.Error()}
+	}
+	measured, err := policy.MeasureBudget(root)
+	if err != nil {
+		return consoleRow{"error": err.Error()}
+	}
+	return consoleRow{"limits": limits, "measured": measured, "root": root, "error": ""}
 }
 
 type consoleModelItem struct {

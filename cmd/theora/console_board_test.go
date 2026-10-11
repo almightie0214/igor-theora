@@ -73,7 +73,7 @@ func TestBoardTableMarkup(t *testing.T) {
 func TestConsoleDetailRelatedAndDone(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
-	addSeqGoal(t, s, `{"id":"g","title":"Goal","spec":"s","tasks":[{"id":"a","title":"First","spec":"s"},{"id":"b","title":"Second","spec":"s","deps":["a"]}]}`)
+	addSeqGoal(t, s, `{"id":"g","title":"Goal","spec":"s","tasks":[{"id":"a","title":"First","spec":"s","touches":["a.txt"]},{"id":"b","title":"Second","spec":"s","touches":["b.txt"],"deps":["a"]}]}`)
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "0123456789abcdef"})
