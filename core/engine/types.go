@@ -40,6 +40,8 @@ type Git interface {
 	CreateGoalBranch(context.Context, string, string) (string, error)
 	PrepareGoalDesign(context.Context, string) (string, error)
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
+	ResetGoalDesign(context.Context, string, string, string) (string, error)
+	GoalDesignBase(context.Context, string, string, string) (string, bool, error)
 	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
 	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
 	AddWorktree(context.Context, string, string, string) error

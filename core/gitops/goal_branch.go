@@ -127,16 +127,24 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 	if err != nil {
 		return "", err
 	}
+	return r.writeDesignFile(ctx, path, goal, strings.ReplaceAll(body, "\r\n", "\n"))
+}
+
+func (r *Repo) writeDesignFile(ctx context.Context, path, goal, body string) (string, error) {
 	rel := "docs/design/" + goal + ".md"
 	if err := r.designIndex(ctx, path, rel); err != nil {
 		return "", err
 	}
-	if err := writeGoalDesign(path, rel, strings.ReplaceAll(body, "\r\n", "\n")); err != nil {
+	if err := writeGoalDesign(path, rel, body); err != nil {
 		return "", err
 	}
 	if _, err := r.run(ctx, path, nil, nil, "add", "--", rel); err != nil {
 		return "", err
 	}
+	return r.commitDesignFile(ctx, path, goal, rel)
+}
+
+func (r *Repo) commitDesignFile(ctx context.Context, path, goal, rel string) (string, error) {
 	status, err := r.run(ctx, path, nil, nil, "status", "--porcelain", "--", rel)
 	if err != nil {
 		return "", err
@@ -150,6 +158,93 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 	}
 	out, err := r.run(ctx, path, nil, nil, "rev-parse", "HEAD")
 	return strings.TrimSpace(string(out)), err
+}
+
+// GoalDesignBase reports whether this Goal wrote a design after branching from main.
+// A matching subject already on main does not belong to this Goal's branch.
+// main is the landing snapshot, or a project branch whose cached upstream head
+// is used by the engine without fetching or moving the user's checkout.
+func (r *Repo) GoalDesignBase(ctx context.Context, goal, head, main string) (string, bool, error) {
+	if _, err := GoalBranch(goal); err != nil {
+		return "", false, err
+	}
+	if err := commitID(head); err != nil {
+		return "", false, err
+	}
+	main, err := r.goalDesignMain(ctx, main)
+	if err != nil {
+		return "", false, err
+	}
+	base, _, err := r.MergeBase(ctx, head, main)
+	if err != nil {
+		return "", false, err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "log", "--format=%s", "--fixed-strings", "--grep=Design "+goal, base+".."+head, "--")
+	if err != nil {
+		return "", false, err
+	}
+	for _, subject := range strings.Split(string(out), "\n") {
+		if subject == "Design "+goal {
+			return base, true, nil
+		}
+	}
+	return base, false, nil
+}
+
+func (r *Repo) goalDesignMain(ctx context.Context, main string) (string, error) {
+	if commitID(main) == nil {
+		return main, nil
+	}
+	remote, ok, err := r.Upstream(ctx, main)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", errors.New("Goal design requires the project branch upstream")
+	}
+	return r.RemoteHead(ctx, remote, main)
+}
+
+// ResetGoalDesign restores the branch-point contents, deleting a file that was
+// introduced by the Goal when the branch point has no such file.
+func (r *Repo) ResetGoalDesign(ctx context.Context, worktree, goal, base string) (string, error) {
+	if _, err := GoalBranch(goal); err != nil {
+		return "", err
+	}
+	path, err := r.integrationDesignTree(ctx, worktree)
+	if err != nil {
+		return "", err
+	}
+	rel := "docs/design/" + goal + ".md"
+	body, err := r.FileAt(ctx, base, rel)
+	if err == nil {
+		return r.writeDesignFile(ctx, path, goal, string(body))
+	}
+	if !errors.Is(err, ErrFileNotFound) {
+		return "", err
+	}
+	if err := r.designIndex(ctx, path, rel); err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return "", err
+	}
+	err = root.Remove(rel)
+	closeErr := root.Close()
+	if err != nil && !os.IsNotExist(err) {
+		return "", errors.Join(err, closeErr)
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	if os.IsNotExist(err) {
+		return r.commitDesignFile(ctx, path, goal, rel)
+	}
+	if _, err := r.run(ctx, path, nil, nil, "add", "--", rel); err != nil {
+		return "", err
+	}
+	return r.commitDesignFile(ctx, path, goal, rel)
 }
 
 // designIndex rejects tracked links even on checkouts with core.symlinks=false.

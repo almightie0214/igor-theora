@@ -147,37 +147,56 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
 		if !exists {
 			continue
 		}
-		data, err := e.deps.Git.FileAt(ctx, head, "docs/design/"+card.ID+".md")
-		if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
-			return false, err
-		}
-		if strings.ReplaceAll(string(data), "\r\n", "\n") == strings.ReplaceAll(card.Design, "\r\n", "\n") {
-			continue
-		}
-		if card.Design == "" {
-			updated, err := e.releaser().DesignUpdated(ctx, card.ID)
-			if err != nil {
-				return false, err
-			}
-			if !updated {
-				continue
-			}
-		}
-		// Only a real design change takes the merge mutex. A busy merged-tree
-		// gate leaves it pending, while CAS protects the head read above.
-		if !e.mergeMu.TryLock() {
-			return false, nil
-		}
-		next, err := e.writeGoalDesign(ctx, card.ID, head, card.Design)
-		if err == nil {
-			err = e.deps.Git.CasBranch(ctx, name, next, head)
-		}
-		e.mergeMu.Unlock()
-		if err != nil {
-			return false, err
+		if done, err := e.syncGoalDesign(ctx, card, head); err != nil || !done {
+			return done, err
 		}
 	}
 	return true, nil
+}
+
+func (e *Engine) syncGoalDesign(ctx context.Context, card graph.Goal, head string) (bool, error) {
+	name := "docs/design/" + card.ID + ".md"
+	data, err := e.deps.Git.FileAt(ctx, head, name)
+	if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
+		return false, err
+	}
+	found := err == nil
+	want, wantFound := []byte(card.Design), true
+	base := ""
+	if card.Design == "" {
+		var managed bool
+		base, managed, err = e.deps.Git.GoalDesignBase(ctx, card.ID, head, e.deps.Branch)
+		if err != nil || !managed {
+			return err == nil, err
+		}
+		want, err = e.deps.Git.FileAt(ctx, base, name)
+		if err != nil && !errors.Is(err, gitops.ErrFileNotFound) {
+			return false, err
+		}
+		wantFound = err == nil
+	}
+	if found == wantFound && strings.ReplaceAll(string(data), "\r\n", "\n") == strings.ReplaceAll(string(want), "\r\n", "\n") {
+		return true, nil
+	}
+	// A busy merged-tree gate leaves changes pending; CAS protects the head.
+	if !e.mergeMu.TryLock() {
+		return false, nil
+	}
+	defer e.mergeMu.Unlock()
+	var next string
+	if base == "" {
+		next, err = e.writeGoalDesign(ctx, card.ID, head, card.Design)
+	} else {
+		var tree string
+		tree, err = e.deps.Git.PrepareGoalDesign(ctx, head)
+		if err == nil {
+			next, err = e.deps.Git.ResetGoalDesign(ctx, tree, card.ID, base)
+		}
+	}
+	if err == nil {
+		err = e.deps.Git.CasBranch(ctx, "goal/"+card.ID, next, head)
+	}
+	return err == nil, err
 }
 
 func (e *Engine) goalRepo(ctx context.Context, goal string) (*gitops.Repo, error) {

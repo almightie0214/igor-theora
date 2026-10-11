@@ -125,7 +125,7 @@ func TestGoalDesignUpdateFailureLeavesBranchAndRetries(t *testing.T) {
 	}
 	updateDesign(t, f, "")
 	f.tick()
-	if f.gitCmd("show", "goal/g1:docs/design/g1.md") != "" {
+	if f.gitOK("cat-file", "-e", "goal/g1:docs/design/g1.md") {
 		t.Fatal("cleared design remained on the Goal branch")
 	}
 }

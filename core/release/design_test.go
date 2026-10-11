@@ -2,7 +2,6 @@ package release
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -14,19 +13,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func designRepo(t *testing.T, body string) (*gitops.Repo, string) {
+func designRepo(t *testing.T, present bool) (*gitops.Repo, string, string) {
 	dir := t.TempDir()
 	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.name", "Test"}, {"config", "user.email", "test@example.test"}} {
 		designGit(t, dir, args...)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "docs", "design"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "docs", "design", "g.md"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
-	designGit(t, dir, "add", ".")
-	designGit(t, dir, "-c", "commit.gpgsign=false", "commit", "-m", "Repository design")
+	changeDesignRepo(t, dir, "Repository design\n", present, "Design g")
 	repo, err := gitops.Open(context.Background(), dir, "main")
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +27,23 @@ func designRepo(t *testing.T, body string) (*gitops.Repo, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return repo, head
+	return repo, head, dir
+}
+
+func changeDesignRepo(t *testing.T, dir, body string, present bool, subject string) {
+	name := filepath.Join(dir, "docs", "design", "g.md")
+	if present {
+		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	designGit(t, dir, "add", "-A")
+	designGit(t, dir, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject)
 }
 
 func designGit(t *testing.T, dir string, args ...string) {
@@ -48,54 +56,61 @@ func designGit(t *testing.T, dir string, args ...string) {
 func TestDesignInputDistinguishesOmittedAndCleared(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name        string
-		design      string
-		updates     []string
-		interrupted bool
+		name, design, candidate, subject       string
+		baseFound, found, managed, interrupted bool
 	}{
-		{name: "omitted"},
-		{name: "matching", design: "Repository design\n"},
-		{name: "changed", design: "New design\n", interrupted: true},
-		{name: "cleared", updates: []string{"Repository design\n", ""}, interrupted: true},
+		{name: "omitted", candidate: "Repository design\n", baseFound: true, found: true},
+		{name: "other Goal", candidate: "Task-owned design\n", subject: "Design g-other", baseFound: true, found: true},
+		{name: "matching", design: "Repository design\n", candidate: "Repository design\n", baseFound: true, found: true},
+		{name: "changed", design: "New design\n", candidate: "Repository design\n", baseFound: true, found: true, interrupted: true},
+		{name: "clear stale", candidate: "Goal design\n", baseFound: true, found: true, managed: true, interrupted: true},
+		{name: "clear restored", candidate: "Repository design\n", baseFound: true, found: true, managed: true},
+		{name: "clear deleted", managed: true},
+		{name: "clear empty not deleted", found: true, managed: true, interrupted: true},
+		{name: "clear absent not restored", baseFound: true, managed: true, interrupted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rn, _ := newLandGateStore(t)
-			repo, head := designRepo(t, "Repository design\n")
-			rn.Git = repo
-			ctx := context.Background()
-			for _, design := range tc.updates {
-				data, err := json.Marshal(map[string]any{"id": "g", "title": "g", "spec": "g", "design": design,
-					"tasks": []any{map[string]string{"id": "t", "title": "t", "spec": "t"}}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := rn.Store.UpdateGoal(ctx, data, "human"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			r := Run{Task: graph.Task{GoalID: "g", ID: "later-fix"}, Candidate: head, Result: &Result{Design: "snapshot"}}
-			err := rn.designInput(ctx, &r, tc.design)
-			if tc.interrupted {
-				var runErr *agent.RunError
-				if !errors.As(err, &runErr) || runErr.Failure != string(graph.Interrupted) || r.Result.Design != "snapshot" {
-					t.Fatal("stale registered design accepted", err, r.Result)
-				}
-			} else if err != nil || r.Result.Design != tc.design {
-				t.Fatal("repository design rejected or card snapshot changed", err, r.Result)
-			}
+			checkDesignInput(t, tc.design, tc.candidate, tc.subject, tc.baseFound, tc.found, tc.managed, tc.interrupted)
 		})
+	}
+}
+
+func checkDesignInput(t *testing.T, design, candidate, subject string, baseFound, found, managed, interrupted bool) {
+	repo, main, dir := designRepo(t, baseFound)
+	designGit(t, dir, "checkout", "-b", "goal/g")
+	if managed {
+		changeDesignRepo(t, dir, "Goal design\n", true, "Design g")
+	}
+	if subject == "" {
+		subject = "Task change"
+	}
+	changeDesignRepo(t, dir, candidate, found, subject)
+	branch, err := repo.WithBranch(context.Background(), "goal/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := branch.Head(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rn := Runner{Git: repo}
+	r := Run{Task: graph.Task{GoalID: "g", ID: "later-fix"}, Candidate: head, Result: &Result{Main: main, Design: "snapshot"}}
+	err = rn.designInput(context.Background(), &r, design)
+	if interrupted {
+		var runErr *agent.RunError
+		if !errors.As(err, &runErr) || runErr.Failure != string(graph.Interrupted) || r.Result.Design != "snapshot" {
+			t.Fatal("stale registered design accepted", err, r.Result)
+		}
+	} else if err != nil || r.Result.Design != design {
+		t.Fatal("repository design rejected or card snapshot changed", err, r.Result)
 	}
 }
 
 func TestDesignInputFailsOnHistoryReadError(t *testing.T) {
 	t.Parallel()
-	rn, _ := newLandGateStore(t)
-	repo, head := designRepo(t, "Repository design\n")
-	rn.Git = repo
-	if err := rn.Store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	r := Run{Task: graph.Task{GoalID: "g"}, Candidate: head, Result: &Result{}}
+	repo, head, _ := designRepo(t, true)
+	rn := Runner{Git: repo}
+	r := Run{Task: graph.Task{GoalID: "g"}, Candidate: head, Result: &Result{Main: "bad"}}
 	if err := rn.designInput(context.Background(), &r, ""); err == nil {
 		t.Fatal("unreadable design history allowed landing")
 	}

@@ -24,6 +24,7 @@ type Host interface {
 type Git interface {
 	Head(context.Context) (string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
+	GoalDesignBase(context.Context, string, string, string) (string, bool, error)
 	BranchHead(context.Context, string) (string, bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	Push(context.Context, string, string) error
