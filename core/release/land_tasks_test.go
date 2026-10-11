@@ -117,6 +117,12 @@ func TestLandReviewPriorStopsAtEmptyPass(t *testing.T) {
 			// A skipped Goal review authorizes a retry, not a new prior review.
 			save(`{"gate":"pass","verdict":"pass","findings":[],"review_skipped":true}`, graph.Failure("release_failed"))
 			check(1, "old finding")
+			// A same-run retry keeps its actual review even if the final pass is synthetic.
+			save(`{"verdict":"pass","findings":[],"review_skipped":true,"last_review":{"verdict":"pass","findings":[{"severity":"minor","file":"a.go","summary":"snapshot finding","reason":"actual review"}]}}`, graph.Failure("release_failed"))
+			check(1, "snapshot finding")
+			// An actual empty snapshot must end the search, not resurrect older findings.
+			save(`{"verdict":"pass","findings":[],"review_skipped":true,"last_review":{"verdict":"pass","findings":[]}}`, graph.Failure("release_failed"))
+			check(0, "")
 			// The review completed, but push failed or the process stopped afterward.
 			save(`{"gate":"pass","verdict":"pass","findings":[],"prior":[{"finding":1,"resolved":true,"reason":"fixed"}]}`, graph.Failure("release_failed"))
 			for _, result := range []string{`{"needs":"sync"}`, `{"gate":"fail","needs":"fix"}`, ""} {

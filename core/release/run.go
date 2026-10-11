@@ -49,6 +49,8 @@ type Result struct {
 	Files            []string             `json:"files,omitempty"`
 	ReviewedHead     string               `json:"reviewed_head,omitempty"`
 	ReviewSkipped    bool                 `json:"review_skipped,omitempty"`
+	// LastReview survives sync/gate retries; synthetic passes never replace it.
+	LastReview *agent.Review `json:"last_review,omitempty"`
 }
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
@@ -172,6 +174,9 @@ func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, a
 		return in, review, err
 	}
 	r.Result.Verdict, r.Result.Findings, r.Result.Prior = &review.Verdict, review.Findings, review.Prior
+	if !r.Result.ReviewSkipped {
+		r.Result.LastReview = &review
+	}
 	if review.Verdict != "pass" || releaseHasBlocking(review.Findings) {
 		r.Result.Needs = "fix"
 		return in, review, nil

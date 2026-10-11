@@ -57,14 +57,28 @@ func TestE2EReviewPriorStoredInRun(t *testing.T) {
 
 func TestE2ELandReviewPriorAcrossSkippedPass(t *testing.T) {
 	t.Parallel()
+	landPriorAcrossSkippedPass(t, false)
+}
+
+func TestE2ELandReviewPriorAcrossSameRunRetry(t *testing.T) {
+	t.Parallel()
+	landPriorAcrossSkippedPass(t, true)
+}
+
+func landPriorAcrossSkippedPass(t *testing.T, sameRun bool) {
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
 	enableRelease(f)
-	// Reject actual pushes without changing main or using host hooks/network.
-	f.gitCmd("--git-dir="+f.fixtureRemote, "config", "receive.hideRefs", "refs/heads/main")
+	main := f.base
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
+			if sameRun {
+				main = moveRemoteMain(f, "external.txt")
+			}
+			// Reject pushes but keep main fetchable; the first rejection in the
+			// same-run case sees changed main and triggers sync plus review omission.
+			f.gitCmd("--git-dir="+f.fixtureRemote, "config", "receive.hideRefs", "refs/heads/main")
 			findings := []agent.Finding{{Severity: "minor", File: "t1.txt", Summary: "First minor issue", Reason: "First evidence"}, {Severity: "minor", File: "t1.txt", Summary: "Second minor issue", Reason: "Second evidence"}}
 			return response(toolCall("submit_review", map[string]any{"verdict": "pass", "findings": findings, "prior": []any{}, "summary": "Pass with minor findings"})), nil
 		case 1:
@@ -89,7 +103,7 @@ func TestE2ELandReviewPriorAcrossSkippedPass(t *testing.T) {
 	}
 	land("t1")
 	land("t1") // No Task changes: this pass must not replace the actual review.
-	checkSkippedLandHistory(t, f)
+	checkSkippedLandHistory(t, f, sameRun)
 	// A gate failure creates a non-sync fix, making Goal review necessary again.
 	taskGate := f.e.deps.Gate
 	f.e.deps.Gate = oneLandFailure{}
@@ -111,23 +125,52 @@ func TestE2ELandReviewPriorAcrossSkippedPass(t *testing.T) {
 		t.Fatal("prior findings lost after skipped review", third)
 	}
 	goal, err := f.db.Goal(f.ctx, "g1")
-	if err != nil || goal.LandedCommit != "" || f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != f.base {
+	if err != nil || goal.LandedCommit != "" || f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != main {
 		t.Fatal("failed pushes unexpectedly landed Goal", goal, err)
 	}
 }
 
-func checkSkippedLandHistory(t *testing.T, f *fixture) {
+func checkSkippedLandHistory(t *testing.T, f *fixture, sameRun bool) {
 	rows := releaseRuns(f)
 	if len(rows) != 2 {
 		t.Fatalf("expected two failed land attempts: %+v", rows)
 	}
 	first := releaseValue(t, rows[0])
-	if rows[0].Status != "failed" || first.Verdict == nil || *first.Verdict != "pass" || len(first.Findings) != 2 || first.ReviewSkipped {
-		t.Fatal("did not record actual pass before failed push", rows[0])
+	if rows[0].Status != "failed" || first.Verdict == nil || *first.Verdict != "pass" || first.LastReview == nil || len(first.LastReview.Findings) != 2 || first.ReviewSkipped != sameRun {
+		t.Fatal("did not retain actual pass before failed push", rows[0])
+	}
+	if sameRun {
+		checkSameRunReviewRetry(t, f, rows[0].ID)
 	}
 	second := releaseValue(t, rows[1])
 	if rows[1].Status != "failed" || second.Verdict == nil || *second.Verdict != "pass" || len(second.Findings) != 0 || !second.ReviewSkipped || f.provider.count("/reviewer") != 1 {
 		t.Fatal("did not store skipped pass after failed push", rows[1])
+	}
+}
+
+func checkSameRunReviewRetry(t *testing.T, f *fixture, id int64) {
+	events, err := f.db.Events(f.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := map[string]int{}
+	failedPushes := 0
+	for _, event := range events {
+		var record struct {
+			Step string   `json:"land_step"`
+			Argv []string `json:"argv"`
+			Exit int      `json:"exit_code"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &record); err != nil {
+			t.Fatal(err)
+		}
+		steps[record.Step]++
+		if len(record.Argv) == 5 && record.Argv[1] == "push" && record.Exit != 0 {
+			failedPushes++
+		}
+	}
+	if steps["sync"] != 2 || steps["gate"] != 2 || steps["review"] != 1 || failedPushes != 2 {
+		t.Fatalf("same-run retry missing: steps=%v failed pushes=%d", steps, failedPushes)
 	}
 }
 
