@@ -117,7 +117,7 @@ func mentionsPath(changed string, mentions []map[string]bool) bool {
 	filename := path.Base(changed)
 	directory := path.Dir(changed)
 	for _, literals := range mentions {
-		if literals[changed] || literals[filename] || literals[directory] {
+		if literals[changed] || literals[filename] || mentionsDirectory(directory, literals) {
 			return true
 		}
 		if !mentionsSegments(directory, literals) {
@@ -131,6 +131,16 @@ func mentionsPath(changed string, mentions []map[string]bool) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+func mentionsDirectory(directory string, literals map[string]bool) bool {
+	for directory != "." {
+		if literals[directory] {
+			return true
+		}
+		directory = path.Dir(directory)
 	}
 	return false
 }

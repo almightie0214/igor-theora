@@ -87,9 +87,11 @@ func TestAffectedMapsDocsByTestMentions(t *testing.T) {
 			"split/b_test.go":     "package split\nvar names = []string{\"notes\"}\n",
 		})
 		assertSelection(t, root, "notes/topic.md\n", "./basename\n./consumer\n./docreader\n./exact\n./glob\n./split\n")
-		assertSelection(t, root, "notes/design/05-storage.md\n", "./glob\n")
+		assertSelection(t, root, "notes/design/05-storage.md\n", "./glob\n./split\n")
 		assertSelection(t, root, "05-storage.md\n", "./glob\n./rootglob\n./split\n./wrong\n")
 		assertSelection(t, root, "roles/agent.md\n", "./directory\n")
+		assertSelection(t, root, "roles/implementer/agent.md\n", "./directory\n")
+		assertSelection(t, root, "unmentioned/design/05-storage.md\n", "")
 		assertSelection(t, root, "manual/chapters/intro.md\n", "./parent\n")
 	})
 	t.Run("repository", func(t *testing.T) {
@@ -110,6 +112,19 @@ func TestAffectedMapsDocsByTestMentions(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAffectedMentionsAncestorDirectories(t *testing.T) {
+	root := newModule(t, map[string]string{
+		"directory/a.go":      "package directory\n",
+		"directory/a_test.go": "package directory\nvar name = \"roles\"\n",
+		"consumer/a.go":       "package consumer\nimport _ \"example.org/project/directory\"\n",
+		"parent/a_test.go":    "package parent\nvar name = \"manual/chapters\"\n",
+	})
+	assertSelection(t, root, "roles/implementer/agent.md\n", "./consumer\n./directory\n")
+	assertSelection(t, root, "roles/maestro/nested/input.md\n", "./consumer\n./directory\n")
+	assertSelection(t, root, "manual/chapters/topic/nested/intro.md\n", "./parent\n")
+	assertSelection(t, root, "other/roles/agent.md\nroles-other/agent.md\nmanual/chapters-other/intro.md\n", "")
 }
 
 func TestAffectedWholeRepoTriggers(t *testing.T) {
