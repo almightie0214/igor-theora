@@ -1,5 +1,17 @@
 # affected 선택 결과 — p2-diff-gate / gate-file
 
+## 수용 기준 정정의 출처
+
+출처는 이 Task의 구현 대화에서 측정 완료 조건을 질문한 첫 `ask_user`에 대한
+**Operator answer**다. 리뷰 입력에서도 정정 내용을 확인할 수 있도록 답변 원문을
+아래에 기록한다.
+
+> 설계 담당 정정(등록 spec 갱신됨): 이 Task에서는 gate 시간을 재지 않는다(gate 파일을 바꾸므로 자기 gate는 ./...). theora.gate.json을 설계 3절대로 바꾸고, 두 예시 입력(docs/core/OPERATOR-BRIEF.md 하나, core/store/runs.go 하나)을 go run ./cmd/affected에 넣은 출력 원문을 docs/design/p2-diff-gate-measure.md에 적는다. 실제 gate 시간 비교는 착륙 뒤 운영 세션이 run 기록으로 한다. 설계 파일은 Goal 브랜치에 있다(Design commit) — 네 worktree에서 읽으면 된다.
+
+이 worktree의 `docs/design/p2-diff-gate.md:58`에는 이전 gate 시간 요구가 남아
+있다. 이 문서는 그 요구를 임의로 면제한 것이 아니라 위의 명시적인 운영자
+정정을 적용한 결과다. 이 Task의 허용 경로 밖인 설계 정본은 수정하지 않았다.
+
 ## 범위와 실행 조건
 
 운영자 정정에 따라 이 Task에서는 gate 시간을 측정하지 않는다. 실제 gate 시간
