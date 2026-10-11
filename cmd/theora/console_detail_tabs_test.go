@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -133,7 +134,49 @@ func TestConsoleMarkdownEscapes(t *testing.T) {
 		t.Fatal("Markdown must pass the escaped input, not raw input, to block conversion")
 	}
 	inline := consoleTextSection(t, views, "function mdInline", "const mdItem")
-	requireConsoleText(t, inline, "text.replace(", "<code>${code}</code>", "<strong>${mdInline(bold)}</strong>", "^https?:", "[a-z][a-z\\d+.-]*:", "safe && !/[\\s\\\\]/.test(url)", ":mdInline(label)")
+	requireConsoleText(t, inline, "text.replace(", "<code>${code}</code>", "<strong>${mdInline(bold)}</strong>", "^https?:", "[a-z][a-z\\d+.-]*:", "safe && !/[\\x00-\\x1f\\x7f\\s\\\\]/.test(url)", ":mdInline(label)")
 	blocks := consoleTextSection(t, views, "const mdItem", "const icon")
 	requireConsoleText(t, blocks, "disabled", " checked", "'ul':'ol'", "depth===0", "<pre><code>${code.join('\\n')}</code></pre>", "#{1,4}", "<blockquote>", "&gt;", "<thead><tr>", "<p>${mdInline(paragraph.join('\\n'))}</p>")
+}
+
+func TestConsoleMarkdownRejectsControls(t *testing.T) {
+	t.Parallel()
+	inline := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "function mdInline", "const mdItem")
+	// Read the guard actually used by the link/text ternary, not a copy of it.
+	match := regexp.MustCompile(`return safe && !/([^/]+)/\.test\(url\)\?`).FindStringSubmatch(inline)
+	if len(match) != 2 {
+		t.Fatal("missing URL rejection guard on link generation")
+	}
+	reject, err := regexp.Compile(match[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireConsoleText(t, inline, `?`+"`"+`<a href="${url}" rel="noopener noreferrer">${mdInline(label)}</a>`+"`"+`:mdInline(label);`)
+	for _, url := range []string{`\u0001mailto:test@example.com`, `\u0001javascript:alert(1)`} {
+		data := []byte(`{"id":"g","title":"G","spec":"goal","design":"[열기](` + url + `)","tasks":[{"id":"t","title":"T","spec":"task","touches":["cmd/"]}]}`)
+		goal, _, _, err := graph.ParseGoalSpec(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded := strings.TrimSuffix(strings.TrimPrefix(goal.Design, "[열기]("), ")")
+		if !strings.HasPrefix(decoded, "\u0001") || !reject.MatchString(decoded) {
+			t.Fatalf("JSON-decoded URL would reach the link branch: %q", decoded)
+		}
+	}
+	controls := []rune{0x7f}
+	for c := rune(0); c <= 0x1f; c++ {
+		controls = append(controls, c)
+	}
+	for _, c := range controls {
+		for _, url := range []string{"mailto:test@example.com", "javascript:alert(1)", "data:text/html,test"} {
+			if !reject.MatchString(string(c) + url) {
+				t.Fatalf("control U+%04X would reach the link branch: %q", c, url)
+			}
+		}
+	}
+	for _, url := range []string{"http://example.test/doc", "https://example.test/doc", "/doc", "./doc", "../doc", "doc.md"} {
+		if reject.MatchString(url) {
+			t.Fatalf("ordinary permitted URL rejected: %q", url)
+		}
+	}
 }

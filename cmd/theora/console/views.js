@@ -9,7 +9,8 @@ function mdInline(text) {
   if(code!==undefined)return `<code>${code}</code>`;
   if(bold!==undefined)return `<strong>${mdInline(bold)}</strong>`;
   const safe=/^https?:\/\//i.test(url) || !/^(?:[a-z][a-z\d+.-]*:|\/\/|\\)/i.test(url);
-  return safe && !/[\s\\]/.test(url)?`<a href="${url}" rel="noopener noreferrer">${mdInline(label)}</a>`:mdInline(label);
+  // Browsers strip leading C0 controls when parsing URLs; never emit them.
+  return safe && !/[\x00-\x1f\x7f\s\\]/.test(url)?`<a href="${url}" rel="noopener noreferrer">${mdInline(label)}</a>`:mdInline(label);
  });
 }
 const mdItem = line => /^( {0,4})(-|\d+\.) +(.*)$/.exec(line);
