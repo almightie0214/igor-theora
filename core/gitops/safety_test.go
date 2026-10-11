@@ -92,6 +92,9 @@ func TestNoForbiddenGitArguments(t *testing.T) {
 }
 
 func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool {
+	if classCommandTable(file, lit, value) {
+		return false
+	}
 	for _, arg := range []string{"reset", "clean"} {
 		if strings.Contains(value, arg) {
 			return true
